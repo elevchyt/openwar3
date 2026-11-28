@@ -312,5 +312,24 @@ const siphon = (data) => {
 DRAIN.levelData[0].data = [25, 0];
 DRAIN.levelData[0].cost = 75;
 
+// --- a MAGIC LEASH is kept like a drain and is not one ------------------------------------
+//
+// Aerial Shackles (`Amls`) is the same channel with the same teardown, and its `mls1` is "Damage
+// per Second": the held flyer is hurt and the Dragonhawk Rider gains nothing by it. Its damage
+// sits in the drain's buff group, so the transfer above once healed the rider for all of it.
+{
+  const LEASH = { ...DRAIN, id: "Amls", code: "Amls", levelData: [{ ...DRAIN.levelData[0], area: NaN, duration: 40, heroDuration: 10, data: [30] }] };
+  const w = world();
+  w.abilities = { get: (id) => (id === "Amls" ? LEASH : undefined), all: () => [LEASH], buffFx: () => [] };
+  const rider = add(w, { x: 0, y: 0, mana: 300, maxMana: 300, name: "Dragonhawk Rider" });
+  rider.abilities = [{ id: "Amls", code: "Amls", level: 1, cooldownLeft: 0, autocastOn: false }];
+  const gryphon = add(w, { x: 200, y: 0, team: 1, owner: 1, name: "Gryphon" });
+  w.issueCast(rider.id, "Amls", gryphon.id);
+  rider.hp = 100;
+  step(w, 5);
+  check("the shackled unit takes 30 a second", Math.abs(gryphon.hp - 350) <= 3, true);
+  check("…and the rider is healed by none of it", rider.hp, 100);
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);
 process.exit(failed ? 1 : 0);

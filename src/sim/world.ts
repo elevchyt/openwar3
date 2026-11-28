@@ -19263,7 +19263,7 @@ export class SimWorld {
       // The leash is measured the way the cast range was (castGap, hull to hull), so a link
       // made at the edge of `Rng1` has exactly `Area1 - Rng1` of slack before it snaps.
       const leashed = !caster || !target || dr.leash <= 0 || this.castGap(caster, target.x, target.y, target) <= dr.leash;
-      if (channelling && target && target.hp > 0 && leashed && this.drainTransfer(caster, target, dt)) {
+      if (channelling && target && target.hp > 0 && leashed && this.drainTransfer(dr.code, caster, target, dt)) {
         this.drains[w++] = dr; // still draining
         continue;
       }
@@ -19295,6 +19295,8 @@ export class SimWorld {
    *   • LIFE: the payer loses `rate × dt` through the spell cell of the damage table (a dot is
    *     ability damage), and the receiver is healed for the hit points that actually came off —
    *     a bite that was reduced, or that met a body already at 0, heals for no more than it took.
+   *     A MAGIC LEASH (`Amls`, Aerial Shackles) is kept as a drain is but is no drain: `mls1` is
+   *     "Damage per Second" and nothing arrives at the other end, so it bites and heals nobody.
    *   • MANA: what moves is `min(rate × dt, payer's mana)`, and onto an ALLY no more than the
    *     room left in its bar — a Blood Mage siphoning a Footman or an emptied caster gains
    *     nothing at all.
@@ -19304,13 +19306,13 @@ export class SimWorld {
    * mana runs out, Siphon Mana is stopped", the developer's rule in the issue. Returns false then,
    * and the caller ends the channel exactly as it does for a broken leash.
    */
-  private drainTransfer(caster: SimUnit, target: SimUnit, dt: number): boolean {
+  private drainTransfer(code: string, caster: SimUnit, target: SimUnit, dt: number): boolean {
     const mine = (u: SimUnit, kind: string) => u.buffs.find((b) => b.group === DRAIN_GROUP && b.kind === kind && b.sourceId === caster.id && b.timeLeft > 0);
     const out = (u: SimUnit) => mine(u, "dot") ?? u.buffs.find((b) => b.group === DRAIN_GROUP && b.kind === "manaRegen" && b.value < 0 && b.sourceId === caster.id && b.timeLeft > 0);
     // Which way it flows is on the buffs, as the handler laid them: the end wearing the dot (or
     // the negative mana) pays.
     const from = out(target) ? target : out(caster) ? caster : null;
-    if (!from) return true; // nothing to move (a Magic Leash, or a drain whose buffs have run out)
+    if (!from) return true; // nothing to move (a leash that deals no damage, or a drain whose buffs have run out)
     const to = from === target ? caster : target;
     const lifeRate = mine(from, "dot")?.value ?? 0;
     const manaRate = -(from.buffs.find((b) => b.group === DRAIN_GROUP && b.kind === "manaRegen" && b.value < 0 && b.sourceId === caster.id && b.timeLeft > 0)?.value ?? 0);
@@ -19319,7 +19321,7 @@ export class SimWorld {
       from.hp -= lifeRate * dt * this.spellTypeMult(from); // ability damage: DamageBonusSpells (issue #277)
       const taken = before - Math.max(0, from.hp);
       if (taken > 0) {
-        to.hp = Math.min(to.maxHp, to.hp + taken);
+        if (code !== "Amls") to.hp = Math.min(to.maxHp, to.hp + taken);
         this.breakItemRegen(from); // a dot is "a spell which does damage" (see tickBuffs)
       }
       if (from.hp <= 0) {
