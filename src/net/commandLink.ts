@@ -1,4 +1,5 @@
 import type { Command } from "../game/commands";
+import type { QueuedOrder } from "../sim/world";
 
 /**
  * Commands crossing the wire (docs/multiplayer.md Phase E item 9).
@@ -66,13 +67,21 @@ export type Refusal = "not-a-command" | "no-seat" | "bad-shape";
 // are checked for their KIND here, once, at the door; whether the values are ALLOWED (who owns
 // the unit, what it costs) stays the authority's judgement, as it always was.
 
-type Field = "id" | "int" | "num" | "str" | "bool" | "bool?" | "order" | "rally";
+/** What a field must be: an id (a non-negative integer), any integer, a finite number, a short
+ *  string, a boolean, an order, a rally kind or a resource — with `?` where the type lets it be
+ *  left out. `none` is a field the TYPE has and a client may never send. */
+type Required = "id" | "int" | "num" | "str" | "bool" | "order" | "rally" | "res";
+type Field = Required | "id?" | "int?" | "num?" | "bool?" | "none";
+type Optional = Exclude<Field, Required>;
 
-/** Every command, and the kind of each of its fields (`bool?` is optional). Keyed on `Command["c"]`,
- *  so a new member of `Command` that is not listed here fails to compile. */
-const SHAPES: Record<Command["c"], Record<string, Field>> = {
+/** The kind of every field of `T` but its tag — optional ones and all, so a field added to a
+ *  command or an order that is not listed here fails to compile, as a new member does. */
+type ShapeOf<T, Tag extends keyof T> = { [K in Exclude<keyof T, Tag>]-?: object extends Pick<T, K> ? Optional : Required };
+
+/** Every command, and the kind of each of its fields. */
+const SHAPES: { [C in Command as C["c"]]: ShapeOf<C, "c"> } = {
   order: { unitId: "id", order: "order", queued: "bool", group: "bool?" },
-  cast: { unitId: "id", code: "str", targetId: "id", x: "num", y: "num", queued: "bool" },
+  cast: { unitId: "id", code: "str", targetId: "id", x: "num", y: "num", queued: "bool", itemId: "id?" },
   garrison: { unitId: "id", buildingId: "id" },
   drink: { unitId: "id", wellId: "id" },
   getitem: { unitId: "id", itemId: "id" },
@@ -104,34 +113,78 @@ const SHAPES: Record<Command["c"], Record<string, Field>> = {
 
 const RALLY_KINDS: ReadonlySet<string> = new Set(["none", "point", "mine", "tree", "unit"]);
 
-/**
- * Order kinds a client may never send inside an `order` command, because they carry what the
+/*
+ * Two order kinds a client may never send inside an `order` command, because they carry what the
  * engine DERIVES rather than what the player asked for (game/commands.ts). `buildnew` holds the
  * price it was paid and whether it was paid at all, `repair` its own rates: sent from the wire,
  * either would let a client set them — a free building, a repair at no cost. The intent-only
  * `build` and `repair` COMMANDS are how a client asks for both, and the authority builds these
- * orders itself.
+ * orders itself. They are the two ORDER_SHAPES leaves out.
  */
-const DERIVED_ORDER_KINDS: ReadonlySet<string> = new Set(["buildnew", "repair"]);
 
 /** An ability/unit/item id or code. Generous — a map's own ids are four characters. */
 const MAX_STR = 64;
 
 const isId = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0;
 
-/** A queued order: a plain record with a string `kind`, whose fields are finite numbers, short
- *  strings or booleans — every member of `QueuedOrder` is that shape. */
-function isOrderShape(o: unknown): boolean {
-  if (typeof o !== "object" || o === null || Array.isArray(o)) return false;
-  const r = o as Record<string, unknown>;
-  if (typeof r.kind !== "string" || DERIVED_ORDER_KINDS.has(r.kind)) return false;
+/** The orders a client may send, and the kind of each field (QueuedOrder). An order's numbers go
+ *  straight onto the unit — an attack-move's x and y ARE its destination — so `{ kind:
+ *  "attackmove", x: "a" }` or one with no coordinates at all put a string and NaN into the
+ *  authoritative sim, and a kind nobody knows sat in the unit's queue. Ids are "int" and not
+ *  "id": a node or a body the sim does not know is refused where it is looked up. */
+const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" }> as O["kind"]]: ShapeOf<O, "kind"> } = {
+  move: { x: "num", y: "num", targetId: "int?" },
+  attackmove: { x: "num", y: "num" },
+  patrol: { x: "num", y: "num" },
+  hold: {},
+  stop: {},
+  attack: { targetId: "int", force: "bool?", solo: "bool?" },
+  attacktree: { treeId: "int" },
+  attackitem: { itemId: "int" },
+  attackground: { x: "num", y: "num", treeId: "int?" },
+  follow: { targetId: "int", offX: "num?", offY: "num?" },
+  // `resume` marks the entry the SIM wrote (interruptGatherLoop), which is not a client's to say.
+  harvest: { res: "res", nodeId: "int", ax: "num?", ay: "num?", resume: "none" },
+  returnresources: { depotId: "int?" },
+  buildresume: { buildingId: "int", ax: "num?", ay: "num?" },
+  drink: { wellId: "int" },
+  rootat: { x: "num", y: "num" },
+  cast: { code: "str", targetId: "int", x: "num", y: "num", itemId: "int?" },
+  entangleat: { mineId: "int", adjacent: "bool?" },
+};
+
+/** Has `r` every field of `shape` at its kind, and no field besides (its `tag` apart)? */
+function fits(r: Record<string, unknown>, shape: Record<string, Field>, tag: string): boolean {
   for (const k of Object.keys(r)) {
+    if (k !== tag && r[k] !== undefined && !Object.prototype.hasOwnProperty.call(shape, k)) return false;
+  }
+  for (const [k, f] of Object.entries(shape)) {
     const v = r[k];
-    if (typeof v === "number") { if (!Number.isFinite(v)) return false; }
-    else if (typeof v === "string") { if (v.length > MAX_STR) return false; }
-    else if (typeof v !== "boolean") return false;
+    switch (f) {
+      case "id": if (!isId(v)) return false; break;
+      case "id?": if (v !== undefined && !isId(v)) return false; break;
+      case "int": if (!Number.isSafeInteger(v)) return false; break;
+      case "int?": if (v !== undefined && !Number.isSafeInteger(v)) return false; break;
+      case "num": if (!Number.isFinite(v)) return false; break;
+      case "num?": if (v !== undefined && !Number.isFinite(v)) return false; break;
+      case "str": if (typeof v !== "string" || v.length === 0 || v.length > MAX_STR) return false; break;
+      case "bool": if (typeof v !== "boolean") return false; break;
+      case "bool?": if (v !== undefined && typeof v !== "boolean") return false; break;
+      case "order": if (!isOrderShape(v)) return false; break;
+      case "rally": if (typeof v !== "string" || !RALLY_KINDS.has(v)) return false; break;
+      case "res": if (v !== "gold" && v !== "lumber") return false; break;
+      case "none": if (v !== undefined) return false; break;
+    }
   }
   return true;
+}
+
+/** Is `o` one of the orders a client may send, every field at its kind? */
+function isOrderShape(o: unknown): boolean {
+  if (typeof o !== "object" || o === null || Array.isArray(o)) return false;
+  const kind = (o as { kind?: unknown }).kind;
+  if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(ORDER_SHAPES, kind)) return false;
+  return fits(o as Record<string, unknown>, ORDER_SHAPES[kind as keyof typeof ORDER_SHAPES], "kind");
 }
 
 /** Is `cmd` a `Command` whose every field has the kind the type promises? */
@@ -139,22 +192,7 @@ export function isCommandShape(cmd: unknown): cmd is Command {
   if (typeof cmd !== "object" || cmd === null || Array.isArray(cmd)) return false;
   const c = (cmd as { c?: unknown }).c;
   if (typeof c !== "string" || !Object.prototype.hasOwnProperty.call(SHAPES, c)) return false;
-  const shape = SHAPES[c as Command["c"]];
-  const r = cmd as Record<string, unknown>;
-  for (const [k, f] of Object.entries(shape)) {
-    const v = r[k];
-    switch (f) {
-      case "id": if (!isId(v)) return false; break;
-      case "int": if (!Number.isSafeInteger(v)) return false; break;
-      case "num": if (typeof v !== "number" || !Number.isFinite(v)) return false; break;
-      case "str": if (typeof v !== "string" || v.length === 0 || v.length > MAX_STR) return false; break;
-      case "bool": if (typeof v !== "boolean") return false; break;
-      case "bool?": if (v !== undefined && typeof v !== "boolean") return false; break;
-      case "order": if (!isOrderShape(v)) return false; break;
-      case "rally": if (typeof v !== "string" || !RALLY_KINDS.has(v)) return false; break;
-    }
-  }
-  return true;
+  return fits(cmd as Record<string, unknown>, SHAPES[c as Command["c"]], "c");
 }
 
 export interface Accepted {

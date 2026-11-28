@@ -359,7 +359,33 @@ console.log("a command whose fields are the wrong KIND is refused at the door");
   // the authority's to build, never a client's to send (game/commands.ts).
   check("a pre-paid buildnew order", recv({ c: "order", unitId: 3, order: { kind: "buildnew", defId: "hcas", x: 0, y: 0, gold: 0, lumber: 0, paid: true }, queued: false }), "bad-shape");
   check("a repair order with its own rates", recv({ c: "order", unitId: 3, order: { kind: "repair", buildingId: 4, hpPerSec: 9999, goldPerHp: 0, lumberPerHp: 0 }, queued: false }), "bad-shape");
-  // …while the honest shapes pass untouched.
+  // An order's fields are checked by its KIND: these each reached the sim as "a record of
+  // numbers, strings and booleans" and left a string or NaN on the unit, or sat in its queue.
+  const order = (o, more = {}) => recv({ c: "order", unitId: 3, order: o, queued: false, ...more });
+  check("an attack-move to strings", order({ kind: "attackmove", x: "a", y: "b" }), "bad-shape");
+  check("an attack-move to nowhere", order({ kind: "attackmove" }), "bad-shape");
+  check("an order of no known kind", order({ kind: "zzz" }), "bad-shape");
+  check("…nor one the prototype knows", order({ kind: "toString" }), "bad-shape");
+  check("a follow at a string's offset", order({ kind: "follow", targetId: 4, offX: "a" }), "bad-shape");
+  check("a move with null for a target", order({ kind: "move", x: 0, y: 0, targetId: null }), "bad-shape");
+  check("a fractional attack target", order({ kind: "attack", targetId: 1.5 }), "bad-shape");
+  check("a harvest of no known resource", order({ kind: "harvest", res: "mana", nodeId: 1 }), "bad-shape");
+  check("a harvest marked as the sim's own", order({ kind: "harvest", res: "gold", nodeId: 1, resume: true }), "bad-shape");
+  check("a field the order does not have", order({ kind: "hold", blob: "x" }), "bad-shape");
+  check("…or the command", order({ kind: "hold" }, { blob: "x".repeat(100) }), "bad-shape");
+  check("a cast at an item that is an object", recv({ c: "cast", unitId: 3, code: "Aste", targetId: 0, x: 0, y: 0, queued: false, itemId: {} }), "bad-shape");
+  // …while the honest shapes pass untouched: every order there is, with its optional fields, as
+  // JSON delivers them and as the in-process path hands them over (an absent field `undefined`).
+  for (const o of [
+    { kind: "move", x: 1.5, y: -2, targetId: 7 }, { kind: "attackmove", x: 1, y: 2 }, { kind: "patrol", x: 1, y: 2 },
+    { kind: "hold" }, { kind: "stop" }, { kind: "attack", targetId: 4, force: true, solo: false }, { kind: "attacktree", treeId: 4 },
+    { kind: "attackitem", itemId: 4 }, { kind: "attackground", x: 1, y: 2, treeId: undefined },
+    { kind: "follow", targetId: 4, offX: undefined, offY: -3.5 }, { kind: "harvest", res: "gold", nodeId: 4, ax: 1.5, ay: 2 },
+    { kind: "harvest", res: "lumber", nodeId: 4 }, { kind: "returnresources" }, { kind: "returnresources", depotId: 4 },
+    { kind: "buildresume", buildingId: 4, ax: undefined, ay: undefined }, { kind: "drink", wellId: 4 }, { kind: "rootat", x: 1, y: 2 },
+    { kind: "cast", code: "AHhb", targetId: 4, x: 0, y: 0 }, { kind: "entangleat", mineId: 4 },
+  ]) check(`an honest ${JSON.stringify(o)}`, accepted(order(o, { group: true })), true);
+  check("a cast at an item", accepted(recv({ c: "cast", unitId: 3, code: "Aste", targetId: 0, x: 0, y: 0, queued: false, itemId: 12 })), true);
   check("a plain move", accepted(recv({ c: "order", unitId: 3, order: { kind: "move", x: 10, y: -20 }, queued: true })), true);
   check("a rally onto a unit", accepted(recv({ c: "rally", unitId: 3, x: 0, y: 0, kind: "unit", targetId: 9 })), true);
   check("the last job cancelled (index -1)", accepted(recv({ c: "canceltrain", buildingId: 3, index: -1 })), true);
