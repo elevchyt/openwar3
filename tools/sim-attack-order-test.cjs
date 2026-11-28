@@ -571,6 +571,10 @@ console.log("a crowd on one enemy closes without wiggling");
   // ring fills around it — 8 to 12 of 12 at eight seconds across the thirty phases — and this
   // case is about the crowd closing, not about the enemy's clock.
   enemy.acquireT = 0;
+  // …and every half second after that, where `acquireRearm` would give it its own slot of the
+  // period: the same clock, pinned for the same reason.
+  const rearm = w.acquireRearm;
+  w.acquireRearm = function (u) { return u === enemy ? 0.5 : rearm.call(this, u); };
   for (let i = 1; i < id; i++) w.issueAttack(i, enemy.id, false, true);
   const prev = new Map(); // id -> last displacement
   const reversals = new Map(); // id -> times a unit turned straight back on itself

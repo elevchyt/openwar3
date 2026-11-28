@@ -143,6 +143,36 @@ function build(n, spread, seed, sides = 3) {
   check("…and every unit still scans within the period", seen.size, 600);
 }
 
+// --- 1b. …and an ORDER does not put them back in lockstep --------------------------------
+//
+// An order zeroes the clock so the unit looks at once, and re-armed to a flat half second the
+// whole group then scanned on one step for the rest of the match.
+{
+  const w = build(300, 12000, 9, 1);
+  let scans = 0;
+  const last = new Map();
+  let longest = 0;
+  w.acquireOrAssist = function (u, range, assist) {
+    scans++;
+    if (last.has(u.id)) longest = Math.max(longest, w.elapsed - last.get(u.id));
+    last.set(u.id, w.elapsed);
+    return SimWorld.prototype.acquireOrAssist.call(this, u, range, assist);
+  };
+  for (let i = 0; i < 40; i++) w.tick(1 / 60);
+  for (const u of w.units.values()) w.stop(u.id);
+  scans = 0;
+  w.tick(1 / 60);
+  check("a group told to stop looks at once, all of it", scans, 300);
+  let worst = 0;
+  for (let i = 0; i < 120; i++) {
+    scans = 0;
+    w.tick(1 / 60);
+    worst = Math.max(worst, scans);
+  }
+  check(`…and is spread again straight after (worst ${worst} of 300)`, worst <= Math.ceil(300 / 30), true);
+  check("…with no unit waiting longer than the period (and its own step)", longest <= 0.5 + 1 / 60 + 1e-6, true);
+}
+
 // --- 2. one walk is the old two, exactly, while fights start and spread ---
 {
   let asked = 0, mism = 0, assists = 0;

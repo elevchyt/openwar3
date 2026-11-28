@@ -129,7 +129,9 @@ wherever N things share one period**, and read `p95`/`worst` rather than the mea
 The sim has two more of these, both seeded off the unit id in `SimWorld.add`: the reroute poll
 (`repollT`, `REPATH_POLL_PHASES`) and the idle auto-acquire scan (`acquireT`, `ACQUIRE_PHASES`,
 issue #386 — 600 idle units were a 5 ms p95 step every half second, 2.3 ms spread). Seed a
-phase HALF A STEP into its slot, or float rounding in the `-= dt` countdown merges neighbours.
+phase HALF A STEP into its slot, or float rounding in the `-= dt` countdown merges neighbours —
+and RE-ARM to the slot as well (`acquireRearm`): a clock an order zeroes and a flat period
+re-arms is back in lockstep, group by group, from the first order on.
 
 **In an O(n²) scan, the CHEAPEST predicate goes first.** Every whole-world target scan — the
 sim's `nearestEnemy`/`acquireTarget`/`bestCreepTarget`, `applyAuras`'s inner loop, and the AI's

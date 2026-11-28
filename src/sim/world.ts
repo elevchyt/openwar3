@@ -3058,8 +3058,7 @@ const FOLLOW_LEASH = 48;
 const FOLLOW_SLOT_ARRIVE = 24; // how close a fanned follower parks to its formation slot
 const ACQUIRE_PERIOD = 0.5; // seconds between idle auto-acquire scans
 const DETECT_SWEEP = 0.25; // seconds between detection sweeps (tickDetections) — ours
-/** How many sim steps a crowd's auto-acquire scans are spread over — see `acquireT`'s seed in
- *  `add()`. ACQUIRE_PERIOD is 30 steps at SIM_DT, so 30 phases puts a thirtieth of the world's
+/** How many sim steps a crowd's auto-acquire scans are spread over — see `acquireRearm`. ACQUIRE_PERIOD is 30 steps at SIM_DT, so 30 phases puts a thirtieth of the world's
  *  idle scans on each step instead of all of them on one (issue #386). */
 const ACQUIRE_PHASES = 30;
 // How often an attack-moving unit whose target has stepped OUT OF REACH asks whether a nearer
@@ -10585,12 +10584,8 @@ export class SimWorld {
       // to start its scan clock at 0 and re-arm it to ACQUIRE_PERIOD, so every map-placed unit
       // and everything born on one step scanned on the SAME step for the rest of the match: 600
       // idle units were a 3.6–7 ms step every half second over a 0.55 ms median (issue #386).
-      // The phase comes off the sim's own id counter, so it is identical on every client; an
-      // ORDER still zeroes the clock (issueAttack, the stop, a lost target), so a unit told to
-      // fight still looks at once. Only a fresh unit's first look moves, by under ACQUIRE_PERIOD.
-      // Each phase sits HALF A STEP into its slot: on a step boundary, float rounding in the
-      // `-= dt` count decided which step a slot fired on, and neighbouring slots merged.
-      acquireT: ((unit.id % ACQUIRE_PHASES) + 0.5) * (ACQUIRE_PERIOD / ACQUIRE_PHASES),
+      // Only a fresh unit's first look moves, by under ACQUIRE_PERIOD (acquireRearm).
+      acquireT: this.acquireRearm(unit),
       stuckT: 0,
       stuckRetries: 0,
       corpseT: 0,
@@ -24244,7 +24239,7 @@ export class SimWorld {
         if (curTier < ARMY_TIER || outOfReach) {
           u.acquireT -= dt;
           if (u.acquireT <= 0) {
-            u.acquireT = outOfReach ? ATTACK_MOVE_RETARGET : ACQUIRE_PERIOD;
+            u.acquireT = outOfReach ? ATTACK_MOVE_RETARGET : this.acquireRearm(u);
             const better = this.attackMoveTarget(u, acq);
             if (better && better !== t) {
               const tier = this.attackMoveTier(better);
@@ -24267,7 +24262,7 @@ export class SimWorld {
         if (hadTarget) u.acquireT = 0; // just lost one — re-scan now, don't creep forward
         u.acquireT -= dt;
         if (u.acquireT <= 0) {
-          u.acquireT = ACQUIRE_PERIOD;
+          u.acquireT = this.acquireRearm(u);
           // Sight-gated: an attack-moving army engages what it can SEE, not whatever
           // the sim knows is out there in the fog ahead of it (issue #45). And RANKED,
           // not merely nearest: the army first, then the workers, then the buildings
@@ -24289,7 +24284,7 @@ export class SimWorld {
         const engaged = u.moving || u.inCombat || u.swingLeft >= 0;
         if (engaged && !this.attackMoveStalled(u, t, dt)) return;
         u.targetId = null;
-        u.acquireT = ACQUIRE_PERIOD;
+        u.acquireT = ACQUIRE_PERIOD; // the whole wait, not this unit's next slot: it has just been let go
         u.stallT = 0;
       }
     }
@@ -25084,7 +25079,7 @@ export class SimWorld {
     if (!u.weapon || u.returning) return false;
     u.acquireT -= dt;
     if (u.acquireT > 0) return false;
-    u.acquireT = ACQUIRE_PERIOD;
+    u.acquireT = this.acquireRearm(u);
     const best = this.bestCreepTarget(u, u.aggroRange, true);
     if (!best) return false;
     this.unhideCreep(u); // …which takes the meld's Hold back off with it
@@ -26122,7 +26117,7 @@ export class SimWorld {
     if (caughtUp && acq > 0) {
       u.acquireT -= dt; // throttle the O(units) scan (same period as idle auto-acquire)
       if (u.acquireT <= 0) {
-        u.acquireT = ACQUIRE_PERIOD;
+        u.acquireT = this.acquireRearm(u);
         const enemy = this.acquireTarget(u, acq);
         if (enemy) {
           const leaderId = u.targetId; // save: issueAttack overwrites targetId with the enemy
@@ -31147,6 +31142,28 @@ export class SimWorld {
     return this.units.get(unitId)?.inventory[slot]?.id ?? 0;
   }
 
+  /**
+   * Seconds until `u`'s next turn to scan — what every periodic acquire clock re-arms to, and
+   * what `add()` seeds it with.
+   *
+   * A unit's turn is a fixed SLOT of the period, off its id and the world's own clock, rather
+   * than a whole period from now: an ORDER zeroes the clock (issueAttackMove, the stop, a lost
+   * target), so that a unit told to fight looks at once, and a group told on one step and
+   * re-armed to the same ACQUIRE_PERIOD scanned on one step for the rest of the match — the
+   * seed's spread lasted exactly until the first order (issue #386). The scan after an order's
+   * own is therefore sooner than a period, never later. The slot is the sim's id counter and
+   * `elapsed`, so it is identical on every client and in a loaded save.
+   *
+   * Each slot is HALF A STEP in: on a step boundary, float rounding in the `-= dt` count decided
+   * which step a slot fired on, and neighbouring slots merged. A slot that is NOW is the one
+   * just taken, so it comes round again a period later.
+   */
+  private acquireRearm(u: { id: number }): number {
+    const slot = ((u.id % ACQUIRE_PHASES) + 0.5) * (ACQUIRE_PERIOD / ACQUIRE_PHASES);
+    const left = (slot - (this.elapsed % ACQUIRE_PERIOD) + ACQUIRE_PERIOD) % ACQUIRE_PERIOD;
+    return left > 1e-6 ? left : left + ACQUIRE_PERIOD;
+  }
+
   // Idle (or patrolling) armed units scan for the nearest enemy in acquisition
   // range and turn on it. Creeps acquire within their own aggro range (from the
   // map's per-unit target-acquisition, else the weapon's), and never while asleep
@@ -31158,7 +31175,7 @@ export class SimWorld {
     if (range <= 0) return;
     u.acquireT -= dt;
     if (u.acquireT > 0) return;
-    u.acquireT = ACQUIRE_PERIOD;
+    u.acquireT = this.acquireRearm(u);
     // Creeps pick the highest-threat target (enemy units before buildings); other
     // units auto-acquire the nearest VISIBLE enemy, skipping idle creep camps. When
     // nothing's in that unit's own acquisition range, a non-creep also RALLIES to a fight
@@ -31236,7 +31253,7 @@ export class SimWorld {
     if (!t && !cloaked) {
       u.acquireT -= dt;
       if (u.acquireT <= 0) {
-        u.acquireT = ACQUIRE_PERIOD;
+        u.acquireT = this.acquireRearm(u);
         t = this.acquireTarget(u, w.range, true) ?? undefined; // striking distance only
       }
     }
@@ -31475,7 +31492,7 @@ export class SimWorld {
       // (e.g. a building) onto a real unit that walked into range.
       u.acquireT -= dt;
       if (u.acquireT <= 0) {
-        u.acquireT = ACQUIRE_PERIOD;
+        u.acquireT = this.acquireRearm(u);
         const cur = this.units.get(u.targetId!)!;
         // A POISONER spreads itself first (unpoisonedTarget): once the body it is on wears
         // its poison it turns to the nearest one that does not, and only when everyone in
