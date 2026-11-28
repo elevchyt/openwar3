@@ -16680,7 +16680,9 @@ export class SimWorld {
       let existing: SimBuff | undefined;
       for (let i = 0; i < u.buffs.length; i++) {
         const b = u.buffs[i];
-        if (b.group === group && b.kind === init.kind) { existing = b; break; }
+        // A DRAIN is one LINK's, not the unit's: two Dark Rangers on one victim are two drains,
+        // each moving its own life (drainTransfer), so one caster's never refreshes another's.
+        if (b.group === group && b.kind === init.kind && (group !== DRAIN_GROUP || b.sourceId === init.sourceId)) { existing = b; break; }
       }
       if (existing) {
         existing.value = Math.max(existing.value, init.value ?? 0);
@@ -19279,8 +19281,8 @@ export class SimWorld {
       // classic.battle.net, quoted above). Zeroed rather than stopped, so `tickCast` ends it
       // the ordinary way (`endCast`) and the unit goes back to standing.
       if (channelling && pc) pc.channelLeft = 0;
-      this.stripDrain(caster);
-      this.stripDrain(target);
+      this.stripDrain(caster, dr.casterId);
+      this.stripDrain(target, dr.casterId);
       this.spellLightningStops.push(drainTag(dr.casterId));
     }
     this.drains.length = w;
@@ -19341,11 +19343,12 @@ export class SimWorld {
     return true;
   }
 
-  /** Take the drain buffs (and their art) off one end of a broken channel. */
-  private stripDrain(u: SimUnit | undefined): void {
+  /** Take ONE link's drain buffs (and their art) off one end of a broken channel — the link is
+   *  its caster's, and another caster's drain on the same unit holds on. */
+  private stripDrain(u: SimUnit | undefined, casterId: number): void {
     if (!u || !u.buffs.length) return;
     const before = u.buffs.length;
-    u.buffs = u.buffs.filter((b) => b.group !== DRAIN_GROUP);
+    u.buffs = u.buffs.filter((b) => b.group !== DRAIN_GROUP || b.sourceId !== casterId);
     if (u.buffs.length !== before) this.recomputeStats(u);
   }
 

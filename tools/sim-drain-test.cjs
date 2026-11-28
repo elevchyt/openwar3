@@ -331,5 +331,55 @@ DRAIN.levelData[0].cost = 75;
   check("…and the rider is healed by none of it", rider.hp, 100);
 }
 
+// --- two drains on one unit are two drains ------------------------------------------------
+//
+// The drain buffs were one per unit, so a second caster's cast took the first one's over: the
+// first went on channelling, its beam up, and nothing moved to it any more.
+{
+  const still = { weapon: null, weapons: [], oldWeapons: [], hp: 5000, maxHp: 5000 };
+  const ab = () => [{ id: "ANdr", code: "AHdr", level: 1, cooldownLeft: 0, autocastOn: false }];
+  const w = world();
+  const first = add(w, { ...still, x: 0, y: 0, mana: 300, maxMana: 300 });
+  const second = add(w, { ...still, x: 400, y: 0, mana: 300, maxMana: 300 });
+  const victim = add(w, { ...still, x: 200, y: 0, team: 1, owner: 1 });
+  first.abilities = ab();
+  second.abilities = ab();
+  first.hp = second.hp = 1000;
+  w.issueCast(first.id, "AHdr", victim.id);
+  step(w, 1);
+  w.issueCast(second.id, "AHdr", victim.id);
+  step(w, 1); // it turns round to face her first
+  const at = [first.hp, second.hp, victim.hp];
+  step(w, 2);
+  check("both casters heal, 25 a second each", [first.hp - at[0], second.hp - at[1]].map((x) => Math.round(x)), [50, 50]);
+  check("…for what their victim lost, 50 a second", Math.round(at[2] - victim.hp), 100);
+  // One of them lets go: the other's drain is not stripped with it.
+  w.issueMove(second.id, 800, 400);
+  step(w, 0.2);
+  const hp = first.hp;
+  step(w, 1);
+  check("one caster letting go leaves the other draining", Math.round(first.hp - hp), 25);
+  check("…with one drain left on the victim", drainBuffs(victim), ["dot"]);
+}
+// …and two Blood Mages may siphon EACH OTHER: each pays the other, nothing comes of it, and
+// neither bar is filled from nowhere.
+{
+  const ab = () => [{ id: "ANdr", code: "AHdr", level: 1, cooldownLeft: 0, autocastOn: false }];
+  const w = world();
+  const a = add(w, { x: 0, y: 0, weapon: null, weapons: [], mana: 200, maxMana: 300 });
+  const b = add(w, { x: 200, y: 0, weapon: null, weapons: [], team: 1, owner: 1, mana: 200, maxMana: 300 });
+  a.abilities = ab();
+  b.abilities = ab();
+  DRAIN.levelData[0].data = [0, 15];
+  DRAIN.levelData[0].cost = 0;
+  w.issueCast(a.id, "AHdr", b.id);
+  w.issueCast(b.id, "AHdr", a.id);
+  step(w, 3);
+  check("two mages siphoning each other make no mana", Math.round(a.mana + b.mana), 400);
+  check("…with both channels running", [a.order, b.order], ["cast", "cast"]);
+  DRAIN.levelData[0].data = [25, 0];
+  DRAIN.levelData[0].cost = 75;
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);
 process.exit(failed ? 1 : 0);
