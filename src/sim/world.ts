@@ -1130,6 +1130,10 @@ export interface RepairState {
   goldPerHp: number;
   lumberPerHp: number;
   active: boolean; // arrived + hammering (drives the build animation)
+  /** Where the target stood when the walk to it was last aimed (tickRepair re-aims a walk its
+   *  target has left behind). */
+  aimX: number;
+  aimY: number;
 }
 
 /** Harvesting profile + carried load for worker units. */
@@ -6832,8 +6836,15 @@ export class SimWorld {
    * `collision` when the footprint is unknown, which is the behaviour this replaces.
    */
   private siteGap(w: SimUnit, b: SimUnit): number {
-    const half = Math.max(b.radius, this.buildHalfExtent(b.typeId));
+    const half = this.siteHalf(b);
     return Math.max(Math.abs(w.x - b.x), Math.abs(w.y - b.y)) - half - w.radius;
+  }
+
+  /** Half the ground `b` stands on, centre to edge (siteGap). An UPROOTED Ancient has lifted its
+   *  stamp off the grid (toggleRoot) and is only its own body while it walks, so it is worked at
+   *  from beside the body rather than from the edge of a square it is not standing on. */
+  private siteHalf(b: SimUnit): number {
+    return b.uprooted ? b.radius : Math.max(b.radius, this.buildHalfExtent(b.typeId));
   }
 
   /** Put a worker that is standing INSIDE the structure it has just started onto a free block
@@ -8458,7 +8469,7 @@ export class SimWorld {
     u.stuckT = 0;
     u.stuckRetries = 0;
     u.waitT = 0; // a fresh order is never still parked on the old one
-    u.repair = { targetId: buildingId, hpPerSec, goldPerHp, lumberPerHp, active: false };
+    u.repair = { targetId: buildingId, hpPerSec, goldPerHp, lumberPerHp, active: false, aimX: b.x, aimY: b.y };
     // Walk up to the building's BOX and stop against it (approachExtent), rather than at the
     // nearest cell to its unreachable centre — the same approach a right-click move on a
     // building takes, and what puts the worker inside Repair's own 50 when it arrives.
@@ -8475,8 +8486,8 @@ export class SimWorld {
       return;
     }
     const b = this.units.get(r.targetId);
-    if (!b || !repairable(b) || b.hp >= b.maxHp) {
-      this.stop(u.id); // repaired to full, or the building (or the Siege Engine) is gone
+    if (!b || !repairable(b) || isOffField(b) || b.hp >= b.maxHp) {
+      this.stop(u.id); // repaired to full, or the building (or the Siege Engine) is gone — or carried off
       return;
     }
     // IN RANGE, and nothing else. Repair states its own reach — `Ahrp`/`Arep`/`Arst`/`Aren`
@@ -8486,15 +8497,27 @@ export class SimWorld {
     // it would start hammering a building it was still half a screen away from. Measured
     // hull-to-STAMP like every other approach to a building (siteGap), so "in range" means
     // standing against the wall rather than within 50 of the site's centre.
-    if (this.siteGap(u, b) > this.repairReach(u)) {
+    //
+    // A target that WALKS — a Siege Engine, an uprooted Ancient — is followed until it is back in
+    // that reach: the walk is re-aimed once the target has left where it was aimed by more than
+    // the reach (`ChaseDrift`'s share of the way from far off, as chasePoint re-plans). And a
+    // worker catching up with one still on the move closes to HALF the reach before it stops, or
+    // it would stand at the very edge of it and be left behind again on the next step.
+    const reach = this.repairReach(u);
+    const gap = this.siteGap(u, b);
+    const walks = !b.building || b.uprooted;
+    if (gap > reach || (walks && b.moving && u.moving && gap > reach / 2)) {
       r.active = false; // still on the way
       // …and if the walk has ENDED short — shoved off, path given up, the building itself
       // moved (an uprooted Ancient re-rooting) — take it up again. Without this the worker
       // stands there holding a job it will never do. On the same repath cooldown a blocked
       // chaser keeps, so a site nothing can reach costs one A* every ATTACK_GIVEUP_COOLDOWN
       // rather than one a frame.
-      if (!u.moving && u.repathT <= 0 && !this.walkToBuilding(u, b, this.repairReach(u))) {
-        u.repathT = ATTACK_GIVEUP_COOLDOWN;
+      const strayed = walks && Math.hypot(b.x - r.aimX, b.y - r.aimY) > Math.max(reach, ChaseDrift.far * gap);
+      if ((strayed || !u.moving) && u.repathT <= 0) {
+        r.aimX = b.x;
+        r.aimY = b.y;
+        if (!this.walkToBuilding(u, b, reach)) u.repathT = ATTACK_GIVEUP_COOLDOWN;
       }
       return;
     }
@@ -13287,7 +13310,7 @@ export class SimWorld {
    *  stand on and that is off its owner's pending sites — the nearest to `u`. */
   private besideBuilding(u: SimUnit, b: SimUnit, gap: number): [number, number] | null {
     const n = Math.max(u.footprint, 1);
-    const half = Math.max(b.radius, this.buildHalfExtent(b.typeId));
+    const half = this.siteHalf(b);
     const domain = pathDomain(u);
     const span = Math.ceil((half + u.radius + gap) / PATHING_CELL) + n;
     const [bcx, bcy] = this.grid.worldToCell(b.x, b.y);

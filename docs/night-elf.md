@@ -156,6 +156,11 @@ night elf's buildings. That flag is now real (`targetError`, refusing with the g
 "Unable to target Ancients."), which means the rule holds in both directions without a special
 case anywhere.
 
+An UPROOTED Ancient is mended like any other, and one that is walking is followed: a worker whose
+target has left Repair's reach (`Rng1` 50) goes after it until it is back inside (`tickRepair`,
+the same rule for a Siege Engine). The reach is to the BODY then — the stamp it stood on is off
+the grid while it walks (`siteHalf`).
+
 All four autocast (`Orderon`/`Orderoff`), and none of them is dispatched as a spell: repair is a
 JOB that runs for as long as the building is hurt and the owner can pay. So the card's
 `ability:<code>` arms the ordinary repair order and `tickRenew` hands out the autocast work — to
