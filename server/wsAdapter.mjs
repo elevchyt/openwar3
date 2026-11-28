@@ -45,7 +45,15 @@ export function attachRelay(wss, core, { heartbeatMs = 15_000, maxConnections = 
     // A cap on how many sockets one relay holds. Each is a few KB of buffers and a slot in the
     // heartbeat sweep; an unbounded count is a memory bill anybody on the internet can run up.
     // 1013 is RFC 6455's "Try Again Later".
-    if (wss.clients.size > maxConnections) { ws.close(1013, "Relay is full."); return; }
+    // The socket lives on through the close handshake, so it needs an error listener of its own:
+    // a bad frame (or a reset) in that window is an `error` event, and one nobody listens for is
+    // an uncaught exception — the refused client taking down the relay that refused it, with
+    // every room on it. There is nothing to clean up; the core never saw this connection.
+    if (wss.clients.size > maxConnections) {
+      ws.on("error", () => {});
+      ws.close(1013, "Relay is full.");
+      return;
+    }
     const conn = {
       send: (msg) => {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));

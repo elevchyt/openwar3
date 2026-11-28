@@ -230,6 +230,43 @@ try {
     await delay(HEARTBEAT_MS * 2);
   }
 
+  console.log("a client refused for the connection cap cannot kill the relay");
+  {
+    // Over a real socket and in this process, with room for nobody. The client completes the
+    // upgrade, is sent the 1013 close, and answers it with a frame no WebSocket may send (a
+    // reserved opcode, unmasked). `ws` raises that as `error` on the server's socket.
+    const { WebSocketServer } = await import("ws");
+    const { attachRelay } = await import(pathToFileURL(join(REPO, "server", "wsAdapter.mjs")).href);
+    const { RelayCore } = await import(pathToFileURL(join(REPO, "server", "rooms.mjs")).href);
+    const { connect } = await import("node:net");
+    let uncaught = null;
+    const catcher = (err) => { uncaught = err; };
+    process.on("uncaughtException", catcher);
+    const wss = new WebSocketServer({ port: 0 });
+    await new Promise((res) => wss.on("listening", res));
+    const stop = attachRelay(wss, new RelayCore(), { maxConnections: 0 });
+    const closed = new Promise((res) => wss.on("connection", (ws) => ws.on("close", res)));
+    const sock = connect(wss.address().port, "127.0.0.1");
+    sock.on("error", () => {});
+    sock.write("GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+      + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+    let heard = Buffer.alloc(0);
+    sock.on("data", (d) => {
+      const had = heard.length;
+      heard = Buffer.concat([heard, d]);
+      if (!had) sock.write(Buffer.from([0xf3, 0x80, 0, 0, 0, 0]));
+    });
+    await Promise.race([closed, delay(3000)]);
+    await delay(50);
+    check("it is refused with 1013, Relay is full", heard.includes(Buffer.from([0x03, 0xf5])) && heard.includes("Relay is full."));
+    check(`its illegal frame is nobody's uncaught exception (${uncaught?.message ?? "none"})`, uncaught === null);
+    process.off("uncaughtException", catcher);
+    sock.destroy();
+    stop();
+    for (const ws of wss.clients) ws.terminate();
+    wss.close();
+  }
+
   console.log("a held slot is not held for ever");
   {
     // In-process, over the core the socket adapter wraps, so the hold can be short without
