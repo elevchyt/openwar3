@@ -61,8 +61,9 @@ Every weight in rewards.ts and items.ts is OURS; the map says what a reward does
 
 ## Not done
 
-- v1.30 does not LOAD in the engine yet (`war3map.doo` fails to parse), which is a map-format
-  problem and not this module's; its reward wording is covered by the headless test.
+- v1.30 was saved by a 3.0 editor and needed the engine taught its file formats before it would
+  load at all (docs/map-compatibility.md "A 3.0 editor's map"). It plays now, with the same module
+  and no version check anywhere in it.
 - The ending sequence (after the last day) is answered by its dialog only; nothing about the end
   boss is special-cased.
 

@@ -630,6 +630,42 @@ index fbd43cb761b6de95a8a74aacc2f3087203c5c9e7..bf8e927987f5295727656033499491fa
          }
      }
      return offset;
+diff --git a/dist/cjs/parsers/w3x/doo/doodad.js b/dist/cjs/parsers/w3x/doo/doodad.js
+index 2824e03fc2040c5517bbb15f70f756d16616eb91..1bb806d4e7afe69435b8e196f4c43aa262d98d8a 100644
+--- a/dist/cjs/parsers/w3x/doo/doodad.js
++++ b/dist/cjs/parsers/w3x/doo/doodad.js
+@@ -31,6 +31,17 @@ class Doodad {
+         if (buildVersion > 131) {
+             this.skin = stream.readBinary(4);
+         }
++        // OpenWar3: war3map.doo VERSION 13 (a 2.0-era World Editor; v8 is everything before it)
++        // grew each record by twenty bytes in three places — an int32 before the flags, an int32
++        // after the item sets, and twelve bytes after the editor id. MEASURED off "Test of Balance
++        // v1.30-4p.w3x" against v1.24 of the same map, whose 106 doodads are the same doodads: 54
++        // bytes a record there, 74 here, and every one of the new fields is -1, -1 and zeros. What
++        // they MEAN is not known (nothing in the map sets one), so they are read past and kept as
++        // read. Without this the first record's flags were taken from the middle of the new int
++        // and the parse ran off the end of the file — the map never loaded at all.
++        if (version > 8) {
++            this.ow3Pre = stream.readInt32();
++        }
+         this.flags = stream.readUint8();
+         this.life = stream.readUint8();
+         if (version > 7) {
+@@ -41,7 +52,13 @@ class Doodad {
+                 this.itemSets.push(itemSet);
+             }
+         }
++        if (version > 8) {
++            this.ow3Post = stream.readInt32();
++        }
+         this.editorId = stream.readInt32();
++        if (version > 8) {
++            this.ow3Tail = stream.readUint8Array(new Uint8Array(12));
++        }
+     }
+     save(stream, version, buildVersion) {
+         stream.writeBinary(this.id);
 diff --git a/dist/cjs/parsers/w3x/map.js b/dist/cjs/parsers/w3x/map.js
 index 2e429462c9fe97126996684b8d998a3b7d2c3f21..f0de2e2350c99916185a20c1c3bf9f96152ee322 100644
 --- a/dist/cjs/parsers/w3x/map.js
@@ -834,7 +870,7 @@ index 49ce36b8bddb89496d1873b3200f85ff75c845bf..ee6d758757c8a8e1b25891e99c3f184b
  }
  exports.default = War3MapW3e;
 diff --git a/dist/cjs/parsers/w3x/w3i/file.js b/dist/cjs/parsers/w3x/w3i/file.js
-index be984fa634f4f125fce57ba4a109f455ff8f39b1..2596069827696ba8953e991355afc539acf0fc4b 100644
+index be984fa634f4f125fce57ba4a109f455ff8f39b1..afc0a59e58431851508c1aa4f2eb0bf229baa010 100644
 --- a/dist/cjs/parsers/w3x/w3i/file.js
 +++ b/dist/cjs/parsers/w3x/w3i/file.js
 @@ -53,6 +53,10 @@ class War3MapW3i {
@@ -848,7 +884,41 @@ index be984fa634f4f125fce57ba4a109f455ff8f39b1..2596069827696ba8953e991355afc539
      }
      load(buffer) {
          const stream = new binarystream_1.default(buffer);
-@@ -99,9 +103,27 @@ class War3MapW3i {
+@@ -72,6 +76,23 @@ class War3MapW3i {
+         this.flags = stream.readUint32();
+         this.tileset = stream.readBinary(1);
+         this.campaignBackground = stream.readInt32();
++        // OpenWar3: war3map.w3i VERSION 39 — a map saved by a 3.0 World Editor (build 3.0.1).
++        // MEASURED off "Test of Balance v1.30-4p.w3x" against v1.24 of the same map (v33), whose
++        // every other field is the same value: 69 more bytes of header in four places, and one
++        // int in each player record (player.js). With all of them read the file is consumed to
++        // its last byte — the 5 players, 2 forces and 210 upgrade rows come out whole — and with
++        // any left out it runs off the end, which left the map with no size, so the scene grid
++        // was built with holes in it and the first frame threw. What the new fields MEAN is not
++        // known (no public format note covers v39 yet); they are read past and kept as read:
++        //   1. one int after the loading-screen number (128 here),
++        //   2. 24 bytes between the global weather and the sound environment — an int, three
++        //      floats (10000, 10000, 1.0) and two ints,
++        //   3. ten ints after the three camera distances (0,100,10,0,50,20,100,0,100,-1).
++        // Gated at 39 and not at 34: nothing between has been seen, and a guess there would
++        // misread a file that reads correctly today.
++        if (this.version > 38) {
++            this.ow3LoadingExtra = stream.readInt32();
++        }
+         if (this.version > 24) {
+             this.loadingScreenModel = stream.readNull();
+         }
+@@ -91,6 +112,9 @@ class War3MapW3i {
+             this.fogDensity = stream.readFloat32();
+             stream.readUint8Array(this.fogColor);
+             this.globalWeather = stream.readInt32();
++            if (this.version > 38) {
++                this.ow3WeatherExtra = stream.readUint8Array(new Uint8Array(24));
++            }
+             this.soundEnvironment = stream.readNull();
+             this.lightEnvironmentTileset = stream.readBinary(1);
+             stream.readUint8Array(this.waterVertexColor);
+@@ -99,9 +123,30 @@ class War3MapW3i {
              this.scriptMode = stream.readUint32();
          }
          if (this.version > 30) {
@@ -873,10 +943,13 @@ index be984fa634f4f125fce57ba4a109f455ff8f39b1..2596069827696ba8953e991355afc539
 +                this.minCameraDistance = stream.readUint32();
 +            }
 +        }
++        if (this.version > 38) {
++            this.ow3CameraExtra = stream.readInt32Array(new Int32Array(10));
++        }
          for (let i = 0, l = stream.readInt32(); i < l; i++) {
              const player = new player_1.default();
              player.load(stream, this.version);
-@@ -183,6 +205,13 @@ class War3MapW3i {
+@@ -183,6 +228,13 @@ class War3MapW3i {
              stream.writeUint32(this.graphicsMode);
              stream.writeUint32(this.unknown1);
          }
@@ -890,7 +963,7 @@ index be984fa634f4f125fce57ba4a109f455ff8f39b1..2596069827696ba8953e991355afc539
          stream.writeUint32(this.players.length);
          for (const player of this.players) {
              player.save(stream, this.version);
-@@ -236,6 +265,10 @@ class War3MapW3i {
+@@ -236,6 +288,10 @@ class War3MapW3i {
          if (this.version > 30) {
              size += 8;
          }
@@ -901,6 +974,22 @@ index be984fa634f4f125fce57ba4a109f455ff8f39b1..2596069827696ba8953e991355afc539
          return size;
      }
      /**
+diff --git a/dist/cjs/parsers/w3x/w3i/player.js b/dist/cjs/parsers/w3x/w3i/player.js
+index f18dd64cfb9c06d4676f45446094036a06dcd8a2..a84d41ffc763f3880300627d816adea26392b49a 100644
+--- a/dist/cjs/parsers/w3x/w3i/player.js
++++ b/dist/cjs/parsers/w3x/w3i/player.js
+@@ -20,6 +20,11 @@ class Player {
+         this.id = stream.readInt32();
+         this.type = stream.readInt32();
+         this.race = stream.readInt32();
++        // OpenWar3: w3i v39 puts one more int here (64 on every player of the one map measured
++        // — see file.js).
++        if (version > 38) {
++            this.ow3Extra = stream.readInt32();
++        }
+         this.isFixedStartPosition = stream.readInt32();
+         this.name = stream.readNull();
+         stream.readFloat32Array(this.startLocation);
 diff --git a/dist/cjs/parsers/w3x/w3u/file.js b/dist/cjs/parsers/w3x/w3u/file.js
 index 6b5a2a2e41deee0595104564daf9fdb71fab4257..9113710fb1140299825d1fb27f90ab5ef891567f 100644
 --- a/dist/cjs/parsers/w3x/w3u/file.js
@@ -1030,6 +1119,28 @@ index b602f3b841d5cab7679b90e7505b6b5b64be9278..c412b5465f68e67d0425cea0a14f50c0
          for (const modification of this.modifications) {
              size += modification.getByteLength(useOptionalInts);
          }
+diff --git a/dist/cjs/viewer/grid.js b/dist/cjs/viewer/grid.js
+index f8f11b10761fef9f217186d917dc2582043a35b4..116f67aacb69e987307b6badca50f2883bdb7c61 100644
+--- a/dist/cjs/viewer/grid.js
++++ b/dist/cjs/viewer/grid.js
+@@ -7,8 +7,15 @@ const cell_1 = require("./cell");
+ class Grid {
+     constructor(x, y, width, depth, cellWidth, cellDepth) {
+         this.cells = [];
+-        const columns = width / cellWidth;
+-        const rows = depth / cellDepth;
++        // OpenWar3: WHOLE cells, rounded up. This was a bare division, which is only an integer
++        // when the map is a multiple of 16 tiles across (a cell is 2048 world units) — true of
++        // every size the classic World Editor offers, and not of a map a later editor saved at
++        // 84x84 (Test of Balance v1.30: 10752 / 2048 = 5.25). With 5.25 columns the cells were
++        // filed under fractional keys (`row * 5.25 + column`), so the array had holes in it, the
++        // scene's `for…of` over it met `undefined` and the first frame of the match threw. The
++        // last column and row now simply overhang the map's edge.
++        const columns = Math.ceil(width / cellWidth);
++        const rows = Math.ceil(depth / cellDepth);
+         this.x = x;
+         this.y = y;
+         this.width = width;
 diff --git a/dist/cjs/viewer/handlers/blp/texture.js b/dist/cjs/viewer/handlers/blp/texture.js
 index 26347d6d988194c95415c2a40597123e80bd61a2..3d28cc4165be8474ed4005abfe3ce7265f762b9c 100644
 --- a/dist/cjs/viewer/handlers/blp/texture.js
@@ -1486,7 +1597,7 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..3101fe8514c3933b217efeeaa2f1397b
              solverParams.hd = true;
              // mdxHandler.loadEnv(viewer);
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..39cedf30eed3a3da3651b291eea3906a3709e5ba 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9eb97f388 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -15,12 +15,655 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");

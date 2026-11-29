@@ -1203,6 +1203,28 @@ fields and ability level-ARRAY fields answer their typed default (no rows in
 all: `RACE_PREF_FORSAKEN` (docs/patches.md) and `ITEM_TYPE_EQUIPMENT`, whose index is 1.30.4's
 own `ITEM_TYPE_UNKNOWN`.
 
+## A 3.0 editor's map (w3i v39, war3map.doo v13)
+
+Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map
+(w3i v33, doo v8), field for field — the two files hold the same doodads and the same players, so
+every difference is the format's. No public note covers either layout yet; what the new fields
+MEAN is unknown, and they are read past and kept as read.
+
+* **`war3map.w3i` v39** — 69 more bytes of header and one int per player: an int after the
+  loading-screen number; 24 bytes (an int, three floats, two ints) between the global weather and
+  the sound environment; ten ints after the three camera distances; and an int after each player's
+  race. With all of them the file is consumed to its last byte. Gated at `version > 38`: nothing
+  between 33 and 39 has been seen, and a guess there would misread a file that reads today.
+* **`war3map.doo` v13** — each doodad record is 20 bytes longer: an int before the flags, an int
+  after the item sets, twelve bytes after the editor id.
+* **A map that is not a multiple of 16 tiles across** (84×84 here). The viewer's culling `Grid`
+  divided the map's width by its 2048-unit cell and kept the fraction, so its cells were filed under
+  fractional keys and the first frame threw on a hole in the array. It rounds up now.
+* The map has **no `war3mapUnits.doo`** — its one building is made by the script.
+* Two script functions: `UnitAlive` (common.ai's native, declared by the map itself — it answered
+  the typed default, false) and `UnitHealBJ` (a 3.0 Blizzard.j function, answered as ours in
+  `src/jass/natives/later.ts`).
+
 ## Traps
 
 * **After editing the viewer patch, restart the dev server AND delete `node_modules/.vite`**, or

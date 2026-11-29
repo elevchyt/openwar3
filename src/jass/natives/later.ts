@@ -92,17 +92,32 @@ export function registerLaterNatives(rt: Runtime): void {
     c.rt.hooks?.pauseUnit?.(id, n > 0);
     return JNULL;
   });
-  // BlzUnitHeal(u, source, life, isItem, applyStatBonuses) → the life actually restored.
-  def(rt, "BlzUnitHeal", (c, a) => {
+  // UnitAlive — common.ai's native, which a map script may declare for itself and call (it is in
+  // the game's native table whichever script names it; `native UnitAlive takes unit id returns
+  // boolean` is the standard line for doing so). Declared, it used to be answered with the typed
+  // default — FALSE, for every unit — and Test of Balance v1.30 asks it of each hero it damages:
+  // every hero read as dead and the match was over in its third minute.
+  def(rt, "UnitAlive", (c, a) => {
     const id = simOf(c, a[0]);
+    return jBool(id >= 0 && (c.rt.hooks?.getUnitState?.(id, 0) ?? 0) > 0.405);
+  });
+  // BlzUnitHeal(u, source, life, isItem, applyStatBonuses) → the life actually restored.
+  const heal = (c: NativeCtx, unit: JassValue, amount: number): JassValue => {
+    const id = simOf(c, unit);
     if (id < 0) return jReal(0);
     const h = c.rt.hooks;
     const life = h?.getUnitState?.(id, 0) ?? 0, max = h?.getUnitState?.(id, 1) ?? 0;
     if (life <= 0) return jReal(0); // a dead unit is not healed
-    const healed = Math.max(0, Math.min(asNum(a[2]), max - life));
+    const healed = Math.max(0, Math.min(amount, max - life));
     if (healed > 0) h?.setUnitState?.(id, 0, life + healed);
     return jReal(healed);
-  });
+  };
+  def(rt, "BlzUnitHeal", (c, a) => heal(c, a[0], asNum(a[2])));
+  // UnitHealBJ(u, life) → the life restored. A Blizzard.j function of the 3.0 game, which a 3.0
+  // editor's GUI "Unit - Heal" action compiles to and 1.30.4's Blizzard.j has not got. It is
+  // answered HERE, as ours, rather than carried as JASS (src/compat/preludeLater.ts declares its
+  // name): Test of Balance v1.30's life steal is three calls to it.
+  def(rt, "UnitHealBJ", (c, a) => heal(c, a[0], asNum(a[1])));
   // The clip lengths a later map times its own effects against.
   def(rt, "BlzGetUnitAnimationDuration", (c, a) => {
     const id = simOf(c, a[0]);

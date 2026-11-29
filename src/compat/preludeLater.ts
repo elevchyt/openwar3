@@ -570,6 +570,7 @@ native UnitCanEquipItemOfEquipmentType takes unit whichUnit, equipmentType equip
 native BlzUnitCanEquipItemOfEquipmentType takes unit whichUnit, equipmentType equipmentId returns boolean
 native BlzUnitIsAlive takes unit whichUnit returns boolean
 native BlzUnitHeal takes unit whichUnit, unit source, real life, boolean isItem, boolean applyStatBonuses returns real
+native UnitHealBJ takes unit whichUnit, real life returns real
 native BlzResetUnitTalents takes unit whichUnit returns nothing
 native ChooseRandomItemExWithFilter takes itemtype whichType, integer level, equipmentType whichEquipmentType, itemTag whichTag returns integer
 native ChooseRandomItemExWithFilterAndIncludes takes itemtype whichType, integer level, equipmentType whichEquipmentType, itemTag whichTag, boolean includeInvalidMorphs, boolean includeNonPickRandom returns integer

@@ -104,6 +104,12 @@ endfunction
 function Heal takes nothing returns real
     return BlzUnitHeal(u, u, 500.0, false, false)
 endfunction
+function AliveAi takes nothing returns boolean
+    return UnitAlive(u) and not UnitAlive(null)
+endfunction
+function HealBJ takes nothing returns real
+    return UnitHealBJ(u, 50.0)
+endfunction
 function PauseTwice takes nothing returns nothing
     call BlzPauseUnitEx(u, true)
     call BlzPauseUnitEx(u, true)
@@ -252,6 +258,10 @@ check('bit arithmetic and rounding', run('Bits').s, '15,8,6,3,-1');
 check('BlzConvertColor packs ARGB', run('Color').n, (255 << 24) | (1 << 16) | (2 << 8) | 3);
 check('BlzUnitIsAlive', run('Alive').b, true);
 check('BlzUnitHeal answers what was actually restored (100 → the 400 cap)', [run('Heal').n, life.get(1)], [300, 400]);
+// A map may declare common.ai's `UnitAlive` for itself; left to the typed default it answered
+// FALSE for every unit, and Test of Balance v1.30 read each hero it damaged as dead.
+check('UnitAlive answers for a living unit and not for null', run('AliveAi').b, true);
+check('UnitHealBJ (a 3.0 Blizzard.j function) heals and answers what it restored — nothing, at the cap', [run('HealBJ').n, life.get(1)], [0, 400]);
 run('PauseTwice');
 check('BlzPauseUnitEx is counted: two pauses want two unpauses', take(), [['pause', 1, true], ['pause', 1, true], ['pause', 1, true], ['pause', 1, false]]);
 check('the cooldown, as seconds and as a share of the rank\'s 20', run('Cooldown').s, '25.000|10.000|0.000');
