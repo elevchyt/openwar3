@@ -6,7 +6,7 @@
 // it; this is verified by a test.
 
 import { startServer } from "../electron/server.mjs";
-import { looksLikeInstall, serveInstall, installVersion, REQUIRED_VERSION, DOWNGRADE_VERSIONS } from "../electron/install.mjs";
+import { looksLikeInstall, serveInstall, installVersion, REQUIRED_VERSION, NORMALIZED_STORES } from "../electron/install.mjs";
 import { detectInstall } from "../electron/locate.mjs";
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { PROTOCOL_VERSION } from "../server/rooms.mjs";
@@ -85,9 +85,9 @@ try {
     const declared = /REQUIRED_VERSION\s*=\s*"([^"]+)"/.exec(ts)?.[1];
     ok("the shell asks for the same version the game does", declared === REQUIRED_VERSION,
        `install.mjs ${REQUIRED_VERSION}, version.ts ${declared}`);
-    const downgrades = /DOWNGRADE_VERSIONS[^=]*=\s*\[([^\]]*)\]/.exec(ts)?.[1].match(/"[^"]+"/g)?.map((v) => v.slice(1, -1)).join(",");
-    ok("…and turns back the same builds", downgrades === DOWNGRADE_VERSIONS.join(","),
-       `install.mjs ${DOWNGRADE_VERSIONS}, version.ts ${downgrades}`);
+    const stores = /NORMALIZED_STORES[^=]*=\s*\[([^\]]*)\]/.exec(ts)?.[1].match(/"[^"]+"/g)?.map((v) => v.slice(1, -1)).join(",");
+    ok("…and normalizes the same stores", stores === NORMALIZED_STORES.join(","),
+       `install.mjs ${NORMALIZED_STORES}, version.ts ${stores}`);
     // The Windows installer names the same version on its welcome page
     // (packaging/windows-installer.nsh), in NSIS, where it cannot import either file.
     const nsh = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "packaging", "windows-installer.nsh"), "utf8");
@@ -108,7 +108,9 @@ try {
       ok("a store that claims an older build is refused — no such store exists", !looksLikeInstall(tmp), installVersion(tmp));
       build("1.32.10.18820");
       ok("…and a newer one too — same data, not later data", !looksLikeInstall(tmp));
-      // …except the one the game turns back into 1.30.4: the Internet Archive's copy, which
+      build("1.30.1.10211");
+      ok("a 1.30.1 store is accepted — the mount brings it forward", looksLikeInstall(tmp));
+      // …and the one the game turns back into 1.30.4: the Internet Archive's copy, which
       // "Download game files" falls back on (src/vfs/normalize.ts).
       build("1.31.1.12164");
       ok("the Internet Archive's 1.31.1 is accepted — the mount downgrades it", looksLikeInstall(tmp));

@@ -1,11 +1,11 @@
-// EVERY BUILD PLAYS THE SAME GAME — an MPQ-era install, mounted through the engine's own code,
+// EVERY BUILD PLAYS THE SAME GAME — another build's install, mounted through the engine's own code,
 // reads the tables a 1.30.4 install reads (docs/versions.md, issue #319).
 //
 // The mount turns another build's object tables into 1.30.4's (src/vfs/normalize.ts). A cell it
 // gets wrong is not an error anywhere: that player's Footman simply has different hit points
 // from everybody else's, and a LAN game desyncs with nothing to say why. So this mounts each
-// REAL install it is pointed at — MpqEraDataSource, NormalizeDataSource, the engine's own
-// classes — and compares every object table of all four data sets against the 1.30.4 install's,
+// REAL install it is pointed at — MpqEraDataSource (or CascDataSource, for a 1.30+ store),
+// NormalizeDataSource, the engine's own classes — and compares every object table of all four data sets against the 1.30.4 install's,
 // as tables (row → column → value), plus the parts of the mount a table diff cannot see.
 //
 //   node tools/version-normalize-test.cjs <label>=<folder> [<label>=<folder> …]
@@ -32,6 +32,7 @@ if (!fs.existsSync(path.join(BUILD, "src", "vfs", "normalize.js")) || process.ar
 const { MpqEraDataSource, isMpqEraInstall, buildFingerprint } = require(path.join(BUILD, "src", "vfs", "mpqEra.js"));
 const { NormalizeDataSource, mpqEraBuild } = require(path.join(BUILD, "src", "vfs", "normalize.js"));
 const { loadNormalization } = require(path.join(BUILD, "src", "patches", "normalize", "index.js"));
+const { isCascInstallDir, openCascInstall } = require("./install.cjs");
 const { MappedData } = require(path.join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "utils", "mappeddata.js"));
 
 let failures = 0;
@@ -70,6 +71,13 @@ function slkColumns(bytes) {
   for (const [label, dir] of installs) {
     console.log(`\n${label}: ${dir}`);
     if (!fs.existsSync(dir)) { console.log("  skip  not there"); continue; }
+    if (isCascInstallDir(dir)) {
+      const casc = await openCascInstall(dir);
+      const edits = await loadNormalization(label);
+      check(!!edits, `there is a normalization for the ${label} store`);
+      if (edits) compare(new NormalizeDataSource(casc, edits, label));
+      continue;
+    }
     const files = new Map();
     for (const name of fs.readdirSync(dir)) {
       if (!/\.mpq$/i.test(name)) continue;
@@ -82,41 +90,44 @@ function slkColumns(bytes) {
     console.log(`        ${mpq.mounted.join(" < ")}`);
     const build = mpqEraBuild(mpq, mpq.mounted);
     check(build.exact && build.version === label, `its tables are recognised as ${label}`, `fingerprint ${buildFingerprint(mpq)} → ${build.version}${build.exact ? "" : " (nearest)"}`);
-    const vfs = new NormalizeDataSource(mpq, await loadNormalization(build.version), build.version);
-
-    let cells = 0, tables = 0;
-    const left = [];
-    for (const [name, file] of refTables()) {
-      const ours = fs.readFileSync(file);
-      const theirs = vfs.rawBytes(name);
-      if (!theirs) { left.push(`${name}: not answered`); continue; }
-      if (!vfs.exists(name)) left.push(`${name}: read but not there`);
-      tables++;
-      const ta = table(ours), tb = table(theirs);
-      const ca = /\.slk$/i.test(name) ? slkColumns(ours) : null;
-      for (const id of new Set([...Object.keys(ta.map), ...Object.keys(tb.map)])) {
-        const ra = ta.map[id]?.map, rb = tb.map[id]?.map;
-        if (!ra || !rb) { left.push(`${name} [${id}] ${ra ? "missing" : "extra"}`); continue; }
-        for (const col of new Set([...Object.keys(ra), ...Object.keys(rb)])) {
-          if (ca && !ca.has(col)) continue; // a column 1.30.4's readers never ask for
-          cells++;
-          const va = ra[col] ?? "", vb = rb[col] ?? "";
-          if (va === vb || (empty(va) && empty(vb))) continue;
-          if (/^-?[\d.]+$/.test(va) && /^-?[\d.]+$/.test(vb) && parseFloat(va) === parseFloat(vb)) continue;
-          left.push(`${name} [${id}] ${col}: ${JSON.stringify(vb)} should be ${JSON.stringify(va)}`);
-        }
-      }
-    }
-    for (const l of left.slice(0, 12)) console.log(`        ${l}`);
-    check(left.length === 0, `all four data sets read as 1.30.4's`, `${tables} tables, ${cells.toLocaleString()} cells, ${left.length} differ`);
-    check(vfs.problems.length === 0, "every edit applied", `${vfs.problems.length} problems`);
-
-    // What a table diff cannot see.
-    check(vfs.exists("Units\\Human\\Footman\\Footman.mdx") && vfs.exists("Scripts\\common.j") && vfs.exists("UI\\war3skins.txt"), "the files the engine boots on are there");
-    const cliff = vfs.rawBytes("Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp"), base = vfs.rawBytes("ReplaceableTextures\\Cliff\\Cliff0.blp");
-    check(!!cliff && !!base && Buffer.compare(Buffer.from(cliff), Buffer.from(base)) !== 0, "a tileset's own cliff is reachable as Z.mpq:<path>, and is not the default");
-    check(vfs.exists("A.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp") && !vfs.exists("A.mpq:Units\\Human\\Footman\\Footman.mdx"), "…and a tileset answers only for what it carries");
+    compare(new NormalizeDataSource(mpq, await loadNormalization(build.version), build.version));
   }
   console.log(failures ? `\n${failures} FAILED` : "\nall ok");
   process.exit(failures ? 1 : 0);
 })();
+
+/** Every object table as 1.30.4 has it, and what a table diff cannot see. */
+function compare(vfs) {
+  let cells = 0, tables = 0;
+  const left = [];
+  for (const [name, file] of refTables()) {
+    const ours = fs.readFileSync(file);
+    const theirs = vfs.rawBytes(name);
+    if (!theirs) { left.push(`${name}: not answered`); continue; }
+    if (!vfs.exists(name)) left.push(`${name}: read but not there`);
+    tables++;
+    const ta = table(ours), tb = table(theirs);
+    const ca = /\.slk$/i.test(name) ? slkColumns(ours) : null;
+    for (const id of new Set([...Object.keys(ta.map), ...Object.keys(tb.map)])) {
+      const ra = ta.map[id]?.map, rb = tb.map[id]?.map;
+      if (!ra || !rb) { left.push(`${name} [${id}] ${ra ? "missing" : "extra"}`); continue; }
+      for (const col of new Set([...Object.keys(ra), ...Object.keys(rb)])) {
+        if (ca && !ca.has(col)) continue; // a column 1.30.4's readers never ask for
+        cells++;
+        const va = ra[col] ?? "", vb = rb[col] ?? "";
+        if (va === vb || (empty(va) && empty(vb))) continue;
+        if (/^-?[\d.]+$/.test(va) && /^-?[\d.]+$/.test(vb) && parseFloat(va) === parseFloat(vb)) continue;
+        left.push(`${name} [${id}] ${col}: ${JSON.stringify(vb)} should be ${JSON.stringify(va)}`);
+      }
+    }
+  }
+  for (const l of left.slice(0, 12)) console.log(`        ${l}`);
+  check(left.length === 0, `all four data sets read as 1.30.4's`, `${tables} tables, ${cells.toLocaleString()} cells, ${left.length} differ`);
+  check(vfs.problems.length === 0, "every edit applied", `${vfs.problems.length} problems`);
+
+  // What a table diff cannot see.
+  check(vfs.exists("Units\\Human\\Footman\\Footman.mdx") && vfs.exists("Scripts\\common.j") && vfs.exists("UI\\war3skins.txt"), "the files the engine boots on are there");
+  const cliff = vfs.rawBytes("Z.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp"), base = vfs.rawBytes("ReplaceableTextures\\Cliff\\Cliff0.blp");
+  check(!!cliff && !!base && Buffer.compare(Buffer.from(cliff), Buffer.from(base)) !== 0, "a tileset's own cliff is reachable as Z.mpq:<path>, and is not the default");
+  check(vfs.exists("A.mpq:ReplaceableTextures\\Cliff\\Cliff0.blp") && !vfs.exists("A.mpq:Units\\Human\\Footman\\Footman.mdx"), "…and a tileset answers only for what it carries");
+}

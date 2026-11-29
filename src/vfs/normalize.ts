@@ -9,11 +9,11 @@ import { buildFingerprint } from "./mpqEra";
 // OpenWar3 is written against 1.30.4's tables, the patch chain is stated against them
 // (src/vfs/patch.ts), and every player must read the same game data (src/vfs/version.ts). So an
 // install of any other build has its object tables turned INTO 1.30.4's before anything reads
-// them — forward for an MPQ-era build (1.21a … 1.29.2, the Legacy install Battle.net ships),
-// back for the 1.31.1 store "Download game files" falls back on (docs/casc.md). The edits are
-// `src/patches/normalize/<version>.json`: the 1.30.4 value of every cell that build has
-// differently, in all four data sets, made by `tools/patch-extract.mjs --normalize` off the two
-// builds' own tables and checked by it to leave NO cell of difference.
+// them — forward for an MPQ-era build (1.18a … 1.29.2, the Legacy install Battle.net ships) and
+// for a 1.30.1 store, back for the 1.31.1 store "Download game files" falls back on
+// (docs/casc.md). The edits are `src/patches/normalize/<version>.json`: the 1.30.4 value of every
+// cell that build has differently, in all four data sets, made by `tools/patch-extract.mjs
+// --normalize` off the two builds' own tables and checked by it to leave NO cell of difference.
 //
 // Three things an older build needs that a 1.31.1 store does not:
 //
@@ -38,7 +38,7 @@ const SET_TABLE = /^(custom_v0|custom_v1|melee_v0)\\(units\\[^\\]+\.(?:slk|txt))
 
 /**
  * Which normalization an MPQ-era mount needs: the build its tables ARE, by fingerprint, or —
- * for a build nobody has measured (1.22 … 1.27b, 1.28.0 … 1.28.4, 1.29.0) — the nearest one
+ * for a build nobody has measured (1.17 and before, 1.28.0 … 1.28.4, 1.29.0) — the nearest one
  * that has the same archive layout. `exact` is false then, and the mount says so: the edits
  * state 1.30.4's value for every cell the NEAREST build has differently, so a cell only the
  * unmeasured build changed is left as that build has it.

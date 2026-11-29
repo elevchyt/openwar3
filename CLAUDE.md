@@ -24,7 +24,7 @@ data, or asset behaviour, **consult our sources** and cite what you used.
    - **Every classic build is accepted and NORMALIZED** (read [`docs/versions.md`](docs/versions.md)
      before touching `src/vfs/mpqEra.ts`, `src/vfs/normalize.ts`, `src/vfs/version.ts` or
      `src/patches/normalize/`). 1.30.4 is still the build the engine is WRITTEN against and the
-     one `Warcraft III/` holds, but it is no longer required: an MPQ-era install (1.21a … 1.29.2)
+     one `Warcraft III/` holds, but it is no longer required: an MPQ-era install (1.18a … 1.29.2) or a 1.30.1 store
      has its object tables turned INTO 1.30.4's at the mount and the patch chain laid over
      those, so every player reads one set of numbers. We RECOMMEND Warcraft III 1.29 — the
      "Warcraft III (Legacy)" install Battle.net ships beside Reforged. A build's edits are MADE

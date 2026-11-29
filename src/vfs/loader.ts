@@ -91,16 +91,17 @@ export async function loadProfile(
 
   if (isCascInstall(install.casc)) {
     const casc = await CascDataSource.open(install.casc, onProgress);
-    // A 1.31.1 store (the Internet Archive's copy "Download game files" falls back on) has its
-    // game data put back to 1.30.4's before anything reads it (src/vfs/normalize.ts) — UNDER the
-    // patches, so they land on the same tables a 1.30.4 install has.
+    // Any other store than 1.30.4's has its game data turned into 1.30.4's before anything reads
+    // it (src/vfs/normalize.ts): 1.30.1's brought forward, and 1.31.1's (the Internet Archive's
+    // copy "Download game files" falls back on) put back. UNDER the patches, so they land on the
+    // same tables a 1.30.4 install has.
     const version = buildInfoVersion(install.casc.buildInfo);
     const build = version?.split(".").slice(0, 3).join(".") ?? "";
-    const downgrade = hasNormalization(build) ? await loadNormalization(build) : null;
-    const store = await FallbackArtDataSource.over(downgrade ? new NormalizeDataSource(casc, downgrade, version ?? "") : casc);
+    const edits = hasNormalization(build) ? await loadNormalization(build) : null;
+    const store = await FallbackArtDataSource.over(edits ? new NormalizeDataSource(casc, edits, version ?? "") : casc);
     // …and the game's later patches UNDER the edition overlay, so they reach the live melee
     // tables alone (src/vfs/patch.ts, docs/patches.md): the patches are stated against 1.30.4,
-    // which a 1.31.1 store has just been turned back into.
+    // which any other store has just been turned into.
     // …and, over everything, the icons the tables name and the install lacks, derived from the
     // ones it has (src/vfs/derivedArt.ts, docs/icons.md) — computed here, once, after the mount.
     const vfs = new DerivedArtDataSource(new EditionDataSource(new PatchDataSource(store)));
@@ -112,7 +113,7 @@ export async function loadProfile(
     for (const [key, file] of casc.storeMaps()) {
       if (![...maps.keys()].some((k) => k.toLowerCase() === key.toLowerCase())) maps.set(key, file);
     }
-    const flavour = `casc-${version ?? "unknown"}${downgrade ? "-downgraded" : ""}`;
+    const flavour = `casc-${version ?? "unknown"}${!edits ? "" : build === "1.31.1" ? "-downgraded" : "-normalized"}`;
     return { vfs, mounted: casc.mounted, missing: [], fileCount: casc.list().length, maps, flavour };
   }
 

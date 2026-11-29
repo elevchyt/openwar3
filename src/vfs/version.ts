@@ -21,11 +21,11 @@ import { isMpqEraInstall } from "./mpqEra";
 // and lays the later patches over those, so players on different builds still read one set of
 // numbers. The gate is therefore "is this a build the mount can do that for":
 //
-//   • any MPQ-era install with The Frozen Throne (1.21 … 1.29.2) — among them the Legacy
+//   • any MPQ-era install with The Frozen Throne (1.18 … 1.29.2) — among them the Legacy
 //     install Battle.net ships beside Reforged, which is the one we RECOMMEND: it is the
 //     original game, still downloadable by anyone who owns it;
 //   • a 1.30.4 store, which needs nothing done to it;
-//   • a 1.31.1 store, turned back.
+//   • a 1.30.1 store, brought forward, and a 1.31.1 one, turned back.
 //
 // Reforged itself (1.32+) is not one of them: its store is laid out for another renderer.
 
@@ -35,17 +35,18 @@ import { isMpqEraInstall } from "./mpqEra";
  *  equal `REQUIRED_VERSION` in electron/install.mjs; `pnpm app:test` compares them. */
 export const REQUIRED_VERSION = "1.30.4";
 
-/** CASC builds the mount turns BACK into REQUIRED_VERSION: the Internet Archive's 1.31.1, which
- *  "Download game files" falls back on (src/assets/downloadInstall.ts). MUST equal
- *  `DOWNGRADE_VERSIONS` in electron/install.mjs; `pnpm app:test` compares them. */
-export const DOWNGRADE_VERSIONS: readonly string[] = ["1.31.1"];
+/** CASC builds the mount turns INTO REQUIRED_VERSION: 1.30.1, brought forward, and the Internet
+ *  Archive's 1.31.1, turned back, which "Download game files" falls back on
+ *  (src/assets/downloadInstall.ts). Each has a file in src/patches/normalize/. MUST equal
+ *  `NORMALIZED_STORES` in electron/install.mjs; `pnpm app:test` compares them. */
+export const NORMALIZED_STORES: readonly string[] = ["1.30.1", "1.31.1"];
 
 /** What the player is told to bring. One wording, used by the gate and by every refusal. */
 export const RECOMMENDED_INSTALL = "Warcraft III 1.29 — the \"Warcraft III (Legacy)\" install Battle.net offers beside Reforged";
 
-/** Is this a build the mount downgrades to REQUIRED_VERSION? */
-export const isDowngradable = (version: string | null): boolean =>
-  !!version && DOWNGRADE_VERSIONS.includes(version.split(".").slice(0, 3).join("."));
+/** Is this a store the mount turns into REQUIRED_VERSION? */
+export const isNormalizedStore = (version: string | null): boolean =>
+  !!version && NORMALIZED_STORES.includes(version.split(".").slice(0, 3).join("."));
 
 /** What to say about a folder that is the wrong build. One sentence, naming BOTH versions, so
  *  the player can see what they have as well as what is wanted. Shared by the load gate and by
@@ -95,6 +96,6 @@ export function checkVersion(install: PickedInstall): VersionVerdict {
     };
   }
   const version = buildInfoVersion(install.casc.buildInfo);
-  if (isRequiredVersion(version) || isDowngradable(version)) return { ok: true, version, message: "" };
+  if (isRequiredVersion(version) || isNormalizedStore(version)) return { ok: true, version, message: "" };
   return { ok: false, version, message: wrongVersionMessage(version) };
 }

@@ -165,10 +165,10 @@ export async function writeDownloadedMap(root, name, bytes, { overwrite = true }
  *  compares the two. */
 export const REQUIRED_VERSION = "1.30.4";
 
-/** The builds the game's mount turns back into REQUIRED_VERSION (src/vfs/version.ts, which says
- *  why): the Internet Archive's 1.31.1, which "Download game files" falls back on. `pnpm
+/** The stores the game's mount turns into REQUIRED_VERSION (src/vfs/version.ts, which says why):
+ *  1.30.1, and the Internet Archive's 1.31.1, which "Download game files" falls back on. `pnpm
  *  app:test` compares the two lists. */
-export const DOWNGRADE_VERSIONS = ["1.31.1"];
+export const NORMALIZED_STORES = ["1.30.1", "1.31.1"];
 
 /** What `.build.info` says this folder is — "1.30.4.11274" — or null if it says nothing. The
  *  file is a `|`-separated table with a header row; the row to read is the ACTIVE branch. */
@@ -215,7 +215,7 @@ export function looksLikeInstall(root) {
   if (!existsSync(join(root, "Data"))) return false;
   const version = installVersion(root);
   const build = version?.split(".").slice(0, 3).join(".");
-  return !!build && (build === REQUIRED_VERSION || DOWNGRADE_VERSIONS.includes(build));
+  return !!build && (build === REQUIRED_VERSION || NORMALIZED_STORES.includes(build));
 }
 
 /**

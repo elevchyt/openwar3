@@ -1,7 +1,7 @@
 # Which Warcraft III — every classic build, one game
 
 Issue #319. OpenWar3 used to require The Frozen Throne **1.30.4** and nothing else. It now reads
-**any classic install with The Frozen Throne, 1.21 through 1.31.1**, and plays the *same game* on
+**any classic install with The Frozen Throne, 1.18 through 1.31.1**, and plays the *same game* on
 all of them: the current balance patch.
 
 **What we recommend is Warcraft III 1.29 — the "Warcraft III (Legacy)" install Battle.net offers
@@ -10,16 +10,26 @@ III can still download it, and it needs the least done to it.
 
 | build | storage | what the mount does | checked against |
 | --- | --- | --- | --- |
-| 1.21a | MPQ, `war3 < war3x < war3xlocal < war3patch` | normalize 2 613 cells, derive art | Hive's "Files_1.21a" |
-| 1.28.5 | MPQ, `+ War3Local`, `+ War3Patch` | normalize 2 514 cells, derive art | Hive's "Files_1.28.5" |
+| 1.18a | MPQ, `war3 < war3x < war3xlocal < war3patch` | normalize 2 704 cells, derive art | rebuilt from its patch installer (below) |
+| 1.19a | the same | normalize 2 617 cells, derive art | rebuilt from its patch installer |
+| 1.21a (1.20a … 1.21b) | the same | normalize 2 613 cells, derive art | Hive's "Files_1.21a" |
+| 1.22a (1.22a … 1.24e) | the same | normalize 2 571 cells, derive art | Hive's loose 1.22a and 1.23a `War3Patch.mpq`; 1.24e rebuilt |
+| 1.25a | the same | normalize 2 530 cells, derive art | Hive's loose 1.25a `War3Patch.mpq` |
+| 1.28.5 (1.25b … 1.28.5) | MPQ, `+ War3Local`, `+ War3Patch` | normalize 2 514 cells, derive art | Hive's "Files_1.28.5" |
 | 1.29.1 | MPQ, `Deprecated < War3 < War3Local < War3x < War3xLocal` | normalize 2 452 cells | Hive's "Files_1.29.1" |
 | **1.29.2** | the same | normalize 2 243 cells | Battle.net's Legacy install, and Hive's (identical tables) |
+| 1.30.1 | CASC | normalize 71 cells | Hive's "Files_1.30.1" |
 | 1.30.4 | CASC | nothing — the build the engine is written against | the developer's install |
 | 1.31.1 | CASC, `War3.w3mod` | renamed back + 6 553 cells turned back | docs/casc.md "1.31.1" |
 | 1.32+ (Reforged) | CASC, another layout | **not mounted** — used as the reference instead | — |
 
-A build between those that nobody has measured (1.22 … 1.27b, 1.28.0 … 1.28.4, 1.29.0) is
-mounted as the NEAREST measured one with its archive layout, and the console says so. That is
+A row that names a RANGE covers every release in it: their object tables are the same as the
+build the file is named after (measured for 1.20a–e, 1.21b, 1.23a, 1.24a–e, 1.25b, 1.26a, 1.27a and
+1.27b; 1.28.0 … 1.28.4 have not been seen). **1.25a is not 1.25b**: 16 cells differ.
+
+An MPQ build nobody has measured (1.17a and before, 1.28.0 … 1.28.4, 1.29.0) is mounted as the NEAREST measured one with its archive layout, and the console says so (before 1.29 that is
+always 1.28.5: the test is `Custom_V0`, which even the 1.07 disc has). Counted against 1.30.4 that
+leaves 413 cells wrong on 1.17a, about 19 600 on 1.16a and 1.15, and 48 426 on an unpatched 1.07. That is
 honest about what it is: the edits state 1.30.4's value for every cell the *nearest* build has
 differently, so a cell only the unmeasured build changed stays as that build has it. The fix is
 always the same — get the build, run the two commands below, commit the file.
@@ -37,7 +47,7 @@ every install comes through (`loadProfile`, src/vfs/loader.ts):
           → the edition's data set      EditionDataSource       (docs/editions.md)
             → art the build lacks       DerivedArtDataSource    (docs/icons.md, and below)
 
-The middle step is the new one. `src/patches/normalize/<build>.json` holds the 1.30.4 value of
+The middle step is the one issue #319 added. `src/patches/normalize/<build>.json` holds the 1.30.4 value of
 every cell that build has differently, in **all four data sets**, and it is not written by hand:
 
     node tools/version-survey.mjs --install <folder> --label 1.27b
@@ -45,12 +55,23 @@ every cell that build has differently, in **all four data sets**, and it is not 
 
 The second command writes the file and then APPLIES it to the build's own tables and compares the
 result with the 1.30.4 install's, as tables (row → column → value). It must leave no cell of
-difference, and for the four MPQ builds above it leaves none. `pnpm versions:test` proves the
+difference, and for every build above but 1.31.1 it leaves none. `pnpm versions:test` proves the
 same thing again through the engine's own classes, against the real installs:
 
     node tools/version-normalize-test.cjs "1.29.2=/path/to/Warcraft III (Legacy)" "1.21a=/path/…"
 
-168 tables and 1 254 004 cells per build, all four reading as 1.30.4 does.
+168 tables and 1 254 004 cells per build, all reading as 1.30.4 does (a 1.30+ store is mounted as
+CASC, under the label its normalization is named after). 1.31.1's own store leaves one row over,
+`Custom_V0\Units\UpgradeEffectMetaData.slk [sppb]`, which nothing here reads.
+
+**A release that survives only as its patch installer** — most of them between 1.13 and 1.27b —
+is rebuilt from it: the .exe holds every file of that release's `War3Patch.mpq`, whole or as a
+delta against the disc archives, and those three archives never changed before 1.28:
+
+    node tools/patch-mpq.mjs --patch War3TFT_118a_English.exe --base <any install ≤ 1.27b> --out <folder>
+
+1.21a's, rebuilt this way, is byte for byte the real one in all 575 files (`--check`). Not read:
+1.11 and 1.12 (another container) and 1.13 … 1.14b (an older delta).
 
 **Reforged is the reference, not 1.30.4.** 1.30.4 is only the waypoint the patch chain is stated
 against. What every build is meant to END at is the live game, so the chain's end is checked
@@ -153,7 +174,10 @@ Normalizing adds nothing missing.
   The observer HUD reads its checkbox and pulldown from it; not yet driven on an old build.
 - 1.21a has no `Glue\Dialog.fdf` / `Glue\ListBox.fdf` (1.28.5 not checked).
 - Only the main menu, Options → Video and a melee match were driven on 1.29.2, and the menu and
-  a match on 1.21a. No campaign, LAN game, observer HUD or other screen on an old build.
+  a match on 1.18a, 1.21a and 1.30.1. No campaign, LAN game, observer HUD or other screen on an old build.
 - An MPQ mount reads every archive whole — about 1.1 GB of files for 1.29.2 — where a CASC mount
   reads slices. Not measured in the 32-bit Linux shell (docs/linux.md), which has little room.
-- 1.30.0 … 1.30.3 are CASC stores with no normalization yet and are still refused.
+- 1.30.0, 1.30.2, 1.30.3 and 1.31.0 are CASC stores nobody has a copy of, and are still refused.
+- A build is recognised by three tables, so an install MISSING others still reads as exact. Hive's
+  German and Spanish 1.27b sets are: their `War3Patch.mpq` lacks most of `Custom_V1`, which leaves
+  6 262 cells of the custom and Reign of Chaos sets wrong (melee is right).

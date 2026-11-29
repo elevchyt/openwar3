@@ -1,0 +1,51 @@
+{
+  "from": "1.30.1",
+  "to": "1.30.4",
+  "create": {},
+  "files": {
+    "Units\\AbilityData.slk": {
+      "AHab": {"dataa3":2},
+      "AHfs": {"cast1":0.9,"cast2":0.9,"cast3":0.9,"cast4":0.9},
+      "AEer": {"rng1":600,"herodur2":4,"rng2":600,"herodur3":6,"rng3":600,"rng4":600},
+      "AHad": {"dataa1":2,"dataa2":3.5,"dataa3":5},
+      "ANab": {"datad1":6,"datae1":4,"datad2":11,"datae2":7,"datad3":17,"datae3":11,"datad4":17,"datae4":11},
+      "Acmg": {"datab1":0.35},
+      "Adef": {"dataa1":0.35},
+      "Aesn": {"datae1":300},
+      "AIls": {"comments":"Lightning Shield (item)","dur1":10,"herodur1":10}
+    },
+    "Units\\HumanUpgradeFunc.txt": {
+      "Rhss": {"requires":"hvlt,hkee"}
+    },
+    "Units\\NightElfAbilityFunc.txt": {
+      "Aesn": {"requires":"Resc"}
+    },
+    "Units\\NightElfUnitFunc.txt": {
+      "eaom": {"researches":"Reib,Remk,Resc,Remg,Repb"}
+    },
+    "Units\\NightElfUpgradeFunc.txt": {
+      "Resc": {"requires":"edob"},
+      "Remg": {"buttonpos":"1,1"}
+    },
+    "Units\\UnitBalance.slk": {
+      "hmpr": {"regenmana":0.72},
+      "hctw": {"goldcost":150,"goldrep":150,"bldtm":65,"reptm":65},
+      "otto": {"hp":900,"realhp":900},
+      "Ewar": {"realm":240,"int":16},
+      "edot": {"goldcost":145},
+      "emtg": {"fused":7},
+      "uaco": {"spd":235},
+      "unp1": {"goldrep":545},
+      "unp2": {"goldrep":870},
+      "Nplh": {"realdef":2.8,"agi":16}
+    },
+    "Units\\UnitData.slk": {
+      "emtg": {"cargosize":4}
+    },
+    "Units\\UnitWeapons.slk": {
+      "ebal": {"dmgplus1":44,"mindmg1":45,"avgdmg1":53.5,"maxdmg1":62,"dps":15.2857142857143,"dmgplus2":44,"mindmg2":45,"avgdmg2":53.5,"maxdmg2":62},
+      "efon": {"dmgplus1":15,"mindmg1":16,"avgdmg1":17,"maxdmg1":18,"dmod1":"-","dps":9.71428571428571},
+      "esen": {"dmgplus1":15,"mindmg1":16,"avgdmg1":17,"maxdmg1":18,"dmod1":"-","dps":9.44444444444444}
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # `src/fallback/` — our own art for what an older Warcraft III lacks
 
-OpenWar3 plays every classic build from 1.21 to 1.31.1 ([docs/versions.md](../../docs/versions.md)),
+OpenWar3 plays every classic build from 1.18 to 1.31.1 ([docs/versions.md](../../docs/versions.md)),
 and the older ones are missing art a later patch added: the widescreen console's side panels
 (1.29), the main menu's edition switch (1.28). OpenWar3 ships **zero Blizzard assets**, so what
 fills those holes is art drawn for this project.
