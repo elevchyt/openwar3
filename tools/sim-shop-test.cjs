@@ -96,6 +96,15 @@ const ITEMS = new Map([
     usable: true, perishable: true, powerup: false, droppable: true, sellable: true,
     pawnable: true, pickRandom: false, maxHp: 75, stockMax: 1, stockRegen: 120, stockStart: 0,
   }],
+  // A STACKABLE ware, as a 1.31+ map makes one: "Stats - Max Stacks" (`ista` → stackMax) 3.
+  // Test of Balance's Acorn is this shape (`icla` Charged, `iuse` 1, `ista` 1000).
+  ["acrn", {
+    id: "acrn", name: "Acorn", description: "", icon: "", tip: "", hotkey: "",
+    buttonX: -1, buttonY: -1, model: "", scale: 1, gold: 10, lumber: 0, level: 1,
+    classType: "Charged", abilities: [], charges: 1, cooldownGroup: "",
+    usable: true, perishable: true, powerup: false, droppable: true, sellable: true,
+    pawnable: true, pickRandom: false, maxHp: 75, stockMax: 0, stockRegen: 0, stockStart: 0, stackMax: 3,
+  }],
   ["lmbr", {
     id: "lmbr", name: "Bundle of Lumber", description: "", icon: "", tip: "", hotkey: "",
     buttonX: -1, buttonY: -1, model: "", scale: 1, gold: 100, lumber: 0, level: 1,
@@ -124,7 +133,7 @@ const newWorld = () =>
       : id === VAULT ? { ...UNIT_DEF, abilities: ["Aall", "Apit"] }
       : id === TAVERN ? { ...UNIT_DEF, abilities: ["Ane2", "Asud"] }
       : id === UNIT_STALL ? { ...UNIT_DEF, abilities: ["Aneu", "Asud"] } : UNIT_DEF), has: () => false },
-    { get: (id) => (id === SHOP || id === VAULT ? { makeitems: [], sellitems: ["phea", "lmbr"], sellunits: [] }
+    { get: (id) => (id === SHOP || id === VAULT ? { makeitems: [], sellitems: ["phea", "lmbr", "acrn"], sellunits: [] }
       : id === TAVERN || id === UNIT_STALL || id === BARE_STALL ? { makeitems: [], sellitems: [], sellunits: ["Hamg"] } : undefined),
       has: (id) => [SHOP, VAULT, TAVERN, UNIT_STALL, BARE_STALL].includes(id) });
 
@@ -372,6 +381,60 @@ console.log("\nA UNIT shelf wants somebody standing at it too (SimWorld.unitSale
   check("…and sells", world.purchaseUnit(bare.id, "Hamg", 0), "ok");
   const mine = unit({ typeId: TAVERN, owner: 0, team: 0, x: 2000, y: 2000, radius: 72, building: { constructionLeft: 0, queue: [] } });
   check("our OWN building is commanded, not visited", world.unitSalePatron(mine.id, 0), undefined);
+}
+
+console.log("\nA STACKABLE item pours into the one already carried (SimWorld.stackOnto)");
+// `ItemData.slk` `stackMax`, a column 1.31 added and only a map ever sets. Unread, every
+// "Stackable" item of a later-format map took a slot of its own.
+{
+  world = newWorld();
+  world.captureItems = true;
+  const checkJ = (what, got, want) => check(what, JSON.stringify(got), JSON.stringify(want)); // this file's check is ===
+  const s = shop();
+  const h = hero({ x: 2200, y: 2000, prevX: 2200, prevY: 2000 });
+  world.stashOf(0).gold = 1000;
+  const slots = (u) => u.inventory.map((x) => (x ? `${x.itemId}×${x.charges}` : "-")).join(" ");
+  checkJ("the first Acorn takes a slot", [world.purchaseItem(s.id, h.id, "acrn", 0), slots(h)], ["ok", "acrn×1 - - - - -"]);
+  world.drainItemEvents();
+  checkJ("the second joins it", [world.purchaseItem(s.id, h.id, "acrn", 0), slots(h)], ["ok", "acrn×2 - - - - -"]);
+  const ev = world.drainItemEvents();
+  checkJ("…raising the sale, then EVENT_(PLAYER_)UNIT_STACK_ITEM", ev.map((e) => e.phase), ["sell", "stack"]);
+  checkJ("…whose target is the carried Acorn, at 1 before and 2 after", [ev[1].stackTarget.id === h.inventory[0].id, ev[1].stackPrevCharges, ev[1].stackTarget.charges], [true, 1, 2]);
+  checkJ("…and whose source was emptied", ev[1].item.charges, 0);
+  world.purchaseItem(s.id, h.id, "acrn", 0);
+  checkJ("the stack fills to its cap", slots(h), "acrn×3 - - - - -");
+  world.purchaseItem(s.id, h.id, "acrn", 0);
+  checkJ("…and the next one starts a new stack", slots(h), "acrn×3 acrn×1 - - - -");
+  world.purchaseItem(s.id, h.id, "phea", 0);
+  checkJ("an item that does not stack still takes a slot each", slots(h).includes("phea×1"), true);
+
+  // A full belt: the stackable ware is still bought, anything else is refused.
+  const full = hero({ x: 2200, y: 2100, prevX: 2200, prevY: 2100 });
+  full.inventory = full.inventory.map((_, i) => ({ id: 900 + i, itemId: i ? "phea" : "acrn", charges: 1, cooldownLeft: 0 }));
+  checkJ("a FULL belt still buys what stacks", [world.purchaseItem(s.id, full.id, "acrn", 0), full.inventory[0].charges], ["ok", 2]);
+  checkJ("…and not what does not", world.itemFits(full, "phea"), false);
+  full.inventory[0].charges = 3;
+  checkJ("…nor a stackable one once its stack is at the cap", world.purchaseItem(s.id, full.id, "acrn", 0), "full");
+
+  // Off the ground, and by a script's UnitAddItem: absorbed, and the pickup says by what.
+  full.inventory[0].charges = 1;
+  world.drainItemEvents();
+  const lying = world.createItem("acrn", 2200, 2100);
+  checkJ("a full hero picks a stackable item up", world.unitAddItem(full.id, lying), true);
+  checkJ("…into the stack, and off the ground", [full.inventory[0].charges, world.items.has(lying)], [2, false]);
+  const up = world.drainItemEvents();
+  checkJ("…as a pickup that names the absorbing item, then a stack", [up.map((e) => e.phase), up[0].absorbedBy?.id === full.inventory[0].id], [["pickup", "stack"], true]);
+
+  // More charges than the stack has room for: the stack fills, the rest keeps its own slot.
+  const part = hero({ x: 2300, y: 2000, prevX: 2300, prevY: 2000 });
+  part.inventory[0] = { id: 950, itemId: "acrn", charges: 2, cooldownLeft: 0 };
+  checkJ("an overflow fills the stack and carries the rest", [world.unitAddItem(part.id, world.createItem("acrn", 2300, 2000, 2)), slots(part)], [true, "acrn×3 acrn×1 - - - -"]);
+
+  // Handed over by another hero (a script's UnitAddItem of a HELD item is transferItem).
+  const giver = hero({ x: 2300, y: 2100, prevX: 2300, prevY: 2100 });
+  giver.inventory[0] = { id: 960, itemId: "acrn", charges: 1, cooldownLeft: 0 };
+  checkJ("an item handed to a hero joins his stack", [world.unitAddItem(part.id, 960), slots(part), slots(giver)], [true, "acrn×3 acrn×2 - - - -", "- - - - - -"]);
+  checkJ("a script that names a SLOT gets the slot, not the pile", [world.unitAddItem(part.id, world.createItem("acrn", 2300, 2000), 5), slots(part)], [true, "acrn×3 acrn×2 - - - acrn×1"]);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");

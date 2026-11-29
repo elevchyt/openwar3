@@ -1079,7 +1079,14 @@ export interface ItemSnapshot {
 export interface ItemEvent {
   unit: EventUnitInfo; // GetManipulatingUnit (the buyer, for a sale)
   item: { id: number; typeId: string; charges: number };
-  phase: "pickup" | "drop" | "use" | "sell";
+  phase: "pickup" | "drop" | "use" | "sell" | "stack";
+  /** A "pickup" whose item was wholly poured into one already carried (SimWorld.stackOnto):
+   *  that item, for `BlzGetAbsorbingItem` / `BlzGetManipulatedItemWasAbsorbed`. */
+  absorbedBy?: { id: number; typeId: string; charges: number };
+  /** A "stack" — EVENT_(PLAYER_)UNIT_STACK_ITEM. `item` is the SOURCE, the one losing charges;
+   *  this is the TARGET, the one gaining them, and what it held before. */
+  stackTarget?: { id: number; typeId: string; charges: number };
+  stackPrevCharges?: number;
   /** GetSellingUnit — the SHOP, on a "sell". Blizzard.j's whole Marketplace restock cycle
    *  hangs off it: RemovePurchasedItem answers the sale with
    *  `RemoveItemFromStock(GetSellingUnit(), GetItemTypeId(GetSoldItem()))`. */
@@ -5851,7 +5858,8 @@ export class SimWorld {
     if (!buyer || buyer.owner !== player || !this.isPatron(buyer)) return "nopatron";
     if (!this.inShopRange(shop, buyer)) return "nopatron";
     // A POWERUP never takes a slot, so a full belt does not refuse one (see below).
-    if (!def.powerup && buyer.inventory.indexOf(null) < 0) return "full";
+    // …and neither does one that STACKS onto what the patron already carries (itemFits).
+    if (!def.powerup && !this.itemFits(buyer, itemId, def.charges)) return "full";
     const stash = this.stashOf(player);
     if (stash.gold < def.gold || stash.lumber < def.lumber) return "cost";
 
@@ -5869,17 +5877,21 @@ export class SimWorld {
       this.applyPowerup(buyer, def);
       return "ok";
     }
-    const slot = buyer.inventory.indexOf(null);
     // A fresh potion off the shelf is still bound by the clock the last one started
     // (itemCooldownOn) — buying another is not a way round a cooldown group.
     const bought = { id: this.nextItemId++, itemId, charges: def.charges, cooldownLeft: this.itemCooldownOn(buyer, itemId) };
-    buyer.inventory[slot] = bought;
+    const sold = { ...bought }; // what was SOLD, before any of it is poured into a stack
+    // A STACKABLE ware goes onto the pile the patron already carries (stackOnto); only what
+    // will not fit takes a slot — and `itemFits` above has promised there is one for it.
+    const { stacks } = this.stackOnto(buyer, bought);
+    if (bought.charges > 0 || !stacks.length) buyer.inventory[buyer.inventory.indexOf(null)] = bought;
     this.notifyCreepsOfShopUse(shop, buyer, gameNum("ItemSaleAggroRange"));
     // EVENT_(PLAYER_)UNIT_SELL_ITEM. Blizzard.j listens for this on every neutral-passive
     // building and answers it with RemoveItemFromStock(GetSellingUnit(), …) — so a Marketplace
     // only ever clears a sold item off its shelf (and frees the slot for the next 30s update)
     // BECAUSE this event fires. The seller is the shop; the manipulating unit is the patron.
-    this.noteItem(buyer, bought, "sell", shop);
+    this.noteItem(buyer, sold, "sell", shop);
+    this.raiseStacks(stacks);
     return "ok";
   }
 
@@ -11709,14 +11721,81 @@ export class SimWorld {
    *  (pickUpItem / doDropItem / transferItem / useItem), so a trigger's UnitAddItem and a
    *  hero walking over the item raise the same event, as in WC3. The item is snapshotted:
    *  a consumed powerup no longer exists by the time the event is drained. */
-  private noteItem(u: SimUnit, item: { id: number; itemId: string; charges: number }, phase: ItemEvent["phase"], seller?: SimUnit): void {
+  private noteItem(u: SimUnit, item: { id: number; itemId: string; charges: number }, phase: ItemEvent["phase"], seller?: SimUnit, absorbedBy?: HeldItem | null): void {
     if (!this.captureItems) return;
     this.itemEvents.push({
       unit: eventInfo(u),
       item: { id: item.id, typeId: item.itemId, charges: item.charges },
       phase,
       seller: seller ? eventInfo(seller) : undefined,
+      absorbedBy: absorbedBy ? { id: absorbedBy.id, typeId: absorbedBy.itemId, charges: absorbedBy.charges } : undefined,
     });
+  }
+
+  /**
+   * How many of `charges` of item type `itemId` would pour into stacks `u` ALREADY carries.
+   * Zero for an item that does not stack: `stackMax` ("Stats - Max Stacks", `ista`, a 1.31
+   * field) is 0 on every stock row, so this is only ever a map's own doing. A stack is an item
+   * of the same TYPE with charges on it and fewer than the cap; a spent or chargeless one is
+   * not a stack to add to.
+   */
+  stackRoom(u: SimUnit, itemId: string, charges: number): number {
+    const max = this.itemReg?.get(itemId)?.stackMax ?? 0;
+    if (max <= 0 || charges <= 0) return 0;
+    let room = 0;
+    for (const held of u.inventory) if (held && held.itemId === itemId && held.charges > 0 && held.charges < max) room += max - held.charges;
+    return Math.min(room, charges);
+  }
+
+  /** May `u` take this item at all — a free slot, or stacks with room for every charge of it.
+   *  The ONE answer to "is the inventory full" for an item that is to be CARRIED: asked with a
+   *  bare `indexOf(null)`, a hero with six slots taken could not buy a seventh Acorn. */
+  itemFits(u: SimUnit, itemId: string, charges = this.itemReg?.get(itemId)?.charges ?? 0): boolean {
+    return u.inventory.indexOf(null) >= 0 || (charges > 0 && this.stackRoom(u, itemId, charges) >= charges);
+  }
+
+  /**
+   * ITEM STACKING (1.31): pour an arriving item's charges into the stacks of its type `u`
+   * already carries, first slot first, each up to the type's `stackMax`. `incoming.charges` is
+   * written DOWN by what moved — at zero the arrival was ABSORBED and takes no slot; anything
+   * left is the caller's to place as it always did. Returns the EVENT_(PLAYER_)UNIT_STACK_ITEM
+   * records, for the caller to raise AFTER its own pickup/sell note (`raiseStacks`), and the
+   * item that took the last charge.
+   *
+   * The rule itself is the later game's — common.j (2.0.4) words the responses: "Source is the
+   * item that is losing charges, Target is the item getting charges", and a pickup may name
+   * "the item absorbing the picked up item in case it is stacking". Which stack is filled first
+   * and the order of the two events are OURS; no file states either.
+   *
+   * Called at every door an item enters an inventory by — walked over or handed by a script
+   * (`pickUpItem`), bought (`purchaseItem`), given by another hero (`transferItem`) — and not
+   * for a script that names a SLOT (`UnitAddItemToSlot`), which asked for a place, not a pile.
+   */
+  private stackOnto(u: SimUnit, incoming: { id: number; itemId: string; charges: number }): { into: HeldItem | null; stacks: ItemEvent[] } {
+    const stacks: ItemEvent[] = [];
+    let into: HeldItem | null = null;
+    const max = this.itemReg?.get(incoming.itemId)?.stackMax ?? 0;
+    if (max <= 0) return { into, stacks };
+    for (const held of u.inventory) {
+      if (incoming.charges <= 0) break;
+      if (!held || held.id === incoming.id || held.itemId !== incoming.itemId || held.charges <= 0 || held.charges >= max) continue;
+      const moved = Math.min(incoming.charges, max - held.charges);
+      const prev = held.charges;
+      held.charges += moved;
+      incoming.charges -= moved;
+      into = held;
+      stacks.push({
+        unit: eventInfo(u),
+        item: { id: incoming.id, typeId: incoming.itemId, charges: incoming.charges },
+        phase: "stack",
+        stackTarget: { id: held.id, typeId: held.itemId, charges: held.charges },
+        stackPrevCharges: prev,
+      });
+    }
+    return { into, stacks };
+  }
+  private raiseStacks(stacks: ItemEvent[]): void {
+    if (this.captureItems) for (const e of stacks) this.itemEvents.push(e);
   }
   /** Item events since the last drain (`captureItems`). */
   drainItemEvents(): ItemEvent[] {
@@ -29030,7 +29109,7 @@ export class SimWorld {
    */
   private pickUpOrRefuse(u: SimUnit, it: SimItem): void {
     if (this.pickUpItem(u, it) || u.isIllusion) return;
-    if (u.inventory.length && u.inventory.indexOf(null) < 0) this.refusals.push({ owner: u.owner, key: "Inventoryfull" });
+    if (u.inventory.length && this.items.has(it.id) && u.inventory.indexOf(null) < 0) this.refusals.push({ owner: u.owner, key: "Inventoryfull" });
   }
 
   /** Order a hero to walk to another hero and hand over the item in `slot`. */
@@ -29317,13 +29396,29 @@ export class SimWorld {
       this.removeGroundItem(it.id, true);
       return true;
     }
+    // A STACKABLE item joins the pile of its type the unit already carries (stackOnto) — which
+    // is also why a full bag does not refuse it. A script that names a SLOT asked for a place.
+    const taken = { id: it.id, itemId: it.itemId, charges: it.charges };
+    const { into, stacks } = wantSlot < 0 ? this.stackOnto(u, it) : { into: null, stacks: [] };
+    if (stacks.length && it.charges <= 0) {
+      // ABSORBED: every charge found a stack, so the item itself is gone and no slot is spent.
+      this.removeGroundItem(it.id);
+      this.itemAbilityDefs.delete(it.id);
+      this.noteItem(u, taken, "pickup", undefined, into);
+      this.raiseStacks(stacks);
+      this.stats.item(u.owner);
+      return true;
+    }
     const slot = wantSlot >= 0
       ? (wantSlot < u.inventory.length && !u.inventory[wantSlot] ? wantSlot : -1)
       : u.inventory.indexOf(null);
-    if (slot < 0) return false; // inventory full (or that slot taken) — leave it on the ground
+    // Inventory full (or that slot taken) — leave it on the ground, with whatever charges a
+    // stack did NOT take still on it.
+    if (slot < 0) { this.raiseStacks(stacks); return false; }
     u.inventory[slot] = { id: it.id, itemId: it.itemId, charges: it.charges, cooldownLeft: this.itemCooldownOn(u, it.itemId) };
     this.removeGroundItem(it.id);
     this.noteItem(u, it, "pickup");
+    this.raiseStacks(stacks);
     this.stats.item(u.owner); // Items Obtained (sim/matchStats.ts)
     this.recomputeStats(u); // reflect any stat bonus immediately
     return true;
@@ -29346,14 +29441,20 @@ export class SimWorld {
     // letting go of it, and a map that swaps a hero for another (a morph done by triggers) hands
     // every item across with UnitAddItem, the undroppable ones included.
     if (!byScript && !this.mayLeaveInventory(held)) return;
+    const given = { id: held.id, itemId: held.itemId, charges: held.charges }; // as it left the giver's hand
+    // Handed to a hero already carrying a stack of it, it joins the stack (stackOnto).
+    const { into, stacks } = to === from ? { into: null, stacks: [] } : this.stackOnto(to, held);
+    const absorbed = stacks.length > 0 && held.charges <= 0;
     const dest = to.inventory.indexOf(null);
-    if (dest < 0) { this.spawnGroundItem(held.itemId, to.x, to.y, held.charges, held.id); }
+    if (absorbed) this.itemAbilityDefs.delete(held.id);
+    else if (dest < 0) { this.spawnGroundItem(held.itemId, to.x, to.y, held.charges, held.id); }
     else { to.inventory[dest] = { id: held.id, itemId: held.itemId, charges: held.charges, cooldownLeft: this.itemCooldownOn(to, held.itemId) }; }
     from.inventory[slot] = null;
     from.pendingGive = null;
     from.pendingSell = null;
-    this.noteItem(from, held, "drop");
-    this.noteItem(to, held, "pickup");
+    this.noteItem(from, given, "drop");
+    this.noteItem(to, given, "pickup", undefined, absorbed ? into : null);
+    this.raiseStacks(stacks);
     this.recomputeStats(from);
     this.recomputeStats(to);
   }
@@ -31110,7 +31211,7 @@ export class SimWorld {
       const slot = from.inventory.findIndex((h) => h?.id === itemId);
       if (slot >= 0) {
         if (from.id === unitId) return true; // already his
-        if (u.inventory.indexOf(null) < 0) return false;
+        if (!this.itemFits(u, from.inventory[slot]!.itemId, from.inventory[slot]!.charges)) return false;
         this.transferItem(from, slot, u, true);
         return true;
       }

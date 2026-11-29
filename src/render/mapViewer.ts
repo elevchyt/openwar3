@@ -16627,7 +16627,7 @@ export class MapViewerScene {
       return;
     }
     const def = this.items.get(itemId);
-    if (!def?.powerup && buyer.inventory.indexOf(null) < 0) { // a tome is used, never stored
+    if (!def?.powerup && !world.itemFits(buyer, itemId)) { // a tome is used, never stored; a stackable ware joins its pile
       this.refuse(SHOP_ERROR.full);
       return;
     }

@@ -1144,6 +1144,10 @@ const ITEM_SETTERS: Record<string, (d: ItemDef, v: Val) => void> = {
   isto: (d, v) => { d.stockMax = n(v); },
   istr: (d, v) => { d.stockRegen = n(v); },
   isst: (d, v) => { d.stockStart = n(v); },
+  // "Stats - Max Stacks" (Units\\UnitMetaData.slk `ista` → `stackMax`, a 1.31 field): the one
+  // thing that makes an item STACK. Unrouted, every "Stackable" item of a later-format map took
+  // a slot of its own (ItemDef.stackMax).
+  ista: (d, v) => { d.stackMax = n(v); },
 };
 
 function cloneItem(base: ItemDef, id: string): ItemDef {

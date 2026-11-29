@@ -77,6 +77,12 @@ export interface ItemDef {
   stockMax: number;
   stockRegen: number;
   stockStart: number;
+  /** `ItemData.slk` `stackMax` — "Stats - Max Stacks" (`ista`), a column 1.31 ADDED: how many
+   *  charges one slot of this item may hold. Above zero, an item a unit ACQUIRES pours its charges
+   *  into one of the same type it already carries instead of taking a slot (SimWorld.stackOnto).
+   *  1.30.4's table has no such column and every stock row in 2.0.4's is 0, so only a map's own
+   *  object data ever turns it on — Test of Balance sets it on 68 items. */
+  stackMax: number;
 }
 
 export class ItemRegistry {
@@ -241,6 +247,7 @@ export function loadItemRegistry(vfs: DataSource): ItemRegistry {
       stockMax: num(r, "stockMax", 0),
       stockRegen: num(r, "stockRegen", 0),
       stockStart: num(r, "stockStart", 0),
+      stackMax: num(r, "stackMax", 0), // absent before 1.31 (see ItemDef.stackMax)
     });
   }
   return new ItemRegistry(defs);
@@ -260,7 +267,7 @@ export function blankItemDef(id: string): ItemDef {
     model: itemModel(""), scale: 1, gold: 0, lumber: 0, level: 0, classType: "Miscellaneous", abilities: [],
     charges: 0, cooldownGroup: "", ignoreCooldown: false, usable: false, perishable: false, powerup: false,
     droppable: true, dropOnDeath: false, sellable: false, pawnable: false, pickRandom: false, maxHp: 75, stockMax: 0,
-    stockRegen: 0, stockStart: 0,
+    stockRegen: 0, stockStart: 0, stackMax: 0,
   };
 }
 

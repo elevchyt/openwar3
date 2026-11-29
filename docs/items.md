@@ -530,6 +530,22 @@ still keep an item in the body (`SimWorld.dropInventory`, issue #231): an undrop
 by the hint above, and an ILLUSION drops nothing, because its inventory is a picture of the
 original's items by id.
 
+## Stackable items (1.31)
+
+`ItemData.slk` grew a `stackMax` column in 1.31 — "Stats - Max Stacks", `ista` in a map's object
+data. It is 0 on every stock row through 2.0.4, so only a MAP turns it on (Test of Balance sets
+it on 68 items). Above zero, an item a unit ACQUIRES pours its charges into one of the same
+type it already carries, first slot first, up to the cap (`SimWorld.stackOnto`); with every
+charge poured the arrival is ABSORBED and takes no slot, which is also why a full bag still
+takes it (`itemFits` is the one "is the inventory full" for a carried item). It is done at all
+three doors — picked up or added by a script (`pickUpItem`), bought (`purchaseItem`), handed
+over (`transferItem`) — and not for a script that names a SLOT. Only an item with charges
+stacks. The script hears `EVENT_(PLAYER_)UNIT_STACK_ITEM` (319/318) with
+`BlzGetStackingItemSource`/`Target`/`TargetPreviousCharges`, and a pickup that was absorbed
+answers `BlzGetAbsorbingItem`. The responses' meaning is common.j's own (2.0.4); which stack is
+filled first and the order of the pickup and stack events are OURS. Not done: dragging one
+stack onto another in the inventory, and splitting a stack.
+
 ## Loot does not stack
 
 A NEW ground item comes to rest on its snapped cell unless another item already lies within 48

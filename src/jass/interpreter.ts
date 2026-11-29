@@ -135,7 +135,12 @@ export interface HeroEvent {
 export interface ItemEvent {
   unit: UnitSnapshot;
   item: { id: number; typeId: string; charges: number };
-  phase: "pickup" | "drop" | "use" | "sell";
+  phase: "pickup" | "drop" | "use" | "sell" | "stack";
+  /** A pickup wholly poured into an item already carried — BlzGetAbsorbingItem (the sim's ItemEvent). */
+  absorbedBy?: { id: number; typeId: string; charges: number };
+  /** A "stack": the item GAINING charges and what it held before; `item` is the one losing them. */
+  stackTarget?: { id: number; typeId: string; charges: number };
+  stackPrevCharges?: number;
   /** GetSellingUnit — the shop, on a "sell" (see the sim's ItemEvent). */
   seller?: UnitSnapshot;
 }
@@ -262,6 +267,9 @@ const EVENT_PLAYER_UNIT_DROP_ITEM = 48;
 const EVENT_UNIT_DROP_ITEM = 85;
 const EVENT_PLAYER_UNIT_SELL_ITEM = 271;
 const EVENT_UNIT_SELL_ITEM = 288;
+// Item stacking, 1.31 (src/compat/preludeLater.ts states the same two numbers to the script).
+const EVENT_PLAYER_UNIT_STACK_ITEM = 319;
+const EVENT_UNIT_STACK_ITEM = 318;
 // A unit BOUGHT from a shop — a Tavern hero, a Mercenary Camp's ogre (common.j 269 player /
 // 286 unit). One event id apart from SELL_ITEM and a different event: this one hands the
 // script GetSoldUnit, and blizzard.j's melee opening is its headline caller
@@ -2363,9 +2371,20 @@ export class Interpreter {
       // On a sale the SHOP answers GetSellingUnit — which is the only handle Blizzard.j's
       // RemovePurchasedItem has to take the sold item back off the shelf with.
       if (e.seller) responses.set("SellingUnit", this.rt.unitForSim(e.seller));
+      // Item stacking (1.31, SimWorld.stackOnto). A pickup that was poured whole into an item
+      // already carried names it; the stack event names both ends and the old count.
+      if (e.absorbedBy) {
+        responses.set("AbsorbingItem", this.rt.itemForSim({ ...e.absorbedBy, x: e.unit.x, y: e.unit.y }));
+        responses.set("ManipulatedItemWasAbsorbed", jBool(true));
+      }
+      if (e.phase === "stack" && e.stackTarget) {
+        responses.set("StackingItemSource", item);
+        responses.set("StackingItemTarget", this.rt.itemForSim({ ...e.stackTarget, x: e.unit.x, y: e.unit.y }));
+        responses.set("StackingItemTargetPreviousCharges", jInt(e.stackPrevCharges ?? 0));
+      }
       const phase = ITEM_PHASES.indexOf(e.phase as (typeof ITEM_PHASES)[number]);
-      const playerEvt = phase < 0 ? EVENT_PLAYER_UNIT_SELL_ITEM : EVENT_PLAYER_UNIT_DROP_ITEM + phase;
-      const unitEvt = phase < 0 ? EVENT_UNIT_SELL_ITEM : EVENT_UNIT_DROP_ITEM + phase;
+      const playerEvt = e.phase === "stack" ? EVENT_PLAYER_UNIT_STACK_ITEM : phase < 0 ? EVENT_PLAYER_UNIT_SELL_ITEM : EVENT_PLAYER_UNIT_DROP_ITEM + phase;
+      const unitEvt = e.phase === "stack" ? EVENT_UNIT_STACK_ITEM : phase < 0 ? EVENT_UNIT_SELL_ITEM : EVENT_UNIT_DROP_ITEM + phase;
       // A SELL_ITEM event belongs to the SHOP, not to the buyer: Blizzard.j registers
       // RemovePurchasedItem on Player(PLAYER_NEUTRAL_PASSIVE) — the Marketplace's owner —
       // and a Human buying there is nobody's neutral-passive unit. Match on the seller.

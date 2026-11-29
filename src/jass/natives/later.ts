@@ -458,11 +458,14 @@ export function registerLaterNatives(rt: Runtime): void {
   // EQUIPMENT_TYPE_NONE / ITEMTAG_TYPE_UNDEFINED are index 0 of their types.
   for (const name of ["GetItemEquipmentType", "BlzGetItemEquipmentType"]) def(rt, name, (c) => c.rt.enumHandle("EquipmentType", 0));
   for (const name of ["GetItemTag", "BlzGetItemTag"]) def(rt, name, (c) => c.rt.enumHandle("ItemTag", 0));
-  // …and the item-stacking responses of 1.32, an inventory rule (charges merging on pickup)
-  // this engine does not apply: no item absorbs another.
-  for (const name of ["BlzGetAbsorbingItem", "BlzGetStackingItemSource", "BlzGetStackingItemTarget"]) def(rt, name, () => JNULL);
-  def(rt, "BlzGetManipulatedItemWasAbsorbed", () => jBool(false));
-  def(rt, "BlzGetStackingItemTargetPreviousCharges", () => jInt(0));
+  // …and the item-stacking responses: charges merging as an item is acquired (SimWorld.stackOnto,
+  // an item whose "Max Stacks" a map set). Each reads the event's own response, set by
+  // Interpreter.pumpItemEvents, and answers null / false / 0 outside one.
+  for (const [name, key] of [["BlzGetAbsorbingItem", "AbsorbingItem"], ["BlzGetStackingItemSource", "StackingItemSource"], ["BlzGetStackingItemTarget", "StackingItemTarget"]]) {
+    def(rt, name, (c) => c.rt.eventResponse(key));
+  }
+  def(rt, "BlzGetManipulatedItemWasAbsorbed", (c) => jBool(c.rt.eventResponse("ManipulatedItemWasAbsorbed").k === "bool" && truthy(c.rt.eventResponse("ManipulatedItemWasAbsorbed"))));
+  def(rt, "BlzGetStackingItemTargetPreviousCharges", (c) => { const v = c.rt.eventResponse("StackingItemTargetPreviousCharges"); return v.k === "int" ? v : jInt(0); });
 
   // Object FIELDS with no row behind them yet. The 1.31 field API reads and writes through one
   // table (src/compat/blzFields.ts), which today holds unit, weapon and ability fields; an
