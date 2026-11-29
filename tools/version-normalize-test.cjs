@@ -11,6 +11,9 @@
 //   node tools/version-normalize-test.cjs <label>=<folder> [<label>=<folder> …]
 //   OPENWAR3_VERSIONS="1.29.2=/path;1.21a=/path" pnpm versions:test
 //
+// A folder labelled `refused` is one the loader must NOT take (an unmeasured build, or one older
+// than 1.17).
+//
 // Skips (exit 0) with no installs named, and without the extracted 1.30.4 tables.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -88,9 +91,11 @@ function slkColumns(bytes) {
     check(isMpqEraInstall(files.keys()), "the folder is an MPQ-era install");
     const mpq = await MpqEraDataSource.open(files);
     console.log(`        ${mpq.mounted.join(" < ")}`);
-    const build = mpqEraBuild(mpq, mpq.mounted);
-    check(build.exact && build.version === label, `its tables are recognised as ${label}`, `fingerprint ${buildFingerprint(mpq)} → ${build.version}${build.exact ? "" : " (nearest)"}`);
-    compare(new NormalizeDataSource(mpq, await loadNormalization(build.version), build.version));
+    const build = mpqEraBuild(mpq);
+    if (label === "refused") { check(build === null, "it is no build we play, so the loader refuses it", `fingerprint ${buildFingerprint(mpq)} → ${build ?? "no build"}`); continue; }
+    check(build === label, `its tables are recognised as ${label}`, `fingerprint ${buildFingerprint(mpq)} → ${build ?? "no build"}`);
+    if (!build) continue;
+    compare(new NormalizeDataSource(mpq, await loadNormalization(build), build));
   }
   console.log(failures ? `\n${failures} FAILED` : "\nall ok");
   process.exit(failures ? 1 : 0);

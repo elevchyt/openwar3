@@ -108,7 +108,7 @@ function bspatch(old, p) {
 function rebuild(patchFile, disc) {
   const outer = openMpq(fs.readFileSync(patchFile), patchFile);
   const inner = outer.get("Patch_War3x.mpq");
-  if (!inner) throw new Error(`${patchFile}: no Patch_War3x.mpq — not a Frozen Throne patch this reads (1.11 and 1.12 are built otherwise)`);
+  if (!inner) throw new Error(`${patchFile}: no Patch_War3x.mpq — not a Frozen Throne patch this reads`);
   const patch = openMpq(inner.bytes(), "Patch_War3x.mpq");
   // Files the patch lays on the DISK (melee maps, replays.ico) are in the same list and are not
   // the archive's; their deltas are against the player's own folder.

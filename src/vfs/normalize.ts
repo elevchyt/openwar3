@@ -9,7 +9,7 @@ import { buildFingerprint } from "./mpqEra";
 // OpenWar3 is written against 1.30.4's tables, the patch chain is stated against them
 // (src/vfs/patch.ts), and every player must read the same game data (src/vfs/version.ts). So an
 // install of any other build has its object tables turned INTO 1.30.4's before anything reads
-// them — forward for an MPQ-era build (1.18a … 1.29.2, the Legacy install Battle.net ships) and
+// them — forward for an MPQ-era build (1.17a … 1.29.2, the Legacy install Battle.net ships) and
 // for a 1.30.1 store, back for the 1.31.1 store "Download game files" falls back on
 // (docs/casc.md). The edits are `src/patches/normalize/<version>.json`: the 1.30.4 value of every
 // cell that build has differently, in all four data sets, made by `tools/patch-extract.mjs
@@ -37,19 +37,15 @@ import { buildFingerprint } from "./mpqEra";
 const SET_TABLE = /^(custom_v0|custom_v1|melee_v0)\\(units\\[^\\]+\.(?:slk|txt))$/i;
 
 /**
- * Which normalization an MPQ-era mount needs: the build its tables ARE, by fingerprint, or —
- * for a build nobody has measured (1.17 and before, 1.28.0 … 1.28.4, 1.29.0) — the nearest one
- * that has the same archive layout. `exact` is false then, and the mount says so: the edits
- * state 1.30.4's value for every cell the NEAREST build has differently, so a cell only the
- * unmeasured build changed is left as that build has it.
+ * Which normalization an MPQ-era mount needs: the build its tables ARE, by fingerprint — or null
+ * for one that is not played: older than 1.17 (no model for three of the Tavern's heroes), never
+ * measured (1.28.0 … 1.28.4, 1.29.0), or with game files somebody has changed.
+ * Such an install is REFUSED at the loader (src/vfs/version.ts `unsupportedMpqMessage`). It used
+ * to borrow the nearest measured build's edits, which left every cell only it changed at its own
+ * value — a different game from everybody else's with nothing on screen to say so.
  */
-export function mpqEraBuild(source: DataSource, mounted: string[]): { version: string; exact: boolean } {
-  const known = FINGERPRINTS[buildFingerprint(source)];
-  if (known) return { version: known, exact: true };
-  const has = (name: string): boolean => mounted.some((m) => m.toLowerCase() === name);
-  if (has("deprecated.mpq")) return { version: "1.29.2", exact: false };
-  if (source.exists("Custom_V0\\Units\\UnitBalance.slk")) return { version: "1.28.5", exact: false };
-  return { version: "1.21a", exact: false };
+export function mpqEraBuild(source: DataSource): string | null {
+  return FINGERPRINTS[buildFingerprint(source)] ?? null;
 }
 
 export class NormalizeDataSource implements DataSource {

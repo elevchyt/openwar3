@@ -3,7 +3,7 @@ import { buildInfoVersion, CascDataSource, isCascInstall } from "./casc";
 import type { DataSource, LoadProgress } from "./types";
 import type { ContentProfile } from "./profiles";
 import { installMaps, type PickedInstall } from "../assets/opfs";
-import { checkVersion } from "./version";
+import { checkVersion, UnsupportedBuildError, unsupportedMpqMessage } from "./version";
 import { setCustomKeys } from "../data/customKeys";
 import { setMapWriter } from "../assets/downloadedMaps";
 import { EditionDataSource } from "./edition";
@@ -51,7 +51,7 @@ export async function loadProfile(
   // runs is a check the others are exempt from. It is also why a player who patches Warcraft III
   // between launches is told on the next one.
   const verdict = checkVersion(install);
-  if (!verdict.ok) throw new Error(verdict.message);
+  if (!verdict.ok) throw new UnsupportedBuildError(verdict.message);
 
   // The player's own `CustomKeys.txt` (issue #142), handed to the data layer HERE for the same
   // reason the version gate is asked here: this is the one function all three doors pass
@@ -71,13 +71,11 @@ export async function loadProfile(
   // (the launcher's), and it is the archives beside them that are the game.
   if (isMpqEraInstall(install.files.keys())) {
     const mpq = await MpqEraDataSource.open(install.files, onProgress);
-    const build = mpqEraBuild(mpq, mpq.mounted);
-    if (!build.exact) {
-      console.warn(`[install] this build's tables match no measured version — normalizing it as ${build.version}, the nearest with its archive layout (docs/versions.md)`);
-    }
+    const build = mpqEraBuild(mpq);
+    if (!build) throw new UnsupportedBuildError(unsupportedMpqMessage(mpq.mounted));
     onProgress?.("Bringing the game data up to date…");
-    const edits = await loadNormalization(build.version);
-    const normalized: DataSource = edits ? new NormalizeDataSource(mpq, edits, build.version) : mpq;
+    const edits = await loadNormalization(build);
+    const normalized: DataSource = edits ? new NormalizeDataSource(mpq, edits, build) : mpq;
     // …and our own remakes of the art this build lacks, UNDER everything that derives art, so a
     // drawn file is found before a stand-in is computed (src/vfs/fallbackArt.ts).
     const store = await FallbackArtDataSource.over(normalized);
@@ -85,7 +83,7 @@ export async function loadProfile(
     onProgress?.("Preparing icons…");
     vfs.prepare();
     const missing = profile.archives.filter((a) => !mpq.mounted.some((m) => m.toLowerCase() === a));
-    const flavour = `mpq-${build.version}${build.exact ? "" : "~"}-normalized`;
+    const flavour = `mpq-${build}-normalized`;
     return { vfs, mounted: mpq.mounted, missing, fileCount: mpq.list().length, maps, flavour };
   }
 

@@ -1,6 +1,7 @@
 import type { PickedInstall, InstallFiles } from "./opfs";
 import type { DownloadProgress, GameFilesSource } from "./downloadInstall";
 import { isMpqEraInstall, MPQ_ERA_ORDER } from "../vfs/mpqEra";
+import type { RefusedFolder } from "../vfs/version";
 import {
   fetchCasc, fetchInstallAnsi, fetchInstallFile, lazyMapFile,
   type FileUrl, type InstallManifest,
@@ -25,7 +26,7 @@ import {
  *  two boots apart. */
 interface NativeBridge {
   installPath(): Promise<InstalledFolder>;
-  pickInstall(): Promise<string | null>;
+  pickInstall(): Promise<PickedFolder | null>;
   /** Absent on a shell older than "Download game files". */
   downloadInstall?(sources: GameFilesSource[], onProgress: (p: DownloadProgress) => void): Promise<string | null>;
   /** The load gate's Cancel: abort that transfer mid-flight. Absent with it. */
@@ -187,10 +188,16 @@ export async function rememberedInstall(): Promise<InstalledFolder> {
   return (await bridge()?.installPath()) ?? { path: null, valid: false, present: false, version: null };
 }
 
-/** Open the OS folder picker. Null if the player cancelled, or picked something that is not a
- *  Warcraft III folder — the shell checks that where the disk is, rather than letting a mount
- *  fail three steps later. */
-export async function pickNativeInstall(): Promise<string | null> {
+/** What the OS folder picker came back with: the folder, or why it was refused. */
+export interface PickedFolder {
+  path?: string;
+  refused?: RefusedFolder;
+}
+
+/** Open the OS folder picker. Null if the player cancelled. A folder that is not one OpenWar3
+ *  plays comes back `refused` — the shell checks that where the disk is, rather than letting a
+ *  mount fail three steps later. */
+export async function pickNativeInstall(): Promise<PickedFolder | null> {
   return (await bridge()?.pickInstall()) ?? null;
 }
 

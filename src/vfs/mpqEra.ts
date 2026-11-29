@@ -139,10 +139,11 @@ export function fnv1a(bytes: Uint8Array): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
-/** The tables a build is told apart by: the balance of every unit and of every ability, and
- *  Reign of Chaos's melee abilities — the one table 1.29.2 has and 1.29.1 does not, with every
- *  live table the same between them. */
-export const FINGERPRINT_FILES = ["Units\\UnitBalance.slk", "Units\\AbilityData.slk", "Melee_V0\\Units\\AbilityData.slk"] as const;
+/** The tables a build is told apart by: the balance of every unit and of every ability; Reign of
+ *  Chaos's melee abilities — the one table 1.29.2 has and 1.29.1 does not, with every live table
+ *  the same between them — and the custom set's units, which the German and Spanish 1.27b keep as
+ *  the disc's (their War3Patch.mpq leaves that set out) with every other one of these the same. */
+export const FINGERPRINT_FILES = ["Units\\UnitBalance.slk", "Units\\AbilityData.slk", "Melee_V0\\Units\\AbilityData.slk", "Custom_V1\\Units\\UnitBalance.slk"] as const;
 
 /**
  * A build's fingerprint: a hash of its live balance tables.

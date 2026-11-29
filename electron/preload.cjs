@@ -69,8 +69,8 @@ contextBridge.exposeInMainWorld("ow3native", {
    *  that has been moved or deleted is reported rather than silently re-asked for, so the
    *  screen can say which one it lost. */
   installPath: () => ipcRenderer.invoke("ow3:install-get"),
-  /** Open the OS folder picker. Resolves to the chosen path, or null if the player cancelled
-   *  or picked something that is not an install. */
+  /** Open the OS folder picker. Resolves to `{ path }`, to `{ refused }` for a folder OpenWar3 does
+   *  not play (electron/install.mjs `describeRefusal`), or to null if the player cancelled. */
   pickInstall: () => ipcRenderer.invoke("ow3:install-pick"),
   /** "Download game files": ask where to put it, then fetch an install from the first of
    *  `sources` that works (src/assets/downloadInstall.ts `GameFilesSource` — plain data, the

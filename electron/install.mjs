@@ -218,6 +218,16 @@ export function looksLikeInstall(root) {
   return !!build && (build === REQUIRED_VERSION || NORMALIZED_STORES.includes(build));
 }
 
+/** Why a picked folder was refused, for the page to say (src/vfs/version.ts `refusedFolderMessage`):
+ *  the version its store claims, and whether it is Reign of Chaos alone. */
+export function describeRefusal(root) {
+  let names = [];
+  try {
+    names = readdirSync(root).map((n) => n.toLowerCase());
+  } catch { /* unreadable: nothing to say about it */ }
+  return { version: installVersion(root), reignOfChaos: names.includes("war3.mpq") };
+}
+
 /**
  * Answer one `ow3-install://` request against `root`.
  *

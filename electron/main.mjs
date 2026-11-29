@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
 import { startServer } from "./server.mjs";
-import { installVersion, looksLikeInstall, serveInstall, writeCustomKeys, writeDownloadedMap, REQUIRED_VERSION } from "./install.mjs";
+import { installVersion, describeRefusal, looksLikeInstall, serveInstall, writeCustomKeys, writeDownloadedMap, REQUIRED_VERSION } from "./install.mjs";
 import { downloadFromSources } from "./download.mjs";
 import { detectInstall } from "./locate.mjs";
 import { startBeacon } from "./beacon.mjs";
@@ -508,10 +508,11 @@ app.whenReady().then(async () => {
     const picked = canceled ? null : filePaths[0];
     // A folder that is not an install is refused HERE, where the disk is: the page would have to
     // mount it to find out, and "that is not a Warcraft III folder" is a better answer than a
-    // mount failing three steps later.
-    if (!picked || !looksLikeInstall(picked)) return null;
+    // mount failing three steps later. The page is told WHY, so it can say which versions it plays.
+    if (!picked) return null;
+    if (!looksLikeInstall(picked)) return { refused: describeRefusal(picked) };
     writeSettings({ installPath: picked });
-    return picked;
+    return { path: picked };
   });
   // "Download game files" (electron/download.mjs): an install, from the first of the page's
   // sources that works (the Drive zip, then the Internet Archive — src/assets/downloadInstall.ts).

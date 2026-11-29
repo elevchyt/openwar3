@@ -4,7 +4,7 @@ import {
 } from "../assets/downloadInstall";
 import { cancelNativeDownload, downloadNativeInstall, isDesktopApp, loadNativeInstall, pickNativeInstall, rememberedInstall } from "../assets/nativeInstall";
 import { loadProfile } from "../vfs/loader";
-import { RECOMMENDED_INSTALL, wrongVersionMessage } from "../vfs/version";
+import { RECOMMENDED_INSTALL, refusedFolderMessage, SUPPORTED_BUILDS, UnsupportedBuildError, wrongVersionMessage } from "../vfs/version";
 import { DEFAULT_PROFILE } from "../vfs/profiles";
 import type { DataSource } from "../vfs/types";
 import { bindHotkeys, createGlueButton, createPanel, createProgressBar } from "@openwar3/ui/dom";
@@ -69,8 +69,8 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   // the same patch (src/vfs/normalize.ts), so what is NAMED here is the one a player can still
   // get — the Legacy install Battle.net offers to everybody who owns the game.
   sub.textContent = native
-    ? `Select your Warcraft III folder. We recommend ${RECOMMENDED_INSTALL}; any classic install up to 1.31.1 with The Frozen Throne works, and its game data is brought to the current patch for you. You will only be asked once: the game remembers where it is. Nothing is uploaded; your install is read from your own disk.`
-    : `Select your Warcraft III folder to begin. We recommend ${RECOMMENDED_INSTALL}; any classic install up to 1.31.1 with The Frozen Throne works, and its game data is brought to the current patch for you. The menu is built from the game's own files, so they're loaded first. Nothing is uploaded — your install is read locally in the browser.`;
+    ? `Select your Warcraft III folder. We recommend ${RECOMMENDED_INSTALL}; almost any classic install with The Frozen Throne works (${SUPPORTED_BUILDS}), and its game data is brought to the current patch for you. You will only be asked once: the game remembers where it is. Nothing is uploaded; your install is read from your own disk.`
+    : `Select your Warcraft III folder to begin. We recommend ${RECOMMENDED_INSTALL}; almost any classic install with The Frozen Throne works (${SUPPORTED_BUILDS}), and its game data is brought to the current patch for you. The menu is built from the game's own files, so they're loaded first. Nothing is uploaded — your install is read locally in the browser.`;
 
   /** What the button says when it is not busy. The desktop app changes it once — a player who
    *  is being asked a SECOND time is choosing a folder, not loading files — so a failure has to
@@ -198,7 +198,12 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     } catch (err) {
       if (stale()) return;
       mounting = false;
-      fail(`Couldn't load that folder: ${(err as Error).message}`);
+      // An unsupported build is not a failure to read the folder, and its message already says
+      // what to do instead. On the desktop the button then CHOOSES a folder, as it does for a
+      // remembered one that cannot be used: the app would otherwise offer to load this one again.
+      const unsupported = err instanceof UnsupportedBuildError;
+      if (unsupported && native) idleLabel = "Choose Warcraft III Folder";
+      fail(unsupported ? err.message : `Couldn't load that folder: ${(err as Error).message}`);
     }
   };
 
@@ -298,8 +303,9 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     if (native) {
       // The shell's own folder dialog, and it refuses a folder that is not an install before
       // anything is mounted — so "that is not it" arrives at the moment of choosing.
-      const path = await pickNativeInstall();
-      if (!path) { status.textContent = "No Warcraft III folder selected."; return; }
+      const picked = await pickNativeInstall();
+      if (picked?.refused) return fail(refusedFolderMessage(picked.refused));
+      if (!picked?.path) { status.textContent = "No Warcraft III folder selected."; return; }
       return mount(await loadNativeInstall());
     }
     const install = await pickInstall();

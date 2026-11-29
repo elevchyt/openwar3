@@ -104,7 +104,7 @@ if (opt("--install")) {
   fs.writeFileSync(surveyFile(label), [...files.keys()].sort().join("\n") + "\n");
   // The build's fingerprint, as src/vfs/mpqEra.ts `buildFingerprint` computes it at the mount.
   const fnv = (b) => { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16).padStart(8, "0"); };
-  const print = fnv(Buffer.concat(["units\\unitbalance.slk", "units\\abilitydata.slk", "melee_v0\\units\\abilitydata.slk"].map((f) => { const hit = files.get(f); return hit ? Buffer.from(hit.archive.get(hit.name).bytes()) : Buffer.alloc(0); })));
+  const print = fnv(Buffer.concat(["units\\unitbalance.slk", "units\\abilitydata.slk", "melee_v0\\units\\abilitydata.slk", "custom_v1\\units\\unitbalance.slk"].map((f) => { const hit = files.get(f); return hit ? Buffer.from(hit.archive.get(hit.name).bytes()) : Buffer.alloc(0); })));
   console.log(`${label}: fingerprint ${print}`);
   const out = path.join(CACHE, "extract", label);
   fs.rmSync(out, { recursive: true, force: true });

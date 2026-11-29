@@ -6,7 +6,7 @@
 // it; this is verified by a test.
 
 import { startServer } from "../electron/server.mjs";
-import { looksLikeInstall, serveInstall, installVersion, REQUIRED_VERSION, NORMALIZED_STORES } from "../electron/install.mjs";
+import { describeRefusal, looksLikeInstall, serveInstall, installVersion, REQUIRED_VERSION, NORMALIZED_STORES } from "../electron/install.mjs";
 import { detectInstall } from "../electron/locate.mjs";
 import { mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { PROTOCOL_VERSION } from "../server/rooms.mjs";
@@ -106,6 +106,9 @@ try {
       ok("the build we play is accepted", looksLikeInstall(tmp), installVersion(tmp));
       build("1.29.2.9231");
       ok("a store that claims an older build is refused — no such store exists", !looksLikeInstall(tmp), installVersion(tmp));
+      build("1.30.2.11024");
+      ok("a store nobody has normalized is refused, and the page is told which it is",
+        !looksLikeInstall(tmp) && describeRefusal(tmp).version === "1.30.2.11024");
       build("1.32.10.18820");
       ok("…and a newer one too — same data, not later data", !looksLikeInstall(tmp));
       build("1.30.1.10211");
@@ -123,7 +126,7 @@ try {
       // An MPQ-era install is told by its ARCHIVES (issue #319): the base game and The Frozen
       // Throne beside the exe, whatever a `.build.info` says or does not say.
       writeFileSync(join(tmp, "war3.mpq"), "");
-      ok("Reign of Chaos alone is refused", !looksLikeInstall(tmp));
+      ok("Reign of Chaos alone is refused, and said to be that", !looksLikeInstall(tmp) && describeRefusal(tmp).reignOfChaos);
       writeFileSync(join(tmp, "War3x.mpq"), "");
       ok("an MPQ-era install with The Frozen Throne is accepted", looksLikeInstall(tmp));
       build("1.29.2.9232-legacy-tft"); // …which starts the folder afresh
