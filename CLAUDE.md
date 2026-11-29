@@ -1104,6 +1104,19 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   `tools/ai-plus-grandprix-test.cjs` races eight seats through the REAL `war3map.j` headless
   (`tools/grandprix-harness.cjs`) and bounds every finish against the lap's own length and the
   cart's top speed. The mine-cart crossing shortcut and the pit stop are not used.
+- **Test of Balance:** read [`docs/test-of-balance-ai.md`](docs/test-of-balance-ai.md) before touching
+  [`src/ai/plus/balance/`](src/ai/plus/balance/). It is Computer+ as a HERO on a community hero-survival
+  map (hold the Sacred Pillar against a wave a day), seated by `startCustom` on the hero seats when the
+  script has the map's five triggers, presented to the SCRIPT as a `MAP_CONTROL_USER` seat, and — the
+  developer's rule — **every difficulty plays the same**. It must serve every version of the map, so it
+  READS WORDS, NOT IDS: a reward is the text on its dialog button (rewards.ts), an item is what its
+  tooltip says (items.ts), the pillar is the unit the script names as the draft's building. It picks
+  its hero AFTER the people (14 s at most — the script's own timer picks at 30), rolls one of four
+  builds so a party of computers differs, and ranks staying alive beside the pillar: retreat, kite,
+  the roast and the vial. Three traps: the detection markers must be SCALAR globals (an array global is
+  in `globalArrays`); a unit SOLD by a player-owned shop belongs to its BUYER (`completeTrain` — the
+  pillar is Player(0)'s, and every hero used to be born Red's); and a script sound named the Reforged
+  way (`Sound/Interface/Warning.flac`) is found as the install's `.wav` (`SoundBoard.scriptSoundPath`).
 - **Download Maps:** read the headers of [`src/ui/mapSites.ts`](src/ui/mapSites.ts) and
   [`electron/mapSitesView.mjs`](electron/mapSitesView.mjs) before touching the map list's
   download glyph (right end of the search box) or its dialog. EpicWar is READ — searched and

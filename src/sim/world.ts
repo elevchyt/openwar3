@@ -6369,9 +6369,17 @@ export class SimWorld {
    *  paid 425 gold for her, and wearing the neutral team colour. The job records its `buyer` (a
    *  Tavern's queue belongs to nobody, so the requirement tier needed it too); hiring is buying,
    *  and what you buy is yours. Gated on the shop rather than applied always so that a building
-   *  which changes hands mid-training still hands its unit to whoever owns it NOW. */
+   *  which changes hands mid-training still hands its unit to whoever owns it NOW.
+   *
+   *  …and a shop is not always Neutral Passive. A PLAYER'S building that SELLS units (`Asud`,
+   *  with the unit on its shelf — `shopWaresOf`, the test `noteTrainFinish` makes for the sale
+   *  event) sells them to whoever bought them, exactly as a Tavern does: Test of Balance's hero
+   *  pillar is Player(0)'s, every seat hires its hero off it, and with the building's owner as
+   *  the answer all four heroes of a four-player game were born Red's. Single player could not
+   *  show it — the one person in the match IS the pillar's owner. */
   private completeTrain(u: SimUnit, b: BuildingState, unitId: string, buyer?: number): void {
-    const owner = u.neutralPassive && buyer !== undefined ? buyer : u.owner;
+    const sold = buyer !== undefined && (u.neutralPassive || this.shopWaresOf(u.id).units.includes(unitId));
+    const owner = sold ? buyer! : u.owner;
     this.trainCompletions.push({ buildingId: u.id, unitId, owner, x: u.x, y: u.y, rallyX: b.rallyX, rallyY: b.rallyY, rallyKind: b.rallyKind, rallyTargetId: b.rallyTargetId });
   }
 

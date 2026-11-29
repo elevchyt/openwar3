@@ -1,0 +1,115 @@
+// Headless check of Computer+ on Test of Balance (src/ai/plus/balance/, docs/test-of-balance-ai.md):
+// the three things it decides by READING — is this the map, which reward to take, what an item is
+// worth. Run: pnpm sim:test
+//
+// The map is read by its words on purpose (every version rewords, renumbers and re-ids), so what
+// is pinned here is the wording of BOTH copies studied — v1.24's and v1.30's dialog buttons, quoted
+// from their `war3map.j` / `war3map.wts` — against the developer's brief: the pillar is never paid
+// with, the hero is not traded away, a harder wave is a cost, and four seats are four builds.
+// None of the weights are Warcraft III's or the map's; this pins OUR ruling.
+const { join } = require("node:path");
+const REPO = join(__dirname, "..");
+require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "balance", f));
+const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain } = B("map.js");
+const { scoreReward, chooseReward, abilityTaste, BUILDS } = B("rewards.js");
+const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE } = B("items.js");
+
+let failed = 0;
+function check(what, ok, detail) {
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"}  ${what}`);
+  if (!ok && detail !== undefined) console.log(`        ${JSON.stringify(detail)}`);
+}
+
+// --- is it the map ----------------------------------------------------------------------------
+const has = (names) => ({ has: (n) => names.includes(n) });
+check("all five markers → Test of Balance", isBalanceScript(has([...BALANCE_SCRIPT_MARKERS, "gg_trg_start"])));
+check("four of five → not", !isBalanceScript(has(BALANCE_SCRIPT_MARKERS.slice(1))));
+check("a melee script → not", !isBalanceScript(has(["gg_trg_Melee_Initialization"])));
+check("seats 0..3 are heroes', 20 is the monsters'", [0, 1, 2, 3].every(isHeroSeat) && !isHeroSeat(20) && !isHeroSeat(23));
+check("markup is stripped", plain("|cffff5e19+32 Base Damage|r|n|cff707370+6 Difficulty Level|r") === "+32 Base Damage +6 Difficulty Level");
+
+// --- rewards ----------------------------------------------------------------------------------
+const ctx = (build, over = {}) => ({ build, wave: 8, pillarHp: 1, hasMana: true, summons: 0, ...over });
+const pick = (build, texts, over) => chooseReward(texts.map((text) => ({ text })), ctx(build, over), () => 0.5).text;
+
+// The three rules, for every build, in both versions' wording.
+const PAID_WITH_THE_PILLAR = [
+  "|cffbc0000-500 Pillar Health|r for |cff00ff00+24 Agillity|r", // v1.24
+  "|cffbc0000-1500 Pillar Max Health|r for |cffff00ff+40 Spell Damage|r", // v1.30
+];
+const TRADES = [
+  "|cff808080-50% Max HP|r for |cffff5e19x1.8 Base Damage|r",
+  "|cff6c6c0020% Slowed Attack Cooldown|r for |cff00ff00+900 Max HP|r",
+  "|cff808080-10 Armor|r for |cff008000+25 Health Regen|r",
+  "|cff006f9e1/2 Max Mana|r for |cff80ff80+30 Summon Damage|r",
+  "|cff006f9e-75% Max Mana|r for |cff80ff80+30 Summon Damage|r",
+  "Spend All |cffffff00Gold|r for |cff00ff00x1.5 Agility|r",
+  "|cf0ff4f06Unlearn Blizzard|r",
+];
+const PLAIN = "|cffbcffff+25 Movement Speed|r";
+for (const build of BUILDS) {
+  for (const bad of [...PAID_WITH_THE_PILLAR, ...TRADES]) {
+    check(`${build}: "${plain(bad)}" loses to a plain reward`, pick(build, [bad, PLAIN]) === PLAIN);
+  }
+  check(`${build}: the pillar's price is the worst thing on any dialog`,
+    PAID_WITH_THE_PILLAR.every((p) => TRADES.every((t) => scoreReward(p, ctx(build)) < scoreReward(t, ctx(build)))));
+  check(`${build}: a spell is learnt before a number is taken`,
+    pick(build, ["|cffff0000+16 Strength|r", "|cffffff00Learn Slow", "|cffc0c0c0+4 Armor|r"]) === "|cffffff00Learn Slow");
+  check(`${build}: "+6 Difficulty Level" costs more than the damage it comes with`,
+    scoreReward("|cffff5e19+32 Base Damage|r|n|cff707370+6 Difficulty Level|r", ctx(build)) < scoreReward("|cffff5e19+16 Base Damage|r", ctx(build)));
+  check(`${build}: v1.24's misspelt "Difficuly" is still read as a cost`,
+    scoreReward("+10 Armor|n|cff707370+7 Difficuly Level|r", ctx(build)) < scoreReward("|cffc0c0c0+4 Armor|r", ctx(build)));
+  check(`${build}: v1.30's vote is answered Balanced`, pick(build, ["|ccfff0000Hard", "|ccf1fdf00Balanced"]) === "|ccf1fdf00Balanced");
+  check(`${build}: the ending's question is answered NO`, pick(build, ["|cffff0000YES|r", "|cffff0000NO|r"]) === "|cffff0000NO|r");
+  check(`${build}: a hurt pillar is mended before a number is taken`,
+    pick(build, ["|cff00ff00+75% Missing Health for Pillar|r", PLAIN, "|cffc0c0c0+4 Armor|r"], { pillarHp: 0.3 }) === "|cff00ff00+75% Missing Health for Pillar|r");
+  check(`${build}: …and a whole one is not`,
+    pick(build, ["|cff00ff00Heal 75% of missing health for Pillar|r", "|cffc0c0c0+4 Armor|r"], { pillarHp: 1 }) === "|cffc0c0c0+4 Armor|r");
+}
+// The builds differ — which is the point of having them.
+const STATS = ["|cffff0000+16 Strength|r", "|cff00ff00+16 Agillity|r", "|cff3763ff+16 Intelligence|r", "|cffe42828Two 1100 HP 111 DMG summons"];
+check("a bruiser takes Strength", pick("bruiser", STATS) === STATS[0]);
+check("a striker takes Agility (v1.24 spells it Agillity)", pick("striker", STATS) === STATS[1]);
+check("a caster takes Intelligence", pick("caster", STATS) === STATS[2]);
+check("a summoner takes the summons (v1.30 calls them guardians)", pick("summoner", STATS) === STATS[3]
+  && pick("summoner", [STATS[0], "|cffe42828One 1700 HP 116 DMG guardian"]) === "|cffe42828One 1700 HP 116 DMG guardian");
+check("four builds make four different choices", new Set(BUILDS.map((b) => pick(b, STATS))).size === 4);
+check("a caster wants spell damage, a striker base damage",
+  pick("caster", ["|cffff00ff+40 Spell Damage|r", "|cffff5e19+16 Base Damage|r"]) === "|cffff00ff+40 Spell Damage|r"
+  && pick("striker", ["|cffff00ff+40 Spell Damage|r", "|cffff5e19+16 Base Damage|r"]) === "|cffff5e19+16 Base Damage|r");
+check("summons damage is worth little to a hero with nothing to summon",
+  scoreReward("|cff80ff80+40% Summons Damage|r", ctx("summoner", { summons: 0 })) < scoreReward("|cff80ff80+40% Summons Damage|r", ctx("summoner", { summons: 2 })));
+check("Max Mana is nothing to a hero with no mana", scoreReward("|cff0080ff+300 Max Mana|r", ctx("caster", { hasMana: false })) <= 0);
+check("each build has a taste in abilities",
+  abilityTaste("Summon Water Elemental", "summoner") > abilityTaste("Summon Water Elemental", "bruiser")
+  && abilityTaste("Critical Strike", "striker") > abilityTaste("Critical Strike", "caster")
+  && abilityTaste("Blizzard", "caster") > abilityTaste("Blizzard", "striker")
+  && abilityTaste("Hardened Skin", "bruiser") > abilityTaste("Hardened Skin", "caster"));
+check("with nothing but Unlearns on the dialog, a caster gives up its Bash and keeps its Blizzard",
+  pick("caster", ["|cf0ff4f06Unlearn Blizzard|r", "|cf0ff4f06Unlearn Bash|r", "|cf0ff4f06Unlearn Brilliance Aura|r"]) === "|cf0ff4f06Unlearn Bash|r");
+check("an unreadable button is worth a little, never refused", scoreReward("|cff0045ffCrown of the Manalord|r", ctx("bruiser")) > 0);
+
+// --- items ------------------------------------------------------------------------------------
+const item = (over) => ({ id: "I000", name: "", description: "", gold: 500, lumber: 0, abilities: [], stackMax: 0, powerup: false, pawnable: true, ...over });
+const gauntlets = item({ name: "Gauntlets of Ogre Strength +5", description: "Increases the Strength of the Hero by |cfffa5e195 x Number of Stacks|r.", gold: 250 });
+const mantle = item({ name: "Mantle of Intelligence +5", description: "Increases the Intelligence of the Hero by 5.", gold: 250 });
+const claws = item({ name: "Claws of Attack +9", description: "Increases the attack damage of the Hero by 9.", gold: 250 });
+check("a bruiser values Strength, a caster Intelligence, a striker damage",
+  itemTaste(gauntlets, "bruiser") > itemTaste(mantle, "bruiser") && itemTaste(mantle, "caster") > itemTaste(gauntlets, "caster")
+  && itemTaste(claws, "striker") > itemTaste(mantle, "striker"));
+check("…and each clears the bar to be bought by its own build only",
+  itemTaste(gauntlets, "bruiser") >= BUY_TASTE && itemTaste(gauntlets, "caster") < BUY_TASTE && itemTaste(mantle, "striker") < BUY_TASTE);
+check("the dearer of two items a build likes is worth more", itemWorth({ ...gauntlets, gold: 4000 }, "bruiser") > itemWorth(gauntlets, "bruiser"));
+const codes = { A0OB: "AIhe", AIm1: "AIma", A0OJ: "AIma", AItn: "AItg" };
+const codeOf = (id) => codes[id];
+check("the Shimmerglaze Roast is a heal (A0OB → AIhe)", consumableOf(item({ abilities: ["A0OB"] }), codeOf) === "heal");
+check("the Vial of Mana and the Acorn are mana (→ AIma)", consumableOf(item({ abilities: ["AIm1"] }), codeOf) === "mana" && consumableOf(item({ abilities: ["A0OJ"] }), codeOf) === "mana");
+check("Claws are neither", consumableOf(item({ abilities: ["AItn"] }), codeOf) === null);
+check("the pillar's two services are known by name", isRepair(item({ name: "Repair Pillar" })) && isReroll(item({ name: "Reroll Items" })) && !isRepair(gauntlets));
+check("the roast stack grows with the days and stops", roastGoal(0) === 2 && roastGoal(9) > roastGoal(0) && roastGoal(500) === 10);
+check("only a build that spends mana stacks it", manaGoal(10, "caster") > 0 && manaGoal(10, "bruiser") === 0);
+
+console.log(failed ? `\n${failed} check(s) FAILED` : "\nall Test of Balance checks passed");
+process.exit(failed ? 1 : 0);

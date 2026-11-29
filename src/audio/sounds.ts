@@ -1315,9 +1315,37 @@ export class SoundBoard {
    *  returns. Reading a several-second campaign mp3 out of the archive and decoding it is
    *  the gap between the two, and a cinematic that paces itself off `TriggerWaitForSound`
    *  needs the later moment (see SoundObj.pending). */
+  /**
+   * The file a script's sound actually names IN THIS INSTALL, or null.
+   *
+   * A map saved by a 1.32+ editor writes the stock sounds it picks from the Sound Editor as
+   * Reforged stores them: forward slashes and `.flac` — `CreateSound("Sound/Interface/Warning.flac",
+   * …)`, where a 1.30 editor wrote `"Sound\\Interface\\Warning.wav"` for the same row. The classic
+   * install ships that sound as the `.wav` (or, for music and dialogue, the `.mp3`), so the name is
+   * tried as written, then with the game's own separators, then as its classic twin. Without this
+   * every such sound was silently dropped: Test of Balance v1.24 names twenty that way, the boss
+   * day's warning bell (`gg_snd_Warning`) and "Quest Completed" among them. A file the MAP imports
+   * is found on the first try and is never renamed.
+   */
+  private scriptSoundPath(file: string): string | null {
+    if (!file) return null;
+    if (this.vfs.exists(file)) return file;
+    const native = file.replace(/\//g, "\\");
+    if (native !== file && this.vfs.exists(native)) return native;
+    if (/\.flac$/i.test(native)) {
+      for (const ext of [".wav", ".mp3"]) {
+        const twin = native.replace(/\.flac$/i, ext);
+        if (this.vfs.exists(twin)) return twin;
+      }
+    }
+    return null;
+  }
+
   playScript(id: number, s: ScriptSoundSpec, onStart?: () => void): boolean {
     this.stopScript(id, false); // StartSound on a live handle restarts it
-    if (!s.file || !this.vfs.exists(s.file)) return false;
+    const file = this.scriptSoundPath(s.file);
+    if (!file) return false;
+    if (file !== s.file) s = { ...s, file };
     if (!this.audible()) return false;
     const positional = s.is3D && !!s.at && !!this.listener;
     if (positional && s.cutoff > 0 && this.distanceTo(s.at!) > s.cutoff) return false;

@@ -111,6 +111,7 @@ export const SUITES = {
     "ai-plus-candy-test.cjs",
     "ai-plus-warchasers-test.cjs",
     "ai-plus-grandprix-test.cjs",
+    "ai-plus-balance-test.cjs",
     "ai-plus-army-test.cjs",
     "ai-plus-plan-test.cjs",
     "ai-plus-ladder-test.cjs",

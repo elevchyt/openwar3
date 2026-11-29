@@ -148,6 +148,7 @@ import { AI_SCRIPT_FOR } from "../ai";
 import { HERO_SEATS as CANDY_HERO_SEATS, isCandyWarScript } from "../ai/plus/candy/map";
 import { HERO_SEATS as WARCHASERS_HERO_SEATS, isWarChasersScript } from "../ai/plus/warchasers/map";
 import { RACER_SEATS as GRAND_PRIX_SEATS, isGrandPrixScript } from "../ai/plus/grandprix/map";
+import { isBalanceScript, isHeroSeat as isBalanceHeroSeat } from "../ai/plus/balance/map";
 import type { GrandPrixPort } from "../ai/plus/grandprix";
 import { playerLabels } from "../ui/playerSlots";
 import { ModelViewerScene } from "./modelViewer";
@@ -4905,6 +4906,15 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && GRAND_PRIX_SEATS.has(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.grandPrixPort());
     }
+    // COMPUTER+ ON TEST OF BALANCE (src/ai/plus/balance/, docs/test-of-balance-ai.md) — the same seam
+    // once more. The lobby's computers in the map's hero seats pick a hero at the pillar after the
+    // people have, answer the reward dialog at the end of each day and hold the pillar; the script
+    // port is the one the racers use (the dialog, and the script's own globals).
+    if (scriptGlobals && isBalanceScript(scriptGlobals)) {
+      this.rts.startBalanceAI(config.slots
+        .filter((s) => s.controller === "computer" && isBalanceHeroSeat(s.id))
+        .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.grandPrixPort());
+    }
     if (save) await this.applySave(save);
     this.rts.holdWorld(false); // the map has had its say — let the world run
     console.info(`[openwar3] Custom map: ${seeds.length} pre-placed player unit(s) seeded owned (issue #33)${dummies ? `, plus ${dummies} model-less dummy unit(s)` : ""}.`);
@@ -6072,6 +6082,18 @@ export class MapViewerScene {
           if (!opts.melee && isGrandPrixScript(e.interp.rt.globals)) {
             for (const s of lobby.slots) {
               if (s.controller === MAP_CONTROL_FOR.computer && GRAND_PRIX_SEATS.has(s.index)) s.controller = MAP_CONTROL_FOR.user;
+            }
+          }
+          // …and COMPUTER+ SEATS ON TEST OF BALANCE (src/ai/plus/balance/). The draft's end
+          // (`afterpick`: "as many heroes as there are MAP_CONTROL_USER players playing"), the
+          // timer that hands a seat a hero (`endpick`), the reward dialog (`Reward_Round`) and the
+          // day's difficulty all ask the controller, so a computer seat is given no hero and no
+          // reward — and is not counted. Computer+ plays the seat with a person's own doors, so
+          // the script is told what it would be told about a person. The monsters' own seats
+          // (Player(20) and up) are the map's and are left exactly as it declared them.
+          if (!opts.melee && isBalanceScript(e.interp.rt.globals)) {
+            for (const s of lobby.slots) {
+              if (s.controller === MAP_CONTROL_FOR.computer && isBalanceHeroSeat(s.index)) s.controller = MAP_CONTROL_FOR.user;
             }
           }
         },

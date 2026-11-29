@@ -1,0 +1,864 @@
+import { PrimaryAttribute } from "../../../data/enums";
+import type { ItemDef } from "../../../data/items";
+import { Mulberry32Stream } from "../../../sim/streams";
+import type { SimUnit } from "../../../sim/world";
+import { MELEE_INSANE } from "../../ids";
+import { PlusCaster } from "../casting";
+import type { PlusHost } from "../index";
+import { PlusItems, type ItemCtx } from "../items";
+import { plusProfile, type PlusProfile } from "../profile";
+import { BUY_TASTE, consumableOf, isRepair, isReroll, itemTaste, itemWorth, manaGoal, roastGoal, type Consumable } from "./items";
+import {
+  ARENA_RADIUS, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, WAVE_GLOBAL, dist, isHeroSeat, type Pt,
+} from "./map";
+import { chooseReward, isSummonName, type Build, type RewardCtx } from "./rewards";
+
+// Computer+ on Test of Balance — a HERO beside the pillar.
+//
+// The map is a hero survival for up to four: one arena, a Sacred Pillar in the middle, a wave of
+// monsters a day walking in at it from every side, and between two days a reward dialog and a shop
+// (map.ts). No script seats an AI in a hero seat — the map's own computer is the monsters — so in
+// the real game a computer seat there is an empty chair. Computer+ plays the seat the way a person
+// does, and everything it does goes through a door a person's hand goes through:
+//
+//  1. PICK a hero at the pillar — AFTER the people have picked theirs (`pickPass`), by hiring it
+//     off the pillar's shelf exactly as a click on its card does, and of a primary attribute the
+//     party does not already have where one is left.
+//  2. CHOOSE at every dialog the script shows the seat (`dialogPass`): the starting spell, the
+//     reward at the end of each day, v1.30's difficulty vote — by reading the buttons (rewards.ts),
+//     for the BUILD it rolled at the pick, so four computers are four different heroes.
+//  3. HOLD THE PILLAR (`fightPass`): what is hitting the pillar first, then what is hitting a hero,
+//     then what is nearest it — and never a chase out of the arena.
+//  4. STAY ALIVE (`survivePass`), which the brief ranks beside the pillar: a hero that falls is out
+//     until the day ends, and when the last one falls the pillar is killed with it
+//     (`Trig_lose_condition_Actions`). It backs off when it is low, toward the pillar's heal and
+//     away from what is on it; a ranged hero KITES a melee monster off itself; and the LAST hero
+//     standing is more careful than the rest.
+//  5. USE WHAT IT CARRIES (`itemPass`) — the Shimmerglaze Roast and the Vial of Mana every hero
+//     starts with are pressed whenever the bar has room for what they give (neither is used up),
+//     and everything else on the belt is the melee Computer+'s to press (`PlusItems.beltPass`).
+//  6. SHOP between days (`shopPass`): mend the pillar when it is hurt, keep the roast stack growing
+//     with the days, then what suits the build (items.ts) — saving for the dear thing on the shelf
+//     rather than spending the bank on cheap ones.
+//  7. CAST everything it learns — the melee Computer+ caster, which is keyed on an ability's BASE
+//     code and so reads the map's ~700 "<Name> Q/W/E…" copies as the spells they are.
+//
+// **Every difficulty plays the same** — the developer's rule for this map (2026-11-29): the lobby's
+// Easy / Normal / Insane is ignored and every seat is given the best reaction and the best read
+// (`PLAY_AS`). The standing rules of every Computer+ player still hold: authority-side only, every
+// decision leaves through `PlusHost.execute` or the script port, and nothing cheats — what it
+// cannot see through the fog it does not aim at.
+
+/** The script's doors: its globals, and the dialog on a seat's screen. The scene owns both, because
+ *  the interpreter is the scene's (render/mapViewer.ts `grandPrixPort`, which is this and more). */
+export interface BalancePort {
+  /** A numeric global (or one cell of an array), or null. */
+  num(name: string, index?: number): number | null;
+  /** The sim id of the unit a `unit` global holds, or 0. */
+  unit(name: string, index?: number): number;
+  /** The dialog on this player's screen, if the script is showing them one. */
+  dialog(player: number): { id: number; buttons: ReadonlyArray<{ id: number; text: string }> } | null;
+  clickDialog(player: number, dialog: number, button: number): void;
+}
+
+/** The one rung every seat plays at, whatever the lobby said. */
+const PLAY_AS = MELEE_INSANE;
+
+interface Brain {
+  player: number;
+  plus: PlusProfile;
+  rng: () => number;
+  /** The stream `rng` draws from, as STATE (sim/streams.ts) — what a saved game writes. */
+  stream: Mulberry32Stream;
+  clock: number;
+  thinkIn: number;
+  castIn: number;
+  caster: PlusCaster;
+  belt: PlusItems;
+  /** Its place among the computers, for the stagger of the pick and its post by the pillar. */
+  index: number;
+  build: Build | null;
+  // --- the pick
+  heroId: number;
+  pickSeen: number;
+  peopleDoneAt: number;
+  pickDelay: number;
+  pickTried: Map<string, number>;
+  // --- dialogs
+  dialogId: number;
+  dialogAt: number;
+  /** What lay on the ground when it last chose a reward: anything new by the pillar is its own. */
+  claimKnown: number[];
+  claimUntil: number;
+  // --- the fight
+  target: number;
+  targetAt: number;
+  retreating: boolean;
+  kiteUntil: number;
+  kiteNext: number;
+  /** Since when a wave has been on with nothing in sight (`searchPass`). */
+  blindSince: number;
+  orderKey: string;
+  orderAt: number;
+  /** The earliest it looks at the pillar's heal again (`pillarHealPass`). */
+  pillarHealAt: number;
+  // --- the shop
+  shopAt: number;
+  shopTried: Map<string, number>;
+}
+
+interface Sense {
+  /** Monsters it can SEE, anywhere. */
+  foes: SimUnit[];
+  /** Is a day being fought — is anything of the monsters' alive at all? */
+  waveOn: boolean;
+  /** The party's living heroes, itself included. */
+  heroes: SimUnit[];
+}
+
+/** Seconds between decision passes. */
+const THINK = 0.25;
+/** How long it reads a dialog before it clicks, least and spread. */
+const DIALOG_READ = 1.4;
+const DIALOG_SPREAD = 2.2;
+/** A reward's items are looked for this long after the click, within this of the pillar. */
+const CLAIM_TIME = 14;
+const CLAIM_REACH = 900;
+/** Its post between fights: this far from the pillar, one slot per computer. */
+const POST_RADIUS = 360;
+/** A monster this close to the PILLAR is the party's business… */
+const ENGAGE = 1700;
+/** …and one this close to the HERO is, wherever it stands. */
+const SELF_FIGHT = 650;
+/** How far from the pillar a hero lets a fight take it. */
+const LEASH = 1900;
+/** A target is kept this long before it is chosen again. */
+const TARGET_HOLD = 2;
+/** RETREAT: the life fraction it backs off at and comes back at — and the same two for the LAST
+ *  hero standing, whose fall ends the game (`lose_condition`). */
+const RETREAT_HP = 0.35;
+const RETURN_HP = 0.6;
+const LAST_RETREAT_HP = 0.5;
+const LAST_RETURN_HP = 0.75;
+/** What counts as being under threat: a monster this close, or one aimed at the hero within reach. */
+const THREAT_NEAR = 320;
+const THREAT_AIMED = 380;
+/** KITING: a ranged hero (a weapon of at least `KITE_RANGE`) steps off a melee monster within
+ *  `KITE_CLOSE` for `KITE_TIME`, and shoots for `KITE_GAP` before it steps again. */
+const KITE_RANGE = 350;
+const KITE_CLOSE = 260;
+const KITE_TIME = 0.75;
+const KITE_GAP = 2.1;
+/** How far one step back goes, and how many directions are weighed for it. */
+const STEP = 380;
+const STEP_DIRS = 16;
+/** A wave is on and nothing has been in sight this long: go and look (`searchPass`). */
+const SEARCH_AFTER = 22;
+const SEARCH_RADIUS = 1500;
+/** Seconds one lap of the search takes. */
+const SEARCH_LAP = 45;
+/** The pillar is worth a "Repair Pillar" below this share of its life. */
+const REPAIR_BELOW = 0.6;
+/** Saving: an item worth this many times the best affordable one, with this share of its price
+ *  already banked, is waited for. */
+const SAVE_RATIO = 1.7;
+const SAVE_BANKED = 0.45;
+/** A full bag trades its worst slot for something worth this many times it. */
+const TRADE_RATIO = 1.5;
+/** The pillar's heal: its base code (`A0PD` is a Replenish), how often a seat looks at it, and the
+ *  least time between two presses. */
+const PILLAR_HEAL_CODE = "Arpl";
+const PILLAR_HEAL_LOOK = 1;
+const PILLAR_HEAL_GAP = 6;
+const PILLAR_HEAL_REFUSED = 60;
+/** Seconds before a refused purchase is tried again. */
+const BUY_RETRY = 6;
+
+const pct = (u: SimUnit): number => (u.maxHp > 0 ? u.hp / u.maxHp : 1);
+
+export class BalanceAi {
+  private readonly brains: Brain[] = [];
+  private port: BalancePort | null = null;
+  private frame: SimUnit[] | null = null;
+
+  constructor(private readonly host: PlusHost) {}
+
+  get active(): boolean {
+    return this.brains.length > 0 && this.port !== null;
+  }
+
+  /** Hand over the script's doors. Called before the seats are added, and again after a load. */
+  attach(port: BalancePort): void {
+    this.port = port;
+  }
+
+  /** `_difficulty` is the lobby's and is deliberately unread — see `PLAY_AS`. */
+  add(player: number, _difficulty: number, seed: number): void {
+    if (this.brains.some((b) => b.player === player)) return;
+    const stream = new Mulberry32Stream((seed ^ Math.imul(player + 11, 0x9e3779b1)) >>> 0);
+    const rng = (): number => stream.next();
+    const plus = plusProfile(PLAY_AS);
+    const allied = (u: SimUnit): boolean => u.owner !== player && this.alliedSeat(player, u.owner);
+    const hostile = (u: SimUnit): boolean => this.hostileTo(player, u);
+    const order = (cmd: Parameters<PlusHost["execute"]>[1]): boolean => this.host.execute(player, cmd);
+    const view = { world: this.host.world, player, def: (id: string) => this.host.abilities.get(id), hostile, allied, order };
+    this.brains.push({
+      player, plus, rng, stream, index: this.brains.length,
+      clock: 0, thinkIn: rng() * THINK, castIn: rng() * plus.castPeriod,
+      caster: new PlusCaster(view, plus, rng),
+      // The belt is the melee Computer+'s: when to drink is the same question on every map. Its race
+      // only picks a melee shopping list, which `beltPass` never reads.
+      belt: new PlusItems({
+        ...view,
+        item: (id) => this.host.items.get(id),
+        wares: (typeId) => this.host.tech.get(typeId).sellitems,
+        gold: () => this.host.world.stashOf(player).gold,
+      }, plus, "human"),
+      build: null,
+      heroId: 0, pickSeen: -1, peopleDoneAt: -1, pickDelay: 0, pickTried: new Map(),
+      dialogId: 0, dialogAt: 0, claimKnown: [], claimUntil: -1,
+      target: 0, targetAt: -Infinity, retreating: false, kiteUntil: 0, kiteNext: 0, blindSince: -1,
+      orderKey: "", orderAt: -Infinity,
+      pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
+    });
+  }
+
+  reset(): void {
+    this.brains.length = 0;
+    this.port = null;
+  }
+
+  tick(dt: number): void {
+    this.frame = null;
+    for (const b of this.brains) {
+      b.clock += dt;
+      b.thinkIn -= dt;
+      b.castIn -= dt;
+      if (b.thinkIn > 0) continue;
+      b.thinkIn = THINK;
+      this.think(b);
+    }
+  }
+
+  // ==========================================================================================
+  //  One pass
+  // ==========================================================================================
+
+  private think(b: Brain): void {
+    const hero = this.heroOf(b.player);
+    if (hero) {
+      b.heroId = hero.id;
+      if (!b.build) b.build = this.chooseBuild(b, hero);
+    }
+    const pillar = this.pillar(b.player);
+    // A dialog is answered whether or not the hero is standing: the reward at the end of a day is
+    // shown to a seat whose hero fell in it, a second before the script brings the hero back.
+    this.dialogPass(b, hero, pillar);
+    if (!hero) return void this.pickPass(b, pillar);
+    this.learnPass(b, hero);
+    if (!pillar) return;
+    const s = this.sense(b);
+    this.itemPass(b, hero, s);
+    this.pillarHealPass(b, pillar, s);
+    if (b.castIn <= 0) {
+      b.castIn = b.plus.castPeriod;
+      const home = { x: pillar.x, y: pillar.y };
+      b.caster.pass(b.clock, { holdsPortal: () => false, home });
+      const ctx: ItemCtx = { home, losing: b.retreating, portalWorthIt: false, creeping: false, mayShop: false };
+      b.belt.beltPass(ctx);
+    }
+    // Getting out comes before everything, a cast in the hand included.
+    if (this.survivePass(b, hero, pillar, s)) return;
+    // A cast winding up or a channel held is left alone: walking two steps to a post is how a hero
+    // throws its Blizzard away.
+    if (hero.order === "cast") return;
+    if (this.fightPass(b, hero, pillar, s)) return;
+    if (s.waveOn) return void this.searchPass(b, hero, pillar);
+    b.blindSince = -1;
+    if (this.lootPass(b, hero, pillar)) return;
+    if (this.shopPass(b, hero, pillar)) return;
+    this.postPass(b, hero, pillar);
+  }
+
+  // --- who is where ------------------------------------------------------------------------
+
+  private units(): SimUnit[] {
+    if (this.frame) return this.frame;
+    const out: SimUnit[] = [];
+    for (const u of this.host.world.units.values()) if (u.hp > 0 && !u.vanished) out.push(u);
+    return (this.frame = out);
+  }
+
+  /** A seat of the party: a hero seat that is this one or allied with it. */
+  private alliedSeat(player: number, other: number): boolean {
+    return isHeroSeat(other) && (other === player || this.host.coAllied(player, other));
+  }
+
+  /** The monsters' — by ALLIANCE, never by seat number: v1.24 has one enemy player (20) and v1.30
+   *  five, and a version that moves them is still read right. */
+  private hostileTo(player: number, u: SimUnit): boolean {
+    if (u.hp <= 0 || u.neutralPassive || u.owner === player || u.owner < 0) return false;
+    return !this.host.coAllied(player, u.owner);
+  }
+
+  /** A seat's living hero. (An illusion of it — Mirror Image is one of the map's abilities — is not.) */
+  private heroOf(player: number): SimUnit | null {
+    for (const u of this.units()) if (u.owner === player && u.isHero && !u.isIllusion) return u;
+    return null;
+  }
+
+  /**
+   * THE PILLAR: the unit the script itself calls the draft's building, then the editor's name for
+   * it, then its type, and last anything allied that keeps a shop — so a version that renames all
+   * three still has one (map.ts `PILLAR_GLOBALS`).
+   */
+  private pillar(player: number): SimUnit | null {
+    const world = this.host.world;
+    for (const g of PILLAR_GLOBALS) {
+      const u = world.units.get(this.port?.unit(g.name, g.index) ?? 0);
+      if (u && u.hp > 0) return u;
+    }
+    let shop: SimUnit | null = null;
+    for (const u of this.units()) {
+      if (u.typeId === PILLAR_TYPE) return u;
+      if (!shop && u.building && !this.hostileTo(player, u) && !u.neutralPassive && world.isShopUnit(u.id)) shop = u;
+    }
+    return shop;
+  }
+
+  /** The seats PEOPLE play: the lobby's playing hero seats on this side that no computer of ours has. */
+  private people(b: Brain): number[] {
+    const out: number[] = [];
+    for (const s of this.host.startLocations()) {
+      if (s.player === b.player || !this.alliedSeat(b.player, s.player)) continue;
+      if (this.brains.some((o) => o.player === s.player) || this.host.playerOut?.(s.player)) continue;
+      out.push(s.player);
+    }
+    return out;
+  }
+
+  private sense(b: Brain): Sense {
+    const s: Sense = { foes: [], waveOn: false, heroes: [] };
+    for (const u of this.units()) {
+      if (u.hidden) continue;
+      if (this.hostileTo(b.player, u)) {
+        if (u.building) continue;
+        // That a day is being fought is no secret — the script says so to everybody ("Week: 2
+        // Day: 3") and turns the sky to noon — but WHERE its monsters are is only what is seen.
+        s.waveOn = true;
+        if (u.invulnerable || u.invisible || !this.host.visible(b.player, u.x, u.y)) continue;
+        s.foes.push(u);
+      } else if (u.isHero && !u.isIllusion && this.alliedSeat(b.player, u.owner)) s.heroes.push(u);
+    }
+    return s;
+  }
+
+  // --- the pick ------------------------------------------------------------------------------
+
+  /**
+   * PICK A HERO the way a person does: buy it off the pillar's shelf (`Trig_start_Actions` stocks
+   * eight; the seat's `h000` dummy standing at the pillar is the patron that makes the sale legal).
+   *
+   * AFTER THE PEOPLE — the developer's rule: a computer must not take the hero a person was about
+   * to click, so it waits until every person on the party has one. Only `PICK_PATIENCE` seconds,
+   * though: the script's own timer hands a hero to every seat still without one at 30
+   * (`Trig_endpick_Actions`), and a computer that waited past it would have its hero picked for it.
+   * Then one computer at a time, a beat apart, each taking a primary attribute the party is short of.
+   */
+  private pickPass(b: Brain, pillar: SimUnit | null): void {
+    if (b.heroId || !pillar) return; // it had a hero and the hero fell: the script brings it back
+    const world = this.host.world;
+    const shelf = world.stockedUnits(pillar.id).filter((id) => world.shopStock(pillar.id, id) > 0 && this.host.registry.get(id)?.isHero);
+    if (!shelf.length) return;
+    if (b.pickSeen < 0) {
+      b.pickSeen = b.clock;
+      b.pickDelay = 1.2 + b.index * 1.6 + b.rng() * 1.2;
+    }
+    const waiting = this.people(b).some((p) => !this.units().some((u) => u.owner === p && u.isHero));
+    if (waiting && b.clock - b.pickSeen < PICK_PATIENCE) {
+      b.peopleDoneAt = -1;
+      return;
+    }
+    if (b.peopleDoneAt < 0) b.peopleDoneAt = b.clock;
+    if (b.clock - b.peopleDoneAt < b.pickDelay) return;
+    // What the party already has, by primary attribute.
+    const have = new Map<PrimaryAttribute, number>();
+    for (const u of this.units()) {
+      if (!u.isHero || u.isIllusion || !this.alliedSeat(b.player, u.owner)) continue;
+      const p = this.host.registry.get(u.typeId)?.primaryAttr ?? PrimaryAttribute.None;
+      have.set(p, (have.get(p) ?? 0) + 1);
+    }
+    const ready = shelf.filter((id) => b.clock - (b.pickTried.get(id) ?? -Infinity) > 3);
+    if (!ready.length) return;
+    const score = (id: string): number => -(have.get(this.host.registry.get(id)?.primaryAttr ?? PrimaryAttribute.None) ?? 0) * 10 + b.rng() * 6;
+    const scored = ready.map((id) => ({ id, v: score(id) })).sort((x, y) => y.v - x.v);
+    const pick = scored[0].id;
+    b.pickTried.set(pick, b.clock);
+    this.host.execute(b.player, { c: "train", buildingId: pillar.id, unitId: pick });
+  }
+
+  /**
+   * WHAT IT IS GOING TO BE (rewards.ts `Build`) — off the hero it got, with a roll, and stepping
+   * aside from a build another computer already took: the brief asks for different kinds of build,
+   * and four computers that all read "strength hero → bruiser" are one build four times.
+   */
+  private chooseBuild(b: Brain, hero: SimUnit): Build {
+    const primary = this.host.registry.get(hero.typeId)?.primaryAttr ?? PrimaryAttribute.None;
+    const ranged = (hero.weapon?.range ?? 100) >= KITE_RANGE;
+    const order: Build[] =
+      primary === PrimaryAttribute.Intelligence ? ["caster", "summoner", "striker"]
+      : primary === PrimaryAttribute.Agility ? ["striker", "summoner", "bruiser"]
+      : ["bruiser", "striker", "summoner"];
+    // A hero that shoots does not stand in front.
+    const options = ranged ? order.filter((o) => o !== "bruiser") : order;
+    const taken = new Set(this.brains.filter((o) => o !== b && o.build).map((o) => o.build));
+    const roll = b.rng();
+    const first = roll < 0.62 ? options[0] : roll < 0.86 ? options[1] : options[options.length - 1];
+    if (!taken.has(first)) return first;
+    return options.find((o) => !taken.has(o)) ?? first;
+  }
+
+  /** Spend skill points, should a version of the map leave a hero any (v1.24 and v1.30 hand out
+   *  abilities through the dialog instead, and a hero's own list is empty). */
+  private learnPass(b: Brain, hero: SimUnit): void {
+    if (hero.skillPoints <= 0) return;
+    for (const id of this.host.registry.get(hero.typeId)?.heroAbilities ?? []) {
+      if (this.host.execute(b.player, { c: "learnskill", unitId: hero.id, abilityId: id })) return;
+    }
+  }
+
+  // --- dialogs -------------------------------------------------------------------------------
+
+  /**
+   * ANSWER THE DIALOG on the seat's screen — "Choose Starting Spell", "Choose a reward", "Vote for
+   * Difficulty" — as a person does: read it for a moment, then click the button the build wants
+   * (rewards.ts). The script waits on every seat's answer before the next day starts
+   * (`udg_ChoosePlayers`), so a computer that never clicked would hold the whole party in the
+   * dialog for ever; one that clicked at once would have chosen before a person had read theirs.
+   */
+  private dialogPass(b: Brain, hero: SimUnit | null, pillar: SimUnit | null): void {
+    const port = this.port;
+    const d = port?.dialog(b.player);
+    if (!port || !d || !d.buttons.length) {
+      b.dialogId = 0;
+      return;
+    }
+    if (b.dialogId !== d.id) {
+      b.dialogId = d.id;
+      b.dialogAt = b.clock + DIALOG_READ + b.rng() * DIALOG_SPREAD;
+    }
+    if (b.clock < b.dialogAt) return;
+    const ctx: RewardCtx = {
+      build: b.build ?? "bruiser",
+      wave: port.num(WAVE_GLOBAL) ?? 0,
+      pillarHp: pillar ? pct(pillar) : 1,
+      hasMana: !!hero && hero.maxMana > 0,
+      summons: hero ? hero.abilities.filter((a) => isSummonName(this.host.abilities.get(a.id)?.name ?? "")).length : 0,
+    };
+    const choice = chooseReward(d.buttons, ctx, b.rng);
+    if (!choice) return;
+    // What the choice puts on the ground is this seat's: a "x2 Tome of Power" is made in the item
+    // rect by the pillar (`CreateItemLoc('tkno', GetRectCenter(gg_rct_item_spawn))`), and so is an
+    // item reward the hero's bag had no room for.
+    b.claimKnown = [...this.host.world.items.keys()];
+    b.claimUntil = b.clock + CLAIM_TIME;
+    b.dialogId = 0;
+    port.clickDialog(b.player, d.id, choice.id);
+  }
+
+  // --- what it carries ---------------------------------------------------------------------
+
+  /**
+   * THE ROAST AND THE VIAL. Every hero is handed a Shimmerglaze Roast and a Vial of Mana when it is
+   * picked (`Nick_Monitor_Heroes`), and neither is spent by being used — the roast's charge is put
+   * straight back (`Item_Used`: `SetItemCharges(…, charges + 1)`), the vial is an Artifact with a
+   * twenty-second cooldown. So the only cost of pressing one is the cooldown, and the rule is the
+   * simplest there is: press it as soon as the bar has room for all of what it gives — and, for the
+   * roast, at once when the hero is in real trouble, room or not.
+   *
+   * What it gives is read off the item's own ability row (`DataA`: Hit Points / Mana Points Gained,
+   * which `Item_Stack` rewrites to 100 × the stack), never assumed.
+   */
+  private itemPass(b: Brain, hero: SimUnit, s: Sense): void {
+    if (hero.stunned || this.host.world.holdsChannel(hero.id)) return;
+    for (let slot = 0; slot < hero.inventory.length; slot++) {
+      const held = hero.inventory[slot];
+      const def = held ? this.host.items.get(held.itemId) : undefined;
+      if (!held || !def) continue;
+      const kind = this.consumable(def);
+      if (!kind) continue;
+      if (this.host.world.itemReadyError(hero.id, slot) !== null) continue;
+      const gives = this.gives(held.id, def, held.charges);
+      if (kind === "heal") {
+        const missing = hero.maxHp - hero.hp;
+        const trouble = s.waveOn && pct(hero) < 0.45;
+        if (missing < gives * 0.9 && !trouble) continue;
+      } else {
+        if (hero.maxMana <= 0 || hero.maxMana - hero.mana < gives * 0.9) continue;
+      }
+      if (this.host.execute(b.player, { c: "useitem", unitId: hero.id, slot, targetId: 0, x: hero.x, y: hero.y })) return;
+    }
+  }
+
+  /**
+   * THE PILLAR'S OWN HEAL — `A0PD`, a Replenish (`Arpl`) the script gives it once the draft is over
+   * (`Trig_afterpick_Actions`) and re-levels every day: 20 of the pillar's 100 mana for a burst of
+   * life to every friendly unit within 800. It is a button on the pillar's card, pressed by whoever
+   * may command the pillar — the seat that owns it — and a computer in that seat presses it as a
+   * person does: when a hero in its reach is in real trouble, or two are hurt, and never for a
+   * scratch (five presses empty it, and its mana comes back at a quarter of a point a second).
+   *
+   * Asked of EVERY seat and left to `execute` to refuse: who may command the pillar is the map's to
+   * say (v1.24 makes it Player(0)'s alone), and a version that shares it is then covered unasked.
+   */
+  private pillarHealPass(b: Brain, pillar: SimUnit, s: Sense): void {
+    if (!s.waveOn || b.clock < b.pillarHealAt) return;
+    b.pillarHealAt = b.clock + PILLAR_HEAL_LOOK;
+    const ab = pillar.abilities.find((a) => this.host.abilities.get(a.id)?.code === PILLAR_HEAL_CODE);
+    const def = ab ? this.host.abilities.get(ab.id) : undefined;
+    const lvl = ab && def ? def.levelData[Math.min(ab.level, def.levelData.length) - 1] : undefined;
+    if (!ab || !lvl || pillar.mana < lvl.cost) return;
+    const reach = lvl.area > 0 ? lvl.area : PILLAR_HEAL_REACH;
+    const near = s.heroes.filter((h) => dist(h, pillar) <= reach);
+    const trouble = near.filter((h) => pct(h) < 0.5).length;
+    const hurt = near.filter((h) => pct(h) < 0.75).length;
+    if (trouble < 1 && hurt < 2) return;
+    if (this.host.world.castUseError(pillar.id, ab.code) !== null) return;
+    const ok = this.host.execute(b.player, { c: "cast", unitId: pillar.id, code: ab.code, targetId: 0, x: pillar.x, y: pillar.y, queued: false });
+    // Refused: the pillar is not this seat's to command. Asked again much later, in case the map
+    // has shared it since, rather than four times a second for the rest of the match.
+    b.pillarHealAt = b.clock + (ok ? PILLAR_HEAL_GAP : PILLAR_HEAL_REFUSED);
+  }
+
+  private consumable(def: ItemDef): Consumable | null {
+    return consumableOf(def, (id) => this.host.abilities.get(id)?.code);
+  }
+
+  /** What a heal or mana item restores per press: its ability's `DataA` at this ITEM's own level
+   *  (the map sets it per item instance), else the base row's × the stack. */
+  private gives(itemEntity: number, def: ItemDef, charges: number): number {
+    for (const id of def.abilities) {
+      const ad = this.host.world.itemAbilityDefOf(itemEntity, id) ?? this.host.abilities.get(id);
+      const a = ad?.levelData[0]?.data[0];
+      if (a && Number.isFinite(a) && a > 0) return Math.max(a, def.stackMax > 1 ? a * Math.max(1, charges) : a);
+    }
+    return 100;
+  }
+
+  // --- staying alive -------------------------------------------------------------------------
+
+  /**
+   * SURVIVE. Two different things, and the second is the brief's "kite away":
+   *
+   *  - RETREAT: below `RETREAT_HP` with something on it, the hero leaves the fight — a step at a time
+   *    to the safest ground in reach (`safeSpot`), which is the side of the pillar the monsters are
+   *    not on and inside the pillar's own heal — and comes back at `RETURN_HP`. The LAST hero
+   *    standing leaves sooner and comes back later, because the map ends with it.
+   *  - KITE: a hero with a ranged weapon does not stand and trade with a melee monster. It steps
+   *    off it for `KITE_TIME`, and then has `KITE_GAP` to shoot before it steps again — so the
+   *    monster spends the fight walking.
+   *
+   * Between days a hero is invulnerable (`Trig_waves_Actions` adds `Avul`) and nothing here runs.
+   */
+  private survivePass(b: Brain, hero: SimUnit, pillar: SimUnit, s: Sense): boolean {
+    if (!s.foes.length || hero.invulnerable) {
+      b.retreating = false;
+      b.kiteUntil = 0;
+      return false;
+    }
+    const hp = pct(hero);
+    const aimed = s.foes.filter((f) => f.targetId === hero.id && dist(f, hero) <= (f.weapon?.range ?? 100) + THREAT_AIMED);
+    const close = s.foes.filter((f) => dist(f, hero) <= THREAT_NEAR);
+    const threat = aimed.length > 0 || close.length > 0;
+    const last = s.heroes.length <= 1;
+    const low = last ? LAST_RETREAT_HP : RETREAT_HP;
+    const back = last ? LAST_RETURN_HP : RETURN_HP;
+    if (b.retreating) {
+      if (hp >= back || (!threat && hp >= low + 0.08)) b.retreating = false;
+    } else if (hp < low && threat) {
+      b.retreating = true;
+    }
+    const near = s.foes.filter((f) => dist(f, hero) <= 1100);
+    if (b.retreating) {
+      // Out of everything's reach already: stand and let the roast, the pillar and the regen work
+      // rather than walk off the far side of the arena.
+      if (!threat && near.every((f) => dist(f, hero) > (f.weapon?.range ?? 100) + 250)) return this.holdStill(b, hero);
+      const p = this.safeSpot(hero, near, pillar);
+      this.move(b, hero, p.x, p.y);
+      return true;
+    }
+    if ((hero.weapon?.range ?? 100) < KITE_RANGE) return false;
+    const onMe = aimed.filter((f) => (f.weapon?.range ?? 100) <= 200 && dist(f, hero) <= KITE_CLOSE);
+    if (b.clock < b.kiteUntil) {
+      if (!onMe.length) {
+        b.kiteUntil = 0;
+        return false;
+      }
+      const p = this.safeSpot(hero, near, pillar);
+      this.move(b, hero, p.x, p.y);
+      return true;
+    }
+    if (!onMe.length || b.clock < b.kiteNext) return false;
+    b.kiteUntil = b.clock + KITE_TIME;
+    b.kiteNext = b.kiteUntil + KITE_GAP;
+    const p = this.safeSpot(hero, near, pillar);
+    this.move(b, hero, p.x, p.y);
+    return true;
+  }
+
+  /**
+   * THE SAFEST STEP. Sixteen directions around the hero, one step out, each priced by how far it is
+   * from the nearest monster — with ground inside the pillar's heal worth a little more, ground
+   * past the leash worth a great deal less, and ground it cannot stand on worth nothing. Sampled
+   * rather than computed, because "directly away" is a wall or the edge of the arena as often as
+   * it is an answer, and a hero circling the pillar is the right picture of a kite on this map.
+   */
+  private safeSpot(hero: SimUnit, foes: readonly SimUnit[], pillar: SimUnit): Pt {
+    const grid = this.host.world.grid;
+    let best: Pt = { x: pillar.x, y: pillar.y };
+    let bestV = -Infinity;
+    for (let i = 0; i < STEP_DIRS; i++) {
+      const a = (i / STEP_DIRS) * Math.PI * 2;
+      const p = { x: hero.x + Math.cos(a) * STEP, y: hero.y + Math.sin(a) * STEP };
+      const [cx, cy] = grid.worldToCell(p.x, p.y);
+      if (!grid.walkable(cx, cy)) continue;
+      let nearest = 1000;
+      for (const f of foes) nearest = Math.min(nearest, dist(f, p));
+      const fromPillar = dist(p, pillar);
+      let v = nearest;
+      if (fromPillar <= PILLAR_HEAL_REACH - 80) v += 160;
+      if (fromPillar < 140) v -= 400; // the pillar's own footprint
+      if (fromPillar > LEASH) v -= (fromPillar - LEASH) * 3;
+      if (fromPillar > ARENA_RADIUS - 200) v -= 2000;
+      if (v > bestV) {
+        bestV = v;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  private holdStill(b: Brain, hero: SimUnit): boolean {
+    if (hero.order !== "idle" && hero.order !== "hold") {
+      this.order(b, hero, "hold", { c: "order", unitId: hero.id, order: { kind: "stop" }, queued: false });
+    }
+    return true;
+  }
+
+  // --- the fight -----------------------------------------------------------------------------
+
+  /**
+   * HOLD THE PILLAR. A monster is the party's business when it is near the pillar, near the hero, or
+   * aimed at the pillar or at one of the party — and of those the hero takes, in this order of
+   * weight: what is hitting the PILLAR, what is hitting a HERO, what is already hurt, what is near.
+   * Monsters still walking in from the rim are left to arrive: every one of them is under an
+   * attack-move on the pillar (`Creeps_Enter_Map`), and a hero that walked out to meet the first
+   * would be on the far side of the arena when the rest came in behind it.
+   */
+  private fightPass(b: Brain, hero: SimUnit, pillar: SimUnit, s: Sense): boolean {
+    if (!s.foes.length) {
+      b.target = 0;
+      return false;
+    }
+    b.blindSince = -1;
+    const party = new Set(s.heroes.map((h) => h.id));
+    const mine = (f: SimUnit): boolean => {
+      if (dist(f, pillar) > LEASH && dist(f, hero) > SELF_FIGHT) return false;
+      if (dist(f, pillar) <= ENGAGE || dist(f, hero) <= SELF_FIGHT) return true;
+      return f.targetId === pillar.id || party.has(f.targetId ?? 0);
+    };
+    const cands = s.foes.filter(mine);
+    if (!cands.length) {
+      // In sight and still coming: wait for it at the post, on the side it is coming from.
+      b.target = 0;
+      const first = s.foes.reduce((x, y) => (dist(x, pillar) <= dist(y, pillar) ? x : y));
+      const d = dist(first, pillar) || 1;
+      const p = { x: pillar.x + ((first.x - pillar.x) / d) * (POST_RADIUS + 120), y: pillar.y + ((first.y - pillar.y) / d) * (POST_RADIUS + 120) };
+      if (dist(hero, p) > 220) this.move(b, hero, p.x, p.y);
+      return true;
+    }
+    const cur = b.target ? cands.find((c) => c.id === b.target) : undefined;
+    let t = cur && b.clock - b.targetAt < TARGET_HOLD ? cur : undefined;
+    if (!t) {
+      const frontline = b.build === "bruiser";
+      const score = (f: SimUnit): number => {
+        let v = -dist(f, hero) / 450 + (1 - pct(f)) * 2;
+        if (f.targetId === pillar.id) v += frontline ? 4 : 3;
+        else if (party.has(f.targetId ?? 0)) v += f.targetId === hero.id ? 1.5 : frontline ? 2.5 : 2;
+        if (dist(f, pillar) <= 700) v += 1.5;
+        if (f.id === b.target) v += 0.5; // a little stickiness: no swapping between two equal targets
+        return v;
+      };
+      t = cands.reduce((best, f) => (score(f) > score(best) ? f : best));
+      b.target = t.id;
+      b.targetAt = b.clock;
+    }
+    if (!(hero.order === "attack" && hero.targetId === t.id)) {
+      this.order(b, hero, `a${t.id}`, { c: "order", unitId: hero.id, order: { kind: "attack", targetId: t.id }, queued: false });
+    }
+    return true;
+  }
+
+  /**
+   * A day is on and nothing is in sight. Every monster is walking at the pillar, so the answer is
+   * nearly always "wait at the post" — but the day does not end until the last of them is dead
+   * (`wave_clear`), and the script bleeds every hero a point of life at a time once it has gone on
+   * too long (`wavesDecay`). So after `SEARCH_AFTER` seconds of nothing it goes and LOOKS, walking a
+   * ring round the pillar the way a person walks out to find the one that got stuck.
+   */
+  private searchPass(b: Brain, hero: SimUnit, pillar: SimUnit): void {
+    if (b.blindSince < 0) b.blindSince = b.clock;
+    const blind = b.clock - b.blindSince;
+    if (blind < SEARCH_AFTER || pct(hero) < 0.5) return void this.postPass(b, hero, pillar);
+    const a = ((blind - SEARCH_AFTER) / SEARCH_LAP) * Math.PI * 2 + this.postAngle(b);
+    this.move(b, hero, pillar.x + Math.cos(a) * SEARCH_RADIUS, pillar.y + Math.sin(a) * SEARCH_RADIUS);
+  }
+
+  private postAngle(b: Brain): number {
+    return (b.index / Math.max(1, this.brains.length)) * Math.PI * 2 + Math.PI / 4;
+  }
+
+  /** Stand at its post: a slot on a ring round the pillar, inside its heal and at its counter. */
+  private postPass(b: Brain, hero: SimUnit, pillar: SimUnit): void {
+    const a = this.postAngle(b);
+    const p = { x: pillar.x + Math.cos(a) * POST_RADIUS, y: pillar.y + Math.sin(a) * POST_RADIUS };
+    if (dist(hero, p) > 200) this.move(b, hero, p.x, p.y);
+  }
+
+  // --- between days: what the reward left, and the shop ----------------------------------------
+
+  /** Pick up what its own reward put on the ground (`dialogPass` wrote down what was there before). */
+  private lootPass(b: Brain, hero: SimUnit, pillar: SimUnit): boolean {
+    if (b.clock > b.claimUntil) return false;
+    const known = new Set(b.claimKnown);
+    let best: { id: number; d: number } | null = null;
+    for (const it of this.host.world.items.values()) {
+      if (known.has(it.id) || dist(it, pillar) > CLAIM_REACH) continue;
+      const def = this.host.items.get(it.itemId);
+      if (!def || !this.fits(hero, def)) continue;
+      // Another hero is already walking to it: theirs.
+      if (this.units().some((u) => u.owner !== b.player && u.order === "getitem" && u.getItemId === it.id)) continue;
+      const d = dist(it, hero);
+      if (!best || d < best.d) best = { id: it.id, d };
+    }
+    if (!best) return false;
+    if (!(hero.order === "getitem" && hero.getItemId === best.id)) this.host.execute(b.player, { c: "getitem", unitId: hero.id, itemId: best.id });
+    return true;
+  }
+
+  /** Can the hero take this item without giving anything up: it is used on pickup, it stacks onto
+   *  one already carried, or there is a free slot. */
+  private fits(hero: SimUnit, def: ItemDef): boolean {
+    if (def.powerup) return true;
+    if (def.stackMax > 1 && hero.inventory.some((h) => h && h.itemId === def.id && h.charges < def.stackMax)) return true;
+    return hero.inventory.some((h) => !h);
+  }
+
+  /**
+   * SHOP AT THE PILLAR, between two days. In this order, one purchase a pass:
+   *  1. "Repair Pillar" when the pillar is hurt — it is what the game is about.
+   *  2. The ROAST: one more charge whenever the stack is behind the day (items.ts `roastGoal`) —
+   *     surviving is the other half of the brief, and a charge costs no slot.
+   *  3. Mana the same way, for a build that spends it.
+   *  4. The best thing on the shelf FOR ITS BUILD that it can afford — unless something much better
+   *     is nearly paid for, in which case the gold is kept (`SAVE_RATIO`).
+   * A full bag sells its worst slot for something worth half as much again, and never the roast or
+   * the vial.
+   */
+  private shopPass(b: Brain, hero: SimUnit, pillar: SimUnit): boolean {
+    if (b.clock < b.shopAt || !b.build) return false;
+    const world = this.host.world;
+    const stock = pillar.building?.stock;
+    if (!stock || !world.isShopUnit(pillar.id)) return false;
+    const gold = world.stashOf(b.player).gold;
+    const wave = this.port?.num(WAVE_GLOBAL) ?? 0;
+    const build = b.build;
+    const ready = (id: string): boolean => b.clock - (b.shopTried.get(id) ?? -Infinity) > BUY_RETRY;
+    const shelf: ItemDef[] = [];
+    for (const [id, st] of stock) {
+      if (st.kind !== "item" || st.count <= 0 || !ready(id)) continue;
+      const def = this.host.items.get(id);
+      if (def && !isReroll(def)) shelf.push(def);
+    }
+    if (!shelf.length) return false;
+    const charges = (kind: Consumable): number =>
+      hero.inventory.reduce((n, h) => {
+        const d = h ? this.host.items.get(h.itemId) : undefined;
+        return n + (h && d && d.stackMax > 1 && this.consumable(d) === kind ? Math.max(1, h.charges) : 0);
+      }, 0);
+    const afford = (d: ItemDef): boolean => gold >= d.gold && world.stashOf(b.player).lumber >= d.lumber;
+
+    let want: ItemDef | null = null;
+    let sell = -1;
+    const repair = shelf.find(isRepair);
+    if (repair && afford(repair) && pct(pillar) < REPAIR_BELOW) want = repair;
+    if (!want) {
+      const roast = shelf.find((d) => d.stackMax > 1 && this.consumable(d) === "heal" && afford(d) && this.fits(hero, d));
+      if (roast && charges("heal") < roastGoal(wave)) want = roast;
+    }
+    if (!want && hero.maxMana > 0) {
+      const mana = shelf.find((d) => d.stackMax > 1 && this.consumable(d) === "mana" && afford(d) && this.fits(hero, d));
+      if (mana && charges("mana") < manaGoal(wave, build)) want = mana;
+    }
+    if (!want) {
+      const goods = shelf.filter((d) => !isRepair(d) && !this.consumable(d) && itemTaste(d, build) >= BUY_TASTE);
+      const worth = (d: ItemDef): number => itemWorth(d, build);
+      const worst = this.worstSlot(hero, build);
+      const takeable = (d: ItemDef): boolean => this.fits(hero, d) || (!!worst && worth(d) > worst.worth * TRADE_RATIO && world.canPawnAt(pillar));
+      const can = goods.filter((d) => afford(d) && takeable(d)).sort((x, y) => worth(y) - worth(x));
+      const dream = goods.filter((d) => !afford(d) && takeable(d)).sort((x, y) => worth(y) - worth(x))[0];
+      const best = can[0];
+      const saving = !!dream && gold >= dream.gold * SAVE_BANKED && (!best || worth(dream) > worth(best) * SAVE_RATIO);
+      if (best && !saving) {
+        want = best;
+        if (!this.fits(hero, best) && worst) sell = worst.slot;
+      }
+    }
+    if (!want) {
+      b.shopAt = b.clock + 1.5;
+      return false;
+    }
+    if (!world.shopReaches(pillar.id, hero.id)) {
+      // A move that NAMES the pillar walks up to its edge — its centre is inside its own footprint.
+      this.order(b, hero, `shop${pillar.id}`, { c: "order", unitId: hero.id, order: { kind: "move", x: pillar.x, y: pillar.y, targetId: pillar.id }, queued: false });
+      return true;
+    }
+    if (sell >= 0) {
+      this.host.execute(b.player, { c: "sellitem", unitId: hero.id, slot: sell, shopId: pillar.id });
+      b.shopAt = b.clock + 0.4;
+      return true; // bought on the next pass, once the slot is free
+    }
+    this.host.execute(b.player, { c: "shopbuyer", shopId: pillar.id, unitId: hero.id });
+    if (!this.host.execute(b.player, { c: "buyitem", shopId: pillar.id, itemId: want.id })) b.shopTried.set(want.id, b.clock);
+    b.shopAt = b.clock + 0.5 + b.rng() * 0.5;
+    return true;
+  }
+
+  /** The carried item the build values least — never a heal or a mana item (items.ts). */
+  private worstSlot(hero: SimUnit, build: Build): { slot: number; worth: number } | null {
+    let worst: { slot: number; worth: number } | null = null;
+    for (let slot = 0; slot < hero.inventory.length; slot++) {
+      const held = hero.inventory[slot];
+      const def = held ? this.host.items.get(held.itemId) : undefined;
+      if (!held || !def || this.consumable(def) || !def.pawnable) continue;
+      const w = itemWorth(def, build) * (def.stackMax > 1 ? Math.max(1, held.charges) : 1);
+      if (!worst || w < worst.worth) worst = { slot, worth: w };
+    }
+    return worst;
+  }
+
+  // --- orders --------------------------------------------------------------------------------
+
+  private move(b: Brain, hero: SimUnit, x: number, y: number): void {
+    this.order(b, hero, `m${Math.round(x / 96)},${Math.round(y / 96)}`, { c: "order", unitId: hero.id, order: { kind: "move", x, y }, queued: false });
+  }
+
+  /** One order per decision: the same order is not re-issued while the hero is still carrying it out. */
+  private order(b: Brain, u: SimUnit, key: string, cmd: Parameters<PlusHost["execute"]>[1]): void {
+    if (key === b.orderKey && b.clock - b.orderAt < 3 && u.order !== "idle") return;
+    if (this.host.execute(b.player, cmd)) {
+      b.orderKey = key;
+      b.orderAt = b.clock;
+    }
+  }
+}

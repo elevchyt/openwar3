@@ -68,6 +68,7 @@ import { CreepCaster } from "../ai/creeps";
 import { ComputerPlusAi, type ConcedeReading, type PlusHost, type PlusLogReading } from "../ai/plus";
 import { CandyWarAi, type CandyHost } from "../ai/plus/candy";
 import { WarChasersAi } from "../ai/plus/warchasers";
+import { BalanceAi, type BalancePort } from "../ai/plus/balance";
 import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/grandprix";
 import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
@@ -1239,6 +1240,7 @@ export class RtsController {
     this.candyWar = null;
     this.warChasers = null;
     this.grandPrix = null;
+    this.balance = null;
   }
 
   /** The lobby's answer for each computer seat — where it starts, how hard it plays, and which
@@ -1429,6 +1431,8 @@ export class RtsController {
   private warChasers: WarChasersAi | null = null;
   /** Computer+ on Azeroth Grand Prix (src/ai/plus/grandprix/) — null on every other map. */
   private grandPrix: GrandPrixAi | null = null;
+  /** Computer+ on Test of Balance (src/ai/plus/balance/) — null on every other map. */
+  private balance: BalanceAi | null = null;
   /** Selections a COMPUTER made this step (`selectForAi`), raised with the local player's own in
    *  `drainSelectionEvents`. */
   private aiSelections: SelectionEvent[] = [];
@@ -1486,6 +1490,25 @@ export class RtsController {
   startGrandPrixAI(seats: ReadonlyArray<{ player: number; difficulty: number }>, port: GrandPrixPort): void {
     if (!seats.length) return;
     const ai = (this.grandPrix ??= new GrandPrixAi({ world: this.sim, execute: (player, cmd) => this.execute(player, cmd) }));
+    ai.attach(port);
+    for (const s of seats) ai.add(s.player, s.difficulty, this.meleeSeed);
+  }
+
+  /**
+   * Seat Computer+ on TEST OF BALANCE's hero seats (src/ai/plus/balance/, docs/test-of-balance-ai.md).
+   *
+   * The same seam as `startCandyWarAI`: a scenario runs none of the melee library, and this map's
+   * script counts nobody but `MAP_CONTROL_USER` as a player — the draft, the reward dialogs and the
+   * wait on everybody's answer all ask it — so in the real game a computer seat is an empty chair
+   * beside the pillar. `port` is the seat's doors onto the SCRIPT (the reward dialog, the pillar's
+   * handle, the day's number), which the scene owns because the interpreter is the scene's. The
+   * hero's own buttons go through `execute` like anybody's. Nothing is granted: the seat's picker,
+   * its hero, its roast and its vial all come from the map's own init, because the script is told
+   * the seat is a player's (`MapViewerScene.runMapScript`'s `onBoot`).
+   */
+  startBalanceAI(seats: ReadonlyArray<{ player: number; difficulty: number }>, port: BalancePort): void {
+    if (!this.plusHost || !seats.length) return;
+    const ai = (this.balance ??= new BalanceAi(this.plusHost));
     ai.attach(port);
     for (const s of seats) ai.add(s.player, s.difficulty, this.meleeSeed);
   }
@@ -5621,6 +5644,7 @@ export class RtsController {
         if (this.candyWar?.active && this.seeded) this.candyWar.tick(dt);
         if (this.warChasers?.active && this.seeded) this.warChasers.tick(dt);
         if (this.grandPrix?.active && this.seeded) this.grandPrix.tick(dt);
+        if (this.balance?.active && this.seeded) this.balance.tick(dt);
       }
       // A map's OWN AI script (a campaign's `o03_blue.ai`, Monolith's creep players) is part of
       // the MAP, like its triggers: it orders through the same engine hooks they do rather than
