@@ -143,6 +143,13 @@ export class ModelViewerScene {
     this.instance?.setVertexColor?.(c);
   }
 
+  /** Re-tint the bust that is up now. The colour is otherwise set once, at `load`, and the
+   *  unit it is a picture of can change colour while it stays selected: Ally Color Mode, a
+   *  script's `SetUnitColor`, a change of owner (mapViewer.updatePortrait asks every frame). */
+  setTeamColor(teamColor: number): void {
+    this.instance?.setTeamColor(teamColor);
+  }
+
   /** Load an MDX by VFS path, attach an instance, and play idle/walk (or the
    *  "Portrait" idle clip when `portrait` is set — portrait busts have no
    *  walk/stand, and a stray Walk clip on some models otherwise wins).

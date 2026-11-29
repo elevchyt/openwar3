@@ -188,6 +188,27 @@ for (const [target, flags, want, what] of ALLEGIANCE_CASES) {
   console.log(`${ok ? "ok  " : "FAIL"}  area  ${what}\n        want ${want}, got ${got}`);
 }
 
-const total = CASES.length + ATTACK_CASES.length + ALLEGIANCE_CASES.length;
+// "Aimed at a tree" is `tree` with no unit kind beside it (targeting.ts aimsAtTree). The rows are
+// AbilityData.slk's own `targs1`. Asked as "mentions tree", every Dispel Magic, Flame Strike and
+// Earthquake was refused on open ground with "Must target a tree." (Test of Balance, and stock).
+const { aimsAtTree } = require(join(REPO, ".sim-build", "src", "sim", "targeting.js"));
+const TREE_CASES = [
+  ["War Club [Agra]", "tree", true],
+  ["Sentinel [Aesn]", "tree,vuln,invu", true],
+  ["War Club alternate [Awh2]", "tree,vuln,invu,alive,dead", true],
+  ["Dispel Magic [Adis]", "air,ground,ward,invu,vuln,tree", false],
+  ["Flame Strike [AHfs]", "ground,enemy,neutral,friend,structure,self,tree,debris", false],
+  ["Earthquake [AOeq]", "ground,structure,debris,tree", false],
+  ["Purge [Aprg]", "air,ground,ward,vuln,invu,tree", false],
+  ["Storm Bolt [AHtb]", "air,ground,enemy,neutral,organic", false],
+];
+for (const [what, targs, want] of TREE_CASES) {
+  const got = aimsAtTree(targs.split(","));
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"}  tree  ${what} ${want ? "must be aimed at a tree" : "is not a tree spell"}`);
+}
+
+const total = CASES.length + ATTACK_CASES.length + ALLEGIANCE_CASES.length + TREE_CASES.length;
 console.log(`\n${total - failed}/${total} passed`);
 process.exit(failed ? 1 : 0);

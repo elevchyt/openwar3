@@ -1,6 +1,6 @@
 import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid } from "./pathing";
 import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type PathSearch } from "./pathfind";
-import { targsKindError } from "./targeting";
+import { aimsAtTree, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
 import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
@@ -11510,7 +11510,7 @@ export class SimWorld {
     // Targets Allowed names `tree` (Eat Tree, War Club) was aimed at the tree standing on its
     // point. Both are cast at the TREE'S position (grabTree, eatTree), so the trunk within a
     // pathing cell of the point is the one; the 32 is ours, as in Authority.issueTreeOrder.
-    const tree = !t && !it && this.abilities?.get(pc.abilityId)?.targetFlags.includes("tree") ? this.nearestTree(pc.x, pc.y, 32) : null;
+    const tree = !t && !it && aimsAtTree(this.abilities?.get(pc.abilityId)?.targetFlags) ? this.nearestTree(pc.x, pc.y, 32) : null;
     this.spellEvents.push({ caster: eventInfo(u), abilityId: pc.abilityId, phase, target: t ? eventInfo(t) : null, item, x: pc.x, y: pc.y, ...(tree ? { tree: tree.id } : {}) });
   }
   /** Spell events since the last drain (`captureSpells`). */

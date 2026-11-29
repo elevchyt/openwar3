@@ -1933,6 +1933,8 @@ export class MapViewerScene {
   private propFogRadius = new Map<number, number>();
   // Animated portrait of the selected unit (own small viewer + canvas).
   private portraitViewer: ModelViewerScene | null = null;
+  /** The team colour the bust in the console was last given (`updatePortrait`). */
+  private portraitColor = -1;
   private portraitFor: number | null = null;
   /** The FORM the bust was loaded for (SelectionInfo.altModel) — a morph keeps the unit id,
    *  so this is what says the bear's bust must replace the elf's. */
@@ -13680,7 +13682,19 @@ export class MapViewerScene {
       }
       return;
     }
-    if ((sel.id === this.portraitFor && sel.altModel === this.portraitAlt && sel.model === this.portraitModel) || this.portraitLoading) return;
+    // The bust wears the colour its BODY wears on the field right now, not the one it was
+    // loaded with: the body's own `SetUnitColor` folded in (`bodyColor`), and asked again every
+    // frame, because the colour can move under a unit that stays selected — the Ally Color Mode
+    // button, a script recolouring it, a change of owner. Set only at load, the console kept
+    // showing the old colour until something else was selected.
+    const color = this.rts.bodyColor(sel.id) ?? this.rts.unitColor(sel.owner);
+    if ((sel.id === this.portraitFor && sel.altModel === this.portraitAlt && sel.model === this.portraitModel) || this.portraitLoading) {
+      if (!this.portraitLoading && color !== this.portraitColor) {
+        this.portraitColor = color;
+        this.portraitViewer?.setTeamColor(color);
+      }
+      return;
+    }
     if (!sel.model) {
       // A unit with no model has no bust — the frame stands empty rather than keep showing
       // whoever was selected before it (an invisible dummy, RtsController.infoFor).
@@ -13727,9 +13741,10 @@ export class MapViewerScene {
     const model = sel.model;
     const props = animPropsFor(this.registry.get(sel.typeId), alt) ?? [];
     this.portraitViewer
-      .load(path, this.rts.unitColor(sel.owner), true, panLeft, props)
+      .load(path, color, true, panLeft, props)
       .then(() => {
         this.portraitFor = id;
+        this.portraitColor = color;
         this.portraitAlt = alt;
         this.portraitModel = model;
         this.portraitViewer!.start();

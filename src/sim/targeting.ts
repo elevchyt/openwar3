@@ -102,3 +102,12 @@ export function targsKindError(target: TargetKind, flags: readonly string[] = []
 export function targsAdmit(target: TargetKind, flags: readonly string[] = []): boolean {
   return targsKindError(target, flags) === null;
 }
+
+/** Is this Targets Allowed list one that can ONLY be aimed at a tree — `tree` with no unit kind
+ *  beside it? Stock: War Club `[Agra]`, Eat Tree `[Aeat]`, Force of Nature `[AEfn]`, Sentinel
+ *  `[Aesn]` (`tree` alone, or with `vuln,invu` / `alive,dead`). The thirteen dispels, Purge,
+ *  Flame Strike, Earthquake, Volcano and Blight Dispel name it AFTER `air`/`ground`/`structure`,
+ *  which says their effect reaches trees, not that they need one. */
+export function aimsAtTree(flags: ReadonlyArray<string> | undefined): boolean {
+  return !!flags && flags.includes("tree") && !flags.some((f) => f === "ground" || f === "air" || f === "structure" || f === "ward");
+}

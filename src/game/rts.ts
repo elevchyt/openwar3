@@ -1,3 +1,4 @@
+import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
 import { SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState } from "../sim/world";
 import { FELLS_TREES_UNLISTED, KNOWN_ABILITIES, carriesRally, NO_AOE_CURSOR, REVEAL_CODES, TREE_UPGRADE_ABILITY, aoeCursorRadius } from "../data/abilities";
@@ -7711,7 +7712,13 @@ export class RtsController {
       // under a click on a tree's crown pulled nothing at all — the Giant played his pull and
       // stood there with no club. Snapped to the trunk, and flashed as a harvest click on a
       // trunk is: the ring and the tree's pulse.
-      if (this.abilityDefByCode(cast.code)?.targetFlags.includes("tree")) {
+      //
+      // "Aimed at a tree" is a row that names `tree` and NO unit kind. Naming it beside one is
+      // a different statement — that the effect also reaches trees: every Dispel Magic is
+      // `air,ground,ward,invu,vuln,tree`, Flame Strike and Earthquake and Volcano list it after
+      // `ground,structure` — and asking only "does it mention tree" refused all of those on
+      // open ground with "Must target a tree."
+      if (aimsAtTree(this.abilityDefByCode(cast.code)?.targetFlags)) {
         const g = this.groundHitAt(cssX, cssY);
         const tp = g ? (this.treePickPoint() ?? g) : null;
         const tree = tp ? this.sim.nearestTree(tp[0], tp[1], 140) : null;
