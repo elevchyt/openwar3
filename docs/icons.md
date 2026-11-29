@@ -65,9 +65,12 @@ those, so every other reader still sees a truthful install.
 
 Three icons 1.31.1–2.0.4's tables name under a non-HD key exist in no 1.30.4 install and are
 not ours to draw yet. Each is served as the stock icon of the same subject, `BTN` and `DISBTN`
-alike, byte for byte (`LATER_ICON_ALIAS`, the developer's picks): `BTNRexxar` is
+alike, byte for byte (`ICON_ALIAS`, the developer's picks): `BTNRexxar` is
 `BTNBeastMaster`, `BTNMalFurionWithoutStag` is `BTNFurion`, `BTNAmbushDay` is `BTNAmbush`. They
-matter only to a later-format map that uses those objects without restating the icon. A drawn
+matter only to a later-format map that uses those objects without restating the icon. The same
+table answers an OLDER build: 1.17a has no `BTNIncinerateOn`/`BTNIncinerateOff` (1.18 drew the
+pair) and both are its plain `BTNIncinerate`. 1.17a also lacks the four Azeroth Grand Prix kart
+icons (`BTNDwarfCar`, `BTNOrcCar`, `BTNUndeadCar`, `BTNDiabloCar`), which nothing answers yet. A drawn
 icon of our own, once there is one, goes in `src/patches/art/` and wins, being a layer below.
 
 ## One icon per level

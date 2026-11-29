@@ -111,6 +111,16 @@ if (!fs.existsSync(join(REPO, "Warcraft III", ".build.info"))) {
     check(`BTN${later} is BTN${stock}, byte for byte`, Buffer.compare(Buffer.from(vfs.rawBytes(`${CB}BTN${later}.blp`) ?? []), Buffer.from(base.rawBytes(`${CB}BTN${stock}.blp`))), 0);
     check(`…and DISBTN${later} is DISBTN${stock}`, vfs.exists(`${DB}DISBTN${later}.blp`) && Buffer.compare(Buffer.from(vfs.rawBytes(`${DB}DISBTN${later}.blp`)), Buffer.from(base.rawBytes(`${DB}DISBTN${stock}.blp`))), 0);
   }
+  // 1.30.4 HAS the Incinerate pair, so the alias is asked of an install without it (1.17a's case).
+  {
+    const lacks = (p) => /BTNIncinerateO(n|ff)\.blp$/i.test(p);
+    const old = new DerivedArtDataSource({ label: "no pair", exists: (p) => !lacks(p) && base.exists(p), rawBytes: (p) => (lacks(p) ? null : base.rawBytes(p)), read: (p) => base.read(p), list: () => [] });
+    for (const half of ["On", "Off"]) {
+      check(`without the pair, BTNIncinerate${half} is BTNIncinerate`, Buffer.compare(Buffer.from(old.rawBytes(`${CB}BTNIncinerate${half}.blp`) ?? []), Buffer.from(base.rawBytes(`${CB}BTNIncinerate.blp`))), 0);
+      check(`…and DISBTNIncinerate${half} is DISBTNIncinerate`, Buffer.compare(Buffer.from(old.rawBytes(`${DB}DISBTNIncinerate${half}.blp`) ?? []), Buffer.from(base.rawBytes(`${DB}DISBTNIncinerate.blp`))), 0);
+    }
+    check("an install that has the pair keeps its own", Buffer.compare(Buffer.from(vfs.rawBytes(`${CB}BTNIncinerateOn.blp`)), Buffer.from(base.rawBytes(`${CB}BTNIncinerateOn.blp`))), 0);
+  }
   check("a PASBTN with no BTN to come from is not invented", vfs.exists(`${PB}PASBTNNoSuchThing.blp`), false);
 
   if (failed) {

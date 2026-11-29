@@ -85,16 +85,22 @@ const TEAM = "ReplaceableTextures\\Team";
 const TEAM_24 = `${TEAM}Color\\TeamColor24.blp`;
 
 /**
- * Icons a LATER build names that 1.30.4 never shipped, each answered with the stock icon of the
+ * Icons the tables name that THIS install never shipped, each answered with the stock icon of the
  * same subject (the developer's picks, off a survey of 1.31.1/1.32.10/2.0.4's tables for icons
  * under a non-HD key that this install lacks). `BTN<key>` is `BTN<value>` and `DISBTN<key>` is `DISBTN<value>`, byte for byte — a
  * later-format map that uses Rexxar without restating his icon gets the Beastmaster's, not a
  * fuchsia square. Keys are lower case; an install that HAS the file keeps its own.
  */
-const LATER_ICON_ALIAS: Readonly<Record<string, string>> = {
+const ICON_ALIAS: Readonly<Record<string, string>> = {
   rexxar: "BeastMaster", // units Orex/Nbrx, 1.32.10–2.0.4
   malfurionwithoutstag: "Furion", // units Emfr/Emns, 1.32.10–2.0.4
   ambushday: "Ambush", // item ability AIhm, 1.31.1 only
+  // …and the other way round: an OLDER build. 1.18 made the Firelord's Incinerate an autocast
+  // and drew it an On/Off pair; 1.17a, whose tables are normalized to 1.30.4's and so name
+  // the pair, has only the plain icon. Both halves are that icon until we draw our own — the
+  // autocast border still says which state the button is in.
+  incinerateon: "Incinerate",
+  incinerateoff: "Incinerate",
 };
 
 type Source = { kind: "passive" | "same" | "track4" | "teamcolor" | "teamglow" | "wall"; from: string; n?: number };
@@ -115,7 +121,7 @@ function sourceOf(path: string): Source | null {
   if (wall) return { kind: "wall", from: `${wall[1]}1.blp`, n: Number(wall[2]) };
   if (/^bnet-slider-bar4\.blp$/i.test(name)) return { kind: "track4", from: `${BATTLENET}bnet-slider-bar3.blp` };
   const later = /^(DIS)?BTN(.+)\.blp$/i.exec(name);
-  const alias = later && LATER_ICON_ALIAS[later[2].toLowerCase()];
+  const alias = later && ICON_ALIAS[later[2].toLowerCase()];
   if (alias) return { kind: "same", from: later[1] ? `${DISABLED}DISBTN${alias}.blp` : `${COMMAND}BTN${alias}.blp` };
   let m = /^DISPASBTN(.+)\.blp$/i.exec(name);
   if (m) return { kind: "same", from: `${DISABLED}DISBTN${m[1]}.blp` };
