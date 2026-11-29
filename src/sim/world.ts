@@ -1876,6 +1876,15 @@ export interface SimUnit {
   // attack clip on this until it ends. Set in kill(); cleared by the next swing's start and by
   // any fresh order (dispatch), which is the Stop-cancel the game has.
   swingFollowThrough: boolean;
+  /**
+   * An ORDER has been given since the last swing began, so the unit re-aims the moment that
+   * blow is out (past its damage point) instead of holding its heading through the cooldown.
+   * engage's "keep the last swing's heading between blows" is a rule about a fight left to run
+   * by itself; told to attack — the same target included: strike, step away, right-click it
+   * again — a WC3 unit turns to face at once and is already facing when the weapon is ready.
+   * Set in dispatch (every commanded order), cleared by the next swing's start.
+   */
+  reaim: boolean;
   // Swing procs, rolled ONCE at the swing's start (see engage) and spent at its damage
   // point. They are decided up front — not at the blow — because the strike they modify
   // has its own animation: WC3 models that carry a proc-on-attack passive carry an
@@ -10274,6 +10283,7 @@ export class SimWorld {
       | "swingSeq"
       | "swingBroken"
       | "swingFollowThrough"
+      | "reaim"
       | "swingCrit"
       | "swingBash"
       | "swingSlam"
@@ -10577,6 +10587,7 @@ export class SimWorld {
       swingSeq: 0,
       swingBroken: false,
       swingFollowThrough: false,
+      reaim: false,
       swingCrit: false,
       swingBash: false,
       swingSlam: false,
@@ -11991,7 +12002,9 @@ export class SimWorld {
       return;
     }
     u.inCombat = true;
-    if (u.cooldownLeft <= 0) u.desiredFacing = Math.atan2(tree.y - u.y, tree.x - u.x);
+    // Faced at once, cooldown or not: this target cannot circle the attacker, so there is no
+    // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
+    if (u.swingLeft < 0) u.desiredFacing = Math.atan2(tree.y - u.y, tree.x - u.x);
     if (!this.facesTarget(u, FACING_EPS) || u.cooldownLeft > 0 || this.fading(u)) return;
     u.cooldownLeft = w.cooldown;
     u.swingLeft = Math.max(0, w.damagePoint);
@@ -12119,7 +12132,9 @@ export class SimWorld {
       return;
     }
     u.inCombat = true;
-    if (u.cooldownLeft <= 0) u.desiredFacing = Math.atan2(it.y - u.y, it.x - u.x);
+    // Faced at once, cooldown or not: this target cannot circle the attacker, so there is no
+    // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
+    if (u.swingLeft < 0) u.desiredFacing = Math.atan2(it.y - u.y, it.x - u.x);
     if (!this.facesTarget(u, FACING_EPS) || u.cooldownLeft > 0 || this.fading(u)) return;
     u.cooldownLeft = w.cooldown;
     u.swingLeft = Math.max(0, w.damagePoint);
@@ -12296,7 +12311,9 @@ export class SimWorld {
       return;
     }
     u.inCombat = true;
-    if (u.cooldownLeft <= 0) u.desiredFacing = Math.atan2(g.y - u.y, g.x - u.x);
+    // Faced at once, cooldown or not: this target cannot circle the attacker, so there is no
+    // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
+    if (u.swingLeft < 0) u.desiredFacing = Math.atan2(g.y - u.y, g.x - u.x);
     if (!this.facesTarget(u, FACING_EPS) || u.cooldownLeft > 0 || this.fading(u)) return;
     u.cooldownLeft = w.cooldown;
     u.swingLeft = Math.max(0, w.damagePoint);
@@ -13515,6 +13532,7 @@ export class SimWorld {
       // A fresh order is the one thing that cuts a killing blow's follow-through short (the
       // renderer holds the swing clip on this flag) — the Stop-cancel of the game.
       u0.swingFollowThrough = false;
+      u0.reaim = true; // …and the one thing that turns a unit before its cooldown is up (SimUnit.reaim)
       u0.returnDepotId = 0; // a depot the player picked belongs to the order that picked it
       u0.viaGate = null; // …and so does a Way Gate it was sent into (the new order re-plans its own)
     }
@@ -24130,9 +24148,12 @@ export class SimWorld {
     // Waiting out the cooldown before even turning put a whole turn's delay on every re-target
     // (the developer's report: units must "turn after their attack animation has been done but
     // even before they can re-attack again").
+    //
+    // …and so is the SAME target once an ORDER has come in since the blow (`reaim`): strike,
+    // step away, right-click it again — the unit faces it at once, not when the weapon is ready.
     this.settleSpread(u, t);
     u.inCombat = true;
-    if (u.cooldownLeft <= 0 || (u.swingLeft < 0 && u.swingTargetId !== t.id)) u.desiredFacing = Math.atan2(t.y - u.y, t.x - u.x);
+    if (u.cooldownLeft <= 0 || (u.swingLeft < 0 && (u.reaim || u.swingTargetId !== t.id))) u.desiredFacing = Math.atan2(t.y - u.y, t.x - u.x);
     // Don't start a new swing while facing the wrong way, cooling down, or with a
     // swing already mid-flight toward its damage point.
     //
@@ -24150,6 +24171,7 @@ export class SimWorld {
     u.swingLeft = Math.max(0, w.damagePoint);
     u.swingBroken = false; // a genuine new swing always animates (clears any prior break)
     u.swingFollowThrough = false; // …and is its own swing, not the last kill's backswing
+    u.reaim = false; // …and from here the heading is the blow's again (SimUnit.reaim)
     u.swingTargetId = t.id;
     // …and WHERE IT STANDS, for the missile this swing may loose (see SimUnit.swingTeleports).
     u.swingTeleports = t.teleports;

@@ -841,5 +841,31 @@ console.log("a target teleported out of sight");
   check(`…and the queued target is next, not the nearer bystander (target ${u.targetId})`, u.targetId === queued.id && bystander.hp === bystander.maxHp);
 }
 
+// AN ORDER TURNS THE UNIT BEFORE ITS COOLDOWN IS UP (SimUnit.reaim). Left to itself a unit
+// keeps the heading its last blow went out at until the weapon is ready; told to attack — the
+// very unit it just struck included — it faces the target the moment the blow is out.
+{
+  const turnsAt = (order) => {
+    const w = new SimWorld(grid(), 1);
+    const u = addUnit(w, 1, 0, 1000, 1000);
+    const t = addUnit(w, 2, 1, 1060, 1000, { weapons: [] });
+    w.issueOrder(1, { kind: "attack", targetId: t.id, force: false });
+    let time = 0, fired = -1, done = false;
+    for (let i = 0; i < 300; i++) {
+      w.tick(SIM_DT); time += SIM_DT;
+      if (fired < 0 && u.cooldownLeft > 0 && u.swingLeft < 0) fired = time;
+      if (fired >= 0 && !done && time > fired + 0.1) { t.x = 940; order(w, t); done = true; } // the target is now BEHIND it
+      if (done && Math.abs(u.facing) > 0.3) return u.cooldownLeft;
+    }
+    return -1;
+  };
+  const none = turnsAt(() => {});
+  check(`no order: the heading is held until the weapon is ready (cooldown left ${none.toFixed(2)})`, none <= 0.01);
+  const same = turnsAt((w, t) => w.issueOrder(1, { kind: "attack", targetId: t.id, force: false }));
+  check(`re-ordered onto the same target: turning with the cooldown still running (${same.toFixed(2)}s left)`, same > 0.3);
+  const hold = turnsAt((w) => w.issueOrder(1, { kind: "hold" }));
+  check(`Hold Position: turns to what it can strike at once (${hold.toFixed(2)}s left)`, hold > 0.3);
+}
+
 console.log(failures === 0 ? "\nattack-order: all checks passed" : `\nattack-order: ${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);
