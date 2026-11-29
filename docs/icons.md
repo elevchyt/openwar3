@@ -61,6 +61,15 @@ install lacks — 34 icons for the 2.0.4 chain, well under a second. A path noth
 Only a PASBTN/DISPASBTN whose source exists is derived, and `exists()` answers true for exactly
 those, so every other reader still sees a truthful install.
 
+## A later build's icon, answered with a stock one
+
+Three icons 1.31.1–2.0.4's tables name under a non-HD key exist in no 1.30.4 install and are
+not ours to draw yet. Each is served as the stock icon of the same subject, `BTN` and `DISBTN`
+alike, byte for byte (`LATER_ICON_ALIAS`, the developer's picks): `BTNRexxar` is
+`BTNBeastMaster`, `BTNMalFurionWithoutStag` is `BTNFurion`, `BTNAmbushDay` is `BTNAmbush`. They
+matter only to a later-format map that uses those objects without restating the icon. A drawn
+icon of our own, once there is one, goes in `src/patches/art/` and wins, being a layer below.
+
 ## One icon per level
 
 A few rows name one icon per LEVEL — `[Ahlh] Art=…\PASBTNHumanLumberUpgrade1.blp,…\PASBTNHumanLumberUpgrade2.blp`

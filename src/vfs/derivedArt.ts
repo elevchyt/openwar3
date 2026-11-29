@@ -84,6 +84,19 @@ const TEAM = "ReplaceableTextures\\Team";
  *  (src/render/teamColor.ts asks the same file the same question). */
 const TEAM_24 = `${TEAM}Color\\TeamColor24.blp`;
 
+/**
+ * Icons a LATER build names that 1.30.4 never shipped, each answered with the stock icon of the
+ * same subject (the developer's picks, off a survey of 1.31.1/1.32.10/2.0.4's tables for icons
+ * under a non-HD key that this install lacks). `BTN<key>` is `BTN<value>` and `DISBTN<key>` is `DISBTN<value>`, byte for byte — a
+ * later-format map that uses Rexxar without restating his icon gets the Beastmaster's, not a
+ * fuchsia square. Keys are lower case; an install that HAS the file keeps its own.
+ */
+const LATER_ICON_ALIAS: Readonly<Record<string, string>> = {
+  rexxar: "BeastMaster", // units Orex/Nbrx, 1.32.10–2.0.4
+  malfurionwithoutstag: "Furion", // units Emfr/Emns, 1.32.10–2.0.4
+  ambushday: "Ambush", // item ability AIhm, 1.31.1 only
+};
+
 type Source = { kind: "passive" | "same" | "track4" | "teamcolor" | "teamglow" | "wall"; from: string; n?: number };
 
 /** The source a missing icon can be derived from, or null. Keyed on the file NAME, since the
@@ -101,6 +114,9 @@ function sourceOf(path: string): Source | null {
   const wall = /^(.*UITile0)([56])(\.blp)?$/i.exec(whole);
   if (wall) return { kind: "wall", from: `${wall[1]}1.blp`, n: Number(wall[2]) };
   if (/^bnet-slider-bar4\.blp$/i.test(name)) return { kind: "track4", from: `${BATTLENET}bnet-slider-bar3.blp` };
+  const later = /^(DIS)?BTN(.+)\.blp$/i.exec(name);
+  const alias = later && LATER_ICON_ALIAS[later[2].toLowerCase()];
+  if (alias) return { kind: "same", from: later[1] ? `${DISABLED}DISBTN${alias}.blp` : `${COMMAND}BTN${alias}.blp` };
   let m = /^DISPASBTN(.+)\.blp$/i.exec(name);
   if (m) return { kind: "same", from: `${DISABLED}DISBTN${m[1]}.blp` };
   m = /^PASBTN(.+)\.blp$/i.exec(name);

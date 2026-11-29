@@ -107,6 +107,10 @@ if (!fs.existsSync(join(REPO, "Warcraft III", ".build.info"))) {
     check(`PASBTN${n} exists and decodes to 64×64`, (() => { const b = vfs.rawBytes(`${PB}PASBTN${n}.blp`); if (!b || !vfs.exists(`${PB}PASBTN${n}.blp`)) return null; const d = decode(b); return [d.width, d.height]; })(), [64, 64]);
   }
   check("DISPASBTNBerserk is DISBTNBerserk, byte for byte", Buffer.compare(Buffer.from(vfs.rawBytes(`${DB}DISPASBTNBerserk.blp`)), Buffer.from(base.rawBytes(`${DB}DISBTNBerserk.blp`))), 0);
+  for (const [later, stock] of [["Rexxar", "BeastMaster"], ["MalFurionWithoutStag", "Furion"], ["AmbushDay", "Ambush"]]) {
+    check(`BTN${later} is BTN${stock}, byte for byte`, Buffer.compare(Buffer.from(vfs.rawBytes(`${CB}BTN${later}.blp`) ?? []), Buffer.from(base.rawBytes(`${CB}BTN${stock}.blp`))), 0);
+    check(`…and DISBTN${later} is DISBTN${stock}`, vfs.exists(`${DB}DISBTN${later}.blp`) && Buffer.compare(Buffer.from(vfs.rawBytes(`${DB}DISBTN${later}.blp`)), Buffer.from(base.rawBytes(`${DB}DISBTN${stock}.blp`))), 0);
+  }
   check("a PASBTN with no BTN to come from is not invented", vfs.exists(`${PB}PASBTNNoSuchThing.blp`), false);
 
   if (failed) {
