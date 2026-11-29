@@ -73,10 +73,12 @@ export interface MapScriptEngine {
   lua?: LuaMapScript;
 }
 
-/** The seed the map's Lua `math.random` starts from. A match is LOCKSTEP, so this has to be
- *  the same number on every machine and must not come from the clock — it is a constant for
- *  the same reason the sim's own RNG is seeded from the match, not from `Date.now()`. */
+/** The seed the map's Lua `math.random` starts from when the caller names no match seed. A
+ *  match is LOCKSTEP, so the number has to be the same on every machine and must not come
+ *  from the clock — it comes from the match (`opts.seed`), and this is the fallback. */
 const LUA_SEED = 1;
+/** What the match seed is mixed with before the script's stream starts on it (ours). */
+const SCRIPT_SEED_SALT = 0x9e3779b9;
 
 /** Load common.j + blizzard.j (from the install) and war3map.j (from the map),
  *  boot the interpreter, and run config(). Returns null if the map has no compiled
@@ -138,6 +140,13 @@ export function loadMapScript(
      *  runtime is written over this one, threads and all, and it was the saved match's
      *  `config`/`main` that made it. */
     restore?: boolean;
+    /** The MATCH's seed (the one `RtsController.setSeed` took). The script's own stream —
+     *  `GetRandomInt`, `ChooseRandomCreep`, `GroupPickRandomUnit`, a Lua map's `math.random` —
+     *  starts from it, so two matches on one map roll differently and a replay, which carries
+     *  the seed, rolls the same. Left out, the stream starts from the runtime's constant: until
+     *  this was passed EVERY match did, and a survival map sent the same waves in the same
+     *  order every game (Test of Balance, two logged matches with different seeds). */
+    seed?: number;
   } = {},
 ): MapScriptEngine | null {
   const mapJ = readScript(map, "war3map.j", "scripts\\war3map.j");
@@ -161,6 +170,9 @@ export function loadMapScript(
     worldWritingHooks: opts.worldWritingHooks, localViewHooks: opts.localViewHooks, wts,
     neutralColor: opts.neutralColor,
     blzIndexBase: opts.blzIndexBase,
+    // A stream of its OWN off the match's seed, not the sim's: the two are different
+    // generators, and the constant keeps them from starting on the same word.
+    seed: opts.seed === undefined ? undefined : (opts.seed ^ SCRIPT_SEED_SALT) >>> 0,
   });
   const engine: MapScriptEngine = { interp, setup: interp.rt.setup };
   // The Lua chunk runs LAST, after the JASS libraries are in the runtime, because that is what
@@ -170,7 +182,7 @@ export function loadMapScript(
   // which is the same shape as a JASS map whose main() threw.
   if (mapLua) {
     try {
-      const lua = createLuaMapScript(interp, LUA_SEED);
+      const lua = createLuaMapScript(interp, opts.seed === undefined ? LUA_SEED : (opts.seed ^ SCRIPT_SEED_SALT) | 0);
       lua.load(mapLua, "war3map.lua");
       engine.lua = lua;
       console.info(`[lua] war3map.lua loaded — ${lua.functionCount()} map function(s) published`);

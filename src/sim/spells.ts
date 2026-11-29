@@ -1878,6 +1878,22 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     }
   },
 
+  // Battle Roar — NOT Roar, though it reads like its twin: the row has a code of its own
+  // (`[ANbr] code = ANbr`) and one data column, `Nbr1`, whose rows are 10/20/30 where Roar's
+  // `Roa1` is 0.25. It is a FLAT bonus — the game's own Ubertip, "Gives nearby friendly units
+  // <ANbr,DataA1> bonus attack damage" — so it is the `damage` kind, never `damagePct`. With no
+  // handler the button spent its mana and did nothing, for the caster and everyone else (Test
+  // of Balance's seven Battle Roars, whose map sets Nbr1 to 100..1000). The targets are the
+  // row's own (`air,ground,friend,self`), and the area its `Area1` (650).
+  ANbr: (api, caster, def, rank) => {
+    const lvl = def.levelData[rank - 1];
+    if (def.casterArt) api.emitEffect(def.casterArt, caster.x, caster.y, caster.id);
+    const bonus = d(lvl, 0, 10);
+    for (const t of alliesInArea(api, caster, def, caster.x, caster.y, lvl.area || 650, { self: true })) {
+      api.applyBuff(t, { kind: "damage", group: "battleroar", timeLeft: dur(lvl, t) || 10, sourceId: caster.id, value: bonus, ...fx(def) });
+    }
+  },
+
   // Fire Bolt — the creeps' Storm Bolt: a missile that deals dataA "Damage" and stuns for
   // the row's duration. Same shape as AHtb, and like it the missile is the caller's
   // business (world.ts spawns it off def.missileArt) — the handler is the impact.

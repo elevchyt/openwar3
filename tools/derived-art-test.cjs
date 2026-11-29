@@ -61,6 +61,22 @@ check("not a model's texture", isButtonIcon("Units\\Human\\Footman\\Footman.blp"
   check("the placeholder is a solid (255, 0, 255) square", ok, true);
 }
 
+// Our own patch art is a FILE, not a balance row: a custom map reads its frozen tables, but a
+// map saved by a 1.31+ editor names the later icons in its own object data (Test of Balance's
+// Sundering Blade), so the art is served in every data set.
+{
+  const { setMapDataSet } = require(join(BUILD, "src", "data", "edition.js"));
+  const empty = { label: "empty", exists: () => false, read: async () => { throw new Error("none"); }, rawBytes: () => null, list: () => [] };
+  const patched = new PatchDataSource(empty);
+  const icon = "ReplaceableTextures\\CommandButtons\\BTNSunderingBlades.blp";
+  console.log("\npatch art on a custom map");
+  setMapDataSet("custom");
+  check("a custom map still finds a patch's icon", patched.exists(icon), true);
+  check("…and reads its bytes (a BLP1)", Buffer.from(patched.rawBytes(icon) ?? []).subarray(0, 4).toString("latin1"), "BLP1");
+  setMapDataSet("melee");
+  check("…as a melee map always did", patched.exists(icon), true);
+}
+
 if (!fs.existsSync(join(REPO, "Warcraft III", ".build.info"))) {
   console.log("skip  the rest: no install in Warcraft III/");
   process.exit(failed ? 1 : 0);

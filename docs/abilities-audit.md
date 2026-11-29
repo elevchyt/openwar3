@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 328, **partial** 4, **passive** 14, **todo** 55.
+Totals: 799 rows — **alias** 398, **done** 329, **partial** 3, **passive** 14, **todo** 55.
 
 ## Art paths this install does not ship
 
@@ -188,7 +188,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | x | `AHbh` | `AHbh` | Bash | human | H |  | ground,air |  | bash | Mountain King - Bash |
 | ~ | `AIbx` | `AHbh` | Bash | other |  | I | ground,organic |  | bash | Bash (item) |
 | ~ | `ANbh` | `AHbh` | Bash | creeps |  |  | ground |  | bash | Bash (Beastmaster Bear) |
-| / | `ANbr` | `ANbr` | Battle Roar | creeps | H |  | air,ground,friend,self | 1 | battleroar | Battle Roar |
+| x | `ANbr` | `ANbr` | Battle Roar | creeps | H |  | air,ground,friend,self | 1 | battleroar | Battle Roar |
 | x | `Abtl` | `Abtl` | Battle Stations | orc |  |  | ground,player,vuln,invu |  | battlestations | Battlestations |
 | ~ | `Sbtl` | `Abtl` | Battle Stations | orc |  |  | ground,player,vuln,invu |  | battlestations | Battlestations (Chaos) |
 | x | `Abrf` | `Abrf` | Bear Form | nightelf |  |  |  |  | bearform | Bearform |

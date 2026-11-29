@@ -1796,6 +1796,8 @@ export class MapViewerScene {
   private logSlots: SlotConfig[] = [];
   /** The match's seed, for the log's header. */
   private logSeed: number | null = null;
+  /** The seed the match ROLLED with (`beginMatch`), handed to the map's script when it loads. */
+  private matchSeed: number | undefined;
   /** Frames drawn since the log last asked (`MatchLogSource.pace`). */
   private logFrames = 0;
   private logFramesAt = 0;
@@ -3112,6 +3114,7 @@ export class MapViewerScene {
     // The seed actually used is kept: a replay must roll with it, not with "roll one".
     const seed = config.seed ?? randomSeed();
     this.rts!.setSeed(seed);
+    this.matchSeed = seed; // …and the map's script rolls off it too (`loadMapScript`'s `seed`)
     // …and from here the world does not STEP until the loading screen lifts (`holdAtStart`).
     // Setup is seconds of the map's art streaming in, and the frame loop used to keep stepping
     // through it — so how many steps the match had taken before its first real one depended on
@@ -5961,6 +5964,7 @@ export class MapViewerScene {
         runMain: true,
         // A saved game is being loaded: parse and declare, run nothing (see applySave).
         restore: opts.restore,
+        seed: this.matchSeed,
         hooks: this.textHooks(),
         worldWritingHooks: this.worldWritingHookNames(),
         localViewHooks: this.localViewHookNames(),

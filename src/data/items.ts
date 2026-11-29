@@ -252,18 +252,39 @@ export function loadItemRegistry(vfs: DataSource): ItemRegistry {
  * table). Every value is the loader's own reading of an empty row (the treasure-chest model,
  * 75 hit points, no charges, no abilities, nothing sellable), with one exception: it is
  * DROPPABLE, which every stock item but `soul` is and the one an empty column would get wrong.
- * The art the map does not restate — the icon, above all — has no source anywhere and stays
- * empty, so the button draws the placeholder.
+ * The ICON the map does not restate is the one thing with a source: `LATER_ITEM_ART`.
  */
 export function blankItemDef(id: string): ItemDef {
   return {
-    id, name: id, description: "", summary: "", icon: "", tip: "", hotkey: "", buttonX: 0, buttonY: 0,
+    id, name: id, description: "", summary: "", icon: LATER_ITEM_ART[id] ?? "", tip: "", hotkey: "", buttonX: 0, buttonY: 0,
     model: itemModel(""), scale: 1, gold: 0, lumber: 0, level: 0, classType: "Miscellaneous", abilities: [],
     charges: 0, cooldownGroup: "", ignoreCooldown: false, usable: false, perishable: false, powerup: false,
     droppable: true, dropOnDeath: false, sellable: false, pawnable: false, pickRandom: false, maxHp: 75, stockMax: 0,
     stockRegen: 0, stockStart: 0,
   };
 }
+
+/**
+ * The icon of every item 1.31–2.0.4 ADDED, by id — `Units\ItemFunc.txt` `Art` as the chain's
+ * last build (2.0.4) files it, a path and nothing else. An editor from those builds lets a map
+ * edit such an item in its ORIGINAL table, and its icon is the one field a map almost never
+ * restates, so the blank row above drew an empty slot for it (Test of Balance's Acorn, `sxpl`).
+ * Nine of the ten name art 1.30.4 ALREADY SHIPS — the later game reused its own icons — and the
+ * tenth, the Ritual Dagger's, is our own drawn one (src/patches/art/), served on every map.
+ * tools/sim-map-tables-test.cjs holds every path to a file this install can open.
+ */
+export const LATER_ITEM_ART: Readonly<Record<string, string>> = {
+  war2: "ReplaceableTextures\\CommandButtons\\BTNDrum.blp",
+  fgbd: "ReplaceableTextures\\CommandButtons\\BTNAzureDragon.blp",
+  engr: "ReplaceableTextures\\CommandButtons\\BTNpurpleDragonSpawn.blp",
+  iotw: "ReplaceableTextures\\CommandButtons\\BTNFurbolgTracker.blp",
+  pdi2: "ReplaceableTextures\\CommandButtons\\BTNPotionOfDivinity.blp",
+  scav: "ReplaceableTextures\\CommandButtons\\BTNTransmute.blp",
+  ritd: "ReplaceableTextures\\CommandButtons\\BTNSacrificialDagger.blp",
+  sxpl: "ReplaceableTextures\\CommandButtons\\BTNAcorn.blp",
+  vpur: "ReplaceableTextures\\CommandButtons\\BTNNatureTouchGrow.blp",
+  ofr2: "ReplaceableTextures\\CommandButtons\\BTNOrbOfFire.blp",
+};
 
 // Ground-model paths in the data are ".mdl"; the MPQ ships compiled ".mdx".
 // Fall back to the generic treasure chest (what the SLK uses for most items).

@@ -88,6 +88,19 @@ const round = (n) => Math.round(n * 1000) / 1000;
   check("…for the row's duration", log.buffs[0].timeLeft, 45);
 }
 
+// Battle Roar — NOT Roar: `[ANbr] code = ANbr`, and `Nbr1` is a FLAT bonus (DataA1 = 10; "Gives
+// nearby friendly units <ANbr,DataA1> bonus attack damage", CampaignAbilityStrings). The caster
+// is one of them (`targs1 = air,ground,friend,self`).
+{
+  const caster = unit({ id: 1, team: 0 });
+  const ally = unit({ id: 2, team: 0 });
+  const { api, log } = harness([caster, ally]);
+  check("Battle Roar has a handler of its own", typeof SPELL_HANDLERS.ANbr, "function");
+  SPELL_HANDLERS.ANbr(api, caster, def({ data: [10, 0, 0], duration: 10, area: 650 }), 1, { targetId: 0, x: 0, y: 0 });
+  check("Battle Roar adds dataA as FLAT damage, to the caster too", log.buffs.map((b) => [b.kind, b.value]), [["damage", 10], ["damage", 10]]);
+  check("…for the row's duration", log.buffs[0].timeLeft, 10);
+}
+
 // Holy Light / Death Coil — heal for dataA, DEAL HALF of it on the other polarity (issue #351):
 // "…heal a friendly living unit for <AHhb,DataA1> or deal half damage to an enemy Undead unit"
 // (HumanAbilityStrings [AHhb]), "…heal a friendly Undead unit for <AUdc,DataA1> hit points, or

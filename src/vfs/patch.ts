@@ -37,11 +37,16 @@ export class PatchDataSource implements DataSource {
 
   /** The bytes the patches make of `path`, null when the chain leaves it alone. */
   private patched(path: string): Uint8Array | null {
-    if (dataSetFolder() !== null) return null; // not the live melee tables — see the header
+    // ART is not a table. The data-set rule in the header scopes BALANCE — a custom map reads
+    // its own frozen rows — but an icon is a file, and a map saved by a 1.31+ editor names the
+    // later game's icons in its own object data (Test of Balance's Sundering Blade is
+    // `BTNSunderingBlades.blp`). Gated on the data set with the tables, every such icon was
+    // missing on exactly the maps that ask for it. So art is answered before the gate.
     const key = normalize(path);
+    const art = hasPatchedArt(path) ? PATCH_ART[patchedArt().find((p) => normalize(p) === key)!] : undefined;
+    if (art === undefined && dataSetFolder() !== null) return null; // not the live melee tables — see the header
     if (this.cache.has(key)) return this.cache.get(key)!;
     let out: Uint8Array | null = null;
-    const art = hasPatchedArt(path) ? PATCH_ART[patchedArt().find((p) => normalize(p) === key)!] : undefined;
     if (art !== undefined) {
       out = decodeBase64(art);
     } else {
@@ -59,7 +64,7 @@ export class PatchDataSource implements DataSource {
   }
 
   exists(path: string): boolean {
-    return this.base.exists(path) || (dataSetFolder() === null && hasPatchedArt(path));
+    return this.base.exists(path) || hasPatchedArt(path); // art in every data set — see `patched`
   }
 
   async read(path: string): Promise<Uint8Array> {

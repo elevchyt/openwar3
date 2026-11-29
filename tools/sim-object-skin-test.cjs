@@ -103,6 +103,20 @@ if (!existsSync(MAP) || !existsSync(META)) {
     check("…and the skin file's name", !!sxpl && sxpl.name !== "sxpl" && sxpl.name.length > 0, true);
     check("…still droppable, as every stock item but one is", sxpl?.droppable, true);
     check("I045, built on it, exists too", items.get("I045")?.abilities, ["AIm1"]);
+    // The one field the map never restated, and the one the blank row can still answer: the
+    // later game reused icons 1.30.4 already ships (items.ts LATER_ITEM_ART).
+    check("…and the Acorn's own icon, which the map never restated", sxpl?.icon, "ReplaceableTextures\\CommandButtons\\BTNAcorn.blp");
+    {
+      const { LATER_ITEM_ART } = B("data", "items.js");
+      const { PATCH_ART } = B("patches", "art.js");
+      const index = join(REPO, "Warcraft III", "ExtractedData", "_index", "all-files.tsv");
+      if (existsSync(index)) {
+        const have = new Set(readFileSync(index, "latin1").split("\n").map((l) => l.split("\t")[0].toLowerCase()));
+        for (const p of Object.keys(PATCH_ART)) have.add(p.toLowerCase());
+        check("every later item's icon is a file this install (or our own art) has",
+          Object.entries(LATER_ITEM_ART).filter(([, p]) => !have.has(p.toLowerCase())).map(([id]) => id), []);
+      }
+    }
     const units = new ItemRegistry(new Map());
     applyMapItemData(units, file("war3map.w3u"), wts);
     check("…while the UNIT file's rows stay units (no item field, no item)", units.all().length, 0);

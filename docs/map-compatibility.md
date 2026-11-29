@@ -807,8 +807,12 @@ And the map's interface layer, with the four bugs found standing on it:
   last starting item, `sxpl`, is a stock item from AFTER 1.30.4 that the map edits in its
   ORIGINAL table; with no row to edit it was dropped. An item edit (a row setting an `i…` field)
   whose base this install lacks is now the map's fields over an EMPTY row (`blankItemDef`): the
-  map restates what makes it work — class, charges, price, ability, name — and only the art it
-  never restated (the icon) is missing, drawn as the plain slot.
+  map restates what makes it work — class, charges, price, ability, name — and the icon it
+  never restated comes off `LATER_ITEM_ART` (items.ts): the ten items 1.31–2.0.4 added, nine of
+  whose icons 1.30.4 already ships (the Acorn's `BTNAcorn.blp` among them) and the tenth our
+  own drawn Ritual Dagger. Our patch art is served in EVERY data set for the same maps
+  (`PatchDataSource`): gated with the balance tables, the map's Sundering Blade, which names
+  `BTNSunderingBlades.blp` itself, had no icon on exactly the map that asked for it.
 * **A unit with no body still has a panel and a card** (`RtsController.infoFor` reads the type row
   when there is no render entry), with an empty portrait rather than the last unit's bust; and the
   Attack button asks for an ENABLED weapon, as the building card already did — a unit type whose
