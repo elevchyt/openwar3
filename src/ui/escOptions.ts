@@ -17,6 +17,7 @@ import { applyHotkeyOptions } from "../data/hotkeys";
 import { applyScrollOptions } from "../render/scrollOptions";
 import { bindGamepadButton } from "./gamepad";
 import { bindVoiceRow } from "./voiceOptions";
+import { dressHotkeyEditorButton, showHotkeyEditor } from "./hotkeyEditor";
 import { applyVoiceOptions } from "../voice/control";
 import {
   GAME_SPEED_MAX,
@@ -147,6 +148,7 @@ export class EscOptions {
         applyScrollOptions(this.working);
         applyVoiceOptions(this.working);
       }
+      if (d.key === "hotkeys") this.syncEditorButton(screen);
     };
     if (d.kind === "bool") {
       const c = screen.checkBox(name);
@@ -169,11 +171,31 @@ export class EscOptions {
     }
   }
 
+  /** The editor's cog stands beside "Hotkeys:" only while it says Custom — the one rung with a
+   *  file behind it. Asked of the WORKING copy, as on the glue panel (fdfOptions.ts). */
+  private syncEditorButton(screen: FdfScreen): void {
+    const btn = screen.frame("HotkeyEditorButton");
+    if (!btn) return;
+    btn.hidden = this.working.hotkeys !== "custom";
+    dressHotkeyEditorButton(btn, true);
+  }
+
+  /**
+   * The hotkey editor (issue #156), over the F10 panel: the SAME modal the glue Options screen
+   * raises, on its own glue scrim. Its Save writes the player's file and nothing on this panel's
+   * working copy; the match picks the new keys up on its next frame (`syncCustomKeys` in
+   * render/mapViewer.ts).
+   */
+  openHotkeyEditor(): void {
+    void showHotkeyEditor(this.host.dialogDoor()).catch((err) => console.error("[options] hotkey editor failed to open", err));
+  }
+
   /** The Gameplay panel's Game Speed row: live in single player, a readout of the host's pick
    *  in any multiplayer game. Four rungs on a slider the file gives three (src/data/gameSpeed.ts). */
   private fillGameplay(screen: FdfScreen, lib: FdfLibrary | null): void {
     // "Detect Gamepad" / "Unpair Gamepad" (issue #162): its label for the state the pad is in,
     // and its countdown while it is listening.
+    this.syncEditorButton(screen);
     bindGamepadButton(screen, {
       detect: lib?.string("DETECT_GAMEPAD") ?? "Detect Gamepad",
       unpair: lib?.string("UNPAIR_GAMEPAD") ?? "Unpair Gamepad",

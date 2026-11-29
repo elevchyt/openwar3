@@ -19,9 +19,7 @@ import { applyScrollOptions } from "../render/scrollOptions";
 import { applyVoiceOptions } from "../voice/control";
 import { nativeRenderer, nativeVsync, relaunchNative, setNativeRenderer, setNativeVsync, type Renderer } from "../assets/nativeInstall";
 import { showGlueDialog } from "./glueDialog";
-import { showHotkeyEditor } from "./hotkeyEditor";
-import { setGameTip } from "./gameTip";
-import { Settings, createElement as lucideIcon } from "lucide";
+import { dressHotkeyEditorButton, showHotkeyEditor } from "./hotkeyEditor";
 import { bindGamepadButton, gamepadButtonPressed } from "./gamepad";
 import { bindVoiceRow, voiceDownloadPressed } from "./voiceOptions";
 
@@ -253,18 +251,9 @@ export async function mountOptions(
   function syncEditorButton(s: FdfScreen): void {
     const el = s.frame("HotkeyEditorBackdrop");
     if (el) el.hidden = working.hotkeys !== "custom";
-    // An icon says nothing by itself, so it names what it opens in the game's own tooltip slab.
+    // The cog over the button's plain glue face (OptionsMenu.fdf), and its hover name.
     const btn = s.frame("HotkeyEditorButton");
-    if (btn) {
-      setGameTip(btn, "Hotkey Editor");
-      // Lucide's `settings` cog (lucide.dev, ISC) over the button's plain glue face
-      // (OptionsMenu.fdf) — once per build, and a build makes a new button.
-      if (!btn.querySelector(".ow3-hk-cog")) {
-        const cog = lucideIcon(Settings, { "stroke-width": 2.25, "aria-hidden": "true" });
-        cog.classList.add("ow3-hk-cog");
-        btn.append(cog);
-      }
-    }
+    if (btn) dressHotkeyEditorButton(btn);
   }
 
   /**

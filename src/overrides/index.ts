@@ -253,6 +253,7 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "EscHealthBarStyleMenu", into: "GameplayPanel" },
     { frame: "HotkeysLabel", into: "GameplayPanel" },
     { frame: "EscHotkeysMenu", into: "GameplayPanel" },
+    { frame: "HotkeyEditorButton", into: "GameplayPanel" },
     { frame: "ShowHotkeysCheckBox", into: "GameplayPanel" },
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
     { frame: "VoiceControlCheckBox", into: "GameplayPanel" }, // Voice Control (src/voice/)

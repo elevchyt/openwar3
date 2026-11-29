@@ -197,7 +197,19 @@ shop's stock, unspent skill points), so the key and a count read as one family.
 
 ## When a change takes effect
 
-The overlay is applied when the registries are built, which is at the start of a match. The
-Options screen is not reachable from inside one — `escMenu`'s Options button is greyed, there is
-no `EscMenuOptionsPanel` yet — so the row can only change BETWEEN matches, which is exactly when
-the registries are rebuilt. Grid, being a keyboard scheme rather than data, is live either way.
+The overlay is applied when the registries are built. Grid, being a keyboard scheme rather than
+data, is live either way — and so is Custom, by a second route: the scene asks once a frame
+whether the overlay it built with is still the one wanted (`MapViewerScene.syncCustomKeys`, an
+identity compare), and on the frame it is not it reads the tables twice more — under the old
+overlay and under the new (`withCustomKeys`) — and writes onto the LIVE rows exactly the leaves
+those two disagree on (`rekeyDefs`, data/customKeys.ts). In place, because a match's rows are
+held by identity everywhere; by difference, so a map's own object edits stay where they are and
+no overlay column has to be named. That covers the editor's Save, the "Hotkeys:" row moving on
+or off Custom, and a change made on the glue screen between two matches on one data set.
+
+F10 → Options → Gameplay carries the same "Hotkeys:" pulldown, and beside it — while it says
+Custom — the editor's cog (a small bare icon in the gap before the pulldown; that panel has no
+room for the glue screen's framed button). It opens the SAME editor (`EscOptions.openHotkeyEditor`).
+A glue modal raised from a match (this one, Voice Control's download) is mounted into a
+`glue-dialog-scrim`, and style.css exempts a screen inside one from the rule that hides every
+glue screen during a match — without that only the scrim showed, and the screen just went dim.

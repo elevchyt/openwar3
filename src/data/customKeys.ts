@@ -162,13 +162,78 @@ export async function saveCustomKeys(text: string, bytes: Uint8Array): Promise<v
  * The overlay to apply, or null.
  *
  * The OPTION is asked here rather than at the eleven call sites, so "custom is off" and "the
- * folder has no such file" are one answer and a registry never has to know which. The Options
- * screen is not reachable from inside a match (`escMenu`'s Options button is greyed — there is
- * no `EscMenuOptionsPanel` yet), so the row can only change BETWEEN matches, which is exactly
- * when the registries are rebuilt. Nothing has to be re-applied live.
+ * folder has no such file" are one answer and a registry never has to know which. The
+ * registries are built once, so a change made while they stand (F10 → Options mid-match: the
+ * row, or the hotkey editor's Save) is moved onto them in place — `rekeyDefs` below, driven by
+ * the scene's `syncCustomKeys`.
  */
 export function customKeys(): CustomKeys | null {
+  if (forced) return forced.keys;
   return hotkeyMode() === "custom" ? parsed : null;
+}
+
+/** Run `fn` with the overlay pinned to `keys` whatever the option and the file say — how a
+ *  running match reads the tables as they were, and as they should now be (`rekeyDefs`). */
+let forced: { keys: CustomKeys | null } | null = null;
+export function withCustomKeys<T>(keys: CustomKeys | null, fn: () => T): T {
+  const prev = forced;
+  forced = { keys };
+  try {
+    return fn();
+  } finally {
+    forced = prev;
+  }
+}
+
+/**
+ * Move a change of overlay onto tables that are ALREADY BUILT, in place.
+ *
+ * A match's registries are read once and then referenced by identity everywhere (the sim, the
+ * command card, a save's row keys), so they cannot be swapped for fresh ones mid-match. What can
+ * be done is to read the tables twice more — once under the overlay the live rows were built
+ * with (`before`), once under the one wanted now (`after`) — and write onto each live row
+ * exactly the leaves on which those two disagree. Whatever the overlay did not touch is left
+ * alone, which is what keeps a map's own object edits (already folded into the live rows)
+ * where they are. No field is named: an overlay column that the loaders learn to read later is
+ * carried by the same walk.
+ *
+ * `live` is every map that may hold the row for an id — a registry's install defs AND its
+ * per-map `custom` overlay, since a map-edited unit is a second object under the same id.
+ */
+export function rekeyDefs(live: Array<Map<string, unknown>>, before: Map<string, unknown>, after: Map<string, unknown>): void {
+  for (const [id, b] of after) {
+    const a = before.get(id);
+    if (!plain(a) || !plain(b)) continue;
+    for (const rows of live) {
+      const row = rows.get(id);
+      if (plain(row)) rekey(row, a, b);
+    }
+  }
+}
+
+type Plain = Record<string, unknown>;
+const plain = (v: unknown): v is Plain => {
+  if (typeof v !== "object" || v === null) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === Array.prototype;
+};
+
+function rekey(row: Plain, a: Plain, b: Plain): void {
+  for (const k of Object.keys(b)) {
+    const av = a[k];
+    const bv = b[k];
+    if (av === bv) continue;
+    if (plain(av) && plain(bv)) {
+      const tv = row[k];
+      const sameShape = !Array.isArray(bv) || (Array.isArray(av) && Array.isArray(tv) && av.length === bv.length && tv.length === bv.length);
+      if (plain(tv) && sameShape) rekey(tv, av, bv);
+      else if (JSON.stringify(av) !== JSON.stringify(bv)) row[k] = bv;
+      continue;
+    }
+    // A Map, a Set, a function: nothing the overlay writes, and never equal by identity.
+    if (typeof bv === "object" && bv !== null) continue;
+    row[k] = bv;
+  }
 }
 
 /** Lay the player's file over one of the game's tables when the option is on. The one call the

@@ -50,6 +50,7 @@ import { EscOptions } from "./escOptions";
 import { DEFAULT_GAME_SPEED, type GameSpeed } from "../data/gameSpeed";
 import { gamepadButtonPressed } from "./gamepad";
 import { voiceDownloadPressed } from "./voiceOptions";
+import { glueModalOpen } from "./modal";
 import { adopt, findFrame, setProp } from "./mapBrowser";
 import type { ListItem } from "./fdf/widgets";
 import { SAVE_EXT, type SaveSink } from "../game/save/saveSink";
@@ -207,6 +208,9 @@ export class EscMenu {
     // Cancel button does, and what the reference does with the key.
     this.onEscape = (e: KeyboardEvent): void => {
       if (e.key !== "Escape" || !this.shown) return;
+      // A glue modal raised from this menu (the hotkey editor, Voice Control's download) takes
+      // Escape itself; stepping this panel back under it would pull the floor out from under it.
+      if (glueModalOpen()) return;
       e.preventDefault();
       e.stopPropagation();
       // Whichever button this key is standing in for — Return to Game on the main panel,
@@ -630,6 +634,8 @@ export class EscMenu {
       GamepadButton: () => gamepadButtonPressed(), // detect / unpair, issue #162 — ui/gamepad.ts
       // Voice Control's speech model (src/voice/), mid-match as well as from the menus.
       VoiceDownloadButton: () => voiceDownloadPressed(this.container, this.vfs),
+      // The hotkey editor (issue #156), mid-match too: the cog beside "Hotkeys:" while it says Custom.
+      HotkeyEditorButton: () => this.options.openHotkeyEditor(),
       OptionsCancelButton: () => { this.options.cancel(); this.go("options"); },
       // --- HelpPanel / TipsPanel
       HelpOKButton: () => this.go("main"),

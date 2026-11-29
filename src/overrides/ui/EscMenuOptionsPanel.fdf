@@ -108,6 +108,17 @@ Frame "POPUPMENU" "EscHotkeysMenu" {
     }
 }
 
+// The hotkey editor's button (issue #156), as on the glue panel — shown only while the pulldown
+// says Custom (ui/escOptions.ts). Ours, and it has no face: this panel is 0.288 wide and the
+// pulldown already runs to its right edge, so the cog stands ALONE in the gap between the
+// "Hotkeys:" caption and the pulldown, a small square, about the caption's cap height. The cog itself is drawn
+// by `dressHotkeyEditorButton` (ui/hotkeyEditor.ts).
+Frame "GLUEBUTTON" "HotkeyEditorButton" {
+    Width 0.015,
+    Height 0.015,
+    SetPoint RIGHT, "EscHotkeysMenu", LEFT, -0.004, 0.0,
+}
+
 // The checkbox hangs off the LABEL column, not off the pulldown, and half the difference
 // between a 0.0245 pulldown row and a 0.024 checkbox puts its tick on the line a third
 // pulldown's label would have sat on. -0.005 back out of the label indent (see above).

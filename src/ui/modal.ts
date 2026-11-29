@@ -24,6 +24,11 @@ const glueScrims = typeof document === "undefined" ? null : document.getElements
  *  commands, and its camera does not move. */
 export const anyModalOpen = (): boolean => (fdfScrims?.length ?? 0) > 0 || (glueScrims?.length ?? 0) > 0;
 
+/** A GLUE modal on screen — one of the menus' own boxes. Asked by the match's console panels,
+ *  which may raise one over themselves (the F10 Gameplay panel's hotkey editor and Voice Control
+ *  download): while it is up, the panel underneath answers no key of its own. */
+export const glueModalOpen = (): boolean => (glueScrims?.length ?? 0) > 0;
+
 /**
  * A modal over THIS element — a scrim that does not contain it.
  *

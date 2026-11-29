@@ -62,7 +62,8 @@ import { onVoiceControlChange, setVoiceHost, voiceControlOn } from "../voice/con
 import { VoiceLabels } from "../game/voiceLabels";
 import { mountVoiceHints } from "../ui/voiceHints";
 import { dressAsGameTip } from "../ui/gameTipSkin";
-import { anyModalOpen } from "../ui/modal";
+import { anyModalOpen, glueModalOpen } from "../ui/modal";
+import { customKeys, rekeyDefs, withCustomKeys, type CustomKeys } from "../data/customKeys";
 import { makeVoiceHost } from "../game/voiceActions";
 import { Talkers, VOICE_HUD_MAX, VOICE_KEY_CODE, voiceFromBase64, voiceRecipients, voiceToBase64 } from "../game/voice";
 import { loadUnitRegistry, slotMissileArt, type UnitRegistry, type UnitDef } from "../data/units";
@@ -2343,6 +2344,43 @@ export class MapViewerScene {
     this.tech = loadTechRegistry(this.tables);
     this.upgrades = loadUpgradeRegistry(this.tables);
     this.strings = loadCommandStrings(this.tables);
+    this.keysLaid = customKeys();
+  }
+
+  /** The CustomKeys overlay the registries in hand were built (or last re-keyed) with. */
+  private keysLaid: CustomKeys | null = customKeys();
+
+  /**
+   * Bring the object tables up to the hotkey overlay that is wanted NOW — the hotkey editor's
+   * Save, or the "Hotkeys:" row moving on or off Custom, both of which F10 → Options can do in
+   * the middle of a match, and the glue Options screen between two matches on one data set
+   * (when `syncDataSet` re-reads nothing). Asked once a frame as an identity compare; the work
+   * happens only on the frame the answer changes, and it is done IN PLACE (`rekeyDefs`), so the
+   * card, the key handler and every tooltip read the new keys on their next look with nothing
+   * told. Local presentation only: no hotkey, tip or slot is read by the sim.
+   */
+  private syncCustomKeys(): void {
+    const want = customKeys();
+    if (want === this.keysLaid) return;
+    const read = (keys: CustomKeys | null) => withCustomKeys(keys, () => ({
+      units: loadUnitRegistry(this.tables),
+      abilities: loadAbilityRegistry(this.tables),
+      items: loadItemRegistry(this.tables),
+      upgrades: loadUpgradeRegistry(this.tables),
+      strings: loadCommandStrings(this.tables),
+    }));
+    const before = read(this.keysLaid);
+    const after = read(want);
+    this.keysLaid = want;
+    type Rows = Map<string, unknown>;
+    const defs = (r: unknown): Rows => (r as { defs: Rows }).defs;
+    const both = (r: unknown): Rows[] => [defs(r), (r as { custom: Rows }).custom];
+    rekeyDefs(both(this.registry), defs(before.units), defs(after.units));
+    rekeyDefs(both(this.abilities), defs(before.abilities), defs(after.abilities));
+    rekeyDefs(both(this.items), defs(before.items), defs(after.items));
+    rekeyDefs(both(this.upgrades), defs(before.upgrades), defs(after.upgrades));
+    const cmds = (r: unknown): Rows => (r as { commands: Rows }).commands;
+    rekeyDefs([cmds(this.strings)], cmds(before.strings), cmds(after.strings));
   }
 
   /** Whether the registries in hand were read with a map's own tables over the install's. */
@@ -13884,6 +13922,9 @@ export class MapViewerScene {
     // game with the Allies dialog already up. Refused here rather than in the F-key handler so
     // that it holds for all four panels and for every door to them.
     if (this.startHeld || this.loadingScreenUp) return false;
+    // Nor under a GLUE modal a panel raised over itself (F10 → Options → Gameplay's hotkey editor
+    // and Voice Control download): F10 would take the menu out from under a box still asking.
+    if (glueModalOpen()) return false;
     // The one thing that is always allowed. Ahead of `deadPanels`, which lists the OPEN panel
     // among the dead ones (its button is behind the panel's own scrim and cannot be clicked;
     // the key is what is left).
@@ -18143,6 +18184,7 @@ export class MapViewerScene {
       // counter) and to the debug overlays: those are not the world, and freezing them would
       // only make a paused game look broken.
       perfLog.begin("ui");
+      this.syncCustomKeys();
       this.tickSuspend();
       this.syncPauseUi();
       // …and scaled by the Game Speed, so a clip plays at the rate the sim under it walks.

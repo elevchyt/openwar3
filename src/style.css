@@ -4506,6 +4506,9 @@ body.in-game .fdf-screen.fdf-ingame {
 .fdf-button:hover > .ow3-hk-cog, .fdf-button.pad-hover > .ow3-hk-cog { color: #fff; }
 :where(:root:not(.ow3-alt-press)) .fdf-button:active > .ow3-hk-cog { transform: translate(calc(-50% - 1px), calc(-50% + 1px)); }
 .fdf-button.fdf-disabled > .ow3-hk-cog { color: #808080; }
+/* The same cog with NO face under it — the F10 Gameplay panel's, which stands in the gap between
+   "Hotkeys:" and its pulldown where a framed button has no room (EscMenuOptionsPanel.fdf). */
+.ow3-hk-cog.ow3-hk-cog-bare { width: 100%; height: 100%; }
 /* The dialog itself is glue frames (MapSitesDialog.fdf: bordered glue buttons, the edit box, the
    glue scroll bar); what is left for CSS is what the panel puts INTO those frames. */
 /* A Lucide icon on a glue button (ui/mapSitesPanel.ts `iconInto`): sized off the label's own type
@@ -4603,8 +4606,22 @@ body.in-game .fdf-screen.fdf-ingame {
 /* The GLUE screens (main menu, Single Player, Custom Game) hide themselves during a match.
    The in-game FDF panels — the script's dialogs and leaderboards (7.19) — are built from
    the same FDF machinery but must survive it, hence the opt-out class. */
-body.in-game .fdf-screen:not(.fdf-ingame):not(.fdf-loading),
+body.in-game .fdf-screen:not(.fdf-ingame):not(.fdf-loading):not(.glue-dialog-scrim > .fdf-screen),
 body.in-game .load-gate { display: none; }
+/* …and so must a GLUE MODAL raised from inside a match — Voice Control's download question and
+   its patch dialog, the hotkey editor, all off F10 → Options → Gameplay. They are glue chrome
+   with no `fdf-ingame` of their own, so the rule above hid the box and left only its scrim: the
+   screen went dim and nothing asked anything. A screen mounted INTO a glue scrim is the modal
+   itself, never a menu left behind by the match starting, and it takes the game's frame like
+   every other in-match panel. */
+body.in-game .glue-dialog-scrim > .fdf-screen {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: var(--stage-w);
+  height: var(--stage-h);
+}
 
 /* A HIGHLIGHT frame the SCREEN drives (the loading roster's "this player is ready" band).
    Painted at build time, shown when its screen says so — see fdf/render.ts paintHighlight. */

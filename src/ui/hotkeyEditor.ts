@@ -8,6 +8,8 @@ import { adopt, setProp } from "./mapBrowser";
 import { HOTKEY_EDITOR_OVERRIDE, OW3_STRINGS } from "../overrides";
 import { blpToCanvas } from "../render/blputil";
 import { showGlueDialog } from "./glueDialog";
+import { setGameTip } from "./gameTip";
+import { Settings, createElement as lucideIcon } from "lucide";
 import { keyName } from "../data/commandStrings";
 import { canSaveCustomKeys, customKeysText, saveCustomKeys } from "../data/customKeys";
 import { CustomKeysDoc, encodeAnsi, joinList, retip, splitList } from "../data/customKeysDoc";
@@ -66,6 +68,21 @@ export interface HotkeyEditorOptions {
   vfs: DataSource;
   /** Fired after the editor takes itself away, saved or not. */
   onClosed?: () => void;
+}
+
+/**
+ * Draw the editor's cog on the button that opens it, and name it on hover — an icon says nothing
+ * by itself. Lucide's `settings` (lucide.dev, ISC). Both Options panels dress theirs through
+ * here; `bare` is the F10 panel's, which has no button face under the cog. Once per build: a
+ * rebuild makes a new button.
+ */
+export function dressHotkeyEditorButton(btn: HTMLElement, bare = false): void {
+  setGameTip(btn, "Hotkey Editor");
+  if (btn.querySelector(".ow3-hk-cog")) return;
+  const cog = lucideIcon(Settings, { "stroke-width": 2.25, "aria-hidden": "true" });
+  cog.classList.add("ow3-hk-cog");
+  if (bare) cog.classList.add("ow3-hk-cog-bare");
+  btn.append(cog);
 }
 
 /** The catalog is the same for the life of an install, and reading it is ~90 tables. */
