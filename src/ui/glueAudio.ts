@@ -2,6 +2,7 @@ import type { SoundBoard } from "../audio/sounds";
 import type { DataSource } from "../vfs/types";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { isRoc, skinVersionSuffix } from "../data/edition";
+import { decodeGameText } from "../vfs/gameText";
 
 // The menu's audio, all of it read from the install (issue #54/#61). Three layers, and
 // only one of them is a file path we have to name ourselves:
@@ -44,7 +45,7 @@ export class GlueAudio {
 
   constructor(private sounds: SoundBoard, private vfs: DataSource) {
     const bytes = vfs.rawBytes(WAR3SKINS);
-    this.skins = bytes ? parseWar3Skins(new TextDecoder("latin1").decode(bytes)) : new Map();
+    this.skins = bytes ? parseWar3Skins(decodeGameText(bytes)) : new Map();
     this.pick();
   }
 

@@ -4,6 +4,7 @@ import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { skinVersionSuffix } from "../data/edition";
 import { LayeredDataSource } from "../vfs/layered";
 import type { DataSource } from "../vfs/types";
+import { decodeGameText } from "../vfs/gameText";
 
 // Unit voice lines & sound effects, sourced entirely from the real WC3 sound data
 // (the safest source of truth). Mappings, verified against the real game data:
@@ -455,7 +456,7 @@ export class SoundBoard {
     const bytes = this.vfs.rawBytes(path);
     if (!bytes) return null;
     const m = new MappedData();
-    m.load(new TextDecoder("windows-1252").decode(bytes));
+    m.load(decodeGameText(bytes));
     const index = new Map<string, string>();
     for (const k of Object.keys((m as unknown as { map: Record<string, unknown> }).map ?? {})) index.set(k.toLowerCase(), k);
     return { data: m, index };
@@ -1598,7 +1599,7 @@ export class SoundBoard {
   private loadSkins(): Map<string, Map<string, string>> {
     if (!this.skins) {
       const bytes = this.vfs.rawBytes(WAR3SKINS);
-      this.skins = bytes ? parseWar3Skins(new TextDecoder("latin1").decode(bytes)) : new Map();
+      this.skins = bytes ? parseWar3Skins(decodeGameText(bytes)) : new Map();
     }
     return this.skins;
   }

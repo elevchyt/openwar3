@@ -28,6 +28,7 @@ export const SUITES = {
   sim: {
     build: ["tsc -p tools/tsconfig.casc.json", "tsc -p tools/tsconfig.sim.json"],
     tests: [
+    "game-text-test.cjs",
     "mpq-protection-test.cjs",
     "render-terrain-cull-test.cjs",
     "render-model-pick-test.cjs",

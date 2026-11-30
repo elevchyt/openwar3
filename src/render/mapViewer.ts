@@ -200,6 +200,7 @@ import { loadTechRegistry, type TechRegistry } from "../data/techtree";
 import { loadUpgradeRegistry, type UpgradeRegistry } from "../data/upgrades";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { MAP_SKIN_FILE, mapSkinOverlay, parseMapSkin, setMapSkinOverlay, type MapSkin } from "../data/mapSkin";
+import { decodeGameText } from "../vfs/gameText";
 
 // Our race ids → the section names in the game's own skin table (UI\war3skins.txt), which
 // is what decorates a `DecorateFileNames` frame's textures. WC3 skins the in-game panels
@@ -3136,7 +3137,7 @@ export class MapViewerScene {
 
   private slkText(path: string): string {
     const bytes = this.tables.rawBytes(path); // a map's own table first (src/vfs/mapTables.ts)
-    return bytes ? new TextDecoder("windows-1252").decode(bytes) : "";
+    return bytes ? decodeGameText(bytes) : "";
   }
 
   /** Shared match bring-up for both melee and custom starts: pick the local
@@ -5869,7 +5870,7 @@ export class MapViewerScene {
     const bytes = this.mapArchive?.rawBytes(MAP_MISC_FILE);
     if (!bytes) return;
     try {
-      this.mapMisc = parseMapMisc(new TextDecoder("latin1").decode(bytes));
+      this.mapMisc = parseMapMisc(decodeGameText(bytes));
     } catch (err) {
       console.warn(`[jass] ${MAP_MISC_FILE} failed (non-fatal):`, err);
       return;
@@ -5932,7 +5933,7 @@ export class MapViewerScene {
     try {
       // The World Editor writes this file as UTF-8, like war3map.wts beside it.
       const wts = this.mapArchive?.rawBytes("war3map.wts") ?? undefined;
-      this.mapSkin = parseMapSkin(new TextDecoder("utf-8").decode(bytes), makeTrigStr(wts));
+      this.mapSkin = parseMapSkin(decodeGameText(bytes), makeTrigStr(wts));
     } catch (err) {
       console.warn(`[jass] ${MAP_SKIN_FILE} failed (non-fatal):`, err);
       return;
@@ -6037,7 +6038,7 @@ export class MapViewerScene {
           if (this.rts) {
             const archive = this.mapArchive;
             const install = this.vfs;
-            const text = (b: Uint8Array | null | undefined): string | null => (b ? new TextDecoder("windows-1252").decode(b) : null);
+            const text = (b: Uint8Array | null | undefined): string | null => (b ? decodeGameText(b) : null);
             this.rts.aiScriptHost = {
               sources: (name) => {
                 const commonJ = text(install.rawBytes("Scripts\\common.j"));
@@ -6765,7 +6766,7 @@ export class MapViewerScene {
     for (const [table, paths] of tables) {
       for (const path of paths) {
         const bytes = map.rawBytes(path);
-        if (bytes?.length) table.load(new TextDecoder("windows-1252").decode(bytes));
+        if (bytes?.length) table.load(decodeGameText(bytes));
       }
     }
   }
@@ -8159,7 +8160,7 @@ export class MapViewerScene {
     }
     if (this.cellRarity === undefined) {
       const bytes = this.vfs.rawBytes("UI\\WorldEditData.txt");
-      this.cellRarity = bytes ? parseCellRarity(new TextDecoder("windows-1252").decode(bytes)) : null;
+      this.cellRarity = bytes ? parseCellRarity(decodeGameText(bytes)) : null;
     }
     const rng = this.mapScript?.interp.rt.random ?? Math.random;
     const pending = this.tileLoads.get(k);
@@ -10590,7 +10591,7 @@ export class MapViewerScene {
       for (const file of ["UI\\WorldEditStrings.txt", "UI\\WorldEditGameStrings.txt"]) {
         const bytes = this.vfs.rawBytes(file);
         if (!bytes) continue;
-        for (const line of new TextDecoder("windows-1252").decode(bytes).split(/\r?\n/)) {
+        for (const line of decodeGameText(bytes).split(/\r?\n/)) {
           const eq = line.indexOf("=");
           if (eq > 0 && line.startsWith("WESTRING")) {
             this.worldEditStrings.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim().replace(/^"|"$/g, ""));
@@ -13723,7 +13724,7 @@ export class MapViewerScene {
   private skinPath(key: string): string {
     if (!this.skins) {
       const bytes = this.vfs.rawBytes(WAR3SKINS);
-      this.skins = bytes ? parseWar3Skins(new TextDecoder("latin1").decode(bytes)) : new Map();
+      this.skins = bytes ? parseWar3Skins(decodeGameText(bytes)) : new Map();
     }
     const value = skinValue(this.skins, SKIN_SECTION[this.localRace], key) ?? key;
     return /\.[a-z]{3,4}$/i.test(value) ? value : `${value}.blp`;

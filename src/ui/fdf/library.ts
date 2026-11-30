@@ -2,6 +2,7 @@ import { parseWar3Skins, skinValue, WAR3SKINS } from "../../data/war3skins";
 import { OverlaidStrings } from "../../data/mapSkin";
 import type { DataSource } from "../../vfs/types";
 import { parseFdf, type FdfFrame, type FdfProp } from "./parser";
+import { decodeGameText } from "../../vfs/gameText";
 
 // Loads .fdf files through the mounted VFS, following `IncludeFile` and the shared
 // `GlobalStrings.fdf` the game loads first (via FrameDef.toc), then resolves the
@@ -57,7 +58,7 @@ export class FdfLibrary {
    *  (The same file also holds the music playlists — see src/data/war3skins.ts.) */
   private async loadSkins(): Promise<void> {
     if (this.skins.size || !this.vfs.exists(WAR3SKINS)) return;
-    this.skins = parseWar3Skins(new TextDecoder("latin1").decode(await this.vfs.read(WAR3SKINS)));
+    this.skins = parseWar3Skins(decodeGameText(await this.vfs.read(WAR3SKINS)));
   }
 
   /** Resolve a `DecorateFileNames` texture key to its real BLP path: the current skin's
@@ -73,7 +74,7 @@ export class FdfLibrary {
     this.loaded.add(key);
     if (!this.vfs.exists(path)) return; // GlobalStrings/includes are always present, but be safe
     const bytes = await this.vfs.read(path);
-    const src = new TextDecoder("latin1").decode(bytes); // FDF is 8-bit ASCII/Latin-1
+    const src = decodeGameText(bytes);
     const file = parseFdf(src);
     // Includes first, so their templates are registered before this file uses them.
     for (const inc of file.includes) await this.loadFile(inc);

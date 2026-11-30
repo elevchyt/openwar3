@@ -4,6 +4,7 @@ import { readMapFormat, UNKNOWN_FORMAT, type MapFormatProfile } from "../compat/
 import { raceFromW3i, type Race } from "../data/races";
 import { parseWts } from "../jass/wts";
 import { classifyMap, type MapClassification } from "./mapKind";
+import { decodeGameText } from "../vfs/gameText";
 
 // Map metadata for the lobby (plan Phase 5.5), read from war3map.w3i: name,
 // recommended players, tileset/size, and the player slots with their start
@@ -211,7 +212,7 @@ export function parseMapInfo(bytes: Uint8Array, fallbackName: string): MapInfo {
   // UTF-8 (with a BOM) — read as latin1, the BOM turns into three stray characters glued to
   // the first "STRING 0" header, and the map's NAME is the one entry that fails to parse.
   const wtsBytes = mpq.rawBytes("war3map.wts");
-  const strings = wtsBytes ? parseWts(new TextDecoder("utf-8").decode(wtsBytes)) : new Map<number, string>();
+  const strings = wtsBytes ? parseWts(decodeGameText(wtsBytes)) : new Map<number, string>();
   const customForces = (info.flags & W3I_USE_CUSTOM_FORCES) !== 0;
   // Player TYPE: 1 = user (a human may take the slot), 2 = computer (the map's own AI),
   // 3 = neutral, 4 = rescuable. The first two are seated in the lobby — Monolith's creeps get

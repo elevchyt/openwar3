@@ -34,6 +34,7 @@ import { blankItemDef, type ItemDef, type ItemRegistry } from "./items";
 import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
 import type { TechDef, TechRegistry } from "./techtree";
 import { parseWts } from "../jass/wts";
+import { decodeGameText } from "../vfs/gameText";
 
 type Val = number | string;
 const s = (v: Val): string => (typeof v === "string" ? v : String(v));
@@ -622,7 +623,7 @@ function cloneDef(base: UnitDef, id: string): UnitDef {
  */
 /** Build a TRIGSTR_-resolver from a map's war3map.wts bytes (identity if none). */
 export function makeTrigStr(wtsBytes?: Uint8Array): (v: string) => string {
-  const table = wtsBytes ? parseWts(new TextDecoder("utf-8").decode(wtsBytes)) : null;
+  const table = wtsBytes ? parseWts(decodeGameText(wtsBytes)) : null;
   return (v: string): string => {
     if (!table || !v.startsWith("TRIGSTR_")) return v;
     const id = parseInt(v.slice("TRIGSTR_".length), 10);
@@ -963,7 +964,7 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
  * each 4-char field code to its column/data slot); without it nothing can be applied.
  */
 export function applyMapAbilityData(registry: AbilityRegistry, w3aBytes: Uint8Array, metaBytes: Uint8Array, wtsBytes?: Uint8Array, layer: ObjectLayer = {}): number {
-  const meta = new MappedData(new TextDecoder("windows-1252").decode(metaBytes));
+  const meta = new MappedData(decodeGameText(metaBytes));
   const trigStr = makeTrigStr(wtsBytes);
   const w3a = new War3MapW3d();
   w3a.load(w3aBytes);
@@ -1079,7 +1080,7 @@ function applyUpgradeMods(def: UpgradeDef, mods: AbilMod[], meta: MappedData, tr
  * field code to its UpgradeData column; without it nothing can be applied.
  */
 export function applyMapUpgradeData(registry: UpgradeRegistry, w3qBytes: Uint8Array, metaBytes: Uint8Array, wtsBytes?: Uint8Array): number {
-  const meta = new MappedData(new TextDecoder("windows-1252").decode(metaBytes));
+  const meta = new MappedData(decodeGameText(metaBytes));
   const trigStr = makeTrigStr(wtsBytes);
   const w3q = new War3MapW3d(); // level-indexed, like abilities
   w3q.load(w3qBytes);

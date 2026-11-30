@@ -29,10 +29,12 @@ export interface SearchEntry {
  *
  * That last part is what lets ONE query answer both of a map's names — "echo isles" reaches
  * the map's own "Echo Isles" and its file's "(2)EchoIsles" alike, spaces, brackets and
- * apostrophes and all ("Funny Bunny's Egg Hunt").
+ * apostrophes and all ("Funny Bunny's Egg Hunt"). A letter is one in any script (it was a–z
+ * alone, which left a Russian map no name to find), and an accent is nothing: "hohle" reaches
+ * "Höhle", and so does "höhle".
  */
 export function norm(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return s.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
 /**

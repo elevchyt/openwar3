@@ -12,7 +12,8 @@ import { setGameTip } from "./gameTip";
 import { Settings, createElement as lucideIcon } from "lucide";
 import { keyName } from "../data/commandStrings";
 import { canSaveCustomKeys, customKeysText, saveCustomKeys } from "../data/customKeys";
-import { CustomKeysDoc, encodeAnsi, joinList, retip, splitList } from "../data/customKeysDoc";
+import { CustomKeysDoc, joinList, retip, splitList } from "../data/customKeysDoc";
+import { encodeGameText } from "../vfs/gameText";
 import {
   CATALOG_RACES, HotkeyCatalog, hotkeyField, posField, tipField,
   type CatalogButton, type CatalogCard, type CatalogRace, type CatalogUnit, type KeyVariant,
@@ -424,7 +425,7 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     if (!doc.dirty) return close();
     const text = doc.serialize();
     try {
-      await saveCustomKeys(text, encodeAnsi(text));
+      await saveCustomKeys(text, encodeGameText(text));
       close();
     } catch (err) {
       status = `|cffff6060${(err as Error).message}|r`;

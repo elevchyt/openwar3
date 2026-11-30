@@ -1,6 +1,7 @@
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import type { DataSource } from "../vfs/types";
 import { dataNum } from "../data/gameplayConstants";
+import { decodeGameText } from "../vfs/gameText";
 
 // WC3's day/night cycle lighting, read from the game's own data (issue #47).
 //
@@ -257,7 +258,7 @@ export class DayNightCycle {
 function terrainLightPaths(vfs: DataSource, tileset: string): { terrain: string; unit: string } {
   const bytes = vfs.rawBytes(WORLD_EDIT_DATA);
   if (!bytes) return { terrain: DEFAULT_TERRAIN_LIGHT, unit: DEFAULT_UNIT_LIGHT };
-  const text = new TextDecoder("windows-1252").decode(bytes);
+  const text = decodeGameText(bytes);
   const key = tileset.charAt(0).toUpperCase();
   return {
     terrain: iniValue(text, "TerrainLights", key) ?? DEFAULT_TERRAIN_LIGHT,

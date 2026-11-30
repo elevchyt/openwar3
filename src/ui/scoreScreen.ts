@@ -12,6 +12,7 @@ import type { Arg, FdfFrame } from "./fdf/parser";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { arg, findFrame, num, setProp, str } from "./mapBrowser";
 import { modalOver } from "./modal";
+import { decodeGameText } from "../vfs/gameText";
 
 // The SCORE SCREEN (issue #199) — what stands between a FINISHED match and the menu, built from
 // the game's own `UI\FrameDef\Glue\ScoreScreen.fdf` and drawn in its own art.
@@ -175,7 +176,7 @@ export async function mountScoreScreen(opts: ScoreScreenOptions): Promise<ScoreS
   const { vfs, table } = opts;
   const skins = (() => {
     const bytes = vfs.rawBytes(WAR3SKINS);
-    return bytes ? parseWar3Skins(new TextDecoder("latin1").decode(bytes)) : new Map<string, Map<string, string>>();
+    return bytes ? parseWar3Skins(decodeGameText(bytes)) : new Map<string, Map<string, string>>();
   })();
   const skin = (section: string, key: string): string | undefined => skinValue(skins, section, key);
 
@@ -386,7 +387,7 @@ export async function mountScoreScreen(opts: ScoreScreenOptions): Promise<ScoreS
 export function scoreScreenMusic(vfs: DataSource, table: ScoreTable, localPlayer: number | null): string | null {
   const bytes = vfs.rawBytes(WAR3SKINS);
   if (!bytes) return null;
-  const skins = parseWar3Skins(new TextDecoder("latin1").decode(bytes));
+  const skins = parseWar3Skins(decodeGameText(bytes));
   const me = table.rows.find((r) => r.player === localPlayer) ?? table.rows.find((r) => r.won) ?? null;
   const section = me ? SKIN[me.race] : "Default";
   const key = (me?.won ? "VictoryMusic" : "DefeatMusic") + skinVersionSuffix();

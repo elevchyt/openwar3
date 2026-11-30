@@ -118,8 +118,8 @@ let parsed: CustomKeys | null = null;
 let source: string | null = null;
 
 /**
- * Writes a CustomKeys.txt back to the install it came from — windows-1252 bytes, the encoding
- * it is read in (customKeysDoc.ts `encodeAnsi`). Each install door brings its own, because each
+ * Writes a CustomKeys.txt back to the install it came from — UTF-8 bytes, the encoding
+ * it is read in (vfs/gameText.ts). Each install door brings its own, because each
  * reaches the folder differently: the browser's picker through its directory HANDLE, the desktop
  * app through its shell, the `?dev` boot through the dev server. Null for a door with no way to
  * write — a Firefox `<input webkitdirectory>` pick hands the page copies of the files and nothing

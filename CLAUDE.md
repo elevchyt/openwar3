@@ -46,6 +46,9 @@ data, or asset behaviour, **consult our sources** and cite what you used.
      archive names as the root is read (`legacyRootName`), and its object tables are put back to
      1.30.4's values under the patch chain (`src/vfs/normalize.ts`); wording, art and scripts
      stay 1.31's, since restoring them would mean shipping Blizzard's bytes.
+   - **Text is UTF-8** (`decodeGameText`, `src/vfs/gameText.ts`), a German or Russian install's too;
+     never a bare `TextDecoder` on a game file. Read as one byte per character, umlauts were
+     mojibake and a BOM swallowed a file's first section — both invisible on an English install.
    - **Archive split** (`ARCHIVE_ORDER` in `src/vfs/casc.ts`, later wins): `Deprecated.mpq` = art old custom maps
      still reference; `War3.mpq` = everything shared; `<locale>-War3Local.mpq` = localized text, unit voices and the
      campaign maps. 1.30 kept the MPQ *names* after dropping the format. A legacy MPQ-era install is still

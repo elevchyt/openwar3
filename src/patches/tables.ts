@@ -12,8 +12,11 @@
 //   • INI-shaped TXT (`*UnitFunc.txt`, `*Strings.txt`, `MiscGame.txt`): `[id]` sections of
 //     `Key=Value` lines.
 //
-// Everything here is pure text work on the file's bytes, read as windows-1252 — the encoding the
-// whole data layer decodes these files with (data/units.ts `TextDecoder("windows-1252")`).
+// Everything here is pure text work on the file's text, read and written the way every reader of
+// these files does (vfs/gameText.ts: UTF-8). The rewrite must not mix encodings: a German install's
+// strings are UTF-8, and one windows-1252 byte written among them would spoil its whole line.
+
+import { decodeGameText, encodeGameText } from "../vfs/gameText";
 
 /** A value a patch writes: a number or a string, exactly as the file would spell it (a string
  *  keeps its own quotes in a TXT, e.g. an Ubertip with a comma in it), `null` to REMOVE the cell
@@ -59,41 +62,6 @@ export interface PatchProblem {
 }
 
 // ---------------------------------------------------------------------------------------------
-// windows-1252 ↔ bytes. A file is decoded byte-for-char (latin1-style) so the round trip is
-// LOSSLESS whatever it holds; only the text a patch writes is encoded, through the real
-// windows-1252 table for the 27 characters it moves out of 0x80–0x9F.
-
-const CP1252_HIGH: Record<number, number> = {
-  0x20ac: 0x80, 0x201a: 0x82, 0x0192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87,
-  0x02c6: 0x88, 0x2030: 0x89, 0x0160: 0x8a, 0x2039: 0x8b, 0x0152: 0x8c, 0x017d: 0x8e, 0x2018: 0x91,
-  0x2019: 0x92, 0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x02dc: 0x98,
-  0x2122: 0x99, 0x0161: 0x9a, 0x203a: 0x9b, 0x0153: 0x9c, 0x017e: 0x9e, 0x0178: 0x9f,
-};
-
-function bytesToBinary(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return out;
-}
-
-function binaryToBytes(text: string): Uint8Array {
-  const out = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
-  return out;
-}
-
-/** A patch's own text, as the byte-per-char string the file was decoded into. */
-function encodeValue(text: string): string {
-  let out = "";
-  for (const ch of text) {
-    const c = ch.codePointAt(0)!;
-    if (c < 0x80 || (c >= 0xa0 && c < 0x100)) out += ch;
-    else out += String.fromCharCode(CP1252_HIGH[c] ?? 0x3f); // "?" — the file cannot hold it
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------------------------------
 // SLK
 
 /** A sparse grid: row index → column index → the RAW `K` token (`"text"` keeps its quotes). */
@@ -135,7 +103,7 @@ function unquote(raw: string | undefined): string {
 }
 
 function slkToken(value: number | string): string {
-  return typeof value === "number" ? String(value) : `"${encodeValue(value)}"`;
+  return typeof value === "number" ? String(value) : `"${value}"`;
 }
 
 function writeSlk(head: string, grid: Grid): string {
@@ -279,7 +247,7 @@ function patchTxt(file: string, text: string, edits: FileEdits, problems: PatchP
         for (const at of [...base.values()].map((v) => v[v.length - 1]).sort((a, b) => a - b)) copied.push(lines[at]);
       }
       while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
-      lines.push("", `[${encodeValue(id)}]`, ...copied, "");
+      lines.push("", `[${id}]`, ...copied, "");
       all = sections();
     } else if (edit.$base !== undefined) {
       problems.push({ file, row: id, message: "$base on a section the file already has" });
@@ -297,17 +265,17 @@ function patchTxt(file: string, text: string, edits: FileEdits, problems: PatchP
         }
         const at = have[have.length - 1];
         const eq = lines[at].indexOf("=");
-        // The replacement text is ours and ASCII; the line around it is the file's, untouched.
-        const { text, missed } = applyReplace(lines[at].slice(eq + 1), { replace: value.replace.map(([a, b]) => [encodeValue(a), encodeValue(b)]) });
+        // The replacement text is ours; the line around it is the file's, untouched.
+        const { text, missed } = applyReplace(lines[at].slice(eq + 1), value);
         for (const m of missed) problems.push({ file, row: id, message: `"${key}" has no "${m}" to replace` });
         lines[at] = `${lines[at].slice(0, eq)}=${text}`;
       } else if (have.length) {
         const at = have[have.length - 1];
         const name = lines[at].slice(0, lines[at].indexOf("="));
-        lines[at] = `${name}=${encodeValue(String(value))}`;
+        lines[at] = `${name}=${value}`;
       } else {
         const last = all.filter((s) => s.id === id).pop()!;
-        lines.splice(end(all, last), 0, `${encodeValue(key)}=${encodeValue(String(value))}`);
+        lines.splice(end(all, last), 0, `${key}=${value}`);
       }
       all = sections();
     }
@@ -322,7 +290,7 @@ function patchTxt(file: string, text: string, edits: FileEdits, problems: PatchP
 export function emptyTable(path: string, columns: string[]): Uint8Array {
   if (!/\.slk$/i.test(path)) return new Uint8Array(0);
   const cells = columns.map((c, i) => `C;X${i + 1}${i === 0 ? ";Y1" : ""};K${slkToken(c)}`);
-  return binaryToBytes(["ID;PWXL;N;E", `B;X${columns.length};Y1;D0`, ...cells, "E"].join("\r\n") + "\r\n");
+  return encodeGameText(["ID;PWXL;N;E", `B;X${columns.length};Y1;D0`, ...cells, "E"].join("\r\n") + "\r\n");
 }
 
 /** Is this a table the rewrite knows how to edit? */
@@ -343,9 +311,10 @@ export function patchableFile(path: string): boolean {
  * than reported.
  */
 export function patchTable(path: string, bytes: Uint8Array, edits: FileEdits, problems: PatchProblem[] = [], folded = false, grow = false): Uint8Array {
-  const text = bytesToBinary(bytes);
+  const text = decodeGameText(bytes);
   const found: PatchProblem[] = [];
   const out = /\.slk$/i.test(path) ? patchSlk(path, text, edits, found, grow) : patchTxt(path, text, edits, found);
   problems.push(...(folded ? found.filter((p) => !p.message.startsWith("removes ")) : found));
-  return binaryToBytes(out);
+  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf; // the reader drops it
+  return encodeGameText(bom ? `\ufeff${out}` : out);
 }

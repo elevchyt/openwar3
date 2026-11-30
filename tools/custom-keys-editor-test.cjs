@@ -16,7 +16,7 @@
 //     leaves a line behind that silently pins today's default against a future patch's.
 //  4. **The tooltip follows the key** in both styles a real file carries — the game's own
 //     gilded letter (`|cffffcc00M|rove`) and a generator's bracket (`(|cffffcc00Q|r) Move`).
-//  5. **It is windows-1252**, the encoding the file is read in.
+//  5. **It is UTF-8**, as the game's own files are, and an ANSI file is still read.
 const { join } = require("node:path");
 const { existsSync, readFileSync, readdirSync } = require("node:fs");
 const REPO = join(__dirname, "..");
@@ -140,8 +140,10 @@ section("the tooltip's gilded letter follows the key");
 
 section("encoding");
 {
-  const bytes = doc.encodeAnsi("é€一");
-  ok("Latin-1 is itself, the 0x80 block is 1252's, anything else is ?", bytes[0] === 0xe9 && bytes[1] === 0x80 && bytes[2] === 0x3f, [...bytes].join(","));
+  const text = require(join(REPO, ".sim-build", "src", "vfs", "gameText.js"));
+  const tip = "Tip=Blutmagier beschwören é€一";
+  ok("what the editor saves is what the readers load", text.decodeGameText(text.encodeGameText(tip)) === tip);
+  ok("a file the player saved as ANSI still reads", text.decodeGameText(Uint8Array.from([0x68, 0xf6, 0x72, 0x65, 0x6e])) === "hören");
 }
 
 section("the catalog, against the unpacked install");

@@ -1,6 +1,7 @@
 import { fileReader, type CascFiles } from "../vfs/casc";
 import type { CustomKeysWriter } from "../data/customKeys";
 import { DOWNLOAD_FOLDER, type MapWriter } from "./downloadedMaps";
+import { decodeGameText } from "../vfs/gameText";
 
 // Asset import + persistence (plan §1.2). Import once → read the user's own WC3
 // install client-side → cache in OPFS later. Copyrighted bytes never touch a
@@ -165,12 +166,10 @@ export interface PickedInstall {
  */
 const CUSTOM_KEYS_PATHS = ["customkeys.txt", "customkeybindings\\customkeys.txt"];
 
-/** One of those files as TEXT. **windows-1252**, not UTF-8: it is a Warcraft III data file like
- *  every other `*Strings.txt`, and its tooltips are whatever the player's localized install
- *  writes — `File.text()` would mangle the first accented character in a German or French one
- *  into a replacement char and put it on a command button. */
-const readAnsi = async (file: File): Promise<string> =>
-  new TextDecoder("windows-1252").decode(await file.arrayBuffer());
+/** One of those files as TEXT, in the game's own encoding: UTF-8, or windows-1252 when a player's
+ *  editor saved it as ANSI (vfs/gameText.ts) — `File.text()` would turn that one's first accented
+ *  character into a replacement char and put it on a command button. */
+const readGameText = async (file: File): Promise<string> => decodeGameText(await file.arrayBuffer());
 
 /** `.build.info` is the marker of a CASC install; an MPQ-era folder has no such file. */
 const BUILD_INFO = ".build.info";
@@ -226,7 +225,7 @@ export async function readInstallDir(handle: DirHandle): Promise<PickedInstall> 
     } else if (entry.kind === "file" && entry.name.toLowerCase() === BUILD_INFO) {
       casc.buildInfo = await (await entry.getFile()).text();
     } else if (entry.kind === "file" && entry.name.toLowerCase() === CUSTOM_KEYS_PATHS[0]) {
-      customKeys = await readAnsi(await entry.getFile());
+      customKeys = await readGameText(await entry.getFile());
       keysDir = handle;
       keysName = entry.name;
     } else if (entry.kind === "directory" && entry.name.toLowerCase() === "maps") {
@@ -296,7 +295,7 @@ async function collectMaps(dir: DirEntry, prefix: string, into: InstallFiles): P
 async function customKeysIn(dir: DirEntry): Promise<{ text: string; name: string } | null> {
   for await (const entry of dir.values()) {
     if (entry.kind === "file" && entry.name.toLowerCase() === CUSTOM_KEYS_PATHS[0]) {
-      return { text: await readAnsi(await entry.getFile()), name: entry.name };
+      return { text: await readGameText(await entry.getFile()), name: entry.name };
     }
   }
   return null;
@@ -325,7 +324,7 @@ function pickViaInput(): Promise<PickedInstall | null> {
           // Either of the two places a CustomKeys.txt may be (CUSTOM_KEYS_PATHS), matched on the
           // whole relative path so the root one wins over the sub-folder's.
           const at = CUSTOM_KEYS_PATHS.indexOf(parts.join("\\").toLowerCase());
-          if (at === 0 || (at === 1 && customKeys === null)) { customKeys = await readAnsi(file); continue; }
+          if (at === 0 || (at === 1 && customKeys === null)) { customKeys = await readGameText(file); continue; }
           if (top === "data") {
             if (isIdx(file.name)) { casc.idx.set(file.name.toLowerCase(), new Uint8Array(await file.arrayBuffer())); continue; }
             const number = dataFileNumber(file.name);

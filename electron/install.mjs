@@ -106,7 +106,7 @@ export async function enumerateInstall(root) {
  * The one write this module does, and deliberately narrow: the page hands over BYTES and names no
  * path, and the file lands beside the exe under whatever case the folder already spells it with
  * (`enumerateInstall` found it case-insensitively, and a second `customkeys.txt` beside the first
- * is exactly what a case-sensitive disk would otherwise get). The bytes are windows-1252 already.
+ * is exactly what a case-sensitive disk would otherwise get). The bytes are encoded already.
  */
 export async function writeCustomKeys(root, bytes) {
   if (!root || !existsSync(root)) throw new Error("No Warcraft III folder is selected.");

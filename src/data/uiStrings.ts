@@ -12,14 +12,15 @@
 // Both are localized files, so nothing here hardcodes a word of them.
 
 import type { DataSource } from "../vfs/types";
+import { decodeGameText } from "../vfs/gameText";
 
 export const HELP_STRINGS = "UI\\HelpStrings.txt";
 export const TIP_STRINGS = "UI\\TipStrings.txt";
 
-/** Read a `UI\*.txt` as the 8-bit text it is (the same decode the FDF loader uses). */
+/** Read a `UI\*.txt` (the same decode the FDF loader uses). */
 async function readText(vfs: DataSource, path: string): Promise<string | null> {
   if (!vfs.exists(path)) return null;
-  return new TextDecoder("latin1").decode(await vfs.read(path));
+  return decodeGameText(await vfs.read(path));
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   toRegenType,
   toWeaponType,
 } from "./enums";
+import { decodeGameText } from "../vfs/gameText";
 
 // Unit data registry (plan §4). Merges WC3's split unit SLK tables into one
 // lookup keyed by unit id — our own data layer, independent of the renderer.
@@ -651,7 +652,7 @@ const FUNC_FILES = [
 export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
   const table = (path: string): MappedData | null => {
     const bytes = vfs.rawBytes(path);
-    return bytes ? new MappedData(new TextDecoder("windows-1252").decode(bytes)) : null;
+    return bytes ? new MappedData(decodeGameText(bytes)) : null;
   };
   const data = table(SLK.data);
   const balance = table(SLK.balance);
@@ -662,12 +663,12 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
   const names = new MappedData();
   for (const path of STRING_FILES) {
     const bytes = vfs.rawBytes(path);
-    if (bytes) names.load(new TextDecoder("windows-1252").decode(bytes));
+    if (bytes) names.load(decodeGameText(bytes));
   }
   const funcs = new MappedData();
   for (const path of FUNC_FILES) {
     const bytes = vfs.rawBytes(path);
-    if (bytes) funcs.load(new TextDecoder("windows-1252").decode(bytes));
+    if (bytes) funcs.load(decodeGameText(bytes));
   }
   // …and the player's own hotkeys/tips/slots over the top of both, when Options → Gameplay →
   // "Hotkeys:" is on Custom (data/customKeys.ts). Here, at the table, rather than on each

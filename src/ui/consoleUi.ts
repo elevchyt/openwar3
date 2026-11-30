@@ -42,6 +42,7 @@ import { fitLine } from "./fdf/widgets";
 import { wc3ToHtml } from "./wc3Text";
 import type { ResourceKind } from "./hud";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
+import { decodeGameText } from "../vfs/gameText";
 
 const CONSOLE_FDF = "UI\\FrameDef\\UI\\ConsoleUI.fdf";
 const UPPER_BAR_FDF = "UI\\FrameDef\\UI\\UpperButtonBar.fdf";
@@ -488,7 +489,7 @@ export class ConsoleUi {
   private sideTile(): string | null {
     const bytes = this.vfs.rawBytes(WAR3SKINS);
     if (!bytes) return null;
-    const skins = parseWar3Skins(new TextDecoder("windows-1252").decode(bytes));
+    const skins = parseWar3Skins(decodeGameText(bytes));
     const tile = skinValue(skins, this.skin, "ConsoleTexture04") ?? skinValue(skins, "Default", "ConsoleTexture04");
     const m = tile ? /^(.*UITile0)4(\.blp)?$/i.exec(tile) : null;
     return m ? m[1] : null;
