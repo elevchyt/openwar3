@@ -6173,6 +6173,13 @@ export class MapViewerScene {
     sw.captureResearch = any("playerUnitEvent", 35, 37) || any("unitEvent", 72, 74);
     sw.captureHeroEvents = any("playerUnitEvent", 41, 42) || any("unitEvent", 78, 79);
     sw.captureSpells = any("playerUnitEvent", 272, 276) || any("unitEvent", 289, 293);
+    // …and a pressed item's SPELL_CAST is heard before its effect (SimWorld.castNoted).
+    sw.castNoted = sw.captureSpells
+      ? () => {
+          const noted = sw.drainSpellEvents();
+          if (noted.length) engine.interp.pumpSpellEvents(noted);
+        }
+      : null;
     // 7.18 — items: DROP/PICKUP/USE are contiguous (48–50 player / 85–87 unit); SELL_ITEM
     // is 271 / 288.
     sw.captureItems = any("playerUnitEvent", 48, 50) || any("unitEvent", 85, 87)

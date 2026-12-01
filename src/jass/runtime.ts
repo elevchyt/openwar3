@@ -783,6 +783,8 @@ export interface EngineHooks {
   drainHeroEvents?(): ReadonlyArray<unknown>;
   /** …and its pending item pickup/drop/use/sell events, for `NativeCtx.flushItemEvents`. */
   drainItemEvents?(): ReadonlyArray<unknown>;
+  /** …and its pending SPELL_* events, for `NativeCtx.flushSpellEvents`. */
+  drainSpellEvents?(): ReadonlyArray<unknown>;
   issueUnitOrder?(unitId: number, orderId: number, order: string, kind: "immediate" | "point" | "target", x: number, y: number, targetId: number): boolean;
   /** IssueTargetOrder aimed at an ITEM on the ground (`IssueTargetItemOrder`, the GUI's "Issue
    *  Order Targeting An Item"): smart walks over and picks it up, attack strikes it. `itemId`
@@ -2704,4 +2706,7 @@ export interface NativeCtx {
    * after `UnitAddItem` ran before the pickup it was written to follow.
    */
   flushItemEvents?(): void;
+  /** The same for the SPELL_* events a native's own cast raised — an item used by the script
+   *  (natives/items.ts `useItem`). In order, everything pending first. */
+  flushSpellEvents?(): void;
 }

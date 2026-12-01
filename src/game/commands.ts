@@ -43,7 +43,7 @@ export type Command =
   /** Walk over and pick up a ground item. */
   | { c: "getitem"; unitId: number; itemId: number }
   /** Use a carried item. Point-target items carry x/y; instant ones use the holder's own. */
-  | { c: "useitem"; unitId: number; slot: number; targetId: number; x: number; y: number }
+  | { c: "useitem"; unitId: number; slot: number; targetId: number; x: number; y: number; /** an ITEM target — the click on an inventory button while the item is being aimed (SimWorld.useItem) */ itemId?: number }
   /** Drop a carried item on the ground (the unit walks there first). */
   | { c: "dropitem"; unitId: number; slot: number; x: number; y: number }
   /** Sell a carried item back to a shop that buys (WC3 pawns by dragging the item onto it). */

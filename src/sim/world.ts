@@ -4512,6 +4512,18 @@ export class SimWorld {
   private attackEvents: Array<{ attacked: EventUnitInfo; attacker: EventUnitInfo }> = [];
   private orderEvents: Array<{ unit: EventUnitInfo; orderId: number; kind: "immediate" | "point" | "target"; x: number; y: number; target: EventUnitInfo | null; item: { id: number; typeId: string; charges: number; x: number; y: number } | null; tree?: number }> = [];
   private spellEvents: SpellEvent[] = [];
+  /**
+   * Hand the spell events noted so far to the map's script NOW, rather than at the frame's pump
+   * — installed by the scene while a script listens for them, null otherwise.
+   *
+   * A cast is not one moment to a script. `SPELL_CAST` comes before the effect, and what a
+   * trigger does there is done BEFORE the effect: the game runs it inside the cast. For a
+   * pressed item that gap is the whole of DotA's Town Portal rule — on SPELL_CAST with an item
+   * for a target it uses the scroll AGAIN, on the fountain — and with every event of the press
+   * queued behind an effect that had already spent the scroll, the second use found it gone.
+   * See `pressItem`.
+   */
+  castNoted: (() => void) | null = null;
   private constructEvents: ConstructEvent[] = [];
   private trainEvents: TrainEvent[] = [];
   private researchEvents: ResearchEvent[] = [];
@@ -29393,7 +29405,7 @@ export class SimWorld {
       if (Math.hypot(x - u.x, y - u.y) <= this.itemPointReach(def, u, x, y) + u.radius) {
         u.pendingUse = null;
         this.stop(u.id);
-        this.useItem(u.id, slot, 0, x, y);
+        this.useItem(u.id, slot, 0, x, y, 0, true);
       } else if (!u.moving) {
         if (u.waypoint < u.path.length) u.moving = true;
         else if (u.waitT <= 0 && !this.pathTo(u, x, y)) this.holdOrGiveUp(u, x, y);
@@ -29408,7 +29420,7 @@ export class SimWorld {
       if (Math.hypot(t.x - u.x, t.y - u.y) <= this.itemAimReach(def) + u.radius + t.radius) {
         u.pendingUse = null;
         this.stop(u.id);
-        this.useItem(u.id, slot, targetId, t.x, t.y);
+        this.useItem(u.id, slot, targetId, t.x, t.y, 0, true);
       } else if (!u.moving) {
         if (u.waypoint < u.path.length) u.moving = true;
         else if (u.waitT <= 0 && !this.pathTo(u, t.x, t.y)) this.holdOrGiveUp(u, t.x, t.y);
@@ -29644,7 +29656,7 @@ export class SimWorld {
   /** Use an active item in a slot (potion/scroll). Returns true if it fired (a
    *  charge was consumed / a cooldown started). Dispatches on the granted ability's
    *  base `code`, like spells. */
-  useItem(unitId: number, slot: number, targetId: number, x: number, y: number): boolean {
+  useItem(unitId: number, slot: number, targetId: number, x: number, y: number, itemTarget = 0, fromStep = false): boolean {
     // …and a copy cannot USE one either: no potion, no scroll, no charge spent. Its items
     // are not the original's, so drinking one would heal off a bottle nobody owns — and the
     // charge would not come off the real hero's.
@@ -29664,14 +29676,32 @@ export class SimWorld {
     if (!def || !def.usable) return false;
     // A "Tiny" building is not PRESSED at a spot, it is BUILT there — the worker's whole flow,
     // walk to the edge of the site and raise it (issueItemBuild, issue #190).
-    if (!targetId) {
+    if (!targetId && !itemTarget) {
       const build = this.itemBuildAbility(held);
       if (build) return this.issueItemBuild(u, slot, build, x, y);
+    }
+    // Aimed at an ITEM — the click on an inventory button while this one is being aimed, the
+    // scroll's own included (a double-click). The game lets a unit-target ability be aimed at a
+    // pocket, and whether THIS one may is its row's own Targets Allowed (`aimsAtItems`): the
+    // stock Town Portal's `structure,vuln,invu` does not, DotA's `allies,…,item,…,structure`
+    // does, and its trigger reads `GetSpellTargetItem` to send the hero to the fountain. An
+    // item is where its carrier is, so there is no walk; an item it may not name is refused.
+    if (itemTarget) {
+      const aims = def.abilities.some((abilId) => {
+        const ad = this.itemAbilityDefOf(held.id, abilId);
+        return !!ad && this.aimsAtItems(ad);
+      });
+      if (!aims || !this.castItemTarget(u, itemTarget)) return false;
+      targetId = 0;
+      x = u.x;
+      y = u.y;
     }
     // Aimed at a unit it cannot REACH from here: walk over and press it on arrival, the way a
     // spell cast at the same unit walks into its range. A unit that can move is never told
     // "Target is outside range." — it closes the distance (issueUseItemWalk / tickGetItem).
-    if (targetId && targetId !== u.id) {
+    if (itemTarget) {
+      // nothing to reach
+    } else if (targetId && targetId !== u.id) {
       // …but never toward a unit the item may not be aimed at. This is the door the authority,
       // a trigger's UnitUseItemTarget and the AI all come through, and it asks the same question
       // the HUD asks before the click (itemUseError → targetError → TARGET_RULES): a Wand of
@@ -29693,7 +29723,8 @@ export class SimWorld {
     for (const abilId of def.abilities) {
       const ad = this.itemAbilityDefOf(held.id, abilId);
       if (!ad) continue;
-      const pressed = this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => this.applyItemAbility(u, ad, held, targetId, x, y));
+      if (itemTarget && !this.aimsAtItems(ad)) continue;
+      const pressed = this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => this.applyItemAbility(u, ad, held, targetId, x, y), itemTarget);
       if (pressed !== "unhandled") return pressed;
     }
     // …and an ability the engine has NO effect for is still CAST. A map's triggers are the effect
@@ -29703,7 +29734,9 @@ export class SimWorld {
     for (const abilId of def.abilities) {
       const ad = this.itemAbilityDefOf(held.id, abilId);
       if (!ad || ad.target === "passive") continue;
-      return this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => true) === true;
+      if (itemTarget && !this.aimsAtItems(ad)) continue;
+      // The script IS this press's effect, so it hears the cast before the effect (`early`).
+      return this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => true, itemTarget, !fromStep) === true;
     }
     return false;
   }
@@ -29727,6 +29760,7 @@ export class SimWorld {
   private pressItem(
     u: SimUnit, slot: number, held: HeldItem, def: ItemDef, ad: AbilityDef, abilId: string,
     targetId: number, x: number, y: number, channel: PendingCast | null, run: () => boolean | "unhandled",
+    itemTarget = 0, early = false,
   ): boolean | "unhandled" {
     const lvl = ad.levelData[0];
     const cost = lvl?.cost ?? 0;
@@ -29738,6 +29772,7 @@ export class SimWorld {
       x: t?.x ?? (ad.target === "point" ? x : u.x), y: t?.y ?? (ad.target === "point" ? y : u.y),
       range: 0, castLeft: 0, auto: false, item: true, started: true, committed: true, fired: true,
       channelLeft: 0, backLeft: 0, ended: false, resume: null,
+      ...(itemTarget ? { itemId: itemTarget } : {}), // GetSpellTargetItem (noteSpell)
     };
     // …and a pressed item BREAKS A CHANNEL, the user's own. Using an item is an order, and a
     // channel is held only for as long as the caster is given no other: "If you use potions it
@@ -29764,11 +29799,32 @@ export class SimWorld {
     const mark = this.spellEvents.length;
     this.noteSpell(u, pc, "channel");
     this.noteSpell(u, pc, "cast");
+    // THE SCRIPT HEARS THE CAST BEFORE THE EFFECT (`castNoted`), for a press whose effect is
+    // the script's own (`early`) — and what it does there has happened by the time the effect
+    // is due. The one thing it can do that changes the press itself is USE THE ITEM: a nested
+    // `UnitUseItemTarget` on this very scroll is a whole press of its own, with its own events,
+    // its own mana, the charge and the cooldown. This one is then spent already. It still
+    // raises its EFFECT and still costs its mana — DotA's Town Portal counts on both: its
+    // SPELL_CAST trigger re-uses the scroll on the fountain and sets a flag, and its
+    // SPELL_EFFECT trigger answers the next effect it sees by clearing the flag and handing
+    // back exactly one Cost1 — but it takes no second charge and holds no channel of its own.
+    if (early && this.castNoted && this.captureSpells) {
+      this.castNoted();
+      if (u.hp <= 0 || !this.units.has(u.id)) return true;
+      if (u.inventory[slot] !== held || held.cooldownLeft > 0) {
+        this.noteSpell(u, pc, "effect");
+        if (cost > 0) u.mana = Math.max(0, u.mana - cost);
+        return true;
+      }
+    }
+    // A channel the script STOPPED in there is over (clearCast raised its ENDCAST); the press
+    // goes on to its effect and its price, and is not held a second time.
+    const stillHeld = seconds > 0 && u.pendingCast === pc;
     this.noteSpell(u, pc, "effect");
     const fired = run();
     if (fired !== true) {
       if (this.spellEvents.length > mark) this.spellEvents.length = mark;
-      if (seconds > 0) {
+      if (stillHeld) {
         u.pendingCast = null;
         u.order = "idle";
       }
@@ -29794,9 +29850,9 @@ export class SimWorld {
     // reports what's left, which is what the classic "give the item its charge back to
     // make it infinite" JASS idiom relies on (SetItemCharges(GetManipulatedItem(), n+1)).
     this.noteItem(u, held, "use");
-    if (seconds > 0) {
+    if (stillHeld) {
       this.castStarts.push({ casterId: u.id, code: pc.code, abilityId: pc.abilityId, hold: seconds, loop: true, tx: pc.x, ty: pc.y, targetId: pc.targetId, warnArt: "" });
-    } else {
+    } else if (seconds <= 0) {
       this.noteSpell(u, pc, "finish");
       this.noteSpell(u, pc, "endcast");
     }

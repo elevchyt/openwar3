@@ -8594,6 +8594,24 @@ export class RtsController {
     const u = this.sim.units.get(id);
     const held = u?.inventory[slot];
     if (!u || !held) return;
+    // AN INVENTORY BUTTON IS A TARGET while an item is being aimed, for an item whose ability
+    // may be aimed at items at all — its row's own Targets Allowed (`aimsAtItems`). The click
+    // names the item in that pocket, the armed one's own included, which is what a DOUBLE-CLICK
+    // is: two presses of one button, the second landing on the item itself. What that MEANS is
+    // the map's to say. DotA's Scroll of Town Portal (`A137`, a Channel whose targets list
+    // `item`) is the case: its trigger reads `GetSpellTargetItem` and sends the hero to his
+    // fountain — where the self-cast below named a spot under his feet, which the same trigger
+    // resolves to the nearest structure. A stock item names no `item` and never comes here.
+    if (this.orderMode === "item" && this.armedItem && (this.armedItem.mode === "usepoint" || this.armedItem.mode === "useunit")) {
+      const armed = this.armedItem;
+      const armedDef = armed.abilityId ? this.abilities.get(armed.abilityId) : undefined;
+      if (armedDef && this.sim.aimsAtItems(armedDef)) {
+        this.armedItem = null;
+        this.orderMode = null;
+        if (!this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: armed.slot, targetId: 0, x: u.x, y: u.y, itemId: held.id })) this.refuseOrder("Targetunit");
+        return;
+      }
+    }
     const def = this.items.get(held.itemId);
     if (!def?.usable) return; // passive item — left-click is a no-op (right-click to move/drop)
     // A cooling-down item is answered ON THE PRESS — both from the button and from its numpad

@@ -659,3 +659,31 @@ And two deliberate simplifications, both noted at their handler:
   the Clouds ("Allows the Hero to channel the Cloud ability").
 - **Aimed at a tree** (`aimsAtTree`): the click picks the trunk, flashes it as a harvest click does,
   and reaches it at its block rather than its centre.
+
+## An inventory button is a target, and a script hears the cast before the effect
+
+Two engine rules a map's item can lean on, both found on DotA's Scroll of Town Portal (`A137`, a
+Channel whose Targets Allowed are `allies,…,item,…,structure`).
+
+**A click on an inventory button while an item is being aimed names that ITEM** — for an item
+whose ability may be aimed at items at all (`SimWorld.aimsAtItems`, its row's own `targs1`). The
+armed item's own button included, which is what a double-click is. The cast then carries an item
+target (`GetSpellTargetItem`; the `useitem` command's `itemId`). It is the idiom maps build a
+"double-click to self-cast" on: DotA 6.83's Force Staff and Lotus Orb read
+`if GetSpellTargetItem() != null then set target = GetTriggerUnit()`. A stock item names no
+`item`, so a stock Scroll of Town Portal keeps the engine's own double-click (the nearest hall).
+
+**`SPELL_CAST` is delivered before the effect, for a press whose effect is the script's own**
+(`SimWorld.castNoted`, `pressItem`), and a script's own `UnitUseItem*` fires its SPELL events from
+inside the call (`NativeCtx.flushSpellEvents`). The scroll's design needs both: on SPELL_CAST with
+an item target it stops the hero and uses the scroll AGAIN on the fountain, then raises a flag;
+on SPELL_EFFECT with the flag up it lowers it and hands back one `Cost1`. So the second use must
+find the scroll unspent, its EFFECT must run before the flag goes up, and the first press's EFFECT
+must still be raised afterwards (charging its mana, taking no second charge). With every event
+of the press queued behind an effect that had already spent the scroll, none of that could hold.
+
+**On DotA v6.71b AI itself the rule still fails, and it is the map's own slip.** Its trigger looks
+the scroll up with `YZ4(u, D94)` — the item table's INDEX (181) — where every other call in the
+script passes `BV[D94]`, the item TYPE; the lookup returns null and `UnitUseItemTarget(u, null,
+fountain)` does nothing. With the lookup made to succeed (a test-only poke of that global) the
+hero lands 120 units from the fountain, for one charge and one cost.

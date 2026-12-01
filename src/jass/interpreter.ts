@@ -540,6 +540,10 @@ export class Interpreter {
         const events = this.rt.hooks?.drainItemEvents?.();
         if (events?.length) this.pumpItemEvents(events as ItemEvent[]);
       },
+      flushSpellEvents: () => {
+        const events = this.rt.hooks?.drainSpellEvents?.();
+        if (events?.length) this.pumpSpellEvents(events as SpellEvent[]);
+      },
     };
     rt.onWatchedGlobal = (name, before, after) => this.fireVariableEvent(name, before, after);
   }

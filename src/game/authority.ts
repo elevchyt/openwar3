@@ -956,7 +956,7 @@ export class Authority {
         return ok;
       }
       case "useitem": {
-        const ok = this.ownedBy(player, cmd.unitId) && this.sim.useItem(cmd.unitId, cmd.slot, cmd.targetId, cmd.x, cmd.y);
+        const ok = this.ownedBy(player, cmd.unitId) && this.sim.useItem(cmd.unitId, cmd.slot, cmd.targetId, cmd.x, cmd.y, cmd.itemId ?? 0);
         // Using an item is an ORDER, and it is the slot's: 852008–852013 (SPECIAL_ORDERS). A map
         // that wants to know an item is being used before its effect lands has only this to go
         // on — DotA compares GetIssuedOrderId against all six.

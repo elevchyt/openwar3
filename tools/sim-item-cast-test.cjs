@@ -35,6 +35,8 @@ const ABILITIES = new Map([
   ["AIm1", ability("AIm1", "AIma", { levelData: [lvl({ data: D(150) })] })], // Potion of Mana: a restore that CAN have nothing to do
   ["A1R5", ability("A1R5", "ANto", { target: "point", levelData: [lvl({ cost: 75, cooldown: 65, duration: 20, heroDuration: 20, castRange: 99999 })] })],
   ["Aeat", ability("Aeat", "Aeat", { target: "point", targetFlags: ["tree"], levelData: [lvl({ castRange: 100, duration: 0.01, data: D(NaN, NaN, 0.01), buffs: ["Beat"] })] })],
+  // DotA's Scroll of Town Portal: a Channel that may be aimed at a structure — or at an ITEM.
+  ["A137", ability("A137", "ANcl", { target: "unit", targetFlags: ["allies", "structure", "item"], levelData: [lvl({ cost: 75, cooldown: 65, castRange: 99999, data: D(20) })] })],
   // A base the engine has no effect for at all: still a press.
   ["A0ZZ", ability("A0ZZ", "Zzzz", { target: "none", levelData: [lvl({ cooldown: 5 })] })],
 ]);
@@ -52,6 +54,7 @@ const ITEMS = new Map([
   ["tpsc", item("tpsc", ["A1R5"], "A0CX")],
   ["tang", item("tang", ["Aeat"], "Aeat", { charges: 3 })],
   ["what", item("what", ["A0ZZ"], "A0ZZ")],
+  ["dtps", item("dtps", ["A137"], "A0CX")],
 ]);
 
 const N = 256;
@@ -173,6 +176,49 @@ console.log("\na tree aimed at is still standing when the event names it  (Ancie
   check("GetSpellTargetDestructable is the tree", effect?.tree, 77);
   check("…which is gone by then", world.trees.has(77), false);
   check("…one charge of three", u.inventory[0].charges, 2);
+}
+
+console.log("\nan item aimed at an ITEM, and the script hearing the cast before the effect  (DotA's Town Portal)");
+{
+  const u = hero({ mana: 300 });
+  const hall = hero({ typeId: "htow", x: 5000, y: 5000, isHero: false, building: { constructionLeft: 0 }, inventory: [] });
+  const scroll = give(u, "dtps");
+  check("a pocket it does not hold is no target", world.useItem(u.id, 0, 0, u.x, u.y, 9999), false);
+  give(u, "smok", 1);
+  check("an item whose ability names no `item` is not aimed at one", world.useItem(u.id, 1, 0, u.x, u.y, scroll.id), false);
+  world.drainSpellEvents();
+
+  // The map's own two triggers, as the scene delivers them: on SPELL_CAST with an item for a
+  // target, use the scroll AGAIN on a building and raise a flag; on SPELL_EFFECT with the flag
+  // up, lower it and hand back one cost.
+  const seen = [];
+  let flag = false;
+  const deliver = () => {
+    for (const e of world.drainSpellEvents()) {
+      seen.push(`${e.phase}:${e.item ? "item" : e.target ? "unit" : "-"}:${flag ? 1 : 0}`);
+      if (e.phase === "cast" && e.item) {
+        world.unitUseItem(u.id, scroll.id, hall.id, 0, 0);
+        deliver(); // the script's own use fires its events inside the call (flushSpellEvents)
+        flag = true;
+      } else if (e.phase === "effect" && flag) {
+        flag = false;
+        u.mana += 75;
+      }
+    }
+  };
+  world.castNoted = deliver;
+  check("the double-click is taken", world.useItem(u.id, 0, 0, u.x, u.y, scroll.id), true);
+  deliver();
+  world.castNoted = null;
+  check("the script heard CAST(item) first, then its own use's whole cast, then the first press's EFFECT",
+    // (the first press's channel is broken by the second — its ENDCAST — and by the time its
+    // EFFECT is raised the scroll it was aimed at has been spent, so it names no item)
+    seen.join(" "), "channel:item:0 cast:item:0 endcast:item:0 channel:unit:0 cast:unit:0 effect:unit:0 effect:-:1");
+  check("one cost in all (two taken, one handed back)", u.mana, 225);
+  check("one charge", u.inventory[0], null);
+  check("and it is the SECOND use he is channelling, at the building", `${u.order} ${u.pendingCast?.targetId === hall.id}`, "cast true");
+  world.units.delete(u.id);
+  world.units.delete(hall.id);
 }
 
 console.log(failed ? `\nitem casts: ${failed} check(s) FAILED` : "\nitem casts: all checks passed");

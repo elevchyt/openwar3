@@ -309,8 +309,16 @@ export function registerItemNatives(rt: Runtime): void {
     c.flushItemEvents?.();
     return r;
   });
-  const useItem = (c: NativeCtx, uv: JassValue, iv: JassValue, targetV: JassValue | undefined, x: number, y: number): JassValue =>
-    withUnitItem(c, uv, iv, (u, i) => c.rt.hooks?.unitUseItem?.(u, i, (targetV && unitSim(c, targetV)) || 0, x, y) ?? false);
+  // A script's item use is a whole cast, and its SPELL_* events fire from INSIDE the call
+  // (NativeCtx.flushSpellEvents), as its pickup's do: the line after `UnitUseItemTarget` runs
+  // after that use's own triggers have. DotA's Town Portal sets a flag on the next line that
+  // the use's SPELL_EFFECT trigger must NOT have seen yet.
+  const useItem = (c: NativeCtx, uv: JassValue, iv: JassValue, targetV: JassValue | undefined, x: number, y: number): JassValue => {
+    const r = withUnitItem(c, uv, iv, (u, i) => c.rt.hooks?.unitUseItem?.(u, i, (targetV && unitSim(c, targetV)) || 0, x, y) ?? false);
+    c.flushSpellEvents?.();
+    c.flushItemEvents?.();
+    return r;
+  };
   def(rt, "UnitUseItem", (c, a) => useItem(c, a[0], a[1], undefined, 0, 0));
   def(rt, "UnitUseItemPoint", (c, a) => useItem(c, a[0], a[1], undefined, asNum(a[2]), asNum(a[3])));
   def(rt, "UnitUseItemTarget", (c, a) => useItem(c, a[0], a[1], a[2], 0, 0));
