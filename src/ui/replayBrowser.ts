@@ -11,6 +11,7 @@ import { blpToCanvas } from "../render/blputil";
 import { setGameTip } from "./gameTip";
 import { mountWorking } from "./workingIndicator";
 import { PLAYER_COLORS } from "./hud";
+import { wc3ToHtml, wc3ToPlain } from "./wc3Text";
 import { collectionCatalog, replayIdentity, type CatalogRace, type ReplayCatalog, type SharedReplay, type SharedSeat } from "./replayCatalog";
 
 // The View Replay screen's way to the REPLAY COLLECTION (replays-server/, docs/replays.md "The
@@ -104,12 +105,13 @@ function shortDate(iso: string): string {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 /** The file a downloaded replay is kept as: the map and when it was played, the way the game's
- *  own autosaved replays are named. */
+ *  own autosaved replays are named — without the name's colour codes, whose `|` no file name may
+ *  hold (electron/replayStore.mjs drops it, which left "cff808080RISE_v0.44r"). */
 function fileName(r: SharedReplay): string {
   const d = new Date(r.recordedAt);
   const p = (n: number): string => String(n).padStart(2, "0");
   const when = Number.isNaN(d.getTime()) ? "" : ` ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
-  return `${r.map || "Replay"}${when}.o3r`;
+  return `${wc3ToPlain(r.map) || "Replay"}${when}.o3r`;
 }
 
 export async function showReplayBrowser(opts: {
@@ -334,7 +336,11 @@ export async function showReplayBrowser(opts: {
     const date = el("span", "ow3-rb-date", shortDate(r.recordedAt));
     const when = new Date(r.recordedAt);
     if (!Number.isNaN(when.getTime())) setGameTip(date, when.toLocaleString());
-    body.append(el("span", "ow3-rb-map", r.map), matchup(r), el("span", "ow3-rb-len", mmss(r.lengthSec)), version, date);
+    // The map's own name, in its own colours: a custom map's carries the game's markup ("Legion TD
+    // |CFFA3A3A3MEGA|r"), as everywhere else its name is drawn.
+    const map = el("span", "ow3-rb-map");
+    map.innerHTML = wc3ToHtml(r.map);
+    body.append(map, matchup(r), el("span", "ow3-rb-len", mmss(r.lengthSec)), version, date);
   };
 
   /** A row's Download button as it now is — in place, so the page keeps everything else. */
