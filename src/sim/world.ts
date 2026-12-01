@@ -2673,6 +2673,9 @@ export interface SimUnit {
    *  effect is what happens when the unit DIES, so the fact rides the victim. Dying under
    *  Doom summons `UnitID1` (`nba2`, a Doom Guard) for `Ndo3` = 120 seconds. */
   doomed: { abilityId: string; rank: number; sourceId: number; owner: number; team: number } | null;
+  /** PARASITE (`ANpa`): the same shape again — dying while the "parasite" buff is still on hatches
+   *  `Npa5` of `UnitID1` for whoever laid it (orbDeathEffects). */
+  parasite: { abilityId: string; rank: number; sourceId: number; owner: number; team: number } | null;
   /** IMMOLATION (`AEim`): the ability id currently alight on this unit, "" when it is out.
    *  A toggle, not a cast — see tickImmolation for the mana it burns to stay lit. */
   immolation: string;
@@ -3742,13 +3745,17 @@ const CAST_START_ART: Record<string, (d: AbilityDef) => { art: string; follow: b
  * Cast1 = 3 there is the POISON TICK. Read as a wind-up it made the Warden stand still for
  * three seconds before every dagger — an ability that is instant in the real game. The
  * handler spends the number as what it is (see spells.ts AEsh); this is the other half,
- * keeping it out of the wind-up. Reincarnation (Cast=3, the revive delay) and Parasite
- * (Cast=90) are the same kind of borrowing; they don't run through the ordinary cast path,
- * so they need no entry. The OBSIDIAN STATUE's `Arpl`/`Arpm` borrow the column too (`Cast1`
+ * keeping it out of the wind-up. Parasite's 90 is the same borrowing, and there the game says
+ * so outright: AbilityMetaData's own Casting Time row (`acas`) lists `notSpecific =
+ * Arpb,Arpl,Arpm,ANpa` — the four codes whose `Cast` column is something else — and `Npa6` is
+ * that column under its real name, "Summoned Unit Duration (seconds)". Wound up, it froze a
+ * hero for a minute and a half behind an uncancellable cast (Test of Balance's "Parasite E": a
+ * Computer+ Assassin stood under an Ancient Sasquatch until it died). Reincarnation (Cast=3,
+ * the revive delay) doesn't run through the ordinary cast path and needs no entry. The OBSIDIAN STATUE's `Arpl`/`Arpm` borrow the column too (`Cast1`
  * = 6 is "Maximum Units Affected") and DO run through it — they are in `NO_WINDUP` below,
  * which zeroes the whole wind-up rather than just this term of it.
  */
-const CAST_TIME_IS_NOT_A_WINDUP = new Set(["AEsh"]);
+const CAST_TIME_IS_NOT_A_WINDUP = new Set(["AEsh", "ANpa"]);
 /** Abilities whose CAST ANIMATION runs for the ability's whole duration even though the
  *  caster is free to walk and fight through it — so they are NOT in CHANNELED, which would
  *  pin them in place. Bladestorm is the only one in 1.30: the Blademaster spins for `Dur1` =
@@ -10525,6 +10532,7 @@ export class SimWorld {
       | "arrowShot"
       | "blackArrow"
       | "doomed"
+      | "parasite"
       | "immolation"
       | "immolationTick"
       | "cloakBurnTick"
@@ -10842,6 +10850,7 @@ export class SimWorld {
       arrowShot: null,
       blackArrow: null,
       doomed: null,
+      parasite: null,
       immolation: "",
       immolationTick: 0,
       cloakBurnTick: 0,
@@ -22251,6 +22260,9 @@ export class SimWorld {
     markDoom: (t, caster, def, rank) => {
       t.doomed = { abilityId: def.id, rank, sourceId: caster.id, owner: caster.owner, team: caster.team };
     },
+    markParasite: (t, caster, def, rank) => {
+      t.parasite = { abilityId: def.id, rank, sourceId: caster.id, owner: caster.owner, team: caster.team };
+    },
     voodoo: (caster, def, rank) => {
       caster.voodooLeft = def.levelData[Math.min(rank, def.levelData.length) - 1]?.duration || 30;
       caster.voodooAbil = def.id;
@@ -28645,6 +28657,26 @@ export class SimWorld {
             unitId: lvl.summon, x: u.x, y: u.y, facing: u.facing, owner: doom.owner, team: doom.team,
             summonLeft: this.dataOf(lvl, 2, 120), sourceId: doom.sourceId,
             summonArt: deathArt, unsummonArt: def.buffEffectArt, atPoint: true,
+          });
+        }
+      }
+    }
+    // PARASITE (`ANpa`): "If the afflicted unit dies while under the effect of Parasite, a minor
+    // minion will spawn from its corpse" (CampaignAbilityStrings [ANpa]) — `Npa5` "Summoned Unit
+    // Count" (DataE) of `UnitID1` for `Npa6` "Summoned Unit Duration", which is the `Cast` column
+    // (CAST_TIME_IS_NOT_A_WINDUP). "From its corpse", so a hero, a summon or a building, which
+    // leave none, hatch nothing — Black Arrow's own reading (blackArrowTakes).
+    const worm = u.buffs.some((b) => b.group === "parasite") ? u.parasite : null;
+    u.parasite = null;
+    if (worm && this.abilities) {
+      const def = this.abilities.get(worm.abilityId);
+      const lvl = def?.levelData[Math.min(worm.rank, def.levelData.length) - 1];
+      if (def && lvl && this.blackArrowTakes(u, lvl)) {
+        for (let i = 0; i < Math.max(1, Math.round(this.dataOf(lvl, 4, 1))); i++) {
+          this.summonRequests.push({
+            unitId: lvl.summon, x: u.x, y: u.y, facing: u.facing, owner: worm.owner, team: worm.team,
+            summonLeft: lvl.castTime || 90, sourceId: worm.sourceId,
+            summonArt: "", unsummonArt: "", atPoint: true,
           });
         }
       }

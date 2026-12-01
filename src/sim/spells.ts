@@ -1,7 +1,7 @@
 import type { AbilityDef, AbilityLevel, BuffFx } from "../data/abilities";
 import { miscGame } from "../data/gameplayConstants";
 import { corpseNeed, corpseReach } from "./corpses";
-import { slowedAttack, slowedMove } from "./orbs";
+import { slowedAttack, slowedMove, STACK_KILLUNIT } from "./orbs";
 import type { SimUnit, SimBuff, BuffKind, ClaimedCorpse, CorpseClaim, EffectAnim } from "./world";
 
 // Spell effect handlers, dispatched on an ability's base `code` (data/abilities).
@@ -295,6 +295,8 @@ export interface SpellApi {
    *  `UnitID1` names. Same shape as Black Arrow's minion — the death is the trigger, so the
    *  fact has to be recorded on the victim rather than acted on here. */
   markDoom(target: SimUnit, caster: SimUnit, def: AbilityDef, rank: number): void;
+  /** PARASITE — the same, for the minion that hatches if it dies infested (SimUnit.parasite). */
+  markParasite(target: SimUnit, caster: SimUnit, def: AbilityDef, rank: number): void;
   /** Big Bad Voodoo (`AOvd`): open the ritual. A channel, so the world keeps handing the
    *  invulnerability out for as long as the Shadow Hunter stands there (tickVoodoo). */
   voodoo(caster: SimUnit, def: AbilityDef, rank: number): void;
@@ -2562,6 +2564,22 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = def.levelData[rank - 1];
     api.applyBuff(t, { kind: "dot", group: "doom", timeLeft: Infinity, sourceId: caster.id, value: d(lvl, 0, 40), undispellable: true, ...fx(def) });
     api.markDoom(t, caster, def, rank);
+  },
+
+  // Parasite (Naga Summoner, Eredar) — "Afflicts a target enemy unit with a deadly parasite that
+  // deals <ANpa,DataA1> damage per second for <ANpa,Dur1> seconds" (CampaignAbilityStrings [ANpa]).
+  // Columns are the poisons' `Poi1..Poi4` (AbilityMetaData's useSpecific lists ANpa on all four) with
+  // two of its own: DataA damage a second, DataD the Stacking Types — 8, "Kill unit", so unlike the
+  // rest of the family its tick takes the last point — then `Npa5`/`Npa6`, the minion's, which are
+  // the death's business (world.ts orbDeathEffects). The two slow factors (DataB/DataC) are 0 on
+  // every row the game ships.
+  ANpa: (api, caster, def, rank, ctx) => {
+    const t = api.getUnit(ctx.targetId);
+    if (!t || !api.hostile(caster, t)) return;
+    const lvl = def.levelData[rank - 1];
+    const time = dur(lvl, t) || 30;
+    api.applyBuff(t, { kind: "dot", group: "parasite", timeLeft: time, sourceId: caster.id, value: d(lvl, 0, 5), nonLethal: (d(lvl, 3, STACK_KILLUNIT) & STACK_KILLUNIT) === 0, ...fx(def) });
+    api.markParasite(t, caster, def, rank);
   },
 
   // Soul Burn (Firelord) — a damage-over-time burn that also silences the target.

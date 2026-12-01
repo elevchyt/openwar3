@@ -236,6 +236,9 @@ const CAST_RULES: Record<string, CastRule> = {
   //  Shadow Strike (may prefer target that has less then 100% of his health…)" — the
   //  "unless already afflicted" is exactly the no-restack default.
   AEsh: { when: "spam", prefer: "dying" },
+  // Parasite: "always cast on the furthest target inside the range" — and an autocast besides,
+  // which the sim runs for anybody who has it armed; this is the row for a caster that has not.
+  ANpa: { when: "spam", prefer: "furthest" },
   // "~Charm - Spammed on anything that can be targeted; will not target things that can't
   //  attack" — the can't-attack half is the ability's own `targs1` in our data.
   ANch: { when: "spam" },

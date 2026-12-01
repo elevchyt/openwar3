@@ -166,6 +166,7 @@ export const slowedAttack = (): number => gameNum("FrostAttackSpeedDecrease");
 export const STACK_DAMAGE = 1;
 export const STACK_MOVEMENT = 2;
 export const STACK_ATTACKRATE = 4;
+export const STACK_KILLUNIT = 8;
 
 /** One resolved orb candidate, before the priority sort. */
 export interface OrbCandidate<T> {

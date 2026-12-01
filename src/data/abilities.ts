@@ -856,7 +856,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   AIda: { target: "none" }, // Item area armor
   AUfa: { target: "unit" }, // Frost Armor
   ANbr: { target: "none" }, // Battle Roar
-  ANpa: { target: "unit" }, // Parasite
+  ANpa: { target: "unit", autocast: true }, // Parasite (Orderon/Orderoff = autocast)
   Amls: { target: "unit" }, // Magic Leash / Aerial Shackles — a channelled hold (spells.ts)
   Apsh: { target: "none" }, // Phase Shift — out of existence for Dur1 (spells.ts)
   // Spellbook — a button that opens a page of the abilities it holds (`bookSpells`); not a cast.

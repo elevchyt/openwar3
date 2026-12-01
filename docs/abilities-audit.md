@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 329, **partial** 3, **passive** 14, **todo** 55.
+Totals: 799 rows — **alias** 398, **done** 330, **partial** 2, **passive** 14, **todo** 55.
 
 ## Art paths this install does not ship
 
@@ -675,7 +675,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | x | `AIsb` | `AIsb` | Orb of Slow | other |  | I | ground,air,ward | 2 |  | Orb of Spells |
 | ~ | `Apak` | `AInv` | Pack Mule | orc |  |  |  |  |  | Inventory (Pack Mule) |
 | ~ | `ACpa` | `ANpa` | Parasite | creeps |  |  | air,ground,enemy,organic,neutral,nonhero | 1 | parasite | Parasite(eredar) |
-| / | `ANpa` | `ANpa` | Parasite | naga |  |  | air,ground,enemy,organic,neutral,nonhero | 1 | parasite | Parasite |
+| x | `ANpa` | `ANpa` | Parasite | naga |  |  | air,ground,enemy,organic,neutral,nonhero | 1 | parasite | Parasite |
 | ~ | `AIpz` | `AIha` | Penguin Squeek | other |  | I |  |  |  | Penguin Squeek |
 | x | `ANpi` | `ANpi` | Permanent Immolation | other |  |  | ground,enemy,neutral,organic |  |  | Permanent Immolation |
 | x | `Apig` | `Apig` | Permanent Immolation | other |  |  | ground,enemy,neutral,organic |  |  | Permanent Immolation (graphic) |
