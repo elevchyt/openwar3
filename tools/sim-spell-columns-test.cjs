@@ -154,6 +154,55 @@ console.log("Volcano (ANvc): DataB waves DataC apart, rocks that hurt where they
   check("152 rocks: 19 a wave", seen.size, 152);
 }
 {
+  // `[ANvc] Animnames = stand,channel`: the mountain goes with the Firelord's channel.
+  const w = world();
+  const fire = caster(w, "Nfir", C, C, 1);
+  const X = C + 600;
+  const tip = dummy(w, "hfoo", X, C + 10);
+  w.issueCast(fire.id, "ANvc", 0, X, C);
+  let opened = 0;
+  while (!w.activeSpellFields().length && opened < 5) { w.tick(DT); opened += DT; }
+  run(w, 35);
+  check("he is still holding it at 35 s", [w.holdsChannel(fire.id), w.activeSpellFields().length], [true, 1]);
+  run(w, 6);
+  check("…and free at 41, the cone gone with it", [w.holdsChannel(fire.id), w.activeSpellFields().length], [false, 0]);
+
+  // Stopped in the middle of a wave: the cone sinks, and what it had not spat stays in it.
+  const w2 = world();
+  const f2 = caster(w2, "Nfir", C, C, 1);
+  w2.issueCast(f2.id, "ANvc", 0, X, C);
+  for (opened = 0; !w2.activeSpellFields().length && opened < 5; opened += DT) w2.tick(DT);
+  run(w2, 1.5);
+  const before = new Set([...w2.projectiles.values()].map((p) => p.id));
+  check("rocks are in the air", before.size > 0, true);
+  w2.drainSpellEffects();
+  w2.stop(f2.id);
+  let late = 0, ends = 0;
+  for (let t = 0; t < 10; t += DT) {
+    w2.tick(DT);
+    for (const p of w2.projectiles.values()) if (!before.has(p.id)) { before.add(p.id); late++; }
+    for (const e of w2.drainSpellEffects()) if (/VolcanoDeath/i.test(e.art)) ends++;
+  }
+  check("a Stop ends it: no cone, no rock after it, one burst as it sinks", [w2.activeSpellFields().length, late, ends], [0, 0, 1]);
+
+  // Test of Balance's "Channeling Spells Cast": a dummy casts the hero's Volcano over again and
+  // the hero is told to stop a tenth of a second later. ONE volcano stands, and it is the dummy's.
+  const w3 = world();
+  const hero = caster(w3, "Nfir", C, C, 1);
+  const stand = caster(w3, "Nfir", C, C + 100, 1);
+  const mark = dummy(w3, "hfoo", X, C + 10);
+  w3.issueCast(hero.id, "ANvc", 0, X, C);
+  for (opened = 0; !w3.activeSpellFields().length && opened < 5; opened += DT) w3.tick(DT);
+  w3.issueCast(stand.id, "ANvc", 0, X, C);
+  run(w3, 0.1);
+  w3.stop(hero.id);
+  run(w3, 2);
+  const rocks = new Set();
+  for (let t = 0; t < 34; t += DT) { w3.tick(DT); for (const p of w3.projectiles.values()) rocks.add(p.id); }
+  check("the hero walks off, the dummy's one volcano stands", [w3.holdsChannel(hero.id), w3.holdsChannel(stand.id), w3.activeSpellFields().length], [false, true, 1]);
+  check("…and it throws one volcano's rocks, not two", rocks.size <= 152 && rocks.size > 100, true);
+}
+{
   // A building under the tip takes DataD = 2 times the rock.
   const w = world();
   const fire = caster(w, "Nfir", C, C, 1);

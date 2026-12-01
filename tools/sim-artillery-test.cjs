@@ -261,6 +261,30 @@ console.log("\nMINIMUM RANGE: nothing inside 250 is shot at");
   check("with one enemy too close and one in range, it acquires the one it can hit", m2.targetId === f2.id, `target ${m2.targetId}`);
 }
 
+{
+  // `BlzSetUnitRealField(u, UNIT_RF_MINIMUM_ATTACK_RANGE, 0)` — Test of Balance, on every creep.
+  const w = new SimWorld(grid(), 2);
+  const m = addUnit(w, 1, 0, 1000, 1000, mortar());
+  const close = addUnit(w, 2, 1, 1040, 1000, []);
+  check("the write lands", w.setUnitField(m.id, "minimumAttackRange", 0) && w.unitField(m.id, "minimumAttackRange") === 0);
+  run(w, 60 * 3, () => close.hp < 1000);
+  check("a mortar whose minimum a script zeroed shells what is on top of it", close.hp < 1000, `hp ${close.hp}`);
+  check("…and is caught in its own burst", m.hp < 1000, `hp ${m.hp}`);
+}
+
+console.log("\nNO RINGS: the shell strikes the body it lands on (Test of Balance's `aline` bosses)");
+{
+  const bare = { weaponType: "aline", range: 100, areaFull: 0, areaHalf: 0, areaQuarter: 0, areaHalfFactor: 0.5, areaQuarterFactor: 0.25, splashTargets: [], missileArt: "", missileArc: 0 };
+  const w = new SimWorld(grid(), 2);
+  const grom = addUnit(w, 1, 0, 1000, 1000, mortar(bare, { acquireRange: 500, minRange: 0 }));
+  const hero = addUnit(w, 2, 1, 1100, 1000, []);
+  const beside = addUnit(w, 3, 1, 1100, 1060, []);
+  w.issueOrder(grom.id, { kind: "attack", targetId: hero.id, force: true });
+  run(w, 60 * 2, () => hero.hp < 1000);
+  check("what it was swung at takes the blow", hero.hp < 1000, `hp ${hero.hp}`);
+  check("…and nobody beside it does, nor the one who threw it", beside.hp === 1000 && grom.hp === 1000);
+}
+
 console.log("\nTHROWN FIELDS: Healing Spray's bottles and Cluster Rockets' rockets are real missiles");
 {
   // A heal wave (Healing Spray's shape): 3 waves 1 s apart, 6 bottles each, 30 a wave.

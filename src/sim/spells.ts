@@ -950,6 +950,12 @@ export function waveSchedule(lvl: AbilityLevel): { waves: number; interval: numb
   return { waves: d(lvl, 0, 6), interval: Math.max(0, lvl.castTime || 0) };
 }
 
+/** How long a Volcano stands, and so how long it is channelled (`channelDuration`): `Nvc2 "Wave
+ *  Count"` × `Nvc3 "Wave Interval"`, from the press. */
+export function volcanoLength(lvl: AbilityLevel): number {
+  return Math.max(1, Math.round(d(lvl, 1, 8))) * (d(lvl, 2, 5) || 5);
+}
+
 /** Blizzard / Rain of Fire: register the repeating wave field both of them are.
  *  Every number comes from the shared data row (see WAVE_FIELDS); `defaultDamage`
  *  only covers a custom ability that left DataB blank. */
@@ -2943,8 +2949,11 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // `Specialart = VolcanoDeath.mdl` the burst it sinks in. The cone is drawn as the field's
   // centre model rather than put down as a destructible: its row stamps no pathing (`pathTex
   // _`) and nothing may attack it (`targType decoration`), so all it would add is a thing to click.
+  //
+  // It is a CHANNEL (world.ts CHANNELED): `[ANvc] Animnames = stand,channel`.
   ANvc: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
+    const pc = caster.pendingCast;
     api.addSpellField({
       code: def.code, x: ctx.x, y: ctx.y, area: lvl.area || 500,
       damagePerWave: d(lvl, 4, 100),
@@ -2954,6 +2963,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       halfRing: { fullRadius: VOLCANO.full, factor: d(lvl, 5, 0.5) },
       stun: { duration: lvl.duration, heroDuration: lvl.heroDuration, ...fx(def) },
       casterId: caster.id, art: fieldArt(def), loopSound: fieldLoop(def), skipEthereal: true,
+      unchanneled: !pc || pc.code !== def.code,
       centerDestructible: lvl.summon, centerSplat: VOLCANO.splat, endArt: def.fxSpecialArt,
       rocks: {
         art: def.fxMissileArt, speed: def.fxMissileSpeed || 400, arc: def.fxMissileArc,

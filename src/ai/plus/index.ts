@@ -2830,7 +2830,7 @@ const ORDERS_PER_STEP = 6;
  * A Scroll of Town Portal still breaks one — that press is the belt's (`portalTo`), and leaving
  * IS the decision there.
  */
-const HELD_CHANNELS: ReadonlySet<string> = new Set(["AEsf", "AEtq", "AOvd", "AUdd", "AOeq", "ANst"]);
+const HELD_CHANNELS: ReadonlySet<string> = new Set(["AEsf", "AEtq", "AOvd", "AUdd", "AOeq", "ANst", "ANvc"]);
 
 /**
  * …and the one NON-ultimate channel held the same way, with a way out: the Blood Mage's SIPHON

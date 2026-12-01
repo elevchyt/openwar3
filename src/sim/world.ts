@@ -52,7 +52,7 @@ import {
 import { perfNow, simProfile } from "./profile";
 import { flyHeight, type MissileFlight } from "./missile";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -3635,7 +3635,7 @@ const FACING_CAST_EPS = 0.4; // must roughly face a unit target to cast
 // cancel because its effect already happened). These are WC3's stand-and-channel
 // hero spells — verified against AbilityData.slk + Liquipedia: Blizzard, Rain of
 // Fire, Starfall, Tranquility, Death and Decay, Stampede, Earthquake. NOT channelled
-// (fire-and-forget, caster free right after the cast): Flame Strike, Volcano, Locust
+// (fire-and-forget, caster free right after the cast): Flame Strike, Locust
 // Swarm, Bladestorm (the Blademaster keeps moving), Immolation, Cluster Rockets.
 // Life Drain / Siphon Mana (AHdr) is a channel too, and the one whose channel is the WHOLE
 // spell: Liquipedia is explicit that the Dark Ranger's Drain "is a channeling spell" that
@@ -3662,7 +3662,13 @@ const FACING_CAST_EPS = 0.4; // must roughly face a unit target to cast
 // (classic.battle.net/war3/neutral/nagaseawitch.shtml) — endTornado. It is also the base DotA
 // builds its Scroll of Teleportation on (`A1R5`), and for exactly that: a point-aimed channel
 // whose SPELL_ENDCAST is what tells the map the teleport was interrupted.
-const CHANNELED = new Set(["ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf"]);
+// VOLCANO (`ANvc`) is the Firelord's `Animnames = stand,channel`, and Liquipedia's Channel page
+// lists it: the mountain goes with him. A map may make it look otherwise without changing the
+// ability — Test of Balance's "Channeling Spells Cast" has a DUMMY cast the hero's Volcano
+// (Blizzard, Rain of Fire, Stampede) over again and orders the hero to "stop" a tenth of a
+// second later, so the hero walks off and the dummy channels. Fire-and-forget, the stop ended
+// nothing and every cast was two volcanoes on one spot.
+const CHANNELED = new Set(["ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "ANvc", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf"]);
 /** Is `code` a CHANNEL — held for exactly as long as the caster keeps it up? The renderer asks,
  *  so that a channel's clip ends with the channel rather than with the clip's own hold. */
 export function isChanneled(code: string): boolean {
@@ -18195,6 +18201,8 @@ export class SimWorld {
     const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];
     // Channel's channel is its "Follow Through Time" (`Ncl1`, DataA) — 0 for an instant one.
     if (def.code === "ANcl") return Number.isNaN(lvl.data[0]) ? 0 : Math.max(0, lvl.data[0]);
+    // Volcano's `Dur1` is its rocks' STUN; what it stands for is `Nvc2` waves × `Nvc3` apart.
+    if (def.code === "ANvc") return volcanoLength(lvl);
     if (lvl.duration > 0 && !WAVE_FIELDS.has(def.code)) return lvl.duration;
     const { waves, interval } = waveSchedule(lvl);
     return waves * interval;
@@ -21284,13 +21292,19 @@ export class SimWorld {
       // remained, killed, or moved on to another cast — matching WC3. A channel that
       // ENDED normally (channelLeft reached 0) leaves the field to exhaust its own
       // final wave on schedule, so no tick is dropped. Fields from fire-and-forget
-      // spells (Flame Strike, Volcano, Bladestorm) aren't in CHANNELED and run their
+      // spells (Flame Strike, Bladestorm) aren't in CHANNELED and run their
       // full course independently of the caster.
       if (CHANNELED.has(f.code) && !f.unchanneled) {
         const caster = this.units.get(f.casterId);
         const pc = caster?.pendingCast;
         const interrupted = !caster || !pc || pc.code !== f.code || (caster.order !== "cast" && pc.channelLeft > 0);
         if (interrupted) {
+          // A Volcano sinks under its own burst however it ends (once it has begun to erupt), and
+          // what it had not yet spat stays in it; the rocks in the air come down.
+          if (f.rocks) {
+            if (f.endArt && f.done > 0) this.spellEffects.push({ art: f.endArt, x: f.x, y: f.y, targetId: 0, z: 0, life: 0 });
+            this.rockThrows = this.rockThrows.filter((k) => k.impact.casterId !== f.casterId || k.x !== f.x || k.y !== f.y);
+          }
           this.spellFields.splice(i, 1);
           continue;
         }
@@ -22994,7 +23008,12 @@ export class SimWorld {
       case "goldBountyBase": case "goldBountyDice": case "goldBountySides":
       case "lumberBountyBase": case "lumberBountyDice": case "lumberBountySides":
       case "scalingValue": case "selectionScale": case "animationRunSpeed": case "deathTime":
+        return over(key);
+      // A UNIT column carried on every slot (SimWeapon.minRange), so it is written to every slot:
+      // Test of Balance zeroes it on each creep, whose Mortar Teams then fire at whatever is on
+      // top of them, themselves caught in the burst or not.
       case "minimumAttackRange":
+        for (const x of u.weapons) x.minRange = Math.max(0, value);
         return over(key);
       default: return false;
     }
@@ -26088,8 +26107,12 @@ export class SimWorld {
       ?? (p.sourceOwner !== undefined
         ? ({ id: p.sourceId, owner: p.sourceOwner, team: p.sourceTeam ?? p.sourceOwner, neutralPassive: false } as SimUnit)
         : undefined);
+    if (!source) return;
+    // A row with NO rings still strikes the body its shell comes down ON (`ringShare` at a gap of
+    // nothing): a map turns a melee weapon into artillery by its type alone — Test of Balance's
+    // bosses are the Felguard's blow with `weapTp1 = aline`, whose rings are blank — and such a
+    // shot used to burst on nobody, so its Grom Hellscream swung all fight long for no damage.
     const outer = Math.max(a.quarter, a.half, a.full);
-    if (outer <= 0 || !source) return; // an artillery row with no rings — nothing to burst
     // A MISSED shell still bursts. Liquipedia's Miss page splits the consequence by weapon:
     // "Missed single target attacks deal no damage", while "Missed splash attacks deal …
     // reduced damage" — the shell still comes down on the same ground. The miss is the

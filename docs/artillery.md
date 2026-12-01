@@ -72,6 +72,12 @@ The burst was enemies-only before this, which made every siege weapon safe to fi
 
 `tree` in the list is trees: each trunk in the rings takes its ring's share (`shellTrees`).
 
+A row with NO rings strikes the body its shell lands on and nobody else. No stock slot is one, but
+a map turns a melee weapon into artillery by its type alone: Test of Balance's bosses are the
+Felguard's blow (`Farea` blank) with `weapTp1 = aline`. The burst used to return early on them, so
+its Grom Hellscream swung a whole fight for no damage. It is still a shell: walk out from under it
+and it misses.
+
 ## A miss still BURSTS
 
 Liquipedia's *Miss* page splits a miss by weapon: "Missed single target attacks deal no damage",
@@ -175,6 +181,10 @@ So a PLAYER moves the gun away, and Computer+ does the same (plus/index.ts `sieg
 reach is not, and a gun left with only that one walks straight away from it to `SIEGE_BACKOFF`
 past its minimum range and fires from there. Reported: a Demolisher ordered at the building it
 had walked up against stood beside it doing nothing for the rest of the fight.
+
+A script may rewrite it for one unit (`BlzSetUnitRealField(u, UNIT_RF_MINIMUM_ATTACK_RANGE, 0)`):
+Test of Balance does to every creep, and its Mortar Teams then fire at whatever is on top of them,
+caught in their own burst or not.
 
 It applies to RANGED slots only (`deadZone`): the Corrupted Ancient Protector (`ncap`) states
 200 beside a 128-reach melee slot, and read against that slot the row would be a unit that can

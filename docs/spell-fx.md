@@ -306,7 +306,7 @@ in the world has to go with it. There are two shapes, and they need different te
   friend's bar, it never drains it. The art stays with the role either way. Which of
   `DRAB,DRAL,DRAM` and which buff trio it wears follow from the same numbers.
 
-Not channelled, despite looking it: Flame Strike, Volcano, Locust Swarm, Bladestorm (the
+Not channelled, despite looking it: Flame Strike, Locust Swarm, Bladestorm (the
 Blademaster keeps moving), Immolation, Cluster Rockets.
 
 **Immolation is a toggle with two models on one buff row**, and nothing on the ability row at
