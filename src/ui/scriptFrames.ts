@@ -15,6 +15,11 @@
 // TOOLTIP takes it too, and its tooltip frame is drawn only while it is hovered — the engine's
 // behaviour for `BlzFrameSetTooltip`, and the whole of how Test of Balance shows a skill's name
 // over its icon. Mouse enter/leave are raised for a frame a trigger registered them on.
+//
+// A tooltip is drawn OVER everything that is not one. In the tree it is a child of whatever the
+// script parented it to — Test of Balance hangs a skill's tooltip on the skill's own icon — so the
+// next icon of the row, and any panel above the map's, painted over it. It is lifted out of the
+// tree into a layer of its own (`.script-tips`) for as long as it shows.
 
 import type { FrameModel } from "../jass/index";
 import type { DataSource } from "../vfs/types";
@@ -43,6 +48,8 @@ export class ScriptFrameOverlay {
   private builtRevision = -1;
   private textRevision = -1;
   private lastBuild = 0;
+  /** Where a tooltip is drawn while it shows — see the header. */
+  private tipLayer: HTMLElement | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -123,6 +130,7 @@ export class ScriptFrameOverlay {
   private wire(screen: FdfScreen): void {
     const tree = this.tree;
     if (!tree) return;
+    this.tipLayer?.replaceChildren(); // the last build's tooltips are not this one's
     // The 4:3 box holds the frames the game will not let out of it (scriptFrameTree's header).
     const box = screen.frame(tree.clipped);
     if (box) box.style.overflow = "hidden";
@@ -141,7 +149,10 @@ export class ScriptFrameOverlay {
       el.style.pointerEvents = "auto";
       const tips = tree.tooltips.filter((t) => t.owner === l.name).map((t) => screen.frame(t.tip)).filter((x): x is HTMLElement => !!x);
       el.addEventListener("mouseenter", () => {
-        for (const t of tips) t.style.visibility = "visible";
+        for (const t of tips) {
+          this.lift(t);
+          t.style.visibility = "visible";
+        }
         if (l.events.includes(MOUSE_ENTER)) this.onEvent(l.handle, MOUSE_ENTER);
       });
       el.addEventListener("mouseleave", () => {
@@ -158,7 +169,24 @@ export class ScriptFrameOverlay {
     }
   }
 
+  /** Put a tooltip in the layer over everything, where it stood. Once a build: it stays there,
+   *  hidden, until the frames are built again. */
+  private lift(tip: HTMLElement): void {
+    if (!this.tipLayer) {
+      this.tipLayer = document.createElement("div");
+      this.tipLayer.className = "script-tips";
+      document.body.appendChild(this.tipLayer);
+    }
+    if (tip.parentElement === this.tipLayer) return;
+    const at = tip.getBoundingClientRect();
+    tip.style.left = `${at.left}px`;
+    tip.style.top = `${at.top}px`;
+    this.tipLayer.appendChild(tip);
+  }
+
   private teardown(): void {
+    this.tipLayer?.remove();
+    this.tipLayer = null;
     this.screen?.dispose();
     this.screen = null;
     this.tree = null;
