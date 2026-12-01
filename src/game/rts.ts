@@ -3171,6 +3171,8 @@ export class RtsController {
       su.guardFacing = facing;
       su.aggroRange = su.weapon?.acquire ?? def.acquireRange ?? 0;
       su.canSleep = def.canSleep;
+      // …and it is a camp, or part of one, like any other creep (CreepCamps.arrived).
+      this.creepCampView.arrived();
     } else if (su && passive) {
       su.neutralPassive = true;
       // Neutral Victim (13) and Neutral Extra (14) are filed as Neutral Passive but stay their
@@ -4466,7 +4468,7 @@ export class RtsController {
       // into the sim tints through `unitColor` on the way in (mapViewer.spawnUnit); this one is
       // the route every creep on every melee map takes, and it did not.
       unit.instance.setTeamColor?.(this.unitColor(su.owner));
-      this.creepCampView.reset(); // a creep arrived — re-cluster camps lazily
+      this.creepCampView.arrived(); // a creep arrived — the camps take it in lazily
     }
     this.seeded = true;
   }

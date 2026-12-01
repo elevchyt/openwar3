@@ -74,6 +74,27 @@ function StartAgain takes nothing returns nothing
     set again = CreateTimer()
     call TimerStart(again, 0.5, false, function Again)
 endfunction
+
+// A spell built the way DotA builds them: a throwaway trigger with a clock of its own (one
+// periodic time event, one one-shot), destroyed when the spell is over.
+globals
+    trigger spell = null
+    integer spellTicks = 0
+endglobals
+function SpellTick takes nothing returns boolean
+    set spellTicks = spellTicks + 1
+    return false
+endfunction
+function StartSpell takes nothing returns nothing
+    set spell = CreateTrigger()
+    call TriggerRegisterTimerEvent(spell, 0.5, true)
+    call TriggerRegisterTimerEvent(spell, 0.2, false)
+    call TriggerAddCondition(spell, Condition(function SpellTick))
+endfunction
+function EndSpell takes nothing returns nothing
+    call DestroyTrigger(spell)
+    set spell = null
+endfunction
 `;
 
 const interp = buildInterpreter([COMMON_J, BLIZZARD_J, SRC]);
@@ -98,6 +119,23 @@ run(2);
 check("it fired three times — each restart in the handler stuck", g("fired")?.n, 3);
 check("…and inside the handler the spent timer read zero", g("seenInHandler")?.r ?? g("seenInHandler")?.n, 0);
 check("after the last firing it is stopped", interp.rt.data(g("again"))?.running, false);
+
+console.log("\na trigger's own time events end with the trigger");
+{
+  const before = interp.rt.timers.length;
+  interp.callFunction("StartSpell", []);
+  check("two time events are two timers", interp.rt.timers.length, before + 2);
+  run(0.3);
+  check("the one-shot fired…", g("spellTicks")?.n, 1);
+  check("…and is gone: nothing holds its handle, so nothing can ever restart it", interp.rt.timers.length, before + 1);
+  run(1.0);
+  const ticks = g("spellTicks")?.n;
+  check("the periodic one keeps time while the trigger lives", ticks >= 3, true);
+  interp.callFunction("EndSpell", []);
+  check("DestroyTrigger takes the periodic timer with it", interp.rt.timers.length, before);
+  run(2);
+  check("…and nothing ticks afterwards", g("spellTicks")?.n, ticks);
+}
 
 if (failed) {
   console.log(`\n${failed} check(s) FAILED`);

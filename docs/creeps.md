@@ -319,6 +319,20 @@ attacking it" (warcraft3.info 176) plus "often prioritizing Heroes or casting un
 Wowpedia summary) — and that second rung is deliberately NOT given to Storm Bolt, whose own
 source says heroes and nothing else.
 
+## A creep the script makes is a camp too
+
+The camp list (`CreepCamps`, `src/game/minimapView.ts`) is what the minimap's circles AND the
+melee AI's `GetCreepCamp` are read from. It was clustered once, on the first ask, and re-made
+only for a creep the MAP places — so a map whose neutrals are all `CreateUnit` calls had no
+camps for the whole match: DotA spawns its jungle thirty seconds in and again every minute a
+camp stands empty, and its minimap showed no circle anywhere. `RtsController.createScriptUnit`
+now says `arrived()`, and the list is only ever ADDED to (a camp's index is its name — the
+per-viewpoint "watched it fall" memory is keyed on it): a newcomer within `CAMP_LINK` of a camp
+with somebody alive joins it, the rest cluster into new camps, and a new camp on the ground of a
+dead one SUPERSEDES it, which is what a respawn is. Whether a player is SHOWN the circles is
+still the lobby's Visibility (issue #71): they are map-public knowledge and need the map handed
+over, which Default does on any map whose w3i says so — DotA's does.
+
 ## Open, and worth measuring against the real client
 
 - **Where Hardened Skin sits in the damage pipeline.** The data names the two numbers and not

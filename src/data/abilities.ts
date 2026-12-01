@@ -1470,7 +1470,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
         castRange: num(r, `rng${L}`, levelData[L - 2]?.castRange ?? 0),
         area: num(r, `area${L}`, levelData[L - 2]?.area ?? 0),
         castTime: num(r, `cast${L}`, levelData[L - 2]?.castTime ?? 0),
-        data: "abcdefghi".split("").map((c) => num(r, `data${c}${L}`, NaN)),
+        data: "abcdefghi".split("").map((c) => dataCell(r, `data${c}${L}`, L)),
         dataStr: "abcdefghi".split("").map((c) => str(r, `data${c}${L}`) || ""),
         buffs: (str(r, `buffid${L}`) || "").split(",").map((x) => x.trim()).filter(Boolean),
         summon: str(r, `unitid${L}`),
@@ -1930,6 +1930,29 @@ export function iconAt(def: Pick<AbilityDef, "icon" | "icons">, level: number): 
 function str(row: Row, key: string): string {
   const v = row.string(key);
   return v === undefined || v === "-" ? "" : v;
+}
+/**
+ * One Data cell. The table has TWO ways of saying "nothing here", and they are not the same:
+ *
+ *   "-"       the column is not this ability's — 3344 of the stock file's Data cells, every
+ *             unused one. Read as NaN so a handler's own default can speak (`d()` in spells.ts).
+ *   omitted   the cell is simply not in the file, which in an SLK is ZERO. The stock table
+ *             does that for 13 rows; a map that ships its OWN `Units\AbilityData.slk`
+ *             (docs/map-compatibility.md "A map that ships its own tables") does it for every
+ *             value it zeroed, because an optimiser writes no cell for a 0.
+ *
+ * Reading the second as the first is how DotA's Decay — `[A15S] code = AHbz`, DataA 10 and
+ * nothing else — dealt Blizzard's 30 damage a wave under six shards a second: every column the
+ * map had set to nothing came back as the stock spell's number.
+ *
+ * Only for the four levels the SLK has columns for: a fifth level's cells are absent because
+ * the FILE has no such column, and those are the object file's to fill (`applyAbilityMods`).
+ */
+const SLK_LEVELS = 4;
+function dataCell(row: Row, key: string, level: number): number {
+  const v = row.string(key);
+  if (v === undefined || v === "") return level <= SLK_LEVELS ? 0 : NaN;
+  return num(row, key, NaN);
 }
 function num(row: Row, key: string, fallback: number): number {
   const v = row.string(key);

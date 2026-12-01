@@ -606,10 +606,13 @@ export interface SpellFieldInit {
  *  Starfall, Volcano, Flame Strike, Earthquake, Tranquility, Death and Decay, Healing Spray
  *  and Cluster Rockets), which is why they used to run with bare ground and no sound.
  *  `areaArt` and
- *  `targetArt` come first for the custom rows that DO put the model on the ability itself;
- *  FIELD_ART is the last resort for a row that names none anywhere. */
+ *  `targetArt` come first for the custom rows that DO put the model on the ability itself.
+ *  A row that names none anywhere DRAWS none: there used to be a table of "the model this
+ *  code is known to use" behind these, and it put Blizzard's shards over every map spell that
+ *  is built on Blizzard for its targeting circle and has had its effect row taken off on
+ *  purpose (DotA's Decay, `[A15S] code = AHbz` with no `EfctID`). */
 function fieldArt(def: AbilityDef): string {
-  return def.areaArt || def.fxArt || def.targetArt || FIELD_ART[def.code] || "";
+  return def.areaArt || def.fxArt || def.targetArt || "";
 }
 /** …and the loop label: the effect object's, else the ability's own (Stampede and Locust
  *  Swarm carry `Effectsoundlooped` on themselves and have no effect object at all). */
@@ -660,14 +663,6 @@ export interface CastContext {
 
 type Handler = (api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, ctx: CastContext) => void;
 
-/** Curated effect models for spell fields whose art isn't in the ability data.
- *  (Neither ability names one: MPQ HumanAbilityFunc [AHbz] / NeutralAbilityFunc
- *  [ANrf] both have an empty Casterart and no Target/Special art at all.) */
-const FIELD_ART: Record<string, string> = {
-  AHbz: "Abilities\\Spells\\Human\\Blizzard\\BlizzardTarget.mdx",
-  ANrf: "Abilities\\Spells\\Demon\\RainOfFire\\RainOfFireTarget.mdx",
-};
-
 /**
  * Impale's slam. `[AUim]` names ONE art — `Specialart = ImpaleMissTarget.mdl`, the tendril
  * that bursts out of empty ground — and its buff `[BUim]` names the tendril that CATCHES a
@@ -676,7 +671,7 @@ const FIELD_ART: Record<string, string> = {
  *
  *     Abilities\Spells\Undead\Impale\ImpaleCaster.mdx
  *
- * the same shape as FIELD_ART above: art the engine knows and the table does not.
+ * art the engine knows and the table does not.
  */
 const IMPALE_CASTER_ART = "Abilities\\Spells\\Undead\\Impale\\ImpaleCaster.mdx";
 
@@ -917,18 +912,27 @@ function waveField(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number
   const lvl = def.levelData[rank - 1];
   const { waves, interval } = waveSchedule(lvl);
   const dps = d(lvl, 4, 0); // DataE — Rain of Fire burns, Blizzard's is 0
+  const damagePerWave = d(lvl, 1, defaultDamage);
+  const art = fieldArt(def);
+  // A row with no damage, no burn and no art is a field of NOTHING: the map wanted this
+  // ability's targeting circle and its cast, and does the work in its own trigger (DotA's
+  // Decay). The caster still channels its waves out (`waveSchedule` is the channel's length,
+  // and that is the row's own DataA) — but there is no field to register, and registering one
+  // would land ten zero-damage waves on everything in the circle, each a "unit is damaged"
+  // event for the map's own damage triggers to answer.
+  if (damagePerWave <= 0 && dps <= 0 && !art) return;
   api.addSpellField({
     code: def.code,
     x: ctx.x,
     y: ctx.y,
     area: lvl.area || 200,
-    damagePerWave: d(lvl, 1, defaultDamage),
+    damagePerWave,
     waves,
     interval,
     casterId: caster.id,
-    art: fieldArt(def),
+    art,
     loopSound: fieldLoop(def),
-    artPerWave: Math.max(1, d(lvl, 2, 6)), // DataC "Number of Shards": 6/7/10 by rank
+    artPerWave: Math.max(0, d(lvl, 2, 6)), // DataC "Number of Shards": 6/7/10 by rank; 0 draws none
     waveSound: true,
     impactDelay: SHARD_FALL,
     buildingReduction: d(lvl, 3, 0), // DataD

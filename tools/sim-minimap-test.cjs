@@ -504,5 +504,37 @@ console.log("the illusion wash is already resolved on the wire, so the client ne
   check("and the enemy is drawing it, not missing it", foe.hidden(2), false);
 }
 
+console.log("\ncreeps a SCRIPT makes after the start are camps too, and a respawn is a new camp");
+{
+  // A map that places no creeps at all (DotA: every neutral is a CreateUnit, thirty seconds in).
+  const units = [];
+  const world = worldOf(units);
+  const set = new VisionSet(world, noAlliances, () => [], 0, 0, 8192, 8192);
+  set.seat([{ player: 0, team: 0 }]);
+  const vp = set.viewpointFor(0);
+  set.setStartFog("explored");
+  const camps = new CreepCamps(world);
+  check("no creeps, no camps — and the list is built", camps.markers(vp).length, 0);
+
+  const add = (u) => { world.units.set(u.id, u); camps.arrived(); };
+  add(unit({ id: 1, isCreep: true, level: 3, x: 4000, y: 4000, guardX: 4000, guardY: 4000, owner: 12, team: -1 }));
+  add(unit({ id: 2, isCreep: true, level: 4, x: 4200, y: 4000, guardX: 4200, guardY: 4000, owner: 12, team: -1 }));
+  let m = camps.markers(vp);
+  check("the two that arrived are one camp", m.map((c) => c.level), [7]);
+
+  // A reinforcement joins the camp that is standing there.
+  add(unit({ id: 3, isCreep: true, level: 2, x: 4100, y: 4100, guardX: 4100, guardY: 4100, owner: 12, team: -1 }));
+  m = camps.markers(vp);
+  check("a third beside them joins it", m.map((c) => c.level), [9]);
+
+  // The camp is cleared out of sight: the marker stands (nobody watched), and then the map
+  // respawns it — ONE marker, the new camp's, not the stale one underneath it.
+  for (const id of [1, 2, 3]) world.units.delete(id);
+  check("cleared unseen, the marker stands", camps.markers(vp).map((c) => c.level), [9]);
+  add(unit({ id: 4, isCreep: true, level: 5, x: 4000, y: 4000, guardX: 4000, guardY: 4000, owner: 12, team: -1 }));
+  check("respawned: one marker, at the new camp's level", camps.markers(vp).map((c) => c.level), [5]);
+  check("the AI's list has the living camp", camps.all().filter((c) => c.members.some((id) => world.units.has(id))).length, 1);
+}
+
 console.log(failed ? `\nminimap: ${failed} FAILED` : "\nminimap: all checks passed");
 process.exit(failed ? 1 : 0);

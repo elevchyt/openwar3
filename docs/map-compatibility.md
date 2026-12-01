@@ -971,6 +971,21 @@ rather than merging into it, and a ZERO-byte copy is an answer — DotA's empty
 `tools/map-compat.cjs` counts the ids a map's own tables define as the map's, so such a map no
 longer reads as a thousand rows modifying ids "this install has not got".
 
+**An omitted cell in such a table is ZERO.** The stock `AbilityData.slk` writes `-` in a Data
+column that is not the ability's (3344 cells) and almost never leaves one out (13 rows); an
+optimiser writes no cell at all for a 0. The loader used to read both as "not stated" (NaN), and
+a spell handler's `d(lvl, i, default)` then answered with the STOCK spell's number — so DotA's
+Decay (`[A15S] code = AHbz`: DataA 10, nothing else, no `EfctID`) dealt Blizzard's 30 damage a
+wave under six shards a second, and so did the other 37 spells that map builds on Blizzard for
+its targeting circle (Torrent, Crystal Nova, Shrapnel, Smoke Screen…). `dataCell`
+(`src/data/abilities.ts`) keeps the dash as NaN and reads an omitted cell as 0, for the four
+levels the SLK has columns for. Two things go with it in `src/sim/spells.ts`: a wave field
+draws only the art its row names (`fieldArt` — the "model this code is known to use" table is
+gone, since the stock rows name theirs through `EfctID1 = XHbz`), and a field with no damage,
+no burn and no art is not registered at all, so it lands no zero-damage waves for the map's own
+damage triggers to answer. What is LEFT is the row's own: Decay still channels its ten waves
+out, exactly as Upheaval — the same row shape, and a real ten-second channel — does.
+
 ### Channel, and the spells a map's triggers carry out
 
 `ANcl` (Channel) is the ability a custom map builds a SCRIPTED spell on: the game casts it — aim,

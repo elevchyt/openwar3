@@ -19387,7 +19387,16 @@ export class MapViewerScene {
       }
       const t = state === FogState.Visible ? MapViewerScene.FOG_LIT_TINT : MapViewerScene.FOG_EXPLORED_TINT;
       const base = this.widgetBase(inst);
-      const r = base[0] * t[0], g = base[1] * t[1], bl = base[2] * t[2], a = base[3];
+      // The target is rounded to FLOAT32, because that is what it will be compared against:
+      // an instance's `vertexColor` is a Float32Array, and a remembered prop's tint
+      // (`FoggedObject` 64/255) has no exact float32. Compared as a double, a widget that had
+      // ARRIVED never read as arrived — so the "already wearing this" test below failed for
+      // every fogged widget on every pass, and `fadeWidgets` never took one off its list: by
+      // minute 13 of a DotA match 1,313 trees and props were being handed a colour, and so
+      // dirtied for the next batch upload, on every frame, and the list only ever grew with
+      // the ground the player had seen. That is "it gets slower the longer you play" on any
+      // map with fog.
+      const r = Math.fround(base[0] * t[0]), g = Math.fround(base[1] * t[1]), bl = Math.fround(base[2] * t[2]), a = base[3];
       // Already wearing exactly this? Then leave it alone.
       //
       // A widget's fog state almost never changes from one pass to the next, and this pass

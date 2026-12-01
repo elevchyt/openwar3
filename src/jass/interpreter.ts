@@ -1745,6 +1745,7 @@ export class Interpreter {
     // first minimum). A timer re-armed still inside this step goes back in; one whose timeout
     // is 0 fires once a step and no more (`spent`), or it would fire for ever.
     const spent = new Set<TimerObj>();
+    let ownedSpent = false;
     let guard = 0;
     while (due.length && guard++ < 100_000) {
       let at = 0;
@@ -1772,6 +1773,21 @@ export class Interpreter {
       }
       this.expireTimer(t);
       if (t.running && t.remaining <= 0 && !spent.has(t)) due.push(t);
+      else if (!t.running && t.ownerTrig !== undefined) ownedSpent = true;
+    }
+    // A trigger's own ONE-SHOT time event has fired and can never fire again: no script holds
+    // its timer, so nothing can restart it (TimerObj.ownerTrig). Left in the list it is walked
+    // by every step for the rest of the match — and a map that arms a one-shot on a throwaway
+    // trigger per spell cast leaves thousands.
+    if (ownedSpent) {
+      const timers = this.rt.timers;
+      let kept = 0;
+      for (let i = 0; i < timers.length; i++) {
+        const t = timers[i];
+        if (t.ownerTrig !== undefined && !t.running) this.rt.handles.free(t.handleId);
+        else timers[kept++] = t;
+      }
+      timers.length = kept;
     }
     this.pumpThreads(); // waits come due AFTER the clock moved (so a 0s wait costs one tick)
     // Floating text ages on GAME time too (7.19), so tags freeze with a paused game and

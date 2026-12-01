@@ -192,6 +192,14 @@ export function minimapIcons(
  *  belong to one camp. */
 const CAMP_LINK = 600;
 
+/** One creep as the clustering sees it: its id, its guard post and its level. */
+interface Creep {
+  id: number;
+  gx: number;
+  gy: number;
+  level: number;
+}
+
 interface Camp {
   x: number;
   y: number;
@@ -202,6 +210,10 @@ interface Camp {
    *  WATCHED the camp fall; a dead creep is out of `world.units` and can no longer say
    *  where it was. */
   posts: Array<{ x: number; y: number }>;
+  /** A camp whose creeps are all dead and whose ground has since been taken by a NEW camp
+   *  (`CreepCamps.adopt`): the new one speaks for the spot. Kept in the list — a camp's INDEX
+   *  is its name (`witnessed`) — and never marked. */
+  superseded?: boolean;
 }
 
 /**
@@ -212,27 +224,105 @@ interface Camp {
  * The level is fixed map data: computed once from the placed creeps and never recomputed, so the
  * colour does not drift as the camp is whittled down.
  *
- * A class rather than a function because the clustering is cached — guard posts do not move.
+ * A class rather than a function because the clustering is cached — guard posts do not move —
+ * and only ever ADDED to, for the creeps a map's script makes after the start (`arrived`).
  */
 export class CreepCamps {
   private camps: Camp[] | null = null;
+  /** Creeps have arrived since the list was last brought up to date (`arrived`). */
+  private stale = false;
+  /** Every creep id a camp has ever counted, alive or dead — what makes a newcomer one. */
+  private readonly counted = new Set<number>();
 
   constructor(private readonly world: MinimapWorld) {}
 
   /** Drop the cache, so the next ask re-clusters. For a fresh match. */
   reset(): void {
     this.camps = null;
+    this.stale = false;
+    this.counted.clear();
   }
 
-  /** Cluster the seeded creeps into camps: union-find over the "same camp" relation. */
-  private build(): Camp[] {
-    const creeps: Array<{ id: number; gx: number; gy: number; level: number }> = [];
+  /**
+   * A creep came into the world — placed by the map as it loads, or made by its SCRIPT at any
+   * point after (`RtsController.createScriptUnit`). The next ask takes it in.
+   *
+   * The second half is the one that was missing. A map may place no creeps at all and have
+   * its triggers make every one of them: DotA's neutral camps are `CreateUnit` calls thirty
+   * seconds in, and again every minute a camp stands empty. The list was clustered once, on
+   * the first frame, out of nothing — so that map had no camps for the whole match, on the
+   * minimap or anywhere else that asks (`all`).
+   */
+  arrived(): void {
+    this.stale = true;
+  }
+
+  /** The list, brought up to date: clustered from scratch the first time, and after that only
+   *  ADDED to (`adopt`) — a camp's index is its name, so nothing already in it may move. */
+  private sync(): Camp[] {
+    if (!this.camps) {
+      this.camps = this.cluster(this.newcomers());
+      this.stale = false;
+    } else if (this.stale) {
+      this.stale = false;
+      this.adopt(this.camps, this.newcomers());
+    }
+    return this.camps;
+  }
+
+  /** The living creeps no camp has counted yet — and from here on, counted. */
+  private newcomers(): Creep[] {
+    const creeps: Creep[] = [];
     // `u.level`, not the render `Entry`'s. The two agree by construction — both are copied from
     // `def.level` at seed time — and only this one survives on a machine that drew nothing.
     for (const u of this.world.units.values()) {
-      if (!u.isCreep) continue;
+      if (!u.isCreep || this.counted.has(u.id)) continue;
+      this.counted.add(u.id);
       creeps.push({ id: u.id, gx: u.guardX, gy: u.guardY, level: u.level });
     }
+    return creeps;
+  }
+
+  /**
+   * Take creeps that arrived after the list was built.
+   *
+   * One that stands within `CAMP_LINK` of a camp that still has somebody alive JOINS it — a
+   * script reinforcing a camp is reinforcing that camp. The rest are clustered among
+   * themselves into NEW camps at the end of the list, and a new camp standing on the ground of
+   * one whose creeps are all dead SUPERSEDES it: that is a respawn, and without the flag the
+   * old entry would go on being marked ("stale and honest", see `markers`) underneath the new
+   * one for every viewpoint that never watched it fall.
+   */
+  private adopt(camps: Camp[], creeps: Creep[]): void {
+    if (!creeps.length) return;
+    const link2 = CAMP_LINK * CAMP_LINK;
+    const near = (ax: number, ay: number, bx: number, by: number): boolean => (ax - bx) * (ax - bx) + (ay - by) * (ay - by) <= link2;
+    const loose: Creep[] = [];
+    for (const c of creeps) {
+      const home = camps.find((camp) => !camp.superseded && camp.posts.some((p) => near(p.x, p.y, c.gx, c.gy)) && camp.members.some((id) => this.world.units.has(id)));
+      if (!home) {
+        loose.push(c);
+        continue;
+      }
+      // The centre is the mean of the posts, as `cluster` makes it.
+      const n = home.posts.length;
+      home.x = (home.x * n + c.gx) / (n + 1);
+      home.y = (home.y * n + c.gy) / (n + 1);
+      home.level += c.level;
+      home.members.push(c.id);
+      home.posts.push({ x: c.gx, y: c.gy });
+    }
+    for (const fresh of this.cluster(loose)) {
+      for (const old of camps) {
+        if (old.superseded || !near(old.x, old.y, fresh.x, fresh.y)) continue;
+        if (!old.members.some((id) => this.world.units.has(id))) old.superseded = true;
+      }
+      camps.push(fresh);
+    }
+  }
+
+  /** Cluster creeps into camps: union-find over the "same camp" relation. */
+  private cluster(creeps: Creep[]): Camp[] {
     const parent = creeps.map((_, i) => i);
     const find = (i: number): number => {
       while (parent[i] !== i) {
@@ -280,8 +370,7 @@ export class CreepCamps {
    * creep is and the clustering itself never changes.
    */
   all(): ReadonlyArray<{ x: number; y: number; level: number; members: number[] }> {
-    this.camps ??= this.build();
-    return this.camps;
+    return this.sync();
   }
 
   /**
@@ -325,12 +414,13 @@ export class CreepCamps {
    */
   markers(vp: Viewpoint): Array<{ x: number; y: number; level: number }> {
     if (!vp.knowsWholeMap) return [];
-    this.camps ??= this.build();
+    const camps = this.sync();
     let known = this.witnessed.get(vp);
     const out: Array<{ x: number; y: number; level: number }> = [];
-    for (let i = 0; i < this.camps.length; i++) {
+    for (let i = 0; i < camps.length; i++) {
       if (known?.has(i)) continue; // watched it fall: gone for good
-      const camp = this.camps[i];
+      const camp = camps[i];
+      if (camp.superseded) continue; // a new camp stands here and speaks for the spot
       const alive = camp.members.filter((id) => this.world.units.has(id));
       if (alive.length === 0) {
         // Cleared — but only OUR eyes on the spot make that our news. Note the marker is still

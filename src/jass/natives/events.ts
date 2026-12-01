@@ -56,8 +56,10 @@ export function registerEventNatives(rt: Runtime): void {
   def(rt, "DestroyTrigger", (c, a) => {
     if (a[0].k === "handle") {
       c.rt.handles.free(a[0].h);
-      // Drop its registrations so the dispatcher stops scanning a dead trigger.
+      // Drop its registrations so the dispatcher stops scanning a dead trigger…
       c.rt.dropTriggerRegs(a[0].h);
+      // …and the timers its own time events were running on, which nothing else can reach.
+      c.rt.dropOwnedTimers(a[0].h);
     }
     return JNULL;
   });
@@ -218,6 +220,7 @@ export function registerEventNatives(rt: Runtime): void {
     if (!t) return jHandle(0, "event");
     const tm = makeTimer(c.rt, asNum(a[1]), a[2].k === "bool" && a[2].b, null);
     tm.running = true;
+    tm.ownerTrig = t.handleId; // the trigger's own clock — see Runtime.dropOwnedTimers
     c.rt.addTriggerReg({ kind: "timerExpire", trigId: t.handleId, params: [jHandle(tm.handleId, "timer")] });
     return jHandle(0, "event");
   });

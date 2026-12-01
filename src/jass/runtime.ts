@@ -416,6 +416,11 @@ export interface TimerObj {
   running: boolean;
   elapsedTotal: number; // seconds since TimerStart (for TimerGetElapsed)
   handlerFn: string | null; // the `code` passed to TimerStart, run on expiry
+  /** The trigger this timer BELONGS to — set on the timer `TriggerRegisterTimerEvent` makes for
+   *  itself, and on no other. Such a timer has no handle a script ever holds, so nothing but
+   *  its trigger can end it: it goes when the trigger is destroyed, and a one-shot goes the
+   *  moment it has fired (`Runtime.dropOwnedTimers`, `Interpreter.advanceTime`). */
+  ownerTrig?: number;
 }
 
 /** One event→trigger registration (TriggerRegister*Event). `kind` is our internal
@@ -1901,6 +1906,31 @@ export class Runtime {
     if (kept === regs.length) return;
     regs.length = kept;
     this.regVersion++;
+  }
+
+  /**
+   * End the timers a trigger made for itself (`TimerObj.ownerTrig`) — the other half of
+   * `DestroyTrigger`.
+   *
+   * `TriggerRegisterTimerEvent` is how a map gives a trigger a clock of its own, and a map that
+   * builds its spells out of throwaway triggers does it constantly: DotA makes one trigger per
+   * Tombstone zombie, per Decay'd hero, per projectile, each with a periodic time event, and
+   * destroys the trigger when the spell is over. The registration went with the trigger; the
+   * TIMER did not — nothing held its handle, so nothing could ever stop it, and it went on
+   * running, re-arming and looking up its (now empty) registrations every period for the rest
+   * of the match. The list only grew, and every sim step walks all of it.
+   */
+  dropOwnedTimers(trigId: number): void {
+    const timers = this.timers;
+    let kept = 0;
+    for (let i = 0; i < timers.length; i++) {
+      const t = timers[i];
+      if (t.ownerTrig === trigId) {
+        t.running = false; // the pump may be holding it in this step's `due` list
+        this.handles.free(t.handleId);
+      } else timers[kept++] = t;
+    }
+    timers.length = kept;
   }
 
   /** The buckets were built from a list that has since been REPLACED wholesale (a loaded save

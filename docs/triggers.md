@@ -2343,3 +2343,15 @@ so had never been seated at all.
 `tools/jass-line-endings-test.cjs` parses the same program written three ways, checks the token
 counts match, and asserts that every map in `Maps\Download` still parses to at least one
 function — which is the assertion that would have caught this.
+
+## A trigger's own time events end with the trigger
+
+`TriggerRegisterTimerEvent` makes a timer nobody holds a handle to — the trigger's own clock. A
+map that builds its spells out of throwaway triggers arms one per cast: DotA makes a trigger per
+Tombstone zombie (a 0.5 s periodic event), per Decay'd hero (an 18–27 s one-shot), per
+projectile, and destroys the trigger when the spell is over (`DX7`, sixty seconds after it is
+disabled). `DestroyTrigger` dropped the REGISTRATIONS and left the timers: each went on running
+and re-arming for the rest of the match, and every sim step walks the whole list
+(`Interpreter.advanceTime`). `TimerObj.ownerTrig` names the trigger such a timer belongs to;
+`Runtime.dropOwnedTimers` ends them with it, and a one-shot is retired the moment it has fired,
+since nothing can ever restart it. `tools/jass-timer-expiry-test.cjs` pins both.

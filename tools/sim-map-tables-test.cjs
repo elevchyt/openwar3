@@ -65,6 +65,23 @@ console.log("the source");
   check("taking the map off puts the install back", text(tables.rawBytes("Units\\UnitData.slk")), "install units");
 }
 
+console.log("\nan omitted Data cell is ZERO, a dash is not this ability's column");
+{
+  // One custom spell on Blizzard, the way an optimised map writes it: DataA1 set, DataB1 a
+  // dash, DataC1 simply not in the file (an SLK writes no cell for a 0).
+  const slk = [
+    "ID;PWXL;N;E", "B;X6;Y2;D0",
+    'C;X1;Y1;K"alias"', 'C;X2;K"code"', 'C;X3;K"levels"', 'C;X4;K"DataA1"', 'C;X5;K"DataB1"', 'C;X6;K"DataC1"',
+    'C;X1;Y2;K"A15S"', 'C;X2;K"AHbz"', "C;X3;K1", "C;X4;K10", 'C;X5;K"-"',
+    "E",
+  ].join("\r\n");
+  const reg = loadAbilityRegistry(memory("map", { "Units\\AbilityData.slk": slk }));
+  const lvl = reg.get("A15S")?.levelData[0];
+  check("the cell that is there reads its number", lvl?.data[0], 10);
+  check("a dash stays 'not stated', so a handler's default can speak", Number.isNaN(lvl?.data[1]), true);
+  check("an omitted cell is 0 — not the stock spell's number", lvl?.data[2], 0);
+}
+
 console.log("\nan optimised map (DotA v6.77b AI)");
 const DOTA = join(REPO, "Warcraft III", "Maps", "Download", "DotA v6.77b AI 1.1.7 Fun 2.7c.w3x");
 const EXTRACT = join(REPO, "Warcraft III", "ExtractedData", "merged");
