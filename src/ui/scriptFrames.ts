@@ -147,16 +147,20 @@ export class ScriptFrameOverlay {
       const el = screen.frame(l.name);
       if (!el) continue;
       el.style.pointerEvents = "auto";
-      const tips = tree.tooltips.filter((t) => t.owner === l.name).map((t) => screen.frame(t.tip)).filter((x): x is HTMLElement => !!x);
+      const tips = tree.tooltips.filter((t) => t.owner === l.name).flatMap((t) => {
+        const el = screen.frame(t.tip);
+        return el ? [{ el, grow: t.grow }] : [];
+      });
       el.addEventListener("mouseenter", () => {
         for (const t of tips) {
-          this.lift(t);
-          t.style.visibility = "visible";
+          this.lift(t.el);
+          this.fit(screen, t.el, t.grow);
+          t.el.style.visibility = "visible";
         }
         if (l.events.includes(MOUSE_ENTER)) this.onEvent(l.handle, MOUSE_ENTER);
       });
       el.addEventListener("mouseleave", () => {
-        for (const t of tips) t.style.visibility = "hidden";
+        for (const t of tips) t.el.style.visibility = "hidden";
         if (l.events.includes(MOUSE_LEAVE)) this.onEvent(l.handle, MOUSE_LEAVE);
       });
       if (l.button || l.events.includes(CONTROL_CLICK)) {
@@ -181,7 +185,37 @@ export class ScriptFrameOverlay {
     const at = tip.getBoundingClientRect();
     tip.style.left = `${at.left}px`;
     tip.style.top = `${at.top}px`;
+    tip.dataset.top = String(at.top);
+    tip.dataset.height = String(at.height);
     this.tipLayer.appendChild(tip);
+  }
+
+  /** Make a tooltip as tall as what it says. The script sizes its box by counting letters, so a
+   *  long name wraps, and the line that wrapped hung out under the border. Measured at every
+   *  hover, since the text changes between them, and never smaller than the script's own box. */
+  private fit(screen: FdfScreen, tip: HTMLElement, grow: "down" | "up" | "middle"): void {
+    const top = Number(tip.dataset.top);
+    const base = Number(tip.dataset.height);
+    tip.style.top = `${top}px`;
+    let first = Infinity;
+    let last = -Infinity;
+    for (const span of tip.querySelectorAll("span")) {
+      if (!span.textContent?.trim()) continue;
+      // A box the file sized clips what overflows it (ui/fdf/render.ts paintText), so it grows too.
+      const box = span.parentElement!;
+      if (box !== tip && span.offsetHeight > box.offsetHeight + 1) box.style.height = `${span.offsetHeight}px`;
+      const r = span.getBoundingClientRect();
+      first = Math.min(first, r.top);
+      last = Math.max(last, r.bottom);
+    }
+    if (last < first) return;
+    // The air under the last line is the air over the first.
+    const at = tip.getBoundingClientRect().top;
+    const height = Math.max(base, Math.ceil(last - at + Math.max(0, first - at)));
+    if (height !== tip.offsetHeight && !screen.resizeBackdrop(tip, height)) tip.style.height = `${height}px`;
+    const extra = height - base;
+    const y = grow === "up" ? top - extra : grow === "middle" ? top - extra / 2 : top;
+    tip.style.top = `${Math.max(0, Math.min(y, window.innerHeight - height))}px`;
   }
 
   private teardown(): void {

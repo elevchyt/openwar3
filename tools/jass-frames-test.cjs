@@ -182,7 +182,7 @@ check("the template's inner anchors follow the per-instance rename, offsets scal
   prop(titleNode, 'SetPoint')[0], ['TOPLEFT', tipName, 'TOPLEFT', 0.005 * 0.85, -0.005 * 0.85]);
 check('…and its font too', prop(titleNode, 'FrameFont')[0][1], 0.014 * 0.85);
 check("the title's text is handed over as a literal override", tree.texts[titleNode.name], 'Wind Walk Lvl 1');
-check('the tooltip is known as a tooltip of the hover frame', tree.tooltips, [{ owner: tree.names.get(g('hover').h), tip: tipName }]);
+check('the tooltip is known as a tooltip of the hover frame', tree.tooltips, [{ owner: tree.names.get(g('hover').h), tip: tipName, grow: 'middle' }]);
 check('the hover frame and the button are listened on; the button takes clicks',
   tree.listen.map((l) => [l.name, l.button, l.events]).sort(),
   [[tree.names.get(g('button').h), true, [1]], [tree.names.get(g('hover').h), false, []]].sort());

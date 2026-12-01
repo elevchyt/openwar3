@@ -174,6 +174,10 @@ export interface FdfScreen {
   frame(name: string): HTMLElement | null;
   /** Replace a TEXT frame's contents (WC3 markup allowed). */
   setText(name: string, text: string): void;
+  /** Make a BACKDROP `height` px tall and draw its border again at that size — its art is
+   *  composed to its box, so a stretched one would stretch the border with it. False for an
+   *  element that is not a backdrop of this build. */
+  resizeBackdrop(el: HTMLElement, height: number): boolean;
   /** Grey a control out — buttons take their FDF ControlDisabledBackdrop. */
   setEnabled(name: string, on: boolean): void;
   /**
@@ -247,6 +251,7 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
 
   const shortcuts = new Map<string, () => void>(); // key (lowercase) → handler
   const elements = new Map<string, HTMLElement>(); // frame name → its DOM node
+  const backdrops = new WeakMap<HTMLElement, (height: number) => void>();
   const controls = new Map<string, EditBoxControl | PopupControl | ListControl>();
   let disposers: Array<() => void> = [];
 
@@ -301,7 +306,7 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
       sprites: opts.sprites ?? {},
       hidden: new Set(opts.hidden ?? []),
       dropdownButtons: new Set(opts.dropdownButtons ?? []),
-      scrollAt, shortcuts, elements, controls, disposers,
+      scrollAt, shortcuts, elements, controls, disposers, backdrops,
     });
     opts.onBuild?.(screen);
     // A rebuild in the middle of a panel fade (see `animate`) carries the fade's current alpha
@@ -351,6 +356,13 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
       if (!el) return;
       const span = el.querySelector("span");
       if (span) span.innerHTML = wc3ToHtml(text);
+    },
+    resizeBackdrop(el, height): boolean {
+      const repaint = backdrops.get(el);
+      if (!repaint) return false;
+      el.style.height = `${height}px`;
+      repaint(height);
+      return true;
     },
     setEnabled(name, on): void {
       const el = elements.get(name);
@@ -449,6 +461,8 @@ interface RenderCtx {
   elements: Map<string, HTMLElement>;
   controls: Map<string, FdfControl>;
   disposers: Array<() => void>;
+  /** Each BACKDROP → draw it again at another height (FdfScreen.resizeBackdrop). */
+  backdrops: WeakMap<HTMLElement, (height: number) => void>;
 }
 
 const BUTTON_TYPES = new Set(["GLUETEXTBUTTON", "GLUEBUTTON", "TEXTBUTTON", "BUTTON", "GLUECHECKBOX"]);
@@ -480,6 +494,10 @@ function renderFrame(
   const isButton = !kind && BUTTON_TYPES.has(f.type);
   if (f.type === "BACKDROP") {
     paintBackdrop(el, f, px, ctx);
+    ctx.backdrops.set(el, (height) => {
+      el.querySelector(":scope > canvas")?.remove();
+      paintBackdrop(el, f, { width: px.width, height }, ctx);
+    });
   } else if (f.type === "TEXTURE") {
     paintTexture(el, f, ctx);
   } else if (f.type === "TEXT" || f.type === "STRING") {

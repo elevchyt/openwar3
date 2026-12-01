@@ -50,8 +50,9 @@ export interface ScriptFrameTree {
   /** FDF name → the literal text the script set. Handed to the renderer as text OVERRIDES, so a
    *  string that happens to match a GlobalStrings key is not translated into another one. */
   texts: Record<string, string>;
-  /** (owner, tooltip) FDF names: the tooltip is drawn only while its owner is hovered. */
-  tooltips: Array<{ owner: string; tip: string }>;
+  /** (owner, tooltip) FDF names: the tooltip is drawn only while its owner is hovered. `grow` is
+   *  which way it makes room for a line more — away from the edge it is anchored by. */
+  tooltips: Array<{ owner: string; tip: string; grow: "down" | "up" | "middle" }>;
   /** Frames the drawing must listen on: a button (clickable) or one a trigger watches. */
   listen: Array<{ name: string; handle: number; events: number[]; button: boolean }>;
   /** FDF name → CSS opacity, for the frames a script faded (BlzFrameSetAlpha). */
@@ -174,7 +175,12 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): Script
     }
     if (f.alpha < 255) out.alpha[node.name] = Math.max(0, f.alpha) / 255;
     if (!f.enabled) out.disabled.push(node.name);
-    if (f.tooltip && out.names.has(f.tooltip)) out.tooltips.push({ owner: node.name, tip: out.names.get(f.tooltip)! });
+    if (f.tooltip && out.names.has(f.tooltip)) {
+      const pts = frames.get(f.tooltip)?.points.map((p) => p.point) ?? [];
+      // FRAMEPOINT_*: 0–2 the top edge, 3–5 the middle, 6–8 the bottom.
+      const grow = pts.some((p) => p <= 2) || !pts.length ? "down" : pts.some((p) => p >= 6) ? "up" : "middle";
+      out.tooltips.push({ owner: node.name, tip: out.names.get(f.tooltip)!, grow });
+    }
     const events = model.events.get(f.handleId);
     const button = /BUTTON$/.test(node.type);
     if (button || events?.size || f.tooltip) out.listen.push({ name: node.name, handle: f.handleId, events: [...(events ?? [])], button });
