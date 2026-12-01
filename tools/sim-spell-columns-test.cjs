@@ -344,6 +344,63 @@ console.log("\nPulverize (Awar): DataB inside DataC = 250, half of it out to Dat
   check("…and neither did a Gargoyle overhead", lost(flyer), 0);
 }
 
+console.log("\nMana Shield (ANms): it goes out when the mana does");
+{
+  const shielded = (u) => u.buffs.some((b) => b.kind === "manaShield");
+  const raise = (mana) => {
+    const w = world();
+    const witch = caster(w, "Nngs", C, C, 1);
+    witch.manaRegen = witch.baseManaRegen = 0;
+    const hp = (witch.baseMaxHp = witch.maxHp = witch.hp = 10000);
+    check("the press is accepted", w.issueCast(witch.id, "ANms", 0, 0, 0), true);
+    run(w, 2);
+    check("…and the shield is up", shielded(witch), true);
+    witch.mana = mana;
+    witch.hp = hp;
+    const foe = dummy(w, "hfoo", C + 100, C);
+    return { w, witch, foe, hp };
+  };
+  {
+    const { w, witch, foe, hp } = raise(1000);
+    w.landDamage(witch, 100, foe.id, false);
+    check("a blow the pool covers leaves it up, and the hit points alone", [shielded(witch), witch.hp, witch.mana < 1000], [true, hp, true]);
+    w.landDamage(witch, 5000, foe.id, false);
+    check("the blow that empties the pool takes it down, the rest on the hit points", [shielded(witch), witch.mana, witch.hp < hp], [false, 0, true]);
+    const left = witch.hp;
+    w.landDamage(witch, 100, foe.id, false);
+    check("…and the next blow is taken whole", Math.round(left - witch.hp), 100);
+  }
+  {
+    const { w, witch } = raise(0); // Mana Burn, a drain, a spell that cost the last of it
+    w.tick(DT);
+    check("a pool emptied by anything else takes it down too", shielded(witch), false);
+  }
+}
+
+console.log("\nA friendly aura is on its own wearer, with the icon its Status row shows");
+{
+  const { AURA_BUFFS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
+  const missing = [];
+  let asked = 0;
+  for (const def of ABILITIES.all()) {
+    if (!AURA_BUFFS[def.code] || !def.targetFlags.includes("friend") || !def.targetFlags.includes("self")) continue;
+    asked++;
+    const w = world();
+    // A Paladin is melee; Trueshot is for a ranged wearer, so its own Priestess of the Moon.
+    const hero = caster(w, def.code === "AEar" ? "Emoo" : "Hpal", C, C, 0);
+    hero.weapons = weaponsFromDef(UNITS.get(hero.typeId));
+    hero.abilities.push({ id: def.id, code: def.code, level: 1, cooldownLeft: 0, autocastOn: false });
+    run(w, 1);
+    const worn = hero.buffs.find((b) => b.buffId === def.levelData[0].buffs[0]);
+    if (!worn || !ABILITIES.buff(worn.buffId)?.icon) missing.push(`${def.id} (${def.name})`);
+  }
+  check(`all ${asked} of them, hero, creep and item rows alike`, missing, []);
+  // `[BOac]` holds Command Aura's icon and `[Boac]` its words: one row, whichever way it is asked.
+  const row = ABILITIES.buff("BOac");
+  check("Command Aura's two half-rows are one", [row.name, /BTNGnollCommandAura/i.test(row.icon), /attack damage/.test(row.tip)], ["Command Aura", true, true]);
+  check("…and so are Spell Shield's ([Bnss] / [BNss])", [ABILITIES.buff("BNss").name, /BTNSpellShieldAmulet/i.test(ABILITIES.buff("BNss").icon)], ["Spell Shield", true]);
+}
+
 if (failed) {
   console.log(`\n${failed} check(s) FAILED`);
   process.exit(1);

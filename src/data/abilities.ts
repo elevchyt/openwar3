@@ -1578,8 +1578,13 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   const buffs = new Map<string, BuffDef>();
   for (const id of new Set([...Object.keys(func.map), ...Object.keys(strs.map)])) {
     if (id[0] !== "B" && !referenced.has(id)) continue;
-    const f = func.getRow(id) as Row | undefined;
-    const s = strs.getRow(id) as Row | undefined;
+    if (buffs.has(id.toLowerCase())) continue; // the same row, in the other file's spelling
+    // ONE row in two files that need not agree on its case: Command Aura's is `[BOac]` in
+    // NeutralAbilityFunc.txt (the icon) and `[Boac]` in the strings (the words). Read by exact
+    // name those were two half-rows under one lower-cased key, and the nameless-icon one won —
+    // so the aura was on its hero and on nobody's Status row.
+    const f = (func.getRow(id) ?? func.getRow(funcKey(func, id) ?? "")) as Row | undefined;
+    const s = (strs.getRow(id) ?? strs.getRow(funcKey(strs, id) ?? "")) as Row | undefined;
     if (!f && !s) continue;
     buffs.set(id.toLowerCase(), {
       id,

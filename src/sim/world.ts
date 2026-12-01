@@ -15956,6 +15956,10 @@ export class SimWorld {
       // A Cannibalize meal is the channel's, not the clock's: moved, re-ordered, stunned or
       // done, and the heal stops with it (see CHANNELED). Same test tickDrains makes.
       if (b.group === CANNIBALIZE_GROUP && !this.channelling(u, "Acan")) b.timeLeft = 0;
+      // A Mana Shield has nothing to soak with once the pool is empty, whatever emptied it — a
+      // Mana Burn, a drain, a spell of its own (a blow it soaks drops it there and then:
+      // absorbWithManaShield). Asked before this step's regeneration, which would hide the zero.
+      if (b.kind === "manaShield" && u.mana <= 0) b.timeLeft = 0;
       if (b.timeLeft <= 0) expired = true;
     }
     // A fresh array only when something actually ran out. An aura re-applies itself every step
@@ -28535,14 +28539,21 @@ export class SimWorld {
 
   /** Mana Shield (Naga Sea Witch, ANms): redirect incoming damage into the unit's
    *  mana. `value` = mana consumed per hp absorbed; the shield covers as much as the
-   *  mana pool allows, then any overflow damage falls through to hp. */
+   *  mana pool allows, then any overflow damage falls through to hp — and a shield that
+   *  has drunk the pool dry goes out on that blow, button and sphere with it (tickBuffs
+   *  catches a pool emptied any other way). */
   private absorbWithManaShield(u: SimUnit, amount: number): number {
     if (amount <= 0 || u.mana <= 0) return amount;
     const buff = u.buffs.find((b) => b.kind === "manaShield");
     if (!buff) return amount;
     const perHp = buff.value > 0 ? buff.value : 1;
-    const absorbable = Math.min(amount, u.mana / perHp);
-    u.mana -= absorbable * perHp;
+    const absorbable = u.mana / perHp;
+    if (amount < absorbable) {
+      u.mana -= amount * perHp;
+      return 0;
+    }
+    u.mana = 0; // exactly: a division's remainder would be a shield standing on 1e-16 mana
+    u.buffs = u.buffs.filter((b) => b.kind !== "manaShield");
     return amount - absorbable;
   }
 
