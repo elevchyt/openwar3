@@ -3460,10 +3460,16 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     revealPlace(api, caster.owner, caster.team, ctx.x, ctx.y, lvl.area || 900, dur(lvl, caster) || 8);
   },
 
-  // Mana Shield (Naga) — absorb incoming damage into mana (dataA mana per hp).
+  // Mana Shield (Naga Sea Witch `ANms`, the creeps' `ACmf`) — a TOGGLE that soaks damage with
+  // mana until it is pressed again (`CanDeactivateManaShield=1`) or the mana is gone. DataA is
+  // damage per point of mana and DataB the share of a blow (SimWorld.absorbWithManaShield).
   ANms: (api, caster, def, rank) => {
+    if (caster.buffs.some((b) => b.kind === "manaShield")) {
+      caster.buffs = caster.buffs.filter((b) => b.kind !== "manaShield");
+      return;
+    }
     const lvl = def.levelData[rank - 1];
-    api.applyBuff(caster, { kind: "manaShield", group: "manashield", timeLeft: 3600, sourceId: caster.id, value: d(lvl, 0, 1) || 1, ...fx(def) });
+    api.applyBuff(caster, { kind: "manaShield", group: "manashield", timeLeft: Infinity, sourceId: caster.id, value: d(lvl, 0, 1) || 1, value2: d(lvl, 1, 1), ...fx(def) });
   },
 
   // Blink (Warden / Demon Hunter's Illidan) — teleport toward the target point,

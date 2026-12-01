@@ -663,7 +663,7 @@ export type BuffKind =
   | "silence" // cannot cast spells (Silence, Soul Burn) — can still move & attack
   | "hex" // Hex / Polymorph: the holder is a CRITTER — no attack, no spells, and it walks at
   //       exactly HEX_MOVE_SPEED. The body it wears is `SimUnit.hexForm`; see hexUnit.
-  | "manaShield" // absorb incoming damage into mana instead of hp; value = mana spent per hp
+  | "manaShield" // absorb incoming damage into mana instead of hp; value = damage absorbed per mana, value2 = the share of a blow it takes
   | "root" // value = move-slow fraction (every net pins to 1.0). Ensnare and Web can still
   //        attack; Entangling Roots (group "roots") DISARMS as well — see SimUnit.disarmed
   | "vuln" // value = fraction of EXTRA damage the holder takes (Berserk +50%)
@@ -3819,7 +3819,10 @@ function altFormOf(lvl: AbilityLevel | undefined): string {
 //     pipeline the ON press played his "Spell" clip and dropped whatever he was doing, and
 //     its mana was charged TWICE (once at the commit, once in the toggle). See castCost for
 //     the other half: switching it OFF is free.
-const IMMEDIATE = new Set(["AHds", "ACds", "AOwk", "Amil", "Amic", "AEim"]);
+//   - MANA SHIELD. `[ANms]` is the same shape — `Orderon=manashieldon` / `Orderoff=manashieldoff`,
+//     `Cast1` = 0, no `Animnames` — and MiscGame `CanDeactivateManaShield=1` is the game saying
+//     the second press takes it down ("Deactivate Mana Shield", its Untip).
+const IMMEDIATE = new Set(["AHds", "ACds", "AOwk", "Amil", "Amic", "AEim", "ANms"]);
 // The two PERMANENT immolations: the Infernal's `ANpi`, and `Apig` "Permanent Immolation
 // (Graphic)" — the same Eim1..Eim3 columns (AbilityMetaData lists `AEim,ACim,ANpi,Apmf,Apig`
 // for all three), alight from birth, costing nothing. DotA's Red Dragon Hide is an `Apig`.
@@ -3878,9 +3881,14 @@ export const CARRIED_ONTO_SHEET: readonly string[] = ["Ashm"];
  * off it — priced off `Cost1` alone, the OFF button showed "25" and went deep blue at 24 mana
  * for a press that was going to cost nothing.
  */
-export function castCostOf(u: { immolation: string }, def: AbilityDef, lvl: AbilityLevel): number {
-  if (def.code === "AEim" && u.immolation) return 0;
-  return lvl.cost;
+export function castCostOf(u: ToggleState, def: AbilityDef, lvl: AbilityLevel): number {
+  return switchesOff(u, def.code) ? 0 : lvl.cost;
+}
+/** What a toggle's state is read off, on a SimUnit and a renderer's copy of one alike. */
+type ToggleState = { immolation: string; buffs: ReadonlyArray<{ kind: BuffKind }> };
+/** Would pressing `code` now switch a running toggle OFF — Immolation's or Mana Shield's free half? */
+export function switchesOff(u: ToggleState, code: string): boolean {
+  return (code === "AEim" && !!u.immolation) || (code === "ANms" && u.buffs.some((b) => b.kind === "manaShield"));
 }
 /**
  * Casts with NO WIND-UP AT ALL: pressing the button IS the cast, the way it is for the
@@ -17819,8 +17827,9 @@ export class SimWorld {
   private castImmediate(u: SimUnit, ab: SimAbility, def: AbilityDef, lvl: AbilityLevel, targetId = 0): boolean {
     const cost = this.castCost(u, def, lvl);
     if (ab.cooldownLeft > 0 || u.mana < cost) return false;
+    const off = switchesOff(u, def.code); // asked before the effect flips it
     u.mana -= cost;
-    ab.cooldownLeft = lvl.cooldown;
+    if (!off) ab.cooldownLeft = lvl.cooldown; // the OFF half is no cast (castCostOf)
     // A stand-in PendingCast purely to describe the cast to noteSpell/resolveCast —
     // it is never stored on the unit, so nothing can interrupt or resume it.
     const t = targetId ? this.units.get(targetId) : undefined;
@@ -17847,7 +17856,7 @@ export class SimWorld {
     // Casting reveals, the same as for a wound-up spell — but putting Immolation OUT is the
     // free half of a toggle (`Unorder=unimmolation`, castCostOf), not a spell, and a Demon
     // Hunter melded under a Cloak of Shadows who douses his flames stays hidden.
-    if (!(def.code === "AEim" && u.immolation)) this.breakInvisibility(u);
+    if (!off) this.breakInvisibility(u);
     this.castFires.push({ casterId: u.id, code: def.code, abilityId: ab.id }); // sound only — no castStarts, so no clip to hold
     this.noteSpell(u, pc, "effect");
     this.resolveCast(u, def, pc);
@@ -28389,7 +28398,7 @@ export class SimWorld {
     // Mana Shield, or a shielded Naga would soak the killing blow into her mana.
     const godBlow = amount > 0 && this.godPlayers.size > 0 && this.godProtected(this.units.get(attackerId));
     if (godBlow) amount = Math.max(amount, target.hp);
-    // Mana Shield (Naga): absorb incoming damage into mana at `value` mana per hp.
+    // Mana Shield (Naga): absorb incoming damage into mana, `value` damage a point.
     else amount = this.absorbWithManaShield(target, amount);
     if (amount <= 0) return 0;
     if (recordHit) this.hits.push({ attackerId, targetId: target.id, weaponSound, x: target.x, y: target.y });
@@ -28561,7 +28570,10 @@ export class SimWorld {
   }
 
   /** Mana Shield (Naga Sea Witch, ANms): redirect incoming damage into the unit's
-   *  mana. `value` = mana consumed per hp absorbed; the shield covers as much as the
+   *  mana. `value` = damage absorbed per point of mana (`Nms1` — "absorbs <ANms,DataA1> damage
+   *  per point of mana", 2/3/4; the World Editor calls the column "Mana per Hit Point" and has it
+   *  backwards: RoC's Ubertip spells the same 1/1.5/2 out), `value2` the share of the blow it
+   *  takes (`Nms2` "Damage Absorbed (%)", 1). The shield covers as much as the
    *  mana pool allows, then any overflow damage falls through to hp — and a shield that
    *  has drunk the pool dry goes out on that blow, button and sphere with it (tickBuffs
    *  catches a pool emptied any other way). */
@@ -28569,11 +28581,12 @@ export class SimWorld {
     if (amount <= 0 || u.mana <= 0) return amount;
     const buff = u.buffs.find((b) => b.kind === "manaShield");
     if (!buff) return amount;
-    const perHp = buff.value > 0 ? buff.value : 1;
-    const absorbable = u.mana / perHp;
-    if (amount < absorbable) {
-      u.mana -= amount * perHp;
-      return 0;
+    const perMana = buff.value > 0 ? buff.value : 1;
+    const taken = amount * (buff.value2 > 0 ? buff.value2 : 1); // 0 = a save from before it was kept
+    const absorbable = u.mana * perMana;
+    if (taken < absorbable) {
+      u.mana -= taken / perMana;
+      return amount - taken;
     }
     u.mana = 0; // exactly: a division's remainder would be a shield standing on 1e-16 mana
     u.buffs = u.buffs.filter((b) => b.kind !== "manaShield");

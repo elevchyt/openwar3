@@ -426,6 +426,40 @@ console.log("\nMana Shield (ANms): it goes out when the mana does");
   }
 }
 
+console.log("\nMana Shield (ANms): DataA damage per point of mana, and a second press takes it down");
+{
+  const shielded = (u) => u.buffs.some((b) => b.kind === "manaShield");
+  for (const rank of [1, 2, 3]) {
+    const w = world();
+    const witch = caster(w, "Nngs", C, C, rank);
+    witch.manaRegen = witch.baseManaRegen = 0;
+    const row = lvl("ANms", rank);
+    check(`rank ${rank}: the row absorbs ${rank + 1} a point, the whole of a blow`, [row.data[0], row.data[1]], [rank + 1, 1]);
+    w.issueCast(witch.id, "ANms", 0, 0, 0);
+    const mana = witch.mana, hp = witch.hp;
+    const foe = dummy(w, "hfoo", C + 100, C);
+    w.landDamage(witch, 120, foe.id, false);
+    check("…so 120 damage costs 120 / DataA mana and no life", [Math.round((mana - witch.mana) * 100) / 100, witch.hp], [120 / row.data[0], hp]);
+  }
+  {
+    const w = world();
+    const witch = caster(w, "Nngs", C, C, 1);
+    witch.manaRegen = witch.baseManaRegen = 0;
+    check("the press costs Cost1 = 25 and starts the cooldown", [w.issueCast(witch.id, "ANms", 0, 0, 0), witch.mana, shielded(witch)], [true, 1975, true]);
+    check("a second press waits for it, as any button does", [w.issueCast(witch.id, "ANms", 0, 0, 0), shielded(witch)], [false, true]);
+    run(w, 11);
+    const mana = witch.mana;
+    const ab = witch.abilities.find((x) => x.code === "ANms");
+    check("…then takes it down, free and with no cooldown of its own", [w.issueCast(witch.id, "ANms", 0, 0, 0), shielded(witch), Math.round(witch.mana - mana), ab.cooldownLeft], [true, false, 0, 0]);
+    check("…and a third puts it back", [w.issueCast(witch.id, "ANms", 0, 0, 0), shielded(witch)], [true, true]);
+    const witchPoor = caster(w, "Nngs", C, C + 300, 1);
+    w.issueCast(witchPoor.id, "ANms", 0, 0, 0);
+    run(w, 11);
+    witchPoor.mana = 5;
+    check("switching off asks no mana", [w.issueCast(witchPoor.id, "ANms", 0, 0, 0), shielded(witchPoor)], [true, false]);
+  }
+}
+
 console.log("\nA friendly aura is on its own wearer, with the icon its Status row shows");
 {
   const { AURA_BUFFS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));

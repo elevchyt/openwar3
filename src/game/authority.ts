@@ -1,4 +1,4 @@
-import { isOffField, type SimWorld, type SimUnit, type BuildJob, type QueuedOrder } from "../sim/world";
+import { isOffField, switchesOff, type SimWorld, type SimUnit, type BuildJob, type QueuedOrder } from "../sim/world";
 import type { UnitRegistry } from "../data/units";
 import type { AbilityRegistry } from "../data/abilities";
 import { isHarvestCode } from "../data/races";
@@ -816,6 +816,9 @@ export class Authority {
       // "…on"/"…off" are the autocast toggles (Heal's "autocastoff"/"autocaston").
       if (def.orderOn === order || def.orderOff === order) {
         const want = def.orderOn === order;
+        // Mana Shield's pair is its SHIELD's, not an autocast's: each order names the state it
+        // leaves the unit in, as a form toggle's do above.
+        if (ab.code === "ANms") return switchesOff(u, ab.code) === want ? true : this.sim.issueCast(unitId, ab.id, targetId, x, y);
         if (ab.autocastOn !== want) this.sim.toggleAutocast(unitId, ab.code);
         return true;
       }
