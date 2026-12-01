@@ -98,5 +98,36 @@ check("…and the Abomination does not infect itself", plague(abom), []);
   check("a flying NON-hero still bestows it", plague(foe).length, 1);
 }
 
+// A HIDDEN and a LOCUST body are in no area, an aura included (SimUnit.hidden / locust): DotA's
+// invisible "Self Caster" dummies wore the rings of every aura that passed them.
+{
+  for (const u of [...world.units.values()]) world.units.delete(u.id);
+  unit({ team: 0, x: 0, y: 0, abilities: [{ id: "Aap1", code: "Aapl", level: 1 }] });
+  const dummy = unit({ team: 1, x: 100, y: 0, locust: true });
+  const gone = unit({ team: 1, x: 100, y: 0, hidden: true });
+  world.applyAuras();
+  check("a LOCUST unit takes no aura", plague(dummy), []);
+  check("…nor does a HIDDEN one", plague(gone), []);
+}
+
+// An aura kept to its OWN wearer bestows nothing, so the switches above do not touch it: Smoke of
+// Deceit is an invisibility with a self-only speed aura inside (`A20O`: `Aasl`, +0.15). The SIGN of
+// that row is its direction — the Tornado's own writes -0.6.
+{
+  const { AURA_BUFFS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
+  const at = (move) => AURA_BUFFS.Aasl({ data: [move, 0] }).map((b) => [b.kind, b.value]);
+  check("the Tornado's -0.6 slows", at(-0.6), [["slow", 0.6]]);
+  check("a map's +0.15 hastes", at(0.15), [["haste", 0.15]]);
+  for (const u of [...world.units.values()]) world.units.delete(u.id);
+  const was = world.abilities;
+  world.abilities = { get: () => ({ targetFlags: ["self"], levelData: [{ area: 0, duration: 0, heroDuration: 0, data: [0.15, 0] }] }) };
+  const own = unit({ x: 0, y: 0, invisible: true, abilities: [{ id: "A20O", code: "Aasl", level: 1 }] });
+  const beside = unit({ x: 50, y: 0 });
+  world.applyAuras();
+  check("an invisible unit keeps its own self-only aura", own.buffs.map((b) => [b.kind, b.value]), [["haste", 0.15]]);
+  check("…and hands it to nobody", beside.buffs, []);
+  world.abilities = was;
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);
 process.exit(failed ? 1 : 0);

@@ -95,3 +95,9 @@ And a row whose `Art` is EMPTY is not "missing art": the game draws no button fo
 Attack's `[Afrb]`), and so do we.
 
 `tools/derived-art-test.cjs` checks all of it against the real install.
+
+## Textures 1.30 moved
+
+`Textures\Clouds8x8.blp` and some sixty more `Textures\` files of the MPQ era are not in 1.30.4's
+store under that name, but their bytes are, under another (`ReplaceableTextures\Weather\…`). A map's
+imported models still name the old paths, so `movedTexture` (src/vfs/derivedArt.ts) serves them.

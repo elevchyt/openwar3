@@ -45,6 +45,11 @@ import { decodeGameText } from "./gameText";
 //     more of the wall the console is built from, so they are made from the stone the older
 //     console's own first tile has (`wallFromConsole`).
 //
+// One is for a NEWER build than the art's: the textures 1.30's move to CASC dropped (`movedTexture`)
+// and an imported model still names. Every one of them is a file the install has under another path,
+// byte for byte, so nothing is computed — sixteen of Test of Balance's models and DotA's
+// `SmokeOfDeceit.mdx` ask for `Textures\Clouds8x8.blp`, and drew solid grey squares without it.
+//
 // What this layer does NOT do is the last resort. An icon that can be neither found nor derived
 // is drawn as a flat fuchsia square (`MISSING_ICON_URL`) — but that is a fact about DRAWING
 // (render/mapViewer.ts `blpIcon`), not about the install, so `exists()` here stays truthful for
@@ -106,6 +111,34 @@ const ICON_ALIAS: Readonly<Record<string, string>> = {
 
 type Source = { kind: "passive" | "same" | "track4" | "teamcolor" | "teamglow" | "wall"; from: string; n?: number };
 
+/**
+ * A texture 1.29.2 has at `Textures\…` and 1.30.4 does not, as the path 1.30.4 keeps the SAME
+ * bytes at. Measured, not guessed: every `.blp`/`.tga` of a 1.29.2 install absent from 1.30.4's
+ * store was matched against the whole store by hash, and these are the `Textures\` ones it found
+ * (the rest is `SharedModels\`, the editor's own, and one file that is nowhere).
+ */
+function movedTexture(whole: string): string | null {
+  const m = /^Textures\\([^\\]+)\.blp$/i.exec(whole);
+  if (!m) return null;
+  const name = m[1];
+  const one = MOVED_TEXTURES[name.toLowerCase()];
+  if (one) return one;
+  const swatch = /^Team(Color|Glow)(\d\d)$/i.exec(name);
+  if (swatch) return `${TEAM}${swatch[1]}\\Team${swatch[1]}${swatch[2]}.blp`;
+  const water = /^Water(\d\d)-0$/i.exec(name);
+  return water ? `ReplaceableTextures\\Water\\Water${water[1]}.blp` : null;
+}
+const MOVED_TEXTURES: Record<string, string> = {
+  clouds8x8: "ReplaceableTextures\\Weather\\Clouds8x8.blp",
+  barrenstree: "ReplaceableTextures\\BarrensTree\\BarrensTree.blp",
+  cliff0: "ReplaceableTextures\\Cliff\\Cliff0.blp",
+  cliff1: "ReplaceableTextures\\Cliff\\Cliff1.blp",
+  heromountainking: "ReplaceableTextures\\HeroMountainKing\\HeroMountainKing.blp",
+  glaivethrower: "Textures\\Ballista.blp",
+  siegeengine: "Textures\\Steamtank.blp",
+  grad1a: "Textures\\grad1.blp",
+};
+
 /** The source a missing icon can be derived from, or null. Keyed on the file NAME, since the
  *  data sometimes files a PASBTN under CommandButtons (and the rule is the name's). */
 function sourceOf(path: string): Source | null {
@@ -117,6 +150,8 @@ function sourceOf(path: string): Source | null {
       ? { kind: "teamcolor", from: `${TEAM}Color\\TeamColor00.blp`, n: Number(team[2]) }
       : { kind: "teamglow", from: `${TEAM}Glow\\TeamGlow00.blp`, n: Number(team[2]) };
   }
+  const moved = movedTexture(whole);
+  if (moved) return { kind: "same", from: moved };
   // The skin table names these with no extension (`UI\Console\Human\HumanUITile05`).
   const wall = /^(.*UITile0)([56])(\.blp)?$/i.exec(whole);
   if (wall) return { kind: "wall", from: `${wall[1]}1.blp`, n: Number(wall[2]) };

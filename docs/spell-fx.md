@@ -326,3 +326,11 @@ ImmolationDamage.mdl` with `Specialattach = head` is the flare stamped on each u
 * [`wc3-data-formats.md`](./wc3-data-formats.md) — where every table lives
 * [`illusions.md`](./illusions.md) — a whole spell whose rules are about what it SHOWS
 * `src/data/lightning.ts`, `src/render/lightningOverlay.ts`, `src/sim/spells.ts`
+
+## A script's effect is heard through its model
+
+`AddSpecialEffect…` plays no sound of its own: what is heard is the model's `SND…` event objects as
+its clips run over them (`MapViewerScene.soundSpecialFx`, on the effect's own clock). DotA's completed
+recipe is `DestroyEffect(AddSpecialEffectTarget("…\AIem\AIemTarget.mdl", hero, "origin"))`, and the
+tome chime is that model's `SNDXAITM` on its first frame. A map that wants the art silent imports a
+copy with the event removed (DotA ships two `…_NoSound.mdx`).

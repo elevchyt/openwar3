@@ -60,6 +60,7 @@ export const SUITES = {
     "sim-item-regen-test.cjs",
     "sim-item-test.cjs",
     "sim-item-cooldown-test.cjs",
+    "sim-item-cast-test.cjs",
     { file: "sim-item-attack-test.cjs", data: true },
     { file: "sim-game-cache-test.cjs", data: true },
     "sim-shop-test.cjs",

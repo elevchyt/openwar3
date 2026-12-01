@@ -121,6 +121,10 @@ if (!fs.existsSync(join(REPO, "Warcraft III", ".build.info"))) {
     }
     check("an install that has the pair keeps its own", Buffer.compare(Buffer.from(vfs.rawBytes(`${CB}BTNIncinerateOn.blp`)), Buffer.from(base.rawBytes(`${CB}BTNIncinerateOn.blp`))), 0);
   }
+  // A texture 1.30's store dropped, kept under another path byte for byte (movedTexture).
+  for (const [old, now] of [["Clouds8x8", "Weather\\Clouds8x8"], ["Water07-0", "Water\\Water07"], ["TeamColor01", "TeamColor\\TeamColor01"], ["Cliff1", "Cliff\\Cliff1"]]) {
+    check(`Textures\\${old}.blp is ReplaceableTextures\\${now}.blp`, Buffer.compare(Buffer.from(vfs.rawBytes(`Textures\\${old}.blp`) ?? []), Buffer.from(base.rawBytes(`ReplaceableTextures\\${now}.blp`))), 0);
+  }
   check("a PASBTN with no BTN to come from is not invented", vfs.exists(`${PB}PASBTNNoSuchThing.blp`), false);
 
   if (failed) {

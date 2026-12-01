@@ -267,6 +267,9 @@ interface ModelSounds {
    *  looping sound (the builder's hammer, `AREP`) gets both its period and its phase without
    *  the renderer having to watch the instance's frame. See unitAnims.eventCycle. */
   eventTimes: Map<string, number[]>;
+  /** EVERY SND event's clip, whatever its letter, by the same code — what a model says as its
+   *  clips run when nothing else in the game speaks for it (playModelClipEvents). */
+  clipByCode: Map<string, Clip>;
   /** The model's first `Birth` clip, as a model-global [start, end] — null when it has none.
    *  What playModelBirthSound pairs the events against. */
   birth: [number, number] | null;
@@ -817,6 +820,16 @@ export class SoundBoard {
     return played;
   }
 
+  /** …and EVERY event in the window, whatever its letter: a script's effect, whose model is the
+   *  only voice it has (MapViewerScene.soundSpecialFx). */
+  playModelClipEvents(modelArt: string, from: number, to: number, at?: SoundPos): void {
+    if (!modelArt) return;
+    const ms = this.resolveModelSounds(modelArt);
+    for (const [code, clip] of ms.clipByCode) {
+      if (ms.eventTimes.get(code)?.some((t) => t >= from && t <= to)) this.playPool(clip, "spell", at);
+    }
+  }
+
   /** Play every S (spell) event a model parks in one of its own clips — what the engine does
    *  as that clip runs (see ModelSounds.spellByCode). Today the caller is a missile BURSTING:
    *  its Death clip is played where it lands (mapViewer.impactProjectile), whether or not
@@ -947,7 +960,7 @@ export class SoundBoard {
     const key = modelArt.toLowerCase();
     const cached = this.modelSounds.get(key);
     if (cached) return cached;
-    const out: ModelSounds = { attack: [], launch: [], impact: [], ability: [], death: [], abilityByCode: new Map(), spellByCode: new Map(), eventTimes: new Map(), birth: null, standWindow: null, deathWindow: null };
+    const out: ModelSounds = { attack: [], launch: [], impact: [], ability: [], death: [], abilityByCode: new Map(), spellByCode: new Map(), eventTimes: new Map(), clipByCode: new Map(), birth: null, standWindow: null, deathWindow: null };
     this.modelSounds.set(key, out); // memoize up-front so a missing/broken model isn't re-parsed
     const bytes = this.vfs.rawBytes(modelArt);
     if (!bytes) return out;
@@ -971,8 +984,6 @@ export class SoundBoard {
       // "SNDXACYD ", and with the space kept the code missed its AnimLookups row and the
       // Cyclone's birth and death sounds were silent.
       const id = evt.name.substring(4).trim();
-      const cat = id[0]; // K = attack, M = missile, D = death, A = ability, S = spell
-      if (cat !== "K" && cat !== "M" && cat !== "A" && cat !== "D" && cat !== "S") continue;
       const label = this.animLabel(id);
       if (!label) continue;
       const clip = this.resolve("anim", label); // AnimSounds row → clip (vol/pitch/3D/dist)
@@ -980,6 +991,9 @@ export class SoundBoard {
       const code = id.toUpperCase();
       const times = out.eventTimes.get(code) ?? out.eventTimes.set(code, []).get(code)!;
       for (const t of evt.tracks) times.push(t); // one track per clip the event is parked in
+      out.clipByCode.set(code, clip);
+      const cat = id[0]; // K = attack, M = missile, D = death, A = ability, S = spell
+      if (cat !== "K" && cat !== "M" && cat !== "A" && cat !== "D" && cat !== "S") continue;
       // An S event is played ONLY by the clip it is parked in (playModelSpellEventsIn), and
       // joins none of the lists below: those are answered by other paths (a weapon's hit, a
       // cast), each of which already has its own sound, and an S event added to them would be

@@ -540,6 +540,10 @@ export const FROST_TINT = [0.7, 0.82, 1.25] as const;
 // (PENDING_GHOST_TINT), so a caught unit reads clearly as "this will be hit".
 const AOE_TARGET_TINT = [0.25, 1.0, 0.25] as const;
 
+/** A row whose `Rng1` is the table's "anywhere on the map" — 99999 on every one that says it
+ *  (Units\AbilityData.slk: the Town Portal, Mass Teleport, Far Sight, Blink, the reveals). */
+const reachesAnywhere = (def: AbilityDef | undefined): boolean => (def?.levelData[0]?.castRange ?? 0) >= 99999;
+
 // With a mixed group selected, several units can refuse the same click for different
 // reasons, and WC3 shows ONE line. Least to most specific: a unit that doesn't have the
 // spell at all tells the player nothing; "not enough mana" tells them plenty. The
@@ -5111,7 +5115,10 @@ export class RtsController {
    *  and building-birth scaling layers on top). WC3 uses scaleX uniformly. */
   setUnitScale(simId: number, scale: number): void {
     const e = this.byId.get(simId);
-    if (e) e.baseScale = scale > 0 ? scale : 1;
+    // ZERO is a size, and means none of it is drawn: DotA puts a truesight dummy inside each of its
+    // towers and shrinks it away with SetUnitScale(u, 0, 0, 0) — read as "unset" it stood there as
+    // a full-grown seal. Drawn at a thousandth rather than at 0, which has no inverse matrix.
+    if (e) e.baseScale = scale > 0 ? scale : scale === 0 ? 0.001 : 1;
     else if (this.sim.units.has(simId)) this.pendingLookFor(simId).scale = scale; // body still loading
   }
 
@@ -7172,7 +7179,7 @@ export class RtsController {
       this.hoveredItem = item.id;
       return;
     }
-    this.hovered = this.pickAt(cssX, cssY);
+    this.hovered = this.pickAt(cssX, cssY, this.aimPrefers()); // …and the body an armed click would take
     if (this.hovered === null && g) {
       // Mirror selectAt's priority: a ground item (tight radius) wins over a mine
       // (broad radius) so an item near a mine gets its own hover ring, not the mine's.
@@ -7609,7 +7616,7 @@ export class RtsController {
     // Merchant is that nobody controls it. What must be controllable is the unit picked.
     if (this.orderMode === "selectuser") {
       const shopId = this.armedShopUser?.shopId;
-      const picked = this.pickAt(cssX, cssY);
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers());
       if (shopId === undefined) {
         this.orderMode = null;
         this.armedShopUser = null;
@@ -7638,7 +7645,7 @@ export class RtsController {
         this.orderMode = null;
         return true;
       }
-      const picked = this.pickAt(cssX, cssY);
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers());
       const p = picked === null ? undefined : this.sim.units.get(picked);
       const host = this.sim.units.get(hostId);
       if (host && this.sim.isTransport(host)) {
@@ -7694,7 +7701,7 @@ export class RtsController {
           this.flashRing(it.x, it.y, ITEM_RING_RADIUS, FLASH_YELLOW, true);
           return true;
         }
-        let picked = this.pickAt(cssX, cssY);
+        let picked = this.pickAt(cssX, cssY, this.aimPrefers());
         // A MASS TELEPORT dropped on the GROUND — in the yard of a town hall, between the
         // buildings of a base — means the friendly body nearest that spot, as the same click
         // on the minimap does (teleportDestNear). Every other unit spell still wants the unit.
@@ -7743,17 +7750,14 @@ export class RtsController {
       // `ground,structure` — and asking only "does it mention tree" refused all of those on
       // open ground with "Must target a tree."
       if (aimsAtTree(this.abilityDefByCode(cast.code)?.targetFlags)) {
-        const g = this.groundHitAt(cssX, cssY);
-        const tp = g ? (this.treePickPoint() ?? g) : null;
-        const tree = tp ? this.sim.nearestTree(tp[0], tp[1], 140) : null;
+        const tree = this.treeAimAt(cssX, cssY);
         if (!tree) return this.refuseOrder("Targettree"); // "Must target a tree."
         const err = this.castRefusal(cast.code, 0, tree.x, tree.y);
         if (err !== null) return this.refuseOrder(err);
         this.orderMode = null;
         this.armedCast = null;
         if (this.castFromSelection(cast.code, 0, tree.x, tree.y, queued)) {
-          this.flashTarget(tree.x, tree.y, 76);
-          this.treePulses.push({ x: tree.x, y: tree.y });
+          this.flashTree(tree);
         }
         return true;
       }
@@ -7784,8 +7788,21 @@ export class RtsController {
         this.armedItem = null;
         return true;
       }
+      // An item aimed at a TREE is the spell aimed at one (above): the same trunk off the click,
+      // the same line for a click on none, the same ring and pulse. DotA's Ancient Tango is the
+      // stock `Aeat` sold as an item.
+      if (aimsAtTree(this.abilities.get(aimedItem.abilityId ?? "")?.targetFlags)) {
+        const err = this.sim.itemReadyError(id, aimedItem.slot);
+        if (err !== null) return this.refuseOrder(err);
+        const tree = this.treeAimAt(cssX, cssY);
+        if (!tree) return this.refuseOrder("Targettree"); // "Must target a tree."
+        this.orderMode = null;
+        this.armedItem = null;
+        if (this.execute(this.localPlayer, { c: "useitem", unitId: id, slot: aimedItem.slot, targetId: 0, x: tree.x, y: tree.y })) this.flashTree(tree);
+        return true;
+      }
       const point = aimedItem.mode === "usepoint";
-      const picked = point ? null : this.pickAt(cssX, cssY);
+      const picked = point ? null : this.pickAt(cssX, cssY, this.aimPrefers());
       const err = point
         ? this.sim.itemReadyError(id, aimedItem.slot)
         : this.sim.itemUseError(id, aimedItem.slot, picked ?? 0, true); // out of reach walks (SimWorld.useItem)
@@ -7826,7 +7843,7 @@ export class RtsController {
     // Only when NOBODY took it. A mixed selection that got the order away — the Footmen in it
     // can walk — is an order given, and the tower that couldn't is not worth a line.
     if (mode === "attack") {
-      const picked = this.pickAt(cssX, cssY);
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers());
       const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
       // The ACTIVE unit is a target like any other member of the group (issue #178): the rest of
       // the selection force-attacks it and it alone sits the order out (`id !== picked` below).
@@ -7873,7 +7890,7 @@ export class RtsController {
       // "move": the carried item goes to whatever was clicked — a SHOP buys it back (WC3 sells
       // by exactly this gesture: right-click the item, then click the Goblin Merchant / Arcane
       // Vault / Marketplace), an allied hero is handed it, and bare ground gets it dropped.
-      const picked = this.pickAt(cssX, cssY);
+      const picked = this.pickAt(cssX, cssY, (other) => other !== id);
       const to = picked !== null ? this.sim.units.get(picked) : undefined;
       // An UNDROPPABLE item goes nowhere by this gesture — not to a shop, not to another hero,
       // not onto the grass (docs/items.md) — and the sim refuses all three; this is the line
@@ -7926,7 +7943,7 @@ export class RtsController {
       return true;
     }
     if (mode === "repair") {
-      this.repairAt(this.pickAt(cssX, cssY), queued);
+      this.repairAt(this.pickAt(cssX, cssY, this.aimPrefers()), queued);
       return true;
     }
     if (mode === "harvest") {
@@ -7948,7 +7965,7 @@ export class RtsController {
       // gives — green for our own, yellow for anyone else's (the colours the ring already
       // uses), sized to the footprint for a building and to the constant unit ring
       // otherwise, and lifted to a flyer's altitude so it hugs the model.
-      const picked = this.pickAt(cssX, cssY);
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers());
       const target = picked !== null ? this.sim.units.get(picked) : undefined;
       if (target && picked !== null) {
         const e = this.byId.get(picked);
@@ -8047,7 +8064,7 @@ export class RtsController {
     if (teleport) return teleport;
     // …and a REVEAL is the other: it looks at a place, and the places worth looking at are the
     // ones the player cannot see (REVEAL_CODES).
-    const reveal = this.minimapReveal(wx, wy, queued);
+    const reveal = this.minimapPoint(wx, wy, queued);
     if (reveal) return reveal;
     // A spell, an item, a repair, a GATHER or a shop's purchaser pick is aimed at a thing in
     // the WORLD, never at the minimap — swallow the click and leave it armed (right-click,
@@ -8139,13 +8156,16 @@ export class RtsController {
     return null;
   }
 
-  /** A REVEAL aimed on the minimap (REVEAL_CODES: Far Sight, the Crystal Ball and the Arcane
-   *  Tower's Reveal, the Flare Gun) — or null when what is armed is none of them. The spell is
-   *  a point order already, so the minimap's point is simply its point; a refusal keeps it
-   *  armed and says why, exactly as the same click in the world does. */
-  private minimapReveal(wx: number, wy: number, queued: boolean): "ordered" | "ignored" | null {
+  /** A spell or an item that reaches ANY POINT on the map, aimed on the minimap — or null when
+   *  what is armed is not one. A REVEAL (REVEAL_CODES: Far Sight, the Crystal Ball and the Arcane
+   *  Tower's Reveal, the Flare Gun) is the stock game's, and it is a property of the row rather
+   *  than of those codes: `Rng1` 99999 is how the table says "anywhere on the map", and a custom
+   *  map's teleport says it on whatever base it was built on (DotA's Scroll of Teleportation is a
+   *  Tornado, `A1R5`). It is a point order already, so the minimap's point is simply its point; a
+   *  refusal keeps it armed and says why, exactly as the same click in the world does. */
+  private minimapPoint(wx: number, wy: number, queued: boolean): "ordered" | "ignored" | null {
     const cast = this.orderMode === "cast" ? this.armedCast : null;
-    if (cast && !cast.shopId && REVEAL_CODES.has(cast.code)) {
+    if (cast && !cast.shopId && cast.target === "point" && (REVEAL_CODES.has(cast.code) || reachesAnywhere(this.abilityDefByCode(cast.code)))) {
       const err = this.castRefusal(cast.code, 0, wx, wy) ?? (this.sim.inPlayableArea(wx, wy) ? null : "Outofbounds");
       if (err !== null) {
         this.refuseOrder(err);
@@ -8157,7 +8177,8 @@ export class RtsController {
       return "ordered";
     }
     const item = this.orderMode === "item" ? this.armedItem : null;
-    if (item?.mode === "usepoint" && REVEAL_CODES.has(this.abilities.get(item.abilityId ?? "")?.code ?? "")) {
+    const itemDef = this.abilities.get(item?.abilityId ?? "");
+    if (item?.mode === "usepoint" && itemDef && (REVEAL_CODES.has(itemDef.code) || reachesAnywhere(itemDef))) {
       const id = this.primary;
       if (id === null || !this.controls(id)) {
         this.orderMode = null;
@@ -11051,7 +11072,9 @@ export class RtsController {
       }
       return;
     }
-    const picked = this.pickAt(cssX, cssY) ?? this.mineCoverAt(cssX, cssY);
+    // A smart order has nothing to say to the one unit it is given to, so that unit does not stand
+    // in front of what it overlaps (pickAt).
+    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id)) ?? this.mineCoverAt(cssX, cssY);
     // A PLANTED BUILDING with no rally point to set has almost nothing a right-click can mean,
     // and the one thing it does mean is an attack — for the buildings the data gave a weapon
     // you are allowed to aim (UnitWeapons `showUI`: every tower, the Orc Burrow, the Ancient
@@ -11542,6 +11565,19 @@ export class RtsController {
     return false;
   }
 
+  /** The tree a click aimed AT one names: the raised tree plane, then the nearest trunk. */
+  private treeAimAt(cssX: number, cssY: number): { x: number; y: number } | null {
+    const g = this.groundHitAt(cssX, cssY);
+    const tp = g ? (this.treePickPoint() ?? g) : null;
+    return tp ? this.sim.nearestTree(tp[0], tp[1], 140) : null;
+  }
+
+  /** "That tree": the ring round the trunk and the trunk's own yellow pulse, as a harvest click. */
+  private flashTree(tree: { x: number; y: number }): void {
+    this.flashTarget(tree.x, tree.y, 76);
+    this.treePulses.push({ x: tree.x, y: tree.y });
+  }
+
   /** Feedback for a rally point: a tree/mine rally flashes the same yellow ring
    *  (and, for a tree, the yellow colorize pulse) as sending a worker to gather it.
    *
@@ -11835,7 +11871,7 @@ export class RtsController {
    * A hit BEHIND the terrain is dropped, so a unit over the lip of a cliff is not clickable
    * through the cliff.
    */
-  private pickAt(cssX: number, cssY: number): number | null {
+  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null): number | null {
     const dpr = this.dpr();
     this.screen[0] = cssX * dpr;
     this.screen[1] = cssY * dpr;
@@ -11858,10 +11894,14 @@ export class RtsController {
     // meets first: a Footman standing against a Barracks is the thing you meant, and a building's
     // footprint slab reaches out past its walls to swallow whoever is beside it. The nearest of
     // each is kept, and a building is only answered when no unit was hit at all.
+    //
+    // …and what may be AIMED AT beats what may not (`prefer`), ahead of both: with an order armed
+    // that the body in front cannot take, the click belongs to the one standing behind it. The
+    // caster is the standing case — a hero in a melee overlaps whoever he is fighting, and a
+    // Storm Bolt clicked on the two of them can only ever have meant the other one.
     let best: number | null = null;
+    let bestTier = Infinity;
     let bestT = Infinity;
-    let bestBuilding: number | null = null;
-    let bestBuildingT = Infinity;
     for (const e of this.entries) {
       // The cursor must hit the unit WHERE IT IS DRAWN, so this reads the frame's render
       // record: picking off the sim while the model came from the snapshot would put the
@@ -11881,21 +11921,57 @@ export class RtsController {
       if (ground && Math.hypot(u.x - ground[0], u.y - ground[1]) > PICK_WORLD_MAX) continue;
       this.volumes.length = 0;
       this.pickVolumes(e, u, this.volumes);
+      let hitT = Infinity;
       for (const v of this.volumes) {
         const t = rayVolume(v, ox, oy, oz, dx, dy, dz, pad);
         if (t < 0 || t > tGround) continue;
-        if (u.building) {
-          if (t >= bestBuildingT) continue;
-          bestBuildingT = t;
-          bestBuilding = e.simId;
-        } else {
-          if (t >= bestT) continue;
-          bestT = t;
-          best = e.simId;
-        }
+        hitT = Math.min(hitT, t);
       }
+      if (hitT === Infinity) continue;
+      const tier = (prefer && !prefer(e.simId) ? 2 : 0) + (u.building ? 1 : 0);
+      if (tier > bestTier || (tier === bestTier && hitT >= bestT)) continue;
+      bestTier = tier;
+      bestT = hitT;
+      best = e.simId;
     }
-    return best ?? bestBuilding;
+    return best;
+  }
+
+  /** What the ARMED order may be aimed at, for a pick that prefers it (pickAt) — or null when
+   *  nothing is armed, or the order takes whatever is under the cursor.
+   *
+   *  Each is the question the click itself is about to be asked, so the pick and the refusal
+   *  cannot disagree; a refusal that has nothing to do with the target (no mana, cooling down)
+   *  answers the same for every body and leaves the pick as it was. */
+  private aimPrefers(): ((id: number) => boolean) | null {
+    switch (this.orderMode) {
+      case "cast": {
+        const cast = this.armedCast;
+        if (!cast || cast.target !== "unit") return null;
+        return (id) => this.castRefusal(cast.code, id) === null;
+      }
+      case "item": {
+        const item = this.armedItem;
+        const user = this.primary;
+        if (!item || user === null) return null;
+        if (item.mode === "useunit") return (id) => this.sim.itemUseError(user, item.slot, id, true) === null;
+        return item.mode === "move" ? (id) => id !== user : null; // handed over — never to its own carrier
+      }
+      case "attack":
+        // Not itself alone (`Notself`), and somebody in the group can actually strike it.
+        return (id) => {
+          if (this.onlyOrderee(id)) return false;
+          for (const o of this.orderees) if (o !== id && this.sim.attackRefusal(o, id, true) === null) return true;
+          return false;
+        };
+      case "move":
+      case "repair":
+        return (id) => !this.onlyOrderee(id);
+      case "load":
+        return (id) => id !== this.armedLoad?.hostId && this.controls(id);
+      default:
+        return null;
+    }
   }
 
   /**

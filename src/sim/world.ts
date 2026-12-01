@@ -752,6 +752,10 @@ export interface PendingCast {
   // mana on a target it would no longer have chosen. An ORDERED cast never gives up: the
   // player asked for it.
   auto: boolean;
+  /** The CHANNEL of a pressed ITEM (SimWorld.holdItemChannel): the ability is the item's, so the
+   *  caster's own list has no row to find it on, and the charge, the mana and the cooldown were
+   *  all paid at the press. Absent on every other cast. */
+  item?: boolean;
   // The order to resume after the cast (so an autocast/manual cast mid attack-move,
   // follow, HOLD or COMMANDED attack continues afterward instead of falling idle).
   resume: { kind: "attackmove"; x: number; y: number } | { kind: "follow"; id: number } | { kind: "attack"; id: number; force: boolean } | { kind: "hold" } | null;
@@ -3646,7 +3650,12 @@ const FACING_CAST_EPS = 0.4; // must roughly face a unit target to cast
 // enemy spell cast near her is punished (SimWorld.flareStrike), and any order ends it.
 // CLOUD (`Aclf`) is the Dragonhawk Rider's `Animnames = stand,channel`: the cloud hangs over the
 // towers for as long as he holds it (`Dur1` 30), and an order — or his death — lifts it.
-const CHANNELED = new Set(["AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf"]);
+// TORNADO (`ANto`) is the Naga Sea Witch's `Animnames = spell,channel`, and her official page says
+// the rest: the spell "must be maintained", and moving her stops the Tornado
+// (classic.battle.net/war3/neutral/nagaseawitch.shtml) — endTornado. It is also the base DotA
+// builds its Scroll of Teleportation on (`A1R5`), and for exactly that: a point-aimed channel
+// whose SPELL_ENDCAST is what tells the map the teleport was interrupted.
+const CHANNELED = new Set(["ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf"]);
 /** Is `code` a CHANNEL — held for exactly as long as the caster keeps it up? The renderer asks,
  *  so that a channel's clip ends with the channel rather than with the clip's own hold. */
 export function isChanneled(code: string): boolean {
@@ -16511,14 +16520,18 @@ export class SimWorld {
     for (const src of this.units.values()) {
       if (src.hp <= 0) continue;
       if (src.devouredBy > 0) continue; // a meal in a Kodo's belly is no aura's source (castLocked)
-      if (!this.bestowsAuras(src)) continue; // MiscGame's six `*BestowAuras` switches
       if (!src.abilities.length && !src.inventory.length) continue; // nothing to broadcast with
+      const bestows = this.bestowsAuras(src); // MiscGame's six `*BestowAuras` switches
       let auraData: ReadonlyArray<readonly [string, number]> | null = null; // the source's `raud` research, read once
       for (const ab of this.auraSources(src, AURA_SOURCES)) {
         const make = AURA_BUFFS[ab.code];
         if (!make) continue;
         const def = this.abilityDefOf(ab);
         if (!def) continue;
+        // An aura its row keeps to its OWN wearer (`self` and no side) bestows nothing on anybody,
+        // so no state stops it: DotA's Smoke of Deceit is an invisibility with a self-only speed
+        // aura inside it (`A20O`), and the switch above read it as the aura of an invisible unit.
+        if (!bestows && !this.auraSide(ab.id, def.targetFlags).selfOnly) continue;
         let lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
         // …raised by any `raud` research its owner has (Improved War Drums — see
         // sumUpgradeBonuses), which adds to the aura's own first column.
@@ -16565,7 +16578,12 @@ export class SimWorld {
         }
         const near = celled ? this.auraNear(src, radius) : null;
         for (const t of near ?? this.units.values()) {
-          if (t.building || t.hp <= 0) continue;
+          // A HIDDEN or a LOCUST body is in no area (SimUnit.hidden / locust), and an aura is one:
+          // unitsInAreaInternal says it for every other effect, and this walk is the only area
+          // that does not go through it. DotA is what showed it — invisible "Self Caster" and
+          // truesight dummies stand all over its map, and each wore the ring of whatever aura
+          // passed: blue circles on bare ground.
+          if (t.building || t.hp <= 0 || t.hidden || t.locust) continue;
           // IN RANGE FIRST. `targetError`/`targetAllowed` walk a flag list and ask half a dozen
           // questions about the unit; being inside the circle is two subtractions and a
           // multiply, it is required for every one of these clauses to matter, and an aura's
@@ -16628,7 +16646,7 @@ export class SimWorld {
     for (const cell of this.auraCells.values()) cell.length = 0;
     this.auraLoose.length = 0;
     for (const t of this.units.values()) {
-      if (t.building || t.hp <= 0) continue; // never a target (the walk's own first test)
+      if (t.building || t.hp <= 0 || t.hidden || t.locust) continue; // never a target (the walk's own first test)
       const cx = Math.floor(t.x / AURA_CELL);
       const cy = Math.floor(t.y / AURA_CELL);
       // `!(… < …)` so that NaN lands here too.
@@ -16728,13 +16746,17 @@ export class SimWorld {
   /** WHICH SIDE each aura ability lands on, memoised by ability id — see `applyAuras` for the
    *  three answers and why "neither" is one of them. Keyed on the id because the answer is the
    *  ability's `targs1` column, which is fixed for the whole match. */
-  private readonly auraSides = new Map<string, { hostileAura: boolean; alliedAura: boolean }>();
+  private readonly auraSides = new Map<string, { hostileAura: boolean; alliedAura: boolean; selfOnly: boolean }>();
 
-  private auraSide(abilityId: string, targetFlags: readonly string[]): { hostileAura: boolean; alliedAura: boolean } {
+  private auraSide(abilityId: string, targetFlags: readonly string[]): { hostileAura: boolean; alliedAura: boolean; selfOnly: boolean } {
     let side = this.auraSides.get(abilityId);
     if (!side) {
       const F = targetFlagSet(targetFlags);
-      side = { hostileAura: F.has("enemy") && !F.has("friend"), alliedAura: F.has("friend") && !F.has("enemy") };
+      side = {
+        hostileAura: F.has("enemy") && !F.has("friend"),
+        alliedAura: F.has("friend") && !F.has("enemy"),
+        selfOnly: F.has("self") && !["enemy", "friend", "neutral", "player", "ally"].some((f) => F.has(f)),
+      };
       this.auraSides.set(abilityId, side);
     }
     return side;
@@ -17758,7 +17780,8 @@ export class SimWorld {
     }
     const def = this.abilities.get(pc.abilityId);
     const ab = u.abilities.find((a) => a.id === pc.abilityId);
-    if (!def || !ab || ab.level < 1) {
+    // (An ITEM's channel is on nobody's list — PendingCast.item — and is already paid for.)
+    if (!def || (!pc.item && (!ab || ab.level < 1))) {
       this.stop(u.id);
       return;
     }
@@ -17812,6 +17835,7 @@ export class SimWorld {
       this.endCast(u, pc);
       return;
     }
+    if (!ab) return void this.stop(u.id); // an item's channel is born fired; nothing of it reaches here
 
     // --- phase 1: approach + face (before the wind-up begins) ---
     if (!pc.started) {
@@ -18015,6 +18039,7 @@ export class SimWorld {
     this.noteSpell(u, pc, "endcast");
     pc.ended = true;
     if (pc.code === "ANcl") u.buffs = u.buffs.filter((b) => b.group !== CHANNEL_ART_GROUP);
+    if (pc.code === "ANto") this.endTornado(u, pc);
     if (pc.resume?.kind === "attackmove") this.issueAttackMove(u.id, pc.resume.x, pc.resume.y);
     else if (pc.resume?.kind === "follow") this.issueFollow(u.id, pc.resume.id);
     else if (pc.resume?.kind === "hold") this.issueHold(u.id); // back to the line he was told to hold
@@ -18035,7 +18060,17 @@ export class SimWorld {
     u.pendingCast = null;
     // The art a Channel wore for its follow-through goes with the cast, finished or broken.
     if (pc.code === "ANcl" && u.buffs.some((b) => b.group === CHANNEL_ART_GROUP)) u.buffs = u.buffs.filter((b) => b.group !== CHANNEL_ART_GROUP);
+    if (pc.code === "ANto" && pc.fired && !pc.ended) this.endTornado(u, pc);
     if (pc.started && !pc.ended) this.noteSpell(u, pc, "endcast");
+  }
+
+  /** The Tornado a channel was holding goes with the channel ("the spell must be maintained" —
+   *  see CHANNELED). Its caster's, of the type the row summons, and nobody else's. */
+  private endTornado(u: SimUnit, pc: PendingCast): void {
+    const def = this.abilities?.get(pc.abilityId);
+    const typeId = def?.levelData[Math.min(pc.rank, def.levelData.length) - 1]?.summon;
+    if (!typeId) return;
+    for (const t of [...this.units.values()]) if (t.summonedBy === u.id && t.isSummon && t.typeId === typeId && t.hp > 0) this.unsummon(t);
   }
 
   /**
@@ -22099,7 +22134,7 @@ export class SimWorld {
       // The nearest tree to the CLICK, but only if the eater can actually reach it — the
       // point is where the player aimed and the range is the Ancient's arm.
       const tree = this.nearestTree(x, y, reach);
-      if (!tree || Math.hypot(tree.x - eater.x, tree.y - eater.y) - eater.radius > reach) return false;
+      if (!tree || Math.hypot(tree.x - eater.x, tree.y - eater.y) - eater.radius - tree.blockRadius > reach) return false; // to the tree's block, which is what it was walked up to (aimedBlockRadius)
       this.trees.delete(tree.id);
       this.noteFelled(tree); // renderer plays the tree's death and leaves the stump
       return true;
@@ -22836,6 +22871,15 @@ export class SimWorld {
     if (u) {
       u.paused = flag;
       if (flag) u.moving = false;
+      // …and a pause BREAKS A CHANNEL, raising its SPELL_ENDCAST. It is how a script ends one it
+      // did not start: DotA's Scroll of Teleportation moves the hero with SetUnitX/Y (which
+      // interrupts nothing) and then pauses and unpauses it, and without that the hero would
+      // stand out the rest of the base row's twenty seconds at the far end.
+      const pc = u.pendingCast;
+      if (flag && u.order === "cast" && pc?.fired && !pc.ended && pc.channelLeft > 0) {
+        this.clearCast(u);
+        u.order = "idle";
+      }
     }
   }
   isUnitPaused(id: number): boolean {
@@ -29197,10 +29241,15 @@ export class SimWorld {
    *  Land Mine and the eight "Tiny" buildings, 500 for a Wand of Negation, 900 for the Inferno
    *  Stone — and 99999 on the Flare Gun, the Crystal Ball and the Town Portal, which is how the
    *  table says "anywhere on the map". */
-  private itemPointReach(def: { abilities: string[] }): number {
+  private itemPointReach(def: { abilities: string[] }, u: SimUnit, x: number, y: number): number {
     for (const id of def.abilities) {
       const ad = this.abilities?.get(id);
-      if (ad?.target === "point") return ad.levelData[0]?.castRange ?? 0;
+      if (ad?.target !== "point") continue;
+      const reach = ad.levelData[0]?.castRange ?? 0;
+      // …and a TREE is reached at its block, not at its trunk's centre (aimedBlockRadius), as by
+      // the spell: DotA's Tango (`Aeat`, `Rng1` 100) is walked up to a trunk in a grove, where
+      // the last hundred units are other trees.
+      return reach > 0 ? reach + this.aimedBlockRadius(ad.code, u, x, y) : 0;
     }
     return 0;
   }
@@ -29294,7 +29343,7 @@ export class SimWorld {
       const { slot, itemId, x, y } = u.pendingUse;
       const def = this.itemReg?.get(itemId);
       if (!def || u.inventory[slot]?.itemId !== itemId) { this.stop(u.id); return; }
-      if (Math.hypot(x - u.x, y - u.y) <= this.itemPointReach(def) + u.radius) {
+      if (Math.hypot(x - u.x, y - u.y) <= this.itemPointReach(def, u, x, y) + u.radius) {
         u.pendingUse = null;
         this.stop(u.id);
         this.useItem(u.id, slot, 0, x, y);
@@ -29587,51 +29636,138 @@ export class SimWorld {
       if (t && reach > 0 && Math.hypot(t.x - u.x, t.y - u.y) > reach + u.radius + t.radius) return this.issueUseItemWalk(u, slot, t);
     } else if (!targetId) {
       // …and aimed at a SPOT it cannot reach: the same walk, to the point (issueUseItemWalkTo).
-      const reach = this.itemPointReach(def);
+      const reach = this.itemPointReach(def, u, x, y);
       if (reach > 0 && Math.hypot(x - u.x, y - u.y) > reach + u.radius) return this.issueUseItemWalkTo(u, slot, x, y);
     }
     // The channel this press will break, read BEFORE the item works: an item that starts a
     // channel of its own (the Town Portal's wait) must not be mistaken for the one it ended.
     const channel = this.holdsChannel(u.id) ? u.pendingCast : null;
-    // The active behaviour is the first granted ability with a code we handle.
+    // The active behaviour is the first granted ability with a code we handle…
     for (const abilId of def.abilities) {
       const ad = this.itemAbilityDefOf(held.id, abilId);
       if (!ad) continue;
-      const fired = this.applyItemAbility(u, ad, held, targetId, x, y);
-      if (fired === "unhandled") continue; // ability we don't handle — try the next one
-      if (!fired) return false; // handled code but nothing to do (already full) — no charge spent
-      // …and a Town Portal's charge waits for the arrival (SimUnit.portalItem): the press
-      // starts its cooldown and nothing more. An instant one (a map that edited the wait away)
-      // has already arrived, and spent it, by now.
-      this.consumeItemUse(u, slot, def, ad.levelData[0]?.cooldown || 0, ad.code !== "AItp");
-      // …and a pressed item BREAKS A CHANNEL, the user's own. Using an item is an order, and a
-      // channel is held only for as long as the caster is given no other: "If you use potions it
-      // will interrupt the Starfall" (Liquipedia, Starfall) — the Keeper who drinks mid-
-      // Tranquility loses it the same way. The item still works; what goes is the channel, torn
-      // down exactly as a stun tears it down (interruptForStun), and its field and drain with it
-      // (tickSpellFields / tickDrains read the order). A press made DURING a Town Portal never
-      // gets here: nothing may be pressed during one (the `portalLeft` refusal above).
-      if (channel && u.pendingCast === channel && u.order === "cast") {
-        this.clearCast(u); // interrupted mid-channel → SPELL_ENDCAST
-        u.order = "idle";
-      }
-      // A PRESSED ITEM SOUNDS, and it sounds the way a cast does. An item's active is an
-      // ability, so the same event a spell raises is raised here and the renderer walks the
-      // one chain it already has for a cast (mapViewer, drainFxCastFires): the caster
-      // model's own SND event for this code, then the row's `Effectsound` label, then the
-      // arts the row names — of which the last is the BUFF's model, and that is what carries
-      // the potions. A Potion of Invulnerability wears `[Bvul]`'s DivineShieldTarget.mdl,
-      // whose folder holds DivineShield.wav, so pressing it makes the noise the Paladin's
-      // own Divine Shield does. Nothing else pushes for a press, so nothing can double it —
-      // a POWERUP walked over is a different path with a sound of its own (drainPowerupPickups).
-      this.castFires.push({ casterId: u.id, code: ad.code, abilityId: abilId });
-      // USE_ITEM is raised AFTER the charge is spent: GetItemCharges inside a use trigger
-      // reports what's left, which is what the classic "give the item its charge back to
-      // make it infinite" JASS idiom relies on (SetItemCharges(GetManipulatedItem(), n+1)).
-      this.noteItem(u, held, "use");
-      return true;
+      const pressed = this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => this.applyItemAbility(u, ad, held, targetId, x, y));
+      if (pressed !== "unhandled") return pressed;
+    }
+    // …and an ability the engine has NO effect for is still CAST. A map's triggers are the effect
+    // then, and all they have to go on is the press: the charge goes, the cooldown starts, the
+    // SPELL_* events are raised. `usable` already said the item may be pressed at all; a passive
+    // row beside it is not what the press is.
+    for (const abilId of def.abilities) {
+      const ad = this.itemAbilityDefOf(held.id, abilId);
+      if (!ad || ad.target === "passive") continue;
+      return this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => true) === true;
     }
     return false;
+  }
+
+  /**
+   * ONE ability of a pressed item, CAST: `run` is its effect, and everything the engine does
+   * around an effect is here.
+   *
+   * A pressed item is a cast and not merely an effect, and a map can only see the cast.
+   * `EVENT_(PLAYER_)UNIT_SPELL_CHANNEL / CAST / EFFECT / FINISH / ENDCAST` are raised for it
+   * exactly as for an ability off the card, with `GetSpellAbilityId` the ITEM's ability and the
+   * target the press was aimed at — DotA's whole item list is triggers on SPELL_EFFECT (Smoke of
+   * Deceit is a Scroll of Mana restoring nothing, its Tango an `Aeat` whose heal is a timer), and
+   * with no event raised each of those spent its charge on nothing at all.
+   *
+   * Two more things follow from its being a cast. It costs the row's own MANA (`Cost1`: 75 on
+   * Monster Lure's `AImo` and DotA's scroll, 25 on Control Magic's `AIcm`) — and a row that is a
+   * CHANNEL is HELD (holdItemChannel), so FINISH and ENDCAST come when the channel ends and not
+   * in the same breath as the effect.
+   */
+  private pressItem(
+    u: SimUnit, slot: number, held: HeldItem, def: ItemDef, ad: AbilityDef, abilId: string,
+    targetId: number, x: number, y: number, channel: PendingCast | null, run: () => boolean | "unhandled",
+  ): boolean | "unhandled" {
+    const lvl = ad.levelData[0];
+    const cost = lvl?.cost ?? 0;
+    if (cost > 0 && u.mana < cost) return false;
+    const t = targetId ? this.units.get(targetId) : undefined;
+    // A stand-in to describe the cast to noteSpell; a channel's is kept (holdItemChannel).
+    const pc: PendingCast = {
+      code: ad.code, abilityId: abilId, rank: 1, targetId: t ? targetId : 0,
+      x: t?.x ?? (ad.target === "point" ? x : u.x), y: t?.y ?? (ad.target === "point" ? y : u.y),
+      range: 0, castLeft: 0, auto: false, item: true, started: true, committed: true, fired: true,
+      channelLeft: 0, backLeft: 0, ended: false, resume: null,
+    };
+    // …and a pressed item BREAKS A CHANNEL, the user's own. Using an item is an order, and a
+    // channel is held only for as long as the caster is given no other: "If you use potions it
+    // will interrupt the Starfall" (Liquipedia, Starfall) — the Keeper who drinks mid-
+    // Tranquility loses it the same way. The item still works; what goes is the channel, torn
+    // down exactly as a stun tears it down (interruptForStun), and its field and drain with it
+    // (tickSpellFields / tickDrains read the order). A press made DURING a Town Portal never
+    // gets here: nothing may be pressed during one (the `portalLeft` refusal in useItem).
+    const breakChannel = () => {
+      if (!channel || u.pendingCast !== channel || u.order !== "cast") return;
+      this.clearCast(u); // interrupted mid-channel → SPELL_ENDCAST
+      u.order = "idle";
+    };
+    // A CHANNEL of the item's own is being held by the time its effect runs — that is what a
+    // field reads to know it is one (`Aclf`'s `unchanneled`): the Horn of the Clouds "Allows the
+    // Hero to channel the Cloud ability" ([sclp] Ubertip, `AIfg`).
+    const seconds = this.channelDuration(ad, 1);
+    if (seconds > 0) {
+      breakChannel();
+      this.holdItemChannel(u, pc, seconds);
+    }
+    // Noted BEFORE the effect runs, as tickCast does: a tree aimed at is still standing for
+    // GetSpellTargetDestructable. Taken back if it turns out there was nothing to do.
+    const mark = this.spellEvents.length;
+    this.noteSpell(u, pc, "channel");
+    this.noteSpell(u, pc, "cast");
+    this.noteSpell(u, pc, "effect");
+    const fired = run();
+    if (fired !== true) {
+      if (this.spellEvents.length > mark) this.spellEvents.length = mark;
+      if (seconds > 0) {
+        u.pendingCast = null;
+        u.order = "idle";
+      }
+      return fired; // unhandled — try the next one; or handled with nothing to do, no charge spent
+    }
+    if (cost > 0) u.mana = Math.max(0, u.mana - cost);
+    // …and a Town Portal's charge waits for the arrival (SimUnit.portalItem): the press
+    // starts its cooldown and nothing more. An instant one (a map that edited the wait away)
+    // has already arrived, and spent it, by now.
+    this.consumeItemUse(u, slot, def, lvl?.cooldown || 0, ad.code !== "AItp");
+    if (seconds <= 0) breakChannel();
+    // A PRESSED ITEM SOUNDS, and it sounds the way a cast does. An item's active is an
+    // ability, so the same event a spell raises is raised here and the renderer walks the
+    // one chain it already has for a cast (mapViewer, drainFxCastFires): the caster
+    // model's own SND event for this code, then the row's `Effectsound` label, then the
+    // arts the row names — of which the last is the BUFF's model, and that is what carries
+    // the potions. A Potion of Invulnerability wears `[Bvul]`'s DivineShieldTarget.mdl,
+    // whose folder holds DivineShield.wav, so pressing it makes the noise the Paladin's
+    // own Divine Shield does. Nothing else pushes for a press, so nothing can double it —
+    // a POWERUP walked over is a different path with a sound of its own (drainPowerupPickups).
+    this.castFires.push({ casterId: u.id, code: ad.code, abilityId: abilId });
+    // USE_ITEM is raised AFTER the charge is spent: GetItemCharges inside a use trigger
+    // reports what's left, which is what the classic "give the item its charge back to
+    // make it infinite" JASS idiom relies on (SetItemCharges(GetManipulatedItem(), n+1)).
+    this.noteItem(u, held, "use");
+    if (seconds > 0) {
+      this.castStarts.push({ casterId: u.id, code: pc.code, abilityId: pc.abilityId, hold: seconds, loop: true, tx: pc.x, ty: pc.y, targetId: pc.targetId, warnArt: "" });
+    } else {
+      this.noteSpell(u, pc, "finish");
+      this.noteSpell(u, pc, "endcast");
+    }
+    return true;
+  }
+
+  /** A pressed item whose ability is a CHANNEL (CHANNELED): the user stands and holds it as it
+   *  would the spell, on the same cast order — so a move, a Stop, a stun or a pause breaks it and
+   *  raises SPELL_ENDCAST, and it ends by itself at the row's own length. */
+  private holdItemChannel(u: SimUnit, pc: PendingCast, seconds: number): void {
+    this.detachBuilder(u.id);
+    this.cancelSwing(u);
+    this.settle(u);
+    u.inCombat = false;
+    u.targetId = null;
+    u.order = "cast";
+    pc.channelLeft = seconds;
+    u.pendingCast = pc;
   }
 
   /**
@@ -30068,6 +30204,11 @@ export class SimWorld {
     if (held.cooldownLeft > 0) return "Itemcooldown"; // "This item is cooling down."
     const def = this.itemReg.get(held.itemId);
     if (!def?.usable) return "Cantuseitem";
+    // …and a press costs its ability's MANA, like any cast (pressItem).
+    for (const abilId of def.abilities) {
+      const cost = this.itemAbilityDefOf(held.id, abilId)?.levelData[0]?.cost ?? 0;
+      if (cost > 0 && u.mana < cost) return "Nomana"; // "Not enough mana."
+    }
     return null;
   }
 
@@ -30215,7 +30356,9 @@ export class SimWorld {
     const val = (i: number) => (i < 0 || lvl?.data[i] === undefined || Number.isNaN(lvl.data[i]) ? 0 : lvl.data[i]);
     const hp = val(hpIdx);
     const mana = val(manaIdx);
-    let did = false;
+    // A row that restores NOTHING is not a restore with nothing to do: it is a map's blank, pressed
+    // for its SPELL_EFFECT (DotA's Smoke of Deceit, `A206` on `AImr` with DataA empty).
+    let did = hp <= 0 && mana <= 0;
     for (const t of this.itemAreaTargets(u, ad)) {
       if (hp > 0 && t.hp < t.maxHp) { this.healLife(t, hp); did = true; }
       if (mana > 0 && t.mana < t.maxMana) { t.mana = Math.min(t.maxMana, t.mana + mana); did = true; }

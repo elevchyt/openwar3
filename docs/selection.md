@@ -191,3 +191,13 @@ and `(x,y,0)` on a neutral. Everything tinted PULSES, teal never does: a triangl
 eight held steps (30 fps capture), hand gain 1 to 1.9 against the idle hand, reticle gain 0.61 to
 1 against the teal one. A step is a new `cursor:` value, so tinted rules live on the map canvas,
 which has no children, and only the resting teal one is on `<body>`.
+
+## Aiming: what may be aimed at wins
+
+With an order armed, `pickAt` is handed that order's own test (`aimPrefers`) and answers the nearest
+body under the ray that PASSES it, before any that does not — so a hero standing in a melee never
+swallows the Storm Bolt meant for whoever overlaps him. Unit-before-building is the tie-break inside
+each half. The test is the refusal the click would get (`castRefusal`, `itemUseError`,
+`attackRefusal`, `onlyOrderee`), and a refusal that has nothing to do with the target (no mana)
+answers the same for everybody and changes nothing. The hover asks the same question, so the ring
+says what the click will take; a right-click skips only the one unit it would be ordering.

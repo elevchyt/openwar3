@@ -497,6 +497,8 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   pressed ability's own `Cool1`), and `ignoreCD` says the press costs no cooldown at all. The
   clock belongs to the HERO and outlives the bottle (`SimUnit.itemCooldowns`), which is what
   makes a potion bought mid-cooldown arrive on cooldown and one handed to another hero ready.
+  A PRESS IS A CAST (`pressItem`): it raises the `SPELL_*` events, costs the row's mana and HOLDS a
+  channel — a custom map's items are triggers on SPELL_EFFECT and nothing else.
   An **UNDROPPABLE** item ("cannot be removed from a Hero's inventory once it has been picked
   up" — `UI\TriggerStrings.txt`'s own words beside `SetItemDroppableBJ`) is refused at all FOUR
   doors and not only the drop button: dropping it, handing it over, selling it, and a NON-hero
@@ -606,7 +608,8 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   89 shapeless models are nearly all buildings and fall back on their own footprint. A DRAG BOX
   is the other half: it hands you as many of your OWN units as it covers and never more than
   **one** of anybody else's — a group is a thing you have command of — which is also why a box
-  over your army and an enemy's needs no rule to take only yours.
+  over your army and an enemy's needs no rule to take only yours. With an order ARMED the pick prefers
+  what that order may be aimed at (`aimPrefers`), so a caster never swallows his own click.
 - **Unplayable area:** read [`docs/unplayable-area.md`](docs/unplayable-area.md) before touching the map border, the
   camera clamp, `GetCameraMargin`/`GetPlayableMapRect`, or anything that asks "is this point on the map". A map
   states its boundary FOUR times over (two w3e flags that mean the same thing, one wpm bit, `SetCameraBounds` in its

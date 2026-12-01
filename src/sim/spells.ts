@@ -572,9 +572,9 @@ export interface SpellFieldInit {
    * the field ends, however it ends (Cloud, `Aclf`). No damage, no impact, nothing provoked.
    */
   holdBuff?: { kind: BuffKind; value: number; group: string; art: string; fx: BuffFx[]; buffId: string };
-  /** A channelled code fired with NO channel to break — an ITEM pressing it. The Horn of the
-   *  Clouds is `[AIfg] code = Aclf`, used from a belt with no cast at all, so the channel test
-   *  (CHANNELED) would end its field the tick it began. It runs its course instead. */
+  /** A channelled code fired with NO channel to break — a powerup walked over, a trigger's own.
+   *  The channel test (CHANNELED) would end its field the tick it began, so it runs its course
+   *  instead. (A PRESSED item holds its channel — SimWorld.holdItemChannel.) */
   unchanneled?: boolean;
   /** The row's Targets Allowed, when the caster does not carry the ability itself — an item
    *  does not put its ability on the hero's list, which is where the field otherwise reads it. */
@@ -4267,8 +4267,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // `[Aclf] Animnames = stand,channel`: the Rider CHANNELS it (CHANNELED), so the cloud holds
   // its Stand while he does and dies with his channel — an order, a stun or his death. It is
   // the field that carries the buff (SpellFieldInit.holdBuff), so a building is clouded for
-  // exactly as long as the cloud hangs over it. The Horn is pressed from a belt with no
-  // channel to hold, and its cloud simply runs the row's 30 seconds (`unchanneled`).
+  // exactly as long as the cloud hangs over it. The Horn's bearer channels it too: "Allows
+  // the Hero to channel the Cloud ability" ([sclp] Ubertip — SimWorld.holdItemChannel).
   // It used to be a 100% `miss` on everything in the circle, drawn with nothing and silent.
   Aclf: (api, caster, def, rank, ctx) => {
     const lvl = lv(def, rank);
@@ -4819,8 +4819,17 @@ export const AURA_BUFFS: Record<string, (lvl: AbilityLevel) => AuraEffect[]> = {
   // Slow Aura (Tornado) — `Aasl`, on the Tornado the Naga Sea Witch summons. The same columns
   // as the Slow spell (`AbilityMetaData` useSpecific `Aslo,ACsw,AIos,Aasl`: DataA "Movement
   // Speed Reduction (%)", DataB "Attack Speed Reduction (%)"), but this row writes the
-  // reduction NEGATIVE — DataA1 = -0.6, DataB1 = 0 — so it is read by its size. `targs1` is
+  // reduction NEGATIVE — DataA1 = -0.6, DataB1 = 0. `targs1` is
   // `air,ground,enemy,vuln,invu`: hostile (the world reads the side off the flags), and it
   // does reach flyers — "Tornado also slows air units, unlike Earthquake" (Liquipedia). 600.
-  Aasl: (lvl) => [{ kind: "slow", value: Math.abs(d(lvl, 0, 0.6)), value2: Math.abs(d(lvl, 1, 0)) }],
+  // The SIGN is the direction, and a map writes the other one: DotA's movement bonuses are this
+  // row at +0.15, worn by the one who benefits (`A20O` under its Smoke of Deceit, "a 15% bonus
+  // movement speed", and `A1F4` "Warcry - MS") — read by size alone they slowed him.
+  Aasl: (lvl) => {
+    const move = d(lvl, 0, -0.6);
+    const attack = d(lvl, 1, 0);
+    return move > 0 || (move === 0 && attack > 0)
+      ? [{ kind: "haste", value: move, value2: Math.max(0, attack) }]
+      : [{ kind: "slow", value: -move, value2: Math.abs(attack) }];
+  },
 };

@@ -1146,6 +1146,9 @@ interface SpecialFx {
   /** A BlzSetSpecialEffectTime that landed while the model was still loading: seconds into its
    *  clip, applied on arrival. null otherwise. */
   seek: number | null;
+  /** How far its model's SND events have been sounded: the clip and the frame the last walk
+   *  stopped at (soundSpecialFx). `seq` -1 before the first; -2 to take up where it is. */
+  sounded: { seq: number; frame: number };
 }
 
 // A Blood Mage's orbiting spheres (issue #37). The Sphere ability (Asph) attaches
@@ -4059,7 +4062,7 @@ export class MapViewerScene {
         hidden: true, hostId: saved.hostId ?? -1, attach: saved.attach ?? [], parented: false, x: saved.x ?? 0, y: saved.y ?? 0, doomed: false,
         z: saved.z ?? null, yaw: saved.yaw ?? 0, pitch: saved.pitch ?? 0, roll: saved.roll ?? 0, scale: saved.scale ?? 1,
         color: saved.color ?? [1, 1, 1, 1], teamColor: saved.teamColor ?? -1, tags: saved.tags ?? [], played: saved.played ?? null,
-        timeScale: saved.timeScale ?? 1, seek: null,
+        timeScale: saved.timeScale ?? 1, seek: null, sounded: { seq: -2, frame: 0 }, // already under way: its start is not said again
       };
       this.specialFx.set(id, fx);
       void this.loadSpecialFx(id, fx.path, fx);
@@ -8464,7 +8467,8 @@ export class MapViewerScene {
   private buffFxAnim = new Map<string, string>();
   /** Models playing out their Death clip before leaving the scene — buff art whose buff
    *  ended (dropBuffFx) and script effects a trigger destroyed (destroySpecialFx). */
-  private dyingFx: Array<{ inst: SpawnInstance; ttl: number; tail?: boolean }> = [];
+  /** `fx`: the script effect it was, whose last clip is heard as it plays (soundSpecialFx). */
+  private dyingFx: Array<{ inst: SpawnInstance; ttl: number; tail?: boolean; fx?: SpecialFx }> = [];
   private abilityByCode: Map<string, AbilityDef> | null = null;
   /** First ability def with the given base code (aura visuals only need its art). */
   private abilityDefByCode(code: string): AbilityDef | undefined {
@@ -8954,6 +8958,7 @@ export class MapViewerScene {
     for (let i = this.dyingFx.length - 1; i >= 0; i--) {
       const d = this.dyingFx[i];
       d.ttl -= dt;
+      if (d.fx) this.soundSpecialFx(d.fx, d.inst);
       // A `tail` entry is a clip played out with its PARTICLES still to finish (playOutFx):
       // the clip ending is not the model ending, so only its deadline takes it down.
       if ((d.tail || !d.inst.sequenceEnded) && d.ttl > 0) continue;
@@ -8972,7 +8977,7 @@ export class MapViewerScene {
    *  nothing advances its animation and it freezes on Death's first frame forever
    *  (measured: frame stuck at 2333, the start of DivineShieldTarget's [2333,3000]).
    *  Staying parented also matches the game, where the pop happens on the unit. */
-  private fadeOutFx(inst: SpawnInstance, anim?: string): void {
+  private fadeOutFx(inst: SpawnInstance, anim?: string, fx?: SpecialFx): void {
     const death = this.sizedSeq(inst, "death", anim);
     if (death < 0) {
       inst.setParent?.(null);
@@ -8987,7 +8992,7 @@ export class MapViewerScene {
     // deadline the instance would sit in this list for the rest of the match.
     const iv = inst.model.sequences[death]?.interval;
     const secs = iv && iv[1] > iv[0] ? (iv[1] - iv[0]) / 1000 : 1;
-    this.dyingFx.push({ inst, ttl: secs + 0.5 });
+    this.dyingFx.push({ inst, ttl: secs + 0.5, fx });
   }
 
   /** The buff is gone: let the model die on the unit (fadeOutFx) rather than snapping it
@@ -9517,7 +9522,7 @@ export class MapViewerScene {
       clips: { hasBirth: false, birthStart: 0, birthSecs: 0, hasStand: false },
       hidden: true, hostId, attach, parented: false, x, y, doomed: false,
       z: null, yaw: 0, pitch: 0, roll: 0, scale: 1, color: [1, 1, 1, 1], teamColor: -1, tags: [], played: null,
-      timeScale: 1, seek: null,
+      timeScale: 1, seek: null, sounded: { seq: -1, frame: 0 },
     };
     this.specialFx.set(id, fx);
     void this.loadSpecialFx(id, model, fx);
@@ -9799,11 +9804,13 @@ export class MapViewerScene {
         inst.forced = true; // we moved the clock by hand — re-pose the bones
       } else if (phase.kind === "stand") {
         if (!fx.standing) {
+          this.soundSpecialFx(fx, inst, true); // the last of the Birth, before its clip is gone
           fx.standing = true;
           inst.setSequence(fx.standIdx);
           inst.setSequenceLoopMode(2); // the steady state: loop until the script destroys it
         }
       } else {
+        this.soundSpecialFx(fx, inst, true);
         fx.spent = true; // over — see SpecialFxPhase
       }
     }
@@ -9815,6 +9822,39 @@ export class MapViewerScene {
       if (show) inst.show();
       else inst.hide();
     }
+    this.soundSpecialFx(fx, inst);
+  }
+
+  /** Sound what the effect's model has PASSED since the last walk: an effect's noise is its
+   *  model's own `SND…` event objects, fired by the clip running over them, and nothing else in
+   *  the game says it — no script plays one. AIemTarget.mdx, the tome glow DotA puts on a hero
+   *  whose recipe completes (and Bleach vs One Piece before it), parks `SNDXAITM` on the first
+   *  frame of its one Birth → AnimSounds "Tome" → Tomes.wav; a map that wants the glow without
+   *  the noise imports a copy of the model with the event cut out, which is what DotA's own
+   *  `ManaFlareBoltImpact_NoSound.mdx` and `HeadhunterWEAPONSRight_NoSound.mdx` are.
+   *
+   *  Walked on the effect's own clock, so a clip that loops says it once a turn and one resumed
+   *  mid-flight does not say its start again. An effect nobody can see is not heard either
+   *  (a fogged blast gives nothing away), but its walk moves on, so nothing is said late.
+   *  `toEnd` finishes a Birth that is about to be taken off the instance. */
+  private soundSpecialFx(fx: SpecialFx, inst: SpawnInstance, toEnd = false): void {
+    const at = fx.sounded;
+    const iv = inst.model.sequences[inst.sequence]?.interval;
+    if (!iv) return;
+    const to = toEnd ? iv[1] : inst.frame;
+    const windows: Array<[number, number]> = [];
+    if (at.seq === -2) windows.length = 0;
+    else if (at.seq !== inst.sequence) windows.push([iv[0], to]); // a clip begun, its first frame included
+    else if (to > at.frame) windows.push([at.frame + 0.001, to]);
+    else if (to < at.frame && fx.timeScale > 0) windows.push([at.frame + 0.001, iv[1]], [iv[0], to]); // round the loop
+    at.seq = inst.sequence;
+    at.frame = to;
+    if (fx.hidden || !this.sounds || !windows.length) return;
+    const u = fx.hostId >= 0 ? this.rts?.simView.units.get(fx.hostId) : undefined;
+    const x = u?.x ?? fx.x;
+    const y = u?.y ?? fx.y;
+    const z = (u ? null : fx.z) ?? this.rts?.groundHeightAt(x, y) ?? 0;
+    for (const [from, upto] of windows) this.sounds.playModelClipEvents(fx.path, from, upto, { x, y, z });
   }
 
   /** Can the local player see this effect right now? An attached one follows its host's own
@@ -9885,8 +9925,8 @@ export class MapViewerScene {
     // it frozen, or walking out of its clip, until its deadline popped it. Those die at normal
     // speed. OURS: no source says what the engine does there.
     if (fx.timeScale <= 0) inst.timeScale = 1;
-    if (this.sizedSeq(inst, "death") >= 0) this.fadeOutFx(inst);
-    else this.playOutFx(inst);
+    if (this.sizedSeq(inst, "death") >= 0) this.fadeOutFx(inst, undefined, fx);
+    else this.playOutFx(inst, fx);
   }
 
   /** "Otherwise finishes current animation": the clip the instance is on runs to its last
@@ -9894,7 +9934,7 @@ export class MapViewerScene {
    *  Stand authored to loop does not start over), and the model stays up for as long as the
    *  particles it already threw outlive it (`particleTail`, the same end a fire-and-forget
    *  spawnEffect gets), then updateDyingFx reaps it. */
-  private playOutFx(inst: SpawnInstance): void {
+  private playOutFx(inst: SpawnInstance, fx: SpecialFx): void {
     const iv = inst.model.sequences[inst.sequence]?.interval;
     if (!iv || !(iv[1] > iv[0]) || iv[0] < 0 || iv[0] > 1e7) {
       inst.setParent?.(null);
@@ -9903,7 +9943,7 @@ export class MapViewerScene {
     }
     inst.setSequenceLoopMode(1);
     const left = Math.max(0, iv[1] - inst.frame) / 1000 / Math.max(inst.timeScale, 1e-3);
-    this.dyingFx.push({ inst, ttl: left + particleTail(inst), tail: true });
+    this.dyingFx.push({ inst, ttl: left + particleTail(inst), tail: true, fx });
   }
 
   // --- Blood Mage orbiting spheres (issue #37) ------------------------------

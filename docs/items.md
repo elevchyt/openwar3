@@ -640,3 +640,22 @@ And two deliberate simplifications, both noted at their handler:
   `ItemStrings.txt` / `ItemAbilityFunc.txt` live
 - [`computer-plus.md`](./computer-plus.md) § "Items: buying them, and pressing them" — the AI half:
   which button Computer+ presses and when, and what it buys
+
+## A pressed item is a CAST
+
+`SimWorld.pressItem` is the one door, and everything the engine does around an effect is there:
+
+- **The `SPELL_*` events.** CHANNEL, CAST, EFFECT, FINISH and ENDCAST are raised for a press as for
+  an ability off the card, with the ITEM's ability as `GetSpellAbilityId`. A custom map's items are
+  triggers on EFFECT and nothing else (all of DotA's are), so without them every one spends its
+  charge on nothing.
+- **An ability with no effect of ours is still cast** — charge, cooldown and events. And a restore
+  row that restores NOTHING (DotA's Smoke of Deceit, `AImr` with DataA empty) is a map's blank, not
+  a restore with nothing to do: it is never refused for a full bar.
+- **Mana.** A press costs its row's `Cost1` (`itemReadyError` says "Not enough mana.").
+- **A channel is held** (`holdItemChannel`): a row whose code is in `CHANNELED` puts the user on the
+  cast order for the row's length, and an order, a stun or a `PauseUnit` breaks it and raises
+  ENDCAST. DotA's Scroll of Town Portal is `ANto` (Tornado) for exactly that; stock has the Horn of
+  the Clouds ("Allows the Hero to channel the Cloud ability").
+- **Aimed at a tree** (`aimsAtTree`): the click picks the trunk, flashes it as a harvest click does,
+  and reaches it at its block rather than its centre.
