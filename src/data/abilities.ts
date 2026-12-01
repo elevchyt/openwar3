@@ -439,7 +439,9 @@ export interface AbilityDef {
    *  `fxLoopSound`/`fxSound` are AbilitySounds.slk LABELS, like `effectSound` — not paths. */
   fxArt: string; // the effect object's Effectart — the field/area model
   fxSpecialArt: string; // its Specialart — the per-target burst (Healing Spray)
-  fxMissileArt: string; // its Missileart (Volcano's rising rock)
+  fxMissileArt: string; // its Missileart (the rock a Volcano throws), with the two numbers it flies at
+  fxMissileSpeed: number;
+  fxMissileArc: number;
   /** …and its Targetart: the model an effect object PUTS somewhere rather than paints — Sentinel's
    *  `[XEsn] Targetart = Units\NightElf\Owl\Owl.mdl`, the owl on its tree. */
   fxTargetArt: string;
@@ -1542,6 +1544,8 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
       fxArt: mdlPath(buffField(func, str(r, "efctid1"), "Effectart")),
       fxSpecialArt: mdlPath(buffField(func, str(r, "efctid1"), "Specialart")),
       fxMissileArt: mdlPath(buffField(func, str(r, "efctid1"), "Missileart")),
+      fxMissileSpeed: Number(buffField(func, str(r, "efctid1"), "Missilespeed")) || 0,
+      fxMissileArc: Number(buffField(func, str(r, "efctid1"), "Missilearc")) || 0,
       fxTargetArt: mdlPath(buffField(func, str(r, "efctid1"), "Targetart")),
       fxLoopSound: buffField(func, str(r, "efctid1"), "Effectsoundlooped"), // a LABEL, not a path
       fxSound: buffField(func, str(r, "efctid1"), "Effectsound"),
@@ -1669,6 +1673,8 @@ function addUiButton(defs: Map<string, AbilityDef>, id: string, func: MappedData
     fxArt: "",
     fxSpecialArt: "",
     fxMissileArt: "",
+    fxMissileSpeed: 0,
+    fxMissileArc: 0,
     fxTargetArt: "",
     fxLoopSound: "",
     fxSound: "",

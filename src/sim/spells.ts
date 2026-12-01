@@ -595,6 +595,17 @@ export interface SpellFieldInit {
    * wave thrown after he has died or wandered — it still leaves from where he stood.
    */
   thrown?: { speed: number; arc: number };
+  /** The wave is thrown OUT OF THE CENTRE instead, in this many concentric rings over `area` — a
+   *  Volcano's rocks (`rocks`, the missile), from a vent `height` up that takes `rise` seconds to
+   *  stand. Each ring is its own impact, hurting only what stands in it and when ITS rocks land,
+   *  so a body is hit once a wave. */
+  rings?: { count: number; rocks: string; speed: number; arc: number; spacing: number; height: number; rise: number };
+  /** `centerArt` by DESTRUCTIBLE type instead of by path: the row's own model (with the map's w3b
+   *  edits, which the renderer's tables have and the sim's have not) — Volcano's `UnitID1 = Volc`. */
+  centerDestructible?: string;
+  /** A model played once at the centre as the last wave goes — `[XNvc] Specialart =
+   *  VolcanoDeath.mdl`, the dust and lava over the cone as it sinks. */
+  endArt?: string;
 }
 
 /** The model a FIELD paints on the ground, and the looping bed it lays under it.
@@ -750,6 +761,13 @@ const FLAMESTRIKE_EMBERS = "Abilities\\Spells\\Human\\FlameStrike\\FlameStrikeEm
 /** The share of Volcano's `Area1` that takes FULL damage; the rest takes `Nvc6 "Half Damage
  *  Factor"`. OURS — the row gives no radius for the ring (see the `ANvc` handler). */
 const VOLCANO_FULL_SHARE = 0.5;
+/** How far apart a Volcano's rocks land, along each ring and (so) how many a ring throws. OURS:
+ *  the row counts the rings and nothing counts the rocks. Wide enough to keep the craters
+ *  (`[NVCR]` Scale 75, a 150-unit splat) from overlapping. */
+const VOLCANO_ROCK_SPACING = 200;
+/** The vent: Volcano.mdx's tallest bone (`Tube01`) climbs to 223 over the model's Birth, whose rim
+ *  then stands 200 over the ground (the Stand clip's extent), 5 s after it starts. */
+const VOLCANO_VENT = { height: 200, rise: 5 };
 
 /** Effect duration on a target: heroes resist longer effects (herodur). */
 export function dur(lvl: AbilityLevel, target: SimUnit): number {
@@ -2891,7 +2909,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // <DataC1> seconds, a wave of molten rocks is hurled … causing <DataE1> damage to each
   // target and stunning it for <Dur1> seconds. Buildings take <DataD1> times more damage …
   // Lasts 35 seconds.":
-  //   DataA "Rock Ring Count"          3     presentation — not modelled
+  //   DataA "Rock Ring Count"          3     how many rings of rocks a wave throws (`rings`)
   //   DataB "Wave Count"               8     ┐ a wave on the press and one every 5 s after:
   //   DataC "Wave Interval"            5     ┘ 0, 5 … 35, which is the tooltip's 35 seconds
   //   DataD "Building Damage Factor"   2
@@ -2904,12 +2922,20 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // WHERE the half-damage ring starts is OURS, and the one number here that is. The row
   // states the factor and exactly one distance (`Area1` = 500); no column, no string and
   // nothing we could find written about the spell says where full damage stops, and the
-  // real spell throws individual rocks whose landing pattern (DataA's rings) we do not
-  // model either. So the two zones are laid out the way every OTHER full/half pair in the
+  // real spell throws individual rocks whose landing pattern inside DataA's rings is unknown
+  // too (ours: evenly spaced, VOLCANO_ROCK_SPACING). So the two zones are laid out the way every OTHER full/half pair in the
   // data is — full damage inside, the factor outside, the named area the outer edge
   // (Pulverize's `War3`/`War4`, a weapon's Farea/Harea) — with the boundary at
   // VOLCANO_FULL_SHARE of `Area1`: full to 250, half from 250 to 500. Retune that constant,
   // not the handler, if the client is ever measured.
+  //
+  // None of its ART is in a field an ability's art is usually in, which is why it erupted on
+  // bare ground. The cone is a DESTRUCTIBLE, `UnitID1 = Volc` (DestructableData: Volcano.mdl —
+  // Birth 5 s, Stand, Death 5 s), and the rocks are the EFFECT OBJECT's missile, `[XNvc]
+  // Missileart = VolcanoMissile.mdl` at its own `Missilespeed` 400 and `Missilearc` 0.8, with
+  // `Specialart = VolcanoDeath.mdl` the burst it sinks in. The cone is drawn as the field's
+  // centre model rather than put down as a destructible: its row stamps no pathing (`pathTex
+  // _`) and nothing may attack it (`targType decoration`), so all it would add is a thing to click.
   ANvc: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
     api.addSpellField({
@@ -2921,6 +2947,11 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       halfRing: { fullRadius: (lvl.area || 500) * VOLCANO_FULL_SHARE, factor: d(lvl, 5, 0.5) },
       stun: { duration: lvl.duration, heroDuration: lvl.heroDuration, ...fx(def) },
       casterId: caster.id, art: fieldArt(def), loopSound: fieldLoop(def), skipEthereal: true,
+      centerDestructible: lvl.summon, endArt: def.fxSpecialArt,
+      ...(def.fxMissileArt ? { rings: {
+        count: Math.max(1, Math.round(d(lvl, 0, 3))), rocks: def.fxMissileArt,
+        speed: def.fxMissileSpeed, arc: def.fxMissileArc, spacing: VOLCANO_ROCK_SPACING, ...VOLCANO_VENT,
+      } } : {}),
     });
   },
 

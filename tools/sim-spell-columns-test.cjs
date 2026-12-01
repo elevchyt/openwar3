@@ -120,6 +120,15 @@ console.log("Volcano (ANvc): DataB waves of DataE, DataC apart, ×DataD on a bui
   const row = lvl("ANvc");
   check("the row: 8 waves of 100, 5 s apart, ×2 on buildings, half factor 0.5, 2 s stun", [row.data[1], row.data[4], row.data[2], row.data[3], row.data[5], row.duration, row.heroDuration], [8, 100, 5, 2, 0.5, 2, 1]);
   check("the press is accepted", w.issueCast(fire.id, "ANvc", 0, X, C), true);
+  // The cone is a DESTRUCTIBLE (`UnitID1`) and the rocks are the effect object's missile
+  // (`[XNvc]`): neither is on an art field, and the eruption used to be bare ground.
+  let opened = 0;
+  while (!w.activeSpellFields().length && opened < 5) { w.tick(DT); opened += DT; }
+  check("the cone is UnitID1's destructible", w.activeSpellFields()[0]?.centerDestructible, "Volc");
+  const rocks = [...w.projectiles.values()].filter((p) => /VolcanoMissile/i.test(p.art));
+  check("rocks fly, at [XNvc]'s Missilespeed 400 and Missilearc 0.8", [rocks.length > 0, rocks[0]?.speed, rocks[0]?.arc], [true, 400, 0.8]);
+  check("…in DataA = 3 rings over Area1", [...new Set(rocks.map((p) => Math.round(p.startDist)))].sort((a, b) => a - b), [83, 250, 417]);
+  check("…and nothing is hurt before they land", near.hp, 100000);
   run(w, 2);
   // Whole waves of 100: the Footmen's own trickle of regeneration is rounded away.
   const lost = (u) => Math.round((100000 - u.hp) / 50) * 50;
@@ -130,7 +139,9 @@ console.log("Volcano (ANvc): DataB waves of DataE, DataC apart, ×DataD on a bui
   run(w, 2);
   check("the stun is Dur1 = 2 s, so it is over before the next wave", near.buffs.some((b) => b.kind === "stun"), false);
   check("nothing more has landed inside one Wave Interval", lost(near), 100);
-  run(w, 50);
+  const ends = [];
+  for (let i = 0; i < 50 / DT; i++) { w.tick(DT); for (const e of w.drainSpellEffects()) if (/VolcanoDeath/i.test(e.art)) ends.push(e); }
+  check("it sinks once, in [XNvc]'s Specialart", ends.length, 1);
   check("eight waves in all: 800, not 96 — and 400 in the ring", [lost(near), lost(edge)], [800, 400]);
 }
 

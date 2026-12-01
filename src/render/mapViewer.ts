@@ -8947,7 +8947,8 @@ export class MapViewerScene {
 
   /**
    * The model a running field holds at its CENTRE (SpellFieldInit.centerArt) — Earthquake's
-   * `EarthQuakeTarget.mdx` over the whole circle. The same three acts as collectFieldCasterFx,
+   * `EarthQuakeTarget.mdx` over the whole circle — or a destructible type's own model, Volcano's
+   * `Volc` (centerDestructible). The same three acts as collectFieldCasterFx,
    * on the pool for the same reason: Birth as the field opens, its Stand looped while
    * `activeSpellFields` lists it, Death the frame it stops (waves spent, or the Far Seer's
    * channel broken). Pinned to the field's point rather than to a unit. A field you cannot
@@ -8958,8 +8959,9 @@ export class MapViewerScene {
     const world = this.rts?.simWorld;
     if (!world) return;
     for (const f of world.activeSpellFields()) {
-      if (!f.centerArt || !this.pointVisible(f.x, f.y)) continue;
-      this.trackBuffFx(active, `fieldg|${f.casterId}|${f.code}|${Math.round(f.x)}|${Math.round(f.y)}`, { path: f.centerArt, attach: [] }, f.casterId, undefined, true, [f.x, f.y]);
+      const path = f.centerArt || (f.centerDestructible ? mdlPath(this.viewer.doodadsData.getRow(f.centerDestructible)?.string("file") ?? "") : "");
+      if (!path || !this.pointVisible(f.x, f.y)) continue;
+      this.trackBuffFx(active, `fieldg|${f.casterId}|${f.code}|${Math.round(f.x)}|${Math.round(f.y)}`, { path, attach: [] }, f.casterId, undefined, true, [f.x, f.y]);
     }
   }
 
