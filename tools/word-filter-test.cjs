@@ -40,6 +40,8 @@ for (const [said, want] of [
   ["nigger", "@#%!"],
   ["_shit_", "_@#%!_"],
   // Left alone.
+  // Who somebody is, is not a bad word.
+  ["gay gays gayboy lesbian lesbians queer queers trans transgender transsexual", "gay gays gayboy lesbian lesbians queer queers trans transgender transsexual"],
   ["what the hell, screw that crap, gay", "what the hell, screw that crap, gay"],
   ["pass the grass, class assassin", "pass the grass, class assassin"],
   ["Hellscream hellhound Michelle", "Hellscream hellhound Michelle"],
@@ -57,7 +59,7 @@ for (const n of ["fuck", "FuckYou", "xXBigDickXx", "bigdick", "BIGDICK", "Dick69
   check(`${n} is bad`, F.isBadName(n), true);
 for (const n of ["Player", "Grubby", "Hassan", "Cassidy", "Michelle", "Dickens", "Hitchcock", "Riddick", "Peacock", "Hellscream",
   "GromHellscream", "Assassin", "BassMaster", "Scunthorpe", "Title", "Horsemen", "Thrall", "Moon", "Sky455", "Saltwater", "Mitsubishi",
-  "Penelope", "Λευτέρης", "Иван", "Player 2", "xX_Arthas_Xx", "A B C", "Cumberland", "Analyst", "Butterfly", "Sussex", "HellRider", "GayGuy", "Screwdriver"])
+  "Penelope", "Λευτέρης", "Иван", "Player 2", "xX_Arthas_Xx", "A B C", "Cumberland", "Analyst", "Butterfly", "Sussex", "HellRider", "GayGuy", "gayboy", "LesbianElf", "queerlord", "QUEER", "TransRights", "transgender", "xXgaygirlXx", "Screwdriver"])
   check(`${n} is fine`, F.isBadName(n), false);
 
 check("a fine name is kept as it is", F.cleanName("Grubby"), "Grubby");
