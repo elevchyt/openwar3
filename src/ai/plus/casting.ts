@@ -1,4 +1,4 @@
-import { isRepairCode, NO_AOE_CURSOR, targetFlagSet, type AbilityDef, type AbilityLevel } from "../../data/abilities";
+import { isRepairCode, DIRECTIONAL_WAVES, targetFlagSet, type AbilityDef, type AbilityLevel } from "../../data/abilities";
 import type { SimUnit } from "../../sim/world";
 import { DISPEL_CODES, POLARITY_DAMAGE_SHARE, POLARITY_SPELLS, worthDispelling } from "../../sim/spells";
 import { friendlySpell, near, seenFoes, stripsOwnShield, treeAim, treeSpots, waveDistance, waveHalfWidth, type CasterView } from "../casting";
@@ -140,7 +140,7 @@ const ROLES: Partial<Record<Role, readonly string[]>> = {
     // IMPALE, with its cousins rather than with the stuns, and it belongs here for the same
     // reason they do: it is the Crypt Lord's LINE NUKE. `Uim1..4` is a wave group in
     // AbilityMetaData exactly as `Osh1..4` and `Ucs1..4` are (data/abilities.ts
-    // `NO_AOE_CURSOR`), it is aimed the same way — a direction, scored by what the corridor
+    // `DIRECTIONAL_WAVES`), it is aimed the same way — a direction, scored by what the corridor
     // catches — and `UndeadAbilityStrings [AUim]` leads with the damage: "shooting spiked
     // tendrils out in a straight line, dealing <AUim,DataC1> damage and hurling enemy ground
     // units into the air in their wake". The air time is one second (`Uim4`) and rides the
@@ -2214,7 +2214,7 @@ export class PlusCaster {
     // Trees first (there is no cast without them), the nearest one to the enemy second.
     if (role === "summon" && treeAim(def)) return this.treeSpot(u, code, lvl, foes, quorum);
 
-    const wave = NO_AOE_CURSOR.has(def.code);
+    const wave = DIRECTIONAL_WAVES.has(def.code);
     const reach = wave ? waveDistance(def, lvl) : lvl.castRange;
     const legal: Array<{ x: number; y: number }> = [];
     let best: { x: number; y: number } | null = null;

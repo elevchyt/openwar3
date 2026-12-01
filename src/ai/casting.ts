@@ -1,4 +1,4 @@
-import { NO_AOE_CURSOR, isRepairCode, targetFlagSet, type AbilityDef, type AbilityLevel } from "../data/abilities";
+import { DIRECTIONAL_WAVES, isRepairCode, targetFlagSet, type AbilityDef, type AbilityLevel } from "../data/abilities";
 import { AttackType } from "../data/enums";
 import type { Command } from "../game/commands";
 import { clockedBuff, survivesDispel } from "../sim/spells";
@@ -698,7 +698,7 @@ export class AiCaster {
    * Where a point / no-target ability goes.
    *
    * Three shapes, and the ability's own row says which it is:
-   *  * a **wave** (`NO_AOE_CURSOR`'s directional family) — the click only picks a DIRECTION,
+   *  * a **wave** (`DIRECTIONAL_WAVES`'s directional family) — the click only picks a DIRECTION,
    *    so the count is over a corridor `DataC` long and `Area1` wide, the same geometry
    *    `SPELL_HANDLERS`' wave entries sweep;
    *  * a **circle** — `Area1` around the clicked point;
@@ -742,7 +742,7 @@ export class AiCaster {
     // trunk is the whole requirement here — this caster keeps no quorum of its own.
     if (treeAim(def)) return treeSpots(this.view, u, code, lvl, foes, 1)[0] ?? null;
 
-    const wave = NO_AOE_CURSOR.has(def.code);
+    const wave = DIRECTIONAL_WAVES.has(def.code);
     const reach = wave ? waveDistance(def, lvl) : lvl.castRange;
     let best: { x: number; y: number } | null = null;
     let bestCount = need - 1;
@@ -916,7 +916,7 @@ export function friendlySpell(def: AbilityDef): boolean {
 /**
  * IMPALE'S OWN META GROUP — the one wave family whose Data columns are numbered differently.
  *
- * `Units\\AbilityMetaData.slk` declares three wave groups (see NO_AOE_CURSOR in
+ * `Units\\AbilityMetaData.slk` declares three wave groups (see DIRECTIONAL_WAVES in
  * data/abilities.ts): `Osh1..4` (AOsh,ACsh,ACst), `Ucs1..4` (AUcs,ANbf,ACbc,ACbf,ACca,ACcv) and
  * `Uim1..4` (AUim,ACmp). The first two put the DISTANCE in `DataC`; Impale puts it in `DataA`
  * and its `DataC` is the DAMAGE — `UI\\WorldEditStrings.txt` names them `Uim1` **Wave Distance**

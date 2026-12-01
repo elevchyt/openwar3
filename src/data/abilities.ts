@@ -464,6 +464,16 @@ export interface AbilityDef {
   orderOff: string; // autocast off (Orderoff)
 }
 
+/** The directional WAVES — the first shape in NO_AOE_CURSOR's list, and the three wave groups of
+ *  AbilityMetaData it is read off. A set of its own because the computers aim a wave as a corridor
+ *  from the caster (ai/casting.ts, ai/plus/casting.ts), which is not what "no circle" means. */
+export const DIRECTIONAL_WAVES: ReadonlySet<string> = new Set<string>([
+  "AOsh", "ACsh", "ACst", // Shockwave, and the creep/trap variants
+  "AUcs", "ACca", // Carrion Swarm (+ creep)
+  "ANbf", "ACbc", "ACbf", "ACcv", // Breath of Fire/Frost, Crushing Wave
+  "AUim", "ACmp", // Impale (+ creep)
+]);
+
 /**
  * Point-target spells that arm with NO `SpellAreaOfEffect` circle under the cursor.
  *
@@ -490,6 +500,10 @@ export interface AbilityDef {
  *     a destination on the far side of the map (`Rng1`=99999). Drawing an 1100 circle where
  *     the player is pointing would name units the scroll never looks at. Mass Teleport is
  *     the same shape and escapes only because it is aimed at a UNIT (see `AHmt`).
+ *     STAMPEDE is this one too: its herd runs from `Area1` = 1000 BEHIND the Beastmaster to
+ *     1000 ahead of him, over as much to either side, and `Rng1` = 300 only says how near he
+ *     stands to a click that gives the herd its heading. 1.30.4 arms it with the bare reticle.
+ *     It is in the list and NOT in DIRECTIONAL_WAVES: nothing leaves him in a line.
  *
  * `targs1` cannot stand in for any of this, and Blizzard (`AHbz`) is the proof: the spell the
  * circle exists for carries `targs1` = `_` exactly as Far Sight does, because its victims come
@@ -498,12 +512,9 @@ export interface AbilityDef {
  * Not in here, and worth saying why: Forked Lightning shares Carrion Swarm's `Ucs3`/`Ucs4`
  * cone fields but is cast on a UNIT, so it never arms a point in the first place.
  */
-export const NO_AOE_CURSOR = new Set<string>([
+export const NO_AOE_CURSOR: ReadonlySet<string> = new Set<string>([
   // 1 — directional waves
-  "AOsh", "ACsh", "ACst", // Shockwave, and the creep/trap variants
-  "AUcs", "ACca", // Carrion Swarm (+ creep)
-  "ANbf", "ACbc", "ACbf", "ACcv", // Breath of Fire/Frost, Crushing Wave
-  "AUim", "ACmp", // Impale (+ creep)
+  ...DIRECTIONAL_WAVES,
   // 2 — an Area that is not an effect on units: the REVEALS (see REVEAL_CODES)
   "AOfs", // Far Sight — `Area1` is the radius of map it reveals
   "AIta", // Crystal Ball, and the Arcane Tower's Reveal (`AHta`, code AIta) — the same radius
@@ -512,6 +523,7 @@ export const NO_AOE_CURSOR = new Set<string>([
   "Afla", // Flare — the Mortar Team's, the same flare
   // 3 — an Area measured around the caster, not at the click
   "AItp", // Scroll of Town Portal — `Area1` is the escort that travels with the Hero
+  "ANst", // Stampede — `Area1` is the ground the herd crosses, and the click is its heading
 ]);
 
 /**
