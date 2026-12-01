@@ -353,3 +353,18 @@ from never cross the wire.
   difference is ever established, the row comes back rather than the behaviour changing under
   a setting nobody can see.
 * **`ToolTipStonesIcon`** is unused: nothing in melee spends Mana Stones. A custom map might.
+
+## A passive with no tooltip has no button, and a rank's tooltip keeps its place
+
+`Tip` and `Ubertip` are per-rank lists, and an entry a map EMPTIED is that rank's entry:
+`Tip="","Permanent Invisibility - [Level 2]",…` says rank 1 has no title. The loader used to
+drop empty entries, which slid every later rank down one (`ranked`, `src/data/abilities.ts`).
+
+It matters because of the rule it feeds: **a passive with neither a Tip nor an Ubertip at the
+rank its unit holds draws no command button** (`pushAbilityButtons`). The stock rows shaped that
+way are the ones the game shows nothing for — the fountains' `ACnr`/`ANre`, the Healing Ward's
+`Aoar`, the Disease Cloud's `Aap2`, each with an `Art` and no words — and maps hide passives
+with it on purpose. DotA v6.71b has 32: its "Spell Damage Reduction" rows, its hero glow, and
+`A20L`, the invisibility Smoke of Deceit hands out — a copy of Rikimaru's ultimate with the
+same `Art` and `Buttonpos`, rank 1's words emptied and nothing else changed. In the real client
+the smoked hero's card is empty in that cell and Rikimaru's shows the icon.

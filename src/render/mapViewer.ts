@@ -1271,6 +1271,12 @@ const RACE_STRING_KEY: Record<PlayableRace | "random", string> = {
  *  with distance the way a Blizzard cast across the screen does. OURS, by ear. */
 const FIELD_LOOP_GAIN: Record<string, number> = { AUls: 0.28 };
 
+/** A per-rank string list's entry for `rank` ITSELF — the last one for a rank past the list,
+ *  "" for an empty list — with its markup and blanks stripped: is there anything to read? */
+function ownAt(list: readonly string[], rank: number): string {
+  return (list[Math.min(Math.max(1, rank), list.length) - 1] ?? "").replace(/\|c[0-9a-f]{8}|\|r|\|n/gi, "").trim();
+}
+
 export class MapViewerScene {
   // The game camera's shape — what the view opens at and what ResetToGameCamera returns to
   // (7.24).
@@ -15867,6 +15873,16 @@ export class MapViewerScene {
       // dropped for, whose row has an Art and no Tip, no Ubertip and no Buttonpos — a button
       // in the top-left corner that names itself and does nothing (issue #188).
       if (su.ward && def.target === "passive") continue;
+      // A PASSIVE with nothing to say draws no button: no `Tip` and no `Ubertip` at the rank the
+      // unit holds. The stock rows that are like that are exactly the ones the game shows no
+      // button for — the fountains' `ACnr`/`ANre`, the Healing Ward's `Aoar` above, the Disease
+      // Cloud's `Aap2`, each with an `Art` and no words — and a map uses it on purpose: DotA's
+      // Smoke of Deceit hands a hero `A20L`, a copy of Rikimaru's Permanent Invisibility
+      // (`A00J`: same `Art`, same `Buttonpos=3,2`) whose rank-1 Tip and Ubertip were emptied
+      // and nothing else changed, and in the real client the hero's card shows nothing in that
+      // cell while the smoke lasts (the developer's screenshot) where Rikimaru's shows the icon.
+      // The rank's OWN entry, not `abilityTip`'s fallback: `A20L` still carries ranks 2 and 3.
+      if (def.target === "passive" && !ownAt(def.tips, ab.level) && !ownAt(def.uberTips, ab.level)) continue;
       const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
       // A PERMANENT form has no second face at all: a Destroyer still lists `Aave` in its
       // abilList, but "Once morphed, the Destroyer cannot turn back into an Obsidian Statue"

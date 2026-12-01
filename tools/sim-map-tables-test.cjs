@@ -76,7 +76,13 @@ console.log("\nan omitted Data cell is ZERO, a dash is not this ability's column
     'C;X1;Y3;K"A06P"', 'C;X2;K"AHbz"', "C;X3;K1", "C;X4;K10", "C;X7;K1",
     "E",
   ].join("\r\n");
-  const reg = loadAbilityRegistry(memory("map", { "Units\\AbilityData.slk": slk }));
+  const reg = loadAbilityRegistry(memory("map", {
+    "Units\\AbilityData.slk": slk,
+    // A rank a map EMPTIED keeps its place (DotA's `A20L`: rank 1 blanked so it draws no button).
+    "Units\\HumanAbilityStrings.txt": '[A15S]\r\nTip="","Decay - [Level 2]"\r\nUbertip="","Second rank."\r\n',
+  }));
+  check("an emptied rank-1 Tip stays rank 1's", reg.get("A15S")?.tips, ["", "Decay - [Level 2]"]);
+  check("…and its Ubertip", reg.get("A15S")?.uberTips, ["", "Second rank."]);
   const lvl = reg.get("A15S")?.levelData[0];
   check("the cell that is there reads its number", lvl?.data[0], 10);
   check("a dash stays 'not stated', so a handler's default can speak", Number.isNaN(lvl?.data[1]), true);

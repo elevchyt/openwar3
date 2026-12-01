@@ -1723,10 +1723,20 @@ export function requiredHeroLevel(def: AbilityDef, rank: number): number {
 // why this must NOT split on bare commas: an Ubertip sentence is full of them.
 function splitList(v: string): string[] {
   if (!v) return [];
-  return v
-    .split(/",\s*"/)
-    .map((p) => rawTip(p))
-    .filter(Boolean);
+  return ranked(v.split(/",\s*"/).map((p) => rawTip(p)));
+}
+
+/**
+ * A per-rank list keeps its PLACES. An entry a map emptied is that rank's entry — `Tip="","Permanent
+ * Invisibility - [Level 2]",…` says rank 1 has no title — and dropping it slid every later rank
+ * down one, so the rank the map had blanked wore rank 2's words (DotA's `A20L`, the invisibility
+ * its Smoke of Deceit hands out: emptied at rank 1 precisely so that it shows no button). Only
+ * the empties at the END go, which is what keeps a list of nothing an empty list.
+ */
+function ranked(parts: string[]): string[] {
+  let end = parts.length;
+  while (end > 0 && !parts[end - 1]) end--;
+  return parts.slice(0, end);
 }
 
 // `Tip`, unlike `Ubertip`, is an UNQUOTED comma-separated list — one title per rank
@@ -1734,7 +1744,7 @@ function splitList(v: string): string[] {
 // literal comma, so a bare split is safe here and splitList's `","` rule is not.
 function splitTips(v: string): string[] {
   if (!v) return [];
-  return v.split(",").map((p) => rawTip(p)).filter(Boolean);
+  return ranked(v.split(",").map((p) => rawTip(p)));
 }
 
 // Keep the WC3 markup — it's the tooltip's formatting (src/ui/wc3Text.ts). Only the
