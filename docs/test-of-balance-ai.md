@@ -64,6 +64,11 @@ Every weight in rewards.ts and items.ts is OURS; the map says what a reward does
 - v1.30 was saved by a 3.0 editor and needed the engine taught its file formats before it would
   load at all (docs/map-compatibility.md "A 3.0 editor's map"). It plays now, with the same module
   and no version check anywhere in it.
+- The **wall** (`Trig_Walls`: past 2500 units of the pillar a hero loses 5 % of its life each half
+  second) is only DRAWN in v1.24: 100 `BarkSkinTarget` effects, one every 3.6 degrees at 2500, seen
+  wherever a unit's sight reaches them. v1.30's `Trig_start_Actions` creates the same 100 at
+  `udg_PP` — the pillar's own spot, with no angle and no distance — and never moves them, so that
+  version's wall is invisible in its own script.
 - The ending sequence (after the last day) is answered by its dialog only; nothing about the end
   boss is special-cased.
 

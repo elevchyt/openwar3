@@ -458,7 +458,8 @@ console.log("\nPermanent Immolation: alight from birth, on a unit with no mana")
   const w = world();
   const inf = creep(w, "ninf", 1000, 1000);
   check("the Infernal has no mana pool", inf.maxMana, 0);
-  check("…and is alight anyway", !!inf.immolation, true);
+  // `[BNpi] Targetart=` — empty: the Infernal's flames are its own model's, so nothing is worn.
+  check("…and wears no buff art, [BNpi] naming none", inf.buffs.length, 0);
   // Disarmed for the measurement: an Infernal that is also SWINGING at these Footmen makes
   // the burn unreadable (it was 45 a second, most of it a fist).
   inf.weapons = [];
@@ -475,7 +476,47 @@ console.log("\nPermanent Immolation: alight from birth, on a unit with no mana")
   check("a Footman beside it burns", near.hp < b0, true);
   check("…at DataA's 10 a second", Math.round((b0 - near.hp) / 4), 10);
   check("…and one out of the circle does not", far.hp, far.maxHp);
-  check("the fire is still lit after four seconds of no mana", !!inf.immolation, true);
+  const b1 = near.hp;
+  run(w, null, 4);
+  check("…and still burns after eight seconds of no mana", near.hp < b1, true);
+}
+
+console.log("\nPermanent Immolation (graphic): `[Bpig]`'s red flames, worn for as long as it is owned");
+{
+  // `[Bpig] Targetart = …\ImmolationRed\ImmolationRedTarget.mdl`, `Targetattach = chest`.
+  const w = world();
+  const dh = spawn(w, "Edem", 1000, 1000, 0, 0);
+  const worn = () => dh.buffs.filter((b) => b.buffId === "Bpig");
+  // A hero skill at rank 0 (Test of Balance makes it one) is not burning yet.
+  dh.abilities.push({ id: "Apig", code: "Apig", level: 0, cooldownLeft: 0, autocastOn: false });
+  dh.abilities.push({ id: "AEim", code: "AEim", level: 1, cooldownLeft: 0, autocastOn: false });
+  run(w, null, 1);
+  check("unlearned, it wears nothing", worn().length, 0);
+  dh.abilities.find((a) => a.id === "Apig").level = 1;
+  run(w, null, 1);
+  check("learned, it wears one fire", worn().length, 1);
+  check("…the buff row's own model", /ImmolationRedTarget/i.test(worn()[0]?.fx?.[0]?.path ?? ""), true);
+  check("…on the row's own bone", (worn()[0]?.fx?.[0]?.attach ?? []).join(","), "chest");
+  check("…and the toggle beside it is out", dh.immolation, "");
+  dh.mana = dh.maxMana;
+  check("…and still pressable", w.issueCast(dh.id, "AEim"), true);
+  check("…which lights the toggle, not the permanent one", dh.immolation, "AEim");
+  w.issueCast(dh.id, "AEim");
+  check("…and putting it out leaves the permanent fire", `${dh.immolation}|${worn().length}`, "|1");
+  const near = spawn(w, "hfoo", 1150, 1000, 1, 1);
+  w.issueHold(near.id);
+  dh.weapons = [];
+  dh.weapon = null;
+  const b0 = near.hp;
+  run(w, null, 4);
+  check("…and the row's own DataA burns", Math.round((b0 - near.hp) / 4), 10);
+  dh.abilities.find((a) => a.id === "Apig").level = 0;
+  run(w, null, 1);
+  check("unlearned again, the fire goes out", worn().length, 0);
+  dh.abilities.find((a) => a.id === "Apig").level = 1;
+  run(w, null, 1);
+  w.removeAbility(dh.id, "Apig");
+  check("taken off by a script, at once", worn().length, 0);
 }
 
 console.log("\nImmolation: an instant toggle — priced once to light, free to put out, and no order lost");

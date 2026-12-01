@@ -520,6 +520,9 @@ export interface SimAbility {
    *  See SimWorld.scriptDisabled for what each one stops. */
   disableCount?: number;
   hideCount?: number;
+  /** A PERMANENT immolation's own clock: seconds toward its next burn (tickPermanentImmolation).
+   *  On the entry because every such ability on a sheet burns by itself. Host state. */
+  burnTick?: number;
   /** THIS unit's own copy of its ability row, made the first time a script writes one of its
    *  fields (`BlzSetAbility…Field` on `BlzGetUnitAbility` — docs/map-compatibility.md). WC3's
    *  abilities are INSTANCES: Test of Balance's cooldown rewards shorten one hero's `acdn`, and
@@ -3591,12 +3594,13 @@ const PERMANENT_INVIS = new Set(["Agho", "Apiv"]);
  * has grown since — a script answering a damage event mid-step is a real way for that to happen.
  * Module state rather than world state: it is a scratch of the loop, never saved.
  */
-const GATE_PERMANENT_INVIS = 1, GATE_EXHUME = 2, GATE_MINE = 4, GATE_PHOENIX_FIRE = 8, GATE_REPLENISH = 16, GATE_REPAIR = 32, GATE_CHAOS = 64;
+const GATE_PERMANENT_INVIS = 1, GATE_EXHUME = 2, GATE_MINE = 4, GATE_PHOENIX_FIRE = 8, GATE_REPLENISH = 16, GATE_REPAIR = 32, GATE_CHAOS = 64, GATE_PERMANENT_IMMOLATION = 128;
 const GATE_BITS = new Map<string, number>([
   ...[...PERMANENT_INVIS].map((c) => [c, GATE_PERMANENT_INVIS] as [string, number]),
   ["Aexh", GATE_EXHUME], ["Amin", GATE_MINE], ["Apxf", GATE_PHOENIX_FIRE], ["Ambt", GATE_REPLENISH],
   ["Arep", GATE_REPAIR], ["Arst", GATE_REPAIR], ["Aren", GATE_REPAIR], // isRepairCode's three
   ["Acha", GATE_CHAOS],
+  ["ANpi", GATE_PERMANENT_IMMOLATION], ["Apig", GATE_PERMANENT_IMMOLATION], // PERMANENT_IMMOLATION's two
 ]);
 let abilityAdds = 0;
 let gateSeen = -1;
@@ -3814,6 +3818,8 @@ const IMMEDIATE = new Set(["AHds", "ACds", "AOwk", "Amil", "Amic", "AEim"]);
 // (Graphic)" — the same Eim1..Eim3 columns (AbilityMetaData lists `AEim,ACim,ANpi,Apmf,Apig`
 // for all three), alight from birth, costing nothing. DotA's Red Dragon Hide is an `Apig`.
 const PERMANENT_IMMOLATION = new Set(["ANpi", "Apig"]);
+/** The buff group a permanent immolation's flames are worn under, its buff row's id after it. */
+const PERMANENT_BURN_GROUP = "permBurn:";
 /** The detector codes an ITEM can carry (recomputeStats' True Sight, the carried half). */
 const CARRIED_DETECTORS = ["Atru", "Adet", "Adts"] as const;
 /** The tech census's walk (TechState): one row a unit, written into ONE object that is handed out
@@ -9017,6 +9023,7 @@ export class SimWorld {
       const was = kept.get(a.id);
       return was ? { ...a, level: Math.max(a.level, was.level), cooldownLeft: was.cooldownLeft, autocastOn: was.autocastOn } : a;
     });
+    this.shedPermanentBurn(u); // …and the flames of a permanent immolation the new body has not got
     // What it produces is a property of the TYPE, so re-derive it: a structure that only gains
     // a training list on upgrade would otherwise never get a rally point.
     if (u.building && this.techReg) u.building.producesUnits = this.techReg.producesUnits(toTypeId) || carriesRally(def.abilities, this.abilities);
@@ -9756,29 +9763,29 @@ export class SimWorld {
    *  the flare on each unit it catches. */
   private tickImmolation(u: SimUnit, dt: number): void {
     if (!u.immolation) return;
-    const def = this.abilities?.get(u.immolation);
     const ab = u.abilities.find((a) => a.id === u.immolation);
+    const def = ab && this.abilityDefOf(ab); // this unit's own copy of the row, if a script wrote one
     if (!def || !ab) return this.douseImmolation(u);
     const lvl = def.levelData[Math.min(ab.level || 1, def.levelData.length) - 1];
     if (!lvl) return this.douseImmolation(u);
-    // A PERMANENT one pays nothing and can never go out (see recomputeStats). Skipping both
-    // clauses is not a shortcut: its `DataB`/`DataC` are 0, so the buffer test would read
-    // "mana ≤ 0" and douse the Infernal's fire on the first tick — it has no mana pool at all.
-    if (!PERMANENT_IMMOLATION.has(def.code)) {
-      u.mana -= this.dataOf(lvl, 1, 7) * dt; // DataB "Mana Drained per Second"
-      // DataC "Buffer Mana Required": it goes out on its own once the pool is this low, which
-      // is what stops Immolation draining a Demon Hunter to zero and leaving him spell-less.
-      if (u.mana <= this.dataOf(lvl, 2, 10)) {
-        u.mana = Math.max(0, u.mana);
-        return this.douseImmolation(u);
-      }
+    u.mana -= this.dataOf(lvl, 1, 7) * dt; // DataB "Mana Drained per Second"
+    // DataC "Buffer Mana Required": it goes out on its own once the pool is this low, which
+    // is what stops Immolation draining a Demon Hunter to zero and leaving him spell-less.
+    if (u.mana <= this.dataOf(lvl, 2, 10)) {
+      u.mana = Math.max(0, u.mana);
+      return this.douseImmolation(u);
     }
     const interval = lvl.duration || 1;
     u.immolationTick += dt;
     if (u.immolationTick < interval) return;
     u.immolationTick -= interval;
-    const dmg = this.dataOf(lvl, 0, 10);
-    for (const t of this.unitsInAreaInternal(u.x, u.y, lvl.area || 160)) {
+    this.burnAround(u, def, lvl.area || 160, this.dataOf(lvl, 0, 10));
+  }
+
+  /** One burn of an Immolation, permanent or not: `dmg` to everything its Targets Allowed admits
+   *  in the ring, and the flare on each. */
+  private burnAround(u: SimUnit, def: AbilityDef, area: number, dmg: number): void {
+    for (const t of this.unitsInAreaInternal(u.x, u.y, area)) {
       if (t === u || t.hp <= 0 || t.invulnerable || !this.hostile(u, t) || !this.targsAdmit(t, def.targetFlags)) continue;
       this.landDamage(t, dmg * this.spellTypeMult(t), u.id, false);
       // The flare rides the burnt unit's `Specialattach` bone (`head`) and lasts exactly as
@@ -9786,6 +9793,61 @@ export class SimWorld {
       // a Birth it has none it showed nothing, and a flat 2.5 s held its last frame.
       if (def.buffSpecialArt) this.spellEffects.push({ art: def.buffSpecialArt, x: t.x, y: t.y, targetId: t.id, z: 0, life: 0, anim: "stand", attach: def.buffSpecialAttach });
     }
+  }
+
+  /**
+   * PERMANENT IMMOLATION (`ANpi`, and `Apig` "Permanent Immolation (Graphic)") — "Burns nearby
+   * enemy units for 10 points of damage per second" (NeutralAbilityStrings [ANpi]). Immolation
+   * with the toggle taken off: no `Order`, `Cost1` 0, `DataB`/`DataC` 0. It is not the toggle's
+   * state, though — a unit may carry both, and the toggle has to stay pressable — so it runs off
+   * the ability list, each ability on its own clock.
+   *
+   * The fire it WEARS is its buff row's, and is the whole of what separates the two: `[BNpi]
+   * Targetart=` is empty (the Infernal's flames are in its model) while `[Bpig]` hangs
+   * `ImmolationRed\ImmolationRedTarget.mdl` on the `chest`. Two abilities on one buff row wear it
+   * once. A map may want the flames ALONE — Test of Balance's hero skill is an `Apig` at
+   * `Area1`/`DataA` 0 whose damage a trigger deals — so a row that says 0 burns nobody, where an
+   * Immolation's missing column falls back on the stock row's.
+   *
+   * A script's disable does not reach it: that stops an ability being USED (scriptDisabled).
+   */
+  private tickPermanentImmolation(u: SimUnit, dt: number): void {
+    if (u.hp <= 0) return; // shed as it fell, laid back on if it stands up again
+    for (const ab of u.abilities) {
+      if (!PERMANENT_IMMOLATION.has(ab.code)) continue;
+      if (ab.level < 1) {
+        // Unlearned (a Tome of Retraining) and still on the sheet.
+        if (u.buffs.some((b) => b.group.startsWith(PERMANENT_BURN_GROUP))) this.shedPermanentBurn(u);
+        continue;
+      }
+      const def = this.abilityDefOf(ab);
+      const lvl = def?.levelData[Math.min(ab.level, def.levelData.length) - 1];
+      if (!def || !lvl) continue;
+      if (def.buffFx?.length) {
+        const art = this.buffArtOf(def, ab.level);
+        const group = PERMANENT_BURN_GROUP + (art.buffId || def.id);
+        // Laid back on whenever it is missing (a dispel, a revive), as the ability stands for good.
+        if (!u.buffs.some((b) => b.group === group)) {
+          this.applyBuffInternal(u, { kind: "mark", group, timeLeft: Infinity, sourceId: u.id, undispellable: true, ...art });
+        }
+      }
+      const dmg = this.dataOf(lvl, 0);
+      const interval = lvl.duration || 1;
+      ab.burnTick = (ab.burnTick ?? 0) + dt;
+      if (ab.burnTick < interval) continue;
+      ab.burnTick -= interval;
+      if (dmg > 0 && lvl.area > 0) this.burnAround(u, def, lvl.area, dmg);
+    }
+  }
+
+  /** Take off the flames of every permanent immolation `u` no longer has (all of them, dead). */
+  private shedPermanentBurn(u: SimUnit): void {
+    const held = new Set<string>();
+    for (const ab of u.hp > 0 ? u.abilities : []) {
+      const def = ab.level >= 1 && PERMANENT_IMMOLATION.has(ab.code) ? this.abilityDefOf(ab) : undefined;
+      if (def) held.add(PERMANENT_BURN_GROUP + (buffIdOf(def, ab.level) || def.id));
+    }
+    u.buffs = u.buffs.filter((b) => !b.group.startsWith(PERMANENT_BURN_GROUP) || held.has(b.group));
   }
 
   /**
@@ -15314,16 +15376,6 @@ export class SimWorld {
     // the ungated creep copy `ACrk`, whose row has no requirement at all. Both share `code =
     // Arsk`, so one derivation covers them and `techMeets` tells them apart.
     u.resistant = u.abilities.some((a) => a.code === "Arsk" && a.level >= 1 && this.unitMeets(u, a.id));
-    // PERMANENT IMMOLATION (`ANpi`, and the graphic-only twin `Apig` on the same code) — the
-    // Infernal's fire and another of Wowpedia's creep abilities: "Burns nearby enemy units for
-    // 10 points of damage per second." It is Immolation with the toggle taken off (no
-    // `Order`, `Cost1` 0, `DataB` "Mana Drained per Second" 0), so it is the same machinery
-    // ALIGHT FROM BIRTH rather than a second copy of it — lit here because this is where every
-    // other property of the ability list is derived, so a morph or a map's own unit gets it too.
-    if (!u.immolation) {
-      const perm = u.abilities.find((a) => PERMANENT_IMMOLATION.has(a.code) && a.level >= 1);
-      if (perm) u.immolation = perm.id;
-    }
     // True Sight, likewise a property of the ability list. Three separate base codes do the
     // one job, so all three are read and the widest wins if a unit somehow carries more than
     // one. AbilityData.slk names them plainly:
@@ -19893,6 +19945,7 @@ export class SimWorld {
     if (PERMANENT_INVIS.has(gone.code) && !u.abilities.some((a) => PERMANENT_INVIS.has(a.code) && a.level >= 1)) {
       u.buffs = u.buffs.filter((b) => !(b.kind === "invisible" && b.group === PERMANENT_INVIS_GROUP));
     }
+    if (PERMANENT_IMMOLATION.has(gone.code)) this.shedPermanentBurn(u);
     if (abilityId === "Aloc" || this.abilities?.get(abilityId)?.code === "Aloc") u.locust = u.abilities.some((a) => a.code === "Aloc");
     this.recomputeStats(u);
     return true;
@@ -23159,6 +23212,7 @@ export class SimWorld {
       this.tickAutoMeld(u); // …and a unit standing about at night takes it by itself
       this.tickAltForm(u, dt); // a timed form (militia) running out and reverting
       this.tickImmolation(u, dt); // Immolation burns whatever it is standing next to, and pays for it
+      if (gateOf(u) & GATE_PERMANENT_IMMOLATION) this.tickPermanentImmolation(u, dt); // …and a permanent one for free
       if (gateOf(u) & GATE_PERMANENT_INVIS) this.tickPermanentInvisibility(u); // Ghost / Permanent Invisibility fades back in after a break
       this.tickVoodoo(u, dt); // …and Big Bad Voodoo renews its circle for as long as the ritual holds
       if (gateOf(u) & GATE_EXHUME) this.tickExhume(u, dt); // …and a Meat Wagon with the upgrade grows its own bodies
@@ -25387,6 +25441,7 @@ export class SimWorld {
       if (!a.book || want.get(a.id) === a.book) continue;
       u.abilities.splice(i, 1);
       if (u.pendingCast?.abilityId === a.id) this.stop(u.id);
+      if (PERMANENT_IMMOLATION.has(a.code)) this.shedPermanentBurn(u);
     }
     for (const [id, book] of want) {
       if (u.abilities.some((a) => a.id === id)) continue;
@@ -28676,6 +28731,7 @@ export class SimWorld {
     // A body that goes out stops burning: Immolation is a standing toggle, and leaving it set
     // on a dead unit would relight a revived hero for free (and keep draining his mana).
     if (u.immolation) this.douseImmolation(u);
+    this.shedPermanentBurn(u); // a permanent one's flames go too, and come back with the body
     const doom = u.doomed;
     u.doomed = null;
     if (doom && this.abilities) {
