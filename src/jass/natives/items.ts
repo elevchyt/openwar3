@@ -314,7 +314,11 @@ export function registerItemNatives(rt: Runtime): void {
   // after that use's own triggers have. DotA's Town Portal sets a flag on the next line that
   // the use's SPELL_EFFECT trigger must NOT have seen yet.
   const useItem = (c: NativeCtx, uv: JassValue, iv: JassValue, targetV: JassValue | undefined, x: number, y: number): JassValue => {
-    const r = withUnitItem(c, uv, iv, (u, i) => c.rt.hooks?.unitUseItem?.(u, i, (targetV && unitSim(c, targetV)) || 0, x, y) ?? false);
+    const use = (u: number, i: number): boolean => c.rt.hooks?.unitUseItem?.(u, i, (targetV && unitSim(c, targetV)) || 0, x, y) ?? false;
+    // A NULL item is passed on as item 0 rather than refused here: inside the unit's own item
+    // cast it means the item being cast (SimWorld.unitUseItem), and only the sim knows that.
+    const u = unitSim(c, uv);
+    const r = iv.k === "null" && u !== undefined ? jBool(use(u, 0)) : withUnitItem(c, uv, iv, use);
     c.flushSpellEvents?.();
     c.flushItemEvents?.();
     return r;

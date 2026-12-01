@@ -197,7 +197,9 @@ console.log("\nan item aimed at an ITEM, and the script hearing the cast before 
     for (const e of world.drainSpellEvents()) {
       seen.push(`${e.phase}:${e.item ? "item" : e.target ? "unit" : "-"}:${flag ? 1 : 0}`);
       if (e.phase === "cast" && e.item) {
-        world.unitUseItem(u.id, scroll.id, hall.id, 0, 0);
+        // …naming NO item, as DotA v6.71b AI's own trigger ends up doing (its lookup is handed
+        // a table index): inside the unit's own item cast that is the item being cast.
+        world.unitUseItem(u.id, 0, hall.id, 0, 0);
         deliver(); // the script's own use fires its events inside the call (flushSpellEvents)
         flag = true;
       } else if (e.phase === "effect" && flag) {
@@ -217,6 +219,7 @@ console.log("\nan item aimed at an ITEM, and the script hearing the cast before 
   check("one cost in all (two taken, one handed back)", u.mana, 225);
   check("one charge", u.inventory[0], null);
   check("and it is the SECOND use he is channelling, at the building", `${u.order} ${u.pendingCast?.targetId === hall.id}`, "cast true");
+  check("outside an item cast, no item named is nothing", world.unitUseItem(u.id, 0, hall.id, 0, 0), false);
   world.units.delete(u.id);
   world.units.delete(hall.id);
 }

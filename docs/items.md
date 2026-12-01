@@ -682,8 +682,15 @@ find the scroll unspent, its EFFECT must run before the flag goes up, and the fi
 must still be raised afterwards (charging its mana, taking no second charge). With every event
 of the press queued behind an effect that had already spent the scroll, none of that could hold.
 
-**On DotA v6.71b AI itself the rule still fails, and it is the map's own slip.** Its trigger looks
-the scroll up with `YZ4(u, D94)` — the item table's INDEX (181) — where every other call in the
-script passes `BV[D94]`, the item TYPE; the lookup returns null and `UnitUseItemTarget(u, null,
-fountain)` does nothing. With the lookup made to succeed (a test-only poke of that global) the
-hero lands 120 units from the fountain, for one charge and one cost.
+**A null item, asked from inside the unit's own item cast, is the item being cast**
+(`SimWorld.unitUseItem`, `itemInCast`). INFERRED, and from one case: DotA v6.71b AI's trigger
+looks the scroll up with `YZ4(u, D94)` — the item table's INDEX (181) — where every other call in
+the script passes `BV[D94]`, the item TYPE. The lookup returns null on any engine, so what the
+script actually runs is `UnitUseItemTarget(u, null, fountain)`. In the original client, on this
+very file, the double-click still sends the hero to his fountain (the developer's observation),
+and that second use is the only thing in the script that can — so the game takes it to mean the
+scroll in his hand. Outside an item cast a null item is nothing, as before. On the untouched map
+the hero now lands 120 units from the fountain for one charge and one `Cost1`, from any pocket.
+What this does NOT settle is which pocket the real game would pick if it is not the one being
+cast (it may be the first slot); a scroll double-clicked from the third slot behind another item
+is the test.

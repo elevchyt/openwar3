@@ -4524,6 +4524,10 @@ export class SimWorld {
    * See `pressItem`.
    */
   castNoted: (() => void) | null = null;
+  /** The item a unit is pressing RIGHT NOW — set only while `castNoted` hands that press's
+   *  SPELL_CAST to the script (pressItem). What a script's `UnitUseItem*(u, null)` means in
+   *  there; see `unitUseItem`. */
+  private itemInCast: { unitId: number; itemId: number } | null = null;
   private constructEvents: ConstructEvent[] = [];
   private trainEvents: TrainEvent[] = [];
   private researchEvents: ResearchEvent[] = [];
@@ -29809,7 +29813,13 @@ export class SimWorld {
     // SPELL_EFFECT trigger answers the next effect it sees by clearing the flag and handing
     // back exactly one Cost1 — but it takes no second charge and holds no channel of its own.
     if (early && this.castNoted && this.captureSpells) {
-      this.castNoted();
+      const outer = this.itemInCast;
+      this.itemInCast = { unitId: u.id, itemId: held.id };
+      try {
+        this.castNoted();
+      } finally {
+        this.itemInCast = outer;
+      }
       if (u.hp <= 0 || !this.units.has(u.id)) return true;
       if (u.inventory[slot] !== held || held.cooldownLeft > 0) {
         this.noteSpell(u, pc, "effect");
@@ -31525,7 +31535,25 @@ export class SimWorld {
   /** UnitUseItem / UnitUseItemPoint / UnitUseItemTarget — fire a carried item's active
    *  effect (potion, scroll, dagger). Rides on the same useItem() the HUD's item button
    *  calls, so it spends the charge, starts the cooldown, and raises USE_ITEM. */
+  /**
+   * …and with NO item named (`itemId` 0, a null handle) from inside that unit's own item cast,
+   * the item is the one being cast. INFERRED, from the one case that shows it: DotA v6.71b AI's
+   * Town Portal trigger answers a double-clicked scroll with
+   *
+   *     call UnitUseItemTarget(GetTriggerUnit(), YZ4(GetTriggerUnit(), D94), fountain)
+   *
+   * and `YZ4` — "the unit's item of this TYPE" — is handed the item table's INDEX there (181),
+   * where each of the script's other calls passes `BV[D94]`. It returns null on any engine. Yet
+   * in the original client, on this very file, the hero goes to his fountain (the developer's
+   * observation), and nothing else in the script can send him there: the only teleport is the
+   * one this second use raises. So the game takes a null item, asked in the middle of the
+   * unit's own item cast, as that item. Outside such a cast a null item is nothing, as before.
+   */
   unitUseItem(unitId: number, itemId: number, targetId: number, x: number, y: number): boolean {
+    if (!itemId) {
+      if (this.itemInCast?.unitId !== unitId) return false;
+      itemId = this.itemInCast.itemId;
+    }
     const u = this.units.get(unitId);
     const slot = u?.inventory.findIndex((h) => h?.id === itemId) ?? -1;
     if (!u || slot < 0) return false;
