@@ -38,7 +38,8 @@ const NAME_STEMS = [
 interface Filter {
   /** A bad word and the character before it (group 1), anywhere in a line. */
   inText: RegExp;
-  allowed: Set<string>;
+  /** Longest first. */
+  allowed: string[];
   positive: string[];
   nouns: string[];
 }
@@ -55,9 +56,10 @@ const capital = (w: string): string => w[0].toUpperCase() + w.slice(1);
 function pattern(entry: string): string {
   const word = "[\\p{L}\\p{N}]*";
   const core = entry.replace(/^\*|\*$/g, "");
-  const out = core.replace(/([a-z])\1*|[\s-]+|[^a-z\s-]/g, (run, letter: string | undefined) => {
+  const out = core.replace(/\[[^\]]+\]|([a-z])\1*|[\s-]+|[^a-z\s-]/g, (run, letter: string | undefined) => {
     if (letter) return `(?:${letter}{${Math.max(3, run.length + 1)},}|${letter}{${run.length}})`;
-    if (/[\s-]/.test(run)) return "[\\s_-]+";
+    if (/[\s-]/.test(run)) return "[\\s_.-]+";
+    if (run.length > 1) return `${run}+`; // a set, "[i1!]": any of these, held down or not
     return run.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   });
   return (entry.startsWith("*") ? word : "") + out + (entry.endsWith("*") ? word : "");
@@ -71,7 +73,7 @@ export function loadWordLists(lists: { bad: string; allowed: string; positive: s
     // The character before is CAPTURED rather than looked behind at: a look-behind is a syntax
     // error in the older Safari a hosted build may be opened in.
     inText: new RegExp(`(^|[^\\p{L}\\p{N}])(${bad.map(pattern).join("|")})(?![\\p{L}\\p{N}])`, "giu"),
-    allowed: new Set(lines(lists.allowed)),
+    allowed: lines(lists.allowed).sort((a, b) => b.length - a.length),
     positive: lines(lists.positive),
     nouns: lines(lists.nouns),
   };
@@ -81,8 +83,12 @@ export function loadWordLists(lists: { bad: string; allowed: string; positive: s
 export function censorText(text: string): string {
   const f = filter;
   if (!f) return text;
-  return text.replace(f.inText, (all, before: string, word: string) =>
-    f.allowed.has(word.toLowerCase()) ? all : before + CENSORED);
+  return text.replace(f.inText, (all, before: string, word: string) => {
+    // An ordinary word, or a name that opens with one ("NigeriaKing"): judged by what is left.
+    const ok = f.allowed.find((w) => word.toLowerCase().startsWith(w));
+    const rest = ok === undefined ? word : word.slice(ok.length);
+    return ok !== undefined && censorText(rest) === rest ? all : before + CENSORED;
+  });
 }
 
 const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", $: "s", "!": "i" };

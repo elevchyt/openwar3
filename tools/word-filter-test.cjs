@@ -51,15 +51,20 @@ for (const [said, want] of [
   ["-ap", "-ap"],
   ["καλησπέρα, как дела", "καλησπέρα, как дела"],
 ]) check(JSON.stringify(said), F.censorText(said), want);
+for (const w of ["nigger", "niggers", "niger", "n1g3r", "n1gger", "n1gg3r", "nigg3r", "N!GGER", "nlgger", "ni99er", "n166er", "niiger", "niggggger",
+  "nigga", "niggas", "n1gga", "nigg4", "n1gg@", "niga", "n1ga", "nigaz", "nigguh", "nigg", "nigur", "n1gr", "niglet", "sandn1gger", "n i g g e r", "n.1.g.3.r", "n-i-g-g-a"])
+  check(`${w} is censored, and refused as a name`, [F.censorText(`hey ${w} gg`), F.isBadName(w)], ["hey @#%! gg", true]);
+for (const w of ["Nigeria", "Nigerian", "Nigel", "night", "knight", "enigma", "niggle", "snigger", "denigrate", "vinegar", "nigh", "unique", "uniquer", "nig4t", "16 gold"])
+  check(`${w} is left alone`, F.censorText(`hey ${w} gg`), `hey ${w} gg`);
 check("a censored line censors to itself", F.censorText(F.censorText("shit ass")), "@#%! @#%!");
 
 console.log("names");
 for (const n of ["fuck", "FuckYou", "xXBigDickXx", "bigdick", "BIGDICK", "Dick69", "n1gg3r", "sh1t_head", "Sh1tHead", "f.u.c.k",
-  "n_i_g_g_e_r", "AssMan", "big ass", "a55", "CockSucker", "thewhore", "pen1s", "MotherFucker", "NaziPunk", "Blow_Job"])
+  "n_i_g_g_e_r", "AssMan", "big ass", "a55", "CockSucker", "thewhore", "pen1s", "MotherFucker", "NaziPunk", "n1g3r", "xXn1g3rXx", "N1G3R_KING", "assnigger", "Blow_Job"])
   check(`${n} is bad`, F.isBadName(n), true);
 for (const n of ["Player", "Grubby", "Hassan", "Cassidy", "Michelle", "Dickens", "Hitchcock", "Riddick", "Peacock", "Hellscream",
   "GromHellscream", "Assassin", "BassMaster", "Scunthorpe", "Title", "Horsemen", "Thrall", "Moon", "Sky455", "Saltwater", "Mitsubishi",
-  "Penelope", "Λευτέρης", "Иван", "Player 2", "xX_Arthas_Xx", "A B C", "Cumberland", "Analyst", "Butterfly", "Sussex", "HellRider", "GayGuy", "gayboy", "LesbianElf", "queerlord", "QUEER", "TransRights", "transgender", "xXgaygirlXx", "Screwdriver"])
+  "Penelope", "Λευτέρης", "Иван", "Player 2", "xX_Arthas_Xx", "A B C", "Cumberland", "Analyst", "Butterfly", "Sussex", "HellRider", "Nigel", "NigeriaKing", "KnightRider", "NightElf", "Enigma", "GayGuy", "gayboy", "LesbianElf", "queerlord", "QUEER", "TransRights", "transgender", "xXgaygirlXx", "Screwdriver"])
   check(`${n} is fine`, F.isBadName(n), false);
 
 check("a fine name is kept as it is", F.cleanName("Grubby"), "Grubby");
