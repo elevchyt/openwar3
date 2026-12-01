@@ -70,9 +70,10 @@ console.log("\nan omitted Data cell is ZERO, a dash is not this ability's column
   // One custom spell on Blizzard, the way an optimised map writes it: DataA1 set, DataB1 a
   // dash, DataC1 simply not in the file (an SLK writes no cell for a 0).
   const slk = [
-    "ID;PWXL;N;E", "B;X6;Y2;D0",
-    'C;X1;Y1;K"alias"', 'C;X2;K"code"', 'C;X3;K"levels"', 'C;X4;K"DataA1"', 'C;X5;K"DataB1"', 'C;X6;K"DataC1"',
+    "ID;PWXL;N;E", "B;X7;Y3;D0",
+    'C;X1;Y1;K"alias"', 'C;X2;K"code"', 'C;X3;K"levels"', 'C;X4;K"DataA1"', 'C;X5;K"DataB1"', 'C;X6;K"DataC1"', 'C;X7;K"Cast1"',
     'C;X1;Y2;K"A15S"', 'C;X2;K"AHbz"', "C;X3;K1", "C;X4;K10", 'C;X5;K"-"',
+    'C;X1;Y3;K"A06P"', 'C;X2;K"AHbz"', "C;X3;K1", "C;X4;K10", "C;X7;K1",
     "E",
   ].join("\r\n");
   const reg = loadAbilityRegistry(memory("map", { "Units\\AbilityData.slk": slk }));
@@ -80,6 +81,13 @@ console.log("\nan omitted Data cell is ZERO, a dash is not this ability's column
   check("the cell that is there reads its number", lvl?.data[0], 10);
   check("a dash stays 'not stated', so a handler's default can speak", Number.isNaN(lvl?.data[1]), true);
   check("an omitted cell is 0 — not the stock spell's number", lvl?.data[2], 0);
+
+  // …and the gap between a wave spell's waves is its Casting Time: the same ten waves are a
+  // ten-second channel with Cast 1 (DotA's Upheaval) and no channel at all with none (Decay).
+  const { waveSchedule } = B("sim", "spells.js");
+  const length = (id) => { const w = waveSchedule(reg.get(id).levelData[0]); return w.waves * w.interval; };
+  check("ten waves a Casting Time of 1 apart channel for ten seconds", length("A06P"), 10);
+  check("ten waves with no Casting Time are instant", length("A15S"), 0);
 }
 
 console.log("\nan optimised map (DotA v6.77b AI)");

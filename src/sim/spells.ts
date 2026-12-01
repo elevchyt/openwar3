@@ -864,9 +864,9 @@ export const SELF_INVIS_GROUP: Record<string, string> = {
  *  (`useSpecific=ahbz,acbz,anrf,acrf`), so both read
  *    DataA "Number of Waves"  DataB "Damage"  DataC "Number of Shards"
  *    DataD "Building Reduction"  DataE "Damage Per Second"  DataF "Maximum Damage per Wave".
- *  Neither the Duration column nor any Data column holds the gap between waves —
- *  it's fixed in the engine at one second (Liquipedia "Blizzard": "Wave Duration:
- *  1 second"), so Blizzard's 6 waves fill its 6s channel and cooldown exactly. */
+ *  The gap between waves is the row's CASTING TIME (`Cast1`): 1 on both, at every rank, which
+ *  is Liquipedia's "Wave Duration: 1 second" and why Blizzard's 6 waves fill its 6s channel
+ *  and cooldown exactly. See `waveSchedule` for how that was settled. */
 /** The buff group both Potions of Invulnerability put on the drinker (`AIvu`, world.ts
  *  applyItemAbility) — named once because Starfall takes it off again (SPELL_HANDLERS.AEsf). */
 export const ITEM_INVULN_GROUP = "item:invuln";
@@ -894,15 +894,29 @@ export const WAVE_FIELDS = new Set(["AHbz", "ANrf"]);
  * The thread's Monsoon and Doom are Universal too; neither is a field here.
  */
 export const FIELD_PIERCES_SPELL_IMMUNITY = new Set(["AUdd", "AEsf", "ANst", "AOeq", "ANvc", "AOww"]);
-const WAVE_INTERVAL = 1; // seconds between waves — engine constant, in no data file
-
-/** Wave schedule for a repeating area field, shared by the spell handler (which
- *  registers the field) and `channelDuration` (which locks the caster for exactly as
- *  long as the waves run) so the two can never drift apart. Rain of Fire's Duration
- *  column is its BURN duration (3s), not its channel — the channel is waves × 1s,
- *  which is why both spells must come through here rather than read `duration`. */
+/**
+ * Wave schedule for a repeating area field, shared by the spell handler (which registers the
+ * field) and `channelDuration` (which locks the caster for exactly as long as the waves run)
+ * so the two can never drift apart. Rain of Fire's Duration column is its BURN duration (3s),
+ * not its channel — the channel is waves × the gap, which is why both spells must come
+ * through here rather than read `duration`.
+ *
+ * **The gap is `Cast1`, the row's Casting Time** — one wave takes one Casting Time. This used
+ * to be a constant 1 "fixed in the engine, in no data file", because the two stock rows agree
+ * with it: `[AHbz]` and `[ANrf]` are the only wave spells whose Cast is 1, at every rank, and
+ * their waves are a second apart. A map that builds on Blizzard is what tells the two readings
+ * apart, and DotA v6.71b's own `AbilityData.slk` does it 38 times over:
+ *
+ *     A06P Upheaval      DataA 10   Cast 1    a real ten-second channel
+ *     A15S Decay         DataA 10   Cast -    instant in the real client (the developer's own
+ *     A0QE Vacuum        DataA 10   Cast -    observation of Decay; Vacuum and Smoke Screen are
+ *     A0RG Smoke Screen  DataA 10   Cast -    the same row shape and the same instant spells)
+ *
+ * Ten waves and nothing else separates Decay from Upheaval but the Casting Time, so ten waves
+ * of no time at all is no channel: the caster is free when the cast is done.
+ */
 export function waveSchedule(lvl: AbilityLevel): { waves: number; interval: number } {
-  return { waves: d(lvl, 0, 6), interval: WAVE_INTERVAL };
+  return { waves: d(lvl, 0, 6), interval: Math.max(0, lvl.castTime || 0) };
 }
 
 /** Blizzard / Rain of Fire: register the repeating wave field both of them are.
@@ -916,10 +930,9 @@ function waveField(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number
   const art = fieldArt(def);
   // A row with no damage, no burn and no art is a field of NOTHING: the map wanted this
   // ability's targeting circle and its cast, and does the work in its own trigger (DotA's
-  // Decay). The caster still channels its waves out (`waveSchedule` is the channel's length,
-  // and that is the row's own DataA) — but there is no field to register, and registering one
-  // would land ten zero-damage waves on everything in the circle, each a "unit is damaged"
-  // event for the map's own damage triggers to answer.
+  // Decay). There is no field to register, and registering one would land ten zero-damage
+  // waves on everything in the circle, each a "unit is damaged" event for the map's own damage
+  // triggers to answer. How long the caster channels is `waveSchedule`'s, as for any wave spell.
   if (damagePerWave <= 0 && dps <= 0 && !art) return;
   api.addSpellField({
     code: def.code,

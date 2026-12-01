@@ -18112,7 +18112,8 @@ export class SimWorld {
    *  Starfall 45s, Death and Decay 35s, Stampede/Earthquake), or waves × interval for
    *  the wave fields. A wave field's Duration column is NEVER its channel: Blizzard's
    *  is 0 and Rain of Fire's 3 is how long its burn lingers — the Pit Lord channels
-   *  6/8/10s (one second per wave), not 3. See `waveSchedule`. */
+   *  6/8/10s (one Casting Time per wave), not 3. A wave spell whose Casting Time is 0 is not
+   *  a channel at all (a map's instant spell built on Blizzard). See `waveSchedule`. */
   private channelDuration(def: AbilityDef, rank: number): number {
     if (!CHANNELED.has(def.code)) return 0;
     const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];

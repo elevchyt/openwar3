@@ -983,8 +983,15 @@ levels the SLK has columns for. Two things go with it in `src/sim/spells.ts`: a 
 draws only the art its row names (`fieldArt` — the "model this code is known to use" table is
 gone, since the stock rows name theirs through `EfctID1 = XHbz`), and a field with no damage,
 no burn and no art is not registered at all, so it lands no zero-damage waves for the map's own
-damage triggers to answer. What is LEFT is the row's own: Decay still channels its ten waves
-out, exactly as Upheaval — the same row shape, and a real ten-second channel — does.
+damage triggers to answer.
+
+**The gap between a wave spell's waves is its Casting Time (`Cast1`)**, not an engine constant.
+The stock rows cannot say which: Blizzard and Rain of Fire are the only wave spells with Cast 1,
+at every rank, and their waves are a second apart. DotA's table can — Upheaval (`A06P`) is ten
+waves with Cast 1 and a real ten-second channel, Decay / Vacuum / Smoke Screen are ten waves
+with no Cast and are instant in the real client — so `waveSchedule` (`src/sim/spells.ts`) reads
+the column, and a wave spell with no Casting Time is no channel: the caster is free when the
+cast is done.
 
 ### Channel, and the spells a map's triggers carry out
 
