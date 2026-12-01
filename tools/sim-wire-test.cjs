@@ -162,9 +162,9 @@ const peon = () => ({
 
 const projectiles = () => [
   { id: 9001, x: -1200, y: 880, z: 60.5, targetId: 1042, tx: -1100, ty: 900, speed: 900,
-    art: "Abilities\\Weapons\\Arrow\\ArrowMissile.mdx", startZ: 45.5, impactZ: 60, startDist: 512, arc: 0.375 },
+    art: "Abilities\\Weapons\\Arrow\\ArrowMissile.mdx", startZ: 45.5, impactZ: 60, startDist: 512, arc: 0.375, fade: 0 },
   { id: 9002, x: 0, y: 0, z: 0, targetId: 0, tx: 128, ty: -128, speed: 1300,
-    art: "chainlightning.mdx", startZ: 0, impactZ: 0, startDist: 0, arc: 0 },
+    art: "chainlightning.mdx", startZ: 0, impactZ: 0, startDist: 0, arc: 0, fade: 200 },
 ];
 
 /** The whole payload: three live shapes + a remembered image, both hot arrays, every cold
@@ -230,6 +230,9 @@ console.log("decode(encode(snap)) is the same payload, field for field");
   check("mana crosses unrounded", shy.mana, 74.5);
   const named = decodeSnapshot(encodeSnapshot({ ...richSnapshot(), units: [{ ...hero(), nameOverride: "Grom the Bold", inventory: [{ id: 9, itemId: "pghe", charges: 300, cooldownLeft: 0 }] }] })).units[0];
   check("a script-set name and a 300-charge item cross", [named.nameOverride, named.inventory[0].charges], ["Grom the Bold", 300]);
+  const rally = { rallyX: 900, rallyY: -1400.5, rallyKind: "unit", rallyTargetId: 77 };
+  const factory = decodeSnapshot(encodeSnapshot({ ...richSnapshot(), units: [{ ...hero(), rally }] })).units[0];
+  check("a Pocket Factory's rally point crosses", factory.rally, rally);
   check("encoding did not mutate the source payload", firstDiff(snap, richSnapshot()), null);
 }
 

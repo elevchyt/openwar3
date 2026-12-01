@@ -51,7 +51,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 12; // 12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
+const CODEC_VERSION = 13; // 13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
 
 const TWO_PI = Math.PI * 2;
 
@@ -779,6 +779,7 @@ function writeProjectile(w: Writer, p: ProjectileSnapshot): void {
   w.f32(p.impactZ);
   w.f32(p.startDist);
   w.f32(p.arc);
+  w.u16(quantU16(p.fade));
   w.u16(quantU16(p.speed));
   w.u16(w.intern(p.art));
 }
@@ -796,6 +797,7 @@ function readProjectile(r: Reader): ProjectileSnapshot {
     impactZ: 0,
     startDist: 0,
     arc: 0,
+    fade: 0,
     speed: 0,
     art: "",
   };
@@ -804,6 +806,7 @@ function readProjectile(r: Reader): ProjectileSnapshot {
   p.impactZ = r.f32();
   p.startDist = r.f32();
   p.arc = r.f32();
+  p.fade = r.u16();
   p.speed = r.u16();
   p.art = r.str();
   return p;

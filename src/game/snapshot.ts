@@ -550,6 +550,8 @@ export interface ProjectileSnapshot {
   startDist: number;
   /** `Missilearc` — the lob, so a client flies the same curve between payloads (sim/missile.ts). */
   arc: number;
+  /** World units over which it fades out at the end of its run (SimProjectile.fade), or 0. */
+  fade: number;
 }
 
 /** One frame of world, addressed to one player. */
@@ -1096,7 +1098,7 @@ export function snapshotFor(
       tx: w ? w.ox + w.dirX * w.dist : l ? l.x : a ? a.aimX : (t?.x ?? p.x),
       ty: w ? w.oy + w.dirY * w.dist : l ? l.y : a ? a.aimY : (t?.y ?? p.y),
       speed: p.speed, art: p.art, startZ: p.startZ, impactZ: p.impactZ, startDist: p.startDist,
-      arc: p.arc ?? 0,
+      arc: p.arc ?? 0, fade: p.fade ?? 0,
     });
   }
 

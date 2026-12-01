@@ -520,11 +520,12 @@ export interface SpellFieldInit {
   impactDelay?: number; // seconds between a wave's art SPAWNING and its damage landing. The shard
   //                       is a falling model, and WC3 hurts you when it hits the ground, not when
   //                       it appears in the sky. See SHARD_FALL.
-  /** Each wave lands at a RANDOM point within `scatter` of (x,y) rather than dead centre —
-   *  a field whose area of EFFECT is smaller than the area it covers. Stampede is the one
-   *  that needs it: `Area1` = 1000 is the ground the herd tramples, while `Nst4 "Damage
-   *  Radius"` = 275 is what a single beast catches, and 60 beasts arrive one at a time. */
-  scatter?: number;
+  /** Each wave is a BEAST set running rather than something landing on the spot (Stampede): `area`,
+   *  `damagePerWave` and `impactDelay` are its explosion's, and it explodes on the first body its
+   *  side may strike that it passes within `collision` of — or on nothing, and fades out at the end
+   *  of its run. The herd crosses (x, y) along `dir`, from `reach` behind it to `reach` ahead, on
+   *  lines as far as `reach` to either side. See SimWorld.looseBeast. */
+  herd?: { art: string; deathArt: string; speed: number; reach: number; collision: number; dirX: number; dirY: number };
   /** Damage is a FRACTION OF EACH TARGET'S MAXIMUM LIFE, not a flat number. Death and Decay
    *  is the whole reason: `Udd1` is named "Max Life Drained per Second (%)" and reads 0.04,
    *  which is why it melts a Town Hall and tickles a Ghoul. */
@@ -2878,31 +2879,41 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     });
   },
 
-  // Stampede (Beastmaster, ult) — a herd of thunder lizards stampedes THROUGH the area,
-  // one beast at a time. AbilityMetaData names all five columns (Nst1..Nst5):
-  //   DataA "Beasts Per Second"        2      → one arrives every 0.5s for the 30s duration
-  //   DataB "Beast Collision Radius"   55
-  //   DataC "Damage Amount"            60     ← what a beast deals where it lands
-  //   DataD "Damage Radius"            275    ← …and how wide, which is NOT `Area1` (1000,
-  //                                             the ground the herd covers — hence `scatter`)
-  //   DataE "Damage Delay"             0.2
-  // The old code read DataB — the COLLISION RADIUS — as the damage, so a stampede hit for
-  // 55 in a 1000-radius circle 15 times instead of 60 in a 275 one sixty times.
+  // Stampede (Beastmaster, ult) — a herd of thunder lizards runs past the Beastmaster the way he is
+  // facing, each on a line of its own, and one that MEETS an enemy explodes on it ("Calls down hordes
+  // of rampaging thunder lizards to explode upon the Beastmaster's enemies. Each exploding lizard
+  // deals <ANst,DataC1> damage"). AbilityMetaData names all five columns (Nst1..Nst5):
+  //   DataA "Beasts Per Second"        2      → one sets off every 0.5s for the 30s duration
+  //   DataB "Beast Collision Radius"   55     how near a body a beast has to pass to meet it
+  //   DataC "Damage Amount"            60     what its explosion deals…
+  //   DataD "Damage Radius"            275    …and how wide
+  //   DataE "Damage Delay"             0.2    …and how long after it
+  //   Area1                            1000   the ground it crosses: from this far behind him to this
+  //                                           far ahead, on lines out to this far either side
+  //   Missilespeed                     500    how fast
+  // The run is a recording of 1.30.4 (SimWorld.looseBeast). The click is only a HEADING, which is why
+  // it is aimed with the bare reticle (NO_AOE_CURSOR).
   //
-  // The beast itself is the ability's Missileart (StampedeMissile.mdl, the running lizard);
-  // `Effectsoundlooped = StampedeLoop` is on the ability rather than on an effect object,
-  // which is what fieldLoop's second half is for.
+  // The beast is the ability's Missileart (StampedeMissile.mdl, the running lizard), its explosion
+  // the Specialart (StampedeMissileDeath.mdl, the blood and the ring); `Effectsoundlooped =
+  // StampedeLoop` is on the ability rather than on an effect object, which is what fieldLoop's
+  // second half is for.
   ANst: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
     const perSec = Math.max(0.1, d(lvl, 0, 2));
     const total = lvl.heroDuration || lvl.duration || 30;
+    const dx = ctx.x - caster.x;
+    const dy = ctx.y - caster.y;
+    const ang = Math.hypot(dx, dy) > 1 ? Math.atan2(dy, dx) : caster.facing;
     api.addSpellField({
-      code: def.code, x: ctx.x, y: ctx.y,
-      area: d(lvl, 3, 275), scatter: lvl.area || 1000,
-      damagePerWave: d(lvl, 2, 60),
-      waves: Math.max(1, Math.round(total * perSec)), interval: 1 / perSec,
-      impactDelay: d(lvl, 4, 0.2), casterId: caster.id,
-      art: def.missileArt || fieldArt(def), loopSound: fieldLoop(def), waveSound: true,
+      code: def.code, x: caster.x, y: caster.y, area: d(lvl, 3, 275),
+      damagePerWave: d(lvl, 2, 60), impactDelay: d(lvl, 4, 0.2),
+      waves: Math.max(1, Math.round(total * perSec)), interval: 1 / perSec, casterId: caster.id,
+      art: "", loopSound: fieldLoop(def),
+      herd: {
+        art: def.missileArt, deathArt: def.specialArt, speed: def.missileSpeed || 500,
+        reach: lvl.area || 1000, collision: d(lvl, 1, 55), dirX: Math.cos(ang), dirY: Math.sin(ang),
+      },
     });
   },
 

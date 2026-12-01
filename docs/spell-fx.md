@@ -276,6 +276,21 @@ Most abilities carry no `Effectsound` and sound themselves off their effect mode
 `Effectsound` is a **label** into `UI\SoundInfo\AbilitySounds.slk`, never a path.
 `Effectsoundlooped` (the drains carry `SiphonManaLoop`) is a bed that plays for a channel.
 
+## A missile model that flies its own path, and a spell that is a herd
+
+* **Cluster Rockets** (`ANcs`): TinkerRocketMissile.mdx has no Stand and TEN Births, a second each,
+  every one bending the rocket's body out to one side of its line and back. The missile flies the
+  straight lobbed line all the same; the fan is a different Birth per rocket, flown once
+  (`missileSequence`). It has three Deaths, each its own crater. What the sim owns is the salvo: a
+  rocket every tenth of a second, each at its own spot (`SimWorld.fireSalvo`), over an AREA that
+  hurts by the interval and not by the rocket.
+* **Stampede** (`ANst`) is a field whose every wave is a BEAST set running
+  (`SpellFieldInit.herd`, `SimWorld.looseBeast`): along the hero's heading, from `Area1` behind him
+  to `Area1` ahead, exploding on the first body it meets (`Specialart`) and fading out if it met
+  none (`SimProjectile.fade`). Loose beasts outlive the channel; only the ones not yet loosed go
+  with it.
+* **Pocket Factory** (`ANsy`): the building is the missile. The factory stands up where it lands.
+
 ## Channels, and what a broken one has to take with it
 
 A channelled spell's art is not fire-and-forget: when the channel breaks, everything it put

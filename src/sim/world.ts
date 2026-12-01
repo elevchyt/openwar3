@@ -276,7 +276,13 @@ export interface SimProjectile extends MissileFlight {
      *  (Impale's tendrils): drop `art` every `step` units, `next` being the mark the front
      *  has to pass for the next one. Such a wave carries no missile of its own. */
     trail?: { art: string; step: number; next: number };
+    /** A STAMPEDING BEAST (SimWorld.looseBeast): it runs the line and spends itself on the first
+     *  body it meets — `hit` is the explosion it makes there. */
+    beast?: { deathArt: string; hit: WaveImpact };
   };
+  /** World units over which it FADES OUT at the end of its run (a beast that met nobody). The
+   *  picture's alone; a client is sent it (ProjectileSnapshot.fade). */
+  fade?: number;
   // Spell projectiles (Storm Bolt, Death Coil) run an ability effect on impact
   // instead of dealing plain `damage` — the base code + rank to dispatch.
   spell?: { code: string; rank: number; abilityId: string };
@@ -18970,6 +18976,7 @@ export class SimWorld {
    *  wave dies at the end of its run whether or not it found anything. */
   private tickWaveProjectile(p: SimProjectile, dt: number): void {
     const w = p.wave!;
+    if (w.beast) return this.tickBeast(p, dt);
     w.travelled = Math.min(w.dist, w.travelled + p.speed * dt);
     p.x = w.ox + w.dirX * w.travelled;
     p.y = w.oy + w.dirY * w.travelled;
@@ -21375,23 +21382,14 @@ export class SimWorld {
       }
       f.timer -= dt;
       if (f.timer <= 0 && f.done < f.waves) {
-        f.timer = f.interval;
+        f.timer = f.herd ? f.timer + f.interval : f.interval; // a herd's pace is a RATE: no frame is lost to rounding
         f.done++;
         // The wave's damage lands when the wave does. A field with `impactDelay`
         // (Blizzard, Rain of Fire) throws its shards now and hurts on impact, 0.8s
         // later; every other field (Flame Strike's burn, Starfall, …) has no falling
         // art and detonates immediately.
-        // `scatter`: the wave lands somewhere inside the field rather than dead centre.
-        // Stampede is the reason — `Area1` = 1000 is the ground the herd covers, but a
-        // single beast only catches `Nst4 "Damage Radius"` = 275 of it, sixty times over.
-        let wx = f.x;
-        let wy = f.y;
-        if (f.scatter) {
-          const a = this.rng() * Math.PI * 2;
-          const r = f.scatter * Math.sqrt(this.rng());
-          wx += Math.cos(a) * r;
-          wy += Math.sin(a) * r;
-        }
+        const wx = f.x;
+        const wy = f.y;
         // A THROWN wave (SpellFieldInit.thrown) lands when its missiles do: from wherever the
         // caster stands now — where he stood at the press, if he is gone — to the wave's spot.
         const thrower = f.thrown ? this.units.get(f.casterId) : undefined;
@@ -21423,6 +21421,7 @@ export class SimWorld {
           healField: f.healPerWave ? f : undefined,
         };
         if (f.holdBuff) this.holdWave(f);
+        else if (f.herd) this.looseBeast(f, f.herd, impact);
         else if (f.rocks) this.eruptWave(f, impact);
         else if (impact.t > 0) this.waveImpacts.push(impact);
         else this.landWave(impact);
@@ -21444,10 +21443,7 @@ export class SimWorld {
         } else if (f.art) {
           const n = f.artPerWave ?? 1;
           const base = this.rng() * Math.PI * 2;
-          // Art spreads over whichever circle is bigger: the damage area, or the ground a
-          // scattered field covers (Tranquility's rain fills its whole 900, Stampede's
-          // beasts arrive anywhere in the herd's 1000).
-          const spread = Math.max(f.area, f.scatter ?? 0);
+          const spread = f.area;
           for (let s = 0; s < n; s++) {
             const ang = base + ((s + this.rng()) * Math.PI * 2) / n;
             const r = spread * Math.sqrt(this.rng());
@@ -21491,6 +21487,51 @@ export class SimWorld {
       this.infernoDrops.splice(i, 1);
       this.landInferno(drop);
     }
+  }
+
+  /**
+   * One beast of a STAMPEDE sets off (SpellFieldInit.herd). Read off a recording of 1.30.4: the
+   * herd crosses the Beastmaster's own spot the way he faces, every beast along that one heading;
+   * it comes from `Area1` behind him (the first one reached the bottom of the screen, 300 behind
+   * him, 1.4 s after the cast: 1000 at 500 a second) and is gone `Area1` ahead (995), on lines
+   * found out to 850 either side. Once loose a beast is nobody's: the herd ran on past his death.
+   * Where in that width each runs is random; nothing states it.
+   */
+  private looseBeast(f: LiveSpellField, h: NonNullable<SpellFieldInit["herd"]>, hit: WaveImpact): void {
+    const off = (this.rng() * 2 - 1) * h.reach;
+    const ox = f.x - h.dirX * h.reach - h.dirY * off;
+    const oy = f.y - h.dirY * h.reach + h.dirX * off;
+    const id = this.nextProjectileId++;
+    const proj: SimProjectile = {
+      id, x: ox, y: oy, z: 0, sourceId: f.casterId, targetId: 0, speed: h.speed, damage: 0, art: h.art,
+      startZ: 0, impactZ: 0, startDist: h.reach * 2, fade: h.speed * BEAST_FADE,
+      wave: {
+        ox, oy, dirX: h.dirX, dirY: h.dirY, dist: h.reach * 2, travelled: 0, halfWidth: h.collision, budget: 0, hit: [],
+        beast: { deathArt: h.deathArt, hit },
+      },
+    };
+    this.projectiles.set(id, proj);
+    this.spawnedProjectiles.push({ id, art: proj.art, x: ox, y: oy, z: 0 });
+  }
+
+  /** A stampeding beast runs on, and explodes on the first body it meets that its side may strike —
+   *  on the spot it has reached, `Nst5` after it gets there (SpellFieldInit.herd). It runs over
+   *  everything else: the Beastmaster and his own army, a flyer, anything nothing can hurt. */
+  private tickBeast(p: SimProjectile, dt: number): void {
+    const w = p.wave!;
+    const b = w.beast!;
+    w.travelled = Math.min(w.dist, w.travelled + p.speed * dt);
+    p.x = w.ox + w.dirX * w.travelled;
+    p.y = w.oy + w.dirY * w.travelled;
+    const met = this.unitsInAreaInternal(p.x, p.y, w.halfWidth).some((t) =>
+      !t.invulnerable && !isOffField(t) && this.areaEffectAffects(b.hit.casterId, b.hit.team, b.hit.flags, t));
+    if (!met && w.travelled < w.dist) return;
+    if (met) {
+      if (b.deathArt) this.spellEffects.push({ art: b.deathArt, x: p.x, y: p.y, targetId: 0, z: 0, life: 0, sound: true });
+      this.waveImpacts.push({ ...b.hit, x: p.x, y: p.y });
+    }
+    this.projectileImpacts.push({ id: p.id, x: p.x, y: p.y, z: 0 }); // its own Death: the body goes, the dust settles
+    this.removeProjectile(p.id);
   }
 
   /** Rocket salvos being let go — see fireSalvo. */
@@ -34624,6 +34665,10 @@ function launchPoint(u: SimUnit, lx: number, ly: number, lz: number): [number, n
 
 /** A spell field while it runs: its init, the wave clock, the side and Targets Allowed captured
  *  at the press, and where the caster stood then (a thrown wave's fallback origin). */
+/** Stampede: the seconds a beast that met nobody takes to fade out at the end of its run — six frames
+ *  of 15 in a recording of 1.30.4. */
+const BEAST_FADE = 0.4;
+
 /** Cluster Rockets: seconds between two rockets, measured off 1.30.4 (SimWorld.fireSalvo). */
 const SALVO_GAP = 0.1;
 /** …and how many random spots each rocket's is the best spread of. Ours, fitted to the craters. */

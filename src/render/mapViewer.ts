@@ -11517,8 +11517,18 @@ export class MapViewerScene {
       // and comes down nose first, an arrow dips into its target. A wave sweeps the ground flat.
       yawPitchQuat(this.mq, ang, p.wave ? 0 : p.pitch ?? 0);
       inst.setRotation(this.mq);
+      // A stampeding lizard that met nobody fades out over the last of its run (SimProjectile.fade):
+      // what is left of it is the wave's own, or on a client the distance to where it is headed.
+      if (p.fade) {
+        const left = p.wave ? p.wave.dist - p.wave.travelled : aim ? Math.hypot(aim.x - p.x, aim.y - p.y) : 0;
+        const c = this.fadeTint;
+        c[3] = Math.min(1, Math.max(0, left / p.fade));
+        inst.setVertexColor(c);
+      }
     }
   }
+
+  private readonly fadeTint = new Float32Array([1, 1, 1, 1]);
 
   /** Hide/show a missile as it crosses the fog line, tracking which ones are currently
    *  hidden so `hide()`/`show()` are called on the edge rather than every frame. */
