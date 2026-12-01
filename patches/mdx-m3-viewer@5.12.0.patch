@@ -1120,7 +1120,7 @@ index b602f3b841d5cab7679b90e7505b6b5b64be9278..c412b5465f68e67d0425cea0a14f50c0
              size += modification.getByteLength(useOptionalInts);
          }
 diff --git a/dist/cjs/viewer/grid.js b/dist/cjs/viewer/grid.js
-index f8f11b10761fef9f217186d917dc2582043a35b4..116f67aacb69e987307b6badca50f2883bdb7c61 100644
+index f8f11b10761fef9f217186d917dc2582043a35b4..c1fd179cacf98132f4e3cac1ab0dca5af5c46415 100644
 --- a/dist/cjs/viewer/grid.js
 +++ b/dist/cjs/viewer/grid.js
 @@ -7,8 +7,15 @@ const cell_1 = require("./cell");
@@ -1474,10 +1474,23 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..f35c4cabe680a66857764dddab126df1
                      if (!texture) {
                          const replaceable = layerTexture.replaceableId;
 diff --git a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
-index f99a7bfa398290e89ccd13ed7e1490808a1d3185..8296081ede432093283aba00c4d8a321287ddddd 100644
+index f99a7bfa398290e89ccd13ed7e1490808a1d3185..c9d778a902d32d77981b6a88c85d6538adc21205 100644
 --- a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 +++ b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
-@@ -124,6 +124,17 @@ function bindParticleEmitter2Shader(emitter, shader) {
+@@ -60,7 +60,11 @@ function bindParticleEmitter2Buffer(emitter, buffer) {
+     const node = emitter.node;
+     const teamColor = instance.teamColor;
+     let offset = 0;
+-    for (const object of objects) {
++    // OpenWar3: the LIVE ones, which are the first `alive` of the pool (Emitter.kill swaps a dead
++    // one past the end). The pool never shrinks, so walking all of it made an emitter that had once
++    // emitted a lot cost that much on every frame it was drawn, for as long as it lived.
++    for (let i = 0, alive = emitter.alive; i < alive; i++) {
++        const object = objects[i];
+         const byteOffset = offset * exports.BYTES_PER_OBJECT;
+         const floatOffset = offset * exports.FLOATS_PER_OBJECT;
+         const p0Offset = floatOffset + exports.FLOAT_OFFSET_P0;
+@@ -124,6 +128,17 @@ function bindParticleEmitter2Shader(emitter, shader) {
      let mdxTexture = emitterObject.internalTexture;
      gl.blendFunc(emitterObject.blendSrc, emitterObject.blendDst);
      gl.uniform1f(uniforms['u_filterMode'], emitterObject.filterMode);
@@ -1495,6 +1508,16 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..8296081ede432093283aba00c4d8a321
      // Determine where this texture is coming from.
      // This is to get the texture wrap modes.
      // The texture is either a replaceable in which case it's stored internally, a team color in which case it's stored in the handler, or a reference to one of the model textures.
+@@ -246,7 +261,8 @@ function bindEventObjectEmitterBuffer(emitter, buffer) {
+     const objects = emitter.objects;
+     const floatView = buffer.floatView;
+     let offset = 0;
+-    for (const object of objects) {
++    for (let i = 0, alive = emitter.alive; i < alive; i++) { // OpenWar3: see bindParticleEmitter2Buffer
++        const object = objects[i];
+         const floatOffset = offset * exports.FLOATS_PER_OBJECT;
+         const p0Offset = floatOffset + exports.FLOAT_OFFSET_P0;
+         const vertices = object.vertices;
 diff --git a/dist/cjs/viewer/handlers/mdx/handler.js b/dist/cjs/viewer/handlers/mdx/handler.js
 index 87e3bbdbf1377c888ac650cf23029492fc1a05f7..b92458b2d3645c0bcec2169797706a84d66ac9f1 100644
 --- a/dist/cjs/viewer/handlers/mdx/handler.js
@@ -2939,8 +2962,20 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
      getBounds() {
          const model = this.model;
          if (this.sequence === -1) {
+diff --git a/dist/cjs/viewer/handlers/mdx/particleemitter.js b/dist/cjs/viewer/handlers/mdx/particleemitter.js
+index 3b05056e736a5a3e1eb0c2b5c6a2eca8d9525609..ef0946443f98b123879d65ba02c7afd8f84570bd 100644
+--- a/dist/cjs/viewer/handlers/mdx/particleemitter.js
++++ b/dist/cjs/viewer/handlers/mdx/particleemitter.js
+@@ -8,6 +8,7 @@ const emissionRateHeap = new Float32Array(1);
+  */
+ class ParticleEmitter extends emitter_1.default {
+     updateEmission(dt) {
++        dt = Math.min(dt, this.emitterObject.lifeSpan || 1); // OpenWar3: see ParticleEmitter2
+         const instance = this.instance;
+         if (instance.allowParticleSpawn) {
+             const emitterObject = this.emitterObject;
 diff --git a/dist/cjs/viewer/handlers/mdx/particleemitter2.js b/dist/cjs/viewer/handlers/mdx/particleemitter2.js
-index 34686902ea449513570fad17cecbb6938ad9547a..2d355bcd094726e48a364a491faa5fb6d7d0af39 100644
+index 34686902ea449513570fad17cecbb6938ad9547a..b0368ea048d35cd313cb948671f00387a06515db 100644
 --- a/dist/cjs/viewer/handlers/mdx/particleemitter2.js
 +++ b/dist/cjs/viewer/handlers/mdx/particleemitter2.js
 @@ -3,6 +3,19 @@ Object.defineProperty(exports, "__esModule", { value: true });
@@ -2963,7 +2998,15 @@ index 34686902ea449513570fad17cecbb6938ad9547a..2d355bcd094726e48a364a491faa5fb6
  /**
   * An MDX particle emitter type 2.
   */
-@@ -17,14 +30,15 @@ class ParticleEmitter2 extends emitter_1.default {
+@@ -13,18 +26,23 @@ class ParticleEmitter2 extends emitter_1.default {
+         this.node = instance.nodes[emitterObject.index];
+     }
+     updateEmission(dt) {
++        // OpenWar3: never more than one lifetime's worth. A frame longer than that -- a tab hidden
++        // for a minute, a load -- would emit rate x seconds particles, nearly all of them already
++        // dead, and leave a pool that size behind for good (a 30 s stall: 206 590 for 3 700 alive).
++        dt = Math.min(dt, this.emitterObject.lifeSpan);
+         const instance = this.instance;
          if (instance.allowParticleSpawn) {
              const emitterObject = this.emitterObject;
              const keyframe = emitterObject.getEmissionRate(emissionRateHeap, instance.sequence, instance.frame, instance.counter);
@@ -2994,6 +3037,18 @@ index 86f9b942bde23d1f97252ef5b457b65aa6e1cbcf..41c7789da6b9e4fd661999ec627e9a7c
              this.internalTexture = new texture_1.default(replaceableId, 0 /* RepeatBoth */);
              model.viewer.load(`ReplaceableTextures\\${replaceableids_1.default[replaceableId]}${texturesExt}`, model.pathSolver, model.solverParams)
                  .then((texture) => {
+diff --git a/dist/cjs/viewer/handlers/mdx/ribbonemitter.js b/dist/cjs/viewer/handlers/mdx/ribbonemitter.js
+index e4ddfd497245cdbeeb2b6261bbeeb8b78441dfd0..bdf2f633ca5bde3dac4db646ce4134dbe119a7bb 100644
+--- a/dist/cjs/viewer/handlers/mdx/ribbonemitter.js
++++ b/dist/cjs/viewer/handlers/mdx/ribbonemitter.js
+@@ -12,6 +12,7 @@ class RibbonEmitter extends emitter_1.default {
+         this.last = null;
+     }
+     updateEmission(dt) {
++        dt = Math.min(dt, this.emitterObject.lifeSpan || 1); // OpenWar3: see ParticleEmitter2
+         const instance = this.instance;
+         if (instance.allowParticleSpawn) {
+             const emitterObject = this.emitterObject;
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/hd.vert.js b/dist/cjs/viewer/handlers/mdx/shaders/hd.vert.js
 index 3e7460e457fec7d247ebcb2b8641ffb028f47736..6bca9cb85b2e627bb4b110d8f4cc065503f3561b 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/hd.vert.js

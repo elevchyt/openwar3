@@ -32,6 +32,7 @@ export const SUITES = {
     "mpq-protection-test.cjs",
     "render-terrain-cull-test.cjs",
     "render-model-pick-test.cjs",
+    "render-emitter-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },
     "sim-targeting-test.cjs",
     "sim-target-rules-test.cjs",
