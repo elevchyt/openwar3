@@ -12448,11 +12448,14 @@ export class MapViewerScene {
       dimmedArt: (url) => this.disabledArt(url) ?? url,
       worldPaused: () => this.paused,
       illusionIconUrl: (path) => this.illusionIcon(path),
+      // The running map's archive before the install, as for every other asset: the game
+      // mounts the map above its own archives, so a file a map ships at an interface path IS
+      // that interface art for the match (DotA's `UI\Minimap\minimap-hero.blp`).
       blpCanvas: (path) => {
-        const bytes = this.vfs.rawBytes(path);
+        const bytes = this.mapFiles.archive?.rawBytes(path) ?? this.vfs.rawBytes(path);
         return bytes ? blpToCanvas(bytes) : null;
       },
-      modelBytes: (path) => this.vfs.rawBytes(path),
+      modelBytes: (path) => this.mapFiles.archive?.rawBytes(path) ?? this.vfs.rawBytes(path),
       chatPrompt: (target) =>
         chatPrompt(this.chatTargetFor(target), this.multiplayerMatch, (p) => this.playerLabel(p), (k) => this.globalStrings?.strings.get(k)),
       sendChat: (text, target) => this.sendChat(text, target),

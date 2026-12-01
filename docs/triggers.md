@@ -2355,3 +2355,22 @@ and re-arming for the rest of the match, and every sim step walks the whole list
 (`Interpreter.advanceTime`). `TimerObj.ownerTrig` names the trigger such a timer belongs to;
 `Runtime.dropOwnedTimers` ends them with it, and a one-shot is retired the moment it has fired,
 since nothing can ever restart it. `tools/jass-timer-expiry-test.cjs` pins both.
+
+## Neutral Passive is nobody's enemy, and an ability's standing effect leaves with it
+
+Two rules DotA's Smoke of Deceit (`A206`) needs, and neither is about that item.
+
+**`IsUnitEnemy(u, p)` is false for a Neutral Passive unit**, and `IsUnitAlly` true, with nothing
+written anywhere — it is why the editor's "belongs to an enemy of" never matches a critter or a
+shop. `isUnitAlly` (`src/game/jassHooks.ts`) answered "nobody's ally" for every neutral, and the
+smoke's own 0.1 s check — end it when a hero or a STRUCTURE the owner counts an enemy is within
+875 — found the base's shops, every one a Neutral Passive structure, and stripped the buff a
+tenth of a second after the item was used. A pair the SCRIPT has written itself is still read
+off the matrix (`AllianceTable.passiveWritten`); Neutral Hostile, Victim and Extra are unchanged.
+
+**A permanent invisibility leaves with the ability that holds it.** The smoke is
+`UnitAddAbility(u, 'A20L')` (an `Apiv` row) beside a disabled Spell Book whose one spell is a
+self-only Slow Aura at +15 % (`A20O`, buff `B0E2` — the icon on the Status row), and it ends with
+`UnitRemoveAbility`. `SimWorld.removeAbility` dropped the ability and left the invisibility
+buff, so once the first fix let the smoke last, its end would have left the unit invisible for
+the rest of the match.

@@ -4620,6 +4620,10 @@ export class SimWorld {
    * ATTACK is the ATTACKER'S OWN grant and nobody else's, because the matrix is directed.
    */
   passivePlayers: (ownerA: number, ownerB: number) => boolean | null = () => null;
+  /** Has the map's SCRIPT written `ownerA`'s PASSIVE toward `ownerB` (AllianceTable.passiveWritten)?
+   *  False with no matrix. What lets a default the engine keeps for one of its own players —
+   *  Neutral Passive is everybody's ally — give way to a script that says otherwise. */
+  passiveWritten: (ownerA: number, ownerB: number) => boolean = () => false;
   /** Does player `owner` grant `player` ALLIANCE_RESCUABLE — may `player`'s units rescue
    *  `owner`'s by walking up to them? Injected by rts from the alliance matrix (as
    *  `passivePlayers` is); false with no matrix. See tickRescue. */
@@ -19861,8 +19865,18 @@ export class SimWorld {
       this.recomputeStats(u); // the stats were derived off a buff that no longer exists
       return true;
     }
+    const gone = u.abilities[i];
     u.abilities.splice(i, 1);
     if (u.pendingCast?.abilityId === abilityId) this.stop(u.id);
+    // A PERMANENT invisibility is the ability's own standing effect (tickPermanentInvisibility
+    // lays it back on whenever it is missing), so it leaves with the last ability that holds
+    // it. A map turns a unit invisible for a while by ADDING such an ability and taking it off
+    // again — DotA's Smoke of Deceit is `UnitAddAbility(u, 'A20L')` (`Apiv`) and a
+    // `UnitRemoveAbility` when an enemy hero comes near — and with the buff left behind the
+    // unit stayed invisible for the rest of the match.
+    if (PERMANENT_INVIS.has(gone.code) && !u.abilities.some((a) => PERMANENT_INVIS.has(a.code) && a.level >= 1)) {
+      u.buffs = u.buffs.filter((b) => !(b.kind === "invisible" && b.group === PERMANENT_INVIS_GROUP));
+    }
     if (abilityId === "Aloc" || this.abilities?.get(abilityId)?.code === "Aloc") u.locust = u.abilities.some((a) => a.code === "Aloc");
     this.recomputeStats(u);
     return true;

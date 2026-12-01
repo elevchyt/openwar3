@@ -563,6 +563,21 @@ check("a unit on my team is an ally", roster.isUnitAlly(77, 1), true);
 check("…and one on another team is not", roster.isUnitAlly(77, 2), false);
 world.units.set(78, { id: 78, owner: 12, team: -1, hp: 100 }); // neutral hostile
 check("neutral hostile (team -1) is nobody's ally", roster.isUnitAlly(78, 0), false);
+// NEUTRAL PASSIVE is the other way round, with nothing written: nobody's enemy. (DotA's Smoke of
+// Deceit ends when `IsUnitEnemy` finds a structure near the carrier, and every shop is one.)
+world.units.set(79, { id: 79, owner: -1, team: -2, hp: 100, neutralPassive: true, neutralSlot: -1 });
+check("neutral passive is everybody's ally", [roster.isUnitAlly(79, 0), roster.isUnitAlly(79, 2)], [true, true]);
+{
+  // …until the script writes that pair itself, and then the matrix's own grant is the answer.
+  const keep = [world.passiveWritten, world.passivePlayers];
+  world.passiveWritten = (a, b) => a === 15 && b === 2;
+  world.passivePlayers = () => false;
+  check("a pair the script wrote is read off the matrix", [roster.isUnitAlly(79, 0), roster.isUnitAlly(79, 2)], [true, false]);
+  [world.passiveWritten, world.passivePlayers] = keep;
+}
+// Neutral Victim / Extra are their own players (`neutralSlot`) and keep the plain rule.
+world.units.set(80, { id: 80, owner: -1, team: -2, hp: 100, neutralPassive: true, neutralSlot: 14 });
+check("neutral extra is not swept in with it", roster.isUnitAlly(80, 0), false);
 // …and WITH a matrix the matrix decides, whatever the team numbers say. This is DotA's army
 // computer: a player the lobby never seats (so its "team" is its own slot) that the script
 // allied to its heroes with SetPlayerAlliance alone.

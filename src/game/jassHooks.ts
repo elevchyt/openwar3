@@ -875,8 +875,23 @@ export function rosterHooks(
     // retreating hero stood at the fountain for the rest of the game. With no matrix installed
     // (a headless sim) the team rule still decides. Neutral hostile and neutral passive
     // (team < 0) stay nobody's ally, as before.
+    //
+    // NEUTRAL PASSIVE is the exception among the neutrals, with nothing written anywhere: out
+    // of the box `IsUnitEnemy(shop, p)` is false and `IsUnitAlly(shop, p)` true for a Neutral
+    // Passive unit, which is why the editor's "belongs to an enemy of" never matches a critter
+    // or a shop. Maps lean on it without saying so. DotA's Smoke of Deceit ends the moment
+    // `IsUnitEnemy(u, owner)` finds a hero or a STRUCTURE within 875 of the carrier, asked ten
+    // times a second — and every shop in the base is a Neutral Passive structure, so answered
+    // "enemy" the smoke was stripped a tenth of a second after it was drunk, anywhere near the
+    // fountain. A pair the SCRIPT has written itself (`SetPlayerAlliance` on Player(15)) is
+    // read off the matrix instead. Neutral Victim and Extra (`neutralSlot`) are their own
+    // players and keep the rule above.
     isUnitAlly: (id, player) => {
       const u = sim.units.get(id);
+      if (u?.neutralPassive && u.neutralSlot < 0) {
+        const slot = jassOwnerOf(u);
+        return sim.passiveWritten(slot, player) ? sim.passivePlayers(slot, player) === true : true;
+      }
       if (!u || u.team < 0) return false;
       if (u.owner === player) return true;
       return sim.alliedPlayers(u.owner, player) ?? u.team === teamOf(player);

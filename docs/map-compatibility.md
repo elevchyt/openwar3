@@ -993,6 +993,14 @@ with no Cast and are instant in the real client — so `waveSchedule` (`src/sim/
 the column, and a wave spell with no Casting Time is no channel: the caster is free when the
 cast is done.
 
+**Interface art is the map's too.** The HUD's own textures and models are asked of the map
+archive before the install (`blpCanvas` / `modelBytes` on the HUD driver), as every world asset
+already was. The case that found it is the minimap's hero marker: `MinimapHero` is a bare quad
+whose one texture slot the engine fills with `MinimapHeroTexture` (`UI\Minimap\minimap-hero.blp`,
+a white disc in the stock archives) and tints in the hero's colour, and DotA ships its own copy
+— a ring round a dot. We filled the quad flat, so every hero on every map was a diamond
+(`src/ui/minimapModel.ts`).
+
 ### Channel, and the spells a map's triggers carry out
 
 `ANcl` (Channel) is the ability a custom map builds a SCRIPTED spell on: the game casts it — aim,

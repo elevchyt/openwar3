@@ -13,8 +13,15 @@ import { mat4, quat, vec3 } from "gl-matrix";
 // exactly rather than approximately:
 //
 //   MiniMap-Hero.mdx   one quad laid out as a DIAMOND (vertices at ±0.003 on each axis), UVs
-//                      spanning the whole texture, texture ReplaceableId 1 (the team colour),
-//                      filter mode None, no animation. A hero is a solid diamond in its colour.
+//                      spanning the whole texture, texture ReplaceableId 1, filter mode None,
+//                      no animation. The quad is NOT what a hero looks like: the engine binds
+//                      the picture war3skins names beside it to that slot,
+//                          MinimapHeroTexture=UI\Minimap\minimap-hero.blp
+//                      — a white DISC with its own alpha in the stock archives — and tints it
+//                      in the hero's colour. A map may ship its own copy at that path, and
+//                      DotA does: a white ring round a dark one round a white dot. Filled as a
+//                      bare quad (which is what this did) every hero on every map was a
+//                      diamond, and a map's marker was never seen at all.
 //
 //   Minimap-Ping.mdx   five quads facing +Z on four bones, all in one plane to within 0.02.
 //                      Sequences Birth (0–1333, the four arrows `ping5.blp` swoop in from 0.276
@@ -67,13 +74,21 @@ export class MinimapModel {
   private readonly tinted = new Map<string, HTMLCanvasElement>();
   private readonly world = new Map<number, mat4>(); // per draw: objectId → world matrix
 
-  constructor(bytes: Uint8Array, texture: (path: string) => HTMLCanvasElement | null) {
+  /**
+   * `replaceable` answers for a texture slot that names no file (`ReplaceableId` > 0): the
+   * picture the engine binds there, or null for none — in which case the slot is the flat
+   * colour the caller draws in, as a team-colour slot is on a unit.
+   */
+  constructor(bytes: Uint8Array, texture: (path: string) => HTMLCanvasElement | null, replaceable?: (id: number) => HTMLCanvasElement | null) {
     this.model = new MdlxModel();
     this.model.load(bytes);
     const m = this.model as unknown as { bones: RawNode[]; helpers: RawNode[] };
     for (const n of [...m.bones, ...m.helpers]) this.nodes.set(n.objectId, n);
-    // A replaceable texture (the team colour) has no file; it is the colour the caller draws in.
-    this.textures = this.model.textures.map((t) => (t.replaceableId === 0 && t.path ? texture(t.path) : null));
+    // A replaceable texture has no file: it is what the caller binds there, else the colour
+    // the caller draws in.
+    this.textures = this.model.textures.map((t) =>
+      t.replaceableId === 0 ? (t.path ? texture(t.path) : null) : replaceable?.(t.replaceableId) ?? null,
+    );
   }
 
   /** The [start, end] of a named sequence, or null if the model has none by that name. */

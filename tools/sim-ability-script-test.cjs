@@ -60,6 +60,7 @@ const ABILITIES = new Map([
   ["A000", ability("A000", "AHds", "none")],
   ["A001", ability("A001", "AEev", "passive")],
   ["Aloc", ability("Aloc", "Aloc", "passive")],
+  ["Apiv", ability("Apiv", "Apiv", "passive")],
 ]);
 const abilityReg = { get: (id) => ABILITIES.get(id), has: (id) => ABILITIES.has(id), buffFx: () => [] };
 const techNode = (id) => [id, {
@@ -176,6 +177,17 @@ world.addAbility(b.id, "Aloc");
 check("UnitAddAbility(u, 'Aloc') makes it Locust", b.locust, true);
 world.removeAbility(b.id, "Aloc");
 check("UnitRemoveAbility(u, 'Aloc') takes it back", b.locust, false);
+
+console.log("\na PERMANENT invisibility leaves with its ability");
+// DotA's Smoke of Deceit is UnitAddAbility(u, <an Apiv row>) and a UnitRemoveAbility when an
+// enemy hero comes near; the buff used to stay behind and the unit with it, for good.
+world.addAbility(b.id, "Apiv");
+for (let i = 0; i < 30; i++) world.tick(1 / 60);
+check("with the ability, it is invisible", b.buffs.some((x) => x.kind === "invisible" && x.group === "permInvis"), true);
+world.removeAbility(b.id, "Apiv");
+check("UnitRemoveAbility takes the invisibility with it", b.buffs.some((x) => x.kind === "invisible"), false);
+for (let i = 0; i < 30; i++) world.tick(1 / 60);
+check("…and nothing lays it back on", b.buffs.some((x) => x.kind === "invisible"), false);
 
 console.log(failed ? `\n${failed} FAILED` : "\nall per-unit ability checks passed");
 process.exit(failed ? 1 : 0);

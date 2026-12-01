@@ -5132,7 +5132,10 @@ export class GameHud {
     const bytes = /\.mdx$/i.test(path) ? this.driver.modelBytes(path) : null;
     let model: MinimapModel | null = null;
     try {
-      model = bytes ? new MinimapModel(bytes, (p) => this.driver.blpCanvas(p)) : null;
+      // The hero marker's one texture slot is `MinimapHeroTexture` (ui/minimapModel.ts) — read
+      // through the driver, which asks the running map's archive before the install.
+      const bound = kind === "hero" ? this.driver.skinPath("MinimapHeroTexture") : "";
+      model = bytes ? new MinimapModel(bytes, (p) => this.driver.blpCanvas(p), () => (bound ? this.driver.blpCanvas(bound) : null)) : null;
     } catch (err) {
       console.warn(`[OpenWar3] couldn't read ${path}:`, err);
     }

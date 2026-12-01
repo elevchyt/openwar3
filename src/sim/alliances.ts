@@ -61,6 +61,10 @@ const TYPES = 10;
 export class AllianceTable {
   // [source][other][type] flattened. A directed matrix: what `source` grants `other`.
   private grants = new Uint8Array(SLOTS * SLOTS * TYPES);
+  /** [source][other]: has PASSIVE between this pair been WRITTEN since the seeding — by the
+   *  map's script, the only writer there is after it? What tells "the script said no" from
+   *  "nobody has said anything", which the one bit in `grants` cannot (see `passiveWritten`). */
+  private written = new Uint8Array(SLOTS * SLOTS);
 
   private idx(source: number, other: number, type: number): number {
     return (source * SLOTS + other) * TYPES + type;
@@ -80,6 +84,7 @@ export class AllianceTable {
   /** SetPlayerAlliance(source, other, whichAllianceSetting, value). */
   set(source: number, other: number, type: AllianceType, value: boolean): void {
     if (!this.valid(source, other, type)) return;
+    if (type === AllianceType.Passive) this.written[source * SLOTS + other] = 1;
     const at = this.idx(source, other, type);
     const now = value ? 1 : 0;
     if (this.grants[at] === now) return;
@@ -94,6 +99,14 @@ export class AllianceTable {
     if (source === other) return true;
     if (!this.valid(source, other, type)) return false;
     return this.grants[this.idx(source, other, type)] === 1;
+  }
+
+  /** Has anything SET `source`'s PASSIVE toward `other` since the matrix was seeded? The
+   *  engine's own players start with nothing written, and one of them — Neutral Passive — is
+   *  everybody's ally all the same (jassHooks `isUnitAlly`), so "unwritten" and "refused" have
+   *  to be told apart there. */
+  passiveWritten(source: number, other: number): boolean {
+    return this.valid(source, other, AllianceType.Passive) && this.written[source * SLOTS + other] === 1;
   }
 
   /** blizzard.j's `PlayersAreCoAllied` — PASSIVE granted in BOTH directions. This is
@@ -131,6 +144,8 @@ export class AllianceTable {
     grantsOf?: (team: number) => { allied: boolean; sharedVision: boolean; sharedControl?: boolean } | undefined,
   ): void {
     this.grants.fill(0);
+    // `written` is ??= because a save made before the field existed lays itself into this object.
+    (this.written ??= new Uint8Array(SLOTS * SLOTS)).fill(0);
     for (let a = 0; a < SLOTS; a++) {
       for (let b = 0; b < SLOTS; b++) {
         // Slots 12–15 are the ENGINE's own players (12 Neutral Hostile, 15 Neutral Passive),

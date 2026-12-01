@@ -1063,6 +1063,7 @@ export class RtsController {
     // different question with a different answer: the matrix is directed, and a campaign that
     // wants one side to hold its fire writes one direction only. See SimWorld.hostile.
     this.sim.passivePlayers = (a, b) => this.alliances.get(a, b, AllianceType.Passive);
+    this.sim.passiveWritten = (a, b) => this.alliances.passiveWritten(a, b);
     // …and who may RESCUE whose units is the owner's RESCUABLE grant (SimWorld.tickRescue).
     this.sim.rescuablePlayers = (owner, player) => this.alliances.get(owner, player, AllianceType.Rescuable);
     this.authority = new Authority(this.sim, registry, abilities, tech, upgrades);
