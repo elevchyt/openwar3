@@ -2554,8 +2554,11 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Panel-relative and at the stats' own size (`--hud-stat-font`): the line is the FDF's
+     `SimpleClassValue`, which INHERITS `SimpleInfoPanelValueTextTemplate`, the very template the
+     stat values use. At a flat 12px it was the smallest string in the panel. */
+  font-size: clamp(13px, 4.5cqw, 28px);
   /* Regular weight: the game's face has no bold, so 600 was the browser smearing it. */
-  font-size: 12px;
   font-weight: 400;
   letter-spacing: 0.3px;
   color: #f4ecff;

@@ -15494,6 +15494,7 @@ export class MapViewerScene {
             tip: maxed ? `${def.name} - [|cffffcc00Level ${def.levels}|r]` : tip,
             desc,
             col, row, disabled: !canLearn,
+            silent: !canLearn, // a skill that cannot be taken now says nothing when pressed
           }));
         }
         out.push(this.cmd({
@@ -16045,7 +16046,8 @@ export class MapViewerScene {
   /** The command card's button click: UISounds.slk `InterfaceClick` = Sound\Interface\MouseClick1.wav,
    *  a UI sound on this client alone (no position). Played for EVERY press of a command — the
    *  button being pressed, not the order being confirmed on the map — so a Move, a Hold Position,
-   *  a spell that then waits for its target, a passive and a greyed button all click alike. */
+   *  a spell that then waits for its target, a passive and a greyed button all click alike — but
+   *  not a skill the learn page will not let the hero take (CommandButton.silent). */
   private commandClick(): void {
     this.sounds?.unlock(); // the press is the gesture that may open the audio context — unlock FIRST
     this.sounds?.playUi("InterfaceClick");

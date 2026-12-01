@@ -8501,13 +8501,16 @@ export class RtsController {
     if (!u || !u.inventory.length) return [];
     // SOMEBODY ELSE's hero — a team-mate's or an enemy's. Its pockets are shown the way a
     // shop's patron's are and for the same reason (they belong to a unit we do not command):
-    // the DIS* twin, no press, no drag, no move, no cooldown sweep. Unlike the patron's they
-    // keep the item's own Ubertip, so a hover still says what the thing does.
+    // the DIS* twin, no press, no drag, no move. Unlike the patron's they keep the item's own
+    // Ubertip, so a hover still says what the thing does. An ALLY's also keep the cooldown sweep
+    // (the developer's rule): whether a team-mate's Healing Scroll is ready is what you plan the
+    // fight around. An enemy's show none — that is knowledge the game does not hand over.
     // `Units\MiscGame.txt` names the switch for the enemy half — `DisplayEnemyInventory`, 1 in
     // The Frozen Throne and 0 in Reign of Chaos, where an opponent's hero shows no pockets at
     // all. (Widened for the reason `DisplayBuildingStatus` is, below.)
     const foreign = !patronView && !this.controls(u.id);
-    if (foreign && !this.localAlly(u.owner) && gameNum("DisplayEnemyInventory") === 0) return [];
+    const ally = foreign && this.localAlly(u.owner);
+    if (foreign && !ally && gameNum("DisplayEnemyInventory") === 0) return [];
     // Stunned or asleep, the whole row is unavailable — the sim's own lock (itemsLocked), read
     // once for the six, so the buttons wear their DIS* art exactly as the command card's do.
     const disabled = patronView || foreign || this.sim.itemsLockedFor(u.id);
@@ -8515,6 +8518,10 @@ export class RtsController {
       if (!held) return null;
       const def = this.items.get(held.itemId);
       const total = def ? this.itemActiveCooldown(def) : 0;
+      const sweep = {
+        cooldownLeft: held.cooldownLeft,
+        cooldownFrac: total > 0 ? Math.max(0, Math.min(1, held.cooldownLeft / total)) : 0,
+      };
       if (patronView) {
         return {
           itemId: held.itemId, disabled, patronView, icon: def?.icon ?? "", name: def?.name ?? held.itemId, desc: "",
@@ -8526,7 +8533,7 @@ export class RtsController {
           itemId: held.itemId, disabled, patronView: true,
           icon: this.itemTextEdits.get(held.id)?.icon ?? def?.icon ?? "", name: def?.name ?? held.itemId,
           desc: def ? this.tipText(this.itemTooltips.get(held.id) ?? def.description) : "",
-          charges: held.charges, cooldownLeft: 0, cooldownFrac: 0, usable: false, pawnable: false, sellGold: 0, sellLumber: 0,
+          charges: held.charges, ...(ally ? sweep : { cooldownLeft: 0, cooldownFrac: 0 }), usable: false, pawnable: false, sellGold: 0, sellLumber: 0,
         };
       }
       return {
@@ -8539,8 +8546,7 @@ export class RtsController {
         // same text the HUD shows for the item lying on the ground.
         desc: def ? this.tipText(this.itemTooltips.get(held.id) ?? def.description) : "",
         charges: held.charges,
-        cooldownLeft: held.cooldownLeft,
-        cooldownFrac: total > 0 ? Math.max(0, Math.min(1, held.cooldownLeft / total)) : 0,
+        ...sweep,
         usable: def?.usable ?? false,
         // `ipaw` — whether a shop will buy it back. Drives the tooltip's grey ITEM_PAWN_TOOLTIP
         // hint, which is the only place the game ever tells you that dropping an item onto a

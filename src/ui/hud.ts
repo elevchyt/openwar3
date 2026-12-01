@@ -124,6 +124,9 @@ export interface CommandButton {
    *  but it takes no press at all: no sink, no click sound, no hotkey. Learning one
    *  is a different button on the learn page, and that one is pressable. */
   passive?: boolean;
+  /** Pressing it plays NO click: a skill on the hero's learn page that cannot be learned now
+   *  (the developer's rule). Every other greyed button still clicks — see commandClick. */
+  silent?: boolean;
   /** THE current command of the selected unit — the one button wearing the green
    *  active border. At most one button in a card ever has this set. */
   active: boolean;
@@ -489,7 +492,8 @@ export interface HudDriver {
    *  at the PRESS (`commandClick`), so the release must not play it a second time. */
   runCommand(id: string, clicked?: boolean): void;
   /** The command card's button click — UISounds.slk `InterfaceClick`, Sound\Interface\MouseClick1.wav —
-   *  played the moment a mouse button goes DOWN on a command button, whatever the button is. */
+   *  played the moment a mouse button goes DOWN on a command button, whatever the button is
+   *  (save a `silent` one). */
   commandClick(): void;
   /** The primary selected hero's 6 inventory slots (null = empty; [] = no inventory). */
   inventory(): Array<HudInvSlot | null>;
@@ -4025,10 +4029,11 @@ export class GameHud {
         btn,
         inert ? null : () => this.driver.runCommand(c.id, true),
         inert || !c.altId ? null : () => this.driver.runCommand(c.altId!, true),
-        // EVERY button clicks the moment it is pressed — a passive and a greyed one included, which
-        // take no order but are still a button the player pressed (the developer's rule). Played on
-        // the PRESS rather than the release that fires the order, so the release passes `clicked`.
-        () => this.driver.commandClick(),
+        // A button clicks the moment it is pressed — a passive and a greyed one included, which
+        // take no order but are still a button the player pressed (the developer's rule), save a
+        // `silent` one. Played on the PRESS rather than the release that fires the order, so the
+        // release passes `clicked`.
+        c.silent ? null : () => this.driver.commandClick(),
       );
       btn.oncontextmenu = (e) => e.preventDefault();
       btn.onpointerenter = () => {
