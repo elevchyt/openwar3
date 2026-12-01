@@ -1,5 +1,6 @@
 import { DEFAULT_RELAY_PORT, RELAY_PATH, type StartMatch, type GameMessage, type HostInfo, type PeerInfo, type RoomInfo, type ServerMessage } from "./protocol";
 import { edition } from "../data/edition";
+import { cleanRooms, cleanServerMessage } from "./wordFilter";
 import type { Transport } from "./transportTypes";
 import { localStorageStore, reconnectPlan, type RejoinSession, type SessionStore } from "./reconnect";
 import { answerMapGet, chunkCount, type MapGet, type MapPart, type MapWire } from "./mapTransfer";
@@ -593,7 +594,7 @@ export class LanLobby {
       // A browse connection understands exactly one message. Everything else a relay can say is
       // about a room we are in, and we are not in one — until we join, at which point this
       // connection has been promoted and `handle` is the listener.
-      if (m.t === "rooms" && this.remotes.get(url) === entry) { entry.rooms = m.rooms; this.mergeRooms(); }
+      if (m.t === "rooms" && this.remotes.get(url) === entry) { entry.rooms = cleanRooms(m.rooms); this.mergeRooms(); }
     };
     t.onClose = again;
     void t.connect(url).then(
@@ -974,7 +975,10 @@ export class LanLobby {
     this.state = { ...EMPTY };
   }
 
-  private handle(m: ServerMessage): void {
+  private handle(raw: ServerMessage): void {
+    // Every other player's name comes in here, and one typed on an older client was never
+    // cleaned (net/wordFilter.ts).
+    const m = cleanServerMessage(raw);
     switch (m.t) {
       case "rooms":
         this.ownRooms = m.rooms;

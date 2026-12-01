@@ -209,6 +209,7 @@ export const SUITES = {
     "observer-view-test.cjs",
     "sim-wire-test.cjs",
     "lobby-test.cjs",
+    "word-filter-test.cjs",
     "map-transfer-test.cjs",
     "voice-test.cjs",
     "voice-parser-test.cjs",

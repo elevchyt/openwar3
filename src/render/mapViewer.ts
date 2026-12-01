@@ -180,7 +180,7 @@ import { parseMapInfo } from "../world/mapInfo";
 import { runsMeleeInit } from "../world/mapKind";
 import { readMapScript } from "../world/triggers";
 import {
-  CHAT_PLAYER_DOT, chatPrompt, chatRecipients, chatShowsPlayerDot, formatChatLine, hasChatAllies, observerLine,
+  CHAT_PLAYER_DOT, chatPrompt, chatRecipients, chatShowsPlayerDot, formatChatLine, hasChatAllies, observerLine, saidLine,
   type ChatLine, type ChatTarget, type ChatWorld,
 } from "../game/chat";
 import { neutralTeamColor, teamColorCss, teamColorHex, teamColorRgb } from "./teamColor";
@@ -12953,7 +12953,7 @@ export class MapViewerScene {
     this.fireChatTriggers(line);
     const heard = chatRecipients(line, this.chatWorld());
     const link = this.rts?.matchLinkHandle ?? null;
-    if (link) for (const player of heard) link.relaySaid(player, line);
+    if (link) for (const player of heard) link.relaySaid(player, saidLine(line));
     // The COMPUTERS are recipients too, and they are told the same thing the humans are: the
     // routing above, not the raw line. A Computer+ player in a team game answers "help" from an
     // ally (src/ai/plus/teamchat.ts), and it may only answer what was addressed to it.
@@ -12967,6 +12967,7 @@ export class MapViewerScene {
    *  is the authority and has already done both, or the authority has done them for us. */
   private showChat(line: ChatLine): void {
     if (this.mutedPlayers.has(line.from)) return; // muted in the Allies dialog: not even history
+    line = saidLine(line);
     this.chatHistory.push(line);
     if (this.chatHistory.length > MapViewerScene.CHAT_HISTORY_MAX) this.chatHistory.shift();
     // Chat has a display of ITS OWN (the engine's CChatDisplay / ORIGIN_FRAME_CHAT_MSG), not

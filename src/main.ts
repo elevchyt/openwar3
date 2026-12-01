@@ -7,6 +7,7 @@ import "./style.css";
 import "./ui/fullscreen";
 // …and before any button exists: a press is the left button's (`ow3-alt-press`).
 import "./ui/primaryPress";
+import "./net/wordLists"; // what a multiplayer name and a chat line may say
 import { AssetResolver } from "./assets/resolver";
 import { decodeBlp } from "./assets/blp";
 import { mountMainMenu } from "./ui/mainMenu";

@@ -4,6 +4,7 @@ import type { MapInfo } from "../world/mapInfo";
 import { startsExplored } from "../world/mapKind";
 import type { MapPreview } from "../world/mapPreview";
 import { sanitizeChat } from "../game/chat";
+import { censorText, cleanNamed } from "../net/wordFilter";
 import { matchLinkFrom, type MatchLinkSetup } from "../game/matchLink";
 import { relayAuthority, type LanLobby } from "../net/lobby";
 import { officialServerName } from "../net/officialServer";
@@ -246,7 +247,7 @@ export async function mountLanLobbyScreen(
    *  under it — or, for a watcher, in no colour at all — reads worse than one voice for all.
    *  The body is stripped of markup (game/chat.ts), so nobody can paint the log from the box. */
   const say = (from: number, text: string): void => {
-    const clean = sanitizeChat(text);
+    const clean = censorText(sanitizeChat(text));
     if (!clean) return;
     append(`|cff${LABEL_GOLD}${nameOf(from)}|r: ${clean}`);
   };
@@ -255,7 +256,7 @@ export async function mountLanLobbyScreen(
    *  message, so the only copy WE will ever see is the one we make here. */
   const submit = (): void => {
     const box = screen?.editBox("ChatEditBox");
-    const text = sanitizeChat(box?.value ?? "");
+    const text = censorText(sanitizeChat(box?.value ?? "")); // …said without its bad words
     if (box) box.value = "";
     const me = lobby.snapshot.you?.id;
     if (!text || me === undefined) return;
@@ -467,7 +468,8 @@ export async function mountLanLobbyScreen(
       // joiner would otherwise rewrite every client's lobby (the relay's `from` stamp settles it).
       if (isHost() || from !== hostPeer()) return;
       const prev = setup;
-      setup = msg as LobbySetup;
+      const sent = msg as LobbySetup;
+      setup = { ...sent, slots: cleanNamed(sent.slots), observers: cleanNamed(sent.observers) };
       // The roster is in the payload, so a client says who came and went off the SAME facts
       // the host does — no second message to keep in step (see rosterDiff).
       const { joined, left } = rosterDiff(prev, setup);

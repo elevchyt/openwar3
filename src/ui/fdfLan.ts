@@ -8,6 +8,7 @@ import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import type { ListItem } from "./fdf/widgets";
 import { reachabilityLine, type LanLobby, type LobbyState } from "../net/lobby";
+import { cleanName } from "../net/wordFilter";
 import { LABEL_GOLD } from "./glueColors";
 import type { StartMatch } from "../net/protocol";
 import { advancedOf, mapFlagsOf, visibilityFog } from "../net/advancedOptions";
@@ -165,18 +166,30 @@ export async function mountLanScreen(
       },
       CancelButton: () => h.onCancel(),
     },
-    onBuild: (s) => render(s, lobby.snapshot),
+    onBuild: (s) => {
+      // A name is judged when the player has done typing it, not letter by letter.
+      s.frame("PlayerNameEditBox")?.addEventListener("focusout", () => { if (alive) remember(); });
+      render(s, lobby.snapshot);
+    },
   });
 
-  const remember = (): void => writePlayerName(playerName());
+  /** Settle the name in the box: cleaned of anything the word filter refuses, shown as what it
+   *  became, and remembered. Answers with it. */
+  const remember = (): string => {
+    const name = cleanName(playerName(), Math.random);
+    const box = screen.editBox("PlayerNameEditBox");
+    if (box && box.value.trim() && box.value.trim() !== name) box.value = name;
+    writePlayerName(name);
+    return name;
+  };
 
   /** Join the highlighted game. A map we lack is about to be downloaded and kept, and the
    *  browser grants the right to write it only out of a click — this one (assets/downloadedMaps.ts). */
   function join(): void {
     if (!picked) return;
-    remember();
+    const name = remember();
     if (missing) void requestMapWriteAccess();
-    lobby.join(picked, playerName());
+    lobby.join(picked, name);
   }
   const nameBox = screen.editBox("PlayerNameEditBox");
   if (nameBox) nameBox.value = savedName;
@@ -334,11 +347,16 @@ export async function mountLanScreen(
  *  screen must still open then — it just forgets the name, as every other store here does. */
 const PLAYER_NAME_KEY = "openwar3.playerName";
 
-/** The name this machine plays under — what the create screen announces its room as, and what
+/** The name this machine plays under, cleaned (one remembered from before the word filter may
+ *  need it, and the made-up name is then the one remembered) — what the create screen announces its room as, and what
  *  a joiner appears as in the lobby's rows. Kept in localStorage, as WC3 keeps it between
  *  sessions, so every LAN screen reads the same answer without threading it between them. */
 export function savedPlayerName(): string {
-  try { return localStorage.getItem(PLAYER_NAME_KEY) || "Player"; } catch { return "Player"; }
+  let saved = "Player";
+  try { saved = localStorage.getItem(PLAYER_NAME_KEY) || saved; } catch { /* no storage */ }
+  const name = cleanName(saved, Math.random);
+  if (name !== saved) writePlayerName(name);
+  return name;
 }
 
 function writePlayerName(name: string): void {
@@ -352,7 +370,7 @@ function writePlayerName(name: string): void {
  * `start`, which is what lets the host address one by number and the watcher answer to it.
  */
 export function observerSeats(msg: StartMatch): Array<{ id: number; peer: number; name: string }> {
-  return (msg.observers ?? []).map((o, i) => ({ id: OBSERVER_PLAYER + i, peer: o.peer, name: o.name }));
+  return (msg.observers ?? []).map((o, i) => ({ id: OBSERVER_PLAYER + i, peer: o.peer, name: cleanName(o.name) }));
 }
 
 /** A start message as THIS machine's `MeleeConfig` — the same match, seen from our seat.
@@ -372,7 +390,7 @@ export function toConfig(msg: StartMatch, me: number | undefined, mapExplored: b
     ...(s.peer === undefined ? {} : { peer: s.peer }),
     ...(s.aiDifficulty === undefined ? {} : { aiDifficulty: s.aiDifficulty }),
     ...(s.aiPlus === undefined ? {} : { aiPlus: s.aiPlus }),
-    ...(s.name === undefined ? {} : { playerName: s.name }),
+    ...(s.name === undefined ? {} : { playerName: cleanName(s.name) }),
   }));
   const advanced = advancedOf(msg.advanced);
   const observers = observerSeats(msg);

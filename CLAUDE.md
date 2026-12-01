@@ -200,6 +200,10 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   days (each relay sweeps its own prefix daily, `LOGS_RETENTION_DAYS`); clients report map downloads, match start/end, lost connections and uncaught errors
   during online play, but only to a relay whose `hello` says `reports: true`. Never log an
   address; a player is the name they typed and the anonymous install id.
+- **Word filter:** read [`docs/multiplayer.md`](docs/multiplayer.md) "The word filter" before
+  touching [`src/net/wordFilter.ts`](src/net/wordFilter.ts), `src/net/words/*.txt`, or a new door a
+  player's name or a typed line comes in by. A bad name is replaced whole ("WarmTheory"), a bad
+  word in a message by `@#%!`; the map's script, the AIs and a replay always hear the RAW line.
 - **Dropped players:** read [`docs/multiplayer.md`](docs/multiplayer.md) "A player who drops"
   before touching `peer-drop`/`drop`/`seat`/`abandon`, `LanLobby.onLost` or `waitingFor` in
   `mapViewer.ts`. A CHOSEN exit (Quit, Exit Program, closing the window or tab) is a `leave` and

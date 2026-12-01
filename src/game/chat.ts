@@ -19,6 +19,8 @@
 // runs on (src/net/commandLink.ts): identity comes from the relay's own stamp, or a client
 // could speak as anybody.
 
+import { censorText } from "../net/wordFilter";
+
 /** Who a message is addressed to. The `all`/`allies` pair is what the two send keys bind to
  *  (Enter and Ctrl+Enter); `private` is the F12 dialog's Send to Player. */
 export type ChatScope = "all" | "allies" | "observers" | "private";
@@ -237,6 +239,19 @@ export function stripMarkup(text: string): string {
 /** The longest message the game accepts. WC3's own chat edit box stops here, and a cap is
  *  also what stops a peer flooding every other player's message area from one keystroke. */
 export const CHAT_MAX_LENGTH = 127;
+
+/**
+ * A line as it is SAID to somebody: the words the filter refuses replaced (net/wordFilter.ts).
+ *
+ * The authority censors what it hands to the players and nobody else: the map's script and the
+ * computers hear what was typed ("-hell" is a map's difficulty command), and so does a replay,
+ * which must raise the same triggers whatever the list says the day it is watched. The screen
+ * censors again, because the line may come from an older host.
+ */
+export function saidLine(line: ChatLine): ChatLine {
+  const text = censorText(line.text);
+  return text === line.text ? line : { ...line, text };
+}
 
 /** Trim and cap a typed message; empty means "nothing was said", and nothing is sent. */
 export function sanitizeChat(text: string): string {

@@ -466,6 +466,23 @@ said `reports: true`: an older one answers "Unknown message", which a lobby pain
 The relay prefixes a client's fields `c_`, keeps only flat values, clips strings to 4000
 characters and takes 60 reports a connection a minute.
 
+### The word filter
+
+Ours ([`src/net/wordFilter.ts`](../src/net/wordFilter.ts); the lists are the plain text files in
+[`src/net/words/`](../src/net/words/README.md), bundled by `wordLists.ts`). A **name** with a bad
+word anywhere in it — run together, in capitals, with digits for letters — becomes a positive word
+and a noun ("WarmTheory") when the player leaves the Multiplayer screen's box or hosts or joins,
+and the new name is the one remembered. A **message** has only the bad WORD replaced by `@#%!`,
+so "grass" is safe.
+
+Both ends ask: every name from a relay goes through `cleanServerMessage`, so an older client's is
+replaced too, by a name that FOLLOWS from it (every machine in the room shows the same one). In a
+match the AUTHORITY censors the copy it hands to the players (`saidLine`), and the screen censors
+again for an older host's; the map's script, the computers and the replay get the line as typed —
+"-hell" is a map's command, and a replay must raise the same triggers whatever the list says later.
+The relay itself filters nothing. `tools/word-filter-test.cjs` pins both what is caught and what is
+left alone; a `*` entry that catches an ordinary word is fixed in `allowedwords.txt`.
+
 ### A player who drops
 
 Two ways out of a match, and they are told apart on purpose. A player who CHOSE to go — Quit,
