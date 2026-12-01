@@ -21493,6 +21493,59 @@ export class SimWorld {
     }
   }
 
+  /** Rocket salvos being let go — see fireSalvo. */
+  private salvos: Array<{ casterId: number; spots: Array<{ x: number; y: number }>; t: number; art: string; speed: number; arc: number }> = [];
+
+  /**
+   * CLUSTER ROCKETS' salvo: the Tinker lets his rockets go ONE AT A TIME, SALVO_GAP apart, and each
+   * is bound for a spot of its own in the circle. Both are a recording of 1.30.4 read frame by frame
+   * (two casts of rank 1: six launches 6 frames of 60 apart, and the craters at 39–186 of the 200
+   * circle, none nearer than 115 to the next) — so the spots are scattered but SPREAD, each the
+   * farthest from the others of a few thrown at random. What curves a rocket out to one side and
+   * back is not here at all: it is the model's own (TinkerRocketMissile.mdx has ten Birth clips,
+   * ten different ways round; see MapViewerScene.missileSequence).
+   *
+   * Answers when the first of them lands — not always the first let go, whose spot may be the far one.
+   */
+  private fireSalvo(caster: SimUnit, def: AbilityDef, x: number, y: number, area: number, count: number): number {
+    const spots: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < count; i++) {
+      let best = { x, y };
+      let bestGap = -1;
+      for (let k = 0; k < SALVO_TRIES; k++) {
+        const a = this.rng() * Math.PI * 2;
+        const r = area * Math.sqrt(this.rng());
+        const p = { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r };
+        const gap = spots.reduce((m, q) => Math.min(m, Math.hypot(p.x - q.x, p.y - q.y)), Infinity);
+        if (gap <= bestGap) continue;
+        best = p;
+        bestGap = gap;
+      }
+      spots.push(best);
+    }
+    const speed = def.missileSpeed || 700;
+    const w = caster.weapon;
+    const [lx, ly] = launchPoint(caster, w?.launchX ?? 0, w?.launchY ?? 0, 0);
+    const first = Math.min(...spots.map((p, i) => i * SALVO_GAP + Math.hypot(p.x - lx, p.y - ly) / speed));
+    this.salvos.push({ casterId: caster.id, spots, t: 0, art: def.missileArt, speed, arc: def.missileArc });
+    return first;
+  }
+
+  private tickSalvos(dt: number): void {
+    for (let i = this.salvos.length - 1; i >= 0; i--) {
+      const s = this.salvos[i];
+      s.t -= dt;
+      while (s.t <= 0 && s.spots.length) {
+        s.t += SALVO_GAP;
+        const spot = s.spots.shift()!;
+        const caster = this.units.get(s.casterId);
+        if (!caster || caster.hp <= 0) s.spots.length = 0; // nobody left to let the rest go
+        else this.spawnSpotMissile(caster, caster.x, caster.y, spot.x, spot.y, s.art, s.speed, s.arc);
+      }
+      if (!s.spots.length) this.salvos.splice(i, 1);
+    }
+  }
+
   /** Pocket Factories in the air — see startFactory. */
   private factoryDrops: Array<{ t: number; req: SummonRequest }> = [];
 
@@ -21743,7 +21796,8 @@ export class SimWorld {
         this.applyBuffInternal(t, { kind: "dot", group: w.dot.group, timeLeft: t.isHero && w.dot.heroDuration > 0 ? w.dot.heroDuration : w.dot.duration, sourceId: w.casterId, value: w.dot.dps, art: w.dot.art, buffId: w.dot.buffId });
       }
       // Volcano's rocks stun what they hit (SpellFieldInit.stun) — a body, never a building.
-      if (w.stun && dmg > 0 && !t.building) {
+      if (w.stun && dmg > 0 && !t.building && !w.stun.hit?.includes(t.id)) {
+        w.stun.hit?.push(t.id);
         const time = debuffDuration({ duration: w.stun.duration, heroDuration: w.stun.heroDuration } as AbilityLevel, t);
         if (time > 0) this.applyBuffInternal(t, { kind: "stun", group: `field:${w.code}`, timeLeft: time, sourceId: w.casterId, art: w.stun.art, fx: w.stun.fx, buffId: w.stun.buffId });
       }
@@ -22394,6 +22448,7 @@ export class SimWorld {
     },
     missileBack: (from, to, def) => this.spawnVisualMissile(from, to, def),
     startLocustSwarm: (caster, def, lvl) => this.startLocustSwarm(caster, def, lvl),
+    fireSalvo: (caster, def, x, y, area, count) => this.fireSalvo(caster, def, x, y, area, count),
     startFactory: (caster, def, rank, x, y) => this.startFactory(caster, def, rank, x, y),
     spendBlast: (u) => { this.exploded.add(u.id); },
     requestSummon: (unitId, x, y, facing, owner, team, dur, src, art, atPoint, bound, cloakAfter) => {
@@ -23627,6 +23682,7 @@ export class SimWorld {
     this.tickProjectiles(dt);
     simProfile.end("sim.world.projectiles");
     simProfile.begin("sim.world.spells");
+    this.tickSalvos(dt); // Cluster Rockets being let go
     this.tickFactoryDrops(dt); // Pocket Factories in the air
     this.tickSpellFields(dt); // Blizzard-style repeating area effects
     this.tickLocustSwarms(dt); // …and the Locust Swarms: release, bite, carry home
@@ -34568,6 +34624,11 @@ function launchPoint(u: SimUnit, lx: number, ly: number, lz: number): [number, n
 
 /** A spell field while it runs: its init, the wave clock, the side and Targets Allowed captured
  *  at the press, and where the caster stood then (a thrown wave's fallback origin). */
+/** Cluster Rockets: seconds between two rockets, measured off 1.30.4 (SimWorld.fireSalvo). */
+const SALVO_GAP = 0.1;
+/** …and how many random spots each rocket's is the best spread of. Ours, fitted to the craters. */
+const SALVO_TRIES = 6;
+
 /** One impact of a field's wave on its way down (SimWorld.waveImpacts). */
 interface WaveImpact { code: string; t: number; x: number; y: number; area: number; struck?: number[]; damage: number; casterId: number; team: number; flags: string[]; maxDamage: number; buildingReduction: number; dot: SpellFieldInit["dot"]; stun?: SpellFieldInit["stun"]; halfRing?: SpellFieldInit["halfRing"]; pctOfMax: boolean; buildingsOnly: boolean; fellsTrees: boolean; skipEthereal?: boolean; hitArt?: string; hitAttach?: string[]; healField?: LiveSpellField }
 

@@ -7746,7 +7746,13 @@ export class MapViewerScene {
   private missileSequence(inst: SpawnInstance): number {
     const seqs = inst.model?.sequences ?? [];
     const stand = seqs.findIndex((s) => /^stand/i.test(s.name));
-    return stand >= 0 ? stand : this.effectSequence(inst);
+    if (stand >= 0) return stand;
+    // …and one with NO Stand but several Births flies a different Birth each time: the Tinker's
+    // rocket (TinkerRocketMissile.mdx, "birth - 1" … "birth - 10", a second each) bends its body out
+    // to one side and back over the clip, ten ways — which is the whole of a Cluster Rockets salvo
+    // fanning out. All of them playing the first one flew up the same path in single file.
+    const births = seqs.flatMap((s, i) => (/^birth/i.test(s.name) ? [i] : []));
+    return births.length > 1 ? births[Math.floor(Math.random() * births.length)] : this.effectSequence(inst);
   }
 
   /** Loop keys of the channelled fields that were running last frame, so a field that
@@ -11565,7 +11571,9 @@ export class MapViewerScene {
     // A burst on ground nobody can see is somebody else's fight — drawn, and heard, for us.
     // The impact's own noise rings out through rts.playImpacts, which asks the same question
     // of the blow that landed; this is its visual half.
-    const death = this.pointVisible(x, y) ? inst.model.sequences.findIndex((s) => /death/i.test(s.name)) : -1;
+    // A model with several bursts plays any of them (the rocket has three, each its own crater).
+    const deaths = this.pointVisible(x, y) ? inst.model.sequences.flatMap((s, i) => (/death/i.test(s.name) ? [i] : [])) : [];
+    const death = deaths.length ? deaths[Math.floor(Math.random() * deaths.length)] : -1;
     if (death < 0) {
       inst.detach();
       return;
@@ -11606,8 +11614,11 @@ export class MapViewerScene {
     this.projectileLoading.delete(id);
     const inst = model.addInstance();
     inst.setScene(map.worldScene);
-    inst.setSequence(this.missileSequence(inst)); // the flight loop, NOT index 0 (see missileSequence)
-    inst.setSequenceLoopMode(2);
+    const flight = this.missileSequence(inst); // the flight loop, NOT index 0 (see missileSequence)
+    inst.setSequence(flight);
+    // It loops — except one of SEVERAL Births, which is a way round and back and is flown once.
+    const once = /^birth/i.test(inst.model.sequences[flight]?.name ?? "") && inst.model.sequences.filter((q) => /^birth/i.test(q.name)).length > 1;
+    inst.setSequenceLoopMode(once ? 0 : 2);
     this.projectileInsts.set(id, inst);
     // Seat its fog state on arrival rather than waiting for the next frame's sweep: a missile
     // that streamed in while flying through the fog would otherwise flash once before it hides.

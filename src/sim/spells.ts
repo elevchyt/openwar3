@@ -100,6 +100,9 @@ export interface SpellApi {
   /** Make room under a per-caster summon cap: kill this caster's oldest summons of these types
    *  until one more fits (see SimWorld.summonCapMake). */
   summonCapMake(casterId: number, typeIds: readonly string[], cap: number, incoming: number): void;
+  /** Let a salvo of `count` rockets go at the circle, one at a time, and answer how long until the
+   *  first of them LANDS — SimWorld.fireSalvo. */
+  fireSalvo(caster: SimUnit, def: AbilityDef, x: number, y: number, area: number, count: number): number;
   /** Throw a Pocket Factory at the spot — SimWorld.startFactory. */
   startFactory(caster: SimUnit, def: AbilityDef, rank: number, x: number, y: number): void;
   /** This unit has already gone off: its death sets off no second blast (SimWorld.deathBlast). */
@@ -502,7 +505,13 @@ export interface SpellFieldInit {
   /** A STUN laid on every non-building a wave hurts — Volcano's "causing N damage to each
    *  target and stunning it for `Dur1` seconds" (2, `HeroDur1` 1 on a hero or a resistant
    *  body, the `dur` rule). Re-laid by each wave, like `dot`. */
-  stun?: { duration: number; heroDuration: number; art: string; fx: BuffFx[]; buffId: string };
+  stun?: {
+    duration: number; heroDuration: number; art: string; fx: BuffFx[]; buffId: string;
+    /** Laid ONCE on a body, by the first wave that hurts it, rather than re-laid by each: Cluster
+     *  Rockets' "stunning them for <ANcs,Dur1> second" over ground that burns for as long again.
+     *  The ids it has been laid on. */
+    hit?: number[];
+  };
   /** Two rings instead of one: the full `damagePerWave` inside `fullRadius` of the impact's
    *  centre and `factor` × it from there out to `area` (measured to the body's edge, as the
    *  area scan measures). Volcano's `Nvc6 "Half Damage Factor"`, per rock. The stun, the building
@@ -2899,29 +2908,32 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
 
   // Cluster Rockets (Tinker) — a salvo of rockets into the area. Its Data columns are the
   // SAME shared row Healing Spray uses (AbilityMetaData `Ncs1..Ncs5`, useSpecific=ANhs,ANcs):
-  //   DataA "Damage Amount"      11.25/19.75/30.5   per rocket
+  //   DataA "Damage Amount"      11.25/19.75/30.5   to each body, each interval
   //   DataB "Damage Interval"    0.25
-  //   DataC "Missile Count"      6/12/18
-  //   DataD "Max Damage"         105/195/300        the cap over the whole salvo
-  //   DataF "Effect Duration"    1.01               how long the salvo takes to land
-  // The rockets are the ability's own Missileart (TinkerRocketMissile.mdl) — nothing is on
-  // an area art field, which is why the salvo used to be an invisible tick of damage. They are
-  // FIRED from the Tinker (SpellFieldInit.thrown), at the row's own `Missilespeed` 700 and
-  // `Missilearc` 0.2, and each wave of the salvo hurts when its rockets come down.
+  //   DataC "Missile Count"      6/12/18            rockets in ALL
+  //   DataD "Max Damage"         105/195/300        one interval's budget (nine or ten bodies of it)
+  //   DataE building factor      1
+  //   DataF "Effect Duration"    1.01               how long the ground goes on hurting
+  //   Dur1                       1.01               the stun (`[BNcs]`, the Thunder Clap stars)
+  // The damage is the AREA's and not a rocket's: four intervals in 1.01 s at 11.25 is the 45 of the
+  // tooltip ("dealing up to 45 damage"), and warcraft.wiki.gg's 79 and 122 "per Unit" are exactly
+  // four of the other two. Read as a rocket's, every body in the circle took a share of each rocket
+  // and nobody was stunned at all.
+  //
+  // The rockets are the picture: the ability's own Missileart, let go one at a time and each bound
+  // for a spot of its own (SimWorld.fireSalvo). The burning ground opens as the FIRST one lands.
   ANcs: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
     const interval = d(lvl, 1, 0.25) || 0.25;
-    const waves = Math.max(1, Math.round((d(lvl, 5, 1) || 1) / interval));
-    const rockets = Math.max(1, d(lvl, 2, 6));
-    const perWave = rockets / waves;
+    const area = lvl.area || 200;
+    const worn = fx(def);
+    const delay = def.missileArt ? api.fireSalvo(caster, def, ctx.x, ctx.y, area, Math.max(1, Math.round(d(lvl, 2, 6)))) : 0;
     api.addSpellField({
-      code: def.code, x: ctx.x, y: ctx.y, area: lvl.area || 200,
-      damagePerWave: d(lvl, 0, 11.25) * perWave, waves, interval,
-      maxDamagePerWave: d(lvl, 3, 0) / waves,
-      casterId: caster.id, art: def.missileArt || fieldArt(def),
-      artPerWave: Math.max(1, Math.round(perWave)),
-      // Thrown only when there IS a missile: a map that strips the art keeps the old ground burst.
-      ...(def.missileArt ? { thrown: { speed: def.missileSpeed, arc: def.missileArc } } : { waveSound: true }),
+      code: def.code, x: ctx.x, y: ctx.y, area, delay,
+      damagePerWave: d(lvl, 0, 11.25), waves: Math.max(1, Math.floor((d(lvl, 5, 1.01) || 1.01) / interval + 1e-6)), interval,
+      maxDamagePerWave: d(lvl, 3, 0), buildingReduction: d(lvl, 4, 1),
+      stun: { duration: lvl.duration, heroDuration: lvl.heroDuration, art: worn.art, fx: worn.fx, buffId: buffIdOf(def, rank), hit: [] },
+      casterId: caster.id, art: def.missileArt ? "" : fieldArt(def), waveSound: !def.missileArt,
     });
   },
 
