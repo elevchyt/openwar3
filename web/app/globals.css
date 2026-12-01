@@ -134,8 +134,13 @@ a:hover {
 .resource__label {
   color: #fff;
 }
-.resource--kofi:hover .resource__label {
+.resource--kofi:hover .resource__label,
+.resource--discord:hover .resource__label {
   color: var(--gold);
+}
+.resource--discord .resource__icon {
+  color: #8b96ff;
+  font-size: 1.25rem;
 }
 .resource__github {
   display: inline-flex;
@@ -162,14 +167,16 @@ a:hover {
   position: relative;
   min-height: calc(100svh - 52px);
   display: grid;
-  place-items: center;
-  padding: 36px 20px 72px;
+  place-items: start center;
+  padding: 18px 20px 72px;
   overflow: hidden;
 }
 .hero__backdrop {
   position: absolute;
   inset: 0;
   z-index: -1;
+  /* the picture is scaled past its box; unclipped, a strip of it shows under the fade */
+  overflow: hidden;
 }
 .hero__backdrop img {
   object-fit: cover;
@@ -187,19 +194,20 @@ a:hover {
 }
 .hero__content {
   width: 100%;
-  max-width: 900px;
+  max-width: 1040px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
 }
 .hero__logo {
-  width: min(640px, 88vw);
+  width: min(400px, 78vw);
   height: auto;
   filter: drop-shadow(0 12px 30px rgb(0 0 0 / 0.8));
 }
 .hero__tagline {
   margin: 4px 0 6px;
+  text-wrap: balance;
   color: var(--gold);
   font-size: clamp(1.25rem, 3.2vw, 1.8rem);
   text-shadow:
@@ -207,8 +215,9 @@ a:hover {
     0 0 18px rgb(0 0 0 / 0.9);
 }
 .hero__lede {
-  margin: 0 0 30px;
+  margin: 0 0 20px;
   max-width: 620px;
+  text-wrap: balance;
   color: #d4d8e2;
   font-size: 1.05rem;
   text-shadow: 1px 1px 0 #000;
@@ -220,11 +229,128 @@ a:hover {
   justify-content: center;
   gap: 14px 16px;
 }
+/* The visitor's own system first (components/OsFirst.tsx, lib/os.ts). */
+.downloads__item {
+  display: inline-flex;
+}
+html[data-os="linux"] .downloads__item[data-platform="linux"],
+html[data-os="windows"] .downloads__item[data-platform="windows"],
+html[data-os="macos"] .downloads__item[data-platform="macos"] {
+  order: -1;
+}
 .downloads__meta {
   margin: 18px 0 0;
   color: var(--text-dim);
   font-size: 0.9rem;
   text-shadow: 1px 1px 0 #000;
+}
+
+/* ─── The trailer, framed under the downloads (components/Trailer.tsx) ─── */
+
+.trailer-frame {
+  width: 100%;
+  margin-top: 26px;
+  padding: 26px;
+}
+.trailer {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 0 2px rgb(171 130 14 / 0.6),
+    0 0 0 3px #000;
+}
+.trailer__poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.trailer__poster img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.82);
+  transition:
+    filter 0.25s,
+    transform 0.6s;
+}
+.trailer__poster:hover img,
+.trailer__poster:focus-visible img {
+  filter: brightness(1);
+  transform: scale(1.02);
+}
+.trailer__poster::after {
+  content: "";
+  position: absolute;
+  inset: 55% 0 0;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
+}
+.trailer__play {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  color: var(--gold);
+  font-size: 2.6rem;
+  background: radial-gradient(circle at 50% 40%, #0a1464, #00003a 70%);
+  box-shadow:
+    0 0 0 2px #000,
+    0 0 0 4px #1010af,
+    0 0 0 6px #000,
+    0 0 30px rgb(40 80 200 / 0.6);
+  transition: box-shadow 0.2s;
+}
+.trailer__play svg {
+  margin-left: 4px;
+  filter: drop-shadow(1px 1px 0 #000);
+}
+.trailer__poster:is(:hover, :focus-visible) .trailer__play {
+  box-shadow:
+    0 0 0 2px #000,
+    0 0 0 4px #4a6cff,
+    0 0 0 6px #000,
+    0 0 44px rgb(80 130 255 / 0.95);
+}
+.trailer__caption {
+  color: var(--gold);
+  font-size: 1.15rem;
+  text-shadow:
+    1.5px 1.5px 0 #000,
+    0 0 12px #000;
+  white-space: nowrap;
+}
+.trailer__caption small {
+  margin-left: 6px;
+  color: #fff;
+  font-size: 0.85em;
+}
+.trailer__poster .trailer__caption {
+  position: absolute;
+  z-index: 1;
+  left: 18px;
+  bottom: 13px;
+}
+.trailer__embed {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
 }
 
 /* ─── Sections ─────────────────────────────────────────────────────────── */
@@ -396,6 +522,13 @@ a:hover {
   .topbar__brand {
     margin-right: auto;
   }
+  .topbar__inner {
+    gap: 12px;
+  }
+  .topbar__resources {
+    gap: 8px;
+  }
+
   .features {
     grid-template-columns: 1fr;
   }
@@ -414,6 +547,32 @@ a:hover {
   }
   .cta {
     padding: 34px 26px 36px;
+  }
+  .trailer-frame.ow3-panel {
+    padding: 18px;
+  }
+  .trailer__play {
+    width: 62px;
+    height: 62px;
+    font-size: 1.9rem;
+  }
+  .trailer__caption {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  /* three resources and the name: the two that are a mark and a word keep the mark */
+  .topbar__resources .resource__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .resource--discord,
+  .resource--kofi {
+    padding: 4px 10px;
   }
 }
 

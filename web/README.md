@@ -33,6 +33,16 @@ The unauthenticated GitHub API allows 60 requests an hour per IP; the 5-minute c
 under it. To lift the limit anyway, set a read-only `GITHUB_TOKEN` in the Vercel project.
 `NEXT_PUBLIC_SITE_URL` sets the canonical URL used for social previews.
 
+The visitor's own system is the first button (`components/OsFirst.tsx`): the page is one cached
+render for everybody, so `lib/os.ts` names the system on `<html>` before the first paint.
+
+## The trailer
+
+`components/Trailer.tsx` is a YouTube embed behind our own still: `YOUTUBE_ID` is the video, and
+`public/media/trailer.avif` the still (run `pnpm media` after replacing it). Nothing is requested
+from YouTube until it is pressed. `components/TrailerPlayer.tsx` is a player of our own in the
+game's dress (the loading bar as the seek bar); nothing mounts it today. Its header says how to.
+
 ## The look — and why there are no game textures in it
 
 The page is dressed as the Frozen Throne glue screens: navy glue buttons with the blue-lit bevel,

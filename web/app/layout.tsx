@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "@openwar3/ui/ui.css";
 import "./globals.css";
+import { OS_SCRIPT } from "@/lib/os";
 
 // Nowar Sans — the game's own fallback face (public/fonts/NowarSans.ttf at the repo root,
 // nowar-fonts/Nowar-Sans-War3, OFL 1.1). The full file is 9.7 MB of CJK; this is its Latin
@@ -38,7 +39,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={gameFont.variable}>
+    // OS_SCRIPT writes data-os on this element before React sees it
+    <html lang="en" className={gameFont.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: OS_SCRIPT }} />
+      </head>
       <body>{children}</body>
     </html>
   );

@@ -2,9 +2,11 @@ import Image from "next/image";
 import { GlueButton, Hotkeys, Panel } from "@openwar3/ui/react";
 import { Downloads } from "@/components/Downloads";
 import { FeatureCard, type Media } from "@/components/FeatureCard";
-import { GitHubIcon, KofiIcon, StarIcon } from "@/components/Icons";
+import { DiscordIcon, GitHubIcon, KofiIcon, StarIcon } from "@/components/Icons";
+import { Trailer } from "@/components/Trailer";
 import { REPO_URL, homeData } from "@/lib/github";
 
+const DISCORD_URL = "https://discord.gg/G7aHbyR7gr";
 const KOFI_URL = "https://ko-fi.com/lefterisdev";
 
 // Re-rendered in the background at most every five minutes (lib/github.ts REVALIDATE — Next
@@ -91,6 +93,12 @@ export default async function Home() {
             <a href="#contribute">Contribute</a>
           </nav>
           <div className="topbar__resources">
+            <a className="resource resource--discord" href={DISCORD_URL} target="_blank" rel="noopener noreferrer" title="Join the OpenWar3 Discord">
+              <span className="resource__icon">
+                <DiscordIcon />
+              </span>
+              <span className="resource__label">Discord</span>
+            </a>
             <a className="resource resource--kofi" href={KOFI_URL} target="_blank" rel="noopener noreferrer" title="Support OpenWar3 on Ko-fi">
               <span className="resource__icon">
                 <KofiIcon />
@@ -133,13 +141,14 @@ export default async function Home() {
               width={1683}
               height={935}
               priority
-              sizes="(max-width: 720px) 90vw, 640px"
+              sizes="(max-width: 720px) 78vw, 400px"
             />
             <p className="hero__tagline">Warcraft III: The Frozen Throne, rebuilt in the open.</p>
             <p className="hero__lede">
               A modern, open-source reimplementation of the Warcraft III engine.
             </p>
             <Downloads release={release} />
+            <Trailer />
           </div>
         </section>
 

@@ -1,0 +1,244 @@
+/* components/TrailerPlayer.tsx's own sheet: imported by that component alone, so while nothing
+ * mounts the player none of this ships. It leans on the kit (.ow3-progress, the frames) and on
+ * globals.css's .trailer__play and colour tokens. */
+
+.player {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+  container-type: inline-size;
+  outline: none;
+  user-select: none;
+}
+.player.is-idle {
+  cursor: none;
+}
+.player__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.player__big {
+  position: absolute;
+  inset: 0 0 56px;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.player__note {
+  position: absolute;
+  inset: 0 0 56px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: var(--gold);
+  font-size: 1.2rem;
+  text-shadow:
+    1.5px 1.5px 0 #000,
+    0 0 12px #000;
+  pointer-events: none;
+}
+/* The console: the marble under the Esc panel's gold rule */
+.player__console {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 2px 12px 0;
+  background:
+    linear-gradient(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.55)),
+    url("@openwar3/ui/frames/marble.svg") 0 0 / 256px 256px;
+  box-shadow:
+    inset 0 1px 0 #000,
+    inset 0 2px 0 rgb(171 130 14 / 0.95),
+    inset 0 3px 0 rgb(90 66 4),
+    inset 0 4px 0 #000,
+    0 -6px 18px rgb(0 0 0 / 0.5);
+  transition:
+    transform 0.28s,
+    opacity 0.28s;
+}
+.player.is-idle .player__console {
+  transform: translateY(100%);
+  opacity: 0;
+}
+.player__btn {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-style: solid;
+  border-width: 14px;
+  border-image: url("@openwar3/ui/frames/glue-button.svg") 22 fill / 14px stretch;
+  background: none;
+  color: var(--gold);
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+.player__btn svg {
+  position: absolute;
+  filter: drop-shadow(1px 1px 0 #000);
+}
+.player__btn:hover,
+.player__btn:focus-visible {
+  color: #fff;
+  outline: none;
+  filter: drop-shadow(0 0 7px rgb(60 110 255 / 0.9));
+}
+.player__btn:active {
+  border-image-source: url("@openwar3/ui/frames/glue-button-down.svg");
+}
+.player__btn:active svg {
+  translate: 1px 1px;
+}
+.player__seek {
+  --ow3-progress-scale: 0.8;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+.player__seek:focus-visible .ow3-progress {
+  filter: drop-shadow(0 0 6px rgb(80 130 255 / 0.95));
+}
+/* stronger than on the loading screen, where the bar has a black screen behind it */
+.player__seek .ow3-progress__track {
+  background: rgb(0 0 0 / 0.75);
+}
+.player__seek .ow3-progress__fill {
+  opacity: 0.9;
+}
+.player__buffered {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgb(60 80 130 / 0.32);
+}
+.player__peek {
+  position: absolute;
+  inset: 0 auto;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--gold);
+  box-shadow: 0 0 6px var(--gold);
+}
+.player__tip {
+  --inset: calc(29px * var(--ow3-progress-scale));
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: calc(var(--inset) + (100% - 2 * var(--inset)) * var(--at));
+  transform: translateX(-50%);
+  padding: 2px 9px 3px;
+  color: #fff;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  background: rgb(0 0 0 / 0.85);
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 0 2px rgb(171 130 14 / 0.9);
+  pointer-events: none;
+}
+.player__time {
+  flex: none;
+  color: var(--gold);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 1.5px 1.5px 0 #000;
+  white-space: nowrap;
+}
+.player__total {
+  color: #fff;
+}
+/* The options menu's slider: a sunk groove, gold up to a blue-lit knob */
+.player__volume {
+  flex: none;
+  width: 92px;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+  outline: none;
+  --groove: linear-gradient(90deg, #b98a12 calc(var(--at) * 100%), #05070f calc(var(--at) * 100%));
+}
+.player__volume::-webkit-slider-runnable-track {
+  height: 6px;
+  background: var(--groove);
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 0 2px #4b4d52,
+    0 0 0 3px #000;
+}
+.player__volume::-moz-range-track {
+  height: 6px;
+  background: var(--groove);
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 0 2px #4b4d52,
+    0 0 0 3px #000;
+}
+.player__volume::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 20px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 2px;
+  background: linear-gradient(#2a36c8, #00003a 70%);
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 0 2px #8a6a14,
+    0 0 0 3px #000;
+}
+.player__volume::-moz-range-thumb {
+  width: 14px;
+  height: 20px;
+  border: 0;
+  border-radius: 2px;
+  background: linear-gradient(#2a36c8, #00003a 70%);
+  box-shadow:
+    0 0 0 1px #000,
+    0 0 0 2px #8a6a14,
+    0 0 0 3px #000;
+}
+.player__volume:focus-visible {
+  filter: drop-shadow(0 0 6px rgb(80 130 255 / 0.95));
+}
+@container (max-width: 640px) {
+  .player__volume {
+    display: none;
+  }
+}
+@container (max-width: 440px) {
+  .player__console {
+    height: 46px;
+    gap: 5px;
+    padding: 2px 6px 0;
+  }
+  .player__btn {
+    width: 34px;
+    height: 34px;
+    border-width: 11px;
+    border-image-width: 11px;
+    font-size: 1rem;
+  }
+  .player__seek {
+    --ow3-progress-scale: 0.6;
+  }
+  .player__total {
+    display: none;
+  }
+}

@@ -53,6 +53,13 @@ export const MEDIA_VARIANTS: Record<string, { width: number; widths: number[] }>
       960
     ]
   },
+  "/media/trailer.avif": {
+    "width": 1600,
+    "widths": [
+      480,
+      960
+    ]
+  },
   "/media/updater.avif": {
     "width": 1600,
     "widths": [
