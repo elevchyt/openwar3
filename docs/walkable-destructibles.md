@@ -181,3 +181,12 @@ You cannot walk *under* a bridge. The engine treats the deck as ground and rejec
 below zero, which is why every "two levels" tutorial for the World Editor is really a recipe of
 pathing blockers and invisible platforms rather than a second pathing layer. Nothing here tries
 to be cleverer than that.
+
+## A deck that moves: Volcano's cone
+
+`Volc`, the destructible a Firelord's Volcano stands on (`[ANvc] UnitID1`), is `walkable` too, and its
+deck RISES: Volcano.mdx's cone hangs on one bone (`Tube01`) that climbs 223 over the Birth clip and
+drops under the ground in the Death. `WalkableSurfaces.addMoving` casts against the mesh at rest and
+adds the bone's height now, read off the model's own clip (`liftAt`), so whoever stands there —
+a building too — is carried up with it and set down again. It is a slope and never high ground:
+`levelAt`, the field vision reads, does not ask the moving decks at all.

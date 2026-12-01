@@ -5873,7 +5873,7 @@ export class RtsController {
         this.loc[2] = e.floorZ!;
       } else {
         this.loc[2] =
-          (e.footHalfW > 0 ? this.footMaxHeight(u.x, u.y, e.footHalfW, e.footHalfH) : this.groundOrDeck(u.x, u.y));
+          (e.footHalfW > 0 ? Math.max(this.footMaxHeight(u.x, u.y, e.footHalfW, e.footHalfH), this.walkableAt(u.x, u.y)) : this.groundOrDeck(u.x, u.y));
         e.floorX = u.x;
         e.floorY = u.y;
         e.floorZ = this.loc[2];
@@ -9332,6 +9332,15 @@ export class RtsController {
     this.floorEpoch++; // the decks are (re)built before this is handed over
   }
 
+  /** A deck is moving (a Volcano's cone rising or sinking): nobody's kept floor holds this frame. */
+  floorMoved(): void {
+    this.floorEpoch++;
+  }
+  /** The floor at a point — `groundOrDeck` for the scene. */
+  floorAt(x: number, y: number): number {
+    return this.groundOrDeck(x, y);
+  }
+
   /**
    * Is the ground within `pad` of this point on ground the camera draws? Installed by the map
    * scene off its terrain cull (render/terrainCull.ts `overlaps`); null — "everything is" —
@@ -9345,8 +9354,8 @@ export class RtsController {
   /** Which FLOOR the entries' kept heights were read off (Entry.floorZ). The terrain's heights
    *  never change in a match — the TerrainDeform natives are no-ops here (jass/natives/weather.ts)
    *  — and the walkable decks are built once and handed over through `setWalkableSampler`, so
-   *  that hand-over is the one thing that moves it. Anything that ever DOES move the ground
-   *  under a standing unit bumps this. */
+   *  that hand-over moves it, and so does a deck that rises (`floorMoved`). Anything else that
+   *  ever moves the ground under a standing unit bumps this. */
   private floorEpoch = 0;
 
   /** How far above the GROUND a flash ring round this unit sits — its fly height, plus the

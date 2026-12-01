@@ -499,9 +499,9 @@ export interface SpellFieldInit {
    *  target and stunning it for `Dur1` seconds" (2, `HeroDur1` 1 on a hero or a resistant
    *  body, the `dur` rule). Re-laid by each wave, like `dot`. */
   stun?: { duration: number; heroDuration: number; art: string; fx: BuffFx[]; buffId: string };
-  /** Two rings instead of one: the full `damagePerWave` inside `fullRadius` of the wave's
+  /** Two rings instead of one: the full `damagePerWave` inside `fullRadius` of the impact's
    *  centre and `factor` × it from there out to `area` (measured to the body's edge, as the
-   *  area scan measures). Volcano's `Nvc6 "Half Damage Factor"`. The stun, the building
+   *  area scan measures). Volcano's `Nvc6 "Half Damage Factor"`, per rock. The stun, the building
    *  factor and everything else a wave does are the same in both rings. */
   halfRing?: { fullRadius: number; factor: number };
   impactDelay?: number; // seconds between a wave's art SPAWNING and its damage landing. The shard
@@ -595,15 +595,19 @@ export interface SpellFieldInit {
    * wave thrown after he has died or wandered — it still leaves from where he stood.
    */
   thrown?: { speed: number; arc: number };
-  /** The wave is thrown OUT OF THE CENTRE instead, in this many concentric rings over `area` — a
-   *  Volcano's rocks (`rocks`, the missile), from a vent `height` up that takes `rise` seconds to
-   *  stand. Each ring is its own impact, hurting only what stands in it and when ITS rocks land,
-   *  so a body is hit once a wave. */
-  rings?: { count: number; rocks: string; speed: number; arc: number; spacing: number; height: number; rise: number };
+  /** The wave is thrown OUT OF THE CENTRE instead, rock by rock — a Volcano's (see VOLCANO, which
+   *  is where every number of it that the row does not state is measured). Each rock is its own
+   *  impact: `damagePerWave` within `full` of where it lands and `halfRing.factor` of it out to
+   *  `half`, and a body is hurt ONCE a wave however many come down round it. `delay` is the time
+   *  to the first wave, and the field stands `waves` × `interval` in all. */
+  rocks?: { art: string; speed: number; arc: number; rings: number; perRing: number; gap: number; full: number; half: number; height: number; rise: number };
   /** `centerArt` by DESTRUCTIBLE type instead of by path: the row's own model (with the map's w3b
    *  edits, which the renderer's tables have and the sim's have not) — Volcano's `UnitID1 = Volc`. */
   centerDestructible?: string;
-  /** A model played once at the centre as the last wave goes — `[XNvc] Specialart =
+  /** An UberSplatData row cracked into the ground at the centre for as long as the field stands:
+   *  in over its BirthTime, out over its Decay once the field goes. */
+  centerSplat?: string;
+  /** A model played once at the centre as the field ends — `[XNvc] Specialart =
    *  VolcanoDeath.mdl`, the dust and lava over the cone as it sinks. */
   endArt?: string;
 }
@@ -758,16 +762,25 @@ const SHARD_FALL = 0.8;
 const FLAMESTRIKE_PILLAR = "Abilities\\Spells\\Human\\FlameStrike\\FlameStrike.mdx";
 const FLAMESTRIKE_EMBERS = "Abilities\\Spells\\Human\\FlameStrike\\FlameStrikeEmbers.mdx";
 
-/** The share of Volcano's `Area1` that takes FULL damage; the rest takes `Nvc6 "Half Damage
- *  Factor"`. OURS — the row gives no radius for the ring (see the `ANvc` handler). */
-const VOLCANO_FULL_SHARE = 0.5;
-/** How far apart a Volcano's rocks land, along each ring and (so) how many a ring throws. OURS:
- *  the row counts the rings and nothing counts the rocks. Wide enough to keep the craters
- *  (`[NVCR]` Scale 75, a 150-unit splat) from overlapping. */
-const VOLCANO_ROCK_SPACING = 200;
-/** The vent: Volcano.mdx's tallest bone (`Tube01`) climbs to 223 over the model's Birth, whose rim
- *  then stands 200 over the ground (the Stand clip's extent), 5 s after it starts. */
-const VOLCANO_VENT = { height: 200, rise: 5 };
+/**
+ * What a Volcano's row does not say, MEASURED off the original client (a screen recording of
+ * 1.30-era data, 2026-12-01: 8 waves of it over two gnolls that never moved and a Gnoll Brute).
+ *
+ *  · The first rock leaves 1.0 s after the ground starts to crack, a wave every `DataC` after, and
+ *    the cone stands 40 s — 8 × 5 — whatever the Ubertip's "35" says (the 1.32 row's 5 × 3 is the
+ *    15 its own Ubertip says).
+ *  · A wave is one rock at the tip and then `DataA` rings of 3, 6, 9 … at a third, two thirds and
+ *    the whole of `Area1`, at RANDOM angles, spat out over about two seconds.
+ *  · A unit is hurt at most once a wave: the one on the tip for the whole 100 at every wave it was
+ *    there for, the gnolls — 290 out — for 50 in two waves of three. `half` is what makes six
+ *    rocks on their ring reach them that often, and took the first wave's to 160 away; `full` is
+ *    half of it. Neither radius is stated anywhere: retune them here if they are ever measured.
+ *  · `[NVOL]` (UberSplatData, "Volcano", scale 384) cracks the ground under it, birth to end.
+ *
+ * The vent is the model's: Volcano.mdx's `Tube01` climbs to 223 over a 5 s Birth, and the rim then
+ * stands 200 over the ground (the Stand clip's extent).
+ */
+const VOLCANO = { delay: 1, perRing: 3, gap: 0.1, full: 65, half: 130, height: 200, rise: 5, splat: "NVOL" };
 
 /** Effect duration on a target: heroes resist longer effects (herodur). */
 export function dur(lvl: AbilityLevel, target: SimUnit): number {
@@ -2909,25 +2922,19 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // <DataC1> seconds, a wave of molten rocks is hurled … causing <DataE1> damage to each
   // target and stunning it for <Dur1> seconds. Buildings take <DataD1> times more damage …
   // Lasts 35 seconds.":
-  //   DataA "Rock Ring Count"          3     how many rings of rocks a wave throws (`rings`)
-  //   DataB "Wave Count"               8     ┐ a wave on the press and one every 5 s after:
-  //   DataC "Wave Interval"            5     ┘ 0, 5 … 35, which is the tooltip's 35 seconds
+  //   DataA "Rock Ring Count"          3     how many rings of rocks a wave throws
+  //   DataB "Wave Count"               8     ┐ a wave a second after the press and one every
+  //   DataC "Wave Interval"            5     ┘ 5 s after, 40 s in all (VOLCANO)
   //   DataD "Building Damage Factor"   2
   //   DataE "Full Damage Amount"       100
-  //   DataF "Half Damage Factor"       0.5   the outer ring's share — see below
+  //   DataF "Half Damage Factor"       0.5   the share past a rock's own full-damage radius
   //   Dur / HeroDur                    2 / 1 the stun (`[BNvc]`, the Thunder Clap stars)
   // The handler used to read DataB — the wave COUNT — as its damage, twelve times a second
   // apart: 96 damage in all where the row says eight waves of 100 (issue #283).
   //
-  // WHERE the half-damage ring starts is OURS, and the one number here that is. The row
-  // states the factor and exactly one distance (`Area1` = 500); no column, no string and
-  // nothing we could find written about the spell says where full damage stops, and the
-  // real spell throws individual rocks whose landing pattern inside DataA's rings is unknown
-  // too (ours: evenly spaced, VOLCANO_ROCK_SPACING). So the two zones are laid out the way every OTHER full/half pair in the
-  // data is — full damage inside, the factor outside, the named area the outer edge
-  // (Pulverize's `War3`/`War4`, a weapon's Farea/Harea) — with the boundary at
-  // VOLCANO_FULL_SHARE of `Area1`: full to 250, half from 250 to 500. Retune that constant,
-  // not the handler, if the client is ever measured.
+  // `Area1` is how far the outermost rocks fly, not a circle everything in it is hurt in: it is
+  // the ROCKS that hurt, each where it lands (VOLCANO). The handler used to hurt the whole circle
+  // once a wave, half of it at half damage.
   //
   // None of its ART is in a field an ability's art is usually in, which is why it erupted on
   // bare ground. The cone is a DESTRUCTIBLE, `UnitID1 = Volc` (DestructableData: Volcano.mdl —
@@ -2942,16 +2949,17 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       code: def.code, x: ctx.x, y: ctx.y, area: lvl.area || 500,
       damagePerWave: d(lvl, 4, 100),
       waves: Math.max(1, Math.round(d(lvl, 1, 8))),
-      interval: d(lvl, 2, 5) || 5,
+      interval: d(lvl, 2, 5) || 5, delay: VOLCANO.delay,
       buildingReduction: d(lvl, 3, 2), // a SHARE of the wave, so 2 is the row's "2 times more"
-      halfRing: { fullRadius: (lvl.area || 500) * VOLCANO_FULL_SHARE, factor: d(lvl, 5, 0.5) },
+      halfRing: { fullRadius: VOLCANO.full, factor: d(lvl, 5, 0.5) },
       stun: { duration: lvl.duration, heroDuration: lvl.heroDuration, ...fx(def) },
       casterId: caster.id, art: fieldArt(def), loopSound: fieldLoop(def), skipEthereal: true,
-      centerDestructible: lvl.summon, endArt: def.fxSpecialArt,
-      ...(def.fxMissileArt ? { rings: {
-        count: Math.max(1, Math.round(d(lvl, 0, 3))), rocks: def.fxMissileArt,
-        speed: def.fxMissileSpeed, arc: def.fxMissileArc, spacing: VOLCANO_ROCK_SPACING, ...VOLCANO_VENT,
-      } } : {}),
+      centerDestructible: lvl.summon, centerSplat: VOLCANO.splat, endArt: def.fxSpecialArt,
+      rocks: {
+        art: def.fxMissileArt, speed: def.fxMissileSpeed || 400, arc: def.fxMissileArc,
+        rings: Math.max(1, Math.round(d(lvl, 0, 3))), perRing: VOLCANO.perRing, gap: VOLCANO.gap,
+        full: VOLCANO.full, half: VOLCANO.half, height: VOLCANO.height, rise: VOLCANO.rise,
+      },
     });
   },
 

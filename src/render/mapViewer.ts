@@ -39,7 +39,7 @@ import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpre
 import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type RectObj, type Runtime } from "../jass/runtime";
 import { makeHeightSampler, makeWaterSampler, makeCliffLevelSampler, makeFootprintMaxSampler, type HeightSampler, type FootprintMaxSampler } from "../game/heightmap";
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
-import { WalkableSurfaces, type WalkableGeoset } from "./walkableHeight";
+import { WalkableSurfaces, liftAt, type LiftTrack, type WalkableGeoset } from "./walkableHeight";
 import { FOG_FADE_PER_MS, FogOverlay, type BoundaryMask } from "./fogOverlay";
 import { UberSplatOverlay } from "./uberSplatOverlay";
 import { BUILDING_SHADOW, ShadowOverlay } from "./shadowOverlay";
@@ -1087,6 +1087,11 @@ interface ScriptImage {
 function lerp4(a: readonly number[], b: readonly number[], k: number): [number, number, number, number] {
   const f = Math.max(0, Math.min(1, k));
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f];
+}
+
+/** The persistent-FX key of the model a field holds at its centre (collectFieldCenterFx). */
+function fieldCenterKey(f: { casterId: number; code: string; x: number; y: number }): string {
+  return `fieldg|${f.casterId}|${f.code}|${Math.round(f.x)}|${Math.round(f.y)}`;
 }
 
 /** One live script `effect` (7.26 — issue #68): the model AddSpecialEffect* put in the
@@ -2764,6 +2769,62 @@ export class MapViewerScene {
       return null;
     }
   }
+
+  /** A walkable model that RISES: the geosets hung whole on one bone, and that bone's linear
+   *  translation (Volcano.mdx's `Tube01`; its loose rocks are on bones of their own). */
+  private readonly risingMeshes = new Map<string, { geosets: WalkableGeoset[]; track: LiftTrack } | null>();
+  private risingMesh(path: string): { geosets: WalkableGeoset[]; track: LiftTrack } | null {
+    let out = this.risingMeshes.get(path);
+    if (out !== undefined) return out;
+    out = null;
+    const bytes = this.mapFiles.archive?.rawBytes(path) ?? this.vfs.rawBytes(path);
+    try {
+      const model = new MdlxModel();
+      if (bytes) model.load(bytes);
+      for (const bone of bytes ? model.bones : []) {
+        const track = bone.animations.find((a) => a.name === "KGTR" && a.interpolationType === 1);
+        const geosets = model.geosets.filter((g) => g.matrixIndices.length > 0 && Array.from(g.matrixIndices).every((i) => model.bones[i] === bone));
+        if (!track || !geosets.length) continue;
+        out = { geosets: geosets.map((g) => ({ vertices: g.vertices, faces: g.faces })), track: track as unknown as LiftTrack };
+        break;
+      }
+    } catch (err) {
+      console.warn(`[OpenWar3] rising walkable model unreadable: ${path}`, err);
+    }
+    this.risingMeshes.set(path, out);
+    return out;
+  }
+
+  /** The decks of the WALKABLE destructibles running fields are holding up (Volcano's cone): put
+   *  down when the model is, taken away when it has sunk, and read off the model's own pose in
+   *  between — which is what carries a unit up the slope as it rises under it. */
+  private updateRisingDecks(): void {
+    const world = this.rts?.simWorld;
+    if (!world || !this.rts) return;
+    for (const f of world.activeSpellFields()) {
+      if (!f.centerDestructible) continue;
+      const key = fieldCenterKey(f);
+      const inst = this.buffFx.get(key);
+      const row = this.viewer.doodadsData.getRow(f.centerDestructible);
+      if (!inst || this.risingDecks.get(key) === inst || row?.string("walkable") !== "1") continue;
+      const mesh = this.risingMesh(mdlPath(row.string("file") ?? ""));
+      this.risingDecks.set(key, inst);
+      if (!mesh) continue;
+      const at = inst.localLocation;
+      this.walkables.addMoving(key, mesh.geosets, { x: at[0], y: at[1], z: at[2], angle: 0, scale: [1, 1, 1] }, () => {
+        const iv = inst.model.sequences[inst.sequence]?.interval;
+        return iv ? liftAt(mesh.track, inst.frame, iv[0], iv[1]) : 0;
+      });
+    }
+    for (const [key, inst] of this.risingDecks) {
+      if (this.buffFx.get(key) === inst || this.dyingFx.some((d) => d.inst === inst)) continue;
+      this.walkables.removeMoving(key);
+      this.risingDecks.delete(key);
+      this.rts.floorMoved();
+    }
+    if (this.walkables.hasMoving) this.rts.floorMoved();
+  }
+  private readonly risingDecks = new Map<string, SpawnInstance>();
 
   /** Destructibles still waiting for the doodad pass to build their model. */
   private destAwaitingBody = new Set<number>();
@@ -8083,19 +8144,50 @@ export class MapViewerScene {
   private spellSplats: Array<{ key: string; t: number; birth: number; pause: number; decay: number }> = [];
   private nextSpellSplatId = 1;
 
-  private addSpellSplat(splatId: string, x: number, y: number): void {
+  /** The splats a live FIELD holds in the ground (SpellFieldInit.centerSplat), by field. */
+  private fieldSplats = new Map<string, (typeof this.spellSplats)[number]>();
+
+  /** Crack the ground under a running field, and let it close over when the field goes: the row's
+   *  own BirthTime in, its Decay out, and held between for as long as the field is listed
+   *  (Volcano's `[NVOL]`: 0.75 / 0 / 8 — a row whose PauseTime is 0 because nothing times it). */
+  private updateFieldSplats(): void {
+    const world = this.rts?.simWorld;
+    if (!world) return;
+    const live = new Set<string>();
+    for (const f of world.activeSpellFields()) {
+      if (!f.centerSplat) continue;
+      const key = `${f.casterId}|${f.code}|${Math.round(f.x)}|${Math.round(f.y)}`;
+      live.add(key);
+      if (this.fieldSplats.has(key) || !this.pointVisible(f.x, f.y)) continue;
+      const before = this.spellSplats.length;
+      this.addSpellSplat(f.centerSplat, f.x, f.y);
+      const s = this.spellSplats[before];
+      if (!s) continue; // a build with no such row
+      s.pause = Infinity;
+      this.fieldSplats.set(key, s);
+    }
+    for (const [key, s] of this.fieldSplats) {
+      if (live.has(key)) continue;
+      s.pause = Math.max(0, s.t - s.birth); // …and it closes over from here
+      this.fieldSplats.delete(key);
+    }
+  }
+
+  private addSpellSplat(splatId: string, x: number, y: number, delay = 0): void {
     if (!this.splats) return;
     const s = this.uberSplatRegistry().get(splatId);
     if (!s) return;
     const key = `fx:${splatId}:${this.nextSpellSplatId++}`;
     this.splats.add(key, x, y, s.scale, s.texture, { alpha: 0 }); // opens at StartA = 0
-    this.spellSplats.push({ key, t: 0, birth: s.birthTime, pause: s.pauseTime, decay: s.decay });
+    this.spellSplats.push({ key, t: -delay, birth: s.birthTime, pause: s.pauseTime, decay: s.decay });
   }
 
   private updateSpellSplats(dt: number): void {
+    this.updateFieldSplats();
     for (let i = this.spellSplats.length - 1; i >= 0; i--) {
       const s = this.spellSplats[i];
       s.t += dt;
+      if (s.t < 0) continue; // not yet
       const a = s.t < s.birth ? s.t / s.birth : s.t < s.birth + s.pause ? 1 : 1 - (s.t - s.birth - s.pause) / (s.decay || 1);
       if (a <= 0) {
         this.splats?.remove(s.key);
@@ -8619,6 +8711,7 @@ export class MapViewerScene {
     this.collectTeleportFx(active);
     this.collectFieldCasterFx(active);
     this.collectFieldCenterFx(active);
+    this.updateRisingDecks();
     this.updateSummonLoops();
     for (const [key, inst] of this.buffFx) {
       if (!active.has(key)) this.dropBuffFx(key, inst);
@@ -8961,7 +9054,7 @@ export class MapViewerScene {
     for (const f of world.activeSpellFields()) {
       const path = f.centerArt || (f.centerDestructible ? mdlPath(this.viewer.doodadsData.getRow(f.centerDestructible)?.string("file") ?? "") : "");
       if (!path || !this.pointVisible(f.x, f.y)) continue;
-      this.trackBuffFx(active, `fieldg|${f.casterId}|${f.code}|${Math.round(f.x)}|${Math.round(f.y)}`, { path, attach: [] }, f.casterId, undefined, true, [f.x, f.y]);
+      this.trackBuffFx(active, fieldCenterKey(f), { path, attach: [] }, f.casterId, undefined, true, [f.x, f.y]);
     }
   }
 
@@ -11393,6 +11486,8 @@ export class MapViewerScene {
       this.loc3[0] = p.x;
       this.loc3[1] = p.y;
       this.loc3[2] = this.rts!.groundHeightAt(p.x, p.y) + p.z; // per-projectile launch→impact height
+      const floor = this.rts!.floorAt(p.x, p.y); // …and never through a deck: a rock coming down on the cone that threw it
+      if (floor > this.loc3[2]) this.loc3[2] = floor;
       inst.setLocation(this.loc3);
       // A WAVE has no target to point at — it IS a direction — and its model has a definite
       // forward axis: Shock Wave's wedge, Carrion Swarm's swarm, the Brewmaster's breath.
@@ -11471,7 +11566,7 @@ export class MapViewerScene {
     if (wasHidden) inst.show(); // it crossed into sight on the last step of its flight
     this.loc3[0] = x;
     this.loc3[1] = y;
-    this.loc3[2] = this.rts!.groundHeightAt(x, y) + z; // impact at the weapon's impactz height
+    this.loc3[2] = this.rts!.floorAt(x, y) + z; // impact at the weapon's impactz height
     inst.setLocation(this.loc3);
     inst.setSequence(death);
     inst.setSequenceLoopMode(0); // play once, then the effects timer detaches it
@@ -11481,6 +11576,13 @@ export class MapViewerScene {
     // the old second.
     const iv = inst.model.sequences[death]?.interval;
     this.effects.push({ inst, t: iv && iv[1] > iv[0] ? (iv[1] - iv[0]) / 1000 : 1.0 });
+    // …and the ground it burns: a `UBR…` event in the Death clip names an UberSplatData row
+    // (VolcanoMissile.mdx's `UBRxNVCR`, the crater). The viewer's own UBR emitter writes its quad
+    // at world z 0, under any terrain with a height, so the row is laid as a spell's splat is.
+    for (const e of (inst.model as unknown as { eventObjects?: Array<{ type?: string; id?: string; tracks?: ArrayLike<number> }> }).eventObjects ?? []) {
+      if (e.type !== "UBR" || !e.id || !iv) continue;
+      for (const f of Array.from(e.tracks ?? [])) if (f >= iv[0] && f <= iv[1]) this.addSpellSplat(e.id, x, y, (f - iv[0]) / 1000);
+    }
   }
 
   private async loadProjectile(id: number, art: string): Promise<void> {

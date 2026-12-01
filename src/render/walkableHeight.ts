@@ -57,6 +57,29 @@ export interface WalkablePlacement {
   scale: [number, number, number];
 }
 
+/** A bone's translation track: linear keys, frames ascending. */
+export interface LiftTrack {
+  frames: ArrayLike<number>;
+  values: ArrayLike<ArrayLike<number>>;
+}
+
+/** How far up a LINEAR translation track has carried its bone at `frame` of the clip `[from, to]` —
+ *  only that clip's own keys count, as a model's do. */
+export function liftAt(track: LiftTrack, frame: number, from: number, to: number): number {
+  let prev = -1, next = -1;
+  for (let i = 0; i < track.frames.length; i++) {
+    const f = track.frames[i];
+    if (f < from || f > to) continue;
+    if (f <= frame) prev = i;
+    else if (next < 0) next = i;
+  }
+  if (prev < 0 && next < 0) return 0;
+  if (prev < 0) return track.values[next][2];
+  if (next < 0) return track.values[prev][2];
+  const k = (frame - track.frames[prev]) / (track.frames[next] - track.frames[prev]);
+  return track.values[prev][2] + (track.values[next][2] - track.values[prev][2]) * k;
+}
+
 /** How coarse the per-surface triangle buckets are, in world units. A bridge is ~1,100 units
  *  across and a few hundred triangles, so a 128-unit bucket puts a handful in each and the
  *  query does a handful of point-in-triangle tests instead of hundreds. */
@@ -202,6 +225,10 @@ class WalkableSurface {
  */
 export class WalkableSurfaces {
   private readonly surfaces: WalkableSurface[] = [];
+  /** The decks that RISE — a Volcano's cone (`Volc` is `walkable`), whose whole mesh hangs on one
+   *  bone that climbs. Height only: `levelAt` never asks them, so a unit carried up on one is on
+   *  no higher ground than the grass it stood on. */
+  private readonly moving = new Map<string, { surface: WalkableSurface; lift: () => number }>();
   /** So the same destructible is never added twice — the doodad pass runs every frame until
    *  the last model has streamed in, and a bridge's model may arrive on any of them. */
   private readonly seen = new Set<number>();
@@ -220,9 +247,25 @@ export class WalkableSurfaces {
     if (Number.isFinite(surface.minX)) this.surfaces.push(surface);
   }
 
+  /** Put a rising deck under the world; `lift` is how far its mesh is off its rest pose now. */
+  addMoving(key: string, geosets: readonly WalkableGeoset[], at: WalkablePlacement, lift: () => number): void {
+    const surface = new WalkableSurface(geosets, at);
+    if (Number.isFinite(surface.minX)) this.moving.set(key, { surface, lift });
+  }
+  removeMoving(key: string): void {
+    this.moving.delete(key);
+  }
+  get movingKeys(): IterableIterator<string> {
+    return this.moving.keys();
+  }
+  get hasMoving(): boolean {
+    return this.moving.size > 0;
+  }
+
   clear(): void {
     this.surfaces.length = 0;
     this.seen.clear();
+    this.moving.clear();
   }
 
   get count(): number {
@@ -235,11 +278,15 @@ export class WalkableSurfaces {
    * always in the max, so stepping off a bridge is stepping back onto the grass.
    */
   heightAt(x: number, y: number): number {
-    if (!this.surfaces.length) return -Infinity;
+    if (!this.surfaces.length && !this.moving.size) return -Infinity;
     let best = -Infinity;
     for (const s of this.surfaces) {
       const z = s.heightAt(x, y);
       if (z > best) best = z;
+    }
+    for (const m of this.moving.values()) {
+      const z = m.surface.heightAt(x, y);
+      if (z !== -Infinity && z + m.lift() > best) best = z + m.lift();
     }
     return best;
   }

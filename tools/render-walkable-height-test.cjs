@@ -21,7 +21,7 @@ const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..");
 fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
-const { WalkableSurfaces } = require(join(REPO, ".sim-build", "src", "render", "walkableHeight.js"));
+const { WalkableSurfaces, liftAt } = require(join(REPO, ".sim-build", "src", "render", "walkableHeight.js"));
 const mdlx = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "parsers", "mdlx", "model"));
 const MdlxModel = mdlx.default ?? mdlx;
 const { openInstall, isCascInstallDir } = require(join(REPO, "tools", "install.cjs"));
@@ -173,6 +173,21 @@ if (!fs.existsSync(WC3) || !isCascInstallDir(WC3)) {
     v.stampCircle(2048, 2048, 700, FogState.Explored);
     check("a prop whose whole body is explored-grey still reads Explored",
       v.bestStateAt(2048, 2048, 512) === FogState.Explored);
+  }
+  // A deck that RISES (Volcano's cone) — height only, never high ground.
+  {
+    const track = { frames: [167, 5133, 5200, 6333, 11333], values: [[0, 0, 0], [0, 0, 223], [0, 0, 223], [0, 0, 78], [0, 0, -142]] };
+    check("a bone half way up its Birth has carried its mesh half way", Math.abs(liftAt(track, 2650, 167, 5167) - 111.5) < 0.1);
+    check("…and each clip answers with its own keys alone", liftAt(track, 5200, 5200, 6267) === 223 && liftAt(track, 6333, 6333, 11333) === 78);
+    const w = new WalkableSurfaces();
+    let up = 0;
+    w.addMoving("v", [{ vertices: [-100, -100, 0, 100, -100, 0, 0, 100, 0], faces: [0, 1, 2] }], { x: 0, y: 0, z: 0, angle: 0, scale: [1, 1, 1] }, () => up);
+    check("the deck is where its mesh rests", w.heightAt(0, 0) === 0 && w.heightAt(500, 0) === -Infinity);
+    up = 200;
+    check("…and rises with it", w.heightAt(0, 0) === 200);
+    check("…while the LEVEL a unit on it stands at is the ground's", w.levelAt(0, 0, () => 0, () => 0) === 0);
+    w.removeMoving("v");
+    check("…and is gone with the cone", w.heightAt(0, 0) === -Infinity);
   }
   console.log(failed ? `\nwalkable: ${failed} check(s) FAILED` : "\nwalkable: all checks passed");
   process.exit(failed ? 1 : 0);

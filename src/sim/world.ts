@@ -1660,7 +1660,7 @@ export interface Alert {
 }
 
 /** A running spell field as the renderer sees it (SimWorld.activeSpellFields). */
-export interface SpellFieldView { code: string; x: number; y: number; loopSound: string; shake: boolean; casterId: number; casterArt: string; centerArt?: string; centerDestructible?: string;
+export interface SpellFieldView { code: string; x: number; y: number; loopSound: string; shake: boolean; casterId: number; casterArt: string; centerArt?: string; centerDestructible?: string; centerSplat?: string;
   /** The field rides its caster (Bladestorm, Locust Swarm), so its looping bed is keyed on HIM
    *  and carried along — keyed on the spot, it restarted every step he took. */
   follow?: boolean }
@@ -20793,7 +20793,10 @@ export class SimWorld {
    *  They live OUTSIDE their field on purpose: shards already in the air still land
    *  when the channel is broken, so a Blizzard cancelled the instant before impact
    *  still deals that last wave. */
-  private waveImpacts: Array<{ code: string; t: number; x: number; y: number; area: number; inner?: number; damage: number; casterId: number; team: number; flags: string[]; maxDamage: number; buildingReduction: number; dot: SpellFieldInit["dot"]; stun?: SpellFieldInit["stun"]; halfRing?: SpellFieldInit["halfRing"]; pctOfMax: boolean; buildingsOnly: boolean; fellsTrees: boolean; skipEthereal?: boolean; hitArt?: string; hitAttach?: string[]; healField?: LiveSpellField }> = [];
+  private waveImpacts: WaveImpact[] = [];
+
+  /** Rocks a Volcano's wave has still to spit (SpellFieldInit.rocks), `t` seconds from now. */
+  private rockThrows: Array<{ t: number; x: number; y: number; z: number; tx: number; ty: number; art: string; speed: number; arc: number; impact: WaveImpact }> = [];
 
   // --- Mirror Image (AOmi) ------------------------------------------------------------
   //
@@ -21349,15 +21352,7 @@ export class SimWorld {
           healField: f.healPerWave ? f : undefined,
         };
         if (f.holdBuff) this.holdWave(f);
-        else if (f.rings) {
-          // Thrown out of the centre (SpellFieldInit.rings): each ring lands with its own rocks.
-          const { count, speed } = f.rings;
-          for (let k = 0; k < count; k++) {
-            const r = (f.area * (k + 0.5)) / count;
-            this.waveImpacts.push({ ...impact, t: r / (speed || 900), inner: (f.area * k) / count, area: (f.area * (k + 1)) / count });
-            this.throwRing(f, r);
-          }
-        }
+        else if (f.rocks) this.eruptWave(f, impact);
         else if (impact.t > 0) this.waveImpacts.push(impact);
         else this.landWave(impact);
         // Scatter the wave effect over the area (WC3 drops the ice shards across the
@@ -21392,12 +21387,20 @@ export class SimWorld {
           }
         }
       }
-      // The last of a Volcano's rocks come down before the cone they left sinks.
-      if (f.done >= f.waves && f.rings && f.timer > f.interval - (f.area * (1 - 0.5 / f.rings.count)) / (f.rings.speed || 900)) continue;
+      // A Volcano stands `waves` × `interval` from the press, and its first wave was `delay` into it.
+      if (f.done >= f.waves && f.rocks && f.timer > (f.delay ?? 0)) continue;
       if (f.done >= f.waves) {
         if (f.endArt) this.spellEffects.push({ art: f.endArt, x: f.x, y: f.y, targetId: 0, z: 0, life: 0 });
         this.spellFields.splice(i, 1);
       }
+    }
+    for (let i = this.rockThrows.length - 1; i >= 0; i--) {
+      const k = this.rockThrows[i];
+      k.t -= dt;
+      if (k.t > 0) continue;
+      this.rockThrows.splice(i, 1);
+      if (k.art) this.spawnSpotMissile(undefined, k.x, k.y, k.tx, k.ty, k.art, k.speed, k.arc, k.z);
+      this.waveImpacts.push(k.impact);
     }
     // Waves in flight: hurt whatever is standing there WHEN THEY LAND, not where the
     // targets were when the wave was thrown — so stepping out of the circle works.
@@ -21544,13 +21547,14 @@ export class SimWorld {
   }
 
   /** One wave of a repeating area field hitting the ground. */
-  private landWave(w: (typeof this.waveImpacts)[number]): void {
+  private landWave(w: WaveImpact): void {
     if (w.healField) this.healWave(w.healField, w.x, w.y);
     // Hit whoever the ability's targs1 allows — enemy-only for Starfall/Stampede,
     // but everyone (incl. your own units) for Flame Strike/Blizzard/Death&Decay.
-    // `inner`: a RING — what the ring inside it reached (to the same body edge) is that one's.
+    // `struck`: one impact of SEVERAL in a wave that hurts a body once (a Volcano's rocks).
     const hit = this.unitsInAreaInternal(w.x, w.y, w.area).filter((t) => this.areaEffectAffects(w.casterId, w.team, w.flags, t)
-      && !(w.inner && Math.hypot(t.x - w.x, t.y - w.y) - t.radius <= w.inner));
+      && !w.struck?.includes(t.id));
+    if (w.struck) for (const t of hit) w.struck.push(t.id);
     // "Maximum Damage per Wave" (DataF): a wave has a damage BUDGET, not just a
     // per-unit figure. Blizzard's 30-per-wave with a 150 cap hits five units for full
     // and ten for 15 each — the classic WC3 AoE cap that stops a channelled nuke from
@@ -21609,30 +21613,46 @@ export class SimWorld {
     // but its `targs1` (air,ground,structure,ward) has no way to express it (see fellsTrees).
     // A tree has no maximum life to take a percentage of, so a %-of-max field fells outright.
     if (w.fellsTrees) this.damageTreesInArea(w.x, w.y, w.area, Infinity);
-    else if (w.flags.includes("tree")) this.damageTreesInArea(w.x, w.y, w.area, w.damage, w.inner ?? -1);
+    else if (w.flags.includes("tree")) this.damageTreesInArea(w.x, w.y, w.area, w.damage);
   }
 
-  /** One ring of rocks out of a field's centre (SpellFieldInit.rings), evenly round it. */
-  private throwRing(f: LiveSpellField, r: number): void {
-    const g = f.rings!;
-    const n = Math.max(3, Math.round((2 * Math.PI * r) / g.spacing));
-    // `done` already counts this wave, so the first leaves ground that has not risen yet.
-    const z = g.height * (g.rise > 0 ? Math.min(1, ((f.done - 1) * f.interval) / g.rise) : 1);
-    const base = this.rng() * Math.PI * 2;
-    for (let s = 0; s < n; s++) {
-      const ang = base + (s * Math.PI * 2) / n;
-      this.spawnSpotMissile(undefined, f.x, f.y, f.x + Math.cos(ang) * r, f.y + Math.sin(ang) * r, g.rocks, g.speed, g.arc, z);
+  /** One wave out of a Volcano (SpellFieldInit.rocks): the rock at the tip, then each ring's at
+   *  random angles, spat `gap` apart in no order, every one landing for itself. */
+  private eruptWave(f: LiveSpellField, wave: WaveImpact): void {
+    const k = f.rocks!;
+    const spots: Array<[number, number]> = [];
+    for (let ring = 1; ring <= k.rings; ring++) {
+      const r = (f.area * ring) / k.rings;
+      for (let n = 0; n < ring * k.perRing; n++) {
+        const ang = this.rng() * Math.PI * 2;
+        spots.push([f.x + Math.cos(ang) * r, f.y + Math.sin(ang) * r]);
+      }
     }
+    for (let i = spots.length - 1; i > 0; i--) { // shuffled
+      const j = Math.floor(this.rng() * (i + 1));
+      [spots[i], spots[j]] = [spots[j], spots[i]];
+    }
+    spots.unshift([f.x, f.y]); // the tip's goes first
+    // `done` already counts this wave: the cone is still rising under the first.
+    const age = (f.delay ?? 0) + (f.done - 1) * f.interval;
+    const struck: number[] = [];
+    spots.forEach(([tx, ty], i) => {
+      const t = i * k.gap;
+      const z = k.height * (k.rise > 0 ? Math.min(1, (age + t) / k.rise) : 1);
+      this.rockThrows.push({
+        t, x: f.x, y: f.y, z, tx, ty, art: k.art, speed: k.speed, arc: k.arc,
+        impact: { ...wave, t: Math.hypot(tx - f.x, ty - f.y) / k.speed, x: tx, y: ty, area: k.half, struck },
+      });
+    });
   }
 
   /** Apply `dmg` to the HP of every tree within `radius`; fell any that hit 0. Felled
    *  trees go through the same `felled` queue as harvest-felling, so the renderer
    *  unstamps their pathing, hides the model, and clears the sight blocker. */
-  private damageTreesInArea(x: number, y: number, radius: number, dmg: number, inner = -1): void {
+  private damageTreesInArea(x: number, y: number, radius: number, dmg: number): void {
     let fell: SimTree[] | null = null;
     for (const t of this.trees.values()) {
-      const gap = Math.hypot(t.x - x, t.y - y);
-      if (gap > radius || gap <= inner) continue;
+      if (Math.hypot(t.x - x, t.y - y) > radius) continue;
       t.hp -= dmg;
       if (t.hp <= 0) (fell ??= []).push(t);
     }
@@ -23050,7 +23070,7 @@ export class SimWorld {
    *  ends — whether it exhausted its waves or the caster was interrupted. */
   activeSpellFields(): SpellFieldView[] {
     if (this.clientLive) return this.clientLive.fields; // a client: the host's list (setClientLiveViews)
-    return this.spellFields.map((f) => ({ code: f.code, x: f.x, y: f.y, loopSound: f.loopSound ?? "", shake: f.shake ?? false, casterId: f.casterId, casterArt: f.casterArt ?? "", ...(f.centerArt ? { centerArt: f.centerArt } : {}), ...(f.centerDestructible ? { centerDestructible: f.centerDestructible } : {}), ...(f.followCaster ? { follow: true } : {}) }));
+    return this.spellFields.map((f) => ({ code: f.code, x: f.x, y: f.y, loopSound: f.loopSound ?? "", shake: f.shake ?? false, casterId: f.casterId, casterArt: f.casterArt ?? "", ...(f.centerArt ? { centerArt: f.centerArt } : {}), ...(f.centerDestructible ? { centerDestructible: f.centerDestructible } : {}), ...(f.centerSplat ? { centerSplat: f.centerSplat } : {}), ...(f.followCaster ? { follow: true } : {}) }));
   }
 
   /** Play a one-shot effect model at a point. For the spawn paths the renderer owns:
@@ -34364,6 +34384,9 @@ function launchPoint(u: SimUnit, lx: number, ly: number, lz: number): [number, n
 
 /** A spell field while it runs: its init, the wave clock, the side and Targets Allowed captured
  *  at the press, and where the caster stood then (a thrown wave's fallback origin). */
+/** One impact of a field's wave on its way down (SimWorld.waveImpacts). */
+interface WaveImpact { code: string; t: number; x: number; y: number; area: number; struck?: number[]; damage: number; casterId: number; team: number; flags: string[]; maxDamage: number; buildingReduction: number; dot: SpellFieldInit["dot"]; stun?: SpellFieldInit["stun"]; halfRing?: SpellFieldInit["halfRing"]; pctOfMax: boolean; buildingsOnly: boolean; fellsTrees: boolean; skipEthereal?: boolean; hitArt?: string; hitAttach?: string[]; healField?: LiveSpellField }
+
 type LiveSpellField = SpellFieldInit & { timer: number; done: number; team: number; flags: string[]; ox: number; oy: number };
 
 /** The share of a burst a body whose hull is `gap` from the centre takes: all of it inside

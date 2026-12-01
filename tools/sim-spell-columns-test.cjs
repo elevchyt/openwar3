@@ -106,43 +106,62 @@ function dummy(w, typeId, x, y, hp = 100000) {
 const BUILT = () => ({ constructionLeft: 0, buildTimeTotal: 60, builderIds: [], goldCost: 0, lumberCost: 0, queue: [], rallyX: 0, rallyY: 0, rallyKind: "point", rallyTargetId: 0, producesUnits: false });
 const lvl = (id, rank = 1) => ABILITIES.get(id).levelData[rank - 1];
 
-console.log("Volcano (ANvc): DataB waves of DataE, DataC apart, ×DataD on a building, stunning for Dur (#283)");
+console.log("Volcano (ANvc): DataB waves DataC apart, rocks that hurt where they land, ×DataD on a building (#283)");
 {
   const w = world();
   const fire = caster(w, "Nfir", C, C, 1);
-  // The eruption is centred 600 east of the Firelord. `near` stands inside the full-damage
-  // half of Area1 (500), `edge` in the outer ring; the hall is inside the full half too.
+  // The eruption is centred 600 east of the Firelord. `tip` stands on it; the hall, off the tip,
+  // is inside the same rock's full-damage circle; `out` is past where any rock can reach.
   const X = C + 600;
-  const near = dummy(w, "hfoo", X, C + 100);
-  const edge = dummy(w, "hfoo", X, C - 400);
-  const hall = dummy(w, "htow", X + 150, C);
-  hall.building = BUILT();
+  const tip = dummy(w, "hfoo", X, C + 10);
+  const out = dummy(w, "hfoo", X, C + 700);
+  const ringed = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => dummy(w, "hfoo", X + Math.cos(n * Math.PI / 4) * 333, C + Math.sin(n * Math.PI / 4) * 333));
   const row = lvl("ANvc");
-  check("the row: 8 waves of 100, 5 s apart, ×2 on buildings, half factor 0.5, 2 s stun", [row.data[1], row.data[4], row.data[2], row.data[3], row.data[5], row.duration, row.heroDuration], [8, 100, 5, 2, 0.5, 2, 1]);
+  check("the row: 3 rings, 8 waves of 100, 5 s apart, ×2 on buildings, half factor 0.5, 2 s stun", [row.data[0], row.data[1], row.data[4], row.data[2], row.data[3], row.data[5], row.duration, row.heroDuration], [3, 8, 100, 5, 2, 0.5, 2, 1]);
   check("the press is accepted", w.issueCast(fire.id, "ANvc", 0, X, C), true);
   // The cone is a DESTRUCTIBLE (`UnitID1`) and the rocks are the effect object's missile
   // (`[XNvc]`): neither is on an art field, and the eruption used to be bare ground.
   let opened = 0;
   while (!w.activeSpellFields().length && opened < 5) { w.tick(DT); opened += DT; }
-  check("the cone is UnitID1's destructible", w.activeSpellFields()[0]?.centerDestructible, "Volc");
-  const rocks = [...w.projectiles.values()].filter((p) => /VolcanoMissile/i.test(p.art));
-  check("rocks fly, at [XNvc]'s Missilespeed 400 and Missilearc 0.8", [rocks.length > 0, rocks[0]?.speed, rocks[0]?.arc], [true, 400, 0.8]);
-  check("…in DataA = 3 rings over Area1", [...new Set(rocks.map((p) => Math.round(p.startDist)))].sort((a, b) => a - b), [83, 250, 417]);
-  check("…and nothing is hurt before they land", near.hp, 100000);
-  run(w, 2);
-  // Whole waves of 100: the Footmen's own trickle of regeneration is rounded away.
+  check("the cone is UnitID1's destructible, over [NVOL]'s cracked ground", [w.activeSpellFields()[0]?.centerDestructible, w.activeSpellFields()[0]?.centerSplat], ["Volc", "NVOL"]);
+  const volc = () => [...w.projectiles.values()].filter((p) => /VolcanoMissile/i.test(p.art));
+  // Whole hits of 50: the Footmen's own trickle of regeneration is rounded away.
   const lost = (u) => Math.round((100000 - u.hp) / 50) * 50;
-  check("the first wave has landed: DataE = 100", lost(near), 100);
-  check("…a building takes DataD = 2 times that", lost(hall), 200);
-  check("…and the outer ring DataF = 0.5 of it", lost(edge), 50);
-  check("both units are stunned, ring or not", [near, edge].map((u) => u.buffs.some((b) => b.kind === "stun")), [true, true]);
-  run(w, 2);
-  check("the stun is Dur1 = 2 s, so it is over before the next wave", near.buffs.some((b) => b.kind === "stun"), false);
-  check("nothing more has landed inside one Wave Interval", lost(near), 100);
+  run(w, 0.9);
+  check("nothing flies for the first second", [volc().length, lost(tip)], [0, 0]);
+  // One whole wave, every rock seen once.
+  const seen = new Map();
   const ends = [];
-  for (let i = 0; i < 50 / DT; i++) { w.tick(DT); for (const e of w.drainSpellEffects()) if (/VolcanoDeath/i.test(e.art)) ends.push(e); }
-  check("it sinks once, in [XNvc]'s Specialart", ends.length, 1);
-  check("eight waves in all: 800, not 96 — and 400 in the ring", [lost(near), lost(edge)], [800, 400]);
+  const step = () => {
+    w.tick(DT);
+    for (const p of volc()) if (!seen.has(p.id)) seen.set(p.id, { speed: p.speed, arc: p.arc, dist: Math.round(p.startDist) });
+    for (const e of w.drainSpellEffects()) if (/VolcanoDeath/i.test(e.art)) ends.push(e);
+  };
+  for (let t = 0; t < 4; t += DT) step();
+  const rocks = [...seen.values()];
+  check("a wave is a rock at the tip and rings of 3, 6, 9 over Area1", [0, 167, 333, 500].map((r) => rocks.filter((k) => k.dist === r).length), [1, 3, 6, 9]);
+  check("…at [XNvc]'s Missilespeed 400 and Missilearc 0.8", [rocks[0].speed, rocks[0].arc], [400, 0.8]);
+  check("the one on the tip takes DataE = 100, once, however many land round it", lost(tip), 100);
+  check("the one out of Area1 takes nothing", lost(out), 0);
+  const firsts = ringed.map(lost);
+  check("a body on a ring takes a rock or none: 0, half, or the whole", firsts.every((n) => n === 0 || n === 50 || n === 100), true);
+  for (let t = 0; t < 30; t += DT) step();
+  check("the cone still stands at 35 s", w.activeSpellFields().length, 1);
+  for (let t = 0; t < 10; t += DT) step();
+  check("…and has sunk, once, in [XNvc]'s Specialart", [w.activeSpellFields().length, ends.length], [0, 1]);
+  check("eight waves in all: 800 on the tip, not 96", lost(tip), 800);
+  check("…and a body on a ring has been hit by some of them and not by all", ringed.map(lost).some((n) => n > 0) && ringed.every((u) => lost(u) < 800), true);
+  check("152 rocks: 19 a wave", seen.size, 152);
+}
+{
+  // A building under the tip takes DataD = 2 times the rock.
+  const w = world();
+  const fire = caster(w, "Nfir", C, C, 1);
+  const hall = dummy(w, "htow", C + 600, C);
+  hall.building = BUILT();
+  w.issueCast(fire.id, "ANvc", 0, C + 600, C);
+  run(w, 4.5);
+  check("a building takes DataD = 2 times that", Math.round((100000 - hall.hp) / 50) * 50, 200);
 }
 
 console.log("\nFlame Strike (AHfs): the fire runs on Dur1 = 9, whoever cast it (#285)");

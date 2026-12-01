@@ -20,7 +20,7 @@ globalThis.ImageData ??= class { constructor(w, h) { this.width = w; this.height
 const { DerivedArtDataSource, passiveFromCommand } = require(join(BUILD, "src", "vfs", "derivedArt.js"));
 const { PatchDataSource } = require(join(BUILD, "src", "vfs", "patch.js"));
 const { EditionDataSource } = require(join(BUILD, "src", "vfs", "edition.js"));
-const { isButtonIcon, MISSING_ICON_URL } = require(join(BUILD, "src", "data", "commandStrings.js"));
+const { isButtonIcon, iconFileCandidates, MISSING_ICON_URL } = require(join(BUILD, "src", "data", "commandStrings.js"));
 const { BlpImage } = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "parsers", "blp", "image.js"));
 const { openInstall } = require("./install.cjs");
 
@@ -43,6 +43,8 @@ const mae = (a, b) => {
 };
 
 console.log("\nthe last resort is a fuchsia square, and only for a live button icon");
+check("an extension-less icon is a .blp, then the .dds a later editor imports", iconFileCandidates("BTNpot"), ["BTNpot", "BTNpot.blp", "BTNpot.dds"]);
+check("…and so is one the loader has already put a .blp on", iconFileCandidates("BTNpot.blp"), ["BTNpot.blp", "BTNpot.dds"]);
 check("a missing command icon", isButtonIcon("ReplaceableTextures\\CommandButtons\\BTNNoSuchThing.blp"), true);
 check("a missing passive icon", isButtonIcon("ReplaceableTextures\\PassiveButtons\\PASBTNNoSuchThing.blp"), true);
 check("a map's imported icon by name", isButtonIcon("war3mapImported\\BTNCustom.blp"), true);

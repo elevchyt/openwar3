@@ -172,11 +172,16 @@ export function disabledIconPath(path: string): string | null {
  * extension at all. DotA v6.77b AI names its Drow Ranger `BTNBansheeRanger.tga` and 31 of its
  * ability icons with no extension, and every one is a `.blp` in the store; taken literally they
  * all fell through to the placeholder. The multiboard's own icon lookup has always made the first swap.
+ * Last, the `.dds` of the same name: a later client reads either format under either extension, so
+ * a map saved by its editor imports `BTNPot.dds` and names it `BTNpot` (Test of Balance v1.30's Pot
+ * of Greed) — drawn as the missing-art square until this asked. No install of ours holds one.
  */
 export function iconFileCandidates(path: string): string[] {
   const out = [path];
   if (/\.tga$/i.test(path)) out.push(path.replace(/\.tga$/i, ".blp"));
   else if (!/\.[a-z0-9]{3,4}$/i.test(path)) out.push(`${path}.blp`);
+  const dds = `${path.replace(/\.(blp|tga|dds)$/i, "")}.dds`;
+  if (dds.toLowerCase() !== path.toLowerCase()) out.push(dds);
   return out;
 }
 

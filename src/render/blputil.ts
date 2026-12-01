@@ -1,4 +1,5 @@
 import { BlpImage } from "mdx-m3-viewer/dist/cjs/parsers/blp/image";
+import { DdsImage } from "mdx-m3-viewer/dist/cjs/parsers/dds/image";
 import TgaImage from "mdx-m3-viewer/dist/cjs/parsers/tga/image";
 
 // Decode BLP1 bytes into DOM-usable images (plan §10: HUD chrome/icons come
@@ -14,6 +15,7 @@ export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanva
   // A map may import its art as TARGA under any name a texture is asked for by — an item icon
   // `BTN….tga`, a cinematic filter mask in `war3mapImported\` (RLE, 32-bit). The game reads
   // either format wherever it reads an image, so the bytes decide, not the caller.
+  if (isDds(bytes)) return ddsToCanvas(bytes);
   if (!isBlp(bytes)) return tgaToCanvas(bytes);
   try {
     const image = new BlpImage();
@@ -33,6 +35,27 @@ export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanva
 /** Does this file start with a BLP magic (`BLP0`/`BLP1`/`BLP2`)? */
 function isBlp(bytes: Uint8Array): boolean {
   return bytes.length >= 4 && bytes[0] === 0x42 && bytes[1] === 0x4c && bytes[2] === 0x50;
+}
+
+/** …or with a DDS's (`DDS `)? */
+function isDds(bytes: Uint8Array): boolean {
+  return bytes.length >= 128 && bytes[0] === 0x44 && bytes[1] === 0x44 && bytes[2] === 0x53 && bytes[3] === 0x20;
+}
+
+/** The DDS twin of `blpToCanvas` — what a 1.32+ editor's map imports its icons as. */
+function ddsToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
+  try {
+    const image = new DdsImage();
+    image.load(bytes.slice()); // a copy: the parser reads the header off the START of the buffer behind the view
+    const { width, height, data } = image.getMipmap(0);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+    return canvas;
+  } catch {
+    return null;
+  }
 }
 
 /** The TGA twin of `blpToCanvas` — a map's `war3mapPreview.tga` is the one TGA the UI draws
