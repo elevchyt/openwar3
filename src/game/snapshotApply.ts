@@ -91,6 +91,7 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   u.immolation = s.immolation;
   u.asleep = s.asleep;
   u.nameOverride = s.nameOverride;
+  if (u.rally && s.rally) Object.assign(u.rally, s.rally);
 
   // Pose. `prev*` is rolled forward first so anything reading "where was it last frame"
   // sees the previous payload's position rather than garbage.

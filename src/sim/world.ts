@@ -916,6 +916,12 @@ export interface SummonRequest {
    *  `summonLeft` alone said it was not, so a beetle shrugged off the dispel that kills one. */
   summoned?: boolean;
   sourceId: number; // the caster
+  /** It arrives a working FACTORY (Pocket Factory — SimWorld.startFactory). */
+  factory?: FactoryState;
+  /** The buff its timed life is shown as (SimUnit.timedLifeBuff), where the row lists one for it. */
+  clockBuff?: string;
+  /** It came out of this unit's factory: it goes to that unit's rally point as it arrives. */
+  rallyFrom?: number;
   /** A LOCUST of `sourceId`'s Locust Swarm: it comes out of the Crypt Lord exactly where he
    *  stands (no summonSpot fan) and is enrolled in his swarm (SimWorld.joinSwarm). */
   swarm?: boolean;
@@ -1251,8 +1257,30 @@ export interface ItemBuild {
   buildTime: number;
 }
 
+/** Where a unit's products go: the four rally fields a building carries in its BuildingState, and
+ *  that a rally-carrying UNIT carries on its own (SimUnit.rally). See RallyKind. */
+export interface RallyPoint {
+  rallyX: number;
+  rallyY: number;
+  rallyKind: RallyKind;
+  rallyTargetId: number;
+}
+
+/** A FACTORY at work (SimUnit.factory): the Tinker's Pocket Factory and anything that carries
+ *  `ANfy`. Every number is the row's (AbilityMetaData Nsy1..Nsy5 on `ANsy`, the Nfy pair on `ANfy`),
+ *  and a recording of 1.30.4 shows how they run: the first goblin walks out one whole interval
+ *  after the factory lands, one follows every interval, and each lives its own 12 seconds. */
+export interface FactoryState {
+  unitId: string; // Nsy2 "Spawn Unit ID" — ncgb / ncg1 / ncg2
+  interval: number; // Nsy1 "Spawn Interval" — 5 (4.5 / 3.5 / 3 with Engineering Upgrade)
+  left: number; // seconds to the next one
+  life: number; // Nsy3 "Spawn Unit Duration" — 12
+  offset: number; // Nsy4 "Spawn Unit Offset" — 200, the ring they come out on
+  buff: string; // `BuffID1` "BNfy,BNcg": the second names what it makes, on its life bar
+}
+
 /** Per-building state: construction progress + a production queue. */
-export interface BuildingState {
+export interface BuildingState extends RallyPoint {
   constructionLeft: number; // seconds until built (0 = complete)
   buildTimeTotal: number; // full construction time (for the progress fraction)
   /** This structure raises ITSELF: construction advances on its own clock, with nobody
@@ -2599,6 +2627,12 @@ export interface SimUnit {
   /** Seconds until this unit's Exhume Corpses passive grows its next body (`Aexh`, the Meat
    *  Wagon's upgrade). 0 on everything else, and reset to `Dur1` each time it fires. */
   exhumeLeft: number;
+  /** The rally point of a unit that is NOT a building and still takes one — its type lists
+   *  `ARal` (carriesRally): the three Pocket Factories, which UnitBalance calls `isbldg` 0.
+   *  Absent on everything else; a building's is in its BuildingState. Read through `rallyOf`. */
+  rally?: RallyPoint;
+  /** This unit makes others on a clock (FactoryState, tickFactory). Absent on everything else. */
+  factory?: FactoryState;
   isSummon: boolean; // a summoned unit (Water Elemental) — leaves no corpse, ×0.5 XP
   spawning: number; // >0: materializing (playing its birth clip) — cannot act yet
   summonLeft: number; // >0: a temporary summon that expires (Water Elemental); else 0
@@ -6810,7 +6844,7 @@ export class SimWorld {
    *  destination; a mine/tree/unit target makes produced units harvest it or
    *  move to it (resolved in the renderer when each unit finishes). */
   setRally(buildingId: number, x: number, y: number, kind: RallyKind = "point", targetId = 0): void {
-    const b = this.units.get(buildingId)?.building;
+    const b = this.rallyOf(buildingId);
     if (b) {
       b.rallyX = x;
       b.rallyY = y;
@@ -11003,6 +11037,7 @@ export class SimWorld {
     };
     u.altModel = this.bornAlternate(u);
     this.units.set(u.id, u);
+    this.birthRally(u);
     this.unitsVersion++; // see unitsInOrder
     this.settle(u);
     if (u.worker) this.applyHarvestData(u.worker); // rates come off the harvest ability's row
@@ -15302,7 +15337,9 @@ export class SimWorld {
       // upgrade EFFECT `rauv`, on every unit whose row lists it (sumUpgradeBonuses).
       || upg.ultravision;
     u.sightNight = ultravision ? u.sightDay : u.baseSightNight + upg.sight;
-    u.speed = Math.max(0, (u.baseSpeed + upg.speed + item.speed) * (1 - slowMove) * (1 + hasteMove));
+    // A body with no speed of its own gains none from an upgrade or an aura: there is no move
+    // ability there to make faster (a ward, a Pocket Factory).
+    u.speed = u.baseSpeed > 0 ? Math.max(0, (u.baseSpeed + upg.speed + item.speed) * (1 - slowMove) * (1 + hasteMove)) : 0;
     // …under the game's ceiling. Without it a Scroll of Speed's +200% walked a Footman at 810.
     u.speed = Math.min(u.speed, this.speedCeiling(u));
     // …and over its FLOOR, `MinUnitSpeed` / `MinBldgSpeed` (150 / 25 in the file, 25/10 on Reign
@@ -16109,7 +16146,14 @@ export class SimWorld {
    */
   acceptsRally(id: number): boolean {
     const u = this.units.get(id);
-    return !!u?.building?.producesUnits && !u.uprooted;
+    return !!u && (u.building ? u.building.producesUnits && !u.uprooted : !!u.rally);
+  }
+
+  /** This unit's rally point, wherever it keeps it: a building's is in its BuildingState, a
+   *  Pocket Factory's on itself (SimUnit.rally). Null for everything that has none. */
+  rallyOf(id: number): RallyPoint | null {
+    const u = this.units.get(id);
+    return u?.building ?? u?.rally ?? null;
   }
 
   /** Is this a FINISHED Moon Well (or Obsidian Statue — same `Ambt` family) that units can be
@@ -21449,6 +21493,78 @@ export class SimWorld {
     }
   }
 
+  /** Pocket Factories in the air — see startFactory. */
+  private factoryDrops: Array<{ t: number; req: SummonRequest }> = [];
+
+  /**
+   * POCKET FACTORY (`ANsy`) is cast: the Tinker THROWS it. The factory is the row's own
+   * `Missileart` (HeroTinkerFactoryMissle.mdl, speed 1000, arc 0.35), lobbed at the spot, and the
+   * building stands up where it comes down — `UnitID1`, for `Dur1` (40 s), working from the moment
+   * it lands (FactoryState).
+   */
+  private startFactory(caster: SimUnit, def: AbilityDef, rank: number, x: number, y: number): void {
+    const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];
+    if (!lvl?.summon) return;
+    const unitId = (lvl.dataStr[1] ?? "").trim();
+    const interval = Math.max(0.1, this.dataOf(lvl, 0, 5));
+    const req: SummonRequest = {
+      unitId: lvl.summon, x, y, facing: caster.facing, owner: caster.owner, team: caster.team,
+      summonLeft: lvl.heroDuration || lvl.duration || 40, summoned: true, sourceId: caster.id,
+      summonArt: def.specialArt || def.targetArt, unsummonArt: def.buffEffectArt, atPoint: true, clockBuff: lvl.buffs[0],
+      ...(unitId.length === 4
+        ? { factory: { unitId, interval, left: interval, life: this.dataOf(lvl, 2, 12), offset: this.dataOf(lvl, 3, 200), buff: lvl.buffs[1] ?? "" } }
+        : {}),
+    };
+    if (!def.missileArt) {
+      this.summonRequests.push(req);
+      return;
+    }
+    const speed = def.missileSpeed || 1000;
+    this.spawnSpotMissile(caster, caster.x, caster.y, x, y, def.missileArt, speed, def.missileArc);
+    this.factoryDrops.push({ t: Math.hypot(x - caster.x, y - caster.y) / speed, req });
+  }
+
+  private tickFactoryDrops(dt: number): void {
+    for (let i = this.factoryDrops.length - 1; i >= 0; i--) {
+      const drop = this.factoryDrops[i];
+      drop.t -= dt;
+      if (drop.t > 0) continue;
+      this.factoryDrops.splice(i, 1);
+      this.summonRequests.push(drop.req);
+    }
+  }
+
+  /** One factory's clock (FactoryState): a goblin out of the door every interval, on its own timed
+   *  life, sent to the factory's rally point as it arrives (SummonRequest.rallyFrom). */
+  private tickFactory(u: SimUnit, f: FactoryState, dt: number): void {
+    if (u.hp <= 0 || isOffField(u)) return;
+    f.left -= dt;
+    if (f.left > 0) return;
+    f.left += f.interval;
+    const a = this.rng() * Math.PI * 2;
+    this.summonRequests.push({
+      unitId: f.unitId, x: u.x + Math.cos(a) * f.offset, y: u.y + Math.sin(a) * f.offset, facing: a, owner: u.owner, team: u.team,
+      summonLeft: f.life, summoned: true, sourceId: u.id, summonArt: "", unsummonArt: "", atPoint: true, rallyFrom: u.id, clockBuff: f.buff,
+    });
+  }
+
+  /** What a TYPE is born with for the two things above: a rally point of its own if it is a unit
+   *  whose row lists `ARal`, and a factory if it lists `ANfy` — "Factory", the same machine carried
+   *  by the unit instead of thrown by a hero: DataA 6 the interval, `UnitID1` what it makes, `Dur1`
+   *  12 for how long, `Area1` 200 the ring. No stock unit has it; a map's may. */
+  private birthRally(u: SimUnit): void {
+    const def = this.unitReg?.get(u.typeId);
+    if (!def || u.building || !this.abilities) return;
+    if (carriesRally(def.abilities, this.abilities)) u.rally = { rallyX: u.x, rallyY: u.y, rallyKind: "none", rallyTargetId: 0 };
+    for (const id of def.abilities) {
+      const row = this.abilities.get(id);
+      const lvl = row?.code === "ANfy" ? row.levelData[0] : undefined;
+      if (!lvl?.summon) continue;
+      const interval = Math.max(0.1, this.dataOf(lvl, 0, 6));
+      u.factory = { unitId: lvl.summon, interval, left: interval, life: lvl.duration || 12, offset: lvl.area || 200, buff: lvl.buffs[0] ?? "" };
+    }
+  }
+
   /** Infernals in the air — see startInferno. */
   private infernoDrops: Array<{
     t: number; x: number; y: number; area: number; damage: number; stun: number; heroStun: number;
@@ -22278,6 +22394,8 @@ export class SimWorld {
     },
     missileBack: (from, to, def) => this.spawnVisualMissile(from, to, def),
     startLocustSwarm: (caster, def, lvl) => this.startLocustSwarm(caster, def, lvl),
+    startFactory: (caster, def, rank, x, y) => this.startFactory(caster, def, rank, x, y),
+    spendBlast: (u) => { this.exploded.add(u.id); },
     requestSummon: (unitId, x, y, facing, owner, team, dur, src, art, atPoint, bound, cloakAfter) => {
       this.summonRequests.push({ unitId, x, y, facing, owner, team, summonLeft: dur, summoned: true, sourceId: src, summonArt: art?.summon ?? "", unsummonArt: art?.unsummon ?? "", atPoint: !!atPoint, bound: !!bound, cloakAfter });
     },
@@ -22911,7 +23029,10 @@ export class SimWorld {
    *  so set the base too or a slow/haste tick would immediately overwrite it). */
   setUnitMoveSpeed(id: number, speed: number): void {
     const u = this.units.get(id);
-    if (u) u.speed = u.baseSpeed = speed;
+    // A type with NO move speed has no move ability (`Amov`) at all, and the native has nothing
+    // to set on it: Test of Balance gives 200 to every creep that enters its map, its boss's Pocket
+    // Factory among them (`nfac`, UnitBalance `spd` -), and the factory must stay where it landed.
+    if (u && (this.unitReg?.get(u.typeId)?.speed ?? 1) > 0) u.speed = u.baseSpeed = speed;
   }
   /** JASS SetUnitAcquireRange. It used to have no implementation at all — the native was
    *  registered and the hook was declared, so the coverage report counted it done while every
@@ -23347,6 +23468,7 @@ export class SimWorld {
           else u.itemCooldowns.delete(group);
         }
       }
+      if (u.factory) this.tickFactory(u, u.factory, dt);
       if (u.summonLeft > 0 && !u.timedLifePaused) {
         u.summonLeft -= dt;
         if (u.summonLeft <= 0) {
@@ -23505,6 +23627,7 @@ export class SimWorld {
     this.tickProjectiles(dt);
     simProfile.end("sim.world.projectiles");
     simProfile.begin("sim.world.spells");
+    this.tickFactoryDrops(dt); // Pocket Factories in the air
     this.tickSpellFields(dt); // Blizzard-style repeating area effects
     this.tickLocustSwarms(dt); // …and the Locust Swarms: release, bite, carry home
     this.tickDrains(dt); // a drain moves what it takes, and a broken channel takes its buffs and beam down
@@ -28763,12 +28886,18 @@ export class SimWorld {
   private exploded = new Set<number>();
   private deathBlast(u: SimUnit): void {
     if (this.exploded.has(u.id) || !this.abilities) return;
-    const ab = u.abilities.find((a) => a.code === "Adda" && a.level >= 1);
+    // …and a KABOOM whose own column says so: `Sds6` (DataF, a bool) is "Explodes on Death" — 1 on
+    // the three Clockwerk Goblin rows (`Asdg`/`Asd2`/`Asd3`: "explode upon death, causing up to
+    // <Asdg,DataB1> damage to nearby enemy units"), 0 on the Sapper's `Asds`, who has to press it.
+    const levelOf = (a: SimAbility): AbilityLevel | undefined => this.abilityDefOf(a)?.levelData[Math.max(0, a.level - 1)];
+    const ab = u.abilities.find((a) => a.level >= 1 && (a.code === "Adda" || (a.code === "Asds" && (levelOf(a)?.data[5] ?? 0) > 0)));
     if (!ab) return;
-    const lvl = this.abilityDefOf(ab)?.levelData[Math.max(0, ab.level - 1)];
+    const lvl = levelOf(ab);
     if (!lvl) return;
     this.exploded.add(u.id);
     const num = (i: number) => (lvl.data[i] === undefined || Number.isNaN(lvl.data[i]) ? 0 : lvl.data[i]);
+    const kaboom = ab.code === "Asds";
+    const flags = this.abilityDefOf(ab)?.targetFlags ?? [];
     const fullR = num(0);
     const full = num(1);
     const partR = num(2);
@@ -28778,6 +28907,14 @@ export class SimWorld {
       const dist = Math.hypot(t.x - u.x, t.y - u.y);
       if (dist > Math.max(fullR, partR)) continue;
       const amount = dist <= fullR ? full : part;
+      if (kaboom) {
+        // The same blast the press is (the `Asds` handler): `targs1` says who, `Sds1` (DataE) is
+        // what a building takes of it, and it is spell damage.
+        if (t.magicImmune || isOffField(t) || !this.areaEffectAffects(u.id, u.team, flags, t)) continue;
+        const dmg = t.building ? amount * num(4) : amount;
+        if (dmg > 0) this.landDamage(t, dmg * this.spellTypeMult(t), u.id, false);
+        continue;
+      }
       if (amount > 0) this.landDamage(t, amount, u.id, false);
     }
   }

@@ -1282,6 +1282,13 @@ function ownAt(list: readonly string[], rank: number): string {
   return (list[Math.min(Math.max(1, rank), list.length) - 1] ?? "").replace(/\|c[0-9a-f]{8}|\|r|\|n/gi, "").trim();
 }
 
+/** Does this type lay an ubersplat under itself? A building does; so does a unit that names one and
+ *  cannot walk off it — the Pocket Factory, whose three rows (`isbldg` 0, UnitUI `uberSplat` OMED)
+ *  are the only stock units that name one without being buildings. */
+function wearsGroundSplat(def: UnitDef): boolean {
+  return !!def.uberSplat && (def.isBuilding || def.speed <= 0);
+}
+
 export class MapViewerScene {
   // The game camera's shape — what the view opens at and what ResetToGameCamera returns to
   // (7.24).
@@ -4067,7 +4074,7 @@ export class MapViewerScene {
         const [seatW, seatH] = seatHalfExtents(def, fp);
         rts.setBuildingFootprint(u.id, seatW, seatH);
       }
-      if (def.isBuilding && def.uberSplat) {
+      if (wearsGroundSplat(def)) {
         this.simBuildingSplats.add(u.id);
         this.addBuildingSplat(u.id, def, u.x, u.y);
       }
@@ -7224,7 +7231,7 @@ export class MapViewerScene {
       // seatHalfExtents for why that is the body and not the stamp.
       this.rts.setBuildingFootprint(simId, seatW, seatH);
     }
-    if (def.isBuilding && def.uberSplat && !placedHasIt) {
+    if (wearsGroundSplat(def) && !placedHasIt) {
       this.simBuildingSplats.add(simId);
       this.addBuildingSplat(simId, def, x, y);
     }
@@ -14647,6 +14654,17 @@ export class MapViewerScene {
     return b;
   }
 
+  /** Set Rally Point, in the cell CommandFunc.txt pins it to ([CmdRally] Buttonpos=3,1). No active
+   *  state: placing a rally point is an aim, not an order in flight, and nothing is left to keep
+   *  lit afterwards. */
+  private pushRallyButton(out: CommandButton[]): void {
+    out.push(this.cmd({
+      id: "rally", icon: this.blpIcon(this.skinPath("CommandRally")), name: "Set Rally Point", hotkey: "Y", col: 3, row: 1,
+      ...this.cmdSection("CmdRally", "Set Rall|cffffcc00y|r Point",
+        "Orders units that pop out of the building to immediately attack move to the targeted area. You can rally point gold mines or trees to auto-harvest. You can rally point a unit to have new units follow it when they finish building."),
+    }));
+  }
+
   /**
    * The REVIVE buttons on an altar (or a Tavern) — one per fallen hero of the local player.
    *
@@ -15500,15 +15518,7 @@ export class MapViewerScene {
       // Cancel always owns the bottom-right slot (3,2) — the canonical WC3 spot. Set Rally
       // Point sits one above it at (3,1), so it never shares the cancel slot. A neutral shop
       // isn't yours to rally.
-      if (wantsRally) {
-        // No active state: placing a rally point is an aim, not an order in flight,
-        // and a building has no "current command" to keep it lit afterwards.
-        out.push(this.cmd({
-          id: "rally", icon: cmdArt("CommandRally"), name: "Set Rally Point", hotkey: "Y", col: 3, row: 1,
-          ...this.cmdSection("CmdRally", "Set Rall|cffffcc00y|r Point",
-            "Orders units that pop out of the building to immediately attack move to the targeted area. You can rally point gold mines or trees to auto-harvest. You can rally point a unit to have new units follow it when they finish building."),
-        }));
-      }
+      if (wantsRally) this.pushRallyButton(out);
       // [CmdCancelTrain] — its own section, and its own words: "Stops training the current
       // unit." (the generic [CmdCancel] talks about dropping an un-issued ORDER, which is a
       // different button in the same slot).
@@ -15646,6 +15656,9 @@ export class MapViewerScene {
     // slots stay where they are, so an immobile tower's Attack is still top-right.
     const canMove = this.rts?.selectionCanMove() ?? true;
     const canAttack = this.rts?.selectionCanAttack() ?? false;
+    // A unit that takes a rally point without being a building: the Pocket Factory, whose card in
+    // 1.30.4 is this one button.
+    if (world.acceptsRally(sel.id)) this.pushRallyButton(out);
     // Every one of these speaks from its own `Units\CommandStrings.txt` section — see cmdSection.
     if (canMove) out.push(this.cmd({
       id: "move", icon: cmdArt("CommandMove"), name: "Move", hotkey: "M", col: 0, row: 0, active: active === "move",
@@ -17784,6 +17797,8 @@ export class MapViewerScene {
         const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, undefined, (id) => this.summonBirth(id));
         if (simId === null) continue;
         const su = world.units.get(simId);
+        if (su && s.factory) su.factory = { ...s.factory }; // …and it starts work on this step
+        if (su && s.clockBuff) su.timedLifeBuff = s.clockBuff; // what its life bar is labelled with
         if (su) su.unsummonArt = s.unsummonArt; // how it leaves when its time is up
         if (su && summonLeft > 0) {
           su.summonLeft = summonLeft;
@@ -17835,6 +17850,14 @@ export class MapViewerScene {
         if (su && s.critterGuise) su.critterGuise = true;
         // …and a Rune of Rebirth's monster eats no food (SimUnit.foodFree).
         if (su && s.foodFree) su.foodFree = true;
+        // …and what comes out of a Pocket Factory goes to its rally point (SummonRequest.rallyFrom),
+        // ATTACK-moving there: [CmdRally]'s own words are "immediately attack move to the targeted
+        // area", and a goblin with twelve seconds to live is nothing else.
+        const r = su && s.rallyFrom ? world.rallyOf(s.rallyFrom) : null;
+        if (su && r) {
+          if (r.rallyKind === "point") world.issueAttackMove(simId, r.rallyX, r.rallyY);
+          else this.applyRally(simId, { kind: r.rallyKind, targetId: r.rallyTargetId, x: r.rallyX, y: r.rallyY });
+        }
         // …and a body split off a hurt one is as hurt (SummonRequest.hpFrac — Dismount).
         if (su && s.hpFrac !== undefined) su.hp = Math.max(1, su.maxHp * s.hpFrac);
       }

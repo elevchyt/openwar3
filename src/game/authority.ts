@@ -999,7 +999,7 @@ export class Authority {
         // authority rather than to whichever caller happened to remember it — a client is
         // not trusted to only ever rally rally-capable buildings.
         if (!this.ownedBy(player, cmd.unitId)) return false;
-        if (!this.sim.units.get(cmd.unitId)?.building?.producesUnits) return false;
+        if (!this.sim.units.get(cmd.unitId)?.building?.producesUnits && !this.sim.acceptsRally(cmd.unitId)) return false;
         this.sim.setRally(cmd.unitId, cmd.x, cmd.y, cmd.kind, cmd.targetId);
         return true;
       case "swapitem":

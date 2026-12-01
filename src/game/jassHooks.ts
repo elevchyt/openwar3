@@ -771,7 +771,7 @@ export function rosterHooks(
     getUnitRally: (id) => {
       const u = sim.units.get(id);
       if (!u) return undefined;
-      const b = u.building;
+      const b = sim.rallyOf(id);
       if (!b || b.rallyKind === "none") return { x: u.x, y: u.y };
       if (b.rallyKind === "unit") {
         const t = unitSnapshot(sim, b.rallyTargetId);

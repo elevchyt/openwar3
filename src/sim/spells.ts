@@ -100,6 +100,10 @@ export interface SpellApi {
   /** Make room under a per-caster summon cap: kill this caster's oldest summons of these types
    *  until one more fits (see SimWorld.summonCapMake). */
   summonCapMake(casterId: number, typeIds: readonly string[], cap: number, incoming: number): void;
+  /** Throw a Pocket Factory at the spot — SimWorld.startFactory. */
+  startFactory(caster: SimUnit, def: AbilityDef, rank: number, x: number, y: number): void;
+  /** This unit has already gone off: its death sets off no second blast (SimWorld.deathBlast). */
+  spendBlast(u: SimUnit): void;
   requestSummon(unitId: string, x: number, y: number, facing: number, owner: number, team: number, durationSec: number, sourceId: number, art?: { summon: string; unsummon: string }, atPoint?: boolean, bound?: boolean, cloakAfter?: number): void;
   /**
    * TAKE up to `max` corpses within `radius` — the one door onto the corpse pool, shared by
@@ -2113,6 +2117,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     }
     if (def.specialArt) api.emitEffect(def.specialArt, cx, cy, 0);
     else if (def.targetArt) api.emitEffect(def.targetArt, cx, cy, 0);
+    api.spendBlast(caster); // a Clockwerk Goblin also goes off as it DIES (`Sds6`) — and this was it
     api.killUnit(caster);
   },
 
@@ -3891,8 +3896,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   AOwd: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true }, ctx),
   // Tornado (Naga, ult) — a roaming tornado at the point.
   ANto: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true }, ctx),
-  // Pocket Factory (Tinker) — deploy a factory at the point.
-  ANsy: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true }, ctx),
+  // Pocket Factory (Tinker) — a factory thrown to the point, which makes Clockwerk Goblins until
+  // its time is up (SimWorld.startFactory, where the columns Nsy1..Nsy5 are read).
+  ANsy: (api, caster, def, rank, ctx) => api.startFactory(caster, def, rank, ctx.x, ctx.y),
   // Storm, Earth and Fire (Brewmaster, ult) — split into three pandaren.
   // The three are three DIFFERENT units, and the row says which: `UnitID1` is empty and DataA
   // (`Nef1`, a `unitList` in AbilityMetaData.slk) is "npn1,npn2,npn3" — Storm, Earth and Fire,

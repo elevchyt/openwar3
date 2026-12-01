@@ -9651,7 +9651,7 @@ export class RtsController {
     if (this.primary === null) return null;
     const bu = this.sim.units.get(this.primary);
     if (!bu) return null;
-    const b = bu.building;
+    const b = this.sim.rallyOf(this.primary); // a building's, or a Pocket Factory's own
     if (!b || !this.sim.acceptsRally(this.primary)) return null; // …and an uprooted Ancient has none
     if (b.rallyKind === "none") return null; // nothing planted yet — WC3 shows no flag until you set one
     // For a mine/tree/unit rally, put the flag on the live target (a followed

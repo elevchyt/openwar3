@@ -1,4 +1,4 @@
-import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView } from "../sim/world";
+import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
  *  Mechanical Critter an enemy is sent as one (see `snapshotFor`). */
@@ -348,6 +348,9 @@ export interface UnitSnapshot {
   /** A name a map's script gave this unit (`BlzSetUnitName`, SimUnit.nameOverride) — what the
    *  selection panel prints over the type's name. Absent for the type's own. */
   nameOverride?: string;
+  /** The rally point of a unit that is not a building (SimUnit.rally — the Pocket Factory), once
+   *  one is planted; only to whoever reads its owner's side. */
+  rally?: RallyPoint;
   spawning: number;
   constructing: number;
   /** Whether this worker is hammering. Kept as an OBJECT rather than the flat `repairing`
@@ -950,6 +953,7 @@ export function snapshotFor(
       immolation: u.immolation,
       asleep: u.asleep,
       ...(u.nameOverride !== undefined ? { nameOverride: u.nameOverride } : {}),
+      ...(u.rally && u.rally.rallyKind !== "none" && viewer.seesFor(u.owner) ? { rally: { ...u.rally } } : {}),
       spawning: u.spawning,
       constructing: u.constructing,
       repair: u.repair ? { active: u.repair.active } : null,

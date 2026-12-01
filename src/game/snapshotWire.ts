@@ -1,4 +1,4 @@
-import type { SimAbility, SimBuff, HeldItem } from "../sim/world";
+import type { RallyPoint, SimAbility, SimBuff, HeldItem } from "../sim/world";
 import type { ProjectileSnapshot, UnitSnapshot, WeaponSnapshot, WorldSnapshot } from "./snapshot";
 import type { BuffFx } from "../data/abilities";
 
@@ -51,7 +51,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 11; // 11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
+const CODEC_VERSION = 12; // 12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
 
 const TWO_PI = Math.PI * 2;
 
@@ -489,7 +489,7 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
   // A second, small flags byte for the predicted-then-stuck state (UnitSnapshot.uprooted): the
   // first word is full, and all four are zero on almost every unit, so one byte and nothing
   // else is what a footman pays.
-  const ex = (s.uprooted ? 1 : 0) | (s.morphT > 0 ? 2 : 0) | (s.portalLeft > 0 ? 4 : 0) | (s.immolation ? 8 : 0) | (s.sightDay !== undefined ? 16 : 0) | (s.asleep ? 32 : 0) | (s.nameOverride !== undefined ? 64 : 0);
+  const ex = (s.uprooted ? 1 : 0) | (s.morphT > 0 ? 2 : 0) | (s.portalLeft > 0 ? 4 : 0) | (s.immolation ? 8 : 0) | (s.sightDay !== undefined ? 16 : 0) | (s.asleep ? 32 : 0) | (s.nameOverride !== undefined ? 64 : 0) | (s.rally ? 128 : 0);
   w.u8(ex);
   // Sight crosses only where the payload carries it — the recipient's own eyes (UnitSnapshot.sightDay).
   if (ex & 16) {
@@ -500,6 +500,12 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
   if (ex & 4) w.f32(s.portalLeft);
   if (ex & 8) w.u16(w.intern(s.immolation));
   if (ex & 64) w.u16(w.intern(s.nameOverride ?? ""));
+  if (s.rally) {
+    w.f32(s.rally.rallyX);
+    w.f32(s.rally.rallyY);
+    w.u16(w.intern(s.rally.rallyKind));
+    w.u32(s.rally.rallyTargetId);
+  }
 }
 
 function readUnit(r: Reader): UnitSnapshot {
@@ -756,6 +762,7 @@ function readUnit(r: Reader): UnitSnapshot {
   if (ex & 4) s.portalLeft = r.f32();
   if (ex & 8) s.immolation = r.str();
   if (ex & 64) s.nameOverride = r.str();
+  if (ex & 128) s.rally = { rallyX: r.f32(), rallyY: r.f32(), rallyKind: r.str() as RallyPoint["rallyKind"], rallyTargetId: r.u32() };
 
   return s;
 }

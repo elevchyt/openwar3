@@ -63,7 +63,7 @@ function harness(units) {
     // A buff row's CARRIER (BuffDef.carrier) — only Impale's `BUim` has one in this harness,
     // its tendril, named by the row id so a test can see it was the buff's own.
     buffCarrierOf: (buffId) => (buffId === "BUim" ? { path: "ImpaleHitTarget", attach: [], carry: ["sprite", "first"] } : null),
-    dispel: () => {}, emitSplat: () => {}, summon: () => {}, killUnit: () => {},
+    dispel: () => {}, emitSplat: () => {}, summon: () => {}, killUnit: () => {}, spendBlast: () => {},
     transmute: (t, c, goldFactor, lumberFactor) => { log.transmutes.push({ id: t.id, by: c.id, goldFactor, lumberFactor }); return 0; },
   };
   return { api, log };

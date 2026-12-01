@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 330, **partial** 2, **passive** 14, **todo** 55.
+Totals: 799 rows — **alias** 398, **done** 331, **partial** 2, **passive** 14, **todo** 54.
 
 ## Art paths this install does not ship
 
@@ -87,7 +87,7 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-48 distinct base `code`s cover the 55 todo rows. Implementing one
+47 distinct base `code`s cover the 54 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in.
 
 | Base | Name | Rows | targs1 | Order | IDs |
@@ -105,7 +105,6 @@ clears every alias that derives from it, so this is the order the work pays off 
 | `Adch` | Disenchant | 1 | air,ground,ward,invu,vuln,enemy |  | `Adch` |
 | `Atdp` | Drop Pilot | 1 |  |  | `Atdp` |
 | `Aetl` | Ethereal | 1 |  |  | `Aetl` |
-| `ANfy` | Factory | 1 |  |  | `ANfy` |
 | `Aeth` | Ghost | 1 |  |  | `Aeth` |
 | `AHer` | Hero | 1 |  |  | `AHer` |
 | `AIdm` | Item Area tree/wall damage | 1 |  |  | `AIdm` |
@@ -373,7 +372,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | x | `AEev` | `AEev` | Evasion | nightelf | H |  |  |  |  | Demon Hunter - Evasion |
 | ~ | `AIev` | `AEev` | Evasion | other |  | I |  |  |  | Evasion |
 | x | `Aexh` | `Aexh` | Exhume Corpses | undead |  |  |  |  |  | Exhume |
-|   | `ANfy` | `ANfy` | Factory | creeps |  |  |  |  |  | Factory |
+| x | `ANfy` | `ANfy` | Factory | creeps |  |  |  |  |  | Factory |
 | ~ | `ACff` | `Afae` | Faerie Fire | creeps |  |  | air,ground,enemy,neutral |  | faeriefire | Faerie Fire (creep) |
 | ~ | `Afa2` | `Afae` | Faerie Fire | nightelf |  |  | air,ground,enemy,neutral |  | faeriefire | Faerie Fire |
 | x | `Afae` | `Afae` | Faerie Fire | nightelf |  |  | air,ground,enemy,neutral |  | faeriefire | Faerie Fire |
