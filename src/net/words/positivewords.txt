@@ -94,7 +94,6 @@ delight
 delightful
 deluxe
 dependable
-desire
 diamond
 difference
 dimple
@@ -103,7 +102,6 @@ distinctive
 distinguished
 divine
 dreamy
-drool
 dynamic
 earnest
 easy
@@ -241,12 +239,9 @@ jewel
 jovial
 joy
 jubilant
-juicy
-k.o.
 keen
 keenest
 kind
-kissable
 knowhow
 knowing
 knowledgeable
@@ -265,7 +260,6 @@ lovely
 lucid
 lucky
 luminous
-luscious
 luxurious
 magic
 magnificent
@@ -296,7 +290,6 @@ now
 nurturing
 nutritious
 okay
-one
 onehundredpercent
 open
 optimistic
@@ -316,7 +309,6 @@ phenomenal
 pickmeup
 pleasant
 pleases
-pleasurable
 pleasure
 plentiful
 plenty
@@ -352,7 +344,6 @@ quenching
 quick
 quiet
 radiant
-ravishing
 ready
 real
 reap
@@ -384,15 +375,12 @@ satisfactory
 save
 scores
 secure
-seductive
 seemly
 select
 sensational
 sensitive
 serene
 service
-sexy
-shapely
 share
 sheer
 shy

@@ -37,9 +37,10 @@ for (const [said, want] of [
   ["son-of-a-bitch", "@#%!"],
   ["sh!t @$$ b!tch", "@#%! @#%! @#%!"],
   ["a blow  job", "a @#%!"],
-  ["nigger", "@#%!"], // the list's "nigger;"
+  ["nigger", "@#%!"],
   ["_shit_", "_@#%!_"],
   // Left alone.
+  ["what the hell, screw that crap, gay", "what the hell, screw that crap, gay"],
   ["pass the grass, class assassin", "pass the grass, class assassin"],
   ["Hellscream hellhound Michelle", "Hellscream hellhound Michelle"],
   ["that fitting cockpit in Arsenal", "that fitting cockpit in Arsenal"],
@@ -56,13 +57,17 @@ for (const n of ["fuck", "FuckYou", "xXBigDickXx", "bigdick", "BIGDICK", "Dick69
   check(`${n} is bad`, F.isBadName(n), true);
 for (const n of ["Player", "Grubby", "Hassan", "Cassidy", "Michelle", "Dickens", "Hitchcock", "Riddick", "Peacock", "Hellscream",
   "GromHellscream", "Assassin", "BassMaster", "Scunthorpe", "Title", "Horsemen", "Thrall", "Moon", "Sky455", "Saltwater", "Mitsubishi",
-  "Penelope", "Λευτέρης", "Иван", "Player 2", "xX_Arthas_Xx", "A B C", "Cumberland", "Analyst", "Butterfly", "Sussex"])
+  "Penelope", "Λευτέρης", "Иван", "Player 2", "xX_Arthas_Xx", "A B C", "Cumberland", "Analyst", "Butterfly", "Sussex", "HellRider", "GayGuy", "Screwdriver"])
   check(`${n} is fine`, F.isBadName(n), false);
 
 check("a fine name is kept as it is", F.cleanName("Grubby"), "Grubby");
 check("a bad one becomes the SAME one everywhere", F.cleanName("fuckface"), F.cleanName("fuckface"));
 check("…and what it becomes is kept", F.cleanName(F.cleanName("fuckface")), F.cleanName("fuckface"));
 
+// The lists ARE what a name is made of, so a word that should not be in one is taken out there.
+for (const n of ["positivewords", "nouns"])
+  check(`${n}.txt holds only plain words the filter lets through`,
+    list(n).split("\n").filter((w) => w && (!/^[a-z]{2,}$/.test(w) || F.isBadName(w))), []);
 const seen = new Set();
 let wrong = null;
 for (let i = 0; i < 20000; i++) {

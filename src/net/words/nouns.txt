@@ -5,7 +5,6 @@ art
 world
 information
 map
-two
 family
 government
 health
@@ -74,7 +73,6 @@ policy
 series
 thought
 basis
-boyfriend
 direction
 strategy
 technology
@@ -83,7 +81,6 @@ camera
 freedom
 paper
 environment
-child
 instance
 month
 truth
@@ -110,7 +107,6 @@ teacher
 communication
 night
 chemistry
-disease
 disk
 energy
 nation
@@ -166,13 +162,11 @@ appearance
 association
 concept
 customer
-death
 discussion
 housing
 inflation
 insurance
 mood
-woman
 advice
 blood
 effort
@@ -192,7 +186,6 @@ county
 depth
 estate
 foundation
-grandmother
 heart
 perspective
 photo
@@ -200,7 +193,6 @@ recipe
 studio
 topic
 collection
-depression
 imagination
 passion
 percentage
@@ -228,7 +220,6 @@ response
 selection
 storage
 version
-alcohol
 argument
 complaint
 contract
@@ -241,7 +232,6 @@ preparation
 steak
 union
 agreement
-cancer
 currency
 employment
 engineering
@@ -252,7 +242,6 @@ preference
 region
 republic
 tradition
-virus
 actor
 classroom
 delivery
@@ -304,7 +293,6 @@ feedback
 guitar
 homework
 leader
-mom
 outcome
 permission
 presentation
@@ -319,7 +307,6 @@ tennis
 basket
 bonus
 cabinet
-childhood
 church
 clothes
 coffee
@@ -351,7 +338,6 @@ tooth
 town
 vehicle
 volume
-wife
 accident
 airport
 appointment
@@ -367,7 +353,6 @@ error
 explanation
 farmer
 gate
-girl
 hall
 historian
 hospital
@@ -385,7 +370,6 @@ reception
 replacement
 revolution
 river
-son
 speech
 tea
 village
@@ -402,7 +386,6 @@ conclusion
 contribution
 cookie
 courage
-dad
 desk
 drawer
 establishment
@@ -428,7 +411,6 @@ quantity
 reaction
 requirement
 salad
-sister
 supermarket
 tongue
 weakness
@@ -454,9 +436,7 @@ dirt
 ear
 fortune
 friendship
-funeral
 gene
-girlfriend
 hat
 indication
 intention
@@ -488,7 +468,6 @@ film
 water
 money
 example
-while
 business
 study
 game
@@ -533,7 +512,6 @@ care
 group
 risk
 word
-fat
 force
 key
 light
@@ -590,7 +568,6 @@ building
 mouse
 cash
 class
-nothing
 period
 plan
 store
@@ -667,7 +644,6 @@ medium
 share
 balance
 bit
-black
 bottom
 choice
 gift
@@ -725,7 +701,6 @@ wing
 brain
 button
 click
-desire
 foot
 gas
 influence
@@ -776,10 +751,8 @@ pack
 park
 plenty
 quarter
-skin
 sort
 weight
-baby
 background
 carry
 dish
@@ -787,7 +760,6 @@ factor
 fruit
 glass
 joint
-master
 muscle
 red
 strength
@@ -801,7 +773,6 @@ ideal
 kitchen
 land
 log
-mother
 net
 party
 principle
@@ -832,14 +803,12 @@ angle
 blue
 breakfast
 confidence
-daughter
 degree
 doctor
 dot
 dream
 duty
 essay
-father
 fee
 finance
 hour
@@ -868,15 +837,12 @@ crew
 detail
 gold
 interview
-kid
 mark
 match
 mission
 pain
 pleasure
 score
-screw
-sex
 shop
 shower
 suit
@@ -943,7 +909,6 @@ holiday
 horror
 horse
 host
-husband
 loan
 mistake
 mountain
@@ -955,7 +920,6 @@ patient
 pause
 phrase
 proof
-race
 relief
 sand
 sentence
@@ -973,11 +937,8 @@ arm
 aside
 associate
 bet
-blow
 border
 branch
-breast
-brother
 buddy
 bunch
 chip
@@ -998,7 +959,6 @@ landscape
 league
 mail
 mess
-native
 opening
 parent
 pattern
@@ -1020,7 +980,6 @@ bar
 bell
 bike
 blame
-boy
 brick
 chair
 closet
@@ -1067,7 +1026,6 @@ cloud
 concert
 counter
 flower
-grandfather
 harm
 knee
 lawyer
@@ -1110,7 +1068,6 @@ entrance
 fault
 grass
 guy
-hell
 highlight
 incident
 island
@@ -1141,26 +1098,12 @@ toe
 tower
 truck
 witness
-a
-you
-it
-can
-will
-if
-one
-many
-most
-other
 use
 make
 good
 look
 help
-go
 great
-being
-few
-might
 still
 public
 read
@@ -1170,7 +1113,6 @@ give
 human
 local
 general
-she
 specific
 long
 play
@@ -1201,7 +1143,6 @@ second
 call
 move
 pay
-let
 increase
 single
 individual
@@ -1218,7 +1159,6 @@ international
 travel
 cook
 alternative
-following
 special
 working
 whole
@@ -1276,12 +1216,9 @@ cover
 report
 rise
 walk
-white
-beyond
 junior
 pick
 unique
-anything
 classic
 final
 lift
@@ -1297,7 +1234,6 @@ official
 broad
 comfortable
 gain
-maybe
 rich
 save
 stand
@@ -1323,14 +1259,12 @@ spread
 spring
 tough
 wait
-brown
 deep
 display
 flow
 hit
 objective
 shoot
-touch
 cancel
 chemical
 cry
@@ -1350,16 +1284,13 @@ remote
 total
 treat
 vast
-abuse
 beat
 burn
 deposit
 print
 raise
 sleep
-somewhere
 advance
-anywhere
 consist
 dark
 double
@@ -1369,7 +1300,6 @@ fix
 hire
 internal
 join
-kill
 sensitive
 tap
 win
@@ -1389,18 +1319,14 @@ weird
 wonder
 annual
 count
-dead
 doubt
 feed
 forever
 impress
-nobody
 repeat
 round
 sing
 slide
-strip
-whereas
 wish
 combine
 command
@@ -1421,18 +1347,14 @@ brief
 crazy
 escape
 gather
-hate
 prior
 repair
 rough
 sad
 scratch
-sick
 strike
 employ
 external
-hurt
-illegal
 laugh
 lay
 mobile
@@ -1448,7 +1370,6 @@ swim
 train
 upper
 wash
-yellow
 convert
 crash
 dependent
@@ -1477,7 +1398,6 @@ calm
 concentrate
 estimate
 grand
-male
 mine
 prompt
 quiet
@@ -1489,16 +1409,12 @@ shake
 shift
 shine
 steal
-suck
 surround
-anybody
 bear
 brilliant
 dare
 dear
 delay
-drunk
-female
 hurry
 inevitable
 invite

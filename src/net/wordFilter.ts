@@ -26,7 +26,7 @@ const MADE_NAME_MAX = 15;
 /**
  * The entries a name is searched for ANYWHERE, inside a longer run of letters. Only those that
  * do not turn up inside ordinary words (checked against /usr/share/dict, 2026-12-01): "ass" is
- * in "Hassan", "hell" in "Michelle", "cum" in "document", and stay whole words.
+ * in "Hassan", "tit" in "title", "cum" in "document", and stay whole words.
  */
 const NAME_STEMS = [
   "arschloch", "arsehole", "asshole", "bastard", "bitch", "blowjob", "cock", "cocksuck", "cunt", "dick",
@@ -34,18 +34,6 @@ const NAME_STEMS = [
   "nigga", "nigger", "nutsack", "penis", "phuck", "porn", "pussy", "retard", "schlampe", "scrotum",
   "shemale", "shit", "slut", "testicle", "vagina", "wetback", "whore", "wichser",
 ];
-
-/** Words of the two lists no name is made of: fine alone, not in front of (or after) whatever
- *  the dice put beside them ("SexyChild", "LovelyCancer", "SupremeRace"). */
-const NOT_IN_A_NAME = new Set((
-  "sexy seductive kissable ravishing luscious juicy shapely pleasurable drool desire "
-  + "abuse alcohol baby black blow boy breast bra cancer child childhood daughter dead death depression disease "
-  + "drunk fat female funeral girl girlfriend hate hell hurt illegal infection kid kill male master native race "
-  + "sex screw sick skin son strip suck touch virus white wife woman yellow brown mom dad mother father sister "
-  + "brother grandmother grandfather husband boyfriend pregnancy suicide the a you it can will if one two she "
-  + "many most other might being few anything anybody anywhere nobody nothing somewhere maybe whereas beyond "
-  + "while following go let"
-).split(/\s+/));
 
 interface Filter {
   /** A bad word and the character before it (group 1), anywhere in a line. */
@@ -66,21 +54,19 @@ const capital = (w: string): string => w[0].toUpperCase() + w.slice(1);
  *  three up, or from one past a letter the word doubles already: "woop" is not "wop". */
 function pattern(entry: string): string {
   const word = "[\\p{L}\\p{N}]*";
-  // A stray ";" is the list's own typo ("nigger;").
-  const body = entry.replace(/;+$/, "");
-  const core = body.replace(/^\*|\*$/g, "");
+  const core = entry.replace(/^\*|\*$/g, "");
   const out = core.replace(/([a-z])\1*|[\s-]+|[^a-z\s-]/g, (run, letter: string | undefined) => {
     if (letter) return `(?:${letter}{${Math.max(3, run.length + 1)},}|${letter}{${run.length}})`;
     if (/[\s-]/.test(run)) return "[\\s_-]+";
     return run.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   });
-  return (body.startsWith("*") ? word : "") + out + (body.endsWith("*") ? word : "");
+  return (entry.startsWith("*") ? word : "") + out + (entry.endsWith("*") ? word : "");
 }
 
 /** Give the filter its lists (src/net/words/), as the text of the files. */
 export function loadWordLists(lists: { bad: string; allowed: string; positive: string; nouns: string }): void {
   // Longest first, so "mother fucker" is taken whole before "fucker" is.
-  const bad = [...new Set(lines(lists.bad))].filter((l) => /[^*;\s]/.test(l)).sort((a, b) => b.length - a.length);
+  const bad = [...new Set(lines(lists.bad))].sort((a, b) => b.length - a.length);
   filter = {
     // The character before is CAPTURED rather than looked behind at: a look-behind is a syntax
     // error in the older Safari a hosted build may be opened in.
@@ -89,10 +75,6 @@ export function loadWordLists(lists: { bad: string; allowed: string; positive: s
     positive: lines(lists.positive),
     nouns: lines(lists.nouns),
   };
-  // A name made here must be one this filter would let through ("screw" is on both lists).
-  const usable = (w: string): boolean => /^[a-z]{2,}$/.test(w) && !NOT_IN_A_NAME.has(w) && !isBadName(capital(w));
-  filter.positive = [...new Set(filter.positive.filter(usable))];
-  filter.nouns = [...new Set(filter.nouns.filter(usable))];
 }
 
 /** The line as it is said: every bad word in it replaced, and nothing else touched. */
@@ -140,7 +122,7 @@ export function makeName(random: () => number): string {
     const a = pick(f.positive);
     const b = pick(f.nouns);
     const name = a + b;
-    // Judged again as a whole: two good words can meet in a bad one.
+    // Judged as a whole: two good words can meet in a bad one.
     if (a !== b && name.length <= MADE_NAME_MAX && !isBadName(name)) return name;
   }
   return "Player";
