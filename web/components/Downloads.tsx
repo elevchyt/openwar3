@@ -1,7 +1,7 @@
 import { GlueButton } from "@openwar3/ui/react";
 import { OsFirst } from "./OsFirst";
 import { AppleIcon, LinuxIcon, WindowsIcon } from "./Icons";
-import { PLATFORMS, RELEASES_URL, formatBytes, type LatestRelease, type Platform } from "@/lib/github";
+import { PLATFORMS, RELEASES_URL, VARIANTS, formatBytes, type LatestRelease, type Platform } from "@/lib/github";
 
 const ICONS: Record<Platform, React.ReactNode> = {
   linux: <LinuxIcon />,
@@ -59,11 +59,30 @@ function DownloadButton({ platform: p, release }: { platform: (typeof PLATFORMS)
       />
     );
   }
+  // Every build of the platform, under the button's chevron: the button's own file first, then the
+  // others the release carries — all of them while GitHub is unreachable (their redirects retry
+  // it, as the button's does). A platform with no others gets no chevron.
+  const others = VARIANTS.filter((v) => v.platform === p.id && (!release || release.variants[v.id])).map((v) => {
+    const a = release?.variants[v.id];
+    return { href: `/download/${v.id}`, label: v.label, sub: a ? `${v.format} · ${formatBytes(a.size)}` : v.format };
+  });
+  const menu = others.length
+    ? [
+        {
+          href: `/download/${p.id}`,
+          label: p.build ? `${p.label} ${p.build}` : p.label,
+          sub: asset ? `${p.format} · ${formatBytes(asset.size)}` : p.format,
+        },
+        ...others,
+      ]
+    : [];
   return (
     <GlueButton
       size="lg"
       bordered
       href={`/download/${p.id}`}
+      menu={menu}
+      menuLabel={`All ${p.label} builds`}
       hotkey={p.label[0]}
       icon={ICONS[p.id]}
       label={p.label}
@@ -81,7 +100,7 @@ function DownloadButton({ platform: p, release }: { platform: (typeof PLATFORMS)
             ) : p.id === "linux" ? (
               <>
                 <br />
-                64-bit. A 32-bit (i386) build is on the releases page.
+                64-bit.
               </>
             ) : null}
           </>

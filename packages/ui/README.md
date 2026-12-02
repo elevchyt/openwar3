@@ -11,6 +11,10 @@ scratch. One stylesheet, two thin bindings over the same markup:
 | `@openwar3/ui/dom`         | `createGlueButton`, `createPanel`, `createProgressBar`, `bindHotkeys` | the game (`src/ui/gate.ts`)  |
 | `@openwar3/ui/react`       | `<GlueButton>`, `<Panel>`, `<ProgressBar>`, `<Hotkeys>`, `<HotkeyLabel>` | the landing page (`web/`)  |
 
+Icons are [lucide](https://lucide.dev) (`lucide-react`, a peer dependency of the React binding,
+like `react`): a glue button with a `menu` drops it from a lucide `ChevronDown` that turns into a
+`ChevronUp` while open. Only brand marks, which lucide does not draw, are hand-made (`web/components/Icons.tsx`).
+
 The package ships TypeScript source, not a build: Vite (the game) and Next.js (`transpilePackages`,
 the landing page) compile it where it is used.
 

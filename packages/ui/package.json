@@ -16,10 +16,14 @@
     "frames": "node scripts/frames.mjs"
   },
   "peerDependencies": {
-    "react": ">=19"
+    "react": ">=19",
+    "lucide-react": ">=1"
   },
   "peerDependenciesMeta": {
     "react": {
+      "optional": true
+    },
+    "lucide-react": {
       "optional": true
     }
   }

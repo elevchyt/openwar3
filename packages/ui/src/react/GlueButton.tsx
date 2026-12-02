@@ -1,5 +1,17 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { HotkeyLabel } from "./HotkeyLabel";
+
+/** One row of a glue button's drop-down (see `menu`). */
+export interface GlueMenuItem {
+  href: string;
+  label: string;
+  /** A second, smaller line under the row's caption. */
+  sub?: ReactNode;
+  external?: boolean;
+}
 
 interface Props {
   href?: string;
@@ -16,10 +28,42 @@ interface Props {
   tooltip?: { title: string; body: ReactNode };
   icon?: ReactNode;
   external?: boolean;
+  /** Alternatives to the button's own link. Puts a small chevron in the button's right end (down
+   *  while closed, up while open) that drops this list under the button. */
+  menu?: ReadonlyArray<GlueMenuItem>;
+  /** The chevron's accessible name. */
+  menuLabel?: string;
 }
 
-export function GlueButton({ href, label, hotkey, bordered, size = "md", disabled, sub, tooltip, icon, external }: Props) {
-  const cls = ["ow3-glue-btn", `ow3-glue-btn--${size}`, bordered && "ow3-glue-btn--bordered", disabled && "is-disabled"].filter(Boolean).join(" ");
+export function GlueButton({ href, label, hotkey, bordered, size = "md", disabled, sub, tooltip, icon, external, menu, menuLabel }: Props) {
+  const hasMenu = !disabled && !!menu && menu.length > 0;
+  const cls = ["ow3-glue-btn", `ow3-glue-btn--${size}`, bordered && "ow3-glue-btn--bordered", hasMenu && "ow3-glue-btn--has-menu", disabled && "is-disabled"]
+    .filter(Boolean)
+    .join(" ");
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+
+  // A drop-down closes the way a glue pulldown does: a click anywhere else, or Escape.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      toggleRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   const inner = (
     <>
       <span className="ow3-glue-btn__glow" aria-hidden />
@@ -40,8 +84,9 @@ export function GlueButton({ href, label, hotkey, bordered, size = "md", disable
       <span className="ow3-tooltip__body">{tooltip.body}</span>
     </span>
   );
+  const wrapCls = ["ow3-glue-btn-wrap", hasMenu && "ow3-glue-btn-wrap--split", open && "is-open"].filter(Boolean).join(" ");
   return (
-    <span className="ow3-glue-btn-wrap">
+    <span className={wrapCls} ref={wrapRef}>
       {disabled || !href ? (
         <button type="button" className={cls} aria-disabled={disabled || undefined} tabIndex={0}>
           {inner}
@@ -56,7 +101,38 @@ export function GlueButton({ href, label, hotkey, bordered, size = "md", disable
           {inner}
         </a>
       )}
+      {hasMenu && (
+        <button
+          type="button"
+          ref={toggleRef}
+          className="ow3-glue-btn__menu-toggle"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={menuId}
+          aria-label={menuLabel ?? `More ${label} downloads`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+        </button>
+      )}
       {tip}
+      {hasMenu && (
+        <span className="ow3-menu" role="menu" id={menuId} hidden={!open}>
+          {menu.map((m) => (
+            <a
+              key={m.href}
+              role="menuitem"
+              className="ow3-menu__item"
+              href={m.href}
+              onClick={() => setOpen(false)}
+              {...(m.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+            >
+              <span className="ow3-menu__label">{m.label}</span>
+              {m.sub && <span className="ow3-menu__sub">{m.sub}</span>}
+            </a>
+          ))}
+        </span>
+      )}
     </span>
   );
 }

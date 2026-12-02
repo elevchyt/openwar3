@@ -14,8 +14,10 @@ export const REVALIDATE = 300;
 
 export type Platform = "linux" | "windows" | "macos";
 
-export const PLATFORMS: ReadonlyArray<{ id: Platform; label: string; format: string; ships: boolean }> = [
-  { id: "linux", label: "Linux", format: "AppImage", ships: true },
+/** `build` names the default build where a platform has others (VARIANTS): it heads the list under
+ *  the button's chevron, as the same file the button itself downloads. */
+export const PLATFORMS: ReadonlyArray<{ id: Platform; label: string; format: string; ships: boolean; build?: string }> = [
+  { id: "linux", label: "Linux", format: "AppImage", ships: true, build: "64-bit (x86-64)" },
   // ONE installer for 32- and 64-bit Windows: electron-builder packs both builds and the
   // installer picks the one the machine runs (root package.json `build.win`).
   { id: "windows", label: "Windows", format: "Installer", ships: true },
@@ -30,11 +32,20 @@ const MATCHERS: Record<Platform, (name: string) => boolean> = {
   // and GitHub lists assets by name, where `-` sorts before `.` — so a bare `.AppImage$` handed
   // every 64-bit player the 32-bit Electron 18 build. A browser cannot say reliably whether the
   // OS under it is 32- or 64-bit, and no Linux Mint since 20 is 32-bit, so the default is the x64
-  // build and the i386 one stays on the releases page for whoever needs it.
+  // build and the i386 one is offered under the button's chevron (VARIANTS).
   linux: (n) => /\.AppImage$/i.test(n) && !/-(i386|ia32|x86|armv7l|arm64|aarch64)\.AppImage$/i.test(n),
   windows: (n) => /\.exe$/i.test(n),
   macos: (n) => /\.dmg$/i.test(n),
 };
+
+/** Builds a platform ships BESIDE its default one, listed under that platform's button. Each has
+ *  its own stable redirect, `/download/<id>`, as the platforms do. */
+export const VARIANTS = [
+  // electron-builder's `--ia32` Linux build (docs/linux.md: Electron 18.3.15, the last linux-ia32).
+  { id: "linux-i386", platform: "linux", label: "Linux 32-bit (i386)", format: "AppImage", match: (n: string) => /-i386\.AppImage$/i.test(n) },
+] as const satisfies ReadonlyArray<{ id: string; platform: Platform; label: string; format: string; match: (n: string) => boolean }>;
+
+export type Variant = (typeof VARIANTS)[number]["id"];
 
 export interface ReleaseAsset {
   name: string;
@@ -47,6 +58,7 @@ export interface LatestRelease {
   url: string;
   publishedAt: string;
   assets: Partial<Record<Platform, ReleaseAsset>>;
+  variants: Partial<Record<Variant, ReleaseAsset>>;
 }
 
 function headers(): HeadersInit {
@@ -88,7 +100,12 @@ export async function latestRelease(): Promise<LatestRelease | null> {
     const a = r.assets.find((x) => MATCHERS[p.id](x.name));
     if (a) assets[p.id] = { name: a.name, size: a.size, url: a.browser_download_url };
   }
-  return { tag: r.tag_name, url: r.html_url, publishedAt: r.published_at, assets };
+  const variants: LatestRelease["variants"] = {};
+  for (const v of VARIANTS) {
+    const a = r.assets.find((x) => v.match(x.name));
+    if (a) variants[v.id] = { name: a.name, size: a.size, url: a.browser_download_url };
+  }
+  return { tag: r.tag_name, url: r.html_url, publishedAt: r.published_at, assets, variants };
 }
 
 export async function stargazers(): Promise<number | null> {
@@ -121,6 +138,10 @@ export async function homeData(): Promise<{ release: LatestRelease | null; stars
 
 export function isPlatform(s: string): s is Platform {
   return PLATFORMS.some((p) => p.id === s);
+}
+
+export function isVariant(s: string): s is Variant {
+  return VARIANTS.some((v) => v.id === s);
 }
 
 export function formatBytes(n: number): string {

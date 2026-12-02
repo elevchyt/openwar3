@@ -1,4 +1,21 @@
 // Small single-colour glyphs; they take the caption's colour (currentColor).
+//
+// Every UI glyph is lucide's (lucide-react). Only the BRAND marks below are drawn here, because
+// lucide draws none (its `Apple` is the fruit).
+
+import { Maximize, Minimize, Pause, Play, RotateCcw, Star, Volume2, VolumeX } from "lucide-react";
+
+// 1em square like the brand marks, so a lucide glyph drops into the same slots. Star and Play were
+// solid glyphs, and stay solid.
+const lucide = { size: "1em", "aria-hidden": true } as const;
+export const StarIcon = () => <Star {...lucide} fill="currentColor" />;
+export const PlayIcon = () => <Play {...lucide} fill="currentColor" />;
+export const PauseIcon = () => <Pause {...lucide} fill="currentColor" />;
+export const ReplayIcon = () => <RotateCcw {...lucide} />;
+export const SpeakerIcon = () => <Volume2 {...lucide} />;
+export const MutedIcon = () => <VolumeX {...lucide} />;
+export const FullscreenIcon = () => <Maximize {...lucide} />;
+export const FullscreenExitIcon = () => <Minimize {...lucide} />;
 
 export function LinuxIcon() {
   return (
@@ -24,26 +41,10 @@ export function AppleIcon() {
   );
 }
 
-export function StarIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden fill="currentColor">
-      <path d="m12 2.5 2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8L12 2.5Z" />
-    </svg>
-  );
-}
-
 export function GitHubIcon() {
   return (
     <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden fill="currentColor">
       <path d="M12 2C6.5 2 2 6.6 2 12.2c0 4.5 2.9 8.3 6.8 9.7.5.1.7-.2.7-.5v-1.9c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.6 2.4 1.1 2.9.9.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.5 9.5 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .6 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10.1 10.1 0 0 0 22 12.2C22 6.6 17.5 2 12 2Z" />
-    </svg>
-  );
-}
-
-export function PlayIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden fill="currentColor">
-      <path d="M8 5.5v13l10.5-6.5L8 5.5Z" />
     </svg>
   );
 }
@@ -69,22 +70,3 @@ export function DiscordIcon() {
     </svg>
   );
 }
-
-function Glyph({ d }: { d: string }) {
-  return (
-    <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden fill="currentColor">
-      <path d={d} />
-    </svg>
-  );
-}
-
-export const PauseIcon = () => <Glyph d="M6.5 5h4v14h-4V5Zm7 0h4v14h-4V5Z" />;
-export const ReplayIcon = () => <Glyph d="M12 5V1.5L6.5 6 12 10.500V7.200a5.400 5.400 0 1 1-5.400 5.400H4.400A7.600 7.600 0 1 0 12 5Z" />;
-export const SpeakerIcon = () => (
-  <Glyph d="M3 9v6h4l5.500 5V4L7 9H3Zm12-1.200v8.400a4.800 4.800 0 0 0 0-8.400Zm0-4.600v2.200a7 7 0 0 1 0 13.200v2.200a9.200 9.200 0 0 0 0-17.600Z" />
-);
-export const MutedIcon = () => (
-  <Glyph d="M3 9v6h4l5.500 5V4L7 9H3Zm18.500.900-1.400-1.400-2.300 2.300-2.300-2.300-1.400 1.400 2.300 2.300-2.300 2.300 1.400 1.400 2.300-2.300 2.300 2.300 1.400-1.400-2.300-2.300 2.300-2.300Z" />
-);
-export const FullscreenIcon = () => <Glyph d="M4 4h6v2.400H6.400V10H4V4Zm10 0h6v6h-2.400V6.400H14V4ZM4 14h2.400v3.600H10V20H4v-6Zm13.600 0H20v6h-6v-2.400h3.600V14Z" />;
-export const FullscreenExitIcon = () => <Glyph d="M7.600 4H10v6H4V7.600h3.600V4ZM14 4h2.400v3.600H20V10h-6V4ZM4 14h6v6H7.600v-3.600H4V14Zm10 0h6v2.400h-3.600V20H14v-6Z" />;
