@@ -1037,7 +1037,7 @@ body:not(.hud-tooltip-skinned) .dev-drawer { outline: 1px solid rgba(200, 160, 5
   flex: 1;
   padding: 5px 0;
   font-size: 14px;
-  border-radius: 3px;
+  border-radius: 3px 3px 0 0; /* square at the bottom, where the active tab's gold rule runs */
   text-align: center;
 }
 .dev-tab.on { background: rgba(255, 204, 0, 0.14); color: #ffcc00; box-shadow: inset 0 -2px #ffcc00; }

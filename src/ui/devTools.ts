@@ -21,7 +21,7 @@ type Kind = SpawnEntry["kind"];
 
 const KINDS: ReadonlyArray<[Kind, string]> = [["hero", "Heroes"], ["unit", "Units"], ["building", "Buildings"], ["item", "Items"]];
 const RACE_LABEL: Record<string, string> = {
-  human: "Human", orc: "Orc", undead: "Undead", nightelf: "Night Elf", naga: "Naga", creeps: "Creeps",
+  human: "Human", orc: "Orc", undead: "Undead", nightelf: "Night Elf", naga: "Naga", creeps: "Neutral",
   demon: "Demon", critters: "Critters", commoner: "Commoner", other: "Other",
 };
 const RACE_ORDER = Object.keys(RACE_LABEL);
@@ -58,7 +58,9 @@ export class DevToolsDrawer {
   private readonly picked = new Map<Kind, string>();
   private owner = 0;
   private level = 10;
-  private learnAll = true;
+  // Off by default: a spawned hero arrives at the chosen level with every skill point UNSPENT,
+  // to be learned on the card — the developer's call. The chip still maxes them on request.
+  private learnAll = false;
   private count = 1;
   private placing = false;
 
