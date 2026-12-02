@@ -44,6 +44,12 @@ it.
 - **The hold has a Targets Allowed** (`issueGarrison`). `Sch3`/`Sch5` are
   `ground,friend,vuln,invu,nonsapper`, read through `targsKindError` like a spell's, so a Goblin
   Sapper (UnitBalance `type` "Sapper") is refused at the door — issue #362.
+- **Land units only** (`SimWorld.mayRide`). The Load row's own words are "Loads a targeted
+  friendly **land** unit", and the hold's `ground` flag does not say it: a SHIP is targeted as
+  ground (Archers shoot Frigates), so the flag list alone let a Night Elf Frigate sail into a
+  transport ship. A passenger is not a building, not a flier and not `waterborne` (movetype
+  `float`); an amphibious Naga still rides. The right-click board, the right-click load and
+  the Load button all ask the same question.
 - **Seats, not heads** (`garrisonLoad`, `holdRoom`). A full hold refuses at the door; the card
   greys Load on `holdRoom <= 0` and the right-click sends only as many as fit. The Entangled
   Gold Mine HIDES its two instead (seen in the real 1.30.4 client under Wine): an empty mine

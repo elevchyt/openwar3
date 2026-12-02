@@ -292,5 +292,27 @@ function fighter(over = {}) {
   for (const id of [20, 21, 23]) world.units.delete(id);
 }
 
+// --- an ORDERED attack on one of our OWN invisible units is carried out -------------------
+//
+// "It vanished mid-fight: lose it" (tickAttack) is about vanishing from the ATTACKER's side.
+// A Night Elf Archer standing idle at night is Shadowmelded, and "attack my own Archer" was
+// dropped the tick it was given whenever the target happened to be melded (The Broken Isles).
+{
+  const W = { enabled: true, targets: [], range: 500, rangeBuffer: 250, cooldown: 1.5, damagePoint: 0.3, damage: 15, dice: 1, sides: 1, ranged: true, weaponType: "missile" };
+  const archer = fighter({ id: 30, team: 0, x: 0, orderQueue: [], order: "idle", targetId: null, swingLeft: -1, arrowShot: null, inCombat: false, moving: false, weapons: [W], weapon: W });
+  const melded = fighter({ id: 31, team: 0, x: 200, order: "idle", targetId: null, swingLeft: -1, arrowShot: null, inCombat: false, moving: false, cloaked: true, invisible: true });
+  check("a forced attack on our own melded unit is accepted", world.issueAttack(archer.id, melded.id, true, true), true);
+  world.tickAttack(archer, 1 / 60);
+  check("…and is still held after a tick", [archer.order, archer.targetId], ["attack", 31]);
+  // …while an ENEMY that turns invisible with nobody of ours detecting it is still lost.
+  const foe = fighter({ id: 32, owner: 1, team: 1, x: 200, order: "idle", targetId: null, swingLeft: -1, arrowShot: null, inCombat: false, moving: false });
+  check("an attack on a visible enemy is accepted", world.issueAttack(archer.id, foe.id, false, true), true);
+  foe.cloaked = true;
+  foe.invisible = true;
+  world.tickAttack(archer, 1 / 60);
+  check("…and dropped when it vanishes undetected", archer.targetId === 32 && archer.order === "attack", false);
+  for (const id of [30, 31, 32]) world.units.delete(id);
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);
 process.exit(failed ? 1 : 0);

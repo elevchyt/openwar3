@@ -7173,7 +7173,7 @@ export class SimWorld {
     const b = this.units.get(hostId);
     if (!p || this.castLocked(p) || !b || b.garrisonCap === 0) return false;
     const workersOnly = this.holdTakesWorkersOnly(b.typeId);
-    if (workersOnly ? !p.worker : p.building || p.flying) return false;
+    if (workersOnly ? !p.worker : !this.mayRide(p)) return false;
     if (p.id === b.id || p.garrisonCap > 0) return false; // a hold does not board a hold
     if (this.hostile(p, b)) return false; // only your own / allied holds
     // A TRANSPORT's hold has a Targets Allowed of its own: `Sch3`/`Sch5` are
@@ -7190,6 +7190,18 @@ export class SimWorld {
     const ok = this.boardHost(p, b);
     if (ok && meet && !p.inBurrow && this.isTransport(b) && b.order === "idle" && !this.castLocked(b)) this.approachPassenger(b, p);
     return ok;
+  }
+
+  /**
+   * Could this unit ride in a transport at all? A LAND body only: not a building, not a flier
+   * and not a SHIP. The Load row says it in as many words — `Aloa`/`Slo3` "Loads a targeted
+   * friendly land unit." — and the hold's `ground` Targets Allowed does not, because a ship is
+   * targeted as ground like a Footman is (a Frigate is shot by Archers), so the flag list let
+   * a Night Elf Frigate sail into a transport ship's hold. `waterborne` is the type's
+   * movetype `float`; an AMPHIBIOUS body (a Naga, `amph`) walks ashore and still rides.
+   */
+  mayRide(p: SimUnit): boolean {
+    return !p.building && !p.flying && !p.waterborne;
   }
 
   /** The passenger's half of issueGarrison — the order itself, once every refusal is past. */
@@ -11100,6 +11112,7 @@ export class SimWorld {
     // (pushOutOfFootprint), never the building.
     if (u.building && !u.uprooted) snap = false;
     const n = u.footprint;
+    const domain = pathDomain(u); // a ship settles on WATER (and a ground body's blockFree is ground)
     let sx = u.x;
     let sy = u.y;
     if (snap) {
@@ -11111,9 +11124,9 @@ export class SimWorld {
         // nearest free tile (a snap around allies, terrain-only line so never through a
         // wall) so blocked/waiting attackers queue instead of stacking (issue #24).
         let [ccx0, ccy0] = this.grid.footprintOrigin(u.x, u.y, n);
-        if (!this.blockFree(ccx0, ccy0, n)) {
+        if (!this.blockFree(ccx0, ccy0, n, domain)) {
           const [ssx, ssy] = this.grid.snapForFootprint(u.x, u.y, n);
-          const free = this.nearestFreeBlock(ssx, ssy, n, 6, false) ?? this.wayOutOfWall(u);
+          const free = this.nearestFreeBlock(ssx, ssy, n, 6, false, undefined, domain) ?? this.wayOutOfWall(u);
           if (free) {
             u.x = free[0];
             u.y = free[1];
@@ -11131,12 +11144,12 @@ export class SimWorld {
       // stacking — a one-shot snap, deterministic (first-settled keeps the tile).
       [sx, sy] = this.grid.snapForFootprint(u.x, u.y, n);
       let [cx0, cy0] = this.grid.footprintOrigin(sx, sy, n);
-      if (!this.blockFree(cx0, cy0, n)) {
+      if (!this.blockFree(cx0, cy0, n, domain)) {
         // Nearest free tile a straight walk away; then one AROUND the bodies in the way (a
         // terrain-only line, the combat branch's own de-conflict — a crowd that has no free
         // tile walkable through it is still a crowd, and stacking in it is the one thing a
         // body may not do); then, for a body that is standing INSIDE a wall, the way out.
-        const free = this.nearestFreeBlock(sx, sy, n) ?? this.nearestFreeBlock(sx, sy, n, 6, false) ?? this.wayOutOfWall(u);
+        const free = this.nearestFreeBlock(sx, sy, n, 6, true, undefined, domain) ?? this.nearestFreeBlock(sx, sy, n, 6, false, undefined, domain) ?? this.wayOutOfWall(u);
         if (free) {
           [sx, sy] = free;
           [cx0, cy0] = this.grid.footprintOrigin(sx, sy, n);
@@ -11203,7 +11216,7 @@ export class SimWorld {
     const n = u.footprint;
     this.unsettle(u);
     const [sx, sy] = this.grid.snapForFootprint(u.x, u.y, n);
-    const spot = this.inWall(u) ? this.wayOutOfWall(u) : this.nearestFreeBlock(sx, sy, n, 6, false) ?? this.nearestFitFor(u);
+    const spot = this.inWall(u) ? this.wayOutOfWall(u) : this.nearestFreeBlock(sx, sy, n, 6, false, undefined, pathDomain(u)) ?? this.nearestFitFor(u);
     if (spot) {
       u.x = u.prevX = spot[0];
       u.y = u.prevY = spot[1];
@@ -11258,10 +11271,10 @@ export class SimWorld {
    *  by nobody — i.e. a unit can settle there without overlapping another's tile. Callers
    *  release their OWN claim first (settle/settleSpread do), so a walking unit stopping
    *  where it stands still reads its own block as free. */
-  private blockFree(cx0: number, cy0: number, n: number): boolean {
+  private blockFree(cx0: number, cy0: number, n: number, domain: PathDomain = "ground"): boolean {
     for (let y = cy0; y < cy0 + n; y++)
       for (let x = cx0; x < cx0 + n; x++)
-        if (!this.grid.walkable(x, y) || this.grid.isOccupied(x, y)) return false;
+        if (!this.grid.walkable(x, y, domain) || this.grid.isOccupied(x, y)) return false;
     return true;
   }
 
@@ -11271,7 +11284,7 @@ export class SimWorld {
    *  block that gets reserved (no even-footprint off-by-one). Bounded; null if the
    *  whole neighbourhood is packed (caller then settles in place — a rare overlap beats
    *  a teleport across the map). */
-  private nearestFreeBlock(sx: number, sy: number, n: number, maxR = 6, unitsBlockLine = true, accept?: (wx: number, wy: number) => boolean): [number, number] | null {
+  private nearestFreeBlock(sx: number, sy: number, n: number, maxR = 6, unitsBlockLine = true, accept?: (wx: number, wy: number) => boolean, domain: PathDomain = "ground"): [number, number] | null {
     // The unit's own footprint — exempt from the reachability block-check so it can leave
     // the tile it's overlapping. footprintOrigin, NOT worldToCell − half: for an EVEN
     // footprint the two disagree by a cell half the time, and the exemption then covers the
@@ -11284,7 +11297,7 @@ export class SimWorld {
           const wx = sx + dx * PATHING_CELL;
           const wy = sy + dy * PATHING_CELL;
           const [cx0, cy0] = this.grid.footprintOrigin(wx, wy, n);
-          if (!this.blockFree(cx0, cy0, n)) continue;
+          if (!this.blockFree(cx0, cy0, n, domain)) continue;
           if (accept && !accept(wx, wy)) continue;
           // Must be REACHABLE in a straight shot — the line to it crosses no wall (and,
           // when unitsBlockLine, no other unit's tile). This stops a unit at a choke from
@@ -11292,7 +11305,7 @@ export class SimWorld {
           // among themselves pass unitsBlockLine=false + a small radius: repositioning a
           // tile or two AROUND an ally is fine (it's a snap, not a walk), only terrain must
           // not be crossed — otherwise a packed crowd finds no free tile and stacks.
-          if (this.clearLineTo(sx, sy, wx, wy, oX0, oY0, n, unitsBlockLine)) return [wx, wy];
+          if (this.clearLineTo(sx, sy, wx, wy, oX0, oY0, n, unitsBlockLine, domain)) return [wx, wy];
         }
       }
     }
@@ -11303,13 +11316,13 @@ export class SimWorld {
    *  unreserved cells (cells inside the mover's own start footprint are exempt, so it
    *  can step off the tile it's overlapping). A cheap reachability proxy for the short
    *  relocation hops settle() makes — no full A*. */
-  private clearLineTo(sx: number, sy: number, wx: number, wy: number, oX0: number, oY0: number, n: number, unitsBlock = true): boolean {
+  private clearLineTo(sx: number, sy: number, wx: number, wy: number, oX0: number, oY0: number, n: number, unitsBlock = true, domain: PathDomain = "ground"): boolean {
     const dist = Math.hypot(wx - sx, wy - sy);
     const steps = Math.max(1, Math.ceil(dist / (PATHING_CELL * 0.5)));
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const [cx, cy] = this.grid.worldToCell(sx + (wx - sx) * t, sy + (wy - sy) * t);
-      if (!this.grid.walkable(cx, cy)) return false;
+      if (!this.grid.walkable(cx, cy, domain)) return false;
       if (!unitsBlock) continue; // terrain-only line (for a snap-around-allies de-conflict)
       const own = cx >= oX0 && cx < oX0 + n && cy >= oY0 && cy < oY0 + n;
       if (!own && this.grid.isOccupied(cx, cy)) return false;
@@ -11345,7 +11358,8 @@ export class SimWorld {
     let sx = u.x;
     let sy = u.y;
     let [cx0, cy0] = this.grid.footprintOrigin(sx, sy, n);
-    if (!this.blockFree(cx0, cy0, n)) {
+    const domain = pathDomain(u);
+    if (!this.blockFree(cx0, cy0, n, domain)) {
       // Our tile is taken — relocate to the nearest free tile still comfortably inside
       // the strike band (range + ATTACK_LEASH, the band engage() plants and swings from;
       // cap a margin below so we stay inCombat and don't re-chase). This branch DOES move
@@ -11360,7 +11374,7 @@ export class SimWorld {
         // ring, exactly as WC3 does when more units than fit pile onto one target. Terrain-
         // only line + small radius: a snap around allies, never through a wall.
         const [ssx, ssy] = this.grid.snapForFootprint(sx, sy, n);
-        free = this.nearestFreeBlock(ssx, ssy, n, 6, false);
+        free = this.nearestFreeBlock(ssx, ssy, n, 6, false, undefined, domain);
       }
       if (free) {
         sx = free[0];
@@ -11385,6 +11399,7 @@ export class SimWorld {
   private nearestFreeBlockInRange(u: SimUnit, t: SimUnit, n: number, maxGap: number): [number, number] | null {
     const [sx, sy] = this.grid.snapForFootprint(u.x, u.y, n);
     const [oX0, oY0] = this.grid.footprintOrigin(sx, sy, n); // our own cells — see nearestFreeBlock
+    const domain = pathDomain(u);
     for (let r = 1; r <= 6; r++) {
       let best: [number, number] | null = null;
       let bestGap = Infinity;
@@ -11394,10 +11409,10 @@ export class SimWorld {
           const wx = sx + dx * PATHING_CELL;
           const wy = sy + dy * PATHING_CELL;
           const [cx0, cy0] = this.grid.footprintOrigin(wx, wy, n);
-          if (!this.blockFree(cx0, cy0, n)) continue;
+          if (!this.blockFree(cx0, cy0, n, domain)) continue;
           const gap = Math.hypot(wx - t.x, wy - t.y) - u.radius - t.radius;
           if (gap > maxGap) continue;
-          if (!this.clearLineTo(sx, sy, wx, wy, oX0, oY0, n)) continue;
+          if (!this.clearLineTo(sx, sy, wx, wy, oX0, oY0, n, true, domain)) continue;
           if (gap < bestGap) {
             bestGap = gap;
             best = [wx, wy];
@@ -11460,14 +11475,22 @@ export class SimWorld {
   }
 
   /** May `u` take the n×n block at (cx0,cy0)? Every cell must be walkable for its domain
-   *  and held by nobody else — cells inside the block it already holds are its own. */
+   *  and held by nobody else — cells inside the block it already holds are its own.
+   *
+   *  "Its own" covers the TERRAIN test as well as the bodies: a cell the unit is already
+   *  standing on is no new wall, however it reads. That is what lets a body that is partly
+   *  INSIDE a wall step out of it — a step may keep the bad cells it has, never take a new
+   *  one, so it can only ever get less wedged. The case that found it is a ship: a transport
+   *  ship's 4×4 block, moored against the shore on The Broken Isles, had two of its cells on
+   *  the beach, and EVERY block one cell away still held one of those two, so every step was
+   *  refused and a move order only turned the boat on the spot. */
   private blockClaimable(u: SimUnit, cx0: number, cy0: number): boolean {
     const n = u.footprint;
     const domain = pathDomain(u);
     for (let y = cy0; y < cy0 + n; y++) {
       for (let x = cx0; x < cx0 + n; x++) {
-        if (!this.grid.walkable(x, y, domain)) return false;
         if (u.hasClaim && x >= u.claimX && x < u.claimX + n && y >= u.claimY && y < u.claimY + n) continue;
+        if (!this.grid.walkable(x, y, domain)) return false;
         if (this.grid.isOccupied(x, y)) return false;
       }
     }
@@ -12842,7 +12865,7 @@ export class SimWorld {
         // Skip a slot our own footprint can't actually stand on (blocked terrain, a
         // building, or a cell reserved by a settled unit) — only offer slots we FIT.
         const [cx, cy] = this.grid.footprintAnchor(sx, sy, u.footprint);
-        if (u.footprint > 0 && !this.grid.footprintFits(cx, cy, u.footprint)) continue;
+        if (u.footprint > 0 && !this.grid.footprintFits(cx, cy, u.footprint, pathDomain(u))) continue;
         const d = Math.hypot(sx - u.x, sy - u.y);
         if (d < fallbackD) { fallbackD = d; fallback = [ox, oy]; }
         // A slot can FIT yet be unreachable — walled off by the ring of attackers around
@@ -12850,7 +12873,7 @@ export class SimWorld {
         // "picks a spot it can't reach for its size"). Require a clear straight approach —
         // no wall, no other unit's tile between us and the slot — so we head for a slot we
         // can actually stand in, letting the surround fill from the outside in.
-        if (u.footprint > 0 && !this.clearLineTo(u.x, u.y, sx, sy, oX0, oY0, u.footprint)) continue;
+        if (u.footprint > 0 && !this.clearLineTo(u.x, u.y, sx, sy, oX0, oY0, u.footprint, true, pathDomain(u))) continue;
         if (d < bestD) { bestD = d; best = [ox, oy]; }
       }
       if (best) break; // fill this ring (with a reachable slot) before stepping out
@@ -24068,7 +24091,14 @@ export class SimWorld {
     // wouldn't shake anyone: they'd keep swinging at a hero they can no longer see. The
     // re-acquire it falls into can't pick the same unit back up (canSee refuses it), so the
     // attacker rolls onto another enemy or stands down.
-    if (t.invisible) {
+    //
+    // "Vanished" is vanished FROM THIS SIDE, which is canSee's own test: an invisible unit is
+    // still in plain view to its own team and to a side with true sight over it. Reading the
+    // flag bare dropped every forced attack on one of your OWN units the moment it was
+    // invisible — a Night Elf Archer standing idle at night is Shadowmelded, so "attack my own
+    // Archer" was refused at random on The Broken Isles (it held by day and failed by night) —
+    // and let a Wind Walker shake an army whose Shade had it in view the whole time.
+    if (t.invisible && t.team !== u.team && !this.teamDetects(u.team, t.x, t.y, t)) {
       this.reacquireOrStop(u);
       return;
     }
@@ -33972,25 +34002,41 @@ export class SimWorld {
   ): ((cx: number, cy: number) => boolean) | undefined {
     const n = self.footprint;
     if (n <= 0) return undefined;
-    // A ghosting worker walks THROUGH the crowd (noCollision), so nobody's body is in its
-    // way and routing it around one is the same collision it is exempt from — only taken by
-    // the pathfinder instead of by the separation pass. Terrain and building stamps still
-    // stop it, exactly as they stop a WC3 miner. (repathPoll already declines to reroute it
-    // for the same reason; without this the FIRST route was drawn around the queue anyway.)
-    if (ghosting(self)) return (cx, cy) => !this.grid.footprintClear(cx, cy, n, pathDomain(self));
     const [sx, sy] = start;
     const half = n >> 1;
     const ownX0 = sx - half; // the unit's own footprint (reservation-exempt) origin
     const ownY0 = sy - half;
     const domain = pathDomain(self);
+    // TERRAIN first, and in one read. `walkable` is the dearer of the two tests (bounds,
+    // the wpm flag, then both stamp layers) and it is the one that rejects — so asking it
+    // n² times per cell, for a cell A* revisits from up to eight neighbours, was the bulk
+    // of the search. `footprintClear` is the same answer off the clearance map the region
+    // labels are already built on (PathingGrid.footprintClear), and it is exact: the map
+    // is rebuilt with them whenever a stamp changes, and bodies were never in it.
+    //
+    // …with one exemption, the search's half of blockClaimable's: a block that OVERLAPS the
+    // unit's own may keep the wall cells the unit is already standing in, and only those. A
+    // body partly inside a wall — a transport ship moored with two cells of its hull on the
+    // beach — otherwise finds every neighbouring block still holding one of them, so the
+    // search has no first step, the order is refused, and the boat just turns on the spot.
+    // Only blocks within a footprint of the start can overlap it, so the exact walk below
+    // runs for a handful of cells and never on the open search.
+    const wall = (cx: number, cy: number): boolean => {
+      if (this.grid.footprintClear(cx, cy, n, domain)) return false;
+      if (Math.abs(cx - sx) >= n || Math.abs(cy - sy) >= n) return true;
+      for (let y = cy - half; y < cy - half + n; y++)
+        for (let x = cx - half; x < cx - half + n; x++)
+          if (!this.grid.walkable(x, y, domain) && !(x >= ownX0 && x < ownX0 + n && y >= ownY0 && y < ownY0 + n)) return true;
+      return false;
+    };
+    // A ghosting worker walks THROUGH the crowd (noCollision), so nobody's body is in its
+    // way and routing it around one is the same collision it is exempt from — only taken by
+    // the pathfinder instead of by the separation pass. Terrain and building stamps still
+    // stop it, exactly as they stop a WC3 miner. (repathPoll already declines to reroute it
+    // for the same reason; without this the FIRST route was drawn around the queue anyway.)
+    if (ghosting(self)) return wall;
     return (cx, cy) => {
-      // TERRAIN first, and in one read. `walkable` is the dearer of the two tests (bounds,
-      // the wpm flag, then both stamp layers) and it is the one that rejects — so asking it
-      // n² times per cell, for a cell A* revisits from up to eight neighbours, was the bulk
-      // of the search. `footprintClear` is the same answer off the clearance map the region
-      // labels are already built on (PathingGrid.footprintClear), and it is exact: the map
-      // is rebuilt with them whenever a stamp changes, and bodies were never in it.
-      if (!this.grid.footprintClear(cx, cy, n, domain)) return true;
+      if (wall(cx, cy)) return true;
       // …then BODIES: any held cell of the block that is not one of the unit's own. Normally only
       // STOPPED units are walls (see pathTo's `avoidMovers`); a blocked unit's reroute widens it
       // to everyone currently holding ground, walkers included.

@@ -159,6 +159,19 @@ console.log("a hold takes nobody hostile, nothing flying, and no buildings");
   check("an enemy can't board", world.issueGarrison(enemy.id, ship.id), false);
 }
 
+console.log("…and no SHIP: the Load row says \"land unit\", and a ship is targeted as ground");
+{
+  const ship = unit({ typeId: "etrs", x: 1300, y: 1700, radius: 48 });
+  const frigate = unit({ typeId: "hfoo", x: 1400, y: 1700, radius: 48, waterborne: true }); // a Frigate (movetype float)
+  check("a Frigate can't board a transport ship", world.issueGarrison(frigate.id, ship.id), false);
+  check("…nor be loaded by one", world.issueLoad(ship.id, frigate.id), false);
+  const zep = unit({ typeId: "nzep", x: 1300, y: 1800, radius: 48, flying: true });
+  check("…nor board a Zeppelin", world.issueGarrison(frigate.id, zep.id), false);
+  const zep2 = unit({ typeId: "nzep", x: 1300, y: 1900, radius: 48, flying: true });
+  check("a Zeppelin can't board a Zeppelin", world.issueGarrison(zep2.id, zep.id), false);
+  check("…nor a ship", world.issueGarrison(zep2.id, ship.id), false);
+}
+
 console.log("the order funnel routes board / load / unload");
 {
   const authority = new Authority(world, unitReg, abilities, undefined, undefined);
@@ -204,6 +217,35 @@ console.log("…and then the ship SAILS — the other half of the scene");
   const berth = grid.worldToCell(ship.x, ship.y);
   check("…ordered ashore, it stops at the water's edge", grid.walkable(berth[0], berth[1], "water"), true);
   check("…and never beaches itself", grid.walkable(berth[0], berth[1]), false);
+}
+
+console.log("a ship moored with part of its hull on the beach can still sail off along it");
+{
+  // The Broken Isles: a transport ship's 4×4 block had two cells on the shore, and every
+  // block one cell away still held one of them — so every step was refused and a move order
+  // only turned the boat. A step may keep the bad cells it stands on; it may not take new ones.
+  const ship = world.add(
+    {
+      id: 901, typeId: "etrs", owner: 0, team: 0, race: "nightelf", x: 1008, y: 1000,
+      prevX: 1008, prevY: 1000, facing: 0, speed: 270, turnRate: 0.6, radius: 48, flying: false,
+      flyHeight: 0, sightDay: 1400, sightNight: 1400, hp: 500, maxHp: 500, mana: 0, maxMana: 0,
+      armor: 0, baseArmor: 0, baseMaxHp: 500, baseMaxMana: 0, baseSpeed: 270,
+      weapons: [], attackType: "normal", armorType: "medium", food: 0, foodMade: 0,
+      goldCost: 0, lumberCost: 0, buildTime: 0, worker: null, abilities: [], buffs: [],
+      inventory: [], footprint: 4, hasReservation: false, detectRadius: 0, isSummon: false,
+      depotGold: false, depotLumber: false,
+    },
+    null,
+  );
+  // Put it back where the map had it (spawning may have nudged it), half on the sand.
+  if (ship.hasReservation) { grid.release(ship.resX, ship.resY, 4); ship.hasReservation = false; }
+  ship.x = ship.prevX = 1008;
+  ship.y = ship.prevY = 1000;
+  const [ox] = grid.footprintOrigin(ship.x, ship.y, 4);
+  check("its block really does reach onto the beach", grid.walkable(ox, grid.worldToCell(ship.x, ship.y)[1], "water"), false);
+  check("a move along the coast took", world.issueMove(ship.id, 1100, 600), true);
+  for (let i = 0; i < 240; i++) world.tick(1 / 60);
+  check("…and it sailed (not just turned)", Math.hypot(ship.x - 1008, ship.y - 1000) > 300, true);
 }
 
 // --- issue #128: the Goblin Zeppelin, played rather than scripted -----------------------

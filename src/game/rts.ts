@@ -7441,7 +7441,7 @@ export class RtsController {
     for (const id of this.orderees) {
       if (id === hostId || room <= 0) continue;
       const u = this.sim.units.get(id);
-      if (!u || u.building || u.flying || u.garrisonCap > 0 || u.cargoSize > room) continue;
+      if (!u || !this.sim.mayRide(u) || u.garrisonCap > 0 || u.cargoSize > room) continue;
       if (this.execute(this.localPlayer, { c: "garrison", unitId: id, buildingId: hostId })) {
         any = true;
         room -= u.cargoSize;
@@ -7458,7 +7458,7 @@ export class RtsController {
    */
   private loadInto(picked: number): boolean {
     const p = this.sim.units.get(picked);
-    if (!p || p.building || p.flying || p.garrisonCap > 0 || !this.controls(picked)) return false;
+    if (!p || !this.sim.mayRide(p) || p.garrisonCap > 0 || !this.controls(picked)) return false;
     let any = false;
     for (const id of this.orderees) {
       const t = this.sim.units.get(id);
@@ -8733,10 +8733,15 @@ export class RtsController {
   }
 
   /** Order-feedback arrows (Confirmation.mdx) at a destination: green for a
-   *  move/patrol, red for an attack-move. Drained + rendered by the host. */
+   *  move/patrol, red for an attack-move. Drained + rendered by the host.
+   *
+   *  Stood on the SURFACE (`surfaceZ`: the floor, a bridge's deck or the WATER, whichever is
+   *  highest), not on the floor alone: a ship's destination is out at sea, and arrows planted
+   *  on the sea bed were drawn under the water plane, so a move or an attack-move given to a
+   *  Transport Ship or a Frigate showed no feedback at all. */
   private orderArrows: Array<{ x: number; y: number; z: number; color: [number, number, number] }> = [];
   private queueArrow(x: number, y: number, color: [number, number, number]): void {
-    this.orderArrows.push({ x, y, z: this.groundOrDeck(x, y), color });
+    this.orderArrows.push({ x, y, z: this.surfaceZ(x, y), color });
   }
   drainOrderArrows(): Array<{ x: number; y: number; z: number; color: [number, number, number] }> {
     if (!this.orderArrows.length) return this.orderArrows;
@@ -12128,6 +12133,13 @@ export class RtsController {
    *
    * Costs nothing where there are no bridges: `walkableAt` is a constant `-Infinity` until a
    * map installs a sampler, and the sampler itself returns on an empty list.
+   *
+   * The WATER is the same kind of surface (`surfaceZ`, which is GetLocationZ's own reading):
+   * the player is looking at the water plane, not at the sea bed under it. Marched against the
+   * bed, a right-click on deep water went through the surface and landed where the ray met the
+   * bottom — over two hundred units past the cursor on The Broken Isles' channel, where the
+   * bed is 155 below the water — so a ship sailed somewhere beyond the click and its order
+   * arrows, stood on the surface at that spot, came up well above the cursor.
    */
   private groundHit(): [number, number] | null {
     this.groundT = Infinity;
@@ -12135,7 +12147,7 @@ export class RtsController {
     const nx = r[0], ny = r[1], nz = r[2];
     const dx = r[3] - nx, dy = r[4] - ny, dz = r[5] - nz;
     const at = (t: number): number =>
-      nz + dz * t - this.groundOrDeck(nx + dx * t, ny + dy * t);
+      nz + dz * t - this.surfaceZ(nx + dx * t, ny + dy * t);
     const steps = 256;
     let prev = at(0);
     for (let i = 1; i <= steps; i++) {
