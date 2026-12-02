@@ -932,15 +932,26 @@ export function centreGamepadCursor(x: number, y: number): void {
   if (cursorOn) moveCursor(x, y);
 }
 
-function moveCursor(x: number, y: number): void {
+/**
+ * Move the drawn cursor to (`x`, `y`), clamped to the window, and tell the page it moved. The
+ * events carry `movementX`/`movementY` as a real mouse's do — the middle-button drag-pan reads
+ * nothing else (mapViewer `midPan`), and a synthetic event's are 0 unless given. By default
+ * that is how far the drawn cursor went; a locked mouse passes the delta it REPORTED
+ * (`virtualMouse.moveBy`), so a drag-pan keeps going with the cursor stopped at an edge.
+ */
+function moveCursor(x: number, y: number, mx?: number, my?: number): void {
+  const ox = cx;
+  const oy = cy;
   cx = Math.min(Math.max(x, 0), window.innerWidth - 1);
   cy = Math.min(Math.max(y, 0), window.innerHeight - 1);
   const under = hit(cx, cy);
   setHover(under);
   const target = captureEl ?? under;
   if (target) {
+    movement = [mx ?? cx - ox, my ?? cy - oy];
     target.dispatchEvent(pointerEvent("pointermove", -1));
     target.dispatchEvent(mouseEvent("mousemove", 0));
+    movement = [0, 0];
   }
   paintCursor();
 }
@@ -1031,6 +1042,8 @@ const pressedOn = new Map<number, Element>();
 export interface Mods { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }
 const NO_MODS: Mods = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
 let mods: Mods = NO_MODS;
+/** The `movementX`/`movementY` the next dispatched event carries — non-zero only on a move. */
+let movement: [number, number] = [0, 0];
 
 /** Press mouse button `b` at the cursor: the DOWN half of a click. False if nothing is there. */
 function pressAt(b: number, m: Mods = NO_MODS, clicks = 0): boolean {
@@ -1118,7 +1131,7 @@ export const virtualMouse = {
     relayingMouse(() => {
       if (!cursorOn) showCursor();
       mods = m;
-      moveCursor(cx + dx, cy + dy);
+      moveCursor(cx + dx, cy + dy, dx, dy);
       mods = NO_MODS;
     });
   },
@@ -1188,6 +1201,8 @@ function pointerInit(button: number, related: Element | null, bubbles: boolean):
     buttons: heldMask,
     relatedTarget: related,
     view: window,
+    movementX: movement[0],
+    movementY: movement[1],
     ...mods,
   };
 }
