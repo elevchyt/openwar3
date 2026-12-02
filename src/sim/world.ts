@@ -1610,6 +1610,9 @@ export interface EventUnitInfo {
  *  that hard: blizzard.j's MeleeClearExcessUnit removes a start-location unit only if its
  *  owner IS one of those two, and countless custom maps spawn "for Player 12". So the
  *  translation happens here, at the one place a sim unit becomes a JASS unit. */
+/** What `hostile` asks of a unit: whose it is. A snapshot of these outlives the unit itself
+ *  (Incinerate's blast goes off after the Firelord may have died). */
+export type HostileSide = Pick<SimUnit, "owner" | "team" | "neutralPassive" | "neutralSlot">;
 export function jassOwnerOf(u: { owner: number; neutralPassive: boolean; neutralSlot?: number }): number {
   if (u.owner >= 0) return u.owner;
   // Neutral Victim / Extra: their own slot, never folded into Neutral Passive's (SimUnit.neutralSlot).
@@ -14393,7 +14396,7 @@ export class SimWorld {
   // Passive entities (shops, critters) are hostile to no one. Between two PLAYER
   // slots the alliance matrix wins over the team (7.22): the GUI's "Player - Make
   // X treat Y as an Ally" is exactly a pair of players who stop fighting.
-  hostile(a: SimUnit, b: SimUnit): boolean {
+  hostile(a: HostileSide, b: HostileSide): boolean {
     if (a.neutralPassive || b.neutralPassive) return false;
     // (A slot the map set to MAP_CONTROL_NEUTRAL is not tested here. It is not a shield — it
     // is an ALLIANCE, granted at config() time and overridable by the map's own later calls.
@@ -14444,7 +14447,7 @@ export class SimWorld {
   /** The same lookup for the DIRECTED question `hostile` asks: does a's owner grant b's
    *  owner ALLIANCE_PASSIVE? Null only when no matrix is installed (a headless sim), where
    *  the team rule still decides. */
-  private playerPassive(a: SimUnit, b: SimUnit): boolean | null {
+  private playerPassive(a: HostileSide, b: HostileSide): boolean | null {
     return this.passivePlayers(jassOwnerOf(a), jassOwnerOf(b));
   }
 
@@ -23559,6 +23562,7 @@ export class SimWorld {
     this.tickDeathReveals(dt); // …and the eyes a body keeps while it falls (issue #126)
     this.tickItemReveals(dt); // …and the ground a Crystal Ball / flare / Far Sight is holding open
     this.tickDelayedEffects(dt); // …and a flare still falling onto it
+    this.tickIncinerations(dt); // …and a burned body's blast, `Nic6` after it went up
     this.tickMoonstone(dt); // …and the eclipse a Moonstone is holding over the map
     this.tickSoulGems(); // …and the hero a Soul Gem is holding off it
     this.tickBuildings(dt);
@@ -27761,8 +27765,8 @@ export class SimWorld {
       }
       // --- Incinerate: "<DataA> damage on the first attack, twice as much on the second,
       // three times as much on the third, etc." — the ability's own Ubertip. The stack count
-      // rides the buff (`value2`), and a unit that dies still burning explodes for up to
-      // `DataB` in `DataE` (see kill()).
+      // rides the buff (`value2`), and a unit that dies still burning is incinerated — no
+      // corpse, and a two-ring blast of `DataB`/`DataD` (see incinerations).
       case "ANia":
       case "ANic": {
         const step = this.dataOf(lvl, 0, 2);
@@ -29110,13 +29114,14 @@ export class SimWorld {
    * belongs to whoever fired the arrow, not to the corpse's owner.
    *
    * Incinerate: "If a unit dies while under this effect, it is incinerated, causing up to
-   * <DataB> damage to all nearby hostile units" — `DataE` is the radius and `DataF` the
-   * falloff at its edge.
+   * <DataB> damage to all nearby hostile units" — see `incinerations` for the columns.
    *
    * Both read the mark the blow laid (SimUnit.blackArrow / .incinerate), and both are gated
    * on the matching buff still being on: the mark and its timer are the same effect.
+   *
+   * Returns true when the body was INCINERATED — it bursts, and `kill` lays no corpse.
    */
-  private orbDeathEffects(u: SimUnit): void {
+  private orbDeathEffects(u: SimUnit): boolean {
     // The mark a living unit carries (and its buff still running), or the arrow that is
     // killing it right now (arrowBlow — a creep dropped by the arrow itself never wore one).
     const worn = u.blackArrow && u.buffs.some((b) => b.group === "blackarrow") ? u.blackArrow : null;
@@ -29185,20 +29190,63 @@ export class SimWorld {
     }
     const burn = u.incinerate;
     u.incinerate = null;
-    if (burn && this.abilities && u.buffs.some((b) => b.group === "incinerate")) {
-      const def = this.abilities.get(burn.abilityId);
-      const lvl = def?.levelData[Math.min(burn.rank, def.levelData.length) - 1];
-      const src = this.units.get(burn.sourceId);
-      if (def && lvl && src) {
-        const full = this.dataOf(lvl, 1, 30);
-        const radius = this.dataOf(lvl, 4, 240);
-        const edge = this.dataOf(lvl, 5, 0.2); // the share still dealt at the rim
-        for (const t of this.unitsInAreaInternal(u.x, u.y, radius)) {
-          if (t.id === u.id || t.hp <= 0 || !this.hostile(src, t)) continue;
-          const k = radius > 0 ? Math.min(1, Math.hypot(t.x - u.x, t.y - u.y) / radius) : 0;
-          this.landDamage(t, full * (1 - k * (1 - edge)) * this.spellTypeMult(t), burn.sourceId, false);
-        }
-        if (def.specialArt) this.spellEffects.push({ art: def.specialArt, x: u.x, y: u.y, targetId: 0, z: 0, sound: true });
+    if (!burn || !this.abilities || !u.buffs.some((b) => b.group === "incinerate")) return false;
+    const def = this.abilities.get(burn.abilityId);
+    const lvl = def?.levelData[Math.min(burn.rank, def.levelData.length) - 1];
+    if (!def || !lvl) return false;
+    // The burst is the BUFF's art, not the ability's: `[BNic] Specialart =
+    // …\Other\Incinerate\FireLordDeathExplode.mdl` (NeutralAbilityFunc), beside the
+    // IncinerateBuff it wears while it burns. `[ANic]`/`[ANia]` carry no Specialart at all, so
+    // reading the ability's drew nothing and the unit simply fell over.
+    const art = def.buffSpecialArt;
+    if (art) this.spellEffects.push({ art, x: u.x, y: u.y, targetId: 0, z: 0, sound: true });
+    // Whose side the flames are on, taken NOW: the Firelord may be dead himself by the time
+    // the delay runs out, and hostility is a question about owners, not about him.
+    const src = this.units.get(burn.sourceId);
+    if (src) this.incinerations.push({
+      t: this.dataOf(lvl, 5, 0.2), x: u.x, y: u.y, victimId: u.id, sourceId: burn.sourceId,
+      side: { owner: src.owner, team: src.team, neutralPassive: src.neutralPassive, neutralSlot: src.neutralSlot },
+      full: this.dataOf(lvl, 1, 30), fullR: this.dataOf(lvl, 2, 120),
+      half: this.dataOf(lvl, 3, 15), halfR: this.dataOf(lvl, 4, 240),
+    });
+    return true;
+  }
+
+  /**
+   * Incinerate's death blast, `Data - Death Damage Delay` after the body went up. The six
+   * columns are AbilityMetaData `Nic1..Nic6`, and their World Editor names settle what each one
+   * is (WESTRING_AEVAL_NIC1..6, read off the zhCN worldeditstrings.txt — the 1.30.4 client
+   * ships none of the AEVAL keys; DDA1..4 in the same file match the Full/Partial Damage
+   * Radius/Amount this file already reads for `Adda`):
+   *
+   *     DataA  燃灰伤害值奖励        Bonus Damage per stack     2 / 4 / 6
+   *     DataB  死亡伤害-全伤害        Death Damage - Full         30 / 60 / 90
+   *     DataC  死亡伤害-全伤害范围    Death Damage - Full Area    120
+   *     DataD  死亡伤害-半伤害        Death Damage - Half         15 / 30 / 45
+   *     DataE  死亡伤害-半伤害范围    Death Damage - Half Area    240
+   *     DataF  死亡伤害-延迟          Death Damage - Delay        0.2 s
+   *
+   * — two rings, exactly the shape of a land mine's (`deathBlast`), measured the same way.
+   * DataF was read as "the share still dealt at the rim" of one falloff, which put a fifth of
+   * 30 at 240 and a smooth ramp in between instead of 30 / 15, and fired on the death tick.
+   */
+  private incinerations: Array<{
+    t: number; x: number; y: number; victimId: number; sourceId: number;
+    side: HostileSide;
+    full: number; fullR: number; half: number; halfR: number;
+  }> = [];
+  private tickIncinerations(dt: number): void {
+    for (let i = this.incinerations.length - 1; i >= 0; i--) {
+      const b = this.incinerations[i];
+      b.t -= dt;
+      if (b.t > 0) continue;
+      this.incinerations.splice(i, 1);
+      const reach = Math.max(b.fullR, b.halfR);
+      for (const t of this.unitsInAreaInternal(b.x, b.y, reach)) {
+        if (t.id === b.victimId || t.hp <= 0 || !this.hostile(b.side, t)) continue;
+        const dist = Math.hypot(t.x - b.x, t.y - b.y);
+        const amount = dist <= b.fullR ? b.full : dist <= b.halfR ? b.half : 0;
+        if (amount > 0) this.landDamage(t, amount * this.spellTypeMult(t), b.sourceId, false);
       }
     }
   }
@@ -29254,7 +29302,7 @@ export class SimWorld {
     }
     this.deathBlast(u); // `Adda` — goblin land mines and sappers take the neighbours with them
     this.deathSpawns(u); // `Assp`/`Aspd` — a Hydra comes apart into its hatchlings
-    this.orbDeathEffects(u); // Black Arrow raises its minion, Incinerate goes off
+    const incinerated = this.orbDeathEffects(u); // Black Arrow raises its minion, Incinerate goes off
     this.clearQueue(u.id); // died before its building went up → refund the cost, and its queued
     // builds go with it: a corpse holding shift-queued orders kept their silhouettes standing
     this.unsettle(u); // corpses don't block cells
@@ -29359,9 +29407,12 @@ export class SimWorld {
     // transmuteInternal puts where it stood (issue #204).
     const melted = this.meltId === u.id;
     const corpseBefore = this.nextCorpseId; // did spawnCorpse below lay one? (unitLeftGame)
-    if ((u.explodes || melted || (this.splatterId === u.id && !u.building)) && !u.isHero) {
+    // …and so does a body INCINERATE burned up ("it is incinerated", the ability's Ubertip): it
+    // goes up in its own fireball (orbDeathEffects, the buff's FireLordDeathExplode) rather than
+    // the unit's gore, and leaves nothing to raise or eat.
+    if ((u.explodes || melted || incinerated || (this.splatterId === u.id && !u.building)) && !u.isHero) {
       this.explodedDeaths.add(u.id);
-      const art = melted ? "" : this.unitReg?.get(u.typeId)?.specialArt;
+      const art = melted || incinerated ? "" : this.unitReg?.get(u.typeId)?.specialArt;
       if (art) this.spellEffects.push({ art, x: u.x, y: u.y, targetId: 0, z: 0 });
     } else this.spawnCorpse(u); // leave a decaying corpse (targetable by corpse spells)
     // …and how long this unit is still IN THE GAME for a script (unitLeftGame). A hero never

@@ -72,6 +72,7 @@ export const SUITES = {
     { file: "sim-hex-test.cjs", data: true },
     { file: "sim-sleep-test.cjs", data: true },
     "sim-orb-test.cjs",
+    "sim-incinerate-test.cjs",
     "sim-magic-immune-attack-test.cjs",
     "sim-net-pull-test.cjs",
     "sim-spirit-link-test.cjs",
