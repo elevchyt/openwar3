@@ -167,9 +167,13 @@ unit's command card, and the selected button's key.
   words: `UI\HelpStrings.txt` (the in-game Help page) sorted by key, the minimap column's
   `MINIMAP*TOOLTIP` strings for Alt-G/T/A/R, Tip50 for the keypad pockets, Tip53 for Shift, and
   our own "-" (issue #131).
-* **Esc, Shift, Tab, Alt and Ctrl are reserved** (`RESERVED_KEYS`) — each already means something
-  on every card (cancel, queue/add, subgroups, the two held-order modifiers). Pressing one while
-  setting a key says so in the status line and keeps listening, on the race tabs as on General.
+* **Esc, Shift, Tab, Alt, Ctrl, F1–F12 and the number row are reserved** (`reservedKey`) — each
+  already means something on every card (cancel, queue/add, subgroups, the two held-order
+  modifiers, heroes and menus, the ten control groups), and the HUD answers them before it asks
+  the card. A digit typed on the numpad is refused too: it writes the same `Hotkey=7` into the
+  file. Pressing one while setting a key says so in the status line and keeps listening, on the
+  race tabs as on General; a key is a LETTER. A digit already in the player's file is left as it
+  is — only the editor refuses to write one.
 * **Tooltips are not edited.** The heading shows the tooltip as the game draws it, and its
   gilded letter follows the key on its own (`retip`) — in the game's style (`|cffffcc00M|rove`)
   or a generator's bracket (`(|cffffcc00Q|r) Move`), whichever the tip already uses.

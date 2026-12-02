@@ -1,5 +1,5 @@
 import type { CatalogButton } from "../data/hotkeyCatalog";
-import { GENERAL_GROUP_LABEL, RESERVED_KEYS, type GeneralGroup, type GeneralKey } from "../data/generalKeys";
+import { GENERAL_GROUP_LABEL, type GeneralGroup, type GeneralKey } from "../data/generalKeys";
 import { escapeHtml, wc3ToHtml } from "./wc3Text";
 
 // The hotkey editor's General tab (ui/hotkeyEditor.ts): the keys that belong to no unit
@@ -168,9 +168,9 @@ function pockets(keys: GeneralKey[]): HTMLElement {
 function fixedNote(g: GeneralGroup): HTMLElement {
   const el = document.createElement("div");
   el.className = "hk-fixed-note";
-  const reserved = [...RESERVED_KEYS.values()];
+  // data/generalKeys.ts `reservedKey` says which, and why.
   el.textContent = g === "orders"
-    ? `${reserved.slice(0, -1).join(", ")} and ${reserved[reserved.length - 1]} are reserved by the game: no order may take them.`
+    ? "Esc, Shift, Tab, Alt, Ctrl, F1–F12 and the number keys 1–0 are reserved by the game."
     : "Fixed by the game — no CustomKeys.txt field moves these.";
   return el;
 }

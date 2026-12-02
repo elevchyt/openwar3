@@ -15,7 +15,7 @@ import { canSaveCustomKeys, customKeysText, saveCustomKeys } from "../data/custo
 import { CustomKeysDoc, joinList, retip, splitList } from "../data/customKeysDoc";
 import { encodeGameText } from "../vfs/gameText";
 import { loadHelpText } from "../data/uiStrings";
-import { GENERAL_GROUPS, GENERAL_GROUP_LABEL, ORDER_SECTIONS, OTHER_COMMAND_SECTIONS, RESERVED_KEYS, generalKeys, type GeneralGroup, type GeneralKey } from "../data/generalKeys";
+import { GENERAL_GROUPS, GENERAL_GROUP_LABEL, ORDER_SECTIONS, OTHER_COMMAND_SECTIONS, generalKeys, reservedKey, type GeneralGroup, type GeneralKey } from "../data/generalKeys";
 import { drawGeneral } from "./hotkeyGeneral";
 import {
   CATALOG_RACES, HotkeyCatalog, hotkeyField, posField, tipField,
@@ -522,9 +522,10 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
       e.preventDefault();
       e.stopPropagation();
       if (e.key === "Escape") { capturing = false; status = ""; paint(); return; }
-      // Shift, Tab, Alt and Ctrl already mean something on every card (data/generalKeys.ts
-      // RESERVED_KEYS). Say so and keep listening, rather than ignore the press in silence.
-      const reserved = RESERVED_KEYS.get(e.key);
+      // Shift, Tab, Alt, Ctrl, the function keys and the number row already mean something on
+      // every card (data/generalKeys.ts `reservedKey`). Say so and keep listening, rather than
+      // ignore the press in silence.
+      const reserved = reservedKey(e.key, e.code);
       if (reserved) {
         status = `|cffff6060${reserved} is reserved by the game.|r`;
         paint();
@@ -535,10 +536,10 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
         doc.set(selected.section, hotkeyField(v), null);
         doc.set(selected.section, tipField(v), null);
       } else {
-        // CustomKeyInfo.txt: "The entry for a custom key must be uppercase." A letter or a
-        // digit — what the card's key handler can match a press against.
+        // CustomKeyInfo.txt: "The entry for a custom key must be uppercase." A LETTER — what the
+        // card's key handler can match a press against (the digits were refused above).
         const k = e.key.length === 1 ? e.key.toUpperCase() : "";
-        if (!/^[A-Z0-9]$/.test(k)) return;
+        if (!/^[A-Z]$/.test(k)) return;
         setKey(selected, variantOf(selected), k);
       }
       capturing = false;

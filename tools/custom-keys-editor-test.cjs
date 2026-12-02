@@ -201,7 +201,11 @@ section("the catalog, against the unpacked install");
     ok("…a key's trailing words are its note, not its key", find("orders", "Alt")?.note === "(when held issuing a command)");
     ok("…the mouse buttons that are the whole game are left out", !keys.some((k) => /^(Left|Right) Mouse/.test(k.keys)));
     ok("general: six pockets on the keypad (Tip50)", group("inventory").map((k) => k.keys).join(",") === "Num 7,Num 8,Num 4,Num 5,Num 1,Num 2");
-    ok("general: Shift and Tab are reserved beside Esc, Alt and Ctrl", ["Escape", "Shift", "Tab", "Alt", "Control"].every((k) => gk.RESERVED_KEYS.has(k)));
+    ok("general: Shift and Tab are reserved beside Esc, Alt and Ctrl", ["Escape", "Shift", "Tab", "Alt", "Control"].every((k) => gk.reservedKey(k, "")));
+    ok("…and every function key", Array.from({ length: 12 }, (_, i) => `F${i + 1}`).every((k) => gk.reservedKey(k, k) === k));
+    ok("…and the number row, the control groups", [..."1234567890"].every((d) => gk.reservedKey(d, `Digit${d}`) === d) && gk.reservedKey("!", "Digit1") === "1");
+    ok("…and a numpad digit, which would write the same Hotkey=", gk.reservedKey("7", "Numpad7") === "Num 7");
+    ok("…while a letter is free", gk.reservedKey("q", "KeyQ") === null && gk.reservedKey("Q", "KeyQ") === null);
   }
 }
 

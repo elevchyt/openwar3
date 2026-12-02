@@ -52,12 +52,30 @@ export interface GeneralKey {
  * already means something on every screen of a match, so a command bound to one would either
  * never fire or take the game's own meaning away: Esc cancels (and is `[CmdCancel]`'s own key),
  * Shift QUEUES an order (TipStrings Tip53, "Holding down the Shift key while issuing commands
- * will queue up orders") and adds to a selection or a group, Tab walks the subgroups (Tip18), and
- * Alt and Ctrl change how an order is given (HelpStrings: "when held issuing a command").
+ * will queue up orders") and adds to a selection or a group, Tab walks the subgroups (Tip18),
+ * Alt and Ctrl change how an order is given (HelpStrings: "when held issuing a command"), and
+ * every function key is a menu or a hero (HelpStrings: F1–F5 heroes, F8 idle worker, F9–F12 the
+ * four panels, F6 Quick Save; ui/hud.ts and mapViewer.ts answer them before the card is asked).
  */
 export const RESERVED_KEYS: ReadonlyMap<string, string> = new Map([
   ["Escape", "Esc"], ["Shift", "Shift"], ["Tab", "Tab"], ["Alt", "Alt"], ["Control", "Ctrl"],
+  ...Array.from({ length: 12 }, (_, i): [string, string] => [`F${i + 1}`, `F${i + 1}`]),
 ]);
+
+/**
+ * Whether a key press may become a hotkey — the name it is refused by, or null. The RESERVED_KEYS,
+ * and the NUMBER ROW: 1–0 are the ten control groups (HelpStrings "<#>"), which ui/hud.ts reads
+ * off `e.code` above the card, so a button bound to one could never be pressed. A digit typed on
+ * the NUMPAD writes the very same `Hotkey=7` into the file, so it is the same refusal — and the
+ * keypad's own 7/8/4/5/1/2 are the pockets (Tip50) besides.
+ */
+export function reservedKey(key: string, code: string): string | null {
+  const named = RESERVED_KEYS.get(key);
+  if (named) return named;
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^[0-9]$/.test(key)) return /^Numpad/.test(code) ? `Num ${key}` : key;
+  return null;
+}
 
 /** The `[Cmd*]` sections that are on more than one kind of card, in the order the card has them.
  *  Move … Attack Ground share one card; Rally (a trainer's), Hero Abilities (a hero's) and Cancel
