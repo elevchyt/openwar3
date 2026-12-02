@@ -1,4 +1,5 @@
 import type { FdfScreen } from "./fdf/render";
+import { relayingMouse } from "./inputSource";
 import { anyModalOpen } from "./modal";
 import {
   closeKeyboard, keyboardBackspace, keyboardEnter, keyboardHasPad, keyboardMove, keyboardOpen, keyboardPadMode,
@@ -191,11 +192,13 @@ export function startGamepad(): void {
     refreshPrompt();
   });
   // The REAL mouse: remember where it is, and take the pointer back from the pad the moment it
-  // moves. Only trusted events — the pad's own synthetic ones pass through here too.
+  // moves. Only trusted events — the pad's own synthetic ones pass through here too. Not while
+  // the pointer is LOCKED: then the mouse is driving this very cursor (ui/mouseConfine.ts, which
+  // stops those events before they get here — this is the belt to its braces).
   window.addEventListener(
     "pointermove",
     (e) => {
-      if (!e.isTrusted) return;
+      if (!e.isTrusted || document.pointerLockElement) return;
       mouseX = e.clientX;
       mouseY = e.clientY;
       if (cursorOn && (e.movementX || e.movementY)) hideCursor();
@@ -206,7 +209,7 @@ export function startGamepad(): void {
   // pointer (it covers the page), so this one press or notch is spent taking the pointer back —
   // a player picking the mouse up moves it first anyway.
   for (const type of ["pointerdown", "wheel"] as const) {
-    window.addEventListener(type, (e) => { if (e.isTrusted && cursorOn) hideCursor(); }, { capture: true });
+    window.addEventListener(type, (e) => { if (e.isTrusted && cursorOn && !document.pointerLockElement) hideCursor(); }, { capture: true });
   }
   // The veil going up under a STILL mouse is a layout change under the pointer, and the browser
   // answers it with real boundary events: the element the OS pointer was over is told it has been
@@ -1014,15 +1017,35 @@ function setHover(next: Element | null): void {
 
 /** Hold mouse button `b` (0 left, 2 right) down at the cursor until the pad button comes up. */
 function holdMouse(padButton: number, b: 0 | 2): void {
+  if (!pressAt(b)) return;
+  holds.set(padButton, () => releaseAt(b, NO_MODS, 1, true));
+}
+
+/** The `MouseEvent.buttons` bit of each `MouseEvent.button` (left, middle, right, back, forward). */
+const BUTTON_BIT = [1, 4, 2, 8, 16];
+/** The element each held button went down on, for the click its release makes. */
+const pressedOn = new Map<number, Element>();
+
+/** The keyboard modifiers a dispatched event carries. The pad's own presses carry none; a locked
+ *  mouse's carry the trusted event's, or Shift+click would stop adding to the selection. */
+export interface Mods { shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }
+const NO_MODS: Mods = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+let mods: Mods = NO_MODS;
+
+/** Press mouse button `b` at the cursor: the DOWN half of a click. False if nothing is there. */
+function pressAt(b: number, m: Mods = NO_MODS, clicks = 0): boolean {
   if (!cursorOn) showCursor();
-  const bit = b === 0 ? 1 : 2;
   const under = hit(cx, cy);
-  if (!under) return;
+  if (!under) return false;
+  mods = m;
   setHover(under);
-  heldMask |= bit;
-  if (b === 0) captureEl = under;
-  const downOk = under.dispatchEvent(pointerEvent("pointerdown", b));
-  const mouseOk = under.dispatchEvent(mouseEvent("mousedown", b));
+  heldMask |= BUTTON_BIT[b] ?? 0;
+  pressedOn.set(b, under);
+  // The implicit capture a real press has: the FIRST button down takes it, and it holds until
+  // every button is up (the middle button's drag-pan needs it as much as the left's box).
+  captureEl ??= under;
+  const downOk = under.dispatchEvent(pointerEvent("pointerdown", b, null, true, clicks));
+  const mouseOk = under.dispatchEvent(mouseEvent("mousedown", b, null, true, true, clicks));
   // A real press focuses what it lands on (an edit box, the chat line); a synthetic one does
   // not, unless we do it. Skipped when a handler said no, as the browser would.
   if (downOk && mouseOk && b === 0) {
@@ -1030,24 +1053,116 @@ function holdMouse(padButton: number, b: 0 | 2): void {
     if (focusable) focusable.focus();
     else if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
   }
-  holds.set(padButton, () => {
-    heldMask &= ~bit;
-    const upAt = (b === 0 ? captureEl : null) ?? hit(cx, cy) ?? under;
-    if (b === 0) captureEl = null;
-    upAt.dispatchEvent(pointerEvent("pointerup", b));
-    upAt.dispatchEvent(mouseEvent("mouseup", b));
-    // The click lands on the nearest element both ends of it share, as it does for a mouse.
-    const end = hit(cx, cy);
-    let common: Element | null = end;
-    while (common && !common.contains(under)) common = common.parentElement;
-    if (!common) return;
-    common.dispatchEvent(mouseEvent(b === 0 ? "click" : "contextmenu", b, null, true, b === 2));
-  });
+  mods = NO_MODS;
+  return true;
 }
 
-function pointerEvent(type: string, button: number, related: Element | null = null, bubbles = true): PointerEvent {
+/**
+ * Let button `b` up at the cursor, and click: the UP half. `clicks` is the click count the
+ * event reports (`detail`) — a second one is a double-click, which the HUD's hero portraits
+ * and selection slots listen for. `contextMenu` raises the right button's `contextmenu` here, on
+ * the release, as the pad does; a locked MOUSE raises it when the browser does (on Linux that
+ * is the press) and passes false.
+ */
+function releaseAt(b: number, m: Mods, clicks: number, contextMenu: boolean): void {
+  const under = pressedOn.get(b);
+  if (!under) return;
+  pressedOn.delete(b);
+  mods = m;
+  heldMask &= ~(BUTTON_BIT[b] ?? 0);
+  const upAt = captureEl ?? hit(cx, cy) ?? under;
+  if (heldMask === 0) captureEl = null;
+  upAt.dispatchEvent(pointerEvent("pointerup", b));
+  upAt.dispatchEvent(mouseEvent("mouseup", b, null, true, true, clicks));
+  // The click lands on the nearest element both ends of it share, as it does for a mouse.
+  const end = hit(cx, cy);
+  let common: Element | null = end;
+  while (common && !common.contains(under)) common = common.parentElement;
+  if (common) {
+    if (b === 0) {
+      common.dispatchEvent(mouseEvent("click", b, null, true, true, clicks));
+      if (clicks === 2) common.dispatchEvent(mouseEvent("dblclick", b, null, true, true, clicks));
+    } else if (b === 2 && contextMenu) {
+      common.dispatchEvent(mouseEvent("contextmenu", b, null, true, true));
+    }
+  }
+  mods = NO_MODS;
+}
+
+/**
+ * The drawn cursor, driven by a LOCKED MOUSE rather than the stick (ui/mouseConfine.ts). Under
+ * pointer lock the browser stops moving the pointer and sends every mouse event to the locked
+ * element with only a movement delta, so the cursor the player sees is this one, and each trusted
+ * event is replayed through it as the pad's presses are — the same events, the same hit test, the
+ * same `cursor:`-reading image. Its moves stop at the window's edge, which is the whole point:
+ * the cursor stays where the edge-scroll can see it.
+ */
+export const virtualMouse = {
+  /** Put the drawn cursor up at (`x`, `y`) — where the OS pointer was when the lock took it. */
+  show(x: number, y: number): void {
+    mouseX = x;
+    mouseY = y;
+    relayingMouse(() => {
+      if (!cursorOn) showCursor();
+      moveCursor(x, y);
+    });
+  },
+  /** Take it down, letting go of anything it still holds (no button stays stuck down). */
+  hide(): void {
+    relayingMouse(() => {
+      for (const b of [...pressedOn.keys()]) releaseAt(b, NO_MODS, 0, false);
+      hideCursor();
+    });
+  },
+  moveBy(dx: number, dy: number, m: Mods): void {
+    relayingMouse(() => {
+      if (!cursorOn) showCursor();
+      mods = m;
+      moveCursor(cx + dx, cy + dy);
+      mods = NO_MODS;
+    });
+  },
+  press(b: number, m: Mods, clicks: number): void {
+    relayingMouse(() => pressAt(b, m, clicks));
+  },
+  release(b: number, m: Mods, clicks: number): void {
+    relayingMouse(() => releaseAt(b, m, clicks, false));
+  },
+  contextMenu(m: Mods): void {
+    const at = hit(cx, cy);
+    if (!at) return;
+    mods = m;
+    relayingMouse(() => at.dispatchEvent(mouseEvent("contextmenu", 2, null, true, true)));
+    mods = NO_MODS;
+  },
+  /** A wheel notch at the cursor. A synthetic wheel scrolls nothing by itself, so a notch no
+   *  handler took scrolls the nearest scrollable box under the cursor, as the browser's would. */
+  wheel(e: WheelEvent): void {
+    const at = hit(cx, cy);
+    if (!at) return;
+    mods = { shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey };
+    const init: WheelEventInit = { ...pointerInit(-1, null, true), deltaX: e.deltaX, deltaY: e.deltaY, deltaZ: e.deltaZ, deltaMode: e.deltaMode };
+    mods = NO_MODS;
+    let ok = true;
+    relayingMouse(() => (ok = at.dispatchEvent(new WheelEvent("wheel", init))));
+    if (!ok) return;
+    for (let el: Element | null = at; el; el = el.parentElement) {
+      if (!/(auto|scroll)/.test(getComputedStyle(el).overflowY) || el.scrollHeight <= el.clientHeight) continue;
+      const unit = e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? el.clientHeight : e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+      el.scrollBy({ top: e.deltaY * unit, left: e.deltaX * unit });
+      return;
+    }
+  },
+  /** Is the drawn cursor up (whoever is driving it)? */
+  shown(): boolean {
+    return cursorOn;
+  },
+};
+
+function pointerEvent(type: string, button: number, related: Element | null = null, bubbles = true, detail = 0): PointerEvent {
   return new PointerEvent(type, {
     ...pointerInit(button, related, bubbles),
+    detail,
     // The mouse's own id: Chromium treats pointer 1 as always active, so a handler's
     // `setPointerCapture(e.pointerId)` accepts it instead of throwing on an unknown pointer.
     pointerId: 1,
@@ -1056,8 +1171,8 @@ function pointerEvent(type: string, button: number, related: Element | null = nu
   });
 }
 
-function mouseEvent(type: string, button: number, related: Element | null = null, bubbles = true, cancelable = true): MouseEvent {
-  return new MouseEvent(type, { ...pointerInit(button, related, bubbles), cancelable });
+function mouseEvent(type: string, button: number, related: Element | null = null, bubbles = true, cancelable = true, detail = 0): MouseEvent {
+  return new MouseEvent(type, { ...pointerInit(button, related, bubbles), cancelable, detail });
 }
 
 function pointerInit(button: number, related: Element | null, bubbles: boolean): MouseEventInit {
@@ -1073,6 +1188,7 @@ function pointerInit(button: number, related: Element | null, bubbles: boolean):
     buttons: heldMask,
     relatedTarget: related,
     view: window,
+    ...mods,
   };
 }
 

@@ -49,6 +49,7 @@ import { confirmNativeRenderer, onServersFound, onShellClosing } from "./assets/
 import { watchForUpdates } from "./ui/updatePrompt";
 import { gpuToJudge, maybeAskWeakGpu } from "./ui/weakGpu";
 import { startGamepad } from "./ui/gamepad";
+import { startMouseConfine } from "./ui/mouseConfine";
 import { mountOptions } from "./ui/fdfOptions";
 import { applyAudioOptions, loadOptions } from "./data/options";
 import { activeProfile, profilePlayerName } from "./data/profiles";
@@ -1713,6 +1714,10 @@ function onFilesLoaded(load: GateLoad): void {
 // browser context menu — anywhere, on any surface: the 3D canvas, the HUD, the menus. The
 // individual canvases already swallowed it; this closes the rest of the page.
 window.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// A fullscreen match in the desktop app keeps the pointer in the window (ui/mouseConfine.ts).
+// Its listeners go on first: they stop a pointer-locked event before anything else sees it.
+startMouseConfine();
 
 // A gamepad (issue #162) may be paired from any screen — the menus as much as a match — so its
 // poll runs for the life of the page. See ui/gamepad.ts.

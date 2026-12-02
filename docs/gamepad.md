@@ -78,6 +78,31 @@ hovered call `isHovered(el)` instead (the command tooltip, the stat slabs, `game
 stylesheet's hover glows have `.pad-hover` twins. If you add a `:hover` rule that matters, give it
 a `.pad-hover` twin as well. A trusted mouse move puts the virtual cursor away.
 
+## The locked mouse (a fullscreen match in the desktop app)
+
+The same drawn cursor is what the MOUSE drives during a fullscreen match in the desktop app
+([`src/ui/mouseConfine.ts`](../src/ui/mouseConfine.ts)). Warcraft III confines the pointer to its
+screen while it is fullscreen, which is what makes a flick at the edge stop in the edge-scroll
+band. A page cannot confine the OS pointer, so it LOCKS it (Pointer Lock) and draws the cursor
+here, moved by the movement deltas and clamped to the window. Every trusted mouse event is stopped
+at the window in the capture phase and replayed through `virtualMouse` at the drawn point, with its
+modifiers and click count. Those replays are untrusted, so they run inside `relayingMouse`
+(`ui/inputSource.ts`) and the replay's input track still says "click", not "gamepad".
+
+Three things are particular to the lock:
+
+- **Pointer capture is refused under a lock** (the Pointer Events spec throws InvalidStateError),
+  so `setPointerCapture`/`releasePointerCapture` do nothing while locked. The drawn cursor's own
+  capture (`captureEl`, the first button down until all are up) does that job.
+- **Escape.** Electron sends every key to Chromium's exclusive-access manager first. There an
+  Escape under a lock releases the lock and is consumed, so the game never sees its keydown. The
+  keyup does arrive. An Escape keyup with no keydown before it, less than 1.5 s after a lock we did
+  not release ourselves, gets its keydown replayed.
+- **When:** only in the desktop app, while the window fills the screen, from the moment the
+  loading screen lifts until the match is disposed. The lock is requested then and again on every
+  trusted pointer release, which is how it comes back after an Alt+Tab. `?dev&confine` forces it
+  in a browser tab on the dev server for testing over CDP.
+
 ## Pairing
 
 The Gamepad API only exposes a pad after one of its buttons has been pressed with the page

@@ -164,6 +164,7 @@ declare const __OW3_SIM_FINGERPRINT__: string;
 import { aimPoseLod, animStride, antialiasing, renderSize, videoSettings } from "./videoQuality";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
+import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
 import type { PickVolume } from "./modelCollision";
 import { setSimProfiler } from "../sim/profile";
@@ -14292,6 +14293,9 @@ export class MapViewerScene {
     this.lastMouse.y = this.canvas.clientHeight / 2;
     this.showScrollArrow(0, 0);
     centreGamepadCursor(this.lastCursor.x, this.lastCursor.y);
+    // …and from here the pointer stays in the game: a fullscreen match in the desktop app locks
+    // it and draws the cursor itself, starting in that same middle (ui/mouseConfine.ts).
+    setMouseConfine(true, this.lastCursor.x, this.lastCursor.y);
   }
 
   holdAtStart(on: boolean): void {
@@ -19112,6 +19116,7 @@ export class MapViewerScene {
   dispose(): void {
     this.disposed = true;
     setGamepadHost(null); // the pad's match actions die with the match
+    setMouseConfine(false); // …and the pointer is the OS's again
     this.stop();
     // The listeners first: they are the only leak that would keep FIRING — every keydown
     // handler a dead match left on `window` still answers keys typed at the main menu.
