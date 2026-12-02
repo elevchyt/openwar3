@@ -139,6 +139,13 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // the middle of either slider is the speed OpenWar3 has always panned at.
   { key: "mouseScrollSpeed", frame: "MouseScrollSlider", kind: "range", panel: "gameplay", def: 50 },
   { key: "mouseScrollDisable", frame: "MouseScrollDisableCheckBox", escFrame: "MouseScrollDisable", kind: "bool", panel: "gameplay", def: false },
+  // "Confine Mouse", on the "Disable Mouse Scroll" row: a fullscreen match in the desktop app
+  // LOCKS the pointer and draws the cursor itself, so a flick at the edge stops in the scroll
+  // band as it does in Warcraft III (ui/mouseConfine.ts). Not a WC3 row — the original confines
+  // the cursor in fullscreen without asking — so frame, label and default are ours. OFF by
+  // default, the developer's call: a cursor the page draws moves only when the game draws a
+  // frame, so it trails the mouse, and its tooltip says so. Live through `applyScrollOptions`.
+  { key: "confineMouse", frame: "ConfineMouseCheckBox", kind: "bool", panel: "gameplay", def: false },
   { key: "keyScrollSpeed", frame: "KeyScrollSlider", kind: "range", panel: "gameplay", def: 50 },
   // Four rows the game had here are GONE (issue #142), and the panel is shorter for it. Three
   // of them — Enhanced Tooltips, the Subgroup order modifier key and Enable formation movement

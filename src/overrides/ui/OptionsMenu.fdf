@@ -161,6 +161,21 @@ Frame "TEXT" "ShowHotkeysLabel" INHERITS "StandardInfoTextTemplate" {
     Text "SHOW_HOTKEYS_ON_BUTTONS",
 }
 
+// "Confine Mouse" — on the "Disable Mouse Scroll" row, after its label: the row is about the
+// mouse at the screen's edge and has the panel's width to spare, so the panel grows no row for
+// it (the Video panel shares its "Vertical Sync" row the same way). The gap is the one between
+// the Video panel's 4:3 Menus and Antialiasing pairs (0.035). A fullscreen match in the desktop
+// app locks the pointer and draws the cursor itself (src/ui/mouseConfine.ts); its tooltip
+// carries the cost (`bindConfineRow`).
+Frame "GLUECHECKBOX" "ConfineMouseCheckBox" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
+    SetPoint LEFT, "MouseScrollDisableLabel", RIGHT, 0.035, 0.0,
+}
+
+Frame "TEXT" "ConfineMouseLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint LEFT, "ConfineMouseCheckBox", RIGHT, 0.01, 0.0,
+    Text "CONFINE_MOUSE",
+}
+
 Frame "GLUECHECKBOX" "ComputerPlusDefaultCheckBox" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
     SetPoint TOPLEFT, "AutosaveReplayCheckBox", BOTTOMLEFT, 0.0, -0.005,
 }

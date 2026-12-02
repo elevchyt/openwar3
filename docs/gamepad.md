@@ -98,6 +98,10 @@ Three things are particular to the lock:
   Escape under a lock releases the lock and is consumed, so the game never sees its keydown. The
   keyup does arrive. An Escape keyup with no keydown before it, less than 1.5 s after a lock we did
   not release ourselves, gets its keydown replayed.
+- **Only when asked for:** Options → Gameplay → "Confine Mouse" (beside "Disable Mouse Scroll"
+  on both panels; on the narrow F10 panel the pair is one centred row), off by default. A cursor the page draws moves only when the game draws a frame, so it trails the
+  mouse, which on a 144 Hz display read as the whole game running slower. The row's tooltip
+  says so.
 - **When:** only in the desktop app, while the window fills the screen, from the moment the
   loading screen lifts until the match is disposed. The lock is requested then and again on every
   trusted pointer release, which is how it comes back after an Alt+Tab. `?dev&confine` forces it

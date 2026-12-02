@@ -22,6 +22,7 @@ import { showGlueDialog } from "./glueDialog";
 import { dressHotkeyEditorButton, showHotkeyEditor } from "./hotkeyEditor";
 import { bindGamepadButton, gamepadButtonPressed } from "./gamepad";
 import { bindVoiceRow, voiceDownloadPressed } from "./voiceOptions";
+import { bindConfineRow } from "./mouseConfine";
 
 // The Options screen (issue #81), built from the game's own UI\FrameDef\Glue\OptionsMenu.fdf:
 // the three category buttons (Gameplay / Video / Sound) down the right, the settings for the
@@ -244,6 +245,7 @@ export async function mountOptions(
       container,
       vfs,
     });
+    bindConfineRow(s); // "Confine Mouse": its tooltip, and greyed in a browser tab
   }
 
   /** The editor's button stands beside "Hotkeys:" only while it says Custom — the one rung with

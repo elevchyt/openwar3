@@ -1,4 +1,5 @@
 import type { Options } from "../data/options";
+import { setConfineOption } from "../ui/mouseConfine";
 
 // The two scroll-speed rows of the Options screen's Gameplay panel — "Mouse Scroll:",
 // "Disable Mouse Scroll" and "Keyboard Scroll:" — as a module singleton the camera reads,
@@ -39,6 +40,8 @@ export function applyScrollOptions(opts: Options): void {
   keyScale = scaleOf(typeof opts.keyScrollSpeed === "number" ? opts.keyScrollSpeed : 50);
   mouseScale = scaleOf(typeof opts.mouseScrollSpeed === "number" ? opts.mouseScrollSpeed : 50);
   mouseOn = opts.mouseScrollDisable !== true;
+  // …and "Confine Mouse", the checkbox that shares the Disable row (ui/mouseConfine.ts).
+  setConfineOption(opts.confineMouse === true);
 }
 
 /** "Keyboard Scroll:" — what the arrow keys' pan speed is multiplied by. */

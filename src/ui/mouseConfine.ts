@@ -1,5 +1,7 @@
 import { isDesktopApp } from "../assets/nativeInstall";
+import type { FdfScreen } from "./fdf/render";
 import { virtualMouse, type Mods } from "./gamepad";
+import { setGameTip } from "./gameTip";
 
 // THE CURSOR STAYS IN THE GAME during a fullscreen match in the desktop app.
 //
@@ -28,9 +30,18 @@ import { virtualMouse, type Mods } from "./gamepad";
 // Alt+Tab took it away. Asked on the release, not the press, so the click that re-locks happens
 // entirely on the unlocked mouse and no half of it is replayed.
 //
+// It is an OPTION, off by default (Options → Gameplay → "Confine Mouse", on the "Disable Mouse
+// Scroll" row; `setConfineOption`). The price is the cursor itself: the OS draws its pointer the
+// instant the mouse moves, while a cursor the page draws moves only when the game draws its next
+// frame, so it trails the hand by a frame or two — more whenever the frame rate drops — and on
+// the developer's 144 Hz machine that read as the whole game running slower. The row's tooltip
+// says so (`bindConfineRow`).
+//
 // OURS, the way it is done — the behaviour is the game's.
 
 let wanted = false;
+/** Options → Gameplay → "Confine Mouse" (data/options.ts `confineMouse`, off by default). */
+let optionOn = false;
 let installed = false;
 /** We are the ones releasing the lock (`exitPointerLock`), so its loss is not the player's Esc. */
 let selfRelease = false;
@@ -58,7 +69,7 @@ function locked(): boolean {
 const FORCED = import.meta.env.DEV && typeof location !== "undefined" && /[?&]dev\b/.test(location.search) && /[?&]confine\b/.test(location.search);
 
 function shouldLock(): boolean {
-  return wanted && (FORCED || (isDesktopApp() && fullscreen())) && document.hasFocus();
+  return wanted && (FORCED || (optionOn && isDesktopApp() && fullscreen())) && document.hasFocus();
 }
 
 function requestLock(): void {
@@ -203,4 +214,34 @@ export function setMouseConfine(on: boolean, x = -1, y = -1): void {
   }
   if (on) requestLock();
   else if (locked()) release();
+}
+
+/** The "Confine Mouse" checkbox's value, pushed by `applyScrollOptions` (render/scrollOptions.ts)
+ *  at boot and on every change of either Options panel. Unticked mid-match, the lock goes at
+ *  once; ticked, it is taken on the next click, since a lock wants a user activation. */
+export function setConfineOption(on: boolean): void {
+  optionOn = on;
+  if (!on && locked() && !FORCED) release();
+}
+
+/** What the row explains on hover — the cost first, since it is the reason the box is off. In
+ *  the game's tooltip markup: gold for the name, red for the warning. */
+const TIP =
+  "|cffffcc00Confine Mouse|r|n" +
+  "Keeps the cursor inside the game during a fullscreen match, as Warcraft III does,|n" +
+  "so a flick at the edge of the screen stops there and scrolls the map — for a|n" +
+  "second monitor, or a desktop that lets the pointer leave a fullscreen window.|n|n" +
+  "|cffff3030Can make the game feel slower.|r The game has to draw this cursor itself,|n" +
+  "so it moves only when a frame is drawn: it trails the mouse slightly, and|n" +
+  "more whenever the frame rate drops.";
+const TIP_BROWSER = `${TIP}|n|nDesktop app only — a browser tab cannot keep the cursor.`;
+
+/** Dress the row on either Options panel (each one's `bind`, after its rows are bound): the
+ *  hover slab, and in a browser tab a greyed box, as "Vertical Sync" is there. */
+export function bindConfineRow(screen: FdfScreen): void {
+  const desktop = isDesktopApp() || FORCED;
+  // On the BOX: a TEXT frame takes no pointer (every FDF frame is pointer-events: none).
+  const box = screen.frame("ConfineMouseCheckBox");
+  if (box) setGameTip(box, desktop ? TIP : TIP_BROWSER);
+  if (!desktop) screen.checkBox("ConfineMouseCheckBox")?.setEnabled(false);
 }

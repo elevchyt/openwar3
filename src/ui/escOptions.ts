@@ -17,6 +17,7 @@ import { applyHotkeyOptions } from "../data/hotkeys";
 import { applyScrollOptions } from "../render/scrollOptions";
 import { bindGamepadButton } from "./gamepad";
 import { bindVoiceRow } from "./voiceOptions";
+import { bindConfineRow } from "./mouseConfine";
 import { dressHotkeyEditorButton, showHotkeyEditor } from "./hotkeyEditor";
 import { applyVoiceOptions } from "../voice/control";
 import {
@@ -206,6 +207,7 @@ export class EscOptions {
       enabled: () => { this.committed.voiceControl = true; this.working.voiceControl = true; },
       ...this.host.dialogDoor(),
     });
+    bindConfineRow(screen); // "Confine Mouse": its tooltip, and greyed in a browser tab
     const { locked } = this.host.gameSpeed();
     if (locked) this.workingSpeed = this.host.gameSpeed().speed;
     const speed = screen.slider("GameSpeedSlider");

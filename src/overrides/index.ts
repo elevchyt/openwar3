@@ -168,6 +168,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     }),
   ],
   add: [
+    { frame: "ConfineMouseCheckBox", into: "GameplayPanel" }, // on the Disable Mouse Scroll row
+    { frame: "ConfineMouseLabel", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultCheckBox", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultLabel", into: "GameplayPanel" },
     { frame: "HealthBarStyleLabel", into: "GameplayPanel" },
@@ -229,6 +231,10 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     // "Environmental Effects" takes the retired "Sound Provider:" row's anchor, under Subtitles,
     // flush as this panel's checkboxes stack (-0.005 + 0.005 = the 0.0 Positional uses).
     { from: "ProviderLabel", to: "SubtitlesCheckBox", dy: 0.005, only: ["EnviroCheckBox"] },
+    // "Disable Mouse Scroll" moves LEFT to make room for "Confine Mouse" beside it, so the two
+    // pairs are one row centred on the panel (measured: 0.041 puts the row's middle on the
+    // panel's, see EscMenuOptionsPanel.fdf).
+    { from: "MouseScrollSlowLabel", to: "MouseScrollSlowLabel", dx: -0.041, only: ["MouseScrollDisable"] },
   ],
   remove: [
     // Three rows whose only honest value is ON (issue #142's reasons, panel for panel), each a
@@ -249,6 +255,8 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     "ProviderLabel", "ProviderValue",
   ],
   add: [
+    { frame: "ConfineMouseCheckBox", into: "GameplayPanel" }, // after "Disable Mouse Scroll"
+    { frame: "ConfineMouseLabel", into: "GameplayPanel" },
     { frame: "HealthBarStyleLabel", into: "GameplayPanel" },
     { frame: "EscHealthBarStyleMenu", into: "GameplayPanel" },
     { frame: "HotkeysLabel", into: "GameplayPanel" },

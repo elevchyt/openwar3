@@ -133,6 +133,24 @@ Frame "TEXT" "ShowHotkeysLabel" INHERITS "EscMenuLabelTextTemplate" {
     Text "SHOW_HOTKEYS_ON_BUTTONS",
 }
 
+// "Confine Mouse" (src/ui/mouseConfine.ts), after "Disable Mouse Scroll" as on the glue panel.
+// This panel is 0.288 wide, and the two pairs together are ~0.25 of it (two 0.024 boxes, the
+// 0.005/0.003 box-to-label steps, and the two captions as printed — "Disable Mouse Scroll" 0.108,
+// "Confine Mouse" 0.079), so the row is laid out as ONE centred line: the game's "Disable" box
+// is moved left (ESC_OPTIONS_OVERRIDE's `repoint`) so the pair's middle is the panel's, and this
+// box stands 0.0075 past the end of the "Disable" caption. Hung off that caption's LEFT, not its
+// RIGHT: the frame is a fixed 0.16 wide, longer than the words in it.
+Frame "GLUECHECKBOX" "ConfineMouseCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
+    SetPoint LEFT, "MouseScrollDisableLabel", LEFT, 0.1152, 0.0,
+}
+
+Frame "TEXT" "ConfineMouseLabel" INHERITS "EscMenuLabelTextTemplate" {
+    SetPoint LEFT, "ConfineMouseCheckBox", RIGHT, 0.003, 0.0,
+    Width 0.1,
+    Height 0.024,
+    Text "CONFINE_MOUSE",
+}
+
 // "Voice Control" (src/voice/), the row under "Show hotkeys on command buttons" — the same two
 // faces as the glue panel's (see `OptionsMenu.fdf`): a button that fetches the speech model, or
 // the checkbox once it is here. Same frame names, so one OPTION_DEFS row binds on either screen.
