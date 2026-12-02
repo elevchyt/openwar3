@@ -200,6 +200,23 @@ if (RENDERER === "software") {
   app.commandLine.appendSwitch("ignore-gpu-blocklist");
 }
 
+// SDR, always. Warcraft III draws 8-bit sRGB straight to the display (Direct3D 8, no colour
+// management, no HDR path of any kind), so a compositor told this window can do more is told
+// something the game never does. Reported on CachyOS/Hyprland: Chromium's Wayland backend speaks
+// the colour-management protocol (`wp_color_manager_v1`, Chromium's `WaylandWpColorManagerV1`
+// feature — the runtime name is the source's `kWaylandWpColorManagerV1` without its `k`, as the
+// Electron 44 binary's strings show), and Hyprland answered by negotiating HDR for a fullscreen
+// game whose every colour is SDR. Turning the feature off leaves the window an undescribed
+// surface, which every compositor takes as sRGB; `force-color-profile=srgb` makes the
+// renderer itself assume an sRGB display, so nothing is re-mapped toward a wider gamut either —
+// the pixel the page writes is the pixel shown, as it was in the original. Linux only: that is
+// where the report is and where the protocol lives; an unknown feature name is ignored, so the
+// i386 AppImage's older Chromium takes the same line harmlessly.
+if (process.platform === "linux") {
+  app.commandLine.appendSwitch("disable-features", "WaylandWpColorManagerV1");
+  app.commandLine.appendSwitch("force-color-profile", "srgb");
+}
+
 // Every time the GPU process went down this run. Chromium gives up on the GPU after it crashes a
 // few times, which is the OTHER way a page ends up with no WebGL, and only the main process hears
 // it happen — so it rides along in the GPU report (`ow3:gpu-report`).
