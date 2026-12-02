@@ -430,6 +430,13 @@ const CARRIER_FALL_G = 3000;
 const CAST_SOUND_FILES: Record<string, string> = {
   AUim: "Units\\Undead\\HeroCryptLord\\Impale.wav",
 };
+/**
+ * Casts whose sound is the CASTER's own SND event and belongs to the head of the GESTURE, not
+ * to the cast point. WC3 sounds a model event as the clip passes it, and HeroWarden.mdx keys
+ * `SNDxAEFK` 34 ms into "Spell Slam" — the spin the knives fly with (world.ts CAST_START_ART).
+ * Played at the cast point it arrived half a second after the knives it belongs to.
+ */
+const GESTURE_SOUNDED = new Set(["AEfk"]);
 /** How far past a clip's start frame (ms) a carrier's SND event still counts as "on it". */
 const CARRIER_EVENT_SLACK = 50;
 
@@ -18685,6 +18692,9 @@ export class MapViewerScene {
           const caster = world.units.get(c.casterId);
           const casterSeen = !caster || this.pointVisible(caster.x, caster.y);
           if (casterSeen) this.rts!.playCastAnim(c.casterId, c.code, c.hold, c.loop, c.abilityId);
+          if (casterSeen && caster && GESTURE_SOUNDED.has(c.code)) {
+            this.sounds?.playModelAbilityEvent(this.rts!.renderedModelPath(c.casterId), c.code, { x: caster.x, y: caster.y, z: this.rts!.groundHeightAt(caster.x, caster.y) });
+          }
           // A delayed-strike spell drops its "beware" art as the wind-up STARTS, and the
           // sound rides that model: FlameStrikeTarget.mdx fires its SND…AHFT event at frame
           // 0 of its birth clip, so Flame Strike's rising howl begins with the cast point's
@@ -18714,6 +18724,7 @@ export class MapViewerScene {
           // whichever model plays the gesture — which for Fan of Knives is the WARDEN, not the
           // spell's art (see playModelAbilityEvent). Asking her model by code is exact; the
           // art chain below is the guess we fall back to.
+          if (GESTURE_SOUNDED.has(c.code)) continue; // …already heard with the gesture
           const own = CAST_SOUND_FILES[c.code];
           if (own) {
             this.sounds?.playSpellFile(own, at);

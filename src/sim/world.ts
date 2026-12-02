@@ -3736,11 +3736,16 @@ const PRECAST_WARNING = new Set(["AHfs"]);
  *
  *   [AEbl] Specialart = …\Blink\BlinkCaster.mdl   the smoke she goes out in
  *
- * Fan of Knives' burst (`[AEfk] Effectart = …\FanOfKnives\FanOfKnivesCaster.mdl`) USED to be
- * here too and was taken back out: a wind-up can be INTERRUPTED (a stun, an order), and art
- * dropped at the button press then played for a cast that never happened — no damage, no
- * mana, no cooldown, just the knives. In the real game the burst comes with the blades, so it
- * is emitted by the spell's own handler (spells.ts AEfk), which only a completed cast reaches.
+ *   [AEfk] Effectart  = …\FanOfKnives\FanOfKnivesCaster.mdl  the fan of knives itself
+ *
+ * Fan of Knives' burst has been on both sides of this line. It was moved to the effect
+ * (6d7f89fe) so a stun in the 0.5 s Cast Point would not throw knives for a cast that never
+ * happened — but in the original game the knives fly with the SPIN, at the start of the
+ * gesture (confirmed by the developer against the real client), and the Warden's model says
+ * the same thing: its own `SNDxAEFK` event is keyed 34 ms into "Spell Slam" (38167 in
+ * [38133, 39333]), so the throw is authored at the head of the clip. The damage, the mana and
+ * the cooldown still wait for the cast point (spells.ts AEfk). An interrupted wind-up therefore
+ * shows the knives and deals nothing, exactly as the gesture it belongs to does.
  *
  * `follow` = ride the caster (a flourish that moves with it); false = stand where it was struck,
  * which is what Blink's plume needs — it is "art to LEAVE BEHIND at old coordinate" and the
@@ -3751,7 +3756,7 @@ const PRECAST_WARNING = new Set(["AHfs"]);
  * pair does not split across the wind-up and the OTHER half — Blink's arrival — is what
  * still sounds at the cast point (see SPELL_SOUND_ART). FanOfKnivesCaster.mdx keys no such
  * event: Fan of Knives puts its cast sound on the WARDEN (`SNDXAEFK` on HeroWarden.mdx →
- * FanOfKnives.wav), which the renderer asks for by ability code at the cast point. Asking
+ * FanOfKnives.wav), which the renderer plays with the gesture too (GESTURE_SOUNDED). Asking
  * the burst for a sound it hasn't got would fall through to "any WAV in the effect folder",
  * and the only WAVs there are the three MissileHit clips.
  */
@@ -3786,6 +3791,9 @@ const ITEM_CORPSE_SPELL: Record<string, string> = {
 };
 const CAST_START_ART: Record<string, (d: AbilityDef) => { art: string; follow: boolean; sound: boolean }> = {
   AEbl: (d) => ({ art: d.specialArt, follow: false, sound: true }),
+  // NOT riding her: the model IS the fan (16 ribbon blades flying out ~470 u/s for 1.6 s,
+  // twice her 0.83 s backswing), and a Warden who walks off mid-fan must not carry it along.
+  AEfk: (d) => ({ art: d.effectArt, follow: false, sound: false }),
 };
 /**
  * Abilities whose `Cast` column is NOT a casting time.
