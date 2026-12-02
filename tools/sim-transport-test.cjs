@@ -279,6 +279,35 @@ console.log("Load: the Zeppelin and its passenger walk towards each other");
   world.unloadBurrow(zep.id);
 }
 
+console.log("Load from a SHIP: it sails for the water nearest the passenger, at once");
+{
+  // The Broken Isles: a ship told to load an Archer up the beach chased the Archer's own spot,
+  // found no water route to it, and sat at anchor until the Archer had walked down to it.
+  const ship = world.add(
+    {
+      id: 902, typeId: "etrs", owner: 0, team: 0, race: "nightelf", x: 1900, y: 400,
+      prevX: 1900, prevY: 400, facing: 0, speed: 270, turnRate: 0.6, radius: 48, flying: false,
+      flyHeight: 0, sightDay: 1400, sightNight: 1400, hp: 500, maxHp: 500, mana: 0, maxMana: 0,
+      armor: 0, baseArmor: 0, baseMaxHp: 500, baseMaxMana: 0, baseSpeed: 270,
+      weapons: [], attackType: "normal", armorType: "medium", food: 0, foodMade: 0,
+      goldCost: 0, lumberCost: 0, buildTime: 0, worker: null, abilities: ["Sch5"], buffs: [],
+      inventory: [], footprint: 4, hasReservation: false, detectRadius: 0, isSummon: false,
+      depotGold: false, depotLumber: false,
+    },
+    null,
+  );
+  if (!ship.garrisonCap) ship.garrisonCap = world.computeGarrisonCap("etrs");
+  const archer = unit({ typeId: "hfoo", x: 100, y: 400, speed: 0, baseSpeed: 0 }); // a passenger that cannot walk
+  check("Load took", world.issueLoad(ship.id, archer.id), true);
+  check("the ship is under way at once", ship.moving, true);
+  ticks(360);
+  const [bx, by] = grid.worldToCell(ship.x, ship.y);
+  check("…and has come in to the shore nearest him", Math.abs(ship.x - 1024) < 200, true);
+  check("…without leaving the water", grid.walkable(bx, by, "water"), true);
+  world.removeUnit(ship.id); // moored on the beach the next checks land a party on
+  world.removeUnit(archer.id);
+}
+
 console.log("a right-click board also fetches an IDLE transport — and never a busy one");
 {
   const zep = zeppelin({ x: 900, y: 1700 });

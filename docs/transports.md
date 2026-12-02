@@ -40,7 +40,11 @@ it.
   same meeting from the other end, but only fetches an **idle** transport; one that is sailing
   somewhere keeps its order and the passenger walks the whole way. With the aimed passenger
   aboard, `tickLoad` goes on to the nearest other unit still walking to it, so a group is
-  collected rather than made to finish the walk.
+  collected rather than made to finish the walk. A SHIP cannot go where its passenger stands,
+  so it sails for its BERTH (`fetchPassenger` / `berthNear`): the water nearest the passenger
+  in the ship's own body of water, re-taken a few times a second as the passenger walks.
+  Chasing the passenger's own spot inland found no water route, and the ship sat at anchor
+  while the passenger walked the whole way — which read as a follow, not a pick-up.
 - **The hold has a Targets Allowed** (`issueGarrison`). `Sch3`/`Sch5` are
   `ground,friend,vuln,invu,nonsapper`, read through `targsKindError` like a spell's, so a Goblin
   Sapper (UnitBalance `type` "Sapper") is refused at the door — issue #362.

@@ -991,7 +991,7 @@ export class RtsController {
   // whose last second fades the body away → gone. It never has a `corpseId`, because a hero
   // leaves no remains for anything to raise, eat or carry — see SimWorld.spawnCorpse.
   private corpses: Array<{ instance: Instance; corpseId: number; anims: AnimSet; phaseT: number; phase: CorpsePhase; hero?: boolean; heroId?: number; held?: boolean; fadeFrom?: Float32Array }> = [];
-  private flashRequests: Array<{ x: number; y: number; z: number; radius: number; color: [number, number, number]; sizeToRadius: boolean }> = [];
+  private flashRequests: Array<{ x: number; y: number; z: number; radius: number; color: [number, number, number]; sizeToRadius: boolean; unitId?: number }> = [];
   private treePulses: Array<{ x: number; y: number }> = []; // trees to flash yellow on harvest
   // scratch buffers to avoid per-frame allocation
   private loc = new Float32Array(3);
@@ -4090,7 +4090,7 @@ export class RtsController {
     // be off screen, and a ring drawn in the world is the honest place to say where it went.
     const selR = this.byId.get(heroId)?.selRadius ?? hero.radius;
     this.ack(false); // the move quote: this is a move order, not an attack
-    this.flashRing(hero.x, hero.y, selR, FLASH_GREEN, false, this.liftOver(this.byId.get(heroId), hero.x, hero.y));
+    this.flashRing(hero.x, hero.y, selR, FLASH_GREEN, false, this.liftOver(this.byId.get(heroId), hero.x, hero.y), heroId);
     return true;
   }
 
@@ -7860,7 +7860,7 @@ export class RtsController {
         if (any) {
           this.orderMode = null;
           this.ack(true);
-          this.flashAttack(target.x, target.y, this.byId.get(picked)?.selRadius ?? target.radius, this.liftOver(this.byId.get(picked), target.x, target.y));
+          this.flashAttack(target.x, target.y, this.byId.get(picked)?.selRadius ?? target.radius, this.liftOver(this.byId.get(picked), target.x, target.y), picked);
           return true;
         }
         if (this.onlyOrderee(picked)) return this.refuseOrder("Notself"); // "Unable to target self."
@@ -7975,7 +7975,7 @@ export class RtsController {
         const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
         const own = !!prim && target.owner === prim.owner;
         this.groupMoveTo(target, picked, queued);
-        this.flashRing(target.x, target.y, e?.selRadius ?? target.radius, own ? FLASH_GREEN : FLASH_YELLOW, !!target.building, this.liftOver(e, target.x, target.y));
+        this.flashRing(target.x, target.y, e?.selRadius ?? target.radius, own ? FLASH_GREEN : FLASH_YELLOW, !!target.building, this.liftOver(e, target.x, target.y), picked);
         return true;
       }
     }
@@ -11189,7 +11189,7 @@ export class RtsController {
           let any = false;
           for (const id of this.orderees) if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "attack", targetId: picked, solo: this.soloOrder() }, queued: queued })) any = true;
           if (any) {
-            this.flashRing(target.x, target.y, selR, FLASH_RED, false, lift);
+            this.flashRing(target.x, target.y, selR, FLASH_RED, false, lift, picked);
             return;
           }
           if (this.refuseAttackTarget(picked)) return; // a tower, pointed past its range
@@ -11201,7 +11201,7 @@ export class RtsController {
           let any = false;
           for (const id of this.orderees) if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "attack", targetId: picked, force: true, solo: this.soloOrder() }, queued: queued })) any = true;
           if (any) {
-            this.flashRing(target.x, target.y, selR, FLASH_RED, false, lift);
+            this.flashRing(target.x, target.y, selR, FLASH_RED, false, lift, picked);
             return;
           }
         } else if (target.building) {
@@ -11217,14 +11217,14 @@ export class RtsController {
           // full one falls through to the follow below, which is what the click otherwise
           // means.
           if (!enemy && this.sim.isTransport(target) && this.boardTransport(target, picked)) {
-            this.flashRing(target.x, target.y, selR, FLASH_GREEN, false, lift);
+            this.flashRing(target.x, target.y, selR, FLASH_GREEN, false, lift, picked);
             return;
           }
           // …and the other way round: a transport SELECTED and a friendly ground unit
           // clicked is the transport's own Load — it goes to pick the unit up while the unit
           // walks to meet it. Only for units the player controls (it is an order to both).
           if (!enemy && this.selectionHasTransport() && this.loadInto(picked)) {
-            this.flashRing(target.x, target.y, selR, FLASH_GREEN, false, lift);
+            this.flashRing(target.x, target.y, selR, FLASH_GREEN, false, lift, picked);
             return;
           }
           // A damaged MECHANICAL unit of ours or an ally's — a Siege Engine, a Glaive Thrower,
@@ -11251,7 +11251,7 @@ export class RtsController {
             if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "follow", targetId: picked, offX: o?.[0], offY: o?.[1] }, queued: queued })) any = true;
           }
           if (any || menders.size) {
-            this.flashRing(target.x, target.y, selR, FLASH_GREEN, false, lift); // green follow / repair confirm
+            this.flashRing(target.x, target.y, selR, FLASH_GREEN, false, lift, picked); // green follow / repair confirm
             return;
           }
         }
@@ -11353,7 +11353,7 @@ export class RtsController {
     const host = mine.entangledBy > 0 ? this.sim.units.get(mine.entangledBy) : undefined;
     if (host && host.garrisonCap > 0 && prim && !this.sim.hostile(prim, host)) {
       if (this.manHold(host, host.id)) {
-        this.flashRing(host.x, host.y, this.byId.get(host.id)?.selRadius ?? host.radius, FLASH_GREEN);
+        this.flashRing(host.x, host.y, this.byId.get(host.id)?.selRadius ?? host.radius, FLASH_GREEN, true, 0, host.id);
         return true;
       }
     }
@@ -11542,7 +11542,7 @@ export class RtsController {
     for (const id of this.orderees) if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "attack", targetId: picked, force: destructible, solo: this.soloOrder() }, queued })) any = true;
     if (any) {
       const e = this.byId.get(picked);
-      this.flashRing(target.x, target.y, e?.selRadius ?? target.radius, FLASH_RED, !!target.building, this.liftOver(e, target.x, target.y));
+      this.flashRing(target.x, target.y, e?.selRadius ?? target.radius, FLASH_RED, !!target.building, this.liftOver(e, target.x, target.y), picked);
       return;
     }
     this.refuseAttackTarget(picked); // "Target is outside range." — the tower cannot come to it
@@ -11818,16 +11818,19 @@ export class RtsController {
    *  caller. `big` MUST match how the target's hover/selection ring is sized so the
    *  order flash is the SAME size as hovering it: units use the constant ring
    *  (big=false), buildings/mines/trees size to their footprint radius (big=true). */
-  private flashRing(x: number, y: number, radius: number, color: [number, number, number], big = true, lift = 0): void {
+  private flashRing(x: number, y: number, radius: number, color: [number, number, number], big = true, lift = 0, unitId?: number): void {
     // `lift` floats the flash to an air target's altitude so it hugs the flyer
     // instead of blinking on the ground beneath it (matches its selection ring).
-    this.flashRequests.push({ x, y, z: this.heightAt(x, y) + lift, radius, color, sizeToRadius: big });
+    // `unitId` is the BODY the order was aimed at: the renderer moves the flash with it for
+    // as long as it blinks (indicatorRing), so a ring confirming an attack on, or a follow of,
+    // a unit on the move stays round that unit rather than on the ground it was clicked at.
+    this.flashRequests.push({ x, y, z: this.heightAt(x, y) + lift, radius, color, sizeToRadius: big, unitId });
   }
   private flashTarget(x: number, y: number, radius: number): void {
     this.flashRing(x, y, radius, FLASH_YELLOW); // yellow harvest-target flash (mine/tree → sized)
   }
-  private flashAttack(x: number, y: number, radius: number, lift = 0): void {
-    this.flashRing(x, y, radius, FLASH_RED, false, lift); // red attack-target flash on a unit → constant ring
+  private flashAttack(x: number, y: number, radius: number, lift = 0, unitId?: number): void {
+    this.flashRing(x, y, radius, FLASH_RED, false, lift, unitId); // red attack-target flash on a unit → constant ring
   }
 
   /** Trees to pulse yellow since the last drain (renderer tints the doodad). */
@@ -11839,7 +11842,7 @@ export class RtsController {
   }
 
   /** Harvest-flash requests since the last drain (renderer renders + times them). */
-  drainFlashes(): Array<{ x: number; y: number; z: number; radius: number; color: [number, number, number]; sizeToRadius: boolean }> {
+  drainFlashes(): Array<{ x: number; y: number; z: number; radius: number; color: [number, number, number]; sizeToRadius: boolean; unitId?: number }> {
     if (!this.flashRequests.length) return this.flashRequests;
     const out = this.flashRequests;
     this.flashRequests = [];

@@ -3053,6 +3053,12 @@ const ATTACK_LEASH = 48;
 // without that an attack order at an enemy across a treeline walked the unit INTO the
 // trees and parked it there, while a move order to the same spot went round (developer).
 const COMBAT_EXPANSIONS = 700;
+/** How far (in pathing cells) from a passenger a ship looks for water to come in to — see
+ *  SimWorld.berthNear. 96 cells is 3072 world units, more than a screen: a passenger further
+ *  inland than that is simply left to walk, and the ship waits at anchor until it is in reach.
+ *  (48 left the ship idling for the first seconds of an ordinary pick-up of an Archer up the
+ *  beach on The Broken Isles.) The ring search runs a few times a second per fetching ship. Ours. */
+const BERTH_REACH = 96;
 // The SHORTEST wait between two escalated (long-budget) path searches — see SimWorld.escalate.
 // Eight steps is ~7.5 a second, which is plenty for an army finding its way round a forest
 // one unit at a time, and few enough that a crush at a choke cannot turn the ceiling into
@@ -7584,7 +7590,47 @@ export class SimWorld {
     b.stuckRetries = 0;
     b.waitT = 0;
     b.repathT = 0;
-    this.chase(b, p);
+    this.fetchPassenger(b, p, 0);
+  }
+
+  /**
+   * Steer a transport towards the passenger it is going to pick up.
+   *
+   * A Zeppelin flies straight at it (`chase`). A SHIP cannot go where its passenger stands, and
+   * chasing the passenger's own spot inland — a capped search for a goal in no water it can
+   * reach — found no route at all: the boat sat at anchor while the Archer walked the whole
+   * way down to it, which reads exactly like a follow order rather than a pick-up. So a ship
+   * sails for its BERTH instead: the water nearest the passenger that is in the ship's own body
+   * of water (`regionAt` in the water domain, at the ship's footprint), and the passenger walks
+   * to the door as it does for any transport (tickGarrison re-aims as the ship comes in).
+   *
+   * The berth is a ring search, so it is re-taken a few times a second rather than every step
+   * (the clock prioritizesAir keeps, staggered by unit id), and only re-routed when it has
+   * moved by more than chasePoint's own drift — a passenger walking along the shore drags it.
+   */
+  private fetchPassenger(b: SimUnit, p: SimUnit, dt: number): void {
+    if (!b.waterborne || !this.grid) {
+      this.chase(b, p);
+      return;
+    }
+    const off = (b.id % 16) / 64;
+    // dt 0 is the order itself: take the berth at once.
+    if (dt > 0 && Math.floor((this.elapsed + off) * 4) === Math.floor((this.elapsed - dt + off) * 4)) return;
+    const berth = this.berthNear(b, p.x, p.y);
+    if (!berth) return; // no water of ours anywhere near it: wait for the walk-up
+    if (Math.hypot(berth[0] - b.x, berth[1] - b.y) <= PATHING_CELL * 2) return; // moored there already
+    this.chasePoint(b, berth[0], berth[1]);
+  }
+
+  /** The water nearest (x, y) that a waterborne unit can actually sail to — a cell in its own
+   *  water region at its own footprint — or null when there is none within BERTH_REACH cells. */
+  private berthNear(b: SimUnit, x: number, y: number): [number, number] | null {
+    const n = b.footprint;
+    const [ax, ay] = this.grid.footprintAnchor(b.x, b.y, n);
+    const region = this.grid.regionNear(ax, ay, "water", n);
+    const [cx, cy] = this.grid.worldToCell(x, y);
+    const cell = this.grid.nearestWalkable(cx, cy, BERTH_REACH, "water", region >= 0 ? (qx, qy) => this.grid.regionAt(qx, qy, "water", n) === region : undefined);
+    return cell ? this.grid.cellToWorld(cell[0], cell[1]) : null;
   }
 
   /**
@@ -7594,7 +7640,7 @@ export class SimWorld {
    * than made to walk the rest of the way after the first one climbed in. With nobody left
    * on the way, the transport stops where it is.
    */
-  private tickLoad(u: SimUnit): void {
+  private tickLoad(u: SimUnit, dt: number): void {
     const coming = (p: SimUnit | undefined): p is SimUnit =>
       !!p && p.hp > 0 && !p.inBurrow && p.order === "garrison" && p.targetId === u.id;
     let p = u.targetId !== null ? this.units.get(u.targetId) : undefined;
@@ -7623,7 +7669,7 @@ export class SimWorld {
       if (u.moving) this.settle(u);
       return;
     }
-    this.chase(u, p); // a ship's goal snaps to the nearest water; it waits there for the walk-up
+    this.fetchPassenger(u, p, dt); // a ship sails for the water nearest the passenger (its berth)
   }
 
   /** Cargo rides with its carrier. A burrow never moves and this costs it nothing; a ship
@@ -23679,7 +23725,7 @@ export class SimWorld {
           this.tickGarrison(u); // walk to the Orc Burrow, then climb inside
           break;
         case "load":
-          this.tickLoad(u); // a transport going to meet the unit it was told to load
+          this.tickLoad(u, dt); // a transport going to meet the unit it was told to load
           break;
         case "unload":
           this.tickUnload(u, dt); // …or to the point it was told to put its cargo off at

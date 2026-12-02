@@ -2119,7 +2119,7 @@ export class MapViewerScene {
   private lastMouse = { x: 0, y: 0 };
   // Transient harvest-/attack-order ring flashes: a colour + lifetime; the ring itself
   // is (re)painted into ringSplats each frame it's "on" (see tickFlashCircles).
-  private flashRings: Array<{ id: number; t: number; x: number; y: number; radius: number; color: number[]; sizeToRadius: boolean }> = [];
+  private flashRings: Array<{ id: number; t: number; x: number; y: number; deck?: number; radius: number; color: number[]; sizeToRadius: boolean; unitId?: number }> = [];
   private flashSeq = 0;
   // Rings an INDICATOR is blinking round a unit (UnitAddIndicator — the speaker of a
   // transmission). Keyed to the unit rather than to a spot, so the blink follows it.
@@ -11317,7 +11317,7 @@ export class MapViewerScene {
    *  the frame's prune keeps it, and simply not adding it on an "off" frame hides it. */
   private tickFlashCircles(dt: number, live: Set<string>): void {
     for (const req of this.rts?.drainFlashes() ?? []) {
-      this.flashRings.push({ id: this.flashSeq++, t: 0.7, x: req.x, y: req.y, radius: req.radius, color: req.color, sizeToRadius: req.sizeToRadius });
+      this.flashRings.push({ id: this.flashSeq++, t: 0.7, x: req.x, y: req.y, radius: req.radius, color: req.color, sizeToRadius: req.sizeToRadius, unitId: req.unitId });
     }
     for (let i = this.flashRings.length - 1; i >= 0; i--) {
       const f = this.flashRings[i];
@@ -11326,11 +11326,23 @@ export class MapViewerScene {
         this.flashRings.splice(i, 1);
         continue;
       }
+      // A flash aimed at a BODY goes where the body goes, "off" frames included, so each
+      // blink comes back round the unit rather than on the ground it was clicked at
+      // (indicatorRing: the frame's own interpolated position, as the selection ring reads it).
+      // Gone from the field — dead, boarded, in a mine — it finishes where it last saw it.
+      if (f.unitId !== undefined) {
+        const at = this.rts?.indicatorRing(f.unitId);
+        if (at) {
+          f.x = at.x;
+          f.y = at.y;
+          f.deck = at.deck;
+        }
+      }
       // Two on/off blinks over 0.7s — paint the ring only on the "on" phase.
       const on = (f.t % INDICATOR_BLINK) > INDICATOR_BLINK - FLASH_ON;
       // A flash carries its OWN colour (the order it confirms picked it), so its allegiance
       // is never consulted — it is stated only because every ring record carries one.
-      if (on) this.addRing(`flash-${f.id}`, { x: f.x, y: f.y, z: 0, radius: f.radius, owner: -2, team: -2, allegiance: "neutral" }, f.color, false, live);
+      if (on) this.addRing(`flash-${f.id}`, { x: f.x, y: f.y, z: 0, deck: f.deck, radius: f.radius, owner: -2, team: -2, allegiance: "neutral" }, f.color, false, live);
     }
     // An indicator blinks ONCE — the same blink an order flash makes twice — and is gone.
     for (let i = this.indicatorRings.length - 1; i >= 0; i--) {
