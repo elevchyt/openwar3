@@ -284,6 +284,20 @@ export class HotkeyCatalog {
     return this.defaults.get(section.toLowerCase())?.name ?? section;
   }
 
+  /** An engine button (`[CmdMove]` …) on no particular race's card, for the General tab — its
+   *  icon is war3skins' [Default] one. */
+  engineButton(section: string): CatalogButton | null {
+    if (!this.defaults.has(section.toLowerCase())) return null;
+    if (section.toLowerCase() === "cmdcancel") return this.cancel();
+    const art = this.field(section, "art");
+    return {
+      section: this.canonical(section),
+      variant: "",
+      name: plainTip(this.field(section, "tip")) || section,
+      icon: skinValue(this.skins, "Default", art) ?? art,
+    };
+  }
+
   private cancel(): CatalogButton {
     const art = this.field("CmdCancel", "art");
     return {

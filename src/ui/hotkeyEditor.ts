@@ -14,6 +14,9 @@ import { keyName } from "../data/commandStrings";
 import { canSaveCustomKeys, customKeysText, saveCustomKeys } from "../data/customKeys";
 import { CustomKeysDoc, joinList, retip, splitList } from "../data/customKeysDoc";
 import { encodeGameText } from "../vfs/gameText";
+import { loadHelpText } from "../data/uiStrings";
+import { GENERAL_GROUPS, GENERAL_GROUP_LABEL, ORDER_SECTIONS, OTHER_COMMAND_SECTIONS, RESERVED_KEYS, generalKeys, type GeneralGroup, type GeneralKey } from "../data/generalKeys";
+import { drawGeneral } from "./hotkeyGeneral";
 import {
   CATALOG_RACES, HotkeyCatalog, hotkeyField, posField, tipField,
   type CatalogButton, type CatalogCard, type CatalogRace, type CatalogUnit, type KeyVariant,
@@ -95,6 +98,12 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
   const catalog = cachedCatalog?.vfs === opts.vfs ? cachedCatalog.catalog : new HotkeyCatalog(opts.vfs);
   cachedCatalog = { vfs: opts.vfs, catalog };
   const doc = new CustomKeysDoc(customKeysText());
+  const helpLines = await loadHelpText(opts.vfs);
+  const engine = (sections: readonly string[]): CatalogButton[] =>
+    sections.map((x) => catalog.engineButton(x)).filter((b): b is CatalogButton => !!b);
+  const orderButtons = engine(ORDER_SECTIONS);
+  const otherButtons = engine(OTHER_COMMAND_SECTIONS);
+  let general: GeneralKey[] = [];
 
   const scrim = document.createElement("div");
   scrim.className = "glue-dialog-scrim dimmed";
@@ -103,6 +112,9 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
   let screen: FdfScreen | null = null;
   let lib: FdfLibrary | null = null;
   let race: CatalogRace = "human";
+  /** The General tab is up (the keys that belong to no unit), rather than a race's. */
+  let onGeneral = false;
+  let generalGroup: GeneralGroup = "orders";
   let unit: CatalogUnit = catalog.units.find((u) => u.race === race) ?? catalog.units[0];
   let page: CatalogCard["id"] = "main";
   let selected: CatalogButton | null = null;
@@ -352,10 +364,42 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     return items;
   };
 
+  /** Every frame of the race view, which the General tab covers over. */
+  const RACE_VIEW = [
+    "HotkeyCardTitle", "HotkeyCardContainer", "HotkeyPageMain", "HotkeyPageSub", "HotkeyPageContainer", "HotkeyCardHint",
+    "HotkeyButtonName", "HotkeyKeyLabel", "HotkeyKeyEditBox", "HotkeyUnCheckBox", "HotkeyUnLabel", "HotkeyButtonInfo",
+    "HotkeyResetBackdrop",
+  ];
+
+  const paintGeneral = (s: FdfScreen): void => {
+    for (const name of RACE_VIEW) { const el = s.frame(name); if (el) el.hidden = true; }
+    const host = s.frame("HotkeyGeneralSide");
+    if (host) {
+      host.hidden = false;
+      drawGeneral(host, {
+        keys: general,
+        group: generalGroup,
+        keyOf: (b) => keyOf(b),
+        capturing: capturing ? selected : null,
+        iconUrl,
+        pick: (b) => { selected = b; editingUn = false; capturing = true; paint(); },
+      }, (b) => posOf(b));
+    }
+    s.setText("HotkeyStatus", status || (doc.dirty ? "|cffffcc00Unsaved changes|r" : ""));
+  };
+
   const paint = (): void => {
     const s = screen;
     if (!s) return;
-    for (const r of CATALOG_RACES) s.setEnabled(RACE_TAB[r], r !== race);
+    s.setEnabled("HotkeyGeneral", !onGeneral);
+    for (const r of CATALOG_RACES) s.setEnabled(RACE_TAB[r], onGeneral || r !== race);
+    if (onGeneral) return paintGeneral(s);
+    for (const name of ["HotkeyCardTitle", "HotkeyCardContainer", "HotkeyPageContainer", "HotkeyCardHint", "HotkeyButtonName", "HotkeyButtonInfo", "HotkeyUnitListContainer"]) {
+      const el = s.frame(name);
+      if (el) el.hidden = false;
+    }
+    const generalHost = s.frame("HotkeyGeneralSide");
+    if (generalHost) generalHost.hidden = true;
     s.setText("HotkeyCardTitle", `${GILD}${unit.name}|r`);
     const sub = unit.cards.find((c) => c.id !== "main");
     const mainEl = s.frame("HotkeyPageMain");
@@ -377,7 +421,22 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     s.setText("HotkeyStatus", status || (dirty ? "|cffffcc00Unsaved changes|r" : ""));
   };
 
+  const groupItems = (): ListItem[] => GENERAL_GROUPS.map((g) => ({ value: `@${g}`, label: GENERAL_GROUP_LABEL[g] }));
+
+  const pickGeneral = (): void => {
+    onGeneral = true;
+    capturing = false;
+    status = ""; // a refusal speaks for the key box it came from, not the next tab
+    selected = null;
+    screen?.list("HotkeyUnitList")?.setItems(groupItems());
+    screen?.list("HotkeyUnitList")?.select(`@${generalGroup}`);
+    paint();
+  };
+
   const pickRace = (r: CatalogRace): void => {
+    onGeneral = false;
+    capturing = false;
+    status = ""; // a refusal speaks for the key box it came from, not the next tab
     race = r;
     const first = catalog.units.find((u) => u.race === r);
     if (first) unit = first;
@@ -389,6 +448,13 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
   };
 
   const pickUnit = (id: string): void => {
+    if (onGeneral) {
+      if (id.startsWith("@")) generalGroup = id.slice(1) as GeneralGroup;
+      selected = null;
+      capturing = false;
+      paint();
+      return;
+    }
     const u = catalog.units.find((x) => x.id === id && x.race === race);
     const list = screen?.list("HotkeyUnitList");
     if (!u) { list?.select(unit.id); return; } // a group heading is not a unit
@@ -455,7 +521,15 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     if (capturing && selected && s) {
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Escape") { capturing = false; paint(); return; }
+      if (e.key === "Escape") { capturing = false; status = ""; paint(); return; }
+      // Shift, Tab, Alt and Ctrl already mean something on every card (data/generalKeys.ts
+      // RESERVED_KEYS). Say so and keep listening, rather than ignore the press in silence.
+      const reserved = RESERVED_KEYS.get(e.key);
+      if (reserved) {
+        status = `|cffff6060${reserved} is reserved by the game.|r`;
+        paint();
+        return;
+      }
       if (e.key === "Backspace" || e.key === "Delete") {
         const v = variantOf(selected);
         doc.set(selected.section, hotkeyField(v), null);
@@ -518,6 +592,7 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
         HotkeyPageMainText: PAGE_LABEL.main,
       },
       handlers: {
+        HotkeyGeneral: pickGeneral,
         HotkeyRaceHuman: () => pickRace("human"),
         HotkeyRaceOrc: () => pickRace("orc"),
         HotkeyRaceNightElf: () => pickRace("nightelf"),
@@ -533,6 +608,8 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
       onBuild: (s) => {
         screen = s;
         for (const r of CATALOG_RACES) s.setText(`${RACE_TAB[r]}Text`, lib?.string(RACE_STRING[r]) ?? r);
+        s.setText("HotkeyGeneralText", "General");
+        general = generalKeys({ help: helpLines, str: (k) => lib?.string(k) ?? "", orders: orderButtons, others: otherButtons });
         const list = s.list("HotkeyUnitList");
         if (list) {
           list.setItems(unitItems());

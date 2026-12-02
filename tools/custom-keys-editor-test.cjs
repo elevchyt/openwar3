@@ -185,6 +185,23 @@ section("the catalog, against the unpacked install");
     ok("the tavern's heroes are listed under Neutral", unit("Npbm")?.race === "neutral");
     ok("an upgrade's key has one entry per level", cat.levels("Rhme", "") === 3);
     ok("…and a shared button knows who else wears it", cat.usedBy("CmdMove").length > 50);
+
+    // The General tab (data/generalKeys.ts): the [Cmd*] buttons on no unit, and the game's own
+    // key page sorted into groups. A parse that loses its place puts the whole page in one group.
+    const gk = require(join(REPO, ".sim-build", "src", "data", "generalKeys.js"));
+    const help = readFileSync(join(root, "UI", "HelpStrings.txt"), "utf8").split("\n");
+    const engine = (list) => list.map((s) => cat.engineButton(s)).filter(Boolean);
+    const keys = gk.generalKeys({ help, str: () => "", orders: engine(gk.ORDER_SECTIONS), others: engine(gk.OTHER_COMMAND_SECTIONS) });
+    const group = (g) => keys.filter((k) => k.group === g);
+    ok("general: every order is an editable [Cmd*] button", group("orders").filter((k) => k.button).length === 9, group("orders").filter((k) => k.button).map((k) => k.button.section).join(","));
+    ok("…and a [Cmd*] button there wears the [Default] skin's icon", engine(["CmdMove"])[0].icon.length > 0);
+    const find = (g, keys2) => group(g).find((k) => k.keys === keys2);
+    ok("general: the Help page's keys land in their groups", !!find("selection", "Tab") && !!find("groups", "Ctrl + <#>") && !!find("camera", "Insert") && !!find("interface", "F10"));
+    ok("…the MENU half's Esc is the menus', the GAME half's is an order", !!find("interface", "Esc") && !!find("orders", "Esc"));
+    ok("…a key's trailing words are its note, not its key", find("orders", "Alt")?.note === "(when held issuing a command)");
+    ok("…the mouse buttons that are the whole game are left out", !keys.some((k) => /^(Left|Right) Mouse/.test(k.keys)));
+    ok("general: six pockets on the keypad (Tip50)", group("inventory").map((k) => k.keys).join(",") === "Num 7,Num 8,Num 4,Num 5,Num 1,Num 2");
+    ok("general: Shift and Tab are reserved beside Esc, Alt and Ctrl", ["Escape", "Shift", "Tab", "Alt", "Control"].every((k) => gk.RESERVED_KEYS.has(k)));
   }
 }
 

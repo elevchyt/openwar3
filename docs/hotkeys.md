@@ -158,6 +158,18 @@ unit's command card, and the selected button's key.
   DRAGGED to another slot to move it (swapping `Buttonpos` with whatever was there). The drag is
   pointer events and a picture of the icon, never HTML5 drag-and-drop: that would put the
   browser's drag cursor on screen.
+* **The General tab** (first of the six, [`src/data/generalKeys.ts`](../src/data/generalKeys.ts),
+  [`src/ui/hotkeyGeneral.ts`](../src/ui/hotkeyGeneral.ts)) holds the keys that belong to no
+  unit, and the unit list lists its GROUPS while it is up: Unit Orders, Selection, Control
+  Groups, Camera, Inventory, Interface. Only Unit Orders is editable, because only it is in the
+  file's reach: `[CmdMove]` … `[CmdCancel]` are sections like any other, and one edit moves that
+  key on every card. Everything else is fixed in 1.30.4 and shown read-only in the game's own
+  words: `UI\HelpStrings.txt` (the in-game Help page) sorted by key, the minimap column's
+  `MINIMAP*TOOLTIP` strings for Alt-G/T/A/R, Tip50 for the keypad pockets, Tip53 for Shift, and
+  our own "-" (issue #131).
+* **Esc, Shift, Tab, Alt and Ctrl are reserved** (`RESERVED_KEYS`) — each already means something
+  on every card (cancel, queue/add, subgroups, the two held-order modifiers). Pressing one while
+  setting a key says so in the status line and keeps listening, on the race tabs as on General.
 * **Tooltips are not edited.** The heading shows the tooltip as the game draws it, and its
   gilded letter follows the key on its own (`retip`) — in the game's style (`|cffffcc00M|rove`)
   or a generator's bracket (`(|cffffcc00Q|r) Move`), whichever the tip already uses.

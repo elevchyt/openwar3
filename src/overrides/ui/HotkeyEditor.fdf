@@ -43,77 +43,91 @@ Frame "DIALOG" "HotkeyEditor" {
         FontJustificationH JUSTIFYLEFT,
     }
 
-    // --- The race tabs: five small glue buttons, each in the decorated socket Save and Cancel sit
-    // in (`StandardMenuSingleSmallButtonBaseBackdrop`). The screen greys the chosen one.
+    // --- The tabs: General, then the races — six small glue buttons, each in the decorated socket
+    // Save and Cancel sit in (`StandardMenuSingleSmallButtonBaseBackdrop`). The screen greys the
+    // chosen one.
     //
     // That socket is a 512x128 texture whose LEFT THIRD is transparent (its art runs from texel
-    // ~170 to ~506), so at DialogWar3's 0.2325 one socket SHOWS 0.153 — and five of those are
-    // wider than the dialog. So these are drawn at 0.195 (0.128 showing each, 0.008 apart), and
-    // the button is placed by the same texel columns DialogWar3's own 0.2325 socket puts its
-    // 0.095 button at (234..444 of 512): 0.080 wide, 0.026 in from the right. Each socket is
-    // anchored to the dialog rather than to its neighbour, because the transparent third means a
-    // socket's frame and its picture do not start in the same place.
-    Frame "BACKDROP" "HotkeyRaceHumanBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
-        Width 0.195,
+    // ~170 to ~506), so a socket SHOWS 0.656 of its width — and six at DialogWar3's 0.2325 are
+    // far wider than the dialog. So these are drawn at 0.166 (0.109 showing each, 0.006 apart,
+    // from 0.029 to 0.711), and the button is placed by the same texel columns DialogWar3's own
+    // 0.2325 socket puts its 0.095 button at (234..444 of 512): 0.068 wide, 0.022 in from the
+    // right. Each socket is anchored to the dialog rather than to its neighbour, because the
+    // transparent third means a socket's frame and its picture do not start in the same place.
+    Frame "BACKDROP" "HotkeyGeneralBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
+        Width 0.166,
         Height 0.0525,
-        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, -0.036, -0.048,
+        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, -0.0260, -0.048,
+
+        Frame "GLUETEXTBUTTON" "HotkeyGeneral" INHERITS WITHCHILDREN "StandardButtonTemplate" {
+            Width 0.068,
+            Height 0.025,
+            SetPoint TOPRIGHT, "HotkeyGeneralBackdrop", TOPRIGHT, -0.022, -0.013,
+            ButtonText "HotkeyGeneralText",
+            Frame "TEXT" "HotkeyGeneralText" INHERITS "StandardButtonTextTemplate" { }
+        }
+    }
+    Frame "BACKDROP" "HotkeyRaceHumanBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
+        Width 0.166,
+        Height 0.0525,
+        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.0887, -0.048,
 
         Frame "GLUETEXTBUTTON" "HotkeyRaceHuman" INHERITS WITHCHILDREN "StandardButtonTemplate" {
-            Width 0.08,
+            Width 0.068,
             Height 0.025,
-            SetPoint TOPRIGHT, "HotkeyRaceHumanBackdrop", TOPRIGHT, -0.026, -0.013,
+            SetPoint TOPRIGHT, "HotkeyRaceHumanBackdrop", TOPRIGHT, -0.022, -0.013,
             ButtonText "HotkeyRaceHumanText",
             Frame "TEXT" "HotkeyRaceHumanText" INHERITS "StandardButtonTextTemplate" { }
         }
     }
     Frame "BACKDROP" "HotkeyRaceOrcBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
-        Width 0.195,
+        Width 0.166,
         Height 0.0525,
-        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.100, -0.048,
+        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.2034, -0.048,
 
         Frame "GLUETEXTBUTTON" "HotkeyRaceOrc" INHERITS WITHCHILDREN "StandardButtonTemplate" {
-            Width 0.08,
+            Width 0.068,
             Height 0.025,
-            SetPoint TOPRIGHT, "HotkeyRaceOrcBackdrop", TOPRIGHT, -0.026, -0.013,
+            SetPoint TOPRIGHT, "HotkeyRaceOrcBackdrop", TOPRIGHT, -0.022, -0.013,
             ButtonText "HotkeyRaceOrcText",
             Frame "TEXT" "HotkeyRaceOrcText" INHERITS "StandardButtonTextTemplate" { }
         }
     }
     Frame "BACKDROP" "HotkeyRaceNightElfBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
-        Width 0.195,
+        Width 0.166,
         Height 0.0525,
-        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.236, -0.048,
+        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.3181, -0.048,
 
         Frame "GLUETEXTBUTTON" "HotkeyRaceNightElf" INHERITS WITHCHILDREN "StandardButtonTemplate" {
-            Width 0.08,
+            Width 0.068,
             Height 0.025,
-            SetPoint TOPRIGHT, "HotkeyRaceNightElfBackdrop", TOPRIGHT, -0.026, -0.013,
+            SetPoint TOPRIGHT, "HotkeyRaceNightElfBackdrop", TOPRIGHT, -0.022, -0.013,
             ButtonText "HotkeyRaceNightElfText",
             Frame "TEXT" "HotkeyRaceNightElfText" INHERITS "StandardButtonTextTemplate" { }
         }
     }
     Frame "BACKDROP" "HotkeyRaceUndeadBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
-        Width 0.195,
+        Width 0.166,
         Height 0.0525,
-        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.372, -0.048,
+        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.4328, -0.048,
 
         Frame "GLUETEXTBUTTON" "HotkeyRaceUndead" INHERITS WITHCHILDREN "StandardButtonTemplate" {
-            Width 0.08,
+            Width 0.068,
             Height 0.025,
-            SetPoint TOPRIGHT, "HotkeyRaceUndeadBackdrop", TOPRIGHT, -0.026, -0.013,
+            SetPoint TOPRIGHT, "HotkeyRaceUndeadBackdrop", TOPRIGHT, -0.022, -0.013,
             ButtonText "HotkeyRaceUndeadText",
             Frame "TEXT" "HotkeyRaceUndeadText" INHERITS "StandardButtonTextTemplate" { }
         }
     }
     Frame "BACKDROP" "HotkeyRaceNeutralBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
-        Width 0.195,
+        Width 0.166,
         Height 0.0525,
-        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.508, -0.048,
+        SetPoint TOPLEFT, "HotkeyEditor", TOPLEFT, 0.5475, -0.048,
 
         Frame "GLUETEXTBUTTON" "HotkeyRaceNeutral" INHERITS WITHCHILDREN "StandardButtonTemplate" {
-            Width 0.08,
+            Width 0.068,
             Height 0.025,
-            SetPoint TOPRIGHT, "HotkeyRaceNeutralBackdrop", TOPRIGHT, -0.026, -0.013,
+            SetPoint TOPRIGHT, "HotkeyRaceNeutralBackdrop", TOPRIGHT, -0.022, -0.013,
             ButtonText "HotkeyRaceNeutralText",
             Frame "TEXT" "HotkeyRaceNeutralText" INHERITS "StandardButtonTextTemplate" { }
         }
@@ -166,6 +180,15 @@ Frame "DIALOG" "HotkeyEditor" {
         FontJustificationH JUSTIFYLEFT,
         FontJustificationV JUSTIFYTOP,
         FontColor 0.75 0.75 0.75 1.0,
+    }
+
+    // --- The General tab: the keys that belong to no unit (data/generalKeys.ts). The unit list
+    // lists the GROUPS while it is up, and ui/hotkeyGeneral.ts draws the chosen one here, over
+    // the card's and the details' two columns.
+    Frame "FRAME" "HotkeyGeneralSide" {
+        Width 0.442,
+        Height 0.37,
+        SetPoint TOPLEFT, "HotkeyUnitListContainer", TOPRIGHT, 0.018, 0.0,
     }
 
     // --- Column 3: the selected button. ---
@@ -270,10 +293,12 @@ Frame "DIALOG" "HotkeyEditor" {
         }
     }
 
+    // In the gap between Reset All and Cancel (0.23 … 0.42 of the dialog), so a refusal ("Tab is
+    // reserved by the game.") never runs under the Cancel socket.
     Frame "TEXT" "HotkeyStatus" INHERITS "StandardSmallTextTemplate" {
-        Width 0.3,
-        Height 0.02,
-        SetPoint BOTTOM, "HotkeyEditor", BOTTOM, -0.02, 0.03,
+        Width 0.18,
+        Height 0.034,
+        SetPoint BOTTOM, "HotkeyEditor", BOTTOM, -0.045, 0.024,
         FontJustificationH JUSTIFYCENTER,
     }
 }

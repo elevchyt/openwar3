@@ -258,6 +258,75 @@ body.in-game {
 .hk-card .hud-count-badge { background: var(--hk-number-overlay) center / 100% 100% no-repeat; }
 .hk-card .hud-count-badge.dupe > span { color: #ff6060; }
 
+/* The General tab (ui/hotkeyGeneral.ts): the keys that belong to no unit. Sized off its own FDF
+   box (container units), so the type tracks the dialog the way an FDF text frame's does — 0.011
+   of the 0.37-tall box is the glue's small text. A key cap is a plain framed box in the card
+   slots' own gold rule — the badge texture stretches into scribbles across "Middle Mouse
+   Button" — and the card and the pockets wear the in-game corner badge itself. */
+[data-frame="HotkeyGeneralSide"] { container-type: size; }
+.hk-general {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  user-select: none;
+  font-family: var(--game-font);
+  font-size: 3.3cqh;
+  color: #e8e2d0;
+  line-height: 1.25;
+}
+.hk-heading { color: #fcd312; font-size: 1.1em; margin-bottom: 0.45em; }
+.hk-note { color: #8c8c8c; font-size: 0.85em; }
+.hk-hint { color: #bfbfbf; font-size: 0.9em; margin: 0.5em 0; }
+.hk-fixed-note { position: absolute; left: 0; bottom: 0; color: #8c8c8c; font-size: 0.85em; }
+.hk-gold { color: #fed312; }
+.hk-cap {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0.1em 0.35em;
+  text-align: center;
+  color: #fff;
+  background: #0b0c10;
+  border: 1px solid rgba(216, 180, 90, 0.55);
+  border-radius: 2px;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.hk-cap-edit { color: #fcd312; border-color: #fcd312; }
+.hk-cap-edit:hover, .hk-cap-edit.pad-hover { box-shadow: 0 0 0 1px #fcd312; filter: brightness(1.25); }
+.hk-cap-edit.capturing { box-shadow: 0 0 0 2px #fcd312; }
+.hk-join { color: #8c8c8c; margin: 0 0.2em; font-size: 0.85em; }
+.hk-rows { display: flex; flex-direction: column; gap: 0.3em; }
+.hk-row { display: grid; grid-template-columns: 9.5em 1fr; align-items: center; gap: 0.6em; }
+.hk-row-keys { text-align: right; white-space: nowrap; overflow: hidden; }
+.hk-row-text { min-width: 0; }
+.hk-row.editable .hk-row-text { display: flex; align-items: center; gap: 0.4em; }
+.hk-row-icon {
+  flex: 0 0 auto;
+  width: 1.6em;
+  height: 1.6em;
+  background: center / 100% 100% no-repeat;
+  border: 1px solid rgba(216, 180, 90, 0.35);
+}
+
+/* list: one group beside the list; a long group scrolls above the "fixed" line. */
+.hk-general-list { display: flex; flex-direction: column; padding-bottom: 1.8em; box-sizing: border-box; }
+.hk-general-list > .hk-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #6b5a2e transparent;
+}
+/* …and Unit Orders: the six orders as the card they are, the three other engine buttons beside it. */
+.hk-orders { display: flex; gap: 1.2em; align-items: flex-start; }
+.hk-card.hk-card-inline { position: relative; inset: auto; flex: 0 0 auto; width: 13em; height: 9.75em; }
+.hk-orders .hk-rows { flex: 1; }
+.hk-orders .hk-row { grid-template-columns: 3em 1fr; }
+.hk-card.hk-pockets { grid-template-columns: repeat(2, 1fr); width: 7.4em; height: 11em; }
+/* A pocket holds no icon here, so its key is the whole content: the badge, centred and larger. */
+.hk-pockets .hud-count-badge.hud-hotkey-badge { --count-box: 46%; inset: 0; margin: auto; }
+
+
 /* The update overlay (ui/updateOverlay.ts): the game's own load bar over the modal scrim while
    a new build is being fetched. It sits ABOVE every other modal because it is the one that
    cannot be dismissed — nothing may be raised over it and left unreachable. The canvas fills the
