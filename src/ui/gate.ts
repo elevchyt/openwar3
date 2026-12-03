@@ -1,4 +1,4 @@
-import { clearDownloadedCopy, pickInstall, requestPersistence, type PickedInstall } from "../assets/opfs";
+import { pickInstall, requestPersistence, storedInstall, type PickedInstall } from "../assets/opfs";
 import { isDesktopApp, loadNativeInstall, pickNativeInstall, rememberedInstall } from "../assets/nativeInstall";
 import { loadProfile } from "../vfs/loader";
 import { RECOMMENDED_INSTALL, refusedFolderMessage, SUPPORTED_BUILDS, UnsupportedBuildError, wrongVersionMessage } from "../vfs/version";
@@ -254,9 +254,15 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     });
   }
 
-  // A copy an older build's "Download game files" left in this origin's storage is never mounted;
-  // it only takes up the player's disk (src/assets/opfs.ts).
-  if (!native) void clearDownloadedCopy();
+  // The browser's twin of that: a copy an older build's "Download game files" left in this
+  // origin's storage is this browser's install, so it is mounted without asking (src/assets/opfs.ts).
+  if (!native) {
+    btn.setDisabled(true);
+    void storedInstall().then((install) => {
+      if (install) return mount(install);
+      btn.setDisabled(false);
+    });
+  }
 
   return {
     dispose: () => {

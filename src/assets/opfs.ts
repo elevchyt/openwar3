@@ -35,18 +35,20 @@ export function installMaps(files: InstallFiles): Map<string, File> {
 }
 
 /**
- * Throw away the copy of the game an older build's "Download game files" unpacked into this
- * origin's private storage (OPFS folder `Warcraft III`, ~1.8 GB). That button fetched an
- * unlicensed copy of the game and was taken out; OpenWar3 plays only the player's own install,
- * so the copy is never mounted again and is only taking up their disk. Best-effort and silent:
- * nothing else in OPFS is ours, and a browser without OPFS never had one.
+ * The copy of the game an older build's "Download game files" unpacked into this origin's private
+ * storage (OPFS folder `Warcraft III`), or null if there is none or only a partial one. That
+ * button is gone and nothing writes here any more, but a player who already has a copy keeps
+ * playing it: it is mounted without asking, as the desktop app's remembered folder is. The
+ * marker file is written last, so a download that died halfway has none and is not read.
  */
-export async function clearDownloadedCopy(): Promise<void> {
+export async function storedInstall(): Promise<PickedInstall | null> {
   try {
-    if (!navigator.storage?.getDirectory) return;
-    await (await navigator.storage.getDirectory()).removeEntry("Warcraft III", { recursive: true });
+    if (!navigator.storage?.getDirectory) return null;
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle("Warcraft III");
+    await root.getFileHandle(".ow3-download.json");
+    return readInstallDir(root as unknown as DirHandle);
   } catch {
-    // Nothing there, which is the usual case.
+    return null;
   }
 }
 
@@ -106,7 +108,7 @@ function customKeysWriter(dir: DirHandle, name: string): CustomKeysWriter | unde
  *
  * `ask` is the permission prompt, split out because it must run inside the Join click — the write
  * itself comes seconds later, when the download ends and the gesture is long spent. A handle with no
- * permission API to ask answers granted.
+ * permission API to ask (an older build's copy in OPFS, `storedInstall`) answers granted.
  */
 function mapWriter(root: DirHandle): { write: MapWriter; ask: () => Promise<boolean> } | undefined {
   if (!root.getDirectoryHandle) return undefined;
