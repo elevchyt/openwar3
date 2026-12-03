@@ -40,7 +40,8 @@
 // exactly one, Web Audio, so the pulldown could only ever stand empty and greyed. The manifest
 // retires both frames and hands their anchor to "Environmental Effects", which closes up to the
 // -0.005 checkbox-to-checkbox gap under Subtitles — with the pulldown gone, the last two boxes
-// are no longer a group of their own.
+// are no longer a group of their own. Its "Unit Responses" checkbox then becomes a pulldown of
+// the same name under "3D Positional Audio" (Off / On / Less frequent — see the end of this file).
 //
 // The two re-anchorings are the manifest's `repoint`, because an FDF panel is a chain of rows
 // and those two rows are the game's own frames: only their SetPoints change, so their labels
@@ -375,3 +376,28 @@ Frame "TEXT" "VoiceControlLabel" INHERITS "StandardInfoTextTemplate" {
     Text "VOICE_CONTROL",
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Sound panel: "Unit Responses:", a pulldown under the panel's last row, "3D Positional Audio".
+// It REPLACES the game's "Unit Responses" checkbox (`UnitCheckBox`, beside "Ambient Sounds"),
+// which the manifest retires with its label — nothing hung off it, so no row has to move. Its
+// first two entries are that checkbox's two states and the third, "Less frequent", is ours
+// (src/data/options.ts, audio/responsePacing.ts). Built as "Bars Visibility:" is: a label row
+// under a checkbox row at the -0.02 the file's own "GamePortLabel" used, with the pulldown hung
+// 0.01 off the label's right edge.
+Frame "TEXT" "UnitResponsesLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint TOPLEFT, "PositionalCheckBox", BOTTOMLEFT, 0.0, -0.02,
+    Text "COLON_UNIT_RESPONSES",
+}
+
+Frame "BACKDROP" "UnitResponsesBackdrop" INHERITS "OptionsPopupMenuBackdropTemplate" {
+    SetPoint LEFT, "UnitResponsesLabel", RIGHT, 0.01, 0.0,
+
+    Frame "POPUPMENU" "UnitResponsesMenu" INHERITS WITHCHILDREN "OptionsPopupMenuTemplate" {
+        SetPoint TOPLEFT, "UnitResponsesBackdrop", TOPLEFT, 0.012, -0.013,
+
+        PopupMenuFrame "UnitResponsesPopupMenuMenu",
+        Frame "MENU" "UnitResponsesPopupMenuMenu" INHERITS WITHCHILDREN "StandardPopupMenuMenuTemplate" {
+        }
+    }
+}

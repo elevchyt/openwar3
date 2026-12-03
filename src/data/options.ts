@@ -127,6 +127,25 @@ const BAR_VISIBILITIES = [
   { value: "damaged", label: "BARS_VISIBILITY_DAMAGED" },
 ];
 
+/**
+ * What the Sound panel's "Unit Responses:" pulldown offers — how often your units ANSWER you.
+ * It replaces the game's "Unit Responses" checkbox (UNIT_SOUNDS), whose two states are the first
+ * two entries here, and adds a third the 2003 game never had:
+ *
+ *  · `off` — the checkbox unticked: the UNITSOUNDS volume group at zero, exactly as before.
+ *  · `on` — the checkbox ticked, and the default: every click and order is answered.
+ *  · `less` — ours, after Dota 2: a selection or move line starts a 6 s timer and an attack line
+ *    a 6 s timer of its own, both GLOBAL, and a line of that kind waits them out. A trained
+ *    unit's "Ready", a warcry and a death cry are never paced (audio/responsePacing.ts).
+ *
+ * The first two entries are the game's own OFF and ON; the third is ours.
+ */
+const UNIT_RESPONSES = [
+  { value: "off", label: "OFF" },
+  { value: "on", label: "ON" },
+  { value: "less", label: "UNIT_RESPONSES_LESS" },
+];
+
 const HEALTH_BAR_STYLES = [
   { value: "default", label: "DEFAULT_HEALTHBARS" },
   { value: "team", label: "TEAM_COLORED_HEALTHBARS" },
@@ -283,10 +302,13 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   { key: "musicVolume", frame: "MusicVolumeSlider", kind: "range", panel: "sound", def: 50 },
   { key: "ambientSounds", frame: "AmbientCheckBox", kind: "bool", panel: "sound", def: true },
   { key: "movementSounds", frame: "MovementCheckBox", kind: "bool", panel: "sound", def: true },
-  { key: "unitSounds", frame: "UnitCheckBox", kind: "bool", panel: "sound", def: true },
   { key: "subtitles", frame: "SubtitlesCheckBox", kind: "bool", panel: "sound", def: true, applied: false },
   { key: "environmentalEffects", frame: "EnviroCheckBox", kind: "bool", panel: "sound", def: true, applied: false },
   { key: "positionalAudio", frame: "PositionalCheckBox", kind: "bool", panel: "sound", def: true, applied: false },
+  // How often your units answer you (see UNIT_RESPONSES). It replaces the game's "Unit
+  // Responses" checkbox (`unitSounds`, whose stored value `loadOptions` carries over), on a frame
+  // of ours under "3D Positional Audio". "On" by default, and live through `applyAudioOptions`.
+  { key: "unitResponses", frame: "UnitResponsesMenu", escFrame: "EscUnitResponsesMenu", kind: "choice", panel: "sound", def: "on", choices: UNIT_RESPONSES },
 ];
 
 export type OptionValue = boolean | number | string;
@@ -336,6 +358,11 @@ export function loadOptions(): Options {
     // one without `computerPlusOn` (the marker this row's new default arrived with, written by
     // `saveOptions`), so there the stale value is dropped and the new default stands. A stored
     // `true` was a choice either way and is kept.
+    // The Sound panel's "Unit Responses" checkbox became the "Unit Responses:" pulldown the same
+    // way. Its stored `false` was always a choice (the box defaulted ticked and was applied), so
+    // it becomes "off"; the old key is dropped.
+    if (saved.unitResponses === undefined && saved.unitSounds === false) saved.unitResponses = "off";
+    delete saved.unitSounds;
     if (saved.computerPlusOn === undefined && saved.computerPlusDefault === false) delete saved.computerPlusDefault;
     // Gamma's default moved off the middle (46, see OPTION_DEFS), and the developer asked for it
     // to be FORCED: OK writes every row, so a stored 50 is what nearly every store says whether or
@@ -445,9 +472,9 @@ const bool = (v: OptionValue): boolean => v === true;
  * own gain (`setMusicVolume`), and the effect groups are scaled by `VolumeGroupSetVolume` —
  * so the "Sound Effects Volume" slider never touches the music, and vice-versa. Each SFX group's
  * final scale is the PRODUCT of the master sound switch, the effects slider, and any per-category
- * checkbox that also governs it (Unit Sounds → UNITSOUNDS, Ambient Sounds → AMBIENTSOUNDS):
+ * row that also governs it (Unit Responses → UNITSOUNDS, Ambient Sounds → AMBIENTSOUNDS):
  *
- *     UNITSOUNDS = soundOn · soundVol · unitSounds     (a unit's voice / death cry)
+ *     UNITSOUNDS = soundOn · soundVol · (unitResponses ≠ off)   (a unit's voice / death cry)
  *     COMBAT / SPELLS / UI = soundOn · soundVol         (clangs, spells, the menu click itself)
  *     AMBIENT = soundOn · soundVol · ambientSounds      (dawn cries, the menu wind bed)
  *     UNITMOVEMENT = soundOn · soundVol · movementSounds (footsteps — no pool yet, set for when there is)
@@ -493,7 +520,7 @@ export function applyAudioOptions(sounds: SoundBoard, opts: Options): void {
 
   sounds.setUserVolumes(
     {
-      [SOUND_GROUP.UNITSOUNDS]: sfx * (bool(opts.unitSounds) ? 1 : 0),
+      [SOUND_GROUP.UNITSOUNDS]: sfx * (opts.unitResponses === "off" ? 0 : 1),
       [SOUND_GROUP.COMBAT]: sfx,
       [SOUND_GROUP.SPELLS]: sfx,
       [SOUND_GROUP.UI]: sfx,
@@ -504,6 +531,8 @@ export function applyAudioOptions(sounds: SoundBoard, opts: Options): void {
     music,
     sfx,
   );
+  // "Less frequent" is not a volume: it spaces the lines out (audio/responsePacing.ts).
+  sounds.responsePacing.setEnabled(opts.unitResponses === "less");
 }
 
 /** Options → Gameplay → "Automatically Save Replays" (issue #158): keep every match's replay,

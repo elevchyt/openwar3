@@ -99,13 +99,49 @@ console.log("\na store from before issue #141 does not turn the health bars off"
   check("a ticked box is Always", loadOptions().barsVisibility, "always");
   store.set("openwar3.options", JSON.stringify({ healthBars: false, healthBarStyle: "team", barsVisibility: "damaged" }));
   check("a stored pulldown outranks the old key", loadOptions().barsVisibility, "damaged");
+
+  // The Sound panel's "Unit Responses" checkbox became a pulldown the same way.
+  store.set("openwar3.options", JSON.stringify({ unitSounds: false }));
+  check("an unticked Unit Responses box is Off", loadOptions().unitResponses, "off");
+  check("…and the old key is gone", loadOptions().unitSounds, undefined);
+  store.set("openwar3.options", JSON.stringify({ unitSounds: true }));
+  check("a ticked one is On", loadOptions().unitResponses, "on");
+  store.set("openwar3.options", JSON.stringify({ unitSounds: false, unitResponses: "less" }));
+  check("a stored pulldown outranks the old box", loadOptions().unitResponses, "less");
+}
+
+console.log("\nLess frequent paces selection/move and attack responses on two global timers");
+{
+  const { ResponsePacing, RESPONSE_PACE_ORDER_MS, RESPONSE_PACE_ATTACK_MS } = require(join(REPO, ".sim-build", "src", "audio", "responsePacing.js"));
+  let t = 1000;
+  const p = new ResponsePacing(() => t);
+  p.heard("What");
+  check("off: nothing is paced", p.allows("What") && p.allows("Yes"), true);
+  p.setEnabled(true);
+  p.heard("What");
+  check("a selection line holds the next selection and move lines", [p.allows("What"), p.allows("Pissed"), p.allows("Yes")], [false, false, false]);
+  check("…but not the attack line, which has its own timer", p.allows("YesAttack"), true);
+  check("…nor Ready, Warcry or a death cry", [p.allows("Ready"), p.allows("Warcry"), p.allows("Death")], [true, true, true]);
+  p.heard("YesAttack");
+  check("an attack line holds the next attack line", p.allows("YesAttack"), false);
+  t += RESPONSE_PACE_ORDER_MS - 1;
+  check("still waiting a millisecond before 6 s", p.allows("Yes"), false);
+  t += 1;
+  check("both timers are 6 s", [RESPONSE_PACE_ORDER_MS, RESPONSE_PACE_ATTACK_MS], [6000, 6000]);
+  check("the select/move timer runs out at 6 s", p.allows("Yes"), true);
+  p.heard("Yes");
+  p.setEnabled(false);
+  p.setEnabled(true);
+  check("switching the rung clears the timers", p.allows("Yes"), true);
 }
 
 console.log("\nthe audio applier maps the sound options onto the SoundBoard");
 {
   const calls = { groups: {}, music: null, script: null };
+  const pacing = { enabled: null, setEnabled(on) { this.enabled = on; } };
   const fake = {
     setUserVolumes: (g, m, s) => { calls.groups = g; calls.music = m; calls.script = s; },
+    responsePacing: pacing,
   };
   const near = (a, b) => Math.abs(a - b) < 1e-9;
   const o = defaultOptions(); // sound on, sfx 50, music on, music 50, all categories on
@@ -132,8 +168,12 @@ console.log("\nthe audio applier maps the sound options onto the SoundBoard");
   check("music untouched by the SFX slider", calls.music, half);
 
   // A per-category checkbox multiplies its own group only.
-  applyAudioOptions(fake, { ...o, unitSounds: false, ambientSounds: false });
-  check("unit sounds off zeroes UNITSOUNDS", calls.groups[SOUND_GROUP.UNITSOUNDS], 0);
+  applyAudioOptions(fake, o);
+  check("unit responses default on, unpaced", [o.unitResponses, calls.groups[SOUND_GROUP.UNITSOUNDS], pacing.enabled], ["on", half, false]);
+  applyAudioOptions(fake, { ...o, unitResponses: "less" });
+  check("less frequent keeps the voices audible and paces them", [calls.groups[SOUND_GROUP.UNITSOUNDS], pacing.enabled], [half, true]);
+  applyAudioOptions(fake, { ...o, unitResponses: "off", ambientSounds: false });
+  check("unit responses off zeroes UNITSOUNDS", [calls.groups[SOUND_GROUP.UNITSOUNDS], pacing.enabled], [0, false]);
   check("ambient off zeroes AMBIENT", calls.groups[SOUND_GROUP.AMBIENT], 0);
   check("combat unaffected by those", calls.groups[SOUND_GROUP.COMBAT], half);
   check("dialogue unaffected by Unit Sounds", calls.script, half);

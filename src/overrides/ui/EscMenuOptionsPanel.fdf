@@ -19,6 +19,8 @@
 //     at the player the one thing about the chapter they chose themselves.
 //   · "Sound Provider:" GOES. It printed the device the engine mixed through, and a browser has
 //     only the one (Web Audio) — a readout with nothing it could ever say differently.
+//   · "Unit Responses" becomes a PULLDOWN (Off / On / Less frequent) under "3D Positional
+//     Audio", as on the glue panel.
 //
 // …and adds the rows of ours that the glue panel grew with them: the "Bars Visibility:" pulldown
 // in place of "Always show Health Bars" (issue #401), the "Healthbars:" one under it, and
@@ -240,5 +242,46 @@ Frame "GLUETEXTBUTTON" "GamepadButton" INHERITS WITHCHILDREN "EscMenuButtonTempl
     ButtonText "GamepadButtonText",
     Frame "TEXT" "GamepadButtonText" INHERITS "EscMenuButtonTextTemplate" {
         Text "DETECT_GAMEPAD",
+    }
+}
+
+// --- Sound panel -----------------------------------------------------------------------
+
+// "Unit Responses:", under "3D Positional Audio" — the pulldown that replaces the game's "Unit
+// Responses" checkbox, as on the glue panel (see `OptionsMenu.fdf`). The manifest retires the
+// box, whose row sat between "Movement Sounds" and "Subtitles", and closes Subtitles up under
+// Movement; this row then takes the height that row gave back, at the bottom. A label row
+// follows a checkbox row by the -0.004 `CustomKeysLabel` used, 0.005 right in the label column.
+Frame "TEXT" "UnitResponsesLabel" INHERITS "EscMenuLabelTextTemplate" {
+    Height 0.0245,
+    Width 0.1,
+    SetPoint TOPLEFT, "PositionalCheckBox", BOTTOMLEFT, 0.005, -0.004,
+    Text "COLON_UNIT_RESPONSES",
+}
+
+Frame "POPUPMENU" "EscUnitResponsesMenu" {
+    Width 0.1175,
+    Height 0.0245,
+    PopupButtonInset 0.01,
+    SetPoint LEFT, "UnitResponsesLabel", RIGHT, 0.004, 0.0,
+
+    ControlBackdrop "EscUnitResponsesPopupMenuBackdrop",
+    Frame "BACKDROP" "EscUnitResponsesPopupMenuBackdrop" INHERITS "EscMenuButtonBackdropTemplate" {
+    }
+
+    ControlDisabledBackdrop "EscUnitResponsesPopupMenuDisabledBackdrop",
+    Frame "BACKDROP" "EscUnitResponsesPopupMenuDisabledBackdrop" INHERITS "EscMenuButtonDisabledBackdropTemplate" {
+    }
+
+    PopupTitleFrame "EscUnitResponsesPopupMenuTitle",
+    Frame "GLUETEXTBUTTON" "EscUnitResponsesPopupMenuTitle" INHERITS WITHCHILDREN "EscMenuPopupMenuTitleTemplate" {
+    }
+
+    PopupArrowFrame "EscUnitResponsesPopupMenuArrow",
+    Frame "BUTTON" "EscUnitResponsesPopupMenuArrow" INHERITS WITHCHILDREN "EscMenuPopupMenuArrowTemplate" {
+    }
+
+    PopupMenuFrame "EscUnitResponsesPopupMenuMenu",
+    Frame "MENU" "EscUnitResponsesPopupMenuMenu" INHERITS WITHCHILDREN "EscMenuPopupMenuMenuTemplate" {
     }
 }

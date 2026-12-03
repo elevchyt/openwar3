@@ -5,6 +5,7 @@ import { skinVersionSuffix } from "../data/edition";
 import { LayeredDataSource } from "../vfs/layered";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
+import { ResponsePacing } from "./responsePacing";
 
 // Unit voice lines & sound effects, sourced entirely from the real WC3 sound data
 // (the safest source of truth). Mappings, verified against the real game data:
@@ -358,6 +359,9 @@ export class SoundBoard {
   // own line still plays is dropped. Source-less voices use a fresh voiceSeq key.
   private voices = new Map<string, AudioBufferSourceNode>();
   private voiceSeq = 0;
+  /** Options → Sound → "Unit Responses:" = "Less frequent": the two global timers that space
+   *  out the lines a player's click asks for (audio/responsePacing.ts). */
+  readonly responsePacing = new ResponsePacing();
   /** Live voices per sound channel, oldest first — the budget CHANNEL_VOICES bounds and
    *  the queue a CHANNELFULLPREEMPT clip steals its slot from (see playPool). */
   private channelVoices = new Map<number, PoolVoice[]>();
@@ -642,7 +646,12 @@ export class SoundBoard {
       this.playPool(this.resolve("anim", label + "Death"), "death", at);
       return false;
     }
-    return this.playVoice(label, category, source);
+    // "Less frequent" (audio/responsePacing.ts): a selection or order line waits out its
+    // global timer, and a line actually begun starts it. Every other category passes through.
+    if (!this.responsePacing.allows(category)) return false;
+    const started = this.playVoice(label, category, source);
+    if (started) this.responsePacing.heard(category);
+    return started;
   }
 
   /** Play a weapon-impact / chop clang: `<weapon><material>` (MetalMediumSlice+Flesh,

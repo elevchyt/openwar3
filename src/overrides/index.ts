@@ -134,6 +134,9 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     // device the 2003 engine mixed through; a browser has exactly one (Web Audio), so the row
     // could only ever stand empty and greyed. See `ui/OptionsMenu.fdf`.
     "ProviderLabel", "ProviderBackdrop",
+    // …and the "Unit Responses" checkbox beside "Ambient Sounds", which the "Unit Responses:"
+    // pulldown under "3D Positional Audio" replaces — its two states are two of that row's three.
+    "UnitCheckBox", "UnitLabel",
   ],
   // The panel is a CHAIN, and issue #142 cuts four links out of the middle of it and swaps the
   // order of two more. Both moved rows are the game's own frames, so they move by re-anchoring
@@ -205,6 +208,9 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     // …and "Antialiasing" after it, on the same row.
     { frame: "AntialiasCheckBox", into: "VideoPanel" },
     { frame: "AntialiasLabel", into: "VideoPanel" },
+    // Options → Sound: "Unit Responses:" under "3D Positional Audio", for the retired checkbox.
+    { frame: "UnitResponsesLabel", into: "SoundPanel" },
+    { frame: "UnitResponsesBackdrop", into: "SoundPanel" },
   ],
 };
 
@@ -233,6 +239,9 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     // "Environmental Effects" takes the retired "Sound Provider:" row's anchor, under Subtitles,
     // flush as this panel's checkboxes stack (-0.005 + 0.005 = the 0.0 Positional uses).
     { from: "ProviderLabel", to: "SubtitlesCheckBox", dy: 0.005, only: ["EnviroCheckBox"] },
+    // "Subtitles" hung off the retired "Unit Responses" box, flush; it closes up under
+    // "Movement Sounds", the row that box hung off.
+    { from: "UnitCheckBox", to: "MovementCheckBox", only: ["SubtitlesCheckBox"] },
     // "Disable Mouse Scroll" moves LEFT to make room for "Confine Mouse" beside it, so the two
     // pairs are one row centred on the panel (measured: 0.041 puts the row's middle on the
     // panel's, see EscMenuOptionsPanel.fdf).
@@ -260,6 +269,9 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     // …and the Sound panel's "Sound Provider:" readout, for the glue panel's reason
     // (OPTIONS_MENU_OVERRIDE): a browser has one audio device and nothing to choose.
     "ProviderLabel", "ProviderValue",
+    // …and the "Unit Responses" checkbox, which the "Unit Responses:" pulldown under "3D
+    // Positional Audio" replaces, as on the glue panel.
+    "UnitCheckBox", "UnitLabel",
   ],
   add: [
     { frame: "ConfineMouseCheckBox", into: "GameplayPanel" }, // after "Disable Mouse Scroll"
@@ -277,6 +289,8 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "VoiceControlLabel", into: "GameplayPanel" },
     { frame: "VoiceDownloadButton", into: "GameplayPanel" },
     { frame: "GamepadButton", into: "GameplayPanel" }, // Detect / Unpair Gamepad, issue #162
+    { frame: "UnitResponsesLabel", into: "SoundPanel" }, // for the retired "Unit Responses" box
+    { frame: "EscUnitResponsesMenu", into: "SoundPanel" },
   ],
 };
 
