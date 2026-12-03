@@ -46,8 +46,8 @@ a reinstall), and the installer never asks whether Warcraft III is there.
 
 It used to. The directory page was relabelled to ask for the **Warcraft III folder**, refused
 anything that was not a 1.30.4 install, and put the app in `<Warcraft III>\OpenWar3\`. That
-locked out every player without a copy of the game — exactly the player the load gate's
-"Download game files" is for — and bought nothing the app does not already do itself: the game is
+locked out every player whose copy was elsewhere or another build, and bought nothing the app
+does not already do itself: the game is
 found or picked at FIRST LAUNCH (next section), so the installer has no reason to know where it
 is. The welcome page still names the version (`OW3_REQUIRED_VERSION`, which `pnpm app:test`
 checks against `electron/install.mjs` and `src/vfs/version.ts`).
@@ -74,7 +74,7 @@ and where a player may still choose to), then the registry list below through `r
 module, which would have to be built for both architectures), then the launcher's default
 folders. The same "beside the app" look works for an AppImage dropped into a game folder, where it
 is the AppImage FILE's folder (`APPIMAGE`) and not its mount that counts. Nothing found means the
-load gate's folder picker (and its "Download game files"), unchanged.
+load gate's folder picker, unchanged.
 
 | Where | Written by |
 |---|---|

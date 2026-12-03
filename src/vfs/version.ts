@@ -35,9 +35,8 @@ import { isMpqEraInstall } from "./mpqEra";
  *  equal `REQUIRED_VERSION` in electron/install.mjs; `pnpm app:test` compares them. */
 export const REQUIRED_VERSION = "1.30.4";
 
-/** CASC builds the mount turns INTO REQUIRED_VERSION: 1.30.1, brought forward, and the Internet
- *  Archive's 1.31.1, turned back, which "Download game files" falls back on
- *  (src/assets/downloadInstall.ts). Each has a file in src/patches/normalize/. MUST equal
+/** CASC builds the mount turns INTO REQUIRED_VERSION: 1.30.1, brought forward, and 1.31.1,
+ *  turned back. Each has a file in src/patches/normalize/. MUST equal
  *  `NORMALIZED_STORES` in electron/install.mjs; `pnpm app:test` compares them. */
 export const NORMALIZED_STORES: readonly string[] = ["1.30.1", "1.31.1"];
 

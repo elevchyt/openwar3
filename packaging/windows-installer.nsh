@@ -5,8 +5,8 @@
 ; (`Program Files\OpenWar3` by default, or wherever the player points the directory page), and the
 ; game is found by the app itself on first launch: electron/locate.mjs looks where Blizzard's
 ; installers wrote it down, and the load gate's folder picker (src/ui/gate.ts) asks for anything it
-; cannot find — or offers "Download game files" to a player who has no copy. An installer that
-; refused to go on without a 1.30.4 folder locked exactly that player out (docs/windows.md).
+; cannot find. An installer that refused to go on without a 1.30.4 folder bought nothing the
+; app does not already do itself (docs/windows.md).
 ;
 ; How this file is wired in, since none of it is visible from here (app-builder-lib
 ; templates/nsis/assistedInstaller.nsh):

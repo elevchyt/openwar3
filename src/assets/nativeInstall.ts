@@ -1,5 +1,4 @@
 import type { PickedInstall, InstallFiles } from "./opfs";
-import type { DownloadProgress, GameFilesSource } from "./downloadInstall";
 import { isMpqEraInstall, MPQ_ERA_ORDER } from "../vfs/mpqEra";
 import type { RefusedFolder } from "../vfs/version";
 import {
@@ -27,10 +26,6 @@ import {
 interface NativeBridge {
   installPath(): Promise<InstalledFolder>;
   pickInstall(): Promise<PickedFolder | null>;
-  /** Absent on a shell older than "Download game files". */
-  downloadInstall?(sources: GameFilesSource[], onProgress: (p: DownloadProgress) => void): Promise<string | null>;
-  /** The load gate's Cancel: abort that transfer mid-flight. Absent with it. */
-  cancelDownload?(): void;
   servers(): Promise<Array<{ id: string; url: string }>>;
   onServers(fn: (peers: Array<{ id: string; url: string }>) => void): () => void;
   vsync?: {
@@ -199,22 +194,6 @@ export interface PickedFolder {
  *  mount fail three steps later. */
 export async function pickNativeInstall(): Promise<PickedFolder | null> {
   return (await bridge()?.pickInstall()) ?? null;
-}
-
-/** "Download game files" in the desktop app (electron/download.mjs): the shell asks for a folder
- *  once and tries `sources` in order (src/assets/downloadInstall.ts). Null if the player
- *  cancelled the folder dialog. */
-export async function downloadNativeInstall(sources: GameFilesSource[], onProgress: (p: DownloadProgress) => void): Promise<string | null> {
-  const native = bridge();
-  if (!native?.downloadInstall) throw new Error("This version of the app cannot download. Update it first.");
-  return native.downloadInstall(sources, onProgress);
-}
-
-/** The load gate's Cancel during that download (electron/download.mjs). A no-op where there is
- *  nothing in flight — pressed during the folder dialog it cancels the transfer that dialog is
- *  about to start, and the shell's own abort check catches it. */
-export function cancelNativeDownload(): void {
-  bridge()?.cancelDownload?.();
 }
 
 /** `local` is the scheme's host and means nothing: a `standard` scheme needs an origin, and

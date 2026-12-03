@@ -113,10 +113,9 @@ try {
       ok("…and a newer one too — same data, not later data", !looksLikeInstall(tmp));
       build("1.30.1.10211");
       ok("a 1.30.1 store is accepted — the mount brings it forward", looksLikeInstall(tmp));
-      // …and the one the game turns back into 1.30.4: the Internet Archive's copy, which
-      // "Download game files" falls back on (src/vfs/normalize.ts).
+      // …and the one the game turns back into 1.30.4 (src/vfs/normalize.ts).
       build("1.31.1.12164");
-      ok("the Internet Archive's 1.31.1 is accepted — the mount downgrades it", looksLikeInstall(tmp));
+      ok("a 1.31.1 store is accepted — the mount downgrades it", looksLikeInstall(tmp));
       // The build NUMBER is not part of the rule: it varies with the download and says nothing
       // about the data.
       build("1.30.4.99999");

@@ -199,16 +199,10 @@ view *is* the per-archive view.
   Defend` / `Walk Defend` / `Attack Defend`. Anything asserting on a specific clip needs
   checking against the 1.30.4 art, not remembered from an earlier patch.
 
-## 1.31.1 — the Internet Archive's copy, played as 1.30.4
+## 1.31.1 — played as 1.30.4
 
-"Download game files" (`src/assets/downloadInstall.ts`) tries two sources: the developer's
-zipped 1.30.4 install on Google Drive (fast — the primary), then the Internet Archive's item
-`warcraft-iii-v-1.31` (slow, ~1 MB/s, but it outlives anybody's Drive, and it is the only one a
-HOSTED page can reach: archive.org answers `Access-Control-Allow-Origin: *`, Drive refuses a
-page's fetch outright). That item is a RAR; archive.org unpacks a RAR itself and serves any one
-member by URL, so only the store is fetched — `.build.info`, two configs, the sixteen LIVE
-`…03.idx` buckets (the `…02` twins are stale) and `data.000`/`data.001`, 1.8 GB. Its build is
-**1.31.1.12164**, and two things stand between it and the game we play:
+A 1.31.1 install (measured on **1.31.1.12164**) is accepted, and two things stand between it and
+the game we play:
 
 **The layout.** 1.31.0 dropped the archive names for one `War3.w3mod` tree of sub-mods.
 Measured off both roots it is a pure RENAMING, done where the root is read
@@ -228,7 +222,7 @@ Measured off both roots it is a pure RENAMING, done where the root is read
 The two map rows are the only ones that are not renames: 1.31 keeps a map as ONE blob where
 1.30.4 exploded it, which `readMapBytes` already takes, and it keeps the melee maps INSIDE the
 store where 1.30.4's installer copied them out — so the store answers for a `Maps\` folder the
-downloaded folder does not have. Map blobs are streamed, never preloaded.
+install may not have. Map blobs are streamed, never preloaded.
 
 **The game data.** `src/patches/normalize/1.31.1.json` states the 1.30.4 value of every cell
 1.31.0 and 1.31.1 changed in every object table of all four data sets (105 tables, 6553 cells —

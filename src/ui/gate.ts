@@ -1,8 +1,5 @@
-import { pickInstall, requestPersistence, type PickedInstall } from "../assets/opfs";
-import {
-  downloadInstall, gameFilesSources, gb, storedInstall, type DownloadProgress, type GameFilesSource,
-} from "../assets/downloadInstall";
-import { cancelNativeDownload, downloadNativeInstall, isDesktopApp, loadNativeInstall, pickNativeInstall, rememberedInstall } from "../assets/nativeInstall";
+import { clearDownloadedCopy, pickInstall, requestPersistence, type PickedInstall } from "../assets/opfs";
+import { isDesktopApp, loadNativeInstall, pickNativeInstall, rememberedInstall } from "../assets/nativeInstall";
 import { loadProfile } from "../vfs/loader";
 import { RECOMMENDED_INSTALL, refusedFolderMessage, SUPPORTED_BUILDS, UnsupportedBuildError, wrongVersionMessage } from "../vfs/version";
 import { DEFAULT_PROFILE } from "../vfs/profiles";
@@ -93,33 +90,22 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   status.className = "load-gate-status";
   status.setAttribute("role", "status");
 
-  // "Download game files": the player's OWN install, zipped and kept somewhere they can reach from
-  // a new machine (src/assets/downloadInstall.ts). A link under the button rather than a second
-  // button beside it — picking the folder is still THE way in, and this is for the player who
-  // has no folder on this machine to pick. The press IS the start: it goes straight down the
-  // link the game ships with (GAME_FILES_LINK) into the bar below, Cancel under it.
-  const downloadable = native || !!navigator.storage?.getDirectory;
-  const dlToggle = document.createElement("button");
-  dlToggle.type = "button";
-  dlToggle.className = "load-gate-link";
-  dlToggle.textContent = "Download game files";
-  dlToggle.hidden = !downloadable;
+  // The folder pick is the ONLY way in: OpenWar3 plays the player's own install and never fetches
+  // the game from anywhere.
+  const cancelLink = document.createElement("button");
+  cancelLink.type = "button";
+  cancelLink.className = "load-gate-link load-gate-cancel";
+  cancelLink.textContent = "Cancel";
+  cancelLink.hidden = true;
 
-  const dlCancel = document.createElement("button");
-  dlCancel.type = "button";
-  dlCancel.className = "load-gate-link load-gate-cancel";
-  dlCancel.textContent = "Cancel";
-  dlCancel.hidden = true;
-
-  /** `cancelable` puts the Cancel link under the bar: the download's, and the mount's too — a
-   *  player watching "Loading game data…" may have realised it is the WRONG folder (or the desktop
-   *  app went straight into the one it remembered), and the way out is back to this screen's
-   *  choice, not a wait for a menu they did not want. */
+  /** `cancelable` puts the Cancel link under the bar — a player watching "Loading game data…" may
+   *  have realised it is the WRONG folder (or the desktop app went straight into the one it
+   *  remembered), and the way out is back to this screen's choice, not a wait for a menu they did
+   *  not want. */
   const showBar = (on: boolean, cancelable = false): void => {
     bar.root.hidden = !on;
     btn.root.hidden = on;
-    dlToggle.hidden = on || !downloadable;
-    dlCancel.hidden = !on || !cancelable;
+    cancelLink.hidden = !on || !cancelable;
   };
 
   const fail = (msg: string): void => {
@@ -185,7 +171,7 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
       if (stale()) return;
       // Past here it has loaded, and there is nothing left to cancel.
       mounting = false;
-      dlCancel.hidden = true;
+      cancelLink.hidden = true;
       bar.set(1);
       bar.setLabel("Data successfully loaded");
       // Let the full bar and that line reach the screen and be READ first: building the menu
@@ -207,96 +193,27 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     }
   };
 
-  /** The browser half's abort; the desktop half's lives in the shell (electron/download.mjs).
-   *  `dlCancelled` is the press of Cancel, which tells an abort apart from a failure. */
-  let dlAbort: AbortController | null = null;
-  let dlCancelled = false;
   /** The mount in flight, if any, and its generation: Cancel bumps the number, which is how a
    *  mount still reading in the background learns it was abandoned. */
   let mounting = false;
   let mountGen = 0;
 
   const cancelled = (): void => {
-    if (mounting) {
-      mountGen++;
-      mounting = false;
-      // Back to the choice this screen exists for. On the desktop the button now picks a folder
-      // (the shell's dialog), so it says so, as it does for a remembered folder that failed.
-      if (native) idleLabel = "Choose Warcraft III Folder";
-      showBar(false);
-      // The screen as it was before the load, with nothing to say about it: the player chose this.
-      status.classList.remove("error");
-      status.textContent = "";
-      btn.setDisabled(false);
-      btn.setLabel(idleLabel);
-      return;
-    }
-    dlCancelled = true;
-    dlAbort?.abort();
-    void cancelNativeDownload();
-  };
-
-  const download = async (): Promise<void> => {
-    // The Drive install first, the Internet Archive behind it (src/assets/downloadInstall.ts).
-    const sources = gameFilesSources();
-    dlCancelled = false;
-    btn.setDisabled(true);
-    status.textContent = "";
+    if (!mounting) return;
+    mountGen++;
+    mounting = false;
+    // Back to the choice this screen exists for. On the desktop the button now picks a folder
+    // (the shell's dialog), so it says so, as it does for a remembered folder that failed.
+    if (native) idleLabel = "Choose Warcraft III Folder";
+    showBar(false);
+    // The screen as it was before the load, with nothing to say about it: the player chose this.
     status.classList.remove("error");
-    bar.set(0);
-    bar.setLabel("Connecting…");
-    showBar(true, true);
-    /** Which source the bytes are coming from — said only once it is a mirror, since the
-     *  primary is the ordinary case and needs no name on the bar. */
-    let from = "";
-    const onSource = (source: GameFilesSource, index: number): void => {
-      from = index > 0 ? ` from ${source.name}` : "";
-      if (index > 0) bar.setLabel(`Trying ${source.name}…`);
-    };
-    const progress = (p: DownloadProgress): void => {
-      bar.set(p.fraction);
-      bar.setLabel(`Downloading game files${from}… ${gb(p.received)} of ${gb(p.total)}`);
-    };
-    try {
-      if (native) {
-        // The shell asks where to put it before a byte moves, and its own dialog cannot be
-        // cancelled from here — only the transfer itself can, once it has started. It walks the
-        // same sources in the same order, and says which one it is on through the progress.
-        const folder = await downloadNativeInstall(sources, (p) => {
-          if (p.source !== undefined) onSource(sources[p.source], p.source);
-          progress(p);
-        });
-        if (!folder) {
-          showBar(false);
-          btn.setDisabled(false);
-          // A press of Cancel leaves nothing to say: the player chose it.
-          status.textContent = dlCancelled ? "" : "No folder chosen.";
-          return;
-        }
-        return mount(await loadNativeInstall());
-      }
-      dlAbort = new AbortController();
-      await downloadInstall(sources, progress, dlAbort.signal, onSource);
-      const install = await storedInstall();
-      if (!install) throw new Error("the files did not arrive whole.");
-      return mount(install);
-    } catch (err) {
-      if (dlCancelled) {
-        showBar(false);
-        btn.setDisabled(false);
-        status.textContent = "";
-        return;
-      }
-      // An IPC rejection arrives wrapped in Electron's own words around the shell's message.
-      const msg = (err as Error).message.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, "");
-      fail(`Couldn't download the game files: ${msg}`);
-    } finally {
-      dlAbort = null;
-    }
+    status.textContent = "";
+    btn.setDisabled(false);
+    btn.setLabel(idleLabel);
   };
 
-  dlToggle.onclick = (): void => void download();
-  dlCancel.onclick = (): void => cancelled();
+  cancelLink.onclick = (): void => cancelled();
 
   btn.button.onclick = async (): Promise<void> => {
     status.classList.remove("error");
@@ -313,7 +230,7 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     return mount(install);
   };
 
-  panel.append(title, sub, action, dlToggle, dlCancel, status);
+  panel.append(title, sub, action, cancelLink, status);
   gate.appendChild(panel);
   root.appendChild(gate);
   const unbindHotkeys = bindHotkeys(gate);
@@ -337,16 +254,9 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     });
   }
 
-  // The browser's twin of that: a copy an earlier "Download game files" left in this origin's
-  // storage is this browser's install, so it is mounted without asking — the same as the desktop
-  // app's remembered folder, and for the same reason.
-  if (!native && downloadable) {
-    btn.setDisabled(true);
-    void storedInstall().then((install) => {
-      if (install) return mount(install);
-      btn.setDisabled(false);
-    });
-  }
+  // A copy an older build's "Download game files" left in this origin's storage is never mounted;
+  // it only takes up the player's disk (src/assets/opfs.ts).
+  if (!native) void clearDownloadedCopy();
 
   return {
     dispose: () => {

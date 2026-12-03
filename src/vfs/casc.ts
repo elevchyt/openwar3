@@ -254,9 +254,8 @@ const STORE_MAPS = "Maps";
  * A 1.31 root name in the 1.30.4 spelling, or null for one 1.30.4 has no place for.
  *
  * 1.31.0 replaced the archive NAMES with one `War3.w3mod` tree of sub-mods (docs/casc.md,
- * "1.31.1"), and that is the build the Internet Archive keeps — the mirror "Download game
- * files" falls back on (src/assets/downloadInstall.ts). The content is the same shape, so the
- * whole move is a renaming, measured off both builds' roots:
+ * "1.31.1"). The content is the same shape, so the whole move is a renaming, measured off both
+ * builds' roots:
  *
  *   War3.w3mod:<p>                                      → War3.mpq:<p>
  *   War3.w3mod:_Locales/enUS.w3mod:<p>                  → enUS-War3Local.mpq:<p>

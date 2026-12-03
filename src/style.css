@@ -3854,9 +3854,8 @@ body.in-game .fdf-screen.fdf-ingame {
 .load-gate-status:empty { display: none; }
 .load-gate-status.error { color: #ff6a55; }
 
-/* "Download game files" (src/assets/downloadInstall.ts): a quiet text link under the button, and
-   its Cancel twin under the progress bar. Deliberately NOT a glue button — the folder pick is the
-   way in, and the press of the link starts the download rather than opening a form. */
+/* The gate's Cancel under the progress bar (src/ui/gate.ts): a quiet text link rather than a glue
+   button — it abandons a mount, and the folder pick is still the one way in. */
 .load-gate-link {
   margin-top: -8px;
   padding: 2px 4px;

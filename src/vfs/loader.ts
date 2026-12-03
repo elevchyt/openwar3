@@ -90,9 +90,8 @@ export async function loadProfile(
   if (isCascInstall(install.casc)) {
     const casc = await CascDataSource.open(install.casc, onProgress);
     // Any other store than 1.30.4's has its game data turned into 1.30.4's before anything reads
-    // it (src/vfs/normalize.ts): 1.30.1's brought forward, and 1.31.1's (the Internet Archive's
-    // copy "Download game files" falls back on) put back. UNDER the patches, so they land on the
-    // same tables a 1.30.4 install has.
+    // it (src/vfs/normalize.ts): 1.30.1's brought forward, and 1.31.1's put back. UNDER the
+    // patches, so they land on the same tables a 1.30.4 install has.
     const version = buildInfoVersion(install.casc.buildInfo);
     const build = version?.split(".").slice(0, 3).join(".") ?? "";
     const edits = hasNormalization(build) ? await loadNormalization(build) : null;
@@ -106,7 +105,7 @@ export async function loadProfile(
     onProgress?.("Preparing icons…");
     vfs.prepare();
     // A 1.31 store carries its maps INSIDE (vfs/casc.ts `storeMaps`) and its folder has no
-    // `Maps\` — the Internet Archive's copy is just the store. A loose file of the same name
+    // `Maps\` of its own when only the store was kept. A loose file of the same name
     // wins, as the player's own folder always does.
     for (const [key, file] of casc.storeMaps()) {
       if (![...maps.keys()].some((k) => k.toLowerCase() === key.toLowerCase())) maps.set(key, file);

@@ -34,6 +34,22 @@ export function installMaps(files: InstallFiles): Map<string, File> {
   return maps;
 }
 
+/**
+ * Throw away the copy of the game an older build's "Download game files" unpacked into this
+ * origin's private storage (OPFS folder `Warcraft III`, ~1.8 GB). That button fetched an
+ * unlicensed copy of the game and was taken out; OpenWar3 plays only the player's own install,
+ * so the copy is never mounted again and is only taking up their disk. Best-effort and silent:
+ * nothing else in OPFS is ours, and a browser without OPFS never had one.
+ */
+export async function clearDownloadedCopy(): Promise<void> {
+  try {
+    if (!navigator.storage?.getDirectory) return;
+    await (await navigator.storage.getDirectory()).removeEntry("Warcraft III", { recursive: true });
+  } catch {
+    // Nothing there, which is the usual case.
+  }
+}
+
 /** Ask the browser to keep the OPFS cache from being evicted under storage pressure. */
 export async function requestPersistence(): Promise<boolean> {
   if (!navigator.storage?.persist) return false;
@@ -89,8 +105,8 @@ function customKeysWriter(dir: DirHandle, name: string): CustomKeysWriter | unde
  * under whatever case it already has if it is.
  *
  * `ask` is the permission prompt, split out because it must run inside the Join click — the write
- * itself comes seconds later, when the download ends and the gesture is long spent. An install in
- * OPFS (the "Download game files" copy) has no permission to ask for, and answers granted.
+ * itself comes seconds later, when the download ends and the gesture is long spent. A handle with no
+ * permission API to ask answers granted.
  */
 function mapWriter(root: DirHandle): { write: MapWriter; ask: () => Promise<boolean> } | undefined {
   if (!root.getDirectoryHandle) return undefined;
@@ -207,10 +223,7 @@ export async function pickInstall(): Promise<PickedInstall | null> {
 }
 
 /**
- * What a Warcraft III folder holds, read through a directory handle. The picked folder is one
- * such handle; the copy "Download game files" unpacked into OPFS is another
- * (src/assets/downloadInstall.ts) — the same walk, so the two cannot disagree about what an
- * install is made of.
+ * What a Warcraft III folder holds, read through a directory handle — the picked folder's.
  */
 export async function readInstallDir(handle: DirHandle): Promise<PickedInstall> {
   const files: InstallFiles = new Map();

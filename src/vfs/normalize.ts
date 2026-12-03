@@ -10,8 +10,7 @@ import { buildFingerprint } from "./mpqEra";
 // (src/vfs/patch.ts), and every player must read the same game data (src/vfs/version.ts). So an
 // install of any other build has its object tables turned INTO 1.30.4's before anything reads
 // them — forward for an MPQ-era build (1.17a … 1.29.2, the Legacy install Battle.net ships) and
-// for a 1.30.1 store, back for the 1.31.1 store "Download game files" falls back on
-// (docs/casc.md). The edits are `src/patches/normalize/<version>.json`: the 1.30.4 value of every
+// for a 1.30.1 store, back for a 1.31.1 store (docs/casc.md). The edits are `src/patches/normalize/<version>.json`: the 1.30.4 value of every
 // cell that build has differently, in all four data sets, made by `tools/patch-extract.mjs
 // --normalize` off the two builds' own tables and checked by it to leave NO cell of difference.
 //

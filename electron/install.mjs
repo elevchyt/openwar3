@@ -166,8 +166,7 @@ export async function writeDownloadedMap(root, name, bytes, { overwrite = true }
 export const REQUIRED_VERSION = "1.30.4";
 
 /** The stores the game's mount turns into REQUIRED_VERSION (src/vfs/version.ts, which says why):
- *  1.30.1, and the Internet Archive's 1.31.1, which "Download game files" falls back on. `pnpm
- *  app:test` compares the two lists. */
+ *  1.30.1, brought forward, and 1.31.1, turned back. `pnpm app:test` compares the two lists. */
 export const NORMALIZED_STORES = ["1.30.1", "1.31.1"];
 
 /** What `.build.info` says this folder is — "1.30.4.11274" — or null if it says nothing. The

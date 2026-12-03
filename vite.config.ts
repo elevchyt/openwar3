@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import { devInstall } from "./tools/vite-plugin-dev-install";
 import { sameOriginWrites } from "./tools/vite-plugin-same-origin";
-import { driveProxy } from "./tools/vite-plugin-drive-proxy";
 import { mapSiteProxy } from "./tools/vite-plugin-mapsite-proxy";
 import { matchLog } from "./tools/vite-plugin-match-log";
 import { perfLog, perfLogDefines } from "./tools/vite-plugin-perf-log";
@@ -32,10 +31,8 @@ import { simFingerprint } from "./tools/sim-fingerprint.mjs";
 // core on the dev server's own port at `/relay`, so `pnpm dev --host` is the whole of hosting a
 // LAN game. `server/relay.mjs` stays the standalone artifact that deploys to a cloud box.
 //
-// `driveProxy` is the fourth: Drive refuses a page's own fetch (Sec-Fetch-Site), so the browser
-// half of the load gate's "Download game files" reaches the developer's Drive through it.
-// `mapSiteProxy` does the same for the map list's download panel and EpicWar (src/ui/mapSites.ts),
-// under the allow-list the desktop app's main process uses too (electron/mapSites.mjs).
+// `mapSiteProxy` is the fourth: the map list's download panel reaches EpicWar through it
+// (src/ui/mapSites.ts), under the allow-list the desktop app's main process uses too (electron/mapSites.mjs).
 //
 // Its `define`s, though, are declared HERE and unconditionally, OUTSIDE the serve-only plugin:
 // a build has no flag, and the client's `__OW3_PERF_MS__` must fold to the constant 0 rather
@@ -61,7 +58,7 @@ const commit = (() => {
 const fingerprint = simFingerprint(root);
 
 export default defineConfig({
-  plugins: [sameOriginWrites(), devInstall(), driveProxy(), mapSiteProxy(), perfLog(), matchLog(), replays(), saves(), relay()],
+  plugins: [sameOriginWrites(), devInstall(), mapSiteProxy(), perfLog(), matchLog(), replays(), saves(), relay()],
   define: {
     ...perfLogDefines(),
     __OW3_VERSION__: JSON.stringify(version),

@@ -40,12 +40,14 @@ data, or asset behaviour, **consult our sources** and cite what you used.
      into `src/fallback/art/` at the game's path ([`src/fallback/README.md`](src/fallback/README.md)),
      served by `src/vfs/fallbackArt.ts` only to an install with no file there, and found before
      anything is derived. Never put a file exported from an install in that folder.
-   - **1.31.1 is accepted and DOWNGRADED** (docs/casc.md "1.31.1"): "Download game files" tries
-     the Drive zip of a 1.30.4 install first and falls back on the Internet Archive's 1.31.1 store
-     (fetched member by member out of its RAR). Its `War3.w3mod` tree is renamed back to 1.30's
+   - **1.31.1 is accepted and DOWNGRADED** (docs/casc.md "1.31.1"). Its `War3.w3mod` tree is renamed back to 1.30's
      archive names as the root is read (`legacyRootName`), and its object tables are put back to
      1.30.4's values under the patch chain (`src/vfs/normalize.ts`); wording, art and scripts
      stay 1.31's, since restoring them would mean shipping Blizzard's bytes.
+   - **The game is never fetched for the player.** The load gate's folder pick is the only way in:
+     a one-click "Download game files" (a shared zip of an install, then an Internet Archive copy)
+     was REMOVED, because handing a player an unlicensed copy is the one thing that would undo
+     the legal boundary below. Never add a built-in source of game files back.
    - **Text is UTF-8** (`decodeGameText`, `src/vfs/gameText.ts`), a German or Russian install's too;
      never a bare `TextDecoder` on a game file. Read as one byte per character, umlauts were
      mojibake and a BOM swallowed a file's first section — both invisible on an English install.

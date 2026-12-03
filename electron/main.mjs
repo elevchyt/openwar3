@@ -20,8 +20,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
 import { startServer } from "./server.mjs";
-import { installVersion, describeRefusal, looksLikeInstall, serveInstall, writeCustomKeys, writeDownloadedMap, REQUIRED_VERSION } from "./install.mjs";
-import { downloadFromSources } from "./download.mjs";
+import { installVersion, describeRefusal, looksLikeInstall, serveInstall, writeCustomKeys, writeDownloadedMap } from "./install.mjs";
 import { detectInstall } from "./locate.mjs";
 import { startBeacon } from "./beacon.mjs";
 import { startUpdates } from "./updates.mjs";
@@ -531,35 +530,6 @@ app.whenReady().then(async () => {
     writeSettings({ installPath: picked });
     return { path: picked };
   });
-  // "Download game files" (electron/download.mjs): an install, from the first of the page's
-  // sources that works (the Drive zip, then the Internet Archive — src/assets/downloadInstall.ts).
-  // Where it goes is asked here with the OS dialog — a 2 GB folder lands where the player says, not in app data — and
-  // the result is remembered only if it is an install the game will take, exactly as a pick is.
-  // Resolves to the folder, or null if the player cancelled the dialog. The load gate's Cancel
-  // (below) aborts the transfer; pressed during the dialog it takes effect before a byte moves.
-  let downloadAbort = null;
-  appIpc.handle("ow3:install-download", async (event, sources) => {
-    downloadAbort = new AbortController();
-    try {
-      const { canceled, filePaths } = await dialog.showOpenDialog({
-        title: "Choose where to put the Warcraft III folder",
-        properties: ["openDirectory", "createDirectory"],
-        defaultPath: app.getPath("documents"),
-      });
-      if (canceled || !filePaths[0] || downloadAbort.signal.aborted) return null;
-      const folder = await downloadFromSources(sources, filePaths[0], (progress) => {
-        if (!event.sender.isDestroyed()) event.sender.send("ow3:install-download-progress", progress);
-      }, downloadAbort.signal);
-      if (!looksLikeInstall(folder)) {
-        throw new Error(`The download finished, but ${folder} is not Warcraft III ${REQUIRED_VERSION}.`);
-      }
-      writeSettings({ installPath: folder });
-      return folder;
-    } finally {
-      downloadAbort = null;
-    }
-  });
-  appIpc.on("ow3:install-download-cancel", () => { downloadAbort?.abort(); });
   // The hotkey editor's Save (issue #156): the page's bytes, into the CURRENT folder's
   // CustomKeys.txt. The root is read here, never taken from the page.
   appIpc.handle("ow3:customkeys-save", (_event, bytes) => writeCustomKeys(currentInstall().path, bytes));
