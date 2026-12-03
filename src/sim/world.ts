@@ -17435,6 +17435,20 @@ export class SimWorld {
   }
 
   /**
+   * WAR CLUB holds one tree, and while the Giant is swinging it there is no second press: the
+   * button is off the card — gone, not greyed — until the last of its `DataE` strikes puts the
+   * club down (spendWarClub; the developer's observation of the real client). Every door into
+   * the sim refuses it too, so a hotkey, the right-click on a tree and a computer all mean what
+   * the card shows.
+   *
+   * Asked of the `warclub` BUFF as well as `warClub`, because the buff is what crosses the wire:
+   * a client's card reads the host's answer through it, as `bellyFull` does through `devouredBy`.
+   */
+  clubInHand(u: SimUnit, code: string): boolean {
+    return code === "Agra" && (!!u.warClub || u.buffs.some((b) => b.group === WAR_CLUB_GROUP));
+  }
+
+  /**
    * Is this a NIGHT ability and is the sun up? Shadow Meld (`Ashm`, and its `Sshm` instant
    * twin, which shares the code) is the one: its own Ubertip is "remain unseen at night", and
    * by day the button is DEAD — greyed on the card with its DIS twin, refused at every door
@@ -17520,6 +17534,8 @@ export class SimWorld {
     // …nor a Devour whose belly is already full (see bellyFull). The card has no button to
     // press, so this is a hotkey's or a computer's refusal, and silent for that reason.
     if (this.bellyFull(u, code)) return SILENT_REFUSAL;
+    // …nor a second War Club with a tree already in hand (see clubInHand) — off the card too.
+    if (this.clubInHand(u, code)) return SILENT_REFUSAL;
     // …nor a night ability in daylight (see barredByDay) — greyed, so silent too.
     if (this.barredByDay(u, code)) return SILENT_REFUSAL;
     const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
@@ -17727,6 +17743,8 @@ export class SimWorld {
     if (this.alreadyHidden(u, code)) return false;
     // …and a second Devour with a meal still inside (bellyFull) — the button is off the card.
     if (this.bellyFull(u, code)) return false;
+    // …and a second War Club with a tree still in hand (clubInHand) — off the card as well.
+    if (this.clubInHand(u, code)) return false;
     // …and a night ability by day (barredByDay): the card's grey button, kept at the door.
     if (this.barredByDay(u, code)) return false;
     // Entangle pressed on a WALKING tree, which is the only card it is on (UPROOTED_ONLY).

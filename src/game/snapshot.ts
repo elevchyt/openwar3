@@ -1,3 +1,4 @@
+import type { AttackType } from "../data/enums";
 import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
@@ -195,6 +196,9 @@ export interface WeaponSnapshot {
   backswing: number;
   baseDamagePoint: number;
   baseBackswing: number;
+  /** The damage-table row of the slot in hand — the console's attack-type icon and slab. It
+   *  is the SLOT's, not the type's: a Mountain Giant swinging a War Club is Siege (SimWorld.grabTree). */
+  attackType: AttackType;
 }
 
 /** Harvest load. The capacities and chop rates stay behind — the client draws the carry
@@ -723,7 +727,7 @@ function weaponOf(w: SimUnit["weapon"]): WeaponSnapshot | null {
   const kept = weaponSnaps.get(w);
   if (kept && kept.damage === w.damage && kept.dice === w.dice && kept.sides === w.sides && kept.range === w.range
     && kept.cooldown === w.cooldown && kept.damagePoint === w.damagePoint && kept.backswing === w.backswing
-    && kept.baseDamagePoint === w.baseDamagePoint && kept.baseBackswing === w.baseBackswing) return kept;
+    && kept.baseDamagePoint === w.baseDamagePoint && kept.baseBackswing === w.baseBackswing && kept.attackType === w.attackType) return kept;
   const snap: WeaponSnapshot = {
     damage: w.damage,
     dice: w.dice,
@@ -734,6 +738,7 @@ function weaponOf(w: SimUnit["weapon"]): WeaponSnapshot | null {
     backswing: w.backswing,
     baseDamagePoint: w.baseDamagePoint,
     baseBackswing: w.baseBackswing,
+    attackType: w.attackType,
   };
   weaponSnaps.set(w, snap);
   return snap;

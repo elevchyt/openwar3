@@ -9118,7 +9118,11 @@ export class RtsController {
       damageMin: w ? Math.round(w.damage - u.bonusDamage) + w.dice : 0,
       damageMax: w ? Math.round(w.damage - u.bonusDamage) + w.dice * w.sides : 0,
       damageBonus: Math.round(u.bonusDamage),
-      attackType: def?.attackType ?? AttackType.None,
+      // The SLOT in hand, not the type's summary: a Mountain Giant swinging a War Club has put
+      // his Normal slot down and picked up the dormant Siege one (SimWorld.grabTree — "gives the
+      // Mountain Giant Siege damage"), and the console says so until the last strike. Every
+      // other unit's live weapon is the same first enabled slot `syncPrimaryWeapon` summarises.
+      attackType: (w?.attackType as AttackType | undefined) || (def?.attackType ?? AttackType.None),
       armorType: def?.armorType ?? ArmorType.Unknown,
       // -1 = this type has no research of that class at all, so the panel draws the boxless
       // icon and prints nothing (see upgradeBoxes). A 0 means "researchable, not yet".
@@ -11314,6 +11318,19 @@ export class RtsController {
     const treeHit = this.treePickPoint() ?? hit; // raised plane → clicking up the tree still hits
     const tree = this.sim.nearestTree(treeHit[0], treeHit[1], 140);
     if (tree) {
+      // A MOUNTAIN GIANT right-clicked onto a tree PICKS IT UP — the same War Club cast its
+      // button would make, by another door: "Mountain Giants will grab a tree if you select a
+      // Mountain Giant and right-click on a tree" (Liquipedia, Mountain Giant). It is an AIMED
+      // spell, so it goes through castFromSelection and ONE Giant takes it — the nearest one
+      // with empty hands (SimWorld.clubInHand refuses the rest at castError), and the next
+      // click hands the next tree to the next Giant. A Giant already swinging a club, or a
+      // group with nobody free, falls through to the harvest/move below unchanged. Workers in
+      // the same selection still go to the trees, as their own right-click would send them.
+      if (this.castFromSelection("Agra", 0, tree.x, tree.y, queued)) {
+        this.flashTree(tree);
+        this.sendToTrees(tree, queued);
+        return;
+      }
       // An UPROOTED Ancient right-clicked onto a tree EATS it. `Aeat` is the walking card's
       // button and nothing else's (UPROOTED_ONLY in mapViewer.ts — a planted Ancient's bottom
       // row belongs to its upgrades), and it is used by walking up to a tree, so the trunk

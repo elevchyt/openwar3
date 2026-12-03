@@ -245,6 +245,7 @@ function mergeWeapon(base: SimUnit["weapon"], s: UnitSnapshot["weapon"]): SimUni
     base.backswing = s.backswing;
     base.baseDamagePoint = s.baseDamagePoint;
     base.baseBackswing = s.baseBackswing;
+    if (s.attackType !== undefined) base.attackType = s.attackType;
     return base;
   }
   return { ...s } as unknown as SimUnit["weapon"];

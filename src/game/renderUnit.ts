@@ -39,6 +39,9 @@ export interface RenderWeapon {
    *  seconds between swings, upgrades and attack speed already applied. */
   readonly range: number;
   readonly cooldown: number;
+  /** The damage-table row of the slot in hand (a `data/enums` AttackType value; this file
+   *  imports nothing) — Siege while a Mountain Giant swings a War Club. */
+  readonly attackType?: string;
 }
 
 /**

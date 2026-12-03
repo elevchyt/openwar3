@@ -63,6 +63,8 @@ export interface SimView {
   alreadyHidden(u: SimUnit, code: string): boolean;
   /** A Devour button on a unit with a meal still inside (SimWorld.bellyFull) — off the card. */
   bellyFull(u: SimUnit, code: string): boolean;
+  /** A War Club button on a Giant already swinging a tree (SimWorld.clubInHand) — off the card. */
+  clubInHand(u: SimUnit, code: string): boolean;
   barredByDay(u: SimUnit, code: string): boolean;
   learnable(u: SimUnit, abilityId: string): boolean;
   /** Does this hero have any skill to learn at all — a learn page to open, points to show? */
