@@ -1,7 +1,7 @@
 # Multiplayer — authority, transport, and the road to it
 
 How OpenWar3 gets two browsers playing the same match, why the authority runs on the **host** rather
-than on a cloud box, and what has to change in the engine first. This supersedes the sketch in
+than on a cloud box, and what has to change in the engine first. This replaced the original sketch in
 [`OpenWar3_PLAN.md`](../OpenWar3_PLAN.md) §7–8 on two points (hosting and server-side data); the rest
 of §7 — delta snapshots, area-of-interest culling, no client prediction in v1 — stands.
 
@@ -25,7 +25,7 @@ what is next, and what was deferred on purpose. Update that table when a phase m
 The plan originally put the authoritative sim on a paid Render instance. Two constraints kill that
 for v1, and one design resolves both.
 
-**Constraint 1 — free hosting.** [`OpenWar3_PLAN.md`](../OpenWar3_PLAN.md):1000 already says it:
+**Constraint 1 — free hosting.** The original [`OpenWar3_PLAN.md`](../OpenWar3_PLAN.md) §8 already says it:
 Render's free tier "spins down after 15 min + shared CPU — unsuitable for live authoritative matches."
 That is correct. A free instance is roughly a tenth of a shared vCPU; [`src/sim/world.ts`](../src/sim/world.ts)
 runs several per-unit passes per tick over a 9,600-line `SimWorld`. It will not carry a 20 Hz match.
@@ -33,7 +33,7 @@ Railway's free offering is a one-time credit, not an ongoing plan. **"Server-aut
 hosting" is not reachable as literally stated.**
 
 **Constraint 2 — the legal boundary, which the plan contradicts itself on.**
-[`OpenWar3_PLAN.md`](../OpenWar3_PLAN.md):1000 forbids "copyrighted assets on any server you control"
+The original [`OpenWar3_PLAN.md`](../OpenWar3_PLAN.md) §8 forbids "copyrighted assets on any server you control"
 and rates the risk **Critical**. But an authoritative sim needs unit stats to run, and
 [`src/data/`](../src/data/) holds **SLK loaders, not tables** — `loadUnitRegistry(vfs)` reads
 `Units\UnitBalance.slk` and friends out of the user's MPQs at runtime. A cloud authority therefore
