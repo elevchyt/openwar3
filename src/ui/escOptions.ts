@@ -15,9 +15,10 @@ import { applyVideoOptions } from "../render/videoQuality";
 import { applyHealthBarOptions } from "../render/worldOverlays";
 import { applyHotkeyOptions } from "../data/hotkeys";
 import { applyScrollOptions } from "../render/scrollOptions";
-import { bindGamepadButton } from "./gamepad";
 import { bindVoiceRow } from "./voiceOptions";
 import { bindConfineRow } from "./mouseConfine";
+import { bindMaxZoomRow } from "./maxZoomRow";
+import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
 import { dressHotkeyEditorButton, showHotkeyEditor } from "./hotkeyEditor";
 import { applyVoiceOptions } from "../voice/control";
 import {
@@ -194,20 +195,22 @@ export class EscOptions {
   /** The Gameplay panel's Game Speed row: live in single player, a readout of the host's pick
    *  in any multiplayer game. Four rungs on a slider the file gives three (src/data/gameSpeed.ts). */
   private fillGameplay(screen: FdfScreen, lib: FdfLibrary | null): void {
-    // "Detect Gamepad" / "Unpair Gamepad" (issue #162): its label for the state the pad is in,
-    // and its countdown while it is listening.
+    // No "Detect Gamepad" here, and no Voice Control download button: both are set up from the
+    // main menu's Options (src/overrides/ui/EscMenuOptionsPanel.fdf says why).
     this.syncEditorButton(screen);
-    bindGamepadButton(screen, {
-      detect: lib?.string("DETECT_GAMEPAD") ?? "Detect Gamepad",
-      unpair: lib?.string("UNPAIR_GAMEPAD") ?? "Unpair Gamepad",
-    });
-    // Voice Control: download button or checkbox (src/voice/) — ticked for both copies the
-    // moment the model arrives.
+    // Voice Control: the checkbox, once the speech model is installed (src/voice/); until then
+    // the row is hidden, its download face being main-menu only.
     bindVoiceRow(screen, {
       enabled: () => { this.committed.voiceControl = true; this.working.voiceControl = true; },
       ...this.host.dialogDoor(),
     });
     bindConfineRow(screen); // "Confine Mouse": its tooltip, and greyed in a browser tab
+    // "Maximum Zoom:"'s edit box, kept in step with its slider (ui/maxZoomRow.ts). A change is
+    // felt at once: the camera pulls in to a lower limit (MapViewerScene `seenZoomMax`).
+    bindMaxZoomRow(screen, {
+      get: () => (typeof this.working.maxZoom === "number" ? this.working.maxZoom : ZOOM_MAX_DEFAULT),
+      set: (v) => { this.working.maxZoom = v; applyScrollOptions(this.working); },
+    });
     const { locked } = this.host.gameSpeed();
     if (locked) this.workingSpeed = this.host.gameSpeed().speed;
     const speed = screen.slider("GameSpeedSlider");

@@ -1,4 +1,5 @@
 import { SOUND_GROUP, type SoundBoard } from "../audio/sounds";
+import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
 
 // The game options (issue #81) — the settings the Options screen exposes, persisted to
 // localStorage. The screen itself is built from the real UI\FrameDef\Glue\OptionsMenu.fdf
@@ -42,7 +43,8 @@ export interface OptionDef {
   kind: OptionKind;
   /** The Options panel it sits on — used to bind and to switch tabs. */
   panel: "gameplay" | "video" | "sound";
-  /** Default value: boolean for bool, 0–100 for range, a choice value for choice, string for text. */
+  /** Default value: boolean for bool, 0–100 for range (the slider's own range where the FDF gives
+   *  it another — "Maximum Zoom:" is a distance), a choice value for choice, string for text. */
   def: boolean | number | string;
   /** `choice` options: the value/label pairs. Labels are GlobalStrings keys resolved by the
    *  screen (`LOW_MODELS`, `HIGH_PARTICLES`, `OFF`/`ON`, …). Empty for the dropdowns WC3 fills at
@@ -231,6 +233,14 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // the tooltip — so it is ours, on a frame of ours, under the row whose answer it prints. ON by
   // default, and live through the same `applyHotkeyOptions`.
   { key: "showHotkeys", frame: "ShowHotkeysCheckBox", kind: "bool", panel: "gameplay", def: true },
+  // "Maximum Zoom:" — the far end of the mouse wheel, as a camera distance (render/zoomRange.ts,
+  // docs/camera.md "Zoom"). Not a WC3 row: the real client has no player zoom to limit, so frame,
+  // label, range and the whole idea are ours. The DEFAULT is the engine's own far end (2400), so a
+  // player who never touches the row zooms exactly as before. A slider on the game's slider
+  // template plus an edit box beside it for a typed value; the edit box is not a row of its own
+  // here — it is the same value, kept in step by the screen (ui/fdfOptions.ts `bindMaxZoomRow`).
+  // Live through `applyScrollOptions`; a match reads it as it opens and at every notch.
+  { key: "maxZoom", frame: "MaxZoomSlider", kind: "range", panel: "gameplay", def: ZOOM_MAX_DEFAULT },
   // "Voice Control": push-to-talk commands on the "." key (src/voice/). Not a WC3 row — nothing
   // in the 2003 game listens — so frame, label and behaviour are all ours. OFF by default: it
   // opens the microphone, and it needs a speech model the player has to fetch first (until it is

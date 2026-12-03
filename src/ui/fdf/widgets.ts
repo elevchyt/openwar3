@@ -908,7 +908,9 @@ export function widgetKind(f: FdfFrame): WidgetKind | null {
   // A SLASHCHATBOX is an EDITBOX that also reads "/" commands — the chat line on the game
   // lobby (GameChatroom.fdf) and in the Battle.net chat rooms. We have no slash commands to
   // read, so what is left of it is exactly an edit box.
-  if (f.type === "EDITBOX" || f.type === "SLASHCHATBOX") return "edit";
+  // A GLUEEDITBOX is the glue screens' spelling of the same widget — the 2003 Options screen's
+  // "Game Port:" box was one (OptionsMenu.fdf `GamePortEditBox`) — as GLUECHECKBOX is a CHECKBOX.
+  if (f.type === "EDITBOX" || f.type === "SLASHCHATBOX" || f.type === "GLUEEDITBOX") return "edit";
   if (f.type === "POPUPMENU" || f.type === "GLUEPOPUPMENU") return "popup";
   // Check boxes and radio buttons are the SAME frame type — a GLUECHECKBOX — differing only
   // in the art their template hands them (EscMenuCheckBoxTemplate vs EscMenuRadioButtonTemplate).

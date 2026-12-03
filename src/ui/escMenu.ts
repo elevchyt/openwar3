@@ -48,8 +48,6 @@ import { mountFdfScreen, playFdfClick, type FdfScreen } from "./fdf/render";
 import { ESC_OPTIONS_OVERRIDE, ESC_TEMPLATES_OVERRIDE, OW3_STRINGS } from "../overrides";
 import { EscOptions } from "./escOptions";
 import { DEFAULT_GAME_SPEED, type GameSpeed } from "../data/gameSpeed";
-import { gamepadButtonPressed } from "./gamepad";
-import { voiceDownloadPressed } from "./voiceOptions";
 import { glueModalOpen } from "./modal";
 import { adopt, findFrame, setProp } from "./mapBrowser";
 import type { ListItem } from "./fdf/widgets";
@@ -631,9 +629,6 @@ export class EscMenu {
       // OK and Cancel go back ONE level, to the category list they were opened from — the same
       // step Previous Menu and Cancel take everywhere else on this stack.
       OptionsOKButton: () => { this.options.ok(); this.go("options"); },
-      GamepadButton: () => gamepadButtonPressed(), // detect / unpair, issue #162 — ui/gamepad.ts
-      // Voice Control's speech model (src/voice/), mid-match as well as from the menus.
-      VoiceDownloadButton: () => voiceDownloadPressed(this.container, this.vfs),
       // The hotkey editor (issue #156), mid-match too: the cog beside "Hotkeys:" while it says Custom.
       HotkeyEditorButton: () => this.options.openHotkeyEditor(),
       OptionsCancelButton: () => { this.options.cancel(); this.go("options"); },

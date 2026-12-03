@@ -186,6 +186,78 @@ Frame "TEXT" "ShowHotkeysLabel" INHERITS "StandardInfoTextTemplate" {
     Text "SHOW_HOTKEYS_ON_BUTTONS",
 }
 
+// "Maximum Zoom:" — how far OUT the mouse wheel goes, as a camera distance (render/zoomRange.ts;
+// docs/camera.md "Zoom"). Ours: the 1.30.4 client has no player zoom to limit. Under "Show
+// hotkeys on command buttons", and so in the middle of the panel — it pushes Voice Control and
+// Detect Gamepad down, past the panel's own bottom rail, which is why the panel now SCROLLS
+// (`GameplayPanelBox` / `GameplayPanelScrollBar` at the end of this section).
+//
+// A `StandardInfoTextTemplate` caption on its own line, as "Keyboard Scroll:" is, with the slider
+// one line under it at the indent that row's "Slow" caption stands at (0.01 in, 0.005 down) —
+// the developer's placement: a zoom limit has no "slow", and lining the slider up with the scroll
+// sliders' column left the row hanging off to the right. An edit box stands beside the slider for
+// a distance typed exactly. Its kind is the retired "Game Port:" row's (`GamePortEditBox`, a
+// GLUEEDITBOX on `StandardEditBoxTemplate`), a little narrower and shorter because four digits is
+// all it ever holds. The two are one value: the screen keeps them in step (src/ui/fdfOptions.ts
+// `bindMaxZoomRow`).
+//
+// The caption sits the Disable-checkbox-to-"Keyboard Scroll:" step under the checkbox above it
+// (-0.01), the gap the game's own file leaves where a slider row follows a checkbox row.
+Frame "TEXT" "MaxZoomLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint TOPLEFT, "ShowHotkeysCheckBox", BOTTOMLEFT, 0.0, -0.01,
+    Text "COLON_MAX_ZOOM",
+}
+
+// The two scroll sliders' own width and template. The range is render/zoomRange.ts's
+// ZOOM_MAX_FLOOR … ZOOM_MAX_CEILING (1700 — just past bj_CAMERA_DEFAULT_DISTANCE, the distance
+// the real client opens on — to 4000) in its ZOOM_MAX_STEP of 100 world units; the initial value
+// is the engine's own far end, 2400, which the bound option overwrites.
+Frame "SLIDER" "MaxZoomSlider" INHERITS WITHCHILDREN "StandardSliderTemplate" {
+    Width 0.235,
+    SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, 0.01, -0.005,
+
+    SliderMinValue 1700,
+    SliderMaxValue 4000,
+    SliderInitialValue 2400,
+    SliderStepSize 100,
+}
+
+// Its backdrop is the template's own art (`StandardEditBoxBackdropTemplate`: the Battle.net input
+// box) with the CORNERS halved. The template's 0.032 corners are as tall as this whole box, so its
+// top and bottom corners met in the middle and the side posts stood out past both rails; at 0.016
+// the four corners meet exactly at the box's half-height and the posts end on the rails. Inherited
+// WITHOUT children for that reason — the template's own backdrop child would draw over this one.
+Frame "GLUEEDITBOX" "MaxZoomEditBox" INHERITS "StandardEditBoxTemplate" {
+    Width 0.065,
+    Height 0.032,
+    SetPoint LEFT, "MaxZoomSlider", RIGHT, 0.01, 0.0,
+
+    ControlBackdrop "MaxZoomEditBoxBackdrop",
+    Frame "BACKDROP" "MaxZoomEditBoxBackdrop" INHERITS "StandardEditBoxBackdropTemplate" {
+        BackdropCornerSize 0.016,
+    }
+}
+
+// The Gameplay panel SCROLLS since "Maximum Zoom:" pushed its last two rows past the bottom rail.
+// The game's panel is a bare FRAME with no box of its own (it is the whole screen, and its rows
+// are anchored to `OptionsMenu`), so the manifest's `place` gives it this one: the inside of the
+// left-hand settings frame, from just above the "Gameplay Options" title to just inside the bottom
+// rail. Then the panel is a FRAME handed a SCROLLBAR, which scrolls its children (ui/fdf/widgets.ts
+// `buildScrollFrame`, the replay screen's player box and the LAN lobby's team rows) — the title
+// included, so the panel reads as one page. The bar is the glue's `StandardScrollBarTemplate`,
+// arrows and all, the one ListBoxWar3.fdf hangs off every glue list, and it is drawn only while
+// the rows overrun the box.
+Frame "FRAME" "GameplayPanelBox" {
+    SetPoint TOPLEFT, "OptionsMenu", TOPLEFT, 0.02, -0.075,
+    Width 0.505,
+    Height 0.43,
+}
+
+Frame "SCROLLBAR" "GameplayPanelScrollBar" INHERITS WITHCHILDREN "StandardScrollBarTemplate" {
+    SetPoint TOPRIGHT, "GameplayPanel", TOPRIGHT, 0.0, 0.0,
+    UseActiveContext,
+}
+
 // "Confine Mouse" — on the "Disable Mouse Scroll" row, after its label: the row is about the
 // mouse at the screen's edge and has the panel's width to spare, so the panel grows no row for
 // it (the Video panel shares its "Vertical Sync" row the same way). The gap is the one between
@@ -349,7 +421,10 @@ Frame "GLUETEXTBUTTON" "GamepadButton" INHERITS WITHCHILDREN "StandardButtonTemp
 Frame "FRAME" "VoiceControlBand" {
     Width 0.25,
     Height 0.031,
-    SetPoint TOPLEFT, "ShowHotkeysCheckBox", BOTTOMLEFT, 0.0, -0.008,
+    // Under the "Maximum Zoom:" row (below) since that row arrived; it used to hang off
+    // "Show hotkeys on command buttons" at -0.008. Hung off the edit box, the tallest thing on
+    // that row, so the band clears it whatever the slider's art measures.
+    SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, 0.0, -0.05,
 }
 
 Frame "TEXT" "VoiceControlRowLabel" INHERITS "StandardInfoTextTemplate" {

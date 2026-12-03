@@ -6,7 +6,7 @@ that no asset can corrupt (see below) — the previous two attempts both measure
 both were wrong.
 
 The code lives in [`src/render/mapViewer.ts`](../src/render/mapViewer.ts) (`GAME_FOV`,
-`fovFromWc3`, `ZOOM_MIN/MAX`, `MELEE_START`, `followGround`, `readCamera`/`writeCamera`),
+`fovFromWc3`, `ZOOM_MIN`/`zoomMax` (render/zoomRange.ts), `meleeStart`, `followGround`, `readCamera`/`writeCamera`),
 [`src/render/scriptCamera.ts`](../src/render/scriptCamera.ts) (the tweens a map's script drives),
 and the field defaults are in [`src/data/gameplayConstants.ts`](../src/data/gameplayConstants.ts)
 (`CAMERA.*`).
@@ -18,7 +18,7 @@ and the field defaults are in [`src/data/gameplayConstants.ts`](../src/data/game
 | **Rendered lens** | **32°** vertical FOV | Measured off the real client (below). NOT the FOV field |
 | FOV *field* | 70 | `Scripts\Blizzard.j` `bj_CAMERA_DEFAULT_FOV` — what a script SAYS; `fovFromWc3` puts it on the lens |
 | Default distance | 1650 | `bj_CAMERA_DEFAULT_DISTANCE` — what a match opens on **in the real client** |
-| Distance we open on | **2400** | Ours, and a deliberate departure: the far end of the wheel (`MELEE_START` = `ZOOM_MAX`) |
+| Distance we open on | **2400** | Ours, and a deliberate departure: the far end of the wheel (`meleeStart` = `zoomMax()`, 2400 unless the player's "Maximum Zoom:" moves it) |
 | Angle of attack | 304 (= −56°) | `bj_CAMERA_DEFAULT_AOA` |
 | Rotation / FarZ | 90 / 5000 | `bj_CAMERA_DEFAULT_ROTATION` / `_FARZ` |
 | **Near plane** | **100** | `UI\MiscData.txt` [Camera] `NearZ` — cinematics are authored against it (below) |
@@ -168,16 +168,21 @@ to own your camera. That part is authentic; leave it alone.)
 
 ## Zoom
 
-`ZOOM_MIN = 1250`, `ZOOM_MAX = 2400`, and a match opens **fully zoomed out** — `MELEE_START` is
-`ZOOM_MAX`, i.e. zoom stop 0. Because the lens is right, these distances mean what they mean in
-the real game.
+`ZOOM_MIN = 1250`, the far end `zoomMax()` = **2400** by default, and a match opens **fully zoomed
+out** — `meleeStart` is `zoomMax()`, i.e. zoom stop 0. Because the lens is right, these distances
+mean what they mean in the real game.
 
-- **Never re-tune the lens to change how roomy the game feels.** The lever is `ZOOM_MAX`. Changing
+- **The far end is the PLAYER's**: Options → Gameplay → "Maximum Zoom:" (a slider and an edit
+  box, 1700–4000 in steps of 100, default 2400; on the glue Options screen and F10 → Options alike; `render/zoomRange.ts`). Ours — the real client has no wheel to
+  set. A longer range adds RUNGS at the default ladder's ratio (`zoomSteps`, 7 at 2400, 12 at
+  4000) rather than stretching seven, so a notch feels the same; the far plane and the distance
+  fog already scale with the distance, so nothing past 2400 draws wrong. Lowering it mid-match pulls the wheel in at once (`seenZoomMax`).
+- **Never re-tune the lens to change how roomy the game feels.** The lever is `zoomMax`. Changing
   `GAME_FOV` silently redefines every distance constant and every map's camera.
 - WC3's own wheel stops have not been measured; 1250/2400 is our choice, not ground truth.
 - **The opening distance is a deliberate departure from the real client**, which opens on
   `bj_CAMERA_DEFAULT_DISTANCE` (1650, about rung 4). Asked for by the developer; reverting means
-  pointing `MELEE_START` back at `CAMERA.DEFAULT_DISTANCE` and nothing else. The constant itself is
+  pointing `meleeStart` back at `CAMERA.DEFAULT_DISTANCE` and nothing else. The constant itself is
   still 1650 and still means what it means — `SetCameraField(CAMERA_FIELD_TARGET_DISTANCE, …)`,
   `CameraSetupApply` and every map's own camera are untouched. Only the rung the PLAYER's wheel
   starts on moved, so a script that parks the camera and then hands it back
@@ -185,14 +190,14 @@ the real game.
 
 ### The wheel moves in stops, and every move is interpolated
 
-Nothing about WC3's camera snaps. The wheel is a **ladder of fixed stops** (`ZOOM_STEPS = 7`,
+Nothing about WC3's camera snaps. The wheel is a **ladder of fixed stops** (`zoomSteps()` — 7 at the default range,
 `zoomStopDistance`) and one notch is one rung; the camera then **eases out** onto that rung over
 `ZOOM_EASE` (**0.44 s**, cubic — doubled from 0.22 at the developer's request, for a longer, more
 deliberate glide). The rungs are geometric — each is the same *ratio* closer than the
 last — because that is what a distance is worth on screen: 150 units is a whole step zoomed in and
 a nudge zoomed out. Seven rungs across 2400 → 1250 also drop WC3's own default (1650) almost
 exactly on rung 4, so a match that opened there would open *on* a stop rather than between two —
-and ours, opening on `ZOOM_MAX`, sits on rung 0 for the same reason.
+and ours, opening on `zoomMax()`, sits on rung 0 for the same reason.
 
 The ease always starts from **where the camera is now**, not from the rung it left, so notching
 four times in a second is one continuous dolly rather than four tweens fighting. `zoomStopOf`

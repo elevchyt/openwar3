@@ -16,6 +16,8 @@ import { applyVideoOptions } from "../render/videoQuality";
 import { applyHealthBarOptions } from "../render/worldOverlays";
 import { applyHotkeyOptions } from "../data/hotkeys";
 import { applyScrollOptions } from "../render/scrollOptions";
+import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
+import { bindMaxZoomRow } from "./maxZoomRow";
 import { applyVoiceOptions } from "../voice/control";
 import { nativeRenderer, nativeVsync, relaunchNative, setNativeRenderer, setNativeVsync, type Renderer } from "../assets/nativeInstall";
 import { showGlueDialog } from "./glueDialog";
@@ -235,6 +237,11 @@ export async function mountOptions(
   function bind(s: FdfScreen): void {
     applyPanelState(s);
     for (const d of OPTION_DEFS) bindOne(s, d);
+    // "Maximum Zoom:"'s edit box, kept in step with its slider (ui/maxZoomRow.ts).
+    bindMaxZoomRow(s, {
+      get: () => num(working.maxZoom, ZOOM_MAX_DEFAULT),
+      set: (v) => { working.maxZoom = v; applyGameplay(working); },
+    });
     syncEditorButton(s);
     bindGamepadButton(s, {
       detect: lib?.string("DETECT_GAMEPAD") ?? "Detect Gamepad",

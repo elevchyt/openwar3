@@ -22,7 +22,7 @@ is carried out through the doors a click and a hotkey already use.
 | [`src/voice/control.ts`](../src/voice/control.ts) | push-to-talk, the microphone, one utterance's life; `applyVoiceOptions` |
 | [`src/voice/menu.ts`](../src/voice/menu.ts) | the menus' host: reads the screen (see below) |
 | [`src/game/voiceActions.ts`](../src/game/voiceActions.ts) | intents → the match's own click/hotkey paths; target resolution; spell assist |
-| [`src/ui/voiceOptions.ts`](../src/ui/voiceOptions.ts), [`src/ui/voiceDownload.ts`](../src/ui/voiceDownload.ts) | the Options row's two faces, the download dialog |
+| [`src/ui/voiceOptions.ts`](../src/ui/voiceOptions.ts), [`src/ui/voiceDownload.ts`](../src/ui/voiceDownload.ts) | the Options row's two faces, the download dialog (the download face is the main menu's Options only; F10 → Options shows the checkbox once the model is installed) |
 
 ## The recogniser: Whisper, and why not Vosk
 

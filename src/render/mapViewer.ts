@@ -163,6 +163,7 @@ declare const __OW3_COMMIT__: string;
 declare const __OW3_SIM_FINGERPRINT__: string;
 import { aimPoseLod, animStride, antialiasing, renderSize, videoSettings } from "./videoQuality";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
+import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
@@ -307,14 +308,10 @@ function randomSeed(): number {
   return 1 + Math.floor(Math.random() * 2147483645);
 }
 
-// Camera zoom limits (world units of camera distance), at module scope so an instance field can
-// open on them — a `static readonly` declared further down the class is not yet initialized when
-// the instance initializers run. See MapViewerScene.ZOOM_MIN/ZOOM_MAX/MELEE_START, which alias
-// these and carry the reasoning.
-const ZOOM_MIN_DISTANCE = 1250;
-const ZOOM_MAX_DISTANCE = 2400;
-/** The distance a match OPENS on: the far end of the wheel (zoom stop 0). */
-const OPENING_DISTANCE = ZOOM_MAX_DISTANCE;
+// Camera zoom limits (world units of camera distance) live in render/zoomRange.ts, because the
+// far end is the player's (Options → Gameplay → "Maximum Zoom:"). See MapViewerScene.ZOOM_MIN /
+// zoomMax / meleeStart, which carry the reasoning. The instance fields below open on the far
+// end as it stands when the scene is built; a match re-reads it as it opens.
 
 const UP = new Float32Array([0, 0, 1]); // WC3 world space is Z-up
 const LEVEL_UP_FX = "Abilities\\Spells\\Other\\Levelup\\Levelupcaster.mdx"; // hero level-up nova
@@ -1378,7 +1375,7 @@ export class MapViewerScene {
    * The camera's other fields have no player-facing control (see the block above), so for
    * those "the game camera" really is WC3's own defaults.
    */
-  private playerDistance: number = OPENING_DISTANCE;
+  private playerDistance: number = zoomMax();
   /** …and the tilt that goes with it. The wheel is the only thing that moves the game camera's
    *  angle of attack (see pitchForZoomStep), so the player's zoom is a distance AND a pitch, and
    *  both have to survive a cinematic for ResetToGameCamera to hand back the view you had. */
@@ -1386,9 +1383,11 @@ export class MapViewerScene {
   // The wheel's in-flight ease (see updatePlayerCamera). A notch does not jump the camera: it
   // starts a short tween from wherever the view currently is to the new step's distance+pitch,
   // so notching four times in a second reads as one smooth dolly rather than four snaps.
-  private zoomFromDistance: number = OPENING_DISTANCE;
+  private zoomFromDistance: number = zoomMax();
   private zoomFromPitch = MapViewerScene.GAME_PITCH;
   private zoomT = 1; // 0…1 through the current step's ease; 1 = settled
+  /** The "Maximum Zoom:" the camera last saw, so a change made mid-match is noticed once. */
+  private seenZoomMax = zoomMax();
   /** Insert/Delete's yaw offset, in radians, CURRENTLY applied to `yaw`. Kept as a separate
    *  book so the spin rides on top of whatever else owns the rotation (a script's tween, a map
    *  camera) instead of replacing it: each frame only the DELTA is added to `yaw`. */
@@ -2487,9 +2486,9 @@ export class MapViewerScene {
     this.zOffset = 0;
     this.lastFocus = null;
     this.groundSnap = true;
-    // Open on the far end of the wheel (MELEE_START = ZOOM_MAX) — still a gameplay zoom, not a
+    // Open on the far end of the wheel (meleeStart = zoomMax) — still a gameplay zoom, not a
     // whole-map overview, so the draw cost stays bounded by the same ladder the wheel uses.
-    this.distance = this.playerDistance = MapViewerScene.MELEE_START;
+    this.distance = this.playerDistance = MapViewerScene.meleeStart();
     this.pitch = this.playerPitch = MapViewerScene.GAME_PITCH; // …and its overhead angle
     this.zoomT = 1; // no wheel ease in flight across a map load
 
@@ -3307,7 +3306,7 @@ export class MapViewerScene {
     // Whose placed units hold their ground (see SimUnit.guarding). Set before seeding, since
     // that is when a unit is told whether it has a post.
     this.rts!.setAiPlayers(config.slots.filter((s) => s.controller === "computer").map((s) => s.id));
-    // Open on the local player's base, at the wheel's far end (see MELEE_START). A WATCHER has
+    // Open on the local player's base, at the wheel's far end (see meleeStart). A WATCHER has
     // no base to open on and keeps the middle of the map the camera was pointed at while the
     // terrain loaded — but it still takes the GAME's camera rather than the map viewer's: the
     // same height, pitch and zoom every match starts at.
@@ -3317,7 +3316,7 @@ export class MapViewerScene {
       this.target[1] = home.startY;
     }
     if (home || this.observer) {
-      this.distance = this.playerDistance = MapViewerScene.MELEE_START;
+      this.distance = this.playerDistance = MapViewerScene.meleeStart();
       this.pitch = this.playerPitch = MapViewerScene.GAME_PITCH;
       this.zoomT = 1;
     }
@@ -11385,28 +11384,35 @@ export class MapViewerScene {
   // you see is distance × tan(fov/2). The wheel runs from a close 1250 out to 2400. (WC3's own
   // wheel stops are not documented anywhere we trust, so the range is ours; the distance the real
   // client OPENS on is not — it is bj_CAMERA_DEFAULT_DISTANCE, 1650, which through the 32° lens
-  // is exactly the real client's opening view. We deliberately open elsewhere: see MELEE_START.)
+  // is exactly the real client's opening view. We deliberately open elsewhere: see meleeStart.)
+  //
+  // The FAR end is now the player's: Options → Gameplay → "Maximum Zoom:", 2400 by default
+  // (render/zoomRange.ts `zoomMax`). Read live, never cached here, so the ladder below is
+  // always cut across the range the options say.
   private static readonly ZOOM_MIN = ZOOM_MIN_DISTANCE;
-  private static readonly ZOOM_MAX = ZOOM_MAX_DISTANCE;
   /** What a match OPENS on — the far end of the wheel, i.e. zoom stop 0.
    *
    *  This is a deliberate departure from the real client, which opens on
    *  `bj_CAMERA_DEFAULT_DISTANCE` (1650, rung 4). Ours opens all the way out because that is the
    *  view the developer asked for; the constant is still 1650 and still means what it means, so
    *  `SetCameraField(CAMERA_FIELD_TARGET_DISTANCE, …)` and every map camera are untouched — only
-   *  the rung the PLAYER's own wheel starts on moves. Expressed as ZOOM_MAX rather than as the
-   *  number 2400 so it stays pinned to the end of the ladder if the range is ever re-tuned.
+   *  the rung the PLAYER's own wheel starts on moves. Expressed as `zoomMax()` rather than as the
+   *  number 2400 so it stays pinned to the end of the ladder — which is now the player's
+   *  "Maximum Zoom:", so a match opens wherever they set the wheel's far end.
    *
    *  (If this is ever reverted to match the original, `CAMERA.DEFAULT_DISTANCE` is the value to
    *  come back to — do not re-tune GAME_FOV to chase the framing; see docs/camera.md.) */
-  private static readonly MELEE_START = OPENING_DISTANCE;
+  private static meleeStart(): number {
+    return zoomMax();
+  }
   // The wheel moves in STOPS, not continuously: WC3's zoom is a fixed ladder of camera
   // distances and one notch is one rung. The rungs are geometric (each is the same RATIO
   // closer than the last), because what a distance is worth on screen is a ratio — the same
   // 150 units is a whole step zoomed in and barely a nudge zoomed out. Seven rungs across
   // 2400 → 1250 puts the default the match opens on (1650) almost exactly on rung 4, so the
-  // player starts on a stop rather than between two.
-  private static readonly ZOOM_STEPS = 7;
+  // player starts on a stop rather than between two. A longer "Maximum Zoom:" adds rungs at the
+  // same ratio rather than stretching these seven (render/zoomRange.ts `zoomSteps`), so a notch
+  // feels the same however far the wheel goes.
   /** Seconds a single notch takes to settle. Every camera move in WC3 is interpolated; a notch
    *  eases OUT (fast off the mark, gliding into the stop), which is what makes a run of notches
    *  read as one continuous dolly instead of a stutter.
@@ -11430,23 +11436,23 @@ export class MapViewerScene {
   // which is also what keeps the moment: the last rung is where the view changes character.
   private static readonly TILT_FINAL_AOA_DEG = 30; // eye elevation above the focus, closest stop
   private static readonly TILT_STEPS = 1; // rungs the tilt is spread over, from the closest
-  /** Camera distance at a zoom stop. 0 = fully out (ZOOM_MAX) … ZOOM_STEPS = fully in. */
+  /** Camera distance at a zoom stop. 0 = fully out (zoomMax) … zoomSteps() = fully in. */
   private static zoomStopDistance(step: number): number {
-    const t = clamp(step, 0, MapViewerScene.ZOOM_STEPS) / MapViewerScene.ZOOM_STEPS;
-    return MapViewerScene.ZOOM_MAX * Math.pow(MapViewerScene.ZOOM_MIN / MapViewerScene.ZOOM_MAX, t);
+    const t = clamp(step, 0, zoomSteps()) / zoomSteps();
+    return zoomMax() * Math.pow(MapViewerScene.ZOOM_MIN / zoomMax(), t);
   }
   /** …and the inverse, as a fractional rung: which stop a raw distance is sitting on. Read off
    *  the CURRENT distance rather than a stored index so the ladder still makes sense after a
    *  map's script has parked the camera somewhere between two stops. */
   private static zoomStopOf(distance: number): number {
-    const span = Math.log(MapViewerScene.ZOOM_MIN / MapViewerScene.ZOOM_MAX);
-    return (Math.log(clamp(distance, MapViewerScene.ZOOM_MIN, MapViewerScene.ZOOM_MAX) / MapViewerScene.ZOOM_MAX) / span) * MapViewerScene.ZOOM_STEPS;
+    const span = Math.log(MapViewerScene.ZOOM_MIN / zoomMax());
+    return (Math.log(clamp(distance, MapViewerScene.ZOOM_MIN, zoomMax()) / zoomMax()) / span) * zoomSteps();
   }
   /** The pitch (eye elevation above the focus, radians) that belongs to a zoom stop: the
    *  default overhead angle everywhere except the closest TILT_STEPS rungs, easing down to
    *  TILT_FINAL_AOA_DEG at the bottom of the ladder. */
   private static pitchForZoomStep(step: number): number {
-    const from = MapViewerScene.ZOOM_STEPS - MapViewerScene.TILT_STEPS;
+    const from = zoomSteps() - MapViewerScene.TILT_STEPS;
     const t = clamp((step - from) / MapViewerScene.TILT_STEPS, 0, 1);
     return MapViewerScene.GAME_PITCH + ((MapViewerScene.TILT_FINAL_AOA_DEG * Math.PI) / 180 - MapViewerScene.GAME_PITCH) * t;
   }
@@ -20643,6 +20649,15 @@ export class MapViewerScene {
     // A script driving the camera owns distance/rotation/AOA outright, so the ease parks where
     // it is and resumes when the shot lets go — writeCamera would only fight it frame by frame.
     if (!this.scriptCam.active) {
+      // "Maximum Zoom:" changed under a running match (F10 → Options): a LOWER limit pulls the
+      // wheel in to it at once, with the notch's own ease, rather than at the next notch. Only
+      // on a CHANGE — a map's script may park the camera past the player's limit, and that is
+      // its camera, not the wheel's. A higher limit moves nothing; the wheel just goes further.
+      const limit = zoomMax();
+      if (limit !== this.seenZoomMax) {
+        this.seenZoomMax = limit;
+        if (this.userControl && this.playerDistance > limit + 0.5) this.setZoomStop(0);
+      }
       if (this.zoomT < 1) {
         this.zoomT = Math.min(1, this.zoomT + dt / MapViewerScene.ZOOM_EASE);
         // Cubic ease-out: leaves the old stop immediately, settles into the new one.
@@ -21298,7 +21313,7 @@ export class MapViewerScene {
         if (!dir) return;
         // One notch = one rung of the ladder, read off the zoom the player is HEADED for (not
         // the eased distance mid-flight), so notching fast still advances one stop per notch.
-        const step = clamp(Math.round(MapViewerScene.zoomStopOf(this.playerDistance)) - dir, 0, MapViewerScene.ZOOM_STEPS);
+        const step = clamp(Math.round(MapViewerScene.zoomStopOf(this.playerDistance)) - dir, 0, zoomSteps());
         this.setZoomStop(step); // …and this is the zoom a cinematic gives back
       },
       { passive: false },

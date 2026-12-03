@@ -82,6 +82,15 @@ export interface FdfOverride {
    * resolved tree carries whether the frame declared it or inherited it from a template.
    */
   readonly resize?: ReadonlyArray<{ frame: string; width?: number; height?: number; font?: number }>;
+  /**
+   * Give a frame the INSTALL declares a box of our own: its `SetPoint`s, `SetAllPoints`, `Width`
+   * and `Height` are replaced by those of `like`, a frame in the override's own FDF that exists
+   * only to carry them. For a frame that had no box to re-anchor — the Options screen's panels
+   * are bare FRAMEs filling the screen, their rows anchored to `OptionsMenu` — so `repoint`,
+   * which redirects an anchor that is THERE, has nothing to work on. The numbers stay in FDF,
+   * beside the reason for them.
+   */
+  readonly place?: ReadonlyArray<{ frame: string; like: string }>;
 }
 
 /**
@@ -177,6 +186,9 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
       ];
     }),
   ],
+  // The Gameplay panel gets a box of its own, so the scrollbar it is handed below can scroll it:
+  // "Maximum Zoom:" pushed its last rows past the frame's bottom rail (ui/OptionsMenu.fdf).
+  place: [{ frame: "GameplayPanel", like: "GameplayPanelBox" }],
   add: [
     { frame: "ConfineMouseCheckBox", into: "GameplayPanel" }, // on the Disable Mouse Scroll row
     { frame: "ConfineMouseLabel", into: "GameplayPanel" },
@@ -191,6 +203,11 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "HotkeyEditorBackdrop", into: "GameplayPanel" },
     { frame: "ShowHotkeysCheckBox", into: "GameplayPanel" },
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
+    // "Maximum Zoom:" (render/zoomRange.ts): caption, slider, and the edit box beside it — each
+    // after its anchor.
+    { frame: "MaxZoomLabel", into: "GameplayPanel" },
+    { frame: "MaxZoomSlider", into: "GameplayPanel" },
+    { frame: "MaxZoomEditBox", into: "GameplayPanel" },
     // Voice Control (src/voice/): the row's band first — both faces and "Detect Gamepad" hang
     // off it — then the labelled download button, then the checkbox it becomes.
     { frame: "VoiceControlBand", into: "GameplayPanel" },
@@ -199,6 +216,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "VoiceControlCheckBox", into: "GameplayPanel" },
     { frame: "VoiceControlLabel", into: "GameplayPanel" },
     { frame: "GamepadButton", into: "GameplayPanel" }, // Detect / Unpair Gamepad, issue #162
+    // …and the bar that SCROLLS the panel now that it runs past its frame (see `place` above).
+    { frame: "GameplayPanelScrollBar", into: "GameplayPanel" },
     // Options → Video: "Vertical Sync" under the game's last row (Occlusion). Box before label in
     // each pair — a label anchors to the box beside it.
     { frame: "RendererLabel", into: "VideoPanel" }, // "Renderer:", above Resolution
@@ -297,10 +316,15 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "HotkeyEditorButton", into: "GameplayPanel" },
     { frame: "ShowHotkeysCheckBox", into: "GameplayPanel" },
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
+    // "Maximum Zoom:" (render/zoomRange.ts): caption, slider, and the edit box beside it — each
+    // after its anchor.
+    { frame: "MaxZoomLabel", into: "GameplayPanel" },
+    { frame: "MaxZoomSlider", into: "GameplayPanel" },
+    { frame: "MaxZoomEditBox", into: "GameplayPanel" },
+    // Voice Control's CHECKBOX face only: its download button and "Detect Gamepad" are main-menu
+    // Options only, so these rows fit above OK/Cancel (ui/EscMenuOptionsPanel.fdf).
     { frame: "VoiceControlCheckBox", into: "GameplayPanel" }, // Voice Control (src/voice/)
     { frame: "VoiceControlLabel", into: "GameplayPanel" },
-    { frame: "VoiceDownloadButton", into: "GameplayPanel" },
-    { frame: "GamepadButton", into: "GameplayPanel" }, // Detect / Unpair Gamepad, issue #162
     { frame: "UnitResponsesLabel", into: "SoundPanel" }, // for the retired "Unit Responses" box
     { frame: "EscUnitResponsesMenu", into: "SoundPanel" },
   ],
@@ -524,6 +548,14 @@ export function applyOverride(lib: FdfLibrary, root: FdfFrame, override: FdfOver
     if (r.width !== undefined) setSize(f, "Width", r.width);
     if (r.height !== undefined) setSize(f, "Height", r.height);
     if (r.font !== undefined) setFontSize(f, r.font);
+  }
+  for (const { frame, like } of override.place ?? []) {
+    const f = findFrame(root, frame);
+    const box = lib.resolveRoot(like);
+    if (!f || !box) continue;
+    const BOX_KEYS = new Set(["SetPoint", "SetAllPoints", "Width", "Height"]);
+    const kept = f.props.filter((p) => !BOX_KEYS.has(p.key));
+    f.props.splice(0, f.props.length, ...kept, ...box.props.filter((p) => BOX_KEYS.has(p.key)));
   }
   for (const name of override.remove ?? []) dropFrame(root, name);
   for (const { frame, into } of override.add ?? []) {

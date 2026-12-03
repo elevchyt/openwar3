@@ -116,7 +116,8 @@ focused. Seeing a pad is not the same as pairing it:
   stack sits above the fps strip and is lifted by the strip's height while the strip is up.
 - **Start** on an unpaired pad pairs it. That press is used up by the pairing, so it does not
   also open F10.
-- Options → Gameplay → **Detect Gamepad**, on both the glue panel and the F10 panel, listens for
+- Options → Gameplay → **Detect Gamepad**, on the main menu's Options only (the F10 panel gave
+  its room to "Maximum Zoom:"; Start still pairs a pad mid-match), listens for
   ten seconds. The first button pressed on any pad pairs that pad. The button greys out and
   counts down on its own label (`bindGamepadButton`).
 - While a pad is paired, that same button reads **Unpair Gamepad**. Pressing it releases

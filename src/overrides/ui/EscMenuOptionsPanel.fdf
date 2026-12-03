@@ -24,7 +24,7 @@
 //
 // …and adds the rows of ours that the glue panel grew with them: the "Bars Visibility:" pulldown
 // in place of "Always show Health Bars" (issue #401), the "Healthbars:" one under it, and
-// "Show hotkeys on command buttons" under "Hotkeys:". The
+// "Show hotkeys on command buttons" under "Hotkeys:", and "Maximum Zoom:" under that. The
 // frames below carry the SAME NAMES as their glue twins in `OptionsMenu.fdf` — which is the
 // game's own idiom (both of Blizzard's files name this panel's `GameplayPanel`,
 // `MouseScrollSlider` and `HealthBarsCheckBox` alike, over different templates), and is what
@@ -195,16 +195,17 @@ Frame "TEXT" "ConfineMouseLabel" INHERITS "EscMenuLabelTextTemplate" {
     Text "CONFINE_MOUSE",
 }
 
-// "Voice Control" (src/voice/), the row under "Show hotkeys on command buttons" — the same two
-// faces as the glue panel's (see `OptionsMenu.fdf`): a button that fetches the speech model, or
-// the checkbox once it is here. Same frame names, so one OPTION_DEFS row binds on either screen.
-// The glue panel words the download face as a labelled row ("Voice Control:" + the button); this
-// panel is too narrow for both, so here the button stands alone, the width of OK + Cancel.
-// The checkbox steps down like the panel's other checkbox pair (the -0.00375 tuck), and the
-// button is the panel's own `EscMenuButtonTemplate` at the "Detect Gamepad" button's 0.026,
-// centred on that same box so the row does not jump when the model arrives.
+// "Voice Control" (src/voice/), the last row — the glue panel's CHECKBOX face only (see
+// `OptionsMenu.fdf`). The other face, the button that downloads the speech model, is not offered
+// mid-match: the developer took it, and "Detect Gamepad", off this panel so its rows fit above
+// OK/Cancel without a scrollbar once "Maximum Zoom:" joined them — both are things to set up from
+// the main menu's Options, not in a game. So until the model is installed this row is simply
+// absent (ui/voiceOptions.ts hides the box), and once it is, it is the checkbox. Same frame names
+// as the glue panel's, so one OPTION_DEFS row binds on either screen.
 Frame "GLUECHECKBOX" "VoiceControlCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
-    SetPoint TOPLEFT, "ShowHotkeysCheckBox", BOTTOMLEFT, 0.0, -0.00375,
+    // Under "Maximum Zoom:" (below) since that row arrived, back in the checkbox column (-0.005)
+    // and clear of the row's edit box, the tallest thing on it.
+    SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, -0.005, -0.026,
 }
 
 Frame "TEXT" "VoiceControlLabel" INHERITS "EscMenuLabelTextTemplate" {
@@ -214,40 +215,35 @@ Frame "TEXT" "VoiceControlLabel" INHERITS "EscMenuLabelTextTemplate" {
     Text "VOICE_CONTROL",
 }
 
-Frame "GLUETEXTBUTTON" "VoiceDownloadButton" INHERITS WITHCHILDREN "EscMenuButtonTemplate" {
-    // The OK/Cancel pair's whole width (0.112 + 0.00625 + 0.112, rounded), so it ends where they do.
-    Width 0.23,
-    Height 0.026,
-    SetPoint LEFT, "VoiceControlCheckBox", LEFT, 0.0, 0.0,
-
-    ButtonText "VoiceDownloadButtonText",
-    // One size down from the template's 0.013: at 0.013 the caption is wider than the panel and
-    // wraps onto a second line the 0.026 button has no room for. 0.011 is the size the panel's
-    // own labels are set in (`EscMenuLabelTextTemplate`'s row height carries it).
-    Frame "TEXT" "VoiceDownloadButtonText" INHERITS "EscMenuButtonTextTemplate" {
-        FrameFont "EscMenuTextFont", 0.011, "",
-        Text "DOWNLOAD_VOICE_CONTROL",
-    }
+// "Maximum Zoom:" — the far end of the mouse wheel (render/zoomRange.ts), the glue panel's row
+// (see `OptionsMenu.fdf`) on this panel's art, under the same frame names so one `OPTION_DEFS`
+// row and one binding (ui/maxZoomRow.ts) serve both. Lowering it here pulls the camera in at once.
+// It is why Voice Control's download button and "Detect Gamepad" left this panel (see above).
+//
+// A caption in the label column (0.005 right of the checkbox above, at the -0.004 a label row
+// follows a checkbox row by), the slider under it at "Game Speed:"'s own indent and drop
+// (0.00375, -0.0025) on this panel's `EscMenuSliderTemplate`, and an edit box right of the slider
+// — `EscMenuEditBoxTemplate`, the box the Save Game panel names a file in, at the pulldowns'
+// height-and-a-bit so four digits sit in it.
+Frame "TEXT" "MaxZoomLabel" INHERITS "EscMenuInfoTextTemplate" {
+    SetPoint TOPLEFT, "ShowHotkeysCheckBox", BOTTOMLEFT, 0.005, -0.004,
+    Text "COLON_MAX_ZOOM",
 }
 
-// "Detect Gamepad" / "Unpair Gamepad" (issue #162), under "Show hotkeys on command buttons" as on the glue panel —
-// see `OptionsMenu.fdf` for what it does. The panel's own button (`EscMenuButtonTemplate`, the
-// Gameplay/Video/Sound buttons' art), narrowed to the checkbox column's label width.
-//
-// CENTRED on the panel, directly over OK and Cancel. The file's OK/Cancel pair is what is centred
-// on it (0.028125 in from the left, 0.112 + 0.00625 + 0.112 wide), so the pair's middle — OK's
-// right edge plus half the 0.00625 between the two — is the panel's middle. Its BOTTOM hangs
-// there, in the band between the last row and the pair: measured at ~0.035 tall, so the button
-// is 0.026 rather than the template's 0.035 and stands 0.0045 clear of both edges.
-Frame "GLUETEXTBUTTON" "GamepadButton" INHERITS WITHCHILDREN "EscMenuButtonTemplate" {
+Frame "SLIDER" "MaxZoomSlider" INHERITS WITHCHILDREN "EscMenuSliderTemplate" {
     Width 0.16,
-    Height 0.026,
-    SetPoint BOTTOM, "OptionsOKButton", TOPRIGHT, 0.003125, 0.0045,
+    SetPoint TOPLEFT, "MaxZoomLabel", BOTTOMLEFT, 0.00375, -0.0025,
 
-    ButtonText "GamepadButtonText",
-    Frame "TEXT" "GamepadButtonText" INHERITS "EscMenuButtonTextTemplate" {
-        Text "DETECT_GAMEPAD",
-    }
+    SliderMinValue 1700,
+    SliderMaxValue 4000,
+    SliderInitialValue 2400,
+    SliderStepSize 100,
+}
+
+Frame "EDITBOX" "MaxZoomEditBox" INHERITS WITHCHILDREN "EscMenuEditBoxTemplate" {
+    Width 0.06,
+    Height 0.026,
+    SetPoint LEFT, "MaxZoomSlider", RIGHT, 0.008, 0.0,
 }
 
 // --- Sound panel -----------------------------------------------------------------------

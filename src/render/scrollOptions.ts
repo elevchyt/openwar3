@@ -1,8 +1,9 @@
 import type { Options } from "../data/options";
 import { setConfineOption } from "../ui/mouseConfine";
+import { ZOOM_MAX_DEFAULT, setMaxZoom } from "./zoomRange";
 
 // The two scroll-speed rows of the Options screen's Gameplay panel — "Mouse Scroll:",
-// "Disable Mouse Scroll" and "Keyboard Scroll:" — as a module singleton the camera reads,
+// "Disable Mouse Scroll" and "Keyboard Scroll:" (and, passed through, "Maximum Zoom:") — as a module singleton the camera reads,
 // exactly as render/videoQuality.ts is the singleton the renderer reads and
 // render/worldOverlays.ts is the one the bars read. The camera lives in the 13 000-line
 // MapViewerScene; the three lines of state behind these rows do not belong in it.
@@ -42,6 +43,8 @@ export function applyScrollOptions(opts: Options): void {
   mouseOn = opts.mouseScrollDisable !== true;
   // …and "Confine Mouse", the checkbox that shares the Disable row (ui/mouseConfine.ts).
   setConfineOption(opts.confineMouse === true);
+  // …and "Maximum Zoom:", the far end of the wheel — the camera's too (render/zoomRange.ts).
+  setMaxZoom(typeof opts.maxZoom === "number" ? opts.maxZoom : ZOOM_MAX_DEFAULT);
 }
 
 /** "Keyboard Scroll:" — what the arrow keys' pan speed is multiplied by. */
