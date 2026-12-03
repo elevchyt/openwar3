@@ -2,8 +2,7 @@
 # co-author (`Co-authored-by: Claude … <noreply@anthropic.com>`) or as the author fails here,
 # because a squash merge carries those trailers into main and GitHub then lists "claude" among
 # the repo's participants. Commits made in a clone with `pnpm install` run never get that far —
-# .husky/commit-msg strips the trailer — and Claude Code is told not to write one
-# (.claude/settings.json). This is the backstop for everything else, e.g. a fork whose branch
+# .husky/commit-msg strips the trailer. This is the backstop for everything else, e.g. a fork whose branch
 # we cannot rewrite: the contributor strips it with the command printed below.
 #
 # It reads the PR's commits through the API and runs nothing from the PR's own tree, which is

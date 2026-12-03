@@ -37,7 +37,5 @@ build/
 # The 32-bit Linux build's bundled main process (tools/build-legacy-main.mjs → Electron 18, docs/linux.md)
 electron/main-legacy.cjs
 
-# Claude Code local settings and worktrees
-.claude/*
-# …except the project settings, which keep Claude Code from adding co-author trailers
-!.claude/settings.json
+# Claude Code's local folder (settings, launch configs, worktrees)
+.claude/
