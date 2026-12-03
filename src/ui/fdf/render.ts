@@ -687,12 +687,20 @@ function renderWidget(
     const swatchEl = parts.get(`${base}Value${row}`) ?? null;
     // The selection's label must never run past the widget. Its TEXT frame is as wide as the
     // whole dropdown — but the pulldown arrow sits at the right end of that box (parked there
-    // by PopupButtonInset), so the label's room stops where the arrow begins.
+    // by PopupButtonInset), so the label's room stops where the arrow begins, and a little
+    // before it: room that ends AT the arrow lets a label fitted to it run its last glyph into
+    // the chevron ("Only damaged or missing mana" did, on Options → Gameplay). `fitLabel`
+    // shrinks the type to whatever room this leaves, so the gap is all it takes.
     const span = titleEl?.querySelector("span") ?? null;
     const labelBox = span?.parentElement;
     if (labelBox) {
       labelBox.classList.add("fdf-popup-title");
-      const inset = (numProp(f, "PopupButtonInset") ?? 0.01) + 0.011; // the inset + the arrow itself
+      const arrowName = strProp(f, "PopupArrowFrame");
+      const arrowFrame = arrowName ? node.children.find((c) => c.frame.name === arrowName)?.frame : undefined;
+      // The arrow's own Width (0.011 in both the glue and the in-game templates, 0.009 in the
+      // small one), and the inset the engine parks it at (layout.ts applyWidgetDefaults).
+      const arrowW = (arrowFrame && numProp(arrowFrame, "Width")) ?? 0.011;
+      const inset = (numProp(f, "PopupButtonInset") ?? 0.01) + arrowW + POPUP_ARROW_GAP;
       labelBox.style.paddingRight = `${inset * scale}px`;
       // The label's size is the one the WIDGET declares (0.011 across every PlayerSlot
       // dropdown), not the one its own TEXT frame carries: StandardPopupMenuTitleTextTemplate
@@ -861,6 +869,11 @@ function scrollBarStyle(node: LaidOutFrame, ctx: RenderCtx): ScrollBarStyle | nu
  */
 /** How much smaller than the FDF says a dropdown's text is drawn (label and menu alike). */
 const POPUP_LABEL_SCALE = 0.88;
+
+/** Clear space between a dropdown's label and its pulldown arrow, in world units — ours (no
+ *  file states it; the engine's narrower font simply never reached the arrow). About four
+ *  pixels on a 1080-line screen. */
+const POPUP_ARROW_GAP = 0.003;
 
 function popupMenuStyle(f: FdfFrame, node: LaidOutFrame, ctx: RenderCtx): PopupMenuStyle | null {
   const named = strProp(f, "PopupMenuFrame");
