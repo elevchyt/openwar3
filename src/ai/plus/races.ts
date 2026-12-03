@@ -45,7 +45,7 @@ import {
 // mix per race, played every game. Two computers on one map opened identically, every time.
 //
 // **What AMAI taught us, and what we did with it.** AMAI (github.com/SMUnlimited/AMAI, GPL —
-// STUDIED, never copied; see the legal boundary in CLAUDE.md) organises the same problem far
+// STUDIED, never copied; see the legal boundary in AGENTS.md) organises the same problem far
 // better, and its `TFT/<Race>/Strategy.txt` is where the idea is legible: a race owns a TABLE
 // of named strategies — "I'm going gryphon riders", "I'm going mass crypt fiends", "I'm going
 // raiders and spirit walkers" — and each row carries the units it wants, the tier it aims at,

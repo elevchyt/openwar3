@@ -16,7 +16,7 @@
 //     thing in the damagetype enum that changes the number.
 //
 // The expected multipliers are COMPUTED from the game's own table rather than transcribed, so
-// this cannot drift from `Units\MiscGame.txt` (CLAUDE.md: never hand-transcribe a derived value).
+// this cannot drift from `Units\MiscGame.txt` (AGENTS.md: never hand-transcribe a derived value).
 //
 // Run: pnpm sim:test
 const { join } = require("node:path");

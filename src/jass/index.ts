@@ -6,7 +6,7 @@
 // This is the seam between our engine and the JASS runtime; the interpreter itself
 // (src/jass/interpreter.ts + natives/) never imports the renderer or vfs, so it
 // stays engine-agnostic. Everything here is best-effort: a missing library or a
-// script error must never crash the match (CLAUDE.md "safe default").
+// script error must never crash the match (AGENTS.md "safe default").
 
 import type { DataSource } from "../vfs/types";
 import type { MpqDataSource } from "../vfs/mpq";

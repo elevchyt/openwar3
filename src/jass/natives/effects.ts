@@ -54,7 +54,7 @@ const attachTokens = (name: string): string[] =>
 
 /** Mint the `effect` handle for an engine id. A negative id means the engine refused it —
  *  or there is no engine at all (headless): hand back a null handle, and DestroyEffect on
- *  it is a no-op, so the map runs on either way (CLAUDE.md: never hard-crash the map). */
+ *  it is a no-op, so the map runs on either way (AGENTS.md: never hard-crash the map). */
 function effectHandle(ctx: NativeCtx, engineId: number): JassValue {
   if (engineId < 0) return JNULL;
   const e: EffectObj = { handleId: 0, engineId };

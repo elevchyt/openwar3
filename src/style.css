@@ -1408,7 +1408,7 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
    game's own `MiniMapAllyButton*` texture and carries its own gold rim, so there is nothing
    to draw around it; `.hud-iconbtn` already stretches it edge to edge and sinks it on a
    press. A button the map has taken away (EnableMinimapFilterButtons) wears the game's own
-   greyed face — no filter of ours over a live one (CLAUDE.md: never fake a DIS* twin). */
+   greyed face — no filter of ours over a live one (AGENTS.md: never fake a DIS* twin). */
 /* …and the same for all four of the column's buttons: Minimap Signal, Toggle Minimap Terrain,
    Ally Color Mode and Toggle Minimap Creep Display (ui/hud.ts buildMinimapButton). */
 .hud-minimap-btn {

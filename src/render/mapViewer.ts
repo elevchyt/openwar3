@@ -5525,7 +5525,7 @@ export class MapViewerScene {
       cameraMargin: (field) => CAMERA_MARGIN[field] ?? 0,
       // SetGameSpeed is RECORDED, not applied: WC3's five speeds are engine constants that
       // live in no data file we have, and guessing a multiplier would be exactly the kind of
-      // invented number CLAUDE.md forbids. Recording it is still load-bearing — cinematic
+      // invented number AGENTS.md forbids. Recording it is still load-bearing — cinematic
       // mode saves GetGameSpeed on the way in and restores it on the way out, so a lying
       // getter would leave the map running at cinematic speed forever.
       setGameSpeed: (speed) => {

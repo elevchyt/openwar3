@@ -46,7 +46,7 @@ drawn icons, so both are one format.
 
 **The disabled passive needs nothing computed**: `DISPASBTN<X>` is `DISBTN<X>` to within a level or
 two (1.30.4's Evasion pair, 2.0.4's Berserk pair), so a missing one is served as that file, byte
-for byte. A greyed twin is never faked with a filter — CLAUDE.md's rule — and here it does not
+for byte. A greyed twin is never faked with a filter — AGENTS.md's rule — and here it does not
 have to be.
 
 ## When it happens

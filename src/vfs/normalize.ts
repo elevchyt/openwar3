@@ -27,7 +27,7 @@ import { buildFingerprint } from "./mpqEra";
 //
 // What is NOT normalized is ART, WORDING and SCRIPTS — a build's own models and textures, its
 // own tooltips, its own `common.j`/`Blizzard.j`. None is game data, and stating any of them
-// would mean shipping Blizzard's bytes (CLAUDE.md, legal boundary). Art a later build added is
+// would mean shipping Blizzard's bytes (AGENTS.md, legal boundary). Art a later build added is
 // answered by the fallback art instead (src/vfs/fallbackArt.ts).
 //
 // It sits UNDER `PatchDataSource`, so the later patches are laid over 1.30.4's tables exactly as

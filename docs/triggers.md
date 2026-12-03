@@ -93,7 +93,7 @@ in the GUI or hand-written JASS — into **one script the engine actually runs**
   reads them. So "run a map's triggers" = run the compiled `war3map.j`.
 
 The script is layered on two Blizzard libraries shipped in the game MPQs (read from the user's own install, never
-vendored — see the legal boundary in `CLAUDE.md`):
+vendored — see the legal boundary in `AGENTS.md`):
 
 - **`Scripts\common.j`** — 1160 **native** declarations + 91 handle **types** + constants. Natives are the engine
   primitives (`CreateUnit`, `SetPlayerColor`, …) we implement in JS.
@@ -235,7 +235,7 @@ Reads only the developer's own local install (`Warcraft III/` is gitignored; we 
 ## Sources
 
 - **The real MPQs** — `Scripts\common.j` / `Scripts\blizzard.j` are the authority for exact native signatures and BJ
-  behaviour. Always verify against them (`CLAUDE.md` prime directive).
+  behaviour. Always verify against them (`AGENTS.md` prime directive).
 - **[world-editor-tutorials.thehelper.net](https://world-editor-tutorials.thehelper.net/triggers.php)** — the most
   complete catalogue of how GUI triggers behave (events/conditions/actions), the reference the issue points at for
   interpreting trigger semantics (floating text, regions, etc.). Indexed in [`REFERENCES.md`](REFERENCES.md).
@@ -1297,7 +1297,7 @@ chrome (screenshots).
 > **The one thing NOT ground-truthed: the countdown's exact format.** `Game.dll` carries exactly two countdown
 > `printf` formats — `%d:%02d` and `%02d:%02d:%02d` — so we render `1:59` under an hour and `01:02:03` at or over one.
 > That is an *inference from the binary's strings*, not a measurement in the running client, and it's the kind of
-> detail CLAUDE.md says to measure. To settle it: load `(10)Skibi'sCastleTD.w3x` (or `(4)Monolith.w3x`) in the real
+> detail AGENTS.md says to measure. To settle it: load `(10)Skibi'sCastleTD.w3x` (or `(4)Monolith.w3x`) in the real
 > game — both display a timer window — and read it off the screen.
 
 **Not modelled:** `TimerDialogSetSpeed` scales the readout but the engine's own preemption/priority rules around it
@@ -2064,7 +2064,7 @@ filter's **texture** (every fade in the corpus is a `White_mask`/`Black_mask`, i
 a shaped mask like `SpecialPowMask` degrades to that colour), `SetCineFilterStartUV`/`EndUV` (a
 scrolling filter), and the **game-speed multipliers** — `SetGameSpeed` is recorded and read back
 (which is all cinematic mode needs) but not applied, because WC3's five speeds are engine
-constants that live in no data file we have and guessing one is exactly what `CLAUDE.md` forbids.
+constants that live in no data file we have and guessing one is exactly what `AGENTS.md` forbids.
 
 ## The custom map's world must exist before its script runs (7.25 — done, live)
 

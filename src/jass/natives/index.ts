@@ -4,7 +4,7 @@
 // (config/player, world bring-up, plus the enum constructors, trigger core, and
 // cheap utility natives here). An UNimplemented native is not an error — the
 // interpreter falls back to a typed default from the native's common.j return type
-// (CLAUDE.md "never hard-crash the map"). Grow coverage with tools/native-coverage.mjs.
+// (AGENTS.md "never hard-crash the map"). Grow coverage with tools/native-coverage.mjs.
 
 import type { NativeCtx, Runtime } from "../runtime";
 import { asInt, asNum, asStr, jInt, jReal, jStr, JNULL, type JassValue } from "../values";

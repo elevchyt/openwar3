@@ -431,7 +431,7 @@ Necromancer revert and the Ritual Dagger's move to regeneration), `1.32.6`, `1.3
 1.32.1–1.32.5, 1.33.0, 1.34.0, 2.0.0, 2.0.1 and the 2.0.4 hotfix builds change no melee table
 and have no file.
 
-**Where the notes and the game disagree, the game wins** (CLAUDE.md's rule), and each such
+**Where the notes and the game disagree, the game wins** (AGENTS.md's rule), and each such
 change says so in its `note`: the Ritual Dagger's 1.31 cooldown is 20 s whatever the notes say,
 Sundering Blades still asks for a Lumber Mill after 1.36.2, the Gloves of Haste are 18 %. A
 change the notes never mention but the live tables show is recorded with `"source":

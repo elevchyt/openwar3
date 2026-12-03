@@ -1,4 +1,4 @@
-# CLAUDE.md — working guide for OpenWar3
+# AGENTS.md — working guide for OpenWar3
 
 OpenWar3 is a browser-first, asset-compatible re-creation of the **Warcraft III (TFT 1.30.4)** engine in TypeScript.
 See [`README.md`](./README.md) and [`OpenWar3_PLAN.md`](./OpenWar3_PLAN.md) for scope; this file is the standing

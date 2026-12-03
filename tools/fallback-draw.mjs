@@ -5,7 +5,7 @@
 //   node tools/patch-art.mjs            → src/fallback/art.ts               (the BLPs the game reads)
 //
 // Every picture here is DRAWN — shapes, gradients and seeded noise written out by this file — and
-// none is traced from or sampled out of an install: OpenWar3 ships zero Blizzard art (CLAUDE.md).
+// none is traced from or sampled out of an install: OpenWar3 ships zero Blizzard art (AGENTS.md).
 // What IS measured off the install is where each piece has to MEET the game's own art, because a
 // console side panel sits flush against the console's first and last tile and any step in its
 // outline or its brightness there is a visible seam. Those measurements are numbers (rows, mean

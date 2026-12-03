@@ -14,7 +14,7 @@ pnpm data:browse     # build + open the data browser
 Re-run any time; `merged/`, `by-archive/`, `_index/`, `index.html` and this README are all regenerated.
 
 > **This folder is gitignored and must stay that way.** It is Blizzard's data, unpacked from *your* local
-> install. OpenWar3 ships zero Blizzard assets or code (see `CLAUDE.md` → "Legal boundary"). Read these
+> install. OpenWar3 ships zero Blizzard assets or code (see `AGENTS.md` → "Legal boundary"). Read these
 > files to learn *behaviour and numbers*; never copy them into the repo.
 
 For the deeper field guide to the data model — which table holds which field, how `targs1` target flags
@@ -96,7 +96,7 @@ So on an MPQ install a TFT unit like the Blood Mage draws its *model* from `War3
 `War3xLocal`, and if the patch touched its stats, `War3Patch` has the real numbers. On 1.30.4 the first two
 of those are one archive.
 
-**When a reference and the game data disagree, the game data wins.** That's the prime directive in `CLAUDE.md`.
+**When a reference and the game data disagree, the game data wins.** That's the prime directive in `AGENTS.md`.
 
 ### Two facts about `War3Patch.mpq` worth knowing (MPQ installs)
 

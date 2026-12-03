@@ -2,7 +2,7 @@
 
 Everything under `UI\FrameDef\` belongs to the player's Warcraft III install. We read it; we
 never write it, and nothing in this repository is a copy of it (see the legal boundary in
-[`CLAUDE.md`](../../CLAUDE.md) — OpenWar3 ships zero Blizzard assets).
+[`AGENTS.md`](../../AGENTS.md) — OpenWar3 ships zero Blizzard assets).
 
 So when OpenWar3 needs a control the 2003 UI has no frame for — the Computer+ checkbox of
 issue #124, the Observer Mode switch that replaces a dropdown a single-player screen can do

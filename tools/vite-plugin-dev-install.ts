@@ -7,7 +7,7 @@ import type { Plugin } from "vite";
  * Dev-only: serve the developer's own Warcraft III install over HTTP so a browser can boot
  * the game without a human at the folder picker (docs/multiplayer.md Phase D item 1).
  *
- * **Why a plugin and not an env var.** CLAUDE.md's hard constraint is that OpenWar3 ships and
+ * **Why a plugin and not an env var.** AGENTS.md's hard constraint is that OpenWar3 ships and
  * hosts zero Blizzard content. `apply: "serve"` means Vite never even loads this module for
  * `pnpm build` — the route is not code that got switched off, it is code that was never
  * emitted. An env var would leave the middleware in the production code path and make the

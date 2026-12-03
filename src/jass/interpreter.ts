@@ -7,7 +7,7 @@
 //   • JASS `and`/`or` SHORT-CIRCUIT: the right operand is evaluated only when the left one
 //     has not already decided the answer (evalBinary), and boolexpr `And`/`Or` do the same.
 //   • never hard-crash the map: an unknown function/variable or a failed native
-//     logs once and yields a typed default (CLAUDE.md "safe default" rule). A
+//     logs once and yields a typed default (AGENTS.md "safe default" rule). A
 //     runaway loop KILLS its thread at the op limit, as the game's does (OP_LIMIT), and
 //     runaway recursion is capped, rather than either hanging the browser.
 //   • trigger actions run on a THREAD that `TriggerSleepAction` can suspend (7.15).

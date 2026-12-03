@@ -113,7 +113,7 @@ A camp is recognised by its own id OR by the stock id a map's custom type was ma
 
 [AMAI](https://github.com/SMUnlimited/AMAI) is the reference issue #124 names, and being honest
 about what was taken from it matters — it is **GPL**, and it ships as JASS inside a map, so the
-standing rule in [`CLAUDE.md`](../CLAUDE.md) applies: *study, don't lift*. It was read; nothing
+standing rule in [`AGENTS.md`](../AGENTS.md) applies: *study, don't lift*. It was read; nothing
 was copied. No AMAI code, no AMAI numbers.
 
 Two of its **shapes** are here, and both are ideas rather than data:

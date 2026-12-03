@@ -3257,7 +3257,7 @@ endfunction
   } else fail(`removed: ${removed}`);
   interp.run('Bogus', []);
   if (rt.globals.get('udg_bogus').k === 'null' || rt.globals.get('udg_bogus').h === 0) {
-    ok(`an UNKNOWN weather id hands back a null handle rather than crashing the map (CLAUDE.md: never hard-crash)`);
+    ok(`an UNKNOWN weather id hands back a null handle rather than crashing the map (AGENTS.md: never hard-crash)`);
   } else fail(`bogus handle: ${JSON.stringify(rt.globals.get('udg_bogus'))}`);
 }
 
@@ -3897,7 +3897,7 @@ endfunction
     ok(`...destroying it a second time is a no-op (the handle is freed, so it resolves to nothing)`);
   } else fail(`double destroy reached the engine: ${JSON.stringify(destroyed)}`);
   interp.run('DestroyNothing', []);
-  ok(`DestroyEffect(null) does not crash the map (CLAUDE.md: never hard-crash — and the corpus calls it constantly)`);
+  ok(`DestroyEffect(null) does not crash the map (AGENTS.md: never hard-crash — and the corpus calls it constantly)`);
 
   // --- headless: no engine at all -------------------------------------------------------
   const bare = buildInterpreter([COMMON_J, BLIZZARD_J, SRC], {});

@@ -10,7 +10,7 @@
 // game sees rather than what a second parser thinks it should.
 //
 // Nothing here is committed: `Warcraft III/` is gitignored in full (OpenWar3 ships zero
-// Blizzard assets — see CLAUDE.md "Legal boundary"). This tool only reads the developer's own
+// Blizzard assets — see AGENTS.md "Legal boundary"). This tool only reads the developer's own
 // local install.
 //
 // What it writes:

@@ -187,7 +187,7 @@ export function registerVisionNatives(rt: Runtime): void {
   // `native SetTerrainFog takes real a, real b, real c, real d, real e returns nothing`
   // — Blizzard did not even name its five parameters in common.j, no reference documents
   // them, and NO map in the 165-map corpus calls it. Rather than guess a mapping onto our
-  // fog and silently mis-tint someone's horizon, it stays an explicit no-op (CLAUDE.md:
+  // fog and silently mis-tint someone's horizon, it stays an explicit no-op (AGENTS.md:
   // don't invent values). SetTerrainFogEx is the one maps actually use.
   def(rt, "SetTerrainFog", () => JNULL);
 }

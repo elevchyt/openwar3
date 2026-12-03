@@ -626,7 +626,7 @@ class ViewTracker {
       this.placed = true;
       const key = this.key;
       // The game's own cursor goes over with it: the view is a page of its own, and would
-      // otherwise wear the operating system's (CLAUDE.md — never an OS cursor).
+      // otherwise wear the operating system's (AGENTS.md — never an OS cursor).
       const cursor = getComputedStyle(document.body).cursor;
       this.view.show(key, this.home, rect, cursor).catch((err: Error) => {
         this.say(`Could not open the site: ${err.message}`);

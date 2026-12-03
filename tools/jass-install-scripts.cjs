@@ -1,5 +1,5 @@
 // The JASS tests read the DEVELOPER'S OWN install - `common.j` and `Blizzard.j` are the game's
-// ground truth here (see CLAUDE.md), so they are never committed. A contributor without an
+// ground truth here (see AGENTS.md), so they are never committed. A contributor without an
 // unpacked 1.30.4 install therefore used to get a raw ENOENT stack trace out of `pnpm jass:test`,
 // which says nothing about what to do next.
 //

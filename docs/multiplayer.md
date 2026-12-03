@@ -693,7 +693,7 @@ settled and testable before any command crossed the wire.
 
 **Map files never cross the wire.** A room advertises its map's PATH and every client opens that
 path in its own install ([`src/net/protocol.ts`](../src/net/protocol.ts) `RoomInfo.mapPath`). This
-is the legal boundary (CLAUDE.md — we ship and host zero Blizzard content) and it is also the only
+is the legal boundary (AGENTS.md — we ship and host zero Blizzard content) and it is also the only
 affordable option: a map is megabytes and the relay is meant to fit a free tier. A player whose
 install lacks the map is told so on the LAN screen and cannot join.
 
@@ -1698,7 +1698,7 @@ enumerated by body rather than by name.
    client gives garrisoned and mining units no dot of their own. Pre-existing — the clause
    was carried across byte-for-byte by items 3 and 3b — so it is asserted as current behaviour in
    the test, flagged there in capitals, and left for a deliberate fix. **Check the running client
-   before fixing**, per CLAUDE.md; the suspicion above is from memory of WC3, not from measurement.
+   before fixing**, per AGENTS.md; the suspicion above is from memory of WC3, not from measurement.
 
    **Still open, and deliberately skipped once (item 5's iteration) rather than fixed on a
    hunch.** The measurement needs the real client driven with global mouse/keyboard —
@@ -2330,7 +2330,7 @@ enumerated by body rather than by name.
     working: two contexts, one relay, the real `StartMatch` exchange, both entering the match.
     **NOT captured live: the heartbeat's sent/received counts from a running match** — the
     agent-browser daemon wedged under two simultaneous WebGL contexts before a clean reading, and
-    chasing it further was the time-sink CLAUDE.md warns against. The counter logic is instead
+    chasing it further was the time-sink AGENTS.md warns against. The counter logic is instead
     pinned headlessly: `loopback-test` (**51 checks**) asserts the host counts what it emits, the
     client counts what it accepts, and a stale arrival bumps `stale` not `received`. A single-GPU
     two-client capture of the live heartbeat is worth doing when the daemon is cooperative;
@@ -3528,7 +3528,7 @@ of a snapshot, never on the authority's own notion of "local".
 ### Boot
 
 There is no committed headless boot path. `?dev=` is described in
-[`CLAUDE.md`](../CLAUDE.md) and [`triggers.md`](./triggers.md) as a **temp, uncommitted** local patch;
+[`AGENTS.md`](../AGENTS.md) and [`triggers.md`](./triggers.md) as a **temp, uncommitted** local patch;
 the only URL param in `src/` is `?menudebug`. The load gate always requires a human folder-picker
 gesture (`mountLoadGate`, [`src/ui/gate.ts`](../src/ui/gate.ts)). Automated two-client testing needs
 a real scripted-boot path — worth landing early, since it is how every later phase gets verified.

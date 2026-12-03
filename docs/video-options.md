@@ -485,7 +485,7 @@ not own and cannot import our modules into. They travel on one global, `__OW3_VI
 shape is `VideoBridge` in `videoQuality.ts`; the two hunks that read it live in
 `patches/mdx-m3-viewer@5.12.0.patch` (`viewer/handlers/blp/texture.js` and
 `viewer/handlers/mdx/particleemitter2.js`) and name it. After editing that patch, restart the dev
-server and delete `node_modules/.vite`, or Vite serves the pre-patch bundle (CLAUDE.md).
+server and delete `node_modules/.vite`, or Vite serves the pre-patch bundle (AGENTS.md).
 
 **When each takes effect.** Particles, Unit Shadows, Lights, Animation Quality and Gamma are live
 — the Options screen applies the working copy on every change, so the scene behind the panel

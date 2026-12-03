@@ -159,7 +159,7 @@ console.log("\n[map tech] a map that ships no object data runs on the install's 
   const tech = new TechRegistry(baseDefs());
   check("no files → nothing installed", applyMapTechData(tech, {}), 0);
   check("...and the stock graph answers as before", tech.get("ntav").sellunits, ["Nalc", "Nfir", "Nbrn"]);
-  // Never hard-crash the map (CLAUDE.md): a truncated or foreign blob is skipped, not thrown.
+  // Never hard-crash the map (AGENTS.md): a truncated or foreign blob is skipped, not thrown.
   check("a corrupt blob is non-fatal", applyMapTechData(tech, { w3u: new Uint8Array([1, 2, 3, 4, 5]) }), 0);
 }
 

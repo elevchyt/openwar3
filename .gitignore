@@ -37,5 +37,6 @@ build/
 # The 32-bit Linux build's bundled main process (tools/build-legacy-main.mjs → Electron 18, docs/linux.md)
 electron/main-legacy.cjs
 
-# Claude Code's local folder (settings, launch configs, worktrees)
+# Claude Code's local files (the agent guide is AGENTS.md)
 .claude/
+CLAUDE.md

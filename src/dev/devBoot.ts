@@ -35,7 +35,7 @@ import { DirectLinks } from "../net/directLink";
  * `import.meta.env.DEV`, which Vite folds to `false` in a build, so the whole branch and this
  * module with it are dropped from the bundle. It talks to `tools/vite-plugin-dev-install.ts`,
  * which carries `apply: "serve"` and likewise cannot exist in a build. Two independent gates,
- * both structural: OpenWar3 ships zero Blizzard bytes (CLAUDE.md).
+ * both structural: OpenWar3 ships zero Blizzard bytes (AGENTS.md).
  *
  * Fog is invisible to every headless test — `sim:test` cannot tell a correct vision refactor
  * from one that shows an enemy base through the fog. So Phase D is verified by driving the

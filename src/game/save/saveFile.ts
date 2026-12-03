@@ -32,7 +32,7 @@ export const SAVE_FORMAT = 1;
 /** "OW3S" — the first four bytes of every saved game. */
 const MAGIC = [0x4f, 0x57, 0x33, 0x53];
 
-/** The game files every save is made on. 1.30.4 is the only target (CLAUDE.md); kept in the
+/** The game files every save is made on. 1.30.4 is the only target (AGENTS.md); kept in the
  *  header and checked anyway, the issue asks for it. */
 export const SAVE_GAME_VERSION = "1.30.4";
 

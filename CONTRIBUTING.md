@@ -4,7 +4,7 @@ Thanks for wanting to help. OpenWar3 re-creates the **Warcraft III: The Frozen T
 engine in TypeScript, and the goal of every change is to be **as close to the original game as
 possible** — its behaviour, timings, layout, names and feel.
 
-This page is the newcomer's guide. [`CLAUDE.md`](CLAUDE.md) is the long-form standing guidance
+This page is the newcomer's guide. [`AGENTS.md`](AGENTS.md) is the long-form standing guidance
 (written for coding agents, but every rule in it applies to people too), and the
 [`docs/`](docs/README.md) folder holds one deep-dive per subsystem — read the matching one before
 touching that area.

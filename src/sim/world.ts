@@ -4104,7 +4104,7 @@ const DAY_START = (): number => dataNum("Dawn");
 const DAY_END = (): number => dataNum("Dusk");
 
 // Neutral-hostile creep guard/leash AI, from Units\MiscGame.txt. (These supersede
-// the ~1.8×-aggro guess — the MPQ wins; see CLAUDE.md.)
+// the ~1.8×-aggro guess — the MPQ wins; see AGENTS.md.)
 const GUARD_DISTANCE = (): number => gameNum("GuardDistance"); // strayed this far from home → start the return timer
 const MAX_GUARD_DISTANCE = (): number => gameNum("MaxGuardDistance"); // strayed this far → return home unconditionally, even under attack
 
@@ -25727,7 +25727,7 @@ export class SimWorld {
    * The two columns this does NOT spend are DataB "Day/Night Duration" (2.5) and DataC
    * "Action Duration" (0.5). Their names are from AbilityMetaData/WorldEditStrings, but no
    * source says what either measures — a grace period at dawn, a re-meld lockout after
-   * acting, something else. Per CLAUDE.md the number gets implemented when its MEANING is
+   * acting, something else. Per AGENTS.md the number gets implemented when its MEANING is
    * known, not guessed at from its size, so dawn is sharp and re-melding is immediate until
    * somebody measures the real client. DataA "Fade Duration" (1.5) is spent, as the buff's
    * `delay` — Liquipedia names that one outright.
@@ -26529,7 +26529,7 @@ export class SimWorld {
     // ATTACK's, rolled once here (the shooter's Curse / Drunken Haze, and the Evasion of the
     // unit it was aimed at if the burst still catches it), never once per body in the rings.
     // How much it loses is the install's `MissDamageReduction` = 0.5 (Units\MiscGame.txt and
-    // Units\MiscData.txt alike); Liquipedia says 75%, and the game data wins (CLAUDE.md).
+    // Units\MiscData.txt alike); Liquipedia says 75%, and the game data wins (AGENTS.md).
     const shooter = this.units.get(p.sourceId);
     const aimed = p.targetId ? this.units.get(p.targetId) : undefined;
     const aimedCaught = !!aimed && aimed.hp > 0 && !aimed.invulnerable
@@ -26924,7 +26924,7 @@ export class SimWorld {
 
   /**
    * Fill a gatherer's rates from its own HARVEST ABILITY, so no harvesting number is written
-   * out anywhere in the codebase (CLAUDE.md: never re-type a value the game data carries).
+   * out anywhere in the codebase (AGENTS.md: never re-type a value the game data carries).
    *
    * Units\UnitAbilities.slk hands each worker the ability by name — Peasant and Peon `Ahar`,
    * Ghoul `Ahrl`, Wisp `Awha`, Acolyte `Aaha`, Goblin Shredder `Ahr3` — and AbilityData.slk's

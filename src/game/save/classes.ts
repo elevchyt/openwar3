@@ -78,7 +78,7 @@ export function registerSaveClasses(): void {
   registerSaveClass("sim.MatchStats", MatchStats);
   registerSaveClass("sim.BlightGrid", BlightGrid);
   registerSaveClass("sim.AllianceTable", AllianceTable);
-  // The sight footprints are a CACHE of the terrain (docs: "Fog rebuild" in CLAUDE.md) — exact
+  // The sight footprints are a CACHE of the terrain (docs: "Fog rebuild" in AGENTS.md) — exact
   // either way, so the loaded match keeps its own, empty one and fills it again.
   registerSaveClass("sim.VisionMap", VisionMap, ["stamps"]);
   registerSaveClass("sim.SightStamps", SightStamps);

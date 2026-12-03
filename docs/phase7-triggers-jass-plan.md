@@ -21,7 +21,7 @@ Two north stars, in order:
    authentic source of "town hall + 5 workers + starting gold". Reaching parity with our current hard-coded
    `startMelee` via the script proves the interpreter, then we delete the hard-coded roster.
 
-> **Prime directive still applies** (see `CLAUDE.md`): match the original; consult sources; cite inline. And the
+> **Prime directive still applies** (see `AGENTS.md`): match the original; consult sources; cite inline. And the
 > **legal boundary**: study Warsmash's JASS interpreter for *behaviour*, never lift its (GPL) code. Ship zero
 > Blizzard code — `common.j`/`blizzard.j` are read from the **user's own** MPQs at runtime, never vendored.
 
@@ -190,7 +190,7 @@ demand them.
 - **Determinism:** run triggers from the fixed sim tick and use our seeded RNG for JASS `GetRandomInt/Real` — needed
   for future server-authoritative multiplayer.
 - **Not now:** Lua/Reforged, AI scripts (`common.ai`/`.ai`), the World Editor's own object-editor overrides beyond
-  what we already load, and any Blizzard-code reuse (behaviour only, per `CLAUDE.md`).
+  what we already load, and any Blizzard-code reuse (behaviour only, per `AGENTS.md`).
 
 ## Recommended order
 

@@ -2,7 +2,7 @@
 
 One deep-dive per subsystem. Each file says near the top what to read it before touching, so
 start from the group that matches your change. Standing guidance for contributors is in
-[`CONTRIBUTING.md`](../CONTRIBUTING.md) and, in long form, [`CLAUDE.md`](../CLAUDE.md).
+[`CONTRIBUTING.md`](../CONTRIBUTING.md) and, in long form, [`AGENTS.md`](../AGENTS.md).
 
 Three files are **not** a how-it-works reference for the current code:
 [`abilities-audit.md`](abilities-audit.md) is generated (do not hand-edit it), and

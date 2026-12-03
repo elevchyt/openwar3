@@ -33,7 +33,7 @@
 //
 // Three things the page would otherwise lose while a view has the keyboard and the pointer:
 // Escape (the dialog's close key — forwarded), the game's own cursor (the page hands over its CSS
-// `cursor` and it is inserted into every page the view loads; CLAUDE.md: never an OS cursor), and
+// `cursor` and it is inserted into every page the view loads; AGENTS.md: never an OS cursor), and
 // the focus, given back to the game when the view is taken away.
 
 import * as electron from "electron";

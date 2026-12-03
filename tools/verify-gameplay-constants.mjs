@@ -171,7 +171,7 @@ for (const [block, entry] of Object.entries(files)) {
 if (problems.length) {
   console.error(`${problems.length} of ${checked} gameplay constants disagree with the game data:\n`);
   for (const p of problems) console.error(`  ${p}`);
-  console.error("\nThe game data wins (CLAUDE.md). Fix src/data/gameplayConstants.ts.");
+  console.error("\nThe game data wins (AGENTS.md). Fix src/data/gameplayConstants.ts.");
   process.exit(1);
 }
 console.log(`gameplayConstants.ts: all ${checked} constants match the game data`);

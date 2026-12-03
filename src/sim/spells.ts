@@ -847,7 +847,7 @@ function spendWave(allowance: { budget: number }, cap: number, dmg: number): num
  * be hit.
  *
  * NOT a value the game states. Nothing in the install carries a reaction-delay field, so per
- * CLAUDE.md this has to be said out loud: 0.25 is OURS, taken from the behaviour the sources
+ * AGENTS.md this has to be said out loud: 0.25 is OURS, taken from the behaviour the sources
  * in `invisTransition` describe rather than from a column.
  */
 const INVIS_REACTION = 0.25;
@@ -871,7 +871,7 @@ const INVIS_REACTION = 0.25;
  *   us.forums.blizzard.com/en/warcraft3/t/patch-300-suggestions/37928
  *
  * A STATED fade is the game's and is never overridden, which is why this is not a `max`: the
- * data wins wherever the data speaks (CLAUDE.md), and it only stays silent for a zero.
+ * data wins wherever the data speaks (AGENTS.md), and it only stays silent for a zero.
  *
  * The window is not cosmetic: it is what makes an invisibility a decision rather than a dodge,
  * and — for Wind Walk — it is what the Backstab Damage is paid for. The bonus rides on the
@@ -3211,7 +3211,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // type ordering, and our ArmorType is a string enum with no such index, so mapping it means
   // establishing what 2 means rather than assuming it lands on Medium because that is the
   // answer I expect. A rooted Ancient is `fort` in UnitBalance and stays `fort` uprooted until
-  // that is settled — see CLAUDE.md on not inventing a number.
+  // that is settled — see AGENTS.md on not inventing a number.
   Aroo: (api, caster) => { api.toggleRoot(caster); },
 
   // Entangle Gold Mine (`Aent`) — the Tree of Life throws roots around a gold mine so that
@@ -3315,7 +3315,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   DataC "Action Duration"    0.5
   // Only DataA is spent, as the buff's `delay` — Liquipedia names the 1.5s fade outright and
   // the number agrees. DataB and DataC have names but no source that says what they MEASURE,
-  // so they stay unspent rather than guessed at (see tickMeld, and CLAUDE.md's "do not invent
+  // so they stay unspent rather than guessed at (see tickMeld, and AGENTS.md's "do not invent
   // a number"). Both want a measurement against the real client.
   //
   // Casting is refused by day. That is not decoration: without it the unit would meld, pay

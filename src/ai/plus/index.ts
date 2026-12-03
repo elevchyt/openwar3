@@ -53,7 +53,7 @@ import { CAMP_GREEN_MAX, armyPower, maxCampLevel, preferredCampFloor, type Creep
 // one of them asks it for help).
 //
 // **What AMAI contributed.** AMAI (github.com/SMUnlimited/AMAI) is GPL and ships as JASS inside
-// a map; it was STUDIED and never copied, which is the standing rule in CLAUDE.md. Two of its
+// a map; it was STUDIED and never copied, which is the standing rule in AGENTS.md. Two of its
 // ideas are here, both as shapes rather than as data: a race owns a weighted TABLE of named
 // builds and each build carries its own expansion clock (plus/races.ts), and a beaten AI says
 // so and leaves (plus/chatter.ts). Its personality profiles are deliberately not — issue #124
