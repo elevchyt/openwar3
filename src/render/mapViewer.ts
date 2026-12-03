@@ -2210,8 +2210,6 @@ export class MapViewerScene {
       this.lastVoice = { label, until: performance.now() + durationSec * 1000 };
       if (label === this.portraitLabel) this.portraitViewer?.playTalk(durationSec);
     };
-    // Mute toggle on the bottom-left debug panel.
-    this.metrics.onToggleMute = (muted) => this.sounds?.setMuted(muted);
     this.attachControls();
     // Decode command-card icons ahead of time (idle) so the first selection of a
     // unit/building type doesn't stall a frame decoding its whole card at once.

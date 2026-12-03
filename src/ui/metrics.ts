@@ -1,13 +1,12 @@
-// Discrete on-screen performance metrics plus a sound mute toggle — the bottom corner strip.
+// Discrete on-screen performance metrics — the bottom corner strip.
 //
 // Two dresses, decided once at build time:
 //
 //   · A DEV build (`pnpm dev`) prints the whole developer's readout — fps, frame time, the
-//     sim's unit census, the ping — and carries the mute button, because the person reading it
-//     is debugging.
+//     sim's unit census, the ping — because the person reading it is debugging.
 //   · A PRODUCTION build — what the desktop app packages and what a release serves — prints
-//     what a PLAYER reads: the fps, and in a multiplayer match the ping. Nothing else, and no
-//     mute button (the Sound panel owns volume). Single player shows the fps alone: there is
+//     what a PLAYER reads: the fps, and in a multiplayer match the ping. Nothing else (the
+//     Sound panel owns volume). Single player shows the fps alone: there is
 //     no wire to measure, so a ping label there would only ever say "—".
 //
 // The ping is the slowest link this machine is on (game/matchLink.ts PingMessage): `undefined`
@@ -15,13 +14,11 @@
 //
 // Each of the player's three readouts is switched by its CHAT COMMAND, as in the original:
 // typing `/fps`, `/ping` or `/apm` on the chat line toggles that number and is never sent as
-// chat (MapViewerScene.chatCommand). The fps and the ping start ON — they were always shown
+// chat (MapViewerScene.sendChat). The fps and the ping start ON — they were always shown
 // here — and the APM starts off. The choice is remembered across matches and launches
 // (`STORE_KEY`): a player who turned the fps off does not want it back every game. The APM is
 // the LOCAL player's, by the observer HUD's rule (game/apm.ts, `RtsController.localApm`). In a
 // dev build the fps switch carries the frame time and the unit census with it.
-
-import { setGameTip } from "./gameTip";
 
 const UPDATE_PERIOD = 500; // ms between DOM updates (readable, not flickery)
 
@@ -53,8 +50,6 @@ export function metricCommand(text: string): MetricKey | null {
 export class MetricsOverlay {
   private el: HTMLDivElement;
   private text: HTMLSpanElement;
-  private muteBtn: HTMLButtonElement;
-  private muted = false;
   private frames = 0;
   private accMs = 0;
   private shown = loadShown();
@@ -63,35 +58,20 @@ export class MetricsOverlay {
   /** A toggle is waiting to be drawn: redraw on the next frame, not half a second on. */
   private dirty = false;
 
-  /** Toggled when the mute button is clicked (new muted state). Host wires audio. */
-  onToggleMute: ((muted: boolean) => void) | null = null;
-
   constructor() {
     this.el = document.createElement("div");
     this.el.className = "metrics";
     this.el.hidden = true;
     this.text = document.createElement("span");
-    this.muteBtn = document.createElement("button");
-    this.muteBtn.className = "metrics-mute";
-    this.muteBtn.textContent = "🔊";
-    setGameTip(this.muteBtn, "Mute all sound");
-    this.muteBtn.onclick = () => {
-      this.muted = !this.muted;
-      this.muteBtn.textContent = this.muted ? "🔇" : "🔊";
-      setGameTip(this.muteBtn, this.muted ? "Unmute sound" : "Mute all sound");
-      this.onToggleMute?.(this.muted);
-    };
-    this.muteBtn.hidden = !DEV_READOUT; // a player's strip carries no debug control
-    this.el.append(this.text, this.muteBtn);
+    this.el.append(this.text);
     document.body.appendChild(this.el);
   }
 
   /** Call once per rendered frame with the frame delta in ms. `ping` as `RtsController.pingMs`
    *  answers it: a number, null (linked, nothing measured yet) or undefined (single player). */
   frame(dtMs: number, units: number, ping: number | null | undefined, apm: () => number): void {
-    // Everything switched off leaves no strip at all — except a dev build's, which still
-    // carries the mute button.
-    this.el.hidden = this.blank && !DEV_READOUT;
+    // Everything switched off leaves no strip at all.
+    this.el.hidden = this.blank;
     this.frames++;
     this.accMs += dtMs;
     if (this.accMs < UPDATE_PERIOD && !this.dirty) return;
@@ -105,7 +85,7 @@ export class MetricsOverlay {
     if (this.shown.apm) parts.push(`${apm()} APM`);
     this.text.textContent = parts.join(" · ");
     this.blank = parts.length === 0;
-    this.el.hidden = this.blank && !DEV_READOUT;
+    this.el.hidden = this.blank;
     this.dirty = false;
     this.frames = 0;
     this.accMs = 0;

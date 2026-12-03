@@ -3492,19 +3492,6 @@ body.hud-widget-skinned .hud-console.hud-console-skinned .hud-inventory .hud-inv
 /* A watcher's minimap panel stands where this strip does; lift it clear of the panel's top
    (ui/observerHud.ts OBS.bottom.h, plus its frame). */
 body.observer-hud .metrics { bottom: calc((100vh - var(--stage-h)) / 2 + var(--stage-h) * 0.17 / 0.6); }
-/* Mute toggle is interactive even though the panel itself ignores pointer events. */
-.metrics-mute {
-  pointer-events: auto;
-  cursor: pointer;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  color: inherit;
-  font-size: 13px;
-  line-height: 1;
-  padding: 2px 5px;
-}
-.metrics-mute:hover { background: rgba(255, 255, 255, 0.18); }
 
 /* Gamepad (issue #162, ui/gamepad.ts). The notification stack stands directly above the fps
    strip — the script lifts it by the strip's height while that is up — in the strip's own
