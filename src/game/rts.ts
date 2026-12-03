@@ -11470,7 +11470,12 @@ export class RtsController {
 
   /** An armed Attack clicked on a tree: order every orderee that may strike one at it (see
    *  SimWorld.issueAttackTree). Returns whether anybody took the order; when somebody did but
-   *  not everybody, the rest are sent on the attack-move to the trunk's spot instead. */
+   *  not everybody, the rest are sent on the attack-move to the trunk's spot instead.
+   *
+   *  Who may is UnitWeapons.slk's `targs` and nothing else: beside the Ghoul and the workers,
+   *  the Mountain Giant (`[emtg] targs1/targs2` both list `tree` — his fists and his War Club)
+   *  and the Infernal (`[ninf] targs1 = ground,structure,debris,item,ward,tree`) knock trees
+   *  down with their ordinary weapon. */
   private attackTreeAt(cssX: number, cssY: number, queued: boolean): boolean {
     const hit = this.groundPoint(cssX, cssY);
     const treeHit = this.treePickPoint() ?? hit; // raised plane → clicking up the tree still hits
@@ -11489,7 +11494,10 @@ export class RtsController {
     }
     if (!any) return false;
     for (const id of rest) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "attackmove", x: tree.x, y: tree.y }, queued });
-    this.flashAttack(tree.x, tree.y, 76); // red, and no yellow trunk pulse — that one means "gather"
+    // A TREE is a destructible, not an enemy, so the click flashes the tree target's own YELLOW
+    // ring and pulses the trunk (flashTree) — the same mark War Club's grab and a harvest click
+    // leave on it, never the red ring a hostile unit gets (developer's spec, from the real client).
+    this.flashTree(tree);
     return true;
   }
 
