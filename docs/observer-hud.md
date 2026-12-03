@@ -61,8 +61,12 @@ payload carries a fourth lane, `WorldSnapshot.watched`. The host builds it for b
 it in `observerView` rather than writing it into its own ledgers.
 
 **APM** is counted at `Authority.execute`, the one door every seat's accepted actions pass
-through, so a person and a computer are measured by the same rule. Selections and hotkey
-presses never reach an authority, so this is narrower than a replay tool's APM. The figure is a
+through, so a person and a computer are measured by the same rule. An action is a GESTURE, not a
+command: a right-click with twelve units selected sends twelve `order`s and counts once (one per
+player per sim step). SELECTIONS count too — a click, a drag box, Tab, the hero bar, F8, a control
+group set or recalled — sent to the authority as the stateless `select` command
+(`RtsController.selectionAction`), which changes nothing and is not an applied input, so the host
+and a replay count them as the selecting machine does. The figure is a
 rolling one-minute window of game time (`src/game/apm.ts`), which is ours. On a LAN it is the
 host's reading, carried in the lane.
 

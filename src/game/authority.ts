@@ -888,7 +888,9 @@ export class Authority {
     // player wanted and could not have is as much a fact about how they play as what they got.
     judged?.(took);
     if (took) {
-      this.appliedCount++;
+      // A SELECTION is an action and not an input: it changes no world, so the drift detector's
+      // "a command has been applied" stays where it was (see `applied`).
+      if (cmd.c !== "select") this.appliedCount++;
       // The observer HUD's APM column (issue #168) — counted at the one door every seat's
       // actions pass through, so a person and a computer are measured by the same rule.
       this.actions.note(player, this.sim.elapsed);
@@ -919,6 +921,9 @@ export class Authority {
 
   private dispatch(player: number, cmd: Command): boolean {
     switch (cmd.c) {
+      case "select":
+        // Nothing to do but be counted (execute, `actions`). A selection is the client's own.
+        return true;
       case "order":
         return this.applyOrder(player, cmd.unitId, cmd.order, cmd.queued, cmd.group === true);
       case "cast":
@@ -968,10 +973,19 @@ export class Authority {
         }
         return ok;
       }
-      case "dropitem":
+      case "dropitem": {
         if (!this.ownedBy(player, cmd.unitId)) return false;
+        if (cmd.queued) {
+          // Behind the unit's current order and every one queued before it (SimWorld's
+          // `dropitem` QueuedOrder). The item is named by its ENTITY, so a drop queued from
+          // slot 2 still drops that item if the slots are swapped before its turn.
+          const held = this.sim.units.get(cmd.unitId)?.inventory[cmd.slot];
+          if (!held) return false;
+          return this.sim.queueOrder(cmd.unitId, { kind: "dropitem", slot: cmd.slot, itemId: held.id, x: cmd.x, y: cmd.y });
+        }
         this.sim.dropItem(cmd.unitId, cmd.slot, cmd.x, cmd.y);
         return true;
+      }
       case "sellitem":
         return this.ownedBy(player, cmd.unitId) && this.sim.issueSellItem(cmd.unitId, cmd.slot, cmd.shopId);
       case "giveitem":

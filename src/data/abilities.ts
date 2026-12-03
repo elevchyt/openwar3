@@ -1392,8 +1392,30 @@ function fillIntrinsicOrders(defs: Map<string, AbilityDef>, vfs: DataSource): st
     const order = orderOf.get(name);
     if (order) byCode.set(code, order);
   }
+  // …and the same file pairs an autocast's ON/OFF orders with its cast order, by name:
+  //
+  //     UnitOrderReplenish=0,unitorderutarg,`recharge`,…
+  //     UnitOrderReplenishOn=1,unitordernotarg,`rechargeon`,…
+  //     UnitOrderReplenishOff=1,unitordernotarg,`rechargeoff`,…
+  //
+  // A handful of autocast rows carry `Order` and no `Orderon`/`Orderoff` in AbilityFunc — the
+  // Moon Well's `[Ambt]` (and its twin `Amb2`), Black Arrow `ANbs`, creep Frost Armor `ACfa` —
+  // though the engine answers both orders for them, and the strings say so ("Right-click to
+  // activate auto-casting", `[Ambt] Untip`). The pair is what tells an autocast WITH a manual
+  // aim from a bare toggle (the command card's left button), so without it a left-click on
+  // the Moon Well's Replenish flipped its autocast instead of aiming it at a friendly unit.
+  // Only for a row that IS an autocast and not a stance or an item: an item ability that
+  // gained the pair would put a button on its carrier's card (mapViewer's `CARRIED_ONTO_SHEET`).
+  const autoPairs = new Map<string, [string, string]>();
+  for (const [name, order] of orderOf) {
+    const on = orderOf.get(`${name}on`);
+    const off = orderOf.get(`${name}off`);
+    if (on && off && !autoPairs.has(order)) autoPairs.set(order, [on, off]);
+  }
   for (const def of defs.values()) {
     if (!def.order) def.order = byCode.get(def.code) ?? "";
+    const pair = def.autocast && !def.isItem && !def.unOrder && !def.orderOn && !def.orderOff ? autoPairs.get(def.order) : undefined;
+    if (pair) [def.orderOn, def.orderOff] = pair;
   }
   return [...new Set(orderOf.values())];
 }

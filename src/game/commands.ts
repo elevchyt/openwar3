@@ -44,8 +44,10 @@ export type Command =
   | { c: "getitem"; unitId: number; itemId: number }
   /** Use a carried item. Point-target items carry x/y; instant ones use the holder's own. */
   | { c: "useitem"; unitId: number; slot: number; targetId: number; x: number; y: number; /** an ITEM target — the click on an inventory button while the item is being aimed (SimWorld.useItem) */ itemId?: number }
-  /** Drop a carried item on the ground (the unit walks there first). */
-  | { c: "dropitem"; unitId: number; slot: number; x: number; y: number }
+  /** Drop a carried item on the ground (the unit walks there first). `queued` (Shift — held at
+   *  the inventory right-click or at the ground click) puts the drop behind whatever the unit is
+   *  doing, so any number of drops chain; optional so older replays still read. */
+  | { c: "dropitem"; unitId: number; slot: number; x: number; y: number; queued?: boolean }
   /** Sell a carried item back to a shop that buys (WC3 pawns by dragging the item onto it). */
   | { c: "sellitem"; unitId: number; slot: number; shopId: number }
   /** Hand a carried item to another unit with an inventory. */
@@ -202,4 +204,11 @@ export type Command =
    * side and charged to the issuer (SimWorld.neutralCast, which re-judges the door, the price
    * and the cooldown).
    */
-  | { c: "neutralcast"; shopId: number; abilityId: string; x: number; y: number };
+  | { c: "neutralcast"; shopId: number; abilityId: string; x: number; y: number }
+  /**
+   * The player SELECTED something. Changes nothing anywhere — a selection is the client's own
+   * (RtsController.selected) — and exists to be COUNTED: it is an action for APM (game/apm.ts)
+   * as much as an order is, and the authority is where every seat's actions are counted, the
+   * host's observer HUD and a replay included. Which units it named is nobody's business here.
+   */
+  | { c: "select" };

@@ -80,13 +80,14 @@ type ShapeOf<T, Tag extends keyof T> = { [K in Exclude<keyof T, Tag>]-?: object 
 
 /** Every command, and the kind of each of its fields. */
 const SHAPES: { [C in Command as C["c"]]: ShapeOf<C, "c"> } = {
+  select: {},
   order: { unitId: "id", order: "order", queued: "bool", group: "bool?" },
   cast: { unitId: "id", code: "str", targetId: "id", x: "num", y: "num", queued: "bool", itemId: "id?" },
   garrison: { unitId: "id", buildingId: "id" },
   drink: { unitId: "id", wellId: "id" },
   getitem: { unitId: "id", itemId: "id" },
   useitem: { unitId: "id", slot: "int", targetId: "id", x: "num", y: "num", itemId: "id?" },
-  dropitem: { unitId: "id", slot: "int", x: "num", y: "num" },
+  dropitem: { unitId: "id", slot: "int", x: "num", y: "num", queued: "bool?" },
   sellitem: { unitId: "id", slot: "int", shopId: "id" },
   giveitem: { unitId: "id", slot: "int", targetId: "id" },
   shopbuyer: { shopId: "id", unitId: "id" },
@@ -151,6 +152,7 @@ const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" }
   rootat: { x: "num", y: "num" },
   cast: { code: "str", targetId: "int", x: "num", y: "num", itemId: "int?" },
   entangleat: { mineId: "int", adjacent: "bool?" },
+  dropitem: { slot: "int", itemId: "int", x: "num", y: "num" },
 };
 
 /** Has `r` every field of `shape` at its kind, and no field besides (its `tag` apart)? */

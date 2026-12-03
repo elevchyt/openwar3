@@ -1214,7 +1214,8 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   stroke pulled `--tt-bg-inset` OUTSIDE it); clipping the fill to the border box leaves a ring of
   map between them. A player's payload carries only its OWN bank, research and dead heroes, so a
   LAN watcher reads everyone's from its own lane (`watched`, built for bench seats alone). APM is
-  counted at `Authority.execute` and is ours (a one-minute window).
+  counted at `Authority.execute` per GESTURE (a group order is one action; a selection is the
+  stateless `select` command) and is ours (a one-minute window).
 - **Gamepad:** read [`docs/gamepad.md`](docs/gamepad.md) before touching
   [`src/ui/gamepad.ts`](src/ui/gamepad.ts) or a `:hover` rule. WC3 has no controller support,
   so the MAPPING is the developer's (issue #162), but what a button does is the game's: a

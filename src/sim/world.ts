@@ -1461,7 +1461,13 @@ export type QueuedOrder =
   // PLANTS itself there, and casts Entangle (`Aent`) once its roots are down. Three acts, one
   // order, because that is what "work that mine" means for the one race whose town hall has
   // to be standing next to it. See SimUnit.entanglePending.
-  | { kind: "entangleat"; mineId: number; adjacent?: boolean };
+  | { kind: "entangleat"; mineId: number; adjacent?: boolean }
+  // Drop a carried item at a spot — the SHIFT-queued twin of the `dropitem` command. Without it
+  // a second drop REPLACED the first walk-and-drop (`pendingDrop` holds one), so a night elf
+  // shedding two Mantles of Intelligence on the way to a Moon Well dropped one of them. The
+  // ITEM is named by its entity id and its slot looked up when the order runs: the slot is
+  // only where it sat at the click, and the inventory may be rearranged before its turn.
+  | { kind: "dropitem"; slot: number; itemId: number; x: number; y: number };
 
 /** Fallback length of a root/unroot transition, seconds — `Aroo`'s own `Dur1` when the data is
  *  there (2.5), which is also what Liquipedia lists as Root/Uproot's "Animation Duration". */
@@ -13878,6 +13884,12 @@ export class SimWorld {
       case "cast": return this.issueCast(id, o.code, o.targetId, o.x, o.y, false, o.itemId ?? 0);
       case "rootat": return this.issueRootAt(id, o.x, o.y);
       case "entangleat": return this.issueEntangleAt(id, o.mineId, o.adjacent);
+      case "dropitem": {
+        const u = this.units.get(id);
+        const slot = u ? u.inventory.findIndex((h) => h?.id === o.itemId) : -1;
+        // Given away, sold or used up meanwhile: nothing left to drop, and the order is spent.
+        return slot >= 0 && this.dropItem(id, slot, o.x, o.y);
+      }
     }
   }
 
@@ -17683,7 +17695,19 @@ export class SimWorld {
     // An enemy the caster's side cannot see is no target (`unseenEnemy`). The game has no line
     // for it, because nobody can click one.
     if (this.unseenEnemy(u, t)) return SILENT_REFUSAL;
-    return this.targetError(u, t, def.targetFlags, code);
+    return this.targetError(u, t, def.targetFlags, code) ?? this.replenishReachError(u, t, def, ab.level);
+  }
+
+  /** A Moon Well aimed BY HAND (Replenish's left button) reaches only as far as it pours:
+   *  `Area1` (400), measured as tickReplenish measures it. The row's `Rng1` of 99999 is the
+   *  engine never refusing the RIGHT-CLICK drink, whose drinker walks in; a well cannot walk,
+   *  so a manual aim at somebody out past the pour would hold a target it can never reach.
+   *  [Errors] `Notinrange` = "Target is outside range." — the line a tower's out-of-reach
+   *  attack earns, for the same reason. Null for every other ability. */
+  private replenishReachError(u: SimUnit, t: SimUnit, def: AbilityDef, level: number): string | null {
+    if (def.code !== "Ambt" || this.canPursue(u)) return null;
+    const area = def.levelData[Math.max(0, Math.min(level, def.levelData.length) - 1)]?.area || 400;
+    return Math.hypot(t.x - u.x, t.y - u.y) - t.radius <= area ? null : "Notinrange";
   }
 
   /** Does this row's Targets Allowed name `item` — and, with `only`, nothing else of a KIND?

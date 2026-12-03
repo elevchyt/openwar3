@@ -12639,7 +12639,12 @@ export class MapViewerScene {
       selectGridUnit: (simId) => this.rts?.selectGridUnit(simId),
       selectGridType: (simId) => this.rts?.selectGridType(simId),
       deselectUnit: (simId) => this.rts?.deselectUnit(simId),
-      selectSingle: (simId) => this.rts?.selectSingle(simId),
+      // The HUD's own select (the worker-under-construction button) is the player's click, so it
+      // counts for APM; `selectSingle` itself is also the engine's (a hired unit, a watcher's focus).
+      selectSingle: (simId) => {
+        this.rts?.selectSingle(simId);
+        this.rts?.selectionAction();
+      },
       tryTargetArmedAt: (simId) => this.rts?.tryTargetArmedAt(simId) ?? false,
       tryTargetArmedAtHero: (index) => this.rts?.tryTargetArmedAtHero(index) ?? false,
       tryTargetArmedAtPortrait: () => this.rts?.tryTargetArmedAtPortrait() ?? null,
@@ -12756,7 +12761,7 @@ export class MapViewerScene {
         this.rts?.useInventorySlot(slot);
         this.hud?.setArmed(!!this.rts?.orderMode); // armed if this began a point-use targeting
       },
-      moveInventory: (slot) => {
+      moveInventory: (slot, queued) => {
         // Picking an item UP to carry it is a click like any other press on the console, and
         // sounds like one — `Sound\Interface\MouseClick1.wav` and `MouseClick2.wav`, the pair the
         // engine names side by side in Game.dll's own strings (docs/reverse-engineering/
@@ -12766,7 +12771,7 @@ export class MapViewerScene {
         const held = this.rts?.inventorySlots()[slot];
         if (held?.patronView) return; // a shop's patron's pocket: nothing to pick up (see useInventory)
         if (held) this.sounds?.playUiVariants("InterfaceClick", INVENTORY_CLICKS);
-        this.rts?.moveInventorySlot(slot);
+        this.rts?.moveInventorySlot(slot, queued);
         this.hud?.setArmed(!!this.rts?.orderMode); // enter "target to move" mode
       },
       minimapImage: () => this.minimap,

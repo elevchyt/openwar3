@@ -824,6 +824,41 @@ console.log("\nputting Immolation OUT is the free half of a toggle, not a cast  
   ABILITIES.delete("AEim");
 }
 
+console.log("\nshift-queued drops chain, however many  (the `dropitem` QueuedOrder)");
+{
+  // A night elf walking to a Moon Well sheds two Mantles on the way: drop one, shift-drop the
+  // other. `pendingDrop` holds ONE walk-and-drop, so the second used to REPLACE the first and
+  // only the last item ever reached the ground.
+  world = newWorld();
+  // Through add(), as the Rune of Rebirth case below does: the hero has to WALK, and a walk
+  // ticks over every runtime field a unit carries.
+  const hero = world.add({
+    id: 950, owner: 0, team: 0, typeId: "Hpal", x: 1000, y: 1000, facing: 0, isHero: true,
+    hp: 500, maxHp: 500, mana: 0, maxMana: 0, manaRegen: 0, hpRegen: 0, speed: 270, turnRate: 6, radius: 16, scale: 1,
+    armor: 0, armorType: "medium", defUp: 0, sightDay: 1000, sightNight: 1000, flying: false, mechanical: false,
+    invulnerable: false, race: "human", isBuilding: false, foodCost: 0, goldCost: 0, lumberCost: 0, upgrades: [],
+    moveType: "foot", collisionSize: 16, canFlee: true, targetedAs: "ground", deathTime: 2, name: "x",
+    worker: null, depotGold: false, depotLumber: false, castPoint: 0, castBackswing: 0, weapons: [], oldWeapons: [],
+  });
+  hero.inventory = [null, null, null, null, null, null];
+  give(hero, "ledg", 0);
+  give(hero, "ledg", 1);
+  give(hero, "ledg", 2);
+  const [a, b, c] = hero.inventory.map((h) => h && h.id);
+  const spots = [[hero.x + 600, hero.y], [hero.x + 600, hero.y + 500], [hero.x, hero.y + 500]];
+  check("the first drop walks out", world.dropItem(hero.id, 0, ...spots[0]), true);
+  check("…the second is queued behind it", world.queueOrder(hero.id, { kind: "dropitem", slot: 1, itemId: b, x: spots[1][0], y: spots[1][1] }), true);
+  // Slot moved before its turn: the order names the ITEM, so it still finds it.
+  check("…the third is queued too", world.queueOrder(hero.id, { kind: "dropitem", slot: 2, itemId: c, x: spots[2][0], y: spots[2][1] }), true);
+  world.swapItems(hero.id, 2, 5);
+  for (let i = 0; i < 20 * 30 && (hero.orderQueue.length || hero.order !== "idle"); i++) world.tick(0.05);
+  const near = (id, [x, y]) => { const it = world.items.get(id); return !!it && Math.hypot(it.x - x, it.y - y) <= 200; };
+  check("the first item lies at its spot", near(a, spots[0]), true);
+  check("…the second at its own", near(b, spots[1]), true);
+  check("…and the third too, though its slot moved", near(c, spots[2]), true);
+  check("…and the pockets are empty", hero.inventory.every((h) => h === null), true);
+}
+
 console.log("\nthree items made on one spot (a creep's drop table) come to rest apart  (freeItemSpot)");
 {
   const ids = [0, 1, 2].map(() => world.createItem("phea", 1000, 1000));

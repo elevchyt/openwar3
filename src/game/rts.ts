@@ -9,7 +9,7 @@ import { footprintRadius, type PlacedFootprint, type Footprint } from "../sim/de
 import { GOLD_MINE_ID } from "../world/mapUnits";
 import { PlacedIndex, type PlacedRef } from "./placement";
 import { Authority } from "./authority";
-import { ApmMeter } from "./apm";
+import { ApmMeter, gestureKey } from "./apm";
 import { simHooks, authorityHooks, visionHooks, rosterHooks, mineForScript, MINE_ID_BASE } from "./jassHooks";
 import type { EngineHooks } from "../jass/runtime";
 import { armorSoundFrom } from "../data/unitFieldCodes";
@@ -3454,6 +3454,7 @@ export class RtsController {
    *  whole selection intact (no isolation, no voice). If it IS already focused, drill
    *  down to select only that one specific unit (leaving group mode). */
   selectGridUnit(simId: number): void {
+    this.selectionAction();
     if (!this.selected.has(simId)) return;
     if (this.groupKeyOf(simId) === this.focusedKey) {
       this.selectSingle(simId); // already-focused group → isolate to just this unit
@@ -3469,6 +3470,7 @@ export class RtsController {
    *  type (a hero is a sub-group of one) — and drop the rest of the selection. It is a
    *  narrowing of what you already hold, like the drill-down to one unit, so it speaks. */
   selectGridType(simId: number): void {
+    this.selectionAction();
     if (!this.selected.has(simId)) return;
     const key = this.groupKeyOf(simId);
     for (const id of [...this.selected]) if (this.groupKeyOf(id) !== key) this.selected.delete(id);
@@ -3484,6 +3486,7 @@ export class RtsController {
    *  selection (this moment's group, not a saved control group). No-op when it isn't
    *  selected or is the last unit left (the grid only shows for a multi-selection). */
   deselectUnit(simId: number): void {
+    this.selectionAction();
     if (!this.selected.has(simId) || this.selected.size <= 1) return;
     this.deselect(simId); // removes it + refocuses the primary if it was the one removed
   }
@@ -3492,6 +3495,7 @@ export class RtsController {
    *  MOVES the focus within the existing selection — it is not a fresh selection, so
    *  the newly-focused units stay SILENT (no "What"), matching WC3. */
   cycleFocus(reverse = false): void {
+    this.selectionAction();
     const groups = this.orderedGroups();
     if (groups.length <= 1) return;
     const n = groups.length;
@@ -3651,6 +3655,7 @@ export class RtsController {
   /** Select the NEXT idle worker (cycling), replacing the current selection.
    *  Returns true if one was selected (host then centres the camera on it). */
   cycleIdleWorker(): boolean {
+    this.selectionAction();
     const idle = this.idleWorkerIds();
     if (!idle.length) return false;
     let idx = 0;
@@ -3723,6 +3728,7 @@ export class RtsController {
    *  current selection. False when there is none, so nothing is cleared and no selection
    *  voice line plays for an empty grab. */
   selectAllArmy(): boolean {
+    this.selectionAction();
     const army: number[] = [];
     for (const e of this.entries) if (this.isArmyUnit(this.sim.units.get(e.simId))) army.push(e.simId);
     if (!army.length) return false;
@@ -3796,6 +3802,7 @@ export class RtsController {
    *  wrapping round — replacing the current selection. False when there is none to select
    *  (the host then leaves the camera where it is). */
   cycleBuilding(): boolean {
+    this.selectionAction();
     const ranked: Array<{ id: number; rank: [number, number] }> = [];
     for (const e of this.entries) {
       const u = this.sim.units.get(e.simId);
@@ -3867,6 +3874,7 @@ export class RtsController {
    *  "Unable to form a control group with units you do not control." with a selection that
    *  holds nothing of yours (an enemy hero, a creep, a gold mine). */
   assignGroup(key: string): void {
+    this.selectionAction();
     const { ids } = this.ownSelectionByKind();
     if (!ids.length) {
       this.refuseGroup();
@@ -3897,6 +3905,7 @@ export class RtsController {
   /** Shift+N: append the current selection to group N, keeping the group's kind
    *  (units XOR buildings), skipping duplicates. No size cap (issue #109). */
   appendGroup(key: string): void {
+    this.selectionAction();
     // The STORED group, so a fallen hero in it keeps its place through the append (#380).
     const existing = this.storedGroup(key);
     const live = existing.filter((id) => this.sim.units.has(id));
@@ -3925,6 +3934,7 @@ export class RtsController {
 
   /** N (tap): recall group N as the active selection. Returns false if empty. */
   recallGroup(key: string): boolean {
+    this.selectionAction();
     const ids = this.livingGroup(key);
     if (!ids.length) return false;
     this.onGroup?.("recall", key, ids);
@@ -4158,6 +4168,7 @@ export class RtsController {
    * such living hero.
    */
   addHeroToSelection(index: number): boolean {
+    this.selectionAction();
     const hero = this.heroBarUnit(index);
     if (!hero) return false;
     if (this.selected.has(hero.id)) return true;
@@ -4179,6 +4190,7 @@ export class RtsController {
    *  includes a hero that is DEAD: it keeps its place in the roster (and its greyed portrait
    *  in the bar) but there is nothing on the map to select. */
   selectHero(index: number): boolean {
+    this.selectionAction();
     const id = this.heroBarUnit(index)?.id;
     if (id === undefined) return false;
     this.selected.clear();
@@ -6917,6 +6929,7 @@ export class RtsController {
    *  a player grabs every Moon Well to replenish or every Burrow to man (the group
    *  is still units XOR buildings; see `ownSelectionByKind`). */
   selectAt(cssX: number, cssY: number, mods: { additive?: boolean; sameType?: boolean } = {}): void {
+    this.selectionAction();
     const id = this.pickAt(cssX, cssY) ?? this.mineCoverAt(cssX, cssY);
     if (id !== null) {
       const u = this.sim.units.get(id);
@@ -7142,6 +7155,7 @@ export class RtsController {
   /** Commit a drag box. An empty box KEEPS the current group — WC3 has no
    *  click-to-deselect, and dragging over bare ground is not one either. */
   selectBox(x0: number, y0: number, x1: number, y1: number, additive = false): void {
+    this.selectionAction();
     const picked = this.boxPicks(x0, y0, x1, y1, additive);
     if (picked.length === 0) return; // empty box: keep the current selection
     if (!additive) this.selected.clear();
@@ -7316,7 +7330,7 @@ export class RtsController {
    *  Wand of Negation, the Amulet of Recall) is aimed exactly as Dispel Magic is, so it gets
    *  the same cursor circle and the same green preview of who it would catch. `area` is 0
    *  for everything else, which is what leaves a Kelen's Dagger a bare cursor. */
-  armedItem: { slot: number; mode: "usepoint" | "useunit" | "move"; abilityId?: string; area?: number } | null = null;
+  armedItem: { slot: number; mode: "usepoint" | "useunit" | "move"; abilityId?: string; area?: number; /** Shift was held at the inventory right-click that armed a "move" (moveInventorySlot) */ queued?: boolean } | null = null;
 
   /** The AoE aim currently armed — the circle's radius and the `targs1` that says who it
    *  would catch — for a SPELL or an ITEM alike, or null when nothing area-shaped is armed.
@@ -7919,7 +7933,7 @@ export class RtsController {
       } else {
         const hit = this.groundHitAt(cssX, cssY);
         if (hit) {
-          this.execute(this.localPlayer, { c: "dropitem", unitId: id, slot: armed.slot, x: hit[0], y: hit[1] });
+          this.execute(this.localPlayer, { c: "dropitem", unitId: id, slot: armed.slot, x: hit[0], y: hit[1], queued: queued || armed.queued === true });
           this.queueArrow(hit[0], hit[1], MOVE_ARROW); // green move feedback — the hero walks over to drop
         }
       }
@@ -8707,11 +8721,14 @@ export class RtsController {
   /** Right-click an inventory slot: enter "target to move" mode. The next click
    *  resolves it — another inventory slot (move/swap), open ground (drop, walking
    *  into range first), or an allied hero (give). */
-  moveInventorySlot(slot: number): void {
+  moveInventorySlot(slot: number, queued = false): void {
     const id = this.primary;
     if (id === null || !this.controls(id) || !this.sim.units.get(id)?.inventory[slot]) return;
     if (this.sim.itemsLockedFor(id)) return; // stunned or asleep: nothing in the pockets may move
-    this.armedItem = { slot, mode: "move" };
+    // SHIFT on the right-click that picks the item up is the queue modifier for the drop it
+    // ends in — the gesture is "shift-right-click the Mantle, click the ground", and Shift has
+    // usually been let go by the second click. Shift on that click counts as well.
+    this.armedItem = { slot, mode: "move", queued };
     this.orderMode = "item";
   }
 
@@ -9783,6 +9800,7 @@ export class RtsController {
         return o.x || o.y ? { x: o.x, y: o.y, z: this.heightAt(o.x, o.y) } : null;
       }
       case "rootat":
+      case "dropitem":
         return { x: o.x, y: o.y, z: this.heightAt(o.x, o.y) };
       case "attacktree": {
         const t = this.sim.trees.get(o.treeId);
@@ -9886,8 +9904,9 @@ export class RtsController {
         } else {
           // Owe the commanding client a snapshot NOW (item 9d): the cadence wait is half of
           // its order-to-motion latency, and the payload that carries the command's first
-          // consequences is the one worth not sitting on.
-          link.expedite(from);
+          // consequences is the one worth not sitting on. A selection has none (it is only
+          // counted — game/apm.ts), so it leaves the cadence alone.
+          if (judged.cmd.c !== "select") link.expedite(from);
         }
       };
     } else {
@@ -10520,6 +10539,18 @@ export class RtsController {
 
   /** A LAN client's own actions, for `localApm` — the wire's, never saved (a save is single-player). */
   private readonly clientApm = new ApmMeter();
+  /**
+   * The local player SELECTED something — a click, a drag box, a portrait or a grid icon, Tab,
+   * F1–F3, F8, Ctrl+F, or a control group set, added to or recalled. An action for APM like any
+   * order (game/apm.ts), so it goes to the authority as the `select` command: it changes nothing
+   * there, but that is the one door every seat's actions are counted at, it crosses the wire to
+   * a LAN host (whose observer HUD prints this player's APM), and a replay records it.
+   * A watcher's clicks are nobody's actions.
+   */
+  selectionAction(): void {
+    if (this.observing) return;
+    this.execute(this.localPlayer, { c: "select" });
+  }
 
   /** The one-time notice that the drift comparison has ended (item F5) has been printed. */
   private saidComparisonStopped = false;
@@ -10804,7 +10835,7 @@ export class RtsController {
     // `execute` above already reached the real sim. Gated on the local player because triggers
     // and the renderer emit commands too, and only a human's own input crosses the wire.
     if (applied && this.matchLink && !this.matchLinkIsHost && player === this.localPlayer) {
-      if (this.frozenClient) this.clientApm.note(player, this.matchSeconds());
+      if (this.frozenClient) this.clientApm.note(player, this.matchSeconds(), gestureKey());
       if (!this.awaitingAck) this.ackWaitSince = performance.now();
       this.commandsSent++;
       this.sentTotal++;

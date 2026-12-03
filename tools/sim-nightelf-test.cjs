@@ -763,6 +763,26 @@ console.log("…and a unit RIGHT-CLICKED onto a well drinks from it with autocas
   check("…and it stands there idle", world.units.get(81).order === "idle" && !world.units.get(81).moving, world.units.get(81).order);
 }
 
+console.log("…and Replenish aimed BY HAND from the well reaches only as far as it pours (Area1)");
+{
+  // The card's LEFT button on Replenish is a unit-target cast (its right button the autocast
+  // toggle). `Rng1` is 99999, but a well cannot walk: a target outside the 400 it pours over is
+  // refused with [Errors] `Notinrange` rather than held for ever.
+  const world = newWorld();
+  world.timeOfDaySuspended = true;
+  world.timeOfDay = 12;
+  world.add(base({ id: 80, typeId: "emow", x: 2000, y: 2000, hp: 600, maxHp: 600, mana: 100, maxMana: 300, speed: 0, radius: 96, isBuilding: true, name: "Moon Well" }),
+    BUILT(2000, 2000), { abilities: [{ id: "Ambt", code: "Ambt", level: 1, cooldownLeft: 0, autocastOn: false }] });
+  world.units.get(80).mana = 100;
+  world.add(base({ id: 81, typeId: "hkni", race: "human", x: 2300, y: 2000, hp: 200, maxHp: 600, speed: 300, radius: 16, name: "Near" }));
+  world.add(base({ id: 82, typeId: "hkni", race: "human", x: 3200, y: 2000, hp: 200, maxHp: 600, speed: 300, radius: 16, name: "Far" }));
+  check("a hurt unit inside the pour may be aimed at", world.castError(80, "Ambt", 81) === null, `${world.castError(80, "Ambt", 81)}`);
+  check("…one 1200 away may not", world.castError(80, "Ambt", 82) === "Notinrange", `${world.castError(80, "Ambt", 82)}`);
+  check("the cast is accepted", world.issueCast(80, "Ambt", 81) === true);
+  for (let t = 0; t < 2 / 0.05; t++) world.tick(0.05);
+  check("…and the well pours into it with autocast OFF", world.units.get(81).hp > 350, `${world.units.get(81).hp.toFixed(0)}/600`);
+}
+
 console.log("…and a SHIFT-QUEUED second well waits for the first one's drink");
 {
   // Right-click well A, shift-right-click well B. The walk to A ends at the edge of its pour and
