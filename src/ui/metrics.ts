@@ -79,7 +79,7 @@ export class MetricsOverlay {
     const parts: string[] = [];
     if (this.shown.fps) {
       parts.push(`${Math.round(1000 / avg)} fps`);
-      if (DEV_READOUT) parts.push(`${avg.toFixed(1)} ms`, `${units} units`);
+      if (DEV_READOUT) parts.push(`${Math.round(avg)} ms`, `${units} units`);
     }
     if (this.shown.ping && ping !== undefined) parts.push(`ping ${ping === null ? "—" : `${Math.round(ping)} ms`}`);
     if (this.shown.apm) parts.push(`${apm()} APM`);
