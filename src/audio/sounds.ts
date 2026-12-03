@@ -5,7 +5,7 @@ import { skinVersionSuffix } from "../data/edition";
 import { LayeredDataSource } from "../vfs/layered";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
-import { ResponsePacing } from "./responsePacing";
+import { ResponsePacing, type PaceBody } from "./responsePacing";
 
 // Unit voice lines & sound effects, sourced entirely from the real WC3 sound data
 // (the safest source of truth). Mappings, verified against the real game data:
@@ -640,17 +640,18 @@ export class SoundBoard {
    *  because the source is still talking (or is unready/has no such clip). Callers use
    *  this to advance the What→Pissed streak by lines *heard*, not clicks. Death always
    *  returns false (it's a pooled cry, not a per-source voice). */
-  play(label: string, category: SoundCategory, at?: SoundPos, source?: string | number): boolean {
+  play(label: string, category: SoundCategory, at?: SoundPos, source?: string | number, body: PaceBody = "unit"): boolean {
     if (!label) return false;
     if (category === "Death") {
       this.playPool(this.resolve("anim", label + "Death"), "death", at);
       return false;
     }
     // "Less frequent" (audio/responsePacing.ts): a selection or order line waits out its
-    // global timer, and a line actually begun starts it. Every other category passes through.
-    if (!this.responsePacing.allows(category)) return false;
+    // global timer — a building's and a unit's are separate (`body`) — and a line actually
+    // begun starts it. Every other category passes through.
+    if (!this.responsePacing.allows(category, body)) return false;
     const started = this.playVoice(label, category, source);
-    if (started) this.responsePacing.heard(category);
+    if (started) this.responsePacing.heard(category, body);
     return started;
   }
 

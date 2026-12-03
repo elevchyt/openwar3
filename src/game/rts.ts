@@ -2874,7 +2874,8 @@ export class RtsController {
     // unit is still talking drops the line (play returns false), so it must not advance
     // the counter — otherwise click-spam races to "Pissed" without the intervening
     // "What"s ever playing. source = this unit → overlaps other units' lines.
-    if (this.sounds.play(def.soundSet, cat, undefined, this.primary!) && single) this.voiceStreak++;
+    // A building's selection line runs on its own "Less frequent" timer (audio/responsePacing.ts).
+    if (this.sounds.play(def.soundSet, cat, undefined, this.primary!, u!.building ? "building" : "unit") && single) this.voiceStreak++;
   }
 
   /** A left-click that selects something that is NOT yours answers with the interface click —

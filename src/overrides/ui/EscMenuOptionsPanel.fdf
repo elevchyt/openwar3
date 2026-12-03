@@ -173,17 +173,22 @@ Frame "TEXT" "ShowHotkeysLabel" INHERITS "EscMenuLabelTextTemplate" {
 }
 
 // "Confine Mouse" (src/ui/mouseConfine.ts), after "Disable Mouse Scroll" as on the glue panel.
-// This panel is 0.288 wide, and the two pairs together are ~0.25 of it (two 0.024 boxes, the
-// 0.005/0.003 box-to-label steps, and the two captions as printed — "Disable Mouse Scroll" 0.108,
-// "Confine Mouse" 0.079), so the row is laid out as ONE centred line: the game's "Disable" box
-// is moved left (ESC_OPTIONS_OVERRIDE's `repoint`) so the pair's middle is the panel's, and this
-// box stands 0.0075 past the end of the "Disable" caption. Hung off that caption's LEFT, not its
-// RIGHT: the frame is a fixed 0.16 wide, longer than the words in it.
+// The row is laid out as ONE centred line: the game's "Disable" box is moved left
+// (ESC_OPTIONS_OVERRIDE's `repoint`) so the pair's middle is the panel's, and this box stands
+// 0.0075 past the end of the "Disable" caption. Hung off that caption's LEFT, not its RIGHT: the
+// frame is a fixed 0.16 wide, longer than the words in it.
+//
+// Both captions are set at 0.0095, a size under the template's 0.011 (the manifest's `resize`
+// does the game's caption): at 0.011 "Confine Mouse" ran out past the panel's right edge. At
+// 0.0095 the captions print ~0.093 and ~0.068 wide, so the row is two 0.024 boxes, the
+// 0.005/0.0075/0.003 steps and those two — ~0.225 — and starts 0.0283 left of where the game
+// hangs its box to stay centred (MOUSE_ROW_DX in src/overrides/index.ts).
 Frame "GLUECHECKBOX" "ConfineMouseCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
-    SetPoint LEFT, "MouseScrollDisableLabel", LEFT, 0.1152, 0.0,
+    SetPoint LEFT, "MouseScrollDisableLabel", LEFT, 0.1008, 0.0,
 }
 
 Frame "TEXT" "ConfineMouseLabel" INHERITS "EscMenuLabelTextTemplate" {
+    FrameFont "EscMenuTextFont", 0.0095, "",
     SetPoint LEFT, "ConfineMouseCheckBox", RIGHT, 0.003, 0.0,
     Width 0.1,
     Height 0.024,

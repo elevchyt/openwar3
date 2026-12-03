@@ -17,7 +17,10 @@ import type { SoundCategory } from "./sounds";
 //
 // Selection and move share ONE timer and attack has its OWN (the developer's split): the
 // attack line is the one that says the fight has started, so a move a moment before must not
-// swallow it. Both are 6 s, the developer's number.
+// swallow it. And a BUILDING keeps its own timers apart from the units' (the developer's rule
+// again): clicking your Barracks does not silence the Footman you select next, nor the other
+// way round. A building never answers an order (RtsController.ack), so in practice its only
+// timer is its selection one. Every timer is 8 s, the developer's number.
 //
 // A timer starts when a line is HEARD — `SoundBoard.play` stamps it only when a voice actually
 // began — so a click whose line was dropped (the unit still talking, no clip) costs nothing,
@@ -26,11 +29,13 @@ import type { SoundCategory } from "./sounds";
 // world does not change how often they are spoken to.
 
 /** The select/move timer, in ms (the developer's number). */
-export const RESPONSE_PACE_ORDER_MS = 6000;
+export const RESPONSE_PACE_ORDER_MS = 8000;
 /** The attack timer, in ms (the developer's number). */
-export const RESPONSE_PACE_ATTACK_MS = 6000;
+export const RESPONSE_PACE_ATTACK_MS = 8000;
 
 type PaceKind = "order" | "attack";
+/** Whose timers: a unit's or a building's — two independent sets. */
+export type PaceBody = "unit" | "building";
 
 /** Which timer a voice category runs on, or null for a line that is never paced. */
 function paceKind(category: SoundCategory): PaceKind | null {
@@ -49,29 +54,29 @@ function paceKind(category: SoundCategory): PaceKind | null {
 export class ResponsePacing {
   /** "Less frequent" is selected. Off, every line plays as it always has. */
   enabled = false;
-  /** When each timer runs out (ms, on `now`'s clock). */
-  private readonly until: Record<PaceKind, number> = { order: 0, attack: 0 };
+  /** When each timer runs out (ms, on `now`'s clock), keyed `${body}:${kind}`. */
+  private readonly until = new Map<string, number>();
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
-  /** May a line of this category start now? */
-  allows(category: SoundCategory): boolean {
+  /** May a line of this category, from a unit or a building, start now? */
+  allows(category: SoundCategory, body: PaceBody = "unit"): boolean {
     if (!this.enabled) return true;
     const kind = paceKind(category);
-    return kind === null || this.now() >= this.until[kind];
+    return kind === null || this.now() >= (this.until.get(`${body}:${kind}`) ?? 0);
   }
 
-  /** A line of this category was just HEARD: start its timer. */
-  heard(category: SoundCategory): void {
+  /** A line of this category was just HEARD from a unit or a building: start its timer. */
+  heard(category: SoundCategory, body: PaceBody = "unit"): void {
     const kind = paceKind(category);
     if (!this.enabled || kind === null) return;
-    this.until[kind] = this.now() + (kind === "attack" ? RESPONSE_PACE_ATTACK_MS : RESPONSE_PACE_ORDER_MS);
+    this.until.set(`${body}:${kind}`, this.now() + (kind === "attack" ? RESPONSE_PACE_ATTACK_MS : RESPONSE_PACE_ORDER_MS));
   }
 
   /** Switch the rung. Either way the timers start clear, so changing the option never leaves
    *  the next response waiting on a timer the player cannot see. */
   setEnabled(on: boolean): void {
-    if (on !== this.enabled) this.until.order = this.until.attack = 0;
+    if (on !== this.enabled) this.until.clear();
     this.enabled = on;
   }
 }

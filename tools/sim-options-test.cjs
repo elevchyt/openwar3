@@ -124,11 +124,15 @@ console.log("\nLess frequent paces selection/move and attack responses on two gl
   check("…nor Ready, Warcry or a death cry", [p.allows("Ready"), p.allows("Warcry"), p.allows("Death")], [true, true, true]);
   p.heard("YesAttack");
   check("an attack line holds the next attack line", p.allows("YesAttack"), false);
+  check("a building's timer is its own: a unit's line does not hold it", p.allows("What", "building"), true);
+  const u = new ResponsePacing(() => t); u.setEnabled(true);
+  u.heard("What", "building");
+  check("a building line leaves the units' timers free", [u.allows("What"), u.allows("Yes"), u.allows("What", "building")], [true, true, false]);
   t += RESPONSE_PACE_ORDER_MS - 1;
-  check("still waiting a millisecond before 6 s", p.allows("Yes"), false);
+  check("still waiting a millisecond before 8 s", p.allows("Yes"), false);
   t += 1;
-  check("both timers are 6 s", [RESPONSE_PACE_ORDER_MS, RESPONSE_PACE_ATTACK_MS], [6000, 6000]);
-  check("the select/move timer runs out at 6 s", p.allows("Yes"), true);
+  check("both timers are 8 s", [RESPONSE_PACE_ORDER_MS, RESPONSE_PACE_ATTACK_MS], [8000, 8000]);
+  check("the select/move timer runs out at 8 s", p.allows("Yes"), true);
   p.heard("Yes");
   p.setEnabled(false);
   p.setEnabled(true);
