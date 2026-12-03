@@ -478,6 +478,10 @@ html body.loading-screen * { cursor: none !important; }
   height: var(--manabar-h, 5px);
   margin-top: calc(var(--manabar-gap, 1px) - 1px);
 }
+/* "Bars Visibility: Only damaged or missing mana" (issue #401) can leave the mana bar standing
+   ALONE — the health bar above it is hidden — and then there is nothing for the gap to part it
+   from. */
+.unit-hpbar-track[hidden] + .unit-hpbar-manatrack { margin-top: 0; }
 /* "Healthbars: Team Colored" (issue #141) — a flat player colour that does NOT slide towards
    red as the bar drains. There is no rule for the colour itself: it is written INLINE by
    render/worldOverlays.ts, one owner at a time, and inline beats every rule here (including

@@ -47,7 +47,11 @@ export interface BarSpec {
   z: number; // the unit's drawn base — for air units, their altitude
   selRadius: number; // world-space selection radius; sets the bar's width and float height
   hpFrac: number; // 0..1
-  manaFrac: number | null; // null → no mana bar (unit has no mana pool)
+  /** false → the HEALTH bar is left out and whatever else the bar carries (its mana, a hero's
+   *  badge) stands alone: "Bars Visibility: Only damaged or missing mana" over a body at full
+   *  health that has spent mana (issue #401). */
+  hpShown: boolean;
+  manaFrac: number | null; // null → no mana bar (unit has no mana pool, or it is not shown)
   level: number | null; // null → no hero level badge
   isHero: boolean; // heroes get a wider bar
   /** Occupancy of a building/transport that holds units — the segmented bar WC3 floats under
@@ -150,13 +154,17 @@ export interface OverlayHost {
 // they describe, the way the Video panel's do in render/videoQuality.ts. These two describe
 // the bars in this file, so they live here.
 //
-//   "Always show Health Bars"  the checkbox the game ships, and finally wired up. Its own
-//                              GlobalStrings entry documents the whole feature, ALT included:
-//                              HEALTH_BARS_INFO "This option will always show unit and
+//   "Bars Visibility:"         WHICH bodies float a bar (issue #401). It replaced the
+//                              game's "Always show Health Bars" checkbox, whose two states are
+//                              its `always` and `off`, and whose GlobalStrings entry documents
+//                              ALT: HEALTH_BARS_INFO "This option will always show unit and
 //                              building health bars. While this option is enabled, holding
 //                              down the ALT key will temporarily hide these health bars."
-//                              So ALT is not a second switch — it INVERTS this one for as
-//                              long as it is held, both ways round (RtsController).
+//                              So ALT is not a second switch — it INVERTS the row for as long
+//                              as it is held (RtsController). The third value, `damaged`, is
+//                              ours: a health bar only over a body that has lost health and a
+//                              mana bar only over one that has spent mana, each on its own.
+//                              It is a SOFTER `off`, so ALT shows every bar in full under it.
 //   "Healthbars:"              Default, or Team Colored (a row of ours — see the option table).
 //
 // Read live, per frame, so a change on the screen is on the field the moment it is made.
@@ -164,21 +172,25 @@ export interface OverlayHost {
 /** How the floating bar is coloured — `healthBarStyle`'s two values. */
 export type HealthBarStyle = "default" | "team";
 
-let barsAlways = true;
+/** Which bodies float a bar — `barsVisibility`'s three values. */
+export type BarsVisibility = "off" | "always" | "damaged";
+
+let barsVisibility: BarsVisibility = "always";
 let barStyle: HealthBarStyle = "default";
 
 /** Push the Gameplay panel's health-bar rows onto the overlays. Called at boot with the
  *  committed options and again by the Options screen on every change, exactly as
  *  `applyVideoOptions` is. */
 export function applyHealthBarOptions(opts: Options): void {
-  barsAlways = opts.healthBars !== false;
+  const v = opts.barsVisibility;
+  barsVisibility = v === "off" || v === "damaged" ? v : "always";
   barStyle = opts.healthBarStyle === "team" ? "team" : "default";
 }
 
-/** "Always show Health Bars" — is every visible unit to carry a bar? (ALT inverts this; the
- *  controller owns the key, because it is the one that knows what the cursor is over.) */
-export function healthBarsAlways(): boolean {
-  return barsAlways;
+/** "Bars Visibility:" — which bodies are to carry a bar. (ALT inverts it; the controller owns
+ *  the key, because it is the one that knows what the cursor is over.) */
+export function healthBarsVisibility(): BarsVisibility {
+  return barsVisibility;
 }
 
 /** Which of the two colourings the bars wear. */
@@ -255,6 +267,7 @@ interface HpBar {
   root: HTMLDivElement;
   bars: HTMLDivElement;
   level: HTMLDivElement;
+  hpTrack: HTMLDivElement;
   hp: HTMLDivElement;
   manaTrack: HTMLDivElement;
   mana: HTMLDivElement;
@@ -272,6 +285,7 @@ interface HpBar {
    *  in it this frame, and the comparison is still exactly right. */
   last: {
     hpFrac: number;
+    hpShown: boolean;
     state: string;
     manaFrac: number | null;
     level: number | null;
@@ -333,10 +347,10 @@ function makeHpBar(layer: HTMLElement): HpBar {
   // letterbox (see ui/stage.ts).
   layer.appendChild(root);
   return {
-    root, bars, level, hp, manaTrack, mana, garrisonRow, abilRow,
+    root, bars, level, hpTrack, hp, manaTrack, mana, garrisonRow, abilRow,
     // NaN/undefined-ish seeds so the first sync writes everything; `hidden` matches the
     // element's actual initial state.
-    last: { hpFrac: NaN, state: "", teamColor: "\0", manaFrac: NaN, level: NaN, garrison: "\0", abilities: "\0", barW: NaN, barH: NaN, left: NaN, top: NaN, hidden: true },
+    last: { hpFrac: NaN, hpShown: true, state: "", teamColor: "\0", manaFrac: NaN, level: NaN, garrison: "\0", abilities: "\0", barW: NaN, barH: NaN, left: NaN, top: NaN, hidden: true },
   };
 }
 
@@ -545,6 +559,10 @@ export class WorldOverlays {
       n++;
       const last = bar.last;
 
+      if (last.hpShown !== s.hpShown) {
+        last.hpShown = s.hpShown;
+        bar.hpTrack.hidden = !s.hpShown;
+      }
       if (last.hpFrac !== s.hpFrac) {
         last.hpFrac = s.hpFrac;
         // The fill stays the bar's full width and is CLIPPED to the fraction (issue #392): the

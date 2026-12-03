@@ -105,6 +105,28 @@ const RENDERERS = [
   { value: "experimental", label: "RENDERER_EXPERIMENTAL" },
 ];
 
+/**
+ * What the "Bars Visibility:" pulldown offers (issue #401) — WHICH units float a status bar.
+ * It replaces the game's "Always show Health Bars" checkbox, whose two states are the first two
+ * entries here, and adds a third the 2003 game never had:
+ *
+ *  · `off` — the checkbox unticked: only the body under the cursor carries a bar (ALT shows
+ *    them all for as long as it is held, as the game's HEALTH_BARS_INFO says).
+ *  · `always` — the checkbox ticked, and the default (ALT hides them all while held).
+ *  · `damaged` — ours: a health bar only over a body that has LOST health, and a mana bar only
+ *    over one that has SPENT mana, each on its own — a full-health caster at half mana floats
+ *    its mana bar alone. A body missing neither floats nothing (a hero's level badge with it).
+ *    ALT shows every bar in full while held, as it does under `off`. See render/worldOverlays.ts.
+ *
+ * The first two entries are the game's own words — OFF "Off", and HEALTH_BARS "Always show
+ * Health Bars", the very checkbox this row replaces — read rather than restated; the third is ours.
+ */
+const BAR_VISIBILITIES = [
+  { value: "off", label: "OFF" },
+  { value: "always", label: "HEALTH_BARS" },
+  { value: "damaged", label: "BARS_VISIBILITY_DAMAGED" },
+];
+
 const HEALTH_BAR_STYLES = [
   { value: "default", label: "DEFAULT_HEALTHBARS" },
   { value: "team", label: "TEAM_COLORED_HEALTHBARS" },
@@ -173,13 +195,13 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // Extreme Candy War at all — src/ai/plus/candy/). See `loadOptions` for the stored `false` an
   // older store carries without anybody having chosen it.
   { key: "computerPlusDefault", frame: "ComputerPlusDefaultCheckBox", kind: "bool", panel: "gameplay", def: true },
-  // Issue #141. ON by default, and live: `applyHealthBarOptions` (render/worldOverlays.ts)
-  // is what reads it. The game's own HEALTH_BARS_INFO says what it means and what ALT does to
-  // it — "This option will always show unit and building health bars. While this option is
-  // enabled, holding down the ALT key will temporarily hide these health bars."
-  { key: "healthBars", frame: "HealthBarsCheckBox", kind: "bool", panel: "gameplay", def: true },
+  // Issue #401: WHICH bodies float a status bar (see BAR_VISIBILITIES). It replaces the game's
+  // "Always show Health Bars" checkbox (issue #141's `healthBars`, whose stored value
+  // `loadOptions` carries over), on a frame of ours where the checkbox stood. "Always" by
+  // default, and live: `applyHealthBarOptions` (render/worldOverlays.ts) is what reads it.
+  { key: "barsVisibility", frame: "BarsVisibilityMenu", escFrame: "EscBarsVisibilityMenu", kind: "choice", panel: "gameplay", def: "always", choices: BAR_VISIBILITIES },
   // …and what those bars are COLOURED like (see HEALTH_BAR_STYLES). A row of ours, on a frame
-  // of ours, directly under the checkbox it qualifies.
+  // of ours, directly under the row it qualifies.
   { key: "healthBarStyle", frame: "HealthBarStyleMenu", escFrame: "EscHealthBarStyleMenu", kind: "choice", panel: "gameplay", def: "default", choices: HEALTH_BAR_STYLES },
   // …and which KEY presses a command button (issue #142). Live, through `applyHotkeyOptions`
   // in data/hotkeys.ts, which is where the three rungs are written down.
@@ -302,6 +324,12 @@ export function loadOptions(): Options {
     // is precisely the one with no `healthBarStyle` in it (the sibling row that arrived with
     // the backend), so there the stale value is dropped and the new default stands.
     if (saved.healthBarStyle === undefined) delete saved.healthBars;
+    // Issue #401 turned that checkbox into the "Bars Visibility:" pulldown. A store from before
+    // it says `healthBars` and no `barsVisibility`: a ticked box is "always" (the default, so
+    // nothing to write) and an unticked one — a choice, now that the stale ones are gone — is
+    // "off". The old key is dropped either way; nothing reads it any more.
+    if (saved.barsVisibility === undefined && saved.healthBars === false) saved.barsVisibility = "off";
+    delete saved.healthBars;
     // The same trap, one row down. "Use Computer+ as default AI" opened UNTICKED until it became
     // the default, and the OK button writes every row — so a stored `false` is what every store
     // from before then says whether or not its player ever looked at the row. Such a store is the

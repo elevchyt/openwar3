@@ -20140,7 +20140,7 @@ export class MapViewerScene {
 
     this.followHeld(); // a held hero key / group digit: ride the selection (issue #114)
     this.rideLocked(); // …and Ctrl+C's lock, which rides one unit until it is let go
-    // ALT inverts "Always show Health Bars" while it is held — the game says so itself
+    // ALT inverts "Bars Visibility:" while it is held — the game says so itself
     // (GlobalStrings HEALTH_BARS_INFO; see RtsController.setAltHeld). Read off the same key
     // set the camera pans from, so it is released by everything that releases those.
     this.rts?.setAltHeld(this.keys.has("alt"));

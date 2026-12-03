@@ -12,7 +12,7 @@ language that is layered onto the screen at mount time:
 | file | what it does |
 | --- | --- |
 | [`ui/GlobalStrings.fdf`](ui/GlobalStrings.fdf) | strings the game has no key for |
-| [`ui/OptionsMenu.fdf`](ui/OptionsMenu.fdf) | Options → Gameplay: drops two rows, adds two — the Computer+ default at the end, and the "Healthbars:" pulldown SPLICED IN under "Always show Health Bars" — the hotkey editor's icon button beside "Hotkeys:", and the "Detect Gamepad" button at the bottom (issue #162, both Options panels); Options → Sound: drops "Sound Provider:" |
+| [`ui/OptionsMenu.fdf`](ui/OptionsMenu.fdf) | Options → Gameplay: drops two rows, adds three — the Computer+ default at the end, the "Bars Visibility:" pulldown IN PLACE OF the game's "Always show Health Bars" checkbox (issue #401), and the "Healthbars:" pulldown under it — the hotkey editor's icon button beside "Hotkeys:", and the "Detect Gamepad" button at the bottom (issue #162, both Options panels); Options → Sound: drops "Sound Provider:" |
 | [`ui/EscMenuOptionsPanel.fdf`](ui/EscMenuOptionsPanel.fdf) | F10 → Options: the same edits, on the game's IN-GAME panel — three dead checkbox rows, the Network category and the Sound Provider readout out, the "Healthbars:" and "Hotkeys:" pulldowns in. Its frames deliberately share their names with the glue file's, which is how one `OPTION_DEFS` row binds on either screen |
 | [`ui/EscMenuTemplates.fdf`](ui/EscMenuTemplates.fdf) | the in-game menus' shared templates: an open dropdown lights its row gold, as the glue menus' does, instead of the install's red — layered by the F10 menu and the F12 chat dialog |
 | [`ui/AdvancedOptionsPane.fdf`](ui/AdvancedOptionsPane.fdf) | Custom Game → Advanced Options: adds a row, and replaces the Observers one. The LAN create screen layers the same file through a second manifest that adds the row and KEEPS the Observers one — on a hosted game that dropdown means what it says |
@@ -40,7 +40,7 @@ right edge does not sit where a checkbox's does.
 
 Its `only` clause is for the other case: a row SPLICED INTO the chain rather than replacing
 one. There the anchor frame stays exactly where it is and keeps whatever else hangs off it —
-"Always show Health Bars" keeps its own label — and the single row that was pushed down is the
+the Computer+ default's box keeps its own label — and the single row that was pushed down is the
 only one to follow the newcomer. `only` names it.
 
 Both are wired into `mountFdfScreen` through its `overrides` option, so a screen opts in with

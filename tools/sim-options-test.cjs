@@ -37,7 +37,7 @@ const {
   applyVideoOptions, videoSettings, animStride, maxOmniLights, renderSize, renderScale, antialiasing,
 } = require(join(REPO, ".sim-build", "src", "render", "videoQuality.js"));
 const {
-  applyHealthBarOptions, healthBarsAlways, healthBarStyle,
+  applyHealthBarOptions, healthBarsVisibility, healthBarStyle,
 } = require(join(REPO, ".sim-build", "src", "render", "worldOverlays.js"));
 const { SOUND_GROUP } = require(join(REPO, ".sim-build", "src", "audio", "sounds.js"));
 
@@ -87,12 +87,18 @@ console.log("\na store from before issue #141 does not turn the health bars off"
   // What every pre-#141 OK button wrote: the checkbox's own default, which nothing read, and
   // no `healthBarStyle` beside it because that row did not exist yet.
   store.set("openwar3.options", JSON.stringify({ healthBars: false, musicVolume: 20 }));
-  check("the unchosen value is dropped", loadOptions().healthBars, true);
+  check("the unchosen value is dropped", loadOptions().barsVisibility, "always");
   check("…and the rest of the store is kept", loadOptions().musicVolume, 20);
 
-  // Once the player has committed the new row, an off IS a choice and is honoured.
+  // Once the player has committed the new row, an off IS a choice and is honoured — and since
+  // issue #401 it lands on the "Bars Visibility:" pulldown that replaced the checkbox.
   store.set("openwar3.options", JSON.stringify({ healthBars: false, healthBarStyle: "team" }));
-  check("a deliberate off survives", loadOptions().healthBars, false);
+  check("a deliberate off survives as the pulldown's Off", loadOptions().barsVisibility, "off");
+  check("…and the old key is gone", loadOptions().healthBars, undefined);
+  store.set("openwar3.options", JSON.stringify({ healthBars: true, healthBarStyle: "team" }));
+  check("a ticked box is Always", loadOptions().barsVisibility, "always");
+  store.set("openwar3.options", JSON.stringify({ healthBars: false, healthBarStyle: "team", barsVisibility: "damaged" }));
+  check("a stored pulldown outranks the old key", loadOptions().barsVisibility, "damaged");
 }
 
 console.log("\nthe audio applier maps the sound options onto the SoundBoard");
@@ -321,20 +327,24 @@ console.log("\nthe Gameplay panel's two health-bar rows (issue #141)");
   // Both are ON-by-default questions, and the checkbox's default is the one a player who never
   // opens this screen lives with: WC3 ships it off, OpenWar3 ships it ON.
   applyHealthBarOptions(defaultOptions());
-  check("bars are shown by default", healthBarsAlways(), true);
+  check("bars are shown by default", healthBarsVisibility(), "always");
   check("…in the game's own colouring", healthBarStyle(), "default");
 
-  applyHealthBarOptions({ ...defaultOptions(), healthBars: false, healthBarStyle: "team" });
-  check("the checkbox reaches the overlays", healthBarsAlways(), false);
-  check("so does the pulldown", healthBarStyle(), "team");
+  applyHealthBarOptions({ ...defaultOptions(), barsVisibility: "off", healthBarStyle: "team" });
+  check("the visibility pulldown reaches the overlays", healthBarsVisibility(), "off");
+  check("so does the style pulldown", healthBarStyle(), "team");
+  applyHealthBarOptions({ ...defaultOptions(), barsVisibility: "damaged" });
+  check("…all three of its values", healthBarsVisibility(), "damaged");
+  applyHealthBarOptions({ ...defaultOptions(), barsVisibility: "sometimes" });
+  check("an unknown visibility is Always", healthBarsVisibility(), "always");
 
   // A store written before either option existed, or edited by hand: the bars must not vanish
   // and the style must not become a junk string the stylesheet has no rule for.
   const stale = { ...defaultOptions() };
-  delete stale.healthBars;
+  delete stale.barsVisibility;
   delete stale.healthBarStyle;
   applyHealthBarOptions(stale);
-  check("a store that predates them keeps the bars", healthBarsAlways(), true);
+  check("a store that predates them keeps the bars", healthBarsVisibility(), "always");
   check("…and the game's colouring", healthBarStyle(), "default");
   applyHealthBarOptions({ ...defaultOptions(), healthBarStyle: "rainbow" });
   check("an unknown style is the default one", healthBarStyle(), "default");

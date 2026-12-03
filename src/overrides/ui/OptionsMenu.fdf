@@ -30,7 +30,7 @@
 //     Mouse Scroll / Keyboard Scroll sliders     (the game's, untouched)
 //     [x] Automatically Save Replays             (the game's, re-anchored by the manifest)
 //     [x] Use Computer+ as default AI            (ours, still hanging off it)
-//     [x] Always show Health Bars                (the game's, re-anchored by the manifest)
+//     Bars Visibility: [ Always show… ]          (ours, issue #401 — was the game's checkbox)
 //     Healthbars:  [ Default ]                   (ours)
 //     Hotkeys:     [ Legacy  ]                   (ours)
 //     [x] Show hotkeys on command buttons        (ours)
@@ -46,15 +46,39 @@
 // and those two rows are the game's own frames: only their SetPoints change, so their labels
 // come along without being restated here.
 
-Frame "TEXT" "HealthBarStyleLabel" INHERITS "StandardInfoTextTemplate" {
+// "Bars Visibility:" (issue #401) — the pulldown that REPLACES the game's "Always show Health
+// Bars" checkbox, whose two states are two of its three entries (src/data/options.ts). The
+// manifest retires `HealthBarsCheckBox` and its label; this row stands where they stood, under
+// the Computer+ default, and the two pulldowns under it hang off it exactly as "Hotkeys:" hangs
+// off "Healthbars:". It is the widest caption of the three, so the boxes of all three take their
+// column from IT (the two below it are anchored box-to-box, never to their own labels).
+Frame "TEXT" "BarsVisibilityLabel" INHERITS "StandardInfoTextTemplate" {
     // -0.02 under the checkbox above: the gap the file's own "GamePortLabel" used where a
     // label row followed a checkbox row, rather than the -0.005 that separates two checkboxes.
-    SetPoint TOPLEFT, "HealthBarsCheckBox", BOTTOMLEFT, 0.0, -0.02,
+    SetPoint TOPLEFT, "ComputerPlusDefaultCheckBox", BOTTOMLEFT, 0.0, -0.02,
+    Text "COLON_BARS_VISIBILITY",
+}
+
+Frame "BACKDROP" "BarsVisibilityBackdrop" INHERITS "OptionsPopupMenuBackdropTemplate" {
+    SetPoint LEFT, "BarsVisibilityLabel", RIGHT, 0.01, 0.0,
+
+    Frame "POPUPMENU" "BarsVisibilityMenu" INHERITS WITHCHILDREN "OptionsPopupMenuTemplate" {
+        SetPoint TOPLEFT, "BarsVisibilityBackdrop", TOPLEFT, 0.012, -0.013,
+
+        PopupMenuFrame "BarsVisibilityPopupMenuMenu",
+        Frame "MENU" "BarsVisibilityPopupMenuMenu" INHERITS WITHCHILDREN "StandardPopupMenuMenuTemplate" {
+        }
+    }
+}
+
+// "Healthbars:" — the pulldown-under-a-pulldown pitch, as "Hotkeys:" below explains.
+Frame "TEXT" "HealthBarStyleLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint TOPLEFT, "BarsVisibilityLabel", BOTTOMLEFT, 0.0, -0.02625,
     Text "COLON_HEALTHBARS",
 }
 
 Frame "BACKDROP" "HealthBarStyleBackdrop" INHERITS "OptionsPopupMenuBackdropTemplate" {
-    SetPoint LEFT, "HealthBarStyleLabel", RIGHT, 0.01, 0.0,
+    SetPoint TOPLEFT, "BarsVisibilityBackdrop", BOTTOMLEFT, 0.0, 0.01375,
 
     Frame "POPUPMENU" "HealthBarStyleMenu" INHERITS WITHCHILDREN "OptionsPopupMenuTemplate" {
         SetPoint TOPLEFT, "HealthBarStyleBackdrop", TOPLEFT, 0.012, -0.013,

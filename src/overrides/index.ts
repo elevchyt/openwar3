@@ -104,7 +104,8 @@ export const OW3_STRINGS: FdfOverride = { id: "ow3-strings", source: globalStrin
 
 /**
  * Options → Gameplay: out with the Game Port and the Chat Support gateway, in with the
- * Computer+ default (issue #124), the "Healthbars:" pulldown (issue #141) and the "Hotkeys:"
+ * Computer+ default (issue #124), the "Bars Visibility:" (issue #401) and "Healthbars:" (issue
+ * #141) pulldowns and the "Hotkeys:"
  * one (issue #142) — which also retires four of the game's own checkbox rows and re-orders
  * what is left — and, on the Video panel, the "Vertical Sync", "4:3 Menus" and "Antialiasing"
  * checkboxes. See `ui/OptionsMenu.fdf` for the panel this adds up to, and
@@ -126,6 +127,9 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     "SubgroupCheckBox", "SubgroupLabel",
     "FormationToggleCheckBox", "FormationToggleLabel",
     "CustomKeysCheckBox", "CustomKeysLabel",
+    // …and "Always show Health Bars", which the "Bars Visibility:" pulldown replaces (issue
+    // #401) — its two states are two of that row's three.
+    "HealthBarsCheckBox", "HealthBarsLabel",
     // Options → Sound: "Sound Provider:" and its pulldown. It picked the DirectSound/Miles/EAX
     // device the 2003 engine mixed through; a browser has exactly one (Web Audio), so the row
     // could only ever stand empty and greyed. See `ui/OptionsMenu.fdf`.
@@ -140,11 +144,11 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     // "Automatically Save Replays" takes the retired Enhanced Tooltips row's place at the top of
     // the block, directly under the Keyboard Scroll slider's label. -0.005 (the gap it carried
     // under Always show Health Bars) + -0.025 = the -0.03 that row used under `KeyScrollLabel`,
-    // which is wider than a checkbox-to-checkbox gap because it clears the slider.
+    // which is wider than a checkbox-to-checkbox gap because it clears the slider. (A repoint
+    // runs before a removal, so this still finds the retired box's anchor to rewrite.) The
+    // "Bars Visibility:" row that replaced "Always show Health Bars" hangs off the Computer+
+    // box in our own FDF.
     { from: "HealthBarsCheckBox", to: "KeyScrollLabel", dy: -0.025, only: ["AutosaveReplayCheckBox"] },
-    // …and "Always show Health Bars" follows the Computer+ box that follows it, one
-    // checkbox-gap down — the same -0.005 it already carried, so no dy.
-    { from: "CustomKeysCheckBox", to: "ComputerPlusDefaultCheckBox", only: ["HealthBarsCheckBox"] },
     // The SOUND panel's: "Environmental Effects" hung off the retired "Sound Provider:" label,
     // so it takes that label's own anchor — the Subtitles box — and closes up to the -0.005
     // every other checkbox on the panel sits under the one above it (-0.03 + 0.025): with the
@@ -172,6 +176,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "ConfineMouseLabel", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultCheckBox", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultLabel", into: "GameplayPanel" },
+    { frame: "BarsVisibilityLabel", into: "GameplayPanel" },
+    { frame: "BarsVisibilityBackdrop", into: "GameplayPanel" },
     { frame: "HealthBarStyleLabel", into: "GameplayPanel" },
     { frame: "HealthBarStyleBackdrop", into: "GameplayPanel" },
     { frame: "HotkeysLabel", into: "GameplayPanel" },
@@ -224,10 +230,6 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
   id: "ow3-esc-options-panel",
   source: escMenuOptionsPanelFdf,
   repoint: [
-    // "Always show Health Bars" takes the retired Enhanced Tooltips row's place, directly under
-    // the Keyboard Scroll slider's label — wearing that row's own offsets off it (-0.005 back
-    // out of the label column, -0.021 to clear the slider), because it is now that row.
-    { from: "FormationToggleCheckBox", to: "KeyScrollLabel", dx: -0.005, dy: -0.021, only: ["HealthBarsCheckBox"] },
     // "Environmental Effects" takes the retired "Sound Provider:" row's anchor, under Subtitles,
     // flush as this panel's checkboxes stack (-0.005 + 0.005 = the 0.0 Positional uses).
     { from: "ProviderLabel", to: "SubtitlesCheckBox", dy: 0.005, only: ["EnviroCheckBox"] },
@@ -242,6 +244,11 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     "TooltipsCheckBox", "TooltipsLabel",
     "SubgroupCheckBox", "SubgroupLabel",
     "FormationToggleCheckBox", "FormationToggleLabel",
+    // …and "Always show Health Bars", which the "Bars Visibility:" pulldown replaces (issue
+    // #401). Its row is taken by that pulldown, anchored where the box used to be — directly
+    // under the Keyboard Scroll slider's label, in the retired Enhanced Tooltips row's place
+    // (see EscMenuOptionsPanel.fdf).
+    "HealthBarsCheckBox", "HealthBarsLabel",
     // …and the read-only "Custom Keyboard Shortcuts:" row the "Hotkeys:" pulldown answers,
     // and the "Difficulty:" one under it — a readout of the campaign screen's own dropdown,
     // printing back at the player the one thing about the chapter they chose themselves.
@@ -257,6 +264,8 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
   add: [
     { frame: "ConfineMouseCheckBox", into: "GameplayPanel" }, // after "Disable Mouse Scroll"
     { frame: "ConfineMouseLabel", into: "GameplayPanel" },
+    { frame: "BarsVisibilityLabel", into: "GameplayPanel" },
+    { frame: "EscBarsVisibilityMenu", into: "GameplayPanel" },
     { frame: "HealthBarStyleLabel", into: "GameplayPanel" },
     { frame: "EscHealthBarStyleMenu", into: "GameplayPanel" },
     { frame: "HotkeysLabel", into: "GameplayPanel" },

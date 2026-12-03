@@ -40,6 +40,11 @@ StringList {
     // entries are named the way the Video panel's are (LOW_MODELS, HIGH_PARTICLES): the
     // value, then the row it belongs to, because GlobalStrings has no generic word for
     // either of them.
+    // ...and the row ABOVE it, which replaced the game's "Always show Health Bars" checkbox
+    // (issue #401). Its first two entries are the game's own OFF and HEALTH_BARS; only the
+    // label and the third entry, which the 2003 game never offered, are ours.
+    COLON_BARS_VISIBILITY       "Bars Visibility:",
+    BARS_VISIBILITY_DAMAGED     "Only damaged or missing mana",
     COLON_HEALTHBARS            "Healthbars:",
     DEFAULT_HEALTHBARS          "Default",
     TEAM_COLORED_HEALTHBARS     "Team Colored",

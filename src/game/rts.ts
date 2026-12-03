@@ -73,7 +73,7 @@ import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/grandprix";
 import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
 import type { SoundBoard, SoundCategory } from "../audio/sounds";
-import { WorldOverlays, healthBarsAlways, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
+import { WorldOverlays, healthBarsVisibility, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
 import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
 
@@ -1878,11 +1878,13 @@ export class RtsController {
   }
 
   /**
-   * Is ALT held down? It INVERTS "Always show Health Bars" for as long as it is, which is the
+   * Is ALT held down? It INVERTS "Bars Visibility:" (once the game's "Always show Health Bars"
+   * checkbox, issue #401) for as long as it is, which is the
    * game's own description of the pair — `GlobalStrings.fdf` HEALTH_BARS_INFO: "This option
    * will always show unit and building health bars. While this option is enabled, holding down
    * the ALT key will temporarily hide these health bars." So with the option OFF the same key
-   * shows them, which is the half issue #141 asks for.
+   * shows them, which is the half issue #141 asks for — and under "Only damaged or missing
+   * mana", a softer off, it shows every bar in full.
    *
    * Pushed in per frame by the map viewer, which is where the keyboard is read.
    */
@@ -12264,15 +12266,21 @@ export class RtsController {
       this.overlays.syncBars(specs);
       return;
     }
-    // "Always show Health Bars" (issue #141), with ALT inverting it for as long as it is held
-    // — the game's own HEALTH_BARS_INFO describes exactly that pair (see `altHeld`).
+    // "Bars Visibility:" (issue #401, once the game's "Always show Health Bars" checkbox — issue
+    // #141), with ALT inverting it for as long as it is held — the game's own HEALTH_BARS_INFO
+    // describes exactly that pair (see `altHeld`). "Only damaged or missing mana" is a softer
+    // "off", so ALT shows every bar in full under it as it does there.
     //
-    // When they are NOT all shown, the one under the CURSOR still is: a bar is how you read a
-    // body you are pointing at, and hiding that one leaves the hover slab naming a unit whose
-    // health you cannot see. Same `hovered` the ring and the tooltip use, so the three agree.
-    const showAll = healthBarsAlways() !== this.altHeld;
+    // When they are NOT all shown, the one under the CURSOR still is, and in full: a bar is how
+    // you read a body you are pointing at, and hiding that one leaves the hover slab naming a
+    // unit whose health you cannot see. Same `hovered` the ring and the tooltip use, so the
+    // three agree.
+    const visibility = healthBarsVisibility();
+    const showAll = (visibility === "always") !== this.altHeld;
+    const onlyMissing = !showAll && visibility === "damaged";
     for (const e of this.entries) {
-      if (!showAll && e.simId !== this.hovered) continue;
+      const hovered = e.simId === this.hovered;
+      if (!showAll && !onlyMissing && !hovered) continue;
       // Same source as the model this bar floats over — that is the whole of item 10c-2c-2's
       // atomicity requirement. A bar drawn at the sim's position over a model drawn at the
       // snapshot's would track a unit it is not attached to.
@@ -12298,7 +12306,7 @@ export class RtsController {
       // An INVULNERABLE Neutral Passive building floats no bar at all — a shop, a tavern, a
       // Fountain of Health, a waygate (`Avul` "Invulnerable (Neutral)", SimUnit.baseInvulnerable).
       // A bar is how you read a body you can hurt, and nobody can hurt these; the developer's
-      // rule (2026-09-15), under the cursor as well as under "Always show Health Bars".
+      // rule (2026-09-15), under the cursor as well as under every "Bars Visibility:" setting.
       // The same holds for a PLAYER's building whose TYPE is invulnerable — the Circle of
       // Power (`ncop`/`ncp2`/`ncp3`, `Units\UnitAbilities.slk` abilList = `Avul`), which hero
       // maps hand each player as the spot they pick from (Bleach vs One Piece seats twelve
@@ -12306,6 +12314,14 @@ export class RtsController {
       // type's own `Avul` (what `SimUnit.baseInvulnerable` is seeded from), so a player's
       // building a SCRIPT has made invulnerable keeps its bar.
       if (u.building && ((u.neutralPassive && u.invulnerable) || this.registry.get(e.typeId)?.abilities.includes("Avul"))) continue;
+      // "Only damaged or missing mana": each bar answers for itself — a health bar over a body
+      // that has LOST health, a mana bar over one that has SPENT mana, both when both, and
+      // nothing at all (a hero's badge and spell row with it) when neither. The tiny tolerance
+      // is float noise, not a threshold: regeneration lands on the maximum and is clamped there.
+      const hpMissing = u.hp < u.maxHp - 1e-6;
+      const manaMissing = u.maxMana > 0 && u.mana < u.maxMana - 1e-6;
+      const filtered = onlyMissing && !hovered;
+      if (filtered && !hpMissing && !manaMissing) continue;
       const row = this.allyAbilityRow(u, e.typeId);
       specs.push({
         x: u.x,
@@ -12315,7 +12331,8 @@ export class RtsController {
         z: this.standZ(e, u.x, u.y) + e.moveHeight + (e.ride ? e.ride.off[2] : 0),
         selRadius: e.selRadius,
         hpFrac: u.maxHp > 0 ? Math.max(0, Math.min(1, u.hp / u.maxHp)) : 0,
-        manaFrac: u.maxMana > 0 ? Math.max(0, Math.min(1, u.mana / u.maxMana)) : null,
+        hpShown: !filtered || hpMissing,
+        manaFrac: u.maxMana > 0 && (!filtered || manaMissing) ? Math.max(0, Math.min(1, u.mana / u.maxMana)) : null,
         // Read the LIVE level from the sim unit (u.level) — e.level is the spawn-time
         // level and doesn't track level-ups.
         level: e.isHero && u.level > 0 ? u.level : null,

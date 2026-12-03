@@ -20,8 +20,9 @@
 //   · "Sound Provider:" GOES. It printed the device the engine mixed through, and a browser has
 //     only the one (Web Audio) — a readout with nothing it could ever say differently.
 //
-// …and adds the rows of ours that the glue panel grew with them: the "Healthbars:" pulldown
-// under "Always show Health Bars" and "Show hotkeys on command buttons" under "Hotkeys:". The
+// …and adds the rows of ours that the glue panel grew with them: the "Bars Visibility:" pulldown
+// in place of "Always show Health Bars" (issue #401), the "Healthbars:" one under it, and
+// "Show hotkeys on command buttons" under "Hotkeys:". The
 // frames below carry the SAME NAMES as their glue twins in `OptionsMenu.fdf` — which is the
 // game's own idiom (both of Blizzard's files name this panel's `GameplayPanel`,
 // `MouseScrollSlider` and `HealthBarsCheckBox` alike, over different templates), and is what
@@ -36,12 +37,48 @@
 
 // --- Gameplay panel --------------------------------------------------------------------
 
+// "Bars Visibility:" (issue #401), where the game's "Always show Health Bars" checkbox stood —
+// the manifest retires it and its label. It takes the box's own place off the Keyboard Scroll
+// slider's label (-0.021, the drop the retired Enhanced Tooltips row used to clear the slider),
+// but in the LABEL column, 0.005 right of where a checkbox hangs.
+Frame "TEXT" "BarsVisibilityLabel" INHERITS "EscMenuLabelTextTemplate" {
+    Height 0.0245,
+    Width 0.1,
+    SetPoint TOPLEFT, "KeyScrollLabel", BOTTOMLEFT, 0.0, -0.021,
+    Text "COLON_BARS_VISIBILITY",
+}
+
+Frame "POPUPMENU" "EscBarsVisibilityMenu" {
+    Width 0.1175,
+    Height 0.0245,
+    PopupButtonInset 0.01,
+    SetPoint LEFT, "BarsVisibilityLabel", RIGHT, 0.004, 0.0,
+
+    ControlBackdrop "EscBarsVisibilityPopupMenuBackdrop",
+    Frame "BACKDROP" "EscBarsVisibilityPopupMenuBackdrop" INHERITS "EscMenuButtonBackdropTemplate" {
+    }
+
+    ControlDisabledBackdrop "EscBarsVisibilityPopupMenuDisabledBackdrop",
+    Frame "BACKDROP" "EscBarsVisibilityPopupMenuDisabledBackdrop" INHERITS "EscMenuButtonDisabledBackdropTemplate" {
+    }
+
+    PopupTitleFrame "EscBarsVisibilityPopupMenuTitle",
+    Frame "GLUETEXTBUTTON" "EscBarsVisibilityPopupMenuTitle" INHERITS WITHCHILDREN "EscMenuPopupMenuTitleTemplate" {
+    }
+
+    PopupArrowFrame "EscBarsVisibilityPopupMenuArrow",
+    Frame "BUTTON" "EscBarsVisibilityPopupMenuArrow" INHERITS WITHCHILDREN "EscMenuPopupMenuArrowTemplate" {
+    }
+
+    PopupMenuFrame "EscBarsVisibilityPopupMenuMenu",
+    Frame "MENU" "EscBarsVisibilityPopupMenuMenu" INHERITS WITHCHILDREN "EscMenuPopupMenuMenuTemplate" {
+    }
+}
+
 Frame "TEXT" "HealthBarStyleLabel" INHERITS "EscMenuLabelTextTemplate" {
     Height 0.0245,
     Width 0.1,
-    // +0.005 back into the label column: the checkbox above hangs 0.005 left of it, exactly as
-    // the file's own `CustomKeysLabel` re-indents under the same box.
-    SetPoint TOPLEFT, "HealthBarsCheckBox", BOTTOMLEFT, 0.005, -0.004,
+    SetPoint TOPLEFT, "BarsVisibilityLabel", BOTTOMLEFT, 0.0, -0.004,
     Text "COLON_HEALTHBARS",
 }
 
