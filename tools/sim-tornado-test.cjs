@@ -25,6 +25,10 @@ const DEFS = {
   Atdg: { code: "Atdg", targetFlags: ["structure", "enemy"], levelData: [{ area: 650, duration: 0, heroDuration: 0, data: [14, 125, 100, 0, 0], buffs: ["Btdg"] }] },
   Atsp: { code: "Atsp", targetFlags: ["ground", "enemy"], levelData: [{ area: 275, duration: 12, heroDuration: 6, data: [22, 3], buffs: ["Btsp", "Btsa"] }] },
   Aasl: { code: "Aasl", targetFlags: ["air", "ground", "enemy", "vuln", "invu"], levelData: [{ area: 600, duration: 0, heroDuration: 0, data: [-0.6, 0], buffs: ["Basl"] }] },
+  // `[ANto]` Dur1 40 — a CHANNEL of 40 s (Animnames = spell,channel)…
+  ANto: { code: "ANto", targetFlags: [], levelData: [{ area: 0, duration: 40, heroDuration: 40, castTime: 0, data: [], buffs: ["BNto"], summon: "ntor" }] },
+  // …and a map's copy with Dur1 0, which is no channel at all (channelDuration answers 0).
+  A0to: { code: "ANto", targetFlags: [], levelData: [{ area: 0, duration: 0, heroDuration: 0, castTime: 0, data: [], buffs: ["BNto"], summon: "ntor" }] },
 };
 const CARRIER = { path: "Abilities\\Spells\\Other\\Tornado\\TornadoElementalSmall.mdx", attach: [], carry: ["sprite", "first"] };
 
@@ -141,6 +145,71 @@ console.log("\nSlow Aura: the row writes the reduction negative, it lands as a 6
   check("…a flyer too (targs air)", slow(bat)?.value === 0.6);
   check("…never the Tornado's own side", !slow(ally));
   void tor;
+}
+
+console.log("\nthe Tornado stands only while its caster CHANNELS it (\"the spell must be maintained\")");
+{
+  // A Sea Witch mid-channel, as tickCast leaves her: ordered to cast, the effect fired, 30 s left.
+  const setup = (abilityId = "ANto") => {
+    const w = world();
+    const naga = addUnit(w, 10, 0, 600, 600, { isHero: true });
+    naga.abilities = [{ id: abilityId, code: "ANto", level: 1 }];
+    naga.order = "cast";
+    naga.pendingCast = { code: "ANto", abilityId, rank: 1, x: 1000, y: 1000, targetId: 0, started: true, committed: true, fired: true, ended: false, channelLeft: 30, backLeft: 0, castLeft: 0, range: 700, auto: false };
+    const tor = tornadoOf(w, 1000, 1000);
+    tor.isSummon = true;
+    tor.summonedBy = naga.id;
+    tor.summonLeft = 40;
+    return { w, naga, tor };
+  };
+  const gone = (w, t) => !w.units.has(t.id) || t.hp <= 0;
+  {
+    const { w, tor } = setup();
+    tick(w, tor, 5);
+    check("while she channels, it stands", !gone(w, tor));
+  }
+  {
+    const { w, naga, tor } = setup();
+    naga.order = "move"; // a new order walks her out of the channel without passing clearCast
+    tick(w, tor, 1 / 60);
+    check("she walks away → it goes at once", gone(w, tor));
+    check("…by DYING (its Death clip), not by a silent removal", w.deaths.includes(tor.id), JSON.stringify(w.deaths));
+  }
+  {
+    const { w, naga, tor } = setup();
+    naga.stunned = true;
+    tick(w, tor, 1 / 60);
+    check("she is stunned → it goes", gone(w, tor));
+  }
+  {
+    const { w, naga, tor } = setup();
+    naga.silenced = true; // Silence, or a Hex (u.silenced = silence || hexed)
+    tick(w, tor, 1 / 60);
+    check("she is silenced or hexed → it goes", gone(w, tor));
+    check("…and her channel is broken with it", naga.pendingCast === null && naga.order === "idle", `${naga.order}`);
+  }
+  {
+    const { w, naga, tor } = setup();
+    naga.hp = 0;
+    tick(w, tor, 1 / 60);
+    check("she dies → it goes", gone(w, tor));
+  }
+  {
+    const { w, naga, tor } = setup("A0to");
+    naga.order = "move";
+    naga.pendingCast.ended = true;
+    naga.pendingCast.channelLeft = 0;
+    tick(w, tor, 1);
+    check("a map's Tornado that is NO channel (Dur1 0) keeps its own clock", !gone(w, tor));
+  }
+  {
+    const { w, naga, tor } = setup();
+    naga.abilities = [];
+    naga.order = "move";
+    naga.pendingCast = null;
+    tick(w, tor, 1);
+    check("a tornado its summoner made some other way (no Tornado row) is left alone", !gone(w, tor));
+  }
 }
 
 console.log(`\n${failures ? `${failures} FAILED` : "all passed"}`);

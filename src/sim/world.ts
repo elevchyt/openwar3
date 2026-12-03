@@ -10007,6 +10007,11 @@ export class SimWorld {
   private tickTornado(u: SimUnit, dt: number): void {
     if (u.spinCooldown > 0) u.spinCooldown -= dt;
     if (u.hp <= 0 || !u.abilities.length) return;
+    // A summoned Tornado stands only while its caster channels it (tornadoLetGo).
+    if (u.isSummon && u.summonedBy && this.findAbility(u, "Atsp") && this.tornadoLetGo(u)) {
+      this.expireSummon(u);
+      return;
+    }
     const burn = this.findAbility(u, "Atdg");
     const burnDef = burn && this.abilityDefOf(burn);
     const burnLvl = burnDef?.levelData[Math.min(burn!.level, burnDef.levelData.length) - 1];
@@ -18342,7 +18347,54 @@ export class SimWorld {
     const def = this.abilities?.get(pc.abilityId);
     const typeId = def?.levelData[Math.min(pc.rank, def.levelData.length) - 1]?.summon;
     if (!typeId) return;
-    for (const t of [...this.units.values()]) if (t.summonedBy === u.id && t.isSummon && t.typeId === typeId && t.hp > 0) this.unsummon(t);
+    for (const t of [...this.units.values()]) if (t.summonedBy === u.id && t.isSummon && t.typeId === typeId && t.hp > 0) this.expireSummon(t);
+  }
+
+  /**
+   * Has the channel that holds this Tornado been let go? Asked by the Tornado itself every tick
+   * (tickTornado), because most of the ways a channel ends never pass through clearCast: a new
+   * ORDER — a move, a Stop, another spell — simply re-tasks the caster and tickCast stops
+   * running, which is WC3's own animation cancel (see tickCast's phase 3). endTornado caught the
+   * stun and the pause and nothing else, so a Sea Witch could walk away from her Tornado and it
+   * stayed up for its whole 40 seconds. The same poll Mana Flare's mark makes (tickFlareMark).
+   *
+   * A silenced or hexed caster lets go as well: a disable breaks a channel ("the spell must be
+   * maintained", classic.battle.net's Sea Witch page). And a map's Tornado that is NO channel
+   * (`Dur1` 0 — channelDuration answers 0) leaves its tornado to its own clock.
+   */
+  private tornadoLetGo(t: SimUnit): boolean {
+    const c = this.units.get(t.summonedBy);
+    if (!c) return false; // long gone — and its death already settled this (below)
+    if (c.hp > 0 && this.channelling(c, "ANto") && !c.silenced) return false;
+    const pc = c.pendingCast;
+    let def: AbilityDef | undefined;
+    let rank = 1;
+    if (pc?.code === "ANto") {
+      // …a channel still running (a silenced caster) is broken properly, ENDCAST and all.
+      if (c.order === "cast" && pc.fired && !pc.ended && pc.channelLeft > 0) {
+        this.clearCast(c);
+        c.order = "idle";
+      }
+      def = this.abilities?.get(pc.abilityId);
+      rank = pc.rank;
+    } else {
+      // Another spell has replaced the Tornado's cast since: the caster's own row decides. A
+      // caster with NO Tornado row made this one some other way (a map's summon), and it is
+      // left to its clock.
+      const ab = c.abilities.find((a) => a.code === "ANto" && a.level > 0);
+      def = ab && this.abilityDefOf(ab);
+      rank = ab?.level ?? 1;
+    }
+    return !!def && this.channelDuration(def, rank) > 0;
+  }
+
+  /** A summon whose time is up, or whose channel broke: it LEAVES through its unsummon effect if
+   *  its data names one, and otherwise DIES — the Death clip, no corpse (see the summon clock in
+   *  the unit tick). A broken Tornado goes the second way: `[BNto]` names no Effectart, and
+   *  TornadoElemental.mdx authors a Death clip for it. */
+  private expireSummon(u: SimUnit): void {
+    if (u.unsummonArt) this.unsummon(u);
+    else this.kill(u);
   }
 
   /**
@@ -23695,8 +23747,7 @@ export class SimWorld {
           // (a Feral Spirit wolf is replaced by feralspiritdone, it is not slain); one that
           // declares none has no other way to go than to die, which is what a Water
           // Elemental does — BHwe carries no Effectart and the elemental splashes.
-          if (u.unsummonArt) this.unsummon(u);
-          else this.kill(u);
+          this.expireSummon(u);
           continue;
         }
       }
