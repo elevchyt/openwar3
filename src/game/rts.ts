@@ -9,6 +9,7 @@ import { footprintRadius, type PlacedFootprint, type Footprint } from "../sim/de
 import { GOLD_MINE_ID } from "../world/mapUnits";
 import { PlacedIndex, type PlacedRef } from "./placement";
 import { Authority } from "./authority";
+import { ApmMeter } from "./apm";
 import { simHooks, authorityHooks, visionHooks, rosterHooks, mineForScript, MINE_ID_BASE } from "./jassHooks";
 import type { EngineHooks } from "../jass/runtime";
 import { armorSoundFrom } from "../data/unitFieldCodes";
@@ -10502,6 +10503,20 @@ export class RtsController {
     return this.matchLink ? this.matchLink.pingMs() : undefined;
   }
 
+  /** The LOCAL player's actions per minute, for the metrics strip's `/apm` readout. Counted by
+   *  the same rule as the observer HUD's column (game/apm.ts: every command the authority
+   *  accepts). The authority's own meter answers everywhere it steps the match; a LAN CLIENT's
+   *  sim never steps (`sim.elapsed` stays put), so there the commands this machine sent are
+   *  counted on a meter of their own against the host's clock (`matchSeconds`). */
+  localApm(): number {
+    return this.frozenClient
+      ? this.clientApm.apm(this.localPlayer, this.matchSeconds())
+      : this.authority.actions.apm(this.localPlayer, this.sim.elapsed);
+  }
+
+  /** A LAN client's own actions, for `localApm` — the wire's, never saved (a save is single-player). */
+  private readonly clientApm = new ApmMeter();
+
   /** The one-time notice that the drift comparison has ended (item F5) has been printed. */
   private saidComparisonStopped = false;
   private hbAccum = 0;
@@ -10785,6 +10800,7 @@ export class RtsController {
     // `execute` above already reached the real sim. Gated on the local player because triggers
     // and the renderer emit commands too, and only a human's own input crosses the wire.
     if (applied && this.matchLink && !this.matchLinkIsHost && player === this.localPlayer) {
+      if (this.frozenClient) this.clientApm.note(player, this.matchSeconds());
       if (!this.awaitingAck) this.ackWaitSince = performance.now();
       this.commandsSent++;
       this.sentTotal++;

@@ -35,7 +35,7 @@ export function registerGameSaveClasses(): void {
     // the interface pass's held selection info (`holdSelectionInfo`) — a cache of one frame
     "infoHeld", "infoMemo",
     // a LAN game's wire (a saved game is single-player)
-    "matchLink", "snapshot", "matchLinkIsHost", "lastApplied", "pendingWireDeaths", "wireDeaths", "snapshotMorphs",
+    "matchLink", "clientApm", "snapshot", "matchLinkIsHost", "lastApplied", "pendingWireDeaths", "wireDeaths", "snapshotMorphs",
     "poses", "poseLive", "poseGliding", "snapshotSpawns", "snapshotItemSpawns", "snapshotItemRemovals",
     "snapshotProjSpawns", "snapshotProjImpacts", "projAim", "fxEffects", "fxSplats", "fxLightnings", "fxLightningStops",
     "fxCastStarts", "fxCastFires", "fxCombatTexts", "wireFx", "saidComparisonStopped", "hbAccum", "commandsSent",

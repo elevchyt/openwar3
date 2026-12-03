@@ -154,7 +154,7 @@ import { playerLabels } from "../ui/playerSlots";
 import { ModelViewerScene } from "./modelViewer";
 import { animPropsFor, buildAnimSet } from "./unitAnims";
 import { OBSERVER_NAME, OBSERVER_PLAYER, type Controller, type MeleeConfig, type SlotConfig } from "../ui/lobby";
-import { MetricsOverlay } from "../ui/metrics";
+import { MetricsOverlay, metricCommand } from "../ui/metrics";
 import { cursorImageValue, cursorPx, cursorValue } from "../ui/cursor";
 import { perfLog } from "../dev/perfLog";
 /** package.json's version, as the main menu prints it (vite.config.ts). */
@@ -13076,6 +13076,13 @@ export class MapViewerScene {
     // shut): the match is the file's, and a line typed now was never said in it. This catches
     // the one door that does not go through the entry line — a spoken "say …" (voiceActions).
     if (this.replayPlayback) return;
+    // `/fps`, `/ping`, `/apm`: the original's own readout switches (ui/metrics.ts). Not cheats —
+    // they work in every match, online included — and, like a cheat, never sent as chat.
+    const metric = metricCommand(text);
+    if (metric) {
+      this.metrics.toggle(metric);
+      return;
+    }
     if (this.typedCheat(text)) return;
     target = this.chatTargetFor(target);
     const link = this.rts?.matchLinkHandle ?? null;
@@ -18454,7 +18461,7 @@ export class MapViewerScene {
       const wdt = this.paused ? 0 : dt * this.speedRate;
       this.updateCamera(dt);
       this.rts?.reprojectBars(); // the bars follow THIS camera, not the one the step saw
-      this.metrics.frame(dt, this.rts?.unitCount() ?? 0, this.rts?.pingMs());
+      this.metrics.frame(dt, this.rts?.unitCount() ?? 0, this.rts?.pingMs(), () => this.rts?.localApm() ?? 0);
       // One `selectedInfo` for the whole interface pass: the HUD, its command card and the
       // portrait each asked for it again about the same world (issue #391).
       this.rts?.holdSelectionInfo(true);
