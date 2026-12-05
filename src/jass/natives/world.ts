@@ -258,6 +258,13 @@ export function registerWorldNatives(rt: Runtime): void {
     const newOwner = c.rt.data<JassPlayer>(a[1])?.index ?? asInt(a[1]);
     const changeColor = a[2]?.k === "bool" && a[2].b;
     const prev = u.player;
+    // The unit is given a STOP inside the call, BEFORE its owner changes — so a channel it was
+    // holding ends rather than carrying on for the new owner (Hive "Game & Editor — Facts
+    // Megathread" fact 44, measured on Reforged 3.0.x). Through the trigger order path, so the
+    // order event is the old owner's. Only on an actual change: a script re-applying the owner
+    // it already has (to refresh a colour) is not handing the unit to anybody. That guard is
+    // ours; the fact does not say.
+    if (prev !== newOwner && u.simId >= 0) c.rt.hooks?.issueUnitOrder?.(u.simId, orderStringToId("stop"), "stop", "immediate", 0, 0, 0);
     u.player = newOwner;
     if (u.simId >= 0) c.rt.hooks?.setUnitOwner?.(u.simId, newOwner, changeColor);
     // EVENT_PLAYER_UNIT_CHANGE_OWNER = ConvertPlayerUnitEvent(270). Fire it for the

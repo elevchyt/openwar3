@@ -847,5 +847,33 @@ endfunction
   check('…and so does every read after that', call('TypeNow'), 0);
 }
 
+{
+  console.log('--- SetUnitOwner stops the unit before the owner changes (#422) ---');
+  // Hive "Game & Editor — Facts Megathread" fact 44, measured on Reforged 3.0.x.
+  const seen = [];
+  const hooks = {
+    createUnit: () => 5,
+    issueUnitOrder: (id, orderId, order) => (seen.push(`${order}@${id}`), true),
+    setUnitOwner: (id, p) => seen.push(`owner${p}@${id}`),
+  };
+  const { call } = boot(`
+globals
+    unit u = null
+endglobals
+function Convert takes nothing returns nothing
+    set u = CreateUnit(Player(0), 'hfoo', 0., 0., 0.)
+    call SetUnitOwner(u, Player(1), true)
+endfunction
+function Same takes nothing returns nothing
+    call SetUnitOwner(u, Player(1), true)
+endfunction
+`, { hooks });
+  call('Convert');
+  check('a stop, then the new owner', seen.join(' '), 'stop@5 owner1@5');
+  seen.length = 0;
+  call('Same');
+  check('re-applying the same owner stops nothing', seen.join(' '), 'owner1@5');
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');
 process.exit(failures ? 1 : 0);
