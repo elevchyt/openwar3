@@ -16,6 +16,43 @@ const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.s
 const player = (ctx: NativeCtx, v: JassValue): JassPlayer | undefined => ctx.rt.data<JassPlayer>(v);
 /** common.j `PLAYER_STATE_ALLIED_VICTORY = ConvertPlayerState(8)` — see JassPlayer.alliedVictory. */
 const PLAYER_STATE_ALLIED_VICTORY = 8;
+/** common.j's other seat states (see JassPlayer.gameResult): GAME_RESULT 0, PLACED 9,
+ *  OBSERVER_ON_DEATH 10, OBSERVER 11, UNFOLLOWABLE 12. */
+const PLAYER_STATE_GAME_RESULT = 0;
+const PLAYER_STATE_PLACED = 9;
+const PLAYER_STATE_OBSERVER_ON_DEATH = 10;
+const PLAYER_STATE_OBSERVER = 11;
+const PLAYER_STATE_UNFOLLOWABLE = 12;
+/** common.j `PLAYER_GAME_RESULT_NEUTRAL = ConvertPlayerGameResult(3)`. */
+const PLAYER_GAME_RESULT_NEUTRAL = 3;
+/** common.j `MAP_OBSERVERS_ON_DEATH = ConvertMapFlag(32)` — a flag's index IS its bit. */
+const MAP_OBSERVERS_ON_DEATH = 32;
+
+/** The seat states this runtime keeps itself, or undefined for one the engine's hooks own. */
+function seatState(rt: Runtime, p: JassPlayer, state: number): number | undefined {
+  switch (state) {
+    case PLAYER_STATE_ALLIED_VICTORY: return p.alliedVictory;
+    case PLAYER_STATE_GAME_RESULT: return p.gameResult ?? PLAYER_GAME_RESULT_NEUTRAL;
+    case PLAYER_STATE_PLACED: return p.placed ?? 0;
+    case PLAYER_STATE_OBSERVER_ON_DEATH: return p.observerOnDeath ?? (rt.mapFlags & MAP_OBSERVERS_ON_DEATH ? 1 : 0);
+    case PLAYER_STATE_OBSERVER: return p.observer ?? (rt.watchers.has(p.index) ? 1 : 0);
+    case PLAYER_STATE_UNFOLLOWABLE: return p.unfollowable ?? 0;
+    default: return undefined;
+  }
+}
+
+/** …and its write. False for a state the engine's hooks own. */
+function setSeatState(p: JassPlayer, state: number, value: number): boolean {
+  switch (state) {
+    case PLAYER_STATE_ALLIED_VICTORY: p.alliedVictory = value ? 1 : 0; return true;
+    case PLAYER_STATE_GAME_RESULT: p.gameResult = value; return true;
+    case PLAYER_STATE_PLACED: p.placed = value; return true;
+    case PLAYER_STATE_OBSERVER_ON_DEATH: p.observerOnDeath = value ? 1 : 0; return true;
+    case PLAYER_STATE_OBSERVER: p.observer = value ? 1 : 0; return true;
+    case PLAYER_STATE_UNFOLLOWABLE: p.unfollowable = value ? 1 : 0; return true;
+    default: return false;
+  }
+}
 
 export function registerConfigNatives(rt: Runtime): void {
   // --- map identity + counts ---
@@ -175,7 +212,8 @@ export function registerConfigNatives(rt: Runtime): void {
   // natives/text.ts.)
   def(rt, "IsPlayerObserver", (c, a) => {
     const p = player(c, a[0]);
-    return jBool(!!p && c.rt.watchers.has(p.index));
+    // …or a player the script made one (PLAYER_STATE_OBSERVER, JassPlayer.observer).
+    return jBool(!!p && (p.observer !== undefined ? p.observer === 1 : c.rt.watchers.has(p.index)));
   });
   def(rt, "GetPlayerTeam", (c, a) => jInt(player(c, a[0])?.team ?? 0));
   def(rt, "GetPlayerColor", (c, a) => c.rt.enumHandle("PlayerColor", player(c, a[0])?.color ?? 0));
@@ -193,15 +231,16 @@ export function registerConfigNatives(rt: Runtime): void {
     const p = player(c, a[0]);
     if (!p) return JNULL;
     // ALLIED_VICTORY (8) is a fact about the SCRIPT's teams, not a sim resource: kept on the
-    // player record (JassPlayer.alliedVictory), which is what the victory check reads back.
-    if (c.rt.enumIndex(a[1]) === PLAYER_STATE_ALLIED_VICTORY) p.alliedVictory = asInt(a[2]) ? 1 : 0;
-    else c.rt.hooks?.setPlayerState?.(p.index, c.rt.enumIndex(a[1]), asInt(a[2]));
+    // player record (JassPlayer.alliedVictory), which is what the victory check reads back — and
+    // so are the other SEAT states (game result, placing, observer, unfollowable; seatState).
+    if (!setSeatState(p, c.rt.enumIndex(a[1]), asInt(a[2]))) c.rt.hooks?.setPlayerState?.(p.index, c.rt.enumIndex(a[1]), asInt(a[2]));
     return JNULL;
   });
   def(rt, "GetPlayerState", (c, a) => {
     const p = player(c, a[0]);
     if (!p) return jInt(0);
-    if (c.rt.enumIndex(a[1]) === PLAYER_STATE_ALLIED_VICTORY) return jInt(p.alliedVictory);
+    const seat = seatState(c.rt, p, c.rt.enumIndex(a[1]));
+    if (seat !== undefined) return jInt(seat);
     return jInt(c.rt.hooks?.getPlayerState?.(p.index, c.rt.enumIndex(a[1])) ?? 0);
   });
   // SetPlayerAlliance + GetPlayerAlliance + CripplePlayer live in natives/vision.ts (7.22).

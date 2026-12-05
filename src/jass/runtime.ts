@@ -504,6 +504,27 @@ export interface JassPlayer {
    * to everyone with a teammate (`applyLobby`) — the alliance panel's ticked Allied Victory box.
    */
   alliedVictory: number;
+  /**
+   * The player states that are facts about the player's SEAT rather than anything the sim
+   * keeps (natives/config.ts `SetPlayerState`/`GetPlayerState`; common.j numbers in brackets):
+   *
+   *   gameResult       GAME_RESULT (0) — a `playergameresult` index (VICTORY 0, DEFEAT 1, TIE 2,
+   *                    NEUTRAL 3). Written by `RemovePlayer` as well as by the state itself; until
+   *                    either, NEUTRAL — OURS: no file says what an undecided player reads.
+   *   placed           PLACED (9) — the player's placing, script-written and read back.
+   *   observerOnDeath  OBSERVER_ON_DEATH (10) — unset reads the lobby's `MAP_OBSERVERS_ON_DEATH`.
+   *   observer         OBSERVER (11) — a script-made observer; `IsPlayerObserver` honours it
+   *                    beside the lobby's watchers. To the SCRIPT only: it grants no vision.
+   *   unfollowable     UNFOLLOWABLE (12) — the editor's "Unfollowable" player flag
+   *                    (`SetPlayerFlagBJ`), script-written and read back.
+   *
+   * Optional, so a record written before they existed (a save, a test) reads as unset.
+   */
+  gameResult?: number;
+  placed?: number;
+  observerOnDeath?: number;
+  observer?: number;
+  unfollowable?: number;
 }
 
 /** One playing slot as the host's lobby resolved it — the handoff into the script

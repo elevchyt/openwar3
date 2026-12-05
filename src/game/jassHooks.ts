@@ -480,6 +480,10 @@ export function authorityHooks(authority: {
   givesBounty(player: number): boolean;
   setNoCreepSleep(player: number, on: boolean): void;
   creepSleepDisabled(player: number): boolean;
+  upkeepRate(player: number, res: "gold" | "lumber"): number;
+  setUpkeepRate(player: number, res: "gold" | "lumber", percent: number): void;
+  gatheredOf(player: number): Readonly<{ gold: number; lumber: number }>;
+  setGathered(player: number, res: "gold" | "lumber", value: number): void;
   currentOrderId(unitId: number): number;
   createScriptUnit(player: number, typeId: string, x: number, y: number, facingDeg: number): number;
   restoreScriptUnit(stored: StoredUnitState, player: number, x: number, y: number, facingDeg: number): number;
@@ -565,6 +569,12 @@ export function authorityHooks(authority: {
       // NO_CREEP_SLEEP (25): EnableCreepSleepBJ's whole body, on Player(PLAYER_NEUTRAL_AGGRESSIVE).
       // It used to fall through here, so "Disable creep sleep" left every camp dozing at night.
       else if (state === 25) authority.setNoCreepSleep(p, value !== 0);
+      // GOLD/LUMBER_UPKEEP_RATE (13/14): the percent upkeep keeps back; a write holds (SimWorld.upkeepRate).
+      else if (state === 13) authority.setUpkeepRate(p, "gold", value);
+      else if (state === 14) authority.setUpkeepRate(p, "lumber", value);
+      // GOLD/LUMBER_GATHERED (15/16): the running totals, which AdjustPlayerStateBJ read-modify-writes.
+      else if (state === 15) authority.setGathered(p, "gold", value);
+      else if (state === 16) authority.setGathered(p, "lumber", value);
     },
     getPlayerState: (p, state) => {
       if (state === 1) return Math.floor(authority.stashFor(p).gold);
@@ -575,6 +585,10 @@ export function authorityHooks(authority: {
       if (state === 6) return authority.foodCapCeilingOf(p); // FOOD_CAP_CEILING
       if (state === 7) return authority.givesBounty(p) ? 1 : 0; // GIVES_BOUNTY
       if (state === 25) return authority.creepSleepDisabled(p) ? 1 : 0; // NO_CREEP_SLEEP
+      if (state === 13) return authority.upkeepRate(p, "gold"); // GOLD_UPKEEP_RATE
+      if (state === 14) return authority.upkeepRate(p, "lumber"); // LUMBER_UPKEEP_RATE
+      if (state === 15) return Math.floor(authority.gatheredOf(p).gold); // GOLD_GATHERED
+      if (state === 16) return Math.floor(authority.gatheredOf(p).lumber); // LUMBER_GATHERED
       return 0;
     },
   };

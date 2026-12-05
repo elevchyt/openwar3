@@ -658,6 +658,14 @@ export const MISC_ENGINE = {
    *  Upkeep) — at the same two rates ("you'll only get to keep seven of it … down to four
    *  gold per trip", RomRom's Reign of Chaos strategy guide, GameFAQs). */
   UpkeepUsage_V0: [40, 70],
+  /**
+   * `UpkeepLumberTax` (`upkw`, section "Misc", unrealList — Units\MiscMetaData.slk, beside `upkg`)
+   * — the share of HARVESTED lumber each band takes. Zero at every band in the stock game, which
+   * is why it is stated nowhere: "Upkeep is a tax on your Gold mining" and on nothing else
+   * (classic.battle.net/war3/basics/upkeep.shtml). A map may set it in war3mapMisc.txt, and
+   * `PLAYER_STATE_LUMBER_UPKEEP_RATE` reads it.
+   */
+  UpkeepLumberTax: [0, 0],
 } as const;
 
 /** One upkeep band as a player meets it: the food it covers and the share of mined gold kept. */
@@ -666,6 +674,9 @@ export interface UpkeepBand {
   to: number;
   /** Percent of mined gold that reaches the bank. */
   income: number;
+  /** Percent of harvested lumber that reaches the bank — 100 at every band unless the map's
+   *  `UpkeepLumberTax` says otherwise. */
+  lumberIncome: number;
 }
 
 /**
@@ -678,11 +689,19 @@ export function upkeepBands(): UpkeepBand[] {
   const usage = (mapValue("UpkeepUsage", MISC_ENGINE.UpkeepUsage) as readonly number[] | undefined)
     ?? (isRoc() ? MISC_ENGINE.UpkeepUsage_V0 : MISC_ENGINE.UpkeepUsage);
   const tax = (mapValue("UpkeepGoldTax", MISC_ENGINE.UpkeepGoldTax) as readonly number[] | undefined) ?? MISC_ENGINE.UpkeepGoldTax;
+  const lumberTax =
+    (mapValue("UpkeepLumberTax", MISC_ENGINE.UpkeepLumberTax) as readonly number[] | undefined) ?? MISC_ENGINE.UpkeepLumberTax;
   const ceiling = (mapValue("FoodCeiling", MISC_ENGINE.FoodCeiling) as number | undefined) ?? engineFoodCeiling();
-  const bands: UpkeepBand[] = [{ from: 0, to: usage[0] ?? ceiling, income: 100 }];
+  const bands: UpkeepBand[] = [{ from: 0, to: usage[0] ?? ceiling, income: 100, lumberIncome: 100 }];
   for (let i = 0; i < usage.length; i++) {
     const rate = tax.length ? tax[Math.min(i, tax.length - 1)] : 0;
-    bands.push({ from: usage[i] + 1, to: usage[i + 1] ?? ceiling, income: Math.round((1 - rate) * 100) });
+    const lrate = lumberTax.length ? lumberTax[Math.min(i, lumberTax.length - 1)] : 0;
+    bands.push({
+      from: usage[i] + 1,
+      to: usage[i + 1] ?? ceiling,
+      income: Math.round((1 - rate) * 100),
+      lumberIncome: Math.round((1 - lrate) * 100),
+    });
   }
   return bands;
 }

@@ -22,7 +22,7 @@
 // no-op here rather than an unimplemented native: same behaviour, no log noise, and it
 // documents what we deliberately don't model.
 
-import type { NativeCtx, Runtime } from "../runtime";
+import type { JassPlayer, NativeCtx, Runtime } from "../runtime";
 import { asInt, asNum, asStr, jBool, jInt, jReal, JNULL, truthy, type JassValue } from "../values";
 import { intToRawcode } from "../lexer";
 import { versionIndex } from "../../data/edition";
@@ -174,7 +174,13 @@ export function registerMeleeNatives(rt: Runtime): void {
   // A defeated/victorious player is "removed" — we keep them in the world (their units stay,
   // as MeleeDoDefeat's own RemovePlayerPreserveUnitsBJ name promises), but the FACT that their
   // game just ended is load-bearing: it is what closes the match's wire (Phase G item 1).
-  def(rt, "RemovePlayer", (c, a) => (c.rt.hooks?.playerGameOver?.(playerIndex(c, a[0]), c.rt.enumIndex(a[1])), JNULL));
+  // The result is also what `GetPlayerState(p, PLAYER_STATE_GAME_RESULT)` reads back afterwards.
+  def(rt, "RemovePlayer", (c, a) => {
+    const rec = c.rt.data<JassPlayer>(a[0]);
+    if (rec) rec.gameResult = c.rt.enumIndex(a[1]);
+    c.rt.hooks?.playerGameOver?.(playerIndex(c, a[0]), c.rt.enumIndex(a[1]));
+    return JNULL;
+  });
 
   // --- gold mines (MeleeFindNearestMine → MeleeStartingUnits*) ---
   // In WC3 a gold mine IS a unit ('ngol', Neutral Passive), and that's how the melee

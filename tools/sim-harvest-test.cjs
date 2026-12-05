@@ -118,6 +118,19 @@ for (const angle of [0, 30, 45, 135, 200, 315]) {
   check(`hall ${angle}° — every worker carried its own share`, idle.length === 0, idle.length ? `stood still: ${idle.join(",")}` : `min ${Math.min(...walked.values()).toFixed(0)} of ${share.toFixed(0)} units`);
 }
 
+console.log("\nPLAYER_STATE_GOLD_GATHERED counts what the deposits bank, after upkeep");
+{
+  let w = null;
+  const plain = harvestRun(45, 5, 60, 1, (world) => (w = world));
+  check("Total gold gathered = the gold banked", w.gatheredOf(0).gold === plain.gold && plain.gold > 0, `${w.gatheredOf(0).gold} vs ${plain.gold}`);
+  // A script-written 30 % gold upkeep rate (SetPlayerState 13) taxes every ten-gold load to 7.
+  const taxed = harvestRun(45, 5, 60, 1, (world, _m, t) => {
+    w = world;
+    if (t === 0) world.setUpkeepRate(0, "gold", 30);
+  });
+  check("a written 30 % upkeep rate banks 7 a load", taxed.gold > 0 && taxed.gold % 7 === 0 && taxed.gold === w.gatheredOf(0).gold, `${taxed.gold} gold`);
+}
+
 console.log("\nthe mine is the bottleneck, not the pathing (Agld Mining Capacity = 1)");
 {
   // Twelve workers on one mine: the queue at the rim is WC3-correct, but it must be a
@@ -567,7 +580,7 @@ console.log("\nupkeep taxes MINED gold by the food a player uses (classic.battle
 {
   const { upkeepBands, setMapMiscOverlay } = require(join(REPO, ".sim-build", "src", "data", "gameplayConstants.js"));
   check("the bands are 0-50 / 51-80 / 81-100 at 100 / 70 / 40 %",
-    JSON.stringify(upkeepBands()) === JSON.stringify([{ from: 0, to: 50, income: 100 }, { from: 51, to: 80, income: 70 }, { from: 81, to: 100, income: 40 }]),
+    JSON.stringify(upkeepBands()) === JSON.stringify([{ from: 0, to: 50, income: 100, lumberIncome: 100 }, { from: 51, to: 80, income: 70, lumberIncome: 100 }, { from: 81, to: 100, income: 40, lumberIncome: 100 }]),
     JSON.stringify(upkeepBands()));
   const at = (food) => harvestRun(45, 5, 60, 1, (w, _m, t) => { if (t === 0) w.foodUsedOf = () => food; });
   const none = at(50), low = at(51), high = at(81);

@@ -5017,13 +5017,64 @@ export class SimWorld {
    * UPKEEP: the share of MINED gold that reaches this player's bank — "a tax on your Gold mining
    * that is automatically deducted from all Gold you gather" (classic.battle.net/war3/basics/
    * upkeep.shtml), by the band its food used is in (gameplayConstants `upkeepBands`: 100 %,
-   * 70 %, 40 %, or the map's own). Gold only, and only gold that is DUG: a bounty, a pawned item
-   * or a Transmute is not taxed. Neutral owners pay none.
+   * 70 %, 40 %, or the map's own). Only what is DUG: a bounty, a pawned item or a Transmute is
+   * not taxed. Neutral owners pay none. LUMBER has a band rate too (`UpkeepLumberTax`), zero
+   * in the stock game and so taxing nothing unless the map states one.
    */
-  private upkeepShare(player: number): number {
-    if (player < 0 || !this.foodUsedOf) return 1;
+  private upkeepShare(player: number, res: "gold" | "lumber" = "gold"): number {
+    if (player < 0) return 1;
+    return 1 - this.upkeepRate(player, res) / 100;
+  }
+
+  /**
+   * `PLAYER_STATE_GOLD_UPKEEP_RATE` / `_LUMBER_UPKEEP_RATE` ("Gold upkeep rate", WorldEditStrings
+   * WESTRING_PSTATE_UPKEEPGOLD): the PERCENT of the take that upkeep keeps back right now — 0, 30
+   * or 60 for gold in the stock bands. Read off the band the player's food used is in, unless
+   * the script has written the state, which then holds for that player (`upkeepRateSet`). That
+   * a write STICKS is our reading: no file says whether the engine re-derives it when the food
+   * count moves, and a map that writes 0 plainly means "this player pays no upkeep".
+   */
+  upkeepRate(player: number, res: "gold" | "lumber"): number {
+    const set = this.upkeepRateSet.get(`${player}:${res}`);
+    if (set !== undefined) return set;
+    if (player < 0 || !this.foodUsedOf) return 0;
     const bands = upkeepBands();
-    return bands[upkeepBandIndex(this.foodUsedOf(player), bands)].income / 100;
+    const band = bands[upkeepBandIndex(this.foodUsedOf(player), bands)];
+    return 100 - (res === "gold" ? band.income : band.lumberIncome);
+  }
+
+  setUpkeepRate(player: number, res: "gold" | "lumber", percent: number): void {
+    this.upkeepRateSet.set(`${player}:${res}`, Math.max(0, Math.min(100, percent)));
+  }
+
+  /** The script's own writes of the upkeep-rate states, `"player:gold"` → percent. */
+  private readonly upkeepRateSet = new Map<string, number>();
+
+  /**
+   * `PLAYER_STATE_GOLD_GATHERED` / `_LUMBER_GATHERED` — "cumulative resources collected by the
+   * player during the mission" (common.j), "Total gold gathered" in the editor. Counted where
+   * a harvest is BANKED (after upkeep, as the bank sees it) — the mine's crew, a worker's
+   * deposit, a Wisp's chop — and WRITABLE: Blizzard.j's `AdjustPlayerStateBJ` adds every
+   * positive gold or lumber grant a trigger makes to these too, by reading and writing them.
+   * Unlike `stats` (the score screen) it does not freeze when the match is decided.
+   */
+  private readonly gathered = new Map<number, { gold: number; lumber: number }>();
+
+  gatheredOf(player: number): Readonly<{ gold: number; lumber: number }> {
+    return this.gathered.get(player) ?? { gold: 0, lumber: 0 };
+  }
+
+  setGathered(player: number, res: "gold" | "lumber", value: number): void {
+    let g = this.gathered.get(player);
+    if (!g) this.gathered.set(player, (g = { gold: 0, lumber: 0 }));
+    g[res] = value;
+  }
+
+  private noteGathered(player: number, gold: number, lumber: number): void {
+    if (player < 0 || (gold <= 0 && lumber <= 0)) return;
+    const g = this.gatheredOf(player);
+    if (gold > 0) this.setGathered(player, "gold", g.gold + gold);
+    if (lumber > 0) this.setGathered(player, "lumber", g.lumber + lumber);
   }
 
   /** Pay this player `factor` times what its workers actually carry home. See harvestBonus. */
@@ -8633,6 +8684,7 @@ export class SimWorld {
       const banked = this.afterTax(u.owner, "gold", Math.floor(gold * this.upkeepShare(u.owner)));
       this.stashOf(u.owner).gold += banked;
       this.stats.mined(u.owner, banked, gold - banked); // the score screen's columns (matchStats.ts)
+      this.noteGathered(u.owner, banked, 0);
       // Paid where the gold is dug — the crewed mine IS the drop-off for both races that work
       // one, so the "+N" belongs on it and not on some hall the money never travels to.
       this.floatCredit("gold", banked, u.owner, u);
@@ -27261,9 +27313,10 @@ export class SimWorld {
     // every interval, for as long as it is left alone in the tree. That is why night elf
     // lumber has no round trip to optimise and why a wisp on a tree is worth what it is.
     if (w.deliversInPlace) {
-      const kept = this.afterTax(u.owner, "lumber", w.lumberPerChop);
+      const kept = this.afterTax(u.owner, "lumber", Math.floor(w.lumberPerChop * this.upkeepShare(u.owner, "lumber")));
       this.stashOf(u.owner).lumber += kept;
       this.stats.harvested(u.owner, kept);
+      this.noteGathered(u.owner, 0, kept);
       // The credit floats on the TREE, because for a Wisp the tree is the whole delivery
       // (see docs/night-elf.md) — there is no hall for it to arrive at later.
       this.floatCredit("lumber", w.lumberPerChop, u.owner, tree);
@@ -27376,12 +27429,13 @@ export class SimWorld {
     const factor = this.harvestBonus.get(u.owner) ?? 1;
     // …less upkeep: a ten-gold load at Low Upkeep banks seven, at High four.
     const gold = this.afterTax(u.owner, "gold", Math.floor(w.carryGold * factor * this.upkeepShare(u.owner)));
-    const lumber = this.afterTax(u.owner, "lumber", Math.floor(w.carryLumber * factor));
+    const lumber = this.afterTax(u.owner, "lumber", Math.floor(w.carryLumber * factor * this.upkeepShare(u.owner, "lumber")));
     stash.gold += gold;
     stash.lumber += lumber;
     // The score screen's Gold Mined / Lumber Harvested, and what upkeep kept back (matchStats.ts).
     this.stats.mined(u.owner, gold, Math.floor(w.carryGold * factor) - gold);
     this.stats.harvested(u.owner, lumber);
+    this.noteGathered(u.owner, gold, lumber);
     // The load lands where you can SEE it land (issue #116) — the credit the game's
     // `GoldText*`/`LumberText*` rows were written for in the first place.
     //

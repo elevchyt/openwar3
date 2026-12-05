@@ -10634,6 +10634,11 @@ export class RtsController {
         // PLAYER_STATE_NO_CREEP_SLEEP — straight onto the sim, which reads it in tickCreep.
         setNoCreepSleep: (p, on) => this.sim.setNoCreepSleep(p, on),
         creepSleepDisabled: (p) => this.sim.creepSleepDisabled(p),
+        // PLAYER_STATE_*_UPKEEP_RATE and *_GATHERED — the sim keeps both (upkeepRate, gatheredOf).
+        upkeepRate: (p, res) => this.sim.upkeepRate(p, res),
+        setUpkeepRate: (p, res, v) => this.sim.setUpkeepRate(p, res, v),
+        gatheredOf: (p) => this.sim.gatheredOf(p),
+        setGathered: (p, res, v) => this.sim.setGathered(p, res, v),
         currentOrderId: (id) => this.authority.currentOrderId(id),
         issueUnitOrder: (id, oid, o, k, x, y, t) => this.authority.issueUnitOrder(id, oid, o, k, x, y, t),
         issueItemOrder: (id, oid, o, itemId) => this.authority.issueItemOrder(id, oid, o, itemId),
