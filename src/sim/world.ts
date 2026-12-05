@@ -23141,6 +23141,33 @@ export class SimWorld {
     return damageMultiplier(AttackType.Spells, t.armorType);
   }
 
+  /**
+   * A spell handler's damage (`SpellApi.spellDamage`): the script's DAMAGING event on the RAW
+   * amount, and only then the target's resistances — the Banish bonus, the armour class, the
+   * Runed Bracers, Elune's Grace and an Anti-magic Shell's pool — with DAMAGED after them on
+   * what is left. "Mana Shield, Hardened Skin, ability amplification and magic resistance happen
+   * between DAMAGING and DAMAGED" (Hive "Game & Editor — Facts Megathread", fact 40, probed on
+   * Reforged 3.0.x); the cuts used to be taken first and DAMAGING (raised by `landDamage`) read
+   * a Storm Bolt on a hero with Runed Bracers as the already-reduced number.
+   *
+   * Magic immunity still returns before any of it, as it always has on this seam: a stock
+   * spell never lands on an immune body at all (see the long note at `spellDamage`). An
+   * invulnerable target likewise raises nothing, exactly as `landDamage` would have.
+   */
+  private spellBlow(t: SimUnit, amount: number, src: number): number {
+    if (t.magicImmune) return 0;
+    let blow: DamageBlow | null = null;
+    if (this.damageHook && !t.invulnerable && !this.godProtected(t)) {
+      const s = src ? this.units.get(src) : undefined;
+      blow = { target: eventInfo(t), source: s ? eventInfo(s) : null, amount, attackType: AttackType.Spells, damageType: DamageType.Unknown, weaponSound: "", isAttack: false };
+      if (!this.raiseDamage("damaging", blow)) return 0;
+      amount = blow.amount;
+      if (amount <= 0) return this.blockOrHeal(t, amount);
+    }
+    const resisted = this.absorbSpellDamage(t, (t.ethereal ? amount * etherealSpellBonus() : amount) * this.spellTypeMult(t) * (1 - t.magicReduction) * t.magicTaken);
+    return this.landDamage(t, resisted, src, false, blow?.weaponSound ?? "", blow);
+  }
+
   // === SpellApi (what spell handlers may do to the world) ===================
 
   private spellApi: SpellApi = {
@@ -23169,8 +23196,8 @@ export class SimWorld {
     // is the row every ability is graded by, so a Hero takes 0.70 of a Storm Bolt and a
     // Divine body 0.05 — see spellTypeMult. Before the shell, like the bracers: it is what
     // the armour class lets through, so the pool is spent on the smaller number.
-    spellDamage: (t, amount, src) =>
-      t.magicImmune ? 0 : this.landDamage(t, this.absorbSpellDamage(t, (t.ethereal ? amount * etherealSpellBonus() : amount) * this.spellTypeMult(t) * (1 - t.magicReduction) * t.magicTaken), src, false),
+    // All of it AFTER the script's DAMAGING event (spellBlow).
+    spellDamage: (t, amount, src) => this.spellBlow(t, amount, src),
     spellHeal: (t, amount) => this.healLife(t, amount),
     applyBuff: (t, buff) => {
       // A debuff landing on an enemy is the same provocation the cast itself is (see

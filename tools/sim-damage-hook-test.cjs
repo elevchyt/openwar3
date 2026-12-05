@@ -121,6 +121,19 @@ console.log("\nwhich blows are ATTACKS (BlzGetEventIsAttack — fact 48, #410)")
   check("a swing is; UnitDamageTarget is not, even attack=true + DAMAGE_TYPE_NORMAL; a spell is not", JSON.stringify(flags), JSON.stringify([true, false, false]));
 }
 
+console.log("\na spell's magic resistance comes BETWEEN DAMAGING and DAMAGED (fact 40, #412)");
+{
+  // Runed Bracers' cut (magicReduction) on a Divine-free target: Spells vs Large is 1.0.
+  const a = unit(), b = unit({ magicReduction: 0.25, magicTaken: 1 });
+  seen.length = 0;
+  world.damageHook = (phase, blow) => seen.push([phase, blow.amount]);
+  const dealt = world.spellApi.spellDamage(b, 100, a.id);
+  check("DAMAGING reads the raw 100, DAMAGED the 75 the bracers let through", JSON.stringify(seen), JSON.stringify([["damaging", 100], ["damaged", 75]]));
+  check("…and 75 landed", dealt, 75);
+  world.damageHook = (phase, blow) => { if (phase === "damaging") blow.amount = 200; };
+  check("a DAMAGING handler's amount is resisted like the raw one was", world.spellApi.spellDamage(b, 100, a.id), 150);
+}
+
 console.log("\na spell-immune target: DAMAGING always fires, DAMAGED only for what hits it (fact 49, #403)");
 {
   const a = unit(), b = unit({ magicImmune: true });
