@@ -5476,6 +5476,7 @@ export class MapViewerScene {
       addSpecialEffect: (path, x, y) => this.addSpecialEffect(path, x, y),
       addSpecialEffectTarget: (path, unitId, attach) => this.addSpecialEffectTarget(path, unitId, attach),
       destroyEffect: (id) => this.destroySpecialFx(id),
+      removeEffect: (id) => this.removeSpecialFx(id),
       ...this.specialFxHooks(),
       ...this.imageryHooks(),
       // --- lightning: a script's own bolts (docs/map-compatibility.md pass 10) ---
@@ -10045,6 +10046,19 @@ export class MapViewerScene {
     this.specialFx.delete(id);
     fx.doomed = true; // if it's still loading, loadSpecialFx ends it on arrival
     this.endSpecialFx(fx);
+  }
+
+  /** BlzRemoveEffect — gone this frame, with no Death clip and no last pass of its clip (Hive
+   *  "Facts Megathread" fact 56). One still loading is dropped by loadSpecialFx on arrival,
+   *  since it is no longer in `specialFx` and was never `doomed` to play out. */
+  private removeSpecialFx(id: number): void {
+    const fx = this.specialFx.get(id);
+    if (!fx) return;
+    this.specialFx.delete(id);
+    const inst = fx.inst;
+    if (!inst) return;
+    inst.setParent?.(null);
+    inst.detach();
   }
 
   /** The way a destroyed effect leaves, in jassdoc's words on DestroyEffect: "If the model has

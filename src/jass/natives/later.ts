@@ -345,8 +345,19 @@ export function registerLaterNatives(rt: Runtime): void {
   }
 
   // --- effects ---
-  // BlzRemoveEffect — the effect goes at once; DestroyEffect is the door there is.
-  def(rt, "BlzRemoveEffect", (c, a) => via(c, "DestroyEffect", a));
+  // BlzRemoveEffect — the effect goes AT ONCE: no Death clip, where DestroyEffect plays one (Hive
+  // "Game & Editor — Facts Megathread" fact 56, measured on Reforged 3.0.x; Reforged's own
+  // blizzard.j has RemoveEffectBJ call it for exactly that). The handle is freed as
+  // DestroyEffect frees it.
+  def(rt, "BlzRemoveEffect", (c, a) => {
+    const e = c.rt.data<{ engineId: number; handleId: number }>(a[0] ?? JNULL);
+    if (!e) return JNULL;
+    const hooks = c.rt.hooks;
+    if (hooks?.removeEffect) hooks.removeEffect(e.engineId);
+    else hooks?.destroyEffect?.(e.engineId);
+    c.rt.handles.free(e.handleId);
+    return JNULL;
+  });
   // A clip by NAME (3.0), beside 1.30's by `animtype`.
   const fxId = (c: NativeCtx, v: JassValue | undefined): number | undefined => c.rt.data<{ engineId: number }>(v ?? JNULL)?.engineId;
   for (const name of ["BlzSetSpecialEffectAnimation", "BlzQueueSpecialEffectAnimation"]) {

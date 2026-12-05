@@ -1396,6 +1396,9 @@ export interface EngineHooks {
   addSpecialEffectTarget?(path: string, unitId: number, attach: string[]): number;
   /** DestroyEffect — play the model's Death clip out, then take it off the scene. */
   destroyEffect?(id: number): void;
+  /** BlzRemoveEffect — take it off the scene NOW, no Death clip and no last pass of the clip
+   *  it is on (Hive "Facts Megathread" fact 56). An engine without it falls back on destroyEffect. */
+  removeEffect?(id: number): void;
   // --- an effect's transform and look (the BlzSetSpecialEffect… family — pass 10) ---
   /** BlzSetSpecialEffectPosition/X/Y/Z/Height — ABSOLUTE map coordinates; a null keeps that
    *  axis. "Does not apply if the effect is attached" (jassbot) — the engine ignores it there. */

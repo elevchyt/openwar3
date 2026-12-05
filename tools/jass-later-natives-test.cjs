@@ -79,6 +79,9 @@ const hooks = {
   createItem: (typeId) => (log('item', typeId), 9),
   itemInfo: (id) => ({ id, typeId: 'rat6', charges: 0, x: 0, y: 0 }),
   unitInventorySize: () => 6,
+  addSpecialEffect: () => 7,
+  destroyEffect: (id) => log('destroyEffect', id),
+  removeEffect: (id) => log('removeEffect', id),
 };
 
 const SRC = `
@@ -220,6 +223,12 @@ function Handles takes nothing returns boolean
     call DestroyCommandButtonEffect(e)
     return m != null and e != null
 endfunction
+function Effects takes nothing returns nothing
+    local effect e = AddSpecialEffect("x.mdl", 0.0, 0.0)
+    call BlzRemoveEffect(e)
+    call BlzRemoveEffect(null)
+    call DestroyEffect(AddSpecialEffect("x.mdl", 0.0, 0.0))
+endfunction
 function Absent takes nothing returns string
     local string s = ""
     local item it = CreateItem('rat6', 0.0, 0.0)
@@ -283,6 +292,9 @@ check('queued orders, clear, force-stop, reset attack', [run('Orders').n, take()
   ['clear', 1, true], ['clear', 1, false], ['interrupt', 1],
 ]]);
 check('clip lengths by name and by index', run('Anim').n, 1.75);
+// Hive "Facts Megathread" fact 56: DestroyEffect plays the Death clip, BlzRemoveEffect does not.
+run('Effects');
+check('BlzRemoveEffect takes the effect off at once — its own hook, not DestroyEffect\'s', take(), [['removeEffect', 7], ['destroyEffect', 7]]);
 
 console.log('\nthe keyboard');
 run('WatchKeys');
@@ -314,7 +326,7 @@ console.log('\nwith no engine attached every one of them still runs');
 {
   const bare = buildInterpreter([common, COMPAT_PRELUDE, blizzard, SRC], { hooks: {} });
   let threw = '';
-  for (const fn of ['Make', 'Bits', 'Alive', 'Heal', 'PauseTwice', 'Cooldown', 'Orders', 'Anim', 'WatchKeys', 'Sync', 'Window', 'Pathable', 'Doodads', 'Dest', 'Misc', 'Stored', 'Handles', 'Absent']) {
+  for (const fn of ['Make', 'Bits', 'Alive', 'Heal', 'PauseTwice', 'Cooldown', 'Orders', 'Anim', 'WatchKeys', 'Sync', 'Window', 'Pathable', 'Doodads', 'Dest', 'Misc', 'Stored', 'Handles', 'Effects', 'Absent']) {
     try { bare.callFunction(fn, []); } catch (err) { threw += `${fn}: ${err.message}; `; }
   }
   check('no throw', threw, '');
