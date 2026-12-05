@@ -938,8 +938,8 @@ export interface EngineHooks {
   setHeroAttribute?(unitId: number, attr: "str" | "agi" | "int", value: number, permanent: boolean): void;
   /** SuspendHeroXP — stop this hero banking experience (the bar keeps what it has). */
   suspendHeroXp?(unitId: number, flag: boolean): void;
-  /** UnitDamageTarget — damage dealt by a TRIGGER: the damage table and the target's armour,
-   *  but none of a swing's procs (SimWorld.damageTarget). `attackType` is the damage-table
+  /** UnitDamageTarget — damage dealt by a TRIGGER: the damage table and (DAMAGE_TYPE_NORMAL
+   *  only) the target's armour, but none of a swing's procs (SimWorld.damageTarget). `attackType` is the damage-table
    *  column; `magic`/`universal` come off the native's damagetype. Returns what landed. */
   damageTarget?(
     sourceId: number,

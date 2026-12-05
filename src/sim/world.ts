@@ -51,6 +51,7 @@ import {
   upgradeCost,
 } from "../data/gameplayConstants";
 import { perfNow, simProfile } from "./profile";
+import { DamageType, armourReduces } from "./damageType";
 import { flyHeight, type MissileFlight } from "./missile";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
 import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
@@ -21067,9 +21068,10 @@ export class SimWorld {
    *
    * It is NOT `applyDamage`, and the difference is the point: that is the ATTACK path, and a
    * blow carries the swing's rolled procs with it — Bash, the orbs, lifesteal, thorns. Trigger
-   * damage carries none of them. What it does carry is the damage TABLE and the target's
-   * armour, because that is what passing an `attacktype` is for, so it lands on `landDamage`
-   * with the two multipliers already applied — the same seam a spell lands on.
+   * damage carries none of them. What it does carry is the damage TABLE, because that is what
+   * passing an `attacktype` is for, and — for DAMAGE_TYPE_NORMAL alone — the target's armour
+   * VALUE (`armourReduces`: fire, magic and the rest ignore it, Hive Facts Megathread fact 35),
+   * so it lands on `landDamage` with its multipliers already applied — the seam a spell lands on.
    *
    * `magic` comes off the native's `damagetype`, not its `attacktype`, because that is what
    * magic immunity reads (a Spell Breaker is not immune to a Sorceress's melee). `universal`
@@ -21101,7 +21103,7 @@ export class SimWorld {
     let dealt = amount;
     if (!opts.universal) {
       dealt *= damageMultiplier(attackType, target.armorType);
-      dealt *= 1 - armorDamageReduction(target.armor);
+      if (armourReduces(opts.damageType ?? DamageType.Unknown)) dealt *= 1 - armorDamageReduction(target.armor);
     }
     // `recordHit` is the native's own `attack` flag: a blow makes the weapon-on-armour clang
     // and a trigger's damage out of nowhere does not.

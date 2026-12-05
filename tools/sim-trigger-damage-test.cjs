@@ -8,8 +8,8 @@
 // eleven maps in the install's own `Maps\Download`, 24 of them DotA's.
 //
 // What is pinned here is the three ways it is NOT a swing:
-//   * it carries the damage TABLE and the target's ARMOUR, because that is what passing an
-//     `attacktype` is for…
+//   * it carries the damage TABLE, because that is what passing an `attacktype` is for, and
+//     the target's ARMOUR for DAMAGE_TYPE_NORMAL alone (Hive Facts Megathread fact 35, #402)…
 //   * …but none of a swing's rolled procs, and it makes no weapon-on-armour clang unless the
 //     native's own `attack` flag says it was one; and
 //   * `DAMAGE_TYPE_UNIVERSAL` bypasses both multipliers AND magic immunity, which is the only
@@ -58,7 +58,8 @@ function unit(over = {}) {
   world.units.set(u.id, u);
   return u;
 }
-const NORMAL = { attack: true, ranged: false, attackType: AttackType.Normal, magic: false, universal: false };
+// common.j damagetype indices: DAMAGE_TYPE_NORMAL 4, _FIRE 8, _MAGIC 14, _UNIVERSAL 26.
+const NORMAL = { attack: true, ranged: false, attackType: AttackType.Normal, magic: false, universal: false, damageType: 4 };
 
 let failed = 0;
 function check(what, got, want) {
@@ -93,7 +94,13 @@ function check(what, got, want) {
   const t = unit({ armor: 5, armorType: ArmorType.Medium });
   const dealt = world.damageTarget(src.id, t.id, 100, NORMAL);
   const want = 100 * damageMultiplier(AttackType.Normal, ArmorType.Medium) * (1 - armorDamageReduction(5));
-  check("armour reduces trigger damage too", dealt, want);
+  check("armour reduces DAMAGE_TYPE_NORMAL trigger damage", dealt, want);
+  // …and nothing else: "armour reduces only DAMAGE_TYPE_NORMAL" (fact 35, issue #402). The
+  // table still grades it — that is the attack type's — but the armour VALUE does not.
+  const fire = world.damageTarget(src.id, t.id, 100, { ...NORMAL, damageType: 8 });
+  check("DAMAGE_TYPE_FIRE ignores the armour, keeps the table", fire, 100 * damageMultiplier(AttackType.Normal, ArmorType.Medium));
+  const unknown = world.damageTarget(src.id, t.id, 100, { ...NORMAL, damageType: 0 });
+  check("…and so does DAMAGE_TYPE_UNKNOWN", unknown, 100 * damageMultiplier(AttackType.Normal, ArmorType.Medium));
 }
 
 // --- 2b. NEGATIVE armour is its own curve, with a floor (issue #292) -----------------------
