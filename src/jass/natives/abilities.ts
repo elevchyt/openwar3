@@ -34,9 +34,13 @@ export function registerAbilityNatives(rt: Runtime): void {
     const id = simOf(c, a[0]);
     return jBool(id === undefined ? false : c.rt.hooks?.unitRemoveAbility?.(id, intToRawcode(asInt(a[1]))) ?? false);
   });
-  // "Permanent" only matters for morphing units (an ability kept across the morph),
-  // which we don't model — the ability is already added, so report success.
-  def(rt, "UnitMakeAbilityPermanent", (c, a) => jBool(simOf(c, a[0]) !== undefined));
+  // (unit, boolean permanent, integer abilityId): a morph drops every ability a script added
+  // unless it was made permanent first (Hive "Game & Editor — Facts Megathread" fact 32,
+  // Reforged 3.0.x) — SimAbility.permanent, honoured by SimWorld.morphUnit.
+  def(rt, "UnitMakeAbilityPermanent", (c, a) => {
+    const id = simOf(c, a[0]);
+    return jBool(id === undefined ? false : c.rt.hooks?.unitMakeAbilityPermanent?.(id, intToRawcode(asInt(a[2])), truthy(a[1])) ?? false);
+  });
 
   def(rt, "GetUnitAbilityLevel", (c, a) => {
     const id = simOf(c, a[0]);

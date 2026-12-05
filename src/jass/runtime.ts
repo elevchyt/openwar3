@@ -850,6 +850,8 @@ export interface EngineHooks {
   /** UnitAddAbility / UnitRemoveAbility — `abilityId` is the 4-char ability rawcode. */
   unitAddAbility?(unitId: number, abilityId: string): boolean;
   unitRemoveAbility?(unitId: number, abilityId: string): boolean;
+  /** UnitMakeAbilityPermanent — whether the ability survives a morph; false if the unit lacks it. */
+  unitMakeAbilityPermanent?(unitId: number, abilityId: string, permanent: boolean): boolean;
   /** GetUnitAbilityLevel — the unit's rank in an ability (0 = it doesn't have it). */
   getUnitAbilityLevel?(unitId: number, abilityId: string): number;
   /** SetUnitAbilityLevel / Inc / Dec — set the rank; returns the resulting rank. */

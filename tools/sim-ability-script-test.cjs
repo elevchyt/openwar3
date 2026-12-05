@@ -61,6 +61,7 @@ const ABILITIES = new Map([
   ["A001", ability("A001", "AEev", "passive")],
   ["Aloc", ability("Aloc", "Aloc", "passive")],
   ["Apiv", ability("Apiv", "Apiv", "passive")],
+  ["A002", ability("A002", "AEev", "passive")],
 ]);
 const abilityReg = { get: (id) => ABILITIES.get(id), has: (id) => ABILITIES.has(id), buffFx: () => [] };
 const techNode = (id) => [id, {
@@ -69,10 +70,14 @@ const techNode = (id) => [id, {
 }];
 const tech = new TechRegistry(new Map([techNode("hfoo"), techNode("A000"), techNode("A001")]));
 const upgrades = new UpgradeRegistry(new Map());
-const units = new UnitRegistry(new Map([["hfoo", {
-  id: "hfoo", name: "hfoo", isHero: false, isBuilding: false, goldCost: 0, lumberCost: 0, buildTime: 1, foodUsed: 0, foodMade: 0,
-  upgradesUsed: [], abilities: [], moveHeight: 0, defUp: 0, priority: 0,
-}]]));
+const unitRow = (id, abilities) => [id, {
+  id, name: id, isHero: false, isBuilding: false, goldCost: 0, lumberCost: 0, buildTime: 1, foodUsed: 0, foodMade: 0,
+  upgradesUsed: [], abilities, heroAbilities: [], moveHeight: 0, defUp: 0, priority: 0,
+  hitPoints: 500, mana: 500, armor: 0, armorType: "none", sightDay: 1400, sightNight: 800, speed: 270,
+  castPoint: 0.3, castBackswing: 0.5, weapons: [], classification: [],
+}];
+// `hfom` is the other form of a morph pair, and its type carries A001 innately.
+const units = new UnitRegistry(new Map([unitRow("hfoo", []), unitRow("hfom", ["A001"])]));
 
 const grid = new PathingGrid({ width: 32, height: 32, flags: new Uint8Array(32 * 32).fill(0x40) }, [0, 0]);
 const world = new SimWorld(grid, 1, abilityReg, undefined, units, tech, upgrades);
@@ -188,6 +193,32 @@ world.removeAbility(b.id, "Apiv");
 check("UnitRemoveAbility takes the invisibility with it", b.buffs.some((x) => x.kind === "invisible"), false);
 for (let i = 0; i < 30; i++) world.tick(1 / 60);
 check("…and nothing lays it back on", b.buffs.some((x) => x.kind === "invisible"), false);
+
+console.log("\na MORPH drops what a script added unless it was made PERMANENT (UnitMakeAbilityPermanent)");
+// Hive "Game & Editor — Facts Megathread" fact 32 (Reforged 3.0.x): "a morph removes abilities
+// added by code unless UnitMakeAbilityPermanent was called on them". Blizzard.j relies on it for
+// the starting Town Hall's bell (MeleeStartingUnitsHuman). Issue #426.
+{
+  const m = caster(0);
+  m.abilities = [];
+  world.addAbility(m.id, "A000");
+  world.addAbility(m.id, "A002");
+  check("a unit without the ability cannot have it made permanent", world.makeAbilityPermanent(m.id, "A001", true), false);
+  check("UnitMakeAbilityPermanent(true) on one it has answers true", world.makeAbilityPermanent(m.id, "A000", true), true);
+  m.abilities.find((a) => a.id === "A000").cooldownLeft = 4;
+  world.morphUnit(m, "hfom");
+  const ids = () => m.abilities.map((a) => a.id).sort();
+  check("into the other form: the permanent one stays, the plain script one is gone, the type's arrives", ids(), ["A000", "A001"]);
+  check("…carried across as it was — its cooldown still running", m.abilities.find((a) => a.id === "A000").cooldownLeft, 4);
+  world.makeAbilityPermanent(m.id, "A001", true);
+  world.morphUnit(m, "hfoo");
+  check("a TYPE's ability made permanent survives leaving that type too", ids(), ["A000", "A001"]);
+  world.morphUnit(m, "hfom");
+  check("…and stays permanent through the type that has it again", m.abilities.find((a) => a.id === "A001").permanent, true);
+  check("UnitMakeAbilityPermanent(false) takes the mark off", world.makeAbilityPermanent(m.id, "A000", false), true);
+  world.morphUnit(m, "hfoo");
+  check("…and the next morph drops it", ids(), ["A001"]);
+}
 
 console.log(failed ? `\n${failed} FAILED` : "\nall per-unit ability checks passed");
 process.exit(failed ? 1 : 0);

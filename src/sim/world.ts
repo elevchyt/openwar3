@@ -550,6 +550,12 @@ export interface SimAbility {
    *  SimWorld.abilityDefOf, never directly; it goes with the entry, so losing the ability loses
    *  the changes, as in the game. Host state — not on the wire. */
   def?: AbilityDef;
+  /** `UnitMakeAbilityPermanent(u, true, id)` — the entry outlives a MORPH (SimWorld.morphUnit).
+   *  A morph rebuilds the sheet from the new type's lists, which drops whatever a script added
+   *  unless it was made permanent first (Hive "Game & Editor — Facts Megathread" fact 32,
+   *  measured on Reforged 3.0.x) — Blizzard.j's own MeleeStartingUnitsHuman does it for the
+   *  start's town bell. On the entry, so it is saved with it and lost with it. Absent = no. */
+  permanent?: true;
 }
 
 /** A timed effect on a unit. `kind` is our gameplay category; `group` de-dupes
@@ -9293,8 +9299,19 @@ export class SimWorld {
     abilityAdds++; // a new sheet — the units loop's gate (GATE_BITS)
     u.abilities = this.buildAbilitiesFor(def).map((a) => {
       const was = kept.get(a.id);
-      return was ? { ...a, level: Math.max(a.level, was.level), cooldownLeft: was.cooldownLeft, autocastOn: was.autocastOn } : a;
+      if (!was) return a;
+      const merged: SimAbility = { ...a, level: Math.max(a.level, was.level), cooldownLeft: was.cooldownLeft, autocastOn: was.autocastOn };
+      if (was.permanent) merged.permanent = true; // still permanent on the way back
+      return merged;
     });
+    // Everything else on the old sheet is GONE with the old body — an ability a script added
+    // included — unless the script made it PERMANENT (`UnitMakeAbilityPermanent`): "a morph
+    // removes abilities added by code unless UnitMakeAbilityPermanent was called on them" (Hive
+    // "Game & Editor — Facts Megathread" fact 32, measured on Reforged 3.0.x). Those ride across
+    // exactly as they were — rank, cooldown, the script's own per-unit row edits.
+    for (const was of kept.values()) {
+      if (was.permanent && !was.carried && !u.abilities.some((a) => a.id === was.id)) u.abilities.push(was);
+    }
     this.shedPermanentBurn(u); // …and the flames of a permanent immolation the new body has not got
     // What it produces is a property of the TYPE, so re-derive it: a structure that only gains
     // a training list on upgrade would otherwise never get a rally point.
@@ -20604,6 +20621,16 @@ export class SimWorld {
     if (def.code === "AInv") (u.backpacks ??= []).push({ id: abilityId, slots: inventoryCapacity(def.levelData[0]?.data[0]) });
     if (def.code === "Aloc") u.locust = true; // a dummy made Locust by its script (SimUnit.locust)
     this.recomputeStats(u); // an ability can carry stat bonuses / an aura
+    return true;
+  }
+
+  /** UnitMakeAbilityPermanent — mark (or unmark) an ability the unit carries as one that
+   *  survives a morph (SimAbility.permanent). False when the unit has no such ability. */
+  makeAbilityPermanent(unitId: number, abilityId: string, permanent: boolean): boolean {
+    const ab = this.units.get(unitId)?.abilities.find((a) => a.id === abilityId);
+    if (!ab) return false;
+    if (permanent) ab.permanent = true;
+    else delete ab.permanent;
     return true;
   }
 

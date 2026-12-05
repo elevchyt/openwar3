@@ -93,7 +93,7 @@ const EXPECTED = [
   "getTimeOfDayScale", "setTimeOfDayScale", "suspendTimeOfDay",
   "setUnitFacing", "setUnitFlyHeight", "setUnitInvulnerable", "setUnitMoveSpeed", "setUnitOwner",
   "setUnitPathing", "setUnitPosition",
-  "setUnitState", "setUnitTurnSpeed", "unitAddAbility", "unitAddItem", "unitDropItemPoint",
+  "setUnitState", "setUnitTurnSpeed", "unitAddAbility", "unitAddItem", "unitDropItemPoint", "unitMakeAbilityPermanent",
   "unitDropItemSlot", "unitDropItemTarget", "unitInventorySize", "unitItemInSlot",
   "unitRemoveAbility", "unitRemoveItem", "unitRemoveItemFromSlot", "unitUseItem",
   "waygateActivate", "waygateDestination", "waygateIsActive", "waygateSetDestination",

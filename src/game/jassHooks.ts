@@ -272,6 +272,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     // --- abilities + heroes (7.17): a trigger grants a spell / levels a hero ---
     unitAddAbility: (id, abilityId) => sim.addAbility(id, abilityId),
     unitRemoveAbility: (id, abilityId) => sim.removeAbility(id, abilityId),
+    unitMakeAbilityPermanent: (id, abilityId, permanent) => sim.makeAbilityPermanent(id, abilityId, permanent),
     getUnitAbilityLevel: (id, abilityId) => sim.abilityLevelOf(id, abilityId),
     setUnitAbilityLevel: (id, abilityId, level) => sim.setAbilityLevel(id, abilityId, level),
     selectHeroSkill: (id, abilityId) => sim.learnAbility(id, abilityId),
