@@ -6,7 +6,12 @@
 //
 // Codes (verified against Units\*Strings.txt and UI\FrameDef\GlobalStrings.fdf):
 //   |cAARRGGBB   open a colour span (alpha byte is ignored, as in-game)
-//   |r           close the innermost colour span
+//   |r           back to the DEFAULT colour — every open span, not the innermost one: `|r` is not
+//                a stack pop. Hive "Game & Editor — Facts Megathread" fact 55, measured on
+//                Reforged 3.0.x: after nested colours `|r` gives WHITE, not the outer `|c`. White
+//                is the default of the message frame the probe wrote to; here the default is the
+//                element's own CSS colour, which is white for messages and a frame's FontColor
+//                elsewhere (closing the spans hands the text back to it).
 //   |n           line break
 //   a REAL newline is a line break too: the World Editor's text box writes one for every Enter
 //   (`\r\n` in the w3t/w3a string), and a custom map's tooltips are laid out with them — Bleach
@@ -34,10 +39,8 @@ export function wc3ToHtml(raw: string): string {
       html += `<span style="color:#${m[2].slice(2)}">`; // drop the leading alpha byte
       open++;
     } else if (m[0] === "|r" || m[0] === "|R") {
-      if (open > 0) {
-        html += "</span>";
-        open--;
-      }
+      html += "</span>".repeat(open); // all of them — fact 55, see the header
+      open = 0;
     } else {
       html += "<br>";
     }

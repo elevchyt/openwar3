@@ -68,6 +68,9 @@ check("the engine's own button art is a skin KEY the map may answer", skinValue(
 setMapSkinOverlay(null);
 check("a real newline in a tooltip is a line break, as |n is", wc3ToHtml("|cffffcc00Gives:|r\r\n+20 Agility\n\n|cffff0000Orb|r|nx"),
   '<span style="color:#ffcc00">Gives:</span><br>+20 Agility<br><br><span style="color:#ff0000">Orb</span><br>x');
+// Hive "Facts Megathread" fact 55: `|r` goes back to the default colour, not the outer `|c`.
+check("|r after nested colours closes them all, not the innermost one", wc3ToHtml("|cffff0000a|cff00ff00b|rc|rd"),
+  '<span style="color:#ff0000">a<span style="color:#00ff00">b</span></span>cd');
 
 const MAP = join(REPO, "Warcraft III", "Maps", "Download", "Test of Balance v1.24-4p.w3x");
 console.log("\nTest of Balance's own war3mapSkin.txt");
