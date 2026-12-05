@@ -122,6 +122,29 @@ const NULL_AS_HANDLE: Readonly<Record<string, (rt: Runtime) => JassValue>> = {
   GetTriggerEventId: (rt) => rt.enumHandle("GameEvent", 0),
 };
 
+/**
+ * What a Lua float that is NOT a number reaches the engine as. Reforged's Lua makes no NaN or
+ * infinity at all — `0/0` is 1.0, `1/0` is 2^127, `100/0` is 0, `math.sqrt(-1)` is 0, and only
+ * `math.huge` reads as inf (Hive "Game & Editor — Facts Megathread", fact 4, measured on
+ * Reforged 3.0.x) — while fengari's arithmetic is JavaScript's, so `0/0` here is NaN and `1/0`
+ * is Infinity. Inside the script that difference stays (fengari divides inline in its VM, with
+ * no hook short of patching it), but nothing that is not a number may reach a position, a timer
+ * or a damage amount: a NaN poisons every comparison it meets and the sim along with it.
+ *
+ * So at the ONE door every Lua value passes into the engine (`read`), a NaN becomes 1.0 —
+ * `0/0`'s answer, the commonest way a map makes one (a zero vector normalised by its zero
+ * length) — and an infinity becomes ±2^127, `1/0`'s. Neither can tell where the value came
+ * from, so `100/0` still arrives as 2^127 rather than 0, and `math.huge` is clamped like any
+ * other infinity. `math.sqrt` IS matched at the source (`installSqrt`).
+ */
+function finiteReal(n: number): number {
+  if (Number.isFinite(n)) return n;
+  if (Number.isNaN(n)) return LUA_NAN_AS;
+  return n > 0 ? LUA_INF_AS : -LUA_INF_AS;
+}
+const LUA_NAN_AS = 1;
+const LUA_INF_AS = 2 ** 127;
+
 /** Base-library names a downloaded map has no business reaching. */
 const SANDBOX_REMOVE = ["io", "package", "require", "dofile", "loadfile", "loadstring", "collectgarbage", "debug"];
 
@@ -234,7 +257,7 @@ export function createLuaMapScript(
       // in the other. Carrying the distinction across rather than guessing is the whole reason
       // the value model has two numeric kinds (values.ts).
       case lua.LUA_TNUMBER:
-        return lua.lua_isinteger(S, i) ? jInt(lua.lua_tointeger(S, i)) : jReal(lua.lua_tonumber(S, i));
+        return lua.lua_isinteger(S, i) ? jInt(lua.lua_tointeger(S, i)) : jReal(finiteReal(lua.lua_tonumber(S, i)));
       // A World-Editor "TRIGSTR_nnn" key is resolved through war3map.wts on its way in, as a
       // JASS string literal is when it is evaluated (Interpreter.eval) — the editor writes the
       // same keys into war3map.lua, and nothing on the Lua side ever resolves them. Test of
@@ -411,6 +434,7 @@ export function createLuaMapScript(
   installPrint();
   installRandom();
   installOs(L, () => rt.gameTime, matchEpoch(opts.matchSeed));
+  installSqrt();
 
   function installGlobalsBridge(): void {
     lua.lua_pushglobaltable(L);
@@ -478,6 +502,20 @@ export function createLuaMapScript(
     });
     lua.lua_setglobal(L, to_luastring("print"));
     cachedEngineNames.add("print");
+  }
+
+  /** `math.sqrt` of a negative number is 0, not NaN — Reforged's answer (Hive "Game & Editor —
+   *  Facts Megathread", fact 4), and the same rule as JASS's `SquareRoot(x <= 0) = 0`. The
+   *  approximation Reforged's square root makes above zero is NOT matched (issue #438). */
+  function installSqrt(): void {
+    lua.lua_getglobal(L, to_luastring("math"));
+    lua.lua_pushjsfunction(L, (S: LuaState) => {
+      const x = lauxlib.luaL_checknumber(S, 1);
+      lua.lua_pushnumber(S, x < 0 ? 0 : Math.sqrt(x));
+      return 1;
+    });
+    lua.lua_setfield(L, -2, to_luastring("sqrt"));
+    lua.lua_pop(L, 1);
   }
 
   /**

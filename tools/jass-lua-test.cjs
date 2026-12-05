@@ -98,6 +98,10 @@ const CHUNK = [
   'function reseedLua() math.randomseed(42) return GetRandomInt(1, 1000000) end',
   'function emptyInterval() return (pcall(math.random, 5, 1)) end',
   'function rollIsInteger() return math.type(math.random(3, 3)) end',
+  // No NaN or inf reaches the engine (fact 4).
+  // RMaxBJ/RMinBJ are blizzard.j: the value makes the round trip through the engine.
+  'function nanToEngine() return tostring(RMaxBJ(0/0, -5.0)) .. "|" .. tostring(RMaxBJ(1/0, 0.0) == 2^127) .. "|" .. tostring(RMinBJ(-1/0, 0.0) == -2^127) .. "|" .. R2S(math.sqrt(-1)) .. "|" .. R2S(math.sqrt(16)) end',
+  'function nanReturned() return 0/0 end',
   'function eventIdOutside() local e = GetTriggerEventId() return (e ~= nil) and (type(e) == "userdata") and (GetHandleId(e) == 0) end',
   '',
   'slept = 0',
@@ -176,6 +180,8 @@ check('math.random rolls what GetRandomInt rolls after SetRandomSeed', call('rol
 }
 check('an empty interval is still Lua\'s error', call('emptyInterval').b, false);
 check('math.random(m, n) is an integer', call('rollIsInteger').s, 'integer');
+check('NaN arrives as 1.0, inf as ±2^127, sqrt(-1) as 0', call('nanToEngine').s, '1.0|true|true|0.000|4.000');
+check('…and a Lua function that RETURNS a NaN hands back 1.0', call('nanReturned').n, 1);
 // Fact 14: outside an event the id is a HANDLE with id 0 in Reforged's Lua, not nil.
 check('GetTriggerEventId outside an event is a handle with id 0', call('eventIdOutside').b, true);
 

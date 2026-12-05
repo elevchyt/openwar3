@@ -393,6 +393,13 @@ interpreter, and the host adds no clock, no locale and no iteration over a JS `M
 could differ. The one thing to keep an eye on is a map that iterates `pairs(_G)` and ACTS on the
 order; the host itself does that once, at load, and sorts the names before using them.
 
+**No NaN or infinity reaches the engine.** Reforged's Lua makes none — `0/0` is 1.0, `1/0` is
+2^127, `100/0` is 0, `math.sqrt(-1)` is 0 (fact 4) — while fengari divides the JavaScript way,
+inline in its VM where the host cannot reach. So `math.sqrt` is replaced (a negative is 0), and
+at the one door every Lua value takes into the engine (`read` in host.ts) a NaN becomes 1.0 and
+an infinity ±2^127. Inside the script `0/0` is still NaN and `100/0` still arrives as 2^127, not
+0; matching the division itself means patching fengari's VM.
+
 The result, on the corpus map: **10 645 of the map's own functions published, `config()` and
 `main()` run to completion, 635 trigger registrations**, and the only notes left are three
 `Convert*` stubs and two natives (`SetSkyModel`, `SetPlayerAbilityAvailable`) that a JASS map is
