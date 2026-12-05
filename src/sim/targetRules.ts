@@ -35,6 +35,11 @@ export type TargetRule =
   | { kind: "undeadClass"; error: string }
   /** …and the other way round: the target may NOT be Undead by classification. */
   | { kind: "notUndeadClass"; error: string }
+  /** The target must CARRY an ability of this base code, finished (a building still rising
+   *  carries nothing yet) — what a row's flags cannot say is WHICH building it names. */
+  | { kind: "carries"; code: string; error: string }
+  /** …and must not be in the middle of casting it already: one at a time. */
+  | { kind: "notCasting"; code: string; error: string }
   /** The target may not be a summoned unit — an illusion counts, being a summon in every reading
    *  the sim makes of one. */
   | { kind: "notSummon"; error: string }
@@ -54,6 +59,8 @@ export type TargetRule =
 const manaPool = (error: string): TargetRule => ({ kind: "manaPool", error });
 const undeadClass = (error: string): TargetRule => ({ kind: "undeadClass", error });
 const notUndeadClass = (error: string): TargetRule => ({ kind: "notUndeadClass", error });
+const carries = (code: string, error: string): TargetRule => ({ kind: "carries", code, error });
+const notCasting = (code: string, error: string): TargetRule => ({ kind: "notCasting", code, error });
 const notSummon = (error: string): TargetRule => ({ kind: "notSummon", error });
 const summonOnly = (error: string): TargetRule => ({ kind: "summonOnly", error });
 const creepLevel = (column: number): TargetRule => ({ kind: "creepLevel", column, error: "Creeptoopowerful" });
@@ -97,6 +104,16 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // A hostile aura asks `targetError`, so this reaches both the Abomination's and the cloud's.
   // The line is the game's own `Notundead` = "Unable to target an Undead unit."
   Aapl: [notUndeadClass("Notundead")],
+
+  // ── names one building ────────────────────────────────────────────────────────────────────
+  // The Acolyte's own Sacrifice (`[Alam]`): "Target a Sacrificial Pit to sacrifice the Acolyte
+  // and turn it into a Shade" (UndeadAbilityStrings). Its `targs1` is `structure,player`, which
+  // a Ziggurat satisfies in full; what names the PIT is that the pit is the building that does
+  // the sacrificing — it carries `Asac`, the other half of the same rite — so a map's own pit
+  // is a pit too. Both lines are the game's, written for exactly this button:
+  // `Targetpit` = "Must target a Sacrificial Pit." and `Pitalreadysacrificing` = "Sacrificial
+  // Pit is already sacrificing an Acolyte."
+  Alam: [carries("Asac", "Targetpit"), notCasting("Asac", "Pitalreadysacrificing")],
 
   // ── may not take a summon ─────────────────────────────────────────────────────────────────
   // THE TRANSFORMS — "Casting Hex on a summoned unit does nothing… summoned units are immune to

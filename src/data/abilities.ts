@@ -1198,6 +1198,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   ANsu: { target: "none" }, // Submerge (Myrmidon, Royal Guard, Snap Dragon) — a form toggle, `Unorder=unsubmerge`
   Amfl: { target: "none" }, // Mana Flare (Faerie Dragon) — `Order=manaflareon` / `Unorder=manaflareoff`
   Asac: { target: "unit" }, // Sacrifice (Sacrificial Pit) — "Target an Acolyte to sacrifice it"
+  Alam: { target: "unit" }, // Sacrifice (Acolyte) — "Target a Sacrificial Pit"; handed to the pit's Asac (issueCast)
   Acoi: { target: "none" }, // Mount Hippogryph / Pick up Archer — instant, the partner comes (Area1 900)
   Adec: { target: "none" }, // Dismount (Hippogryph Rider) — `Order=decouple`
   // Passives the sim reads off the list (the same trap as the Fountains: a code this table

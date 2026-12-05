@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 336, **partial** 2, **passive** 14, **todo** 49.
+Totals: 799 rows — **alias** 398, **done** 337, **partial** 2, **passive** 14, **todo** 48.
 
 ## Art paths this install does not ship
 
@@ -87,7 +87,7 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-42 distinct base `code`s cover the 49 todo rows. Implementing one
+41 distinct base `code`s cover the 48 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in.
 
 | Base | Name | Rows | targs1 | Order | IDs |
@@ -123,7 +123,6 @@ clears every alias that derives from it, so this is the order the work pays off 
 | `Acoh` | Pick up Archer | 1 |  |  | `Acoh` |
 | `AIri` | Random Item | 1 | item |  | `AIri` |
 | `Arpb` | Replenish | 1 | ground,air,friend,self,organic,vuln,invu | replenish | `Arpb` |
-| `Alam` | Sacrifice | 1 | structure,player | sacrifice | `Alam` |
 | `Asid` | Sell Items | 1 |  |  | `Asid` |
 | `Asud` | Sell Units | 1 |  |  | `Asud` |
 | `Ahid` | Shadow Meld | 1 |  | ambush | `Ahid` |
@@ -762,7 +761,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `APmg` | `AImr` | Rune Area Mana Regain Greater | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | RuneManaRestoreGreaterAoe |
 | ~ | `APsa` | `AIsa` | Rune of Speed | other |  | I | air,ground,friend,self,vuln,invu |  |  | RuneSpeedAoe |
 | ~ | `APwt` | `Aeye` | Rune of the Watcher | other |  | I |  |  | evileye | Rune of the Watcher |
-|   | `Alam` | `Alam` | Sacrifice | undead |  |  | structure,player |  | sacrifice | Sacrifice (Acolyte) |
+| x | `Alam` | `Alam` | Sacrifice | undead |  |  | structure,player |  | sacrifice | Sacrifice (Acolyte) |
 | x | `Asac` | `Asac` | Sacrifice | undead |  |  | ground,player,organic,nonhero |  | sacrifice | Sacrifice (Sacrificial Pit) |
 | ~ | `Sca1` | `Acha` |  | orc |  |  |  |  |  | Chaos (Grunt) |
 | ~ | `Sca2` | `Acha` |  | orc |  |  |  |  |  | Chaos (Raider) |

@@ -17613,6 +17613,15 @@ export class SimWorld {
         case "notUndeadClass":
           if (this.undeadClassified(target)) return rule.error;
           break;
+        case "carries":
+          if ((target.building?.constructionLeft ?? 0) > 0) return rule.error;
+          if (!target.abilities.some((a) => a.code === rule.code && a.level >= 1)) return rule.error;
+          break;
+        case "notCasting": {
+          const pc = target.order === "cast" ? target.pendingCast : null;
+          if (pc && pc.code === rule.code && !pc.fired) return rule.error;
+          break;
+        }
         case "notSummon":
           if (target.isSummon || target.isIllusion) return rule.error;
           break;
@@ -18179,6 +18188,13 @@ export class SimWorld {
     if (itemId && !aimedItem) return false;
     const t = def.target === "unit" && !aimedItem ? this.units.get(targetId) : undefined;
     if (def.target === "unit" && !aimedItem && (!t || this.aimsAtItems(def, true) || !this.castableTarget(u, t, def.targetFlags, code))) return false;
+    // The ACOLYTE'S Sacrifice (`Alam`) is the pit's (`Asac`) asked from the other end: one rite,
+    // two buttons ("Target a Sacrificial Pit to sacrifice the Acolyte…" / "Target an Acolyte to
+    // sacrifice it…"). So it is handed to the pit, whose cast already walks the Acolyte in
+    // (TARGET_COMES_TO_CASTER) and turns it into the Shade on arrival — the target rules above
+    // (TARGET_RULES `Alam`) have vouched that `t` is a finished pit with no Acolyte already on
+    // the way. Transforming the Acolyte inside its OWN cast instead would end that cast twice.
+    if (code === "Alam" && t) return this.issueCast(t.id, "Asac", u.id);
     // An attack modifier aimed by hand: not a cast at all, but an ATTACK carrying one
     // enhanced shot (see isArrowOrb). Checked after the target test so it inherits the
     // same data-driven rules — Searing Arrows may be aimed at a building, Cold Arrows may not.

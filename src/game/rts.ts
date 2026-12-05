@@ -11799,6 +11799,29 @@ export class RtsController {
         return;
       }
     }
+    // A SACRIFICIAL PIT is the other friendly building a right-click USES, the Moon Well's
+    // twin: an Acolyte sent at our own pit is sacrificed in it — the Acolyte's own Sacrifice
+    // (`Alam`, "Target a Sacrificial Pit…"), which the sim hands to the pit and the Acolyte
+    // walks in for. One Acolyte, since a pit takes one at a time (`Pitalreadysacrificing`);
+    // anyone else in the selection, and anything that is not an Acolyte, keeps its orders, and
+    // if that leaves nobody (the research of `usap` aside, the pit busy) the click falls through
+    // to the ordinary walk-up below.
+    if (own && target.abilities.some((a) => a.code === "Asac")) {
+      let sent = false;
+      for (const id of this.orderees) {
+        if (!this.sim.units.get(id)?.abilities.some((a) => a.code === "Alam")) continue;
+        if (this.sim.castError(id, "Alam", picked, 0, 0) !== null) continue;
+        if (this.execute(this.localPlayer, { c: "cast", unitId: id, code: "Alam", targetId: picked, x: 0, y: 0, queued })) {
+          sent = true;
+          break;
+        }
+      }
+      if (sent) {
+        this.ack(false);
+        this.flashRing(target.x, target.y, selR, FLASH_GREEN);
+        return;
+      }
+    }
     // Own (or an ally's) HAUNTED GOLD MINE: the building covers the rock, so a right-click
     // meaning "go and mine" lands on it rather than on the mine. Aim the order at the mine
     // UNDERNEATH — that is what an Acolyte harvests (SimWorld.tickRingHarvest) — and let
