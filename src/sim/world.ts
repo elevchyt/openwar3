@@ -5,7 +5,7 @@ import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
 import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
 import { BlightGrid } from "./blight";
-import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance } from "../data/abilities";
+import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance, leavesForm } from "../data/abilities";
 import { type ItemRegistry, type ItemDef } from "../data/items";
 import { cloneAbilityDef, readAbilityField, writeAbilityField } from "../data/objectData";
 import { ATTACK_TYPES, defenseTypeCode, defenseTypeFrom, targetedAsCode, targetedAsFrom } from "../data/unitFieldCodes";
@@ -1472,6 +1472,15 @@ export type QueuedOrder =
 /** Fallback length of a root/unroot transition, seconds — `Aroo`'s own `Dur1` when the data is
  *  there (2.5), which is also what Liquipedia lists as Root/Uproot's "Animation Duration". */
 const ROOT_MORPH_TIME = 2.5;
+/** The buff group a FORM's own regeneration rate is worn under — Stone Form's `ave5`, 8 hp/s
+ *  "Always" (classic.battle.net, Gargoyle) in place of the statue's blight-only 2. Kept apart
+ *  from "altform" so recomputeStats can tell a rate that REPLACES the racial regeneration from a
+ *  bonus that adds to it. */
+const FORM_REGEN = "altform:regen";
+/** How far, in pathing cells, a flyer coming down onto ground it cannot stand on looks for some
+ *  it can (netLandingSpot) — OURS: 16 cells is 512 world units, past the far side of any stock
+ *  forest a flyer can be over, and the search runs once per landing, never per tick. */
+const LANDING_SEARCH = 16;
 /** Ceiling on a form toggle's transition lock (`Dur1`, see morphToggle). A lock is a unit
  *  standing helpless, and every authored transition in the stock data is under two seconds —
  *  so this only ever bites a custom row that means something else by the column. */
@@ -9436,6 +9445,8 @@ export class SimWorld {
     // clock below goes back to full and nothing else about the body changes. Skipped rather
     // than run as a from===to morph so the renderer isn't asked to re-skin a unit into itself.
     const paid = to === alternate && to !== u.typeId && !!this.morphPriceOf(lvl);
+    // Taken before the body changes: morphUnit re-derives immunity off the new ability list.
+    const wasImmune = u.magicImmune;
     if (to !== u.typeId) this.morphUnit(u, to);
     // A PAID morph is a unit being bought, and it arrives with the mana a bought one is born
     // with — UnitBalance `mana0`, 0 for the Destroyer against its pool of 400 — rather than a
@@ -9499,11 +9510,16 @@ export class SimWorld {
     // Read blind (DataE for everyone) this handed Robo-Goblin 5 bonus HIT POINTS instead of
     // 5 Strength and gave the Alchemist a half a hit point for his move-speed column.
     // Applied as buffs so leaving the form takes them off again with the rest of the morph.
-    u.buffs = u.buffs.filter((b) => b.group !== "altform");
+    u.buffs = u.buffs.filter((b) => b.group !== "altform" && b.group !== FORM_REGEN);
     if (to === alternate) {
       if (def.code === "AEme") {
         const bonusHp = this.dataOf(lvl, 4, 0);
         if (bonusHp > 0) this.applyBuffInternal(u, { kind: "maxHp", group: "altform", timeLeft: Infinity, sourceId: u.id, value: bonusHp });
+      } else if (def.code === "Astn") {
+        // `ave5` "Hit Points Regenerated Per Second" — the statue's RATE, replacing the body's own
+        // blight-only regeneration (see FORM_REGEN and spells.ts `Astn`).
+        const regen = this.dataOf(lvl, 4, 0);
+        if (regen > 0) this.applyBuffInternal(u, { kind: "hpRegen", group: FORM_REGEN, timeLeft: Infinity, sourceId: u.id, value: regen });
       } else if (def.code === "ANrg") {
         const str = this.dataOf(lvl, 4, 0);
         const def0 = this.dataOf(lvl, 5, 0);
@@ -9532,6 +9548,22 @@ export class SimWorld {
     u.etherealForm = !u.weapon && this.isEtherealForm(u.typeId);
     if (!u.weapon) this.stop(u.id);
     this.recomputeStats(u);
+    // A body that comes with SPELL IMMUNITY sheds what the other side cast on the old one: "As
+    // the Gargoyle gains Spell Immunity, transforming into Stone Form is a common way to get rid
+    // of negative status effects, especially Drunken Haze" (Liquipedia, Gargoyle). What goes is
+    // what a dispel would take (`survivesDispel`, a clock of its own) and only the debuffs — a
+    // buff hung by the bearer's own side stays, the same polarity rule `worthDispelling` reads.
+    // Stone Form's `ugrm` (abilList `Astn,ACmi`) is the stock case; it is asked of the edge, so
+    // a map's own immune form gets it too.
+    if (!wasImmune && u.magicImmune) {
+      const before = u.buffs.length;
+      u.buffs = u.buffs.filter((b) => {
+        if (survivesDispel(b) || !clockedBuff(b)) return true;
+        const src = this.units.get(b.sourceId);
+        return !src || src.team === u.team;
+      });
+      if (u.buffs.length !== before) this.recomputeStats(u);
+    }
     return true;
   }
 
@@ -9635,6 +9667,18 @@ export class SimWorld {
     u.radius = def.collision || u.radius;
     u.footprint = u.baseSpeed > 0 ? footprintCells(u.radius) : 0;
     u.altitudeShift = { to: 0, rate, wait: false };
+    // …and it comes down somewhere a GROUND body can be. A Gargoyle that turns to stone over a
+    // forest, or a storm crow that becomes a druid over the water, cannot stand where it was
+    // flying, so it is carried, on the descent's own clock, to the nearest free walkable block —
+    // the rule a net already follows for a flyer it pulls down (netLandingSpot: "dragged …
+    // until it finds an empty, walkable cell it can take up", the developer's account of the
+    // original). No source names a refusal for this, and [Errors] `Cantland` belongs to the
+    // transports' unload, so the press is not refused.
+    const spot = this.netLandingSpot(u, 0);
+    if (spot) {
+      const d = Math.hypot(spot[0] - u.x, spot[1] - u.y);
+      if (d > 0.5) u.altitudeShift.drag = { x: spot[0], y: spot[1], rate: d / (secs > 0 ? secs : ALTITUDE_BLEND_TIME) };
+    }
   }
 
   /**
@@ -9677,13 +9721,32 @@ export class SimWorld {
 
   /** Where a netted flyer may lie on the ground — its own spot when that is free, else the
    *  first free walkable block along the line to the net's thrower, else the nearest one
-   *  round about. Null when it is already somewhere it can lie (or there is no grid). */
+   *  round about. Null when it is already somewhere it can lie (or there is no grid). A flyer
+   *  LANDING by a morph asks it too, with no thrower (`sourceId` 0 — see shiftAltitude). */
   private netLandingSpot(u: SimUnit, sourceId: number): [number, number] | null {
     if (!this.grid) return null;
-    const n = Math.max(1, footprintCells(this.unitReg?.get(u.typeId)?.collision || u.radius));
+    const r = this.unitReg?.get(u.typeId)?.collision || u.radius;
+    const n = Math.max(1, footprintCells(r));
+    // A body that holds NO cells is still a body: a statue or a burrowed Fiend stands with a
+    // footprint of 0 (it cannot move, so it reserves nothing — see shiftAltitude), and the grid
+    // alone let two Gargoyles turned to stone side by side come down on the same block, four
+    // units apart. So the ground bodies in reach are asked too, by their collision radii.
+    const reach = (LANDING_SEARCH + n) * PATHING_CELL + r;
+    const bodies: SimUnit[] = [];
+    for (const o of this.units.values()) {
+      const at = o.altitudeShift?.drag ?? o;
+      if (o !== u && o.hp > 0 && !o.flying && !o.building && Math.abs(at.x - u.x) < reach && Math.abs(at.y - u.y) < reach) bodies.push(o);
+    }
     const free = (x: number, y: number): boolean => {
       const [cx0, cy0] = this.grid.footprintOrigin(x, y, n);
-      return this.blockFree(cx0, cy0, n) && this.grid.playable(...this.grid.worldToCell(x, y));
+      if (!this.blockFree(cx0, cy0, n) || !this.grid.playable(...this.grid.worldToCell(x, y))) return false;
+      // …where it is GOING to stand, for a body still being carried down (two Gargoyles turned to
+      // stone on one tick: the first is not there yet when the second looks).
+      for (const o of bodies) {
+        const at = o.altitudeShift?.drag ?? o;
+        if (Math.hypot(at.x - x, at.y - y) < o.radius + r) return false;
+      }
+      return true;
     };
     if (free(u.x, u.y)) return null;
     const src = this.units.get(sourceId);
@@ -9697,7 +9760,24 @@ export class SimWorld {
         if (free(x, y)) return [x, y];
       }
     }
-    return this.nearestFreeBlock(u.x, u.y, n, 12, false, (x, y) => free(x, y));
+    // …else the nearest free block round about. Not `nearestFreeBlock`: that one also asks for a
+    // walkable straight LINE to the spot, the right question for a unit stepping off a tile and
+    // the wrong one for a body coming down out of the air — from the middle of a forest no line
+    // leads anywhere, so a Gargoyle turned to stone over the trees found nowhere at all and
+    // stood in them. Nearest by distance over a disc, first in scan order on a tie (the sim is
+    // deterministic), so a corner of one ring never beats the middle of the next.
+    let best: [number, number] | null = null;
+    let bestD = Infinity;
+    for (let dy = -LANDING_SEARCH; dy <= LANDING_SEARCH; dy++) {
+      for (let dx = -LANDING_SEARCH; dx <= LANDING_SEARCH; dx++) {
+        const d = dx * dx + dy * dy;
+        if (d === 0 || d > LANDING_SEARCH * LANDING_SEARCH || d >= bestD) continue;
+        const x = u.x + dx * PATHING_CELL;
+        const y = u.y + dy * PATHING_CELL;
+        if (free(x, y)) { best = [x, y]; bestD = d; }
+      }
+    }
+    return best;
   }
 
   /** Fly the altitude change `shiftAltitude` booked, one tick at a time. */
@@ -15550,7 +15630,10 @@ export class SimWorld {
     u.manaRegen = this.manaRegenSuspended(u)
       ? 0
       : this.baseManaRegen(u) + manaRegenBonus + item.manaRegen + upg.manaRegen;
-    u.hpRegen = this.typeHpRegen(u) + (u.isHero ? REGEN_PER_STR() * u.str : 0) + hpRegenBonus + item.hpRegen + upg.hpRegen;
+    // A FORM whose row states its own regeneration RATE (Stone Form's 8, FORM_REGEN) takes the
+    // place of the type's racial regeneration rather than stacking on it.
+    const formRegen = u.buffs.some((b) => b.group === FORM_REGEN);
+    u.hpRegen = (formRegen ? 0 : this.typeHpRegen(u)) + (u.isHero ? REGEN_PER_STR() * u.str : 0) + hpRegenBonus + item.hpRegen + upg.hpRegen;
     // Vampiric Aura only — the Mask of Death's life steal is an ORB (exclusive with every
     // other orb, and it works on a ranged attack), so it is applied at the blow instead.
     u.lifesteal = lifesteal;
@@ -17630,7 +17713,8 @@ export class SimWorld {
     // A PERMANENT form has nothing to press once it is worn (the card hides the button, see
     // morphIsPermanent) — a Destroyer is not a statue that can go back.
     if (this.isFormToggle(def) && this.morphIsPermanent(lvl) && def.levelData.some((l) => altFormOf(l) === u.typeId)) return SILENT_REFUSAL;
-    if (ab.cooldownLeft > 0) return "Cooldown"; // "Spell is not ready yet."
+    // The way BACK out of a form toggle does not wait for the clock (leavesForm).
+    if (ab.cooldownLeft > 0 && !leavesForm(u.typeId, def)) return "Cooldown"; // "Spell is not ready yet."
     if (u.mana < this.castCost(u, def, lvl)) return "Nomana"; // "Not enough mana."
     // …and a PAID morph asks the purse, with the lines a Slaughterhouse asks a new statue with.
     const price = this.morphPriceOf(lvl);
@@ -18234,7 +18318,7 @@ export class SimWorld {
       // Gate on affordability up front so the caster never winds up a spell it
       // can't pay for. Mana/cooldown are only COMMITTED at the effect (below), so
       // interrupting the wind-up cancels the spell for free.
-      if (ab.cooldownLeft > 0 || u.mana < lvl.cost) {
+      if ((ab.cooldownLeft > 0 && !leavesForm(u.typeId, def)) || u.mana < lvl.cost) {
         this.stop(u.id);
         return;
       }
@@ -18324,7 +18408,9 @@ export class SimWorld {
     // was drained (Mana Burn) mid-wind-up. Abilities that committed at wind-up start
     // (PRECAST_WARNING) already paid, so skip the charge and fire regardless.
     if (!pc.committed) {
-      if (u.mana < lvl.cost || ab.cooldownLeft > 0) {
+      // Asked before the effect flips the body: leaving a form is no cast for the clock.
+      const leaving = leavesForm(u.typeId, def);
+      if (u.mana < lvl.cost || (ab.cooldownLeft > 0 && !leaving)) {
         this.stop(u.id);
         return;
       }
@@ -18336,7 +18422,7 @@ export class SimWorld {
         return;
       }
       u.mana -= lvl.cost;
-      ab.cooldownLeft = lvl.cooldown;
+      if (!leaving) ab.cooldownLeft = lvl.cooldown;
     }
     pc.fired = true;
     // Casting reveals, the same as attacking ("anything but move or stop"). This runs BEFORE

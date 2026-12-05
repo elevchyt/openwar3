@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 331, **partial** 2, **passive** 14, **todo** 54.
+Totals: 799 rows — **alias** 398, **done** 332, **partial** 2, **passive** 14, **todo** 53.
 
 ## Art paths this install does not ship
 
@@ -70,10 +70,10 @@ The morph family is one mechanism, not seven. Every two-form ability names both 
 outright — DataA "Normal Form Unit" and an "Alternate Form Unit" column — so morphing
 IS the ability and the target unit's own row supplies the behaviour (a burrowed Crypt
 Fiend cannot move because ucrm has spd "-", not because anything says so in code).
-`morphToggle` is generic and already carries Burrow and Call to Arms. Bear Form,
-Crow Form, Stone Form, Destroyer Form and Submerge are the same shape and are NOT
-switched on yet: each has its own wrinkle (a morph time, a travel form, a timed ult
-rather than a toggle), and enabling them unexamined ships five half-right abilities.
+`morphToggle` is generic and carries all of them — Burrow, Call to Arms, Bear Form,
+Crow Form, Stone Form, Destroyer Form, Submerge and the hero forms — each switched on
+beside its own unit, because each has a wrinkle of its own (a morph time, a travel
+form, a price, a landing, a cooldown that only gates the way IN — `leavesForm`).
 Watch the column: the alternate form is UnitID1 for Abur but DataB for Amil, because
 AbilityMetaData names the columns per ability (see altFormOf).
 
@@ -87,7 +87,7 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-47 distinct base `code`s cover the 54 todo rows. Implementing one
+46 distinct base `code`s cover the 53 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in.
 
 | Base | Name | Rows | targs1 | Order | IDs |
@@ -135,7 +135,6 @@ clears every alias that derives from it, so this is the order the work pays off 
 | `Asod` | Spawn Skeleton | 1 |  |  | `Asod` |
 | `Aspa` | Spider Attack | 1 | ground,ward,item,structure,debris,enemy |  | `Aspa` |
 | `Aspi` | Spiked Barricades | 1 | enemy |  | `Aspi` |
-| `Astn` | Stone Form | 1 |  | stoneform | `Astn` |
 | `Atwa` | Tornado Wander | 1 |  |  | `Atwa` |
 | `Atol` | Tree of Life upgrade ability | 1 |  |  | `Atol` |
 | `Attu` | Turret | 1 |  |  | `Attu` |
@@ -864,7 +863,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | x | `AEsf` | `AEsf` | Starfall | nightelf | H |  | air,ground,structure,enemy,neutral |  | starfall | Priestess - Starfall |
 | x | `Asta` | `Asta` | Stasis Trap | orc |  |  | ground,neutral,enemy |  | stasistrap | Stasis Trap |
 | x | `Aste` | `Aste` | Steal | other |  | I | notself | 2 |  | ManaSteal |
-|   | `Astn` | `Astn` | Stone Form | undead |  |  |  |  | stoneform | Stone Form |
+| x | `Astn` | `Astn` | Stone Form | undead |  |  |  |  | stoneform | Stone Form |
 | x | `AHtb` | `AHtb` | Storm Bolt | human | H |  | air,ground,debris,enemy,neutral,organic | 1 | thunderbolt | Mountain King - Thunder Bolt |
 | ~ | `ANsb` | `AHtb` | Storm Bolt | creeps | H |  | air,ground,debris,enemy,neutral,organic | 1 | thunderbolt | Rexxar - Storm Bolt |
 | x | `Arav` | `Arav` | Storm Crow Form | nightelf |  |  |  |  | ravenform | Raven Form (Druid) |

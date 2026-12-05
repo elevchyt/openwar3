@@ -339,10 +339,10 @@ lines.push("The morph family is one mechanism, not seven. Every two-form ability
 lines.push("outright — DataA \"Normal Form Unit\" and an \"Alternate Form Unit\" column — so morphing");
 lines.push("IS the ability and the target unit's own row supplies the behaviour (a burrowed Crypt");
 lines.push("Fiend cannot move because ucrm has spd \"-\", not because anything says so in code).");
-lines.push("`morphToggle` is generic and already carries Burrow and Call to Arms. Bear Form,");
-lines.push("Crow Form, Stone Form, Destroyer Form and Submerge are the same shape and are NOT");
-lines.push("switched on yet: each has its own wrinkle (a morph time, a travel form, a timed ult");
-lines.push("rather than a toggle), and enabling them unexamined ships five half-right abilities.");
+lines.push("`morphToggle` is generic and carries all of them — Burrow, Call to Arms, Bear Form,");
+lines.push("Crow Form, Stone Form, Destroyer Form, Submerge and the hero forms — each switched on");
+lines.push("beside its own unit, because each has a wrinkle of its own (a morph time, a travel");
+lines.push("form, a price, a landing, a cooldown that only gates the way IN — `leavesForm`).");
 lines.push("Watch the column: the alternate form is UnitID1 for Abur but DataB for Amil, because");
 lines.push("AbilityMetaData names the columns per ability (see altFormOf).");
 lines.push("");

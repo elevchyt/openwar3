@@ -111,6 +111,7 @@ const ROLES: Partial<Record<Role, readonly string[]>> = {
     "ANrg", // Robo-Goblin
     "ANef", // Storm, Earth and Fire
     "Abur", // Burrow — a Crypt Fiend hiding to regenerate (see MORPH_WHEN)
+    "Astn", // Stone Form — a Gargoyle turning to stone to heal (see MORPH_WHEN)
     // Destroyer Form. Named, because the derivation would grade it `summon` off its `UnitID1`
     // (`ubsp`) — and a "summon" is pressed in every fight, which spends the race's only healer
     // and 100/50/2 on the first scuffle it walks into. See `destroyerWanted`.
@@ -495,13 +496,14 @@ const HAND_AUTOCAST = new Set<string>([
  * A morph's condition. The classic caster refuses this whole family; Computer+ is asked to use
  * it, so each one needs a rule of its own — a shape change is not a spell you spam.
  */
-const MORPH_WHEN: Record<string, "engage" | "regen" | "destroyer"> = {
+const MORPH_WHEN: Record<string, "engage" | "regen" | "stone" | "destroyer"> = {
   Abrf: "engage", // Bear Form: the Druid's fighting body. Morph when a fight starts and stay.
   AEme: "engage", // Metamorphosis
   ANcr: "engage", // Chemical Rage
   ANrg: "engage", // Robo-Goblin
   ANef: "engage", // Storm, Earth and Fire
   Abur: "regen", // Burrow: a hurt Crypt Fiend digs in to heal, and only with nothing near it
+  Astn: "stone", // Stone Form: a hurt Gargoyle turns to stone to heal, fight or no fight — see `STONE_HEALED`
   Aave: "destroyer", // Destroyer Form: a one-way, paid morph with rules of its own — see `destroyerWanted`
 };
 
@@ -530,6 +532,16 @@ const DESTROYER_CAP = 2;
 const DESTROYER_CAP_TEAM = 4;
 /** Destroyer Form, by base code. */
 const DESTROYER_FORM = "Aave";
+
+/**
+ * STONE FORM'S RULE. A Gargoyle at `NEAR_DEATH` turns to stone and stays stone until it is back
+ * at this share of its life — OURS, nothing states it. Unlike Burrow it does NOT wait for the
+ * fight to clear: "Use Stone Form to heal the Gargoyles. You can even do it right next to the
+ * enemy since the armor is so thick" (classic.battle.net, Gargoyle; Liquipedia repeats it), and
+ * a statue is immune to the spells that would finish it. The 30-second cooldown only gates the
+ * way IN (data/abilities.ts `leavesForm`), so the way out is always there to take.
+ */
+const STONE_HEALED = 0.9;
 
 /** How hurt something has to be before a heal is spent on it. */
 const HURT = 0.75;
@@ -1699,6 +1711,10 @@ export class PlusCaster {
       const hurt = u.hp / Math.max(1, u.maxHp) <= NEAR_DEATH;
       const quiet = !foes.some((f) => near(u, f, ENGAGE_LOOK));
       return u.altModel ? !quiet || !hurt : hurt && quiet;
+    }
+    if (MORPH_WHEN[def.code] === "stone") {
+      const share = u.hp / Math.max(1, u.maxHp);
+      return u.altModel ? share >= STONE_HEALED : share <= NEAR_DEATH;
     }
     // A fighting form is entered once and kept: it is the body this unit fights in.
     return engaged && !u.altModel;

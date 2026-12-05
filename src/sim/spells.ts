@@ -3193,10 +3193,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // nothing to write here beyond asking for the swap.
   //
   // The same handler is the mechanism behind Bear Form, Crow Form, Stone Form, Destroyer
-  // Form, Ethereal Form and Submerge — identical columns, different art. They are NOT enabled
-  // yet: each has its own wrinkles (Bear Form's morph time, Crow Form being a travel form,
-  // Metamorphosis being timed rather than a toggle), and enabling a unit's form swap without
-  // checking that unit is how you ship six half-right abilities instead of one right one.
+  // Form and Submerge — identical columns, different art — and each was switched on beside its
+  // own unit, after checking that unit, rather than all at once: every one has a wrinkle of its
+  // own (a morph time, a travel form, a price, a landing), and enabling them unexamined would
+  // have shipped five half-right abilities instead of one right one.
   Abur: (api, caster, def) => { api.morphToggle(caster, def); },
 
   // Root / Unroot (`Aroo`, aliases Aro1/Aro2) — an Ancient pulling itself out of the ground,
@@ -3389,6 +3389,34 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // climb to the Destroyer's `moveHeight` of 240 — see morphToggle / shiftAltitude.
   // Gated on `Requires=Rusp` (Destroyer Form, researched at the Slaughterhouse).
   Aave: (api, caster, def, rank) => { api.morphToggle(caster, def, rank); },
+
+  // STONE FORM (`[Astn]`, the Gargoyle, `Requires=Rusf`) — ugar ⇄ ugrm, Destroyer Form the other
+  // way up: a FLYER that lands as a statue. The swap is the generic one and most of the ability
+  // is the statue's own row: `ugrm` is `movetp foot` / `targType ground` against the Gargoyle's
+  // `fly` / `air`, armour 15 against 3 (the "+12" both wikis print), `spd "-"`, no weapon, and
+  // `abilList = Astn,ACmi` — the Spell Immunity "the Gargoyle only has in Stone Form"
+  // (classic.battle.net, Gargoyle). Four things the row adds, all read in morphToggle:
+  //   • GROUND AT ONCE. `DataB1` Morphing Flags = 7 is Uninterruptable + Immediate Landing +
+  //     Immediate Take-Off (UnitEditorData [morphFlags]; the zhCN WorldEditStrings word the two
+  //     as "morph directly when landing / taking off"), and the morph does happen on the press,
+  //     so the Gargoyle is a ground unit from that instant — "the Gargoyle becomes attackable by
+  //     ground units as soon as it is activated" and "is immediately considered a ground unit
+  //     once Stone Form is activated", which is how it dodges a Batrider's air-only Unstable
+  //     Concoction (warcraft.wiki.gg, Gargoyle). It sinks over `DataC1` 0.5 s (Altitude
+  //     Adjustment Duration). `DataD1` 0.5 is the Landing Delay Time, the pause a NON-immediate
+  //     landing takes before it morphs — Immediate Landing is set, so it is never spent here.
+  //   • 8 HIT POINTS A SECOND, everywhere. `DataE1` is `ave5`, "Hit Points Regenerated Per
+  //     Second" (zhCN 每秒生命回复, meta scoped to `Aave,Astn`), and the Ubertip quotes it as THE
+  //     rate: "a regeneration rate of <Astn,DataE1> hit points per second". Classic.battle.net
+  //     prints the statue's regeneration as "Always (8 HP/sec)" against the Gargoyle's "Blight",
+  //     so it replaces ugrm's own blight-only 2 rather than adding to it.
+  //   • DEBUFFS SHED. "As the Gargoyle gains Spell Immunity, transforming into Stone Form is a
+  //     common way to get rid of negative status effects, especially Drunken Haze" (Liquipedia,
+  //     Gargoyle) — what a dispel would take, and only what the OTHER side hung on it.
+  //   • A COOLDOWN ONLY ON THE WAY IN. `Cool1` = 30, but "Gargoyles can always leave Stone Form,
+  //     but they must wait 30 seconds before returning to it a second time" (classic.battle.net)
+  //     — see `leavesForm` in data/abilities.ts.
+  Astn: (api, caster, def, rank) => { api.morphToggle(caster, def, rank); },
 
   // DEVOUR MAGIC (`[Advm]`, the Destroyer) — a dispel that FEEDS. Every unit in `Area1` = 200
   // around the point loses its buffs, a summon takes `DataE1` = 160, and the Destroyer is paid

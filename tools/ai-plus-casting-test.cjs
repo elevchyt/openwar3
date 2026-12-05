@@ -93,6 +93,9 @@ const ABILS = {
   // DESTROYER FORM, with its real row: `[Aave]` no target, `Cast1` 1, `Dur1` 1.1, `DataA1` uobs,
   // `UnitID1` ubsp. Its price and its research are `castUseError`'s, answered yes by the stub.
   Aave: { code: "Aave", target: "none", autocast: false, targetFlags: [], levelData: [lvl({ castTime: 1, duration: 1.1, dataStr: ["uobs"], summon: "ubsp", data: [NaN, 31, 1, 0, 8] })] },
+  // STONE FORM, with its real row: `[Astn]` no target, `Cast1` 0.7, `Dur1` 0.5, `Cool1` 30,
+  // `DataA1` ugar, `UnitID1` ugrm, DataB..E 7 / 0.5 / 0.5 / 8.
+  Astn: { code: "Astn", target: "none", autocast: false, unOrder: "unstoneform", targetFlags: [], levelData: [lvl({ castTime: 0.7, duration: 0.5, cooldown: 30, dataStr: ["ugar"], summon: "ugrm", data: [NaN, 7, 0.5, 0.5, 8] })] },
   // CANNIBALIZE, SIPHON MANA and HEX — the three buttons the hero pairings and the Ghoul report
   // turned on (plus/casting.ts `CANNIBALIZE_HP`, `SIPHON_MANA`, `HEX_HERO_FIRST`). Real rows:
   // `[Acan]` no target (it finds its own corpse), `[AHdr]` "air,ground,organic,notself" `Rng1`
@@ -853,6 +856,18 @@ console.log("\n-- The Destroyer devours magic, and a statue becomes one when it 
 }
 const statue = (o = {}) => caster({ abilId: "Aave", isHero: false, typeId: "uobs", maxHp: 500, hp: 500, ...o });
 const soldiers = (n, o = {}) => Array.from({ length: n }, (_, i) => unit({ owner: 1, x: 300 + 20 * i, maxMana: 0, mana: 0, ...o }));
+// STONE FORM: a hurt Gargoyle turns to stone to heal, in a fight or out of one, and flies again
+// once it is mended (plus/casting.ts `STONE_HEALED`).
+{
+  const garg = (o = {}) => caster({ abilId: "Astn", isHero: false, typeId: "ugar", maxHp: 410, hp: 410, ...o });
+  check("a healthy Gargoyle stays in the air", cast([garg(), ...soldiers(2)]), null);
+  const hurt = cast([garg({ hp: 150 }), ...soldiers(2)]);
+  check("…a hurt one turns to stone, enemies beside it or not", hurt && hurt.code, "Astn");
+  check("…and with no fight at all", (cast([garg({ hp: 150 })]) || {}).code, "Astn");
+  check("a statue still mending stays stone", cast([garg({ typeId: "ugrm", altModel: true, hp: 300 }), ...soldiers(2)]), null);
+  const mended = cast([garg({ typeId: "ugrm", altModel: true, hp: 400 }), ...soldiers(2)]);
+  check("…and a mended one takes wing again", mended && mended.code, "Astn");
+}
 {
   const s1 = statue();
   const s2 = unit({ typeId: "uobs", x: -100 });

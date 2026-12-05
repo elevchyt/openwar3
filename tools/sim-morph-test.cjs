@@ -87,7 +87,11 @@ const ABILS = {
 };
 const abilReg = { get: (id) => ABILS[id] };
 
-const world = new SimWorld({ width: 8, height: 8, cell: 128, blocked: new Uint8Array(64) }, 1, abilReg, undefined, unitReg);
+// A REAL grid, open and centred on the origin: a flyer that lands by a morph asks it where a
+// ground body may stand (netLandingSpot), which a hand-rolled object cannot answer.
+const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
+const GRID_W = 64, GRID_H = 64;
+const world = new SimWorld(new PathingGrid({ width: GRID_W, height: GRID_H, flags: new Uint8Array(GRID_W * GRID_H) }, [-(GRID_W * 32) / 2, -(GRID_H * 32) / 2]), 1, abilReg, undefined, unitReg);
 
 function fiend(typeId = "ucry") {
   const d = UNITS[typeId];
@@ -470,6 +474,66 @@ function druid(id, typeId = "edoc") {
   check("a script's fly height with a rate is travelled", u.flyHeight, 140);
   world.setUnitFlyHeight(u.id, 300, 0);
   check("…and without one is written", [u.flyHeight, u.altitudeShift], [300, null]);
+}
+
+// --- Stone Form: a flyer that lands as a statue --------------------------------------------
+// `[Astn]` Cast1 0.7, Dur1 0.5, Cool1 30, DataA1 ugar, DataB1 7 (Uninterruptable + Immediate
+// Landing + Immediate Take-Off), DataC1 0.5 ("Altitude Adjustment Duration"), DataD1 0.5
+// ("Landing Delay Time"), DataE1 8 (`ave5` "Hit Points Regenerated Per Second"), UnitID1 ugrm
+// (Units\AbilityData.slk). The two bodies off UnitData/UnitBalance/UnitAbilities.slk: ugar fly at
+// 240, collision 8, armour 3, regen 2 blight; ugrm foot, collision 32, armour 15, spd "-", regen 2
+// blight, abilList Astn,ACmi (`ACmi` is code `Amim`, Spell Immunity).
+{
+  const { leavesForm } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
+  UNITS.ugar = { id: "ugar", classification: [], acquireRange: 500, hitPoints: 410, armor: 3, armorType: "none", sightDay: 1600, sightNight: 800, speed: 350, moveType: "fly", moveHeight: 240, collision: 8, hpRegen: 2, regenType: "blight", abilities: ["Astn"], heroAbilities: [], autoAbility: "", weapons: [{ enabled: true, targets: ["air"], damage: 60, dice: 1, sides: 9, cooldown: 1.4, damagePoint: 0.33, backswing: 1, range: 128, rangeBuffer: 250, weaponType: "normal", attackType: "normal", missileArt: "", missileSpeed: 0, spillDist: 0, spillRadius: 0, damageLoss: 0 }] };
+  UNITS.ugrm = { id: "ugrm", classification: [], acquireRange: 500, hitPoints: 410, armor: 15, armorType: "none", sightDay: 1600, sightNight: 800, speed: 0, moveType: "foot", moveHeight: 0, collision: 32, hpRegen: 2, regenType: "blight", abilities: ["Astn", "ACmi"], heroAbilities: [], autoAbility: "", weapons: [] };
+  ABILS.Astn = { id: "Astn", code: "Astn", unOrder: "unstoneform", levelData: [lvl({ dataStr: ["ugar"], summon: "ugrm", data: [NaN, 7, 0.5, 0.5, 8], castTime: 0.7, duration: 0.5, cooldown: 30 })] };
+  ABILS.ACmi = { id: "ACmi", code: "Amim", unOrder: "", levelData: [lvl({})] };
+
+  const enemy = fiend("ucry");
+  Object.assign(enemy, { id: 90, owner: 1, team: 1 });
+  world.units.set(enemy.id, enemy);
+  const u = fiend("ugar");
+  Object.assign(u, { id: 91, hp: 205, maxHp: 410, baseMaxHp: 410, baseArmor: 3, armorType: "none", radius: 8, flying: true, webbed: false, flyHeight: 240, altitudeShift: null, altFormLeft: 0, altFormAbil: "", morphT: 0, magicImmune: false, abilities: [{ id: "Astn", code: "Astn", level: 1, cooldownLeft: 0, autocastOn: false }] });
+  world.units.delete(1);
+  world.units.set(u.id, u);
+  // A Drunken Haze-shaped debuff from the enemy, and a buff the Gargoyle's own side put on it.
+  u.buffs = [
+    { kind: "slow", group: "haze", timeLeft: 10, sourceId: enemy.id, value: 0.5, value2: 0 },
+    { kind: "haste", group: "lust", timeLeft: 10, sourceId: u.id, value: 0.25, value2: 0.25 },
+  ];
+  world.recomputeStats(u);
+  check("a Gargoyle off the blight regenerates nothing (its 2 is blight-only)", u.hpRegen, 0);
+
+  check("Stone Form is allowed", world.castUseError(u.id, "Astn"), null);
+  check("the Gargoyle turns to stone", [world.morphToggle(u, ABILS.Astn), u.typeId], [true, "ugrm"]);
+  check("…and is a GROUND unit the instant it does (Immediate Landing)", [u.flying, u.radius], [false, 32]);
+  check("…though it is still up where it was, to sink", u.flyHeight, 240);
+  world.tickAltitude(u, 0.25);
+  check("…over DataC1's half second (half way in a quarter)", u.flyHeight, 120);
+  world.tickAltitude(u, 0.3);
+  check("…and down", [u.flyHeight, u.altitudeShift], [0, null]);
+  check("…locked through Cast1 + Dur1", Math.round(u.morphT * 100) / 100, 1.2);
+  check("…the statue's armour", u.armor, 15);
+  check("…unable to move or attack", [u.speed, u.weapon], [0, null]);
+  check("…immune to spells (ugrm's ACmi)", u.magicImmune, true);
+  check("…having shed the enemy's debuff and kept its own side's buff", u.buffs.filter((b) => b.group === "haze" || b.group === "lust").map((b) => b.group), ["lust"]);
+  check("…regenerating DataE1's 8 a second off the blight, in place of the 2", u.hpRegen, 8);
+
+  // Pressing it starts the 30 seconds; the way back does not wait for them.
+  u.abilities[0].cooldownLeft = 30;
+  check("leaving Stone Form is a way back (leavesForm)", leavesForm(u.typeId, ABILS.Astn), true);
+  check("…but not while it is still turning to stone (the morph lock)", world.castUseError(u.id, "Astn"), world.constructor.SILENT_REFUSAL);
+  u.morphT = 0;
+  check("…and once it is a statue, allowed while the cooldown runs", world.castUseError(u.id, "Astn"), null);
+  check("the statue takes wing again", [world.morphToggle(u, ABILS.Astn), u.typeId], [true, "ugar"]);
+  check("…still on the ground while it changes shape", [u.flying, u.flyHeight], [false, 0]);
+  u.morphT = 0;
+  world.tickAltitude(u, 0.25);
+  check("…then a flyer with its own collision, climbing", [u.flying, u.radius, u.flyHeight], [true, 8, 120]);
+  check("…no longer immune, nor regenerating off the blight", [u.magicImmune, u.hpRegen], [false, 0]);
+  check("but turning to stone again waits out the cooldown", [leavesForm(u.typeId, ABILS.Astn), world.castUseError(u.id, "Astn")], [false, "Cooldown"]);
+  world.units.delete(enemy.id);
 }
 
 // --- a hero in a form is still the hero -------------------------------------------------

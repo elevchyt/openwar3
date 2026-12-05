@@ -76,7 +76,7 @@ import { loadUberSplatRegistry, type UberSplatDef, type UberSplatRegistry } from
 import { loadLightningRegistry } from "../data/lightning";
 import { ageAfter, rewindFrame, seekFrame, specialFxPhaseAt, type SpecialFxClips } from "./specialFxClock";
 import { pickEffectSequence, yawPitchRollQuat } from "./effectAnim";
-import { loadAbilityRegistry, mdlPath, type AbilityRegistry, type AbilityDef, type BuffFx, isRepairCode, KNOWN_ABILITIES, TREE_UPGRADE_ABILITY, requiredHeroLevel, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, type AbilityLevel, iconAt, isStance } from "../data/abilities";
+import { loadAbilityRegistry, mdlPath, type AbilityRegistry, type AbilityDef, type BuffFx, isRepairCode, KNOWN_ABILITIES, TREE_UPGRADE_ABILITY, requiredHeroLevel, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, type AbilityLevel, iconAt, isStance, leavesForm } from "../data/abilities";
 import { isDesktopApp } from "../assets/nativeInstall";
 import { loadCommandStrings, disabledIconPath, isButtonIcon, MISSING_ICON_URL, iconFileCandidates, type CommandStrings } from "../data/commandStrings";
 import { resolveTipRefs } from "../data/tipRefs";
@@ -16139,7 +16139,9 @@ export class MapViewerScene {
       // Dragons) carries neither art nor position and does not. Without this the Frost Wyrm
       // grew a blank button in the top-left corner, on top of whatever was already there.
       if (passive && !def.icon) continue;
-      const onCd = ready.ab.cooldownLeft > 0;
+      // …and the way BACK out of a form toggle is never on the clock (leavesForm): a statue's
+      // "Gargoyle Form" is live while the 30 seconds Stone Form started are still running.
+      const onCd = ready.ab.cooldownLeft > 0 && !leavesForm(ready.unit.typeId, def);
       // What THIS press costs — a toggle's OFF half is free (castCostOf), and the wash and the
       // printed price both have to say so or the button reads as one the hero cannot afford.
       const manaCost = castCostOf(ready.unit, def, ready.lvl);

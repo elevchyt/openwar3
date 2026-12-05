@@ -1079,7 +1079,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   Aweb: { target: "unit", autocast: true },
   // Burrow — the Crypt Fiend digs in (`Order=burrow` / `Unorder=unburrow`). A form toggle
   // between the two units the ability names; Abu2/Abu3/Abu5 alias it for the scarabs and the
-  // Barbed Arachnathid. See the handler for why its sibling morphs are not listed here yet.
+  // Barbed Arachnathid. Its sibling morphs are listed below, each beside its own unit.
   Abur: { target: "none" },
   // The two DRUID forms, and they are the same row shape as every morph above — `DataA1` names
   // the normal body and `UnitID1` the alternate, which is the whole of what `morphToggle`
@@ -1100,6 +1100,10 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // Magic is aimed at the GROUND (`Area1` 200 at `Rng1` 600 — Liquipedia "Area Target"); Absorb
   // Mana at one of your own units (`targs1 = player`).
   Aave: { target: "none" },
+  // STONE FORM (`[Astn]`, the Gargoyle) — ugar ⇄ ugrm, the last of the morph family to get a
+  // button. The same row shape as Destroyer Form, the flyer that lands as a statue rather than
+  // the statue that takes off; spells.ts `Astn` says what the row adds on top of the swap.
+  Astn: { target: "none" },
   Advm: { target: "point" },
   Aabs: { target: "unit" },
   // The three REGENERATION auras — and the two Fountains, which are nothing else. A Fountain
@@ -1221,6 +1225,26 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
  * Unorder" as "is a stance" took its sparkle away and flipped its button to the Off art.
  */
 const STANCE_CODES: ReadonlySet<string> = new Set(["Adef", "Aatp"]);
+
+/**
+ * Is pressing this form toggle now the way BACK — a unit standing in the ability's alternate
+ * form, of a toggle with an off-switch (`Unorder`) that is not a one-way door (Permanent)?
+ *
+ * That half is NOT A CAST as far as the cooldown goes: it neither waits for the clock nor starts
+ * it. Classic.battle.net's Gargoyle page says so of the one toggle where it shows — Stone Form,
+ * `Cool1` = 30 — in as many words: "Gargoyles can always leave Stone Form, but they must wait 30
+ * seconds before returning to it a second time." The clock the ENTRY started runs on under the
+ * statue and is what the Stone Form button shows once the Gargoyle is back in the air. Every
+ * other toggle with an Unorder has no cooldown worth the name (Robo-Goblin's 1 s), so nothing
+ * else moves; Ethereal Form is two abilities (`Aetf`/`Acpf`, each with its own 30) and no
+ * Unorder, so it is not asked.
+ *
+ * Read off the unit TYPE so the command card (a renderer copy) and the sim ask the same thing.
+ */
+export function leavesForm(typeId: string, def: Pick<AbilityDef, "unOrder" | "levelData">): boolean {
+  if (!def.unOrder) return false;
+  return def.levelData.some((l) => (l.summon || l.dataStr?.[1]) === typeId && !(morphFlags(l) & MORPH_FLAG_PERMANENT));
+}
 export function isStance(def: Pick<AbilityDef, "autocast" | "unOrder" | "code">): boolean {
   return def.autocast && !!def.unOrder && STANCE_CODES.has(def.code);
 }
