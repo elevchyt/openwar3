@@ -18,7 +18,7 @@
 
 import { intToRawcode } from "../lexer";
 import { heroUnitId } from "../../data/units";
-import type { JassPlayer, JassUnit, NativeCtx, RectObj, RegionObj, Runtime } from "../runtime";
+import { regionContains, type JassPlayer, type JassUnit, type NativeCtx, type RectObj, type RegionObj, type Runtime } from "../runtime";
 import { asInt, asNum, jBool, jHandle, type JassValue } from "../values";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
@@ -172,20 +172,12 @@ export function registerPredicateNatives(rt: Runtime): void {
   xyVision("IsMaskedToPlayer", (h, p, x, y) => h.isPointMaskedTo?.(p, x, y));
 
   // --- regions ---
-  // Pure geometry against the rects a region is made of, so there is no hook: a region is a
-  // script object (RegionObj) and its rects are script objects, and the engine never held
-  // either. A region is a UNION — `RegionAddRect` can be called any number of times — so the
-  // test is "inside any one of them".
+  // Pure geometry against the cells a region is made of, so there is no hook: a region is a
+  // script object (RegionObj) and the engine never held it. The point is in the region when the
+  // 32×32 cell it is in is.
   const inRegion = (c: NativeCtx, regionV: JassValue, x: number, y: number): boolean => {
     const reg = c.rt.data<RegionObj>(regionV);
-    if (!reg) return false;
-    // A cell RegionClearCell took back out is not in the region, whatever rect covers it.
-    if (reg.holes?.some((h) => x >= h.minx && x < h.maxx && y >= h.miny && y < h.maxy)) return false;
-    for (const id of reg.rects) {
-      const r = c.rt.handles.get(id) as RectObj | undefined;
-      if (r && x >= r.minx && x <= r.maxx && y >= r.miny && y <= r.maxy) return true;
-    }
-    return false;
+    return !!reg && regionContains(reg, x, y);
   };
   def(rt, "IsPointInRegion", (c, a) => jBool(inRegion(c, a[0], asNum(a[1]), asNum(a[2]))));
   def(rt, "IsLocationInRegion", (c, a) => {

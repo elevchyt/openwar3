@@ -5,10 +5,10 @@
 //   set gg_rct_Foo = Rect( minx, miny, maxx, maxy )   // in CreateRegions()
 //   call TriggerRegisterEnterRectSimple( gg_trg_Bar, gg_rct_Foo )
 // so a rect must carry real bounds for the live pump (Interpreter.pumpRegions) to
-// test a unit's position against. Regions are sets of rects; locations are (x,y)
-// points many BJs pass around (RectFromLoc, CreateUnitAtLoc, …).
+// test a unit's position against. Regions are sets of 32×32 cells (RegionObj); locations are
+// (x,y) points many BJs pass around (RectFromLoc, CreateUnitAtLoc, …).
 
-import type { NativeCtx, RectObj, RegionObj, Runtime } from "../runtime";
+import { editRegion, type NativeCtx, type RectObj, type RegionObj, type Runtime } from "../runtime";
 import { asNum, jHandle, JNULL, jReal, type JassValue } from "../values";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
@@ -82,34 +82,27 @@ export function registerRegionNatives(rt: Runtime): void {
   def(rt, "GetRectCenterX", (c, a) => { const r = rect(c, a[0]); return jReal(r ? (r.minx + r.maxx) / 2 : 0); });
   def(rt, "GetRectCenterY", (c, a) => { const r = rect(c, a[0]); return jReal(r ? (r.miny + r.maxy) / 2 : 0); });
 
-  // --- regions (sets of rects) ---
+  // --- regions (sets of 32×32 cells — RegionObj says how a rect becomes cells) ---
+  // A region keeps no reference to the rect: its cells are copied as the rect stands NOW, so a
+  // MoveRectTo afterwards leaves the region where it was (fact 21). It used to hold the rect
+  // itself, and a region followed every rect it had ever been given.
   def(rt, "CreateRegion", (c) => {
-    const rg: RegionObj = { handleId: 0, rects: [] };
+    const rg: RegionObj = { handleId: 0, edits: [], version: ++c.rt.regionEdits };
     rg.handleId = c.rt.handles.alloc(rg);
     return jHandle(rg.handleId, "region");
   });
   def(rt, "RemoveRegion", (c, a) => (a[0].k === "handle" && c.rt.handles.free(a[0].h), JNULL));
-  def(rt, "RegionAddRect", (c, a) => {
-    const rg = region(c, a[0]);
-    if (rg && a[1].k === "handle" && !rg.rects.includes(a[1].h)) rg.rects.push(a[1].h);
+  const rectEdit = (c: NativeCtx, a: JassValue[], add: boolean): JassValue => {
+    const rg = region(c, a[0]), r = rect(c, a[1]);
+    if (rg && r) editRegion(c.rt, rg, add, r.minx, r.miny, r.maxx, r.maxy);
     return JNULL;
-  });
-  def(rt, "RegionClearRect", (c, a) => {
-    const rg = region(c, a[0]);
-    if (rg && a[1].k === "handle") {
-      const h = a[1].h;
-      rg.rects = rg.rects.filter((x) => x !== h);
-    }
-    return JNULL;
-  });
-  // Cell adds: model each 128×128 WC3 cell as a small rect so containment still works.
+  };
+  def(rt, "RegionAddRect", (c, a) => rectEdit(c, a, true));
+  def(rt, "RegionClearRect", (c, a) => rectEdit(c, a, false));
+  // One cell: the 32×32 one the point is in.
   def(rt, "RegionAddCell", (c, a) => {
     const rg = region(c, a[0]);
-    if (rg) {
-      const cx = asNum(a[1]), cy = asNum(a[2]);
-      const r = c.rt.data<RectObj>(makeRect(c.rt, cx - 64, cy - 64, cx + 64, cy + 64));
-      if (r) rg.rects.push(r.handleId);
-    }
+    if (rg) editRegion(c.rt, rg, true, asNum(a[1]), asNum(a[2]), asNum(a[1]), asNum(a[2]));
     return JNULL;
   });
 

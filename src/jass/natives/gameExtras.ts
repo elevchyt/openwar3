@@ -20,7 +20,7 @@
 // beside each), jassdoc (github.com/lep/jassdoc) for behaviour no file states.
 
 import { intToRawcode, rawcodeToInt } from "../lexer";
-import type { JassPlayer, NativeCtx, RectObj, RegionObj, Runtime, TriggerObj } from "../runtime";
+import { editRegion, type JassPlayer, type NativeCtx, type RectObj, type RegionObj, type Runtime, type TriggerObj } from "../runtime";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, JNULL, jReal, jStr, truthy, type JassValue } from "../values";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
@@ -40,10 +40,6 @@ interface TrackableObj {
   effectId: number;
 }
 
-/** Pathing cells are 32 world units (jassdoc on RegionClearCell: "Cells are 32x32 world units
- *  and aligned with multiples of 32"). */
-const CELL = 32;
-
 export function registerGameExtraNatives(rt: Runtime): void {
   // ======================================================================================
   // 1. BEHAVIOUR
@@ -58,15 +54,10 @@ export function registerGameExtraNatives(rt: Runtime): void {
   });
 
   // A region's CELLS. `RegionAddCell` was already here (natives/region.ts); these are its
-  // location twin and the two that take a cell back out. A region is kept as a list of rects,
-  // so a cleared cell is recorded as a HOLE the membership test subtracts (RegionObj.holes).
+  // location twin and the two that take a cell back out (RegionObj, editRegion).
   const region = (c: NativeCtx, v: JassValue): RegionObj | undefined => c.rt.data<RegionObj>(v);
-  const cellOf = (x: number, y: number): { minx: number; miny: number; maxx: number; maxy: number } => {
-    const minx = Math.floor(x / CELL) * CELL, miny = Math.floor(y / CELL) * CELL;
-    return { minx, miny, maxx: minx + CELL, maxy: miny + CELL };
-  };
-  const clearCell = (rg: RegionObj | undefined, x: number, y: number): void => {
-    if (rg) (rg.holes ??= []).push(cellOf(x, y));
+  const clearCell = (c: NativeCtx, rg: RegionObj | undefined, x: number, y: number): void => {
+    if (rg) editRegion(c.rt, rg, false, x, y, x, y);
   };
   def(rt, "RegionAddCellAtLoc", (c, a) => {
     const l = c.rt.data<{ x: number; y: number }>(a[1]);
@@ -74,10 +65,10 @@ export function registerGameExtraNatives(rt: Runtime): void {
     if (l && add) add(c, [a[0], jReal(l.x), jReal(l.y)]);
     return JNULL;
   });
-  def(rt, "RegionClearCell", (c, a) => (clearCell(region(c, a[0]), asNum(a[1]), asNum(a[2])), JNULL));
+  def(rt, "RegionClearCell", (c, a) => (clearCell(c, region(c, a[0]), asNum(a[1]), asNum(a[2])), JNULL));
   def(rt, "RegionClearCellAtLoc", (c, a) => {
     const l = c.rt.data<{ x: number; y: number }>(a[1]);
-    if (l) clearCell(region(c, a[0]), l.x, l.y);
+    if (l) clearCell(c, region(c, a[0]), l.x, l.y);
     return JNULL;
   });
 

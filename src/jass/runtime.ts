@@ -367,14 +367,59 @@ export interface RectObj {
   maxy: number;
 }
 
-/** A region (CreateRegion) — a set of rects (RegionAddRect). Cell-granular adds
- *  (RegionAddCell) are approximated by a 1×1-ish rect around the cell. */
+/**
+ * A region (CreateRegion) — a set of 32×32 CELLS, aligned on multiples of 32 (jassdoc on
+ * RegionClearCell: "Cells are 32x32 world units and aligned with multiples of 32").
+ *
+ * The cells are COPIED when a rect is added: moving the rect afterwards does not move the
+ * region. A rect takes every cell from the one its min corner is in to the one its max corner
+ * is in, so a rect whose right or top side lies ON a cell border also takes the next cell over:
+ * `RegionAddRect` of (0,0)-(256,256) covers 0..288, and two rects sharing a side overlap by a
+ * cell (Hive "Game & Editor — Facts Megathread" fact 21, measured on Reforged 3.0.x).
+ * `RegionClearRect` takes the same cells back out.
+ *
+ * Kept as the list of EDITS rather than as the cells themselves, because a region over the
+ * whole map — "a unit enters (Playable map area)", every unit indexer's — is a million cells:
+ * the LAST edit that covers a cell decides it (`regionContains`).
+ */
 export interface RegionObj {
   handleId: number;
-  rects: number[]; // rect handle ids
-  /** Cells taken back OUT of the region (`RegionClearCell`), as bounds: a point inside one is
-   *  not in the region whatever rect covers it. Absent until a script clears one. */
-  holes?: Array<{ minx: number; miny: number; maxx: number; maxy: number }>;
+  edits: RegionEdit[];
+  /** A number no other edit of any region has had (Runtime.regionEdits) — the region pump's
+   *  signature for "this region is as it was" (Interpreter.regionShape). */
+  version: number;
+}
+/** One add or clear of an inclusive range of region cells (cell = floor(world / 32)). */
+export interface RegionEdit {
+  add: boolean;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+/** World units per region cell (RegionObj). */
+export const REGION_CELL = 32;
+const regionCell = (v: number): number => Math.floor(v / REGION_CELL);
+
+/** Add (or clear) the cells a world-space box touches — `RegionAddRect` / `RegionClearRect`, and
+ *  a single cell for `RegionAddCell` / `RegionClearCell` (min = max = the point). An edit that
+ *  covers an earlier one whole overrides it, so the earlier one is dropped: a script adding the
+ *  same cells every few seconds does not grow the list. */
+export function editRegion(rt: Runtime, rg: RegionObj, add: boolean, minx: number, miny: number, maxx: number, maxy: number): void {
+  const e: RegionEdit = { add, x0: regionCell(minx), y0: regionCell(miny), x1: regionCell(maxx), y1: regionCell(maxy) };
+  rg.edits = rg.edits.filter((o) => !(o.x0 >= e.x0 && o.x1 <= e.x1 && o.y0 >= e.y0 && o.y1 <= e.y1));
+  if (add || rg.edits.length) rg.edits.push(e); // a clear of an empty region changes nothing
+  rg.version = ++rt.regionEdits;
+}
+
+/** Is (x, y) in the region: in a cell its last edit covering that cell ADDED. */
+export function regionContains(rg: RegionObj, x: number, y: number): boolean {
+  const cx = regionCell(x), cy = regionCell(y);
+  for (let i = rg.edits.length - 1; i >= 0; i--) {
+    const e = rg.edits[i];
+    if (cx >= e.x0 && cx <= e.x1 && cy >= e.y0 && cy <= e.y1) return e.add;
+  }
+  return false;
 }
 
 /** A JASS `timerdialog` (CreateTimerDialog) — 7.21.
@@ -2022,6 +2067,8 @@ export class Runtime {
   }
 
   readonly timers: TimerObj[] = [];
+  /** How many region edits the match has made — each one's RegionObj.version. */
+  regionEdits = 0;
   /** While Interpreter.advanceTime is expiring timers, the timers a callback (or a timer-expire
    *  trigger) STARTED with a timeout of 0 — they join that same pump instead of waiting a step
    *  (Hive "Game & Editor — Facts Megathread" fact 11). `null` outside the pump, which is the

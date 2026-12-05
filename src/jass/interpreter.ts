@@ -17,7 +17,7 @@
 
 import type { BinOp, Expr, FunctionDecl, JassProgram, Stmt, VarDecl } from "./ast";
 import { rawcodeToInt } from "./lexer";
-import { Runtime, JassArray, compareLimit, evalBoolExpr, playerStateHolds, triggerConditionsPass, ThreadAbort, ThreadCrash, unitStateHolds, type BoolExpr, type HostFunction, type JassPlayer, type JassUnit, type NativeCtx, type RectObj, type RegionObj, type SoundObj, type TimerObj, type TriggerObj, type TriggerReg, type UnitSnapshot } from "./runtime";
+import { Runtime, JassArray, regionContains, compareLimit, evalBoolExpr, playerStateHolds, triggerConditionsPass, ThreadAbort, ThreadCrash, unitStateHolds, type BoolExpr, type HostFunction, type JassPlayer, type JassUnit, type NativeCtx, type RectObj, type RegionObj, type SoundObj, type TimerObj, type TriggerObj, type TriggerReg, type UnitSnapshot } from "./runtime";
 import {
   asInt, asNum, asStr, coerceTo, defaultForType, jassEquals, jassNotEquals, jBool, jHandle, jInt, jReal, jStr, JNULL, truthy, type JassValue,
 } from "./values";
@@ -297,27 +297,25 @@ const EVENT_UNIT_DESELECTED = 58;
 
 const isRect = (o: unknown): o is RectObj =>
   !!o && typeof (o as RectObj).minx === "number" && typeof (o as RectObj).maxx === "number";
-const isRegion = (o: unknown): o is RegionObj => !!o && Array.isArray((o as RegionObj).rects);
-/** Is the point in a cell `RegionClearCell` took out of a region? Cells are half-open. */
-export const inRegionHole = (holes: NonNullable<RegionObj["holes"]>, x: number, y: number): boolean =>
-  holes.some((h) => x >= h.minx && x < h.maxx && y >= h.miny && y < h.maxy);
+const isRegion = (o: unknown): o is RegionObj => !!o && Array.isArray((o as RegionObj).edits);
 
 /** The region pump's incremental re-test (Interpreter.pumpRegions). On, unless a test turns it
  *  off to compare it against re-testing every unit (tools/jass-region-pump-test.cjs). */
 export const RegionDiff = { enabled: true };
 
-/** An enter/leave registration's region, resolved for the pump (Interpreter.regionShape). */
+/** An enter/leave registration's region, resolved for the pump (Interpreter.regionShape): a
+ *  REGION (its 32×32 cells) or a bare rect. */
 interface RegionShape {
-  rects: RectObj[];
-  holes: RegionObj["holes"];
+  region: RegionObj | null;
+  rect: RectObj | null;
   sig: number[];
 }
-/** Is (x, y) inside the region: in one of its rects, edges included, and in none of its holes
- *  (RegionClearCell). */
+/** Is (x, y) inside the region — in one of its cells (RegionObj) — or inside the bare rect,
+ *  edges included. */
 function inShape(s: RegionShape, x: number, y: number): boolean {
-  if (s.holes && inRegionHole(s.holes, x, y)) return false;
-  for (const r of s.rects) if (x >= r.minx && x <= r.maxx && y >= r.miny && y <= r.maxy) return true;
-  return false;
+  if (s.region) return regionContains(s.region, x, y);
+  const r = s.rect!;
+  return x >= r.minx && x <= r.maxx && y >= r.miny && y <= r.maxy;
 }
 function sameShape(a: number[], b: number[]): boolean {
   if (a.length !== b.length) return false;
@@ -2076,18 +2074,17 @@ export class Interpreter {
    *  shown again is told apart, to be re-measured silently rather than read as a crossing. */
   private regionHidden = new Set<number>();
 
-  /** A rect registration's region as the pump tests it, with a SIGNATURE of everything the
-   *  test reads (each rect's bounds, the holes) — two equal signatures are the same region.
-   *  Null when it names no resolvable rect. */
+  /** A registration's region as the pump tests it, with a SIGNATURE of everything the test
+   *  reads — two equal signatures are the same region. A region's is its `version`, which no
+   *  other edit of any region ever had (Runtime.regionEdits); a bare rect's is its bounds.
+   *  Null when it names neither. */
   private regionShape(reg: TriggerReg): RegionShape | null {
-    const rects = this.rectsOf(reg.params[0]);
-    if (!rects.length) return null;
-    const region = reg.params[0]?.k === "handle" ? this.rt.handles.get(reg.params[0].h) : undefined;
-    const holes = isRegion(region) ? region.holes : undefined;
-    const sig: number[] = [rects.length];
-    for (const r of rects) sig.push(r.minx, r.miny, r.maxx, r.maxy);
-    if (holes) for (const h of holes) sig.push(h.minx, h.miny, h.maxx, h.maxy);
-    return { rects, holes, sig };
+    const param = reg.params[0];
+    if (!param || param.k !== "handle") return null;
+    const obj = this.rt.handles.get(param.h);
+    if (isRegion(obj)) return { region: obj, rect: null, sig: [obj.version] };
+    if (isRect(obj)) return { region: null, rect: obj, sig: [obj.minx, obj.miny, obj.maxx, obj.maxy] };
+    return null;
   }
 
 
@@ -2126,16 +2123,6 @@ export class Interpreter {
       if (dx * dx + dy * dy <= r2) cur.add(u.id);
     }
     return cur;
-  }
-
-  /** Resolve a registration's region param to its rect bounds (a bare rect, or a
-   *  region's member rects). */
-  private rectsOf(param: JassValue | undefined): RectObj[] {
-    if (!param || param.k !== "handle") return [];
-    const obj = this.rt.handles.get(param.h);
-    if (isRect(obj)) return [obj];
-    if (isRegion(obj)) return obj.rects.map((h) => this.rt.handles.get(h)).filter(isRect);
-    return [];
   }
 
   /** Fire one enter/leave crossing: mint the unit handle, honour a boolexpr filter

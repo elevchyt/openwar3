@@ -4,8 +4,10 @@
 //   npx tsc -p tools/tsconfig.jass.json && node tools/jass-region-pump-test.cjs
 //
 // Sixty walkers wander a field of regions for a thousand pumps: a plain rect watched both ways,
-// a two-rect region with a cell cleared out of it (RegionClearCell), and a rect the script MOVES
-// every so often (MoveRectTo) — the case where a unit standing still crosses an edge. Walkers
+// a two-rect region with a cell cleared out of it (RegionClearCell), and a region the script
+// MOVES every so often (RegionClearRect, MoveRectTo, RegionAddRect: a region copies a rect's cells
+// when it is added, so moving the rect alone moves nothing — #424) — the case where a unit
+// standing still crosses an edge. Walkers
 // leave the world and new ones arrive. The run is made twice, with `RegionDiff` on and off, and
 // the two logs of crossings must be the same string.
 //
@@ -42,6 +44,7 @@ const SRC = `
 globals
     string log = ""
     rect moving = null
+    region mreg = null
 endglobals
 function Mark takes string what, unit u returns nothing
     set log = log + what + I2S(GetUnitTypeId(u)) + ";"
@@ -81,13 +84,16 @@ function InitT takes nothing returns nothing
     call RegionAddRect(r, Rect(300.0, 300.0, 600.0, 800.0))
     call RegionClearCell(r, 450.0, 350.0)
     set moving = Rect(-300.0, 200.0, 0.0, 500.0)
+    set mreg = m
     call RegionAddRect(m, moving)
     call Watch(a, function EnterA, function LeaveA)
     call Watch(r, function EnterR, function LeaveR)
     call Watch(m, function EnterM, function LeaveM)
 endfunction
 function Shift takes real x, real y returns nothing
+    call RegionClearRect(mreg, moving)
     call MoveRectTo(moving, x, y)
+    call RegionAddRect(mreg, moving)
 endfunction
 `;
 

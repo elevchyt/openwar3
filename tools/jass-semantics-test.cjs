@@ -776,5 +776,44 @@ endfunction
   check('by owner finds all three', call('OfPlayer'), 3);
 }
 
+{
+  console.log('--- a region is 32×32 cells, copied when the rect is added (#424) ---');
+  // Hive "Game & Editor — Facts Megathread" fact 21, measured on Reforged 3.0.x.
+  const { call } = boot(`
+globals
+    region rg = null
+    rect r = null
+endglobals
+function Make takes nothing returns nothing
+    set rg = CreateRegion()
+    set r = Rect(0., 0., 256., 256.)
+    call RegionAddRect(rg, r)
+endfunction
+function In takes real x, real y returns boolean
+    return IsPointInRegion(rg, x, y)
+endfunction
+function MoveIt takes nothing returns nothing
+    call MoveRectTo(r, 2000., 2000.)
+endfunction
+function ClearIt takes nothing returns nothing
+    call RegionClearRect(rg, Rect(0., 0., 100., 100.))
+endfunction
+function ReAdd takes nothing returns nothing
+    call RegionAddCell(rg, 40., 40.)
+endfunction
+`);
+  const In = (x, y) => call('In', [{ k: 'real', n: x }, { k: 'real', n: y }]);
+  call('Make');
+  check('(0,0)-(256,256) covers 256..288 too: a max side on a cell border takes the next cell', In(280, 280), true);
+  check('…and no further', In(288, 100), false);
+  check('the min side does not take the cell before it: (−1, 10) out, (0, 0) in', `${In(-1, 10)} ${In(0, 0)}`, 'false true');
+  call('MoveIt');
+  check('moving the rect afterwards leaves the region where it was', `${In(100, 100)} ${In(2000, 2000)}`, 'true false');
+  call('ClearIt');
+  check('RegionClearRect takes back WHOLE cells: (0,0)-(100,100) clears 0..128', `${In(50, 50)} ${In(120, 120)} ${In(140, 140)}`, 'false false true');
+  call('ReAdd');
+  check('RegionAddCell puts back the one 32×32 cell its point is in', `${In(33, 33)} ${In(63, 63)} ${In(70, 40)}`, 'true true false');
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');
 process.exit(failures ? 1 : 0);
