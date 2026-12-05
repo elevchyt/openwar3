@@ -28268,6 +28268,9 @@ export class SimWorld {
     // either — this cuts BOTH ways). `ArmorType.Unknown` is the game's own "row with no
     // defType" column, which damageMultiplier already resolves to 1.0. Its armour VALUE is
     // zeroed alongside this, in recomputeStats; the pair is the whole rule.
+    // Hardened Skin takes its flat cut HERE, off the blow as dealt and BEFORE the damage table and
+    // the armour value scale it — measured against the real client (hardenedSkin).
+    rawDamage = this.hardenedSkin(target, rawDamage, ranged);
     const raising = !!target.building && target.building.constructionLeft > 0;
     let typeMult = damageMultiplier(attackType, raising ? ArmorType.Unknown : target.armorType);
     // Banished (ethereal) targets take a SECOND multiplier by the attacker's type:
@@ -28280,7 +28283,7 @@ export class SimWorld {
     let vuln = 0;
     for (const b of target.buffs) if (b.kind === "vuln") vuln = Math.max(vuln, b.value);
     const reduction = armorDamageReduction(target.armor);
-    const final = this.hardenedSkin(target, rawDamage * typeMult * (1 + vuln) * (1 - reduction), ranged);
+    const final = rawDamage * typeMult * (1 + vuln) * (1 - reduction);
     return this.landDamage(target, this.spiritLinkSplit(target, final), attackerId, true, weaponSound, blow);
   }
 
@@ -28329,12 +28332,17 @@ export class SimWorld {
    * damage reaches `landDamage` directly and is never offered here. The two include flags are
    * then the finer split, and `ranged` is the same fact the blow already carries.
    *
-   * WHERE IN THE PIPELINE is OURS, and it is the one thing the data does not say: the
-   * subtraction is applied LAST, to what armour and the attack-type multiplier have already
-   * left, because that is the only order under which the row's own guarantee — an attack is
-   * never reduced below `Minimum Damage` — is actually true. Reduced first, a Footman's 12.5
-   * would floor at 3 and then be taken under it by six points of armour. Worth measuring
-   * against the real client; see docs/creeps.md.
+   * WHERE IN THE PIPELINE is MEASURED, not inferred: the 12 comes off the blow BEFORE the
+   * attack-type multiplier and the armour value. Xander Dorn, "Warcraft III - the Math of
+   * Hardened Skin" (YouTube kcj8b-Xpwoc): a 100-damage Piercing blow on the Mountain Giant
+   * (Medium-class ×0.75 in that test, 4 armour ×0.80645) took it from 1600 to 1546.774 —
+   * 53.226 = (100 − 12) × 0.75 × 0.80645, against 48.484 for "last" and 51.484 / 50.807 for
+   * the two "in between" orders. So the `Minimum Damage` floor is a floor on the CUT, which the
+   * damage table and armour then scale like any blow (a Footman's 3 lands ~3.6 on the Giant's
+   * Medium class and 4 armour; a Piercing 3 lands under 3). A blow already under the floor is
+   * never RAISED to it.
+   * Its order against the other flat fractions (Defend, the Arcanite Shield, Elune's Grace)
+   * is unmeasured; none of them is ever on a Hardened Skin carrier.
    */
   private hardenedSkin(target: SimUnit, damage: number, ranged: boolean): number {
     if (damage <= 0) return damage;
@@ -28345,7 +28353,7 @@ export class SimWorld {
     if (chance < 100 && this.random() * 100 >= chance) return damage;
     const ignored = this.dataOf(lvl, 2, 12);
     if (ignored <= 0) return damage;
-    return Math.max(this.dataOf(lvl, 1, 3), damage - ignored);
+    return Math.max(Math.min(damage, this.dataOf(lvl, 1, 3)), damage - ignored);
   }
 
   /** Spirit Link (Aspl): `linkShare` of a post-armor hit is spread equally across the linked

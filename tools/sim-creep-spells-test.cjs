@@ -29,6 +29,7 @@ const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.
 const { loadAbilityRegistry, KNOWN_ABILITIES } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 const { loadUnitRegistry, autoArmed } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
 const { CreepCaster } = require(join(REPO, ".sim-build", "src", "ai", "creeps.js"));
+const { damageMultiplier, armorDamageReduction } = require(join(REPO, ".sim-build", "src", "data", "gameplayConstants.js"));
 
 const EXTRACT = join(REPO, "Warcraft III", "ExtractedData", "merged");
 if (!fs.existsSync(join(EXTRACT, "Units", "AbilityData.slk"))) {
@@ -432,8 +433,11 @@ console.log("\nFrenzy: a self-buff autocast, which no autocast shape reached bef
 console.log("\nHardened Skin: 12 off every attack, never below 3");
 {
   // "Reduces all attacks on the unit by 12 damage. Attacks cannot be reduced below 3 damage."
-  // `Ssk2` Minimum Damage 3, `Ssk3` Ignored Damage 12. A Footman's 12-13 against the Mountain
-  // Giant's 6 medium armour would otherwise land ~9.
+  // `Ssk2` Minimum Damage 3, `Ssk3` Ignored Damage 12 — taken off the blow BEFORE the damage
+  // table and the armour value (Xander Dorn, "the Math of Hardened Skin": 100 → (100−12)×0.75×
+  // 0.80645 = 53.226). So a Footman's 12-13 is cut to the floor of 3 FIRST and the table then
+  // scales that (Normal vs the Giant's Medium ×1.5, its 4 armour ×0.806) to ~3.6; applied last
+  // it would have landed exactly 3.
   const w = world();
   const giant = spawn(w, "emtg", 1000, 1000, 0, 0);
   const f = spawn(w, "hfoo", 1080, 1000, 1, 1);
@@ -448,7 +452,8 @@ console.log("\nHardened Skin: 12 off every attack, never below 3");
   }
   check("the Footman landed some blows", blows.length > 2, true);
   const perHit = blows.reduce((a, b) => a + b, 0) / Math.max(1, blows.length);
-  check("each lands the 3-damage floor, not the ~9 armour alone would leave", Math.round(perHit), 3);
+  const want = 3 * damageMultiplier(f.weapon.attackType, giant.armorType) * (1 - armorDamageReduction(giant.armor));
+  check(`each lands the 3 floor AFTER the cut, then scaled by type and armour (${want.toFixed(3)})`, Math.abs(perHit - want) < 0.01, true);
 }
 
 console.log("\nPermanent Immolation: alight from birth, on a unit with no mana");

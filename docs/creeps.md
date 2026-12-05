@@ -147,6 +147,15 @@ because the effect exists and the id simply never reaches it.
   `Ssk1..Ssk5` = chance 100 %, **Minimum Damage 3**, **Ignored Damage 12**, include ranged 1,
   include melee 1. It lives in `applyDamage` and nowhere else, which is what confines it to
   ATTACKS — a spell reaches `landDamage` directly.
+  **The cut comes FIRST**, off the blow as dealt and before the damage table and the armour value
+  scale it — MEASURED, not inferred: Xander Dorn's "Warcraft III - the Math of Hardened Skin"
+  (YouTube `kcj8b-Xpwoc`) hits a 1600-hp Giant (Medium class, 4 armour in that test) for 100
+  Piercing and it reads 1546.774, i.e. 53.226 = (100 − 12) × 0.75 × 0.80645 — not 48.484 (cut
+  last), nor 51.484 / 50.807 (cut between the two multipliers). So `Minimum Damage` floors the
+  CUT, and the table may still scale that 3 up or down: a Footman's blow lands ~3.6 on the
+  Giant. A blow already under 3 is never raised to it. (We used to cut LAST, on the reading
+  that the tooltip's "cannot be reduced below 3" was a promise about the final number.) Its order
+  against Defend / the Arcanite Shield / Elune's Grace is unmeasured; none is ever on a carrier.
 - **Permanent Immolation** `ANpi` (the Infernal; `Apig` is the same code). Immolation with the
   toggle taken off — `Cost1` and DataB "Mana Drained per Second" are 0 — so it is the existing
   machinery ALIGHT FROM BIRTH (lit in `recomputeStats`) rather than a second copy. The one
@@ -338,11 +347,6 @@ over, which Default does on any map whose w3i says so — DotA's does.
 
 ## Open, and worth measuring against the real client
 
-- **Where Hardened Skin sits in the damage pipeline.** The data names the two numbers and not
-  their order. It is applied LAST here, after armour and the attack-type multiplier, because
-  that is the only order under which the row's own guarantee — never below `Minimum Damage` —
-  is true; reduced first, a Footman's 12.5 floors at 3 and is then taken under it by six points
-  of armour.
 - Whether the "Camp" flag does anything beyond the 200 (deafness to construction is an
   inference), and the creep Shockwave's quorum (the hiveworkshop thread says 2, warcraft-gym
   says 3 for the Ogre Lord; the thread's 2 is kept).
