@@ -4548,6 +4548,20 @@ const HERO_ATTRIBUTE_FIELDS: Record<string, readonly ["str" | "agi" | "int", "pl
   strengthWithBonus: ["str", "bonus"], agilityWithBonus: ["agi", "bonus"], intelligenceWithBonus: ["int", "bonus"],
 };
 
+/** One item's script-edited ability state as it crosses to a LAN client (SimWorld.heldAbilityState). */
+export interface HeldAbilityState {
+  /** Its own ability list, when a script edited it (BlzItemAddAbility / BlzItemRemoveAbility). */
+  list?: string[];
+  /** [ability id, level] for every ability a script moved off level 1. */
+  levels?: Array<[string, number]>;
+  /** Its own rows, as far as a client's readers go. */
+  rows?: Array<{
+    id: string;
+    target: string;
+    levels: Array<{ cost: number; cooldown: number; duration: number; heroDuration: number; castRange: number; area: number; castTime: number; data: number[] }>;
+  }>;
+}
+
 /** An ability row seen from one of its higher levels: `levelData[0]` is level `rank`. Cached per
  *  row and level (a carried item's row is read every tick); it shares the row's level OBJECTS, so
  *  a field written into the row afterwards is seen through it (writeAbilityField writes in place). */
@@ -16442,6 +16456,63 @@ export class SimWorld {
     this.itemAbilityDefs.delete(itemEntity);
     this.itemAbilityLists.delete(itemEntity);
     this.itemAbilityLevels.delete(itemEntity);
+  }
+
+  /** What a LAN client must be told about one item's script-edited abilities, or undefined for
+   *  an item no script touched (nearly all of them). A client never runs the map's script, so
+   *  without this its own records held the TYPE's list, level 1 and the type's rows: its
+   *  inventory cooldown sweep, its aiming, the aura check and its local prediction of a press
+   *  all read those (RtsController.itemActiveCooldown / useItem, MapViewerScene's aura test).
+   *  A row crosses as the fields those readers take — per level its cost, cooldown, durations,
+   *  range, area, cast time and the nine `Data` numbers, and the row's target type — laid over
+   *  the type's row on arrival (`adoptHeldAbilityState`); text and art are left as the type's.
+   *  Effects never ride on it: the host computes every one. */
+  heldAbilityState(itemEntity: number): HeldAbilityState | undefined {
+    const list = this.itemAbilityLists.get(itemEntity);
+    const levels = this.itemAbilityLevels.get(itemEntity);
+    const rows = this.itemAbilityDefs.get(itemEntity);
+    if (!list && !levels?.size && !rows?.size) return undefined;
+    const out: HeldAbilityState = {};
+    if (list) out.list = [...list];
+    if (levels?.size) out.levels = [...levels];
+    if (rows?.size) {
+      out.rows = [...rows].map(([id, def]) => ({
+        id,
+        target: def.target,
+        levels: def.levelData.map((l) => ({
+          cost: l.cost, cooldown: l.cooldown, duration: l.duration, heroDuration: l.heroDuration,
+          castRange: l.castRange, area: l.area, castTime: l.castTime, data: [...l.data],
+        })),
+      }));
+    }
+    return out;
+  }
+
+  /** The client half of `heldAbilityState`: make this item's edited list, levels and rows the
+   *  host's, or forget them when the host sent none (an ability removed, a list never edited). */
+  adoptHeldAbilityState(itemEntity: number, state: HeldAbilityState | undefined): void {
+    if (state?.list) this.itemAbilityLists.set(itemEntity, [...state.list]);
+    else this.itemAbilityLists.delete(itemEntity);
+    if (state?.levels?.length) this.itemAbilityLevels.set(itemEntity, new Map(state.levels));
+    else this.itemAbilityLevels.delete(itemEntity);
+    if (!state?.rows?.length) {
+      this.itemAbilityDefs.delete(itemEntity);
+      return;
+    }
+    const byItem = new Map<string, AbilityDef>();
+    for (const r of state.rows) {
+      const base = this.abilities?.get(r.id);
+      if (!base) continue;
+      const own = cloneAbilityDef(base);
+      own.target = r.target as AbilityDef["target"];
+      own.levelData = r.levels.map((l, i) => ({
+        ...(own.levelData[Math.min(i, own.levelData.length - 1)] ?? emptyAbilityLevel()),
+        cost: l.cost, cooldown: l.cooldown, duration: l.duration, heroDuration: l.heroDuration,
+        castRange: l.castRange, area: l.area, castTime: l.castTime, data: [...l.data],
+      }));
+      byItem.set(r.id, own);
+    }
+    this.itemAbilityDefs.set(itemEntity, byItem);
   }
 
   /** A carried item by its entity id, wherever it is held. */

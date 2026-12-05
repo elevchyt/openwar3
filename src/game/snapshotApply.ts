@@ -1,4 +1,4 @@
-import type { SimItem, SimUnit, ShopStock, SimProjectile, SimCorpse, FallenHero } from "../sim/world";
+import type { SimItem, SimUnit, ShopStock, SimProjectile, SimCorpse, FallenHero, HeldAbilityState } from "../sim/world";
 import { decodeStockTime, type BuildingSnapshot, type UnitSnapshot, type WorldSnapshot } from "./snapshot";
 
 /**
@@ -30,6 +30,9 @@ export interface ApplyWorld {
    *  reading is written, and only when the recipient has eyes on it (-1 = "no eyes"). */
   readonly mines: ReadonlyMap<number, { gold: number; entangledBy: number }>;
   readonly items: Map<number, SimItem>;
+  /** `SimWorld.adoptHeldAbilityState` — a carried item's script-edited abilities, or none.
+   *  Optional so the stub worlds tests pass keep compiling. */
+  adoptHeldAbilityState?(itemEntity: number, state: HeldAbilityState | undefined): void;
   /** In-flight missiles, upserted like items: present = written, absent = gone. Optional so
    *  the stub worlds tests pass keep compiling; the real `SimWorld` always has it. */
   readonly projectiles?: Map<number, SimProjectile>;
@@ -311,6 +314,11 @@ export function applyWorldSnapshot(world: ApplyWorld, snap: WorldSnapshot, creat
     }
     if (!fresh && u.owner !== s.owner && !s.remembered) recoloured.push({ id: s.id, owner: s.owner });
     writeUnitSnapshot(u, s);
+    // Every carried item's edited abilities are the host's — or none, which forgets a state the
+    // host has dropped (an ability taken back off, an item used up and its id handed on).
+    if (world.adoptHeldAbilityState && !s.remembered) {
+      for (const h of s.inventory) if (h) world.adoptHeldAbilityState(h.id, s.heldAbilities?.find((e) => e.item === h.id)?.state);
+    }
     if (u.uprooted) world.uprootedIds?.add(u.id);
     else world.uprootedIds?.delete(u.id);
   }

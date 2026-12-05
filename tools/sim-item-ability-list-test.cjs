@@ -162,6 +162,8 @@ console.log("\na saved game keeps it (docs/save-games.md)");
   hold(a, 0, "rde1", 701);
   world.editItemAbility(701, "AId1", false);
   world.editItemAbility(701, "AId3", true);
+  hold(a, 1, "I03U", 703);
+  world.setAbilityLevel(a.id, "A0LJ", 2); // a carried ability a script moved off level 1
   const json = JSON.stringify(encodeGraph({ sim: world }));
   const fresh = new SimWorld(new PathingGrid({ width: N, height: N, flags: new Uint8Array(N * N).fill(0x40) }, [0, 0]), 1,
     abilityReg, { get: (id) => ITEMS.get(id), has: (id) => ITEMS.has(id) }, { get: () => unitRow, has: () => true });
@@ -169,6 +171,7 @@ console.log("\na saved game keeps it (docs/save-games.md)");
   check("the edited list comes back with the item", fresh.itemAbilityIds(701), ["AId3"]);
   check("…and so does an ability added to a type that lists none", fresh.itemAbilityIds(602), ["AIm7"]);
   check("…and the loaded hero's stats are read off it", (fresh.recomputeStats(fresh.units.get(a.id)), fresh.units.get(a.id).armor), 3);
+  check("…and a carried ability's level comes back with its item", fresh.abilityLevelOf(a.id, "A0LJ"), 2);
 }
 
 console.log("\nTest of Balance v1.30: the Demonic Blade is one bonus however many are carried");
@@ -277,6 +280,55 @@ endfunction
   world.unitRemoveItem(hero.id, second);
   world.unitRemoveItem(hero.id, third);
   check("with no blade carried the hero has no A0LJ", [interp.callFunction("OW3_Level", [h]).n, interp.callFunction("OW3_Bonus", [h]).n], [0, 0]);
+}
+
+// A LAN client never runs the map's script, so whatever a script did to an item reaches it only
+// through the snapshot: the host's real snapshotFor → the binary wire → the applier, into a
+// second world standing in for the client. Its inventory sweep, aiming and aura check read the
+// list, the level and the row (RtsController.itemActiveCooldown / useItem, MapViewerScene).
+console.log("\na LAN client is told what a script did to a carried item");
+{
+  const { snapshotFor } = B("game", "snapshot.js");
+  const { encodeSnapshot, decodeSnapshot } = B("game", "snapshotWire.js");
+  const { applyWorldSnapshot } = B("game", "snapshotApply.js");
+  const client = new SimWorld(new PathingGrid({ width: N, height: N, flags: new Uint8Array(N * N).fill(0x40) }, [0, 0]), 1,
+    abilityReg, { get: (id) => ITEMS.get(id), has: (id) => ITEMS.has(id) }, { get: () => unitRow, has: () => true });
+  const viewer = { seesFor: () => true, fogHides: () => false, fogBlocksClick: () => false, invisHides: () => false, fogBlocksAt: () => false };
+  const sync = () => {
+    const snap = decodeSnapshot(encodeSnapshot(snapshotFor(world, viewer, 0, 0)));
+    applyWorldSnapshot(client, snap, (us) => {
+      const u = { ...world.units.get(us.id), inventory: [], abilities: [], buffs: [] };
+      client.units.set(us.id, u);
+      return u;
+    });
+  };
+  for (const id of [...world.units.keys()]) world.units.delete(id);
+  // The fields the full payload carries that this file's minimal hero leaves out.
+  const bearer = unit({
+    properName: "", isCreep: false, flyHeight: 0, ringSlot: 0, swingSeq: 0, chopSeq: 0, swingBroken: false,
+    swingFollowThrough: false, swingSlam: false, swingSpell: false, altModel: false, altFormLeft: 0, hexForm: "",
+    uprooted: false, morphT: 0, portalLeft: 0, asleep: false, spawning: false, inMine: false, insideBuild: false,
+    inBurrow: false, devouredBy: 0, hidden: false, ethereal: false, bonusDamage: 0, invulnerable: false,
+    armorType: "hero", garrisonCap: 0, mercenary: false, foodFree: false, guardX: 0, guardY: 0, orderQueue: [],
+  });
+  hold(bearer, 0, "I03U", 9701);
+  hold(bearer, 1, "rde1", 9702);
+  sync();
+  check("an untouched item crosses as its type", [client.itemAbilityIds(9701), client.abilityLevelOf(bearer.id, "A0LJ"), client.heldAbilityState(9701)], [["A0LJ"], 1, undefined]);
+  world.editItemAbility(9701, "AId3", true);
+  world.setAbilityLevel(bearer.id, "A0LJ", 2);
+  world.setAbilityInstanceField(ref(9701, "A0LJ"), "Iatt", 1, 50);
+  sync();
+  const row = client.abilityInstanceDef(ref(9701, "A0LJ"));
+  check("the edited list, the level and the row's numbers are the host's",
+    [client.itemAbilityIds(9701), client.abilityLevelOf(bearer.id, "A0LJ"), row.levelData[0].data[0], client.itemAbilityDefOf(9701, "A0LJ").levelData[0].data[0]],
+    [["A0LJ", "AId3"], 2, 50, 4]);
+  check("…a column the script never set is still \"not set\" (NaN crosses)", Number.isNaN(row.levelData[0].data[1]), true);
+  check("…and the item beside it is untouched", client.itemAbilityIds(9702), ["AId1"]);
+  world.editItemAbility(9701, "A0LJ", false);
+  sync();
+  check("taking the ability back off reaches the client too — its level and row go with it",
+    [client.itemAbilityIds(9701), client.abilityLevelOf(bearer.id, "A0LJ"), client.heldAbilityState(9701)], [["AId3"], 0, { list: ["AId3"] }]);
 }
 
 if (failed) {

@@ -121,6 +121,13 @@ const hero = () => ({
     null,
     { id: 5002, itemId: "stwp", charges: 3, cooldownLeft: 42.5 },
   ],
+  // A carried item a script edited (UnitSnapshot.heldAbilities): its own list, a level it was
+  // moved to, and its own row's numbers.
+  heldAbilities: [{ item: 5002, state: {
+    list: ["AItp", "AIde"],
+    levels: [["AItp", 2]],
+    rows: [{ id: "AItp", target: "point", levels: [{ cost: 25, cooldown: 5.5, duration: 0, heroDuration: 0, castRange: 1000, area: 128, castTime: 0.25, data: [1, 2.5, 0, 0, 0, 0, 0, 0, 0] }] }],
+  } }],
   garrison: [1201, 1202], garrisonCap: 4,
   isSummon: true, summonLeft: 40.5, summonMax: 60, raisedBy: "AUan", timedLifeBuff: "", isIllusion: true, illusionOf: 1040, mercenary: true, foodFree: true,
   guardX: -300, guardY: 250,

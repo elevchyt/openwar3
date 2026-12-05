@@ -1,5 +1,5 @@
 import { ArmorType, type AttackType } from "../data/enums";
-import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView } from "../sim/world";
+import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
  *  Mechanical Critter an enemy is sent as one (see `snapshotFor`). */
@@ -94,6 +94,9 @@ export interface SnapshotWorld {
   /** Corpses, same deal. */
   readonly corpses?: ReadonlyMap<number, SimCorpse>;
   readonly timeOfDay: number;
+  /** `SimWorld.heldAbilityState` — a carried item's script-edited abilities. Optional because a
+   *  hand-built test world has no script; without it every item reads as its type. */
+  heldAbilityState?(itemEntity: number): HeldAbilityState | undefined;
   readonly dawnDusk: boolean;
   /** SimWorld.eclipse — optional because a hand-built test world has no Moonstone. */
   readonly eclipse?: boolean;
@@ -418,6 +421,11 @@ export interface UnitSnapshot {
   abilities: SimAbility[];
   buffs: SimBuff[];
   inventory: (HeldItem | null)[];
+  /** The carried items a SCRIPT has edited — their own ability lists, levels and rows
+   *  (SimWorld.heldAbilityState) — keyed by the item's entity id. ABSENT when there are none,
+   *  which is every unit on a map that never calls the item-ability natives. A client's
+   *  inventory sweep, aiming and aura check read them; nothing the host computes does. */
+  heldAbilities?: Array<{ item: number; state: HeldAbilityState }>;
   garrison: number[];
   garrisonCap: number;
 
@@ -894,6 +902,18 @@ export function rememberedUnit(u: SimUnit): UnitSnapshot {
  * nothing to merge them with, and a ghost whose id somehow IS live would be a bug in the
  * memory rather than something to paper over here.
  */
+/** `UnitSnapshot.heldAbilities` for one unit: a spread-able `{}` when no carried item was edited,
+ *  so an untouched unit's payload has no such key at all. */
+function heldAbilitiesOf(world: SnapshotWorld, u: SimUnit): { heldAbilities?: Array<{ item: number; state: HeldAbilityState }> } {
+  if (!world.heldAbilityState) return {};
+  let out: Array<{ item: number; state: HeldAbilityState }> | undefined;
+  for (const h of u.inventory) {
+    const state = h && world.heldAbilityState(h.id);
+    if (state) (out ??= []).push({ item: h.id, state });
+  }
+  return out ? { heldAbilities: out } : {};
+}
+
 export function snapshotFor(
   world: SnapshotWorld,
   viewer: SnapshotViewer,
@@ -1039,6 +1059,7 @@ export function snapshotFor(
       abilities: u.abilities,
       buffs: u.buffs,
       inventory: u.inventory,
+      ...heldAbilitiesOf(world, u),
       garrison: u.garrison,
       garrisonCap: u.garrisonCap,
 
