@@ -201,7 +201,9 @@ the behaviour:
   the window, then its DEATH clip as the unit rises. That lifecycle is the new `"hold"`
   `EffectAnim` (world.ts) and its handling in `spawnEffect`/`updateEffects`. The Ankh of
   Reincarnation goes through the same door with its own three columns (`AIrc` DataA delay 7,
-  DataB restored life 500, DataC restored mana −1 = keep).
+  DataB restored life 500, DataC restored mana −1 = keep). On screen the body plays its own Death
+  clip and lies in that pose for the whole delay (issue #179, the `REINCARNATION_BODY` marker)
+  while the sim keeps it `vanished`.
   **The trap:** an invulnerability buff plus a stun is NOT the way to hold a unit down — an
   invulnerability RISING strips status effects (Divine Shield's own rule), so the stun comes
   off in the same breath it goes on.
@@ -341,8 +343,6 @@ over, which Default does on any map whose w3i says so — DotA's does.
   that is the only order under which the row's own guarantee — never below `Minimum Damage` —
   is true; reduced first, a Footman's 12.5 floors at 3 and is then taken under it by six points
   of armour.
-- **Reincarnation's delay.** `Ore1` "Reincarnation Delay" is 5 on the hero row and 7 on the
-  creep's; the revive is immediate for both here, as it is for the Ankh.
 - Whether the "Camp" flag does anything beyond the 200 (deafness to construction is an
   inference), and the creep Shockwave's quorum (the hiveworkshop thread says 2, warcraft-gym
   says 3 for the Ogre Lord; the thread's 2 is kept).
