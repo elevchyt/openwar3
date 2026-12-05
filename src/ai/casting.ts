@@ -312,6 +312,7 @@ const CAST_RULES: Record<string, CastRule> = {
   // "~Fire Breath/Shockwave/Carrion Swarm/Impale - Will cast if there are at least 2 to 3
   //  units in a cone."
   ANbf: { when: "cluster" },
+  ACbf: { when: "cluster" }, // Breath of Frost — the same breath under a code of its own
   AOsh: { when: "cluster" },
   AUcs: { when: "cluster" },
   AUim: { when: "cluster" },

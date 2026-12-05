@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 332, **partial** 2, **passive** 14, **todo** 53.
+Totals: 799 rows — **alias** 398, **done** 333, **partial** 2, **passive** 14, **todo** 52.
 
 ## Art paths this install does not ship
 
@@ -87,7 +87,7 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-46 distinct base `code`s cover the 53 todo rows. Implementing one
+45 distinct base `code`s cover the 52 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in.
 
 | Base | Name | Rows | targs1 | Order | IDs |
@@ -96,7 +96,6 @@ clears every alias that derives from it, so this is the order the work pays off 
 | `ANrc` | Rain of Chaos | 2 |  |  | `ANr3` `ANrc` |
 | `Ansp` |  | 1 |  |  | `Ansp` |
 | `Aalr` | Alarm | 1 | air,ground,enemy,vuln,invu |  | `Aalr` |
-| `ACbf` | Breath of Frost | 1 | ground,air | breathoffire | `ACbf` |
 | `Abdt` | Burrow Detection | 1 |  |  | `Abdt` |
 | `Achl` | Chaos Cargo Load | 1 |  |  | `Achl` |
 | `AAns` | Charge Gold and Lumber | 1 |  |  | `AAns` |
@@ -214,7 +213,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `ACbc` | `ANbf` | Breath of Fire | creeps |  |  | ground,air | 2 | breathoffire | Breath of Fire(Creep) |
 | x | `ANbf` | `ANbf` | Breath of Fire | creeps | H |  | ground,air,structure | 1 | breathoffire | Brewmaster - Breath of Fire |
 | ~ | `ANcf` | `ANbf` | Breath of Fire | creeps | H |  | ground,air,structure | 1 | breathoffire | Chen - Breath of Fire |
-|   | `ACbf` | `ACbf` | Breath of Frost | creeps |  |  | ground,air | 1 | breathoffire | Breath of Frost(Creep) |
+| x | `ACbf` | `ACbf` | Breath of Frost | creeps |  |  | ground,air | 1 | breathoffire | Breath of Frost(Creep) |
 | ~ | `ACba` | `AHab` | Brilliance Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Aura - Brilliance (creep) |
 | x | `AHab` | `AHab` | Brilliance Aura | human | H |  | air,ground,friend,self,vuln,invu | 1 |  | Arch Mage - Brilliance Aura |
 | x | `AHbu` | `AHbu` | Build (Human) | human |  |  |  |  | humanbuild | Build (Human) |

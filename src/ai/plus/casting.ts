@@ -137,7 +137,7 @@ const ROLES: Partial<Record<Role, readonly string[]>> = {
     "AUfn", // Frost Nova
     "AHbz", "ANrf", // Blizzard / Rain of Fire
     "AHfs", // Flame Strike
-    "AUcs", "AOsh", "ANbf", // Carrion Swarm / Shock Wave / Breath of Fire
+    "AUcs", "AOsh", "ANbf", "ACbf", // Carrion Swarm / Shock Wave / Breath of Fire / Frost
     // IMPALE, with its cousins rather than with the stuns, and it belongs here for the same
     // reason they do: it is the Crypt Lord's LINE NUKE. `Uim1..4` is a wave group in
     // AbilityMetaData exactly as `Osh1..4` and `Ucs1..4` are (data/abilities.ts

@@ -842,6 +842,39 @@ function spendWave(allowance: { budget: number }, cap: number, dmg: number): num
 }
 
 /**
+ * The BREATH family's wave — Breath of Fire (`ANbf`, and the creep's `ACbc` under it) and Breath
+ * of Frost (`ACbf`). DataA on everything the breath reaches, out of the DataB cap the wave group
+ * spends (spendWave), and a burn wearing the row's own `BuffID1`: DataE a second for Dur. Fire
+ * burns only what Drunken Haze has soaked; frost burns whatever it touches (`burnAll`).
+ */
+function breath(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, ctx: CastContext, burnAll: boolean): void {
+  const lvl = def.levelData[rank - 1];
+  // dataB is Carrion Swarm's `Ucs2` "Max Damage" (the meta row is shared, `useSpecific =
+  // AUcs,ANbf,…`; 480/720/1080 in 1.30.4) — the family's cap (spendWave).
+  // The cap is on the breath's own blow; the burn it lights is a buff of its own and is not
+  // spent out of it.
+  const cap = d(lvl, 1, 0);
+  const allowance = waveAllowance(ctx, cap);
+  const hit = (t: SimUnit) => {
+    if (!api.hostile(caster, t)) return;
+    const soaked = burnAll || t.buffs.some((b) => b.group === "haze" && b.timeLeft > 0);
+    const dmg = spendWave(allowance, cap, d(lvl, 0, 65));
+    if (dmg > 0) api.spellDamage(t, dmg, caster.id);
+    const dps = d(lvl, 4, 0);
+    if (soaked && dps > 0 && t.hp > 0) {
+      api.applyBuff(t, { kind: "dot", group: def.code === "ACbf" ? "breathoffrost" : "breathoffire", timeLeft: dur(lvl, t) || 5, sourceId: caster.id, value: dps, ...fx(def) });
+    }
+  };
+  const swept = api.getUnit(ctx.targetId);
+  if (swept) return hit(swept);
+  const dist = d(lvl, 2, 375);
+  const half = lvl.area || 125;
+  // The breath's `Missileart`, flown at its `Missilespeed` (1050 for both) — the wave itself.
+  if (api.launchWave(caster, def, rank, { tx: ctx.x, ty: ctx.y, dist, halfWidth: half, budget: cap })) return;
+  for (const t of lineTargets(api, caster, def, ctx.x, ctx.y, dist, half)) hit(t);
+}
+
+/**
  * What a 0.00 Transition Time actually costs — the engine's own reaction delay, and the
  * shortest window in which a unit that has pressed an invisibility is still standing there to
  * be hit.
@@ -2300,32 +2333,18 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // from 1.31.0 — `Dur` its 5 seconds, and the burn wears the row's own `BuffID1` = `BNbf`
   // ("This unit has been hit by Breath of Fire; it will take damage over time", Targetart
   // `BreathOfFireDamage.mdl`). A unit with no haze on it takes the initial damage only.
-  ANbf: (api, caster, def, rank, ctx) => {
-    const lvl = def.levelData[rank - 1];
-    // dataB is Carrion Swarm's `Ucs2` "Max Damage" (the meta row is shared, `useSpecific =
-    // AUcs,ANbf,…`; 480/720/1080 in 1.30.4) — the family's cap (spendWave).
-    // The cap is on the breath's own blow; the burn it lights is a buff of its own and is not
-    // spent out of it.
-    const cap = d(lvl, 1, 0);
-    const allowance = waveAllowance(ctx, cap);
-    const hit = (t: SimUnit) => {
-      if (!api.hostile(caster, t)) return;
-      const soaked = t.buffs.some((b) => b.group === "haze" && b.timeLeft > 0);
-      const dmg = spendWave(allowance, cap, d(lvl, 0, 65));
-      if (dmg > 0) api.spellDamage(t, dmg, caster.id);
-      const dps = d(lvl, 4, 0);
-      if (soaked && dps > 0 && t.hp > 0) {
-        api.applyBuff(t, { kind: "dot", group: "breathoffire", timeLeft: dur(lvl, t) || 5, sourceId: caster.id, value: dps, ...fx(def) });
-      }
-    };
-    const swept = api.getUnit(ctx.targetId);
-    if (swept) return hit(swept);
-    const dist = d(lvl, 2, 375);
-    const half = lvl.area || 125;
-    // `[ANbf] Missileart = BreathOfFireMissile.mdl, Missilespeed = 1050` — the breath, again.
-    if (api.launchWave(caster, def, rank, { tx: ctx.x, ty: ctx.y, dist, halfWidth: half, budget: cap })) return;
-    for (const t of lineTargets(api, caster, def, ctx.x, ctx.y, dist, half)) hit(t);
-  },
+  ANbf: (api, caster, def, rank, ctx) => breath(api, caster, def, rank, ctx, false),
+
+  // Breath of Frost (`[ACbf]`, the Blue Dragonspawn Overseer `nbdo`) — Breath of Fire in blue,
+  // under a code of its own: the same `Ucs1..4` wave row (DataA damage, DataB its cap at 99999,
+  // DataC 800 out, Area1 150 wide), its own missile (`Missileart = BreathOfFrostMissile.mdl`,
+  // `Missilespeed = 1050`) and its own burn buff (`BCbf`, `Targetart = BreathOfFrostTarget.mdl`).
+  // The one rule it does NOT share is the haze: "Breathes a cone of frost at enemy units that
+  // deals <ACbf,DataA1> initial damage, and <ACbf,DataE1> damage per second over <ACbf,Dur1>
+  // seconds" (NeutralAbilityStrings `[ACbf]`) — every unit it reaches takes the 7 a second for
+  // 5 seconds, haze or not (warcraft.wiki.gg, Blue Dragonspawn Overseer: 50 initial and 7 per
+  // second over 5). Nothing in the row or the tooltip slows.
+  ACbf: (api, caster, def, rank, ctx) => breath(api, caster, def, rank, ctx, true),
 
   // Forked Lightning (Naga) — cast ON AN ENEMY UNIT; the cone of bolts fans out from the
   // Sea Witch through it, hitting up to dataB units for dataA damage each.

@@ -764,6 +764,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   Aps2: { target: "unit" },
   // -- Pandaren Brewmaster --
   ANbf: { target: "point" }, // Breath of Fire — line nuke
+  ACbf: { target: "point" }, // Breath of Frost — the same wave, its own code (spells.ts `ACbf`)
   // Drunken Haze is thrown AT A UNIT and splashes: `targs1 = air,ground,enemy,organic,neutral`
   // with `Rng1` = 550, and its `Area1` = 200 is the spill around whoever it lands on — the
   // same shape as the Alchemist's Acid Bomb, which is the other half of the same throw. The

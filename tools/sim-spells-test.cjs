@@ -608,5 +608,25 @@ const round = (n) => Math.round(n * 1000) / 1000;
   check("…and a spent breath deals nothing more", log.damage, []);
 }
 
+// Breath of Frost (`[ACbf]`, the Blue Dragonspawn Overseer) — the same wave under its own code:
+// "Breathes a cone of frost at enemy units that deals <ACbf,DataA1> initial damage, and
+// <ACbf,DataE1> damage per second over <ACbf,Dur1> seconds" (NeutralAbilityStrings `[ACbf]`).
+// 1.30.4's row: DataA 50, DataB 99999, DataC 800, DataD 150, DataE 7, Dur 5, Area 150, BCbf.
+// No haze needed: every unit it reaches burns.
+{
+  const overseer = unit({ id: 1, team: 0, buffs: [] });
+  const foe = unit({ id: 2, team: 1, x: 100, buffs: [] });
+  const hero = unit({ id: 3, team: 1, x: 200, isHero: true, buffs: [] });
+  const friend = unit({ id: 4, team: 0, x: 150, buffs: [] });
+  const { api, log } = harness([overseer, foe, hero, friend]);
+  const bf = def({ code: "ACbf", missileArt: "BreathOfFrostMissile", data: [50, 99999, 800, 150, 7], duration: 5, area: 150,
+    levelData: [{ cost: 125, cooldown: 10, duration: 5, heroDuration: 5, castRange: 700, area: 150, castTime: 0, data: [50, 99999, 800, 150, 7], buffs: ["BCbf"], summon: "" }] });
+  const wave = { budget: 99999 };
+  for (const id of [2, 3, 4]) SPELL_HANDLERS.ACbf(api, overseer, bf, 1, { targetId: id, x: 0, y: 0, wave });
+  check("Breath of Frost deals dataA to every enemy it reaches, and spares its own side", log.damage.map((d) => [d.id, d.amount]), [[2, 50], [3, 50]]);
+  check("…and every one of them burns for dataE a second, no haze needed", log.buffs.map((b) => [b.id, b.kind, b.group, b.value, b.timeLeft]),
+    [[2, "dot", "breathoffrost", 7, 5], [3, "dot", "breathoffrost", 7, 5]]);
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);
 process.exit(failed ? 1 : 0);
