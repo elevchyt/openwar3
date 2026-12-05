@@ -17,8 +17,8 @@
 // `SetImageRenderAlways` and `ShowImage` say so — "SetImageRenderAlways, which has to be set to
 // true in order for the image to actually be visible … ShowImage, which also has to be true"
 // (hiveworkshop 235035) — and `SetImageRender` "does not work" (jassbot), so it is a no-op.
-// imageType 0 "causes CreateImage to return image(-1)"; any other outside 1–4 is created but
-// never shown.
+// imageType 0 "causes CreateImage to return image(-1)" — as does a path that is no image (a
+// handle with id -1, never null); any other type outside 1–4 is created but never shown.
 //
 // TERRAIN TILES (`GetTerrainType` / `GetTerrainVariance` / `SetTerrainType` — Bleach vs One
 // Piece reaches the setter 20-odd times through SetTerrainTypeBJ). What an area and a shape
@@ -87,12 +87,17 @@ export function registerImageryNatives(rt: Runtime): void {
   def(rt, "FinishUbersplat", () => JNULL); // "bug: Does nothing" (jassbot)
 
   // --- images ---
+  // A FAILED image is `image(-1)`, not null: a handle that is no image at all, so a script's
+  // `!= null` check passes and every native that takes it does nothing (it is in no handle
+  // table) — Hive "Game & Editor — Facts Megathread" fact 42, measured on Reforged 3.0.x, for a
+  // bad path; jassbot says the same of imageType 0.
   def(rt, "CreateImage", (c, a) => {
     const n = (i: number) => asNum(a[i]);
     const type = asInt(a[10]);
-    if (type === 0) return JNULL; // "Using 0 causes CreateImage to return image(-1)"
+    if (type === 0) return jHandle(-1, "image"); // "Using 0 causes CreateImage to return image(-1)"
     // sizeZ (a[3]) is carried by nothing we draw: an image lies on the ground.
-    return mint(c, c.rt.hooks?.createImage?.(asStr(a[0]), n(1), n(2), n(4), n(5), n(6), n(7), n(8), n(9), type), "image");
+    const id = c.rt.hooks?.createImage?.(asStr(a[0]), n(1), n(2), n(4), n(5), n(6), n(7), n(8), n(9), type);
+    return id === undefined || id < 0 ? jHandle(-1, "image") : mint(c, id, "image");
   });
   destroy("DestroyImage", (c, id) => c.rt.hooks?.destroyImage?.(id));
   on("ShowImage", (c, id, a) => c.rt.hooks?.showImage?.(id, truthy(a[1])));

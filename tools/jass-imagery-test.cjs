@@ -90,11 +90,18 @@ function Images takes nothing returns nothing
     call SetImageType(i, 4)
     call DestroyImage(i)
 endfunction
+// image(-1) is a HANDLE, not null (Hive "Facts Megathread" fact 42): \`!= null\` passes, the id
+// is -1, and the natives that take it do nothing.
+function Failed takes image i returns boolean
+    call ShowImage(i, true)
+    call DestroyImage(i)
+    return i != null and GetHandleId(i) == -1
+endfunction
 function Type0 takes nothing returns boolean
-    return CreateImage("Fonts\\\\X.blp", 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0) == null
+    return Failed(CreateImage("Fonts\\\\X.blp", 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0))
 endfunction
 function Missing takes nothing returns boolean
-    return CreateImage("NoSuch.blp", 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1) == null
+    return Failed(CreateImage("NoSuch.blp", 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1))
 endfunction
 function Water takes nothing returns nothing
     call SetWaterBaseColor(0, 255, 256, 511)
@@ -149,7 +156,9 @@ check('SetImageConstantHeight', J(calls[4]), J(['imageZ', 8, true, 90]));
 check('SetImagePosition moves x and y', J(calls[5]), J(['imagePos', 8, 5, 6]));
 check('SetImageType', J(calls[6]), J(['imageType', 8, 4]));
 check('DestroyImage', J(calls[7]), J(['imageDestroy', 8]));
-check('imageType 0 is image(-1)', call('Type0').b, true);
+calls.length = 0;
+check('imageType 0 is image(-1) — a handle, not null', call('Type0').b, true);
+check('…and ShowImage/DestroyImage on it reach no hook', calls.length, 0);
 check('a texture that is not there is image(-1) too', call('Missing').b, true);
 
 console.log('\n--- water and terrain ---');

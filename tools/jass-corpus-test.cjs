@@ -3256,8 +3256,10 @@ endfunction
     ok(`RemoveWeatherEffect destroys it`);
   } else fail(`removed: ${removed}`);
   interp.run('Bogus', []);
-  if (rt.globals.get('udg_bogus').k === 'null' || rt.globals.get('udg_bogus').h === 0) {
-    ok(`an UNKNOWN weather id hands back a null handle rather than crashing the map (AGENTS.md: never hard-crash)`);
+  // weathereffect(-1), not null (Hive "Facts Megathread" fact 42, Reforged 3.0.x): a script's
+  // `!= null` check passes, and Enable/Remove on it reach nothing.
+  if (rt.globals.get('udg_bogus').k === 'handle' && rt.globals.get('udg_bogus').h === -1) {
+    ok(`an UNKNOWN weather id hands back weathereffect(-1) — a handle, not null — rather than crashing the map`);
   } else fail(`bogus handle: ${JSON.stringify(rt.globals.get('udg_bogus'))}`);
 }
 

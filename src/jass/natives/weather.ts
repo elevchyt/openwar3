@@ -52,7 +52,11 @@ export function registerWeatherNatives(rt: Runtime): void {
       maxX: r.maxx,
       maxY: r.maxy,
     }) ?? -1;
-    if (id < 0) return JNULL; // unknown weather id, or no engine attached (headless)
+    // An unknown weather id (or no engine attached, headless) is `weathereffect(-1)`, not null:
+    // a handle that names no effect, so `!= null` passes and Enable/Remove do nothing with it
+    // (Hive "Game & Editor — Facts Megathread" fact 42, measured on Reforged 3.0.x). A null RECT
+    // is a different failure and stays null above.
+    if (id < 0) return jHandle(-1, "weathereffect");
     const w: WeatherObj = { handleId: 0, engineId: id };
     w.handleId = c.rt.handles.alloc(w);
     return jHandle(w.handleId, "weathereffect");
