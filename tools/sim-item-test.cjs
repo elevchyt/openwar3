@@ -874,5 +874,28 @@ console.log("\nthree items made on one spot (a creep's drop table) come to rest 
   for (const id of ids) world.removeItemById(id);
 }
 
+// GetItemX/Y of a CARRIED item stays where it lay before the pickup (Hive "Game & Editor — Facts
+// Megathread" fact 27, measured on Reforged 3.0.x) — it does not follow the carrier (issue #434).
+console.log("\na carried item reports the spot it was picked up from  (itemSnapshot)");
+{
+  world = newWorld();
+  const hero = unit({ isHero: true, x: 500, y: 500, inventory: [null, null, null, null, null, null] });
+  const id = world.createItem("phea", 700, 520);
+  const lay = world.items.get(id);
+  const [lx, ly] = [lay.x, lay.y];
+  check("UnitAddItem takes it off the ground", world.unitAddItem(hero.id, id), true);
+  hero.x = 2000; hero.y = 1500; // the carrier walks away
+  const snap = world.itemSnapshot(id);
+  check("…held by the hero", snap.holder, hero.id);
+  check("…and its position is still where it lay", [snap.x, snap.y].join(), [lx, ly].join());
+  const mate = unit({ isHero: true, x: 2040, y: 1500, inventory: [null, null, null, null, null, null] });
+  world.transferItem(hero, hero.inventory.findIndex((h) => h && h.id === id), mate);
+  const handed = world.itemSnapshot(id);
+  check("…a hand-over keeps that spot", [handed.holder, handed.x, handed.y].join(), [mate.id, lx, ly].join());
+  world.unitRemoveItem(mate.id, id);
+  const dropped = world.itemSnapshot(id);
+  check("…and dropped, it is where it lands again", dropped.holder === 0 && Math.hypot(dropped.x - mate.x, dropped.y - mate.y) < 300, true);
+}
+
 console.log(failed ? `\nitems: ${failed} check(s) FAILED` : "\nitems: all checks passed");
 process.exit(failed ? 1 : 0);

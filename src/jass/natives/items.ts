@@ -83,6 +83,8 @@ export function registerItemNatives(rt: Runtime): void {
 
   // --- item queries (live through the bridge; the handle's fields are the fallback) ---
   def(rt, "GetItemTypeId", (c, a) => jInt(rawcodeToInt(item(c, a[0])?.typeId ?? "")));
+  // A CARRIED item answers where it last lay, not where its carrier is (HeldItem.lastX —
+  // Hive "Game & Editor — Facts Megathread" fact 27, measured on Reforged 3.0.x).
   def(rt, "GetItemX", (c, a) => {
     const it = item(c, a[0]);
     return jReal(info(c, it)?.x ?? it?.x ?? 0);

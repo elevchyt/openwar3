@@ -1063,6 +1063,13 @@ export interface HeldItem {
   itemId: string; // item rawcode (ItemRegistry key)
   charges: number; // remaining uses (0 = a passive/permanent item, no active use)
   cooldownLeft: number; // seconds until this item can be used again
+  /** Where the item last LAY — `GetItemX/Y` of a carried item. A carried item does not follow
+   *  its carrier: it reports the spot it was picked up from (Hive "Game & Editor — Facts
+   *  Megathread" fact 27, measured on Reforged 3.0.x), and a hand-over keeps that spot. One
+   *  that never lay anywhere (bought off a shelf) reports where its buyer stood when it was
+   *  sold — ours; the probe only covers a pickup. Absent on an illusion's inert copies. */
+  lastX?: number;
+  lastY?: number;
 }
 
 /** An item lying on the ground: droppable, pickable, and (in WC3) destructible.
@@ -6133,7 +6140,7 @@ export class SimWorld {
     }
     // A fresh potion off the shelf is still bound by the clock the last one started
     // (itemCooldownOn) — buying another is not a way round a cooldown group.
-    const bought = { id: this.nextItemId++, itemId, charges: def.charges, cooldownLeft: this.itemCooldownOn(buyer, itemId) };
+    const bought: HeldItem = { id: this.nextItemId++, itemId, charges: def.charges, cooldownLeft: this.itemCooldownOn(buyer, itemId), lastX: buyer.x, lastY: buyer.y };
     const sold = { ...bought }; // what was SOLD, before any of it is poured into a stack
     // A STACKABLE ware goes onto the pile the patron already carries (stackOnto); only what
     // will not fit takes a slot — and `itemFits` above has promised there is one for it.
@@ -30752,7 +30759,7 @@ export class SimWorld {
     // Inventory full (or that slot taken) — leave it on the ground, with whatever charges a
     // stack did NOT take still on it.
     if (slot < 0) { this.raiseStacks(stacks); return false; }
-    u.inventory[slot] = { id: it.id, itemId: it.itemId, charges: it.charges, cooldownLeft: this.itemCooldownOn(u, it.itemId) };
+    u.inventory[slot] = { id: it.id, itemId: it.itemId, charges: it.charges, cooldownLeft: this.itemCooldownOn(u, it.itemId), lastX: it.x, lastY: it.y };
     this.removeGroundItem(it.id);
     this.noteItem(u, it, "pickup");
     this.raiseStacks(stacks);
@@ -30785,7 +30792,7 @@ export class SimWorld {
     const dest = to.inventory.indexOf(null);
     if (absorbed) this.itemAbilityDefs.delete(held.id);
     else if (dest < 0) { this.spawnGroundItem(held.itemId, to.x, to.y, held.charges, held.id); }
-    else { to.inventory[dest] = { id: held.id, itemId: held.itemId, charges: held.charges, cooldownLeft: this.itemCooldownOn(to, held.itemId) }; }
+    else { to.inventory[dest] = { id: held.id, itemId: held.itemId, charges: held.charges, cooldownLeft: this.itemCooldownOn(to, held.itemId), lastX: held.lastX, lastY: held.lastY }; }
     from.inventory[slot] = null;
     from.pendingGive = null;
     from.pendingSell = null;
@@ -32501,7 +32508,8 @@ export class SimWorld {
       const slot = u.inventory.findIndex((h) => h?.id === id);
       if (slot >= 0) {
         const held = u.inventory[slot]!;
-        return { id, typeId: held.itemId, charges: held.charges, x: u.x, y: u.y, holder: u.id, slot, owner: jassOwnerOf(u), life: this.itemReg?.get(held.itemId)?.maxHp ?? 75 };
+        // A carried item's position is where it last LAY, not its carrier's (HeldItem.lastX).
+        return { id, typeId: held.itemId, charges: held.charges, x: held.lastX ?? u.x, y: held.lastY ?? u.y, holder: u.id, slot, owner: jassOwnerOf(u), life: this.itemReg?.get(held.itemId)?.maxHp ?? 75 };
       }
     }
     return null;
