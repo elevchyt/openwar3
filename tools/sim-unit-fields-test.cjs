@@ -169,6 +169,34 @@ console.log("\nthe CURRENT values: UNIT_RF_HP / _MANA / _FLY_HEIGHT / _SIGHT_RAD
   check("an HP write under the 0.405 threshold KILLS, as SetWidgetLife's does", world.units.has(dead.id), false);
 }
 
+console.log("\na HERO's attributes: UNIT_IF_STRENGTH / _PERMANENT / _WITH_BONUS (and agility, intelligence)");
+{
+  // A level-1 Paladin, as MirrorImaged's recorded Reforged run made one (22 / 13 / 17), carrying
+  // a buffed +3 strength — the green number the WITH_BONUS field adds and the others leave out.
+  const hero = () => unit({
+    isHero: true, level: 1, baseStr: 22, baseAgi: 13, baseInt: 17, strPerLevel: 2.7, agiPerLevel: 1.5, intPerLevel: 1.8,
+    primaryAttr: "STR", buffs: [{ kind: "strength", value: 3, id: "Bfake", remaining: 999 }],
+  });
+  const h = hero();
+  const read = (k) => world.unitField(h.id, k);
+  check("plain and PERMANENT read the white number, WITH_BONUS the green one too",
+    [read("strength"), read("strengthPermanent"), read("strengthWithBonus")], [22, 22, 25]);
+  check("…for agility and intelligence alike", [read("agility"), read("agilityPermanent"), read("agilityWithBonus"),
+    read("intelligence"), read("intelligencePermanent"), read("intelligenceWithBonus")], [13, 13, 13, 17, 17, 17]);
+  check("the plain field writes like SetHeroAgi (\"set Hpal true 7\")", [world.setUnitField(h.id, "agility", 7), read("agility"), h.agi], [true, 7, 7]);
+  check("…and the hero stays 7 across a recomputeStats", (world.recomputeStats(h), read("agility")), 7);
+  check("WITH_BONUS refuses a write and changes nothing (\"set Hpal false 22\")",
+    [world.setUnitField(h.id, "strengthWithBonus", 7), read("strength"), read("strengthWithBonus")], [false, 22, 25]);
+  check("PERMANENT accepts a write and leaves the attribute at 1, whatever was written (Reforged)",
+    [world.setUnitField(h.id, "strengthPermanent", 7), read("strength"), read("strengthWithBonus")], [true, 1, 4]);
+  const h2 = hero();
+  world.setUnitField(h2.id, "agilityPermanent", 0);
+  check("…a 0 too (heroes.txt: \"IF_AGILITY_PERMANENT 0\" → 1)", world.unitField(h2.id, "agility"), 1);
+  const footman = unit();
+  check("a unit that is not a hero answers nothing and takes no write",
+    [world.unitField(footman.id, "strength"), world.setUnitField(footman.id, "strength", 7)], [undefined, false]);
+}
+
 console.log("\nthrough the real hook table (what BlzSetUnitRealField calls)");
 {
   const { simHooks } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));

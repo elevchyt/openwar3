@@ -4540,6 +4540,14 @@ const ITEM_RESTORE: Record<string, readonly [hpIdx: number, manaIdx: number]> = 
   AIra: [0, 1],
 };
 
+/** The nine hero-attribute object fields (`BlzGetUnitIntegerField(h, UNIT_IF_STRENGTH…)`):
+ *  which attribute, and which of the three readings — see compat/blzFields.ts. */
+const HERO_ATTRIBUTE_FIELDS: Record<string, readonly ["str" | "agi" | "int", "plain" | "permanent" | "bonus"]> = {
+  strength: ["str", "plain"], agility: ["agi", "plain"], intelligence: ["int", "plain"],
+  strengthPermanent: ["str", "permanent"], agilityPermanent: ["agi", "permanent"], intelligencePermanent: ["int", "permanent"],
+  strengthWithBonus: ["str", "bonus"], agilityWithBonus: ["agi", "bonus"], intelligenceWithBonus: ["int", "bonus"],
+};
+
 export class SimWorld {
   readonly units = new Map<number, SimUnit>();
   /**
@@ -24077,7 +24085,14 @@ export class SimWorld {
       case "mana": return u.mana;
       case "flyHeight": return u.flyHeight;
       case "sightRadius": return this.sightOf(u);
-      default: return o?.[key];
+      // A hero's attributes (compat/blzFields.ts has the measurements): the plain and the
+      // PERMANENT field both read the white number, WITH_BONUS the green one too. Not a hero:
+      // undefined, which the native answers as 0 (the original closes the game).
+      default: {
+        const attr = HERO_ATTRIBUTE_FIELDS[key];
+        if (attr) return u.isHero ? this.heroAttribute(id, attr[0], attr[1] === "bonus") : undefined;
+        return o?.[key];
+      }
     }
   }
 
@@ -24153,7 +24168,14 @@ export class SimWorld {
         (u.fieldOverrides ??= {}).sightRadius = Math.max(0, value);
         this.recomputeStats(u);
         return true;
-      default: return false;
+      default: {
+        // The plain field is SetHeroStr; the PERMANENT one leaves the attribute at 1 whatever
+        // was written, and WITH_BONUS refuses — each as Reforged answers (compat/blzFields.ts).
+        const attr = HERO_ATTRIBUTE_FIELDS[key];
+        if (!attr || !u.isHero || attr[1] === "bonus") return false;
+        this.setHeroAttribute(id, attr[0], attr[1] === "permanent" ? 1 : value, true);
+        return true;
+      }
     }
   }
   /** JASS SetUnitFlyHeight — the sim altitude (missiles launch/land here); the render

@@ -57,6 +57,10 @@ const ROW = {
   flyHeight: 240,
   sightRadius: 800,
   pointValue: 135,
+  // …and a hero's attributes, three readings each (SimWorld.unitField says which is which).
+  strength: 21,
+  strengthPermanent: 21,
+  strengthWithBonus: 24,
   isHero: true,
   isBuilding: false,
 };
@@ -127,6 +131,13 @@ endfunction
 function CurrentSet takes nothing returns boolean
     return BlzSetUnitRealField(u, UNIT_RF_HP, 100.0) and BlzSetUnitRealField(u, UNIT_RF_MANA, 20.0) and BlzSetUnitRealField(u, UNIT_RF_FLY_HEIGHT, 50.0) and BlzSetUnitRealField(u, UNIT_RF_SIGHT_RADIUS, 300.0)
 endfunction
+// A hero's attributes — 'ustc'/'ustm'/'ustb' — under their own keys.
+function Attrs takes nothing returns string
+    return I2S(BlzGetUnitIntegerField(u, UNIT_IF_STRENGTH)) + "/" + I2S(BlzGetUnitIntegerField(u, UNIT_IF_STRENGTH_PERMANENT)) + "/" + I2S(BlzGetUnitIntegerField(u, UNIT_IF_STRENGTH_WITH_BONUS))
+endfunction
+function AttrsSet takes nothing returns boolean
+    return BlzSetUnitIntegerField(u, UNIT_IF_AGILITY, 7) and BlzSetUnitIntegerField(u, UNIT_IF_INTELLIGENCE_PERMANENT, 9)
+endfunction
 // The WEAPON fields take the map's index (0-based on a 1.31+ map) to a 0-based slot.
 function WeaponRange takes nothing returns real
     return BlzGetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_RANGE, 1)
@@ -171,6 +182,12 @@ check('UNIT_RF_HP/_MANA/_FLY_HEIGHT/_SIGHT_RADIUS and UNIT_IF_POINT_VALUE are an
 writes.length = 0;
 check('…and their writes are taken', call('CurrentSet').b, true);
 check('…each under its own key', JSON.stringify(writes), JSON.stringify([['life', 100, 0], ['mana', 20, 0], ['flyHeight', 50, 0], ['sightRadius', 300, 0]]));
+
+console.log('\n--- a hero\'s attributes ---');
+check('UNIT_IF_STRENGTH / _PERMANENT / _WITH_BONUS are answered', call('Attrs').s, '21/21/24');
+writes.length = 0;
+check('…and their writes are taken', call('AttrsSet').b, true);
+check('…under their own keys', JSON.stringify(writes), JSON.stringify([['agility', 7, 0], ['intelligencePermanent', 9, 0]]));
 
 console.log('\n--- the weapon fields ---');
 check("a weapon field's index is the map's (1 on a 1.31+ map is the second slot)", call('WeaponRange').n, 101);

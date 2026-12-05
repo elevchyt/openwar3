@@ -50,6 +50,10 @@ export type UnitFieldKey =
   // THIS unit's CURRENT values, with no type row behind them (SimWorld.unitField answers them
   // for a live unit): its life, its mana, its altitude and the sight it sees with right now.
   | "life" | "mana" | "flyHeight" | "sightRadius"
+  // …and a HERO's three attributes, each three ways (SimWorld.unitField says which is which).
+  | "strength" | "agility" | "intelligence"
+  | "strengthPermanent" | "agilityPermanent" | "intelligencePermanent"
+  | "strengthWithBonus" | "agilityWithBonus" | "intelligenceWithBonus"
   // The WEAPON fields, read and written per weapon SLOT (the native translates the map's index).
   | "weaponAttackRange" | "weaponAttacksEnabled" | "weaponAttackType";
 
@@ -116,20 +120,32 @@ export const UNIT_INTEGER_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_IF_MOVE_TYPE", reads: null },
   { name: "UNIT_IF_TARGETED_AS_2", reads: null },
   { name: "UNIT_IF_UPGRADES_USED", reads: null },
-  // --- later: the rest of Reforged's list. The hero's CURRENT attributes (`ustc`, …: base,
-  // permanent bonus, and with every bonus) have no column to read; GetHeroStr and its siblings
-  // are what answers them.
+  // --- later: the rest of Reforged's list.
   { name: "UNIT_IF_LOOPING_FADE_IN_RATE", reads: null },
   { name: "UNIT_IF_LOOPING_FADE_OUT_RATE", reads: null },
-  { name: "UNIT_IF_AGILITY", reads: null },
-  { name: "UNIT_IF_INTELLIGENCE", reads: null },
-  { name: "UNIT_IF_STRENGTH", reads: null },
-  { name: "UNIT_IF_AGILITY_PERMANENT", reads: null },
-  { name: "UNIT_IF_INTELLIGENCE_PERMANENT", reads: null },
-  { name: "UNIT_IF_STRENGTH_PERMANENT", reads: null },
-  { name: "UNIT_IF_AGILITY_WITH_BONUS", reads: null },
-  { name: "UNIT_IF_INTELLIGENCE_WITH_BONUS", reads: null },
-  { name: "UNIT_IF_STRENGTH_WITH_BONUS", reads: null },
+  // A hero's CURRENT attributes (`uagc`/`uinc`/`ustc`, `…m` PERMANENT, `…b` WITH_BONUS in
+  // Reforged 3.0.1's `common.j`) have no editor column behind them and no row in its
+  // UnitMetaData.slk, so what each one MEANS is read off recorded Reforged runs: MirrorImaged's
+  // `probes/expected/units.reforged.txt` (each field read, then written with 7, on a fresh
+  // Paladin), `heroes.txt` (a write of 7 and of 0 to a PERMANENT field) and
+  // `items-carried.txt` (a tome and a +3 item) — MIT, read for its numbers only:
+  //   plain      reads GetHeroStr(h, false) — the white number, a tome's points included —
+  //              and a write is SetHeroStr's: "set Hpal true 7", life and mana following;
+  //   PERMANENT  reads the same white number, and ANY write leaves the attribute at 1
+  //              ("set Hpal true 1", agility 0 → 1 too) — a Reforged bug (hiveworkshop 317769
+  //              lists it), matched because a map that falls into it sees a 1;
+  //   WITH_BONUS reads GetHeroStr(h, true), items and buffs included, and refuses a write
+  //              ("set Hpal false 22").
+  // On a unit that is not a hero the game CLOSES (the probe's "units-attribute"); we answer 0.
+  { name: "UNIT_IF_AGILITY", reads: "agility" },
+  { name: "UNIT_IF_INTELLIGENCE", reads: "intelligence" },
+  { name: "UNIT_IF_STRENGTH", reads: "strength" },
+  { name: "UNIT_IF_AGILITY_PERMANENT", reads: "agilityPermanent" },
+  { name: "UNIT_IF_INTELLIGENCE_PERMANENT", reads: "intelligencePermanent" },
+  { name: "UNIT_IF_STRENGTH_PERMANENT", reads: "strengthPermanent" },
+  { name: "UNIT_IF_AGILITY_WITH_BONUS", reads: "agilityWithBonus" },
+  { name: "UNIT_IF_INTELLIGENCE_WITH_BONUS", reads: "intelligenceWithBonus" },
+  { name: "UNIT_IF_STRENGTH_WITH_BONUS", reads: "strengthWithBonus" },
   { name: "UNIT_IF_UNIT_CLASSIFICATION", reads: null },
   { name: "UNIT_IF_HIT_POINTS_REGENERATION_TYPE", reads: null },
   { name: "UNIT_IF_PLACEMENT_PREVENTED_BY", reads: null },
