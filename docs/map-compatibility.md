@@ -373,8 +373,11 @@ libraries and then takes away every door out of the sandbox — `io`, `os`, `pac
 `dofile`, `loadfile`, `load`, `debug` — so a map script can compute and call the game API and
 nothing else.
 
-**Determinism**, because the sim is lockstep: `math.randomseed` is seeded from a constant, not
-from the clock, so every client's Lua rolls the same numbers. fengari is a deterministic pure-JS
+**Determinism**, because the sim is lockstep: `math.random` and `math.randomseed` are the GAME's
+stream — the one `GetRandomInt` and `SetRandomSeed` use, as they are in Reforged (Hive "Facts
+Megathread" fact 7: after `SetRandomSeed(42)` `math.random` rolls what `GetRandomInt` would) —
+which starts from the match's seed and is a field of the runtime, so every client's Lua rolls the
+same numbers and a replay rolls them again. fengari is a deterministic pure-JS
 interpreter, and the host adds no clock, no locale and no iteration over a JS `Map` whose order
 could differ. The one thing to keep an eye on is a map that iterates `pairs(_G)` and ACTS on the
 order; the host itself does that once, at load, and sorts the names before using them.

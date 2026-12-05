@@ -66,10 +66,6 @@ export interface MapScriptEngine {
   lua?: LuaMapScript;
 }
 
-/** The seed the map's Lua `math.random` starts from when the caller names no match seed. A
- *  match is LOCKSTEP, so the number has to be the same on every machine and must not come
- *  from the clock — it comes from the match (`opts.seed`), and this is the fallback. */
-const LUA_SEED = 1;
 /** What the match seed is mixed with before the script's stream starts on it (ours). */
 const SCRIPT_SEED_SALT = 0x9e3779b9;
 
@@ -176,7 +172,9 @@ export function loadMapScript(
   // which is the same shape as a JASS map whose main() threw.
   if (mapLua) {
     try {
-      const lua = createLuaMapScript(interp, opts.seed === undefined ? LUA_SEED : (opts.seed ^ SCRIPT_SEED_SALT) | 0);
+      // Its `math.random` is the script's own stream above (`seed`), as in Reforged — no
+      // second generator to seed (compat/lua/host.ts `installRandom`).
+      const lua = createLuaMapScript(interp);
       lua.load(mapLua, "war3map.lua");
       engine.lua = lua;
       console.info(`[lua] war3map.lua loaded — ${lua.functionCount()} map function(s) published`);

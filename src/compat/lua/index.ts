@@ -25,9 +25,9 @@ export async function preloadLuaHost(): Promise<void> {
  * the caller is expected to have awaited `preloadLuaHost()`, and a silent no-op here would
  * be a map that starts with no triggers and no explanation.
  */
-export function createLuaMapScript(interp: Interpreter, seed: number): LuaMapScript {
+export function createLuaMapScript(interp: Interpreter): LuaMapScript {
   if (!host) throw new Error("the Lua front end has not been loaded (preloadLuaHost)");
-  return host.createLuaMapScript(interp, seed);
+  return host.createLuaMapScript(interp);
 }
 
 export type { LuaMapScript } from "./host";

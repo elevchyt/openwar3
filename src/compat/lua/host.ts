@@ -139,7 +139,6 @@ export interface LuaMapScript {
  */
 export function createLuaMapScript(
   interp: Interpreter,
-  seed: number,
   /** `instructionBudget`: the per-go ceiling, for a TEST that wants to see a runaway loop
    *  stopped without spending the real one (LUA_INSTRUCTION_BUDGET) to get there. */
   opts: { instructionBudget?: number } = {},
@@ -404,6 +403,7 @@ export function createLuaMapScript(
 
   installGlobalsBridge();
   installPrint();
+  installRandom();
 
   function installGlobalsBridge(): void {
     lua.lua_pushglobaltable(L);
@@ -473,6 +473,47 @@ export function createLuaMapScript(
     cachedEngineNames.add("print");
   }
 
+  /**
+   * `math.random` / `math.randomseed` on the GAME's stream — the one `GetRandomInt`,
+   * `GetRandomReal` and `SetRandomSeed` use (`Runtime.random`), not a generator of Lua's own.
+   * In Reforged that is what they are: after `SetRandomSeed(42)` `math.random` rolls the same
+   * numbers `GetRandomInt` would, and `math.randomseed` re-seeds the game's generator (Hive "Game
+   * & Editor — Facts Megathread", fact 7, measured on Reforged 3.0.x). Two streams meant a map
+   * mixing the two calls could not reproduce a roll, and a cinematic's `SetRandomSeed(0)` left
+   * every Lua roll inside it free.
+   *
+   * It is also how they stay LOCKSTEP: the game's stream starts from the match's seed and its
+   * position is a field the runtime owns (docs/save-games.md), so every client and a replay
+   * roll the same. fengari's own `math.random` drew from `Math.random()` until the first
+   * `randomseed`, which is why the prologue used to seed it from a constant.
+   *
+   * The draws are `GetRandomInt`'s and `GetRandomReal`'s formulas exactly (natives/index.ts), so
+   * `math.random(m, n)` IS `GetRandomInt(m, n)` and `math.random()` IS `GetRandomReal(0, 1)`.
+   * What is still Lua 5.3's is the argument contract: an integer bound that is not one, an empty
+   * interval and a third argument raise the language's own errors.
+   */
+  function installRandom(): void {
+    lua.lua_getglobal(L, to_luastring("math"));
+    lua.lua_pushjsfunction(L, (S: LuaState) => {
+      const n = lua.lua_gettop(S);
+      if (n === 0) { lua.lua_pushnumber(S, rt.random()); return 1; }
+      if (n > 2) return lauxlib.luaL_error(S, to_luastring("wrong number of arguments"));
+      const lo = n === 1 ? 1 : lauxlib.luaL_checkinteger(S, 1);
+      const hi = lauxlib.luaL_checkinteger(S, n);
+      if (lo > hi) return lauxlib.luaL_argerror(S, n, to_luastring("interval is empty"));
+      lua.lua_pushinteger(S, lo + Math.floor(rt.random() * (hi - lo + 1)));
+      return 1;
+    });
+    lua.lua_setfield(L, -2, to_luastring("random"));
+    lua.lua_pushjsfunction(L, (S: LuaState) => {
+      // Lua 5.3 truncates the number to an integer seed; SetRandomSeed takes an integer.
+      rt.setRandomSeed(Math.trunc(lauxlib.luaL_checknumber(S, 1)));
+      return 0;
+    });
+    lua.lua_setfield(L, -2, to_luastring("randomseed"));
+    lua.lua_pop(L, 1);
+  }
+
   // --- the prologue Blizzard's own Lua backend provides ---------------------------------
 
   function run(source: string, chunkName: string): void {
@@ -499,8 +540,6 @@ export function createLuaMapScript(
     end
     -- A downloaded map is untrusted content: take the doors out of the sandbox away.
     ${SANDBOX_REMOVE.map((n) => `${n} = nil`).join("\n    ")}
-    -- Deterministic by construction: a match is lockstep, so every client seeds the same.
-    math.randomseed(${seed | 0})
   `, "openwar3-lua-prologue");
 
   /** The global FUNCTION names defined right now, as a set. */

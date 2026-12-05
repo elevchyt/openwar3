@@ -47,7 +47,7 @@ console.warn = console.info;
 const interp = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
 // The runaway-loop checks below run on the OLD 50-million net, so they take seconds rather than
 // the minutes the real one (a billion) would; the real one is checked on a state of its own.
-const lua = createLuaMapScript(interp, 1, { instructionBudget: 50_000_000 });
+const lua = createLuaMapScript(interp, { instructionBudget: 50_000_000 });
 
 const CHUNK = [
   'arr = __jarray(0)',
@@ -77,6 +77,13 @@ const CHUNK = [
   'function readsGlobal() return bj_MAX_PLAYERS end',
   'function writesGlobal() bj_isSinglePlayer = true return bj_isSinglePlayer end',
   'function sandbox() return (io == nil) and (os == nil) and (load == nil) and (require == nil) end',
+  // math.random IS the game's stream (fact 7): the same rolls as GetRandomInt after one seed.
+  'function rolls(r1, r2, r3) return r1 .. "," .. r2 .. "," .. string.format("%.4f", r3) end',
+  'function rollLua() SetRandomSeed(42) return rolls(math.random(1, 100), math.random(7), math.random()) end',
+  'function rollJass() SetRandomSeed(42) return rolls(GetRandomInt(1, 100), GetRandomInt(1, 7), GetRandomReal(0, 1)) end',
+  'function reseedLua() math.randomseed(42) return GetRandomInt(1, 1000000) end',
+  'function emptyInterval() return (pcall(math.random, 5, 1)) end',
+  'function rollIsInteger() return math.type(math.random(3, 3)) end',
   'function eventIdOutside() local e = GetTriggerEventId() return (e ~= nil) and (type(e) == "userdata") and (GetHandleId(e) == 0) end',
   '',
   'slept = 0',
@@ -138,6 +145,14 @@ check('a common.j constant reads through', call('readsGlobal').n, 12); // bj_MAX
 check('a JASS global written from Lua…', call('writesGlobal').b, true);
 check('…is the same variable JASS sees', interp.rt.globals.get('bj_isSinglePlayer').b, true);
 check('the sandbox has no doors out', call('sandbox').b, true);
+check('math.random rolls what GetRandomInt rolls after SetRandomSeed', call('rollLua').s, call('rollJass').s);
+{
+  const fromLua = call('reseedLua').n;
+  call('SetRandomSeed', [{ k: 'int', n: 42 }]);
+  check('math.randomseed re-seeds the game\'s stream', fromLua, call('GetRandomInt', [{ k: 'int', n: 1 }, { k: 'int', n: 1000000 }]).n);
+}
+check('an empty interval is still Lua\'s error', call('emptyInterval').b, false);
+check('math.random(m, n) is an integer', call('rollIsInteger').s, 'integer');
 // Fact 14: outside an event the id is a HANDLE with id 0 in Reforged's Lua, not nil.
 check('GetTriggerEventId outside an event is a handle with id 0', call('eventIdOutside').b, true);
 
@@ -210,7 +225,7 @@ console.log('\n--- a long call finishes (fact 10) ---');
   const quiet = console.info;
   console.info = console.warn = () => {};
   const interp2 = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
-  const lua2 = createLuaMapScript(interp2, 1);
+  const lua2 = createLuaMapScript(interp2);
   lua2.load('function long() local i = 0 while i < 30000000 do i = i + 1 end return i end', 'long.lua');
   const n = interp2.callFunction('long', []).n;
   console.info = quiet;
