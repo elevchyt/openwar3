@@ -668,5 +668,42 @@ endfunction
   check('the trigger, then the callback', interp.rt.globals.get('seen').s, 'tc');
 }
 
+{
+  console.log('--- a 0 s timer started inside a timer callback runs the same frame (#423) ---');
+  // Hive "Game & Editor — Facts Megathread" fact 11, measured on Reforged 3.0.x.
+  const { interp } = boot(`
+globals
+    string seen = ""
+    timer zt = null
+endglobals
+function Zero takes nothing returns nothing
+    set seen = seen + "z"
+endfunction
+function First takes nothing returns nothing
+    set seen = seen + "f"
+    call TimerStart(zt, 0.0, false, function Zero)
+endfunction
+function Ping takes nothing returns nothing
+    set seen = seen + "p"
+    call TimerStart(GetExpiredTimer(), 0.0, false, function Ping)
+endfunction
+function Arm takes nothing returns nothing
+    set zt = CreateTimer()
+    call TimerStart(CreateTimer(), 0.05, false, function First)
+endfunction
+function ArmPing takes nothing returns nothing
+    call TimerStart(CreateTimer(), 0.0, false, function Ping)
+endfunction
+`);
+  interp.callFunction('Arm', []);
+  interp.advanceTime(0.06);
+  check('the 0 s timer ran in the same step as the callback that started it', interp.rt.globals.get('seen').s, 'fz');
+  interp.rt.globals.set('seen', { k: 'string', s: '' });
+  interp.callFunction('ArmPing', []);
+  interp.advanceTime(0.02);
+  interp.advanceTime(0.02);
+  check('a 0 s timer that restarts itself fires once a step, not for ever', interp.rt.globals.get('seen').s, 'pp');
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');
 process.exit(failures ? 1 : 0);

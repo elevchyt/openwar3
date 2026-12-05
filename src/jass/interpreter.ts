@@ -1741,7 +1741,9 @@ export class Interpreter {
    *  created: a 0.01 s timer started after a 0.02 s one still fires first, and a periodic timer
    *  shorter than the step fires each of its periods in their place among the others. A
    *  PERIODIC timer with a timeout of 0 fires once every step — the game fires it every frame;
-   *  it used to fire once and stop. */
+   *  it used to fire once and stop. A timer an expiry STARTS with a timeout of 0 runs in the
+   *  same step, after the expiry that started it (Hive "Game & Editor — Facts Megathread"
+   *  fact 11, measured on Reforged 3.0.x); it used to wait for the next one. */
   advanceTime(dt: number): void {
     this.rt.gameTime += dt;
     this.deliverSyncData();
@@ -1767,6 +1769,8 @@ export class Interpreter {
     const spent = new Set<TimerObj>();
     let ownedSpent = false;
     let guard = 0;
+    const zeroStarts: TimerObj[] = [];
+    this.rt.zeroStarts = zeroStarts;
     while (due.length && guard++ < 100_000) {
       let at = 0;
       for (let k = 1; k < due.length; k++) if (due[k].remaining < due[at].remaining) at = k;
@@ -1794,7 +1798,12 @@ export class Interpreter {
       this.expireTimer(t);
       if (t.running && t.remaining <= 0 && !spent.has(t)) due.push(t);
       else if (!t.running && t.ownerTrig !== undefined) ownedSpent = true;
+      // A 0 s timer the expiry just started joins this pump. Each still fires once a step at
+      // most (`spent`), so two callbacks that keep restarting each other cannot spin.
+      for (const z of zeroStarts) if (z !== t && !due.includes(z)) due.push(z);
+      zeroStarts.length = 0;
     }
+    this.rt.zeroStarts = null;
     // A trigger's own ONE-SHOT time event has fired and can never fire again: no script holds
     // its timer, so nothing can restart it (TimerObj.ownerTrig). Left in the list it is walked
     // by every step for the rest of the match — and a map that arms a one-shot on a throwaway

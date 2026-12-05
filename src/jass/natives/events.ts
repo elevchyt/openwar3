@@ -544,6 +544,8 @@ export function registerEventNatives(rt: Runtime): void {
       tm.elapsedTotal = 0;
       tm.running = true;
       tm.handlerFn = a[3].k === "code" ? a[3].fn : null;
+      // Started at 0 from inside a timer's expiry: it runs in the SAME frame (fact 11).
+      if (tm.timeout <= 0) c.rt.zeroStarts?.push(tm);
     }
     return JNULL;
   });

@@ -2016,6 +2016,11 @@ export class Runtime {
   }
 
   readonly timers: TimerObj[] = [];
+  /** While Interpreter.advanceTime is expiring timers, the timers a callback (or a timer-expire
+   *  trigger) STARTED with a timeout of 0 — they join that same pump instead of waiting a step
+   *  (Hive "Game & Editor — Facts Megathread" fact 11). `null` outside the pump, which is the
+   *  only state a save can see. */
+  zeroStarts: TimerObj[] | null = null;
   /** Live floating text tags (CreateTextTag). The renderer polls this list; dead
    *  entries (DestroyTextTag) are flagged so it can drop them. */
   readonly textTags: TextTagObj[] = [];
