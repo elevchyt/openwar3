@@ -74,6 +74,9 @@ export interface SpellApi {
   launchWave(caster: SimUnit, def: AbilityDef, rank: number, opts: WaveOptions): boolean;
   /** Deal spell damage (armour is NOT applied to most spell damage in WC3). */
   spellDamage(target: SimUnit, amount: number, sourceId: number): void;
+  /** A 0-damage hit that fires the damage events and does nothing else — the ones Storm Bolt
+   *  and Firebolt send beside their real hit (SimWorld.zeroHit; Facts Megathread fact 37). */
+  eventHit(target: SimUnit, sourceId: number): void;
   spellHeal(target: SimUnit, amount: number): void;
   applyBuff(target: SimUnit, buff: SimBuffInit): void;
   /** Remove timed (dispellable) buffs from a unit (Dispel Magic, etc.). */
@@ -1548,6 +1551,11 @@ const stormBolt: Handler = (api, caster, def, rank, ctx) => {
   const t = api.getUnit(ctx.targetId);
   if (!t) return;
   const lvl = def.levelData[rank - 1];
+  // Storm Bolt's own 0-damage hit, just before the real one — "Storm Bolt and Firebolt also
+  // send 0-damage hits that fire damage events" (Hive "Game & Editor — Facts Megathread", fact
+  // 37, probed on Reforged 3.0.x). Measured on `AHtb` alone: Hurl Boulder shares this handler
+  // under its own code, and nothing says it does the same.
+  if (def.code === "AHtb") api.eventHit(t, caster.id);
   api.spellDamage(t, d(lvl, 0), caster.id);
   api.applyBuff(t, { kind: "stun", timeLeft: dur(lvl, t), sourceId: caster.id, ...fx(def) });
 };
@@ -2005,7 +2013,11 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const t = api.getUnit(ctx.targetId);
     if (!t) return;
     const lvl = def.levelData[rank - 1];
+    // Firebolt's real hit sits between two 0-damage ones that fire the damage events too —
+    // "(0, 100, 0)" (Hive "Game & Editor — Facts Megathread", fact 37, probed on Reforged 3.0.x).
+    api.eventHit(t, caster.id);
     api.spellDamage(t, d(lvl, 0, 100), caster.id);
+    api.eventHit(t, caster.id);
     api.applyBuff(t, { kind: "stun", group: "firebolt", timeLeft: dur(lvl, t) || 2, sourceId: caster.id, ...fx(def) });
   },
 

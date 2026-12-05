@@ -115,5 +115,30 @@ console.log("\na swing a script zeroed still CONNECTED: its on-hit effects land 
   check("an evaded swing carries no poison", dh.buffs.some((b) => b.kind === "dot"), false);
 }
 
+console.log("\nStorm Bolt and Firebolt send 0-damage event hits beside the real one (fact 37, #414)");
+{
+  // Storm Bolt `AHtb` DataA 100, Firebolt `ANfb` DataA 100, Hurl Boulder `ACtb` on Storm Bolt's
+  // shape under its own code — none of these rows' art matters to the order.
+  const bolt = (id) => abil(id, id, { duration: 1, heroDuration: 1, data: [100] });
+  const defs = { AHtb: bolt("AHtb"), ANfb: bolt("ANfb"), ACtb: bolt("ACtb") };
+  const hits = (code, hooked) => {
+    const w = world();
+    const caster = unit(w, { isHero: true });
+    const foe = unit(w, { owner: 1, team: 1, armorType: "none" });
+    const seen = [];
+    if (hooked) w.damageHook = (phase, blow) => seen.push(`${phase} ${blow.amount}`);
+    else w.captureDamage = true;
+    w.applySpellEffect(code, 1, caster, { targetId: foe.id, x: foe.x, y: foe.y }, defs[code]);
+    if (!hooked) for (const e of w.damageEvents) seen.push(`damaged ${e.amount}`);
+    return { seen, foe };
+  };
+  const sb = hits("AHtb", true);
+  check("Storm Bolt: a 0 hit, then the 100", sb.seen, ["damaging 0", "damaged 0", "damaging 100", "damaged 100"]);
+  check("…which still deals its 100 and stuns", [1000 - sb.foe.hp, sb.foe.buffs.some((b) => b.kind === "stun")], [100, true]);
+  check("Firebolt: 0, 100, 0", hits("ANfb", true).seen, ["damaging 0", "damaged 0", "damaging 100", "damaged 100", "damaging 0", "damaged 0"]);
+  check("…on the queued path (a map that only listens) too", hits("ANfb", false).seen, ["damaged 0", "damaged 100", "damaged 0"]);
+  check("Hurl Boulder was not measured, and sends the real hit alone", hits("ACtb", true).seen, ["damaging 100", "damaged 100"]);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall damage-order checks passed");
 process.exit(failed ? 1 : 0);

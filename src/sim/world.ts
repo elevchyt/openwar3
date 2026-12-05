@@ -23178,6 +23178,44 @@ export class SimWorld {
     return this.landDamage(t, resisted, src, false, blow?.weaponSound ?? "", blow);
   }
 
+  /**
+   * A 0-damage hit that only fires the damage events (`SpellApi.eventHit`). "Storm Bolt and
+   * Firebolt also send 0-damage hits that fire damage events: one just before the real hit, and
+   * Firebolt another after (0, 100, 0)" (Hive "Game & Editor — Facts Megathread", fact 37, probed
+   * on Reforged 3.0.x). Nothing else of a blow happens: no sleep break, no provocation, no
+   * Spirit Link share — there is nothing to share. A handler may still make something of it,
+   * as of any blow: an amount set in DAMAGING lands (resisted by nothing — it is past the point
+   * a spell's resistances would have been taken), a negative one heals.
+   */
+  private zeroHit(t: SimUnit, src: number): void {
+    if (t.hp <= 0 || t.invulnerable || this.godProtected(t)) return;
+    const s = src ? this.units.get(src) : undefined;
+    if (!this.damageHook) {
+      // The queued path (a map that only listens): EVENT_UNIT_DAMAGED with 0, as it is raised.
+      if (this.captureDamage) this.damageEvents.push({ target: eventInfo(t), source: s ? eventInfo(s) : null, amount: 0 });
+      return;
+    }
+    const blow: DamageBlow = { target: eventInfo(t), source: s ? eventInfo(s) : null, amount: 0, attackType: AttackType.Spells, damageType: DamageType.Unknown, weaponSound: "", isAttack: false };
+    if (!this.raiseDamage("damaging", blow)) return;
+    if (blow.amount > 0) {
+      this.landDamage(t, blow.amount, src, false, "", blow);
+      return;
+    }
+    if (blow.amount < 0) {
+      this.blockOrHeal(t, blow.amount, blow);
+      return;
+    }
+    // Left at 0: DAMAGED fires on the 0 as well — that is the hit the probe counted.
+    blow.target = eventInfo(t);
+    if (!this.raiseDamage("damaged", blow)) return;
+    if (blow.amount < 0) this.blockOrHeal(t, blow.amount, blow);
+    else if (blow.amount > 0) {
+      t.hp -= blow.amount;
+      if (t.hp <= 0) this.kill(t, src);
+      else this.provoke(t, src);
+    }
+  }
+
   // === SpellApi (what spell handlers may do to the world) ===================
 
   private spellApi: SpellApi = {
@@ -23208,6 +23246,7 @@ export class SimWorld {
     // the armour class lets through, so the pool is spent on the smaller number.
     // All of it AFTER the script's DAMAGING event (spellBlow).
     spellDamage: (t, amount, src) => this.spellBlow(t, amount, src),
+    eventHit: (t, src) => this.zeroHit(t, src),
     spellHeal: (t, amount) => this.healLife(t, amount),
     applyBuff: (t, buff) => {
       // A debuff landing on an enemy is the same provocation the cast itself is (see
