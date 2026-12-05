@@ -21,7 +21,7 @@
 const { join } = require("node:path");
 const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
-const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
+const { SimWorld, jassOwnerOf } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 
 let failed = 0;
@@ -236,6 +236,31 @@ console.log("\nthe script natives: UnitWakeUp, UnitAddSleep (SimWorld.wakeUnit /
   world.setCanSleep(golem.id, true);
   run(world, 1);
   check("UnitAddSleep(true) lets a creep whose row says no sleep at night", golem.asleep, true);
+}
+
+console.log("\nPLAYER_STATE_NO_CREEP_SLEEP (EnableCreepSleepBJ — SimWorld.setNoCreepSleep)");
+{
+  // Blizzard.j: EnableCreepSleepBJ(false) = SetPlayerState(Player(PLAYER_NEUTRAL_AGGRESSIVE),
+  // PLAYER_STATE_NO_CREEP_SLEEP, 1) and then WakePlayerUnits. The state stops a creep dozing off;
+  // the BJ wakes the ones already asleep itself, so the state alone does not.
+  const { world, creep } = camp(true);
+  const hostile = jassOwnerOf(creep); // Player(PLAYER_NEUTRAL_AGGRESSIVE), as the script names it
+  world.setNoCreepSleep(hostile, true);
+  check("the flag reads back", world.creepSleepDisabled(hostile), true);
+  world.timeOfDay = NIGHT;
+  run(world, 5);
+  check("with creep sleep disabled, a canSleep creep stays up all night", creep.asleep, false);
+  world.setNoCreepSleep(hostile, false);
+  run(world, 1);
+  check("…and enabled again, it dozes off", creep.asleep, true);
+  world.setNoCreepSleep(hostile, true);
+  run(world, 1);
+  check("disabling does not itself wake a sleeper (WakePlayerUnits does)", creep.asleep, true);
+  world.wakeUnit(creep.id);
+  run(world, 5);
+  check("…and once woken it stays up", creep.asleep, false);
+  world.setNoCreepSleep(0, true);
+  check("the flag is per player", world.creepSleepDisabled(hostile) && !world.creepSleepDisabled(1), true);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");

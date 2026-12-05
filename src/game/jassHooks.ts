@@ -478,6 +478,8 @@ export function authorityHooks(authority: {
   setHeroTokens(player: number, value: number): void;
   setGivesBounty(player: number, on: boolean): void;
   givesBounty(player: number): boolean;
+  setNoCreepSleep(player: number, on: boolean): void;
+  creepSleepDisabled(player: number): boolean;
   currentOrderId(unitId: number): number;
   createScriptUnit(player: number, typeId: string, x: number, y: number, facingDeg: number): number;
   restoreScriptUnit(stored: StoredUnitState, player: number, x: number, y: number, facingDeg: number): number;
@@ -560,6 +562,9 @@ export function authorityHooks(authority: {
       // GIVES_BOUNTY (7): whether this player's units pay their bounty when killed — a flag, set
       // through `SetPlayerFlagBJ` (WarChasers turns it on for its dungeon, Player(11)).
       else if (state === 7) authority.setGivesBounty(p, value !== 0);
+      // NO_CREEP_SLEEP (25): EnableCreepSleepBJ's whole body, on Player(PLAYER_NEUTRAL_AGGRESSIVE).
+      // It used to fall through here, so "Disable creep sleep" left every camp dozing at night.
+      else if (state === 25) authority.setNoCreepSleep(p, value !== 0);
     },
     getPlayerState: (p, state) => {
       if (state === 1) return Math.floor(authority.stashFor(p).gold);
@@ -569,6 +574,7 @@ export function authorityHooks(authority: {
       if (state === 5) return authority.foodFor(p).used; // FOOD_USED
       if (state === 6) return authority.foodCapCeilingOf(p); // FOOD_CAP_CEILING
       if (state === 7) return authority.givesBounty(p) ? 1 : 0; // GIVES_BOUNTY
+      if (state === 25) return authority.creepSleepDisabled(p) ? 1 : 0; // NO_CREEP_SLEEP
       return 0;
     },
   };

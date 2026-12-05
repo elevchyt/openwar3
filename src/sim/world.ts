@@ -5051,6 +5051,25 @@ export class SimWorld {
     return this.bountyFlags.get(player) ?? team === -1;
   }
 
+  /**
+   * `PLAYER_STATE_NO_CREEP_SLEEP`, keyed on the SCRIPT's player number (jassOwnerOf — Neutral
+   * Hostile is 12). Blizzard.j's `EnableCreepSleepBJ` (the editor's "Neutral Creeps - Enable/Disable
+   * Creep Sleep") is nothing but this write on Player(PLAYER_NEUTRAL_AGGRESSIVE), followed by its
+   * own `WakePlayerUnits` when disabling — so the flag only stops a creep DOZING OFF; waking the ones
+   * already asleep is the BJ's job, not the state's. A `UnitAddSleepPerm` sleeper is the script's
+   * explicit per-unit word and is left alone (tickCreep).
+   */
+  private readonly noCreepSleep = new Set<number>();
+
+  setNoCreepSleep(player: number, on: boolean): void {
+    if (on) this.noCreepSleep.add(player);
+    else this.noCreepSleep.delete(player);
+  }
+
+  creepSleepDisabled(player: number): boolean {
+    return this.noCreepSleep.has(player);
+  }
+
   stashOf(owner: number): { gold: number; lumber: number } {
     let s = this.stash.get(owner);
     if (!s) {
@@ -32499,7 +32518,16 @@ export class SimWorld {
       // A `UnitAddSleepPerm` sleeper is not woken by the dawn (SimUnit.sleepAlways).
       if ((this.isDay && !u.sleepAlways) || this.hidesAtNight(u)) u.asleep = false;
       // …and only once the CAMP is quiet (campQuiet), not merely once this creep has nobody.
-      else if (!u.asleep && u.order === "idle" && atHome && this.campQuiet(u)) u.asleep = true;
+      // …and never while its owner's PLAYER_STATE_NO_CREEP_SLEEP is set (EnableCreepSleepBJ false),
+      // unless the script put this very unit to sleep for good (sleepAlways).
+      else if (
+        !u.asleep &&
+        u.order === "idle" &&
+        atHome &&
+        (u.sleepAlways || !this.noCreepSleep.has(jassOwnerOf(u))) &&
+        this.campQuiet(u)
+      )
+        u.asleep = true;
     } else if (!u.canSleep) {
       u.asleep = false;
     }

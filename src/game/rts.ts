@@ -10631,6 +10631,9 @@ export class RtsController {
         // PLAYER_STATE_GIVES_BOUNTY — straight onto the sim, which pays the bounty (awardBounty).
         setGivesBounty: (p, on) => this.sim.setGivesBounty(p, on),
         givesBounty: (p) => this.sim.givesBounty(p, teamOf(p)),
+        // PLAYER_STATE_NO_CREEP_SLEEP — straight onto the sim, which reads it in tickCreep.
+        setNoCreepSleep: (p, on) => this.sim.setNoCreepSleep(p, on),
+        creepSleepDisabled: (p) => this.sim.creepSleepDisabled(p),
         currentOrderId: (id) => this.authority.currentOrderId(id),
         issueUnitOrder: (id, oid, o, k, x, y, t) => this.authority.issueUnitOrder(id, oid, o, k, x, y, t),
         issueItemOrder: (id, oid, o, itemId) => this.authority.issueItemOrder(id, oid, o, itemId),
