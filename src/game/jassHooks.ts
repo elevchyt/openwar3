@@ -281,6 +281,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     drainHeroEvents: () => sim.drainHeroEvents(),
     drainItemEvents: () => sim.drainItemEvents(), // NativeCtx.flushItemEvents, the same way
     drainSpellEvents: () => sim.drainSpellEvents(), // NativeCtx.flushSpellEvents
+    drainOrderEvents: () => sim.drainOrderEvents(), // NativeCtx.flushOrderEvents
     resetUnitCooldown: (id) => sim.resetCooldowns(id),
     // A DEAD hero keeps its level, its experience and its points: it is off the field
     // (SimWorld.fallen) until it is revived, and a map's death handler reads them then —

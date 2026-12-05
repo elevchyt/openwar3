@@ -21,9 +21,40 @@
  *
  * Shared by the single-unit natives (world.ts) and the group ones (groups.ts).
  */
+import { orderStringToId } from "../orders";
 import type { JassItem, JassUnit, NativeCtx } from "../runtime";
 import type { JassValue } from "../values";
 import type { JassDestructable } from "./destructables";
+
+const STOP = orderStringToId("stop");
+
+/**
+ * Every order a SCRIPT gives one unit (`Issue*Order`, a group order's each member): issue it,
+ * then raise its ISSUED-order event before returning — Hive "Game & Editor — Facts Megathread"
+ * fact 43, measured on Reforged 3.0.x, issue #417. The event used to wait for the end of the
+ * frame, so the common guard
+ *
+ *     set ordering = true
+ *     call IssuePointOrder(u, "move", x, y)
+ *     set ordering = false
+ *
+ * read `ordering` already false in its own handler. A player's order is still raised by the
+ * frame's pump (render/mapViewer.ts), which a replay reproduces as it is.
+ *
+ * The same fact's second half: a plain `stop` given to a unit from inside ITS OWN order event
+ * does not cancel the order (the order the event announces is the one that stands), so it is
+ * answered true and does nothing here. Pausing first does cancel it — `PauseUnit` + `stop` +
+ * unpause, the known idiom — and so does a stop from a 0 s timer, which runs after the event.
+ */
+export function issueScriptOrder(c: NativeCtx, unitSimId: number, orderId: number, order: string, kind: "immediate" | "point" | "target", x: number, y: number, targetV: JassValue): boolean {
+  const hooks = c.rt.hooks;
+  if (kind === "immediate" && orderId === STOP && c.rt.orderEventUnits.includes(unitSimId) && !hooks?.isUnitPaused?.(unitSimId)) return true;
+  const ok = kind === "target"
+    ? issueTargetOrder(c, unitSimId, orderId, order, targetV)
+    : hooks?.issueUnitOrder?.(unitSimId, orderId, order, kind, x, y, 0) ?? false;
+  c.flushOrderEvents?.();
+  return ok;
+}
 
 /** Issue a TARGET order from `unitSimId` at whatever widget `targetV` is. False when the
  *  target is gone, has no engine behind it, or the order did not take. */

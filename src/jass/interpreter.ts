@@ -351,6 +351,10 @@ export class Frame {
 }
 
 const MAX_CALL_DEPTH = 3000; // deep enough for blizzard.j; a backstop against runaway recursion
+/** How many ISSUED-order events may be raised one inside another (an order given from an order
+ *  handler) before the next waits for the frame's pump. Ours, not the game's: a backstop, like
+ *  MAX_CALL_DEPTH, for a handler that answers every order with another. */
+const ORDER_EVENT_NESTING = 16;
 /**
  * A thread's op budget. The game runs a thread for a fixed number of bytecode OPERATIONS
  * (300 000 — Hive's op-limit threads, the reason vJass libraries "reset the op limit" through
@@ -541,6 +545,17 @@ export class Interpreter {
       flushSpellEvents: () => {
         const events = this.rt.hooks?.drainSpellEvents?.();
         if (events?.length) this.pumpSpellEvents(events as SpellEvent[]);
+      },
+      flushOrderEvents: () => {
+        // A computer's `.ai` VM shares the map's engine hooks (render/mapViewer.ts
+        // aiScriptHost) but none of its registrations, so draining there would swallow the
+        // map's events: an order an AI script gives is raised by the frame's pump, as before.
+        // And an order a handler gives from inside an order event is raised inside it too —
+        // up to ORDER_EVENT_NESTING deep, past which it waits for the frame's pump rather than
+        // recursing without end (a handler that answers every order with another).
+        if (this.aiScript || this.rt.orderEventUnits.length >= ORDER_EVENT_NESTING) return;
+        const events = this.rt.hooks?.drainOrderEvents?.();
+        if (events?.length) this.pumpOrderEvents(events as OrderEvent[]);
       },
     };
     rt.onWatchedGlobal = (name, before, after) => this.fireVariableEvent(name, before, after);
@@ -2299,27 +2314,39 @@ export class Interpreter {
    *  _POINT_ORDER (point, 39/76), or _TARGET_ORDER (unit, 40/77), matched by the ordered
    *  unit's owner (player events) or the subject unit (unit events). Sets GetIssuedOrderId
    *  + GetOrderPointX/Y (point) / GetOrderTargetUnit (target). Fed by both the trigger
-   *  IssueXOrder natives and the player command router. */
+   *  IssueXOrder natives — inside the call, through `flushOrderEvents` — and the player
+   *  command router, at the end of the frame. */
   pumpOrderEvents(events: ReadonlyArray<OrderEvent>): void {
     for (const e of events) {
-      const unit = this.rt.unitForSim(e.unit);
-      const target = e.target ? this.rt.unitForSim(e.target) : JNULL;
-      const responses = new Map<string, JassValue>([
-        ["TriggerUnit", unit],
-        ["OrderedUnit", unit],
-        ["IssuedOrderId", jInt(e.orderId)],
-        ["OrderPointX", jReal(e.x)],
-        ["OrderPointY", jReal(e.y)],
-        ["OrderTargetUnit", target],
-        ["OrderTargetItem", e.item ? this.rt.itemForSim(e.item) : JNULL],
-        ["OrderTargetTree", e.tree ? jInt(e.tree) : JNULL],
-      ]);
-      const playerEvt = e.kind === "immediate" ? EVENT_PLAYER_UNIT_ISSUED_ORDER : e.kind === "point" ? EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER : EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER;
-      const unitEvt = e.kind === "immediate" ? EVENT_UNIT_ISSUED_ORDER : e.kind === "point" ? EVENT_UNIT_ISSUED_POINT_ORDER : EVENT_UNIT_ISSUED_TARGET_ORDER;
-      this.dispatchToRegs(responses, this.unitEventRegs(unitEvt, playerEvt), (reg) =>
-        (reg.kind === "playerUnitEvent" && this.playerUnitEventMatches(reg, playerEvt, e.unit.owner, unit)) ||
-        (reg.kind === "unitEvent" && this.unitEventIs(reg, unitEvt) && this.paramUnitIs(reg, unit)));
+      // While its event is dispatched the unit is on `orderEventUnits`: a plain stop given to
+      // it there does not cancel the order (fact 43; natives/orderTarget.ts issueScriptOrder).
+      this.rt.orderEventUnits.push(e.unit.id);
+      try {
+        this.dispatchOrderEvent(e);
+      } finally {
+        this.rt.orderEventUnits.pop();
+      }
     }
+  }
+
+  private dispatchOrderEvent(e: OrderEvent): void {
+    const unit = this.rt.unitForSim(e.unit);
+    const target = e.target ? this.rt.unitForSim(e.target) : JNULL;
+    const responses = new Map<string, JassValue>([
+      ["TriggerUnit", unit],
+      ["OrderedUnit", unit],
+      ["IssuedOrderId", jInt(e.orderId)],
+      ["OrderPointX", jReal(e.x)],
+      ["OrderPointY", jReal(e.y)],
+      ["OrderTargetUnit", target],
+      ["OrderTargetItem", e.item ? this.rt.itemForSim(e.item) : JNULL],
+      ["OrderTargetTree", e.tree ? jInt(e.tree) : JNULL],
+    ]);
+    const playerEvt = e.kind === "immediate" ? EVENT_PLAYER_UNIT_ISSUED_ORDER : e.kind === "point" ? EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER : EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER;
+    const unitEvt = e.kind === "immediate" ? EVENT_UNIT_ISSUED_ORDER : e.kind === "point" ? EVENT_UNIT_ISSUED_POINT_ORDER : EVENT_UNIT_ISSUED_TARGET_ORDER;
+    this.dispatchToRegs(responses, this.unitEventRegs(unitEvt, playerEvt), (reg) =>
+      (reg.kind === "playerUnitEvent" && this.playerUnitEventMatches(reg, playerEvt, e.unit.owner, unit)) ||
+      (reg.kind === "unitEvent" && this.unitEventIs(reg, unitEvt) && this.paramUnitIs(reg, unit)));
   }
 
   /** Pump spell events (7.17) — the five phases of a cast. WC3 raises CHANNEL and CAST

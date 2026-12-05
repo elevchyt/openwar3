@@ -24,7 +24,7 @@ import { intToRawcode, rawcodeToInt } from "../lexer";
 import { orderIdToString, orderStringToId } from "../orders";
 import type { JassPlayer, JassUnit, NativeCtx, Runtime } from "../runtime";
 import { asInt, asNum, asStr, jBool, jReal, JNULL, truthy, type JassValue } from "../values";
-import { issueTargetOrder } from "./orderTarget";
+import { issueScriptOrder } from "./orderTarget";
 import { createUnit } from "./world";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
@@ -217,13 +217,13 @@ export function registerUnitExtraNatives(rt: Runtime): void {
     const it = instantItem(orderId, a[4]);
     if (it) return c.rt.natives.get("UnitDropItemPoint")?.(c, [a[0], it, a[2], a[3]]) ?? jBool(false);
     const id = simOf(c, a[0]);
-    return jBool(id >= 0 && (c.rt.hooks?.issueUnitOrder?.(id, orderId, order, "point", asNum(a[2]), asNum(a[3]), 0) ?? false));
+    return jBool(id >= 0 && issueScriptOrder(c, id, orderId, order, "point", asNum(a[2]), asNum(a[3]), JNULL));
   };
   const instantTarget = (c: NativeCtx, a: JassValue[], order: string, orderId: number): JassValue => {
     const it = instantItem(orderId, a[3]);
     if (it && a[2]?.k === "handle" && a[2].ty === "unit") return c.rt.natives.get("UnitDropItemTarget")?.(c, [a[0], it, a[2]]) ?? jBool(false);
     const id = simOf(c, a[0]);
-    return jBool(id >= 0 && issueTargetOrder(c, id, orderId, order, a[2] ?? JNULL));
+    return jBool(id >= 0 && issueScriptOrder(c, id, orderId, order, "target", 0, 0, a[2] ?? JNULL));
   };
   def(rt, "IssueInstantPointOrder", (c, a) => instantPoint(c, a, orderStr(a[1]), orderStringToId(orderStr(a[1]))));
   def(rt, "IssueInstantPointOrderById", (c, a) => instantPoint(c, a, orderIdToString(asInt(a[1])), asInt(a[1])));

@@ -30,7 +30,7 @@
 import { orderIdToString, orderStringToId } from "../orders";
 import { evalBoolExpr, type BoolExpr, type JassPlayer, type JassUnit, type NativeCtx, type RectObj, type Runtime, type UnitSnapshot } from "../runtime";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, JNULL, type JassValue } from "../values";
-import { issueTargetOrder } from "./orderTarget";
+import { issueScriptOrder } from "./orderTarget";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
@@ -295,11 +295,9 @@ export function registerGroupNatives(rt: Runtime): void {
     for (const hid of liveMembers(c, g)) {
       const u = c.rt.handles.get(hid) as JassUnit | undefined;
       if (!u || u.simId < 0) continue;
-      // A target is a WIDGET — a unit, an item or a destructable (natives/orderTarget.ts).
-      const ok = kind === "target"
-        ? issueTargetOrder(c, u.simId, orderId, order, targetV)
-        : c.rt.hooks?.issueUnitOrder?.(u.simId, orderId, order, kind, x, y, 0);
-      if (ok) any = true;
+      // A target is a WIDGET — a unit, an item or a destructable — and each member's order
+      // event is raised as it is ordered (natives/orderTarget.ts).
+      if (issueScriptOrder(c, u.simId, orderId, order, kind, x, y, targetV)) any = true;
     }
     return jBool(any);
   };

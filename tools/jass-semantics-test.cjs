@@ -875,5 +875,91 @@ endfunction
   check('re-applying the same owner stops nothing', seen.join(' '), 'owner1@5');
 }
 
+{
+  console.log('--- a script\'s order raises its order event inside the call (#417) ---');
+  // Hive "Game & Editor — Facts Megathread" fact 43, measured on Reforged 3.0.x. A stand-in sim:
+  // an order that takes queues its event, as SimWorld.noteOrder does, and a stop cancels it.
+  const queue = [];
+  const log = [];
+  let paused = false;
+  const info = { id: 5, typeId: 'hfoo', owner: 0, x: 0, y: 0, facing: 0 };
+  const hooks = {
+    createUnit: () => 5,
+    isUnitPaused: () => paused,
+    pauseUnit: (_id, on) => { paused = on; },
+    issueUnitOrder: (id, orderId, order, kind, x, y) => {
+      log.push(order);
+      queue.push({ unit: info, orderId, kind, x, y, target: null, item: null });
+      return true;
+    },
+    drainOrderEvents: () => queue.splice(0),
+  };
+  const { interp, call } = boot(`
+globals
+    unit u = null
+    boolean ordering = false
+    boolean sawFlag = false
+    integer heard = 0
+    integer mode = 0
+    boolean stopAnswer = false
+endglobals
+function OnOrder takes nothing returns nothing
+    set heard = heard + 1
+    set sawFlag = ordering
+    if GetIssuedOrderId() == OrderId("move") then
+        if mode == 1 then
+            set stopAnswer = IssueImmediateOrder(u, "stop")
+        elseif mode == 2 then
+            call PauseUnit(u, true)
+            call IssueImmediateOrder(u, "stop")
+            call PauseUnit(u, false)
+        elseif mode == 3 then
+            call IssuePointOrder(u, "move", 0., 0.)
+        endif
+    endif
+endfunction
+function Setup takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    set u = CreateUnit(Player(0), 'hfoo', 0., 0., 0.)
+    call TriggerRegisterUnitEvent(t, u, ConvertUnitEvent(76))
+    call TriggerRegisterUnitEvent(t, u, ConvertUnitEvent(75))
+    call TriggerAddAction(t, function OnOrder)
+endfunction
+function Flagged takes nothing returns boolean
+    set ordering = true
+    call IssuePointOrder(u, "move", 10., 20.)
+    set ordering = false
+    return sawFlag
+endfunction
+function Mode takes integer m returns nothing
+    set mode = m
+    call IssuePointOrder(u, "move", 10., 20.)
+    set mode = 0
+endfunction
+`, { hooks });
+  call('Setup');
+  check('the handler ran inside IssuePointOrder and saw the flag still set', call('Flagged'), true);
+  check('…once', interp.rt.globals.get('heard').n, 1);
+  check('…and nothing is left for the frame\'s pump', queue.length, 0);
+  log.length = 0;
+  interp.callFunction('Mode', [{ k: 'int', n: 1 }]);
+  check('a plain stop from inside the order\'s own event does not reach the unit', log.join(' '), 'move');
+  check('…and answers true', interp.rt.globals.get('stopAnswer').b, true);
+  log.length = 0;
+  interp.callFunction('Mode', [{ k: 'int', n: 2 }]);
+  check('pause + stop + unpause does stop it', log.join(' '), 'move stop');
+  check('…and the stop raised its own event', interp.rt.globals.get('heard').n, 4);
+  log.length = 0;
+  interp.callFunction('Mode', [{ k: 'int', n: 3 }]);
+  check('a handler that re-orders every move stops recursing at the nesting cap', log.length, 17);
+  check('…leaving the rest for the frame\'s pump', queue.length, 1);
+  queue.length = 0;
+  log.length = 0;
+  interp.aiScript = true;
+  interp.callFunction('Mode', [{ k: 'int', n: 0 }]);
+  check('an AI script\'s VM leaves the event for the map\'s pump', queue.length, 1);
+  interp.aiScript = false;
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');
 process.exit(failures ? 1 : 0);

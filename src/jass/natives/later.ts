@@ -24,7 +24,7 @@ import { intToRawcode, rawcodeToInt } from "../lexer";
 import { orderIdToString } from "../orders";
 import type { JassItem, JassPlayer, JassUnit, NativeCtx, Runtime, SoundObj, TriggerObj } from "../runtime";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, JNULL, jReal, jStr, truthy, type JassValue } from "../values";
-import { issueTargetOrder } from "./orderTarget";
+import { issueScriptOrder } from "./orderTarget";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
@@ -211,10 +211,12 @@ export function registerLaterNatives(rt: Runtime): void {
     const hooks = c.rt.hooks;
     if (!hooks?.queueUnitOrder) {
       // No queue to speak of (a headless host): the order itself is the certain half.
-      return jBool(kind === "target" ? issueTargetOrder(c, id, orderId, order, targetV) : hooks?.issueUnitOrder?.(id, orderId, order, kind, x, y, 0) ?? false);
+      return jBool(issueScriptOrder(c, id, orderId, order, kind, x, y, targetV));
     }
     const target = kind === "target" ? unit(c, targetV)?.simId ?? 0 : 0;
-    return jBool(hooks.queueUnitOrder(id, orderId, order, kind, x, y, target));
+    const ok = hooks.queueUnitOrder(id, orderId, order, kind, x, y, target);
+    c.flushOrderEvents?.(); // its event, if it raised one, inside the call (orderTarget.ts)
+    return jBool(ok);
   };
   def(rt, "BlzQueueImmediateOrderById", (c, a) => queue(c, a[0], asInt(a[1]), "immediate", 0, 0, JNULL));
   def(rt, "BlzQueuePointOrderById", (c, a) => queue(c, a[0], asInt(a[1]), "point", asNum(a[2]), asNum(a[3]), JNULL));

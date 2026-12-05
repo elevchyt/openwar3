@@ -861,6 +861,8 @@ export interface EngineHooks {
   drainItemEvents?(): ReadonlyArray<unknown>;
   /** …and its pending SPELL_* events, for `NativeCtx.flushSpellEvents`. */
   drainSpellEvents?(): ReadonlyArray<unknown>;
+  /** …and its pending ISSUED-order events, for `NativeCtx.flushOrderEvents`. */
+  drainOrderEvents?(): ReadonlyArray<unknown>;
   issueUnitOrder?(unitId: number, orderId: number, order: string, kind: "immediate" | "point" | "target", x: number, y: number, targetId: number): boolean;
   /** IssueTargetOrder aimed at an ITEM on the ground (`IssueTargetItemOrder`, the GUI's "Issue
    *  Order Targeting An Item"): smart walks over and picks it up, attack strikes it. `itemId`
@@ -2077,6 +2079,11 @@ export class Runtime {
    *  (Hive "Game & Editor — Facts Megathread" fact 11). `null` outside the pump, which is the
    *  only state a save can see. */
   zeroStarts: TimerObj[] | null = null;
+  /** The sim ids of the units whose ISSUED-order event is being dispatched right now
+   *  (Interpreter.pumpOrderEvents), innermost last — empty between events, which is the only
+   *  state a save can see. A plain `stop` given to one of them is not an order (fact 43,
+   *  natives/orderTarget.ts `issueScriptOrder`). */
+  orderEventUnits: number[] = [];
   /** Live floating text tags (CreateTextTag). The renderer polls this list; dead
    *  entries (DestroyTextTag) are flagged so it can drop them. */
   readonly textTags: TextTagObj[] = [];
@@ -2827,4 +2834,9 @@ export interface NativeCtx {
   /** The same for the SPELL_* events a native's own cast raised — an item used by the script
    *  (natives/items.ts `useItem`). In order, everything pending first. */
   flushSpellEvents?(): void;
+  /** …and for the ISSUED-order events of an order the SCRIPT gave (`Issue*Order`, the group
+   *  orders): the event fires INSIDE the call (Hive "Game & Editor — Facts Megathread" fact
+   *  43, measured on Reforged 3.0.x), so "set a flag, issue the order, clear the flag" sees
+   *  its flag set. A player's order is still raised at the end of the frame. */
+  flushOrderEvents?(): void;
 }
