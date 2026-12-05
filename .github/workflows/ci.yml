@@ -31,11 +31,11 @@ jobs:
       # Nothing below launches the desktop app: skip the ~100 MB Electron binary.
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pnpm comes from package.json's `packageManager` pin, so corepack must be on BEFORE
       # setup-node looks for it to key the store cache.
       - run: corepack enable
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
