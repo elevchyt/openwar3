@@ -64,13 +64,23 @@ const MAX_RESUMES = 100000;
 
 /**
  * The CPU a map's Lua may spend in one go — from the moment the engine calls into it until it
- * returns or yields — counted in VM instructions. JASS has the same kind of ceiling
- * (`OP_LIMIT`, `MAX_CALL_DEPTH`); without one here `while true do end` in `war3map.lua`
- * hung the tab, and since the host hands its map to everyone who joins, a host could hang every
- * machine in the room. Generous on purpose: a whole map's `main()` is a few million, and this is
- * tens of millions (fengari runs on the order of 10^7 a second, so a few seconds at most). Ours.
+ * returns or yields — counted in VM instructions.
+ *
+ * Reforged has NO such limit: a 20-second loop in a timer callback runs to the end with the
+ * game frozen meanwhile (Hive "Game & Editor — Facts Megathread", fact 10, measured on Reforged
+ * 3.0.x), so a map may legitimately do a long piece of work in one call and expect it finished.
+ * It used to be 50 million here, which cut such a call off part-way — a different game, not a
+ * slower one. It is a BILLION now, which no call a map means to finish comes near: a whole
+ * map's `main()` is a few million, and fengari runs 5–45 million a second on the developer's
+ * machine (table work at the low end, a bare loop at the high), so this is tens of seconds to
+ * a few minutes of frozen game — Reforged's freeze, and then some.
+ *
+ * It is kept rather than removed, as the last net under `while true do end`: JASS has the same
+ * kind of ceiling (`OP_LIMIT`, `MAX_CALL_DEPTH`), a map is untrusted content, and since the host
+ * hands its map to everyone who joins, a script that never returns would otherwise hang every
+ * machine in the room for good, with no way back short of killing the tab. Ours.
  */
-const LUA_INSTRUCTION_BUDGET = 50_000_000;
+export const LUA_INSTRUCTION_BUDGET = 1_000_000_000;
 /** How often the count hook fires, in instructions. The budget is checked at this grain. */
 const LUA_HOOK_STEP = 100_000;
 
@@ -125,8 +135,15 @@ export interface LuaMapScript {
  * install's `common.j`, our compat prelude and `blizzard.j` loaded — that is what the
  * script's BJ calls and its constants resolve into.
  */
-export function createLuaMapScript(interp: Interpreter, seed: number): LuaMapScript {
+export function createLuaMapScript(
+  interp: Interpreter,
+  seed: number,
+  /** `instructionBudget`: the per-go ceiling, for a TEST that wants to see a runaway loop
+   *  stopped without spending the real one (LUA_INSTRUCTION_BUDGET) to get there. */
+  opts: { instructionBudget?: number } = {},
+): LuaMapScript {
   const rt: Runtime = interp.rt;
+  const budget = opts.instructionBudget ?? LUA_INSTRUCTION_BUDGET;
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
 
@@ -146,7 +163,7 @@ export function createLuaMapScript(interp: Interpreter, seed: number): LuaMapScr
   const hook = (S: LuaState): void => {
     if (!exhausted) {
       spent += LUA_HOOK_STEP;
-      if (spent <= LUA_INSTRUCTION_BUDGET) return;
+      if (spent <= budget) return;
       exhausted = true;
     }
     if (!tight.has(S)) { tight.add(S); lua.lua_sethook(S, hook, lua.LUA_MASKCOUNT, 1); }

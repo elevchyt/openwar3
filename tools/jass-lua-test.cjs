@@ -21,7 +21,7 @@ if (!existsSync(join(BUILD, 'compat', 'lua', 'host.js'))) {
 }
 writeFileSync(join(REPO, '.jass-build', 'package.json'), '{"type":"commonjs"}');
 const { buildInterpreter } = require(join(BUILD, 'jass', 'headless.js'));
-const { createLuaMapScript } = require(join(BUILD, 'compat', 'lua', 'host.js'));
+const { createLuaMapScript, LUA_INSTRUCTION_BUDGET } = require(join(BUILD, 'compat', 'lua', 'host.js'));
 const { COMPAT_PRELUDE } = require(join(BUILD, 'compat', 'prelude.js'));
 
 const SCRIPTS = join(REPO, 'Warcraft III', 'ExtractedData', 'merged', 'Scripts');
@@ -45,7 +45,9 @@ const realInfo = console.info, realWarn = console.warn;
 console.info = (...a) => notes.push(a.join(' '));
 console.warn = console.info;
 const interp = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
-const lua = createLuaMapScript(interp, 1);
+// The runaway-loop checks below run on the OLD 50-million net, so they take seconds rather than
+// the minutes the real one (a billion) would; the real one is checked on a state of its own.
+const lua = createLuaMapScript(interp, 1, { instructionBudget: 50_000_000 });
 
 const CHUNK = [
   'arr = __jarray(0)',
@@ -165,6 +167,23 @@ console.log('\n--- a script that never waits is stopped ---');
   check('both endless loops came back (in under a minute)', secs < 60, true);
   // …and the budget is per go: the next call into Lua runs normally.
   check('the next call runs on a fresh budget', call('afterSpin').n, 1);
+}
+
+console.log('\n--- a long call finishes (fact 10) ---');
+{
+  // Reforged has no op limit: a long call runs to the end with the game frozen. The net is kept
+  // only for a script that never returns, so it is a billion — and a call well past the old
+  // fifty million now finishes instead of being cut off part-way.
+  check('the net is a billion instructions', LUA_INSTRUCTION_BUDGET, 1_000_000_000);
+  const quiet = console.info;
+  console.info = console.warn = () => {};
+  const interp2 = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
+  const lua2 = createLuaMapScript(interp2, 1);
+  lua2.load('function long() local i = 0 while i < 30000000 do i = i + 1 end return i end', 'long.lua');
+  const n = interp2.callFunction('long', []).n;
+  console.info = quiet;
+  console.warn = realWarn;
+  check('a 30-million-turn loop (~120 M instructions) runs to the end', n, 30000000);
 }
 
 if (notes.length) {
