@@ -72,7 +72,9 @@ export function registerSaveClasses(): void {
   // --- the world -----------------------------------------------------------------------------------
   // `jobScratch` is a path search's working set (pathfind.ts PathScratch) — scratch; a search in
   // flight is landed before a save is taken (SimWorld.settleForSave), so there is none to keep.
-  registerSaveClass("sim.SimWorld", SimWorld, ["jobScratch", "arrowBlow", "auraCells", "auraLoose", "auraScratch", "auraGroups", "auraKinds", "auraPassHeld"]);
+  // `lastAttackBlow`/`bashDealt` are one blow's hand-off from applyDamage to its caller, read
+  // in the same breath — never alive across a step.
+  registerSaveClass("sim.SimWorld", SimWorld, ["jobScratch", "arrowBlow", "lastAttackBlow", "bashDealt", "auraCells", "auraLoose", "auraScratch", "auraGroups", "auraKinds", "auraPassHeld"]);
   registerSaveClass("sim.PathingGrid", PathingGrid);
   registerSaveClass("sim.TechState", TechState);
   registerSaveClass("sim.MatchStats", MatchStats);

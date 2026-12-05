@@ -1664,6 +1664,11 @@ export interface DamageBlow {
    *  "Game & Editor — Facts Megathread", fact 48), and a DAMAGE_TYPE_NORMAL script blow is
    *  exactly the case a type-based answer got wrong. True on the attack path alone. */
   isAttack: boolean;
+  /** Set when a handler took the blow to nothing or below (blockOrHeal). An ATTACK so blocked
+   *  still CONNECTED — "setting an attack's damage to 0 does not stop on-hit effects" (Hive
+   *  "Game & Editor — Facts Megathread", fact 36) — which a dealt of 0 alone cannot tell apart
+   *  from a dodge (SimWorld.lastAttackBlow). Never read by the script. */
+  blocked?: boolean;
 }
 
 export interface EventUnitInfo {
@@ -4645,6 +4650,12 @@ export class SimWorld {
    *  event raises another one — "it will cause infinite loop and game will crash" (jassbot,
    *  BlzSetEventDamage). The game crashes; we stop raising past a depth and let the blow land. */
   private damageDepth = 0;
+  /** The last `applyDamage` call's own blow (null with no script listening, or a swing that
+   *  never reached its DAMAGING event) — read straight after the call by `attackConnected`. */
+  private lastAttackBlow: DamageBlow | null = null;
+  /** What the last `applyDamage` call's BASH hit landed (bashHit), for the swing's caller to
+   *  count with the swing — lifesteal and thorns have always seen the two together. */
+  private bashDealt = 0;
   captureAttacks = false;
   captureOrders = false;
   captureSpells = false; // EVENT_(PLAYER_)UNIT_SPELL_* (7.17)
@@ -17541,8 +17552,7 @@ export class SimWorld {
   }
 
   /** Spend a rolled Bash at the blow: stun the target for Dur (HeroDur against a hero).
-   *  The bonus damage is added to the swing itself in dealDamage, not here — it is attack
-   *  damage and must go through the target's armour like the rest of the strike. */
+   *  The bonus damage is not here: it is a hit of its own, ahead of the swing (bashHit). */
   private applyBash(attacker: SimUnit, target: SimUnit): void {
     if (!this.abilities || target.invulnerable || target.hp <= 0) return;
     // Learned first, then CARRIED — the Rusty Mining Pick's `AIbx` is `code = AHbh` with the
@@ -27037,13 +27047,14 @@ export class SimWorld {
           // the struck unit and the rings alike, and `applyDamage` is told not to roll again.
           const share = p.splash ? this.splashHitShare(this.units.get(p.sourceId), t) : 1;
           const dealt = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash);
+          const connected = this.attackConnected(dealt); // before the splash's own blows overwrite it
           if (p.splash) this.applyMissileSplash(p, t, share);
           // The blow this missile struck is ITS hit: tag it with the art that flew, so the noise
           // is ChimaeraAcidMissile's "ChimaeraAcidHit" on a building and the lightning ball's
           // own on a soldier — each read off its model's SND event (AnimLookups MCAH → the three
           // ChimaeraAlternateMissileHit WAVs) — and not whichever art the unit def lists first.
           for (let i = hitsBefore; i < this.hits.length; i++) if (this.hits[i].targetId === t.id) this.hits[i].missileArt = p.art;
-          this.applyOrbEffect(this.units.get(p.sourceId), t, p.orb, dealt); // the orb this arrow carried
+          this.applyOrbEffect(this.units.get(p.sourceId), t, p.orb, dealt, connected); // the orb this arrow carried
           this.applyLiquidFire(this.units.get(p.sourceId), t); // Batrider: burn a struck building
           this.applyStrikePassives(this.units.get(p.sourceId), t, p.attackType ?? AttackType.None); // Freezing Breath, Flak Cannons
           const shooter = this.units.get(p.sourceId);
@@ -28083,15 +28094,20 @@ export class SimWorld {
     // `bonus` is Wind Walk's Backstab Damage on the blow that broke the fade. It is added
     // AFTER the crit multiply — the two are independent bonuses on the same swing, and
     // nothing we have says a crit doubles the backstab.
-    // Bash's Damage Bonus rides this swing. Added AFTER the crit multiply, alongside the
-    // backstab: it is a flat bonus on the strike, not something a crit doubles.
+    // Bash's Damage Bonus is NOT in the swing: it is a hit of its own, landed just ahead of it
+    // once the swing connects (applyDamage → bashHit; Hive Facts Megathread fact 36), so no crit
+    // doubles it. `dealt` counts the two together, as lifesteal and thorns always have, and so
+    // does `swing` — the cleave's and the spikes' share of the strike, unchanged by the split.
     const bashBonus = attacker.swingBash ? this.bashDamageBonus(attacker) : 0;
-    const raw = this.applyCriticalStrike(attacker, this.rollDamage(w)) + bonus + bashBonus;
+    const raw = this.applyCriticalStrike(attacker, this.rollDamage(w)) + bonus;
+    const swing = raw + bashBonus;
     // A melee strike is delivered and lands in the same instant, so its orb is resolved here
     // rather than at a launch — but the ordering inside the blow is the same (see above).
     const orb = this.resolveOrb(attacker, target);
     this.applyOrbArmorFirst(attacker, target, orb);
-    const dealt = this.applyDamage(target, raw, attacker.id, w.attackType, w.weaponSound, w.ranged);
+    const struck = this.applyDamage(target, raw, attacker.id, w.attackType, w.weaponSound, w.ranged, false, bashBonus);
+    const connected = this.attackConnected(struck);
+    const dealt = struck + this.bashDealt;
     // The crit's own tell: WC3 prints the blow over the victim in red with an exclamation
     // mark ("127!"), and it is the DAMAGE DEALT — what the health bar actually loses, after
     // armour — not the pre-mitigation roll. Nothing lands, nothing is printed: a swing the
@@ -28100,7 +28116,7 @@ export class SimWorld {
       this.combatTexts.push({ kind: "crit", unitId: target.id, x: target.x, y: target.y, text: `${Math.round(dealt)}!`, colorSlot: -1, forPlayer: -1 });
     }
     // Cleaving Attack (Pit Lord passive ANca): splash a fraction to nearby enemies.
-    if (dealt > 0) this.applyCleave(attacker, target, raw);
+    if (dealt > 0) this.applyCleave(attacker, target, swing);
     // Vampiric Aura: the attacker heals for a fraction of the melee damage dealt — and shows
     // it. The drain's own one-shot (lifestealArtOf) plays on the unit that was healed, once
     // per blow that actually restored something: a Ghoul already at full life drinks nothing
@@ -28120,15 +28136,16 @@ export class SimWorld {
     // building still going up has no spikes yet, and `[Aspi] targs1 = enemy`.
     if (target.building && dealt > 0 && !w.ranged && target.building.constructionLeft <= 0 && this.hostile(target, attacker)) {
       const upg = this.upgradeBonuses(target);
-      const back = upg.spikes + upg.spikesPct * raw;
+      const back = upg.spikes + upg.spikesPct * swing;
       if (back > 0) this.landDamage(attacker, back, target.id, false);
     }
     if (dealt > 0) this.applyFrostArmorChill(attacker, target); // Frost Armor: the struck shield slows the striker
     if (dealt > 0) this.applyPulverize(attacker, target); // Tauren passive: chance for a splash
-    this.applyOrbEffect(attacker, target, orb, dealt); // the one orb this swing carried
+    this.applyOrbEffect(attacker, target, orb, dealt, connected); // the one orb this swing carried
     this.applyStrikePassives(attacker, target, w.attackType); // War Club's strikes, Freezing Breath
     this.applyPillage(attacker, target, dealt); // Pillage: gold off a struck enemy building
-    // Bash: rolled when the swing began (see engage), spent here on the blow that landed.
+    // Bash: rolled when the swing began (see engage), spent here on the blow that landed — a
+    // blow a script took to 0 included ("Bash still stuns", fact 36).
     if (attacker.swingBash) this.applyBash(attacker, target);
   }
 
@@ -28426,14 +28443,17 @@ export class SimWorld {
   /** Run a resolved orb's on-hit effect. `dealt` is the damage the blow itself did (0 if it
    *  was absorbed or the target was immune) — an orb whose effect is a share of the hit
    *  needs it, and every orb needs to know the blow actually connected. */
-  private applyOrbEffect(attacker: SimUnit | undefined, target: SimUnit, orb: ResolvedOrb | null | undefined, dealt: number): void {
+  private applyOrbEffect(attacker: SimUnit | undefined, target: SimUnit, orb: ResolvedOrb | null | undefined, dealt: number, connected = dealt > 0): void {
     try {
       if (!attacker || !orb || target.hp <= 0) return;
       // A blow that did not connect carries nothing: "Missing an Attack does not trigger the
       // reduction" (Liquipedia, Orb of Corruption), and the same holds for the slow, the
       // poison and the mark. `dealt` is 0 for an evaded swing, an invulnerable target and the
-      // physical immunity of an ethereal one — every way an attack fails to land.
-      if (dealt <= 0) return;
+      // physical immunity of an ethereal one — every way an attack fails to land. But NOT for a
+      // blow a damage handler set to 0, which connected and dealt nothing: "setting an attack's
+      // damage to 0 does not stop on-hit effects (Envenomed Weapons still poisons)" (Hive "Game
+      // & Editor — Facts Megathread", fact 36) — `connected` (attackConnected) says which.
+      if (!connected) return;
       this.runOrbPart(attacker, target, orb, dealt);
       for (const part of orb.extra ?? []) this.runOrbPart(attacker, target, part, dealt);
     } finally {
@@ -28827,7 +28847,9 @@ export class SimWorld {
     return out;
   }
 
-  private applyDamage(target: SimUnit, rawDamage: number, attackerId: number, attackType = AttackType.None, weaponSound = "", ranged = false, splash = false): number {
+  private applyDamage(target: SimUnit, rawDamage: number, attackerId: number, attackType = AttackType.None, weaponSound = "", ranged = false, splash = false, bashBonus = 0): number {
+    this.lastAttackBlow = null;
+    this.bashDealt = 0;
     // A Mirror Image illusion swings, connects, and does nothing: AOmi's DataB ("Damage
     // Dealt (%)") is 0. Its sheet still reads like the Blademaster's — the deception is
     // the whole ability — so this is enforced here, at the blow, not by editing its stats.
@@ -28874,6 +28896,11 @@ export class SimWorld {
       this.noteMiss(target);
       return 0;
     }
+    // The swing has connected: a rolled Bash lands its bonus as a hit of its own, ahead of it.
+    if (bashBonus > 0 && attacker) {
+      this.bashDealt = this.bashHit(target, attacker.isIllusion ? bashBonus * attacker.illusionDamageDealt : bashBonus, attacker, attackType);
+      if (target.hp <= 0) return 0; // the bonus finished it: there is nobody left for the swing
+    }
     // The script's DAMAGING event: the raw blow, before every reduction below — Defend, the
     // Arcanite Shield, the damage table, armour. "Misses don't trigger any damage events", which
     // is why it sits after the two rolls above. The attack TYPE it may change is the one the
@@ -28885,12 +28912,13 @@ export class SimWorld {
     let damageType: number = DamageType.Normal;
     if (this.damageHook) {
       blow = { target: eventInfo(target), source: attacker ? eventInfo(attacker) : null, amount: rawDamage, attackType, damageType: DAMAGE_TYPE_NORMAL, weaponSound, isAttack: true };
+      this.lastAttackBlow = blow;
       if (!this.raiseDamage("damaging", blow)) return 0;
       rawDamage = blow.amount;
       attackType = blow.attackType;
       damageType = blow.damageType;
       weaponSound = blow.weaponSound;
-      if (rawDamage <= 0) return this.blockOrHeal(target, rawDamage);
+      if (rawDamage <= 0) return this.blockOrHeal(target, rawDamage, blow);
     }
     if (damageType !== DamageType.Normal && target.magicImmune && spellImmunityBlocks(damageType, attackType)) return 0;
     // Defend (Adef, granted by the Rhde research): a Footman braced behind his shield turns
@@ -28940,6 +28968,22 @@ export class SimWorld {
     // Hardened Skin takes its flat cut HERE, off the blow as dealt and BEFORE the damage table and
     // the armour value scale it — measured against the real client (hardenedSkin).
     rawDamage = this.hardenedSkin(target, rawDamage, ranged);
+    const final = this.attackScale(rawDamage, target, attacker, attackType, damageType);
+    return this.landDamage(target, final, attackerId, true, weaponSound, blow); // Spirit Link splits it there (spiritLinkSplit)
+  }
+
+  /** Did the swing `applyDamage` just dealt CONNECT? Yes if anything landed — and also if a
+   *  damage handler took it to nothing (DamageBlow.blocked), which is a hit that dealt 0, not a
+   *  miss: its on-hit effects still go on (fact 36; applyOrbEffect). Read straight after the call. */
+  private attackConnected(dealt: number): boolean {
+    return dealt > 0 || !!this.lastAttackBlow?.blocked;
+  }
+
+  /** What an attack's blow is worth once it meets the target: the damage table (none for a site
+   *  still going up — see applyDamage), the Banish multiplier, Sundering Blades, a vulnerability
+   *  and the armour VALUE. Shared by the swing and by BASH's own hit (bashHit), which rides the
+   *  same weapon and so is graded the same way. */
+  private attackScale(amount: number, target: SimUnit, attacker: SimUnit | undefined, attackType: AttackType, damageType: number): number {
     const raising = !!target.building && target.building.constructionLeft > 0;
     let typeMult = damageMultiplier(attackType, raising ? ArmorType.Unknown : target.armorType);
     // Banished (ethereal) targets take a SECOND multiplier by the attacker's type:
@@ -28952,8 +28996,35 @@ export class SimWorld {
     let vuln = 0;
     for (const b of target.buffs) if (b.kind === "vuln") vuln = Math.max(vuln, b.value);
     const reduction = armourReduces(damageType) ? armorDamageReduction(target.armor) : 0;
-    const final = rawDamage * typeMult * (1 + vuln) * (1 - reduction);
-    return this.landDamage(target, final, attackerId, true, weaponSound, blow); // Spirit Link splits it there (spiritLinkSplit)
+    return amount * typeMult * (1 + vuln) * (1 - reduction);
+  }
+
+  /**
+   * BASH's bonus damage (`AHbh` DataC, and the Rusty Mining Pick's `AIbx` on the same code): its
+   * OWN hit, fired just before the attack it rode — "Bash's bonus damage is its OWN hit, fired
+   * before the attack hit" (Hive "Game & Editor — Facts Megathread", fact 36, probed on
+   * Reforged 3.0.x). So a damage handler sees two blows, the bonus and then the swing, where it
+   * used to see one swing with the 25 folded in.
+   *
+   * Fired from inside applyDamage once the swing has CONNECTED (past the evade and miss rolls),
+   * so a dodged bash still deals no bonus. It is graded like the weapon it rode (attackScale:
+   * the table, the armour value), which keeps a bash worth what it always was; what it does not
+   * take is the swing's own cuts — Defend, the Arcanite Shield, Hardened Skin — since those are
+   * the attack's. A blow from an ability, not the swing: `isAttack` false. Returns what landed.
+   */
+  private bashHit(target: SimUnit, amount: number, attacker: SimUnit, attackType: AttackType): number {
+    let damageType: number = DamageType.Normal;
+    let blow: DamageBlow | null = null;
+    if (this.damageHook) {
+      blow = { target: eventInfo(target), source: eventInfo(attacker), amount, attackType, damageType, weaponSound: "", isAttack: false };
+      if (!this.raiseDamage("damaging", blow)) return 0;
+      amount = blow.amount;
+      attackType = blow.attackType;
+      damageType = blow.damageType;
+      if (amount <= 0) return this.blockOrHeal(target, amount, blow);
+    }
+    if (damageType !== DamageType.Normal && target.magicImmune && spellImmunityBlocks(damageType, attackType)) return 0;
+    return this.landDamage(target, this.attackScale(amount, target, attacker, attackType, damageType), attacker.id, false, "", blow);
   }
 
   /**
@@ -29453,8 +29524,9 @@ export class SimWorld {
 
   /** A blow the script took down to nothing, or below: "Set to 0.00 to completely block the
    *  damage. Set to negative value to heal the target instead of damaging" (jassbot). */
-  private blockOrHeal(target: SimUnit, amount: number): number {
+  private blockOrHeal(target: SimUnit, amount: number, blow: DamageBlow | null = null): number {
     if (amount < 0) target.hp = Math.min(target.maxHp, target.hp - amount);
+    if (blow) blow.blocked = true;
     return 0;
   }
 
@@ -29536,7 +29608,7 @@ export class SimWorld {
       blow.target = eventInfo(target);
       if (!this.raiseDamage("damaged", blow)) return 0;
       amount = blow.amount;
-      if (amount <= 0) return this.blockOrHeal(target, amount);
+      if (amount <= 0) return this.blockOrHeal(target, amount, blow);
     }
     // EVENT_UNIT_DAMAGED: the amount that actually landed (after mana shield), with
     // the source. Captured before the hp subtraction so the target snapshot is live.

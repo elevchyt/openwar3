@@ -193,6 +193,7 @@ export const SUITES = {
     { file: "sim-ability-instance-test.cjs", data: true },
     "sim-unit-fields-test.cjs",
     "sim-damage-hook-test.cjs",
+    "sim-damage-order-test.cjs",
     "sim-script-natives-test.cjs",
     "sim-summon-test.cjs",
     "sim-effect-anim-test.cjs",
