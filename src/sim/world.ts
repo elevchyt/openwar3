@@ -21091,8 +21091,11 @@ export class SimWorld {
     if (!target || target.hp <= 0 || amount <= 0) return 0;
     // The native always says which damage type it is; a caller that does not (a test, an
     // engine path) is read off its two flags.
-    const damageType = opts.damageType ?? (opts.universal ? DamageType.Universal : opts.magic ? DamageType.Magic : DamageType.Unknown);
+    let damageType = opts.damageType ?? (opts.universal ? DamageType.Universal : opts.magic ? DamageType.Magic : DamageType.Unknown);
     // The script's DAMAGING event, before the immunity, the table and the armour (see applyDamage).
+    // Both TYPES it may change are read back, and everything below asks the new ones: "changing
+    // the TYPE there works" (Hive Facts Megathread fact 47) — a NORMAL blow made FIRE in DAMAGING
+    // ignores the armour and is shrugged off by a spell-immune unit.
     let blow: DamageBlow | null = null;
     let attackType = opts.attackType;
     if (this.damageHook) {
@@ -21101,6 +21104,7 @@ export class SimWorld {
       if (!this.raiseDamage("damaging", blow)) return 0;
       amount = blow.amount;
       attackType = blow.attackType;
+      damageType = blow.damageType;
       if (amount <= 0) return this.blockOrHeal(target, amount);
     }
     // Spell immunity: DAMAGING has fired, and nothing lands — so DAMAGED does not (fact 49).
@@ -21113,7 +21117,7 @@ export class SimWorld {
       if (!banishAdmits(attackType, damageType)) return 0;
       dealt *= etherealDamageMultiplier(attackType);
     }
-    if (!opts.universal) {
+    if (damageType !== DamageType.Universal) {
       dealt *= damageMultiplier(attackType, target.armorType);
       if (armourReduces(damageType)) dealt *= 1 - armorDamageReduction(target.armor);
     }
@@ -28841,16 +28845,22 @@ export class SimWorld {
     // The script's DAMAGING event: the raw blow, before every reduction below — Defend, the
     // Arcanite Shield, the damage table, armour. "Misses don't trigger any damage events", which
     // is why it sits after the two rolls above. The attack TYPE it may change is the one the
-    // table below then reads.
+    // table below then reads, and so is the DAMAGE type: "changing the TYPE there works" (Hive
+    // Facts Megathread fact 47) — an attack a handler makes MAGIC is shrugged off by a
+    // spell-immune target and, no longer NORMAL, passes the armour value by (`armourReduces`).
+    // An attack nobody touched stays NORMAL, so neither line below changes one.
     let blow: DamageBlow | null = null;
+    let damageType: number = DamageType.Normal;
     if (this.damageHook) {
       blow = { target: eventInfo(target), source: attacker ? eventInfo(attacker) : null, amount: rawDamage, attackType, damageType: DAMAGE_TYPE_NORMAL, weaponSound };
       if (!this.raiseDamage("damaging", blow)) return 0;
       rawDamage = blow.amount;
       attackType = blow.attackType;
+      damageType = blow.damageType;
       weaponSound = blow.weaponSound;
       if (rawDamage <= 0) return this.blockOrHeal(target, rawDamage);
     }
+    if (damageType !== DamageType.Normal && target.magicImmune && spellImmunityBlocks(damageType, attackType)) return 0;
     // Defend (Adef, granted by the Rhde research): a Footman braced behind his shield turns
     // arrows aside. Straight off the ability's own Ubertip, which spells the whole thing out:
     // "Activate to have a <DataF1>% chance to reflect Piercing attacks upon the source, and to
@@ -28909,7 +28919,7 @@ export class SimWorld {
     // Berserk (Absk) and the like: the holder takes a fraction MORE damage from every source.
     let vuln = 0;
     for (const b of target.buffs) if (b.kind === "vuln") vuln = Math.max(vuln, b.value);
-    const reduction = armorDamageReduction(target.armor);
+    const reduction = armourReduces(damageType) ? armorDamageReduction(target.armor) : 0;
     const final = rawDamage * typeMult * (1 + vuln) * (1 - reduction);
     return this.landDamage(target, final, attackerId, true, weaponSound, blow); // Spirit Link splits it there (spiritLinkSplit)
   }

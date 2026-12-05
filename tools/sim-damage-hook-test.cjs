@@ -122,6 +122,29 @@ console.log("\na spell-immune target: DAMAGING always fires, DAMAGED only for wh
   check("DAMAGE_TYPE_ACID: both events, and it lands", JSON.stringify([acid, seen]), JSON.stringify([50, [["damaging", 50, 16], ["damaged", 50, 16]]]));
 }
 
+console.log("\nchanging the DAMAGE TYPE in DAMAGING changes what applies after it (fact 47, #411)");
+{
+  // Armour 10 on Large: the armour value is a real cut, so its absence shows.
+  const a = unit(), b = unit({ armor: 10, armorType: "large" });
+  const opts = { attack: false, ranged: false, attackType: "chaos", magic: false, universal: false, damageType: 4 };
+  world.damageHook = null;
+  const armoured = world.damageTarget(a.id, b.id, 100, opts);
+  check("(a NORMAL script blow of 100 is cut by the armour)", armoured < 100, true);
+  world.damageHook = (phase, blow) => { if (phase === "damaging") blow.damageType = 8; };
+  check("made FIRE in DAMAGING, it ignores the armour", world.damageTarget(a.id, b.id, 100, opts), 100);
+  world.damageHook = (phase, blow) => { if (phase === "damaged") blow.damageType = 8; };
+  check("changed in DAMAGED (after the armour) it changes nothing", world.damageTarget(a.id, b.id, 100, opts), armoured);
+  // …and an ATTACK the same way: made MAGIC, a spell-immune target shrugs it off.
+  const c = unit({ magicImmune: true });
+  world.damageHook = (phase, blow) => { if (phase === "damaging") blow.damageType = 14; };
+  check("an attack made DAMAGE_TYPE_MAGIC does nothing to a spell-immune target", hit(a, c, 100), 0);
+  check("…and lost it no hit points", c.hp, 1000);
+  world.damageHook = (phase, blow) => { if (phase === "damaging") blow.damageType = 8; };
+  check("an attack made FIRE ignores the armour value (Normal vs Large is 1.0)", hit(a, b, 100), 100);
+  world.damageHook = () => {};
+  check("…and one left NORMAL is still cut by it", hit(a, b, 100) < 100, true);
+}
+
 console.log("\na handler that kills the target, and one that deals damage");
 {
   const a = unit(), b = unit();
