@@ -1,5 +1,5 @@
 import { armorSoundCode, defenseTypeCode, targetedAsCode } from "../data/unitFieldCodes";
-import { jassOwnerOf, type SimWorld, type SimMine, type SimUnit, type StoredUnitState, type UnitStat } from "../sim/world";
+import { isOffField, jassOwnerOf, type SimWorld, type SimMine, type SimUnit, type StoredUnitState, type UnitStat } from "../sim/world";
 import type { EngineHooks, UnitSnapshot } from "../jass/runtime";
 import { MAIN_HALL_CHAINS } from "../data/races";
 import { AttackType, MoveType } from "../data/enums";
@@ -621,7 +621,7 @@ export function unitSnapshots(sim: {
     // `GetUnitsOfPlayerAll(Player(PLAYER_NEUTRAL_PASSIVE))` meant to find a map's shops would
     // otherwise list every crate and barrel with them.
     if (u.targetKey) continue;
-    snap.push({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing, locust: u.locust });
+    snap.push({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing, locust: u.locust, hidden: isOffField(u) });
   }
   for (const m of sim.mines.values()) {
     snap.push({ id: MINE_ID_BASE + m.id, typeId: "ngol", owner: neutralSlot(PlayerSlot.NeutralPassive), x: m.x, y: m.y, facing: 0 });

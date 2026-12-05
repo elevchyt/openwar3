@@ -2185,8 +2185,9 @@ export interface SimUnit {
    *    aimed at it (`targetError`) and no area effect finds it (`unitsInAreaInternal`);
    *  · but it is NOT invulnerable and NOT gone: "Hidden units are vulnerable to code damage …
    *    Both retain order … Both die and decay" (325292). A trigger can still hurt it, it keeps
-   *    the order it had, and `GroupEnumUnitsOfPlayer`/`InRect` still return it — the JASS group
-   *    natives read their own snapshot path and are untouched here.
+   *    the order it had, and `GroupEnumUnitsOfPlayer` still returns it — but the AREA
+   *    enumerations (`InRect`, `InRange`) do not (Hive "Game & Editor — Facts Megathread"
+   *    fact 28; jass/natives/groups.ts).
    *
    * What the threads do NOT settle is whether a hidden unit picks FIGHTS of its own; 325292 says
    * it "can move, attack, cast", 221667 that "the hidden one will not" fight. Ours: it keeps any

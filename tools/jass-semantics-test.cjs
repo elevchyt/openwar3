@@ -727,5 +727,54 @@ endfunction
   check('…through CreateUnitAtLoc too', call('UnknownAtLoc'), true);
 }
 
+{
+  console.log('--- the area enumerations skip hidden and Locust units; by owner keeps them (#421) ---');
+  // Hive "Game & Editor — Facts Megathread" fact 28, measured on Reforged 3.0.x.
+  const world = [
+    { id: 1, typeId: 'hfoo', owner: 0, x: 0, y: 0, facing: 0 },
+    { id: 2, typeId: 'hfoo', owner: 0, x: 10, y: 0, facing: 0, hidden: true },
+    { id: 3, typeId: 'hfoo', owner: 0, x: 20, y: 0, facing: 0, locust: true },
+  ];
+  const hooks = { enumUnits: () => world };
+  const { call } = boot(`
+function InRect takes nothing returns integer
+    local group g = CreateGroup()
+    local integer n = 0
+    call GroupEnumUnitsInRect(g, Rect(-10000., -10000., 10000., 10000.), null)
+    loop
+        exitwhen FirstOfGroup(g) == null
+        call GroupRemoveUnit(g, FirstOfGroup(g))
+        set n = n + 1
+    endloop
+    return n
+endfunction
+function InRange takes nothing returns integer
+    local group g = CreateGroup()
+    local integer n = 0
+    call GroupEnumUnitsInRange(g, 0., 0., 500., null)
+    loop
+        exitwhen FirstOfGroup(g) == null
+        call GroupRemoveUnit(g, FirstOfGroup(g))
+        set n = n + 1
+    endloop
+    return n
+endfunction
+function OfPlayer takes nothing returns integer
+    local group g = CreateGroup()
+    local integer n = 0
+    call GroupEnumUnitsOfPlayer(g, Player(0), null)
+    loop
+        exitwhen FirstOfGroup(g) == null
+        call GroupRemoveUnit(g, FirstOfGroup(g))
+        set n = n + 1
+    endloop
+    return n
+endfunction
+`, { hooks });
+  check('a rect over the whole map finds only the visible unit', call('InRect'), 1);
+  check('…and so does a range', call('InRange'), 1);
+  check('by owner finds all three', call('OfPlayer'), 3);
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');
 process.exit(failures ? 1 : 0);

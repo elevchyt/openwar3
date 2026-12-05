@@ -619,6 +619,10 @@ export interface UnitSnapshot {
   facing: number;
   /** Carries Locust (`Aloc`, SimUnit.locust): the AREA enumerations never return it. */
   locust?: boolean;
+  /** HIDDEN — off the field (sim `isOffField`): `ShowUnit(u, false)`, a passenger in a
+   *  transport or a burrow, a worker inside a mine, a devoured body. The AREA enumerations
+   *  never return it, as they never return a Locust unit (natives/groups.ts). */
+  hidden?: boolean;
 }
 
 /** An item created by the script (CreateItem) or minted for one the sim already has

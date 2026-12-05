@@ -21,7 +21,7 @@ const { SimWorld, weaponsFromDef, isOffField } = require(join(REPO, ".sim-build"
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { loadAbilityRegistry } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 const { loadUnitRegistry } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
-const { simHooks } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));
+const { simHooks, unitSnapshots } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));
 const { snapshotFor } = require(join(REPO, ".sim-build", "src", "game", "snapshot.js"));
 const { encodeSnapshot, decodeSnapshot } = require(join(REPO, ".sim-build", "src", "game", "snapshotWire.js"));
 const { minimapDots } = require(join(REPO, ".sim-build", "src", "game", "minimapView.js"));
@@ -98,8 +98,10 @@ console.log("ShowUnit reaches the world, and IsUnitHidden reads it back");
   check("IsUnitHidden answers true", hooks.isUnitHidden(hero.id), true);
   check("a hidden unit is OFF THE FIELD (isOffField)", isOffField(hero), true);
   check("…but not invulnerable — trigger damage still lands (325292)", hero.invulnerable, false);
+  check("the script's unit snapshot says it is hidden (the area enums skip it, fact 28)", unitSnapshots(w).find((s) => s.id === hero.id)?.hidden, true);
   hooks.hideUnit(hero.id, false);
   check("ShowUnit(true) puts it back", [hero.hidden, hooks.isUnitHidden(hero.id), isOffField(hero)], [false, false, false]);
+  check("…and the snapshot no longer flags it", unitSnapshots(w).find((s) => s.id === hero.id)?.hidden, false);
 }
 
 console.log("\nnothing attacks a hidden unit");
