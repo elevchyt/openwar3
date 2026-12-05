@@ -9,6 +9,8 @@
 //   Units\AbilityData.csv        — alias, code, hero/item, race, targs1, levels
 //   Units\*AbilityFunc.txt       — art (icon), Missileart/TargetArt/Casterart/…, Order
 //   Units\*AbilityStrings.txt    — Name
+//   Units\UnitAbilities.csv      — which stock unit carries a row (abilList/heroAbilList)
+//   Units\ItemData.csv           — which stock item carries a row (abilList)
 // Implementation side:
 //   src/data/abilities.ts        — KNOWN_ABILITIES (target type + autocast)
 //   src/sim/spells.ts            — SPELL_HANDLERS + AURA_BUFFS
@@ -72,6 +74,24 @@ for (const race of FUNC) {
 }
 
 const abilities = parseCsv(fs.readFileSync(path.join(units, "AbilityData.csv"), "latin1"));
+
+// Who carries each row in the stock game: a unit's `abilList`/`heroAbilList`
+// (UnitAbilities.slk) or an item's `abilList` (ItemData.slk). A todo nothing carries is only
+// ever met in a custom map that adds it, which is why the todo table ranks those last.
+const CARRIERS = new Map();
+function carriedBy(list, who) {
+  for (const id of (list || "").split(",")) {
+    const k = id.trim();
+    if (k.length !== 4) continue;
+    if (!CARRIERS.has(k)) CARRIERS.set(k, new Set());
+    CARRIERS.get(k).add(who);
+  }
+}
+for (const u of parseCsv(fs.readFileSync(path.join(units, "UnitAbilities.csv"), "latin1"))) {
+  carriedBy(u.abilList, u.unitAbilID);
+  carriedBy(u.heroAbilList, u.unitAbilID);
+}
+for (const it of parseCsv(fs.readFileSync(path.join(units, "ItemData.csv"), "latin1"))) carriedBy(it.abilList, it.itemID);
 
 // --- every file the install actually ships -----------------------------------
 // So an icon or effect-art path can be CHECKED, not assumed: a `Targetart` naming a
@@ -205,20 +225,61 @@ const ENGINE = {
   // The Way Gate: `tickWaygates()` teleports whatever ENTERS the gate's 400×400 box, keyed
   // on the gate unit — `Awrp` is the row that box's size is read off by hand.
   Awrp: "world.ts tickWaygates()",
+  // The move order itself: a type with no move speed has no `Amov` and nothing to order.
+  Amov: "world.ts SimOrder \"move\"",
+  // The hero row: experience, levels and attributes, never dispatched on the code.
+  AHer: "world.ts SimUnit.hero + gainXp",
+  // The Acolyte's gold-only gather (`races.ts` harvestAbility) in a Haunted Gold Mine's ring.
+  Aaha: "races.ts uaco harvestAbility + world.ts harvest (Haunted Gold Mine)",
+  // The Marketplace's scripted shelves (`nmrk` abilList), asked through a ternary the
+  // dispatch scan above cannot see.
+  Asid: "world.ts sellsKind(\"item\")", Asud: "world.ts sellsKind(\"unit\")",
+  // The base's "under attack" warning: no stock unit carries the row, the engine raises it
+  // (mapViewer.ts UnderAttack/TownAttack lines, UnitIgnoreAlarm in jass/natives/unitExtras.ts).
+  Aalr: "mapViewer.ts under-attack warnings",
 };
 for (const id of Object.keys(ENGINE)) handled(id);
+
+// A row held under a named constant rather than at its use site
+// (`SPHERE_ABILITY = "Asph"`, `CREEP_SLEEP_ABILITY = "ACsp"`, `TREE_UPGRADE_ABILITY = "Atol"`):
+// the constant is the dispatch.
+for (const p of implFiles) {
+  for (const m of fs.readFileSync(p, "utf8").matchAll(/\b[A-Z][A-Z_]*_ABILITY\s*=\s*"([A-Za-z0-9]{4})"/g)) handled(m[1]);
+}
+
+// Rows folded onto another code at the SLK boundary (`LATER_CODE_TWINS` in
+// src/data/abilities.ts — Akama's `Ahid` is `Ashm`): they ride that code's handler.
+const TWINS = new Map();
+{
+  const start = abilitiesTs.indexOf("const LATER_CODE_TWINS");
+  const block = start < 0 ? "" : abilitiesTs.slice(start, abilitiesTs.indexOf("\n};", start));
+  for (const m of block.matchAll(/^\s*([A-Za-z0-9]{4}):\s*"([A-Za-z0-9]{4})"/gm)) TWINS.set(m[1], m[2]);
+}
+
+// Rows a LATER PATCH took off the only stock unit that carried them. The game is always on the
+// latest release (docs/patches.md), so nothing in a melee game asks for them any more; they
+// stay listed apart rather than as work, with the patch that retired them.
+const RETIRED = {
+  Atwa: "1.32.6 took Tornado Wander off the Tornado (src/patches/data/1.32.6.json)",
+};
 
 function status(a) {
   const code = a.code || a.alias;
   const self = HANDLED.has(a.alias) || KNOWN.has(a.alias);
   const viaCode = HANDLED.has(code) || KNOWN.has(code);
   if (HANDLED.has(a.alias)) return "done";
+  // Listed for the card under its own id while the handler is keyed on the base code (the
+  // Healing Salve `AIrl` is aimed at a unit, and `AIrg` does the work): that is an alias.
+  if (KNOWN.has(a.alias) && KNOWN.get(a.alias).target !== "passive" && code !== a.alias && HANDLED.has(code)) return "alias";
   if (KNOWN.has(a.alias)) return KNOWN.get(a.alias).target === "passive" ? "passive" : "partial";
   if (code !== a.alias && viaCode) return "alias";
+  const twin = TWINS.get(a.alias) ?? TWINS.get(code);
+  if (twin && (HANDLED.has(twin) || KNOWN.has(twin))) return "alias";
+  if (RETIRED[a.alias] || RETIRED[code]) return "retired";
   return self ? "partial" : "todo";
 }
 
-const MARK = { done: "x", passive: "x", alias: "~", partial: "/", todo: " " };
+const MARK = { done: "x", passive: "x", alias: "~", partial: "/", retired: "-", todo: " " };
 
 /** The AbilityFunc art fields, in the order src/data/abilities.ts reads them. */
 const ART_KEYS = ["missileart", "targetart", "casterart", "specialart", "effectart", "areaeffectart"];
@@ -268,6 +329,7 @@ lines.push("");
 lines.push("- `x` **done** — a handler, an orb-registry entry, or a passive resolved elsewhere dispatches this id.");
 lines.push("- `~` **alias** — no handler of its own, but its base `code` is implemented, so it inherits the behaviour.");
 lines.push("- `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.");
+lines.push("- `-` **retired** — a later patch took it off the only stock unit that carried it.");
 lines.push("- ` ` **todo** — not implemented.");
 lines.push("");
 lines.push(
@@ -361,28 +423,44 @@ lines.push("");
 const fanout = new Map();
 for (const r of rows) {
   if (r.status !== "todo") continue;
-  const g = fanout.get(r.code) ?? { code: r.code, name: "", ids: [], targs: r.targs, order: r.order };
+  const g = fanout.get(r.code) ?? { code: r.code, name: "", ids: [], targs: r.targs, order: r.order, carriers: new Set() };
   g.ids.push(r.alias);
+  for (const who of CARRIERS.get(r.alias) ?? []) g.carriers.add(who);
   if (!g.name && r.code === r.alias) g.name = r.name;
   if (!g.name) g.name = r.name;
   fanout.set(r.code, g);
 }
-const ranked = [...fanout.values()].sort((a, b) => b.ids.length - a.ids.length || a.name.localeCompare(b.name));
+const ranked = [...fanout.values()].sort(
+  (a, b) => (b.carriers.size > 0) - (a.carriers.size > 0) || b.ids.length - a.ids.length || a.name.localeCompare(b.name),
+);
+const met = ranked.filter((g) => g.carriers.size);
 lines.push("## Unimplemented base codes, by alias fanout");
 lines.push("");
 lines.push(`${ranked.length} distinct base \`code\`s cover the ${tally.todo ?? 0} todo rows. Implementing one`);
-lines.push("clears every alias that derives from it, so this is the order the work pays off in.");
+lines.push("clears every alias that derives from it, so this is the order the work pays off in. The");
+lines.push(`${met.length} that a stock unit or item CARRIES (UnitAbilities.slk \`abilList\`/\`heroAbilList\`,`);
+lines.push("ItemData.slk `abilList`) come first: those are met in a melee game or a campaign. The rest are");
+lines.push("carried by nothing and only appear when a custom map adds them.");
 lines.push("");
-lines.push("| Base | Name | Rows | targs1 | Order | IDs |");
-lines.push("|---|---|---|---|---|---|");
+lines.push("| Base | Name | Rows | Carried by | targs1 | Order | IDs |");
+lines.push("|---|---|---|---|---|---|---|");
 for (const g of ranked) {
   lines.push(
-    `| \`${g.code}\` | ${esc(g.name)} | ${g.ids.length} | ${esc(g.targs)} | ${esc(g.order)} | ${
-      g.ids.map((i) => `\`${i}\``).join(" ")
-    } |`,
+    `| \`${g.code}\` | ${esc(g.name)} | ${g.ids.length} | ${[...g.carriers].sort().map((c) => `\`${c}\``).join(" ") || "—"} | ${
+      esc(g.targs)
+    } | ${esc(g.order)} | ${g.ids.map((i) => `\`${i}\``).join(" ")} |`,
   );
 }
 lines.push("");
+const retired = rows.filter((r) => r.status === "retired");
+if (retired.length) {
+  lines.push("## Retired by a later patch");
+  lines.push("");
+  lines.push("| ID | Name | Why |");
+  lines.push("|---|---|---|");
+  for (const r of retired) lines.push(`| \`${r.alias}\` | ${esc(r.name)} | ${esc(RETIRED[r.alias] ?? RETIRED[r.code])} |`);
+  lines.push("");
+}
 lines.push("## Every ability");
 lines.push("");
 lines.push("| | ID | Code | Name | Race | H | I | targs1 | Art | Order | Comment |");

@@ -12,9 +12,10 @@ Status:
 - `x` **done** — a handler, an orb-registry entry, or a passive resolved elsewhere dispatches this id.
 - `~` **alias** — no handler of its own, but its base `code` is implemented, so it inherits the behaviour.
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
+- `-` **retired** — a later patch took it off the only stock unit that carried it.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 337, **partial** 2, **passive** 14, **todo** 48.
+Totals: 799 rows — **alias** 406, **done** 346, **passive** 14, **retired** 1, **todo** 32.
 
 ## Art paths this install does not ship
 
@@ -87,52 +88,51 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-41 distinct base `code`s cover the 48 todo rows. Implementing one
-clears every alias that derives from it, so this is the order the work pays off in.
+31 distinct base `code`s cover the 32 todo rows. Implementing one
+clears every alias that derives from it, so this is the order the work pays off in. The
+4 that a stock unit or item CARRIES (UnitAbilities.slk `abilList`/`heroAbilList`,
+ItemData.slk `abilList`) come first: those are met in a melee game or a campaign. The rest are
+carried by nothing and only appear when a custom map adds them.
 
-| Base | Name | Rows | targs1 | Order | IDs |
-|---|---|---|---|---|---|
-| `Asph` | Sphere | 7 |  |  | `Asp1` `Asp2` `Asp3` `Asp4` `Asp5` `Asp6` `Asph` |
-| `ANrc` | Rain of Chaos | 2 |  |  | `ANr3` `ANrc` |
-| `Ansp` |  | 1 |  |  | `Ansp` |
-| `Aalr` | Alarm | 1 | air,ground,enemy,vuln,invu |  | `Aalr` |
-| `Abdt` | Burrow Detection | 1 |  |  | `Abdt` |
-| `Achl` | Chaos Cargo Load | 1 |  |  | `Achl` |
-| `AAns` | Charge Gold and Lumber | 1 |  |  | `AAns` |
-| `ANdp` | Dark Portal | 1 |  |  | `ANdp` |
-| `Adch` | Disenchant | 1 | air,ground,ward,invu,vuln,enemy |  | `Adch` |
-| `Atdp` | Drop Pilot | 1 |  |  | `Atdp` |
-| `Aetl` | Ethereal | 1 |  |  | `Aetl` |
-| `Aeth` | Ghost | 1 |  |  | `Aeth` |
-| `AHer` | Hero | 1 |  |  | `AHer` |
-| `AIdm` | Item Area tree/wall damage | 1 |  |  | `AIdm` |
-| `AIzb` | Item Freeze Damage Bonus | 1 | ground,air,ward |  | `AIzb` |
-| `AIaa` | Item Permanent Damage Gain, Item Attack Damage Gain | 1 |  |  | `AIaa` |
-| `AIsi` | Item Sight Range Bonus | 1 |  |  | `AIsi` |
-| `Asou` | Item Soul Possession | 1 |  |  | `Asou` |
-| `Atlp` | Load Pilot | 1 | ground,player,invu,vuln |  | `Atlp` |
-| `Amdf` | Magic Defense | 1 |  | magicdefense | `Amdf` |
-| `ANmr` | Mind Rot | 1 |  | mindrot | `ANmr` |
-| `Acoa` | Mount Hippogryph | 1 |  |  | `Acoa` |
-| `Amov` | Move | 1 |  |  | `Amov` |
-| `Afir` | On Fire | 1 |  |  | `Afir` |
-| `Afih` | On Fire (Human) | 1 |  |  | `Afih` |
-| `Afin` | On Fire (Night Elf) | 1 |  |  | `Afin` |
-| `Afio` | On Fire (Orc) | 1 |  |  | `Afio` |
-| `Afiu` | On Fire (Undead) | 1 |  |  | `Afiu` |
-| `Acoh` | Pick up Archer | 1 |  |  | `Acoh` |
-| `AIri` | Random Item | 1 | item |  | `AIri` |
-| `Arpb` | Replenish | 1 | ground,air,friend,self,organic,vuln,invu | replenish | `Arpb` |
-| `Asid` | Sell Items | 1 |  |  | `Asid` |
-| `Asud` | Sell Units | 1 |  |  | `Asud` |
-| `Ahid` | Shadow Meld | 1 |  | ambush | `Ahid` |
-| `ACsp` | Sleep | 1 |  | creepsleep | `ACsp` |
-| `Asla` | Sleep Always | 1 |  |  | `Asla` |
-| `Asod` | Spawn Skeleton | 1 |  |  | `Asod` |
-| `Aspa` | Spider Attack | 1 | ground,ward,item,structure,debris,enemy |  | `Aspa` |
-| `Atwa` | Tornado Wander | 1 |  |  | `Atwa` |
-| `Atol` | Tree of Life upgrade ability | 1 |  |  | `Atol` |
-| `Attu` | Turret | 1 |  |  | `Attu` |
+| Base | Name | Rows | Carried by | targs1 | Order | IDs |
+|---|---|---|---|---|---|---|
+| `ANrc` | Rain of Chaos | 2 | `Ubal` `Utic` `Uwar` |  |  | `ANr3` `ANrc` |
+| `ANdp` | Dark Portal | 1 | `Uwar` |  |  | `ANdp` |
+| `Aeth` | Ghost | 1 | `nwad` `oeye` `otot` |  |  | `Aeth` |
+| `Aspa` | Spider Attack | 1 | `nnwl` `nnwq` `nnwr` `ucrm` `ucry` | ground,ward,item,structure,debris,enemy |  | `Aspa` |
+| `Ansp` |  | 1 | — |  |  | `Ansp` |
+| `Abdt` | Burrow Detection | 1 | — |  |  | `Abdt` |
+| `Achl` | Chaos Cargo Load | 1 | — |  |  | `Achl` |
+| `AAns` | Charge Gold and Lumber | 1 | — |  |  | `AAns` |
+| `Adch` | Disenchant | 1 | — | air,ground,ward,invu,vuln,enemy |  | `Adch` |
+| `Atdp` | Drop Pilot | 1 | — |  |  | `Atdp` |
+| `Aetl` | Ethereal | 1 | — |  |  | `Aetl` |
+| `AIdm` | Item Area tree/wall damage | 1 | — |  |  | `AIdm` |
+| `AIzb` | Item Freeze Damage Bonus | 1 | — | ground,air,ward |  | `AIzb` |
+| `AIaa` | Item Permanent Damage Gain, Item Attack Damage Gain | 1 | — |  |  | `AIaa` |
+| `AIsi` | Item Sight Range Bonus | 1 | — |  |  | `AIsi` |
+| `Asou` | Item Soul Possession | 1 | — |  |  | `Asou` |
+| `Atlp` | Load Pilot | 1 | — | ground,player,invu,vuln |  | `Atlp` |
+| `Amdf` | Magic Defense | 1 | — |  | magicdefense | `Amdf` |
+| `ANmr` | Mind Rot | 1 | — |  | mindrot | `ANmr` |
+| `Acoa` | Mount Hippogryph | 1 | — |  |  | `Acoa` |
+| `Afir` | On Fire | 1 | — |  |  | `Afir` |
+| `Afih` | On Fire (Human) | 1 | — |  |  | `Afih` |
+| `Afin` | On Fire (Night Elf) | 1 | — |  |  | `Afin` |
+| `Afio` | On Fire (Orc) | 1 | — |  |  | `Afio` |
+| `Afiu` | On Fire (Undead) | 1 | — |  |  | `Afiu` |
+| `Acoh` | Pick up Archer | 1 | — |  |  | `Acoh` |
+| `AIri` | Random Item | 1 | — | item |  | `AIri` |
+| `Arpb` | Replenish | 1 | — | ground,air,friend,self,organic,vuln,invu | replenish | `Arpb` |
+| `Asla` | Sleep Always | 1 | — |  |  | `Asla` |
+| `Asod` | Spawn Skeleton | 1 | — |  |  | `Asod` |
+| `Attu` | Turret | 1 | — |  |  | `Attu` |
+
+## Retired by a later patch
+
+| ID | Name | Why |
+|---|---|---|
+| `Atwa` | Tornado Wander | 1.32.6 took Tornado Wander off the Tornado (src/patches/data/1.32.6.json) |
 
 ## Every ability
 
@@ -158,7 +158,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `AIrn` | `AIrm` |  | other |  | I |  |  |  | ItemRegenMana lesser |
 | ~ | `AIx3` | `AIab` |  | other |  | I |  |  |  | (All + 3) |
 | ~ | `AIx4` | `AIab` |  | other |  | I |  |  |  | (All + 4) |
-|   | `Aalr` | `Aalr` | Alarm | other |  |  | air,ground,enemy,vuln,invu |  |  | Alarm |
+| x | `Aalr` | `Aalr` | Alarm | other |  |  | air,ground,enemy,vuln,invu |  |  | Alarm |
 | x | `Aast` | `Aast` | Ancestral Spirit | orc |  |  | ground,player,dead | 2 |  | Ancestral Spirit |
 | x | `ACad` | `ACad` | Animate Dead | creeps |  |  | air,ground,dead | 1 | animatedead | Animate Dead (creep) |
 | x | `AUan` | `AUan` | Animate Dead | undead | H |  | air,ground,dead | 1 | animatedead | Death Knight - Animate Dead |
@@ -413,7 +413,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | x | `Afrb` | `Afrb` | Frost Breath | undead |  |  | air,ground | 1 |  | Frost Breath |
 | ~ | `ACfn` | `AUfn` | Frost Nova | creeps |  |  | ground,enemy,air,neutral,organic | 1 | frostnova | Frost Nova (creep) |
 | x | `AUfn` | `AUfn` | Frost Nova | undead | H |  | ground,enemy,air,neutral,organic | 1 | frostnova | Lich - Frost Nova |
-| / | `Aaha` | `Aaha` | Gather | undead |  |  |  |  | harvest | Acolyte Harvest |
+| x | `Aaha` | `Aaha` | Gather | undead |  |  |  |  | harvest | Acolyte Harvest |
 | ~ | `Awh2` | `Awha` | Gather | creeps |  |  | tree,vuln,invu,alive,dead | 1 | harvest | Wisp Harvest (Invulnerable) |
 | x | `Awha` | `Awha` | Gather | nightelf |  |  | tree,alive,dead | 1 | harvest | Wisp Harvest |
 | ~ | `AIp1` | `AIrg` | Generic Item-Rejuv Effect | other |  | I |  |  |  | Potion of Rejuv I |
@@ -440,7 +440,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `Anh1` | `Anhe` | Heal | creeps |  |  | air,ground,friend,vuln,invu,self,organic,nonancient,neutral | 1 | heal | Heal (Creep Normal) |
 | ~ | `Anh2` | `Anhe` | Heal | creeps |  |  | air,ground,friend,vuln,invu,self,organic,nonancient,neutral | 1 | heal | Heal (Creep High) |
 | x | `Anhe` | `Anhe` | Heal | creeps |  |  | air,ground,friend,vuln,invu,self,organic,nonancient,neutral | 1 | heal | Heal (Creep Normal) |
-| / | `AIrl` | `AIrg` | Healing Salve | other |  | I | air,ground,friend,self,organic,vuln,invu | 2 |  | Potion of Life Regen |
+| ~ | `AIrl` | `AIrg` | Healing Salve | other |  | I | air,ground,friend,self,organic,vuln,invu | 2 |  | Potion of Life Regen |
 | x | `ANhs` | `ANhs` | Healing Spray | creeps | H |  | friend,self,ground,air,organic,vuln,invu | 1 | healingspray | Alchemist - Healing Spray |
 | ~ | `AChw` | `Ahwd` | Healing Ward | creeps |  |  |  |  | healingward | Healing Ward (creep) |
 | x | `Ahwd` | `Ahwd` | Healing Ward | orc |  |  |  |  | healingward | Healing Ward |
@@ -449,7 +449,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `AChv` | `AOhw` | Healing Wave | creeps |  |  | air,ground,friend,self,vuln,invu,organic |  |  | Healing Wave(Creep) |
 | ~ | `ANhw` | `AOhw` | Healing Wave | orc | H |  | air,ground,friend,self,vuln,invu,organic | 1 | healingwave | Rokhan - Healing Wave |
 | x | `AOhw` | `AOhw` | Healing Wave | orc | H |  | air,ground,friend,self,vuln,invu,organic | 1 | healingwave | Shadow Hunter - Healing Wave |
-|   | `AHer` | `AHer` | Hero | other |  |  |  | 1 |  | Hero |
+| x | `AHer` | `AHer` | Hero | other |  |  |  | 1 |  | Hero |
 | ~ | `AChx` | `AOhx` | Hex | creeps |  |  | air,ground,enemy,organic,neutral | 1 | hex | Hex (Creep) |
 | ~ | `ANhx` | `AOhx` | Hex | orc | H |  | air,ground,enemy,organic,neutral | 1 | hex | Rokhan - Hex |
 | x | `AOhx` | `AOhx` | Hex | orc | H |  | air,ground,enemy,organic,neutral | 1 | hex | Shadow Hunter - Hex |
@@ -656,7 +656,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `Amgr` | `Amgl` | Moon Glaive | nightelf |  |  |  |  |  | Moon Glaive (No research) |
 | ~ | `Aco2` | `Acoi` | Mount Hippogryph | nightelf |  |  | vuln,invu |  |  | Couple Instant (Archer) |
 |   | `Acoa` | `Acoa` | Mount Hippogryph | nightelf |  |  |  |  |  | Couple (Archer) |
-|   | `Amov` | `Amov` | Move | other |  |  |  | 1 |  | Move |
+| x | `Amov` | `Amov` | Move | other |  |  |  | 1 |  | Move |
 |   | `Afir` | `Afir` | On Fire | other |  |  |  |  |  | On Fire |
 |   | `Afih` | `Afih` | On Fire (Human) | human |  |  |  |  |  | On Fire (Human) |
 |   | `Afin` | `Afin` | On Fire (Night Elf) | nightelf |  |  |  |  |  | On Fire (Night Elf) |
@@ -776,15 +776,15 @@ clears every alias that derives from it, so this is the order the work pays off 
 | x | `AHfa` | `AHfa` | Searing Arrows | nightelf | H |  | air,ground,structure,enemy,neutral | 1 | flamingarrows | Priestess - Searing Arrows |
 | x | `Aneu` | `Aneu` | Select Hero | other |  |  |  | 2 |  | Neutral Building |
 | ~ | `Ane2` | `Aneu` | Select Unit | other |  |  |  | 2 |  | Neutral Building (any unit) |
-|   | `Asid` | `Asid` | Sell Items | other |  |  |  |  |  | Sell Item |
-|   | `Asud` | `Asud` | Sell Units | other |  |  |  |  |  | Sell Unit |
+| x | `Asid` | `Asid` | Sell Items | other |  |  |  |  |  | Sell Item |
+| x | `Asud` | `Asud` | Sell Units | other |  |  |  |  |  | Sell Unit |
 | x | `Aesn` | `Aesn` | Sentinel | nightelf |  |  | tree,vuln,invu | 1 | sentinel | Sentinel |
 | ~ | `Aesr` | `Aesn` | Sentinel | nightelf |  |  | tree,vuln,invu | 1 | sentinel | Sentinel (no research) |
 | x | `Aeye` | `Aeye` | Sentry Ward | orc |  |  |  |  | evileye | Sentry Ward |
 | ~ | `AIsw` | `Aeye` | Sentry Ward | other |  | I |  |  | evileye | Sentry Ward |
 | ~ | `AOsw` | `AOwd` | Serpent Ward | orc | H |  |  |  | ward | Shadow Hunter - Serpent Ward |
 | ~ | `Arsw` | `AOwd` | Serpent Ward | orc | H |  |  |  | Serpentward | Rokhan - Serpent Ward |
-|   | `Ahid` | `Ahid` | Shadow Meld | creeps |  |  |  |  | ambush | Shadow Meld (Akama) |
+| ~ | `Ahid` | `Ahid` | Shadow Meld | creeps |  |  |  |  | ambush | Shadow Meld (Akama) |
 | x | `Ashm` | `Ashm` | Shadow Meld | nightelf |  |  |  |  | ambush | Shadow Meld |
 | ~ | `Sshm` | `Ashm` | Shadow Meld | nightelf |  |  |  |  | ambush | Shadow Meld (Instant) |
 | ~ | `AIdn` | `AIfb` | Shadow Orb Ability | other |  | I | ground,air,ward | 2 |  | Shadow Orb Ability |
@@ -803,7 +803,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `ACt2` | `ACtc` | Slam | creeps |  |  | ground,neutral | 1 | creepthunderclap | Thunder Clap (Thunder Lizard) |
 | x | `ACtc` | `ACtc` | Slam | creeps |  |  | ground,neutral | 1 | creepthunderclap | Thunder Clap (Creep) |
 | ~ | `ACsl` | `AUsl` | Sleep | creeps |  |  | air,ground,enemy,organic,neutral |  | sleep | Sleep (creep) |
-|   | `ACsp` | `ACsp` | Sleep | creeps |  |  |  | 1 | creepsleep | Creep Sleep |
+| x | `ACsp` | `ACsp` | Sleep | creeps |  |  |  | 1 | creepsleep | Creep Sleep |
 | x | `AUsl` | `AUsl` | Sleep | undead | H |  | air,ground,enemy,organic,neutral |  | sleep | Dreadlord - Sleep |
 |   | `Asla` | `Asla` | Sleep Always | creeps |  |  |  | 1 |  | Sleep Always |
 | ~ | `ACsw` | `Aslo` | Slow | creeps |  |  | air,ground,enemy | 1 | slow | Slow (Creep) |
@@ -830,13 +830,13 @@ clears every alias that derives from it, so this is the order the work pays off 
 | x | `ANse` | `ANse` | Spell Shield | other |  | I | air,ground,friend,invu,vuln,self |  |  | Spell Shield AOE |
 | x | `ANss` | `ANss` | Spell Shield | other |  | I |  | 1 |  | Spell Shield |
 | x | `Asps` | `Asps` | Spell Steal | human |  |  | air,ground,friend,enemy,neutral,self,vuln,invu | 2 | spellsteal | Spell Steal |
-|   | `Asp1` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 1) |
-|   | `Asp2` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 2) |
-|   | `Asp3` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 3) |
-|   | `Asp4` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 4) |
-|   | `Asp5` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 5) |
-|   | `Asp6` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 6) |
-|   | `Asph` | `Asph` | Sphere | human |  |  |  | 2 |  | Sphere |
+| ~ | `Asp1` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 1) |
+| ~ | `Asp2` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 2) |
+| ~ | `Asp3` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 3) |
+| ~ | `Asp4` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 4) |
+| ~ | `Asp5` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 5) |
+| ~ | `Asp6` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 6) |
+| x | `Asph` | `Asph` | Sphere | human |  |  |  | 2 |  | Sphere |
 |   | `Aspa` | `Aspa` | Spider Attack | undead |  |  | ground,ward,item,structure,debris,enemy |  |  | Spider Attack |
 | x | `Aspi` | `Aspi` | Spiked Barricades | orc |  |  | enemy | 1 |  | Spiked Barricades |
 | x | `AUts` | `AUts` | Spiked Carapace | undead | H |  |  |  |  | Crypt Lord - Spiked Carapace |
@@ -887,10 +887,10 @@ clears every alias that derives from it, so this is the order the work pays off 
 | x | `Aret` | `Aret` | Tome of Retraining | other |  | I |  | 1 |  | Retrain |
 | x | `ANto` | `ANto` | Tornado | creeps | H |  |  |  | tornado | Sea Witch - Tornado |
 | x | `Atsp` | `Atsp` | Tornado Spin | naga |  |  | ground,enemy |  |  | TornadoSpin |
-|   | `Atwa` | `Atwa` | Tornado Wander | naga |  |  |  |  |  | TornadoWander |
+| - | `Atwa` | `Atwa` | Tornado Wander | naga |  |  |  |  |  | TornadoWander |
 | x | `AEtq` | `AEtq` | Tranquility | nightelf | H |  | air,ground,friend,self,vuln,invu,neutral |  | tranquility | Keeper - Tranquility |
 | x | `ANtm` | `ANtm` | Transmute | creeps | H |  | air,ground,enemy,neutral,nonhero | 1 | transmute | Alchemist - Transmute |
-|   | `Atol` | `Atol` | Tree of Life upgrade ability | nightelf |  |  |  | 1 |  | Tree of life (for attaching art) |
+| x | `Atol` | `Atol` | Tree of Life upgrade ability | nightelf |  |  |  | 1 |  | Tree of life (for attaching art) |
 | ~ | `Adtg` | `Atru` | True Sight | other |  |  | vuln,invu |  |  | Detect (general) |
 | x | `Agyv` | `Agyv` | True Sight | human |  |  | vuln,invu |  |  | Detect (Gyrocopter) |
 | ~ | `ANtr` | `Atru` | True Sight | other |  |  | vuln,invu |  |  | Detect(War Eagle) |
