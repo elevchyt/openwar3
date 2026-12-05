@@ -336,7 +336,11 @@ Five things are the design, and each is a decision the shape of the API forced:
 4. **A wait is a coroutine yield.** Every call into Lua runs inside a Lua coroutine, and
    `TriggerSleepAction` / `PolledWait` yield it. The interpreter's thread protocol is already a
    generator yielding SECONDS, so the two nest exactly — which is why the seam in the
-   interpreter is six lines and not a scheduler.
+   interpreter is six lines and not a scheduler. That is a trigger ACTION. A wait inside a
+   Lua TIMER CALLBACK or a trigger CONDITION never ends — nothing after it runs — because that
+   is what Reforged does (Hive "Facts Megathread" fact 58); the coroutine is closed at the wait
+   (`Interpreter.hostTimerG`, the host's `call`). A JASS timer handler still waits: the fact
+   is about Lua, and 1.30.4's JASS there is unmeasured.
 5. **The map's own globals are published by NAME** — `config`, `main`, and every
    `Trig_*_Actions`. That is what makes the map start at all, and what lets blizzard.j's
    `ExecuteFunc("…")` find a Lua trigger.

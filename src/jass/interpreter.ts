@@ -1851,6 +1851,30 @@ export class Interpreter {
     }
   }
 
+  /**
+   * A LUA timer callback (a host function, src/compat/lua/): run up to its first wait, and no
+   * further. In Reforged a wait inside a Lua timer callback never ends — nothing after it runs —
+   * while the same wait in a trigger ACTION works (Hive "Game & Editor — Facts Megathread", fact
+   * 58, measured on Reforged 3.0.x). Parking it for ever and dropping it are the same thing, so
+   * the coroutine is closed (which lets the host release its Lua thread) and the thread ends.
+   *
+   * A JASS handler keeps its wait: the fact is about Lua, and nothing we have measured says what
+   * 1.30.4's JASS does there, so this is left as it was rather than guessed at.
+   */
+  private *hostTimerG(name: string, host: HostFunction, ts: Trace): ThreadGen {
+    ts.opaque++;
+    const gen = host.run([]);
+    try {
+      const r = gen.next();
+      if (r.done) return r.value;
+      this.rt.warnOnce(name, "wait inside a Lua timer callback — the rest never runs (as in Reforged)");
+      return JNULL;
+    } finally {
+      gen.return(JNULL);
+      ts.opaque--;
+    }
+  }
+
   private expireTimer(t: TimerObj): void {
     const responses = new Map<string, JassValue>([["ExpiredTimer", jHandle(t.handleId, "timer")]]);
     // The TRIGGERS registered on the timer run BEFORE the timer's own TimerStart callback —
@@ -1874,10 +1898,12 @@ export class Interpreter {
       }
     }
     // A timer handler runs on its own thread — WC3 lets one TriggerSleepAction (and the
-    // periodic re-arm keeps ticking while it sleeps).
+    // periodic re-arm keeps ticking while it sleeps). A LUA handler is the exception (hostTimerG).
     if (t.handlerFn) {
       const ts = new Trace();
-      this.startThread(`timer#${t.handleId}`, this.callFunctionG(t.handlerFn, [], ts), ts, responses);
+      const host = this.rt.hostFunctions.get(t.handlerFn);
+      const gen = host ? this.hostTimerG(t.handlerFn, host, ts) : this.callFunctionG(t.handlerFn, [], ts);
+      this.startThread(`timer#${t.handleId}`, gen, ts, responses);
     }
   }
 

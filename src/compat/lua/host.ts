@@ -40,6 +40,8 @@ import { asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, type JassValue 
 //     `TriggerSleepAction` / `PolledWait` yield it. The interpreter's thread protocol is a
 //     generator yielding SECONDS, so the two nest exactly: `HostFunction.run` resumes the
 //     coroutine, yields whatever it asked to sleep, and resumes it when the thread wakes.
+//     That is a trigger ACTION; a wait in a timer callback or a condition never ends, as in
+//     Reforged (fact 58 — `Interpreter.hostTimerG`, and `call` below).
 //  5. **The map's own globals are published by NAME.** `config`, `main` and every
 //     `Trig_*_Actions` become host functions the interpreter can call exactly as it calls a
 //     JASS one — which is what makes the map start at all, and what lets blizzard.j's
@@ -334,12 +336,15 @@ export function createLuaMapScript(
   function hostFunctionFor(name: string): HostFunction {
     return {
       // The synchronous door: a condition, a boolexpr filter, an enum callback. A wait here
-      // has nowhere to park — which is what WC3 says about the same places.
+      // never ends — nothing after it runs, which is what Reforged does with a wait in a trigger
+      // CONDITION (Hive "Game & Editor — Facts Megathread", fact 58). The coroutine is closed
+      // rather than left suspended, so `runCoroutine` gives its Lua thread back to the registry.
       call(args: JassValue[]): JassValue {
         const gen = runCoroutine(name, args);
         const first = gen.next();
         if (first.done) return first.value;
-        rt.warnOnce(name, "wait outside a trigger thread — callback abandoned");
+        gen.return(JNULL);
+        rt.warnOnce(name, "wait outside a trigger action — the rest never runs (as in Reforged)");
         return JNULL;
       },
       run(args: JassValue[]) {

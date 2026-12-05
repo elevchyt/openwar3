@@ -100,6 +100,17 @@ const CHUNK = [
   'function firedCount() return fired end',
   'function sameFunctionTwice() return onEvent == onEvent end',
   '',
+  // A wait in a TIMER CALLBACK or a CONDITION never ends (fact 58): nothing after it runs.
+  'timerSteps = 0',
+  'function onTimer() timerSteps = timerSteps + 1 TriggerSleepAction(0.5) timerSteps = timerSteps + 10 end',
+  'function startTimer() TimerStart(CreateTimer(), 0.25, false, onTimer) end',
+  'function timerStepsSoFar() return timerSteps end',
+  'condSteps = 0',
+  'function waitingCondition() condSteps = condSteps + 1 TriggerSleepAction(0.5) condSteps = condSteps + 10 return true end',
+  'function condTrigger() local t = CreateTrigger() TriggerAddCondition(t, Condition(waitingCondition)) return t end',
+  'function evalIt(t) return TriggerEvaluate(t) end',
+  'function condStepsSoFar() return condSteps end',
+  '',
   // A map is untrusted: a loop that never waits must be STOPPED, not hang the tab — even one
   // that tries to swallow the stop with pcall.
   'after = 0',
@@ -153,6 +164,27 @@ call('fireIt', [trig]);
 check('a Lua trigger action fired', call('firedCount').n, 1);
 call('fireIt', [trig]);
 check('…and fires again', call('firedCount').n, 2);
+
+console.log('\n--- a wait in a timer callback or a condition never ends (fact 58) ---');
+{
+  const quiet = console.info;
+  console.info = console.warn = () => {};
+  call('startTimer');
+  interp.advanceTime(0.3);
+  const fired = call('timerStepsSoFar').n;
+  interp.advanceTime(2.0);
+  const later = call('timerStepsSoFar').n;
+  const ct = call('condTrigger');
+  const passed = call('evalIt', [ct]);
+  interp.advanceTime(2.0);
+  const condLater = call('condStepsSoFar').n;
+  console.info = quiet;
+  console.warn = realWarn;
+  check('the timer callback ran up to its wait', fired, 1);
+  check('…and nothing after it, however long we wait', later, 1);
+  check('a condition that waits does not pass', passed.k === 'bool' && passed.b, false);
+  check('…and nothing after its wait runs either', condLater, 1);
+}
 
 console.log('\n--- a script that never waits is stopped ---');
 {
