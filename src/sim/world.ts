@@ -51,7 +51,7 @@ import {
   upgradeCost,
 } from "../data/gameplayConstants";
 import { perfNow, simProfile } from "./profile";
-import { DamageType, armourReduces, spellImmunityBlocks } from "./damageType";
+import { DamageType, armourReduces, banishAdmits, spellImmunityBlocks } from "./damageType";
 import { flyHeight, type MissileFlight } from "./missile";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
 import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
@@ -21106,6 +21106,13 @@ export class SimWorld {
     // Spell immunity: DAMAGING has fired, and nothing lands — so DAMAGED does not (fact 49).
     if (target.magicImmune && spellImmunityBlocks(damageType, attackType)) return 0;
     let dealt = amount;
+    // Banish (fact 38, `banishAdmits`): only a magic or spells attack of the right damage types
+    // reaches an ethereal body at all, and what does takes "1.66× what they do unbanished" —
+    // the file's own EtherealDamageBonus for those two attack types, on top of everything else.
+    if (target.ethereal) {
+      if (!banishAdmits(attackType, damageType)) return 0;
+      dealt *= etherealDamageMultiplier(attackType);
+    }
     if (!opts.universal) {
       dealt *= damageMultiplier(attackType, target.armorType);
       if (armourReduces(damageType)) dealt *= 1 - armorDamageReduction(target.armor);

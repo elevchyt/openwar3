@@ -55,6 +55,21 @@ export function spellImmunityBlocks(damageType: number, attackType: AttackType):
   return attackType === AttackType.Magic || SPELL_IMMUNE_TYPES.has(damageType);
 }
 
+/** Does a script blow of this attack and damage type touch a BANISHED (ethereal) unit at all
+ *  (fact 38)? "ATTACK_TYPE_MAGIC hits with normal/fire/magic/universal damage types;
+ *  ATTACK_TYPE_NORMAL (spells) hits with every type but DAMAGE_TYPE_NORMAL; no other attack type
+ *  does damage." common.j's ATTACK_TYPE_NORMAL is the editor's SPELLS row — our
+ *  `AttackType.Spells` (data/unitFieldCodes.ts ATTACK_TYPES). What does hit takes the ethereal
+ *  multiplier on top (`etherealDamageMultiplier`, the file's ×1.66 for exactly these two). */
+export function banishAdmits(attackType: AttackType, damageType: number): boolean {
+  if (attackType === AttackType.Magic) {
+    return damageType === DamageType.Normal || damageType === DamageType.Fire ||
+      damageType === DamageType.Magic || damageType === DamageType.Universal;
+  }
+  if (attackType === AttackType.Spells) return damageType !== DamageType.Normal;
+  return false;
+}
+
 /** Does the target's armour VALUE reduce a script blow of this type? Only DAMAGE_TYPE_NORMAL:
  *  "from UnitDamageTarget, armour reduces only DAMAGE_TYPE_NORMAL; every other damage type
  *  ignores armour" (fact 35). The armour CLASS (the damage table) is the attack type's, and

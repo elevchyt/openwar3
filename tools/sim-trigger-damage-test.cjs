@@ -156,6 +156,37 @@ function check(what, got, want) {
     world.damageTarget(src.id, armoured.id, 100, { ...NORMAL, universal: true, damageType: 26 }), 100);
 }
 
+// --- 3b. a BANISHED target (Hive Facts Megathread fact 38, issue #409) ----------------------
+// "ATTACK_TYPE_MAGIC hits with normal/fire/magic/universal damage types; ATTACK_TYPE_NORMAL
+// (spells) hits with every type but DAMAGE_TYPE_NORMAL; no other attack type does damage. Those
+// that hit deal 1.66× what they do unbanished." (JASS's ATTACK_TYPE_NORMAL is our Spells.)
+{
+  world = newWorld();
+  const src = unit();
+  const plain = unit({ armorType: ArmorType.Medium });
+  const banished = unit({ armorType: ArmorType.Medium, ethereal: true });
+  const blow = (attackType, damageType) => ({ ...NORMAL, attack: false, attackType, damageType });
+  const both = (attackType, damageType) => [
+    world.damageTarget(src.id, plain.id, 100, blow(attackType, damageType)),
+    world.damageTarget(src.id, banished.id, 100, blow(attackType, damageType)),
+  ];
+  for (const [name, type] of [["NORMAL", 4], ["FIRE", 8], ["MAGIC", 14], ["UNIVERSAL", 26]]) {
+    const [p, b] = both(AttackType.Magic, type);
+    check(`ATTACK_TYPE_MAGIC + DAMAGE_TYPE_${name} hits a banished unit for 1.66×`, b, p * 1.66);
+  }
+  for (const [name, type] of [["COLD", 9], ["DIVINE", 13]]) {
+    check(`ATTACK_TYPE_MAGIC + DAMAGE_TYPE_${name} does not`, both(AttackType.Magic, type)[1], 0);
+  }
+  for (const [name, type] of [["FIRE", 8], ["MAGIC", 14], ["UNKNOWN", 0]]) {
+    const [p, b] = both(AttackType.Spells, type);
+    check(`ATTACK_TYPE_NORMAL (spells) + DAMAGE_TYPE_${name} hits for 1.66×`, b, p * 1.66);
+  }
+  check("ATTACK_TYPE_NORMAL (spells) + DAMAGE_TYPE_NORMAL does not", both(AttackType.Spells, 4)[1], 0);
+  for (const at of [AttackType.Normal, AttackType.Pierce, AttackType.Siege, AttackType.Chaos, AttackType.Hero]) {
+    check(`ATTACK_TYPE ${at} does nothing to a banished unit, even DAMAGE_TYPE_MAGIC`, both(at, 14)[1], 0);
+  }
+}
+
 // --- 4. invulnerable, dead, and nothing --------------------------------------------------
 {
   world = newWorld();
