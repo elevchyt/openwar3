@@ -1168,8 +1168,9 @@ export function etherealHealBonus(): number {
 
 /** Below this, more negative armour changes nothing: the amplification stops at
  *  2 − 0.94²⁰ ≈ ×1.71. In no install file and NOT on the classic basics page either, which
- *  gives the formula below and no floor — the −20 is Liquipedia's "Armor" page alone, and
- *  ours to keep honest until the real client's armour slab has been read past it (#292). */
+ *  gives the formula below and no floor — the −20 was Liquipedia's "Armor" page alone (#292),
+ *  and is now MEASURED: it "stops at −20 (170.99 from 100)" (Hive "Game & Editor — Facts
+ *  Megathread", fact 39, probed on Reforged 3.0.x). */
 const NEGATIVE_ARMOR_FLOOR = -20;
 
 /** The share of a hit that `armor` points of armour absorb, k = DefenseArmor.
@@ -1184,11 +1185,17 @@ const NEGATIVE_ARMOR_FLOOR = -20;
  *  NEGATIVE_ARMOR_FLOOR. It bends the other way — each further point is worth less — where
  *  we used to return the linear `n·k` (×1.60 at −10, ×2.20 at −20, and no floor at all),
  *  which made stacked armour reduction over-kill. The page writes 0.94; it is 1 −
- *  DefenseArmor, so a map that edits the constant moves both branches together. */
+ *  DefenseArmor, so a map that edits the constant moves both branches together.
+ *
+ *  The negative branch counts WHOLE points, rounded TOWARD ZERO before the curve: −0.5 is no
+ *  amplification at all and −3.9 is −3's ("n = armour rounded toward zero" — Hive "Game &
+ *  Editor — Facts Megathread", fact 39, probed on Reforged 3.0.x). Fractional armour is
+ *  ordinary here (a hero's agility is 0.3 of a point each), and used as it was, Faerie Fire on
+ *  such a unit amplified by the fraction the game throws away. */
 export function armorDamageReduction(armor: number): number {
   const k = gameNum("DefenseArmor");
   if (armor >= 0) return (armor * k) / (1 + k * armor);
-  return -(1 - Math.pow(1 - k, -Math.max(armor, NEGATIVE_ARMOR_FLOOR)));
+  return -(1 - Math.pow(1 - k, -Math.max(Math.trunc(armor), NEGATIVE_ARMOR_FLOOR)));
 }
 
 /** Expand one of the `f(x) = A·f(x-1) + B·x + C` tables out to `maxLevel`, where the

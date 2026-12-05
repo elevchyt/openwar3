@@ -105,6 +105,11 @@ function check(what, got, want) {
   check("−20 armour is ×1.710", near(1 - armorDamageReduction(-20), 1.710), true);
   check("…and −30 is no worse", armorDamageReduction(-30), armorDamageReduction(-20));
   check("the two branches meet at zero", armorDamageReduction(0), 0);
+  // …counted in WHOLE points, rounded toward zero first (Hive Facts Megathread fact 39, #416).
+  check("−0.5 armour amplifies nothing", 1 - armorDamageReduction(-0.5), 1);
+  check("−3.9 armour is −3's", armorDamageReduction(-3.9), armorDamageReduction(-3));
+  check("−20.7 armour is the floor's −20", armorDamageReduction(-20.7), armorDamageReduction(-20));
+  check("−20 is 170.99 from 100", Math.round(10000 * (1 - armorDamageReduction(-20))) / 100, 170.99);
   world = newWorld();
   const src = unit();
   const t = unit({ armor: -10, armorType: ArmorType.Medium });
