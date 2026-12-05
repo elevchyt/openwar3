@@ -1057,8 +1057,10 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   yield, which nests exactly because the interpreter's thread protocol already yields SECONDS.
   Two things a Lua map needs that JASS does not: `__jarray` (an array is a table reading its
   type's default) and **`FourCC`** (JASS writes `'hfoo'` and Lua cannot) — the latter in JS, so
-  its sign matches the lexer's. The sandbox is CLOSED (`io`, `os`, `load`, `require` removed): a
-  map is untrusted content. It is a DYNAMIC IMPORT, so a player who never opens a Lua map never
+  its sign matches the lexer's. The sandbox is CLOSED (`io`, `package`, `require`, `debug`, `dofile`,
+  `loadfile`, `collectgarbage` removed — Reforged's own list): a map is untrusted content; `load`
+  takes TEXT chunks only and `os` keeps `clock`/`date`/`difftime`/`time` on the GAME clock
+  (`src/compat/lua/osLib.ts`), so a replay or a LAN peer reads the same time. It is a DYNAMIC IMPORT, so a player who never opens a Lua map never
   downloads a Lua interpreter, and `preloadScriptHost` fetches it one await before the script
   runs because `loadMapScript` must stay synchronous.
 - **Extreme Candy War:** read [`docs/candy-war-ai.md`](docs/candy-war-ai.md) before touching

@@ -369,9 +369,20 @@ in the host for exactly that reason rather than routed to blizzard.j, and the gu
 take the whole map's script down at load time.
 
 **Safety.** A map is untrusted content the player downloaded. The state opens the standard
-libraries and then takes away every door out of the sandbox — `io`, `os`, `package`, `require`,
-`dofile`, `loadfile`, `load`, `debug` — so a map script can compute and call the game API and
-nothing else.
+libraries and then takes away every door out of the sandbox — `io`, `package`, `require`,
+`dofile`, `loadfile`, `collectgarbage`, `debug` — so a map script can compute and call the game
+API and nothing else. That is Reforged's own list (Hive "Facts Megathread" fact 2), which keeps
+two things we used to take away as well:
+
+* **`load`**, for TEXT chunks only — "b" is struck out of whatever mode the map asks for, so a
+  crafted binary chunk (the one way bytecode could break the VM's invariants) is refused with
+  Lua's own message. Its environment still defaults to the sandboxed globals.
+* **`os.clock`, `os.date`, `os.difftime`, `os.time`** and nothing else of `os`, answered off the
+  GAME's clock rather than the machine's (`src/compat/lua/osLib.ts`): `os.clock()` is game time,
+  `os.time()` is a wall clock that starts on a date drawn from the match's seed (28 Jan 2020 plus
+  up to a year) and runs on game time, and `os.date` reads it in UTC with the C locale's names. A
+  real clock would be a desync in a lockstep match and a different answer in its replay; the
+  seeded start keeps `math.randomseed(os.time())` rolling differently from match to match.
 
 **Determinism**, because the sim is lockstep: `math.random` and `math.randomseed` are the GAME's
 stream — the one `GetRandomInt` and `SetRandomSeed` use, as they are in Reforged (Hive "Facts

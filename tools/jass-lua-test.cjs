@@ -76,7 +76,21 @@ const CHUNK = [
   'function nums() return I2S(7 // 2) .. "/" .. R2S(7 / 2) end',
   'function readsGlobal() return bj_MAX_PLAYERS end',
   'function writesGlobal() bj_isSinglePlayer = true return bj_isSinglePlayer end',
-  'function sandbox() return (io == nil) and (os == nil) and (load == nil) and (require == nil) end',
+  // Reforged's own sandbox (fact 2): io, debug, package, require, dofile, loadfile and
+  // collectgarbage are gone; load and four functions of os stay.
+  'function sandbox() return (io == nil) and (debug == nil) and (package == nil) and (require == nil) and (dofile == nil) and (loadfile == nil) and (collectgarbage == nil) end',
+  'function osKept() return (os.exit == nil) and (os.getenv == nil) and (os.remove == nil) and (os.execute == nil) and type(os.clock) == "function" and type(os.date) == "function" and type(os.difftime) == "function" and type(os.time) == "function" end',
+  'function loadText() return load("return 1 + 2")() end',
+  'function loadBinary() local f, err = load(string.dump(function() return 1 end)) return (f == nil) and (err:find("binary") ~= nil) end',
+  'function loadBinaryAsked() local f = load(string.dump(function() return 1 end), "x", "b") return f == nil end',
+  'secret = 5',
+  'function loadEnv() return (load("return secret")() == 5) and (load("return io")() == nil) and (load("return y", "c", "t", { y = 7 })() == 7) end',
+  'function osClock() return os.clock() end',
+  'function osTime() return os.time() end',
+  'function osDates() return os.date("!%Y-%m-%d %H:%M:%S", 0) .. "|" .. os.date("%c", 0) .. "|" .. os.date("%j %a %B %p %y", 1580169600) end',
+  'function osTimeOf() local t = { year = 2020, month = 1, day = 28, hour = 0 } return os.time(t) .. "|" .. os.date("*t", 1580169600).wday .. "|" .. os.time({ year = 2020, month = 1, day = 32 }) end',
+  'function osDiff() return os.difftime(10, 4) end',
+  'function osBad() return (pcall(os.date, "%Q")) end',
   // math.random IS the game's stream (fact 7): the same rolls as GetRandomInt after one seed.
   'function rolls(r1, r2, r3) return r1 .. "," .. r2 .. "," .. string.format("%.4f", r3) end',
   'function rollLua() SetRandomSeed(42) return rolls(math.random(1, 100), math.random(7), math.random()) end',
@@ -145,6 +159,15 @@ check('a common.j constant reads through', call('readsGlobal').n, 12); // bj_MAX
 check('a JASS global written from Lua…', call('writesGlobal').b, true);
 check('…is the same variable JASS sees', interp.rt.globals.get('bj_isSinglePlayer').b, true);
 check('the sandbox has no doors out', call('sandbox').b, true);
+check('…and keeps os.clock/date/difftime/time and nothing else of os', call('osKept').b, true);
+check('load compiles a text chunk', call('loadText').n, 3);
+check('…refuses a binary one', call('loadBinary').b, true);
+check('…even when the map asks for binary mode', call('loadBinaryAsked').b, true);
+check('…and its environment is the sandboxed globals, or the one it is handed', call('loadEnv').b, true);
+check('os.date reads UTC in the C locale', call('osDates').s, '1970-01-01 00:00:00|Thu Jan  1 00:00:00 1970|028 Tue January AM 20');
+check('os.time of a date table, normalised', call('osTimeOf').s, '1580169600|3|1580558400');
+check('os.difftime subtracts', call('osDiff').n, 6);
+check('an invalid conversion is Lua\'s error', call('osBad').b, false);
 check('math.random rolls what GetRandomInt rolls after SetRandomSeed', call('rollLua').s, call('rollJass').s);
 {
   const fromLua = call('reseedLua').n;
@@ -171,6 +194,15 @@ interp.advanceTime(1.5);
 check('awake after 2 s, and asleep again', call('sleptSoFar').n, 11);
 interp.advanceTime(1.5);
 check('finished after the second wait', call('sleptSoFar').n, 111);
+
+console.log('\n--- os runs on the game clock (fact 2) ---');
+check('os.clock is the game time', call('osClock').n, interp.rt.gameTime);
+check('os.time starts on 28 Jan 2020 with no match seed, and runs on game time', call('osTime').n, 1580169600 + Math.floor(interp.rt.gameTime));
+{
+  const { matchEpoch } = require(join(BUILD, 'compat', 'lua', 'osLib.js'));
+  check('a match seed moves the start within a year', matchEpoch(86400), 1580169600 + 86400);
+  check('…and the same seed is the same start on every machine', matchEpoch(-5) === matchEpoch(-5) && matchEpoch(-5) < 1580169600 + 365 * 86400, true);
+}
 
 console.log('\n--- a Lua function is a `code` value ---');
 check('the same function is the same value', call('sameFunctionTwice').b, true);

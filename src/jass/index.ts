@@ -173,8 +173,9 @@ export function loadMapScript(
   if (mapLua) {
     try {
       // Its `math.random` is the script's own stream above (`seed`), as in Reforged — no
-      // second generator to seed (compat/lua/host.ts `installRandom`).
-      const lua = createLuaMapScript(interp);
+      // second generator to seed (compat/lua/host.ts `installRandom`). The match's seed picks
+      // the date its `os.time()` starts on (compat/lua/osLib.ts).
+      const lua = createLuaMapScript(interp, { matchSeed: opts.seed });
       lua.load(mapLua, "war3map.lua");
       engine.lua = lua;
       console.info(`[lua] war3map.lua loaded — ${lua.functionCount()} map function(s) published`);

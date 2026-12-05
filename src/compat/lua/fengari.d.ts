@@ -42,6 +42,9 @@ declare module "fengari" {
     lua_setmetatable(L: LuaState, i: number): number;
     lua_getglobal(L: LuaState, name: Uint8Array): number;
     lua_setfield(L: LuaState, i: number, k: Uint8Array): void;
+    lua_getfield(L: LuaState, i: number, k: Uint8Array): number;
+    lua_tointegerx(L: LuaState, i: number): number | false;
+    lua_isnoneornil(L: LuaState, i: number): boolean;
     lua_setglobal(L: LuaState, name: Uint8Array): void;
     lua_newthread(L: LuaState): LuaState;
     lua_resume(L: LuaState, from: LuaState | null, nargs: number): number;
@@ -66,6 +69,8 @@ declare module "fengari" {
     luaL_argerror(L: LuaState, arg: number, extramsg: Uint8Array): never;
     luaL_checkinteger(L: LuaState, arg: number): number;
     luaL_checknumber(L: LuaState, arg: number): number;
+    luaL_checkstring(L: LuaState, arg: number): Uint8Array;
+    luaL_checktype(L: LuaState, arg: number, t: number): void;
   };
 
   export const lualib: {

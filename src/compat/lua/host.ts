@@ -3,6 +3,7 @@ import type { Interpreter } from "../../jass/interpreter";
 import type { HostFunction, Runtime } from "../../jass/runtime";
 import { rawcodeToInt } from "../../jass/lexer";
 import { asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, type JassValue } from "../../jass/values";
+import { installOs, matchEpoch } from "./osLib";
 
 // Running a map whose triggers are LUA (docs/map-compatibility.md, step 6).
 //
@@ -54,9 +55,13 @@ import { asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, type JassValue 
 // `PolledWait` — are intercepted HERE for that reason rather than routed to blizzard.j.
 //
 // **Safety.** A map is untrusted content the player downloaded. The state opens the standard
-// libraries and then takes away every door out of the sandbox — `io`, `os`, `package`,
-// `require`, `dofile`, `loadfile`, `load`, `debug` — so a map script can compute and call the
-// game API and do nothing else.
+// libraries and then takes away every door out of the sandbox — `io`, `package`, `require`,
+// `dofile`, `loadfile`, `collectgarbage`, `debug` — so a map script can compute and call the
+// game API and do nothing else. That is Reforged's own list (Hive "Game & Editor — Facts
+// Megathread", fact 2): it keeps `load` and four functions of `os`, and so do we — `load` for
+// TEXT chunks only (a crafted binary chunk is the one way bytecode could break the VM's own
+// invariants), and `os` answered off the game's clock (osLib.ts), so neither can tell two
+// clients, or a match and its replay, apart.
 
 /** The floor on a wait: "next tick", never "never". */
 const MIN_WAIT = 0;
@@ -118,7 +123,7 @@ const NULL_AS_HANDLE: Readonly<Record<string, (rt: Runtime) => JassValue>> = {
 };
 
 /** Base-library names a downloaded map has no business reaching. */
-const SANDBOX_REMOVE = ["io", "os", "package", "require", "dofile", "loadfile", "load", "loadstring", "collectgarbage", "debug"];
+const SANDBOX_REMOVE = ["io", "package", "require", "dofile", "loadfile", "loadstring", "collectgarbage", "debug"];
 
 export interface LuaMapScript {
   /** Run the map's chunk and publish its global functions. Throws the Lua error if it will
@@ -140,8 +145,9 @@ export interface LuaMapScript {
 export function createLuaMapScript(
   interp: Interpreter,
   /** `instructionBudget`: the per-go ceiling, for a TEST that wants to see a runaway loop
-   *  stopped without spending the real one (LUA_INSTRUCTION_BUDGET) to get there. */
-  opts: { instructionBudget?: number } = {},
+   *  stopped without spending the real one (LUA_INSTRUCTION_BUDGET) to get there.
+   *  `matchSeed`: the match's seed, which picks the date `os.time()` starts on (osLib.ts). */
+  opts: { instructionBudget?: number; matchSeed?: number } = {},
 ): LuaMapScript {
   const rt: Runtime = interp.rt;
   const budget = opts.instructionBudget ?? LUA_INSTRUCTION_BUDGET;
@@ -404,6 +410,7 @@ export function createLuaMapScript(
   installGlobalsBridge();
   installPrint();
   installRandom();
+  installOs(L, () => rt.gameTime, matchEpoch(opts.matchSeed));
 
   function installGlobalsBridge(): void {
     lua.lua_pushglobaltable(L);
@@ -540,6 +547,18 @@ export function createLuaMapScript(
     end
     -- A downloaded map is untrusted content: take the doors out of the sandbox away.
     ${SANDBOX_REMOVE.map((n) => `${n} = nil`).join("\n    ")}
+    -- load stays, for TEXT only: whatever mode the map asks for, "b" is struck out of it, so
+    -- a binary chunk is refused with Lua's own "attempt to load a binary chunk" message. The
+    -- environment still defaults to this (sandboxed) global table; an explicit 4th argument,
+    -- nil included, is passed on as given, since Lua tells "none" from nil there.
+    do
+      local rawload, select, type = load, select, type
+      load = function(chunk, chunkname, mode, ...)
+        mode = type(mode) == "string" and (mode:gsub("b", "")) or "t"
+        if select("#", ...) > 0 then return rawload(chunk, chunkname, mode, (...)) end
+        return rawload(chunk, chunkname, mode)
+      end
+    end
   `, "openwar3-lua-prologue");
 
   /** The global FUNCTION names defined right now, as a set. */
