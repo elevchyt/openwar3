@@ -76,9 +76,11 @@ globals
     constant playerunitevent EVENT_PLAYER_UNIT_DAMAGED  = ConvertPlayerUnitEvent(308)
     constant playerunitevent EVENT_PLAYER_UNIT_DAMAGING = ConvertPlayerUnitEvent(315)
     constant unitevent       EVENT_UNIT_DAMAGING        = ConvertUnitEvent(314)
-    constant camerafield CAMERA_FIELD_LOCAL_PITCH = ConvertCameraField(7)
-    constant camerafield CAMERA_FIELD_LOCAL_YAW   = ConvertCameraField(8)
-    constant camerafield CAMERA_FIELD_LOCAL_ROLL  = ConvertCameraField(9)
+    // 8–10, not 7–9: 7 is 1.30.4's own CAMERA_FIELD_NEARZ, which the 1.31 fields come after
+    // (Reforged 3.0.1 common.j); at 7 the two could not be told apart.
+    constant camerafield CAMERA_FIELD_LOCAL_PITCH = ConvertCameraField(8)
+    constant camerafield CAMERA_FIELD_LOCAL_YAW   = ConvertCameraField(9)
+    constant camerafield CAMERA_FIELD_LOCAL_ROLL  = ConvertCameraField(10)
     constant originframetype ORIGIN_FRAME_GAME_UI            = ConvertOriginFrameType(0)
     constant originframetype ORIGIN_FRAME_COMMAND_BUTTON     = ConvertOriginFrameType(1)
     constant originframetype ORIGIN_FRAME_HERO_BAR           = ConvertOriginFrameType(2)

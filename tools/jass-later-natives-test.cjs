@@ -279,6 +279,31 @@ console.log('the prelude');
     const theirs = names(decode(readFileSync(reforged)));
     check(`all ${theirs.length} of Reforged 3.0.1's natives are declared`, theirs.filter((n) => !ours.has(n)), []);
     check('…and answered', theirs.filter((n) => !new RegExp(`native\\s+${n}\\b`).test(common) && !interp.rt.natives.has(n)), []);
+    // Its CONSTANTS too, common.j's and Blizzard.j's alike (issue #445): each is declared, and one
+    // whose value is a plain number carries Reforged's number. Three groups are left out by
+    // design — the Forsaken race and ITEM_TYPE_EQUIPMENT (this file's header), and the TFT
+    // campaign offsets, which stay the install's 0–3 (preludeLater.ts says why). The object-field
+    // constants are src/compat/blzFields.ts's table and are checked by jass-blz-fields-test.
+    const reforgedBj = join(REPO, '.cdn-cache', 'extract', '3.0.1.24371', 'Scripts', 'Blizzard.j');
+    const consts = (t) => [...t.matchAll(/^\s*constant\s+\w+\s+(\w+)\s*=\s*([^\r\n]*)/gm)].map((m) => [m[1], m[2].replace(/\/\/.*/, '').trim()]);
+    const MEANT = /^(RACE_PREF_FORSAKEN|ITEM_TYPE_EQUIPMENT|bj_CAMPAIGN_OFFSET_X[NHUO])$/;
+    const FIELD = /^(ABILITY|UNIT|ITEM)_(IF|RF|BF|SF|ILF|RLF|BLF|SLF|WEAPON_\w+?)_/;
+    const want = [...consts(decode(readFileSync(reforged))), ...consts(decode(readFileSync(reforgedBj)))]
+      .filter(([n]) => !MEANT.test(n) && !FIELD.test(n));
+    check(`all ${want.length} of Reforged 3.0.1's other constants are declared`, want.filter(([n]) => !interp.rt.globals.has(n)).map(([n]) => n), []);
+    const num = (s) => {
+      const m = /^(?:Convert\w+\(\s*)?(\$[0-9A-Fa-f]+|0x[0-9A-Fa-f]+|-?\d+(?:\.\d+)?)\s*\)?$/.exec(s);
+      if (!m) return undefined;
+      return m[1][0] === '$' ? parseInt(m[1].slice(1), 16) : Number(m[1]);
+    };
+    const asNum = (v) => (v && typeof v === 'object' && ('n' in v) ? v.n : interp.rt.enumIndex(v));
+    // Only OURS: a constant the install's own 1.30.4 scripts declare keeps the install's value
+    // (ITEM_TYPE_UNKNOWN is 7 there and 8 in Reforged, which put EQUIPMENT at 7).
+    const installs = new Set([...consts(common), ...consts(blizzard)].map(([n]) => n));
+    check('…and each plain number of ours is Reforged\'s', want.filter(([n, v]) => {
+      const w = num(v);
+      return w !== undefined && !installs.has(n) && Math.abs(asNum(interp.rt.globals.get(n)) - w) > 1e-6;
+    }).map(([n, v]) => `${n} ${asNum(interp.rt.globals.get(n))} ≠ ${v}`), []);
   } else {
     console.log('skip  Reforged 3.0.1 common.j not unpacked — the full-list check is skipped');
   }

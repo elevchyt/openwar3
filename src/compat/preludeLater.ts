@@ -377,6 +377,57 @@ globals
     constant pathingflag PATHING_FLAG_UNFLOATABLE = ConvertPathingFlag(64)
     constant pathingflag PATHING_FLAG_UNAMPHIBIOUS = ConvertPathingFlag(128)
     constant pathingflag PATHING_FLAG_UNITEMPLACABLE = ConvertPathingFlag(256)
+
+    // --- Blizzard.j constants the 3.0 script adds (issue #445) --------------------------
+    // Values are Reforged 3.0.1's (Scripts/Blizzard.j, common.j); they are declared HERE, ahead
+    // of the install's blizzard.j, so they are written as literals — a prelude initialiser runs
+    // before blizzard.j's globals exist. PLAYER_COLOR_BLACK is the 25th swatch, which a 1.30.4
+    // install already ships (TeamColor24.blp, black: render/teamColor.ts neutralTeamColor).
+    //
+    // Deliberately NOT moved: bj_CAMPAIGN_OFFSET_XN/XH/XU/XO. Reforged renumbered them 5–8 when it
+    // folded both games into one campaign list; the install's own 1.30.4 Blizzard.j declares them
+    // 0–3, and our campaign screen and every Frozen Throne chapter script index missions by that
+    // numbering (bj_MISSION_INDEX_XN00 = bj_CAMPAIGN_OFFSET_XN * 1000 + 0). Restating them here
+    // would also be pointless — blizzard.j loads after the prelude and its value wins.
+    constant playercolor PLAYER_COLOR_BLACK = ConvertPlayerColor(24)
+    constant real    bj_HANDICAP_NORMAL              = 90.00
+    constant real    bj_HANDICAPDAMAGE_EASY          = 50.00
+    constant real    bj_HANDICAPDAMAGE_NORMAL        = 90.00
+    constant real    bj_HANDICAPREVIVE_NOTHARD       = 50.00
+    constant integer bj_MAX_EXTENDED_INVENTORY       = 30
+    constant integer bj_MAX_EQUIPMENT_INVENTORY      = 9
+    constant integer bj_MAX_CHECKPOINTS              = 5
+    constant integer bj_CAMPAIGN_INDEX_RH            = 9
+    constant integer bj_CAMPAIGN_INDEX_RU            = 10
+    constant integer bj_CAMPAIGN_OFFSET_RH           = 0
+    constant integer bj_CAMPAIGN_OFFSET_RU           = 1
+    // bj_CAMPAIGN_OFFSET_T (0) * 1000 + n
+    constant integer bj_MISSION_INDEX_T02            = 2
+    constant integer bj_MISSION_INDEX_T03            = 3
+    constant integer bj_MISSION_INDEX_T04            = 4
+    // bj_CAMPAIGN_OFFSET_RH (0) * 1000 + n
+    constant integer bj_MISSION_INDEX_RH00           = 0
+    constant integer bj_MISSION_INDEX_RH01           = 1
+    constant integer bj_MISSION_INDEX_RH02           = 2
+    constant integer bj_MISSION_INDEX_RH03           = 3
+    constant integer bj_MISSION_INDEX_RH04           = 4
+    // bj_CAMPAIGN_OFFSET_RU (1) * 1000 + n
+    constant integer bj_MISSION_INDEX_RU00           = 1000
+    constant integer bj_MISSION_INDEX_RU01           = 1001
+    constant integer bj_MISSION_INDEX_RU02           = 1002
+    constant integer bj_MISSION_INDEX_RU03           = 1003
+    constant integer bj_CINEMATICINDEX_HFO           = 11
+    constant integer bj_CINEMATICINDEX_UFE           = 12
+    constant integer bj_KEYEVENTKEY_A                = 4
+    constant integer bj_CAMPPINGSTYLE_PRIMARY         = 0
+    constant integer bj_CAMPPINGSTYLE_PRIMARY_GREEN   = 1
+    constant integer bj_CAMPPINGSTYLE_PRIMARY_RED     = 2
+    constant integer bj_CAMPPINGSTYLE_BONUS           = 3
+    constant integer bj_CAMPPINGSTYLE_TURNIN          = 4
+    constant integer bj_CAMPPINGSTYLE_BOSS            = 5
+    constant integer bj_CAMPPINGSTYLE_CONTROL_ALLY    = 6
+    constant integer bj_CAMPPINGSTYLE_CONTROL_NEUTRAL = 7
+    constant integer bj_CAMPPINGSTYLE_CONTROL_ENEMY   = 8
 endglobals
 
 // --- natives added in 1.31 ----------------------------------------------
