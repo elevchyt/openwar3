@@ -532,8 +532,7 @@ export function registerLaterNatives(rt: Runtime): void {
   // pawnable, droppable — and the rest read their typed default and refuse a write (FALSE, "the
   // write did not take", which is what the game's own boolean means and what a careful map
   // checks). An ability's level-ARRAY fields have no array behind them in our ability rows and
-  // are refused the same way, and so is adding or removing an ability on one item: an item's
-  // ability list is its TYPE's here.
+  // are refused the same way.
   for (const [kind, zero] of [["Boolean", jBool(false)], ["Integer", jInt(0)], ["Real", jReal(0)], ["String", jStr("")]] as const) {
     def(rt, `BlzGetItem${kind}Field`, (c, a) => {
       const get = itemFieldById(c.rt.enumIndex(a[1] ?? JNULL))?.get;
@@ -552,8 +551,19 @@ export function registerLaterNatives(rt: Runtime): void {
     def(rt, `BlzGetAbility${kind}LevelArrayField`, () => zero);
     for (const verb of ["Set", "Add", "Remove"]) def(rt, `Blz${verb}Ability${kind}LevelArrayField`, () => jBool(false));
   }
-  def(rt, "BlzItemAddAbility", () => jBool(false));
-  def(rt, "BlzItemRemoveAbility", () => jBool(false));
+  // …but an item's ABILITY LIST is its own (SimWorld.editItemAbility): seeded from its type's
+  // `abilList`, edited per item, and read by every door an item's abilities reach the sim through
+  // — carried, pressed, picked up — so a carried item's new stat or aura applies at once. TRUE when
+  // the list changed; adding one it already carries or removing one it does not is FALSE (the
+  // answer Blizzard.j's BlzItemAddAbilityBJ keeps in `bj_lastInstObjFuncSuccessful`). Test of
+  // Balance v1.30's Demonic Blade is the map that needs it ('A0LJ', docs/test-of-balance-ai.md).
+  for (const [name, add] of [["BlzItemAddAbility", true], ["BlzItemRemoveAbility", false]] as const) {
+    def(rt, name, (c, a) => {
+      const it = c.rt.data<JassItem>(a[0] ?? JNULL);
+      if (!it || it.simId < 0) return jBool(false);
+      return jBool(c.rt.hooks?.editItemAbility?.(it.simId, intToRawcode(asInt(a[1] ?? JNULL)), add) ?? false);
+    });
+  }
 
   // Trigger introspection (3.0): whether a trigger's actions are mid-run, and stopping them.
   // A trigger thread here is not addressable by its trigger, so neither is answered.

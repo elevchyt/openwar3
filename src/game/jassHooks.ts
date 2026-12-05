@@ -262,6 +262,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     unitHasAbility: (id, abil) => sim.units.get(id)?.abilities.some((a) => a.id === abil) ?? false,
     unitAbilityAt: (id, index) => sim.units.get(id)?.abilities[index]?.id,
     itemAbilityIds: (item) => sim.itemAbilityIds(item),
+    editItemAbility: (item, abil, add) => sim.editItemAbility(item, abil, add),
     abilityField: (ref, metaId, level) => sim.abilityInstanceField(ref, metaId, level),
     setAbilityField: (ref, metaId, level, value) => sim.setAbilityInstanceField(ref, metaId, level, value),
     startUnitAbilityCooldown: (id, abil, seconds) => sim.startAbilityCooldown(id, abil, seconds),

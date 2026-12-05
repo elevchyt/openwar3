@@ -42,6 +42,13 @@ round**: `AIha` is the Scroll of Healing *and* the three Runes of Healing; `AIsa
 of Speed *and* the Rune of Speed; `AIdi` is the Wand of Negation *and* the Rune of Dispel Magic.
 Writing a switch per door is what left the scroll half of each pair silently doing nothing.
 
+All three doors ask ONE item which abilities it carries — `SimWorld.itemAbilitiesOf(held)`, never
+the type's `abilList` directly — because a script may edit one item's list
+(`BlzItemAddAbility` / `BlzItemRemoveAbility`, `editItemAbility`). The type's list is what every
+item is born with; the first edit gives that item a copy of its own, which travels with it and
+reaches a carrier at once (its stats are re-derived; the aura and passive passes read the list
+the next time they run).
+
 `applyItemAbility` returns three answers, and the distinction matters:
 
 * `"unhandled"` — no case and no `SPELL_HANDLERS` entry knows this code, so the caller tries the

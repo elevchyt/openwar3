@@ -1,6 +1,6 @@
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
-import { SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState } from "../sim/world";
+import { SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
 import { FELLS_TREES_UNLISTED, KNOWN_ABILITIES, carriesRally, NO_AOE_CURSOR, REVEAL_CODES, TREE_UPGRADE_ABILITY, aoeCursorRadius } from "../data/abilities";
 import type { Command } from "./commands";
 import { PATHING_CELL, footprintCells, type PathingGrid } from "../sim/pathing";
@@ -8548,7 +8548,7 @@ export class RtsController {
     return u.inventory.map((held) => {
       if (!held) return null;
       const def = this.items.get(held.itemId);
-      const total = def ? this.itemActiveCooldown(def) : 0;
+      const total = def ? this.itemActiveCooldown(held) : 0;
       const sweep = {
         cooldownLeft: held.cooldownLeft,
         cooldownFrac: total > 0 ? Math.max(0, Math.min(1, held.cooldownLeft / total)) : 0,
@@ -8594,11 +8594,12 @@ export class RtsController {
     });
   }
 
-  /** The active-use cooldown of an item (its usable ability's cool1), for the HUD sweep. */
-  private itemActiveCooldown(def: { abilities: string[] }): number {
+  /** The active-use cooldown of an item (its usable ability's cool1), for the HUD sweep — read
+   *  off THIS item's own ability list and rows (SimWorld.itemAbilitiesOf). */
+  private itemActiveCooldown(held: HeldItem): number {
     let cd = 0;
-    for (const aid of def.abilities) {
-      const ad = this.abilities.get(aid);
+    for (const aid of this.sim.itemAbilitiesOf(held)) {
+      const ad = this.sim.itemAbilityDefOf(held.id, aid);
       if (ad) cd = Math.max(cd, ad.levelData[0]?.cooldown ?? 0);
     }
     return cd;
@@ -8659,7 +8660,7 @@ export class RtsController {
     // The whole DEF is kept, not just its `target`, because a point aim has a second half:
     // the ability's own `Area1` says whether the click picks a SPOT or an AREA, and an item
     // that names an area is aimed like the spell it is (see aoeCursorRadius).
-    const aimed = def.abilities.map((aid) => this.abilities.get(aid)).find((a) => a?.target === "point" || a?.target === "unit");
+    const aimed = this.sim.itemAbilitiesOf(held).map((aid) => this.sim.itemAbilityDefOf(held.id, aid)).find((a) => a?.target === "point" || a?.target === "unit");
     const aim = aimed?.target;
     // DOUBLE-CLICK — a second press of an item that is already armed fires it on the user
     // rather than waiting for a target. Reached from the button and from the numpad hotkey

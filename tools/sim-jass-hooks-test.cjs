@@ -74,6 +74,8 @@ const EXPECTED = [
   // The ability INSTANCES — a unit's own entry or an item's ability, its fields read and written
   // (the 1.31 ability-field API; jass-ability-fields-test.cjs).
   "unitHasAbility", "unitAbilityAt", "itemAbilityIds", "abilityField", "setAbilityField",
+  // BlzItemAddAbility / BlzItemRemoveAbility — one item's own ability list (sim-ability-instance-test.cjs).
+  "editItemAbility",
   "startUnitAbilityCooldown", "unitAbilityRankData",
   // SetUnitExploded — the burst and no corpse (SimWorld.kill).
   "setUnitExploded",

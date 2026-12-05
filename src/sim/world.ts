@@ -4015,6 +4015,8 @@ function* techCensus(units: ReadonlyMap<number, SimUnit>): Generator<{ owner: nu
 type AuraSource = { id: string; code: string; level: number; def?: AbilityDef };
 /** The aura pass's scratch list of a source's abilities — module scratch, never saved. */
 const AURA_SOURCES: AuraSource[] = [];
+/** The ability list of an item whose type the tables do not have (SimWorld.itemAbilitiesOf). */
+const NO_ITEM_ABILITIES: readonly string[] = [];
 /** An aura level's effects, kept per level row (SimWorld.auraEffectsOf). */
 const AURA_EFFECTS = new WeakMap<AbilityLevel, { code: string; data: number[]; effects: AuraEffect[]; groups: string[] }>();
 /** Two number lists the same, field for field — NaN equal to NaN (an empty data cell is NaN). */
@@ -15162,9 +15164,7 @@ export class SimWorld {
     const speedStack = gameNum("MoveSpeedBonusesStack") !== 0;
     for (const held of u.inventory) {
       if (!held) continue;
-      const item = this.itemReg.get(held.itemId);
-      if (!item) continue;
-      for (const abilId of item.abilities) {
+      for (const abilId of this.itemAbilitiesOf(held)) {
         const def = this.itemAbilityDefOf(held.id, abilId);
         if (!def) continue;
         const d = def.levelData[0]?.data ?? [];
@@ -16326,11 +16326,64 @@ export class SimWorld {
     return this.itemAbilityDefs.get(itemEntity)?.get(abilId) ?? this.abilities?.get(abilId);
   }
 
-  /** The ability ids an item carries, in its row's order (`BlzGetItemAbilityByIndex`), for an
+  /** Per-ITEM ability LISTS a script has edited (`BlzItemAddAbility` / `BlzItemRemoveAbility`),
+   *  keyed by the item's entity id like `itemAbilityDefs` beside it. An item is born carrying its
+   *  TYPE's `abilList`, and so long as nothing edits it that list IS the item's — so nothing is
+   *  copied up front, and the first edit seeds this item's own copy from the type (the same
+   *  copy-on-write the rows above take). Test of Balance's Demonic Blade is this: of several
+   *  carried, the map leaves its `A0LJ` on ONE and takes it off the rest, so the bonus is one. */
+  private readonly itemAbilityLists = new Map<number, string[]>();
+
+  /** The ability ids THIS item carries, in order: its own list if a script has edited it, else
+   *  its type's `abilList`. Every reader of an item's abilities — carried, pressed, picked up —
+   *  asks through here, so an edit reaches all of them at once. */
+  itemAbilitiesOf(item: { id: number; itemId: string }): readonly string[] {
+    return this.itemAbilityLists.get(item.id) ?? this.itemReg?.get(item.itemId)?.abilities ?? NO_ITEM_ABILITIES;
+  }
+
+  /** The ability ids an item carries, in its order (`BlzGetItemAbilityByIndex`), for an
    *  item on the ground or in anybody's pack; [] for no such item. */
   itemAbilityIds(itemEntity: number): string[] {
-    const type = this.items.get(itemEntity)?.itemId ?? this.heldItem(itemEntity)?.itemId;
-    return type ? [...(this.itemReg?.get(type)?.abilities ?? [])] : [];
+    const item = this.items.get(itemEntity) ?? this.heldItem(itemEntity);
+    return item ? [...this.itemAbilitiesOf(item)] : [];
+  }
+
+  /**
+   * `BlzItemAddAbility` / `BlzItemRemoveAbility` (1.31): give THIS item an ability, or take one
+   * off it. True when the list changed — false for no such item, an ability id the tables do not
+   * have, adding one the item already carries, or removing one it does not (common.j declares
+   * both `returns boolean` and Blizzard.j's BJs keep the answer in `bj_lastInstObjFuncSuccessful`;
+   * "already there" is a no-op, which is how Test of Balance can ask for its Demonic Blade's
+   * `A0LJ` on a blade whose TYPE already lists it and still read the call as harmless).
+   *
+   * An edit to a CARRIED item reaches its carrier at once: the carrier's stats are re-derived, and
+   * the aura and passive passes read the item's list the next time they run. The map depends on
+   * exactly that — it strips `A0LJ` off the extra blades in the very pack that just picked one up,
+   * and nothing is dropped and re-taken to make it count. A removed ability takes its instance
+   * with it: a script's field writes to it go, and an ability added back is the type's row again
+   * (an instance is what the ADD made, as `UnitRemoveAbility` + `UnitAddAbility` is on a unit).
+   */
+  editItemAbility(itemEntity: number, abilId: string, add: boolean): boolean {
+    const ground = this.items.get(itemEntity);
+    let holder: SimUnit | undefined;
+    if (!ground) {
+      for (const u of this.units.values()) if (u.inventory.some((h) => h?.id === itemEntity)) { holder = u; break; }
+    }
+    const item = ground ?? holder?.inventory.find((h) => h?.id === itemEntity);
+    if (!item || !abilId || !this.abilities?.get(abilId)) return false;
+    const now = this.itemAbilitiesOf(item);
+    if (now.includes(abilId) === add) return false;
+    this.itemAbilityLists.set(itemEntity, add ? [...now, abilId] : now.filter((id) => id !== abilId));
+    if (!add) this.itemAbilityDefs.get(itemEntity)?.delete(abilId);
+    if (holder) this.recomputeStats(holder);
+    return true;
+  }
+
+  /** An item is gone for good (used up, absorbed into a stack, removed): its own ability rows and
+   *  its own ability list go with it, so a new item that is handed the same id is its type's. */
+  private forgetItemAbilities(itemEntity: number): void {
+    this.itemAbilityDefs.delete(itemEntity);
+    this.itemAbilityLists.delete(itemEntity);
   }
 
   /** A carried item by its entity id, wherever it is held. */
@@ -16428,9 +16481,7 @@ export class SimWorld {
     if (!u.inventory.length || !this.itemReg || !this.abilities) return null;
     for (const held of u.inventory) {
       if (!held) continue;
-      const item = this.itemReg.get(held.itemId);
-      if (!item) continue;
-      for (const abilId of item.abilities) {
+      for (const abilId of this.itemAbilitiesOf(held)) {
         const def = this.itemAbilityDefOf(held.id, abilId);
         const level = def?.levelData[0];
         if (def && def.code === code && level) return { def, level };
@@ -17445,9 +17496,10 @@ export class SimWorld {
     if (!u.inventory.length || !this.itemReg || !this.abilities) return out;
     for (const held of u.inventory) {
       if (!held) continue;
-      for (const abilId of this.itemReg.get(held.itemId)?.abilities ?? []) {
+      for (const abilId of this.itemAbilitiesOf(held)) {
         const def = this.itemAbilityDefOf(held.id, abilId);
-        if (def && AURA_BUFFS[def.code]) out.push({ id: abilId, code: def.code, level: 1 });
+        // `def`: the ITEM's own row, so a script's write to one carried aura is the one it broadcasts.
+        if (def && AURA_BUFFS[def.code]) out.push({ id: abilId, code: def.code, level: 1, def });
       }
     }
     return out;
@@ -28524,12 +28576,11 @@ export class SimWorld {
     if (this.itemReg) {
       for (let slot = 0; slot < attacker.inventory.length; slot++) {
         const held = attacker.inventory[slot];
-        const item = held ? this.itemReg.get(held.itemId) : undefined;
-        if (!item) continue;
+        if (!held || !this.itemReg.get(held.itemId)) continue;
         const codes: string[] = [];
         const parts: ResolvedOrb[] = [];
-        for (const abilId of item.abilities) {
-          const def = held ? this.itemAbilityDefOf(held.id, abilId) : undefined;
+        for (const abilId of this.itemAbilitiesOf(held)) {
+          const def = this.itemAbilityDefOf(held.id, abilId);
           if (!def || !isOrbCode(def.code)) continue;
           codes.push(def.code);
           parts.push(this.orbOf(def, 1));
@@ -28948,9 +28999,7 @@ export class SimWorld {
     const out: BuffFx[] = [];
     for (const held of u.inventory) {
       if (!held) continue;
-      const item = this.itemReg.get(held.itemId);
-      if (!item) continue;
-      for (const abilId of item.abilities) {
+      for (const abilId of this.itemAbilitiesOf(held)) {
         const def = this.itemAbilityDefOf(held.id, abilId);
         if (!def || !isOrbCode(def.code) || !def.targetArt) continue;
         out.push({ path: def.targetArt, attach: def.targetAttach });
@@ -30033,10 +30082,7 @@ export class SimWorld {
    *  his ultimate and keeps the item, and spends the item only while the ultimate is cooling.
    *  ONE Ankh per death — the first one in the pack; a second rides on to the next death. */
   private tryAnkh(u: SimUnit): boolean {
-    const slot = u.inventory.findIndex((h) => {
-      const item = h && this.itemReg?.get(h.itemId);
-      return !!item && item.abilities.some((a) => this.abilities?.get(a)?.code === "AIrc");
-    });
+    const slot = u.inventory.findIndex((h) => !!h && this.itemAbilitiesOf(h).some((a) => this.abilities?.get(a)?.code === "AIrc"));
     if (slot < 0) return false;
     const ankh = this.itemAbility(u, "AIrc");
     if (!ankh) return false;
@@ -30601,8 +30647,7 @@ export class SimWorld {
    */
   private tagRebirth(it: SimItem, x: number, y: number): void {
     if (this.rebirthTags.has(it.id)) return; // a tagged rune set down again keeps its monster
-    const def = this.itemReg?.get(it.itemId);
-    if (!def?.abilities.some((a) => this.abilities?.get(a)?.code === "AIrb")) return;
+    if (!this.itemAbilitiesOf(it).some((a) => this.abilities?.get(a)?.code === "AIrb")) return;
     let best: (typeof this.recentDeaths)[number] | undefined;
     for (const d of this.recentDeaths) {
       if (this.elapsed - d.at > REBIRTH_MATCH_WINDOW) continue;
@@ -30819,9 +30864,9 @@ export class SimWorld {
 
   /** The reach of the first UNIT-aimed ability an item grants (`Rng1` — a staff's 700), or 0
    *  for an item that aims at nothing. What `useItem` walks a unit into before pressing it. */
-  private itemAimReach(def: { abilities: string[] }): number {
-    for (const id of def.abilities) {
-      const ad = this.abilities?.get(id);
+  private itemAimReach(held: HeldItem): number {
+    for (const id of this.itemAbilitiesOf(held)) {
+      const ad = this.itemAbilityDefOf(held.id, id);
       if (ad?.target === "unit") return ad.levelData[0]?.castRange ?? 0;
     }
     return 0;
@@ -30832,9 +30877,9 @@ export class SimWorld {
    *  Land Mine and the eight "Tiny" buildings, 500 for a Wand of Negation, 900 for the Inferno
    *  Stone — and 99999 on the Flare Gun, the Crystal Ball and the Town Portal, which is how the
    *  table says "anywhere on the map". */
-  private itemPointReach(def: { abilities: string[] }, u: SimUnit, x: number, y: number): number {
-    for (const id of def.abilities) {
-      const ad = this.abilities?.get(id);
+  private itemPointReach(held: HeldItem, u: SimUnit, x: number, y: number): number {
+    for (const id of this.itemAbilitiesOf(held)) {
+      const ad = this.itemAbilityDefOf(held.id, id);
       if (ad?.target !== "point") continue;
       const reach = ad.levelData[0]?.castRange ?? 0;
       // …and a TREE is reached at its block, not at its trunk's centre (aimedBlockRadius), as by
@@ -30934,7 +30979,7 @@ export class SimWorld {
       const { slot, itemId, x, y } = u.pendingUse;
       const def = this.itemReg?.get(itemId);
       if (!def || u.inventory[slot]?.itemId !== itemId) { this.stop(u.id); return; }
-      if (Math.hypot(x - u.x, y - u.y) <= this.itemPointReach(def, u, x, y) + u.radius) {
+      if (Math.hypot(x - u.x, y - u.y) <= this.itemPointReach(u.inventory[slot]!, u, x, y) + u.radius) {
         u.pendingUse = null;
         this.stop(u.id);
         this.useItem(u.id, slot, 0, x, y, 0, true);
@@ -30949,7 +30994,7 @@ export class SimWorld {
       const t = this.units.get(targetId);
       const def = this.itemReg?.get(itemId);
       if (!t || t.hp <= 0 || !def || u.inventory[slot]?.itemId !== itemId) { this.stop(u.id); return; }
-      if (Math.hypot(t.x - u.x, t.y - u.y) <= this.itemAimReach(def) + u.radius + t.radius) {
+      if (Math.hypot(t.x - u.x, t.y - u.y) <= this.itemAimReach(u.inventory[slot]!) + u.radius + t.radius) {
         u.pendingUse = null;
         this.stop(u.id);
         this.useItem(u.id, slot, targetId, t.x, t.y, 0, true);
@@ -31051,7 +31096,7 @@ export class SimWorld {
     if (stacks.length && it.charges <= 0) {
       // ABSORBED: every charge found a stack, so the item itself is gone and no slot is spent.
       this.removeGroundItem(it.id);
-      this.itemAbilityDefs.delete(it.id);
+      this.forgetItemAbilities(it.id);
       this.noteItem(u, taken, "pickup", undefined, into);
       this.raiseStacks(stacks);
       this.stats.item(u.owner);
@@ -31094,7 +31139,7 @@ export class SimWorld {
     const { into, stacks } = to === from ? { into: null, stacks: [] } : this.stackOnto(to, held);
     const absorbed = stacks.length > 0 && held.charges <= 0;
     const dest = to.inventory.indexOf(null);
-    if (absorbed) this.itemAbilityDefs.delete(held.id);
+    if (absorbed) this.forgetItemAbilities(held.id);
     else if (dest < 0) { this.spawnGroundItem(held.itemId, to.x, to.y, held.charges, held.id); }
     else { to.inventory[dest] = { id: held.id, itemId: held.itemId, charges: held.charges, cooldownLeft: this.itemCooldownOn(to, held.itemId), lastX: held.lastX, lastY: held.lastY }; }
     from.inventory[slot] = null;
@@ -31219,7 +31264,7 @@ export class SimWorld {
     // does, and its trigger reads `GetSpellTargetItem` to send the hero to the fountain. An
     // item is where its carrier is, so there is no walk; an item it may not name is refused.
     if (itemTarget) {
-      const aims = def.abilities.some((abilId) => {
+      const aims = this.itemAbilitiesOf(held).some((abilId) => {
         const ad = this.itemAbilityDefOf(held.id, abilId);
         return !!ad && this.aimsAtItems(ad);
       });
@@ -31241,18 +31286,18 @@ export class SimWorld {
       // be refused on arrival.
       if (this.itemUseError(unitId, slot, targetId, true) !== null) return false;
       const t = this.units.get(targetId);
-      const reach = this.itemAimReach(def);
+      const reach = this.itemAimReach(held);
       if (t && reach > 0 && Math.hypot(t.x - u.x, t.y - u.y) > reach + u.radius + t.radius) return this.issueUseItemWalk(u, slot, t);
     } else if (!targetId) {
       // …and aimed at a SPOT it cannot reach: the same walk, to the point (issueUseItemWalkTo).
-      const reach = this.itemPointReach(def, u, x, y);
+      const reach = this.itemPointReach(held, u, x, y);
       if (reach > 0 && Math.hypot(x - u.x, y - u.y) > reach + u.radius) return this.issueUseItemWalkTo(u, slot, x, y);
     }
     // The channel this press will break, read BEFORE the item works: an item that starts a
     // channel of its own (the Town Portal's wait) must not be mistaken for the one it ended.
     const channel = this.holdsChannel(u.id) ? u.pendingCast : null;
     // The active behaviour is the first granted ability with a code we handle…
-    for (const abilId of def.abilities) {
+    for (const abilId of this.itemAbilitiesOf(held)) {
       const ad = this.itemAbilityDefOf(held.id, abilId);
       if (!ad) continue;
       if (itemTarget && !this.aimsAtItems(ad)) continue;
@@ -31263,7 +31308,7 @@ export class SimWorld {
     // then, and all they have to go on is the press: the charge goes, the cooldown starts, the
     // SPELL_* events are raised. `usable` already said the item may be pressed at all; a passive
     // row beside it is not what the press is.
-    for (const abilId of def.abilities) {
+    for (const abilId of this.itemAbilitiesOf(held)) {
       const ad = this.itemAbilityDefOf(held.id, abilId);
       if (!ad || ad.target === "passive") continue;
       if (itemTarget && !this.aimsAtItems(ad)) continue;
@@ -31849,7 +31894,7 @@ export class SimWorld {
     const def = this.itemReg.get(held.itemId);
     if (!def?.usable) return "Cantuseitem";
     // …and a press costs its ability's MANA, like any cast (pressItem).
-    for (const abilId of def.abilities) {
+    for (const abilId of this.itemAbilitiesOf(held)) {
       const cost = this.itemAbilityDefOf(held.id, abilId)?.levelData[0]?.cost ?? 0;
       if (cost > 0 && u.mana < cost) return "Nomana"; // "Not enough mana."
     }
@@ -31868,9 +31913,9 @@ export class SimWorld {
     // rather than being refused it (useItem → issueUseItemWalk) — so reach is not a refusal
     // for it. The AI asks without it: it presses only what it can use from where it stands.
     const walkable = walk && u.baseSpeed > 0;
-    const def = this.itemReg!.get(u.inventory[slot]!.itemId)!;
+    const abils = this.itemAbilitiesOf(u.inventory[slot]!);
     if (!this.abilities) return "Cantuseitem";
-    for (const abilId of def.abilities) {
+    for (const abilId of abils) {
       const ad = this.itemAbilityDefOf(u.inventory[slot]!.id, abilId);
       if (!ad) continue;
       // The corpse items — the Rod of Necromancy and the two Runes of Resurrection — refuse
@@ -31895,7 +31940,7 @@ export class SimWorld {
       // that says why ("Hero has full health.", "Already at full mana." — itemRestoreError).
       // (Only for an item that IS that one restore: a map's item with a second ability may
       // still have something to do, and useItem fires whichever of them can.)
-      const full = def.abilities.length === 1 ? this.itemRestoreError(u, ad) : null;
+      const full = abils.length === 1 ? this.itemRestoreError(u, ad) : null;
       if (full !== null) return full;
       // The UNIT-AIMED items. Each is refused by its own row's `targs1` and `Rng1` through the
       // one shared test a spell goes through (targetError) — which also asks the rules the flag
@@ -31950,7 +31995,7 @@ export class SimWorld {
     const held = u.inventory[slot];
     if (!held || def.charges <= 0) return;
     held.charges -= 1;
-    if (held.charges <= 0 && def.perishable) { u.inventory[slot] = null; this.itemAbilityDefs.delete(held.id); this.recomputeStats(u); }
+    if (held.charges <= 0 && def.perishable) { u.inventory[slot] = null; this.forgetItemAbilities(held.id); this.recomputeStats(u); }
   }
 
   /** The cooldown an item ARRIVING in `u`'s inventory starts on: whatever is left of its
@@ -32533,8 +32578,7 @@ export class SimWorld {
 
   /** The "Tiny" building ability (`code = AIbl`) a held item carries, or null. */
   private itemBuildAbility(held: HeldItem): AbilityDef | null {
-    const def = this.itemReg?.get(held.itemId);
-    for (const id of def?.abilities ?? []) {
+    for (const id of this.itemAbilitiesOf(held)) {
       const ad = this.itemAbilityDefOf(held.id, id);
       if (ad?.code === "AIbl") return ad;
     }
@@ -32746,7 +32790,8 @@ export class SimWorld {
    *  dispatched on its granted ability's base `code`. */
   private applyPowerup(u: SimUnit, def: ItemDef, itemEntity = 0): void {
     if (!this.abilities) return;
-    for (const abilId of def.abilities) {
+    // The rune's OWN list, if a script edited it while it lay there (itemAbilitiesOf).
+    for (const abilId of itemEntity ? this.itemAbilitiesOf({ id: itemEntity, itemId: def.id }) : def.abilities) {
       const ad = this.itemAbilityDefOf(itemEntity, abilId); // a picked-up rune's own row, if a script wrote it
       if (!ad) continue;
       // The one powerup whose payload is a fact about the RUNE rather than its row: which
@@ -32827,7 +32872,7 @@ export class SimWorld {
 
   /** RemoveItem — destroy an item wherever it is (ground or inventory). */
   removeItemById(id: number): boolean {
-    this.itemAbilityDefs.delete(id); // its own ability rows go with it
+    this.forgetItemAbilities(id); // its own ability rows and list go with it
     this.forgetItem(id);
     if (this.items.has(id)) { this.removeGroundItem(id); return true; }
     for (const u of this.units.values()) {

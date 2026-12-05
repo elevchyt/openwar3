@@ -995,8 +995,10 @@ export interface EngineHooks {
   unitHasAbility?(unitId: number, abilityId: string): boolean;
   /** The id of the unit's `index`-th ability (0-based), or undefined past the end. */
   unitAbilityAt?(unitId: number, index: number): string | undefined;
-  /** The ability ids an item ENTITY carries, in its row's order. */
+  /** The ability ids an item ENTITY carries, in order — its OWN list (BlzItemAddAbility edits it). */
   itemAbilityIds?(itemEntity: number): string[];
+  /** BlzItemAddAbility / BlzItemRemoveAbility — one item's own ability list; true when it changed. */
+  editItemAbility?(itemEntity: number, abilityId: string, add: boolean): boolean;
   /** One field of an ability instance, by its AbilityMetaData id ('Iatt'); `level` is 1-based. */
   abilityField?(ref: AbilityInstanceRef, metaId: string, level: number): number | string | boolean | undefined;
   /** …and its write, into the instance's OWN copy of the row. False when nothing was written. */

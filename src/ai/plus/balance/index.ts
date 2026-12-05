@@ -537,7 +537,7 @@ export class BalanceAi {
   /** What a heal or mana item restores per press: its ability's `DataA` at this ITEM's own level
    *  (the map sets it per item instance), else the base row's × the stack. */
   private gives(itemEntity: number, def: ItemDef, charges: number): number {
-    for (const id of def.abilities) {
+    for (const id of this.host.world.itemAbilitiesOf({ id: itemEntity, itemId: def.id })) {
       const ad = this.host.world.itemAbilityDefOf(itemEntity, id) ?? this.host.abilities.get(id);
       const a = ad?.levelData[0]?.data[0];
       if (a && Number.isFinite(a) && a > 0) return Math.max(a, def.stackMax > 1 ? a * Math.max(1, charges) : a);

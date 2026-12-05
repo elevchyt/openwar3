@@ -8653,12 +8653,13 @@ export class MapViewerScene {
   }
   /** Does `u` broadcast the aura whose base code is `code` itself — learned (a hero's, a
    *  Kodo's) or CARRIED (the fourteen aura items, SimWorld.auraSources)? Asked only of a unit
-   *  already wearing that aura's buff, so the scan is a handful of slots. */
+   *  already wearing that aura's buff, so the scan is a handful of slots. An item's list is its OWN
+   *  (SimWorld.itemAbilitiesOf — a script may add or take an aura off one carried item). */
   private broadcastsAura(u: SimUnit, code: string): boolean {
     for (const ab of u.abilities) if (ab.level >= 1 && ab.code === code) return true;
     for (const held of u.inventory) {
       if (!held) continue;
-      for (const id of this.items.get(held.itemId)?.abilities ?? []) if (this.abilities.get(id)?.code === code) return true;
+      for (const id of this.rts?.simWorld.itemAbilitiesOf(held) ?? this.items.get(held.itemId)?.abilities ?? []) if (this.abilities.get(id)?.code === code) return true;
     }
     return false;
   }

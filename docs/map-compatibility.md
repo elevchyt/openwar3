@@ -874,7 +874,12 @@ was the reason no wave had ever spawned. In the order the work landed:
   reader goes through `abilityDefOf` / `itemAbilityDefOf`. A field constant carries its
   `AbilityMetaData.slk` id, so a script's write and an object-editor edit share one routing
   (`writeAbilityField` → `applyAbilityMods`). Levels count the map's way (`blzIndexBase`).
-  `tools/jass-ability-fields-test.cjs`, `tools/sim-ability-instance-test.cjs`.
+  An item's ability LIST is its own too (`BlzItemAddAbility` / `BlzItemRemoveAbility`,
+  `SimWorld.editItemAbility`): seeded from the type's `abilList` on the first edit, read by every
+  door through `itemAbilitiesOf`, and felt by a carrier at once — Test of Balance v1.30 keeps ONE
+  Demonic Blade's `A0LJ` that way. TRUE when the list changed; FALSE for one it already has.
+  `tools/jass-ability-fields-test.cjs`, `tools/sim-ability-instance-test.cjs`,
+  `tools/sim-item-ability-list-test.cjs`.
 * **Per-unit unit fields** (`BlzSetUnit{Integer,Real,Boolean}Field`, the weapon fields). ONE unit
   (`SimUnit.fieldOverrides`, `scriptWeaponsOn`, `nameOverride`), with the integer encodings the
   maps compare as literals in `data/unitFieldCodes.ts`, each cited where it is written down.

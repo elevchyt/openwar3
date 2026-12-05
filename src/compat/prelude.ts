@@ -337,7 +337,7 @@ function fieldActionsJass(): string {
       fn(`Blz${verb}Ability${T}LevelArrayFieldBJ`, `ability whichAbility, ability${t}levelarrayfield whichField, integer level, ${t} value`, `Blz${verb}Ability${T}LevelArrayField(whichAbility, whichField, level, value)`);
     }
   }
-  // An item's own ability list (Test of Balance's rewards add and take abilities this way).
+  // An item's own ability list (Test of Balance v1.30 keeps its Demonic Blade's bonus on ONE blade this way).
   for (const verb of ["Add", "Remove"]) fn(`BlzItem${verb}AbilityBJ`, "item whichItem, integer abilCode", `BlzItem${verb}Ability(whichItem, abilCode)`);
   return out.join("\n");
 }

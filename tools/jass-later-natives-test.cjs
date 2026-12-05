@@ -80,6 +80,8 @@ const hooks = {
   createItem: (typeId) => (log('item', typeId), 9),
   itemInfo: (id) => ({ id, typeId: 'rat6', charges: itemCharges.get(id) ?? 0, x: 0, y: 0 }),
   setItemCharges: (id, n) => void itemCharges.set(id, n),
+  // BlzItemAddAbility reaches the item's OWN list (SimWorld.editItemAbility), by sim id and rawcode.
+  editItemAbility: (id, abil, add) => add && id === 9 && abil === 'AIat',
   unitInventorySize: () => 6,
   addSpecialEffect: () => 7,
   enumUnits: () => [{ id: 1, typeId: 'hfoo', owner: 0, x: 0, y: 0, facing: 0 }],
@@ -480,7 +482,7 @@ check('an item field the classic API has a native for goes through it; the rest 
 
 console.log('\nthe 3.0 Blizzard.j functions (src/compat/preludeBj.ts)');
 check('UnitIsAliveBJ / UnitIsDeadBJ, and a null unit is dead', run('BjUnits').s, 'yny');
-check('the group flag, the object-function result, the handicaps in percent', run('BjFlags').s, 'ynnn,75.000,50.000');
+check('the group flag, the object-function result (an item ability added; an array field refused), the handicaps in percent', run('BjFlags').s, 'ynyn,75.000,50.000');
 check('hero glow per unit and for all units', run('BjGlow').s, 'ny');
 check('campaign pings: colour and icon per style (PRIMARY is red on a unit, green at a point)', run('BjPings').s,
   '255/0/0 MinimapQuestObjectivePrimary|0/255/0 MinimapQuestObjectivePrimary|255/255/0 MinimapQuestObjectiveBonus|255/255/255 MinimapQuestControlPoint|255/0/0 MinimapQuestBoss|yy');
