@@ -20434,16 +20434,18 @@ export class SimWorld {
    *
    *  `eyeCandy` is common.j's `showEyeCandy` (see `levelUp`): false for a SCRIPT that is
    *  setting a hero's progress up rather than awarding it. Everything the game itself pays —
-   *  a kill, a tome, a Fountain — takes the default and flashes. */
-  gainXp(hero: SimUnit, amount: number, isCreep = false, eyeCandy = true): void {
+   *  a kill, a tome, a Fountain — takes the default and flashes. `byScript` is `AddHeroXP`:
+   *  a jump of several levels raises ONE hero-level event (see setHeroLevel). */
+  gainXp(hero: SimUnit, amount: number, isCreep = false, eyeCandy = true, byScript = false): void {
     // An image never banks experience of its own — it is shown its hero's (mirrorXpToIllusions).
     // `SuspendHeroXP` is read HERE and nowhere else: it stops the crediting, not the levelling,
     // so `SetHeroLevel` on a suspended hero still works and the bar keeps what it had.
     if (!hero.isHero || hero.isIllusion || hero.xpSuspended || hero.level >= MAX_HERO_LEVEL() || amount <= 0) return;
     const before = hero.xp;
+    const fromLevel = hero.level;
     hero.xp += amount;
     while (hero.level < MAX_HERO_LEVEL() && hero.xp >= xpToReachLevel(hero.level + 1)) {
-      this.levelUp(hero, eyeCandy);
+      this.levelUp(hero, eyeCandy, !byScript);
       // WC3: once a hero reaches a level where creeps grant no XP (HeroFactorXP=0 at
       // level 5+), any surplus that a creep kill pushed past the threshold is dropped
       // — the overshoot came from a creep and must not count (issue #30). The bar sits
@@ -20453,6 +20455,7 @@ export class SimWorld {
         break;
       }
     }
+    if (byScript && hero.level > fromLevel) this.noteHeroLevel(hero);
     // Experience Gained, and Hero Score with it (sim/matchStats.ts) — what the bar actually
     // moved, so a creep's dropped overshoot is not counted.
     this.stats.xp(hero.owner, hero.xp - before);
@@ -20484,8 +20487,11 @@ export class SimWorld {
    * It is the NOVA that the flag withholds and nothing else: the level, the skill point, the
    * recomputed sheet and the HERO_LEVEL event all still happen, which is why the flag is read
    * here rather than at the call site.
+   *
+   * `event` false leaves the HERO_LEVEL event to the caller: a SCRIPT's jump of several levels
+   * raises one, for the level it lands on (setHeroLevel).
    */
-  private levelUp(hero: SimUnit, eyeCandy = true): void {
+  private levelUp(hero: SimUnit, eyeCandy = true, event = true): void {
     hero.level++;
     hero.skillPoints++;
     // Levelling does NOT refill (issue #69). The new strength/intellect raise the ceiling and
@@ -20495,13 +20501,18 @@ export class SimWorld {
     if (eyeCandy) this.noteLevelUp(hero); // renderer: level-up nova
     // EVENT_(PLAYER_)HERO_LEVEL for the trigger engine (7.17) — a separate queue from
     // the renderer's, since each side drains its own.
-    if (this.captureHeroEvents) this.heroEvents.push({ hero: eventInfo(hero), phase: "level", level: hero.level, abilityId: "" });
+    if (event) this.noteHeroLevel(hero);
     // A hero's images level with him, nova and all. They are copies of him as he is NOW, so
     // a Blademaster who dinged while his images stood beside him would otherwise be the only
     // one of the four to grow and flash — pointing straight at the real one.
     for (const im of this.units.values()) {
       if (im.isIllusion && im.illusionOf === hero.id && im.hp > 0) this.levelUpIllusion(im, hero, eyeCandy);
     }
+  }
+
+  /** EVENT_(PLAYER_)HERO_LEVEL for the trigger engine, at the level the hero stands at now. */
+  private noteHeroLevel(hero: SimUnit): void {
+    if (this.captureHeroEvents) this.heroEvents.push({ hero: eventInfo(hero), phase: "level", level: hero.level, abilityId: "" });
   }
 
   /** Make a freshly-spawned copy into an illusion of `ofId`. Called by the renderer once the
@@ -20718,31 +20729,56 @@ export class SimWorld {
 
   /** SetHeroLevel — jump a hero to `level`. WC3 only ever levels a hero UP with this
    *  (a lower level is ignored), granting the skill points and stat growth of each
-   *  level crossed — so it runs the real levelUp path (nova, HP/mana refill, and the
-   *  HERO_LEVEL event) once per level, and parks the XP bar at the new level's floor. */
+   *  level crossed — so it runs the real levelUp path (nova, HP/mana refill) once per level,
+   *  and parks the XP bar at the new level's floor.
+   *
+   *  The HERO_LEVEL event fires ONCE for the whole jump, with the hero at the level it lands
+   *  on — and so does a jump by `SetHeroXP` or `AddHeroXP` (Hive "Game & Editor — Facts
+   *  Megathread" fact 26, measured on Reforged 3.0.x; the developer's call to follow Reforged
+   *  over the per-level events war3.exe 1.27 was measured raising, #419). A handler gated on
+   *  "has reached level 10" still fires once; one that counts levels now counts the jump as
+   *  one. */
   setHeroLevel(unitId: number, level: number, eyeCandy = true): void {
     const h = this.units.get(unitId);
     if (!h?.isHero) return;
     const target = Math.min(MAX_HERO_LEVEL(), Math.trunc(level));
-    while (h.level < target) this.levelUp(h, eyeCandy);
+    const from = h.level;
+    while (h.level < target) this.levelUp(h, eyeCandy, false);
+    if (h.level > from) this.noteHeroLevel(h);
     h.xp = Math.max(h.xp, xpToReachLevel(h.level));
     this.mirrorXpToIllusions(h); // the bar his images show is his (see gainXp)
   }
 
-  /** AddHeroXP — grant experience (levels follow through gainXp). Not a creep kill,
-   *  so no HeroFactorXP discount applies. `eyeCandy` is the native's own third argument. */
+  /** AddHeroXP — grant experience (levels follow through gainXp, one event for the jump —
+   *  see setHeroLevel). Not a creep kill, so no HeroFactorXP discount applies, and the
+   *  player's XP handicap (SetPlayerHandicapXP) is not applied either: that rate is paid on
+   *  KILLS only (awardKillXp), and a script's grant is what it says (fact 26).
+   *
+   *  A NEGATIVE amount takes experience away but never a level (fact 26): the bar drops, no
+   *  lower than nothing, and the hero keeps the level, its points and its sheet. It used to be
+   *  ignored. `eyeCandy` is the native's own third argument. */
   addHeroXp(unitId: number, amount: number, eyeCandy = true): void {
     const h = this.units.get(unitId);
-    if (h) this.gainXp(h, amount, false, eyeCandy);
+    if (!h) return;
+    if (amount < 0) {
+      if (!h.isHero || h.isIllusion || h.xpSuspended) return;
+      h.xp = Math.max(0, h.xp + Math.trunc(amount));
+      this.mirrorXpToIllusions(h);
+      return;
+    }
+    this.gainXp(h, amount, false, eyeCandy, true);
   }
 
-  /** SetHeroXP — set the XP bar directly, levelling the hero to match it. `eyeCandy` is the
-   *  native's own third argument (see `levelUp`). */
+  /** SetHeroXP — set the XP bar directly, levelling the hero to match it, with one
+   *  HERO_LEVEL event for the jump (see setHeroLevel). A value under the bar lowers it and
+   *  never the level. `eyeCandy` is the native's own third argument (see `levelUp`). */
   setHeroXp(unitId: number, xp: number, eyeCandy = true): void {
     const h = this.units.get(unitId);
     if (!h?.isHero) return;
     h.xp = Math.max(0, Math.trunc(xp));
-    while (h.level < MAX_HERO_LEVEL() && h.xp >= xpToReachLevel(h.level + 1)) this.levelUp(h, eyeCandy);
+    const from = h.level;
+    while (h.level < MAX_HERO_LEVEL() && h.xp >= xpToReachLevel(h.level + 1)) this.levelUp(h, eyeCandy, false);
+    if (h.level > from) this.noteHeroLevel(h);
     this.mirrorXpToIllusions(h); // the bar his images show is his (see gainXp)
   }
 

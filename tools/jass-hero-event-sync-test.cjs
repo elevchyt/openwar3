@@ -48,10 +48,12 @@ let queue = [];
 const levels = new Map();
 const hooks = {
   selectHeroSkill: (id, abilityId) => void queue.push({ hero: snap(id), phase: 'skill', level: 1, abilityId }),
-  // …and a jump of several levels queues one event per level gained, as SimWorld.setHeroLevel does.
+  // …and a jump of several levels queues ONE event, at the level it lands on, as
+  // SimWorld.setHeroLevel does (#419 — Hive "Facts Megathread" fact 26, Reforged 3.0.x).
   setHeroLevel: (id, level) => {
-    for (let lv = (levels.get(id) ?? 1) + 1; lv <= level; lv++) queue.push({ hero: snap(id), phase: 'level', level: lv, abilityId: '' });
+    if (level <= (levels.get(id) ?? 1)) return;
     levels.set(id, level);
+    queue.push({ hero: snap(id), phase: 'level', level, abilityId: '' });
   },
   getUnitLevel: (id) => levels.get(id) ?? 1,
   drainHeroEvents: () => { const out = queue; queue = []; return out; },
@@ -103,10 +105,10 @@ check('…and nothing is left for the frame to raise after it is enabled again',
 
 console.log('\nthe event precedes the native\'s return');
 interp.callFunction('LevelThenLook', [hero]);
-check('EVENT_PLAYER_HERO_LEVEL had fired by the line after SetHeroLevel — once per level gained', g('levelSeenInside'), 4);
-// …and each one while the hero STOOD at that level: a handler gated on "has reached level N"
-// (a scenario's level-10 announcement) fires once, not once per level of a jump.
-check('…each seeing the level it announces', rt.globals.get('levelsSeen')?.s, '2345');
+check('EVENT_PLAYER_HERO_LEVEL had fired by the line after SetHeroLevel — ONCE for the jump', g('levelSeenInside'), 1);
+// …with the hero already at the level it landed on: a handler gated on "has reached level N"
+// (a scenario's level-10 announcement) fires once.
+check('…seeing the level it landed on', rt.globals.get('levelsSeen')?.s, '5');
 
 console.log(failures ? `\n${failures} FAILED` : '\nall hero-event checks passed');
 process.exit(failures ? 1 : 0);

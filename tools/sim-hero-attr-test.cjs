@@ -166,5 +166,42 @@ function check(what, got, want) {
   check("…and the same creep killed by the hero pays", h.xp > 0, true);
 }
 
+// --- 8. a script's jump of several levels is ONE hero-level event (#419) --------------------
+// Hive "Game & Editor — Facts Megathread" fact 26, measured on Reforged 3.0.x: SetHeroLevel,
+// SetHeroXP and AddHeroXP raise one EVENT_PLAYER_HERO_LEVEL for the whole jump; a negative
+// AddHeroXP lowers the bar but never the level; the XP handicap does not touch either.
+{
+  world.captureHeroEvents = true;
+  world.drainHeroEvents();
+  const levels = () => world.drainHeroEvents().filter((e) => e.phase === "level").map((e) => `${e.level}`).join(",");
+  const a = hero();
+  world.setHeroLevel(a.id, 5, false);
+  check("SetHeroLevel 1 → 5 raises one event, at 5", levels(), "5");
+  const b = hero();
+  world.setHeroXp(b.id, 100000, false);
+  check("SetHeroXP across several levels raises one event, at the level it lands on", levels(), `${b.level}`);
+  const c = hero();
+  world.addHeroXp(c.id, 100000, false);
+  check("…and so does AddHeroXP", levels(), `${c.level}`);
+  check("…which did cross several", c.level > 2, true);
+  const d = hero();
+  world.setHeroLevel(d.id, 3, false);
+  levels();
+  const xp = d.xp;
+  world.addHeroXp(d.id, -50, false);
+  check("a negative AddHeroXP lowers the bar…", d.xp, xp - 50);
+  check("…but never the level", d.level, 3);
+  world.addHeroXp(d.id, -1000000, false);
+  check("…and no lower than nothing", `${d.xp} ${d.level}`, "0 3");
+  check("…raising no event", levels(), "");
+  const e = hero();
+  world.setXpHandicap(e.owner, 0.5);
+  world.addHeroXp(e.id, 100, false);
+  check("the XP handicap does not scale AddHeroXP", e.xp, 100);
+  world.setXpHandicap(e.owner, 1);
+  // A kill still pays one event per level: the fact is about the three natives.
+  world.captureHeroEvents = false;
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall hero-attribute checks passed");
 process.exit(failed ? 1 : 0);

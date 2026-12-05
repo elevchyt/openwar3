@@ -85,22 +85,15 @@ export function registerAbilityNatives(rt: Runtime): void {
   // Human01 opens with `SetHeroLevel( gg_unit_Huth_0024, 10, false )` — Uther arriving at
   // Strahnbrad already a level-10 paladin — and ignoring it flashed the nova over him in the
   // middle of the cinematic.
-  // A hero raised several levels at once gains them ONE AT A TIME, each raising its own
-  // EVENT_PLAYER_HERO_LEVEL while the hero stands at that level — a handler that reads
-  // GetHeroLevel sees 2, 3, … 10 and not ten times 10. a scenario's "the last hero has reached the
-  // tenth level" announcement (and the doubling of the enemy count behind it) is gated on
-  // exactly that read, and fired once per level gained by its "10level" cheat otherwise.
+  // A hero raised several levels at once raises ONE EVENT_PLAYER_HERO_LEVEL, inside the call,
+  // with the hero already at the level it lands on — and so do SetHeroXP and AddHeroXP (Hive
+  // "Game & Editor — Facts Megathread" fact 26, measured on Reforged 3.0.x; SimWorld.setHeroLevel).
+  // It used to raise one per level (2, 3, … 10), which is what war3.exe 1.27 was measured doing;
+  // the developer chose Reforged's answer (#419). A handler gated on "has reached the tenth level"
+  // — a scenario's announcement behind its "10level" cheat — still fires once.
   def(rt, "SetHeroLevel", (c, a) => {
     const id = simOf(c, a[0]);
-    const want = asInt(a[1]);
-    if (id !== undefined) {
-      const from = c.rt.hooks?.getUnitLevel?.(id) ?? 0;
-      for (let lv = from + 1; lv < want; lv++) {
-        c.rt.hooks?.setHeroLevel?.(id, lv, truthy(a[2]));
-        c.flushHeroEvents?.();
-      }
-      c.rt.hooks?.setHeroLevel?.(id, want, truthy(a[2]));
-    }
+    if (id !== undefined) c.rt.hooks?.setHeroLevel?.(id, asInt(a[1]), truthy(a[2]));
     c.flushHeroEvents?.();
     return JNULL;
   });
