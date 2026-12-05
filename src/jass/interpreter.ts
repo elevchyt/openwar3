@@ -2272,20 +2272,26 @@ export class Interpreter {
    *  as the caster begins, EFFECT when the spell goes off (the phase nearly every GUI
    *  trigger listens for), FINISH + ENDCAST when it's over, and ENDCAST alone when a
    *  cast is interrupted. Responses: GetSpellAbilityId/GetSpellAbilityUnit/
-   *  GetSpellTargetUnit/GetSpellTargetX/Y (+ GetTriggerUnit = the caster). */
+   *  GetSpellTargetUnit/GetSpellTargetX/Y (+ GetTriggerUnit = the caster).
+   *
+   *  The TARGET is answered only while the spell is being cast — CHANNEL, CAST and EFFECT. In
+   *  FINISH and ENDCAST every target getter (unit, item, destructable, point, location) reads
+   *  null and (0, 0): Hive "Game & Editor — Facts Megathread" fact 31, measured on Reforged
+   *  3.0.x. The ability and the caster are still there. */
   pumpSpellEvents(events: ReadonlyArray<SpellEvent>): void {
     for (const e of events) {
       const caster = this.rt.unitForSim(e.caster);
-      const target = e.target ? this.rt.unitForSim(e.target) : JNULL;
+      const aimed = e.phase !== "finish" && e.phase !== "endcast";
+      const target = aimed && e.target ? this.rt.unitForSim(e.target) : JNULL;
       const responses = new Map<string, JassValue>([
         ["TriggerUnit", caster],
         ["SpellAbilityUnit", caster],
         ["SpellAbilityId", jInt(rawcodeToInt(e.abilityId))],
         ["SpellTargetUnit", target],
-        ["SpellTargetItem", e.item ? this.rt.itemForSim(e.item) : JNULL],
-        ["SpellTargetTree", e.tree ? jInt(e.tree) : JNULL],
-        ["SpellTargetX", jReal(e.x)],
-        ["SpellTargetY", jReal(e.y)],
+        ["SpellTargetItem", aimed && e.item ? this.rt.itemForSim(e.item) : JNULL],
+        ["SpellTargetTree", aimed && e.tree ? jInt(e.tree) : JNULL],
+        ["SpellTargetX", jReal(aimed ? e.x : 0)],
+        ["SpellTargetY", jReal(aimed ? e.y : 0)],
       ]);
       const phase = SPELL_PHASES.indexOf(e.phase);
       if (phase < 0) continue;

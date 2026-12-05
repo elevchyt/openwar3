@@ -1229,6 +1229,9 @@ globals
     integer udg_effect     = 0
     integer udg_channel    = 0
     integer udg_endcast    = 0
+    boolean udg_endTarget  = true
+    real    udg_endX       = -1.0
+    integer udg_endId      = 0
     integer udg_spellId    = 0
     integer udg_targetId   = 0
     integer udg_built      = 0
@@ -1251,6 +1254,10 @@ function OnChannel takes nothing returns nothing
 endfunction
 function OnEndcast takes nothing returns nothing
     set udg_endcast = udg_endcast + 1
+    // Fact 31 (Hive "Facts Megathread", Reforged 3.0.x): the target is gone by ENDCAST.
+    set udg_endTarget = GetSpellTargetUnit() != null
+    set udg_endX      = GetSpellTargetX() + GetSpellTargetY() + GetLocationX( GetSpellTargetLoc() )
+    set udg_endId     = GetSpellAbilityId()
 endfunction
 function OnBuilt takes nothing returns nothing
     set udg_built     = udg_built + 1
@@ -1322,6 +1329,9 @@ endfunction`;
   if (g('udg_spellId')?.n === 0x41486862 && g('udg_targetId')?.n === 0x6f677275) {
     ok(`GetSpellAbilityId → 'AHhb'; GetSpellTargetUnit → the grunt it was cast at`);
   } else fail(`spell responses: id ${g('udg_spellId')?.n?.toString(16)} target ${g('udg_targetId')?.n?.toString(16)}`);
+  if (g('udg_endTarget')?.b === false && g('udg_endX')?.n === 0 && g('udg_endId')?.n === 0x41486862) {
+    ok(`…in ENDCAST the target is null and the point (0, 0) — the ability id is still there (fact 31)`);
+  } else fail(`endcast responses: target ${g('udg_endTarget')?.b} point ${g('udg_endX')?.n} id ${g('udg_endId')?.n?.toString(16)}`);
 
   interp.pumpConstructEvents([{ structure: { id: 4, typeId: 'hbar', owner: 0, x: 0, y: 0, facing: 0 }, phase: 'finish' }]);
   if (g('udg_built')?.n === 1 && g('udg_builtType')?.n === 0x68626172) ok(`CONSTRUCT_FINISH fired once; GetConstructedStructure → the barracks ('hbar')`);
