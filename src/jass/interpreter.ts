@@ -1940,12 +1940,40 @@ export class Interpreter {
     // are GONE. A rect registration whose rects are as they were, and which was pumped last
     // time too, then re-tests only those (issue #387): a unit standing still is in exactly the
     // regions it was in. On a custom map that was every registration × every unit × 60 Hz.
+    //
+    // A HIDDEN unit (UnitSnapshot.hidden: `ShowUnit(u, false)`, a passenger in a transport, a
+    // worker in a mine) crosses nothing: hiding it, carrying it across the map and showing it
+    // again fire no enter and no leave (Hive "Game & Editor — Facts Megathread" fact 22,
+    // measured on Reforged 3.0.x, whose MiscGame also says ShowHideUnitsInTransport=1 — a
+    // passenger IS hidden). So its membership is FROZEN while it is hidden, and when it is shown
+    // it is re-measured where it stands without firing (`woke`). A unit that DIES leaves the
+    // snapshot (its corpse is not a unit) and is dropped from every membership silently below.
     const moved = this.regionMoved;
     moved.length = 0;
     const pos = this.regionPos;
+    const wasHidden = this.regionHidden;
+    const hiddenNow = new Set<number>();
+    let woke: Set<number> | null = null;
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       const p = pos.get(u.id);
+      if (u.hidden) {
+        hiddenNow.add(u.id);
+        if (p) p[2] = gen;
+        else pos.set(u.id, [u.x, u.y, gen]);
+        continue;
+      }
+      // Shown again: MOVED whether or not it moved, so the incremental pass re-measures it.
+      if (wasHidden.has(u.id)) {
+        (woke ??= new Set()).add(u.id);
+        if (p) {
+          p[0] = u.x;
+          p[1] = u.y;
+          p[2] = gen;
+        } else pos.set(u.id, [u.x, u.y, gen]);
+        moved.push(i);
+        continue;
+      }
       if (!p) {
         pos.set(u.id, [u.x, u.y, gen]);
         moved.push(i);
@@ -1958,6 +1986,7 @@ export class Interpreter {
         p[2] = gen;
       }
     }
+    this.regionHidden = hiddenNow;
     const gone = this.regionGone;
     gone.length = 0;
     if (pos.size > units.length) {
@@ -1973,11 +2002,11 @@ export class Interpreter {
       // A circle's centre walks, so a circle is always measured whole.
       if (inRange) {
         byId ??= new Map(units.map((u) => [u.id, u]));
-        const cur = this.inRangeMembers(reg, units, byId);
+        const cur = this.inRangeMembers(reg, units, byId, prev);
         this.regionSeen.delete(reg);
         if (!cur) continue; // no region to be inside (the centre unit is gone)
         this.regionMembers.set(reg, cur);
-        if (prev) this.fireRegionDiff(reg, units, prev, cur, entering);
+        if (prev) this.fireRegionDiff(reg, units, prev, cur, entering, woke);
         continue;
       }
       const shape = this.regionShape(reg);
@@ -1990,9 +2019,9 @@ export class Interpreter {
       this.regionSeen.set(reg, { gen, sig: shape.sig });
       if (!same) {
         const cur = new Set<number>();
-        for (const u of units) if (inShape(shape, u.x, u.y)) cur.add(u.id);
+        for (const u of units) if (u.hidden && prev ? prev.has(u.id) : inShape(shape, u.x, u.y)) cur.add(u.id);
         this.regionMembers.set(reg, cur);
-        if (prev) this.fireRegionDiff(reg, units, prev, cur, entering);
+        if (prev) this.fireRegionDiff(reg, units, prev, cur, entering, woke);
         continue; // …and with no `prev` this was the baseline: seeded without firing
       }
       // Incremental: the crossings are among the moved, in the snapshot's order — the order the
@@ -2014,17 +2043,20 @@ export class Interpreter {
       if (!trig || !trig.enabled) continue;
       for (const i of crossed) {
         const u = units[i];
+        if (woke?.has(u.id)) continue; // shown again: re-measured, not a crossing
         if (members.has(u.id) === entering) this.fireRegionCrossing(reg, trig, u, entering ? "EnteringUnit" : "LeavingUnit");
       }
     }
   }
 
   /** Fire the crossings between two whole memberships of one registration: entering in the
-   *  snapshot's order, and so is leaving — a unit no longer in the world left nothing. */
-  private fireRegionDiff(reg: TriggerReg, units: ReadonlyArray<UnitSnapshot>, prev: Set<number>, cur: Set<number>, entering: boolean): void {
+   *  snapshot's order, and so is leaving — a unit no longer in the world left nothing, and one
+   *  just shown again (`woke`) crossed nothing either. */
+  private fireRegionDiff(reg: TriggerReg, units: ReadonlyArray<UnitSnapshot>, prev: Set<number>, cur: Set<number>, entering: boolean, woke: ReadonlySet<number> | null): void {
     const trig = this.rt.handles.get(reg.trigId) as TriggerObj | undefined;
     if (!trig || !trig.enabled) return;
     for (const u of units) {
+      if (woke?.has(u.id)) continue;
       if (entering ? cur.has(u.id) && !prev.has(u.id) : prev.has(u.id) && !cur.has(u.id)) {
         this.fireRegionCrossing(reg, trig, u, entering ? "EnteringUnit" : "LeavingUnit");
       }
@@ -2040,6 +2072,9 @@ export class Interpreter {
   private regionSeen = new Map<TriggerReg, { gen: number; sig: number[] }>();
   private regionMoved: number[] = [];
   private regionGone: number[] = [];
+  /** The units that were HIDDEN at the last pump. Not a cache, so it is saved: it is how a unit
+   *  shown again is told apart, to be re-measured silently rather than read as a crossing. */
+  private regionHidden = new Set<number>();
 
   /** A rect registration's region as the pump tests it, with a SIGNATURE of everything the
    *  test reads (each rect's bounds, the holes) — two equal signatures are the same region.
@@ -2073,7 +2108,7 @@ export class Interpreter {
    * at distance 0 for ever, so it could never be a crossing anyway — this only says so out
    * loud instead of leaning on the baseline to hide it.
    */
-  private inRangeMembers(reg: TriggerReg, units: ReadonlyArray<UnitSnapshot>, byId: ReadonlyMap<number, UnitSnapshot>): Set<number> | null {
+  private inRangeMembers(reg: TriggerReg, units: ReadonlyArray<UnitSnapshot>, byId: ReadonlyMap<number, UnitSnapshot>, prev: ReadonlySet<number> | undefined): Set<number> | null {
     const watched = this.rt.data<JassUnit>(reg.params[0] ?? JNULL);
     if (!watched || watched.simId < 0) return null;
     const centre = byId.get(watched.simId);
@@ -2083,6 +2118,10 @@ export class Interpreter {
     const cur = new Set<number>();
     for (const u of units) {
       if (u.id === centre.id) continue;
+      if (u.hidden && prev) { // frozen while hidden, as in a rect (pumpRegions)
+        if (prev.has(u.id)) cur.add(u.id);
+        continue;
+      }
       const dx = u.x - centre.x, dy = u.y - centre.y;
       if (dx * dx + dy * dy <= r2) cur.add(u.id);
     }

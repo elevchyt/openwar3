@@ -91,6 +91,9 @@ function Shift takes real x, real y returns nothing
 endfunction
 `;
 
+const H001 = Buffer.from('h001').readInt32BE(0);
+const H002 = Buffer.from('h002').readInt32BE(0);
+
 /** Deterministic pseudo-random, so both arms see exactly the same walk. */
 function rng(seed) {
   let s = seed >>> 0;
@@ -122,6 +125,8 @@ function run(incremental) {
       u.x = Math.max(-900, Math.min(900, u.x + (r() - 0.5) * 120));
       u.y = Math.max(-900, Math.min(900, u.y + (r() - 0.5) * 120));
     }
+    // Now and then one is hidden or shown again (ShowUnit, a transport): it crosses nothing.
+    if (pump % 7 === 0) { const u = world[Math.floor(r() * world.length)]; if (u) u.hidden = !u.hidden; }
     if (pump % 37 === 0) world.splice(Math.floor(r() * world.length), 1); // one leaves the world…
     if (pump % 41 === 0) born(); // …and one arrives
     if (pump % 53 === 0) interp.run('Shift', [{ k: 'real', n: (r() - 0.5) * 1200 }, { k: 'real', n: (r() - 0.5) * 1200 }]);
@@ -140,6 +145,43 @@ if (quick !== whole) {
   let i = 0;
   while (i < quick.length && quick[i] === whole[i]) i++;
   console.log(`        first difference at ${i}:\n        whole ${whole.slice(Math.max(0, i - 40), i + 40)}\n        quick ${quick.slice(Math.max(0, i - 40), i + 40)}`);
+}
+RegionDiff.enabled = true;
+
+// --- #420: a hidden unit crosses nothing -------------------------------------------------------
+// Hive "Game & Editor — Facts Megathread" fact 22, measured on Reforged 3.0.x: no enter/leave
+// for a unit that dies, is hidden or shown with ShowUnit, or loads into a transport (whose
+// passengers Reforged hides — MiscGame ShowHideUnitsInTransport=1).
+console.log('\na hidden unit crosses nothing (#420)');
+for (const incremental of [true, false]) {
+  RegionDiff.enabled = incremental;
+  const arm = incremental ? 'incremental' : 'whole';
+  const world = [
+    { id: 1, typeId: 'h001', owner: 0, x: -350, y: -350, facing: 0 }, // inside A
+    { id: 2, typeId: 'h002', owner: 0, x: 0, y: 0, facing: 0 }, // outside A
+  ];
+  const interp = buildInterpreter([common, SRC], { hooks: {} });
+  interp.run('InitT', []);
+  const log = () => interp.rt.globals.get('log').s;
+  const pump = () => interp.pumpRegions(world.map((u) => ({ ...u })));
+  pump(); // the baseline
+  pump(); // …and one ordinary pump, so the incremental arm has a previous one
+  // Unit 1 is hidden where it stands (loaded into a transport), carried out of A and shown.
+  world[0].hidden = true; pump();
+  world[0].x = 0; world[0].y = 0; pump();
+  world[0].hidden = false; pump();
+  // Unit 2 is hidden, carried INTO A, and shown there.
+  world[1].hidden = true; pump();
+  world[1].x = -350; world[1].y = -350; pump();
+  world[1].hidden = false; pump();
+  check(`${arm}: no enter or leave from hiding, carrying or showing`, log(), '');
+  // Shown, they are ordinary walkers again: unit 2 walks out of A, unit 1 walks into it.
+  world[1].x = 0; world[1].y = 0; pump();
+  world[0].x = -350; world[0].y = -350; pump();
+  check(`${arm}: …and crossings after that fire as ever`, log(), `A-${H002};A+${H001};`);
+  // A unit that DIES leaves the snapshot: no leave event.
+  world.splice(0, 1); pump();
+  check(`${arm}: a unit that dies inside fires no leave`, log(), `A-${H002};A+${H001};`);
 }
 RegionDiff.enabled = true;
 
