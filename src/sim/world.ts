@@ -2497,17 +2497,20 @@ export interface SimUnit {
    *  ground mid-morph, and a planting one was already a building before it had sat down. */
   morphT: number;
   /**
-   * A walk ordered WHILE the unit was changing form, kept until the change is over.
+   * An order given WHILE the unit was changing form waits at the head of its queue, and starts
+   * — replacing whatever the unit then holds, as the fresh order it was — once the change is
+   * over (holdForMorph). True while such an order is waiting.
    *
-   * A form toggle that is underway cannot be re-tasked (`castLocked`), but an order to go
-   * somewhere is not a re-tasking of it — it is what the unit is to do NEXT, and the game
-   * takes it. The campaign depends on that: Prologue01 orders the Prophet to "ravenform" and,
-   * half a second into a 1.65-second change, to "move" — he finishes becoming a crow and
+   * A form toggle that is underway cannot be re-tasked (`castLocked`), but an order is not a
+   * re-tasking of it — it is what the unit is to do NEXT, and the game takes it rather than
+   * throwing it away (the developer's rule: "they should pick them up when finished
+   * morphing"). The campaign depends on it too: Prologue01 orders the Prophet to "ravenform"
+   * and, half a second into a 1.65-second change, to "move" — he finishes becoming a crow and
    * flies off. Refused at the lock, the order was simply lost and the crow sat where the man
-   * had stood until the scene faded out on it. The newest one wins; anything else the unit is
-   * told in the meantime (a stop, a cast it can somehow take) forgets it.
+   * had stood until the scene faded out on it. A newer unqueued order replaces it, as it
+   * replaces any queue; a shift-order goes in behind it; a Stop forgets it.
    */
-  afterMorph: { x: number; y: number; attack: boolean } | null;
+  afterMorph: boolean;
   /**
    * A change of ALTITUDE still being flown: a form toggle that moved the unit between the ground
    * and the air (an Obsidian Statue becoming a Destroyer, a Druid of the Talon taking Storm Crow
@@ -9570,7 +9573,9 @@ export class SimWorld {
     // weaponless one is also the ethereal one (weapsOn=0 is how the Spirit Walker's two forms
     // are told apart in the data — there is no "is ethereal" column).
     u.etherealForm = !u.weapon && this.isEtherealForm(u.typeId);
-    if (!u.weapon) this.stop(u.id);
+    // Stood down — not STOPPED: a Stop is also "forget what you were told to do once you have
+    // changed" (SimUnit.afterMorph), and an order given on a crow's way down is the player's.
+    if (!u.weapon) this.standDown(u, false);
     this.recomputeStats(u);
     // A body that comes with SPELL IMMUNITY sheds what the other side cast on the old one: "As
     // the Gargoyle gains Spell Immunity, transforming into Stone Form is a common way to get rid
@@ -9751,6 +9756,26 @@ export class SimWorld {
     const def = this.abilities?.get(m.abil);
     u.morphT = 0; // the delay's lock gives way to the transition's own
     if (def) this.morphToggle(u, def, m.rank, false, true);
+    // A row with no transition of its own leaves no lock to run out, so an order given on the
+    // way down (SimUnit.afterMorph) is started here instead of at the lock's end.
+    if (u.morphT <= 0) this.takeAfterMorph(u);
+  }
+
+  /** Run a shape change's lock (`morphT`) down, and start what the unit was told meanwhile
+   *  once it is over. */
+  private tickMorphLock(u: SimUnit, dt: number): void {
+    u.morphT = Math.max(0, u.morphT - dt);
+    if (u.morphT <= 0) this.takeAfterMorph(u);
+  }
+
+  /** The order given while the unit changed (SimUnit.afterMorph), taken now as the fresh order
+   *  it was: whatever the unit holds is replaced, and the rest of its queue (anything
+   *  shift-queued behind it meanwhile) stays where it is. */
+  private takeAfterMorph(u: SimUnit): void {
+    if (!u.afterMorph) return;
+    u.afterMorph = false;
+    const o = u.orderQueue.shift();
+    if (o) this.takeOrder(u, o);
   }
 
   /**
@@ -11244,7 +11269,7 @@ export class SimWorld {
       entangler: 0, // …and the Tree of Life that grew it (attachEntangled)
       ringSlot: 0,
       morphT: 0,
-      afterMorph: null,
+      afterMorph: false,
       altitudeShift: null,
       landingMorph: null, // not coming down to change shape
       portalLeft: 0,
@@ -12320,7 +12345,7 @@ export class SimWorld {
    *  long way round the building. */
   issueMove(id: number, tx: number, ty: number, targetId = 0): boolean {
     const u = this.units.get(id);
-    if (u && !targetId && this.holdForMorph(u, tx, ty, false)) return true;
+    if (u && this.holdForMorph(u, targetId ? { kind: "follow", targetId } : { kind: "move", x: tx, y: ty })) return true;
     if (!u || this.castLocked(u)) return false;
     if (!this.canPursue(u)) return false; // a building goes nowhere — and must not sit on a "move" order
     const target = targetId ? this.units.get(targetId) : undefined;
@@ -12388,7 +12413,7 @@ export class SimWorld {
    *  route (WC3 A-click). Behaves like a move for pathing/arrival. */
   issueAttackMove(id: number, tx: number, ty: number): boolean {
     const u = this.units.get(id);
-    if (u && this.holdForMorph(u, tx, ty, true)) return true;
+    if (u && this.holdForMorph(u, { kind: "attackmove", x: tx, y: ty })) return true;
     if (!u || this.castLocked(u)) return false;
     // A tower cannot advance on anything, so an attack-move is not an order it can hold: it
     // would stand there on an "attackmove" it can never finish. Its own auto-acquisition is
@@ -13233,15 +13258,20 @@ export class SimWorld {
   }
 
   /**
-   * A walk ordered mid-FORM-CHANGE: kept for when the change is over (SimUnit.afterMorph) and
-   * answered as taken. Only where the morph is the ONLY thing in the way, and only for a unit
-   * that will be able to walk — an Ancient settling its roots is becoming a building, and a
-   * hero mid-Town-Portal is refused for the portal's own reason.
+   * An order given mid-FORM-CHANGE: kept for when the change is over (SimUnit.afterMorph) and
+   * answered as taken. It REPLACES the queue, as any unqueued order does, and waits at its head;
+   * the morph's end starts it. Only where the morph is the only thing in the way — a hero
+   * mid-Town-Portal or a meal in a Kodo is refused for its own reason. Whether the order can
+   * be carried out is asked when it starts, of the body the unit has THEN: a Druid of the
+   * Talon told to attack a Footman while he is still a crow (an air unit, no ground weapon yet)
+   * swings at it as the druid he has become.
    */
-  private holdForMorph(u: SimUnit, x: number, y: number, attack: boolean): boolean {
-    if (!(u.morphT > 0) || u.hp <= 0 || u.devouredBy > 0 || u.portalLeft > 0 || u.building) return false;
-    if (u.baseSpeed <= 0 && !(this.unitReg?.get(u.typeId)?.speed ?? 0)) return false;
-    u.afterMorph = { x, y, attack };
+  private holdForMorph(u: SimUnit, order: QueuedOrder): boolean {
+    if (!(u.morphT > 0) || u.hp <= 0 || u.devouredBy > 0 || u.portalLeft > 0) return false;
+    if (this.teleportChannels.size && this.portalHolds(u)) return false;
+    this.clearQueue(u.id);
+    u.orderQueue.push(order);
+    u.afterMorph = true;
     return true;
   }
 
@@ -13300,7 +13330,7 @@ export class SimWorld {
   stop(id: number): void {
     const u = this.units.get(id);
     if (u) {
-      u.afterMorph = null; // Stop means stop: not "…and then walk off once you have changed"
+      u.afterMorph = false; // Stop means stop: not "…and then walk off once you have changed"
       this.standDown(u, false);
     }
   }
@@ -14003,7 +14033,19 @@ export class SimWorld {
     // Stop is exempt: it is the one command that ABORTS a locked-in wind-up (see stop()), so
     // being refused by the lock would make it the one order that can't do its own job.
     // Everything else is ignored mid-wind-up, and ignored without dropping the queue.
+    // …except mid-FORM-CHANGE, where an order is kept for when the change is over rather than
+    // ignored (holdForMorph). A Stop still forgets it, and whatever else the unit had queued.
+    if (u && order.kind !== "stop" && this.holdForMorph(u, order)) return true;
     if (u && order.kind !== "stop" && this.castLocked(u)) return false;
+    this.clearQueue(id);
+    return u ? this.takeOrder(u, order) : this.dispatch(id, order);
+  }
+
+  /** Carry out an order NOW, replacing what the unit is doing — issueOrder's half after the
+   *  queue has been dealt with, shared with the order a morph kept (SimUnit.afterMorph), which
+   *  must not clear what was shift-queued behind it. */
+  private takeOrder(u: SimUnit, order: QueuedOrder): boolean {
+    const id = u.id;
     // A worker INSIDE a mine is put back on the field before any order replaces its
     // harvest — an order landing mid-mine (only a script can; the authority refuses
     // players' — see Authority.applyOrder) used to leave `inMine` set with nothing ever
@@ -14015,7 +14057,6 @@ export class SimWorld {
     // here because `issueOrder` is the funnel every fresh, non-shift order comes through —
     // a player's click, a network command, and a trigger's IssueXOrder alike.
     if (u) this.clearGuardPost(u);
-    this.clearQueue(id);
     return this.dispatch(id, order);
   }
 
@@ -23933,16 +23974,7 @@ export class SimWorld {
       this.tickRegen(u, dt); // mana + (hero) hp regeneration
       if (gateOf(u) & GATE_REPLENISH) this.tickReplenish(u, dt); // a Moon Well pouring itself into whoever is drinking
       if (u.landingMorph) this.tickLandingMorph(u, dt); // a Storm Crow on its way down to become a druid
-      if (u.morphT > 0) {
-        u.morphT = Math.max(0, u.morphT - dt); // an Ancient mid-root/unroot
-        // …and the walk it was told to make while it changed (SimUnit.afterMorph).
-        if (u.morphT <= 0 && u.afterMorph) {
-          const { x, y, attack } = u.afterMorph;
-          u.afterMorph = null;
-          if (attack) this.issueAttackMove(u.id, x, y);
-          else this.issueMove(u.id, x, y);
-        }
-      }
+      if (u.morphT > 0) this.tickMorphLock(u, dt); // a unit changing shape (an Ancient mid-root, a Fiend burrowing…)
       if (u.altitudeShift) this.tickAltitude(u, dt); // …and a Destroyer lifting off once its morph is done
       if (u.portalLeft > 0) this.tickTownPortal(u, dt); // …and a hero mid-Town-Portal
       if (u.rootSettle) this.tickRootSettle(u); // …and one mid-ROOT is still lowering itself onto its site
@@ -24175,6 +24207,9 @@ export class SimWorld {
       // shift-queued order" — and `dispatch` would pop that order off the queue only for the
       // leaf `issue*` to refuse it (castLocked), losing it. It waits out the three seconds.
       if (u.portalLeft > 0) continue;
+      // …nor while it is changing shape: the morph's own end starts what was ordered meanwhile
+      // (SimUnit.afterMorph), and a shift-queued order popped now would be refused by the lock.
+      if (u.morphT > 0 || u.landingMorph) continue;
       if (u.orderQueue.length && u.order === "idle" && u.constructing === 0 && !u.buildPending) {
         // …nor while a Moon Well still owes it the drink it walked over for. tickDrinkWalk
         // ends the walk at the EDGE of the pour, and the pour lands on the well's own tick —

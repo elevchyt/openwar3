@@ -577,6 +577,71 @@ function druid(id, typeId = "edoc") {
   world.units.delete(u.id);
 }
 
+// --- an order given mid-morph waits for it -------------------------------------------------
+// The developer's rule: orders given while a unit changes shape "must be ignored until they
+// finish their morph (they should pick them up when finished morphing)" — kept, not dropped.
+// `dispatch` is stubbed so what is checked is WHEN an order starts, not what it then does.
+{
+  const u = fiend("ucry");
+  Object.assign(u, { id: 93, orderQueue: [], afterMorph: false, morphT: 0, landingMorph: null, portalLeft: 0, devouredBy: 0 });
+  world.units.delete(1);
+  world.units.set(u.id, u);
+  const started = [];
+  world.dispatch = (id, o) => { started.push(o.kind); return true; };
+  const queued = () => u.orderQueue.map((o) => o.kind);
+
+  world.morphToggle(u, ABILS.Abur);
+  u.morphT = 1.45; // [Abur] Dur1
+  check("a move ordered mid-burrow is taken", world.issueOrder(u.id, { kind: "move", x: 100, y: 0 }), true);
+  check("…but not started", started, []);
+  check("…kept at the head of the queue", [u.afterMorph, queued()], [true, ["move"]]);
+  check("a newer order replaces it, as any fresh order replaces a queue", [world.issueOrder(u.id, { kind: "attack", targetId: 7 }), queued()], [true, ["attack"]]);
+  check("a shift-order goes in behind it", [world.queueOrder(u.id, { kind: "hold" }), queued()], [true, ["attack", "hold"]]);
+  check("a direct walk (a script's) is kept the same way", [world.issueMove(u.id, 5, 5), queued()], [true, ["move"]]);
+  check("…and a walk AT a unit is kept as the follow it is", [world.issueMove(u.id, 0, 0, 7), queued()], [true, ["follow"]]);
+  check("…so is a cast", [world.issueOrder(u.id, { kind: "cast", code: "Abur", targetId: 0, x: 0, y: 0 }), queued()], [true, ["cast"]]);
+  world.issueOrder(u.id, { kind: "attackmove", x: 9, y: 9 });
+  world.queueOrder(u.id, { kind: "hold" });
+  world.tickMorphLock(u, 1);
+  check("nothing starts while the shape is still changing", [started, queued()], [[], ["attackmove", "hold"]]);
+  world.tickMorphLock(u, 0.5);
+  check("the change over, the order starts", started, ["attackmove"]);
+  check("…and what was shift-queued behind it waits its turn", [u.afterMorph, queued()], [false, ["hold"]]);
+
+  started.length = 0;
+  u.orderQueue = [];
+  u.morphT = 1.45;
+  world.issueOrder(u.id, { kind: "move", x: 100, y: 0 });
+  world.issueOrder(u.id, { kind: "stop" });
+  started.length = 0; // the Stop itself runs at once
+  world.tickMorphLock(u, 1.45);
+  check("a Stop forgets the kept order", [started, queued()], [[], []]);
+
+  u.morphT = 1;
+  u.devouredBy = 5;
+  check("a unit in a Kodo's belly is refused, morph or no morph", world.issueOrder(u.id, { kind: "move", x: 1, y: 1 }), false);
+  u.devouredBy = 0;
+  u.morphT = 0;
+  check("with no morph under way an order starts at once", [world.issueOrder(u.id, { kind: "move", x: 1, y: 1 }), started], [true, ["move"]]);
+
+  // …and a Storm Crow told to move on its way down starts the walk as the druid it lands as.
+  const crow = fiend("edtm");
+  Object.assign(crow, { id: 94, radius: 8, flying: true, flyHeight: 240, altitudeShift: null, landingMorph: null, orderQueue: [], afterMorph: false, altFormLeft: 0, altFormAbil: "Arav", altModel: true, morphT: 0, portalLeft: 0, devouredBy: 0, abilities: [{ id: "Arav", code: "Arav", level: 1, cooldownLeft: 0, autocastOn: false }] });
+  world.units.delete(1);
+  world.units.set(crow.id, crow);
+  started.length = 0;
+  world.morphToggle(crow, ABILS.Arav);
+  check("a crow coming down takes an order", world.issueOrder(crow.id, { kind: "move", x: 300, y: 0 }), true);
+  world.tickLandingMorph(crow, 1);
+  check("…holds it through the landing and the change", [crow.typeId, started], ["edot", []]);
+  world.tickMorphLock(crow, crow.morphT);
+  check("…and walks off as the druid", started, ["move"]);
+
+  delete world.dispatch;
+  world.units.delete(u.id);
+  world.units.delete(crow.id);
+}
+
 // --- a hero in a form is still the hero -------------------------------------------------
 // A raging Alchemist is a `Nalm` and a Demon Hunter in Metamorphosis an `Edmm`. The one-of-
 // each-type hero rule counts them under the type they came from (SimWorld.normalFormOf), or
