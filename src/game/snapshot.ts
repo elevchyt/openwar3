@@ -1,4 +1,4 @@
-import type { AttackType } from "../data/enums";
+import { ArmorType, type AttackType } from "../data/enums";
 import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
@@ -391,6 +391,10 @@ export interface UnitSnapshot {
    *  recipient's own ledger, above) this one travels with whatever units you can see. */
   attackUpgrade: number;
   armorUpgrade: number;
+  /** The armour CLASS the damage table reads off this unit NOW — not the type's: Reinforced
+   *  Burrows / Reinforced Defenses (`rart`) make a Burrow Fortified, and an uprooted Ancient is
+   *  Heavy on the walk. The info panel's armour icon and its "Armor Type:" line follow it. */
+  armorType: ArmorType;
   weapon: WeaponSnapshot | null;
   swingWeapon: WeaponSnapshot | null;
 
@@ -831,6 +835,7 @@ export function rememberedUnit(u: SimUnit): UnitSnapshot {
     invulnerable: false,
     attackUpgrade: 0,
     armorUpgrade: 0,
+    armorType: ArmorType.Unknown,
     weapon: null,
     swingWeapon: null,
 
@@ -984,6 +989,7 @@ export function snapshotFor(
       invulnerable: u.invulnerable,
       attackUpgrade: u.attackUpgrade,
       armorUpgrade: u.armorUpgrade,
+      armorType: u.armorType,
       weapon: weaponOf(u.weapon),
       swingWeapon: weaponOf(u.swingWeapon),
 

@@ -172,6 +172,8 @@ export interface RenderUnit {
    *  icons. Carried by the unit, so an ENEMY's shows its owner's research (WC3 scouting). */
   readonly attackUpgrade: number;
   readonly armorUpgrade: number;
+  /** The armour CLASS in force now (Reinforced Burrows, an uprooted Ancient) — not the type's. */
+  readonly armorType: string; // an `ArmorType` (data/enums) — this file imports nothing
   readonly xp: number;
   readonly skillPoints: number;
   readonly str: number;

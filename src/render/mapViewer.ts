@@ -8683,6 +8683,7 @@ export class MapViewerScene {
       if (u.mineId) this.collectMineCircles(active, u);
       if (u.asleep) this.collectSleepFx(active, u);
       if (u.building?.queue.length) this.collectTreeUpgradeFx(active, u);
+      if (u.building) this.collectReinforcedArt(active, u, world);
       if (!u.buffs.length) continue;
       seen.clear();
       seenBuff.clear();
@@ -8756,6 +8757,14 @@ export class MapViewerScene {
    * wearing one asks nothing of the priority ladder (src/sim/orbs.ts). The Mask of Death is
    * the deliberate blank — its row writes `Targetart=` with nothing after it.
    */
+  /** A Burrow or Watch Tower after Reinforced Burrows (`Rorb`): the `[Arbr]` planking, worn
+   *  through the same persistent pool as buff art so it plays its Birth once and then stands.
+   *  See SimWorld.reinforcedArt for when it is worn. */
+  private collectReinforcedArt(active: Set<string>, u: SimUnit, world: SimWorld): void {
+    const fx = world.reinforcedArt(u);
+    if (fx) this.trackBuffFx(active, `rbr|${u.id}|${fx.path}`, fx, u.id);
+  }
+
   private collectOrbAttachments(active: Set<string>, u: SimUnit): void {
     const world = this.rts?.simWorld;
     if (!world || u.hp <= 0 || !u.inventory.length) return;

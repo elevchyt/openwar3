@@ -28382,6 +28382,32 @@ export class SimWorld {
   }
 
   /**
+   * The REINFORCED BURROWS art, worn by a building once its armour class has been raised.
+   *
+   * `[Arbr]` (OrcAbilityFunc: `Targetart=Abilities\Spells\Orc\ReinforcedTrollBurrow\
+   * ReinforcedTrollBurrowTarget.mdl`, OrcAbilityStrings "Gives Burrows Fortified armor.") is an
+   * ability with no data at all: it sits in the Burrow's and the Watch Tower's `abilList`
+   * waiting for the research (`Rorb`, whose one effect is `rart`), and what it contributes is
+   * the planking. The model is a looping Stand with a Birth in front of it, no attachment
+   * named, so it stands at the building's origin.
+   *
+   * Keyed on the armour class actually being in FORCE — the unit's class differs from its
+   * type's — rather than on the research ledger, because that is the one fact a LAN client
+   * has (the class rides the snapshot; another player's research does not). A building still
+   * going up wears nothing yet. Null for everything else, which is nearly everything.
+   */
+  reinforcedArt(u: SimUnit): BuffFx | null {
+    if (!u.building || u.building.constructionLeft > 0 || !this.abilities) return null;
+    const type = this.unitReg?.get(u.typeId);
+    if (!type || u.armorType === type.armorType) return null;
+    for (const id of type.abilities) {
+      const def = this.abilities.get(id);
+      if (def?.code === "Arbr" && def.targetArt) return { path: def.targetArt, attach: def.targetAttach };
+    }
+    return null;
+  }
+
+  /**
    * The persistent orb art a unit is WEARING, for the renderer.
    *
    * Every orb item names it the same way and it is not the buff system's business:

@@ -9149,7 +9149,11 @@ export class RtsController {
       // Mountain Giant Siege damage"), and the console says so until the last strike. Every
       // other unit's live weapon is the same first enabled slot `syncPrimaryWeapon` summarises.
       attackType: (w?.attackType as AttackType | undefined) || (def?.attackType ?? AttackType.None),
-      armorType: def?.armorType ?? ArmorType.Unknown,
+      // The class in FORCE, not the type's: Reinforced Burrows / Reinforced Defenses (`rart`)
+      // make a Burrow or a tower Fortified, and an uprooted Ancient walks Heavy — the icon and
+      // the "Armor Type:" line follow the damage table's column (Rorb's Ubertip: "Upgrades
+      // Burrows and Watch Towers so that they have Fortified armor").
+      armorType: (u.armorType as ArmorType) || (def?.armorType ?? ArmorType.Unknown),
       // -1 = this type has no research of that class at all, so the panel draws the boxless
       // icon and prints nothing (see upgradeBoxes). A 0 means "researchable, not yet".
       attackUpgrade: upgradeBoxes.attack ? u.attackUpgrade : -1,

@@ -71,7 +71,7 @@ const base = () => ({
   inMine: false, insideBuild: false, inBurrow: false, devouredBy: 0, vanished: false, hidden: false,
   invisible: false, ethereal: false,
   hp: 420, maxHp: 420, mana: 0, maxMana: 0, armor: 2.5, bonusArmor: 0, bonusDamage: 0,
-  attackUpgrade: 0, armorUpgrade: 0,
+  attackUpgrade: 0, armorUpgrade: 0, armorType: "fort",
   invulnerable: false, weapon: null, swingWeapon: null,
   level: 0, xp: 0, skillPoints: 0, str: 0, agi: 0, int: 0, bonusStr: 0, bonusAgi: 0, bonusInt: 0,
   worker: null, building: null, abilities: [], buffs: [], inventory: [], garrison: [], garrisonCap: 0,

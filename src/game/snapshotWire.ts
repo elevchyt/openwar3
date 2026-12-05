@@ -1,6 +1,8 @@
 import type { RallyPoint, SimAbility, SimBuff, HeldItem } from "../sim/world";
 import type { ProjectileSnapshot, UnitSnapshot, WeaponSnapshot, WorldSnapshot } from "./snapshot";
 import type { BuffFx } from "../data/abilities";
+import { ArmorType } from "../data/enums";
+import { defenseTypeCode, defenseTypeFrom } from "../data/unitFieldCodes";
 
 /**
  * The binary HOT LANE (docs/multiplayer.md Phase G — the wire after the whistle).
@@ -51,7 +53,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 13; // 13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
+const CODEC_VERSION = 14; // 14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
 
 const TWO_PI = Math.PI * 2;
 
@@ -359,6 +361,9 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
   // free to go higher, so this is not packed into nibbles.
   w.u8(Math.min(255, Math.max(0, s.attackUpgrade)));
   w.u8(Math.min(255, Math.max(0, s.armorUpgrade)));
+  // The armour CLASS as UnitBalance's defenseTypeInt (0..7, 255 for none the table has): a
+  // research (`rart`) or an Ancient uprooting changes it, and the client's panel reads it.
+  w.u8(defenseTypeCode(s.armorType) & 0xff);
   if (flags & F_HAS_HERO) {
     w.u8(Math.min(255, Math.max(0, s.level))); // clamped like the upgrade levels above — a custom map's cap is its own
     w.u32(s.xp);
@@ -562,6 +567,7 @@ function readUnit(r: Reader): UnitSnapshot {
     invulnerable: (flags & F_INVULNERABLE) !== 0,
     attackUpgrade: 0,
     armorUpgrade: 0,
+    armorType: ArmorType.Unknown,
     weapon: null,
     swingWeapon: null,
     level: 0,
@@ -631,6 +637,7 @@ function readUnit(r: Reader): UnitSnapshot {
   s.bonusDamage = r.i16();
   s.attackUpgrade = r.u8();
   s.armorUpgrade = r.u8();
+  s.armorType = defenseTypeFrom(r.u8()) ?? ArmorType.Unknown;
   if (flags & F_HAS_HERO) {
     s.level = r.u8();
     s.xp = r.u32();

@@ -21,6 +21,7 @@ const { TechRegistry } = require(join(REPO, ".sim-build", "src", "data", "techtr
 const { UpgradeRegistry } = require(join(REPO, ".sim-build", "src", "data", "upgrades.js"));
 const { UnitRegistry } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
 const { damageMultiplier } = require(join(REPO, ".sim-build", "src", "data", "gameplayConstants.js"));
+const { AbilityRegistry } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 
 let failed = 0;
 function check(what, ok, detail = "") {
@@ -55,8 +56,10 @@ const units = new UnitRegistry(new Map([
   ["ogru", unit("ogru", {})],
   // `[hfoo] upgrades` lists Rguv in UnitBalance.slk, as about a hundred rows do.
   ["hfoo", unit("hfoo", { upgradesUsed: ["Rguv"] })],
-  ["otrb", unit("otrb", { upgradesUsed: ["Rosp", "Rorb"], isBuilding: true, armorType: "large" })],
-  ["owtw", unit("owtw", { upgradesUsed: ["Rosq", "Ror3"], isBuilding: true, armorType: "large" })],
+  // `[otrb]`/`[owtw] abilList` both carry `Arbr` (UnitAbilities.slk) — the planking's carrier.
+  ["otrb", unit("otrb", { upgradesUsed: ["Rosp", "Rorb"], isBuilding: true, armorType: "large", abilities: ["Arbr"] })],
+  ["owtw", unit("owtw", { upgradesUsed: ["Rosq", "Ror3"], isBuilding: true, armorType: "large", abilities: ["Arbr"] })],
+  ["ostr", unit("ostr", { isBuilding: true, armorType: "large" })], // a Stronghold: no Arbr
   ["unec", unit("unec", { upgradesUsed: ["Rusm"] })],
 ]));
 const techNode = (id) => [id, {
@@ -77,10 +80,15 @@ const WEAPON = (over = {}) => ({
   spillDist: 0, spillRadius: 0, damageLoss: 0, ...over,
 });
 
-function world() {
+// `[Arbr]` OrcAbilityFunc: a Targetart and nothing else — no Targetattach, no level data.
+const ARBR_ART = "Abilities\\Spells\\Orc\\ReinforcedTrollBurrow\\ReinforcedTrollBurrowTarget.mdl";
+const abilities = new AbilityRegistry(new Map([["Arbr", {
+  id: "Arbr", code: "Arbr", name: "Reinforced Burrows Upgrade", targetArt: ARBR_ART, targetAttach: [], levelData: [],
+}]]));
+function world(withAbilities = false) {
   const W = 64, H = 64;
   const g = new PathingGrid({ width: W, height: H, flags: new Uint8Array(W * H) }, [0, 0]);
-  return new SimWorld(g, 1, undefined, undefined, units, tech, upgrades);
+  return new SimWorld(g, 1, withAbilities ? abilities : undefined, undefined, units, tech, upgrades);
 }
 function spawn(w, id, owner, x, y, typeId, over = {}) {
   const def = units.get(typeId);
@@ -154,6 +162,32 @@ const run = (w, steps) => { for (let i = 0; i < steps; i++) w.tick(SIM_DT); };
   check("Siege now does its 1.5× and Pierce its 0.35×",
     damageMultiplier("siege", burrow.armorType) === 1.5 && damageMultiplier("pierce", burrow.armorType) === 0.35,
     `${damageMultiplier("siege", burrow.armorType)} / ${damageMultiplier("pierce", burrow.armorType)}`);
+}
+
+// --- Arbr: the Reinforced Burrows planking ----------------------------------------------------
+// The research's ART is not the research's: `[Arbr]`, a data-less ability in the Burrow's and
+// the Watch Tower's abilList, names the model, and it is worn once the class is in force.
+{
+  const w = world(true);
+  const burrow = spawn(w, 1, 0, 1000, 1000, "otrb");
+  const tower = spawn(w, 2, 0, 1600, 1000, "owtw");
+  const hall = spawn(w, 3, 0, 2200, 1000, "ostr");
+  const theirs = spawn(w, 4, 1, 1000, 2000, "otrb");
+  const raising = spawn(w, 5, 0, 1000, 1600, "otrb");
+  raising.building.constructionLeft = 30;
+  raising.building.builderIds = [];
+  run(w, 2);
+  check("no planking before the research", w.reinforcedArt(burrow) === null);
+  w.tech.setResearchLevel(0, "Rorb", 1);
+  w.tech.setResearchLevel(0, "Ror3", 1);
+  run(w, 2);
+  const art = w.reinforcedArt(burrow);
+  check("a reinforced Burrow wears [Arbr]'s Targetart at its origin",
+    art?.path === ARBR_ART && art.attach.length === 0, JSON.stringify(art));
+  check("…and so does a reinforced Watch Tower", w.reinforcedArt(tower)?.path === ARBR_ART);
+  check("…but not a building whose abilList has no Arbr", w.reinforcedArt(hall) === null);
+  check("…nor the other player's Burrow", w.reinforcedArt(theirs) === null);
+  check("…nor one still going up", w.reinforcedArt(raising) === null);
 }
 
 // --- rspi / rspp: Spiked Barricades ----------------------------------------------------------

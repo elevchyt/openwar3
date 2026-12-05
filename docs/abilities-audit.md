@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 333, **partial** 2, **passive** 14, **todo** 52.
+Totals: 799 rows — **alias** 398, **done** 334, **partial** 2, **passive** 14, **todo** 51.
 
 ## Art paths this install does not ship
 
@@ -87,7 +87,7 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-45 distinct base `code`s cover the 52 todo rows. Implementing one
+44 distinct base `code`s cover the 51 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in.
 
 | Base | Name | Rows | targs1 | Order | IDs |
@@ -123,7 +123,6 @@ clears every alias that derives from it, so this is the order the work pays off 
 | `Afiu` | On Fire (Undead) | 1 |  |  | `Afiu` |
 | `Acoh` | Pick up Archer | 1 |  |  | `Acoh` |
 | `AIri` | Random Item | 1 | item |  | `AIri` |
-| `Arbr` | Reinforced Burrows Upgrade | 1 |  |  | `Arbr` |
 | `Arpb` | Replenish | 1 | ground,air,friend,self,organic,vuln,invu | replenish | `Arpb` |
 | `Alam` | Sacrifice | 1 | structure,player | sacrifice | `Alam` |
 | `Asid` | Sell Items | 1 |  |  | `Asid` |
@@ -726,7 +725,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `ANrn` | `AOre` | Reincarnation | creeps | H |  |  | 1 |  | Mannoroth - Reincarnation |
 | ~ | `AOr3` | `AOre` | Reincarnation | orc | H |  |  | 1 |  | Cairne - Reincarnation |
 | x | `AOre` | `AOre` | Reincarnation | orc | H |  |  | 1 |  | Chieftain - Reincarnation |
-|   | `Arbr` | `Arbr` | Reinforced Burrows Upgrade | orc |  |  |  | 1 |  | Reinforced Burrows |
+| x | `Arbr` | `Arbr` | Reinforced Burrows Upgrade | orc |  |  |  | 1 |  | Reinforced Burrows |
 | ~ | `ACr2` | `Arej` | Rejuvenation | creeps |  |  | air,ground,friend,vuln,invu,self,organic,neutral |  | rejuvination | Rejuvination (Furbolg) |
 | ~ | `ACrj` | `Arej` | Rejuvenation | creeps |  |  | air,ground,friend,vuln,invu,self,organic,neutral |  | rejuvination | Rejuvination (creep) |
 | x | `Arej` | `Arej` | Rejuvenation | nightelf |  |  | air,ground,friend,vuln,invu,self,organic,neutral |  | rejuvination | Rejuvination |
