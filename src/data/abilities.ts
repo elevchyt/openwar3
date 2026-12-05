@@ -71,6 +71,7 @@ const TARGET_FLAG_ALIASES: Readonly<Record<string, string>> = {
  * Payment. Only a row that names its alternate unit in `UnitID1` carries the column — Call to Arms
  * keeps its militia's id in DataB — so anything else reads 0.
  */
+export const MORPH_FLAG_IMMEDIATE_LANDING = 2;
 export const MORPH_FLAG_PERMANENT = 8;
 export const MORPH_FLAG_REQUIRES_PAYMENT = 16;
 export function morphFlags(lvl: { summon: string; data: number[] } | undefined): number {

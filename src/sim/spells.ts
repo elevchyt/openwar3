@@ -3372,6 +3372,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //                        `ravenform`; the tooltips call it Storm Crow Form)
   // Both carry an `Unorder` (`unbearform` / `unravenform`) and `HeroDur1` = 0, so both are
   // toggles the player turns off rather than timed forms — `morphToggle` reads exactly that.
+  // The crow's way BACK is the one morph that is not instant: its flags (5) leave out
+  // Immediate Landing, so it spends `DataD` "Landing Delay Time" (1 s) coming down and only
+  // then becomes a druid, on the ground (world.ts beginLanding).
   Abrf: (api, caster, def, rank) => { api.morphToggle(caster, def, rank); },
   Arav: (api, caster, def, rank) => { api.morphToggle(caster, def, rank); },
 

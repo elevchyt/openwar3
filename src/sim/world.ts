@@ -5,7 +5,7 @@ import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
 import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
 import { BlightGrid } from "./blight";
-import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance, leavesForm } from "../data/abilities";
+import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_IMMEDIATE_LANDING, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance, leavesForm } from "../data/abilities";
 import { type ItemRegistry, type ItemDef } from "../data/items";
 import { cloneAbilityDef, readAbilityField, writeAbilityField } from "../data/objectData";
 import { ATTACK_TYPES, defenseTypeCode, defenseTypeFrom, targetedAsCode, targetedAsFrom } from "../data/unitFieldCodes";
@@ -2517,6 +2517,14 @@ export interface SimUnit {
    * and only leaves it once it is a Destroyer. Null for everything else, which is almost always.
    */
   altitudeShift: { to: number; rate: number; wait: boolean; drag?: { x: number; y: number; rate: number } } | null;
+  /**
+   * A flyer coming DOWN before it changes shape: a form toggle into a ground unit whose row does
+   * not set Immediate Landing (`Eme2` bit 1) — Storm Crow Form, `[Arav]`/`[Amrf]` flags 5 — runs
+   * its `Eme4` "Landing Delay Time" (DataD) first, sinking meanwhile, and only morphs once it is
+   * down. `abil`/`rank` are the toggle to run then and `left` the seconds still to go. Null for
+   * every other unit, and for every other morph. See morphToggle.
+   */
+  landingMorph: { abil: string; rank: number; left: number } | null;
   /**
    * Seconds left on a Scroll of Town Portal's channel, or 0.
    *
@@ -9389,7 +9397,7 @@ export class SimWorld {
     return def.levelData.some((l) => altFormOf(l) === u.typeId) ? "alternate" : "normal";
   }
 
-  morphToggle(u: SimUnit, def: AbilityDef, rank = 1, byTimer = false): boolean {
+  morphToggle(u: SimUnit, def: AbilityDef, rank = 1, byTimer = false, landed = false): boolean {
     const lvl = def.levelData[Math.min(Math.max(1, rank), def.levelData.length) - 1];
     const normal = lvl?.dataStr[0] ?? ""; // DataA "Normal Form Unit" — the same for all of them
     const alternate = altFormOf(lvl);
@@ -9427,6 +9435,22 @@ export class SimWorld {
     // `Unorder=unsphinxform` and an Unart, and `ubsp` lists `Aave` in its own abilList — but its
     // morph flags say Permanent, and a Destroyer never becomes a statue again.
     if (inAlt && to === normal && this.morphIsPermanent(lvl)) return false;
+    // A FLYER that is to become a WALKER comes down first unless the row says otherwise.
+    // `Eme2` bit 1 is "Immediate Landing" (UnitEditorData [morphFlags]; the zhCN editor's
+    // "morph directly when landing"), and the rows split on it: Stone Form sets it (flags 7 —
+    // the Gargoyle is a statue the instant it is pressed, then sinks), Storm Crow Form does not
+    // (`[Arav]`/`[Amrf]` flags 5). Without it the row's `Eme4` "Landing Delay Time" (DataD, 1 s)
+    // is spent getting DOWN, over `Eme3` "Altitude Adjustment Duration" (DataC, also 1 s), and
+    // the shape change starts on the ground. The model says the same: DruidOfTheTalon.mdx's
+    // "Morph Alternate" — crow to druid — is 1.667 s, exactly `Cast1` 1.05 + `Dur1` 0.6, a clip
+    // with no descent in it to play while in the air.
+    if (!landed && to !== u.typeId) {
+      const delay = this.landingDelayOf(u, lvl, to);
+      if (delay > 0) {
+        this.beginLanding(u, def, rank, lvl, to, delay);
+        return true;
+      }
+    }
     // …and a PAID one is paid here, at the moment the body actually changes, against the same
     // three questions the button was asked (morphPaymentError). Re-asked rather than trusted:
     // the price may have gone on something else while the order was in flight.
@@ -9681,6 +9705,54 @@ export class SimWorld {
     }
   }
 
+  /** How long a morph into `to` must wait for the flyer to come down — the row's `Eme4`
+   *  "Landing Delay Time" (DataD) — or 0 when it morphs at once: the unit is not flying, `to`
+   *  flies too, or the row sets Immediate Landing. See morphToggle. */
+  private landingDelayOf(u: SimUnit, lvl: AbilityLevel | undefined, to: string): number {
+    if (!u.flying || !lvl?.summon || u.building) return 0;
+    if (this.unitReg?.get(to)?.moveType === MoveType.Fly) return 0;
+    if (this.morphFlagsOf(lvl) & MORPH_FLAG_IMMEDIATE_LANDING) return 0;
+    return Math.max(0, this.dataOf(lvl, 3, 0));
+  }
+
+  /**
+   * The first half of a landing morph: the flyer stays what it is (a Storm Crow is still an air
+   * unit, still shot at as one) and sinks to the ground over `Eme3` while `Eme4` runs, locked
+   * the way a morph locks it (`morphT` — no orders, no walking; an order given meanwhile waits
+   * in `afterMorph` as for any morph). Where it comes down is asked NOW, for the walker it is
+   * about to be: a crow over the trees is carried to the nearest free walkable block on the way
+   * down (netLandingSpot), as a statue is, rather than landing in them and being moved after.
+   */
+  private beginLanding(u: SimUnit, def: AbilityDef, rank: number, lvl: AbilityLevel | undefined, to: string, delay: number): void {
+    u.landingMorph = { abil: def.id, rank, left: delay };
+    u.morphT = Math.max(u.morphT, delay);
+    const secs = lvl ? this.dataOf(lvl, 2, 0) : 0; // Eme3 — "Altitude Adjustment Duration"
+    const time = secs > 0 ? secs : delay;
+    const rate = u.flyHeight > 0 ? u.flyHeight / time : Infinity;
+    u.altitudeShift = { to: 0, rate, wait: false };
+    const spot = this.netLandingSpot(u, 0, this.unitReg?.get(to)?.collision || u.radius);
+    if (spot) {
+      const d = Math.hypot(spot[0] - u.x, spot[1] - u.y);
+      if (d > 0.5) u.altitudeShift.drag = { x: spot[0], y: spot[1], rate: d / time };
+    }
+  }
+
+  /** Run a landing morph's delay down, and change shape once it is over (beginLanding). */
+  private tickLandingMorph(u: SimUnit, dt: number): void {
+    const m = u.landingMorph!;
+    if (u.hp <= 0) { u.landingMorph = null; return; }
+    if ((m.left -= dt) > 0) return;
+    u.landingMorph = null;
+    // The delay and the descent are the same second on the stock rows (DataC = DataD = 1), but
+    // this runs before the tick's own altitude step — so a descent this tick would finish is
+    // finished first, or the druid appears a tick's fall (a few units) off the ground.
+    const a = u.altitudeShift;
+    if (a && a.to === 0 && !a.wait && u.flyHeight <= a.rate * dt + 1e-6) this.tickAltitude(u, dt);
+    const def = this.abilities?.get(m.abil);
+    u.morphT = 0; // the delay's lock gives way to the transition's own
+    if (def) this.morphToggle(u, def, m.rank, false, true);
+  }
+
   /**
    * A NET (Web, or Ensnare on a flyer) taking a flyer down to the ground, or letting it go.
    *
@@ -9723,9 +9795,9 @@ export class SimWorld {
    *  first free walkable block along the line to the net's thrower, else the nearest one
    *  round about. Null when it is already somewhere it can lie (or there is no grid). A flyer
    *  LANDING by a morph asks it too, with no thrower (`sourceId` 0 — see shiftAltitude). */
-  private netLandingSpot(u: SimUnit, sourceId: number): [number, number] | null {
+  private netLandingSpot(u: SimUnit, sourceId: number, radius?: number): [number, number] | null {
     if (!this.grid) return null;
-    const r = this.unitReg?.get(u.typeId)?.collision || u.radius;
+    const r = radius ?? (this.unitReg?.get(u.typeId)?.collision || u.radius);
     const n = Math.max(1, footprintCells(r));
     // A body that holds NO cells is still a body: a statue or a burrowed Fiend stands with a
     // footprint of 0 (it cannot move, so it reserves nothing — see shiftAltitude), and the grid
@@ -10856,6 +10928,7 @@ export class SimWorld {
       | "morphT"
       | "afterMorph"
       | "altitudeShift"
+      | "landingMorph"
       | "portalLeft"
       | "portalX"
       | "portalY"
@@ -11173,6 +11246,7 @@ export class SimWorld {
       morphT: 0,
       afterMorph: null,
       altitudeShift: null,
+      landingMorph: null, // not coming down to change shape
       portalLeft: 0,
       portalX: 0,
       portalY: 0,
@@ -23858,6 +23932,7 @@ export class SimWorld {
       this.recomputeStats(u); // derive armour/speed/damage/regen/stun/invuln
       this.tickRegen(u, dt); // mana + (hero) hp regeneration
       if (gateOf(u) & GATE_REPLENISH) this.tickReplenish(u, dt); // a Moon Well pouring itself into whoever is drinking
+      if (u.landingMorph) this.tickLandingMorph(u, dt); // a Storm Crow on its way down to become a druid
       if (u.morphT > 0) {
         u.morphT = Math.max(0, u.morphT - dt); // an Ancient mid-root/unroot
         // …and the walk it was told to make while it changed (SimUnit.afterMorph).

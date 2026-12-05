@@ -536,6 +536,47 @@ function druid(id, typeId = "edoc") {
   world.units.delete(enemy.id);
 }
 
+// --- Storm Crow Form: a flyer that comes DOWN before it changes ------------------------------
+// `[Arav]` Cast1 1.05, Dur1 0.6, DataA1 edot, DataB1 5 (Uninterruptable + Immediate Take-Off —
+// NOT Immediate Landing), DataC1 1 ("Altitude Adjustment Duration"), DataD1 1 ("Landing Delay
+// Time"), UnitID1 edtm (Units\AbilityData.slk). edot foot, collision 16; edtm fly at 240,
+// collision 8, speed 350 (UnitData/UnitBalance.slk).
+{
+  UNITS.edot = { id: "edot", classification: [], acquireRange: 500, hitPoints: 300, armor: 0, armorType: "medium", sightDay: 1400, sightNight: 800, speed: 270, moveType: "foot", moveHeight: 0, collision: 16, abilities: ["Arav"], heroAbilities: [], autoAbility: "", weapons: [] };
+  UNITS.edtm = { id: "edtm", classification: [], acquireRange: 500, hitPoints: 300, armor: 0, armorType: "medium", sightDay: 1400, sightNight: 800, speed: 350, moveType: "fly", moveHeight: 240, collision: 8, abilities: ["Arav"], heroAbilities: [], autoAbility: "", weapons: [] };
+  ABILS.Arav = { id: "Arav", code: "Arav", unOrder: "unravenform", levelData: [lvl({ dataStr: ["edot"], summon: "edtm", data: [NaN, 5, 1, 1], castTime: 1.05, duration: 0.6 })] };
+  const u = fiend("edtm");
+  Object.assign(u, { id: 92, radius: 8, flying: true, flyHeight: 240, altitudeShift: null, landingMorph: null, altFormLeft: 0, altFormAbil: "Arav", altModel: true, morphT: 0, abilities: [{ id: "Arav", code: "Arav", level: 1, cooldownLeft: 0, autocastOn: false }] });
+  world.units.set(u.id, u);
+  check("the crow is pressed back into a druid", world.morphToggle(u, ABILS.Arav), true);
+  check("…but is still a crow, still in the air (no Immediate Landing)", [u.typeId, u.flying, u.flyHeight], ["edtm", true, 240]);
+  check("…locked for DataD1's landing delay", u.morphT, 1);
+  check("…and coming down", u.altitudeShift && u.altitudeShift.to, 0);
+  world.tickAltitude(u, 0.5);
+  world.tickLandingMorph(u, 0.5);
+  check("half way down in half of DataC1's second, still a crow", [u.flyHeight, u.typeId], [120, "edtm"]);
+  // …in the sim's own order: the landing's clock is read BEFORE the tick's altitude step, so
+  // the last bit of the fall has to be finished there or the druid appears off the ground.
+  world.tickLandingMorph(u, 0.5);
+  check("on the ground, it becomes the druid", [u.flyHeight, u.typeId, u.flying, u.radius], [0, "edot", false, 16]);
+  check("…locked through Cast1 + Dur1 from there", Math.round(u.morphT * 100) / 100, 1.65);
+  check("…with nothing left pending", [u.landingMorph, u.altFormAbil, u.altModel], [null, "", false]);
+
+  // Taking off is Immediate: the druid is a crow on the press, and climbs once the change is over.
+  u.morphT = 0;
+  check("the druid takes Storm Crow Form at once", [world.morphToggle(u, ABILS.Arav), u.typeId, u.landingMorph], [true, "edtm", null]);
+  check("…still on the ground while it changes shape", [u.flying, u.flyHeight], [false, 0]);
+
+  // A crow that dies on the way down never lands as a druid.
+  u.morphT = 0;
+  Object.assign(u, { flying: true, flyHeight: 240, altitudeShift: null, footprint: 0 });
+  world.morphToggle(u, ABILS.Arav);
+  u.hp = 0;
+  world.tickLandingMorph(u, 1);
+  check("a crow killed coming down stays a crow", [u.typeId, u.landingMorph], ["edtm", null]);
+  world.units.delete(u.id);
+}
+
 // --- a hero in a form is still the hero -------------------------------------------------
 // A raging Alchemist is a `Nalm` and a Demon Hunter in Metamorphosis an `Edmm`. The one-of-
 // each-type hero rule counts them under the type they came from (SimWorld.normalFormOf), or
