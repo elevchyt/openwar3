@@ -148,6 +148,39 @@ const stillMelded = (u) => u.buffs.some((b) => b.kind === "invisible");
   check("Wind Walk survives moving in broad daylight", stillMelded(u), true);
 }
 
+// AKAMA (`[Naka] abilList = AInv,Apiv,Ahid`): invisible for good (`Apiv`), and his `Ahid` "Hide"
+// — folded to Ashm — is the stance "Stops the unit from auto-acquiring enemies". Walking off ends
+// the STANCE and nothing else: through breakInvisibility it shed his permanent invisibility too,
+// and he stood visible for its two-second fade every time he stepped out of hiding.
+const PERM = { kind: "invisible", group: "permInvis", timeLeft: Infinity, sourceId: 1, value: 0, value2: 0, art: "", fx: [], delay: 0 };
+{
+  world.timeOfDay = 22;
+  const u = melded({ x: 40, prevX: 0, abilities: [{ id: "Apiv", code: "Apiv", level: 1 }] });
+  u.buffs.push({ ...PERM });
+  world.tickMeld(u);
+  check("Akama walking out of Hide ends the meld…", u.buffs.some((b) => b.meld), false);
+  check("…and keeps his permanent invisibility", u.buffs.some((b) => b.group === "permInvis"), true);
+}
+// …and the same for any other invisibility worn under a meld: walking is not giving yourself away.
+{
+  world.timeOfDay = 22;
+  const u = melded({ x: 40, prevX: 0 });
+  u.buffs.push({ ...PERM, group: "invisibility" });
+  world.tickMeld(u);
+  check("a Sorceress's Invisibility outlives the meld it was worn under", u.buffs.some((b) => b.group === "invisibility"), true);
+}
+// By day his Hide is a stance he may take (the invisibility it would add he has already), and
+// dawn does not end it — but a plain Shadow Meld is still night-only.
+{
+  world.timeOfDay = 12;
+  const akama = { abilities: [{ id: "Apiv", code: "Apiv", level: 1 }, { id: "Ahid", code: "Ashm", level: 1 }], inventory: [] };
+  check("Akama's Hide is not barred by day", world.barredByDay(akama, "Ashm"), false);
+  const u = melded({ abilities: akama.abilities });
+  u.buffs.push({ ...PERM });
+  world.tickMeld(u);
+  check("…and midday does not end it", u.buffs.some((b) => b.meld), true);
+}
+
 // By day the BUTTON is dead, not just the effect: every door into the sim refuses the order
 // (so the unit is not parked on Hold for a meld that never comes), and the card greys it off
 // the same answer. At night the same ability is live.

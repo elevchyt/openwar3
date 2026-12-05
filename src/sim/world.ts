@@ -17818,7 +17818,21 @@ export class SimWorld {
    * …unless the unit's meld works by day (meldsByDay): the 1.31.0 Cloak of Shadows.
    */
   barredByDay(u: SimUnit, code: string): boolean {
-    return code === "Ashm" && this.isDay && !this.meldsByDay(u);
+    return code === "Ashm" && this.isDay && !this.meldsByDay(u) && !this.permanentlyInvisible(u);
+  }
+
+  /**
+   * Is this unit invisible for good (PERMANENT_INVIS — the Shade's `Agho`, `Apiv`)? AKAMA is
+   * why it matters to Shadow Meld: his sheet is `AInv,Apiv,Ahid` (UnitAbilities [Naka]), so he
+   * is unseen by day and by night already, and his `Ahid` "Hide" — folded to `Ashm` — adds no
+   * invisibility he lacks. What is left of it is its first clause, "Stops the unit from
+   * auto-acquiring enemies" (NightElfAbilityStrings [Ahid]): a stance that keeps him from giving
+   * himself away with a swing. A stance has no reason to wait for dark, so for such a unit the
+   * button works by day and dawn does not end it (barredByDay, tickMeld). Taking the meld UP by
+   * itself (tickAutoMeld) is still the night's, as it is for every Shadow Meld.
+   */
+  private permanentlyInvisible(u: SimUnit): boolean {
+    return u.abilities.some((a) => PERMANENT_INVIS.has(a.code) && a.level >= 1);
   }
 
   /**
@@ -23062,7 +23076,9 @@ export class SimWorld {
     devour: (kodo, prey) => this.devourInternal(kodo, prey),
     toggleSpiritForm: (unit) => this.toggleSpiritForm(unit),
     isDay: () => this.isDay,
-    meldsByDay: (unit) => this.meldsByDay(unit),
+    // The handler's day gate: a meld that works by day, or the stance of a unit invisible for
+    // good anyway (permanentlyInvisible — Akama's Hide). The same pair barredByDay asks.
+    meldsByDay: (unit) => this.meldsByDay(unit) || this.permanentlyInvisible(unit),
     holdPosition: (unit) => { this.issueHold(unit.id); },
     toggleRoot: (unit) => this.toggleRoot(unit),
     entangleMine: (unit, def) => this.entangleMine(unit, def),
@@ -26313,8 +26329,28 @@ export class SimWorld {
     if (!u.buffs.some((b) => b.kind === "invisible" && b.meld)) return;
     const moved = u.x !== u.prevX || u.y !== u.prevY;
     // Dawn ends it — unless the meld works by day (meldsByDay, the 1.31.0 cloak), asked live so
-    // a cloak handed away in daylight takes the daytime meld with it.
-    if (moved || (this.isDay && !this.meldsByDay(u))) this.breakInvisibility(u);
+    // a cloak handed away in daylight takes the daytime meld with it — or the unit is invisible
+    // for good anyway, and the meld is only its stance (permanentlyInvisible: Akama).
+    if (moved || (this.isDay && !this.meldsByDay(u) && !this.permanentlyInvisible(u))) this.endMeld(u);
+  }
+
+  /**
+   * End a MELD, and only the meld. Walking off and the sun coming up are not the unit giving
+   * itself away — they end the stance, not every invisibility it wears — so this is not
+   * `breakInvisibility`, which is for the acts that DO reveal (a swing, a cast). Through that one,
+   * Akama (`Apiv` + `Ahid`) stepping out of his Hide shed his PERMANENT invisibility with it and
+   * stood visible for its whole two-second fade; a Sorceress's Invisibility on a melded Archer
+   * went the same way. The creep's Hold goes with its meld, as breakInvisibility says why.
+   */
+  private endMeld(u: SimUnit): void {
+    const groups = new Set<string>();
+    for (const b of u.buffs) if (b.kind === "invisible" && b.meld && b.group) groups.add(b.group);
+    u.buffs = u.buffs.filter((b) => !(b.kind === "invisible" && b.meld) && !(b.group && groups.has(b.group)));
+    this.recomputeStats(u);
+    if (u.isCreep && u.order === "hold") {
+      u.order = "idle";
+      this.settle(u);
+    }
   }
 
   /** Is an invisibility on this unit still COMING ON — pressed, and not yet in force? The

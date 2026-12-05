@@ -150,7 +150,8 @@ export interface SpellApi {
    *  the day/night cycle is the only world state any spell currently reads. */
   isDay(): boolean;
   /** Does this unit's Shadow Meld work by DAY as well — a 1.31.0 Cloak of Shadows, on its own
-   *  sheet or in its pack (SimWorld.meldsByDay)? */
+   *  sheet or in its pack (SimWorld.meldsByDay) — or is the meld only the stance of a unit that
+   *  is invisible for good anyway (Akama's Hide, SimWorld.permanentlyInvisible)? */
   meldsByDay(unit: SimUnit): boolean;
   /** Root/Unroot (`Aroo`): toggle an Ancient between planted and walking. False if it refused
    *  — the only refusal is trying to plant where the footprint no longer fits. */
