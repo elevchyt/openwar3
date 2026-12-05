@@ -1,4 +1,5 @@
 import { fieldConstantsJass } from "./blzFields";
+import { BJ_PRELUDE } from "./preludeBj";
 import { LATER_PRELUDE } from "./preludeLater";
 
 // The JASS a later-format map expects and 1.30.4's own `common.j` does not declare.
@@ -287,9 +288,6 @@ native BlzCreateItemWithSkin              takes integer itemid, real x, real y, 
 native BlzSetUnitSkin                     takes unit whichUnit, integer skinId returns nothing
 native BlzGetUnitSkin                     takes unit whichUnit returns integer
 
-// --- odds and ends a later blizzard.j grew -----------------------------------
-native SetThematicMusicVolumeBJ takes integer volume returns nothing
-
 // --- the minimap terrain texture (1.31) -------------------------------------
 native BlzChangeMinimapTerrainTex takes string texFile returns boolean
 
@@ -316,31 +314,42 @@ endglobals
  * The GUI's FIELD actions — `BlzSetUnitRealFieldBJ(u, UNIT_RF_TURN_RATE, 1.0)` and the rest. A
  * 1.31+ editor writes these for its "Unit - Set Unit Real Field" family of actions and a later
  * `blizzard.j` defines them; 1.30.4's has none of them, so a map calling one was an unknown
- * function. Each is nothing but its native with the same arguments, returning nothing — the
+ * function. Each is its native with the same arguments, keeping the native's answer — the
  * argument order is the maps' own (`BlzSetAbilityIntegerLevelFieldBJ(ability, field, level,
  * value)` in Test of Balance) — so they are written here, as OURS, after every globals block.
  */
 function fieldActionsJass(): string {
   const out: string[] = [];
+  // The native's boolean — did the write take — is kept in bj_lastInstObjFuncSuccessful
+  // (src/compat/preludeBj.ts), which the GUI reads back as "Last Instance Object Function
+  // Succeeded" (BlzIsLastInstanceObjectFunctionSuccessful).
   const fn = (name: string, params: string, call: string) =>
-    out.push(`function ${name} takes ${params} returns nothing\n    call ${call}\nendfunction`);
+    out.push(`function ${name} takes ${params} returns nothing\n    set bj_lastInstObjFuncSuccessful = ${call}\nendfunction`);
   for (const [T, t] of [["Real", "real"], ["Integer", "integer"], ["Boolean", "boolean"], ["String", "string"]] as const) {
     fn(`BlzSetUnit${T}FieldBJ`, `unit whichUnit, unit${t}field whichField, ${t} value`, `BlzSetUnit${T}Field(whichUnit, whichField, value)`);
     fn(`BlzSetUnitWeapon${T}FieldBJ`, `unit whichUnit, unitweapon${t}field whichField, integer index, ${t} value`, `BlzSetUnitWeapon${T}Field(whichUnit, whichField, index, value)`);
     fn(`BlzSetItem${T}FieldBJ`, `item whichItem, item${t}field whichField, ${t} value`, `BlzSetItem${T}Field(whichItem, whichField, value)`);
     fn(`BlzSetAbility${T}FieldBJ`, `ability whichAbility, ability${t}field whichField, ${t} value`, `BlzSetAbility${T}Field(whichAbility, whichField, value)`);
     fn(`BlzSetAbility${T}LevelFieldBJ`, `ability whichAbility, ability${t}levelfield whichField, integer level, ${t} value`, `BlzSetAbility${T}LevelField(whichAbility, whichField, level, value)`);
+    // A level-ARRAY field: set the entry at an index, or append / take out a value.
+    fn(`BlzSetAbility${T}LevelArrayFieldBJ`, `ability whichAbility, ability${t}levelarrayfield whichField, integer level, integer index, ${t} value`, `BlzSetAbility${T}LevelArrayField(whichAbility, whichField, level, index, value)`);
+    for (const verb of ["Add", "Remove"]) {
+      fn(`Blz${verb}Ability${T}LevelArrayFieldBJ`, `ability whichAbility, ability${t}levelarrayfield whichField, integer level, ${t} value`, `Blz${verb}Ability${T}LevelArrayField(whichAbility, whichField, level, value)`);
+    }
   }
+  // An item's own ability list (Test of Balance's rewards add and take abilities this way).
+  for (const verb of ["Add", "Remove"]) fn(`BlzItem${verb}AbilityBJ`, "item whichItem, integer abilCode", `BlzItem${verb}Ability(whichItem, abilCode)`);
   return out.join("\n");
 }
 
 
 /**
  * The prelude, as JASS source: the hand-written declarations above plus the generated
- * object-FIELD constants (src/compat/blzFields.ts).
+ * object-FIELD constants (src/compat/blzFields.ts), then the later Blizzard.j functions
+ * (src/compat/preludeBj.ts, whose globals block must precede every function) and the field actions.
  *
  * Generated rather than typed out because the constants and the native that answers them share
  * one table, and an index typed twice is an index that eventually differs. Appended last, so a
  * `globals` block never lands in the middle of the type and native declarations above it.
  */
-export const COMPAT_PRELUDE = `${PRELUDE_BODY}\n${LATER_PRELUDE}\n${fieldConstantsJass()}\n${fieldActionsJass()}\n`;
+export const COMPAT_PRELUDE = `${PRELUDE_BODY}\n${LATER_PRELUDE}\n${fieldConstantsJass()}\n${BJ_PRELUDE}\n${fieldActionsJass()}\n`;

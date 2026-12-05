@@ -80,6 +80,7 @@ const hooks = {
   itemInfo: (id) => ({ id, typeId: 'rat6', charges: 0, x: 0, y: 0 }),
   unitInventorySize: () => 6,
   addSpecialEffect: () => 7,
+  enumUnits: () => [{ id: 1, typeId: 'hfoo', owner: 0, x: 0, y: 0, facing: 0 }],
   destroyEffect: (id) => log('destroyEffect', id),
   removeEffect: (id) => log('removeEffect', id),
 };
@@ -253,6 +254,67 @@ function Absent takes nothing returns string
     call BlzShowUnitTeamGlow(u, false)
     return s
 endfunction
+function yn takes boolean b returns string
+    if b then
+        return "y"
+    endif
+    return "n"
+endfunction
+function BjUnits takes nothing returns string
+    return yn(UnitIsAliveBJ(u)) + yn(UnitIsDeadBJ(u)) + yn(UnitIsDeadBJ(null))
+endfunction
+function BjFlags takes nothing returns string
+    local string s
+    call SetWantDestroyGroupBJ()
+    set s = yn(GetWantDestroyGroupBJ())
+    call ClearWantDestroyGroupBJ()
+    set s = s + yn(GetWantDestroyGroupBJ())
+    call BlzItemAddAbilityBJ(CreateItem('rat6', 0.0, 0.0), 'AIat')
+    set s = s + yn(BlzIsLastInstanceObjectFunctionSuccessful())
+    call BlzSetAbilityRealLevelArrayFieldBJ(null, null, 0, 0, 1.0)
+    set s = s + yn(BlzIsLastInstanceObjectFunctionSuccessful())
+    call SetPlayerHandicapDamageBJ(Player(0), 75.0)
+    call SetPlayerHandicapReviveTimeBJ(Player(0), 50.0)
+    call SetThematicMusicVolumeBJ(50.0)
+    return s + "," + R2S(GetPlayerHandicapDamageBJ(Player(0))) + "," + R2S(GetPlayerHandicapReviveTimeBJ(Player(0)))
+endfunction
+function BjGlow takes nothing returns string
+    local string s
+    call DisallowHeroGlowOnUnitBJ(u)
+    set s = yn(HeroGlowIsAllowedOnUnitBJ(u))
+    call AllowHeroGlowOnAllUnitsBJ()
+    call BlzAllUnitsEnableAurasBJ(false, true)
+    call BlzEnableAuras(u, true)
+    return s + yn(HeroGlowIsAllowedOnUnitBJ(u))
+endfunction
+function PingLook takes integer style, boolean onUnit returns string
+    call ow3_CampaignPingLook(style, onUnit)
+    return I2S(ow3_campPingRed) + "/" + I2S(ow3_campPingGreen) + "/" + I2S(ow3_campPingBlue) + " " + ow3_campPingPath
+endfunction
+function BjPings takes nothing returns string
+    local string s = PingLook(bj_CAMPPINGSTYLE_PRIMARY, true) + "|" + PingLook(bj_CAMPPINGSTYLE_PRIMARY, false) + "|" + PingLook(bj_CAMPPINGSTYLE_BONUS, false) + "|" + PingLook(bj_CAMPPINGSTYLE_CONTROL_NEUTRAL, true) + "|" + PingLook(bj_CAMPPINGSTYLE_BOSS, true)
+    call CampaignMinimapIconUnitBJ(u, bj_CAMPPINGSTYLE_TURNIN)
+    set s = s + "|" + yn(GetLastCreatedMinimapIcon() != null)
+    call CampaignMinimapIconLocBJ(Location(1.0, 2.0), bj_CAMPPINGSTYLE_BOSS)
+    return s + yn(CreateMinimapIconBJ(0.0, 0.0, 1, 2, 3, "x.mdl", FOG_OF_WAR_VISIBLE) == GetLastCreatedMinimapIcon())
+endfunction
+function BjFx takes nothing returns nothing
+    call DestroyEffectAfterTimeBJ(AddSpecialEffect("x.mdl", 0.0, 0.0), 2.0)
+endfunction
+function BjButtons takes nothing returns string
+    local commandbuttoneffect e = CreateBuildCommandButtonEffectBJ('hhou')
+    local trigger t = CreateTrigger()
+    call TriggerRegisterBuildCommandEventBJ(t, 'hhou')
+    call TriggerRegisterTrainCommandEventBJ(t, 'hfoo')
+    call TriggerRegisterCommonCommandEventBJ(t, "stop")
+    return yn(e != null and e == GetLastCreatedCommandButtonEffectBJ() and CreateTrainCommandButtonEffectBJ('hfoo') == GetLastCreatedCommandButtonEffectBJ())
+endfunction
+function BjEquipment takes nothing returns string
+    local item made = UnitEquipItemByIdSwapped('rat6', u)
+    local string s = yn(made != null and made == bj_lastCreatedItem and GetLastEquippedItem() == null)
+    set s = s + I2S(GetInventoryBagIndexOfItemTypeBJ(u, 'rat6')) + I2S(GetEquipmentInventoryIndexOfItemTypeBJ(u, 'rat6')) + I2S(UnitExtendedInventoryCount(u)) + I2S(UnitEquipmentCount(u)) + I2S(UnitExtendedInventorySizeBJ(u))
+    return s + yn(GetItemEquippedByHeroOfTypeBJ(u, 'rat6') == null and GetItemOfEquipmentTypeFromUnitBagBJ(u, EQUIPMENT_TYPE_NONE) == null and not UnitHasItemOfTypeBaggedBJ(u, 'rat6') and not UnitEquipItemSwapped(made, u))
+endfunction
 `;
 
 const interp = buildInterpreter([common, COMPAT_PRELUDE, blizzard, SRC], { hooks });
@@ -285,6 +347,10 @@ console.log('the prelude');
     // campaign offsets, which stay the install's 0–3 (preludeLater.ts says why). The object-field
     // constants are src/compat/blzFields.ts's table and are checked by jass-blz-fields-test.
     const reforgedBj = join(REPO, '.cdn-cache', 'extract', '3.0.1.24371', 'Scripts', 'Blizzard.j');
+    // …and every FUNCTION its Blizzard.j defines (issue #442): the install's blizzard.j, or our
+    // prelude's own body (src/compat/preludeBj.ts), or a native of ours.
+    const bjFns = [...decode(readFileSync(reforgedBj)).matchAll(/^\s*function\s+(\w+)/gm)].map((m) => m[1]);
+    check(`all ${bjFns.length} of Reforged 3.0.1's Blizzard.j functions are defined`, bjFns.filter((n) => !interp.rt.functions.has(n) && !interp.rt.natives.has(n)), []);
     const consts = (t) => [...t.matchAll(/^\s*constant\s+\w+\s+(\w+)\s*=\s*([^\r\n]*)/gm)].map((m) => [m[1], m[2].replace(/\/\/.*/, '').trim()]);
     const MEANT = /^(RACE_PREF_FORSAKEN|ITEM_TYPE_EQUIPMENT|bj_CAMPAIGN_OFFSET_X[NHUO])$/;
     const FIELD = /^(ABILITY|UNIT|ITEM)_(IF|RF|BF|SF|ILF|RLF|BLF|SLF|WEAPON_\w+?)_/;
@@ -387,11 +453,27 @@ check('a setter\'s value comes back out of its getter', run('Stored').s, 'hud+la
 check('minimap icons and button effects are real handles', run('Handles').b, true);
 check('the equipment system answers as an engine without one', run('Absent').s, 'none equipped,empty loadout,no answer');
 
+console.log('\nthe 3.0 Blizzard.j functions (src/compat/preludeBj.ts)');
+check('UnitIsAliveBJ / UnitIsDeadBJ, and a null unit is dead', run('BjUnits').s, 'yny');
+check('the group flag, the object-function result, the handicaps in percent', run('BjFlags').s, 'ynnn,75.000,50.000');
+check('hero glow per unit and for all units', run('BjGlow').s, 'ny');
+check('campaign pings: colour and icon per style (PRIMARY is red on a unit, green at a point)', run('BjPings').s,
+  '255/0/0 MinimapQuestObjectivePrimary|0/255/0 MinimapQuestObjectivePrimary|255/255/0 MinimapQuestObjectiveBonus|255/255/255 MinimapQuestControlPoint|255/0/0 MinimapQuestBoss|yy');
+take();
+run('BjFx');
+interp.advanceTime(1.9);
+const early = take().filter((c) => c[0] === 'destroyEffect');
+interp.advanceTime(0.2);
+check('DestroyEffectAfterTimeBJ destroys the effect when its time is up, not before', [early, take().filter((c) => c[0] === 'destroyEffect')], [[], [['destroyEffect', 7]]]);
+check('command-button effects are kept as the last created', run('BjButtons').s, 'y');
+check('the equipment BJs over an engine with no equipment: made, never equipped, every slot empty', run('BjEquipment').s, 'y00006y');
+
 console.log('\nwith no engine attached every one of them still runs');
 {
   const bare = buildInterpreter([common, COMPAT_PRELUDE, blizzard, SRC], { hooks: {} });
   let threw = '';
-  for (const fn of ['Make', 'Bits', 'Alive', 'Heal', 'PauseTwice', 'Cooldown', 'Orders', 'Anim', 'WatchKeys', 'Sync', 'Window', 'Pathable', 'Doodads', 'Dest', 'Misc', 'Stored', 'Handles', 'Effects', 'Absent']) {
+  for (const fn of ['Make', 'Bits', 'Alive', 'Heal', 'PauseTwice', 'Cooldown', 'Orders', 'Anim', 'WatchKeys', 'Sync', 'Window', 'Pathable', 'Doodads', 'Dest', 'Misc', 'Stored', 'Handles', 'Effects', 'Absent',
+    'BjUnits', 'BjFlags', 'BjGlow', 'BjPings', 'BjFx', 'BjButtons', 'BjEquipment']) {
     try { bare.callFunction(fn, []); } catch (err) { threw += `${fn}: ${err.message}; `; }
   }
   check('no throw', threw, '');
