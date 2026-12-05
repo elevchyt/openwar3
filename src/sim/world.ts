@@ -28604,7 +28604,7 @@ export class SimWorld {
     for (const b of target.buffs) if (b.kind === "vuln") vuln = Math.max(vuln, b.value);
     const reduction = armorDamageReduction(target.armor);
     const final = rawDamage * typeMult * (1 + vuln) * (1 - reduction);
-    return this.landDamage(target, this.spiritLinkSplit(target, final, attacker), attackerId, true, weaponSound, blow);
+    return this.landDamage(target, final, attackerId, true, weaponSound, blow); // Spirit Link splits it there (spiritLinkSplit)
   }
 
   /**
@@ -28689,9 +28689,10 @@ export class SimWorld {
   }
 
   /**
-   * Spirit Link (Aspl): `linkShare` of a post-armor hit is spread equally across the linked
-   * group (each living member, including the target, takes an equal share); the rest stays on
-   * the target. Returns the reduced amount the target itself should take.
+   * Spirit Link (Aspl): `linkShare` of a hit — any hit, attack or spell, reduced by the STRUCK
+   * unit's own defences first (landDamageInner calls this with that amount) — is spread equally
+   * across the linked group (each living member, including the target, takes an equal share);
+   * the rest stays on the target. Returns the reduced amount the target itself should take.
    *
    * Two rules the developer set, both from the game:
    *  · Only an ENEMY's blow is shared — the sim's directed `hostile(attacker, target)`. A unit
@@ -28704,7 +28705,7 @@ export class SimWorld {
    *    like any blow: it is the unit's own damage, not the link's.
    */
   private spiritLinkSplit(target: SimUnit, dmg: number, attacker: SimUnit | undefined): number {
-    if (target.linkT <= 0 || target.linkGroup.length < 2 || dmg <= 0) return dmg;
+    if (!(target.linkT > 0) || target.linkGroup.length < 2 || dmg <= 0) return dmg; // unlinked — the common case, first
     if (!attacker || attacker === target || !this.hostile(attacker, target)) return dmg;
     const members = target.linkGroup.map((id) => this.units.get(id)).filter((u): u is SimUnit => !!u && u.hp > 0 && u.linkT > 0);
     if (members.length < 2) return dmg;
@@ -29143,6 +29144,13 @@ export class SimWorld {
       weaponSound = blow.weaponSound;
       if (amount <= 0) return this.blockOrHeal(target, amount); // "then [DAMAGED] will never fire"
     }
+    // SPIRIT LINK, for EVERY kind of damage an enemy deals — an attack's, a spell's, a splash's,
+    // a damage-over-time's: the amount is already what the struck unit's own resistances made
+    // of it (armour, Elune's Grace, spell reduction, the ethereal bonus — all applied by the
+    // caller), and the shares go out flat from here, bypassing the other members' defences.
+    // "50% of the damage a linked unit takes … regardless of whether the damage comes from a
+    // regular attack or a spell" (liquipedia.net/warcraft/Spirit_Walker).
+    amount = this.spiritLinkSplit(target, amount, attackerId ? this.units.get(attackerId) : undefined);
     // A Mirror Image illusion takes AOmi's DataC ("Damage Taken (%)") = 200%, which is why
     // one melts the moment somebody works out which is which. It belongs HERE and not in
     // applyDamage because that is only the ATTACK path: spellDamage lands straight here, and

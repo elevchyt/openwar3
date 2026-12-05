@@ -64,6 +64,17 @@ c.linkT = 75; c.linkShare = 0.5;
 c.buffs.push({ kind: "mark", group: "spiritlink", timeLeft: 75, total: 75, sourceId: a.id, value: 0, value2: 0, art: "", fx: [], buffId: "Bspl", delay: 0 });
 b.hp = 985;
 
+console.log("SPELL damage is shared too");
+{
+  const [ha, hb, hc] = [a.hp, b.hp, c.hp];
+  const took = w.spellApi.spellDamage(a, 90, foe.id);
+  check("an enemy's spell: A keeps 60, B and C take 15 each", [took, ha - a.hp, hb - b.hp, hc - c.hp], [60, 60, 15, 15]);
+  const [ha2, hb2] = [a.hp, b.hp];
+  w.spellApi.spellDamage(a, 90, b.id);
+  check("…an ally's spell is not shared", [ha2 - a.hp, hb2 - b.hp], [90, 0]);
+  a.hp = 1000; b.hp = 985; c.hp = 985;
+}
+
 console.log("Dispel Magic on B");
 w.spellApi.dispel(b);
 tick();
