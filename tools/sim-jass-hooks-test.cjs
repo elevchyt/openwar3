@@ -440,6 +440,21 @@ vh.destroyFogModifier(fogOver);
 visionWorld.units.delete(901);
 vp0.rebuild(regs());
 
+// IsUnitInvisible asks whether the player LACKS sight of the unit, for any reason — not whether
+// the unit is invisible (Hive "Game & Editor — Facts Megathread" fact 46, Reforged 3.0.x).
+console.log("\nIsUnitInvisible is true for any unit the player cannot see  (issue #433)");
+visionWorld.units.set(901, { id: 901, owner: 0, team: 0, x: 600, y: 600, sightDay: 400, sightNight: 400, flying: false, hp: 100, neutralPassive: false });
+visionWorld.units.set(902, { id: 902, owner: 1, team: 1, x: 100, y: 950, sightDay: 0, sightNight: 0, flying: false, hp: 100, neutralPassive: false });
+vp0.rebuild(regs());
+check("a unit in plain sight is not 'invisible'", vh.isUnitInvisibleTo(901, 0), false);
+check("an enemy out in the black, not invisible at all, is", vh.isUnitInvisibleTo(902, 0), true);
+check("…which is exactly not IsUnitVisible", vh.isUnitVisibleTo(902, 0), false);
+check("…and it is still not 'detected'", vh.isUnitDetectedTo(902, 0), false);
+check("a unit that no longer exists is neither", vh.isUnitInvisibleTo(999, 0), false);
+visionWorld.units.delete(901);
+visionWorld.units.delete(902);
+vp0.rebuild(regs());
+
 // The campaigns' reveal-and-ping: a VISIBLE modifier started and destroyed on adjacent lines,
 // with no rebuild in between (Blackrock & Roll's Blademaster, Ravages of the Plague's Fountain of
 // Health). The spot must come out EXPLORED — on the minimap, and fogged rather than black — and

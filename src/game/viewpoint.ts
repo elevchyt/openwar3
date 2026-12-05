@@ -630,7 +630,7 @@ export class VisionSet {
   //     IsUnitVisible   eyes on it RIGHT NOW
   //     IsUnitFogged    in the grey — explored, but nobody is looking
   //     IsUnitMasked    in the black — never explored
-  //     IsUnitInvisible it is invisible to these eyes
+  //     IsUnitInvisible these eyes do NOT have it, for any reason (fact 46 — see below)
   //     IsUnitDetected  it is invisible and these eyes see it anyway (True Sight)
   //
   // They answer from the same viewpoint the renderer draws from, so what a script believes a
@@ -667,14 +667,20 @@ export class VisionSet {
     return u ? !this.viewpointFor(player).hasExplored(u) : false;
   }
 
-  /** `IsUnitInvisible` / `IsUnitDetected` — the two halves of one state. An invisible unit is
-   *  either hidden from these eyes or revealed to them by True Sight, and never both, so the
-   *  pair is `invisHides` read from each side. A unit that is not invisible at all is neither. */
+  /** `IsUnitInvisible` — is this unit out of these eyes' sight, for ANY reason? Despite its
+   *  name the native does not ask about the invisibility STATE: it is true for every unit the
+   *  player cannot see — in the fog, in the black, hidden by `ShowUnit`, or invisible and
+   *  undetected — and false for one the player sees, an invisible unit True Sight has caught
+   *  included. Hive "Game & Editor — Facts Megathread" fact 46, measured on Reforged 3.0.x.
+   *  So it is exactly the negation of `IsUnitVisible`; a script that means the state asks
+   *  `IsUnitDetected` (below) or the buff. A unit that no longer exists is neither. */
   unitInvisibleTo(player: number, unitId: number): boolean {
-    const u = this.world.units.get(unitId);
-    return !!u?.invisible && this.viewpointFor(player).invisHides(u);
+    if (!this.world.units.has(unitId)) return false;
+    return !this.unitVisibleTo(player, unitId);
   }
 
+  /** `IsUnitDetected` — the unit is invisible and these eyes see it anyway (True Sight). A unit
+   *  that is not invisible at all is not "detected". */
   unitDetectedTo(player: number, unitId: number): boolean {
     const u = this.world.units.get(unitId);
     return !!u?.invisible && !this.viewpointFor(player).invisHides(u);
