@@ -648,6 +648,9 @@ export interface JassUnit {
    *  `IsUnitAliveBJ`; a removed unit has no widget left and drops out of them (see
    *  natives/groups.ts liveMembers). */
   removed?: boolean;
+  /** The game time (Runtime.gameTime) `RemoveUnit` was called at: until the clock next moves the
+   *  handle still answers its type id (natives/world.ts GetUnitTypeId). */
+  removedAt?: number;
   /** SetUnitUserData / GetUnitUserData — the "custom value" every unit carries. Pure
    *  script state (the engine never reads it), so it lives on the handle. */
   userData?: number;

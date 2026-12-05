@@ -815,5 +815,37 @@ endfunction
   check('RegionAddCell puts back the one 32×32 cell its point is in', `${In(33, 33)} ${In(63, 63)} ${In(70, 40)}`, 'true true false');
 }
 
+{
+  console.log('--- a removed unit keeps its type id until the frame is over (#418) ---');
+  // Hive "Game & Editor — Facts Megathread" fact 20, measured on Reforged 3.0.x.
+  let next = 1;
+  const removed = [];
+  const hooks = { createUnit: () => next++, removeUnit: (id) => removed.push(id) };
+  const { interp, call } = boot(`
+globals
+    unit u = null
+    integer later = -1
+endglobals
+function Later takes nothing returns nothing
+    set later = GetUnitTypeId(u)
+endfunction
+function Remove takes nothing returns integer
+    set u = CreateUnit(Player(0), 'hfoo', 0., 0., 0.)
+    call RemoveUnit(u)
+    call TimerStart(CreateTimer(), 0., false, function Later)
+    return GetUnitTypeId(u)
+endfunction
+function TypeNow takes nothing returns integer
+    return GetUnitTypeId(u)
+endfunction
+`, { hooks });
+  const HFOO = Buffer.from('hfoo').readInt32BE(0);
+  check('right after RemoveUnit the handle still answers its type', call('Remove'), HFOO);
+  check('…and the sim unit was removed', removed.join(), '1');
+  interp.advanceTime(1 / 60);
+  check('a 0 s timer later it answers 0', interp.rt.globals.get('later').n, 0);
+  check('…and so does every read after that', call('TypeNow'), 0);
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');
 process.exit(failures ? 1 : 0);

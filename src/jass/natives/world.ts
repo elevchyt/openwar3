@@ -193,6 +193,7 @@ export function registerWorldNatives(rt: Runtime): void {
       // Out of the WORLD, not merely dead — and that difference is one every group has to
       // honour, so it is recorded on the handle (see natives/groups.ts liveMembers).
       u.removed = true;
+      u.removedAt ??= c.rt.gameTime;
       if (u.simId >= 0) c.rt.hooks?.removeUnit?.(u.simId);
     }
     return JNULL;
@@ -462,7 +463,16 @@ export function registerWorldNatives(rt: Runtime): void {
     if (u && u.simId >= 0) c.rt.hooks?.wakeUnit?.(u.simId);
     return JNULL;
   });
-  def(rt, "GetUnitTypeId", (c, a) => jInt(unit(c, a[0]) ? rawcodeToInt(unit(c, a[0])!.typeId) : 0));
+  // A REMOVED unit keeps its type id for the rest of the frame it was removed in and answers 0
+  // from the next one on — after a 0 s timer — which is how a script asks "is this handle still
+  // a unit" (Hive "Game & Editor — Facts Megathread" fact 20, measured on Reforged 3.0.x). The
+  // frame is the sim step, i.e. the game clock moving (Interpreter.advanceTime). It answered the
+  // type for ever, so `GetUnitTypeId(u) == 0` never passed.
+  def(rt, "GetUnitTypeId", (c, a) => {
+    const u = unit(c, a[0]);
+    if (!u || (u.removed && c.rt.gameTime > (u.removedAt ?? -Infinity))) return jInt(0);
+    return jInt(rawcodeToInt(u.typeId));
+  });
   def(rt, "GetOwningPlayer", (c, a) => c.rt.playerHandle(unit(c, a[0])?.player ?? neutralSlot(PlayerSlot.NeutralPassive)));
   // Position/facing prefer the live sim value (a script-created unit's handle keeps its
   // spawn-time x/y/facing; an adopted unit's is only refreshed on the event pump).
