@@ -268,8 +268,9 @@ export interface SelectionInfo {
   hexSecondsLeft: number;
   hexFrac: number;
   /** Active auras/buffs/debuffs, as the info panel's Status row shows them: the BUFF's
-   *  own icon, name and tooltip body (`Buffart`/`Bufftip`/`Buffubertip`). */
-  buffs: Array<{ icon: string; name: string; tip: string }>;
+   *  own icon, name and tooltip body (`Buffart`/`Bufftip`/`Buffubertip`), and whether it is a
+   *  NEGATIVE one (SimBuff.hostile), which titles its tooltip red rather than green. */
+  buffs: Array<{ icon: string; name: string; tip: string; hostile: boolean }>;
   /** Who is ABOARD — the cargo panel's slots (docs/transports.md): each passenger's id, icon,
    *  health, and the SEATS it takes (UnitDef.cargoSize — a Demolisher spans two). Empty for
    *  anything with nobody inside, which is almost everything. */
@@ -9310,16 +9311,20 @@ export class RtsController {
    *  to fill the gap — a row of icons with a placeholder in it is not a row of icons.
    *
    *  One WC3 buff is often several of ours — an Inner Fire is an armour buff AND a damage buff,
-   *  a Slow Poison a dot AND a slow — so entries de-dupe on the row: one state, one icon. */
-  private statusBuffsFor(u: RenderUnit): Array<{ icon: string; name: string; tip: string }> {
+   *  a Slow Poison a dot AND a slow — so entries de-dupe on the row: one state, one icon.
+   *
+   *  Its polarity rides along (`hostile`): the game titles a positive buff's tooltip GREEN and a
+   *  negative one's RED (Spirit Link against Curse, read off the 1.30.4 client), and no file
+   *  says which a buff is — SimBuff.hostile is where that is decided. */
+  private statusBuffsFor(u: RenderUnit): Array<{ icon: string; name: string; tip: string; hostile: boolean }> {
     if (!u.buffs.length) return [];
-    const out: Array<{ icon: string; name: string; tip: string }> = [];
+    const out: Array<{ icon: string; name: string; tip: string; hostile: boolean }> = [];
     const seen = new Set<string>();
     for (const b of u.buffs) {
       const row = this.abilities.buff(b.buffId || KIND_BUFF_ROW[b.kind] || "");
       if (!row?.icon || seen.has(row.id)) continue;
       seen.add(row.id);
-      out.push({ icon: row.icon, name: row.name, tip: this.tipText(row.tip) });
+      out.push({ icon: row.icon, name: row.name, tip: this.tipText(row.tip), hostile: !!b.hostile });
     }
     return out;
   }

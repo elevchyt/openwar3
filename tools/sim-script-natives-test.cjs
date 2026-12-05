@@ -145,12 +145,14 @@ console.log("\nUnitAddType / UnitRemoveType — 9..20 only (hiveworkshop 218444)
 console.log("\nthe buff filters");
 {
   const friend = unit({ team: 0 }), foe = unit({ team: 1 });
+  // `hostile` is the polarity the sim stamps where a buff LANDS (SimBuff.hostile): laid by a
+  // side hostile to the holder, or — the caster already gone — a harmful KIND (the stun).
   const buffs = () => [
     { kind: "haste", sourceId: friend.id, timeLeft: 10, undispellable: false, tag: "bloodlust" },
-    { kind: "slow", sourceId: foe.id, timeLeft: 10, undispellable: false, tag: "slow" },
+    { kind: "slow", sourceId: foe.id, timeLeft: 10, undispellable: false, hostile: true, tag: "slow" },
     { kind: "armor", sourceId: friend.id, timeLeft: Infinity, undispellable: false, tag: "aura" },
-    { kind: "dot", sourceId: foe.id, timeLeft: Infinity, undispellable: true, tag: "doom" },
-    { kind: "stun", sourceId: 9999, timeLeft: 2, undispellable: false, tag: "orphan stun" },
+    { kind: "dot", sourceId: foe.id, timeLeft: Infinity, undispellable: true, hostile: true, tag: "doom" },
+    { kind: "stun", sourceId: 9999, timeLeft: 2, undispellable: false, hostile: true, tag: "orphan stun" },
   ];
   const q = (o) => ({ positive: false, negative: false, magic: false, physical: false, timedLife: true, aura: false, autoDispel: false, ...o });
   const t = unit({ team: 0 });

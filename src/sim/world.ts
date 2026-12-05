@@ -565,7 +565,7 @@ export interface BuffQuery {
 }
 
 /** The kinds that are harmful whoever cast them — polarity's fallback when a buff's source is
- *  gone (SimWorld.buffIsPositive). */
+ *  gone or neutral (SimWorld.buffHostile). */
 const NEGATIVE_BUFF_KINDS: ReadonlySet<BuffKind> = new Set<BuffKind>([
   "stun", "slow", "dot", "sleep", "silence", "hex", "root", "vuln", "miss", "mark", "ethereal", "dusted",
 ]);
@@ -636,6 +636,14 @@ export interface SimBuff {
    *  not the numbers, so a map's edited row — and a patched one — is read like any other. */
   procAbility?: string;
   procRank?: number;
+  /** A NEGATIVE buff — the info panel draws its Status tooltip's title RED rather than green,
+   *  and `UnitRemoveBuffsEx` / `UnitCountBuffsEx` sort on it (buffsMatching). Stamped where the
+   *  buff LANDS (applyBuffInternal → `buffHostile`), because polarity is not in the data:
+   *  `AbilityBuffData.slk`'s only flag is `isEffect`, 0 for Bloodlust and Curse alike, and no
+   *  file colours a `Bufftip`. What decides it is who put the buff there — the rule spells.ts
+   *  `worthDispelling` argues — and the source is asked while it still exists: a Curse from a
+   *  Banshee who has since died is still a Curse. Set only when true, like `meld`. */
+  hostile?: boolean;
 }
 
 /** The ORB EFFECT one blow carries, once the priority ladder has picked it (see
@@ -17358,7 +17366,13 @@ export class SimWorld {
         // buff the unit is under, so a Hex re-cast at 2 seconds left reads full rather than
         // ending up over 100% of the first cast's window.
         existing.total = existing.timeLeft;
-        existing.sourceId = init.sourceId;
+        if (existing.sourceId !== init.sourceId) {
+          existing.sourceId = init.sourceId;
+          // A new caster may be on the other side (an aura's carrier changing hands); asked only
+          // when the caster changes, since this is the aura pass's innermost call.
+          if (this.buffHostile(u, init.sourceId, init.kind)) existing.hostile = true;
+          else delete existing.hostile;
+        }
         existing.delay = init.delay ?? 0; // a re-cast restarts the transition
         if (init.art) existing.art = init.art;
         if (init.buffId) existing.buffId = init.buffId;
@@ -17370,7 +17384,19 @@ export class SimWorld {
       }
     }
     const art = init.art ?? "";
-    u.buffs.push({ kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks });
+    u.buffs.push({ kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined });
+  }
+
+  /** Is a buff from `sourceId` on `u` a NEGATIVE one (SimBuff.hostile)? Laid by a side that is
+   *  hostile to the holder — the sim's own directed `hostile`, so a campaign's one-way alliance
+   *  reads as the map wrote it. A NEUTRAL PASSIVE source is nobody's enemy and so says nothing
+   *  (a Fountain of Health's aura, a map's dummy caster), and neither does a source that is
+   *  already gone; both fall back on the KIND — a stun, a slow, a damage-over-time is negative
+   *  whoever cast it. */
+  private buffHostile(u: SimUnit, sourceId: number, kind: BuffKind): boolean {
+    const src = sourceId === u.id ? u : this.units.get(sourceId);
+    if (src && !src.neutralPassive) return this.hostile(src, u);
+    return NEGATIVE_BUFF_KINDS.has(kind);
   }
 
   private interruptForStun(u: SimUnit): void {
@@ -20721,10 +20747,11 @@ export class SimWorld {
    * remove, `positive`/`negative` each ADD a class (both false removes nothing); to count,
    * both false counts both.
    *
-   *  · Polarity is who PUT the buff there — the bearer's own side is a buff it wanted, anyone
-   *    else's one it did not (the reading spells.ts `worthDispelling` makes, since
-   *    `AbilityBuffData.slk` records none). A buff whose source is gone falls back on its KIND:
-   *    a stun, a slow or a damage-over-time is negative whoever cast it.
+   *  · Polarity is who PUT the buff there — a side hostile to the bearer laid one it did not
+   *    want, anyone else one it did (the reading spells.ts `worthDispelling` makes, since
+   *    `AbilityBuffData.slk` records none). Read when the buff LANDED (SimBuff.hostile), so a
+   *    Curse outlives its Banshee as a Curse; a source that was gone or neutral already falls
+   *    back on its KIND: a stun, a slow or a damage-over-time is negative whoever cast it.
    *  · Magical vs physical is recorded on no buff here, so every buff counts as magical:
    *    `magic` alone or neither matches them all, `physical` alone matches none, and both match
    *    none ("Specifying both magic and physical as true will not include any buff").
@@ -20740,13 +20767,11 @@ export class SimWorld {
       if (!q.aura && !clockedBuff(b)) return false;
       if (q.autoDispel && survivesDispel(b)) return false;
       if (anyPolarity) return true;
-      return this.buffIsPositive(u, b) ? q.positive : q.negative;
+      return this.buffIsPositive(b) ? q.positive : q.negative;
     });
   }
-  private buffIsPositive(u: SimUnit, b: SimBuff): boolean {
-    const src = this.units.get(b.sourceId);
-    if (src) return src.team === u.team;
-    return !NEGATIVE_BUFF_KINDS.has(b.kind);
+  private buffIsPositive(b: SimBuff): boolean {
+    return !b.hostile; // decided where the buff landed — see SimBuff.hostile
   }
   removeBuffs(unitId: number, q: BuffQuery): number {
     const u = this.units.get(unitId);
@@ -28579,7 +28604,7 @@ export class SimWorld {
     for (const b of target.buffs) if (b.kind === "vuln") vuln = Math.max(vuln, b.value);
     const reduction = armorDamageReduction(target.armor);
     const final = rawDamage * typeMult * (1 + vuln) * (1 - reduction);
-    return this.landDamage(target, this.spiritLinkSplit(target, final), attackerId, true, weaponSound, blow);
+    return this.landDamage(target, this.spiritLinkSplit(target, final, attacker), attackerId, true, weaponSound, blow);
   }
 
   /**
@@ -28651,9 +28676,6 @@ export class SimWorld {
     return Math.max(Math.min(damage, this.dataOf(lvl, 1, 3)), damage - ignored);
   }
 
-  /** Spirit Link (Aspl): `linkShare` of a post-armor hit is spread equally across the linked
-   *  group (each living member, including the target, takes an equal share); the rest stays
-   *  on the target. Returns the reduced amount the target itself should take. */
   /** Take `u` out of its Spirit Link: it stops sharing, and the rest of the group stops sharing
    *  with it. The others stay linked among themselves for as long as their own buffs last —
    *  a dispel lands on ONE unit and takes that unit's buff, nobody else's. */
@@ -28666,17 +28688,39 @@ export class SimWorld {
     u.linkGroup = [];
   }
 
-  private spiritLinkSplit(target: SimUnit, dmg: number): number {
+  /**
+   * Spirit Link (Aspl): `linkShare` of a post-armor hit is spread equally across the linked
+   * group (each living member, including the target, takes an equal share); the rest stays on
+   * the target. Returns the reduced amount the target itself should take.
+   *
+   * Two rules the developer set, both from the game:
+   *  · Only an ENEMY's blow is shared — the sim's directed `hostile(attacker, target)`. A unit
+   *    you force-attack yourself, an ally's stray splash or a blow with no attacker at all lands
+   *    on the unit it hit and on nobody else.
+   *  · A SHARE is never fatal. Damage that reaches a member through the link and would kill it
+   *    leaves it at 1 hit point instead, and DISPELS that member's link (its `[Bspl]` buff and
+   *    its place in the group, breakSpiritLink) — so the next shared blow cannot reach it at all.
+   *    The unit actually STRUCK keeps its own slice in what this returns, and that can kill it
+   *    like any blow: it is the unit's own damage, not the link's.
+   */
+  private spiritLinkSplit(target: SimUnit, dmg: number, attacker: SimUnit | undefined): number {
     if (target.linkT <= 0 || target.linkGroup.length < 2 || dmg <= 0) return dmg;
+    if (!attacker || attacker === target || !this.hostile(attacker, target)) return dmg;
     const members = target.linkGroup.map((id) => this.units.get(id)).filter((u): u is SimUnit => !!u && u.hp > 0 && u.linkT > 0);
     if (members.length < 2) return dmg;
     const share = target.linkShare;
     const per = (dmg * share) / members.length; // equal slice for every linked unit
     for (const m of members) {
       if (m === target || this.godProtected(m)) continue;
-      m.hp -= per; // already post-armor; spirit-shared damage isn't reduced again
-      this.breakItemRegen(m); // …and a share is damage: it takes the linked unit's salve with it
-      if (m.hp <= 0) this.kill(m);
+      this.breakItemRegen(m); // a share is damage: it takes the linked unit's salve with it
+      if (m.hp - per > 0) {
+        m.hp -= per; // already post-armor; spirit-shared damage isn't reduced again
+        continue;
+      }
+      m.hp = Math.min(m.hp, 1);
+      m.buffs = m.buffs.filter((b) => b.group !== SPIRIT_LINK_GROUP);
+      this.breakSpiritLink(m);
+      this.recomputeStats(m);
     }
     return dmg * (1 - share) + per; // target keeps the unshared part + its own slice
   }

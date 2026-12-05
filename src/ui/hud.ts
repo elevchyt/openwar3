@@ -254,8 +254,9 @@ export interface HudSelection {
   hexSecondsLeft: number;
   hexFrac: number;
   /** Active auras/buffs/debuffs, as the info panel's Status row shows them: the BUFF's
-   *  own icon, name and tooltip body (`Buffart`/`Bufftip`/`Buffubertip`). */
-  buffs: Array<{ icon: string; name: string; tip: string }>;
+   *  own icon, name and tooltip body (`Buffart`/`Bufftip`/`Buffubertip`), and whether it is a
+   *  NEGATIVE one (SimBuff.hostile), which titles its tooltip red rather than green. */
+  buffs: Array<{ icon: string; name: string; tip: string; hostile: boolean }>;
   /** Who is ABOARD a cargo hold — a Zeppelin's passengers, a Burrow's peons — for the cargo
    *  panel that replaces the stat lines while anybody is in there (docs/transports.md). Each
    *  entry is one passenger; `size` is the SEATS it takes (a Demolisher spans two slots, the
@@ -5015,8 +5016,9 @@ export class GameHud {
    *
    *  Hovering one tooltips it exactly as the game does — the buff's `Bufftip` as the title
    *  over its `Buffubertip` ("This unit has Bloodlust; its attack rate and movement speed are
-   *  increased.") — in the same slab above the command card every other HUD tooltip uses. */
-  private renderStatus(buffs: Array<{ icon: string; name: string; tip: string }>): void {
+   *  increased.") — in the same slab above the command card every other HUD tooltip uses, the
+   *  title green for a positive buff and red for a negative one. */
+  private renderStatus(buffs: Array<{ icon: string; name: string; tip: string; hostile: boolean }>): void {
     this.selStatus.hidden = buffs.length === 0;
     for (let i = 0; i < this.selStatusSlots.length; i++) {
       const slot = this.selStatusSlots[i];
@@ -5042,7 +5044,11 @@ export class GameHud {
       slot.onpointerenter = () => {
         this.buffHover = i;
         const desc = b.tip ? `<div class="hud-tooltip-desc">${wc3ToHtml(b.tip)}</div>` : "";
-        this.setTooltip(`<div class="hud-tooltip-title">${wc3ToHtml(b.name)}</div>${desc}`);
+        // The title is GREEN for a positive buff and RED for a negative one — the game's
+        // own Status tooltip, read off the 1.30.4 client (Spirit Link / Bloodlust green,
+        // Curse / Slow red). The Bufftip carries no colour code; the engine adds it.
+        const tone = b.hostile ? "hud-tooltip-buff-negative" : "hud-tooltip-buff-positive";
+        this.setTooltip(`<div class="hud-tooltip-title ${tone}">${wc3ToHtml(b.name)}</div>${desc}`);
       };
       slot.onpointerleave = () => {
         this.buffHover = -1;

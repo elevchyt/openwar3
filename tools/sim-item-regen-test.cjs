@@ -103,7 +103,8 @@ function check(what, got, want, tol = 0.01) {
   const hero = unit({ hp: 500 });
   applyRegen(walker, 400, 0, 45);
   for (const u of [walker, hero]) { u.linkT = 10; u.linkShare = 0.5; u.linkGroup = [walker.id, hero.id]; }
-  world.spiritLinkSplit(hero, 40); // the split itself; applyDamage's armor pass is not the point here
+  const foe = unit({ team: 1 }); // only an ENEMY's blow is shared
+  world.spiritLinkSplit(hero, 40, foe); // the split itself; applyDamage's armor pass is not the point here
   check("a spirit-linked share dispels the OTHER unit's", walker.buffs.filter((b) => b.group?.startsWith("item:regen")).length, 0);
 }
 

@@ -2309,6 +2309,12 @@ body.hud-tooltip-skinned .unit-crew-count::after {
    is NOT drawn larger than the body, which is most of what made ours read wrong. */
 .hud-tooltip-title { font-size: var(--font-ToolTipName, 14px); color: #fff; }
 .hud-tooltip-title b { color: #ffcc00; font-weight: 400; } /* the |cffffcc00 hotkey gold */
+/* A Status-row buff's title (hud.ts renderStatus): green when positive, red when negative.
+   Sampled off the 1.30.4 client's slab — the glyph cores read (14,246,18) for Spirit Link and
+   (227,10,9) for Curse through the screenshot's compression, i.e. the pure |cff00ff00 /
+   |cffff0000 pair the engine's colour codes use. */
+.hud-tooltip-title.hud-tooltip-buff-positive { color: #00ff00; }
+.hud-tooltip-title.hud-tooltip-buff-negative { color: #ff0000; }
 /* Tight leading, as the reference shot has it — 1.4 opened the body into a paragraph. */
 .hud-tooltip-desc { font-size: var(--font-ToolTipDesc, 14px); color: #fff; line-height: 1.2; }
 .hud-tooltip-desc + .hud-tooltip-desc { margin-top: 0.5em; }

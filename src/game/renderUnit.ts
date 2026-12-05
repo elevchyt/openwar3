@@ -80,6 +80,10 @@ export interface RenderBuff {
    *  Status line beside it still asks only which row the buff is. */
   readonly timeLeft: number;
   readonly total: number;
+  /** A NEGATIVE buff (SimBuff.hostile): the Status tooltip titles it red, a positive one green.
+   *  Decided on the authority, where the buff landed, and carried — a client may not see the
+   *  caster to ask. */
+  readonly hostile?: boolean;
 }
 
 /**

@@ -368,3 +368,21 @@ with it on purpose. DotA v6.71b has 32: its "Spell Damage Reduction" rows, its h
 `A20L`, the invisibility Smoke of Deceit hands out — a copy of Rikimaru's ultimate with the
 same `Art` and `Buttonpos`, rank 1's words emptied and nothing else changed. In the real client
 the smoked hero's card is empty in that cell and Rikimaru's shows the icon.
+
+## A Status buff's title is green or red, and no file says which
+
+Hovering a Status-row icon raises the same slab: the buff row's `Bufftip` over its
+`Buffubertip`. The TITLE is coloured — green for a positive buff (Bloodlust, Unholy Frenzy,
+Lightning Shield, Spirit Link), red for a negative one (Curse, Slow) — read off the 1.30.4
+client, whose glyph cores sample as (14,246,18) and (227,10,9) through a compressed screenshot:
+the pure `|cff00ff00` / `|cffff0000` pair (`.hud-tooltip-buff-positive`/`-negative`).
+
+Nothing in the install carries that colour or the polarity behind it. `Bufftip` is plain text,
+and `AbilityBuffData.slk`'s only flag, `isEffect`, is 0 for Bloodlust and Curse alike. So the
+polarity is decided the way the dispels already decide it (spells.ts `worthDispelling`): by WHO
+LAID THE BUFF. `SimBuff.hostile` is stamped where a buff lands (`applyBuffInternal` →
+`buffHostile`): laid by a side hostile to the holder (the sim's directed `hostile`) is negative;
+a source that is gone or NEUTRAL PASSIVE (a Fountain of Health's aura) falls back on the kind —
+a stun, a slow, a damage-over-time is negative whoever cast it. It is decided on the authority
+and crosses the wire as a bit (codec 16), because a client may not see the caster to ask, and
+`UnitRemoveBuffsEx`/`UnitCountBuffsEx` sort on the same stamp.
