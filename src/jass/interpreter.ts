@@ -1734,8 +1734,8 @@ export class Interpreter {
 
   /** Advance game time by `dt` seconds (pumped from the sim tick): expire timers, then
    *  resume any trigger thread whose `TriggerSleepAction` has run out (7.15). An expired
-   *  timer runs its TimerStart handler code and fires any trigger registered on it
-   *  (TriggerRegisterTimerExpireEvent); periodic timers re-arm.
+   *  timer fires any trigger registered on it (TriggerRegisterTimerExpireEvent) and then runs
+   *  its TimerStart handler code; periodic timers re-arm.
    *
    *  Expiries within one step happen in DUE-TIME order, not in the order the timers were
    *  created: a 0.01 s timer started after a 0.02 s one still fires first, and a periodic timer
@@ -1831,12 +1831,10 @@ export class Interpreter {
 
   private expireTimer(t: TimerObj): void {
     const responses = new Map<string, JassValue>([["ExpiredTimer", jHandle(t.handleId, "timer")]]);
-    // A timer handler runs on its own thread — WC3 lets one TriggerSleepAction (and the
-    // periodic re-arm keeps ticking while it sleeps).
-    if (t.handlerFn) {
-      const ts = new Trace();
-      this.startThread(`timer#${t.handleId}`, this.callFunctionG(t.handlerFn, [], ts), ts, responses);
-    }
+    // The TRIGGERS registered on the timer run BEFORE the timer's own TimerStart callback —
+    // Hive "Game & Editor — Facts Megathread" fact 12, measured on Reforged 3.0.x. They ran
+    // after it here, so a trigger that reads state the callback resets (or a callback that
+    // destroys the timer) saw the wrong half of the expiry.
     // Only THIS timer's registrations (Runtime.regsFor) — this loop used to walk every
     // registration in the map once per expiry, of every timer.
     for (const reg of this.rt.regsFor(`timerExpire#${t.handleId}`)) {
@@ -1852,6 +1850,12 @@ export class Interpreter {
         // `TriggerExecuteBJ` gates on TriggerEvaluate, not on the enabled flag).
         if (trig) this.fireTrigger(trig, this.withTrigger(responses, trig, reg));
       }
+    }
+    // A timer handler runs on its own thread — WC3 lets one TriggerSleepAction (and the
+    // periodic re-arm keeps ticking while it sleeps).
+    if (t.handlerFn) {
+      const ts = new Trace();
+      this.startThread(`timer#${t.handleId}`, this.callFunctionG(t.handlerFn, [], ts), ts, responses);
     }
   }
 

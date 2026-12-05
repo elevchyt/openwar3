@@ -641,5 +641,32 @@ endfunction
   check('not false and false', call('N3'), false);
 }
 
+{
+  console.log('--- a timer-expire trigger runs before the timer\'s own callback (#430) ---');
+  // Hive "Game & Editor — Facts Megathread" fact 12, measured on Reforged 3.0.x.
+  const { interp } = boot(`
+globals
+    string seen = ""
+endglobals
+function Callback takes nothing returns nothing
+    set seen = seen + "c"
+endfunction
+function OnExpire takes nothing returns boolean
+    set seen = seen + "t"
+    return false
+endfunction
+function Arm takes nothing returns nothing
+    local timer tm = CreateTimer()
+    local trigger tr = CreateTrigger()
+    call TriggerRegisterTimerExpireEvent(tr, tm)
+    call TriggerAddCondition(tr, Condition(function OnExpire))
+    call TimerStart(tm, 0.1, false, function Callback)
+endfunction
+`);
+  interp.callFunction('Arm', []);
+  for (let i = 0; i < 4; i++) interp.advanceTime(0.05);
+  check('the trigger, then the callback', interp.rt.globals.get('seen').s, 'tc');
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');
 process.exit(failures ? 1 : 0);
