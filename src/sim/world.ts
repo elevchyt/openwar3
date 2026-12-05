@@ -5,7 +5,7 @@ import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
 import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
 import { BlightGrid } from "./blight";
-import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_IMMEDIATE_LANDING, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance, leavesForm } from "../data/abilities";
+import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type AbilityWrite, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_IMMEDIATE_LANDING, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance, leavesForm } from "../data/abilities";
 import { type ItemRegistry, type ItemDef } from "../data/items";
 import { destructableLifeDead, unitLifeDead } from "../data/life";
 import { cloneAbilityDef, readAbilityField, writeAbilityField } from "../data/objectData";
@@ -4561,12 +4561,15 @@ export interface HeldAbilityState {
   list?: string[];
   /** [ability id, level] for every ability a script moved off level 1. */
   levels?: Array<[string, number]>;
-  /** Its own rows, as far as a client's readers go. */
-  rows?: Array<{
-    id: string;
-    target: string;
-    levels: Array<{ cost: number; cooldown: number; duration: number; heroDuration: number; castRange: number; area: number; castTime: number; data: number[] }>;
-  }>;
+  /** Its own rows, each as the script writes that made it (AbilityDef.scriptWrites). */
+  rows?: Array<{ id: string; writes: AbilityWrite[] }>;
+}
+
+/** Two write logs say the same thing (same writes in the same order). */
+function sameWrites(a: readonly AbilityWrite[], b: readonly AbilityWrite[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i][0] !== b[i][0] || a[i][1] !== b[i][1] || a[i][2] !== b[i][2]) return false;
+  return true;
 }
 
 /** An ability row seen from one of its higher levels: `levelData[0]` is level `rank`. Cached per
@@ -16506,10 +16509,8 @@ export class SimWorld {
    *  without this its own records held the TYPE's list, level 1 and the type's rows: its
    *  inventory cooldown sweep, its aiming, the aura check and its local prediction of a press
    *  all read those (RtsController.itemActiveCooldown / useItem, MapViewerScene's aura test).
-   *  A row crosses as the fields those readers take — per level its cost, cooldown, durations,
-   *  range, area, cast time and the nine `Data` numbers, and the row's target type — laid over
-   *  the type's row on arrival (`adoptHeldAbilityState`); text and art are left as the type's.
-   *  Effects never ride on it: the host computes every one. */
+   *  A row crosses as its script writes (`AbilityDef.scriptWrites`) and is rebuilt from them on
+   *  arrival (`adoptHeldAbilityState`). Effects never ride on it: the host computes every one. */
   heldAbilityState(itemEntity: number): HeldAbilityState | undefined {
     const list = this.itemAbilityLists.get(itemEntity);
     const levels = this.itemAbilityLevels.get(itemEntity);
@@ -16518,16 +16519,7 @@ export class SimWorld {
     const out: HeldAbilityState = {};
     if (list) out.list = [...list];
     if (levels?.size) out.levels = [...levels];
-    if (rows?.size) {
-      out.rows = [...rows].map(([id, def]) => ({
-        id,
-        target: def.target,
-        levels: def.levelData.map((l) => ({
-          cost: l.cost, cooldown: l.cooldown, duration: l.duration, heroDuration: l.heroDuration,
-          castRange: l.castRange, area: l.area, castTime: l.castTime, data: [...l.data],
-        })),
-      }));
-    }
+    if (rows?.size) out.rows = [...rows].map(([id, def]) => ({ id, writes: def.scriptWrites ?? [] }));
     return out;
   }
 
@@ -16542,18 +16534,11 @@ export class SimWorld {
       this.itemAbilityDefs.delete(itemEntity);
       return;
     }
+    const before = this.itemAbilityDefs.get(itemEntity);
     const byItem = new Map<string, AbilityDef>();
     for (const r of state.rows) {
-      const base = this.abilities?.get(r.id);
-      if (!base) continue;
-      const own = cloneAbilityDef(base);
-      own.target = r.target as AbilityDef["target"];
-      own.levelData = r.levels.map((l, i) => ({
-        ...(own.levelData[Math.min(i, own.levelData.length - 1)] ?? emptyAbilityLevel()),
-        cost: l.cost, cooldown: l.cooldown, duration: l.duration, heroDuration: l.heroDuration,
-        castRange: l.castRange, area: l.area, castTime: l.castTime, data: [...l.data],
-      }));
-      byItem.set(r.id, own);
+      const own = this.abilityRowFromWrites(r.id, r.writes, before?.get(r.id));
+      if (own) byItem.set(r.id, own);
     }
     this.itemAbilityDefs.set(itemEntity, byItem);
   }
@@ -16598,7 +16583,28 @@ export class SimWorld {
     if (!meta) return false;
     const own = this.ownAbilityDef(ref);
     if (!own || !writeAbilityField(own, metaId, level, value, meta)) return false;
+    // …and remember it, the last write per field and level: the row a LAN client is handed.
+    const log = (own.scriptWrites ??= []);
+    const at = log.findIndex(([m, l]) => m === metaId && l === level);
+    if (at >= 0) log[at] = [metaId, level, value];
+    else log.push([metaId, level, value]);
     return true;
+  }
+
+  /** The client half of `AbilityDef.scriptWrites`: the type's row with the host's writes laid
+   *  over it, through the same `writeAbilityField` the host's own writes went through — so the
+   *  rebuilt row is the host's, text and art included. `prev` is the row this record built
+   *  last payload; it is kept when the writes are the same, so a row is rebuilt only when a
+   *  script has written something since (Test of Balance writes one ten times a second). */
+  abilityRowFromWrites(abilId: string, writes: readonly AbilityWrite[], prev?: AbilityDef): AbilityDef | undefined {
+    if (prev?.scriptWrites && sameWrites(prev.scriptWrites, writes)) return prev;
+    const base = this.abilities?.get(abilId);
+    const meta = this.abilities?.meta;
+    if (!base || !meta) return undefined;
+    const own = cloneAbilityDef(base);
+    for (const [metaId, level, value] of writes) writeAbilityField(own, metaId, level, value, meta);
+    own.scriptWrites = writes.map((w) => [...w] as AbilityWrite);
+    return own;
   }
 
   /** `BlzGetAbility…Field`: read one field of an instance, or undefined. */

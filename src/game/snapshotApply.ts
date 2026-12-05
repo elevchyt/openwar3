@@ -1,4 +1,5 @@
 import type { SimItem, SimUnit, ShopStock, SimProjectile, SimCorpse, FallenHero, HeldAbilityState } from "../sim/world";
+import type { AbilityDef, AbilityWrite } from "../data/abilities";
 import { decodeStockTime, type BuildingSnapshot, type UnitSnapshot, type WorldSnapshot } from "./snapshot";
 
 /**
@@ -33,6 +34,8 @@ export interface ApplyWorld {
   /** `SimWorld.adoptHeldAbilityState` — a carried item's script-edited abilities, or none.
    *  Optional so the stub worlds tests pass keep compiling. */
   adoptHeldAbilityState?(itemEntity: number, state: HeldAbilityState | undefined): void;
+  /** `SimWorld.abilityRowFromWrites` — a unit's own ability row rebuilt from the host's writes. */
+  abilityRowFromWrites?(abilId: string, writes: readonly AbilityWrite[], prev?: AbilityDef): AbilityDef | undefined;
   /** In-flight missiles, upserted like items: present = written, absent = gone. Optional so
    *  the stub worlds tests pass keep compiling; the real `SimWorld` always has it. */
   readonly projectiles?: Map<number, SimProjectile>;
@@ -313,7 +316,15 @@ export function applyWorldSnapshot(world: ApplyWorld, snap: WorldSnapshot, creat
       morphed.push({ id: s.id, to: s.typeId });
     }
     if (!fresh && u.owner !== s.owner && !s.remembered) recoloured.push({ id: s.id, owner: s.owner });
+    // The rows this record rebuilt last payload, kept while the host's writes are unchanged.
+    const ownRows = s.abilityWrites && world.abilityRowFromWrites ? new Map(u.abilities.filter((a) => a.def).map((a) => [a.id, a.def!])) : null;
     writeUnitSnapshot(u, s);
+    if (ownRows && s.abilityWrites) {
+      for (const { id, writes } of s.abilityWrites) {
+        const ab = u.abilities.find((a) => a.id === id);
+        if (ab) ab.def = world.abilityRowFromWrites!(id, writes, ownRows.get(id));
+      }
+    }
     // Every carried item's edited abilities are the host's — or none, which forgets a state the
     // host has dropped (an ability taken back off, an item used up and its id handed on).
     if (world.adoptHeldAbilityState && !s.remembered) {

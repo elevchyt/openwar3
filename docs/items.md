@@ -60,9 +60,12 @@ hit. The level travels with the item, as its field writes do; what the original 
 a drop nothing we have records, so that part is ours.
 
 A LAN client never runs the map's script, so all three — an item's edited list, its abilities'
-levels and the numbers of its own rows — reach it in the snapshot (`UnitSnapshot.heldAbilities`,
+levels and its own rows — reach it in the snapshot (`UnitSnapshot.heldAbilities`,
 `SimWorld.heldAbilityState` on the host, `adoptHeldAbilityState` on the client), sent only for
-an item a script touched. Its inventory cooldown sweep, its aiming, the aura check and its local
+an item a script touched. A row crosses as the script WRITES that made it
+(`AbilityDef.scriptWrites`, the last per field and level), replayed over the type's row through
+the same `writeAbilityField` — exact for every field, text and art included, and a unit's own
+ability rows cross the same way (`UnitSnapshot.abilityWrites`). Its inventory cooldown sweep, its aiming, the aura check and its local
 prediction of a press read them; every EFFECT is still the host's.
 
 `applyItemAbility` returns three answers, and the distinction matters:

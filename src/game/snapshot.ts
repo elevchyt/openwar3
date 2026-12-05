@@ -1,4 +1,5 @@
 import { ArmorType, type AttackType } from "../data/enums";
+import type { AbilityWrite } from "../data/abilities";
 import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
@@ -426,6 +427,11 @@ export interface UnitSnapshot {
    *  which is every unit on a map that never calls the item-ability natives. A client's
    *  inventory sweep, aiming and aura check read them; nothing the host computes does. */
   heldAbilities?: Array<{ item: number; state: HeldAbilityState }>;
+  /** The unit's OWN abilities a script wrote fields of (`BlzSetAbility…Field` on
+   *  `BlzGetUnitAbility(u, id)`), each as its write log (AbilityDef.scriptWrites), keyed by the
+   *  ability id. ABSENT when there are none. A client rebuilds the row from it, so its command
+   *  card's cost, cooldown, range, AoE cursor and tooltip are the ones the host plays by. */
+  abilityWrites?: Array<{ id: string; writes: AbilityWrite[] }>;
   garrison: number[];
   garrisonCap: number;
 
@@ -907,11 +913,18 @@ export function rememberedUnit(u: SimUnit): UnitSnapshot {
 function heldAbilitiesOf(world: SnapshotWorld, u: SimUnit): { heldAbilities?: Array<{ item: number; state: HeldAbilityState }> } {
   if (!world.heldAbilityState) return {};
   let out: Array<{ item: number; state: HeldAbilityState }> | undefined;
-  for (const h of u.inventory) {
+  for (const h of u.inventory ?? []) {
     const state = h && world.heldAbilityState(h.id);
     if (state) (out ??= []).push({ item: h.id, state });
   }
   return out ? { heldAbilities: out } : {};
+}
+
+/** `UnitSnapshot.abilityWrites` for one unit, spread-able like `heldAbilitiesOf`. */
+function abilityWritesOf(u: SimUnit): { abilityWrites?: Array<{ id: string; writes: AbilityWrite[] }> } {
+  let out: Array<{ id: string; writes: AbilityWrite[] }> | undefined;
+  for (const a of u.abilities ?? []) if (a.def?.scriptWrites?.length) (out ??= []).push({ id: a.id, writes: a.def.scriptWrites });
+  return out ? { abilityWrites: out } : {};
 }
 
 export function snapshotFor(
@@ -1060,6 +1073,7 @@ export function snapshotFor(
       buffs: u.buffs,
       inventory: u.inventory,
       ...heldAbilitiesOf(world, u),
+      ...abilityWritesOf(u),
       garrison: u.garrison,
       garrisonCap: u.garrisonCap,
 

@@ -257,7 +257,16 @@ export const emptyAbilityLevel = (): AbilityLevel => ({
   data: new Array(9).fill(NaN), dataStr: new Array(9).fill(""), buffs: [], summon: "",
 });
 
+/** One script write of an ability field, as `writeAbilityField` takes it: the field's
+ *  `AbilityMetaData.slk` id, the 1-based level, the value. */
+export type AbilityWrite = [metaId: string, level: number, value: string | number];
+
 export interface AbilityDef {
+  /** Set on an INSTANCE's own row only (SimWorld.ownAbilityDef — a unit's or an item's ability a
+   *  script wrote a field of): every write, the last per field and level. It is the whole of
+   *  what the row differs from its type by, so a LAN client — which runs none of the script — is
+   *  handed the row as this list and rebuilds it (SimWorld.abilityRowFromWrites). */
+  scriptWrites?: AbilityWrite[];
   id: string; // alias (row id, e.g. "AHhb" or a custom "A000")
   code: string; // base ability code — the dispatch key
   isHero: boolean; // learnable hero ability (hero=1)

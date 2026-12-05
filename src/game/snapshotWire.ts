@@ -1,6 +1,6 @@
 import type { RallyPoint, SimAbility, SimBuff, HeldItem, HeldAbilityState } from "../sim/world";
 import type { ProjectileSnapshot, UnitSnapshot, WeaponSnapshot, WorldSnapshot } from "./snapshot";
-import type { BuffFx } from "../data/abilities";
+import type { AbilityWrite, BuffFx } from "../data/abilities";
 import { ArmorType } from "../data/enums";
 import { defenseTypeCode, defenseTypeFrom } from "../data/unitFieldCodes";
 
@@ -53,7 +53,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 17; // 17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
+const CODEC_VERSION = 18; // 18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
 
 const TWO_PI = Math.PI * 2;
 
@@ -180,6 +180,7 @@ class Writer {
   i16(v: number): void { this.ensure(2); this.view.setInt16(this.pos, v, true); this.pos += 2; }
   u32(v: number): void { this.ensure(4); this.view.setUint32(this.pos, v, true); this.pos += 4; }
   f32(v: number): void { this.ensure(4); this.view.setFloat32(this.pos, v, true); this.pos += 4; }
+  f64(v: number): void { this.ensure(8); this.view.setFloat64(this.pos, v, true); this.pos += 8; }
 
   /** Write the string table where the cursor stands: u16 count, then per string a u16
    *  byte length + UTF-8 bytes. */
@@ -190,6 +191,24 @@ class Writer {
       const written = textEncoder.encodeInto(s, this.bytes.subarray(this.pos + 2)).written;
       this.view.setUint16(this.pos, written, true);
       this.pos += 2 + written;
+    }
+  }
+}
+
+/** A script's ability-field writes (AbilityDef.scriptWrites): u16 count, then per write the
+ *  field id, a u16 level and its value — f64 for a number, so a real field crosses exactly as
+ *  the host wrote it, else an interned string. */
+function writeWrites(w: Writer, writes: readonly AbilityWrite[]): void {
+  w.u16(writes.length);
+  for (const [metaId, level, value] of writes) {
+    w.u16(w.intern(metaId));
+    w.u16(level);
+    if (typeof value === "number") {
+      w.u8(0);
+      w.f64(value);
+    } else {
+      w.u8(1);
+      w.u16(w.intern(value));
     }
   }
 }
@@ -209,6 +228,7 @@ class Reader {
   i16(): number { const v = this.view.getInt16(this.pos, true); this.pos += 2; return v; }
   u32(): number { const v = this.view.getUint32(this.pos, true); this.pos += 4; return v; }
   f32(): number { const v = this.view.getFloat32(this.pos, true); this.pos += 4; return v; }
+  f64(): number { const v = this.view.getFloat64(this.pos, true); this.pos += 8; return v; }
   str(): string { return this.strings[this.u16()]; }
   readStringTableAt(offset: number): void {
     const at = this.pos;
@@ -496,15 +516,15 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
       w.u8(state.rows.length);
       for (const row of state.rows) {
         w.u16(w.intern(row.id));
-        w.u16(w.intern(row.target));
-        w.u8(row.levels.length);
-        for (const l of row.levels) {
-          for (const v of [l.cost, l.cooldown, l.duration, l.heroDuration, l.castRange, l.area, l.castTime]) w.f32(v);
-          w.u8(l.data.length);
-          for (const v of l.data) w.f32(v); // f32 keeps a column's NaN ("not set")
-        }
+        writeWrites(w, row.writes);
       }
     }
+  }
+  // …and the unit's own ability rows a script wrote (UnitSnapshot.abilityWrites).
+  w.u8(s.abilityWrites?.length ?? 0);
+  for (const { id, writes } of s.abilityWrites ?? []) {
+    w.u16(w.intern(id));
+    writeWrites(w, writes);
   }
 
   w.u8(s.garrison.length);
@@ -801,23 +821,12 @@ function readUnit(r: Reader): UnitSnapshot {
     if (hf & 4) {
       state.rows = [];
       const n = r.u8();
-      for (let j = 0; j < n; j++) {
-        const id = r.str();
-        const target = r.str();
-        const levels: NonNullable<HeldAbilityState["rows"]>[number]["levels"] = [];
-        const nl = r.u8();
-        for (let k = 0; k < nl; k++) {
-          const [cost, cooldown, duration, heroDuration, castRange, area, castTime] = [r.f32(), r.f32(), r.f32(), r.f32(), r.f32(), r.f32(), r.f32()];
-          const data: number[] = [];
-          const nd = r.u8();
-          for (let d = 0; d < nd; d++) data.push(r.f32());
-          levels.push({ cost, cooldown, duration, heroDuration, castRange, area, castTime, data });
-        }
-        state.rows.push({ id, target, levels });
-      }
+      for (let j = 0; j < n; j++) state.rows.push({ id: r.str(), writes: readWrites(r) });
     }
     (s.heldAbilities ??= []).push({ item, state });
   }
+  const nWrites = r.u8();
+  for (let i = 0; i < nWrites; i++) (s.abilityWrites ??= []).push({ id: r.str(), writes: readWrites(r) });
 
   const nGar = r.u8();
   for (let i = 0; i < nGar; i++) s.garrison.push(r.u32());
@@ -924,4 +933,15 @@ export function decodeSnapshot(wire: WireSnapshot): WorldSnapshot {
   for (let i = 0; i < projCount; i++) projectiles.push(readProjectile(r));
   const { hot: _hot, ...cold } = wire;
   return { ...cold, units, projectiles };
+}
+
+function readWrites(r: Reader): AbilityWrite[] {
+  const out: AbilityWrite[] = [];
+  const n = r.u16();
+  for (let i = 0; i < n; i++) {
+    const metaId = r.str();
+    const level = r.u16();
+    out.push([metaId, level, r.u8() === 0 ? r.f64() : r.str()]);
+  }
+  return out;
 }

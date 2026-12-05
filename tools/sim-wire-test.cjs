@@ -126,8 +126,11 @@ const hero = () => ({
   heldAbilities: [{ item: 5002, state: {
     list: ["AItp", "AIde"],
     levels: [["AItp", 2]],
-    rows: [{ id: "AItp", target: "point", levels: [{ cost: 25, cooldown: 5.5, duration: 0, heroDuration: 0, castRange: 1000, area: 128, castTime: 0.25, data: [1, 2.5, 0, 0, 0, 0, 0, 0, 0] }] }],
+    rows: [{ id: "AItp", writes: [["acdn", 1, 5.5], ["Iatt", 2, 0.1], ["atp1", 1, "Teleports |cffffcc00home|r"]] }],
   } }],
+  // …and the unit's own abilities a script wrote fields of (UnitSnapshot.abilityWrites): a real
+  // value that is not f32-representable (0.1) has to come back exactly, and a string field too.
+  abilityWrites: [{ id: "AHhb", writes: [["amcs", 1, 40], ["Hhb1", 3, 0.1], ["aub1", 1, "Heals <AHhb,DataA1> |cffffcc00life|r."]] }],
   garrison: [1201, 1202], garrisonCap: 4,
   isSummon: true, summonLeft: 40.5, summonMax: 60, raisedBy: "AUan", timedLifeBuff: "", isIllusion: true, illusionOf: 1040, mercenary: true, foodFree: true,
   guardX: -300, guardY: 250,

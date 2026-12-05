@@ -325,6 +325,24 @@ console.log("\na LAN client is told what a script did to a carried item");
     [["A0LJ", "AId3"], 2, 50, 4]);
   check("…a column the script never set is still \"not set\" (NaN crosses)", Number.isNaN(row.levelData[0].data[1]), true);
   check("…and the item beside it is untouched", client.itemAbilityIds(9702), ["AId1"]);
+  // The unit's OWN ability rows cross the same way (UnitSnapshot.abilityWrites): a cost, a
+  // cooldown and a tooltip — a string field — written on the host.
+  bearer.abilities.push({ id: "AIm7", code: "AImo", level: 1, cooldownLeft: 0, autocastOn: false });
+  const unitRef = { kind: "unit", owner: bearer.id, abilId: "AIm7" };
+  check("the host's writes land", [
+    world.setAbilityInstanceField(unitRef, "amcs", 1, 40),
+    world.setAbilityInstanceField(unitRef, "acdn", 1, 7.25),
+    world.setAbilityInstanceField(unitRef, "atp1", 1, "Lure them |cffffcc00in|r"),
+  ], [true, true, true]);
+  sync();
+  const own = client.units.get(bearer.id).abilities.find((a) => a.id === "AIm7").def;
+  check("a client's unit ability is the host's row: cost, cooldown, tooltip", [own?.levelData[0].cost, own?.levelData[0].cooldown, own?.tips[0]], [40, 7.25, "Lure them |cffffcc00in|r"]);
+  check("…while the type's row is untouched", ABILITIES.get("AIm7").levelData[0].cost, 75);
+  sync();
+  check("…and an unchanged log is not rebuilt every payload", client.units.get(bearer.id).abilities.find((a) => a.id === "AIm7").def, own);
+  world.setAbilityInstanceField(unitRef, "amcs", 1, 55);
+  sync();
+  check("…but a new write is", client.units.get(bearer.id).abilities.find((a) => a.id === "AIm7").def?.levelData[0].cost, 55);
   world.editItemAbility(9701, "A0LJ", false);
   sync();
   check("taking the ability back off reaches the client too — its level and row go with it",

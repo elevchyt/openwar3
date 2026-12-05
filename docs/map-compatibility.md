@@ -883,6 +883,9 @@ was the reason no wave had ever spawned. In the order the work landed:
   A carried item's abilities answer as the CARRIER's (`GetUnitAbilityLevel`,
   `SetUnitAbilityLevel`, `BlzGetUnitAbility` on the hero), each with a level of its own, and a
   LAN client is sent all of it with the unit (`UnitSnapshot.heldAbilities`) — docs/items.md.
+  A unit's own rows reach a client as their write log (`AbilityDef.scriptWrites` →
+  `UnitSnapshot.abilityWrites`), rebuilt there by `SimWorld.abilityRowFromWrites` and kept until
+  the host writes again, so its command card prices, times and words a button as the host does.
   `tools/jass-ability-fields-test.cjs`, `tools/sim-ability-instance-test.cjs`,
   `tools/sim-item-ability-list-test.cjs`.
 * **Per-unit unit fields** (`BlzSetUnit{Integer,Real,Boolean}Field`, the weapon fields). ONE unit
