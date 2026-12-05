@@ -39,6 +39,7 @@
     "../src/sim/vision.ts",
     "../src/data/weather.ts",
     "../src/render/scriptCamera.ts",
-    "../src/render/specialFxClock.ts"
+    "../src/render/specialFxClock.ts",
+    "../src/game/preloadFiles.ts"
   ]
 }

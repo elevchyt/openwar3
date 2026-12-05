@@ -1114,6 +1114,12 @@ export interface EngineHooks {
   saveGame?(name: string): void;
   loadGame?(name: string, doScoreScreen: boolean): void;
   saveGameExists?(name: string): boolean;
+  /** `Preloader` — the text of a preload file under the player's CustomMapData, as this game
+   *  first read it (once per game — game/preloadFiles.ts); null when there is none, or the path
+   *  is one the sandbox refuses. */
+  preloadRead?(path: string): string | null;
+  /** `PreloadGenEnd` — write a preload file under the player's CustomMapData (natives/preload.ts). */
+  preloadWrite?(path: string, text: string): void;
   /** Clear the on-screen messages (ClearTextMessages / the BJ force variant). */
   clearText?(player: number): void;
   /** Resolve a unit's display name (GetUnitName / GetHeroProperName) from our data
@@ -2081,6 +2087,12 @@ export class Runtime {
   /** PlayerSetLeaderboard — which board each player sees (player index → handle id).
    *  A leaderboard is only on screen for the players it was assigned to. */
   readonly playerBoards = new Map<number, number>();
+  /** The strings `Preload` has buffered for the next `PreloadGenEnd`, and the game time of the
+   *  last `PreloadGenStart` (natives/preload.ts). */
+  readonly preloadBuffer: string[] = [];
+  preloadGenStart = 0;
+  /** Inside a `Preloader` running a file back — its own `Preload` lines are not buffered. */
+  preloaderDepth = 0;
   /** Seconds of game time elapsed (advanced from the sim tick). */
   gameTime = 0;
   /** BlzSendSyncData messages on their way, in send order: each is delivered as a `playerSync`

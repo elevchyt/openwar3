@@ -169,6 +169,10 @@ export type ReplayEvent =
    *  that was saved — and the one that carried on — is not the one that would have been, so
    *  playback lands the same search at the same point (issue #365). */
   | { k: "settle"; t: number; ph: Phase }
+  /** The FIRST read of a preload file this match (`Preloader`, game/preloadFiles.ts): the path
+   *  and what was found there, null for nothing. A file is not part of the map and the player's
+   *  copy changes — the match itself rewrites it — so playback answers from this, never the disk. */
+  | { k: "file"; t: number; ph: Phase; path: string; text: string | null }
   /** NOTES, not inputs — nothing is done with them on playback, where the pace and the pause are
    *  the watcher's: a player paused or resumed the match, and the Game Speed (or the dev tools'
    *  Sim Speed `boost`) changed. Kept because how a match was PLAYED includes when it stood still. */

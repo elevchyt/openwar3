@@ -289,10 +289,7 @@ export function registerGameExtraNatives(rt: Runtime): void {
   // The intro shot (a model and a line of text shown before a map) is not a feature of the
   // shipped game: nothing in the install calls either.
   for (const name of ["SetIntroShotModel", "SetIntroShotText"]) def(rt, name, () => JNULL);
-  // PreloadGenEnd(filename) "writes the current Preload buffer to specified file" on the
-  // player's disk. A map does not get to write files here; its Preload siblings are no-ops too
-  // (natives/melee.ts).
-  def(rt, "PreloadGenEnd", () => JNULL);
+  // PreloadGenEnd and the rest of the Preload family: natives/preload.ts.
   // ReloadGame() restarts the match from its own load; the supported way out of a lost chapter
   // is RestartGame (natives/cinematic.ts), which the defeat dialog calls.
   def(rt, "ReloadGame", () => JNULL);

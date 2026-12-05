@@ -128,6 +128,15 @@ contextBridge.exposeInMainWorld("ow3native", {
     exists: (name) => ipcRenderer.invoke("ow3:save-exists", String(name ?? "")),
     remove: (name) => ipcRenderer.invoke("ow3:save-delete", String(name ?? "")),
   },
+  /**
+   * PRELOAD FILES (src/game/preloadFiles.ts, issue #448): `CustomMapData/` in the data folder, where
+   * a map's "-save / -load" codes live. `all()` is the folder for a game to start from, `write` one
+   * file at a path BELOW the folder — the shell refuses any path that would leave it.
+   */
+  mapData: {
+    all: () => ipcRenderer.invoke("ow3:mapdata-all"),
+    write: (path, bytes) => ipcRenderer.invoke("ow3:mapdata-write", String(path ?? ""), bytes),
+  },
   /** Keep a map a LAN game handed us, in the install's Maps\Download\ (src/assets/downloadedMaps.ts).
    *  The page names a FILE, never a folder: the shell puts it in that one folder or nowhere. */
   saveMap: (name, bytes) => ipcRenderer.invoke("ow3:map-save", String(name), bytes),

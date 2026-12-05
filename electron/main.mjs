@@ -29,6 +29,7 @@ import { readSettings, useSettingsDir, writeSettings } from "./settings.mjs";
 import { createLogStore } from "./logStore.mjs";
 import { createReplayStore } from "./replayStore.mjs";
 import { createSaveStore } from "./saveStore.mjs";
+import { createMapDataStore } from "./mapDataStore.mjs";
 import { arrangeDataDir } from "./dataDir.mjs";
 import { SHELL_CONTRACT, createSandbox, downloadBundle, fetchBundleManifest, removeSandbox, sweepSandboxes, withMapPath } from "./replayBundles.mjs";
 import { readMapSite } from "./mapSites.mjs";
@@ -130,6 +131,12 @@ const replayFiles = createReplayStore(join(DATA_DIR, "replays"), {
 // (the developer's call). Every file in it is one the player named. Never swept.
 const saveFiles = createSaveStore(join(DATA_DIR, "saves"), {
   warn: (msg) => console.warn(`[saves] ${msg}`),
+});
+// THE PRELOAD FILES (issue #448, src/game/preloadFiles.ts): `CustomMapData/` in the data folder —
+// the game's own name for it — where a map's "-save / -load" codes are written by PreloadGenEnd
+// and read back by Preloader. The map names a path below it; the store keeps it there. Never swept.
+const mapDataFiles = createMapDataStore(join(DATA_DIR, "CustomMapData"), {
+  warn: (msg) => console.warn(`[mapdata] ${msg}`),
 });
 // …and the SANDBOXES an earlier run left in the temp folder (electron/replayBundles.mjs): another
 // version's replay files, unpacked to watch one replay and deleted when its window closed —
@@ -560,6 +567,10 @@ app.whenReady().then(async () => {
   appIpc.handle("ow3:save-read", (_event, name) => saveFiles.read(String(name ?? "")));
   appIpc.handle("ow3:save-exists", (_event, name) => saveFiles.exists(String(name ?? "")));
   appIpc.handle("ow3:save-delete", (_event, name) => saveFiles.remove(String(name ?? "")));
+  // Preload files (see `mapDataFiles` above): the whole folder for a game to start from, and one
+  // write. The store takes the path apart again and keeps it inside the folder.
+  appIpc.handle("ow3:mapdata-all", () => mapDataFiles.all());
+  appIpc.handle("ow3:mapdata-write", (_event, path, bytes) => mapDataFiles.write(String(path ?? ""), Buffer.from(bytes)));
   // Another version's replay (electron/replayBundles.mjs): is there a bundle for it, and how big —
   // what the View Replay list says before the player commits to a download…
   appIpc.handle("ow3:replay-bundle-info", async (_event, version) => {

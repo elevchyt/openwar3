@@ -292,12 +292,7 @@ export function registerMeleeNatives(rt: Runtime): void {
     if (id >= 0) c.rt.hooks?.lockGuardPosition?.(id, truthy(a[1]));
     return JNULL;
   });
-  for (const name of [
-    "Preloader", "Preload",
-    "PreloadStart", "PreloadEnd", "PreloadEndEx", "PreloadRefresh", "PreloadGenClear", "PreloadGenStart",
-  ]) {
-    def(rt, name, () => JNULL);
-  }
+  // The Preload family: natives/preload.ts.
   // The experience rate, 1 = 100 % (SimWorld.xpHandicap). Test of Balance halves it for the
   // player who takes its bonus-levelling reward — GetPlayerHandicapXPBJ / 2 — so the getter
   // has to answer what the setter wrote, and the default is the engine's full rate.

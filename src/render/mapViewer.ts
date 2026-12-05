@@ -30,6 +30,8 @@ import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasse
 import { externalResolver, externalsFor, type SaveRegistries } from "../game/save/matchSave";
 import type { SaveFile, SavedScene, SavedScriptDestructible } from "../game/save/saveFile";
 import { saveFileName, saveSink } from "../game/save/saveSink";
+import { mapDataSink } from "../game/mapDataSink";
+import { PreloadDisk, mapDataText } from "../game/preloadFiles";
 import { mintedOrders, restoreMintedOrders } from "../jass/orders";
 import { jStr, JNULL, type JassValue } from "../jass/values";
 import { learnOrderStrings } from "../jass/orders";
@@ -1525,6 +1527,8 @@ export class MapViewerScene {
   private metrics = new MetricsOverlay();
   private hud: GameHud | null = null;
   private mapScript: MapScriptEngine | null = null; // the running JASS interpreter (Phase 7), pumped from the frame loop
+  /** This game's view of the preload-file folder (game/preloadFiles.ts) — made before the script runs. */
+  private preloadDisk: PreloadDisk | null = null;
   /** Registration count the sim's capture flags were derived from — re-derive when it
    *  changes (a trigger, or a thread resuming from a Wait, can register events late). */
   private scriptRegCount = 0;
@@ -3711,6 +3715,8 @@ export class MapViewerScene {
       case "settle":
         rts.simWorld.settleForSave(); // a save was taken here, and it landed a path search
         return;
+      case "file":
+        return; // read up front — the replay's disk (preparePreloadFiles)
       // Notes: the pace and the pause of a replay are the watcher's own.
       case "pause":
       case "speed":
@@ -4506,6 +4512,7 @@ export class MapViewerScene {
     await this.waitForMapUnits(onProgress);
     this.rts.seedModellessPlaced((path) => this.assetFiles().exists(path)); // …including the ones the renderer never delivers (dummy units)
     await this.preloadScriptHost();
+    await this.preparePreloadFiles();
     // A SAVED GAME: the map is laid out as it was at the start, and the save is written over it
     // (applySave) instead of the script's init running.
     const save = this.pendingSave;
@@ -4950,6 +4957,7 @@ export class MapViewerScene {
     // main() fires the map's initialization triggers, so its welcome text / quest
     // messages appear in the HUD message log.
     await this.preloadScriptHost();
+    await this.preparePreloadFiles();
     const openedAt = [this.target[0], this.target[1]];
     // A SAVED GAME (applySave): the script is parsed and its init is NOT run — the save's own
     // runtime is written over it below, once the map's own computer seats are made.
@@ -5322,6 +5330,9 @@ export class MapViewerScene {
       saveGame: (name) => void (this.pendingScriptSave = name),
       loadGame: (name) => void (this.pendingScriptLoad = name),
       saveGameExists: (name) => this.knownSaves.has(saveFileName(name).toLowerCase()),
+      // Preload files — the "-save / -load" codes (natives/preload.ts, game/preloadFiles.ts).
+      preloadRead: (path) => this.preloadDisk?.read(path) ?? null,
+      preloadWrite: (path, text) => void this.preloadDisk?.write(path, text),
       // EnableUserUI takes the player's HANDS off the interface, not the interface off the
       // screen: blizzard.j calls it around every cinematic fade (CinematicFadeCommonBJ /
       // FinishCinematicFadeBJ), and a fade used in the middle of play — Angel Arena Allstars'
@@ -6062,6 +6073,31 @@ export class MapViewerScene {
     } catch (err) {
       console.warn("[lua] the Lua front end could not be loaded — this map will run with no triggers:", err);
     }
+  }
+
+  /**
+   * The preload-file folder this game's `Preloader` reads and `PreloadGenEnd` writes
+   * (game/preloadFiles.ts). `Preloader` is synchronous and none of the stores is, so the folder is
+   * read HERE, one await before the script runs, like the Lua chunk above. Watching a replay it is
+   * the record instead — what the match read, and a disk nothing is written to — and recording
+   * one, the first read of every path is an input.
+   */
+  private async preparePreloadFiles(): Promise<void> {
+    const play = this.replayPlayback;
+    if (play) {
+      const reads: Array<{ path: string; text: string | null }> = [];
+      for (const e of play.replay.events) if (e.k === "file") reads.push(e);
+      this.preloadDisk = PreloadDisk.forReplay(reads);
+      return;
+    }
+    const sink = mapDataSink();
+    let files: Array<[string, string]> = [];
+    try {
+      files = (await sink.all()).map((f) => [f.path, mapDataText(f.bytes)]);
+    } catch (err) {
+      console.warn("[preload] could not read the preload files — this game starts with none:", err);
+    }
+    this.preloadDisk = new PreloadDisk(files, sink, (path, text) => void this.replayRecorder?.push({ k: "file", path, text }));
   }
 
   private runMapScript(opts: { melee: boolean; races?: Map<number, PlayableRace>; slots: SlotConfig[]; restore?: boolean }): MapScriptEngine | null {

@@ -30,6 +30,7 @@ Warcraft III/
 .logs/
 .replays/
 .saves/
+.mapdata/
 release/
 build/
 .cdn-cache/
