@@ -51,7 +51,7 @@ import {
   upgradeCost,
 } from "../data/gameplayConstants";
 import { perfNow, simProfile } from "./profile";
-import { DamageType, armourReduces } from "./damageType";
+import { DamageType, armourReduces, spellImmunityBlocks } from "./damageType";
 import { flyHeight, type MissileFlight } from "./missile";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
 import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
@@ -21073,9 +21073,10 @@ export class SimWorld {
    * VALUE (`armourReduces`: fire, magic and the rest ignore it, Hive Facts Megathread fact 35),
    * so it lands on `landDamage` with its multipliers already applied — the seam a spell lands on.
    *
-   * `magic` comes off the native's `damagetype`, not its `attacktype`, because that is what
-   * magic immunity reads (a Spell Breaker is not immune to a Sorceress's melee). `universal`
-   * is `DAMAGE_TYPE_UNIVERSAL`, which is the one that bypasses both the table and the immunity.
+   * Spell immunity reads the native's `damagetype` AND its `attacktype` (`spellImmunityBlocks`:
+   * the elemental and magical damage types, and anything of ATTACK_TYPE_MAGIC — fact 49), and it
+   * is asked AFTER the DAMAGING event: "on a spell-immune unit EVENT_UNIT_DAMAGING always fires",
+   * and only DAMAGED does not. `universal` is `DAMAGE_TYPE_UNIVERSAL`, which bypasses the table.
    *
    * Returns the damage that actually landed (0 when the target was invulnerable or immune),
    * which is the native's own boolean seen as a number.
@@ -21088,22 +21089,26 @@ export class SimWorld {
   ): number {
     const target = this.units.get(targetId);
     if (!target || target.hp <= 0 || amount <= 0) return 0;
-    if (opts.magic && !opts.universal && target.magicImmune) return 0;
-    // The script's DAMAGING event, before the table and the armour (see applyDamage).
+    // The native always says which damage type it is; a caller that does not (a test, an
+    // engine path) is read off its two flags.
+    const damageType = opts.damageType ?? (opts.universal ? DamageType.Universal : opts.magic ? DamageType.Magic : DamageType.Unknown);
+    // The script's DAMAGING event, before the immunity, the table and the armour (see applyDamage).
     let blow: DamageBlow | null = null;
     let attackType = opts.attackType;
     if (this.damageHook) {
       const src = this.units.get(sourceId);
-      blow = { target: eventInfo(target), source: src ? eventInfo(src) : null, amount, attackType, damageType: opts.damageType ?? 0, weaponSound: opts.weaponSound ?? "" };
+      blow = { target: eventInfo(target), source: src ? eventInfo(src) : null, amount, attackType, damageType, weaponSound: opts.weaponSound ?? "" };
       if (!this.raiseDamage("damaging", blow)) return 0;
       amount = blow.amount;
       attackType = blow.attackType;
       if (amount <= 0) return this.blockOrHeal(target, amount);
     }
+    // Spell immunity: DAMAGING has fired, and nothing lands — so DAMAGED does not (fact 49).
+    if (target.magicImmune && spellImmunityBlocks(damageType, attackType)) return 0;
     let dealt = amount;
     if (!opts.universal) {
       dealt *= damageMultiplier(attackType, target.armorType);
-      if (armourReduces(opts.damageType ?? DamageType.Unknown)) dealt *= 1 - armorDamageReduction(target.armor);
+      if (armourReduces(damageType)) dealt *= 1 - armorDamageReduction(target.armor);
     }
     // `recordHit` is the native's own `attack` flag: a blow makes the weapon-on-armour clang
     // and a trigger's damage out of nowhere does not.

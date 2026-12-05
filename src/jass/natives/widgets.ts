@@ -66,9 +66,9 @@ const simOf = (c: NativeCtx, v: JassValue): number | undefined => {
  */
 // (The table itself lives in data/unitFieldCodes.ts, shared with the weapon-field natives.)
 
-/** common.j `damagetype` indices we have to tell apart. The enum has twenty-odd values and they
- *  are almost all flavour (DAMAGE_TYPE_FIRE, _SONIC, _POISON …) that differ in nothing the sim
- *  models; the two that CHANGE the arithmetic are these. */
+/** common.j `damagetype` indices for the blow's two summary flags. The type itself is handed
+ *  on whole, and it is the SIM that reads what it means (src/sim/damageType.ts: which types the
+ *  armour value grades, and which a spell-immune unit shrugs off — far more than MAGIC). */
 const DAMAGE_TYPE_MAGIC = 14;
 const DAMAGE_TYPE_UNIVERSAL = 26;
 

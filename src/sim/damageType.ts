@@ -9,6 +9,8 @@
 // Facts Megathread" fact it comes from, probed on Reforged 3.0.x (the behaviour we lift every
 // version to).
 
+import { AttackType } from "../data/enums";
+
 /** common.j's `damagetype` indices (Scripts\common.j, `ConvertDamageType(n)`). */
 export enum DamageType {
   Unknown = 0,
@@ -33,6 +35,24 @@ export enum DamageType {
   SpiritLink = 24,
   ShadowStrike = 25,
   Universal = 26,
+}
+
+/** The damage types a spell-immune unit takes nothing from (fact 49): "fire, cold, lightning,
+ *  divine, magic, sonic, force, death, mind, plant, defensive; nor … Spirit Link and Shadow
+ *  Strike". Everything else — NORMAL, ENHANCED, the poisons, ACID, DEMOLITION, UNIVERSAL —
+ *  hits it, which is why it is a list and not "everything but NORMAL". */
+const SPELL_IMMUNE_TYPES: ReadonlySet<number> = new Set([
+  DamageType.Fire, DamageType.Cold, DamageType.Lightning, DamageType.Divine, DamageType.Magic,
+  DamageType.Sonic, DamageType.Force, DamageType.Death, DamageType.Mind, DamageType.Plant,
+  DamageType.Defensive, DamageType.SpiritLink, DamageType.ShadowStrike,
+]);
+
+/** Does a spell-immune target take NOTHING from a script blow of this damage and attack type?
+ *  The damage types above, "nor anything of ATTACK_TYPE_MAGIC" whatever its damage type (fact
+ *  49) — common.j's ATTACK_TYPE_MAGIC is our `AttackType.Magic` (data/unitFieldCodes.ts
+ *  ATTACK_TYPES; the crossed pair is NORMAL/MELEE, not this one). */
+export function spellImmunityBlocks(damageType: number, attackType: AttackType): boolean {
+  return attackType === AttackType.Magic || SPELL_IMMUNE_TYPES.has(damageType);
 }
 
 /** Does the target's armour VALUE reduce a script blow of this type? Only DAMAGE_TYPE_NORMAL:

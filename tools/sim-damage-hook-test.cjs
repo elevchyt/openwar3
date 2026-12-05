@@ -110,6 +110,18 @@ console.log("\nthe script's own UnitDamageTarget and a spell's damage raise it t
   check("a spell's direct damage: DAMAGING (type UNKNOWN) and DAMAGED", JSON.stringify(seen), JSON.stringify([["damaging", 30, 0], ["damaged", 30, 0]]));
 }
 
+console.log("\na spell-immune target: DAMAGING always fires, DAMAGED only for what hits it (fact 49, #403)");
+{
+  const a = unit(), b = unit({ magicImmune: true });
+  seen.length = 0;
+  world.damageHook = (phase, blow) => seen.push([phase, blow.amount, blow.damageType]);
+  const fire = world.damageTarget(a.id, b.id, 50, { attack: false, ranged: false, attackType: "chaos", magic: false, universal: false, damageType: 8 });
+  check("DAMAGE_TYPE_FIRE: DAMAGING fires, and nothing lands", JSON.stringify([fire, seen]), JSON.stringify([0, [["damaging", 50, 8]]]));
+  seen.length = 0;
+  const acid = world.damageTarget(a.id, b.id, 50, { attack: false, ranged: false, attackType: "chaos", magic: false, universal: false, damageType: 16 });
+  check("DAMAGE_TYPE_ACID: both events, and it lands", JSON.stringify([acid, seen]), JSON.stringify([50, [["damaging", 50, 16], ["damaged", 50, 16]]]));
+}
+
 console.log("\na handler that kills the target, and one that deals damage");
 {
   const a = unit(), b = unit();

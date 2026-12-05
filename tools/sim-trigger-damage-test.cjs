@@ -124,20 +124,36 @@ function check(what, got, want) {
   check("the blow uses it", near(dealt / (100 * damageMultiplier(AttackType.Normal, ArmorType.Medium)), 1.461), true);
 }
 
-// --- 3. magic immunity, and the one damage type that ignores it ---------------------------
+// --- 3. magic immunity, and what goes through it ------------------------------------------
+// "DAMAGED does not fire (no damage) for damage types fire, cold, lightning, divine, magic,
+// sonic, force, death, mind, plant, defensive; nor for Spirit Link and Shadow Strike; nor for
+// anything of ATTACK_TYPE_MAGIC" (Hive Facts Megathread fact 49, issue #403).
 {
   world = newWorld();
   const src = unit();
   const t = unit({ magicImmune: true });
-  const magic = { ...NORMAL, attack: false, attackType: AttackType.Magic, magic: true };
-  check("a magic-immune target takes no magic damage", world.damageTarget(src.id, t.id, 100, magic), 0);
+  const chaos = { ...NORMAL, attack: false, attackType: AttackType.Chaos };
+  const magic = { ...chaos, magic: true, damageType: 14 };
+  check("a magic-immune target takes no DAMAGE_TYPE_MAGIC", world.damageTarget(src.id, t.id, 100, magic), 0);
   check("…and lost no hit points for it", t.hp, 1000);
+  for (const [name, type] of [["FIRE", 8], ["COLD", 9], ["LIGHTNING", 10], ["DIVINE", 13], ["SONIC", 15], ["FORCE", 17],
+    ["DEATH", 18], ["MIND", 19], ["PLANT", 20], ["DEFENSIVE", 21], ["SPIRIT_LINK", 24], ["SHADOW_STRIKE", 25]]) {
+    check(`…nor DAMAGE_TYPE_${name}`, world.damageTarget(src.id, t.id, 100, { ...chaos, damageType: type }), 0);
+  }
+  check("…nor anything of ATTACK_TYPE_MAGIC, a NORMAL blow included",
+    world.damageTarget(src.id, t.id, 100, { ...NORMAL, attackType: AttackType.Magic }), 0);
+  check("…even a UNIVERSAL one", world.damageTarget(src.id, t.id, 100, { ...chaos, attackType: AttackType.Magic, universal: true, damageType: 26 }), 0);
+  check("nothing came off through any of it", t.hp, 1000);
+  // What is not on the list hits a spell-immune body as it hits anyone.
+  for (const [name, type] of [["NORMAL", 4], ["ENHANCED", 5], ["POISON", 11], ["ACID", 16], ["DEMOLITION", 22]]) {
+    check(`DAMAGE_TYPE_${name} hits a spell-immune target`, world.damageTarget(src.id, t.id, 10, { ...chaos, damageType: type }) > 0, true);
+  }
   // Universal is the one that goes through: no table, no armour, no immunity.
-  const universal = { ...magic, universal: true };
+  const universal = { ...chaos, universal: true, damageType: 26 };
   check("DAMAGE_TYPE_UNIVERSAL goes through immunity", world.damageTarget(src.id, t.id, 100, universal), 100);
   const armoured = unit({ armor: 10, armorType: ArmorType.Large });
   check("…and past the table and the armour, undivided",
-    world.damageTarget(src.id, armoured.id, 100, { ...NORMAL, universal: true }), 100);
+    world.damageTarget(src.id, armoured.id, 100, { ...NORMAL, universal: true, damageType: 26 }), 100);
 }
 
 // --- 4. invulnerable, dead, and nothing --------------------------------------------------
