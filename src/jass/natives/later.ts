@@ -47,6 +47,24 @@ const store = (c: NativeCtx): Map<string, number | string> => c.rt.nativeTable<s
 /** Call another native by name — the classic native a later one is a variation of. */
 const via = (c: NativeCtx, native: string, args: JassValue[]): JassValue => c.rt.natives.get(native)?.(c, args) ?? JNULL;
 
+/** BlzSendSyncData: the most a message carries, in UTF-8 bytes, and how long it takes to arrive
+ *  (Hive "Facts Megathread" fact 61 — see the native). */
+const SYNC_MAX_BYTES = 255;
+const SYNC_DELAY = 0.105;
+const syncBytes = new TextEncoder();
+/** What survives the wire: everything before a zero byte, then the first SYNC_MAX_BYTES bytes —
+ *  backed off to a whole character, since a JASS string cannot hold half of one. */
+function syncPayload(data: string): string {
+  const nul = data.indexOf(String.fromCharCode(0));
+  if (nul >= 0) data = data.slice(0, nul);
+  if (data.length * 3 <= SYNC_MAX_BYTES) return data; // a UTF-16 unit is at most 3 UTF-8 bytes
+  const bytes = syncBytes.encode(data);
+  if (bytes.length <= SYNC_MAX_BYTES) return data;
+  let end = SYNC_MAX_BYTES;
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--; // not in the middle of a character
+  return new TextDecoder().decode(bytes.subarray(0, end));
+}
+
 /** The 16:9-at-most game frame's coordinate space: 0.8 wide by 0.6 tall, a 4:3 box centred in
  *  the window (docs/video-options.md; ui/widescreen.ts). */
 const FRAME_W = 0.8, FRAME_H = 0.6;
@@ -249,17 +267,22 @@ export function registerLaterNatives(rt: Runtime): void {
   // arrives as an event for the SENDER's player. The interpreter runs once, on the authority,
   // so there is nobody to synchronise with: the data is delivered where it was sent, to the
   // triggers registered for that player and prefix.
+  //
+  // What the network does to it is kept (Hive "Game & Editor — Facts Megathread" fact 61,
+  // measured with a probe on Reforged 3.0.x): the data is cut at SYNC_MAX_BYTES bytes, the rest
+  // dropped silently; a zero byte ends it; and it does not arrive in the same instant — the
+  // probe's took ~105 ms. That delay is SYNC_DELAY on the GAME clock (Runtime.syncQueue,
+  // delivered by Interpreter.advanceTime), never on the wall clock: the script runs on the
+  // authority, a replay re-runs it, and a save keeps the queue, so a fixed step count is what
+  // keeps all three on the same tick. Nothing is recorded in a replay for it — the send is
+  // the script's own act and replays with it (docs/replays.md).
   def(rt, "BlzTriggerRegisterPlayerSyncEvent", (c, a) => {
     const t = c.rt.data<TriggerObj>(a[0]);
     if (t) c.rt.addTriggerReg({ kind: "playerSync", trigId: t.handleId, params: a.slice(1) });
     return jHandle(0, "event");
   });
   def(rt, "BlzSendSyncData", (c, a) => {
-    const prefix = asStr(a[0]), data = asStr(a[1]);
-    const sender = c.rt.localPlayer;
-    c.fireEvent?.("playerSync", new Map<string, JassValue>([
-      ["TriggerPlayer", c.rt.playerHandle(sender)], ["TriggerSyncPrefix", jStr(prefix)], ["TriggerSyncData", jStr(data)],
-    ]), (p) => c.rt.data<JassPlayer>(p[0] ?? JNULL)?.index === sender && asStr(p[1] ?? JNULL) === prefix);
+    c.rt.syncQueue.push({ at: c.rt.gameTime + SYNC_DELAY, sender: c.rt.localPlayer, prefix: asStr(a[0]), data: syncPayload(asStr(a[1])) });
     return jBool(true);
   });
   def(rt, "BlzGetTriggerSyncPrefix", (c) => { const v = c.rt.eventResponse("TriggerSyncPrefix"); return v.k === "string" ? v : jStr(""); });

@@ -2083,6 +2083,10 @@ export class Runtime {
   readonly playerBoards = new Map<number, number>();
   /** Seconds of game time elapsed (advanced from the sim tick). */
   gameTime = 0;
+  /** BlzSendSyncData messages on their way, in send order: each is delivered as a `playerSync`
+   *  event once `gameTime` reaches `at` (Interpreter.deliverSyncData). Saved with the VM, so a
+   *  message in flight at a save still lands after the load. */
+  readonly syncQueue: { at: number; sender: number; prefix: string; data: string }[] = [];
 
   /** Units the script has created (CreateUnit), in creation order. */
   readonly units: JassUnit[] = [];

@@ -1744,6 +1744,7 @@ export class Interpreter {
    *  it used to fire once and stop. */
   advanceTime(dt: number): void {
     this.rt.gameTime += dt;
+    this.deliverSyncData();
     // Iterate a SNAPSHOT. An expiring timer's handler routinely mutates rt.timers — the
     // one-shot idiom is `CreateTimer` … `DestroyTimer(GetExpiredTimer())`, and blizzard.j's
     // own MarkGameStarted destroys `bj_gameStartedTimer` from inside its handler — and
@@ -1812,6 +1813,20 @@ export class Interpreter {
     // Floating text ages on GAME time too (7.19), so tags freeze with a paused game and
     // drift in step with the timers that spawned them — never with the render clock.
     this.rt.advanceTextTags(dt);
+  }
+
+  /** BlzSendSyncData's messages whose delay has run out, in the order they were sent, each to
+   *  the triggers registered for its SENDER and its prefix (natives/later.ts). Delivered on the
+   *  game clock, before the timers of the same step, so a replay and every LAN peer see them on
+   *  the same step a live match did. */
+  private deliverSyncData(): void {
+    const q = this.rt.syncQueue;
+    while (q.length && q[0].at <= this.rt.gameTime + 1e-9) {
+      const m = q.shift()!;
+      this.fireEvent("playerSync", new Map<string, JassValue>([
+        ["TriggerPlayer", this.rt.playerHandle(m.sender)], ["TriggerSyncPrefix", jStr(m.prefix)], ["TriggerSyncData", jStr(m.data)],
+      ]), (p) => this.rt.data<JassPlayer>(p[0] ?? JNULL)?.index === m.sender && asStr(p[1] ?? JNULL) === m.prefix);
+    }
   }
 
   private expireTimer(t: TimerObj): void {

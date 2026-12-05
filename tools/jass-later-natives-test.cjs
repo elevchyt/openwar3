@@ -92,6 +92,7 @@ globals
     boolean lastDown = false
     oskeytype lastKey = null
     string synced = ""
+    string payload = ""
 endglobals
 function Make takes nothing returns nothing
     set u = CreateUnit(Player(0), 'hfoo', 0.0, 0.0, 0.0)
@@ -174,6 +175,12 @@ function Sync takes nothing returns string
     call TriggerAddAction(t, function OnSync)
     call BlzSendSyncData("cam", "1200")
     call BlzSendSyncData("other", "x")
+    return synced
+endfunction
+function SendPayload takes nothing returns nothing
+    call BlzSendSyncData("cam", payload)
+endfunction
+function Synced takes nothing returns string
     return synced
 endfunction
 function Window takes nothing returns string
@@ -307,7 +314,26 @@ interp.firePlayerKey(1, 65, 0, true); // another player
 check('Shift+A, A up and another player\'s A do not fire it', run('KeyState').s, '1,0,down,A');
 interp.firePlayerKey(0, 113, 3, false);
 check('Shift+Ctrl+F2 coming UP fires the second registration', run('KeyState').s, '2,3,F2');
-check('sync data is delivered to the sender\'s own triggers, by prefix', run('Sync').s, 'cam=1200;');
+// Hive "Facts Megathread" fact 61: sync data is not delivered in the same instant (~105 ms in
+// the probe), is cut at 255 bytes, and ends at a zero byte.
+check('sync data does not arrive in the instant it is sent', run('Sync').s, '');
+interp.advanceTime(0.1);
+check('…nor 0.1 s later', run('Synced').s, '');
+interp.advanceTime(0.01);
+check('…but 0.105 s on, to the sender\'s own triggers, by prefix', run('Synced').s, 'cam=1200;');
+{
+  const send = (s) => {
+    interp.rt.globals.set('payload', { k: 'string', s });
+    interp.rt.globals.set('synced', { k: 'string', s: '' });
+    run('SendPayload');
+    interp.advanceTime(0.2);
+    return run('Synced').s;
+  };
+  check('a zero byte ends the message', send('ab' + String.fromCharCode(0) + 'cd'), 'cam=ab;');
+  check('the data is cut at 255 bytes', send('x'.repeat(300)), `cam=${'x'.repeat(255)};`);
+  // 127 two-byte characters are 254 bytes; the 128th would straddle the cut, so it goes whole.
+  check('…never in the middle of a character', send('é'.repeat(200)), `cam=${'é'.repeat(127)};`);
+}
 
 console.log('\nthe window');
 check('client size, and pixels ↔ the 0.8×0.6 frame space of a 4:3 box centred in 16:9', run('Window').s, '1600x900 0.400 0.300 200 0');
