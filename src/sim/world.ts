@@ -10,7 +10,8 @@ import { type ItemRegistry, type ItemDef } from "../data/items";
 import { destructableLifeDead, unitLifeDead } from "../data/life";
 import { cloneAbilityDef, readAbilityField, writeAbilityField } from "../data/objectData";
 import { ATTACK_TYPES, defenseTypeCode, defenseTypeFrom, targetedAsCode, targetedAsFrom } from "../data/unitFieldCodes";
-import { slotMissileArt, autoArmed, type UnitDef, type UnitRegistry } from "../data/units";
+import { slotMissileArt, autoArmed, bornSight, type UnitDef, type UnitRegistry } from "../data/units";
+import { sightNow } from "./vision";
 import { type TechRegistry } from "../data/techtree";
 import { RACE_INDEX, workerProfileFor, harvestAbilityOf, type PlayableRace } from "../data/races";
 import { type UpgradeRegistry } from "../data/upgrades";
@@ -9312,8 +9313,9 @@ export class SimWorld {
     u.baseMaxMana = def.mana;
     u.baseArmor = def.armor;
     u.armorType = def.armorType;
-    u.baseSightDay = def.sightDay;
-    u.baseSightNight = def.sightNight;
+    const sight = bornSight(def);
+    u.baseSightDay = sight.day;
+    u.baseSightNight = sight.night;
     u.baseSpeed = def.speed;
     // Cast point / backswing are the unit's half of every spell's timeline (see tickCast:
     // wind-up = u.castPoint + the ability's own Casting Time), and they are NOT the same in
@@ -24145,11 +24147,10 @@ export class SimWorld {
       // carries it and a LAN client is sent the result as its sight) and laid over day AND
       // night by recomputeStats — our reading, compat/blzFields.ts. The fog's footprint cache
       // needs no word of it: SightStamps keys every footprint on its radius (sim/vision.ts).
-      // FLOORED at 1, because both readers (`sightOf`, the fog's Viewpoint.rebuild) take a 0
-      // radius for "no data" and fall back to 800 — so a blinding spell's 0 would have given
-      // the unit MORE sight; 1 sees nothing past its own feet on the host and on a client alike.
+      // A 0 is a blind unit: it lifts no fog and acquires nothing it is not touching, and its
+      // owner still sees it (sim/vision.ts sightNow). Only a negative radius is clamped.
       case "sightRadius":
-        (u.fieldOverrides ??= {}).sightRadius = Math.max(1, value);
+        (u.fieldOverrides ??= {}).sightRadius = Math.max(0, value);
         this.recomputeStats(u);
         return true;
       default: return false;
@@ -25946,7 +25947,7 @@ export class SimWorld {
   /** This unit's sight radius right now: UnitBalance `sight` by day, `nsight` after
    *  dark (the same radii that lift the fog for the player). */
   private sightOf(u: SimUnit): number {
-    return (this.isDay ? u.sightDay : u.sightNight) || u.sightDay || 800;
+    return sightNow(u, this.isDay);
   }
 
   /** Can `u` actually SEE `t`? Every auto-acquisition asks this; an explicit attack

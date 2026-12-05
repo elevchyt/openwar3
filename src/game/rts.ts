@@ -50,7 +50,7 @@ import { AllianceTable, AllianceType } from "../sim/alliances";
 import type { HeightSampler, FootprintMaxSampler } from "./heightmap";
 import { lookAtBone } from "./lookAt";
 import { modelPickVolumes, rayVolume, rebaseVolumes, type CollisionHost, type CollisionShapeNode, type PickVolume } from "../render/modelCollision";
-import { autoArmed, type UnitRegistry, type UnitDef } from "../data/units";
+import { autoArmed, bornSight, type UnitRegistry, type UnitDef } from "../data/units";
 import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot, PrimaryAttribute } from "../data/enums";
 import { MELEE, dataNum, gameNum, xpToReachLevel } from "../data/gameplayConstants";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel } from "../data/abilities";
@@ -4387,8 +4387,8 @@ export class RtsController {
           radius: def?.collision || 16,
           flying: def?.moveType === MoveType.Fly,
           flyHeight: lift(def?.moveHeight ?? 0), // same lift as the Entry, so missiles match the model's altitude
-          sightDay: def?.sightDay || 1400,
-          sightNight: def?.sightNight || def?.sightDay || 800,
+          sightDay: bornSight(def).day,
+          sightNight: bornSight(def).night,
           hp: def?.hitPoints || 100,
           maxHp: def?.hitPoints || 100,
           mana: def?.mana ?? 0,
@@ -4548,8 +4548,8 @@ export class RtsController {
         // A static neutral keeps the Z the map placed it at; a mobile one rides the ground
         // plus its own flight height, the same lift its Entry gets.
         flyHeight: flying ? lift(def?.moveHeight ?? 0) : 0,
-        sightDay: def?.sightDay || 1400,
-        sightNight: def?.sightNight || def?.sightDay || 800,
+        sightDay: bornSight(def).day,
+        sightNight: bornSight(def).night,
         hp: def?.hitPoints || 100,
         maxHp: def?.hitPoints || 100,
         mana: 0,
@@ -4795,8 +4795,8 @@ export class RtsController {
         radius: def.collision || 16,
         flying: def.moveType === MoveType.Fly,
         flyHeight: lift(def.moveHeight), // same lift as the Entry, so missiles match the model's altitude
-        sightDay: def.sightDay || 1400,
-        sightNight: def.sightNight || def.sightDay || 800,
+        sightDay: bornSight(def).day,
+        sightNight: bornSight(def).night,
         hp: constructionTime > 0 ? (def.hitPoints || 100) * BUILD_START_HP_FRAC : def.hitPoints || 100,
         maxHp: def.hitPoints || 100,
         // Mana it is BORN with, not its pool: UnitBalance's `mana0`, which is short of `manaN`

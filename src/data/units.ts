@@ -563,6 +563,16 @@ export function heroUnitId(id: string): boolean {
   return c >= 65 && c <= 90; // 'A'..'Z'
 }
 
+/** The sight a unit is BORN with, by day and by night. UnitBalance's `sight`/`nsight` as written,
+ *  except where the row gives NONE: a type with no day sight sees 1400 and one with no night
+ *  sight sees its day sight (or 800) after dark. Those fallbacks are OURS and older than this
+ *  function — they keep a map's object with an empty sight column from scouting nothing — and
+ *  they live HERE, at the door, so that a 0 the live unit holds later (a script blinding it)
+ *  means 0 (sim/vision.ts sightNow). */
+export function bornSight(def: Pick<UnitDef, "sightDay" | "sightNight"> | undefined): { day: number; night: number } {
+  return { day: def?.sightDay || 1400, night: def?.sightNight || def?.sightDay || 800 };
+}
+
 export function autoArmed(def: { autoAbility: string }, id: string, code: string): boolean {
   return def.autoAbility !== "" && (def.autoAbility === id || def.autoAbility === code);
 }

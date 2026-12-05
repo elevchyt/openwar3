@@ -137,8 +137,22 @@ console.log("\nthe CURRENT values: UNIT_RF_HP / _MANA / _FLY_HEIGHT / _SIGHT_RAD
   check("…and by day, surviving a recomputeStats (our reading)", world.unitField(u.id, "sightRadius"), 500);
   const other = unit({ baseSightDay: 1400, baseSightNight: 800 });
   check("…and leaks into no other unit", other.sightDay, 1400);
+  // A 0 is a blind unit, not missing data: it reads back 0 and the eyes every acquisition asks
+  // (canSee) stop at its own skin — while a unit with sight beside it still sees the same target.
+  const target = unit({ owner: 1, team: 1, x: 500 + 300, baseSightDay: 1400, baseSightNight: 800 });
+  check("a sighted unit sees a target 300 away", world.canSee(u, target), true);
   world.setUnitField(u.id, "sightRadius", 0);
-  check("a blinding 0 is floored at 1, never read back as the readers' 800 fallback", world.unitField(u.id, "sightRadius"), 1);
+  check("a written 0 reads back 0 — never the old 800 fallback", [u.sightDay, u.sightNight, world.unitField(u.id, "sightRadius")], [0, 0, 0]);
+  check("…and the blinded unit no longer sees the target", world.canSee(u, target), false);
+  world.timeOfDay = 0;
+  world.recomputeStats(u);
+  check("…by night either, across a recomputeStats", [world.unitField(u.id, "sightRadius"), world.canSee(u, target)], [0, false]);
+  world.timeOfDay = 12;
+  const { sightNow } = require(join(REPO, ".sim-build", "src", "sim", "vision.js"));
+  check("the fog's reader agrees: a 0 lifts no fog", [sightNow(u, true), sightNow(u, false)], [0, 0]);
+  check("…and only a unit with NO number falls back", [sightNow({ sightDay: NaN, sightNight: NaN }, true), sightNow({ sightDay: 900, sightNight: undefined }, false)], [800, 900]);
+  world.setUnitField(u.id, "sightRadius", -50);
+  check("a negative write is clamped to 0", world.unitField(u.id, "sightRadius"), 0);
 
   // A save carries the written sight: it is in `fieldOverrides`, which the codec writes like any
   // other field (docs/save-games.md — only what is listed TRANSIENT is dropped).

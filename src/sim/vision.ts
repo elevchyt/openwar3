@@ -62,6 +62,21 @@ export enum JassFogState {
 
 /** Translate a common.j fogstate to the grid's own FogState (defaults to Visible —
  *  the state every real call passes most often, and the harmless one to get wrong). */
+/** The radius a unit sees with THIS instant: its day sight by day, its night sight after dark.
+ *  A 0 is an answer, not missing data — a type the game gives no sight (a Gold Mine, a Locust)
+ *  or a unit a script blinded (`BlzSetUnitRealField(u, UNIT_RF_SIGHT_RADIUS, 0)`) lifts no fog
+ *  at all. Its OWNER still sees it, because the fog never hides a player's own units
+ *  (Viewpoint.fogHides); that is how a map's 0-sight dummy units work in the original. Only a
+ *  value that is not a number — a unit built with no sight on it — falls back. A type whose
+ *  DATA has no sight is given one where it is born (`bornSight`, data/units.ts), never here.
+ *  The one reader for the sim (acquisition, the dying reveal) and the fog alike, so the two
+ *  cannot disagree about who sees what. */
+export function sightNow(u: { sightDay: number; sightNight: number }, day: boolean): number {
+  const r = day ? u.sightDay : u.sightNight;
+  if (Number.isFinite(r)) return r;
+  return Number.isFinite(u.sightDay) ? u.sightDay : 800;
+}
+
 export function fogStateOf(jassState: number): FogState {
   if (jassState === JassFogState.Masked) return FogState.Unexplored;
   if (jassState === JassFogState.Fogged) return FogState.Explored;

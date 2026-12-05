@@ -1,4 +1,4 @@
-import { VisionMap, FogState, fogStateOf, SightStamps} from "../sim/vision";
+import { VisionMap, FogState, fogStateOf, SightStamps, sightNow } from "../sim/vision";
 import type { AllianceTable } from "../sim/alliances";
 import type { SimUnit } from "../sim/world";
 import type { HeightSampler } from "./heightmap";
@@ -383,7 +383,7 @@ export class Viewpoint {
       // script can make it share its sight (SimUnit.neutralSlot, `slotLendsSight`).
       if (u.neutralPassive && !(this.player >= 0 && u.visionSharedWith?.includes(this.player)) && !this.slotLendsSight(u)) continue;
       if (!this.revealsFor(u)) continue;
-      const r = (day ? u.sightDay : u.sightNight) || u.sightDay || 800;
+      const r = sightNow(u, day);
       // The unit id opts this sight into the shared footprint cache: a unit that has not
       // changed vision cell since it was last cast — for THIS viewpoint or any other — replays
       // its cells instead of re-casting a few thousand ray steps (sim/vision.ts SightStamps).
