@@ -20,14 +20,15 @@ import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
 // per-level Ubertips each name their own column (Devotion Aura's level-2 string says DataA2), and
 // Improved Lumber Harvesting's two Ubertips BOTH say <Rhlh,mod1> because +10 is what each rank adds.
 //
-// Format flags (the optional third field), verified by resolving all 2017 references in the real
-// game data against the tables:
-//   (none)  round to a whole number — which is why Shadow Meld's Dur1 of 15.1 reads "15 seconds"
-//           and a 1.01s stun reads "1". 23 of the game's references rely on this.
-//   ,%      multiply by 100 (Boots of Speed's DataA1 is 0.6 → "60"; the % sign is in the sentence).
-//           Every one of the 302 percent references lands on a whole number, as you'd hope —
-//           in 1.30.4. A later patch's need not, so a tenth is kept (Warsong Battle Drums, 7.5%).
-//   ,.      keep the fraction — the flag exists for exactly one thing, Devotion Aura's +1.5 armour.
+// Format flags (the optional third field). Every one of them ROUNDS DOWN — Hive "Game & Editor —
+// Facts Megathread" fact 34, measured with a probe on Reforged 3.0.x, the behaviour we lift every
+// version to: of the 6,011 numbers Reforged's own tooltips resolve, the 90 that a round-to-nearest
+// printed differently are all a fraction it dropped (Call to Arms' Dur1 of 42.5 reads "42", a Holy
+// Light-type DataB of 2.5 reads "2", the Warsong Battle Drums' 0.075 reads "7%").
+//   (none)  the whole number — Shadow Meld's Dur1 of 15.1 reads "15 seconds", a 1.01s stun "1".
+//   ,%      the value × 100, whole (Boots of Speed's DataA1 is 0.6 → "60"; the % sign is in the
+//           sentence). This reverses issue #196, which kept a tenth to print the drums as 7.5%.
+//   ,.      one decimal — the flag exists for Devotion Aura's +1.5 armour and its kin.
 //
 // Ten of Blizzard's own 2017 references name a row/column that does not exist (`<Acyc,DataC1>`,
 // `<ACbr,Dur1>`, …); they are broken in the real game too. Render those as nothing rather than
@@ -184,10 +185,18 @@ function upgradeField(def: UpgradeDef, field: string): number | null {
   }
 }
 
+/** Drop the fraction past `places` decimals (toward zero), fact 34's "round down". A table's
+ *  0.29 is 28.999999999999996 once multiplied by 100, so a hair is added before the cut or a
+ *  whole percent would print one short; no value a table holds sits that close below a step. */
+function cut(v: number, places: number): number {
+  const k = 10 ** places;
+  return (Math.sign(v) * Math.floor(Math.abs(v) * k + 1e-6)) / k;
+}
+
 function format(v: number, fmt: string): string {
-  // …to a TENTH: every stock percent is whole, but a later patch's need not be — 1.32.10 put
-  // the Warsong Battle Drums at 0.075, which a whole-number round printed as "8%" (issue #196).
-  if (fmt.includes("%")) return String(Math.round(v * 1000) / 10);
-  if (fmt.includes(".")) return String(Math.round(v * 100) / 100); // 1.5 stays 1.5
-  return String(Math.round(v));
+  if (fmt.includes("%")) return String(cut(v * 100, 0));
+  // A whole value under `,.` prints without a ".0" (Devotion Aura's rank-2 3 reads "+3 armor"), as
+  // it did before; the probe settles the dropped fraction, not that.
+  if (fmt.includes(".")) return String(cut(v, 1));
+  return String(cut(v, 0));
 }
