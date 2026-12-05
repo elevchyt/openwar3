@@ -480,6 +480,7 @@ export function authorityHooks(authority: {
   givesBounty(player: number): boolean;
   setNoCreepSleep(player: number, on: boolean): void;
   creepSleepDisabled(player: number): boolean;
+  setPlayerObserver(player: number, on: boolean): void;
   upkeepRate(player: number, res: "gold" | "lumber"): number;
   setUpkeepRate(player: number, res: "gold" | "lumber", percent: number): void;
   gatheredOf(player: number): Readonly<{ gold: number; lumber: number }>;
@@ -569,6 +570,9 @@ export function authorityHooks(authority: {
       // NO_CREEP_SLEEP (25): EnableCreepSleepBJ's whole body, on Player(PLAYER_NEUTRAL_AGGRESSIVE).
       // It used to fall through here, so "Disable creep sleep" left every camp dozing at night.
       else if (state === 25) authority.setNoCreepSleep(p, value !== 0);
+      // OBSERVER (11): the script's record keeps the flag (natives/config.ts) and hands the write on
+      // here for its EYES — a script-made observer sees the whole map (RtsController.setScriptObserver).
+      else if (state === 11) authority.setPlayerObserver(p, value !== 0);
       // GOLD/LUMBER_UPKEEP_RATE (13/14): the percent upkeep keeps back; a write holds (SimWorld.upkeepRate).
       else if (state === 13) authority.setUpkeepRate(p, "gold", value);
       else if (state === 14) authority.setUpkeepRate(p, "lumber", value);

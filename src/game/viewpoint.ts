@@ -534,6 +534,14 @@ export class VisionSet {
   private readonly byPlayer = new Map<number, Viewpoint>();
   private cliffHeight: HeightSampler | null = null;
   private startFog: StartFog = null;
+  /**
+   * The OBSERVERS: players whose viewpoint sees the whole map whatever the fog mode — the LAN
+   * Observers bench (`RtsController.seatObservers`) and a player a SCRIPT has made one
+   * (`PLAYER_STATE_OBSERVER`, `RtsController.setScriptObserver`). Held here, not only on the
+   * viewpoints, for the same reason `exposures` is: `setStartFog` re-sets every viewpoint's
+   * reveal both ways, and must not take an observer's away.
+   */
+  private readonly observers = new Set<number>();
   /** recipient → the players revealed to them (CripplePlayer). Held here rather than only on
    *  the viewpoints so a viewpoint created later inherits it. */
   private readonly exposures = new Map<number, Set<number>>();
@@ -590,7 +598,28 @@ export class VisionSet {
     else if (this.startFog === "revealall") vp.setRevealAll(true);
     for (const exposed of this.exposures.get(player) ?? []) vp.setExposed(exposed, true);
     this.byPlayer.set(player, vp);
+    if (this.observers.has(player)) this.applyObserver(vp, true);
     return vp;
+  }
+
+  /**
+   * Make `player` an OBSERVER, or stop it being one (see `observers`): its viewpoint sees the
+   * whole map, and every player's invisible units reach it drawn faded, as they do to their own
+   * side (`Viewpoint.setWatcher`). Turned off, the reveal falls back to the lobby's fog mode.
+   */
+  setObserver(player: number, on: boolean): void {
+    if (on) this.observers.add(player);
+    else this.observers.delete(player);
+    this.applyObserver(this.viewpointFor(player), on);
+  }
+
+  isObserver(player: number): boolean {
+    return this.observers.has(player);
+  }
+
+  private applyObserver(vp: Viewpoint, on: boolean): void {
+    vp.setRevealAll(on || this.startFog === "revealall");
+    vp.setWatcher(on);
   }
 
   // --- what a SCRIPT may ask about somebody's eyes (docs/map-compatibility.md pass 4) -------
@@ -768,7 +797,7 @@ export class VisionSet {
     for (const vp of this.byPlayer.values()) {
       // revealall is a toggle and is set BOTH ways, so that clearing the mode actually
       // clears it rather than merely declining to apply it to viewpoints created later.
-      vp.setRevealAll(mode === "revealall");
+      vp.setRevealAll(mode === "revealall" || this.observers.has(vp.player));
       // explored is sticky by construction — terrain memory is not un-learned — so there is
       // no "off" to apply here. Un-exploring is what a MASKED fog modifier is for.
       if (mode === "explored") vp.exploreAll();

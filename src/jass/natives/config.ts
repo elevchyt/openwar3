@@ -233,7 +233,11 @@ export function registerConfigNatives(rt: Runtime): void {
     // ALLIED_VICTORY (8) is a fact about the SCRIPT's teams, not a sim resource: kept on the
     // player record (JassPlayer.alliedVictory), which is what the victory check reads back — and
     // so are the other SEAT states (game result, placing, observer, unfollowable; seatState).
-    if (!setSeatState(p, c.rt.enumIndex(a[1]), asInt(a[2]))) c.rt.hooks?.setPlayerState?.(p.index, c.rt.enumIndex(a[1]), asInt(a[2]));
+    const state = c.rt.enumIndex(a[1]);
+    // OBSERVER is both: the record answers the script, and the engine gives the player the
+    // whole map (jassHooks state 11 → RtsController.setScriptObserver).
+    if (!setSeatState(p, state, asInt(a[2])) || state === PLAYER_STATE_OBSERVER)
+      c.rt.hooks?.setPlayerState?.(p.index, state, asInt(a[2]));
     return JNULL;
   });
   def(rt, "GetPlayerState", (c, a) => {

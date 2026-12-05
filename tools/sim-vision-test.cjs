@@ -186,6 +186,29 @@ console.log("\nreveal-all is set both ways, so clearing it clears it");
   check("…and off again", vp.revealed, false);
 }
 
+console.log("\nan OBSERVER sees the whole map whatever the fog mode (VisionSet.setObserver)");
+{
+  // The Observers bench and a script-made observer (PLAYER_STATE_OBSERVER) share this door.
+  const set = setOf();
+  const player = set.viewpointFor(0);
+  set.setObserver(1, true);
+  const obs = set.viewpointFor(1);
+  check("the observer's viewpoint is revealed", obs.revealed, true);
+  check("…and nobody else's", player.revealed, false);
+  set.setStartFog("explored");
+  set.setStartFog(null);
+  check("a fog-mode change does not take it away", obs.revealed, true);
+  set.setObserver(1, false);
+  check("un-made, it is back on the lobby's fog", obs.revealed, false);
+  set.setStartFog("revealall");
+  set.setObserver(1, true);
+  set.setObserver(1, false);
+  check("…which, under reveal-all, still reveals", obs.revealed, true);
+  const late = setOf();
+  late.setObserver(5, true);
+  check("an observer named before its viewpoint exists gets the reveal", late.viewpointFor(5).revealed, true);
+}
+
 console.log("\neach viewpoint keeps its own rebuild clock");
 {
   const set = setOf();

@@ -40,6 +40,7 @@ function check(what, got, want) {
 const grid = new PathingGrid({ width: 64, height: 64, flags: new Uint8Array(64 * 64) }, [0, 0]);
 const sim = new SimWorld(grid, 1);
 let foodUsed = 0;
+const observerCalls = [];
 sim.foodUsedOf = () => foodUsed;
 // The authority, as far as these states reach it: the sim's own methods, everything else inert.
 const authority = new Proxy(
@@ -50,6 +51,7 @@ const authority = new Proxy(
     setUpkeepRate: (p, res, v) => sim.setUpkeepRate(p, res, v),
     gatheredOf: (p) => sim.gatheredOf(p),
     setGathered: (p, res, v) => sim.setGathered(p, res, v),
+    setPlayerObserver: (p, on) => observerCalls.push([p, on]),
   },
   { get: (t, k) => (k in t ? t[k] : () => 0) },
 );
@@ -126,6 +128,10 @@ check("…a seated player 0", st(4, "PLAYER_STATE_OBSERVER"), 0);
 put(4, "PLAYER_STATE_OBSERVER", 1);
 check("a script-made observer reads 1", st(4, "PLAYER_STATE_OBSERVER"), 1);
 check("…and IsPlayerObserver agrees", interp.callFunction("Obs", [{ k: "int", n: 4 }]).b, true);
+check("…and the ENGINE is told, to give the player the whole map", JSON.stringify(observerCalls), JSON.stringify([[4, true]]));
+put(4, "PLAYER_STATE_OBSERVER", 0);
+check("un-making it tells the engine too", JSON.stringify(observerCalls.at(-1)), JSON.stringify([4, false]));
+check("…and the script reads 0", st(4, "PLAYER_STATE_OBSERVER"), 0);
 interp.callFunction("SetPlayerFlagBJ", [G("PLAYER_STATE_UNFOLLOWABLE"), { k: "bool", b: true }, interp.rt.playerHandle(4)]);
 check("UNFOLLOWABLE through the editor's SetPlayerFlagBJ", interp.callFunction("IsPlayerFlagSetBJ", [G("PLAYER_STATE_UNFOLLOWABLE"), interp.rt.playerHandle(4)]).b, true);
 

@@ -514,7 +514,8 @@ export interface JassPlayer {
    *   placed           PLACED (9) — the player's placing, script-written and read back.
    *   observerOnDeath  OBSERVER_ON_DEATH (10) — unset reads the lobby's `MAP_OBSERVERS_ON_DEATH`.
    *   observer         OBSERVER (11) — a script-made observer; `IsPlayerObserver` honours it
-   *                    beside the lobby's watchers. To the SCRIPT only: it grants no vision.
+   *                    beside the lobby's watchers, and the write is also handed to the engine,
+   *                    which gives the player the whole map (RtsController.setScriptObserver).
    *   unfollowable     UNFOLLOWABLE (12) — the editor's "Unfollowable" player flag
    *                    (`SetPlayerFlagBJ`), script-written and read back.
    *

@@ -1932,11 +1932,20 @@ export class RtsController {
   seatObservers(players: readonly number[]): void {
     for (const p of players) this.observerSeats.add(p);
     this.viewpoints.seat(players.map((player) => ({ player, team: player })));
-    for (const player of players) {
-      this.viewpoints.viewpointFor(player).setRevealAll(true);
-      // …and every player's invisible units reach its payload, drawn faded (`setWatcher`).
-      this.viewpoints.viewpointFor(player).setWatcher(true);
-    }
+    // …and every player's invisible units reach its payload, drawn faded (VisionSet.setObserver).
+    for (const player of players) this.viewpoints.setObserver(player, true);
+  }
+
+  /**
+   * `PLAYER_STATE_OBSERVER` written by a SCRIPT (natives/config.ts → jassHooks state 11): the
+   * player becomes an observer and sees the whole map, as a bench observer does — through the
+   * same door (VisionSet.setObserver), so it is the player's viewpoint alone and never the
+   * match's fog mode. Its units stay its own; this is about its EYES. Writing 0 gives it back
+   * the lobby's fog. A bench seat is an observer by the lobby's say and is not un-made here.
+   */
+  setScriptObserver(player: number, on: boolean): void {
+    if (player < 0 || this.observerSeats.has(player)) return;
+    this.viewpoints.setObserver(player, on);
   }
 
   /** The Observers bench's seats (host side) — the recipients whose payload carries the
@@ -10634,6 +10643,8 @@ export class RtsController {
         // PLAYER_STATE_NO_CREEP_SLEEP — straight onto the sim, which reads it in tickCreep.
         setNoCreepSleep: (p, on) => this.sim.setNoCreepSleep(p, on),
         creepSleepDisabled: (p) => this.sim.creepSleepDisabled(p),
+        // PLAYER_STATE_OBSERVER — a script-made observer's eyes (setScriptObserver).
+        setPlayerObserver: (p, on) => this.setScriptObserver(p, on),
         // PLAYER_STATE_*_UPKEEP_RATE and *_GATHERED — the sim keeps both (upkeepRate, gatheredOf).
         upkeepRate: (p, res) => this.sim.upkeepRate(p, res),
         setUpkeepRate: (p, res, v) => this.sim.setUpkeepRate(p, res, v),
