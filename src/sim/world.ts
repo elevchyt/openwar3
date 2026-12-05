@@ -4548,6 +4548,21 @@ const HERO_ATTRIBUTE_FIELDS: Record<string, readonly ["str" | "agi" | "int", "pl
   strengthWithBonus: ["str", "bonus"], agilityWithBonus: ["agi", "bonus"], intelligenceWithBonus: ["int", "bonus"],
 };
 
+/** An ability row seen from one of its higher levels: `levelData[0]` is level `rank`. Cached per
+ *  row and level (a carried item's row is read every tick); it shares the row's level OBJECTS, so
+ *  a field written into the row afterwards is seen through it (writeAbilityField writes in place). */
+const LEVEL_VIEWS = new WeakMap<AbilityDef, Map<number, AbilityDef>>();
+function levelView(def: AbilityDef, rank: number): AbilityDef {
+  let byRank = LEVEL_VIEWS.get(def);
+  if (!byRank) LEVEL_VIEWS.set(def, (byRank = new Map()));
+  let view = byRank.get(rank);
+  if (!view || view.levelData[0] !== def.levelData[Math.min(rank, def.levelData.length) - 1]) {
+    view = { ...def, levelData: def.levelData.slice(Math.min(rank, def.levelData.length) - 1) };
+    byRank.set(rank, view);
+  }
+  return view;
+}
+
 export class SimWorld {
   readonly units = new Map<number, SimUnit>();
   /**
@@ -16331,9 +16346,38 @@ export class SimWorld {
    *  this: each charge rewrites the item's own Claws of Attack `Iatt`. */
   private readonly itemAbilityDefs = new Map<number, Map<string, AbilityDef>>();
 
-  /** The row one item's ability answers with. */
+  /** The row one item's ability answers with, AT ITS LEVEL: every reader of a carried, pressed
+   *  or picked-up item's ability reads `levelData[0]`, so an ability a script has put on level 2
+   *  (`SetUnitAbilityLevel` on its carrier, `itemAbilityLevels`) is served as a view whose first
+   *  level IS level 2 — and the 19 readers need no word of it. The view shares the row's level
+   *  objects, so a field written into either is seen by both. */
   itemAbilityDefOf(itemEntity: number, abilId: string): AbilityDef | undefined {
+    const def = this.itemAbilityRow(itemEntity, abilId);
+    const rank = this.itemAbilityLevels.get(itemEntity)?.get(abilId) ?? 1;
+    return def && rank > 1 ? levelView(def, rank) : def;
+  }
+
+  /** The item ability's own row at EVERY level, as a script's field read and write address it
+   *  (`BlzGetItemAbility`, or `BlzGetUnitAbility` on its carrier — the level is the field's own
+   *  argument there). */
+  private itemAbilityRow(itemEntity: number, abilId: string): AbilityDef | undefined {
     return this.itemAbilityDefs.get(itemEntity)?.get(abilId) ?? this.abilities?.get(abilId);
+  }
+
+  /** Per-ITEM ability LEVELS a script has set, keyed like the rows above; an ability with no entry
+   *  is on level 1, which is what an item's ability always is in the stock game. In WC3 a carried
+   *  item's abilities are ON its carrier, so `SetUnitAbilityLevel(hero, itemAbility, 2)` moves them
+   *  (Test of Balance's Demonic Blade drops to its level 2 for a second when its bearer is hit).
+   *  The level travels WITH THE ITEM, as its field writes do — what the original does to it across
+   *  a drop nothing we have records, so that reading is ours. */
+  private readonly itemAbilityLevels = new Map<number, Map<string, number>>();
+
+  /** The first item in `u`'s pack carrying `abilId`, or undefined — the instance the carrier's own
+   *  ability natives reach when the unit has no ability of that id itself. */
+  carriedAbilityItem(u: SimUnit, abilId: string): HeldItem | undefined {
+    if (!abilId) return undefined;
+    for (const h of u.inventory) if (h && this.itemAbilitiesOf(h).includes(abilId)) return h;
+    return undefined;
   }
 
   /** Per-ITEM ability LISTS a script has edited (`BlzItemAddAbility` / `BlzItemRemoveAbility`),
@@ -16384,7 +16428,10 @@ export class SimWorld {
     const now = this.itemAbilitiesOf(item);
     if (now.includes(abilId) === add) return false;
     this.itemAbilityLists.set(itemEntity, add ? [...now, abilId] : now.filter((id) => id !== abilId));
-    if (!add) this.itemAbilityDefs.get(itemEntity)?.delete(abilId);
+    if (!add) {
+      this.itemAbilityDefs.get(itemEntity)?.delete(abilId);
+      this.itemAbilityLevels.get(itemEntity)?.delete(abilId);
+    }
     if (holder) this.recomputeStats(holder);
     return true;
   }
@@ -16394,6 +16441,7 @@ export class SimWorld {
   private forgetItemAbilities(itemEntity: number): void {
     this.itemAbilityDefs.delete(itemEntity);
     this.itemAbilityLists.delete(itemEntity);
+    this.itemAbilityLevels.delete(itemEntity);
   }
 
   /** A carried item by its entity id, wherever it is held. */
@@ -16409,7 +16457,7 @@ export class SimWorld {
       const ab = this.units.get(ref.owner)?.abilities.find((a) => a.id === ref.abilId);
       return ab ? this.abilityDefOf(ab) : undefined;
     }
-    return this.itemAbilityIds(ref.owner).includes(ref.abilId) ? this.itemAbilityDefOf(ref.owner, ref.abilId) : undefined;
+    return this.itemAbilityIds(ref.owner).includes(ref.abilId) ? this.itemAbilityRow(ref.owner, ref.abilId) : undefined;
   }
 
   /** The instance's OWN row, copied off the type the first time it is asked for — the one a
@@ -20823,7 +20871,21 @@ export class SimWorld {
     if (!u) return 0;
     const ab = u.abilities.find((a) => a.id === abilityId);
     if (ab) return ab.level;
+    // A CARRIED item's ability is the carrier's in WC3 (its abilities are added to the unit
+    // that picks it up), so a map asks the hero for it — Test of Balance's Demonic Blade `A0LJ`.
+    const held = this.carriedAbilityItem(u, abilityId);
+    if (held) return this.itemAbilityLevels.get(held.id)?.get(abilityId) ?? 1;
     return abilityId && u.buffs.some((b) => b.buffId === abilityId && b.timeLeft > 0) ? 1 : 0;
+  }
+
+  /** `BlzGetUnitAbility`'s instance: the unit's own entry, else the ability a carried item puts
+   *  on it (abilityLevelOf says why), else none. */
+  unitAbilityRef(unitId: number, abilId: string): AbilityRef | undefined {
+    const u = this.units.get(unitId);
+    if (!u) return undefined;
+    if (u.abilities.some((a) => a.id === abilId)) return { kind: "unit", owner: unitId, abilId };
+    const held = this.carriedAbilityItem(u, abilId);
+    return held ? { kind: "item", owner: held.id, abilId } : undefined;
   }
 
   /** SetUnitAbilityLevel (and Inc/DecUnitAbilityLevel, which ride on it) — set the
@@ -20832,7 +20894,20 @@ export class SimWorld {
     const u = this.units.get(unitId);
     const ab = u?.abilities.find((a) => a.id === abilityId);
     const def = this.abilities?.get(abilityId);
-    if (!u || !ab || !def) return 0;
+    if (!u || !def) return 0;
+    if (!ab) {
+      // …or the ability a carried item puts on it (abilityLevelOf). Never under level 1: an
+      // item's ability is always learned, and 0 is not a level it has.
+      const held = this.carriedAbilityItem(u, abilityId);
+      if (!held) return 0;
+      const rank = Math.max(1, Math.min(this.itemAbilityRow(held.id, abilityId)?.levels || def.levels || 1, Math.trunc(level)));
+      let byItem = this.itemAbilityLevels.get(held.id);
+      if (!byItem) this.itemAbilityLevels.set(held.id, (byItem = new Map()));
+      if (rank === 1) byItem.delete(abilityId);
+      else byItem.set(abilityId, rank);
+      this.recomputeStats(u);
+      return rank;
+    }
     ab.level = Math.max(0, Math.min(def.levels || 1, Math.trunc(level)));
     this.recomputeStats(u);
     return ab.level;

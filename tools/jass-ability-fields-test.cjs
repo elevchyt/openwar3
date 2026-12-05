@@ -62,7 +62,7 @@ const units = new Map(); // simId → abilities
 const hooks = {
   createUnit: () => { const id = next++; units.set(id, ['A0PD', 'AInv']); return id; },
   createItem: () => next++,
-  unitHasAbility: (id, a) => (units.get(id) ?? []).includes(a),
+  unitAbilityRef: (id, a) => ((units.get(id) ?? []).includes(a) ? { kind: 'unit', owner: id, abilId: a } : undefined),
   unitAbilityAt: (id, i) => (units.get(id) ?? [])[i],
   itemAbilityIds: () => ['AIat', 'AIde'],
   abilityField: (ref, id, level) => { calls.push(['get', ref.kind, ref.abilId, id, level]); return id === 'aite' ? true : id === 'aub1' ? 'tip' : 7; },

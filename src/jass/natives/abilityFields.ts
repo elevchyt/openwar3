@@ -76,12 +76,16 @@ export function registerAbilityFieldNatives(rt: Runtime): void {
     const raw = c.rt.eventResponse("SpellAbilityId");
     if (id === undefined || raw.k !== "int") return JNULL;
     const abil = intToRawcode(raw.n);
-    return c.rt.hooks?.unitHasAbility?.(id, abil) ? abilityHandle(c, { kind: "unit", owner: id, abilId: abil }) : JNULL;
+    const ref = c.rt.hooks?.unitAbilityRef?.(id, abil);
+    return ref ? abilityHandle(c, ref) : JNULL;
   });
   def(rt, "BlzGetUnitAbility", (c, a) => {
     const id = unitSim(c, a[0]);
     const abil = abilCode(a[1]);
-    return id !== undefined && c.rt.hooks?.unitHasAbility?.(id, abil) ? abilityHandle(c, { kind: "unit", owner: id, abilId: abil }) : JNULL;
+    // …the unit's own, or the one a CARRIED item puts on it — Test of Balance writes its Demonic
+    // Blade's attack bonus through `BlzGetUnitAbility(hero, 'A0LJ')` ten times a second.
+    const ref = id === undefined ? undefined : c.rt.hooks?.unitAbilityRef?.(id, abil);
+    return ref ? abilityHandle(c, ref) : JNULL;
   });
   def(rt, "BlzGetUnitAbilityByIndex", (c, a) => {
     const id = unitSim(c, a[0]);

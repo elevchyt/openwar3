@@ -991,8 +991,9 @@ export interface EngineHooks {
   // --- ability INSTANCES (the 1.31 ability-field API; docs/map-compatibility.md) ---
   /** SetUnitExploded — the unit bursts when it dies instead of leaving a body. */
   setUnitExploded?(unitId: number, exploded: boolean): void;
-  /** Does this unit have this ability at all (learned or not)? — `BlzGetUnitAbility`'s null. */
-  unitHasAbility?(unitId: number, abilityId: string): boolean;
+  /** The instance `BlzGetUnitAbility(u, id)` names: the unit's own ability, else the one a
+   *  CARRIED item puts on it (an item's abilities are its carrier's in WC3), else undefined. */
+  unitAbilityRef?(unitId: number, abilityId: string): { kind: "unit" | "item"; owner: number; abilId: string } | undefined;
   /** The id of the unit's `index`-th ability (0-based), or undefined past the end. */
   unitAbilityAt?(unitId: number, index: number): string | undefined;
   /** The ability ids an item ENTITY carries, in order — its OWN list (BlzItemAddAbility edits it). */

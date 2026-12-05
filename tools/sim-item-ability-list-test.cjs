@@ -64,7 +64,9 @@ const ABILITIES = new Map([
   // Test of Balance v1.30, war3map.w3a: `A0LJ` is a custom `AItg` — "AttackBonus +1", code AIat
   // (Units\AbilityData.slk) — with two levels of `Iatt`. 30 here; the map rewrites it to the hero's
   // base damage every tenth of a second (Trig_Nick_Periodic), which is a unit-ability write.
-  ["A0LJ", ability("A0LJ", "AIat", { levelData: [lvl({ data: D(30) })] })],
+  // Its second level is what the map drops the blade to for a second when its bearer is hit
+  // (`SetUnitAbilityLevelSwapped('A0LJ', udg_DamageEventTarget, 2)`, Trig_on_damage_items); 4 here.
+  ["A0LJ", ability("A0LJ", "AIat", { levels: 2, levelData: [lvl({ data: D(30) }), lvl({ data: D(4) })] })],
 ]);
 const abilityReg = { get: (id) => ABILITIES.get(id), has: (id) => ABILITIES.has(id), buffFx: () => [], meta, all: () => [...ABILITIES.values()] };
 const item = (id, abils, over = {}) => ({ id, name: id, abilities: abils, charges: 0, usable: false, perishable: false, powerup: false, droppable: true, classType: "Permanent", maxHp: 75, ...over });
@@ -196,10 +198,35 @@ function OW3_Arm takes nothing returns nothing
     call InitTrig_Nick_Item_Acquired()
     call EnableTrigger(gg_trg_Nick_Item_Acquired)
 endfunction
+// The map's own tenth-of-a-second pass, for the hero in seat 1.
+function OW3_Periodic takes unit h returns nothing
+    set udg_NICKHeroArray[1] = h
+    call Trig_Nick_Periodic_Actions()
+endfunction
+// …and the two Demonic Blade lines of its damage handler and its timer, verbatim
+// (Trig_on_damage_items_Actions, Trig_demonic_blade_Actions) — both are guarded by conditions on
+// the damage event and the expired timer, which a direct call cannot raise.
+function OW3_Hit takes unit h returns nothing
+    call SetUnitAbilityLevelSwapped('A0LJ', h, 2)
+endfunction
+function OW3_Recover takes unit h returns nothing
+    call SetUnitAbilityLevelSwapped('A0LJ', h, 1)
+endfunction
+function OW3_Level takes unit h returns integer
+    return GetUnitAbilityLevel(h, 'A0LJ')
+endfunction
+function OW3_Bonus takes unit h returns integer
+    return BlzGetAbilityIntegerLevelField(BlzGetUnitAbility(h, 'A0LJ'), ABILITY_ILF_ATTACK_BONUS, 0)
+endfunction
 `;
   const silent = console.warn;
   console.warn = () => {}; // the map's natives this engine lacks are logged once each; not this test's business
-  const interp = buildInterpreter([latin(join(SCRIPTS, "common.j")), COMPAT_PRELUDE, latin(join(SCRIPTS, "Blizzard.j")), new TextDecoder("windows-1252").decode(file("war3map.j")), glue], { hooks });
+  const interp = buildInterpreter([latin(join(SCRIPTS, "common.j")), COMPAT_PRELUDE, latin(join(SCRIPTS, "Blizzard.j")), new TextDecoder("windows-1252").decode(file("war3map.j")), glue], {
+    hooks,
+    // The map is a Reforged editor's (w3i v39), so its weapon and level indexes count from 0 —
+    // what the map door's MapFormatProfile.blzIndexBase hands the real runtime.
+    blzIndexBase: 0,
+  });
   console.warn = silent;
   world.captureItems = true; // the scene turns this on when a script listens (EVENT_PLAYER_UNIT_PICKUP_ITEM)
   interp.callFunction("OW3_Arm", []);
@@ -226,6 +253,30 @@ endfunction
   world.unitAddItem(hero.id, first);
   interp.pumpItemEvents(world.drainItemEvents());
   check("…picked up again, it is the one with the bonus", [[first, second, third].map((i) => world.itemAbilityIds(i).length), attackBonus()], [[1, 0, 0], 30]);
+
+  // A carried item's abilities are its CARRIER's in WC3, and the map's other half of the blade
+  // asks the HERO for `A0LJ`: every tenth of a second it writes the hero's base damage into it
+  // (`BlzGetUnitAbility(udg_temp_Unit, 'A0LJ')`), and when the hero is hit it puts it on level 2
+  // for a second. Both used to reach nothing — the hero "had" no A0LJ.
+  console.log("\nTest of Balance v1.30: the Demonic Blade's A0LJ is its bearer's");
+  const h = interp.rt.unitForSim(hero);
+  const asks = () => [interp.callFunction("OW3_Level", [h]).n, interp.callFunction("OW3_Bonus", [h]).n];
+  check("GetUnitAbilityLevel(hero, A0LJ) is 1 and BlzGetUnitAbility(hero, A0LJ) reaches the blade's row", asks(), [1, 30]);
+  hero.weapons = [{ slot: 0, damage: 24, dice: 1, sides: 1, baseDamage: 24, baseDice: 1, cooldown: 1.5, baseCooldown: 1.5, range: 100, baseRange: 100, damagePoint: 0.3, backswing: 0.3, baseDamagePoint: 0.3, baseBackswing: 0.3, rangeBuffer: 250, enabled: true, targets: ["ground"], attackType: "hero" }];
+  hero.weapon = hero.weapons[0];
+  interp.callFunction("OW3_Periodic", [h]);
+  check("the map's periodic pass writes the hero's base damage (24) into the blade's bonus", [interp.callFunction("OW3_Bonus", [h]).n, attackBonus()], [24, 24]);
+  check("…into the blade that CARRIES it, not the type's row", [world.abilityInstanceDef(ref(first, "A0LJ")).levelData[0].data[0], ABILITIES.get("A0LJ").levelData[0].data[0]], [24, 30]);
+  interp.callFunction("OW3_Hit", [h]);
+  check("hit: the blade is on level 2 and its bonus is level 2's", [interp.callFunction("OW3_Level", [h]).n, attackBonus()], [2, 4]);
+  interp.callFunction("OW3_Periodic", [h]);
+  check("…the periodic write lands on level 1 meanwhile, and the bonus stays level 2's", [world.abilityInstanceDef(ref(first, "A0LJ")).levelData[0].data[0], attackBonus()], [24, 4]);
+  interp.callFunction("OW3_Recover", [h]);
+  check("the timer puts it back on level 1", [interp.callFunction("OW3_Level", [h]).n, attackBonus()], [1, 24]);
+  world.unitRemoveItem(hero.id, first);
+  world.unitRemoveItem(hero.id, second);
+  world.unitRemoveItem(hero.id, third);
+  check("with no blade carried the hero has no A0LJ", [interp.callFunction("OW3_Level", [h]).n, interp.callFunction("OW3_Bonus", [h]).n], [0, 0]);
 }
 
 if (failed) {

@@ -35,7 +35,7 @@ const check = (name, got, want) => {
 const snap = (id) => ({ id, typeId: 'Hmkg', owner: 1, x: 0, y: 0, facing: 0 });
 const calls = [];
 const hooks = {
-  unitHasAbility: (id, a) => id === 21 && a === 'AHtb',
+  unitAbilityRef: (id, a) => (id === 21 && a === 'AHtb' ? { kind: 'unit', owner: id, abilId: a } : undefined),
   unitDropItemPoint: (u, i, x, y) => (calls.push(['dropPoint', u, i, x, y]), true),
   unitDropItemTarget: (u, i, t) => (calls.push(['dropTarget', u, i, t]), true),
   issueUnitOrder: (u, id, order, kind, x, y) => (calls.push(['order', u, order, kind, x, y]), true),

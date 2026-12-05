@@ -259,7 +259,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
       if (!u || !name) return; // "Setting to an empty string will crash the game" (jassbot) — we refuse it instead
       if (proper) { if (u.isHero) u.properName = name; } else u.nameOverride = name;
     },
-    unitHasAbility: (id, abil) => sim.units.get(id)?.abilities.some((a) => a.id === abil) ?? false,
+    unitAbilityRef: (id, abil) => sim.unitAbilityRef(id, abil),
     unitAbilityAt: (id, index) => sim.units.get(id)?.abilities[index]?.id,
     itemAbilityIds: (item) => sim.itemAbilityIds(item),
     editItemAbility: (item, abil, add) => sim.editItemAbility(item, abil, add),

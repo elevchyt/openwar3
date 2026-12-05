@@ -49,6 +49,16 @@ item is born with; the first edit gives that item a copy of its own, which trave
 reaches a carrier at once (its stats are re-derived; the aura and passive passes read the list
 the next time they run).
 
+A carried item's abilities are its CARRIER's, as they are in WC3 (the game adds them to the unit
+that picks the item up): `GetUnitAbilityLevel`, `SetUnitAbilityLevel` and `BlzGetUnitAbility` on
+the hero reach the ability a carried item puts on it when the hero has none of that id itself
+(`SimWorld.carriedAbilityItem`). Such an ability has a LEVEL of its own (`itemAbilityLevels`, 1
+unless a script moved it), and `itemAbilityDefOf` serves the row AT that level, so every reader
+of `levelData[0]` follows without knowing. Test of Balance writes its Demonic Blade's bonus
+through the hero ten times a second and drops the blade to level 2 for a second when the hero is
+hit. The level travels with the item, as its field writes do; what the original does to it across
+a drop nothing we have records, so that part is ours.
+
 `applyItemAbility` returns three answers, and the distinction matters:
 
 * `"unhandled"` — no case and no `SPELL_HANDLERS` entry knows this code, so the caller tries the
