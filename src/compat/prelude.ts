@@ -143,6 +143,7 @@ native BlzFrameSetSize             takes framehandle frame, real width, real hei
 native BlzFrameSetEnable           takes framehandle frame, boolean enabled returns nothing
 native BlzFrameSetAlpha            takes framehandle frame, integer alpha returns nothing
 native BlzFrameSetValue            takes framehandle frame, real value returns nothing
+native BlzFrameGetValue            takes framehandle frame returns real
 native BlzGetOriginFrame           takes originframetype frameType, integer index returns framehandle
 native BlzHideOriginFrames         takes boolean enable returns nothing
 native BlzGetTriggerFrame          takes nothing returns framehandle

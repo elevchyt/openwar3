@@ -1,5 +1,5 @@
 import type { NativeCtx, Runtime } from "../jass/runtime";
-import { asInt, asNum, asStr, jBool, jHandle, jInt, jStr, JNULL, truthy, type JassValue } from "../jass/values";
+import { asInt, asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, truthy, type JassValue } from "../jass/values";
 import { FdfLibrary } from "../ui/fdf/library";
 import type { FdfFrame } from "../ui/fdf/parser";
 import type { DataSource } from "../vfs/types";
@@ -412,7 +412,10 @@ export function registerFrameNatives(rt: Runtime): void {
   // --- reading ----------------------------------------------------------------------
   def(rt, "BlzFrameIsVisible", (c, a) => jBool(frame(c, a[0])?.visible ?? false));
   def(rt, "BlzFrameGetText", (c, a) => jStr(frame(c, a[0])?.text ?? ""));
-  def(rt, "BlzFrameGetValue", (c, a) => jInt(Math.round(frame(c, a[0])?.value ?? 0)));
+  // A REAL, as BlzFrameSetValue's argument and the trigger-frame value are: answered rounded to
+  // an integer, a slider stepped by 0.1 read back its whole numbers only (Reforged common.j
+  // declares it `returns real`; it was implemented here and declared nowhere, issue #446).
+  def(rt, "BlzFrameGetValue", (c, a) => jReal(frame(c, a[0])?.value ?? 0));
   def(rt, "BlzFrameGetParent", (c, a) => {
     const p = frame(c, a[0])?.parent ?? 0;
     return p ? jHandle(p, "framehandle") : JNULL;

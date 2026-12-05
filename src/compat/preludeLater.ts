@@ -586,6 +586,7 @@ native BlzSetTerrainFogLinearEnd takes real linearEnd returns nothing
 native BlzSetTerrainFogMaxLinearDensity takes real maxLinearDensity returns nothing
 native BlzSetTerrainFogDrawOverSky takes boolean drawOverSky returns nothing
 native BlzSetTerrainFogColor takes real red, real green, real blue returns nothing
+native BlzPreloadModelCinematicGame takes string modelName returns boolean
 native BlzGetModelCinematicGameShotCount takes nothing returns integer
 native BlzGetModelCinematicGameCurrentShot takes nothing returns integer
 native BlzGetModelCinematicGameRemainingTime takes nothing returns real

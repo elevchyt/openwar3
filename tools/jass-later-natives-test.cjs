@@ -245,7 +245,7 @@ function Absent takes nothing returns string
     if UnitHasLoadoutSlotEmpty(u, EQUIPMENT_LOADOUT_SLOT_HEAD) and UnitExtendedInventorySize(u) == 6 and GetItemEquipmentType(it) == EQUIPMENT_TYPE_NONE then
         set s = s + ",empty loadout"
     endif
-    if not BlzTriggerIsRunning(CreateTrigger()) and not BlzIsKeyPressed(OSKEY_A) and not BlzSetItemIntegerField(it, null, 1) then
+    if not BlzTriggerIsRunning(CreateTrigger()) and not BlzIsKeyPressed(OSKEY_A) and not BlzSetItemIntegerField(it, null, 1) and not BlzPreloadModelCinematicGame("Cinematic.mdx") then
         set s = s + ",no answer"
     endif
     call BlzSetHDWaterColor(1, 2, 3)
@@ -268,6 +268,20 @@ console.log('the prelude');
   check('…and none of them is one 1.30.4 already declares', declared.filter((n) => new RegExp(`native\\s+${n}\\b`).test(common)), []);
   check('an oskeytype is its virtual-key code, and compares', [interp.rt.enumIndex(interp.rt.globals.get('OSKEY_A')), interp.rt.enumIndex(interp.rt.globals.get('OSKEY_F2'))], [65, 113]);
   check('the Forsaken race is not declared', interp.rt.globals.has('RACE_PREF_FORSAKEN'), false);
+  // Against the newest game's own list, where the developer has one unpacked
+  // (`tools/patch-extract.mjs --install <Reforged>`): every native it declares is declared by the
+  // install's common.j or by our prelude, and answered (issue #446 — BlzPreloadModelCinematicGame
+  // was the last, and BlzFrameGetValue was answered but declared nowhere).
+  const reforged = join(REPO, '.cdn-cache', 'extract', '3.0.1.24371', 'Scripts', 'common.j');
+  if (existsSync(reforged)) {
+    const names = (t) => [...t.matchAll(/^\s*(?:constant\s+)?native\s+([A-Za-z_]\w*)/gm)].map((m) => m[1]);
+    const ours = new Set([...names(common), ...names(COMPAT_PRELUDE)]);
+    const theirs = names(decode(readFileSync(reforged)));
+    check(`all ${theirs.length} of Reforged 3.0.1's natives are declared`, theirs.filter((n) => !ours.has(n)), []);
+    check('…and answered', theirs.filter((n) => !new RegExp(`native\\s+${n}\\b`).test(common) && !interp.rt.natives.has(n)), []);
+  } else {
+    console.log('skip  Reforged 3.0.1 common.j not unpacked — the full-list check is skipped');
+  }
 }
 
 console.log('\nbehaviour');

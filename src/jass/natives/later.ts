@@ -550,7 +550,11 @@ export function registerLaterNatives(rt: Runtime): void {
   // (BlzTriggerRegisterPlayerKeyEvent); a poll is async by nature and answers "not pressed".
   for (const name of ["BlzIsKeyPressed", "BlzIsMetaKeyPressed", "BlzIsMouseButtonPressed"]) def(rt, name, () => jBool(false));
   for (const name of ["BlzGetMouseScreenPosX", "BlzGetMouseScreenPosY"]) def(rt, name, () => jInt(0));
-  // In-engine model cinematics (3.0): none is ever playing.
+  // In-engine model cinematics (3.0): none is ever playing. The preload is a HINT that a model
+  // cinematic is about to be played — the one native of Reforged's 1,712 that was still
+  // unanswered (issue #446) — and with no such player there is nothing to load: it answers
+  // FALSE, "not preloaded", which is also what the play that may follow it amounts to.
+  def(rt, "BlzPreloadModelCinematicGame", () => jBool(false));
   for (const name of ["BlzGetModelCinematicGameShotCount", "BlzGetModelCinematicGameCurrentShot"]) def(rt, name, () => jInt(0));
   def(rt, "BlzGetModelCinematicGameRemainingTime", () => jReal(0));
   // Facial animation is a Reforged HD model feature: "not set".
