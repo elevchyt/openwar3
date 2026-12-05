@@ -407,13 +407,25 @@ already gates it through the ordinary tech check and the row already sits on `uc
 `KNOWN_ABILITIES` had never been told about. Adding the row is what makes the Web upgrade
 visible.
 
+## Sacrifice
+
+One rite, two buttons: the Sacrificial Pit's `Asac` ("Target an Acolyte…") and the Acolyte's
+`Alam` ("Target a Sacrificial Pit…"), which is handed to the pit's (`SimWorld.issueCast`); a
+right-click on your own pit with Acolytes selected is the same `Alam`. The pit cannot walk, so
+the ACOLYTE walks in (`TARGET_COMES_TO_CASTER`) and LEAVES THE WORLD — it is not killed and does
+not turn into a Shade on the spot. The pit then TRAINS the Shade on its own queue for `[ushd]
+bldtm` (15 s), with the Acolyte's food already paid (`SimWorld.sacrificeInto`, BuildJob
+`rite`/`offering`): the original's pit, selected after a sacrifice, reads "Training" with the
+Shade's icon, a bar and Cancel, and no numbered queue slots (`HudSelection.soleJob`). One at a
+time — `Pitalreadysacrificing` holds from the moment the pit sends for an Acolyte until its Shade
+is out. CANCEL gives the Acolyte back as hurt as it went in: no file or reference says what the
+original does there, and the Acolyte is the whole of what the job cost.
+
 ## What is still missing
 
 This milestone is the ECONOMY. The rest of the race is data-driven and largely arrives for free
 (the tech tree, the unit roster, the four heroes' spells), but these are known gaps:
 
-* **Sacrifice** — `Alam` (an Acolyte turning itself into a Shade at the Sacrificial Pit) and
-  `Asac` (the Pit's own). Both are `todo` in [`abilities-audit.md`](./abilities-audit.md).
 * **Ziggurat towers** — `uzg1`/`uzg2` upgrade through the ordinary building-upgrade path, but
   `Afra` Frost Attack (the Nerubian Tower's) is an ORB effect and belongs with [`orbs.md`](./orbs.md).
 * The Obsidian Statue's `Arpl`/`Arpm`/`Arpb`, the Banshee's

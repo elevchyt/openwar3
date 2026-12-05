@@ -219,6 +219,7 @@ export interface HudSelection {
   trainProgress: number; // 0..1 (unit currently training)
   secondsLeft: number; // seconds left on the active job (for the progress label)
   queueLength: number;
+  soleJob: boolean; // a building's only job (a Sacrificial Pit's Shade): no numbered queue slots
   queueOwned: boolean; // the local player's own queue (an ally's is shown, not cancellable)
   /** A team-mate's building: its owner's name, bank and food, drawn where a hero's
    *  attributes go and INSTEAD of the queue (`SimpleInfoPanelIconAlly`). Null/absent otherwise. */
@@ -4457,7 +4458,10 @@ export class GameHud {
         // six lies — and the peon's button sits in the first of them. The backdrop art comes
         // off entirely while it is under construction; what stays is the building's icon, the
         // builder's button under it, and the bar (all three carry their own art).
-        this.progressWrap.classList.toggle("constructing", constructing);
+        // …and so are they on a building whose one job is all it can ever hold: a Sacrificial
+        // Pit, selected after a sacrifice, shows the Shade's icon, the bar and Cancel, with no
+        // slots under them (the reference shot of the real client).
+        this.progressWrap.classList.toggle("constructing", constructing || sel.soleJob);
         this.selStats.hidden = true;
         this.selSub.textContent = "";
         this.selCarry.hidden = true;
@@ -4494,7 +4498,7 @@ export class GameHud {
         this.builderBtn.hidden = !bUrl;
         this.builderBtn.style.backgroundImage = bUrl ? `url(${bUrl})` : "";
         // Queue slots hold positions 2..7 (the current unit is above the bar).
-        this.queueRow.hidden = !training;
+        this.queueRow.hidden = !training || sel.soleJob;
         if (training) {
           const rest = sel.queue.slice(1);
           this.queueSlots.forEach((slot, i) => {

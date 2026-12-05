@@ -59,6 +59,10 @@ export interface RenderBuildJob {
   readonly level?: number;
   readonly timeLeft: number;
   readonly buildTime: number;
+  /** The ability whose job this is, for a unit MADE out of another rather than bought — the
+   *  Sacrificial Pit's Shade (`Asac`, BuildJob's `rite`). Such a job is the building's ONLY one,
+   *  so the panel draws it without the six numbered queue slots. */
+  readonly rite?: string;
 }
 
 /** What the HUD's Status line reads off one buff — the buff row it is, its non-stacking key

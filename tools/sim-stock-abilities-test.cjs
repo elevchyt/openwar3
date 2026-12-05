@@ -292,15 +292,22 @@ console.log("\nSubmerge (ANsu) is the morph toggle");
   check("the Myrmidon is submerged (UnitID1 nmys)", myr.typeId, "nmys");
 }
 
-console.log("\nSacrifice (Asac): the Acolyte walks into the Pit and is a Shade");
+console.log("\nSacrifice (Asac): the Acolyte walks into the Pit, and the Pit trains a Shade");
 {
   const w = world();
   const pit = spawn(w, "usap", C, C, 0, 0);
   pit.speed = 0;
+  // A finished pit has a production queue: that is where the Shade is trained.
+  pit.building = { constructionLeft: 0, buildTimeTotal: 1, builderIds: [], goldCost: 0, lumberCost: 0, queue: [], rallyX: C, rallyY: C, rallyKind: "none", rallyTargetId: 0, producesUnits: false };
   const aco = spawn(w, "uaco", C + 400, C, 0, 0);
   check("the press is accepted", w.issueCast(pit.id, "Asac", aco.id), true);
   run(w, 6);
-  check("the Acolyte is a Shade", aco.typeId, "ushd");
+  check("the Acolyte has gone into the Pit", w.units.has(aco.id), false);
+  const job = pit.building?.queue[0];
+  check("the Pit is training a Shade, for `[ushd] bldtm`", `${job?.unitId} ${job?.buildTime}`, "ushd 15");
+  w.drainTrained();
+  run(w, 15);
+  check("…and the Shade comes out of it", w.drainTrained().map((t) => t.unitId).join(), "ushd");
 }
 
 console.log("\nAcha (Berserker Upgrade / Tank Upgrade): the unit becomes UnitID1 once the row's Requires is met");

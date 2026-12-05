@@ -264,6 +264,9 @@ export interface SpellApi {
   /** Turn a unit into another type IN PLACE, keeping its id, owner, selection and health
    *  fraction (SimWorld.morphUnit) — Sacrifice's Acolyte becoming a Shade. */
   transformUnit(unit: SimUnit, typeId: string): void;
+  /** Sacrifice: `offering` leaves the world into `pit`, whose queue then trains `into`
+   *  (SimWorld.sacrificeInto). */
+  sacrificeInto(pit: SimUnit, offering: SimUnit, into: string, rite: string): void;
   /** Taunt (`Atau`): the first pulse now, and `DataD` pulses `DataE` apart (SimWorld.tickTaunts). */
   taunt(caster: SimUnit, def: AbilityDef, rank: number): void;
   /** Take ONE buff instance off a unit and re-derive its stats — what Spell Steal lifts. */
@@ -4649,13 +4652,17 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // a Shade. Shades are invisible spirits that can see invisible units." (UndeadAbilityStrings)
   // `Rng1` 75 is the pit's edge, and the pit cannot walk: the Acolyte comes to IT
   // (TARGET_COMES_TO_CASTER). The row names no unit — `UnitID1` is blank on `[Asac]` — so the
-  // Shade is the tooltip's, `ushd`, unless a map's own row names another.
-  Asac: (api, _caster, def, rank, ctx) => {
+  // Shade is the tooltip's, `ushd`, unless a map's own row names another. The Acolyte does NOT
+  // become the Shade on the spot: it goes into the pit and is gone, and the pit TRAINS the Shade
+  // on its queue for the Shade's own `bldtm` (15 s) — the pit selected afterwards reads
+  // "Training" with the Shade's icon and a Cancel button, and the Shade walks out to the rally
+  // point when the bar fills (SimWorld.sacrificeInto).
+  Asac: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t || t.isHero || t.building) return;
+    if (!t || t.isHero || t.building || !caster.building) return;
     const into = lv(def, rank).summon || SACRIFICE_SHADE;
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
-    api.transformUnit(t, into);
+    api.sacrificeInto(caster, t, into, def.code);
   },
 
   // Mount Hippogryph / Pick up Archer (`Acoi` — `Aco2` on the Archer, `Aco3` on the Hippogryph)

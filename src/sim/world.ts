@@ -1283,7 +1283,14 @@ export type BuildJob =
   // Neutral Passive, so a hero queued there is nobody's by ownership. Without it, a hero player
   // A is hiring counts toward player B's copy count — which is what selects B's requirement
   // tier ("your 2nd hero needs a Keep"). Harmless in 1v1, wrong the moment there are three.
-  | { kind: "unit"; unitId: string; timeLeft: number; buildTime: number; free?: boolean; buyer?: number; foodPaid?: boolean; foodWarned?: boolean }
+  // `rite` and `offering` mark a unit that was not bought but MADE OUT OF ANOTHER: a Sacrificial
+  // Pit's Shade (`Asac`). The Acolyte walks into the pit and is gone, and the pit's queue then
+  // trains the Shade for its own `bldtm` like any other job — the pit "Training" a Shade with a
+  // Cancel button is how the original shows it. `rite` names the ability whose job it is (the
+  // pit refuses a second Acolyte while it holds one, `Pitalreadysacrificing`), `offering` is the
+  // unit that went in, and its life fraction, which a CANCEL hands back (dropJob): the job cost
+  // no gold, so the Acolyte is the whole of what was paid for it.
+  | { kind: "unit"; unitId: string; timeLeft: number; buildTime: number; free?: boolean; buyer?: number; foodPaid?: boolean; foodWarned?: boolean; rite?: string; offering?: { typeId: string; hpFrac: number } }
   | { kind: "research"; unitId: string; level: number; timeLeft: number; buildTime: number }
   | { kind: "upgrade"; unitId: string; timeLeft: number; buildTime: number }
   // A HERO coming back. `unitId` is the hero's TYPE (so the card and the queue draw its icon
@@ -7051,6 +7058,36 @@ export class SimWorld {
     return !!b && b.queue.some((j) => j.kind === "upgrade");
   }
 
+  /** Is `u` already doing `code` — casting it, or holding the job it made in its queue? The
+   *  Sacrificial Pit's "already sacrificing an Acolyte" (`Pitalreadysacrificing`): from the
+   *  moment it sends for one, through the walk in, until the Shade it trains is out (or
+   *  cancelled). One rite at a time, asked from both ends — the Acolyte's `Alam` (TARGET_RULES)
+   *  and the pit's own `Asac` (castUseError, issueCast). */
+  busyWithRite(u: SimUnit, code: string): boolean {
+    const pc = u.order === "cast" ? u.pendingCast : null;
+    if (pc && pc.code === code && !pc.fired) return true;
+    return !!u.building?.queue.some((j) => j.kind === "unit" && j.rite === code);
+  }
+
+  /** Sacrifice (`Asac`) landing: `offering` steps into the pit and leaves the world — no death,
+   *  no corpse, it is not killed — and the pit's queue trains `into` for that unit's own build
+   *  time (`ushd` `bldtm` 15). The food the offering ate is the job's (`foodPaid`), so the
+   *  Shade never stalls on a supply it already had. See BuildJob's `rite`/`offering`. */
+  sacrificeInto(pit: SimUnit, offering: SimUnit, into: string, rite: string): void {
+    const b = pit.building;
+    if (!b) return;
+    const time = this.unitReg?.get(into)?.buildTime ?? 0;
+    const hpFrac = offering.maxHp > 0 ? offering.hp / offering.maxHp : 1;
+    const typeId = offering.typeId;
+    this.removeUnit(offering.id);
+    this.noteTrain(pit.id, into, "start"); // EVENT_(PLAYER_)UNIT_TRAIN_START
+    if (time <= 0) {
+      this.completeTrain(pit, b, into);
+      return;
+    }
+    b.queue.push({ kind: "unit", unitId: into, timeLeft: time, buildTime: time, foodPaid: true, rite, offering: { typeId, hpFrac } });
+  }
+
   /** Cancel the last queued item (returns the job, for the caller to refund). */
   cancelLastTrain(buildingId: number): BuildJob | null {
     const b = this.units.get(buildingId)?.building;
@@ -7086,6 +7123,12 @@ export class SimWorld {
     if (job.kind === "unit") {
       this.noteTrain(buildingId, job.unitId, "cancel");
       this.returnStock(buildingId, job.unitId);
+      // A cancelled SACRIFICE gives the Acolyte back, as hurt as it went in (see BuildJob's
+      // `offering`): it is the job's whole price, and a cancel refunds training in full.
+      const b = this.units.get(buildingId);
+      if (job.offering && b) {
+        this.summonRequests.push({ unitId: job.offering.typeId, x: b.x, y: b.y, facing: b.facing, owner: b.owner, team: b.team, summonLeft: 0, sourceId: 0, summonArt: "", unsummonArt: "", atPoint: false, hpFrac: job.offering.hpFrac });
+      }
     }
     if (job.kind === "research") this.noteResearch(buildingId, job.unitId, "cancel");
     return job;
@@ -17930,11 +17973,9 @@ export class SimWorld {
           if ((target.building?.constructionLeft ?? 0) > 0) return rule.error;
           if (!target.abilities.some((a) => a.code === rule.code && a.level >= 1)) return rule.error;
           break;
-        case "notCasting": {
-          const pc = target.order === "cast" ? target.pendingCast : null;
-          if (pc && pc.code === rule.code && !pc.fired) return rule.error;
+        case "notCasting":
+          if (this.busyWithRite(target, rule.code)) return rule.error;
           break;
-        }
         case "notSummon":
           if (target.isSummon || target.isIllusion) return rule.error;
           break;
@@ -18223,6 +18264,9 @@ export class SimWorld {
     if (this.clubInHand(u, code)) return SILENT_REFUSAL;
     // …nor a night ability in daylight (see barredByDay) — greyed, so silent too.
     if (this.barredByDay(u, code)) return SILENT_REFUSAL;
+    // A Sacrificial Pit already at a sacrifice — sending for an Acolyte, or training the Shade
+    // one became — takes no second one: "Sacrificial Pit is already sacrificing an Acolyte."
+    if (code === "Asac" && this.busyWithRite(u, "Asac")) return "Pitalreadysacrificing";
     const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
     // A PERMANENT form has nothing to press once it is worn (the card hides the button, see
     // morphIsPermanent) — a Destroyer is not a statue that can go back.
@@ -18521,10 +18565,13 @@ export class SimWorld {
     // The ACOLYTE'S Sacrifice (`Alam`) is the pit's (`Asac`) asked from the other end: one rite,
     // two buttons ("Target a Sacrificial Pit to sacrifice the Acolyte…" / "Target an Acolyte to
     // sacrifice it…"). So it is handed to the pit, whose cast already walks the Acolyte in
-    // (TARGET_COMES_TO_CASTER) and turns it into the Shade on arrival — the target rules above
+    // (TARGET_COMES_TO_CASTER) and takes it in on arrival to train the Shade — the target rules above
     // (TARGET_RULES `Alam`) have vouched that `t` is a finished pit with no Acolyte already on
     // the way. Transforming the Acolyte inside its OWN cast instead would end that cast twice.
     if (code === "Alam" && t) return this.issueCast(t.id, "Asac", u.id);
+    // …and the pit's own button, while it is already at one (busyWithRite). Only reached by a
+    // hotkey, a script or a computer: the card refuses it first (castUseError).
+    if (code === "Asac" && this.busyWithRite(u, "Asac")) return false;
     // An attack modifier aimed by hand: not a cast at all, but an ATTACK carrying one
     // enhanced shot (see isArrowOrb). Checked after the target test so it inherits the
     // same data-driven rules — Searing Arrows may be aimed at a building, Cold Arrows may not.
@@ -23641,6 +23688,7 @@ export class SimWorld {
       this.conversions.push({ targetId, owner: caster.owner, team: caster.team, typeId, left: seconds, art });
     },
     removeFromGame: (u) => { this.removeUnit(u.id); },
+    sacrificeInto: (pit, offering, into, rite) => this.sacrificeInto(pit, offering, into, rite),
     transformUnit: (u, typeId) => {
       this.stop(u.id);
       this.morphUnit(u, typeId);

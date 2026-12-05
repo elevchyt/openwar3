@@ -1105,7 +1105,7 @@ unspent and the comment says so.
 | `Amfl` | Mana Flare | a CHANNEL; an enemy cast inside `Area1` costs its caster cost × DataA/DataB, capped DataC/DataD, under `[Bmfl]`'s `MFPB` bolt (`flareStrike`) |
 | `Apxf` | Phoenix Fire | thrown at a nearby enemy every `Cool1`: DataA, then DataB a second for `Dur1`/`HeroDur1` |
 | `Assp` / `Aspd` | Spawn Spiderlings / Spiders / Hydra | DataA of DataB where it died (`deathSpawns`) |
-| `Asac` | Sacrifice | the Acolyte walks INTO the pit (`TARGET_COMES_TO_CASTER`) and becomes a Shade |
+| `Asac` | Sacrifice | the Acolyte walks INTO the pit (`TARGET_COMES_TO_CASTER`) and is gone; the pit then TRAINS the Shade on its queue for its `bldtm` (Cancel gives the Acolyte back) |
 | `Acoi` / `Adec` | Mount / Dismount | the flyer meets the walker and the pair is `UnitID1`; the rider splits back into DataA + DataB |
 | `Afrz` `Aflk` `Afsh` `Abof` | research-gated attack passives | a struck building frozen `Dur1`; flak rings vs air; extra vs Unarmored/Medium under a shell; Flame Strike's burn where it lands |
 | `Alit` | Lightning Attack | the shot strings the row's `LightningEffect` |
