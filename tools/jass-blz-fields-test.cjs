@@ -51,6 +51,12 @@ const ROW = {
   scalingValue: 1.15,
   acquisitionRange: 640,
   goldBountyBase: 33,
+  // The CURRENT values (SimWorld.unitField answers these for a live unit).
+  life: 412.5,
+  mana: 77,
+  flyHeight: 240,
+  sightRadius: 800,
+  pointValue: 135,
   isHero: true,
   isBuilding: false,
 };
@@ -114,6 +120,13 @@ endfunction
 function WriteNowhere takes nothing returns boolean
     return BlzSetUnitRealField(u, UNIT_RF_OCCLUSION_HEIGHT, 9.0) == false
 endfunction
+// The unit's CURRENT values — 'uhpc'/'umpc'/'ufyh'/'usir' — read and written under their keys.
+function Current takes nothing returns string
+    return R2S(BlzGetUnitRealField(u, UNIT_RF_HP)) + "/" + R2S(BlzGetUnitRealField(u, UNIT_RF_MANA)) + "/" + R2S(BlzGetUnitRealField(u, UNIT_RF_FLY_HEIGHT)) + "/" + R2S(BlzGetUnitRealField(u, UNIT_RF_SIGHT_RADIUS)) + "/" + I2S(BlzGetUnitIntegerField(u, UNIT_IF_POINT_VALUE))
+endfunction
+function CurrentSet takes nothing returns boolean
+    return BlzSetUnitRealField(u, UNIT_RF_HP, 100.0) and BlzSetUnitRealField(u, UNIT_RF_MANA, 20.0) and BlzSetUnitRealField(u, UNIT_RF_FLY_HEIGHT, 50.0) and BlzSetUnitRealField(u, UNIT_RF_SIGHT_RADIUS, 300.0)
+endfunction
 // The WEAPON fields take the map's index (0-based on a 1.31+ map) to a 0-based slot.
 function WeaponRange takes nothing returns real
     return BlzGetUnitWeaponRealField(u, UNIT_WEAPON_RF_ATTACK_RANGE, 1)
@@ -152,6 +165,12 @@ check("…as the field's key and value", JSON.stringify(writes[0]), JSON.stringi
 call('WriteDefense');
 check('an integer field crosses as its integer (the Damage Engine restores DIVINE = 6)', JSON.stringify(writes[1]), JSON.stringify(['defenseType', 6, 0]));
 check('a field with nowhere to land answers false', call('WriteNowhere').b, true);
+
+console.log('\n--- the current values (HP, mana, fly height, sight) ---');
+check('UNIT_RF_HP/_MANA/_FLY_HEIGHT/_SIGHT_RADIUS and UNIT_IF_POINT_VALUE are answered', call('Current').s, '412.500/77.000/240.000/800.000/135');
+writes.length = 0;
+check('…and their writes are taken', call('CurrentSet').b, true);
+check('…each under its own key', JSON.stringify(writes), JSON.stringify([['life', 100, 0], ['mana', 20, 0], ['flyHeight', 50, 0], ['sightRadius', 300, 0]]));
 
 console.log('\n--- the weapon fields ---');
 check("a weapon field's index is the map's (1 on a 1.31+ map is the second slot)", call('WeaponRange').n, 101);

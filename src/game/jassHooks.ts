@@ -685,6 +685,7 @@ function unitTypeField(def: TypeDef, field: string): number | boolean | string |
     case "raisable": return ((def.deathType ?? 3) & 1) !== 0;
     case "decayable": return ((def.deathType ?? 3) & 2) !== 0;
     case "minimumAttackRange": return def.minRange ?? 0;
+    case "pointValue": return def.points; // UnitBalance `points`, as GetUnitPointValue reads it
     case "goldBountyBase": return def.bountyPlus;
     case "goldBountyDice": return def.bountyDice;
     case "goldBountySides": return def.bountySides;

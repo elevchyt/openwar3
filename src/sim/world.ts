@@ -15831,6 +15831,11 @@ export class SimWorld {
       // upgrade EFFECT `rauv`, on every unit whose row lists it (sumUpgradeBonuses).
       || upg.ultravision;
     u.sightNight = ultravision ? u.sightDay : u.baseSightNight + upg.sight;
+    // …unless a SCRIPT wrote this unit's sight (`BlzSetUnitRealField(u, UNIT_RF_SIGHT_RADIUS, r)`,
+    // setUnitField): that radius is its sight by day AND by night, over the upgrades, until the
+    // script writes another. The reading is ours — compat/blzFields.ts says why.
+    const scriptSight = u.fieldOverrides?.sightRadius;
+    if (scriptSight !== undefined) u.sightDay = u.sightNight = scriptSight;
     // A body with no speed of its own gains none from an upgrade or an aura: there is no move
     // ability there to make faster (a ward, a Pocket Factory).
     u.speed = u.baseSpeed > 0 ? Math.max(0, (u.baseSpeed + upg.speed + item.speed) * (1 - slowMove) * (1 + hasteMove)) : 0;
@@ -24010,6 +24015,14 @@ export class SimWorld {
       case "weaponAttackRange": return w?.baseRange;
       case "weaponAttacksEnabled": return w?.enabled;
       case "weaponAttackType": return w ? ATTACK_TYPES.indexOf(w.attackType) : undefined;
+      // The CURRENT values (`UNIT_RF_HP`/`_MANA`/`_FLY_HEIGHT`/`_SIGHT_RADIUS`): what GetWidgetLife,
+      // UNIT_STATE_MANA and GetUnitFlyHeight read, and the sight radius in use THIS instant —
+      // day's or night's, upgrades and a script's own write included (`sightOf`, what the
+      // unit's own acquisition asks; the fog reads the same two fields).
+      case "life": return u.hp;
+      case "mana": return u.mana;
+      case "flyHeight": return u.flyHeight;
+      case "sightRadius": return this.sightOf(u);
       default: return o?.[key];
     }
   }
@@ -24069,6 +24082,24 @@ export class SimWorld {
       case "minimumAttackRange":
         for (const x of u.weapons) x.minRange = Math.max(0, value);
         return over(key);
+      // The CURRENT values, each through the door its classic native takes: life is
+      // SetWidgetLife's (clamped to the pool, and under the 0.405 threshold a KILL — data/life.ts),
+      // mana is SetUnitState(UNIT_STATE_MANA)'s, and the altitude is SetUnitFlyHeight(u, h, 0)'s
+      // snap (the scene's dual writer lifts the model to it).
+      case "life": this.setUnitLife(id, value); return true;
+      case "mana": u.mana = Math.max(0, Math.min(u.maxMana, value)); return true;
+      case "flyHeight": this.setUnitFlyHeight(id, value); return true;
+      // The sight radius has no classic native. Kept with the other script values (so a save
+      // carries it and a LAN client is sent the result as its sight) and laid over day AND
+      // night by recomputeStats — our reading, compat/blzFields.ts. The fog's footprint cache
+      // needs no word of it: SightStamps keys every footprint on its radius (sim/vision.ts).
+      // FLOORED at 1, because both readers (`sightOf`, the fog's Viewpoint.rebuild) take a 0
+      // radius for "no data" and fall back to 800 — so a blinding spell's 0 would have given
+      // the unit MORE sight; 1 sees nothing past its own feet on the host and on a client alike.
+      case "sightRadius":
+        (u.fieldOverrides ??= {}).sightRadius = Math.max(1, value);
+        this.recomputeStats(u);
+        return true;
       default: return false;
     }
   }

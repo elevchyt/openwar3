@@ -5431,10 +5431,12 @@ export class MapViewerScene {
       setUnitScale: (id, scale) => this.rts?.setUnitScale(id, scale),
       // BlzSetUnit…Field — DUAL-WRITER like setUnitFlyHeight: the sim keeps ONE unit's value (and
       // does everything with it the world does), the renderer then wears the three that are
-      // pictures — scale, selection circle, run speed (RtsController.applyFieldOverrides).
+      // pictures — scale, selection circle, run speed (RtsController.applyFieldOverrides) — and
+      // `UNIT_RF_FLY_HEIGHT`, which is SetUnitFlyHeight's snap and so takes its model lift too.
       setUnitField: (id, field, value, slot) => {
         const ok = world.setUnitField?.(id, field, value, slot) ?? false;
         if (ok) this.rts?.applyFieldOverrides(id);
+        if (ok && field === "flyHeight") this.rts?.setUnitFlyHeight(id, value, 0);
         return ok;
       },
       setUnitVertexColor: (id, r, g, b, a) => this.rts?.setUnitVertexColor(id, r, g, b, a),

@@ -46,7 +46,10 @@ export type UnitFieldKey =
   | "collisionSize" | "speed" | "sightRadiusDay" | "sightRadiusNight"
   | "hitPointsMaximum" | "manaMaximum" | "manaInitial" | "manaRegeneration"
   | "hitPointsRegeneration" | "defense" | "isBuilding" | "canSleep" | "isHero"
-  | "raisable" | "decayable" | "minimumAttackRange"
+  | "raisable" | "decayable" | "minimumAttackRange" | "pointValue"
+  // THIS unit's CURRENT values, with no type row behind them (SimWorld.unitField answers them
+  // for a live unit): its life, its mana, its altitude and the sight it sees with right now.
+  | "life" | "mana" | "flyHeight" | "sightRadius"
   // The WEAPON fields, read and written per weapon SLOT (the native translates the map's index).
   | "weaponAttackRange" | "weaponAttacksEnabled" | "weaponAttackType";
 
@@ -100,7 +103,9 @@ export const UNIT_INTEGER_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_IF_STRENGTH_PER_LEVEL", reads: null }, // a real on our side; see the real list
   { name: "UNIT_IF_AGILITY_PER_LEVEL", reads: null },
   { name: "UNIT_IF_INTELLIGENCE_PER_LEVEL", reads: null },
-  { name: "UNIT_IF_POINT_VALUE", reads: null },
+  // UnitBalance `points`, the TYPE's — what `GetUnitPointValue` reads. No shipped `common.j`
+  // has this name; it is one of the rows kept for maps already written against it.
+  { name: "UNIT_IF_POINT_VALUE", reads: "pointValue" },
   { name: "UNIT_IF_FORMATION_RANK", reads: null },
   { name: "UNIT_IF_ORIENTATION_INTERPOLATION", reads: null },
   { name: "UNIT_IF_ELEVATION_SAMPLE_POINTS", reads: null },
@@ -151,7 +156,10 @@ export const UNIT_REAL_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_RF_BUILD_TIME", reads: "buildTime" },
   { name: "UNIT_RF_MINIMUM_ATTACK_RANGE", reads: "minimumAttackRange" },
   { name: "UNIT_RF_OCCLUSION_HEIGHT", reads: null },
-  { name: "UNIT_RF_FLY_HEIGHT", reads: null },
+  // `ufyh` in Reforged 3.0.1's `common.j`, not the editor's `umvh` "Movement - Height": the
+  // altitude the unit is at NOW, which `GetUnitFlyHeight` reads and `SetUnitFlyHeight(u, h, 0)`
+  // writes — a write here is that snap, model lift included (MapViewerScene's setUnitField).
+  { name: "UNIT_RF_FLY_HEIGHT", reads: "flyHeight" },
   { name: "UNIT_RF_ELEVATION_SAMPLE_RADIUS", reads: null },
   { name: "UNIT_RF_MAXIMUM_PITCH_ANGLE_DEGREES", reads: null },
   { name: "UNIT_RF_MAXIMUM_ROLL_ANGLE_DEGREES", reads: null },
@@ -161,16 +169,23 @@ export const UNIT_REAL_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_RF_SHADOW_IMAGE_CENTER_Y", reads: null },
   { name: "UNIT_RF_PRIORITY", reads: null },
   // --- later. DEFENSE is the armour `UNIT_IF_DEFENSE` already reads. SIGHT_RADIUS, HP and MANA
-  // are the unit's CURRENT values (ids `usir`/`uhpc`/`umpc`, no editor column), and which of day
-  // or night, base or with bonuses, nothing we have says — declared, not answered.
+  // are the unit's CURRENT values (ids `usir`/`uhpc`/`umpc` in Reforged 3.0.1's `common.j`, no
+  // editor column — the editor's sight is the `usid`/`usin` pair the two integer rows read).
+  // HP is `GetWidgetLife`'s life and a write is `SetWidgetLife`'s (the 0.405 death threshold
+  // included); MANA is UNIT_STATE_MANA; SIGHT_RADIUS is the radius the fog and the unit's own
+  // acquisition use THIS instant — day's or night's, upgrades included. What a WRITE to it
+  // means by day and by night nothing we have settles (hiveworkshop 325447 asks exactly that and
+  // gets no answer), so
+  // that reading is OURS: the value written is the unit's sight in both until written again
+  // (SimWorld.setUnitField "sightRadius").
   { name: "UNIT_RF_FLY_MAX_HEIGHT", reads: null },
   { name: "UNIT_RF_FOG_OF_WAR_SAMPLE_RADIUS", reads: null },
   { name: "UNIT_RF_SELECTION_CIRCLE_HEIGHT", reads: null },
   { name: "UNIT_RF_DEFENSE", reads: "defense" },
-  { name: "UNIT_RF_SIGHT_RADIUS", reads: null },
+  { name: "UNIT_RF_SIGHT_RADIUS", reads: "sightRadius" },
   { name: "UNIT_RF_OCCLUDER_HEIGHT", reads: null },
-  { name: "UNIT_RF_HP", reads: null },
-  { name: "UNIT_RF_MANA", reads: null },
+  { name: "UNIT_RF_HP", reads: "life" },
+  { name: "UNIT_RF_MANA", reads: "mana" },
 ];
 
 /** The BOOLEAN unit fields (`unitbooleanfield`, `BlzGetUnitBooleanField`). */

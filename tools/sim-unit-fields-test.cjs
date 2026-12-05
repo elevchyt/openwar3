@@ -111,6 +111,59 @@ console.log("\na unit's own bounty is what its killer is paid");
   check("225 gold, not the type's 20", world.stashOf(0).gold - before, 225);
 }
 
+console.log("\nthe CURRENT values: UNIT_RF_HP / _MANA / _FLY_HEIGHT / _SIGHT_RADIUS");
+{
+  const u = unit({ baseSightDay: 1400, baseSightNight: 800 });
+  check("HP reads the unit's life, as GetWidgetLife does", world.unitField(u.id, "life"), 400);
+  world.setUnitField(u.id, "life", 250);
+  check("…and a write is its life", u.hp, 250);
+  world.setUnitField(u.id, "life", 9999);
+  check("…clamped to the pool, as SetWidgetLife clamps it", u.hp, 400);
+  world.setUnitField(u.id, "mana", 40);
+  check("MANA is UNIT_STATE_MANA, both ways", [u.mana, world.unitField(u.id, "mana")], [40, 40]);
+  world.setUnitField(u.id, "mana", -5);
+  check("…never below 0", u.mana, 0);
+  world.setUnitField(u.id, "flyHeight", 300);
+  check("FLY_HEIGHT is SetUnitFlyHeight's snap, and GetUnitFlyHeight's read", [u.flyHeight, world.unitField(u.id, "flyHeight")], [300, 300]);
+
+  world.timeOfDay = 12;
+  check("SIGHT_RADIUS by day is the day sight", world.unitField(u.id, "sightRadius"), 1400);
+  world.timeOfDay = 0;
+  check("…and at night the night sight — the radius in use this instant", world.unitField(u.id, "sightRadius"), 800);
+  world.setUnitField(u.id, "sightRadius", 500);
+  check("a written sight is the unit's sight at night…", [u.sightDay, u.sightNight, world.unitField(u.id, "sightRadius")], [500, 500, 500]);
+  world.recomputeStats(u);
+  world.timeOfDay = 12;
+  check("…and by day, surviving a recomputeStats (our reading)", world.unitField(u.id, "sightRadius"), 500);
+  const other = unit({ baseSightDay: 1400, baseSightNight: 800 });
+  check("…and leaks into no other unit", other.sightDay, 1400);
+  world.setUnitField(u.id, "sightRadius", 0);
+  check("a blinding 0 is floored at 1, never read back as the readers' 800 fallback", world.unitField(u.id, "sightRadius"), 1);
+
+  // A save carries the written sight: it is in `fieldOverrides`, which the codec writes like any
+  // other field (docs/save-games.md — only what is listed TRANSIENT is dropped).
+  const { encodeGraph } = require(join(REPO, ".sim-build", "src", "game", "save", "graph.js"));
+  const { registerSaveClasses } = require(join(REPO, ".sim-build", "src", "game", "save", "classes.js"));
+  registerSaveClasses();
+  world.setUnitField(u.id, "sightRadius", 650);
+  const doc = JSON.parse(JSON.stringify(encodeGraph({ sim: world })));
+  const saved = doc.nodes.find((n) => n && n.t === "o" && n.p && n.p.sightRadius === 650);
+  check("the save carries the written sight radius", !!saved, true);
+
+  const dead = unit();
+  world.setUnitField(dead.id, "life", 0.3);
+  check("an HP write under the 0.405 threshold KILLS, as SetWidgetLife's does", world.units.has(dead.id), false);
+}
+
+console.log("\nthrough the real hook table (what BlzSetUnitRealField calls)");
+{
+  const { simHooks } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));
+  const hooks = simHooks(world, () => 0);
+  const u = unit({ baseSightDay: 1400, baseSightNight: 800 });
+  check("the HP hook writes through setUnitField", [hooks.setUnitField(u.id, "life", 123), u.hp], [true, 123]);
+  check("…and SetUnitState(UNIT_STATE_LIFE) and the field agree", hooks.getUnitState(u.id, 0), world.unitField(u.id, "life"));
+}
+
 console.log("\nBlzSetUnitName / BlzSetHeroProperName (through the real hook table)");
 {
   const { simHooks } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));

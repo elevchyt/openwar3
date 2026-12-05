@@ -878,6 +878,12 @@ was the reason no wave had ever spawned. In the order the work landed:
 * **Per-unit unit fields** (`BlzSetUnit{Integer,Real,Boolean}Field`, the weapon fields). ONE unit
   (`SimUnit.fieldOverrides`, `scriptWeaponsOn`, `nameOverride`), with the integer encodings the
   maps compare as literals in `data/unitFieldCodes.ts`, each cited where it is written down.
+  The unit's CURRENT values answer through the doors their classic natives take: `UNIT_RF_HP`
+  is `GetWidgetLife`/`SetWidgetLife` (a write under 0.405 kills), `UNIT_RF_MANA` is
+  UNIT_STATE_MANA, `UNIT_RF_FLY_HEIGHT` (`ufyh`) is `Get`/`SetUnitFlyHeight`'s snap, and
+  `UNIT_RF_SIGHT_RADIUS` reads the radius in use this instant (day's or night's, upgrades
+  included). A sight WRITE holds by day and by night until written again — OUR reading, nothing
+  settles it — kept in `fieldOverrides` so a save and a LAN client carry it.
   `tools/sim-unit-fields-test.cjs`.
 * **Damage events a script can change.** For a script that registers DAMAGING or writes a blow
   (`Interpreter.scriptModifiesDamage`), the blow is handed over synchronously, twice: DAMAGING
