@@ -145,7 +145,7 @@ for (const researched of [false, true]) {
   run(w, 0.5);
   check("no plague before the research — [Aap1] Requires=Rupc", plague(foe).length === 0, JSON.stringify(plague(foe)));
   w.tech.setResearchLevel(0, "Rupc", 1); w.tech.invalidate();
-  run(w, 0.5);
+  run(w, 2); // …and the next aura pass sees it: the aura clock is two seconds (world.ts AURA_TICK)
   const b = plague(foe)[0];
   check("after it, a foe within 176 catches the disease at 2 per second", b?.value === 2, JSON.stringify(b));
   check("…which is undispellable", !!b && survivesDispel(b));

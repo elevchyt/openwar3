@@ -3666,14 +3666,21 @@ const ALTITUDE_BLEND_TIME = 0.4;
 /** The buff group Spirit Link's `[Bspl]` buff wears (spells.ts Aspl) — and so the link itself:
  *  a member whose buff is gone is out of the link (see the tick's linkT clause). */
 export const SPIRIT_LINK_GROUP = "spiritlink";
-const AURA_REFRESH = 0.5; // aura buffs re-applied each tick with this TTL (fade on leave)
-/** How often the aura pass runs, in game seconds. It used to run every sim step (60 a second),
- *  and with the buffs on a 0.5 s leash that bought nothing but cost: a custom map's hero-select ring stands
- *  ~250 bodies inside two dozen auras, 6 000 refreshes a step and 40% of the whole step. Ten a
- *  second keeps every buff renewed five times over before it would lapse; what moves is only
- *  WHEN a body walking in or out is first seen, by up to this much. OURS — no file states the
- *  game's own aura clock. */
-const AURA_TICK = 0.1;
+/** How often the aura pass runs, in game seconds: TWO, the game's own clock (Hive "Game & Editor
+ *  — Facts Megathread" fact 33, measured on Reforged 3.0.x — "auras update every 2 s"). So a
+ *  body walking INTO an aura is first seen up to two seconds later, and one walking out keeps
+ *  the effect until a pass has missed it (AURA_REFRESH). It used to be ours, 0.1 s on a 0.5 s
+ *  leash, because no file states the clock — and with it a unit that stepped out lost its
+ *  Devotion Aura within half a second, where the game leaves it on for two to four (issue #407).
+ *  It is also the cheap answer: the pass is the same walk it was (a custom map's hero-select
+ *  ring stands ~250 bodies inside two dozen auras, 6 000 refreshes a pass), run a twentieth as
+ *  often. */
+const AURA_TICK = 2;
+/** The TTL an aura pass hands its buff: two passes, so a body that leaves right after one is
+ *  still under it at the next (which no longer sees it) and loses it only when that TTL runs out
+ *  — the effect lingers between AURA_TICK and twice that after the unit leaves, the "2–4 s" the
+ *  fact measured. */
+const AURA_REFRESH = 2 * AURA_TICK;
 /** Big Bad Voodoo's invulnerability is handed out on the same short leash an aura is, for
  *  the same reason: a broken CHANNEL has to strip it from everybody the same instant, and
  *  the cheapest way to make that true is to stop renewing it. Shorter than AURA_REFRESH —

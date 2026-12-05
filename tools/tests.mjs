@@ -165,6 +165,7 @@ export const SUITES = {
     "sim-attack-anim-test.cjs",
     "sim-ancient-anim-test.cjs",
     "sim-aura-test.cjs",
+    "sim-aura-clock-test.cjs",
     "sim-fountain-test.cjs",
     "sim-order-funnel-test.cjs",
     "sim-build-order-test.cjs",
