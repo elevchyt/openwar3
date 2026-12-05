@@ -442,7 +442,7 @@ function worldAt(hp) {
     // planted difference (hp) arrives fifth in a list of five. A field added to the snapshot
     // and not to this unit fails these checks with the new field's name in them — which is the
     // signal to add it here, not to loosen the check.
-    ringSlot: 0, altFormLeft: 0, attackUpgrade: 0, armorUpgrade: 0,
+    ringSlot: 0, altFormLeft: 0, attackUpgrade: 0, armorUpgrade: 0, armorType: "medium",
     hexForm: "", uprooted: false, morphT: 0, portalLeft: 0, immolation: "", asleep: false,
     swingFollowThrough: false, hidden: false, swingSpell: false, mercenary: false, foodFree: false,
   };
