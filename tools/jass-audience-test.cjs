@@ -43,6 +43,20 @@ function Broadcast takes nothing returns nothing
     call DisplayTimedTextFromPlayer(Player(0), 0, 0, 5, "%s wins")
 endfunction
 
+// 1100 characters, then the same to the untimed native: both keep the first 1023 (fact 55).
+function LongText takes nothing returns nothing
+    local string s = ""
+    local integer i = 0
+    loop
+        exitwhen i >= 110
+        set s = s + "0123456789"
+        set i = i + 1
+    endloop
+    call DisplayTimedTextToPlayer(Player(0), 0, 0, 5, s)
+    call DisplayTextToPlayer(Player(0), 0, 0, "|cffffcc00" + s)
+    call DisplayTimedTextFromPlayer(Player(0), 0, 0, 5, s)
+endfunction
+
 // ---- item 7b: a MAP script's own GetLocalPlayer gate --------------------------------------
 
 // The canonical shape, straight out of countless maps: a presentation call behind the gate.
@@ -182,6 +196,18 @@ console.log("\neach delivery is evaluated AS its recipient");
   interp.callFunction("Broadcast", []);
   check("recipient and localViewer agree throughout", JSON.stringify(seen), '["0/0","5/5","9/9"]');
   check("and the audience is clear afterwards", rt.audience, null);
+}
+
+console.log("\na message keeps its first 1023 characters (Hive 'Facts Megathread' fact 55)");
+{
+  rt.applyLobby([seat(0)], 0);
+  const got = [];
+  rt.hooks = { displayText: (_to, msg) => got.push(msg) };
+  interp.callFunction("LongText", []);
+  const digits = "0123456789".repeat(110);
+  check("DisplayTimedTextToPlayer", got[0], digits.slice(0, 1023));
+  check("DisplayTextToPlayer — the colour code is part of the count", got[1], ("|cffffcc00" + digits).slice(0, 1023));
+  check("DisplayTimedTextFromPlayer", got[2], digits.slice(0, 1023));
 }
 
 console.log("\nwith nobody seated the message still lands on the host");

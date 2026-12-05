@@ -25,6 +25,14 @@ const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.s
 const tag = (c: NativeCtx, v: JassValue): TextTagObj | undefined => c.rt.data<TextTagObj>(v);
 const unit = (c: NativeCtx, v: JassValue): JassUnit | undefined => c.rt.data<JassUnit>(v);
 
+/** The longest on-screen message, in characters (fact 55 — see `tell` below). */
+const MESSAGE_MAX_CHARS = 1023;
+/** A message cut to MESSAGE_MAX_CHARS code points, so a cut never splits a surrogate pair. */
+function clipMessage(msg: string): string {
+  if (msg.length <= MESSAGE_MAX_CHARS) return msg; // UTF-16 units ≥ code points, so nothing to cut
+  return Array.from(msg).slice(0, MESSAGE_MAX_CHARS).join("");
+}
+
 /** A unit's engine-resolved display name, falling back through the data bridge to
  *  the raw type id when no engine is attached (headless). */
 function unitName(c: NativeCtx, u: JassUnit | undefined): string {
@@ -110,9 +118,17 @@ export function registerTextNatives(rt: Runtime): void {
   // DisplayTextToPlayer(player, x, y, message): untimed (duration < 0 = host default).
   // A line addressed to a second seat in the same instant is a broadcast written as a loop,
   // and the watchers are shown it once (Runtime.watcherEcho).
+  //
   // Nothing printed before main() reaches a screen (Runtime.beforeMain — fact 13).
+  //
+  // A message keeps only its first MESSAGE_MAX_CHARS characters, the rest dropped without a word
+  // (Hive "Game & Editor — Facts Megathread" fact 55, measured on Reforged 3.0.x with
+  // DisplayTimedTextToPlayer). The probe's text was plain ASCII, so whether the engine counts
+  // characters or bytes is not settled; it is cut by character (code point) here, as the fact
+  // words it. The three natives below share it: they are the one message log.
   const tell = (c: NativeCtx, to: number, msg: string, duration: number): void => {
     if (c.rt.beforeMain) return;
+    msg = clipMessage(msg);
     c.rt.hooks?.displayText?.(to, msg, duration);
     for (const w of c.rt.watcherEcho(to, msg)) c.rt.hooks?.displayText?.(w, msg, duration);
   };
@@ -133,7 +149,7 @@ export function registerTextNatives(rt: Runtime): void {
   def(rt, "DisplayTimedTextFromPlayer", (c, a) => {
     const idx = c.rt.data<JassPlayer>(a[0])?.index ?? 0;
     if (c.rt.beforeMain) return JNULL; // see `tell`
-    const msg = asStr(a[4]).replace(/%s/g, c.rt.playerName(idx));
+    const msg = clipMessage(asStr(a[4]).replace(/%s/g, c.rt.playerName(idx)));
     // A BROADCAST (see above): "Player 1 was victorious." is for the whole game, not for the
     // machine that happened to run the script. It used to resolve `localViewer` ONCE — right
     // while one client simulated its own match, and wrong the moment a host answers for N
