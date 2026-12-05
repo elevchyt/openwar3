@@ -27,7 +27,7 @@ const { existsSync, readFileSync, readdirSync } = require("node:fs");
 const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const {
-  CELL, CAMERA_MARGIN, isBoundaryTile, boundaryCorners, playableRect, cameraBoundsOf, parseW3E,
+  CELL, CAMERA_MARGIN, isBoundaryTile, boundaryCorners, playableRect, cameraBoundsOf, parseW3E, scriptMinimapFrame,
 } = require(join(REPO, ".sim-build", "src", "world", "terrain.js"));
 const { PathingGrid, PathingFlag, PATHING_CELL } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 
@@ -106,6 +106,24 @@ console.log("\nthe camera stops a margin short of the playable area");
   // common.j orders them LEFT, RIGHT, TOP, BOTTOM — the order GetCameraMargin is indexed by.
   expect("GetCameraMargin's four sides are [512, 512, 256, 256]",
     CAMERA_MARGIN.join() === "512,512,256,256", CAMERA_MARGIN.join());
+}
+
+console.log("\nthe minimap frames the script's camera bounds, widened by the camera margin");
+{
+  const grid = { minX: -16384, maxX: 16384, minY: -16384, maxY: 16384 };
+  const play = { minX: -15872, maxX: 15872, minY: -16128, maxY: 15616 };
+  // A map that never moves its camera bounds: they are the playable area less the margin.
+  const own = { minX: play.minX + 512, maxX: play.maxX - 512, minY: play.minY + 256, maxY: play.maxY - 256 };
+  expect("the map's own camera bounds give the map's own frame (null)", scriptMinimapFrame(own, play, grid) === null);
+  expect("no camera bounds at all give null", scriptMinimapFrame(null, play, grid) === null);
+  // Test of Faith Reborn's arena: SetCameraBoundsToRectForPlayerBJ on a 5632×6144 zone.
+  const arena = { minX: -2816, maxX: 2816, minY: -3072, maxY: 3072 };
+  const f = scriptMinimapFrame(arena, play, grid);
+  expect("an arena's camera rect frames the arena plus the margin",
+    !!f && f.minX === -3328 && f.maxX === 3328 && f.maxY === 3328 && f.minY === -3328, JSON.stringify(f));
+  expect("…which for that zone is a square, as the map's own minimap art is", !!f && f.maxX - f.minX === f.maxY - f.minY);
+  expect("a rect reaching past the terrain is refused",
+    scriptMinimapFrame({ minX: -16300, maxX: 0, minY: -100, maxY: 100 }, play, grid) === null);
 }
 
 console.log("\nUnflyable (0x04) is the boundary, and only the boundary");

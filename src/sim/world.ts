@@ -18357,9 +18357,14 @@ export class SimWorld {
       this.stop(u.id);
       return;
     }
-    const def = this.abilities.get(pc.abilityId);
     const ab = u.abilities.find((a) => a.id === pc.abilityId);
+    // THIS unit's copy of the row, not the type's: a script's `BlzSetAbility…Field` rewrites one
+    // unit's ability (abilityDefOf), and the cast is where its mana cost, cooldown and channel
+    // time are spent. Read off the type, Test of Faith Reborn's pillar showed "22" on its Rifleman
+    // button and charged nothing for it (the row's own Cost is 0) — and Test of Balance's
+    // cooldown rewards were drawn on the card but never started the shorter clock.
     // (An ITEM's channel is on nobody's list — PendingCast.item — and is already paid for.)
+    const def = (ab && this.abilityDefOf(ab)) ?? this.abilities.get(pc.abilityId);
     if (!def || (!pc.item && (!ab || ab.level < 1))) {
       this.stop(u.id);
       return;
@@ -18648,7 +18653,8 @@ export class SimWorld {
   /** The Tornado a channel was holding goes with the channel ("the spell must be maintained" —
    *  see CHANNELED). Its caster's, of the type the row summons, and nobody else's. */
   private endTornado(u: SimUnit, pc: PendingCast): void {
-    const def = this.abilities?.get(pc.abilityId);
+    const ab = u.abilities.find((a) => a.id === pc.abilityId);
+    const def = (ab && this.abilityDefOf(ab)) ?? this.abilities?.get(pc.abilityId);
     const typeId = def?.levelData[Math.min(pc.rank, def.levelData.length) - 1]?.summon;
     if (!typeId) return;
     for (const t of [...this.units.values()]) if (t.summonedBy === u.id && t.isSummon && t.typeId === typeId && t.hp > 0) this.expireSummon(t);
@@ -18679,7 +18685,8 @@ export class SimWorld {
         this.clearCast(c);
         c.order = "idle";
       }
-      def = this.abilities?.get(pc.abilityId);
+      const ab = c.abilities.find((a) => a.id === pc.abilityId);
+      def = (ab && this.abilityDefOf(ab)) ?? this.abilities?.get(pc.abilityId);
       rank = pc.rank;
     } else {
       // Another spell has replaced the Tornado's cast since: the caster's own row decides. A
@@ -20477,6 +20484,18 @@ export class SimWorld {
     const u = this.units.get(unitId);
     if (!u) return false;
     const i = u.abilities.findIndex((a) => a.id === abilityId);
+    // Locust that came with the TYPE (`abilList` names Aloc — SimUnit.locust is read off the
+    // registry at birth) is not an entry in `abilities`, so the lookup above misses it — yet
+    // taking it off is the standard way a map turns an untouchable ornament into a unit:
+    // `ShowUnitHide(u) UnitRemoveAbility(u, 'Aloc') ShowUnitShow(u)`, the hide/remove/show
+    // trick. Test of Faith Reborn's Sacred Pillar (`n000`, abilList `Avul,Aloc`) is handed to
+    // the player exactly that way, and kept its Locust: selected by the script, but not a thing
+    // a click could ever land on again.
+    if (i < 0 && u.locust && (abilityId === "Aloc" || this.abilities?.get(abilityId)?.code === "Aloc")) {
+      u.locust = false;
+      this.recomputeStats(u);
+      return true;
+    }
     if (i < 0) {
       if (!abilityId || !u.buffs.some((b) => b.buffId === abilityId)) return false;
       u.buffs = u.buffs.filter((b) => b.buffId !== abilityId);

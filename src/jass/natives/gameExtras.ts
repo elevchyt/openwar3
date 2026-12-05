@@ -168,7 +168,9 @@ export function registerGameExtraNatives(rt: Runtime): void {
     return JNULL;
   });
   def(rt, "IsTriggerWaitOnSleeps", (c, a) => jBool(c.rt.data<TriggerObj>(a[0])?.waitOnSleeps ?? false));
-  def(rt, "TriggerExecuteWait", (c, a) => c.rt.natives.get("TriggerExecute")?.(c, a) ?? JNULL);
+  // Through `c.call`, so it takes TriggerExecute's THREAD rule (Interpreter.callFunction) —
+  // the native impl alone runs the actions on this stack and drops them at their first wait.
+  def(rt, "TriggerExecuteWait", (c, a) => c.call("TriggerExecute", a));
 
   // --- trackables ---
   // CreateTrackable(modelPath, x, y, facing) — a spot that "register[s] mouse clicks or hovers"

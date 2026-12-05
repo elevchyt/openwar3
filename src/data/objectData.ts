@@ -761,8 +761,26 @@ export function cloneAbilityDef(base: AbilityDef): AbilityDef {
  * things. `level` is 1-based (the caller has already applied the map's index base); a field that
  * is not per level ignores it. False for an id the meta file does not have.
  */
+/** Whether an ability HAS this field at all. A `Data` column means something different on every
+ *  ability class (`DataA` is Transmute's "Gold Cost Factor" and Channel's "Follow Through Time"),
+ *  so `Units\AbilityMetaData.slk` names the abilities each field id belongs to in `useSpecific`
+ *  (and the ones it does not in `notSpecific`); a field id with neither applies to every ability
+ *  (`amcs`, `acdn`). The engine answers a field the ability does not have with nothing — Test of
+ *  Faith Reborn sets `ABILITY_RLF_GOLD_COST_FACTOR` (`Ntm1`, `useSpecific = ANtm`) on every one of
+ *  its Sacred Pillar's CHANNEL buttons, and routed blindly the 225 became a 225-second follow
+ *  through and the lumber factor's 75 a target type, so no button could be pressed. Matched on the
+ *  base code OR the row id, since the lists name both (`Iatt` lists `AIat` and its item twins). */
+function fieldBelongsTo(def: AbilityDef, metaId: string, meta: MappedData): boolean {
+  const row = meta.getRow(metaId) as { string(k: string): string | undefined } | undefined;
+  const list = (k: string) => (row?.string(k) ?? "").split(",").map((x) => x.trim().toLowerCase()).filter((x) => x && x !== "_");
+  const mine = (ids: string[]) => ids.includes(def.code.toLowerCase()) || ids.includes(def.id.toLowerCase());
+  const only = list("useSpecific");
+  if (only.length && !mine(only)) return false;
+  return !mine(list("notSpecific"));
+}
+
 export function writeAbilityField(def: AbilityDef, metaId: string, level: number, value: string | number, meta: MappedData): boolean {
-  if (!meta.getRow(metaId)) return false;
+  if (!meta.getRow(metaId) || !fieldBelongsTo(def, metaId, meta)) return false;
   applyAbilityMods(def, [{ id: metaId, levelOrVariation: Math.max(1, level), value }], meta, (v) => v);
   return true;
 }
@@ -771,7 +789,7 @@ export function writeAbilityField(def: AbilityDef, metaId: string, level: number
  *  undefined for a field the row does not model (the same set applyAbilityMods routes). */
 export function readAbilityField(def: AbilityDef, metaId: string, level: number, meta: MappedData): number | string | boolean | undefined {
   const row = meta.getRow(metaId) as { string(k: string): string | undefined } | undefined;
-  if (!row) return undefined;
+  if (!row || !fieldBelongsTo(def, metaId, meta)) return undefined;
   const lvl = def.levelData[Math.min(Math.max(1, level), def.levelData.length) - 1];
   const at = Math.max(0, level - 1);
   switch ((row.string("field") ?? "").toLowerCase()) {

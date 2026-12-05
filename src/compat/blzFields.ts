@@ -235,6 +235,13 @@ export const ABILITY_FIELDS: ReadonlyArray<AbilityFieldDef> = [
   { name: "ABILITY_RLF_HIT_POINTS_GAINED_REJ1", family: "reallevel", id: "Rej1" },
   // The generic per-level columns.
   { name: "ABILITY_RLF_COOLDOWN", family: "reallevel", id: "acdn" },
+  // Test of Faith Reborn prices every button on its Sacred Pillar through these three: a mana
+  // cost per unit bought, and a Transmute-style gold / lumber factor (1.31.1 common.j:
+  // `ConvertAbilityIntegerLevelField('amcs')`, `ConvertAbilityRealLevelField('Ntm1' / 'Ntm2')`).
+  // Undeclared, the Lua script passed nil and every button cost 0 mana.
+  { name: "ABILITY_ILF_MANA_COST", family: "integerlevel", id: "amcs" },
+  { name: "ABILITY_RLF_GOLD_COST_FACTOR", family: "reallevel", id: "Ntm1" },
+  { name: "ABILITY_RLF_LUMBER_COST_FACTOR", family: "reallevel", id: "Ntm2" },
   { name: "ABILITY_SLF_TOOLTIP_NORMAL_EXTENDED", family: "stringlevel", id: "aub1" },
 ];
 

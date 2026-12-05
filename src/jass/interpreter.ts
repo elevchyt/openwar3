@@ -580,6 +580,21 @@ export class Interpreter {
    *  Resolution order: native impl → user function → declared-but-unimplemented native
    *  (typed default) → unknown (null). Never throws for a missing target. */
   callFunction(name: string, args: JassValue[], adoptWaits = false): JassValue {
+    // The three that START a thread keep their thread rule from here too: run the actions
+    // inline, and if they wait, the rest detaches and the caller carries on (execThreadNative,
+    // hiveworkshop 275707). A JASS statement reaches that rule by its call site; this door is
+    // the one a LUA script calls through (compat/lua/host.ts — every engine name Lua touches is
+    // a `callFunction`), and here the plain native ran the actions on the caller's stack, where
+    // a trigger action that waited was abandoned at its first `PolledWait`. Test of Faith
+    // Reborn's whole opening is one: `RunInitializationTriggers` → its setup trigger →
+    // `ConditionalTriggerExecute` of a trigger that fades in, `PolledWait(1.00)`s, and only
+    // then hands the Sacred Pillar to Player(3), gives it its 70 mana and selects it — so the
+    // pillar stayed Player(16)'s Locust ornament and could not be clicked. These never wait
+    // themselves (each `runSync` adopts inside), so the generator always finishes here.
+    if (name === "TriggerExecute" || name === "ConditionalTriggerExecute" || name === "ExecuteFunc") {
+      const ts = new Trace();
+      return this.runSync(this.execThreadNative(name, args, ts), name, adoptWaits, ts, false);
+    }
     const nat = this.rt.natives.get(name);
     if (nat) return this.callNative(name, nat, args); // natives are synchronous — no generator needed
     // A HOST function (a Lua map's own — src/compat/lua/) is the map's code and outranks

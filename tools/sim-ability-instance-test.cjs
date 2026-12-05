@@ -124,6 +124,15 @@ console.log("\na UNIT's own ability");
   check("…and the other unit's still the type's", world.unitAbilityRankData(other.id, "A0PD", 0).cooldown, 30);
   world.setAbilityInstanceField(ref("unit", pillar.id, "A0PD"), "aub1", 1, "Restores 260 hit points");
   check("a string field (the extended tooltip) per rank", world.abilityInstanceField(ref("unit", pillar.id, "A0PD"), "aub1", 1), "Restores 260 hit points");
+  // A Data field of ANOTHER ability class is not this ability's: `Ntm1` is Transmute's Gold Cost
+  // Factor (useSpecific = ANtm) and DataA of a Rejuvenation is its heal. Test of Faith Reborn sets
+  // it on Channel buttons; routed blindly it rewrote their DataA.
+  check("a field another ability class owns is refused", world.setAbilityInstanceField(ref("unit", pillar.id, "A0PD"), "Ntm1", 1, 225), false);
+  check("…and the ability's own DataA is untouched", world.abilityInstanceField(ref("unit", pillar.id, "A0PD"), "Rej1", 1), 400);
+  check("…and reading it answers nothing", world.abilityInstanceField(ref("unit", pillar.id, "A0PD"), "Ntm1", 1), undefined);
+  // `amcs` (ABILITY_ILF_MANA_COST) names no ability, so every ability has it.
+  check("a generic field (the mana cost) is every ability's", world.setAbilityInstanceField(ref("unit", pillar.id, "A0PD"), "amcs", 1, 22), true);
+  check("…and the cast reads it", world.abilityDefOf(pillar.abilities[0]).levelData[0].cost, 22);
   world.startAbilityCooldown(pillar.id, "A0PD", 4);
   check("BlzStartUnitAbilityCooldown sets that unit's clock", pillar.abilities[0].cooldownLeft, 4);
   // Losing the ability loses the changes, as in the game: the copy lives on the entry.

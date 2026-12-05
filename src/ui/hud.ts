@@ -2762,6 +2762,38 @@ export class GameHud {
     this.minimapImg = cropped;
   }
 
+  /** The world rect the minimap frames has moved — a script's `SetCameraBounds`, which the
+   *  minimap follows (world/terrain.ts `scriptMinimapFrame`). The dots, the camera box, the fog
+   *  and a click all read `driver.mapBounds()` as they draw, so what is left is everything
+   *  sized to its ASPECT once at build: the canvases, the picture's letterbox and the fitted
+   *  view. A frame of the same shape (Test of Faith's arenas: square map, square arenas)
+   *  changes none of them, and the next dots pass redraws on the new frame by itself. */
+  refreshMinimapFrame(): void {
+    if (!this.minimapView) return;
+    const aspect = this.frameAspect();
+    if (Math.abs(aspect - this.minimapAspect) < 1e-6) return;
+    this.setMinimapAspect(aspect);
+    if (this.dotsCanvas) {
+      this.dotsCanvas.width = this.mmW;
+      this.dotsCanvas.height = this.mmH;
+    }
+    this.fogImage = null; // sized mmW × mmH
+    const image = this.driver.minimapImage();
+    if (image) this.setMinimapImage(image);
+    this.fitMinimap();
+  }
+
+  private frameAspect(): number {
+    const [, , mapW, mapH] = this.driver.mapBounds();
+    return mapW > 0 && mapH > 0 ? mapW / mapH : 1;
+  }
+
+  private setMinimapAspect(aspect: number): void {
+    this.minimapAspect = aspect;
+    this.mmW = aspect >= 1 ? MINIMAP_SIZE : Math.round(MINIMAP_SIZE * aspect);
+    this.mmH = aspect >= 1 ? Math.round(MINIMAP_SIZE / aspect) : MINIMAP_SIZE;
+  }
+
   private buildMinimap(): HTMLDivElement {
     const box = document.createElement("div");
     box.className = "hud-minimap";
@@ -2771,11 +2803,8 @@ export class GameHud {
     // the click→pan mapping all live on one rect — the map contain-fitted into the
     // frame and centred, so a square map fills the frame and a 3:4 map pillarboxes
     // rather than stretching (issue #42).
-    const [, , mapW, mapH] = this.driver.mapBounds();
-    const aspect = mapW > 0 && mapH > 0 ? mapW / mapH : 1;
-    this.minimapAspect = aspect;
-    this.mmW = aspect >= 1 ? MINIMAP_SIZE : Math.round(MINIMAP_SIZE * aspect);
-    this.mmH = aspect >= 1 ? Math.round(MINIMAP_SIZE / aspect) : MINIMAP_SIZE;
+    const aspect = this.frameAspect();
+    this.setMinimapAspect(aspect);
 
     const view = document.createElement("div");
     view.className = "hud-minimap-view";

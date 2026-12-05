@@ -195,8 +195,13 @@ export function createLuaMapScript(interp: Interpreter, seed: number): LuaMapScr
       // the value model has two numeric kinds (values.ts).
       case lua.LUA_TNUMBER:
         return lua.lua_isinteger(S, i) ? jInt(lua.lua_tointeger(S, i)) : jReal(lua.lua_tonumber(S, i));
+      // A World-Editor "TRIGSTR_nnn" key is resolved through war3map.wts on its way in, as a
+      // JASS string literal is when it is evaluated (Interpreter.eval) — the editor writes the
+      // same keys into war3map.lua, and nothing on the Lua side ever resolves them. Test of
+      // Faith Reborn's opening `DisplayTimedTextToForce(…, "TRIGSTR_3257")` printed the key
+      // where the real client prints "Welcome to Test of Faith Reborn v3.00!".
       case lua.LUA_TSTRING:
-        return jStr(to_jsstring(lua.lua_tostring(S, i)));
+        return jStr(rt.resolveTrigStr(to_jsstring(lua.lua_tostring(S, i))));
       case lua.LUA_TLIGHTUSERDATA: {
         const box = lua.lua_touserdata(S, i) as { h: number; ty: string } | null;
         return box && typeof box.h === "number" ? jHandle(box.h, box.ty) : JNULL;

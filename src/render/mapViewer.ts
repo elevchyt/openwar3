@@ -11,7 +11,7 @@ import { LayeredDataSource } from "../vfs/layered";
 import { tilesetOverlay } from "../vfs/tileset";
 import { createAssetSolver, type MapFileLayer, type Solver } from "./assetSolver";
 import { SkyDome, skyModelPath, type SkyViewer } from "./sky";
-import { CAMERA_MARGIN, CELL, cameraBoundsOf, parseW3E, playableRect, type TerrainData, type WorldRect } from "../world/terrain";
+import { CAMERA_MARGIN, CELL, cameraBoundsOf, parseW3E, playableRect, scriptMinimapFrame, type TerrainData, type WorldRect } from "../world/terrain";
 import { brushPoints, parseCellRarity, pickCell } from "./terrainBrush";
 import { parseDoo } from "../world/doodads";
 import { collectMapDestructibles, destructibleRecord, findDestructibleAt, SCRIPT_DESTRUCTIBLE_BASE, type MapDestructible } from "../world/mapDestructibles";
@@ -4176,7 +4176,11 @@ export class MapViewerScene {
     for (const e of (s.terrainEdits as Array<[number, number, string, number, number, number]>) ?? []) this.setTerrainType(...e);
     if (s.waterTint) this.setWaterTint(s.waterTint as [number, number, number, number]);
     if (typeof s.sky === "string" && s.sky) this.setSky(s.sky);
-    if (s.mapBounds) this.mapBounds = s.mapBounds as WorldRect;
+    if (s.mapBounds) {
+      this.mapBounds = s.mapBounds as WorldRect;
+      this.minimapBlightStale = true;
+      this.hud?.refreshMinimapFrame(); // the minimap frames the camera bounds (scriptMinimapFrame)
+    }
     const fog = s.terrainFog as [number, number, number, number, number] | null | undefined;
     if (fog) {
       this.mapFog = makeFog(...fog);
@@ -5162,6 +5166,11 @@ export class MapViewerScene {
       // flags already gave us (issue #117), so a muzzled one costs nothing.
       setCameraBounds: (b) => {
         this.mapBounds = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY };
+        // …and the minimap frames the new bounds (scriptMinimapFrame): its dots, camera box
+        // and fog are laid out over minimapRect(), which reads mapBounds, so only the HUD's
+        // aspect-sized canvases and the blight layer's tile window need telling.
+        this.minimapBlightStale = true;
+        this.hud?.refreshMinimapFrame();
       },
       // --- melee from the script (7.3) ---
       // MeleeStartingUnits* frames the view on the starting WORKERS, not the hall.
@@ -12374,12 +12383,15 @@ export class MapViewerScene {
     if (!map) return null;
     const [cols, rows] = map.mapSize;
     const [ox, oy] = map.centerOffset;
+    const grid = { minX: ox, minY: oy, maxX: ox + (cols - 1) * CELL, maxY: oy + (rows - 1) * CELL };
     const p = this.w3iPlayable;
-    if (p && p.left >= 0 && p.bottom >= 0 && p.left + p.cols <= cols - 1 && p.bottom + p.rows <= rows - 1) {
-      return { minX: ox + p.left * CELL, minY: oy + p.bottom * CELL, maxX: ox + (p.left + p.cols) * CELL, maxY: oy + (p.bottom + p.rows) * CELL };
-    }
-    if (this.terrainData) return playableRect(this.terrainData);
-    return { minX: ox, minY: oy, maxX: ox + (cols - 1) * CELL, maxY: oy + (rows - 1) * CELL };
+    const base =
+      p && p.left >= 0 && p.bottom >= 0 && p.left + p.cols <= cols - 1 && p.bottom + p.rows <= rows - 1
+        ? { minX: ox + p.left * CELL, minY: oy + p.bottom * CELL, maxX: ox + (p.left + p.cols) * CELL, maxY: oy + (p.bottom + p.rows) * CELL }
+        : this.terrainData
+          ? playableRect(this.terrainData)
+          : grid;
+    return scriptMinimapFrame(this.mapBounds, base, grid) ?? base;
   }
 
   private minimapBlightView: {

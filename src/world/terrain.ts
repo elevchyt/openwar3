@@ -173,6 +173,44 @@ export function cameraBoundsOf(t: TerrainData): WorldRect {
   };
 }
 
+/**
+ * The rect the MINIMAP frames once a script has moved the camera bounds — or null while they
+ * are still the map's own, when the minimap keeps the playable area it opened on (`base`).
+ *
+ * One rule covers both: the minimap is the camera bounds WIDENED by `CAMERA_MARGIN` — the
+ * same widening Blizzard.j does to make `bj_mapInitialPlayableArea` out of the initial bounds,
+ * so at the start of every map it IS the playable area, which is why nothing changes for a map
+ * that never calls `SetCameraBounds` past its own `main()`. A script that does gets its unit
+ * dots and its camera box laid out over the new frame, while the terrain picture stays the
+ * picture it was, stretched across it — the standing complaint on Hive ("changing camera
+ * bounds screws up the minimap", threads 215564 and 207154: the units move on the minimap and
+ * the image does not), and the reason `BlzChangeMinimapTerrainTex` is used beside it. Test of
+ * Faith Reborn is built on exactly that pair: each of its ten arenas calls
+ * `SetCameraBoundsToRectForPlayerBJ` with a 5632×6144 rect and swaps in that arena's own
+ * picture, and the rect widened by the margin is a 6656×6656 SQUARE — the shape of the
+ * picture. Read flat over the whole 256×256 map, the arena drew as a stretched smear in the
+ * corner with the camera box beside it; the real client draws the arena filling the minimap
+ * with the camera box in its middle.
+ *
+ * Held to the terrain grid (`grid`): the fallback camera bounds used before the w3e is read
+ * are the whole grid, which widened would frame a ring of nothing around the map.
+ */
+export function scriptMinimapFrame(camera: WorldRect | null, base: WorldRect, grid: WorldRect): WorldRect | null {
+  if (!camera) return null;
+  const r = {
+    minX: camera.minX - CAMERA_MARGIN[0],
+    maxX: camera.maxX + CAMERA_MARGIN[1],
+    maxY: camera.maxY + CAMERA_MARGIN[2],
+    minY: camera.minY - CAMERA_MARGIN[3],
+  };
+  if (!(r.maxX > r.minX && r.maxY > r.minY)) return null;
+  // The map's own bounds, give or take the half a cell the w3i rounds its playable size to.
+  const near = (a: number, b: number): boolean => Math.abs(a - b) <= CELL / 2;
+  if (near(r.minX, base.minX) && near(r.maxX, base.maxX) && near(r.minY, base.minY) && near(r.maxY, base.maxY)) return null;
+  if (r.minX < grid.minX - CELL / 2 || r.minY < grid.minY - CELL / 2 || r.maxX > grid.maxX + CELL / 2 || r.maxY > grid.maxY + CELL / 2) return null;
+  return r;
+}
+
 /** Parse war3map.w3e bytes into a normalized TerrainData. */
 export function parseW3E(bytes: Uint8Array): TerrainData {
   const map = new w3e.File();

@@ -4123,11 +4123,15 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe78
              gl.uniform2fv(uniforms['u_offset'], this.centerOffset);
              gl.uniform2f(uniforms['u_size'], this.columns, this.rows);
              gl.uniform1i(uniforms['u_heightMap'], 15);
-@@ -527,7 +931,19 @@ class War3MapViewerMap {
+@@ -527,15 +931,32 @@ class War3MapViewerMap {
                  gl.uniform1i(uniforms[`u_tilesets[${i}]`], i);
                  webgl.bindTexture(tilesetTextures[i], i);
              }
 -            instancedArrays.drawElementsInstancedANGLE(gl.TRIANGLES, 6, gl.UNSIGNED_BYTE, 0, this.rows * this.columns);
+-            if (tilesetCount > 15) {
+-                gl.uniform1f(uniforms['u_baseTileset'], 15);
+-                for (let i = 0, l = tilesetCount - 15; i < l; i++) {
+-                    const isExtended = tilesetTextures[i + 15].width > tilesetTextures[i + 15].height ? 1 : 0;
 +            // OpenWar3: the three per-instance attributes are all 4 bytes per cell -- one float
 +            // of instance id, four texture bytes, four variation bytes -- so one offset serves
 +            // all three (see ow3DrawCells).
@@ -4141,19 +4145,25 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe78
 +                gl.vertexAttribPointer(variationsAttrib, 4, gl.UNSIGNED_BYTE, false, 0, at);
 +            };
 +            this.ow3DrawCells(rebindGround);
-             if (tilesetCount > 15) {
-                 gl.uniform1f(uniforms['u_baseTileset'], 15);
-                 for (let i = 0, l = tilesetCount - 15; i < l; i++) {
-@@ -535,7 +951,7 @@ class War3MapViewerMap {
++            // OpenWar3: one more pass per FIFTEEN tiles, as many as the map names. This stopped
++            // at a second pass (tiles 1-30), which a 1.30 map can never outgrow (16 ground tiles
++            // + blight), but a w3e v12 map can name 64: Test of Faith Reborn names 42, and the
++            // ground around its Sacred Pillar is tiles 39 and 41 — so the whole middle of the
++            // map drew no ground at all, just the black clear colour under the doodads.
++            for (let base = 15; base < tilesetCount; base += 15) {
++                gl.uniform1f(uniforms['u_baseTileset'], base);
++                for (let i = 0, l = Math.min(tilesetCount - base, 15); i < l; i++) {
++                    const isExtended = tilesetTextures[i + base].width > tilesetTextures[i + base].height ? 1 : 0;
                      gl.uniform1f(uniforms[`u_extended[${i}]`], isExtended);
-                     webgl.bindTexture(tilesetTextures[i + 15], i);
+-                    webgl.bindTexture(tilesetTextures[i + 15], i);
++                    webgl.bindTexture(tilesetTextures[i + base], i);
                  }
 -                instancedArrays.drawElementsInstancedANGLE(gl.TRIANGLES, 6, gl.UNSIGNED_BYTE, 0, this.rows * this.columns);
 +                this.ow3DrawCells(rebindGround);
              }
              instancedArrays.vertexAttribDivisorANGLE(texturesAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(variationsAttrib, 0);
-@@ -558,11 +974,19 @@ class War3MapViewerMap {
+@@ -558,11 +979,19 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -4173,7 +4183,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe78
              gl.uniform1f(uniforms['u_offsetHeight'], this.waterHeightOffset);
              gl.uniform4fv(uniforms['u_maxDeepColor'], this.maxDeepColor);
              gl.uniform4fv(uniforms['u_minDeepColor'], this.minDeepColor);
-@@ -582,7 +1006,14 @@ class War3MapViewerMap {
+@@ -582,7 +1011,14 @@ class War3MapViewerMap {
              gl.vertexAttribPointer(isWaterAttrib, 1, gl.UNSIGNED_BYTE, false, 1, 0);
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 1);
              gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faceBuffer);
@@ -4189,7 +4199,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe78
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(instanceAttrib, 0);
          }
-@@ -599,6 +1030,8 @@ class War3MapViewerMap {
+@@ -599,6 +1035,8 @@ class War3MapViewerMap {
              gl.disable(gl.BLEND);
              shader.use();
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -4198,7 +4208,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe78
              gl.uniform1i(uniforms['u_heightMap'], 0);
              gl.uniform2f(uniforms['u_pixel'], 1 / (this.columns + 1), 1 / (this.rows + 1));
              gl.uniform2fv(uniforms['u_centerOffset'], this.centerOffset);
-@@ -612,6 +1045,23 @@ class War3MapViewerMap {
+@@ -612,6 +1050,23 @@ class War3MapViewerMap {
                  gl.activeTexture(gl.TEXTURE2);
                  gl.bindTexture(gl.TEXTURE_2D, this.cliffTextures[1].webglResource);
              }
@@ -4222,7 +4232,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe78
              // Set instanced attributes.
              if (!vertexArrayObject) {
                  instancedArrays.vertexAttribDivisorANGLE(attribs['a_instancePosition'], 1);
-@@ -671,6 +1121,86 @@ class War3MapViewerMap {
+@@ -671,6 +1126,86 @@ class War3MapViewerMap {
          const topRight = corners[row + 1][column + 1].layerHeight;
          return bottomLeft !== bottomRight || bottomLeft !== topLeft || bottomLeft !== topRight;
      }
@@ -4309,7 +4319,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe78
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,6 +1222,108 @@ class War3MapViewerMap {
+@@ -692,6 +1227,108 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -4418,7 +4428,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe78
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-@@ -730,17 +1362,37 @@ class War3MapViewerMap {
+@@ -730,17 +1367,37 @@ class War3MapViewerMap {
      applyModificationTable(dataMap, metadataMap, modificationTable) {
          for (const modificationObject of modificationTable.objects) {
              let row;

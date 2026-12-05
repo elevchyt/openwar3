@@ -51,7 +51,7 @@ console.log('--- the constants ---');
   const metaIds = new Set(readFileSync(join(MERGED, 'Units', 'AbilityMetaData.csv'), 'latin1').split(/\r?\n/).slice(1).map((l) => l.split(',')[0]));
   const missing = ABILITY_FIELDS.filter((f) => !metaIds.has(f.id)).map((f) => `${f.name}=${f.id}`);
   check(`every one of the ${ABILITY_FIELDS.length} ability-field constants is a real AbilityMetaData id`, missing.join(',') || 'all', 'all');
-  const suffixed = ABILITY_FIELDS.filter((f) => /_[A-Z0-9]{4}$/.test(f.name) && !/_(BONUS|ABILITY|COOLDOWN|EXTENDED|HIT|NORMAL)$/.test(f.name));
+  const suffixed = ABILITY_FIELDS.filter((f) => /_[A-Z0-9]{4}$/.test(f.name) && !/_(BONUS|ABILITY|COOLDOWN|COST|EXTENDED|HIT|NORMAL)$/.test(f.name));
   const wrong = suffixed.filter((f) => f.name.slice(-4).toLowerCase() !== f.id.toLowerCase()).map((f) => f.name);
   check('where the name carries an id suffix, it IS the id', wrong.join(',') || 'all', 'all');
 }

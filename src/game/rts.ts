@@ -11965,7 +11965,12 @@ export class RtsController {
    * hoverable, selectable and floated bars.
    */
   private isLocust(e: Entry): boolean {
-    return !!this.sim.units.get(e.simId)?.locust || !!this.registry.get(e.typeId)?.abilities.includes("Aloc");
+    // The sim unit's flag when there is one: it starts as the TYPE's abilList says and a
+    // script may take it OFF (the hide/remove/show trick, SimWorld.removeAbility), which a
+    // second look at the type would undo. The type alone only for a body with no sim unit.
+    const u = this.sim.units.get(e.simId);
+    if (u) return u.locust;
+    return !!this.registry.get(e.typeId)?.abilities.includes("Aloc");
   }
 
   /** The missile arts thrown by LOCUST unit types (`Aloc` in the abilList — in the stock game
