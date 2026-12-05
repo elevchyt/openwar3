@@ -10100,7 +10100,10 @@ export class MapViewerScene {
   // spell cast one ball is hurled at the target as a missile, then regrows — matching
   // WC3 ("1 of his sphere will disappear and will return after a while", hive 221265).
   private static readonly SPHERE_MODEL = "Units\\Human\\HeroBloodElf\\BloodElfBall.mdx"; // Asph Targetart (.mdl → compiled .mdx)
-  private static readonly SPHERE_ABILITY = "Asph"; // the ability that grants the spheres
+  // The base code that grants the spheres. Matched on CODE, not id: the Avatar of Vengeance
+  // (`espv`, abilList `…,Asp1,…`) wears its orbs through `Asp1`..`Asp6`, "Sphere (SoV Level N)",
+  // which are `Asph` rows carrying the SpiritOfVengeanceOrbs models instead of the ball.
+  private static readonly SPHERE_ABILITY = "Asph";
   private static readonly SPHERE_THROW_CODES = new Set(["AHfs", "AHbn"]); // Flame Strike, Banish
   private static readonly SPHERE_SPEED = 1400; // Asph Missilespeed — the fallback for a row that names none
   private static readonly SPHERE_REGROW = 1.6; // seconds a thrown ball stays gone after impact
@@ -10140,10 +10143,17 @@ export class MapViewerScene {
     return this.seqIndex(inst, kind === "death" ? /death/i : new RegExp(`^${kind}`, "i"));
   }
 
-  /** True for a unit type that carries the Sphere ability (only the Blood Mage in
-   *  stock data, but data-driven so any such unit gets the orbiting spheres). */
+  /** The Sphere row (base code `Asph`) a unit type carries, if any — the Blood Mage's `Asph`
+   *  or the Avatar of Vengeance's `Asp1`; data-driven, so a map's own row works too. */
+  private sphereDef(typeId: string): AbilityDef | null {
+    for (const id of this.registry.get(typeId)?.abilities ?? []) {
+      const def = this.abilities.get(id);
+      if (def?.code === MapViewerScene.SPHERE_ABILITY) return def;
+    }
+    return null;
+  }
   private hasSpheres(typeId: string): boolean {
-    return this.registry.get(typeId)?.abilities.includes(MapViewerScene.SPHERE_ABILITY) ?? false;
+    return !!this.sphereDef(typeId);
   }
 
   /** Keep every Blood Mage's three orbiting spheres alive: spawn rigs on demand,
@@ -10172,29 +10182,49 @@ export class MapViewerScene {
   }
 
   private async spawnSphereRig(simId: number): Promise<void> {
-    const path = MapViewerScene.SPHERE_MODEL;
-    let model = this.effectModels.get(path);
-    if (model === undefined) {
-      model = ((await this.viewer.load(path, this.solver)) as SpawnModel | undefined) ?? null;
-      this.effectModels.set(path, model);
+    const typeId = this.rts?.simView.units.get(simId)?.typeId;
+    const def = typeId ? this.sphereDef(typeId) : null;
+    // One model per point (`Asp2`: Orbs1 on sprite,first, Orbs2 on sprite,second), or one
+    // model worn on every point (`Asph`: the BloodElfBall three times) — see targetAttaches.
+    const arts = def?.targetArts.length ? def.targetArts : [MapViewerScene.SPHERE_MODEL];
+    const specs = def?.targetAttaches?.length ? def.targetAttaches : [["sprite", "first"], ["sprite", "second"], ["sprite", "third"]];
+    const models: (SpawnModel | null)[] = [];
+    for (let i = 0; i < specs.length; i++) {
+      const path = arts[Math.min(i, arts.length - 1)];
+      let model = this.effectModels.get(path);
+      if (model === undefined) {
+        model = ((await this.viewer.load(path, this.solver)) as SpawnModel | undefined) ?? null;
+        this.effectModels.set(path, model);
+      }
+      models.push(model);
     }
     this.bloodMageSpheresLoading.delete(simId);
     const map = this.viewer.map;
     const u = this.rts?.simView.units.get(simId);
     const inst = this.rts?.unitInstance(simId) as unknown as SpawnInstance | undefined;
-    if (!model || !map || !u || u.hp <= 0 || !inst || this.bloodMageSpheres.has(simId)) return;
-    // Find the three "Sprite N Ref" attachment indices by name (Asph Targetattach =
-    // sprite,first/second/third) rather than hardcoding indices.
+    if (!models.some(Boolean) || !map || !u || u.hp <= 0 || !inst || this.bloodMageSpheres.has(simId)) return;
+    // Find each "Sprite N Ref" attachment by name (`Targetattach<i>` = sprite,first/second/…)
+    // rather than hardcoding indices. A model with no such point wears the art on its ORIGIN,
+    // as the engine does (attachmentNode): the Avatar of Vengeance's SpiritOfVengeance.mdx has
+    // no sprite points at all, and its SpiritOfVengeanceOrbs models circle their own origin.
     const atts = inst.model?.attachments ?? [];
+    const origin = atts.findIndex((a) => /^origin\b/i.test(a.name.trim()));
     const attachIdx: number[] = [];
-    for (const key of ["first", "second", "third"]) {
-      const idx = atts.findIndex((a) => new RegExp(`sprite\\s+${key}\\b`, "i").test(a.name));
-      if (idx >= 0) attachIdx.push(idx);
-    }
-    if (!attachIdx.length) return; // not the Blood Mage model (no sprite points)
+    const pointModels: SpawnModel[] = [];
+    specs.forEach((spec, i) => {
+      const key = spec.filter((t) => t !== "sprite").join("\\s+");
+      const named = key ? atts.findIndex((a) => new RegExp(`sprite\\s+${key}\\b`, "i").test(a.name)) : -1;
+      const idx = named >= 0 ? named : origin;
+      if (idx >= 0 && models[i]) {
+        attachIdx.push(idx);
+        pointModels.push(models[i]!);
+      }
+    });
+    if (!attachIdx.length) return; // a model with no attachment points at all
     const balls: (SpawnInstance | null)[] = [];
-    for (const idx of attachIdx) {
-      const ball = model.addInstance();
+    for (let i = 0; i < attachIdx.length; i++) {
+      const idx = attachIdx[i];
+      const ball = pointModels[i].addInstance();
       ball.setScene(map.worldScene);
       const stand = this.seqIndex(ball, /^stand/i);
       ball.setSequence(stand >= 0 ? stand : 0);
@@ -10305,7 +10335,7 @@ export class MapViewerScene {
     const dty = t ? t.y : ty;
     const dtz = this.rts!.groundHeightAt(dtx, dty) + (t ? 60 : 30); // aim at the body, or just off the ground
     const dist = Math.hypot(dtx - sx, dty - sy);
-    const sphere = this.abilities.get(MapViewerScene.SPHERE_ABILITY);
+    const sphere = caster ? this.sphereDef(caster.typeId) : null;
     rig.thrown.push({
       ballIdx,
       phase: "fly",

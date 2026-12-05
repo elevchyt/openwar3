@@ -371,7 +371,8 @@ export interface AbilityDef {
    *  those models are loops rather than bursts (src/sim/orbs.ts, World.orbAttachments). */
   targetAttach: string[];
   /** One `Targetattach` spec PER `targetArts` model — `Targetattach` for model 0 and
-   *  `Targetattach<i>` for model i, exactly as a buff row pairs them (see buffFxOf). Only the
+   *  `Targetattach<i>` for model i, exactly as a buff row pairs them (see buffFxOf) — or per
+   *  `Targetattachcount` where that is more (`[Asph]`: one model, three points). Only the
    *  rows whose target art is several models WORN at once need it: `[Atol]`, the Tree of
    *  Life's upgrade, hangs one model on the tree's origin and one in each hand
    *  (`Targetattach1 = hand,left`, `Targetattach2 = hand,right`). */
@@ -1587,8 +1588,12 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
       targetArts: mdlPathList(f ? str(f, "TargetArt") : ""),
       targetArt: mdlPath(f ? str(f, "TargetArt") : ""),
       targetAttach: (f ? str(f, "Targetattach") : "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
-      targetAttaches: mdlPathList(f ? str(f, "TargetArt") : "").map((_, i) =>
-        (f ? str(f, i === 0 ? "Targetattach" : `Targetattach${i}`) : "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
+      // As many specs as there are models — or as `Targetattachcount` says, which for `[Asph]`
+      // is MORE: one BloodElfBall worn three times (`Targetattach`/`1`/`2` = sprite,first/
+      // second/third). The Avatar of Vengeance's `Asp1..6` pair one model with each point.
+      targetAttaches: Array.from(
+        { length: Math.max(mdlPathList(f ? str(f, "TargetArt") : "").length, f ? parseInt(str(f, "Targetattachcount"), 10) || 0 : 0) },
+        (_, i) => (f ? str(f, i === 0 ? "Targetattach" : `Targetattach${i}`) : "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
       ),
       casterArt: mdlPath(f ? str(f, "Casterart") : ""),
       casterAttach: (f ? str(f, "Casterattach") : "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
