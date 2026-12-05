@@ -1251,9 +1251,13 @@ Things that are easy to get wrong:
   `BlzSendSyncData` is delivered to the sender's own registered triggers.
 
 Still not behaviour: minimap icons and command-button effects are real HANDLES that draw nothing;
-the command-button click events and item-stacking events are registered and never raised; item
-fields and ability level-ARRAY fields answer their typed default (no rows in
-`src/compat/blzFields.ts`, and the ~900 field constants a 2.0 `common.j` adds are not declared);
+the command-button click events and item-stacking events are registered and never raised; ability
+level-ARRAY fields answer their typed default. Every object-field constant of Reforged 3.0.1's
+`common.j` is DECLARED (issue #443): an ability's and an item's carry the later game's own
+metadata id, so an ability field reads and writes whatever column of the 1.30.4 AbilityMetaData
+that id names (707 of them; the other 134 name abilities a later patch added, and read their
+default), six item fields go through the classic item natives, and the unit and weapon fields
+answer where the sim keeps a value (`src/compat/blzFields.ts` lists which);
 `BlzGetMouseFocusUnit` and `BlzGetLocale` have no host and answer null / "enUS". Not declared at
 all: `RACE_PREF_FORSAKEN` (docs/patches.md) and `ITEM_TYPE_EQUIPMENT`, whose index is 1.30.4's
 own `ITEM_TYPE_UNKNOWN`.

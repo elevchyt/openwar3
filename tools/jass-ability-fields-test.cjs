@@ -175,5 +175,35 @@ console.log('\n--- an older map (levels 1-based) ---');
   check('level 1 is rank 1', J(calls[0]), J(['set', 'unit', 'A0PD', 'Rej1', 1, 260]));
 }
 
+console.log('\n--- the six the corpus maps name, through the install\'s own AbilityMetaData (issue #443) ---');
+{
+  // Each constant is declared with the id of the meta row it names, and that row is a column the
+  // engine reads and writes: a stand-in row of the ability the meta row's useSpecific names is
+  // read through data/objectData.ts exactly as a live instance's is (SimWorld.abilityInstanceField).
+  const { readAbilityField, writeAbilityField } = require(join(BUILD, 'data', 'objectData.js'));
+  const { MappedData } = require(join(REPO, 'node_modules', 'mdx-m3-viewer', 'dist', 'cjs', 'utils', 'mappeddata'));
+  const meta = new MappedData(decode(readFileSync(join(MERGED, 'Units', 'AbilityMetaData.slk'))));
+  const { intToRawcode } = require(join(BUILD, 'jass', 'lexer.js'));
+  const vm = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
+  const row = (code) => ({
+    id: code, code, levels: 1, tips: [''], uberTips: [''], targetFlags: [], animNames: [], lightning: [], buffFx: [],
+    levelData: [{ cost: 0, cooldown: 0, duration: 0, heroDuration: 0, castRange: 800, area: 0, castTime: 0, data: [11, 22, 33, 44, 55, 66, 77, 88, 99], dataStr: [], buffs: [], summon: '' }],
+  });
+  for (const [name, id, owner, want] of [
+    ['ABILITY_RLF_AMOUNT_HEALED_DAMAGED_HHB1', 'Hhb1', 'AHhb', 11], // Holy Light, DataA
+    ['ABILITY_RLF_ARMOR_BONUS_HAD1', 'Had1', 'AHad', 11], // Devotion Aura, DataA
+    ['ABILITY_RLF_CAST_RANGE', 'aran', 'AHhb', 800], // every ability's Rng
+    ['ABILITY_ILF_HIT_POINTS_REGENERATED_PER_SECOND', 'Ihpr', 'Arel', 11], // Regeneration (item), DataA
+    ['ABILITY_ILF_MAX_MANA_GAINED', 'Iman', 'AImm', 11], // Max Mana Bonus (item), DataA
+    ['ABILITY_ILF_MAX_LIFE_GAINED', 'Ilif', 'AIml', 11], // Max Life Bonus (item), DataA
+  ]) {
+    const declared = intToRawcode(vm.rt.enumIndex(vm.rt.globals.get(name)));
+    const def = row(owner);
+    const read = readAbilityField(def, declared, 1, meta);
+    const wrote = writeAbilityField(def, declared, 1, 5, meta);
+    check(`${name} is '${id}', reads ${owner}'s column and writes it`, J([declared, read, wrote, readAbilityField(def, declared, 1, meta)]), J([id, want, true, 5]));
+  }
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll ability-field checks passed.');
 process.exit(failures ? 1 : 0);

@@ -50,6 +50,7 @@ const take = () => calls.splice(0);
 const life = new Map([[1, 100]]);
 const maxLife = new Map();
 const cooldowns = new Map();
+const itemCharges = new Map();
 let nextUnit = 1;
 const hooks = {
   createUnit: () => nextUnit++,
@@ -77,7 +78,8 @@ const hooks = {
   isTerrainPathable: (x) => x > 0, // TRUE = NOT pathable, the classic native's polarity
   playerTypedUnitCount: (p, name) => (name === 'townhall' ? 2 : 0),
   createItem: (typeId) => (log('item', typeId), 9),
-  itemInfo: (id) => ({ id, typeId: 'rat6', charges: 0, x: 0, y: 0 }),
+  itemInfo: (id) => ({ id, typeId: 'rat6', charges: itemCharges.get(id) ?? 0, x: 0, y: 0 }),
+  setItemCharges: (id, n) => void itemCharges.set(id, n),
   unitInventorySize: () => 6,
   addSpecialEffect: () => 7,
   enumUnits: () => [{ id: 1, typeId: 'hfoo', owner: 0, x: 0, y: 0, facing: 0 }],
@@ -254,6 +256,17 @@ function Absent takes nothing returns string
     call BlzShowUnitTeamGlow(u, false)
     return s
 endfunction
+function ItemFields takes nothing returns string
+    local item it = CreateItem('rat6', 0.0, 0.0)
+    local string s = ""
+    if BlzSetItemIntegerField(it, ITEM_IF_NUMBER_OF_CHARGES, 3) and BlzSetItemBooleanField(it, ITEM_BF_CAN_BE_DROPPED, false) then
+        set s = "set"
+    endif
+    if not BlzSetItemIntegerField(it, ITEM_IF_TINTING_COLOR_RED, 3) and not BlzSetItemStringField(it, ITEM_SF_MODEL_USED, "x.mdl") then
+        set s = s + ",refused"
+    endif
+    return s + "," + I2S(BlzGetItemIntegerField(it, ITEM_IF_NUMBER_OF_CHARGES)) + "=" + I2S(GetItemCharges(it)) + "," + I2S(BlzGetItemIntegerField(it, ITEM_IF_PRIORITY))
+endfunction
 function yn takes boolean b returns string
     if b then
         return "y"
@@ -354,6 +367,17 @@ console.log('the prelude');
     const consts = (t) => [...t.matchAll(/^\s*constant\s+\w+\s+(\w+)\s*=\s*([^\r\n]*)/gm)].map((m) => [m[1], m[2].replace(/\/\/.*/, '').trim()]);
     const MEANT = /^(RACE_PREF_FORSAKEN|ITEM_TYPE_EQUIPMENT|bj_CAMPAIGN_OFFSET_X[NHUO])$/;
     const FIELD = /^(ABILITY|UNIT|ITEM)_(IF|RF|BF|SF|ILF|RLF|BLF|SLF|WEAPON_\w+?)_/;
+    // The object-FIELD constants (issue #443): every one is declared, and an ability's or an
+    // item's carries Reforged's own metadata id. A unit's and a weapon's index is ours
+    // (src/compat/blzFields.ts says why), so only its name is checked.
+    {
+      const fields = consts(decode(readFileSync(reforged))).filter(([n]) => FIELD.test(n));
+      check(`all ${fields.length} of Reforged 3.0.1's object-field constants are declared`, fields.filter(([n]) => !interp.rt.globals.has(n)).map(([n]) => n), []);
+      const idOf = (v) => /'(....)'/.exec(v)?.[1];
+      check('…and every ability and item field is converted from Reforged\'s own id', fields
+        .filter(([n, v]) => /^(ABILITY|ITEM)_/.test(n) && interp.rt.globals.has(n) && interp.rt.enumIndex(interp.rt.globals.get(n)) !== rawcodeToInt(idOf(v)))
+        .map(([n, v]) => `${n} ≠ ${v}`), []);
+    }
     const want = [...consts(decode(readFileSync(reforged))), ...consts(decode(readFileSync(reforgedBj)))]
       .filter(([n]) => !MEANT.test(n) && !FIELD.test(n));
     check(`all ${want.length} of Reforged 3.0.1's other constants are declared`, want.filter(([n]) => !interp.rt.globals.has(n)).map(([n]) => n), []);
@@ -452,6 +476,7 @@ console.log('\nstored, and absent');
 check('a setter\'s value comes back out of its getter', run('Stored').s, 'hud+label,handicap,flags');
 check('minimap icons and button effects are real handles', run('Handles').b, true);
 check('the equipment system answers as an engine without one', run('Absent').s, 'none equipped,empty loadout,no answer');
+check('an item field the classic API has a native for goes through it; the rest are refused', run('ItemFields').s, 'set,refused,3=3,0');
 
 console.log('\nthe 3.0 Blizzard.j functions (src/compat/preludeBj.ts)');
 check('UnitIsAliveBJ / UnitIsDeadBJ, and a null unit is dead', run('BjUnits').s, 'yny');

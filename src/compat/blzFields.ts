@@ -23,6 +23,13 @@
 // logs once and returns the typed default. That is deliberate — a constant a map mentions is
 // better declared than missing, because an undefined global in Lua is a hard error and in JASS
 // is a silent null.
+//
+// EVERY field constant of Reforged 3.0.1's `common.j` is declared (issue #443): the unit and
+// weapon rows below the "later" marks, the item table, and the ability rows of
+// src/compat/blzFieldTable.ts. A few unit rows above those marks are names no shipped
+// `common.j` has; they are kept, since a map already written against them must keep compiling.
+
+import { LATER_ABILITY_FIELD_TABLE } from "./blzFieldTable";
 
 /** What the engine side is asked for. Each is a field of `UnitDef` unless the comment says
  *  otherwise; `null` means we have nothing to answer with yet. */
@@ -104,6 +111,23 @@ export const UNIT_INTEGER_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_IF_MOVE_TYPE", reads: null },
   { name: "UNIT_IF_TARGETED_AS_2", reads: null },
   { name: "UNIT_IF_UPGRADES_USED", reads: null },
+  // --- later: the rest of Reforged's list. The hero's CURRENT attributes (`ustc`, …: base,
+  // permanent bonus, and with every bonus) have no column to read; GetHeroStr and its siblings
+  // are what answers them.
+  { name: "UNIT_IF_LOOPING_FADE_IN_RATE", reads: null },
+  { name: "UNIT_IF_LOOPING_FADE_OUT_RATE", reads: null },
+  { name: "UNIT_IF_AGILITY", reads: null },
+  { name: "UNIT_IF_INTELLIGENCE", reads: null },
+  { name: "UNIT_IF_STRENGTH", reads: null },
+  { name: "UNIT_IF_AGILITY_PERMANENT", reads: null },
+  { name: "UNIT_IF_INTELLIGENCE_PERMANENT", reads: null },
+  { name: "UNIT_IF_STRENGTH_PERMANENT", reads: null },
+  { name: "UNIT_IF_AGILITY_WITH_BONUS", reads: null },
+  { name: "UNIT_IF_INTELLIGENCE_WITH_BONUS", reads: null },
+  { name: "UNIT_IF_STRENGTH_WITH_BONUS", reads: null },
+  { name: "UNIT_IF_UNIT_CLASSIFICATION", reads: null },
+  { name: "UNIT_IF_HIT_POINTS_REGENERATION_TYPE", reads: null },
+  { name: "UNIT_IF_PLACEMENT_PREVENTED_BY", reads: null },
 ];
 
 /** The REAL unit fields (`unitrealfield`, `BlzGetUnitRealField`). */
@@ -136,6 +160,17 @@ export const UNIT_REAL_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_RF_SHADOW_IMAGE_CENTER_X", reads: null },
   { name: "UNIT_RF_SHADOW_IMAGE_CENTER_Y", reads: null },
   { name: "UNIT_RF_PRIORITY", reads: null },
+  // --- later. DEFENSE is the armour `UNIT_IF_DEFENSE` already reads. SIGHT_RADIUS, HP and MANA
+  // are the unit's CURRENT values (ids `usir`/`uhpc`/`umpc`, no editor column), and which of day
+  // or night, base or with bonuses, nothing we have says — declared, not answered.
+  { name: "UNIT_RF_FLY_MAX_HEIGHT", reads: null },
+  { name: "UNIT_RF_FOG_OF_WAR_SAMPLE_RADIUS", reads: null },
+  { name: "UNIT_RF_SELECTION_CIRCLE_HEIGHT", reads: null },
+  { name: "UNIT_RF_DEFENSE", reads: "defense" },
+  { name: "UNIT_RF_SIGHT_RADIUS", reads: null },
+  { name: "UNIT_RF_OCCLUDER_HEIGHT", reads: null },
+  { name: "UNIT_RF_HP", reads: null },
+  { name: "UNIT_RF_MANA", reads: null },
 ];
 
 /** The BOOLEAN unit fields (`unitbooleanfield`, `BlzGetUnitBooleanField`). */
@@ -155,6 +190,14 @@ export const UNIT_BOOLEAN_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_BF_USE_EXTENDED_LINE_OF_SIGHT", reads: null },
   { name: "UNIT_BF_NEUTRAL_BUILDING_SHOWS_MINIMAP_ICON", reads: null },
   { name: "UNIT_BF_HERO_HIDE_HERO_INTERFACE_ICON", reads: null },
+  // --- later
+  { name: "UNIT_BF_HERO_HIDE_HERO_MINIMAP_DISPLAY", reads: null },
+  { name: "UNIT_BF_HERO_HIDE_HERO_DEATH_MESSAGE", reads: null },
+  { name: "UNIT_BF_SCALE_PROJECTILES", reads: null },
+  { name: "UNIT_BF_SELECTION_CIRCLE_ON_WATER", reads: null },
+  { name: "UNIT_BF_HAS_WATER_SHADOW", reads: null },
+  { name: "UNIT_BF_SHOW_AIR_TO_GROUND", reads: null },
+  { name: "UNIT_BF_FORCE_DISPLAY_HP", reads: null },
 ];
 
 /** The STRING unit fields (`unitstringfield`, `BlzGetUnitStringField`). */
@@ -165,11 +208,35 @@ export const UNIT_STRING_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_SF_SHADOW_IMAGE_UNIT", reads: null },
 ];
 
-/** The WEAPON fields (`BlzGetUnitWeapon…Field(u, field, index)`) — only what a map in the corpus
- *  names: the range the rebalance maps double, the "Attacks Enabled" switch and the attack type. */
-export const UNIT_WEAPON_REAL_FIELDS: ReadonlyArray<BlzFieldDef> = [{ name: "UNIT_WEAPON_RF_ATTACK_RANGE", reads: "weaponAttackRange" }];
-export const UNIT_WEAPON_INTEGER_FIELDS: ReadonlyArray<BlzFieldDef> = [{ name: "UNIT_WEAPON_IF_ATTACK_ATTACK_TYPE", reads: "weaponAttackType" }];
-export const UNIT_WEAPON_BOOLEAN_FIELDS: ReadonlyArray<BlzFieldDef> = [{ name: "UNIT_WEAPON_BF_ATTACKS_ENABLED", reads: "weaponAttacksEnabled" }];
+/** The WEAPON fields (`BlzGetUnitWeapon…Field(u, field, index)`). Three are answered PER SLOT —
+ *  the range the rebalance maps double, the "Attacks Enabled" switch and the attack type, the
+ *  three the sim keeps on each weapon (SimWorld.unitField) — and the rest of Reforged's list is
+ *  declared: a weapon's damage, cooldown and missile are read off the TYPE's first weapon
+ *  elsewhere, and answering them here would hand a second weapon the first one's numbers. */
+export const UNIT_WEAPON_REAL_FIELDS: ReadonlyArray<BlzFieldDef> = [
+  { name: "UNIT_WEAPON_RF_ATTACK_RANGE", reads: "weaponAttackRange" },
+  // --- later
+  ...[
+    "BACKSWING_POINT", "DAMAGE_POINT", "BASE_COOLDOWN", "DAMAGE_LOSS_FACTOR", "DAMAGE_FACTOR_MEDIUM",
+    "DAMAGE_FACTOR_SMALL", "DAMAGE_SPILL_DISTANCE", "DAMAGE_SPILL_RADIUS", "PROJECTILE_SPEED", "PROJECTILE_ARC",
+    "AREA_OF_EFFECT_FULL_DAMAGE", "AREA_OF_EFFECT_MEDIUM_DAMAGE", "AREA_OF_EFFECT_SMALL_DAMAGE",
+  ].map((n): BlzFieldDef => ({ name: `UNIT_WEAPON_RF_ATTACK_${n}`, reads: null })),
+];
+export const UNIT_WEAPON_INTEGER_FIELDS: ReadonlyArray<BlzFieldDef> = [
+  { name: "UNIT_WEAPON_IF_ATTACK_ATTACK_TYPE", reads: "weaponAttackType" },
+  // --- later
+  ...[
+    "DAMAGE_NUMBER_OF_DICE", "DAMAGE_BASE", "DAMAGE_SIDES_PER_DIE", "MAXIMUM_NUMBER_OF_TARGETS",
+    "WEAPON_SOUND", "AREA_OF_EFFECT_TARGETS", "TARGETS_ALLOWED",
+  ].map((n): BlzFieldDef => ({ name: `UNIT_WEAPON_IF_ATTACK_${n}`, reads: null })),
+];
+export const UNIT_WEAPON_BOOLEAN_FIELDS: ReadonlyArray<BlzFieldDef> = [
+  { name: "UNIT_WEAPON_BF_ATTACKS_ENABLED", reads: "weaponAttacksEnabled" },
+  // --- later
+  { name: "UNIT_WEAPON_BF_ATTACK_SHOW_UI", reads: null },
+  { name: "UNIT_WEAPON_BF_ATTACK_PROJECTILE_HOMING_ENABLED", reads: null },
+];
+export const UNIT_WEAPON_STRING_FIELDS: ReadonlyArray<BlzFieldDef> = [{ name: "UNIT_WEAPON_SF_ATTACK_PROJECTILE_ART", reads: null }];
 
 /** Every family, in the order their `Convert*` natives are declared. */
 export const UNIT_FIELD_FAMILIES = [
@@ -180,6 +247,7 @@ export const UNIT_FIELD_FAMILIES = [
   { convert: "ConvertUnitWeaponRealField", type: "unitweaponrealfield", fields: UNIT_WEAPON_REAL_FIELDS },
   { convert: "ConvertUnitWeaponIntegerField", type: "unitweaponintegerfield", fields: UNIT_WEAPON_INTEGER_FIELDS },
   { convert: "ConvertUnitWeaponBooleanField", type: "unitweaponbooleanfield", fields: UNIT_WEAPON_BOOLEAN_FIELDS },
+  { convert: "ConvertUnitWeaponStringField", type: "unitweaponstringfield", fields: UNIT_WEAPON_STRING_FIELDS },
 ] as const;
 
 /**
@@ -194,25 +262,31 @@ export const UNIT_FIELD_FAMILIES = [
  * meta row whose column and `useSpecific` abilities match what the maps apply it to (a Claws of
  * Attack's `Iatt`, a Sobi Mask's `Imrp`, `acdn` for the "Cool" column).
  *
- * Only what a map in the corpus names is declared — a name we cannot check against anything is
- * better left undeclared than declared wrongly (`tools/jass-ability-fields-test.cjs` asserts every
- * id is a real meta row).
+ * These rows are the ones a map in the corpus names, each checked by hand against what the maps
+ * apply it to (`tools/jass-ability-fields-test.cjs` asserts every id is a real 1.30.4 meta row).
+ * The rest of the later game's list is src/compat/blzFieldTable.ts, joined on in
+ * `ALL_ABILITY_FIELDS`.
  */
+export type AbilityFamily = "integer" | "real" | "boolean" | "string" | "integerlevel" | "reallevel" | "booleanlevel" | "stringlevel";
+
 export interface AbilityFieldDef {
   name: string;
   /** Which of the eight families — the JASS type and its `Convert…` native. */
-  family: "boolean" | "string" | "integerlevel" | "reallevel" | "stringlevel";
+  family: AbilityFamily;
   /** The `AbilityMetaData.slk` id. */
   id: string;
 }
 
-export const ABILITY_FAMILIES = {
-  boolean: { type: "abilitybooleanfield", convert: "ConvertAbilityBooleanField" },
-  string: { type: "abilitystringfield", convert: "ConvertAbilityStringField" },
-  integerlevel: { type: "abilityintegerlevelfield", convert: "ConvertAbilityIntegerLevelField" },
-  reallevel: { type: "abilityreallevelfield", convert: "ConvertAbilityRealLevelField" },
-  stringlevel: { type: "abilitystringlevelfield", convert: "ConvertAbilityStringLevelField" },
-} as const;
+export const ABILITY_FAMILIES: Readonly<Record<AbilityFamily, { type: string; convert: string; prefix: string }>> = {
+  integer: { type: "abilityintegerfield", convert: "ConvertAbilityIntegerField", prefix: "ABILITY_IF_" },
+  real: { type: "abilityrealfield", convert: "ConvertAbilityRealField", prefix: "ABILITY_RF_" },
+  boolean: { type: "abilitybooleanfield", convert: "ConvertAbilityBooleanField", prefix: "ABILITY_BF_" },
+  string: { type: "abilitystringfield", convert: "ConvertAbilityStringField", prefix: "ABILITY_SF_" },
+  integerlevel: { type: "abilityintegerlevelfield", convert: "ConvertAbilityIntegerLevelField", prefix: "ABILITY_ILF_" },
+  reallevel: { type: "abilityreallevelfield", convert: "ConvertAbilityRealLevelField", prefix: "ABILITY_RLF_" },
+  booleanlevel: { type: "abilitybooleanlevelfield", convert: "ConvertAbilityBooleanLevelField", prefix: "ABILITY_BLF_" },
+  stringlevel: { type: "abilitystringlevelfield", convert: "ConvertAbilityStringLevelField", prefix: "ABILITY_SLF_" },
+};
 
 export const ABILITY_FIELDS: ReadonlyArray<AbilityFieldDef> = [
   // "Stats - Item Ability" / "Stats - Hero Ability" — AbilityMetaData `aite` / `aher`.
@@ -245,6 +319,76 @@ export const ABILITY_FIELDS: ReadonlyArray<AbilityFieldDef> = [
   { name: "ABILITY_SLF_TOOLTIP_NORMAL_EXTENDED", family: "stringlevel", id: "aub1" },
 ];
 
+/** Every ability field constant: the rows above, then the later game's table. */
+export const ALL_ABILITY_FIELDS: ReadonlyArray<AbilityFieldDef> = [
+  ...ABILITY_FIELDS,
+  ...(Object.entries(LATER_ABILITY_FIELD_TABLE) as [AbilityFamily, readonly string[]][]).flatMap(([family, lines]) =>
+    lines.flatMap((line) => line.split(" ")).map((row): AbilityFieldDef => {
+      const [suffix, id] = row.split("=");
+      return { name: ABILITY_FAMILIES[family].prefix + suffix, family, id };
+    }),
+  ),
+];
+
+/**
+ * The ITEM fields (`itemintegerfield` and its three siblings — `BlzGetItemIntegerField(it, f)`).
+ * Like the ability fields, each constant's value is its column's own id (`Units\UnitMetaData.slk`,
+ * where the item columns live: `ilev` "Level", `iuse` "Number of Charges"), and the names and ids
+ * are Reforged 3.0.1's list.
+ *
+ * Six are answered, each by the classic native that already reads or writes that property of ONE
+ * item (`get` / `set`, natives/later.ts). A field the engine keeps no per-item value for — a tint,
+ * a model, the cooldown group, whether it perishes — is declared, reads its typed default and
+ * refuses a write, which is the answer a field the item does not have gets.
+ */
+export interface ItemFieldDef {
+  name: string;
+  family: "integer" | "real" | "boolean" | "string";
+  /** The `UnitMetaData.slk` id (or the later game's runtime id, for `ihpc`/`ical`). */
+  id: string;
+  /** The classic native that answers a read, `(item) → value`. */
+  get?: string;
+  /** The classic native that takes a write, `(item, value)`. */
+  set?: string;
+}
+
+export const ITEM_FAMILIES = {
+  integer: { type: "itemintegerfield", convert: "ConvertItemIntegerField" },
+  real: { type: "itemrealfield", convert: "ConvertItemRealField" },
+  boolean: { type: "itembooleanfield", convert: "ConvertItemBooleanField" },
+  string: { type: "itemstringfield", convert: "ConvertItemStringField" },
+} as const;
+
+export const ITEM_FIELDS: ReadonlyArray<ItemFieldDef> = [
+  { name: "ITEM_IF_LEVEL", family: "integer", id: "ilev", get: "GetItemLevel" },
+  { name: "ITEM_IF_NUMBER_OF_CHARGES", family: "integer", id: "iuse", get: "GetItemCharges", set: "SetItemCharges" },
+  { name: "ITEM_IF_COOLDOWN_GROUP", family: "integer", id: "icid" },
+  { name: "ITEM_IF_MAX_HIT_POINTS", family: "integer", id: "ihtp" },
+  // The item's CURRENT life — an item is a widget.
+  { name: "ITEM_IF_HIT_POINTS", family: "integer", id: "ihpc", get: "GetWidgetLife", set: "SetWidgetLife" },
+  { name: "ITEM_IF_PRIORITY", family: "integer", id: "ipri" },
+  { name: "ITEM_IF_ARMOR_TYPE", family: "integer", id: "iarm" },
+  { name: "ITEM_IF_TINTING_COLOR_RED", family: "integer", id: "iclr" },
+  { name: "ITEM_IF_TINTING_COLOR_GREEN", family: "integer", id: "iclg" },
+  { name: "ITEM_IF_TINTING_COLOR_BLUE", family: "integer", id: "iclb" },
+  { name: "ITEM_IF_TINTING_COLOR_ALPHA", family: "integer", id: "ical" },
+  { name: "ITEM_RF_SCALING_VALUE", family: "real", id: "isca" },
+  // Write-only: 1.30.4 sets these two per item and has no native that reads them back.
+  { name: "ITEM_BF_DROPPED_WHEN_CARRIER_DIES", family: "boolean", id: "idrp", set: "SetItemDropOnDeath" },
+  { name: "ITEM_BF_CAN_BE_DROPPED", family: "boolean", id: "idro", set: "SetItemDroppable" },
+  { name: "ITEM_BF_PERISHABLE", family: "boolean", id: "iper" },
+  { name: "ITEM_BF_INCLUDE_AS_RANDOM_CHOICE", family: "boolean", id: "iprn" },
+  { name: "ITEM_BF_USE_AUTOMATICALLY_WHEN_ACQUIRED", family: "boolean", id: "ipow", get: "IsItemPowerup" },
+  { name: "ITEM_BF_CAN_BE_SOLD_TO_MERCHANTS", family: "boolean", id: "ipaw", get: "IsItemPawnable", set: "SetItemPawnable" },
+  { name: "ITEM_BF_ACTIVELY_USED", family: "boolean", id: "iusa" },
+  { name: "ITEM_SF_MODEL_USED", family: "string", id: "ifil" },
+];
+
+/** An item field by the rawcode its constant carries. */
+export function itemFieldById(code: number): ItemFieldDef | undefined {
+  return ITEM_FIELDS.find((f) => rawcode(f.id) === code);
+}
+
 /** A metadata id as the rawcode integer a `Convert…Field(n)` carries (and back, in the native). */
 function rawcode(id: string): number {
   let v = 0;
@@ -261,8 +405,12 @@ export function fieldConstantsJass(): string {
       lines.push(`    constant ${family.type} ${f.name} = ${family.convert}(${i})`);
     }
   }
-  for (const f of ABILITY_FIELDS) {
+  for (const f of ALL_ABILITY_FIELDS) {
     const fam = ABILITY_FAMILIES[f.family];
+    lines.push(`    constant ${fam.type} ${f.name} = ${fam.convert}(${rawcode(f.id)}) // '${f.id}'`);
+  }
+  for (const f of ITEM_FIELDS) {
+    const fam = ITEM_FAMILIES[f.family];
     lines.push(`    constant ${fam.type} ${f.name} = ${fam.convert}(${rawcode(f.id)}) // '${f.id}'`);
   }
   lines.push("endglobals");

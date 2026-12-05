@@ -19,6 +19,7 @@
 // what wc3jass.com serves) for every signature and for behaviour; quoted where it decides
 // something. Nothing here is Blizzard's code: a native has no body to copy.
 
+import { itemFieldById } from "../../compat/blzFields";
 import { unitLifeDead } from "../../data/life";
 import { intToRawcode, rawcodeToInt } from "../lexer";
 import { orderIdToString } from "../orders";
@@ -526,16 +527,28 @@ export function registerLaterNatives(rt: Runtime): void {
   def(rt, "BlzGetManipulatedItemWasAbsorbed", (c) => jBool(c.rt.eventResponse("ManipulatedItemWasAbsorbed").k === "bool" && truthy(c.rt.eventResponse("ManipulatedItemWasAbsorbed"))));
   def(rt, "BlzGetStackingItemTargetPreviousCharges", (c) => { const v = c.rt.eventResponse("StackingItemTargetPreviousCharges"); return v.k === "int" ? v : jInt(0); });
 
-  // Object FIELDS with no row behind them yet. The 1.31 field API reads and writes through one
-  // table (src/compat/blzFields.ts), which today holds unit, weapon and ability fields; an
-  // ITEM's fields and an ability's level-ARRAY fields have no rows in it and no constants in
-  // the prelude, so each getter answers its typed default and each setter answers FALSE — "the
+  // An ITEM's fields (src/compat/blzFields.ts ITEM_FIELDS): the few the classic API already
+  // reads or writes for one item are answered by that native — charges, level, life, powerup,
+  // pawnable, droppable — and the rest read their typed default and refuse a write (FALSE, "the
   // write did not take", which is what the game's own boolean means and what a careful map
-  // checks. An item's ability list is its TYPE's here, so adding or removing one per item is
-  // refused the same way.
+  // checks). An ability's level-ARRAY fields have no array behind them in our ability rows and
+  // are refused the same way, and so is adding or removing an ability on one item: an item's
+  // ability list is its TYPE's here.
   for (const [kind, zero] of [["Boolean", jBool(false)], ["Integer", jInt(0)], ["Real", jReal(0)], ["String", jStr("")]] as const) {
-    def(rt, `BlzGetItem${kind}Field`, () => zero);
-    def(rt, `BlzSetItem${kind}Field`, () => jBool(false));
+    def(rt, `BlzGetItem${kind}Field`, (c, a) => {
+      const get = itemFieldById(c.rt.enumIndex(a[1] ?? JNULL))?.get;
+      if (!get || a[0]?.k !== "handle") return zero;
+      const v = via(c, get, [a[0]]);
+      if (kind === "Integer") return v.k === "int" ? v : jInt(Math.round(asNum(v)));
+      if (kind === "Real") return jReal(asNum(v));
+      return v.k === zero.k ? v : zero;
+    });
+    def(rt, `BlzSetItem${kind}Field`, (c, a) => {
+      const set = itemFieldById(c.rt.enumIndex(a[1] ?? JNULL))?.set;
+      if (!set || a[0]?.k !== "handle" || !c.rt.data(a[0])) return jBool(false);
+      via(c, set, [a[0], a[2] ?? JNULL]);
+      return jBool(true);
+    });
     def(rt, `BlzGetAbility${kind}LevelArrayField`, () => zero);
     for (const verb of ["Set", "Add", "Remove"]) def(rt, `Blz${verb}Ability${kind}LevelArrayField`, () => jBool(false));
   }
