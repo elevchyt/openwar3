@@ -705,5 +705,27 @@ endfunction
   check('a 0 s timer that restarts itself fires once a step, not for ever', interp.rt.globals.get('seen').s, 'pp');
 }
 
+{
+  console.log('--- CreateUnit of a type the tables lack answers null (#425) ---');
+  // Hive "Game & Editor — Facts Megathread" fact 67, measured on Reforged 3.0.x. The bridge
+  // answers -1 for a type it has no row for (RtsController.createScriptUnit).
+  let next = 10;
+  const hooks = { createUnit: (p, typeId) => (typeId === 'hfoo' ? next++ : -1) };
+  const { call } = boot(`
+function Known takes nothing returns boolean
+    return CreateUnit(Player(0), 'hfoo', 0., 0., 0.) != null
+endfunction
+function Unknown takes nothing returns boolean
+    return CreateUnit(Player(0), 'fapo', 0., 0., 0.) == null
+endfunction
+function UnknownAtLoc takes nothing returns boolean
+    return CreateUnitAtLoc(Player(0), 'fapo', Location(0., 0.), 0.) == null
+endfunction
+`, { hooks });
+  check('a known type gives a unit', call('Known'), true);
+  check('an unknown type gives null', call('Unknown'), true);
+  check('…through CreateUnitAtLoc too', call('UnknownAtLoc'), true);
+}
+
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');
 process.exit(failures ? 1 : 0);

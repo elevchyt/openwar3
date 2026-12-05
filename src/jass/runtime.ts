@@ -714,6 +714,8 @@ export interface AbilityInstanceRef {
 }
 
 export interface EngineHooks {
+  /** `CreateUnit` — the new unit's sim id, or -1 when the active tables have no such type
+   *  (the native then answers null; natives/world.ts createUnit). */
   createUnit?(player: number, typeId: string, x: number, y: number, facing: number): number;
   /** `StoreUnit` — write a unit down for another chapter (see SimWorld.storeUnitState for
    *  what that means and why each field is in it). Null for a unit that is already gone. */

@@ -38,10 +38,15 @@ export function createUnit(ctx: NativeCtx, playerV: JassValue, typeInt: number, 
   // SetResourceAmount on a pre-placed gold mine and SetUnitColor on a tavern. The units
   // all exist by now — startMelee waits for every model before running the script (7.3) —
   // so the bridge can simply find the one at (x, y).
-  const simId = rt.spawnSuppressed
-    ? rt.hooks?.findPlacedUnit?.(typeId, x, y) ?? -1
-    : rt.hooks?.createUnit?.(playerIdx, typeId, x, y, facing) ?? -1;
-  return mintUnitHandle(rt, playerIdx, typeId, x, y, facing, simId);
+  if (rt.spawnSuppressed) return mintUnitHandle(rt, playerIdx, typeId, x, y, facing, rt.hooks?.findPlacedUnit?.(typeId, x, y) ?? -1);
+  const made = rt.hooks?.createUnit?.(playerIdx, typeId, x, y, facing);
+  // A type the ACTIVE tables do not have creates nothing, and the native answers NULL — a
+  // script's `if u != null` is how it finds out (Hive "Game & Editor — Facts Megathread" fact
+  // 67, measured on Reforged 3.0.x: `fapo` under the custom_v1 set). The bridge says so with -1.
+  // With no bridge, or a muzzled one (undefined), the handle is still minted unbound, as before:
+  // the headless corpus counts CreateAllUnits' handles.
+  if (made === -1) return JNULL;
+  return mintUnitHandle(rt, playerIdx, typeId, x, y, facing, made ?? -1);
 }
 
 /**
