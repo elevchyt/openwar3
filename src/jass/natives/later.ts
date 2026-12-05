@@ -19,6 +19,7 @@
 // what wc3jass.com serves) for every signature and for behaviour; quoted where it decides
 // something. Nothing here is Blizzard's code: a native has no body to copy.
 
+import { unitLifeDead } from "../../data/life";
 import { intToRawcode, rawcodeToInt } from "../lexer";
 import { orderIdToString } from "../orders";
 import type { JassItem, JassPlayer, JassUnit, NativeCtx, Runtime, SoundObj, TriggerObj } from "../runtime";
@@ -34,6 +35,13 @@ const simOf = (c: NativeCtx, v: JassValue | undefined): number => {
   return u && u.simId >= 0 ? u.simId : -1;
 };
 const playerOf = (c: NativeCtx, v: JassValue | undefined): number => c.rt.data<JassPlayer>(v ?? JNULL)?.index ?? -1;
+/** Is this unit alive — over the engine's death threshold, the one the sim kills at? */
+const unitAlive = (c: NativeCtx, v: JassValue | undefined): boolean => {
+  const id = simOf(c, v);
+  if (id < 0) return false;
+  const h = c.rt.hooks;
+  return !unitLifeDead(h?.getUnitState?.(id, 0) ?? 0, h?.getUnitState?.(id, 1) ?? 0);
+};
 /** This module's own settings, on the runtime so a saved game carries them. */
 const store = (c: NativeCtx): Map<string, number | string> => c.rt.nativeTable<string, number | string>("later");
 /** Call another native by name — the classic native a later one is a variation of. */
@@ -76,10 +84,10 @@ export function registerLaterNatives(rt: Runtime): void {
 
   // --- units ---
   // BlzUnitIsAlive — life above the death threshold, what Blizzard.j's IsUnitAliveBJ computes.
-  def(rt, "BlzUnitIsAlive", (c, a) => {
-    const id = simOf(c, a[0]);
-    return jBool(id >= 0 && (c.rt.hooks?.getUnitState?.(id, 0) ?? 0) > 0.405);
-  });
+  // The threshold is the sim's own (data/life.ts, issue #405): asked here with `> 0.405` it
+  // disagreed with the sim twice over — a unit at 0.3 was dead to the script and alive in the
+  // world, and one at exactly 0.405 was dead here and alive there.
+  def(rt, "BlzUnitIsAlive", (c, a) => jBool(unitAlive(c, a[0])));
   // BlzPauseUnitEx — "pauses a unit … without the buffs and cooldowns freezing bugs of
   // PauseUnit" and counted, so two pauses want two unpauses (jassdoc). The counter is kept here;
   // the pause itself is the one the engine has.
@@ -97,10 +105,7 @@ export function registerLaterNatives(rt: Runtime): void {
   // boolean` is the standard line for doing so). Declared, it used to be answered with the typed
   // default — FALSE, for every unit — and Test of Balance v1.30 asks it of each hero it damages:
   // every hero read as dead and the match was over in its third minute.
-  def(rt, "UnitAlive", (c, a) => {
-    const id = simOf(c, a[0]);
-    return jBool(id >= 0 && (c.rt.hooks?.getUnitState?.(id, 0) ?? 0) > 0.405);
-  });
+  def(rt, "UnitAlive", (c, a) => jBool(unitAlive(c, a[0])));
   // BlzUnitHeal(u, source, life, isItem, applyStatBonuses) → the life actually restored.
   const heal = (c: NativeCtx, unit: JassValue, amount: number): JassValue => {
     const id = simOf(c, unit);

@@ -7,6 +7,7 @@ import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, 
 import { BlightGrid } from "./blight";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel, type BuffFx, carriesRally, emptyAbilityLevel, isCriticalStrikeCode, isRepairCode, targetFlagSet, requiredHeroLevel, KNOWN_ABILITIES, FELLS_TREES_UNLISTED, morphFlags, MORPH_FLAG_IMMEDIATE_LANDING, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, isStance, leavesForm } from "../data/abilities";
 import { type ItemRegistry, type ItemDef } from "../data/items";
+import { destructableLifeDead, unitLifeDead } from "../data/life";
 import { cloneAbilityDef, readAbilityField, writeAbilityField } from "../data/objectData";
 import { ATTACK_TYPES, defenseTypeCode, defenseTypeFrom, targetedAsCode, targetedAsFrom } from "../data/unitFieldCodes";
 import { slotMissileArt, autoArmed, type UnitDef, type UnitRegistry } from "../data/units";
@@ -10779,6 +10780,18 @@ export class SimWorld {
     u.mineId = 0;
   }
 
+  /** A script writes a unit's LIFE (`SetUnitState(u, UNIT_STATE_LIFE, …)`, `SetWidgetLife`):
+   *  clamped to the pool, and a value under the death threshold KILLS it there and then, as
+   *  `SetWidgetLife(u, 0.405)` kills a Footman in the game (data/life.ts; issue #405). It used to
+   *  write the number and nothing else, so `SetWidgetLife(u, 0)` left a body at 0 life that no
+   *  step ever killed — no death event, no corpse — unless a buff's tick happened to notice. */
+  setUnitLife(id: number, life: number): void {
+    const u = this.units.get(id);
+    if (!u) return;
+    u.hp = Math.max(0, Math.min(u.maxHp, life));
+    if (unitLifeDead(u.hp, u.maxHp)) this.kill(u);
+  }
+
   /** Kill a unit as if slain (death animation + corpse + drops — JASS KillUnit). */
   killUnit(id: number): boolean {
     const u = this.units.get(id);
@@ -12659,7 +12672,7 @@ export class SimWorld {
     this.breakInvisibility(u); // attacking reveals, whatever was struck
     this.chops.push(u.id); // the axe on wood (the unit's `weap2` material against "Wood")
     tree.hp -= this.rollDamage(w);
-    if (tree.hp > 0) {
+    if (!destructableLifeDead(tree.hp)) { // a destructable is dead at 0.4 (data/life.ts)
       this.treeHits.push({ x: tree.x, y: tree.y }); // still standing → "stand hit" wobble
       return;
     }
@@ -16405,7 +16418,7 @@ export class SimWorld {
         const before = u.hp;
         const bite = b.value * dt * this.spellTypeMult(u); // a dot is ability damage: DamageBonusSpells (issue #277)
         u.hp = b.nonLethal ? Math.max(1, u.hp - bite) : u.hp - bite;
-        if (before > 0 && u.hp <= 0) lethalSource = b.sourceId;
+        if (!unitLifeDead(before, u.maxHp) && unitLifeDead(u.hp, u.maxHp)) lethalSource = b.sourceId;
         // A dot IS "a spell which does damage", so it cancels a salve on the tick it bites —
         // burning under a Rain of Fire is exactly the fight you cannot regenerate through.
         // Flagged rather than dispelled here: we are walking u.buffs, which the break edits.
@@ -16435,7 +16448,7 @@ export class SimWorld {
     // was a new array per buffed unit per step, ~12,000 a second in a late-game army.
     if (expired) u.buffs = u.buffs.filter((b) => b.timeLeft > 0);
     if (burned) this.breakItemRegen(u);
-    if (u.hp <= 0) {
+    if (unitLifeDead(u.hp, u.maxHp)) { // the death threshold, not 0 (data/life.ts; issue #405)
       this.kill(u, lethalSource);
       return true;
     }
@@ -16510,7 +16523,7 @@ export class SimWorld {
         if (t === s.holder || t.hp <= 0 || t.building || t.invulnerable || this.godProtected(t)) continue;
         t.hp -= s.dps * dt * this.spellTypeMult(t); // spell damage — the armour class's Spells cell, no armour value
         this.breakItemRegen(t); // "hit by a spell which does damage" — see breakItemRegen
-        if (t.hp <= 0) this.kill(t, s.killerId);
+        if (unitLifeDead(t.hp, t.maxHp)) this.kill(t, s.killerId);
       }
     }
   }
@@ -17011,7 +17024,7 @@ export class SimWorld {
       const lvl = this.passiveLevelData(u, "Advc");
       if (!this.godProtected(prey)) prey.hp -= (lvl ? this.dataOf(lvl, 1, 5) : 5) * dt;
       this.breakItemRegen(prey); // being digested is being damaged — see breakItemRegen
-      if (prey.hp <= 0) { u.devouring = 0; this.kill(prey, u.id); }
+      if (unitLifeDead(prey.hp, prey.maxHp)) { u.devouring = 0; this.kill(prey, u.id); }
     }
   }
 
@@ -17044,7 +17057,7 @@ export class SimWorld {
       // and burning itself down is exactly how it is meant to expire. It dies as if slain, so
       // the Blood Mage's egg/rebirth chain sees a normal death.
       u.hp += u.hpRegen * dt;
-      if (u.hp <= 0) {
+      if (unitLifeDead(u.hp, u.maxHp)) {
         u.hp = 0;
         this.kill(u);
       }
@@ -20236,7 +20249,7 @@ export class SimWorld {
         if (code !== "Amls") to.hp = Math.min(to.maxHp, to.hp + taken);
         this.breakItemRegen(from); // a dot is "a spell which does damage" (see tickBuffs)
       }
-      if (from.hp <= 0) {
+      if (unitLifeDead(from.hp, from.maxHp)) {
         // A drained ENEMY dies to the caster; a Dark Ranger who gives herself away dies to nobody.
         this.kill(from, from === target ? caster.id : 0);
         return false;
@@ -22501,7 +22514,7 @@ export class SimWorld {
     for (const t of this.trees.values()) {
       if (Math.hypot(t.x - x, t.y - y) > radius) continue;
       t.hp -= dmg;
-      if (t.hp <= 0) (fell ??= []).push(t);
+      if (destructableLifeDead(t.hp)) (fell ??= []).push(t);
     }
     if (!fell) return;
     for (const t of fell) {
@@ -27241,7 +27254,7 @@ export class SimWorld {
       const dmg = share(gap);
       if (dmg <= 0) continue;
       t.hp -= dmg;
-      if (t.hp <= 0) (fell ??= []).push(t);
+      if (destructableLifeDead(t.hp)) (fell ??= []).push(t);
       else this.treeHits.push({ x: t.x, y: t.y }); // still standing → the "stand hit" wobble
     }
     if (!fell) return;
@@ -28923,7 +28936,7 @@ export class SimWorld {
     for (const m of members) {
       if (m === target || this.godProtected(m)) continue;
       this.breakItemRegen(m); // a share is damage: it takes the linked unit's salve with it
-      if (m.hp - per > 0) {
+      if (!unitLifeDead(m.hp - per, m.maxHp)) {
         m.hp -= per; // already post-armor; spirit-shared damage isn't reduced again
         continue;
       }
@@ -29405,7 +29418,10 @@ export class SimWorld {
       this.damageEvents.push({ target: eventInfo(target), source: src ? eventInfo(src) : null, amount });
     }
     target.hp -= amount;
-    if (target.hp <= 0) {
+    // Dead at the engine's threshold, about 0.405 life, and not at 0 (data/life.ts — Hive
+    // "Facts Megathread" fact 45; issue #405). Every death in the sim is asked this way, so no
+    // unit is ever left standing below it and "alive" stays `hp > 0` everywhere else.
+    if (unitLifeDead(target.hp, target.maxHp)) {
       this.kill(target, attackerId);
       return amount;
     }
@@ -29928,6 +29944,9 @@ export class SimWorld {
   }
 
   private kill(u: SimUnit, killerId = 0): void {
+    // What is left under the death threshold is no life at all (data/life.ts): the body reads 0,
+    // so everything that asks `hp > 0` agrees it is dead.
+    if (u.hp > 0 && unitLifeDead(u.hp, u.maxHp)) u.hp = 0;
     // The killing blow is FOLLOWED THROUGH (SimUnit.swingFollowThrough), whatever this death
     // turns out to be below — a popped image and a Tauren getting back up were struck just as
     // hard. Only the attack clip is held on it, so a spell's kill changes nothing on screen.

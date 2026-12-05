@@ -48,11 +48,12 @@ const calls = [];
 const log = (...a) => void calls.push(a);
 const take = () => calls.splice(0);
 const life = new Map([[1, 100]]);
+const maxLife = new Map();
 const cooldowns = new Map();
 let nextUnit = 1;
 const hooks = {
   createUnit: () => nextUnit++,
-  getUnitState: (id, which) => (which === 0 ? life.get(id) ?? 0 : 400),
+  getUnitState: (id, which) => (which === 0 ? life.get(id) ?? 0 : maxLife.get(id) ?? 400),
   setUnitState: (id, which, v) => void (which === 0 && life.set(id, v)),
   pauseUnit: (id, flag) => log('pause', id, flag),
   getUnitAbilityLevel: () => 1,
@@ -262,6 +263,18 @@ check('BlzUnitHeal answers what was actually restored (100 → the 400 cap)', [r
 // FALSE for every unit, and Test of Balance v1.30 read each hero it damaged as dead.
 check('UnitAlive answers for a living unit and not for null', run('AliveAi').b, true);
 check('UnitHealBJ (a 3.0 Blizzard.j function) heals and answers what it restored — nothing, at the cap', [run('HealBJ').n, life.get(1)], [0, 400]);
+// The death threshold is the sim's own (data/life.ts; Hive "Facts Megathread" fact 45, issue
+// #405): 0.405 life is dead on a 420-hp Footman and alive on a 650-hp Paladin, 0.4049 dead on
+// both — the line moves with the maximum by a float32 step.
+{
+  const at = (hp, max) => (life.set(1, hp), maxLife.set(1, max), [run('Alive').b, run('AliveAi').b]);
+  check('0.405 of a Footman\'s 420 is dead to both natives', at(0.405, 420), [false, false]);
+  check('…0.405 of a Paladin\'s 650 is alive', at(0.405, 650), [true, true]);
+  check('…0.4049 of either is dead', [at(0.4049, 420), at(0.4049, 650)], [[false, false], [false, false]]);
+  check('…and 0.41 of either alive', [at(0.41, 420), at(0.41, 650)], [[true, true], [true, true]]);
+  life.set(1, 400);
+  maxLife.delete(1);
+}
 run('PauseTwice');
 check('BlzPauseUnitEx is counted: two pauses want two unpauses', take(), [['pause', 1, true], ['pause', 1, true], ['pause', 1, true], ['pause', 1, false]]);
 check('the cooldown, as seconds and as a share of the rank\'s 20', run('Cooldown').s, '25.000|10.000|0.000');

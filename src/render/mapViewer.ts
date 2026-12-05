@@ -17,6 +17,7 @@ import { parseDoo } from "../world/doodads";
 import { collectMapDestructibles, destructibleRecord, findDestructibleAt, SCRIPT_DESTRUCTIBLE_BASE, type MapDestructible } from "../world/mapDestructibles";
 import Doodad from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/doodad";
 import { destructibleUnitDef } from "../data/units";
+import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
 import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld } from "../sim/world";
@@ -11123,7 +11124,8 @@ export class MapViewerScene {
     const d = this.destructibleById(id);
     if (!d) return;
     const wasAlive = d.life > 0;
-    if (life <= 0) {
+    // Dead at 0.4, not at 0 (data/life.ts — Hive "Facts Megathread" fact 45; issue #405).
+    if (destructableLifeDead(life)) {
       if (wasAlive) this.killDestructible(id);
       return;
     }

@@ -184,7 +184,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     setUnitState: (id, state, value) => {
       const u = sim.units.get(id);
       if (!u) return;
-      if (state === 0) u.hp = Math.max(0, Math.min(u.maxHp, value));
+      if (state === 0) sim.setUnitLife(id, value); // …which kills under the death threshold (data/life.ts)
       else if (state === 1) u.maxHp = Math.max(1, value);
       else if (state === 2) u.mana = Math.max(0, Math.min(u.maxMana, value));
       else if (state === 3) u.maxMana = Math.max(0, value);
