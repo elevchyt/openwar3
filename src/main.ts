@@ -1150,8 +1150,11 @@ async function startGame(
   // picks between two of them (src/data/edition.ts, src/vfs/edition.ts): a melee map plays on
   // the latest balance, everything else — a campaign chapter, a scenario, a custom map — on the
   // set frozen where the game shipped. It is what gives a Reign of Chaos campaign Grunt its 680
-  // hit points instead of a melee game's 700.
-  setMapDataSet(info.isMelee ? "melee" : "custom");
+  // hit points instead of a melee game's 700. A map saved by a later editor may STATE its set
+  // and its version instead (MapFormatProfile.dataSet — Hive "Facts Megathread" fact 67): an
+  // all-random-hero melee map, which is a custom map by its flag, asks for "Melee (Latest
+  // Patch)", and a map that states nothing keeps the 2×2.
+  setMapDataSet(info.isMelee ? "melee" : "custom", info.format?.dataSet);
   // The menus LEAVE the way they always leave (issue #78): the panel's contents fade out and
   // the chrome slides up on its own "<Screen> Death" clip, whooshes and all, and only then
   // does the loading screen appear. Awaited, so the two never overlap — and awaited BEFORE the

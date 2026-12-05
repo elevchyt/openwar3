@@ -1,5 +1,5 @@
 import War3MapViewer from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/viewer";
-import { dataSetFolder, isRoc, mapDataSet } from "../data/edition";
+import { dataSetFolder, dataVersion, isRoc, mapKind } from "../data/edition";
 import ModelViewer from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import { unpackPlanes } from "mdx-m3-viewer/dist/cjs/common/gl-matrix-addon";
 import { mat4 } from "gl-matrix";
@@ -3111,7 +3111,7 @@ export class MapViewerScene {
       // attack gates to destroy them" and hangs triggers off its cages dying. So the answer is
       // asked of the expansion's copy of the same row, which does tell a gate from a stone wall.
       // (An MPQ-era install has no such folder, and no RoC tables to be misled by: `destr` it is.)
-      const expansionRows = isRoc() ? this.slkText("Custom_V1\\Units\\DestructableData.slk") : "";
+      const expansionRows = dataVersion() === 0 ? this.slkText("Custom_V1\\Units\\DestructableData.slk") : "";
       const selectableData = expansionRows ? new MappedData(expansionRows) : destr;
       this.destructibles = collectMapDestructibles(
         doodads,
@@ -6510,7 +6510,7 @@ export class MapViewerScene {
       // The INSTANT VICTORY / DEFEAT cheats (`allyourbasearebelongtous`, `somebodysetupusthebomb`,
       // and the dev drawer's two buttons): the match is ended the way the MAP ends it, through
       // Blizzard.j — so the screen, the sound and the score screen are the ones a real ending
-      // gets. Which functions depends on the map's kind (the w3i melee flag, mapDataSet), because
+      // gets. Which functions depends on the map's kind (the w3i melee flag, mapKind), because
       // Blizzard.j has two endings and they look different:
       //   · a MELEE map: what MeleeCheckForVictors / MeleeCheckForLosersAndVictors do to one
       //     player — `MeleeDoVictoryEnum`'s body (CachePlayerHeroData, then
@@ -6524,7 +6524,7 @@ export class MapViewerScene {
         const interp = this.mapScript?.interp;
         if (!interp) return;
         const who = interp.callFunction("Player", [{ k: "int", n: player }]);
-        if (mapDataSet() === "melee") {
+        if (mapKind() === "melee") {
           interp.callFunction("CachePlayerHeroData", [who]);
           // common.j's own constant, not a bare 0: it is a `playergameresult` HANDLE, and
           // RemovePlayerPreserveUnitsBJ compares it with `==` against the global — an int never

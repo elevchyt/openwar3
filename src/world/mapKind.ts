@@ -54,8 +54,9 @@ export function startsExplored(flags: number): boolean {
 /**
  * Does this script run the WHOLE standard Melee Initialization — all eight `Melee*` calls a melee
  * map's init trigger makes, `MeleeStartingAI` among them? That is an ALTERED MELEE map: the w3i
- * melee flag is clear (it is a custom map, and reads the custom data set), but the match it sets
- * up is a melee match — town hall, workers, the melee AI, defeat on no buildings — with a rule or
+ * melee flag is clear (it is a custom map, and reads the custom data set unless its w3i states
+ * "Melee (Latest Patch)", as three of the four ATR maps do — data/edition.ts `StatedDataSet`),
+ * but the match it sets up is a melee match — town hall, workers, the melee AI, defeat on no buildings — with a rule or
  * two of its own laid on top. The all-random "ATR" maps are the case (a random hero out of every
  * altar, by trigger). Scanned over every map in the install: the four ATR maps and one test map
  * run all eight, (4)Monolith runs five, and no scenario more than one — so ALL eight is the line.

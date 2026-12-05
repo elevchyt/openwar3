@@ -90,25 +90,67 @@ export function versionIndex(): 0 | 1 {
  */
 export type MapDataSet = "melee" | "custom";
 
-let dataSet: MapDataSet = "melee";
-
-/** Which set the next table read will come from. Set from the map's own w3i melee flag
- *  (world/mapKind.ts) as a match starts, before anything parses a table. */
-export function setMapDataSet(next: MapDataSet): void {
-  if (next === dataSet) return;
-  dataSet = next;
-  for (const fn of listeners) fn(current);
+/**
+ * What a map's own w3i STATES about the tables it plays on, each half `null` when it states
+ * nothing (src/compat/mapFormat.ts `statedDataSet` reads it):
+ *
+ *   • `set` — the World Editor's "Game Data Set" (Map Options), w3i v25+: Default (based on map
+ *     melee status), Custom (TFT 1.07, RoC 1.01) or Melee (Latest Patch). Default is `null`.
+ *   • `version` — its "Game Data Version", w3i v31+ (1.31 editors on): Reign of Chaos or The
+ *     Frozen Throne.
+ *
+ * "Data Set + Data Version pick the balance tables": Custom + RoC reads the custom v0 set, and a
+ * map that sets neither keeps the 2×2 below — Hive "Game & Editor — Facts Megathread" fact 67,
+ * measured on Reforged 3.0.x.
+ */
+export interface StatedDataSet {
+  set: MapDataSet | null;
+  version: 0 | 1 | null;
 }
 
+const STATES_NOTHING: StatedDataSet = { set: null, version: null };
+
+/** The map's KIND — its w3i melee flag. */
+let kind: MapDataSet = "melee";
+/** …and what it states over that (StatedDataSet). */
+let stated: StatedDataSet = STATES_NOTHING;
+
+/** Which set the next table read will come from. Set from the map's own w3i — its melee flag
+ *  (world/mapKind.ts), and the data set / data version a later editor lets it state — as a match
+ *  starts, before anything parses a table. */
+export function setMapDataSet(mapKind: MapDataSet, mapStates: StatedDataSet = STATES_NOTHING): void {
+  if (mapKind === kind && mapStates.set === stated.set && mapStates.version === stated.version) return;
+  const before = dataSetFolder() + mapDataSet();
+  kind = mapKind;
+  stated = { set: mapStates.set, version: mapStates.version };
+  if (dataSetFolder() + mapDataSet() !== before) for (const fn of listeners) fn(current);
+}
+
+/** The set the TABLES are read from: the map's stated Game Data Set, else its kind. */
 export function mapDataSet(): MapDataSet {
-  return dataSet;
+  return stated.set ?? kind;
+}
+
+/** The map's own KIND (its w3i melee flag), whatever data set it plays on — what decides a
+ *  melee ending against a custom one, which no data set changes. */
+export function mapKind(): MapDataSet {
+  return kind;
+}
+
+/** The VERSION of the tables underfoot — 0 Reign of Chaos, 1 The Frozen Throne: the map's stated
+ *  Game Data Version when it states one, else the edition the client is on. Only the object
+ *  tables (and MiscGame.txt's rows, which live with them) follow a map's word; the edition's
+ *  ENGINE facts — `VersionGet()`, the food ceiling, the glue art — stay the client's. */
+export function dataVersion(): 0 | 1 {
+  return stated.version ?? (current === "roc" ? 0 : 1);
 }
 
 /** The folder the object tables are read out of right now, or `null` for the live paths —
  *  which ARE the fourth corner, The Frozen Throne's melee tables (src/vfs/edition.ts). */
 export function dataSetFolder(): string | null {
-  if (dataSet === "custom") return current === "roc" ? "Custom_V0" : "Custom_V1";
-  return current === "roc" ? ROC_DATA_SET : null;
+  const v0 = dataVersion() === 0;
+  if (mapDataSet() === "custom") return v0 ? "Custom_V0" : "Custom_V1";
+  return v0 ? ROC_DATA_SET : null;
 }
 
 /** The data-set folder Reign of Chaos reads its MELEE object tables out of. */

@@ -80,7 +80,7 @@ and forces; HiveWE's `src/base/map_info.ixx` names them, and names two the viewe
 |---|---|---|---|
 | v28 | `lua` | `scriptMode` | 0 = JASS, 1 = Lua |
 | v31 | `supported_modes` | `graphicsMode` | 1 = SD, 2 = HD, 3 = both |
-| v31 | `game_data_version` | `unknown1` | 0 = RoC, 1 = TFT |
+| v31 | `game_data_version` | `unknown1` | 0 = RoC, 1 = TFT — read: picks the tables' version (docs/editions.md, issue #428) |
 | v32 | `default_cam_distance` | — | all three read 1250 in both maps |
 | v32 | `max_cam_distance` | — | |
 | v33 | `min_cam_distance` | — | |

@@ -94,12 +94,28 @@ to start answering with Reign of Chaos's tables the moment the button is pressed
 true one layer up — the viewer's base SLK blob urls are built per MATCH (`MapViewerScene.create`),
 so they are the current edition's too.
 
-**A map states the kind and not the set.** A Reign of Chaos map's w3i is version 18 and carries
-no "Game Data Set" field at all (Human01's flags are `0x1C69` — no melee bit, no data-set word);
-the field the World Editor exposes as "Melee (Latest Patch)" / "Custom (1.01)" only exists in
-much later w3i versions, and 1.30.4 ships none of them. So the engine derives it, and the one
-thing every map DOES state is the melee bit — which is what the table above keys on. The
-install says the same thing in its own strings: `InfoPanelStrings.fdf` keeps a full set of
+**A stock map states the kind and not the set.** A Reign of Chaos map's w3i is version 18 and
+carries no "Game Data Set" field at all (Human01's flags are `0x1C69` — no melee bit, no data-set
+word). A TFT (v25) w3i has one — the int after the loading screen's subtitle, the World Editor's
+Map Options → "Game Data Set": 0 Default (based on map melee status), 1 Custom (TFT 1.07, RoC
+1.01), 2 Melee (Latest Patch), in the order `UI\WorldEditStrings.txt` lists them — but every stock
+map leaves it at Default (0, or −1 from an older editor). So for them the engine derives the set,
+and the one thing every map DOES state is the melee bit — which is what the table above keys on.
+
+**A later map may state both halves** (issue #428). Beside the Game Data Set, a 1.31+ editor
+writes a **Game Data Version** (w3i v31+: 0 Reign of Chaos, 1 The Frozen Throne), and "Data Set +
+Data Version pick the balance tables" — Custom + RoC reads `custom_v0` — while a map that sets
+neither keeps the 2×2 (Hive "Game & Editor — Facts Megathread" fact 67, measured on Reforged
+3.0.x). `MapFormatProfile.dataSet` (`statedDataSet`, src/compat/mapFormat.ts) reads them and
+`setMapDataSet(kind, stated)` lays them over the derived corner: `mapDataSet()` is then the SET the
+tables come from and `mapKind()` stays the melee flag, which is what still decides a melee ending
+against a custom one. A stated version moves the object tables and MiscGame's rows with them
+(`dataVersion()`), never the edition's engine facts (`VersionGet()`, the food ceiling, the glue).
+The maps in the install's `Maps\Download` that state a set all state Melee — three of the four
+all-random-hero "ATR" melee maps among them, which are custom maps by their flag — and every one
+saved by a 1.31+ editor states The Frozen Throne.
+
+The install says the same thing in its own strings: `InfoPanelStrings.fdf` keeps a full set of
 armour and damage tips suffixed **`_V0M`** and **`_V0C`** — Melee and Custom of version 0 — and
 they do not agree ("Medium armor takes extra damage from Magic attacks" against "All attacks do
 full damage to Medium armor"). A file that describes both is a file for an engine that reads

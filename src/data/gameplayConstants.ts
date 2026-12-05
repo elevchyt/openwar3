@@ -1,4 +1,4 @@
-import { isRoc, mapDataSet } from "./edition";
+import { dataVersion, isRoc, mapDataSet } from "./edition";
 import { onPatchLevelChange, patchLevel, patchedMiscGame } from "../patches";
 import { ArmorType, AttackType } from "./enums";
 
@@ -444,7 +444,7 @@ export function miscGame<K extends keyof typeof MISC_GAME>(key: K): (typeof MISC
   // is not what it was when the first row was kept.
   const epoch = overlayEpoch;
   const set = mapDataSet();
-  const roc = isRoc();
+  const roc = dataVersion() === 0;
   if (epoch !== gameMemoEpoch || set !== gameMemoSet || roc !== gameMemoRoc) {
     gameMemo.clear();
     gameMemoEpoch = epoch;
@@ -470,7 +470,7 @@ function resolveMiscGame<K extends keyof typeof MISC_GAME>(key: K): (typeof MISC
   const own = mapValue(key, MISC_GAME[key]);
   if (own !== undefined) return own;
   if (mapDataSet() === "custom" && key in MISC_GAME_CUSTOM) return MISC_GAME_CUSTOM[key as keyof typeof MISC_GAME_CUSTOM];
-  if (isRoc() && key in MISC_GAME_V0) return MISC_GAME_V0[key as keyof typeof MISC_GAME_V0];
+  if (dataVersion() === 0 && key in MISC_GAME_V0) return MISC_GAME_V0[key as keyof typeof MISC_GAME_V0];
   const patched = mapDataSet() === "melee" ? patchValue(key, MISC_GAME[key]) : undefined;
   return patched !== undefined ? patched : MISC_GAME[key];
 }
@@ -1081,7 +1081,7 @@ export function damageTable(): DamageTable {
   if (MiscMemo.enabled) {
     const epoch = overlayEpoch;
     const set = mapDataSet();
-    const roc = isRoc();
+    const roc = dataVersion() === 0;
     if (damageMemo && epoch === damageMemoEpoch && set === damageMemoSet && roc === damageMemoRoc) return damageMemo;
     damageMemo = resolveDamageTable();
     damageMemoEpoch = epoch;
@@ -1098,13 +1098,14 @@ let damageMemoRoc: boolean | undefined;
 
 /** `damageTable` without the memo: the chain itself. */
 function resolveDamageTable(): DamageTable {
-  const base = isRoc() ? DAMAGE_TABLE_V0 : mapDataSet() === "custom" ? DAMAGE_TABLE_CUSTOM : DAMAGE_TABLE; // RoC states the same five rows in both its copies
-  if (!mapStatesAny(DAMAGE_ROWS) && (isRoc() || mapDataSet() === "custom" || !patchStatesAny(DAMAGE_ROWS))) return base;
+  const v0 = dataVersion() === 0; // the TABLES' version (a map may state its own), not the client's
+  const base = v0 ? DAMAGE_TABLE_V0 : mapDataSet() === "custom" ? DAMAGE_TABLE_CUSTOM : DAMAGE_TABLE; // RoC states the same five rows in both its copies
+  if (!mapStatesAny(DAMAGE_ROWS) && (v0 || mapDataSet() === "custom" || !patchStatesAny(DAMAGE_ROWS))) return base;
   // A MAP that restates a DamageBonus row (war3mapMisc.txt — Balanced Hero Survival rewrites
   // all five) grades every blow by its own table. Built from the rows `miscGame` answers, so
   // each row the map left alone still comes from the data set's copy; rebuilt only when the
   // overlay or the data set changes.
-  const key = `${overlayEpoch}:${isRoc() ? "v0" : "v1"}:${mapDataSet()}:${patchLevel()}`;
+  const key = `${overlayEpoch}:${dataVersion() === 0 ? "v0" : "v1"}:${mapDataSet()}:${patchLevel()}`;
   if (mapTable?.key !== key) {
     mapTable = { key, table: unpackDamageTable(Object.fromEntries(DAMAGE_ROWS.map((r) => [r, miscGame(r as keyof typeof MISC_GAME)]))) };
   }

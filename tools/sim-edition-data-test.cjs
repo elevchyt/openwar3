@@ -23,7 +23,7 @@ const fs = require("node:fs");
 const REPO = join(__dirname, "..");
 fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const { EditionDataSource } = require(join(REPO, ".sim-build", "src", "vfs", "edition.js"));
-const { setEdition, isRoc, ROC_DATA_SET, setMapDataSet, mapDataSet, dataSetFolder } = require(join(REPO, ".sim-build", "src", "data", "edition.js"));
+const { setEdition, isRoc, ROC_DATA_SET, setMapDataSet, mapDataSet, mapKind, dataSetFolder } = require(join(REPO, ".sim-build", "src", "data", "edition.js"));
 const { loadUnitRegistry } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
 const { damageTable, damageMultiplier, setMapMiscOverlay } = require(join(REPO, ".sim-build", "src", "data", "gameplayConstants.js"));
 const { setPatchLevel, BASE_PATCH, LATEST_PATCH } = require(join(REPO, ".sim-build", "src", "patches", "index.js"));
@@ -254,6 +254,38 @@ console.log("\nthe map KIND picks the other half of the set");
       [...tftMelee.defs.keys()].filter((id) => tftCustom.defs.get(id) && tftCustom.defs.get(id).hitPoints !== tftMelee.defs.get(id).hitPoints).length > 50,
       true);
   }
+}
+
+// A MAP MAY STATE ITS SET. A later editor's w3i carries a "Game Data Set" (v25+: Default /
+// Custom / Melee) and a "Game Data Version" (v31+: RoC / TFT), and "Data Set + Data Version pick
+// the balance tables" — Custom + RoC reads the custom v0 set, and a map that states neither keeps
+// the 2×2 above (Hive "Game & Editor — Facts Megathread" fact 67, Reforged 3.0.x; issue #428).
+console.log("\na map's own Game Data Set / Data Version pick the set  (statedDataSet)");
+{
+  const { statedDataSet } = require(join(REPO, ".sim-build", "src", "compat", "mapFormat.js"));
+  check("a v18 map states nothing, whatever the int in that place reads",
+    statedDataSet(18, 2, 1), { set: null, version: null });
+  check("a v25 map states a set (0/−1 = default) and no version",
+    [statedDataSet(25, 0, 0), statedDataSet(25, -1, 0), statedDataSet(25, 1, 0), statedDataSet(25, 2, 0)].map((d) => [d.set, d.version]),
+    [[null, null], [null, null], ["custom", null], ["melee", null]]);
+  check("a v31+ map states its version too", [statedDataSet(31, 0, 0).version, statedDataSet(33, 2, 1).version], [0, 1]);
+
+  setEdition("tft");
+  setMapDataSet("custom", { set: null, version: 0 });
+  check("Custom + RoC reads custom v0 — on the expansion's client too", dataSetFolder(), "Custom_V0");
+  setMapDataSet("custom", { set: "melee", version: 1 });
+  check("an altered-melee map (no melee flag) asking for Melee (Latest Patch) reads the live tables", [dataSetFolder(), mapDataSet(), mapKind()], [null, "melee", "custom"]);
+  setMapDataSet("melee", { set: "custom", version: null });
+  check("a melee map asking for Custom reads the custom set of the client's edition", dataSetFolder(), "Custom_V1");
+  setEdition("roc");
+  setMapDataSet("melee", { set: null, version: 1 });
+  check("…and a stated TFT version wins over a Reign of Chaos client", dataSetFolder(), null);
+  setMapDataSet("custom", { set: null, version: 0 });
+  check("the damage table follows the stated version (RoC's Piercing 150% vs Heavy)", damageMultiplier("pierce", "large"), 1.5);
+  setEdition("tft");
+  check("…whatever the client's edition", damageMultiplier("pierce", "large"), 1.5);
+  setMapDataSet("custom");
+  check("a map that states nothing keeps the 2×2", [dataSetFolder(), damageMultiplier("pierce", "large")], ["Custom_V1", 1]);
 }
 
 setEdition("tft"); // leave the module as the suite found it

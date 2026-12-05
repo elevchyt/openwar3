@@ -1,4 +1,5 @@
 import type { MpqDataSource } from "../vfs/mpq";
+import type { StatedDataSet } from "../data/edition";
 import { readW3i } from "./w3i";
 
 // What FORMAT a map file is, asked once at the map door (docs/map-compatibility.md).
@@ -39,6 +40,9 @@ export interface MapFormatProfile {
    *  client, so it is the map's own build that says which convention its author tested. The
    *  two rebalance maps in the corpus pass 0 in 81 of 108 such calls. */
   blzIndexBase: 0 | 1;
+  /** What the map STATES about its balance tables — the Game Data Set (w3i v25+) and Game Data
+   *  Version (v31+). See `statedDataSet`. */
+  dataSet: StatedDataSet;
 }
 
 /** What the map door reads when there is no map (a campaign chapter's repacked archive that
@@ -52,6 +56,7 @@ export const UNKNOWN_FORMAT: MapFormatProfile = {
   partialW3i: false,
   laterFormat: false,
   blzIndexBase: 1,
+  dataSet: { set: null, version: null },
 };
 
 /** The seven object files, in the order the engine reads them. */
@@ -89,7 +94,32 @@ export function readMapFormat(mpq: MpqDataSource): MapFormatProfile {
     // stamps nothing at all (build 0), which is the common case and not a later format.
     laterFormat: editorBuild > 130 || info.version > 25,
     blzIndexBase: editorBuild >= 131 ? 0 : 1,
+    dataSet: statedDataSet(info.version, info.loadingScreen, info.unknown1),
   };
+}
+
+/**
+ * The two w3i fields that pick a map's balance tables (data/edition.ts `StatedDataSet`; Hive
+ * "Game & Editor — Facts Megathread" fact 67, measured on Reforged 3.0.x).
+ *
+ *   • GAME DATA SET — the int after the loading screen's subtitle, from v25 on (the viewer
+ *     calls it `loadingScreen`; world/mapInfo.ts shows why it is not a screen). Its values are
+ *     the order of the editor's menu, as the install's own `UI\WorldEditStrings.txt` lists it:
+ *     0 `WESTRING_GAMEDATASET_DEFAULT` "Default (based on map melee status)", 1 `…_CUSTOM_V*`
+ *     "Custom (TFT 1.07, RoC 1.01)", 2 `…_MELEE_V*` "Melee (Latest Patch)". Every stock map
+ *     reads 0 or −1 (an older editor's "default"); the maps that read 2 are the ones a melee
+ *     balance is plainly MEANT for — the four all-random-hero "ATR" melee maps, WTii's Unit
+ *     Tester — and no map in the install reads 1.
+ *   • GAME DATA VERSION — v31 on (the viewer's `unknown1`, HiveWE's `game_data_version`):
+ *     0 Reign of Chaos, 1 The Frozen Throne. Older maps have no such field.
+ *
+ * A v18 (Reign of Chaos) w3i has an int in the same place that is something else entirely —
+ * the loading-screen number of the 2002 format — so the data set is read from v25 only.
+ */
+export function statedDataSet(w3iVersion: number, gameDataSet: number, gameDataVersion: number): StatedDataSet {
+  const set = w3iVersion < 25 ? null : gameDataSet === 1 ? "custom" : gameDataSet === 2 ? "melee" : null;
+  const version = w3iVersion < 31 ? null : gameDataVersion === 0 ? 0 : gameDataVersion === 1 ? 1 : null;
+  return { set, version };
 }
 
 /** Which script a map ships — both layouts, the MPQ-era root and the Reforged `scripts\`. */
