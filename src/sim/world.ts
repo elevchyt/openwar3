@@ -28272,7 +28272,9 @@ export class SimWorld {
     return !!lvl.summon && !target.building && !target.isHero && !target.isSummon;
   }
 
-  private runOrbPart(attacker: SimUnit, target: SimUnit, orb: ResolvedOrb, dealt: number): void {
+  /** `chain` is the ids of the orbs already running on this blow, outermost first — see the
+   *  `AIsb` case, the one place an orb runs another. */
+  private runOrbPart(attacker: SimUnit, target: SimUnit, orb: ResolvedOrb, dealt: number, chain?: readonly string[]): void {
     const { def, lvl } = orb;
     const code = def.code;
     // Duration: WC3 gives heroes their own, shorter figure for almost every debuff, and an
@@ -28460,8 +28462,16 @@ export class SimWorld {
         // Purge), so it dispatches through the ordinary spell path — no mana, no cooldown,
         // it is the orb that paid. `ANbs` is not a spell but an orb in its own right and
         // runs through this same switch.
-        if (isOrbCode(effect.code)) this.runOrbPart(attacker, target, this.orbOf(effect, 1), dealt);
-        else this.applySpellEffect(effect.code, 1, attacker, { targetId: target.id, x: target.x, y: target.y }, effect);
+        //
+        // …and an orb may name ANY orb, itself included: a map's `AIsb` whose Effect Ability is
+        // its own id, or two that name each other, recursed here until the stack overflowed
+        // and took the match with it. The real game crashes on it too (Hive "Facts Megathread"
+        // fact 17, measured on Reforged 3.0.x); we do not — each orb runs at most once per
+        // blow, so an orb already on the chain does nothing more (issue #406).
+        if (isOrbCode(effect.code)) {
+          const seen = chain ?? [def.id];
+          if (!seen.includes(effect.id)) this.runOrbPart(attacker, target, this.orbOf(effect, 1), dealt, [...seen, effect.id]);
+        } else this.applySpellEffect(effect.code, 1, attacker, { targetId: target.id, x: target.x, y: target.y }, effect);
         break;
       }
       // Damage-bonus-only orbs (Orb of Lightning's `AIlb`, Orb of Venom's `AIpb`): the bonus

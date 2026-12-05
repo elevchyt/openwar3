@@ -423,6 +423,30 @@ console.log("\nFrost Armor: 45 seconds of armour, and a slow for whoever swings 
   check("the plain code AUfa (the creeps' ACfa) has the same handler", typeof require(join(REPO, ".sim-build", "src", "sim", "spells.js")).SPELL_HANDLERS.AUfa, "function");
 }
 
+console.log("\nan orb that names itself, or a pair that name each other, runs once (issue #406)");
+{
+  // `AIsb` runs its Effect Ability (UnitID1, `summon` here) on the target, and that ability may
+  // be an orb itself. A map that points one at ITSELF crashed the match with a stack overflow
+  // (Hive "Facts Megathread" fact 17 — the real game crashes too); now each orb on the chain
+  // runs at most once per blow. Chance 100 on units (DataB), so every roll fires.
+  const loop = abil("A0SB", "AIsb", { data: [NaN, 100, 100, 100], summon: "A0SB" }, { specialArt: "selfProc" });
+  const ping = abil("A0P1", "AIsb", { data: [NaN, 100, 100, 100], summon: "A0P2" }, { specialArt: "pingProc" });
+  const pong = abil("A0P2", "AIsb", { data: [NaN, 100, 100, 100], summon: "A0P1" }, { specialArt: "pongProc" });
+  const w = world();
+  const extra = { A0SB: loop, A0P1: ping, A0P2: pong };
+  w.abilities = { get: (id) => extra[id] ?? ABILITIES[id], all: () => [...Object.values(ABILITIES), ...Object.values(extra)] };
+  const hero = unit(w, { isHero: true });
+  const foe = unit(w, { owner: 1, team: 1 });
+  let threw = null;
+  try { w.applyOrbEffect(hero, foe, { def: loop, rank: 1, lvl: loop.levelData[0] }, 20); } catch (e) { threw = e.name; }
+  check("a self-referencing orb does not overflow the stack", threw, null);
+  check("…and procs exactly once", w.drainSpellEffects().map((e) => e.art), ["selfProc"]);
+  threw = null;
+  try { w.applyOrbEffect(hero, foe, { def: ping, rank: 1, lvl: ping.levelData[0] }, 20); } catch (e) { threw = e.name; }
+  check("two orbs naming each other do not overflow either", threw, null);
+  check("…each runs once, the inner one first", w.drainSpellEffects().map((e) => e.art), ["pongProc", "pingProc"]);
+}
+
 console.log("\nOrb of Annihilation splashes in three bands (issue #366)");
 {
   const w = world();
