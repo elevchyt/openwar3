@@ -184,6 +184,14 @@ export interface SplashRings {
   targets: string[];
 }
 
+/** The ward an artillery shell PLANTS where it lands — the Meat Wagon's Disease Cloud (`Apts`):
+ *  the unit and how long it stands, read off the shooter's row at the LOOSING, so a shell in
+ *  the air when the wagon dies still drops its cloud (SimWorld.attackWardOf). */
+export interface AttackWard {
+  unitId: string;
+  life: number;
+}
+
 /** An in-flight projectile: homes on its target's current position, dealing its
  *  pre-rolled damage on arrival (the renderer draws + moves the missile model). */
 export interface SimProjectile extends MissileFlight {
@@ -240,6 +248,11 @@ export interface SimProjectile extends MissileFlight {
    * everything in its rings rather than the one unit it was aimed at (see applyAreaSplash).
    */
   area?: SplashRings & { aimX: number; aimY: number };
+  /** The Disease Cloud this shot leaves where it comes down (SimWorld.attackWardOf), whichever
+   *  of the Meat Wagon's two slots threw it: slot 1 is the artillery shell, slot 2 the homing
+   *  missile it throws at buildings (`targs2 = structure`) — and `[Apts]`'s own `targs1` names
+   *  structure, debris, tree and wall, so the clouds fall on a base under siege too. */
+  ward?: AttackWard;
   /**
    * A MISSILE (SPLASH) shot (`weapTp` = `msplash` — the Chimaera, the Frost Wyrm, the Phoenix,
    * Metamorphosis, every dragon): unlike a shell it is aimed at a UNIT and homes on it, so it
@@ -929,6 +942,17 @@ export interface SummonRequest {
    *  Dispel, Purge and Abolish Magic, to the XP factor and to "Unable to target summoned units":
    *  `summonLeft` alone said it was not, so a beetle shrugged off the dispel that kills one. */
   summoned?: boolean;
+  /** …and the other way round: a unit on a CLOCK that is NOT a summon, so no dispel takes it
+   *  off the field — the Disease Cloud a Meat Wagon's shell or a dying Abomination leaves
+   *  (plantPlagueWard), which Liquipedia notes "Cannot be removed via Mass Dispel and other
+   *  such effects". Without it a timer alone made the cloud a summon (mapViewer's spawn). */
+  notSummon?: boolean;
+  /** It arrives LOCUST-like (SimUnit.locust): unselectable and beyond every weapon and spell, yet
+   *  still on the field broadcasting its aura. The Disease Cloud again — the engine makes the
+   *  Plague Ward it drops "unselectable, invulnerable" (a Wc3C.net report, 2004), which is why no
+   *  army in the game stops to hack at the clouds it walks through. `uplg` itself lists no `Aloc`
+   *  (its abilList is `Aap2` alone), so the rule is the engine's and lives on the request. */
+  locust?: boolean;
   sourceId: number; // the caster
   /** It arrives a working FACTORY (Pocket Factory — SimWorld.startFactory). */
   factory?: FactoryState;
@@ -17142,7 +17166,7 @@ export class SimWorld {
             if (e.pctOfMax && value <= 0) continue; // a unit with no mana pool gains nothing
             // An ordinary aura re-applies on a short TTL so it fades as its holder walks
             // away; one with its own `duration` (Disease Cloud) leaves something behind.
-            this.applyBuffInternal(t, { kind: e.kind, group: groups[ei], timeLeft: e.duration ?? AURA_REFRESH, sourceId: src.id, value, value2: e.value2, buffId, aura: e.duration === undefined });
+            this.applyBuffInternal(t, { kind: e.kind, group: groups[ei], timeLeft: e.duration ?? AURA_REFRESH, sourceId: src.id, value, value2: e.value2, buffId, aura: e.duration === undefined, undispellable: e.undispellable });
           }
         }
       }
@@ -17308,7 +17332,11 @@ export class SimWorld {
     // Into a scratch list rather than out of a generator (issue #389): the pass asks it of every
     // unit that has an ability, and a generator object apiece was most of what it cost.
     out.length = 0;
-    for (const ab of u.abilities) if (ab.level >= 1) out.push(ab);
+    // …and only one its owner may use: an aura's row carries `Requires` like any ability, and
+    // Disease Cloud's says so (`[Aap1] Requires=Rupc` — the Abomination spreads nothing until
+    // the Slaughterhouse has researched it). Read on the unit (unitMeets), so a neutral creep's
+    // copy (`Aap3`, the same Requires) and a mercenary's keep theirs.
+    for (const ab of u.abilities) if (ab.level >= 1 && (!this.tech || this.unitMeets(u, ab.id))) out.push(ab);
     if (!u.inventory.length || !this.itemReg || !this.abilities) return out;
     for (const held of u.inventory) {
       if (!held) continue;
@@ -17582,6 +17610,9 @@ export class SimWorld {
         case "undeadClass":
           if (!this.undeadClassified(target)) return rule.error;
           break;
+        case "notUndeadClass":
+          if (this.undeadClassified(target)) return rule.error;
+          break;
         case "notSummon":
           if (target.isSummon || target.isIllusion) return rule.error;
           break;
@@ -17616,7 +17647,7 @@ export class SimWorld {
   private undeadClassified(u: SimUnit): boolean {
     const own = u.classOverrides?.[14];
     if (own !== undefined) return own;
-    return !!this.unitReg?.get(u.typeId)?.classification.includes("undead");
+    return !!this.unitReg?.get(u.typeId)?.classification?.includes("undead"); // `?.`: a hand-built def need not carry it
   }
 
   /** Would casting `code` on this target HEAL it? For a polarity spell the friendly half
@@ -20025,6 +20056,16 @@ export class SimWorld {
    *  died — a Hydra comes apart into two Hydra Hatchlings — owned as it was. */
   private deathSpawns(u: SimUnit): void {
     if (!this.abilities || u.isIllusion) return;
+    // An ABOMINATION leaves its Disease Cloud behind when it falls: the plague aura's own row
+    // names the cloud — `[Aap1]` UnitID1 `uplg` (the Plague Ward) and DataC 10, the third of
+    // its `Apl` columns, which the ward's OWN copy (`[Aap2]`) sets to -1 and names no unit for,
+    // so a cloud does not seed another. Liquipedia's patch history confirms the clouds ("Disease
+    // Clouds spawned on Abomination deaths no longer have collision", 2.0.2). Gated like the
+    // aura on `Requires=Rupc` (gatedPassive).
+    const plague = this.gatedPassive(u, "Aapl");
+    const cloud = plague?.lvl.summon;
+    const cloudLife = plague ? this.dataOf(plague.lvl, 2, 0) : 0;
+    if (cloud && cloudLife > 0 && this.unitReg?.get(cloud)) this.plantPlagueWard({ unitId: cloud, life: cloudLife }, u.x, u.y, u.owner, u.team, u.id);
     for (const a of u.abilities) {
       if ((a.code !== "Assp" && a.code !== "Aspd") || a.level < 1) continue;
       const lvl = this.abilityDefOf(a)?.levelData[Math.min(a.level, 4) - 1];
@@ -26393,6 +26434,7 @@ export class SimWorld {
       // only `weapTp` is the one the engine sorts missiles by: the Cannon Tower's slot 1 is
       // `artillery` with 50/100/125 rings, its slot 2 is a plain homing `missile` at buildings.
       area: isArtillery(w) ? this.shellArea(w, t.x, t.y) : undefined,
+      ward: this.attackWardOf(u), // a Meat Wagon's Disease Cloud, read at the loosing
       // A MISSILE (SPLASH) slot keeps its target and homes like any arrow; what it adds is the
       // burst where it lands (SimProjectile.splash). Keyed on `weapTp` for the same reason the
       // line above is — twelve plain `missile` rows carry stray rings and do not splash.
@@ -26426,6 +26468,45 @@ export class SimWorld {
    *  so it bursts as loosed whatever becomes of the shooter. */
   private shellArea(w: SimWeapon, x: number, y: number): NonNullable<SimProjectile["area"]> {
     return { aimX: x, aimY: y, ...this.splashRings(w) };
+  }
+
+  /**
+   * DISEASE CLOUD on a Meat Wagon (`[Apts]`, `Requires=Rupc`): "Drops a Disease Cloud with each
+   * attack" (UndeadAbilityStrings; Liquipedia's Disease Cloud page, the same words). The cloud
+   * is a UNIT, and the row names it the way a ward-planting spell does — AbilityMetaData puts
+   * `Apts`'s `UnitID` in the same `hwdu` "Ward Unit Type" column as the Healing and Sentry
+   * Wards — `uplg`, the Plague Ward ("Disease Cloud", 100 hit points, `targType` ward), whose
+   * one ability is the plague aura itself (`Aap2`, code `Aapl`, Area 250). `Dur1` (10) is how
+   * long it stands. So a shell lands, a cloud stands on the spot for ten seconds, and anything
+   * living that walks through it catches the disease the aura gives — for the aura's own
+   * Duration (90 s in 1.30.4, 75 from 1.35), long after the cloud itself is gone.
+   *
+   * Null for every shooter without it, or whose owner has not researched it yet.
+   */
+  private attackWardOf(u: SimUnit): AttackWard | undefined {
+    if (!u.abilities.length) return undefined;
+    const g = this.gatedPassive(u, "Apts");
+    const unitId = g?.lvl.summon;
+    if (!g || !unitId || !this.unitReg?.get(unitId)) return undefined;
+    return { unitId, life: g.lvl.duration > 0 ? g.lvl.duration : 10 };
+  }
+
+  /**
+   * Stand a Disease Cloud — a Plague Ward — on a spot for `life` seconds.
+   *
+   * It is TIMED but not a SUMMON (`summoned` left off): nothing conjured it, and Liquipedia's
+   * Disease Cloud notes "Cannot be removed via Mass Dispel and other such effects" — a dispel
+   * takes a summon off the field (spells.ts `isSummon`), and this is not one. It belongs to the
+   * player whose wagon or Abomination left it, so the aura it carries is hostile to THEIR
+   * enemies (`[Aap2] targs1 = ground,enemy,organic,neutral`).
+   */
+  /** A landed shot's Disease Cloud, if it carries one (SimProjectile.ward). */
+  private dropShotWard(p: SimProjectile, x: number, y: number): void {
+    if (p.ward && p.sourceOwner !== undefined) this.plantPlagueWard(p.ward, x, y, p.sourceOwner, p.sourceTeam ?? p.sourceOwner, p.sourceId);
+  }
+
+  private plantPlagueWard(ward: AttackWard, x: number, y: number, owner: number, team: number, sourceId: number): void {
+    this.summonRequests.push({ unitId: ward.unitId, x, y, facing: 0, owner, team, summonLeft: ward.life, sourceId, summonArt: "", unsummonArt: "", atPoint: true, notSummon: true, locust: true });
   }
 
   /** A slot's rings as a shot carries them (SplashRings). */
@@ -26470,6 +26551,7 @@ export class SimWorld {
         ? { dist: w.spillDist, radius: w.spillRadius, loss: w.damageLoss, ox: lx, oy: ly }
         : undefined,
       area: this.shellArea(w, x, y),
+      ward: this.attackWardOf(u),
     };
     this.projectiles.set(id, proj);
     this.spawnedProjectiles.push({ id, art: proj.art, x: proj.x, y: proj.y, z: proj.z });
@@ -26706,6 +26788,7 @@ export class SimWorld {
         // already bursts at the missile's last position (snapshotApply removedProjectiles).
         const edge = dist > 0 ? Math.min(t.radius, dist) / dist : 0;
         this.projectileImpacts.push({ id: p.id, x: t.x - dx * edge, y: t.y - dy * edge, z: p.impactZ }); // record the hit point
+        this.dropShotWard(p, t.x - dx * edge, t.y - dy * edge); // a Meat Wagon's cloud, at the wall it struck
         if (p.visual) {
           // nothing rides it — the spell already happened (missileBack)
         } else if (p.spell) {
@@ -26769,6 +26852,7 @@ export class SimWorld {
     p.x = l.x;
     p.y = l.y;
     this.projectileImpacts.push({ id: p.id, x: l.x, y: l.y, z: p.impactZ });
+    this.dropShotWard(p, l.x, l.y); // the shot still comes down, and so does its cloud
     if (p.itemId) this.damageItem(p.itemId, p.damage);
     this.removeProjectile(p.id);
   }
@@ -26792,6 +26876,8 @@ export class SimWorld {
     p.y = a.aimY;
     this.projectileImpacts.push({ id: p.id, x: a.aimX, y: a.aimY, z: p.impactZ });
     this.applyAreaSplash(p);
+    // …and a Meat Wagon's shell leaves its Disease Cloud where it came down (attackWardOf).
+    this.dropShotWard(p, a.aimX, a.aimY);
     if (p.itemId) this.damageItem(p.itemId, p.damage); // the item it was thrown at (no splash share: it is the aim)
     this.removeProjectile(p.id);
   }

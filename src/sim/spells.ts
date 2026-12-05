@@ -4928,6 +4928,9 @@ export interface AuraEffect {
    *  0.01. A Fountain of Health restores 1% of a unit's max life per second, which is a
    *  very different thing for a Peasant than for a Mountain Giant. */
   pctOfMax?: boolean;
+  /** The buff it leaves survives a dispel (`survivesDispel`). Disease Cloud's: "Cannot be
+   *  removed via Mass Dispel and other such effects" (Liquipedia, Disease Cloud). */
+  undispellable?: boolean;
 }
 
 /** Passive auras, applied each tick by the world to the caster + nearby allies.
@@ -4960,7 +4963,9 @@ export const AURA_BUFFS: Record<string, (lvl: AbilityLevel) => AuraEffect[]> = {
   // the world picks the side off those flags rather than a rule in the code. dataB is
   // "Damage per Second" (1) and dataA "Aura Duration" (120), the latter being why the
   // plague follows a unit that walks out of the cloud instead of ending at its edge.
-  Aapl: (lvl) => [{ kind: "dot", value: d(lvl, 1, 1), duration: d(lvl, 0, 120) }],
+  // And the disease is not dispellable — Liquipedia's notes on every Disease Cloud row: "Cannot
+  // be removed via Mass Dispel and other such effects."
+  Aapl: (lvl) => [{ kind: "dot", value: d(lvl, 1, 1), duration: d(lvl, 0, 120), undispellable: true }],
   // --- the two REGENERATION auras, and what a Fountain actually is -------------------
   //
   // A Fountain of Health (`nfoh`) and a Fountain of Mana (`nmoo`) carry no special code:

@@ -841,6 +841,13 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   Aast: { target: "point" }, // Ancestral Spirit (Spirit Walker) — revive a Tauren corpse
   // Disenchant (Adcn) dispatches to the existing Adis handler (its code IS Adis).
   Aakb: { target: "passive" }, // War Drums (Kodo Beast) — damage aura (see AURA_BUFFS)
+  // Disease Cloud — the Abomination's plague aura (`Aap1`) and the Plague Ward's own (`Aap2`),
+  // both code `Aapl`, run by applyAuras off spells.ts's AURA_EFFECTS; and the Meat Wagon's
+  // `Apts`, the cloud each shell leaves where it lands (SimWorld.attackWardOf). All three are
+  // `Requires=Rupc` on the unit rows; the gate is the world's (unitMeets). Missing here, no unit
+  // carried any of them and the research bought nothing at all.
+  Aapl: { target: "passive" },
+  Apts: { target: "passive" },
   Awar: { target: "passive" }, // Pulverize (Tauren) — chance for a splash on attack (sim hook)
   Aliq: { target: "passive" }, // Liquid Fire (Batrider) — on-attack building burn (sim hook)
   Auco: { target: "unit" }, // Unstable Concoction (Batrider) — suicide AoE vs air units

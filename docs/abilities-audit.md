@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 335, **partial** 2, **passive** 14, **todo** 50.
+Totals: 799 rows — **alias** 398, **done** 336, **partial** 2, **passive** 14, **todo** 49.
 
 ## Art paths this install does not ship
 
@@ -87,7 +87,7 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-43 distinct base `code`s cover the 50 todo rows. Implementing one
+42 distinct base `code`s cover the 49 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in.
 
 | Base | Name | Rows | targs1 | Order | IDs |
@@ -100,7 +100,6 @@ clears every alias that derives from it, so this is the order the work pays off 
 | `Achl` | Chaos Cargo Load | 1 |  |  | `Achl` |
 | `AAns` | Charge Gold and Lumber | 1 |  |  | `AAns` |
 | `ANdp` | Dark Portal | 1 |  |  | `ANdp` |
-| `Apts` | Disease Cloud | 1 | ground,enemy,structure,debris,tree,wall,organic,neutral |  | `Apts` |
 | `Adch` | Disenchant | 1 | air,ground,ward,invu,vuln,enemy |  | `Adch` |
 | `Atdp` | Drop Pilot | 1 |  |  | `Atdp` |
 | `Aetl` | Ethereal | 1 |  |  | `Aetl` |
@@ -326,7 +325,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 | ~ | `Aap2` | `Aapl` | Disease Cloud | undead |  |  | ground,enemy,organic,neutral |  |  | Aura - Plague (Plague Ward) |
 | ~ | `Aap3` | `Aapl` | Disease Cloud | creeps |  |  | ground,enemy,organic,neutral | 1 |  | Aura - Plague (Creep) |
 | ~ | `Aap4` | `Aapl` | Disease Cloud | creeps |  |  | ground,enemy,organic,neutral | 1 |  | Aura - Plague (Creep gfx) |
-|   | `Apts` | `Apts` | Disease Cloud | undead |  |  | ground,enemy,structure,debris,tree,wall,organic,neutral |  |  | Plague Toss |
+| x | `Apts` | `Apts` | Disease Cloud | undead |  |  | ground,enemy,structure,debris,tree,wall,organic,neutral |  |  | Plague Toss |
 |   | `Adch` | `Adch` | Disenchant | orc |  |  | air,ground,ward,invu,vuln,enemy | 1 |  | Disenchant(old) |
 | ~ | `Adcn` | `Adis` | Disenchant | orc |  |  | air,ground,ward,invu,vuln,tree | 1 |  | Disenchant(new) |
 | x | `Adec` | `Adec` | Dismount | nightelf |  |  |  |  | decouple | Decouple |

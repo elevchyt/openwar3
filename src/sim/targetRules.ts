@@ -33,6 +33,8 @@ export type TargetRule =
   /** The target must be UNDEAD by CLASSIFICATION (UnitBalance.slk `type`, common.j's
    *  UNIT_TYPE_UNDEAD), not by race: a Meat Wagon is race `undead` but `type` = `Mechanical`. */
   | { kind: "undeadClass"; error: string }
+  /** …and the other way round: the target may NOT be Undead by classification. */
+  | { kind: "notUndeadClass"; error: string }
   /** The target may not be a summoned unit — an illusion counts, being a summon in every reading
    *  the sim makes of one. */
   | { kind: "notSummon"; error: string }
@@ -51,6 +53,7 @@ export type TargetRule =
 
 const manaPool = (error: string): TargetRule => ({ kind: "manaPool", error });
 const undeadClass = (error: string): TargetRule => ({ kind: "undeadClass", error });
+const notUndeadClass = (error: string): TargetRule => ({ kind: "notUndeadClass", error });
 const notSummon = (error: string): TargetRule => ({ kind: "notSummon", error });
 const summonOnly = (error: string): TargetRule => ({ kind: "summonOnly", error });
 const creepLevel = (column: number): TargetRule => ({ kind: "creepLevel", column, error: "Creeptoopowerful" });
@@ -84,6 +87,16 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // the game's own: `Targetundead` = "Must target an Undead unit."
   AUdp: [undeadClass("Targetundead")], // Death Knight — Death Pact
   AUdr: [undeadClass("Targetundead")], // Lich — Dark Ritual
+
+  // ── may not take an Undead ────────────────────────────────────────────────────────────────
+  // DISEASE CLOUD — "Undead are immune to Disease Cloud" (classic.battle.net, the Abomination's
+  // and the Meat Wagon's pages, in so many words). Its rows read `ground,enemy,organic,neutral`,
+  // which an enemy Ghoul satisfies in full, so the immunity is a rule the engine keeps and no flag
+  // states. By CLASSIFICATION, as the sacrifices are: what is immune is the Ghoul, the Fiend, the
+  // Banshee — the Meat Wagon is race undead but `Mechanical`, and `organic` already keeps it out.
+  // A hostile aura asks `targetError`, so this reaches both the Abomination's and the cloud's.
+  // The line is the game's own `Notundead` = "Unable to target an Undead unit."
+  Aapl: [notUndeadClass("Notundead")],
 
   // ── may not take a summon ─────────────────────────────────────────────────────────────────
   // THE TRANSFORMS — "Casting Hex on a summoned unit does nothing… summoned units are immune to

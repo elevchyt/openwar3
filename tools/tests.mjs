@@ -106,6 +106,7 @@ export const SUITES = {
     "sim-autocast-scan-test.cjs",
     "sim-upgrade-cache-test.cjs",
     "sim-upgrade-effects-test.cjs",
+    "sim-disease-cloud-test.cjs",
     "sim-vision-grid-test.cjs",
     "ai-casting-test.cjs",
     { file: "ai-script-test.cjs", data: true },

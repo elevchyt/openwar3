@@ -17889,11 +17889,14 @@ export class MapViewerScene {
         if (su && summonLeft > 0) {
           su.summonLeft = summonLeft;
           su.summonMax = summonLeft;
-          su.isSummon = true; // temporary summon — expires, leaves no corpse, ×0.5 XP
+          // temporary summon — expires, leaves no corpse, ×0.5 XP — unless the request says its
+          // clock is all it shares with one (SummonRequest.notSummon: a Disease Cloud)
+          su.isSummon = !s.notSummon;
         }
         // …and a PERMANENT one is a summon all the same (SummonRequest.summoned): a Carrion
         // Beetle has no clock, and Abolish Magic still kills it.
         if (su && s.summoned) su.isSummon = true;
+        if (su && s.locust) su.locust = true; // a Disease Cloud: on the field, beyond reach (SummonRequest.locust)
         if (su && s.sourceId) su.summonedBy = s.sourceId; // whose cap it counts under (summonCapMake)
         // …and a swarm's locust is enrolled in it — which may take it straight back off the
         // field, if the swarm ended on the step it was let out (SimWorld.joinSwarm).
