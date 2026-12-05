@@ -1649,6 +1649,18 @@ const DAMAGE_TYPE_NORMAL = 4;
 /** How deep damage events may nest before the engine stops raising them (see damageDepth). */
 const MAX_DAMAGE_EVENT_DEPTH = 8;
 
+/**
+ * The spell missiles that read their damage SOURCE when they HIT, not when they leave the hand:
+ * "Storm Bolt and Shadow Strike resolve their damage source on hit" — remove the dummy that
+ * threw one and the hit has no source; give it to another player and that player is credited,
+ * Shadow Strike's ticks included (Hive "Game & Editor — Facts Megathread", fact 30, probed on
+ * Reforged 3.0.x). The owner half needs nothing here: the caster is the live unit at impact
+ * and a dot's ticks credit `killerUnit(sourceId)` as they bite. The removal half is the
+ * missile-impact branch's stand-in (removedMissileCasters). Only the measured codes — every
+ * other spell missile still lands as the caster that threw it (issue #350).
+ */
+const SOURCE_ON_HIT: ReadonlySet<string> = new Set(["AHtb", "AEsh"]);
+
 export interface DamageBlow {
   target: EventUnitInfo;
   source: EventUnitInfo | null;
@@ -10784,6 +10796,7 @@ export class SimWorld {
     }
     this.releaseEntangled(u); // an Entangled Gold Mine leaving hands the mine back
     this.releaseEntangledMine(u); // …and a Tree of Life leaving takes the one it holds with it
+    if (this.missileCasters.has(u.id)) this.removedMissileCasters.add(u.id); // see SOURCE_ON_HIT
     this.units.delete(u.id);
     this.unitsVersion++; // see unitsInOrder
     this.teleportChannels.delete(u.id); // a caster that leaves mid-teleport takes its channel with it
@@ -16535,6 +16548,9 @@ export class SimWorld {
    * is let go with its last missile (`removeProjectile`).
    */
   private missileCasters = new Map<number, SimUnit>();
+  /** The `missileCasters` that were REMOVED (removeUnit — JASS RemoveUnit) rather than killed
+   *  while their missiles flew. Let go with the caster's last missile, like the entry itself. */
+  private removedMissileCasters = new Set<number>();
 
   /** Who a spell missile lands as — its caster, alive or (`missileCasters`) not. */
   private spellCasterOf(p: SimProjectile): SimUnit | undefined {
@@ -27072,8 +27088,13 @@ export class SimWorld {
           // Spell missile (Storm Bolt/Death Coil): run the ability effect on impact.
           // Resolve the exact ability by id (several abilities share a base code).
           // The caster may have died mid-flight; the missile still lands as his (missileCasters).
-          const caster = this.spellCasterOf(p);
+          let caster = this.spellCasterOf(p);
           const def = this.abilities?.get(p.spell.abilityId);
+          // …unless it was REMOVED in flight, for the abilities measured to read their source
+          // at the hit: then the hit has none (SOURCE_ON_HIT). A stand-in with no id keeps the
+          // allegiance the handler aims by, and credits nobody with the damage, the stun, the
+          // poison or the kill.
+          if (caster && SOURCE_ON_HIT.has(p.spell.code) && this.removedMissileCasters.has(p.sourceId)) caster = { ...caster, id: 0 };
           if (caster) this.applySpellEffect(p.spell.code, p.spell.rank, caster, { targetId: t.id, x: t.x, y: t.y }, def);
         } else {
           // Orb of Corruption strips armour BEFORE the blow it rode in on (Liquipedia,
@@ -27444,7 +27465,10 @@ export class SimWorld {
     if (p.spell && this.missileCasters.has(p.sourceId)) {
       let flying = false;
       for (const q of this.projectiles.values()) if (q.spell && q.sourceId === p.sourceId) { flying = true; break; }
-      if (!flying) this.missileCasters.delete(p.sourceId);
+      if (!flying) {
+        this.missileCasters.delete(p.sourceId);
+        this.removedMissileCasters.delete(p.sourceId);
+      }
     }
   }
 

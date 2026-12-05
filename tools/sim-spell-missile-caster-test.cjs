@@ -7,6 +7,10 @@
 // Bolt's kill paid its owner nothing, and a dead Tauren's Shockwave hit nobody at all.
 // `SimWorld.missileCasters` keeps the caster for as long as one of his missiles flies.
 //
+// The exception is a caster REMOVED in flight (a dummy a trigger cleans up), for the two
+// spells measured to read their source at the hit — Storm Bolt and Shadow Strike: that hit has
+// no source at all (issue #415, `SOURCE_ON_HIT`).
+//
 // Rows (Units\AbilityData.slk): AUdc DataA1 200 (half of it dealt to the living, issue #351),
 // Missilespeed 750; AOsh DataA1 75, DataB1 900, DataC1 800, Area1 125, Missilespeed 1050.
 //
@@ -28,7 +32,19 @@ const SHOCK = {
   targetFlags: ["ground", "structure"],
   levelData: [{ cost: 100, cooldown: 8, castRange: 700, area: 125, duration: 0, heroDuration: 0, castTime: 0, data: [75, 900, 800], buffs: [], summon: "" }],
 };
-const ROWS = { AUdc: COIL, AOsh: SHOCK };
+// AHtb DataA1 100, Dur1 5 / HeroDur1 3, Missilespeed 1000; AEsh DataA1 10 every Cast1 3 s for
+// Dur1 15.1, DataB1 0.5, DataE1 75, Missilespeed 1200 — the two rows fact 30 names (#415).
+const BOLT = {
+  ...ART, id: "AHtb", code: "AHtb", target: "unit", missileArt: "Abilities\\Spells\\Human\\StormBolt\\StormBoltMissile.mdl", missileSpeed: 1000,
+  targetFlags: ["air", "ground", "enemy", "neutral", "organic"],
+  levelData: [{ cost: 75, cooldown: 9, castRange: 600, area: 0, duration: 5, heroDuration: 3, castTime: 0, data: [100], buffs: [], summon: "" }],
+};
+const STRIKE = {
+  ...ART, id: "AEsh", code: "AEsh", target: "unit", missileArt: "Abilities\\Spells\\NightElf\\shadowstrike\\ShadowStrikeMissile.mdl", missileSpeed: 1200,
+  targetFlags: ["air", "ground", "enemy", "neutral", "organic"],
+  levelData: [{ cost: 50, cooldown: 8, castRange: 300, area: 0, duration: 15.1, heroDuration: 5.1, castTime: 3, data: [10, 0.5, 0, 0, 75], buffs: [], summon: "" }],
+};
+const ROWS = { AUdc: COIL, AOsh: SHOCK, AHtb: BOLT, AEsh: STRIKE };
 
 let failed = 0;
 function check(what, got, want) {
@@ -107,6 +123,59 @@ const step = (w, seconds, dt = 0.05) => { for (let i = 0; i < Math.round(seconds
   w.killUnit(tc.id);
   step(w, 1.2);
   check("a dead Tauren's Shockwave still hits what it reaches", [a.hp, b.hp], [425, 425]);
+}
+
+// --- Storm Bolt and Shadow Strike read their SOURCE at the hit (fact 30, #415) ---------------
+// "Remove the dummy first → source is nil; change the dummy's owner → the new owner gets the
+// credit. The same holds for Shadow Strike's ticks" (Hive "Game & Editor — Facts Megathread").
+function boltAt(row, removeIt, newOwner, hp = 500) {
+  const w = world();
+  const dummy = add(w, { x: 0, y: 0, name: "Dummy" });
+  const victim = add(w, { x: 600, y: 0, team: 1, owner: 1, hp, name: "Footman" });
+  const sources = [];
+  w.damageHook = (phase, blow) => { if (phase === "damaging" && blow.amount > 0) sources.push(blow.source ? blow.source.owner : null); };
+  let killer = -1;
+  w.deathObserver = (u, k) => { if (u === victim) killer = k ? k.owner : null; };
+  w.spawnSpellProjectile(dummy, victim.id, row, 1);
+  step(w, 0.1);
+  if (removeIt) w.removeUnit(dummy.id);
+  if (newOwner !== undefined) dummy.owner = newOwner;
+  step(w, 1);
+  return { w, victim, sources, killer: () => killer, dummy };
+}
+{
+  const gone = boltAt(BOLT, true);
+  check("Storm Bolt from a dummy removed in flight still lands its 100", gone.victim.hp, 400);
+  check("…with no source", gone.sources, [null]);
+  check("…and its stun is nobody's", gone.victim.buffs.filter((b) => b.kind === "stun").map((b) => b.sourceId), [0]);
+  const lethal = boltAt(BOLT, true, undefined, 50);
+  check("…and its kill is nobody's", [lethal.victim.hp <= 0, lethal.killer()], [true, null]);
+  check("…and the removal is forgotten with its last missile", [lethal.w.missileCasters.size, lethal.w.removedMissileCasters.size], [0, 0]);
+  const sold = boltAt(BOLT, false, 2, 50);
+  check("a dummy given to another player in flight: the bolt's kill is the NEW owner's", [sold.sources, sold.killer()], [[2], 2]);
+}
+{
+  const gone = boltAt(STRIKE, true);
+  check("Shadow Strike from a removed dummy: its 75 lands with no source (and the poison has begun)", [gone.victim.hp > 420 && gone.victim.hp <= 425, gone.sources], [true, [null]]);
+  check("…and so does its poison", gone.victim.buffs.filter((b) => b.kind === "dot").map((b) => b.sourceId), [0]);
+  // A strike that LANDED, and then its thrower changed hands: the ticks that finish the victim
+  // credit whoever owns the thrower as they bite.
+  const w = world();
+  const warden = add(w, { x: 0, y: 0, name: "Dummy" });
+  const victim = add(w, { x: 300, y: 0, team: 1, owner: 1, hp: 100, name: "Footman" });
+  let killer = -1;
+  w.deathObserver = (u, k) => { if (u === victim) killer = k ? k.owner : null; };
+  w.spawnSpellProjectile(warden, victim.id, STRIKE, 1);
+  step(w, 0.5);
+  check("the strike has landed (75, and the poison has begun)", victim.hp > 23 && victim.hp <= 25, true);
+  warden.owner = 2;
+  step(w, 12);
+  check("…and the tick that kills is credited to the thrower's NEW owner", [victim.hp <= 0, killer], [true, 2]);
+}
+{
+  // Only the two measured rows: a Death Coil keeps issue #350's rule and lands as its thrower.
+  const gone = boltAt(COIL, true, undefined, 50);
+  check("a Death Coil from a removed caster is still credited to him", gone.killer(), 0);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
