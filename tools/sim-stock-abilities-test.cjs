@@ -175,6 +175,17 @@ console.log("\nMana Flare (Amfl): an enemy cast inside 750 costs its caster mana
   check(`Slow (${slowCost} mana) cost the Sorceress min(${slowCost}×3, 90)`, Math.round(before - sorc.hp), Math.min(slowCost * 3, 90));
   w.issueCast(dragon.id, "Amfl", 0, dragon.x, dragon.y);
   check("pressing it again puts the flare out", dragon.order === "cast" && dragon.pendingCast?.code === "Amfl", false);
+  // …where MiscGame's `CanDeactivateManaFlare` allows it: 1 in melee since 2.0.2 (the patch
+  // chain), 0 in 1.30.4's file and in every custom set (issue #444).
+  const E = require(join(REPO, ".sim-build", "src", "data", "edition.js"));
+  E.setMapDataSet("custom");
+  run(w, 21); // `[Amfl] Cool1` = 20
+  dragon.mana = Math.max(dragon.mana, 100);
+  check("the flare lights again", w.issueCast(dragon.id, "Amfl", 0, dragon.x, dragon.y), true);
+  run(w, 1.5);
+  check("on a custom map the second press is refused (CanDeactivateManaFlare 0)", w.issueCast(dragon.id, "Amfl", 0, dragon.x, dragon.y), false);
+  check("…and the flare burns on", dragon.order === "cast" && dragon.pendingCast?.code === "Amfl", true);
+  E.setMapDataSet("melee");
 }
 
 console.log("\nWar Club (Agra): a tree comes out, slot 1 (siege) in hand for DataE strikes");

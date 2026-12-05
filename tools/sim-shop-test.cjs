@@ -208,6 +208,27 @@ console.log("\n…and the adoption pass never hands a shop one either");
   check("the hero who walks up behind it is", world.shopBuyer(s.id, 0)?.id, real.id);
 }
 
+console.log("\na shop looks round its counter on its own clock: NeutralBuildingPollPeriod (issue #444)");
+{
+  // 0.5 s in The Frozen Throne's melee (the 1.32.10 row the patch chain writes), so a hero who
+  // walks up just after a look is adopted at the next one and not on the step he arrives.
+  const E = require(join(REPO, ".sim-build", "src", "data", "edition.js"));
+  const G = require(join(REPO, ".sim-build", "src", "data", "gameplayConstants.js"));
+  for (const [set, period] of [["melee", 0.5], ["custom", 2]]) {
+    E.setMapDataSet(set);
+    world = newWorld();
+    const s = shop();
+    world.pollShops(0.1); // the first look is on the first step (SimWorld.tick's own call)
+    const h = hero({ x: 2200, y: 2000, prevX: 2200, prevY: 2000 });
+    world.pollShops(period - 0.2);
+    check(`${set}: the poll period is ${period} s`, G.engineNum("NeutralBuildingPollPeriod"), period);
+    check(`${set}: not adopted before the next look`, world.shopBuyer(s.id, 0), null);
+    world.pollShops(0.2);
+    check(`${set}: …adopted at it`, world.shopBuyer(s.id, 0)?.id, h.id);
+  }
+  E.setMapDataSet("melee");
+}
+
 console.log("\na hero outranks a carrier the shop adopted by itself (Angel Arena Allstars' Item Stock barrel)");
 {
   world = newWorld();

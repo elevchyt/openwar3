@@ -34,6 +34,7 @@ import {
   MELEE,
   gameHoursPerSec,
   gameNum,
+  engineNum,
   dataNum,
   armorDamageReduction,
   creepXpFactor,
@@ -5763,6 +5764,17 @@ export class SimWorld {
    *  instead; it derives only the local nomination map, and the HOST's own adoption is
    *  still what decides the actual delivery. */
   adoptShopBuyers(): void {
+    this.tickShopBuyers();
+  }
+
+  /** The adoption pass on the shops' own clock, `NeutralBuildingPollPeriod` (2 s; 0.5 in
+   *  melee since 1.32.10): a hero who walks up to a counter is its patron — arrow and all — at
+   *  the shop's next look round, not on the step he arrives. */
+  private pollShops(dt: number): void {
+    if ((this.shopPollClock -= dt) > 0) return;
+    const period = engineNum("NeutralBuildingPollPeriod");
+    this.shopPollClock += period;
+    if (this.shopPollClock <= 0) this.shopPollClock = period; // a long step pays one pass, not a backlog
     this.tickShopBuyers();
   }
 
@@ -17277,6 +17289,9 @@ export class SimWorld {
    *  of the same pass only raises it. Cleared at the top of each pass, so it never holds state
    *  between steps (transient in game/save/classes.ts). */
   private readonly auraPassHeld = new Set<SimBuff>();
+  /** Game seconds until the shops next look for patrons (`NeutralBuildingPollPeriod`); 0 runs
+   *  the first pass on the first step. */
+  private shopPollClock = 0;
   private readonly auraCells = new Map<number, SimUnit[]>();
   private readonly auraLoose: SimUnit[] = [];
   private readonly auraScratch: SimUnit[] = [];
@@ -18298,8 +18313,11 @@ export class SimWorld {
     // row's own 1.5 s Fade Duration. The handler's Hold Position is still its own business.
     if (code === "Ashm") return this.castImmediate(u, ab, def, lvl);
     // Mana Flare's other half: `Unorder=manaflareoff` is the same button turned over while the
-    // flare burns, and pressing it puts the flare out rather than lighting another.
+    // flare burns, and pressing it puts the flare out rather than lighting another — where
+    // `CanDeactivateManaFlare` allows it (MiscGame.txt: 0 in 1.30.4 and in every custom set,
+    // 1 in melee since 2.0.2). Refused, the flare burns on until a new order ends the channel.
     if (code === "Amfl" && this.channelling(u, "Amfl")) {
+      if (!gameNum("CanDeactivateManaFlare")) return false;
       this.stop(u.id);
       return true;
     }
@@ -24301,7 +24319,7 @@ export class SimWorld {
     this.tickGraveyards(dt); // the Graveyard's hidden Create Corpse — Ghoul bodies for the Necromancers
     this.tickPointDamage(dt); // UnitDamagePoint — a script's delayed blast
     this.tickShops(dt);
-    this.tickShopBuyers(); // adopt a purchaser for whoever has just walked one up to a shop
+    this.pollShops(dt); // adopt a purchaser for whoever has walked one up to a shop
     // refresh aura buffs on in-range allies (before recompute), on its own clock (AURA_TICK)
     if ((this.auraClock -= dt) <= 0) {
       this.auraClock += AURA_TICK;

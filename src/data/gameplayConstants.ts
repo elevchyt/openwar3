@@ -20,7 +20,8 @@ import { ArmorType, AttackType } from "./enums";
 // Not every key in the two files is here — MiscGame.txt was audited key-by-key
 // (issue #56) and the remainder are deliberately deferred until the systems they
 // govern exist, so a stray constant never reads as "implemented" when it isn't:
-//   • ability-system toggles — the ~20 `CanDeactivate*`, the `Illusions*` block,
+//   • ability-system toggles — the ~20 `CanDeactivate*` (but Mana Flare's, which a patch moved),
+//     the `Illusions*` block,
 //     `MagicImmunesResist*`, the `Drain*`/`*Cluster`/`Morph*` behaviour flags;
 //   • misc combat flags — `DefendDeflection`.
 // Everything the sim, renderer, or HUD reads should live here rather than as a
@@ -190,6 +191,18 @@ export const MISC_GAME = {
    * this flag; with it off the autocast goes back to hunting summons too.
    */
   AbolishMagicDispelSmart: 1,
+
+  // --- switching an ability off --------------------------------------------------
+  /**
+   * May a Faerie Dragon put out her own Mana Flare (`Amfl`, `Unorder=manaflareoff`)? **0** in
+   * this file and in every copy of it 1.30.4 ships; 2.0.2 turned it on for melee (the patch
+   * chain's `CanDeactivateManaFlare` row, src/patches/data/2.0.2.json), and the frozen custom
+   * and Reign of Chaos sets keep the 0. The only one of the file's ~20 `CanDeactivate*`
+   * switches modelled, because it is the only one a later patch moved. With it off the
+   * button's second half does nothing and the flare burns until a new order ends the
+   * channel, as every channel ends. Read at that press (`SimWorld.issueCast`).
+   */
+  CanDeactivateManaFlare: 0,
 
   // --- who may broadcast an aura ----------------------------------------------
   // Six switches on an aura's SOURCE, all 0 in the stock file: a body in one of these states
@@ -471,8 +484,16 @@ function resolveMiscGame<K extends keyof typeof MISC_GAME>(key: K): (typeof MISC
   if (own !== undefined) return own;
   if (mapDataSet() === "custom" && key in MISC_GAME_CUSTOM) return MISC_GAME_CUSTOM[key as keyof typeof MISC_GAME_CUSTOM];
   if (dataVersion() === 0 && key in MISC_GAME_V0) return MISC_GAME_V0[key as keyof typeof MISC_GAME_V0];
-  const patched = mapDataSet() === "melee" ? patchValue(key, MISC_GAME[key]) : undefined;
+  const patched = patchesReach() ? patchValue(key, MISC_GAME[key]) : undefined;
   return patched !== undefined ? patched : MISC_GAME[key];
+}
+
+/** Does the patch chain reach this match's `[Misc]` rows? Only on The Frozen Throne's MELEE
+ *  tables (src/patches/index.ts) — a Reign of Chaos melee row `MISC_GAME_V0` does not restate
+ *  is its file's own, which is the live file's 1.30.4 value and never a later patch's. */
+function patchesReach(): boolean {
+  // The TABLES' version (a map may state its own data version, issue #428), not the client's.
+  return mapDataSet() === "melee" && dataVersion() !== 0;
 }
 
 // --- The game's later patches (src/patches/, docs/patches.md) --------------------------------
@@ -610,6 +631,18 @@ export function gameNum(key: NumKey<typeof MISC_GAME>): number {
 export function gameList(key: ListKey<typeof MISC_GAME>): readonly number[] {
   return miscGame(key) as readonly number[];
 }
+/**
+ * A number row of `MISC_ENGINE` for this match: the map's own war3mapMisc.txt, then the patch
+ * chain where it reaches (a later release wrote the row into MiscGame.txt — 1.32.10's
+ * `NeutralBuildingPollPeriod`), then the engine's own value.
+ */
+export function engineNum(key: NumKey<typeof MISC_ENGINE>): number {
+  const base: number = MISC_ENGINE[key];
+  const own = mapValue(key, base);
+  if (typeof own === "number") return own;
+  const patched = patchesReach() ? patchValue(key, base) : undefined;
+  return typeof patched === "number" ? patched : base;
+}
 /** A number row of MiscData.txt for this match. */
 export function dataNum(key: NumKey<typeof MISC_DATA>): number {
   return miscData(key) as number;
@@ -666,6 +699,16 @@ export const MISC_ENGINE = {
    * `PLAYER_STATE_LUMBER_UPKEEP_RATE` reads it.
    */
   UpkeepLumberTax: [0, 0],
+  /**
+   * `NeutralBuildingPollPeriod` (`nbpp`, section "Misc", unreal 0.25..100 — Reforged's
+   * Units\MiscMetaData.slk) — how often, in seconds, a shop looks round its counter for a
+   * patron to adopt: the hero the overhead arrow lands on and a purchase is handed to
+   * (`SimWorld.tickShopBuyers`). **2.0**: the row first appears in 1.32.10's tables, at 0.5,
+   * and the data sets Blizzard froze where each game shipped (Custom_V0, Custom_V1, Melee_V0 —
+   * docs/editions.md) state 2.0 for it, so that is the engine's value before the row existed.
+   * The 0.5 arrives through the patch chain (src/patches/data/1.32.10.json), for TFT melee.
+   */
+  NeutralBuildingPollPeriod: 2,
 } as const;
 
 /** One upkeep band as a player meets it: the food it covers and the share of mined gold kept. */

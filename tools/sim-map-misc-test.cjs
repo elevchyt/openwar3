@@ -138,6 +138,26 @@ console.log("\nthe MinUnitSpeed floor");
   check("the stock ceiling is back: 400", unit({ baseSpeed: 500, speed: 500 }).speed, 400);
 }
 
+console.log("\nrows a later patch wrote reach The Frozen Throne's melee tables and nothing else (issue #444)");
+{
+  const E = B("data", "edition.js");
+  check("a shop looks for patrons every 0.5 s in melee (1.32.10's NeutralBuildingPollPeriod)", G.engineNum("NeutralBuildingPollPeriod"), 0.5);
+  check("…and a Faerie Dragon may put her flare out (2.0.2's CanDeactivateManaFlare)", G.gameNum("CanDeactivateManaFlare"), 1);
+  E.setMapDataSet("custom");
+  check("a custom map keeps the engine's 2 s", G.engineNum("NeutralBuildingPollPeriod"), 2);
+  check("…and its file's 0", G.gameNum("CanDeactivateManaFlare"), 0);
+  E.setMapDataSet("melee");
+  E.setEdition("roc");
+  check("Reign of Chaos melee keeps 2 s too", G.engineNum("NeutralBuildingPollPeriod"), 2);
+  check("…its own file's 0", G.gameNum("CanDeactivateManaFlare"), 0);
+  check("…and its own revival factor, 0.65, not 1.35.0's 0.6", G.gameNum("ReviveTimeFactor"), 0.65);
+  E.setEdition("tft");
+  check("The Frozen Throne's melee revival factor is 1.35.0's", G.gameNum("ReviveTimeFactor"), 0.6);
+  overlay({ NeutralBuildingPollPeriod: "1.5" });
+  check("a map's own row is read before the chain", G.engineNum("NeutralBuildingPollPeriod"), 1.5);
+  overlay(null);
+}
+
 console.log("\nMISC_UNREAD matches the source");
 {
   const src = readFileSync(join(REPO, "src", "data", "gameplayConstants.ts"), "utf8");

@@ -58,7 +58,7 @@ page per patch at `liquipedia.net/warcraft/Patch_<ver>`, with per-race subpages
 | 1.32.2 (14722) | 2020-02-24 | — | Bladestorm/Ensnare fix | `…-patch-notes-version-1322/21944` |
 | 1.32.3 (14857) | 2020-03-18 | map drops | Market Square / Timbermaw Hold drop tables | `…-version-1323-patch-notes/22869` |
 | 1.32.4 (15098) | 2020-04-28 | — | art pass | `…-version-1324-patch-notes/23855` |
-| 1.32.5 (15129) | 2020-04-29 | — | hotfix | `hotfixes-april-29-2020/23979` |
+| 1.32.5 (15129) | 2020-04-29 | 1 row | hotfix; `ShowHideUnitsInTransport` first in its tables | `hotfixes-april-29-2020/23979` |
 | 1.32.6 (15355) | 2020-06-02 | **big** | charged items, mercenary camps per tileset, Transport Ship | `…-patch-notes-1326/24578` |
 | 1.32.7 (15572) | 2020-07-07 | fix | Frost Wyrm illusions don't slow | `…-patch-notes-1327/25039` |
 | 1.32.8 (15762) | 2020-08-11 | 1 row | Carrion Beetles | `…-version-1328/25373` |
@@ -424,11 +424,12 @@ data corrected the transcription in ways no amount of reading the notes could ha
 
 ## The chain as it stands
 
-Twenty files, one per release that changed a table: `1.31.0`, `1.32.0` (the undocumented
-Necromancer revert and the Ritual Dagger's move to regeneration), `1.32.6`, `1.32.7`, `1.32.8`,
+Twenty-one files, one per release that changed a table: `1.31.0`, `1.32.0` (the undocumented
+Necromancer revert and the Ritual Dagger's move to regeneration), `1.32.5` (one new `MiscGame.txt`
+row, `ShowHideUnitsInTransport`), `1.32.6`, `1.32.7`, `1.32.8`,
 `1.32.9`, `1.32.10`, `1.35.0`, `1.35.0.20063`, `1.36.0`, `1.36.0.20214`, `1.36.1`, `1.36.2`,
 `1.36.2.21214`, `1.36.2.21228`, `2.0.2`, `2.0.2.22796`, `2.0.3`, `2.0.3.23101`, `2.0.4`. 1.31.1,
-1.32.1–1.32.5, 1.33.0, 1.34.0, 2.0.0, 2.0.1 and the 2.0.4 hotfix builds change no melee table
+1.32.1–1.32.4, 1.33.0, 1.34.0, 2.0.0, 2.0.1 and the 2.0.4 hotfix builds change no melee table
 and have no file.
 
 **Where the notes and the game disagree, the game wins** (AGENTS.md's rule), and each such
@@ -444,7 +445,13 @@ note saying so. That only matters for a ROLLBACK; at the latest level the chain 
   and meta tables, editor-only columns, `*Skin.txt` moves, tooltip rewording.
 - **3.0.0's own content** — the Forsaken Paladin (Tavern, `[HERO] DependencyOr`), the Definitive
   Edition talents and equipment (`ATal`, `AHsw`, `AHap`, `AHmc`, `AUwc`, the `AIs2` items), and the
-  engine settings 3.0.0 added to `MiscGame.txt` (`AICallForHelp`, `BaseMeleeCritDamage`, …).
+  engine settings 3.0.0 and 3.0.1 added to `MiscGame.txt` (issue #444): `AICallForHelp` 900,
+  `BaseMeleeCritDamage`/`BaseSpellCritDamage` 150, and 3.0.1's `IllusionsGetHealingBonus`,
+  `IllusionsGetMagicResist` and `CanInterruptByZeroDurationBuffs`, all 1. None is a melee
+  balance line: `AICallForHelp` is 900 in the three frozen data sets too, the two crit rows
+  are 200 in the frozen sets and nothing here has a base critical hit (Critical Strike carries
+  its own multiplier, `DataB`), and the three 3.0.1 switches are in no frozen set, so nothing
+  says what they changed.
 - **Unused ability levels** — a fourth level on a three-level hero ability (`AHtc DataE4`,
   `ANso DataA4`, …): data nothing can reach.
 - **The upgrade display icons** are IN the chain now (1.32.0, fifteen `APai` badges, levelled by

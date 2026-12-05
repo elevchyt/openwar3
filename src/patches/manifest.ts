@@ -4,6 +4,7 @@
 
 import p1_31_0 from "./data/1.31.0.json";
 import p1_32_0 from "./data/1.32.0.json";
+import p1_32_5 from "./data/1.32.5.json";
 import p1_32_6 from "./data/1.32.6.json";
 import p1_32_7 from "./data/1.32.7.json";
 import p1_32_8 from "./data/1.32.8.json";
@@ -26,6 +27,7 @@ import p2_0_4 from "./data/2.0.4.json";
 export const PATCH_FILES = [
   p1_31_0,
   p1_32_0,
+  p1_32_5,
   p1_32_6,
   p1_32_7,
   p1_32_8,

@@ -1,0 +1,21 @@
+{
+  "patch": "1.32.5",
+  "build": 15129,
+  "released": "2020-04-29",
+  "notes": [
+    "https://us.forums.blizzard.com/en/warcraft3/t/hotfixes-april-29-2020/23979"
+  ],
+  "changes": [
+    {
+      "note": "New gameplay constant ShowHideUnitsInTransport 1 — absent from the 1.32.1 checkpoint, present in 1.32.5's (which cannot tell 1.32.2–1.32.5 apart), and 1 in every later table and in all three data sets Blizzard froze. Read by nothing here: a passenger is already off the field while it rides (docs/transports.md)",
+      "source": "undocumented",
+      "files": {
+        "Units\\MiscGame.txt": {
+          "Misc": {
+            "ShowHideUnitsInTransport": 1
+          }
+        }
+      }
+    }
+  ]
+}
