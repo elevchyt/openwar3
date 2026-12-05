@@ -4,6 +4,8 @@
 // The rules (Hive "Game & Editor — Facts Megathread", measured on Reforged 3.0.x):
 //   • fact 33: auras update every 2 s, so a unit that walks out keeps the effect for 2–4 s, and
 //     one that walks in waits for the next update (issue #407);
+//   • fact 33 again: two auras of the same type give only the strongest one CURRENTLY in range —
+//     a weaker aura that keeps the buff alive does not keep the stronger value on it (issue #404).
 //
 // Devotion Aura (`AHad`): DataA "Armor Bonus" 1.5/3/4.5, Area1 900, targs1
 // air,ground,friend,self,vuln,invu (Units\AbilityData.slk).
@@ -100,6 +102,25 @@ console.log("\nthe aura clock is two seconds (fact 33, issue #407)");
   check("…and walking in, none for the rest of the two seconds", devotion(footman), null);
   run(w, 0.6);
   check("…until the next pass", devotion(footman), 1.5);
+}
+
+console.log("\ntwo auras of one type: the strongest CURRENTLY in range (fact 33, issue #404)");
+{
+  const w = world();
+  const strong = paladin(w, 3, -300); // Devotion rank 3: +4.5
+  paladin(w, 1, 300); // rank 1: +1.5
+  const footman = add(w, { x: 0 });
+  run(w, STEP);
+  check("between a rank-3 and a rank-1 Devotion Aura, the footman has the stronger", devotion(footman), 4.5);
+  check("…one buff, not two", footman.buffs.filter((b) => b.group === "AHad:armor").length, 1);
+  strong.x = -6000; // the rank-3 Paladin leaves; the rank-1 one stays beside him
+  run(w, 1.5);
+  check("…the stronger value holds until the next pass", devotion(footman), 4.5);
+  run(w, 0.6);
+  check("…and at it, the weaker aura still in range is what he has", devotion(footman), 1.5);
+  strong.x = -300; // …and back
+  run(w, 2);
+  check("…until the stronger one comes back", devotion(footman), 4.5);
 }
 
 console.log(`\n${failed ? `${failed} FAILED` : "aura clock: all checks passed"}`);

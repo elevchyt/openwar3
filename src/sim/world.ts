@@ -17076,6 +17076,7 @@ export class SimWorld {
   private applyAuras(): void {
     if (!this.abilities) return;
     this.auraKinds.clear(); // a body's kind can change between passes (a morph, a death), never inside one
+    this.auraPassHeld.clear(); // nothing has been handed out by THIS pass yet (applyBuffInternal)
     let celled = false; // the cells are filled on the first aura that wants them, if any does
     for (const src of this.units.values()) {
       if (src.hp <= 0) continue;
@@ -17173,11 +17174,12 @@ export class SimWorld {
             if (e.pctOfMax && value <= 0) continue; // a unit with no mana pool gains nothing
             // An ordinary aura re-applies on a short TTL so it fades as its holder walks
             // away; one with its own `duration` (Disease Cloud) leaves something behind.
-            this.applyBuffInternal(t, { kind: e.kind, group: groups[ei], timeLeft: e.duration ?? AURA_REFRESH, sourceId: src.id, value, value2: e.value2, buffId, aura: e.duration === undefined, undispellable: e.undispellable });
+            this.applyBuffInternal(t, { kind: e.kind, group: groups[ei], timeLeft: e.duration ?? AURA_REFRESH, sourceId: src.id, value, value2: e.value2, buffId, aura: e.duration === undefined, undispellable: e.undispellable }, true);
           }
         }
       }
     }
+    this.auraPassHeld.clear(); // …and nothing is kept past it
   }
 
   /**
@@ -17199,6 +17201,11 @@ export class SimWorld {
    */
   /** Game seconds until the aura pass runs again (AURA_TICK); 0 runs it on the first step. */
   private auraClock = 0;
+  /** The aura buffs the pass under way has already handed a value (issue #404): the first
+   *  source of a pass to reach one REPLACES what the last pass left there, every later source
+   *  of the same pass only raises it. Cleared at the top of each pass, so it never holds state
+   *  between steps (transient in game/save/classes.ts). */
+  private readonly auraPassHeld = new Set<SimBuff>();
   private readonly auraCells = new Map<number, SimUnit[]>();
   private readonly auraLoose: SimUnit[] = [];
   private readonly auraScratch: SimUnit[] = [];
@@ -17379,8 +17386,15 @@ export class SimWorld {
   }
 
   /** Add/refresh a buff. Grouped buffs (auras, Inner Fire) don't stack — the
-   *  strongest wins and its timer refreshes. Ungrouped buffs are independent. */
-  private applyBuffInternal(u: SimUnit, init: SimBuffInit): void {
+   *  strongest wins and its timer refreshes. Ungrouped buffs are independent.
+   *
+   *  `auraPass` is the aura pass's own call (applyAuras), and an AURA's value is decided
+   *  differently from a cast's: two auras of one type give only the strongest one CURRENTLY in
+   *  range (Hive "Game & Editor — Facts Megathread" fact 33, measured on Reforged 3.0.x). So a
+   *  pass does not raise the buff over what it held before — it is recomputed from the sources
+   *  that reach it this pass (auraPassHeld), and a stronger aura that has walked away stops
+   *  counting at the next pass even while a weaker one keeps the buff alive (issue #404). */
+  private applyBuffInternal(u: SimUnit, init: SimBuffInit, auraPass = false): void {
     const group = init.group ?? "";
     if (group) {
       // De-dupe per (group, kind): abilities like Avatar/Inner Fire apply an armour
@@ -17394,8 +17408,14 @@ export class SimWorld {
         if (b.group === group && b.kind === init.kind && (group !== DRAIN_GROUP || b.sourceId === init.sourceId)) { existing = b; break; }
       }
       if (existing) {
-        existing.value = Math.max(existing.value, init.value ?? 0);
-        existing.value2 = Math.max(existing.value2, init.value2 ?? 0);
+        if (auraPass && !this.auraPassHeld.has(existing)) {
+          this.auraPassHeld.add(existing);
+          existing.value = init.value ?? 0;
+          existing.value2 = init.value2 ?? 0;
+        } else {
+          existing.value = Math.max(existing.value, init.value ?? 0);
+          existing.value2 = Math.max(existing.value2, init.value2 ?? 0);
+        }
         existing.timeLeft = Math.max(existing.timeLeft, init.timeLeft);
         // A refresh re-fills the bar: whatever the clock now holds IS the full duration of the
         // buff the unit is under, so a Hex re-cast at 2 seconds left reads full rather than
@@ -17419,7 +17439,9 @@ export class SimWorld {
       }
     }
     const art = init.art ?? "";
-    u.buffs.push({ kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined });
+    const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
+    u.buffs.push(made);
+    if (auraPass) this.auraPassHeld.add(made); // a second source this pass raises it, never replaces it
   }
 
   /** Is a buff from `sourceId` on `u` a NEGATIVE one (SimBuff.hostile)? Laid by a side that is
