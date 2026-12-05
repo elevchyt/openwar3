@@ -57,9 +57,12 @@ const units = new UnitRegistry(new Map([
   // `[hfoo] upgrades` lists Rguv in UnitBalance.slk, as about a hundred rows do.
   ["hfoo", unit("hfoo", { upgradesUsed: ["Rguv"] })],
   // `[otrb]`/`[owtw] abilList` both carry `Arbr` (UnitAbilities.slk) — the planking's carrier.
-  ["otrb", unit("otrb", { upgradesUsed: ["Rosp", "Rorb"], isBuilding: true, armorType: "large", abilities: ["Arbr"] })],
-  ["owtw", unit("owtw", { upgradesUsed: ["Rosq", "Ror3"], isBuilding: true, armorType: "large", abilities: ["Arbr"] })],
-  ["ostr", unit("ostr", { isBuilding: true, armorType: "large" })], // a Stronghold: no Arbr
+  // …and every orc structure's carries `Aspi`, the stakes' (OrcAbilityFunc).
+  ["otrb", unit("otrb", { upgradesUsed: ["Rosp", "Rorb"], isBuilding: true, armorType: "large", abilities: ["Aspi", "Arbr"] })],
+  ["owtw", unit("owtw", { upgradesUsed: ["Rosq", "Ror3"], isBuilding: true, armorType: "large", abilities: ["Arbr", "Aspi"] })],
+  // A Stronghold: Aspi but no Arbr, and OrcUnitFunc `Attachmentanimprops=large`.
+  ["ostr", unit("ostr", { upgradesUsed: ["Rosp"], isBuilding: true, armorType: "large", abilities: ["Aspi"], attachAnimProps: ["large"] })],
+  ["obar", unit("obar", { upgradesUsed: ["Rosp"], isBuilding: true, armorType: "large", abilities: ["Aspi"], attachAnimProps: ["medium"] })],
   ["unec", unit("unec", { upgradesUsed: ["Rusm"] })],
 ]));
 const techNode = (id) => [id, {
@@ -67,7 +70,7 @@ const techNode = (id) => [id, {
   builds: [], upgrade: [], makeitems: [], sellitems: [], sellunits: [], revive: false,
 }];
 const tech = new TechRegistry(new Map(
-  ["ohun", "ogru", "hfoo", "otrb", "owtw", "unec", "Rotr", "Rorb", "Ror3", "Rosp", "Rosq", "Rusm", "Rguv"].map(techNode),
+  ["ohun", "ogru", "hfoo", "otrb", "owtw", "ostr", "obar", "unec", "Rotr", "Rorb", "Ror3", "Rosp", "Rosq", "Rusm", "Rguv"].map(techNode),
 ));
 
 const WEAPON = (over = {}) => ({
@@ -82,9 +85,11 @@ const WEAPON = (over = {}) => ({
 
 // `[Arbr]` OrcAbilityFunc: a Targetart and nothing else — no Targetattach, no level data.
 const ARBR_ART = "Abilities\\Spells\\Orc\\ReinforcedTrollBurrow\\ReinforcedTrollBurrowTarget.mdl";
-const abilities = new AbilityRegistry(new Map([["Arbr", {
-  id: "Arbr", code: "Arbr", name: "Reinforced Burrows Upgrade", targetArt: ARBR_ART, targetAttach: [], levelData: [],
-}]]));
+const ASPI_ART = "Abilities\\Spells\\Orc\\SpikeBarrier\\SpikeBarrier.mdl";
+const abilities = new AbilityRegistry(new Map([
+  ["Arbr", { id: "Arbr", code: "Arbr", name: "Reinforced Burrows Upgrade", targetArt: ARBR_ART, targetAttach: [], levelData: [] }],
+  ["Aspi", { id: "Aspi", code: "Aspi", name: "Spiked Barricades", targetArt: ASPI_ART, targetAttach: [], levelData: [] }],
+]));
 function world(withAbilities = false) {
   const W = 64, H = 64;
   const g = new PathingGrid({ width: W, height: H, flags: new Uint8Array(W * H) }, [0, 0]);
@@ -164,9 +169,9 @@ const run = (w, steps) => { for (let i = 0; i < steps; i++) w.tick(SIM_DT); };
     `${damageMultiplier("siege", burrow.armorType)} / ${damageMultiplier("pierce", burrow.armorType)}`);
 }
 
-// --- Arbr: the Reinforced Burrows planking ----------------------------------------------------
-// The research's ART is not the research's: `[Arbr]`, a data-less ability in the Burrow's and
-// the Watch Tower's abilList, names the model, and it is worn once the class is in force.
+// --- Arbr / Aspi: the art a research puts on a building ----------------------------------------
+// The research's ART is not the research's: a data-less ability in the building's abilList
+// names the model — `[Arbr]` the Reinforced Burrows planking, `[Aspi]` the barricade stakes.
 {
   const w = world(true);
   const burrow = spawn(w, 1, 0, 1000, 1000, "otrb");
@@ -174,20 +179,35 @@ const run = (w, steps) => { for (let i = 0; i < steps; i++) w.tick(SIM_DT); };
   const hall = spawn(w, 3, 0, 2200, 1000, "ostr");
   const theirs = spawn(w, 4, 1, 1000, 2000, "otrb");
   const raising = spawn(w, 5, 0, 1000, 1600, "otrb");
+  const barracks = spawn(w, 6, 0, 2800, 1000, "obar");
   raising.building.constructionLeft = 30;
   raising.building.builderIds = [];
+  const paths = (u) => w.upgradeArt(u).map((f) => f.path);
   run(w, 2);
-  check("no planking before the research", w.reinforcedArt(burrow) === null);
+  check("nothing worn before either research", [burrow, tower, hall, barracks].every((u) => w.upgradeArt(u).length === 0));
   w.tech.setResearchLevel(0, "Rorb", 1);
   w.tech.setResearchLevel(0, "Ror3", 1);
   run(w, 2);
-  const art = w.reinforcedArt(burrow);
+  const art = w.upgradeArt(burrow);
   check("a reinforced Burrow wears [Arbr]'s Targetart at its origin",
-    art?.path === ARBR_ART && art.attach.length === 0, JSON.stringify(art));
-  check("…and so does a reinforced Watch Tower", w.reinforcedArt(tower)?.path === ARBR_ART);
-  check("…but not a building whose abilList has no Arbr", w.reinforcedArt(hall) === null);
-  check("…nor the other player's Burrow", w.reinforcedArt(theirs) === null);
-  check("…nor one still going up", w.reinforcedArt(raising) === null);
+    art.length === 1 && art[0].path === ARBR_ART && art[0].attach.length === 0, JSON.stringify(art));
+  check("…and so does a reinforced Watch Tower", paths(tower).join() === ARBR_ART);
+  check("…but not a building whose abilList has no Arbr", w.upgradeArt(hall).length === 0);
+  check("…nor the other player's Burrow", w.upgradeArt(theirs).length === 0);
+  w.tech.setResearchLevel(0, "Rosp", 1);
+  run(w, 2);
+  check("Spiked Barricades puts [Aspi]'s stakes on the Stronghold", paths(hall).join() === ASPI_ART, paths(hall).join());
+  check("…in its Large clips (Attachmentanimprops=large)", w.upgradeArt(hall)[0]?.anim === "Large");
+  check("…and the Barracks in its Medium ones", w.upgradeArt(barracks)[0]?.anim === "Medium");
+  check("…and the reinforced Burrow wears both, stakes in the plain clips",
+    paths(burrow).sort().join() === [ARBR_ART, ASPI_ART].sort().join() && w.upgradeArt(burrow).find((f) => f.path === ASPI_ART)?.anim === "",
+    JSON.stringify(w.upgradeArt(burrow)));
+  check("…and the flag a client reads is set", hall.building.spiked === true && theirs.building.spiked !== true);
+  check("…nor the other player's Burrow", w.upgradeArt(theirs).length === 0);
+  check("…nor one still going up", w.upgradeArt(raising).length === 0);
+  const late = spawn(w, 7, 0, 2800, 1600, "obar");
+  run(w, 2);
+  check("a building finished AFTER the research wears the stakes too", paths(late).join() === ASPI_ART);
 }
 
 // --- rspi / rspp: Spiked Barricades ----------------------------------------------------------

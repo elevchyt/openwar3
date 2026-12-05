@@ -53,7 +53,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 14; // 14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
+const CODEC_VERSION = 15; // 15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
 
 const TWO_PI = Math.PI * 2;
 
@@ -412,7 +412,7 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
 
   if (s.building) {
     const b = s.building;
-    w.u8((b.producesUnits ? 1 : 0) | (b.stock ? 2 : 0) | (b.selfBuilds ? 4 : 0) | (b.mineId ? 8 : 0) | (b.stalled ? 16 : 0));
+    w.u8((b.producesUnits ? 1 : 0) | (b.stock ? 2 : 0) | (b.selfBuilds ? 4 : 0) | (b.mineId ? 8 : 0) | (b.stalled ? 16 : 0) | (b.spiked ? 32 : 0));
     w.f32(b.constructionLeft);
     w.f32(b.buildTimeTotal);
     w.f32(b.rallyX);
@@ -685,7 +685,7 @@ function readUnit(r: Reader): UnitSnapshot {
     const queue = JSON.parse(r.str());
     const stock = bf & 2 ? JSON.parse(r.str()) : null;
     const mineId = bf & 8 ? r.u32() : 0;
-    s.building = { constructionLeft, buildTimeTotal, queue, producesUnits: (bf & 1) !== 0, selfBuilds: (bf & 4) !== 0, stalled: (bf & 16) !== 0, rallyX, rallyY, rallyKind, rallyTargetId, stock, mineId };
+    s.building = { constructionLeft, buildTimeTotal, queue, producesUnits: (bf & 1) !== 0, selfBuilds: (bf & 4) !== 0, stalled: (bf & 16) !== 0, spiked: (bf & 32) !== 0, rallyX, rallyY, rallyKind, rallyTargetId, stock, mineId };
   }
 
   const nAbilities = r.u8();

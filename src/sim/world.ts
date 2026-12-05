@@ -1309,6 +1309,11 @@ export interface BuildingState extends RallyPoint {
    *  progress left the dust rising and the saw going over a building nobody was working on.
    *  Set in tickBuildings, read by the renderer (RtsController, `timeScale` 0). */
   stalled?: boolean;
+  /** Spiked Barricades is in force on it (`rspi`/`rspp` above zero) — the one fact about the
+   *  owner's research the barricade ART needs, published so a client that is never sent
+   *  another player's research still draws the spikes (SimWorld.upgradeArt). Derived: set by
+   *  recomputeStats whenever the research changes. */
+  spiked?: boolean;
   builderIds: number[]; // workers constructing (empty → progress halts). Extra
   // builders past the first "speed build" it (human peasants): faster, but they
   // burn extra resources — see POWERBUILD_* constants + tickBuildings.
@@ -15584,6 +15589,7 @@ export class SimWorld {
     if (upg.armorType && u.armorType !== upg.armorType && u.armorType === this.unitReg?.get(u.typeId)?.armorType) {
       u.armorType = upg.armorType;
     }
+    if (u.building) u.building.spiked = upg.spikes > 0 || upg.spikesPct > 0;
     // The corner numbers on the info panel's two icons: the LEVEL researched, not the bonus.
     u.attackUpgrade = upg.attackLevel;
     u.armorUpgrade = upg.armorLevel;
@@ -28382,29 +28388,42 @@ export class SimWorld {
   }
 
   /**
-   * The REINFORCED BURROWS art, worn by a building once its armour class has been raised.
+   * The art a building wears for a RESEARCH — read off a data-less ability in its `abilList`,
+   * whose only job is to name the model:
    *
-   * `[Arbr]` (OrcAbilityFunc: `Targetart=Abilities\Spells\Orc\ReinforcedTrollBurrow\
-   * ReinforcedTrollBurrowTarget.mdl`, OrcAbilityStrings "Gives Burrows Fortified armor.") is an
-   * ability with no data at all: it sits in the Burrow's and the Watch Tower's `abilList`
-   * waiting for the research (`Rorb`, whose one effect is `rart`), and what it contributes is
-   * the planking. The model is a looping Stand with a Birth in front of it, no attachment
-   * named, so it stands at the building's origin.
+   *   `[Arbr]` Reinforced Burrows (OrcAbilityFunc `Targetart=Abilities\Spells\Orc\
+   *     ReinforcedTrollBurrow\ReinforcedTrollBurrowTarget.mdl`; OrcAbilityStrings "Gives
+   *     Burrows Fortified armor.") — the planking, on the Burrow and the Watch Tower once
+   *     `Rorb`'s `rart` has put their armour class in force. Keyed on the unit's class
+   *     differing from its type's, because that is what a LAN client has (it rides the
+   *     snapshot; another player's research does not).
+   *   `[Aspi]` Spiked Barricades (`Targetart=Abilities\Spells\Orc\SpikeBarrier\
+   *     SpikeBarrier.mdl`) — the ring of stakes, on every orc structure that lists it, once
+   *     `Rosp` puts `rspi` above zero (`BuildingState.spiked`, published for the same reason).
+   *     The model ships its clips in THREE sizes (Birth/Stand, "… Medium", "… Large"), and
+   *     which one a building gets is its own `Attachmentanimprops` (OrcUnitFunc: the Great
+   *     Hall, Stronghold, Fortress and Beastiary say `large`, the Barracks, Altar, War Mill,
+   *     Lodge, Tauren Totem and Voodoo Lounge `medium`, the Burrow none) — `bodySize`, the
+   *     same reading that sizes an Ensnare net.
    *
-   * Keyed on the armour class actually being in FORCE — the unit's class differs from its
-   * type's — rather than on the research ledger, because that is the one fact a LAN client
-   * has (the class rides the snapshot; another player's research does not). A building still
-   * going up wears nothing yet. Null for everything else, which is nearly everything.
+   * Each is a looping Stand behind a Birth, with no Targetattach, so it stands at the
+   * building's origin. A building still going up wears neither.
    */
-  reinforcedArt(u: SimUnit): BuffFx | null {
-    if (!u.building || u.building.constructionLeft > 0 || !this.abilities) return null;
+  upgradeArt(u: SimUnit): BuffFx[] {
+    const b = u.building;
+    if (!b || b.constructionLeft > 0 || !this.abilities) return [];
     const type = this.unitReg?.get(u.typeId);
-    if (!type || u.armorType === type.armorType) return null;
+    if (!type) return [];
+    const reinforced = u.armorType !== type.armorType;
+    if (!reinforced && !b.spiked) return [];
+    const out: BuffFx[] = [];
     for (const id of type.abilities) {
       const def = this.abilities.get(id);
-      if (def?.code === "Arbr" && def.targetArt) return { path: def.targetArt, attach: def.targetAttach };
+      if (!def?.targetArt) continue;
+      if (def.code === "Arbr" && reinforced) out.push({ path: def.targetArt, attach: def.targetAttach });
+      else if (def.code === "Aspi" && b.spiked) out.push({ path: def.targetArt, attach: def.targetAttach, anim: this.bodySize(u) });
     }
-    return null;
+    return out;
   }
 
   /**

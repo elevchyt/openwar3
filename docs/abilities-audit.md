@@ -14,7 +14,7 @@ Status:
 - `/` **partial** — listed in `KNOWN_ABILITIES` (the UI can aim it) but nothing casts it yet.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 398, **done** 334, **partial** 2, **passive** 14, **todo** 51.
+Totals: 799 rows — **alias** 398, **done** 335, **partial** 2, **passive** 14, **todo** 50.
 
 ## Art paths this install does not ship
 
@@ -87,7 +87,7 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-44 distinct base `code`s cover the 51 todo rows. Implementing one
+43 distinct base `code`s cover the 50 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in.
 
 | Base | Name | Rows | targs1 | Order | IDs |
@@ -132,7 +132,6 @@ clears every alias that derives from it, so this is the order the work pays off 
 | `Asla` | Sleep Always | 1 |  |  | `Asla` |
 | `Asod` | Spawn Skeleton | 1 |  |  | `Asod` |
 | `Aspa` | Spider Attack | 1 | ground,ward,item,structure,debris,enemy |  | `Aspa` |
-| `Aspi` | Spiked Barricades | 1 | enemy |  | `Aspi` |
 | `Atwa` | Tornado Wander | 1 |  |  | `Atwa` |
 | `Atol` | Tree of Life upgrade ability | 1 |  |  | `Atol` |
 | `Attu` | Turret | 1 |  |  | `Attu` |
@@ -841,7 +840,7 @@ clears every alias that derives from it, so this is the order the work pays off 
 |   | `Asp6` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 6) |
 |   | `Asph` | `Asph` | Sphere | human |  |  |  | 2 |  | Sphere |
 |   | `Aspa` | `Aspa` | Spider Attack | undead |  |  | ground,ward,item,structure,debris,enemy |  |  | Spider Attack |
-|   | `Aspi` | `Aspi` | Spiked Barricades | orc |  |  | enemy | 1 |  | Spiked Barricades |
+| x | `Aspi` | `Aspi` | Spiked Barricades | orc |  |  | enemy | 1 |  | Spiked Barricades |
 | x | `AUts` | `AUts` | Spiked Carapace | undead | H |  |  |  |  | Crypt Lord - Spiked Carapace |
 | ~ | `ANt2` | `AUts` | Spiked Shell | creeps |  |  |  |  | Thornyshield | Thorny Shield (Dragon Turtle) |
 | ~ | `ANth` | `AUts` | Spiked Shell | creeps |  |  |  |  | Thornyshield | Thorny Shield (Creep) |

@@ -248,6 +248,9 @@ export interface BuildingSnapshot {
   /** Construction is halted (SimWorld BuildingState.stalled): the scaffold's model is drawn
    *  as a still picture, its dust and its global-sequence saw stopped with the clock. */
   stalled: boolean;
+  /** Spiked Barricades is in force (BuildingState.spiked) — the stakes' art needs it, and a
+   *  client is never sent another player's research. */
+  spiked: boolean;
   rallyX: number;
   rallyY: number;
   rallyKind: string;
@@ -850,7 +853,7 @@ export function rememberedUnit(u: SimUnit): UnitSnapshot {
     bonusInt: 0,
 
     worker: null,
-    building: { constructionLeft: 0, buildTimeTotal: 0, queue: [], producesUnits: false, selfBuilds: false, stalled: false, rallyX: 0, rallyY: 0, rallyKind: "point", rallyTargetId: 0, stock: null, mineId: u.mineId },
+    building: { constructionLeft: 0, buildTimeTotal: 0, queue: [], producesUnits: false, selfBuilds: false, stalled: false, spiked: false, rallyX: 0, rallyY: 0, rallyKind: "point", rallyTargetId: 0, stock: null, mineId: u.mineId },
     abilities: [],
     buffs: [],
     inventory: [],
@@ -1019,6 +1022,7 @@ export function snapshotFor(
             producesUnits: u.building.producesUnits,
             selfBuilds: !!u.building.selfBuilds,
             stalled: !!u.building.stalled,
+            spiked: !!u.building.spiked,
             rallyX: u.building.rallyX,
             rallyY: u.building.rallyY,
             rallyKind: u.building.rallyKind,
