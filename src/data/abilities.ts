@@ -1498,9 +1498,13 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
     if (b) func.load(decodeGameText(b));
   }
   const strs = new MappedData();
+  const bareBuffTips = new Set<string>(); // buffs whose Buffubertip was written unquoted — see buffUbertip
   for (const p of STRING_FILES) {
     const b = vfs.rawBytes(p);
-    if (b) strs.load(decodeGameText(b));
+    if (!b) continue;
+    const text = decodeGameText(b);
+    strs.load(text);
+    noteBareBuffTips(text, bareBuffTips);
   }
   // The player's own file over both (data/customKeys.ts), which is where an ability's whole
   // `Un*` family comes from too: `Unhotkey`, `Untip` and `Unbuttonpos` are three of the eleven.
@@ -1657,13 +1661,14 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
     // name those were two half-rows under one lower-cased key, and the nameless-icon one won —
     // so the aura was on its hero and on nobody's Status row.
     const f = (func.getRow(id) ?? func.getRow(funcKey(func, id) ?? "")) as Row | undefined;
-    const s = (strs.getRow(id) ?? strs.getRow(funcKey(strs, id) ?? "")) as Row | undefined;
+    const sKey = strs.getRow(id) ? id : (funcKey(strs, id) ?? "");
+    const s = strs.getRow(sKey) as Row | undefined;
     if (!f && !s) continue;
     buffs.set(id.toLowerCase(), {
       id,
       icon: f ? str(f, "Buffart") : "",
       name: rawTip(s ? str(s, "Bufftip") : "") || id,
-      tip: rawTip(s ? str(s, "Buffubertip") : ""),
+      tip: s ? buffUbertip(str(s, "Buffubertip"), bareBuffTips.has(sKey)) : "",
       fx: buffFxOf(func, id),
       carrier: buffCarrierOf(func, id),
       loop: f ? str(f, "Effectsoundlooped") : "",
@@ -1829,6 +1834,37 @@ function ranked(parts: string[]): string[] {
 function splitTips(v: string): string[] {
   if (!v) return [];
   return ranked(v.split(",").map((p) => rawTip(p)));
+}
+
+/**
+ * A buff's extended tooltip is the FIRST ITEM of its value read as a list: it ends at the first
+ * comma (Hive "Game & Editor — Facts Megathread" fact 34, measured on Reforged 3.0.x — which is
+ * why a `<A000,Dur1>` placeholder cannot work in one). Quotes protect a comma, as they do in
+ * every list these files hold, and every stock Buffubertip with a comma in it is quoted (34 of
+ * them: "This unit is stunned; it cannot move, attack or cast spells."), so the cut reaches only
+ * a value written BARE — a map's own strings file. mdx-m3-viewer's reader strips the quotes and
+ * with them the difference, so `bare` is read off the file itself (noteBareBuffTips).
+ */
+function buffUbertip(v: string, bare: boolean): string {
+  return rawTip(bare ? v.split(",")[0] : v);
+}
+
+/** Record, per section, whether its `Buffubertip=` value was written without quotes. A later
+ *  file wins, as it does in the MappedData the value itself comes from. Lines are split as the
+ *  reader splits them (`\r\n`), so the two never disagree about where a value ends. */
+function noteBareBuffTips(text: string, bare: Set<string>): void {
+  let section = "";
+  for (const line of text.split("\r\n")) {
+    const head = /^\[(.+?)\]/.exec(line);
+    if (head) {
+      section = head[1].trim();
+      continue;
+    }
+    const m = /^buffubertip=(.*)$/i.exec(line);
+    if (!m || !section) continue;
+    if (m[1][0] === '"') bare.delete(section);
+    else bare.add(section);
+  }
 }
 
 // Keep the WC3 markup — it's the tooltip's formatting (src/ui/wc3Text.ts). Only the

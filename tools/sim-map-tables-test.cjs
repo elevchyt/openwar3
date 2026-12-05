@@ -80,9 +80,16 @@ console.log("\nan omitted Data cell is ZERO, a dash is not this ability's column
     "Units\\AbilityData.slk": slk,
     // A rank a map EMPTIED keeps its place (DotA's `A20L`: rank 1 blanked so it draws no button).
     "Units\\HumanAbilityStrings.txt": '[A15S]\r\nTip="","Decay - [Level 2]"\r\nUbertip="","Second rank."\r\n',
+    // Two buffs: one tooltip written bare, as a map's own file may, and one quoted as every
+    // stock one with a comma in it is.
+    "Units\\OrcAbilityStrings.txt": '[B000]\r\nBufftip=Cursed\r\nBuffubertip=Lasts <A15S,Dur1> seconds, then ends.\r\n' +
+      '[B001]\r\nBuffubertip="This unit is stunned; it cannot move, attack or cast spells."\r\n',
   }));
   check("an emptied rank-1 Tip stays rank 1's", reg.get("A15S")?.tips, ["", "Decay - [Level 2]"]);
   check("…and its Ubertip", reg.get("A15S")?.uberTips, ["", "Second rank."]);
+  // Hive "Facts Megathread" fact 34: a buff's extended tooltip ends at its first comma.
+  check("a bare buff tooltip ends at its first comma, placeholder and all", reg.buff("B000")?.tip, "Lasts <A15S");
+  check("…a quoted one keeps its commas, as the stock stun's does", reg.buff("B001")?.tip, "This unit is stunned; it cannot move, attack or cast spells.");
   const lvl = reg.get("A15S")?.levelData[0];
   check("the cell that is there reads its number", lvl?.data[0], 10);
   check("a dash stays 'not stated', so a handler's default can speak", Number.isNaN(lvl?.data[1]), true);
