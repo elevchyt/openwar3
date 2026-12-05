@@ -72,9 +72,11 @@ export function registerDialogNatives(rt: Runtime): void {
   // DialogAddQuitButton(dialog, doScoreScreen, text, hotkey) — note the score-screen flag
   // sits BEFORE the text (unlike DialogAddButton). It is the button that leaves the match.
   def(rt, "DialogAddQuitButton", (c, a) => addButton(c, a[0], asStr(a[2]), asInt(a[3]), true, truthy(a[1])));
+  // A show asked for while main() runs never reaches the screen; a hide still lands
+  // (Runtime.mapInitializing — Hive "Facts Megathread" fact 13). The dialog itself is made.
   def(rt, "DialogDisplay", (c, a) => {
     const d = dialog(c, a[1]);
-    if (d) {
+    if (d && !(c.rt.mapInitializing && truthy(a[2]))) {
       const p = playerIndex(c, a[0]);
       if (truthy(a[2])) d.visibleFor.add(p);
       else d.visibleFor.delete(p);

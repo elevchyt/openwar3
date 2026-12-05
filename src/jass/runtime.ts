@@ -2041,8 +2041,22 @@ export class Runtime {
    * never Map Initialization — hiveworkshop threads 104417, 226164) and what the real 1.30.4
    * client does with (4)Monolith, whose Init Variables trigger `CreateTimerDialogBJ`s its
    * "Monolith Disruption" window at init: no window until a shard is first disrupted.
+   * A DIALOG shown there is dropped the same way (`DialogDisplay`): "inside main the game
+   * hasn't started", so a dialog or multiboard shown there does not appear while creating one
+   * works — Hive "Game & Editor — Facts Megathread" fact 13, measured on Reforged 3.0.x. It is
+   * about the call happening while `main` is still running, so a Map Initialization trigger
+   * (run FROM main by RunInitializationTriggers) is caught, and one that sleeps past the end of
+   * main is not.
    */
   mapInitializing = false;
+  /**
+   * True from the script's load until `main()` starts — the global initialisers and `config()`,
+   * which run in the LOBBY in the real client. A message printed there (`DisplayTextToPlayer`
+   * and its family) reaches no screen: Hive "Game & Editor — Facts Megathread" fact 13, measured
+   * on Reforged 3.0.x. Set only by the map door (`loadMapScript`, through `buildInterpreter`'s
+   * `holdTextUntilMain`), so a headless run that calls functions directly still prints.
+   */
+  beforeMain = false;
   /** Live `sound` handles (7.20). The engine walks these each frame for the two things it
    *  can only do over time: keep an `AttachSoundToUnit`'d sound on its (moving) unit, and
    *  reap a `KillSoundWhenDone` handle once its clip has finished. */

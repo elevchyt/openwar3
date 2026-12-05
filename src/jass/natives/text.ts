@@ -110,7 +110,9 @@ export function registerTextNatives(rt: Runtime): void {
   // DisplayTextToPlayer(player, x, y, message): untimed (duration < 0 = host default).
   // A line addressed to a second seat in the same instant is a broadcast written as a loop,
   // and the watchers are shown it once (Runtime.watcherEcho).
+  // Nothing printed before main() reaches a screen (Runtime.beforeMain — fact 13).
   const tell = (c: NativeCtx, to: number, msg: string, duration: number): void => {
+    if (c.rt.beforeMain) return;
     c.rt.hooks?.displayText?.(to, msg, duration);
     for (const w of c.rt.watcherEcho(to, msg)) c.rt.hooks?.displayText?.(w, msg, duration);
   };
@@ -130,6 +132,7 @@ export function registerTextNatives(rt: Runtime): void {
   // passes the raw format string GetLocalizedString("PLAYER_VICTORIOUS") = "%s was victorious."
   def(rt, "DisplayTimedTextFromPlayer", (c, a) => {
     const idx = c.rt.data<JassPlayer>(a[0])?.index ?? 0;
+    if (c.rt.beforeMain) return JNULL; // see `tell`
     const msg = asStr(a[4]).replace(/%s/g, c.rt.playerName(idx));
     // A BROADCAST (see above): "Player 1 was victorious." is for the whole game, not for the
     // machine that happened to run the script. It used to resolve `localViewer` ONCE — right

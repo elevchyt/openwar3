@@ -2146,6 +2146,25 @@ endfunction`;
     ok(`a click on a DIFFERENT dialog's button doesn't fire it — registrations are per-button`);
   } else fail(`cross-dialog click fired the wrong trigger (clicks now ${g('udg_clicks')?.n})`);
 
+  // Inside main() the game has not started: a dialog SHOWN there does not appear, though it is
+  // made, and nothing printed before main() reaches a screen (Hive "Game & Editor — Facts
+  // Megathread" fact 13, Reforged 3.0.x; Runtime.mapInitializing / Runtime.beforeMain).
+  const dialogsBefore = rt.dialogs.length;
+  rt.mapInitializing = true;
+  interp.run('OwnDialog', []);
+  rt.mapInitializing = false;
+  const initDlg = rt.dialogs[rt.dialogs.length - 1];
+  if (rt.dialogs.length === dialogsBefore + 1 && initDlg.message === 'Choose a mode' && initDlg.buttons.length === 1 && initDlg.visibleFor.size === 0) {
+    ok(`a dialog shown while main() runs is MADE (message, button) but not on screen (fact 13)`);
+  } else fail(`init dialog: ${rt.dialogs.length - dialogsBefore} made, shown to ${[...(initDlg?.visibleFor ?? [])]}`);
+  const heard = messages.length;
+  rt.beforeMain = true;
+  interp.run('Victory', []);
+  rt.beforeMain = false;
+  if (messages.length === heard) {
+    ok(`a line printed before main() (config, the global initialisers) reaches nobody (fact 13)`);
+  } else fail(`pre-main text leaked: ${JSON.stringify(messages.slice(heard))}`);
+
   // The defeat path, through the real MeleeDoDefeat → RemovePlayerPreserveUnitsBJ.
   interp.run('DefeatOther', []);
   const lost = rt.dialogs.find((x) => x.visibleFor.has(1));

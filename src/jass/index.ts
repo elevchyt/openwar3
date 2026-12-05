@@ -163,6 +163,7 @@ export function loadMapScript(
     worldWritingHooks: opts.worldWritingHooks, localViewHooks: opts.localViewHooks, wts,
     neutralColor: opts.neutralColor,
     blzIndexBase: opts.blzIndexBase,
+    holdTextUntilMain: true, // Runtime.beforeMain — cleared below, as main() starts
     // A stream of its OWN off the match's seed, not the sim's: the two are different
     // generators, and the constant keeps them from starting on the same word.
     seed: opts.seed === undefined ? undefined : (opts.seed ^ SCRIPT_SEED_SALT) >>> 0,
@@ -193,10 +194,16 @@ export function loadMapScript(
   // so let the script place them, exactly as the game does.
   if (placedUnitCount(map) === 0) interp.rt.recordOnlySpawnFns.delete("CreateAllUnits");
   opts.onBoot?.(engine);
-  if (opts.restore) return engine;
+  if (opts.restore) {
+    interp.rt.beforeMain = false; // a loaded save is a match long past its main()
+    return engine;
+  }
   interp.rt.mapFlags = opts.mapFlags ?? 0;
   interp.run("config", []);
   if (opts.lobby) interp.rt.applyLobby(opts.lobby.slots, opts.lobby.localPlayer, opts.lobby.watchers);
+  // The lobby is over: from here a printed line is on somebody's screen (Runtime.beforeMain).
+  // Cleared even when the caller runs main() itself, which is the only other way to get there.
+  interp.rt.beforeMain = false;
   if (opts.runMain) {
     // Best-effort: a script error in main() must never abort the match.
     interp.rt.mapInitializing = true; // see Runtime.mapInitializing

@@ -32,6 +32,9 @@ export interface HeadlessOptions {
   neutralColor?: number;
   /** Runtime.blzIndexBase — 0 for a map saved by a 1.31+ editor, else 1 (the default). */
   blzIndexBase?: number;
+  /** Runtime.beforeMain from the start, so the global initialisers print nothing either. The
+   *  caller clears it when `main()` starts (loadMapScript). */
+  holdTextUntilMain?: boolean;
 }
 
 /** Parse + load the given sources (in order), register natives, and initialise
@@ -45,6 +48,7 @@ export function buildInterpreter(sources: string[], opts: HeadlessOptions = {}):
   if (opts.worldWritingHooks) rt.worldWritingHooks = new Set(opts.worldWritingHooks);
   if (opts.localViewHooks) rt.localViewHooks = new Set(opts.localViewHooks);
   if (opts.wts) for (const [id, text] of parseWts(opts.wts)) rt.trigStrings.set(id, text);
+  if (opts.holdTextUntilMain) rt.beforeMain = true;
   registerNatives(rt);
   const interp = new Interpreter(rt);
   for (const src of sources) interp.load(parseJass(src));
