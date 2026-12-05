@@ -101,7 +101,10 @@ const CHUNK = [
   // No NaN or inf reaches the engine (fact 4).
   // RMaxBJ/RMinBJ are blizzard.j: the value makes the round trip through the engine.
   'function nanToEngine() return tostring(RMaxBJ(0/0, -5.0)) .. "|" .. tostring(RMaxBJ(1/0, 0.0) == 2^127) .. "|" .. tostring(RMinBJ(-1/0, 0.0) == -2^127) .. "|" .. R2S(math.sqrt(-1)) .. "|" .. R2S(math.sqrt(16)) end',
-  'function nanReturned() return 0/0 end',
+  // A NaN the patched division cannot catch (inf − inf) still reaches the engine as 1.0.
+  'function nanReturned() return math.huge - math.huge end',
+  // Inside the script, a division by zero gives Reforged's answers (fengari patch, llimits.js).
+  'function divInScript() local z = 0 return tostring(0/z) .. "|" .. tostring(1/z == 2^127) .. "|" .. tostring(-1/z == -2^127) .. "|" .. tostring(100/z) .. "|" .. tostring(math.huge/1 == math.huge) .. "|" .. tostring(7/2) .. "|" .. tostring(0/-z) end',
   'function eventIdOutside() local e = GetTriggerEventId() return (e ~= nil) and (type(e) == "userdata") and (GetHandleId(e) == 0) end',
   '',
   'slept = 0',
@@ -182,6 +185,7 @@ check('an empty interval is still Lua\'s error', call('emptyInterval').b, false)
 check('math.random(m, n) is an integer', call('rollIsInteger').s, 'integer');
 check('NaN arrives as 1.0, inf as ±2^127, sqrt(-1) as 0', call('nanToEngine').s, '1.0|true|true|0.000|4.000');
 check('…and a Lua function that RETURNS a NaN hands back 1.0', call('nanReturned').n, 1);
+check('inside the script 0/0 is 1.0, ±1/0 is ±2^127, 100/0 is 0, math.huge stays inf, 7/2 is 3.5', call('divInScript').s, '1.0|true|true|0.0|true|3.5|1.0');
 // Fact 14: outside an event the id is a HANDLE with id 0 in Reforged's Lua, not nil.
 check('GetTriggerEventId outside an event is a handle with id 0', call('eventIdOutside').b, true);
 

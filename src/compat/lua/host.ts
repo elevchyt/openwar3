@@ -126,16 +126,17 @@ const NULL_AS_HANDLE: Readonly<Record<string, (rt: Runtime) => JassValue>> = {
  * What a Lua float that is NOT a number reaches the engine as. Reforged's Lua makes no NaN or
  * infinity at all — `0/0` is 1.0, `1/0` is 2^127, `100/0` is 0, `math.sqrt(-1)` is 0, and only
  * `math.huge` reads as inf (Hive "Game & Editor — Facts Megathread", fact 4, measured on
- * Reforged 3.0.x) — while fengari's arithmetic is JavaScript's, so `0/0` here is NaN and `1/0`
- * is Infinity. Inside the script that difference stays (fengari divides inline in its VM, with
- * no hook short of patching it), but nothing that is not a number may reach a position, a timer
- * or a damage amount: a NaN poisons every comparison it meets and the sim along with it.
+ * Reforged 3.0.x). The DIVISION is matched at the source: our fengari patch
+ * (patches/fengari@0.1.5.patch, `luai_numdiv` in llimits.js) gives a division by zero exactly
+ * those answers inside the script, so `0/0` reads 1.0 and `100/0` reads 0 to the map's own code
+ * too. `math.sqrt` is matched at the source as well (`installSqrt`).
  *
- * So at the ONE door every Lua value passes into the engine (`read`), a NaN becomes 1.0 —
- * `0/0`'s answer, the commonest way a map makes one (a zero vector normalised by its zero
- * length) — and an infinity becomes ±2^127, `1/0`'s. Neither can tell where the value came
- * from, so `100/0` still arrives as 2^127 rather than 0, and `math.huge` is clamped like any
- * other infinity. `math.sqrt` IS matched at the source (`installSqrt`).
+ * What is left is a NaN or an infinity made some other way — `math.huge - math.huge`,
+ * `math.huge * 0`, `math.huge` itself — and nothing that is not a number may reach a position,
+ * a timer or a damage amount: a NaN poisons every comparison it meets and the sim along with
+ * it. So at the ONE door every Lua value passes into the engine (`read`), a NaN becomes 1.0
+ * (`0/0`'s answer) and an infinity ±2^127 (`1/0`'s). Inside the script `math.huge` stays inf,
+ * as in Reforged; only on its way into the engine is it clamped.
  */
 function finiteReal(n: number): number {
   if (Number.isFinite(n)) return n;

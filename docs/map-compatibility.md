@@ -394,11 +394,13 @@ could differ. The one thing to keep an eye on is a map that iterates `pairs(_G)`
 order; the host itself does that once, at load, and sorts the names before using them.
 
 **No NaN or infinity reaches the engine.** Reforged's Lua makes none — `0/0` is 1.0, `1/0` is
-2^127, `100/0` is 0, `math.sqrt(-1)` is 0 (fact 4) — while fengari divides the JavaScript way,
-inline in its VM where the host cannot reach. So `math.sqrt` is replaced (a negative is 0), and
-at the one door every Lua value takes into the engine (`read` in host.ts) a NaN becomes 1.0 and
-an infinity ±2^127. Inside the script `0/0` is still NaN and `100/0` still arrives as 2^127, not
-0; matching the division itself means patching fengari's VM.
+2^127, `100/0` is 0, `math.sqrt(-1)` is 0 (fact 4) — while fengari divides the JavaScript way.
+So the division is patched in fengari's VM (`luai_numdiv`, patches/fengari@0.1.5.patch: a zero
+divisor scales the dividend by 2^127, a result past the single-float range is 0, and `0/0` is
+1.0 — our fit to the three measured answers), `math.sqrt` is replaced (a negative is 0), and at
+the one door every Lua value takes into the engine (`read` in host.ts) a NaN made some other way
+(`math.huge - math.huge`) becomes 1.0 and an infinity ±2^127. `math.huge` itself stays inf
+inside the script, as in Reforged.
 
 The result, on the corpus map: **10 645 of the map's own functions published, `config()` and
 `main()` run to completion, 635 trigger registrations**, and the only notes left are three

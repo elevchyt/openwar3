@@ -50,3 +50,77 @@ index 5fb91cd70840b5721009ecf440f950aa9478c833..ebb8cb515449b79137de47734fe944f2
  
  const {
      LUA_VERSION_MAJOR,
+diff --git a/src/llimits.js b/src/llimits.js
+index 4f2b3f3..31ef77e 100644
+--- a/src/llimits.js
++++ b/src/llimits.js
+@@ -25,6 +25,25 @@ const luai_nummod = function(L, a, b) {
+ };
+ module.exports.luai_nummod = luai_nummod;
+ 
++/*
++** OpenWar3: float division as Reforged's Lua answers it. Its floats make no NaN and no infinity
++** out of a division by zero (Hive "Game & Editor — Facts Megathread", fact 4, measured on
++** Reforged 3.0.x): `0/0` is 1.0, `1/0` is 2^127 and `100/0` is 0, while JavaScript says NaN,
++** Infinity and Infinity. The rule below is OURS, fitted to those three answers: a nonzero
++** dividend is scaled by 2^127 (the reciprocal of zero, clamped to the largest power of two a
++** single float holds), a product past the single-float range reads as 0, and 0/0 is 1.0. Only a
++** zero DIVISOR is touched; every other quotient is JavaScript's, so `math.huge` stays inf.
++*/
++const LUAI_DIVZERO_SCALE = 2 ** 127;
++const LUAI_FLT_MAX = 3.4028234663852886e38;
++const luai_numdiv = function(L, a, b) {
++    if (b !== 0) return a / b;
++    if (a === 0 || a !== a) return 1;
++    const r = a * LUAI_DIVZERO_SCALE;
++    return (r > LUAI_FLT_MAX || r < -LUAI_FLT_MAX) ? 0 : r;
++};
++module.exports.luai_numdiv = luai_numdiv;
++
+ // If later integers are more than 32bit, LUA_MAXINTEGER will then be != MAX_INT
+ const MAX_INT = 2147483647;
+ module.exports.MAX_INT = MAX_INT;
+diff --git a/src/lobject.js b/src/lobject.js
+index c83439c..793fea9 100644
+--- a/src/lobject.js
++++ b/src/lobject.js
+@@ -64,6 +64,7 @@ const lvm     = require('./lvm.js');
+ const {
+     MAX_INT,
+     luai_nummod,
++    luai_numdiv,
+     lua_assert
+ } = require("./llimits.js");
+ const ltm     = require('./ltm.js');
+@@ -757,7 +758,7 @@ const numarith = function(L, op, v1, v2) {
+         case LUA_OPADD:  return v1 + v2;
+         case LUA_OPSUB:  return v1 - v2;
+         case LUA_OPMUL:  return v1 * v2;
+-        case LUA_OPDIV:  return v1 / v2;
++        case LUA_OPDIV:  return luai_numdiv(L, v1, v2);  /* OpenWar3 */
+         case LUA_OPPOW:  return Math.pow(v1, v2);
+         case LUA_OPIDIV: return Math.floor(v1 / v2);
+         case LUA_OPUNM:  return -v1;
+diff --git a/src/lvm.js b/src/lvm.js
+index 423d2a7..7746246 100644
+--- a/src/lvm.js
++++ b/src/lvm.js
+@@ -80,7 +80,8 @@ const {
+ } = require('./luaconf.js');
+ const {
+     lua_assert,
+-    luai_nummod
++    luai_nummod,
++    luai_numdiv
+ } = require('./llimits.js');
+ const lobject = require('./lobject.js');
+ const lfunc   = require('./lfunc.js');
+@@ -345,7 +346,7 @@ const luaV_execute = function(L) {
+                 let numberop1, numberop2;
+ 
+                 if ((numberop1 = tonumber(op1)) !== false && (numberop2 = tonumber(op2)) !== false) {
+-                    L.stack[ra].setfltvalue(numberop1 / numberop2);
++                    L.stack[ra].setfltvalue(luai_numdiv(L, numberop1, numberop2));  /* OpenWar3 */
+                 } else {
+                     ltm.luaT_trybinTM(L, op1, op2, L.stack[ra], ltm.TMS.TM_DIV);
+                 }
