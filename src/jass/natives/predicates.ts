@@ -17,6 +17,7 @@
 //     model is drawn (VisionSet.unitVisibleTo explains why they must not be the same test).
 
 import { intToRawcode } from "../lexer";
+import { heroUnitId } from "../../data/units";
 import type { JassPlayer, JassUnit, NativeCtx, RectObj, RegionObj, Runtime } from "../runtime";
 import { asInt, asNum, jBool, jHandle, type JassValue } from "../values";
 
@@ -34,11 +35,6 @@ const playerIndex = (c: NativeCtx, v: JassValue): number => c.rt.data<JassPlayer
 interface ForceLike { players: Set<number> }
 const loc = (c: NativeCtx, v: JassValue): { x: number; y: number } | undefined =>
   c.rt.data<{ x: number; y: number }>(v);
-
-/** `UNIT_TYPE_HERO` — common.j's `ConvertUnitType(0)`. `IsHeroUnitId` asks the type table the
- *  same question `IsUnitType(u, UNIT_TYPE_HERO)` asks an instance, so it goes through the
- *  classification hook that already exists rather than growing one of its own. */
-const UNIT_TYPE_HERO = 0;
 
 /** common.j's `pathingtype` indices (290–297). Only the three our grid actually carries a bit
  *  for are answered; the rest say so once rather than inventing a "no". */
@@ -90,8 +86,9 @@ export function registerPredicateNatives(rt: Runtime): void {
     const index = id === undefined ? -1 : raceIndexOf(c.rt.hooks?.unitRace?.(id) ?? "");
     return c.rt.enumHandle("Race", Math.max(0, index));
   });
-  def(rt, "IsHeroUnitId", (c, a) =>
-    jBool(c.rt.hooks?.isUnitIdType?.(intToRawcode(asInt(a[0])), UNIT_TYPE_HERO) ?? false));
+  // The id's FIRST LETTER, and nothing else: true for any uppercase one — an id that names no
+  // type included — and false for any other (heroUnitId, Hive "Facts Megathread" fact 69).
+  def(rt, "IsHeroUnitId", (_c, a) => jBool(heroUnitId(intToRawcode(asInt(a[0])))));
   // An ILLUSION is a copy the enemy is not meant to be able to tell from the original
   // (docs/illusions.md), which is exactly why a map asks: its own damage triggers must not
   // credit one. 275 call sites, all DotA's.

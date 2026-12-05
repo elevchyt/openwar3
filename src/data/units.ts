@@ -549,6 +549,20 @@ export interface UnitDef {
  * nothing on any of them: the Ogre Magi never Bloodlusted, the Geomancer never Slowed, the
  * Shadow Priest never Healed. Matched on either, in the order the column is read.
  */
+/**
+ * Is a unit type a HERO? The ID says so, not the row it was copied from: a type whose id begins
+ * with an UPPERCASE letter is a hero, any other is not. A custom unit copied from a Peasant under
+ * `Azzz` is a hero, a copy of the Paladin under `hzzz` is not, and `IsHeroUnitId` answers for
+ * any id at all, one that names no type included (`Zzzz`). Hive "Game & Editor — Facts
+ * Megathread" fact 69, measured on Reforged 3.0.x. Every stock row agrees with it (836 in
+ * 1.30.4's UnitBalance.slk, 928 in Reforged's), which is why the install's own rows still read
+ * it off `primary` below and only a map's custom ids are decided here (objectData.ts).
+ */
+export function heroUnitId(id: string): boolean {
+  const c = id.charCodeAt(0);
+  return c >= 65 && c <= 90; // 'A'..'Z'
+}
+
 export function autoArmed(def: { autoAbility: string }, id: string, code: string): boolean {
   return def.autoAbility !== "" && (def.autoAbility === id || def.autoAbility === code);
 }

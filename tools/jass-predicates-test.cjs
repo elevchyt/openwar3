@@ -155,6 +155,14 @@ endfunction
 function FootmanId takes nothing returns boolean
     return IsHeroUnitId('hfoo')
 endfunction
+// The id's first letter decides it, for an id that names no type too (Hive "Facts Megathread"
+// fact 69, Reforged 3.0.x).
+function UpperIds takes nothing returns boolean
+    return IsHeroUnitId('Azzz') and IsHeroUnitId('Mzzz') and IsHeroUnitId('Zzzz')
+endfunction
+function LowerId takes nothing returns boolean
+    return IsHeroUnitId('hzzz') or IsHeroUnitId('0zzz')
+endfunction
 function Loaded takes nothing returns boolean
     return IsUnitLoaded(a)
 endfunction
@@ -301,6 +309,8 @@ check('GetUnitRace of a human is not RACE_ORC', B('GetRaceHumanNotOrc'), false);
 check('GetUnitRace of a creep matches no constant', B('GetRaceCreepIsNone'), false);
 check('a hero type id is a hero', B('HeroId'), true);
 check('…and a Footman is not', B('FootmanId'), false);
+check('any id with an uppercase first letter is a hero id, unknown ones too (issue #427)', B('UpperIds'), true);
+check('…and any other is not', B('LowerId'), false);
 check('IsUnitLoaded: a unit riding in a hold is loaded (issue #298)', B('Loaded'), true);
 check('…and the transport carrying it is not', B('CarrierNotLoaded'), false);
 check('IsUnitInTransport: in the transport that holds it', B('InItsTransport'), true);

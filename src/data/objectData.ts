@@ -28,7 +28,7 @@ import War3MapW3d from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3d/file";
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { PrimaryAttribute, toArmorType, toAttackType, toMoveType, toPrimaryAttribute, toRegenType, toWeaponType } from "./enums";
 import { gameNum } from "./gameplayConstants";
-import { syncPrimaryWeapon, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
+import { heroUnitId, syncPrimaryWeapon, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
 import { emptyAbilityLevel, mdlPath, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry } from "./abilities";
 import { blankItemDef, type ItemDef, type ItemRegistry } from "./items";
 import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
@@ -717,6 +717,13 @@ export function applyMapUnitData(registry: UnitRegistry, w3uBytes: Uint8Array, w
     // …and remembers what it was made from (UnitDef.baseId) — a skin layer's row is already the
     // custom one and keeps the root it carries.
     def.baseId = base.baseId ?? (base.id === obj.newId ? undefined : base.id);
+    // …and is a hero by its OWN id's first letter, not by its base's (heroUnitId — fact 69). A
+    // row that becomes one starts at level 1, as every hero row does (`ulev` leaves it there).
+    if (!layer.skin) {
+      const hero = heroUnitId(obj.newId);
+      if (hero && !def.isHero) def.level = 1;
+      def.isHero = hero;
+    }
     applyMods(def, obj.modifications, trigStr);
     registry.setCustom(obj.newId, def);
     count++;

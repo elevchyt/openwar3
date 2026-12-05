@@ -589,5 +589,19 @@ console.log("\n[unit fields] a HERO's vitals are the game's PRECOMPUTED ones, so
   check("(…and the hero one really did fold)", noHero.hitPoints, 1050);
 }
 
+// A custom unit is a HERO by its own id's first letter, not by the row it was copied from
+// (Hive "Game & Editor — Facts Megathread" fact 69, Reforged 3.0.x; issue #427).
+console.log("\na custom unit's hero status comes from its id, not its base");
+{
+  const reg = new UnitRegistry(new Map([
+    ["hpea", baseDef({ id: "hpea", isHero: false, level: 1 })],
+    ["Hpal", baseDef({ id: "Hpal", isHero: true, level: 1 })],
+  ]));
+  applyMapUnitData(reg, w3u([obj("hpea", "A000", []), obj("Hpal", "h000", []), obj("Hpal", "H001", []), obj("hpea", "n000", [])], []));
+  check("a Peasant copied under an UPPERCASE id is a hero", reg.get("A000").isHero, true);
+  check("…a Paladin copied under a lowercase id is not", reg.get("h000").isHero, false);
+  check("…and the obvious two are unchanged", [reg.get("H001").isHero, reg.get("n000").isHero], [true, false]);
+}
+
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : "\nALL CHECKS PASSED");
 process.exit(failed ? 1 : 0);
