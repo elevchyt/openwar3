@@ -239,8 +239,10 @@ const near = (what, got, want, tol = 0.5) => {
   check("a hero's Regeneration Delay is 1s", target.buffs.find((b) => b.kind === "hot").delay, 1);
 }
 {
-  // "Multiple instances of the heal-over-time effect stack" (Liquipedia) — but two stuns
-  // are one stun, so the stun half takes a group and the regeneration half does not.
+  // "Multiple instances of the heal-over-time effect stack" (Liquipedia) — not on Reforged,
+  // where a unit holds one buff per buff id however many casts land (Hive "Facts Megathread"
+  // fact 29; issue #408): a second staff re-lays BNsa rather than adding a second one. Two
+  // stuns are one stun either way.
   world = newWorld();
   const a = give(unit({ isHero: true }), "ssan");
   const b = give(unit({ isHero: true, x: 1100, y: 1000 }), "ssan");
@@ -248,7 +250,7 @@ const near = (what, got, want, tol = 0.5) => {
   const target = unit({ x: 1400, y: 1000, hp: 100, maxHp: 4000, baseMaxHp: 4000 });
   world.useItem(a.id, 0, target.id, 0, 0);
   world.useItem(b.id, 0, target.id, 0, 0);
-  check("two staves stack two regenerations", target.buffs.filter((x) => x.kind === "hot").length, 2);
+  check("two staves are one regeneration (one buff per buff id)", target.buffs.filter((x) => x.kind === "hot").length, 1);
   check("…but only ever one stun", target.buffs.filter((x) => x.kind === "stun").length, 1);
 }
 

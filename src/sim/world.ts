@@ -17385,8 +17385,12 @@ export class SimWorld {
     t.hp = Math.min(t.maxHp, t.hp + (t.ethereal ? amount * etherealHealBonus() : amount));
   }
 
-  /** Add/refresh a buff. Grouped buffs (auras, Inner Fire) don't stack — the
-   *  strongest wins and its timer refreshes. Ungrouped buffs are independent.
+  /** Add/refresh a buff. A unit holds ONE buff per buff id, however many casts land on it:
+   *  the latest cast's values apply at once — a weaker one included — and the buff ends at the
+   *  LATER of the two end times (Hive "Game & Editor — Facts Megathread" fact 29, measured on
+   *  Reforged 3.0.x; issue #408). A buff is known by its group where it has one (auras, Inner
+   *  Fire, the stances) and otherwise by its buff id, so two Storm Bolts are one stun; a buff
+   *  with neither (a hand-built row) has nothing to be matched by and stays independent.
    *
    *  `auraPass` is the aura pass's own call (applyAuras), and an AURA's value is decided
    *  differently from a cast's: two auras of one type give only the strongest one CURRENTLY in
@@ -17396,19 +17400,28 @@ export class SimWorld {
    *  counting at the next pass even while a weaker one keeps the buff alive (issue #404). */
   private applyBuffInternal(u: SimUnit, init: SimBuffInit, auraPass = false): void {
     const group = init.group ?? "";
-    if (group) {
+    const buffId = init.buffId ?? "";
+    if (group || buffId) {
       // De-dupe per (group, kind): abilities like Avatar/Inner Fire apply an armour
       // AND a damage buff under one group — keying on group alone would drop the 2nd.
+      // An UNGROUPED buff is matched the same way on its buff id, among the other ungrouped
+      // ones — a group is a key other code finds and strips buffs by, so it is never merged
+      // into a buff under another (issue #408).
       // A plain loop, not `find`: this is the aura pass's innermost call (see applyAuras).
       let existing: SimBuff | undefined;
       for (let i = 0; i < u.buffs.length; i++) {
         const b = u.buffs[i];
         // A DRAIN is one LINK's, not the unit's: two Dark Rangers on one victim are two drains,
         // each moving its own life (drainTransfer), so one caster's never refreshes another's.
-        if (b.group === group && b.kind === init.kind && (group !== DRAIN_GROUP || b.sourceId === init.sourceId)) { existing = b; break; }
+        if (group ? b.group === group && b.kind === init.kind && (group !== DRAIN_GROUP || b.sourceId === init.sourceId) : b.buffId === buffId && b.kind === init.kind && !b.group) { existing = b; break; }
       }
       if (existing) {
-        if (auraPass && !this.auraPassHeld.has(existing)) {
+        if (!auraPass) {
+          // A CAST: the latest one's values, at once — a weaker re-cast replaces a stronger
+          // buff rather than being swallowed by it (fact 29). Its clock is the later of the two.
+          existing.value = init.value ?? 0;
+          existing.value2 = init.value2 ?? 0;
+        } else if (!this.auraPassHeld.has(existing)) {
           this.auraPassHeld.add(existing);
           existing.value = init.value ?? 0;
           existing.value2 = init.value2 ?? 0;
@@ -31292,8 +31305,11 @@ export class SimWorld {
             //
             // Both halves run `untilHealed` rather than on a duration, and `ANsa` carries no
             // Dur1 to run on anyway: "Lasts until the unit is fully healed" (Liquipedia).
-            // The regeneration STACKS (same page), so it takes no group — a second staff adds
-            // a second 15 hp/sec — while the stun takes one, since two stuns are one stun.
+            // Liquipedia has the regeneration STACKING — a second staff adding a second 15 hp/sec
+            // — but a unit holds one buff per buff id however many casts land (Hive "Facts
+            // Megathread" fact 29, measured on Reforged 3.0.x; issue #408), so a second staff
+            // re-lays `BNsa` instead: its own numbers, the later of the two clocks. The stun takes
+            // a group of its own, since two stuns are one stun.
             const delay = t.isHero ? d(1) : d(2);
             // fx(ad) is BNsa's own art — Staff_Sanctuary_Target.mdx, worn for as long as the
             // effect runs — plus the buff id the info panel's Status row reads its icon,
