@@ -50,8 +50,10 @@ globals
     boolean typeSetLate = true
     integer damagedAmount = 0
     integer weaponIdx = -1
+    boolean wasAttack = false
 endglobals
 function OnDamaging takes nothing returns nothing
+    set wasAttack = BlzGetEventIsAttack()
     set seenBefore = GetEventDamage()
     call BlzSetEventDamage(GetEventDamage() * 3.0)
     set seenAfterSet = GetEventDamage()
@@ -97,6 +99,11 @@ check('…and GetEventDamage read back what was set', g('seenAfterSet').n, 120);
 check('BlzSetEventAttackType took (ATTACK_TYPE_CHAOS)', blow.attackType, 'chaos');
 check('BlzSetEventDamageType took (DAMAGE_TYPE_FIRE)', blow.damageType, interp.rt.enumIndex(g('DAMAGE_TYPE_FIRE')));
 check("the weapon type crossed by common.j's own name (WEAPON_TYPE_WOOD_HEAVY_BASH)", blow.weaponSound, 'WoodHeavyBash');
+// BlzGetEventIsAttack is WHERE the blow came from, never its type: a DAMAGE_TYPE_NORMAL blow
+// that is not an attack (UnitDamageTarget's, whatever its attack flag) reads false (fact 48, #410).
+check('a NORMAL blow the sim did not stamp as an attack is not one (BlzGetEventIsAttack)', g('wasAttack').b, false);
+interp.fireDamagePhase('damaging', { ...blow, amount: 10, damageType: 4, isAttack: true });
+check('…and one stamped as an attack is', g('wasAttack').b, true);
 
 console.log('\n--- DAMAGED, after them ---');
 blow.amount = 84;
@@ -112,6 +119,10 @@ console.info = () => {};
 const plain = buildInterpreter([common, COMPAT_PRELUDE, blizzard, 'function Quiet takes nothing returns real\n    return GetEventDamage()\nendfunction\n'], { hooks });
 console.info = quiet[0];
 check('one that only READS damage cannot (it keeps the queued events)', plain.scriptModifiesDamage(), false);
+console.info = () => {};
+const asks = buildInterpreter([common, COMPAT_PRELUDE, blizzard, 'function Asks takes nothing returns boolean\n    return BlzGetEventIsAttack()\nendfunction\n'], { hooks });
+console.info = quiet[0];
+check('one that asks BlzGetEventIsAttack needs the live blow (the queue does not carry it)', asks.scriptModifiesDamage(), true);
 
 console.log(failures ? `\n${failures} failure(s).` : '\nAll damage-event checks passed.');
 process.exit(failures ? 1 : 0);

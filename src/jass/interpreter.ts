@@ -2275,7 +2275,7 @@ export class Interpreter {
    * back when this returns (runtime.damageStack). DAMAGING goes to EVENT_UNIT_DAMAGING /
    * EVENT_PLAYER_UNIT_DAMAGING, DAMAGED to the two classic damage events.
    */
-  fireDamagePhase(phase: "damaging" | "damaged", blow: { target: EventUnitInfoLike; source: EventUnitInfoLike | null; amount: number; attackType: string; damageType: number; weaponSound: string }): void {
+  fireDamagePhase(phase: "damaging" | "damaged", blow: { target: EventUnitInfoLike; source: EventUnitInfoLike | null; amount: number; attackType: string; damageType: number; weaponSound: string; isAttack?: boolean }): void {
     const target = this.rt.unitForSim(blow.target as never);
     const source = blow.source ? this.rt.unitForSim(blow.source as never) : JNULL;
     const responses = new Map<string, JassValue>([["TriggerUnit", target], ["EventDamageSource", source], ["EventDamage", jReal(blow.amount)]]);
@@ -2292,10 +2292,16 @@ export class Interpreter {
   }
 
   /** Can this script change a blow? — calls a damage-event setter anywhere, which is what makes
-   *  it need the synchronous path (SimWorld.damageHook). Asked of the loaded functions once. */
+   *  it need the synchronous path (SimWorld.damageHook). Asked of the loaded functions once.
+   *  A script that READS what only the live blow knows — whether it is an attack, and its three
+   *  types — needs that path too: the queued DAMAGED event carries the amount and nothing else,
+   *  so on it `BlzGetEventIsAttack` answered false for every swing in the game. */
   scriptModifiesDamage(): boolean {
     if (this.modifiesDamage === undefined) {
-      const setters = new Set(["BlzSetEventDamage", "BlzSetEventAttackType", "BlzSetEventDamageType", "BlzSetEventWeaponType"]);
+      const setters = new Set([
+        "BlzSetEventDamage", "BlzSetEventAttackType", "BlzSetEventDamageType", "BlzSetEventWeaponType",
+        "BlzGetEventIsAttack", "BlzGetEventAttackType", "BlzGetEventDamageType", "BlzGetEventWeaponType",
+      ]);
       const inExpr = (e: Expr | undefined): boolean => {
         if (!e) return false;
         switch (e.kind) {

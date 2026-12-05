@@ -1908,7 +1908,7 @@ export class Runtime {
    * return the value you set" — jassbot), `BlzSetEventDamage`, and the attack/damage/weapon type
    * getters and setters. The shape is the sim's `DamageBlow`, stated here structurally.
    */
-  readonly damageStack: Array<{ phase: "damaging" | "damaged"; blow: { amount: number; attackType: string; damageType: number; weaponSound: string } }> = [];
+  readonly damageStack: Array<{ phase: "damaging" | "damaged"; blow: { amount: number; attackType: string; damageType: number; weaponSound: string; isAttack?: boolean } }> = [];
   readonly globalArrays = new Map<string, JassArray>();
   /** The DECLARED type of each scalar global. A value does not carry it: blizzard.j and every
    *  editor-written `InitGlobals` assign integer literals to real globals (`set udg_X=0`), so a

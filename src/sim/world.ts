@@ -1659,6 +1659,11 @@ export interface DamageBlow {
   damageType: number;
   /** The weapon's sound class as the data spells it ("MetalMediumSlice"; "" for none). */
   weaponSound: string;
+  /** Is this a unit's ATTACK (`BlzGetEventIsAttack`)? A property of where the blow came from,
+   *  not of its types: "false for every UnitDamageTarget, whatever its `attack` flag" (Hive
+   *  "Game & Editor — Facts Megathread", fact 48), and a DAMAGE_TYPE_NORMAL script blow is
+   *  exactly the case a type-based answer got wrong. True on the attack path alone. */
+  isAttack: boolean;
 }
 
 export interface EventUnitInfo {
@@ -21100,7 +21105,7 @@ export class SimWorld {
     let attackType = opts.attackType;
     if (this.damageHook) {
       const src = this.units.get(sourceId);
-      blow = { target: eventInfo(target), source: src ? eventInfo(src) : null, amount, attackType, damageType, weaponSound: opts.weaponSound ?? "" };
+      blow = { target: eventInfo(target), source: src ? eventInfo(src) : null, amount, attackType, damageType, weaponSound: opts.weaponSound ?? "", isAttack: false };
       if (!this.raiseDamage("damaging", blow)) return 0;
       amount = blow.amount;
       attackType = blow.attackType;
@@ -28852,7 +28857,7 @@ export class SimWorld {
     let blow: DamageBlow | null = null;
     let damageType: number = DamageType.Normal;
     if (this.damageHook) {
-      blow = { target: eventInfo(target), source: attacker ? eventInfo(attacker) : null, amount: rawDamage, attackType, damageType: DAMAGE_TYPE_NORMAL, weaponSound };
+      blow = { target: eventInfo(target), source: attacker ? eventInfo(attacker) : null, amount: rawDamage, attackType, damageType: DAMAGE_TYPE_NORMAL, weaponSound, isAttack: true };
       if (!this.raiseDamage("damaging", blow)) return 0;
       rawDamage = blow.amount;
       attackType = blow.attackType;
@@ -29455,7 +29460,7 @@ export class SimWorld {
     let blow = raised;
     if (this.damageHook && !blow) {
       const src = attackerId ? this.units.get(attackerId) : undefined;
-      blow = { target: eventInfo(target), source: src ? eventInfo(src) : null, amount, attackType: AttackType.Spells, damageType: 0, weaponSound };
+      blow = { target: eventInfo(target), source: src ? eventInfo(src) : null, amount, attackType: AttackType.Spells, damageType: 0, weaponSound, isAttack: false };
       if (!this.raiseDamage("damaging", blow)) return 0;
       amount = blow.amount;
       weaponSound = blow.weaponSound;

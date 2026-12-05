@@ -6279,7 +6279,8 @@ export class MapViewerScene {
     // it here the trigger registers and the sim never captures a blow to raise it with.
     sw.captureDamage = any("unitEvent", 52) || any("playerUnitEvent", 308);
     // …and for a script that can CHANGE a blow (it registers a DAMAGING event, or calls
-    // BlzSetEventDamage / a BlzSetEvent…Type anywhere), the damage events are raised WHILE the blow
+    // BlzSetEventDamage / a BlzSetEvent…Type anywhere, or reads BlzGetEventIsAttack or a
+    // BlzGetEvent…Type, which only the live blow knows), the damage events are raised WHILE the blow
     // is dealt, synchronously, so what the handlers set is what lands (SimWorld.damageHook). Every
     // other map keeps the queued EVENT_UNIT_DAMAGED above, exactly as it was.
     const damaging = any("unitEvent", 314) || any("playerUnitEvent", 315);

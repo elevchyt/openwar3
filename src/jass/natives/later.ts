@@ -408,11 +408,14 @@ export function registerLaterNatives(rt: Runtime): void {
   // SetTerrainFogExV(style, zstart, zend, density, …, red, green, blue) — the classic fog
   // (style, zstart, zend, density, red, green, blue) with the height/linear terms left out.
   def(rt, "SetTerrainFogExV", (c, a) => via(c, "SetTerrainFogEx", [a[0], a[1], a[2], a[3], a[8], a[9], a[10]].map((v) => v ?? JNULL)));
-  // A blow's own answer to "was this an attack": DAMAGE_TYPE_NORMAL (4) is what a weapon
-  // deals and no spell does. Read off the blow being dealt; false outside one.
+  // A blow's own answer to "was this an attack": where it CAME FROM, which the sim stamps on it
+  // (DamageBlow.isAttack) — never its damage type. "BlzGetEventIsAttack is false for every
+  // UnitDamageTarget, whatever its `attack` flag" (Hive "Game & Editor — Facts Megathread",
+  // fact 48), and reading DAMAGE_TYPE_NORMAL as "an attack" made every NORMAL script blow one.
+  // Read off the blow being dealt; false outside one.
   def(rt, "BlzGetEventIsAttack", (c) => {
     const b = c.rt.damageStack[c.rt.damageStack.length - 1];
-    return jBool(!!b && b.blow.damageType === 4);
+    return jBool(!!b && b.blow.isAttack === true);
   });
 
   // ======================================================================================

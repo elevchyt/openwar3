@@ -110,6 +110,17 @@ console.log("\nthe script's own UnitDamageTarget and a spell's damage raise it t
   check("a spell's direct damage: DAMAGING (type UNKNOWN) and DAMAGED", JSON.stringify(seen), JSON.stringify([["damaging", 30, 0], ["damaged", 30, 0]]));
 }
 
+console.log("\nwhich blows are ATTACKS (BlzGetEventIsAttack — fact 48, #410)");
+{
+  const a = unit(), b = unit();
+  const flags = [];
+  world.damageHook = (phase, blow) => { if (phase === "damaging") flags.push(blow.isAttack); };
+  hit(a, b, 10);
+  world.damageTarget(a.id, b.id, 10, { attack: true, ranged: false, attackType: "normal", magic: false, universal: false, damageType: 4 });
+  world.landDamage(b, 10, a.id, false);
+  check("a swing is; UnitDamageTarget is not, even attack=true + DAMAGE_TYPE_NORMAL; a spell is not", JSON.stringify(flags), JSON.stringify([true, false, false]));
+}
+
 console.log("\na spell-immune target: DAMAGING always fires, DAMAGED only for what hits it (fact 49, #403)");
 {
   const a = unit(), b = unit({ magicImmune: true });
