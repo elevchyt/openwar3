@@ -75,6 +75,7 @@ const CHUNK = [
   'function readsGlobal() return bj_MAX_PLAYERS end',
   'function writesGlobal() bj_isSinglePlayer = true return bj_isSinglePlayer end',
   'function sandbox() return (io == nil) and (os == nil) and (load == nil) and (require == nil) end',
+  'function eventIdOutside() local e = GetTriggerEventId() return (e ~= nil) and (type(e) == "userdata") and (GetHandleId(e) == 0) end',
   '',
   'slept = 0',
   'function sleeper()',
@@ -124,6 +125,8 @@ check('a common.j constant reads through', call('readsGlobal').n, 12); // bj_MAX
 check('a JASS global written from Lua…', call('writesGlobal').b, true);
 check('…is the same variable JASS sees', interp.rt.globals.get('bj_isSinglePlayer').b, true);
 check('the sandbox has no doors out', call('sandbox').b, true);
+// Fact 14: outside an event the id is a HANDLE with id 0 in Reforged's Lua, not nil.
+check('GetTriggerEventId outside an event is a handle with id 0', call('eventIdOutside').b, true);
 
 console.log('\n--- config() ---');
 interp.run('config', []);

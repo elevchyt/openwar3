@@ -89,6 +89,22 @@ const INTERCEPTED = new Set(["TriggerSleepAction", "PolledWait"]);
  */
 const LUA_ONLY = new Set(["FourCC"]);
 
+/**
+ * Engine calls whose "nothing" is a HANDLE in Lua rather than nil.
+ *
+ * In the game's VM an enum handle IS its integer, so `GetTriggerEventId()` outside an event —
+ * a `TriggerExecute`, a timer callback — is the raw 0, which JASS reads as null (and that is
+ * what the native answers here, natives/events.ts). Reforged's Lua wraps the same 0 as a handle
+ * with id 0, not nil (Hive "Game & Editor — Facts Megathread", fact 14, measured on Reforged
+ * 3.0.x), so a Lua map's `GetHandleId(GetTriggerEventId())` reads 0 instead of raising "bad
+ * argument", and a nil check on it is false. Index 0 of the event enums is
+ * `EVENT_GAME_VICTORY = ConvertGameEvent(0)` (common.j), which is exactly the handle the VM's
+ * raw 0 would be compared against, so it is that interned constant.
+ */
+const NULL_AS_HANDLE: Readonly<Record<string, (rt: Runtime) => JassValue>> = {
+  GetTriggerEventId: (rt) => rt.enumHandle("GameEvent", 0),
+};
+
 /** Base-library names a downloaded map has no business reaching. */
 const SANDBOX_REMOVE = ["io", "os", "package", "require", "dofile", "loadfile", "load", "loadstring", "collectgarbage", "debug"];
 
@@ -332,6 +348,7 @@ export function createLuaMapScript(interp: Interpreter, seed: number): LuaMapScr
         rt.warnOnce(name, `threw from Lua: ${(err as Error).message}`);
         out = JNULL;
       }
+      if (out.k === "null") out = NULL_AS_HANDLE[name]?.(rt) ?? out;
       push(C, out);
       return 1;
     });
