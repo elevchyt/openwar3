@@ -2173,8 +2173,11 @@ Echo Isles: town hall + 5 workers, 500/150, teams unchanged.
   `_SELL`/`_SELL_ITEM` fire; `..._SELECTED`/`_DESELECTED` — 7.28; `EVENT_PLAYER_STATE_LIMIT` — 7.2i.)*
 - **Natives on demand** — use `pnpm jass:coverage` to prioritise what is left, and see the caveat on its number above
   (it is a floor: anything a map reaches through a BJ is under-counted).
-- **The 7.23 weather ambient sound bed** (`AmbientSound` — "AmbientSoundRain") is parsed off `Weather.slk` onto the def
-  and carried there, but nothing plays it. It is a label the 7.20 `SoundBoard` already knows how to resolve.
+- ~~The 7.23 weather ambient sound bed~~ — **plays** (`MapViewerScene.syncWeatherBeds`): an enabled effect whose rect
+  holds the camera's focus sounds its `AmbientSound` row ("AmbientSoundRain" → RainAmbience.wav, "AmbientSoundTestWind"
+  → WindLoopStereo.wav) through the AMBIENT volume group, looped and unpositioned (the rows carry no WANT3D). Tying it
+  to the rect is OURS — nothing we have says when the real client starts and stops it. Live on Monsoon: the rain's
+  loop is playing, `EnableWeatherEffect(…, false)` stops it and turning the storm back on restarts it.
 - **The 7.21 countdown format is still not ground-truthed** — M:SS under an hour / HH:MM:SS over is *inferred* from the
   `Game.dll` string dump, not measured. To settle it, read the clock off a real client.
 

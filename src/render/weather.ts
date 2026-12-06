@@ -304,6 +304,23 @@ export class WeatherOverlay {
     this.nextId = Math.max(this.nextId, s.nextId);
   }
 
+  /** The ambient beds (`Weather.slk` `AmbientSound` — "AmbientSoundRain",
+   *  "AmbientSoundTestWind") of every ENABLED effect whose rect holds the point the camera is
+   *  looking at: where its particles are being drawn, which is where the player is standing in
+   *  the weather. The rows are AmbienceSounds.slk labels with no WANT3D flag, so the bed is the
+   *  whole screen's, not a source in the world. WHEN the real client starts and stops it is not
+   *  documented anywhere we have; tying it to the rect the rain falls in is OURS. */
+  ambienceAt(x: number, y: number): Set<string> {
+    const out = new Set<string>();
+    for (const e of this.effects.values()) {
+      const label = e.def.ambientSound;
+      if (!label || !e.enabled) continue;
+      const a = e.area;
+      if (x >= a.minX && x <= a.maxX && y >= a.minY && y <= a.maxY) out.add(label);
+    }
+    return out;
+  }
+
   /** For the live checks: how many particles are actually in flight. */
   get particleCount(): number {
     return this.live;

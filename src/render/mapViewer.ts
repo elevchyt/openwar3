@@ -1447,6 +1447,8 @@ export class MapViewerScene {
   // the ids we register from spawnUnit so they can be pruned when the building dies.
   private splats: UberSplatOverlay | null = null;
   private weather: WeatherOverlay | null = null; // AddWeatherEffect — rain/snow/fog (7.23)
+  /** The weather beds now playing (AmbienceSounds labels) — see syncWeatherBeds. */
+  private weatherBeds = new Set<string>();
   private weatherSampler: HeightSampler | null = null;
   private weatherDefs: WeatherRegistry | null = null; // TerrainArt\Weather.slk (loaded on first use)
   private uberSplats: UberSplatRegistry | null = null;
@@ -5882,6 +5884,30 @@ export class MapViewerScene {
   /** Merge the map's custom object data (war3map.w3u units + war3map.w3a abilities)
    *  into the registry overlays (Phase 7 — issue #33). Best-effort: a missing/bad file
    *  just means the map runs with base-game types only. Clears prior overlays first. */
+  /**
+   * The weather's AMBIENT BED (`Weather.slk` `AmbientSound`): the rain's hiss, the wind under
+   * a blizzard. Every rain and wind row names one — "AmbientSoundRain" (RainAmbience.wav) and
+   * "AmbientSoundTestWind" (WindLoopStereo.wav) in `UI\SoundInfo\AmbienceSounds.slk` — and
+   * it is played the way the map's other ambient beds are, through the AMBIENT volume group
+   * (Options' Ambient Sounds box), looped and not positioned. It sounds while the camera is
+   * looking into an enabled effect's rect (WeatherOverlay.ambienceAt — that rule is OURS), so
+   * a map that turns its storm off, or a camera that leaves it, takes the sound away with the
+   * rain. A pause leaves it running, as it leaves the menu's wind.
+   */
+  private syncWeatherBeds(): void {
+    const want = this.weather ? this.weather.ambienceAt(this.target[0], this.target[1]) : new Set<string>();
+    for (const label of this.weatherBeds) {
+      if (want.has(label)) continue;
+      this.sounds?.setAmbienceLoop(label, false);
+      this.weatherBeds.delete(label);
+    }
+    for (const label of want) {
+      if (this.weatherBeds.has(label)) continue;
+      this.sounds?.setAmbienceLoop(label, true);
+      this.weatherBeds.add(label);
+    }
+  }
+
   private loadMapObjectData(): void {
     this.mapFormat = UNKNOWN_FORMAT; // before the early return below, or the last map's leaks in
     this.registry.clearCustom();
@@ -19203,6 +19229,7 @@ export class MapViewerScene {
         this.weather.update(wdt / 1000, { targetX: this.target[0], targetY: this.target[1], distance: this.distance });
         this.weather.render(cam.viewProjectionMatrix, cam.location, cam.directionX, cam.directionY);
       }
+      this.syncWeatherBeds();
       // Building-placement footprint grid (green = buildable, red = obstructed) — drawn
       // over the world while a build is being positioned so the player sees the pathing
       // collider and which cells block the site. Reuses the debug-collider overlay pass.
@@ -19326,6 +19353,7 @@ export class MapViewerScene {
     this.multiboard = null;
     this.weather?.dispose();
     this.weather = null;
+    this.syncWeatherBeds(); // no weather, no bed — the SoundBoard outlives the match
     this.leaderboard = null;
     this.timerDialogs?.dispose();
     this.timerDialogs = null;
