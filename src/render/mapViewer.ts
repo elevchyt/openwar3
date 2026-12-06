@@ -3627,25 +3627,36 @@ export class MapViewerScene {
 
   /**
    * Go to step `t` of the replay. FORWARD is a race: the steps are run as fast as a frame
-   * allows, silently, and the picture is drawn once a frame (`advanceSim`). BACK loads the
-   * nearest KEYFRAME the replay took of itself over the match being watched — in place, with
-   * the map, its models and the sounds all left standing — and races the rest (issue #454).
-   * Where that cannot be done (`inPlaceRefusal`), or there is no keyframe that early, the
-   * replay is laid out again from its start (`onReplayRewind`, main.ts) — from a keyframe if
-   * there is one — with everything the watcher had set carried over.
+   * allows, silently, and the picture is drawn once a frame (`advanceSim`) — unless the replay
+   * has been played or raced that far before, in which case it JUMPS to the last keyframe it
+   * took on the way and races only the rest (`KEYFRAME_JUMP_MIN`). BACK loads the nearest
+   * KEYFRAME the replay took of itself over the match being watched — in place, with the map,
+   * its models and the sounds all left standing — and races the rest (issue #454). Where that
+   * cannot be done (`inPlaceRefusal`), or there is no keyframe that early, the replay is laid
+   * out again from its start (`onReplayRewind`, main.ts) — from a keyframe if there is one —
+   * with everything the watcher had set carried over; a forward seek just races.
    */
   private seekReplay(t: number): void {
     const play = this.replayPlayback;
-    if (!play) return;
+    // ONE seek at a time: a second one while a race is under way is refused (the panel veils
+    // its controls for as long, ui/replayPanel.ts) — the watcher waits for the first to land.
+    if (!play || this.replaySeekTo !== null) return;
     t = Math.max(0, Math.min(play.lastTick, Math.round(t)));
     const now = this.simTick - this.replayTick0;
     if (t >= now) {
+      if (t > now && this.loadKeyframeInPlace(t, now + MapViewerScene.KEYFRAME_JUMP_MIN)) return;
       this.replaySeekTo = t > now ? t : null;
       return;
     }
     if (this.loadKeyframeInPlace(t)) return;
     this.onReplayRewind?.(t, this.replayView());
   }
+
+  /** How far AHEAD a keyframe has to be for a forward seek to jump to it rather than race
+   *  there: the steps a race covers in about the time a load takes. Ours, measured — a load
+   *  is 100–130 ms and a race ~800 steps a second, both on a niced headless SwiftShader run of
+   *  a 6:35 one-on-one — and rounded well up, since a jump that saves nothing is a hitch. */
+  private static readonly KEYFRAME_JUMP_MIN = 5 * SIM_HZ;
 
   /** Why a keyframe cannot be loaded over the match being watched, or null if it can. Each
    *  reason is something the load would have to UNDO and has no way to: a script's own
@@ -3662,20 +3673,23 @@ export class MapViewerScene {
   }
 
   /**
-   * Seek BACK to step `t` without laying the map out again (issue #454): the nearest keyframe
+   * Seek to step `t` without laying the map out again (issue #454): the nearest keyframe
    * is written over this very match — the world, the controller and the script as a saved game
    * would be, into the objects already standing — and the picture is reconciled with it
    * (`applySave` in place). The inputs start again after the keyframe and the rest is a forward
-   * race. False when there is no keyframe at or before `t` or it cannot be loaded here; the
-   * caller then lays the replay out again, which writes the whole match afresh, so a load that
-   * failed half-way leaves nothing behind.
+   * race. A seek FORWARD names `after`, the step a keyframe must lie beyond to be worth a load
+   * (one at or behind it is a race already under way). False when there is no such keyframe at
+   * or before `t` or it cannot be loaded here; the caller then races, or lays the replay out
+   * again — which writes the whole match afresh, so a load that failed half-way leaves nothing
+   * behind. (A forward seek whose load THROWS has a half-written match and nothing to lay it
+   * out again, so it is handed to the rewind as well.)
    */
-  private loadKeyframeInPlace(t: number): boolean {
+  private loadKeyframeInPlace(t: number, after = -1): boolean {
     const play = this.replayPlayback;
     const store = this.replayKeyframes;
     if (!play || !store || store.replay !== play.replay) return false;
     const key = store.nearest(t);
-    if (!key) return false;
+    if (!key || key.t <= after) return false;
     const took = performance.now();
     let save: LoadableSave;
     try {
@@ -3685,7 +3699,7 @@ export class MapViewerScene {
     }
     const refused = this.inPlaceRefusal(save.scene as SavedScene);
     if (refused) {
-      if (import.meta.env.DEV) console.info(`[replay] keyframe not loaded in place (${refused}): laying the replay out again`);
+      if (import.meta.env.DEV) console.info(`[replay] keyframe not loaded in place (${refused})`);
       return false;
     }
     const view = this.replayView();
@@ -3693,7 +3707,8 @@ export class MapViewerScene {
       this.applySave(save, true, view);
     } catch (err) {
       console.warn("[replay] a keyframe could not be loaded in place; laying the replay out again:", err);
-      return false;
+      if (after >= 0) this.onReplayRewind?.(t, view); // forward: the match is half-written, and only a layout mends it
+      return after >= 0;
     }
     // The step count and the inputs start again where the keyframe was taken, exactly as a
     // keyframe loaded on a fresh layout starts them (beginReplay).
@@ -4086,7 +4101,10 @@ export class MapViewerScene {
   }
 
   private saveRegistries(): SaveRegistries {
-    return { units: this.registry, abilities: this.abilities, items: this.items, upgrades: this.upgrades, tech: this.tech };
+    return {
+      units: this.registry, abilities: this.abilities, items: this.items, upgrades: this.upgrades, tech: this.tech,
+      footprints: { all: this.footprints, get: (key) => this.footprintByKey(key) },
+    };
   }
 
   /** The roots of a saved game's state (game/save/matchSave.ts). The SAME shape on both ends:
@@ -18135,7 +18153,17 @@ export class MapViewerScene {
    *  doodad's footprint rotates with it — see `quarterTurns`). Cached per turn count so
    *  the unstamp of a felled tree hands back exactly the cells its stamp took. */
   private footprintFor(texPath: string, angle?: number): Footprint | null {
-    const turns = angle === undefined ? 0 : quarterTurns(angle);
+    return this.footprintTurned(texPath, angle === undefined ? 0 : quarterTurns(angle));
+  }
+
+  /** A footprint by the key `footprintFor` caches it under — how a saved game names one. */
+  private footprintByKey(key: string): Footprint | null {
+    const bar = key.lastIndexOf("|");
+    const turns = bar < 0 ? 0 : Number(key.slice(bar + 1));
+    return Number.isInteger(turns) && turns >= 0 && turns < 4 ? this.footprintTurned(bar < 0 ? key : key.slice(0, bar), turns) : null;
+  }
+
+  private footprintTurned(texPath: string, turns: number): Footprint | null {
     const key = turns === 0 ? texPath : `${texPath}|${turns}`;
     let fp = this.footprints.get(key);
     if (fp === undefined) {

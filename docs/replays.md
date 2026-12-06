@@ -286,6 +286,13 @@ its models, the sounds and the music left standing, so there is no loading scree
 where that cannot be done does the replay lay the map out again (`main.ts` `rewindReplay`) and
 load the keyframe on top the way Load Game loads a save, or race from the start with none.
 
+A seek FORWARD into ground the replay has played or raced before does the same: it jumps to the
+last keyframe before the target that is at least `KEYFRAME_JUMP_MIN` (5 game seconds) ahead, and
+races only the rest — 0:50 → 5:33 in 0.46 s against a 19.4 s race. Into ground never played there
+is no keyframe yet, and it races (taking them as it goes). And there is ONE seek at a time:
+`seekReplay` refuses another while a race is under way, and the replay panel veils its transport
+row and stops the timeline taking clicks for as long (`.rp.seeking`), still showing the progress.
+
 - **The step and the phase.** A keyframe is taken at the END of a step (`replayStepDone`, after
   the step's last input and its state check), which is exactly where one step's inputs stop and
   the next's begin. On the load the step count starts there (`replayTick0`) and so do the inputs
@@ -338,7 +345,8 @@ IN PLACE, on a 6:35 two-Insane-Computer+ Echo Isles replay with `?dev&replaychec
 itself is 100–130 ms (parse and decode a 9–13 MB keyframe, reconcile the picture), so 6:33 → 2:30
 took 0.1 s and 6:33 → 3:25 (a 26-second race from the 3:00 keyframe) 1.7 s, against ~10 s for
 the same seek laid out again — and no check failed across four seeks back and the plays forward
-over them. The whole match state (`devStateHash`, every root, every field) at step 12345 reached
+over them. The state at 5:33 reached by a plain race from the start, by a forward jump and by a
+race after a seek back is the same `devStateHash` all three ways. The whole match state (`devStateHash`, every root, every field) at step 12345 reached
 in place is IDENTICAL to the one reached by laying the map out and loading the same keyframe; after
 each load every unit has exactly one body, the corpses drawn are the sim's, and the felled trees
 stand again and come down again. `tools/replay-keyframes-test.cjs` also loads each keyframe over

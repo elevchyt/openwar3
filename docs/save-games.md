@@ -42,7 +42,11 @@ load. Three kinds of thing in the graph are not state:
 
 - **externals** — the static world the match was built from (the object tables' rows). A unit that
   holds its type's weapon row holds a pointer into data the loaded game reads from the same
-  install, so it is written as a key (`unit:hfoo/weapons/0`) and looked up again.
+  install, so it is written as a key (`unit:hfoo/weapons/0`) and looked up again. So is a pathing
+  FOOTPRINT (`fp:<path texture>`, `SaveRegistries.footprints`): one read-only shape the scene's
+  `footprintFor` cache hands every building and tree of a kind, so a load hands the same object
+  back — written as data, the loaded buildings held copies beside the shared one, the same contents
+  in a match a state hash could still tell apart from the one that was saved.
 - **wiring** — functions: hooks, callbacks, samplers. The match a save is loaded into already has
   them.
 - **opaque / transient** — a WeakMap, a GPU instance, a DOM node; and per class the fields

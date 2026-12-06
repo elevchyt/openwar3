@@ -1971,6 +1971,18 @@ body.hud-widget-skinned .obs-sel-bar .obs-bar-fill.progress { background: var(--
 .rp-checks { display: flex; gap: calc(var(--rp-gap) * 3); align-items: center; pointer-events: auto; }
 .rp .hud-autocam.rp-autocam, .rp .hud-autocam.rp-check { position: static; left: auto; top: auto; }
 .rp.diverged .rp-track { box-shadow: 0 0 0 1px #c33; }
+/* A SEEK under way (ReplayPanel.refresh): the transport row is veiled and takes no press, and
+   the timeline takes no click — it still says "Rewinding…" / "Skipping…" and fills as it goes.
+   The scene refuses a second seek anyway (seekReplay); this is that refusal made visible. */
+.rp-row { position: relative; }
+.rp.seeking .rp-row::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+.rp.seeking .rp-track { pointer-events: none; }
 /* The badge: which OpenWar3 the replay is — the panel's last line. */
 .rp-version { white-space: nowrap; font-size: 0.85em; color: #9a9a9a; text-shadow: 1px 1px 0 #000; pointer-events: none; }
 /* The REPLAY WINDOW's own loading line (src/replayBoot.ts) — it has no load gate and no menu. */

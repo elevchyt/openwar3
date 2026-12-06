@@ -147,7 +147,7 @@ export class ReplayPanel {
       return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))) * state().total);
     };
     this.track.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || state().seeking !== null) return; // one seek at a time (refresh)
       e.preventDefault();
       this.dragging = true;
       this.track.setPointerCapture?.(e.pointerId);
@@ -230,6 +230,10 @@ export class ReplayPanel {
     const speed = speedLabel(s.speed);
     const seeking = s.seeking !== null ? (s.seeking < s.tick ? "Rewinding…" : "Skipping…") : null;
     this.root.classList.toggle("paused", s.paused);
+    // One seek at a time: while one runs the transport row is veiled and the timeline takes no
+    // click (style.css `.rp.seeking`) — the scene refuses a second one anyway (seekReplay).
+    this.root.classList.toggle("seeking", s.seeking !== null);
+    if (s.seeking !== null) this.hoverMark.hidden = true;
     this.root.classList.toggle("diverged", s.diverged !== null);
     // Paused, the button shows what pressing it DOES: play.
     const face = this.driver.blpUrl(s.paused ? PLAY_ICON : this.driver.skinPath("ReplayPauseIcon"));

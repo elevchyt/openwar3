@@ -151,7 +151,8 @@ of itself (a saved game every thirty game seconds, `src/game/replayKeyframes.ts`
 the rest — taken only at a step's END and never with a path search in flight, or the keyframe
 would change the match it is a picture of — and loads it IN PLACE, over the match being watched,
 with no loading screen (`loadKeyframeInPlace`: the picture of the later match is reconciled, trees
-and mines stand again, the GRID is never stamped — it is the save's). In a LAN game only the HOST records, and it hands every
+and mines stand again, the GRID is never stamped — it is the save's); a seek FORWARD over ground
+already played jumps to a keyframe the same way, and only one seek runs at a time. In a LAN game only the HOST records, and it hands every
   peer the file when the game ends (`replaypart`, docs/replays.md) — which is why a closing
   direct link DRAINS before it tears down (`DirectLinks.close`).
 - **Saved games:** read [`docs/save-games.md`](docs/save-games.md) before touching

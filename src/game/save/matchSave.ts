@@ -29,6 +29,12 @@ export interface SaveRegistries {
   items: ItemRegistry;
   upgrades: UpgradeRegistry;
   tech: TechRegistry;
+  /** The scene's pathing FOOTPRINTS, by the key it caches them under (`MapViewerScene.footprintFor`):
+   *  one shape shared by every building and tree of a kind, read-only, which a save writes as
+   *  that key so a load hands back the SAME object. Written as data instead, every loaded
+   *  building held a copy beside the shared one the later buildings took — the same contents,
+   *  but not the same match, as a state hash taken after a load and after a race tells apart. */
+  footprints?: { all: ReadonlyMap<string, object | null>; get: (key: string) => object | null };
 }
 
 /** The registries' rows, indexed for the encoder. Both what `get` answers (a map's own row over
@@ -50,6 +56,7 @@ export function externalsFor(r: SaveRegistries): ExternalIndex {
   ix.add("reg", "items", r.items);
   ix.add("reg", "upgrades", r.upgrades);
   ix.add("reg", "tech", r.tech);
+  for (const [key, fp] of r.footprints?.all ?? []) if (fp) ix.add("fp", encodeURIComponent(key), fp);
   return ix;
 }
 
@@ -70,6 +77,7 @@ export function externalResolver(r: SaveRegistries): (key: string) => unknown {
     ["upg", (id) => r.upgrades.get(id)],
     ["upgbase", (id) => r.upgrades.base(id)],
     ["reg", (id) => (r as unknown as Record<string, unknown>)[id]],
+    ["fp", (id) => r.footprints?.get(id) ?? undefined],
   ]);
   return (key) => resolveExternalKey(key, sources);
 }
