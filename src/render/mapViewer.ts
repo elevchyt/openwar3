@@ -1895,6 +1895,12 @@ export class MapViewerScene {
    *  finds it again without threading a second path through every push site. */
   private iconSource = new Map<string, string>();
   private localPlayer = 0;
+  /** Whose tech, food and bank the command card is priced against: the selected unit's OWNER
+   *  when we command it through shared control (issue #397 — a leaver's base is run on the
+   *  leaver's gold), else ourselves. RtsController.cardPlayerFor. */
+  private get cardPlayer(): number {
+    return this.rts?.cardPlayerFor(this.rts.selectedSimUnit()?.id ?? null) ?? this.localPlayer;
+  }
   /**
    * This machine holds NO seat: it is watching (Custom Game → Advanced Options → Observer
    * Mode; `MeleeConfig.observer`).
@@ -7818,7 +7824,7 @@ export class MapViewerScene {
     // down (Authority, `build`), so the fourth tower of a row the stash cannot cover is a
     // "Not enough gold." at the click, with the ghost still on the cursor — and clearing the
     // queue later hands back every building in it that never started.
-    if (!this.canAfford(p.def.goldCost, p.def.lumberCost)) return;
+    if (!this.canAfford(p.def.goldCost, p.def.lumberCost, this.rts.simWorld.units.get(p.workerId)?.owner ?? this.localPlayer)) return; // the WORKER's owner pays (#397)
     // Affordability, the charge and the order are all the authority's now — the renderer
     // used to charge the stash itself and post the price into the order (docs/multiplayer.md).
     if (!this.rts.execute(this.localPlayer, {
@@ -15242,10 +15248,10 @@ export class MapViewerScene {
   private pushReviveButtons(sel: SelectionInfo, out: CommandButton[]): void {
     const world = this.rts!.simWorld;
     const t = this.tech.get(sel.typeId);
-    const fallen = world.fallenHeroesOf(this.localPlayer);
+    const fallen = world.fallenHeroesOf(this.cardPlayer);
     if (!fallen.length) return;
-    const stash = this.rts!.stashFor(this.localPlayer);
-    const food = this.rts!.foodFor(this.localPlayer);
+    const stash = this.rts!.stashFor(this.cardPlayer);
+    const food = this.rts!.foodFor(this.cardPlayer);
     // Which heroes THIS building can bring back — the same two rules the authority applies
     // (see its `revive` case): an ALTAR takes any hero of yours, Tavern heroes included;
     // a TAVERN takes any of yours, neutral and race-specific alike — and only a Tavern: a
@@ -15303,10 +15309,10 @@ export class MapViewerScene {
     const world = this.rts!.simWorld;
     const ids: number[] = [];
     for (const u of world.units.values()) {
-      if (u.owner !== this.localPlayer || u.isIllusion || u.hp <= 0) continue;
+      if (u.owner !== this.cardPlayer || u.isIllusion || u.hp <= 0) continue;
       if (this.registry.get(u.typeId)?.isHero) ids.push(u.id);
     }
-    for (const f of world.fallen.values()) if (f.owner === this.localPlayer) ids.push(f.id);
+    for (const f of world.fallen.values()) if (f.owner === this.cardPlayer) ids.push(f.id);
     ids.sort((a, b) => a - b);
     const i = ids.indexOf(heroId);
     return i < 0 ? 0 : i;
@@ -15325,8 +15331,8 @@ export class MapViewerScene {
     const sold = new Set([...t.sellunits, ...scripted]);
     const list = [...t.trains, ...t.sellunits, ...scripted];
     if (!list.length) return;
-    const food = this.rts!.foodFor(this.localPlayer);
-    const stash = this.rts!.stashFor(this.localPlayer);
+    const food = this.rts!.foodFor(this.cardPlayer);
+    const stash = this.rts!.stashFor(this.cardPlayer);
     // WC3's hero rules (shared by altars + taverns), and BOTH of them are tech caps a script
     // set rather than engine law — Blizzard.j's MeleeStartingHeroLimit is the only thing that
     // ever sets them (see TechState.heroLimit). Under them, a hero you already own or have in
@@ -15336,10 +15342,10 @@ export class MapViewerScene {
     //
     // The roster itself is the AUTHORITY's — the card is a picture of what `execute` allows,
     // and the two used to keep separate copies of the same walk.
-    const heroes = this.rts!.heroCensus(this.localPlayer);
+    const heroes = this.rts!.heroCensus(this.cardPlayer);
     let heroCount = 0;
     for (const n of heroes.values()) heroCount += n;
-    const rosterLimit = world.tech?.heroLimit(this.localPlayer) ?? -1;
+    const rosterLimit = world.tech?.heroLimit(this.cardPlayer) ?? -1;
     const atHeroCap = rosterLimit >= 0 && heroCount >= rosterLimit;
     // Some races share a buttonpos between two VISIBLE trainees (Orc's Grunt & Demolisher are
     // both 0,0; Shaman & Spirit Walker collide too), so when a slot is already taken the button
@@ -15372,10 +15378,10 @@ export class MapViewerScene {
       // An `rtma` upgrade can make a unit unavailable outright too — the plain Siege Engine
       // vanishes from the Workshop card the moment Barrage is researched, replaced by the
       // Barrage-equipped one. Both are a hide, not a grey-out.
-      if (this.rts!.typeCapReached(this.localPlayer, uid, heroes)) continue;
+      if (this.rts!.typeCapReached(this.cardPlayer, uid, heroes)) continue;
 
       const owned = this.trainTier(uid, heroCount);
-      const freeHero = d.isHero && this.rts!.hasFreeHero(this.localPlayer); // first hero is free
+      const freeHero = d.isHero && this.rts!.hasFreeHero(this.cardPlayer); // first hero is free
       const gold = freeHero ? 0 : d.goldCost;
       const lumber = freeHero ? 0 : d.lumberCost;
       // A SOLD unit is on a shelf, and an empty shelf is a COOLDOWN, not a "no": a Tavern's
@@ -15394,8 +15400,8 @@ export class MapViewerScene {
       // the same thing, so both come off the one answer, exactly as the item wares do.
       const gated = !sold.has(uid) || world.soldUnitNeedsTech(uid);
       const metTech = gated
-        ? world.canMake(this.localPlayer, uid, owned)
-        : world.tech?.maxAllowed(this.localPlayer, uid) !== 0;
+        ? world.canMake(this.cardPlayer, uid, owned)
+        : world.tech?.maxAllowed(this.cardPlayer, uid) !== 0;
       // FOOD is part of the price: a unit the supply has no room for is refused at the click
       // (trainRefusal), trained or hired alike.
       const afford = stash.gold >= gold && stash.lumber >= lumber
@@ -15437,31 +15443,31 @@ export class MapViewerScene {
    *  the research lands, and only then shows the next rank (greyed or not on its own terms).
    *  Steel is never queued behind Iron (developer, against the real client). */
   private pushResearchButtons(sel: SelectionInfo, out: CommandButton[]): void {
-    if (sel.owner !== this.localPlayer) return; // you don't research at someone else's shop
+    if (!this.rts!.localManages(sel.id)) return; // you don't research at someone else's shop
     const world = this.rts!.simWorld;
     const state = world.tech;
-    const stash = this.rts!.stashFor(this.localPlayer);
+    const stash = this.rts!.stashFor(this.cardPlayer);
     const researches = this.tech.researches(sel.typeId);
     if (!researches.length) return; // nothing this building can research — don't sweep the units
     // An upgrade belongs to the PLAYER, not to the building paying for it, so a Blacksmith
     // already on Iron Forged Swords takes the button off EVERY Blacksmith's card — its own
     // included — until it lands. Read once for the whole card — it is one pass over the
     // units, and the loop below asks it per button.
-    const busy = world.playerResearching(this.localPlayer);
+    const busy = world.playerResearching(this.cardPlayer);
     for (const upId of researches) {
       const d = this.upgrades.get(upId);
       if (!d) continue;
       if (busy.has(upId)) continue; // in progress somewhere of ours — the slot stays EMPTY till it lands
-      const have = state?.researchLevel(this.localPlayer, upId) ?? 0;
+      const have = state?.researchLevel(this.cardPlayer, upId) ?? 0;
       const next = have + 1;
       if (next > d.maxLevel) continue; // fully researched — the button is gone, as in WC3
       // A rank the MAP has capped away is gone the same way, not greyed: Prologue02's
       // `SetPlayerTechMaxAllowed(Player(0), 'Ropg', 0)` is why its Great Hall offers no Pillage.
-      const cap = state?.researchCap(this.localPlayer, upId) ?? -1;
+      const cap = state?.researchCap(this.cardPlayer, upId) ?? -1;
       if (cap >= 0 && next > cap) continue;
       const cost = this.upgrades.cost(upId, next);
       const tier = next - 1; // requirement tier is 0-based on the LEVEL for an upgrade
-      const metTech = !state || state.meets(this.localPlayer, upId, tier);
+      const metTech = !state || state.meets(this.cardPlayer, upId, tier);
       const afford = stash.gold >= cost.gold && stash.lumber >= cost.lumber;
       out.push(this.cmd({
         id: `research:${upId}`,
@@ -15497,18 +15503,18 @@ export class MapViewerScene {
    *  TARGET's own (a Keep is 705g/415l/140s), and each option carries its own requirements
    *  (a Cannon Tower needs a Workshop). */
   private pushBuildingUpgradeButtons(sel: SelectionInfo, out: CommandButton[]): void {
-    if (sel.owner !== this.localPlayer) return;
+    if (!this.rts!.localManages(sel.id)) return;
     const world = this.rts!.simWorld;
     if (world.isUpgrading(sel.id)) return; // already becoming something — one transformation at a time
-    const stash = this.rts!.stashFor(this.localPlayer);
+    const stash = this.rts!.stashFor(this.cardPlayer);
     for (const toId of this.tech.upgradesTo(sel.typeId)) {
       const d = this.registry.get(toId);
       if (!d) continue;
       // Capped at zero (a map's `SetPlayerTechMaxAllowed(p, 'ostr', 0)`, or an `rtma` upgrade)
       // is a HIDE, exactly as on the train card: unmet requirements grey a button, a
       // withdrawn type has none.
-      if (world.tech?.maxAllowed(this.localPlayer, toId) === 0) continue;
-      const metTech = world.canMake(this.localPlayer, toId, 0);
+      if (world.tech?.maxAllowed(this.cardPlayer, toId) === 0) continue;
+      const metTech = world.canMake(this.cardPlayer, toId, 0);
       const [gold, lumber] = this.upgradeCost(sel.typeId, d); // the DIFFERENCE, not the full price
       const afford = stash.gold >= gold && stash.lumber >= lumber;
       out.push(this.cmd({
@@ -15678,7 +15684,7 @@ export class MapViewerScene {
     // `override` lets a caller narrow the list — a neutral shop asks less of a buyer than the
     // item's raw data does (SimWorld.missingForShop), and the line must say the same thing
     // the greying does.
-    const missing = override ?? state.missing(this.localPlayer, id, tier);
+    const missing = override ?? state.missing(this.cardPlayer, id, tier);
     if (!missing.length) return "";
     const names = missing.map((t) => this.techName(t));
     return `|n${this.uiText("REQUIRESTOOLTIP", "|Cffffff00Requires:")} ${names.join(", ")}`;
@@ -15802,7 +15808,7 @@ export class MapViewerScene {
    *  `[Nbrn] Requires1=TWN2,TALT` are both "your SECOND hero needs a tier-2 hall", not "your
    *  second Paladin". */
   private trainTier(uid: string, heroCount: number): number {
-    return this.registry.get(uid)?.isHero ? heroCount : this.rts!.countOwned(this.localPlayer, uid);
+    return this.registry.get(uid)?.isHero ? heroCount : this.rts!.countOwned(this.cardPlayer, uid);
   }
 
   /** Are we AIMING — an armed order (or a building ghost) waiting on the click that
@@ -15866,7 +15872,7 @@ export class MapViewerScene {
     // itemsLocked), so the empty card is the truth rather than a curtain; a client asks the
     // host's live list (SimWorld.isTeleportTarget).
     if (su && this.rts?.isTeleportTarget(su.id)) return [];
-    if (!su || su.owner !== this.localPlayer || su.portalLeft <= 0) return card;
+    if (!su || !this.rts!.localCommands(su.id) || su.portalLeft <= 0) return card;
     return card.map((b) => (b.disabled ? b : this.cmd({ ...b, disabled: true, active: false, modal: false })));
   }
 
@@ -15946,8 +15952,12 @@ export class MapViewerScene {
     // shop sharing). Anything else must be theirs — and "may buy from" is the whole test, not
     // "is a shop": an ENEMY's shop shows no card at all, so selecting it never lays out their
     // shelf, their stock counts and their restock clocks for you (SimWorld.canUseShop).
-    const foreignShop = sel.isBuilding && sel.owner !== this.localPlayer && world.canUseShop(sel.id, this.localPlayer);
-    if (sel.owner !== this.localPlayer && !foreignShop) return [];
+    // …and "ours" is what we may COMMAND: our own, or an ally's we were granted control of
+    // (issue #397) — a whole card for FULL control, a unit's orders for plain control (whose
+    // buildings `localCommands` refuses, so they read as somebody else's).
+    const mine = this.rts!.localCommands(sel.id);
+    const foreignShop = sel.isBuilding && !mine && world.canUseShop(sel.id, this.localPlayer);
+    if (!mine && !foreignShop) return [];
     // The engine's OWN buttons name their art by KEY, not by path: `Units\\CommandFunc.txt` says
     // `[CmdMove] Art=CommandMove`, `[CmdSelectSkill] Art=CommandNewSkill`, and the key resolves
     // through `UI\\war3skins.txt` — the local race's section (which is the whole of why the rally
@@ -16119,7 +16129,7 @@ export class MapViewerScene {
 
     // Movable units. Build sub-page for workers, else the order set.
     if (this.cardPage === "build" && sel.isWorker) {
-      const stash = this.rts!.stashFor(this.localPlayer);
+      const stash = this.rts!.stashFor(this.cardPlayer);
       // The worker's OWN `Builds` list from its profile — `[hpea] Builds=htow,hhou,hbar,…`.
       // Structures whose prerequisites aren't met are greyed with a yellow "Requires:" line
       // rather than hidden, which is what WC3 does (you can see the Guard Tower is there and
@@ -16131,9 +16141,9 @@ export class MapViewerScene {
         // real client's Prologue02 build card is five buttons and a greyed Watch Tower, with
         // no Spirit Lodge, Bestiary or Tauren Totem (`SetPlayerTechMaxAllowed(p, 'osld', 0)`
         // in the map's own InitTechTree). Same rule as the train card.
-        if (world.tech?.maxAllowed(this.localPlayer, bid) === 0) continue;
+        if (world.tech?.maxAllowed(this.cardPlayer, bid) === 0) continue;
         const afford = stash.gold >= d.goldCost && stash.lumber >= d.lumberCost;
-        const metTech = world.canMake(this.localPlayer, bid, 0);
+        const metTech = world.canMake(this.cardPlayer, bid, 0);
         out.push(this.cmd({
           id: `build:${bid}`, icon: this.blpIcon(d.icon), name: d.name, hotkey: d.hotkey || (d.name[0]?.toUpperCase() ?? ""),
           tip: d.tip, // "Build |cffffcc00F|rarm" — the verb is already in the game's Tip
@@ -16290,7 +16300,9 @@ export class MapViewerScene {
     // What a worker gets instead is its GATHER button, and that arrives through the ability
     // path too now (isHarvestCode) — one row, `Buttonpos=3,1`, showing Return Goods while
     // there is a load to carry home.
-    if (sel.isWorker && this.tech.builds(sel.typeId).length) {
+    // Not for a worker we command through PLAIN shared control: it may be moved, never built
+    // with — that takes FULL control (Authority.manages, issue #397).
+    if (sel.isWorker && this.tech.builds(sel.typeId).length && this.rts!.localManages(sel.id)) {
       // …and the VERB is the worker's race's: build / create / summon (see buildCmdKey).
       out.push(this.cmd({
         id: "build", icon: cmdArt(this.buildCmdKey(sel.typeId).replace("CmdBuild", "CommandBasicStruct")), name: "Build Structure", hotkey: "B", col: 0, row: 2, active: active === "build",
@@ -16317,7 +16329,7 @@ export class MapViewerScene {
    *  matches on the code, not the button id. */
   private activeCommandId(): string | null {
     const su = this.rts?.selectedSimUnit();
-    if (!su || su.owner !== this.localPlayer) return null;
+    if (!su || !this.rts!.localCommands(su.id)) return null;
     // A worker's build job outlives its order: it walks to the site under `move`
     // (carrying `buildPending`) and hammers under `idle` (carrying `constructing`).
     // So the job — not the order — is what keeps Build Structure lit from the moment
@@ -16484,7 +16496,7 @@ export class MapViewerScene {
   private pushAbilityButtons(sel: { id: number; isHero: boolean }, out: CommandButton[]): void {
     if (!this.rts) return;
     const su = this.rts.simView.units.get(sel.id);
-    if (!su || su.owner !== this.localPlayer) return;
+    if (!su || !this.rts.localCommands(su.id)) return;
     // A Mirror Image illusion copies the hero's abilities onto its sheet but can't use any
     // of them, so it doesn't get the buttons at all — a card full of spells that silently
     // refuse would read as a bug. (issueCast refuses them regardless.)
@@ -16499,7 +16511,7 @@ export class MapViewerScene {
     const peers: SimUnit[] = [su];
     for (const id of this.rts.focusedGroupIds()) {
       const p = id === su.id ? undefined : this.rts.simView.units.get(id);
-      if (p && p.owner === this.localPlayer && !p.isIllusion && p.typeId === su.typeId) peers.push(p);
+      if (p && this.rts.localCommands(p.id) && !p.isIllusion && p.typeId === su.typeId) peers.push(p);
     }
     // A spellbook's abilities are on ITS page and nowhere else; that page shows nothing but them.
     const bookId = this.cardPage.startsWith("book:") ? this.cardPage.slice(5) : null;
@@ -17287,8 +17299,8 @@ export class MapViewerScene {
    *  when not. WC3 reports gold first, so a player short of both hears "Not enough gold."
    *  Callers still do the deduction themselves — it happens later, once the order's own
    *  gates (tech, stock, queue) have passed. */
-  private canAfford(gold: number, lumber: number): boolean {
-    const stash = this.rts!.stashFor(this.localPlayer);
+  private canAfford(gold: number, lumber: number, player = this.cardPlayer): boolean {
+    const stash = this.rts!.stashFor(player);
     if (stash.gold < gold) return this.refuse(ERR_NOGOLD), false;
     if (stash.lumber < lumber) return this.refuse(ERR_NOLUMBER), false;
     return true;
@@ -17306,9 +17318,9 @@ export class MapViewerScene {
     if (!this.rts) return "";
     const d = this.registry.get(unitId);
     if (!d) return "";
-    const freeHero = d.isHero && this.rts.hasFreeHero(this.localPlayer);
+    const freeHero = d.isHero && this.rts.hasFreeHero(this.cardPlayer);
     // Gold before lumber, the order WC3 reports them in (see canAfford).
-    const stash = this.rts.stashFor(this.localPlayer);
+    const stash = this.rts.stashFor(this.cardPlayer);
     if (stash.gold < (freeHero ? 0 : d.goldCost)) return ERR_NOGOLD;
     if (stash.lumber < (freeHero ? 0 : d.lumberCost)) return ERR_NOLUMBER;
     // Food: the authority refuses to queue a unit the supply has no room for into an EMPTY
@@ -17318,7 +17330,7 @@ export class MapViewerScene {
     // later turn and is always tested.
     const world = this.rts.simWorld;
     if (!world.units.get(buildingId)?.building?.queue.length || world.isShopUnit(buildingId)) {
-      const foodErr = this.rts.foodRefusal(this.localPlayer, d.foodUsed);
+      const foodErr = this.rts.foodRefusal(this.cardPlayer, d.foodUsed);
       if (foodErr) return foodErr;
     }
     // A sold-out shelf has its own line ("That unit is not available") — worth keeping,
@@ -17390,7 +17402,7 @@ export class MapViewerScene {
       // …and the food, which the authority checks for a revive exactly as for training: only
       // into an empty queue.
       if (!world.units.get(buildingId)?.building?.queue.length) {
-        const foodErr = this.rts.foodRefusal(this.localPlayer, d.foodUsed);
+        const foodErr = this.rts.foodRefusal(this.cardPlayer, d.foodUsed);
         if (foodErr) return this.refuse(foodErr);
       }
     }
@@ -17411,7 +17423,7 @@ export class MapViewerScene {
     const state = world.tech;
     const d = this.upgrades.get(upgradeId);
     if (d && state) {
-      const have = state.researchLevel(this.localPlayer, upgradeId);
+      const have = state.researchLevel(this.cardPlayer, upgradeId);
       const next = have + 1; // never one past a queued rank — nothing is queued behind a running research
       if (next <= d.maxLevel) {
         const cost = this.upgrades.cost(upgradeId, next);
@@ -17474,7 +17486,7 @@ export class MapViewerScene {
       this.refuse(SHOP_ERROR.full);
       return;
     }
-    if (def && !this.canAfford(def.gold, def.lumber)) return; // refuses with the resource's own line
+    if (def && !this.canAfford(def.gold, def.lumber, this.localPlayer)) return; // refuses with the resource's own line — the buyer's own bank
     this.rts.execute(this.localPlayer, { c: "buyitem", shopId, itemId });
   }
 
@@ -17522,7 +17534,7 @@ export class MapViewerScene {
     // The team-coloured parts, in YOUR colour — re-asked on every show rather than once at
     // load, because this instance is cached per building TYPE and outlives an Ally Color Mode
     // change (which repaints the field but knows nothing about a ghost nobody is placing).
-    inst.setTeamColor(this.rts?.unitColor(this.localPlayer) ?? this.localPlayer);
+    inst.setTeamColor(this.rts?.unitColor(this.cardPlayer) ?? this.cardPlayer); // the builder's owner's (#397)
     // (Re)apply the finished-building pose every time it's shown.
     this.ghostBirthFrame = this.applyGhostPose(inst);
     if (this.placement?.def.id === def.id) {

@@ -1073,6 +1073,12 @@ export class RtsController {
     // …and who may RESCUE whose units is the owner's RESCUABLE grant (SimWorld.tickRescue).
     this.sim.rescuablePlayers = (owner, player) => this.alliances.get(owner, player, AllianceType.Rescuable);
     this.authority = new Authority(this.sim, registry, abilities, tech, upgrades);
+    // SHARED CONTROL (issue #397) is the OWNER's grant in the alliance matrix: plain control
+    // is `ALLIANCE_SHARED_CONTROL`, full control `ALLIANCE_SHARED_ADVANCED_CONTROL` (which
+    // `ShareEverythingWithTeam` grants a leaver's team alongside the first).
+    this.authority.controlGrant = (owner, player) =>
+      this.alliances.get(owner, player, AllianceType.SharedAdvancedControl) ? 2
+        : this.alliances.get(owner, player, AllianceType.SharedControl) ? 1 : 0;
     // Upkeep taxes mined gold by the FOOD a player uses, which the authority derives.
     this.sim.foodUsedOf = (player) => this.authority.foodFor(player).used;
     this.overlays = new WorldOverlays(host);
@@ -2904,7 +2910,8 @@ export class RtsController {
   private announceSelection(): void {
     const e = this.primary !== null ? this.byId.get(this.primary) : undefined;
     const u = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
-    const own = !!e && !!u && u.owner === this.localPlayer;
+    // A unit we command through shared control talks back as our own does (issue #397).
+    const own = !!e && !!u && (u.owner === this.localPlayer || this.controls(this.primary!));
     const single = own && this.selected.size === 1;
     // Escalation counter is per single own unit. Selecting anything else — a different
     // unit, an enemy/neutral, a group, or nothing selectable — resets it, so the next
@@ -2941,7 +2948,7 @@ export class RtsController {
   private foreignSelectClick(id: number): void {
     const u = this.sim.units.get(id);
     const def = this.registry.get(this.byId.get(id)?.typeId ?? ""); // a destructible has no row: silent
-    if (!this.sounds || !u || !def || u.owner === this.localPlayer) return;
+    if (!this.sounds || !u || !def || u.owner === this.localPlayer || this.controls(id)) return;
     if (u.owner < 0) {
       // NEUTRAL_PASSIVE_OWNER / NEUTRAL_HOSTILE_OWNER: buildings only, mines, fountains and
       // Way Gates aside.
@@ -3021,7 +3028,8 @@ export class RtsController {
     if (!this.sounds || this.primary === null) return;
     const e = this.byId.get(this.primary);
     const u = this.sim.units.get(this.primary);
-    if (!e || !u || u.owner !== this.localPlayer || u.building) return; // buildings don't voice orders
+    // A unit we command through shared control answers us as our own does (issue #397).
+    if (!e || !u || !this.controls(this.primary) || u.building) return; // buildings don't voice orders
     const def = this.registry.get(e.typeId);
     if (!def?.soundSet) return;
     // source = focused unit
@@ -3886,7 +3894,7 @@ export class RtsController {
     const buildings: number[] = [];
     for (const id of this.selected) {
       const u = this.sim.units.get(id);
-      if (!u || u.owner !== this.localPlayer) continue;
+      if (!u || !this.controls(id)) continue; // ours, or shared with us (issue #397)
       (u.building ? buildings : units).push(id);
     }
     if (units.length) return { kind: "unit", ids: units };
@@ -3911,7 +3919,7 @@ export class RtsController {
    *  selection beside our army (issue #380), while one a trigger merely lends and hands back
    *  returns to its group. */
   private livingGroup(key: string): number[] {
-    return this.storedGroup(key).filter((id) => this.sim.units.get(id)?.owner === this.localPlayer);
+    return this.storedGroup(key).filter((id) => this.sim.units.has(id) && this.controls(id)); // a shared unit leaves when control is taken back (#397)
   }
 
   /** Ctrl+N: bind the current own selection to control group N (overwrite). An
@@ -3968,7 +3976,7 @@ export class RtsController {
     const seen = new Set(existing);
     for (const id of this.selected) {
       const u = this.sim.units.get(id);
-      if (!u || u.owner !== this.localPlayer || seen.has(id)) continue;
+      if (!u || !this.controls(id) || seen.has(id)) continue;
       if ((u.building ? "building" : "unit") !== kind) continue;
       merged.push(id);
       seen.add(id);
@@ -4221,7 +4229,7 @@ export class RtsController {
     if (this.selected.has(hero.id)) return true;
     const joins = [...this.selected].every((id) => {
       const s = this.sim.units.get(id);
-      return !!s && s.owner === this.localPlayer && !s.building;
+      return !!s && this.controls(id) && !s.building;
     });
     if (!joins) return this.selectHero(index);
     this.selected.add(hero.id);
@@ -6981,7 +6989,8 @@ export class RtsController {
     if (id !== null) {
       const u = this.sim.units.get(id);
       const e = this.byId.get(id);
-      const own = !!u && !!e && u.owner === this.localPlayer;
+      // "Own" is what we COMMAND — an ally's unit shared with us joins a group as ours does (#397).
+      const own = !!u && !!e && (u.owner === this.localPlayer || this.controls(id));
       // A selection is units XOR buildings (the exclusion rule the drag box and the
       // control groups already keep), so an ADDITIVE click may only join a selection
       // of its own kind — a shift-click on a barracks with footmen held is ignored
@@ -7072,7 +7081,7 @@ export class RtsController {
     for (const e of this.entries) {
       if (e.typeId !== typeId || e.hidden) continue;
       const u = this.frameUnit(e.simId); // "on screen" is a question about the DRAWN position
-      if (!u || u.owner !== this.localPlayer) continue;
+      if (!u || !this.controls(e.simId)) continue;
       if (this.onScreen(u, e)) picked.push(e.simId);
     }
     if (!picked.length) return;
@@ -7138,7 +7147,9 @@ export class RtsController {
       // catch units the player can see just outside the box and miss ones inside it.
       const u = this.frameUnit(e.simId);
       if (!u || e.hidden || this.isLocust(e)) continue; // a Locust body is no one's to select
-      const own = u.owner === this.localPlayer;
+      // OURS for a box is what we may command: our own and an ally's we have been granted
+      // control of (issue #397) — a shared army is grabbed with ours, not one body at a time.
+      const own = u.owner === this.localPlayer || this.controls(e.simId);
       // Somebody else's body has to pass the same fog gate a CLICK on it does — an explored
       // enemy building is drawn but unseen, and a box may no more grab it than the cursor can
       // (see pickAt). Our own units are never drawn from memory, so this only ever asks about
@@ -8335,7 +8346,7 @@ export class RtsController {
     const ranked: Array<{ id: number; rank: number; d: number }> = [];
     for (const id of this.orderees) {
       const u = this.sim.units.get(id);
-      if (!u || u.owner !== this.localPlayer || u.isIllusion) continue;
+      if (!u || !this.controls(id) || u.isIllusion) continue;
       if (this.sim.castError(id, code, targetId, x, y) !== null) continue;
       const busy = u.order === "cast" && u.pendingCast?.code === code && !u.pendingCast.fired;
       ranked.push({ id, rank: (focused.has(id) ? 0 : 2) + (busy ? 1 : 0), d: Math.hypot(u.x - tx, u.y - ty) });
@@ -8358,7 +8369,7 @@ export class RtsController {
     for (const id of this.orderees) {
       if (only !== undefined && id !== only) continue;
       const u = this.sim.units.get(id);
-      if (!u || u.owner !== this.localPlayer || u.isIllusion) continue;
+      if (!u || !this.controls(id) || u.isIllusion) continue;
       if (this.sim.castError(id, code, 0, 0, 0, itemId) !== null) continue;
       if (!this.execute(this.localPlayer, { c: "cast", unitId: id, code, targetId: 0, x: u.x, y: u.y, queued, itemId })) continue;
       this.ack(false);
@@ -8403,7 +8414,7 @@ export class RtsController {
     let worst: string | null = null;
     let worstRank = -1;
     for (const id of this.orderees) {
-      if (this.sim.units.get(id)?.owner !== this.localPlayer) continue;
+      if (!this.controls(id)) continue;
       const err = errorOf(id);
       if (err === null) return null; // someone can cast — the order stands
       const rank = castErrorRank(err);
@@ -9231,7 +9242,7 @@ export class RtsController {
       secondsLeft: !status ? 0 : b && b.constructionLeft > 0 ? b.constructionLeft : q.length ? q[0].timeLeft : 0,
       queueLength: status ? q.length : 0,
       soleJob: status && !!q[0]?.rite,
-      queueOwned: u.owner === this.localPlayer,
+      queueOwned: this.authority.manages(this.localPlayer, id), // ours, or run for an ally under full shared control (#397)
       ally: b ? this.allyPanelOf(id, u.owner) : null,
       // A queue slot may hold a unit, a research or a structure upgrade — pull each one's icon
       // from the registry that owns it. Research uses the icon of the LEVEL being researched
@@ -9537,8 +9548,11 @@ export class RtsController {
    * puts the Watchers, the Villagers and the Prisoners on your force, and every one of them
    * lit up green as though you had built it.
    */
-  private ringAllegiance(u: { owner: number; neutralPassive: boolean; critterGuise?: boolean }): RingInfo["allegiance"] {
+  private ringAllegiance(u: { id?: number; owner: number; neutralPassive: boolean; critterGuise?: boolean }): RingInfo["allegiance"] {
     if (u.owner === this.localPlayer) return "own";
+    // An ally's unit we COMMAND (shared control, issue #397) rings friend-green like our own —
+    // the real client's shared hero wears the green ring (the developer's screenshot).
+    if (u.id !== undefined && u.owner >= 0 && this.controls(u.id)) return "own";
     if (u.neutralPassive || this.guised(u) || this.sim.neutralPlayers.has(u.owner)) return "neutral";
     if (u.owner >= 0 && this.localAlly(u.owner)) return "neutral";
     return "enemy";
@@ -11181,11 +11195,31 @@ export class RtsController {
     return minimapIcons(this.sim, this.registry, vp);
   }
 
-  /** True if this unit belongs to the local player (the only units they may
-   *  command). Enemy/neutral/creep units can be single-selected to inspect, but
-   *  never take orders — WC3 only lets you control your own. */
+  /** True if the local player may command this unit: their own, or an ally's they have been
+   *  granted shared control of (issue #397, `Authority.controlOf`). Enemy/neutral/creep units
+   *  can be single-selected to inspect, but never take orders. */
   private controls(id: number): boolean {
-    return this.authority.ownedBy(this.localPlayer, id);
+    return this.authority.commands(this.localPlayer, id);
+  }
+
+  /** May the local player give this unit an order? Public twin of `controls` for the HUD. */
+  localCommands(id: number): boolean {
+    return this.controls(id);
+  }
+
+  /** May the local player run this unit's ECONOMY (build with it, train in it) — its own, or
+   *  an ally's under FULL shared control (`Authority.manages`)? */
+  localManages(id: number): boolean {
+    return this.authority.manages(this.localPlayer, id);
+  }
+
+  /** The player whose tech, food and bank the command card of `id` is priced against: the
+   *  unit's OWNER when we command it through shared control (an ally's base is run on the
+   *  ally's gold, issue #397), else ourselves. */
+  cardPlayerFor(id: number | null): number {
+    if (id === null) return this.localPlayer;
+    const u = this.sim.units.get(id);
+    return u && u.owner >= 0 && u.owner !== this.localPlayer && this.controls(id) ? u.owner : this.localPlayer;
   }
 
   /** True if the selection holds at least one unit the local player controls. */

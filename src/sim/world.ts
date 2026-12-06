@@ -1901,6 +1901,14 @@ export interface SimUnit {
   team: number; // units on the same team are allied; -1 = hostile to everyone
   race: string; // human|orc|undead|nightelf|… — for spell polarity (Holy Light vs undead)
   typeId: string; // unit-def id (for corpses/Resurrection to re-create the unit)
+  /** SHARED CONTROL (issue #397): the ALLY whose command this unit is carrying out, or
+   *  undefined while its last command was its owner's (or it has had none). What makes its
+   *  owner's selection ring dashed (`ReplaceableTextures\Selection\SelectionCircle*Dotted.blp`
+   *  are the game's own dotted rings). Written by `Authority.execute` alone. */
+  commandedBy?: number;
+  /** `elapsed` at the owner's last accepted command to this unit — the owner's word wins a
+   *  tie: an ally's command in the SAME step as the owner's is refused (Authority.controlOf). */
+  ownerCommandAt?: number;
   neutralPassive: boolean; // Neutral Passive (shops, critters): never hostile, yellow ring
   /** The NEUTRAL SLOT a neutral unit belongs to when it is not its side's default one: Neutral
    *  Victim (13) or Neutral Extra (14) — -1 for everything else. The sim files those slots'

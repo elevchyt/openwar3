@@ -175,6 +175,7 @@ export const SUITES = {
     "sim-build-order-test.cjs",
     "sim-gather-queue-test.cjs",
     "sim-production-test.cjs",
+    "sim-shared-control-test.cjs",
     "sim-queue-refund-test.cjs",
     "sim-unit-swap-queue-test.cjs",
     "sim-revive-test.cjs",

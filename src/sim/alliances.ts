@@ -143,6 +143,22 @@ export class AllianceTable {
     teamOf: (player: number) => number,
     grantsOf?: (team: number) => { allied: boolean; sharedVision: boolean; sharedControl?: boolean } | undefined,
   ): void {
+    // A SEED is the match's starting state, not a grant changing hands: nothing it writes is
+    // announced (the Full Shared Unit Control lobby would otherwise open every team game on
+    // "You have been granted control of …" once per team-mate).
+    const announce = this.onChange;
+    this.onChange = () => {};
+    try {
+      this.seedGrants(teamOf, grantsOf);
+    } finally {
+      this.onChange = announce;
+    }
+  }
+
+  private seedGrants(
+    teamOf: (player: number) => number,
+    grantsOf?: (team: number) => { allied: boolean; sharedVision: boolean; sharedControl?: boolean } | undefined,
+  ): void {
     this.grants.fill(0);
     // `written` is ??= because a save made before the field existed lays itself into this object.
     (this.written ??= new Uint8Array(SLOTS * SLOTS)).fill(0);
@@ -173,8 +189,14 @@ export class AllianceTable {
         }
         if (grants.sharedVision) this.set(a, b, AllianceType.SharedVision, true);
         // Advanced Options → Full Shared Unit Control: the lobby's promise plus control, which
-        // is the one grant the five ally sets leave out (it is its own box in the dialog).
-        if (grants.sharedControl) this.set(a, b, AllianceType.SharedControl, true);
+        // is the one grant the five ally sets leave out (it is its own box in the dialog) — and
+        // FULL control (issue #397): the box's own word, and the map flag it sets is
+        // MAP_SHARED_ADVANCED_CONTROL. Team-mates build with each other's workers and run each
+        // other's bases on the owner's bank, as the Allies dialog's plain "Share Units" may not.
+        if (grants.sharedControl) {
+          this.set(a, b, AllianceType.SharedControl, true);
+          this.set(a, b, AllianceType.SharedAdvancedControl, true);
+        }
       }
     }
   }

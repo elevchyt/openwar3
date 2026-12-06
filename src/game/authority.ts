@@ -186,6 +186,75 @@ export class Authority {
   }
 
   /**
+   * SHARED CONTROL (issue #397): what `owner` has granted `player` — 0 nothing, 1 its UNITS
+   * (`ALLIANCE_SHARED_CONTROL`, the Allies dialog's "Share Units" box), 2 EVERYTHING
+   * (`ALLIANCE_SHARED_ADVANCED_CONTROL`: the lobby's "Full Shared Unit Control", and what
+   * blizzard.j's `ShareEverythingWithTeam` hands a leaver's team-mates). Installed by whoever
+   * owns the alliance matrix (RtsController); an authority with none grants nothing, so a
+   * headless test world keeps the plain ownership rule.
+   */
+  controlGrant: (owner: number, player: number) => number = () => 0;
+
+  /** True while `execute` is ruling on a command (`controlOf`'s tie rule). Transient. */
+  private judging = false;
+
+  /**
+   * How far `player` may command unit `id`: "own", "full" (a FULL shared control grant: it may
+   * build with the owner's workers, train and research in the owner's buildings and spend the
+   * owner's bank — never its own), "units" (plain shared control: it may give the owner's UNITS
+   * orders, but not raise a building with a worker nor run a building — "you generally cannot
+   * use allied workers to construct buildings", classic.battle.net/war3/basics/teams.shtml), or
+   * null.
+   *
+   * The OWNER'S command wins a tie: an ally's command to a unit whose owner commanded it in the
+   * same step is refused, so two people giving one army orders at once never has the ally's
+   * last word overrule the owner's.
+   */
+  controlOf(player: number, id: number): "own" | "full" | "units" | null {
+    const u = this.sim.units.get(id);
+    if (!u) return null;
+    if (u.owner === player) return "own";
+    if (u.owner < 0 || player < 0) return null;
+    const grant = this.controlGrant(u.owner, player);
+    if (grant <= 0) return null;
+    // The tie rule is a ruling on a COMMAND, so only `execute` asks it — a card or a ring
+    // asking "may I" must not blink off for the step an owner's computer gave an order in.
+    if (this.judging && u.ownerCommandAt === this.sim.elapsed) return null;
+    if (grant >= 2) return "full";
+    // A rooted structure is the owner's to run; an uprooted Ancient is a unit like any other.
+    return u.building && !u.uprooted ? null : "units";
+  }
+
+  /** May `player` give unit `id` an order (move, attack, cast, use an item…)? */
+  commands(player: number, id: number): boolean {
+    return this.controlOf(player, id) !== null;
+  }
+
+  /** May `player` run `id`'s ECONOMY — build with it, train or research in it, cancel its
+   *  queue? Its owner, or a FULL shared control grant (`controlOf`). */
+  manages(player: number, id: number): boolean {
+    const c = this.controlOf(player, id);
+    return c === "own" || c === "full";
+  }
+
+  /** Every unit a command acts on, for the shared-control bookkeeping in `execute`. */
+  private subjectsOf(cmd: Command): number[] {
+    switch (cmd.c) {
+      case "order": case "cast": case "garrison": case "drink": case "getitem": case "useitem":
+      case "dropitem": case "sellitem": case "giveitem": case "autocast": case "rally":
+      case "swapitem": case "learnskill": case "build": case "repair": case "unloadat":
+        return [cmd.unitId];
+      case "load":
+        return [cmd.transportId, cmd.unitId];
+      case "train": case "revive": case "research": case "upgradebuilding": case "cancelbuild":
+      case "canceltrain": case "battlestations": case "standdown": case "unloadone":
+        return [cmd.buildingId];
+      default:
+        return [];
+    }
+  }
+
+  /**
    * A player's gold and lumber, as a **frozen copy**. For display and for greying buttons —
    * never for spending.
    *
@@ -883,11 +952,30 @@ export class Authority {
     // not, BEFORE dispatch, which may write to the order it is handed. A refused command is an
     // input like any other: replayed, it is refused again, by the same rule, at the same step.
     const judged = this.onCommand?.(player, cmd);
-    const took = this.dispatch(player, cmd);
+    this.judging = true;
+    let took: boolean;
+    try {
+      took = this.dispatch(player, cmd);
+    } finally {
+      this.judging = false;
+    }
     // …and told how it was judged, so the recording can say which commands were REFUSED: what a
     // player wanted and could not have is as much a fact about how they play as what they got.
     judged?.(took);
     if (took) {
+      // Shared control (issue #397): whose word each unit is now acting on. Its owner's clears
+      // the mark and stamps the step its word was given in (`controlOf`'s tie rule); an
+      // ally's leaves the mark its owner's ring is drawn dashed by.
+      for (const id of this.subjectsOf(cmd)) {
+        const u = this.sim.units.get(id);
+        if (!u) continue;
+        if (u.owner === player) {
+          u.commandedBy = undefined;
+          u.ownerCommandAt = this.sim.elapsed;
+        } else {
+          u.commandedBy = player;
+        }
+      }
       // A SELECTION is an action and not an input: it changes no world, so the drift detector's
       // "a command has been applied" stays where it was (see `applied`).
       if (cmd.c !== "select") this.appliedCount++;
@@ -927,7 +1015,7 @@ export class Authority {
       case "order":
         return this.applyOrder(player, cmd.unitId, cmd.order, cmd.queued, cmd.group === true);
       case "cast":
-        if (!this.ownedBy(player, cmd.unitId)) return false;
+        if (!this.commands(player, cmd.unitId)) return false;
         // SHIFT-queued: through `applyOrder` with the rest of them, so a chained cast gets the
         // same off-field gate, the same trigger event and the same queue as a chained move.
         // Unqueued it still goes STRAIGHT to the sim, and deliberately: `issueOrder` clears the
@@ -950,21 +1038,21 @@ export class Authority {
         // sealed into a structure it is raising simply refuses to climb out and man a burrow;
         // the caller falls through to an ordinary move, which does queue.
         if (this.sim.units.get(cmd.unitId)?.insideBuild) return false;
-        return this.ownedBy(player, cmd.unitId) && this.sim.issueGarrison(cmd.unitId, cmd.buildingId);
+        return this.commands(player, cmd.unitId) && this.sim.issueGarrison(cmd.unitId, cmd.buildingId);
       case "drink":
         // No ownership gate on the WELL: an ally's Moon Well is drinkable, exactly as an ally's
         // shop is shoppable. Who may drink from it is `issueDrink`'s own judgement — it checks
         // the battery, the alliance and the ability's own `targs1` (which says `organic`, so a
         // Mortar Team gets nothing from one).
-        return this.ownedBy(player, cmd.unitId) && this.sim.issueDrink(cmd.unitId, cmd.wellId);
+        return this.commands(player, cmd.unitId) && this.sim.issueDrink(cmd.unitId, cmd.wellId);
       case "getitem": {
         // A right-click on an item is `smart` aimed at it (GetOrderTargetItem).
-        const ok = this.ownedBy(player, cmd.unitId) && this.sim.issueGetItem(cmd.unitId, cmd.itemId);
+        const ok = this.commands(player, cmd.unitId) && this.sim.issueGetItem(cmd.unitId, cmd.itemId);
         if (ok) this.sim.noteOrder(cmd.unitId, ORDER_IDS.smart, "target", 0, 0, 0, cmd.itemId);
         return ok;
       }
       case "useitem": {
-        const ok = this.ownedBy(player, cmd.unitId) && this.sim.useItem(cmd.unitId, cmd.slot, cmd.targetId, cmd.x, cmd.y, cmd.itemId ?? 0);
+        const ok = this.commands(player, cmd.unitId) && this.sim.useItem(cmd.unitId, cmd.slot, cmd.targetId, cmd.x, cmd.y, cmd.itemId ?? 0);
         // Using an item is an ORDER, and it is the slot's: 852008–852013 (SPECIAL_ORDERS). A map
         // that wants to know an item is being used before its effect lands has only this to go
         // on — DotA compares GetIssuedOrderId against all six.
@@ -974,7 +1062,7 @@ export class Authority {
         return ok;
       }
       case "dropitem": {
-        if (!this.ownedBy(player, cmd.unitId)) return false;
+        if (!this.commands(player, cmd.unitId)) return false;
         if (cmd.queued) {
           // Behind the unit's current order and every one queued before it (SimWorld's
           // `dropitem` QueuedOrder). The item is named by its ENTITY, so a drop queued from
@@ -987,22 +1075,22 @@ export class Authority {
         return true;
       }
       case "sellitem":
-        return this.ownedBy(player, cmd.unitId) && this.sim.issueSellItem(cmd.unitId, cmd.slot, cmd.shopId);
+        return this.commands(player, cmd.unitId) && this.sim.issueSellItem(cmd.unitId, cmd.slot, cmd.shopId);
       case "giveitem":
         // The GIVER must be the issuer's; the receiver need only be FRIENDLY — an ally's hero
         // takes an item dropped on it exactly as one of your own does (WC3), and the sim's
         // `issueGiveItem` is what refuses an enemy.
-        return this.ownedBy(player, cmd.unitId) && this.sim.issueGiveItem(cmd.unitId, cmd.slot, cmd.targetId);
+        return this.commands(player, cmd.unitId) && this.sim.issueGiveItem(cmd.unitId, cmd.slot, cmd.targetId);
       case "shopbuyer":
         // The SHOP is deliberately not ownership-checked — a neutral Goblin Merchant belongs
         // to nobody, which is the entire point. What must be the issuer's is the unit it
         // nominates, and the buyer is recorded against the ISSUER, never against this machine.
         // Not ownership, but not nothing either: `setShopBuyer` refuses a shop that does not
         // serve the issuer at all (SimWorld.canUseShop), so no arrow is planted at an enemy's.
-        return (cmd.unitId === 0 || this.ownedBy(player, cmd.unitId))
+        return (cmd.unitId === 0 || this.commands(player, cmd.unitId))
           && this.sim.setShopBuyer(cmd.shopId, player, cmd.unitId);
       case "autocast":
-        if (!this.ownedBy(player, cmd.unitId)) return false;
+        if (!this.commands(player, cmd.unitId)) return false;
         // Arming every autocast at once is the engine's AI and nobody else's (armAutocast): a
         // person's button keeps the one-at-a-time rule, so a client cannot ask for it.
         if (cmd.arm) return this.sim.computerPlayers.has(player) && this.sim.armAutocast(cmd.unitId, cmd.code);
@@ -1012,24 +1100,29 @@ export class Authority {
         // "Is it even a building that trains?" is a VALIDITY check, and so belongs to the
         // authority rather than to whichever caller happened to remember it — a client is
         // not trusted to only ever rally rally-capable buildings.
-        if (!this.ownedBy(player, cmd.unitId)) return false;
+        if (!this.manages(player, cmd.unitId)) return false;
         if (!this.sim.units.get(cmd.unitId)?.building?.producesUnits && !this.sim.acceptsRally(cmd.unitId)) return false;
         this.sim.setRally(cmd.unitId, cmd.x, cmd.y, cmd.kind, cmd.targetId);
         return true;
       case "swapitem":
-        if (!this.ownedBy(player, cmd.unitId)) return false;
+        if (!this.commands(player, cmd.unitId)) return false;
         this.sim.swapItems(cmd.unitId, cmd.from, cmd.to);
         return true;
       case "learnskill":
-        return this.ownedBy(player, cmd.unitId) && this.sim.learnAbility(cmd.unitId, cmd.abilityId);
+        return this.commands(player, cmd.unitId) && this.sim.learnAbility(cmd.unitId, cmd.abilityId);
       case "build": {
         // Everything the renderer used to decide for itself, decided here instead: that the
         // worker is yours and is a worker, what the building costs, and whether you can
         // afford it. Placement validity stays client-side for now — it needs the footprint
         // grid the renderer owns (docs/multiplayer.md).
-        if (!this.ownedBy(player, cmd.unitId)) return false;
+        // A worker is raised a building with by its owner, or under FULL shared control
+        // (issue #397) — and it is the OWNER's building, on the owner's tech and paid out of
+        // the owner's bank: an ally running a leaver's base spends the leaver's gold, never
+        // its own. Plain shared control moves the worker but cannot build with it.
+        if (!this.manages(player, cmd.unitId)) return false;
         const worker = this.sim.units.get(cmd.unitId);
         if (!worker?.worker) return false;
+        const payer = worker.owner;
         const def = this.registry.get(cmd.defId);
         if (!def) return false;
         // "Does this worker even build that, and is it unlocked yet?" — the two gates
@@ -1038,7 +1131,7 @@ export class Authority {
         // greys those buttons, but a card is not a check: it doesn't come over the
         // wire, and until now nothing downstream asked.
         if (!this.tech.builds(worker.typeId).includes(cmd.defId)) return false;
-        if (!this.sim.canMake(player, cmd.defId, 0)) return false;
+        if (!this.sim.canMake(payer, cmd.defId, 0)) return false;
         // …and not against a gold mine's mouth: a hall inside `HALL_MINE_DISTANCE` is refused
         // HERE, so a computer founds one no nearer than a player's click can (the ghost's red
         // grid and [Errors] `Tooclosetomine` are the same test, asked of the cursor). The
@@ -1047,7 +1140,7 @@ export class Authority {
         // …and a Haunted Gold Mine only on a mine nobody ELSE has claimed (an ally's hall beside
         // it, or anybody's workers in it — SimWorld.mineClaimedByOther). Refused before the gold
         // leaves, so the click costs nothing.
-        if (this.sim.hauntsMines(cmd.defId) && !this.sim.hauntTarget(cmd.defId, cmd.x, cmd.y, player)) return false;
+        if (this.sim.hauntsMines(cmd.defId) && !this.sim.hauntTarget(cmd.defId, cmd.x, cmd.y, payer)) return false;
         // Every placement is paid for at the click — the SHIFT-queued ones included. WC3 never
         // lets you put a structure down you cannot afford, and a queue is no exception: each
         // silhouette a shift-click lays down takes its price out of the stash the moment it
@@ -1056,7 +1149,7 @@ export class Authority {
         // already BOUGHT, which is what makes clearing it a refund — a move, a Stop, the
         // worker's death: every building in it whose construction has not started comes back
         // in full (SimWorld.clearQueue / refundPendingBuild / dropBlockedBuilds).
-        const stash = this.sim.stashOf(player);
+        const stash = this.sim.stashOf(payer);
         if (stash.gold < def.goldCost || stash.lumber < def.lumberCost) return false;
         stash.gold -= def.goldCost;
         stash.lumber -= def.lumberCost;
@@ -1084,7 +1177,7 @@ export class Authority {
         // not be a building — a Siege Engine or a Glaive Thrower is "a mechanical unit", which
         // is what [Errors] `Targetrepair` names beside "a building" (issue #382). Requiring
         // both here refused every one of those before the data was asked.
-        if (!this.ownedBy(player, cmd.unitId)) return false;
+        if (!this.commands(player, cmd.unitId)) return false;
         if (!this.sim.units.get(cmd.unitId)?.worker) return false;
         const target = this.sim.units.get(cmd.buildingId);
         if (!target || target.hp <= 0 || target.hp >= target.maxHp) return false;
@@ -1123,7 +1216,11 @@ export class Authority {
         // yours. (Same carve-out the command card makes for a foreign shop.) The exemption
         // is "a shop that serves YOU", never "a shop": an enemy's counter hires nobody, and
         // this is the door a forged command would come through (SimWorld.canUseShop).
-        if (b.owner !== player && !this.sim.canUseShop(cmd.buildingId, player)) return false;
+        // Its owner, or an ally under FULL shared control (issue #397) — who trains in the OWNER'S
+        // name, on the owner's tech, food and bank; anyone else only at a shop that serves them.
+        const managed = this.manages(player, cmd.buildingId);
+        if (!managed && !this.sim.canUseShop(cmd.buildingId, player)) return false;
+        const payer = managed ? b.owner : player;
         const def = this.registry.get(cmd.unitId);
         if (!def) return false;
         // "Does this building even train that?" — never checked before, because the card
@@ -1140,10 +1237,10 @@ export class Authority {
         // and again — which is the map's whole point.
         let heroCount = 0;
         if (def.isHero) {
-          const census = this.heroCensus(player);
+          const census = this.heroCensus(payer);
           for (const n of census.values()) heroCount += n;
-          if (this.typeCapReached(player, cmd.unitId, census)) return false;
-          const rosterLimit = this.sim.tech?.heroLimit(player) ?? -1;
+          if (this.typeCapReached(payer, cmd.unitId, census)) return false;
+          const rosterLimit = this.sim.tech?.heroLimit(payer) ?? -1;
           if (rosterLimit >= 0 && heroCount >= rosterLimit) return false;
         }
         // Tech gate. A hero indexes the requirement tier by how many HEROES the player has,
@@ -1151,19 +1248,19 @@ export class Authority {
         // skips the prerequisites unless it is a hero (SimWorld.soldUnitNeedsTech), but still
         // honours a hard `SetPlayerTechMaxAllowed(…, 0)`: a script that withdraws a unit type has
         // withdrawn it from shelves too.
-        const owned = def.isHero ? heroCount : this.countOwned(player, cmd.unitId);
+        const owned = def.isHero ? heroCount : this.countOwned(payer, cmd.unitId);
         // …and the same cap on anything that is NOT a hero (`typeCapReached`): a unit type the
         // script allows N of is refused at N, counting the ones still in a queue.
-        if (!def.isHero && this.typeCapReached(player, cmd.unitId)) return false;
+        if (!def.isHero && this.typeCapReached(payer, cmd.unitId)) return false;
         if (isSold && !this.sim.soldUnitNeedsTech(cmd.unitId)) {
-          if (this.sim.tech && this.sim.tech.maxAllowed(player, cmd.unitId) === 0) return false;
-        } else if (!this.sim.canMake(player, cmd.unitId, owned)) return false;
+          if (this.sim.tech && this.sim.tech.maxAllowed(payer, cmd.unitId) === 0) return false;
+        } else if (!this.sim.canMake(payer, cmd.unitId, owned)) return false;
         // The melee free FIRST hero: gold- and lumber-free, food still counts. This record
         // lives here and not on the client precisely because it is worth 425 gold.
-        const freeHero = def.isHero && this.hasFreeHero(player);
+        const freeHero = def.isHero && this.hasFreeHero(payer);
         const gold = freeHero ? 0 : def.goldCost;
         const lumber = freeHero ? 0 : def.lumberCost;
-        const stash = this.sim.stashOf(player);
+        const stash = this.sim.stashOf(payer);
         if (stash.gold < gold || stash.lumber < lumber) return false;
         // No room in the supply and NOTHING ELSE IN THE QUEUE: the click is refused ("Not
         // enough food" — the race's own `Nofood` line and voice, MapViewerScene.trainRefusal)
@@ -1177,22 +1274,22 @@ export class Authority {
         // foodStalls). A HIRE has no later turn at all (SHOP_HIRE_TIME = 0), so for it this is
         // the only test there is, queue or no queue.
         if (isSold || b.building.queue.length === 0) {
-          const food = this.foodFor(player);
+          const food = this.foodFor(payer);
           if (def.foodUsed > 0 && food.used + def.foodUsed > food.made) return false;
         }
         // A unit the building SELLS comes off its shelf, and hiring is loud — purchaseUnit
         // both depletes the stock and shouts to the creeps. It can still refuse (sold out,
         // requirements), so it runs before anything is charged.
-        if (isSold && this.sim.purchaseUnit(cmd.buildingId, cmd.unitId, player) !== "ok") return false;
+        if (isSold && this.sim.purchaseUnit(cmd.buildingId, cmd.unitId, payer) !== "ok") return false;
         stash.gold -= gold;
         stash.lumber -= lumber;
-        if (freeHero) this.takeFreeHero(player);
+        if (freeHero) this.takeFreeHero(payer);
         // A purchase is instant; only real PRODUCTION takes the unit's build time (altar heroes
         // ~55s). Derived here — the client used to send it.
         const hireTime = isSold ? SHOP_HIRE_TIME : def.buildTime || 15;
         // Tagged with its BUYER: a Tavern belongs to nobody, so countOwned (which picks the
         // requirement tier) has no other way to tell whose queued hero this is.
-        return this.sim.enqueueTrain(cmd.buildingId, cmd.unitId, hireTime, freeHero, player);
+        return this.sim.enqueueTrain(cmd.buildingId, cmd.unitId, hireTime, freeHero, payer);
       }
       case "revive": {
         // Ownership, or a SHOP you may trade at — a Tavern is Neutral Passive and nobody owns
@@ -1203,11 +1300,15 @@ export class Authority {
         const tavern = this.sim.isShopUnit(cmd.buildingId);
         // …and a shop you may TRADE at, never merely a shop: no hero of yours wakes up in
         // the enemy's Tavern (see `train`, same carve-out).
-        if (b.owner !== player && !this.sim.canUseShop(cmd.buildingId, player)) return false;
+        // Its owner, or an ally under FULL shared control (issue #397) — who trains in the OWNER'S
+        // name, on the owner's tech, food and bank; anyone else only at a shop that serves them.
+        const managed = this.manages(player, cmd.buildingId);
+        if (!managed && !this.sim.canUseShop(cmd.buildingId, player)) return false;
+        const payer = managed ? b.owner : player;
         if (b.building.constructionLeft > 0) return false; // a half-built altar revives nothing
         const t = this.tech.get(b.typeId);
         const f = this.sim.fallen.get(cmd.heroId);
-        if (!f || f.owner !== player) return false; // not yours, or not dead
+        if (!f || f.owner !== payer) return false; // not yours, or not dead
         if (f.revivingAt) return false; // already on its way back — two altars must not both pay
         // Still lying there. A hero is on the roster from the instant it falls — you can see
         // whom you lost at once — but nothing may bring it back until its body has played out
@@ -1240,24 +1341,25 @@ export class Authority {
         // gold/lumber/seconds that ladder puts on a hero of this level. See heroReviveCost.
         const mode: ReviveMode = tavern ? "tavern" : "altar";
         const cost = heroReviveCost(mode, def.goldCost, def.lumberCost, def.buildTime || 1, f.level);
-        const stash = this.sim.stashOf(player);
+        const stash = this.sim.stashOf(payer);
         if (stash.gold < cost.gold || stash.lumber < cost.lumber) return false;
         // A hero costs food again on the way back — it stopped costing any the moment it died.
         // Same rule as training: refused while the supply has no room for it and the queue is
         // empty, queued behind another job regardless, and the food itself taken when the job
         // reaches the head of the altar's queue (SimWorld.payJobFood).
         if (b.building.queue.length === 0) {
-          const food = this.foodFor(player);
+          const food = this.foodFor(payer);
           if (def.foodUsed > 0 && food.used + def.foodUsed > food.made) return false;
         }
         stash.gold -= cost.gold;
         stash.lumber -= cost.lumber;
-        return this.sim.enqueueRevive(cmd.buildingId, cmd.heroId, cost.time, tavern ? player : undefined);
+        return this.sim.enqueueRevive(cmd.buildingId, cmd.heroId, cost.time, tavern ? payer : undefined);
       }
       case "research": {
         // Ownership was never checked at this call site at all — the command card was, in
         // effect, the check, because you are only ever shown your own building's card.
-        if (!this.ownedBy(player, cmd.buildingId)) return false;
+        if (!this.manages(player, cmd.buildingId)) return false;
+        const payer = this.sim.units.get(cmd.buildingId)!.owner; // the owner's bank, under full shared control too (#397)
         const b = this.sim.units.get(cmd.buildingId);
         if (!b?.building || b.hp <= 0) return false;
         if (b.building.constructionLeft > 0) return false; // a half-built Blacksmith researches nothing
@@ -1272,27 +1374,28 @@ export class Authority {
         // button off the card until the running rank lands (pushResearchButtons). This is
         // the gate behind it, and it is the one that matters: a command comes over the wire
         // with no card in front of it.
-        if (this.sim.playerResearching(player).has(cmd.upgradeId)) return false;
+        if (this.sim.playerResearching(payer).has(cmd.upgradeId)) return false;
         if (this.sim.queueFull(cmd.buildingId)) return false; // before charging
         // The LEVEL is derived, not sent: an upgrade's price climbs with its level, so a
         // client naming its own level would buy level 3 at level 1's price. It is one past
         // whatever the player already has — nothing is ever queued ahead of it (above).
-        const have = state.researchLevel(player, cmd.upgradeId);
+        const have = state.researchLevel(payer, cmd.upgradeId);
         const next = have + 1;
         if (next > d.maxLevel) return false;
         // …nor past the level the MAP stops this player at (TechState.researchCap).
-        const cap = state.researchCap(player, cmd.upgradeId);
+        const cap = state.researchCap(payer, cmd.upgradeId);
         if (cap >= 0 && next > cap) return false;
-        if (!state.meets(player, cmd.upgradeId, next - 1)) return false;
+        if (!state.meets(payer, cmd.upgradeId, next - 1)) return false;
         const cost = this.upgrades.cost(cmd.upgradeId, next);
-        const stash = this.sim.stashOf(player);
+        const stash = this.sim.stashOf(payer);
         if (stash.gold < cost.gold || stash.lumber < cost.lumber) return false;
         stash.gold -= cost.gold;
         stash.lumber -= cost.lumber;
         return this.sim.enqueueResearch(cmd.buildingId, cmd.upgradeId, next, cost.time || 1);
       }
       case "upgradebuilding": {
-        if (!this.ownedBy(player, cmd.buildingId)) return false;
+        if (!this.manages(player, cmd.buildingId)) return false;
+        const payer = this.sim.units.get(cmd.buildingId)!.owner; // the owner's bank, under full shared control too (#397)
         const b = this.sim.units.get(cmd.buildingId);
         if (!b?.building || b.hp <= 0) return false;
         const to = this.registry.get(cmd.toTypeId);
@@ -1301,21 +1404,22 @@ export class Authority {
         if (this.sim.queueFull(cmd.buildingId)) return false; // before charging
         // Not merely hidden on the card: without this a second click pays for the Keep twice.
         if (this.sim.isUpgrading(cmd.buildingId)) return false;
-        if (!this.sim.canMake(player, cmd.toTypeId, 0)) return false;
+        if (!this.sim.canMake(payer, cmd.toTypeId, 0)) return false;
         // A tier upgrade costs the DIFFERENCE between the two buildings, not the full price
         // of the new one (WC3): a Stronghold (700/375) over a Great Hall (385/185) is
         // 315/190. Both halves of that subtraction are read here, from the registry.
         const from = this.registry.get(b.typeId);
         // (or, on a custom map's tables, the row as written — upgradeCost knows which).
         const { gold, lumber } = upgradeCost(from, to);
-        const stash = this.sim.stashOf(player);
+        const stash = this.sim.stashOf(payer);
         if (stash.gold < gold || stash.lumber < lumber) return false;
         stash.gold -= gold;
         stash.lumber -= lumber;
         return this.sim.enqueueUpgrade(cmd.buildingId, cmd.toTypeId, to.buildTime || 1);
       }
       case "cancelbuild": {
-        if (!this.ownedBy(player, cmd.buildingId)) return false;
+        if (!this.manages(player, cmd.buildingId)) return false;
+        const payer = this.sim.units.get(cmd.buildingId)!.owner; // the owner's bank, under full shared control too (#397)
         const b = this.sim.units.get(cmd.buildingId);
         // Only an UNFINISHED building can be cancelled — a finished one is demolished, which
         // is not this command and pays nothing back.
@@ -1332,7 +1436,7 @@ export class Authority {
         // repaired is not under construction and cannot be cancelled (the gate above).
         const def = this.registry.get(b.typeId);
         if (def) {
-          const stash = this.sim.stashOf(player);
+          const stash = this.sim.stashOf(payer);
           const rate = gameNum("ConstructionRefundRate") * (1 - this.sim.constructionDamageFrac(b.id));
           stash.gold += Math.round(def.goldCost * rate);
           stash.lumber += Math.round(def.lumberCost * rate);
@@ -1347,7 +1451,7 @@ export class Authority {
         // cancel it. Checked against the job that is actually there, before removing it.
         const slot = cmd.index < 0 ? b.building.queue[b.building.queue.length - 1] : b.building.queue[cmd.index];
         if (!slot) return false;
-        const owns = b.owner === player
+        const owns = this.manages(player, cmd.buildingId)
           || ((slot.kind === "unit" || slot.kind === "revive") && slot.buyer === player);
         if (!owns) return false;
         const job = cmd.index < 0
@@ -1372,20 +1476,20 @@ export class Authority {
       case "battlestations":
         // The sim gathers peons belonging to the BURROW's owner, so without this an enemy
         // could have marched your workers off their gold and into your own burrow.
-        return this.ownedBy(player, cmd.buildingId) && this.sim.battleStations(cmd.buildingId);
+        return this.manages(player, cmd.buildingId) && this.sim.battleStations(cmd.buildingId);
       case "standdown":
         // …and this is the one caller that means "back to work": the button says so
         // (see SimWorld.unloadBurrow). Every internal unload leaves its passengers standing.
-        return this.ownedBy(player, cmd.buildingId) && this.sim.unloadBurrow(cmd.buildingId, true);
+        return this.manages(player, cmd.buildingId) && this.sim.unloadBurrow(cmd.buildingId, true);
       case "load":
         // Both ends gated: the transport is the one being ordered, and the passenger is
         // ordered too (it walks to meet it) — an ally's Footman is not yours to send anywhere,
         // however friendly the hold's `targs` call it.
-        return this.ownedBy(player, cmd.transportId) && this.ownedBy(player, cmd.unitId) && this.sim.issueLoad(cmd.transportId, cmd.unitId);
+        return this.commands(player, cmd.transportId) && this.commands(player, cmd.unitId) && this.sim.issueLoad(cmd.transportId, cmd.unitId);
       case "unloadone":
-        return this.ownedBy(player, cmd.buildingId) && this.sim.unloadOne(cmd.buildingId, cmd.unitId);
+        return this.commands(player, cmd.buildingId) && this.sim.unloadOne(cmd.buildingId, cmd.unitId);
       case "unloadat":
-        return this.ownedBy(player, cmd.unitId) && this.sim.issueUnloadAt(cmd.unitId, cmd.x, cmd.y);
+        return this.commands(player, cmd.unitId) && this.sim.issueUnloadAt(cmd.unitId, cmd.x, cmd.y);
       case "buyitem": {
         // No ownership gate ON PURPOSE — a Goblin Merchant is Neutral Passive and an ally's
         // Vault is shoppable (Aall). Who may buy is `purchaseItem`'s own judgement: it checks
@@ -1418,7 +1522,7 @@ export class Authority {
    * `order()` is itself a door.
    */
   private applyOrder(player: number, id: number, o: QueuedOrder, queued: boolean, group = false): boolean {
-    if (!this.ownedBy(player, id)) return false;
+    if (!this.commands(player, id)) return false;
     // No UI can address an OFF-FIELD unit — a worker inside a mine, a garrisoned peon, a
     // devoured sheep — because it is not in the selection to be named: the game drops it the
     // moment it leaves the field. But a LAN client's deselect is one payload-interval STALE
