@@ -16,6 +16,10 @@ import { brushPoints, parseCellRarity, pickCell } from "./terrainBrush";
 import { parseDoo } from "../world/doodads";
 import { collectMapDestructibles, destructibleRecord, findDestructibleAt, SCRIPT_DESTRUCTIBLE_BASE, type MapDestructible } from "../world/mapDestructibles";
 import Doodad from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/doodad";
+import War3MapViewerMap from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/map";
+import War3MapW3u from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3u/file";
+import { activeCampaign } from "../data/customCampaigns";
+import { customButton, setCustomButton } from "../data/campaignProgress";
 import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS } from "../sim/pathing";
@@ -2425,6 +2429,9 @@ export class MapViewerScene {
   loadMap(bytes: Uint8Array): void {
     syncCanvasSize(this.canvas);
     const archive = new MpqDataSource("map", bytes);
+    // A custom campaign's chapter: the `.w3n` around it is the second place its files are found
+    // (data/customCampaigns.ts). Set before anything reads the archive.
+    archive.fallback = activeCampaign()?.archive ?? null;
     this.syncDataSet(archive);
     // Drop the previous map's scene so reloading doesn't stack renders.
     const prev = this.viewer.map?.worldScene;
@@ -2459,6 +2466,7 @@ export class MapViewerScene {
     // next map the game's own tables rather than the last map's (see resetObjectData).
     this.resetObjectData();
     this.layMapTables(archive);
+    this.layCampaignObjects();
     this.viewer.loadMap(bytes);
     this.repairCustomRowIds(); // …before anything asks a placed unit which type it is
     const map = this.viewer.map;
@@ -5294,6 +5302,16 @@ export class MapViewerScene {
       // over either way — the difference is only what the player is handed next, so both
       // clear the same dialog and the same script pause on the way out.
       forceCampaignSelect: () => this.onCampaignSelect?.(),
+      // A custom campaign's chapter buttons live in the profile (data/campaignProgress.ts); with
+      // no custom campaign in play the native's own per-match table is the whole answer.
+      customCampaignButton: (index, show) => {
+        const c = activeCampaign();
+        if (c) setCustomButton(c.campaign.key, index, show);
+      },
+      customCampaignButtonVisible: (index) => {
+        const c = activeCampaign();
+        return c ? customButton(c.campaign.key, index) ?? c.campaign.custom?.visibleAtStart[index] : undefined;
+      },
       changeLevel: (mapName) => {
         this.showDialog(null);
         this.scriptPaused = false;
@@ -5928,6 +5946,10 @@ export class MapViewerScene {
       + (format.editorBuild ? `, editor build ${(format.editorBuild / 100).toFixed(2)}` : "")
       + (format.partialW3i ? ", w3i stops early (protected?)" : "")
       + (format.laterFormat ? " — saved by a later editor (docs/map-compatibility.md)" : ""));
+    // A custom campaign's own object data first (`war3campaign.*`, its strings in
+    // `war3campaign.wts`): the edits every chapter shares, which the chapter's own files below
+    // then refine — the order the Campaign Editor's Object Editor stacks them in.
+    this.loadCampaignObjectData();
     const wts = this.mapArchive.rawBytes("war3map.wts") ?? this.mapArchive.rawBytes("war3map\\wts") ?? undefined;
     const w3u = this.mapArchive.rawBytes("war3map.w3u") ?? this.mapArchive.rawBytes("war3map\\w3u") ?? undefined;
     const w3a = this.mapArchive.rawBytes("war3map.w3a") ?? this.mapArchive.rawBytes("war3map\\w3a") ?? undefined;
@@ -5935,21 +5957,23 @@ export class MapViewerScene {
     const w3q = this.mapArchive.rawBytes("war3map.w3q") ?? this.mapArchive.rawBytes("war3map\\w3q") ?? undefined;
     const w3h = this.mapArchive.rawBytes("war3map.w3h") ?? this.mapArchive.rawBytes("war3map\\w3h") ?? undefined;
     const buffMeta = this.vfs.rawBytes("Units\\AbilityBuffMetaData.slk");
+    // In a custom campaign's chapter the map's rows lie OVER the campaign's (ObjectLayer.over).
+    const over = { over: !!activeCampaign() };
     // The map's BUFFS before its abilities: a custom ability that points at a map buff reads its
     // worn art off the buff as it is built (applyAbilityMods), so the buff has to be there first.
     try {
-      if (w3h && buffMeta) console.info(`[jass] custom object data: ${applyMapBuffData(this.abilities, w3h, buffMeta, wts)} custom buff(s) (war3map.w3h).`);
+      if (w3h && buffMeta) console.info(`[jass] custom object data: ${applyMapBuffData(this.abilities, w3h, buffMeta, wts, over)} custom buff(s) (war3map.w3h).`);
     } catch (err) {
       console.warn("[jass] custom buff data failed (non-fatal):", err);
     }
     try {
-      if (w3u) console.info(`[jass] custom object data: ${applyMapUnitData(this.registry, w3u, wts)} custom unit type(s) (war3map.w3u).`);
+      if (w3u) console.info(`[jass] custom object data: ${applyMapUnitData(this.registry, w3u, wts, over)} custom unit type(s) (war3map.w3u).`);
     } catch (err) {
       console.warn("[jass] custom unit data failed (non-fatal):", err);
     }
     try {
       const meta = this.vfs.rawBytes("Units\\AbilityMetaData.slk");
-      if (w3a && meta) console.info(`[jass] custom object data: ${applyMapAbilityData(this.abilities, w3a, meta, wts)} custom abilit(ies) (war3map.w3a).`);
+      if (w3a && meta) console.info(`[jass] custom object data: ${applyMapAbilityData(this.abilities, w3a, meta, wts, over)} custom abilit(ies) (war3map.w3a).`);
       // …and once more over the abilities the w3a just built: a custom ability CLONED from a
       // stock one whose buff the map re-dressed carries the stock art until it is re-read.
       if (w3a) rebuffAbilities(this.abilities, this.abilities.customBuffIds());
@@ -5961,16 +5985,16 @@ export class MapViewerScene {
       // w3u is offered to the item registry too — before the w3t, which is the later format and
       // wins where a map has both.
       if (w3u) {
-        const n = applyMapItemData(this.items, w3u, wts);
+        const n = applyMapItemData(this.items, w3u, wts, over);
         if (n) console.info(`[jass] custom object data: ${n} custom item(s) (war3map.w3u).`);
       }
-      if (w3t) console.info(`[jass] custom object data: ${applyMapItemData(this.items, w3t, wts)} custom item(s) (war3map.w3t).`);
+      if (w3t) console.info(`[jass] custom object data: ${applyMapItemData(this.items, w3t, wts, over)} custom item(s) (war3map.w3t).`);
     } catch (err) {
       console.warn("[jass] custom item data failed (non-fatal):", err);
     }
     try {
       const meta = this.vfs.rawBytes("Units\\UpgradeMetaData.slk");
-      if (w3q && meta) console.info(`[jass] custom object data: ${applyMapUpgradeData(this.upgrades, w3q, meta, wts)} custom upgrade(s) (war3map.w3q).`);
+      if (w3q && meta) console.info(`[jass] custom object data: ${applyMapUpgradeData(this.upgrades, w3q, meta, wts, over)} custom upgrade(s) (war3map.w3q).`);
     } catch (err) {
       console.warn("[jass] custom upgrade data failed (non-fatal):", err);
     }
@@ -6000,6 +6024,33 @@ export class MapViewerScene {
     if (w3u || w3t || w3a || w3q) {
       const nodes = applyMapTechData(this.tech, { w3u, w3t, w3a, w3q }, wts);
       console.info(`[jass] custom object data: ${nodes} map tech-tree node(s) (Trains/Sell*/Researches/Builds/Requires).`);
+    }
+  }
+
+  /** `war3campaign.w3u/.w3t/.w3a/.w3h/.w3q` of the custom campaign in play, through the same
+   *  appliers as a map's (data/customCampaigns.ts). Nothing when no campaign is. */
+  private loadCampaignObjectData(): void {
+    const campaign = activeCampaign()?.archive;
+    if (!campaign) return;
+    const file = (ext: string): Uint8Array | undefined => campaign.rawBytes(`war3campaign.${ext}`) ?? undefined;
+    const wts = file("wts");
+    const [w3u, w3t, w3a, w3h, w3q] = [file("w3u"), file("w3t"), file("w3a"), file("w3h"), file("w3q")];
+    try {
+      const buffMeta = this.vfs.rawBytes("Units\\AbilityBuffMetaData.slk");
+      const abilMeta = this.vfs.rawBytes("Units\\AbilityMetaData.slk");
+      const upgMeta = this.vfs.rawBytes("Units\\UpgradeMetaData.slk");
+      if (w3h && buffMeta) applyMapBuffData(this.abilities, w3h, buffMeta, wts);
+      if (w3u) console.info(`[campaign] object data: ${applyMapUnitData(this.registry, w3u, wts)} unit type(s) (war3campaign.w3u).`);
+      if (w3a && abilMeta) {
+        applyMapAbilityData(this.abilities, w3a, abilMeta, wts);
+        rebuffAbilities(this.abilities, this.abilities.customBuffIds());
+      }
+      if (w3u) applyMapItemData(this.items, w3u, wts);
+      if (w3t) applyMapItemData(this.items, w3t, wts);
+      if (w3q && upgMeta) applyMapUpgradeData(this.upgrades, w3q, upgMeta, wts);
+      if (w3u || w3t || w3a || w3q) applyMapTechData(this.tech, { w3u, w3t, w3a, w3q }, wts);
+    } catch (err) {
+      console.warn("[campaign] object data failed (non-fatal):", err);
     }
   }
 
@@ -6949,6 +7000,33 @@ export class MapViewerScene {
       for (const path of paths) {
         const bytes = map.rawBytes(path);
         if (bytes?.length) table.load(decodeGameText(bytes));
+      }
+    }
+  }
+
+  /**
+   * The viewer's half of a custom campaign's OBJECT DATA (`war3campaign.w3u`/`.w3t`): the
+   * campaign-wide edits every chapter starts from, under the chapter's own `war3map.w3u`, which
+   * the viewer lays next. DemoCampaign re-dresses the stock murlocs here (`nmsc` wears the Murloc
+   * model), so without it a placed creep draws the install's own. The viewer's writer is
+   * borrowed as is: it touches nothing of the map instance but the two tables it is handed.
+   */
+  private layCampaignObjects(): void {
+    const campaign = activeCampaign()?.archive;
+    if (!campaign) return;
+    const viewer = this.viewer as unknown as { unitsData: MappedData; unitMetaData: MappedData };
+    const proto = War3MapViewerMap.prototype as unknown as {
+      applyModificationFile(this: unknown, data: MappedData, meta: MappedData, file: War3MapW3u): void;
+    };
+    for (const name of ["war3campaign.w3u", "war3campaign.w3t"]) {
+      const bytes = campaign.rawBytes(name);
+      if (!bytes) continue;
+      try {
+        const file = new War3MapW3u();
+        file.load(bytes);
+        proto.applyModificationFile.call(proto, viewer.unitsData, viewer.unitMetaData, file);
+      } catch (err) {
+        console.warn(`[campaign] ${name} failed (non-fatal):`, err);
       }
     }
   }

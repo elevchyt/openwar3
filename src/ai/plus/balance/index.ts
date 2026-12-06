@@ -9,7 +9,8 @@ import { PlusItems, type ItemCtx } from "../items";
 import { plusProfile, type PlusProfile } from "../profile";
 import { BUY_TASTE, consumableOf, isRepair, isReroll, itemTaste, itemWorth, manaGoal, roastGoal, type Consumable } from "./items";
 import {
-  ARENA_RADIUS, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, WAVE_GLOBAL, dist, isHeroSeat, type Pt,
+  END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, WALL_WARN, WAVE_GLOBAL,
+  dist, hazardOf, insideWall, isHeroSeat, type Pt,
 } from "./map";
 import { chooseReward, isSummonName, type Build, type RewardCtx } from "./rewards";
 
@@ -42,6 +43,10 @@ import { chooseReward, isSummonName, type Build, type RewardCtx } from "./reward
 //     rather than spending the bank on cheap ones.
 //  7. CAST everything it learns — the melee Computer+ caster, which is keyed on an ability's BASE
 //     code and so reads the map's ~700 "<Name> Q/W/E…" copies as the spells they are.
+//  8. KEEP INSIDE THE WALL (`wallPass`): 2500 from the pillar a hero bleeds ten per cent of its life
+//     a second (map.ts `WALL_WARN`), and in v1.30 nothing even shows where the line is.
+//  9. FIGHT THE END BOSS (`bossPass`) once the ending has taken the pillar away — and keep out of
+//     its void traps (`hazardPass`), which nobody can hit and which cost a fifth of a hero's life.
 //
 // **Every difficulty plays the same** — the developer's rule for this map (2026-11-29): the lobby's
 // Easy / Normal / Insane is ignored and every seat is given the best reaction and the best read
@@ -102,6 +107,11 @@ interface Brain {
   orderAt: number;
   /** The earliest it looks at the pillar's heal again (`pillarHealPass`). */
   pillarHealAt: number;
+  /** Where the pillar stands — kept after the ending removes it, because the fight it leaves is
+   *  fought round that spot (map.ts `END_BOSS_GLOBAL`). */
+  centre: Pt | null;
+  /** The pillar, while it stands: the wall is measured from it, and every move is kept inside. */
+  wall: Pt | null;
   // --- the shop
   shopAt: number;
   shopTried: Map<string, number>;
@@ -114,6 +124,8 @@ interface Sense {
   waveOn: boolean;
   /** The party's living heroes, itself included. */
   heroes: SimUnit[];
+  /** What it can see and must not walk into: an untouchable unit that burns (map.ts `hazardOf`). */
+  hazards: Array<Pt & { r: number }>;
 }
 
 /** Seconds between decision passes. */
@@ -173,6 +185,21 @@ const PILLAR_HEAL_GAP = 6;
 const PILLAR_HEAL_REFUSED = 60;
 /** Seconds before a refused purchase is tried again. */
 const BUY_RETRY = 6;
+/** The WALL: a hero this close to the warning line walks back in, to this far from the pillar —
+ *  and no move it is given goes past `WALL_KEEP` (map.ts `WALL_WARN`; the margins are ours). */
+const WALL_TURN = WALL_WARN - 60;
+const WALL_BACK = WALL_WARN - 450;
+const WALL_KEEP = WALL_WARN - 120;
+/** THE ENDING: with no pillar, ground this far past the spot it stood on is worth a little less
+ *  (the boss teleports within 3000 of the map's centre, `end_boss_takes_dmg`); a boss it cannot see
+ *  is looked for on a ring this wide round that spot. Ours. */
+const ENDING_REACH = 2600;
+const BOSS_SEARCH = 1400;
+/** What else in the ending is worth a swing before the boss: something hitting this hero, while
+ *  the boss is farther than this. Ours. */
+const BOSS_FAR = 900;
+/** A trap on the way to a target is walked round at its burn + the margin + this. Ours. */
+const DETOUR_CLEAR = 70;
 
 const pct = (u: SimUnit): number => (u.maxHp > 0 ? u.hp / u.maxHp : 1);
 
@@ -220,6 +247,7 @@ export class BalanceAi {
       target: 0, targetAt: -Infinity, retreating: false, kiteUntil: 0, kiteNext: 0, blindSince: -1,
       orderKey: "", orderAt: -Infinity,
       pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
+      centre: null, wall: null,
     });
   }
 
@@ -251,27 +279,38 @@ export class BalanceAi {
       if (!b.build) b.build = this.chooseBuild(b, hero);
     }
     const pillar = this.pillar(b.player);
+    if (pillar) b.centre = { x: pillar.x, y: pillar.y };
+    b.wall = pillar ? b.centre : null;
     // A dialog is answered whether or not the hero is standing: the reward at the end of a day is
     // shown to a seat whose hero fell in it, a second before the script brings the hero back.
     this.dialogPass(b, hero, pillar);
     if (!hero) return void this.pickPass(b, pillar);
     this.learnPass(b, hero);
-    if (!pillar) return;
+    // No pillar: the ending has taken it (map.ts `END_BOSS_GLOBAL`). With the boss up there is a
+    // fight to win round the spot it stood on; without one — the beats of the ending either side of
+    // it — there is nothing to hold and nothing to fight.
+    const boss = pillar ? null : this.endBoss();
+    const home = b.centre;
+    if (!home || (!pillar && !boss)) return;
     const s = this.sense(b);
     this.itemPass(b, hero, s);
-    this.pillarHealPass(b, pillar, s);
+    if (pillar) this.pillarHealPass(b, pillar, s);
     if (b.castIn <= 0) {
       b.castIn = b.plus.castPeriod;
-      const home = { x: pillar.x, y: pillar.y };
       b.caster.pass(b.clock, { holdsPortal: () => false, home });
       const ctx: ItemCtx = { home, losing: b.retreating, portalWorthIt: false, creeping: false, mayShop: false };
       b.belt.beltPass(ctx);
     }
-    // Getting out comes before everything, a cast in the hand included.
-    if (this.survivePass(b, hero, pillar, s)) return;
+    // Getting out comes before everything, a cast in the hand included: out of a trap, back inside
+    // the wall, and away from what is killing it.
+    if (this.hazardPass(b, hero, home, pillar, s)) return;
+    if (pillar && this.wallPass(b, hero, pillar)) return;
+    if (this.survivePass(b, hero, home, pillar, s)) return;
     // A cast winding up or a channel held is left alone: walking two steps to a post is how a hero
     // throws its Blizzard away.
     if (hero.order === "cast") return;
+    if (boss) return void this.bossPass(b, hero, boss, home, s);
+    if (!pillar) return;
     if (this.fightPass(b, hero, pillar, s)) return;
     if (s.waveOn) return void this.searchPass(b, hero, pillar);
     b.blindSince = -1;
@@ -326,6 +365,12 @@ export class BalanceAi {
     return shop;
   }
 
+  /** The END BOSS, while it is up: the unit the script keeps in `udg_end_boss` (both copies). */
+  private endBoss(): SimUnit | null {
+    const u = this.host.world.units.get(this.port?.unit(END_BOSS_GLOBAL) ?? 0);
+    return u && u.hp > 0 && !u.vanished ? u : null;
+  }
+
   /** The seats PEOPLE play: the lobby's playing hero seats on this side that no computer of ours has. */
   private people(b: Brain): number[] {
     const out: number[] = [];
@@ -338,11 +383,18 @@ export class BalanceAi {
   }
 
   private sense(b: Brain): Sense {
-    const s: Sense = { foes: [], waveOn: false, heroes: [] };
+    const s: Sense = { foes: [], waveOn: false, heroes: [], hazards: [] };
+    const ability = (id: string) => this.host.abilities.get(id);
     for (const u of this.units()) {
       if (u.hidden) continue;
       if (this.hostileTo(b.player, u)) {
         if (u.building) continue;
+        // A trap is not a monster: it cannot be hit, only avoided — and only once it is seen.
+        const r = hazardOf(u, ability);
+        if (r > 0) {
+          if (this.host.visible(b.player, u.x, u.y)) s.hazards.push({ x: u.x, y: u.y, r });
+          continue;
+        }
         // That a day is being fought is no secret — the script says so to everybody ("Week: 2
         // Day: 3") and turns the sky to noon — but WHERE its monsters are is only what is seen.
         s.waveOn = true;
@@ -560,7 +612,7 @@ export class BalanceAi {
    *
    * Between days a hero is invulnerable (`Trig_waves_Actions` adds `Avul`) and nothing here runs.
    */
-  private survivePass(b: Brain, hero: SimUnit, pillar: SimUnit, s: Sense): boolean {
+  private survivePass(b: Brain, hero: SimUnit, home: Pt, pillar: SimUnit | null, s: Sense): boolean {
     if (!s.foes.length || hero.invulnerable) {
       b.retreating = false;
       b.kiteUntil = 0;
@@ -583,7 +635,7 @@ export class BalanceAi {
       // Out of everything's reach already: stand and let the roast, the pillar and the regen work
       // rather than walk off the far side of the arena.
       if (!threat && near.every((f) => dist(f, hero) > (f.weapon?.range ?? 100) + 250)) return this.holdStill(b, hero);
-      const p = this.safeSpot(hero, near, pillar);
+      const p = this.safeSpot(hero, near, home, pillar, s.hazards);
       this.move(b, hero, p.x, p.y);
       return true;
     }
@@ -594,14 +646,14 @@ export class BalanceAi {
         b.kiteUntil = 0;
         return false;
       }
-      const p = this.safeSpot(hero, near, pillar);
+      const p = this.safeSpot(hero, near, home, pillar, s.hazards);
       this.move(b, hero, p.x, p.y);
       return true;
     }
     if (!onMe.length || b.clock < b.kiteNext) return false;
     b.kiteUntil = b.clock + KITE_TIME;
     b.kiteNext = b.kiteUntil + KITE_GAP;
-    const p = this.safeSpot(hero, near, pillar);
+    const p = this.safeSpot(hero, near, home, pillar, s.hazards);
     this.move(b, hero, p.x, p.y);
     return true;
   }
@@ -609,13 +661,17 @@ export class BalanceAi {
   /**
    * THE SAFEST STEP. Sixteen directions around the hero, one step out, each priced by how far it is
    * from the nearest monster — with ground inside the pillar's heal worth a little more, ground
-   * past the leash worth a great deal less, and ground it cannot stand on worth nothing. Sampled
-   * rather than computed, because "directly away" is a wall or the edge of the arena as often as
-   * it is an answer, and a hero circling the pillar is the right picture of a kite on this map.
+   * past the leash worth a great deal less, ground past the wall's warning line or in a trap's
+   * burn worth almost nothing, and ground it cannot stand on not weighed at all. Sampled rather
+   * than computed, because "directly away" is a wall or the edge of the arena as often as it is an
+   * answer, and a hero circling the pillar is the right picture of a kite on this map.
+   *
+   * With the pillar gone (the end boss) there is no heal, no leash and no wall — only the spot it
+   * stood on to fall back towards, and the traps.
    */
-  private safeSpot(hero: SimUnit, foes: readonly SimUnit[], pillar: SimUnit): Pt {
+  private safeSpot(hero: SimUnit, foes: readonly SimUnit[], home: Pt, pillar: SimUnit | null, hazards: Sense["hazards"]): Pt {
     const grid = this.host.world.grid;
-    let best: Pt = { x: pillar.x, y: pillar.y };
+    let best: Pt = { x: home.x, y: home.y };
     let bestV = -Infinity;
     for (let i = 0; i < STEP_DIRS; i++) {
       const a = (i / STEP_DIRS) * Math.PI * 2;
@@ -624,12 +680,19 @@ export class BalanceAi {
       if (!grid.walkable(cx, cy)) continue;
       let nearest = 1000;
       for (const f of foes) nearest = Math.min(nearest, dist(f, p));
-      const fromPillar = dist(p, pillar);
       let v = nearest;
-      if (fromPillar <= PILLAR_HEAL_REACH - 80) v += 160;
-      if (fromPillar < 140) v -= 400; // the pillar's own footprint
-      if (fromPillar > LEASH) v -= (fromPillar - LEASH) * 3;
-      if (fromPillar > ARENA_RADIUS - 200) v -= 2000;
+      if (pillar) {
+        const fromPillar = dist(p, pillar);
+        if (fromPillar <= PILLAR_HEAL_REACH - 80) v += 160;
+        if (fromPillar < 140) v -= 400; // the pillar's own footprint
+        if (fromPillar > LEASH) v -= (fromPillar - LEASH) * 3;
+        if (fromPillar > WALL_WARN - 100) v -= 2000;
+      } else {
+        v -= Math.max(0, dist(p, home) - ENDING_REACH) * 0.5;
+      }
+      // A trap's burn on the way or at the end of the step: a fifth of the hero's life.
+      const mid = { x: (hero.x + p.x) / 2, y: (hero.y + p.y) / 2 };
+      for (const h of hazards) if (dist(h, p) < h.r + HAZARD_MARGIN || dist(h, mid) < h.r + HAZARD_MARGIN) v -= 3000;
       if (v > bestV) {
         bestV = v;
         best = p;
@@ -643,6 +706,90 @@ export class BalanceAi {
       this.order(b, hero, "hold", { c: "order", unitId: hero.id, order: { kind: "stop" }, queued: false });
     }
     return true;
+  }
+
+  /**
+   * OUT OF A TRAP. A void trap's burn costs a fifth of the hero's life on its first tick (map.ts
+   * `END_BOSS_GLOBAL`), and the trap cannot be hit — so a hero inside one's reach, or about to
+   * be, steps out before it does anything else.
+   */
+  private hazardPass(b: Brain, hero: SimUnit, home: Pt, pillar: SimUnit | null, s: Sense): boolean {
+    if (!s.hazards.some((h) => dist(h, hero) < h.r + HAZARD_MARGIN)) return false;
+    const near = s.foes.filter((f) => dist(f, hero) <= 1100);
+    const p = this.safeSpot(hero, near, home, pillar, s.hazards);
+    this.move(b, hero, p.x, p.y);
+    return true;
+  }
+
+  /**
+   * BACK INSIDE THE WALL. Past 2500 from the pillar the script takes 5 % of a person's unit's life
+   * every half second (map.ts `WALL_WARN`), so a hero that a chase or a knock-back has carried up to
+   * the warning line turns round at once — before kiting, before the fight — and walks back in on
+   * the same bearing. Every move is also kept inside the line as it is given (`move`), so this is
+   * the catch for what is not a move: an attack order chasing a target, a blink, a pull.
+   */
+  private wallPass(b: Brain, hero: SimUnit, pillar: SimUnit): boolean {
+    if (dist(hero, pillar) < WALL_TURN) return false;
+    const p = insideWall(hero, pillar, WALL_BACK);
+    this.order(b, hero, `wall${Math.round(p.x / 96)},${Math.round(p.y / 96)}`, { c: "order", unitId: hero.id, order: { kind: "move", x: p.x, y: p.y }, queued: false });
+    return true;
+  }
+
+  /**
+   * THE END BOSS (map.ts `END_BOSS_GLOBAL`). It is the whole of the ending — killing it is the
+   * victory — so it is the target, whatever else is about: the shadows its timer sends at the
+   * heroes die on their own a minute later (`UnitApplyTimedLifeBJ(60.00, …)`). The one exception
+   * is a monster already hitting THIS hero while the boss is far off, which a hero cannot walk
+   * away from to reach the boss anyway.
+   *
+   * Out of sight — it teleports every time it is struck, and the map is revealed to Player(0)
+   * alone — it is looked for on a ring round the spot the pillar stood on, which is where it was
+   * made and near where it lands (within 3000 of the map's centre). The traps on the way are
+   * walked round (`attack`).
+   */
+  private bossPass(b: Brain, hero: SimUnit, boss: SimUnit, home: Pt, s: Sense): void {
+    const seen = s.foes.find((f) => f.id === boss.id);
+    let t: SimUnit | undefined = seen;
+    if (!seen || dist(seen, hero) > BOSS_FAR) {
+      const onMe = s.foes.filter((f) => f.id !== boss.id && f.targetId === hero.id && dist(f, hero) <= (f.weapon?.range ?? 100) + THREAT_AIMED);
+      if (onMe.length) t = onMe.reduce((x, y) => (dist(x, hero) <= dist(y, hero) ? x : y));
+    }
+    if (!t) {
+      if (b.blindSince < 0) b.blindSince = b.clock;
+      const a = ((b.clock - b.blindSince) / SEARCH_LAP) * Math.PI * 2 + this.postAngle(b);
+      this.move(b, hero, home.x + Math.cos(a) * BOSS_SEARCH, home.y + Math.sin(a) * BOSS_SEARCH);
+      return;
+    }
+    b.blindSince = -1;
+    b.target = t.id;
+    this.attack(b, hero, t, s);
+  }
+
+  /**
+   * Attack `t` — or, when a trap's burn lies across the straight line to it (a unit walks straight
+   * at what it is ordered to hit), step round the trap first: to the side of it the hero is
+   * already on, at the burn's edge and a little more. A ranged hero only walks until `t` is in
+   * reach, so only the part of the line short of that counts.
+   */
+  private attack(b: Brain, hero: SimUnit, t: SimUnit, s: Sense): void {
+    const reach = Math.max(0, dist(hero, t) - (hero.weapon?.range ?? 100));
+    const dx = t.x - hero.x, dy = t.y - hero.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len, uy = dy / len;
+    for (const h of s.hazards) {
+      const along = (h.x - hero.x) * ux + (h.y - hero.y) * uy;
+      if (along <= 0 || along > reach + h.r) continue;
+      const side = (h.x - hero.x) * -uy + (h.y - hero.y) * ux; // >0: the trap is to the hero's left
+      const clear = h.r + HAZARD_MARGIN;
+      if (Math.abs(side) >= clear) continue;
+      const out = clear + DETOUR_CLEAR;
+      const sign = side > 0 ? -1 : 1; // pass on the side away from it
+      this.move(b, hero, h.x + -uy * out * sign, h.y + ux * out * sign);
+      return;
+    }
+    if (!(hero.order === "attack" && hero.targetId === t.id)) {
+      this.order(b, hero, `a${t.id}`, { c: "order", unitId: hero.id, order: { kind: "attack", targetId: t.id }, queued: false });
+    }
   }
 
   // --- the fight -----------------------------------------------------------------------------
@@ -850,6 +997,8 @@ export class BalanceAi {
   // --- orders --------------------------------------------------------------------------------
 
   private move(b: Brain, hero: SimUnit, x: number, y: number): void {
+    // Never a step past the wall's line while it stands (`wallPass`).
+    if (b.wall) ({ x, y } = insideWall({ x, y }, b.wall, WALL_KEEP));
     this.order(b, hero, `m${Math.round(x / 96)},${Math.round(y / 96)}`, { c: "order", unitId: hero.id, order: { kind: "move", x, y }, queued: false });
   }
 

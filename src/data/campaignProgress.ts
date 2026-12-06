@@ -27,6 +27,8 @@ import { profileKey } from "./profiles";
 // and these two are listed in that module's PROFILE_OWNED so a deleted profile takes them with it.
 const STORAGE_KEY = "openwar3.campaigns";
 const DIFFICULTY_KEY = "openwar3.campaignDifficulty";
+/** A CUSTOM campaign's chapter buttons, as its scripts have shown or hidden them (below). */
+const BUTTONS_KEY = "openwar3.customCampaignButtons";
 
 /**
  * common.j's `gamedifficulty` rungs, by name — MAP_DIFFICULTY_EASY / NORMAL / HARD.
@@ -141,6 +143,7 @@ export interface CampaignRow {
  * last chapter done, and not before.
  */
 export function openRows(c: Campaign, p = loadProgress()): CampaignRow[] {
+  if (c.custom) return customRows(c);
   const done = completed(c, p);
   const out: CampaignRow[] = [];
   for (const cinematic of [c.intro, c.open]) if (cinematic) out.push({ entry: cinematic, mission: -1 });
@@ -154,6 +157,51 @@ export function markMissionComplete(campaignKey: string, index: number): void {
   const p = loadProgress();
   p[campaignKey] = Math.max(p[campaignKey] ?? 0, index + 1);
   saveProgress(p);
+}
+
+// --- custom campaigns (data/customCampaigns.ts) -------------------------------------------------
+//
+// A `.w3n` is not opened by progress at all. Each chapter's button is shown from the start or not
+// (the w3f's own flag, `custom.visibleAtStart`), and the campaign's SCRIPTS show the rest:
+// DemoCampaign's first chapter ends `ShowCustomCampaignButton(true, 2)` (Blizzard.j:
+// `SetCustomCampaignButtonVisible(n - 1, show)`). The game keeps what a script set in the
+// campaign profile, so it is here: one blob per profile, campaign key → button index → shown.
+
+type Buttons = Record<string, Record<string, boolean>>;
+
+function loadButtons(): Buttons {
+  try {
+    const raw = localStorage.getItem(profileKey(BUTTONS_KEY));
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return parsed && typeof parsed === "object" ? (parsed as Buttons) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** What a script last set for button `index` (0-based) of campaign `key`, if it set anything. */
+export function customButton(key: string, index: number): boolean | undefined {
+  const v = loadButtons()[key]?.[String(index)];
+  return typeof v === "boolean" ? v : undefined;
+}
+
+/** `SetCustomCampaignButtonVisible` while one of `key`'s chapters is being played. */
+export function setCustomButton(key: string, index: number, show: boolean): void {
+  const b = loadButtons();
+  (b[key] ??= {})[String(index)] = show;
+  try {
+    localStorage.setItem(profileKey(BUTTONS_KEY), JSON.stringify(b));
+  } catch { /* storage unavailable */ }
+}
+
+/** A custom campaign's visible chapters: what a script set, else the w3f's own flag. */
+function customRows(c: Campaign): CampaignRow[] {
+  const shown = c.custom?.visibleAtStart ?? [];
+  const out: CampaignRow[] = [];
+  c.missions.forEach((entry, mission) => {
+    if (customButton(c.key, mission) ?? shown[mission] ?? true) out.push({ entry, mission });
+  });
+  return out;
 }
 
 /** Wipe all progress (the console hook behind a "new profile"). */

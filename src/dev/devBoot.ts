@@ -25,6 +25,7 @@ import { matchLinkFrom, type MatchLinkSetup } from "../game/matchLink";
 import { MELEE_INSANE, MELEE_NEWBIE, MELEE_NORMAL } from "../ai/ids";
 import { edition, setEdition, type Edition } from "../data/edition";
 import { patchLevel, setPatchLevel } from "../patches";
+import { isCampaignFile } from "../data/customCampaigns";
 import { DirectLinks } from "../net/directLink";
 
 /**
@@ -277,7 +278,7 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
   // Frozen Throne first — they are what a LAN game is played on, and they are the ones whose
   // player counts and previews the lobby actually renders.
   const pool = manifest.maps
-    .filter((m) => m !== mapPath)
+    .filter((m) => m !== mapPath && !isCampaignFile(m))
     .sort((a, b) => Number(b.includes("FrozenThrone")) - Number(a.includes("FrozenThrone")));
   const listed = mapsArg && Number.isNaN(asCount)
     ? mapsArg
@@ -327,6 +328,9 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
   for (const name of archives) files.set(name.toLowerCase(), await fetchFile(name));
   if (mapPath) files.set(mapPath, await fetchFile(mapPath));
   for (const name of listed) files.set(name, await fetchFile(name));
+  // The install's custom campaigns, always — there are a handful at most, and the Custom Campaign
+  // screen has nothing else to list (data/customCampaigns.ts).
+  for (const name of manifest.maps.filter(isCampaignFile)) files.set(name, await fetchFile(name));
   const casc = manifest.casc ? await fetchCasc(fileUrl, manifest.casc) : null;
   // The developer's own CustomKeys.txt, when the served install has one (issue #142) — so the
   // Custom rung of Options → Gameplay → "Hotkeys:" can be exercised from a scripted boot.

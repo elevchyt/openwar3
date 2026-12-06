@@ -742,8 +742,18 @@ defeat the thing it is an upgrade to.
 
 ## Not done yet
 
-* Wisp Healing (`Awhe`) — a campaign ability (`Requires=Rewh`) with no row in 1.30.4's
-  `AbilityData.slk`, so there is nothing to read its numbers from.
+Nothing on the race's own list. One ability is left out ON PURPOSE:
+
+* **Wisp Healing (`Awhe`) has no numbers anywhere, so it is not built** (issue #457). Its
+  button exists — `NightElfAbilityFunc.txt` gives it art (`BTNWispHealOn`/`Off`), a place
+  (2,2), `Requires=Rewh`, `Targetart` `HealTarget.mdl` and the orders `wispheal` /
+  `wisphealon` / `wisphealoff`, and `NightElfAbilityStrings.txt` its name "Heal" and hotkey L —
+  but no `AbilityData.slk` row and no `Rewh` upgrade row exists in ANY build from 1.07 to
+  3.0.1 (Reforged 2.0.4 and 3.0.1 checked, both editions' data sets), and none of the 97
+  campaign and scenario maps in the 1.29.2 archives, nor `Campaigns\DemoCampaign.w3n`, carries
+  an object for it or names `Awhe`, `Rewh` or `wispheal` in its script. With no heal amount,
+  cost, cooldown, range or target list to read, anything built would be invented, so it stays a
+  button the data never asks for.
 
 (Once on this list and now done: the 2.5 s root/uproot transition in the sim (`ROOT_MORPH_TIME`,
 `Aroo` `Dur1`), an uprooted Ancient's Heavy armour (`Aroo` DataD, issue #356), Ultravision,

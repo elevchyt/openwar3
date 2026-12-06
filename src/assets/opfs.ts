@@ -26,11 +26,14 @@ export const MAPS_PREFIX = "Maps\\";
 
 const isMap = (name: string): boolean => /\.(w3m|w3x)$/i.test(name);
 const isUnderMaps = (key: string): boolean => key.toLowerCase().startsWith(MAPS_PREFIX.toLowerCase());
+/** …and the custom campaigns beside them: `Campaigns\*.w3n` (data/customCampaigns.ts), carried in
+ *  the same list under that prefix and split off again by the Custom Campaign screen's caller. */
+const isCampaignEntry = (key: string): boolean => /^campaigns\\[^\\]+\.w3n$/i.test(key);
 
 /** The maps in a picked install, as `path → File` (path with WC3's `\` separators). */
 export function installMaps(files: InstallFiles): Map<string, File> {
   const maps = new Map<string, File>();
-  for (const [key, file] of files) if (isUnderMaps(key)) maps.set(key, file);
+  for (const [key, file] of files) if (isUnderMaps(key) || isCampaignEntry(key)) maps.set(key, file);
   return maps;
 }
 
@@ -245,6 +248,10 @@ export async function readInstallDir(handle: DirHandle): Promise<PickedInstall> 
       keysName = entry.name;
     } else if (entry.kind === "directory" && entry.name.toLowerCase() === "maps") {
       await collectMaps(entry, entry.name, files);
+    } else if (entry.kind === "directory" && entry.name.toLowerCase() === "campaigns") {
+      for await (const sub of entry.values()) {
+        if (sub.kind === "file" && /\.w3n$/i.test(sub.name)) files.set(`Campaigns\\${sub.name}`, await sub.getFile());
+      }
     } else if (entry.kind === "directory" && entry.name.toLowerCase() === "customkeybindings") {
       if (customKeys === null) {
         const found = await customKeysIn(entry);
@@ -347,6 +354,7 @@ function pickViaInput(): Promise<PickedInstall | null> {
             if (/^[0-9a-f]{32}$/i.test(file.name)) casc.config.set(file.name.toLowerCase(), await file.text());
             continue;
           }
+          if (top === "campaigns" && parts.length === 2 && /\.w3n$/i.test(file.name)) { files.set(`Campaigns\\${file.name}`, file); continue; }
           if (!isMap(file.name)) continue;
           const rel = parts.join("\\");
           if (isUnderMaps(rel)) files.set(rel, file);

@@ -91,6 +91,14 @@ export async function enumerateInstall(root) {
   const maps = [];
   const mapsDir = entries.find((e) => e.isDirectory() && e.name.toLowerCase() === "maps");
   if (mapsDir) await collectMaps(join(root, mapsDir.name), mapsDir.name, maps);
+  // …and the custom campaigns, `Campaigns\*.w3n` (src/data/customCampaigns.ts), in the same list
+  // under their own prefix — the page splits them off (src/main.ts `mountInstall`).
+  const campaignsDir = entries.find((e) => e.isDirectory() && e.name.toLowerCase() === "campaigns");
+  if (campaignsDir) {
+    for (const e of await readdir(join(root, campaignsDir.name), { withFileTypes: true })) {
+      if (e.isFile() && /\.w3n$/i.test(e.name)) maps.push(`Campaigns\\${e.name}`);
+    }
+  }
   const casc = await collectCasc(root);
   // The player's own hotkeys/tooltips, a loose file in the folder (issue #142) — named here
   // rather than assumed, because most folders have none. See src/data/customKeys.ts.

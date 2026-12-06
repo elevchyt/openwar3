@@ -118,6 +118,10 @@ export interface Campaign {
   intro: CampaignEntry | null;
   open: CampaignEntry | null;
   end: CampaignEntry | null;
+  /** Set on a CUSTOM campaign (a `.w3n`, data/customCampaigns.ts): the install path it was opened
+   *  from. Its chapters live inside that archive, and which of them show is the campaign's own
+   *  buttons rather than progress (campaignProgress.ts `openRows`). */
+  custom?: { path: string; visibleAtStart: boolean[] };
 }
 
 /** Read and parse the current edition's campaign index out of the mounted install. Returns []

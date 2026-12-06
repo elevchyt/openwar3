@@ -10,6 +10,13 @@ type MpqArchive = InstanceType<typeof mpqParser.Archive>;
 export class MpqDataSource implements DataSource {
   private archive: MpqArchive;
 
+  /**
+   * A second source asked for any file this archive does not hold. Set on a custom campaign's
+   * CHAPTER: its map names the campaign's imports as its own (`war3campImported\d03_blue.ai`), and
+   * those live in the `.w3n` around it (data/customCampaigns.ts). `list()` stays this archive's.
+   */
+  fallback: DataSource | null = null;
+
   constructor(readonly label: string, buffer: Uint8Array) {
     this.archive = new mpqParser.Archive();
     this.archive.load(buffer, true); // readonly — we never write back
@@ -31,7 +38,7 @@ export class MpqDataSource implements DataSource {
   }
 
   exists(path: string): boolean {
-    return this.archive.has(this.nameOf(path));
+    return this.archive.has(this.nameOf(path)) || (this.fallback?.exists(path) ?? false);
   }
 
   async read(path: string): Promise<Uint8Array> {
@@ -43,7 +50,8 @@ export class MpqDataSource implements DataSource {
   /** Synchronous read — returns null if absent (MPQ decode is itself sync). */
   rawBytes(path: string): Uint8Array | null {
     const file = this.archive.get(this.nameOf(path));
-    return file ? file.bytes() : null; // decodes + decompresses on demand
+    if (file) return file.bytes(); // decodes + decompresses on demand
+    return this.fallback?.rawBytes(path) ?? null;
   }
 
   list(): string[] {

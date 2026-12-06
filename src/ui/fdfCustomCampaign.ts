@@ -6,6 +6,9 @@ import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { DIFFICULTIES } from "./fdfCampaign";
 import { adopt, arg, findFrame, nudgeX, num, setProp, size, str } from "./mapBrowser";
 import { widescreen } from "./widescreen";
+import { blpToCanvas, tgaToCanvas } from "../render/blputil";
+import { isRoc } from "../data/edition";
+import type { CustomCampaign } from "../data/customCampaigns";
 
 // The Custom Campaign screen, built from the game's own UI\FrameDef\Glue\CustomCampaignMenu.fdf:
 // the list of installed custom campaigns down the left with the difficulty box under it, the
@@ -25,10 +28,15 @@ import { widescreen } from "./widescreen";
 // them to each other, exactly as MapInfoPane.fdf does — so the one unanchored frame is placed
 // here, the way ui/mapBrowser.ts `layoutInfoPane` places that pane's.
 //
-// THE LIST IS EMPTY on a stock install, and that is the reference's own behaviour rather than
-// a stub: a custom campaign is a `.w3n` the player drops into Maps\Download, this install has
-// none, and OpenWar3 does not open `.w3n` archives yet. Play Campaign stays greyed exactly as
-// it does there with nothing picked.
+// THE LIST is the install's `Campaigns\*.w3n` (issue #457; data/customCampaigns.ts reads one), by
+// file name as the reference's file list shows them. Picking one fills the pane out of its
+// `war3campaign.w3f`; Play Campaign opens its chapter list on the Campaign screen, over the
+// backdrop the campaign chose. A file that is not a campaign stays listed and Play stays greyed,
+// as it does with nothing picked; so does an expansion campaign under Reign of Chaos (the w3f's
+// own flag says its chapters are Frozen Throne maps).
+//
+// The pane's Blizzard badge (`AuthIcon`) stays hidden: nothing in the w3f says who made it beyond
+// the author's own line, and the badge is the game's claim, not the file's.
 
 const LIST_FDF = "UI\\FrameDef\\Glue\\ListBoxWar3.fdf";
 
@@ -46,8 +54,17 @@ const NAME_W = 0.14;
 const NAME_H = 0.019;
 
 export interface CustomCampaignHandlers {
+  /** The install's campaign files, `Campaigns\X.w3n`. */
+  campaigns: string[];
+  /** Open one (null: not a campaign this engine can read). */
+  open: (path: string) => Promise<CustomCampaign | null>;
+  /** The campaign to come back to highlighted — the one last played. */
+  selected?: string;
+  onPlay: (c: CustomCampaign) => void;
   onCancel: () => void;
 }
+
+const leafName = (path: string): string => path.replace(/^.*[\\/]/, "").replace(/\.w3n$/i, "");
 
 export function mountCustomCampaignScreen(
   container: HTMLElement,
@@ -58,6 +75,10 @@ export function mountCustomCampaignScreen(
   // player, not one per screen (data/campaignProgress.ts).
   let difficulty = loadDifficulty();
   let lib: FdfLibrary | null = null;
+  let picked: string | null = h.selected && h.campaigns.includes(h.selected) ? h.selected : h.campaigns[0] ?? null;
+  let opened: CustomCampaign | null = null;
+  /** Which pick the pane is being filled for — a later pick wins over a slow earlier read. */
+  let showing = 0;
 
   return mountFdfScreen({
     container,
@@ -75,13 +96,27 @@ export function mountCustomCampaignScreen(
     latePanels: ["GameSettingsPanel", "CampaignInfoPane"],
     handlers: {
       CancelButton: h.onCancel,
+      OKButton: () => play(),
     },
     onBuild: (s) => fill(s),
   });
 
+  function playable(c: CustomCampaign | null): c is CustomCampaign {
+    return !!c && c.campaign.missions.length > 0 && !(c.info.expansion && isRoc());
+  }
+
+  function play(): void {
+    if (playable(opened) && opened.path === picked) h.onPlay(opened);
+  }
+
   function fill(s: FdfScreen): void {
     const list = s.list("ListBoxWar3");
-    list?.setItems([]);
+    if (list) {
+      list.setItems(h.campaigns.map((path) => ({ value: path, label: leafName(path) })));
+      list.onChange = (value) => { picked = value; void show(s, value); };
+      list.onActivate = (value) => { picked = value; void show(s, value).then(play); };
+      if (picked) list.select(picked);
+    }
 
     const select = s.popup("DifficultySelect");
     if (select) {
@@ -98,6 +133,46 @@ export function mountCustomCampaignScreen(
     const badge = s.frame("AuthIcon");
     if (badge) badge.style.display = "none";
     s.setEnabled("OKButton", false);
+    if (picked) void show(s, picked);
+  }
+
+  /** Fill the pane with `path`'s info, as its w3f states it. */
+  async function show(s: FdfScreen, path: string): Promise<void> {
+    const ticket = ++showing;
+    const c = await h.open(path);
+    if (ticket !== showing) return;
+    opened = c;
+    s.setText("CampaignNameValue", c?.info.name || leafName(path));
+    s.setText("AuthorValue", c?.info.author ?? "");
+    s.setText("DifficultyValue", c?.info.difficultyText ?? "");
+    s.setText("NumMissionsValue", c ? String(c.campaign.missions.length) : "");
+    s.setText("MapDescValue", c?.info.description ?? "");
+    // The campaign's own difficulty line is all a fixed-difficulty campaign has; the box is
+    // offered only when the w3f lets its chapters be played on another.
+    s.setEnabled("DifficultySelect", !c || c.info.variableDifficulty);
+    s.setEnabled("OKButton", playable(c));
+    paintMinimap(s, c);
+  }
+
+  /** The w3f's minimap picture: a `[CampaignImages]` preset out of the install (named without
+   *  its extension, as the World Editor lists them), or a picture imported into the campaign. */
+  function paintMinimap(s: FdfScreen, c: CustomCampaign | null): void {
+    const el = s.frame("MinimapImage");
+    if (!el) return;
+    el.querySelector(":scope > .ow3-minimap")?.remove();
+    let canvas: HTMLCanvasElement | null = null;
+    const base = c?.info.minimap.replace(/\.(blp|tga)$/i, "");
+    for (const ext of base ? [".blp", ".tga"] : []) {
+      const bytes = c!.archive.rawBytes(base + ext) ?? vfs.rawBytes(base + ext);
+      if (!bytes) continue;
+      canvas = ext === ".blp" ? blpToCanvas(bytes) : tgaToCanvas(bytes);
+      if (canvas) break;
+    }
+    if (canvas) {
+      canvas.classList.add("ow3-minimap");
+      el.prepend(canvas);
+    }
+    el.style.background = canvas ? "none" : c ? "#000" : "none";
   }
 }
 

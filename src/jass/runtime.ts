@@ -1361,6 +1361,10 @@ export interface EngineHooks {
   /** ForceCampaignSelectScreen — when this chapter is left, the menu opens on the list of
    *  CAMPAIGNS rather than on this campaign's chapters (natives/dialogs.ts has the why). */
   forceCampaignSelect?(): void;
+  /** SetCustomCampaignButtonVisible / its getter, for the custom campaign in play (if any) —
+   *  kept in the profile (data/campaignProgress.ts). 0-based. */
+  customCampaignButton?(index: number, show: boolean): void;
+  customCampaignButtonVisible?(index: number): boolean | undefined;
   /** PauseGame — CustomVictoryDialogBJ freezes a single-player game under its dialog. */
   pauseGame?(flag: boolean): void;
   /** EnableUserUI(false) — hide the HUD (the victory dialog does this in campaigns). */

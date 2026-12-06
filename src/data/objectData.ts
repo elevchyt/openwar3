@@ -700,6 +700,11 @@ export function refoldHeroConstants(registry: UnitRegistry, from: HeroFoldConsta
  */
 export interface ObjectLayer {
   skin?: boolean;
+  /** A CUSTOM CAMPAIGN's chapter (data/customCampaigns.ts): the map's object data lies OVER the
+   *  campaign's `war3campaign.w3*`, so a stock type the chapter retunes starts from the row the
+   *  campaign already made (Demo03's `nmsc` changes its abilities and keeps the campaign's Murloc
+   *  model) instead of from the install's. Custom ids already chain through `registry.get`. */
+  over?: boolean;
 }
 
 export function applyMapUnitData(registry: UnitRegistry, w3uBytes: Uint8Array, wtsBytes?: Uint8Array, layer: ObjectLayer = {}): number {
@@ -730,7 +735,7 @@ export function applyMapUnitData(registry: UnitRegistry, w3uBytes: Uint8Array, w
   }
   // Original table: field overrides applied to a base-game type in-place (overlay it).
   for (const obj of w3u.originalTable.objects) {
-    const base = layer.skin ? registry.get(obj.oldId) : registry.base(obj.oldId);
+    const base = layer.skin || layer.over ? registry.get(obj.oldId) : registry.base(obj.oldId);
     if (!base) continue;
     const def = cloneDef(base, obj.oldId);
     applyMods(def, obj.modifications, trigStr);
@@ -1001,7 +1006,7 @@ export function applyMapAbilityData(registry: AbilityRegistry, w3aBytes: Uint8Ar
     count++;
   }
   for (const obj of w3a.originalTable.objects) {
-    const base = layer.skin ? registry.get(obj.oldId) : registry.base(obj.oldId);
+    const base = layer.skin || layer.over ? registry.get(obj.oldId) : registry.base(obj.oldId);
     if (!base) continue;
     const def = cloneAbility(base, obj.oldId);
     applyAbilityMods(def, obj.modifications as AbilMod[], meta, trigStr, registry);
@@ -1064,7 +1069,7 @@ export function applyMapBuffData(registry: AbilityRegistry, w3hBytes: Uint8Array
     install(obj.newId, base, obj.modifications as AbilMod[]);
   }
   for (const obj of w3h.originalTable.objects) {
-    const base = layer.skin ? registry.buffSource(obj.oldId) : registry.baseBuffSource(obj.oldId);
+    const base = layer.skin || layer.over ? registry.buffSource(obj.oldId) : registry.baseBuffSource(obj.oldId);
     install(obj.oldId, base, obj.modifications as AbilMod[]);
   }
   rebuffAbilities(registry, changed);
@@ -1183,7 +1188,7 @@ function applyUpgradeMods(def: UpgradeDef, mods: AbilMod[], meta: MappedData, tr
  * installed. `metaBytes` = the install's Units\UpgradeMetaData.slk, which routes each 4-char
  * field code to its UpgradeData column; without it nothing can be applied.
  */
-export function applyMapUpgradeData(registry: UpgradeRegistry, w3qBytes: Uint8Array, metaBytes: Uint8Array, wtsBytes?: Uint8Array): number {
+export function applyMapUpgradeData(registry: UpgradeRegistry, w3qBytes: Uint8Array, metaBytes: Uint8Array, wtsBytes?: Uint8Array, layer: ObjectLayer = {}): number {
   const meta = new MappedData(decodeGameText(metaBytes));
   const trigStr = makeTrigStr(wtsBytes);
   const w3q = new War3MapW3d(); // level-indexed, like abilities
@@ -1199,7 +1204,7 @@ export function applyMapUpgradeData(registry: UpgradeRegistry, w3qBytes: Uint8Ar
     count++;
   }
   for (const obj of w3q.originalTable.objects) {
-    const base = registry.base(obj.oldId);
+    const base = layer.over ? registry.get(obj.oldId) : registry.base(obj.oldId);
     if (!base) continue;
     const def = cloneUpgrade(base, obj.oldId);
     applyUpgradeMods(def, obj.modifications as AbilMod[], meta, trigStr);
@@ -1327,7 +1332,7 @@ export function applyMapItemData(registry: ItemRegistry, w3tBytes: Uint8Array, w
     count++;
   }
   for (const obj of w3t.originalTable.objects) {
-    const base = (layer.skin ? registry.get(obj.oldId) : registry.base(obj.oldId)) ?? unknownItem(obj.oldId, obj.modifications as AbilMod[]);
+    const base = (layer.skin || layer.over ? registry.get(obj.oldId) : registry.base(obj.oldId)) ?? unknownItem(obj.oldId, obj.modifications as AbilMod[]);
     if (!base) continue;
     const def = cloneItem(base, obj.oldId);
     applyItemMods(def, obj.modifications as AbilMod[]);

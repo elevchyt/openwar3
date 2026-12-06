@@ -31,6 +31,10 @@ import { decodeSave, encodeSave, saveIncompatibility, SAVE_FORMAT, SAVE_GAME_VER
 import { saveSink } from "./game/save/saveSink";
 import { mountLoadSavedGameScreen } from "./ui/fdfLoadSavedGame";
 import { creditsMap, loadCampaigns, type Campaign, type CampaignEntry } from "./data/campaigns";
+import {
+  customCampaignKey, isCampaignFile, loadCampaignPresets, openCustomCampaign, setActiveCampaign,
+  type CampaignPresets, type CustomCampaign,
+} from "./data/customCampaigns";
 import { isRoc, setEdition, setMapDataSet } from "./data/edition";
 import {
   isCampaignOpen, loadDifficulty, markMissionComplete, saveDifficulty, type Difficulty,
@@ -170,6 +174,7 @@ let meleeConfig: MeleeConfig | null = null; // consumed by the melee initializer
 // assembled it and something has to close it when the match ends (docs/multiplayer.md F4).
 let matchLink: MatchLinkSetup | null = null;
 let installMaps: Map<string, File> = new Map(); // the install's Maps\ folder (Custom Game)
+let installCampaigns: Map<string, File> = new Map(); // …and its Campaigns\*.w3n (Custom Campaign)
 let installFlavour = ""; // which game files are mounted (vfs/loader.ts `flavour`)
 
 // The glue-screen stack (issue #61): main menu → Single Player → Custom Game, each
@@ -621,9 +626,53 @@ function customCampaignScreen(vfs: DataSource): GlueScreenDef {
   return {
     chrome: "BattlenetCustomCreate",
     mount: () => mountCustomCampaignScreen(ui, vfs, {
+      campaigns: [...installCampaigns.keys()],
+      open: (path) => openInstallCampaign(vfs, path),
+      selected: customOpen?.path,
+      onPlay: (c) => {
+        customOpen = c;
+        campaignState = { campaign: c.campaign, chapters: true, difficulty: loadDifficulty() };
+        void glue.goTo(campaignScreen(vfs));
+      },
       onCancel: () => void glue.goTo(singlePlayerScreen(vfs)),
     }),
   };
+}
+
+// --- custom campaigns (data/customCampaigns.ts) ----------------------------------------------
+
+/** The custom campaign last opened from the Custom Campaign screen — whose chapter list the
+ *  Campaign screen is showing, or whose chapter is being played. */
+let customOpen: CustomCampaign | null = null;
+let campaignPresets: CampaignPresets | null = null;
+
+/** Open `Campaigns\X.w3n` out of the install's list. Null (and a warning) for a file that is
+ *  not one — a `.w3n` with no `war3campaign.w3f` — so the screen can grey it out. */
+async function openInstallCampaign(vfs: DataSource, path: string): Promise<CustomCampaign | null> {
+  if (customOpen?.path === path) return customOpen;
+  const file = installCampaigns.get(path);
+  if (!file) return null;
+  try {
+    campaignPresets ??= await loadCampaignPresets(vfs);
+    return openCustomCampaign(path, new Uint8Array(await file.arrayBuffer()), campaignPresets);
+  } catch (err) {
+    console.warn(`[OpenWar3] ${path} is not a campaign this engine can read:`, err);
+    return null;
+  }
+}
+
+/** The open custom campaign, if `key` is it. */
+const customFor = (key: string | undefined): CustomCampaign | null =>
+  key && customOpen?.campaign.key === key ? customOpen : null;
+
+/** A chapter's map bytes: out of its custom campaign's archive, else out of the install. */
+async function chapterBytes(vfs: DataSource, key: string | undefined, path: string): Promise<Uint8Array | null> {
+  const custom = customFor(key);
+  if (custom) {
+    const bytes = custom.archive.rawBytes(path);
+    if (bytes) return bytes;
+  }
+  return readMapBytes(vfs, path);
 }
 
 /** Single Player → Load Saved Game (issue #159). The same chrome as View Replay — the two FDFs
@@ -738,6 +787,8 @@ function campaignScreen(vfs: DataSource): GlueScreenDef {
         onPlayCinematic: (c, entry) => void playCinematic(vfs, c, entry),
         moviePlayable: (file) => playableMovies?.has(file) === true,
         onBack: () => {
+          // A custom campaign's chapter list came off the Custom Campaign screen, and goes back there.
+          if (state.campaign.custom) { leaveCampaignScreen(); void glue.goTo(customCampaignScreen(vfs)); return; }
           if (state.chapters) { state.chapters = false; void glue.goTo(campaignScreen(vfs)); return; }
           leaveCampaignScreen();
           void glue.goTo(singlePlayerScreen(vfs));
@@ -778,7 +829,7 @@ function leaveCampaignScreen(): void {
  *  these maps are where WC3's cinematics actually live. */
 async function startCampaignMission(vfs: DataSource, c: Campaign, index: number, difficulty: Difficulty): Promise<void> {
   const mission = c.missions[index];
-  const bytes = mission ? await readMapBytes(vfs, mission.file) : null;
+  const bytes = mission ? await chapterBytes(vfs, c.key, mission.file) : null;
   if (!bytes) {
     console.warn(`[OpenWar3] campaign map missing from this install: ${mission?.file}`);
     return;
@@ -815,12 +866,13 @@ async function startCampaignMission(vfs: DataSource, c: Campaign, index: number,
 async function changeLevel(mapPath: string): Promise<void> {
   const vfs = resolver.installSource;
   if (!vfs) return exitToMenu();
-  const bytes = await readMapBytes(vfs, mapPath);
+  // A custom campaign's `SetNextLevelBJ("Demo04.w3m")` names a chapter INSIDE its archive.
+  const bytes = await chapterBytes(vfs, pendingCampaign?.key, mapPath);
   if (!bytes) {
     console.warn(`[OpenWar3] next chapter missing from this install: ${mapPath}`);
     return exitToMenu();
   }
-  const found = findChapter(mapPath);
+  const found = findChapter(mapPath, pendingCampaign?.key);
   const difficulty = campaignState?.difficulty ?? loadDifficulty();
   endMatch();
   campaignSelectForced = false; // the next chapter says for itself where it ends
@@ -900,9 +952,15 @@ async function loadSavedGame(name: string): Promise<void> {
   if (refusal) throw new Error(refusal);
   // The map: an install map off a list, else (a campaign chapter, the credits) out of the archives.
   const vfs = resolver.installSource;
+  // A custom campaign's chapter is inside its `.w3n`, which is reopened by the key it was saved under.
+  if (h.campaign?.key.startsWith("w3n:") && vfs && !customFor(h.campaign.key)) {
+    const path = [...installCampaigns.keys()].find((p) => customCampaignKey(p) === h.campaign!.key);
+    const opened = path ? await openInstallCampaign(vfs, path) : null;
+    if (opened) customOpen = opened;
+  }
   const listed = replayMapPath(installMaps, h.map.path);
   const file = listed ? installMaps.get(listed) : undefined;
-  const bytes = file ? new Uint8Array(await file.arrayBuffer()) : vfs ? await readMapBytes(vfs, h.map.path) : null;
+  const bytes = file ? new Uint8Array(await file.arrayBuffer()) : vfs ? await chapterBytes(vfs, h.campaign?.key, h.map.path) : null;
   if (!bytes) throw new Error(`The map "${h.map.name}" is not in this install.`);
   if (h.patch && h.patch !== patchLevel()) {
     try {
@@ -915,7 +973,7 @@ async function loadSavedGame(name: string): Promise<void> {
   // A chapter is still the chapter: its victory is credited to it, and Continue leads on.
   if (h.campaign) {
     if (!campaigns.length && vfs) campaigns = await loadCampaigns(vfs);
-    const c = campaigns.find((x) => x.key === h.campaign!.key);
+    const c = customFor(h.campaign.key)?.campaign ?? campaigns.find((x) => x.key === h.campaign!.key);
     pendingCampaign = { key: h.campaign.key, index: h.campaign.index };
     if (c) campaignState = { campaign: c, chapters: true, difficulty: h.campaign.difficulty as Difficulty };
   } else {
@@ -980,10 +1038,13 @@ let lastMatch: { bytes: Uint8Array; info: MapInfo; config: MeleeConfig; path?: s
 /** Which campaign row a `Maps\…\Foo.w3x` path is, if the index names it. Compared on the
  *  path the index itself carries — case- and separator-insensitively, because a script types
  *  the path by hand (`SetNextLevelBJ`) and nothing makes it match the file's own spelling. */
-function findChapter(mapPath: string): { campaign: Campaign; index: number; entry: CampaignEntry } | null {
+function findChapter(mapPath: string, campaignKey?: string): { campaign: Campaign; index: number; entry: CampaignEntry } | null {
   const key = (p: string): string => p.toLowerCase().replace(/\//g, "\\");
   const want = key(mapPath);
-  for (const c of campaigns) {
+  // The custom campaign being played is asked first: its chapter paths are bare file names
+  // ("Demo04.w3m"), which only mean anything inside it.
+  const custom = customFor(campaignKey)?.campaign;
+  for (const c of custom ? [custom, ...campaigns] : campaigns) {
     const index = c.missions.findIndex((m) => key(m.file) === want);
     if (index >= 0) return { campaign: c, index, entry: c.missions[index] };
   }
@@ -1166,6 +1227,9 @@ async function startGame(
   /** A SAVED GAME to load into this match instead of starting it (issue #159, `loadSavedGame`). */
   restore?: SaveFile,
 ): Promise<void> {
+  // The custom campaign this match is a chapter of, if any — the second file layer under its map
+  // (data/customCampaigns.ts). Every other start clears it.
+  setActiveCampaign(pendingCampaign ? customFor(pendingCampaign.key) : null);
   meleeConfig = config;
   matchLink = link ?? null;
   matchBegan = null;
@@ -1413,12 +1477,15 @@ async function showLoadingScreen(info: MapInfo, config: MeleeConfig, map: Uint8A
   // picture there; read from the install alone, we showed Blizzard's.
   let vfs: DataSource = install;
   try {
-    vfs = new LayeredDataSource([new MpqDataSource("map", map), install]);
+    // …and a custom campaign's chapter reads its campaign's archive next: the Demo chapters'
+    // loading screens are `war3campImported\DemoLoad03.mdx`, imported once for all three.
+    const custom = pendingCampaign ? customFor(pendingCampaign.key) : null;
+    vfs = new LayeredDataSource([new MpqDataSource("map", map), ...(custom ? [custom.archive] : []), install]);
   } catch (err) {
     console.warn("[OpenWar3] loading screen: map archive unreadable, using the install's art:", err);
   }
   const chapter = pendingCampaign
-    ? campaigns.find((c) => c.key === pendingCampaign?.key)?.missions[pendingCampaign.index]
+    ? (customFor(pendingCampaign.key)?.campaign ?? campaigns.find((c) => c.key === pendingCampaign?.key))?.missions[pendingCampaign.index]
     : undefined;
   try {
     // Built while still HIDDEN, and revealed only once it resolves — `mountLoadingScreen`
@@ -1589,6 +1656,16 @@ function exitToMenu(scores: ScoreTable | null = null): void {
   // Scourge of Lordaeron, not its own two chapters again. The campaign it lands ON is the one
   // after the campaign just played, when finishing this chapter has opened it — the script's
   // own `SetCampaignMenuRace` picks by race, and four of the five races name two campaigns.
+  // A custom campaign has no list of campaigns to land on but the Custom Campaign screen's.
+  const custom = campaign ? customFor(campaign.key) : null;
+  if (custom && campaignSelectForced) {
+    campaignSelectForced = false;
+    const toCustom = (): void => void showMenuBackground(vfs).then(() => { if (vfs) void glue.show(customCampaignScreen(vfs)); });
+    lastScores = scores ?? lastScores;
+    if (scores && vfs) void showScoreScreen(vfs, scores).then(toCustom);
+    else toCustom();
+    return;
+  }
   if (campaign && campaignState && campaignSelectForced) {
     const next = campaigns.findIndex((c) => c.key === campaign.key) + 1;
     campaignState.chapters = false;
@@ -1691,7 +1768,11 @@ async function showMainMenu(vfs: DataSource): Promise<void> {
  *  straight into a match (src/dev/devBoot.ts) needs all of this and none of the menu. */
 function mountInstall(load: GateLoad): void {
   resolver.setInstall(load.vfs);
-  installMaps = load.maps; // the Custom Game screen's map list
+  // The install doors carry `Campaigns\*.w3n` in the same list (assets/opfs.ts `installMaps`);
+  // they are the Custom Campaign screen's, never a map to start.
+  installMaps = new Map([...load.maps].filter(([path]) => !isCampaignFile(path))); // the Custom Game screen's map list
+  installCampaigns = new Map([...load.maps].filter(([path]) => isCampaignFile(path)));
+  customOpen = null;
   installFlavour = load.flavour; // …and which game files a replay says it was played on
   ((window as unknown as { openwar3: Record<string, unknown> }).openwar3 ??= {}).vfs = load.vfs;
   gate?.dispose();

@@ -79,6 +79,78 @@ export const PICK_PATIENCE = 14;
 export const ARENA_RADIUS = 2500;
 export const PILLAR_HEAL_REACH = 800;
 
+/**
+ * THE WALL is not drawn so much as ENFORCED. `Trig_Walls` runs every half second over every unit a
+ * `MAP_CONTROL_USER` seat owns — which a Computer+ seat is presented to the script as — and a unit
+ * at `ARENA_RADIUS` or more from the pillar loses 5 % of its life a tick (`SetUnitLifePercentBJ(…,
+ * life % − 5)`), and is killed outright once it is at a twentieth: ten per cent a second, with no
+ * way to resist it. At `WALL_WARN` it is only warned ("Do not exit your area!", once a minute).
+ * v1.24 measures from the pillar unit (`GetUnitLoc(gg_unit_n02S_0002)`), v1.30 from `udg_PP`, which
+ * `Trig_start_Actions` sets to the same spot. Both copies switch it off for the ending
+ * (`Trig_Ending_start_Actions`, `Trig_Ending_pillar_channel_Actions`: `DisableTrigger(gg_trg_Walls)`),
+ * which is also when the pillar is removed — so "the pillar stands" is the whole condition.
+ * v1.30's hundred Barkskin effects are all created at `udg_PP` and never moved, so in that version
+ * nothing at all marks the line: a hero has to know it is there.
+ */
+export const WALL_WARN = 2200;
+
+/**
+ * THE ENDING. After the last day `Trig_Ending_start` puts every hero at 4 % of its life beside the
+ * pillar and asks the party "Give up your SOUL?" — YES ends it there; NO (`Ending_2_start`) is the
+ * fight: the pillar is REMOVED (`Ending_pillar_channel`: `RemoveUnit(gg_unit_n02S_0002)`), a void
+ * tear stands where it was, and the END BOSS (`h01T`, held in `udg_end_boss` by both copies) is
+ * made at it. Killing it is the victory (`end_boss_dies` → `CustomVictoryBJ` for all four); every
+ * hero dead is the defeat (`end_lose_condition`). What it does that a wave monster does not, all
+ * of it read off v1.24's script and the same in v1.30's:
+ *
+ *  - every blow it — or anything of its owner's — lands on a person's unit is 20 % of that unit's
+ *    MAX life, whatever the armour (`end_boss_deals_dammage`: `DamageEventAmount = max life × 0.20`,
+ *    × 0.30 more with `I019`): five blows kill any hero, so standing in it is never right;
+ *  - struck for 10 or more it TELEPORTS, eight seconds later, somewhere within 3000 of the map's
+ *    centre (`end_boss_takes_dmg`), and leaves ten void traps round its new spot;
+ *  - a VOID TRAP (`h01U`) is a locust — nobody can click it or hit it — carrying a Permanent
+ *    Immolation (`A0PH`: `ANpi`, area 100); its first tick on a hero is a 20 % blow and the trap is
+ *    gone (`void_trap_effect`). The boss's own timer scatters more of them round the heroes.
+ *
+ * So the AI reads the boss off this global, and the traps off what they ARE (`hazardOf`), never
+ * off their ids.
+ */
+export const END_BOSS_GLOBAL = "udg_end_boss";
+
+/** How far a hero keeps from the edge of a hazard's burn — the ring it treats as the trap. */
+export const HAZARD_MARGIN = 90;
+
+/** The base codes of an aura that burns whatever stands in it: Permanent Immolation (`ANpi`, and
+ *  its item twin `Apig`) and Immolation (`AEim`). */
+export const BURN_CODES: ReadonlySet<string> = new Set(["ANpi", "Apig", "AEim"]);
+
+/**
+ * Is this unit a HAZARD to walk into, and how far does it reach? A unit nobody can hit — a locust,
+ * or invulnerable — that carries a burning aura is a trap: the only way to beat it is to stay out
+ * of it. Read off the unit's own abilities and their `Area1` (the trap's 100), so a version that
+ * re-ids the trap or widens its burn is still read right.
+ */
+export function hazardOf(
+  u: { locust: boolean; invulnerable: boolean; abilities: ReadonlyArray<{ id: string; level: number }> },
+  ability: (id: string) => { code: string; levelData: ReadonlyArray<{ area: number }> } | undefined,
+): number {
+  if (!u.locust && !u.invulnerable) return 0;
+  for (const a of u.abilities) {
+    const def = ability(a.id);
+    if (!def || !BURN_CODES.has(def.code)) continue;
+    const lvl = def.levelData[Math.max(0, Math.min(a.level, def.levelData.length) - 1)];
+    return Math.max(lvl?.area ?? 0, 100);
+  }
+  return 0;
+}
+
+/** Pull a point on its way out of the arena back inside `limit` of the pillar, on the same bearing. */
+export function insideWall(p: Pt, centre: Pt, limit: number): Pt {
+  const d = dist(p, centre);
+  if (d <= limit) return p;
+  return { x: centre.x + ((p.x - centre.x) / d) * limit, y: centre.y + ((p.y - centre.y) / d) * limit };
+}
+
 /** Strip WC3's markup off a dialog button so its WORDS can be read: `|cAARRGGBB`, `|r`, `|n`. */
 export function plain(text: string): string {
   return text.replace(/\|c[0-9a-fA-F]{8}/g, "").replace(/\|r/gi, "").replace(/\|n/gi, " ").replace(/\s+/g, " ").trim();

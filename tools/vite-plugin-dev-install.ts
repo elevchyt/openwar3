@@ -109,6 +109,13 @@ export function devInstall(): Plugin {
             const maps: string[] = [];
             const mapsDir = entries.find((e) => e.isDirectory() && e.name.toLowerCase() === "maps");
             if (mapsDir) await collectMaps(join(root, mapsDir.name), mapsDir.name, maps);
+            // …and the custom campaigns (src/data/customCampaigns.ts), as electron/install.mjs lists them.
+            const campaignsDir = entries.find((e) => e.isDirectory() && e.name.toLowerCase() === "campaigns");
+            if (campaignsDir) {
+              for (const e of await readdir(join(root, campaignsDir.name), { withFileTypes: true })) {
+                if (e.isFile() && /\.w3n$/i.test(e.name)) maps.push(`Campaigns\\${e.name}`);
+              }
+            }
             const casc = await collectCasc(root);
             const customKeys = existsSync(join(root, CUSTOM_KEYS)) ? CUSTOM_KEYS : null;
             res.setHeader("content-type", "application/json");

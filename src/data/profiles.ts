@@ -24,6 +24,8 @@ const STORAGE_KEY = "openwar3.profiles";
  *  Add a key here the moment something new is stored per profile. */
 const PROFILE_OWNED = [
   "openwar3.campaigns", "openwar3.campaignDifficulty", "openwar3.saves",
+  // A custom campaign's chapter buttons, as its scripts showed them (data/campaignProgress.ts).
+  "openwar3.customCampaignButtons",
   // …and the campaign's GAME CACHES — a hero's level and inventory on their way from one
   // chapter to the next — which are per-profile by common.j's own account of them ("stored in
   // the current campaign profile dir"). Every cache FILE a profile has is inside this one key,

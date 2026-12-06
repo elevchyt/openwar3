@@ -554,6 +554,11 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   points (a restored unit arrives whole) and NOT the level-up nova (`applyStoredUnit` writes the
   level down rather than levelling up to it — attributes are DERIVED from the level anyway).
   A miss is a supported answer: every chapter has a "create a default hero" branch behind it.
+  A CUSTOM campaign (`Campaigns\*.w3n`, [`src/data/customCampaigns.ts`](src/data/customCampaigns.ts))
+  is ONE archive holding its chapters, its imports and campaign-wide object data: it is laid
+  UNDER the running chapter (`MpqDataSource.fallback`, `activeCampaign()`), because a chapter
+  names `war3campImported\…` and its next level as its own files, and which chapters show is the
+  w3f's flag plus `SetCustomCampaignButtonVisible`, kept per profile — never progress.
   Losing has its own pair: **`RestartGame`** replays the same map carrying the LIVE difficulty
   (Reduce Difficulty is that button with one `SetGameDifficulty` in front of it), and
   **`GetDefaultDifficulty`** is the one the match STARTED on — left unimplemented it answered
@@ -1130,6 +1135,10 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   in `globalArrays`); a unit SOLD by a player-owned shop belongs to its BUYER (`completeTrain` — the
   pillar is Player(0)'s, and every hero used to be born Red's); and a script sound named the Reforged
   way (`Sound/Interface/Warning.flac`) is found as the install's `.wav` (`SoundBoard.scriptSoundPath`).
+  THE WALL is enforced, not drawn — `Trig_Walls` takes 5 % of a USER unit's life every half second
+  past 2500 from the pillar — so while the pillar stands every move is clamped inside it
+  (`insideWall`); the ENDING removes the pillar, and the end boss is `udg_end_boss`, its void traps
+  read off what they ARE (an unhittable burning aura, `hazardOf`), never their ids.
 - **Download Maps:** read the headers of [`src/ui/mapSites.ts`](src/ui/mapSites.ts) and
   [`electron/mapSitesView.mjs`](electron/mapSitesView.mjs) before touching the map list's
   download glyph (right end of the search box) or its dialog. EpicWar is READ — searched and

@@ -36,6 +36,8 @@ past and future, so the design rule of the whole module is: **read words, not id
 | **Items** (`itemPass`) | The Shimmerglaze Roast and the Vial of Mana are pressed whenever the bar has room for what they give (neither is used up), the roast at once below 45 %. Everything else on the belt is `PlusItems.beltPass`. |
 | **Pillar heal** (`pillarHealPass`) | The seat that may command the pillar presses its Replenish when a hero in reach is under half, or two are under three quarters. |
 | **Shop** (`shopPass`, items.ts) | "Repair Pillar" below 60 %; a roast charge whenever the stack is behind the day (`roastGoal`); mana likewise for a build that spends it; then the best item for the build, saving for a dear one that is nearly paid for. |
+| **Wall** (`wallPass`) | Past 2500 from the pillar `Trig_Walls` takes 5 % of a person's unit's life every half second (a computer seat is one, to the script). No move goes past 2080 (`WALL_KEEP`), and a hero a chase carried to the warning line (2200, `WALL_WARN`) turns round before it does anything else. |
+| **End boss** (`bossPass`, `hazardPass`) | Once the ending has removed the pillar, the boss in `udg_end_boss` is the target (its shadows die on their own), looked for round the pillar's old spot when it has teleported out of sight. Its void traps are read as what they ARE — an untouchable unit carrying a burn (`hazardOf`: `ANpi`'s own `Area1`, 100) — and kept clear of: a hero inside one's reach steps out first, no retreat step lands in one, and an attack whose straight line crosses one walks round it. The roast covers the 4 % every hero starts the ending on. |
 
 ## The rules above the build (rewards.ts)
 
@@ -62,15 +64,26 @@ Every weight in rewards.ts and items.ts is OURS; the map says what a reward does
   before it would load at all (docs/map-compatibility.md "A 3.0 editor's map"); it runs on the same
   module, with no version check anywhere in it.
 
-## Not done
+## The wall and the ending (map.ts)
 
-- The **wall** (`Trig_Walls`: past 2500 units of the pillar a hero loses 5 % of its life each half
-  second) is only DRAWN in v1.24: 100 `BarkSkinTarget` effects, one every 3.6 degrees at 2500, seen
-  wherever a unit's sight reaches them. v1.30's `Trig_start_Actions` creates the same 100 at
-  `udg_PP` — the pillar's own spot, with no angle and no distance — and never moves them, so that
-  version's wall is invisible in its own script.
-- The ending sequence (after the last day) is answered by its dialog only; nothing about the end
-  boss is special-cased.
+- **The wall is enforced, not drawn.** `Trig_Walls` asks every half second about every unit a
+  `MAP_CONTROL_USER` seat owns: at 2500 from the pillar it loses 5 % of its life a tick and is killed
+  outright at a twentieth; at 2200 the party is warned. v1.24 draws the line (100 `BarkSkinTarget`
+  effects, one every 3.6° at 2500); v1.30's `Trig_start_Actions` makes the same hundred at `udg_PP`,
+  the pillar's own spot, so in that version nothing marks it at all — the AI keeps inside the
+  WARNING line, never the lethal one. Both copies switch the wall off for the ending, which is also
+  when the pillar is removed, so "the pillar stands" is the whole condition.
+- **The ending.** After the last day `Ending_start` sets every hero to 4 % and asks "Give up your
+  SOUL?"; the AI answers NO (rewards.ts), which is the fight. `Ending_pillar_channel` removes the
+  pillar, stands a void tear in its place and makes the end boss (`h01T`) there. Every blow anything
+  of the boss's owner lands on a person's unit is 20 % of its MAX life (`end_boss_deals_dammage`),
+  so nothing here trades blows on purpose; struck for 10 or more the boss teleports within 3000 of
+  the map's centre eight seconds later and rings its new spot with ten void traps
+  (`end_boss_takes_dmg`), and its own timer scatters more round the heroes. A void trap (`h01U`:
+  `Aloc`, `Avul`, `A0PH` = Permanent Immolation, area 100) is spent by its first tick on a hero
+  (`void_trap_effect`) — so it is avoided, never fought.
+- The map is revealed to Player(0) alone for the fight (`CreateFogModifierRectBJ`), so another
+  seat's computer finds a teleported boss by looking for it, not by being told.
 
 `tools/ai-plus-balance-test.cjs` pins the detection, the reward rules in both versions' wording and
 the item reading. Live: `?dev&map=Test of Balance v1.24&ai=normal&observe` seats four computers.

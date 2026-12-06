@@ -229,8 +229,18 @@ export function registerGameExtraNatives(rt: Runtime): void {
   // NIGHTELF 4, UNDEAD 8, DEMON 16, RANDOM 32, USER_SELECTABLE 64), so this is a mask test.
   def(rt, "IsPlayerRacePrefSet", (c, a) => jBool(((c.rt.data<JassPlayer>(a[0])?.race ?? 0) & c.rt.enumIndex(a[1])) !== 0));
   // A custom campaign's button row (Blizzard.j 7556/7561, 0-based here and 1-based in the BJ).
-  def(rt, "SetCustomCampaignButtonVisible", (c, a) => (store(c).set(`campaignButton:${asInt(a[0])}`, truthy(a[1]) ? 1 : 0), JNULL));
-  def(rt, "GetCustomCampaignButtonVisible", (c, a) => jBool((store(c).get(`campaignButton:${asInt(a[0])}`) ?? 0) === 1));
+  // While a custom campaign's chapter is being played the setting also goes to the PROFILE
+  // (`customCampaignButton`, data/campaignProgress.ts), which is where the game keeps it and what
+  // the chapter list is drawn from; the getter falls back on that for a button this match never set.
+  def(rt, "SetCustomCampaignButtonVisible", (c, a) => {
+    store(c).set(`campaignButton:${asInt(a[0])}`, truthy(a[1]) ? 1 : 0);
+    c.rt.hooks?.customCampaignButton?.(asInt(a[0]), truthy(a[1]));
+    return JNULL;
+  });
+  def(rt, "GetCustomCampaignButtonVisible", (c, a) => {
+    const set = store(c).get(`campaignButton:${asInt(a[0])}`);
+    return jBool(set !== undefined ? set === 1 : c.rt.hooks?.customCampaignButtonVisible?.(asInt(a[0])) ?? false);
+  });
   // SetDefaultDifficulty has no reader of its own: GetDefaultDifficulty answers the difficulty
   // the MATCH started on (natives/cinematic.ts), which is the host's and not a script's to set.
   def(rt, "SetDefaultDifficulty", () => JNULL);

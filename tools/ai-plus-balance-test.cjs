@@ -11,7 +11,7 @@ const { join } = require("node:path");
 const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "balance", f));
-const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain } = B("map.js");
+const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, insideWall, WALL_WARN } = B("map.js");
 const { scoreReward, chooseReward, abilityTaste, BUILDS } = B("rewards.js");
 const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE } = B("items.js");
 
@@ -29,6 +29,28 @@ check("four of five → not", !isBalanceScript(has(BALANCE_SCRIPT_MARKERS.slice(
 check("a melee script → not", !isBalanceScript(has(["gg_trg_Melee_Initialization"])));
 check("seats 0..3 are heroes', 20 is the monsters'", [0, 1, 2, 3].every(isHeroSeat) && !isHeroSeat(20) && !isHeroSeat(23));
 check("markup is stripped", plain("|cffff5e19+32 Base Damage|r|n|cff707370+6 Difficulty Level|r") === "+32 Base Damage +6 Difficulty Level");
+
+// --- the wall and the end boss's traps (map.ts) ----------------------------------------------
+// The wall: Trig_Walls bleeds a person's unit at 2500 from the pillar and warns at 2200.
+check("the wall's line is the script's warning distance", WALL_WARN === 2200);
+const centre = { x: 100, y: -50 };
+const pulled = insideWall({ x: 100 + 3000, y: -50 }, centre, 1800);
+check("a move past the wall is pulled back on its bearing", Math.abs(pulled.x - 1900) < 1e-6 && Math.abs(pulled.y + 50) < 1e-6, pulled);
+check("a move inside the wall is left alone", insideWall({ x: 300, y: 300 }, centre, 1800).x === 300);
+// A void trap (h01U): Aloc + Avul + A0PH, a Permanent Immolation (ANpi) of area 100. Read off what it
+// IS — untouchable and burning — never off its id.
+const ABIL = {
+  A0PH: { code: "ANpi", levelData: [{ area: 100 }] },
+  A0XX: { code: "ANpi", levelData: [{ area: 160 }] },
+  AHtb: { code: "AHtb", levelData: [{ area: 0 }] },
+};
+const ab = (id) => ABIL[id];
+const trap = { locust: true, invulnerable: true, abilities: [{ id: "Aloc", level: 1 }, { id: "Avul", level: 1 }, { id: "A0PH", level: 1 }] };
+check("a void trap is a hazard of its burn's area", hazardOf(trap, ab) === 100);
+check("a re-id'd, wider trap is still read", hazardOf({ ...trap, abilities: [{ id: "A0XX", level: 1 }] }, ab) === 160);
+check("a monster with an immolation that can be hit is fought, not avoided",
+  hazardOf({ locust: false, invulnerable: false, abilities: [{ id: "A0PH", level: 1 }] }, ab) === 0);
+check("an untouchable unit that does not burn is no hazard", hazardOf({ ...trap, abilities: [{ id: "AHtb", level: 1 }] }, ab) === 0);
 
 // --- rewards ----------------------------------------------------------------------------------
 const ctx = (build, over = {}) => ({ build, wave: 8, pillarHp: 1, hasMana: true, summons: 0, ...over });

@@ -803,12 +803,65 @@ That "up to" is what keeps it a separate number from the one the match is runnin
 a Reduce Difficulty restart — and if the restart let the concession become the default, the rung
 the player actually chose would be gone for the rest of the campaign.
 
+## Custom campaigns: a `.w3n` is one archive (issue #457)
+
+A custom campaign is ONE MPQ the Campaign Editor writes, and the install keeps them in
+`Campaigns\` beside `Maps\` — 1.29.2 ships one, `DemoCampaign.w3n` (the demo's "Exodus of the
+Horde"); 1.30.4 no longer has the folder. What is inside, read off that file:
+
+| entry | what it is |
+|---|---|
+| `war3campaign.w3f` | the INFO: name, difficulty line, author, blurb, flags, the screen, minimap and ambience it is shown with, fog, race, and the chapter list |
+| `war3campaign.wts` | the TRIGSTRs the w3f and the object data name |
+| `war3campaign.w3u` / `.w3t` (`.w3a`/`.w3h`/`.w3q` when used) | object data EVERY chapter starts from — Demo's murlocs wear other models and stats here |
+| `war3campaign.imp` + `war3campImported\…` | imports: the chapters' AI scripts (`d03_blue.ai`), their loading-screen models (`DemoLoad03.mdx`) |
+| `Demo03.w3m`, `Demo04.w3m`, `Demo05.w3m` | the chapters, under the names the chapter list gives |
+
+`src/data/customCampaigns.ts` reads it. Five things it took:
+
+- **The w3f's layout** is written out over `parseW3f`. Its three INDICES — the backdrop, the
+  minimap, the ambience — are rows of the World Editor's own preset tables in
+  `UI\WorldEditData.txt` (`[CampaignScreens]`, `[CampaignImages]`, `[AmbientSounds]`), so they are
+  read from the install. A preset screen is also TAGGED with the Blizzard campaign it belongs to
+  (`[CampaignScreenTags]`, `00=0,Tutorial`), and a w3f that asks for no fog (Demo's) is drawn in
+  that campaign's `BackgroundFog*`; an untagged one is drawn clear.
+- **A chapter's visible flag is a BOOL in a 32-bit slot** with stack garbage above it — Demo's
+  three rows read `0x0012F8E5`/`E4`/`E4`. Bit 0 is the flag.
+- **Which chapters show is not progress.** The w3f says which buttons are visible at the start
+  (Demo: chapter one), and the campaign's own scripts show the rest — Demo03 ends
+  `ShowCustomCampaignButton(true, 2)` → `SetCustomCampaignButtonVisible(1, true)`. The game keeps
+  that in the profile, and so does `campaignProgress.ts` (`openwar3.customCampaignButtons`, in
+  `PROFILE_OWNED`); the native writes it through `EngineHooks.customCampaignButton` while a
+  custom campaign's chapter is playing.
+- **A chapter names the campaign's files as its own.** `StartCampaignAI(Player(1),
+  "war3campImported\\d03_blue.ai")` and `SetNextLevelBJ("Demo04.w3m")` both mean the `.w3n`
+  around the map. So the archive is laid UNDER the map (`MpqDataSource.fallback`, set in
+  `MapViewerScene.loadMap` from `activeCampaign()`), under the loading screen's map layer, and
+  `ChangeLevel` reads the next chapter out of it first (`chapterBytes` in `main.ts`).
+- **The campaign's object data goes in under the chapter's**, in both places that hold it: the
+  sim's registries (`loadCampaignObjectData`, before the map's `war3map.*`) and the viewer's
+  placed-unit table (`layCampaignObjects`, before the viewer lays the map's `.w3u`, so a placed
+  `nmsc` draws the Murloc the campaign gave it). The chapter's own rows then lie OVER the
+  campaign's rather than over the install's (`ObjectLayer.over`): Demo03's `war3map.w3u` retunes
+  `nmsc`'s abilities and nothing else, and applied from the stock row it threw the campaign's
+  "Murloc Seacultist" away and drew the install's Mur'gul Shadowcaster.
+
+The screen is `ui/fdfCustomCampaign.ts` (the list by file name, the w3f's details and minimap,
+Play Campaign) and Play opens the chapter list on the ordinary Campaign screen, on the backdrop the
+campaign chose; Back goes to the Custom Campaign screen again, and so does a chapter that calls
+`ForceCampaignSelectScreen`. A save made in a custom chapter reopens its `.w3n` by the campaign
+key (`w3n:<file name>`). The install doors list `Campaigns\*.w3n` in the same map list under that
+prefix, and `mountInstall` splits them off. `tools/campaign-custom-test.cjs` pins the reader
+against a hand-written w3f, and against the real `DemoCampaign.w3n` when `OPENWAR3_W3N` (or the
+1.29.2 version archive) is there.
+
 ## Not done yet
 
 - An MPQ-era install's campaign **movies** (`Movies\*.mpq`, `BLZ0` MPEG-4 Part 2) do not play, and
   "A Long Time Coming" (a model played in-engine) is not staged. 1.30+ films play (*Cinematics*).
-- A custom campaign (`.w3n`) does not open. The Custom Campaign screen exists
-  (`ui/fdfCustomCampaign.ts`, the game's own `CustomCampaignMenu.fdf`) and lists nothing,
-  because OpenWar3 does not read a `.w3n` archive yet. Saved games are done (docs/save-games.md),
-  and the defeat dialog's **Load** button (`CustomDefeatLoadBJ` → `DisplayLoadDialog`) opens
-  the Load Game screen.
+- A custom campaign's IMPORTED ambience (`ambient = -1`, a file in the `.w3n`) and a custom
+  backdrop path are read but the first does not play: the Campaign screen plays ambience by its
+  AmbienceSounds.slk LABEL. The Custom Campaign screen's Blizzard badge (`AuthIcon`) is never
+  shown — the w3f carries nothing that says who made the campaign but the author line.
+- Saved games are done (docs/save-games.md), and the defeat dialog's **Load** button
+  (`CustomDefeatLoadBJ` → `DisplayLoadDialog`) opens the Load Game screen.
