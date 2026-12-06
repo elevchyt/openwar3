@@ -145,7 +145,7 @@ export default async function Home() {
                 sizes="(max-width: 720px) 78vw, 400px"
               />
               {/* a separate picture laid over the logo, so it comes off without touching the logo */}
-              <Image className="hero__alpha" src="/alpha-tag.svg" alt="Alpha" draggable={false} width={200} height={64} priority />
+              <Image className="hero__alpha" src="/alpha-tag.svg" alt="Alpha" draggable={false} width={240} height={78} priority />
             </div>
             <p className="hero__tagline">Warcraft III: The Frozen Throne, rebuilt in the open.</p>
             <p className="hero__lede">
