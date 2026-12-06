@@ -56,7 +56,7 @@ import { perfNow, simProfile } from "./profile";
 import { DamageType, armourReduces, banishAdmits, spellImmunityBlocks } from "./damageType";
 import { flyHeight, type MissileFlight } from "./missile";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -2243,6 +2243,10 @@ export interface SimUnit {
    * `OfPlayer` does). Seeded from the type's abilList and kept in step by add/removeAbility.
    */
   locust: boolean;
+  /** A GHOST's body (GHOST_BODY — `Agho` Ghost, `Aeth` Ghost (Visible)): other units walk
+   *  through it, so it holds no cells and is in nobody's way (`ghosting`). Seeded from the
+   *  type's abilList and kept in step by add/removeAbility, as `locust` is. */
+  ghostBody: boolean;
   /** A LOCUST of a Locust Swarm (`AUls`): its errand, run by tickLocustSwarms rather than by
    *  auto-acquisition. Null on everything else. */
   swarm: LocustBody | null;
@@ -3375,7 +3379,7 @@ export function pathDomain(u: SimUnit): PathDomain {
  *  Walk (`windWalk`) — and every "can I stand here / who do I have to walk around" test wants
  *  all three. */
 export function ghosting(u: SimUnit): boolean {
-  return u.noCollision || u.pathingOff || u.windWalk || u.locust; // a Locust body collides with nothing (SimUnit.locust)
+  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
 }
 // Nobody stays STUCK inside something (unstickPass / unwedge). WC3 never leaves a body standing
 // in a wall or inside another body: a unit created or revived on blocked ground comes out
@@ -3744,6 +3748,17 @@ const MINE_CLOAK_GROUP = "mine";
 // as the land mine's cloak is: one timeless buff, laid again with its transition whenever it is
 // gone (tickPermanentInvisibility).
 const PERMANENT_INVIS = new Set(["Agho", "Apiv"]);
+// GHOST BODIES: Ghost (`Agho`, the Shade) and Ghost (Visible) (`Aeth` — the Sentry Ward, the
+// Healing Ward, the Stasis Trap) are one ability with and without the invisibility, and share
+// their two columns: `WESTRING_AEVAL_GHO2` is literally `WESTRING_AEVAL_ETH1` in the World
+// Editor's own strings — DataA "Immune to Morph Effects" and DataB "Does Not Block Buildings"
+// (read off the zhCN worldeditstrings, 对变形效果免疫 / 不妨碍建造; 1 and 1 on every stock row).
+// What the ability itself does is the body: "it only deactivates the pathing checks for other
+// units walking through the unit" (Hive Workshop, "ghost spell without invisibility" 250091 and
+// "how to disable unit collision without stealth effect" 249962) — so a ghost holds no cells
+// and nobody routes around it (SimUnit.ghostBody, `ghosting`). The morph immunity is a
+// TARGET_RULES rule (`notMorphImmune`).
+const GHOST_BODY = new Set(["Agho", "Aeth"]);
 
 /**
  * The units loop's ABILITY GATE (issue #385). Seven of the per-unit, per-step ticks open with a
@@ -3834,7 +3849,9 @@ const FACING_CAST_EPS = 0.4; // must roughly face a unit target to cast
 // (Blizzard, Rain of Fire, Stampede) over again and orders the hero to "stop" a tenth of a
 // second later, so the hero walks off and the dummy channels. Fire-and-forget, the stop ended
 // nothing and every cast was two volcanoes on one spot.
-const CHANNELED = new Set(["ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "ANvc", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf"]);
+// RAIN OF CHAOS (`ANrc`) — "the amount of time the caster will stand there, channeling" (Wc3C
+// 101804, spells.ts ANrc): one Infernal per `Dur1`, for as long as Archimonde holds it.
+const CHANNELED = new Set(["ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "ANvc", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf", "ANrc"]);
 /** Is `code` a CHANNEL — held for exactly as long as the caster keeps it up? The renderer asks,
  *  so that a channel's clip ends with the channel rather than with the clip's own hold. */
 export function isChanneled(code: string): boolean {
@@ -11196,6 +11213,7 @@ export class SimWorld {
       | "vanished"
       | "hidden"
       | "locust"
+      | "ghostBody"
       | "swarm"
       | "teleports"
       | "isIllusion"
@@ -11515,6 +11533,8 @@ export class SimWorld {
       hidden: false,
       // The TYPE's own Locust, or one handed to it in its starting abilities (SimUnit.locust).
       locust: !!this.unitReg?.get(unit.typeId)?.abilities.includes("Aloc") || (opts?.abilities ?? []).some((a) => a.code === "Aloc"),
+      // …and its Ghost, the same two ways (SimUnit.ghostBody).
+      ghostBody: (this.unitReg?.get(unit.typeId)?.abilities ?? []).some((id) => GHOST_BODY.has(this.abilities?.get(id)?.code ?? id)) || (opts?.abilities ?? []).some((a) => GHOST_BODY.has(a.code)),
       swarm: null,
       teleports: 0,
       isIllusion: false,
@@ -18004,6 +18024,9 @@ export class SimWorld {
         case "summonOnly":
           if (target.summonLeft <= 0) return rule.error;
           break;
+        case "notMorphImmune":
+          if (target.ghostBody && target.abilities.some((a) => GHOST_BODY.has(a.code) && (this.abilityDefOf(a)?.levelData[0]?.data[0] ?? 0) >= 1)) return rule.error;
+          break;
         case "creepLevel": {
           // A creep is anything NEUTRAL HOSTILE owns (team -1, the same reading awardKillXp's
           // creep factor makes), not only the map-placed camps `isCreep` marks: a creep a
@@ -19193,6 +19216,8 @@ export class SimWorld {
     if (def.code === "ANcl") return Number.isNaN(lvl.data[0]) ? 0 : Math.max(0, lvl.data[0]);
     // Volcano's `Dur1` is its rocks' STUN; what it stands for is `Nvc2` waves × `Nvc3` apart.
     if (def.code === "ANvc") return volcanoLength(lvl);
+    // Rain of Chaos's `Dur1` is the gap BETWEEN drops; it stands for all of them.
+    if (def.code === "ANrc") return rainOfChaosDrops(lvl) * (lvl.duration || 1);
     if (lvl.duration > 0 && !WAVE_FIELDS.has(def.code)) return lvl.duration;
     const { waves, interval } = waveSchedule(lvl);
     return waves * interval;
@@ -19798,19 +19823,24 @@ export class SimWorld {
    *  pace of `def`'s own `Missileart`/`Missilespeed`. */
   private spawnVisualMissile(from: SimUnit, to: SimUnit, def: AbilityDef): void {
     if (!def.missileArt || from.id === to.id) return;
+    this.spawnHomingPicture(from.id, from.x, from.y, DEFAULT_MISSILE_HEIGHT + from.flyHeight, to, def.missileArt, def.missileSpeed || 900, def.missileArc);
+  }
+
+  /** A missile that carries NOTHING, homing on `to` from a spot — the picture half of
+   *  spawnVisualMissile, and the spider a Crypt Fiend gets back (sendSpiderBack). */
+  private spawnHomingPicture(sourceId: number, x: number, y: number, z: number, to: SimUnit, art: string, speed: number, arc: number): void {
     const id = this.nextProjectileId++;
-    const z = DEFAULT_MISSILE_HEIGHT + from.flyHeight;
     const proj: SimProjectile = {
-      id, x: from.x, y: from.y, z,
-      sourceId: from.id,
+      id, x, y, z,
+      sourceId,
       targetId: to.id,
-      speed: def.missileSpeed || 900,
+      speed,
       damage: 0,
-      art: def.missileArt,
+      art,
       startZ: z,
       impactZ: DEFAULT_MISSILE_HEIGHT + to.flyHeight,
-      startDist: Math.hypot(to.x - from.x, to.y - from.y),
-      arc: def.missileArc,
+      startDist: Math.hypot(to.x - x, to.y - y),
+      arc,
       visual: true,
     };
     this.projectiles.set(id, proj);
@@ -20937,6 +20967,7 @@ export class SimWorld {
     // own packs (recomputeStats → openBackpacks, just below).
     if (def.code === "AInv") (u.backpacks ??= []).push({ id: abilityId, slots: inventoryCapacity(def.levelData[0]?.data[0]) });
     if (def.code === "Aloc") u.locust = true; // a dummy made Locust by its script (SimUnit.locust)
+    if (GHOST_BODY.has(def.code)) u.ghostBody = true;
     this.recomputeStats(u); // an ability can carry stat bonuses / an aura
     return true;
   }
@@ -20993,6 +21024,7 @@ export class SimWorld {
     }
     if (PERMANENT_IMMOLATION.has(gone.code)) this.shedPermanentBurn(u);
     if (abilityId === "Aloc" || this.abilities?.get(abilityId)?.code === "Aloc") u.locust = u.abilities.some((a) => a.code === "Aloc");
+    if (GHOST_BODY.has(gone.code)) u.ghostBody = u.abilities.some((a) => GHOST_BODY.has(a.code));
     this.recomputeStats(u);
     return true;
   }
@@ -22386,6 +22418,42 @@ export class SimWorld {
     return this.areaEffectAffects(s.casterId, s.team, s.flags, t) && this.hostile(u, t) && this.canAttack(u, t) && this.canSee(caster, t);
   }
 
+  /**
+   * One wave of a field that SUMMONS (SpellFieldInit.summonWave). Rain of Chaos's wave is its
+   * DataA ability cast by the field's caster at a random spot in the circle — sqrt-weighted, so
+   * the drops spread over the disc rather than bunching at the centre, and re-rolled (a few
+   * times) off the unplayable border. Dark Portal's is its bodies stepping out at the centre:
+   * `min`..`max` of them, each a type rolled from the list, summons with no clock.
+   */
+  private summonWave(f: (typeof this.spellFields)[number]): void {
+    const w = f.summonWave!;
+    const caster = this.units.get(f.casterId);
+    if (!caster || caster.hp <= 0) return;
+    if ("cast" in w) {
+      const ref = this.abilities?.get(w.cast.abilityId);
+      if (!ref?.levelData.length) return;
+      let x = f.x;
+      let y = f.y;
+      for (let tries = 0; tries < 6; tries++) {
+        const ang = this.rng() * Math.PI * 2;
+        const r = f.area * Math.sqrt(this.rng());
+        x = f.x + Math.cos(ang) * r;
+        y = f.y + Math.sin(ang) * r;
+        if (this.inPlayableArea(x, y)) break;
+        x = f.x;
+        y = f.y;
+      }
+      this.applySpellEffect(ref.code, Math.min(Math.max(1, w.cast.rank), ref.levelData.length), caster, { targetId: 0, x, y }, ref);
+      return;
+    }
+    const { types, min, max } = w.units;
+    const n = min + Math.floor(this.rng() * (max - min + 1));
+    for (let i = 0; i < n; i++) {
+      const unitId = types[Math.floor(this.rng() * types.length)];
+      this.spellApi.requestSummon(unitId, f.x, f.y, caster.facing, caster.owner, caster.team, 0, caster.id, undefined, true);
+    }
+  }
+
   private tickSpellFields(dt: number): void {
     for (let i = this.spellFields.length - 1; i >= 0; i--) {
       const f = this.spellFields[i];
@@ -22462,7 +22530,8 @@ export class SimWorld {
           // A healing wave heals where and when it LANDS, like the damage beside it.
           healField: f.healPerWave ? f : undefined,
         };
-        if (f.holdBuff) this.holdWave(f);
+        if (f.summonWave) this.summonWave(f);
+        else if (f.holdBuff) this.holdWave(f);
         else if (f.herd) this.looseBeast(f, f.herd, impact);
         else if (f.rocks) this.eruptWave(f, impact);
         else if (impact.t > 0) this.waveImpacts.push(impact);
@@ -27372,10 +27441,57 @@ export class SimWorld {
     return null;
   }
 
+  /**
+   * SPIDER ATTACK (`Aspa` — the Crypt Fiend's, and the Nerubian Webspinner's, Seer's and
+   * Queen's): "This ability modifies the unit's attack" and "Uses missile art and speed from the
+   * unit's attack" (UndeadAbilityStrings / UndeadAbilityFunc). It is a picture and nothing
+   * else: the spider the attack threw stays on what it struck for a moment and then runs back
+   * to the one who threw it — "if the spider attack ability is removed, spiders fired from
+   * attacks by Fiends and ranged Nerubian creeps will not return", and in the shipped game it
+   * "only handles the returning-spider visual" (the beta's version healed the Fiend when the
+   * spider came home; Hive Workshop "Spider Attack..." 66666, warcraft.wiki.gg's Crypt Fiend).
+   * The row: `Dur1` 1 is how long it stays (OURS to read it that way — the column has no
+   * label), DataA 3 the "Spider Capacity" (`Spa1`, 蜘蛛数量 "number of spiders") — no more than
+   * that many are ever away from one thrower at once, and a shot past the cap simply bursts.
+   */
+  private spiderReturns: Array<{ shooterId: number; fromId: number; x: number; y: number; z: number; t: number; art: string; speed: number; arc: number }> = [];
+
+  private sendSpiderBack(shooter: SimUnit | undefined, t: SimUnit, p: SimProjectile): void {
+    if (!shooter || shooter.hp <= 0 || !p.art) return;
+    const ab = shooter.abilities.find((a) => a.code === "Aspa");
+    if (!ab) return;
+    const lvl = this.abilityDefOf(ab)?.levelData[0];
+    const cap = Math.max(0, Math.round(lvl ? this.dataOf(lvl, 0, 3) : 3));
+    let away = 0;
+    for (const s of this.spiderReturns) if (s.shooterId === shooter.id) away++;
+    for (const q of this.projectiles.values()) if (q.visual && q.targetId === shooter.id && q.art === p.art) away++;
+    if (away >= cap) return;
+    this.spiderReturns.push({ shooterId: shooter.id, fromId: t.id, x: t.x, y: t.y, z: p.impactZ, t: lvl?.duration || 1, art: p.art, speed: p.speed, arc: p.arc ?? 0 });
+  }
+
+  private tickSpiderReturns(dt: number): void {
+    for (let i = this.spiderReturns.length - 1; i >= 0; i--) {
+      const s = this.spiderReturns[i];
+      // It rides what it struck while it waits, and leaves from wherever that has got to.
+      const host = this.units.get(s.fromId);
+      if (host && host.hp > 0) {
+        s.x = host.x;
+        s.y = host.y;
+      }
+      s.t -= dt;
+      if (s.t > 0) continue;
+      this.spiderReturns.splice(i, 1);
+      const home = this.units.get(s.shooterId);
+      if (!home || home.hp <= 0 || isOffField(home)) continue; // nobody to come back to
+      this.spawnHomingPicture(s.fromId, s.x, s.y, s.z, home, s.art, s.speed, s.arc);
+    }
+  }
+
   /** Advance in-flight projectiles toward their (moving) targets; deal damage on
    *  arrival, and fizzle harmlessly if the target died, or disjointed the shot before
    *  it landed (missileDisjointed). */
   private tickProjectiles(dt: number): void {
+    this.tickSpiderReturns(dt);
     for (const p of this.projectiles.values()) {
       // An artillery shell is aimed at GROUND: it keeps flying (and still lands) whether or
       // not the unit it was thrown at is alive, or still there. See SimProjectile.area.
@@ -27461,6 +27577,7 @@ export class SimWorld {
           if (shooter) this.applyPillage(shooter, t, dealt); // ranged Pillage (Raider) off a struck building
           if (p.spill) this.applySpill(p, t); // Storm Hammers / Impaling Bolt carry on down the line
           if (p.bounce) this.bounceOn(p, t); // a glaive leaves again for the next body
+          this.sendSpiderBack(shooter, t, p); // a Crypt Fiend's spider comes home (Aspa)
         }
         this.removeProjectile(p.id);
       } else {

@@ -595,6 +595,11 @@ export interface SpellFieldInit {
    * the field ends, however it ends (Cloud, `Aclf`). No damage, no impact, nothing provoked.
    */
   holdBuff?: { kind: BuffKind; value: number; group: string; art: string; fx: BuffFx[]; buffId: string };
+  /** Each wave SUMMONS instead of striking. `cast`: the wave is another ability's effect, cast by
+   *  the field's caster at a random spot in the circle (Rain of Chaos's DataA, an Inferno each
+   *  wave). `units`: the wave is `min`..`max` of `types`, each type rolled per body, stepping out
+   *  at the field's centre as summons with no clock (Dark Portal). See SimWorld.summonWave. */
+  summonWave?: { cast: { abilityId: string; rank: number } } | { units: { types: string[]; min: number; max: number } };
   /** A channelled code fired with NO channel to break — a powerup walked over, a trigger's own.
    *  The channel test (CHANNELED) would end its field the tick it began, so it runs its course
    *  instead. (A PRESSED item holds its channel — SimWorld.holdItemChannel.) */
@@ -4040,6 +4045,52 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // button does nothing at all.
   ANin: (api, caster, def, rank, ctx) => api.inferno(caster, def, rank, ctx.x, ctx.y),
 
+  // Rain of Chaos (`ANrc`, and `ANr3` under the same code — Archimonde's, Balnazzar's,
+  // Tichondrius's): "Calls down multiple Infernals from the sky." (NeutralAbilityStrings). Its
+  // columns, labelled by the World Editor's own strings (`Nrc1`/`Nrc2`):
+  //   DataA "Ability for Unit Creation"   ANin   — what each drop IS: the creep Inferno, with its
+  //                                               own row's impact, stun and 360 s Infernal
+  //   DataB "Number of Units Created"     2/3/4
+  //   Dur1                                1/0.8/0.6 — the gap between drops, and the channel
+  //   Area1 900, Rng1 1000
+  // "Think: Inferno, but with more infernals and in random spots … Duration - Normal: the amount
+  // of time the caster will stand there, channeling. It is also the amount of time between each
+  // unit (so 2 seconds in this value and 4 units mean you have to stand there for approx 8
+  // seconds)" (Wc3C, "The Warcraft III 'Weird' Ability Guide", 101804). So: a CHANNEL of DataB
+  // waves `Dur1` apart (CHANNELED, channelDuration), each wave the referenced ability cast at a
+  // random spot inside `Area1` of the point (SimWorld.summonWave). `Animnames = spell,slam`.
+  ANrc: (api, caster, def, rank, ctx) => {
+    const lvl = def.levelData[rank - 1];
+    const pc = caster.pendingCast;
+    api.addSpellField({
+      code: def.code, x: ctx.x, y: ctx.y, area: lvl.area || 900, damagePerWave: 0,
+      waves: rainOfChaosDrops(lvl), interval: lvl.duration || 1,
+      casterId: caster.id, art: "",
+      unchanneled: !pc || pc.code !== def.code,
+      summonWave: { cast: { abilityId: lvl.dataStr[0] || "ANin", rank } },
+    });
+  },
+
+  // Dark Portal (`ANdp`, Archimonde): "Opens a portal, allowing demons to step through and do
+  // Archimonde's bidding." `Ndp1..3` are "Summoned Unit Types" (DataA `nbal,nfel` — the Doom
+  // Guard and the Fel Hound), "Minimum Number of Units" (DataB 3/3/5) and "Maximum Number of
+  // Units" (DataC 5/6/6); `Effectart` is DarkPortalTarget.mdl. "Summons a random array
+  // (customizable) of permanent summons; only summon that does this" (Wc3C 101804): no clock on
+  // them. They come through `Dur1` (1 s) after the portal opens — OURS to read the column as
+  // the portal's opening, since it labels nothing else — as one wave of a field at the point.
+  ANdp: (api, caster, def, rank, ctx) => {
+    const lvl = def.levelData[rank - 1];
+    const types = (lvl.dataStr[0] || "").split(",").map((t) => t.trim()).filter(Boolean);
+    if (!types.length) return;
+    if (def.effectArt) api.emitEffect(def.effectArt, ctx.x, ctx.y, 0);
+    const min = Math.max(0, Math.round(d(lvl, 1, 3)));
+    api.addSpellField({
+      code: def.code, x: ctx.x, y: ctx.y, area: 0, damagePerWave: 0, waves: 1, interval: 0,
+      delay: lvl.duration || 1, casterId: caster.id, art: "",
+      summonWave: { units: { types, min, max: Math.max(min, Math.round(d(lvl, 2, min))) } },
+    });
+  },
+
   // Animate Dead (Death Knight, ult) — `targs1 = air,ground,dead`, the same corpse-eating
   // family as Carrion Beetles, and cast the same way: pressed, not aimed. It sweeps `Area1`
   // = 900 around the Death Knight and stands `Uan1 "Number of Corpses Raised"` = 6 of the
@@ -4686,6 +4737,12 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     if (dps > 0 && t.hp > 0) api.applyBuff(t, { kind: "dot", group: "phoenixfire", timeLeft: dur(lvl, t) || 10, sourceId: caster.id, value: dps, ...fx(def) });
   },
 };
+
+/** How many Infernals one Rain of Chaos drops — DataB "Number of Units Created" (`Nrc2`).
+ *  Shared with the channel's length (SimWorld.channelDuration), which is this many `Dur1`s. */
+export function rainOfChaosDrops(lvl: AbilityLevel): number {
+  return Math.max(1, Math.round(d(lvl, 1, 2)));
+}
 
 /** Sacrifice's Shade when the row names none — the tooltip's "turn it into a Shade". */
 const SACRIFICE_SHADE = "ushd";

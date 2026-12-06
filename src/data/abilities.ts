@@ -871,6 +871,20 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // after an attack or a cast (world.ts PERMANENT_INVIS).
   Agho: { target: "passive" },
   Apiv: { target: "passive" },
+  // Ghost (Visible) — the Sentry Ward's, the Healing Ward's and the Stasis Trap's: Ghost
+  // without the invisibility. Other units walk through the body, it does not block a building
+  // (DataB), and it is immune to morph effects (DataA) — world.ts GHOST_BODY.
+  Aeth: { target: "passive" },
+  // Spider Attack — the Crypt Fiend's and the ranged Nerubians': "This ability modifies the
+  // unit's attack" and "Uses missile art and speed from the unit's attack" (UndeadAbilityStrings
+  // / UndeadAbilityFunc). The spider it throws comes BACK (world.ts sendSpiderBack).
+  Aspa: { target: "passive" },
+  // Archimonde's (and Tichondrius's, Balnazzar's) — "Calls down multiple Infernals from the
+  // sky." A channel at a point (spells.ts ANrc) …
+  ANrc: { target: "point" },
+  // …and Archimonde's "Opens a portal, allowing demons to step through and do Archimonde's
+  // bidding." (spells.ts ANdp)
+  ANdp: { target: "point" },
   // Stock abilities a custom map builds a HERO skill on, whose effect is the stock one plus
   // whatever the map's triggers add off the spell events. Dropped as unknown codes, every such
   // skill vanished from its hero (DotA: Spell Shield, Necromastery, Requiem of Souls, Darkness,

@@ -400,6 +400,9 @@ const CAST_RULES: Record<string, CastRule> = {
   // Beastmaster's three, Phoenix, Inferno, Lava Spawn, Tornado, Pocket Factory, Vengeance,
   // Force of Nature, Carrion Beetles… none of which the thread names individually.)
   AHwe: { when: "engaged" },
+  // Dark Portal names its demons in a LIST (`Ndp1`, `nbal,nfel`) rather than in `UnitID`, so the
+  // class default cannot see that it summons and would never press it. It is the same button.
+  ANdp: { when: "engaged" },
 
   // === Mana economy ===================================================================
   // Dark Ritual is not in the thread, and it must not reach the class default: it is aimed at

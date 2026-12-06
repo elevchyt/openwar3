@@ -15,7 +15,7 @@ Status:
 - `-` **retired** — a later patch took it off the only stock unit that carried it.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 406, **done** 346, **passive** 14, **retired** 1, **todo** 32.
+Totals: 799 rows — **alias** 407, **done** 349, **passive** 15, **retired** 1, **todo** 27.
 
 ## Art paths this install does not ship
 
@@ -88,18 +88,14 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-31 distinct base `code`s cover the 32 todo rows. Implementing one
+27 distinct base `code`s cover the 27 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in. The
-4 that a stock unit or item CARRIES (UnitAbilities.slk `abilList`/`heroAbilList`,
+0 that a stock unit or item CARRIES (UnitAbilities.slk `abilList`/`heroAbilList`,
 ItemData.slk `abilList`) come first: those are met in a melee game or a campaign. The rest are
 carried by nothing and only appear when a custom map adds them.
 
 | Base | Name | Rows | Carried by | targs1 | Order | IDs |
 |---|---|---|---|---|---|---|
-| `ANrc` | Rain of Chaos | 2 | `Ubal` `Utic` `Uwar` |  |  | `ANr3` `ANrc` |
-| `ANdp` | Dark Portal | 1 | `Uwar` |  |  | `ANdp` |
-| `Aeth` | Ghost | 1 | `nwad` `oeye` `otot` |  |  | `Aeth` |
-| `Aspa` | Spider Attack | 1 | `nnwl` `nnwq` `nnwr` `ucrm` `ucry` | ground,ward,item,structure,debris,enemy |  | `Aspa` |
 | `Ansp` |  | 1 | — |  |  | `Ansp` |
 | `Abdt` | Burrow Detection | 1 | — |  |  | `Abdt` |
 | `Achl` | Chaos Cargo Load | 1 | — |  |  | `Achl` |
@@ -295,7 +291,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `SCc1` | `Acyc` | Cyclone | creeps |  |  | ground,enemy,neutral,organic |  | cyclone | Cyclone (Cenarius) |
 | x | `ANdc` | `ANdc` | Dark Conversion | creeps | H |  | air,ground,organic,nonhero |  | darkconversion | Malganis - Dark Conversion |
 | ~ | `SNdc` | `ANdc` | Dark Conversion | creeps | H |  | air,ground,organic,nonhero |  | darkconversion | Dark Conversion (Fast) |
-|   | `ANdp` | `ANdp` | Dark Portal | creeps | H |  |  | 1 |  | Dark Portal |
+| x | `ANdp` | `ANdp` | Dark Portal | creeps | H |  |  | 1 |  | Dark Portal |
 | x | `AUdr` | `AUdr` | Dark Ritual | undead | H |  | air,ground,player,nonhero,vuln,invu | 2 | darkritual | Lich - Dark Ritual |
 | x | `AUds` | `AUds` | Dark Summoning | other |  | I | air,ground,vuln,invu,player | 3 | darksummoning | Dark Summoning |
 | x | `AUdd` | `AUdd` | Death And Decay | undead | H |  | air,ground,structure,ward |  | deathanddecay | Lich - Death and Decay |
@@ -423,7 +419,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `AIp5` | `AIrg` | Generic Item-Rejuv Effect | other |  | I | air,ground,friend,self,organic,vuln,invu | 1 |  | Scroll of Rejuv I |
 | ~ | `AIp6` | `AIrg` | Generic Item-Rejuv Effect | other |  | I | air,ground,friend,self,organic,vuln,invu | 1 |  | Scroll of Rejuv II |
 | x | `Amel` | `Amel` | Get Corpse | undead |  |  | ground,dead,nonhero |  | loadcorpse | Meat Load |
-|   | `Aeth` | `Aeth` | Ghost | undead |  |  |  |  |  | Ghost (Visible) |
+| x | `Aeth` | `Aeth` | Ghost | undead |  |  |  |  |  | Ghost (Visible) |
 | x | `Agho` | `Agho` | Ghost | undead |  |  |  |  |  | Ghost |
 | ~ | `AIgf` | `AIgl` | Glyph of Fortification | other |  | I |  |  |  | FortificationGlyph |
 | ~ | `AIgu` | `AIgl` | Glyph of Fortification | other |  | I |  |  |  | UltraVisionGlyph |
@@ -703,8 +699,8 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `Apg2` | `Aprg` | Purge | orc |  |  | air,ground,ward,vuln,invu,tree | 1 | purge | Purge |
 | x | `Aprg` | `Aprg` | Purge | orc |  |  | air,ground,ward,vuln,invu,tree | 1 | purge | Purge |
 | ~ | `ANak` | `Afak` | Quill Spray | creeps |  |  | air,ground,structure,enemy,neutral | 1 |  | Orb of Annihilation (Quill Spray) |
-|   | `ANr3` | `ANrc` | Rain of Chaos | creeps | H |  |  |  |  | Rain of Chaos(Button 0,2) |
-|   | `ANrc` | `ANrc` | Rain of Chaos | creeps | H |  |  |  |  | Rain of Chaos |
+| ~ | `ANr3` | `ANrc` | Rain of Chaos | creeps | H |  |  |  |  | Rain of Chaos(Button 0,2) |
+| x | `ANrc` | `ANrc` | Rain of Chaos | creeps | H |  |  |  |  | Rain of Chaos |
 | ~ | `ACrf` | `ANrf` | Rain of Fire | creeps |  |  |  |  | rainoffire | Rain of Fire (creep) |
 | ~ | `ACrg` | `ANrf` | Rain of Fire | creeps |  |  |  |  | rainoffire | Rain of Fire (creep,greater) |
 | x | `ANrf` | `ANrf` | Rain of Fire | creeps | H |  |  |  | rainoffire | Pit Lord - Rain of Fire |
@@ -837,7 +833,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `Asp5` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 5) |
 | ~ | `Asp6` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 6) |
 | x | `Asph` | `Asph` | Sphere | human |  |  |  | 2 |  | Sphere |
-|   | `Aspa` | `Aspa` | Spider Attack | undead |  |  | ground,ward,item,structure,debris,enemy |  |  | Spider Attack |
+| x | `Aspa` | `Aspa` | Spider Attack | undead |  |  | ground,ward,item,structure,debris,enemy |  |  | Spider Attack |
 | x | `Aspi` | `Aspi` | Spiked Barricades | orc |  |  | enemy | 1 |  | Spiked Barricades |
 | x | `AUts` | `AUts` | Spiked Carapace | undead | H |  |  |  |  | Crypt Lord - Spiked Carapace |
 | ~ | `ANt2` | `AUts` | Spiked Shell | creeps |  |  |  |  | Thornyshield | Thorny Shield (Dragon Turtle) |

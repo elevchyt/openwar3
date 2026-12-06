@@ -45,6 +45,9 @@ export type TargetRule =
   | { kind: "notSummon"; error: string }
   /** The target MUST be a summoned unit (on a summon clock). */
   | { kind: "summonOnly"; error: string }
+  /** The target is IMMUNE TO MORPH EFFECTS — it carries a Ghost (`Agho`, or `Aeth` Ghost
+   *  (Visible)) whose DataA "Immune to Morph Effects" is set (world.ts GHOST_BODY). */
+  | { kind: "notMorphImmune"; error: string }
   /** A CREEP (anything Neutral Hostile owns) above the level in this Data column of the
    *  ability's own row is "too powerful" — read off the row rather than a constant, so a map
    *  that retunes the column retunes the cap. 0 in the column means no cap. */
@@ -63,6 +66,7 @@ const carries = (code: string, error: string): TargetRule => ({ kind: "carries",
 const notCasting = (code: string, error: string): TargetRule => ({ kind: "notCasting", code, error });
 const notSummon = (error: string): TargetRule => ({ kind: "notSummon", error });
 const summonOnly = (error: string): TargetRule => ({ kind: "summonOnly", error });
+const notMorphImmune = (error: string): TargetRule => ({ kind: "notMorphImmune", error });
 const creepLevel = (column: number): TargetRule => ({ kind: "creepLevel", column, error: "Creeptoopowerful" });
 
 /**
@@ -125,8 +129,12 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // be the cheapest possible ANSWER to every summon in the game.
   // The creep rows are aliases of these two (`AChx` and Rokhan's `ANhx` are code `AOhx`, `ACpy`
   // is code `Aply`), so they arrive here under the base code with nothing listed for them.
-  AOhx: [notSummon("Notsummoned")], // Shadow Hunter — Hex
-  Aply: [notSummon("Notsummoned")], // Sorceress — Polymorph
+  // …and neither takes a body whose Ghost says it is "Immune to Morph Effects" (`Eth1`/`Gho2`,
+  // DataA — the Shade's and the wards'). The line is the game's [Errors] `Cantpolymorphunit` =
+  // "This unit is immune to Polymorph." Asked after the summon rule, so a summoned ghost reads
+  // the summon line, which is the more general "no".
+  AOhx: [notSummon("Notsummoned"), notMorphImmune("Cantpolymorphunit")], // Shadow Hunter — Hex
+  Aply: [notSummon("Notsummoned"), notMorphImmune("Cantpolymorphunit")], // Sorceress — Polymorph
   // Transmute (issue #204) — the same refusal for a different reason: a summon has no `goldcost`
   // to be melted down into (UnitBalance prices a Water Elemental at 0), so the ultimate would be
   // a kill that pays nothing. Liquipedia (Alchemist): "Can not target summoned units." Its other
