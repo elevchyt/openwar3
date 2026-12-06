@@ -809,6 +809,9 @@ export interface HeroBarEntry {
 // white. Everything below the owner line is white regardless of allegiance.
 const HOVER_OWNER_ENEMY = "#ff0303"; // WC3 red — a hostile player's name
 const HOVER_OWNER_ALLY = "#ffcc00"; // WC3 gold — an allied player's name
+/** An ally whose units we COMMAND (shared control, issue #397): the owner's name goes green —
+ *  measured off the developer's real-client screenshot (≈ 74,210,105, a video frame). */
+const HOVER_OWNER_SHARED = "#4ad269";
 const HOVER_TEXT = "#ffffff"; // unit name, "Level N", "Gold: N" — always white
 
 /** A body owed to a script-created unit: the sim unit already exists at this resolved
@@ -12733,11 +12736,15 @@ export class RtsController {
         lines.push({ text: u.properName || e.name, color: HOVER_TEXT });
         if (u.isHero) lines.push({ text: levelLine(u.level), color: HOVER_TEXT });
       } else {
-        // Another player's unit: the owner's name, coloured by diplomacy to us.
+        // Another player's unit: the owner's name, coloured by diplomacy to us — GREEN when it
+        // has shared control of its units with us (issue #397).
+        const shared = this.controls(this.hovered);
         const ally = this.localAlly(u.owner);
-        lines.push({ text: this.playerLabel(u.owner), color: ally ? HOVER_OWNER_ALLY : HOVER_OWNER_ENEMY });
+        lines.push({ text: this.playerLabel(u.owner), color: shared ? HOVER_OWNER_SHARED : ally ? HOVER_OWNER_ALLY : HOVER_OWNER_ENEMY });
         if (u.isHero) {
-          lines.push({ text: u.properName || e.name, color: HOVER_TEXT });
+          // A hero we command is named by its CLASS ("Blademaster"), not its given name — the
+          // developer's call (issue #397): the given name is on the info panel's title.
+          lines.push({ text: shared ? e.name : u.properName || e.name, color: HOVER_TEXT });
           lines.push({ text: levelLine(u.level), color: HOVER_TEXT });
         }
       }
