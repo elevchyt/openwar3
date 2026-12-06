@@ -89,8 +89,12 @@ export interface FdfOverride {
    * are bare FRAMEs filling the screen, their rows anchored to `OptionsMenu` — so `repoint`,
    * which redirects an anchor that is THERE, has nothing to work on. The numbers stay in FDF,
    * beside the reason for them.
+   *
+   * `at43` names a second such frame carrying the WIDTH the box has on a 4:3 screen, for a box
+   * that sits inside chrome drawn wider on a wide one: `like`'s Width is then the 16:9 value and
+   * the two are blended at the screen's aspect (ui/widescreen.ts).
    */
-  readonly place?: ReadonlyArray<{ frame: string; like: string }>;
+  readonly place?: ReadonlyArray<{ frame: string; like: string; at43?: string }>;
 }
 
 /**
@@ -196,7 +200,7 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
   // The Gameplay panel gets a box of its own, so the scrollbar it is handed below can scroll it:
   // "Maximum Zoom:" pushed its last rows past the frame's bottom rail (ui/OptionsMenu.fdf).
   place: [
-    { frame: "GameplayPanel", like: "GameplayPanelBox" },
+    { frame: "GameplayPanel", like: "GameplayPanelBox", at43: "GameplayPanelBox43" },
     // "Model Detail:" under "Resolution:", STATED rather than nudged, because what sits between
     // them differs by build: 1.21a and 1.27b chain it straight on (-0.02625 / +0.01375), 1.28.5
     // puts a Fixed Aspect Ratio row between (retired above), and 1.29.2 and 1.30.4 keep that
@@ -566,13 +570,18 @@ export function applyOverride(lib: FdfLibrary, root: FdfFrame, override: FdfOver
     if (r.height !== undefined) setSize(f, "Height", r.height);
     if (r.font !== undefined) setFontSize(f, r.font);
   }
-  for (const { frame, like } of override.place ?? []) {
+  for (const { frame, like, at43 } of override.place ?? []) {
     const f = findFrame(root, frame);
     const box = lib.resolveRoot(like);
     if (!f || !box) continue;
     const BOX_KEYS = new Set(["SetPoint", "SetAllPoints", "Width", "Height"]);
     const kept = f.props.filter((p) => !BOX_KEYS.has(p.key));
     f.props.splice(0, f.props.length, ...kept, ...box.props.filter((p) => BOX_KEYS.has(p.key)));
+    // A NEW Width prop, never `setSize`'s in-place edit: the copied one may be the library's own.
+    const narrow = at43 ? lib.resolveRoot(at43)?.props.find((p) => p.key === "Width")?.args[0]?.n : undefined;
+    const i = f.props.findIndex((p) => p.key === "Width");
+    const wide = i >= 0 ? f.props[i].args[0]?.n : undefined;
+    if (narrow != null && wide != null) f.props[i] = { key: "Width", args: [numArg(widescreen(wide, narrow))] };
   }
   for (const name of override.remove ?? []) dropFrame(root, name);
   for (const { frame, into } of override.add ?? []) {

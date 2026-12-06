@@ -247,10 +247,20 @@ Frame "GLUEEDITBOX" "MaxZoomEditBox" INHERITS "StandardEditBoxTemplate" {
 // included, so the panel reads as one page. The bar is the glue's `StandardScrollBarTemplate`,
 // arrows and all, the one ListBoxWar3.fdf hangs off every glue list, and it is drawn only while
 // the rows overrun the box.
+//
+// Its Width is the 16:9 one: the frame's chrome is drawn wider on a wide screen
+// (`MenuScene.tuning.leftStretchX`, 1.23 at 16:9 and 1 at 4:3), and the box has to stay inside
+// it or the bar on its right edge stands out past the frame — which it did, by a hand's width,
+// under "4:3 Menus". `GameplayPanelBox43` carries the width the frame has at 4:3, and the
+// manifest blends between the two at the screen's aspect (ui/widescreen.ts, issue #151).
 Frame "FRAME" "GameplayPanelBox" {
     SetPoint TOPLEFT, "OptionsMenu", TOPLEFT, 0.02, -0.075,
     Width 0.505,
     Height 0.43,
+}
+
+Frame "FRAME" "GameplayPanelBox43" {
+    Width 0.405,
 }
 
 Frame "SCROLLBAR" "GameplayPanelScrollBar" INHERITS WITHCHILDREN "StandardScrollBarTemplate" {
