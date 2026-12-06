@@ -11720,7 +11720,7 @@ export class MapViewerScene {
    *  fades a hover ring. `live` collects the keys painted this frame for pruning. */
   private addRing(
     key: string,
-    info: { x: number; y: number; z: number; deck?: number; radius: number; owner: number; team: number; allegiance: "own" | "neutral" | "enemy"; isBuilding?: boolean } | null,
+    info: { x: number; y: number; z: number; deck?: number; radius: number; owner: number; team: number; allegiance: "own" | "neutral" | "enemy"; isBuilding?: boolean; dashed?: boolean } | null,
     tint: number[] | null,
     dim: boolean,
     live: Set<string>,
@@ -11752,7 +11752,8 @@ export class MapViewerScene {
     // the entry loads/draws; its pixels are ignored.
     // …and on a BRIDGE it is painted on the planks rather than tessellated over the streambed
     // below them (RingInfo.deck, SplatOptions.floor).
-    this.ringSplats.add(key, info.x, info.y, half, texture, { tint: [vcolor[0], vcolor[1], vcolor[2]], mask: true, floor: info.deck });
+    // …DOTTED for one of ours an ally is driving under shared control (issue #397).
+    this.ringSplats.add(key, info.x, info.y, half, texture, { tint: [vcolor[0], vcolor[1], vcolor[2]], mask: true, dotted: !!info.dashed, floor: info.deck });
     live.add(key);
   }
 

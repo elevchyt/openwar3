@@ -317,6 +317,10 @@ export interface RingInfo {
    */
   allegiance: "own" | "neutral" | "enemy";
   isBuilding?: boolean; // draw the square bracket ring (SelectionCircleBuilding) vs the round one
+  /** One of OUR units whose last command was an ALLY's, under shared control (issue #397): its
+   *  ring is drawn DOTTED, the install's own `ReplaceableTextures\Selection\
+   *  SelectionCircle{Small,Med,Large}Dotted.blp` twins of the solid rings. */
+  dashed?: boolean;
 }
 
 
@@ -2017,6 +2021,13 @@ export class RtsController {
       out.push({ player, gold: stash.gold, lumber: stash.lumber });
     }
     return out.length ? out : null;
+  }
+
+  /** Is this one of OUR units an ally is driving (its last command was the ally's — #397)?
+   *  The sim's own mark, written by `Authority.execute`. */
+  allyDrives(id: number): boolean {
+    const u = this.sim.units.get(id);
+    return !!u && u.owner === this.localPlayer && u.commandedBy !== undefined;
   }
 
   /**
@@ -9574,7 +9585,7 @@ export class RtsController {
       // entities ring yellow.
       // Air units' ring floats at their flight altitude (e.moveHeight matches the
       // model's drawn base), so it hugs the unit instead of sitting on the ground.
-      if (u && e) out.push({ x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building });
+      if (u && e) out.push({ x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building, dashed: this.allyDrives(id) });
     }
     if (this.selectedMine !== null) {
       const m = this.sim.mines.get(this.selectedMine);

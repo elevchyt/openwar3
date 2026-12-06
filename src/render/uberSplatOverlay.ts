@@ -35,6 +35,7 @@ uniform sampler2D uTex;
 uniform vec3 uTint;
 uniform float uAlpha; // whole-splat opacity — a temporary spell splat's Birth/Pause/Decay fade
 uniform float uMask;
+uniform float uDotted; // 1 = the DOTTED ring (shared control, issue #397)
 uniform float uHalf; // ring outer radius in WORLD units (the splat half-width) — for mask mode
 varying vec2 vUv;
 void main() {
@@ -55,6 +56,14 @@ void main() {
     float thick = min(uHalf * 0.16, 8.0);
     float aa = 1.5;                             // soft edge, world units
     float a = smoothstep(uHalf - thick - aa, uHalf - thick + aa, r) * (1.0 - smoothstep(uHalf - aa, uHalf + aa, r));
+    // The DOTTED twin: the install's SelectionCircle{Small,Med,Large}Dotted.blp are this band
+    // broken into EIGHT arcs, a gap centred on every 45 degrees (one at each compass point and
+    // diagonal), about 72% of the circumference lit — measured off the BLPs' own alpha.
+    if (uDotted > 0.5) {
+      float seg = fract(atan(p.y, p.x) / 0.78539816);   // 0..1 across one 45-degree segment
+      float edge = 0.14;                                  // half the gap, as a fraction of a segment
+      a *= smoothstep(edge - 0.02, edge + 0.02, seg) * (1.0 - smoothstep(1.0 - edge - 0.02, 1.0 - edge + 0.02, seg));
+    }
     if (a < 0.02) discard;
     gl_FragColor = vec4(uTint, a * uAlpha);
     return;
@@ -84,6 +93,7 @@ interface SplatEntry {
   tint: [number, number, number]; // colour ([1,1,1] = texture unchanged; the ring's colour when `mask`)
   additive: boolean; // ADDITIVE blend vs alpha blend (default)
   mask: boolean; // draw a PROCEDURAL `tint` ring from UV, ignoring the texture (selection rings)
+  dotted: boolean; // …broken into the dotted ring's eight arcs (`mask` only)
   half: number; // the splat half-width in world units (ring outer radius, for `mask`)
   alpha: number; // whole-splat opacity (1 = as-authored); driven by setAlpha for fading splats
   /** Withheld from the frame without forgetting the geometry — a building's splat is part of
@@ -103,6 +113,8 @@ export interface SplatOptions {
   tint?: [number, number, number];
   additive?: boolean;
   mask?: boolean;
+  /** With `mask`: the DOTTED ring — a unit of ours an ally is commanding (issue #397). */
+  dotted?: boolean;
   alpha?: number;
   /**
    * Draw the splat FLAT at this world height instead of conforming to the terrain.
@@ -137,6 +149,7 @@ export class UberSplatOverlay {
   private uTint: WebGLUniformLocation;
   private uAlpha: WebGLUniformLocation;
   private uMask: WebGLUniformLocation;
+  private uDotted: WebGLUniformLocation;
   private uHalf: WebGLUniformLocation;
   private maxAttribs: number;
   private entries = new Map<string, SplatEntry>();
@@ -155,6 +168,7 @@ export class UberSplatOverlay {
     this.uTint = gl.getUniformLocation(this.program, "uTint")!;
     this.uAlpha = gl.getUniformLocation(this.program, "uAlpha")!;
     this.uMask = gl.getUniformLocation(this.program, "uMask")!;
+    this.uDotted = gl.getUniformLocation(this.program, "uDotted")!;
     this.uHalf = gl.getUniformLocation(this.program, "uHalf")!;
   }
 
@@ -179,6 +193,7 @@ export class UberSplatOverlay {
       prev.tint = opts?.tint ?? [1, 1, 1];
       prev.additive = opts?.additive ?? false;
       prev.mask = opts?.mask ?? false;
+      prev.dotted = opts?.dotted ?? false;
       prev.half = scale;
       prev.alpha = opts?.alpha ?? 1;
       prev.hidden = false;
@@ -191,7 +206,7 @@ export class UberSplatOverlay {
     const gl = this.gl;
     const posBuf = createBuffer(gl, gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
     const uvBuf = createBuffer(gl, gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
-    this.entries.set(key, { posBuf, uvBuf, count, texture, tint: opts?.tint ?? [1, 1, 1], additive: opts?.additive ?? false, mask: opts?.mask ?? false, half: scale, alpha: opts?.alpha ?? 1, hidden: false, at: { x, y, scale, halfY, floor } });
+    this.entries.set(key, { posBuf, uvBuf, count, texture, tint: opts?.tint ?? [1, 1, 1], additive: opts?.additive ?? false, mask: opts?.mask ?? false, dotted: opts?.dotted ?? false, half: scale, alpha: opts?.alpha ?? 1, hidden: false, at: { x, y, scale, halfY, floor } });
     // Decode the BLP once (synchronous); the GL texture is uploaded lazily in render().
     if (!this.textures.has(texture)) {
       this.textures.set(texture, { canvas: this.loader(texture), tex: null });
@@ -347,6 +362,7 @@ export class UberSplatOverlay {
       gl.uniform3fv(this.uTint, e.tint);
       gl.uniform1f(this.uAlpha, e.alpha);
       gl.uniform1f(this.uMask, e.mask ? 1 : 0);
+      gl.uniform1f(this.uDotted, e.dotted ? 1 : 0);
       gl.uniform1f(this.uHalf, e.half);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.bindBuffer(gl.ARRAY_BUFFER, e.posBuf);
