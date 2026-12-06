@@ -312,6 +312,6 @@ record → file → replay round trip (`tools/replay-roundtrip-test.cjs`).
 - Rewinding re-plays the match from its start, so a seek far back takes as long as re-simulating
   that much. The pieces keyframes need now exist — the whole match, the JASS VM's sleeping
   threads included, can be written down and loaded back (docs/save-games.md) — but a seek does not
-  use them yet.
+  use them yet (issue #454).
 - A refused command records that it was refused, not why: the authority answers a boolean.
 - The web build records nothing (no disk), so it has no versioned paths either.

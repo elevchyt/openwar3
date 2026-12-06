@@ -2150,19 +2150,18 @@ Echo Isles: town hall + 5 workers, 500/150, teams unchanged.
 
 ## What's NOT done yet (next tasks — keep this list honest)
 
-- **A pre-placed CUSTOM-type unit is still seeded under its BASE type id** — found while fixing 7.25, not fixed by it.
-  mdx-m3-viewer has no SLK row for a `war3map.w3u` id, so its map-unit row reports the base: WarChasers' `OC10` statue
-  comes back as **`Otch`**, and `trySeed` seeds the sim unit as `Otch`. Two consequences: `findPlacedUnit('OC10', …)`
-  can't match it, so **57 `gg_unit_*` handles on WarChasers are still unbound** (down from 321 — everything base-typed
-  now binds); and the unit gets the *base* def, so a pre-placed custom unit renders and fights as its base type. The fix
-  is to carry the true `unitid` from our own `war3mapUnits.doo` parse (`src/world/mapUnits.ts`) into `trySeed` rather
-  than trusting the viewer's row — a real change to the adoption path, with its own verification (custom models), which
-  is why it isn't bundled into this one.
+- ~~A pre-placed CUSTOM-type unit is seeded under its BASE type id~~ — **fixed** (468192d0, `repairCustomRowIds` in
+  `render/mapViewer.ts`): mdx-m3-viewer declares a w3u object by cloning its base row, and `unitid` is not a
+  modification field, so the clone went on answering to the base's rawcode; the repair writes every row's identity
+  column back to the key it is filed under, before anything is adopted. Re-checked live on WarChasers (2026-12-06):
+  the `OC10` statue is seeded as `OC10` with its own 775 hit points (no `Otch` left on the map), and **all 62
+  `gg_unit_*` handles bind** — 321 → 57 → 0.
 - **A card with more than twelve buttons still drops the overflow** (`layoutCard`) — but only one case is left. The
   rally half is fixed (7.2g: a `Sellunits` shop has no rally point, so twelve wares fit the 4×3 exactly, which is what
   the real client shows). What remains is an ITEM shop with twelve wares: `Anei`'s Select User is pinned at (3,2) by
   its own data, so "Shop 8" still loses its twelfth. Blizzard's own shops stop at eight wares, so the stock data never
-  reaches this; which button the real client sacrifices there is unverified, so nothing is invented.
+  reaches this; which button the real client sacrifices there is unverified, so nothing is invented. Tracked as
+  issue #455.
 - **Custom-ability *behaviour*** — object data now gives a custom ability its real numbers, but only abilities whose base
   `code` is in `KNOWN_ABILITIES` (src/data/abilities.ts) actually *do* anything; an unknown base code loads as data but
   stays passive/uncastable (graceful, but inert).
