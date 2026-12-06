@@ -402,6 +402,29 @@ the one door every Lua value takes into the engine (`read` in host.ts) a NaN mad
 (`math.huge - math.huge`) becomes 1.0 and an infinity ±2^127. `math.huge` itself stays inf
 inside the script, as in Reforged.
 
+**A float is a SINGLE float, and its arithmetic rounds toward zero** (issue #438). Reforged's Lua
+is 5.3 built with 32-bit integers and single-precision floats (fact 1), and its `+` and `*` land
+just UNDER where they should (fact 3): `0.1 + 0.2` is 0.299999982, `10 * 0.7` is 6.99999952 and
+floors to 6, a `t < 1` loop stepping by 0.1 runs eleven times, 0.03 added 120 000 times is 3585.
+fengari's integers were already 32-bit; its floats are doubles, so the patch makes two changes in
+`llimits.js`. Every float a script HOLDS is the nearest single (`luai_numf32`, through
+`TValue.setfltvalue`, `lua_pushnumber` and the compiler's constants), and every float RESULT —
+`+ - * / % ^ //` and the numeric `for` step — is the exact result cut toward zero to a single
+(`luai_numtrunc`). Only `+` and `*` were measured; the rest take the same rounding because a
+rounding mode is one setting for the whole VM. Every number of fact 3 comes out of those two
+functions exactly (`tools/jass-lua-test.cjs`). A float PRINTS as Lua 5.3 prints a single
+(`luaconf.h`'s `LUA_FLOAT_FLOAT`, `"%.7g"`), or `tostring(0.1)` would read 0.10000000149012.
+JASS reals are single floats too (`jReal`, src/jass/values.ts), so a number crossing the bridge
+is the same single on either side — but JASS arithmetic rounds to the NEAREST single, not toward
+zero: the toward-zero rounding was measured in Lua only, and in JASS it would make Blizzard.j's
+own `PercentToInt(100, 127)` 126. That stays the developer's call until JASS is measured.
+
+Not reproduced: the game's `math.sqrt` / `SquareRoot` come out slightly HIGH (`sqrt(25)` is
+5.00006676, fact 5) and `sin`/`cos` are off in the sixth decimal (`sin(30°)` is 0.499999851, fact
+6). Those are an approximation of the game's own whose shape two data points do not pin down —
+none of the usual bit-trick and Newton-step square roots gives 5.00006676 — so ours are the exact
+functions rounded to a single until the approximation is measured more widely.
+
 The result, on the corpus map: **10 645 of the map's own functions published, `config()` and
 `main()` run to completion, 635 trigger registrations**, and the only notes left are three
 `Convert*` stubs and two natives (`SetSkyModel`, `SetPlayerAbilityAvailable`) that a JASS map is

@@ -1,7 +1,17 @@
 diff --git a/src/lapi.js b/src/lapi.js
+index 7443fb78c3254150fd7a377d32db19a18b005c44..360b7dc749982df2cf8fedaefc70946f468822c7 100644
 --- a/src/lapi.js
 +++ b/src/lapi.js
-@@ -1003,7 +1003,12 @@
+@@ -260,7 +260,7 @@ const lua_pushnil = function(L) {
+ 
+ const lua_pushnumber = function(L, n) {
+     fengari_argcheck(typeof n === "number");
+-    L.stack[L.top] = new TValue(LUA_TNUMFLT, n);
++    L.stack[L.top] = new TValue(LUA_TNUMFLT, Math.fround(n));  /* OpenWar3: a single float (llimits.js) */
+     api_incr_top(L);
+ };
+ 
+@@ -1003,7 +1003,12 @@ const lua_pcallk = function(L, nargs, nresults, errfunc, ctx, k) {
          ci.extra = funcOff;
          ci.c_old_errfunc = L.errfunc;
          L.errfunc = func;
@@ -15,6 +25,28 @@ diff --git a/src/lapi.js b/src/lapi.js
          ci.callstatus |= lstate.CIST_YPCALL;  /* function can do error recovery */
          ldo.luaD_call(L, funcOff, nresults);  /* do the call */
          ci.callstatus &= ~lstate.CIST_YPCALL;
+diff --git a/src/lcode.js b/src/lcode.js
+index b6b9b16e682cf456ea1fef4c217886ff1e50a69d..6d904c42c555639e69b552cf7bcde57770a95e61 100644
+--- a/src/lcode.js
++++ b/src/lcode.js
+@@ -97,7 +97,7 @@ const tonumeral = function(e, make_tvalue) {
+             return true;
+         case ek.VKFLT:
+             if (make_tvalue) {
+-                return new TValue(LUA_TNUMFLT, e.u.nval);
++                return new TValue(LUA_TNUMFLT, Math.fround(e.u.nval));  /* OpenWar3: a single float */
+             }
+             return true;
+         default: return false;
+@@ -499,7 +499,7 @@ const luaK_intK = function(fs, n) {
+ ** Add a float to list of constants and return its index.
+ */
+ const luaK_numberK = function(fs, r) {
+-    let o = new TValue(LUA_TNUMFLT, r);
++    let o = new TValue(LUA_TNUMFLT, Math.fround(r));  /* OpenWar3: a single float */
+     return addk(fs, o, o);  /* use number itself as key */
+ };
+ 
 diff --git a/src/liolib.js b/src/liolib.js
 index 92dda580e726cf5d4914132df363869cef6fefe2..22f8c91b615d81fdf298bd66802438ea5a30a01e 100644
 --- a/src/liolib.js
@@ -31,8 +63,129 @@ index 92dda580e726cf5d4914132df363869cef6fefe2..22f8c91b615d81fdf298bd66802438ea
      (s) => s : // identity function
      (s) => Buffer.from(s.buffer, s.byteOffset, s.byteLength);
  
+diff --git a/src/llimits.js b/src/llimits.js
+index 4f2b3f3329845fb656e9fc433e4ad7fed167c40a..800050a4cfc32f424ed808b7612149f1026d6d5c 100644
+--- a/src/llimits.js
++++ b/src/llimits.js
+@@ -21,10 +21,63 @@ const luai_nummod = function(L, a, b) {
+     let m = a % b;
+     if ((m*b) < 0)
+         m += b;
+-    return m;
++    return luai_numtrunc(m);  /* OpenWar3: a single float, rounded as every result is */
+ };
+ module.exports.luai_nummod = luai_nummod;
+ 
++/*
++** OpenWar3: float division as Reforged's Lua answers it. Its floats make no NaN and no infinity
++** out of a division by zero (Hive "Game & Editor — Facts Megathread", fact 4, measured on
++** Reforged 3.0.x): `0/0` is 1.0, `1/0` is 2^127 and `100/0` is 0, while JavaScript says NaN,
++** Infinity and Infinity. The rule below is OURS, fitted to those three answers: a nonzero
++** dividend is scaled by 2^127 (the reciprocal of zero, clamped to the largest power of two a
++** single float holds), a product past the single-float range reads as 0, and 0/0 is 1.0. Only a
++** zero DIVISOR is touched; every other quotient is JavaScript's, so `math.huge` stays inf.
++*/
++const LUAI_DIVZERO_SCALE = 2 ** 127;
++const LUAI_FLT_MAX = 3.4028234663852886e38;
++const luai_numdiv = function(L, a, b) {
++    if (b !== 0) return luai_numtrunc(a / b);
++    if (a === 0 || a !== a) return 1;
++    const r = a * LUAI_DIVZERO_SCALE;
++    return (r > LUAI_FLT_MAX || r < -LUAI_FLT_MAX) ? 0 : r;
++};
++module.exports.luai_numdiv = luai_numdiv;
++
++/*
++** OpenWar3: Reforged's Lua is Lua 5.3 built with 32-bit integers and SINGLE-precision floats, and
++** its float arithmetic is not IEEE's: `+` and `*` ROUND TOWARD ZERO, so a result lands just under
++** where it should (Hive "Game & Editor — Facts Megathread", facts 1 and 3, measured with a probe
++** on Reforged 3.0.x): `0.1 + 0.2` is 0.299999982, `10 * 0.7` is 6.99999952 (math.floor gives 6),
++** `t < 1` stepping by 0.1 runs 11 times, and 0.03 added 120 000 times is 3585 — while a power-of-
++** two step (1/32) stays exact. Every one of those comes out of the two functions below.
++**
++**  - `luai_numf32` is how a float is HELD: the nearest single float (C's strtof, a literal or a
++**    number handed in by the engine). TValue.setfltvalue goes through it, so no Lua float is
++**    ever wider than the game's.
++**  - `luai_numtrunc` is how an arithmetic result is ROUNDED: the exact result's single float,
++**    toward zero. Only `+` and `*` were measured; `-` is an addition, and `/`, `%`, `^` and `//`
++**    take the same rounding because a rounding mode is one setting of the machine (or of the
++**    soft-float library) the whole VM runs in, not a choice made per operator.
++**
++** The result of a float operation on two singles is computed exactly in a double for + - * (a
++** double holds the 48-bit product of two 24-bit mantissas), so cutting the double toward zero is
++** cutting the exact result.
++*/
++const LUAI_F32 = new Float32Array(1);
++const LUAI_I32 = new Int32Array(LUAI_F32.buffer);
++const luai_numf32 = Math.fround;
++module.exports.luai_numf32 = luai_numf32;
++const luai_numtrunc = function(d) {
++    const f = Math.fround(d);
++    if (f === d || f !== f) return f;
++    if (f === Infinity || f === -Infinity) /* past the largest single: toward zero is the largest */
++        return (d === Infinity || d === -Infinity) ? d : (d > 0 ? LUAI_FLT_MAX : -LUAI_FLT_MAX);
++    if (Math.abs(f) > Math.abs(d)) { LUAI_F32[0] = f; LUAI_I32[0] -= 1; return LUAI_F32[0]; }
++    return f;
++};
++module.exports.luai_numtrunc = luai_numtrunc;
++
+ // If later integers are more than 32bit, LUA_MAXINTEGER will then be != MAX_INT
+ const MAX_INT = 2147483647;
+ module.exports.MAX_INT = MAX_INT;
+diff --git a/src/lobject.js b/src/lobject.js
+index c83439c776d976b8eb4297c7f3047862b693098c..f428a78805e97d0d97bc9b51dd3a101928e75e10 100644
+--- a/src/lobject.js
++++ b/src/lobject.js
+@@ -64,6 +64,9 @@ const lvm     = require('./lvm.js');
+ const {
+     MAX_INT,
+     luai_nummod,
++    luai_numdiv,
++    luai_numf32,
++    luai_numtrunc,
+     lua_assert
+ } = require("./llimits.js");
+ const ltm     = require('./ltm.js');
+@@ -172,14 +175,15 @@ class TValue {
+         return this.ttisnil() || (this.ttisboolean() && this.value === false);
+     }
+ 
++    /* OpenWar3: a float is a SINGLE float, as in Reforged's Lua (llimits.js luai_numf32) */
+     setfltvalue(x) {
+         this.type = LUA_TNUMFLT;
+-        this.value = x;
++        this.value = luai_numf32(x);
+     }
+ 
+     chgfltvalue(x) {
+         lua_assert(this.type == LUA_TNUMFLT);
+-        this.value = x;
++        this.value = luai_numf32(x);
+     }
+ 
+     setivalue(x) {
+@@ -754,12 +758,13 @@ const intarith = function(L, op, v1, v2) {
+ 
+ const numarith = function(L, op, v1, v2) {
+     switch (op) {
+-        case LUA_OPADD:  return v1 + v2;
+-        case LUA_OPSUB:  return v1 - v2;
+-        case LUA_OPMUL:  return v1 * v2;
+-        case LUA_OPDIV:  return v1 / v2;
+-        case LUA_OPPOW:  return Math.pow(v1, v2);
+-        case LUA_OPIDIV: return Math.floor(v1 / v2);
++        /* OpenWar3: every float result rounded toward zero to a single (llimits.js) */
++        case LUA_OPADD:  return luai_numtrunc(v1 + v2);
++        case LUA_OPSUB:  return luai_numtrunc(v1 - v2);
++        case LUA_OPMUL:  return luai_numtrunc(v1 * v2);
++        case LUA_OPDIV:  return luai_numdiv(L, v1, v2);  /* OpenWar3 */
++        case LUA_OPPOW:  return luai_numtrunc(Math.pow(v1, v2));
++        case LUA_OPIDIV: return Math.floor(luai_numdiv(L, v1, v2));
+         case LUA_OPUNM:  return -v1;
+         case LUA_OPMOD:  return luai_nummod(L, v1, v2);
+         default: lua_assert(0);
 diff --git a/src/luaconf.js b/src/luaconf.js
-index 5fb91cd70840b5721009ecf440f950aa9478c833..ebb8cb515449b79137de47734fe944f27953b6a7 100644
+index 5fb91cd70840b5721009ecf440f950aa9478c833..e2717c95fa7a14d31fd77422b7931205975c4201 100644
 --- a/src/luaconf.js
 +++ b/src/luaconf.js
 @@ -1,6 +1,13 @@
@@ -50,72 +203,93 @@ index 5fb91cd70840b5721009ecf440f950aa9478c833..ebb8cb515449b79137de47734fe944f2
  
  const {
      LUA_VERSION_MAJOR,
-diff --git a/src/llimits.js b/src/llimits.js
-index 4f2b3f3..31ef77e 100644
---- a/src/llimits.js
-+++ b/src/llimits.js
-@@ -25,6 +25,25 @@ const luai_nummod = function(L, a, b) {
+@@ -150,8 +157,11 @@ const lua_integer2str = function(n) {
+     return String(n); /* should match behaviour of LUA_INTEGER_FMT */
  };
- module.exports.luai_nummod = luai_nummod;
  
-+/*
-+** OpenWar3: float division as Reforged's Lua answers it. Its floats make no NaN and no infinity
-+** out of a division by zero (Hive "Game & Editor — Facts Megathread", fact 4, measured on
-+** Reforged 3.0.x): `0/0` is 1.0, `1/0` is 2^127 and `100/0` is 0, while JavaScript says NaN,
-+** Infinity and Infinity. The rule below is OURS, fitted to those three answers: a nonzero
-+** dividend is scaled by 2^127 (the reciprocal of zero, clamped to the largest power of two a
-+** single float holds), a product past the single-float range reads as 0, and 0/0 is 1.0. Only a
-+** zero DIVISOR is touched; every other quotient is JavaScript's, so `math.huge` stays inf.
-+*/
-+const LUAI_DIVZERO_SCALE = 2 ** 127;
-+const LUAI_FLT_MAX = 3.4028234663852886e38;
-+const luai_numdiv = function(L, a, b) {
-+    if (b !== 0) return a / b;
-+    if (a === 0 || a !== a) return 1;
-+    const r = a * LUAI_DIVZERO_SCALE;
-+    return (r > LUAI_FLT_MAX || r < -LUAI_FLT_MAX) ? 0 : r;
-+};
-+module.exports.luai_numdiv = luai_numdiv;
-+
- // If later integers are more than 32bit, LUA_MAXINTEGER will then be != MAX_INT
- const MAX_INT = 2147483647;
- module.exports.MAX_INT = MAX_INT;
-diff --git a/src/lobject.js b/src/lobject.js
-index c83439c..793fea9 100644
---- a/src/lobject.js
-+++ b/src/lobject.js
-@@ -64,6 +64,7 @@ const lvm     = require('./lvm.js');
- const {
-     MAX_INT,
-     luai_nummod,
-+    luai_numdiv,
-     lua_assert
- } = require("./llimits.js");
- const ltm     = require('./ltm.js');
-@@ -757,7 +758,7 @@ const numarith = function(L, op, v1, v2) {
-         case LUA_OPADD:  return v1 + v2;
-         case LUA_OPSUB:  return v1 - v2;
-         case LUA_OPMUL:  return v1 * v2;
--        case LUA_OPDIV:  return v1 / v2;
-+        case LUA_OPDIV:  return luai_numdiv(L, v1, v2);  /* OpenWar3 */
-         case LUA_OPPOW:  return Math.pow(v1, v2);
-         case LUA_OPIDIV: return Math.floor(v1 / v2);
-         case LUA_OPUNM:  return -v1;
++/* OpenWar3: a float is a SINGLE float in Reforged's Lua (llimits.js), so it prints as Lua 5.3
++   prints one — luaconf.h's LUA_FLOAT_FLOAT gives LUAI_NUMFFORMAT "%.7g". At "%.14g" every
++   single that is not a short binary fraction printed its widening: 0.1 read 0.10000000149012. */
+ const lua_number2str = function(n) {
+-    return String(Number(n.toPrecision(14))); /* should match behaviour of LUA_NUMBER_FMT */
++    return String(Number(n.toPrecision(7))); /* should match behaviour of LUA_NUMBER_FMT */
+ };
+ 
+ const lua_numbertointeger = function(n) {
+@@ -162,7 +172,7 @@ const LUA_INTEGER_FRMLEN = "";
+ const LUA_NUMBER_FRMLEN = "";
+ 
+ const LUA_INTEGER_FMT = `%${LUA_INTEGER_FRMLEN}d`;
+-const LUA_NUMBER_FMT  = "%.14g";
++const LUA_NUMBER_FMT  = "%.7g";  /* OpenWar3: LUA_FLOAT_FLOAT (see lua_number2str) */
+ 
+ const lua_getlocaledecpoint = function() {
+     /* we hard-code the decimal point to '.' as a user cannot change the
+diff --git a/src/lundump.js b/src/lundump.js
+index 807d8be49884fe5420cdab2536a612329f96bffb..c6d6b56ee00fb2569e5b12f86bf1b7bdde00215a 100644
+--- a/src/lundump.js
++++ b/src/lundump.js
+@@ -156,7 +156,7 @@ class BytecodeParser {
+                     f.k.push(new lobject.TValue(LUA_TBOOLEAN, this.LoadByte() !== 0));
+                     break;
+                 case LUA_TNUMFLT:
+-                    f.k.push(new lobject.TValue(LUA_TNUMFLT, this.LoadNumber()));
++                    f.k.push(new lobject.TValue(LUA_TNUMFLT, Math.fround(this.LoadNumber())));  /* OpenWar3 */
+                     break;
+                 case LUA_TNUMINT:
+                     f.k.push(new lobject.TValue(LUA_TNUMINT, this.LoadInteger()));
 diff --git a/src/lvm.js b/src/lvm.js
-index 423d2a7..7746246 100644
+index 423d2a73b1ad2c7f1a0eb594cef7e7763a94b382..2efbd470e40dc064f5d36f41e5c34a42b19aee13 100644
 --- a/src/lvm.js
 +++ b/src/lvm.js
-@@ -80,7 +80,8 @@ const {
+@@ -80,7 +80,9 @@ const {
  } = require('./luaconf.js');
  const {
      lua_assert,
 -    luai_nummod
 +    luai_nummod,
-+    luai_numdiv
++    luai_numdiv,
++    luai_numtrunc
  } = require('./llimits.js');
  const lobject = require('./lobject.js');
  const lfunc   = require('./lfunc.js');
-@@ -345,7 +346,7 @@ const luaV_execute = function(L) {
+@@ -279,7 +281,7 @@ const luaV_execute = function(L) {
+                 if (op1.ttisinteger() && op2.ttisinteger()) {
+                     L.stack[ra].setivalue((op1.value + op2.value)|0);
+                 } else if ((numberop1 = tonumber(op1)) !== false && (numberop2 = tonumber(op2)) !== false) {
+-                    L.stack[ra].setfltvalue(numberop1 + numberop2);
++                    L.stack[ra].setfltvalue(luai_numtrunc(numberop1 + numberop2));  /* OpenWar3 */
+                 } else {
+                     ltm.luaT_trybinTM(L, op1, op2, L.stack[ra], ltm.TMS.TM_ADD);
+                 }
+@@ -293,7 +295,7 @@ const luaV_execute = function(L) {
+                 if (op1.ttisinteger() && op2.ttisinteger()) {
+                     L.stack[ra].setivalue((op1.value - op2.value)|0);
+                 } else if ((numberop1 = tonumber(op1)) !== false && (numberop2 = tonumber(op2)) !== false) {
+-                    L.stack[ra].setfltvalue(numberop1 - numberop2);
++                    L.stack[ra].setfltvalue(luai_numtrunc(numberop1 - numberop2));  /* OpenWar3 */
+                 } else {
+                     ltm.luaT_trybinTM(L, op1, op2, L.stack[ra], ltm.TMS.TM_SUB);
+                 }
+@@ -307,7 +309,7 @@ const luaV_execute = function(L) {
+                 if (op1.ttisinteger() && op2.ttisinteger()) {
+                     L.stack[ra].setivalue(luaV_imul(op1.value, op2.value));
+                 } else if ((numberop1 = tonumber(op1)) !== false && (numberop2 = tonumber(op2)) !== false) {
+-                    L.stack[ra].setfltvalue(numberop1 * numberop2);
++                    L.stack[ra].setfltvalue(luai_numtrunc(numberop1 * numberop2));  /* OpenWar3 */
+                 } else {
+                     ltm.luaT_trybinTM(L, op1, op2, L.stack[ra], ltm.TMS.TM_MUL);
+                 }
+@@ -333,7 +335,7 @@ const luaV_execute = function(L) {
+                 let numberop1, numberop2;
+ 
+                 if ((numberop1 = tonumber(op1)) !== false && (numberop2 = tonumber(op2)) !== false) {
+-                    L.stack[ra].setfltvalue(Math.pow(numberop1, numberop2));
++                    L.stack[ra].setfltvalue(luai_numtrunc(Math.pow(numberop1, numberop2)));  /* OpenWar3 */
+                 } else {
+                     ltm.luaT_trybinTM(L, op1, op2, L.stack[ra], ltm.TMS.TM_POW);
+                 }
+@@ -345,7 +347,7 @@ const luaV_execute = function(L) {
                  let numberop1, numberop2;
  
                  if ((numberop1 = tonumber(op1)) !== false && (numberop2 = tonumber(op2)) !== false) {
@@ -124,3 +298,30 @@ index 423d2a7..7746246 100644
                  } else {
                      ltm.luaT_trybinTM(L, op1, op2, L.stack[ra], ltm.TMS.TM_DIV);
                  }
+@@ -359,7 +361,7 @@ const luaV_execute = function(L) {
+                 if (op1.ttisinteger() && op2.ttisinteger()) {
+                     L.stack[ra].setivalue(luaV_div(L, op1.value, op2.value));
+                 } else if ((numberop1 = tonumber(op1)) !== false && (numberop2 = tonumber(op2)) !== false) {
+-                    L.stack[ra].setfltvalue(Math.floor(numberop1 / numberop2));
++                    L.stack[ra].setfltvalue(Math.floor(luai_numdiv(L, numberop1, numberop2)));  /* OpenWar3: C Lua's luai_numidiv */
+                 } else {
+                     ltm.luaT_trybinTM(L, op1, op2, L.stack[ra], ltm.TMS.TM_IDIV);
+                 }
+@@ -580,7 +582,7 @@ const luaV_execute = function(L) {
+                     }
+                 } else { /* floating loop */
+                     let step = L.stack[ra + 2].value;
+-                    let idx = L.stack[ra].value + step;
++                    let idx = luai_numtrunc(L.stack[ra].value + step);  /* OpenWar3: luai_numadd */
+                     let limit = L.stack[ra + 1].value;
+ 
+                     if (0 < step ? idx <= limit : limit <= idx) {
+@@ -612,7 +614,7 @@ const luaV_execute = function(L) {
+                     L.stack[ra + 2].setfltvalue(nstep);
+                     if ((ninit = tonumber(init)) === false)
+                         ldebug.luaG_runerror(L, to_luastring("'for' initial value must be a number", true));
+-                    L.stack[ra].setfltvalue(ninit - nstep);
++                    L.stack[ra].setfltvalue(luai_numtrunc(ninit - nstep));  /* OpenWar3: luai_numsub */
+                 }
+ 
+                 ci.l_savedpc += i.sBx;

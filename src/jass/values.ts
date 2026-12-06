@@ -24,7 +24,20 @@ export type JassValue =
 export const JNULL: JassValue = { k: "null" };
 
 export const jInt = (n: number): JassValue => ({ k: "int", n: n | 0 });
-export const jReal = (n: number): JassValue => ({ k: "real", n });
+/**
+ * A JASS real is a SINGLE float, so every real is held as the nearest one (`Math.fround`): a
+ * literal, a native's answer, an integer widened into a real slot, and every result of real
+ * arithmetic (the interpreter's `arith`/`divide` build theirs through here). So `0.1 + 0.2` is
+ * 0.300000012 rather than JavaScript's 0.30000000000000004, and a real that counts past 2^24
+ * stops counting in ones — as the game's does. Issue #438.
+ *
+ * NEAREST, not toward zero. Reforged's LUA rounds its float `+` and `*` toward zero (Hive "Game &
+ * Editor — Facts Megathread", fact 3; the fengari patch's `luai_numtrunc`), but that was measured
+ * in Lua only, and doing it here would make Blizzard.j's own `PercentToInt(100, 127)` 126 and a
+ * 100% cinematic fade end at alpha 254. The developer's call (2026-12-06): JASS keeps the IEEE
+ * rounding 1.30.4's VM has until JASS itself is measured.
+ */
+export const jReal = (n: number): JassValue => ({ k: "real", n: Math.fround(n) });
 export const jBool = (b: boolean): JassValue => ({ k: "bool", b });
 export const jStr = (s: string): JassValue => ({ k: "string", s });
 export const jHandle = (h: number, ty: string): JassValue => ({ k: "handle", h, ty });

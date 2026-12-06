@@ -105,6 +105,15 @@ const CHUNK = [
   'function nanReturned() return math.huge - math.huge end',
   // Inside the script, a division by zero gives Reforged's answers (fengari patch, llimits.js).
   'function divInScript() local z = 0 return tostring(0/z) .. "|" .. tostring(1/z == 2^127) .. "|" .. tostring(-1/z == -2^127) .. "|" .. tostring(100/z) .. "|" .. tostring(math.huge/1 == math.huge) .. "|" .. tostring(7/2) .. "|" .. tostring(0/-z) end',
+  // Floats are SINGLE and + and * round toward zero (facts 1 and 3, issue #438; fengari patch,
+  // llimits.js luai_numtrunc). Each value is the probe's own, printed at its nine digits.
+  'function f9(x) return string.format("%.9g", x) end',
+  'function singles() return f9(0.1 + 0.2) .. "|" .. f9(10 * 0.7) .. "|" .. math.floor(10 * 0.7) end',
+  'function tenthSteps() local t, n, ten = 0, 0, 0 while t < 1 do t = t + 0.1 n = n + 1 if n == 10 then ten = t end end return n .. "|" .. f9(ten) end',
+  'function hourClocks() local s, q = 0, 0 for i = 1, 120000 do s = s + 0.03 end for i = 1, 3600 * 32 do q = q + 1 / 32 end return math.floor(s) .. "|" .. tostring(q) end',
+  'function floatText() return tostring(0.1) .. "|" .. tostring(0.1 + 0.2) .. "|" .. tostring(1 / 3) .. "|" .. tostring(2.5) end',
+  'function intsStayInts() return math.type(7 // 2) .. "|" .. tostring(2147483647 + 1) end',
+  'function realToEngine() return R2S(0.1 + 0.2) .. "|" .. tostring(RAbsBJ(10 * 0.7) < 7) end',
   'function eventIdOutside() local e = GetTriggerEventId() return (e ~= nil) and (type(e) == "userdata") and (GetHandleId(e) == 0) end',
   '',
   'slept = 0',
@@ -186,6 +195,12 @@ check('math.random(m, n) is an integer', call('rollIsInteger').s, 'integer');
 check('NaN arrives as 1.0, inf as ±2^127, sqrt(-1) as 0', call('nanToEngine').s, '1.0|true|true|0.000|4.000');
 check('…and a Lua function that RETURNS a NaN hands back 1.0', call('nanReturned').n, 1);
 check('inside the script 0/0 is 1.0, ±1/0 is ±2^127, 100/0 is 0, math.huge stays inf, 7/2 is 3.5', call('divInScript').s, '1.0|true|true|0.0|true|3.5|1.0');
+check('0.1 + 0.2 is 0.299999982, 10 * 0.7 is 6.99999952 and floors to 6', call('singles').s, '0.299999982|6.99999952|6');
+check('a t < 1 loop stepping by 0.1 runs eleven times (0.1 ten times is 0.999999821)', call('tenthSteps').s, '11|0.999999821');
+check('0.03 added 120 000 times is 3585; 1/32 for an hour is exactly 3600', call('hourClocks').s, '3585|3600.0');
+check('a float prints as a single does (%.7g)', call('floatText').s, '0.1|0.3|0.3333333|2.5');
+check('…while integers stay 32-bit integers', call('intsStayInts').s, 'integer|-2147483648');
+check('a Lua float reaches the engine as the same single', call('realToEngine').s, '0.300|true');
 // Fact 14: outside an event the id is a HANDLE with id 0 in Reforged's Lua, not nil.
 check('GetTriggerEventId outside an event is a handle with id 0', call('eventIdOutside').b, true);
 

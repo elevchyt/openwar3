@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   fengari@0.1.5:
-    hash: bd386b9e924404761de14f18fb6a1308a6b92a6fd6d77ecec3ce48d038879080
+    hash: 66c73355d294c7384b98e1c73bb6515225efba8b14603dbcf730d6808fc94fe0
     path: patches/fengari@0.1.5.patch
   mdx-m3-viewer@5.12.0:
     hash: 35fbcaabb12da5708c493ac8200fdbf3a02deabc71f36459cd3bbeabf7eb6729
@@ -46,7 +46,7 @@ importers:
         version: 3.3.0
       fengari:
         specifier: 0.1.5
-        version: 0.1.5(patch_hash=bd386b9e924404761de14f18fb6a1308a6b92a6fd6d77ecec3ce48d038879080)
+        version: 0.1.5(patch_hash=66c73355d294c7384b98e1c73bb6515225efba8b14603dbcf730d6808fc94fe0)
       gl-matrix:
         specifier: ^3.4.3
         version: 3.4.4
@@ -2947,7 +2947,7 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
-  fengari@0.1.5(patch_hash=bd386b9e924404761de14f18fb6a1308a6b92a6fd6d77ecec3ce48d038879080):
+  fengari@0.1.5(patch_hash=66c73355d294c7384b98e1c73bb6515225efba8b14603dbcf730d6808fc94fe0):
     dependencies:
       readline-sync: 1.4.10
       sprintf-js: 1.1.3
@@ -3222,7 +3222,7 @@ snapshots:
 
   mdx-m3-viewer@5.12.0(patch_hash=35fbcaabb12da5708c493ac8200fdbf3a02deabc71f36459cd3bbeabf7eb6729):
     dependencies:
-      fengari: 0.1.5(patch_hash=bd386b9e924404761de14f18fb6a1308a6b92a6fd6d77ecec3ce48d038879080)
+      fengari: 0.1.5(patch_hash=66c73355d294c7384b98e1c73bb6515225efba8b14603dbcf730d6808fc94fe0)
       gl-matrix: 3.3.0
       pako: 2.2.0
       tga-js: 1.1.1

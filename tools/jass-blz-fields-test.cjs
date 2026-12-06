@@ -163,7 +163,7 @@ check('an integer field reads the row', call('Level').n, 7);
 check('…and another one', call('Bounty').n, 33);
 check('a real field reads the row', call('StrPerLevel').n, 2.5);
 check('…and is not the neighbouring constant', call('IntPerLevel').n, 3.75);
-check('a scale', call('Scale').n, 1.15);
+check('a scale', call('Scale').n, Math.fround(1.15)); // a real is a single (#438)
 check('a range', call('Acquire').n, 640);
 check('a boolean field', call('IsHero').b, true);
 check('…and a false one', call('IsBuilding').b, false);

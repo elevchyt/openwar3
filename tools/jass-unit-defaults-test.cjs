@@ -165,7 +165,7 @@ const call = (fn) => interp.callFunction(fn, []);
 console.log('--- the type\'s own columns ---');
 check('GetUnitDefaultMoveSpeed is the TYPE\'s speed', call('Speed').n, 270);
 check('…not the live one a script slowed it to', call('Live').n, 90);
-check('GetUnitDefaultTurnSpeed', call('Turn').n, 0.6);
+check('GetUnitDefaultTurnSpeed', call('Turn').n, Math.fround(0.6)); // a single (#438)
 check('GetUnitDefaultFlyHeight', call('Fly').n, 250);
 check('GetUnitDefaultAcquireRange', call('Acq').n, 600);
 check("Test of Faith's filter reads true for a walker", call('CanMove').b, true);

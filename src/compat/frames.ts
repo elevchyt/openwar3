@@ -391,8 +391,8 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzFrameGetAlpha", (c, a) => jInt(frame(c, a[0])?.alpha ?? 0));
   // The size a script SET. A frame sized only by its FDF or its anchors answers 0: the solved
   // box is the drawing's, and the model does not hold it.
-  def(rt, "BlzFrameGetWidth", (c, a) => ({ k: "real", n: frame(c, a[0])?.width ?? 0 }));
-  def(rt, "BlzFrameGetHeight", (c, a) => ({ k: "real", n: frame(c, a[0])?.height ?? 0 }));
+  def(rt, "BlzFrameGetWidth", (c, a) => jReal(frame(c, a[0])?.width ?? 0));
+  def(rt, "BlzFrameGetHeight", (c, a) => jReal(frame(c, a[0])?.height ?? 0));
   // A frame's children, in the order they were made (handle ids only ever grow).
   const children = (c: NativeCtx, v: JassValue | undefined): FrameObj[] => {
     const f = frame(c, v ?? JNULL);
@@ -406,7 +406,7 @@ export function registerFrameNatives(rt: Runtime): void {
     const v = c.rt.eventResponse("TriggerFrame");
     return v.k === "handle" ? frame(c, v) : undefined;
   };
-  def(rt, "BlzGetTriggerFrameValue", (c) => ({ k: "real", n: triggerFrame(c)?.value ?? 0 }));
+  def(rt, "BlzGetTriggerFrameValue", (c) => jReal(triggerFrame(c)?.value ?? 0));
   def(rt, "BlzGetTriggerFrameText", (c) => jStr(triggerFrame(c)?.text ?? ""));
 
   // --- reading ----------------------------------------------------------------------

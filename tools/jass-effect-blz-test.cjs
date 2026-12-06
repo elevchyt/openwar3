@@ -171,7 +171,7 @@ check('Orientation sets all three', J(calls[3]), J(['turn', 4, 1, 2, 3]));
 console.log('\n--- look ---');
 calls.length = 0;
 call('Looks');
-check('scale', J(calls[0]), J(['scale', 4, 0.8]));
+check('scale', J(calls[0]), J(['scale', 4, Math.fround(0.8)])); // a script's real is a single (#438)
 check('colour in 0–255', J(calls[1]), J(['color', 4, 255, 0, 255]));
 check('an out-of-range channel does NOTHING — the next call is the alpha', calls[2][0], 'alpha');
 check('alpha in 0–255', J(calls[2]), J(['alpha', 4, 128]));
@@ -194,7 +194,7 @@ call('Speeds');
 check('TimeScale 0.5 reaches the engine as 0.5 — a multiplier, not a percent', J(calls[0]), J(['speed', 4, 0.5]));
 check('TimeScale 0 holds the frame', J(calls[1]), J(['speed', 4, 0]));
 check('a negative TimeScale crosses as it is (it runs the clip backwards)', J(calls[2]), J(['speed', 4, -1]));
-check('Time is seconds into the clip', J(calls[3]), J(['seek', 4, 0.51]));
+check('Time is seconds into the clip', J(calls[3]), J(['seek', 4, Math.fround(0.51)]));
 check('a negative Time is the clip\'s start ("can\'t be a negative value")', J(calls[4]), J(['seek', 4, 0]));
 check('PlayWithTimeScale plays the clip...', J(calls[5]), J(['play', 4, 'death']));
 check('...then sets the same speed TimeScale does', J(calls[6]), J(['speed', 4, 2]));

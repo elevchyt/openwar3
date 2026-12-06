@@ -71,7 +71,7 @@ const g = (n) => interp.rt.globals.get(n)?.n;
 interp.callFunction("Setup", []);
 
 console.log("a destructible where the map placed none is MADE, with the native's arguments");
-check("CreateDestructable: type, point, no height, facing, scale, variation, alive", made[0], ["LTlt", 512, 256, null, 270, 1.2, 3, false]);
+check("CreateDestructable: type, point, no height, facing, scale, variation, alive", made[0], ["LTlt", 512, 256, null, 270, Math.fround(1.2), 3, false]); // a script's real is a single (#438)
 check("…and its handle reads the new record's life", g("life1"), 50);
 check("…and its position", g("x1"), 512);
 check("CreateDestructableZ: the height comes before the facing", made[1], ["LTlt", 64, 32, 50, 90, 1, 0, false]);

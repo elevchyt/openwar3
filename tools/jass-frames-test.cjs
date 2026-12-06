@@ -171,16 +171,16 @@ const prop = (n, key) => n?.props.filter((p) => p.key === key).map((p) => p.args
 const panelName = tree.names.get(g('panel').h);
 const panelNode = find(tree.root, panelName);
 check('a frame hung on ConsoleUIBackdrop is a top-level frame of the tree', tree.root.children.some((c) => c.name === panelName), true);
-check('an absolute point is measured in the centred 4:3 box', prop(panelNode, 'SetPoint'), [['TOPLEFT', SCRIPT_UI_43, 'BOTTOMLEFT', 0.601, 0.512]]);
+check('an absolute point is measured in the centred 4:3 box', prop(panelNode, 'SetPoint'), [['TOPLEFT', SCRIPT_UI_43, 'BOTTOMLEFT', Math.fround(0.601), Math.fround(0.512)]]); // the script's reals are singles (#438)
 check('a script texture is a stretched picture, slashes turned round', [prop(panelNode, 'BackdropBackground'), prop(panelNode, 'BackdropBlendAll')], [[['Textures\\Black32']], [[]]]);
 const tipName = tree.names.get(g('tip').h);
 const tipNode = find(tree.root, tipName);
 check('the stamped box sits under the frame it was created on', find(find(tree.root, tree.names.get(g('icon').h)), tipName) !== undefined, true);
-check('its anchor is the script\'s, its offsets scaled', prop(tipNode, 'SetPoint'), [['RIGHT', tree.names.get(g('icon').h), 'LEFT', -0.002 * 0.85, 0]]);
+check('its anchor is the script\'s, its offsets scaled', prop(tipNode, 'SetPoint'), [['RIGHT', tree.names.get(g('icon').h), 'LEFT', Math.fround(-0.002) * Math.fround(0.85), 0]]); // the script's offset and scale are singles (#438)
 const titleNode = find(tipNode, tree.names.get(g('title').h));
 check("the template's inner anchors follow the per-instance rename, offsets scaled",
-  prop(titleNode, 'SetPoint')[0], ['TOPLEFT', tipName, 'TOPLEFT', 0.005 * 0.85, -0.005 * 0.85]);
-check('…and its font too', prop(titleNode, 'FrameFont')[0][1], 0.014 * 0.85);
+  prop(titleNode, 'SetPoint')[0], ['TOPLEFT', tipName, 'TOPLEFT', 0.005 * Math.fround(0.85), -0.005 * Math.fround(0.85)]); // the FDF's own offsets, the script's scale
+check('…and its font too', prop(titleNode, 'FrameFont')[0][1], 0.014 * Math.fround(0.85));
 check("the title's text is handed over as a literal override", tree.texts[titleNode.name], 'Wind Walk Lvl 1');
 check('the tooltip is known as a tooltip of the hover frame', tree.tooltips, [{ owner: tree.names.get(g('hover').h), tip: tipName, grow: 'middle' }]);
 check('the hover frame and the button are listened on; the button takes clicks',

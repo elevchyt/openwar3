@@ -1479,7 +1479,8 @@ export class Interpreter {
     }
   }
 
-  /** +,-,* : integer if BOTH operands are integers, else real (JASS widening). */
+  /** +,-,* : integer if BOTH operands are integers, else real (JASS widening) — a single float,
+   *  the nearest one to the result, since `jReal` holds every real that way (issue #438). */
   private arith(l: JassValue, r: JassValue, f: (a: number, b: number) => number): JassValue {
     const bothInt = l.k === "int" && r.k === "int";
     const val = f(asNum(l), asNum(r));

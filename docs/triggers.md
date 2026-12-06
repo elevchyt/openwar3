@@ -134,7 +134,7 @@ or vfs** (bridge, not fork) — so it's testable headlessly and stays engine-agn
 | `lexer.ts` | JASS tokens: keywords, idents, int/real/string literals, `'fourcc'` rawcodes (`rawcodeToInt`/`intToRawcode`), operators, significant newlines — **all three terminators**, `\n`, `\r\n` and a bare `\r` (see below) |
 | `ast.ts` | node types (globals, native/function decls, set/call/if/loop/exitwhen/return, expressions) |
 | `parser.ts` | recursive-descent → `JassProgram`. Precedence: `or` < `and` < comparisons < `+ -` < `* /` < unary |
-| `values.ts` | value model — **int and real are separate kinds** (JASS `int/int` truncates!); handles, code refs, null; `defaultForType` |
+| `values.ts` | value model — **int and real are separate kinds** (JASS `int/int` truncates!); a **real is a SINGLE float** — `jReal` holds every real and every real result as the NEAREST single (`0.1 + 0.2` is 0.300000012; issue #438). Reforged's Lua rounds toward zero instead (docs/map-compatibility.md), which was measured in Lua only; handles, code refs, null; `defaultForType` |
 | `runtime.ts` | handle table (interned player/enum handles), `MapSetup`, globals/arrays, function+native registries, seeded RNG, `EngineHooks` bridge |
 | `interpreter.ts` | tree-walker: call frames, `and`/`or` short-circuit (`or` binds tighter than `and`, measured on the client — issue #375), type-directed arithmetic, safe defaults, loop/recursion caps — plus the **trigger-thread scheduler** (7.15): statements are generators, so `TriggerSleepAction` can suspend a trigger mid-action and `pumpThreads` resumes it on game time |
 | `natives/config.ts` | `config()` + player-setup natives → `MapSetup` |

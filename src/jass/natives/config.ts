@@ -9,7 +9,7 @@
 import { MELEE } from "../../data/gameplayConstants";
 import { neutralSlot, PlayerSlot, widePlayerTable } from "../../data/enums";
 import { MAP_CONTROL, type JassPlayer, type NativeCtx, type Runtime } from "../runtime";
-import { asInt, asNum, asStr, jBool, jInt, JNULL, truthy, type JassValue } from "../values";
+import { asInt, asNum, asStr, jBool, jInt, JNULL, jReal, truthy, type JassValue } from "../values";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
@@ -218,8 +218,8 @@ export function registerConfigNatives(rt: Runtime): void {
   def(rt, "GetPlayerTeam", (c, a) => jInt(player(c, a[0])?.team ?? 0));
   def(rt, "GetPlayerColor", (c, a) => c.rt.enumHandle("PlayerColor", player(c, a[0])?.color ?? 0));
   def(rt, "GetPlayerStartLocation", (c, a) => jInt(player(c, a[0])?.startLocation ?? -1));
-  def(rt, "GetStartLocationX", (c, a) => ({ k: "real", n: c.rt.setup.startLocations.get(asInt(a[0]))?.x ?? 0 }));
-  def(rt, "GetStartLocationY", (c, a) => ({ k: "real", n: c.rt.setup.startLocations.get(asInt(a[0]))?.y ?? 0 }));
+  def(rt, "GetStartLocationX", (c, a) => jReal(c.rt.setup.startLocations.get(asInt(a[0]))?.x ?? 0));
+  def(rt, "GetStartLocationY", (c, a) => jReal(c.rt.setup.startLocations.get(asInt(a[0]))?.y ?? 0));
 
   // The selected game type gates blizzard.j's generic slot init (melee vs custom).
   def(rt, "GetGameTypeSelected", (c) => c.rt.enumHandle("GameType", c.rt.gameType));

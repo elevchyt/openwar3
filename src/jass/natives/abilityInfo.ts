@@ -22,7 +22,7 @@
 
 import { intToRawcode } from "../lexer";
 import type { JassItem, JassPlayer, NativeCtx, Runtime } from "../runtime";
-import { asInt, asStr, jInt, JNULL, jStr, type JassValue } from "../values";
+import { asInt, asStr, jInt, JNULL, jReal, jStr, type JassValue } from "../values";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
@@ -149,7 +149,7 @@ export function registerAbilityInfoNatives(rt: Runtime): void {
   // mouse event too.
   const mouse = (key: string): NativeFn => (c) => {
     const v = c.rt.eventResponse(key);
-    return v.k === "real" ? v : { k: "real", n: 0 };
+    return v.k === "real" ? jReal(v.n) : jReal(0);
   };
   def(rt, "BlzGetTriggerPlayerMouseX", mouse("MouseX"));
   def(rt, "BlzGetTriggerPlayerMouseY", mouse("MouseY"));

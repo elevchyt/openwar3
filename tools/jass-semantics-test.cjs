@@ -60,7 +60,9 @@ endfunction
   check('(2^31-1)^2 wraps to 1', call('Big'), 1);
   check('a negative product wraps', call('Neg'), Math.imul(-2147483647, 65537));
   check('a small product is unchanged', call('Small'), -7006652);
-  check('a real operand does not wrap', call('RealStaysReal'), 4294967294);
+  // …it is a real, and a real is a SINGLE float (#438): 4294967294 has no single, and the
+  // nearest is 2^32 — still far past the 32-bit wrap.
+  check('a real operand does not wrap', call('RealStaysReal'), 4294967296);
 }
 
 // --- #371: And / Or / Not are real combinators -------------------------------------------------
@@ -959,6 +961,77 @@ endfunction
   interp.callFunction('Mode', [{ k: 'int', n: 0 }]);
   check('an AI script\'s VM leaves the event for the map\'s pump', queue.length, 1);
   interp.aiScript = false;
+}
+
+// --- #438: a real is a single float -----------------------------------------------------------
+{
+  console.log('--- reals are single floats, rounded to the nearest (#438) ---');
+  // A JASS real is 32 bits, so every real and every real result is the NEAREST single
+  // (values.ts jReal). Reforged's Lua rounds toward zero instead (jass-lua-test), but that was
+  // measured in Lua only and JASS keeps the IEEE rounding until it is measured too.
+  const { call } = boot(`
+function Sum takes nothing returns real
+    return 0.1 + 0.2
+endfunction
+function Product takes nothing returns real
+    return 10 * 0.7
+endfunction
+function Floored takes nothing returns integer
+    return R2I(10 * 0.7)
+endfunction
+function Percent takes nothing returns integer
+    return PercentToIntish(100.0, 127)
+endfunction
+function PercentToIntish takes real percentage, integer max returns integer
+    return R2I(percentage * I2R(max) * 0.01)
+endfunction
+function Steps takes nothing returns integer
+    local real t = 0
+    local integer n = 0
+    loop
+        exitwhen t >= 1
+        set t = t + 0.1
+        set n = n + 1
+    endloop
+    return n
+endfunction
+function Clock takes real dt, integer times returns real
+    local real s = 0
+    local integer i = 0
+    loop
+        exitwhen i >= times
+        set s = s + dt
+        set i = i + 1
+    endloop
+    return s
+endfunction
+function Drift takes nothing returns real
+    return Clock(0.03, 12000)
+endfunction
+function Exact takes nothing returns real
+    return Clock(1.0 / 32, 360 * 32)
+endfunction
+function PastTwentyFour takes nothing returns real
+    local real r = 16777216
+    return r + 1
+endfunction
+function Literal takes nothing returns real
+    return 0.1
+endfunction
+function StillEqual takes nothing returns boolean
+    return 0.1 + 0.2 == 0.3
+endfunction
+`);
+  check('0.1 + 0.2 is the single nearest 0.3', call('Sum').toPrecision(9), '0.300000012');
+  check('10 * 0.7 rounds back to 7', call('Product'), 7);
+  check('…so R2I(10 * 0.7) is 7', call('Floored'), 7);
+  check('blizzard.j\'s PercentToInt(100, 127) shape is 127', call('Percent'), 127);
+  check('a t < 1 loop stepping by 0.1 runs ten times', call('Steps'), 10);
+  check('0.03 added 12 000 times drifts off 360 in a single', call('Drift'), Math.fround(359.98699951171875));
+  check('1/32 added for six minutes stays exact', call('Exact'), 360);
+  check('a real past 2^24 stops counting in ones', call('PastTwentyFour'), 16777216);
+  check('a literal is the nearest single', call('Literal'), Math.fround(0.1));
+  check('== stays tolerant of the result', call('StillEqual'), true);
 }
 
 console.log(failures ? `\n${failures} failure(s).` : '\nAll JASS semantics checks passed.');

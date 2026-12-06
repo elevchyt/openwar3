@@ -119,7 +119,7 @@ console.log('--- the totals reach the right stat ---');
 {
   const t = boot();
   check('BlzGetUnitMaxHP is an integer', t.call('MaxHp').n, 420);
-  check('BlzGetUnitArmor keeps the fraction', t.call('Armor').n, 2.6);
+  check('BlzGetUnitArmor keeps the fraction', t.call('Armor').n, Math.fround(2.6)); // a single (#438)
   check('BlzIsUnitInvulnerable', t.call('Invuln').b, true);
   t.call('SetTotals');
   check('the three totals were written, in order', JSON.stringify(t.writes.map((w) => [w[0], w[1]])), JSON.stringify([['maxHp', 900], ['maxMana', 300], ['armor', 7.5]]));
@@ -127,9 +127,9 @@ console.log('--- the totals reach the right stat ---');
 
 console.log('\n--- the live turn rate ---');
 {
-  check('GetUnitTurnSpeed reads the unit\'s own', boot().call('Turn').n, 0.35);
+  check('GetUnitTurnSpeed reads the unit\'s own', boot().call('Turn').n, Math.fround(0.35));
   check('…a rate of 0 is a value, not a missing one', boot(undefined, 0).call('Turn').n, 0);
-  check('…and the type\'s when the world has none', boot(undefined, null).call('Turn').n, 0.6);
+  check('…and the type\'s when the world has none', boot(undefined, null).call('Turn').n, Math.fround(0.6));
   check('a null unit has no turn rate', boot().call('NullTurn').n, 0);
 }
 
@@ -157,7 +157,7 @@ console.log('\n--- a map saved by a 1.31+ editor: weapons count from 0 ---');
   t.writes.length = 0;
   t.call('Speed');
   t.call('Dice');
-  check('attack cooldown reaches weapon 2', JSON.stringify(t.writes[0]), JSON.stringify(['attackCooldown', 0.8, 1]));
+  check('attack cooldown reaches weapon 2', JSON.stringify(t.writes[0]), JSON.stringify(['attackCooldown', Math.fround(0.8), 1])); // the script's 0.8 is a single (#438)
   check('dice number reaches weapon 2', JSON.stringify(t.writes[1]), JSON.stringify(['diceNumber', 3, 1]));
   check('dice sides reaches weapon 2', JSON.stringify(t.writes[2]), JSON.stringify(['diceSides', 4, 1]));
 }

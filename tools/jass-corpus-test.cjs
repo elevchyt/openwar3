@@ -3479,8 +3479,10 @@ endfunction
   // --- the camera setup is a bag of FIELDS ------------------------------------------
   interp.run('MakeIntroShot', []);
   const setup = rt.data(rt.globals.get('gg_cam_Monolith_Intro_Shot'));
-  if (setup && setup.fields.size === 7 && setup.fields.get(5).value === 77.7 && setup.fields.get(2).value === 320.8
-      && setup.fields.get(0).value === 1363.6 && setup.dest.x === 1002 && setup.dest.y === 3640.6) {
+  // The script's reals are singles (src/jass/values.ts jReal, issue #438).
+  const f = Math.fround;
+  if (setup && setup.fields.size === 7 && setup.fields.get(5).value === f(77.7) && setup.fields.get(2).value === f(320.8)
+      && setup.fields.get(0).value === f(1363.6) && setup.dest.x === 1002 && setup.dest.y === f(3640.6)) {
     ok(`Monolith's own CreateCameraSetup + 7×CameraSetupSetField + SetDestPosition → a saved SHOT: rot 77.7°, AoA 320.8°, dist 1363.6, FoV 70°, focus (1002, 3640.6)`);
   } else fail(`setup: ${setup && JSON.stringify([...setup.fields], null, 0)} dest ${setup && JSON.stringify(setup.dest)}`);
 
