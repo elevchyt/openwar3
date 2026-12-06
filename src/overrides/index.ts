@@ -149,6 +149,12 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     // …and the "Unit Responses" checkbox beside "Ambient Sounds", which the "Unit Responses:"
     // pulldown under "3D Positional Audio" replaces — its two states are two of that row's three.
     "UnitCheckBox", "UnitLabel",
+    // Options → Video: "Spell Detail:" and its pulldown. 1.30.4's file (and every build from
+    // 1.28.5 on) has the whole block commented out, but an OLDER install's is live — 1.21a's and
+    // 1.27b's both anchor it under "Occlusion:", exactly where our Vertical Sync / 4:3 Menus /
+    // Antialiasing row sits, so it drew underneath that row (a player's report). The game we
+    // match has no such control (docs/video-options.md); a name the tree lacks is a no-op here.
+    "SpellFilterLabel", "SpellFilterBackdrop",
   ],
   // The panel is a CHAIN, and issue #142 cuts four links out of the middle of it and swaps the
   // order of two more. Both moved rows are the game's own frames, so they move by re-anchoring

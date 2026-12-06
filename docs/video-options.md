@@ -27,7 +27,11 @@ baked `war3map.shd` layer is not one of them — it is part of how the ground lo
 **There is no Spell Detail row.** The whole `SpellFilterBackdrop` / `SpellFilterMenu` block is
 commented out in the shipped FDF, so the game has no such control. The option that used to sit
 in `OPTION_DEFS` for it was bound to a frame that has never existed. (The IN-GAME panel does
-carry a `SpellFilterValue` — see below — but as a READOUT, not a control.)
+carry a `SpellFilterValue` — see below — but as a READOUT, not a control.) An OLDER install's
+file still has it live — 1.21a's and 1.27b's do, 1.28.5's on do not — anchored under
+"Occlusion:", where our own checkbox row sits, so `OPTIONS_MENU_OVERRIDE` removes
+`SpellFilterLabel` / `SpellFilterBackdrop` (a no-op on 1.30.4) rather than let it draw beneath
+that row.
 
 ## What each row does here
 
