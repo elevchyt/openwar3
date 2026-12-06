@@ -2026,6 +2026,14 @@ export class RtsController {
     return out.length ? out : null;
   }
 
+  /** The players who have handed US full shared control — a leaver's team-mates, or a Full
+   *  Shared Unit Control game's (issue #397): the rows of the Team Resources board, whose
+   *  banks we now spend. In seat order. */
+  fullControlGrantors(): number[] {
+    if (this.observing) return [];
+    return this.observedPlayers.filter((p) => p !== this.localPlayer && this.authority.controlGrant(p, this.localPlayer) >= 2);
+  }
+
   /** Is this one of OUR units an ally is driving (its last command was the ally's — #397)?
    *  The sim's own mark, written by `Authority.execute`. */
   allyDrives(id: number): boolean {

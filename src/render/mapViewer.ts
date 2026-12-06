@@ -89,7 +89,8 @@ import { isDesktopApp } from "../assets/nativeInstall";
 import { loadCommandStrings, disabledIconPath, isButtonIcon, MISSING_ICON_URL, iconFileCandidates, type CommandStrings } from "../data/commandStrings";
 import { resolveTipRefs } from "../data/tipRefs";
 import { loadItemRegistry, type ItemRegistry } from "../data/items";
-import { CAMERA, FOG_OF_WAR, PLACEMENT, MELEE, MINIMAP, MISC_DATA, TEXT_TAG, heroReviveCost, upgradeCost, mapMiscEpoch, miscKeyIsRead, setMapMiscOverlay, type ReviveMode } from "../data/gameplayConstants";
+import { CAMERA, FOG_OF_WAR, PLACEMENT, MELEE, MINIMAP, MISC_DATA, TEXT_TAG, heroReviveCost, upgradeCost, mapMiscEpoch, miscKeyIsRead, setMapMiscOverlay, upkeepBands, upkeepBandIndex, type ReviveMode } from "../data/gameplayConstants";
+import type { MultiboardItem, MultiboardObj } from "../jass/runtime";
 import { DayNightCycle, type DayNightLight } from "./dayNight";
 import { fogForZoom, makeFog, type DistFog } from "./fog";
 import { TimeIndicatorClock, timeIndicatorPath } from "./timeIndicator";
@@ -6975,6 +6976,8 @@ export class MapViewerScene {
       if (!this.replayPlayback) this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
     });
     this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin);
+    this.teamResources?.dispose();
+    this.teamResources = new MultiboardOverlay(ui, this.liveAssets, skin);
     this.timerDialogs = new TimerDialogOverlay(ui, this.vfs, skin);
     this.suspendDialog = new SuspendDialogOverlay(ui, this.vfs, skin);
     this.cinematic = new CinematicPanelOverlay(ui, this.liveAssets, skin);
@@ -7083,10 +7086,14 @@ export class MapViewerScene {
     // …and the map's own panels are interface too.
     this.scriptFrames?.update(cine ? null : frameModel(rt));
     this.multiboard?.update(rt.multiboards, cine || rt.multiboardSuppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0);
+    // The engine's own TEAM RESOURCES board (issue #397), under the script's: the banks of the
+    // players whose base we run under full shared control — a leaver's, chiefly.
+    const underScript = underBoard + (this.multiboard?.occupiedHeight() ?? 0);
+    this.teamResources?.update(this.teamResourcesBoard(), cine, underScript ? underScript + TIMER_STACK_GAP : 0);
     // Countdown windows stack below both (7.21). Their TIME isn't pushed — it's read live
     // off each dialog's timer, so this runs every frame, not just when something changed.
     if (this.timerDialogs) {
-      const below = underBoard + (this.multiboard?.occupiedHeight() ?? 0);
+      const below = underScript + (this.teamResources?.occupiedHeight() ?? 0);
       this.timerDialogs.update(cine ? [] : rt.timerDialogs, (td) => rt.timerDialogSeconds(td), below ? below + TIMER_STACK_GAP : 0);
     }
     // The AUTHORITY's dialogs, for players who are not sitting here (item F7). A client's own
@@ -14034,6 +14041,68 @@ export class MapViewerScene {
     if (!dot || !chatShowsPlayerDot({ from: seat, text: "", target: { scope: "all" } }, this.chatWorld())) return name;
     return `${paint(CHAT_PLAYER_DOT, teamColorHex(this.vfs, this.rts?.playerColor(seat) ?? seat))} ${name}`;
   }
+  /**
+   * The TEAM RESOURCES board (issue #397) — what the real client hangs top right, under the
+   * resource bar, once a team-mate leaves and blizzard.j's `ShareEverythingWithTeam` hands you
+   * their base: one row per player whose FULL shared control you hold, with that player's gold,
+   * lumber and food, because what you build there is paid for out of THEIR bank. The engine
+   * draws it in the multiboard's own chrome (`UI\FrameDef\UI\MultiBoard.fdf` — the title band
+   * and its minimize button are the developer's screenshot exactly), titled by `GlobalStrings.fdf`
+   * `TEAM_RESOURCES`; the icons are war3skins' `GoldIcon`/`LumberIcon`/`SupplyIcon`, the resource
+   * bar's own, and the food wears its upkeep band's colour as the bar's upkeep line does
+   * (`UPKEEP_NONE`/`_LOW`/`_HIGH`: green, yellow, red). Built as a synthetic multiboard record
+   * so the one panel class draws both; null (no board) while nobody has handed us their base.
+   */
+  private teamResourcesBoard(): MultiboardObj[] {
+    const rts = this.rts;
+    const players = rts?.fullControlGrantors() ?? [];
+    if (!rts || !players.length) {
+      this.teamBoard = null;
+      return [];
+    }
+    const bands = upkeepBands();
+    const UPKEEP_ARGB = [0xff00ff00, 0xffffff00, 0xffff0000]; // GlobalStrings.fdf UPKEEP_NONE/_LOW/_HIGH's own |c codes
+    const cell = (value: string, icon = "", width = 0, color = 0xffffffff): MultiboardItem => ({
+      value, icon, width, showValue: true, showIcon: !!icon, valueColor: color,
+    });
+    const gold = this.skinPath("GoldIcon");
+    const lumber = this.skinPath("LumberIcon");
+    const supply = this.skinPath("SupplyIcon");
+    const items: MultiboardItem[] = [];
+    for (const p of players) {
+      const bank = rts.stashFor(p);
+      const food = rts.foodFor(p);
+      const band = Math.max(0, Math.min(2, upkeepBandIndex(food.used, bands)));
+      // Widths in the frame's 0.8-wide units (MultiboardSetItemWidth's), sized to the real
+      // board: a name column and three narrow figures, ~0.23 across at the top right.
+      items.push(
+        cell(this.colouredName(p), "", 0.09),
+        cell(String(Math.floor(bank.gold)), gold, 0.045),
+        cell(String(Math.floor(bank.lumber)), lumber, 0.045),
+        cell(`${food.used}/${food.made}`, supply, 0.05, UPKEEP_ARGB[band]),
+      );
+    }
+    const sig = items.map((i) => `${i.value}|${i.valueColor}`).join(",");
+    const prev = this.teamBoard;
+    if (prev && prev.sig === sig) return [prev.board];
+    const board: MultiboardObj = {
+      handleId: -397,
+      title: this.globalStrings?.strings.get("TEAM_RESOURCES") ?? "Team Resources",
+      titleColor: 0xffffffff,
+      rows: players.length,
+      columns: 4,
+      items,
+      displayed: true,
+      // The player's fold survives a repaint: the button writes the record it was handed.
+      minimized: prev?.board.minimized ?? false,
+      revision: (prev?.board.revision ?? 0) + 1,
+    };
+    this.teamBoard = { board, sig };
+    return [board];
+  }
+  private teamResources: MultiboardOverlay | null = null;
+  private teamBoard: { board: MultiboardObj; sig: string } | null = null;
+
   /** The leave lines `announceGone` printed, which the map's own leave trigger is about to
    *  print again (`displayText`). */
   private readonly goneLines = new Set<string>();
@@ -19737,6 +19806,8 @@ export class MapViewerScene {
     this.scriptFrames = null;
     this.multiboard?.dispose();
     this.multiboard = null;
+    this.teamResources?.dispose();
+    this.teamResources = null;
     this.weather?.dispose();
     this.weather = null;
     this.syncWeatherBeds(); // no weather, no bed — the SoundBoard outlives the match
