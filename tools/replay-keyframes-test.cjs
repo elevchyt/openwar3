@@ -8,6 +8,9 @@
 // the player is moved to the step after it (`ReplayPlayer.seek`), and the match is played on to
 // its end: every state check after the load must pass and the world must end where the recording
 // did. The comparison has to be able to bite, so a load whose player is seeked wrong must part.
+// A seek back is loaded IN PLACE in the game (MapViewerScene.loadKeyframeInPlace), over the
+// match as it stands LATER — more units, others dead, its own clocks and streams — so every
+// keyframe is loaded over the match's last step as well, and must play on exactly the same.
 //
 // The store's own rules are pinned too: one keyframe per slot, the nearest one at or before a
 // step, and a budget that widens the spacing rather than losing the early keyframes.
@@ -179,9 +182,19 @@ const HEADER = {
   }
 
   // ---- seek back: load the nearest keyframe, play on ------------------------------------------
-  /** Load keyframe `k` into an empty world, seek the player to `from`, play to the end. */
-  const playFrom = (k, from) => {
-    const m = world(7, true);
+  /** The match as it stands at its last step: what an in-place load is written over. */
+  const atEnd = () => {
+    const m = world(7);
+    const player = new ReplayPlayer(replay);
+    for (let s = 1; s <= STEPS; s++) {
+      for (const e of player.take(s, PRE)) if (e.k === "cmd") m.auth.execute(e.p, e.cmd);
+      m.w.tick(SIM_DT);
+    }
+    return m;
+  };
+  /** Load keyframe `k` into an empty world (or over `over`), seek the player to `from`, play to the end. */
+  const playFrom = (k, from, over) => {
+    const m = over ?? world(7, true);
     const report = { lost: [], missingExternals: [] };
     decodeGraph(JSON.parse(k.json).state, { sim: m.w, auth: m.auth }, {}, report);
     const player = new ReplayPlayer(replay);
@@ -201,6 +214,14 @@ const HEADER = {
     check(`seek to ${target}: loaded the keyframe at ${k.t}, all ${due} checks after it pass, ends where the recording did`,
       r.player.divergedAt === null && r.passed === due && diffDumps(finalA, stateDump(r.m.w)).length === 0 && r.player.done && !r.report.lost.length,
       `parted at ${r.player.divergedAt}, ${r.passed}/${due} passed, ${diffDumps(finalA, stateDump(r.m.w)).slice(0, 2).join(" | ")}`);
+    // …and IN PLACE: over the match at its end, where some of the keyframe's units are dead and
+    // every stream and clock has run on.
+    const over = atEnd();
+    const unitsBefore = over.w.units.size;
+    const p = playFrom(k, k.t + 1, over);
+    check(`…and loaded in place over the match's end (${unitsBefore} units standing there), the same match to the end`,
+      p.player.divergedAt === null && p.passed === due && diffDumps(finalA, stateDump(p.m.w)).length === 0 && p.player.done && !p.report.lost.length,
+      `parted at ${p.player.divergedAt}, ${p.passed}/${due} passed, ${diffDumps(finalA, stateDump(p.m.w)).slice(0, 2).join(" | ")}`);
   }
   // …and it can bite: the inputs from one step off the keyframe part the match. A keyframe is
   // chosen whose next input is on the very step after it, so skipping it or doubling the one

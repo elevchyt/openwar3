@@ -279,11 +279,12 @@ A match only runs forward, so going back means laying it out again — and it us
 from its START and raced the whole way (6:00 → 3:00 took 11.6 s). Now, as a replay plays or
 races, it takes a KEYFRAME every thirty game seconds ([`src/game/replayKeyframes.ts`](../src/game/replayKeyframes.ts),
 `MapViewerScene.replayKeyframe`): the match as a saved game writes it (docs/save-games.md), the
-world, the controller and the map's JASS VM with its sleeping threads. A seek back
-(`main.ts` `rewindReplay`) loads the nearest one at or before the target the way Load Game
-loads a save — the map laid out, the graph written over it (`applySave`) — and races only the
-rest. A rewind still lays the MAP out again, which costs what the loading screen costs; the
-race after it is what keyframes shorten.
+world, the controller and the map's JASS VM with its sleeping threads. A seek back loads the
+nearest one at or before the target and races only the rest — and it loads it IN PLACE
+(`MapViewerScene.loadKeyframeInPlace`): written over the very match being watched, with the map,
+its models, the sounds and the music left standing, so there is no loading screen at all. Only
+where that cannot be done does the replay lay the map out again (`main.ts` `rewindReplay`) and
+load the keyframe on top the way Load Game loads a save, or race from the start with none.
 
 - **The step and the phase.** A keyframe is taken at the END of a step (`replayStepDone`, after
   the step's last input and its state check), which is exactly where one step's inputs stop and
@@ -303,6 +304,25 @@ race after it is what keyframes shorten.
   as the replay is watched. Both numbers are ours.
 - **Not on a Lua map**, or while the script holds a thread that cannot be written down
   (`saveRefusal`'s reasons): such a replay rewinds from its start as before.
+- **In place is the same load.** `applySave` has one body for both; what differs is what it
+  diffs against (the later match instead of the map's start) and three things a fresh layout
+  never has. The PICTURE of the later match — its ground items, missiles, a script's effects,
+  splats, images and bolts, its corpses — is taken down and re-made from the keyframe
+  (`clearPictureForLoad`); a unit's body is KEPT where its unit is in both, with the clips it was
+  holding let go (`RtsController.releaseClips`). Trees and mines go BOTH ways: one felled or mined
+  out after the keyframe stands again, from what the map laid out (`layoutNodes`,
+  `standTreeModel`, `standMineAgain`). And a model still STREAMING for the later match is
+  dropped on arrival (`loadEpoch`) rather than attached to the loaded one.
+- **Nothing writes the grid.** The pathing grid is the save's, written whole, with every felled
+  tree and mined-out mine already out of it; the picture's bookkeeping (`nodeFootprints`) is put
+  back to match it and never stamped. (The fresh-layout load used to stamp a script-raised mine
+  a second time and release a mined-out one twice; it no longer does.)
+- **Caches of the later match are forgotten**: the sight footprints (`VisionSet.forgetFootprints`,
+  cast over a forest the load has changed) and the region pump's positions
+  (`Interpreter.forgetRegionCaches`). Both loads do it.
+- **Refused in place** (`inPlaceRefusal`) — laid out again instead — when the load would have to
+  UNDO something it cannot: a script's own destructibles, a terrain edit made since the keyframe,
+  a match already decided, a Lua map.
 - **Cost.** Taking one is encoding the match, ~0.2 s at 4:40 on a niced headless run — a hitch
   every thirty game seconds while watching, the price of a save.
 
@@ -313,6 +333,16 @@ when the player is seeked wrong. Live, a 5:15 two-Insane-Computer+ Echo Isles re
 from its keyframe), forward again — not one check failed. Headless under SwiftShader, every
 rewind spent ~6.5 s laying the map out (the old path too); after that the keyframe rewind to 2:15
 raced 15 game seconds in ~1.7 s, where the from-start rewind raced 135 in ~10.4 s.
+
+IN PLACE, on a 6:35 two-Insane-Computer+ Echo Isles replay with `?dev&replaycheck=10`: the load
+itself is 100–130 ms (parse and decode a 9–13 MB keyframe, reconcile the picture), so 6:33 → 2:30
+took 0.1 s and 6:33 → 3:25 (a 26-second race from the 3:00 keyframe) 1.7 s, against ~10 s for
+the same seek laid out again — and no check failed across four seeks back and the plays forward
+over them. The whole match state (`devStateHash`, every root, every field) at step 12345 reached
+in place is IDENTICAL to the one reached by laying the map out and loading the same keyframe; after
+each load every unit has exactly one body, the corpses drawn are the sim's, and the felled trees
+stand again and come down again. `tools/replay-keyframes-test.cjs` also loads each keyframe over
+the headless match's last step and plays it to the same end.
 
 ## Versions
 
@@ -350,8 +380,8 @@ record → file → replay round trip (`tools/replay-roundtrip-test.cjs`).
 
 ## Not done yet
 
-- A rewind lays the map out again before it loads a keyframe — a load INTO the running match
-  would skip the loading screen, but `applySave` is written against a fresh layout.
+- A seek back that `inPlaceRefusal` turns down still lays the map out again (a custom map whose
+  script made destructibles or edited the terrain, or a match already decided).
 - A refused command records that it was refused, not why: the authority answers a boolean.
 - The web build has no versioned paths: there is no shell to download another version's bundle
   into, so a replay from another build is the "Incompatible Replay" question.

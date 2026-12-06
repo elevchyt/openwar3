@@ -149,7 +149,9 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   is part of the map and RUNS on playback. A seek BACK loads the nearest KEYFRAME the replay took
 of itself (a saved game every thirty game seconds, `src/game/replayKeyframes.ts`) and races
 the rest — taken only at a step's END and never with a path search in flight, or the keyframe
-would change the match it is a picture of. In a LAN game only the HOST records, and it hands every
+would change the match it is a picture of — and loads it IN PLACE, over the match being watched,
+with no loading screen (`loadKeyframeInPlace`: the picture of the later match is reconciled, trees
+and mines stand again, the GRID is never stamped — it is the save's). In a LAN game only the HOST records, and it hands every
   peer the file when the game ends (`replaypart`, docs/replays.md) — which is why a closing
   direct link DRAINS before it tears down (`DirectLinks.close`).
 - **Saved games:** read [`docs/save-games.md`](docs/save-games.md) before touching

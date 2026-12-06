@@ -560,6 +560,12 @@ export class VisionSet {
    *  and any observer's, and all of them want the same cells. See sim/vision.ts SightStamps. */
   private readonly stamps = new SightStamps();
 
+  /** A saved game has just been written over this match: the footprints were cast over ITS
+   *  ground and its trees, which a load changes under them (a tree standing again, or felled). */
+  forgetFootprints(): void {
+    this.stamps.clear();
+  }
+
   constructor(
     private readonly world: VisionWorld,
     private readonly alliances: AllianceTable,

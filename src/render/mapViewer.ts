@@ -1939,6 +1939,13 @@ export class MapViewerScene {
   private localRace: PlayableRace = "human";
   // Footprints of registered resource nodes, for unstamping on removal.
   private nodeFootprints = new Map<number, { fp: Footprint; x: number; y: number }>();
+  /** Every tree and mine the MAP laid out, as `registerResourceNodes` laid it — `nodeFootprints`
+   *  forgets a node when it is felled or mined out, and a keyframe loaded in place (issue #454)
+   *  needs it back when the node is standing again in the match it loads. */
+  private readonly layoutNodes = new Map<number, { fp: Footprint | null; x: number; y: number; destId?: number }>();
+  /** Bumped by each keyframe loaded IN PLACE (issue #454): a model that was streaming for the
+   *  match the load replaced is dropped on arrival rather than attached to the one it loaded. */
+  private loadEpoch = 0;
   // The map's destructibles (war3map.doo ∩ DestructableData) in .doo order — what a script's
   // `destructable` handle points at, and what `ModifyGateBJ` opens and closes. See
   // src/world/mapDestructibles.ts; the live half (which collider is stamped right now, and the
@@ -2965,6 +2972,7 @@ export class MapViewerScene {
     const world = this.rts?.simWorld;
     if (!world) return;
     this.nodeFootprints.clear();
+    this.layoutNodes.clear();
     this.treeFogRadius.clear();
     for (const t of nodes.trees) {
       // The tree's blocked extent doubles as its fog line-of-sight blocker, so a
@@ -2978,6 +2986,7 @@ export class MapViewerScene {
         this.simTreeOfDest.set(t.destId, tree.id);
         this.destOfSimTree.set(tree.id, t.destId);
       }
+      this.layoutNodes.set(tree.id, { fp, x: t.x, y: t.y, destId: t.destId });
     }
     const minePathTex = this.registry.get("ngol")?.pathTex || "";
     const mineFp = minePathTex ? this.footprintFor(minePathTex) : null;
@@ -2990,6 +2999,7 @@ export class MapViewerScene {
       const radius = mineFp ? footprintRadius(mineFp) || 96 : 96;
       const mine = world.addMine(m.x, m.y, m.gold, radius);
       if (mineFp) this.nodeFootprints.set(mine.id, { fp: mineFp, x: m.x, y: m.y });
+      this.layoutNodes.set(mine.id, { fp: mineFp, x: m.x, y: m.y });
       // Gold-mine ground texture (NGOL splat); keyed by sim id so it's removed when
       // the mine depletes (drainDepletedMines).
       if (mineDef) this.addBuildingSplat(`m${mine.id}`, mineDef, m.x, m.y);
@@ -3617,9 +3627,12 @@ export class MapViewerScene {
 
   /**
    * Go to step `t` of the replay. FORWARD is a race: the steps are run as fast as a frame
-   * allows, silently, and the picture is drawn once a frame (`advanceSim`). BACK cannot be done
-   * in place — a match only runs forward — so the replay is played again from its start and
-   * races to `t` (`onReplayRewind`, main.ts), with everything the watcher had set carried over.
+   * allows, silently, and the picture is drawn once a frame (`advanceSim`). BACK loads the
+   * nearest KEYFRAME the replay took of itself over the match being watched — in place, with
+   * the map, its models and the sounds all left standing — and races the rest (issue #454).
+   * Where that cannot be done (`inPlaceRefusal`), or there is no keyframe that early, the
+   * replay is laid out again from its start (`onReplayRewind`, main.ts) — from a keyframe if
+   * there is one — with everything the watcher had set carried over.
    */
   private seekReplay(t: number): void {
     const play = this.replayPlayback;
@@ -3630,7 +3643,68 @@ export class MapViewerScene {
       this.replaySeekTo = t > now ? t : null;
       return;
     }
+    if (this.loadKeyframeInPlace(t)) return;
     this.onReplayRewind?.(t, this.replayView());
+  }
+
+  /** Why a keyframe cannot be loaded over the match being watched, or null if it can. Each
+   *  reason is something the load would have to UNDO and has no way to: a script's own
+   *  destructibles (made, not placed — the layout knows nothing of them), a terrain edit made
+   *  since the keyframe, a match already decided (its dialogs and its score are up). */
+  private inPlaceRefusal(scene: SavedScene): string | null {
+    if (!this.rts || !this.viewer.map) return "no match";
+    if (this.startHeld) return "the match has not begun";
+    if (this.matchEnded || this.matchDecided) return "the match is over";
+    if (this.mapScript?.lua) return "a Lua map";
+    if (this.scriptDestructibles.size || (scene.scriptDestructibles as unknown[] | undefined)?.length) return "a script's destructibles";
+    if (((scene.terrainEdits as unknown[] | undefined)?.length ?? 0) !== this.terrainEdits.length) return "a terrain edit since";
+    return null;
+  }
+
+  /**
+   * Seek BACK to step `t` without laying the map out again (issue #454): the nearest keyframe
+   * is written over this very match — the world, the controller and the script as a saved game
+   * would be, into the objects already standing — and the picture is reconciled with it
+   * (`applySave` in place). The inputs start again after the keyframe and the rest is a forward
+   * race. False when there is no keyframe at or before `t` or it cannot be loaded here; the
+   * caller then lays the replay out again, which writes the whole match afresh, so a load that
+   * failed half-way leaves nothing behind.
+   */
+  private loadKeyframeInPlace(t: number): boolean {
+    const play = this.replayPlayback;
+    const store = this.replayKeyframes;
+    if (!play || !store || store.replay !== play.replay) return false;
+    const key = store.nearest(t);
+    if (!key) return false;
+    const took = performance.now();
+    let save: LoadableSave;
+    try {
+      save = JSON.parse(key.json) as LoadableSave;
+    } catch {
+      return false;
+    }
+    const refused = this.inPlaceRefusal(save.scene as SavedScene);
+    if (refused) {
+      if (import.meta.env.DEV) console.info(`[replay] keyframe not loaded in place (${refused}): laying the replay out again`);
+      return false;
+    }
+    const view = this.replayView();
+    try {
+      this.applySave(save, true, view);
+    } catch (err) {
+      console.warn("[replay] a keyframe could not be loaded in place; laying the replay out again:", err);
+      return false;
+    }
+    // The step count and the inputs start again where the keyframe was taken, exactly as a
+    // keyframe loaded on a fresh layout starts them (beginReplay).
+    this.replayTick0 = this.simTick - key.t;
+    play.seek(key.t);
+    this.simAccum = 0;
+    this.lastSimStep = 0;
+    if (t > key.t) this.replaySeekTo = t;
+    else this.endReplaySeek();
+    if (import.meta.env.DEV) console.info(`[replay] keyframe at ${(key.t / SIM_HZ).toFixed(0)} s loaded in place in ${(performance.now() - took).toFixed(0)} ms; racing ${((t - key.t) / SIM_HZ).toFixed(1)} s`);
+    return true;
   }
 
   /** The seek has arrived (or can go no further): the sound comes back and time runs again. */
@@ -4120,7 +4194,7 @@ export class MapViewerScene {
    * (`RtsController.reconcileAfterLoad`), and everything the save has that the map's start did not
    * (a trained army, a raised mine, an item on the ground, a missile in flight) gets its model.
    */
-  private async applySave(save: LoadableSave): Promise<void> {
+  private applySave(save: LoadableSave, inPlace = false, view?: ReplayView): void {
     const rts = this.rts!;
     const world = rts.simWorld;
     const map = this.viewer.map!;
@@ -4128,25 +4202,33 @@ export class MapViewerScene {
     registerSaveClasses();
     registerGameSaveClasses();
     // The computers, on the scripts their seats were asked for — so each brain the save writes
-    // back has the wiring it would have had (its host, its own JASS VM).
-    for (const [player, script] of scene.aiSeats ?? []) rts.startMeleeAIFor(player, script);
+    // back has the wiring it would have had (its host, its own JASS VM). Loaded IN PLACE they are
+    // seated already: the match being written over is the same match, later.
+    if (!inPlace) for (const [player, script] of scene.aiSeats ?? []) rts.startMeleeAIFor(player, script);
     rts.prepareForLoad();
-    // What the map's start laid out, to tell afterwards what the save has done to it.
-    const freshMines = new Map([...world.mines].map(([id, m]) => [id, { x: m.x, y: m.y }]));
-    const freshTrees = new Map([...world.trees].map(([id, t]) => [id, { x: t.x, y: t.y }]));
-    const freshDest = new Map(this.destructibles.map((d) => [d.id, d.life]));
+    // What stands NOW, to tell afterwards what the save has done to it: the map's start for a
+    // load of a fresh layout, the later match for a keyframe loaded in place. (A tree felled out
+    // of sight is still drawn standing, so it is put down first: drawn and world then agree.)
+    if (inPlace) this.clearPictureForLoad();
+    const beforeMines = new Map([...world.mines].map(([id, m]) => [id, { x: m.x, y: m.y }]));
+    const beforeTrees = new Map([...world.trees].map(([id, t]) => [id, { x: t.x, y: t.y }]));
+    const beforeDest = new Map(this.destructibles.map((d) => [d.id, d.life]));
     const report: DecodeReport = { lost: [], missingExternals: [] };
     const out = decodeGraph(save.state, this.saveRoots(), { resolveExternal: externalResolver(this.saveRegistries()) }, report) as { minted?: Array<[string, number]> };
     restoreMintedOrders(out.minted ?? []);
     if (report.lost.length || report.missingExternals.length) {
       console.warn(`[save] the load could not restore ${report.lost.length + report.missingExternals.length} value(s): ${[...report.lost, ...report.missingExternals].slice(0, 40).join(" | ")}`);
     }
-    this.loadedFromSave = true;
+    // The region pump's bookkeeping is a cache of where the units WERE (TRANSIENT): measured whole.
+    this.mapScript?.interp.forgetRegionCaches();
+    if (!inPlace) this.loadedFromSave = true;
 
     // --- the picture ------------------------------------------------------------------------------
-    const { needBody, retyped } = rts.reconcileAfterLoad();
+    // Nothing below writes the pathing GRID: it is the save's, written whole by the codec, with
+    // every felled tree, mined-out mine and standing building already in or out of it.
+    const { needBody, retyped } = rts.reconcileAfterLoad(inPlace);
     for (const r of retyped) void this.remodelUnit(r.id, r.to);
-    this.restoreScriptDestructibles(scene, world);
+    if (!inPlace) this.restoreScriptDestructibles(scene, world);
     for (const u of needBody) {
       // A crate's or a gate's body is its DOODAD, handed over by bodyDestructibles — never a
       // unit model (its def's `model` is only the selection portrait).
@@ -4165,35 +4247,59 @@ export class MapViewerScene {
       }
       if (def.model) void this.spawnUnit(def, u.x, u.y, u.owner, u.team, 0, u.facing, u.id, true);
     }
-    // Mines: one the save no longer has ran dry or was removed; one it has that the map did not
-    // place was raised by a script.
-    for (const [id, m] of freshMines) {
+    // Mines: one the save no longer has ran dry or was removed; one it has that is not standing
+    // was raised by a script — or, loaded in place, is a mine that ran dry AFTER the keyframe and
+    // stands again. Either way its footprint is remembered for the day it runs dry, never stamped.
+    for (const [id, m] of beforeMines) {
       if (world.mines.has(id)) continue;
+      this.nodeFootprints.delete(id); // off the save's grid already: only the picture goes
       this.removeNodeVisual(id, m.x, m.y, map.units as unknown as HideableWidget[]);
       this.splats?.remove(`m${id}`);
     }
     for (const m of world.mines.values()) {
-      if (!freshMines.has(m.id)) void this.raiseScriptMine(m);
+      if (!beforeMines.has(m.id) && !(inPlace && this.standMineAgain(m))) void this.raiseScriptMine(m, false);
       // …and a mine an Entangled or Haunted Gold Mine stands on keeps its own model hidden.
-      if (m.entangledBy > 0 && world.units.has(m.entangledBy)) this.claimMineWidget(m.entangledBy, m.id, this.mineWidget(m.id, m.x, m.y));
+      if (m.entangledBy > 0 && world.units.has(m.entangledBy) && !this.entangledMines.has(m.entangledBy)) {
+        this.claimMineWidget(m.entangledBy, m.id, this.mineWidget(m.id, m.x, m.y));
+      }
     }
+    if (inPlace) this.releaseMineWidgets(world); // …and one whose building the load has not got
     // Trees: a felled one is gone from the world — posed as its stump (the grid and the fog
     // already have it down; both are the save's).
-    for (const [id, t] of freshTrees) {
+    for (const [id, t] of beforeTrees) {
       if (world.trees.has(id)) continue;
       this.nodeFootprints.delete(id);
+      const destId = this.destOfSimTree.get(id);
+      if (destId !== undefined) {
+        this.destOfSimTree.delete(id);
+        this.simTreeOfDest.delete(destId);
+      }
       const rec = this.destructibles.find((r) => r.isTree && r.life > 0 && r.x === t.x && r.y === t.y);
       if (rec) rec.life = 0;
       this.dropTreeModel(t.x, t.y, map.doodads, true);
     }
-    // Destructibles the save has dead that the map placed alive (a gate opened, a crate broken)
-    // are posed as their wreckage, and the other way round stood up — the pathing grid is the
-    // save's already, so nothing is re-stamped and no death is announced to the script again.
+    // …and, loaded in place, one felled AFTER the keyframe is a tree again.
+    if (inPlace) {
+      for (const t of world.trees.values()) {
+        if (beforeTrees.has(t.id)) continue;
+        const laid = this.layoutNodes.get(t.id);
+        if (!laid) continue;
+        if (laid.fp) this.nodeFootprints.set(t.id, { fp: laid.fp, x: laid.x, y: laid.y });
+        if (laid.destId !== undefined) {
+          this.simTreeOfDest.set(laid.destId, t.id);
+          this.destOfSimTree.set(t.id, laid.destId);
+        }
+        this.standTreeModel(t.x, t.y, map.doodads);
+      }
+    }
+    // Destructibles the save has dead that are standing (a gate opened, a crate broken) are posed
+    // as their wreckage, and the other way round stood up — the pathing grid is the save's
+    // already, so nothing is re-stamped and no death is announced to the script again.
     const lifeById = new Map(scene.destructibles ?? []);
     for (const d of this.destructibles) {
       const life = lifeById.get(d.id);
       if (life === undefined) continue;
-      const was = freshDest.get(d.id) ?? 0;
+      const was = beforeDest.get(d.id) ?? 0;
       d.life = life;
       if (d.isTree) continue;
       if (life <= 0 && was > 0) this.poseDestructibleDead(d);
@@ -4210,7 +4316,7 @@ export class MapViewerScene {
     // Blight and the minimap re-read the whole grid.
     this.blightSweepDue = true;
     this.minimapBlightStale = true;
-    this.applyScene(scene);
+    this.applyScene(scene, inPlace);
     rts.restoreLooks((scene.looks as Parameters<RtsController["restoreLooks"]>[0]) ?? []);
     // A script's special effects, under the ids its handles hold.
     const fxs = (scene.specialFx as Array<[number, Partial<SpecialFx> & { path: string }]>) ?? [];
@@ -4226,7 +4332,7 @@ export class MapViewerScene {
       this.specialFx.set(id, fx);
       void this.loadSpecialFx(id, fx.path, fx);
     }
-    if (typeof scene.nextSpecialFxId === "number") this.nextSpecialFxId = Math.max(this.nextSpecialFxId, scene.nextSpecialFxId);
+    if (typeof scene.nextSpecialFxId === "number") this.nextSpecialFxId = inPlace ? scene.nextSpecialFxId : Math.max(this.nextSpecialFxId, scene.nextSpecialFxId);
     if (this.mapScript) {
       this.syncEventCaptures(this.mapScript);
       // EVENT_GAME_LOADED — what a campaign hangs "put the music back on" off. Not for a replay's
@@ -4236,9 +4342,73 @@ export class MapViewerScene {
       if (!this.replayPlayback) this.mapScript.interp.fireEvent("gameEvent", new Map(), (p) => rt.enumIndex(p[0] ?? JNULL) === EVENT_GAME_LOADED);
     }
     // …and the keyframe's camera and fog were its moment's: the watcher's are put back.
-    if (this.replayPlayback) this.restoreReplayView(this.resolvedReplayResume, true);
+    if (this.replayPlayback) this.restoreReplayView(view ? { at: 0, ...view } : this.resolvedReplayResume, true);
     // The veil was primed with the map's START (or not made yet): it snaps to the loaded sight.
     this.fog?.snap();
+  }
+
+  /**
+   * Take down what the PICTURE holds of the match a keyframe is about to be loaded over in place
+   * (issue #454) and that the load cannot reconcile one by one: the ground items, the missiles,
+   * a script's effects, splats, images and bolts — each re-made from the load — and the trees
+   * felled out of sight, which are put down now so that the drawn forest is the world's.
+   */
+  private clearPictureForLoad(): void {
+    this.loadEpoch++;
+    for (const id of [...this.itemInstances.keys()]) this.removeItemModel(id);
+    this.itemLoading.clear();
+    for (const id of new Set([...this.projectileInsts.keys(), ...this.projectileLoading])) this.detachProjectile(id);
+    for (const id of [...this.specialFx.keys()]) this.removeSpecialFx(id);
+    for (const [id, sp] of [...this.scriptSplats]) {
+      this.splats?.remove(sp.key);
+      this.scriptSplats.delete(id);
+    }
+    for (const [id, img] of [...this.scriptImages]) {
+      this.splats?.remove(img.key);
+      this.scriptImages.delete(id);
+    }
+    for (const [id] of this.lightning?.scriptSnapshot() ?? []) this.lightning?.removeScript(id);
+    const doodads = this.viewer.map?.doodads;
+    if (doodads) for (const t of this.pendingFells) this.dropTreeModel(t.x, t.y, doodads, true);
+    this.pendingFells = [];
+    this.destructibleDeaths = [];
+  }
+
+  /** A tree a keyframe loaded in place has standing that the match it replaced had felled: its
+   *  stand-in back on its looping Stand (or, with none, the placed doodad shown again). */
+  private standTreeModel(x: number, y: number, doodads: HideableWidget[]): void {
+    const w = this.nearestDoodadWidget(x, y, doodads);
+    if (!w) return;
+    const a = this.doodadActor(w);
+    if (!a) {
+      if (this.removedWidgets.delete(w)) w.instance.show();
+      return;
+    }
+    const stand = this.seqByName(a.inst.model.sequences, /^stand$/i);
+    if (stand >= 0) {
+      a.inst.setSequence(stand);
+      a.inst.setSequenceLoopMode(2);
+    }
+    a.dead = false;
+    a.revertEnd = 0;
+    a.clipT = -1;
+  }
+
+  /** A MAP'S mine that ran dry after the keyframe loaded in place: its placed model shown again,
+   *  its footprint remembered (not stamped — the loaded grid has it) and its foundation laid.
+   *  False for a mine the map did not place, which `raiseScriptMine` makes a body for. */
+  private standMineAgain(m: { id: number; x: number; y: number }): boolean {
+    const laid = this.layoutNodes.get(m.id);
+    const map = this.viewer.map;
+    if (!laid || !map) return false;
+    const w = this.nearestDoodadWidget(m.x, m.y, map.units as unknown as HideableWidget[]);
+    if (!w) return false;
+    this.removedWidgets.delete(w);
+    w.instance.show();
+    if (laid.fp) this.nodeFootprints.set(m.id, { fp: laid.fp, x: m.x, y: m.y });
+    const def = this.registry.get(GOLD_MINE_ID);
+    if (def) this.addBuildingSplat(`m${m.id}`, def, m.x, m.y);
+    return true;
   }
 
   /** A destructible that is dead in a loaded game: its death clip's last frame, at once. */
@@ -4256,12 +4426,13 @@ export class MapViewerScene {
   }
 
   /** The scene's own half of a saved game, put back (captureScene). */
-  private applyScene(s: SavedScene): void {
+  private applyScene(s: SavedScene, inPlace = false): void {
     // What a script did to the map's look: its terrain edits in order, its water, its sky, the
-    // camera's wall and the fog.
-    for (const e of (s.terrainEdits as Array<[number, number, string, number, number, number]>) ?? []) this.setTerrainType(...e);
+    // camera's wall and the fog. (Loaded IN PLACE the edits are the ones already made: a load
+    // that would have to undo one is refused before it starts — `inPlaceRefusal`.)
+    if (!inPlace) for (const e of (s.terrainEdits as Array<[number, number, string, number, number, number]>) ?? []) this.setTerrainType(...e);
     if (s.waterTint) this.setWaterTint(s.waterTint as [number, number, number, number]);
-    if (typeof s.sky === "string" && s.sky) this.setSky(s.sky);
+    if (typeof s.sky === "string" && s.sky && !(inPlace && s.sky === this.skyPath)) this.setSky(s.sky);
     if (s.mapBounds) {
       this.mapBounds = s.mapBounds as WorldRect;
       this.minimapBlightStale = true;
@@ -4275,7 +4446,8 @@ export class MapViewerScene {
     this.scriptPaused = s.scriptPaused === true;
     // The soundtrack, the script's looping sounds, the fade, the weather, its bolts, splats and images.
     const music = s.music as MapViewerScene["music"] | undefined;
-    if (music) {
+    // …and the soundtrack that is already playing is not started over by a seek (issue #454).
+    if (music && !(inPlace && JSON.stringify(music) === JSON.stringify(this.music))) {
       this.music = music;
       if (music.map) this.sounds?.setMapMusic(...music.map);
       if (music.thematic) this.sounds?.playThematicMusic(music.thematic, 0);
@@ -4284,7 +4456,7 @@ export class MapViewerScene {
     const rt = this.mapScript?.interp.rt;
     for (const id of (s.loops as number[]) ?? []) {
       const snd = rt?.sounds.find((x) => x.handleId === id);
-      if (snd) rt?.hooks?.playSound?.(snd);
+      if (snd && !(inPlace && this.sounds?.isScriptPlaying(id))) rt?.hooks?.playSound?.(snd);
     }
     const fade = s.cineFilter as ReturnType<CinematicPanelOverlay["liveFilter"]>;
     if (fade) this.cinematic?.restoreFilter(fade.filter, fade.t);
@@ -4598,7 +4770,7 @@ export class MapViewerScene {
     if (save) {
       this.pendingSave = null;
       this.runMapScript({ melee: true, races, slots: config.slots, restore: true });
-      await this.applySave(save);
+      this.applySave(save);
       return;
     }
     const engine = this.runMapScript({ melee: true, races, slots: config.slots });
@@ -5090,7 +5262,7 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && isBalanceHeroSeat(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.grandPrixPort());
     }
-    if (save) await this.applySave(save);
+    if (save) this.applySave(save);
     this.rts.holdWorld(false); // the map has had its say — let the world run
     console.info(`[openwar3] Custom map: ${seeds.length} pre-placed player unit(s) seeded owned (issue #33)${dummies ? `, plus ${dummies} model-less dummy unit(s)` : ""}.`);
   }
@@ -7506,7 +7678,11 @@ export class MapViewerScene {
         ? null
         : this.rts.addSimUnit(def, x, y, facing, owner, team, constructionTime);
     }
+    const epoch = this.loadEpoch;
     const model = await this.viewer.load(def.model, this.solver);
+    // A keyframe was loaded IN PLACE while this streamed (issue #454): the body was asked for by
+    // the match the load replaced, and the load has asked for every body its own match needs.
+    if (epoch !== this.loadEpoch) return null;
     // A model that is not there is an INVISIBLE unit, not an absent one — the standard dummy
     // trick is a path to a file that does not exist (RtsController.seedModellessPlaced), and a
     // trained or summoned dummy must still be made. Same as the no-model branch above.
@@ -8169,9 +8345,10 @@ export class MapViewerScene {
     const def = this.registry.get(unitId);
     const map = this.viewer.map;
     if (!def?.model || !map || !this.rts) return;
+    const epoch = this.loadEpoch;
     const model = await this.viewer.load(def.model, this.solver);
     const world = this.rts?.simWorld;
-    if (!model || !this.viewer.map || !world?.corpses.has(corpseId)) return; // gone while it streamed in
+    if (!model || !this.viewer.map || !world?.corpses.has(corpseId) || epoch !== this.loadEpoch) return; // gone while it streamed in
     const instance = model.addInstance();
     instance.setScene(map.worldScene);
     const owner = world.corpses.get(corpseId)?.owner ?? -1;
@@ -8192,11 +8369,13 @@ export class MapViewerScene {
     const def = this.items.get(itemDefId);
     const path = def?.model || "Objects\\InventoryItems\\TreasureChest\\treasurechest.mdx";
     this.itemLoading.add(itemId);
+    const epoch = this.loadEpoch;
     let model = this.effectModels.get(path);
     if (model === undefined) {
       model = ((await this.viewer.load(path, this.solver)) as SpawnModel | undefined) ?? null;
       this.effectModels.set(path, model);
     }
+    if (epoch !== this.loadEpoch) return; // asked for by the match a keyframe replaced (the load cleared `itemLoading`)
     this.itemLoading.delete(itemId);
     const map = this.viewer.map;
     // The item may have been picked up while its model was still loading.
@@ -10660,19 +10839,22 @@ export class MapViewerScene {
    * is how the three places that look a mine's model up (a haunting, an entangling, its
    * collapse) find it.
    */
-  private async raiseScriptMine(m: { id: number; x: number; y: number }): Promise<void> {
+  private async raiseScriptMine(m: { id: number; x: number; y: number }, stamp = true): Promise<void> {
     const def = this.registry.get(GOLD_MINE_ID);
     const map = this.viewer.map;
     if (!def || !map) return;
     const fp = def.pathTex ? this.footprintFor(def.pathTex) : null;
     if (fp && this.grid) {
-      stampFootprint(this.grid, fp, m.x, m.y);
+      // A LOADED mine is in the loaded grid already (`stamp` false): stamped again it would be
+      // counted twice, and running dry would leave half of it behind as a wall.
+      if (stamp) stampFootprint(this.grid, fp, m.x, m.y);
       this.nodeFootprints.set(m.id, { fp, x: m.x, y: m.y });
     }
     this.addBuildingSplat(`m${m.id}`, def, m.x, m.y);
+    const epoch = this.loadEpoch;
     const model = ((await this.viewer.load(def.model, this.solver)) as SpawnModel | undefined) ?? null;
     const world = this.rts?.simWorld;
-    if (!model || !this.viewer.map || !world?.mines.has(m.id)) return; // mined out while it loaded
+    if (!model || !this.viewer.map || !world?.mines.has(m.id) || epoch !== this.loadEpoch) return; // mined out while it loaded
     const inst = model.addInstance();
     inst.setScene(this.viewer.map.worldScene);
     this.loc3[0] = m.x;
@@ -11932,13 +12114,15 @@ export class MapViewerScene {
     const map = this.viewer.map;
     if (!map) return;
     this.projectileArt.set(id, art);
+    const epoch = this.loadEpoch;
     let model = this.projectileModels.get(art);
     if (model === undefined) {
       model = ((await this.viewer.load(art, this.solver)) as SpawnModel | undefined) ?? null;
       this.projectileModels.set(art, model);
     }
-    // The projectile may have landed (id removed from `loading`) while it loaded.
-    if (!model || !this.projectileLoading.has(id) || !this.viewer.map) return;
+    // The projectile may have landed (id removed from `loading`) while it loaded — or a keyframe
+    // loaded in place has asked for the missiles of ITS match since.
+    if (!model || !this.projectileLoading.has(id) || !this.viewer.map || epoch !== this.loadEpoch) return;
     this.projectileLoading.delete(id);
     const inst = model.addInstance();
     inst.setScene(map.worldScene);

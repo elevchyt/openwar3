@@ -1596,8 +1596,11 @@ export class RtsController {
     }
   }
 
-  reconcileAfterLoad(): { needBody: SimUnit[]; retyped: Array<{ id: number; to: string }> } {
+  reconcileAfterLoad(inPlace = false): { needBody: SimUnit[]; retyped: Array<{ id: number; to: string }> } {
     for (const [id, def] of this.abilityEdits) this.abilities.setCustom(id, def);
+    // The sight footprints were cast over the ground the load replaced (a tree it stands up
+    // again, or has down): a cache, so it is simply cast afresh.
+    this.viewpoints.forgetFootprints();
     const retyped: Array<{ id: number; to: string }> = [];
     for (const e of [...this.entries]) {
       const u = this.sim.units.get(e.simId);
@@ -1606,6 +1609,18 @@ export class RtsController {
         continue;
       }
       if (e.typeId !== u.typeId) retyped.push({ id: e.simId, to: u.typeId });
+      // Loaded over a match that was already PLAYING (a replay seeked back in place, issue
+      // #454): the body was in the middle of whatever its unit was doing then — a spell clip
+      // held, a swing followed through, a walk measured from where it was drawn. Those are the
+      // picture's clocks, not the unit's, so they are let go and the picker starts afresh from
+      // the unit as it now is; everything it shows by an EDGE (in a mine, lying down) is read
+      // off the unit next frame anyway.
+      if (inPlace) this.releaseClips(e);
+    }
+    // …and the corpses drawn are the later match's: the load's are bodied again by the caller.
+    if (inPlace) {
+      for (const c of this.corpses) c.instance.hide();
+      this.corpses.length = 0;
     }
     const needBody = [...this.sim.units.values()].filter((u) => !this.byId.has(u.id));
     // Who is selected, grouped and hovered is the save's, and may name a unit that is gone.
@@ -1615,6 +1630,24 @@ export class RtsController {
     this.lastSeenUnitCount = -1;
     this.retintUnits();
     return { needBody, retyped };
+  }
+
+  /** Let go of everything an entry's body was holding on its own clock (reconcileAfterLoad). */
+  private releaseClips(e: Entry): void {
+    e.castAnimT = 0;
+    e.castAnimSticky = false;
+    e.castAnimHeld = false;
+    e.animQueue = undefined;
+    e.followLeft = -1;
+    e.workBlowT = -1;
+    e.curSeq = -1;
+    e.curRate = -1;
+    e.moveEma = 0;
+    e.prevDrawnX = NaN;
+    e.prevDrawnY = NaN;
+    e.floorEpoch = undefined;
+    this.pendingAnim.delete(e.simId);
+    this.pendingAnimQueue.delete(e.simId);
   }
 
   /**

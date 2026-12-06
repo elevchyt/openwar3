@@ -2121,6 +2121,14 @@ export class Interpreter {
    *  pump and that pump's number; `regionSeen`: the pump a rect registration was last measured
    *  on and the shape it was measured against. */
   private regionGen = 0;
+  /** A saved game has just been written over the VM (game/save): the next pump measures every
+   *  registration whole, as it would after the load of a fresh layout. Kept, the positions and
+   *  the "measured last pump" marks would be the match the load replaced — a replay seeked BACK
+   *  in place (issue #454) — and a unit standing where it stood there would cross nothing. */
+  forgetRegionCaches(): void {
+    this.regionPos.clear();
+    this.regionSeen.clear();
+  }
   private regionPos = new Map<number, [number, number, number]>();
   private regionSeen = new Map<TriggerReg, { gen: number; sig: number[] }>();
   private regionMoved: number[] = [];
