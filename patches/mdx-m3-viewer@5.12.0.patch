@@ -1289,19 +1289,38 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..f35c4cabe680a66857764dddab126df12b05a4cc 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..039e34fdfb62c379d04e53b4fea7d1d37279d993 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-@@ -2,6 +2,8 @@
+@@ -2,6 +2,27 @@
  Object.defineProperty(exports, "__esModule", { value: true });
  const handler_1 = require("./handler");
  const batch_1 = require("./batch");
++/**
++ * OpenWar3 (Options -> Video -> Model Detail): which of a model's own detail levels to draw this
++ * instance at — 0 is the mesh as authored, 1 and 2 the simplified index lists setupGeosets built
++ * (`ow3Lods`). Picked by the instance's DEPTH (its distance in front of the camera, which the scene
++ * already computed to sort by) against the two distances src/render/videoQuality.ts publishes on
++ * `__OW3_VIDEO__.modelLod` for the rung, rescaled every frame with the camera's distance.
++ */
++function ow3LodLevel(instance, model) {
++    if (!model.ow3HasLod) {
++        return 0;
++    }
++    const video = globalThis.__OW3_VIDEO__;
++    const lod = video && video.modelLod;
++    if (!lod) {
++        return 0;
++    }
++    const depth = instance.depth;
++    return depth > lod.far ? 2 : depth > lod.near ? 1 : 0;
++}
 +// OpenWar3 (issue #161): what `u_instance` says when the bones are already world space.
 +const OW3_IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
  /**
   * A group of batches that are going to be rendered together.
   */
-@@ -31,11 +33,119 @@ class BatchGroup {
+@@ -31,11 +52,119 @@ class BatchGroup {
          const shader = handler_1.default.getBatchShader(viewer, skinningType, isHd);
          shader.use();
          const uniforms = shader.uniforms;
@@ -1422,7 +1441,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..f35c4cabe680a66857764dddab126df1
              gl.uniform1f(uniforms['u_hasBones'], 1);
              gl.uniform1i(uniforms['u_boneMap'], 15);
              gl.uniform1f(uniforms['u_vectorSize'], 1 / boneTexture.width);
-@@ -44,24 +154,14 @@ class BatchGroup {
+@@ -44,24 +173,14 @@ class BatchGroup {
          else {
              gl.uniform1f(uniforms['u_hasBones'], 0);
          }
@@ -1449,14 +1468,16 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..f35c4cabe680a66857764dddab126df1
              for (const index of this.objects) {
                  const batch = batches[index];
                  const geoset = batch.geoset;
-@@ -115,6 +215,14 @@ class BatchGroup {
+@@ -115,6 +234,16 @@ class BatchGroup {
              const uvAnims = instance.uvAnims;
              gl.uniform4fv(uniforms['u_vertexColor'], instance.vertexColor);
              gl.uniform1i(uniforms['u_texture'], 0);
 +            // OpenWar3: whole-instance transparency (issue #66). The alpha of the
 +            // instance tint is a fade over the entire model rather than a per-layer
 +            // one, so it rides its own uniform — see sd.frag/sd.vert.
-+            const instanceAlpha = instance.vertexColor[3];
++            // …times the occlusion fade (`ow3Fade`, modelinstance.js), which has its own writer.
++            const instanceAlpha = instance.vertexColor[3] * instance.ow3Fade;
++            const lodLevel = ow3LodLevel(instance, model);
 +            gl.uniform1f(uniforms['u_instanceAlpha'], instanceAlpha);
 +            if (instanceAlpha < 0.01) {
 +                return; // fully transparent — nothing to draw
@@ -1464,7 +1485,18 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..f35c4cabe680a66857764dddab126df1
              for (const object of this.objects) {
                  const batch = batches[object];
                  const geoset = batch.geoset;
-@@ -133,7 +241,7 @@ class BatchGroup {
+@@ -123,6 +252,10 @@ class BatchGroup {
+                 const layerIndex = layer.index;
+                 const geosetColor = geosetColors[geosetIndex];
+                 const layerAlpha = layerAlphas[layerIndex];
++                // A detail level the simplifier PRUNED to nothing costs no draw at all.
++                if (lodLevel && geoset.ow3Lods && geoset.ow3Lods[lodLevel - 1].count === 0) {
++                    continue;
++                }
+                 if (geosetColor[3] > 0.01 && layerAlpha > 0.01) {
+                     const textureIndex = layerTextures[layerIndex];
+                     const layerTexture = textures[textureIndex];
+@@ -133,7 +266,7 @@ class BatchGroup {
                      gl.uniform2f(uniforms['u_uvTrans'], uvAnim[0], uvAnim[1]);
                      gl.uniform2f(uniforms['u_uvRot'], uvAnim[2], uvAnim[3]);
                      gl.uniform1f(uniforms['u_uvScale'], uvAnim[4]);
@@ -1473,8 +1505,17 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..f35c4cabe680a66857764dddab126df1
                      let texture = textureOverrides.get(textureIndex);
                      if (!texture) {
                          const replaceable = layerTexture.replaceableId;
+@@ -158,7 +291,7 @@ class BatchGroup {
+                     else {
+                         geoset.bind(shader, layer.coordId);
+                     }
+-                    geoset.render();
++                    geoset.render(lodLevel);
+                 }
+             }
+         }
 diff --git a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
-index f99a7bfa398290e89ccd13ed7e1490808a1d3185..c9d778a902d32d77981b6a88c85d6538adc21205 100644
+index f99a7bfa398290e89ccd13ed7e1490808a1d3185..5ba4c21bbfdfe55761dc2b418896da4d3f94adab 100644
 --- a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 +++ b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 @@ -60,7 +60,11 @@ function bindParticleEmitter2Buffer(emitter, buffer) {
@@ -1518,6 +1559,40 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..c9d778a902d32d77981b6a88c85d6538
          const floatOffset = offset * exports.FLOATS_PER_OBJECT;
          const p0Offset = floatOffset + exports.FLOAT_OFFSET_P0;
          const vertices = object.vertices;
+diff --git a/dist/cjs/viewer/handlers/mdx/geoset.js b/dist/cjs/viewer/handlers/mdx/geoset.js
+index 7e435006eacb86635a981fd1805011dfe1517d69..3d34d5c2f5c56815d9fce2efbef14ce294fa3990 100644
+--- a/dist/cjs/viewer/handlers/mdx/geoset.js
++++ b/dist/cjs/viewer/handlers/mdx/geoset.js
+@@ -18,6 +18,9 @@ class Geoset {
+         this.vertices = vertices;
+         this.elements = elements;
+         this.faceType = faceType;
++        /** OpenWar3: the simplified detail levels, `{ offset, count }` into the model's element
++         *  buffer (setupgeosets.js), or null — see `render`. */
++        this.ow3Lods = null;
+         for (const geosetAnimation of model.geosetAnimations) {
+             if (geosetAnimation.geosetId === index) {
+                 this.geosetAnimation = geosetAnimation;
+@@ -75,8 +78,18 @@ class Geoset {
+             this.bindVertexGroups(gl, attribs);
+         }
+     }
+-    render() {
++    /**
++     * OpenWar3: `lod` 1/2 draws the simplified index list setupGeosets appended for this geoset
++     * (`ow3Lods`) — the same vertices, so the skinning, the UVs and the team colour are untouched;
++     * only which triangles are drawn changes. 0 (and a geoset with no levels) is the authored mesh.
++     */
++    render(lod = 0) {
+         const gl = this.model.viewer.gl;
++        const level = lod && this.ow3Lods ? this.ow3Lods[lod - 1] : null;
++        if (level) {
++            gl.drawElements(this.faceType, level.count, gl.UNSIGNED_SHORT, level.offset);
++            return;
++        }
+         gl.drawElements(this.faceType, this.elements, gl.UNSIGNED_SHORT, this.faceOffset);
+     }
+ }
 diff --git a/dist/cjs/viewer/handlers/mdx/handler.js b/dist/cjs/viewer/handlers/mdx/handler.js
 index 87e3bbdbf1377c888ac650cf23029492fc1a05f7..b92458b2d3645c0bcec2169797706a84d66ac9f1 100644
 --- a/dist/cjs/viewer/handlers/mdx/handler.js
@@ -1620,10 +1695,10 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..3101fe8514c3933b217efeeaa2f1397b
              solverParams.hd = true;
              // mdxHandler.loadEnv(viewer);
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9eb97f388 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..9f332fd9df8e9ea1bfb1ba38159eb5682e0e44b3 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-@@ -15,12 +15,655 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
+@@ -15,18 +15,669 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
  const eventobjectsndemitter_1 = require("./eventobjectsndemitter");
  const geometryemitterfuncs_1 = require("./geometryemitterfuncs");
  const visibilityHeap = new Float32Array(1);
@@ -2279,7 +2354,21 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
  /**
   * An MDX model instance.
   */
-@@ -48,12 +691,60 @@ class MdxModelInstance extends modelinstance_1.default {
+ class MdxModelInstance extends modelinstance_1.default {
+     constructor(model) {
+         super(model);
++        /**
++         * OpenWar3 (Options -> Video -> Occlusion): a second whole-instance transparency that
++         * MULTIPLIES the vertex-colour alpha, owned by one writer (src/render/occlusion.ts). A
++         * tree that hides a unit is faded to UI\MiscData.txt [Occlusion] OccluderColor's alpha.
++         * It cannot ride `vertexColor[3]`: the fog pass, the harvest blink and a spell's target
++         * tint all rewrite that colour, and each would put the tree back solid mid-fade.
++         */
++        this.ow3Fade = 1;
+         this.attachments = [];
+         this.particleEmitters = [];
+         this.particleEmitters2 = [];
+@@ -48,12 +699,60 @@ class MdxModelInstance extends modelinstance_1.default {
          // Any later non-forced update can then use variancy to skip updating things.
          // It is set to true every time the sequence is set with setSequence().
          this.forced = true;
@@ -2340,7 +2429,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -216,45 +907,222 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -216,45 +915,222 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -2576,7 +2665,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -262,13 +1130,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -262,13 +1138,60 @@ class MdxModelInstance extends modelinstance_1.default {
              }
              // Recalculate and update child nodes.
              // Note that this only affects normal nodes such as instances, and not skeletal nodes.
@@ -2638,7 +2727,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1277,192 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1285,192 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -2678,7 +2767,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
 +    // move to the translucent pass so they blend over a finished depth buffer instead
 +    // of over whatever the opaque pass happened to have drawn so far.
 +    isFaded() {
-+        return this.vertexColor[3] < 1;
++        return this.vertexColor[3] * this.ow3Fade < 1;
 +    }
      renderOpaque() {
          const model = this.model;
@@ -2833,7 +2922,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1488,20 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1496,20 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -2854,7 +2943,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1517,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1525,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -2867,7 +2956,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
          return this;
      }
      /**
-@@ -436,6 +1538,7 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1546,7 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -2875,7 +2964,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1548,86 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1556,86 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -2963,7 +3052,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..3b3a06411c781454295feebad99e1bb9
          const model = this.model;
          if (this.sequence === -1) {
 diff --git a/dist/cjs/viewer/handlers/mdx/particleemitter.js b/dist/cjs/viewer/handlers/mdx/particleemitter.js
-index 3b05056e736a5a3e1eb0c2b5c6a2eca8d9525609..ef0946443f98b123879d65ba02c7afd8f84570bd 100644
+index 3b05056e736a5a3e1eb0c2b5c6a2eca8d9525609..6cd2b5990eca69f9563a5733a06269b206c5c037 100644
 --- a/dist/cjs/viewer/handlers/mdx/particleemitter.js
 +++ b/dist/cjs/viewer/handlers/mdx/particleemitter.js
 @@ -8,6 +8,7 @@ const emissionRateHeap = new Float32Array(1);
@@ -2975,7 +3064,7 @@ index 3b05056e736a5a3e1eb0c2b5c6a2eca8d9525609..ef0946443f98b123879d65ba02c7afd8
          if (instance.allowParticleSpawn) {
              const emitterObject = this.emitterObject;
 diff --git a/dist/cjs/viewer/handlers/mdx/particleemitter2.js b/dist/cjs/viewer/handlers/mdx/particleemitter2.js
-index 34686902ea449513570fad17cecbb6938ad9547a..b0368ea048d35cd313cb948671f00387a06515db 100644
+index 34686902ea449513570fad17cecbb6938ad9547a..a0967504951877f9c728ed97e4fb4560046d51f0 100644
 --- a/dist/cjs/viewer/handlers/mdx/particleemitter2.js
 +++ b/dist/cjs/viewer/handlers/mdx/particleemitter2.js
 @@ -3,6 +3,19 @@ Object.defineProperty(exports, "__esModule", { value: true });
@@ -3038,7 +3127,7 @@ index 86f9b942bde23d1f97252ef5b457b65aa6e1cbcf..41c7789da6b9e4fd661999ec627e9a7c
              model.viewer.load(`ReplaceableTextures\\${replaceableids_1.default[replaceableId]}${texturesExt}`, model.pathSolver, model.solverParams)
                  .then((texture) => {
 diff --git a/dist/cjs/viewer/handlers/mdx/ribbonemitter.js b/dist/cjs/viewer/handlers/mdx/ribbonemitter.js
-index e4ddfd497245cdbeeb2b6261bbeeb8b78441dfd0..bdf2f633ca5bde3dac4db646ce4134dbe119a7bb 100644
+index e4ddfd497245cdbeeb2b6261bbeeb8b78441dfd0..3da51f6302c056a1d17739c4cf85ce27dd6dd658 100644
 --- a/dist/cjs/viewer/handlers/mdx/ribbonemitter.js
 +++ b/dist/cjs/viewer/handlers/mdx/ribbonemitter.js
 @@ -12,6 +12,7 @@ class RibbonEmitter extends emitter_1.default {
@@ -3049,6 +3138,88 @@ index e4ddfd497245cdbeeb2b6261bbeeb8b78441dfd0..bdf2f633ca5bde3dac4db646ce4134db
          const instance = this.instance;
          if (instance.allowParticleSpawn) {
              const emitterObject = this.emitterObject;
+diff --git a/dist/cjs/viewer/handlers/mdx/setupgeosets.js b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
+index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..91db147597472752652105f73dd0bceb0b7b71b6 100644
+--- a/dist/cjs/viewer/handlers/mdx/setupgeosets.js
++++ b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
+@@ -12,6 +12,57 @@ function setupGeosets(model, geosets) {
+         let skinBytes = 0;
+         let faceBytes = 0;
+         const skinTypes = [];
++        // OpenWar3: the bind-pose box of everything the model draws, as [minX, minY, minZ,
++        // maxX, maxY, maxZ] (`model.ow3Aabb`). The MODL extent is reduced to a centre and the
++        // LARGEST half-size by Bounds, and both of the readers want the three axes apart: the
++        // detail levels measure their error against the model's size, and the occlusion test
++        // (src/render/occlusion.ts) treats a tree or a doodad as this box, turned and scaled.
++        const aabb = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
++        for (let i = 0, l = geosets.length; i < l; i++) {
++            const geoset = geosets[i];
++            if (geoset.lod === 0 || geoset.lod === -1) {
++                const v = geoset.vertices;
++                for (let j = 0, n = v.length; j < n; j += 3) {
++                    for (let k = 0; k < 3; k++) {
++                        const c = v[j + k];
++                        if (c < aabb[k]) {
++                            aabb[k] = c;
++                        }
++                        if (c > aabb[k + 3]) {
++                            aabb[k + 3] = c;
++                        }
++                    }
++                }
++            }
++        }
++        if (aabb[0] <= aabb[3]) {
++            model.ow3Aabb = aabb;
++        }
++        // OpenWar3 (Options -> Video -> Model Detail): an MDX carries ONE mesh and nothing in
++        // the install ships a low-detail twin, so the detail levels are made here, out of the
++        // mesh itself, by src/render/modelLod.ts (`__OW3_VIDEO__.lodBuild`: meshoptimizer's
++        // simplifier over the geoset's own vertices). Each level is just another INDEX list
++        // into the same vertex data — appended to the element buffer below — so skinning, UVs
++        // and team colour are the authored ones at every level. Only the match's world viewer
++        // asks (`viewer.ow3Lod`); a portrait or a menu backdrop is always drawn as authored.
++        const video = globalThis.__OW3_VIDEO__;
++        const lodBuild = model.viewer.ow3Lod && video && video.lodBuild && model.ow3Aabb ? video.lodBuild : null;
++        const lodLevels = [];
++        if (lodBuild) {
++            const size = Math.hypot(aabb[3] - aabb[0], aabb[4] - aabb[1], aabb[5] - aabb[2]);
++            for (let i = 0, l = geosets.length; i < l; i++) {
++                const geoset = geosets[i];
++                if ((geoset.lod === 0 || geoset.lod === -1) && geoset.faceTypeGroups[0] === 4) {
++                    const levels = lodBuild(geoset.faces, geoset.vertices, size);
++                    if (levels) {
++                        lodLevels[i] = levels;
++                        for (const level of levels) {
++                            faceBytes += level.byteLength;
++                        }
++                    }
++                }
++            }
++        }
+         for (let i = 0, l = geosets.length; i < l; i++) {
+             const geoset = geosets[i];
+             if (geoset.lod === 0 || geoset.lod === -1) {
+@@ -148,6 +199,19 @@ function setupGeosets(model, geosets) {
+                 // Faces.
+                 gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, faceOffset, faces);
+                 faceOffset += faces.byteLength;
++                // OpenWar3: this geoset's detail levels, right behind its own faces.
++                const levels = lodLevels[i];
++                if (levels) {
++                    vGeoset.ow3Lods = levels.map((level) => {
++                        const at = { offset: faceOffset, count: level.length };
++                        if (level.length) {
++                            gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, faceOffset, level);
++                        }
++                        faceOffset += level.byteLength;
++                        return at;
++                    });
++                    model.ow3HasLod = true;
++                }
+             }
+         }
+     }
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/hd.vert.js b/dist/cjs/viewer/handlers/mdx/shaders/hd.vert.js
 index 3e7460e457fec7d247ebcb2b8641ffb028f47736..6bca9cb85b2e627bb4b110d8f4cc065503f3561b 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/hd.vert.js
@@ -3402,7 +3573,7 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a775564649537a6fcf399023cf671c18
    gl_Position = u_VP * vec4(position, 1.0);
  }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..94a8e474c893e10a837832ffde05fe787cc18756 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa269d4dc68 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");

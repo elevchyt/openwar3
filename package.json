@@ -72,6 +72,7 @@
     "husky": "^9.1.7",
     "lucide": "^1.75.0",
     "mdx-m3-viewer": "^5.12.0",
+    "meshoptimizer": "^1.3.0",
     "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
     "pako": "^3.0.1",
     "railway": "3.11.0",

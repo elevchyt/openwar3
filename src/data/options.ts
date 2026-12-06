@@ -11,8 +11,7 @@ import { ZOOM_MAX_DEFAULT } from "../render/zoomRange";
 // every widget generically instead of naming each one twice. Defaults match Warcraft III's.
 //
 // Not every option the FDF carries maps to something this engine does — the resolution list is
-// meaningless to a client that renders into a buffer of the window's aspect (ui/stage.ts), and two of the
-// video rows describe features we do not have. Those are kept as remembered UI state rather than
+// meaningless to a client that renders into a buffer of the window's aspect (ui/stage.ts). Those are kept as remembered UI state rather than
 // faked behaviour, and are marked `applied:false` with the reason next to them. The rest have a
 // live backend: the Sound panel through `applyAudioOptions` here, the Video panel through
 // `applyVideoOptions` in render/videoQuality.ts, which is also where each video setting's
@@ -266,20 +265,19 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // The buffer the world is drawn into (see RESOLUTIONS). 1920x1080 is the default and is what
   // OpenWar3 has always rendered at, so a player who never opens this screen sees no change.
   { key: "resolution", frame: "ResolutionMenu", kind: "choice", panel: "video", def: "1920x1080", choices: RESOLUTIONS },
-  // No LOD models to swap to: an MDX carries one mesh, and WC3's lower rungs picked a simpler
-  // one. Faking it by thinning the map's doodads would change what the map LOOKS like rather
-  // than how much it costs to draw, which is not what the row says.
-  { key: "modelDetail", frame: "ModelDetailMenu", kind: "choice", panel: "video", def: "high", choices: quality("MODELS"), applied: false },
+  // An MDX carries one mesh, so the lower rungs draw detail levels OF OUR OWN, simplified out of
+  // that mesh as it loads (render/modelLod.ts) and picked by distance (videoQuality MODEL_LOD).
+  { key: "modelDetail", frame: "ModelDetailMenu", kind: "choice", panel: "video", def: "high", choices: quality("MODELS") },
   { key: "animQuality", frame: "AnimQualityMenu", kind: "choice", panel: "video", def: "high", choices: quality("ANIM") },
   { key: "textureQuality", frame: "TextureQualityMenu", kind: "choice", panel: "video", def: "high", choices: quality("TEXTURES") },
   { key: "particles", frame: "ParticlesMenu", escFrame: "EscOptionsParticlesMenu", kind: "choice", panel: "video", def: "high", choices: quality("PARTICLES") },
   { key: "lights", frame: "LightsMenu", escFrame: "EscOptionsLightsMenu", kind: "choice", panel: "video", def: "high", choices: quality("LIGHTS") },
   // "Unit Shadows:" (COLON_SHADOWS) — the model shadow decals, not the baked terrain layer.
   { key: "shadows", frame: "ShadowsMenu", escFrame: "EscOptionsShadowsMenu", kind: "choice", panel: "video", def: "on", choices: ON_OFF },
-  // Occlusion is the x-ray silhouette a unit shows through a cliff or a tree — the thing
-  // `EnableOcclusion` turns off for a cinematic (jass/natives/cinematic.ts). We don't draw it,
-  // so there is nothing here to switch.
-  { key: "occlusion", frame: "OcclusionMenu", escFrame: "EscOptionsOcclusionMenu", kind: "choice", panel: "video", def: "on", choices: ON_OFF, applied: false },
+  // Occlusion fades the trees and props that stand between the camera and a unit, to
+  // UI\MiscData.txt [Occlusion]'s half alpha (render/occlusion.ts) — the same thing
+  // `EnableOcclusion` turns off for a cinematic (jass/natives/cinematic.ts).
+  { key: "occlusion", frame: "OcclusionMenu", escFrame: "EscOptionsOcclusionMenu", kind: "choice", panel: "video", def: "on", choices: ON_OFF },
   // …and no Spell Detail row: the shipped 1.30.4 OptionsMenu.fdf has the whole `SpellFilterMenu`
   // block commented out, so the panel it is bound to has never had one.
   // "Vertical Sync" — not a WC3 row (1.30.4's panel has no frame-rate or vsync control), so it is
@@ -383,6 +381,13 @@ export function loadOptions(): Options {
     // arrived with, written by `saveOptions`) has its gamma dropped once, so the new default
     // stands; from then on the slider is the player's again.
     if (saved.gamma46 === undefined) delete saved.gamma;
+    // Occlusion is the same story a third time, and the developer asked for it to be FORCED on as
+    // well: the row had no backend until it began fading the trees (render/occlusion.ts), so a
+    // stored "off" was written by OK, by the weak-GPU prompt or by the old Low Performance Mode
+    // (all of which listed it while it cost nothing) — never by a player who could see what it
+    // did. A store without `occlusionOn` (the marker written by `saveOptions` since) has it
+    // dropped once, so the default "on" stands; from then on the row is the player's again.
+    if (saved.occlusionOn === undefined) delete saved.occlusion;
     for (const d of OPTION_DEFS) {
       const v = saved[d.key];
       // Only accept a stored value of the shape this option expects — a hand-edited or
@@ -410,10 +415,12 @@ export function loadOptions(): Options {
  * all write. Not a mode: these are ordinary values in the store, each row shows its own and
  * each can be raised again one at a time.
  *
- * Three rows are deliberately NOT here. **Resolution** is the one rung that changes how many
+ * Four rows are deliberately NOT here. **Resolution** is the one rung that changes how many
  * pixels are drawn, so it is lowered separately and only where the caller says so
  * (`withLowestVideo`); **Gamma** is the brightness of the picture, not a cheaper drawing of it;
- * and **Vertical Sync** / **4:3 Menus** cost nothing worth trading.
+ * and **Vertical Sync**, **4:3 Menus** and **Occlusion** cost nothing worth trading (the occluder
+ * test measured ~0.04 ms at 20 Hz with 30 units on screen — and the developer wants it ON for
+ * everyone).
  */
 export const LOWEST_VIDEO: Readonly<Options> = {
   modelDetail: "low",
@@ -422,7 +429,6 @@ export const LOWEST_VIDEO: Readonly<Options> = {
   particles: "low",
   lights: "low",
   shadows: "off",
-  occlusion: "off",
   antialias: false,
 };
 
@@ -467,8 +473,9 @@ export function saveOptions(opts: Options): void {
   if (!ls) return;
   try {
     // `computerPlusOn` marks a store written since Computer+ became the default, `gamma46` one
-    // written since Gamma's did — see `loadOptions`.
-    ls.setItem(STORAGE_KEY, JSON.stringify({ ...opts, computerPlusOn: true, gamma46: true }));
+    // written since Gamma's did, `occlusionOn` one written since Occlusion got a backend — see
+    // `loadOptions`.
+    ls.setItem(STORAGE_KEY, JSON.stringify({ ...opts, computerPlusOn: true, gamma46: true, occlusionOn: true }));
   } catch {
     /* quota exceeded / storage disabled — settings are best-effort */
   }

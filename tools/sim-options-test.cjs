@@ -81,6 +81,19 @@ console.log("\na stored value of the wrong shape is ignored (defaults stand)");
   check("unknown key dropped", back.bogus, undefined);
 }
 
+console.log("\nOcclusion is on by default, and a store from before its backend is moved onto it");
+{
+  store.clear();
+  check("the default is on", loadOptions().occlusion, "on");
+  // What the OK button, the weak-GPU prompt and Low Performance Mode wrote while the row did nothing.
+  store.set("openwar3.options", JSON.stringify({ occlusion: "off", musicVolume: 20 }));
+  check("an old store's off is dropped once", loadOptions().occlusion, "on");
+  check("…and the rest of the store is kept", loadOptions().musicVolume, 20);
+  saveOptions({ ...loadOptions(), occlusion: "off" });
+  check("a store written since then keeps a deliberate off", loadOptions().occlusion, "off");
+  store.clear();
+}
+
 console.log("\na store from before issue #141 does not turn the health bars off");
 {
   store.clear();
@@ -314,7 +327,7 @@ console.log("\nthe lowest-settings preset: the weak-GPU prompt, ?lowperf, and an
   const v = videoSettings();
   check("every quality rung is low", [v.modelDetail, v.animQuality, v.textureQuality, v.particles, v.lights],
     ["low", "low", "low", "low", "low"]);
-  check("unit shadows and occlusion off", [v.unitShadows, v.occlusion], [false, false]);
+  check("unit shadows off, occlusion left on", [v.unitShadows, v.occlusion], [false, true]);
   check("antialiasing off", antialiasing(), false);
   check("the viewer sees the low rungs", [bridge().particleScale, bridge().textureMipDrop, bridge().sharedPoses], [0.25, 2, true]);
   check("…and so do the two ladders", [animStride(), maxOmniLights()], [4, 0]);

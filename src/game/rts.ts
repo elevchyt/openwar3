@@ -7007,6 +7007,16 @@ export class RtsController {
     return this.byId.get(simId)?.hidden ?? true;
   }
 
+  /** The drawn instances a tree may fade over (Options → Video → Occlusion, render/occlusion.ts):
+   *  every unit shown on THIS machine — so nothing in the fog, in a mine or in a hold — and no
+   *  building (`UI\MiscData.txt` [Occlusion] is about units; a base behind a forest is not lost). */
+  *occludees(): Generator<MapUnit["instance"]> {
+    for (const e of this.entries) {
+      if (e.hidden || e.footHalfW > 0) continue;
+      yield e.unit.instance;
+    }
+  }
+
   /**
    * The Acolyte's SUMMONING gesture: its one work pose, played once over the structure it has
    * just laid down, and then done with.

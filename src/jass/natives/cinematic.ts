@@ -66,10 +66,10 @@ export function registerCinematicNatives(rt: Runtime): void {
   // and every Quit Mission runs, quietly dropped the whole campaign to Easy.
   def(rt, "GetDefaultDifficulty", (c) => c.rt.enumHandle("GameDifficulty", c.rt.hooks?.getDefaultDifficulty?.() ?? 1));
   def(rt, "SetRandomSeed", (c, a) => (c.rt.setRandomSeed(asInt(a[0])), JNULL));
-  // EnableOcclusion draws the "unit behind a cliff" x-ray silhouettes — something we don't
-  // render at all. An explicit no-op: the behaviour is identical to an unimplemented native,
-  // but it says so out loud and keeps the cinematic path free of "not implemented" noise.
-  def(rt, "EnableOcclusion", () => JNULL);
+  // EnableOcclusion is the occluder fade (`UI\MiscData.txt` [Occlusion]): a tree or a prop
+  // standing between the camera and a unit goes half transparent. A cinematic drops it so a
+  // framed shot keeps its scenery solid (render/occlusion.ts).
+  def(rt, "EnableOcclusion", (c, a) => (c.rt.hooks?.enableOcclusion?.(truthy(a[0])), JNULL));
   // EnableWorldFogBoundary is the black wall at the map edge (issue #117) — real, and the
   // reason a cinematic may fly out over the unplayable area and still see ground.
   def(rt, "EnableWorldFogBoundary", (c, a) => (c.rt.hooks?.enableWorldFogBoundary?.(truthy(a[0])), JNULL));

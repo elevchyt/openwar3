@@ -84,12 +84,24 @@ export interface VideoBridge {
    * `ow3LodSkip` in the viewer patch.
    */
   poseLod: { x: number; y: number; r: number; ms: number } | null;
+  /**
+   * Model Detail: the instance DEPTH (distance in front of the camera) past which a model is drawn
+   * at its first and its second simplified level (`MODEL_LOD`), or null on High — read by
+   * `ow3LodLevel` in the viewer patch's batchgroup.js. `aimModelLod` rescales both every frame.
+   */
+  modelLod: { near: number; far: number } | null;
+  /** Makes a geoset's detail levels as the world viewer loads it (render/modelLod.ts), or absent
+   *  until the simplifier is ready. Read by setupgeosets.js in the viewer patch. */
+  lodBuild?: (faces: Uint16Array, positions: Float32Array, size: number) => Uint16Array[] | null;
 }
 
 const bridge = (): VideoBridge => {
   const g = globalThis as { __OW3_VIDEO__?: VideoBridge };
-  return (g.__OW3_VIDEO__ ??= { particleScale: 1, textureMipDrop: 0, sharedPoses: true, poseBucket: POSE_BUCKET_MS.high, poseLod: null });
+  return (g.__OW3_VIDEO__ ??= { particleScale: 1, textureMipDrop: 0, sharedPoses: true, poseBucket: POSE_BUCKET_MS.high, poseLod: null, modelLod: null });
 };
+
+/** The bridge, for the modules that hang a hook on it (render/modelLod.ts). */
+export const videoBridge = bridge;
 
 /**
  * The shared pose bucket per rung, in ms of animation time — how often a clip is SAMPLED. OURS.
@@ -135,6 +147,23 @@ const POSE_LOD_MS: Record<Quality, number> = { high: 0, medium: 0, low: 1000 / 1
  * the screen's width at the focus.
  */
 const POSE_LOD_RADIUS = 0.35;
+
+/**
+ * Model Detail: where each rung starts drawing a model at its simplified levels
+ * (render/modelLod.ts), in CAMERA DISTANCES of instance depth — so a zoom keeps the same part of
+ * the SCREEN at each level, as `POSE_LOD_RADIUS` does for animation. Null = always as authored.
+ * OURS. At the default camera the focus is ~1 distance deep and the near edge of the screen ~0.75:
+ *
+ *   High   — the authored mesh everywhere (the default, and the game's look).
+ *   Medium — level 1 past the focus: the top half of the screen, where its 0.75 % error bound is
+ *            under a pixel.
+ *   Low    — level 1 everywhere, level 2 past the focus.
+ */
+const MODEL_LOD: Record<Quality, { near: number; far: number } | null> = {
+  high: null,
+  medium: { near: 1, far: Infinity },
+  low: { near: 0, far: 1 },
+};
 
 /** What OpenWar3 has always rendered at, and what `ui/stage.ts` calls the game frame. */
 const DEFAULT_WIDTH = 1920;
@@ -341,6 +370,18 @@ export function aimPoseLod(x: number, y: number, cameraDistance: number): void {
   lod.r = cameraDistance * POSE_LOD_RADIUS;
 }
 
+/**
+ * Rescale Model Detail's two distances to the camera — called by the match every frame beside
+ * `aimPoseLod`. A no-op on High.
+ */
+export function aimModelLod(cameraDistance: number): void {
+  const lod = bridge().modelLod;
+  const rung = MODEL_LOD[current.modelDetail];
+  if (!lod || !rung) return;
+  lod.near = rung.near * cameraDistance;
+  lod.far = rung.far * cameraDistance;
+}
+
 export function applyVideoOptions(options: Options): void {
   const [renderWidth, renderHeight] = resolution(options.resolution);
   current = {
@@ -365,6 +406,9 @@ export function applyVideoOptions(options: Options): void {
   b.poseBucket = POSE_BUCKET_MS[current.animQuality];
   const lodMs = POSE_LOD_MS[current.animQuality];
   b.poseLod = lodMs > 0 ? { x: 0, y: 0, r: Infinity, ms: lodMs } : null;
+  // Model Detail picks which simplified level a model is drawn at (MODEL_LOD). Live: the levels
+  // are made as every model loads whatever the rung, so a change is the next frame's.
+  b.modelLod = MODEL_LOD[current.modelDetail] ? { near: Infinity, far: Infinity } : null;
   applyGamma(current.gamma);
   // "4:3 Menus" is a layout switch rather than a renderer one, but it is a Video row and so it
   // arrives here, live, with the rest (ui/widescreen.ts). Not in `LOWEST_VIDEO` (data/options.ts):

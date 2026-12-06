@@ -883,6 +883,27 @@ export const FOG_OF_WAR = {
   ShadowImageColor: [170, 0, 0, 0],
 } as const;
 
+/**
+ * `UI\MiscData.txt` [Occlusion] — Options → Video → Occlusion (src/render/occlusion.ts).
+ *
+ * What the row turns on is the game fading the scenery that stands between the camera and a
+ * unit, and this section is how it does it: a fade to `OccluderColor` — ARGB like [FogOfWar], so
+ * WHITE at alpha 128, half transparent with its own colours untouched — over `OccluderFadeTime`
+ * milliseconds. What occludes is DestructableData.slk's `occH` ("Occlusion Height", 400 on the
+ * gates, 230 on the tree walls, 0 on barrels and stumps) and, for a unit, unitUI `occH`, which is
+ * 200 on exactly the 88 neutral BUILDINGS (city buildings, tents, dragon roosts) and nothing else —
+ * which `BuildingsOcclude = 0` switches off. `MarkImage`/`MarkColor` is a marker for the unit
+ * behind, which this engine does not draw.
+ */
+export const OCCLUSION = {
+  MarkColor: [255, 255, 0, 255],
+  /** The faded occluder's tint, ARGB: alpha 128 of 255. */
+  OccluderColor: [128, 255, 255, 255],
+  /** Time to fade to OccluderColor, in milliseconds (the file's own comment). */
+  OccluderFadeTime: 300,
+  BuildingsOcclude: 0,
+} as const;
+
 /** `UI\MiscData.txt` — the glue (menu) screens' own constants. Not gameplay: this is the
  *  file the MENU reads, which is why the keys live under their real section names.
  *

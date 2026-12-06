@@ -40,13 +40,13 @@ that row.
 | **Gamma** | An SVG `feComponentTransfer type="gamma"` over the whole page (`html`). Installed only off the middle; the DEFAULT is 46. |
 | **Renderer** | Ours. Which Chromium launch switches the desktop app starts with — see "Renderer" below. |
 | **Resolution** | The size of the buffer the world is drawn into. |
-| **Model Detail** | *Nothing* — see below. |
+| **Model Detail** | Our own levels of detail, simplified out of each model as it loads: High draws the authored mesh, Medium level 1 past the camera's focus, Low level 1 everywhere and level 2 past the focus — see below. |
 | **Animation Quality** | Samples the shared poses at 240 / 60 / 30 Hz (every rung takes the shared pose path — see below), and strides the map's widget stand-scan (1 / 2 / 4 frames). **Low** also refreshes units away from the camera's focus at 15 Hz (the distance LOD, below). |
 | **Texture Quality** | Drops 0 / 1 / 2 mip levels off the top of every BLP as it uploads. |
 | **Particles** | Scales emission ×1 / ×0.5 / ×0.25 on top of the viewer's `SETTING_PARTICLES_HIGH`. |
 | **Lights** | Caps the glue scene's uploaded omni lights at 8 / 4 / 0. |
 | **Unit Shadows** | Skips the unit and building shadow passes (and the batch rebuild that feeds them). |
-| **Occlusion** | *Nothing* — see below. |
+| **Occlusion** | Fades a tree or prop that stands between the camera and a visible unit to `UI\MiscData.txt` [Occlusion]'s half alpha over 300 ms — see below. On by default. |
 | **Vertical Sync** | Ours. A Chromium launch switch in the desktop app — see the last section. |
 | **Antialiasing** | Ours. Multisampling on the match's world context, on by default — see below. |
 
@@ -407,17 +407,16 @@ is a hunk somebody has to reason about later.
 
 | Row | Set to |
 |---|---|
-| Model Detail | Low *(no backend — see below)* |
+| Model Detail | Low (level 1 everywhere, level 2 past the focus) |
 | Animation Quality | Low (widget scan strided 4, poses sampled at 30 Hz, and the distance LOD) |
 | Texture Quality | Low (2 mips dropped; reaches the NEXT map) |
 | Particles | Low (×0.25) |
 | Lights | Low (no omni lights) |
 | Unit Shadows | Off |
-| Occlusion | Off *(no backend)* |
 | Antialiasing | Off (from the next match) |
 | Resolution | LOWERED to 1280 × 720 by `withLowestVideo` — the prompt and the flag; never raised |
 
-**Gamma, Vertical Sync and 4:3 Menus are not in it.** Gamma is the brightness of the picture
+**Gamma, Vertical Sync, 4:3 Menus and Occlusion are not in it.** Gamma is the brightness of the picture
 rather than a cheaper drawing of the same one, and a player on a dim panel needs it wherever they
 set it; the other two cost nothing worth trading.
 
@@ -450,16 +449,77 @@ terrain, batching by texture — each of which the issue gates on its own Step 0
 should land as a rung of the row it belongs to (a cheaper Particles: Low, say), not as a
 switch over the panel.
 
-## The two rows with no backend, and why they stay that way
+## Occlusion — the game's, out of `UI\MiscData.txt`
 
-**Model Detail.** WC3's rungs chose between models of different complexity. An MDX carries one
-mesh; there is no LOD to fall back to and nothing in the install ships a low-detail twin. The
-tempting substitute — thinning the map's doodads — changes what a map *looks like* rather than
-what it costs to draw, which is not what the row says, so it is left unapplied.
+[`src/render/occlusion.ts`](../src/render/occlusion.ts). This row used to be documented here as
+"the x-ray silhouette a unit shows through a cliff", with no backend. That was wrong. The install
+says what it is in its own [Occlusion] section (`OCCLUSION` in `gameplayConstants.ts`, checked by
+`pnpm data:verify`): an occluder fades to `OccluderColor` = 128,255,255,255 (ARGB, so white at
+half alpha) over `OccluderFadeTime` = 300 ms. What occludes is a per-type HEIGHT:
+DestructableData `occH` (230 on every tree wall, 400 on the gates, 0 on barrels and stumps), and
+unitUI `occH` on the 88 neutral buildings, which `BuildingsOcclude = 0` switches off.
+`EnableOcclusion` is now real: Blizzard.j's CinematicModeExBJ turns it off for a cinematic and
+back on afterwards.
 
-**Occlusion.** This is the x-ray silhouette a unit shows through a cliff or a tree — the exact
-thing `EnableOcclusion` switches off for a cinematic (`src/jass/natives/cinematic.ts`, where the
-native is a no-op for the same reason). We do not draw it, so there is nothing to switch.
+What is OURS, each choice flagged in the file:
+
+- **Plain doodads occlude too** (the developer's call). Doodads.slk has no `occH`, so a doodad's
+  height is its model's bind-pose box.
+- **The test is one ray per unit.** It runs from the middle of the unit's own box to the camera
+  and is checked against the prop's box, turned and scaled with the prop and narrowed to 0.7 on X
+  and Y (a canopy is round). A prop the line only grazes stays solid, which is what "discreetly"
+  asked for.
+- **Units only, and only ones this machine can SEE.** Buildings don't count, nor does anything in
+  the fog, in a mine or in a hold: a tree fading over an enemy in the fog would be a scout.
+- **A WALKABLE prop never occludes.** A bridge deck is under the unit standing on it.
+
+The fade does not ride the vertex colour. The fog pass, the harvest blink and a spell's target tint
+all rewrite that colour, and each would put a tree back solid mid-fade. So the viewer patch keeps a
+second per-instance multiplier, `ow3Fade` (modelinstance.js), which `isFaded()` and the SD batch's
+`u_instanceAlpha` both include. A faded prop therefore takes the existing ghosted-unit path:
+blended, with no depth write. The test runs at 20 Hz on a grid of the props' footprints, and
+measured 0.04–0.07 ms per run with 30 units on Echo Isles' 2,278 occluders. It is on by default.
+A store written before it had a backend has its `occlusion` dropped once (the `occlusionOn` marker
+in `saveOptions`), because the OK button, the weak-GPU prompt and Low Performance Mode all wrote
+"off" while the row did nothing.
+
+## Model Detail — our own levels of detail
+
+[`src/render/modelLod.ts`](../src/render/modelLod.ts). WC3's rungs chose between authored models
+of different complexity. An SD MDX carries one mesh (a geoset's `lod` field is a Reforged
+addition), and nothing in the install ships a low-detail twin. So the levels are MADE, once per
+model as the match's world viewer loads it, by meshoptimizer's simplifier (MIT). It collapses
+edges under a hard error bound, measured against the whole model's bind-pose diagonal, and returns
+a shorter INDEX list into the same vertices. The viewer patch appends those lists to the model's
+element buffer (setupgeosets.js), and a geoset draws one when asked (geoset.js). The SD batch picks
+the level from the instance's DEPTH, the distance the scene already computed to sort by
+(batchgroup.js `ow3LodLevel`). Because the vertex buffer is untouched, skinning, UVs, team colour
+and the shared-skeleton path are the authored ones at every level. Each level is simplified from
+the one before it, so a farther model never keeps more of its shape than a nearer one.
+
+| Level | Aim | Error bound | Where |
+|---|---|---|---|
+| 1 | 50 % of the indices | 0.75 % of the model's diagonal | Medium: past the focus. Low: everywhere |
+| 2 | 25 % | 2 %, with `Prune` | Low: past the focus |
+
+The distances are in camera distances, rescaled every frame (`aimModelLod`), so a zoom keeps the
+same part of the screen at each level. A portrait and a menu backdrop never use levels (`viewer.ow3Lod`
+is set on the world viewer only).
+
+**What it is worth, measured, is modest.** Warcraft III's models are already low-poly: a Footman
+is 372 triangles, a summer tree 53, and a Town Hall 3,220 over 36 geosets. An error bound that
+does not visibly move a silhouette therefore takes 10–40 % of the triangles and almost never a
+whole geoset. On Echo Isles with a crowd at the hall (77 models on screen, 24,418 triangles),
+Medium draws 96 % of the triangles and Low 80 %. This saves vertex work on the GPU and no draw
+calls. The CPU's share of drawing is per draw call, and the big CPU items are the node walk and the
+fog, so this is a rung for a weak GPU's vertex stage. Do not quote it as a frame-time win without
+measuring one.
+
+**A trap that cost three models.** The hook runs inside the viewer's model load, so a throw there
+means the model does not load at all. `Prune` can take level 1 below level 2's target, and the
+simplifier ASSERTS when a target is longer than its input. The Workshop, the Lumber Mill and the
+Gryphon Aviary failed to load until the target was clamped. The hook also catches, so any later
+failure leaves a model drawn as authored rather than missing.
 
 ## Two traps
 
@@ -488,10 +548,14 @@ Texture Quality and Particles are both read from inside mdx-m3-viewer, which is 
 not own and cannot import our modules into. They travel on one global, `__OW3_VIDEO__`, whose
 shape is `VideoBridge` in `videoQuality.ts`; the two hunks that read it live in
 `patches/mdx-m3-viewer@5.12.0.patch` (`viewer/handlers/blp/texture.js` and
-`viewer/handlers/mdx/particleemitter2.js`) and name it. After editing that patch, restart the dev
+`viewer/handlers/mdx/particleemitter2.js`) and name it. Model Detail rides it too: `modelLod`
+(the two depths, read by `batchgroup.js`) and `lodBuild` (the simplifier hook `setupgeosets.js`
+calls). Occlusion does not, because its fade is per INSTANCE (`ow3Fade`). After editing that patch, restart the dev
 server and delete `node_modules/.vite`, or Vite serves the pre-patch bundle (AGENTS.md).
 
-**When each takes effect.** Particles, Unit Shadows, Lights, Animation Quality and Gamma are live
+**When each takes effect.** Particles, Unit Shadows, Lights, Animation Quality, Model Detail,
+Occlusion and Gamma are live (the levels are built for every model whatever the rung, so Model
+Detail only chooses among them)
 — the Options screen applies the working copy on every change, so the scene behind the panel
 follows the dropdown. **Texture Quality is read as a texture uploads**, so it reaches the next
 map rather than the one on screen.

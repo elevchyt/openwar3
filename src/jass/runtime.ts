@@ -1433,6 +1433,10 @@ export interface EngineHooks {
    *  switch — Blizzard.j's CinematicModeExBJ drops it alongside the two above so a flythrough
    *  may leave the playable area, and restores it on the way out. */
   enableWorldFogBoundary?(flag: boolean): void;
+  /** EnableOcclusion(flag) — the occluder fade, `UI\MiscData.txt` [Occlusion]: the trees and props
+   *  standing between the camera and a unit go half transparent. A render switch CinematicModeExBJ
+   *  drops for a cinematic and restores on the way out. */
+  enableOcclusion?(flag: boolean): void;
   // --- the atmospheric distance haze — a DIFFERENT system from the fog above (7.22) ---
   /** SetTerrainFogEx(style, zstart, zend, density, r, g, b) — the map's environment fog
    *  (what the w3i's own fog fields configure), rgb in 0–1. Nothing to do with the fog of

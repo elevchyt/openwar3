@@ -252,8 +252,13 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   Shadows"** and so leaves the baked `war3map.shd` layer alone, and the shipped FDF has the Spell
   Detail row commented out. Exactly ONE number in the file is the game's — the viewer's own
   `SETTING_PARTICLES_HIGH = 2` makes the rate an MDX author wrote the game's *Medium* — and every
-  other rung is OURS and says so. Two rows have no backend on purpose (Model Detail: an MDX has no
-  LOD twin; Occlusion: we draw no x-ray silhouettes). Two traps: a terrain tileset is an ATLAS, so
+  other rung is OURS and says so. **Model Detail** is OUR OWN levels of detail: an MDX has no LOD
+  twin, so `render/modelLod.ts` simplifies each model as it loads (meshoptimizer, extra INDEX lists
+  into the same vertices) and the patch picks one by instance depth. It is worth 4–20 % of triangles,
+  not draw calls. **Occlusion** is the GAME's, `UI\MiscData.txt` [Occlusion]: a prop between the
+  camera and a visible unit fades to half alpha over 300 ms (`render/occlusion.ts`, the patch's
+  `ow3Fade`, never the vertex colour that the fog pass rewrites). It is ON by default and forced on
+  once for old stores (`occlusionOn`). Two traps: a terrain tileset is an ATLAS, so
   dropping its mips bleeds across the cells and draws a seam around every tile; and Animation
   Quality must not stride the SKELETONS, because the sim moves a unit by writing onto its instance
   and a skipped instance stops moving. **RESOLUTION is the one rung that changes how many PIXELS

@@ -170,7 +170,9 @@ import { perfLog } from "../dev/perfLog";
 declare const __OW3_VERSION__: string;
 declare const __OW3_COMMIT__: string;
 declare const __OW3_SIM_FINGERPRINT__: string;
-import { aimPoseLod, animStride, antialiasing, renderSize, videoSettings } from "./videoQuality";
+import { aimModelLod, aimPoseLod, animStride, antialiasing, renderSize, videoSettings } from "./videoQuality";
+import { installModelLod } from "./modelLod";
+import { Occlusion, type OccluderWidget } from "./occlusion";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
@@ -2206,6 +2208,8 @@ export class MapViewerScene {
   private bloodMageSpheresLoading = new Set<number>();
   private mq = new Float32Array(4);
   private loc3 = new Float32Array(3);
+  /** Options → Video → Occlusion's fade (render/occlusion.ts). The picture's alone: never saved. */
+  private readonly occlusion = new Occlusion();
   private consoleSkinCache: boolean | undefined;
   /** UI\war3skins.txt, parsed once — see skinPath(). */
   private skins: Map<string, Map<string, string>> | undefined;
@@ -2280,6 +2284,9 @@ export class MapViewerScene {
   /** Construct the viewer and wait for its base SLK tables (required before loadMap). */
   static async create(canvas: HTMLCanvasElement, vfs: DataSource, sounds: SoundBoard | null = null): Promise<MapViewerScene> {
     syncCanvasSize(canvas);
+    // Model Detail's simplifier, ready before the first model of the match loads (it is made as
+    // each one does — render/modelLod.ts; a model loaded without it has no levels to draw).
+    await installModelLod();
 
     const baseUrls = new Map<string, string>();
     const created: string[] = [];
@@ -2310,6 +2317,9 @@ export class MapViewerScene {
     // full rate: it has nothing to share with, and a 30 Hz pose on the menu read as judder. See
     // `ow3SharePoses` in the viewer patch.
     (viewer as unknown as { ow3SharePoses?: boolean }).ow3SharePoses = true;
+    // …and Model Detail's simplified levels are made for this viewer's models alone, for the same
+    // reason: a portrait is drawn up close, and a menu backdrop is the one scene on its screen.
+    (viewer as unknown as { ow3Lod?: boolean }).ow3Lod = true;
     viewer.on("error", (e) => console.error("[mapviewer]", e));
 
     // Blob-url lifetime. Every model/texture path resolves to one stable blob URL (the
@@ -5756,6 +5766,12 @@ export class MapViewerScene {
       // CinematicModeExBJ — the sim's vision map never hears about it. Resampled at once so
       // a cinematic that toggles it and cuts to its first shot in the same frame is not
       // still looking at a black wall for the 100 ms until the next fog tick.
+      // EnableOcclusion — Blizzard.j's CinematicModeExBJ turns the occluder fade off for a
+      // cinematic's length and back on as it leaves (render/occlusion.ts). Only this machine's
+      // picture, like the fog switches it travels with.
+      enableOcclusion: (flag) => {
+        this.occlusion.scriptEnabled = flag;
+      },
       enableWorldFogBoundary: (flag) => {
         if (!this.fog) return;
         this.fog.boundaryTint = flag;
@@ -19543,8 +19559,10 @@ export class MapViewerScene {
       // moving.
       perfLog.begin("anim");
       aimPoseLod(this.target[0], this.target[1], this.distance); // Animation Quality: Low's distance LOD
+      aimModelLod(this.distance); // Model Detail's distances, at this zoom
       baseUpdate.call(this.viewer, wdt);
       if (!this.paused) this.updateMapWidgets(wdt);
+      this.updateOcclusion(dt);
       // Re-pin under-construction buildings AFTER the animation advance so a
       // halted build's Birth animation truly freezes (and resumes with progress).
       this.rts?.repinConstructionFrames();
@@ -20148,6 +20166,26 @@ export class MapViewerScene {
    * So the scan is strided and the water is not: the roll is stepped here, by real elapsed time,
    * or the sea would run at a quarter speed on Low (and 2.4x fast on a 144 Hz screen).
    */
+  /**
+   * Options → Video → Occlusion: fade the trees and props between the camera and a unit
+   * (render/occlusion.ts). Real time (`dt`), not world time — it is the picture answering the
+   * camera, so it keeps fading while the world is paused and the player pans over it.
+   */
+  private updateOcclusion(dt: number): void {
+    const map = this.viewer.map;
+    if (!map || !this.rts) return;
+    this.occlusion.enabled = videoSettings().occlusion;
+    this.occlusion.update(
+      dt,
+      map.doodads as unknown as OccluderWidget[],
+      this.rts.occludees(),
+      map.worldScene.camera.location,
+      this.target[0],
+      this.target[1],
+      this.distance,
+    );
+  }
+
   private updateMapWidgets(wdt: number): void {
     const map = this.viewer.map;
     if (!map) return;
