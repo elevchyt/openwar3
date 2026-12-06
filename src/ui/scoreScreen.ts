@@ -159,8 +159,8 @@ export interface ScoreScreenOptions {
   onOk: () => void;
   /** The match was RECORDED (game/replay.ts): Save Replay keeps it under a name
    *  (ui/saveReplayDialog.ts). Absent — a replay being watched, a LAN client, a campaign chapter,
-   *  a web build with no disk — the button is not shown, as the reference shows OK alone when
-   *  there is nothing to save. */
+   *  a browser with no storage at all — the button is not shown, as the reference shows OK alone
+   *  when there is nothing to save. */
   replay?: Omit<SaveReplayPanelOptions, "container" | "vfs" | "onSaved">;
 }
 

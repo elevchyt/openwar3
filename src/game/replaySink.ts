@@ -1,7 +1,13 @@
 // Where REPLAY files go (issue #158, game/replay.ts) — the one browser-only piece, kept apart
 // from the format as matchLogSink.ts is from the match log. Two doors, one store
 // (electron/replayStore.mjs): the desktop shell's `replays/` in the data folder, and under `pnpm dev`
-// the repo's own `.replays/`. A plain web build has no disk and records nothing.
+// the repo's own `.replays/`. A plain web build has no disk, and keeps its replays in the page's
+// own IndexedDB instead (`browserReplays`), by the same rules — as saved games already did
+// (game/save/saveSink.ts). It used to record nothing at all: View Replay was an empty list and
+// the score screen had no Save Replay button, on the one build a visitor without the desktop app
+// plays.
+
+import { REPLAY_EXT } from "./replay";
 
 export interface ReplayFileInfo {
   name: string;
@@ -58,7 +64,8 @@ interface NativeReplays {
   watchVersion?(request: WatchVersionRequest, onProgress: (p: { received: number; total: number }) => void): Promise<unknown>;
 }
 
-/** The sink this build has: the desktop shell's, the dev server's, or none. */
+/** The sink this build has: the desktop shell's, the dev server's, or the page's own. Null only
+ *  where the page has no IndexedDB either (a locked-down or very old browser). */
 export function replaySink(): ReplaySink | null {
   const native = (window as unknown as { ow3native?: { replays?: NativeReplays } }).ow3native?.replays;
   if (native) {
@@ -106,5 +113,103 @@ export function replaySink(): ReplaySink | null {
       },
     };
   }
-  return null;
+  return (browser ??= typeof indexedDB === "undefined" ? null : browserReplays());
+}
+let browser: ReplaySink | null | undefined;
+
+/** `LastReplay.o3r`, overwritten by every match that records — WC3's own `LastReplay.w3g`. */
+export const LAST_REPLAY = "LastReplay" + REPLAY_EXT;
+/** The game's own `replay/autosaved` folder (GlobalStrings AUTOSAVE_REPLAY_INFO). */
+const AUTOSAVED = "Autosaved";
+
+/** A file name a replay may be kept under: its last path component, with characters no file
+ *  system minds, ending in the replay extension; null when nothing usable is left. The same
+ *  reduction electron/replayStore.mjs `safeReplayName` makes, so a name means one file on
+ *  every build. */
+export function safeReplayName(name: string): string | null {
+  let base = (String(name ?? "").replace(/\\/g, "/").split("/").pop() ?? "").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "").trim();
+  if (!base.toLowerCase().endsWith(REPLAY_EXT)) base += REPLAY_EXT;
+  if (base === REPLAY_EXT || base.startsWith(".")) return null;
+  return base.slice(0, 120);
+}
+
+/** A name the page sent, as a key: a file in the folder or in its one subfolder (`Autosaved/`). */
+function keyOf(name: string): string | null {
+  const raw = String(name ?? "");
+  const sub = raw.startsWith(AUTOSAVED + "/");
+  const safe = safeReplayName(sub ? raw.slice(AUTOSAVED.length + 1) : raw);
+  return safe ? (sub ? `${AUTOSAVED}/${safe}` : safe) : null;
+}
+
+/**
+ * A web build's replays: IndexedDB, one object store keyed by the name the desktop shell would
+ * give the FILE (`Autosaved/<name>.o3r` for an autosave), so the View Replay list, Save Replay
+ * and the collection's Keep read alike on every build. The rules are replayStore.mjs's: every
+ * recorded match overwrites `LastReplay`, a kept one is a copy under a name, `add` never
+ * overwrites (" (2)", " (3)"…), and nothing is ever swept.
+ */
+export function browserReplays(): ReplaySink {
+  const DB = "openwar3-replays";
+  const STORE = "replays";
+  const open = (): Promise<IDBDatabase> =>
+    new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  const run = async <T>(mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
+    const db = await open();
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const req = body(db.transaction(STORE, mode).objectStore(STORE));
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+  type Row = { bytes: Uint8Array; mtime: number };
+  const put = (key: string, bytes: Uint8Array) => run("readwrite", (s) => s.put({ bytes, mtime: Date.now() } satisfies Row, key));
+  const get = async (key: string) => (await run("readonly", (s) => s.get(key))) as Row | undefined;
+  const has = async (key: string) => (await run("readonly", (s) => s.count(key))) > 0;
+  return {
+    saveLast: async (bytes, keep) => {
+      await put(LAST_REPLAY, bytes);
+      const name = keep ? safeReplayName(keep) : null;
+      if (name) await put(`${AUTOSAVED}/${name}`, bytes);
+    },
+    keepLast: async (name) => {
+      const safe = safeReplayName(name);
+      const last = await get(LAST_REPLAY);
+      if (!safe || !last) return null;
+      await put(safe, last.bytes);
+      return safe;
+    },
+    add: async (name, bytes) => {
+      const safe = safeReplayName(name);
+      if (!safe || safe === LAST_REPLAY) return null;
+      const stem = safe.slice(0, -REPLAY_EXT.length);
+      let kept = safe;
+      for (let n = 2; await has(kept); n++) kept = `${stem} (${n})${REPLAY_EXT}`;
+      await put(kept, bytes);
+      return kept;
+    },
+    list: async () => {
+      const keys = (await run("readonly", (s) => s.getAllKeys())) as string[];
+      const rows = (await run("readonly", (s) => s.getAll())) as Row[];
+      return keys.map((name, i) => ({ name, size: rows[i].bytes.length, mtime: rows[i].mtime })).sort((a, b) => b.mtime - a.mtime);
+    },
+    read: async (name) => {
+      const key = keyOf(name);
+      return key ? ((await get(key))?.bytes ?? null) : null;
+    },
+    remove: async (name) => {
+      const key = keyOf(name);
+      if (!key) return false;
+      await run("readwrite", (s) => s.delete(key));
+      return true;
+    },
+  };
 }

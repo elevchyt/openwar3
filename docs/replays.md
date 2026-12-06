@@ -314,4 +314,15 @@ record → file → replay round trip (`tools/replay-roundtrip-test.cjs`).
   threads included, can be written down and loaded back (docs/save-games.md) — but a seek does not
   use them yet (issue #454).
 - A refused command records that it was refused, not why: the authority answers a boolean.
-- The web build records nothing (no disk), so it has no versioned paths either.
+- The web build has no versioned paths: there is no shell to download another version's bundle
+  into, so a replay from another build is the "Incompatible Replay" question.
+
+## The web build
+
+A plain web build has no disk, so its replays live in the page's own IndexedDB
+(`browserReplays`, game/replaySink.ts — database `openwar3-replays`), keyed by the name the shell
+would give the FILE and kept by the same rules electron/replayStore.mjs keeps them by: every
+recorded match overwrites `LastReplay.o3r`, Options → "Automatically Save Replays" adds a copy
+under `Autosaved/`, Save Replay keeps a copy under a name, the collection's Keep never overwrites
+(" (2)", " (3)"…), and nothing is swept. It used to record nothing at all — View Replay was an
+empty list and the score screen had no Save Replay button.
