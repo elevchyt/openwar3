@@ -31,6 +31,7 @@ export const SUITES = {
     "game-text-test.cjs",
     "tip-refs-test.cjs",
     "mpq-protection-test.cjs",
+    { file: "map-preview-test.cjs", data: true },
     "render-terrain-cull-test.cjs",
     "render-model-pick-test.cjs",
     "render-emitter-test.cjs",

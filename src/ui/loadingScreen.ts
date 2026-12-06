@@ -195,8 +195,10 @@ export async function mountLoadingScreen(opts: LoadingScreenOptions): Promise<Lo
   // The minimap's markers arrive a beat after the screen does — they are read out of the map
   // file, which is the first thing the load does — so they live here and are re-stamped by
   // every build (a resize rebuilds the DOM and would otherwise drop them).
-  // …the start/gold MARKERS stay a melee map's: a custom map's minimap is often a picture.
-  const icons = info.isMelee ? loadMinimapIcons(vfs) : null;
+  // …on EVERY map, as the reference does: a custom map's markers are its own war3map.mmp
+  // (world/mapPreview.ts), and a map that wants a picture there ships war3mapPreview.tga,
+  // which `paintMinimap` puts up unmarked.
+  const icons = loadMinimapIcons(vfs);
   let preview: MapPreview | null = null;
 
   const screen = await mountFdfScreen({
