@@ -155,6 +155,9 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     // Antialiasing row sits, so it drew underneath that row (a player's report). The game we
     // match has no such control (docs/video-options.md); a name the tree lacks is a no-op here.
     "SpellFilterLabel", "SpellFilterBackdrop",
+    // …and 1.28.5's "Fixed Aspect Ratio" row between "Resolution:" and "Model Detail:", which
+    // 1.29.2 and 1.30.4 comment out in turn — the stage takes the window's aspect (ui/stage.ts).
+    "FixedAspectRatioCheckboxLabel", "FixedAspectRatioCheckBox",
   ],
   // The panel is a CHAIN, and issue #142 cuts four links out of the middle of it and swaps the
   // order of two more. Both moved rows are the game's own frames, so they move by re-anchoring
@@ -178,12 +181,10 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { from: "ProviderLabel", to: "SubtitlesCheckBox", dy: 0.025, only: ["EnviroCheckBox"] },
     // The VIDEO panel's: "Renderer:" is spliced in above "Resolution:" (see ui/OptionsMenu.fdf
     // for where the height comes from). Resolution follows it at the tighter pulldown pitch
-    // (-0.04 under Gamma + 0.01625 = -0.02375), Model Detail closes the retired Fixed Aspect
-    // Ratio slack (-0.042 → -0.02375, -0.002 → +0.01625), and every step under it is 0.0025
-    // tighter — label and box alike, so each row's box stays on its label.
+    // (-0.04 under Gamma + 0.01625 = -0.02375), Model Detail is PLACED at that same pitch under
+    // it (`place`, below — the slack each build leaves there differs), and every step under it
+    // is 0.0025 tighter — label and box alike, so each row's box stays on its label.
     { from: "GammaLabel", to: "RendererLabel", dy: 0.01625, only: ["ResolutionLabel"] },
-    { from: "ResolutionLabel", to: "ResolutionLabel", dy: 0.01825, only: ["ModelDetailLabel"] },
-    { from: "ResolutionBackdrop", to: "ResolutionBackdrop", dy: 0.01825, only: ["ModelDetailBackdrop"] },
     ...VIDEO_PULLDOWNS.slice(1).flatMap((row, i) => {
       const above = VIDEO_PULLDOWNS[i];
       return [
@@ -194,7 +195,17 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
   ],
   // The Gameplay panel gets a box of its own, so the scrollbar it is handed below can scroll it:
   // "Maximum Zoom:" pushed its last rows past the frame's bottom rail (ui/OptionsMenu.fdf).
-  place: [{ frame: "GameplayPanel", like: "GameplayPanelBox" }],
+  place: [
+    { frame: "GameplayPanel", like: "GameplayPanelBox" },
+    // "Model Detail:" under "Resolution:", STATED rather than nudged, because what sits between
+    // them differs by build: 1.21a and 1.27b chain it straight on (-0.02625 / +0.01375), 1.28.5
+    // puts a Fixed Aspect Ratio row between (retired above), and 1.29.2 and 1.30.4 keep that
+    // row's slack after commenting it out (-0.042 / -0.002). The `dy` once added to those
+    // offsets was right for that last pair alone — on 1.27b it pulled the row up into
+    // Resolution's (a player's report). The numbers are in ui/OptionsMenu.fdf.
+    { frame: "ModelDetailLabel", like: "ModelDetailLabelBox" },
+    { frame: "ModelDetailBackdrop", like: "ModelDetailBackdropBox" },
+  ],
   add: [
     { frame: "ConfineMouseCheckBox", into: "GameplayPanel" }, // on the Disable Mouse Scroll row
     { frame: "ConfineMouseLabel", into: "GameplayPanel" },

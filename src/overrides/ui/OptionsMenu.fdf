@@ -318,6 +318,21 @@ Frame "BACKDROP" "RendererBackdrop" INHERITS "OptionsPopupMenuBackdropTemplate" 
     }
 }
 
+// "Model Detail:" at the pulldown pitch under "Resolution:" — label -0.02375, box +0.01625, the
+// second bullet above. These are BOXES (the manifest's `place`), not frames: the game's own row
+// takes their anchors, because the offsets it carries differ by build — 1.21a and 1.27b chain it
+// straight on at -0.02625 / +0.01375, 1.29.2 and 1.30.4 leave the retired Fixed Aspect Ratio
+// row's slack (-0.042 / -0.002) — and nudging whichever the file had was right for one of them.
+// The backdrop's box inherits the pulldown backdrop's own template, so its Width and Height are
+// the ones the row already had.
+Frame "FRAME" "ModelDetailLabelBox" {
+    SetPoint TOPLEFT, "ResolutionLabel", BOTTOMLEFT, 0.0, -0.02375,
+}
+
+Frame "BACKDROP" "ModelDetailBackdropBox" INHERITS "OptionsPopupMenuBackdropTemplate" {
+    SetPoint TOPLEFT, "ResolutionBackdrop", BOTTOMLEFT, 0.0, 0.01625,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Video panel: "Vertical Sync", a checkbox row under the game's last row, "Occlusion:". 1.30.4's
 // panel has no frame-rate or vsync control, so the row is ours; in the desktop app it is a
