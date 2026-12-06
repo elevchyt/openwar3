@@ -70,7 +70,7 @@ import { customKeys, rekeyDefs, withCustomKeys, type CustomKeys } from "../data/
 import { makeVoiceHost } from "../game/voiceActions";
 import { Talkers, VOICE_HUD_MAX, VOICE_KEY_CODE, voiceFromBase64, voiceRecipients, voiceToBase64 } from "../game/voice";
 import { loadUnitRegistry, slotMissileArt, type UnitRegistry, type UnitDef } from "../data/units";
-import { applyMapUnitData, applyMapAbilityData, applyMapItemData, applyMapUpgradeData, applyMapTechData, heroFoldConstants, makeTrigStr, refoldHeroConstants } from "../data/objectData";
+import { applyMapUnitData, applyMapAbilityData, applyMapBuffData, applyMapItemData, rebuffAbilities, applyMapUpgradeData, applyMapTechData, heroFoldConstants, makeTrigStr, refoldHeroConstants } from "../data/objectData";
 import { readMapFormat, UNKNOWN_FORMAT, type MapFormatProfile } from "../compat/mapFormat";
 import { readW3i } from "../compat/w3i";
 import { preloadLuaHost } from "../compat/lua/index";
@@ -5907,6 +5907,15 @@ export class MapViewerScene {
     const w3a = this.mapArchive.rawBytes("war3map.w3a") ?? this.mapArchive.rawBytes("war3map\\w3a") ?? undefined;
     const w3t = this.mapArchive.rawBytes("war3map.w3t") ?? this.mapArchive.rawBytes("war3map\\w3t") ?? undefined;
     const w3q = this.mapArchive.rawBytes("war3map.w3q") ?? this.mapArchive.rawBytes("war3map\\w3q") ?? undefined;
+    const w3h = this.mapArchive.rawBytes("war3map.w3h") ?? this.mapArchive.rawBytes("war3map\\w3h") ?? undefined;
+    const buffMeta = this.vfs.rawBytes("Units\\AbilityBuffMetaData.slk");
+    // The map's BUFFS before its abilities: a custom ability that points at a map buff reads its
+    // worn art off the buff as it is built (applyAbilityMods), so the buff has to be there first.
+    try {
+      if (w3h && buffMeta) console.info(`[jass] custom object data: ${applyMapBuffData(this.abilities, w3h, buffMeta, wts)} custom buff(s) (war3map.w3h).`);
+    } catch (err) {
+      console.warn("[jass] custom buff data failed (non-fatal):", err);
+    }
     try {
       if (w3u) console.info(`[jass] custom object data: ${applyMapUnitData(this.registry, w3u, wts)} custom unit type(s) (war3map.w3u).`);
     } catch (err) {
@@ -5915,6 +5924,9 @@ export class MapViewerScene {
     try {
       const meta = this.vfs.rawBytes("Units\\AbilityMetaData.slk");
       if (w3a && meta) console.info(`[jass] custom object data: ${applyMapAbilityData(this.abilities, w3a, meta, wts)} custom abilit(ies) (war3map.w3a).`);
+      // …and once more over the abilities the w3a just built: a custom ability CLONED from a
+      // stock one whose buff the map re-dressed carries the stock art until it is re-read.
+      if (w3a) rebuffAbilities(this.abilities, this.abilities.customBuffIds());
     } catch (err) {
       console.warn("[jass] custom ability data failed (non-fatal):", err);
     }
@@ -5949,6 +5961,8 @@ export class MapViewerScene {
       const meta = this.vfs.rawBytes("Units\\AbilityMetaData.slk");
       if (skinA && meta) console.info(`[jass] object skins: ${applyMapAbilityData(this.abilities, skinA, meta, wts, { skin: true })} abilit(ies) (war3mapSkin.w3a).`);
       if (skinT) console.info(`[jass] object skins: ${applyMapItemData(this.items, skinT, wts, { skin: true })} item(s) (war3mapSkin.w3t).`);
+      const skinH = skin("war3mapSkin.w3h");
+      if (skinH && buffMeta) console.info(`[jass] object skins: ${applyMapBuffData(this.abilities, skinH, buffMeta, wts, { skin: true })} buff(s) (war3mapSkin.w3h).`);
     } catch (err) {
       console.warn("[jass] object skin data failed (non-fatal):", err);
     }

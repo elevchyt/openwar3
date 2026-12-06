@@ -29,7 +29,7 @@ import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { PrimaryAttribute, toArmorType, toAttackType, toMoveType, toPrimaryAttribute, toRegenType, toWeaponType } from "./enums";
 import { gameNum } from "./gameplayConstants";
 import { heroUnitId, syncPrimaryWeapon, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
-import { emptyAbilityLevel, mdlPath, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry } from "./abilities";
+import { emptyAbilityLevel, mdlPath, reReadAbilityBuffArt, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry, type BuffSource } from "./abilities";
 import { blankItemDef, type ItemDef, type ItemRegistry } from "./items";
 import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
 import type { TechDef, TechRegistry } from "./techtree";
@@ -971,16 +971,12 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
       default: break; // no AbilityDef field (editor suffix, race, checkDep, …)
     }
   }
-  // A new buff brings its own worn art — re-resolved off the registry's buff rows, and only when
-  // the registry knows the buff (a map's own `B00x` from war3map.w3h keeps the base art).
+  // A new buff brings its own worn art — re-read off the registry's buff rows (the map's own
+  // `B00x` from war3map.w3h included, which is loaded first), and only when the registry knows
+  // the buff: an unknown id keeps the base ability's art rather than wearing nothing.
   const firstBuff = def.levelData[0]?.buffs[0];
-  if (buffsChanged && registry && firstBuff) {
-    const fx = registry.buffFx(firstBuff);
-    if (fx.length) {
-      def.buffFx = fx.map((f) => ({ ...f, attach: [...f.attach] }));
-      def.buffArt = fx[0]?.path ?? "";
-    }
-  }
+  const source = buffsChanged && registry && firstBuff ? registry.buffSource(firstBuff) : undefined;
+  if (source) reReadAbilityBuffArt(def, source);
 }
 
 /**
@@ -1011,6 +1007,89 @@ export function applyMapAbilityData(registry: AbilityRegistry, w3aBytes: Uint8Ar
     applyAbilityMods(def, obj.modifications as AbilMod[], meta, trigStr, registry);
     shapeRow(def); // Channel's aim and button, a spellbook's contents: the row's own (data/abilities.ts)
     registry.setCustom(obj.oldId, def);
+    count++;
+  }
+  return count;
+}
+
+// --- custom buffs (war3map.w3h) -------------------------------------------------
+//
+// The last of the object files. A buff is a ROW and nothing else — its icon, name, tooltip, the
+// models it hangs on its holder, its end-of-buff effect and its looping sound, all of it in the
+// `[B….]` sections of the AbilityFunc/AbilityStrings files — so a map's `B00x` (and its edits of
+// a stock buff) are those same columns, routed by `Units\AbilityBuffMetaData.slk`: `ftip` is
+// `Bufftip`, `fart` is `Buffart`, `ftat` is `TargetArt`, `fta0`..`fta5` the attach points…
+// (the meta's own `field` column). Read the way the install's buffs are (`buffDefOf`), over the
+// install's rows, so a field the map did not touch is the base buff's.
+//
+// The flat object format, like units and items (a buff has no levels). Unread, a map's own buff
+// wore its BASE's art and words: a custom Bloodlust-based `B000` on a Footman showed the
+// Bloodlust hands and the "Bloodlust" status icon, whatever the map had drawn for it.
+
+/** A buff row with the map's fields laid over it: the map's value where it set one, else the
+ *  install's. Keys are matched case-insensitively, as `MappedDataRow` matches them. */
+function overlayRow(base: BuffSource["f"], over: Map<string, string>): NonNullable<BuffSource["f"]> {
+  return { string: (key: string) => over.get(key.toLowerCase()) ?? base?.string(key) };
+}
+
+/**
+ * Load a map's war3map.w3h buffs into the registry overlay, and re-dress every ability whose
+ * buff the map changed. Returns how many buffs were installed. `metaBytes` = the install's
+ * `Units\AbilityBuffMetaData.slk`.
+ */
+export function applyMapBuffData(registry: AbilityRegistry, w3hBytes: Uint8Array, metaBytes: Uint8Array, wtsBytes?: Uint8Array, layer: ObjectLayer = {}): number {
+  const meta = new MappedData(decodeGameText(metaBytes));
+  const trigStr = makeTrigStr(wtsBytes);
+  const w3h = new War3MapW3u(); // flat, like units and items
+  w3h.load(w3hBytes);
+  const changed = new Set<string>();
+  const install = (id: string, base: BuffSource | undefined, mods: AbilMod[]): void => {
+    const over = new Map<string, string>();
+    for (const m of mods) {
+      const field = meta.getRow(m.id)?.string("field");
+      if (!field) continue;
+      // Every text and art field may be a TRIGSTR_ like any tooltip; a number is kept as written.
+      over.set(field.toLowerCase(), typeof m.value === "string" ? trigStr(m.value) : s(m.value));
+    }
+    registry.setCustomBuff(id, {
+      f: overlayRow(base?.f, over),
+      s: overlayRow(base?.s, over),
+      // The install's unquoted-tooltip quirk is the install's: a tooltip the map wrote is whole.
+      bareTip: over.has("buffubertip") ? false : (base?.bareTip ?? false),
+    });
+    changed.add(id.toLowerCase());
+  };
+  for (const obj of w3h.customTable.objects) {
+    const base = (layer.skin ? registry.buffSource(obj.newId) : undefined) ?? registry.baseBuffSource(obj.oldId);
+    install(obj.newId, base, obj.modifications as AbilMod[]);
+  }
+  for (const obj of w3h.originalTable.objects) {
+    const base = layer.skin ? registry.buffSource(obj.oldId) : registry.baseBuffSource(obj.oldId);
+    install(obj.oldId, base, obj.modifications as AbilMod[]);
+  }
+  rebuffAbilities(registry, changed);
+  return changed.size;
+}
+
+/**
+ * Re-read the buff art of every ability whose FIRST buff is one of `buffIds` (lower-cased).
+ * An ability's worn models are read off its buff once, when the ability is built
+ * (`AbilityDef.buffFx`) — so a map that re-dresses a STOCK buff, or a custom ability built
+ * before its custom buff was known, would go on wearing the old art. A stock ability is
+ * re-dressed through a copy in the map's overlay, never in place: the install's defs outlive
+ * the map. Run after war3map.w3a as well, which may point an ability at a map buff.
+ */
+export function rebuffAbilities(registry: AbilityRegistry, buffIds: ReadonlySet<string>): number {
+  if (!buffIds.size) return 0;
+  let count = 0;
+  for (const def of registry.all()) {
+    const first = def.levelData[0]?.buffs[0]?.toLowerCase();
+    if (!first || !buffIds.has(first)) continue;
+    const source = registry.buffSource(first);
+    if (!source) continue;
+    const own = registry.get(def.id) !== registry.base(def.id) ? def : cloneAbilityDef(def);
+    reReadAbilityBuffArt(own, source);
+    if (own !== def) registry.setCustom(def.id, own);
     count++;
   }
   return count;

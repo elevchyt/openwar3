@@ -226,6 +226,44 @@ export interface BuffDef {
   lightning: string;
 }
 
+/** The two rows one buff is read from: its `[B….]` section in the AbilityFunc files (art,
+ *  icon, sounds) and in the AbilityStrings files (name, tooltip, editor suffix). A map's
+ *  `war3map.w3h` is laid over these as rows of the same shape (objectData.ts). */
+export interface BuffSource {
+  f?: { string(key: string): string | undefined };
+  s?: { string(key: string): string | undefined };
+  /** The tooltip was written UNQUOTED in the install's file (see buffUbertip). */
+  bareTip: boolean;
+}
+
+/** Read one buff off its rows — the one reader the install's buffs and a map's share. */
+export function buffDefOf(id: string, { f, s, bareTip }: BuffSource): BuffDef {
+  return {
+    id,
+    icon: f ? str(f, "Buffart") : "",
+    name: rawTip(s ? str(s, "Bufftip") : "") || id,
+    tip: s ? buffUbertip(str(s, "Buffubertip"), bareTip) : "",
+    fx: buffFxOfRow(f),
+    carrier: buffCarrierOf(f),
+    loop: f ? str(f, "Effectsoundlooped") : "",
+    suffix: s ? str(s, "EditorSuffix") : "",
+    lightning: f ? str(f, "LightningEffect").split(",")[0].trim().toUpperCase() : "",
+  };
+}
+
+/** The buff-derived fields of an ability (`AbilityDef.buffFx`/`buffArt`/`buffEffectArt`/
+ *  `buffSpecialArt`/`buffSpecialAttach`), re-read off whatever rows its FIRST buff now has —
+ *  for a map whose `war3map.w3h` re-dressed a buff an ability already points at. */
+export function reReadAbilityBuffArt(def: AbilityDef, source: BuffSource): void {
+  const fx = buffFxOfRow(source.f);
+  def.buffFx = fx;
+  def.buffArt = fx[0]?.path ?? "";
+  const field = (k: string): string => (source.f ? str(source.f, k) : "");
+  def.buffEffectArt = mdlPath(field("Effectart"));
+  def.buffSpecialArt = mdlPath(field("Specialart"));
+  def.buffSpecialAttach = field("Specialattach").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+}
+
 /** Per-level numbers pulled from AbilityData's level-indexed columns. */
 export interface AbilityLevel {
   cost: number; // mana cost (cost1..)
@@ -1319,7 +1357,34 @@ export class AbilityRegistry {
      *  is life-and-mana, life, mana, and which one a Healing Salve wears depends on whether
      *  DataB is 0. */
     private buffs = new Map<string, BuffDef>(),
+    /** The ROWS each stock buff was read from (func + strings, by lower-cased id), kept so a
+     *  map's `war3map.w3h` can lay its fields over them and re-read the buff the same way
+     *  (objectData.ts applyMapBuffData) — a BuffDef keeps the parsed art, not the columns. */
+    private buffSources = new Map<string, BuffSource>(),
   ) {}
+  /** The map's own buffs (war3map.w3h): its custom `B00x` rows and its edits of stock ones,
+   *  by lower-cased id. Asked before the install's, cleared with the rest of the overlay. */
+  private customBuffs = new Map<string, BuffDef>();
+  private customBuffSources = new Map<string, BuffSource>();
+  /** The rows a buff is read from — the map's overlay if it has one, else the install's. */
+  buffSource(buffId: string): BuffSource | undefined {
+    const k = (buffId || "").split(",")[0]?.trim().toLowerCase() ?? "";
+    return k ? (this.customBuffSources.get(k) ?? this.buffSources.get(k)) : undefined;
+  }
+  /** The (lower-cased) ids of every buff the map's overlay holds. */
+  customBuffIds(): ReadonlySet<string> {
+    return new Set(this.customBuffs.keys());
+  }
+  /** The install's rows for a buff, ignoring the map's overlay — what a custom buff starts from. */
+  baseBuffSource(buffId: string): BuffSource | undefined {
+    return this.buffSources.get((buffId || "").trim().toLowerCase());
+  }
+  /** Install the map's version of one buff (objectData.ts applyMapBuffData). */
+  setCustomBuff(id: string, source: BuffSource): void {
+    const k = id.toLowerCase();
+    this.customBuffSources.set(k, source);
+    this.customBuffs.set(k, buffDefOf(id, source));
+  }
   /** `Units\AbilityMetaData.slk` — what each 4-char FIELD id ('Iatt', 'acdn', 'Rej1') is: which
    *  column, which Data slot. The routing a map's w3a edits go through (objectData.ts
    *  applyAbilityMods), kept for the run-time twin of those edits: a script writing ONE unit's
@@ -1366,7 +1431,9 @@ export class AbilityRegistry {
    *  the sections that define them are `[Buhf]` and `[BUst]`. Two rows out of 194, and an
    *  exact match loses both — Unholy Frenzy's icon among them. */
   buff(buffId: string): BuffDef | undefined {
-    return buffId ? this.buffs.get(buffId.toLowerCase()) : undefined;
+    if (!buffId) return undefined;
+    const k = buffId.toLowerCase();
+    return this.customBuffs.get(k) ?? this.buffs.get(k);
   }
   get(id: string): AbilityDef | undefined {
     return this.custom.get(id) ?? this.defs.get(id);
@@ -1400,6 +1467,8 @@ export class AbilityRegistry {
   }
   clearCustom(): void {
     this.custom.clear();
+    this.customBuffs.clear();
+    this.customBuffSources.clear();
   }
 }
 
@@ -1676,6 +1745,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   const referenced = new Set<string>();
   for (const def of defs.values()) for (const lvl of def.levelData) for (const b of lvl.buffs) referenced.add(b);
   const buffs = new Map<string, BuffDef>();
+  const sources = new Map<string, BuffSource>();
   for (const id of new Set([...Object.keys(func.map), ...Object.keys(strs.map)])) {
     if (id[0] !== "B" && !referenced.has(id)) continue;
     if (buffs.has(id.toLowerCase())) continue; // the same row, in the other file's spelling
@@ -1687,19 +1757,11 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
     const sKey = strs.getRow(id) ? id : (funcKey(strs, id) ?? "");
     const s = strs.getRow(sKey) as Row | undefined;
     if (!f && !s) continue;
-    buffs.set(id.toLowerCase(), {
-      id,
-      icon: f ? str(f, "Buffart") : "",
-      name: rawTip(s ? str(s, "Bufftip") : "") || id,
-      tip: s ? buffUbertip(str(s, "Buffubertip"), bareBuffTips.has(sKey)) : "",
-      fx: buffFxOf(func, id),
-      carrier: buffCarrierOf(func, id),
-      loop: f ? str(f, "Effectsoundlooped") : "",
-      suffix: s ? str(s, "EditorSuffix") : "",
-      lightning: f ? str(f, "LightningEffect").split(",")[0].trim().toUpperCase() : "",
-    });
+    const source: BuffSource = { f, s, bareTip: bareBuffTips.has(sKey) };
+    sources.set(id.toLowerCase(), source);
+    buffs.set(id.toLowerCase(), buffDefOf(id, source));
   }
-  const reg = new AbilityRegistry(defs, new Map(), buffs);
+  const reg = new AbilityRegistry(defs, new Map(), buffs, sources);
   reg.triggerOrders = triggerOrders;
   const metaBytes = vfs.rawBytes("Units\\AbilityMetaData.slk");
   if (metaBytes) reg.meta = new MappedData(decodeGameText(metaBytes));
@@ -1954,7 +2016,9 @@ function buffField(func: MappedData, buffId: string, key: string): string {
  *  Verified 2026-07 against the real game data (Bblo/BUts/Bbsk/BHds; docs/wc3-data-formats.md).
  */
 function buffFxOf(func: MappedData, buffId: string): BuffFx[] {
-  const row = buffRow(func, buffId);
+  return buffFxOfRow(buffRow(func, buffId));
+}
+function buffFxOfRow(row: Row | undefined): BuffFx[] {
   if (!row) return [];
   const paths = str(row, "Targetart")
     .split(",")
@@ -1994,8 +2058,7 @@ function buffFxOf(func: MappedData, buffId: string): BuffFx[] {
  * row that DOES carry a Targetart keeps its Targetattach for it (BUim's overhead stars).
  * These four are exactly the rows in the 1.30.4 AbilityFunc files with this shape.
  */
-function buffCarrierOf(func: MappedData, buffId: string): BuffFx | null {
-  const row = buffRow(func, buffId);
+function buffCarrierOf(row: Row | undefined): BuffFx | null {
   if (!row) return null;
   const path = mdlPath(str(row, "Effectart"));
   if (!path) return null;

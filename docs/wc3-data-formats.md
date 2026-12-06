@@ -335,8 +335,10 @@ executes the `.j`, never the `.wtg`.
 
 Each is a binary table of *modifications* layered on the base game data — present only when a map actually
 customises that object class. OpenWar3 reads them through `src/data/objectData.ts` (and their
-`war3mapSkin.*` twins, docs/map-compatibility.md), every one except `war3map.w3h` (buffs), which is
-not read yet:
+`war3mapSkin.*` twins, docs/map-compatibility.md) — `war3map.w3h` (buffs) too, routed by
+`Units\AbilityBuffMetaData.slk` onto the same `[B….]` columns the AbilityFunc/AbilityStrings
+files hold (`applyMapBuffData`), loaded BEFORE the w3a so an ability that points at a map buff
+wears its art:
 
 | File | Class | | File | Class |
 |---|---|---|---|---|

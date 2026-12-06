@@ -25,7 +25,7 @@
 | 7.2c | **Custom object data** (`war3map.w3u`) → custom **unit** types | ✅ done (live) | §7.7 headless (EC12 → Shandris model, wts name); WarChasers Archer pedestal spawns its custom hero (screenshots) |
 | 7.2d | **Custom ability data** (`war3map.w3a`, level-indexed) | ✅ done (live) | §7.8 headless (A000 inherits base `code`, area 425, DataA via meta); resolves live in-browser |
 | 7.2e | **Custom item data** (`war3map.w3t`) | ✅ done (live) | §7.9 headless (I000 "Kael's Will" → Artifact, ability AIda, usable); resolves live in-browser |
-| — | Custom destructable/upgrade/buff data (`.w3b`/`.w3q`/`.w3h`) | ⬜ optional | lower-priority — only maps using them need it |
+| — | Custom destructable/upgrade/buff data (`.w3b`/`.w3q`/`.w3h`) | ✅ done (headless) | `.w3h`: `tools/sim-custom-buff-test.cjs` (Extreme Candy War's 27 buffs — `B000` "Hellfire" wears its own icon and model, the edited `Bena` re-dresses the stock Ensnare) |
 | 7.4c | **Death + combat events** (`DEATH`/`DAMAGED`/`ATTACKED`) live from `rts.tick` | ✅ done (live) | §7.10/§7.11 headless (owner/unit-matched, `GetDyingUnit`/`GetEventDamage`/`GetAttacker`); Candy: 90 attack-trigger fires + 30 damage events on live combat |
 | 7.7 | **Trigger effects land** (`SetPlayerState` resources, `SetUnitState` HP/mana) | ✅ done (live) | §7.12 headless (BJ resource family → gold 650, lumber 300); Candy grants 300 gold + income ticks in the HUD (screenshots) |
 | 7.13 | **Unit-mutation effects** (`SetUnitPosition`/`X`/`Y`/`Loc`, `SetUnitFacing[Timed]`, `SetUnitOwner` + **change-owner event**, `PauseUnit`/`IsUnitPaused`, `SetUnitScale`/`VertexColor`/`FlyHeight`/`MoveSpeed`/`TurnSpeed`/`TimeScale`, `SetUnitColor`, live `Get*`) | ✅ done (live) | §7.13 headless (every effect recorded in a mock sim; `EVENT_PLAYER_UNIT_CHANGE_OWNER` fires w/ `GetChangingUnitPrevOwner`; `Get*` read live); Echo Isles: a unit visibly scaled/tinted/reowned (screenshots) |
@@ -2163,9 +2163,6 @@ Echo Isles: town hall + 5 workers, 500/150, teams unchanged.
   the real client shows). What remains is an ITEM shop with twelve wares: `Anei`'s Select User is pinned at (3,2) by
   its own data, so "Shop 8" still loses its twelfth. Blizzard's own shops stop at eight wares, so the stock data never
   reaches this; which button the real client sacrifices there is unverified, so nothing is invented.
-- **Custom buff data** (optional) — `war3map.w3h` is the one object file still unread, so a map's own `B00x`
-  keeps its base buff's art (`src/data/objectData.ts`). Units, abilities, items, destructables (`.w3b`), **upgrades**
-  (`.w3q`) and the **tech graph** all four feed (7.2f) are done.
 - **Custom-ability *behaviour*** — object data now gives a custom ability its real numbers, but only abilities whose base
   `code` is in `KNOWN_ABILITIES` (src/data/abilities.ts) actually *do* anything; an unknown base code loads as data but
   stays passive/uncastable (graceful, but inert).

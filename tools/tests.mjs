@@ -205,6 +205,7 @@ export const SUITES = {
     "render-mdx-v1100-test.cjs",
     "sim-map-misc-test.cjs",
     "sim-object-skin-test.cjs",
+    { file: "sim-custom-buff-test.cjs", data: true },
     "sim-map-skin-test.cjs",
     "sim-map-tables-test.cjs",
     "sim-jass-hooks-test.cjs",
