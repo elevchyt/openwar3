@@ -1,5 +1,14 @@
 import type { AiPlayer } from "./aiPlayer";
 
+/** `attack_sequence`'s arguments to `SingleMeleeAttack` (and `allow_air_creeps` beside them). */
+export interface AttackFlags {
+  needsExp: boolean;
+  hasSiege: boolean;
+  airUnits: boolean;
+  allowAirCreeps: boolean;
+  majorOk?: boolean;
+}
+
 /**
  * One race's melee AI script — the shape `human.ai`, `orc.ai`, `elf.ai` and `undead.ai` all
  * have, because `main()` is the same five lines in every one of them:
@@ -37,12 +46,20 @@ export interface MeleeScript {
   initVars?(ai: AiPlayer): void;
   /** `setup_force` — the `SetMeleeGroup` list that says what a wave is made of. */
   setupForce(ai: AiPlayer): void;
-  /** `force_level` — how strong this army counts as, which picks the creep camps it dares. */
-  forceLevel(ai: AiPlayer): number;
+  /** `force_level` — how strong this army counts as, which picks the creep camps it dares.
+   *  Reign of Chaos's scripts have none (src/ai/roc/): they never set `min_creeps`, so it stays
+   *  common.ai's -1 and `SingleMeleeAttack` picks a camp by `major_ok` instead. */
+  forceLevel?(ai: AiPlayer): number;
   /** The `loop exitwhen …` at the head of `attack_sequence`: when the first wave may form. */
   firstWaveReady(ai: AiPlayer): boolean;
-  /** `attack_sequence`'s four booleans, recomputed before each wave. */
-  attackFlags(ai: AiPlayer): { needsExp: boolean; hasSiege: boolean; airUnits: boolean; allowAirCreeps: boolean };
+  /** `attack_sequence`'s four booleans, recomputed before each wave. `majorOk` is the third
+   *  argument of `SingleMeleeAttack` — the expansion's four scripts all pass `false`, Reign of
+   *  Chaos's pass a test of their own (a major creep camp, levels 10–100, once it holds). */
+  attackFlags(ai: AiPlayer): AttackFlags;
+  /** The expansion's `if MeleeDifficulty() == MELEE_NEWBIE then call Sleep(240)` before the first
+   *  wave and `Sleep(60)` after every one. Reign of Chaos's `attack_sequence` has neither, so its
+   *  scripts set this false; absent means true. */
+  readonly newbieSleeps?: boolean;
   /** `init_vars`' `basic_opening` latch — when the opening build order gives way. */
   openingDone(ai: AiPlayer): boolean;
   /** `build_sequence` — fills the build array. */

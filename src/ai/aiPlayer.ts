@@ -783,6 +783,40 @@ export class AiPlayer {
     this.setBuildUnit(this.gold() > 1000 && this.wood() > 500 ? 2 : 1, item);
   }
 
+  /** `UpgradeAll(base, new)` — common.ai 1181: as many of the next tier as there are of the
+   *  base standing (folded, so a hall already upgraded still counts as one to upgrade). */
+  upgradeAll(base: string, next: string): void {
+    this.setBuildUnit(this.townCountDone(base), next);
+  }
+
+  /**
+   * `FoodPool(food, weak, id1, use1, strong, id2, use2)` — common.ai 1193: spend a pool of
+   * `food` on two unit types, the STRONG one when it is allowed and the weak one otherwise,
+   * each row asking for what is left of the pool once the other type's share (`TownCount`,
+   * folded) is taken out. JASS integer division truncates toward zero, and a row asking for
+   * none or fewer is dropped by `SetBuildAll`. Only Reign of Chaos's race scripts call it
+   * (`Melee_V0\Scripts\*.ai`, src/ai/roc/).
+   */
+  foodPool(food: number, weak: boolean, id1: string, use1: number, strong: boolean, id2: string, use2: number): void {
+    if (strong) this.setBuildUnit(Math.trunc((food - use1 * this.townCount(id1)) / use2), id2);
+    else if (weak) this.setBuildUnit(Math.trunc((food - use2 * this.townCount(id2)) / use1), id1);
+  }
+
+  /** common.ai's `two_heroes` — `AwaitMeleeHeroes` latches it once the second hero has stood. */
+  private twoHeroes = false;
+
+  /**
+   * `AwaitMeleeHeroes()` — common.ai 2510, as a test the captain POLLS rather than a loop that
+   * sleeps: true once the first hero stands and, if a second hero has ever stood (`two_heroes`),
+   * that one is standing too — unless an expansion is wanted (`take_exp`), which goes without it.
+   * Called only by Reign of Chaos's `setup_force` (src/ai/roc/); the expansion's ports never
+   * carried it.
+   */
+  awaitMeleeHeroes(): boolean {
+    if (this.countDone(this.heroId2) > 0) this.twoHeroes = true;
+    return this.countDone(this.heroId) > 0 && (this.takeExp || !this.twoHeroes || this.countDone(this.heroId2) > 0);
+  }
+
   /** `FoodAvail(base)`. */
   foodAvail(farm: string, base: string): number {
     return this.foodMade(farm) * this.townCount(farm) + this.foodMade(base) * this.townCount(base);

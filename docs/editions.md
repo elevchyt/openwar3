@@ -245,16 +245,18 @@ reads as the expansion.
 
 ### 7. The melee AIs
 
-Both computers were written against the expansion. The classic port (`src/ai/*.ts`) drops any
-build row whose id the loaded tech tree does not have (`AiPlayer.makeable`) and draws its heroes
-from three (`pickMeleeHero`, common.ai's own `VersionCompatible` branch). Computer+ runs every
-race table through `tableForEdition` (`src/ai/plus/races.ts`), which removes what the tech tree
-lacks and moves units whose RoC `Requires` put them a tier later. Neither ports
-`Melee_V0\Scripts\*.ai` — RoC's own scripts are a different strategy, and a faithful port is
-still open.
+The classic computer plays EACH edition's own scripts: on Reign of Chaos a seat runs
+`Melee_V0\Scripts\*.ai`, ported function for function in `src/ai/roc/` (picked by `isRoc()` in
+`MeleeAi.add`), and on The Frozen Throne the expansion's `Scripts\*.ai` (`src/ai/*.ts`). The two
+are different strategies on the SAME common.ai — the install has no `Melee_V0\Scripts\common.ai`
+— so they share the captain and the build loop; docs/melee-ai.md "Reign of Chaos" lists how they
+differ. Both still drop any build row whose id the loaded tech tree does not make
+(`AiPlayer.makeable`) and draw their heroes from three (`pickMeleeHero`, common.ai's own
+`VersionCompatible` branch). Computer+ has no RoC script to follow: it runs every race table
+through `tableForEdition` (`src/ai/plus/races.ts`), which removes what the tech tree lacks and
+moves units whose RoC `Requires` put them a tier later.
 
 ## Known gaps
 
-- Reign of Chaos's melee AI scripts are adapted, not ported.
 - The score screen reads `ScoreScreenVictory`/`VictoryMusic`/`DefeatMusic` with `skinVersionSuffix()`,
   so Reign of Chaos gets its `_V0` pictures; that path has not been looked at on a RoC client.

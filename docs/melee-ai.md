@@ -538,4 +538,44 @@ A LUMBERJACK is never sent to a tree a creep camp is standing in (`AiPlayer.safe
 forest at a base runs out, the nearest tree then walks outward camp by camp, and the plan sent
 the whole worker force to stand inside one: watched on Lost Temple in BOTH editions, an orc's
 fourteen peons chopped their way 4,400 units from their hall, were eaten out there, and the seat
-finished the match at 0 food with 22 gold and no worker to replace them. RoC's own scripts (`Melee_V0\Scripts\*.ai`) are a different strategy and are not ported.
+finished the match at 0 food with 22 gold and no worker to replace them.
+
+### RoC's own scripts
+
+A Reign of Chaos seat does NOT play the race files above with the missing units taken out: it
+plays `Melee_V0\Scripts\human.ai` / `orc.ai` / `undead.ai` / `elf.ai`, RoC's own four, ported
+function for function in [`src/ai/roc/`](../src/ai/roc/) (`MeleeAi.add` picks the set off
+`isRoc()`). They run on the same common.ai as the expansion's — there is no
+`Melee_V0\Scripts\common.ai` — so everything above about the build loop, the captain and the
+harvest plan holds, and what differs is the strategy:
+
+- **The army is a FOOD POOL**, not a unit count. `FoodPool(food, weak, id1, use1, strong, id2,
+  use2)` (common.ai 1193, `AiPlayer.foodPool`) spends `food` on the strong type once it is
+  allowed and on the weak one before — Grunts until a Bestiary stands and Raiders after, Ghouls
+  until a Black Citadel and a Slaughterhouse do. Each row asks for what is left of the pool once
+  the OTHER type's share is taken out, so the pool shifts over as the strong type comes in.
+- **The tech is gated on SUPPLY.** Every `forces_sequence` counts its Farms / Burrows / Moon Wells
+  / Ziggurats (plus the halls) and returns at the first tier it has not reached: a human buys
+  Knights at nine Farms, Mortar Teams at ten, Priests at eleven.
+- **A wave waits for its HEROES and a front line.** Each `setup_force` opens with
+  `AwaitMeleeHeroes()` (common.ai 2510, `AiPlayer.awaitMeleeHeroes`: once a second hero has ever
+  stood, the wave waits for it too unless an expansion is wanted) and then a count — five Footmen,
+  four Grunts/Raiders/Taurens. The captain POLLS these as `waveGate`. The undead's is its ghoul
+  split: the first wave takes four Ghouls and the second five, whatever stands; afterwards
+  everything past the five (under 200 lumber) or three it keeps chopping, once that and the
+  Abominations (counting two) come to four. `AG` is never put back after a wave, unlike the
+  expansion's.
+- **No `force_level`.** `min_creeps` keeps common.ai's -1, so `SingleMeleeAttack` picks a camp by
+  its third argument instead — `major_ok` (two Riflemen, two Head Hunters or a Wind Rider, a
+  Crypt Fiend, two Huntresses), which sends the wave at a MAJOR camp (levels 10–100) rather than
+  a minor one. The expansion's four always pass `false` there.
+- **No easy-computer `Sleep(240)`/`Sleep(60)`** around the waves (`MeleeScript.newbieSleeps`).
+- Smaller things that are the files' own: human.ai's `startup` latch (the opening holds at ten
+  food of Footmen until five stand, once); `basic_ranged` reading `GetUnitCount(COPTER)` where
+  it means Riflemen (kept); the second hero bought late, after the tier-up; the night elf's
+  "Ancient of Wind" upgrades gated on the Ancient of LORE (kept).
+
+One place reads past the file: elf.ai's last harvest line is `HarvestWood(1, 20)` — the SECOND
+town's forest — and a one-base elf has no town 1, so read literally every wisp past the first
+three would stand idle. While there is no town 1 the slice is asked of town 0. That fallback is
+ours. `tools/ai-roc-script-test.cjs` pins the seat, the food pools, the latch and the gates.

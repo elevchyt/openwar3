@@ -421,7 +421,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   nothing breaks, every fight is just balanced for the other game
   (`tools/sim-edition-data-test.cjs` pins the overlay, the rows and the multipliers together).
   A RoC client lists only `.w3m` maps and only RoC LAN rooms (`RoomInfo.edition`), and both
-  melee AIs drop rows the edition's tech tree lacks rather than naming TFT ids.
+  melee AIs drop rows the edition's tech tree lacks rather than naming TFT ids. The CLASSIC
+  computer on RoC plays RoC's OWN `Melee_V0\Scripts\*.ai` (`src/ai/roc/`, a different strategy
+  — food pools, supply-gated tech, waves that wait for heroes; docs/melee-ai.md "RoC's own
+  scripts"), never the expansion's files with the missing units taken out.
 - **Patches after 1.30.4:** read [`docs/patches.md`](docs/patches.md) before touching
   [`src/patches/`](src/patches/README.md), [`src/vfs/patch.ts`](src/vfs/patch.ts) or
   `tools/patch-*`. Every balance release Blizzard shipped after our 1.30.4 data (1.31.0 → 2.0.4)

@@ -2,11 +2,13 @@ import type { PlayableRace } from "../data/races";
 import type { SimUnit } from "../sim/world";
 import { AiPlayer, type AiHost, REGROUP_HP_FRACTION, RETREAT_HP_FRACTION, TOWN_RADIUS } from "./aiPlayer";
 import { AiCaster, CAST_PERIOD } from "./casting";
-import type { MeleeScript } from "./script";
+import type { AttackFlags, MeleeScript } from "./script";
 import { HUMAN_AI } from "./human";
 import { ORC_AI } from "./orc";
 import { UNDEAD_AI } from "./undead";
 import { ELF_AI } from "./elf";
+import { ROC_SCRIPTS } from "./roc";
+import { isRoc } from "../data/edition";
 import { MELEE_NEWBIE, MELEE_NORMAL } from "./ids";
 import { simProfile, perfNow } from "../sim/profile";
 
@@ -53,6 +55,8 @@ const REISSUE_SLACK = 128;
 const SIEGE_DAY_START = 4;
 const SIEGE_DAY_END = 12;
 
+/** The expansion's four scripts. Reign of Chaos plays its OWN (`Melee_V0\Scripts\*.ai`, a
+ *  different strategy — src/ai/roc/), picked by the edition when a seat is filled. */
 const SCRIPTS: Record<PlayableRace, MeleeScript> = {
   human: HUMAN_AI,
   orc: ORC_AI,
@@ -111,7 +115,7 @@ interface Brain {
    *  second, and two of the four scripts have a preamble with side effects (elf.ai counts its
    *  waves and holds the second one for four archers; undead.ai splits its ghouls). */
   prepared: boolean;
-  flags: { needsExp: boolean; hasSiege: boolean; airUnits: boolean; allowAirCreeps: boolean };
+  flags: AttackFlags;
   /** `CaptainRetreating()` — true from the moment the group breaks until it is home and
    *  healed, and every race script's attack loop stalls on it. */
   retreating: boolean;
@@ -132,7 +136,7 @@ export class MeleeAi {
   /** Seat one computer slot. `seed` is the match seed — see AiPlayer's constructor for why
    *  the AI draws from its own stream rather than the sim's. */
   add(player: number, race: PlayableRace, difficulty: number, startX: number, startY: number, seed: number): void {
-    const script = SCRIPTS[race];
+    const script = (isRoc() ? ROC_SCRIPTS : SCRIPTS)[race];
     if (!script) return;
     // One seat, one computer — `StartMeleeAI` is the map script's call to make and may be made
     // twice (see `ComputerPlusAi.add`, which carries the story). Two players behind one slot
@@ -293,7 +297,7 @@ export class MeleeAi {
     if (!b.started) {
       if (!script.firstWaveReady(ai)) return;
       b.started = true;
-      if (ai.meleeDifficulty() === MELEE_NEWBIE) {
+      if (ai.meleeDifficulty() === MELEE_NEWBIE && script.newbieSleeps !== false) {
         b.waveDelay = NEWBIE_FIRST_WAVE_DELAY;
         return;
       }
@@ -303,13 +307,18 @@ export class MeleeAi {
 
       script.setupForce(ai);
 
-      // attack_sequence's own four lines, in every race file:
+      // attack_sequence's own four lines, in every expansion race file:
       //   set level = force_level()
       //   set max_creeps = level * 4 / 5
       //   set min_creeps = max_creeps - 10   (floored at 0)
-      const level = script.forceLevel(ai);
-      ai.maxCreeps = Math.floor((level * 4) / 5);
-      ai.minCreeps = Math.max(0, ai.maxCreeps - 10);
+      // Reign of Chaos's files have none of them, so `min_creeps` keeps common.ai's -1.
+      if (script.forceLevel) {
+        const level = script.forceLevel(ai);
+        ai.maxCreeps = Math.floor((level * 4) / 5);
+        ai.minCreeps = Math.max(0, ai.maxCreeps - 10);
+      } else {
+        ai.minCreeps = -1;
+      }
       b.flags = script.attackFlags(ai);
       ai.allowAirCreeps = b.flags.allowAirCreeps;
       b.prepared = true;
@@ -336,7 +345,7 @@ export class MeleeAi {
    */
   private pickTarget(
     ai: AiPlayer,
-    flags: { needsExp: boolean; hasSiege: boolean; airUnits: boolean },
+    flags: AttackFlags,
   ): { id: number; x: number; y: number } | null {
     // take expansions as needed
     if (flags.needsExp) {
@@ -376,7 +385,16 @@ export class MeleeAi {
       if (camp) return { id: 0, x: camp.x, y: camp.y };
     }
 
-    // nothing better to do, so kill a creep camp — GetMinorCreep() = GetCreepCamp(0, 9, false)
+    // nothing better to do, so kill a creep camp — `if major_ok then MajorCreepAttack()`:
+    // GetMajorCreep() = GetCreepCamp(10, 100, allow_air_creeps). Only Reign of Chaos's scripts
+    // ever pass `major_ok` true; when there is no such camp left it falls to the minor one,
+    // as the next line falls to the enemy base — both OURS, for a map that has run out.
+    if (flags.majorOk) {
+      const major = ai.creepCamp(10, 100, ai.allowAirCreeps);
+      if (major) return { id: 0, x: major.x, y: major.y };
+    }
+
+    // …GetMinorCreep() = GetCreepCamp(0, 9, false)
     const minor = ai.creepCamp(0, 9, false);
     if (minor) return { id: 0, x: minor.x, y: minor.y };
 
@@ -558,7 +576,7 @@ export class MeleeAi {
     b.targetId = 0;
     b.prepared = false;
     this.setMode(b, "idle");
-    if (b.ai.meleeDifficulty() === MELEE_NEWBIE) b.waveDelay = NEWBIE_WAVE_GAP;
+    if (b.ai.meleeDifficulty() === MELEE_NEWBIE && b.script.newbieSleeps !== false) b.waveDelay = NEWBIE_WAVE_GAP;
   }
 
   private setMode(b: Brain, mode: CaptainMode): void {
