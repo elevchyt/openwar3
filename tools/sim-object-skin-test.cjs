@@ -75,15 +75,11 @@ if (!existsSync(MAP) || !existsSync(META)) {
   {
     const meta = readFileSync(META);
     const abil = (id) => ({ id, code: id, name: "Base " + id, levels: 1, levelData: [{ data: [], dataStr: [], buffs: [] }], targetFlags: [], tips: [], uberTips: [], buffFx: [], lightning: [], animNames: [], targetAttach: [] });
-    const regOf = () => {
-      const custom = new Map();
-      const base = new Map([["AIgx", abil("AIgx")]]);
-      return {
-        base: (id) => base.get(id), get: (id) => custom.get(id) ?? base.get(id), has: (id) => custom.has(id) || base.has(id),
-        setCustom: (id, d) => custom.set(id, d), buffFx: () => [],
-      };
-    };
-    const reg = regOf();
+    // The REAL registry, as the item half below uses the real ItemRegistry: a hand-rolled stand-in
+    // went stale the day the ability applier started asking `buffSource` (a buff a w3a edit points
+    // at — 6e97e848), and crashed this whole section on the first ability that names one.
+    const { AbilityRegistry } = B("data", "abilities.js");
+    const reg = new AbilityRegistry(new Map([["AIgx", abil("AIgx")]]));
     applyMapAbilityData(reg, file("war3map.w3a"), meta, wts);
     check("without the skin, A03G reads as its base", reg.get("A03G")?.name, "Base AIgx");
     applyMapAbilityData(reg, file("war3mapSkin.w3a"), meta, wts, { skin: true });
