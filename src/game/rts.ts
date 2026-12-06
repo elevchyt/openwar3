@@ -2026,6 +2026,31 @@ export class RtsController {
     return out.length ? out : null;
   }
 
+  /** The shared-control lane for one recipient (`HostSources.controlFor`, issue #397): who has
+   *  granted it control and how far — with a FULL grantor's research, since the recipient now
+   *  runs that player's production — and which of its own units an ally is driving. */
+  private controlFor(recipient: number): Pick<WorldSnapshot, "control" | "allyCommanded"> | null {
+    if (this.observerSeats.has(recipient)) return null;
+    const control: NonNullable<WorldSnapshot["control"]> = [];
+    for (const player of this.observedPlayers) {
+      if (player === recipient) continue;
+      const level = this.authority.controlGrant(player, recipient);
+      if (level <= 0) continue;
+      control.push(level >= 2
+        ? { player, level, research: Object.fromEntries(this.sim.tech?.researchedBy(player) ?? []) }
+        : { player, level });
+    }
+    const allyCommanded: number[] = [];
+    for (const u of this.sim.units.values()) {
+      if (u.owner === recipient && u.commandedBy !== undefined) allyCommanded.push(u.id);
+    }
+    if (!control.length && !allyCommanded.length) return null;
+    return {
+      ...(control.length ? { control } : {}),
+      ...(allyCommanded.length ? { allyCommanded } : {}),
+    };
+  }
+
   /** The players who have handed US full shared control — a leaver's team-mates, or a Full
    *  Shared Unit Control game's (issue #397): the rows of the Team Resources board, whose
    *  banks we now spend. In seat order. */
@@ -2035,10 +2060,41 @@ export class RtsController {
   }
 
   /** Is this one of OUR units an ally is driving (its last command was the ally's — #397)?
-   *  The sim's own mark, written by `Authority.execute`. */
+   *  The host reads the sim's own mark; a client, the lane the host sent it. */
   allyDrives(id: number): boolean {
+    if (this.frozenClient) return this.allyDriven.has(id);
     const u = this.sim.units.get(id);
     return !!u && u.owner === this.localPlayer && u.commandedBy !== undefined;
+  }
+
+  /** A LAN client's copy of the host's shared-control lane: the players whose grant it last
+   *  wrote into its matrix, and its own units an ally is driving (the dashed ring). */
+  private controlLane = new Set<number>();
+  private allyDriven = new Set<number>();
+
+  /** Write the shared-control lane into this client's alliance matrix and ledgers. The grants go
+   *  through `setPlayerAlliance`, so a grant changing hands is ANNOUNCED here exactly as on the
+   *  host (the matrix's onChange); a grantor missing from the lane has taken it back. */
+  private applyControlLane(snap: WorldSnapshot): void {
+    const me = snap.recipient;
+    const seen = new Set<number>();
+    for (const c of snap.control ?? []) {
+      seen.add(c.player);
+      this.alliances.set(c.player, me, AllianceType.SharedControl, true);
+      this.alliances.set(c.player, me, AllianceType.SharedAdvancedControl, c.level >= 2);
+      // …and the grantor's research, which the card and this client's authority price that
+      // player's production against.
+      if (c.research && this.sim.tech) {
+        for (const [id, level] of Object.entries(c.research)) this.sim.tech.setResearchLevel(c.player, id, level);
+      }
+    }
+    for (const p of this.controlLane) {
+      if (seen.has(p)) continue;
+      this.alliances.set(p, me, AllianceType.SharedAdvancedControl, false);
+      this.alliances.set(p, me, AllianceType.SharedControl, false);
+    }
+    this.controlLane = seen;
+    this.allyDriven = new Set(snap.allyCommanded ?? []);
   }
 
   /**
@@ -10131,7 +10187,17 @@ export class RtsController {
     // players' ledgers, which this client's own ledgers are not the place for.
     if (snap.watched) this.watchedLane = new Map(snap.watched.map((w) => [w.player, w]));
     // …and a player's team-mates' banks, for an allied building's panel (allyPanelOf).
-    if (snap.allies) this.allyLane = new Map(snap.allies.map((a) => [a.player, a]));
+    if (snap.allies) {
+      this.allyLane = new Map(snap.allies.map((a) => [a.player, a]));
+      // …written into the record store as well, because under FULL shared control this client
+      // spends a team-mate's bank, and its authority prices that against the ledger (#397).
+      for (const a of snap.allies) {
+        const stash = this.sim.stashOf(a.player);
+        stash.gold = a.gold;
+        stash.lumber = a.lumber;
+      }
+    }
+    this.applyControlLane(snap);
     // An older host stamps no count: treat everything sent as heard, so nothing is ever held.
     this.commandsAcked = snap.ack ?? this.commandsSent;
     const res = applyWorldSnapshot(this.sim, snap, (s) => {
@@ -10589,6 +10655,7 @@ export class RtsController {
         },
         watchedFor: (p) => this.watchedFor(p),
         alliesFor: (p) => this.alliesFor(p),
+        controlFor: (p) => this.controlFor(p),
       }, this.matchTime);
     } else if (link.latest()) {
       // Client: compare the authority's newest view against our own, for OUR seat — while that

@@ -519,6 +519,10 @@ export interface HostSources {
   /** The ally lane (`WorldSnapshot.allies`) for this recipient — its team-mates' banks — or
    *  null when it has none. Optional for the stub reason. */
   alliesFor?(player: number): Array<{ player: number; gold: number; lumber: number }> | null;
+  /** The shared-control lane (`WorldSnapshot.control` + `allyCommanded`) for this recipient,
+   *  or null when nobody shares control with it and none of its units is an ally's to drive.
+   *  Optional for the stub reason. */
+  controlFor?(player: number): Pick<WorldSnapshot, "control" | "allyCommanded"> | null;
 }
 
 /** How often the host emits. 20 Hz.
@@ -1037,6 +1041,9 @@ export class MatchLink {
       if (watched) snap.watched = watched;
       const allies = sources.alliesFor?.(player);
       if (allies) snap.allies = allies;
+      const control = sources.controlFor?.(player);
+      if (control?.control) snap.control = control.control;
+      if (control?.allyCommanded) snap.allyCommanded = control.allyCommanded;
       snap.ack = this.heard.get(peer) ?? 0;
       // Fx ride DUE broadcasts only: an expedited or rejoin catch-up send would otherwise
       // replay the same burst again at the next cadence. Filtered per recipient by

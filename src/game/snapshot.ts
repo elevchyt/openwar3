@@ -667,6 +667,16 @@ export interface WorldSnapshot {
    *  units, as on the watcher's lane. Optional: an older host sends none and the panel reads
    *  the client's own (stale) ledger. */
   allies?: Array<{ player: number; gold: number; lumber: number }>;
+  /** Only in a PLAYER's payload: every player that has granted the recipient SHARED CONTROL
+   *  (issue #397) — `level` 1 its units, 2 everything (`Authority.controlGrant`) — and, for a
+   *  FULL grant, that player's research, because the recipient now runs that player's
+   *  production and the card is priced against the owner's tech (a team-mate's research is not
+   *  scouting information). A client writes these into its own alliance matrix, which is how
+   *  "You have been granted control of %s's units." reaches it. Absent = nobody. */
+  control?: Array<{ player: number; level: number; research?: Record<string, number> }>;
+  /** Only in a PLAYER's payload: the recipient's OWN units whose last command was an ALLY's —
+   *  the units its selection ring draws dashed (issue #397, `SimUnit.commandedBy`). */
+  allyCommanded?: number[];
   /**
    * How many commands the host had RECEIVED from this recipient when it built the payload —
    * refused ones included, since a refusal is an answer too (`MatchLink.heard`).
