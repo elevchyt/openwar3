@@ -205,6 +205,20 @@ a:hover {
   height: auto;
   filter: drop-shadow(0 12px 30px rgb(0 0 0 / 0.8));
 }
+.hero__brand {
+  position: relative;
+  line-height: 0;
+}
+/* The ALPHA tag: tucked into the empty corner above "AR", right of the III. */
+.hero__alpha {
+  position: absolute;
+  top: 9%;
+  right: 1%;
+  width: 21%;
+  height: auto;
+  transform: rotate(8deg);
+  filter: drop-shadow(0 4px 8px rgb(0 0 0 / 0.85));
+}
 .hero__tagline {
   margin: 4px 0 6px;
   text-wrap: balance;

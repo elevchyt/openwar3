@@ -133,16 +133,20 @@ export default async function Home() {
           </div>
           <div className="hero__content">
             <h1 className="sr-only">OpenWar3</h1>
-            <Image
-              className="hero__logo"
-              src="/openwar3-logo.avif"
-              alt=""
-              draggable={false}
-              width={1683}
-              height={935}
-              priority
-              sizes="(max-width: 720px) 78vw, 400px"
-            />
+            <div className="hero__brand">
+              <Image
+                className="hero__logo"
+                src="/openwar3-logo.avif"
+                alt=""
+                draggable={false}
+                width={1683}
+                height={935}
+                priority
+                sizes="(max-width: 720px) 78vw, 400px"
+              />
+              {/* a separate picture laid over the logo, so it comes off without touching the logo */}
+              <Image className="hero__alpha" src="/alpha-tag.svg" alt="Alpha" draggable={false} width={200} height={64} priority />
+            </div>
             <p className="hero__tagline">Warcraft III: The Frozen Throne, rebuilt in the open.</p>
             <p className="hero__lede">
               A modern, open-source reimplementation of the Warcraft III engine.
