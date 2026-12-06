@@ -2166,9 +2166,12 @@ Echo Isles: town hall + 5 workers, 500/150, teams unchanged.
 - **Custom-ability *behaviour*** — object data now gives a custom ability its real numbers, but only abilities whose base
   `code` is in `KNOWN_ABILITIES` (src/data/abilities.ts) actually *do* anything; an unknown base code loads as data but
   stays passive/uncastable (graceful, but inert).
-- **Events still missing:** `EVENT_PLAYER_UNIT_UPGRADE_*` (a structure's tier upgrade). *(`..._RESEARCH_*` landed —
-  issue #242; `_SUMMON` and `_SELL`/`_SELL_ITEM` fire; `..._SELECTED`/`_DESELECTED` — 7.28; `EVENT_PLAYER_STATE_LIMIT`
-  — 7.2i.)*
+- **Events:** none of common.j's unit events is left unraised. The last was `EVENT_(PLAYER_)UNIT_UPGRADE_*` (29–31 /
+  66–68, a structure's tier upgrade): queued, cancelled and landed in the sim exactly as research is (`noteUpgrade`,
+  FINISH after the morph so `GetUnitTypeId` already reads the Keep), with the building as `GetTriggerUnit` — common.j
+  declares no other response for them (`tools/jass-upgrade-event-test.cjs`). Which type the real client reports for a
+  building MID-upgrade is unverified; we report the one it still has. *(`..._RESEARCH_*` — issue #242; `_SUMMON` and
+  `_SELL`/`_SELL_ITEM` fire; `..._SELECTED`/`_DESELECTED` — 7.28; `EVENT_PLAYER_STATE_LIMIT` — 7.2i.)*
 - **Natives on demand** — use `pnpm jass:coverage` to prioritise what is left, and see the caveat on its number above
   (it is a floor: anything a map reaches through a BJ is under-counted).
 - **The 7.23 weather ambient sound bed** (`AmbientSound` — "AmbientSoundRain") is parsed off `Weather.slk` onto the def

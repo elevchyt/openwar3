@@ -1851,6 +1851,18 @@ export interface ResearchEvent {
   phase: "start" | "cancel" | "finish";
 }
 
+/** A structure's TIER UPGRADE milestone (EVENT_(PLAYER_)UNIT_UPGRADE_*, common.j 29–31 player /
+ *  66–68 unit) — a Town Hall becoming a Keep, a Scout Tower a Guard Tower. common.j declares no
+ *  response of its own for these: the building is GetTriggerUnit. It is reported as it stands
+ *  at that moment, so a FINISH is raised after the morph and reads the new type; which type the
+ *  real client reports for a building mid-upgrade is unverified, and we report the one it still
+ *  has. `toTypeId` is the type the job turns it into. */
+export interface UpgradeEvent {
+  building: EventUnitInfo;
+  toTypeId: string;
+  phase: "start" | "cancel" | "finish";
+}
+
 export interface SellUnitEvent {
   shop: EventUnitInfo; // GetSellingUnit (and GetTriggerUnit)
   sold: EventUnitInfo; // GetSoldUnit
@@ -4746,6 +4758,7 @@ export class SimWorld {
   captureConstruct = false; // EVENT_(PLAYER_)UNIT_CONSTRUCT_* (7.17)
   captureTrain = false; // EVENT_(PLAYER_)UNIT_TRAIN_* (7.17)
   captureResearch = false; // EVENT_(PLAYER_)UNIT_RESEARCH_* (common.j 35–37 / 72–74)
+  captureUpgrade = false; // EVENT_(PLAYER_)UNIT_UPGRADE_* (common.j 29–31 / 66–68)
   captureHeroEvents = false; // EVENT_PLAYER_HERO_LEVEL / _SKILL (7.17)
   captureItems = false; // EVENT_(PLAYER_)UNIT_PICKUP/DROP/USE/SELL_ITEM (7.18)
   captureSellUnits = false; // EVENT_(PLAYER_)UNIT_SELL — a unit bought from a shop (269/286)
@@ -4791,6 +4804,7 @@ export class SimWorld {
   private constructEvents: ConstructEvent[] = [];
   private trainEvents: TrainEvent[] = [];
   private researchEvents: ResearchEvent[] = [];
+  private upgradeEvents: UpgradeEvent[] = [];
   private sellUnitEvents: SellUnitEvent[] = [];
   private summonEvents: SummonEvent[] = [];
   private heroEvents: HeroEvent[] = [];
@@ -7034,6 +7048,7 @@ export class SimWorld {
     const b = this.units.get(buildingId)?.building;
     if (!b || b.queue.length >= MAX_BUILD_QUEUE) return false;
     b.queue.push({ kind: "upgrade", unitId: toUnitId, timeLeft: time, buildTime: time });
+    this.noteUpgrade(buildingId, toUnitId, "start"); // EVENT_(PLAYER_)UNIT_UPGRADE_START
     return true;
   }
 
@@ -7152,6 +7167,7 @@ export class SimWorld {
       }
     }
     if (job.kind === "research") this.noteResearch(buildingId, job.unitId, "cancel");
+    if (job.kind === "upgrade") this.noteUpgrade(buildingId, job.unitId, "cancel");
     return job;
   }
 
@@ -9189,6 +9205,8 @@ export class SimWorld {
           } else if (job.kind === "upgrade") {
             this.morphUnit(u, job.unitId);
             this.stats.upgraded(u.owner, this.scoreValue(job.unitId)); // the score screen (matchStats.ts)
+            // Raised AFTER the morph, so a handler's GetUnitTypeId already reads the new tier.
+            this.noteUpgrade(u.id, job.unitId, "finish"); // EVENT_(PLAYER_)UNIT_UPGRADE_FINISH
           } else if (job.kind === "revive") {
             const f = this.fallen.get(job.heroId);
             if (f) this.completeRevive(u, b, f, job.buyer);
@@ -12428,6 +12446,19 @@ export class SimWorld {
     if (!this.captureResearch) return;
     const b = this.units.get(buildingId);
     if (b) this.researchEvents.push({ building: eventInfo(b), techId, phase });
+  }
+  /** Record a tier-upgrade milestone (`captureUpgrade`): queued, cancelled, or landed. */
+  private noteUpgrade(buildingId: number, toTypeId: string, phase: UpgradeEvent["phase"]): void {
+    if (!this.captureUpgrade) return;
+    const b = this.units.get(buildingId);
+    if (b) this.upgradeEvents.push({ building: eventInfo(b), toTypeId, phase });
+  }
+  /** Tier-upgrade events since the last drain (`captureUpgrade`). */
+  drainUpgradeEvents(): UpgradeEvent[] {
+    if (!this.upgradeEvents.length) return this.upgradeEvents;
+    const out = this.upgradeEvents;
+    this.upgradeEvents = [];
+    return out;
   }
   /** Research events since the last drain (`captureResearch`). */
   drainResearchEvents(): ResearchEvent[] {

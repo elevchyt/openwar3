@@ -91,6 +91,12 @@ export interface ResearchEvent {
   techId: string;
   phase: "start" | "cancel" | "finish";
 }
+/** A structure's tier upgrade (EVENT_(PLAYER_)UNIT_UPGRADE_*): the building (GetTriggerUnit). */
+export interface UpgradeEvent {
+  building: UnitSnapshot;
+  toTypeId: string;
+  phase: "start" | "cancel" | "finish";
+}
 /** A unit BOUGHT from a shop — EVENT_(PLAYER_)UNIT_SELL. `shop` is GetSellingUnit (and the
  *  subject a unit-scoped registration watches, as with a sold ITEM), `sold` is GetSoldUnit. */
 export interface SellUnitEvent {
@@ -242,6 +248,13 @@ const EVENT_PLAYER_UNIT_TRAIN_FINISH = 34;
 const EVENT_UNIT_TRAIN_START = 69;
 const EVENT_UNIT_TRAIN_CANCEL = 70;
 const EVENT_UNIT_TRAIN_FINISH = 71;
+// A structure's tier upgrade (common.j 29–31 player / 66–68 unit).
+const EVENT_PLAYER_UNIT_UPGRADE_START = 29;
+const EVENT_PLAYER_UNIT_UPGRADE_CANCEL = 30;
+const EVENT_PLAYER_UNIT_UPGRADE_FINISH = 31;
+const EVENT_UNIT_UPGRADE_START = 66;
+const EVENT_UNIT_UPGRADE_CANCEL = 67;
+const EVENT_UNIT_UPGRADE_FINISH = 68;
 // Research (common.j 35–37 player / 72–74 unit) — the block right after training's.
 const EVENT_PLAYER_UNIT_RESEARCH_START = 35;
 const EVENT_PLAYER_UNIT_RESEARCH_CANCEL = 36;
@@ -2477,6 +2490,22 @@ export class Interpreter {
       ]);
       const playerEvt = e.phase === "start" ? EVENT_PLAYER_UNIT_RESEARCH_START : e.phase === "cancel" ? EVENT_PLAYER_UNIT_RESEARCH_CANCEL : EVENT_PLAYER_UNIT_RESEARCH_FINISH;
       const unitEvt = e.phase === "start" ? EVENT_UNIT_RESEARCH_START : e.phase === "cancel" ? EVENT_UNIT_RESEARCH_CANCEL : EVENT_UNIT_RESEARCH_FINISH;
+      this.dispatchToRegs(responses, this.unitEventRegs(unitEvt, playerEvt), (reg) =>
+        (reg.kind === "playerUnitEvent" && this.playerUnitEventMatches(reg, playerEvt, e.building.owner, b)) ||
+        (reg.kind === "unitEvent" && this.unitEventIs(reg, unitEvt) && this.paramUnitIs(reg, b)));
+    }
+  }
+
+  /** Pump tier-upgrade events — a structure began, abandoned or finished becoming its next
+   *  tier (Town Hall → Keep). common.j declares no response under these three events: the
+   *  building is GetTriggerUnit, the unit a unit-scoped registration watches and what a
+   *  filter is asked about. On FINISH it is already the new type. */
+  pumpUpgradeEvents(events: ReadonlyArray<UpgradeEvent>): void {
+    for (const e of events) {
+      const b = this.rt.unitForSim(e.building);
+      const responses = new Map<string, JassValue>([["TriggerUnit", b]]);
+      const playerEvt = e.phase === "start" ? EVENT_PLAYER_UNIT_UPGRADE_START : e.phase === "cancel" ? EVENT_PLAYER_UNIT_UPGRADE_CANCEL : EVENT_PLAYER_UNIT_UPGRADE_FINISH;
+      const unitEvt = e.phase === "start" ? EVENT_UNIT_UPGRADE_START : e.phase === "cancel" ? EVENT_UNIT_UPGRADE_CANCEL : EVENT_UNIT_UPGRADE_FINISH;
       this.dispatchToRegs(responses, this.unitEventRegs(unitEvt, playerEvt), (reg) =>
         (reg.kind === "playerUnitEvent" && this.playerUnitEventMatches(reg, playerEvt, e.building.owner, b)) ||
         (reg.kind === "unitEvent" && this.unitEventIs(reg, unitEvt) && this.paramUnitIs(reg, b)));

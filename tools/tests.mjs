@@ -273,6 +273,7 @@ export const SUITES = {
     { file: "jass-ability-blz-test.cjs", data: true },
     { file: "jass-summon-test.cjs", data: true },
     { file: "jass-research-event-test.cjs", data: true },
+    { file: "jass-upgrade-event-test.cjs", data: true },
     { file: "jass-lightning-test.cjs", data: true },
     { file: "jass-effect-blz-test.cjs", data: true },
     { file: "jass-imagery-test.cjs", data: true },

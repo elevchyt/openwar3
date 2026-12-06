@@ -415,5 +415,33 @@ console.log("\n-- research raises EVENT_(PLAYER_)UNIT_RESEARCH_START / CANCEL / 
   check("with captureResearch off nothing is recorded", world.drainResearchEvents().length, 0);
 }
 
+console.log("\n-- a tier upgrade raises EVENT_(PLAYER_)UNIT_UPGRADE_START / CANCEL / FINISH ---------");
+
+{
+  // A Town Hall becoming a Keep. common.j declares no response for these, so the building is
+  // the whole payload (GetTriggerUnit); FINISH is raised after the morph, so a handler that
+  // asks GetUnitTypeId already reads the Keep (this fixture has no unit rows to morph with).
+  newWorld();
+  world.captureUpgrade = true;
+  const hall = building("htow", 0);
+  const view = (evs) => evs.map((e) => [e.phase, e.building.id, e.toTypeId]);
+  check("an unwatched drain is empty", world.drainUpgradeEvents().length, 0);
+  world.enqueueUpgrade(hall.id, "hkee", 5);
+  check("queueing raises START", view(world.drainUpgradeEvents()), [["start", hall.id, "hkee"]]);
+  world.cancelTrainAt(hall.id, 0);
+  check("cancelling raises CANCEL", view(world.drainUpgradeEvents()), [["cancel", hall.id, "hkee"]]);
+  world.enqueueUpgrade(hall.id, "hkee", 5);
+  world.drainUpgradeEvents();
+  for (let i = 0; i < 20 && hall.building.queue.length; i++) tickQueues(1);
+  const fin = world.drainUpgradeEvents();
+  check("landing raises FINISH", view(fin), [["finish", hall.id, "hkee"]]);
+  check("…and the owner on the event", fin[0]?.building.owner, 0);
+  check("research raises none of them", (() => { world.captureResearch = true; research(0, building("hbar", 0), "Rhde"); return world.drainUpgradeEvents().length; })(), 0);
+  newWorld();
+  const h2 = building("htow", 0);
+  world.enqueueUpgrade(h2.id, "hkee", 5);
+  check("with captureUpgrade off nothing is recorded", world.drainUpgradeEvents().length, 0);
+}
+
 console.log(failed ? `\nFAILED (${failed})` : "\nproduction: all checks passed");
 process.exit(failed ? 1 : 0);

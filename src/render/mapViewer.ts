@@ -6308,6 +6308,7 @@ export class MapViewerScene {
     sw.captureConstruct = any("playerUnitEvent", 26, 28) || any("unitEvent", 64, 65);
     sw.captureTrain = any("playerUnitEvent", 32, 34) || any("unitEvent", 69, 71);
     sw.captureResearch = any("playerUnitEvent", 35, 37) || any("unitEvent", 72, 74);
+    sw.captureUpgrade = any("playerUnitEvent", 29, 31) || any("unitEvent", 66, 68);
     sw.captureHeroEvents = any("playerUnitEvent", 41, 42) || any("unitEvent", 78, 79);
     sw.captureSpells = any("playerUnitEvent", 272, 276) || any("unitEvent", 289, 293);
     // …and a pressed item's SPELL_CAST is heard before its effect (SimWorld.castNoted).
@@ -6410,6 +6411,8 @@ export class MapViewerScene {
       if (trains.length) engine.interp.pumpTrainEvents(trains);
       const research = sw.drainResearchEvents();
       if (research.length) engine.interp.pumpResearchEvents(research);
+      const upgrades = sw.drainUpgradeEvents();
+      if (upgrades.length) engine.interp.pumpUpgradeEvents(upgrades);
       const sales = sw.drainSellUnitEvents();
       if (sales.length) engine.interp.pumpSellUnitEvents(sales);
       const summons = sw.drainSummonEvents();
