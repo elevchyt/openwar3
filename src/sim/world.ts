@@ -6147,15 +6147,25 @@ export class SimWorld {
   private allUnitSlots: number = MELEE.MAX_STOCK_UNIT_SLOTS;
 
   setAllTypeSlots(kind: "item" | "unit", slots: number): void {
-    if (kind === "item") this.allItemSlots = Math.max(0, slots);
+    if (kind === "item") this.allItemSlots = SimWorld.itemSlotCap(slots);
     else this.allUnitSlots = Math.max(0, slots);
   }
 
   setTypeSlots(shopId: number, kind: "item" | "unit", slots: number): void {
     const b = this.units.get(shopId)?.building;
     if (!b) return;
-    if (kind === "item") b.stockItemSlots = Math.max(0, slots);
+    if (kind === "item") b.stockItemSlots = SimWorld.itemSlotCap(slots);
     else b.stockUnitSlots = Math.max(0, slots);
+  }
+
+  /** A script may LOWER a shop's item type slots but never raise them past eleven
+   *  (bj_MAX_STOCK_ITEM_SLOTS): on the real client a map that removed Select Hero and set
+   *  "Neutral Building - Limit Market to 12 item slots" still had AddItemToStock stop at
+   *  eleven (hiveworkshop 323363 — "adds only up to 11 items … nothing seems to work"). A
+   *  twelve-ware ITEM shop exists only through its object data (`Sellitems`; issue #455).
+   *  Nothing says the same of UNIT slots, so those are left as the script sets them. */
+  private static itemSlotCap(slots: number): number {
+    return Math.max(0, Math.min(MELEE.MAX_STOCK_ITEM_SLOTS, slots));
   }
 
   private typeSlots(b: BuildingState, kind: "item" | "unit"): number {

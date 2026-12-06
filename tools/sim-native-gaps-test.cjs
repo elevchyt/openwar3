@@ -188,6 +188,19 @@ console.log("\nevery shop at once");
   check("RemoveItemFromAllStock takes it off every shelf", [market.building.stock.has("rat6"), merchant.building.stock.has("rat6")], [false, false]);
 }
 
+console.log("\na script cannot give a shop a twelfth item slot (issue #455)");
+{
+  const market = unit({ typeId: "nmrk", building: { constructionLeft: 0, queue: [] } });
+  hooks.setTypeSlots(market.id, "item", 12); // Limit Market to 12 item slots
+  const items = ["rat6", "rat9", "ratc", "ratf", "rde1", "rde2", "rde3", "rde4", "rlif", "bspd", "pghe", "pgma"];
+  for (const id of items) hooks.addToStock(market.id, id, "item", 1, 1);
+  check("AddItemToStock still stops at eleven", [...market.building.stock.values()].filter((s) => s.kind === "item").length, 11);
+  hooks.setTypeSlots(market.id, "item", 4);
+  check("…but a script may lower the cap", market.building.stockItemSlots, 4);
+  hooks.setTypeSlots(market.id, "unit", 12);
+  check("unit slots are left as the script sets them", market.building.stockUnitSlots, 12);
+}
+
 console.log("\nSetPlayerTaxRate pays a share of gathered income to another player");
 {
   const w = new SimWorld(grid, 1, { get: () => undefined }, undefined, { get: (id) => UNITS[id] });

@@ -15243,7 +15243,17 @@ export class MapViewerScene {
     //
     // The same pass carries the Marketplace, whose stock is RANDOM: two rolled items can want
     // the same slot, and the loser takes the next free one rather than disappearing.
-    const taken = new Set<number>([3 + 2 * 4]); // (3,2) — Cancel
+    //
+    // (3,2) is held back only while there is a CANCEL to put there — and a shop has one only
+    // with a production queue (the building card pushes it on `queueLength`). It used to be
+    // held always, which is what cost a twelve-ware item shop its twelfth (issue #455). The
+    // corner's other claimant, Select User (`[Anei] Buttonpos=3,2`), is NOT reserved for: it
+    // is the button that gives way. Measured on the real client (hiveworkshop 297645, #14:
+    // a Goblin Merchant with eleven wares and Select User, given a twelfth): "it replaced the
+    // Select Hero button", whether the new ware asked for (0,0) or for (3,2) itself — and the
+    // opening post of the same thread is a map that lost Select Hero to a full shelf. So the
+    // wares are seated first and layoutCard drops Select User when nothing is left for it.
+    const taken = new Set<number>(sel.queueLength ? [3 + 2 * 4] : []); // (3,2) — Cancel
     const slots = new Map<string, number>();
     const claim = (id: string, want: number): void => {
       let s = want;
@@ -15571,7 +15581,9 @@ export class MapViewerScene {
       }
     }
     // A card with more than twelve buttons has nowhere left to put the rest; they stay out
-    // rather than overwriting a seated one (only reachable on absurd custom data).
+    // rather than overwriting a seated one. The one real case is an item shop with twelve
+    // wares, whose Select User is pushed LAST so that it is the button left out — which is
+    // what the real client does (issue #455; pushShopButtons).
     return taken.filter((c): c is CommandButton => !!c);
   }
 
@@ -15749,7 +15761,9 @@ export class MapViewerScene {
       // the same cell `[Aroo] Buttonpos=3,2` asks for, and on the Ancient of Wonders the real
       // client keeps Uproot in the corner and seats Select User beside it at (2,2) (the
       // developer's screenshot). layoutCard is first-come-first-served, so the engine's own
-      // shop button has to come after the unit's own abilities to lose that tie.
+      // shop button has to come after the unit's own abilities to lose that tie — and on a
+      // shop whose wares fill all twelve cells it loses the card altogether, as the real
+      // client's does (issue #455; pushShopButtons).
       this.pushSelectUserButton(sel, out);
       return out;
     }
