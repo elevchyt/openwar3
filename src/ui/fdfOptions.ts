@@ -143,6 +143,9 @@ export async function mountOptions(
     // surgery here, so the panel stays one declarative file — see src/overrides/.
     overrides: [OW3_STRINGS, OPTIONS_MENU_OVERRIDE],
     buttonWidthScale: 1.35, // the category + OK/Cancel buttons fill the widescreen chain slot
+    // A row label is one line, smaller if it must: the rows chain off each other's labels, and a
+    // translation that breaks one (German "Einheiten-|nSchatten:") pushed every row under it down.
+    oneLineLabels: true,
     handlers: {
       GameplayButton: () => void showPanel("gameplay"),
       VideoButton: () => void showPanel("video"),

@@ -12,6 +12,7 @@ import {
 import { fadePanels, FADE_MS, LATE_PANEL_DELAY_MS, type PanelDirection } from "./anim";
 import { applyOverride, layer, type FdfOverride } from "../../overrides";
 import { widescreen } from "../widescreen";
+import { fitRowLabels, joinLabelBreaks } from "./rowLabels";
 import {
   buildCheckBox, buildEditBox, buildList, buildPopup, buildScrollFrame, buildSlider, buildTextArea,
   widgetKind,
@@ -29,6 +30,11 @@ import {
 // real GlueScreen-Button1-BackdropBorder.blp (256×32): tiles 0–3 are straight edge
 // strips, 4–7 are the corners. These indices are tuned against the live render.
 const EDGE_TILE = { L: 0, R: 1, T: 2, B: 3, UL: 4, UR: 5, LL: 6, LR: 7 };
+
+/** The space (world units) a `oneLineLabels` row label keeps before its pulldown's frame. Ours:
+ *  the pulldown's blue face starts 0.012 inside that frame (`OptionsPopupMenuTemplate`'s
+ *  SetPoint), so this is a little under half the gap the visible type ends up with. */
+const ROW_LABEL_GAP = 0.004;
 
 /**
  * OUR flag, not the game's: "put an opaque plate under this backdrop's background".
@@ -118,6 +124,12 @@ export interface FdfScreenOptions {
   handlers?: FdfScreenHandlers;
   /** frameName → literal text, overriding the FDF (e.g. "Battle.net" → "Online"). */
   textOverrides?: Record<string, string>;
+  /**
+   * Keep every row label (a TEXT frame named `…Label`) on ONE line: a line break its string
+   * carries is joined, and a label that would reach its `…Backdrop` pulldown is set smaller.
+   * For a settings screen, whose rows chain off each other's labels — see `rowLabels.ts`.
+   */
+  oneLineLabels?: boolean;
   /** BUTTON frameName → accelerator letter, overriding its `ControlShortcutKey`. The
    *  accelerator and the gilded letter in the caption are one thing to the player, so a
    *  screen that renames a button with `textOverrides` has to re-point its shortcut too —
@@ -279,8 +291,16 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
     const vw = overlay.clientWidth || window.innerWidth;
     const vh = overlay.clientHeight || window.innerHeight;
     const fit = opts.stretchRoot ? stretchBox(vw, vh) : fitBox(vw, vh);
-    const measureLines: MeasureTextLines = (f, w) => measureTextFrameLines(f, lib, opts.textOverrides ?? {}, fit, w);
+    // The text every frame is measured and painted with: the caller's overrides, and on a screen
+    // whose row labels stay on one line, those labels with their line breaks joined (rowLabels.ts).
+    let texts: Record<string, string> = opts.textOverrides ?? {};
+    const measureLines: MeasureTextLines = (f, w) => measureTextFrameLines(f, lib, texts, fit, w);
     root = makeRoot(measureLines);
+    if (opts.oneLineLabels) {
+      const joined: Record<string, string> = {};
+      joinLabelBreaks(root, lib, joined, texts);
+      texts = { ...joined, ...texts };
+    }
     // Root fills the full screen width (worldW × 0.6) so TOPRIGHT-anchored frames land
     // on the screen's right edge, not a centred 4:3 box's right edge. A CENTRED root
     // instead keeps its own Width/Height and sits in the middle — how the game puts a
@@ -295,19 +315,20 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
     // on the loading screen parked "WAITING FOR OTHER PLAYERS" 45px left of its bar.
     const { tree } = layout(
       root, box, widescreen(opts.buttonWidthScale ?? 1, 1, vw / vh),
-      (f) => measureTextFrame(f, lib, opts.textOverrides ?? {}, fit),
+      (f) => measureTextFrame(f, lib, texts, fit),
       measureLines,
     );
     renderFrame(tree, overlay, {
       lib, fit, blpCanvas, overlay,
       handlers: opts.handlers ?? {},
-      textOverrides: opts.textOverrides ?? {},
+      textOverrides: texts,
       shortcutOverrides: opts.shortcutOverrides ?? {},
       sprites: opts.sprites ?? {},
       hidden: new Set(opts.hidden ?? []),
       dropdownButtons: new Set(opts.dropdownButtons ?? []),
       scrollAt, shortcuts, elements, controls, disposers, backdrops,
     });
+    if (opts.oneLineLabels) fitRowLabels(elements, ROW_LABEL_GAP * fit.scale);
     opts.onBuild?.(screen);
     // A rebuild in the middle of a panel fade (see `animate`) carries the fade's current alpha
     // onto the elements it just made — fresh DOM is fully opaque, and painted so it would put

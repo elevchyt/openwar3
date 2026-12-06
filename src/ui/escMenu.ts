@@ -338,6 +338,7 @@ export class EscMenu {
         skin: this.skin,
         centerRoot: true,
         overrides: [OW3_STRINGS, ESC_TEMPLATES_OVERRIDE, ESC_OPTIONS_OVERRIDE],
+        oneLineLabels: true, // the Options panels' rows, as on the glue screen (ui/fdf/rowLabels.ts)
         buildRoot: (lib) => this.rootFrame(lib),
         handlers: this.handlers(),
         onBuild: (built) => this.onBuild(built),
