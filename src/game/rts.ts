@@ -8556,6 +8556,13 @@ export class RtsController {
     if (!found) return false;
     const err = this.sim.neutralCastRefusal(shopId, this.localPlayer, abilityId);
     if (err !== null) return this.refuseOrder(err);
+    // Spy / Charge Gold and Lumber have no aim (SimWorld.NEUTRAL_INSTANT_CODES): the press IS
+    // the order, sent at the building's own spot, and nothing is left armed.
+    if (SimWorld.NEUTRAL_INSTANT_CODES.has(found.ab.code)) {
+      const shop = this.sim.units.get(shopId);
+      if (shop) this.execute(this.localPlayer, { c: "neutralcast", shopId, abilityId, x: shop.x, y: shop.y });
+      return false;
+    }
     this.armedCast = { code: found.ab.code, target: "point", area: 0, shopId, abilityId };
     this.orderMode = "cast";
     return true;

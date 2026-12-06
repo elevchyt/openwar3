@@ -281,7 +281,16 @@ export interface SpellApi {
   treeNear(from: SimUnit, x: number, y: number, reach: number): { x: number; y: number } | null;
   /** Mount (`Acoi`): the nearest partner of the row's type comes to the caster and the two
    *  become the row's `UnitID1` (SimWorld.couple). False when nobody is in `Area1`. */
-  couple(caster: SimUnit, def: AbilityDef, rank: number): boolean;
+  couple(caster: SimUnit, def: AbilityDef, rank: number, partnerId?: number): boolean;
+  /** Load Pilot (`Atlp`): `pilot` climbs into `host`'s one-seat hold (SimWorld.issueGarrison). */
+  boardPilot(host: SimUnit, pilot: SimUnit): boolean;
+  /** Drop Pilot (`Atdp`): everybody in `host`'s hold is put down beside it, now. */
+  dropPilots(host: SimUnit): void;
+  /** Take a price off a player's bank — false, and nothing taken, when it cannot pay. */
+  chargePlayer(owner: number, gold: number, lumber: number): boolean;
+  /** Neutral Spies (`Ansp`): every structure of a player hostile to `owner` is lit for `seconds`
+   *  for `owner`'s side, invisible ones detected when `detect`. Answers how many were shown. */
+  revealEnemyStructures(owner: number, team: number, seconds: number, detect: boolean): number;
   /** Dismount (`Adec`): the rider splits back into the row's DataA and DataB. */
   decouple(caster: SimUnit, def: AbilityDef, rank: number): void;
   /** Take a friendly STRUCTURE off the map and pay its salvage back (`Auns` Unsummon).
@@ -1249,7 +1258,7 @@ export const POLARITY_SPELLS: Record<string, { healsUndead: boolean; error: stri
  * same polarity `worthDispelling` reads — enemy buffs and allied debuffs (see `Advm` below) —
  * so an aim that asks `worthDispelling` is also an aim at the Destroyer's mana.
  */
-export const DISPEL_CODES = new Set(["Aprg", "Adis", "Aadm", "Advm"]);
+export const DISPEL_CODES = new Set(["Aprg", "Adis", "Aadm", "Advm", "Adch"]);
 
 /**
  * IS THERE ANYTHING ON THIS UNIT WORTH DISPELLING? — the one reading the whole family shares.
@@ -4723,6 +4732,101 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // splits back into (`earc`, `ehip`). The world does the meeting (SimWorld.couple).
   Acoi: (api, caster, def, rank) => { api.couple(caster, def, rank); },
   Adec: (api, caster, def, rank) => { api.decouple(caster, def, rank); },
+
+  // Mount Hippogryph (`Acoa`) / Pick up Archer (`Acoh`) — the AIMED twins of `Acoi`: the same
+  // DataA partner (`ehip` / `earc`) and `UnitID1` result (`ehpr`), but `Order=mounthippogryph` /
+  // `loadarcher` are unit orders (UI\TriggerData.txt `unitorderutarg`) with Rng1 100, so the
+  // partner is the unit clicked. No stock unit carries either; the Archer and the Hippogryph
+  // carry `Aco2`/`Aco3`, both `Acoi`.
+  Acoa: (api, caster, def, rank, ctx) => { api.couple(caster, def, rank, ctx.targetId); },
+  Acoh: (api, caster, def, rank, ctx) => { api.couple(caster, def, rank, ctx.targetId); },
+
+  // Load Pilot (`Atlp`) / Drop Pilot (`Atdp`) — the Chaos-era tank's one-seat cockpit. `Atlp`
+  // is aimed at `ground,player` (its own side's walker) with Rng1 80, and the hold it fills is a
+  // transport's (SimWorld.cargoHold reads it as `Acar` with one seat); `Atdp` has no columns at
+  // all and empties it. No stock unit carries either.
+  Atlp: (api, caster, _def, _rank, ctx) => {
+    const t = api.getUnit(ctx.targetId);
+    if (!t || t === caster || t.owner !== caster.owner || t.flying) return;
+    api.boardPilot(caster, t);
+  },
+  Atdp: (api, caster) => api.dropPilots(caster),
+
+  // Mind Rot (`ANmr`) — "Drains <ANmr,DataA1> mana from a target enemy unit over <ANmr,Dur1>
+  // seconds." (NeutralAbilityStrings.) AbilityMetaData names DataA `Nmr1` "Mana Drained per
+  // Second", so the 5 is a RATE for Dur1 30 / HeroDur1 10 — the mana bar's regeneration turned
+  // negative, as Siphon Mana's victim side is. Its buff is `BNmr`.
+  ANmr: (api, caster, def, rank, ctx) => {
+    const t = api.getUnit(ctx.targetId);
+    if (!t || !api.hostile(caster, t) || t.maxMana <= 0) return;
+    const lvl = lv(def, rank);
+    if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
+    api.applyBuff(t, { kind: "manaRegen", group: "mindrot", timeLeft: dur(lvl, t) || 30, sourceId: caster.id, value: -d(lvl, 0, 5), ...fx(def) });
+  },
+
+  // Disenchant (`Adch`, the Chaos-converted Spirit Walker's twin of Abolish Magic) — "Removes
+  // all buffs from units in a target area. Deals <Adch,DataB1> damage to summoned units."
+  // Area1 200, DataA "Mana Loss" 0 (a column the stock row leaves at nothing, read anyway so a
+  // map that sets it gets it), DataB "Summoned Unit Damage" 300. Whom it reaches is its own
+  // `targs1` (air,ground,ward,invu,vuln,enemy) — Dispel Magic's shape aimed at the enemy alone.
+  Adch: (api, caster, def, rank, ctx) => {
+    const lvl = lv(def, rank);
+    if (def.targetArt) api.emitEffect(def.targetArt, ctx.x, ctx.y, 0);
+    const manaLoss = d(lvl, 0, 0);
+    for (const t of api.unitsInArea(ctx.x, ctx.y, lvl.area || 200)) {
+      if (!api.admits(def, t)) continue;
+      api.dispel(t);
+      if (manaLoss > 0) t.mana = Math.max(0, t.mana - manaLoss);
+      if (t.isSummon) api.spellDamage(t, d(lvl, 1, 300), caster.id);
+    }
+  },
+
+  // Replenish (`Arpb`) — "Replenish the life and mana of a target friendly unit." The statue's
+  // two pulses (`Arpl`/`Arpm`) in one row aimed at ONE unit: DataA "Hit Points Gained" 25, DataB
+  // "Mana Points Gained" 25, Rng1 250, an autocast (`Orderon=replenishon`). The pulse's extra
+  // columns (Max Units Affected, the charged count) do not apply to a single target. Refused
+  // on a unit full on both bars (SimWorld.targetError), so autocast does not burn mana on it.
+  Arpb: (api, caster, def, rank, ctx) => {
+    const t = api.getUnit(ctx.targetId);
+    if (!t || !api.ally(caster, t)) return;
+    const lvl = lv(def, rank);
+    replenishCasterArt(api, caster, def);
+    api.spellHeal(t, d(lvl, 0, 25));
+    t.mana = Math.min(t.maxMana, t.mana + d(lvl, 1, 25));
+    if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
+  },
+
+  // Charge Gold and Lumber (`AAns`) — "Charges the player a fixed amount of gold and lumber."
+  // DataA gold 50, DataB lumber 0, DataF "Charge Owning Player" 1: the unit's own owner pays,
+  // and a press it cannot afford is refused at the button (SimWorld.castUseError). Bought from
+  // a neutral building it is the BUYER who pays, at the door (SimWorld.neutralCast), so the
+  // handler charges nothing then. The press does nothing else — what it is for is the map's
+  // trigger on SPELL_EFFECT.
+  AAns: (api, caster, def, rank, ctx) => {
+    if (ctx.onBehalfOf) return;
+    const lvl = lv(def, rank);
+    if (d(lvl, 5, 1) === 0) return;
+    api.chargePlayer(caster.owner, d(lvl, 0, 50), d(lvl, 1, 0));
+  },
+
+  // Spy (`Ansp`) — a neutral building's service: every structure of the buyer's enemies is
+  // revealed for Dur1 10 s, DataC "Detection Type" 1 detecting as well. Its price is DataA
+  // "Gold Cost per Structure" 100 × what it reveals + DataB "Lumber Cost per Use" 0, charged
+  // at the door (SimWorld.neutralPrice). Pressed by a unit of a map's own, the caster's side sees.
+  Ansp: (api, caster, def, rank, ctx) => {
+    const lvl = lv(def, rank);
+    const by = ctx.onBehalfOf ?? caster;
+    api.revealEnemyStructures(by.owner, by.team, dur(lvl, caster) || 10, d(lvl, 2, 1) !== 0);
+  },
+
+  // Item Area tree/wall damage (`AIdm`) — the Goblin Land Mine's art on an item press that fells
+  // what stands in its `Area1`. The stock row states no area and no damage, so it fells nothing
+  // until a map gives it one; a tree is felled whole (api.fellTrees), as every tree-killer does.
+  AIdm: (api, _caster, def, rank, ctx) => {
+    const lvl = lv(def, rank);
+    if (def.targetArt) api.emitEffect(def.targetArt, ctx.x, ctx.y, 0);
+    if (lvl.area > 0) api.fellTrees(ctx.x, ctx.y, lvl.area, Infinity);
+  },
 
   // Phoenix Fire (`Apxf`) — "Fires down streams of flame, lighting nearby enemies on fire." It is
   // not pressed: the Phoenix throws one `Missileart` (`Phoenix_Missile_mini.mdl`, 900, homing) at

@@ -24,7 +24,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld } from "../sim/world";
+import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, type MapScriptEngine } from "../jass/index";
@@ -9133,6 +9133,7 @@ export class MapViewerScene {
       if (u.maxMana > 0) this.collectMoonWellWater(active, u);
       if (u.mineId) this.collectMineCircles(active, u);
       if (u.asleep) this.collectSleepFx(active, u);
+      if (u.hp < u.maxHp && (u.building || u.abilities.length)) this.collectBuildingFire(active, u);
       if (u.building?.queue.length) this.collectTreeUpgradeFx(active, u);
       if (u.building) this.collectUpgradeArt(active, u, world);
       if (!u.buffs.length) continue;
@@ -9324,6 +9325,48 @@ export class MapViewerScene {
         this.trackBuffFx(active, `tolup|${u.id}|${job.unitId}|${i}`, { path, attach: def.targetAttaches?.[i] ?? [], anim }, u.id),
       );
     }
+  }
+
+  /**
+   * A DAMAGED BUILDING BURNS. The fires are three effect rows a race (AbilityBuffData's
+   * `EFFECT_OnFire<Race>Sml/Med/Lrg`: `Xfhs/Xfhm/Xfhl` human, `Xfos…` orc, `Xfns…` night elf,
+   * `Xfus…` undead), each a LIST of fire models on the building's `sprite,first`…`sprite,sixth`
+   * points — two, four, six of them as the damage grows — with its own looped crackle
+   * (`Effectsoundlooped=HumanFireSmall`…, not played here yet). The ABILITY rows (`Afir` "On
+   * Fire", `Afih`/`Afio`/`Afin`/`Afiu` for a race) carry no columns at all: they are what pick
+   * the race's set, so a unit that carries one burns in that race's fire whatever it is, and
+   * a building without one burns in its own race's (`Afir` and a race with no set of its own
+   * take the human set, the plain `Environment\SmallBuildingFire` models).
+   *
+   * Where each stage starts is NOT in the data, and the reference that would say (Hive) is not
+   * reachable — so these three steps are OURS: below 75 % of its life it burns small, below
+   * 50 % medium, below 25 % large. A site still going up does not burn (its life is climbing).
+   */
+  private collectBuildingFire(active: Set<string>, u: SimUnit): void {
+    if (u.maxHp <= 0 || (u.building && u.building.constructionLeft > 0)) return;
+    let race: string | null = null;
+    for (const a of u.abilities) {
+      if (a.level < 1) continue;
+      switch (a.code) {
+        case "Afih": case "Afir": race = "h"; break;
+        case "Afio": race = "o"; break;
+        case "Afin": race = "n"; break;
+        case "Afiu": race = "u"; break;
+      }
+      if (race) break;
+    }
+    if (!race) {
+      if (!u.building) return;
+      const r = this.registry.get(u.typeId)?.race;
+      race = r === "orc" ? "o" : r === "nightelf" ? "n" : r === "undead" ? "u" : "h";
+    }
+    const frac = u.hp / u.maxHp;
+    const stage = frac < 0.25 ? "l" : frac < 0.5 ? "m" : frac < 0.75 ? "s" : null;
+    if (!stage) return;
+    if (this.rts?.unitHidden(u.id)) return;
+    const id = `Xf${race}${stage}`;
+    const fx = this.abilities.buffFx(id);
+    for (let i = 0; i < fx.length; i++) this.trackBuffFx(active, this.fxKey(u.id, id, i, "f"), fx[i], u.id);
   }
 
   /**
@@ -16531,12 +16574,15 @@ export class MapViewerScene {
    *  that the world or the minimap then aims. */
   private pushNeutralCastButtons(shopId: number, out: CommandButton[]): void {
     const world = this.rts?.simWorld;
-    const found = world?.neutralCastAbility(shopId);
-    if (!world || !found) return;
+    if (!world) return;
+    for (const found of world.neutralCastAbilities(shopId)) this.pushNeutralCastButton(world, shopId, found, out);
+  }
+
+  private pushNeutralCastButton(world: SimWorld, shopId: number, found: { ab: SimAbility; def: AbilityDef }, out: CommandButton[]): void {
     const { ab, def } = found;
     const lvl = def.levelData[0];
-    const gold = lvl?.data[0] || 0;
-    const lumber = lvl?.data[1] || 0;
+    // Spy's gold is per enemy structure (SimWorld.neutralPrice), so the price is asked, not read.
+    const { gold, lumber } = world.neutralPrice(shopId, this.localPlayer, ab.id);
     const stash = this.rts!.stashFor(this.localPlayer);
     const onCd = ab.cooldownLeft > 0;
     // The row asks for 0,0 — and so does every one of the lab's three wares (NeutralUnitFunc

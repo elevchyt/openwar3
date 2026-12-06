@@ -1285,6 +1285,49 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // a campaign unit; nothing says what it does, so it is carried (a script can ask for it) and
   // does nothing on its own.
   Arng: { target: "passive" },
+  // === Rows no stock unit, hero or item carries (docs/abilities-audit.md, its last 27) ===
+  // Each is reached only when a map hands it out, so each is read off its own row and its
+  // `AbilityMetaData.slk` column names (UI\WorldEditStrings.txt) and nothing else.
+  Abdt: { target: "passive" }, // Burrow Detection (Flyers) — a detector, Rng1 900, DataA "Detection Type"
+  Asod: { target: "passive" }, // Spawn Skeleton — on death, DataA "Number of Units" of DataB "Unit Type" (deathSpawns)
+  Asla: { target: "passive" }, // Sleep Always — "Unit sleeps until awoken." (tickCreep)
+  Aetl: { target: "passive" }, // Ethereal — "Ethereal creatures cannot attack … extra damage from Magic"
+  Attu: { target: "passive" }, // Tank Turret — the weapon turns, not the body (beginSwing's facing gate)
+  Achl: { target: "passive" }, // Chaos Cargo Load — a hold also admits `UnitID1` "Unit Type Allowed" (issueGarrison)
+  // The five On Fire rows are the BUILDING FIRE: which race's `Xf??` flames a damaged body
+  // wears (MapViewerScene.collectBuildingFire).
+  Afir: { target: "passive" }, Afih: { target: "passive" }, Afin: { target: "passive" },
+  Afio: { target: "passive" }, Afiu: { target: "passive" },
+  ANmr: { target: "unit" }, // Mind Rot — "Drains <DataA1> mana from a target enemy unit over <Dur1> seconds."
+  Adch: { target: "point" }, // Disenchant (Old) — "Removes all buffs from units in a target area." Area1 200
+  // Replenish (Life & Mana) — "Replenish the life and mana of a target friendly unit." Aimed
+  // (`UI\TriggerData.txt` files its order under `unitorderutarg`), with an `Orderon`/`Orderoff`.
+  Arpb: { target: "unit", autocast: true },
+  // Magic Defense — the Spell Breaker's pre-release stance, Defend's order PAIR
+  // (`Order=magicdefense` / `Unorder=magicundefense`), so it rides the same flag (STANCE_CODES).
+  Amdf: { target: "none", autocast: true },
+  // The two OLD couple rows (EditorSuffix "(Old)"): AIMED at the partner (`unitorderutarg`
+  // `mounthippogryph` / `loadarcher`, Rng1 100) where `Acoi` sends for the nearest one.
+  Acoa: { target: "unit" }, // Mount Hippogryph — the Archer's
+  Acoh: { target: "unit" }, // Pick up Archer — the Hippogryph's
+  // The pre-release Siege Tank's pilot: `Atlp` is aimed at a unit of your own (`targs1 =
+  // ground,player,…`, Rng1 80) and makes the tank a one-seat hold; `Atdp` puts the pilot down.
+  Atlp: { target: "unit" },
+  Atdp: { target: "none" },
+  // Charge Gold and Lumber — "Charges the player a fixed amount of gold and lumber." DataA/DataB
+  // are the Goblin Laboratory Reveal's own `Ndt1`/`Ndt2`, and its EditorSuffix-less name is
+  // "Neutral Spell": a no-target press, on a unit of your own or a neutral building's door.
+  AAns: { target: "none" },
+  // Neutral Spies — `Nsp1` "Gold Cost per Structure", `Nsp2` "Lumber Cost per Use", `Nsp3`
+  // "Detection Type", Dur1 10: every enemy structure shown to the side that paid.
+  Ansp: { target: "none" },
+  // Items. `AIri` is aimed at an ITEM (`targs1 = item`); the other four are carried or used up.
+  AIri: { target: "unit" }, // Random Item — the item it is aimed at becomes another of its level
+  AIdm: { target: "point" }, // Item Area tree/wall damage — the trees inside `Area1` of the point come down
+  AIzb: { target: "passive" }, // Orb of Freezing — an orb: carried damage + air attack, `Bfre` on the blow
+  AIaa: { target: "passive" }, // Item Permanent Damage Gain — a tome: `Iaa1` "Attack Modification" for good
+  AIsi: { target: "passive" }, // Item Sight Range Bonus — `Isib` +500 sight while carried
+  Asou: { target: "passive" }, // Item Soul Possession — the carrier wears `BIsv` ("This is the soul of a Hero.")
 };
 
 /**
@@ -1296,7 +1339,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
  * pair instead of the `Orderon`/`Orderoff` every other autocast has, and reading "has an
  * Unorder" as "is a stance" took its sparkle away and flipped its button to the Off art.
  */
-const STANCE_CODES: ReadonlySet<string> = new Set(["Adef", "Aatp"]);
+const STANCE_CODES: ReadonlySet<string> = new Set(["Adef", "Aatp", "Amdf"]);
 
 /**
  * Is pressing this form toggle now the way BACK — a unit standing in the ability's alternate
@@ -1747,7 +1790,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   const buffs = new Map<string, BuffDef>();
   const sources = new Map<string, BuffSource>();
   for (const id of new Set([...Object.keys(func.map), ...Object.keys(strs.map)])) {
-    if (id[0] !== "B" && !referenced.has(id)) continue;
+    if (id[0] !== "B" && !referenced.has(id) && !BUILDING_FIRE.test(id)) continue;
     if (buffs.has(id.toLowerCase())) continue; // the same row, in the other file's spelling
     // ONE row in two files that need not agree on its case: Command Aura's is `[BOac]` in
     // NeutralAbilityFunc.txt (the icon) and `[Boac]` in the strings (the words). Read by exact
@@ -1974,6 +2017,11 @@ function rawTip(v: string): string {
  *  (`[Auhf]`, `[AUsl]`, `[ANss]`) name none at all — so a frenzied unit wore nothing over its
  *  head, a sleeping one had no Zzz and a shielded one no bubble. `AbilityRegistry.buff`
  *  already lowercases for exactly this reason; this is the other half of it. */
+/** The twelve "Building Damage" effect rows (`Xfhs` … `Xful`: AbilityBuffData's
+ *  `EFFECT_OnFire<Race>Sml/Med/Lrg`). No ability names them — the engine wears them on a
+ *  damaged structure itself (MapViewerScene.collectBuildingFire) — so they are read in by id. */
+const BUILDING_FIRE = /^Xf[hnou][sml]$/i;
+
 function buffRow(func: MappedData, buffId: string): Row | undefined {
   const first = (buffId || "").split(",")[0]?.trim();
   if (!first) return undefined;

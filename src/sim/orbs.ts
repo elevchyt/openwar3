@@ -76,6 +76,7 @@ export const ORB_ABILITIES: Readonly<Record<string, OrbKind>> = {
   AIlb: "item", // Item Attack Lightning Bonus — Orb of Lightning (RoC)
   AIlp: "item", // Item Purge — the other half of the RoC Orb of Lightning
   AIob: "item", // Item Attack Frost Bonus — Orb of Frost
+  AIzb: "item", // Orb of Freezing — no stock item carries it; `Iob5` 2 and buff `Bfre` "Freeze"
   AIpb: "item", // Item Attack Poison Bonus — Orb of Venom (poison half is `Apo2`)
   AIcb: "item", // Item Attack Corruption Bonus — Orb of Corruption
   AIsb: "item", // the "Effect Ability" orbs — Orb of Slow, Orb of Lightning (TFT), Orb of Darkness

@@ -145,6 +145,7 @@ export const SUITES = {
     { file: "sim-stock-abilities-test.cjs", data: true },
     { file: "sim-stock-todos-test.cjs", data: true },
     { file: "sim-spell-columns-test.cjs", data: true },
+    { file: "sim-custom-map-abilities-test.cjs", data: true },
     "sim-defend-test.cjs",
     "sim-detection-test.cjs",
     "sim-reveal-test.cjs",

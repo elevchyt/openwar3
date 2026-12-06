@@ -15,7 +15,7 @@ Status:
 - `-` **retired** — a later patch took it off the only stock unit that carried it.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 407, **done** 349, **passive** 15, **retired** 1, **todo** 27.
+Totals: 799 rows — **alias** 407, **done** 376, **passive** 15, **retired** 1.
 
 ## Art paths this install does not ship
 
@@ -88,7 +88,7 @@ Known gaps that are NOT ability rows, found while auditing:
 
 ## Unimplemented base codes, by alias fanout
 
-27 distinct base `code`s cover the 27 todo rows. Implementing one
+0 distinct base `code`s cover the 0 todo rows. Implementing one
 clears every alias that derives from it, so this is the order the work pays off in. The
 0 that a stock unit or item CARRIES (UnitAbilities.slk `abilList`/`heroAbilList`,
 ItemData.slk `abilList`) come first: those are met in a melee game or a campaign. The rest are
@@ -96,33 +96,6 @@ carried by nothing and only appear when a custom map adds them.
 
 | Base | Name | Rows | Carried by | targs1 | Order | IDs |
 |---|---|---|---|---|---|---|
-| `Ansp` |  | 1 | — |  |  | `Ansp` |
-| `Abdt` | Burrow Detection | 1 | — |  |  | `Abdt` |
-| `Achl` | Chaos Cargo Load | 1 | — |  |  | `Achl` |
-| `AAns` | Charge Gold and Lumber | 1 | — |  |  | `AAns` |
-| `Adch` | Disenchant | 1 | — | air,ground,ward,invu,vuln,enemy |  | `Adch` |
-| `Atdp` | Drop Pilot | 1 | — |  |  | `Atdp` |
-| `Aetl` | Ethereal | 1 | — |  |  | `Aetl` |
-| `AIdm` | Item Area tree/wall damage | 1 | — |  |  | `AIdm` |
-| `AIzb` | Item Freeze Damage Bonus | 1 | — | ground,air,ward |  | `AIzb` |
-| `AIaa` | Item Permanent Damage Gain, Item Attack Damage Gain | 1 | — |  |  | `AIaa` |
-| `AIsi` | Item Sight Range Bonus | 1 | — |  |  | `AIsi` |
-| `Asou` | Item Soul Possession | 1 | — |  |  | `Asou` |
-| `Atlp` | Load Pilot | 1 | — | ground,player,invu,vuln |  | `Atlp` |
-| `Amdf` | Magic Defense | 1 | — |  | magicdefense | `Amdf` |
-| `ANmr` | Mind Rot | 1 | — |  | mindrot | `ANmr` |
-| `Acoa` | Mount Hippogryph | 1 | — |  |  | `Acoa` |
-| `Afir` | On Fire | 1 | — |  |  | `Afir` |
-| `Afih` | On Fire (Human) | 1 | — |  |  | `Afih` |
-| `Afin` | On Fire (Night Elf) | 1 | — |  |  | `Afin` |
-| `Afio` | On Fire (Orc) | 1 | — |  |  | `Afio` |
-| `Afiu` | On Fire (Undead) | 1 | — |  |  | `Afiu` |
-| `Acoh` | Pick up Archer | 1 | — |  |  | `Acoh` |
-| `AIri` | Random Item | 1 | — | item |  | `AIri` |
-| `Arpb` | Replenish | 1 | — | ground,air,friend,self,organic,vuln,invu | replenish | `Arpb` |
-| `Asla` | Sleep Always | 1 | — |  |  | `Asla` |
-| `Asod` | Spawn Skeleton | 1 | — |  |  | `Asod` |
-| `Attu` | Turret | 1 | — |  |  | `Attu` |
 
 ## Retired by a later patch
 
@@ -158,7 +131,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `Aast` | `Aast` | Ancestral Spirit | orc |  |  | ground,player,dead | 2 |  | Ancestral Spirit |
 | x | `ACad` | `ACad` | Animate Dead | creeps |  |  | air,ground,dead | 1 | animatedead | Animate Dead (creep) |
 | x | `AUan` | `AUan` | Animate Dead | undead | H |  | air,ground,dead | 1 | animatedead | Death Knight - Animate Dead |
-|   | `Ansp` | `Ansp` |  | creeps |  |  |  |  |  | Neutral Spies |
+| x | `Ansp` | `Ansp` |  | creeps |  |  |  |  |  | Neutral Spies |
 | ~ | `Aam2` | `Aams` | Anti-magic Shell | undead |  |  | air,ground,vuln,invu,friend,self |  | antimagicshell | Anti-magic Shield (Matrix) |
 | x | `Aams` | `Aams` | Anti-magic Shell | undead |  |  | air,ground,vuln,invu |  | antimagicshell | Anti-magic Shield |
 | ~ | `ACam` | `Aams` | Anti-magic Shell | creeps |  |  | air,ground,vuln,invu |  | antimagicshell | Anti-magic Shield (creep) |
@@ -229,7 +202,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `Abu3` | `Abur` | Burrow | undead |  |  |  |  | burrow | Burrow(scarab lvl 3) |
 | ~ | `Abu5` | `Abur` | Burrow | creeps |  |  |  |  | burrow | Burrow(Barbed Arachnathid) |
 | x | `Abur` | `Abur` | Burrow | undead |  |  |  |  | burrow | Burrow |
-|   | `Abdt` | `Abdt` | Burrow Detection | other |  |  |  |  |  | Burrow Detection (Flyers) |
+| x | `Abdt` | `Abdt` | Burrow Detection | other |  |  |  |  |  | Burrow Detection (Flyers) |
 | x | `Amil` | `Amil` | Call to Arms | human |  |  |  |  | militia | Militia |
 | x | `Amic` | `Amic` | Call To Arms | human |  |  |  |  | townbellon | Militia Conversion |
 | x | `Acan` | `Acan` | Cannibalize | undead |  |  | ground,dead,organic |  | cannibalize | Cannibalize |
@@ -249,8 +222,8 @@ carried by nothing and only appear when a custom map adds them.
 | x | `AOcl` | `AOcl` | Chain Lightning | orc | H |  | air,ground,enemy,neutral,organic | 2 | chainlightning | Farseer - Chain Lightning |
 | x | `AIct` | `AIct` | Change Time of Day | other |  | I |  |  |  | ItemChangeTOD |
 | x | `ANcl` | `ANcl` | Channel | creeps | H |  |  | 3 | channel | Illidan - Channel |
-|   | `Achl` | `Achl` | Chaos Cargo Load | orc |  |  |  |  |  | Chaos Cargo Load |
-|   | `AAns` | `AAns` | Charge Gold and Lumber | creeps |  |  |  |  |  | Neutral Spell |
+| x | `Achl` | `Achl` | Chaos Cargo Load | orc |  |  |  |  |  | Chaos Cargo Load |
+| x | `AAns` | `AAns` | Charge Gold and Lumber | creeps |  |  |  |  |  | Neutral Spell |
 | ~ | `ACch` | `ANch` | Charm | creeps |  |  | air,ground,nonhero,enemy,neutral | 1 | charm | Charm |
 | x | `ANch` | `ANch` | Charm | creeps | H |  | air,ground,nonhero,enemy,neutral,organic | 1 | charm | Dark Ranger - Charm |
 | x | `ANcr` | `ANcr` | Chemical Rage | creeps | H |  | self |  | chemicalrage | Alchemist - Chemical Rage |
@@ -321,7 +294,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `Aap3` | `Aapl` | Disease Cloud | creeps |  |  | ground,enemy,organic,neutral | 1 |  | Aura - Plague (Creep) |
 | ~ | `Aap4` | `Aapl` | Disease Cloud | creeps |  |  | ground,enemy,organic,neutral | 1 |  | Aura - Plague (Creep gfx) |
 | x | `Apts` | `Apts` | Disease Cloud | undead |  |  | ground,enemy,structure,debris,tree,wall,organic,neutral |  |  | Plague Toss |
-|   | `Adch` | `Adch` | Disenchant | orc |  |  | air,ground,ward,invu,vuln,enemy | 1 |  | Disenchant(old) |
+| x | `Adch` | `Adch` | Disenchant | orc |  |  | air,ground,ward,invu,vuln,enemy | 1 |  | Disenchant(old) |
 | ~ | `Adcn` | `Adis` | Disenchant | orc |  |  | air,ground,ward,invu,vuln,tree | 1 |  | Disenchant(new) |
 | x | `Adec` | `Adec` | Dismount | nightelf |  |  |  |  | decouple | Decouple |
 | x | `Adis` | `Adis` | Dispel Magic | human |  |  | air,ground,ward,invu,vuln,tree | 2 | dispel | Dispel Magic |
@@ -330,7 +303,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `AHds` | `AHds` | Divine Shield | human | H |  | invu,vuln |  | divineshield | Paladin - Divine Shield |
 | x | `ANdo` | `ANdo` | Doom | creeps | H |  | air,ground,nonhero,organic |  | doom | Pit Lord - Doom |
 | x | `Amed` | `Amed` | Drop Corpse | undead |  |  |  |  | unloadcorpse | Meat Drop |
-|   | `Atdp` | `Atdp` | Drop Pilot | human |  |  |  |  |  | Drop Pilot |
+| x | `Atdp` | `Atdp` | Drop Pilot | human |  |  |  |  |  | Drop Pilot |
 | ~ | `Acdb` | `ANdb` | Drunken Brawler | creeps | H |  |  |  |  | Chen- Drunken Brawler |
 | x | `ANdb` | `ANdb` | Drunken Brawler | creeps | H |  |  |  |  | Brewmaster - Drunken Brawler |
 | ~ | `Acdh` | `ANdh` | Drunken Haze | creeps | H |  | air,ground,enemy,organic,neutral | 1 | drunkenhaze | Chen - Drunken Haze |
@@ -355,7 +328,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `Aven` | `Aven` | Envenomed Spears | orc |  |  | air,ground,organic |  |  | Venom Spears |
 | ~ | `ACvs` | `Aven` | Envenomed Weapons | creeps |  |  | air,ground,organic |  |  | Venom Spears (Creep) |
 | x | `Arpl` | `Arpl` | Essence of Blight | undead |  |  | ground,air,friend,self,organic,vuln,invu | 3 | replenishlife | Replenish (Life) |
-|   | `Aetl` | `Aetl` | Ethereal | nightelf |  |  |  |  |  | Ethereal |
+| x | `Aetl` | `Aetl` | Ethereal | nightelf |  |  |  |  |  | Ethereal |
 | x | `Aetf` | `Aetf` | Ethereal Form | orc |  |  |  | 1 | etherealform | Ethereal Form |
 | ~ | `ACes` | `AEev` | Evasion | creeps |  |  |  |  |  | Evasion (creep 100%) |
 | ~ | `ACev` | `AEev` | Evasion | creeps |  |  |  |  |  | Evasion (creep) |
@@ -477,7 +450,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `AIha` | `AIha` | Item Area Healing | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | ItemHealAoe          |
 | ~ | `AIhb` | `AIha` | Item Area Healing | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | ItemHealAoeGreater |
 | x | `AImr` | `AImr` | Item Area Mana Regain | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | ItemManaRestoreAoe   |
-|   | `AIdm` | `AIdm` | Item Area tree/wall damage | other |  | I |  |  |  | ItemDamageAoe        |
+| x | `AIdm` | `AIdm` | Item Area tree/wall damage | other |  | I |  |  |  | ItemDamageAoe        |
 | ~ | `AId0` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+10) |
 | ~ | `AId1` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+1) |
 | ~ | `AId2` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+2) |
@@ -522,7 +495,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `AIe2` | `AIem` | Item Experience Gain | other |  | I |  | 1 |  | ExperienceMod greater |
 | x | `AIem` | `AIem` | Item Experience Gain | other |  | I |  | 1 |  | ExperienceMod        |
 | ~ | `AIfh` | `AIfs` | Item Felhound Summon | other |  | I |  | 1 |  | FigurineFelHound     |
-|   | `AIzb` | `AIzb` | Item Freeze Damage Bonus | other |  | I | ground,air,ward |  |  | Orb of Freezing |
+| x | `AIzb` | `AIzb` | Item Freeze Damage Bonus | other |  | I | ground,air,ward |  |  | Orb of Freezing |
 | ~ | `AIff` | `AIfs` | Item Furbolg Summon | other |  | I |  | 1 |  | FigurineFurbolg |
 | x | `AIre` | `AIre` | Item Heal/Mana Regain | other |  | I |  | 1 |  | ItemRestore          |
 | ~ | `AIh1` | `AIhe` | Item Healing | other |  | I |  | 1 |  | ItemHeal (Lesser) |
@@ -568,7 +541,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `AIrm` | `AIrm` | Item Mana Regeneration | other |  | I |  |  |  | ItemRegenMana        |
 | x | `AIms` | `AIms` | Item Move Speed Bonus | other |  | I |  |  |  | MoveSpeedBonus       |
 | ~ | `AIfx` | `AIfl` | Item Orcish Battle Standard | other |  | I |  | 1 |  | Flag (Orc Battle Standard) |
-|   | `AIaa` | `AIaa` | Item Permanent Damage Gain, Item Attack Damage Gain | other |  | I |  | 1 |  | AttackMod |
+| x | `AIaa` | `AIaa` | Item Permanent Damage Gain, Item Attack Damage Gain | other |  | I |  | 1 |  | AttackMod |
 | ~ | `AImh` | `AImi` | Item Permanent Life Gain | other |  | I |  | 1 |  | Permanent Hit point Bonus |
 | ~ | `AIpx` | `AImi` | Item Permanent Life Gain | other |  | I |  | 1 |  | Permanent Hit point Bonus (small) |
 | x | `AIpm` | `AIpm` | Item Place Goblin Land Mine | other |  | I |  |  |  | ItemPlaceMine        |
@@ -582,10 +555,10 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `AIrx` | `AHre` | Item Resurrection | other |  | I | air,ground,dead,friend | 2 | resurrection | Resurrection - Item |
 | x | `AIrv` | `AIrv` | Item Reveal Entire Map | other |  | I |  | 1 |  | ItemRevealMap |
 | ~ | `AIfr` | `AIfs` | Item Rock Golem Summon | other |  | I |  | 1 |  | FigurineRockGolem    |
-|   | `AIsi` | `AIsi` | Item Sight Range Bonus | other |  | I |  |  |  | SightBonus           |
+| x | `AIsi` | `AIsi` | Item Sight Range Bonus | other |  | I |  |  |  | SightBonus           |
 | ~ | `AIse` | `ANsi` | Item Silence | other |  | I | air,ground,enemy,organic,neutral |  | silence | Silence(Item) |
 | x | `AIfs` | `AIfs` | Item Skeleton Summon | other |  | I |  | 1 |  | FigurineSkeleton     |
-|   | `Asou` | `Asou` | Item Soul Possession | other |  | I |  |  |  | SoulPossession |
+| x | `Asou` | `Asou` | Item Soul Possession | other |  | I |  |  |  | SoulPossession |
 | x | `AIso` | `AIso` | Item Soul Theft | other |  | I | enemy,hero | 1 |  | SoulTrap             |
 | ~ | `AInm` | `AIsm` | Item Strength Gain | other |  | I |  | 1 |  | StrengthMod +2 |
 | x | `AIsm` | `AIsm` | Item Strength Gain | other |  | I |  | 1 |  | StrengthMod          |
@@ -619,11 +592,11 @@ carried by nothing and only appear when a custom map adds them.
 | x | `Aloa` | `Aloa` | Load | other |  |  | ground,friend,invu,vuln |  | load | Load |
 | ~ | `Slo3` | `Aloa` | Load | other |  |  | ground,friend,invu,vuln |  | load | Load (Navies) |
 | ~ | `Sloa` | `Aloa` | Load | orc |  |  | ground,friend,invu,vuln |  | load | Load (Burrow) |
-|   | `Atlp` | `Atlp` | Load Pilot | human |  |  | ground,player,invu,vuln |  |  | Load Pilot |
+| x | `Atlp` | `Atlp` | Load Pilot | human |  |  | ground,player,invu,vuln |  |  | Load Pilot |
 | ~ | `Slo2` | `Aloa` | Load Wisp | nightelf |  |  | ground,friend,invu,vuln |  | load | Load (Entangled Gold Mine) |
 | x | `Aloc` | `Aloc` | Locust | undead |  |  |  |  |  | Locust |
 | x | `AUls` | `AUls` | Locust Swarm | undead | H |  | air,ground,enemy |  | Locustswarm | Crypt Lord - Locust Swarm |
-|   | `Amdf` | `Amdf` | Magic Defense | human |  |  |  | 1 | magicdefense | Magic Defense |
+| x | `Amdf` | `Amdf` | Magic Defense | human |  |  |  | 1 | magicdefense | Magic Defense |
 | x | `Adts` | `Adts` | Magic Sentry | human |  |  | vuln,invu | 1 |  | Detect (Magic Sentinel) |
 | x | `AEmb` | `AEmb` | Mana Burn | nightelf | H |  | air,ground,enemy,neutral | 1 | manaburn | Demon Hunter - Mana Burn |
 | ~ | `Ambb` | `AEmb` | Mana Burn | creeps |  |  | air,ground,enemy,neutral | 1 | manaburn | Mana Burn (Hotkey B) |
@@ -642,7 +615,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `AEIl` | `AEme` | Metamorphosis | creeps | H |  |  |  | metamorphosis | Illidan - Metamorphosis |
 | x | `AEme` | `AEme` | Metamorphosis | nightelf | H |  |  |  | metamorphosis | Demon Hunter - Metamorphosis |
 | ~ | `AEvi` | `AEme` | Metamorphosis | creeps | H |  |  |  | metamorphosis | Evil Illidan - Metamorphosis |
-|   | `ANmr` | `ANmr` | Mind Rot | creeps |  |  |  |  | mindrot | Mind Rot |
+| x | `ANmr` | `ANmr` | Mind Rot | creeps |  |  |  |  | mindrot | Mind Rot |
 | x | `Amin` | `Amin` | Mine - exploding | other |  |  |  |  |  | Mine |
 | x | `AOmi` | `AOmi` | Mirror Image | orc | H |  |  | 3 | mirrorimage | Blade Master - Mirror Image |
 | ~ | `ACmo` | `ANmo` | Monsoon | creeps |  |  | air,ground,structure,enemy,neutral |  | monsoon | Monsoon(creep) |
@@ -651,13 +624,13 @@ carried by nothing and only appear when a custom map adds them.
 | x | `Amgl` | `Amgl` | Moon Glaive | nightelf |  |  |  |  |  | Moon Glaive |
 | ~ | `Amgr` | `Amgl` | Moon Glaive | nightelf |  |  |  |  |  | Moon Glaive (No research) |
 | ~ | `Aco2` | `Acoi` | Mount Hippogryph | nightelf |  |  | vuln,invu |  |  | Couple Instant (Archer) |
-|   | `Acoa` | `Acoa` | Mount Hippogryph | nightelf |  |  |  |  |  | Couple (Archer) |
+| x | `Acoa` | `Acoa` | Mount Hippogryph | nightelf |  |  |  |  |  | Couple (Archer) |
 | x | `Amov` | `Amov` | Move | other |  |  |  | 1 |  | Move |
-|   | `Afir` | `Afir` | On Fire | other |  |  |  |  |  | On Fire |
-|   | `Afih` | `Afih` | On Fire (Human) | human |  |  |  |  |  | On Fire (Human) |
-|   | `Afin` | `Afin` | On Fire (Night Elf) | nightelf |  |  |  |  |  | On Fire (Night Elf) |
-|   | `Afio` | `Afio` | On Fire (Orc) | orc |  |  |  |  |  | On Fire (Orc) |
-|   | `Afiu` | `Afiu` | On Fire (Undead) | undead |  |  |  |  |  | On Fire (Undead) |
+| x | `Afir` | `Afir` | On Fire | other |  |  |  |  |  | On Fire |
+| x | `Afih` | `Afih` | On Fire (Human) | human |  |  |  |  |  | On Fire (Human) |
+| x | `Afin` | `Afin` | On Fire (Night Elf) | nightelf |  |  |  |  |  | On Fire (Night Elf) |
+| x | `Afio` | `Afio` | On Fire (Orc) | orc |  |  |  |  |  | On Fire (Orc) |
+| x | `Afiu` | `Afiu` | On Fire (Undead) | undead |  |  |  |  |  | On Fire (Undead) |
 | x | `Afak` | `Afak` | Orb of Annihilation | undead |  |  | air,ground,structure,enemy,neutral | 1 |  | Orb of Annihilation |
 | x | `ANbs` | `ANbs` | Orb of Darkness | other |  | I | air,ground,enemy,organic,neutral | 1 | blackarrow | Orb of Darkness (Black Arrow) |
 | ~ | `AIll` | `AIsb` | Orb of Lightning (new) | other |  | I | ground,air,ward | 3 |  | Orb of Lightning |
@@ -675,7 +648,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `Apxf` | `Apxf` | Phoenix Fire | human |  |  | ground,air,enemy | 1 |  | PhoenixFire |
 | x | `Aphx` | `Aphx` | Phoenix Morphing (Egg Related) | human |  |  |  |  |  | Phoenix |
 | ~ | `Aco3` | `Acoi` | Pick up Archer | nightelf |  |  | vuln,invu |  |  | Couple Instant (Hippogryph) |
-|   | `Acoh` | `Acoh` | Pick up Archer | nightelf |  |  |  |  |  | Couple (Hippogryph) |
+| x | `Acoh` | `Acoh` | Pick up Archer | nightelf |  |  |  |  |  | Couple (Hippogryph) |
 | x | `Asal` | `Asal` | Pillage | orc |  |  | structure,enemy,neutral |  |  | Pillage |
 | ~ | `ANs1` | `ANsy` | Pocket Factory | creeps | H |  |  | 1 | summonfactory | Tinkerer - Summon Factory (Level 1) |
 | ~ | `ANs2` | `ANsy` | Pocket Factory | creeps | H |  |  | 1 | summonfactory | Tinkerer - Summon Factory (Level 2) |
@@ -708,7 +681,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `Arai` | `Arai` | Raise Dead | undead |  |  | dead | 1 | raisedead | Raise Dead |
 | x | `AIrd` | `AIrd` | Raise Dead (Item) | other |  | I | dead |  |  | Raise Dead (Item) |
 | x | `ARal` | `ARal` | Rally | other |  |  |  |  |  | Rally |
-|   | `AIri` | `AIri` | Random Item | other |  | I | item |  |  | ItemRandomItem |
+| x | `AIri` | `AIri` | Random Item | other |  | I | item |  |  | ItemRandomItem |
 | ~ | `Ache` | `AIdc` | Ray of Disruption | creeps |  |  | air,ground,friend,self,enemy,invu,vuln | 1 |  | Chain Dispel |
 | ~ | `AInd` | `ACad` | Reanimation | other |  | I | air,ground,dead | 1 | animatedead | Animate Dead (item, special) |
 | x | `AIrb` | `AIrb` | Rebirth | other |  | I |  |  |  | Rune of Rebirth |
@@ -725,7 +698,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `Aren` | `Aren` | Renew | nightelf |  |  | friend,ground,air,structure,bridge,alive,dead,invu,vuln |  | renew | Renew |
 | ~ | `Ahrp` | `Arep` | Repair | human |  |  | mechanical,friend,nonancient,ground,air,structure,bridge,alive,dead,invu,vuln |  | repair | Repair (Human) |
 | x | `Arep` | `Arep` | Repair | orc |  |  | mechanical,friend,nonancient,ground,air,structure,bridge,alive,dead,invu,vuln |  | repair | Repair (Orc) |
-|   | `Arpb` | `Arpb` | Replenish | undead |  |  | ground,air,friend,self,organic,vuln,invu | 3 | replenish | Replenish (Life & Mana) |
+| x | `Arpb` | `Arpb` | Replenish | undead |  |  | ground,air,friend,self,organic,vuln,invu | 3 | replenish | Replenish (Life & Mana) |
 | ~ | `Amb2` | `Ambt` | Replenish Mana | undead |  |  | air,ground,invu,vuln,friend | 2 | recharge | Mana Battery (Obsidian Statue) |
 | x | `Ambt` | `Ambt` | Replenish Mana and Life | nightelf |  |  | air,ground,invu,vuln,friend,organic | 3 | recharge | Mana Battery |
 | ~ | `ACrk` | `Arsk` | Resistant Skin | creeps |  |  |  |  |  | Resistant Skin (creep) |
@@ -801,7 +774,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `ACsl` | `AUsl` | Sleep | creeps |  |  | air,ground,enemy,organic,neutral |  | sleep | Sleep (creep) |
 | x | `ACsp` | `ACsp` | Sleep | creeps |  |  |  | 1 | creepsleep | Creep Sleep |
 | x | `AUsl` | `AUsl` | Sleep | undead | H |  | air,ground,enemy,organic,neutral |  | sleep | Dreadlord - Sleep |
-|   | `Asla` | `Asla` | Sleep Always | creeps |  |  |  | 1 |  | Sleep Always |
+| x | `Asla` | `Asla` | Sleep Always | creeps |  |  |  | 1 |  | Sleep Always |
 | ~ | `ACsw` | `Aslo` | Slow | creeps |  |  | air,ground,enemy | 1 | slow | Slow (Creep) |
 | ~ | `AIos` | `Aslo` | Slow | other |  | I | ground,air,ward | 1 | slow | Slow |
 | x | `Aslo` | `Aslo` | Slow | human |  |  | air,ground,enemy | 1 | slow | Slow |
@@ -812,7 +785,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `ANsl` | `ANsl` | Soul Preservation | creeps | H |  | air,ground,organic,nonhero |  | soulpreservation | Malganis - Soul Preservation |
 | ~ | `Aspy` | `Aspd` | Spawn Hydra | creeps |  |  |  |  |  | Spawn Hydra |
 | ~ | `Aspt` | `Aspd` | Spawn Hydra Hatchling | creeps |  |  |  |  |  | Spawn Hydra Hatchling |
-|   | `Asod` | `Asod` | Spawn Skeleton | creeps |  |  |  |  |  | Spawn Skeleton |
+| x | `Asod` | `Asod` | Spawn Skeleton | creeps |  |  |  |  |  | Spawn Skeleton |
 | x | `Assp` | `Assp` | Spawn Spiderlings | creeps |  |  |  |  |  | Spawn Spiderling |
 | x | `Aspd` | `Aspd` | Spawn Spiders | creeps |  |  |  |  |  | Spawn Spider |
 | ~ | `ACtn` | `AOwd` | Spawn Tentacle | creeps |  |  |  |  | Serpentward | Serpent Ward (tentacle, Forgotten one) |
@@ -893,7 +866,7 @@ carried by nothing and only appear when a custom map adds them.
 | x | `Atru` | `Atru` | True Sight | undead |  |  | vuln,invu |  |  | Detect (Shade) |
 | ~ | `ACat` | `AEar` | Trueshot Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Aura - Trueshot (Creep) |
 | x | `AEar` | `AEar` | Trueshot Aura | nightelf | H |  | air,ground,friend,self,vuln,invu | 1 |  | Priestess - Trueshot Aura |
-|   | `Attu` | `Attu` | Turret | human |  |  |  |  |  | Tank Turret |
+| x | `Attu` | `Attu` | Turret | human |  |  |  |  |  | Tank Turret |
 | ~ | `AIuv` | `Ault` | Ultravision | other |  | I |  |  |  | ItemUltravision |
 | x | `Ault` | `Ault` | Ultravision | nightelf |  |  |  |  |  | Ultravision |
 | ~ | `ACua` | `AUau` | Unholy Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Unholy Aura (creep) |

@@ -2930,6 +2930,11 @@ export interface SimUnit {
    *  UnitSetCanSleepBJ's "… when unprovoked at night" (UI\TriggerStrings.txt). Optional
    *  because nothing but a script ever sets it. */
   sleepAlways?: boolean;
+  /** Permanent damage from a damage TOME (`AIaa`, "Attack Modification"), added to every
+   *  weapon's BASE — kept as its own number so a morph or a re-derived weapon keeps it. */
+  tomeDamage?: number;
+  /** Fell asleep under a `Sleep Once` Asla (SimWorld.slaSleep): once it is up again, it stays up. */
+  sleptOnce?: boolean;
   /** `UnitIgnoreAlarm` — this unit raises no under-attack warning when it is hit. blizzard.j
    *  names it for what it is: `UnitGenerateAlarms(u, generate)` is `UnitIgnoreAlarm(u, not
    *  generate)` (Blizzard.j 3570). */
@@ -3823,6 +3828,7 @@ const MANA_FLARE_GROUP = "manaflare";
 const WAR_CLUB_GROUP = "warclub";
 /** Freezing Breath's hold on a building (`Bfrz`) — a stun, and tickBuildings stops its clocks. */
 const FREEZE_GROUP = "freezingbreath";
+const SOUL_POSSESSION_GROUP = "item:soulpossession";
 /** WANDER (`Awan`): how far from its post a critter strolls, and roughly how often it sets off.
  *  OURS — the row carries no columns at all (see tickWander). */
 const WANDER_RADIUS = 400;
@@ -3976,7 +3982,7 @@ const CAST_START_ART: Record<string, (d: AbilityDef) => { art: string; follow: b
  * = 6 is "Maximum Units Affected") and DO run through it — they are in `NO_WINDUP` below,
  * which zeroes the whole wind-up rather than just this term of it.
  */
-const CAST_TIME_IS_NOT_A_WINDUP = new Set(["AEsh", "ANpa"]);
+const CAST_TIME_IS_NOT_A_WINDUP = new Set(["AEsh", "ANpa", "Arpb"]); // Arpb: Replenish's Cast1 6 is the family's "Max Units Affected" too
 /** Abilities whose CAST ANIMATION runs for the ability's whole duration even though the
  *  caster is free to walk and fight through it — so they are NOT in CHANNELED, which would
  *  pin them in place. Bladestorm is the only one in 1.30: the Blademaster spins for `Dur1` =
@@ -4192,7 +4198,7 @@ function staffHeld(b: SimBuff): boolean {
  *  Dispel Magic have to be able to clean a Spell Breaker, or a debuff placed before the
  *  immunity applied could never be removed. Kept deliberately narrow — add a code here only
  *  with a source, never to make a cast "work". */
-const MAGIC_IMMUNE_EXEMPT = new Set(["Adis", "Aadm", "Adcn"]);
+const MAGIC_IMMUNE_EXEMPT = new Set(["Adis", "Aadm", "Adcn", "Adch"]);
 // Corpse decay (Units\MiscData.txt BoneDecayTime): a corpse persists 88s after
 // death — the renderer sequences it Death → Decay Flesh → Decay Bone within this
 // window — and is then removed. The flesh stage is an early sub-phase, not added
@@ -6332,6 +6338,18 @@ export class SimWorld {
     return "ok";
   }
 
+  /** Every such ability on the building, in sheet order — the command card shows them all. */
+  neutralCastAbilities(shopId: number): Array<{ ab: SimAbility; def: AbilityDef }> {
+    const shop = this.units.get(shopId);
+    const out: Array<{ ab: SimAbility; def: AbilityDef }> = [];
+    for (const ab of shop?.abilities ?? []) {
+      if (!SimWorld.NEUTRAL_CAST_CODES.has(ab.code)) continue;
+      const def = this.abilityDefOf(ab);
+      if (def) out.push({ ab, def });
+    }
+    return out;
+  }
+
   /** The NEUTRAL building's ability a player may press without owning the building, on this
    *  building — or undefined. One code so far: the Goblin Laboratory's Reveal (`Andt`,
    *  `[ngad] abilList = Ane2,Andt,Avul`), which anybody with a unit at its door may buy for
@@ -6347,7 +6365,28 @@ export class SimWorld {
     }
     return undefined;
   }
-  static readonly NEUTRAL_CAST_CODES: ReadonlySet<string> = new Set(["Andt"]);
+  /** `Andt` Reveal (the Goblin Laboratory's), plus two rows no stock building carries but a
+   *  map's may: `Ansp` Spy (priced per enemy structure) and `AAns` Charge Gold and Lumber (its
+   *  DataE order string is "neutralspell" — the row is MADE to be a neutral building's button). */
+  static readonly NEUTRAL_CAST_CODES: ReadonlySet<string> = new Set(["Andt", "Ansp", "AAns"]);
+  /** The neutral codes with no aim: pressed, they fire at once at the building. */
+  static readonly NEUTRAL_INSTANT_CODES: ReadonlySet<string> = new Set(["Ansp", "AAns"]);
+
+  /** What `player` pays to press this neutral building ability: DataA gold and DataB lumber
+   *  (`Ndt1`/`Ndt2` on Reveal and on `AAns`), except Spy's DataA, which AbilityMetaData names
+   *  `Nsp1` "Gold Cost per Structure" — multiplied by the structures it would reveal now. */
+  neutralPrice(shopId: number, player: number, abilityId: string): { gold: number; lumber: number } {
+    const found = this.neutralCastAbility(shopId, abilityId);
+    const lvl = found?.def.levelData[0];
+    if (!found || !lvl) return { gold: 0, lumber: 0 };
+    let gold = lvl.data[0] || 0;
+    if (found.ab.code === "Ansp") {
+      const shop = this.units.get(shopId);
+      const team = (shop && this.neutralPatron(shop, player))?.team ?? -1;
+      gold *= this.countEnemyStructures(player, team);
+    }
+    return { gold, lumber: lvl.data[1] || 0 };
+  }
 
   /** Why `player` may not press that neutral building's ability right now, as a
    *  CommandStrings [Errors] key — or null. The building must serve them (an enemy's never
@@ -6362,10 +6401,10 @@ export class SimWorld {
     if (!shop || !found || !this.shopServes(shopId, player)) return "Neednearbypatron";
     if (!this.neutralPatron(shop, player)) return "Neednearbypatron";
     if (found.ab.cooldownLeft > 0) return "Cooldown";
-    const lvl = found.def.levelData[0];
+    const price = this.neutralPrice(shopId, player, abilityId);
     const stash = this.stashOf(player);
-    if (stash.gold < (lvl?.data[0] || 0)) return "Nogold";
-    if (stash.lumber < (lvl?.data[1] || 0)) return "Nolumber";
+    if (stash.gold < price.gold) return "Nogold";
+    if (stash.lumber < price.lumber) return "Nolumber";
     return null;
   }
 
@@ -6385,14 +6424,17 @@ export class SimWorld {
    *  is the bill. `Rng1` is `-`: the whole map, as Far Sight's 99999 is. */
   neutralCast(shopId: number, player: number, abilityId: string, x: number, y: number): boolean {
     if (this.neutralCastRefusal(shopId, player, abilityId) !== null) return false;
-    if (!this.inPlayableArea(x, y)) return false;
     const shop = this.units.get(shopId)!;
     const { ab, def } = this.neutralCastAbility(shopId, abilityId)!;
+    // An instant one has no aim: it fires at the building.
+    if (SimWorld.NEUTRAL_INSTANT_CODES.has(ab.code)) { x = shop.x; y = shop.y; }
+    if (!this.inPlayableArea(x, y)) return false;
     const patron = this.neutralPatron(shop, player)!;
     const lvl = def.levelData[0];
+    const price = this.neutralPrice(shopId, player, abilityId);
     const stash = this.stashOf(player);
-    stash.gold -= lvl?.data[0] || 0;
-    stash.lumber -= lvl?.data[1] || 0;
+    stash.gold -= price.gold;
+    stash.lumber -= price.lumber;
     ab.cooldownLeft = lvl?.cooldown || 0;
     this.applySpellEffect(ab.code, 1, shop, { targetId: 0, x, y, onBehalfOf: { owner: player, team: patron.team } }, def);
     return true;
@@ -7420,6 +7462,11 @@ export class SimWorld {
     for (const alias of def.abilities) {
       const code = this.abilities?.get(alias)?.code ?? alias;
       if (code === "Abun" || code === "Acar" || code === "Aenc") return { alias, code };
+      // LOAD PILOT (`Atlp`, the pre-release Siege Tank's — `[Atlp]` "Load Pilot", `targs1 =
+      // ground,player,invu,vuln`, Rng1 80): the tank carries its driver, so it is a hold that
+      // MOVES with somebody in it — a transport's, one seat (computeGarrisonCap) — whose own
+      // Targets Allowed are the row's, and `Atdp` "Drop Pilot" is its Unload.
+      if (code === "Atlp") return { alias, code: "Acar" };
     }
     return null;
   }
@@ -7477,6 +7524,9 @@ export class SimWorld {
   private computeGarrisonCap(typeId: string): number {
     const hold = this.cargoHold(typeId);
     if (!hold) return 0;
+    // A pilot's seat is one seat: `[Atlp]` has no Cargo Capacity column (it names none in
+    // AbilityMetaData), and "the pilot" is one body.
+    if (this.abilities?.get(hold.alias)?.code === "Atlp") return 1;
     const cap = this.abilities?.get(hold.alias)?.levelData[0]?.data[0];
     if (cap && cap > 0) return Math.round(cap);
     // The data's own defaults, if the row went missing: burrow 4, gold mine 5, transport 8.
@@ -7524,7 +7574,7 @@ export class SimWorld {
     const b = this.units.get(hostId);
     if (!p || this.castLocked(p) || !b || b.garrisonCap === 0) return false;
     const workersOnly = this.holdTakesWorkersOnly(b.typeId);
-    if (workersOnly ? !p.worker : !this.mayRide(p)) return false;
+    if ((workersOnly ? !p.worker : !this.mayRide(p)) && !this.holdAdmitsType(b, p.typeId)) return false;
     if (p.id === b.id || p.garrisonCap > 0) return false; // a hold does not board a hold
     if (this.hostile(p, b)) return false; // only your own / allied holds
     // A TRANSPORT's hold has a Targets Allowed of its own: `Sch3`/`Sch5` are
@@ -7541,6 +7591,22 @@ export class SimWorld {
     const ok = this.boardHost(p, b);
     if (ok && meet && !p.inBurrow && this.isTransport(b) && b.order === "idle" && !this.castLocked(b)) this.approachPassenger(b, p);
     return ok;
+  }
+
+  /**
+   * CHAOS CARGO LOAD (`Achl`): a hold that carries it takes its `UnitID1` — `Chl1` "Unit Type
+   * Allowed" (AbilityMetaData → UI\WorldEditStrings.txt), `ncpn` the Chaos Peon on the stock row —
+   * on top of whatever its own kind of hold takes. Gated like every Chaos row on its own
+   * `Requires` (`[Achl] Requires=Roch`, OrcAbilityFunc's "Chaos conversion" block), so it opens
+   * the door only once the conversion it belongs to has happened. No stock unit carries it.
+   */
+  private holdAdmitsType(host: SimUnit, typeId: string): boolean {
+    for (const a of host.abilities) {
+      if (a.code !== "Achl" || a.level < 1 || !this.unitMeets(host, a.id)) continue;
+      const lvl = this.abilityDefOf(a)?.levelData[Math.min(a.level, 4) - 1];
+      if (lvl?.summon.split(",").some((id) => id.trim() === typeId)) return true;
+    }
+    return false;
   }
 
   /**
@@ -10588,6 +10654,17 @@ export class SimWorld {
       this.applyBuffInternal(u, { kind: "mark", group: CLOAK_GROUP, timeLeft: Infinity, sourceId: u.id, ...this.buffArtOf(cloak.def) });
     } else if (!burning && worn) {
       u.buffs = u.buffs.filter((b) => b.group !== CLOAK_GROUP);
+    }
+    // Soul Possession (`Asou`): the buff its row names, `BIsv` "Soul Theft: This is the soul of
+    // a Hero." with `…\Items\AIso\BIsvTarget.mdl` as its Targetart, WORN while the item is
+    // carried — the Cloak of Flames' pattern above, a mark with no effect of its own. The Soul
+    // Gem's capture (`AIso`) is a different row; no stock item carries this one.
+    const soul = u.hp > 0 ? this.itemAbility(u, "Asou") : null;
+    const soulWorn = u.buffs.some((b) => b.group === SOUL_POSSESSION_GROUP);
+    if (soul && !soulWorn) {
+      this.applyBuffInternal(u, { kind: "mark", group: SOUL_POSSESSION_GROUP, timeLeft: Infinity, sourceId: u.id, ...this.buffArtOf(soul.def) });
+    } else if (!soul && soulWorn) {
+      u.buffs = u.buffs.filter((b) => b.group !== SOUL_POSSESSION_GROUP);
     }
     if (u.hp <= 0 || !u.inventory.length) return;
     if (cloak && !u.immolation) {
@@ -15309,11 +15386,11 @@ export class SimWorld {
   private itemBonuses(u: SimUnit): {
     str: number; agi: number; int: number; damage: number; armor: number; attackSpeed: number; manaRegen: number;
     speed: number; maxHp: number; maxMana: number; hpRegen: number; weaponsOn: number;
-    magicReduction: number; rangedReduction: number;
+    magicReduction: number; rangedReduction: number; sight: number;
   } {
     const b = {
       str: 0, agi: 0, int: 0, damage: 0, armor: 0, attackSpeed: 0, manaRegen: 0, speed: 0,
-      maxHp: 0, maxMana: 0, hpRegen: 0, weaponsOn: 0, magicReduction: 0, rangedReduction: 0,
+      maxHp: 0, maxMana: 0, hpRegen: 0, weaponsOn: 0, magicReduction: 0, rangedReduction: 0, sight: 0,
     };
     if (!u.inventory.length || !this.itemReg || !this.abilities) return b;
     const speedStack = gameNum("MoveSpeedBonusesStack") !== 0;
@@ -15366,6 +15443,9 @@ export class SimWorld {
           // tooltips print, so each is normalised here into "fraction removed".
           case "AIsr": b.magicReduction = Math.max(b.magicReduction, val(1)); break;
           case "AIdd": b.rangedReduction = Math.max(b.rangedReduction, 1 - val(0)); break;
+          // Sight Range Bonus (`AIsi`): DataA "Sight Range Bonus" 500, a carried stat added to the
+          // day AND the night radius. No stock item carries it.
+          case "AIsi": b.sight += val(0); break;
         }
         // --- The two things an ORB gives simply by being CARRIED, neither of which is
         // subject to the one-orb-at-a-time rule (src/sim/orbs.ts). The on-hit EFFECT is,
@@ -15837,6 +15917,11 @@ export class SimWorld {
     // (issue #353). A stance, not a debuff, so it is derived here rather than carried as a buff.
     const defend = this.defendStance(u);
     if (defend) slowMove = Math.max(slowMove, this.dataOf(defend, 2, 0.3));
+    // Magic Defense (`Amdf`, Defend's spell-shaped twin — "Activate to gain magic immunity, but
+    // have <DataC1,%>% reduced movement speed"): the same stance columns, DataC "Movement Speed
+    // Factor" 0.33 here too. Its immunity is set below with the rest.
+    const magicDefense = this.magicDefenseStance(u);
+    if (magicDefense) slowMove = Math.max(slowMove, this.dataOf(magicDefense, 2, 0.33));
     // Spiked Carapace (Crypt Lord passive AUts): a flat bonus armour (dataB) while learned.
     const carapace = this.passiveLevelData(u, "AUts");
     const carapaceArmor = carapace ? this.dataOf(carapace, 1) : 0;
@@ -15912,7 +15997,7 @@ export class SimWorld {
         if (i === u.warClub.off) w.enabled = false;
         if (i === u.warClub.on) w.enabled = true;
       }
-      const base = w.baseDamage + primaryDelta;
+      const base = w.baseDamage + primaryDelta + (u.tomeDamage ?? 0);
       w.damage = Math.max(0, base + damageBonus + item.damage + upg.damage + base * damagePct); // Command/Trueshot add a % of base
       w.dice = w.baseDice + upg.dice; // Forged Swords / Gunpowder add dice, widening the roll
       w.range = w.baseRange + upg.range; // Long Rifles
@@ -15961,9 +16046,9 @@ export class SimWorld {
     }
     // Re-pick the primary: an upgrade may have just switched the unit's first live slot.
     u.weapon = u.weapons.find((w) => w.enabled) ?? null;
-    if (u.weapon) u.bonusDamage = u.weapon.damage - (u.weapon.baseDamage + primaryDelta); // the buff/aura/item portion
+    if (u.weapon) u.bonusDamage = u.weapon.damage - (u.weapon.baseDamage + primaryDelta + (u.tomeDamage ?? 0)); // the buff/aura/item portion
     if (u.worker) u.worker.lumberCapacity = u.worker.baseLumberCapacity + upg.lumber; // Improved/Advanced Lumber Harvesting
-    u.sightDay = u.baseSightDay + upg.sight;
+    u.sightDay = u.baseSightDay + upg.sight + item.sight;
     // Ultravision (`Ault`) — the unit keeps its DAY sight radius at night, i.e. the night
     // penalty simply does not apply to it.
     //
@@ -15985,7 +16070,7 @@ export class SimWorld {
       // …and the Glyph of Ultravision, which is neither: its research `Rguv` carries the
       // upgrade EFFECT `rauv`, on every unit whose row lists it (sumUpgradeBonuses).
       || upg.ultravision;
-    u.sightNight = ultravision ? u.sightDay : u.baseSightNight + upg.sight;
+    u.sightNight = ultravision ? u.sightDay : u.baseSightNight + upg.sight + item.sight;
     // …unless a SCRIPT wrote this unit's sight (`BlzSetUnitRealField(u, UNIT_RF_SIGHT_RADIUS, r)`,
     // setUnitField): that radius is its sight by day AND by night, over the upgrades, until the
     // script writes another. The reading is ours — compat/blzFields.ts says why.
@@ -16049,6 +16134,9 @@ export class SimWorld {
     const grace = this.unitPassiveLevel(u, "AIdd");
     u.pierceTaken = grace ? this.dataOf(grace, 0, 1) : 1; // DataA — Piercing attacks
     u.magicTaken = grace ? this.dataOf(grace, 4, 1) : 1; // DataE — spells and Magic attacks
+    // …and Magic Defense's DataE "Magic Damage Reduction" (0.33) — the same column read as a CUT,
+    // which is how the row's own field name states it, for the magic its immunity lets through.
+    if (magicDefense) u.magicTaken *= 1 - this.dataOf(magicDefense, 4, 0);
     // Spiked Carapace also returns a fraction of melee damage (dataA), like Thorns.
     u.thorns = Math.max(thorns, carapace ? this.dataOf(carapace, 0) : 0);
     u.stunned = stun;
@@ -16059,7 +16147,11 @@ export class SimWorld {
     // with the poof it went in with played the other way (HEX_DONE_ART). One place for every
     // way a hex can end, because every one of them ends up recomputing stats.
     if (!hexed && u.hexForm) this.unhex(u);
-    u.ethereal = ethereal || u.etherealForm; // Banish (timed) OR the Spirit Walker's ethereal FORM (persistent)
+    u.ethereal = ethereal || u.etherealForm // Banish (timed) OR the Spirit Walker's ethereal FORM (persistent)
+      // …OR born ethereal: `Aetl` "Ethereal" carries no columns at all — "Ethereal creatures
+      // cannot attack, but can cast spells and will take extra damage from Magic attacks and
+      // spells." (its Ubertip) is the whole of it, and that is what `ethereal` already does.
+      || u.abilities.some((a) => a.code === "Aetl" && a.level >= 1 && this.unitMeets(u, a.id));
     // Web, landing and letting go. The altitude it returns to is the TYPE's own `moveheight`
     // — the same number the spawner starts it at — rather than one stashed at cast time: a
     // buff carries no expiry hook to restore from, and "back to its default flight height" is
@@ -16075,6 +16167,7 @@ export class SimWorld {
     // (The Necklace of Spell Immunity's `AImx` is that same `Amim` in an inventory, so the
     // carried half is asked too — see itemAbilityLevel.)
     u.magicImmune = magicImmuneBuff
+      || !!magicDefense // Magic Defense's stance (`Amdf`, above)
       || u.abilities.some((a) => a.code === "Amim" && a.level >= 1 && this.unitMeets(u, a.id))
       || this.itemAbilityLevel(u, "Amim") !== null;
     // …and RESISTANT SKIN (`Arsk`) the same way, with one difference that matters: it DOES
@@ -16108,9 +16201,14 @@ export class SimWorld {
     // map would see through Wind Walk with the research still unbought.
     u.detectRadius = 0;
     for (const a of u.abilities) {
-      if ((a.code !== "Atru" && a.code !== "Adet" && a.code !== "Adts" && a.code !== "Agyv") || a.level < 1) continue;
+      if ((a.code !== "Atru" && a.code !== "Adet" && a.code !== "Adts" && a.code !== "Agyv" && a.code !== "Abdt") || a.level < 1) continue;
       if (!this.unitMeets(u, a.id)) continue;
       const lvl = this.abilityDefOf(a)?.levelData[Math.max(0, a.level - 1)];
+      // Burrow Detection (`Abdt`, Rng1 900) states its reach the same way, but its DataA IS the
+      // detection-type enum (AbilityMetaData `Bdt1`, "Detection Type": 0 none, 1 invisible,
+      // 2 burrowed, 3 both) — and the stock row's is 0, so as shipped it detects nothing. A
+      // burrowed body is an invisible one here (Burrow hides it), so any non-zero type detects.
+      if (a.code === "Abdt" && !(lvl && lvl.data[0] > 0)) continue;
       const r = lvl?.castRange;
       if (r !== undefined && !Number.isNaN(r)) u.detectRadius = Math.max(u.detectRadius, r);
     }
@@ -16450,6 +16548,16 @@ export class SimWorld {
    *
    *  The research gate is checked HERE and not merely on the button: an ability the player has
    *  not researched must not do anything even if a trigger or a stale toggle switched it on. */
+  /** Magic Defense (`Amdf`) switched on — a STANCE like Defend (STANCE_CODES), so its toggle is
+   *  the autocast flag; `Order=magicdefense` / `Unorder=magicundefense`. No stock unit carries
+   *  it, and its row has no `Requires`, so a map that grants it gets it working at once. */
+  private magicDefenseStance(u: SimUnit): AbilityLevel | null {
+    const ab = u.abilities.find((a) => a.code === "Amdf" && a.level >= 1 && a.autocastOn);
+    if (!ab || !this.unitMeets(u, ab.id)) return null;
+    const def = this.abilityDefOf(ab);
+    return def?.levelData[Math.min(ab.level, def.levelData.length) - 1] ?? null;
+  }
+
   private defendStance(u: SimUnit): AbilityLevel | null {
     const ab = u.abilities.find((a) => a.code === "Adef" && a.level >= 1 && a.autocastOn);
     if (!ab || !this.abilities) return null;
@@ -18019,6 +18127,9 @@ export class SimWorld {
     // Paladin's mana on an undamaged Footman. The hero/unit split is the data's own:
     // "Hero has full health." vs "Already at full health."
     if (this.wouldHeal(caster, target, code) && target.hp >= target.maxHp) return target.isHero ? "HPmaxed" : "UnitHPmaxed";
+    // Replenish (`Arpb`) restores BOTH bars, so it has nothing to do only when both are full —
+    // the same refuse-rather-than-waste rule, which also keeps its autocast off a whole unit.
+    if (code === "Arpb" && target.hp >= target.maxHp && target.mana >= target.maxMana) return target.isHero ? "HPmaxed" : "UnitHPmaxed";
     return null;
   }
 
@@ -19291,7 +19402,7 @@ export class SimWorld {
     // exactly that row — and one that hands it `AIha` gets the Scroll of Healing's heal. The
     // one item dispatcher answers (applyItemAbility), as it does for the three item doors; a
     // code with a spell handler of its own still goes the spell way.
-    if (!SPELL_HANDLERS[pc.code] && def.code.startsWith("AI")) this.applyItemAbility(u, def, null, pc.targetId, pc.x, pc.y);
+    if (!SPELL_HANDLERS[pc.code] && def.code.startsWith("AI")) this.applyItemAbility(u, def, null, pc.targetId, pc.x, pc.y, pc.itemId ?? 0);
     else this.applySpellEffect(pc.code, pc.rank, u, { targetId: pc.targetId, x: pc.x, y: pc.y }, def);
     // A self-invisibility ends the caster's fight as it lands — see dropAggression. Here
     // rather than in the handler because it is an ORDER change and not an effect, and here
@@ -20386,7 +20497,14 @@ export class SimWorld {
    */
   private couples: Array<{ casterId: number; partnerId: number; into: string }> = [];
 
-  private couple(caster: SimUnit, def: AbilityDef, rank: number): boolean {
+  /**
+   * `partnerId` is the AIMED twin of the same merge: `Acoa` "Mount Hippogryph" and `Acoh` "Pick up
+   * Archer" are unit-targeted (`[Acoa] Order=mounthippogryph`, `[Acoh] Order=loadarcher`, both
+   * `unitorderutarg` in UI\TriggerData.txt) with the same DataA partner type and UnitID1 result as
+   * `Acoi`, so the partner is whoever was clicked — still only if it is the caster's own and of
+   * the row's type — rather than the nearest one in `Area1`.
+   */
+  private couple(caster: SimUnit, def: AbilityDef, rank: number, partnerId?: number): boolean {
     const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];
     const kind = (lvl?.dataStr[0] ?? "").trim();
     const into = lvl?.summon ?? "";
@@ -20394,11 +20512,11 @@ export class SimWorld {
     const area = lvl.area > 0 ? lvl.area : 900;
     let partner: SimUnit | null = null;
     let best = Infinity;
-    for (const p of this.units.values()) {
+    for (const p of partnerId !== undefined ? [this.units.get(partnerId)].filter((x): x is SimUnit => !!x) : this.units.values()) {
       if (p === caster || p.owner !== caster.owner || p.typeId !== kind || p.hp <= 0 || isOffField(p)) continue;
       if (this.couples.some((c) => c.partnerId === p.id || c.casterId === p.id)) continue;
       const d = Math.hypot(p.x - caster.x, p.y - caster.y);
-      if (d <= area && d < best) { best = d; partner = p; }
+      if ((partnerId !== undefined || d <= area) && d < best) { best = d; partner = p; }
     }
     if (!partner) return false;
     this.couples = this.couples.filter((c) => c.casterId !== caster.id);
@@ -20547,7 +20665,8 @@ export class SimWorld {
 
   /** SPAWN SPIDERLINGS / SPIDERS / HYDRA (`Assp`, `Aspd` — the Nerubians, the Brood Mother, the
    *  Hydras): a unit carrying one leaves DataA "Number of Units" of DataB "Unit Type" where it
-   *  died — a Hydra comes apart into two Hydra Hatchlings — owned as it was. */
+   *  died — a Hydra comes apart into two Hydra Hatchlings — owned as it was. Spawn Skeleton
+   *  (`Asod`, DataA 1, DataB `nsce`) is the same row shape and no stock unit carries it. */
   private deathSpawns(u: SimUnit): void {
     if (!this.abilities || u.isIllusion) return;
     // An ABOMINATION leaves its Disease Cloud behind when it falls: the plague aura's own row
@@ -20561,7 +20680,7 @@ export class SimWorld {
     const cloudLife = plague ? this.dataOf(plague.lvl, 2, 0) : 0;
     if (cloud && cloudLife > 0 && this.unitReg?.get(cloud)) this.plantPlagueWard({ unitId: cloud, life: cloudLife }, u.x, u.y, u.owner, u.team, u.id);
     for (const a of u.abilities) {
-      if ((a.code !== "Assp" && a.code !== "Aspd") || a.level < 1) continue;
+      if ((a.code !== "Assp" && a.code !== "Aspd" && a.code !== "Asod") || a.level < 1) continue;
       const lvl = this.abilityDefOf(a)?.levelData[Math.min(a.level, 4) - 1];
       const kind = (lvl?.dataStr[1] ?? "").trim();
       if (!lvl || !kind || !this.unitReg?.get(kind)) continue;
@@ -23277,6 +23396,23 @@ export class SimWorld {
     return true;
   }
 
+  /**
+   * SLEEP (`Asla`, "Sleep", CreepSleepTarget.mdl over the head as its Casterart): the ability a
+   * map hands a unit to make it sleep WHEN UNPROVOKED AT ANY HOUR — UnitAddSleepPerm carried on
+   * the sheet. Its two columns are flags (AbilityMetaData `Sla1` "Sleep Once", `Sla2` "Allow On
+   * Any Player Slot"): once set, the unit's first waking is its last. The second is not modelled
+   * — sleep is a creep's state here (tickCreep), so only a creep slot's unit ever reaches it.
+   * The stock row leaves both at '-'. No stock unit carries it.
+   */
+  private slaSleep(u: SimUnit): { once: boolean } | null {
+    for (const a of u.abilities) {
+      if (a.code !== "Asla" || a.level < 1) continue;
+      const lvl = this.abilityDefOf(a)?.levelData[Math.min(a.level, 4) - 1];
+      return { once: (lvl?.data[0] ?? 0) !== 0 };
+    }
+    return null;
+  }
+
   /** `UnitAddSleepPerm(u, add)` — see SimUnit.sleepAlways. Taking it away wakes a unit that was
    *  only asleep on its strength (a day sleeper with no nocturnal sleep of its own). */
   setSleepAlways(id: number, add: boolean): void {
@@ -23851,7 +23987,19 @@ export class SimWorld {
       const tree = this.nearestTree(x, y, reach);
       return tree && Math.hypot(tree.x - from.x, tree.y - from.y) - from.radius <= reach ? { x: tree.x, y: tree.y } : null;
     },
-    couple: (caster, def, rank) => this.couple(caster, def, rank),
+    couple: (caster, def, rank, partnerId) => this.couple(caster, def, rank, partnerId),
+    boardPilot: (host, pilot) => this.issueGarrison(pilot.id, host.id, false),
+    dropPilots: (host) => {
+      for (const id of [...host.garrison]) this.unloadOne(host.id, id);
+    },
+    chargePlayer: (owner, gold, lumber) => {
+      const stash = this.stashOf(owner);
+      if (stash.gold < gold || stash.lumber < lumber) return false;
+      stash.gold -= gold;
+      stash.lumber -= lumber;
+      return true;
+    },
+    revealEnemyStructures: (owner, team, seconds, detect) => this.revealEnemyStructures(owner, team, seconds, detect),
     decouple: (caster, def, rank) => this.decouple(caster, def, rank),
     killUnit: (u) => this.kill(u),
     wearAvatar: (u) => {
@@ -25820,6 +25968,9 @@ export class SimWorld {
     // "setting a unit's prop window to 0 will prevent it from attacking"). A SWING only — a
     // cast passes `swing` false, as nothing says the window stops a spell.
     if (swing && u.propWindow !== undefined && u.propWindow <= 0) return false;
+    // Tank Turret (`Attu`, "Tank Turret", no columns): the gun turns, not the hull, so a swing
+    // never waits on the body coming round. No stock unit carries it.
+    if (swing && u.abilities.some((a) => a.code === "Attu" && a.level >= 1)) return true;
     return u.turnRate <= 0 || Math.abs(angleDiff(u.facing, u.desiredFacing)) <= eps;
   }
 
@@ -29194,6 +29345,13 @@ export class SimWorld {
           value: slowedMove(), value2: slowedAttack(), sourceId: attacker.id, ...this.buffArtOf(def),
         });
         break;
+      // --- Orb of Freezing (`AIzb`, "Item Attack Freezing Bonus"): DataA 9 is its carried
+      // damage (itemBonuses, like every orb's), and the on-hit half is its BuffID `Bfre`
+      // "Freeze" — a STUN for the row's own Dur1. The stock row's Dur1 is 0, so as shipped it
+      // freezes nothing; a map that gives it a duration gets one. No stock item carries it.
+      case "AIzb":
+        if (dur > 0) this.applyBuffInternal(target, { kind: "stun", group: "orbfreeze", timeLeft: dur, sourceId: attacker.id, ...this.buffArtOf(def) });
+        break;
       // --- Orb of Corruption. Its armour strip goes on BEFORE the blow that carried it, so
       // it is applied in applyOrbArmorFirst rather than here; all that is left for the
       // landing is the proc art at the bottom of this function.
@@ -29510,6 +29668,13 @@ export class SimWorld {
       }
       rawDamage *= this.dataOf(defend, 0, 0.5); // dataA — the fraction that gets through
     }
+    // Magic Defense (`Amdf`) shares Defend's first two columns, named outright on its row:
+    // DataA "Damage Taken" and DataB "Damage Dealt" — both 1 on the stock row, so a map's edit
+    // is what makes them do anything. Every attack, not only piercing ones: no reflect here.
+    const mdTaken = this.magicDefenseStance(target);
+    if (mdTaken) rawDamage *= this.dataOf(mdTaken, 0, 1);
+    const mdDealt = attacker ? this.magicDefenseStance(attacker) : null;
+    if (mdDealt) rawDamage *= this.dataOf(mdDealt, 1, 1);
     // The Arcanite Shield (`AIdd`, whose row is literally called "Defend (Item)") is the same
     // idea worn rather than braced, and its Ubertip states the rule the same way round:
     // "Reduces damage from ranged attacks to <AIdd,DataA1,%>%". No reflect, no stance, no
@@ -29967,6 +30132,32 @@ export class SimWorld {
   }
 
   /** Open a patch of fog for a player (see ItemReveal and SpellApi.revealArea). */
+  /**
+   * SPY (`Ansp`, the neutral building's "reveal the enemy's structures" service): every living
+   * structure hostile to the buyer is revealed for the row's `Dur1` (10 s), with `Nsp3` "Detection
+   * Type" (DataC, 1 on the stock row) deciding whether the reveal also DETECTS. The count it
+   * returns is what `Nsp1` "Gold Cost per Structure" (DataA, 100) is multiplied by. No stock
+   * building sells it.
+   */
+  private revealEnemyStructures(owner: number, team: number, seconds: number, detect: boolean): number {
+    const me: HostileSide = { owner, team, neutralPassive: false, neutralSlot: -1 };
+    let n = 0;
+    for (const u of this.units.values()) {
+      if (!u.building || u.hp <= 0 || isOffField(u) || !this.hostile(me, u)) continue;
+      this.addItemReveal(owner, team, { x: u.x, y: u.y, radius: u.radius + 64, seconds, detect });
+      n++;
+    }
+    return n;
+  }
+
+  /** How many structures a Spy cast would reveal for `owner` — its price is per structure. */
+  countEnemyStructures(owner: number, team: number): number {
+    const me: HostileSide = { owner, team, neutralPassive: false, neutralSlot: -1 };
+    let n = 0;
+    for (const u of this.units.values()) if (u.building && u.hp > 0 && !isOffField(u) && this.hostile(me, u)) n++;
+    return n;
+  }
+
   addItemReveal(owner: number, team: number, o: { x: number; y: number; radius: number; seconds: number; detect?: boolean; follow?: number; untilBuffGone?: string; delay?: number }): void {
     if (o.radius <= 0 || o.seconds <= 0) return;
     this.itemReveals.push({
@@ -31709,7 +31900,7 @@ export class SimWorld {
       const ad = this.itemAbilityDefOf(held.id, abilId);
       if (!ad) continue;
       if (itemTarget && !this.aimsAtItems(ad)) continue;
-      const pressed = this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => this.applyItemAbility(u, ad, held, targetId, x, y), itemTarget);
+      const pressed = this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => this.applyItemAbility(u, ad, held, targetId, x, y, itemTarget), itemTarget);
       if (pressed !== "unhandled") return pressed;
     }
     // …and an ability the engine has NO effect for is still CAST. A map's triggers are the effect
@@ -31881,8 +32072,14 @@ export class SimWorld {
    * nothing to do, which is what refuses a Potion of Healing at full health WITHOUT spending
    * its charge; `true` when it fired.
    */
-  private applyItemAbility(u: SimUnit, ad: AbilityDef, held: HeldItem | null, targetId: number, x: number, y: number): boolean | "unhandled" {
+  private applyItemAbility(u: SimUnit, ad: AbilityDef, held: HeldItem | null, targetId: number, x: number, y: number, itemTarget = 0): boolean | "unhandled" {
     if (!this.abilities) return "unhandled";
+    // Random Item (`AIri`, "ItemRandomItem", Philosopher's Stone art): aimed at an ITEM (`targs1 =
+    // item`, Rng1 0 — one in reach), it is that item made into another. The row states nothing
+    // else, so which: any item of the SAME level (ItemRegistry.chooseRandom — the random-drop
+    // tables' own pool), in the same place, ground or pocket. Ours where the row is silent. No
+    // stock item carries it.
+    if (ad.code === "AIri") return itemTarget ? this.randomizeItem(u, itemTarget) : false;
     {
       const lvl = ad.levelData[0];
       const d = (i: number) => (lvl?.data[i] === undefined || Number.isNaN(lvl.data[i]) ? 0 : lvl.data[i]);
@@ -31912,6 +32109,14 @@ export class SimWorld {
           fired = true;
           break;
         case "AImi": u.baseMaxHp += d(0); this.recomputeStats(u); fired = true; break; // Manual of Health
+        // Attack Modification (`AIaa`) — the damage tome: DataA 3, permanent, on the BASE of
+        // every weapon the unit has (SimUnit.tomeDamage). No stock item carries it.
+        case "AIaa":
+          u.tomeDamage = (u.tomeDamage ?? 0) + d(0);
+          if (ad.casterArt) this.spellEffects.push({ art: ad.casterArt, x: u.x, y: u.y, targetId: u.id, z: 0, life: 0, attach: ad.casterAttach });
+          this.recomputeStats(u);
+          fired = true;
+          break;
         case "AIem": if (u.isHero) { this.gainXp(u, d(0)); fired = true; } break; // Tome of Experience
         // Gold Coins / Bundle of Lumber — paid to the PLAYER, and SEEN being paid: the same
         // "+250" in the credit's own colour that a worker's drop-off floats, over whoever picked
@@ -33278,6 +33483,28 @@ export class SimWorld {
     return [...this.items.values()];
   }
 
+  /** Random Item (`AIri`, applyItemAbility): replace the item `itemId` — on the ground, or in
+   *  `u`'s own pockets (castItemTarget) — with a random one of its level. False when there is
+   *  nothing else of that level to become. */
+  private randomizeItem(u: SimUnit, itemId: number): boolean {
+    const it = this.castItemTarget(u, itemId);
+    const was = it && this.itemReg?.get(it.itemId);
+    if (!it || !was || !this.itemReg) return false;
+    let next: ItemDef | null = null;
+    for (let tries = 0; tries < 8 && (!next || next.id === was.id); tries++) next = this.itemReg.chooseRandom(null, was.level, () => this.rng());
+    if (!next || next.id === was.id) return false;
+    const slot = u.inventory.findIndex((h) => h?.id === itemId);
+    if (slot >= 0) {
+      this.removeItemById(itemId);
+      u.inventory[slot] = { id: this.nextItemId++, itemId: next.id, charges: next.charges, cooldownLeft: this.itemCooldownOn(u, next.id), lastX: u.x, lastY: u.y };
+      this.recomputeStats(u);
+    } else {
+      this.removeItemById(itemId);
+      this.createItem(next.id, it.x, it.y);
+    }
+    return true;
+  }
+
   /** RemoveItem — destroy an item wherever it is (ground or inventory). */
   removeItemById(id: number): boolean {
     this.forgetItemAbilities(id); // its own ability rows and list go with it
@@ -33865,9 +34092,13 @@ export class SimWorld {
     //     fight the moment it engages or is engaged;
     //   • a foundation laid nearby (`notifyCreepsOfPlacement`) or a neutral shop used
     //     under its nose (`notifyCreepsOfShopUse`).
-    if ((u.canSleep || u.sleepAlways) && !u.returning) {
+    // `Asla` "Sleep" on the creep's own sheet is UnitAddSleepPerm as DATA (slaSleep).
+    const sla = this.slaSleep(u);
+    if (sla && sla.once && u.sleptOnce && !u.asleep) { /* woken once — Sleep Once is spent */ }
+    else if ((u.canSleep || u.sleepAlways || sla) && !u.returning) {
+      const always = u.sleepAlways || !!sla;
       // A `UnitAddSleepPerm` sleeper is not woken by the dawn (SimUnit.sleepAlways).
-      if ((this.isDay && !u.sleepAlways) || this.hidesAtNight(u)) u.asleep = false;
+      if ((this.isDay && !always) || this.hidesAtNight(u)) u.asleep = false;
       // …and only once the CAMP is quiet (campQuiet), not merely once this creep has nobody.
       // …and never while its owner's PLAYER_STATE_NO_CREEP_SLEEP is set (EnableCreepSleepBJ false),
       // unless the script put this very unit to sleep for good (sleepAlways).
@@ -33875,10 +34106,12 @@ export class SimWorld {
         !u.asleep &&
         u.order === "idle" &&
         atHome &&
-        (u.sleepAlways || !this.noCreepSleep.has(jassOwnerOf(u))) &&
+        (always || !this.noCreepSleep.has(jassOwnerOf(u))) &&
         this.campQuiet(u)
-      )
+      ) {
         u.asleep = true;
+        if (sla?.once) u.sleptOnce = true;
+      }
     } else if (!u.canSleep) {
       u.asleep = false;
     }
