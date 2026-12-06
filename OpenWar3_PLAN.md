@@ -20,7 +20,7 @@ history (`git log -p -- OpenWar3_PLAN.md`).*
 |---|---|---|
 | **Install & data** | 1.30.4's CASC store is the reference build. Every measured classic build from 1.17a up is accepted and normalised to 1.30.4's tables; 1.31.1 is downgraded; the balance patches up to 2.0.4 are laid over the result. | [versions](docs/versions.md), [casc](docs/casc.md), [patches](docs/patches.md) |
 | **Editions** | The Frozen Throne and Reign of Chaos, switched from the main menu. | [editions](docs/editions.md) |
-| **Rendering** | mdx-m3-viewer 5.12.0, heavily patched: terrain culling, the shared pose cache, fixed-function lighting on the glue screens, the Video options. | [video-options](docs/video-options.md), [lighting](docs/lighting.md), [terrain-culling](docs/terrain-culling.md) |
+| **Rendering** | mdx-m3-viewer 5.12.0, heavily patched: terrain culling, the shared pose cache, fixed-function lighting on the glue screens, the Video options — including our own model levels of detail and the game's occlusion fade. | [video-options](docs/video-options.md), [lighting](docs/lighting.md), [terrain-culling](docs/terrain-culling.md) |
 | **Simulation** | Melee gameplay for all four races: combat, abilities, items, orb effects, transports, artillery, creeps, fog of war, the night elf and undead economies. | the per-topic docs (`items.md`, `orbs.md`, `creeps.md`, `night-elf.md`, `undead.md`, …) |
 | **Computer players** | Blizzard's four race AIs, ported function for function; **Computer+**, our own non-cheating melee AI; map AI scripts and campaign AIs run as written; hero AIs for four custom maps. | [melee-ai](docs/melee-ai.md), [computer-plus](docs/computer-plus.md) |
 | **Triggers** | A JASS interpreter running a map's own `war3map.j`, a Lua front end over it, the campaigns, and maps saved by editors up to Reforged 2.0. | [triggers](docs/triggers.md), [campaigns](docs/campaigns.md), [map-compatibility](docs/map-compatibility.md) |
@@ -86,7 +86,8 @@ assets.**
 
 ### 1.1 Rendering
 mdx-m3-viewer does the drawing, and the patch is where most renderer work lives: shaders, culling,
-the shared pose cache, collision shapes. After editing the patch, restart the dev server and delete
+the shared pose cache, collision shapes, the detail levels (extra index lists over a model's own
+vertices, made as it loads by `render/modelLod.ts`) and the occlusion fade (`ow3Fade`). After editing the patch, restart the dev server and delete
 `node_modules/.vite`, or Vite keeps serving the old bundle.
 
 ### 1.2 Getting at the player's install
