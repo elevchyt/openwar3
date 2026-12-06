@@ -742,21 +742,12 @@ defeat the thing it is an upgrade to.
 
 ## Not done yet
 
-* **The uproot animation takes time — in the SIM, not just on screen.** Liquipedia lists
-  Root/Uproot's "Animation Duration" as 2.5 seconds, which is `Aro1`'s own `Dur1`. The clip is
-  played and held for its own length now (the right one in each direction, see §4), but the sim
-  side is still instantaneous: the Ancient is a walker on the very tick you press the button,
-  and in the original it is neither thing for those 2.5 seconds.
-* **An uprooted Ancient should be HEAVY armour, not fortified.** `Aroo` `DataD1` = 2 is an index
-  into the game's own defense-type ordering and the 1.30 tooltip says the answer outright:
-  Root "gives the Ancient Fortified armor", Uproot "gives the Ancient Heavy armor" (and 1.06's
-  patch note, "Ancients temporarily lose their fortified armor when they uproot"). The column is
-  read but not spent — an Ancient stays `fort` in both stances.
-* Wisp Healing (`Awhe`) and Ultravision (`Ault`) — both upgrade-gated, and Wisp Healing is a
-  campaign ability (`Requires=Rewh`).
-* The Tree of Life's own `Atol` / `Arlm`.
-* The four races' repair rates are still written out at the call site (`0.35` / `1.5` in the
-  authority) rather than read from Rep1/Rep2. The numbers are right; the source is not.
+* Wisp Healing (`Awhe`) — a campaign ability (`Requires=Rewh`) with no row in 1.30.4's
+  `AbilityData.slk`, so there is nothing to read its numbers from.
+
+(Once on this list and now done: the 2.5 s root/uproot transition in the sim (`ROOT_MORPH_TIME`,
+`Aroo` `Dur1`), an uprooted Ancient's Heavy armour (`Aroo` DataD, issue #356), Ultravision,
+the Tree of Life's `Atol`, and the repair rates, which come from `Rep1`/`Rep2`.)
 
 ## The Moon Well has to be ARMED, and a Burrow is asked for by its ability code
 

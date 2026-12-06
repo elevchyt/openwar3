@@ -485,7 +485,8 @@ passed. `tools/patch-effects-test.cjs` asserts it for each code that matters.
 | `Aakb` | Warsong Battle Drums v2 `AIwd` (item `war2`) | already implemented (the Kodo's War Drums aura, carried) |
 | `AIvu` | Potion of Divinity v2 `AIvg` (item `pdi2`) | already implemented (the invulnerability potions) |
 | `Amgi` | Glaive Bounce Filter (the Huntress) | implemented — the kinds a bounce goes neither to nor from (`SimWorld.bounceFilter`) |
-| `Aatp`, `AIhu`, `Auuf` | Prioritize, Orb of Fire v2, Incite Unholy Frenzy | not implemented — the last two are unused at 2.0.4 |
+| `Aatp` | Prioritize (the Gargoyle, 1.32.9) | implemented — an autocast stance: flyers first unless ordered otherwise (`SimWorld.prioritizesAir`) |
+| `AIhu`, `Auuf` | Orb of Fire v2, Incite Unholy Frenzy | not implemented — both are unused at 2.0.4 |
 
 Every other behaviour change is an `engine` entry in its release with `implemented: false` — the
 to-do list for `patchAtLeast()`.

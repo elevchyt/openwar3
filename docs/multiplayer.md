@@ -851,7 +851,7 @@ commit.
    `setFogState` need one owner per vision group, and `seesFor`/`cripplePlayer`/`exposed` need
    to resolve per snapshot recipient rather than against "local".
 
-6. **The authority core → `src/game/authority.ts`.** The tentpole, split into two commits on the
+6. ~~**The authority core → `src/game/authority.ts`.**~~ **Done (6a and 6b below).** The tentpole, split into two commits on the
    developer's call, because ~450 lines including `execute()` is not a reviewable diff.
 
    **6a — the leaves. Done.** `Authority` now holds `ownedBy`, `stashFor`, `countOwned`,
@@ -884,7 +884,7 @@ commit.
    `seedNeutral`, which writes 0/0 over the def: harmless (neutrals are filtered by owner), but
    a unit handed to a player by JASS `SetUnitOwner` now contributes its real food instead of
    zero — which is the correct reading.
-7. **Narrow the `simWorld` getter.** Split in two, as this entry predicted.
+7. ~~**Narrow the `simWorld` getter.**~~ **Done here (7a); 7b moved to Phase E.** Split in two, as this entry predicted.
 
    **7a — the read-only view. Done.** [`src/game/simView.ts`](../src/game/simView.ts) `SimView`
    is 21 members, all reads, with `ReadonlyMap` for `units`/`mines`/`items`; `SimWorld`
@@ -2186,7 +2186,7 @@ enumerated by body rather than by name.
    unreliable under two at once (same wall as 10b-harness-shot). The wire path is covered end to
    end headlessly; only the click-driven capture is deferred.
 
-10. **Snapshots cross the wire.** ~~Sequencing unsettled.~~ **DECIDED by the developer: B — the
+10. ~~**Snapshots cross the wire.**~~ **Done (10a–10c below).** ~~Sequencing unsettled.~~ **DECIDED by the developer: B — the
     client renders snapshots AND keeps simulating**, so the two can be compared and the
     difference logged. A good bug-finder and a bad shipping state, taken knowingly; tearing the
     local sim out is its own follow-up once the log is quiet.
@@ -2338,7 +2338,7 @@ enumerated by body rather than by name.
     the joining client logged `[sync] client: sent 0, received 332, stale 0, drift 0` from a live
     two-context match. The daemon was cooperative that run; nothing about it was fixed.
 
-10c. **The client renders from the snapshot.** The last step of option B's first half, and the
+10c. ~~**The client renders from the snapshot.**~~ **Done — closed below.** The last step of option B's first half, and the
     largest: `rts.ts` reads `sim.units` throughout, and rendering an arriving snapshot instead
     means the renderer's world becomes the payload. Too broad for one diff, so it is being taken
     one render consumer at a time; each slice is behaviour-preserving for the host and

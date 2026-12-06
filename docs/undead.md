@@ -426,12 +426,11 @@ original does there, and the Acolyte is the whole of what the job cost.
 This milestone is the ECONOMY. The rest of the race is data-driven and largely arrives for free
 (the tech tree, the unit roster, the four heroes' spells), but these are known gaps:
 
-* **Ziggurat towers** — `uzg1`/`uzg2` upgrade through the ordinary building-upgrade path, but
-  `Afra` Frost Attack (the Nerubian Tower's) is an ORB effect and belongs with [`orbs.md`](./orbs.md).
-* The Obsidian Statue's `Arpl`/`Arpm`/`Arpb`, the Banshee's
-  `Acrs`/`Aams`/`Apos`, the Necromancer's `Arai`, the Meat Wagon's `Amel`/`Amed`/`Aexh`, the
-  Graveyard's `Agyd`, the Gargoyle's `Astn`, the Shade's `Agho` — all still `todo`; see the
-  audit for the full list. (The Crypt Fiend's `Aweb` came off it — see §7.)
+* `Arpb` Replenish, the health-and-mana row of the Obsidian Statue's family, which no stock unit
+  carries — still `todo` in [`abilities-audit.md`](./abilities-audit.md). Everything else this list
+  used to name is done: the Nerubian Tower's Frost Attack (an orb, [`orbs.md`](./orbs.md)), the
+  Banshee's three, Raise Dead, the Meat Wagon's corpses, the Graveyard's, Stone Form, the Shade's
+  Ghost and the Crypt Fiend's Web and Spider Attack.
 * Blight on TREES, and the blight doodads (see §1).
 
 ## Destroyer Form is a paid, permanent morph into a flyer

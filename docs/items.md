@@ -623,13 +623,15 @@ unit or bare ground with [Errors] `Targetitem`, "Must target an item." Allstars'
 (`A0AQ`/`A05A`, Channel with `targs1 = item`) is the spell this exists for; its trigger moves
 what `GetSpellTargetItem` names.
 
-## Two things still open
+## Three rows that needed reading closely
 
 **`AIrb` Rune of Rebirth.** Its row carries nothing at all — no duration, no data, one buff
-(`BIrb`) — and its Ubertip, *"Places the monster that held this rune under your control"*,
-describes something that cannot happen as written: the creep that held the rune is dead by the
-time you can pick it up. Not guessed at. It wants a measurement against the real client (see
-the `wc3-ground-truth` convention in [`abilities-audit.md`](./abilities-audit.md)).
+(`BIrb`) — and its Ubertip, *"Places the monster that held this rune under your control"*, reads
+as though the creep were still alive. It is not: the rune drops when the monster dies, so it is
+the monster's BODY that gets up. A rune that lands is matched to the death beside it
+(`SimWorld.tagRebirth` — a short reach and a couple of seconds, OURS, catching both a drop table
+and a map's death trigger), and picking it up stands that monster back up where it fell, whole
+and the picker's, in `[BIrb] Effectart` (`SimWorld.itemRebirth`).
 
 **`Amec` Mechanical Critter.** Its row names no unit — `UnitID1` is empty, and no unit type
 called "Mechanical Critter" exists anywhere in the install — so the critter is one the MAP
@@ -642,22 +644,23 @@ A custom map that fills `UnitID1` in gets exactly the critter it named.
 
 **`Aspb` Spell Book.** `DataA "Spell List"` = `AEer,Adis,Aroa`, `DataC/DataD "Minimum/Maximum
 Spells"` = 3, `DataE "Base Order ID"` = `spellbook`. It is not an effect but a **sub-command
-card**: the item grants a button that opens a second page of buttons. That is UI machinery we do
-not have yet, and faking it as "cast one of the three at random" would be a different item.
+card**: the button opens a second page holding the listed abilities, which the unit owns while
+it has the book (`AbilityDef.bookSpells`) and which show on that page alone.
 
 Also flagged rather than guessed at: **`Aste` Wand of Mana Stealing** reuses Death Pact's
 metadata block (`Udp1..5`, "Life Converted to Mana", "Mana Conversion As Percent"), which
 describes a different ability. `DataA` = 50 is read as a flat 50 mana, following the item's own
 Ubertip; whether the engine treats it as a percentage wants a measurement.
 
-And two deliberate simplifications, both noted at their handler:
+And one deliberate simplification, noted at its handler:
 
 * **Cyclone** (`AIcy`) holds its victim with a stun plus an invulnerability rather than by
   changing what the unit *is*. A real cyclone can still be shot by AIR units; ours cannot be
   shot at all. Flipping `flying` would re-settle the unit's pathing for the duration.
-* **Cloud** (`AIfg`) stops enemy towers attacking with a certain `miss`, which is the shape its
-  own metadata block describes (`DataB "Chance To Miss (%)"`). A stun would also have stopped
-  the building training and researching, which Cloud does not.
+
+**Cloud** (`AIfg`, the Dragonhawk Rider's `Aclf` code) used to be the second, a certain `miss`;
+it is exact now: its `DataA` is the Silence family's "Attacks Prevented" bit field, and 2 is
+ranged attacks alone, so a clouded tower still casts, trains and researches (the `Aclf` handler).
 
 ## See also
 

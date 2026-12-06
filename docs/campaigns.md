@@ -774,7 +774,8 @@ the player actually chose would be gone for the rest of the campaign.
   first visit, a closer once the campaign is finished) and dead. WC3 ships
   them as `Movies\*.mpq` files that are, despite the extension, plain RIFF AVIs — nothing this
   engine decodes.
-- No saved games, and no custom-campaign (`.w3n`) screen. Profiles exist (issue #80) and own the
-  progress and the game caches above; the "personal saved games list" half of what one holds
-  waits on saving. That is also why the defeat dialog's **Load** button is dead: it is the map's
-  own button (`CustomDefeatLoadBJ` → `DisplayLoadDialog`) and there is nothing to load yet.
+- A custom campaign (`.w3n`) does not open. The Custom Campaign screen exists
+  (`ui/fdfCustomCampaign.ts`, the game's own `CustomCampaignMenu.fdf`) and lists nothing,
+  because OpenWar3 does not read a `.w3n` archive yet. Saved games are done (docs/save-games.md),
+  and the defeat dialog's **Load** button (`CustomDefeatLoadBJ` → `DisplayLoadDialog`) opens
+  the Load Game screen.

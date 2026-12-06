@@ -58,12 +58,12 @@ Every weight in rewards.ts and items.ts is OURS; the map says what a reward does
   and `execute` refuses; a refused seat asks again a minute later rather than four times a second.
 - What it cannot see through the fog it does not aim at. That a day is ON is no secret — the script
   announces it to everybody — but where the monsters are is only what is seen.
+- **v1.30 plays.** It was saved by a 3.0 editor and needed the engine taught its file formats
+  before it would load at all (docs/map-compatibility.md "A 3.0 editor's map"); it runs on the same
+  module, with no version check anywhere in it.
 
 ## Not done
 
-- v1.30 was saved by a 3.0 editor and needed the engine taught its file formats before it would
-  load at all (docs/map-compatibility.md "A 3.0 editor's map"). It plays now, with the same module
-  and no version check anywhere in it.
 - The **wall** (`Trig_Walls`: past 2500 units of the pillar a hero loses 5 % of its life each half
   second) is only DRAWN in v1.24: 100 `BarkSkinTarget` effects, one every 3.6 degrees at 2500, seen
   wherever a unit's sight reaches them. v1.30's `Trig_start_Actions` creates the same 100 at

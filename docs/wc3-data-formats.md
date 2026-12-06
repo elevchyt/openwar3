@@ -334,8 +334,9 @@ executes the `.j`, never the `.wtg`.
 ### Custom object data (World Editor "object editor" edits)
 
 Each is a binary table of *modifications* layered on the base game data — present only when a map actually
-customises that object class. OpenWar3 runs the stock melee tables, so it doesn't read these yet (a custom-map
-concern for the future JASS/object-data pass):
+customises that object class. OpenWar3 reads them through `src/data/objectData.ts` (and their
+`war3mapSkin.*` twins, docs/map-compatibility.md), every one except `war3map.w3h` (buffs), which is
+not read yet:
 
 | File | Class | | File | Class |
 |---|---|---|---|---|

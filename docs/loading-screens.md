@@ -234,12 +234,10 @@ Two things fall out of it, both of them a bug if you skip them:
   given. A click counts too: the browser only sends us keys while the page has focus, and a click
   is both how focus comes back and what a player will try first.
 
-## Not done yet
-
-The gate holds the loading SCREEN, not the simulation: the world starts ticking when the map
-scene starts, which is well before the gate is consulted. That is no worse than it was — every
-client already began simulating whenever it happened to finish — but it is not lockstep, and it
-is not a fix for drift (see [`docs/multiplayer.md`](./multiplayer.md)).
+The gate holds the SIMULATION too, not only the screen: the world is built and its placed units
+adopted while the screen is up, but it does not STEP until the screen lifts (`beginMatch` →
+`holdAtStart`, `startHeld` in `render/mapViewer.ts`). A replay counts steps from that start, so
+a machine that loads slowly must not have taken more of them (docs/replays.md).
 
 ## 5. A map's art is read out of the MAP first, and the default screen is the race screen
 

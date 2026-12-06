@@ -204,13 +204,11 @@ freshly spawned like the melee roster, a few behaviours differ. Watch for these 
   Stand (walk never loops). **Fixed** (`rts.ts seedPlayerUnit`); this is exactly how the creep seed already worked.
 - **`.doo` per-unit HP fraction / mana / hero level are not applied** — adopted units seed at full HP / default mana
   / `def.level` (not the editor's placed values). Minor; refine when it matters.
-- **Adopted buildings don't get footprint seating** (`setBuildingFootprint`), so an owned pre-placed building on a
-  slope keeps its `.doo` Z (may clip). Minor.
 - **Custom maps now run their own script live** — `main()` fires the init triggers (text/quests, `bj_FORCE_*`,
   `SetPlayerState` resources), the runtime pumps live (timers + region + death/damage/attacked events — 7.4b/c), and
   trigger `CreateUnit`/`RemoveUnit`/resource/unit-state/unit-mutation actions land. What's still missing is per-*effect*
   breadth: only the natives we've wired mutate the game (see the effect tables in 7.7 / 7.13 below) — an unwired action
-  (add ability, hero level, weather, …) no-ops, so a map leaning on those won't be fully faithful yet.
+  no-ops. `pnpm jass:coverage` is the live list of which natives that still is.
 
 ---
 
@@ -868,12 +866,11 @@ hands the opponent victory; Undead keeps its mine through the haunting; Night El
 cells of the mine. Verified **live** on Echo Isles (all four races) and on `(10)RagingStream`, whose
 start-location camp is cleared while the other eight starts keep theirs (screenshots).
 
-Known gaps in the melee path (all inherited, none new): no **AI** (`StartMeleeAI` is a no-op, so a computer
-slot sits still), no **hero-limit enforcement** (the caps are recorded, not applied), no **blight** under an
-undead base, and the defeat/victory **dialogs** don't render (the dialog natives are no-ops) — the game state
-flips correctly, it just doesn't say so on screen yet. *(The first hero's **Town Portal scroll** — the fourth
-gap on this list until 7.18 — is now granted: `MeleeGrantItemsToHero`'s `UnitAddItemById` reaches a real item
-system.)*
+The gaps this path shipped with are all closed: the computer players run Blizzard's own race AIs
+([`melee-ai.md`](./melee-ai.md)), the hero caps are enforced, an undead base grows blight
+([`undead.md`](./undead.md)), the defeat/victory **dialogs** render, and the first hero's **Town
+Portal scroll** is granted (`MeleeGrantItemsToHero`'s `UnitAddItemById` reaches a real item system,
+7.18).
 
 ## Items (7.18 — done, live)
 
@@ -2153,14 +2150,6 @@ Echo Isles: town hall + 5 workers, 500/150, teams unchanged.
 
 ## What's NOT done yet (next tasks — keep this list honest)
 
-- **A unit whose model is BLANK does not exist for us at all.** WC3's convention for an invisible unit is a model field
-  of `" .mdl"` — a single space — and a map uses it for every dummy: Extreme Candy War has four (`Dummy Caster`,
-  `Dummy Mage Unit`, and the two `Dummy Cinematic Vision` units that give the players sight of its intro). We build a
-  body FIRST and the sim unit second, both for pre-placed units (`trySeed` walks the viewer's widgets, and there is no
-  widget for a model that does not resolve) and for script-created ones (`spawnUnit` returns null when the model fails
-  to load), so a dummy is simply missing: its vision is missing, and `RemoveUnit` on it does nothing. Needs a
-  "unit with no body" path on both routes. Found while fixing 7.29 — before it, the dummies were *visible*, which is
-  how they were noticed.
 - **A pre-placed CUSTOM-type unit is still seeded under its BASE type id** — found while fixing 7.25, not fixed by it.
   mdx-m3-viewer has no SLK row for a `war3map.w3u` id, so its map-unit row reports the base: WarChasers' `OC10` statue
   comes back as **`Otch`**, and `trySeed` seeds the sim unit as `Otch`. Two consequences: `findPlacedUnit('OC10', …)`
@@ -2169,51 +2158,26 @@ Echo Isles: town hall + 5 workers, 500/150, teams unchanged.
   is to carry the true `unitid` from our own `war3mapUnits.doo` parse (`src/world/mapUnits.ts`) into `trySeed` rather
   than trusting the viewer's row — a real change to the adoption path, with its own verification (custom models), which
   is why it isn't bundled into this one.
-
-
 - **A card with more than twelve buttons still drops the overflow** (`layoutCard`) — but only one case is left. The
   rally half is fixed (7.2g: a `Sellunits` shop has no rally point, so twelve wares fit the 4×3 exactly, which is what
   the real client shows). What remains is an ITEM shop with twelve wares: `Anei`'s Select User is pinned at (3,2) by
   its own data, so "Shop 8" still loses its twelfth. Blizzard's own shops stop at eight wares, so the stock data never
   reaches this; which button the real client sacrifices there is unverified, so nothing is invented.
-- **Custom destructable/buff data** (optional) — the same mechanism for `war3map.w3b` (destructables,
-  `War3MapW3u`) and `.w3h` (buffs, `War3MapW3u`). Lower priority: only maps that create custom destructables (via
-  `CreateDestructable`) or custom buffs need them. Units, abilities, items, **upgrades** (`.w3q`) and the **tech
-  graph** all four feed (7.2f) are done.
+- **Custom buff data** (optional) — `war3map.w3h` is the one object file still unread, so a map's own `B00x`
+  keeps its base buff's art (`src/data/objectData.ts`). Units, abilities, items, destructables (`.w3b`), **upgrades**
+  (`.w3q`) and the **tech graph** all four feed (7.2f) are done.
 - **Custom-ability *behaviour*** — object data now gives a custom ability its real numbers, but only abilities whose base
   `code` is in `KNOWN_ABILITIES` (src/data/abilities.ts) actually *do* anything; an unknown base code loads as data but
   stays passive/uncastable (graceful, but inert).
-- **Effect natives still missing.** 7.7 + 7.13 cover resources, unit-state and the unit-mutation set; 7.16 the group +
-  filter/query surface; 7.17 abilities, heroes, flags and animation; 7.18 items; 7.19 floating text, dialogs and
-  leaderboards; 7.20 sounds and music; 7.21 timer dialogs; 7.22 alliances/shared vision, both fogs, waygates and
-  multiboards; 7.23 weather; 7.24 cameras, cinematics, transmissions, minimap pings and `SelectUnit`/`ClearSelection`.
-  Still no-ops, now the top of the ranking: **special effects** (`AddSpecialEffect*` / `DestroyEffect` — 10 maps
-  directly and far more through the BJs — **the biggest block left**), **destructables** (`CreateDestructable` /
-  `KillDestructable` / `GetEnumDestructable` — 7), **`SetSkyModel`/`SetWaterBaseColor`** (9), **quests**
-  (`CreateQuest*` — 8), **`ReviveHeroLoc`** (4), **upgrades** (`SetPlayerTechResearched` — 4), **chat events**
-  (`TriggerRegisterPlayerChatEvent` — 3) and **lightning** (2). Each is a
-  small bridge method away — but note the ranking under-counts anything reached through a BJ, so `jass:coverage` is a
-  floor (weather sat at a `✓` for 23 milestones). `SetGameSpeed` is now a `✓` but is **recorded, not applied** — see
-  the 7.24 "not modelled" note, and treat the tick as exactly the caveat above.
-- **Shops** — no unit sells anything, so `EVENT_PLAYER_UNIT_SELL_ITEM` / `_SELL` never fire (the item-sale plumbing is
-  wired and waiting: §7.18) and blizzard.j's `MeleeGrantItemsToHiredHero` (a tavern hero) can't run. Needs a purchase
-  path: shop stock (`AddItemToStock`), the buy command card, gold, range.
-- **Events still missing:** `EVENT_PLAYER_UNIT_SUMMON` (the sim has the summon channel — same "born in the renderer"
-  shape as TRAIN_FINISH), `..._UPGRADE_*` (a structure's tier upgrade; `..._RESEARCH_*` landed — issue #242), `_SELL`/`_SELL_ITEM`
-  (no shops — above). *(`..._SELECTED`/`_DESELECTED` landed — 7.28; `EVENT_PLAYER_STATE_LIMIT` — 7.2i.)*
-- **Melee leftovers** (7.3): melee **AI** (`StartMeleeAI` is a no-op, so a computer slot just sits — **the biggest one
-  left by far, and now the only structural one**), hero-limit *enforcement* (the caps are recorded, not applied), and
-  **blight** under an undead base. *(The victory/defeat **dialogs** render — 7.19; the cripple **timer window** renders
-  — 7.21 — and the cripple rule's second half now lands too: `MeleeExposePlayer` really does reveal the player — 7.22.
-  The first hero's Town Portal scroll is granted — 7.18 — though `AItp` has no cast behaviour in the sim, so the scroll
-  doesn't teleport yet.)*
-- **Natives on demand** — special effects, destructables, quests, sky/water, gamecache. Use `pnpm jass:coverage` to
-  prioritise (279/335 used natives implemented — and see the caveat on that number above).
+- **Events still missing:** `EVENT_PLAYER_UNIT_UPGRADE_*` (a structure's tier upgrade). *(`..._RESEARCH_*` landed —
+  issue #242; `_SUMMON` and `_SELL`/`_SELL_ITEM` fire; `..._SELECTED`/`_DESELECTED` — 7.28; `EVENT_PLAYER_STATE_LIMIT`
+  — 7.2i.)*
+- **Natives on demand** — use `pnpm jass:coverage` to prioritise what is left, and see the caveat on its number above
+  (it is a floor: anything a map reaches through a BJ is under-counted).
 - **The 7.23 weather ambient sound bed** (`AmbientSound` — "AmbientSoundRain") is parsed off `Weather.slk` onto the def
   and carried there, but nothing plays it. It is a label the 7.20 `SoundBoard` already knows how to resolve.
 - **The 7.21 countdown format is still not ground-truthed** — M:SS under an hour / HH:MM:SS over is *inferred* from the
   `Game.dll` string dump, not measured. To settle it, read the clock off a real client.
-- **Lua** (`war3map.lua`, Reforged 1.31+) — only when we target that version.
 
 ## Every native common.j declares now has an answer (issue #313)
 
