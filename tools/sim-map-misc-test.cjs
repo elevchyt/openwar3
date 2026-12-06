@@ -156,6 +156,18 @@ console.log("\nrows a later patch wrote reach The Frozen Throne's melee tables a
   overlay({ NeutralBuildingPollPeriod: "1.5" });
   check("a map's own row is read before the chain", G.engineNum("NeutralBuildingPollPeriod"), 1.5);
   overlay(null);
+  // The two engine rows 3.0.0/3.0.1 wrote down that name a behaviour we have: the same value
+  // in melee, on a custom map and in Reign of Chaos — every table that states them says it.
+  for (const set of ["melee", "custom"]) {
+    E.setMapDataSet(set);
+    check(`${set}: a computer's units answer a call from 900 (AICallForHelp)`, G.engineNum("AICallForHelp"), 900);
+    check(`${set}: a zero-duration buff breaks a channel (CanInterruptByZeroDurationBuffs)`, G.engineNum("CanInterruptByZeroDurationBuffs"), 1);
+  }
+  E.setMapDataSet("melee");
+  overlay({ CanInterruptByZeroDurationBuffs: "0" });
+  check("…unless the map's own war3mapMisc.txt turns it off", G.engineNum("CanInterruptByZeroDurationBuffs"), 0);
+  overlay(null);
+  check("the Definitive Edition's crit rows are declared but read by nothing", [G.miscKeyIsRead("BaseMeleeCritDamage"), G.miscKeyIsRead("IllusionsGetMagicResist")], [false, false]);
 }
 
 console.log("\nMISC_UNREAD matches the source");

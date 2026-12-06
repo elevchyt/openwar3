@@ -155,6 +155,28 @@ const fields = (w) => w.activeSpellFields().filter((f) => f.code === "AEsf").len
 }
 
 {
+  // A buff ADDED WITH ZERO DURATION breaks a channel too, whatever buff it is — the engine
+  // behaviour 3.0.1 made a switch, `CanInterruptByZeroDurationBuffs` (1; issue #444).
+  for (const kind of ["stun", "slow"]) {
+    const s = scene();
+    s.w.applyBuffInternal(s.pom, { kind, group: "test", timeLeft: 0, sourceId: 0, value: 0.5 });
+    step(s.w, 0.1);
+    check(`a zero-duration ${kind} breaks the channel`, [s.pom.order, fields(s.w)], ["idle", 0]);
+  }
+  const own = scene();
+  own.w.applyBuffInternal(own.pom, { kind: "slow", group: "test", timeLeft: 0, sourceId: own.pom.id, value: 0.5 });
+  step(own.w, 0.1);
+  check("…but not one the caster puts on itself", fields(own.w), 1);
+  const G = require(join(REPO, ".sim-build", "src", "data", "gameplayConstants.js"));
+  G.setMapMiscOverlay(new Map([["CanInterruptByZeroDurationBuffs", "0"]]));
+  const off = scene();
+  off.w.applyBuffInternal(off.pom, { kind: "stun", group: "test", timeLeft: 0, sourceId: 0, value: 0 });
+  step(off.w, 0.1);
+  check("…and not where the map turns CanInterruptByZeroDurationBuffs off", fields(off.w), 1);
+  G.setMapMiscOverlay(null);
+}
+
+{
   // A Potion of Invulnerability, then Starfall: the cast takes the bubble off.
   let wasInvulnerable = false;
   const s = scene((w, pom) => {

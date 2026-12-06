@@ -4251,6 +4251,7 @@ const GUARD_RETURN_TIME = (): number => gameNum("GuardReturnTime"); // also the 
 const CREEP_SLEEP_CALM = 3;
 const CREEP_CALL_FOR_HELP = (): number => gameNum("CreepCallForHelp"); // camp cohesion: one aggros → the whole camp wakes/joins
 const CALL_FOR_HELP = (): number => gameNum("CallForHelp"); // a PLAYER's attacked unit or building calls its owner's idle units in — see callForHelp
+const AI_CALL_FOR_HELP = (): number => engineNum("AICallForHelp"); // …and a COMPUTER player's, further (900 against 600; issue #444)
 // "Radius of creep notification when a new building gets placed" — Units\MiscData.txt's
 // own comment on this constant. Laying a foundation shouts to the creeps around it, quite
 // apart from anyone's acquisition range: this is why a gold mine's guards charge a Peasant
@@ -17720,6 +17721,21 @@ export class SimWorld {
    *  that reach it this pass (auraPassHeld), and a stronger aura that has walked away stops
    *  counting at the next pass even while a weaker one keeps the buff alive (issue #404). */
   private applyBuffInternal(u: SimUnit, init: SimBuffInit, auraPass = false): void {
+    // A buff ADDED WITH ZERO DURATION breaks the channel of the unit it lands on — the old
+    // engine's behaviour, which 3.0.1 made a switch: "upon disabling any buffs added with zero
+    // duration no longer interrupt channels" (its notes, of `CanInterruptByZeroDurationBuffs`;
+    // MISC_ENGINE, issue #444). It is how a map's dummy with a 0-second Storm Bolt or Slow cuts
+    // a Blizzard short. Torn down as a stun tears it down (interruptForStun); the buff itself
+    // comes and goes on the next tick, as it always did. A caster's OWN buff is left out — a
+    // channel that puts something on its caster as it starts must not end itself — and that
+    // exception is ours; nothing says the engine makes it.
+    if (init.timeLeft === 0 && !auraPass && init.sourceId !== u.id && u.order === "cast") {
+      const pc = u.pendingCast;
+      if (pc && pc.fired && pc.channelLeft > 0 && engineNum("CanInterruptByZeroDurationBuffs")) {
+        this.clearCast(u); // interrupted mid-channel → SPELL_ENDCAST
+        u.order = "idle";
+      }
+    }
     const group = init.group ?? "";
     const buffId = init.buffId ?? "";
     if (group || buffId) {
@@ -30125,7 +30141,9 @@ export class SimWorld {
    * beside the hut that spawns them — stood and watched a hero chop the hut down from just
    * outside their own acquisition range, where the real game sends them at him.
    *
-   * What it reaches: the victim OWNER's units within `CallForHelp` of the victim (edge to edge,
+   * What it reaches: the victim OWNER's units within `CallForHelp` of the victim — or within
+   * `AICallForHelp` (900) where the owner is a COMPUTER seat (`computerPlayers`), the range
+   * 3.0.0 wrote down as its own gameplay constant, "Combat - Call For Help Range, AI" (edge to edge,
    * so a big building calls from its walls and not its centre) that are IDLE and would pick
    * a fight up by themselves — `acquireRange` > 0, which is what keeps a worker, a harvester,
    * a wind-walker and a sheep out of it, exactly as it keeps them out of every other automatic
@@ -30141,10 +30159,11 @@ export class SimWorld {
    */
   private callForHelp(victim: SimUnit, attacker: SimUnit): void {
     if (victim.owner < 0 || victim.neutralPassive) return;
+    const reach = this.computerPlayers.has(victim.owner) ? AI_CALL_FOR_HELP() : CALL_FOR_HELP();
     for (const h of this.units.values()) {
       if (h === victim || h.owner !== victim.owner || h.order !== "idle") continue;
       if (h.building || h.isCreep || h.hp <= 0 || !h.weapon || h.returning || isOffField(h)) continue;
-      if (distSkip(victim, h, CALL_FOR_HELP())) continue;
+      if (distSkip(victim, h, reach)) continue;
       if (this.acquireRange(h) <= 0 || this.pinned(h)) continue;
       if (!this.hostile(h, attacker) || !this.canAttack(h, attacker) || this.fleesTower(h, attacker)) continue;
       this.setAutoGuardPost(h);

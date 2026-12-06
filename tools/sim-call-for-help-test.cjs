@@ -134,6 +134,22 @@ console.log("\na unit calls too, and the helper leashes back afterwards");
   check("…on a post of its own, so the chase is leashed", b.guarding, true);
 }
 
+// A COMPUTER seat calls further: `AICallForHelp` = 900 against `CallForHelp` = 600 (the
+// constant 3.0.0 wrote down as "Combat - Call For Help Range, AI"; issue #444). One camp-mate
+// 760 off — past a person's 600, inside a computer's 900.
+console.log("\na computer player's unit calls from AICallForHelp (900), a person's from CallForHelp (600)");
+for (const computer of [false, true]) {
+  const w = world();
+  if (computer) w.computerPlayers.add(11);
+  const a = spawn(w, "nmrl", 3000, 3000, 11, 1);
+  const b = spawn(w, "nmrl", 2240, 3000, 11, 1); // 760 off its camp-mate
+  const hero = spawn(w, "hfoo", 3070, 3000, 0, 0);
+  w.issueHold(a.id);
+  w.issueAttack(hero.id, a.id, false, true);
+  run(w, 3, immortal(a, b, hero));
+  check(computer ? "a computer's Murloc 760 off comes" : "a person's Murloc 760 off stays", b.order === "attack" && b.targetId === hero.id, computer);
+}
+
 if (failed) {
   console.log(`\n${failed} check(s) failed`);
   process.exit(1);

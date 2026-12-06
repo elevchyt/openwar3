@@ -604,10 +604,11 @@ function parseLike(raw: string, base: unknown): Shaped | null {
  * must join it) or the test fails.
  */
 export const MISC_UNREAD: ReadonlySet<string> = new Set([
-  "AbilSaleAggroRange", "AgiMoveBonus", "ConstructionLifeDrainRate",
+  "AbilSaleAggroRange", "AgiMoveBonus", "BaseMeleeCritDamage", "BaseSpellCritDamage", "ConstructionLifeDrainRate",
   "AttackHalfAngle", "BuildingAngle", "BuildingUnblightRadius", "BulletDeathTime", "CancelTime",
   "CloseEnoughRange", "CreepCampPathingCellDistance", "DecayTime", "EffectDeathTime",
   "FogFlashTime", "FollowItemRange", "FollowRange", "GoldMineMaxGold", "GoldMineOwnDuration",
+  "IllusionsGetHealingBonus", "IllusionsGetMagicResist",
   "InvisSpeed", "MaxCollisionRadius", "RallyZOffset", "ReactionDelay",
   "RootAngle", "ScaledAnimTime", "SelectionCircleBaseZ", "StructureDecayTime",
   "StructureFollowRange", "TradingIncLarge", "TradingIncSmall",
@@ -709,6 +710,45 @@ export const MISC_ENGINE = {
    * The 0.5 arrives through the patch chain (src/patches/data/1.32.10.json), for TFT melee.
    */
   NeutralBuildingPollPeriod: 2,
+  /**
+   * `AICallForHelp` (`cfha`, section "Misc", unreal 0..100000 — Reforged's
+   * Units\MiscMetaData.slk; UI\WorldEditStrings.txt calls it "Combat - Call For Help Range, AI")
+   * — `CallForHelp` for a COMPUTER player's units: how far an attacked unit of a computer seat
+   * calls its owner's idle units in (`SimWorld.callForHelp`). **900**. 3.0.0's notes list it as
+   * "a gameplay constant for AI call for help range" — a range the engine already had, now
+   * written down — and every data set Blizzard froze where each game shipped (Custom_V0,
+   * Custom_V1, Melee_V0) states 900 beside the live tables' 900, so that is the engine's value
+   * before the row existed. Issue #444.
+   */
+  AICallForHelp: 900,
+  /**
+   * `CanInterruptByZeroDurationBuffs` (`cizd`, bool — "Gameplay - Can Interrupt Casting by Zero
+   * Duration Buffs"): whether a buff ADDED WITH ZERO DURATION breaks the channel of the unit it
+   * lands on (`SimWorld.applyBuffInternal`). **1**: 3.0.1's notes introduce it as a switch whose
+   * OFF position is the new thing — "upon disabling any buffs added with zero duration no longer
+   * interrupt channels" — so ON is how the game always behaved, and the live melee table states
+   * 1. No frozen data set has the row. A map saved by a 3.0.1 editor may turn it off in its own
+   * war3mapMisc.txt. Issue #444.
+   */
+  CanInterruptByZeroDurationBuffs: 1,
+  /**
+   * Four rows 3.0.0/3.0.1 added for the Definitive Edition's STATS ("New stats added: Ability
+   * Amp, Ability Vamp, Ability Speed, Mana Efficiency, Crit Chance / Damage, Ability Crit Chance /
+   * Damage, Resolve", 3.0.0's notes) — a system this engine does not have, so nothing reads them
+   * (MISC_UNREAD) and a map that states one is told so at the map door:
+   * `BaseMeleeCritDamage` / `BaseSpellCritDamage` (`bmcd`/`bscd`, "Combat - Base Melee/Spell
+   * Crit Damage") — the damage of a crit rolled off the Crit Chance stat, in percent: **200** in
+   * every frozen data set, 150 in the live melee tables. Critical Strike is not this: it carries
+   * its own multiplier (`DataB`).
+   * `IllusionsGetHealingBonus` / `IllusionsGetMagicResist` (`ighb`/`igmr`, "Gameplay - Illusions
+   * Get Healing Bonus / Magic Resist") — 3.0.1's "new gameplay constants for allowing illusions
+   * to receive healing and magic resist bonuses": **0**, since before them an illusion was not
+   * allowed those bonuses (no frozen set has the rows), 1 in the live melee tables.
+   */
+  BaseMeleeCritDamage: 200,
+  BaseSpellCritDamage: 200,
+  IllusionsGetHealingBonus: 0,
+  IllusionsGetMagicResist: 0,
 } as const;
 
 /** One upkeep band as a player meets it: the food it covers and the share of mined gold kept. */

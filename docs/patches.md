@@ -447,11 +447,18 @@ note saying so. That only matters for a ROLLBACK; at the latest level the chain 
   Edition talents and equipment (`ATal`, `AHsw`, `AHap`, `AHmc`, `AUwc`, the `AIs2` items), and the
   engine settings 3.0.0 and 3.0.1 added to `MiscGame.txt` (issue #444): `AICallForHelp` 900,
   `BaseMeleeCritDamage`/`BaseSpellCritDamage` 150, and 3.0.1's `IllusionsGetHealingBonus`,
-  `IllusionsGetMagicResist` and `CanInterruptByZeroDurationBuffs`, all 1. None is a melee
-  balance line: `AICallForHelp` is 900 in the three frozen data sets too, the two crit rows
-  are 200 in the frozen sets and nothing here has a base critical hit (Critical Strike carries
-  its own multiplier, `DataB`), and the three 3.0.1 switches are in no frozen set, so nothing
-  says what they changed.
+  `IllusionsGetMagicResist` and `CanInterruptByZeroDurationBuffs`, all 1. All six are in
+  `MISC_ENGINE` (src/data/gameplayConstants.ts), read through `engineNum` so a map's own
+  war3mapMisc.txt reaches them, and none needs a chain row. Two name behaviour the engine always
+  had and are WIRED: `AICallForHelp` — "a gameplay constant for AI call for help range", 3.0.0's
+  notes — is how far a COMPUTER seat's attacked unit calls its idle units in (`callForHelp`,
+  against a person's 600), and `CanInterruptByZeroDurationBuffs` is a switch whose OFF position
+  is the new thing ("upon disabling any buffs added with zero duration no longer interrupt
+  channels", 3.0.1's notes), so a zero-duration buff now breaks the channel it lands on
+  (`applyBuffInternal`). Their melee values are the engine's own (900 in every frozen data set
+  too; 1), so a chain row would change nothing. The other four belong to the Definitive
+  Edition's crit / healing / magic-resist STATS, which this engine does not have: declared,
+  listed in `MISC_UNREAD`, read by nothing (Critical Strike carries its own multiplier, `DataB`).
 - **Unused ability levels** — a fourth level on a three-level hero ability (`AHtc DataE4`,
   `ANso DataA4`, …): data nothing can reach.
 - **The upgrade display icons** are IN the chain now (1.32.0, fifteen `APai` badges, levelled by
