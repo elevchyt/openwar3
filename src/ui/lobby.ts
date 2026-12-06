@@ -230,6 +230,7 @@ export interface MeleeConfig {
    */
   replay?: import("../game/replay").Replay;
   /** A replay played again to go BACK in time: the step to race to, and what the watcher had
-   *  set (MapViewerScene.onReplayRewind). */
-  replayResume?: { at: number } & import("../game/replay").ReplayView;
+   *  set (MapViewerScene.onReplayRewind). `from` is the step of the KEYFRAME the match is loaded
+   *  from (game/replayKeyframes.ts), when it is not laid out from its start. */
+  replayResume?: { at: number; from?: number } & import("../game/replay").ReplayView;
 }

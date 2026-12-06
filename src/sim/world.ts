@@ -34983,6 +34983,12 @@ export class SimWorld {
    * replay (`settle`, game/replay.ts) for playback to land the same search at the same point of
    * the same step (issue #365).
    */
+  /** Is a sliced path search half-way through? It is the one thing a save cannot write down
+   *  (`settleForSave` lands it), so a replay KEYFRAME waits for a step with none (issue #454). */
+  get pathSearchInFlight(): boolean {
+    return this.pathJob !== null;
+  }
+
   settleForSave(): boolean {
     if (!this.pathJob) return false;
     this.pumpPathJob(Infinity);

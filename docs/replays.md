@@ -268,10 +268,51 @@ off, the whole map. Every recorded chat line and ping is shown. The replay stops
 recording: past it nobody's inputs exist.
 
 A seek FORWARD races (`advanceSim`: the steps owed to the target, a frame's budget at a time,
-silent). A seek BACK plays the replay again from its start and races (`main.ts` `rewindReplay`),
-carrying the camera, speed, fog, pause and Auto Camera across (`MeleeConfig.replayResume`):
-6:00 → 3:00 took 11.6 s on the dev machine. A PAUSED replay keeps running the entry sync
-(`settleHeld`) so the bars, the hover and the fog follow the camera as the watcher pans.
+silent). A seek BACK lays the match out again and races from a SAVE POINT the replay took of
+itself on the way (below), carrying the camera, speed, fog, pause and Auto Camera across
+(`MeleeConfig.replayResume`). A PAUSED replay keeps running the entry sync (`settleHeld`) so the
+bars, the hover and the fog follow the camera as the watcher pans.
+
+### Going back: keyframes (issue #454)
+
+A match only runs forward, so going back means laying it out again — and it used to be laid out
+from its START and raced the whole way (6:00 → 3:00 took 11.6 s). Now, as a replay plays or
+races, it takes a KEYFRAME every thirty game seconds ([`src/game/replayKeyframes.ts`](../src/game/replayKeyframes.ts),
+`MapViewerScene.replayKeyframe`): the match as a saved game writes it (docs/save-games.md), the
+world, the controller and the map's JASS VM with its sleeping threads. A seek back
+(`main.ts` `rewindReplay`) loads the nearest one at or before the target the way Load Game
+loads a save — the map laid out, the graph written over it (`applySave`) — and races only the
+rest. A rewind still lays the MAP out again, which costs what the loading screen costs; the
+race after it is what keyframes shorten.
+
+- **The step and the phase.** A keyframe is taken at the END of a step (`replayStepDone`, after
+  the step's last input and its state check), which is exactly where one step's inputs stop and
+  the next's begin. On the load the step count starts there (`replayTick0`) and so do the inputs
+  (`ReplayPlayer.seek`), so every input lands in the same step and phase it was stamped with.
+- **Never on a busy step.** A save LANDS a sliced path search early (`settleForSave`), which
+  would change the match being watched, so a keyframe due on a step with one in flight
+  (`SimWorld.pathSearchInFlight`) waits for the next quiet step.
+- **Nothing the recording did not do.** `EVENT_GAME_LOADED` is not raised on a keyframe load,
+  and the keyframe's own camera and Fog of War box are replaced by the watcher's. The fog VEIL
+  snaps to the loaded sight (`FogOverlay.snap`): it eases on the world's clock, so a PAUSED
+  replay seeked back kept the map start's black veil over ground its watcher could see.
+- **Memory.** Each is kept as the JSON it encodes to (a string the live match cannot alias):
+  ~9 MB for a one-on-one at 2:00, ~13 MB at 4:40. Past 256 MB (`KEYFRAME_BUDGET`) the spacing
+  doubles and the keyframes it no longer needs are dropped, so a long match still has them all
+  the way back, further apart. They live in `main.ts` (a rewind rebuilds the scene) for as long
+  as the replay is watched. Both numbers are ours.
+- **Not on a Lua map**, or while the script holds a thread that cannot be written down
+  (`saveRefusal`'s reasons): such a replay rewinds from its start as before.
+- **Cost.** Taking one is encoding the match, ~0.2 s at 4:40 on a niced headless run — a hitch
+  every thirty game seconds while watching, the price of a save.
+
+Verified: `tools/replay-keyframes-test.cjs` (in `pnpm sim:test`) loads every keyframe of a
+recorded headless match into an empty world and plays on with every check passing, and parts
+when the player is seeked wrong. Live, a 5:15 two-Insane-Computer+ Echo Isles replay watched with
+`?dev&replaycheck=10` (a check every ten steps): raced to 4:40, back to 2:15 and to 1:58 (each
+from its keyframe), forward again — not one check failed. Headless under SwiftShader, every
+rewind spent ~6.5 s laying the map out (the old path too); after that the keyframe rewind to 2:15
+raced 15 game seconds in ~1.7 s, where the from-start rewind raced 135 in ~10.4 s.
 
 ## Versions
 
@@ -309,10 +350,8 @@ record → file → replay round trip (`tools/replay-roundtrip-test.cjs`).
 
 ## Not done yet
 
-- Rewinding re-plays the match from its start, so a seek far back takes as long as re-simulating
-  that much. The pieces keyframes need now exist — the whole match, the JASS VM's sleeping
-  threads included, can be written down and loaded back (docs/save-games.md) — but a seek does not
-  use them yet (issue #454).
+- A rewind lays the map out again before it loads a keyframe — a load INTO the running match
+  would skip the loading screen, but `applySave` is written against a fresh layout.
 - A refused command records that it was refused, not why: the authority answers a boolean.
 - The web build has no versioned paths: there is no shell to download another version's bundle
   into, so a replay from another build is the "Incompatible Replay" question.

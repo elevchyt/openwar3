@@ -366,6 +366,17 @@ export class ReplayPlayer {
 
   constructor(readonly replay: Replay) {}
 
+  /** Start handing back from step `t` — a match LOADED at the end of step `t - 1` (a keyframe,
+   *  game/replayKeyframes.ts) has had every input stamped before `t` already, and none after. */
+  seek(t: number): void {
+    const ev = this.replay.events;
+    this.next = 0;
+    while (this.next < ev.length && ev[this.next].t < t) this.next++;
+    const checks = this.replay.checks;
+    this.nextCheck = 0;
+    while (this.nextCheck < checks.length && checks[this.nextCheck].t < t) this.nextCheck++;
+  }
+
   take(t: number, ph: Phase): ReplayEvent[] {
     const ev = this.replay.events;
     const out: ReplayEvent[] = [];

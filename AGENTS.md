@@ -146,7 +146,10 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   NOTHING in the sim may come into existence when a MODEL arrives — a foundation, a summon, a mine
   is made on its step (`spawnUnitNow`) and its body streams in behind; a fact the sim still takes
   from a model (a summon's spawn lock) is carried in the file as an input. A map's own `.ai` script
-  is part of the map and RUNS on playback. In a LAN game only the HOST records, and it hands every
+  is part of the map and RUNS on playback. A seek BACK loads the nearest KEYFRAME the replay took
+of itself (a saved game every thirty game seconds, `src/game/replayKeyframes.ts`) and races
+the rest — taken only at a step's END and never with a path search in flight, or the keyframe
+would change the match it is a picture of. In a LAN game only the HOST records, and it hands every
   peer the file when the game ends (`replaypart`, docs/replays.md) — which is why a closing
   direct link DRAINS before it tears down (`DirectLinks.close`).
 - **Saved games:** read [`docs/save-games.md`](docs/save-games.md) before touching

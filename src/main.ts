@@ -27,7 +27,8 @@ import { replaySink } from "./game/replaySink";
 declare const __OW3_VERSION__: string;
 declare const __OW3_COMMIT__: string;
 declare const __OW3_SIM_FINGERPRINT__: string;
-import { decodeSave, encodeSave, saveIncompatibility, SAVE_FORMAT, SAVE_GAME_VERSION, type SaveFile, type SaveHeader } from "./game/save/saveFile";
+import { decodeSave, encodeSave, saveIncompatibility, SAVE_FORMAT, SAVE_GAME_VERSION, type LoadableSave, type SaveHeader } from "./game/save/saveFile";
+import { ReplayKeyframes } from "./game/replayKeyframes";
 import { saveSink } from "./game/save/saveSink";
 import { mountLoadSavedGameScreen } from "./ui/fdfLoadSavedGame";
 import { creditsMap, loadCampaigns, type Campaign, type CampaignEntry } from "./data/campaigns";
@@ -1021,16 +1022,24 @@ async function restartMatch(difficulty: number): Promise<void> {
 }
 
 /**
- * Go BACK in a replay (issue #158): play it again from its start and race to step `at`, with
- * what the watcher had set carried over (MapViewerScene.onReplayRewind). A match only runs
- * forward, so this is the only way back until the world can be snapshotted mid-match.
+ * Go BACK in a replay (issue #158), with what the watcher had set carried over
+ * (MapViewerScene.onReplayRewind). A match only runs forward, so the way back is to lay it out
+ * again and race to step `at`: from the nearest KEYFRAME the replay took of itself on the way
+ * (issue #454, game/replayKeyframes.ts) — loaded as a saved game is, and raced from there — or,
+ * with none before `at` (the first thirty seconds, a Lua map), from the match's own start.
  */
 async function rewindReplay(at: number, view: ReplayView): Promise<void> {
   const m = lastMatch;
   if (!m?.config.replay) return;
+  const key = replayKeys?.replay === m.config.replay ? replayKeys.nearest(at) : null;
+  const restore = key ? (JSON.parse(key.json) as LoadableSave) : undefined;
   endMatch();
-  await startGame(m.bytes, m.info, { ...m.config, replayResume: { at, ...view } }, undefined, undefined, m.path);
+  await startGame(m.bytes, m.info, { ...m.config, replayResume: { at, from: key?.t, ...view } }, undefined, undefined, m.path, restore);
 }
+
+/** The save points of the replay being watched (issue #454) — here rather than on the scene,
+ *  because a rewind rebuilds the scene and they must survive it. */
+let replayKeys: ReplayKeyframes | null = null;
 
 /** The match on screen, kept so `RestartGame` can play it again. */
 let lastMatch: { bytes: Uint8Array; info: MapInfo; config: MeleeConfig; path?: string; mapFile?: string } | null = null;
@@ -1224,8 +1233,9 @@ async function startGame(
    *  REPLAY of the match names it by, so View Replay can find it again; a display name there is
    *  a replay nobody can open. */
   mapPath?: string,
-  /** A SAVED GAME to load into this match instead of starting it (issue #159, `loadSavedGame`). */
-  restore?: SaveFile,
+  /** A SAVED GAME to load into this match instead of starting it (issue #159, `loadSavedGame`) —
+   *  or a replay's own KEYFRAME (issue #454, `rewindReplay`). */
+  restore?: LoadableSave,
 ): Promise<void> {
   // The custom campaign this match is a chapter of, if any — the second file layer under its map
   // (data/customCampaigns.ts). Every other start clears it.
@@ -1312,6 +1322,11 @@ async function startGame(
     await step(0.15, () => enterMap(bytes, info.name));
     mapScene?.setLoadingScreen(true); // the first match's scene exists only from here
     mapScene?.setPendingSave(restore ?? null);
+    // A replay's save points outlive the scene: a rewind lays the match out again and must still
+    // find the ones taken before it (game/replayKeyframes.ts). A different replay starts afresh.
+    if (!config.replay) replayKeys = null;
+    else if (replayKeys?.replay !== config.replay) replayKeys = new ReplayKeyframes(config.replay);
+    mapScene?.setReplayKeyframes(replayKeys);
     // What a REPLAY of this match names its map by (issue #158): the install's own path for it
     // when it came off a list, the bytes' hash so the same name is not taken for the same map.
     // …and a SAVED GAME names it the same way (issue #159), so Load finds the same file again.
@@ -1636,6 +1651,7 @@ let replayPatchWas: string | null = null;
 
 function exitToMenu(scores: ScoreTable | null = null): void {
   endMatch();
+  replayKeys = null; // a watched replay's save points go with it (they can be hundreds of MB)
   if (replayPatchWas !== null) {
     setPatchLevel(replayPatchWas);
     replayPatchWas = null;

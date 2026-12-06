@@ -237,6 +237,7 @@ export const SUITES = {
     "sim-score-test.cjs",
     "sim-determinism-test.cjs",
     "replay-roundtrip-test.cjs",
+    "replay-keyframes-test.cjs",
     "apm-test.cjs",
     "save-file-test.cjs",
     "save-sim-test.cjs",

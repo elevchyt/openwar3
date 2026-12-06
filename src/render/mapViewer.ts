@@ -32,7 +32,8 @@ import { decodeGraph, encodeGraph, newEncodeStats, type DecodeReport, type Encod
 import { registerSaveClasses } from "../game/save/classes";
 import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasses";
 import { externalResolver, externalsFor, type SaveRegistries } from "../game/save/matchSave";
-import type { SaveFile, SavedScene, SavedScriptDestructible } from "../game/save/saveFile";
+import type { LoadableSave, SavedScene, SavedScriptDestructible } from "../game/save/saveFile";
+import type { ReplayKeyframes } from "../game/replayKeyframes";
 import { saveFileName, saveSink } from "../game/save/saveSink";
 import { mapDataSink } from "../game/mapDataSink";
 import { PreloadDisk, mapDataText } from "../game/preloadFiles";
@@ -1748,9 +1749,18 @@ export class MapViewerScene {
   private replaySeekTo: number | null = null;
   /** The watcher's Fog of War box: on, the match as its players saw it; off, the whole map. */
   private replayFog = false;
-  /** Asked to play the replay again from its start and race to `at` — the only way back in a
-   *  match that can only run forward (main.ts restarts it). `view` is what the watcher had set. */
+  /** Asked to go BACK to step `at` — the match is laid out again, from the nearest keyframe
+   *  before `at` or from its start, and raced forward (main.ts `rewindReplay`). `view` is what
+   *  the watcher had set. */
   onReplayRewind: ((at: number, view: ReplayView) => void) | null = null;
+  /** The SAVE POINTS this replay takes of itself as it plays (issue #454,
+   *  game/replayKeyframes.ts) — main.ts's, kept across the rewinds that rebuild this scene. */
+  private replayKeyframes: ReplayKeyframes | null = null;
+  /** The watcher's view this replay was rewound with, put back again once a keyframe has loaded. */
+  private resolvedReplayResume: MeleeConfig["replayResume"] = undefined;
+  setReplayKeyframes(store: ReplayKeyframes | null): void {
+    this.replayKeyframes = store;
+  }
   /** When the last simulated sample of the recording player's camera was taken. */
   /** When the sim last advanced (performance.now() ms). Owned by `advanceSim` and SHARED
    *  between the rAF frame and the background pump: whichever driver runs next advances
@@ -3486,8 +3496,9 @@ export class MapViewerScene {
     const rts = this.rts;
     if (!rts) return;
     // A match LOADED from a saved game records nothing: a replay is the inputs from the START,
-    // and this one began in the middle (WC3 keeps no replay of a loaded game either).
-    if (this.pendingSave) {
+    // and this one began in the middle (WC3 keeps no replay of a loaded game either). A replay
+    // loaded from one of its own KEYFRAMES is still the replay, and is armed below.
+    if (this.pendingSave && !this.replayPlayback) {
       rts.replayAiInputs = null;
       return;
     }
@@ -3497,18 +3508,18 @@ export class MapViewerScene {
       rts.setCommandTap(null);
       // …and a replay played again to go BACK picks up where the watcher was: the step it races
       // to, the camera, the speed, the fog, the pause and Auto Camera.
-      const resume = config.replayResume;
-      this.replaySeekTo = resume && resume.at > 0 ? resume.at : null;
+      const resume = (this.resolvedReplayResume = config.replayResume);
+      // …from one of its KEYFRAMES (issue #454): the match is loaded as it stood at the end of
+      // step `from - 1` (`applySave`), so the step count starts there and so do the inputs — the
+      // world is held until the screen lifts, so `simTick` has not moved by the first step.
+      const from = this.pendingSave ? resume?.from ?? 0 : 0;
+      this.replayTick0 = this.simTick - from;
+      this.replayPlayback.seek(from);
+      this.replaySeekTo = resume && resume.at > from ? resume.at : null;
       this.replaySpeed = resume?.speed ?? 1;
       this.replayPaused = resume?.paused ?? false;
       this.replayFog = resume?.fog ?? false;
-      if (this.replayFog) rts.setLocalRevealAll(false);
-      if (resume) {
-        this.target[0] = resume.x;
-        this.target[1] = resume.y;
-        this.distance = resume.distance;
-        this.autoCam.setEnabled(resume.autoCamera);
-      }
+      this.restoreReplayView(resume, false);
       return;
     }
     rts.replayAiInputs = null;
@@ -3627,6 +3638,20 @@ export class MapViewerScene {
     this.replaySeekTo = null;
     this.simAccum = 0;
     this.sounds?.setLoadingGate(false);
+  }
+
+  /** Put back what the watcher had set — at the start of a rewound replay, and again once a
+   *  keyframe is loaded, whose saved camera and fog are the keyframe's moment, not the watcher's. */
+  private restoreReplayView(resume: MeleeConfig["replayResume"], loaded: boolean): void {
+    // The Fog of War box: a keyframe carries whichever setting it was TAKEN under, so a load says
+    // it either way; a match laid out from its start only has to turn the whole-map view off.
+    if (loaded) this.rts?.setLocalRevealAll(!this.replayFog);
+    else if (this.replayFog) this.rts?.setLocalRevealAll(false);
+    if (!resume) return;
+    this.target[0] = resume.x;
+    this.target[1] = resume.y;
+    this.distance = resume.distance;
+    this.autoCam.setEnabled(resume.autoCamera);
   }
 
   /** What the watcher has set, to carry across a rewind. */
@@ -3762,12 +3787,42 @@ export class MapViewerScene {
         }
       }
     }
+    if (this.replayPlayback && this.replayKeyframes?.due(t)) this.replayKeyframe(t);
     if (this.replayRecorder && this.replayStates && t % STATE_EVERY === 0) {
       const seats = this.replaySeatIds;
       this.replayRecorder.state(this.replayStates.sample(rts.simWorld, t, {
         seenBy: (u) => rts.seenByMask(u.id, seats),
         ai: () => rts.computerPlusLog(),
       }));
+    }
+  }
+
+  /**
+   * Take a KEYFRAME of the replay being watched (issue #454, game/replayKeyframes.ts): the match
+   * as a saved game would write it, at the end of step `t - 1` — after that step's last input
+   * and its state check, before step `t`'s first. Not on a step whose sliced path search is
+   * half-way through: a save lands one early (`SimWorld.settleForSave`), which would change the
+   * match being watched, so the keyframe waits for the next quiet step. Not where a save is
+   * refused for a reason a replay shares (a Lua map, a thread that cannot be written down, the
+   * match over).
+   */
+  private replayKeyframe(t: number): void {
+    const store = this.replayKeyframes;
+    const rts = this.rts;
+    if (!store || !rts || store.replay !== this.replayPlayback?.replay) return;
+    if (rts.simWorld.pathSearchInFlight || this.matchEnded || this.mapScript?.lua || this.mapScript?.interp.unsaveable()) return;
+    const took = performance.now();
+    try {
+      const json = JSON.stringify({ state: this.encodeMatch().state, scene: this.captureScene() });
+      store.add(t, json);
+      if (import.meta.env.DEV) {
+        const st = store.stats;
+        console.info(`[replay] keyframe at ${(t / SIM_HZ).toFixed(0)} s: ${(json.length / 1048576).toFixed(1)} MB in ${(performance.now() - took).toFixed(0)} ms (${st.count} kept, ${(st.bytes / 1048576).toFixed(0)} MB, every ${st.every / SIM_HZ} s)`);
+      }
+    } catch (err) {
+      // A match that cannot be written down is still watched; it is only rewound the long way.
+      console.warn("[replay] could not take a keyframe:", err);
+      this.replayKeyframes = null;
     }
   }
 
@@ -3861,8 +3916,8 @@ export class MapViewerScene {
   // state over all of it and gives every unit the save has a body.
 
   /** The saved game this match is to be loaded from (main.ts `loadSavedGame`), until it is. */
-  private pendingSave: SaveFile | null = null;
-  setPendingSave(save: SaveFile | null): void {
+  private pendingSave: LoadableSave | null = null;
+  setPendingSave(save: LoadableSave | null): void {
     this.pendingSave = save;
   }
 
@@ -3981,11 +4036,19 @@ export class MapViewerScene {
     // A path search half-way through cannot be written down: land it now (SimWorld.settleForSave)
     // — which changes the match, so the replay is told (`settle`, issue #365).
     if (this.rts!.simWorld.settleForSave()) this.replayRecorder?.push({ k: "settle" });
+    const { state, stats } = this.encodeMatch();
+    return { state, scene: this.captureScene(), gameTime: this.rts!.simWorld.elapsed, localPlayer: this.localPlayer, stats };
+  }
+
+  /** The match's object graph, as a saved game and a replay keyframe both write it. */
+  private encodeMatch(): { state: GraphDoc; stats: EncodeStats } {
+    registerSaveClasses();
+    registerGameSaveClasses();
     const ext = externalsFor(this.saveRegistries());
     const stats = newEncodeStats();
     const state = encodeGraph(this.saveRoots(), { externalKey: ext.keyOf, opaque: isRenderObject }, stats);
     if (stats.unregistered.size) console.warn(`[save] classes the save registry does not name (docs/save-games.md): ${[...stats.unregistered].join(" | ")}`);
-    return { state, scene: this.captureScene(), gameTime: this.rts!.simWorld.elapsed, localPlayer: this.localPlayer, stats };
+    return { state, stats };
   }
 
   /** What only the scene knows about the match, for a saved game. */
@@ -4057,7 +4120,7 @@ export class MapViewerScene {
    * (`RtsController.reconcileAfterLoad`), and everything the save has that the map's start did not
    * (a trained army, a raised mine, an item on the ground, a missile in flight) gets its model.
    */
-  private async applySave(save: SaveFile): Promise<void> {
+  private async applySave(save: LoadableSave): Promise<void> {
     const rts = this.rts!;
     const world = rts.simWorld;
     const map = this.viewer.map!;
@@ -4166,10 +4229,16 @@ export class MapViewerScene {
     if (typeof scene.nextSpecialFxId === "number") this.nextSpecialFxId = Math.max(this.nextSpecialFxId, scene.nextSpecialFxId);
     if (this.mapScript) {
       this.syncEventCaptures(this.mapScript);
-      // EVENT_GAME_LOADED — what a campaign hangs "put the music back on" off.
+      // EVENT_GAME_LOADED — what a campaign hangs "put the music back on" off. Not for a replay's
+      // KEYFRAME (issue #454): nobody loaded a game in the match being watched, and a trigger
+      // that ran here would be a step of script the recording never had.
       const rt = this.mapScript.interp.rt;
-      this.mapScript.interp.fireEvent("gameEvent", new Map(), (p) => rt.enumIndex(p[0] ?? JNULL) === EVENT_GAME_LOADED);
+      if (!this.replayPlayback) this.mapScript.interp.fireEvent("gameEvent", new Map(), (p) => rt.enumIndex(p[0] ?? JNULL) === EVENT_GAME_LOADED);
     }
+    // …and the keyframe's camera and fog were its moment's: the watcher's are put back.
+    if (this.replayPlayback) this.restoreReplayView(this.resolvedReplayResume, true);
+    // The veil was primed with the map's START (or not made yet): it snaps to the loaded sight.
+    this.fog?.snap();
   }
 
   /** A destructible that is dead in a loaded game: its death clip's last frame, at once. */

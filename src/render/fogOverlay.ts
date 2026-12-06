@@ -369,6 +369,14 @@ export class FogOverlay {
     }
   }
 
+  /** Make the next `update` SNAP to the vision rather than ease toward it — a LOADED match
+   *  (a saved game, a replay's keyframe) whose sight is not the one the veil was primed with at
+   *  the map's start. Eased on the WORLD's clock, a paused replay seeked back to a keyframe held
+   *  the start's black veil over a map its watcher can see all of (issue #454). */
+  snap(): void {
+    this.primed = false;
+  }
+
   /**
    * Ease what is drawn toward what the vision map says, at FOG_FADE_PER_MS. A straight line rather
    * than a curve, because that is what the real client's reveal is, and it also means a frame in

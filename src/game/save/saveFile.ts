@@ -124,6 +124,10 @@ export interface SaveFile {
   scene: unknown;
 }
 
+/** What loading writes over a match: the state and the scene's half. A saved game is one; so is
+ *  a replay's KEYFRAME (game/replayKeyframes.ts), which has no file and no header. */
+export type LoadableSave = Pick<SaveFile, "state" | "scene">;
+
 /** Write a saved game. */
 export async function encodeSave(f: SaveFile): Promise<Uint8Array> {
   return writeSectionFile(MAGIC, SAVE_FORMAT, [

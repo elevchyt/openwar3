@@ -101,7 +101,9 @@ victory after the load is still credited, and Continue still leads on), and its 
 ## Not saveable
 
 A multiplayer game, a replay, a match that is over, the loading screen, and a Lua map
-(`MapViewerScene.saveRefusal`). A loaded match records no replay: a replay is the inputs from the
+(`MapViewerScene.saveRefusal`). A replay cannot be saved by its watcher, but it saves ITSELF: the save points a
+seek back loads (`replayKeyframe`, docs/replays.md "Going back: keyframes") are this codec's
+output, taken where no path search is in flight so nothing has to be settled. A loaded match records no replay: a replay is the inputs from the
 START.
 
 ## Verified
