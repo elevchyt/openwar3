@@ -15,6 +15,7 @@ import { mountFdfMainMenu } from "./ui/fdfMainMenu";
 import { mountSinglePlayerMenu, singlePlayerSides } from "./ui/fdfSinglePlayerMenu";
 import { mountSkirmish } from "./ui/fdfSkirmish";
 import { mountCampaignScreen, type CampaignScreenState } from "./ui/fdfCampaign";
+import { movieAvailable, playMovie } from "./ui/moviePlayer";
 import { mountCustomCampaignScreen } from "./ui/fdfCustomCampaign";
 import { mountViewReplayScreen, replayMapPath } from "./ui/fdfViewReplay";
 import { replayBoot, replayBridge } from "./replayBoot";
@@ -51,7 +52,7 @@ import { gpuToJudge, maybeAskWeakGpu } from "./ui/weakGpu";
 import { startGamepad } from "./ui/gamepad";
 import { startMouseConfine } from "./ui/mouseConfine";
 import { mountOptions } from "./ui/fdfOptions";
-import { applyAudioOptions, loadOptions } from "./data/options";
+import { applyAudioOptions, loadOptions, sliderGain } from "./data/options";
 import { activeProfile, profilePlayerName } from "./data/profiles";
 import { applyVideoOptions } from "./render/videoQuality";
 import { applyHealthBarOptions } from "./render/worldOverlays";
@@ -678,7 +679,39 @@ async function openCampaignScreen(vfs: DataSource): Promise<void> {
   if (at < 0 || !isCampaignOpen(campaigns, at)) {
     campaignState = { campaign: campaigns[0], chapters: false, difficulty: loadDifficulty() };
   }
+  playableMovies ??= await findPlayableMovies(vfs, campaigns);
   await glue.goTo(campaignScreen(vfs));
+}
+
+/** The campaign movies this install and browser can play (ui/moviePlayer.ts), asked once — the
+ *  answer is about the install's files and the browser's decoder, neither of which changes
+ *  while the menu is up. */
+let playableMovies: Set<string> | null = null;
+async function findPlayableMovies(vfs: DataSource, list: Campaign[]): Promise<Set<string>> {
+  const names = new Set<string>();
+  for (const c of list) for (const e of [c.intro, c.open, c.end]) if (e) names.add(e.file);
+  const out = new Set<string>();
+  for (const name of names) if (await movieAvailable(vfs, name)) out.add(name);
+  return out;
+}
+
+/** A cinematic row: the film plays over the campaign screen, with the menu's own bed (the theme
+ *  and the campaign's ambience) stopped under it and given back after — a film carries its whole
+ *  soundtrack (docs/campaigns.md "Cinematics"). Its volume is the SOUND slider's, ours: a film is
+ *  dialogue and effects as much as score, and the script's own sounds (a chapter's cinematics)
+ *  are on that slider too. */
+async function playCinematic(vfs: DataSource, c: Campaign, entry: CampaignEntry): Promise<void> {
+  const opts = loadOptions();
+  const volume = opts.soundEnabled === false ? 0 : sliderGain(Number(opts.soundVolume ?? 50));
+  glueAudio?.stop();
+  if (campaignAmbience) sounds?.setAmbienceLoop(campaignAmbience, false);
+  try {
+    await playMovie({ vfs, name: entry.file, volume, subtitles: opts.subtitles !== false });
+  } finally {
+    glueAudio?.start();
+    campaignAmbience = null;
+    setCampaignAmbience(c);
+  }
 }
 
 function campaignScreen(vfs: DataSource): GlueScreenDef {
@@ -702,6 +735,8 @@ function campaignScreen(vfs: DataSource): GlueScreenDef {
           void glue.goTo(campaignScreen(vfs)); // the backdrop changes with the campaign
         },
         onPlayMission: (c, index) => void startCampaignMission(vfs, c, index, state.difficulty),
+        onPlayCinematic: (c, entry) => void playCinematic(vfs, c, entry),
+        moviePlayable: (file) => playableMovies?.has(file) === true,
         onBack: () => {
           if (state.chapters) { state.chapters = false; void glue.goTo(campaignScreen(vfs)); return; }
           leaveCampaignScreen();

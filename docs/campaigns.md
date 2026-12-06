@@ -252,8 +252,43 @@ list, against a stub profile store.
 The campaign's own cinematics are not chapters and are not gated like them: the Intro and Open
 ones bracket the campaign from the front and are listed from the first visit (you may watch
 "The Awakening" before playing chapter one, or not), while the End one is its last word and
-appears with the last chapter done. They are listed and dead either way — the movies are AVIs
-nothing here decodes (see *Not done yet*).
+appears with the last chapter done. A cinematic row PLAYS its film (see *Cinematics* below) on an
+install and browser that can, and is listed and dead where they cannot.
+
+## Cinematics
+
+A cinematic row's third field names a MOVIE (`OpenCinematic="Cinematic","The Awakening","IntroX"`),
+and 1.30.4 ships three files for it, all named after that field:
+
+| File | What it is |
+|---|---|
+| `Movies\<name>.avi` | **VP9** video in a RIFF AVI, 800×368 at 24 fps, **no sound** (ffprobe: one stream, `VP90`) |
+| `Movies\Audio\<name>.mp3` | the whole soundtrack — score, voices and effects |
+| `Movies\Captions\<name>.srt` | the words, shown when Options → Sound → **Subtitles** is on |
+
+`src/video/avi.ts` demuxes the AVI (just the first video stream's frame chunks; an EMPTY chunk is a
+dropped frame that still takes its tick) and reads the SRT; `src/ui/moviePlayer.ts` hands the frames
+to the browser's own VP9 decoder (WebCodecs `VideoDecoder`), draws each on a canvas when the
+SOUNDTRACK's clock reaches it (the mp3 is the master clock, as a film's sound is), and puts the
+captions in the game's own `UI\FrameDef\Glue\MovieScreen.fdf` "Caption" frame. Nothing is shipped.
+`tools/video-avi-test.cjs` pins the container and captions against the install's IntroX.
+
+- **Software decoding, asked for.** Chrome's default path handed the film to the GPU's VP9 decoder,
+  which gave up ~25 frames in ("EncodingError: Decoding error.") on a machine where libvpx plays it
+  end to end; `hardwareAcceleration: "prefer-software"` — an 800×368 film is nothing for a CPU.
+- **Through black, both ways** (ours, the developer's call): the screen under the film fades out on
+  the edition switch's `WORLD_FADE_MS` before the first frame, and a skip or the film's end fades
+  picture and soundtrack down together before the black lifts off the chapter list. The menu theme
+  and the campaign's ambience stop under the film and come back after it.
+- **Skipping** is Escape, Space or a left click (the developer's three). The keys are swallowed
+  until the black has lifted, so the screen underneath never hears Escape as Back.
+- **Volume** is the Sound slider's (ours): a film is dialogue and effects as much as score.
+- **Where it cannot play**, the row stays dead: an MPQ-era install keeps its movies as
+  `Movies\<name>.mpq` — AVIs of MPEG-4 Part 2 under Blizzard's `BLZ0` fourcc, which no browser
+  decodes — and a browser without WebCodecs has no decoder. `movieAvailable` asks only the file's
+  NAME and the browser's codec support once, because the films are tens of megabytes each and the
+  question is asked of a whole campaign list. Legacy of the Damned's "A Long Time Coming" names a
+  MODEL, not a movie, and stays dead.
 
 The screen also REMEMBERS its campaign across a trip into a chapter, and the profile underneath
 it can change while it does (the Single Player screen switches profiles). `openCampaignScreen`
@@ -770,10 +805,8 @@ the player actually chose would be gone for the rest of the campaign.
 
 ## Not done yet
 
-- The campaign **cinematics** (`OpenCinematic`/`EndCinematic`) are listed (an opener from the
-  first visit, a closer once the campaign is finished) and dead. WC3 ships
-  them as `Movies\*.mpq` files that are, despite the extension, plain RIFF AVIs — nothing this
-  engine decodes.
+- An MPQ-era install's campaign **movies** (`Movies\*.mpq`, `BLZ0` MPEG-4 Part 2) do not play, and
+  "A Long Time Coming" (a model played in-engine) is not staged. 1.30+ films play (*Cinematics*).
 - A custom campaign (`.w3n`) does not open. The Custom Campaign screen exists
   (`ui/fdfCustomCampaign.ts`, the game's own `CustomCampaignMenu.fdf`) and lists nothing,
   because OpenWar3 does not read a `.w3n` archive yet. Saved games are done (docs/save-games.md),

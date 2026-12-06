@@ -74,7 +74,8 @@ export function registerCinematicNatives(rt: Runtime): void {
   // reason a cinematic may fly out over the unplayable area and still see ground.
   def(rt, "EnableWorldFogBoundary", (c, a) => (c.rt.hooks?.enableWorldFogBoundary?.(truthy(a[0])), JNULL));
   // ForceCinematicSubtitles(true) forces subtitles on even when the player has them off in
-  // Options. We have no such option — subtitles always show — so this is already true.
+  // Options. In a MATCH that option is not read — the cinematic panel always shows its words —
+  // so this is already true. (The campaign MOVIES read it: ui/moviePlayer.ts.)
   def(rt, "ForceCinematicSubtitles", () => JNULL);
 
   // --- the fade (the cinematic filter) -------------------------------------------------

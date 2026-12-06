@@ -1,5 +1,5 @@
 import type { DataSource } from "../vfs/types";
-import type { Campaign } from "../data/campaigns";
+import type { Campaign, CampaignEntry } from "../data/campaigns";
 import {
   loadProgress, openCampaigns, openRows,
   type CampaignRow, type Difficulty,
@@ -128,6 +128,12 @@ export interface CampaignHandlers {
   onSelectCampaign(campaign: Campaign): void;
   /** A chapter was clicked — its index into `campaign.missions`. */
   onPlayMission(campaign: Campaign, index: number): void;
+  /** A cinematic row was clicked — one whose movie `moviePlayable` said this install plays. */
+  onPlayCinematic(campaign: Campaign, entry: CampaignEntry): void;
+  /** Can the movie a cinematic row names (`IntroX`) be played here (ui/moviePlayer.ts
+   *  `movieAvailable`, asked by the caller before the screen mounts)? A row whose movie cannot
+   *  — an MPQ-era install's `BLZ0` AVIs, a browser with no WebCodecs — stays listed and dead. */
+  moviePlayable(file: string): boolean;
   /** Back: to the chapter list's campaign list, or off the screen entirely. */
   onBack(): void;
   /** The player changed the difficulty (persisted by the caller). */
@@ -194,13 +200,15 @@ export function mountCampaignScreen(
       difficulty.onChange = (v) => { state.difficulty = v as Difficulty; h.onDifficulty(state.difficulty); };
     }
 
-    // Everything on screen is open — what is not is not drawn. The one dead row left is a
-    // cinematic: it is listed (the reference lists it) and there is nothing to play, because
-    // the movies are AVIs this engine does not decode yet (docs/campaigns.md).
+    // Everything on screen is open — what is not is not drawn. The one row that can still be
+    // dead is a cinematic whose movie this install or browser cannot play (`moviePlayable`): it
+    // is listed, as the reference lists it, with nothing behind it (docs/campaigns.md
+    // "Cinematics").
     if (state.chapters) {
       rows.forEach((row, i) => {
-        s.setEnabled(rowButton(i), row.entry.playable);
-        if (row.entry.playable) wireRowText(s, i);
+        const live = rowLive(row, h);
+        s.setEnabled(rowButton(i), live);
+        if (live) wireRowText(s, i);
       });
     } else {
       shown.forEach((_, i) => wireRowText(s, i));
@@ -243,8 +251,10 @@ function rowHandlers(
   const out: Record<string, () => void> = { BackButton: h.onBack };
   if (state.chapters) {
     rows.forEach((row, i) => {
-      if (!row.entry.playable) return;
-      out[rowButton(i)] = () => h.onPlayMission(state.campaign, row.mission);
+      if (!rowLive(row, h)) return;
+      out[rowButton(i)] = row.mission >= 0
+        ? () => h.onPlayMission(state.campaign, row.mission)
+        : () => h.onPlayCinematic(state.campaign, row.entry);
     });
   } else {
     shown.forEach(({ campaign }, i) => {
@@ -252,6 +262,13 @@ function rowHandlers(
     });
   }
   return out;
+}
+
+/** Does row answer a click? A chapter whose map is in the install, or a cinematic whose movie
+ *  plays here. Legacy of the Damned's finale names a MODEL, not a movie, and stays dead. */
+function rowLive(row: CampaignRow, h: CampaignHandlers): boolean {
+  if (row.mission >= 0) return row.entry.playable;
+  return /^[^\\.]+$/.test(row.entry.file) && h.moviePlayable(row.entry.file);
 }
 
 const rowButton = (i: number): string => `CampaignRow${i}Button`;

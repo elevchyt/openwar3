@@ -3885,6 +3885,40 @@ body.in-game .fdf-screen.fdf-ingame {
 .no-webgl .load-gate-sub.no-webgl-advice { font-size: 13px; color: var(--ow3-text-dim); }
 .no-webgl .load-gate-action[hidden] { display: none; }
 
+/* A campaign movie (ui/moviePlayer.ts): the film letterboxed on black over everything glue,
+   its captions in the game's own MovieScreen.fdf frame on top. No cursor rule — the game's
+   cursor is inherited, as everywhere (game cursor only). It comes and goes through black, on
+   the edition switch's WORLD_FADE_MS (set inline): the whole layer fades in over the screen
+   under it, `.movie-fade` covers the film on the way out, and the layer — black by then — fades
+   off again. */
+.movie-player {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  background: #000;
+  opacity: 0;
+  transition: opacity 700ms ease;
+}
+.movie-player.movie-on { opacity: 1; }
+.movie-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 700ms ease;
+}
+.movie-fade.movie-fade-on { opacity: 1; }
+.movie-player > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.movie-player .movie-captions { z-index: 1; }
+
 /* --- FDF-driven frames (issue #54): the WC3 UI system, built from UI\FrameDef\*.fdf.
    Frames are absolutely positioned over the 3D background; only interactive frames
    take pointer events so the terrain stays draggable in the empty areas. */

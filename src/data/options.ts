@@ -313,7 +313,9 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   { key: "musicVolume", frame: "MusicVolumeSlider", kind: "range", panel: "sound", def: 50 },
   { key: "ambientSounds", frame: "AmbientCheckBox", kind: "bool", panel: "sound", def: true },
   { key: "movementSounds", frame: "MovementCheckBox", kind: "bool", panel: "sound", def: true },
-  { key: "subtitles", frame: "SubtitlesCheckBox", kind: "bool", panel: "sound", def: true, applied: false },
+  // Read by the campaign MOVIES (ui/moviePlayer.ts: their `Movies\Captions\*.srt`); a match's
+  // cinematic panel always shows its words, which is what ForceCinematicSubtitles asks anyway.
+  { key: "subtitles", frame: "SubtitlesCheckBox", kind: "bool", panel: "sound", def: true },
   { key: "environmentalEffects", frame: "EnviroCheckBox", kind: "bool", panel: "sound", def: true, applied: false },
   { key: "positionalAudio", frame: "PositionalCheckBox", kind: "bool", panel: "sound", def: true, applied: false },
   // How often your units answer you (see UNIT_RESPONSES). It replaces the game's "Unit
