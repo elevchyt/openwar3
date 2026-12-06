@@ -535,6 +535,40 @@ its units to the teammate (`ShareEverythingWithTeam`). The relaunch needs the ma
 `?dev&maps=(4)LostTemple.w3m`; a bare `?dev` mounts none. Not covered live: the desktop shell's
 held window close.
 
+### Shared control
+
+Issue #397. Shared control is the OWNER's grant in the alliance matrix. It comes at two levels,
+and `Authority.controlOf` is the only place that reads them:
+
+- **Plain** (`ALLIANCE_SHARED_CONTROL`, the Allies dialog's box) lets the ally command the units.
+  It does not cover the owner's buildings, and it does not let the ally build with the owner's
+  workers.
+- **Full** (`ALLIANCE_SHARED_ADVANCED_CONTROL`) adds the economy. Both are granted by the lobby's
+  Full Shared Unit Control option and by blizzard.j's `ShareEverythingWithTeam` when a team-mate
+  leaves.
+
+Every gate in `dispatch` asks `commands` (move it) or `manages` (spend with it). Under full control
+the bill goes to the unit's OWNER, as the `payer` of `build`/`train`/`research`/`upgradebuilding`.
+An ally running a leaver's base therefore spends the leaver's gold, under the leaver's tech and
+food. The command card is priced the same way, through `cardPlayer`.
+
+Three more rules:
+
+- **The owner's word wins.** An ally's order in the same step as the owner's is refused
+  (`ownerCommandAt`, which is checked only while judging).
+- **An ally's order marks the unit.** It sets `commandedBy`, and the owner's ring is then drawn
+  with the install's own `SelectionCircle*Dotted.blp` pattern.
+- **Grant changes are announced** in `CommandStrings.txt`'s `Controlgranted`/`Controlrevoked`
+  lines. The lobby seed is silent.
+
+Holding full control from anybody raises the engine's **Team Resources** board (`TEAM_RESOURCES`)
+under the script's multiboard: name, gold, lumber, and food in its upkeep colour.
+
+A LAN client learns all of this from the host's `control`/`allyCommanded` lane. The lane carries
+the grants, a full grantor's research, and which of its own units an ally is driving. The
+grantor's bank arrives through the `allies` lane, written into the ledger the client's authority
+prices against.
+
 ## Where we are
 
 Progress tracker — update this when a phase moves. Everything below it is the plan; this is the
