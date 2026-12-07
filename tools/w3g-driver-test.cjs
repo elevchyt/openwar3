@@ -37,7 +37,7 @@ function unit(id, owner, typeId, x, y, extra = {}) {
   units.set(id, u);
   return u;
 }
-const worker = () => ({ gold: true, lumber: true, carryGold: 0, carryLumber: 0 });
+const worker = (minesInRing = false) => ({ gold: true, lumber: true, carryGold: 0, carryLumber: 0, minesInRing });
 const built = () => ({ constructionLeft: 0, queue: [] });
 // Seat 0: a hall, three peasants (ids out of order on purpose), a Paladin. Seat 1: a Grunt.
 unit(10, 0, "htow", 0, 0, { building: built(), depotGold: true, depotLumber: true });
@@ -62,7 +62,7 @@ const sim = {
   fallenHeroesOf: (seat) => [...units.values()].filter((u) => u.owner === seat && UNITS[u.typeId]?.isHero && u.hp <= 0),
   stashOf: () => ({ gold: 500, lumber: 150 }),
 };
-const UNITS = { halt: { isHero: false, isBuilding: true }, htow: { isHero: false, isBuilding: true }, hbar: { isHero: false, isBuilding: true }, hpea: { isHero: false, isBuilding: false }, Hpal: { isHero: true, isBuilding: false }, ogru: { isHero: false, isBuilding: false }, hfoo: { isHero: false, isBuilding: false } };
+const UNITS = { halt: { isHero: false, isBuilding: true }, htow: { isHero: false, isBuilding: true }, hbar: { isHero: false, isBuilding: true }, hpea: { isHero: false, isBuilding: false }, Hpal: { isHero: true, isBuilding: false }, ogru: { isHero: false, isBuilding: false }, hfoo: { isHero: false, isBuilding: false }, ugol: { isHero: false, isBuilding: true }, uaco: { isHero: false, isBuilding: false } };
 const tables = {
   unit: (c) => UNITS[c],
   isUpgrade: (c) => c === "Rhde",
@@ -281,11 +281,56 @@ check("…and the driver is done", driver.done, true);
   ] } }), new Map([[1, 0]]), null);
   now = 5; d.tick(0);
   check("(c) with no revive in the file — a hero's TRAINING included — nothing is imposed", [killed.length, d.stats.forcedDeaths], [0, 0]);
+  check("a file that names no loser is done once its last order has had the retry window", d.done, false);
+  const leftBefore = left.length;
+  now = 31; d.tick(0);
+  check("…and then it is, with nobody made to leave", [d.done, left.length - leftBefore], [true, 0]);
   check("…and a hero rawcode at an Altar is a TRAINING, never read as a revive", given.map((c) => c.c).includes("revive"), false);
   check("the revive order ids: two altar slots and three Tavern ones, nothing else", [852026, 852027, 852028, 852461, 852462, 852464, 852024].map(isReviveOrder), [false, true, true, false, true, true, false]);
 }
 
 check("stats add up: every intent issued", [driver.stats.intents, driver.stats.issued, driver.stats.refused, driver.stats.skipped, driver.stats.noUnits], [8, 8, 0, 0, 0]);
+{
+  // The quality log (quality.ts) says the same as the stats, intent by intent, under the file's times.
+  const q = driver.quality();
+  check("the quality log holds one outcome per counted intent", [q.events.length, q.events.every((e) => e[2] === 0), q.endMs], [driver.stats.issued + driver.stats.refused + driver.stats.noUnits, true, 8000]);
+  check("…and the report reads it", [driver.qualityReport().cutMs, driver.qualityReport().keptFraction], [null, 1]);
+}
+
+// An order to a HERO the original still has and ours lost is logged HeroGone — the strongest
+// single sign that a fight went the other way; a soldier's is plain NoUnits.
+{
+  given.length = 0;
+  units.get(14).hp = 100;
+  const d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(PAL), sub("Hpal", PAL), target(SMART, 0, 500, ground)] },
+    { ms: 600, player: 1, actions: [target(SMART, 0, 600, ground)] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 0.1; d.tick(0);
+  units.get(14).hp = 0;
+  now = 1; d.tick(0);
+  check("an order to a hero ours lost is logged HeroGone", d.quality().events.map((e) => [e[0], e[2]]), [[100, 0], [600, 3]]);
+  units.get(14).hp = 100;
+}
+
+// An Acolyte's right-click on its own Haunted Gold Mine is MINING (rts.ts orderOnBuilding):
+// the building covers the mine, so the order goes to the mine under it — never "garrison",
+// which our authority refuses and which cut every undead replay at its first worker.
+{
+  given.length = 0;
+  const ring = { id: 501, x: -2000, y: 2000, radius: 100, entangledBy: 70 };
+  sim.mines.set(ring.id, ring);
+  unit(70, 0, "ugol", -2000, 2000, { building: built() });
+  unit(71, 0, "uaco", -1900, 2000, { worker: worker(true) });
+  const A = [60, 60];
+  const d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(A), sub("uaco", A), target(SMART, -2000, 2000, [61, 61])] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 1; d.tick(0);
+  check("an Acolyte's right-click on its Haunted Gold Mine mines the mine under it", given.map((c) => [c.c, c.unitId, c.order?.kind, c.order?.res, c.order?.nodeId]), [["order", 71, "harvest", "gold", 501]]);
+  sim.mines.delete(ring.id);
+  units.delete(70); units.delete(71);
+}
 
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

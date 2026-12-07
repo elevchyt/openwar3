@@ -19,6 +19,8 @@ import { ABILITY_FLAGS, isNoObject } from "./actions";
 import type { W3gOrder } from "./actions";
 import { Binder } from "./bind";
 import { isOrderId, rawcode } from "./reader";
+import { Outcome, qualityReport } from "./quality";
+import type { QualityLog, QualityOptions, QualityReport } from "./quality";
 import { objKey } from "./timeline";
 import type { Intent, Timeline } from "./timeline";
 import type { Command, DriverHost, WItem, WMine, WTree, WUnit } from "./world";
@@ -116,6 +118,9 @@ export class ReplayDriver {
   };
   /** Revive orders that are DEATH signals, by the index of the intent they come in on. */
   private readonly deaths: Map<number, DeathWindow>;
+  /** The outcome of every intent, for `quality` (quality.ts). */
+  private readonly outcomes: QualityLog["events"] = [];
+  private readonly forced: QualityLog["forced"] = [];
 
   /**
    * `seats` maps a .w3g player id to the seat that re-enacts it; players with no seat (the
@@ -182,6 +187,7 @@ export class ReplayDriver {
     if (!u || u.hp <= 0) return;
     if (!this.host.kill(u.id, "w3g-revive")) return;
     this.stats.forcedDeaths++;
+    this.forced.push({ player: w.player, type: w.type, aliveMs: w.aliveMs, reviveMs: w.reviveMs });
     const lived = ((this.host.seconds() * 1000 - w.aliveMs) / 1000).toFixed(1);
     this.note("forcedDeath", `${w.type} unit ${u.id} — dead in the file between ${(w.aliveMs / 1000).toFixed(1)} s and ${(w.reviveMs / 1000).toFixed(1)} s; ours was alive ${lived} s past the window's start`);
   }
@@ -204,14 +210,17 @@ export class ReplayDriver {
       }
       this.apply(list[this.cursor++]);
     }
-    if (this.end && now >= this.end.ms) {
+    // The file's end: where its loser left — or, in a file that names none, once its last
+    // order has had the retry window to land.
+    const over = this.end ? now >= this.end.ms : this.cursor >= list.length && now >= (list[list.length - 1]?.ms ?? 0) + RETRY_SECONDS * 1000;
+    if (over) {
       this.ended = true;
       // Whatever is still held when the file ends was never taken: refused, not lost.
       for (const h of this.held.splice(0)) {
         this.current = h.intent;
         this.refuse(h.seat, h.cmd, h.what);
       }
-      const seat = this.seats.get(this.end.loser);
+      const seat = this.end ? this.seats.get(this.end.loser) : undefined;
       if (seat !== undefined) this.host.leave(seat);
     }
   }
@@ -231,9 +240,33 @@ export class ReplayDriver {
     this.trail.push({ ms: i.ms, player: i.player, what, order, selection, detail });
   }
 
+  /** Log the outcome of the intent in hand, under ITS time — a retry lands later. */
+  private mark(o: Outcome, i: Intent | null = this.current): void {
+    if (i) this.outcomes.push([i.ms, i.player, o]);
+  }
+
+  /** Everything `qualityReport` reads: the outcome of every intent, and the forced deaths. */
+  quality(): QualityLog {
+    const list = this.timeline.intents;
+    return { endMs: this.end?.ms ?? list[list.length - 1]?.ms ?? 0, events: this.outcomes.map((e) => [...e]), forced: this.forced.map((f) => ({ ...f })) };
+  }
+
+  /** Where this re-enactment stops being trusted (quality.ts). */
+  qualityReport(opts?: Partial<QualityOptions>): QualityReport {
+    return qualityReport(this.quality(), opts);
+  }
+
   private noUnits(): void {
     this.stats.noUnits++;
     this.note("noUnits");
+    // A HERO among the units the file still ordered, gone here: the fight went the other way.
+    const i = this.current;
+    const heroGone = !!i && i.selection.some((k) => {
+      const type = this.timeline.objects.get(k)?.type ?? "";
+      // Bound once and dead now — a hero never made here is the error rate's to count.
+      return !!type && !!this.host.tables.unit(type)?.isHero && this.binder.lastId(k) !== undefined && !this.binder.peek(k);
+    });
+    this.mark(heroGone ? Outcome.HeroGone : Outcome.NoUnits);
   }
 
   private skip(why: string): void {
@@ -265,7 +298,10 @@ export class ReplayDriver {
     if (!cmds.length) return this.noUnits();
     let any = false;
     for (const c of cmds) if (this.host.execute(seat, c) || this.letOut(seat, c)) any = true;
-    if (any) return void this.stats.issued++;
+    if (any) {
+      this.stats.issued++;
+      return this.mark(Outcome.Ok);
+    }
     if (cmds.length === 1 && RETRIED.has(cmds[0].c)) {
       this.held.push({ seat, cmd: cmds[0], what, until: this.host.seconds() + RETRY_SECONDS, intent: this.current! });
       return;
@@ -275,6 +311,7 @@ export class ReplayDriver {
 
   private refuse(seat: number, c: Command, what: string): void {
     this.stats.refused++;
+    this.mark(Outcome.Refused);
     this.stats.refusedBy[what] = (this.stats.refusedBy[what] ?? 0) + 1;
     const bank = this.host.sim.stashOf(seat);
     const b = "buildingId" in c ? this.host.sim.units.get(c.buildingId)?.building : undefined;
@@ -309,6 +346,7 @@ export class ReplayDriver {
       if (this.host.execute(h.seat, h.cmd)) {
         this.stats.issued++;
         this.stats.late++;
+        this.mark(Outcome.Ok);
       } else if (now >= h.until) this.refuse(h.seat, h.cmd, h.what);
       else keep.push(h);
     }
@@ -623,6 +661,12 @@ export class ReplayDriver {
           if (tu.building) {
             const w = u.worker;
             const built = tu.building.constructionLeft <= 0;
+            // A HAUNTED GOLD MINE covers the rock, so "go and mine" lands on the building: a ring
+            // miner is sent to the mine underneath, as rts.ts `orderOnBuilding` sends it.
+            if (!sim.hostile(u, tu) && w?.minesInRing) {
+              const ring = [...sim.mines.values()].find((m) => m.entangledBy === tu.id);
+              if (ring) return { c: "order", unitId: u.id, order: { kind: "harvest", res: "gold", nodeId: ring.id }, queued };
+            }
             if (own && w && built && ((w.carryGold > 0 && tu.depotGold) || (w.carryLumber > 0 && tu.depotLumber))) return { c: "order", unitId: u.id, order: { kind: "returnresources", depotId: tu.id }, queued };
             if (own && w && !built) return { c: "order", unitId: u.id, order: { kind: "buildresume", buildingId: tu.id }, queued };
             if (w && built && tu.hp < tu.maxHp) return { c: "repair", unitId: u.id, buildingId: tu.id, queued };
@@ -777,7 +821,10 @@ export class ReplayDriver {
       if (t && cmds.length) break;
     }
     if (!cmds.length) {
-      if (already) return void this.stats.issued++;
+      if (already) {
+        this.stats.issued++;
+        return this.mark(Outcome.Ok);
+      }
       return this.skip(`no ability for "${s}"`);
     }
     this.give(seat, cmds, `cast ${s}`);

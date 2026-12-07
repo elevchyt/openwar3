@@ -16,5 +16,5 @@
     "outDir": "../.w3g-build",
     "noEmit": false
   },
-  "files": ["../src/w3g/index.ts", "../src/w3g/coverage.ts", "../src/w3g/timeline.ts", "../src/w3g/bind.ts", "../src/w3g/driver.ts"]
+  "files": ["../src/w3g/index.ts", "../src/w3g/coverage.ts", "../src/w3g/timeline.ts", "../src/w3g/bind.ts", "../src/w3g/driver.ts", "../src/w3g/quality.ts"]
 }

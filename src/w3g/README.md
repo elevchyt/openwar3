@@ -98,6 +98,8 @@ Read off a replay 1.30.4 wrote itself — these are why binding is possible at a
 - `world.ts` — the narrow picture of a match the driver needs (`WSim`, `WTables`, `DriverHost`).
 - `bind.ts` — `Binder`: a file's object id → one of our units.
 - `driver.ts` — `ReplayDriver`: the intents, translated into `Command`s and given as they fall due.
+- `quality.ts` — `QualityLog` (the outcome of every intent) and `qualityReport`: where a
+  re-enactment stops being trusted.
 - `live.ts` — `liveHost`: a running `RtsController` as a `DriverHost`.
 - `dev.ts` — the dev boot's half: fetch a replay, set the lobby up from it, attach the driver.
 
@@ -261,3 +263,48 @@ parts from its own recording within the first second.
 
 One W3Champions map's script throws on this game (`war3map.lua:12058 attempt to index a nil
 value (local 'killingUnit')`) — a map-compatibility issue, not the driver's.
+
+## Quality: where a recording stops being trusted
+
+A re-enacted .o3r is meant to teach an AI what a strong player does in a situation, and that
+holds only while our match still looks like theirs. Once a fight has gone the other way, the
+file goes on ordering units we no longer have, and the player's choices answer a game that
+exists only in the original: those pairs teach the wrong lesson. Drift COMPOUNDS, so a
+recording is CUT where it starts rather than kept or thrown away whole. The minutes before
+the cut are as good as any, and discarding whole files would bias the set against exactly the
+long games and big fights that drift.
+
+The driver logs the outcome of every intent under the file's time (`ReplayDriver.quality()`,
+`QualityLog`): taken, refused, no units, or no units where one of them was a HERO ours lost and
+the original still ordered (`HeroGone`, the strongest single sign). `qualityReport` reads the cut
+off it, and the thresholds are OURS (`QUALITY_DEFAULTS`):
+
+- **errors** — a rolling 60 s window holding at least 10 intents, 15 % or more of them failed
+  (refused or no units). The cut is the first failure in that window, not the window's start,
+  whose orders still landed.
+- **hero** — three `HeroGone` intents within 30 s. One alone is usually a click on a hero that
+  died a moment sooner here than there.
+
+Whichever comes first cuts. A forced death (above) is reported, never a cut by itself. The log is
+kept beside the recording, so a threshold can be changed later without playing a match again.
+
+`tools/w3g-batch.mjs` runs a whole folder: its own dev server, a fresh headless Chrome per
+replay, the replay at Sim Speed, and beside each `<name>.o3r` a `<name>.quality.json` (the log,
+the report under the defaults, the driver's stats, and with `--check` the replay check of the
+recording played back). It resumes where it stopped. `--report <out folder>` re-reads every
+log and recomputes the cut under the thresholds given (`--threshold`, `--window`,
+`--min-orders`, `--hero`, `--hero-window`) without playing anything. The out folder holds other
+people's matches and belongs outside the repository.
+
+On the short game above, under the defaults: cut at 3:37 by errors, 78 % of the match kept,
+with 2.0 % of its intents failing against 8.8 % over the whole; the recording passes its replay
+check.
+
+**Speed.** Sim Speed alone stalls near 3× on one core: a boosted frame never steps for more
+than `BOOST_FRAME_MS` (100 ms of game), so headless SwiftShader DRAWING the world becomes most of
+the wall time. The dev build's `?dev&boostframe=<ms>` raises that cap for a run that nobody
+watches (`MapViewerScene.boostFrameMs`), and the batch passes `--frame-ms 2000` with Sim Speed
+10 000 % (`--boost 100`): about 6× real time per core, so a 17-minute ladder game takes under
+three minutes. `--jobs N` runs N replays side by side, one Chrome each, longest first. The
+recording is the same either way — a replay is the match's inputs stamped with its step, and
+the replay check passes at any pace.

@@ -31,6 +31,7 @@ export const SUITES = {
     "game-text-test.cjs",
     "w3g-parse-test.cjs",
     "w3g-driver-test.cjs",
+    "w3g-quality-test.cjs",
     "tip-refs-test.cjs",
     "mpq-protection-test.cjs",
     { file: "map-preview-test.cjs", data: true },

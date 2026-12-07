@@ -18706,7 +18706,7 @@ export class MapViewerScene {
     // as a count: at a few thousand per cent the count alone would let one frame step for
     // seconds and the window would stop answering. `stepCost` is the running cost of one step, so
     // the frame can tell its LAST step in advance and still sync what it draws (`lastStep`).
-    const budgetEnd = this.speedBoost > 1 || seeking ? now + MapViewerScene.BOOST_FRAME_MS : Infinity;
+    const budgetEnd = this.speedBoost > 1 || seeking ? now + MapViewerScene.boostFrameMs : Infinity;
     // Silent while it races: a minute of fighting in a tenth of a second is noise, not sound.
     if (seeking) this.sounds?.setLoadingGate(true);
     let steps = 0;
@@ -19024,6 +19024,14 @@ export class MapViewerScene {
   /** …and the most real time one frame may spend stepping a BOOSTED sim — a tenth of a second,
    *  so the window still answers at ten frames a second while the match races. Ours. */
   static readonly BOOST_FRAME_MS = 100;
+  /** …which a DEV harness with nobody watching may raise (`?dev&boostframe=<ms>`): headless, a
+   *  frame is drawn in SOFTWARE and costs more than the 100 ms of stepping between two of them,
+   *  so a batch of re-enactments (tools/w3g-batch.mjs) spent most of its time on pictures. The
+   *  steps are the same 60 Hz steps however a frame slices them, so the match is the same. */
+  private static readonly boostFrameMs: number = (() => {
+    const n = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get("boostframe")) : 0;
+    return n > 0 ? n : MapViewerScene.BOOST_FRAME_MS;
+  })();
 
   /**
    * The MATCH LOG, once a frame: open it the first frame the match is really running (the start

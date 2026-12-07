@@ -22,7 +22,8 @@ export interface WUnit {
   readonly y: number;
   readonly hp: number;
   readonly maxHp: number;
-  readonly worker: { readonly gold: boolean; readonly lumber: boolean; readonly carryGold: number; readonly carryLumber: number } | null;
+  /** `minesInRing`: kneels in a Haunted Gold Mine's ring rather than walking gold home (the Acolyte). */
+  readonly worker: { readonly gold: boolean; readonly lumber: boolean; readonly carryGold: number; readonly carryLumber: number; readonly minesInRing: boolean } | null;
   readonly building: { readonly constructionLeft: number; readonly queue: readonly unknown[] } | null;
   readonly mechanical: boolean;
   readonly uprooted: boolean;
