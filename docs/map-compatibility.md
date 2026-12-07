@@ -1317,11 +1317,22 @@ MEAN is unknown, and they are read past and kept as read.
   race. With all of them the file is consumed to its last byte. Gated at `version > 38`: nothing
   between 33 and 39 has been seen, and a guess there would misread a file that reads today.
 * **`war3map.doo` v13** — each doodad record is 20 bytes longer: an int before the flags, an int
-  after the item sets, twelve bytes after the editor id.
+  after the item sets, twelve bytes after the editor id. The twelve bytes' third int is a COUNT of
+  36-byte entries that follow the record: 0 in every Test of Balance record, but W3Champions'
+  **Fading Autumn v1.3.3b** (the same 3.0.1 editor) gives 52 of its 4686 doodads one entry each —
+  a colour, three floats (20, 5, 1000) and three ints, which reads like a light. Read without the
+  count, the first such record shifted every later one and the file ran off its end; read with it,
+  the walk lands on the terrain-doodad section to the byte.
+* **`war3mapUnits.doo` v13** — Fading Autumn has one (Test of Balance has none): each placed unit
+  grows by the doodad's two pieces, an int before the flags and the same twelve-byte tail with its
+  count, after the creation number — 131 bytes where v8 is 115, all 102 records walked to the
+  file's last byte. None carries an entry, so for units the count is read as the doodads' is rather
+  than proven. Both readers are the viewer patch's (`doo/doodad.js`, `unitsdoo/unit.js`), gated at
+  `version > 8`.
 * **A map that is not a multiple of 16 tiles across** (84×84 here). The viewer's culling `Grid`
   divided the map's width by its 2048-unit cell and kept the fraction, so its cells were filed under
   fractional keys and the first frame threw on a hole in the array. It rounds up now.
-* The map has **no `war3mapUnits.doo`** — its one building is made by the script.
+* Test of Balance has **no `war3mapUnits.doo`** — its one building is made by the script.
 * Two script functions: `UnitAlive` (common.ai's native, declared by the map itself — it answered
   the typed default, false) and `UnitHealBJ` (a 3.0 Blizzard.j function, answered as ours in
   `src/jass/natives/later.ts`).

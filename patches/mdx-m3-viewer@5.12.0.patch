@@ -631,7 +631,7 @@ index fbd43cb761b6de95a8a74aacc2f3087203c5c9e7..bf8e927987f5295727656033499491fa
      }
      return offset;
 diff --git a/dist/cjs/parsers/w3x/doo/doodad.js b/dist/cjs/parsers/w3x/doo/doodad.js
-index 2824e03fc2040c5517bbb15f70f756d16616eb91..1bb806d4e7afe69435b8e196f4c43aa262d98d8a 100644
+index 2824e03fc2040c5517bbb15f70f756d16616eb91..9ffb7ca442ca5ccc23f726d221006f6b83d4fa9e 100644
 --- a/dist/cjs/parsers/w3x/doo/doodad.js
 +++ b/dist/cjs/parsers/w3x/doo/doodad.js
 @@ -31,6 +31,17 @@ class Doodad {
@@ -652,7 +652,7 @@ index 2824e03fc2040c5517bbb15f70f756d16616eb91..1bb806d4e7afe69435b8e196f4c43aa2
          this.flags = stream.readUint8();
          this.life = stream.readUint8();
          if (version > 7) {
-@@ -41,7 +52,13 @@ class Doodad {
+@@ -41,7 +52,26 @@ class Doodad {
                  this.itemSets.push(itemSet);
              }
          }
@@ -662,6 +662,19 @@ index 2824e03fc2040c5517bbb15f70f756d16616eb91..1bb806d4e7afe69435b8e196f4c43aa2
          this.editorId = stream.readInt32();
 +        if (version > 8) {
 +            this.ow3Tail = stream.readUint8Array(new Uint8Array(12));
++            // OpenWar3: the tail's third int32 is a COUNT, of 36-byte entries that follow the
++            // record. Every record of Test of Balance v1.30 has it 0; W3Champions' "Fading
++            // Autumn v1.3.3b" (also a 3.0.1 editor, build 24371) gives 52 of its 4686 doodads
++            // ONE entry each — a colour, three floats (e.g. 20, 5, 1000) and three
++            // ints, which reads like the light 3.0 lets a doodad carry. Read with the count,
++            // the file walks to its terrain-doodad section exactly; read without it, the first
++            // such record shifted every later one and the parse ran off the end. What an entry
++            // MEANS is not used (we draw SD and have no such light); it is kept as read.
++            const count = new DataView(this.ow3Tail.buffer, this.ow3Tail.byteOffset, 12).getInt32(8, true);
++            this.ow3Extras = [];
++            for (let i = 0; i < count; i++) {
++                this.ow3Extras.push(stream.readUint8Array(new Uint8Array(36)));
++            }
 +        }
      }
      save(stream, version, buildVersion) {
@@ -692,6 +705,43 @@ index 2e429462c9fe97126996684b8d998a3b7d2c3f21..f0de2e2350c99916185a20c1c3bf9f96
          }
          return modifications;
      }
+diff --git a/dist/cjs/parsers/w3x/unitsdoo/unit.js b/dist/cjs/parsers/w3x/unitsdoo/unit.js
+index ea3d659ca37365abda4c31c310d49204e53a8a4e..fe4690d21241eb3fc2aac12b8db22fb37c6a60a0 100644
+--- a/dist/cjs/parsers/w3x/unitsdoo/unit.js
++++ b/dist/cjs/parsers/w3x/unitsdoo/unit.js
+@@ -64,6 +64,17 @@ class Unit {
+         if (buildVersion > 131) {
+             this.skin = stream.readBinary(4);
+         }
++        // OpenWar3: war3mapUnits.doo VERSION 13 (a 3.0 World Editor; v8 is everything before
++        // it) grew each record by the same two pieces war3map.doo v13 did (doo/doodad.js): an
++        // int32 before the flags (-1 in every record measured) and a 12-byte tail after the
++        // creation number whose third int32 counts 36-byte entries behind it. MEASURED off
++        // W3Champions' "Fading Autumn v1.3.3b": 102 records, 131 bytes each where v8 is 115,
++        // walking to the file's last byte; none of its units carries an entry, so the count is
++        // read as the doodads' is rather than proven here. Without it the first record took its
++        // flags from the new int and the map loaded no units at all.
++        if (version > 8) {
++            this.ow3Pre = stream.readInt32();
++        }
+         this.flags = stream.readUint8();
+         this.player = stream.readInt32();
+         this.unknown = stream.readUint16();
+@@ -114,6 +125,14 @@ class Unit {
+         this.customTeamColor = stream.readInt32();
+         this.waygate = stream.readInt32();
+         this.creationNumber = stream.readInt32();
++        if (version > 8) {
++            this.ow3Tail = stream.readUint8Array(new Uint8Array(12));
++            const count = new DataView(this.ow3Tail.buffer, this.ow3Tail.byteOffset, 12).getInt32(8, true);
++            this.ow3Extras = [];
++            for (let i = 0; i < count; i++) {
++                this.ow3Extras.push(stream.readUint8Array(new Uint8Array(36)));
++            }
++        }
+     }
+     save(stream, version, subversion, buildVersion) {
+         stream.writeBinary(this.id);
 diff --git a/dist/cjs/parsers/w3x/w3d/file.d.ts b/dist/cjs/parsers/w3x/w3d/file.d.ts
 index c210e02c8002aed4e3ddc02e42ebe25f04d2a27e..af203a247a924c6a0a427b75735e919df367ffb9 100644
 --- a/dist/cjs/parsers/w3x/w3d/file.d.ts
@@ -1289,7 +1339,7 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..039e34fdfb62c379d04e53b4fea7d1d37279d993 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8c2d1e51b 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
 @@ -2,6 +2,27 @@
@@ -1560,7 +1610,7 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..5ba4c21bbfdfe55761dc2b418896da4d
          const p0Offset = floatOffset + exports.FLOAT_OFFSET_P0;
          const vertices = object.vertices;
 diff --git a/dist/cjs/viewer/handlers/mdx/geoset.js b/dist/cjs/viewer/handlers/mdx/geoset.js
-index 7e435006eacb86635a981fd1805011dfe1517d69..3d34d5c2f5c56815d9fce2efbef14ce294fa3990 100644
+index 7e435006eacb86635a981fd1805011dfe1517d69..aaba86de5a4b0857281d5f0266cc8566596dd7ff 100644
 --- a/dist/cjs/viewer/handlers/mdx/geoset.js
 +++ b/dist/cjs/viewer/handlers/mdx/geoset.js
 @@ -18,6 +18,9 @@ class Geoset {
@@ -1695,7 +1745,7 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..3101fe8514c3933b217efeeaa2f1397b
              solverParams.hd = true;
              // mdxHandler.loadEnv(viewer);
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..9f332fd9df8e9ea1bfb1ba38159eb5682e0e44b3 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf461c94e2 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -15,18 +15,669 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
@@ -3139,7 +3189,7 @@ index e4ddfd497245cdbeeb2b6261bbeeb8b78441dfd0..3da51f6302c056a1d17739c4cf85ce27
          if (instance.allowParticleSpawn) {
              const emitterObject = this.emitterObject;
 diff --git a/dist/cjs/viewer/handlers/mdx/setupgeosets.js b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
-index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..91db147597472752652105f73dd0bceb0b7b71b6 100644
+index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..28f2c2c2510c0579d7fd28218e6726d103a9b512 100644
 --- a/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 +++ b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 @@ -12,6 +12,57 @@ function setupGeosets(model, geosets) {
