@@ -586,6 +586,32 @@ export class PathingGrid {
   }
 
   /**
+   * The region an n×n body should be BORN into beside a structure: of every region it fits in
+   * within `margin` cells of the box (cx0,cy0)–(cx1,cy1), the BIGGEST — the open map rather
+   * than a pocket. A spot a footprint merely fits on is not enough: a Priestess of the Moon
+   * (collision 32, three cells) trained at an Altar of Elders backed against a tree line was
+   * set down in the gap between the trunks and the altar, which holds a 3×3 but whose ways out
+   * are two cells wide, and every order she was ever given failed to find a path. -1 when no
+   * cell near the box fits the body at all.
+   */
+  openRegionAround(cx0: number, cy0: number, cx1: number, cy1: number, n: number, margin: number, domain: PathDomain = "ground"): number {
+    let best = -1;
+    let bestSize = 0;
+    for (let y = cy0 - margin; y <= cy1 + margin; y++) {
+      for (let x = cx0 - margin; x <= cx1 + margin; x++) {
+        const id = this.regionAt(x, y, domain, n);
+        if (id < 0 || id === best) continue;
+        const size = this.regionSize(x, y, domain, n);
+        if (size > bestSize) {
+          best = id;
+          bestSize = size;
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
    * Does an n×n footprint anchored on (cx,cy) — see `footprintAnchor` — lie wholly on
    * walkable ground? Bodies are not asked about; this is the TERRAIN half of the clearance
    * test, and it is one array read rather than the n² the block walk costs.

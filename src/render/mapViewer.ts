@@ -41,7 +41,7 @@ import { mintedOrders, restoreMintedOrders } from "../jass/orders";
 import { jStr, JNULL, type JassValue } from "../jass/values";
 import { learnOrderStrings } from "../jass/orders";
 import { localizedHotkey } from "../jass/natives/text";
-import { setWidePlayerTable } from "../data/enums";
+import { MoveType, setWidePlayerTable } from "../data/enums";
 import { ScriptFrameOverlay } from "../ui/scriptFrames";
 import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpreter";
 import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type RectObj, type Runtime } from "../jass/runtime";
@@ -7421,6 +7421,7 @@ export class MapViewerScene {
     rallyY: number,
     collision: number,
     claimed: Array<[number, number]>,
+    walker = true,
   ): [number, number] {
     if (!this.grid) return [bx, by];
     const n = footprintCells(collision);
@@ -7429,6 +7430,13 @@ export class MapViewerScene {
     const fp = this.rts?.simView.units.get(buildingId)?.pathStamp?.fp;
     const halfW = fp ? fp.w * 16 : 48;
     const halfH = fp ? fp.h * 16 : 48;
+    // A WALKER is born where it can walk AWAY from: into the biggest region its footprint has
+    // around the building (PathingGrid.openRegionAround), never a pocket between the walls and
+    // the trees that holds the body but not its way out. Margin: the corner search's own
+    // radius (4) and the body, so every spot it may try is weighed.
+    const [rx0, ry0] = this.grid.worldToCell(bx - halfW, by - halfH);
+    const [rx1, ry1] = this.grid.worldToCell(bx + halfW, by + halfH);
+    const region = walker && n > 0 ? this.grid.openRegionAround(rx0, ry0, rx1, ry1, n, 4 + n) : -1;
     // Four corners in counterclockwise order (WC3 rotates CCW): SW → SE → NE → NW,
     // i.e. bottom-left, bottom-right, top-right, top-left. World +y is north.
     const corners: Array<[number, number]> = [
@@ -7452,11 +7460,13 @@ export class MapViewerScene {
     // spot our footprint fits on that no unit (settled OR walking) already holds.
     for (let k = 0; k < 4; k++) {
       const [cwx, cwy] = corners[(start + k) % 4];
-      const spot = this.freeSpotNear(cwx, cwy, n, collision, claimed, 4);
+      const spot = this.freeSpotNear(cwx, cwy, n, collision, claimed, 4, region);
       if (spot) { claimed.push(spot); return spot; }
     }
     // Every corner crowded (heavy congestion): widen the search from the building
     // centre so the unit still lands somewhere free rather than inside another.
+    const open = region >= 0 ? this.freeSpotNear(bx, by, n, collision, claimed, 24, region) : null;
+    if (open) { claimed.push(open); return open; }
     const [ccx, ccy] = this.grid.worldToCell(bx, by);
     const wide = this.grid.nearestFit(ccx, ccy, n, 24) ?? this.grid.nearestWalkable(ccx, ccy, 24);
     if (wide) {
@@ -7468,7 +7478,8 @@ export class MapViewerScene {
   }
 
   /** Spiral out from world (wx,wy) for the nearest cell an n×n footprint fits on
-   *  that is neither claimed this frame nor overlapping a live unit. Radius is in
+   *  that is neither claimed this frame nor overlapping a live unit — and, given a
+   *  `region` (PathingGrid.regionAt for that footprint), lies in it. Radius is in
    *  cells; null if nothing clear within it. */
   private freeSpotNear(
     wx: number,
@@ -7477,6 +7488,7 @@ export class MapViewerScene {
     collision: number,
     claimed: Array<[number, number]>,
     maxRadius: number,
+    region = -1,
   ): [number, number] | null {
     if (!this.grid) return null;
     const world = this.rts?.simWorld;
@@ -7487,6 +7499,7 @@ export class MapViewerScene {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue; // ring only
           if (!this.grid.footprintFits(cx + dx, cy + dy, n)) continue;
+          if (region >= 0 && this.grid.regionAt(cx + dx, cy + dy, "ground", n) !== region) continue;
           const [sx, sy] = this.grid.cellToWorld(cx + dx, cy + dy);
           if (claimed.some(([px, py]) => Math.hypot(px - sx, py - sy) < gap)) continue;
           if (world?.spotOccupied(sx, sy, collision)) continue;
@@ -18445,7 +18458,8 @@ export class MapViewerScene {
     for (const t of world.drainTrained()) {
       const d = this.registry.get(t.unitId);
       if (!d) continue;
-      const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, t.rallyX, t.rallyY, d.collision || 16, claimed);
+      const walker = d.moveType === MoveType.Foot || d.moveType === MoveType.Horse;
+      const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, t.rallyX, t.rallyY, d.collision || 16, claimed, walker);
       const rally = { kind: t.rallyKind, targetId: t.rallyTargetId, x: t.rallyX, y: t.rallyY };
       // "unit ready" voice on completion — YOUR unit, like the research chime below: on a
       // LAN host this drain completes other players' trainings too (Phase G item 5).

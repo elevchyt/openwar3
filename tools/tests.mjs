@@ -137,6 +137,7 @@ export const SUITES = {
     "ai-mine-watchdog-test.cjs",
     "sim-repair-range-test.cjs",
     "sim-build-resume-test.cjs",
+    "sim-spawn-region-test.cjs",
     "sim-powerbuild-test.cjs",
     "sim-build-site-clear-test.cjs",
     "sim-spells-test.cjs",
