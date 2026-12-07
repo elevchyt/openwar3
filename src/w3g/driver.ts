@@ -91,6 +91,15 @@ const RETRY_EVERY = 0.5;
 /** The orders worth holding: an OBJECT bought, built or learned. A move refused now is not the
  *  same move a second later. */
 const RETRIED = new Set<Command["c"]>(["train", "research", "upgradebuilding", "build", "revive", "buyitem", "learnskill"]);
+/** Ours: how long an order is held for a worker that is INSIDE a gold mine here. The authority
+ *  refuses an order to one (authority.ts: it is not on the field, so no selection can name it),
+ *  and the file proves the original's was out, since its player clicked it — the two worlds are
+ *  a fraction of a trip apart. A trip in is `Ahar`'s one second, so it is out well inside this. */
+const MINE_WAIT = 2;
+/** sim/world.ts `MOVE_MIN_DIST`: a move to within this of the unit only turns it, and the sim
+ *  answers false — but the order was TAKEN, as WC3 takes a click under a unit's feet. A player
+ *  nudging a Peasant onto its spot is exactly that click when ours is already standing there. */
+const MOVE_PIVOT = 40;
 
 /**
  * A REVIVE is not a rawcode in a .w3g — a hero rawcode at an altar is always its TRAINING. It is
@@ -218,7 +227,7 @@ export class ReplayDriver {
       // Whatever is still held when the file ends was never taken: refused, not lost.
       for (const h of this.held.splice(0)) {
         this.current = h.intent;
-        this.refuse(h.seat, h.cmd, h.what);
+        if (!h.quiet) this.refuse(h.seat, h.cmd, h.what);
       }
       const seat = this.end ? this.seats.get(this.end.loser) : undefined;
       if (seat !== undefined) this.host.leave(seat);
@@ -297,11 +306,20 @@ export class ReplayDriver {
   private give(seat: number, cmds: Command[], what: string): void {
     if (!cmds.length) return this.noUnits();
     let any = false;
-    for (const c of cmds) if (this.host.execute(seat, c) || this.letOut(seat, c)) any = true;
+    const waiting: Command[] = [];
+    for (const c of cmds) {
+      if (this.host.execute(seat, c) || this.letOut(seat, c) || this.pivoted(c)) any = true;
+      else if (this.inMine(c)) waiting.push(c);
+    }
+    // A worker in the mine takes the order as it comes out. With the rest of the group already
+    // gone, the intent is TAKEN and the wait is quiet; alone, its first one decides it.
+    const until = this.host.seconds() + MINE_WAIT;
+    waiting.forEach((cmd, i) => this.held.push({ seat, cmd, what, until, intent: this.current!, quiet: any || i > 0 }));
     if (any) {
       this.stats.issued++;
       return this.mark(Outcome.Ok);
     }
+    if (waiting.length) return;
     if (cmds.length === 1 && RETRIED.has(cmds[0].c)) {
       this.held.push({ seat, cmd: cmds[0], what, until: this.host.seconds() + RETRY_SECONDS, intent: this.current! });
       return;
@@ -320,12 +338,25 @@ export class ReplayDriver {
     // unit that is not where the original's was (inside a hold, dead, another seat's).
     const first: unknown = "unitIds" in c ? (c.unitIds as unknown[])[0] : "unitId" in c ? c.unitId : undefined;
     const u = typeof first === "number" ? this.host.sim.units.get(first) : undefined;
-    const who = u ? ` unit ${u.id} ${u.typeId} P${u.owner} hp ${u.hp | 0}${u.inBurrow ? " in a hold" : ""}` : "";
+    const who = u ? ` unit ${u.id} ${u.typeId} P${u.owner} hp ${u.hp | 0}${u.inBurrow ? " in a hold" : ""}${u.inMine ? " in a mine" : ""} doing ${u.order}` : "";
     this.note("refused", `${JSON.stringify(c)} — bank ${bank.gold | 0}/${bank.lumber | 0}${site}${who}`);
   }
 
   /** Orders the original game took and ours refused, held for another try. */
-  private held: Array<{ seat: number; cmd: Command; what: string; until: number; intent: Intent }> = [];
+  private held: Array<{ seat: number; cmd: Command; what: string; until: number; intent: Intent; quiet?: boolean }> = [];
+
+  /** A move the sim answered with a turn on the spot (`MOVE_PIVOT`). */
+  private pivoted(c: Command): boolean {
+    if (c.c !== "order" || c.order.kind !== "move" || c.order.targetId) return false;
+    const u = this.host.sim.units.get(c.unitId);
+    return !!u && !u.inMine && !u.inBurrow && Math.hypot(c.order.x - u.x, c.order.y - u.y) <= MOVE_PIVOT;
+  }
+
+  /** Is the command's unit inside a gold mine right now (`MINE_WAIT`)? */
+  private inMine(c: Command): boolean {
+    const id: unknown = "unitId" in c ? c.unitId : undefined;
+    return typeof id === "number" && !!this.host.sim.units.get(id)?.inMine;
+  }
   private nextRetry = 0;
 
   /**
@@ -344,11 +375,13 @@ export class ReplayDriver {
     for (const h of this.held) {
       this.current = h.intent;
       if (this.host.execute(h.seat, h.cmd)) {
+        if (h.quiet) continue;
         this.stats.issued++;
         this.stats.late++;
         this.mark(Outcome.Ok);
-      } else if (now >= h.until) this.refuse(h.seat, h.cmd, h.what);
-      else keep.push(h);
+      } else if (now >= h.until) {
+        if (!h.quiet) this.refuse(h.seat, h.cmd, h.what);
+      } else keep.push(h);
     }
     this.held = keep;
   }
@@ -461,8 +494,25 @@ export class ReplayDriver {
         return this.give(seat, units.filter((u) => this.host.sim.acceptsRally(u.id)).map((u) => this.rally(u, t)), "setrally");
       }
       case "returnresources":
-      case "resumeharvesting":
         return this.give(seat, units.filter((u) => u.worker).map((u) => ({ c: "order", unitId: u.id, order: { kind: "returnresources" }, queued })), s);
+      case "resumeharvesting": {
+        // 852017 is the Return Resources button pressed on a worker with NOTHING in its hands:
+        // the game sends a loaded worker's press as `returnresources` (852020) and an empty
+        // one's as this, which walks it back to the node it last worked. Ours has no such
+        // order, so it is the harvest of that node — or nothing, for a worker still at it
+        // (re-issuing a mine's crew restarts its trip) or one that never worked anywhere.
+        const cmds: Command[] = [];
+        let already = 0;
+        for (const u of units) {
+          if (!u.worker) continue;
+          if (u.worker.carryGold > 0 || u.worker.carryLumber > 0) cmds.push({ c: "order", unitId: u.id, order: { kind: "returnresources" }, queued });
+          else if (u.resKind && u.order === "harvest") already++;
+          else if (u.resKind) cmds.push({ c: "order", unitId: u.id, order: { kind: "harvest", res: u.resKind, nodeId: u.resId }, queued });
+        }
+        if (cmds.length || !already) return cmds.length ? this.give(seat, cmds, s) : this.skip("nothing to resume");
+        this.stats.issued++;
+        return this.mark(Outcome.Ok);
+      }
       case "harvest": {
         const t = this.target(o);
         return this.give(seat, this.smart(units.filter((u) => u.worker), t, queued), "harvest");
@@ -638,7 +688,11 @@ export class ReplayDriver {
         const host = m.entangledBy > 0 ? sim.units.get(m.entangledBy) : undefined;
         each((u) => {
           if (u.uprooted && u.abilities.some((a) => a.code === "Aent" && a.level >= 1)) return { c: "order", unitId: u.id, order: { kind: "entangleat", mineId: m.id }, queued };
-          if (host && u.worker) return { c: "garrison", unitId: u.id, buildingId: host.id };
+          // A mine with a building over it: a Wisp climbs into its Entangled mine, an Acolyte
+          // kneels in the Haunted one's ring (a harvest of the mine itself, world.ts
+          // issueHarvest), and anything that mines neither way — a Ghoul — only walks there.
+          if (host && u.worker?.gold && !u.worker.minesInRing) return { c: "garrison", unitId: u.id, buildingId: host.id };
+          if (host && !u.worker?.minesInRing) return { c: "order", unitId: u.id, order: { kind: "move", x: m.x, y: m.y }, queued };
           if (u.worker?.gold) return { c: "order", unitId: u.id, order: { kind: "harvest", res: "gold", nodeId: m.id }, queued };
           return { c: "order", unitId: u.id, order: { kind: "move", x: m.x, y: m.y }, queued };
         });

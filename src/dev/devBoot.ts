@@ -254,9 +254,17 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
   if (mpqEra) manifest.casc = null;
   const wanted: readonly string[] = MPQ_ERA_ORDER;
   const archives = mpqEra ? manifest.archives.filter((a) => wanted.includes(a.toLowerCase())) : [];
-  let mapPath = wantMap
-    ? manifest.maps.find((m) => m.toLowerCase().includes(wantMap.toLowerCase()))
-    : undefined;
+  // A replay's map may be in the install under another season's W3Champions stamp
+  // (w3g/dev.ts `sameMapOtherSeason`): the exact name first, that only when it is missing.
+  const findMap = (list: readonly string[]): string | undefined => {
+    if (!wantMap) return undefined;
+    const exact = list.find((m) => m.toLowerCase().includes(wantMap.toLowerCase()));
+    if (exact || !w3g) return exact;
+    const other = list.find((m) => w3g.sameMapOtherSeason(m, wantMap));
+    if (other) log(`w3g: ${wantMap} is not in the install; playing the same map from another season, ${other}`);
+    return other;
+  };
+  let mapPath = findMap(manifest.maps);
   // A 1.31 store keeps its maps INSIDE it (vfs/casc.ts `storeMaps`), so a folder that is only
   // the store has none on disk: those are looked for once it is mounted, below.
   if (wantMap && !mapPath && !manifest.casc) throw new Error(`no map matching "${wantMap}" in the install`);
@@ -356,9 +364,8 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
   const load = await loadProfile({ files, casc, customKeys, saveCustomKeys, saveMap }, DEFAULT_PROFILE, (msg) => log(msg));
   log(`mounted ${load.mounted.join(", ")} — ${load.fileCount.toLocaleString()} files`);
   if (wantMap && !mapPath) {
-    mapPath = [...load.maps.keys()]
-      .sort((a, b) => Number(b.includes("FrozenThrone")) - Number(a.includes("FrozenThrone")))
-      .find((m) => m.toLowerCase().includes(wantMap.toLowerCase()));
+    mapPath = findMap([...load.maps.keys()]
+      .sort((a, b) => Number(b.includes("FrozenThrone")) - Number(a.includes("FrozenThrone"))));
     if (!mapPath) throw new Error(`no map matching "${wantMap}" in the install`);
   }
   hooks.mountInstall(load);

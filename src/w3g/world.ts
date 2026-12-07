@@ -37,6 +37,13 @@ export interface WUnit {
   readonly isIllusion: boolean;
   /** Inside a cargo hold — a burrow, a transport, an Entangled Gold Mine's crew. */
   readonly inBurrow: boolean;
+  /** Inside a gold mine on its trip (SimUnit.inMine): off the field for about a second. */
+  readonly inMine: boolean;
+  /** The worker's harvest job as the sim keeps it (SimUnit): its order, and the node it last
+   *  worked — what a `resumeharvesting` sends it back to. */
+  readonly order: string;
+  readonly resKind: "gold" | "lumber" | null;
+  readonly resId: number;
 }
 
 export interface WMine {

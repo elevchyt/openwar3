@@ -154,3 +154,15 @@ export function attachW3g(m: W3gMatch, seats: Map<number, number>, attach: (make
   const end = lost ? { ms: lost.ms, loser: lost.player } : null;
   return attach((rts, leave) => new ReplayDriver(liveHost(rts, leave), m.timeline, seats, end));
 }
+
+/** W3Champions republishes its pool every season under a new stamp — `6_w3c_260615_2308_
+ *  TwistedMeadows_v1.9.w3x` and `6_w3c_260919_1153_TwistedMeadows_v1.9.w3x` are one map and
+ *  one version — so a replay from an earlier season names a file nobody has any more. The
+ *  stamp is `<pool id>_w3c_<yymmdd>_<hhmm>_`; with it taken off both sides the NAME and the
+ *  map's own version suffix must still agree exactly, or it is not the same map. */
+const W3C_STAMP = /^\d+_w3c_\d{6}_\d{4}_/i;
+export function sameMapOtherSeason(path: string, leaf: string): boolean {
+  if (!W3C_STAMP.test(leaf)) return false;
+  const file = path.split(/[\\/]/).pop() ?? "";
+  return W3C_STAMP.test(file) && file.replace(W3C_STAMP, "").toLowerCase() === leaf.replace(W3C_STAMP, "").toLowerCase();
+}

@@ -32,7 +32,7 @@ function unit(id, owner, typeId, x, y, extra = {}) {
   const u = {
     id, owner, team: owner, neutralPassive: false, neutralSlot: -1, typeId, x, y, hp: 100, maxHp: 100,
     worker: null, building: null, mechanical: false, uprooted: false, abilities: [], garrisonCap: 0,
-    garrison: [], depotGold: false, depotLumber: false, targetKey: "", isIllusion: false, inBurrow: false, ...extra,
+    garrison: [], depotGold: false, depotLumber: false, targetKey: "", isIllusion: false, inBurrow: false, inMine: false, order: "idle", resKind: null, resId: 0, ...extra,
   };
   units.set(id, u);
   return u;
@@ -62,7 +62,7 @@ const sim = {
   fallenHeroesOf: (seat) => [...units.values()].filter((u) => u.owner === seat && UNITS[u.typeId]?.isHero && u.hp <= 0),
   stashOf: () => ({ gold: 500, lumber: 150 }),
 };
-const UNITS = { halt: { isHero: false, isBuilding: true }, htow: { isHero: false, isBuilding: true }, hbar: { isHero: false, isBuilding: true }, hpea: { isHero: false, isBuilding: false }, Hpal: { isHero: true, isBuilding: false }, ogru: { isHero: false, isBuilding: false }, hfoo: { isHero: false, isBuilding: false }, ugol: { isHero: false, isBuilding: true }, uaco: { isHero: false, isBuilding: false } };
+const UNITS = { halt: { isHero: false, isBuilding: true }, htow: { isHero: false, isBuilding: true }, hbar: { isHero: false, isBuilding: true }, hpea: { isHero: false, isBuilding: false }, Hpal: { isHero: true, isBuilding: false }, ogru: { isHero: false, isBuilding: false }, hfoo: { isHero: false, isBuilding: false }, ugol: { isHero: false, isBuilding: true }, uaco: { isHero: false, isBuilding: false }, opeo: { isHero: false, isBuilding: false } };
 const tables = {
   unit: (c) => UNITS[c],
   isUpgrade: (c) => c === "Rhde",
@@ -328,8 +328,78 @@ check("stats add up: every intent issued", [driver.stats.intents, driver.stats.i
   ] } }), new Map([[1, 0]]), null);
   now = 1; d.tick(0);
   check("an Acolyte's right-click on its Haunted Gold Mine mines the mine under it", given.map((c) => [c.c, c.unitId, c.order?.kind, c.order?.res, c.order?.nodeId]), [["order", 71, "harvest", "gold", 501]]);
+  // …and the same right-click read as a click on the MINE (the file's target is the rock).
+  given.length = 0;
+  const d2 = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(A), sub("uaco", A), target(SMART, ring.x, ring.y, [777, 777])] },
+  ] } }), new Map([[1, 0]]), null);
+  const near = sim.nearestMine;
+  sim.nearestMine = (x, y, r) => ((ring.x - x) ** 2 + (ring.y - y) ** 2 <= r * r ? ring : near(x, y, r));
+  now = 1; d2.tick(0);
+  sim.nearestMine = near;
+  check("…the mine itself, too: mined, never garrisoned", given.map((c) => [c.c, c.unitId, c.order?.kind, c.order?.nodeId]), [["order", 71, "harvest", 501]]);
   sim.mines.delete(ring.id);
   units.delete(70); units.delete(71);
+}
+
+// `resumeharvesting` (852017) is an EMPTY worker's Return Resources: back to the node it last
+// worked. A loaded one returns its cargo; one still at work is left alone.
+{
+  given.length = 0;
+  unit(80, 0, "opeo", 0, 900, { worker: worker(), resKind: "gold", resId: mine.id, order: "idle" });
+  unit(81, 0, "opeo", 10, 900, { worker: { ...worker(), carryGold: 10 }, resKind: "gold", resId: mine.id, order: "return" });
+  unit(82, 0, "opeo", 20, 900, { worker: worker(), resKind: "lumber", resId: tree.id, order: "harvest" });
+  const R = [62, 62], S = [63, 63], T = [64, 64];
+  const d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(R), sub("opeo", R), { a: "order", shape: "none", flags: 0, item: 852017 }] },
+    { ms: 200, player: 1, actions: [desel(R), sel(S), sub("opeo", S), { a: "order", shape: "none", flags: 0, item: 852017 }] },
+    { ms: 300, player: 1, actions: [desel(S), sel(T), sub("opeo", T), { a: "order", shape: "none", flags: 0, item: 852017 }] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 1; d.tick(0);
+  check("resumeharvesting: the empty idle worker goes back to its mine, the loaded one returns, the busy one is left", given.map((c) => [c.unitId, c.order.kind, c.order.nodeId]), [[80, "harvest", 500], [81, "returnresources", undefined]]);
+  check("…all three taken, none refused", [d.stats.issued, d.stats.refused], [3, 0]);
+  units.delete(80); units.delete(81); units.delete(82);
+}
+
+// An order to a worker INSIDE a gold mine here (the authority refuses it) waits for it to come
+// out — the original's was out, its player clicked it — and lands then, counted late.
+{
+  given.length = 0;
+  const inMine = new Set([90]);
+  const exec = host.execute;
+  host.execute = (p, cmd) => (inMine.has(cmd.unitId) ? false : exec(p, cmd));
+  unit(90, 0, "ohun", 0, 1200, { worker: worker(), inMine: true });
+  const H = [65, 65];
+  UNITS.ohun = { isHero: false, isBuilding: false };
+  const d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(H), sub("ohun", H), target(SMART, 0, 1500, ground)] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 0.1; d.tick(0);
+  check("an order to a worker in the mine is neither given nor refused yet", [given.length, d.stats.refused, d.stats.issued], [0, 0, 0]);
+  inMine.delete(90); units.get(90).inMine = false;
+  now = 1; d.tick(0);
+  check("…and lands when it comes out, late", [given.map((c) => [c.unitId, c.order.kind]), d.stats.issued, d.stats.late, d.stats.refused], [[[90, "move"]], 1, 1, 0]);
+  host.execute = exec;
+  units.delete(90);
+}
+
+// A move to a point under the unit's feet: the sim only turns it and answers false, but the
+// order was taken (MOVE_PIVOT) — not a refusal.
+{
+  given.length = 0;
+  const exec = host.execute;
+  host.execute = (p, cmd) => (cmd.unitId === 91 && cmd.order?.kind === "move" ? false : exec(p, cmd));
+  UNITS.hkni = { isHero: false, isBuilding: false };
+  unit(91, 0, "hkni", 0, 1600);
+  const K = [66, 66];
+  const d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(K), sub("hkni", K), target(SMART, 20, 1610, ground)] },
+    { ms: 200, player: 1, actions: [target(SMART, 300, 1600, ground)] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 1; d.tick(0);
+  check("a move under the unit's feet is taken; one across the map that the sim refuses is refused", [d.stats.issued, d.stats.refused], [1, 1]);
+  host.execute = exec;
+  units.delete(91);
 }
 
 if (failed) {
