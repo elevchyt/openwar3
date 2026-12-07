@@ -1,0 +1,20 @@
+{
+  "//": "Throwaway config: compile the .w3g reader (src/w3g/, issue #459) to CommonJS so headless Node can run it (tools/w3g-coverage.cjs, tools/w3g-parse-test.cjs). Strict typechecking is done by the main `pnpm typecheck`. Same pattern as tools/tsconfig.casc.json.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "strict": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "types": [],
+    "lib": ["ES2022", "DOM"],
+    "rootDir": "..",
+    "outDir": "../.w3g-build",
+    "noEmit": false
+  },
+  "files": ["../src/w3g/index.ts", "../src/w3g/coverage.ts", "../src/w3g/timeline.ts", "../src/w3g/bind.ts", "../src/w3g/driver.ts"]
+}

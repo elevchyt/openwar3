@@ -25,6 +25,11 @@ Warcraft III/
 # CASC reader throwaway build (tools/tsconfig.casc.json → CJS for casc:test and data:extract)
 .casc-build/
 
+# .w3g reader throwaway build (tools/tsconfig.w3g.json → CJS for w3g:coverage and its test)
+.w3g-build/
+# Warcraft III replays the translation layer re-enacts (tools/vite-plugin-w3g.ts) — never committed
+.w3g/
+
 # Per-match performance logs (src/dev/perfLog.ts + tools/vite-plugin-perf-log.ts).
 # Local recordings of local play — machine-specific, regenerated every match, never shared.
 .logs/

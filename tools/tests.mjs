@@ -26,9 +26,11 @@
 export const SUITES = {
   // Simulation, AI, rendering helpers, data overlays, net, saves and replays.
   sim: {
-    build: ["tsc -p tools/tsconfig.casc.json", "tsc -p tools/tsconfig.sim.json"],
+    build: ["tsc -p tools/tsconfig.casc.json", "tsc -p tools/tsconfig.sim.json", "tsc -p tools/tsconfig.w3g.json"],
     tests: [
     "game-text-test.cjs",
+    "w3g-parse-test.cjs",
+    "w3g-driver-test.cjs",
     "tip-refs-test.cjs",
     "mpq-protection-test.cjs",
     { file: "map-preview-test.cjs", data: true },

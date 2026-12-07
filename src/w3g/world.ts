@@ -1,0 +1,100 @@
+// What the re-enactment needs to SEE of a running match (README.md "The seam").
+//
+// Everything here is a narrow, structural picture of the sim: the game's own `SimWorld` and
+// `SimUnit` satisfy it as they stand, so the live seam (live.ts) hands the real objects over
+// without copying, and a headless test can hand over a dozen plain objects instead. Nothing
+// in this file imports a value from the game — only the `Command` type, which is the one
+// thing the driver produces and the game's own wire vocabulary (src/game/commands.ts).
+import type { Command } from "../game/commands";
+
+export type { Command };
+
+/** A unit as the driver reads it — a subset of the sim's `SimUnit`. */
+export interface WUnit {
+  readonly id: number;
+  readonly owner: number;
+  /** What the sim's `hostile` judges by, beside the owner. */
+  readonly team: number;
+  readonly neutralPassive: boolean;
+  readonly neutralSlot: number;
+  readonly typeId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly worker: { readonly gold: boolean; readonly lumber: boolean; readonly carryGold: number; readonly carryLumber: number } | null;
+  readonly building: { readonly constructionLeft: number; readonly queue: readonly unknown[] } | null;
+  readonly mechanical: boolean;
+  readonly uprooted: boolean;
+  readonly abilities: ReadonlyArray<{ readonly id: string; readonly code: string; readonly level: number; readonly autocastOn: boolean }>;
+  readonly garrisonCap: number;
+  readonly garrison: readonly number[];
+  readonly depotGold: boolean;
+  readonly depotLumber: boolean;
+  /** Set on the stand-in unit of a DESTRUCTIBLE (a gate, a crate): a right-click attacks it. */
+  readonly targetKey: string;
+  readonly isIllusion: boolean;
+  /** Inside a cargo hold — a burrow, a transport, an Entangled Gold Mine's crew. */
+  readonly inBurrow: boolean;
+}
+
+export interface WMine {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly entangledBy: number;
+}
+
+export interface WTree {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface WItem {
+  readonly id: number;
+  readonly itemId: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The sim, as far as the driver asks it anything. */
+export interface WSim {
+  readonly units: ReadonlyMap<number, WUnit>;
+  readonly mines: ReadonlyMap<number, WMine>;
+  nearestTree(x: number, y: number, maxDist: number): WTree | null;
+  nearestMine(x: number, y: number, maxDist: number): WMine | null;
+  hostile(a: WUnit, b: WUnit): boolean;
+  acceptsRally(id: number): boolean;
+  isTransport(u: WUnit): boolean;
+  groundItems(): readonly WItem[];
+  /** A player's bank — read for the trail, never written. */
+  stashOf(player: number): { readonly gold: number; readonly lumber: number };
+  /** The seat's heroes that are dead and may be revived at an altar. */
+  fallenHeroesOf(player: number): ReadonlyArray<{ readonly id: number; readonly typeId: string }>;
+}
+
+/** The object tables, as far as telling one rawcode from another goes. */
+export interface WTables {
+  /** A unit or building type. */
+  unit(code: string): { readonly isHero: boolean; readonly isBuilding: boolean } | undefined;
+  isUpgrade(code: string): boolean;
+  isItem(code: string): boolean;
+  /** An ability row by its id (alias), with the order strings a .w3g names it by. */
+  ability(id: string): { readonly code: string; readonly order?: string; readonly orderOn?: string; readonly orderOff?: string; readonly unOrder?: string } | undefined;
+}
+
+/** Everything the driver is handed when it is attached to a match (live.ts). */
+export interface DriverHost {
+  readonly sim: WSim;
+  readonly tables: WTables;
+  /** The one recorded door — `RtsController.execute`. */
+  execute(player: number, cmd: Command): boolean;
+  /** Seconds of match played. */
+  seconds(): number;
+  /** A formation's ground slots for a group move (src/game/formations.ts `groupTargets`). */
+  groupTargets(ids: number[], x: number, y: number): Map<number, [number, number]>;
+  /** The seat LEAVES the game, as a player who quits does (`EVENT_PLAYER_LEAVE`). */
+  leave(seat: number): void;
+}

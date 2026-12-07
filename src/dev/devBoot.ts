@@ -185,7 +185,14 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
   if (wantPatch) setPatchLevel(wantPatch);
   log(`patch: ${patchLevel()}`);
 
-  const want = params.get("map") ?? params.get("dev");
+  // `?w3g=<name>` — RE-ENACT a Warcraft III replay (src/w3g/, issue #459): its map, its
+  // players' seats and races and its seed, with every order the file holds handed to the match
+  // as it falls due. The replay names the map, so it is read before anything is fetched.
+  const w3gName = params.get("w3g");
+  const w3g = w3gName ? await import("../w3g/dev") : null;
+  const w3gMatch = w3g && w3gName ? await w3g.fetchW3g(w3gName) : null;
+  if (w3gMatch) log(`w3g: ${w3gName} on ${w3gMatch.mapLeaf}, players ${w3gMatch.players.join(", ")}`);
+  const want = w3gMatch?.mapLeaf ?? params.get("map") ?? params.get("dev");
   const wantMap = want && want !== "" && want !== "1" ? want : null;
   const wantChapter = params.get("chapter");
   const player = Number(params.get("player") ?? 0);
@@ -417,6 +424,32 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
   if (lan === "host" || lan === "join") {
     if (params.get("direct") === "0") DirectLinks.enabled = false;
     await devLanBoot(hooks, lan, mapPath, info, file, seed, fog);
+    return;
+  }
+
+  if (w3g && w3gMatch) {
+    const { config, seats } = w3g.w3gConfig(w3gMatch, info);
+    config.mapFlags = mapFlagsOf({ randomHero: false }, config.fog);
+    log(`re-enacting ${w3gName}: seats ${[...seats].map(([p, s]) => `${p}→${s}`).join(", ")}, seed ${config.seed}`);
+    // Attached as soon as the match's controller stands — NOT after `startGame` resolves, which
+    // waits on the loading screen's key press. The driver gives nothing until the world steps.
+    type Scene = { devSeatDriver: Parameters<typeof w3g.attachW3g>[2] };
+    const started = hooks.startGame(file, info, config);
+    const attach = (): void => {
+      const scene = (window as unknown as { openwar3: { mapScene?: () => Scene | null } }).openwar3.mapScene?.();
+      try {
+        if (scene) {
+          api.w3gDriver = w3g.attachW3g(w3gMatch, seats, (make) => scene.devSeatDriver(make));
+          log("w3g: driver attached");
+          return;
+        }
+      } catch {
+        // "no match to drive" — the scene is up, its controller not yet.
+      }
+      setTimeout(attach, 100);
+    };
+    attach();
+    await started;
     return;
   }
 

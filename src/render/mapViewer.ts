@@ -14049,6 +14049,19 @@ export class MapViewerScene {
     this.seatLeft(seat);
   }
 
+  /**
+   * DEV: drive seats of this match from outside (src/w3g, issue #459 — a Warcraft III replay
+   * re-enacted). `make` is handed the controller and a way for a seat to LEAVE the game as a
+   * LAN player does (`seatLeft`, which the recorder keeps), and returns the driver the
+   * controller ticks beside its computers (`RtsController.seatDriver`).
+   */
+  devSeatDriver<D extends { tick(dt: number): void }>(make: (rts: RtsController, leave: (seat: number) => void) => D): D {
+    if (!this.rts) throw new Error("no match to drive");
+    const driver = make(this.rts, (seat) => this.seatLeft(seat));
+    this.rts.seatDriver = driver;
+    return driver;
+  }
+
   /** `peerLeft`'s body, by SEAT — also where a dropped player whose countdown ran out goes. */
   private seatLeft(seat: number): void {
     this.announceGone(seat);

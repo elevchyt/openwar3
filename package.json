@@ -31,6 +31,7 @@
     "campaign:test": "tsc -p tools/tsconfig.casc.json && tsc -p tools/tsconfig.campaign.json && node --max-old-space-size=8192 tools/campaign-index-test.cjs",
     "jass:coverage": "tsc -p tools/tsconfig.jass.json && node tools/native-coverage.mjs",
     "jass:test": "node tools/run-tests.mjs jass",
+    "w3g:coverage": "tsc -p tools/tsconfig.w3g.json && node tools/w3g-coverage.cjs",
     "sim:test": "node tools/run-tests.mjs sim",
     "data:audit": "node tools/audit-abilities.mjs",
     "perf:report": "node tools/perf-report.mjs",

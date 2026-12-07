@@ -10,6 +10,7 @@ import { perfLog, perfLogDefines } from "./tools/vite-plugin-perf-log";
 import { relay } from "./tools/vite-plugin-relay";
 import { replays } from "./tools/vite-plugin-replays";
 import { saves } from "./tools/vite-plugin-saves";
+import { w3gReplays } from "./tools/vite-plugin-w3g";
 import { mapData } from "./tools/vite-plugin-mapdata";
 import { simFingerprint } from "./tools/sim-fingerprint.mjs";
 
@@ -59,7 +60,7 @@ const commit = (() => {
 const fingerprint = simFingerprint(root);
 
 export default defineConfig({
-  plugins: [sameOriginWrites(), devInstall(), mapSiteProxy(), perfLog(), matchLog(), replays(), saves(), mapData(), relay()],
+  plugins: [sameOriginWrites(), devInstall(), mapSiteProxy(), perfLog(), matchLog(), replays(), saves(), w3gReplays(), mapData(), relay()],
   define: {
     ...perfLogDefines(),
     __OW3_VERSION__: JSON.stringify(version),

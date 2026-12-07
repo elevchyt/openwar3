@@ -1700,6 +1700,19 @@ export class RtsController {
   inScriptAi = false;
 
   /**
+   * A DEV tool's hand on seats — src/w3g's re-enactment of a Warcraft III replay (issue #459).
+   * Ticked in the AI block, beside the computers, so what it gives through `execute` is
+   * recorded exactly as a computer's decisions are and the .o3r plays back without it. Set only
+   * by a dev boot (`MapViewerScene.devSeatDriver`); nothing in the game reads it otherwise.
+   */
+  seatDriver: { tick(dt: number): void } | null = null;
+
+  /** What a seat driver is handed: the sim and the object tables it translates against. */
+  seatDriverParts(): { sim: SimWorld; registry: UnitRegistry; abilities: AbilityRegistry; items: ItemRegistry; upgrades: UpgradeRegistry } {
+    return { sim: this.sim, registry: this.registry, abilities: this.abilities, items: this.items, upgrades: this.upgrades };
+  }
+
+  /**
    * Has this seat been REMOVED from the match — `RemovePlayer`, defeated or left? Answered by
    * the presentation side, which is where the script's `playerGameOver` hook lands. A leaver
    * in a team game keeps its units on the field (`ShareEverythingWithTeam`), so nothing in the
@@ -5804,6 +5817,7 @@ export class RtsController {
         if (this.warChasers?.active && this.seeded) this.warChasers.tick(dt);
         if (this.grandPrix?.active && this.seeded) this.grandPrix.tick(dt);
         if (this.balance?.active && this.seeded) this.balance.tick(dt);
+        if (this.seatDriver && this.seeded) this.seatDriver.tick(dt);
       }
       // A map's OWN AI script (a campaign's `o03_blue.ai`, Monolith's creep players) is part of
       // the MAP, like its triggers: it orders through the same engine hooks they do rather than
