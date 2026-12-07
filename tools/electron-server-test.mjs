@@ -8,7 +8,7 @@
 import { startServer } from "../electron/server.mjs";
 import { describeRefusal, looksLikeInstall, serveInstall, installVersion, REQUIRED_VERSION, NORMALIZED_STORES } from "../electron/install.mjs";
 import { detectInstall } from "../electron/locate.mjs";
-import { mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { PROTOCOL_VERSION } from "../server/rooms.mjs";
 import { WebSocket } from "ws";
 import { existsSync } from "node:fs";
@@ -146,7 +146,28 @@ try {
       ok("…an unpackaged one does not look", (await detectInstall({ packaged: false, execPath: exe, ...linux })) === null);
       ok("…and an AppImage is placed by its FILE, not its mount",
          (await detectInstall({ packaged: true, execPath: "/tmp/.mount_x/openwar3", platform: "linux", env: { APPIMAGE: join(tmp, "OpenWar3.AppImage") } })) === tmp);
+
+      // A folder Windows will not let us into (0.4.29, Windows 10): one unreadable subfolder of
+      // Maps\ threw out of the whole manifest, the install never mounted, and the load gate sat
+      // on a greyed-out button. A folder the game only LISTS is skipped; one it is MADE of is a
+      // failure the page is TOLD about, as text, rather than a bare "Failed to fetch".
+      build("1.30.4.11274");
+      mkdirSync(join(tmp, "Maps", "Locked"), { recursive: true });
+      writeFileSync(join(tmp, "Maps", "Mine.w3x"), "");
+      chmodSync(join(tmp, "Maps", "Locked"), 0);
+      if ((() => { try { readdirSync(join(tmp, "Maps", "Locked")); return true; } catch { return false; } })()) {
+        console.log("  skip  this user can read a mode-000 folder (root?), so nothing is locked");
+      } else {
+        const listed = await serveInstall(tmp, new Request("ow3-install://local/manifest.json"));
+        const man = listed.ok ? await listed.json() : null;
+        ok("an unreadable Maps subfolder is skipped, not fatal", !!man && man.maps.includes("Maps\\Mine.w3x"), `status ${listed.status}`);
+        chmodSync(join(tmp, "Data"), 0);
+        const broken = await serveInstall(tmp, new Request("ow3-install://local/manifest.json"));
+        ok("…and an unreadable content store answers 500 WITH the reason",
+           broken.status === 500 && /EACCES|EPERM/.test(await broken.text()), `status ${broken.status}`);
+      }
     } finally {
+      for (const dir of [join(tmp, "Maps", "Locked"), join(tmp, "Data")]) try { chmodSync(dir, 0o755); } catch { /* not there */ }
       rmSync(tmp, { recursive: true, force: true });
     }
     // And the developer's own install, which is the one everything else here is measured against.

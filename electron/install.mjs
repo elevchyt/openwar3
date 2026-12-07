@@ -55,8 +55,24 @@ export function safeJoin(root, rel) {
   return full === root || full.startsWith(root + sep) ? full : null;
 }
 
+/**
+ * A folder's entries, or none if it cannot be read. For the folders the game merely LISTS — the
+ * maps and the custom campaigns — never for what it is made of: one subfolder Windows will not
+ * let us into (an access-denied `Maps\Download\…`, a folder another account made) threw out of
+ * the whole manifest, so the install never mounted and the load gate sat on a greyed-out button
+ * with no way to choose another folder. A map we cannot read is a map missing from the list.
+ */
+async function readdirOrNone(dir) {
+  try {
+    return await readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    console.warn(`[install] skipped ${dir}: ${err.code ?? err.message}`);
+    return [];
+  }
+}
+
 async function collectMaps(dir, prefix, into) {
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
+  for (const entry of await readdirOrNone(dir)) {
     const rel = `${prefix}\\${entry.name}`;
     if (entry.isDirectory()) await collectMaps(join(dir, entry.name), rel, into);
     else if (MAP.test(entry.name)) into.push(rel);
@@ -95,7 +111,7 @@ export async function enumerateInstall(root) {
   // under their own prefix — the page splits them off (src/main.ts `mountInstall`).
   const campaignsDir = entries.find((e) => e.isDirectory() && e.name.toLowerCase() === "campaigns");
   if (campaignsDir) {
-    for (const e of await readdir(join(root, campaignsDir.name), { withFileTypes: true })) {
+    for (const e of await readdirOrNone(join(root, campaignsDir.name))) {
       if (e.isFile() && /\.w3n$/i.test(e.name)) maps.push(`Campaigns\\${e.name}`);
     }
   }
@@ -255,8 +271,14 @@ export async function serveInstall(root, request) {
 
   if (url.pathname === "/manifest.json") {
     if (!root) return notFound();
-    const manifest = await enumerateInstall(root);
-    return Response.json(manifest, { headers: CORS });
+    // A throw out of a protocol handler reaches the page as a bare "Failed to fetch" and the
+    // reason only in the shell's stderr, so the reason is SENT: the load gate prints it.
+    try {
+      return Response.json(await enumerateInstall(root), { headers: CORS });
+    } catch (err) {
+      console.warn(`[install] could not list ${root}:`, err);
+      return new Response(err?.message ?? String(err), { status: 500, headers: CORS });
+    }
   }
 
   if (url.pathname === "/file") {

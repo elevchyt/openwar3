@@ -211,7 +211,8 @@ const fileUrl: FileUrl = (path) => `ow3-install://local/file?path=${encodeURICom
  */
 export async function loadNativeInstall(): Promise<PickedInstall> {
   const res = await fetch("ow3-install://local/manifest.json");
-  if (!res.ok) throw new Error(`The install could not be read (${res.status}).`);
+  // The shell sends its reason as the body (electron/install.mjs `serveInstall`).
+  if (!res.ok) throw new Error((await res.text().catch(() => "")) || `The install could not be read (${res.status}).`);
   const manifest = (await res.json()) as InstallManifest;
 
   const files: InstallFiles = new Map();

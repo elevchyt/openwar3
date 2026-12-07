@@ -117,8 +117,11 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   };
 
   /** Mount whatever was picked and hand it on. Shared by both doors, because past the picking
-   *  there is no difference between them: a `PickedInstall` is a `PickedInstall`. */
-  const mount = async (install: PickedInstall): Promise<void> => {
+   *  there is no difference between them: a `PickedInstall` is a `PickedInstall`. It is handed a
+   *  LOADER rather than the install so that reading the folder fails INSIDE the try below: read
+   *  first, a folder the shell could not list (an access-denied subfolder on Windows) threw past
+   *  every handler and left the button greyed out for good — no message, no way to pick another. */
+  const mount = async (read: () => Promise<PickedInstall>): Promise<void> => {
     // A mount cannot be stopped part-way (the CASC index is read in one go, vfs/casc.ts), so
     // Cancel ABANDONS it instead: every await below asks whether it is still the current one,
     // and one that is not hands nothing on — what it read is dropped with it.
@@ -138,6 +141,8 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
       // Browser only: the desktop app reads the folder off disk and has no quota to be evicted
       // from, which is the other half of why the export is native.
       if (!native) await requestPersistence();
+      if (stale()) return;
+      const install = await read();
       if (stale()) return;
       // ONE bar for the whole load, and it only ever moves forward. The mount is stages (vfs/casc.ts:
       // the content index, then the ~291 MB preload, then "Preparing icons…"), and only the
@@ -185,10 +190,10 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
       if (stale()) return;
       mounting = false;
       // An unsupported build is not a failure to read the folder, and its message already says
-      // what to do instead. On the desktop the button then CHOOSES a folder, as it does for a
-      // remembered one that cannot be used: the app would otherwise offer to load this one again.
+      // what to do instead. On the desktop the button then CHOOSES a folder, after either kind of
+      // failure, as it does for a remembered one that cannot be used (it always opens the picker).
       const unsupported = err instanceof UnsupportedBuildError;
-      if (unsupported && native) idleLabel = "Choose Warcraft III Folder";
+      if (native) idleLabel = "Choose Warcraft III Folder";
       fail(unsupported ? err.message : `Couldn't load that folder: ${(err as Error).message}`);
     }
   };
@@ -223,11 +228,11 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
       const picked = await pickNativeInstall();
       if (picked?.refused) return fail(refusedFolderMessage(picked.refused));
       if (!picked?.path) { status.textContent = "No Warcraft III folder selected."; return; }
-      return mount(await loadNativeInstall());
+      return mount(loadNativeInstall);
     }
     const install = await pickInstall();
     if (!install) { status.textContent = "No folder selected."; return; }
-    return mount(install);
+    return mount(async () => install);
   };
 
   panel.append(title, sub, action, cancelLink, status);
@@ -239,8 +244,8 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   // ever seen — this screen exists for the first run and for the day the folder moves.
   if (native) {
     btn.setDisabled(true);
-    void rememberedInstall().then(async ({ path, valid, present, version }) => {
-      if (valid) return mount(await loadNativeInstall());
+    void rememberedInstall().catch(() => ({ path: null, valid: false, present: false, version: null })).then(({ path, valid, present, version }) => {
+      if (valid) return mount(loadNativeInstall);
       // A remembered folder that cannot be used is NAMED, and named for the right reason:
       // "pick your folder again" with no explanation is the same screen as a first run, and a
       // folder that is still exactly where it was but has been PATCHED is not a folder that
@@ -258,8 +263,8 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   // origin's storage is this browser's install, so it is mounted without asking (src/assets/opfs.ts).
   if (!native) {
     btn.setDisabled(true);
-    void storedInstall().then((install) => {
-      if (install) return mount(install);
+    void storedInstall().catch(() => null).then((install) => {
+      if (install) return mount(async () => install);
       btn.setDisabled(false);
     });
   }
