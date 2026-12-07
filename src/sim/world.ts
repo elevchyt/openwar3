@@ -6253,6 +6253,13 @@ export class SimWorld {
     return true;
   }
 
+  /** What a shop charges for `itemId` (`purchaseItem` takes exactly this), or null for an
+   *  item the tables do not know. */
+  itemPrice(itemId: string): { gold: number; lumber: number } | null {
+    const def = this.itemReg?.get(itemId);
+    return def ? { gold: def.gold, lumber: def.lumber } : null;
+  }
+
   /** Buy an item from a shop and hand it straight to `buyerId` (WC3 puts it in the patron's
    *  inventory, it does not drop it on the floor). Returns why it failed, so the HUD can
    *  print the game's own message. */

@@ -32,7 +32,7 @@ function unit(id, owner, typeId, x, y, extra = {}) {
   const u = {
     id, owner, team: owner, neutralPassive: false, neutralSlot: -1, typeId, x, y, hp: 100, maxHp: 100,
     worker: null, building: null, mechanical: false, uprooted: false, abilities: [], garrisonCap: 0,
-    garrison: [], depotGold: false, depotLumber: false, targetKey: "", isIllusion: false, inBurrow: false, inMine: false, order: "idle", resKind: null, resId: 0, ...extra,
+    garrison: [], depotGold: false, depotLumber: false, targetKey: "", isIllusion: false, inBurrow: false, inMine: false, order: "idle", resKind: null, resId: 0, buildPending: null, race: "human", ...extra,
   };
   units.set(id, u);
   return u;
@@ -47,6 +47,10 @@ unit(12, 0, "hpea", 120, 0, { worker: worker() });
 unit(14, 0, "Hpal", 200, 0, { abilities: [{ id: "AHhb", code: "AHhb", level: 1, autocastOn: false }] });
 unit(15, 0, "hbar", 400, 0, { building: { constructionLeft: 30, queue: [] } });
 unit(20, 1, "ogru", 900, 900);
+// Each seat's bank, which a grant (host.grant) adds to.
+const banks = new Map();
+const bank = (seat) => (banks.has(seat) ? banks.get(seat) : (banks.set(seat, { gold: 500, lumber: 150 }), banks.get(seat)));
+const PRICES = { hpea: [75, 0], hfoo: [135, 0], hbar: [160, 60], halt: [180, 50] };
 const mine = { id: 500, x: 300, y: 300, radius: 100, entangledBy: 0 };
 const tree = { id: 600, x: -300, y: 0 };
 
@@ -60,7 +64,7 @@ const sim = {
   isTransport: () => false,
   groundItems: () => [],
   fallenHeroesOf: (seat) => [...units.values()].filter((u) => u.owner === seat && UNITS[u.typeId]?.isHero && u.hp <= 0),
-  stashOf: () => ({ gold: 500, lumber: 150 }),
+  stashOf: (seat) => bank(seat),
 };
 const UNITS = { halt: { isHero: false, isBuilding: true }, htow: { isHero: false, isBuilding: true }, hbar: { isHero: false, isBuilding: true }, hpea: { isHero: false, isBuilding: false }, Hpal: { isHero: true, isBuilding: false }, ogru: { isHero: false, isBuilding: false }, hfoo: { isHero: false, isBuilding: false }, ugol: { isHero: false, isBuilding: true }, uaco: { isHero: false, isBuilding: false }, opeo: { isHero: false, isBuilding: false } };
 const tables = {
@@ -86,6 +90,15 @@ const host = {
     return true;
   },
   seconds: () => now,
+  priceOf: (seat, cmd) => {
+    const p = PRICES[cmd.c === "train" ? cmd.unitId : cmd.c === "build" ? cmd.defId : ""];
+    return p ? { gold: p[0], lumber: p[1] } : null;
+  },
+  grant: (seat, gold, lumber, why) => {
+    bank(seat).gold += gold;
+    bank(seat).lumber += lumber;
+    granted.push([seat, gold, lumber, why]);
+  },
   groupTargets: (ids, x, y) => new Map(ids.map((id, i) => [id, [x + i, y]])),
   leave: (seat) => left.push(seat),
   // The correction's door (driver.ts forceDeath): what the live host sends through the
@@ -99,6 +112,7 @@ const host = {
   },
 };
 const killed = [];
+const granted = [];
 
 // --- the replay: player 1 is the human (seat 0), player 2 the orc (seat 1) -----------------
 const P1 = [1, 1], P2 = [2, 2], P3 = [3, 3], HALL = [9, 9], PAL = [7, 7], GRUNT = [50, 50], BARR = [8, 8];
@@ -400,6 +414,75 @@ check("stats add up: every intent issued", [driver.stats.intents, driver.stats.i
   check("a move under the unit's feet is taken; one across the map that the sim refuses is refused", [d.stats.issued, d.stats.refused], [1, 1]);
   host.execute = exec;
   units.delete(91);
+}
+
+// A purchase the original took and our bank cannot cover: the SHORTFALL is granted as a
+// recorded correction ("w3g-grant") and the purchase lands at once; food or a busy building
+// are not money and are left alone.
+{
+  given.length = 0;
+  granted.length = 0;
+  units.get(15).building.constructionLeft = 0;
+  bank(0).gold = 100;
+  bank(0).lumber = 0;
+  const exec = host.execute;
+  host.execute = (p, cmd) => {
+    const price = cmd.c === "train" ? host.priceOf(p, cmd) : null;
+    if (price && (bank(p).gold < price.gold || bank(p).lumber < price.lumber)) return false;
+    if (price) bank(p).gold -= price.gold;
+    return exec(p, cmd);
+  };
+  const d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(BARR), sub("hbar", BARR), { a: "order", shape: "none", flags: 0, item: code("hfoo") }] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 1; d.tick(0);
+  check("a Footman the bank is 35 gold short of is granted exactly that, and trained", [granted, given.map((c) => [c.c, c.unitId])], [[[0, 35, 0, "w3g-grant"]], [["train", "hfoo"]]]);
+  check("…counted taken, and the grant reported", [d.stats.issued, d.stats.refused, d.stats.grants, d.stats.grantedGold], [1, 0, 1, 35]);
+  check("…in the quality log and its report", [d.quality().grants, d.qualityReport().granted], [[[100, 1, 35, 0]], { gold: 35, lumber: 0, count: 1 }]);
+  host.execute = exec;
+  bank(0).gold = 500;
+  bank(0).lumber = 150;
+}
+
+// The Repair ORDER aimed at our own building still going up is powerbuilding it — the game's
+// own Repair button turns it into a build-resume (rts.ts repairAt) — and at a finished one it
+// is the repair job.
+{
+  given.length = 0;
+  const REPAIR = 852024;
+  UNITS.hpe2 = { isHero: false, isBuilding: false };
+  unit(92, 0, "hpe2", 2100, 0, { worker: worker() });
+  unit(93, 0, "halt", 2000, 0, { building: { constructionLeft: 20, queue: [] } });
+  unit(94, 0, "hbar", 2000, 600, { building: built(), hp: 50 });
+  const W = [68, 68];
+  const d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(W), sub("hpe2", W), target(REPAIR, 2000, 0, [69, 69])] },
+    { ms: 200, player: 1, actions: [target(REPAIR, 2000, 600, [70, 70])] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 1; d.tick(0);
+  check("Repair on our own scaffold joins its construction; on a finished building it repairs", given.map((c) => [c.c, c.unitId, c.order?.kind ?? "", c.order?.buildingId ?? c.buildingId]), [["order", 92, "buildresume", 93], ["repair", 92, "", 94]]);
+  units.delete(92); units.delete(93); units.delete(94);
+}
+
+// A worker still WALKING to a site the file gave it: the clicks that follow go in BEHIND the
+// build (the original's was inside its scaffold already), while a Stop still stops.
+{
+  given.length = 0;
+  UNITS.ope2 = { isHero: false, isBuilding: false };
+  unit(95, 0, "ope2", 0, 2000, { worker: worker(), buildPending: { defId: "otrb" }, race: "orc" });
+  UNITS.hpe3 = { isHero: false, isBuilding: false };
+  unit(96, 0, "hpe3", 0, 2400, { worker: worker(), buildPending: { defId: "hhou" } });
+  const P = [72, 72];
+  const O = [71, 71];
+  const d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(O), sub("ope2", O), target(SMART, tree.x, tree.y, [888, 888])] },
+    { ms: 200, player: 1, actions: [{ a: "order", shape: "none", flags: 0, item: 851972 }] },
+    { ms: 300, player: 1, actions: [desel(O), sel(P), sub("hpe3", P), target(SMART, tree.x, tree.y, [888, 888])] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 1; d.tick(0);
+  check("an orc walking to its build has the next order queued behind it; a Stop is not; a Peasant is not", given.map((c) => [c.unitId, c.order.kind, c.queued]), [[95, "harvest", true], [95, "stop", false], [96, "harvest", false]]);
+  check("…and counted", d.stats.behindBuild, 1);
+  units.delete(95); units.delete(96);
 }
 
 if (failed) {

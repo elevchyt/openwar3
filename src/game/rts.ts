@@ -1684,6 +1684,8 @@ export class RtsController {
    *  CORRECTION the .w3g driver imposed (src/w3g/driver.ts, "w3g-revive"), so a reader of the
    *  replay can tell an imposed death from a fought one. */
   onCheatSelected: ((kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[], fix?: string) => void) | null = null;
+  /** A resource grant the .w3g driver imposed (`grantResources`), for the replay recorder. */
+  onGrant: ((player: number, gold: number, lumber: number, fix: string) => void) | null = null;
 
   /**
    * Inside the AI block of a step (`tick`) — what a replay stamps an input's PHASE with, since a
@@ -11224,6 +11226,26 @@ export class RtsController {
       else stash.lumber += 5000;
     }
     return false;
+  }
+
+  /** @see Authority.priceOf */
+  priceOf(player: number, cmd: Command): { gold: number; lumber: number } | null {
+    return this.authority.priceOf(player, cmd);
+  }
+
+  /**
+   * Put gold and lumber into `player`'s bank as a CORRECTION — not a cheat anybody typed, and
+   * not a gift from an ally: the .w3g driver's answer to a purchase the original game took and
+   * ours cannot pay for (src/w3g/README.md "Grants"). Recorded like the kill correction
+   * (`cheatSelected`'s `fix`), so playback lays it down at the same step, ahead of the purchase.
+   * SINGLE PLAYER ONLY, as every cheat is.
+   */
+  grantResources(player: number, gold: number, lumber: number, fix: string): void {
+    if (this.networked || (gold <= 0 && lumber <= 0)) return;
+    this.onGrant?.(player, gold, lumber, fix);
+    const stash = this.sim.stashOf(player);
+    stash.gold += Math.max(0, gold);
+    stash.lumber += Math.max(0, lumber);
   }
 
   /** Debug cheats acting on the current selection: refill HP or MP to full, clear every

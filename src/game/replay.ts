@@ -160,6 +160,10 @@ export type ReplayEvent =
    *  a hero the original file revives, killed because our fight left it standing (src/w3g/README.md).
    *  Playback applies it like any other; it is there for a reader that trains on the match. */
   | { k: "cheatsel"; t: number; ph: Phase; kind: string; ids: number[]; fix?: string }
+  /** Gold and lumber the .w3g driver GRANTED — a purchase the original file made and our bank
+   *  could not cover (RtsController.grantResources, src/w3g/README.md "Grants"). `fix` names the
+   *  correction ("w3g-grant"); like `cheatsel`'s, it is for a reader that trains on the match. */
+  | { k: "grant"; t: number; ph: Phase; p: number; gold: number; lumber: number; fix: string }
   /** A summon's SPAWN LOCK, which the sim reads off its model when the body arrives — a fact
    *  from outside the sim, so an input (MapViewerScene.summonBirth). */
   | { k: "lock"; t: number; ph: Phase; unit: number; secs: number }

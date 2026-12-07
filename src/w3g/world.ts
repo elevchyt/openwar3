@@ -1,4 +1,4 @@
-// What the re-enactment needs to SEE of a running match (README.md "The seam").
+// What the re-enactment needs to SEE of a running match (README.md "The contract").
 //
 // Everything here is a narrow, structural picture of the sim: the game's own `SimWorld` and
 // `SimUnit` satisfy it as they stand, so the live seam (live.ts) hands the real objects over
@@ -44,6 +44,11 @@ export interface WUnit {
   readonly order: string;
   readonly resKind: "gold" | "lumber" | null;
   readonly resId: number;
+  /** Walking to raise a building it was told to (SimUnit.buildPending), the foundation not
+   *  down yet. */
+  readonly buildPending: object | null;
+  /** The unit's race (SimUnit.race): a human builder works from OUTSIDE its building. */
+  readonly race: string;
 }
 
 export interface WMine {
@@ -110,4 +115,10 @@ export interface DriverHost {
    *  (`RtsController.cheatSelected` "kill" with a `fix`), never a command around the recorded
    *  door. True if the unit died. */
   kill(unitId: number, why: string): boolean;
+  /** What the purchase `cmd` costs `seat` right now (`Authority.priceOf`), or null for a command
+   *  with no price. */
+  priceOf(seat: number, cmd: Command): { gold: number; lumber: number } | null;
+  /** GRANT gold and lumber as a CORRECTION (driver.ts `grant`): `RtsController.grantResources`,
+   *  recorded in the .o3r as a `grant` input ahead of the purchase it pays for. */
+  grant(seat: number, gold: number, lumber: number, why: string): void;
 }

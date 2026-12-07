@@ -54,11 +54,18 @@ export interface DriverStats {
   targetLost: number;
   /** Units let out of a hold to take an order the original's took outside it (`letOut`). */
   letOut: number;
+  /** Orders queued behind a build the worker was still walking to (`behindBuild`). */
+  behindBuild: number;
   /** Object orders that were refused at their time and landed on a later try (`retry`). */
   late: number;
   /** Heroes KILLED here because the file revived them (`deathWindows`): ours outlived a fight
    *  the original's lost. */
   forcedDeaths: number;
+  /** GRANTS made (`payFor`) and what they came to. A grant whose purchase is still refused for
+   *  something other than money is counted too — the money stays in the bank for it. */
+  grants: number;
+  grantedGold: number;
+  grantedLumber: number;
 }
 
 /**
@@ -100,6 +107,10 @@ const MINE_WAIT = 2;
  *  answers false — but the order was TAKEN, as WC3 takes a click under a unit's feet. A player
  *  nudging a Peasant onto its spot is exactly that click when ours is already standing there. */
 const MOVE_PIVOT = 40;
+/** The purchases a GRANT may pay for (`payFor`): everything `Authority.priceOf` prices. */
+const GRANTED = new Set<Command["c"]>(["train", "build", "research", "upgradebuilding", "buyitem", "revive"]);
+/** The `fix` a grant is recorded under in the .o3r (replay.ts `grant`). */
+const GRANT_FIX = "w3g-grant";
 
 /**
  * A REVIVE is not a rawcode in a .w3g — a hero rawcode at an altar is always its TRAINING. It is
@@ -122,14 +133,16 @@ export class ReplayDriver {
   private ended = false;
   readonly stats: DriverStats = {
     intents: 0, issued: 0, refused: 0, noUnits: 0, skipped: 0, skippedBy: {}, refusedBy: {},
-    binding: { bound: 0, rebound: 0, missing: 0 }, targetByPlace: 0, targetLost: 0, letOut: 0, late: 0,
+    binding: { bound: 0, rebound: 0, missing: 0 }, targetByPlace: 0, targetLost: 0, letOut: 0, behindBuild: 0, late: 0,
     forcedDeaths: 0,
+    grants: 0, grantedGold: 0, grantedLumber: 0,
   };
   /** Revive orders that are DEATH signals, by the index of the intent they come in on. */
   private readonly deaths: Map<number, DeathWindow>;
   /** The outcome of every intent, for `quality` (quality.ts). */
   private readonly outcomes: QualityLog["events"] = [];
   private readonly forced: QualityLog["forced"] = [];
+  private readonly grants: NonNullable<QualityLog["grants"]> = [];
 
   /**
    * `seats` maps a .w3g player id to the seat that re-enacts it; players with no seat (the
@@ -257,7 +270,7 @@ export class ReplayDriver {
   /** Everything `qualityReport` reads: the outcome of every intent, and the forced deaths. */
   quality(): QualityLog {
     const list = this.timeline.intents;
-    return { endMs: this.end?.ms ?? list[list.length - 1]?.ms ?? 0, events: this.outcomes.map((e) => [...e]), forced: this.forced.map((f) => ({ ...f })) };
+    return { endMs: this.end?.ms ?? list[list.length - 1]?.ms ?? 0, events: this.outcomes.map((e) => [...e]), forced: this.forced.map((f) => ({ ...f })), grants: this.grants.map((g) => [...g]) };
   }
 
   /** Where this re-enactment stops being trusted (quality.ts). */
@@ -307,6 +320,7 @@ export class ReplayDriver {
     if (!cmds.length) return this.noUnits();
     let any = false;
     const waiting: Command[] = [];
+    cmds = cmds.map((c) => this.behindBuild(c));
     for (const c of cmds) {
       if (this.host.execute(seat, c) || this.letOut(seat, c) || this.pivoted(c)) any = true;
       else if (this.inMine(c)) waiting.push(c);
@@ -320,6 +334,10 @@ export class ReplayDriver {
       return this.mark(Outcome.Ok);
     }
     if (waiting.length) return;
+    if (cmds.length === 1 && this.payFor(seat, cmds[0])) {
+      this.stats.issued++;
+      return this.mark(Outcome.Ok);
+    }
     if (cmds.length === 1 && RETRIED.has(cmds[0].c)) {
       this.held.push({ seat, cmd: cmds[0], what, until: this.host.seconds() + RETRY_SECONDS, intent: this.current! });
       return;
@@ -344,6 +362,63 @@ export class ReplayDriver {
 
   /** Orders the original game took and ours refused, held for another try. */
   private held: Array<{ seat: number; cmd: Command; what: string; until: number; intent: Intent; quiet?: boolean }> = [];
+
+  /**
+   * GRANT what a refused purchase lacks, and try it again (README.md "Grants"). The original
+   * game TOOK this purchase at this moment, so its player could pay for it; ours cannot because
+   * our economy has fallen behind theirs — a mine trip a second slower, a worker a few seconds
+   * late — and left alone that gap only widens: the unit is never made, every later order to it
+   * finds nothing, and within two minutes most of the file is orders to an army we do not have.
+   * The shortfall goes into the bank through `RtsController.grantResources`, a recorded input
+   * marked `w3g-grant`, so playback is the same match and a reader can see what was given.
+   *
+   * Only the SHORTFALL, and only for gold and lumber: food, requirements, a busy queue or a
+   * blocked site are not money, and the purchase is refused or held for them exactly as before
+   * (what was granted stays in the bank for when it lands). True if the purchase was taken.
+   */
+  private payFor(seat: number, cmd: Command): boolean {
+    if (!GRANTED.has(cmd.c)) return false;
+    const price = this.host.priceOf(seat, cmd);
+    if (!price) return false;
+    const bank = this.host.sim.stashOf(seat);
+    // Rounded UP to whole coins: the bank carries fractions (a harvest trip is paid out pro rata
+    // under upkeep), and a grant of 581.07 reads like a bug in the report and in the replay file.
+    const gold = Math.max(0, Math.ceil(price.gold - bank.gold));
+    const lumber = Math.max(0, Math.ceil(price.lumber - bank.lumber));
+    if (gold <= 0 && lumber <= 0) return false;
+    this.host.grant(seat, gold, lumber, GRANT_FIX);
+    this.stats.grants++;
+    this.stats.grantedGold += gold;
+    this.stats.grantedLumber += lumber;
+    const i = this.current;
+    if (i) this.grants.push([i.ms, i.player, gold, lumber]);
+    return this.host.execute(seat, cmd);
+  }
+
+  /**
+   * An order to a worker still WALKING to a site the file told it to build on goes in BEHIND
+   * that build rather than over it. The original's worker was usually standing on the site
+   * already — players send it there first — so its build began at once, and an orc or a
+   * night elf builder is INSIDE its scaffold, where the clicks that follow (a player spamming
+   * the next order at the selection) reach nothing. Ours is often a second or two behind (a
+   * walk held while it was in the mine), and the same click replaced its build: the orc's
+   * first Burrow was never raised, every unit it trained next was refused for food, and the
+   * file was gone by a minute and a half. A Stop still stops.
+   *
+   * Not a HUMAN builder (sim `buildsFromInside` / `speedBuilds`): a Peasant works from
+   * outside, and the original's LEFT its half-built Farm for the order that came next — the
+   * Altar a player places two seconds after the Farm goes up first, and the Farm is finished
+   * later. Queued, our Altar waited out the whole Farm and came up 33 s late. The undead
+   * Acolyte is queued like the orc: it summons on arrival and is free the moment after.
+   */
+  private behindBuild(c: Command): Command {
+    if (!("queued" in c) || c.queued || !("unitId" in c) || typeof c.unitId !== "number") return c;
+    if (c.c === "order" && c.order.kind === "stop") return c;
+    const u = this.host.sim.units.get(c.unitId);
+    if (!u?.buildPending || u.race === "human") return c;
+    this.stats.behindBuild++;
+    return { ...c, queued: true };
+  }
 
   /** A move the sim answered with a turn on the spot (`MOVE_PIVOT`). */
   private pivoted(c: Command): boolean {
@@ -374,7 +449,7 @@ export class ReplayDriver {
     const keep: typeof this.held = [];
     for (const h of this.held) {
       this.current = h.intent;
-      if (this.host.execute(h.seat, h.cmd)) {
+      if (this.host.execute(h.seat, h.cmd) || this.payFor(h.seat, h.cmd)) {
         if (h.quiet) continue;
         this.stats.issued++;
         this.stats.late++;
@@ -516,6 +591,21 @@ export class ReplayDriver {
       case "harvest": {
         const t = this.target(o);
         return this.give(seat, this.smart(units.filter((u) => u.worker), t, queued), "harvest");
+      }
+      case "repair": {
+        // Repair aimed at our own building still going up is POWERBUILDING it — how a Human
+        // player sends more Peasants onto an Altar — exactly as the game's own Repair button
+        // turns it (rts.ts `repairAt` → `resumeBuildAt`); anything else is the repair job.
+        // As a cast it reached nobody: the authority's repair takes only a FINISHED building.
+        const t = this.target(o);
+        if (t.k !== "unit") return this.skip("repair on nothing");
+        const tu = t.u;
+        const scaffold = !!tu.building && tu.building.constructionLeft > 0;
+        const cmds: Command[] = units.filter((u) => u.worker && u !== tu).map((u) =>
+          scaffold && tu.owner === u.owner
+            ? { c: "order", unitId: u.id, order: { kind: "buildresume", buildingId: tu.id }, queued }
+            : { c: "repair", unitId: u.id, buildingId: tu.id, queued });
+        return cmds.length ? this.give(seat, cmds, s) : this.noUnits();
       }
       case "":
         return this.skip(`order id ${o.item}`);

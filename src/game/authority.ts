@@ -937,6 +937,59 @@ export class Authority {
   }
 
   /**
+   * What `execute` would CHARGE for `cmd` from `player`'s bank at this moment — gold and lumber,
+   * by the same derivations it makes (a free first hero costs nothing, a revive is priced by the
+   * altar's or the Tavern's ladder at the hero's level, research by the NEXT level, a tier
+   * upgrade by the difference) — or null for a command that costs nothing or names nothing that
+   * has a price. Read-only: whether the command would otherwise be taken is not asked.
+   *
+   * The .w3g driver's question (src/w3g/README.md "Grants"): the original game took this
+   * purchase, so it could pay for it, and what ours lacks is granted as a recorded correction.
+   */
+  priceOf(player: number, cmd: Command): { gold: number; lumber: number } | null {
+    switch (cmd.c) {
+      case "build": {
+        const def = this.registry.get(cmd.defId);
+        return def ? { gold: def.goldCost, lumber: def.lumberCost } : null;
+      }
+      case "train": {
+        const b = this.sim.units.get(cmd.buildingId);
+        const def = this.registry.get(cmd.unitId);
+        if (!b || !def) return null;
+        const payer = this.manages(player, cmd.buildingId) ? b.owner : player;
+        return def.isHero && this.hasFreeHero(payer) ? { gold: 0, lumber: 0 } : { gold: def.goldCost, lumber: def.lumberCost };
+      }
+      case "revive": {
+        const f = this.sim.fallen.get(cmd.heroId);
+        const def = f ? this.registry.get(f.typeId) : undefined;
+        if (!f || !def) return null;
+        const mode: ReviveMode = this.sim.isShopUnit(cmd.buildingId) ? "tavern" : "altar";
+        const cost = heroReviveCost(mode, def.goldCost, def.lumberCost, def.buildTime || 1, f.level);
+        return { gold: cost.gold, lumber: cost.lumber };
+      }
+      case "research": {
+        const b = this.sim.units.get(cmd.buildingId);
+        const d = this.upgrades.get(cmd.upgradeId);
+        if (!b || !d || !this.sim.tech) return null;
+        const next = this.sim.tech.researchLevel(b.owner, cmd.upgradeId) + 1;
+        if (next > d.maxLevel) return null;
+        const cost = this.upgrades.cost(cmd.upgradeId, next);
+        return { gold: cost.gold, lumber: cost.lumber };
+      }
+      case "upgradebuilding": {
+        const b = this.sim.units.get(cmd.buildingId);
+        const to = this.registry.get(cmd.toTypeId);
+        if (!b || !to) return null;
+        return upgradeCost(this.registry.get(b.typeId), to);
+      }
+      case "buyitem":
+        return this.sim.itemPrice(cmd.itemId);
+      default:
+        return null;
+    }
+  }
+
+  /**
    * Apply a player command. THE choke point (docs/multiplayer.md Phase C).
    *
    * Every player action arrives here, ownership is judged here, and only then does the sim

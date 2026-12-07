@@ -39,6 +39,10 @@ export interface QualityLog {
   /** Heroes killed because the file revived them (driver.ts `forceDeath`): the window the
    *  original's died in. */
   forced: Array<{ player: number; type: string; aliveMs: number; reviveMs: number }>;
+  /** `[ms, .w3g player id, gold, lumber]` per GRANT (driver.ts `payFor`): a purchase the file
+   *  made that our bank could not cover, paid for as a correction. Absent in a log written
+   *  before grants existed. */
+  grants?: Array<[number, number, number, number]>;
 }
 
 export interface QualityOptions {
@@ -71,6 +75,10 @@ export interface QualityReport {
   keptFraction: number;
   keptErrorRate: number;
   forcedDeaths: number;
+  /** Gold and lumber granted over the whole match, and before the cut: how far OUR economy
+   *  fell behind the original's while it was still trusted. */
+  granted: { gold: number; lumber: number; count: number };
+  grantedKept: { gold: number; lumber: number; count: number };
   options: QualityOptions;
 }
 
@@ -120,6 +128,18 @@ export function qualityReport(log: QualityLog, opts: Partial<QualityOptions> = {
     keptFraction: log.endMs > 0 ? Math.min(1, keptMs / log.endMs) : 0,
     keptErrorRate: kept.length ? keptErrors / kept.length : 0,
     forcedDeaths: log.forced.length,
+    granted: sumGrants(log.grants ?? []),
+    grantedKept: sumGrants((log.grants ?? []).filter((g) => cutMs === null || g[0] < cutMs)),
     options: o,
   };
+}
+
+function sumGrants(gs: ReadonlyArray<readonly [number, number, number, number]>): { gold: number; lumber: number; count: number } {
+  let gold = 0;
+  let lumber = 0;
+  for (const g of gs) {
+    gold += g[2];
+    lumber += g[3];
+  }
+  return { gold, lumber, count: gs.length };
 }

@@ -1,4 +1,4 @@
-// The LIVE seam: a running match, seen as the driver sees it (README.md "The seam").
+// The LIVE seam: a running match, seen as the driver sees it (README.md "The contract").
 //
 // The controller hands over its sim and its object tables (`RtsController.seatDriverParts`);
 // the sim already IS a `WSim` structurally, so only the tables are wrapped. `execute` is the
@@ -24,6 +24,8 @@ export function liveHost(rts: RtsController, leave: (seat: number) => void): Dri
     },
     execute: (player, cmd) => rts.execute(player, cmd),
     // The selection cheat's own door, so the death is a recorded INPUT marked as a correction.
+    priceOf: (seat, cmd) => rts.priceOf(seat, cmd),
+    grant: (seat, gold, lumber, why) => rts.grantResources(seat, gold, lumber, why),
     kill: (id, why) => {
       const u = sim.units.get(id);
       if (!u || u.hp <= 0) return false;

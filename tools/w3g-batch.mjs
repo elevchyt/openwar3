@@ -55,11 +55,14 @@ const bool = (name) => {
   return true;
 };
 
-/** The built quality module (tools/tsconfig.w3g.json), built first if it is missing. */
+/** The quality module (tools/tsconfig.w3g.json), built fresh every time: a build left over from an
+ *  older quality.ts would grade the logs by the old rules without a word. The build is CommonJS
+ *  under a package that says "module", so it gets a package.json of its own, as .sim-build does. */
 function qualityModule() {
-  const path = join(REPO, ".w3g-build", "src", "w3g", "quality.js");
-  if (!existsSync(path)) execFileSync(process.execPath, [join(REPO, "node_modules", "typescript", "bin", "tsc"), "-p", join(REPO, "tools", "tsconfig.w3g.json")], { stdio: "inherit" });
-  return createRequire(import.meta.url)(path);
+  const out = join(REPO, ".w3g-build");
+  execFileSync(process.execPath, [join(REPO, "node_modules", "typescript", "bin", "tsc"), "-p", join(REPO, "tools", "tsconfig.w3g.json")], { stdio: "inherit" });
+  writeFileSync(join(out, "package.json"), '{"type":"commonjs"}');
+  return createRequire(import.meta.url)(join(out, "src", "w3g", "quality.js"));
 }
 
 const walk = (dir, suffix) => (existsSync(dir) ? readdirSync(dir).flatMap((n) => {
@@ -68,6 +71,12 @@ const walk = (dir, suffix) => (existsSync(dir) ? readdirSync(dir).flatMap((n) =>
 }) : []);
 
 // --- the report: recompute every cut from the stored logs ------------------------------------
+
+/** "<n>× <gold>g/<lumber>l" granted before the cut (README "Grants"). */
+function grantCell(r) {
+  const k = r.grantedKept;
+  return k.count ? `${k.count}× ${Math.round(k.gold)}g/${Math.round(k.lumber)}l` : "0";
+}
 
 if (bool("report")) {
   const out = resolve(args[0] ?? "");
@@ -88,14 +97,16 @@ if (bool("report")) {
   }
   const mm = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
   const pct = (x) => `${(100 * x).toFixed(1)}%`;
-  console.log(["replay", "length", "orders", "errors", "cut", "by", "kept", "kept errors", "forced", "check"].join("\t"));
+  console.log(["replay", "length", "orders", "errors", "cut", "by", "kept", "kept errors", "forced", "granted (kept)", "check"].join("\t"));
   for (const { name, r, endMs, check } of rows) {
-    console.log([name, mm(endMs), r.orders, pct(r.errorRate), r.cutMs === null ? "—" : mm(r.cutMs), r.cutBy ?? "", pct(r.keptFraction), pct(r.keptErrorRate), r.forcedDeaths, check === undefined ? "" : check ? "pass" : "FAIL"].join("\t"));
+    console.log([name, mm(endMs), r.orders, pct(r.errorRate), r.cutMs === null ? "—" : mm(r.cutMs), r.cutBy ?? "", pct(r.keptFraction), pct(r.keptErrorRate), r.forcedDeaths, grantCell(r), check === undefined ? "" : check ? "pass" : "FAIL"].join("\t"));
   }
+  const g = rows.reduce((a, { r }) => ({ gold: a.gold + r.grantedKept.gold, lumber: a.lumber + r.grantedKept.lumber, count: a.count + r.grantedKept.count }), { gold: 0, lumber: 0, count: 0 });
   const total = rows.reduce((n, { endMs }) => n + endMs, 0);
   const kept = rows.reduce((n, { r }) => n + r.keptMs, 0);
   const whole = rows.filter(({ r }) => r.cutMs === null).length;
   console.log(`\n${rows.length} replays, ${mm(total)} of play; kept ${mm(kept)} (${pct(total ? kept / total : 0)}); ${whole} kept whole, ${rows.length - whole} cut`);
+  console.log(`granted before the cuts: ${g.count} purchases, ${Math.round(g.gold)} gold, ${Math.round(g.lumber)} lumber`);
   console.log(`thresholds: ${JSON.stringify(rows[0]?.r.options ?? opts)}`);
   process.exit(0);
 }
@@ -340,7 +351,7 @@ async function one(name) {
     writeFileSync(sidecar, JSON.stringify({ replay: name, ...result }, null, 1));
     const r = result.report;
     const cut = r.cutMs === null ? "kept whole" : `cut at ${(r.cutMs / 1000).toFixed(0)} s by ${r.cutBy} (${(100 * r.keptFraction).toFixed(0)}% kept)`;
-    console.log(`[${at}/${list.length}] ${name}: ${result.played.gameSeconds.toFixed(0)} s in ${result.played.wallSeconds.toFixed(0)} s wall; errors ${(100 * r.errorRate).toFixed(1)}%; ${cut}; forced ${r.forcedDeaths}${result.check ? `; check ${result.check.passed ? "passed" : "FAILED"}` : ""}`);
+    console.log(`[${at}/${list.length}] ${name}: ${result.played.gameSeconds.toFixed(0)} s in ${result.played.wallSeconds.toFixed(0)} s wall; errors ${(100 * r.errorRate).toFixed(1)}%; ${cut}; forced ${r.forcedDeaths}; granted ${grantCell(r)}${result.check ? `; check ${result.check.passed ? "passed" : "FAILED"}` : ""}`);
   } catch (e) {
     writeFileSync(sidecar, JSON.stringify({ replay: name, error: String(e.message ?? e) }, null, 1));
     console.log(`[${at}/${list.length}] ${name}: FAILED — ${String(e.message ?? e).slice(0, 200)}`);

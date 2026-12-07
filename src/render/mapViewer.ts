@@ -3606,6 +3606,7 @@ export class MapViewerScene {
     });
     rts.onCheat = (player, kind) => this.replayRecorder?.push({ k: "cheat", p: player, kind });
     rts.onCheatSelected = (kind, ids, fix) => this.replayRecorder?.push({ k: "cheatsel", kind, ids: [...ids], ...(fix ? { fix } : {}) });
+    rts.onGrant = (p, gold, lumber, fix) => this.replayRecorder?.push({ k: "grant", p, gold, lumber, fix });
     rts.onInputs = (player, scheme, samples, id) => this.takeInputs(player, scheme, samples, id);
     // The recorder's own input track starts in `attachMatchLink`, if this is a multiplayer match.
     this.replayNetworked = false;
@@ -3841,6 +3842,9 @@ export class MapViewerScene {
         return;
       case "cheatsel":
         rts.cheatSelected(e.kind as "hp" | "mp" | "cooldown" | "kill", e.ids);
+        return;
+      case "grant":
+        rts.grantResources(e.p, e.gold, e.lumber, e.fix);
         return;
       case "lock": {
         const u = rts.simWorld.units.get(e.unit);

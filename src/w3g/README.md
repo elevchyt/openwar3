@@ -178,6 +178,19 @@ Two rules close most of the gap between "the original took this order" and "ours
   held and given again every 0.5 game s for 30 s. The original game TOOK it, so a refusal
   means our match is slightly behind (a slower first trip to the mine); it lands late, counted
   `late`, rather than never.
+- **Behind the build.** An order to a worker still walking to a site the file told it to build
+  on is QUEUED behind that build (`behindBuild`, counted). The original's worker usually stood
+  on the site already, and an orc or night elf builder is inside its scaffold, where the clicks
+  a player spams next reach nothing; ours, a second behind, had its build replaced — on one
+  pro game the orc's first Burrow was never raised, every unit after it was refused for food,
+  and the file was cut at 1:06. A Stop still stops. Not a HUMAN builder: a Peasant works from
+  outside and the original's walked off its half-built Farm for the order that came next (the
+  Altar placed two seconds later went up first); queued, our Altar came up 33 s late.
+
+The explicit **Repair** order on our own building still going up is POWERBUILDING it, as the
+game's own Repair button makes it (`rts.ts` `repairAt` → `resumeBuildAt`): a human player's
+Peasants piling onto an Altar. Sent as a cast it reached nobody, and the human's Altar and
+Barracks came up 20–50 s late.
 
 ### Drift
 
@@ -214,9 +227,10 @@ it), and an untyped id bound to the seat's oldest non-building (an Archer's id t
 
 What is NOT matched: fights. The two engines differ, every difference compounds, and once a
 unit dies here that lived there its orders have no body. Nothing tries to steer the match
-back — with ONE exception.
+back — with TWO exceptions: a death the file proves (below), and money the file proves
+("Grants").
 
-### The one correction: a hero the file revives died
+### Forced deaths: a hero the file revives died
 
 A .w3g records inputs, never deaths. But a REVIVE is a death the file does carry: the revive
 order names the hero by its id, and that hero was dead then. The last order the file gave the
@@ -264,6 +278,39 @@ parts from its own recording within the first second.
 One W3Champions map's script throws on this game (`war3map.lua:12058 attempt to index a nil
 value (local 'killingUnit')`) — a map-compatibility issue, not the driver's.
 
+### Grants: a purchase the original paid for
+
+A purchase the original game TOOK — a unit, a building, a research, a hall upgrade, an item, a
+revive — is proof its player could pay for it at that moment. Ours often cannot: our economy
+runs a mine trip a second slower, a worker a few seconds late, and the gap only widens. Left
+alone, the unit is never made, every later order to it finds nothing, and the whole file drifts
+on money rather than on a fight. Over the corpus before this, purchases refused for gold were
+most of what cut a recording at two minutes.
+
+So when one of those purchases is refused, the driver asks the authority what it would have
+charged (`Authority.priceOf`, the same prices `execute` takes: a free hero is free, a revive is
+`heroReviveCost`, a research is its next level's), GRANTS the SHORTFALL and nothing more, and
+gives the order again (`ReplayDriver.payFor`). Only gold and lumber: food, requirements, a busy
+queue and a blocked site are not money, and those are refused or held exactly as before (what
+was granted stays in the bank for when the purchase lands).
+
+The grant is an INPUT like the revive's kill: `RtsController.grantResources(player, gold,
+lumber, "w3g-grant")`, written to the .o3r as `{ k: "grant", p, gold, lumber, fix }` and replayed
+by the same call — so the recording plays back without the driver, and a reader can tell given
+money from mined money. Refused on a networked game. The driver counts them
+(`stats.grants`/`grantedGold`/`grantedLumber`) and logs each in the `QualityLog`, and
+`qualityReport` sums them over the match and before the cut (`granted`, `grantedKept`); the
+batch prints them per replay. A grant is NOT a cut: it is the sign that the economy, not the
+army, drifted.
+
+Measured on the corpus (53 ladder and pro 1v1s, 854 minutes of play), together with the two
+translation fixes in "Translation" (Repair on a scaffold, an order behind a build): the 30
+replays run both ways kept **66 minutes before and 98 after**, and the pro games that had been
+cut near the one-minute mark — every one of them by refused purchases — now run to two to four
+(LawLiet's 6b154df0 from 1:34 to 8:27). Before their cuts the 53 were granted 450 purchases,
+33 524 gold and 5 665 lumber: about 8 purchases a game, each short by 75 gold and 13 lumber on average.
+A grant is rounded UP to whole coins, since the bank carries the fractions upkeep leaves.
+
 ## Quality: where a recording stops being trusted
 
 A re-enacted .o3r is meant to teach an AI what a strong player does in a situation, and that
@@ -297,8 +344,16 @@ log and recomputes the cut under the thresholds given (`--threshold`, `--window`
 people's matches and belongs outside the repository.
 
 On the short game above, under the defaults: cut at 3:37 by errors, 78 % of the match kept,
-with 2.0 % of its intents failing against 8.8 % over the whole; the recording passes its replay
+with 1.7 % of its intents failing against 8.4 % over the whole; the recording passes its replay
 check.
+
+Over the corpus (53 1v1s, 854 minutes, every recording passing its replay check) the defaults
+keep 157 minutes, 18 %, with 2.7 % of the kept intents failing. The cut sits at a KNEE, which is
+why the defaults stand: loosening the threshold to 25 % keeps only 191 minutes and lets 4.0 % of
+the kept intents fail, and 30 % keeps 205. A 30 s window keeps less than 60 s at every
+threshold tried (10–30 %), and a 120 s one less up to 20 % and within two minutes of it above.
+Nothing is kept whole, and the median cut is at 2:30: past that the fights decide it, and a lost
+fight is drift no grant can mend.
 
 **Speed.** Sim Speed alone stalls near 3× on one core: a boosted frame never steps for more
 than `BOOST_FRAME_MS` (100 ms of game), so headless SwiftShader DRAWING the world becomes most of

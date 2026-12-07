@@ -1,5 +1,5 @@
 // The DEV entry: `?dev&w3g=<name>` — a Warcraft III replay re-enacted as an OpenWar3 match
-// (README.md "Running one"). Loaded by src/dev/devBoot.ts with a dynamic import, so nothing of
+// (README.md "Re-enactment"). Loaded by src/dev/devBoot.ts with a dynamic import, so nothing of
 // this directory is in a build that does not ask for it.
 //
 // It does three things devBoot cannot know how to: names the MAP the replay was played on,
