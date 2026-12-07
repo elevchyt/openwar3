@@ -161,7 +161,11 @@ own: a building sets its rally; an enemy is attacked, a destructible attacked by
 own building takes the resources back, resumes the build, is repaired or garrisoned, else
 followed; a transport is boarded; a mine is mined (or entangled, or entered); a tree is
 harvested; the ground is a formation move. A rawcode order is a build at a point, else by what
-the rawcode IS: learn a skill, revive a dead hero, upgrade a building, train, research, buy.
+the rawcode IS: learn a skill, upgrade a building, train, research, buy. A REVIVE is not a
+rawcode (a hero rawcode at an altar is always its training): it is a TARGET order aimed at the
+dead hero's own id, numbered by the hero's slot on the card — 852027/852028 at an altar,
+852462–852464 at a Tavern (`isReviveOrder`; 98 of them over 51 ladder replays, every one aimed
+at a hero). These were skipped as unknown order ids before the correction below.
 
 Two rules close most of the gap between "the original took this order" and "ours refused it":
 
@@ -186,9 +190,10 @@ re-enacted at Sim Speed 2000 %:
 |---|---|
 | intents | 469 |
 | issued | 425 (8 of them late, 7 let out of a hold first) |
-| refused | 7 |
+| refused | 8 — the last is the Blademaster's revive (below), our orc short of gold |
 | no units | 33 — nearly all orders to the Demon Hunter after OUR fight killed him at 3:57; the original's lived to level 3 |
-| skipped | 4 |
+| skipped | 3 |
+| forced deaths | 1 |
 
 The economy is checked against W3Champions' own score sheet for the match
 (`website-backend.w3champions.com/api/matches/<id>` → `playerScores[].resourceScore`), which
@@ -207,7 +212,52 @@ it), and an untyped id bound to the seat's oldest non-building (an Archer's id t
 
 What is NOT matched: fights. The two engines differ, every difference compounds, and once a
 unit dies here that lived there its orders have no body. Nothing tries to steer the match
-back; the counts say how far it went.
+back — with ONE exception.
+
+### The one correction: a hero the file revives died
+
+A .w3g records inputs, never deaths. But a REVIVE is a death the file does carry: the revive
+order names the hero by its id, and that hero was dead then. The last order the file gave the
+hero's id before the revive bounds the death from below, so the original's hero died somewhere
+in `(last order, revive)`.
+
+At the END of that window — just before the revive is handed out, so our own fight has had
+every chance to kill the hero first — if our hero is still standing, it is killed
+(`ReplayDriver.forceDeath`). If ours is already dead nothing is done and the ordinary revive
+takes over. Presses of the revive button with no order to the hero between them are one death.
+Only heroes, and only on a revive: an id going silent is never read as a death.
+
+The kill is an INPUT, through the cheats' own recorded path: `RtsController.cheatSelected("kill",
+ids, "w3g-revive")`, written to the .o3r as a `cheatsel` with `fix: "w3g-revive"` — so playback
+without the driver reproduces it, and a training pipeline can tell an imposed death from a
+fought one by the `fix`. It is counted in `stats.forcedDeaths`, with a trail entry per kill
+(the hero, our unit, the window, how long ours lived past its start).
+
+Over the 51 W3Champions replays the file proves 83 such deaths; the window is 22.9 s wide at
+the median and 184 s at the most. On the game above it is ONE: the orc's Blademaster, dead in
+the original between 3:56.6 (his last order) and 4:19.6 (the revive). Ours had lived through
+that fight, and was killed at 4:19.6, 22.9 s past the window's start. Before and after:
+
+| | before (the revive skipped as an unknown order id) | after |
+|---|---|---|
+| issued | 425 | 425 |
+| refused | 7 | 8 — the revive itself: our orc had 74 gold at 4:19.6 where the original had enough, and the next order in the file (Spiked Barricades) took the gold when it came |
+| no units | 33 | 33 |
+| skipped | 4 | 3 |
+| forced deaths | 0 | 1 |
+| orc gold mined / lumber at the end | 2710 / 520 | 2710 / 520 |
+| night elf gold mined / lumber at the end | 2250 / 945 | 2250 / 945 |
+
+Nothing else moves, and should not: the kill lands 48 s before the end, the original's hero had
+no orders between the death and the revive (it was dead), and the drift that matters here is
+still the Demon Hunter OUR fight killed at 3:57, whose death the file cannot prove — it never
+revived him. A held order still waiting when the file ends is counted refused.
+
+The recording passes the replay check: `?dev&replaycheck=10` on both runs, 2 052 checks over
+5:42, every one equal, through the forced kill. One trap for a harness driving this: lift the
+loading screen with a KEY or a click (`loading.waitForKey`), never `holdAtStart(false)`. Called
+while the map is still being laid out, it lets the world step through setup, and the match
+parts from its own recording within the first second.
 
 One W3Champions map's script throws on this game (`war3map.lua:12058 attempt to index a nil
 value (local 'killingUnit')`) — a map-compatibility issue, not the driver's.

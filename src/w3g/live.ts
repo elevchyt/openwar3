@@ -23,6 +23,13 @@ export function liveHost(rts: RtsController, leave: (seat: number) => void): Dri
       },
     },
     execute: (player, cmd) => rts.execute(player, cmd),
+    // The selection cheat's own door, so the death is a recorded INPUT marked as a correction.
+    kill: (id, why) => {
+      const u = sim.units.get(id);
+      if (!u || u.hp <= 0) return false;
+      rts.cheatSelected("kill", [id], why);
+      return !((sim.units.get(id)?.hp ?? 0) > 0);
+    },
     seconds: () => rts.matchSeconds(),
     groupTargets: (ids, x, y) => groupTargets(sim, ids, x, y),
     leave,

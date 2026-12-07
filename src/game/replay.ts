@@ -156,7 +156,10 @@ export type ReplayEvent =
   /** The mouse on a script's TRACKABLE: a click (`hit`) or a hover (Interpreter.fireTrackable). */
   | { k: "trk"; t: number; ph: Phase; p: number; h: number; hit: boolean }
   | { k: "cheat"; t: number; ph: Phase; p: number; kind: string }
-  | { k: "cheatsel"; t: number; ph: Phase; kind: string; ids: number[] }
+  /** `fix`: not a cheat anybody typed but a CORRECTION the .w3g driver imposed — "w3g-revive",
+   *  a hero the original file revives, killed because our fight left it standing (src/w3g/README.md).
+   *  Playback applies it like any other; it is there for a reader that trains on the match. */
+  | { k: "cheatsel"; t: number; ph: Phase; kind: string; ids: number[]; fix?: string }
   /** A summon's SPAWN LOCK, which the sim reads off its model when the body arrives — a fact
    *  from outside the sim, so an input (MapViewerScene.summonBirth). */
   | { k: "lock"; t: number; ph: Phase; unit: number; secs: number }

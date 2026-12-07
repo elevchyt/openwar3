@@ -11,7 +11,7 @@
 const { join } = require("node:path");
 const BUILD = join(__dirname, "..", ".w3g-build");
 require("node:fs").writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
-const { ReplayDriver } = require(join(BUILD, "src", "w3g", "driver.js"));
+const { ReplayDriver, isReviveOrder } = require(join(BUILD, "src", "w3g", "driver.js"));
 const { buildTimeline } = require(join(BUILD, "src", "w3g", "timeline.js"));
 
 let failed = 0;
@@ -59,10 +59,10 @@ const sim = {
   acceptsRally: (id) => ["htow", "hbar"].includes(units.get(id)?.typeId) && units.get(id).building.constructionLeft <= 0,
   isTransport: () => false,
   groundItems: () => [],
-  fallenHeroesOf: () => [],
+  fallenHeroesOf: (seat) => [...units.values()].filter((u) => u.owner === seat && UNITS[u.typeId]?.isHero && u.hp <= 0),
   stashOf: () => ({ gold: 500, lumber: 150 }),
 };
-const UNITS = { htow: { isHero: false, isBuilding: true }, hbar: { isHero: false, isBuilding: true }, hpea: { isHero: false, isBuilding: false }, Hpal: { isHero: true, isBuilding: false }, ogru: { isHero: false, isBuilding: false }, hfoo: { isHero: false, isBuilding: false } };
+const UNITS = { halt: { isHero: false, isBuilding: true }, htow: { isHero: false, isBuilding: true }, hbar: { isHero: false, isBuilding: true }, hpea: { isHero: false, isBuilding: false }, Hpal: { isHero: true, isBuilding: false }, ogru: { isHero: false, isBuilding: false }, hfoo: { isHero: false, isBuilding: false } };
 const tables = {
   unit: (c) => UNITS[c],
   isUpgrade: (c) => c === "Rhde",
@@ -88,7 +88,17 @@ const host = {
   seconds: () => now,
   groupTargets: (ids, x, y) => new Map(ids.map((id, i) => [id, [x + i, y]])),
   leave: (seat) => left.push(seat),
+  // The correction's door (driver.ts forceDeath): what the live host sends through the
+  // recorded kill cheat. Here it only writes the death down.
+  kill: (id, why) => {
+    const u = units.get(id);
+    if (!u || u.hp <= 0) return false;
+    u.hp = 0;
+    killed.push([id, why]);
+    return true;
+  },
 };
+const killed = [];
 
 // --- the replay: player 1 is the human (seat 0), player 2 the orc (seat 1) -----------------
 const P1 = [1, 1], P2 = [2, 2], P3 = [3, 3], HALL = [9, 9], PAL = [7, 7], GRUNT = [50, 50], BARR = [8, 8];
@@ -198,6 +208,13 @@ check("…and the driver is done", driver.done, true);
   now = 40;
   d2.tick(0);
   check("…but is counted refused once its window has passed", [d2.stats.refused, d2.stats.issued], [1, 0]);
+  // …and an order still held when the FILE ends was never taken either: refused, not lost.
+  const d3 = new ReplayDriver(host, tl, new Map([[1, 0]]), { ms: 5000, loser: 2 });
+  now = 0.1;
+  d3.tick(0);
+  now = 5;
+  d3.tick(0);
+  check("…and counted refused when the file ends first", [d3.stats.refused, d3.stats.issued, d3.done], [1, 0, true]);
   units.get(15).building.constructionLeft = 30;
 }
 
@@ -224,6 +241,48 @@ check("…and the driver is done", driver.done, true);
   b.pin("5:5", units.get(20)); // the Paladin's id, pinned by place to the Grunt standing there
   check("a binding to another seat's unit is no answer for the seat's own order", b.own("5:5", 0)?.id, 14);
   check("an untyped id binds to the type its selection holds", b.own("6:6", 0, "hpea")?.typeId, "hpea");
+}
+
+// A hero the file REVIVES died in the original, whatever our fight did. The Paladin is ordered
+// at 0.1 s (alive then) and revived at the Altar at 2 s: the death lies in (0.1 s, 2 s), and is
+// imposed at the window's END, just before the revive — only if ours is still standing.
+{
+  unit(17, 0, "halt", 600, 0, { building: built() });
+  const ALT = [6, 6];
+  const reviveTl = () => buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(PAL), sub("Hpal", PAL), target(SMART, 0, 500, ground)] },
+    // The real encoding: the Altar's first hero slot (852027), aimed at the dead hero's own id.
+    { ms: 2000, player: 1, actions: [desel(PAL), sel(ALT), sub("halt", ALT), target(852027, 0, 500, PAL)] },
+  ] } });
+  // (a) ours outlived the fight: killed once, at the revive, then the revive is handed out.
+  given.length = 0; killed.length = 0;
+  let d = new ReplayDriver(host, reviveTl(), new Map([[1, 0]]), null);
+  now = 1.9;
+  d.tick(0);
+  check("(a) nothing is imposed inside the window — our own fight gets every chance first", killed.length, 0);
+  now = 2;
+  d.tick(0);
+  check("(a) our living Paladin is killed at the window's end, as a correction", killed, [[14, "w3g-revive"]]);
+  check("…counted, with a trail entry naming the hero and its window", [d.stats.forcedDeaths, d.trail.filter((t) => t.what === "forcedDeath").map((t) => t.detail.slice(0, 12))], [1, ["Hpal unit 14"]]);
+  check("…and the revive order the file gave next brings it back", given.filter((c) => c.c === "revive").map((c) => [c.buildingId, c.heroId]), [[17, 14]]);
+  // (b) our fight already killed it: nothing imposed, the ordinary revive.
+  units.get(14).hp = 0;
+  given.length = 0; killed.length = 0;
+  d = new ReplayDriver(host, reviveTl(), new Map([[1, 0]]), null);
+  now = 0.1; d.tick(0); units.get(14).hp = 0; now = 2; d.tick(0);
+  check("(b) a hero our fight already killed is left to the ordinary revive", [killed.length, d.stats.forcedDeaths, given.filter((c) => c.c === "revive").length], [0, 0, 1]);
+  units.get(14).hp = 100;
+  // (c) no revive in the file — the Altar TRAINS the Paladin, whose id only appears after: no death.
+  given.length = 0; killed.length = 0;
+  d = new ReplayDriver(host, buildTimeline({ stream: { commands: [
+    { ms: 100, player: 1, actions: [sel(ALT), sub("halt", ALT), { a: "order", shape: "none", flags: 0, item: code("Hpal") }] },
+    { ms: 500, player: 1, actions: [desel(ALT), sel(PAL), sub("Hpal", PAL), target(SMART, 0, 500, ground)] },
+    { ms: 900, player: 1, actions: [target(SMART, 0, 600, ground)] },
+  ] } }), new Map([[1, 0]]), null);
+  now = 5; d.tick(0);
+  check("(c) with no revive in the file — a hero's TRAINING included — nothing is imposed", [killed.length, d.stats.forcedDeaths], [0, 0]);
+  check("…and a hero rawcode at an Altar is a TRAINING, never read as a revive", given.map((c) => c.c).includes("revive"), false);
+  check("the revive order ids: two altar slots and three Tavern ones, nothing else", [852026, 852027, 852028, 852461, 852462, 852464, 852024].map(isReviveOrder), [false, true, true, false, true, true, false]);
 }
 
 check("stats add up: every intent issued", [driver.stats.intents, driver.stats.issued, driver.stats.refused, driver.stats.skipped, driver.stats.noUnits], [8, 8, 0, 0, 0]);

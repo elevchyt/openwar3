@@ -54,6 +54,23 @@ export interface DriverStats {
   letOut: number;
   /** Object orders that were refused at their time and landed on a later try (`retry`). */
   late: number;
+  /** Heroes KILLED here because the file revived them (`deathWindows`): ours outlived a fight
+   *  the original's lost. */
+  forcedDeaths: number;
+}
+
+/**
+ * A hero the file says DIED: it was revived at `reviveMs`, and the last order the player gave
+ * it before that was at `aliveMs` — so it died somewhere in between, and that is all a .w3g can
+ * say about a death (it records inputs, never outcomes).
+ */
+interface DeathWindow {
+  player: number;
+  /** The hero's object key. */
+  key: string;
+  type: string;
+  aliveMs: number;
+  reviveMs: number;
 }
 
 // Ours: how near the point a .w3g names a target at our unit must be to be taken for it. A
@@ -73,6 +90,18 @@ const RETRY_EVERY = 0.5;
  *  same move a second later. */
 const RETRIED = new Set<Command["c"]>(["train", "research", "upgradebuilding", "build", "revive", "buyitem", "learnskill"]);
 
+/**
+ * A REVIVE is not a rawcode in a .w3g — a hero rawcode at an altar is always its TRAINING. It is
+ * a TARGET order whose target is the dead hero's own id, the order id being the hero's SLOT on
+ * the building's card: 852027 the first hero at an altar, 852028 the second; 852462 the first
+ * at a Tavern, 852463 and 852464 the next. MEASURED over 51 W3Champions replays (98 such
+ * orders, every one aimed at a hero with an altar or a Tavern selected); the ranges run to five
+ * slots on the same reading, which no melee player reaches.
+ */
+export function isReviveOrder(id: number): boolean {
+  return (id >= 852027 && id <= 852031) || (id >= 852462 && id <= 852466);
+}
+
 /** The rawcode a .w3g names a gold mine by in a typed order (0x14). */
 const MINE_TYPES = new Set(["ngol", "egol", "ugol"]);
 
@@ -83,7 +112,10 @@ export class ReplayDriver {
   readonly stats: DriverStats = {
     intents: 0, issued: 0, refused: 0, noUnits: 0, skipped: 0, skippedBy: {}, refusedBy: {},
     binding: { bound: 0, rebound: 0, missing: 0 }, targetByPlace: 0, targetLost: 0, letOut: 0, late: 0,
+    forcedDeaths: 0,
   };
+  /** Revive orders that are DEATH signals, by the index of the intent they come in on. */
+  private readonly deaths: Map<number, DeathWindow>;
 
   /**
    * `seats` maps a .w3g player id to the seat that re-enacts it; players with no seat (the
@@ -98,6 +130,60 @@ export class ReplayDriver {
   ) {
     this.binder = new Binder(host.sim, timeline.objects);
     this.stats.binding = this.binder.counts;
+    this.deaths = this.deathWindows();
+  }
+
+  /**
+   * THE ONE HARD CORRECTION. A fight here does not go the way the original's did, and a hero
+   * that died there can live on here — sent everywhere the original's corpse was not, while the
+   * file's orders for the REVIVED hero wait on a body that never fell. The file records no deaths,
+   * but a REVIVE is one: a hero rawcode given to a building, for a hero type the player already
+   * had an id for, means that hero was dead then. The last order the file gave that id before
+   * the revive bounds the death from below.
+   *
+   * So the window is (aliveMs, reviveMs), and the kill falls at its END, just before the revive
+   * is handed out — our own fight has had every chance to kill the hero first, and if it did
+   * nothing is done. Only HEROES, and only on a revive: an id going silent is never read as a
+   * death (a Footman nobody clicks again may simply be standing in the base).
+   *
+   * Clicks on the revive button with no order to the hero between them are ONE death: a player
+   * presses it twice, or queues it, and the second press is not a second death.
+   */
+  private deathWindows(): Map<number, DeathWindow> {
+    const out = new Map<number, DeathWindow>();
+    const lastOrder = new Map<string, number>(); // hero key → ms of the last order given it
+    const counted = new Map<string, number>(); // hero key → ms of the revive already counted
+    const intents = this.timeline.intents;
+    for (let n = 0; n < intents.length; n++) {
+      const i = intents[n];
+      const a = i.action;
+      if (a.a !== "order") continue;
+      if (a.shape === "target" && isReviveOrder(a.item) && a.target && !isNoObject(a.target)) {
+        const key = objKey(a.target);
+        const alive = lastOrder.get(key);
+        const was = counted.get(key);
+        // A repeat press with no order to the hero since the last counted revive is the same
+        // death; and a hero never ordered at all gives no window to bound.
+        if (alive !== undefined && (was === undefined || alive > was)) {
+          out.set(n, { player: i.player, key, type: this.timeline.objects.get(key)?.type ?? "", aliveMs: alive, reviveMs: i.ms });
+          counted.set(key, i.ms);
+        }
+      }
+      for (const k of i.selection) lastOrder.set(k, i.ms);
+    }
+    return out;
+  }
+
+  /** Kill our hero for a death the file proves (`deathWindows`), if our fight has not already. */
+  private forceDeath(w: DeathWindow): void {
+    const seat = this.seats.get(w.player);
+    if (seat === undefined) return;
+    const u = this.binder.own(w.key, seat);
+    if (!u || u.hp <= 0) return;
+    if (!this.host.kill(u.id, "w3g-revive")) return;
+    this.stats.forcedDeaths++;
+    const lived = ((this.host.seconds() * 1000 - w.aliveMs) / 1000).toFixed(1);
+    this.note("forcedDeath", `${w.type} unit ${u.id} — dead in the file between ${(w.aliveMs / 1000).toFixed(1)} s and ${(w.reviveMs / 1000).toFixed(1)} s; ours was alive ${lived} s past the window's start`);
   }
 
   get done(): boolean {
@@ -110,9 +196,21 @@ export class ReplayDriver {
     const now = this.host.seconds() * 1000;
     const list = this.timeline.intents;
     this.retry(now / 1000);
-    while (this.cursor < list.length && list[this.cursor].ms <= now) this.apply(list[this.cursor++]);
+    while (this.cursor < list.length && list[this.cursor].ms <= now) {
+      const death = this.deaths.get(this.cursor);
+      if (death) {
+        this.current = list[this.cursor];
+        this.forceDeath(death);
+      }
+      this.apply(list[this.cursor++]);
+    }
     if (this.end && now >= this.end.ms) {
       this.ended = true;
+      // Whatever is still held when the file ends was never taken: refused, not lost.
+      for (const h of this.held.splice(0)) {
+        this.current = h.intent;
+        this.refuse(h.seat, h.cmd, h.what);
+      }
       const seat = this.seats.get(this.end.loser);
       if (seat !== undefined) this.host.leave(seat);
     }
@@ -292,6 +390,7 @@ export class ReplayDriver {
       if (o.shape === "point" || (o.shape === "target" && o.x !== undefined)) return this.build(i, units, code, o, seat, queued);
       return this.object(i, units, code, seat);
     }
+    if (o.shape === "target" && isReviveOrder(o.item)) return this.revive(i, units, o, seat);
     if (!units.length) return this.noUnits();
     const slot = itemUseSlot(o.item);
     if (slot >= 0) return this.useItem(i, units, slot, o, seat);
@@ -605,6 +704,21 @@ export class ReplayDriver {
     if (tables.isUpgrade(code)) return this.give(seat, [{ c: "research", buildingId: shops[0].id, upgradeId: code }], "research");
     if (tables.isItem(code)) return this.give(seat, [{ c: "buyitem", shopId: shops[0].id, itemId: code }], "buyitem");
     this.skip("unknown rawcode");
+  }
+
+  /** A REVIVE (`isReviveOrder`): the hero the file names, brought back at the selected altar —
+   *  or at the Tavern, which is nobody's and is found by type as a shop is. */
+  private revive(i: Intent, units: WUnit[], o: W3gOrder, seat: number): void {
+    const key = o.target && !isNoObject(o.target) ? objKey(o.target) : "";
+    const fallen = this.host.sim.fallenHeroesOf(seat);
+    const was = key ? this.binder.lastId(key) : undefined;
+    const type = this.timeline.objects.get(key)?.type ?? "";
+    const hero = fallen.find((f) => f.id === was) ?? fallen.find((f) => f.typeId === type);
+    if (!hero) return this.noUnits(); // ours is not dead — or was never made
+    const own = this.active(i, units).filter((u) => u.building);
+    const sites = own.length ? own : units.filter((u) => u.building).length ? units.filter((u) => u.building) : this.neutralSelection(i, seat);
+    if (!sites.length) return this.noUnits();
+    this.give(seat, [{ c: "revive", buildingId: sites[0].id, heroId: hero.id }], "revive");
   }
 
   /** The selected NEUTRAL building (a Goblin Merchant, a Tavern): by its type, the one nearest

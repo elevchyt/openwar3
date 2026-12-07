@@ -46,6 +46,12 @@ export class Binder {
     return id === undefined ? undefined : this.alive(id);
   }
 
+  /** The sim id `key` was last bound to, dead or alive — a revive names the hero it brings
+   *  back by its file id, and by then our unit is a corpse the binding no longer answers for. */
+  lastId(key: string): number | undefined {
+    return this.byKey.get(key);
+  }
+
   /** Bind `key` to `u` by hand — a target found by where it stood. */
   pin(key: string, u: WUnit): void {
     const old = this.byKey.get(key);

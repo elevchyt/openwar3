@@ -3605,7 +3605,7 @@ export class MapViewerScene {
       return e?.k === "cmd" ? (took) => { if (!took) e.no = 1; } : undefined;
     });
     rts.onCheat = (player, kind) => this.replayRecorder?.push({ k: "cheat", p: player, kind });
-    rts.onCheatSelected = (kind, ids) => this.replayRecorder?.push({ k: "cheatsel", kind, ids: [...ids] });
+    rts.onCheatSelected = (kind, ids, fix) => this.replayRecorder?.push({ k: "cheatsel", kind, ids: [...ids], ...(fix ? { fix } : {}) });
     rts.onInputs = (player, scheme, samples, id) => this.takeInputs(player, scheme, samples, id);
     // The recorder's own input track starts in `attachMatchLink`, if this is a multiplayer match.
     this.replayNetworked = false;

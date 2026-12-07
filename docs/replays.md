@@ -36,7 +36,7 @@ An INPUT is anything that changes the match and does not come out of the match:
 | `ping` | `deliverSignal` | `showSignal` (a watcher sees everybody's) |
 | `sel` | the script's selection pump (`pumpMapScript`) | the same pump, from the file |
 | `dlg` / `frame` / `pev` | `Interpreter.inputTap` — a dialog button, a frame event, a player event | the interpreter's own `fire*` |
-| `cheat` / `cheatsel` | `RtsController.onCheat` / `onCheatSelected` | `cheat(kind, player)` / `cheatSelected(kind, ids)` |
+| `cheat` / `cheatsel` | `RtsController.onCheat` / `onCheatSelected` — a `cheatsel` marked `fix` is a CORRECTION nobody typed (`"w3g-revive"`: the .w3g driver killing a hero the original file revives, src/w3g/README.md) | `cheat(kind, player)` / `cheatSelected(kind, ids)` |
 | `lock` | `summonBirth` — a summon's spawn lock, read off its MODEL | written straight onto the unit |
 | `ally` / `give` | the F11 Allies menu — it writes onto the match directly, never through `execute` | `setPlayerAlliance` / `transferResources` |
 | `settle` | `captureSave`, when taking a save landed a path search early (`SimWorld.settleForSave`) | `settleForSave` at the same step and phase |

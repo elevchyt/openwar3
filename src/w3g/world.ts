@@ -97,4 +97,9 @@ export interface DriverHost {
   groupTargets(ids: number[], x: number, y: number): Map<number, [number, number]>;
   /** The seat LEAVES the game, as a player who quits does (`EVENT_PLAYER_LEAVE`). */
   leave(seat: number): void;
+  /** KILL a unit as a CORRECTION (driver.ts `forceDeaths`): the sim's own death, recorded in
+   *  the .o3r as an input marked as imposed rather than fought — the cheats' path
+   *  (`RtsController.cheatSelected` "kill" with a `fix`), never a command around the recorded
+   *  door. True if the unit died. */
+  kill(unitId: number, why: string): boolean;
 }

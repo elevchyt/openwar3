@@ -1680,8 +1680,10 @@ export class RtsController {
   onEndCheat: ((player: number, won: boolean) => void) | null = null;
   /** A cheat was used — the replay recorder's tap (game/replay.ts). */
   onCheat: ((player: number, kind: CheatKind) => void) | null = null;
-  /** …and a selection cheat, with the units it acted on. */
-  onCheatSelected: ((kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[]) => void) | null = null;
+  /** …and a selection cheat, with the units it acted on. `fix` marks one nobody typed: a
+   *  CORRECTION the .w3g driver imposed (src/w3g/driver.ts, "w3g-revive"), so a reader of the
+   *  replay can tell an imposed death from a fought one. */
+  onCheatSelected: ((kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[], fix?: string) => void) | null = null;
 
   /**
    * Inside the AI block of a step (`tick`) — what a replay stamps an input's PHASE with, since a
@@ -11228,9 +11230,9 @@ export class RtsController {
    *  ability (and item) cooldown, or KILL it, on each selected living unit. A kill is the
    *  sim's own `killUnit` (JASS KillUnit: the Death clip, a corpse, drops, a building's
    *  collapse), whoever owns it — an enemy or a creep selected by a click is fair game. */
-  cheatSelected(kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[] = [...this.selected]): void {
+  cheatSelected(kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[] = [...this.selected], fix?: string): void {
     if (this.networked) return;
-    this.onCheatSelected?.(kind, ids);
+    this.onCheatSelected?.(kind, ids, fix);
     // A copy: a death takes the body out of the selection while we walk it.
     for (const id of ids) {
       const u = this.sim.units.get(id);
