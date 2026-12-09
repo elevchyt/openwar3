@@ -17,6 +17,16 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: "https",
   },
+  plugins: {
+    // A game is the whole screen: no status or navigation bar (MainActivity also keeps them
+    // hidden), and the page is laid out under the camera cutout too — index.html's
+    // `viewport-fit=cover`, which a WebView from Chromium 140 on honours. Without it the WebView
+    // stopped short of the cutout and left a grey strip down that edge in landscape.
+    SystemBars: {
+      hidden: true,
+      initialViewportFitValueHint: "cover",
+    },
+  },
 };
 
 export default config;

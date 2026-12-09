@@ -14,6 +14,12 @@
 //  - a vertex shader that can READ a texture (MAX_VERTEX_TEXTURE_IMAGE_UNITS ≥ 1), which WebGL 1
 //    allows to be zero — the skinning reads the bone texture there, and the terrain's
 //    `ground.vert` reads its height map, so a GPU without it fails at the first shader link.
+//
+// One exception to "WebGL 2 is not asked for": a GPU whose WebGL 1 falls short while its WebGL 2
+// has all of it — an Android phone's Mali, whose WebGL 1 has no float textures — is drawn through
+// WebGL 2 dressed as WebGL 1 (render/webgl2Compat.ts), and is never turned away.
+
+import { installWebgl1OnWebgl2, webgl2CanRun } from "./webgl2Compat";
 
 export interface WebglProbe {
   /** Everything the renderer needs is there. */
@@ -25,6 +31,18 @@ export interface WebglProbe {
 }
 
 export function probeWebgl(): WebglProbe {
+  // `?dev&webgl2`: draw through the adapter on a machine that does not need it, to check it
+  // against the real WebGL 1 there (a dev-server flag only; folded away in a build).
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has("webgl2") && webgl2CanRun()) installWebgl1OnWebgl2();
+  const probe = probeOnce();
+  if (probe.ok || probe.missing.includes("WebGL") || !webgl2CanRun()) return probe;
+  installWebgl1OnWebgl2();
+  // Asked again, through the adapter: the same questions the renderer will ask.
+  const again = probeOnce();
+  return again.ok ? again : probe;
+}
+
+function probeOnce(): WebglProbe {
   const canvas = document.createElement("canvas");
   let gl: WebGLRenderingContext | null = null;
   try {

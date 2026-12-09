@@ -56,5 +56,7 @@ export function isRenderObject(o: object): boolean {
   if (typeof r.setSequence === "function" && "model" in r) return true; // an mdx instance
   if (typeof r.addInstance === "function" && "sequences" in r) return true; // an mdx model
   if (typeof WebGLRenderingContext !== "undefined" && o instanceof WebGLRenderingContext) return true;
+  // render/webgl2Compat.ts: on a GPU whose WebGL 1 falls short, the renderer's context is WebGL 2.
+  if (typeof WebGL2RenderingContext !== "undefined" && o instanceof WebGL2RenderingContext) return true;
   return false;
 }

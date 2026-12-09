@@ -126,6 +126,27 @@ Needs a JDK 21 (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`, default `~/And
 
 `android/app/src/main/assets/public` is the copied `dist/` and is gitignored; `cap sync` refills it.
 
+## Graphics: WebGL 2 dressed as WebGL 1
+
+The first phone the app ran on (motorola edge 50 neo, Mali-G615 MC2, System WebView 158) has a
+WebGL 1 with NO float textures — it lists `OES_texture_float_linear` but not `OES_texture_float`
+— and a complete WebGL 2. The renderer is WebGL 1 throughout and throws without float textures, so
+the boot probe (`render/webglSupport.ts`) now hands it WebGL 2 instead, adapted
+(`render/webgl2Compat.ts`): the WebGL 1 extensions whose features are core in WebGL 2 are answered
+with the core calls, and a FLOAT texture gets the sized format WebGL 2 requires — the terrain's
+ALPHA / LUMINANCE_ALPHA height maps widened to RGBA as WebGL 1 samples them. A machine whose WebGL 1
+works is never adapted. `?dev&webgl2` forces the adapter on a desktop to compare against the real
+WebGL 1 there. The no-WebGL screen never offers Software rendering on Android: the WebView's GPU is
+the system's, with no switch.
+
+The page is laid out under the camera cutout (`viewport-fit=cover` in `index.html`, honoured by a
+WebView from Chromium 140) and the system bars are hidden (`capacitor.config.ts` SystemBars,
+`MainActivity`) — without that the WebView stopped short of the cutout and left a grey strip.
+
+Debugging on a phone: a debug build's WebView is inspectable over USB — `adb forward
+tcp:9444 localabstract:webview_devtools_remote_$(adb shell pidof dev.elevchyt.openwar3)`, then CDP
+at `http://127.0.0.1:9444/json` (or `chrome://inspect`).
+
 ## Not on Android (yet)
 
 - **Hosting a LAN game** — the relay is Node (`electron/server.mjs`), and so is the UDP beacon. A

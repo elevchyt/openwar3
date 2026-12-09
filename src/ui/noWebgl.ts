@@ -1,4 +1,4 @@
-import { isDesktopApp, relaunchNative, reportGpu, setNativeSoftwareGl } from "../assets/nativeInstall";
+import { isAndroidApp, isDesktopApp, relaunchNative, reportGpu, setNativeSoftwareGl } from "../assets/nativeInstall";
 import { describeProbe, type WebglProbe } from "../render/webglSupport";
 import { bindHotkeys, createGlueButton, createPanel } from "@openwar3/ui/dom";
 
@@ -19,7 +19,10 @@ import { bindHotkeys, createGlueButton, createPanel } from "@openwar3/ui/dom";
 // report is written to `.logs/` (`ow3:gpu-report`), which is what gets the driver looked at.
 
 export function mountNoWebgl(root: HTMLElement, probe: WebglProbe): void {
-  const desktop = isDesktopApp();
+  // The Android app is a "desktop app" to the rest of the page, but it has no renderer to switch:
+  // its WebView's GPU is the system's (docs/android.md).
+  const android = isAndroidApp();
+  const desktop = isDesktopApp() && !android;
   const screen = document.createElement("div");
   screen.className = "load-gate no-webgl";
 
@@ -76,6 +79,9 @@ export function mountNoWebgl(root: HTMLElement, probe: WebglProbe): void {
       }
       if (r.file) report.textContent = `A report was written to ${r.file} — please include it if you report this.`;
     });
+  } else if (android) {
+    advice.textContent = "On Android the game is drawn by the system's WebView. Updating Android System WebView (and Chrome) from the Play Store, and the phone's own software, is the fix to try.";
+    action.hidden = true;
   } else {
     advice.textContent = "Turn on hardware acceleration in the browser's settings and restart it, or open chrome://gpu (about:support in Firefox) to see why WebGL is unavailable. The OpenWar3 desktop app can also draw the game in software.";
     action.hidden = true;

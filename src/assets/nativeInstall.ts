@@ -54,6 +54,8 @@ interface NativeBridge {
    *  app serves them on the page's own origin (src/platform/android.ts), because its WebView
    *  will not fetch a scheme it does not know. */
   installBase?: string;
+  /** "android" in the Android app (src/platform/android.ts); absent on the desktop. */
+  platform?: string;
   /** Quit the app — Exit Program. Absent on the desktop, whose `window.close()` does it. */
   exit?(): void;
   update: {
@@ -168,6 +170,9 @@ export function onServersFound(fn: (urls: string[]) => void): () => void {
  *  (src/platform/android.ts) and is a "desktop app" in every sense the page asks about: a shell
  *  that remembers the install and keeps our files. */
 export const isDesktopApp = (): boolean => bridge() !== null;
+
+/** Running inside the Android app (src/platform/android.ts). */
+export const isAndroidApp = (): boolean => bridge()?.platform === "android";
 
 /** Quit the app (Exit Program): the shell's own exit where it has one, else close the window. */
 export function exitApp(): void {
