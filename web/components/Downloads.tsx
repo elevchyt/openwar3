@@ -1,15 +1,16 @@
 import { GlueButton } from "@openwar3/ui/react";
 import { OsFirst } from "./OsFirst";
-import { AppleIcon, LinuxIcon, WindowsIcon } from "./Icons";
+import { AndroidIcon, AppleIcon, LinuxIcon, WindowsIcon } from "./Icons";
 import { PLATFORMS, RELEASES_URL, VARIANTS, formatBytes, type LatestRelease, type Platform } from "@/lib/github";
 
 const ICONS: Record<Platform, React.ReactNode> = {
   linux: <LinuxIcon />,
   windows: <WindowsIcon />,
   macos: <AppleIcon />,
+  android: <AndroidIcon />,
 };
 
-// One button per desktop target. Whether a platform is live is not written down anywhere on
+// One button per target: the three desktop builds and the Android APK. Whether a platform is live is not written down anywhere on
 // this page: it is whether the newest release carries that platform's artifact. The visitor's own
 // system comes first (OsFirst).
 export function Downloads({ release }: { release: LatestRelease | null }) {
@@ -101,6 +102,11 @@ function DownloadButton({ platform: p, release }: { platform: (typeof PLATFORMS)
               <>
                 <br />
                 64-bit.
+              </>
+            ) : p.id === "android" ? (
+              <>
+                <br />
+                Android 8 or later. Allow your browser to install apps when asked; it updates itself after that.
               </>
             ) : null}
           </>

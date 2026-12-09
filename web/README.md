@@ -13,13 +13,16 @@ pnpm build        # typecheck + production build
 
 `lib/github.ts` reads the newest GitHub release at request time (cached 5 minutes):
 
-- `/download/linux`, `/download/windows`, `/download/macos` redirect to that release's
-  `.AppImage` / `.exe` / `.dmg`. These links never name a version, so they never go stale.
+- `/download/linux`, `/download/windows`, `/download/macos`, `/download/android` redirect to that
+  release's `.AppImage` / `.exe` / `.dmg` / `-android.apk`. These links never name a version, so they never go stale.
 - A platform whose artifact is missing from the latest release shows **Coming soon** — so the
   day a release carries a `.exe`, the Windows button goes live with no change here.
 - The star count in the top bar and the call-to-action comes from the same API.
 - The Windows button is ONE installer for 32- and 64-bit Windows (`OpenWar3-Setup-<version>.exe`,
   built with `pnpm release:win` at the repo root, see `../docs/windows.md`).
+- The Android button is the sideloaded, self-updating APK (`OpenWar3-<version>-android.apk`, built
+  with `pnpm release:android` at the repo root, see `../docs/android.md`). An Android visitor sees
+  it first.
 
 **A failed GitHub call never replaces a good page.** The home page is ISR (`revalidate = 300`),
 and a rate-limited revalidation used to render a page with no version and every button on

@@ -12,7 +12,7 @@ export const RELEASES_URL = `${REPO_URL}/releases`;
  *  Vercel to lift the limit to 5 000. */
 export const REVALIDATE = 300;
 
-export type Platform = "linux" | "windows" | "macos";
+export type Platform = "linux" | "windows" | "macos" | "android";
 
 /** `build` names the default build where a platform has others (VARIANTS): it heads the list under
  *  the button's chevron, as the same file the button itself downloads. */
@@ -22,10 +22,14 @@ export const PLATFORMS: ReadonlyArray<{ id: Platform; label: string; format: str
   // installer picks the one the machine runs (root package.json `build.win`).
   { id: "windows", label: "Windows", format: "Installer", ships: true },
   { id: "macos", label: "macOS", format: "DMG", ships: false },
+  // A sideloaded APK that updates itself from the release (../docs/android.md). `ships` only
+  // decides what the button does while GitHub is unreachable; with GitHub up, the button is live
+  // the day a release carries `OpenWar3-<version>-android.apk`. Make it true from then on.
+  { id: "android", label: "Android", format: "APK", ships: false },
 ];
 
 /** Which release asset belongs to a platform — the three targets in the root package.json's
- *  `build` block (AppImage, nsis, dmg). The `.blockmap` and `latest-*.yml` files beside them
+ *  `build` block (AppImage, nsis, dmg), and the APK `pnpm release:android` uploads. The `.blockmap` and `latest-*.yml` files beside them
  *  are the updater's, never a download (`.exe.blockmap` does not end in `.exe`). */
 const MATCHERS: Record<Platform, (name: string) => boolean> = {
   // The x86-64 AppImage only. A release also carries `OpenWar3-<v>-i386.AppImage` (docs/linux.md),
@@ -36,6 +40,9 @@ const MATCHERS: Record<Platform, (name: string) => boolean> = {
   linux: (n) => /\.AppImage$/i.test(n) && !/-(i386|ia32|x86|armv7l|arm64|aarch64)\.AppImage$/i.test(n),
   windows: (n) => /\.exe$/i.test(n),
   macos: (n) => /\.dmg$/i.test(n),
+  // `-android.apk` only: a `-android-debug.apk` is signed with a throwaway key and could never
+  // update to a real release (tools/release-android.mjs never uploads one, but never offer it).
+  android: (n) => /-android\.apk$/i.test(n),
 };
 
 /** Builds a platform ships BESIDE its default one, listed under that platform's button. Each has

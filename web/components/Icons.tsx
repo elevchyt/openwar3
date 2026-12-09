@@ -41,6 +41,15 @@ export function AppleIcon() {
   );
 }
 
+/** The Android robot's head: the dome with its two antennae and eyes. */
+export function AndroidIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden fill="currentColor">
+      <path d="M7.2 4.1a.5.5 0 0 1 .7.2l1.3 2.2A8.7 8.7 0 0 1 12 6c1 0 1.9.2 2.8.5l1.3-2.2a.5.5 0 1 1 .9.5l-1.3 2.2c2.6 1.4 4.4 4 4.6 7H3.7c.2-3 2-5.6 4.6-7L7 4.8a.5.5 0 0 1 .2-.7ZM8.3 10.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm7.4 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z" />
+    </svg>
+  );
+}
+
 export function GitHubIcon() {
   return (
     <svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden fill="currentColor">

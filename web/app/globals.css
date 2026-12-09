@@ -249,7 +249,8 @@ a:hover {
 }
 html[data-os="linux"] .downloads__item[data-platform="linux"],
 html[data-os="windows"] .downloads__item[data-platform="windows"],
-html[data-os="macos"] .downloads__item[data-platform="macos"] {
+html[data-os="macos"] .downloads__item[data-platform="macos"],
+html[data-os="android"] .downloads__item[data-platform="android"] {
   order: -1;
 }
 .downloads__meta {
