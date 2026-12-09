@@ -237,11 +237,18 @@ a:hover {
   text-shadow: 1px 1px 0 #000;
 }
 
+/* The buttons are not held to the hero's text column (.hero__content, and the hero's own side
+   padding): the row may take the WINDOW's width less a small margin, centred over the column, so
+   all four stay on one line down to a ~1000px window. A narrower one (a phone) still wraps. */
+.downloads {
+  width: max-content;
+  max-width: calc(100vw - 32px);
+}
 .downloads__row {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 14px 16px;
+  gap: 14px 12px;
 }
 /* The visitor's own system first, and every "Coming soon" last — the visitor's own included
    (components/OsFirst.tsx, lib/os.ts). */
