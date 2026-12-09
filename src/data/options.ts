@@ -327,8 +327,16 @@ export type Options = Record<string, OptionValue>;
 
 /** Where the Android app's defaults differ from the table's (docs/android.md). OURS, the
  *  developer's: a phone has no keyboard, so a command button's key printed in its corner is
- *  only clutter on a button a finger presses. A stored value still wins, as everywhere. */
-const ANDROID_DEFAULTS: Options = { showHotkeys: false };
+ *  only clutter on a button a finger presses; and a phone's GPU is a mobile one, whose
+ *  multisampled world buffer is a cost a ~426-line stage at phone density has little to show
+ *  for. A stored value still wins, as everywhere. */
+const ANDROID_DEFAULTS: Options = { showHotkeys: false, antialias: false };
+
+/** The store marker each Android default arrived with (see `loadOptions`): a store without a
+ *  row's marker was written before that row had an Android default of its own, so its value is
+ *  the desktop's, written by OK, and is dropped once. One marker per arrival, so a row that came
+ *  later does not wipe a choice made since on a row that came earlier. */
+const ANDROID_MARKS: Record<string, string> = { showHotkeys: "androidDefaults", antialias: "androidAntialiasOff" };
 
 /** Running in the Android app? Asked of the bridge (platform/android.ts installs it at import,
  *  before anything loads options) rather than of Capacitor, which a headless test has not got. */
@@ -401,9 +409,10 @@ export function loadOptions(): Options {
     if (saved.occlusionOn === undefined) delete saved.occlusion;
     // The Android defaults (ANDROID_DEFAULTS) are the same story on a phone: OK writes every row,
     // so the first APKs, built before those defaults, stored the DESKTOP's answer for rows the
-    // player never looked at. A store without `androidDefaults` (the marker `saveOptions` writes
-    // on Android since) has those rows dropped once; from then on they are the player's again.
-    if (onAndroid() && saved.androidDefaults === undefined) for (const k of Object.keys(ANDROID_DEFAULTS)) delete saved[k];
+    // player never looked at. A store without a row's marker (ANDROID_MARKS, written by
+    // `saveOptions` on Android since that row's default arrived) has that row dropped once; from
+    // then on it is the player's again.
+    if (onAndroid()) for (const [k, mark] of Object.entries(ANDROID_MARKS)) if (saved[mark] === undefined) delete saved[k];
     for (const d of OPTION_DEFS) {
       const v = saved[d.key];
       // Only accept a stored value of the shape this option expects — a hand-edited or
@@ -490,8 +499,9 @@ export function saveOptions(opts: Options): void {
   try {
     // `computerPlusOn` marks a store written since Computer+ became the default, `gamma46` one
     // written since Gamma's did, `occlusionOn` one written since Occlusion got a backend — see
-    // `loadOptions`; `androidDefaults` one written by the Android app since it had defaults of its own.
-    const marks = { computerPlusOn: true, gamma46: true, occlusionOn: true, ...(onAndroid() ? { androidDefaults: true } : {}) };
+    // `loadOptions`; on Android, ANDROID_MARKS' one per row that has an Android default of its own.
+    const android = onAndroid() ? Object.fromEntries(Object.values(ANDROID_MARKS).map((m) => [m, true])) : {};
+    const marks = { computerPlusOn: true, gamma46: true, occlusionOn: true, ...android };
     ls.setItem(STORAGE_KEY, JSON.stringify({ ...opts, ...marks }));
   } catch {
     /* quota exceeded / storage disabled — settings are best-effort */

@@ -119,8 +119,11 @@ touch layer stays off, so such a box gets no finger buttons.
 ## Defaults
 
 `ANDROID_DEFAULTS` in data/options.ts: what differs from the table on Android — the printed hotkey
-on a command button (`showHotkeys`) is off, since there is no keyboard to press it on. A stored
-value still wins. The weak-GPU prompt (ui/weakGpu.ts) is never asked on Android: every phone is a
+on a command button (`showHotkeys`) is off, since there is no keyboard to press it on, and so is
+Antialiasing (`antialias`), a multisampled world buffer being a real cost on a mobile GPU. A stored
+value still wins — except one written before the row had its Android default: OK writes every
+row, so such a value is the desktop's, and it is dropped once (`ANDROID_MARKS`, one store marker
+per row). The weak-GPU prompt (ui/weakGpu.ts) is never asked on Android: every phone is a
 mobile GPU, and its answer (720p, every row lowest) is a laptop's.
 
 ## Updating

@@ -407,5 +407,27 @@ console.log("\nthe Gameplay panel's two health-bar rows (issue #141)");
   check("an unknown style is the default one", healthBarStyle(), "default");
 }
 
+console.log("\nAndroid defaults (ANDROID_DEFAULTS / ANDROID_MARKS)");
+{
+  globalThis.ow3native = { platform: "android" };
+  store.clear();
+  check("desktop default is antialiased", OPTION_DEFS.find((d) => d.key === "antialias").def, true);
+  check("a phone starts without antialiasing", loadOptions().antialias, false);
+  check("…and without printed hotkeys", loadOptions().showHotkeys, false);
+  // A store from an APK before the antialias default: OK wrote the desktop's `true` beside the
+  // first marker. It is dropped once, while that store's hotkey choice is left alone.
+  store.set("openwar3.options", JSON.stringify({ antialias: true, showHotkeys: true, androidDefaults: true }));
+  check("an older APK's unchosen antialias is dropped", loadOptions().antialias, false);
+  check("…but a row it already had a marker for is kept", loadOptions().showHotkeys, true);
+  const o = loadOptions();
+  o.antialias = true;
+  saveOptions(o);
+  check("saving writes the new marker", JSON.parse(store.get("openwar3.options")).androidAntialiasOff, true);
+  check("…so a choice made since is the player's", loadOptions().antialias, true);
+  delete globalThis.ow3native;
+  store.clear();
+  check("off Android the default is unchanged", loadOptions().antialias, true);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);
