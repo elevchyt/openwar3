@@ -82,15 +82,20 @@ let notches = 0;
 let lastTap: { x: number; y: number; at: number } | null = null;
 /** The scrollable box a menu drag moves. */
 let scrollEl: Element | null = null;
+/** Where the drawn cursor stood before the latest gesture moved it — the point the HUD's Right
+ *  Click button aims at, since tapping that button moved the cursor onto the button itself. */
+let before: { x: number; y: number } | null = null;
 
-/** Are the touch controls in charge? The Android app always; a browser whose ONLY pointer is a
- *  finger; and `?touch` for testing on a desktop under touch emulation. */
+/** Are the touch controls in charge? The Android app on a device with a touch screen (a TV box
+ *  played with a gamepad has none, and gets no finger buttons — ui/gamepad.ts pairs its pad by
+ *  itself); a browser whose ONLY pointer is a finger; and `?touch` for testing on a desktop
+ *  under touch emulation. */
 export function touchControlsOn(): boolean {
   return on;
 }
 
 function wanted(): boolean {
-  if (Capacitor.isNativePlatform()) return true;
+  if (Capacitor.isNativePlatform()) return navigator.maxTouchPoints > 0;
   if (new URLSearchParams(location.search).has("touch")) return true;
   return matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
 }
@@ -166,6 +171,10 @@ function onStart(e: TouchEvent): void {
       } else {
         mode = "pending";
         lastTap = null;
+        if (virtualMouse.shown()) {
+          const [x, y] = virtualMouse.at();
+          before = { x, y };
+        }
         // The cursor goes where the finger is at once, so a finger RESTING on a command button
         // raises its tooltip — the only way a touch screen can hover.
         virtualMouse.moveTo(t.clientX, t.clientY, 0, 0);
@@ -269,6 +278,19 @@ function onEnd(e: TouchEvent): void {
     second = -1;
     scrollEl = null;
   }
+}
+
+/**
+ * The HUD's Right Click button (ui/hud.ts, docs/android.md): a right click where the cursor stood
+ * before the finger came down on the button — exactly the click two fingers make there. Deferred
+ * a task, because it is called from inside the button's own click, which the cursor is still
+ * replaying. False when there is nowhere to click yet.
+ */
+export function rightClickBeforeTouch(): boolean {
+  if (!before) return false;
+  const { x, y } = before;
+  setTimeout(() => click(x, y, 2, 1), 0);
+  return true;
 }
 
 /**

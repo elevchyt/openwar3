@@ -325,11 +325,22 @@ export const OPTION_DEFS: readonly OptionDef[] = [
 export type OptionValue = boolean | number | string;
 export type Options = Record<string, OptionValue>;
 
+/** Where the Android app's defaults differ from the table's (docs/android.md). OURS, the
+ *  developer's: a phone has no keyboard, so a command button's key printed in its corner is
+ *  only clutter on a button a finger presses. A stored value still wins, as everywhere. */
+const ANDROID_DEFAULTS: Options = { showHotkeys: false };
+
+/** Running in the Android app? Asked of the bridge (platform/android.ts installs it at import,
+ *  before anything loads options) rather than of Capacitor, which a headless test has not got. */
+const onAndroid = (): boolean =>
+  (globalThis as { ow3native?: { platform?: string } }).ow3native?.platform === "android";
+
 /** Every option at its default — the base a stored set is merged over, so a value added to the
  *  table later still has a sane default for a player whose localStorage predates it. */
 export function defaultOptions(): Options {
   const o: Options = {};
   for (const d of OPTION_DEFS) o[d.key] = d.def;
+  if (onAndroid()) Object.assign(o, ANDROID_DEFAULTS);
   return o;
 }
 
@@ -388,6 +399,11 @@ export function loadOptions(): Options {
     // did. A store without `occlusionOn` (the marker written by `saveOptions` since) has it
     // dropped once, so the default "on" stands; from then on the row is the player's again.
     if (saved.occlusionOn === undefined) delete saved.occlusion;
+    // The Android defaults (ANDROID_DEFAULTS) are the same story on a phone: OK writes every row,
+    // so the first APKs, built before those defaults, stored the DESKTOP's answer for rows the
+    // player never looked at. A store without `androidDefaults` (the marker `saveOptions` writes
+    // on Android since) has those rows dropped once; from then on they are the player's again.
+    if (onAndroid() && saved.androidDefaults === undefined) for (const k of Object.keys(ANDROID_DEFAULTS)) delete saved[k];
     for (const d of OPTION_DEFS) {
       const v = saved[d.key];
       // Only accept a stored value of the shape this option expects — a hand-edited or
@@ -474,8 +490,9 @@ export function saveOptions(opts: Options): void {
   try {
     // `computerPlusOn` marks a store written since Computer+ became the default, `gamma46` one
     // written since Gamma's did, `occlusionOn` one written since Occlusion got a backend — see
-    // `loadOptions`.
-    ls.setItem(STORAGE_KEY, JSON.stringify({ ...opts, computerPlusOn: true, gamma46: true, occlusionOn: true }));
+    // `loadOptions`; `androidDefaults` one written by the Android app since it had defaults of its own.
+    const marks = { computerPlusOn: true, gamma46: true, occlusionOn: true, ...(onAndroid() ? { androidDefaults: true } : {}) };
+    ls.setItem(STORAGE_KEY, JSON.stringify({ ...opts, ...marks }));
   } catch {
     /* quota exceeded / storage disabled — settings are best-effort */
   }

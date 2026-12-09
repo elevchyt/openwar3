@@ -56,7 +56,7 @@ import { OFFICIAL_SERVERS } from "./net/officialServer";
 import { observerSlots } from "./net/lobbySetup";
 import type { AdvancedOptions } from "./net/advancedOptions";
 import { WebSocketTransport } from "./net/transport";
-import { confirmNativeRenderer, onServersFound, onShellClosing } from "./assets/nativeInstall";
+import { confirmNativeRenderer, isAndroidApp, onServersFound, onShellClosing } from "./assets/nativeInstall";
 import { watchForUpdates } from "./ui/updatePrompt";
 import { gpuToJudge, maybeAskWeakGpu } from "./ui/weakGpu";
 import { startGamepad } from "./ui/gamepad";
@@ -1835,6 +1835,9 @@ function showMenu(load: GateLoad): void {
       // The menu is up and its world is drawing, so this launch's renderer WORKS — which is what
       // keeps an Experimental one chosen for the next launch (electron/main.mjs RENDERER).
       confirmNativeRenderer();
+      // Never on Android: EVERY phone is a mobile GPU, so the question would be asked of all of
+      // them, and its answer — 1280x720 and every row at its lowest — is a desktop laptop's.
+      if (isAndroidApp()) return;
       return maybeAskWeakGpu(ui, load.vfs, gpuToJudge(webgl.renderer));
     });
     // The desktop app asked GitHub for a newer version seconds after launch; this is the first

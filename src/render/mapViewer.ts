@@ -12632,13 +12632,6 @@ export class MapViewerScene {
   /** Command-card icon (BLP path) of the local race's worker, for the idle button. */
   /** The idle-worker button's art: war3skins' own `IdlePeon` key for the local race (and the
    *  map's war3mapSkin.txt over it), else — no install — the race's worker's icon. */
-  /** The local race's main hall's icon — the touch layer's Town button (ui/hud.ts). Read off
-   *  the race's own starting hall (`STARTING_UNITS`), `UnitBalance.type` "TownHall". */
-  private hallIcon(): string | null {
-    const hallId = (STARTING_UNITS[this.localRace] ?? []).map((s) => s.id).find((id) => this.registry.get(id)?.classification.includes("townhall"));
-    return (hallId && this.registry.get(hallId)?.icon) || null;
-  }
-
   private workerIcon(): string | null {
     const skinned = this.skinPath("IdlePeon");
     if (this.assetFiles().exists(skinned)) return skinned;
@@ -13240,7 +13233,6 @@ export class MapViewerScene {
       },
       idleWorkerCount: () => this.rts?.idleWorkerCount() ?? 0,
       workerIcon: () => this.workerIcon(),
-      hallIcon: () => this.hallIcon(),
       selectAllArmy: (jump) => {
         if (!this.rts?.selectAllArmy()) return false;
         if (jump) this.jumpToSelection();

@@ -140,6 +140,16 @@ let pan: [number, number] = [0, 0];
 let started = false;
 let lastTick = 0;
 
+/** The Android app pairs a pad by itself (docs/android.md): a phone or a TV box has no keyboard
+ *  to reach Options → Detect Gamepad with, and a box like the Super Console X is played with
+ *  nothing BUT a pad. Asked of the bridge, which platform/android.ts installs at import. */
+const autoPair = (): boolean =>
+  (globalThis as { ow3native?: { platform?: string } }).ow3native?.platform === "android";
+/** How often the Android app looks for a pad nobody has paired yet. The poll below sleeps with
+ *  no pad in sight and wakes on `gamepadconnected`; this is the second ear, for a WebView that
+ *  does not raise that event for a controller connected before the page or switched on later. */
+const AUTO_PAIR_LOOK_MS = 1000;
+
 // --- the virtual cursor -----------------------------------------------------------------
 
 let cursorEl: HTMLDivElement | null = null;
@@ -238,6 +248,16 @@ export function startGamepad(): void {
   }
   wake(); // one look, for a pad the page has already been shown; it sleeps again if there is none
   refreshPrompt(); // a pad the page has already been shown
+  if (autoPair()) {
+    window.setInterval(() => {
+      if (paired !== null || ticking) return;
+      try {
+        if (navigator.getGamepads().some((p) => p?.connected)) wake();
+      } catch {
+        // a document with the permission policy off
+      }
+    }, AUTO_PAIR_LOOK_MS);
+  }
 }
 
 /**
@@ -328,7 +348,9 @@ function poll(now: number): void {
       // including the press that made the pad appear, which is the one a player turning a
       // controller on for the Detect window makes first, and which no frame will ever show.
       const any = appeared || now_.some((p, i) => p && !prev[i]);
-      if (pressed(B.start) || (detectUntil && any)) pair(pad);
+      // …and on Android ANY pad the page can see, unless the player unpaired this one.
+      const auto = autoPair() && paired === null && !quiet.has(pad.index);
+      if (pressed(B.start) || (detectUntil && any) || auto) pair(pad);
       else if (any) refreshPrompt();
       continue;
     }
@@ -1189,6 +1211,10 @@ export const virtualMouse = {
   /** Is the drawn cursor up (whoever is driving it)? */
   shown(): boolean {
     return cursorOn;
+  },
+  /** Where the drawn cursor stands, in client pixels. */
+  at(): readonly [number, number] {
+    return [cx, cy];
   },
 };
 

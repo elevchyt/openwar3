@@ -74,6 +74,13 @@ html, body {
      these — it sizes the world's backing buffer, which this box then scales. */
   --stage-w: 100vw;
   --stage-h: min(100vh, calc(100vw * 3 / 4));
+  /* A pixel that SHRINKS with the stage below a 1080-line frame and stays a pixel above it. The
+     console's few fixed sizes (the selection's name, the status label, the queue digits) and the
+     floors of its `clamp()`s were tuned at 1080p and are written in this unit: at 1080p and up
+     they are exactly what they were, and on a phone's 426-line frame they scale down with the
+     console art around them instead of standing at their 1080p size and running the info panel
+     and the command card's third row off the bottom of the screen (docs/android.md). */
+  --hud-px: min(1px, calc(var(--stage-h) / 1080));
 }
 
 /* WebGL scenes (terrain / model / map) sit behind the UI. One shows at a time. */
@@ -797,6 +804,14 @@ body.in-game .menu-panel { display: none; }
   flex-direction: column;
 }
 
+/* On a touch screen the line rides at the TOP of the frame while it is open: the phone's own
+   keyboard comes up over the bottom half of the game (the activity is adjustNothing, see
+   docs/android.md), which is exactly where the line rests on the console. */
+html.touch-controls .hud-chatbar {
+  bottom: auto !important;
+  top: calc(var(--stage-h) * 80 / 1080);
+}
+
 /* The chat entry line. WC3 draws this in engine code, not FDF (there is no frame for it), so
    it has no frame to mount and no skin key of its own — but the PROMPT is the game's own
    COLON_MESSAGE_* string and the backdrop is the game's own tooltip art. It takes the pointer
@@ -1495,26 +1510,32 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
 .hud.hud-observer .hud-console,
 .hud.hud-observer .hud-idle-worker { display: none !important; }
 
-/* The touch layer's two buttons (ui/hud.ts buildTouchButtons, docs/android.md): Town and Army,
-   stacked down the far left of the frame, below where the hero bar hangs and above the
-   idle-worker button over the minimap. Sized as the idle-worker button is (68/1080 of the
-   stage) and a little larger, since a fingertip is not a cursor; both sizes are OURS. The art
-   carries its own gold frame, so nothing is drawn round it. */
+/* The touch layer's buttons (ui/hud.ts buildTouchButtons, docs/android.md), placed where the
+   developer asked: Town over Army at the far left, the lower one level with the idle-worker
+   button over the minimap (whose bottom edge is 305/1080 of the stage up from the frame's
+   bottom), clear of the hero bar hanging down the same edge; Right Click at the same height at
+   the far right; Chat in the console's bottom-right corner, over its frame. Sized as the
+   idle-worker button is (68/1080 of the stage) and a little larger, since a fingertip is not a
+   cursor; both sizes are OURS. The faces (ui/touchIcons.ts) carry their own bevel, so nothing
+   is drawn round them. */
 .hud-touch-buttons {
   --touch-btn: calc(var(--stage-h) * 84 / 1080);
   position: absolute;
-  left: calc(var(--stage-h) * 6 / 1080);
-  top: 50%;
   display: flex;
   flex-direction: column;
   gap: calc(var(--stage-h) * 14 / 1080);
   z-index: 4;
   pointer-events: none; /* the HUD root takes no mouse; the buttons opt back in */
 }
+.hud-touch-left { left: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080); }
+.hud-touch-right { right: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080); }
+.hud-touch-corner { right: calc(var(--stage-h) * 10 / 1080); bottom: calc(var(--stage-h) * 10 / 1080); z-index: 6; }
 .hud-touch-btn {
   width: var(--touch-btn);
   height: var(--touch-btn);
   pointer-events: auto;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat;
   box-shadow: 0 0 calc(var(--stage-h) * 6 / 1080) rgba(0, 0, 0, 0.85);
 }
 .hud.hud-observer .hud-touch-buttons { display: none !important; }
@@ -2615,7 +2636,7 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
   padding: 1px 4px;
   min-height: 1.3em;
 }
-.hud-hp-value { font-size: 13px; color: #46e05a; white-space: nowrap; }
+.hud-hp-value { font-size: calc(13 * var(--hud-px)); color: #46e05a; white-space: nowrap; }
 /* …and it drains green→yellow→red with the unit, at the bars' own two thresholds (hud.ts
    `barState`). The hues are the bar palette's (#46e05a / #c8c800 / #c80000) lifted for TYPE:
    a stroke a couple of pixels wide on a near-black plate needs more light than a filled slab
@@ -2647,8 +2668,8 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
 /* WHITE, like every info-panel string the FDF does not paint gold. SimpleInfoPanel.fdf gives
    the title, the values and the attributes one colour — `FontColor 1.0 1.0 1.0 1.0` — and only
    SimpleInfoPanelLabelTextTemplate ("Damage:", "Armor:") is the gold 0.99 0.827 0.0705. */
-.hud-sel-name { font-size: 17px; color: #fff; text-align: center; letter-spacing: 0.3px; }
-.hud-sel-sub { font-size: 12px; color: #c9a24a; text-align: center; margin: -2px 0 4px; }
+.hud-sel-name { font-size: calc(17 * var(--hud-px)); color: #fff; text-align: center; letter-spacing: 0.3px; }
+.hud-sel-sub { font-size: calc(12 * var(--hud-px)); color: #c9a24a; text-align: center; margin: -2px 0 4px; }
 /* Hero XP / summon-timer bar — the label (level + experience, or "Summoned Unit
    (Ns)") sits INSIDE the bar, centred over the purple (XP) / green (summon) fill. */
 .hud-xpbar {
@@ -2687,7 +2708,7 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
   /* Panel-relative and at the stats' own size (`--hud-stat-font`): the line is the FDF's
      `SimpleClassValue`, which INHERITS `SimpleInfoPanelValueTextTemplate`, the very template the
      stat values use. At a flat 12px it was the smallest string in the panel. */
-  font-size: clamp(13px, 4.5cqw, 28px);
+  font-size: clamp(calc(13 * var(--hud-px)), 4.5cqw, 28px);
   /* Regular weight: the game's face has no bold, so 600 was the browser smearing it. */
   font-weight: 400;
   letter-spacing: 0.3px;
@@ -2737,16 +2758,16 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
    as one custom property so they cannot drift apart again; the `cqw` inside it resolves
    against .hud-info-text, the container, wherever it is used. */
 .hud-sel-stats {
-  --hud-stat-font: clamp(12px, 4.5cqw, 28px);
+  --hud-stat-font: clamp(calc(12 * var(--hud-px)), 4.5cqw, 28px);
   font-size: var(--hud-stat-font); color: #cfc7ab; line-height: 1.5;
 }
-.hud-sel-carry { font-size: 12px; color: #d8c88a; margin-top: 2px; }
+.hud-sel-carry { font-size: calc(12 * var(--hud-px)); color: #d8c88a; margin-top: 2px; }
 /* Item description shown when a ground item is selected (in place of the stat block).
    SimpleInfoPanel.fdf `SimpleItemDescriptionValue`: SimpleInfoPanelDescriptionTextTemplate is
    GOLD (0.99 0.827 0.0705) at font 0.01 — a notch above the stats' 0.009, so 10/9 of their
    4.5cqw — in a 0.188-wide box hung centred under the name (TOP to its BOTTOM, 0.008 down). */
 .hud-sel-desc {
-  font-size: clamp(13px, 5cqw, 31px); color: #fcd312; line-height: 1.35;
+  font-size: clamp(calc(13 * var(--hud-px)), 5cqw, 31px); color: #fcd312; line-height: 1.35;
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
   width: 94cqw; max-width: 100%; margin: 4cqw auto 0; text-align: center;
 }
@@ -2783,13 +2804,13 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
    gutter, as the game's own placed frames do, instead of moving anything. */
 .hud-stat-cols {
   display: grid; grid-template-columns: 44cqw auto;
-  gap: clamp(8px, 7cqw, 22px); align-items: start;
+  gap: clamp(calc(8 * var(--hud-px)), 7cqw, 22px); align-items: start;
   transform: translateY(clamp(-5px, 0cqw, -2px));
 }
-.hud-stat-col { display: flex; flex-direction: column; gap: clamp(2px, 1cqw, 8px); }
+.hud-stat-col { display: flex; flex-direction: column; gap: clamp(calc(2 * var(--hud-px)), 1cqw, 8px); }
 .hud-stat-icon {
   position: relative; flex: none;
-  width: clamp(34px, 17cqw, 80px); height: clamp(34px, 17cqw, 80px);
+  width: clamp(calc(34 * var(--hud-px)), 17cqw, 80px); height: clamp(calc(34 * var(--hud-px)), 17cqw, 80px);
   background-size: 100% 100%; background-repeat: no-repeat;
 }
 /* The attack / armour UPGRADE LEVEL, printed in the recess the icon art carries in its
@@ -2808,7 +2829,7 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
      not use, so a box centred on the recess prints a digit about a pixel high of it. */
   position: absolute; right: 25%; bottom: 24%; transform: translate(50%, 50%);
   /* 0.009 font in a 0.032 icon is the FDF's ratio — 28.1% of the icon, so 0.281 x 17cqw. */
-  font-size: clamp(10px, 4.8cqw, 23px); line-height: 1; color: #fff;
+  font-size: clamp(calc(10 * var(--hud-px)), 4.8cqw, 23px); line-height: 1; color: #fff;
   text-shadow: 1px 1px 1px rgba(0, 0, 0, 0.9);
   pointer-events: none;
 }
@@ -2816,7 +2837,7 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
    rather than beside its middle — with an icon this size a centred label floats in the
    middle of the art with nothing under it, and the panel reads as two lines that begin at
    different heights. */
-.hud-stat-block { display: flex; align-items: flex-start; gap: clamp(4px, 2.4cqw, 14px); }
+.hud-stat-block { display: flex; align-items: flex-start; gap: clamp(calc(4 * var(--hud-px)), 2.4cqw, 14px); }
 /* nowrap because the column is now a fixed track (see .hud-stat-cols): without it a damage
    line too long for the track would break onto a second line inside the track rather than
    run on into the gutter, which is a worse answer than the pushing this replaced. */
@@ -3142,7 +3163,7 @@ body.hud-widget-skinned .hud-cargo-slot {
 .hud-status-icon, .hud-queue-slot { will-change: filter; }
 .hud-status-icon.clickable:hover, .hud-queue-slot.clickable:hover,
 .hud-status-icon.clickable.pad-hover, .hud-queue-slot.clickable.pad-hover { border-color: rgba(240, 200, 80, 0.95); filter: brightness(1.15); }
-.hud-status-label { font-size: 15px; color: #f0c850; letter-spacing: 0.4px; }
+.hud-status-label { font-size: calc(15 * var(--hud-px)); color: #f0c850; letter-spacing: 0.4px; }
 /* Gold capsule progress bar. */
 .hud-progress {
   width: 72%;
@@ -3172,7 +3193,7 @@ body.hud-widget-skinned .hud-cargo-slot {
   border: 1px solid rgba(216, 180, 90, 0.35);
   border-radius: 2px;
   color: #6b6552;
-  font-size: 13px;
+  font-size: calc(13 * var(--hud-px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3266,7 +3287,7 @@ body.hud-widget-skinned .hud-status-label {
   line-height: 1;
   white-space: nowrap;
   text-align: center;
-  font-size: 16px;
+  font-size: calc(16 * var(--hud-px));
   color: #fcd312;
   text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
 }
@@ -3381,7 +3402,7 @@ body.hud-widget-skinned .hud-queue-slot { color: transparent; }
 }
 
 .hud-slot {
-  min-height: 34px;
+  min-height: calc(34 * var(--hud-px)); /* a fixed 34px stood taller than a phone's cell */
   background: linear-gradient(#221d12, #12100a);
   border: 1px solid rgba(216, 180, 90, 0.25);
   border-radius: 3px;
@@ -5081,9 +5102,12 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
    laid over its SPRITE frame the way the old `center/contain` background was. Ours. */
 .ow3-minimap { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .ow3-working { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+/* Sized in `--hud-px`, the pixel that shrinks below a 1080-line screen: a flat 30px ring stood
+   a third of the map list's height on a phone. */
 .ow3-working-ring {
-  width: 30px; height: 30px; border-radius: 50%; border: 3px solid rgba(252, 211, 18, 0.18);
-  border-top-color: #fcd312; filter: drop-shadow(0 0 3px rgba(252, 211, 18, 0.6));
+  width: calc(30 * var(--hud-px)); height: calc(30 * var(--hud-px)); border-radius: 50%;
+  border: calc(3 * var(--hud-px)) solid rgba(252, 211, 18, 0.18);
+  border-top-color: #fcd312; filter: drop-shadow(0 0 calc(3 * var(--hud-px)) rgba(252, 211, 18, 0.6));
   animation: ow3-working-spin 0.9s linear infinite;
 }
 @keyframes ow3-working-spin { to { transform: rotate(360deg); } }

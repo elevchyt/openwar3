@@ -66,18 +66,54 @@ events) is stopped at the window before anything sees it — `touchControls` is 
 trusted pointerdown as the real mouse taking the pointer back. Edge-scroll is off in touch mode (the
 cursor stays where the last finger was).
 
-Touch mode is on in the Android app, in a browser whose only pointer is coarse, and with `?touch`
+Touch mode is on in the Android app on a device with a touch screen (`maxTouchPoints`), in a
+browser whose only pointer is coarse, and with `?touch`
 (test it on a desktop under Chrome's touch emulation, or by CDP `Input.dispatchTouchEvent` — give
 double taps explicit `timestamp`s, a headless SwiftShader page is far slower than a hand).
 
-**The two buttons** down the far left of the frame (touch mode only, players only):
+**The buttons** (touch mode only, players only). Their faces are OUR drawings
+(`ui/touchIcons.ts`, SVG in the command-button manner, picked by the developer from drawn
+options) — never the game's art:
 
-- **Town** (the race's main hall icon): select and centre the next of the player's buildings — main
+- **Town** (a keep), at the far left: select and centre the next of the player's buildings — main
   hall, altar, unit producers, upgrade buildings, shops — the gamepad's L2 cycle (`rts.ts`
   `buildingRank`). Any other press or key in between starts it again at the hall
   (`cycleBuilding(restart)`).
-- **Army** (`BTNSelectUnit`): the "-" key — select every army unit; a double tap also jumps the
-  camera.
+- **Army** (three helmets), under it, level with the idle-worker button: the "-" key — select
+  every army unit; a double tap also jumps the camera.
+- **Right Click** (a mouse, right button lit), at the same height at the far right: a right click
+  where the cursor stood BEFORE the finger came down on the button (`rightClickBeforeTouch` —
+  tapping the button moved the cursor onto it). The cursor sits where the player last touched.
+- **Chat** (a speech scroll), in the console's bottom-right corner over its frame: opens or puts
+  away the chat line (the gamepad's L3+R3 path). Focusing the line brings up the phone's keyboard,
+  and in touch mode the line rides at the TOP of the frame, clear of it (see "The keyboard").
+
+## Small screens
+
+A phone's stage is ~426 CSS pixels tall. Every HUD length is a fraction of `--stage-h`, but a few
+console sizes were fixed pixels, and the floors of its `clamp()`s too — invisible at 1080p, where
+the proportional size is larger, and decisive on a phone: a cell's `min-height: 34px` held every
+command-card row 6px taller than its cell (the third row ran off the screen), and the stat icons'
+34px and the 12–17px name, "Training" label and queue digits stood at their 1080p size in a panel
+40% as tall. They are written in `--hud-px` (style.css `:root`), a pixel that equals 1px at a
+1080-line frame and above and shrinks with the stage below it, so the desktop is unchanged and the
+phone keeps the desktop's proportions. The map list's working ring takes the same unit.
+
+## Gamepads
+
+A TV box such as the Super Console X has no touch screen and is played with a pad, so the Android
+app PAIRS A PAD BY ITSELF (`autoPair` in ui/gamepad.ts): any pad the page can see is paired with no
+START press and no Detect Gamepad window, unless the player unpaired that one (Options). The
+WebView shows a page a pad only after one of its buttons is pressed; besides `gamepadconnected`
+the app looks once a second (`AUTO_PAIR_LOOK_MS`) while none is paired. With no touch screen the
+touch layer stays off, so such a box gets no finger buttons.
+
+## Defaults
+
+`ANDROID_DEFAULTS` in data/options.ts: what differs from the table on Android — the printed hotkey
+on a command button (`showHotkeys`) is off, since there is no keyboard to press it on. A stored
+value still wins. The weak-GPU prompt (ui/weakGpu.ts) is never asked on Android: every phone is a
+mobile GPU, and its answer (720p, every row lowest) is a laptop's.
 
 ## Updating
 
@@ -141,10 +177,10 @@ app's 256 MB heap and killed the whole app with an OutOfMemoryError.
 ## The keyboard
 
 The activity is `windowSoftInputMode="adjustNothing"`: the keyboard sits OVER the game and the
-page keeps its size. Resized, the game was squashed into the strip above the keyboard, and the
+page keeps its size (touch mode moves the chat line to the top of the frame, clear of it).
+Resized, the game was squashed into the strip above the keyboard, and the
 menu screens rebuild their layout on every `resize` (`ui/fdf/render.ts`), which replaced the very
-input being typed into, so the keyboard closed the moment it opened. A text box in the lower half
-of the screen (the in-match chat line) is behind the keyboard while it is up.
+input being typed into, so the keyboard closed the moment it opened.
 
 ## Graphics: WebGL 2 dressed as WebGL 1
 
