@@ -155,15 +155,23 @@ function resample(src, sw, box, dw, dh) {
   return dst;
 }
 
-/** One square icon: the wordmark scaled to `FILL` of the width and centred, on transparency. */
-function square(source, box, size) {
-  const w = Math.max(1, Math.round(size * FILL));
+/** One square icon: the wordmark scaled to `fill` of the width and centred, on `under` (an
+ *  [r, g, b] the transparent field is laid on) or on transparency. */
+function square(source, box, size, fill = FILL, under = null) {
+  const w = Math.max(1, Math.round(size * fill));
   const h = Math.max(1, Math.round((w * box.height) / box.width));
   const mark = resample(source.rgba, source.width, box, w, h);
   const canvas = Buffer.alloc(size * size * 4);
   const ox = (size - w) >> 1, oy = (size - h) >> 1;
   for (let y = 0; y < h; y++) {
     mark.copy(canvas, ((y + oy) * size + ox) * 4, y * w * 4, (y + 1) * w * 4);
+  }
+  if (under) {
+    for (let i = 0; i < canvas.length; i += 4) {
+      const a = canvas[i + 3] / 255;
+      for (let c = 0; c < 3; c++) canvas[i + c] = Math.round(canvas[i + c] * a + under[c] * (1 - a));
+      canvas[i + 3] = 255;
+    }
   }
   return canvas;
 }
@@ -312,3 +320,20 @@ write(join(root, "public", "favicon.ico"), ico([16, 24, 32, 48].map(at)));
 write(join(root, "public", "icon-192.png"), pngAt(192));
 write(join(root, "public", "icon-512.png"), pngAt(512));
 write(join(root, "public", "apple-touch-icon.png"), pngAt(180));
+// The Android launcher (docs/android.md). An ADAPTIVE icon (every Android the app supports, API
+// 26+) is two layers the launcher masks to its own shape: a black background
+// (`values/ic_launcher_background.xml`) and the wordmark as the foreground, on a 108 dp canvas of
+// which only the middle 66 dp is guaranteed visible — so the mark spans 60 % of it, inside that
+// circle. The legacy squares beside it are the mark on black, for any launcher that asks for them.
+// The launch splash (`drawable/splash.xml`) is that foreground on black too.
+const ANDROID_RES = join(root, "android", "app", "src", "main", "res");
+const DENSITIES = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
+for (const [density, scale] of Object.entries(DENSITIES)) {
+  const dir = join(ANDROID_RES, `mipmap-${density}`);
+  const fg = Math.round(108 * scale);
+  write(join(dir, "ic_launcher_foreground.png"), encodePng(square(source, box, fg, 0.6), fg));
+  const legacy = Math.round(48 * scale);
+  const onBlack = encodePng(square(source, box, legacy, 0.86, [0, 0, 0]), legacy);
+  write(join(dir, "ic_launcher.png"), onBlack);
+  write(join(dir, "ic_launcher_round.png"), onBlack);
+}

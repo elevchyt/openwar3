@@ -372,6 +372,15 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   game at first launch, so a player with no copy can still install and download one), and
   electron-builder's uninstaller is `RMDir /r $INSTDIR`, so the uninstaller refuses a folder that
   is a Warcraft III install (`customRemoveFiles`) — never remove that guard.
+- **Android:** read [`docs/android.md`](docs/android.md) before touching [`android/`](android/),
+  [`src/platform/android.ts`](src/platform/android.ts), [`src/ui/touchControls.ts`](src/ui/touchControls.ts)
+  or `tools/release-android.mjs`. The Android app is a Capacitor WebView around the same `dist/`,
+  and a SECOND implementation of `window.ow3native` — the install through the Storage Access
+  Framework served at `https://localhost/_ow3install/…` (the desktop's two routes and `Range` reads),
+  our files in the app's private storage, a GitHub-release APK updater. A bridge member with no
+  Android meaning is LEFT OUT, never stubbed to lie. Touch gestures are MOUSE gestures replayed
+  through the gamepad's drawn cursor, timed off the touches' own `timeStamp`s (a timer raced the
+  lift and turned double taps into holds). Every APK must be signed by THE key, for ever.
 - **Linux 32-bit:** read [`docs/linux.md`](docs/linux.md) before touching `electron/legacy/`,
   `tools/build-legacy-main.mjs` or the `linux32` scripts. Electron stopped publishing
   `linux-ia32` after **18.3.15**, so the i386 AppImage is that Electron (Chromium 100, Node 16)

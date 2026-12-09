@@ -1,0 +1,310 @@
+import { Capacitor } from "@capacitor/core";
+import { matchHost, virtualMouse } from "./gamepad";
+
+// TOUCH CONTROLS — the Android app's hands (docs/android.md), and any touch-only screen's.
+//
+// Warcraft III has no touch input at all, so the GESTURES are the developer's (the Android
+// port's brief) and every one of them is a MOUSE gesture said with fingers:
+//
+//   one finger, tap ................ left click
+//   two fingers, tap ............... right click (at the first finger; at the middle of the two
+//                                    when they land together)
+//   tap, then tap and HOLD ......... left button held down — drag it for a selection box
+//   tap, tap (quick) ............... double left click — every unit of that type on screen
+//   one finger, drag ............... the middle button held — WC3's drag-pan; on a menu, a
+//                                    scroll of the list under the finger
+//   two fingers, pinch ............. the wheel — zoom (ours, beyond the brief: a phone has no
+//                                    other way to reach it)
+//
+// It does not invent a second input path. Every gesture is replayed through the GAMEPAD's drawn
+// cursor (`virtualMouse`, ui/gamepad.ts) — the same hit test, the same pointer/mouse/click
+// events, the same `cursor:`-reading image the pad and the locked mouse already use — so every
+// handler in the game sees an ordinary mouse and nothing downstream knows a finger was
+// involved. What this file owns is only the DECISION: which mouse gesture a touch was.
+//
+// The browser's own reading of a touch is stopped at the window before anything sees it: the
+// trusted `pointerType: "touch"` pointer events (which would otherwise arrive as button 0 on
+// every handler, a drag as a selection box) and the compatibility mouse events, and the page
+// refuses the browser's pan and zoom (`touch-action: none`, style.css `.touch-controls`).
+
+/** A tap that moved further than this was a drag. Ours. */
+const TAP_SLOP = 12;
+/** A second touch inside this window after a tap is the second half of a double tap. Ours. It
+ *  is measured between the touches' own `timeStamp`s — when the finger moved, not when a busy
+ *  frame got round to the handler — so a match drawing slowly does not shrink it. */
+const DOUBLE_MS = 350;
+/** …and within this distance of the first. A finger is not a mouse: the second tap lands a
+ *  few pixels off the first, which is why the second click is snapped onto it. */
+const DOUBLE_SLOP = 40;
+/** A second touch held this long is not the quick half of a double tap. Measured between the
+ *  touches' own timestamps when the finger lifts — never with a timer, which a busy frame can
+ *  run AFTER the lift it was racing (the double tap then read as a hold and lost its second
+ *  click). Held still and let go, it is one plain click; moved, it is the held left button. */
+const HOLD_MS = 250;
+/** Two fingers that land within this of each other land TOGETHER: the click goes between them. */
+const TOGETHER_MS = 120;
+/** How far the fingers must spread or close before two fingers are a pinch, not a tap. */
+const PINCH_SLOP = 24;
+/** Pixels of spread per wheel notch. */
+const PINCH_NOTCH = 36;
+
+type Mode =
+  | "idle"
+  | "pending" // one finger down, not yet a tap or a drag
+  | "second" // a finger down inside a double-tap window, not yet a tap or a hold
+  | "pan" // the middle button is held
+  | "scroll" // a drag on a menu: the list under the finger scrolls
+  | "hold" // the left button is held
+  | "two" // two fingers down, not yet a tap or a pinch
+  | "pinch"
+  | "done"; // the gesture is spent; wait for every finger to come up
+
+const NO_MODS = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+
+let on = false;
+let mode: Mode = "idle";
+/** The finger the gesture is about, and where it started and last was. */
+let first = -1;
+let startX = 0;
+let startY = 0;
+let lastX = 0;
+let lastY = 0;
+let startAt = 0;
+/** The second finger of a two-finger gesture. */
+let second = -1;
+let secondX = 0;
+let secondY = 0;
+let secondAt = 0;
+/** Finger spread when the pinch began, and the notches already sent. */
+let spread0 = 0;
+let notches = 0;
+/** The last completed single tap, for the double tap. */
+let lastTap: { x: number; y: number; at: number } | null = null;
+/** The scrollable box a menu drag moves. */
+let scrollEl: Element | null = null;
+
+/** Are the touch controls in charge? The Android app always; a browser whose ONLY pointer is a
+ *  finger; and `?touch` for testing on a desktop under touch emulation. */
+export function touchControlsOn(): boolean {
+  return on;
+}
+
+function wanted(): boolean {
+  if (Capacitor.isNativePlatform()) return true;
+  if (new URLSearchParams(location.search).has("touch")) return true;
+  return matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
+}
+
+function touchById(list: TouchList, id: number): Touch | null {
+  for (let i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i];
+  return null;
+}
+
+function spread(a: Touch, b: Touch): number {
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+}
+
+function click(x: number, y: number, button: 0 | 2, clicks: number): void {
+  virtualMouse.moveTo(x, y, 0, 0);
+  virtualMouse.press(button, NO_MODS, clicks);
+  virtualMouse.release(button, NO_MODS, clicks);
+  if (button === 2) virtualMouse.contextMenu(NO_MODS);
+}
+
+/** Start holding the left button at the touch's START — the box is drawn from where the finger
+ *  went down, not from where it had wandered to when the hold was recognised. */
+function beginHold(): void {
+  mode = "hold";
+  virtualMouse.moveTo(startX, startY, 0, 0);
+  virtualMouse.press(0, NO_MODS, 1);
+  if (lastX !== startX || lastY !== startY) virtualMouse.moveTo(lastX, lastY);
+  lastTap = null;
+}
+
+/** The nearest box under (`x`, `y`) that can scroll vertically, or null. */
+function scrollableAt(x: number, y: number): Element | null {
+  for (const hit of document.elementsFromPoint(x, y)) {
+    for (let el: Element | null = hit; el; el = el.parentElement) {
+      if (el.id === "gamepad-veil" || el.classList.contains("gamepad-cursor")) break;
+      const style = getComputedStyle(el);
+      if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight) return el;
+    }
+  }
+  return null;
+}
+
+/** One finger has moved past the tap slop: in a match it is the middle button's drag-pan, on a
+ *  menu a scroll of what is under it (a middle drag does nothing there, and a list a finger
+ *  cannot scroll is a list half of which cannot be reached). */
+function beginDrag(): void {
+  if (matchHost()) {
+    mode = "pan";
+    virtualMouse.moveTo(startX, startY, 0, 0);
+    virtualMouse.press(1, NO_MODS, 0);
+    virtualMouse.moveTo(lastX, lastY, lastX - startX, lastY - startY);
+    return;
+  }
+  scrollEl = scrollableAt(startX, startY);
+  mode = "scroll";
+  if (scrollEl) scrollEl.scrollTop -= lastY - startY;
+}
+
+function onStart(e: TouchEvent): void {
+  if (!e.isTrusted) return;
+  e.preventDefault();
+  const now = e.timeStamp;
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i];
+    if (mode === "idle") {
+      first = t.identifier;
+      startX = lastX = t.clientX;
+      startY = lastY = t.clientY;
+      startAt = now;
+      const inWindow = lastTap && now - lastTap.at < DOUBLE_MS && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < DOUBLE_SLOP;
+      if (inWindow) {
+        mode = "second";
+      } else {
+        mode = "pending";
+        lastTap = null;
+        // The cursor goes where the finger is at once, so a finger RESTING on a command button
+        // raises its tooltip — the only way a touch screen can hover.
+        virtualMouse.moveTo(t.clientX, t.clientY, 0, 0);
+      }
+    } else if ((mode === "pending" || mode === "second") && second < 0) {
+      mode = "two";
+      second = t.identifier;
+      secondX = t.clientX;
+      secondY = t.clientY;
+      secondAt = now;
+      const a = touchById(e.touches, first);
+      spread0 = a ? spread(a, t) : 0;
+      notches = 0;
+      lastTap = null;
+    }
+    // A third finger, or a second one landing on a drag already under way, changes nothing.
+  }
+}
+
+function onMove(e: TouchEvent): void {
+  if (!e.isTrusted) return;
+  e.preventDefault();
+  const t = touchById(e.touches, first);
+  if (mode === "two" || mode === "pinch") {
+    const b = touchById(e.touches, second);
+    if (!t || !b) return;
+    const d = spread(t, b) - spread0;
+    if (mode === "two" && Math.abs(d) > PINCH_SLOP) {
+      mode = "pinch";
+      spread0 += Math.sign(d) * PINCH_SLOP;
+    }
+    if (mode !== "pinch") return;
+    const want = Math.trunc((spread(t, b) - spread0) / PINCH_NOTCH);
+    if (want === notches) return;
+    // The wheel goes where the fingers are, as a mouse's does where the cursor is.
+    virtualMouse.moveTo((t.clientX + b.clientX) / 2, (t.clientY + b.clientY) / 2, 0, 0);
+    while (notches !== want) {
+      const out = want > notches; // fingers spreading: zoom IN, which is the wheel turned up
+      notches += out ? 1 : -1;
+      virtualMouse.wheel(new WheelEvent("wheel", { deltaY: out ? -100 : 100, deltaMode: WheelEvent.DOM_DELTA_PIXEL }));
+    }
+    return;
+  }
+  if (!t) return;
+  const dx = t.clientX - lastX;
+  const dy = t.clientY - lastY;
+  lastX = t.clientX;
+  lastY = t.clientY;
+  const far = Math.hypot(lastX - startX, lastY - startY) > TAP_SLOP;
+  if (mode === "pending" && far) beginDrag();
+  else if (mode === "second" && far) beginHold();
+  else if (mode === "pan" || mode === "hold") virtualMouse.moveTo(lastX, lastY, dx, dy);
+  else if (mode === "scroll" && scrollEl) scrollEl.scrollTop -= dy;
+}
+
+function onEnd(e: TouchEvent): void {
+  if (!e.isTrusted) return;
+  e.preventDefault();
+  const cancelled = e.type === "touchcancel";
+  const now = e.timeStamp;
+  const lifted = (id: number): boolean => touchById(e.changedTouches, id) !== null;
+
+  if (mode === "pending" && lifted(first)) {
+    if (!cancelled) {
+      click(lastX, lastY, 0, 1);
+      lastTap = { x: lastX, y: lastY, at: now };
+    }
+    mode = "done";
+  } else if (mode === "second" && lifted(first)) {
+    if (!cancelled && lastTap) {
+      // The second click lands ON the first: a finger's second tap is a few pixels off, and a
+      // double click is one point clicked twice. Held too long, it was only a click.
+      if (now - startAt < HOLD_MS) click(lastTap.x, lastTap.y, 0, 2);
+      else click(startX, startY, 0, 1);
+    }
+    lastTap = null;
+    mode = "done";
+  } else if (mode === "hold" && lifted(first)) {
+    virtualMouse.release(0, NO_MODS, 1);
+    mode = "done";
+  } else if (mode === "pan" && lifted(first)) {
+    virtualMouse.release(1, NO_MODS, 0);
+    mode = "done";
+  } else if (mode === "two" && (lifted(first) || lifted(second))) {
+    if (!cancelled) {
+      // Two fingers that landed together click between them; otherwise the FIRST finger aims
+      // and the second is the button.
+      const together = secondAt - startAt < TOGETHER_MS;
+      const x = together ? (startX + secondX) / 2 : startX;
+      const y = together ? (startY + secondY) / 2 : startY;
+      click(x, y, 2, 1);
+    }
+    mode = "done";
+  } else if ((mode === "scroll" || mode === "pinch") && (lifted(first) || (second >= 0 && lifted(second)))) {
+    mode = "done";
+  }
+
+  if (e.touches.length === 0) {
+    mode = "idle";
+    first = -1;
+    second = -1;
+    scrollEl = null;
+  }
+}
+
+/**
+ * Take the page's touches. Run at import, before any other module adds a capture listener on
+ * the window — the gamepad's (ui/gamepad.ts `startGamepad`) reads a trusted pointerdown as the
+ * REAL MOUSE taking the pointer back and would hide the drawn cursor on every touch.
+ */
+function install(): void {
+  if (on || typeof window === "undefined" || !wanted()) return;
+  on = true;
+  document.documentElement.classList.add("touch-controls");
+  const opts = { capture: true, passive: false } as const;
+  window.addEventListener("touchstart", onStart, opts);
+  window.addEventListener("touchmove", onMove, opts);
+  window.addEventListener("touchend", onEnd, opts);
+  window.addEventListener("touchcancel", onEnd, opts);
+  // The browser's own reading of the same touch: a button-0 pointer, and the mouse events it
+  // makes up for pages that know only the mouse. Neither may reach the game.
+  const stopTouchPointer = (e: PointerEvent): void => {
+    if (e.isTrusted && e.pointerType === "touch") e.stopImmediatePropagation();
+  };
+  for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel", "pointerover", "pointerout", "pointerenter", "pointerleave", "gotpointercapture", "lostpointercapture"] as const) {
+    window.addEventListener(type, stopTouchPointer, { capture: true });
+  }
+  const stopCompatMouse = (e: MouseEvent): void => {
+    // Only the browser's made-up ones: `sourceCapabilities.firesTouchEvents` says a touch made
+    // it. The drawn cursor's own events are untrusted and pass.
+    const caps = (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities;
+    if (e.isTrusted && caps?.firesTouchEvents) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }
+  };
+  for (const type of ["mousedown", "mouseup", "mousemove", "click", "dblclick", "contextmenu"] as const) {
+    window.addEventListener(type, stopCompatMouse, { capture: true });
+  }
+}
+
+install();

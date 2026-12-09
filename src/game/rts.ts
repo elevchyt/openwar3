@@ -3947,7 +3947,7 @@ export class RtsController {
   /** L2: select the NEXT of the player's buildings in `buildingRank` order — one at a time,
    *  wrapping round — replacing the current selection. False when there is none to select
    *  (the host then leaves the camera where it is). */
-  cycleBuilding(): boolean {
+  cycleBuilding(restart = false): boolean {
     this.selectionAction();
     const ranked: Array<{ id: number; rank: [number, number] }> = [];
     for (const e of this.entries) {
@@ -3963,7 +3963,8 @@ export class RtsController {
     // Carry on from what the last press picked, or from the building selected now if the
     // player has clicked one since — so the cycle always moves on from what is on screen.
     const only = this.selected.size === 1 ? [...this.selected][0] : null;
-    const from = only !== null && ids.includes(only) ? only : this.lastCycledBuilding;
+    // `restart` (the touch layer's Town button after any other action) goes back to the hall.
+    const from = restart ? null : only !== null && ids.includes(only) ? only : this.lastCycledBuilding;
     const at = from !== null ? ids.indexOf(from) : -1;
     const id = ids[(at + 1) % ids.length];
     this.lastCycledBuilding = id;

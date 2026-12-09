@@ -1494,6 +1494,41 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
    is a CSS variable the module sets from its OBS table, in the 0.6-tall UI space. */
 .hud.hud-observer .hud-console,
 .hud.hud-observer .hud-idle-worker { display: none !important; }
+
+/* The touch layer's two buttons (ui/hud.ts buildTouchButtons, docs/android.md): Town and Army,
+   stacked down the far left of the frame, below where the hero bar hangs and above the
+   idle-worker button over the minimap. Sized as the idle-worker button is (68/1080 of the
+   stage) and a little larger, since a fingertip is not a cursor; both sizes are OURS. The art
+   carries its own gold frame, so nothing is drawn round it. */
+.hud-touch-buttons {
+  --touch-btn: calc(var(--stage-h) * 84 / 1080);
+  position: absolute;
+  left: calc(var(--stage-h) * 6 / 1080);
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--stage-h) * 14 / 1080);
+  z-index: 4;
+  pointer-events: none; /* the HUD root takes no mouse; the buttons opt back in */
+}
+.hud-touch-btn {
+  width: var(--touch-btn);
+  height: var(--touch-btn);
+  pointer-events: auto;
+  box-shadow: 0 0 calc(var(--stage-h) * 6 / 1080) rgba(0, 0, 0, 0.85);
+}
+.hud.hud-observer .hud-touch-buttons { display: none !important; }
+
+/* Touch controls (ui/touchControls.ts): the page takes every touch itself, so the browser may
+   neither pan nor zoom it, nor raise its long-press callout or text selection. */
+html.touch-controls,
+html.touch-controls body {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .fdf-topbar.fdf-observer .fdf-frame,
 .fdf-topbar.fdf-observer .console-backing,
 .fdf-topbar.fdf-observer .console-backing-top { visibility: hidden !important; }

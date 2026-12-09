@@ -30,6 +30,11 @@ import { QuestButtonFx } from "./questButtonFx";
 import { anyModalOpen } from "./modal";
 import { ObserverHud, OBS, clock as matchClockText, type ObserverSeat } from "./observerHud";
 import { REPLAY_SPEEDS } from "./replayPanel";
+import { touchControlsOn } from "./touchControls";
+import { matchHost } from "./gamepad";
+
+/** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
+const SELECT_UNIT_ICON = "ReplaceableTextures\\CommandButtons\\BTNSelectUnit.blp";
 import { gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
 
 /** Which upkeep band a food count falls in: 0 none, 1 low, 2 high — at the bands of this match
@@ -443,6 +448,8 @@ export interface HudDriver {
   idleWorkerCount(): number;
   /** Icon (BLP path) of the local player's worker, for the idle-worker button. */
   workerIcon(): string | null;
+  /** Icon (BLP path) of the local race's main hall, for the touch layer's Town button. */
+  hallIcon(): string | null;
   /** "-" — select the player's whole ARMY: every own unit that is not a worker, not a
    *  harvesting Ghoul or Shredder and not a transport (issue #131). False when there is
    *  none, so an empty grab leaves the current selection alone. `jump` (double-tap) also
@@ -1717,6 +1724,9 @@ export class GameHud {
         });
       }
     } else {
+      // A touch screen's two buttons down the left edge (docs/android.md) — a player's only:
+      // a watcher has no town and no army.
+      if (touchControlsOn()) this.root.appendChild(this.buildTouchButtons());
       // A PLAYER gets the observer's match clock too, in the same place under the medallion —
       // in every game but a campaign chapter (a mission is not a match against the clock).
       // The clock is ours, not the 1.30.4 console's: the observer HUD's (issue #168), shared.
@@ -1844,6 +1854,7 @@ export class GameHud {
   }
 
   dispose(): void {
+    this.touchAbort?.abort();
     this.observerHud?.dispose();
     this.devTools?.dispose();
     window.removeEventListener("keydown", this.onKey);
@@ -1939,6 +1950,7 @@ export class GameHud {
       if (this.matchClock.textContent !== time) this.matchClock.textContent = time;
     }
     this.updateIdleWorkers();
+    this.updateTouchButtons();
     // Last: the two refreshes above are what say which buttons are lit, and the effect is
     // simulated once for all of them (see ModalButtonFx).
     this.modalFx.tick(dtMs);
@@ -1984,6 +1996,79 @@ export class GameHud {
         this.idleIconSet = true;
       }
     }
+  }
+
+  // --- the touch layer's buttons (docs/android.md) ------------------------------------------
+  //
+  // A phone has no keyboard, so two things a hand does on one most often get a button of their
+  // own down the far left of the frame, clear of the hero bar above and the idle-worker button
+  // over the minimap below. They are OURS — WC3 has no such buttons — and their art is the
+  // game's: the race's own main hall, and `BTNSelectUnit` (NeutralAbilityFunc's "Select Unit").
+  //
+  //  - TOWN walks the player's buildings one press at a time: the main hall, the altar, the unit
+  //    producers, the upgrade buildings, the shops — the gamepad's L2 cycle (rts.ts
+  //    `buildingRank`), camera and all. Any OTHER action in between (a touch anywhere else, a
+  //    key) starts it again at the hall.
+  //  - ARMY is the "-" key: every own unit that is army, a second press inside the double-tap
+  //    window jumps the camera to it.
+
+  private touchBox: HTMLDivElement | null = null;
+  private touchTown: HTMLButtonElement | null = null;
+  private touchArmy: HTMLButtonElement | null = null;
+  private touchIconsSet = false;
+  private touchAbort: AbortController | null = null;
+  /** Something else was done since the Town button's last press: the next one starts at the hall. */
+  private townRestart = true;
+
+  private buildTouchButtons(): HTMLDivElement {
+    const box = document.createElement("div");
+    box.className = "hud-touch-buttons";
+    const button = (cls: string): HTMLButtonElement => {
+      const b = document.createElement("button");
+      b.className = `hud-iconbtn hud-touch-btn ${cls}`;
+      b.addEventListener("pointerdown", (e) => e.stopPropagation()); // never a world click
+      box.appendChild(b);
+      return b;
+    };
+    this.touchTown = button("hud-touch-town");
+    this.touchArmy = button("hud-touch-army");
+    onPress(this.touchTown, () => {
+      const host = matchHost();
+      if (!host?.canAct()) return;
+      host.cycleBuilding(this.townRestart);
+      this.townRestart = false;
+      this.refreshSelectionNow();
+    });
+    onPress(this.touchArmy, (e) => {
+      if (!this.acceptsInput()) return;
+      // A double TAP says so (`detail`, ui/touchControls.ts): its two presses reach this handler
+      // further apart than a keyboard's when the match is drawing slowly.
+      const again = this.tapAgain("-") || e.detail >= 2;
+      this.driver.selectAllArmy(again);
+      this.refreshSelectionNow();
+    });
+    // "Another action" is any other press or key. Read on the way DOWN, before the action itself
+    // runs, so the Town button's own press is the only one that leaves the cycle where it was.
+    this.touchAbort = new AbortController();
+    const interrupt = (e: Event): void => {
+      if (!(e.target instanceof Node) || !this.touchTown?.contains(e.target)) this.townRestart = true;
+    };
+    window.addEventListener("pointerdown", interrupt, { capture: true, signal: this.touchAbort.signal });
+    window.addEventListener("keydown", interrupt, { capture: true, signal: this.touchAbort.signal });
+    this.touchBox = box;
+    return box;
+  }
+
+  /** Set the two buttons' faces once their art is decoded (as `updateIdleWorkers` does). */
+  private updateTouchButtons(): void {
+    if (!this.touchBox || this.touchIconsSet) return;
+    const hall = this.driver.hallIcon();
+    const town = this.art(hall ? this.driver.blpUrl(hall) : null);
+    const army = this.art(this.driver.blpUrl(SELECT_UNIT_ICON));
+    if (!town || !army) return;
+    this.touchTown!.style.backgroundImage = `url(${town})`;
+    this.touchArmy!.style.backgroundImage = `url(${army})`;
+    this.touchIconsSet = true;
   }
 
   private lastTapKey = ""; // for double-tap detection (control-group / hero camera jump)

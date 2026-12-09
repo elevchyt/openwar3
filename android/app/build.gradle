@@ -1,0 +1,80 @@
+apply plugin: 'com.android.application'
+
+// THE VERSION IS package.json's (docs/android.md). The updater compares versionName against the
+// GitHub release's tag, and Android refuses an update whose versionCode is not higher than the
+// installed one's — so versionCode is the same three numbers packed: 0.4.30 → 4030.
+def ow3Version = new groovy.json.JsonSlurper().parse(file('../../package.json')).version as String
+def ow3Parts = ow3Version.tokenize('.-').take(3).collect { it.isInteger() ? it.toInteger() : 0 }
+def ow3VersionCode = ow3Parts[0] * 1000000 + ow3Parts[1] * 1000 + ow3Parts[2]
+
+// THE SIGNING KEY. Every OpenWar3 APK must be signed by the SAME key for ever, or Android refuses
+// the update and the player can only uninstall — losing their saves. It is never committed:
+// `android/keystore.properties` (gitignored) or the OW3_KEYSTORE_* environment names it.
+def ow3Keystore = new Properties()
+def ow3KeystoreFile = rootProject.file('keystore.properties')
+if (ow3KeystoreFile.exists()) ow3KeystoreFile.withInputStream { ow3Keystore.load(it) }
+def ow3Key = { String name, String env -> ow3Keystore.getProperty(name) ?: System.getenv(env) }
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+android {
+    namespace = "dev.elevchyt.openwar3"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "dev.elevchyt.openwar3"
+        minSdkVersion rootProject.ext.minSdkVersion
+        versionCode ow3VersionCode
+        versionName ow3Version
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        release {
+            if (ow3Key('storeFile', 'OW3_KEYSTORE_FILE')) {
+                storeFile file(ow3Key('storeFile', 'OW3_KEYSTORE_FILE'))
+                storePassword ow3Key('storePassword', 'OW3_KEYSTORE_PASSWORD')
+                keyAlias ow3Key('keyAlias', 'OW3_KEY_ALIAS')
+                keyPassword ow3Key('keyPassword', 'OW3_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // Not minified: the code that would shrink is the plugins', which Capacitor finds by
+            // reflection, and the APK is almost all web assets anyway.
+            minifyEnabled false
+            if (ow3Key('storeFile', 'OW3_KEYSTORE_FILE')) signingConfig signingConfigs.release
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

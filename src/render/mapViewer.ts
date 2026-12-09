@@ -85,7 +85,7 @@ import { loadLightningRegistry } from "../data/lightning";
 import { ageAfter, rewindFrame, seekFrame, specialFxPhaseAt, type SpecialFxClips } from "./specialFxClock";
 import { pickEffectSequence, yawPitchRollQuat } from "./effectAnim";
 import { loadAbilityRegistry, mdlPath, type AbilityRegistry, type AbilityDef, type BuffFx, isRepairCode, KNOWN_ABILITIES, TREE_UPGRADE_ABILITY, requiredHeroLevel, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, type AbilityLevel, iconAt, isStance, leavesForm } from "../data/abilities";
-import { isDesktopApp } from "../assets/nativeInstall";
+import { exitApp, isDesktopApp } from "../assets/nativeInstall";
 import { loadCommandStrings, disabledIconPath, isButtonIcon, MISSING_ICON_URL, iconFileCandidates, type CommandStrings } from "../data/commandStrings";
 import { resolveTipRefs } from "../data/tipRefs";
 import { loadItemRegistry, type ItemRegistry } from "../data/items";
@@ -176,6 +176,7 @@ import { Occlusion, type OccluderWidget } from "./occlusion";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
+import { touchControlsOn } from "../ui/touchControls";
 import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
 import type { PickVolume } from "./modelCollision";
@@ -12489,8 +12490,8 @@ export class MapViewerScene {
         this.jumpToSelection();
       },
       attackMoveAt: (clientX, clientY) => this.padAttackMove(clientX, clientY),
-      cycleBuilding: () => {
-        if (!this.rts?.cycleBuilding()) return;
+      cycleBuilding: (restart) => {
+        if (!this.rts?.cycleBuilding(restart)) return;
         const pos = this.rts.selectedPosition();
         if (pos) {
           this.target[0] = pos[0];
@@ -12631,6 +12632,13 @@ export class MapViewerScene {
   /** Command-card icon (BLP path) of the local race's worker, for the idle button. */
   /** The idle-worker button's art: war3skins' own `IdlePeon` key for the local race (and the
    *  map's war3mapSkin.txt over it), else — no install — the race's worker's icon. */
+  /** The local race's main hall's icon — the touch layer's Town button (ui/hud.ts). Read off
+   *  the race's own starting hall (`STARTING_UNITS`), `UnitBalance.type` "TownHall". */
+  private hallIcon(): string | null {
+    const hallId = (STARTING_UNITS[this.localRace] ?? []).map((s) => s.id).find((id) => this.registry.get(id)?.classification.includes("townhall"));
+    return (hallId && this.registry.get(hallId)?.icon) || null;
+  }
+
   private workerIcon(): string | null {
     const skinned = this.skinPath("IdlePeon");
     if (this.assetFiles().exists(skinned)) return skinned;
@@ -13232,6 +13240,7 @@ export class MapViewerScene {
       },
       idleWorkerCount: () => this.rts?.idleWorkerCount() ?? 0,
       workerIcon: () => this.workerIcon(),
+      hallIcon: () => this.hallIcon(),
       selectAllArmy: (jump) => {
         if (!this.rts?.selectAllArmy()) return false;
         if (jump) this.jumpToSelection();
@@ -13427,7 +13436,7 @@ export class MapViewerScene {
       // process (electron/main.mjs `window-all-closed`), whose `before-quit` also takes a LAN
       // host's relay down cleanly. A browser tab cannot close itself unless a script opened
       // it, so there the button does the nearest honest thing and leaves the match.
-      onExitProgram: () => (isDesktopApp() ? window.close() : endGame(false)),
+      onExitProgram: () => (isDesktopApp() ? exitApp() : endGame(false)),
       // (In a LAN match the window's close says `leave` to the room before it goes — main.ts
       // `onShellClosing` — so leaving this way is a departure, never a dropped connection.)
       // Pause Game / Resume Game — ONE button, and in a LAN match the request crosses the
@@ -21150,6 +21159,9 @@ export class MapViewerScene {
       // it, and in WC3 the view scrolls under the silhouette while you do (the ghost is
       // re-seated under the cursor every frame, so it rides along).
       this.pointerInWindow &&
+      // A finger has no resting place at the edge: the drawn cursor stays wherever the last
+      // touch was, and one near the border would scroll the view for ever (ui/touchControls.ts).
+      !touchControlsOn() &&
       !document.body.classList.contains("game-menu-open");
     let dx = 0;
     let dy = 0;
@@ -21929,7 +21941,9 @@ export class MapViewerScene {
           // Modifiers: Shift = add/remove from group; Ctrl or a double-click =
           // select all on-screen units of the same type.
           const t = performance.now();
-          const dbl = t - this.lastClickAt < 350 && Math.hypot(e.offsetX - this.lastClickX, e.offsetY - this.lastClickY) < 8;
+          // A synthetic click may SAY it is the second (`detail`): a double TAP's two halves are
+          // further apart than a mouse's (ui/touchControls.ts). A real mouse's pointerup says 0.
+          const dbl = e.detail >= 2 || (t - this.lastClickAt < 350 && Math.hypot(e.offsetX - this.lastClickX, e.offsetY - this.lastClickY) < 8);
           this.lastClickAt = t;
           this.lastClickX = e.offsetX;
           this.lastClickY = e.offsetY;

@@ -1,3 +1,5 @@
+// First of all on Android: the native bridge (`window.ow3native`) every later module reads.
+import "./platform/android";
 import "./render/frameCap"; // first: the desktop app's 300 fps cap patches requestAnimationFrame
 // The shared UI kit (packages/ui) first, so the game's own sheet can lay its pieces out.
 import "@openwar3/ui/fonts.css";
@@ -5,6 +7,9 @@ import "@openwar3/ui/ui.css";
 import "./style.css";
 // First, so its capture listener is the page's first: Alt+Enter must reach nothing else.
 import "./ui/fullscreen";
+// …then the touch layer, which must stop a finger's own pointer events before any other module's
+// capture listener reads them as the mouse (ui/touchControls.ts).
+import "./ui/touchControls";
 // …and before any button exists: a press is the left button's (`ow3-alt-press`).
 import "./ui/primaryPress";
 import "./net/wordLists"; // what a multiplayer name and a chat line may say

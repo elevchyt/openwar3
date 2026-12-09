@@ -80,8 +80,9 @@ export interface GamepadMatchHost {
   jumpToSelection(): void;
   /** Square: attack-move the selection to the point under the cursor — no reticle. */
   attackMoveAt(clientX: number, clientY: number): void;
-  /** L2: select the next of the player's buildings and centre on it. */
-  cycleBuilding(): void;
+  /** L2: select the next of the player's buildings and centre on it. `restart` starts the
+   *  cycle again at the main hall (the touch layer's Town button after any other action). */
+  cycleBuilding(restart?: boolean): void;
   /** D-pad: move the command-card selector by one slot. */
   cardMove(dx: number, dy: number): void;
   /** X while the selector is in charge: press the button under it. False when nothing was pressed. */
@@ -98,6 +99,12 @@ export interface GamepadMatchHost {
 }
 
 let host: GamepadMatchHost | null = null;
+
+/** The running match's side of the pad, or null on the menus. The touch layer's own buttons
+ *  (ui/touchButtons.ts) speak to the match through it too. */
+export function matchHost(): GamepadMatchHost | null {
+  return host;
+}
 
 /** Install (or, with null, remove) the running match's side of the pad. */
 export function setGamepadHost(h: GamepadMatchHost | null): void {
@@ -1085,7 +1092,11 @@ function releaseAt(b: number, m: Mods, clicks: number, contextMenu: boolean): vo
   heldMask &= ~(BUTTON_BIT[b] ?? 0);
   const upAt = captureEl ?? hit(cx, cy) ?? under;
   if (heldMask === 0) captureEl = null;
-  upAt.dispatchEvent(pointerEvent("pointerup", b));
+  // `clicks` rides the pointerup too: a real mouse's is 0, so the world's double-click test
+  // (mapViewer, "a double-click = select all on-screen units of the same type") reads a count
+  // only from a click that SAID it was the second — a double TAP, whose two halves are further
+  // apart in time than a mouse's (ui/touchControls.ts).
+  upAt.dispatchEvent(pointerEvent("pointerup", b, null, true, clicks));
   upAt.dispatchEvent(mouseEvent("mouseup", b, null, true, true, clicks));
   // The click lands on the nearest element both ends of it share, as it does for a mouse.
   const end = hit(cx, cy);
@@ -1125,6 +1136,15 @@ export const virtualMouse = {
     relayingMouse(() => {
       for (const b of [...pressedOn.keys()]) releaseAt(b, NO_MODS, 0, false);
       hideCursor();
+    });
+  },
+  /** Move the drawn cursor to (`x`, `y`) — a TOUCH lands where the finger is, not a delta away
+   *  (ui/touchControls.ts). `mx`/`my` are the movement the event reports, which the middle
+   *  button's drag-pan reads (`midPan`); by default how far the cursor went. */
+  moveTo(x: number, y: number, mx?: number, my?: number): void {
+    relayingMouse(() => {
+      if (!cursorOn) showCursor();
+      moveCursor(x, y, mx, my);
     });
   },
   moveBy(dx: number, dy: number, m: Mods): void {

@@ -50,6 +50,12 @@ interface NativeBridge {
   saveCustomKeys?(bytes: Uint8Array): Promise<void>;
   /** Keep a map a LAN game handed us in `Maps\Download\`. Absent on a shell older than it. */
   saveMap?(name: string, bytes: Uint8Array): Promise<void>;
+  /** Where the install's two routes are served, when not at `ow3-install://local` — the Android
+   *  app serves them on the page's own origin (src/platform/android.ts), because its WebView
+   *  will not fetch a scheme it does not know. */
+  installBase?: string;
+  /** Quit the app — Exit Program. Absent on the desktop, whose `window.close()` does it. */
+  exit?(): void;
   update: {
     state(): Promise<UpdateState>;
     download(): Promise<void>;
@@ -158,8 +164,17 @@ export function onServersFound(fn: (urls: string[]) => void): () => void {
   return () => { live = false; stop(); };
 }
 
-/** Running inside the desktop app. */
+/** Running inside the desktop app — or the Android app, which hands the page the same bridge
+ *  (src/platform/android.ts) and is a "desktop app" in every sense the page asks about: a shell
+ *  that remembers the install and keeps our files. */
 export const isDesktopApp = (): boolean => bridge() !== null;
+
+/** Quit the app (Exit Program): the shell's own exit where it has one, else close the window. */
+export function exitApp(): void {
+  const native = bridge();
+  if (native?.exit) native.exit();
+  else window.close();
+}
 
 /** Say goodbye before the desktop window closes (`ow3native.onClosing`). A no-op in a browser,
  *  where `pagehide` is all there is (LanLobby's constructor). */
@@ -198,7 +213,8 @@ export async function pickNativeInstall(): Promise<PickedFolder | null> {
 
 /** `local` is the scheme's host and means nothing: a `standard` scheme needs an origin, and
  *  there is only ever one install. */
-const fileUrl: FileUrl = (path) => `ow3-install://local/file?path=${encodeURIComponent(path)}`;
+const installBase = (): string => bridge()?.installBase ?? "ow3-install://local";
+const fileUrl: FileUrl = (path) => `${installBase()}/file?path=${encodeURIComponent(path)}`;
 
 /**
  * Read the remembered folder into the same `PickedInstall` the browser's picker produces, so
@@ -210,7 +226,7 @@ const fileUrl: FileUrl = (path) => `ow3-install://local/file?path=${encodeURICom
  * megabytes on a list — where the browser's picker, whose `File`s are handles, spends none.
  */
 export async function loadNativeInstall(): Promise<PickedInstall> {
-  const res = await fetch("ow3-install://local/manifest.json");
+  const res = await fetch(`${installBase()}/manifest.json`);
   // The shell sends its reason as the body (electron/install.mjs `serveInstall`).
   if (!res.ok) throw new Error((await res.text().catch(() => "")) || `The install could not be read (${res.status}).`);
   const manifest = (await res.json()) as InstallManifest;

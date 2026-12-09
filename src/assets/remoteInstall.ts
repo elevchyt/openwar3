@@ -63,7 +63,9 @@ export const fetchInstallGameText = async (url: FileUrl, path: string): Promise<
 export async function rangedReader(url: FileUrl, path: string): Promise<ByteReader> {
   const head = await fetch(url(path), { method: "HEAD" });
   if (!head.ok) throw new Error(`${path}: ${head.status} ${head.statusText}`);
-  const size = Number(head.headers.get("content-length") ?? 0);
+  // `x-ow3-size` first: the Android app answers from a WebView request hook, where an empty HEAD
+  // body may have its Content-Length rewritten on the way to the page (src/platform/android.ts).
+  const size = Number(head.headers.get("x-ow3-size") ?? head.headers.get("content-length") ?? 0);
   return {
     size,
     slice: async (start, end) => {
