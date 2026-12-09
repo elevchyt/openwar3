@@ -51,7 +51,7 @@ game sees an ordinary mouse:
 
 | Gesture | Mouse |
 |---|---|
-| one finger, tap | left click — on a bare GOLD MINE it only moves the cursor there (see below) |
+| one finger, tap | left click — on a GOLD MINE it only moves the cursor there (see below) |
 | two fingers, tap | right click (at the first finger; between them when they land together) |
 | tap, then tap and hold (and drag) | left button held — a selection box |
 | tap, tap | double left click — every unit of that type on screen; on a gold mine, the one click that selects it |
@@ -88,9 +88,10 @@ options) — never the game's art:
 
 **Gold mines take a double tap** (the developer's rule, the one exception): a mine's pick reaches
 300 units round the rock (`rts.ts` `minePickAt`), so single taps meant for the ground beside it
-kept selecting it. A single tap that would select a bare mine — nothing else under it, no order
-armed, the tap on the world rather than on the HUD (`tapSelectsMine`, `selectsMineAt`) — only
-puts the cursor on it; a double tap (or the Left Click button) selects it.
+kept selecting it. A single tap that would select a mine — a bare one, or the Haunted or
+Entangled Gold Mine built over one (its building, or its rock inside the same 300 units); nothing
+else under it, no order armed, the tap on the world rather than on the HUD (`tapSelectsMine`,
+`selectsMineAt`) — only puts the cursor on it; a double tap (or the Left Click button) selects it.
 - **Chat** (a speech scroll), in the console's bottom-right corner over its frame: opens or puts
   away the chat line (the gamepad's L3+R3 path). Focusing the line brings up the phone's keyboard,
   and in touch mode the line rides at the TOP of the frame, clear of it (see "The keyboard").

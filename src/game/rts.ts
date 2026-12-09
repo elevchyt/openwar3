@@ -7173,16 +7173,30 @@ export class RtsController {
     // Empty ground: keep the current selection (no manual deselect).
   }
 
-  /** Would a plain left click at (cssX, cssY) select a bare GOLD MINE — nothing else under it?
-   *  `selectAt`'s own order of tests, unit by unit: a body, a covered mine's building, a ground
-   *  item, then the mine's broad 300 radius. The touch layer asks (ui/touchControls.ts): on a
-   *  touch screen a single tap on a mine only moves the cursor and a double tap selects it — the
-   *  developer's rule, since that radius swallowed taps meant for the ground around the mine. */
+  /** Would a plain left click at (cssX, cssY) select a GOLD MINE — a bare one, or the Haunted or
+   *  Entangled Gold Mine raised over one — and nothing else under it? `selectAt`'s own order of
+   *  tests: a body (which is the mine only if it is a covered mine's building), then a ground
+   *  item, then the mine's broad 300 radius (a bare rock, or the building covering it —
+   *  `mineCoverAt`). The touch layer asks (ui/touchControls.ts): on a touch screen a single tap
+   *  on a mine only moves the cursor and a double tap selects it — the developer's rule, since
+   *  that radius swallowed taps meant for the ground around the mine. A covered mine is still a
+   *  mine to the player, and its building answers to the same 300 radius, so it takes the same
+   *  double tap (it answered only for a bare rock once, and the night elf's and the undead's
+   *  mines selected on one tap). */
   selectsMineAt(cssX: number, cssY: number): boolean {
-    if (this.pickAt(cssX, cssY) !== null || this.mineCoverAt(cssX, cssY) !== null) return false;
+    const id = this.pickAt(cssX, cssY);
+    if (id !== null) return this.isMineCover(id);
     const g = this.groundPoint(cssX, cssY);
     if (!g || this.itemAt(g[0], g[1], ITEM_PICK_RADIUS)) return false;
-    return this.minePickAt(g[0], g[1], 300).mine !== null;
+    const pick = this.minePickAt(g[0], g[1], 300);
+    return pick.mine !== null || pick.cover !== null;
+  }
+
+  /** Is this unit the building standing on a gold mine — a Haunted or an Entangled Gold Mine,
+   *  finished or rising (the same link `coverGold` reads)? */
+  private isMineCover(id: number): boolean {
+    const mineId = this.sim.units.get(id)?.mineId ?? 0;
+    return mineId > 0 && this.sim.mines.get(mineId)?.entangledBy === id;
   }
 
   /** Select every on-screen own entity of a given type (Ctrl-click / double-click).
