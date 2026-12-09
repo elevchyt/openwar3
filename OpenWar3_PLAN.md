@@ -213,6 +213,9 @@ tracker: [`docs/multiplayer.md`](docs/multiplayer.md).
 
 - **Desktop releases** — GitHub Releases, built with `pnpm release` / `release:win` /
   `release:linux32`; the app updates itself.
+- **Android releases** — the APK on the same GitHub Release, built and uploaded by the
+  `Android release` workflow when the release is published (the signing key lives only in the
+  repository's secrets); the app updates itself.
 - **Relays, the replay service and the event log** — Railway. They hold no game data: a relay never
   needs to know a unit's stats, because no server runs the sim.
 - **Landing page** — `web/`, deployed to Vercel; its download links read the newest GitHub release.

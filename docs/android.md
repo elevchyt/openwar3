@@ -190,9 +190,17 @@ Needs a JDK 21 (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`, default `~/And
 - `pnpm android:sync` — build `dist/` and copy it into `android/`.
 - `pnpm dist:android:debug` — a debug APK (SDK debug key) in `release/`, for testing on a device.
 - `pnpm dist:android` — the signed release APK, `release/OpenWar3-<version>-android.apk`.
-- `pnpm release:android` — that, uploaded to the `v<version>` release (`gh release upload`). Run it
-  beside `release`, `release:win` and `release:linux32`; the app's updater only reads a PUBLISHED
-  release, so upload before publishing the draft.
+- `pnpm release:android` — that, uploaded to the `v<version>` release (`gh release upload`). This is
+  what the workflow runs; on a machine it needs the key (see "Releasing from a machine").
+
+**Every release ships an APK, and it is built by the workflow** ("Releasing from GitHub"): cut the
+desktop release as always (`release`, `release:win`, `release:linux32`, publish the draft), and
+publishing fires `Android release`, which uploads `OpenWar3-<version>-android.apk` onto it. Then
+CHECK it: `gh run list --workflow android-release.yml` shows a green run for the tag, and the
+release lists the APK. If no run started (a release published by the workflow token, or a tag cut
+before the workflow was on `main`), start it by hand: `gh workflow run android-release.yml -f
+tag=vX.Y.Z`. The app's updater reads only the PUBLISHED latest release, so for the minutes the
+workflow takes, Android players simply see the previous version — nothing breaks.
 
 `android/app/src/main/assets/public` is the copied `dist/` and is gitignored; `cap sync` refills it.
 

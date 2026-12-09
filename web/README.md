@@ -21,7 +21,8 @@ pnpm build        # typecheck + production build
 - The Windows button is ONE installer for 32- and 64-bit Windows (`OpenWar3-Setup-<version>.exe`,
   built with `pnpm release:win` at the repo root, see `../docs/windows.md`).
 - The Android button is the sideloaded, self-updating APK (`OpenWar3-<version>-android.apk`, built
-  with `pnpm release:android` at the repo root, see `../docs/android.md`). An Android visitor sees
+  and uploaded by the `Android release` workflow when a release is published, see
+  `../docs/android.md`). An Android visitor sees
   it first.
 
 **A failed GitHub call never replaces a good page.** The home page is ISR (`revalidate = 300`),

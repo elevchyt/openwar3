@@ -380,7 +380,13 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   our files in the app's private storage, a GitHub-release APK updater. A bridge member with no
   Android meaning is LEFT OUT, never stubbed to lie. Touch gestures are MOUSE gestures replayed
   through the gamepad's drawn cursor, timed off the touches' own `timeStamp`s (a timer raced the
-  lift and turned double taps into holds). Every APK must be signed by THE key, for ever.
+  lift and turned double taps into holds). Every APK must be signed by THE key, for ever — and
+  that key exists only in the repository's Actions secrets, so **every release's APK is built by
+  the `Android release` workflow** (`.github/workflows/android-release.yml`), never on a
+  developer's machine: it fires when the release is PUBLISHED. Cutting a release is not finished
+  until that run is green and `OpenWar3-<version>-android.apk` is on the release
+  (`gh run list --workflow android-release.yml`; if it never started, `gh workflow run
+  android-release.yml -f tag=vX.Y.Z`) — without it Android players never hear of the update.
 - **Linux 32-bit:** read [`docs/linux.md`](docs/linux.md) before touching `electron/legacy/`,
   `tools/build-legacy-main.mjs` or the `linux32` scripts. Electron stopped publishing
   `linux-ia32` after **18.3.15**, so the i386 AppImage is that Electron (Chromium 100, Node 16)
