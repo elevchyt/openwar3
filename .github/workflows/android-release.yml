@@ -1,0 +1,86 @@
+# Build the Android app and put it on a GitHub release (docs/android.md "Releasing from GitHub").
+#
+# The same `tools/release-android.mjs --publish` a developer runs at home, run here with THE
+# signing key out of the repository's secrets, so a release can be finished from any machine:
+#
+#   OW3_KEYSTORE_BASE64   the .jks, base64 (`base64 -w0 signing/openwar3-release.jks`)
+#   OW3_KEYSTORE_PASSWORD its password
+#   OW3_KEY_ALIAS         openwar3
+#   OW3_KEY_PASSWORD      the key's password (the same as the store's: it is a PKCS12 store)
+#
+# It runs by itself when a release is PUBLISHED (after the desktop builds were uploaded to it),
+# and by hand from the Actions tab — or `gh workflow run android-release.yml -f tag=v0.4.31` —
+# for a release that already exists. Either way it builds the TAG, whose package.json version
+# names the APK, and replaces an APK already there (`--clobber`). A tag older than the Android
+# app (no android/ folder) is skipped rather than failed.
+name: Android release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and upload to (e.g. v0.4.31). Empty = the latest release."
+        required: false
+
+permissions:
+  contents: write # the APK is uploaded to the release
+
+concurrency:
+  group: android-release-${{ github.event.release.tag_name || inputs.tag || 'latest' }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Which tag
+        id: tag
+        run: |
+          tag="${{ github.event.release.tag_name || inputs.tag }}"
+          if [ -z "$tag" ]; then tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName); fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Building $tag"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+      - name: Has the Android app
+        id: has
+        run: |
+          if [ -d android ] && [ -f tools/release-android.mjs ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::notice::${{ steps.tag.outputs.tag }} predates the Android app; nothing to build."; fi
+      - if: steps.has.outputs.ok == 'true'
+        run: corepack enable
+      - if: steps.has.outputs.ok == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.has.outputs.ok == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - if: steps.has.outputs.ok == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: The signing key
+        if: steps.has.outputs.ok == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.OW3_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::The OW3_KEYSTORE_BASE64 secret is not set (docs/android.md)."; exit 1; fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/openwar3-release.jks"
+          echo "OW3_KEYSTORE_FILE=$RUNNER_TEMP/openwar3-release.jks" >> "$GITHUB_ENV"
+      - name: Build and upload
+        if: steps.has.outputs.ok == 'true'
+        env:
+          OW3_KEYSTORE_PASSWORD: ${{ secrets.OW3_KEYSTORE_PASSWORD }}
+          OW3_KEY_ALIAS: ${{ secrets.OW3_KEY_ALIAS }}
+          OW3_KEY_PASSWORD: ${{ secrets.OW3_KEY_PASSWORD }}
+        run: node tools/release-android.mjs --publish
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/openwar3-release.jks"

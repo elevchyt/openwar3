@@ -140,21 +140,48 @@ come back.
 
 Android installs an update only if it is signed by the SAME key as the installed app. A lost key
 means every player must uninstall (losing their saves, which live in the app's storage) and
-reinstall. So:
+reinstall.
 
-1. Make it once:
-   `keytool -genkeypair -v -keystore ~/openwar3-release.jks -keyalg RSA -keysize 4096 -validity 36500 -alias openwar3`
-2. Back the `.jks` and its passwords up somewhere that is not this machine.
-3. Point the build at it with `android/keystore.properties` (gitignored):
-   ```
-   storeFile=/home/<you>/openwar3-release.jks
-   storePassword=…
-   keyAlias=openwar3
-   keyPassword=…
-   ```
-   or `OW3_KEYSTORE_FILE`/`OW3_KEYSTORE_PASSWORD`/`OW3_KEY_ALIAS`/`OW3_KEY_PASSWORD`.
+THE key was made on 2026-12-09 (RSA 4096, alias `openwar3`, a PKCS12 store with one password for
+store and key; certificate SHA-256
+`73:E8:EC:87:0C:CE:24:11:F9:99:13:DB:D8:CB:F3:0E:3D:7F:ED:13:29:B9:C3:AF:6F:A0:F9:E7:C1:90:E0:8C`
+— `apksigner verify --print-certs` on any release APK must show it). It lives in the
+repository's Actions secrets, and a release is built ON GITHUB:
 
-`tools/release-android.mjs` refuses to build a release without it.
+| Secret | |
+|---|---|
+| `OW3_KEYSTORE_BASE64` | the `.jks`, base64 |
+| `OW3_KEYSTORE_PASSWORD` | its password |
+| `OW3_KEY_ALIAS` | `openwar3` |
+| `OW3_KEY_PASSWORD` | the same password |
+
+A secret cannot be read back out of GitHub, so the secrets are where the key is USED, not a
+backup of it: keep the `.jks` and its password somewhere safe off GitHub as well.
+
+### Releasing from GitHub
+
+`.github/workflows/android-release.yml` runs `tools/release-android.mjs --publish` with the key
+decoded from those secrets. It fires by itself when a release is PUBLISHED, and by hand from the
+Actions tab (`gh workflow run android-release.yml -f tag=v0.4.31`; no tag = the latest release)
+— either way it builds the TAG and uploads `OpenWar3-<version>-android.apk` onto it, replacing
+one already there. GitHub runs a `release` event's workflow from the tagged commit and a manual
+run from the default branch, so the workflow file has to be on `main` (and in the tag) to run.
+
+### Releasing from a machine
+
+`tools/release-android.mjs` refuses to build a release without the key, which it is handed as
+`android/keystore.properties` (gitignored):
+
+```
+storeFile=/path/to/openwar3-release.jks
+storePassword=…
+keyAlias=openwar3
+keyPassword=…
+```
+
+or as `OW3_KEYSTORE_FILE`/`OW3_KEYSTORE_PASSWORD`/`OW3_KEY_ALIAS`/`OW3_KEY_PASSWORD`. A DEBUG
+build (`--debug`, or `gradlew assembleDebug`) is signed with the SDK's own debug key, so a phone
+carrying one must uninstall it before it can take a release APK (and the other way round).
 
 ## Building
 

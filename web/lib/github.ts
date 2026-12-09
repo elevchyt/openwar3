@@ -24,8 +24,8 @@ export const PLATFORMS: ReadonlyArray<{ id: Platform; label: string; format: str
   { id: "macos", label: "macOS", format: "DMG", ships: false },
   // A sideloaded APK that updates itself from the release (../docs/android.md). `ships` only
   // decides what the button does while GitHub is unreachable; with GitHub up, the button is live
-  // the day a release carries `OpenWar3-<version>-android.apk`. Make it true from then on.
-  { id: "android", label: "Android", format: "APK", ships: false },
+  // the day a release carries `OpenWar3-<version>-android.apk` — v0.4.30 was the first.
+  { id: "android", label: "Android", format: "APK", ships: true },
 ];
 
 /** Which release asset belongs to a platform — the three targets in the root package.json's
