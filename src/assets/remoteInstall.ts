@@ -66,10 +66,16 @@ export async function rangedReader(url: FileUrl, path: string): Promise<ByteRead
   // `x-ow3-size` first: the Android app answers from a WebView request hook, where an empty HEAD
   // body may have its Content-Length rewritten on the way to the page (src/platform/android.ts).
   const size = Number(head.headers.get("x-ow3-size") ?? head.headers.get("content-length") ?? 0);
+  // The Android app takes the slice in the URL instead (`x-ow3-ranges: query`): its WebView
+  // applies a Range HEADER to the hook's answer a second time (android/…/InstallStore.java), so
+  // every slice not starting at byte 0 failed. The desktop shell and the dev server read the header.
+  const byQuery = head.headers.get("x-ow3-ranges") === "query";
   return {
     size,
     slice: async (start, end) => {
-      const res = await fetch(url(path), { headers: { Range: `bytes=${start}-${end - 1}` } });
+      const res = byQuery
+        ? await fetch(`${url(path)}&range=${start}-${end - 1}`)
+        : await fetch(url(path), { headers: { Range: `bytes=${start}-${end - 1}` } });
       if (!res.ok) throw new Error(`${path} [${start},${end}): ${res.status}`);
       return new Uint8Array(await res.arrayBuffer());
     },

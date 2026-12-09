@@ -468,16 +468,52 @@ final class InstallStore {
         return o;
     }
 
-    private byte[] readRange(Node n, long start, int length) throws IOException {
-        Open o = opened(n);
-        ByteBuffer buf = ByteBuffer.allocate(length);
-        long pos = start;
-        while (buf.hasRemaining()) {
-            int r = o.channel.read(buf, pos); // positional: no shared seek, safe across threads
-            if (r < 0) break;
-            pos += r;
+    /**
+     * One slice of `n`, STREAMED: the WebView pulls it through a few kilobytes at a time. Read
+     * into one array first, a CASC mount's largest slice (117 MB on 1.30.4) plus the temporary
+     * direct buffer FileChannel copies it through was past the app's 256 MB heap, and the whole
+     * app died of an OutOfMemoryError mid-load. Positional reads, so the slices the WebView asks
+     * for at once share the descriptor with no seek between them; and the descriptor is looked
+     * up per read, so one evicted from `open` meanwhile is simply opened again.
+     */
+    private final class RangeStream extends InputStream {
+        private static final int CHUNK = 1 << 20;
+        private final Node n;
+        private long pos;
+        private final long end; // exclusive
+
+        RangeStream(Node n, long start, long end) {
+            this.n = n;
+            this.pos = start;
+            this.end = end;
         }
-        return Arrays.copyOf(buf.array(), buf.position());
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (pos >= end) return -1;
+            if (len == 0) return 0;
+            ByteBuffer buf = ByteBuffer.wrap(b, off, (int) Math.min(Math.min(len, CHUNK), end - pos));
+            int r;
+            try {
+                r = opened(n).channel.read(buf, pos);
+            } catch (java.nio.channels.ClosedChannelException e) {
+                r = opened(n).channel.read(buf, pos); // evicted between the lookup and the read
+            }
+            if (r <= 0) return -1;
+            pos += r;
+            return r;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            return read(one, 0, 1) < 0 ? -1 : one[0] & 0xff;
+        }
+
+        @Override
+        public int available() {
+            return (int) Math.min(Integer.MAX_VALUE, end - pos);
+        }
     }
 
     /** Answer one request under PREFIX: `/manifest.json`, or `/file?path=<rel>` honouring Range. */
@@ -497,12 +533,20 @@ final class InstallStore {
                 Map<String, String> h = headers();
                 h.put("Accept-Ranges", "bytes");
                 h.put("X-OW3-Size", String.valueOf(size));
-                h.put("Access-Control-Expose-Headers", "content-length, content-range, accept-ranges, x-ow3-size");
+                // The slice is named in the QUERY (`&range=start-end`), never in a Range header: the
+                // WebView applies a request's Range to an intercepted response AGAIN — it skips
+                // `start` bytes into whatever stream it is handed — so a slice cut here was skipped
+                // past its own end and every read that did not start at byte 0 failed with
+                // net::ERR_FAILED (found on a Mali phone, WebView 158). This header tells the page
+                // (assets/remoteInstall.ts `rangedReader`) to ask that way.
+                h.put("X-OW3-Ranges", "query");
+                h.put("Access-Control-Expose-Headers", "content-length, content-range, accept-ranges, x-ow3-size, x-ow3-ranges");
                 if ("HEAD".equalsIgnoreCase(req.getMethod())) {
                     h.put("Content-Length", String.valueOf(size));
                     return new WebResourceResponse("application/octet-stream", null, 200, "OK", h, new ByteArrayInputStream(new byte[0]));
                 }
-                String range = header(req, "Range");
+                String q = req.getUrl().getQueryParameter("range");
+                String range = q != null ? "bytes=" + q : header(req, "Range");
                 Matcher m = range == null ? null : RANGE.matcher(range);
                 if (m != null && m.matches()) {
                     long start = Long.parseLong(m.group(1));
@@ -511,10 +555,10 @@ final class InstallStore {
                         h.put("Content-Range", "bytes */" + size);
                         return new WebResourceResponse("application/octet-stream", null, 416, "Range Not Satisfiable", h, new ByteArrayInputStream(new byte[0]));
                     }
-                    byte[] body = readRange(n, start, (int) Math.min(Integer.MAX_VALUE - 8, end - start + 1));
-                    h.put("Content-Range", "bytes " + start + "-" + (start + body.length - 1) + "/" + size);
-                    h.put("Content-Length", String.valueOf(body.length));
-                    return new WebResourceResponse("application/octet-stream", null, 206, "Partial Content", h, new ByteArrayInputStream(body));
+                    opened(n); // fail HERE, as a 500 the page can read, if the file will not open
+                    h.put("Content-Range", "bytes " + start + "-" + end + "/" + size);
+                    h.put("Content-Length", String.valueOf(end - start + 1));
+                    return new WebResourceResponse("application/octet-stream", null, 206, "Partial Content", h, new RangeStream(n, start, end + 1));
                 }
                 // The whole file: streamed, and closed when the WebView has read it.
                 ParcelFileDescriptor pfd = resolver.openFileDescriptor(DocumentsContract.buildDocumentUriUsingTree(tree, n.docId), "r");

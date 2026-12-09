@@ -18,7 +18,7 @@ it in a browser. The Android app is a second implementation of that object:
 
 | Desktop (Electron) | Android |
 |---|---|
-| `ow3-install://` scheme, read off disk (`electron/install.mjs`) | the Storage Access Framework tree the player picked, served at `https://localhost/_ow3install/…` by a request hook (`InstallStore.java`, `OW3WebViewClient.java`) — the same two routes, the same `Range` reads |
+| `ow3-install://` scheme, read off disk (`electron/install.mjs`) | the Storage Access Framework tree the player picked, served at `https://localhost/_ow3install/…` by a request hook (`InstallStore.java`, `OW3WebViewClient.java`) — the same two routes and the same ranged reads, the range named in the QUERY (see "Reading the install") |
 | the data folder (`electron/dataDir.mjs`): `replays/`, `saves/`, `CustomMapData/`, `.logs/` | the app's private storage (`Context.getFilesDir()`, Capacitor's `Directory.Data`), same folder names, the stores ported to TS on `@capacitor/filesystem` (`src/platform/android.ts`) |
 | `electron-updater` (`electron/updates.mjs`) | `Updater.java`: the latest GitHub release's `OpenWar3-<version>-android.apk`, handed to the system installer |
 | Exit Program → `window.close()` | `ow3native.exit` → `App.exitApp()` |
@@ -125,6 +125,26 @@ Needs a JDK 21 (`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`, default `~/And
   release, so upload before publishing the draft.
 
 `android/app/src/main/assets/public` is the copied `dist/` and is gitignored; `cap sync` refills it.
+
+## Reading the install
+
+Two traps, both found on the first phone. A slice of a `data.NNN` is asked for as
+`/file?path=…&range=start-end`, never with a `Range` header: the WebView applies a request's
+`Range` to an intercepted response a SECOND time (it skips `start` bytes into the stream it is
+handed), so every slice that did not begin at byte 0 failed with `net::ERR_FAILED` and the load
+gate said "Failed to fetch". The HEAD answer's `X-OW3-Ranges: query` is what tells
+`rangedReader` (assets/remoteInstall.ts) to ask that way; the desktop shell and the dev server
+still read the header. And a slice is STREAMED (`InstallStore.RangeStream`), never read into one
+array: the mount's largest slice is 117 MB, which with FileChannel's temporary copy was past the
+app's 256 MB heap and killed the whole app with an OutOfMemoryError.
+
+## The keyboard
+
+The activity is `windowSoftInputMode="adjustNothing"`: the keyboard sits OVER the game and the
+page keeps its size. Resized, the game was squashed into the strip above the keyboard, and the
+menu screens rebuild their layout on every `resize` (`ui/fdf/render.ts`), which replaced the very
+input being typed into, so the keyboard closed the moment it opened. A text box in the lower half
+of the screen (the in-match chat line) is behind the keyboard while it is up.
 
 ## Graphics: WebGL 2 dressed as WebGL 1
 
