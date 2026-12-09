@@ -76,7 +76,8 @@ double taps explicit `timestamp`s, a headless SwiftShader page is far slower tha
 options) — never the game's art:
 
 - **Town** (a keep), at the far left: select and centre the next of the player's buildings — main
-  hall, altar, unit producers, upgrade buildings, shops — the gamepad's L2 cycle (`rts.ts`
+  hall, altar, unit producers, upgrade buildings, towers, shops, then farms and the rest — the
+  gamepad's L2 cycle (`rts.ts`
   `buildingRank`). Any other press or key in between starts it again at the hall
   (`cycleBuilding(restart)`).
 - **Army** (three helmets), under it, level with the idle-worker button: the "-" key — select

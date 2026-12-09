@@ -206,17 +206,20 @@ The left stick hands X back to the cursor, as it does for the card.
 ## The building cycle (L2)
 
 It visits the hall, then the altar, then the unit producers tier by tier, then the upgrade
-buildings, then the shops, one building per press. Within a group the order is the order the
+buildings, then the towers, then the shops, then every other building (farms, Moon Wells,
+Ziggurats, burrows), one building per press. Within a group the order is tier, then the order the
 buildings went up in. Every group is read off the data (`RtsController.buildingRank`):
 
 - **hall:** the `TownHall` classification;
 - **altar:** `Revive`;
 - **producers:** `Trains`;
 - **upgrade buildings:** `Researches`;
-- **shops:** `Makeitems`/`Sellitems`.
+- **towers:** an attack (`weapsOn`), or an `Upgrade` list of buildings with one (the Scout
+  Tower) — but not the Orc Burrow (its `Abun` hold) nor the Ziggurat (it makes food);
+- **shops:** `Makeitems`/`Sellitems` (asked before the attack: the Ancient of Wonders has one);
+- **the rest:** everything else.
 
 The tier comes from `Requires`, through the hall chain and the `TWN2`/`TWN3` pseudo-techs.
-Farms, towers, Moon Wells and burrows are not visited.
 
 ## Notifications (R3 / Space)
 

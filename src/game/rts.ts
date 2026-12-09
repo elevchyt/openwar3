@@ -3890,11 +3890,13 @@ export class RtsController {
   // --- the building cycle (the gamepad's L2, issue #162) ----------------------
 
   /**
-   * Where a building of this type falls in the L2 cycle, or null when it is not in it at all.
+   * Where a building of this type falls in the L2 cycle (and the touch layer's Town button).
    *
-   * The ORDER is issue #162's: the main hall, the altar, the unit producers tier by tier, the
-   * upgrade buildings, and the shops. WC3 has no such key and so no table saying what these
-   * are; every rung is read off the data the rest of the engine already reads them off:
+   * The ORDER is the developer's (issue #162, then widened to every building): the main hall,
+   * the altar, the unit producers tier by tier, the upgrade buildings, the towers, the shops,
+   * and then everything else — farms, Moon Wells, Ziggurats, burrows. WC3 has no such key and
+   * so no table saying what these are; every rung is read off the data the rest of the engine
+   * already reads them off:
    *
    *  - **hall** — UnitBalance `type` carries `TownHall` (`classification`), the flag that folds
    *    a Castle into "a Town Hall" for the melee AIs as well;
@@ -3903,11 +3905,17 @@ export class RtsController {
    *  - **producer** — `Trains` (`producesUnits`, the same test the rally point is given by);
    *  - **upgrade building** — `Researches` and nothing trained (Blacksmith, Lumber Mill, War
    *    Mill, Graveyard, Hunter's Hall…);
+   *  - **tower** — a building with an attack (UnitWeapons `weapsOn`, so a weaponless one has no
+   *    slots: Guard/Cannon/Arcane Tower, Watch Tower, Spirit/Nerubian Tower, Ancient
+   *    Protector), and the Scout Tower, which has none but whose `Upgrade` list is towers. Two
+   *    supply buildings are kept out: the Orc Burrow (`weapsOn=1`, but its arrows are its
+   *    peons' — known by its `Abun` hold, as everywhere) and the Ziggurat, whose `Upgrade` list
+   *    is towers too but which MAKES FOOD (asked before that list, while a Spirit Tower — food
+   *    and an attack — is a tower);
    *  - **shop** — `Makeitems` or `Sellitems` (Arcane Vault, Voodoo Lounge, Tomb of Relics,
-   *    Ancient of Wonders).
-   *
-   * Farms, towers, Moon Wells and burrows fall in none of them and are not visited — the
-   * issue's list is of the buildings a player has something to DO at.
+   *    Ancient of Wonders) — TESTED before the tower, since the Ancient of Wonders attacks;
+   *  - **the rest** — every other building of the player's, supply first in practice since
+   *    that is most of it.
    */
   private buildingRank(typeId: string): [number, number] | null {
     const def = this.registry.get(typeId);
@@ -3915,10 +3923,17 @@ export class RtsController {
     const tech = this.tech.get(typeId);
     if (def.classification.includes("townhall")) return [0, 0];
     if (tech.revive) return [1, 0];
-    if (tech.trains.length) return [2, this.techTier(typeId)];
-    if (tech.researches.length) return [3, this.techTier(typeId)];
-    if (tech.makeitems.length || tech.sellitems.length) return [4, this.techTier(typeId)];
-    return null;
+    const tier = this.techTier(typeId);
+    if (tech.trains.length) return [2, tier];
+    if (tech.researches.length) return [3, tier];
+    // A shop is asked before the attack: the Ancient of Wonders is an Ancient, and every
+    // Ancient has one. Its rung still comes after the towers'.
+    if (tech.makeitems.length || tech.sellitems.length) return [5, tier];
+    if (this.sim.cargoHoldCode(typeId) === "Abun") return [6, tier]; // a burrow is a farm
+    if (def.weapons.length) return [4, tier];
+    if (def.foodMade > 0) return [6, tier];
+    if (tech.upgrade.some((id) => !!this.registry.get(id)?.weapons.length)) return [4, tier]; // the Scout Tower
+    return [6, tier];
   }
 
   /**
