@@ -119,12 +119,12 @@ const RENDERERS = [
  *    its mana bar alone. A body missing neither floats nothing (a hero's level badge with it).
  *    ALT shows every bar in full while held, as it does under `off`. See render/worldOverlays.ts.
  *
- * The first two entries are the game's own words — OFF "Off", and HEALTH_BARS "Always show
- * Health Bars", the very checkbox this row replaces — read rather than restated; the third is ours.
+ * The first entry is the game's own word — OFF "Off", read rather than restated; "Always" and
+ * "Damaged" are ours (bare words like the Healthbars row's, since the label says what they are).
  */
 const BAR_VISIBILITIES = [
   { value: "off", label: "OFF" },
-  { value: "always", label: "HEALTH_BARS" },
+  { value: "always", label: "BARS_VISIBILITY_ALWAYS" },
   { value: "damaged", label: "BARS_VISIBILITY_DAMAGED" },
 ];
 

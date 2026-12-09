@@ -41,10 +41,12 @@ StringList {
     // value, then the row it belongs to, because GlobalStrings has no generic word for
     // either of them.
     // ...and the row ABOVE it, which replaced the game's "Always show Health Bars" checkbox
-    // (issue #401). Its first two entries are the game's own OFF and HEALTH_BARS; only the
-    // label and the third entry, which the 2003 game never offered, are ours.
+    // (issue #401). Its first entry is the game's own OFF; the label and the other two are
+    // ours -- bare words, as the healthbar pair below them are, because the label already
+    // says what they are three of (the game's HEALTH_BARS restates the whole checkbox).
     COLON_BARS_VISIBILITY       "Bars Visibility:",
-    BARS_VISIBILITY_DAMAGED     "Only damaged or missing mana",
+    BARS_VISIBILITY_ALWAYS      "Always",
+    BARS_VISIBILITY_DAMAGED     "Damaged",
     COLON_HEALTHBARS            "Healthbars:",
     DEFAULT_HEALTHBARS          "Default",
     TEAM_COLORED_HEALTHBARS     "Team Colored",
