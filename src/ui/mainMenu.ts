@@ -2,6 +2,7 @@ import type { AssetResolver } from "../assets/resolver";
 import { pickInstall, requestPersistence } from "../assets/opfs";
 import { loadProfile } from "../vfs/loader";
 import { DEFAULT_PROFILE } from "../vfs/profiles";
+import { exitApp } from "../assets/nativeInstall";
 
 // Main-menu shell (plan §10.1, §10.4). Layout/logic is our own code as HTML/CSS;
 // the 3D background renders behind it. Flat skin with no assets; once an install
@@ -47,7 +48,7 @@ export function mountMainMenu(
     );
   }
 
-  const quit = makeButton("Quit", () => window.close());
+  const quit = makeButton("Quit", exitApp);
   quit.classList.add("menu-quit");
   panel.appendChild(quit);
 

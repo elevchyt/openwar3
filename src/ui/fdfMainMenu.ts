@@ -6,6 +6,7 @@ import { arg, findFrame, num, setProp, str } from "./mapBrowser";
 import { isRoc } from "../data/edition";
 import { setGameTip } from "./gameTip";
 import editionButtonFdf from "../overrides/ui/EditionButton.fdf?raw";
+import { exitApp } from "../assets/nativeInstall";
 
 // The main menu, constructed from the game's own UI\FrameDef\Glue\MainMenu.fdf
 // (issue #54) rather than hand-authored DOM. This is the payoff of the FDF engine:
@@ -113,7 +114,7 @@ export function mountFdfMainMenu(
       LocalAreaNetworkButton: h.onLan ?? log("Multiplayer"),
       OptionsButton: h.onOptions ?? log("Options"),
       CreditsButton: h.onCredits ?? log("Credits"),
-      ExitButton: h.onQuit ?? (() => window.close()),
+      ExitButton: h.onQuit ?? exitApp,
     },
     // Re-run on every build: a resize throws the DOM away and rebuilds it, taking the
     // anchor AND the disabled state with it (ui/fdf/render.ts).

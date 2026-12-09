@@ -56,7 +56,7 @@ import { OFFICIAL_SERVERS } from "./net/officialServer";
 import { observerSlots } from "./net/lobbySetup";
 import type { AdvancedOptions } from "./net/advancedOptions";
 import { WebSocketTransport } from "./net/transport";
-import { confirmNativeRenderer, isAndroidApp, onServersFound, onShellClosing } from "./assets/nativeInstall";
+import { confirmNativeRenderer, exitApp, isAndroidApp, onServersFound, onShellClosing } from "./assets/nativeInstall";
 import { watchForUpdates } from "./ui/updatePrompt";
 import { gpuToJudge, maybeAskWeakGpu } from "./ui/weakGpu";
 import { startGamepad } from "./ui/gamepad";
@@ -284,7 +284,9 @@ function mainMenuScreen(vfs: DataSource): { chrome: "MainMenu"; mount: () => Pro
         onLan: () => void glue.goTo(lanScreen(vfs)),
         onOptions: () => void glue.goTo(optionsScreen(vfs)),
         onCredits: () => void startCredits(vfs),
-        onQuit: () => window.close(),
+        // Quit leaves through the shell's own exit (`exitApp`): a WebView ignores `window.close()`,
+        // so on Android the button did nothing until it asked the bridge (`App.exitApp`).
+        onQuit: () => exitApp(),
       });
       void offerReconnect(vfs);
       return screen;
