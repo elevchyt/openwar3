@@ -63,6 +63,15 @@ export const RIGHT_CLICK_ICON = face(`
 <path d="M21 33 C21 46 24 53 31 55" stroke="#fff" stroke-opacity="0.35" stroke-width="2" fill="none" stroke-linecap="round"/>
 <path d="M50 8 L54 4 M53 14 L58 13 M45 5 L46 1" stroke="#ffe35a" stroke-width="2" stroke-linecap="round"/>`);
 
+/** LEFT CLICK: the same mouse, mirrored — its left button lit gold. */
+export const LEFT_CLICK_ICON = face(`
+<circle cx="24" cy="20" r="17" fill="url(#glow)"/>
+<path d="M32 9 C22 9 17 16 17 26 L17 41 C17 51 23 57 32 57 C41 57 47 51 47 41 L47 26 C47 16 42 9 32 9 Z" fill="url(#steel)" stroke="#0b0c10" stroke-width="1.6"/>
+<path d="M31.4 10.2 C23.5 10.6 18.4 16.4 18.2 26 L18.2 29.4 L31.4 29.4 Z" fill="url(#gold)" stroke="#5a3d02" stroke-width="0.8"/>
+<path d="M17 29.6 L47 29.6 M32 9.6 L32 29.6" stroke="#0b0c10" stroke-width="1.6" fill="none"/>
+<path d="M21 33 C21 46 24 53 31 55" stroke="#fff" stroke-opacity="0.35" stroke-width="2" fill="none" stroke-linecap="round"/>
+<path d="M14 8 L10 4 M11 14 L6 13 M19 5 L18 1" stroke="#ffe35a" stroke-width="2" stroke-linecap="round"/>`);
+
 /** CHAT: a steel speech scroll with gold lines of writing. */
 export const CHAT_ICON = face(`
 <circle cx="32" cy="28" r="22" fill="url(#glow)" opacity="0.3"/>

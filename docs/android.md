@@ -51,10 +51,10 @@ game sees an ordinary mouse:
 
 | Gesture | Mouse |
 |---|---|
-| one finger, tap | left click |
+| one finger, tap | left click — on a bare GOLD MINE it only moves the cursor there (see below) |
 | two fingers, tap | right click (at the first finger; between them when they land together) |
 | tap, then tap and hold (and drag) | left button held — a selection box |
-| tap, tap | double left click — every unit of that type on screen |
+| tap, tap | double left click — every unit of that type on screen; on a gold mine, the one click that selects it |
 | one finger, drag | middle button held — drag-pan (on a menu: scrolls the list under the finger) |
 | pinch | wheel — zoom (ours, beyond the brief: a phone has no other zoom) |
 
@@ -81,9 +81,16 @@ options) — never the game's art:
   (`cycleBuilding(restart)`).
 - **Army** (three helmets), under it, level with the idle-worker button: the "-" key — select
   every army unit; a double tap also jumps the camera.
-- **Right Click** (a mouse, right button lit), at the same height at the far right: a right click
-  where the cursor stood BEFORE the finger came down on the button (`rightClickBeforeTouch` —
-  tapping the button moved the cursor onto it). The cursor sits where the player last touched.
+- **Left Click** and **Right Click** (a mouse with that button lit), side by side at the same
+  height at the far right, half as large again as the others: a click where the cursor stood
+  BEFORE the finger came down on the button (`clickBeforeTouch` — tapping the button moved the
+  cursor onto it). The cursor sits where the player last touched.
+
+**Gold mines take a double tap** (the developer's rule, the one exception): a mine's pick reaches
+300 units round the rock (`rts.ts` `minePickAt`), so single taps meant for the ground beside it
+kept selecting it. A single tap that would select a bare mine — nothing else under it, no order
+armed, the tap on the world rather than on the HUD (`tapSelectsMine`, `selectsMineAt`) — only
+puts the cursor on it; a double tap (or the Left Click button) selects it.
 - **Chat** (a speech scroll), in the console's bottom-right corner over its frame: opens or puts
   away the chat line (the gamepad's L3+R3 path). Focusing the line brings up the phone's keyboard,
   and in touch mode the line rides at the TOP of the frame, clear of it (see "The keyboard").

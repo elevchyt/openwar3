@@ -12507,6 +12507,14 @@ export class MapViewerScene {
       targeting: () => !!this.rts?.orderMode || !!this.placement,
       inCinematic: () => !this.interfaceShown,
       toggleChat: () => this.hud?.padToggleChat() ?? null,
+      tapSelectsMine: (clientX, clientY) => {
+        if (!this.rts || this.rts.orderMode || this.placement || !this.hud?.acceptsInput()) return false;
+        // Only a tap that reaches the WORLD: the console, a button or a dialog over the map
+        // takes the tap itself. The drawn cursor and its veil are hit-tested past, as every
+        // click of the pad's is.
+        const top = document.elementsFromPoint(clientX, clientY).find((el) => el.id !== "gamepad-veil" && !el.classList.contains("gamepad-cursor"));
+        return top === this.canvas && this.rts.selectsMineAt(clientX - this.frame.left, clientY - this.frame.top);
+      },
     });
   }
 

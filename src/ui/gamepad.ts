@@ -96,6 +96,9 @@ export interface GamepadMatchHost {
   inCinematic(): boolean;
   /** L3+R3: open the chat line (returning its field, for the keyboard) or put it away. */
   toggleChat(): HTMLInputElement | null;
+  /** Would a left click at this client point, in the world with no order armed, select a bare
+   *  gold mine? The touch layer's single tap only moves the cursor there (ui/touchControls.ts). */
+  tapSelectsMine(clientX: number, clientY: number): boolean;
 }
 
 let host: GamepadMatchHost | null = null;

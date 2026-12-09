@@ -1528,7 +1528,9 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
   pointer-events: none; /* the HUD root takes no mouse; the buttons opt back in */
 }
 .hud-touch-left { left: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080); }
-.hud-touch-right { right: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080); }
+/* The two click buttons, side by side, half as large again as the rest (the developer asked:
+   they are pressed most, and a fingertip misses a small target). */
+.hud-touch-right { right: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080); flex-direction: row; --touch-btn: calc(var(--stage-h) * 126 / 1080); }
 .hud-touch-corner { right: calc(var(--stage-h) * 10 / 1080); bottom: calc(var(--stage-h) * 10 / 1080); z-index: 6; }
 .hud-touch-btn {
   width: var(--touch-btn);

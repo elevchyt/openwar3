@@ -7173,6 +7173,18 @@ export class RtsController {
     // Empty ground: keep the current selection (no manual deselect).
   }
 
+  /** Would a plain left click at (cssX, cssY) select a bare GOLD MINE — nothing else under it?
+   *  `selectAt`'s own order of tests, unit by unit: a body, a covered mine's building, a ground
+   *  item, then the mine's broad 300 radius. The touch layer asks (ui/touchControls.ts): on a
+   *  touch screen a single tap on a mine only moves the cursor and a double tap selects it — the
+   *  developer's rule, since that radius swallowed taps meant for the ground around the mine. */
+  selectsMineAt(cssX: number, cssY: number): boolean {
+    if (this.pickAt(cssX, cssY) !== null || this.mineCoverAt(cssX, cssY) !== null) return false;
+    const g = this.groundPoint(cssX, cssY);
+    if (!g || this.itemAt(g[0], g[1], ITEM_PICK_RADIUS)) return false;
+    return this.minePickAt(g[0], g[1], 300).mine !== null;
+  }
+
   /** Select every on-screen own entity of a given type (Ctrl-click / double-click).
    *  The reach is a little WIDER than the viewport — see SAME_TYPE_REACH. BUILDINGS
    *  answer to it exactly as units do — the type is what's matched, and one typeId is

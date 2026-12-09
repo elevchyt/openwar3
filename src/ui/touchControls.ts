@@ -78,8 +78,9 @@ let secondAt = 0;
 /** Finger spread when the pinch began, and the notches already sent. */
 let spread0 = 0;
 let notches = 0;
-/** The last completed single tap, for the double tap. */
-let lastTap: { x: number; y: number; at: number } | null = null;
+/** The last completed single tap, for the double tap. `mine`: it was on a gold mine and
+ *  clicked nothing (`onEnd`), so its double tap is the mine's ONE click. */
+let lastTap: { x: number; y: number; at: number; mine?: boolean } | null = null;
 /** The scrollable box a menu drag moves. */
 let scrollEl: Element | null = null;
 /** Where the drawn cursor stood before the latest gesture moved it — the point the HUD's Right
@@ -239,15 +240,21 @@ function onEnd(e: TouchEvent): void {
 
   if (mode === "pending" && lifted(first)) {
     if (!cancelled) {
-      click(lastX, lastY, 0, 1);
-      lastTap = { x: lastX, y: lastY, at: now };
+      // A single tap on a GOLD MINE only puts the cursor on it (it is already there); the double
+      // tap selects it. The developer's rule — a mine's pick reaches 300 units round the rock
+      // and kept swallowing taps meant for the ground beside it. Only a tap that would select
+      // the mine: with an order armed (Gather, a rally) the tap is that order's, as ever.
+      const mine = !!matchHost()?.tapSelectsMine(lastX, lastY);
+      if (!mine) click(lastX, lastY, 0, 1);
+      lastTap = { x: lastX, y: lastY, at: now, mine };
     }
     mode = "done";
   } else if (mode === "second" && lifted(first)) {
     if (!cancelled && lastTap) {
       // The second click lands ON the first: a finger's second tap is a few pixels off, and a
       // double click is one point clicked twice. Held too long, it was only a click.
-      if (now - startAt < HOLD_MS) click(lastTap.x, lastTap.y, 0, 2);
+      if (lastTap.mine) click(lastTap.x, lastTap.y, 0, 1); // a mine: the first tap clicked nothing
+      else if (now - startAt < HOLD_MS) click(lastTap.x, lastTap.y, 0, 2);
       else click(startX, startY, 0, 1);
     }
     lastTap = null;
@@ -281,15 +288,15 @@ function onEnd(e: TouchEvent): void {
 }
 
 /**
- * The HUD's Right Click button (ui/hud.ts, docs/android.md): a right click where the cursor stood
- * before the finger came down on the button — exactly the click two fingers make there. Deferred
- * a task, because it is called from inside the button's own click, which the cursor is still
- * replaying. False when there is nowhere to click yet.
+ * The HUD's Left Click and Right Click buttons (ui/hud.ts, docs/android.md): a click where the
+ * cursor stood before the finger came down on the button — for the right button exactly the
+ * click two fingers make there. Deferred a task, because it is called from inside the button's
+ * own click, which the cursor is still replaying. False when there is nowhere to click yet.
  */
-export function rightClickBeforeTouch(): boolean {
+export function clickBeforeTouch(button: 0 | 2): boolean {
   if (!before) return false;
   const { x, y } = before;
-  setTimeout(() => click(x, y, 2, 1), 0);
+  setTimeout(() => click(x, y, button, 1), 0);
   return true;
 }
 

@@ -30,8 +30,8 @@ import { QuestButtonFx } from "./questButtonFx";
 import { anyModalOpen } from "./modal";
 import { ObserverHud, OBS, clock as matchClockText, type ObserverSeat } from "./observerHud";
 import { REPLAY_SPEEDS } from "./replayPanel";
-import { rightClickBeforeTouch, touchControlsOn } from "./touchControls";
-import { ARMY_ICON, CHAT_ICON, RIGHT_CLICK_ICON, TOWN_ICON } from "./touchIcons";
+import { clickBeforeTouch, touchControlsOn } from "./touchControls";
+import { ARMY_ICON, CHAT_ICON, LEFT_CLICK_ICON, RIGHT_CLICK_ICON, TOWN_ICON } from "./touchIcons";
 import { matchHost } from "./gamepad";
 
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
@@ -2001,8 +2001,8 @@ export class GameHud {
   // get a button of their own. They are OURS — WC3 has no such buttons — and so is their art
   // (ui/touchIcons.ts, drawn for the project and picked by the developer). Placement is the
   // developer's too: Town over Army at the far left, the lower level with the idle-worker
-  // button; Right Click at the same height at the far right; Chat in the console's bottom-right
-  // corner, over its frame.
+  // button; Left Click then Right Click at the same height at the far right, half as large again
+  // as the others; Chat in the console's bottom-right corner, over its frame.
   //
   //  - TOWN walks the player's buildings one press at a time: the main hall, the altar, the unit
   //    producers, the upgrade buildings, the shops — the gamepad's L2 cycle (rts.ts
@@ -2010,9 +2010,10 @@ export class GameHud {
   //    key) starts it again at the hall.
   //  - ARMY is the "-" key: every own unit that is army, a second press inside the double-tap
   //    window jumps the camera to it.
-  //  - RIGHT CLICK right-clicks where the drawn cursor stood before the finger came down on the
-  //    button (ui/touchControls.ts `rightClickBeforeTouch`) — the cursor sits where the player
-  //    last touched, and tapping the button moved it onto the button.
+  //  - LEFT CLICK and RIGHT CLICK click where the drawn cursor stood before the finger came down
+  //    on the button (ui/touchControls.ts `clickBeforeTouch`) — the cursor sits where the player
+  //    last touched (a single tap on a gold mine leaves it there without selecting the mine),
+  //    and tapping the button moved it onto the button.
   //  - CHAT opens the chat line, or puts it away (F12's Enter, the gamepad's L3+R3); the phone's
   //    own keyboard follows the field's focus, and the line rides at the top of the screen while
   //    it is open, clear of that keyboard (style.css `.hud-chatbar`).
@@ -2040,7 +2041,9 @@ export class GameHud {
     const left = group("hud-touch-left");
     this.touchTown = button(left, "hud-touch-town", TOWN_ICON);
     const army = button(left, "hud-touch-army", ARMY_ICON);
-    const right = button(group("hud-touch-right"), "hud-touch-rclick", RIGHT_CLICK_ICON);
+    const clicks = group("hud-touch-right");
+    const leftClick = button(clicks, "hud-touch-lclick", LEFT_CLICK_ICON);
+    const right = button(clicks, "hud-touch-rclick", RIGHT_CLICK_ICON);
     const chat = button(group("hud-touch-corner"), "hud-touch-chat", CHAT_ICON);
     onPress(this.touchTown, () => {
       const host = matchHost();
@@ -2057,8 +2060,11 @@ export class GameHud {
       this.driver.selectAllArmy(again);
       this.refreshSelectionNow();
     });
+    onPress(leftClick, () => {
+      if (this.acceptsInput()) clickBeforeTouch(0);
+    });
     onPress(right, () => {
-      if (this.acceptsInput()) rightClickBeforeTouch();
+      if (this.acceptsInput()) clickBeforeTouch(2);
     });
     onPress(chat, () => {
       this.padToggleChat();
