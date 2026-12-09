@@ -66,6 +66,10 @@ jobs:
           java-version: "21"
       - if: steps.has.outputs.ok == 'true'
         run: pnpm install --frozen-lockfile
+      # gradlew went in without its executable bit (100644) up to v0.4.31; `./gradlew` was then
+      # EACCES. Set it here so a dispatch from main can still build those tags.
+      - if: steps.has.outputs.ok == 'true'
+        run: chmod +x android/gradlew
       - name: The signing key
         if: steps.has.outputs.ok == 'true'
         env:
