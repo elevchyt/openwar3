@@ -11,7 +11,7 @@ beside Reforged. Whatever the build, the game data is brought to the current bal
 
 ## Features
 
-- **Cross-platform** — Windows, Linux, macOS, anything with a browser
+- **Cross-platform** — Windows, Linux, macOS
 - **Multiplayer reconnect** — no more dropped games lost
 - **Computer+** — a smarter melee AI that never cheats ([how it works](docs/computer-plus.md))
 - **Huge control groups** and a **select-army hotkey** (-)
