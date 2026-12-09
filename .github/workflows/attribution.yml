@@ -5,15 +5,19 @@
 # .husky/commit-msg strips the trailer. This is the backstop for everything else, e.g. a fork whose branch
 # we cannot rewrite: the contributor strips it with the command printed below.
 #
-# It reads the PR's commits through the API and runs nothing from the PR's own tree, which is
-# what makes `pull_request_target` safe here — and that trigger is needed: it runs THIS file as
-# the base branch has it (a plain `pull_request` takes the copy in the PR's test merge, which
-# lags a change to this file), and it runs on a PR that conflicts with the base, where
-# `pull_request` runs nothing and the required check would sit at "Expected" for ever.
+# It reads the PR's commits through the API and runs nothing from the PR's own tree, so it needs
+# no secrets and no write token: a plain `pull_request` is enough, and that is the trigger GitHub
+# recommends for such a check. It ran on `pull_request_target` until December 2026, when GitHub
+# began BLOCKING that trigger on public repositories by default ("GitHub restricts
+# `pull_request_target` on public repositories by default" — every run became a 0-second
+# startup_failure, the required `no-ai-coauthors` check with it, the owner's PRs included). Two
+# things that trigger did and this one does not: it ran THIS file as the base branch has it (now
+# the PR's copy runs), and it ran on a PR that CONFLICTS with the base — such a PR's check now
+# waits at "Expected" until the conflict is resolved, which a merge needs anyway.
 name: Attribution
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
