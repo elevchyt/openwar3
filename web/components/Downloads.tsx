@@ -12,11 +12,18 @@ const ICONS: Record<Platform, React.ReactNode> = {
 
 // One button per target: the three desktop builds and the Android APK. Whether a platform is live is not written down anywhere on
 // this page: it is whether the newest release carries that platform's artifact. The visitor's own
-// system comes first (OsFirst).
+// system comes first (OsFirst), and every "Coming soon" comes after every live button — the
+// visitor's own system included, since a button that downloads nothing is not a first choice.
 export function Downloads({ release }: { release: LatestRelease | null }) {
   return (
     <div className="downloads">
-      <OsFirst items={PLATFORMS.map((p) => ({ id: p.id, node: <DownloadButton platform={p} release={release} /> }))} />
+      <OsFirst
+        items={PLATFORMS.map((p) => ({
+          id: p.id,
+          soon: !isLive(p, release),
+          node: <DownloadButton platform={p} release={release} />,
+        }))}
+      />
       <p className="downloads__meta">
         {release ? (
           <>
@@ -35,12 +42,15 @@ export function Downloads({ release }: { release: LatestRelease | null }) {
   );
 }
 
+/** GitHub unreachable: keep every platform that ships live through the redirect route,
+ *  which retries it (and lands on the releases page if it still cannot). */
+function isLive(p: (typeof PLATFORMS)[number], release: LatestRelease | null): boolean {
+  return !!release?.assets[p.id] || (!release && p.ships);
+}
+
 function DownloadButton({ platform: p, release }: { platform: (typeof PLATFORMS)[number]; release: LatestRelease | null }) {
   const asset = release?.assets[p.id];
-  // GitHub unreachable: keep every platform that ships live through the redirect route,
-  // which retries it (and lands on the releases page if it still cannot).
-  const live = asset || (!release && p.ships);
-  if (!live) {
+  if (!isLive(p, release)) {
     return (
       <GlueButton
         size="lg"

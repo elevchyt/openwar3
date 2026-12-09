@@ -243,7 +243,8 @@ a:hover {
   justify-content: center;
   gap: 14px 16px;
 }
-/* The visitor's own system first (components/OsFirst.tsx, lib/os.ts). */
+/* The visitor's own system first, and every "Coming soon" last — the visitor's own included
+   (components/OsFirst.tsx, lib/os.ts). */
 .downloads__item {
   display: inline-flex;
 }
@@ -252,6 +253,9 @@ html[data-os="windows"] .downloads__item[data-platform="windows"],
 html[data-os="macos"] .downloads__item[data-platform="macos"],
 html[data-os="android"] .downloads__item[data-platform="android"] {
   order: -1;
+}
+html .downloads__row .downloads__item[data-soon] {
+  order: 1;
 }
 .downloads__meta {
   margin: 18px 0 0;
