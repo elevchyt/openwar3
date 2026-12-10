@@ -108,8 +108,10 @@ export class ScriptCaptain {
   /** `SetGroupsFlee` — the attack group breaks off at the melee port's retreat fraction. */
   groupsFlee = true;
   /** `SuicidePlayer` / `SuicidePlayerUnits`: the wave goes after this player's buildings
-   *  (or units) one after another until it is dead. */
-  private suicide: { player: number; buildings: boolean } | null = null;
+   *  (or units) one after another until it is dead. `CaptainVsUnits` / `CaptainVsPlayer` are
+   *  the same hunt with no wave behind it (`versus`): its units only, or ANYTHING of theirs
+   *  (`buildings: null`). */
+  private suicide: { player: number; buildings: boolean | null; versus?: boolean } | null = null;
   /** `SetCaptainHome(which, x, y)` — else the town (AiPlayer.home). */
   homeAt: { x: number; y: number } | null = null;
   private reissueIn = 0;
@@ -267,6 +269,10 @@ export class ScriptCaptain {
    *  seconds by `CommonSleepUntilTargetDead`, so a call that changes nothing changes nothing. */
   attack(x: number, y: number, id = 0): void {
     if (this.retreating) return;
+    // A hunt the script started with a versus call is replaced by the next place it names
+    // (h06_green.ai's ATTACK_GOAL after its ATTACK_PLAYER). A suicide wave is not: common.ai
+    // aims it with AttackMoveKill mid-run and expects it to carry on to the next building.
+    if (this.suicide?.versus) this.suicide = null;
     const same = this.goal && this.goal.id === id && Math.hypot(this.goal.x - x, this.goal.y - y) < 128;
     this.goal = { x, y, id };
     if (!same) this.reissueIn = 0;
@@ -304,6 +310,32 @@ export class ScriptCaptain {
     return true;
   }
 
+  /**
+   * `CaptainVsUnits(p)` / `CaptainVsPlayer(p)` — the attack group goes after `p`: its UNITS,
+   * or anything of it, nearest first and on to the next as each falls, until it is called off
+   * (`ClearCaptainTargets`, a `CaptainAttack`) or `p` has nothing left on the field. Only
+   * h06_green.ai calls either, and Human06 is built on them: past 21 and 51 denials the map
+   * sends Mal'Ganis and his death squad at Arthas ("Malganis Booting Player" → ATTACK_PLAYER →
+   * `CaptainVsUnits(USER)`), and Mal'Ganis goes back to the houses only once the player's units
+   * have been driven out of the city ("Das Boot to Arthas"). As no-ops nobody was ever driven
+   * out, and the chapter froze at 51-odd denials with Mal'Ganis standing where he was.
+   * What the group is sent AT is the engine's to choose (as `suicidePlayer`'s is): OURS is
+   * the nearest visible-on-the-field body to the group.
+   */
+  versus(player: number, units: boolean): void {
+    if (player < 0) return;
+    this.suicide = { player, buildings: units ? false : null, versus: true };
+    this.retreating = false;
+    const t = this.suicideTarget();
+    if (!t) {
+      this.suicide = null;
+      return;
+    }
+    this.goal = { x: t.x, y: t.y, id: t.id };
+    this.reissueIn = 0;
+    this.issue();
+  }
+
   private suicideTarget(): SimUnit | null {
     const s = this.suicide;
     if (!s) return null;
@@ -314,15 +346,17 @@ export class ScriptCaptain {
     let fallbackD = Infinity;
     for (const u of this.world.units.values()) {
       if (u.owner !== s.player || u.hp <= 0) continue;
+      // A hunt goes after what is on the field — not a body a trigger has hidden away.
+      if (s.versus && (u.hidden || u.invulnerable)) continue;
       const d = Math.hypot(u.x - from.x, u.y - from.y);
-      if (!!u.building === s.buildings) {
+      if (s.buildings === null || !!u.building === s.buildings) {
         if (d < bestD) { bestD = d; best = u; }
       } else if (d < fallbackD) {
         fallbackD = d;
         fallback = u;
       }
     }
-    return best ?? fallback;
+    return s.versus ? best : best ?? fallback;
   }
 
   /**
@@ -854,7 +888,7 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
     "SetHeroesBuyItems", "SetWatchMegaTargets", "SetIgnoreInjured", "SetHeroesTakeItems", "SetUnitsFlee",
     "SetSlowChopping", "SetCaptainChanges", "SetSmartArtillery",
     "SetNewHeroes", "SetAmphibious", "DisablePathing", "StopGathering", "CreateCaptains", "PurchaseZeppelin",
-    "GroupTimedLife", "Unsummon", "SetStagePoint", "LoadZepWave", "CaptainVsUnits", "CaptainVsPlayer",
+    "GroupTimedLife", "Unsummon", "SetStagePoint", "LoadZepWave",
   ]) def(n, nothing);
   // `Cheat("showmap")`, `"dg"`, `"av"`, `"control 4"`… — eight campaign scripts still carry the
   // designers' own debugging switches (h04_orange.ai, h07_aqua.ai, n07_rainbow.ai…). A computer
@@ -1012,6 +1046,8 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
   const playerOf = (c: NativeCtx, v: JassValue | undefined): number => (v ? c.rt.data<{ index: number }>(v)?.index ?? -1 : -1);
   def("SuicidePlayer", (c, a) => jBool(cap.suicidePlayer(playerOf(c, a[0]), true, truthy(a[1]))));
   def("SuicidePlayerUnits", (c, a) => jBool(cap.suicidePlayer(playerOf(c, a[0]), false, truthy(a[1]))));
+  def("CaptainVsUnits", (c, a) => (cap.versus(playerOf(c, a[0]), true), JNULL));
+  def("CaptainVsPlayer", (c, a) => (cap.versus(playerOf(c, a[0]), false), JNULL));
   def("SuicideUnit", (_c, a) => (seat.suicideUnit(asInt(a[0]), id(a[1]), null, host), JNULL));
   // SuicideUnitEx's third argument is a player INDEX, not a handle (common.ai: `integer pid`).
   def("SuicideUnitEx", (_c, a) => (seat.suicideUnit(asInt(a[0]), id(a[1]), asInt(a[2]), host), JNULL));

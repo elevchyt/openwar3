@@ -277,6 +277,30 @@ console.log("\nHuman06 — h06_green.ai: Mal'Ganis teleports to a district and g
   w.run(5);
   const after = w.orders.slice(putAt).filter((o) => o.unitId === mal.id).pop();
   check("…and ClearCaptainTargets left the house: Mal'Ganis is sent on from the district", after && [after.kind, after.x, after.y], ["attackmove", house.x, house.y]);
+
+  // Malganis Booting Player: CommandAI(Player(6), 4, 1) — ATTACK_PLAYER, CaptainVsUnits(USER).
+  // The death squad goes after Arthas's army until it has left the city.
+  const footman = w.add(1, "hfoo", 2000, -5000);
+  w.add(1, "htow", -6000, 6000); // the user's base: a unit hunt is not sent at it
+  const n0 = w.orders.length;
+  w.ai.command(AI, 4, 1);
+  w.run(2);
+  const hunt = w.orders.slice(n0).filter((o) => o.unitId === mal.id).pop();
+  check("CaptainVsUnits(USER): Mal'Ganis goes after the user's nearest UNIT", hunt && [hunt.kind, hunt.x, hunt.y], ["attackmove", footman.x, footman.y]);
+  footman.x = 2600; // it runs
+  w.run(5);
+  const chase = w.orders.filter((o) => o.unitId === mal.id).pop();
+  check("…and follows it", chase && [chase.x, chase.y], [footman.x, footman.y]);
+  footman.hp = 0;
+  const n1 = w.orders.length;
+  w.run(5);
+  check("…with no unit of theirs left, nothing more is sent (never at their base)", w.orders.slice(n1).some((o) => o.unitId === mal.id && Math.hypot(o.x + 6000, o.y - 6000) < 600), false);
+  // Das Boot to Arthas → Teleport Malganis → the next house, in one trigger run again.
+  const house2 = w.add(10, "ncb4", 3000, -3000);
+  for (const [c, d] of [[7, 0], [6, ty], [5, tx], [3, 0], [2, house2.y], [1, house2.x]]) w.ai.command(AI, c, d);
+  w.run(6);
+  const back = w.orders.slice(putAt).filter((o) => o.unitId === mal.id).pop();
+  check("ATTACK_GOAL calls the hunt off: back to the houses", back && [back.kind, back.x, back.y], ["attackmove", house2.x, house2.y]);
 }
 
 console.log(failed ? `\nai-campaign-script: ${failed} FAILED` : "\nai-campaign-script: all checks passed");
