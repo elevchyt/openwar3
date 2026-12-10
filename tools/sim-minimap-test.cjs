@@ -536,5 +536,23 @@ console.log("\ncreeps a SCRIPT makes after the start are camps too, and a respaw
   check("the AI's list has the living camp", camps.all().filter((c) => c.members.some((id) => world.units.has(id))).length, 1);
 }
 
+// A Neutral Hostile STRUCTURE is a creep (issue #463: Human03 is won by destroying the creep
+// player's Grain Warehouse, so it must be a real unit of the creep slot) — but a camp is the
+// creatures guarding it. On its own a building would be a level-0 "camp": a marker over a
+// granary, and a target for every `GetCreepCamp(0, …)` a computer asks.
+console.log("\na creep structure is no camp of its own, and joins none");
+{
+  const building = { constructionLeft: 0 };
+  const world = worldOf([
+    unit({ id: 1, isCreep: true, level: 0, building, x: 4000, y: 4000, guardX: 4000, guardY: 4000, owner: 12, team: -1 }),
+    unit({ id: 2, isCreep: true, level: 2, x: 100, y: 100, guardX: 100, guardY: 100, owner: 12, team: -1 }),
+    unit({ id: 3, isCreep: true, level: 0, building, x: 250, y: 100, guardX: 250, guardY: 100, owner: 12, team: -1 }),
+  ]);
+  const camps = new CreepCamps(world);
+  const all = camps.all();
+  check("one camp — the creature's", all.map((c) => c.level), [2]);
+  check("…whose members are the creature alone", all.map((c) => c.members), [[2]]);
+}
+
 console.log(failed ? `\nminimap: ${failed} FAILED` : "\nminimap: all checks passed");
 process.exit(failed ? 1 : 0);

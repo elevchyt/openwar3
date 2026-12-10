@@ -345,6 +345,26 @@ dead one SUPERSEDES it, which is what a respawn is. Whether a player is SHOWN th
 still the lobby's Visibility (issue #71): they are map-public knowledge and need the map handed
 over, which Default does on any map whose w3i says so — DotA's does.
 
+## A creep STRUCTURE is a unit too (issue #463)
+
+`trySeed` adopted a placed Neutral Hostile unit only if it could WALK; anything stationary was
+left to the viewer as scenery. That was every creep-slot building on every map — a model with no
+sim unit behind it: nothing could select it, aim at it or hurt it, and the script's own
+`CreateUnit` row for it (inside `CreateAllUnits`, which binds to the placed unit rather than
+spawning one) came back bound to nothing (`simId` -1), so every trigger registered on it was dead.
+Human03, "Ravages of the Plague", is WON by the death of the Grain Warehouse (`ngwr`, owned by
+`PLAYER_NEUTRAL_AGGRESSIVE` — `TriggerRegisterUnitEvent(gg_trg_Ending01, gg_unit_ngwr_0074,
+EVENT_UNIT_DEATH)`), so the chapter could not be finished; its Infected Granary's
+`SetUnitInvulnerable` calls were falling on nothing too.
+
+Such a placement is now `seedHostileStatic`: built as a placed player building is (reserved id,
+the viewer's widget as its body, the loader's footprint as its collision) and made a creep by
+`makeCreep`, the same helper `createScriptUnit` uses for `CreateUnit(Player(
+PLAYER_NEUTRAL_AGGRESSIVE), …)` — one unit whichever door the map used. It is NOT a camp:
+`CreepCamps` counts creatures only, or a lone level-0 building would be a circle on the minimap
+and a `GetCreepCamp(0, …)` target. Near a used melee start location it is cleared with the rest,
+as blizzard.j's `MeleeClearExcessUnit` removes "any Neutral Hostile units", structures included.
+
 ## Open, and worth measuring against the real client
 
 - Whether the "Camp" flag does anything beyond the 200 (deafness to construction is an

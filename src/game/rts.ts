@@ -3308,22 +3308,9 @@ export class RtsController {
     if (!creep && !passive) this.scriptAi?.unitCreated(simId);
     const su = this.sim.units.get(simId);
     if (su && creep) {
-      // The same guard behaviour a map-placed creep gets: it holds the ground it was made on,
-      // leashes back to it after a chase, and dozes at night if its type sleeps.
-      su.isCreep = true;
-      // The post is where it ACTUALLY STANDS, not where it was asked to stand: `SimWorld.add`
-      // settles a new unit onto a clear spot, and every guard test measures from this point —
-      // `atHome` (which is what lets it doze at night, CREEP_HOME_EPS 64), the leash, and camp
-      // membership. Taking the requested position instead leaves a creep permanently "away
-      // from its post" by however far it was nudged, which reads as a camp that never sleeps
-      // and keeps trying to walk home.
-      su.guardX = su.x;
-      su.guardY = su.y;
+      // The same guard behaviour a map-placed creep gets (makeCreep).
+      this.makeCreep(su, def);
       su.guardFacing = facing;
-      su.aggroRange = su.weapon?.acquire ?? def.acquireRange ?? 0;
-      su.canSleep = def.canSleep;
-      // …and it is a camp, or part of one, like any other creep (CreepCamps.arrived).
-      this.creepCampView.arrived();
     } else if (su && passive) {
       su.neutralPassive = true;
       // Neutral Victim (13) and Neutral Extra (14) are filed as Neutral Passive but stay their
@@ -4510,9 +4497,26 @@ export class RtsController {
       }
       // Buildings/immovable: the def's parsed MoveType (toMoveType folds "_"/"none"/blank to
       // None) — and it carries a map's `umvt` override, which the raw row does not.
-      if (!def || def.moveType === MoveType.None) continue;
       const seqs = unit.instance.model.sequences;
-      if (!seqs.some((s) => /walk/i.test(s.name))) continue; // no walk → treat as static
+      const stationary = !def || def.moveType === MoveType.None || !seqs.some((s) => /walk/i.test(s.name));
+      if (stationary) {
+        // A Neutral Hostile STRUCTURE is still a unit of the creep player's, and it has to be
+        // in the sim like any other — this branch used to drop it as scenery, which left a
+        // model on the field with nothing behind it: no life bar, no click, nothing a weapon
+        // could be pointed at, and the script's `CreateUnit` row bound to no unit at all
+        // (`findPlacedUnit` answered -1). Human03, "Ravages of the Plague", ends when the
+        // Grain Warehouse (`ngwr`, owned by `PLAYER_NEUTRAL_AGGRESSIVE` in its
+        // CreateNeutralHostileBuildings) DIES — `TriggerRegisterUnitEvent(gg_trg_Ending01,
+        // gg_unit_ngwr_0074, EVENT_UNIT_DEATH)` — so the chapter could not be won (issue #463).
+        if (def && this.placed.isCreepAt(loc[0], loc[1])) {
+          // blizzard.j MeleeClearExcessUnit removes EVERY Neutral Hostile unit near a used
+          // start location — "Remove any Neutral Hostile units from the area", structures
+          // included (only the Neutral Passive half spares them).
+          if (this.inStartClearZone(loc[0], loc[1])) this.clearExcessInstance(unit.instance);
+          else this.seedHostileStatic(unit, def, loc);
+        }
+        continue;
+      }
       // Neutral Hostile creep sitting on a USED start location: removed so the
       // player's base spawns clean (blizzard.j MeleeClearExcessUnits). Unused
       // start locations aren't zones, so their camps survive to guard the corner.
@@ -4856,6 +4860,63 @@ export class RtsController {
     const e = this.byId.get(simId);
     if (e) e.unit = unit;
     this.seededInstances.add(unit.instance); // RTS now drives this unit's fog visibility
+  }
+
+  /**
+   * Adopt a pre-placed Neutral Hostile unit that does not walk — a STRUCTURE on the creep slot
+   * (Human03's Grain Warehouse and Infected Granary, a murloc hut, a gnoll tower) or anything
+   * else the map stood there immobile — as a full sim unit of the creep player's.
+   *
+   * It is built exactly as a placed PLAYER building is (`seedPlayerUnit`: `addSimUnit` with its
+   * reserved id, then the viewer's own widget as its body and the map loader's footprint as
+   * its collision), and made a creep exactly as a script's `CreateUnit(Player(
+   * PLAYER_NEUTRAL_AGGRESSIVE), …)` makes one (`createScriptUnit`) — so the same structure is
+   * the same unit whichever of the two doors the map put it through. Only the .doo carries the
+   * editor's per-unit acquisition and drop table, so those are read here as `trySeed` reads
+   * them for a walking creep.
+   */
+  private seedHostileStatic(unit: MapUnit, def: UnitDef, loc: Float32Array): void {
+    const facing = quatToZ(unit.instance.localRotation);
+    const simId = this.addSimUnit(def, loc[0], loc[1], facing, NEUTRAL_HOSTILE_OWNER, NEUTRAL_HOSTILE_TEAM, 0, this.placed.reserveIdAt(loc[0], loc[1], def.id));
+    this.attachInstance(simId, unit.instance, def);
+    if (def.isBuilding) this.adoptPlacedFootprint(simId, loc[0], loc[1]); // its collision dies with it
+    // The ORIGINAL map.units widget, so our animation state reaches the copy the viewer
+    // iterates (see seedPlayerUnit).
+    const e = this.byId.get(simId);
+    if (e) e.unit = unit;
+    this.seededInstances.add(unit.instance); // RTS drives its fog visibility
+    const su = this.sim.units.get(simId);
+    if (su) {
+      this.makeCreep(su, def);
+      const aggro = this.placed.creepAggroAt(loc[0], loc[1]);
+      if (aggro > 0) su.aggroRange = aggro;
+      else if (aggro === -2) su.aggroRange = CREEP_CAMP_ACQUIRE_RANGE;
+      su.campGuard = aggro === -2;
+    }
+    this.sim.setUnitDrops(simId, this.placed.creepDropsAt(loc[0], loc[1])); // scatter loot on death
+    // The body was tinted with the .doo's player number, 12 (see trySeed's creep branch).
+    unit.instance.setTeamColor?.(this.unitColor(NEUTRAL_HOSTILE_OWNER));
+  }
+
+  /** What makes a unit of the creep slot a CREEP: it holds the ground it stands on, leashes
+   *  back to it after a chase and dozes at night if its type sleeps — and it joins (or makes)
+   *  a camp. Shared by the script's `CreateUnit` on Neutral Hostile and the placed structures
+   *  `seedHostileStatic` adopts. */
+  private makeCreep(su: SimUnit, def: UnitDef): void {
+    su.isCreep = true;
+    // The post is where it ACTUALLY STANDS, not where it was asked to stand: `SimWorld.add`
+    // settles a new unit onto a clear spot, and every guard test measures from this point —
+    // `atHome` (which is what lets it doze at night, CREEP_HOME_EPS 64), the leash, and camp
+    // membership. Taking the requested position instead leaves a creep permanently "away
+    // from its post" by however far it was nudged, which reads as a camp that never sleeps
+    // and keeps trying to walk home.
+    su.guardX = su.x;
+    su.guardY = su.y;
+    su.guardFacing = su.facing;
+    su.aggroRange = su.weapon?.acquire ?? def.acquireRange ?? 0;
+    su.canSleep = def.canSleep;
+    // …and it is a camp, or part of one, like any other creep (CreepCamps.arrived).
+    this.creepCampView.arrived();
   }
 
   /** Add a freshly-spawned unit (instance already attached to the scene) — used

@@ -276,7 +276,11 @@ export class CreepCamps {
     // `u.level`, not the render `Entry`'s. The two agree by construction — both are copied from
     // `def.level` at seed time — and only this one survives on a machine that drew nothing.
     for (const u of this.world.units.values()) {
-      if (!u.isCreep || this.counted.has(u.id)) continue;
+      // A camp is the creatures guarding it. A Neutral Hostile STRUCTURE is a creep too (it
+      // has to be — Human03 is won by destroying one), but it is level 0 and walks nowhere,
+      // so on its own it would be a level-0 "camp" — a green marker over a granary, and a
+      // target for every `GetCreepCamp(0, …)` a computer asks.
+      if (!u.isCreep || u.building || this.counted.has(u.id)) continue;
       this.counted.add(u.id);
       creeps.push({ id: u.id, gx: u.guardX, gy: u.guardY, level: u.level });
     }

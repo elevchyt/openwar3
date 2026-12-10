@@ -115,6 +115,14 @@ export class PlacedIndex {
     return -1;
   }
 
+  /** Whether the .doo put a Neutral Hostile unit at this position — the creep SLOT, whatever
+   *  the unit is: a structure on it (Human03's Grain Warehouse, a gnoll hut) is as much the
+   *  creep player's as the gnolls guarding it. */
+  isCreepAt(x: number, y: number): boolean {
+    for (const p of this.creepData) if (Math.abs(p.x - x) < 48 && Math.abs(p.y - y) < 48) return true;
+    return false;
+  }
+
   /** The placed creep's dropped-item table at a position (empty if none). */
   creepDropsAt(x: number, y: number): Array<{ items: Array<{ id: string; chance: number }> }> {
     for (const p of this.creepData) if (Math.abs(p.x - x) < 48 && Math.abs(p.y - y) < 48) return p.drops ?? [];
