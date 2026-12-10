@@ -200,6 +200,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     pauseUnit: (id, flag) => sim.pauseUnit(id, flag),
     isUnitPaused: (id) => sim.isUnitPaused(id),
     getUnitFlyHeight: (id) => sim.getUnitFlyHeight(id),
+    getUnitTypeId: (id) => sim.units.get(id)?.typeId,
     setUnitMoveSpeed: (id, speed) => sim.setUnitMoveSpeed(id, speed),
     setUnitAcquireRange: (id, range) => sim.setUnitAcquireRange(id, range),
     getUnitAcquireRange: (id) => sim.getUnitAcquireRange(id),

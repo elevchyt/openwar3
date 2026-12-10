@@ -325,8 +325,20 @@ export class ScriptCaptain {
     return best ?? fallback;
   }
 
+  /**
+   * `ClearCaptainTargets` — the captain lets go of what it is fighting: a player it was sent at
+   * (`SuicidePlayer`, the versus calls) and a UNIT it was told to kill (`AttackMoveKill`). A
+   * POINT it was told to attack (`CaptainAttack`, `AttackMoveXY`) is a destination, not a
+   * target, and stays. h06_green.ai is what says so: its TELEPORT command is `TeleportCaptain`,
+   * `ClearCaptainTargets`, and then `CaptainVsPlayer(kill)` again if it had one — the clear is
+   * the reset for the line after it — while Human06 relocates Mal'Ganis by pushing that
+   * teleport and the next house's `CaptainAttack` in the same instant, so the stack hands the
+   * script the ATTACK first (the map pushes in reverse; GetLastCommand reads the top). Clearing
+   * the point as well left Mal'Ganis standing at his post for the whole chapter: no house fell,
+   * no villager came out, and The Culling could be neither won nor lost.
+   */
   clearTargets(): void {
-    this.goal = null;
+    if (this.suicide || (this.goal && this.goal.id)) this.goal = null;
     this.suicide = null;
   }
 

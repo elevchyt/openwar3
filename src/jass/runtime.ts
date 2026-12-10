@@ -832,6 +832,10 @@ export interface EngineHooks {
   getUnitMoveSpeed?(unitId: number): number | undefined; // GetUnitMoveSpeed
   setUnitTurnSpeed?(unitId: number, turn: number): void; // SetUnitTurnSpeed
   getUnitTurnSpeed?(unitId: number): number | undefined; // GetUnitTurnSpeed
+  /** GetUnitTypeId — the sim unit's type NOW. A handle is minted with the type the unit had
+   *  then, and a unit can become another type under it (a Dark Conversion's zombie, a Town Hall's
+   *  Keep, a druid's bear), so the handle's own `typeId` is only the fallback. */
+  getUnitTypeId?(unitId: number): string | undefined;
   setUnitTimeScale?(unitId: number, scale: number): void; // SetUnitTimeScale (animation rate)
   // Live position/facing reads — a script-created unit's JASS handle otherwise keeps
   // its spawn-time values, so route Get* through the sim when a sim id is attached.
@@ -2615,6 +2619,7 @@ export class Runtime {
       ju.y = u.y;
       ju.facing = u.facing;
       ju.player = u.owner;
+      ju.typeId = u.typeId; // a morph keeps the unit — and its handle — under a new type
     }
     return jHandle(hid, "unit");
   }

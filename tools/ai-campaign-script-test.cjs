@@ -16,7 +16,9 @@
 //     is dead;
 //   · GUARD POSTS: a preplaced unit holds one, `RemoveGuardPosition` ("ignore") takes it out of
 //     the AI's hands and `IgnoredUnits` then counts it;
-//   · `WaitForSignal()` holds a chapter's AI until the map's `CommandAI` (Orc03's o03_blue.ai).
+//   · `WaitForSignal()` holds a chapter's AI until the map's `CommandAI` (Orc03's o03_blue.ai);
+//   · `ClearCaptainTargets` keeps a `CaptainAttack` POINT (Human06's h06_green.ai: the map pushes
+//     a teleport and the next house in one instant, and the stack pops the attack first).
 //
 // The world is a stub with instant production. What the build loop does with a real world is the
 // melee AI's business and is pinned by its own tests.
@@ -37,7 +39,7 @@ function check(what, got, want) {
   if (!ok) console.log(`        want ${JSON.stringify(want)}\n        got  ${JSON.stringify(got)}`);
 }
 
-const SCRIPTS = requireInstallScripts("common.j", "common.ai", "h02_red.ai", "o03_blue.ai");
+const SCRIPTS = requireInstallScripts("common.j", "common.ai", "h02_red.ai", "o03_blue.ai", "h06_green.ai");
 const read = (f) => readFileSync(join(SCRIPTS, f), "latin1");
 const COMMON_J = read("common.j");
 const COMMON_AI = read("common.ai");
@@ -60,6 +62,10 @@ const DEFS = {
   hmtm: { isBuilding: false, goldCost: 180, lumberCost: 70, foodUsed: 3, foodMade: 0, buildTime: 35 },
   hmpr: { isBuilding: false, goldCost: 135, lumberCost: 10, foodUsed: 2, foodMade: 0, buildTime: 28 },
   Hamg: { isBuilding: false, isHero: true, goldCost: 425, lumberCost: 100, foodUsed: 5, foodMade: 0, buildTime: 55 },
+  Umal: { isBuilding: false, isHero: true, goldCost: 425, lumberCost: 100, foodUsed: 5, foodMade: 0, buildTime: 55 },
+  ugho: { isBuilding: false, goldCost: 120, lumberCost: 0, foodUsed: 2, foodMade: 0, buildTime: 18 },
+  uzig: { isBuilding: true, goldCost: 150, lumberCost: 50, foodUsed: 0, foodMade: 10, buildTime: 35 },
+  ncb4: { isBuilding: true, goldCost: 0, lumberCost: 0, foodUsed: 0, foodMade: 0, buildTime: 0 },
 };
 const TRAINS = {
   ogre: ["opeo"], obar: ["ogru", "ohun", "orai"],
@@ -242,6 +248,35 @@ console.log("\nOrc03 — o03_blue.ai: the Alliance base WAITS for the map's sign
   w.run(90);
   check("CommandAI(p, 0, 0) released it: wave 1 (SuicideOnPlayer(0, user)) is on its way", w.orders.some((o) => seat.captain.members.has(o.unitId) && o.kind === "attackmove" && Math.hypot(o.x - userHall.x, o.y - userHall.y) < 600), true);
   check("…and the stack was popped", seat.commands.length, 0);
+}
+
+// =================================================================================================
+console.log("\nHuman06 — h06_green.ai: Mal'Ganis teleports to a district and goes for its house");
+{
+  const AI = 6;
+  const w = makeWorld(AI);
+  w.add(AI, "uzig", -4000, -4000);
+  const mal = w.add(AI, "Umal", -4000, -3600);
+  const ghoul = w.add(AI, "ugho", -3900, -3600);
+  const house = w.add(10, "ncb4", 416, -6176); // udg_MalganisTargetHouse, given to Player(10)
+  // A unit PUT somewhere drops what it was doing (the engine's SetUnitPosition), so whatever
+  // walks it on afterwards has to be ordered after the teleport.
+  let putAt = -1;
+  const hooks = { setUnitPosition: (id, x, y) => { const u = w.units.get(id); u.x = x; u.y = y; u.order = "idle"; putAt = w.orders.length; } };
+  w.ai.add(AI, "h06_green.ai", "undead", 2, -4000, -4000, 3, { commonJ: COMMON_J, commonAi: COMMON_AI, script: read("h06_green.ai"), players: 12 }, hooks);
+  const seat = w.ai.seats[0];
+  w.run(3);
+  check("gather_forces put Mal'Ganis and the Ghoul in the attack captain", [...seat.captain.members].sort(), [mal.id, ghoul.id].sort());
+  // Teleport Malganis: CommandAI 7, 6 (y), 5 (x) — then Malganis Acquires Nearest Building →
+  // Continuously Attacks Buildings: CommandAI 3, 2 (y), 1 (x), all in one trigger run.
+  const tx = -1024, ty = -5120;
+  for (const [c, d] of [[7, 0], [6, ty], [5, tx], [3, 0], [2, house.y], [1, house.x]]) w.ai.command(AI, c, d);
+  w.run(1);
+  check("the stack was popped: SET_GOAL x/y, ATTACK_GOAL, then the teleport", seat.commands.length, 0);
+  check("TeleportCaptain put the group at the district", [mal.x, mal.y], [tx, ty]);
+  w.run(5);
+  const after = w.orders.slice(putAt).filter((o) => o.unitId === mal.id).pop();
+  check("…and ClearCaptainTargets left the house: Mal'Ganis is sent on from the district", after && [after.kind, after.x, after.y], ["attackmove", house.x, house.y]);
 }
 
 console.log(failed ? `\nai-campaign-script: ${failed} FAILED` : "\nai-campaign-script: all checks passed");

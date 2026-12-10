@@ -20326,8 +20326,9 @@ export class SimWorld {
   // possessions above are, and every one survives either end dying under it.
 
   /** Dark Conversions in progress (`ANdc`): the villager asleep, turning when the clock runs out.
-   *  The new owner is taken at the cast — Mal'Ganis need not live to see it. */
-  private conversions: Array<{ targetId: number; owner: number; team: number; typeId: string; left: number; art: string }> = [];
+   *  The new owner is taken at the cast — Mal'Ganis need not live to see it — and so is the
+   *  caster as the turn's SUMMON event will name him (`caster`). */
+  private conversions: Array<{ targetId: number; owner: number; team: number; typeId: string; left: number; art: string; caster: EventUnitInfo }> = [];
 
   private tickConversions(dt: number): void {
     if (!this.conversions.length) return;
@@ -20345,6 +20346,17 @@ export class SimWorld {
       t.foodFree = true; // converted, not trained — the Charm rule (SimUnit.foodFree)
       if (t.owner !== c.owner) this.changeUnitOwner(t, c.owner, c.team);
       this.recomputeStats(t);
+      // The turn is a SUMMON — the caster summoning the zombie — and Human06 is built on it:
+      // `Malganis Gains Convert` counts Mal'Ganis's conversions off EVENT_PLAYER_UNIT_SUMMON
+      // (GetSummoningUnit() == Mal'Ganis, GetSummonedUnit() an `nzom`), and every villager the
+      // map converts itself is turned by a hidden Player(7) `UC05` that
+      // `VillagerSummonedRemoveConversionMan` removes on that event while it hands the zombie to
+      // Player(2) — the one owner whose zombies `Kill Zombie Deny Malganis` counts. With no
+      // event, neither side of The Culling's leaderboard could ever move.
+      if (this.captureSummons) {
+        const by = this.units.get(c.caster.id);
+        this.summonEvents.push({ summoner: by && by.hp > 0 ? eventInfo(by) : c.caster, summoned: eventInfo(t) });
+      }
     }
     this.conversions.length = w;
   }
@@ -23961,7 +23973,7 @@ export class SimWorld {
       const caster = this.units.get(casterId);
       if (!caster) return;
       this.conversions = this.conversions.filter((c) => c.targetId !== targetId);
-      this.conversions.push({ targetId, owner: caster.owner, team: caster.team, typeId, left: seconds, art });
+      this.conversions.push({ targetId, owner: caster.owner, team: caster.team, typeId, left: seconds, art, caster: eventInfo(caster) });
     },
     removeFromGame: (u) => { this.removeUnit(u.id); },
     sacrificeInto: (pit, offering, into, rite) => this.sacrificeInto(pit, offering, into, rite),

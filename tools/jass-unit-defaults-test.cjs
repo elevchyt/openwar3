@@ -62,7 +62,10 @@ const hooks = {
   getUnitAcquireRange: (id) => (alive.has(id) ? 1200 : undefined),
   // The live speed a script has slowed the unit to — the default must not read this.
   getUnitMoveSpeed: () => 90,
+  // The sim's type NOW — a unit morphed under its handle (Dark Conversion's zombie).
+  getUnitTypeId: (id) => (alive.has(id) ? morphed.get(id) ?? undefined : undefined),
 };
+const morphed = new Map();
 
 const SRC = `
 globals
@@ -152,6 +155,9 @@ endfunction
 function NullSpeed takes nothing returns real
     return GetUnitDefaultMoveSpeed(null)
 endfunction
+function FarmIsZombie takes nothing returns boolean
+    return GetUnitTypeId(farm) == 'nzom'
+endfunction
 `;
 
 const quiet = [console.info, console.warn];
@@ -205,6 +211,12 @@ call('SleepOff');
 check('UnitAddSleep(false) takes it away', call('CanSleep').b, false);
 check('…and the sleeper is up', call('Sleeping').b, false);
 check('a null unit neither sleeps nor can', call('NullSleep').b, false);
+
+console.log('\n--- a unit that became another type ---');
+check('GetUnitTypeId is the type it was made as', call('FarmIsZombie').b, false);
+morphed.set(3, 'nzom'); // turned under the same handle (a Dark Conversion's, in Human06)
+check("…and the type it is NOW (Human06's `GetUnitTypeId(GetSummonedUnit()) == 'nzom'`)", call('FarmIsZombie').b, true);
+check('…which its other natives then read too (no farm any more)', call('FarmMade').n, 0);
 
 console.log('\n--- a unit that has died ---');
 alive.clear(); // gone from the sim, as GetDyingUnit's unit is by the time its trigger runs

@@ -221,6 +221,7 @@ console.log("\nSpell Steal (Asps): a buff the enemy's side hung goes to the Spel
 console.log("\nDark Conversion (ANdc): a commoner sleeps Dur1, then is the caster's zombie");
 {
   const w = world();
+  w.captureSummons = true;
   const mal = spawn(w, "Umal", C, C, 0, 0, 1);
   const vil = spawn(w, "nvil", C + 300, C, 2, 2);
   vil.speed = 0;
@@ -228,8 +229,12 @@ console.log("\nDark Conversion (ANdc): a commoner sleeps Dur1, then is the caste
   check("the press is accepted", w.issueCast(mal.id, "ANdc", vil.id), true);
   run(w, 7);
   check("…asleep in the meantime", vil.buffs.some((b) => b.group === "darkconversion"), true);
+  check("…and nothing has been summoned yet", w.drainSummonEvents().length, 0);
   run(w, 6);
   check("the villager is a Zombie (UnitID1 nzom) and Mal'Ganis's", [vil.typeId, vil.owner], ["nzom", 0]);
+  // Human06 counts Mal'Ganis's conversions — and removes the hidden converter that turns the
+  // map's own villagers — off EVENT_PLAYER_UNIT_SUMMON, filed under the CASTER's owner.
+  check("the turn is a SUMMON: Mal'Ganis summoning the zombie", w.drainSummonEvents().map((e) => [e.summoner.id, e.summoned.id, e.summoned.typeId]), [[mal.id, vil.id, "nzom"]]);
 }
 
 console.log("\nDismount (Adec) and Mount (Acoi)");
