@@ -192,6 +192,12 @@ interface CastRule {
    *  included. The spell hurts whoever is beside its wearer, whoever they belong to, and a
    *  caster that shielded a unit tangled with its own camp would be burning its camp. */
   spares?: boolean;
+  /** Aim at ANYBODY the target rules admit, not only at the enemy: the candidates are every
+   *  unit that is not the caster's own, and `castError` (the ability's `targs1` plus its
+   *  TARGET_RULES) is the whole filter. For a spell whose target is picked by what it IS rather
+   *  than by whose side it is on — Dark Conversion's villagers are a PASSIVE ally of Mal'Ganis
+   *  (Human06's `SetPlayerAllianceBJ( Player(6), ALLIANCE_PASSIVE, true, Player(8) )`). */
+  anyone?: boolean;
 }
 
 /**
@@ -294,6 +300,15 @@ const CAST_RULES: Record<string, CastRule> = {
   // experience ("that won't grant you any experience due to Lightning Shield having been cast
   // by Renegade Wizard", ibid.; see SimBuff.sourceOwner).
   Alsh: { when: "cluster", count: 3, touching: true, spares: true },
+  // Dark Conversion (Mal'Ganis, `ANdc`) — absent from the thread, which covers the melee and
+  // creep heroes. Read off the campaign instead: Human06 counts a conversion toward its loss
+  // only when the SUMMONING unit is Mal'Ganis himself (`Trig_Malganis_Gains_Convert_Conditions`,
+  // `GetSummoningUnit() == udg_MalganisVariable`), and nothing in the map or in h06_green.ai
+  // orders him to cast — the map's own conversions are a hidden `UC05` it creates per villager
+  // and are not counted. The leaderboard in footage of the original (Normal) climbs 4 → 8 → 32
+  // → 44 for Mal'Ganis over the chapter, so the engine's hero AI casts it whenever a villager is
+  // in reach — which is the row's own shape: no mana (`Cost1` 0), `Cool1` 0.1, `Rng1` 1000.
+  ANdc: { when: "spam", anyone: true },
   // Transmute — absent from the thread. It kills a non-hero for gold, so a live enemy in
   // range is the whole condition.
   ANtm: { when: "spam", prefer: "nonhero" },
@@ -497,6 +512,10 @@ export class AiCaster {
   /** Is this one of ours worth asking at all? */
   private canAct(u: SimUnit): boolean {
     if (u.building || u.paused || u.stunned || u.silenced || u.isIllusion || u.morphT > 0) return false;
+    // A HIDDEN unit is a script's dummy (Human06's `UC05`, made, hidden and ordered to convert
+    // one particular villager): it picks no fights of its own (SimUnit.hidden), and a cast of
+    // ours would replace the order the script gave it.
+    if (u.hidden) return false;
     // THE TRAP (docs/melee-ai.md): Blizzard, Starfall, Tranquility and Death and Decay are
     // CHANNELLED, and a fresh order is what cancels a channel. A chooser that runs twice a
     // second and does not skip a unit already casting would start Starfall forever and finish
@@ -655,7 +674,7 @@ export class AiCaster {
     foes: SimUnit[],
   ): SimUnit | null {
     const friendly = friendlySpell(def);
-    const pool = friendly ? own : foes;
+    const pool = rule.anyone ? this.others(u, lvl.castRange) : friendly ? own : foes;
     const reach = lvl.castRange;
     let best: SimUnit | null = null;
     let bestScore = -Infinity;
@@ -873,6 +892,17 @@ export class AiCaster {
    *  (`autocastWants` → `findBuffFrom`), narrowed to THIS ability's buff ids so two different
    *  spells never block each other. Case-insensitively, because Blizzard's own data disagrees
    *  with itself about buff-id case (see `AbilityRegistry.buff`). */
+  /** Every living unit within `reach` of `u` that is not this player's own — the candidates
+   *  of an `anyone` rule. Hidden ones are left out (no spell may be aimed at them anyway). */
+  private others(u: SimUnit, reach: number): SimUnit[] {
+    const out: SimUnit[] = [];
+    for (const t of this.view.world.units.values()) {
+      if (t.hp <= 0 || t.owner === this.view.player || t.hidden) continue;
+      if (near(u, t, reach)) out.push(t);
+    }
+    return out;
+  }
+
   private alreadyOn(t: SimUnit, lvl: AbilityLevel): boolean {
     if (!lvl.buffs.length) return false;
     const want = lvl.buffs.map((b) => b.toLowerCase());

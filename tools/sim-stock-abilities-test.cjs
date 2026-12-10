@@ -226,6 +226,12 @@ console.log("\nDark Conversion (ANdc): a commoner sleeps Dur1, then is the caste
   const vil = spawn(w, "nvil", C + 300, C, 2, 2);
   vil.speed = 0;
   mal.weapons = []; // Mal'Ganis would otherwise kill the sleeper he is converting
+  // DataA "Race to Convert" = commoner is a TARGET rule, refused at the click like any other
+  // (TARGET_RULES), not an effect that quietly does nothing: a Footman fits `targs1` in full.
+  const foot = spawn(w, "hfoo", C - 300, C, 2, 2);
+  check("a Footman is refused (Notthisunit)", w.castError(mal.id, "ANdc", foot.id), "Notthisunit");
+  check("…and the order with it", w.issueCast(mal.id, "ANdc", foot.id), false);
+  w.removeUnit(foot.id);
   check("the press is accepted", w.issueCast(mal.id, "ANdc", vil.id), true);
   run(w, 7);
   check("…asleep in the meantime", vil.buffs.some((b) => b.group === "darkconversion"), true);

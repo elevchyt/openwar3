@@ -57,7 +57,11 @@ export type TargetRule =
    *  the Blood Mage's Siphon Mana and the Dark Ranger's Drain are one base code (`AHdr`): her
    *  life drain (DataB 0) may take a Footman, his mana drain may not, and either may FEED an ally
    *  whatever it carries. */
-  | { kind: "manaDrainPool"; column: number; error: string };
+  | { kind: "manaDrainPool"; column: number; error: string }
+  /** The target must be of the RACE named in the Data `column` of the caster's own row
+   *  (UnitBalance.slk `race`) — read off the row, so a map that retunes the column retunes the
+   *  rule. A blank column (`_`, `-`, empty) admits every race. */
+  | { kind: "race"; column: number; error: string };
 
 const manaPool = (error: string): TargetRule => ({ kind: "manaPool", error });
 const undeadClass = (error: string): TargetRule => ({ kind: "undeadClass", error });
@@ -157,6 +161,12 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // Charm — "Charm cannot be used on Heroes, or creeps above level <ANch,DataA1>." (the hero half
   // is the row's `nonhero`). `Nch1` is DataA, as above.
   ANch: [creepLevel(0)],
+  // ── a race of its own ──────────────────────────────────────────────────────────────────────
+  // Dark Conversion (Mal'Ganis): "Puts a target villager to sleep and converts it into a
+  // zombie." (`[ANdc]` Ubertip). `targs1` = air,ground,organic,nonhero — a Footman satisfies
+  // all of it — and the rule is DataA "Race to Convert" = commoner. No [Errors] line was written
+  // for it, so the refusal is the generic `Notthisunit` ("Unable to target this unit.").
+  ANdc: [{ kind: "race", column: 0, error: "Notthisunit" }],
   // Scepter of Mastery — Charm with an item's numbers: `Icre` "Maximum Creep Level" is DataA on
   // `AIco` (AbilityMetaData), "Cannot be used on Heroes or on creeps higher than level <AIco,DataA1>."
   AIco: [creepLevel(0)],

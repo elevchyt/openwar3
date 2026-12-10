@@ -64,6 +64,9 @@ for (const d of [
   // `DataA` 2 trees felled with a Treant in each hole, `Cost1` 100. The one point spell in the
   // game whose target is not a body.
   ability({ code: "AEfn", target: "point", targetFlags: ["tree"], levelData: [lvl({ area: 150, castRange: 800, cost: 100, duration: 60, summon: "efon", data: [2, ...new Array(8).fill(NaN)] })] }),
+  // Dark Conversion (Mal'Ganis) — `targs1 = air,ground,organic,nonhero`, Rng1 1000, Cast1 5,
+  // Cool1 0.1, Cost1 0, DataA "Race to Convert" = commoner, BuffID1 BNdc.
+  ability({ code: "ANdc", target: "unit", isHero: true, targetFlags: ["air", "ground", "organic", "nonhero"], levelData: [lvl({ castRange: 1000, castTime: 5, cooldown: 0.1, duration: 6, summon: "nzom", buffs: ["BNdc"], dataStr: ["commoner", ...new Array(8).fill("")] })] }),
 ]) DEFS[d.id] = d;
 
 const WEAPON = {
@@ -122,13 +125,13 @@ function caster(w, codes, over = {}) {
 const foe = (w, over = {}) => add(w, { owner: 1, team: 1, ...over });
 
 /** The chooser, wired to a log instead of to `RtsController.execute`. Team 0 is ours. */
-function ai(w) {
+function ai(w, hostile = (u) => u.team !== 0) {
   const log = [];
   const c = new AiCaster({
     world: w,
     player: 0,
     def: (id) => DEFS[id],
-    hostile: (u) => u.team !== 0,
+    hostile,
     order: (cmd) => { log.push(cmd); return true; },
   });
   return { c, log };
@@ -382,6 +385,40 @@ const casts = (log) => log.filter((c) => c.c === "cast").map((c) => [c.code, c.t
   for (let i = 0; i < 60; i++) w.tick(1 / 30);
   check("trees gone before the effect: no mana spent", keeper.mana >= mana, true);
   check("…and the Keeper stood down", keeper.order !== "cast", true);
+}
+
+// --- Dark Conversion: a VILLAGER, whoever's side it is on (Human06) ---------------------
+// Human06 counts a conversion toward the player's defeat only when Mal'Ganis himself is the
+// summoner, and the villagers he converts belong to Player(8), a PASSIVE ally of his — so a
+// caster that only looked at enemies never cast it, and the chapter could not be lost.
+{
+  const w = world();
+  const mal = caster(w, ["ANdc"], { x: 0, y: 0, isHero: true, race: "undead" });
+  const foot = foe(w, { x: 200, y: 0 }); // an enemy Footman, nearer — but not a villager
+  const vil = add(w, { owner: 8, team: 2, x: 600, y: 0, race: "commoner", typeId: "nC01" });
+  const far = add(w, { owner: 8, team: 2, x: 1600, y: 0, race: "commoner", typeId: "nC00" });
+  const { c, log } = ai(w, (u) => u.team === 1); // Player(8) is PASSIVE toward him: no enemy
+  check("(the villagers are no enemy of his)", c.view.hostile(vil), false);
+  check("castError: an enemy Footman is not a villager (Notthisunit)", w.castError(mal.id, "ANdc", foot.id), "Notthisunit");
+  check("castError: a villager is", w.castError(mal.id, "ANdc", vil.id), null);
+  c.pass();
+  check("Mal'Ganis converts the villager in reach, though it is no enemy of his", casts(log), [["ANdc", vil.id]]);
+  // …never one already asleep under his conversion, and never one out of Rng1.
+  vil.buffs.push({ kind: "sleep", group: "darkconversion", buffId: "BNdc", timeLeft: 6, sourceId: mal.id });
+  log.length = 0;
+  c.pass();
+  check("a villager already converting is left alone, and one past Rng1 is not reached for", casts(log), []);
+  check("(the far one is a legal target, only out of reach)", w.castError(mal.id, "ANdc", far.id) === null, true);
+}
+{
+  // The map's own converter: a HIDDEN `UC05` the script creates and orders at one villager. The
+  // AI must not take it over — a cast of its own would replace the script's order.
+  const w = world();
+  caster(w, ["ANdc"], { x: 0, y: 0, isHero: true, race: "undead", hidden: true }).hidden = true;
+  add(w, { owner: 8, team: 2, x: 300, y: 0, race: "commoner", typeId: "nC01" });
+  const { c, log } = ai(w, (u) => u.team === 1);
+  c.pass();
+  check("a hidden dummy is not driven by the caster", casts(log), []);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");

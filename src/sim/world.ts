@@ -18199,6 +18199,11 @@ export class SimWorld {
           if (cap > 0 && target.level > cap) return rule.error;
           break;
         }
+        case "race": {
+          const want = (this.passiveLevelData(caster, code)?.dataStr[rule.column] ?? "").trim().toLowerCase();
+          if (want && want !== "_" && want !== "-" && target.race.toLowerCase() !== want) return rule.error;
+          break;
+        }
         case "manaDrainPool": {
           if (target.maxMana > 0 || !this.hostile(caster, target)) break;
           const lvl = this.passiveLevelData(caster, code);
