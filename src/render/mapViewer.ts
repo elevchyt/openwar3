@@ -41,7 +41,7 @@ import { mintedOrders, restoreMintedOrders } from "../jass/orders";
 import { jStr, JNULL, type JassValue } from "../jass/values";
 import { learnOrderStrings } from "../jass/orders";
 import { localizedHotkey } from "../jass/natives/text";
-import { setWidePlayerTable } from "../data/enums";
+import { neutralSlot, PlayerSlot, setWidePlayerTable } from "../data/enums";
 import { ScriptFrameOverlay } from "../ui/scriptFrames";
 import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpreter";
 import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type RectObj, type Runtime } from "../jass/runtime";
@@ -101,6 +101,9 @@ interface CreepSeed {
   y: number;
   aggro: number;
   drops: Array<{ items: Array<{ id: string; chance: number }> }>;
+  /** Owned by Neutral HOSTILE itself — not Neutral Victim or Extra (13/14), which the .doo also
+   *  files as "neutral" but which are never a fighting slot (RtsController.createScriptUnit). */
+  hostile: boolean;
 }
 import { RACE_INDEX, STARTING_UNITS, WORKERS, MELEE_UNIT_SPACING, MELEE_WORKER_CLUSTERS, isHarvestCode, resolveRace, type PlayableRace, type WorkerCluster } from "../data/races";
 import { MELEE_NORMAL as MELEE_AI_NORMAL } from "../ai/ids";
@@ -2661,6 +2664,7 @@ export class MapViewerScene {
       // see makeWaterSampler).
       this.rts.setWaterSampler(makeWaterSampler(terrain, () => map.waterHeightOffset));
       this.rts.setFootprintReader((tex) => this.footprintFor(tex)); // pathTex decode is a VFS read
+      this.rts.setSiteCheck(this.siteBlocked); // a script's IssueBuildOrder asks the ground first
       this.rts.setIconResolver((path) => this.blpIcon(path)); // BLP decode is a VFS read, too — for the ally spell row
       this.rts.setSoundBoard(this.sounds);
       this.rts.simWorld.tileset = terrain.tileset; // which critters belong here (itemMechanicalCritter)
@@ -3256,7 +3260,7 @@ export class MapViewerScene {
         // target-acquisition so the sim can use the map's own aggro range for it
         // (-1/-2 → the unit's default, resolved at seed time). x,y is its guard post.
         // Its dropped-item table rides along so the sim can scatter loot on death.
-        creeps.push({ x: u.x, y: u.y, aggro: u.targetAcquisition, drops: u.dropSets });
+        creeps.push({ x: u.x, y: u.y, aggro: u.targetAcquisition, drops: u.dropSets, hostile: u.player === neutralSlot(PlayerSlot.NeutralHostile) });
       } else if (u.typeId !== START_LOCATION_ID) {
         // Owned by a real player slot (0–11) — a custom/campaign map's own units.
         // Seeded OWNED so the local player sees + controls them (issue #33); start-

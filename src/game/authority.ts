@@ -427,6 +427,27 @@ export class Authority {
   }
 
   /**
+   * `IssueTargetOrder` aimed at a GOLD MINE — a unit to the script (MINE_ID_BASE, jassHooks.ts)
+   * and a resource node to the sim, which keeps no unit for it, so the generic target branch
+   * above looked the id up among the units, found nothing and answered false. `smart` and
+   * `harvest` gather, as a worker's right-click on the mine does, and the sim judges who may
+   * (a Footman answers false). Human04's skipped opening is the case that found it: the script
+   * sends its two peasants to the mine with `IssueTargetOrderBJ(…, "harvest", gg_unit_ngol_0008)`
+   * and they stood beside it for the rest of the chapter.
+   *
+   * Not a command, for the reasons `issueUnitOrder` gives.
+   */
+  issueMineOrder(unitId: number, orderId: number, order: string, mineId: number): boolean {
+    const s = order || orderIdToString(orderId);
+    const mine = this.sim.mines.get(mineId);
+    if (!mine) return false;
+    let ok = false;
+    if (s === "smart" || s === "harvest") ok = this.sim.issueHarvest(unitId, "gold", mine.id);
+    if (ok) this.sim.noteOrder(unitId, orderId, "target", mine.x, mine.y, 0);
+    return ok;
+  }
+
+  /**
    * `IssueNeutralImmediateOrderById(player, shop, id)` and its point/target siblings: an order
    * given to a NEUTRAL building on a player's behalf — which is to say a purchase, since buying
    * is the only thing a player can ask of a unit that is not theirs. It is how a script shops

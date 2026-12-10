@@ -309,6 +309,7 @@ const authority = new Authority(world, stubRegistry, stubRegistry, null, stubReg
 // RtsController.worldHooks assembles it. Spying on it also checks the native routes at all.
 const restored = [];
 const created = [];
+const mineOrders = [];
 const ah = authorityHooks({
   stashFor: (o) => authority.stashFor(o),
   foodFor: (o) => authority.foodFor(o),
@@ -322,11 +323,23 @@ const ah = authorityHooks({
   issueNeutralOrder: (...a) => authority.issueNeutralOrder(...a),
   issueItemOrder: (...a) => authority.issueItemOrder(...a),
   issueTreeOrder: (...a) => authority.issueTreeOrder(...a),
+  issueMineOrder: (...a) => { mineOrders.push(a); return true; },
   createScriptUnit: (...a) => { created.push(a); return 909; },
   restoreScriptUnit: (...a) => { restored.push(a); return 910; },
 });
 check("authorityHooks holds the resource, order and create natives", Object.keys(ah).sort(),
   ["createUnit", "getPlayerState", "getUnitCurrentOrder", "issueItemOrder", "issueNeutralOrder", "issueTreeOrder", "issueUnitOrder", "restoreUnit", "setPlayerState"]);
+
+// A target order aimed at a GOLD MINE is resolved on this side of the seam, where a mine is a
+// unit: in the generic target branch the id finds no unit, and `IssueTargetOrderBJ(peasant,
+// "harvest", gg_unit_ngol_0008)` — Human04's opening — answered false with the peasants idle.
+check("a target order on a mine handle goes to issueMineOrder", ah.issueUnitOrder(77, 0, "harvest", "target", 0, 0, MINE_ID_BASE + 3), true);
+check("…with the order and the mine's SCRIPT handle", mineOrders.pop(), [77, 0, "harvest", MINE_ID_BASE + 3]);
+ah.issueUnitOrder(77, 0, "smart", "target", 0, 0, 3);
+check("…and a real unit's id never does", mineOrders.length, 0);
+// …and the authority half: who may gather is the sim's own judgement (SimWorld.issueHarvest).
+check("issueMineOrder refuses a mine that is not there", authority.issueMineOrder(77, 0, "harvest", 999), false);
+check("…and a unit with no worker profile", authority.issueMineOrder(3, 0, "harvest", 3), false);
 
 // RestoreUnit is a CREATE — the game cache only says what to make (docs/campaigns.md) — so it
 // is here beside CreateUnit rather than in the pure-world half, and it is synchronous for the

@@ -3146,7 +3146,7 @@ export class RtsController {
     this.placed.setPlacedOrder(order);
   }
 
-  setCreepData(data: Array<{ x: number; y: number; aggro: number; drops?: Array<{ items: Array<{ id: string; chance: number }> }> }>): void {
+  setCreepData(data: Array<{ x: number; y: number; aggro: number; hostile?: boolean; drops?: Array<{ items: Array<{ id: string; chance: number }> }> }>): void {
     this.placed.setCreepData(data);
   }
 
@@ -3175,6 +3175,14 @@ export class RtsController {
    */
   setIconResolver(resolve: (path: string) => string | null): void {
     this.iconUrl = resolve;
+  }
+
+  /** Whether a NEW building of a type can not be founded at a point — the scene's own test, the
+   *  one the placement ghost draws (MapViewerScene.siteBlocked). Asked of a SCRIPT's build order
+   *  (`IssueBuildOrder`), which has no ghost in front of it. */
+  private siteBlocked: ((defId: string, x: number, y: number) => boolean) | null = null;
+  setSiteCheck(blocked: ((defId: string, x: number, y: number) => boolean) | null): void {
+    this.siteBlocked = blocked;
   }
 
   setFootprintReader(read: (texPath: string) => Footprint | null): void {
@@ -10946,6 +10954,10 @@ export class RtsController {
           const mine = mineHandle ? mineForScript(this.sim, mineHandle) : undefined;
           return this.sim.issueEntangleInstant(id, mine?.id ?? 0);
         },
+        issueMineOrder: (id, oid, o, mineHandle) => {
+          const mine = mineForScript(this.sim, mineHandle);
+          return !!mine && this.authority.issueMineOrder(id, oid, o, mine.id);
+        },
         // CreateUnit needs the CONTROLLER, not the authority object: resolving placement reads
         // the pathing grid and the footprint reader, and attaching a body needs the spawn queue.
         createScriptUnit: (p, t, x, y, f) => this.createScriptUnit(p, t, x, y, f, teamOf),
@@ -11087,8 +11099,15 @@ export class RtsController {
       clearUnitOrders: (id, onlyQueued) => this.authority.clearUnitOrders(id, onlyQueued),
       // BlzGetUnitAnimationDuration(ByIndex) — off the model's own sequence interval.
       unitAnimationDuration: (id, animation) => this.unitAnimationDuration(id, animation),
-      // IssueBuildOrder — through the build command's own gates (Authority.issueBuildOrder).
-      issueBuildOrder: (peonId, typeId, x, y) => this.authority.issueBuildOrder(peonId, typeId, x, y),
+      // IssueBuildOrder — through the build command's own gates (Authority.issueBuildOrder),
+      // and the GROUND's first: a site the building cannot stand on is not an order the worker
+      // is given at all, so the native answers false and the worker keeps what it was doing.
+      // Accepted, it walked over, was refused on arrival — "Unable to build there." said to the
+      // PLAYER for an order the player never gave — and had already replaced the order it was
+      // carrying out: Human04's skipped opening builds the town itself, then teleports the
+      // peasants into the very rects whose enter triggers order the same buildings, and two of
+      // the three stood idle beside the gold mine the script had just sent them to.
+      issueBuildOrder: (peonId, typeId, x, y) => !this.siteBlocked?.(typeId, x, y) && this.authority.issueBuildOrder(peonId, typeId, x, y),
       // ReviveHero — the controller's, because a revival needs a body spawned and, for a hero
       // queued at an altar, the player's own cancel command (reviveHeroByScript).
       reviveHero: (heroId, x, y, eyeCandy) => this.reviveHeroByScript(heroId, x, y, eyeCandy),

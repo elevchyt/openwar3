@@ -506,6 +506,9 @@ export function authorityHooks(authority: {
   /** `entangleinstant` — see the interception in `issueUnitOrder` below. `mineHandle` is a
    *  script-side unit handle (so it goes through MINE_ID_BASE), 0 for the no-target form. */
   entangleInstant(unitId: number, mineHandle: number): boolean;
+  /** A target order whose target is a GOLD MINE (`mineHandle`, through MINE_ID_BASE) — see the
+   *  interception in `issueUnitOrder` below. */
+  issueMineOrder(unitId: number, orderId: number, order: string, mineHandle: number): boolean;
 }): Partial<EngineHooks> {
   return {
     // Orders (7.14): trigger issue → the sim; current order ← the sim.
@@ -526,10 +529,15 @@ export function authorityHooks(authority: {
     // `Order` entry of its own, which is why the ordinary ability-order match cannot find it
     // — and it is how a night elf melee game opens with its mine already wrapped
     // (Blizzard.j, MeleeStartingUnitsNightElf). The `auto…` twin takes no target at all.
+    //
+    // A target order aimed at a GOLD MINE goes the same way, for the same reason: the target is
+    // a unit only on this side of the seam (`harvest` on the mine — Human04's opening).
     issueUnitOrder: (id, orderId, order, kind, x, y, targetId) =>
       order === "entangleinstant" || order === "autoentangleinstant"
         ? authority.entangleInstant(id, targetId)
-        : authority.issueUnitOrder(id, orderId, order, kind, x, y, targetId),
+        : kind === "target" && targetId >= MINE_ID_BASE
+          ? authority.issueMineOrder(id, orderId, order, targetId)
+          : authority.issueUnitOrder(id, orderId, order, kind, x, y, targetId),
     issueItemOrder: (id, orderId, order, itemId) => authority.issueItemOrder(id, orderId, order, itemId),
     issueTreeOrder: (id, orderId, order, x, y) => authority.issueTreeOrder(id, orderId, order, x, y),
     issueNeutralOrder: (player, shopId, orderId, kind) => authority.issueNeutralOrder(player, shopId, orderId, kind),

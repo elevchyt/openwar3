@@ -22,7 +22,7 @@ export interface PlacedRef {
 
 export class PlacedIndex {
   private neutralPositions: Array<{ x: number; y: number }> = []; // Neutral Passive sites (from the doo)
-  private creepData: Array<{ x: number; y: number; aggro: number; drops?: Array<{ items: Array<{ id: string; chance: number }> }> }> = []; // Neutral Hostile guard/aggro/drop data (from the doo)
+  private creepData: Array<{ x: number; y: number; aggro: number; hostile?: boolean; drops?: Array<{ items: Array<{ id: string; chance: number }> }> }> = []; // Neutral Hostile guard/aggro/drop data (from the doo)
   private playerSeeds: Array<{ x: number; y: number; owner: number; team: number }> = [];
   private placedFootprints: PlacedFootprint[] = [];
   private nextId = 1;
@@ -104,7 +104,7 @@ export class PlacedIndex {
   /** Register the world positions + per-instance target-acquisition of Neutral
    *  Hostile creeps (from war3mapUnits.doo, player 12+). trySeed matches each
    *  rendered creep to this to set its guard post and aggro range. */
-  setCreepData(data: Array<{ x: number; y: number; aggro: number; drops?: Array<{ items: Array<{ id: string; chance: number }> }> }>): void {
+  setCreepData(data: Array<{ x: number; y: number; aggro: number; hostile?: boolean; drops?: Array<{ items: Array<{ id: string; chance: number }> }> }>): void {
     this.creepData = data;
   }
 
@@ -117,9 +117,10 @@ export class PlacedIndex {
 
   /** Whether the .doo put a Neutral Hostile unit at this position — the creep SLOT, whatever
    *  the unit is: a structure on it (Human03's Grain Warehouse, a gnoll hut) is as much the
-   *  creep player's as the gnolls guarding it. */
+   *  creep player's as the gnolls guarding it. Neutral Victim and Extra (13/14) are filed with
+   *  the creeps but are not the creep slot, and answer false. */
   isCreepAt(x: number, y: number): boolean {
-    for (const p of this.creepData) if (Math.abs(p.x - x) < 48 && Math.abs(p.y - y) < 48) return true;
+    for (const p of this.creepData) if (p.hostile !== false && Math.abs(p.x - x) < 48 && Math.abs(p.y - y) < 48) return true;
     return false;
   }
 

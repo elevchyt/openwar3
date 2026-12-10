@@ -22,7 +22,7 @@ export function registerGameSaveClasses(): void {
   registerSaveClass("game.RtsController", RtsController, [
     // wiring: the renderer's samplers, the host, the data tables, the sound board, the DOM
     "heightAt", "host", "registry", "abilities", "items", "tech", "upgrades", "footMaxHeight", "sounds",
-    "overlays", "voiceLabels", "aiScriptHost", "walkableAt", "waterAt",
+    "overlays", "voiceLabels", "aiScriptHost", "walkableAt", "waterAt", "siteBlocked",
     // the picture: one entry per model, the corpses being drawn, what the cursor is on
     "entries", "byId", "corpses", "seededInstances", "clearedInstances", "processedInstances", "lastSeenUnitCount",
     "hovered", "hoveredMine", "hoveredItem", "previewIds", "aoeHighlight", "flashRequests", "treePulses", "orderArrows",
