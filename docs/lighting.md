@@ -108,6 +108,13 @@ lines on cliffs" (Lost Temple shows all three at once):
    models: every vertex where a natural cliff or a ramp meets the ground is at nz ≥ 0.6 and
    every wall vertex on those lines under 0.3, while City cliffs split vertices on purpose
    (walls at 0, bevels at 0.45) and keep their creases.
+4. **The cliff shader read the fog half a cell off.** The fog mask is one texel PER CORNER, and
+   under LINEAR filtering a corner lives at its texel's centre, `(i + 0.5) / width`; the world →
+   UV mapping put it at `i / (width - 1)`, which is right at the middle of the map and nearly half
+   a cell out at its edges — where the unplayable border is. The veil carries each corner's value
+   exactly, so every cliff tile on the border's gradient was a hard square of another brightness
+   (Human09's opening). `cornerTexParams` is the mapping now, shared by the cliff, water and model
+   shaders, and `tools/render-fog-uv-test.cjs` holds it to the veil's corners.
 
 A trap when testing any of this: `MapViewerScene.ensureFog` rebuilds the veil whenever
 `fog` is null, so setting `mapScene().fog = null` from the page does NOT turn the fog off.

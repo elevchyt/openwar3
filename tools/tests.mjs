@@ -114,6 +114,7 @@ export const SUITES = {
     "sim-sacrifice-test.cjs",
     "sim-vision-grid-test.cjs",
     "ai-casting-test.cjs",
+    "render-fog-uv-test.cjs",
     { file: "ai-script-test.cjs", data: true },
     { file: "ai-campaign-script-test.cjs", data: true },
     "ai-seating-test.cjs",

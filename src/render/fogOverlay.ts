@@ -110,6 +110,25 @@ const POLYGON_OFFSET_UNITS = -4;
 
 type GL = WebGLRenderingContext;
 
+/**
+ * World XY → UV for a texture that holds one texel PER CORNER of the terrain grid (`width` ×
+ * `height` corners, CELL apart, corner 0 at `origin`): originX, originY, invSpanX, invSpanY, as
+ * the patched shaders read it (`uv = (xy - params.xy) * params.zw`).
+ *
+ * A corner's value is a POINT sample, so under LINEAR filtering it lives at its texel's CENTRE,
+ * `(i + 0.5) / width` — the origin moves back half a cell and the span is `width` cells, not
+ * `width - 1`. The old mapping put corner i at `i / (width - 1)`, which reads the texture
+ * `i / (width - 1) - 0.5` texels off: nothing at the middle of the map and nearly HALF A CELL
+ * toward its edges, which is exactly where the unplayable border is. The veil mesh carries each
+ * corner's exact value, so every cliff or ramp tile (darkened by the cliff shader through this
+ * mapping instead) disagreed with the veiled ground beside it, and along a cliff at the edge of
+ * the border that drew a staircase of hard, lighter squares — Human09's opening, beside the
+ * start. The water sheet and the model shader's boundary tint take the same params.
+ */
+export function cornerTexParams(origin: readonly [number, number], width: number, height: number): Float32Array {
+  return new Float32Array([origin[0] - CELL / 2, origin[1] - CELL / 2, 1 / (width * CELL), 1 / (height * CELL)]);
+}
+
 export class FogOverlay {
   private gl: GL;
   private program: WebGLProgram;
@@ -241,9 +260,9 @@ export class FogOverlay {
     this.allIdx = idx.slice();
     this.idxBuf = createBuffer(gl, gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
 
-    // Per-corner brightness texture for the cliff shader (see field comment). Corner
-    // grid → [0,1] UV: origin at centerOffset, span (n-1) cells of CELL each. LINEAR so
-    // a cliff face reads a smooth brightness across the tile it spans; CLAMP at edges.
+    // Per-corner brightness texture for the cliff shader (see field comment), one TEXEL PER
+    // CORNER (cornerTexParams). LINEAR so a cliff face reads a smooth brightness across the
+    // tile it spans; CLAMP at edges.
     this.gridW = width;
     this.gridH = height;
     this.bright = new Uint8Array(n * 4); // 0 everywhere = start fully unexplored (black)
@@ -252,9 +271,7 @@ export class FogOverlay {
     this.shown = new Float32Array(n).fill(1);
     this.blurred = new Float32Array(n).fill(1);
     this.blurTmp = new Float32Array(n);
-    this.fogParams = new Float32Array([
-      centerOffset[0], centerOffset[1], 1 / ((width - 1) * CELL), 1 / ((height - 1) * CELL),
-    ]);
+    this.fogParams = cornerTexParams(centerOffset, width, height);
     this.fogTex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.fogTex);
     // RGBA rows are 4·width bytes, so the viewer's default 4-byte unpack alignment already
