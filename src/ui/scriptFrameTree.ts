@@ -26,8 +26,8 @@
 //  * `BlzFrameSetScale` scales the frame — its size, its font and the offsets of its points
 //    ("BlzFrameSetScale of the moved frame affect the x&y offset", same tutorial) — and its
 //    children with it. An ABSOLUTE position is a place on the screen and is not scaled.
-//  * A TEXT made by type names no font. It takes the renderer's own default height (0.013,
-//    ui/fdf/render.ts `paintText`), which is ours: nothing we have read states the engine's.
+//  * A TEXT made by type names no font. It draws at 0.010 (`DEFAULT_TEXT_HEIGHT`), measured off
+//    a real client's recording: nothing we have read states the engine's.
 
 import { cloneNamespaced, type FdfLibrary } from "./fdf/library";
 import type { Arg, FdfFrame, FdfProp } from "./fdf/parser";
@@ -36,8 +36,12 @@ import type { FrameModel, FrameObj } from "../jass/index";
 /** FRAMEPOINT_* in common.j's order (ConvertFramePointType 0..8). */
 const POINTS = ["TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT"];
 
-/** The renderer's default text height, for a TEXT the script made by type (see the header). */
-const DEFAULT_TEXT_HEIGHT = 0.013;
+/** The height a TEXT the script made by type draws at (see the header). MEASURED off a real
+ *  client's recording of Gaias Retaliation (1280×720, so 0.6 = 720 px): its health readout —
+ *  a by-type TEXT at scale 0.715 — sets "657 / 657" 40 px wide, and its threat meter's title
+ *  (scale 0.84) "Threat Meter - Team" 94.5 px; against Friz Quadrata's own advance widths both
+ *  come out at 0.0100. The 0.013 this used to borrow from the renderer wrapped that title. */
+const DEFAULT_TEXT_HEIGHT = 0.01;
 
 export const SCRIPT_UI_ROOT = "__ScriptUIRoot";
 /** The 0.8 × 0.6 box an absolute point is measured in, centred on the screen. */
@@ -57,6 +61,8 @@ export interface ScriptFrameTree {
   listen: Array<{ name: string; handle: number; events: number[]; button: boolean }>;
   /** FDF name → CSS opacity, for the frames a script faded (BlzFrameSetAlpha). */
   alpha: Record<string, number>;
+  /** FDF name → CSS z-index, for the frames a script gave a LEVEL (BlzFrameSetLevel). */
+  levels: Record<string, number>;
   /** Controls the script disabled. */
   disabled: string[];
   /** The FDF name of the box the 4:3-bound frames are drawn inside, which clips them. */
@@ -107,7 +113,7 @@ function scaleNode(f: FdfFrame, s: number): void {
 export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): ScriptFrameTree {
   const out: ScriptFrameTree = {
     root: { type: "FRAME", name: SCRIPT_UI_ROOT, inherits: null, withChildren: false, props: [], children: [] },
-    names: new Map(), texts: {}, tooltips: [], listen: [], alpha: {}, disabled: [], clipped: SCRIPT_UI_43,
+    names: new Map(), texts: {}, tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
   };
   out.root.children.push({
     type: "FRAME", name: SCRIPT_UI_43, inherits: null, withChildren: false,
@@ -174,6 +180,24 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): Script
       node.props.push({ key: "FrameFont", args: [str("MasterFont"), num(DEFAULT_TEXT_HEIGHT * s), str("")] });
     }
     if (f.alpha < 255) out.alpha[node.name] = Math.max(0, f.alpha) / 255;
+    // BlzFrameSetLevel: a higher level draws over a lower one whatever the order the frames were
+    // made in. Gaias Retaliation makes its health bar's FILL (level 1) after the bar's TEXT
+    // (level 3), so in creation order the fill covered "657 / 657".
+    const level = Number(f.extra?.level ?? 0);
+    if (level) out.levels[node.name] = level;
+    // BlzFrameSetTextAlignment(frame, vert, horz). The common idiom passes the two the other way
+    // round — `TEXT_JUSTIFY_CENTER, TEXT_JUSTIFY_MIDDLE` (Gaias Retaliation, and most published
+    // UI code) — and draws centred text, so each value is read for its OWN axis: TOP/MIDDLE/
+    // BOTTOM (0–2) are vertical, LEFT/CENTER/RIGHT (3–5) horizontal, the right slot first. Ours:
+    // which slot wins when both name the same axis is not documented anywhere.
+    const av = f.extra?.alignVert, ah = f.extra?.alignHorz;
+    if (typeof av === "number" || typeof ah === "number") {
+      const slots = [ah, av].filter((v): v is number => typeof v === "number");
+      const h = slots.find((v) => v >= 3 && v <= 5);
+      const v = [av, ah].find((x): x is number => typeof x === "number" && x >= 0 && x <= 2);
+      if (h !== undefined) setProp(node, "FontJustificationH", [word(["JUSTIFYLEFT", "JUSTIFYCENTER", "JUSTIFYRIGHT"][h - 3])]);
+      if (v !== undefined) setProp(node, "FontJustificationV", [word(["JUSTIFYTOP", "JUSTIFYMIDDLE", "JUSTIFYBOTTOM"][v])]);
+    }
     if (!f.enabled) out.disabled.push(node.name);
     if (f.tooltip && out.names.has(f.tooltip)) {
       const pts = frames.get(f.tooltip)?.points.map((p) => p.point) ?? [];

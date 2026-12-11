@@ -1226,12 +1226,14 @@ export class Authority {
       }
       case "train": {
         const b = this.sim.units.get(cmd.buildingId);
-        if (!b?.building || b.hp <= 0) return false;
+        // …or a SHOP that is a unit rather than a building (SimWorld.enqueueTrain): it trains
+        // nothing, so only a sale can reach it — `isSold` below refuses anything else.
+        if (!b || b.hp <= 0 || (!b.building && !this.sim.isShopUnit(cmd.buildingId))) return false;
         // A building still going up produces nothing — the same guard `revive` makes, and for
         // the same reason. It has always been reachable over the wire, and it became reachable
         // from the card the moment a train click started going to the WHOLE selected sub-group
         // (MapViewerScene.trainUnit): a finished Barracks and a half-built one group together.
-        if (b.building.constructionLeft > 0) return false;
+        if ((b.building?.constructionLeft ?? 0) > 0) return false;
         // A SHOP is deliberately exempt from ownership — a Tavern is Neutral Passive, so
         // nobody owns the building you hire your first hero from. Anything else must be
         // yours. (Same carve-out the command card makes for a foreign shop.) The exemption
@@ -1249,7 +1251,7 @@ export class Authority {
         // SOLD = on its `Sellunits` list, or on its shelf because a script stocked it there
         // (AddUnitToStock — SimWorld.stockedUnits), which no object-data list records.
         const isSold = this.tech.get(b.typeId).sellunits.includes(cmd.unitId) || this.sim.shopStockInfo(cmd.buildingId, cmd.unitId)?.kind === "unit";
-        if (!isSold && !this.tech.trains(b.typeId).includes(cmd.unitId)) return false;
+        if (!isSold && (!b.building || !this.tech.trains(b.typeId).includes(cmd.unitId))) return false;
         if (this.sim.queueFull(cmd.buildingId)) return false; // 7-deep — before charging
         // WC3's hero rules — BOTH of which are tech caps a script sets, not engine law
         // (issue #127). Blizzard.j's MeleeStartingHeroLimit is the only thing in the game that
@@ -1294,7 +1296,7 @@ export class Authority {
         // job stands at the head with its bar at 0 and the player is told then (SimWorld.
         // foodStalls). A HIRE has no later turn at all (SHOP_HIRE_TIME = 0), so for it this is
         // the only test there is, queue or no queue.
-        if (isSold || b.building.queue.length === 0) {
+        if (isSold || !b.building?.queue.length) {
           const food = this.foodFor(payer);
           if (def.foodUsed > 0 && food.used + def.foodUsed > food.made) return false;
         }

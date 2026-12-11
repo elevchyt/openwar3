@@ -2521,22 +2521,31 @@ export class GameHud {
       placeEdges(el, p, INFO);
       if (widget === "class") this.stockClassOn = true;
     }
-    // "The class line hangs under the name": a piece anchored to another piece, solved off
-    // where that one now is on screen.
+    // "The class line hangs under the name": a piece anchored to another piece, solved off the
+    // PLACEMENT of that piece rather than off its element — the name is usually `worn` (the
+    // map draws it), so our element for it has no box at all.
     const cls = L?.of("class");
-    if (apart && cls?.shown && !cls.moved && cls.under?.widget === "name") {
-      const name = L!.of("name");
-      const box = parts.infoText.getBoundingClientRect();
-      const at = this.selName.getBoundingClientRect();
-      if (name.moved && box.width > 0 && box.height > 0) {
-        gone(this.selSub, false);
-        this.selSub.classList.add("hud-stock-placed");
-        this.selSub.style.position = "absolute";
-        this.selSub.style.left = `${(((at.left + at.right) / 2 - box.left) / box.width) * 100}%`;
-        this.selSub.style.top = `${((at.bottom - box.top) / box.height - cls.under.y / INFO.h) * 100}%`;
-        this.selSub.style.transform = "translateX(-50%)";
-        this.stockClassOn = true;
-      }
+    const under = cls?.under;
+    if (apart && cls?.shown && !cls.moved && under?.widget === "name" && L!.of("name").moved) {
+      const r = stockRect(L!.of("name"), INFO.w, 0.012);
+      const at = (point: number, rect: { x: number; y: number; w: number; h: number }): [number, number] => {
+        const col = point % 3;
+        const row = Math.floor(point / 3);
+        return [rect.x + (rect.w * col) / 2, rect.y + rect.h - (rect.h * row) / 2];
+      };
+      const [ax, ay] = at(under.relativePoint, r);
+      const x = ax + under.x;
+      const y = ay + under.y;
+      const col = under.point % 3;
+      const row = Math.floor(under.point / 3);
+      const p: StockPlacement = {
+        shown: true, alpha: cls.alpha, scale: cls.scale, moved: true,
+        ...(col === 0 ? { left: x } : col === 1 ? { cx: x } : { right: x }),
+        ...(row === 0 ? { top: y } : row === 1 ? { cy: y } : { bottom: y }),
+      };
+      gone(this.selSub, false);
+      placeEdges(this.selSub, p, INFO);
+      this.stockClassOn = true;
     }
     gone(this.selStatusLabel, !!L && L.of("buffLabel").text === "");
     this.placeSystemColumn(L?.system ?? null, parts.command.parentElement!);

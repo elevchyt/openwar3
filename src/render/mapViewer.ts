@@ -7162,7 +7162,11 @@ export class MapViewerScene {
     // The engine's own TEAM RESOURCES board (issue #397), under the script's: the banks of the
     // players whose base we run under full shared control — a leaver's, chiefly.
     const underScript = underBoard + (this.multiboard?.occupiedHeight() ?? 0);
-    this.teamResources?.update(this.teamResourcesBoard(), cine, underScript ? underScript + TIMER_STACK_GAP : 0);
+    // It is drawn in the MULTIBOARD frame (see teamResourcesBoard), so a script that suppresses
+    // multiboards suppresses it too: Gaias Retaliation grants every player control of its
+    // "Allied Forces" computer, then calls MultiboardAllowDisplayBJ(false) — and the real
+    // client shows no board at all there.
+    this.teamResources?.update(this.teamResourcesBoard(), cine || rt.multiboardSuppressed, underScript ? underScript + TIMER_STACK_GAP : 0);
     // Countdown windows stack below both (7.21). Their TIME isn't pushed — it's read live
     // off each dialog's timer, so this runs every frame, not just when something changed.
     if (this.timerDialogs) {
@@ -16227,7 +16231,10 @@ export class MapViewerScene {
     // (issue #397) — a whole card for FULL control, a unit's orders for plain control (whose
     // buildings `localCommands` refuses, so they read as somebody else's).
     const mine = this.rts!.localCommands(sel.id);
-    const foreignShop = sel.isBuilding && !mine && world.canUseShop(sel.id, this.localPlayer);
+    // A shop need not be a BUILDING: a unit with a `Sellunits`/`Sellitems` list trades from
+    // where it stands, and an RPG's vendors are often exactly that — Gaias Retaliation's class
+    // picker is a row of Neutral Passive HEROES, each selling its own hero to the Brave Soul.
+    const foreignShop = !mine && world.canUseShop(sel.id, this.localPlayer);
     if (!mine && !foreignShop) return [];
     // The engine's OWN buttons name their art by KEY, not by path: `Units\\CommandFunc.txt` says
     // `[CmdMove] Art=CommandMove`, `[CmdSelectSkill] Art=CommandNewSkill`, and the key resolves
@@ -16289,7 +16296,7 @@ export class MapViewerScene {
     // place, and Entangle Gold Mine wants roots in the ground). Falling through to the
     // movable-unit branch below is the whole implementation; the rooted-only abilities are
     // filtered inside pushAbilityButtons, which both branches share.
-    if (sel.isBuilding && !world.units.get(sel.id)?.uprooted) {
+    if (foreignShop || (sel.isBuilding && !world.units.get(sel.id)?.uprooted)) {
       // Which of the two pinned corners are actually spoken for THIS frame — the trainee grid
       // flows around them, and a Tavern (no rally, nothing queued) has both cells free for
       // the Firelord and the Alchemist the data puts there. Kept in step with the two pushes

@@ -1346,6 +1346,27 @@ Two engine bugs the map found, neither about stock frames:
 - **A SIMPLEBUTTON's inline `Texture` / `String` blocks were never drawn** — only the four
   named face templates were. A custom button whose art the script sets on that child had none.
 
+Picking a hero found four more:
+
+- **A shop need not be a building.** The class picker is a row of Neutral Passive HEROES, each
+  with `Sellunits` naming its own hero; the Brave Soul buys one. The command card only offered
+  a foreign shop's wares when the shop was a building, and `train` asked for a building's
+  queue. A shop that is a unit now shows its shelf, and its sale — which takes no time anyway
+  (`SHOP_HIRE_TIME` = 0) — is handed over at once from where the seller stands
+  (`SimWorld.enqueueTrain`).
+- **`BlzFrameSetLevel` decides what draws on top**, not the order frames were made in. The
+  health bar's fill (level 1) is made after its text (level 3) and covered "657 / 657"; a
+  level is now the frame's CSS `z-index`.
+- **`BlzFrameSetTextAlignment` reached nothing.** It is read for each value's own axis (TOP /
+  MIDDLE / BOTTOM vertical, LEFT / CENTER / RIGHT horizontal), because the common idiom passes
+  `TEXT_JUSTIFY_CENTER, TEXT_JUSTIFY_MIDDLE` the "wrong" way round and draws centred text.
+- **A TEXT made by type draws at 0.010**, measured off the recording (`DEFAULT_TEXT_HEIGHT`);
+  at the 0.013 we had assumed, the threat meter's title wrapped and was clipped.
+
+And the map grants every player control of its "Allied Forces" computer, which put our
+engine-drawn Team Resources board on screen; it is drawn in the multiboard frame, so the map's
+`MultiboardAllowDisplayBJ(false)` now hides it too.
+
 And the load itself: the map has 71 110 doodads over 989 imported models, and each doodad
 fetched and parsed its model again because bytes handed to the viewer are not cached by path.
 Every string load now goes through the scene's caching solver (`viewer.load` wrapper in

@@ -164,6 +164,10 @@ export class ScriptFrameOverlay {
       const el = screen.frame(name);
       if (el) el.style.opacity = String(opacity);
     }
+    for (const [name, level] of Object.entries(tree.levels)) {
+      const el = screen.frame(name);
+      if (el) el.style.zIndex = String(level);
+    }
     for (const name of tree.disabled) screen.setEnabled(name, false);
     for (const l of tree.listen) {
       const el = screen.frame(l.name);

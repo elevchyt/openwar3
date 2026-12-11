@@ -402,6 +402,19 @@ console.log("\nA UNIT shelf wants somebody standing at it too (SimWorld.unitSale
   check("…and sells", world.purchaseUnit(bare.id, "Hamg", 0), "ok");
   const mine = unit({ typeId: TAVERN, owner: 0, team: 0, x: 2000, y: 2000, radius: 72, building: { constructionLeft: 0, queue: [] } });
   check("our OWN building is commanded, not visited", world.unitSalePatron(mine.id, 0), undefined);
+
+  // A shop need not be a BUILDING: Gaias Retaliation's class picker is a row of Neutral
+  // Passive HEROES, each selling its own hero. It has no queue, so the sale is handed over at
+  // once (SimWorld.enqueueTrain) — to the BUYER, at the seller's feet.
+  world = newWorld();
+  const vendor = unit({ typeId: TAVERN, owner: -1, team: -1, neutralPassive: true, isHero: true, x: 2000, y: 2000, prevX: 2000, prevY: 2000, radius: 32 });
+  unit({ x: 2100, y: 2000 });
+  check("a shop that is a unit is still a shop", world.canUseShop(vendor.id, 0), true);
+  check("…sells off its shelf", world.purchaseUnit(vendor.id, "Hamg", 0), "ok");
+  check("…and hands the unit over at once", world.enqueueTrain(vendor.id, "Hamg", 0, false, 0), true);
+  const done = world.drainTrained();
+  check("…to the buyer, where the seller stands", JSON.stringify(done.map((d) => [d.unitId, d.owner, d.x, d.y])), JSON.stringify([["Hamg", 0, 2000, 2000]]));
+  check("…but trains nothing that takes time", world.enqueueTrain(vendor.id, "Hamg", 15, false, 0), false);
 }
 
 console.log("\nA STACKABLE item pours into the one already carried (SimWorld.stackOnto)");
