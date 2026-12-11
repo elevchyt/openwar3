@@ -1811,6 +1811,29 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   return reg;
 }
 
+/**
+ * The SHOP'S MACHINERY — abilities that make a building a shop and are never a button on its
+ * card, whatever art and words their rows carry. Keyed on the base `code`:
+ *
+ *   `Aneu` (and its twin `Ane2`) / `Aall` — the counter: radius, "Interaction Type" and the two
+ *       flags that decide whether there is a Select User button at all (`SimWorld.shopInteract`).
+ *       That button is drawn from `Anei` (see UI_BUTTON_IDS), never from these rows, whose own
+ *       `Art` is `BTNSelectHeroOn.blp` — the red "?" placeholder.
+ *   `Apit` "Shop Purchase Item" — that the shop deals in items (`canPawnAt`).
+ *   `Asid` "Sell Items" / `Asud` "Sell Units" — that the shop keeps a scripted shelf of that
+ *       kind (`SimWorld.sellsKind`). Their Ubertips say what they are: "Permits the sale of
+ *       items." — a permission, not an order.
+ *
+ * A stock shop never shows them (the Marketplace's `abilList` is `Aneu,Asid,Avul,Asud,Apit` and
+ * its card is its wares), and the sheet a unit is BORN with holds none of them, since none is a
+ * KNOWN_ABILITIES code. They reached the card only through `UnitAddAbility`: Test of Balance
+ * strips `Ane2,Asid,Asud,Apit` off its Sacred Pillar while a day is fought and gives them back
+ * for the shop between days, and the pillar grew "Select Unit", "Sell Items" and "Sell Units"
+ * buttons the real client never draws. They stay ON the sheet (that is how a shelf is granted);
+ * only the card leaves them out.
+ */
+export const SHOP_MACHINERY_CODES: ReadonlySet<string> = new Set(["Aneu", "Aall", "Apit", "Asid", "Asud"]);
+
 /** Command buttons the ENGINE draws that are not abilities: they have a `[…]` section in
  *  AbilityFunc/AbilityStrings (name, tooltip, hotkey, icon, buttonpos) but no row in
  *  AbilityData.slk, because nothing casts them and no unit lists them in `abilList`.

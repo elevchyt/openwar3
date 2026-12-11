@@ -84,7 +84,7 @@ import { loadUberSplatRegistry, type UberSplatDef, type UberSplatRegistry } from
 import { loadLightningRegistry } from "../data/lightning";
 import { ageAfter, rewindFrame, seekFrame, specialFxPhaseAt, type SpecialFxClips } from "./specialFxClock";
 import { pickEffectSequence, yawPitchRollQuat } from "./effectAnim";
-import { loadAbilityRegistry, mdlPath, type AbilityRegistry, type AbilityDef, type BuffFx, isRepairCode, KNOWN_ABILITIES, TREE_UPGRADE_ABILITY, requiredHeroLevel, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, type AbilityLevel, iconAt, isStance, leavesForm } from "../data/abilities";
+import { loadAbilityRegistry, mdlPath, type AbilityRegistry, type AbilityDef, type BuffFx, isRepairCode, KNOWN_ABILITIES, TREE_UPGRADE_ABILITY, requiredHeroLevel, morphFlags, MORPH_FLAG_PERMANENT, MORPH_FLAG_REQUIRES_PAYMENT, type AbilityLevel, iconAt, isStance, leavesForm, SHOP_MACHINERY_CODES } from "../data/abilities";
 import { exitApp, isDesktopApp } from "../assets/nativeInstall";
 import { loadCommandStrings, disabledIconPath, isButtonIcon, MISSING_ICON_URL, iconFileCandidates, type CommandStrings } from "../data/commandStrings";
 import { resolveTipRefs } from "../data/tipRefs";
@@ -16846,6 +16846,9 @@ export class MapViewerScene {
       const scriptOff = this.rts.simView.scriptDisabled(ab);
       const def = ab.def ?? this.abilities.get(ab.id); // the unit's own instance, if a script rewrote it
       if (!def) continue;
+      // The shop's machinery — the counter, Purchase Item, Sell Items, Sell Units — is never a
+      // button, however a map grants it (SHOP_MACHINERY_CODES).
+      if (SHOP_MACHINERY_CODES.has(def.code)) continue;
       // A Channel whose "Visible" option is clear has no button at all, and is still castable
       // by the script or the AI that ordered it (data/abilities.ts shapeChannel).
       if (def.buttonHidden) continue;
