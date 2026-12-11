@@ -306,6 +306,11 @@ lives in **`src/render/mapViewer.ts` `pumpMapScript(dt)`**, called from the fram
   `GetEnteringUnit` / `GetLeavingUnit` set (units already inside at registration seed a silent baseline, matching WC3).
   Sim units aren't interpreter-created (they're `.doo`-adopted), so `Runtime.unitForSim` mints a stable `unit` handle
   per sim id, kept live so `GetUnitX`/`GetOwningPlayer` read the current value.
+  A unit that comes INTO BEING enters the regions it stands in at once, not at the end of the tick: a script's
+  `CreateUnit` fires the crossing before it returns (`enterRegionsNow`), and the engine's own newborns (a founded
+  building, a trained unit) enter at the TOP of the pump, ahead of their order and construct events (`enterNewUnits`).
+  Unit indexers are built on that event, and a map that hides or orders a unit on the line after creating it finds
+  it unindexed otherwise (W3Champions' Castle Fight; docs/map-compatibility.md).
 - **Death + combat** (7.4c): the sim records an event snapshot (victim/killer, target/source, attacked/attacker) at the
   moment it happens — `kill()`, `landDamage()`, the attack-swing commit — but **only** for the kinds the loaded script
   actually registers (`captureDeaths`/`captureDamage`/`captureAttacks`, which `runMapScript` sets by scanning the regs;

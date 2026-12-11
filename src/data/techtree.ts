@@ -1,4 +1,5 @@
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
+import { backfillStrings } from "./reforgedProfiles";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
 
@@ -368,6 +369,7 @@ export function loadTechRegistry(vfs: DataSource): TechRegistry {
     const bytes = vfs.rawBytes(path);
     if (bytes) strs.load(decodeGameText(bytes));
   }
+  backfillStrings(strs, funcs); // a requirement's Name may sit in the Func row (data/reforgedProfiles.ts)
   const defs = new Map<string, TechDef>();
   for (const id of Object.keys(funcs.map)) {
     const row = funcs.getRow(id) as { string(key: string): string | undefined } | undefined;

@@ -622,7 +622,8 @@ export interface GameCacheObj {
  *  cross-checked against war3mapUnits.doo (the 7.2 oracle) even with no engine
  *  attached, and so bridge lookups can map a unit handle back to our sim id. */
 /** The columns the GetUnitDefault… natives read (natives/world.ts). */
-export type UnitTypeDefault = "moveSpeed" | "turnRate" | "flyHeight" | "acquireRange" | "pointValue" | "foodUsed" | "foodMade";
+export type UnitTypeDefault = "moveSpeed" | "turnRate" | "flyHeight" | "acquireRange" | "pointValue" | "foodUsed" | "foodMade"
+  | "goldCost" | "lumberCost" | "buildTime";
 
 /** The filter UnitRemoveBuffsEx / UnitCountBuffsEx take, argument for argument (jassbot). */
 export interface BuffFilter {
@@ -2818,6 +2819,9 @@ export interface NativeCtx {
    *  the moment the owner changes. Provided by the interpreter; absent when a native
    *  runs with no interpreter attached (safe no-op). */
   fireEvent?(kind: string, responses: Map<string, JassValue>, matches?: (params: JassValue[]) => boolean): void;
+  /** A unit the script just created enters the watched regions it stands in, synchronously
+   *  (Interpreter.enterRegionsNow). Absent with no interpreter attached. */
+  enterRegionsNow?(u: UnitSnapshot): void;
   /**
    * Raise, NOW, the hero level/skill events the native just caused.
    *

@@ -1472,6 +1472,51 @@ real game does the same in a short lobby is not yet checked. Dev boot:
 `?dev&edition=tft&map=5335_Direct&close=1,2,3,4,5,6,7`, then Classic → a race; the first wave
 leaves when the countdown in the food box reaches 0. Missing art is Reforged-only and expected.
 
+### W3Champions' Castle Fight — Reforged-layout tables, bzip2, and a builder that hides at birth
+
+`5329_Castle_Fight_DE_beta10.12_w3p.w3x` is a Wurst-compiled Lua map, run through the W3P
+protector: its strings are encrypted, its object data is written out as the game's own tables
+in REFORGED's layout, and its archive uses a compression the stock reader did not have. Six
+things stood between it and a played round (draft → build → spawn → the lane fight):
+
+- **bzip2 sectors.** Storm's mask bit 0x10. The viewer patch adds a decoder written from the
+  format (`parsers/mpq/bzip2.js`) and undoes it FIRST, since Storm applies it last. Before it,
+  the map's tables did not open at all. `tools/map-reforged-tables-test.cjs` checks it against
+  the `bzip2` tool's own output, three-block streams and bzip2-over-deflate included.
+- **Reforged's profile layout** (`src/data/reforgedProfiles.ts`). The art moved out of the SLKs
+  into `*Skin.txt` (`UnitUI.slk` has no `file` column at all, so every unit was skipped as
+  model-less), a skin field may be written per FLAVOUR (`walk:sd`/`walk:hd` — `:sd` is the plain
+  field here and the rest are dropped), and in w3x2Lni's convention the `Name`/`Tip`/`Ubertip`/
+  `Hotkey` fields sit in the Func rows, with no Strings files. `backfillStrings` fills a Strings
+  row from them and a Strings value always wins, so the install reads exactly what it did.
+- **common.ai's price natives in a map script.** `GetUnitGoldCost`, `GetUnitWoodCost` and
+  `GetUnitBuildTime` are answered for a map too (natives/world.ts). Left nil, the round's set-up
+  stopped on "attempt to call a nil value".
+- **A created unit enters its regions INSIDE `CreateUnit`.** The round start creates the
+  Ultimate Builder and hides it on the very next line, and the builder's drafted buildings are
+  handed out by its enter-region trigger. Pumped at the end of the tick, the builder was already
+  hidden, and a hidden unit crosses nothing: it came up with an empty build menu. The script's
+  `CreateUnit` now fires the crossing before it returns (`Interpreter.enterRegionsNow`), and the
+  engine's OWN newborns (a building the computer founds, a trained unit) enter their regions at
+  the TOP of the script pump, ahead of their order and construct events
+  (`Interpreter.enterNewUnits`). The map's unit indexer is built on that event, and its order
+  handler printed "error - E40" for a building it met unindexed. The region pump records both,
+  so neither fires twice (`tools/jass-region-pump-test.cjs`).
+- **The map's own font.** Its war3mapSkin.txt names `MasterFont=universal.ttf` (13 MB, 47 060
+  glyphs) and its tooltips write their stat icons (attack, build time, life, armour) as Private
+  Use characters U+E000…U+E008 that only that font has. It goes into the stack right BEHIND Friz
+  Quadrata (`setMapFont`, ui/gameFont.ts): the text keeps the classic face and the map's answers
+  what Friz cannot. Chromium's sanitiser refused the file over glyph 47050, whose point flags set
+  the reserved bit 0x80. Windows ignores that bit, and the copy every font takes clears it
+  (ui/unhintFont.ts, `tools/font-unhint-test.cjs`).
+- **The lane is unbuildable on purpose.** The map's own pathing (`war3map.wpm`) marks the cobbled
+  lane 0x08, so a placement ghost goes red there and green on the grass strips beside it. That
+  is the map, not a bug.
+
+Still rough: the ready screen's player-name rows are blank, the text over the draft cards is
+missing, the top-left Round/Units labels overlap, and a bordered panel on the left stays empty.
+Dev boot: `?dev&edition=tft&map=5329_Castle`, then OK → Ladder Modes → I'm ready → six draft picks.
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

@@ -46,7 +46,15 @@ export function createUnit(ctx: NativeCtx, playerV: JassValue, typeInt: number, 
   // With no bridge, or a muzzled one (undefined), the handle is still minted unbound, as before:
   // the headless corpus counts CreateAllUnits' handles.
   if (made === -1) return JNULL;
-  return mintUnitHandle(rt, playerIdx, typeId, x, y, facing, made ?? -1);
+  const handle = mintUnitHandle(rt, playerIdx, typeId, x, y, facing, made ?? -1);
+  // …and it ENTERS the regions it was made in before this call returns (enterRegionsNow).
+  if (made !== undefined && made >= 0) {
+    // Where the SIM stood it, which may not be the exact point asked for (a unit made on a
+    // blocked spot is put down beside it) — the same position the pump will measure.
+    const ux = rt.hooks?.getUnitX?.(made) ?? x, uy = rt.hooks?.getUnitY?.(made) ?? y;
+    ctx.enterRegionsNow?.({ id: made, typeId, owner: playerIdx, x: ux, y: uy, facing });
+  }
+  return handle;
 }
 
 /**
@@ -423,6 +431,17 @@ export function registerWorldNatives(rt: Runtime): void {
   });
   def(rt, "GetUnitPointValueByType", (c, a) =>
     jInt(c.rt.hooks?.unitTypeDefault?.(intToRawcode(asInt(a[0])), "pointValue") ?? 0));
+  // A type's price and build time, by type id. These three are common.AI's (`GetUnitGoldCost`,
+  // `GetUnitWoodCost`, `GetUnitBuildTime`; src/ai/scriptAi.ts answers them for an AI script),
+  // yet a map script reaches them too: W3Champions' Castle Fight (a Lua map, played on
+  // Reforged) calls all three at round start, and with them nil the call raised a Lua error
+  // ("attempt to call a nil value") in the middle of the round's set-up. Pure lookups on the
+  // type's UnitBalance row.
+  const typeCost = (field: "goldCost" | "lumberCost" | "buildTime") => (c: NativeCtx, a: JassValue[]) =>
+    jInt(c.rt.hooks?.unitTypeDefault?.(intToRawcode(asInt(a[0])), field) ?? 0);
+  def(rt, "GetUnitGoldCost", typeCost("goldCost"));
+  def(rt, "GetUnitWoodCost", typeCost("lumberCost"));
+  def(rt, "GetUnitBuildTime", typeCost("buildTime"));
   // Food (common.j 1649–1653). The TYPE's UnitBalance `fused`/`fmade`, by type id or off the
   // handle's type — so, like the defaults above, a unit that has died still answers. Per unit,
   // the one thing a unit can change about it is whether it EATS ("Enable/Disable Supply Usage",

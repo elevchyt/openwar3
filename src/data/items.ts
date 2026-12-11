@@ -1,4 +1,5 @@
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
+import { SKIN_FILES, backfillStrings, loadProfile } from "./reforgedProfiles";
 import { layCustomKeys } from "./customKeys";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
@@ -196,9 +197,19 @@ export function loadItemRegistry(vfs: DataSource): ItemRegistry {
   const func = new MappedData();
   const fb = vfs.rawBytes("Units\\ItemFunc.txt");
   if (fb) func.load(decodeGameText(fb));
+  // Reforged's layout files an item's model (`file`) and icon (`Art`) in ItemSkin.txt
+  // (data/reforgedProfiles.ts): the model is read off the data row, the icon off the Func row.
+  for (const p of SKIN_FILES.item) {
+    const b = vfs.rawBytes(p);
+    if (!b) continue;
+    const text = decodeGameText(b);
+    loadProfile(data, text);
+    loadProfile(func, text);
+  }
   const strs = new MappedData();
   const sb = vfs.rawBytes("Units\\ItemStrings.txt");
   if (sb) strs.load(decodeGameText(sb));
+  backfillStrings(strs, func);
   // The player's own file over both (data/customKeys.ts) — an item's row is a SHOP button, so
   // this is what moves "Purchase Potion of Healing" onto another key and another slot.
   layCustomKeys(strs, func);

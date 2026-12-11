@@ -90,6 +90,10 @@ function InitT takes nothing returns nothing
     call Watch(r, function EnterR, function LeaveR)
     call Watch(m, function EnterM, function LeaveM)
 endfunction
+function MakeAt takes real x, real y returns nothing
+    local unit u = CreateUnit(Player(0), 'h009', x, y, 0.0)
+    set log = log + "made;"
+endfunction
 function Shift takes real x, real y returns nothing
     call RegionClearRect(mreg, moving)
     call MoveRectTo(moving, x, y)
@@ -188,6 +192,42 @@ for (const incremental of [true, false]) {
   // A unit that DIES leaves the snapshot: no leave event.
   world.splice(0, 1); pump();
   check(`${arm}: a unit that dies inside fires no leave`, log(), `A-${H002};A+${H001};`);
+}
+RegionDiff.enabled = true;
+
+// --- A created unit enters inside CreateUnit -----------------------------------------------------
+// The game fires a created unit's enter-region events from inside `CreateUnit` (a unit indexer
+// has indexed it by the time the call returns). W3Champions' Castle Fight hides its builder on
+// the line after creating it and hands out the builder's buildings from that event, so a pump
+// that only looked next tick found a hidden unit and fired nothing.
+console.log('\na created unit enters inside CreateUnit');
+const H009 = Buffer.from('h009').readInt32BE(0);
+for (const incremental of [true, false]) {
+  RegionDiff.enabled = incremental;
+  const arm = incremental ? 'incremental' : 'whole';
+  const world = [{ id: 1, typeId: 'h001', owner: 0, x: 0, y: 0, facing: 0 }];
+  const interp = buildInterpreter([common, SRC], {
+    hooks: {
+      createUnit: (player, typeId, x, y, facing) => { const id = 100 + world.length; world.push({ id, typeId, owner: player, x, y, facing }); return id; },
+      getUnitX: (id) => world.find((u) => u.id === id)?.x,
+      getUnitY: (id) => world.find((u) => u.id === id)?.y,
+    },
+  });
+  interp.run('InitT', []);
+  const log = () => interp.rt.globals.get('log').s;
+  const pump = () => interp.pumpRegions(world.map((u) => ({ ...u })));
+  pump(); pump(); // the baseline, and one ordinary pump
+  interp.run('MakeAt', [{ k: 'real', n: -350 }, { k: 'real', n: -350 }]);
+  check(`${arm}: made inside A, it entered before CreateUnit returned`, log(), `A+${H009};made;`);
+  world[world.length - 1].hidden = true; // …and the script hides it on the next line
+  pump(); pump();
+  check(`${arm}: the next pumps do not fire it a second time, hidden or not`, log(), `A+${H009};made;`);
+  world[world.length - 1].hidden = false; pump(); // shown where it stands: re-measured, still in A
+  world[world.length - 1].x = 0; world[world.length - 1].y = 0; pump();
+  check(`${arm}: shown and walked out, it leaves A once`, log(), `A+${H009};made;A-${H009};`);
+  interp.run('MakeAt', [{ k: 'real', n: 0 }, { k: 'real', n: 0 }]);
+  pump();
+  check(`${arm}: made outside every region, it enters none`, log(), `A+${H009};made;A-${H009};made;`);
 }
 RegionDiff.enabled = true;
 

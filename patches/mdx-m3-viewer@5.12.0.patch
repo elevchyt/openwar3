@@ -251,11 +251,232 @@ index fd8e89f88646430da7048051bd81af9a7f0fb8df..e5cf03fbc90a17c182344d0bb1754c8a
              offset += 4;
          }
      }
+diff --git a/dist/cjs/parsers/mpq/bzip2.js b/dist/cjs/parsers/mpq/bzip2.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..b60a31635e3857141c0d4e3d4419c07c4d044063
+--- /dev/null
++++ b/dist/cjs/parsers/mpq/bzip2.js
+@@ -0,0 +1,215 @@
++"use strict";
++// OpenWar3: a bzip2 decoder for MPQ sectors compressed with method 0x10. Written from the
++// format itself (Seward's bzip2: "BZh" + level, then 0x314159265359 blocks of Huffman-coded,
++// move-to-front, run-length symbols over a Burrows–Wheeler transform, then an initial RLE of
++// 4-byte runs). The stock viewer threw "compression type 'bzip2' not supported"; a map saved by
++// a newer editor (W3Champions' Castle Fight) bzip2s its war3map.lua.
++Object.defineProperty(exports, "__esModule", { value: true });
++exports.default = bunzip2;
++const MAX_CODE_LEN = 20;
++const GROUP_SIZE = 50;
++class BitReader {
++    constructor(bytes) {
++        this.bytes = bytes;
++        this.pos = 0; // byte
++        this.bit = 0; // bits already used of bytes[pos], MSB first
++    }
++    read(n) {
++        let v = 0;
++        for (let i = 0; i < n; i++) {
++            if (this.pos >= this.bytes.length)
++                throw new Error("bzip2: unexpected end of data");
++            v = (v * 2) + ((this.bytes[this.pos] >> (7 - this.bit)) & 1);
++            if (++this.bit === 8) {
++                this.bit = 0;
++                this.pos++;
++            }
++        }
++        return v;
++    }
++}
++/** One canonical Huffman table: symbols in (length, symbol) order, and per length the first code and index. */
++function makeTable(lengths) {
++    const count = new Int32Array(MAX_CODE_LEN + 1);
++    for (const l of lengths)
++        count[l]++;
++    const perm = [];
++    for (let len = 1; len <= MAX_CODE_LEN; len++)
++        for (let s = 0; s < lengths.length; s++)
++            if (lengths[s] === len)
++                perm.push(s);
++    const first = new Int32Array(MAX_CODE_LEN + 1);
++    const index = new Int32Array(MAX_CODE_LEN + 1);
++    let code = 0, idx = 0;
++    for (let len = 1; len <= MAX_CODE_LEN; len++) {
++        first[len] = code;
++        index[len] = idx;
++        code += count[len];
++        idx += count[len];
++        code <<= 1;
++    }
++    return { count, perm, first, index };
++}
++function decodeSymbol(br, t) {
++    let code = 0;
++    for (let len = 1; len <= MAX_CODE_LEN; len++) {
++        code = (code << 1) | br.read(1);
++        const off = code - t.first[len];
++        if (off >= 0 && off < t.count[len])
++            return t.perm[t.index[len] + off];
++    }
++    throw new Error("bzip2: bad Huffman code");
++}
++/** Decode one block into `out` (a growable byte list). Returns false at the end-of-stream marker. */
++function readBlock(br, blockMax, out) {
++    const m1 = br.read(24), m2 = br.read(24);
++    if (m1 === 0x177245 && m2 === 0x385090)
++        return false;
++    if (m1 !== 0x314159 || m2 !== 0x265359)
++        throw new Error("bzip2: bad block header");
++    br.read(32); // block CRC
++    if (br.read(1))
++        throw new Error("bzip2: randomised blocks are not supported");
++    const origPtr = br.read(24);
++    // The symbols in use: a 16-bit map of 16-byte ranges, then a 16-bit map per range.
++    const used = [];
++    const ranges = br.read(16);
++    for (let i = 0; i < 16; i++)
++        if (ranges & (0x8000 >> i)) {
++            const bits = br.read(16);
++            for (let j = 0; j < 16; j++)
++                if (bits & (0x8000 >> j))
++                    used.push(i * 16 + j);
++        }
++    if (!used.length)
++        throw new Error("bzip2: no symbols in use");
++    const alphaSize = used.length + 2;
++    const nTrees = br.read(3);
++    if (nTrees < 2 || nTrees > 6)
++        throw new Error("bzip2: bad tree count");
++    const nSelectors = br.read(15);
++    if (!nSelectors)
++        throw new Error("bzip2: no selectors");
++    const treeMtf = [];
++    for (let i = 0; i < nTrees; i++)
++        treeMtf.push(i);
++    const selectors = new Uint8Array(nSelectors);
++    for (let i = 0; i < nSelectors; i++) {
++        let j = 0;
++        while (br.read(1))
++            if (++j >= nTrees)
++                throw new Error("bzip2: bad selector");
++        const t = treeMtf[j];
++        treeMtf.splice(j, 1);
++        treeMtf.unshift(t);
++        selectors[i] = t;
++    }
++    const tables = [];
++    for (let t = 0; t < nTrees; t++) {
++        const lengths = new Array(alphaSize);
++        let len = br.read(5);
++        for (let s = 0; s < alphaSize; s++) {
++            for (;;) {
++                if (len < 1 || len > MAX_CODE_LEN)
++                    throw new Error("bzip2: bad code length");
++                if (!br.read(1))
++                    break;
++                len += br.read(1) ? -1 : 1;
++            }
++            lengths[s] = len;
++        }
++        tables.push(makeTable(lengths));
++    }
++    // The symbol stream: RUNA/RUNB spell a run of the front byte in bijective base 2, EOB ends it,
++    // anything else is a move-to-front index + 1.
++    const EOB = used.length + 1;
++    const mtf = used.slice();
++    const tt = new Uint32Array(blockMax);
++    const freq = new Int32Array(256);
++    let n = 0, run = 0, weight = 1, group = -1, left = 0, table = tables[0];
++    const flushRun = () => {
++        if (!run)
++            return;
++        const b = mtf[0];
++        if (n + run > blockMax)
++            throw new Error("bzip2: block overflow");
++        freq[b] += run;
++        for (; run > 0; run--)
++            tt[n++] = b;
++        weight = 1;
++    };
++    for (;;) {
++        if (!left) {
++            if (++group >= nSelectors)
++                throw new Error("bzip2: selectors exhausted");
++            table = tables[selectors[group]];
++            left = GROUP_SIZE;
++        }
++        left--;
++        const sym = decodeSymbol(br, table);
++        if (sym <= 1) {
++            run += weight << sym;
++            weight <<= 1;
++            continue;
++        }
++        flushRun();
++        if (sym === EOB)
++            break;
++        const i = sym - 1;
++        const b = mtf[i];
++        mtf.splice(i, 1);
++        mtf.unshift(b);
++        if (n >= blockMax)
++            throw new Error("bzip2: block overflow");
++        freq[b]++;
++        tt[n++] = b;
++    }
++    if (origPtr >= n)
++        throw new Error("bzip2: bad origin pointer");
++    // Inverse BWT: tt[i] keeps its byte in the low 8 bits and gains the index it links to above them.
++    const start = new Int32Array(256);
++    for (let b = 0, sum = 0; b < 256; b++) {
++        start[b] = sum;
++        sum += freq[b];
++    }
++    for (let i = 0; i < n; i++) {
++        const b = tt[i] & 0xff;
++        tt[start[b]++] |= i << 8;
++    }
++    // …and the initial RLE: four equal bytes are followed by a count of more.
++    let pos = tt[origPtr] >>> 8;
++    let last = -1, same = 0;
++    for (let k = 0; k < n; k++) {
++        const e = tt[pos];
++        const b = e & 0xff;
++        pos = e >>> 8;
++        if (same === 4) {
++            for (let r = 0; r < b; r++)
++                out.push(last);
++            same = 0;
++            last = -1;
++            continue;
++        }
++        if (b === last)
++            same++;
++        else {
++            last = b;
++            same = 1;
++        }
++        out.push(b);
++    }
++    return true;
++}
++function bunzip2(bytes) {
++    if (bytes.length < 4 || bytes[0] !== 0x42 || bytes[1] !== 0x5a || bytes[2] !== 0x68)
++        throw new Error("bzip2: not a bzip2 stream");
++    const level = bytes[3] - 0x30;
++    if (level < 1 || level > 9)
++        throw new Error("bzip2: bad block size");
++    const br = new BitReader(bytes);
++    br.pos = 4;
++    const out = [];
++    while (readBlock(br, level * 100000, out))
++        ;
++    return Uint8Array.from(out);
++}
 diff --git a/dist/cjs/parsers/mpq/file.js b/dist/cjs/parsers/mpq/file.js
-index 89dd7786a851dba1409a5fd9e893843cddbf7745..bf900399a3fc6ba7924f04f345452e1bd6afd486 100644
+index 89dd7786a851dba1409a5fd9e893843cddbf7745..de9d2488504090f2dd1720d8fcf899315305713e 100644
 --- a/dist/cjs/parsers/mpq/file.js
 +++ b/dist/cjs/parsers/mpq/file.js
-@@ -3,8 +3,11 @@ Object.defineProperty(exports, "__esModule", { value: true });
+@@ -3,8 +3,12 @@ Object.defineProperty(exports, "__esModule", { value: true });
  const pako_1 = require("pako");
  const utf8_1 = require("../../common/utf8");
  const constants_1 = require("./constants");
@@ -263,11 +484,12 @@ index 89dd7786a851dba1409a5fd9e893843cddbf7745..bf900399a3fc6ba7924f04f345452e1b
  const explode_1 = require("./explode");
  const isarchive_1 = require("./isarchive");
 +const huffman_1 = require("./huffman");
++const bzip2_1 = require("./bzip2");
 +const adpcm_1 = require("./adpcm");
  /**
   * A MPQ file.
   */
-@@ -20,7 +23,12 @@ class MpqFile {
+@@ -20,7 +24,12 @@ class MpqFile {
          this.hash = hash;
          this.block = block;
          if (rawBuffer) {
@@ -281,7 +503,7 @@ index 89dd7786a851dba1409a5fd9e893843cddbf7745..bf900399a3fc6ba7924f04f345452e1b
          }
          if (buffer) {
              this.buffer = buffer;
-@@ -228,12 +236,18 @@ class MpqFile {
+@@ -228,12 +237,24 @@ class MpqFile {
          }
          else {
              const compressionMask = bytes[0];
@@ -291,8 +513,15 @@ index 89dd7786a851dba1409a5fd9e893843cddbf7745..bf900399a3fc6ba7924f04f345452e1b
 +            // method (implode/deflate). Stripping once (not per-method) is required so
 +            // the ADPCM stage decodes the Huffman output, not a re-stripped buffer.
 +            let data = bytes.subarray(1);
++            // OpenWar3: bzip2 (./bzip2.js) is the LAST method Storm applies, so it is undone first.
              if (compressionMask & constants_1.COMPRESSION_BZIP2) {
-                 throw new Error(`File ${this.name}: compression type 'bzip2' not supported`);
+-                throw new Error(`File ${this.name}: compression type 'bzip2' not supported`);
++                try {
++                    data = (0, bzip2_1.default)(data);
++                }
++                catch (e) {
++                    throw new Error(`File ${this.name}: failed to decompress with 'bzip2': ${e}`);
++                }
              }
              if (compressionMask & constants_1.COMPRESSION_IMPLODE) {
                  try {
@@ -301,7 +530,7 @@ index 89dd7786a851dba1409a5fd9e893843cddbf7745..bf900399a3fc6ba7924f04f345452e1b
                  }
                  catch (e) {
                      throw new Error(`File ${this.name}: failed to decompress with 'explode': ${e}`);
-@@ -241,27 +255,34 @@ class MpqFile {
+@@ -241,27 +262,34 @@ class MpqFile {
              }
              if (compressionMask & constants_1.COMPRESSION_DEFLATE) {
                  try {
@@ -614,7 +843,7 @@ index 0000000000000000000000000000000000000000..083b467106e28ad62dea2290fadf9f9f
 +module.exports = decompressHuffman;
 +module.exports.default = decompressHuffman;
 diff --git a/dist/cjs/parsers/mpq/isarchive.js b/dist/cjs/parsers/mpq/isarchive.js
-index fbd43cb761b6de95a8a74aacc2f3087203c5c9e7..bf8e927987f5295727656033499491fa082810df 100644
+index fbd43cb761b6de95a8a74aacc2f3087203c5c9e7..5c9fc3dd2f7baa669a3707c652c4c154e9ffe0b6 100644
 --- a/dist/cjs/parsers/mpq/isarchive.js
 +++ b/dist/cjs/parsers/mpq/isarchive.js
 @@ -11,7 +11,25 @@ function searchHeader(bytes) {
@@ -645,7 +874,7 @@ index fbd43cb761b6de95a8a74aacc2f3087203c5c9e7..bf8e927987f5295727656033499491fa
      }
      return offset;
 diff --git a/dist/cjs/parsers/w3x/doo/doodad.js b/dist/cjs/parsers/w3x/doo/doodad.js
-index 2824e03fc2040c5517bbb15f70f756d16616eb91..9ffb7ca442ca5ccc23f726d221006f6b83d4fa9e 100644
+index 2824e03fc2040c5517bbb15f70f756d16616eb91..ab524fab98159cece7f364f42330db77f9e87aa5 100644
 --- a/dist/cjs/parsers/w3x/doo/doodad.js
 +++ b/dist/cjs/parsers/w3x/doo/doodad.js
 @@ -31,6 +31,17 @@ class Doodad {
@@ -720,7 +949,7 @@ index 2e429462c9fe97126996684b8d998a3b7d2c3f21..f0de2e2350c99916185a20c1c3bf9f96
          return modifications;
      }
 diff --git a/dist/cjs/parsers/w3x/unitsdoo/unit.js b/dist/cjs/parsers/w3x/unitsdoo/unit.js
-index ea3d659ca37365abda4c31c310d49204e53a8a4e..fe4690d21241eb3fc2aac12b8db22fb37c6a60a0 100644
+index ea3d659ca37365abda4c31c310d49204e53a8a4e..90a8a783d813ac6d5065e1122446ecac28c7ff57 100644
 --- a/dist/cjs/parsers/w3x/unitsdoo/unit.js
 +++ b/dist/cjs/parsers/w3x/unitsdoo/unit.js
 @@ -64,6 +64,17 @@ class Unit {
@@ -1276,7 +1505,7 @@ diff --git a/dist/cjs/viewer/handlers/dds/texture.js b/dist/cjs/viewer/handlers/
 index 308d9278e041fa24b83dd42fafa27d76685138ba..2b028300c18526976cf689a5b4de6804a2f7b982 100644
 --- a/dist/cjs/viewer/handlers/dds/texture.js
 +++ b/dist/cjs/viewer/handlers/dds/texture.js
-@@ -22,7 +22,11 @@
+@@ -22,7 +22,11 @@ class DdsTexture extends texture_1.default {
          const compressedTextures = webgl.extensions['WEBGL_compressed_texture_s3tc'];
          const format = image.format;
          let internalFormat = 0;

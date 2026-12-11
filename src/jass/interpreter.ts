@@ -547,6 +547,7 @@ export class Interpreter {
       rt,
       call: (name, args) => this.callFunction(name, args),
       fireEvent: (kind, responses, matches) => this.fireEvent(kind, responses, matches),
+      enterRegionsNow: (u) => this.enterRegionsNow(u),
       flushHeroEvents: () => {
         const events = this.rt.hooks?.drainHeroEvents?.();
         if (events?.length) this.pumpHeroEvents(events as HeroEvent[]);
@@ -2099,6 +2100,56 @@ export class Interpreter {
         if (woke?.has(u.id)) continue; // shown again: re-measured, not a crossing
         if (members.has(u.id) === entering) this.fireRegionCrossing(reg, trig, u, entering ? "EnteringUnit" : "LeavingUnit");
       }
+    }
+  }
+
+  /** A unit the script has just CREATED enters every watched region it stands in, NOW — inside
+   *  the `CreateUnit` call, as in the game. A unit indexer's index is already on the unit when
+   *  `CreateUnit` returns, which is the whole reason indexers are built on this event; waiting
+   *  for the next pump broke the two things scripts lean on it for. W3Champions' Castle Fight
+   *  creates its Ultimate Builder and hides it on the very next line (`ShowUnit(u, false)`,
+   *  shown again a moment later), and the builder's buildings are handed out by its
+   *  enter-region trigger — by the pump it was hidden, a hidden unit crosses nothing, and it
+   *  came up with nothing to build. The same map orders units the line after it makes them,
+   *  and its order handler found them unindexed ("error - E40" on screen).
+   *
+   *  Only a registration that has its baseline already (the pump's `regionMembers`) is asked:
+   *  one registered after this unit was made would seed it silently, exactly as the pump does.
+   *  The unit's position is written into the pump's own bookkeeping, so the next pump sees it
+   *  as standing where it was made (and, if hidden by then, frozen as a member) and does not
+   *  fire the crossing a second time. Circles (`unitInRange`) are left to the pump. */
+  /** The engine's own newborns (a building the moment it is founded, a unit as it leaves the
+   *  queue, a summon) enter their regions FIRST, ahead of everything else this tick says about
+   *  them — called at the top of the script pump, before the order, construction, training and
+   *  summon events. The game raises the region event as the unit comes into being, so by its
+   *  first order or its construct-start an indexer has already seen it; pumped at the END of
+   *  the tick, Castle Fight's order handler met a building the computer had just founded with
+   *  no index ("error - E40"). A unit the pump already knows is skipped (`regionPos`), and a
+   *  hidden one is left to the pump, which freezes it as ever. */
+  /** Whether the region pump has met this unit (enterNewUnits' cheap pre-filter). */
+  regionKnows(id: number): boolean {
+    return this.regionPos.has(id);
+  }
+
+  enterNewUnits(units: Iterable<UnitSnapshot>): void {
+    for (const u of units) if (!u.hidden && !this.regionPos.has(u.id)) this.enterRegionsNow(u);
+  }
+
+  private enterRegionsNow(u: UnitSnapshot): void {
+    const regs = this.rt.regsFor("enterRegion", "leaveRegion");
+    if (!regs.length) return;
+    const entered: TriggerReg[] = [];
+    for (const reg of regs) {
+      const members = this.regionMembers.get(reg);
+      const shape = members && this.regionShape(reg);
+      if (!members || !shape || members.has(u.id) || !inShape(shape, u.x, u.y)) continue;
+      members.add(u.id); // a leave registration counts it a member too, or its first move "left"
+      if (reg.kind === "enterRegion") entered.push(reg);
+    }
+    this.regionPos.set(u.id, [u.x, u.y, this.regionGen]);
+    for (const reg of entered) {
+      const trig = this.rt.handles.get(reg.trigId) as TriggerObj | undefined;
+      if (trig?.enabled) this.fireRegionCrossing(reg, trig, u, "EnteringUnit");
     }
   }
 

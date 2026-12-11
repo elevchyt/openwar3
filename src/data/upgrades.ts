@@ -1,4 +1,5 @@
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
+import { SKIN_FILES, backfillStrings, loadProfile } from "./reforgedProfiles";
 import { layCustomKeys } from "./customKeys";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
@@ -159,11 +160,16 @@ export function loadUpgradeRegistry(vfs: DataSource): UpgradeRegistry {
     const b = vfs.rawBytes(p);
     if (b) funcs.load(decodeGameText(b));
   }
+  for (const p of SKIN_FILES.upgrade) {
+    const b = vfs.rawBytes(p);
+    if (b) loadProfile(funcs, decodeGameText(b));
+  }
   const strs = new MappedData();
   for (const p of UPGRADE_STRING_FILES) {
     const b = vfs.rawBytes(p);
     if (b) strs.load(decodeGameText(b));
   }
+  backfillStrings(strs, funcs); // data/reforgedProfiles.ts
   // The player's own file over both (data/customKeys.ts). An upgrade is the case CustomKeyInfo
   // spells out a comma list for — "[Rhme] Hotkey=X,Y,Z" is one key per RANK — and `csv` below
   // already splits it, so the three arrive as the three.

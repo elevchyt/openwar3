@@ -1,6 +1,8 @@
 // The `GetUnitDefault…` natives, `GetUnitAcquireRange` and the food natives (`GetUnitFoodUsed`/
 // `Made`, `GetFoodUsed`/`Made`, `SetUnitUseFood`) and the sleep natives (`UnitAddSleep`, `UnitCanSleep`,
-// `UnitIsSleeping`, `UnitWakeUp`; src/jass/natives/world.ts): that each
+// `UnitIsSleeping`, `UnitWakeUp`) and the price natives (`GetUnitGoldCost`, `GetUnitWoodCost`,
+// `GetUnitBuildTime` — common.ai's, which W3Champions' Castle Fight calls from its map script;
+// src/jass/natives/world.ts): that each
 // asks the unit's TYPE for its own column, and that it still answers for a unit that has DIED.
 //
 //   npx tsc -p tools/tsconfig.jass.json && node tools/jass-unit-defaults-test.cjs
@@ -41,9 +43,9 @@ const check = (name, got, want) => {
 
 // Stand-in rows — a walker, a flyer and a farm — distinct in every column so a crossed wire shows.
 const ROWS = {
-  hfoo: { moveSpeed: 270, turnRate: 0.6, flyHeight: 0, acquireRange: 500, foodUsed: 2, foodMade: 0 },
+  hfoo: { moveSpeed: 270, turnRate: 0.6, flyHeight: 0, acquireRange: 500, foodUsed: 2, foodMade: 0, goldCost: 135, lumberCost: 0, buildTime: 20 },
   hgry: { moveSpeed: 350, turnRate: 0.5, flyHeight: 250, acquireRange: 600, foodUsed: 4, foodMade: 0 },
-  hhou: { moveSpeed: 0, turnRate: 0, flyHeight: 0, acquireRange: 0, foodUsed: 0, foodMade: 6 },
+  hhou: { moveSpeed: 0, turnRate: 0, flyHeight: 0, acquireRange: 0, foodUsed: 0, foodMade: 6, goldCost: 80, lumberCost: 20, buildTime: 35 },
 };
 let next = 1;
 const alive = new Set();
@@ -155,6 +157,9 @@ endfunction
 function NullSpeed takes nothing returns real
     return GetUnitDefaultMoveSpeed(null)
 endfunction
+function Prices takes nothing returns string
+    return I2S(GetUnitGoldCost('hfoo')) + "/" + I2S(GetUnitWoodCost('hhou')) + "/" + I2S(GetUnitBuildTime('hhou')) + "/" + I2S(GetUnitGoldCost('zzzz'))
+endfunction
 function FarmIsZombie takes nothing returns boolean
     return GetUnitTypeId(farm) == 'nzom'
 endfunction
@@ -176,6 +181,9 @@ check('GetUnitDefaultFlyHeight', call('Fly').n, 250);
 check('GetUnitDefaultAcquireRange', call('Acq').n, 600);
 check("Test of Faith's filter reads true for a walker", call('CanMove').b, true);
 check('a null unit has no default', call('NullSpeed').n, 0);
+
+console.log('\n--- price and build time, by type id ---');
+check('GetUnitGoldCost / GetUnitWoodCost / GetUnitBuildTime; an unknown type is 0', call('Prices').s, '135/20/35/0');
 
 console.log('\n--- the live acquisition range ---');
 check('GetUnitAcquireRange reads the unit\'s own', call('LiveAcq').n, 1200);

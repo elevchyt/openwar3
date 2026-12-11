@@ -63,7 +63,7 @@ import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type RtsHost
 import type { Instance as RtsInstance } from "../game/rts";
 import type { MatchLinkSetup } from "../game/matchLink";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
-import { unitSnapshot, unitSnapshots } from "../game/jassHooks";
+import { newUnitSnapshots, unitSnapshot, unitSnapshots } from "../game/jassHooks";
 import { SoundBoard } from "../audio/sounds";
 import { VoiceChat } from "../audio/voiceChat";
 import { onVoiceControlChange, setVoiceHost, voiceControlOn } from "../voice/control";
@@ -218,6 +218,7 @@ import { loadTechRegistry, type TechRegistry } from "../data/techtree";
 import { loadUpgradeRegistry, type UpgradeRegistry } from "../data/upgrades";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { MAP_SKIN_FILE, mapSkinOverlay, parseMapSkin, setMapSkinOverlay, type MapSkin } from "../data/mapSkin";
+import { setMapFont } from "../ui/gameFont";
 import { decodeGameText } from "../vfs/gameText";
 
 // Our race ids → the section names in the game's own skin table (UI\war3skins.txt), which
@@ -6473,6 +6474,7 @@ export class MapViewerScene {
   private loadMapSkin(): void {
     this.mapSkin = null;
     setMapSkinOverlay(null); // never the last map's
+    setMapFont(null);
     const bytes = this.mapArchive?.rawBytes(MAP_SKIN_FILE);
     if (!bytes) return;
     try {
@@ -6485,6 +6487,10 @@ export class MapViewerScene {
     }
     setMapSkinOverlay(this.mapSkin);
     this.skins = undefined; // skinPath re-reads through the new layer
+    // The map's own face (`MasterFont=universal.ttf`), behind the game's — gameFont.setMapFont.
+    const fontFile = this.mapSkin.skins.get("MasterFont");
+    const fontBytes = fontFile ? this.mapArchive?.rawBytes(fontFile) : null;
+    if (fontBytes) setMapFont(fontBytes);
     console.info(`[jass] map interface (${MAP_SKIN_FILE}): ${[...this.mapSkin.skins.keys()].join(", ") || "no"} skin key(s), ${this.mapSkin.strings.size} string(s).`);
   }
 
@@ -6814,6 +6820,12 @@ export class MapViewerScene {
       // A resumed thread (or any live trigger) may have registered new events — re-derive
       // what the sim needs to record if the registration list changed.
       if (engine.interp.rt.triggerRegs.length !== this.scriptRegCount) this.syncEventCaptures(engine);
+      // The units the engine made this tick enter their regions before anything else is said
+      // about them (Interpreter.enterNewUnits) — the full enter/leave pump is still at the end.
+      const rrt = engine.interp.rt;
+      if (rrt.regsFor("enterRegion").length || rrt.regsFor("leaveRegion").length) {
+        engine.interp.enterNewUnits(newUnitSnapshots(this.rts.simView, (id) => engine.interp.regionKnows(id)));
+      }
       // Combat events this tick (7.4c). Each drain is empty unless the sim was told to
       // record that kind (capture* flags), so a map that doesn't listen pays nothing.
       const sw = this.rts.simWorld;
@@ -20197,7 +20209,10 @@ export class MapViewerScene {
       setMapMiscOverlay(null);
       setWidePlayerTable(false); // …and the 1.30.4 player table, under the same ownership rule
     }
-    if (this.mapSkin && mapSkinOverlay() === this.mapSkin) setMapSkinOverlay(null);
+    if (this.mapSkin && mapSkinOverlay() === this.mapSkin) {
+      setMapSkinOverlay(null);
+      setMapFont(null);
+    }
     for (const inst of this.projectileInsts.values()) inst.detach();
     this.projectileInsts.clear();
     this.projectileLoading.clear();

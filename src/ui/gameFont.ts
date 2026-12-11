@@ -32,6 +32,11 @@ const FONT_FILES: ReadonlyArray<{ family: string; path: string }> = [
 const FALLBACK = '"Nowar Sans", "Trebuchet MS", system-ui, sans-serif';
 
 let stack = `"${FRIZ}", ${FALLBACK}`;
+/** The archives' families applyGameFont registered, in stack order — what `setMapFont` builds on. */
+let archiveFamilies: string[] = [FRIZ];
+/** The family a map's own face is registered under (setMapFont). */
+const MAP_FONT = "OpenWar3 Map Font";
+let mapFace: FontFace | null = null;
 
 /** The current font stack — the archives' faces first, fallbacks behind them.
  *  For canvas `ctx.font`, which can't resolve the `--game-font` CSS variable. */
@@ -110,14 +115,57 @@ export function applyGameFont(vfs: DataSource): void {
     }
   }
   // Names first even when a file was missing: the player may have the face installed.
-  const families = loaded.length ? loaded : [FRIZ];
-  stack = `${families.map((f) => `"${f}"`).join(", ")}, ${FALLBACK}`;
-  const root = document.documentElement.style;
-  root.setProperty("--game-font", stack);
-  root.setProperty("--ui-font", stack); // the glue menus use the same face in the real game
+  archiveFamilies = loaded.length ? loaded : [FRIZ];
+  writeStack();
   // Signal readiness once every face has settled (loaded OR failed — a failure just means the
   // fallback is final for that slot, which is still a stable answer to render against). Nothing
   // to wait for → ready now, so a screen mounted with no archive faces doesn't hang on a relayout.
   if (pending.length) void Promise.allSettled(pending).then(markReady);
   else markReady();
+}
+
+function writeStack(): void {
+  const families = mapFace ? [archiveFamilies[0], MAP_FONT, ...archiveFamilies.slice(1)] : archiveFamilies;
+  stack = `${families.map((f) => `"${f}"`).join(", ")}, ${FALLBACK}`;
+  const root = document.documentElement.style;
+  root.setProperty("--game-font", stack);
+  root.setProperty("--ui-font", stack); // the glue menus use the same face in the real game
+}
+
+/**
+ * A map's OWN face, named by its war3mapSkin.txt (`MasterFont=universal.ttf` and its siblings)
+ * and shipped in the map — or null to take the last one away when the match ends.
+ *
+ * It goes into the stack right BEHIND the game's own face, not in front of it. Reforged would
+ * draw every line in the map's face; we keep the classic one for the text, which is what the
+ * rest of this 1.30.4 interface is drawn in, and let the map's face answer every character
+ * Friz Quadrata has no glyph for. That is what these files are shipped FOR: W3Champions'
+ * Castle Fight writes its tooltips' stat icons as Private Use characters (U+E000…U+E008) that
+ * only its own 13 MB `universal.ttf` can draw, and without it each one was an empty box.
+ */
+export function setMapFont(bytes: Uint8Array | null): void {
+  if (typeof FontFace === "undefined" || typeof document === "undefined") return;
+  if (mapFace) {
+    document.fonts.delete(mapFace);
+    mapFace = null;
+  }
+  if (bytes) {
+    try {
+      // Through the same copy the archives' faces take (unhintFont.ts), which also clears the
+      // reserved glyph-flag bit this very font sets and Chromium refuses a whole font over.
+      const face = new FontFace(MAP_FONT, (unhintTrueType(bytes) ?? bytes.slice()).buffer as ArrayBuffer);
+      mapFace = face;
+      face.load().then(
+        (f) => { if (mapFace === f) document.fonts.add(f); },
+        (err: unknown) => {
+          console.warn("[OpenWar3] the map's own font failed to load:", err);
+          if (mapFace === face) { mapFace = null; writeStack(); }
+        },
+      );
+    } catch (err) {
+      console.warn("[OpenWar3] the map's own font was rejected:", err);
+      mapFace = null;
+    }
+  }
+  writeStack();
 }

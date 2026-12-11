@@ -1,4 +1,5 @@
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
+import { SKIN_FILES, backfillStrings, loadProfile } from "./reforgedProfiles";
 import { layCustomKeys } from "./customKeys";
 import { versionIndex } from "./edition";
 import type { DataSource } from "../vfs/types";
@@ -689,6 +690,12 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
   const data = table(SLK.data);
   const balance = table(SLK.balance);
   const ui = table(SLK.ui);
+  // A map in Reforged's layout files the model, sound and scale columns in UnitSkin.txt
+  // (data/reforgedProfiles.ts); the row is UnitUI's either way.
+  if (ui) for (const path of SKIN_FILES.unit) {
+    const bytes = vfs.rawBytes(path);
+    if (bytes) loadProfile(ui, decodeGameText(bytes));
+  }
   const weapons = table(SLK.weapons);
   const abilities = table(SLK.abilities);
 
@@ -702,6 +709,11 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
     const bytes = vfs.rawBytes(path);
     if (bytes) funcs.load(decodeGameText(bytes));
   }
+  for (const path of SKIN_FILES.unit) {
+    const bytes = vfs.rawBytes(path);
+    if (bytes) loadProfile(funcs, decodeGameText(bytes));
+  }
+  backfillStrings(names, funcs);
   // …and the player's own hotkeys/tips/slots over the top of both, when Options → Gameplay →
   // "Hotkeys:" is on Custom (data/customKeys.ts). Here, at the table, rather than on each
   // `UnitDef` below: everything that reads a unit's Hotkey, Tip, Revivetip or Buttonpos reads

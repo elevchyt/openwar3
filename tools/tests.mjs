@@ -33,6 +33,8 @@ export const SUITES = {
     "w3g-driver-test.cjs",
     "tip-refs-test.cjs",
     "mpq-protection-test.cjs",
+    "map-reforged-tables-test.cjs",
+    "font-unhint-test.cjs",
     { file: "map-preview-test.cjs", data: true },
     "render-terrain-cull-test.cjs",
     "render-doodad-scale-test.cjs",

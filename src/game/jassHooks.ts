@@ -640,6 +640,16 @@ export function unitSnapshots(sim: {
   return snap;
 }
 
+/** The units the region pump has not met yet (`known` says no), as the script sees them — what
+ *  `Interpreter.enterNewUnits` takes at the top of the pump. Built lazily, so a tick with no
+ *  newborns builds nothing but the walk. */
+export function* newUnitSnapshots(sim: { readonly units: ReadonlyMap<number, SimUnit> }, known: (id: number) => boolean): Generator<UnitSnapshot> {
+  for (const u of sim.units.values()) {
+    if (u.targetKey || known(u.id)) continue;
+    yield { id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing, locust: u.locust, hidden: isOffField(u) };
+  }
+}
+
 /** One sim unit as the script sees it — the single-unit twin of `unitSnapshots`, for the
  *  pumps that name a unit by id rather than sweeping the world (selection events). Null when
  *  the unit has left the world between the event and the drain. */
@@ -839,6 +849,9 @@ export function rosterHooks(
         case "pointValue": return def.points;
         case "foodUsed": return def.foodUsed; // UnitBalance `fused`
         case "foodMade": return def.foodMade; // UnitBalance `fmade`
+        case "goldCost": return def.goldCost; // UnitBalance `goldcost`
+        case "lumberCost": return def.lumberCost; // UnitBalance `lumbercost`
+        case "buildTime": return def.buildTime; // UnitBalance `bldtm`
       }
     },
     // THIS unit's value where it has one of its own (a script's BlzSetUnit…Field, or the per-unit

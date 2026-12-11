@@ -26,6 +26,11 @@ const Y_SHORT_VECTOR = 0x04;
 const REPEAT_FLAG = 0x08;
 const X_IS_SAME = 0x10;
 const Y_IS_SAME = 0x20;
+/** Bit 7 of a point flag is RESERVED ("must be set to zero"). Windows' rasteriser ignores it,
+ *  Chromium's font sanitiser (OTS) rejects the WHOLE font over it — W3Champions' Castle Fight
+ *  ships a 47 060-glyph `universal.ttf` whose glyph 47050 sets it, and the map's stat icons
+ *  were empty boxes. The copy clears it: it means nothing, so no outline changes. */
+const RESERVED_FLAG = 0x80;
 
 // Composite-glyph component flags (OpenType spec, 'glyf' table).
 const ARG_1_AND_2_ARE_WORDS = 0x0001;
@@ -64,7 +69,9 @@ function stripGlyph(src: Uint8Array): Uint8Array {
     let o = lenAt + 2 + instrLen;
     let xBytes = 0;
     let yBytes = 0;
+    const flagAt: number[] = [];
     for (let p = 0; p < points; ) {
+      if (v.getUint8(o) & RESERVED_FLAG) flagAt.push(o);
       const flag = v.getUint8(o++);
       const times = flag & REPEAT_FLAG ? v.getUint8(o++) + 1 : 1;
       xBytes += times * (flag & X_SHORT_VECTOR ? 1 : flag & X_IS_SAME ? 0 : 2);
@@ -76,6 +83,7 @@ function stripGlyph(src: Uint8Array): Uint8Array {
     out.set(src.subarray(0, lenAt));
     // instructionLength is now 0 — the new buffer is already zeroed there
     out.set(src.subarray(lenAt + 2 + instrLen, end), lenAt + 2);
+    for (const at of flagAt) out[at - instrLen] &= ~RESERVED_FLAG;
     return out;
   }
   const out = src.slice();

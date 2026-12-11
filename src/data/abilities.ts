@@ -1,4 +1,5 @@
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
+import { SKIN_FILES, backfillStrings, loadProfile } from "./reforgedProfiles";
 import { layCustomKeys } from "./customKeys";
 import type { DataSource } from "../vfs/types";
 import { gameNum } from "./gameplayConstants";
@@ -1628,12 +1629,20 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   const data = new MappedData(decodeGameText(bytes));
 
   const func = new MappedData();
+  const bareBuffTips = new Set<string>(); // buffs whose Buffubertip was written unquoted — see buffUbertip
   for (const p of FUNC_FILES) {
     const b = vfs.rawBytes(p);
-    if (b) func.load(decodeGameText(b));
+    if (!b) continue;
+    const text = decodeGameText(b);
+    func.load(text);
+    // A map in w3x2Lni's layout files its buff tips here (data/reforgedProfiles.ts).
+    noteBareBuffTips(text, bareBuffTips);
+  }
+  for (const p of SKIN_FILES.ability) {
+    const b = vfs.rawBytes(p);
+    if (b) loadProfile(func, decodeGameText(b));
   }
   const strs = new MappedData();
-  const bareBuffTips = new Set<string>(); // buffs whose Buffubertip was written unquoted — see buffUbertip
   for (const p of STRING_FILES) {
     const b = vfs.rawBytes(p);
     if (!b) continue;
@@ -1641,6 +1650,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
     strs.load(text);
     noteBareBuffTips(text, bareBuffTips);
   }
+  backfillStrings(strs, func);
   // The player's own file over both (data/customKeys.ts), which is where an ability's whole
   // `Un*` family comes from too: `Unhotkey`, `Untip` and `Unbuttonpos` are three of the eleven.
   layCustomKeys(strs, func);
