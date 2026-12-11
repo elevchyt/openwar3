@@ -71,6 +71,36 @@ console.log("a walk across the divide goes through the gate");
   check("…with the plan spent", !u.viaGate);
 }
 
+// An ATTACK-MOVE is a walk too (NightElf05: Tyrande's party is sent at Illidan's prison, which
+// only a Way Gate reaches). On the gated walk `chaseX/chaseY` is the GATE, so "has my route
+// drifted off the attack-move's destination?" read yes every tick: the route was re-planned
+// sixty times a second and the party never took a step. Counted as re-plans, since a short
+// open walk may still creep forward between them.
+console.log("an attack-move across the divide goes through the gate, and plans once");
+{
+  const { w } = world();
+  const u = addUnit(w, 1, 0, 500, 2200);
+  let plans = 0;
+  const pathTo = w.pathTo.bind(w);
+  w.pathTo = (...a) => { if (a[0] === u) plans++; return pathTo(...a); };
+  check("the order is taken", w.issueOrder(u.id, { kind: "attackmove", x: 2600, y: 2200 }));
+  const crossed = run(w, 30, () => u.x > 1600);
+  check("it comes out on the far side", crossed, `at ${u.x.toFixed(0)},${u.y.toFixed(0)} order=${u.order} plans=${plans}`);
+  check(`…on a handful of plans, not one a tick (${plans})`, plans < 20);
+  check("…and arrives", run(w, 20, () => Math.hypot(u.x - 2600, u.y - 2200) < 64), `at ${u.x.toFixed(0)},${u.y.toFixed(0)} order=${u.order}`);
+}
+
+console.log("a move re-issued on the way to a gate keeps its route");
+{
+  const { w } = world();
+  const u = addUnit(w, 1, 0, 500, 2200);
+  w.issueMove(u.id, 2600, 2200);
+  run(w, 0.5);
+  const route = u.path;
+  w.issueMove(u.id, 2600, 2200); // a computer restating its order every pass
+  check("the same route is still being walked", u.path === route && u.viaGate?.gateId === 100, JSON.stringify(u.viaGate));
+}
+
 console.log("a walk on the unit's own side ignores the gates");
 {
   const { w } = world();

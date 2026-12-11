@@ -12824,11 +12824,14 @@ export class SimWorld {
    * (tools/sim-detour-test.cjs). Ordered ONCE, all twelve arrived.
    */
   private routeStillServes(u: SimUnit, tx: number, ty: number): boolean {
-    if (Math.hypot(u.chaseX - tx, u.chaseY - ty) > PATHING_CELL * 2) return false; // a different place
+    const [ax, ay] = this.routeAim(u); // the goal past a Way Gate, not the gate (routeAim)
+    if (Math.hypot(ax - tx, ay - ty) > PATHING_CELL * 2) return false; // a different place
     if (!u.moving || u.waypoint >= u.path.length) return false; // nothing being walked
     if (this.pathJob && this.pathJob.unitId === u.id) return true; // its detour is on the way
     const [lx, ly] = u.path[u.path.length - 1];
-    return Math.hypot(lx - tx, ly - ty) <= PATHING_CELL * 2; // it gets there
+    // It gets there — and a gated walk's route ends at the GATE, which takes it the rest.
+    const [ex, ey] = u.viaGate ? [u.chaseX, u.chaseY] : [tx, ty];
+    return Math.hypot(lx - ex, ly - ey) <= PATHING_CELL * 2;
   }
 
   /** Order a unit to patrol between its current position and a point (bounces
@@ -24297,6 +24300,19 @@ export class SimWorld {
     return this.gateBetween(u, from, to, tx, ty);
   }
 
+  /**
+   * Where this unit's route is ultimately GOING. Normally that is `chaseX/chaseY`, the point it
+   * was planned to. On a walk through a Way Gate it is not: pathTo aims the route at the GATE
+   * and keeps the real goal on `viaGate`, so a caller asking "is my route still aimed at the
+   * place I want?" has to be told the goal, not the gate. Asked of the chase point, that test
+   * failed every tick: an attack-move was re-planned sixty times a second and never took a
+   * step (NightElf05, Tyrande's party sent at Illidan's prison through the Barrow Deeps' gate).
+   */
+  private routeAim(u: SimUnit): [number, number] {
+    const via = u.viaGate;
+    return via ? [via.tx, via.ty] : [u.chaseX, u.chaseY];
+  }
+
   /** The active gate standing on region `from` whose landing is on region `to`, the one with the
    *  shortest walk on both sides if there are several. See gateHop. */
   private gateBetween(u: SimUnit, from: number, to: number, tx: number, ty: number): SimUnit | null {
@@ -26337,7 +26353,7 @@ export class SimWorld {
         // is genuinely out of reach, and only then does the attack-move end (issue #108).
         this.holdOrGiveUp(u, u.amDestX, u.amDestY);
       }
-    } else if (Math.hypot(u.chaseX - u.amDestX, u.chaseY - u.amDestY) > CHASE_REPATH) {
+    } else if (Math.hypot(this.routeAim(u)[0] - u.amDestX, this.routeAim(u)[1] - u.amDestY) > CHASE_REPATH) {
       this.pathTo(u, u.amDestX, u.amDestY); // was chasing an enemy — steer back on course
     }
   }
@@ -28301,7 +28317,8 @@ export class SimWorld {
   private chasePoint(u: SimUnit, x: number, y: number): boolean {
     if (u.repathT > 0) return true;
     const drift = Math.max(CHASE_REPATH, ChaseDrift.far * Math.hypot(x - u.x, y - u.y));
-    if (u.moving && Math.hypot(x - u.chaseX, y - u.chaseY) < drift) return true;
+    const [ax, ay] = this.routeAim(u);
+    if (u.moving && Math.hypot(x - ax, y - ay) < drift) return true;
     // A detour already being paid for toward about here: wait for it. A unit that has walked
     // its short route into the trees is standing still, so the rule above lets it re-plan
     // every step — and each re-plan at a leader or a target that had drifted a few units threw
