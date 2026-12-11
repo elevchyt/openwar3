@@ -347,6 +347,29 @@ console.log("\nevery team gets asked of its OWN grid  (item 7)");
   check("the creep grid does NOT report the player's base visible", creeps.vision.stateAt(100, 100) === FogState.Visible, false);
 }
 
+console.log("\na unit sees through its OWNER's eyes, not its team's first player  (VisionSet.visibleToSide)");
+{
+  // NightElf05's force: Player 0 and Player 11 (the Druids of the Claw) are one TEAM without
+  // shared vision. The team was answered by Player 0's grid, which holds no druid, so a bear
+  // that took up a fight lost it the same tick ("it went into the fog") and never fought back.
+  const units = new Map([
+    [1, { id: 1, owner: 0, team: 1, x: 100, y: 100 }],
+    [2, { id: 2, owner: 11, team: 1, x: 900, y: 900 }], // the bear, far from anything of Player 0's
+    [3, { id: 3, owner: -1, team: 9, x: 500, y: 100 }], // a creep: no slot, so its team answers
+  ]);
+  const world = { units, isDay: true, activeAttackReveals: () => [], activeDeathReveals: () => [], activeItemReveals: () => [], teamDetects: () => false };
+  const set = new VisionSet(world, noAlliances, () => [], 0, 0, 1024, 1024);
+  set.seat([{ player: 0, team: 1 }, { player: 11, team: 1 }]);
+  set.viewpointForTeam(9); // the creep team's grid exists before the rebuild, as in a match
+  set.tick(1, []);
+  check("the TEAM's grid is Player 0's, and does not see the bear's ground", set.viewpointForTeam(1).vision.stateAt(900, 900) === FogState.Visible, false);
+  check("the bear's own side sees where it stands", set.visibleToSide(1, 11, 900, 900), true);
+  check("…and not Player 0's ground, since nobody shares vision", set.visibleToSide(1, 11, 100, 100), false);
+  check("Player 0 is still answered by its own grid", set.visibleToSide(1, 0, 100, 100), true);
+  check("a creep (no slot) is answered by its team", set.visibleToSide(9, -1, 500, 100), true);
+  check("…and an unowned ask falls back on the team too", set.visibleToSide(1, undefined, 100, 100), true);
+}
+
 console.log("\na team is never rebuilt twice");
 {
   const units = new Map([[1, { id: 1, owner: 0, team: 4, x: 100, y: 100 }]]);

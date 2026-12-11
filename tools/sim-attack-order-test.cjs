@@ -826,6 +826,22 @@ console.log("a target teleported out of sight");
   check(`ordered through the fog: still marching on it (target ${u.targetId}, x ${u.x.toFixed(0)})`, u.targetId === far.id && u.x > 900);
 }
 
+// ── Return fire asks the fog with the victim's OWNER, not its team alone (NightElf05) ─────
+// Player 11's woken Druid of the Claw shares a campaign force (a team) with Player 0, whose
+// eyes are nowhere near it. Asked by team, the bear turned on the Keeper hitting it and
+// dropped him the same tick as "gone into the fog". Here only the owner's eyes see anything.
+console.log("return fire sees through the owner's eyes");
+{
+  const w = new SimWorld(grid(), 1);
+  w.visibleToTeam = (team, x, y, owner) => owner === 11;
+  const bear = addUnit(w, 1, 11, 500, 500);
+  const keeper = addUnit(w, 2, 0, 900, 500);
+  w.issueOrder(2, { kind: "attack", targetId: bear.id, force: false });
+  run(w, 5);
+  check(`the struck bear fights the Keeper back (order ${bear.order}, target ${bear.targetId})`, bear.order === "attack" && bear.targetId === keeper.id);
+  check(`…and lands blows on him (hp ${keeper.hp}/${keeper.maxHp})`, keeper.hp < keeper.maxHp);
+}
+
 // A SHIFT-QUEUED attack is the next order, not the acquisition scan's business: the first
 // target dying hands the unit to the queued one, even with a nearer enemy standing beside it.
 {

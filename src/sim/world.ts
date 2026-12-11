@@ -4884,12 +4884,13 @@ export class SimWorld {
    */
   readonly godPlayers = new Set<number>();
   // Injected by the game layer: is world point (x,y) currently VISIBLE (not fogged)
-  // to `team`? Idle units only auto-acquire enemies their team can actually see —
-  // WC3 units never aggro a target hidden in the fog of war (issue #17). Defaults to
-  // always-visible so headless sim tests (which build no vision map) behave as before;
-  // only the local player's team is fog-modelled, so other teams pass through as
-  // visible (see rts.ts, which wires this to the per-team VisionMap).
-  visibleToTeam: (team: number, x: number, y: number) => boolean = () => true;
+  // to a unit's side? Idle units only auto-acquire enemies their side can actually see —
+  // WC3 units never aggro a target hidden in the fog of war (issue #17). Every caller
+  // passes the unit's `owner` with its `team`, because the owner's eyes (its own sight and
+  // its allies' shared vision) ARE the side; the team answers only for a unit with no
+  // player slot (a creep). See VisionSet.visibleToSide. Defaults to always-visible so
+  // headless sim tests (which build no vision map) behave as before.
+  visibleToTeam: (team: number, x: number, y: number, owner?: number) => boolean = () => true;
   /** Does anything (treeline, high ground) stand between these two points? Injected by
    *  rts from the VisionMap's height field; defaults to open ground for headless sims. */
   lineOfSight: (fromX: number, fromY: number, toX: number, toY: number, flying: boolean) => boolean = () => true;
@@ -25540,7 +25541,7 @@ export class SimWorld {
       u.attackTeleId = t.id; // a new target (however it was handed over): adopt its count
       u.attackTeleports = t.teleports;
     } else if (u.attackTeleports !== t.teleports) {
-      if (!this.visibleToTeam(u.team, t.x, t.y)) {
+      if (!this.visibleToTeam(u.team, t.x, t.y, u.owner)) {
         this.reacquireOrStop(u);
         return;
       }
@@ -25555,7 +25556,7 @@ export class SimWorld {
     // included), not the chaser's own radius: a body its army is still watching is a body it
     // may keep chasing. An ORDERED attack is the player's (or a trigger's) and is left alone,
     // exactly as canSee never gates one.
-    if (!u.attackOrdered && !this.visibleToTeam(u.team, t.x, t.y)) {
+    if (!u.attackOrdered && !this.visibleToTeam(u.team, t.x, t.y, u.owner)) {
       this.reacquireOrStop(u);
       return;
     }
@@ -26238,7 +26239,7 @@ export class SimWorld {
       let t = hadTarget ? this.units.get(u.targetId!) : undefined;
       // Drop the target if it died, turned friendly, went invulnerable (Divine Shield resets aggro), fled past the leash
       // or went into the fog (teleported away — see the same rule in tickAttack).
-      if (t && (!this.hostile(u, t) || t.invulnerable || t.magicSleep || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > acq || !this.visibleToTeam(u.team, t.x, t.y))) t = undefined;
+      if (t && (!this.hostile(u, t) || t.invulnerable || t.magicSleep || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > acq || !this.visibleToTeam(u.team, t.x, t.y, u.owner))) t = undefined;
       // Holding something the ladder ranks BELOW the army — the Farm that was in range
       // before its defenders were, the Peasant standing in front of the Grunt. Ranking the
       // pick is worth nothing unless it is re-asked, because on the way into a base the
@@ -26548,7 +26549,7 @@ export class SimWorld {
     // handed the Kodo straight back to it, swinging at nothing until it was digested.
     if (isOffField(t)) return false;
     if (Math.hypot(t.x - u.x, t.y - u.y) - t.radius > this.sightOf(u)) return false;
-    if (!this.visibleToTeam(u.team, t.x, t.y)) return false;
+    if (!this.visibleToTeam(u.team, t.x, t.y, u.owner)) return false;
     return this.lineOfSight(u.x, u.y, t.x, t.y, u.flying || t.flying);
   }
 
@@ -30093,7 +30094,7 @@ export class SimWorld {
     // re-stamps it without re-testing visibility — because the reveal itself is what's
     // making the attacker visible, and re-testing would refuse to refresh it, leaving the
     // attacker to blink out every second while it kept firing.
-    if (!this.attackReveals.has(key) && this.visibleToTeam(target.team, attacker.x, attacker.y)) return;
+    if (!this.attackReveals.has(key) && this.visibleToTeam(target.team, attacker.x, attacker.y, target.owner)) return;
     this.attackReveals.set(key, {
       x: attacker.x,
       y: attacker.y,

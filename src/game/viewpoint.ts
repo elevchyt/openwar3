@@ -750,6 +750,26 @@ export class VisionSet {
   }
 
   /**
+   * Can this unit's SIDE see (x, y)? — the question the sim's fog gate (`visibleToTeam`) is
+   * asking on behalf of one unit. A unit with an owner looks through its OWNER's eyes, which
+   * are that player's own sight plus whatever its allies lend it (`revealsFor`); only a unit
+   * with no player slot — a creep — falls back on its TEAM's (`viewpointForTeam`).
+   *
+   * The team is NOT the owner's eyes, and a campaign is where the two part. A chapter files
+   * every computer it does not want on the player's side into ONE force, and a force is a
+   * team: NightElf05 puts Player 0, 2, 9, 10 and 11 on team 1, while only some of them share
+   * vision. Asked by team, the Druids of the Claw (Player 11) were answered by Player 0's
+   * grid — which does not hold a single druid — so a woken bear could not see the Keeper of the
+   * Grove striking it from 500 away, took up the fight, lost it to "it went into the fog" the
+   * same tick, and stood in the corridor it was sleeping in for good: the Circle of Power
+   * behind it out of reach, and the chapter with it (every druid must survive).
+   */
+  visibleToSide(team: number, owner: number | undefined, x: number, y: number): boolean {
+    const own = owner !== undefined && owner >= 0 ? this.byPlayer.get(owner) : undefined;
+    return (own ?? this.viewpointForTeam(team)).vision.stateAt(x, y) === FogState.Visible;
+  }
+
+  /**
    * The eyes of a whole TEAM — what the sim's auto-acquisition gate asks (`visibleToTeam`).
    *
    * Prefers an existing PLAYER viewpoint on that team over minting a team-only one. That is

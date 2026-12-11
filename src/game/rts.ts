@@ -1062,8 +1062,10 @@ export class RtsController {
     // rendered one viewpoint, and wrong the moment a host simulates somebody else's army.
     // viewpointForTeam prefers an existing player viewpoint, so the local team keeps being
     // answered by the very grid it always was.
-    this.sim.visibleToTeam = (team, x, y) =>
-      this.viewpoints.viewpointForTeam(team).vision.stateAt(x, y) === FogState.Visible;
+    // …and a unit with an OWNER is answered by that player's viewpoint rather than by whichever
+    // player its team happens to list first: a campaign's force is a team whose players need
+    // not share vision (VisionSet.visibleToSide, NightElf05's sleeping Druids of the Claw).
+    this.sim.visibleToTeam = (team, x, y, owner) => this.viewpoints.visibleToSide(team, owner, x, y);
     // …and on terrain: a treeline or cliff between watcher and target blinds the watcher,
     // whatever team it's on. This is what stops ranged creeps shooting a hero standing on
     // the far side of a forest they cannot see through.
