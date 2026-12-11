@@ -27,7 +27,7 @@ import { AllianceType } from "../sim/alliances";
 import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
-import { frameModel, loadMapScript, type MapScriptEngine } from "../jass/index";
+import { frameModel, loadMapScript, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
 import { decodeGraph, encodeGraph, newEncodeStats, type DecodeReport, type EncodeStats, type GraphDoc } from "../game/save/graph";
 import { registerSaveClasses } from "../game/save/classes";
 import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasses";
@@ -280,6 +280,31 @@ const BASE_FILES = [
 /** How far from a spot a placed doodad may stand and still be "the doodad at that spot"
  *  (`nearestDoodadWidget`) — ours, under one terrain cell, and the cell size of its hash. */
 const DOODAD_REACH = 96;
+/** What a surface wears when its texture is not there (ours — the developer's call,
+ *  2026-12-11): flat mid grey, the look of an untextured model. */
+const MISSING_TEXTURE_GREY = 128;
+
+/**
+ * A texture that cannot be found draws GREY.
+ *
+ * The viewer binds one 2 × 2 stand-in for any texture it has no pixels for (gl/gl.js
+ * `emptyTexture`), and ships it opaque WHITE — so a model naming art the install does not have
+ * was a white silhouette and a particle a white square. A map saved by a Reforged editor names
+ * that game's own art freely (Gaias Retaliation's effects ask for `_hd.w3mod:textures\fx\…`
+ * by the dozen), and none of it is in a 1.30 install or ours to ship. Re-filled here rather
+ * than in the viewer patch: it is one upload on a texture the viewer already made.
+ */
+function greyMissingTexture(viewer: object): void {
+  const webgl = (viewer as unknown as { webgl?: { gl: WebGLRenderingContext; emptyTexture: WebGLTexture } }).webgl;
+  if (!webgl?.emptyTexture) return;
+  const g = MISSING_TEXTURE_GREY;
+  const gl = webgl.gl;
+  gl.bindTexture(gl.TEXTURE_2D, webgl.emptyTexture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+    new Uint8Array([g, g, g, 255, g, g, g, 255, g, g, g, 255, g, g, g, 255]));
+  gl.bindTexture(gl.TEXTURE_2D, null);
+}
+
 const SIM_HZ = 60;
 const SIM_DT = 1 / SIM_HZ;
 
@@ -2318,6 +2343,7 @@ export class MapViewerScene {
     canvas.getContext("webgl", { alpha: false, antialias: antialiasing() });
     const viewer = new ViewerClass(canvas, solver, false);
     viewer.terrainModelExists = (path) => vfs.exists(path);
+    greyMissingTexture(viewer);
     // ONE solver for everything this viewer loads. The viewer's map handler brings a solver of
     // its own (handlers/w3x/map.js), which answers a file found in the map with its BYTES — and
     // bytes send the load down the viewer's `__DIRECT_LOAD` path, which mints a unique id and
@@ -5923,6 +5949,7 @@ export class MapViewerScene {
         this.syncHudVisible();
       },
       setConsoleBackdropVisible: (visible) => this.consoleUi?.setBackdropVisible(visible),
+      stockFrameText: (which) => this.hud?.stockText(which) ?? "",
       // BlzLoadTOCFile's .toc and .fdf files: the map's archive over the install, synchronously.
       readMapFile: (path) => this.assetFiles().rawBytes(path.replace(/\//g, "\\")),
       unitTypeByName: (name) => {
@@ -6918,6 +6945,7 @@ export class MapViewerScene {
     this.offScoreScreen.clear();
     this.hud?.setReservedHeroSlots(0);
     this.originHidden = false; // a map's BlzHideOriginFrames is that map's
+    this.stockRevision = -1;
     document.body.classList.remove("cine-on", "dialog-on");
     this.gameSpeed = 2; // MAP_SPEED_NORMAL
     this.cinePortraitFor = "";
@@ -7129,6 +7157,7 @@ export class MapViewerScene {
     const underBoard = this.leaderboard?.occupiedHeight() ?? 0;
     // …and the map's own panels are interface too.
     this.scriptFrames?.update(cine ? null : frameModel(rt));
+    this.syncStockLayout(frameModel(rt));
     this.multiboard?.update(rt.multiboards, cine || rt.multiboardSuppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0);
     // The engine's own TEAM RESOURCES board (issue #397), under the script's: the banks of the
     // players whose base we run under full shared control — a leaver's, chiefly.
@@ -13474,6 +13503,7 @@ export class MapViewerScene {
     });
     this.consoleUi.setObserver(this.observer);
     this.hud = new GameHud(ui, driver);
+    this.hud.onSystemButton = (panel) => { if (!this.deadPanels().has(panel)) this.togglePanel(panel); };
     this.consoleUi.mountQuestGlow(); // the strip may have built before there was a HUD to ask
     this.installGamepad();
     this.installVoiceControl(ui, driver);
@@ -15230,6 +15260,29 @@ export class MapViewerScene {
     }
   }
 
+  /** The frame model's revision the console was last laid out for, and how long to keep
+   *  re-reading after it: a piece anchored to one of the map's own frames is placed off where
+   *  that frame was DRAWN, and the drawing follows the model by a rebuild (ui/scriptFrames.ts). */
+  private stockRevision = -1;
+  private stockSettleUntil = 0;
+
+  /**
+   * The game's own console, as the map's script has re-arranged it (compat/stockFrames.ts):
+   * which pieces `BlzHideOriginFrames` took, which the script brought back, and where it put
+   * them. Read when the frame model changes and handed to the three things that draw a piece
+   * of the console — the HUD's sockets, the console art, the leaderboard.
+   */
+  private syncStockLayout(model: FrameModel): void {
+    const now = performance.now();
+    if (model.revision === this.stockRevision && now > this.stockSettleUntil) return;
+    if (model.revision !== this.stockRevision) this.stockSettleUntil = now + 400;
+    this.stockRevision = model.revision;
+    const layout = stockLayout(model, (h) => this.scriptFrames?.rectOf(h) ?? null);
+    this.hud?.applyStockLayout(layout);
+    this.consoleUi?.setArtVisible(layout.of("consoleTop").shown, layout.of("consoleBottom").shown);
+    this.leaderboard?.setChrome(layout.of("leaderboardBackdrop").shown, layout.of("leaderboardTitle").shown);
+  }
+
   /** The HUD is on screen while the interface (ShowInterface) is. EnableUserUI is the other
    *  native and a different job: it leaves the console where it is and stops it answering
    *  (`userUi`, read beside `userControl` wherever input is taken). */
@@ -15239,7 +15292,10 @@ export class MapViewerScene {
     // portrait, the minimap, the hero bar, the inventory) and the system buttons with them,
     // while the console ART and the resource bar stay — a third owner beside the letterbox and
     // the momentary blackout, which is why it is a flag of its own (compat/frames.ts).
-    if (on && !this.originHidden) this.hud?.show();
+    // The pieces themselves are hidden one by one (`syncStockLayout`), so that a map which
+    // brings some of them back gets those — and so the chat, the game messages and the error
+    // line, which live in the same HUD root and are no part of the console, stay on screen.
+    if (on) this.hud?.show();
     else this.hud?.hide();
     this.consoleUi?.setOriginHidden(this.originHidden);
     // **And the console CHROME, which is a different element.** `GameHud` owns what sits IN
@@ -19985,6 +20041,7 @@ export class MapViewerScene {
     this.userUi = true;
     this.userControl = true;
     this.originHidden = false; // a map's BlzHideOriginFrames is that map's
+    this.stockRevision = -1;
     // A Lua map's front end goes with it: the state itself is GC'd with the interpreter, but
     // its host functions were registered in that interpreter's runtime, and dropping them
     // here is what keeps "nothing a match puts on the page outlives it" true of this too.

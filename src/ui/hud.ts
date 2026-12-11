@@ -19,6 +19,7 @@ import type { ConcedeReading } from "../ai/plus";
 import { allyButtonSkin, type AllyColorMode } from "../game/allyColor";
 import type { MinimapDot } from "../game/minimapView";
 import { CONSOLE_BAND_H, type ConsoleResources } from "./consoleUi";
+import { stockRect, type StockLayout, type StockPlacement, type StockText, type StockWidget, type SystemColumn } from "../jass/index";
 import { VoiceHud, type VoiceEntry } from "./voiceHud";
 import { UI_HEIGHT, UI_WIDTH } from "./fdf/layout";
 import { MinimapModel } from "./minimapModel";
@@ -742,6 +743,41 @@ export function isTyping(target: EventTarget | null): boolean {
 /** An FDF console rect → a percentage box of the console element, which is itself exactly the
  *  file's 0.8 × `CONSOLE_BAND_H`. The y flip is the FDF's bottom-up axis becoming CSS's
  *  top-down one; nothing else changes, so a percentage here IS an FDF coordinate. */
+type Zone = { x: number; y: number; w: number; h: number };
+
+/** `place`, inside a box other than the console's own — both in the same 0.8 × 0.6 space. */
+function placeRect(el: HTMLElement, r: Zone, box: Zone): void {
+  el.classList.add("hud-stock-placed");
+  el.style.position = "absolute";
+  el.style.right = el.style.bottom = el.style.transform = "";
+  el.style.left = `${((r.x - box.x) / box.w) * 100}%`;
+  el.style.top = `${((box.y + box.h - (r.y + r.h)) / box.h) * 100}%`;
+  el.style.width = `${(r.w / box.w) * 100}%`;
+  el.style.height = `${(r.h / box.h) * 100}%`;
+}
+
+/** Pin an element by the EDGES a script gave its frame, and no others: a piece with a top-left
+ *  corner and no size keeps the size it draws at (compat/stockFrames.ts `StockPlacement`). */
+function placeEdges(el: HTMLElement, p: StockPlacement, box: Zone): void {
+  const s = el.style;
+  el.classList.add("hud-stock-placed");
+  s.position = "absolute";
+  s.left = s.right = s.top = s.bottom = s.width = s.height = "";
+  let tx = "0";
+  let ty = "0";
+  const pct = (v: number): string => `${v * 100}%`;
+  if (p.left !== undefined && p.right !== undefined) s.width = pct((p.right - p.left) / box.w);
+  if (p.top !== undefined && p.bottom !== undefined) s.height = pct((p.top - p.bottom) / box.h);
+  if (p.left !== undefined) s.left = pct((p.left - box.x) / box.w);
+  else if (p.right !== undefined) s.right = pct((box.x + box.w - p.right) / box.w);
+  else if (p.cx !== undefined) { s.left = pct((p.cx - box.x) / box.w); tx = "-50%"; }
+  if (p.top !== undefined) s.top = pct((box.y + box.h - p.top) / box.h);
+  else if (p.bottom !== undefined) s.bottom = pct((p.bottom - box.y) / box.h);
+  else if (p.cy !== undefined) { s.top = pct((box.y + box.h - p.cy) / box.h); ty = "-50%"; }
+  s.transform = tx !== "0" || ty !== "0" ? `translate(${tx}, ${ty})` : "";
+  s.opacity = p.alpha < 1 ? String(p.alpha) : "";
+}
+
 function place(el: HTMLElement, zone: { x: number; y: number; w: number; h: number }): void {
   el.classList.add("hud-zone");
   // Inline position so it wins over any component rule (e.g. .hud-command's
@@ -2353,6 +2389,187 @@ export class GameHud {
     for (const el of [this.selHpText, this.selMpText]) el.style.visibility = on ? "hidden" : "";
   }
 
+  /** The five widgets that hang in the console art's sockets — kept so a map's script can move
+   *  them (`applyStockLayout`). Null for the placeholder console, which has no sockets. */
+  private consoleParts: { minimap: HTMLElement; portraitWrap: HTMLElement; infoText: HTMLElement; inventory: HTMLElement; command: HTMLElement } | null = null;
+
+  /** Every socket widget where the console ART leaves room for it (CONSOLE_ZONES). */
+  private placeConsoleSockets(): void {
+    const parts = this.consoleParts;
+    if (!parts) return;
+    place(parts.minimap, CONSOLE_ZONES.minimap);
+    for (const [btn, zone] of this.minimapButtonZones) place(btn, zone);
+    place(parts.portraitWrap, CONSOLE_ZONES.portrait);
+    place(this.selHpText, CONSOLE_ZONES.portraitHp);
+    place(this.selMpText, CONSOLE_ZONES.portraitMana);
+    place(parts.infoText, CONSOLE_ZONES.info);
+    place(parts.inventory, CONSOLE_ZONES.inventory);
+    place(parts.command, CONSOLE_ZONES.command);
+  }
+
+  // --- a map's own arrangement of the console (compat/stockFrames.ts) -------------------
+
+  private stock: StockLayout | null = null;
+  /** The class line a hero's XP bar carries, for a map that hides the bar and shows the line. */
+  private stockClassLine = "";
+
+  /** What one of the console's readouts says now — `BlzFrameGetText` on a stock frame. */
+  stockText(which: StockText): string {
+    switch (which) {
+      case "hp": return this.selHpText.textContent ?? "";
+      case "mana": return this.selMpText.textContent ?? "";
+      case "name": return this.selName.textContent ?? "";
+      case "class": return this.stockClassLine || (this.selSub.textContent ?? "");
+    }
+  }
+
+  /**
+   * Lay the console out the way the map's script has: each piece hidden, shown or moved as the
+   * script left its stock frame (compat/stockFrames.ts says which frame is which piece and how
+   * "shown" is decided). Null, or a layout no script has touched, puts everything back in the
+   * console art's own sockets.
+   *
+   * A MOVED piece is placed by the edges the script pinned and nothing else — a command button
+   * the script scaled to 0.77 and gave a top-left corner is our own cell × 0.77 from that
+   * corner — in the console's own box, which is the 0.8-wide 4:3 box the frame API measures in.
+   * Three readings that are ours, each from the recording of the real client:
+   *
+   *  · The PORTRAIT is not drawn once a script has moved it. The engine renders the bust UNDER
+   *    every frame, and a custom HUD tucks it behind a panel of its own (Gaias: behind the name
+   *    banner); our console stacks above the map's frames, so drawing it would cover that panel.
+   *  · The portrait's two NUMBERS go with it unless the script placed them — it keeps them
+   *    "visible" only to read them (`stockText`).
+   *  · A text piece the script laid over a frame of its own (`worn`) is not drawn twice.
+   */
+  applyStockLayout(layout: StockLayout | null): void {
+    const parts = this.consoleParts;
+    if (!parts) return;
+    const L = layout?.active ? layout : null;
+    if (!L && !this.stock) return;
+    this.stock = L;
+    const BOX = { x: 0, y: 0, w: UI_WIDTH, h: CONSOLE_BAND_H };
+    const gone = (el: HTMLElement | null | undefined, hidden: boolean): void => void el?.classList.toggle("hud-stock-hidden", hidden);
+    const unplace = (el: HTMLElement): void => {
+      if (!el.classList.contains("hud-stock-placed")) return;
+      el.classList.remove("hud-stock-placed");
+      for (const k of ["position", "left", "right", "top", "bottom", "width", "height", "transform", "opacity"] as const) el.style[k] = "";
+    };
+    const cells = <T extends HTMLElement>(root: HTMLElement, slots: T[], zone: Zone, cols: number, rows: number, gap: { col: number; row: number }, name: (i: number) => StockWidget, bar: StockWidget): void => {
+      const free = !!L && slots.some((_, i) => L.of(name(i)).moved);
+      root.classList.toggle("hud-stock-free", free);
+      if (free) place(root, BOX);
+      const w = (zone.w * (1 - (cols - 1) * gap.col)) / cols;
+      const h = (zone.h * (1 - (rows - 1) * gap.row)) / rows;
+      slots.forEach((slot, i) => {
+        const p = L?.of(name(i));
+        gone(slot, !!p && !p.shown);
+        if (!free || !p) return void unplace(slot);
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        // Unmoved in a card that has been taken apart: its own cell, where it always was.
+        const home = { x: zone.x + col * (w + zone.w * gap.col), y: zone.y + zone.h - row * (h + zone.h * gap.row) - h, w, h };
+        placeRect(slot, p.moved ? stockRect(p, w, h) : home, BOX);
+        slot.style.opacity = p.alpha < 1 ? String(p.alpha) : "";
+      });
+      if (L && !L.of(bar).shown && !free) gone(root, true);
+      else gone(root, false);
+    };
+
+    if (!L) this.placeConsoleSockets();
+    cells(parts.command, this.cmdSlots, CONSOLE_ZONES.command, 4, 3, COMMAND_GAP, (i) => `command${i}`, "commandBar");
+    const grid = parts.inventory.querySelector<HTMLElement>(".hud-inv-grid");
+    cells(parts.inventory, this.invSlots, CONSOLE_ZONES.inventory, 2, 3, INVENTORY_GAP, (i) => `item${i}`, "inventoryBar");
+    if (grid) grid.classList.toggle("hud-stock-free", parts.inventory.classList.contains("hud-stock-free"));
+    const cover = L?.of("inventoryCover");
+    gone(this.invCover, !!cover && (!cover.shown || cover.alpha === 0));
+    gone(this.invTitle, !!L && (!L.of("consoleBottom").shown || !L.of("inventoryBar").shown));
+
+    const minimap = L?.of("minimap");
+    gone(parts.minimap, !!minimap && !minimap.shown);
+    if (minimap?.moved) place(parts.minimap, stockRect(minimap, CONSOLE_ZONES.minimap.w, CONSOLE_ZONES.minimap.h));
+    else if (L) place(parts.minimap, CONSOLE_ZONES.minimap);
+    for (const [btn] of this.minimapButtonZones) gone(btn, !!L && !L.of("minimapButtons").shown);
+
+    const portrait = L?.of("portrait");
+    gone(parts.portraitWrap, !!portrait && (!portrait.shown || portrait.moved));
+    for (const [el, widget, zone] of [[this.selHpText, "hpText", CONSOLE_ZONES.portraitHp], [this.selMpText, "manaText", CONSOLE_ZONES.portraitMana]] as const) {
+      const p = L?.of(widget);
+      gone(el, !!p && (!p.shown || (!p.moved && !!portrait?.moved)));
+      if (p?.moved) place(el, stockRect(p, zone.w, zone.h));
+      else if (L) place(el, zone);
+    }
+    gone(this.heroBarEl, !!L && !L.of("heroBar").shown);
+
+    // The info panel: taken apart as soon as the script moves the panel or any one piece of it.
+    const INFO = CONSOLE_ZONES.info;
+    const pieces: Array<[HTMLElement, StockWidget]> = [
+      [this.selName, "name"], [this.selSub, "class"], [this.attackStat.row, "attack"], [this.armorStat.row, "armor"],
+      [this.attrIconEl, "heroIcon"], [this.attrLines, "heroStats"], [this.xpBar, "xpBar"], [this.progressWrap, "progress"],
+      [this.selStatus, "buffBar"],
+    ];
+    const panel = L?.of("infoPanel");
+    const apart = !!L && (!!panel?.moved || !panel?.shown || pieces.some(([, w]) => L.of(w).moved));
+    parts.infoText.classList.toggle("hud-stock-free", apart);
+    this.stockClassOn = false;
+    for (const [el, widget] of pieces) {
+      const p = L?.of(widget);
+      gone(el, !!p && (!p.shown || p.alpha === 0 || !!p.worn));
+      if (!apart || !p?.moved) {
+        unplace(el);
+        continue;
+      }
+      placeEdges(el, p, INFO);
+      if (widget === "class") this.stockClassOn = true;
+    }
+    // "The class line hangs under the name": a piece anchored to another piece, solved off
+    // where that one now is on screen.
+    const cls = L?.of("class");
+    if (apart && cls?.shown && !cls.moved && cls.under?.widget === "name") {
+      const name = L!.of("name");
+      const box = parts.infoText.getBoundingClientRect();
+      const at = this.selName.getBoundingClientRect();
+      if (name.moved && box.width > 0 && box.height > 0) {
+        gone(this.selSub, false);
+        this.selSub.classList.add("hud-stock-placed");
+        this.selSub.style.position = "absolute";
+        this.selSub.style.left = `${(((at.left + at.right) / 2 - box.left) / box.width) * 100}%`;
+        this.selSub.style.top = `${((at.bottom - box.top) / box.height - cls.under.y / INFO.h) * 100}%`;
+        this.selSub.style.transform = "translateX(-50%)";
+        this.stockClassOn = true;
+      }
+    }
+    gone(this.selStatusLabel, !!L && L.of("buffLabel").text === "");
+    this.placeSystemColumn(L?.system ?? null, parts.command.parentElement!);
+    gone(this.matchClock, !!L && !L.of("consoleTop").shown);
+  }
+  /** A map hung the Quests / Menu / Allies / Log buttons somewhere of its own (`SystemColumn`):
+   *  four plain squares wearing the faces its script painted, doing what the bar's did. */
+  onSystemButton: ((panel: "quests" | "menu" | "allies" | "chat") => void) | null = null;
+  private systemColumn: HTMLElement[] = [];
+  private systemKey = "";
+  private placeSystemColumn(col: SystemColumn | null, host: HTMLElement): void {
+    const key = col ? JSON.stringify(col) : "";
+    if (key === this.systemKey) return;
+    this.systemKey = key;
+    for (const el of this.systemColumn) el.remove();
+    this.systemColumn = [];
+    if (!col) return;
+    const BOX = { x: 0, y: 0, w: UI_WIDTH, h: CONSOLE_BAND_H };
+    (["quests", "menu", "allies", "chat"] as const).forEach((panel, i) => {
+      const el = document.createElement("div");
+      el.className = "hud-stock-sys";
+      const url = col.faces[i] ? this.driver.blpUrl(col.faces[i]) : null;
+      if (url) el.style.backgroundImage = `url(${url})`;
+      placeRect(el, { x: col.cx - col.width / 2, y: col.top - i * col.pitch - col.height, w: col.width, h: col.height }, BOX);
+      el.addEventListener("click", () => this.onSystemButton?.(panel));
+      host.appendChild(el);
+      this.systemColumn.push(el);
+    });
+  }
+
+  /** The script has put the class line on screen by itself (see the hero branch of the panel). */
+  private stockClassOn = false;
+
   private buildConsole(skinned: boolean): HTMLDivElement {
     // Visual background rectangle for the PLACEHOLDER console — the strip the HUD draws for
     // itself when there is no install. With one mounted, the black behind the console's
@@ -2367,6 +2584,7 @@ export class GameHud {
     const { portraitWrap, infoText } = this.buildInfoPanel(skinned);
     const inventory = this.buildInventory(skinned);
     const command = this.buildCommandCard();
+    this.consoleParts = skinned ? { minimap, portraitWrap, infoText, inventory, command } : null;
     console_.append(minimap, portraitWrap, infoText, inventory, command);
     // The minimap's button column is punched through the console ART, so the button only
     // exists when that art is on screen; the placeholder strip has nowhere to put it.
@@ -2409,14 +2627,7 @@ export class GameHud {
       this.root.style.setProperty("--console-w", `calc(var(--stage-h) * ${UI_WIDTH / UI_HEIGHT})`);
       this.root.classList.add("hud-skinned-console");
 
-      place(minimap, CONSOLE_ZONES.minimap);
-      for (const [btn, zone] of this.minimapButtonZones) place(btn, zone);
-      place(portraitWrap, CONSOLE_ZONES.portrait);
-      place(this.selHpText, CONSOLE_ZONES.portraitHp);
-      place(this.selMpText, CONSOLE_ZONES.portraitMana);
-      place(infoText, CONSOLE_ZONES.info);
-      place(inventory, CONSOLE_ZONES.inventory);
-      place(command, CONSOLE_ZONES.command);
+      this.placeConsoleSockets();
       // The card's cells are the art's own: four columns and three rows on a 87 × 87-texel
       // pitch, so the grid is 1fr each with the gutters the art leaves between them. In
       // percentages, so they hold at any window size.
@@ -3295,9 +3506,11 @@ export class GameHud {
    * in the real game (the buttons distribute down it and never re-arrange), so nothing here
    * is re-created as heroes are hired or die.
    */
+  private heroBarEl: HTMLElement | null = null;
   private buildHeroBar(): HTMLDivElement {
     const bar = document.createElement("div");
     bar.className = "hud-herobar";
+    this.heroBarEl = bar;
     // Every size the bar uses, handed to the stylesheet as a length so the whole thing scales
     // with the game's box (the 0.6-tall UI space maps to --stage-h) instead of the window.
     bar.style.setProperty("--hero-left", uiPx(HERO_BAR.left));
@@ -4654,6 +4867,9 @@ export class GameHud {
           this.selSub.textContent = ""; // level + XP live inside the bar; no extra label
           this.xpBar.hidden = false;
           this.xpBar.classList.remove("summon");
+          this.stockClassLine = this.driver.uiString("INFOPANEL_LEVEL_CLASS", "Level %u %s").replace("%u", String(sel.level)).replace("%s", sel.name);
+          // A map that hid the bar and put the class line on screen itself reads it there.
+          if (this.stockClassOn) this.selSub.innerHTML = wc3ToHtml(this.stockClassLine);
           // The bar reads "Level 1 Demon Hunter", as the game writes it — `InfoPanelStrings.fdf`
           // INFOPANEL_LEVEL_CLASS "Level %u %s"; the raw XP numbers are the bar's hover
           // tooltip, not its label.

@@ -21,7 +21,7 @@
 // next icon of the row, and any panel above the map's, painted over it. It is lifted out of the
 // tree into a layer of its own (`.script-tips`) for as long as it shows.
 
-import type { FrameModel } from "../jass/index";
+import type { FrameBox, FrameModel } from "../jass/index";
 import type { DataSource } from "../vfs/types";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { buildScriptFrameTree, SCRIPT_UI_ROOT, type ScriptFrameTree } from "./scriptFrameTree";
@@ -63,6 +63,23 @@ export class ScriptFrameOverlay {
   ) {}
 
   /** Poll, every frame. `model` null (or holding no frame of the map's) takes it down. */
+  /**
+   * Where one of the map's frames is ON SCREEN, in the frame API's own units — the 0.8 × 0.6
+   * box, y up from its bottom edge. Null while the frame is not drawn. For the game's own
+   * console pieces a script anchors to a frame it built (compat/stockFrames.ts).
+   */
+  rectOf(handle: number): FrameBox | null {
+    const name = this.tree?.names.get(handle);
+    const el = name ? this.screen?.frame(name) : null;
+    const box = this.tree ? this.screen?.frame(this.tree.clipped) : null;
+    if (!el || !box) return null;
+    const b = box.getBoundingClientRect();
+    if (!b.height) return null;
+    const r = el.getBoundingClientRect();
+    const k = 0.6 / b.height;
+    return { left: (r.left - b.left) * k, right: (r.right - b.left) * k, top: (b.bottom - r.top) * k, bottom: (b.bottom - r.bottom) * k };
+  }
+
   update(model: FrameModel | null): void {
     if (!model || !model.frames.size) {
       this.teardown();

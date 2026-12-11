@@ -552,6 +552,10 @@ function renderFrame(
   if (kind) {
     renderWidget(kind, el, node, f, px, ctx, abs);
   } else if (f.type === "SIMPLEBUTTON") {
+    // A SIMPLEBUTTON may carry its picture as an INLINE `Texture` block instead of naming four
+    // face templates — a custom UI's button whose art the script sets on that child
+    // (Gaias Retaliation's `GaiasHideableButton`). Under the faces, so the highlight adds over it.
+    for (const child of node.children) if (child.frame.type === "TEXTURE" || child.frame.type === "STRING") renderFrame(child, el, ctx, abs);
     renderSimpleButtonLayers(el, f, ctx);
   } else if (isButton) {
     renderButtonLayers(el, node, f, px, ctx, abs);

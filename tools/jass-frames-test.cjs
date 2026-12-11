@@ -72,6 +72,8 @@ const hides = [];
 const hooks = {
   readMapFile: (p) => (p in FILES ? new TextEncoder().encode(FILES[p]) : null),
   hideOriginFrames: (h) => hides.push(['origin', h]),
+  stockFrameText: (which) => (which === 'hp' ? '657 / 657' : ''),
+  clientSize: () => ({ width: 1600, height: 900 }),
   setConsoleBackdropVisible: (v) => hides.push(['backdrop', v]),
 };
 
@@ -123,6 +125,10 @@ endfunction
 function HoverKeepsParent takes nothing returns boolean
     return BlzFrameGetParent(hover) == icon
 endfunction
+globals
+    string stockHp = ""
+    real stockW = 0.
+endglobals
 function Loose takes nothing returns nothing
     call BlzFrameSetAbsPoint(BlzCreateFrameByType("BACKDROP", "", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0), FRAMEPOINT_TOPLEFT, 0.9, 0.5)
     call BlzFrameSetAbsPoint(BlzCreateFrameByType("SIMPLEFRAME", "", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0), FRAMEPOINT_TOPLEFT, 0.9, 0.4)
@@ -131,6 +137,33 @@ function Hides takes nothing returns nothing
     call BlzHideOriginFrames(true)
     call BlzFrameSetVisible(BlzGetFrameByName("ConsoleUIBackdrop", 0), false)
     call BlzHideOriginFrames(false)
+endfunction
+function Stock takes nothing returns nothing
+    local integer i = 0
+    local framehandle info
+    call BlzHideOriginFrames(true)
+    call BlzFrameSetVisible(BlzGetFrameByName("ConsoleTopBar", 0), false)
+    call BlzFrameSetVisible(BlzGetOriginFrame(ORIGIN_FRAME_MINIMAP, 0), true)
+    call BlzFrameSetAbsPoint(BlzGetOriginFrame(ORIGIN_FRAME_MINIMAP, 0), FRAMEPOINT_BOTTOMLEFT, 0.065, -0.011)
+    call BlzFrameSetAbsPoint(BlzGetOriginFrame(ORIGIN_FRAME_MINIMAP, 0), FRAMEPOINT_TOPRIGHT, 0.205, 0.129)
+    call BlzFrameSetParent(BlzGetFrameByName("CommandBarFrame", 0), BlzGetFrameByName("ConsoleUI", 0))
+    loop
+        exitwhen i > 1
+        call BlzFrameSetAbsPoint(BlzGetOriginFrame(ORIGIN_FRAME_COMMAND_BUTTON, i), FRAMEPOINT_TOPLEFT, 0.2 + i * 0.0305, 0.047)
+        call BlzFrameSetScale(BlzGetFrameByName("CommandButton_" + I2S(i), 0), 0.77)
+        set i = i + 1
+    endloop
+    set info = BlzFrameGetParent(BlzGetFrameByName("SimpleInfoPanelUnitDetail", 0))
+    call BlzFrameSetVisible(info, true)
+    call BlzFrameSetAlpha(BlzGetFrameByName("SimpleHeroLevelBar", 0), 0)
+    set stockHp = BlzFrameGetText(BlzGetOriginFrame(ORIGIN_FRAME_PORTRAIT_HP_TEXT, 0))
+    set stockW = BlzFrameGetWidth(BlzGetFrameByName("ConsoleUIBackdrop", 0))
+    if GetLocalPlayer() == Player(0) then
+        call BlzFrameSetVisible(BlzGetFrameByName("InventoryButton_0", 0), true)
+    endif
+    if GetLocalPlayer() == Player(1) then
+        call BlzFrameSetVisible(BlzGetFrameByName("InventoryButton_1", 0), true)
+    endif
 endfunction
 function NoToc takes nothing returns boolean
     return BlzLoadTOCFile("Missing.toc")
@@ -200,6 +233,27 @@ check('a SIMPLEFRAME is free of it', tree2.root.children.some((c) => c.type === 
 check('…and so is a frame on ConsoleUIBackdrop', tree2.root.children.some((c) => c.name === tree2.names.get(g('panel').h)), true);
 call('Hides');
 check('BlzHideOriginFrames and ConsoleUIBackdrop reach the screen', JSON.stringify(hides), JSON.stringify([['origin', true], ['backdrop', false], ['origin', false]]));
+
+console.log('\n--- the stock console, re-arranged by a script (compat/stockFrames.ts) ---');
+const { stockLayout, stockRect } = require(join(BUILD, 'compat', 'stockFrames.js'));
+check('untouched, nothing is active', stockLayout(model).active, false);
+call('Stock');
+const L = stockLayout(model);
+check('the layout is active and origin frames are hidden', [L.active, L.originHidden], [true, true]);
+check('a piece the script showed again is back', L.of('minimap').shown, true);
+const mm = stockRect(L.of('minimap'), 0.139, 0.139);
+check('…where its two absolute corners put it', [mm.x, mm.y, mm.w, mm.h].map((v) => +v.toFixed(4)), [0.065, -0.011, 0.14, 0.14]);
+check('a piece nobody showed stays hidden', L.of('portrait').shown, false);
+check('the command bar came back with its parent; a button is its own cell x the scale',
+  [L.of('command1').shown, L.of('command1').moved, +L.of('command1').left.toFixed(4), L.of('command1').top, +L.of('command1').scale.toFixed(2)],
+  [true, true, 0.2305, Math.fround(0.047), 0.77]);
+check('…and an unmoved one is shown but not moved', [L.of('command5').shown, L.of('command5').moved], [true, false]);
+check('ConsoleTopBar hidden by name; the bottom art is not', [L.of('consoleTop').shown, L.of('consoleBottom').shown], [false, true]);
+check('alpha 0 is carried', L.of('xpBar').alpha, 0);
+check("a stock readout reads the console's live text", g('stockHp').s, '657 / 657');
+check('ConsoleUIBackdrop is as wide as the screen in frame units', +g('stockW').n.toFixed(4), +((1600 / 900) * 0.6).toFixed(4));
+check("a setter inside another seat's GetLocalPlayer block does not reach this screen",
+  [L.of('item0').shown, L.of('item1').shown], [true, false]);
 
 console.log(failures ? `\n${failures} failure(s).` : '\nAll frame checks passed.');
 process.exit(failures ? 1 : 0);

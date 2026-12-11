@@ -4,6 +4,7 @@ import { FdfLibrary } from "../ui/fdf/library";
 import type { FdfFrame } from "../ui/fdf/parser";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
+import { HAS_STOCK_PARENT, originFrameName, parentFrameName, stockTextOf } from "./stockFrames";
 
 // The 1.31 custom-UI FRAME API (docs/map-compatibility.md, step 5b).
 //
@@ -81,6 +82,9 @@ export interface FrameObj {
    *  getters (`BlzFrameGetTextSizeLimit`) answer; absent until a script sets one. */
   extra?: Record<string, number | string | boolean>;
   tooltip: number; // handle id of the frame shown as this one's tooltip, 0 for none
+  /** `FrameModel.clock` when a script last SHOWED or RE-PARENTED this frame — how a piece of
+   *  the stock console comes back after `BlzHideOriginFrames` (compat/stockFrames.ts). */
+  touchedAt?: number;
   /** This frame IS a tooltip — the engine shows it only while its owner is hovered. */
   tooltipOf: number;
 }
@@ -102,6 +106,12 @@ export interface FrameModel {
   textChanged: Set<number>;
   /** frame → the FRAMEEVENT indices a trigger is registered for on it. */
   events: Map<number, Set<number>>;
+  /** `BlzHideOriginFrames(true)` is in force, and `clock` when it was called — a stock frame
+   *  touched since is back on screen (compat/stockFrames.ts). */
+  originHidden?: boolean;
+  originHiddenAt?: number;
+  /** Counts the calls that show or re-parent a frame, so the two above can be ordered. */
+  clock?: number;
 }
 
 const models = new WeakMap<Runtime, FrameModel>();
@@ -260,6 +270,10 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzGetOriginFrame", (c, a) => {
     const type = c.rt.enumIndex(a[0] ?? JNULL);
     const index = asInt(a[1]);
+    // A command or an inventory button is ALSO a named frame, and a script reaches the one
+    // button both ways (compat/stockFrames.ts `originFrameName`) — so it is one frame here.
+    const named = originFrameName(type, index);
+    if (named) return out(byName.get(registryKey(named, 0)) ?? make(c, named, 0, true, 0, ""));
     const id = c.rt.handles.intern(`originframe:${type}:${index}`, () => blankFrame(`OriginFrame${type}_${index}`, index, true, 0, ""));
     const f = c.rt.handles.get(id) as FrameObj;
     if (!f.handleId) {
@@ -274,23 +288,43 @@ export function registerFrameNatives(rt: Runtime): void {
   // `ConsoleUIBackdrop`, which a map hides by name (Tasyen, "UI: OriginFrames", hiveworkshop
   // 316034). The scene owns all of that (MapViewerScene.originHidden).
   def(rt, "BlzHideOriginFrames", (c, a) => {
-    c.rt.hooks?.hideOriginFrames?.(truthy(a[0] ?? JNULL));
+    if (c.rt.presentationOnly) return JNULL; // somebody else's screen (see `elsewhere`)
+    const m = model(c);
+    m.originHidden = truthy(a[0] ?? JNULL);
+    m.originHiddenAt = m.clock = (m.clock ?? 0) + 1;
+    bump(c);
+    c.rt.hooks?.hideOriginFrames?.(m.originHidden);
     return JNULL;
   });
 
   // --- setting ----------------------------------------------------------------------
+  // There is ONE frame model and it is the screen at THIS machine, so a setter reached in an
+  // extra pass of a `GetLocalPlayer` block — the block being evaluated as some other seat
+  // (Runtime.presentationOnly, interpreter `exec`) — is addressed to a screen that is not here.
+  // Let through, a map that builds its HUD once per player and shows each one inside
+  // `if Player(i) == GetLocalPlayer()` had all of them on screen together: Gaias Retaliation
+  // drew six action bars on top of each other. Creation is left alone — a handle must exist
+  // whoever is asking.
+  const elsewhere = (c: NativeCtx): boolean => c.rt.presentationOnly;
   const set = (name: string, apply: (f: FrameObj, a: JassValue[], c: NativeCtx) => void): void => {
     def(rt, name, (c, a) => {
       const f = frame(c, a[0]);
-      if (f) {
+      if (f && !elsewhere(c)) {
         apply(f, a, c);
         bump(c);
       }
       return JNULL;
     });
   };
+  /** A script showed or re-parented one of the game's own frames (see `FrameObj.touchedAt`). */
+  const touch = (f: FrameObj, c: NativeCtx): void => {
+    if (!f.origin) return;
+    const m = model(c);
+    f.touchedAt = m.clock = (m.clock ?? 0) + 1;
+  };
   set("BlzFrameSetVisible", (f, a, c) => {
     f.visible = truthy(a[1]);
+    if (f.visible) touch(f, c);
     // The one game frame whose visibility is ours to draw: the black behind the bottom console.
     if (f.origin && f.name === "ConsoleUIBackdrop") c.rt.hooks?.setConsoleBackdropVisible?.(f.visible);
   });
@@ -339,7 +373,7 @@ export function registerFrameNatives(rt: Runtime): void {
   // like any other, so it carries TRIGSTR keys.
   def(rt, "BlzFrameSetText", (c, a) => {
     const f = frame(c, a[0]);
-    if (f) {
+    if (f && !elsewhere(c)) {
       const text = c.rt.resolveTrigStr(asStr(a[1]));
       const first = !f.textSet;
       f.text = text;
@@ -356,7 +390,7 @@ export function registerFrameNatives(rt: Runtime): void {
   // BlzFrameAddText appends a line to a TEXTAREA; it is a text change like any other.
   def(rt, "BlzFrameAddText", (c, a) => {
     const f = frame(c, a[0]);
-    if (f) {
+    if (f && !elsewhere(c)) {
       const line = c.rt.resolveTrigStr(asStr(a[1]));
       f.text = f.textSet && f.text ? `${f.text}\n${line}` : line;
       const first = !f.textSet;
@@ -369,7 +403,10 @@ export function registerFrameNatives(rt: Runtime): void {
     return JNULL;
   });
   // Re-parenting moves the frame in the tree the drawing walks, so it is a real change.
-  set("BlzFrameSetParent", (f, a) => { f.parent = handleOf(a[1] ?? JNULL); });
+  set("BlzFrameSetParent", (f, a, c) => {
+    f.parent = handleOf(a[1] ?? JNULL);
+    touch(f, c);
+  });
   // Kept on the frame; see FrameObj.extra for why they are stored rather than dropped.
   const keep = (name: string, fill: (a: JassValue[], c: NativeCtx) => Record<string, number | string | boolean>): void =>
     set(name, (f, a, c) => { f.extra = { ...f.extra, ...fill(a, c) }; });
@@ -391,7 +428,18 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzFrameGetAlpha", (c, a) => jInt(frame(c, a[0])?.alpha ?? 0));
   // The size a script SET. A frame sized only by its FDF or its anchors answers 0: the solved
   // box is the drawing's, and the model does not hold it.
-  def(rt, "BlzFrameGetWidth", (c, a) => jReal(frame(c, a[0])?.width ?? 0));
+  // …with one exception a script measures the SCREEN by: `ConsoleUIBackdrop` spans the whole
+  // window, so its width is the window's in frame units — 0.8 at 4:3, 1.0667 at 16:9. Gaias
+  // scales its full-screen parent by `width / 0.8` (Tasyen's TasFullScreenParent idiom), and
+  // a 0 here made that scale 0.
+  def(rt, "BlzFrameGetWidth", (c, a) => {
+    const f = frame(c, a[0]);
+    if (f?.origin && f.name === "ConsoleUIBackdrop" && !f.sized) {
+      const size = c.rt.hooks?.clientSize?.();
+      return jReal(size && size.height > 0 ? Math.max(0.8, (size.width / size.height) * 0.6) : 0.8);
+    }
+    return jReal(f?.width ?? 0);
+  });
   def(rt, "BlzFrameGetHeight", (c, a) => jReal(frame(c, a[0])?.height ?? 0));
   // A frame's children, in the order they were made (handle ids only ever grow).
   const children = (c: NativeCtx, v: JassValue | undefined): FrameObj[] => {
@@ -411,13 +459,27 @@ export function registerFrameNatives(rt: Runtime): void {
 
   // --- reading ----------------------------------------------------------------------
   def(rt, "BlzFrameIsVisible", (c, a) => jBool(frame(c, a[0])?.visible ?? false));
-  def(rt, "BlzFrameGetText", (c, a) => jStr(frame(c, a[0])?.text ?? ""));
+  // The text of one of the game's own readouts is LIVE — what the console is showing now — until
+  // the script writes over it: Gaias draws its own health bar by parsing the portrait's
+  // "657 / 657" every 0.04 s, and copies the selection's name out of `SimpleNameValue`.
+  def(rt, "BlzFrameGetText", (c, a) => {
+    const f = frame(c, a[0]);
+    const live = f && !f.textSet ? stockTextOf(f) : undefined;
+    if (live) return jStr(c.rt.hooks?.stockFrameText?.(live) ?? "");
+    return jStr(f?.text ?? "");
+  });
   // A REAL, as BlzFrameSetValue's argument and the trigger-frame value are: answered rounded to
   // an integer, a slider stepped by 0.1 read back its whole numbers only (Reforged common.j
   // declares it `returns real`; it was implemented here and declared nowhere, issue #446).
   def(rt, "BlzFrameGetValue", (c, a) => jReal(frame(c, a[0])?.value ?? 0));
   def(rt, "BlzFrameGetParent", (c, a) => {
-    const p = frame(c, a[0])?.parent ?? 0;
+    const f = frame(c, a[0]);
+    const p = f?.parent ?? 0;
+    // A stock frame's own parent, which has no name to ask for it by (compat/stockFrames.ts).
+    if (f && !p && f.origin && HAS_STOCK_PARENT.has(f.name)) {
+      const name = parentFrameName(f.name);
+      return out(byName.get(registryKey(name, f.createContext)) ?? make(c, name, f.createContext, true, 0, ""));
+    }
     return p ? jHandle(p, "framehandle") : JNULL;
   });
 
