@@ -410,8 +410,9 @@ export class Authority {
    * (`IssueTargetDestructableOrder(u, "harvest", tree)`; a gate or a crate has a stand-in unit
    * and goes through `issueUnitOrder`). A tree is known to the sim only by where it stands, so
    * the .doo record's own spot is what finds it. `smart` and `harvest` gather, as a worker's
-   * right-click does; `attack` swings the weapon at it (SimWorld.issueAttackTree). Each is the
-   * sim's own judgement of who may — a Footman told to harvest answers false.
+   * right-click does; `attack` swings the weapon at it (SimWorld.issueAttackTree) or, for a
+   * siege unit, shells it (SimWorld.issueAttackGround with the tree's id). Each is the sim's own
+   * judgement of who may — a Footman told to harvest answers false.
    */
   issueTreeOrder(unitId: number, orderId: number, order: string, x: number, y: number): boolean {
     const s = order || orderIdToString(orderId);
@@ -421,7 +422,21 @@ export class Authority {
     if (!tree) return false;
     let ok = false;
     if (s === "smart" || s === "harvest") ok = this.sim.issueHarvest(unitId, "lumber", tree.id);
-    else if (s === "attack") ok = this.sim.issueAttackTree(unitId, tree.id);
+    else if (s === "attack") {
+      ok = this.sim.issueAttackTree(unitId, tree.id);
+      // …or SHELLS it, as the player's Attack on a trunk does (RtsController.attackTreeAt): the
+      // siege units name `tree` in their ARTILLERY slot (`[umtw] targs1 = ground,debris,tree,
+      // wall,item,ward`), and a shot at a tree is Attack Ground at the trunk, over when the tree
+      // is. Undead03's opening is three Meat Wagons told `IssueTargetDestructableOrder(…,
+      // "attack", gg_dest_LTlt_0203)` — the tree whose death fells the rest of the wall around
+      // Arthas's camp; refused, the camp stayed sealed and the chapter could not be played.
+      const u = this.sim.units.get(unitId);
+      if (!ok && u && this.sim.groundWeapon(u)?.targets.includes("tree")) {
+        const ground = this.sim.issueAttackGround(unitId, tree.x, tree.y, tree.id);
+        if (ground) this.sim.noteOrder(unitId, orderId, "target", tree.x, tree.y, 0, 0, tree.id);
+        return ground;
+      }
+    }
     if (ok) this.sim.noteOrder(unitId, orderId, "target", tree.x, tree.y, 0, 0, tree.id);
     return ok;
   }

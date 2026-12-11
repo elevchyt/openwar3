@@ -237,6 +237,29 @@ console.log("\nATTACK GROUND: shells a spot until told otherwise");
   check("the burst's outer ring hurt the tree beside it and left it standing", w.trees.has(near.id) && near.hp < 80, `hp ${near.hp}`);
 }
 
+{
+  // …and a SCRIPT's attack on a tree reaches the same order: IssueTargetDestructableOrder(…,
+  // "attack", tree) lands in Authority.issueTreeOrder, which used to try only the MELEE swing
+  // (issueAttackTree) and so refused every siege unit. Undead03's opening is three Meat Wagons
+  // told to shell the trees walling Arthas's camp in; refused, the camp stayed sealed.
+  const { Authority } = require(join(REPO, ".sim-build", "src", "game", "authority.js"));
+  const stub = { get: () => undefined };
+  const w = new SimWorld(grid(), 2);
+  const authority = new Authority(w, stub, stub, null, stub);
+  const m = addUnit(w, 1, 0, 1000, 1000, mortar());
+  const tree = w.addTree(1600, 1000);
+  tree.hp = 50;
+  check("a script's attack on a tree is taken by a mortar", authority.issueTreeOrder(m.id, 0, "attack", tree.x, tree.y) === true);
+  check("…as Attack Ground at the trunk", m.order === "attackground" && m.groundAim?.treeId === tree.id, m.order);
+  run(w, 60 * 12, () => m.order !== "attackground");
+  check("…and the tree came down", !w.trees.has(tree.id));
+  const footman = addUnit(w, 2, 0, 900, 900, weaponsFromDef({
+    weapons: [mortarSlot({ weaponType: "normal", targets: ["ground", "structure"], range: 90 })], acquireRange: 500, launchX: 0, launchY: 0, launchZ: 60, impactZ: 60,
+  }));
+  const other = w.addTree(1300, 1300);
+  check("a unit with no weapon that names `tree` still refuses it", authority.issueTreeOrder(footman.id, 0, "attack", other.x, other.y) === false);
+}
+
 console.log("\nMINIMUM RANGE: nothing inside 250 is shot at");
 {
   const w = new SimWorld(grid(), 2);
