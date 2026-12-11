@@ -565,6 +565,30 @@ console.log("a unit corked in by its own idle units gets them to make way");
   check(`without ever standing inside anybody (${overlap ?? "clean"})`, overlap === null);
 }
 
+// The same, with 3×3 bodies (collision 32–47: a Grunt, a Raider, every hero) in a corridor only
+// one of them wide. The plug must step a WHOLE block out of the lane — three cells, into the
+// alcove above it — and every block near it overlaps the cells it already reserves. Orc07 (The
+// Oracle): Thrall's route to the King's key ran through his own idle Grunt, which never moved,
+// and Thrall stood re-planning at the corridor mouth for the rest of the match.
+console.log("an idle 3×3 body steps a whole block out of a one-body lane");
+{
+  const flags = new Uint8Array(W * H).fill(PathingFlag.Unwalkable);
+  for (let cy = 20; cy <= 22; cy++) for (let cx = 5; cx < 90; cx++) flags[cy * W + cx] = 0; // the lane
+  for (let cy = 23; cy <= 25; cy++) for (let cx = 40; cx <= 46; cx++) flags[cy * W + cx] = 0; // the alcove
+  const grid = gridOf(flags);
+  const w = new SimWorld(grid, 1);
+  const plug = addUnit(w, 2, 0, 42 * PATHING_CELL + 16, 21 * PATHING_CELL + 16, { radius: 32 });
+  w.tick(SIM_DT);
+  check(`the plug is 3×3 and settled in the lane (fp ${plug.footprint})`, plug.footprint === 3 && plug.hasReservation && plug.order === "idle");
+  const u = addUnit(w, 1, 0, 900, 21 * PATHING_CELL + 16, { radius: 32 });
+  w.tick(SIM_DT);
+  w.issueMove(1, 2400, 21 * PATHING_CELL + 16);
+  const overlap = runWatched(w, grid, 20);
+  check(`the mover got through (x ${Math.round(u.x)})`, u.x > 2300);
+  check(`…the plug stepped into the alcove (${Math.round(plug.x)},${Math.round(plug.y)})`, plug.y > 23 * PATHING_CELL);
+  check(`without ever standing inside anybody (${overlap ?? "clean"})`, overlap === null);
+}
+
 // …but only the mover's OWN idle units: an ally's, or an own unit told to HOLD, is still a wall
 // (the corked-gap tests above, and makeWay's own rule).
 console.log("an ally's idle units in the gap are still a wall");

@@ -35657,7 +35657,14 @@ export class SimWorld {
       // away from what is coming. Nearest ring still wins a tie, so the shuffle stays small.
       let best: [number, number] | null = null;
       let bestD = -1;
-      for (let r = 1; r <= 2 && !best; r++) {
+      // Out to a whole block of its OWN size. The ally still reserves the block it stands on, so
+      // blockClaimable refuses any block overlapping it, and the first ring wholly clear of it
+      // is `m` cells out: two for a 2×2 body, THREE for a 3×3 one (collision 32–47 — a Grunt, a
+      // Raider, every hero), whose rings 1 and 2 all overlap itself. Stopped at two, an idle
+      // 3×3 unit could never make way for anybody: on Orc07 (The Oracle) Thrall's route to the
+      // King's key ran through his own idle Grunt in a lane, and he stood re-planning at its
+      // mouth for the rest of the match.
+      for (let r = 1; r <= Math.max(2, m) && !best; r++) {
         for (let dy = -r; dy <= r; dy++) {
           for (let dx = -r; dx <= r; dx++) {
             if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
