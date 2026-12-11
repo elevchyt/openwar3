@@ -57,17 +57,43 @@ export function createAssetSolver(vfs: DataSource, mapFiles: MapFileLayer, baseU
     }
     return url;
   };
-  return (src, params) => {
-    if (typeof src !== "string") return src; // in-memory loads pass through
-    const logical = src.replace(/\//g, "\\");
+  const solve = (logical: string, tileset: string | undefined): string | null => {
     const map = mapFiles.archive;
     if (map) {
       const url = mint(`map${mapFiles.epoch}:${logical.toLowerCase()}`, () => map.rawBytes(logical));
       if (url) return url;
     }
-    const { key, source, path } = overlay(logical, params?.tileset);
+    const { key, source, path } = overlay(logical, tileset);
     const cached = baseUrls.get(key);
     if (cached) return cached; // preloaded base SLKs
-    return mint(key, () => source.rawBytes(path)) ?? src; // string ⇒ the viewer caches+dedupes by this url
+    return mint(key, () => source.rawBytes(path)); // string ⇒ the viewer caches+dedupes by this url
   };
+  return (src, params) => {
+    if (typeof src !== "string") return src; // in-memory loads pass through
+    const logical = src.replace(/\//g, "\\");
+    const hit = solve(logical, params?.tileset);
+    if (hit) return hit;
+    // …and a texture that is not there under its own extension is found under a sibling's
+    // (imageTwins). The viewer picks the decoder off the bytes' magic, never off the name.
+    for (const twin of imageTwins(logical)) {
+      const url = solve(twin, params?.tileset);
+      if (url) return url;
+    }
+    return src;
+  };
+}
+
+/**
+ * The other names an IMAGE may be filed under: the same path with each of the game's three
+ * texture extensions in turn. A map saved for a 1.32+ client names a texture one way and ships
+ * it another, because that client finds it either way — Direct Strike 6.5.13f's
+ * `LoadingScreen.mdx` wears `FullScreen.tga` and the archive holds `FullScreen.dds`, and with no
+ * fallback the plane drew as the viewer's missing-texture white. Asked only after the named file
+ * was not found, so a map that ships what it names reads exactly what it did.
+ */
+export function imageTwins(path: string): string[] {
+  const m = /\.(blp|tga|dds)$/i.exec(path);
+  if (!m) return [];
+  const stem = path.slice(0, -m[0].length);
+  return [".blp", ".dds", ".tga"].filter((e) => e !== `.${m[1].toLowerCase()}`).map((e) => stem + e);
 }

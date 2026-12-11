@@ -54,6 +54,9 @@ export interface ScriptFrameTree {
   /** FDF name → the literal text the script set. Handed to the renderer as text OVERRIDES, so a
    *  string that happens to match a GlobalStrings key is not translated into another one. */
   texts: Record<string, string>;
+  /** handle → the frame its TEXT lands in, where that is not the frame itself (a text button's
+   *  label child); the in-place text patch asks this before `names`. */
+  textNames: Map<number, string>;
   /** (owner, tooltip) FDF names: the tooltip is drawn only while its owner is hovered. `grow` is
    *  which way it makes room for a line more — away from the edge it is anchored by. */
   tooltips: Array<{ owner: string; tip: string; grow: "down" | "up" | "middle" }>;
@@ -110,10 +113,13 @@ function scaleNode(f: FdfFrame, s: number): void {
   });
 }
 
+/** The frame types whose text is a label child's (`ButtonText`) — ui/fdf/render.ts's buttons. */
+const TEXT_BUTTONS = new Set(["GLUETEXTBUTTON", "TEXTBUTTON", "GLUEBUTTON", "BUTTON"]);
+
 export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): ScriptFrameTree {
   const out: ScriptFrameTree = {
     root: { type: "FRAME", name: SCRIPT_UI_ROOT, inherits: null, withChildren: false, props: [], children: [] },
-    names: new Map(), texts: {}, tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
+    names: new Map(), texts: {}, textNames: new Map(), tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
   };
   out.root.children.push({
     type: "FRAME", name: SCRIPT_UI_43, inherits: null, withChildren: false,
@@ -132,8 +138,17 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): Script
     if (list) list.push(f);
     else childrenOf.set(f.parent, [f]);
   }
-  const shown = (f: FrameObj): boolean => {
-    for (let x: FrameObj | undefined = f, n = 0; x && n < 64; x = frames.get(x.parent), n++) if (!x.visible) return false;
+  const shown = (f: FrameObj, depth = 0): boolean => {
+    for (let x: FrameObj | undefined = f, n = 0; x && n < 64; x = frames.get(x.parent), n++) {
+      if (!x.visible) return false;
+      // A TOOLTIP is up only while its owner is hovered, so one whose owner is not drawn is never
+      // up. Direct Strike parks eight option tips on the game UI and hides their buttons until
+      // its options panel opens; drawn on their own, all eight sat on top of each other.
+      if (x.tooltipOf && depth < 8) {
+        const owner = frames.get(x.tooltipOf);
+        if (owner && !shown(owner, depth + 1)) return false;
+      }
+    }
     return true;
   };
   const scaleOf = (f: FrameObj): number => {
@@ -167,7 +182,13 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): Script
       if (!rel) continue; // anchored to a frame that is not drawn (or is the game's own)
       node.props.push({ key: "SetPoint", args: [word(mine), str(rel), word(POINTS[p.relativePoint] ?? mine), num(p.x * s), num(p.y * s)] });
     }
-    if (f.textSet) out.texts[node.name] = f.text;
+    // A text BUTTON's text is its label's: `BlzFrameSetText(button, "Menu")` writes the child its
+    // `ButtonText` names (`ScriptDialogButtonText` under `ScriptDialogButton`), which is the
+    // frame the drawing puts letters in. Keyed on the button itself, Direct Strike's "Menu",
+    // "Move Army Back" and every race button were drawn as empty boxes.
+    const label = TEXT_BUTTONS.has(node.type) ? node.props.find((q) => q.key === "ButtonText")?.args[0]?.s : undefined;
+    if (label) out.textNames.set(f.handleId, label);
+    if (f.textSet) out.texts[label || node.name] = f.text;
     // A SIMPLE frame's picture is a `Texture` child, and its image is that block's `File`.
     if (f.textureSet && node.type === "TEXTURE") setProp(node, "File", [str(f.texture.replace(/\//g, "\\"))]);
     if (f.textureSet && node.type === "BACKDROP") {
@@ -277,5 +298,32 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): Script
     // clips it — the child's anchors name the box by name either way, so nothing moves.
     (free ? out.root : out.root.children[0]).children.push(built);
   }
+  dropDanglingPoints(out.root);
   return out;
+}
+
+/**
+ * Take out every `SetPoint` whose relative frame is not in the tree. A template a script
+ * inherits names the frames of the panel it was written for, and outside that panel the frame
+ * does not exist and the point is never set. The common vertical slider is
+ * `BlzCreateFrameByType("SLIDER", …, "QuestMainListScrollBar", 0)`, sized and given ONE point
+ * (Direct Strike's camera sliders), and the template pins its TOPRIGHT to "QuestMainContainer"
+ * (QuestDialog.fdf). The solver reads a name it cannot find as the PARENT, so that one corner
+ * went to the top of the 4:3 box and stretched an invisible slider over most of the screen,
+ * swallowing every click on the world. In the game the slider is the size the script gave it.
+ */
+function dropDanglingPoints(root: FdfFrame): void {
+  const names = new Set<string>();
+  const collect = (n: FdfFrame): void => {
+    if (n.name) names.add(n.name);
+    for (const c of n.children) collect(c);
+  };
+  collect(root);
+  const strip = (n: FdfFrame): void => {
+    if (n.props.some((p) => p.key === "SetPoint" && p.args[1]?.str && !names.has(p.args[1].s ?? ""))) {
+      n.props = n.props.filter((p) => !(p.key === "SetPoint" && p.args[1]?.str && !names.has(p.args[1].s ?? "")));
+    }
+    for (const c of n.children) strip(c);
+  };
+  strip(root);
 }

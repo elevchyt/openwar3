@@ -4,6 +4,7 @@ import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
 import tgaHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/tga/handler";
 import ddsHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/dds/handler";
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
+import { imageTwins } from "./assetSolver";
 import { LOAD_BAR_MODEL } from "../data/loadingScreens";
 import { UI_HEIGHT, UI_WIDTH } from "../ui/fdf/layout";
 import type { DataSource } from "../vfs/types";
@@ -137,7 +138,13 @@ export class LoadingScene {
     // have to say so, which is why this is passed as well as `scene.alpha` below.
     const viewer = new ViewerClass(canvas, transparent ? { alpha: true } : undefined);
     viewer.on("error", (e) => console.error("[loadingscene]", e));
-    this.solver = (src) => (typeof src === "string" ? this.vfs.read(src) : src);
+    // A texture the model names under one extension and the archive files under another is found
+    // under the other (imageTwins — Direct Strike's `FullScreen.tga` is `FullScreen.dds`).
+    this.solver = (src) => {
+      if (typeof src !== "string") return src;
+      const path = this.vfs.exists(src) ? src : (imageTwins(src).find((p) => this.vfs.exists(p)) ?? src);
+      return this.vfs.read(path);
+    };
     viewer.addHandler(mdxHandler, this.solver, false);
     viewer.addHandler(blpHandler);
     // …and TGA, which the game reads as readily as BLP: a map's IMPORTED loading screen is

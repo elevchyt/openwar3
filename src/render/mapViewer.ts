@@ -176,6 +176,7 @@ declare const __OW3_SIM_FINGERPRINT__: string;
 import { aimModelLod, aimPoseLod, animStride, antialiasing, renderSize, videoSettings } from "./videoQuality";
 import { installModelLod } from "./modelLod";
 import { Occlusion, type OccluderWidget } from "./occlusion";
+import { DoodadScale, type ScaledDoodad } from "./doodadScale";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
@@ -2242,6 +2243,8 @@ export class MapViewerScene {
   private loc3 = new Float32Array(3);
   /** Options → Video → Occlusion's fade (render/occlusion.ts). The picture's alone: never saved. */
   private readonly occlusion = new Occlusion();
+  /** Doodad scale along the map's axes (render/doodadScale.ts). The picture's alone. */
+  private readonly doodadScale = new DoodadScale();
   private consoleSkinCache: boolean | undefined;
   /** UI\war3skins.txt, parsed once — see skinPath(). */
   private skins: Map<string, Map<string, string>> | undefined;
@@ -20396,6 +20399,9 @@ export class MapViewerScene {
   private updateOcclusion(dt: number): void {
     const map = this.viewer.map;
     if (!map || !this.rts) return;
+    // The doodads that have arrived since last frame take their scale along the map's axes
+    // (render/doodadScale.ts) — here because this is the per-frame pass that walks them.
+    this.doodadScale.update(map.doodads as unknown as ScaledDoodad[]);
     this.occlusion.enabled = videoSettings().occlusion;
     this.occlusion.update(
       dt,

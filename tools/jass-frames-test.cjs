@@ -176,7 +176,28 @@ function NoToc takes nothing returns boolean
     return BlzLoadTOCFile("Missing.toc")
 endfunction
 function GameButton takes nothing returns framehandle
-    return BlzCreateFrame("ScriptDialogButton", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
+    local framehandle b = BlzCreateFrame("ScriptDialogButton", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
+    call BlzFrameSetText(b, "Menu")
+    return b
+endfunction
+function HiddenOwnerTip takes nothing returns framehandle
+    local framehandle b = BlzCreateFrame("ScriptDialogButton", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
+    local framehandle t = BlzCreateFrameByType("TEXT", "SV_Tooltip", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    call BlzFrameSetText(t, "Toggle spell view")
+    call BlzFrameSetTooltip(b, t)
+    call BlzFrameSetVisible(b, false)
+    return t
+endfunction
+function ReapplySame takes framehandle f returns nothing
+    call BlzFrameSetVisible(f, true)
+    call BlzFrameSetSize(f, 0.1, 0.03)
+    call BlzFrameSetAbsPoint(f, FRAMEPOINT_CENTER, 0.4, 0.3)
+endfunction
+function QuestSlider takes nothing returns framehandle
+    local framehandle f = BlzCreateFrameByType("SLIDER", "RotationSlider", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "QuestMainListScrollBar", 0)
+    call BlzFrameSetSize(f, 0.015, 0.085)
+    call BlzFrameSetAbsPoint(f, FRAMEPOINT_BOTTOMLEFT, 0.196, 0.022)
+    return f
 endfunction
 function GameEditBox takes nothing returns framehandle
     return BlzCreateFrameByType("EDITBOX", "LtdBox", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "EscMenuEditBoxTemplate", 0)
@@ -188,6 +209,7 @@ console.info = () => {};
 const interp = buildInterpreter([common, COMPAT_PRELUDE, blizzard, SRC], { hooks, blzIndexBase: 0 });
 console.info = realInfo;
 const call = (fn) => interp.callFunction(fn, []);
+const callArgs = (fn, args) => interp.callFunction(fn, args);
 const g = (n) => interp.rt.globals.get(n);
 
 console.log('--- the model ---');
@@ -276,6 +298,38 @@ call('GameEditBox');
 check('the renderer is handed the install files behind them, INHERITS included',
   [...model.gameFiles].map((f) => f.split('\\').pop()).sort(), ['EscMenuTemplates.fdf', 'ScriptDialog.fdf']);
 check("…and the map's own templates still win their names", model.lib.template('BoxedText') !== undefined, true);
+// A text button's text is its LABEL's (`ButtonText`): Direct Strike's "Menu" button drew empty
+// while the text was keyed on the button itself.
+{
+  const t3 = buildScriptFrameTree(model, model.lib);
+  const label = t3.textNames.get(gameButton.handleId);
+  check('a text button\'s text goes to its ButtonText child', label && /^ScriptDialogButtonText/.test(label) ? t3.texts[label] : label, 'Menu');
+}
+// A setter that changes nothing is not a rebuild: Direct Strike re-applies its frames' state
+// ~450 times a second, and every bump remounted the whole panel.
+{
+  const fh = call('GameButton');
+  callArgs('ReapplySame', [fh]);
+  const rev = model.revision;
+  callArgs('ReapplySame', [fh]);
+  callArgs('ReapplySame', [fh]);
+  check('re-applying the same frame state does not bump the revision', model.revision, rev);
+}
+// A template's point on a frame that does not exist here is never set: Direct Strike's camera
+// slider inherits QuestMainListScrollBar, whose TOPRIGHT names "QuestMainContainer".
+{
+  const h = call('QuestSlider').h;
+  const t = buildScriptFrameTree(model, model.lib);
+  const find = (n, name) => n.name === name ? n : n.children.map((c) => find(c, name)).find(Boolean);
+  const node = find(t.root, t.names.get(h));
+  check('a point on a frame that is not in the tree is dropped',
+    node.props.filter((p) => p.key === 'SetPoint').map((p) => p.args[1]?.s), ['__ScriptUI43']);
+}
+// A tooltip whose owner is hidden is never up — Direct Strike's eight option tips, drawn at once.
+{
+  const tip = call('HiddenOwnerTip').h;
+  check('a tooltip whose owner is hidden is not drawn', buildScriptFrameTree(model, model.lib).names.has(tip), false);
+}
 
 console.log(failures ? `\n${failures} failure(s).` : '\nAll frame checks passed.');
 process.exit(failures ? 1 : 0);

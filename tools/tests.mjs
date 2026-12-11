@@ -35,6 +35,7 @@ export const SUITES = {
     "mpq-protection-test.cjs",
     { file: "map-preview-test.cjs", data: true },
     "render-terrain-cull-test.cjs",
+    "render-doodad-scale-test.cjs",
     "render-model-pick-test.cjs",
     "render-emitter-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },

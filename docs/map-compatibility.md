@@ -1422,6 +1422,44 @@ gives the script one seat to sync; open, client-less seats leave its sync loops 
 Not yet settled: wave 1 in its `-pracmix` mode is 100 Crabs into one lane. The count is
 decided inside the obfuscated Lua, and nothing published says what the real game spawns.
 
+### W3Champions' Direct Strike — a frame UI that re-applies itself
+
+`5335_Direct Strike 6.5.13f.w3x` (w3i v39, no listfile) is a JASS map whose whole front end
+is script frames: the mode vote (Classic / Draft / Mixed), the race picker, the Menu, Ability
+A.I. and Move Army buttons. Six things stood between it and a played wave:
+
+- **A texture named under the wrong extension.** Its loading-screen model names `FullScreen.tga`
+  and the archive holds `FullScreen.dds`. A 1.32+ client finds an image under any of its three
+  extensions, so both the asset solver and the loading scene try the twins
+  (`imageTwins`, render/assetSolver.ts). The viewer reads the format off the bytes.
+- **A text button's text is its label's.** `BlzFrameSetText(button, "Menu")` lands on the
+  child its `ButtonText` names (`ScriptDialogButtonText`), which is where the letters are drawn.
+  Every button was an empty box until it did (`textNames`, ui/scriptFrameTree.ts).
+- **A tooltip whose owner is hidden is never up.** The map parks eight option tips on the game
+  UI and hides their buttons until its options panel opens. Drawn regardless, they stacked into
+  one unreadable line.
+- **A setter that changes nothing is not a rebuild.** The map re-applies the same frame state
+  about 450 times a game second. Every `BlzFrameSet*` bumped the revision, so the panel was
+  remounted without end, and a click landed on a button the newest tree did not know. A setter
+  bumps only when the frame's state moved (`stateOf`, compat/frames.ts). An anchor is replaced
+  IN PLACE, because re-pushing a point reordered the list and read as a change.
+- **A template's point on a frame that does not exist is never set.** Its camera sliders are
+  `BlzCreateFrameByType("SLIDER", …, "QuestMainListScrollBar", 0)`, sized and given one point,
+  and the template pins its TOPRIGHT to `QuestMainContainer` (QuestDialog.fdf). The solver reads
+  an unknown name as the parent, so an invisible slider covered most of the screen and swallowed
+  every click on the world. The script tree drops such points (`dropDanglingPoints`).
+- **A doodad's scale is along the map's axes.** The build area is outlined with
+  `City_LowWall_ShortEndCap` flattened to 0.01 and stretched 18.5× or 28×, turned a quarter-turn,
+  with caps on the four corners. Its lengths only fit the rectangle if the stretch runs along
+  WORLD X/Y after the rotation. mdx-m3-viewer scales in the model's own axes, which drew the
+  outline as a white cross through the build area (render/doodadScale.ts has the arithmetic).
+
+Open question: the map gives every seat 0–5 a base and a builder (a random race for the seats
+nobody picked for) although `GetPlayerSlotState` correctly answers EMPTY for them. Whether the
+real game does the same in a short lobby is not yet checked. Dev boot:
+`?dev&edition=tft&map=5335_Direct&close=1,2,3,4,5,6,7`, then Classic → a race; the first wave
+leaves when the countdown in the food box reaches 0. Missing art is Reforged-only and expected.
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

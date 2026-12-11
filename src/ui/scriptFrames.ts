@@ -95,7 +95,7 @@ export class ScriptFrameOverlay {
     if (model.textRevision !== this.textRevision && this.screen && this.tree) {
       this.textRevision = model.textRevision;
       for (const h of model.textChanged) {
-        const name = this.tree.names.get(h);
+        const name = this.tree.textNames.get(h) ?? this.tree.names.get(h);
         const f = model.frames.get(h);
         if (!name || !f) continue;
         this.texts[name] = f.text; // a later RESIZE rebuilds from these

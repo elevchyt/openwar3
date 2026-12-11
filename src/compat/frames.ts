@@ -159,6 +159,12 @@ const registryKey = (name: string, createContext: number): string => `${createCo
 const TOPLEFT = 0;
 const BOTTOMRIGHT = 8;
 
+/** A frame's state as the drawing reads it, for "did this setter change anything". */
+function stateOf(f: FrameObj): string {
+  const { touchedAt: _, ...rest } = f;
+  return JSON.stringify(rest);
+}
+
 function blankFrame(name: string, createContext: number, origin: boolean, parent: number, type: string): FrameObj {
   return {
     handleId: 0, name, createContext, origin, type, template: "", instance: 0, inherits: "", parent,
@@ -345,12 +351,18 @@ export function registerFrameNatives(rt: Runtime): void {
   // drew six action bars on top of each other. Creation is left alone — a handle must exist
   // whoever is asking.
   const elsewhere = (c: NativeCtx): boolean => c.rt.presentationOnly;
+  // A setter bumps the revision only when it CHANGED something: a revision is a rebuild of the
+  // whole drawn panel, and a map may re-apply the same state on a timer. Direct Strike sets its
+  // frames ~450 times a game second, every one a value they already held — the panel was torn
+  // down and remounted without end, and a click landed on a button the latest tree no longer
+  // knew. `touchedAt` is left out: stockFrames reads it every frame and needs no rebuild.
   const set = (name: string, apply: (f: FrameObj, a: JassValue[], c: NativeCtx) => void): void => {
     def(rt, name, (c, a) => {
       const f = frame(c, a[0]);
       if (f && !elsewhere(c)) {
+        const before = stateOf(f);
         apply(f, a, c);
-        bump(c);
+        if (stateOf(f) !== before) bump(c);
       }
       return JNULL;
     });
@@ -377,7 +389,10 @@ export function registerFrameNatives(rt: Runtime): void {
   set("BlzFrameSetTooltip", (f, a, c) => {
     const tip = frame(c, a[1] ?? JNULL);
     f.tooltip = tip?.handleId ?? 0;
-    if (tip) tip.tooltipOf = f.handleId;
+    if (tip && tip.tooltipOf !== f.handleId) {
+      tip.tooltipOf = f.handleId; // another frame's state: `set` cannot see it change
+      bump(c);
+    }
   });
   set("BlzFrameClearAllPoints", (f) => { f.points = []; f.cleared = true; });
   // "Sets all points of frame to relative" — the frame covers `relative`, which stays whatever
@@ -391,9 +406,12 @@ export function registerFrameNatives(rt: Runtime): void {
       { point: BOTTOMRIGHT, relative: rel, relativePoint: BOTTOMRIGHT, x: 0, y: 0 },
     ];
   });
+  // One anchor per point, replaced IN PLACE: a script that sets the same two corners every tick
+  // must leave the list as it was, or the reorder alone reads as a change (`set`).
   const anchor = (f: FrameObj, p: FrameObj["points"][number]): void => {
-    f.points = f.points.filter((q) => q.point !== p.point);
-    f.points.push(p);
+    const i = f.points.findIndex((q) => q.point === p.point);
+    if (i < 0) f.points.push(p);
+    else f.points = f.points.map((q, j) => (j === i ? p : q));
   };
   set("BlzFrameSetPoint", (f, a, c) => {
     anchor(f, {
@@ -414,6 +432,7 @@ export function registerFrameNatives(rt: Runtime): void {
     const f = frame(c, a[0]);
     if (f && !elsewhere(c)) {
       const text = c.rt.resolveTrigStr(asStr(a[1]));
+      if (f.textSet && f.text === text) return JNULL; // the same words again: nothing to patch
       const first = !f.textSet;
       f.text = text;
       f.textSet = true;
