@@ -3299,6 +3299,10 @@ const ASSIST_RANGE = 800;
 // walking in front of a unit visibly re-routes it, long enough that a walker briefly
 // crossing our tile is simply waited out instead of triggering an A* every time.
 const BLOCKED_REPATH_TIME = 0.3;
+/** How far round a boxed-in mover pathTo looks for its own idle units to plan through (world
+ *  units). OURS, not the game's: wide enough for a nook a hero's army has parked across, and
+ *  small enough that a plan never counts on shuffling a body across the base. */
+const LIFT_OWN_RADIUS = 640;
 // A mover whose way is shut by other BODIES parks and tries again after this, growing with
 // the length of the jam up to BLOCKED_WAIT_MAX. It does NOT lose its order: bodies move, so
 // where the unit was sent is still where it is going (issue #108). Only terrain that puts
@@ -34988,6 +34992,31 @@ export class SimWorld {
       arrived = pathArrived();
       searchedGoal = pathGoal();
     }
+    // Shut in by our OWN idle units? Warcraft III moves your idle units out of the way of your
+    // other units (makeWay), but makeWay is asked by a unit WALKING into one — and a search
+    // that counts every stopped body as a wall never sends it walking: a hero in a nook whose
+    // only way out is a row of his own idle army is told "no route" and parks for good
+    // (Undead05, Arthas behind two Crypt Fiends, a Necromancer and a Shade). So when the plan
+    // goes nowhere and the ground does connect, plan once more with those bodies lifted —
+    // exactly the ones makeWay may move — and walk it: the first one bumped steps aside.
+    // Only a plan that could not take a single step pays for this, which is rare.
+    let liftedOwn = false;
+    if ((!cells || cells.length <= 1) && !crowdWalls && blocked && this.terrainReachable(u, tx, ty, approach)) {
+      const lifted: SimUnit[] = [];
+      for (const o of this.units.values()) {
+        if (!o.hasReservation || !this.mayMakeWay(o, u)) continue;
+        if (Math.hypot(o.x - u.x, o.y - u.y) > LIFT_OWN_RADIUS) continue;
+        this.grid.release(o.resX, o.resY, o.footprint);
+        lifted.push(o);
+      }
+      if (lifted.length) {
+        cells = findPath(this.grid, start, goal, blocked, first, domain, ring, u.footprint);
+        arrived = pathArrived();
+        searchedGoal = pathGoal();
+        for (const o of lifted) this.grid.reserve(o.resX, o.resY, o.footprint);
+        liftedOwn = !!cells && cells.length > 1;
+      }
+    }
     // A CROWD-AVOIDING search never escalates, because the licence to flood is a proof about
     // the wrong graph. `escalate` reads the static region labels, and those are built on
     // `footprintClear` — terrain and building stamps, with bodies deliberately not in them.
@@ -35023,7 +35052,9 @@ export class SimWorld {
         if (shared) cells = shared;
       }
     }
-    if (mayEscalate && !crowdWalls && this.escalate(u, cells, start, goal, domain, ring, arrived, searchedGoal)) {
+    // (Not a route planned through our own idle units: the detour would be searched with them
+    // standing again, and could only hand back the nook.)
+    if (mayEscalate && !crowdWalls && !liftedOwn && this.escalate(u, cells, start, goal, domain, ring, arrived, searchedGoal)) {
       cells = this.beginDetour(u, tx, ty, approach, start, goal, blocked, domain, ring) ?? cells;
     }
     simProfile.gauge("pathSearch", perfNow() - searchAt);
@@ -35578,6 +35609,25 @@ export class SimWorld {
     return true;
   }
 
+  /** May `o` be asked to step out of `u`'s way (makeWay)? One of `u`'s OWN units, standing idle
+   *  or parked mid-order, and able to walk. Also who pathTo plans THROUGH when nothing else
+   *  gets `u` out of where it stands. */
+  private mayMakeWay(o: SimUnit, u: SimUnit): boolean {
+    // …and a ghosting worker is never what corked us, so it is never asked to move: it
+    // holds no cell, and shuffling a mining Peon out of a doorway it is not standing in
+    // would only take it off its round trip.
+    if (o === u || o.moving || o.building || o.speed <= 0 || o.footprint <= 0 || ghosting(o)) return false;
+    // Only the mover's OWN units make way. Warcraft III shuffles your idle units aside for your
+    // other units and never an ALLY's — which is why an allied body blocks a lane, and why a
+    // team game's base traffic jams on a teammate's idle Footman. Asking the whole team moved
+    // things a map had placed to stand still: on Extreme Candy War an Alliance hero walking out
+    // past its Candy Vault shoved the Candy Mages (Player 11, the same force) off their posts,
+    // one step across the rect `Basic_Movement_Alliance_Middle` watches — and that trigger
+    // orders every Player 11 unit entering it to attack down the middle lane.
+    if (o.owner !== u.owner || o.team !== u.team || o.hp <= 0 || isOffField(o)) return false;
+    return o.waitT > 0 || o.order === "idle"; // otherwise busy with something of its own
+  }
+
   private makeWay(u: SimUnit): void {
     const n = u.footprint;
     if (n <= 0 || u.waypoint >= u.path.length) return;
@@ -35587,19 +35637,7 @@ export class SimWorld {
     // The block we just failed to take: one cell further along the way we were heading.
     const [bx0, by0] = this.grid.footprintOrigin(u.x + ((wx - u.x) / d) * PATHING_CELL, u.y + ((wy - u.y) / d) * PATHING_CELL, n);
     for (const o of this.units.values()) {
-      // …and a ghosting worker is never what corked us, so it is never asked to move: it
-      // holds no cell, and shuffling a mining Peon out of a doorway it is not standing in
-      // would only take it off its round trip.
-      if (o === u || o.moving || o.building || o.speed <= 0 || o.footprint <= 0 || ghosting(o)) continue;
-      // Only the mover's OWN units make way. Warcraft III shuffles your idle units aside for your
-      // other units and never an ALLY's — which is why an allied body blocks a lane, and why a
-      // team game's base traffic jams on a teammate's idle Footman. Asking the whole team moved
-      // things a map had placed to stand still: on Extreme Candy War an Alliance hero walking out
-      // past its Candy Vault shoved the Candy Mages (Player 11, the same force) off their posts,
-      // one step across the rect `Basic_Movement_Alliance_Middle` watches — and that trigger
-      // orders every Player 11 unit entering it to attack down the middle lane.
-      if (o.owner !== u.owner || o.team !== u.team || o.hp <= 0 || isOffField(o)) continue;
-      if (!(o.waitT > 0 || o.order === "idle")) continue; // busy with something of its own
+      if (!this.mayMakeWay(o, u)) continue;
       const m = o.footprint;
       const [ox0, oy0] = this.grid.footprintOrigin(o.x, o.y, m);
       if (!(ox0 < bx0 + n && bx0 < ox0 + m && oy0 < by0 + n && by0 < oy0 + m)) continue; // not in our way

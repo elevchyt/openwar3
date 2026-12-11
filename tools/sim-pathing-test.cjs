@@ -539,5 +539,47 @@ console.log("an ally shuffled aside by makeWay is reserved where it stands, not 
   check(`without ever standing inside anybody (${overlap ?? "clean"})`, overlap === null);
 }
 
+// A unit shut in by its OWN idle army is not shut in. Undead05 (The Fall of Silvermoon): two
+// Crypt Fiends, a Necromancer and a Shade stood idle in a row across the one way out of the
+// nook Arthas was standing in, and every move order he was given came back "no route" — the
+// search counts a stopped body as a wall, so it never left the nook, and makeWay (which
+// shuffles an idle unit aside) only ever runs for a unit that is already WALKING into one.
+// He stood there under a move order for the rest of the chapter. Warcraft III moves your
+// idle units out of the way of your other units; the plan has to see through them for that
+// to ever be asked.
+console.log("a unit corked in by its own idle units gets them to make way");
+{
+  const grid = gridOf(wallWithGaps(30, [20, 22])); // a four-row gap, rows 20–23
+  const w = new SimWorld(grid, 1);
+  // Two idle bodies of the mover's own fill the gap exactly (2×2 each).
+  const plugs = [addUnit(w, 2, 0, 992, 672), addUnit(w, 3, 0, 992, 736)];
+  w.tick(SIM_DT);
+  check("the plugs stand settled in the gap", plugs.every((p) => p.hasReservation && p.order === "idle"));
+  const u = addUnit(w, 1, 0, 500, 704);
+  w.tick(SIM_DT);
+  w.issueMove(1, 1600, 704);
+  const overlap = runWatched(w, grid, 20);
+  check(`the mover got through (x ${Math.round(u.x)})`, u.x > 1500);
+  check(`…and the plugs only stepped aside (${plugs.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" ")})`,
+    plugs.every((p) => Math.hypot(p.x - 992, p.y - 704) < 6 * PATHING_CELL));
+  check(`without ever standing inside anybody (${overlap ?? "clean"})`, overlap === null);
+}
+
+// …but only the mover's OWN idle units: an ally's, or an own unit told to HOLD, is still a wall
+// (the corked-gap tests above, and makeWay's own rule).
+console.log("an ally's idle units in the gap are still a wall");
+{
+  const grid = gridOf(wallWithGaps(30, [20, 22]));
+  const w = new SimWorld(grid, 1);
+  addUnit(w, 2, 1, 992, 672, { team: 0 });
+  addUnit(w, 3, 1, 992, 736, { team: 0 });
+  w.tick(SIM_DT);
+  const u = addUnit(w, 1, 0, 500, 704);
+  w.tick(SIM_DT);
+  w.issueMove(1, 1600, 704);
+  run(w, 10);
+  check(`the mover waits on the near side (x ${Math.round(u.x)}, order ${u.order})`, u.x < 960 && u.order === "move");
+}
+
 console.log(failures ? `\npathing: ${failures} check(s) FAILED` : "\npathing: all checks passed");
 process.exit(failures ? 1 : 0);
