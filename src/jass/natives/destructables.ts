@@ -23,6 +23,7 @@
 // 31 of its script-created records match a .doo record position for position.
 
 import { intToRawcode, rawcodeToInt } from "../lexer";
+import { destructableLifeDead } from "../../data/life";
 import { evalBoolExpr, type BoolExpr, type DestructableSnapshot, type NativeCtx, type RectObj, type Runtime } from "../runtime";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, JNULL, jReal, jStr, truthy, type JassValue } from "../values";
 
@@ -144,11 +145,22 @@ export function registerDestructableNatives(rt: Runtime): void {
     }
     return JNULL;
   });
+  // A RESURRECT always resurrects. The World Editor's GUI action writes its life as "Max life of
+  // (Last created destructible)", and a destructible the map PLACED was never "created" through a
+  // BJ call — bj_lastCreatedDestructable is null, GetDestructableMaxLife(null) is 0, and the life
+  // the native is handed is 0. Blizzard's own chapters lean on that being a revive: Orc07's
+  // Spectral Bridge (gg_dest_DTsb_0099, the only way to the Oracle), Orc05's trees, NightElfX01's
+  // and UndeadX07a/b/c's platforms and gates — all `GetDestructableMaxLife(GetLastCreatedDestructable())`
+  // on a map that made none. Taken at its word, the bridge stayed dead and The Oracle could not
+  // be won. What life a dead-on-arrival value comes back with is not documented anywhere we have;
+  // the type's full life is OUR reading (the GUI author's evident intent), not a measured one.
   def(rt, "DestructableRestoreLife", (c, a) => {
     const d = dest(c, a[0]);
     if (d) {
-      d.life = asNum(a[1]);
-      if (d.mapId > 0) c.rt.hooks?.restoreDestructable?.(d.mapId, asNum(a[1]), truthy(a[2]));
+      const asked = asNum(a[1]);
+      const life = destructableLifeDead(asked) ? info(c, d)?.maxLife ?? d.maxLife ?? asked : asked;
+      d.life = life;
+      if (d.mapId > 0) c.rt.hooks?.restoreDestructable?.(d.mapId, life, truthy(a[2]));
     }
     return JNULL;
   });

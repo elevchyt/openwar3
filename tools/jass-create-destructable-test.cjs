@@ -44,6 +44,7 @@ const hooks = {
   destructableInfo: (id) => records.get(id) ?? null,
   killDestructable: (id) => { log.push(["kill", id]); records.get(id).life = 0; },
   removeDestructable: (id) => { log.push(["remove", id]); records.delete(id); },
+  restoreDestructable: (id, life) => { log.push(["restore", id, life]); records.get(id).life = life; },
 };
 
 const SRC = `
@@ -54,6 +55,7 @@ globals
     destructable gate = null
     real life1 = -1
     real x1 = -1
+    real gateLife = -1
 endglobals
 function Setup takes nothing returns nothing
     set made1 = CreateDestructable( 'LTlt', 512.0, 256.0, 270.0, 1.2, 3 )
@@ -63,6 +65,12 @@ function Setup takes nothing returns nothing
     set madeDead = CreateDeadDestructable( 'LTlt', 640.0, 640.0, 0.0, 1.0, 1 )
     set gate = CreateDeadDestructable( 'LTg1', 100.0, 100.0, 0.0, 1.0, 0 )
     call RemoveDestructable( made1 )
+endfunction
+// Orc07's Spectral Bridge, word for word: the GUI "Resurrect" on a PLACED destructible, with the
+// life it offers — the max life of a last-created destructible the map never made (null → 0).
+function Resurrect takes nothing returns nothing
+    call DestructableRestoreLife( gate, GetDestructableMaxLife(GetLastCreatedDestructable()), true )
+    set gateLife = GetDestructableLife( gate )
 endfunction
 `;
 
@@ -83,6 +91,11 @@ check("…and CreateDeadDestructable kills the placeholder", log.some(([k, id]) 
 
 console.log("\nwhat a script made is the script's to take away");
 check("RemoveDestructable reaches the engine for a made one", log.some(([k, id]) => k === "remove" && id === 1 << 20), true);
+
+console.log("\na resurrect offered a dead life (0) still resurrects — at the type's full life");
+interp.callFunction("Resurrect", []);
+check("the engine was asked to bring the gate back up, at its max life", log.find(([k]) => k === "restore"), ["restore", 7, 500]);
+check("…and the handle reads it alive", g("gateLife"), 500);
 
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nall create-destructable checks passed");
 process.exit(failed ? 1 : 0);
