@@ -277,6 +277,9 @@ const BASE_FILES = [
  *
  * 16.7 ms also sits well inside the ≤50 ms window the movement/collision code is tuned for.
  */
+/** How far from a spot a placed doodad may stand and still be "the doodad at that spot"
+ *  (`nearestDoodadWidget`) — ours, under one terrain cell, and the cell size of its hash. */
+const DOODAD_REACH = 96;
 const SIM_HZ = 60;
 const SIM_DT = 1 / SIM_HZ;
 
@@ -2315,6 +2318,23 @@ export class MapViewerScene {
     canvas.getContext("webgl", { alpha: false, antialias: antialiasing() });
     const viewer = new ViewerClass(canvas, solver, false);
     viewer.terrainModelExists = (path) => vfs.exists(path);
+    // ONE solver for everything this viewer loads. The viewer's map handler brings a solver of
+    // its own (handlers/w3x/map.js), which answers a file found in the map with its BYTES — and
+    // bytes send the load down the viewer's `__DIRECT_LOAD` path, which mints a unique id and
+    // builds a fresh resource EVERY call (render/assetSolver.ts, issue #14). The handler calls
+    // it once per placed DOODAD, and a model hands its solver down to its textures, so a map
+    // whose doodads are imported models parsed the model and decoded and uploaded every one of
+    // its textures once per doodad standing on the map. Gaias Retaliation has 71,110 of them:
+    // minutes of JPEG decoding with the page frozen and the GPU process past 9 GB (47 MB a
+    // second, measured) until the context was lost. Ours looks in the map first as well, in the
+    // same order, and answers with one stable URL per path — so the handler's loads are routed
+    // through it and each imported model and texture exists once. (`loadMap` mounts the map's
+    // archive on `mapFiles` BEFORE the viewer reads the map, which is what makes this the same
+    // answer.) Only a string names a path; an in-memory source passes through untouched.
+    type AnyLoad = (src: unknown, pathSolver?: unknown, params?: unknown) => Promise<SpawnModel | undefined>;
+    const viewerLoad = (viewer.load as AnyLoad).bind(viewer);
+    (viewer as { load: AnyLoad }).load = (src, pathSolver, params) =>
+      viewerLoad(src, typeof src === "string" && typeof pathSolver === "function" ? solver : pathSolver, params);
     // Animation Quality: Low's shared poses are for THIS viewer — the world, where a crowd of one
     // model stands at the same point of the same clip. Every other viewer on the page (the menu's
     // backdrop, the loading screen, the portraits, the HUD's clock) keeps sampling for itself at
@@ -2505,6 +2525,13 @@ export class MapViewerScene {
     this.resetObjectData();
     this.layMapTables(archive);
     this.layCampaignObjects();
+    // Laid over the install for every MODEL and texture the scene loads — the map handler's own
+    // loads (its doodads and placed units, routed through our solver in `create`) as well as
+    // the units a trigger creates and the effects it spawns. Mounted BEFORE the viewer reads
+    // the map, because the handler loads every doodad's model from inside its constructor.
+    // Audio's twin is below.
+    this.mapFiles.archive = archive;
+    this.mapFiles.epoch++;
     this.viewer.loadMap(bytes);
     this.repairCustomRowIds(); // …before anything asks a placed unit which type it is
     const map = this.viewer.map;
@@ -2547,10 +2574,6 @@ export class MapViewerScene {
 
     // Stand up the simulation: terrain height + pathing from the map's own files.
     this.mapArchive = archive; // kept so startCustom can read war3map.j (Phase 7 triggers)
-    // Laid over the install for every MODEL and texture the scene loads itself — the units a
-    // trigger creates, the effects it spawns (see `create`'s solver). Audio's twin is below.
-    this.mapFiles.archive = archive;
-    this.mapFiles.epoch++;
     // The map's own object data goes in FIRST — before anything reads the registries for this
     // map. It is the map's declaration of what its types ARE, so every question asked below
     // (a building's pathing footprint, its ground texture, whether it is a building at all)
@@ -10968,20 +10991,57 @@ export class MapViewerScene {
     if (world.mines.get(m.id)?.entangledBy) this.claimMineWidget(world.mines.get(m.id)!.entangledBy, m.id, widget);
   }
 
+  /** The placed widget standing nearest a spot, within `DOODAD_REACH` — how a destructible
+   *  record, a tree or a mine finds the doodad that draws it.
+   *
+   *  Asked through a spatial hash of the list, because the plain walk over every doodad is
+   *  fine for one gate and quadratic for a script: Gaias Retaliation's `main()` enumerates its
+   *  destructibles on a map of 71,110 doodads, and the walk was 107 s of a 146 s load
+   *  (profiled). A placed widget never moves (a doodad that has to is drawn by a stand-in —
+   *  see `doodadActors`), so the hash is good until the LIST changes: the viewer pushes a
+   *  doodad as its model resolves, hence the length in the key. The answer is the walk's own,
+   *  tie for tie — the earliest of two equally near. */
   private nearestDoodadWidget(x: number, y: number, doodads: HideableWidget[]): HideableWidget | null {
-    let best: HideableWidget | null = null;
-    let bestD = 96;
-    for (const d of doodads) {
-      const loc = d.instance?.localLocation;
-      if (!loc) continue;
-      const dist = Math.hypot(loc[0] - x, loc[1] - y);
-      if (dist < bestD) {
-        bestD = dist;
-        best = d;
+    let hash = this.doodadHashes.get(doodads);
+    if (!hash || hash.length !== doodads.length || hash.last !== doodads[doodads.length - 1]) {
+      const cells = new Map<number, number[]>();
+      for (let i = 0; i < doodads.length; i++) {
+        const loc = doodads[i].instance?.localLocation;
+        if (!loc) continue;
+        const key = MapViewerScene.doodadCell(loc[0], loc[1]);
+        const cell = cells.get(key);
+        if (cell) cell.push(i);
+        else cells.set(key, [i]);
+      }
+      hash = { length: doodads.length, last: doodads[doodads.length - 1], cells };
+      this.doodadHashes.set(doodads, hash);
+    }
+    let best = -1;
+    let bestD = DOODAD_REACH;
+    const cx = Math.floor(x / DOODAD_REACH);
+    const cy = Math.floor(y / DOODAD_REACH);
+    for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      for (let gx = cx - 1; gx <= cx + 1; gx++) {
+        const cell = hash.cells.get(gx * 65536 + gy);
+        if (!cell) continue;
+        for (const i of cell) {
+          const loc = doodads[i].instance?.localLocation;
+          if (!loc) continue;
+          const dist = Math.hypot(loc[0] - x, loc[1] - y);
+          if (dist < bestD || (dist === bestD && best >= 0 && i < best)) {
+            bestD = dist;
+            best = i;
+          }
+        }
       }
     }
-    return best;
+    return best >= 0 ? doodads[best] : null;
   }
+  private static doodadCell(x: number, y: number): number {
+    return Math.floor(x / DOODAD_REACH) * 65536 + Math.floor(y / DOODAD_REACH);
+  }
+  /** `nearestDoodadWidget`'s hash, per list (the map's doodads, its placed units). */
+  private doodadHashes = new WeakMap<HideableWidget[], { length: number; last: HideableWidget | undefined; cells: Map<number, number[]> }>();
 
   /** Index of the first sequence whose name matches `re` (tree clips: "stand",
    *  "stand hit", "death"); -1 if the model has none. */

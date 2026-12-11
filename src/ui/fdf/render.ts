@@ -175,6 +175,14 @@ export interface FdfScreenOptions {
    * add/remove edits are applied to the frame tree on every build.
    */
   overrides?: readonly FdfOverride[];
+  /** The decoded art, kept by the CALLER across mounts — for a screen that is mounted again
+   *  and again out of the same files. A mount otherwise decodes for itself and forgets, which
+   *  is right for a glue screen opened once and was most of a frame for the map's own panels
+   *  (ui/scriptFrames.ts): Gaias Retaliation's HUD changes several times a second, and every
+   *  rebuild decoded each of its TGAs afresh and encoded each back into a PNG — 43% of all
+   *  CPU in a profiled minute, and 5 frames a second. The same canvas build after build is
+   *  also what lets the encoders below (`artUrl`, `glowUrl`) answer from memory. */
+  artCache?: Map<string, HTMLCanvasElement | null>;
 }
 
 /** A mounted FDF screen: a full-viewport overlay that relayouts on resize. */
@@ -241,7 +249,7 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
   };
   let root = makeRoot();
 
-  const blpCache = new Map<string, HTMLCanvasElement | null>();
+  const blpCache = opts.artCache ?? new Map<string, HTMLCanvasElement | null>();
   const blpCanvas = (path: string): HTMLCanvasElement | null => {
     if (!path) return null;
     if (blpCache.has(path)) return blpCache.get(path)!;
@@ -534,7 +542,7 @@ function renderFrame(
     paintHighlight(el, f, ctx);
   } else if ((f.type === "SPRITE" || f.type === "MODEL") && ctx.sprites[f.name]) {
     const canvas = ctx.blpCanvas(ctx.sprites[f.name]);
-    if (canvas) el.style.background = `url(${canvas.toDataURL()}) center/contain no-repeat`;
+    if (canvas) el.style.background = `url(${artUrl(canvas)}) center/contain no-repeat`;
   }
 
   parentEl.appendChild(el);
@@ -805,7 +813,7 @@ function paintHighlight(el: HTMLElement, f: FdfFrame, ctx: RenderCtx): void {
   const type = (strProp(f, "HighlightType") ?? "SHADE").toUpperCase();
   if (type === "FILETEXTURE") {
     const art = texture(f, "HighlightAlphaFile", ctx);
-    if (art) el.style.background = `url(${art.toDataURL()}) center/100% 100% no-repeat`;
+    if (art) el.style.background = `url(${artUrl(art)}) center/100% 100% no-repeat`;
     return;
   }
   const c = firstProp(f, "HighlightColor")?.args ?? [];
@@ -1231,8 +1239,13 @@ function textureImage(f: FdfFrame, ctx: RenderCtx): string | null {
   // SIMPLEBUTTON's `UseHighlight` row did under the cursor.)
   const additive = strProp(f, "AlphaMode") === "ADD";
   const uv = firstProp(f, "TexCoord")?.args;
-  if (!uv || uv.length < 4) return (additive ? intensityAsAlpha(src) : src).toDataURL();
+  if (!uv || uv.length < 4) return artUrl(src, additive ? "add" : "", () => (additive ? intensityAsAlpha(src) : src));
   const [l, r, t, b] = [uv[0].n ?? 0, uv[1].n ?? 1, uv[2].n ?? 0, uv[3].n ?? 1];
+  return artUrl(src, `${additive ? "add" : ""}:${l},${r},${t},${b}`, () => cutTexture(src, l, r, t, b, additive));
+}
+
+/** `textureImage`'s UV sub-rect, cut out of the decoded file. */
+function cutTexture(src: HTMLCanvasElement, l: number, r: number, t: number, b: number, additive: boolean): HTMLCanvasElement {
   const sx = Math.round(l * src.width);
   const sy = Math.round(t * src.height);
   const sw = Math.max(1, Math.round((r - l) * src.width));
@@ -1241,7 +1254,22 @@ function textureImage(f: FdfFrame, ctx: RenderCtx): string | null {
   out.width = sw;
   out.height = sh;
   out.getContext("2d")?.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
-  return (additive ? intensityAsAlpha(out) : out).toDataURL();
+  return additive ? intensityAsAlpha(out) : out;
+}
+
+/**
+ * A decoded texture as a data URL, ONCE per (texture, treatment) — `glowUrl`'s rule for every
+ * other image a frame wears. Encoding a canvas to a PNG is the dear half of painting one, and
+ * a screen rebuilt out of a kept `artCache` asks for the same few images every time. Keyed on
+ * the decoded canvas, which is never drawn on again once it is in a cache.
+ */
+const artUrls = new WeakMap<HTMLCanvasElement, Map<string, string>>();
+function artUrl(src: HTMLCanvasElement, treatment = "", make: () => HTMLCanvasElement = () => src): string {
+  let urls = artUrls.get(src);
+  if (!urls) artUrls.set(src, (urls = new Map()));
+  let url = urls.get(treatment);
+  if (url === undefined) urls.set(treatment, (url = make().toDataURL()));
+  return url;
 }
 
 /** Paint a `Texture` frame — an image element in its own right (the console's tiles, the

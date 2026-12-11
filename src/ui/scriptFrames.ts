@@ -50,6 +50,10 @@ export class ScriptFrameOverlay {
   private lastBuild = 0;
   /** Where a tooltip is drawn while it shows — see the header. */
   private tipLayer: HTMLElement | null = null;
+  /** The decoded art, kept across rebuilds (`FdfScreenOptions.artCache`): a map's HUD is
+   *  rebuilt whenever a frame moves, out of the same files every time. One overlay is one
+   *  map's, so nothing here outlives the archive it was read from. */
+  private art = new Map<string, HTMLCanvasElement | null>();
 
   constructor(
     private container: HTMLElement,
@@ -98,6 +102,7 @@ export class ScriptFrameOverlay {
         rootFrame: SCRIPT_UI_ROOT,
         overlayClass: "fdf-ingame script-frames",
         skin: this.skin,
+        artCache: this.art,
         // Per build, resize included: the model as it stands, and its texts copied into the
         // override object before the renderer reads it.
         buildRoot: (lib) => {
