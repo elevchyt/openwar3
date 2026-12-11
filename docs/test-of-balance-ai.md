@@ -54,6 +54,11 @@ Every weight in rewards.ts and items.ts is OURS; the map says what a reward does
   and `SimWorld.completeTrain` gave a hire to the buyer only at a Neutral Passive shop — so all
   four heroes of a four-seat game were born Red's. Invisible in single player, where the one person
   IS the pillar's owner. Fixed in the engine, not worked around here.
+- **The day's monsters are `ChooseRandomCreep(level)`**, and the budget is the party's FOOD USED
+  (`Trig_wave_units_spawn`: the sum over seats with a hero, the level `GetRandomInt(1, budget mod 11)`),
+  so a level-8 draw is possible on the fourth day. What keeps the real game easy there is the
+  native's POOL: only creeps whose UnitBalance `tilesets` name the map's tileset (or `*`). The map
+  is Northrend (`N`), so the Infernal (`C,O,K`) never comes; drawn off every tileset it did, on day 4.
 - **A single-player dialog pauses the game**, so while a person's reward dialog is up the computers
   do not think; they answer a moment after the person does.
 - **Who may press the pillar's heal** is the map's to say (v1.24: Player(0) alone). Every seat asks

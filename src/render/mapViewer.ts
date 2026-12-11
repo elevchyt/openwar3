@@ -5958,7 +5958,7 @@ export class MapViewerScene {
       },
       unitTypeName: (typeId) => this.registry.get(typeId)?.typeName || undefined,
       chooseRandomCreep: (level) => this.mapScript?.interp.rt.random
-        ? this.registry.chooseRandomCreep(level, this.mapScript.interp.rt.random)?.id ?? ""
+        ? this.registry.chooseRandomCreep(level, this.mapScript.interp.rt.random, this.rts?.simWorld.tileset)?.id ?? ""
         : "",
       chooseRandomNPBuilding: () => this.mapScript?.interp.rt.random
         ? this.registry.chooseRandomNPBuilding(this.mapScript.interp.rt.random)?.id ?? ""

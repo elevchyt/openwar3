@@ -204,7 +204,7 @@ console.log("\nCreateCorpse");
 
 console.log("\nChooseRandomCreep");
 {
-  const row = (id, o) => ({ id, level: 3, isHero: false, isBuilding: false, hostilePal: true, special: false, campaign: false, ...o });
+  const row = (id, o) => ({ id, level: 3, isHero: false, isBuilding: false, hostilePal: true, special: false, campaign: false, tilesets: ["*"], ...o });
   const reg = new UnitRegistry(new Map([
     ["nkob", row("nkob", {})],
     ["nhid", row("nhid", { special: true })], // hidden from the palette
@@ -213,6 +213,8 @@ console.log("\nChooseRandomCreep");
     ["ntow", row("ntow", { isBuilding: true })],
     ["Nher", row("Nher", { isHero: true })],
     ["nlv5", row("nlv5", { level: 5 })],
+    ["ninf", row("ninf", { level: 8, tilesets: ["C", "O", "K"] })], // the Infernal: Felwood, Outland, Black Citadel
+    ["nnr8", row("nnr8", { level: 8, tilesets: ["I", "N"] })],
   ]));
   const draws = new Set();
   let r = 0;
@@ -220,7 +222,13 @@ console.log("\nChooseRandomCreep");
   check("level 3 draws only the one palette creep of that level", [...draws], ["nkob"]);
   check("level 5 draws its own", reg.chooseRandomCreep(5, () => 0)?.id, "nlv5");
   check("an empty level draws nothing", reg.chooseRandomCreep(9, () => 0), undefined);
-  check("a negative level is any level", reg.chooseRandomCreep(-1, () => 0.99)?.id, "nlv5");
+  check("a negative level is any level", reg.chooseRandomCreep(-1, () => 0.99)?.id, "nnr8");
+  // jassdoc: drawn "from the units tied to the map's base tileset" — a Northrend map (Test of
+  // Balance) never draws the Infernal, an Outland one may.
+  const at = (ts) => new Set([0, 0.3, 0.6, 0.99].map((x) => reg.chooseRandomCreep(8, () => x, ts)?.id));
+  check("level 8 on Northrend: only Northrend's own", [...at("N")], ["nnr8"]);
+  check("level 8 on Outland: only the Infernal", [...at("O")], ["ninf"]);
+  check("a \"*\" creep is on every tileset", reg.chooseRandomCreep(3, () => 0, "Z")?.id, "nkob");
 }
 
 console.log("\nthe 24-player table: a neutral is 24/27 to the script, a player keeps its number");

@@ -377,6 +377,9 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   uhos: (d, v) => { d.hostilePal = bool01(v); },
   uspe: (d, v) => { d.special = bool01(v); },
   ucam: (d, v) => { d.campaign = bool01(v); },
+  // "Editor - Tilesets" (UnitBalance `tilesets`): which tilesets ChooseRandomCreep may draw the
+  // type on (UnitRegistry.chooseRandomCreep) and the Mechanical Critter may pick it for.
+  util: (d, v) => { d.tilesets = s(v).split(",").map((x) => x.trim().toUpperCase()).filter((x) => x && x !== "_" && x !== "-"); },
   // "Stats - Transported Size" — how many SEATS this unit takes in a cargo hold, which is not
   // one for the siege roster. See UnitDef.cargoSize.
   ucar: (d, v) => { d.cargoSize = Math.max(1, n(v)); },
@@ -455,7 +458,6 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
   // World-Editor-only: which palette/tileset a type is offered under, and whether the editor
   // draws a placement helper for it. None of it survives into a running match.
   udro: "editor palette only (dropItems)", uine: "editor palette only (inEditor)",
-  util: "editor palette only (tilesets)",
   utss: "editor palette only (tilesetSpecific)", uuch: "editor placement helper (useClickHelper)",
   unsf: "editor palette only (EditorSuffix)",
 

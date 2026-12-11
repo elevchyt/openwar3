@@ -612,13 +612,21 @@ export class UnitRegistry {
    *  Nothing in the install states the pool, so it is the one the World Editor's own
    *  random-creep placement offers: the Neutral Hostile palette (`hostilePal`) less the hidden
    *  `special` rows, the campaign-only ones, buildings and heroes — 272 stock rows, every
-   *  level 1..10 represented. A map's custom creep joins it by keeping its base's flags, as a
-   *  w3u copy does. `level` < 0 is any level (the rule common.j states for its item twin).
+   *  level 1..10 represented — and of those only the ones that BELONG ON THE MAP'S TILESET
+   *  (UnitBalance `tilesets`, "*" for anywhere). jassdoc's own words for the native: the type
+   *  is drawn "from the units tied to the map's base tileset" (lep.duckdns.org/jassbot/doc/
+   *  ChooseRandomCreep). Without that a Northrend map such as Test of Balance drew the Infernal
+   *  (`ninf`, level 8, `C,O,K` — Felwood, Outland, Black Citadel) on its fourth day, which the
+   *  real client never can. `tileset` undefined skips the filter (no map loaded yet).
+   *  A map's custom creep joins it by keeping its base's flags, as a w3u copy does.
+   *  `level` < 0 is any level (the rule common.j states for its item twin).
    *  The order is the registry's own (base rows, then the map's), so a seeded RNG draws the
    *  same type on every client. */
-  chooseRandomCreep(level: number, rng: () => number): UnitDef | undefined {
+  chooseRandomCreep(level: number, rng: () => number, tileset?: string): UnitDef | undefined {
+    const ts = tileset?.toUpperCase();
     const pool = this.all().filter((d) => d.hostilePal && !d.special && !d.campaign && !d.isBuilding && !d.isHero
-      && (level < 0 || d.level === level));
+      && (level < 0 || d.level === level)
+      && (!ts || d.tilesets.includes("*") || d.tilesets.includes(ts)));
     return pool.length ? pool[Math.floor(rng() * pool.length)] : undefined;
   }
   /**
