@@ -39,6 +39,8 @@ const ABILITIES = new Map([
   ["A137", ability("A137", "ANcl", { target: "unit", targetFlags: ["allies", "structure", "item"], levelData: [lvl({ cost: 75, cooldown: 65, castRange: 99999, data: D(20) })] })],
   // A base the engine has no effect for at all: still a press.
   ["A0ZZ", ability("A0ZZ", "Zzzz", { target: "none", levelData: [lvl({ cooldown: 5 })] })],
+  // The Soul Gem: ItemData.slk `gsou` (abilList AIso, uses 1, perishable), AbilityData `AIso`.
+  ["AIso", ability("AIso", "AIso", { target: "unit", targetFlags: ["enemy", "hero"], levelData: [lvl({ castRange: 500 })] })],
 ]);
 
 const item = (id, abils, group, over = {}) => ({
@@ -55,6 +57,7 @@ const ITEMS = new Map([
   ["tang", item("tang", ["Aeat"], "Aeat", { charges: 3 })],
   ["what", item("what", ["A0ZZ"], "A0ZZ")],
   ["dtps", item("dtps", ["A137"], "A0CX")],
+  ["gsou", item("gsou", ["AIso"], "AIso")],
 ]);
 
 const N = 256;
@@ -222,6 +225,23 @@ console.log("\nan item aimed at an ITEM, and the script hearing the cast before 
   check("outside an item cast, no item named is nothing", world.unitUseItem(u.id, 0, hall.id, 0, 0), false);
   world.units.delete(u.id);
   world.units.delete(hall.id);
+}
+
+console.log("\na Soul Gem holds its hero after the gem is used up — until the BEARER dies  (Orc08's Grom)");
+{
+  const thrall = hero({ typeId: "Othr" });
+  const grom = hero({ typeId: "Opgh", owner: 1, team: 1, x: 1200 });
+  give(thrall, "gsou");
+  check("pressed on the enemy hero", world.useItem(thrall.id, 0, grom.id, grom.x, grom.y), true);
+  for (let i = 0; i < 40 && !grom.vanished; i++) world.tick(0.05);
+  check("…the hero is taken off the field", grom.vanished, true);
+  check("…and the gem, perishable with one use, is used up", thrall.inventory[0], null);
+  for (let i = 0; i < 100; i++) world.tick(0.05);
+  check("five seconds on, with no gem in the belt, he is STILL trapped", grom.vanished, true);
+  world.killUnit(thrall.id);
+  for (let i = 0; i < 4; i++) world.tick(0.05);
+  check("the bearer dies: the hero is let out", grom.vanished, false);
+  world.units.delete(grom.id);
 }
 
 console.log(failed ? `\nitem casts: ${failed} check(s) FAILED` : "\nitem casts: all checks passed");

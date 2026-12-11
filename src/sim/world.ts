@@ -33402,9 +33402,12 @@ export class SimWorld {
    *
    *  The trapped hero is taken OFF THE FIELD rather than killed — `vanished`, which is the
    *  same state a Blademaster spends mid-Mirror-Image: hidden, untargetable, unorderable —
-   *  and held by whoever is carrying the gem. Kept on the world rather than on the HeldItem
-   *  so the record survives the item moving between slots, and released the moment the
-   *  carrier dies OR stops carrying a gem (which covers dropping and selling it too). */
+   *  and held by the BEARER, not by the item. The stock gem (`gsou`) is perishable with one
+   *  use, so the press itself uses it up; what holds the soul after that is the bearer's
+   *  `Asou`, "Soul Gem Hero soul-carying ability - remove this to release the soul"
+   *  (ItemAbilityStrings.txt). Orc08 is built on exactly that: its script hands Thrall a
+   *  `soul` item with NO abilities in the spent gem's place, and only re-arms a fresh gem
+   *  once Thrall REVIVES (`Thrall Dead New Gem`) — Grom stays trapped until his bearer dies. */
   private itemSoulGem(u: SimUnit, held: HeldItem, targetId: number): boolean {
     const t = this.units.get(targetId);
     if (!t || !t.isHero || t.hp <= 0 || !this.hostile(u, t) || t.vanished) return false;
@@ -33416,14 +33419,15 @@ export class SimWorld {
     return true;
   }
 
-  /** Let a trapped hero out — when the carrier falls, or stops carrying the gem. */
+  /** Let a trapped hero out — when the bearer falls (or is taken off the map). Not when the
+   *  gem leaves his belt: a used gem is GONE (perishable, one use) and the bearer still holds
+   *  the soul — released on the next tick, Orc08's Grom walked straight back out of it. */
   private tickSoulGems(): void {
     if (!this.soulGems.length) return;
     for (let i = this.soulGems.length - 1; i >= 0; i--) {
       const g = this.soulGems[i];
       const carrier = this.units.get(g.carrierId);
-      const stillHeld = !!carrier && carrier.hp > 0 && carrier.inventory.some((h) => h?.itemId === g.itemId);
-      if (stillHeld) continue;
+      if (carrier && carrier.hp > 0) continue;
       this.soulGems.splice(i, 1);
       const hero = this.units.get(g.heroId);
       if (!hero) continue;
