@@ -9743,6 +9743,8 @@ export class MapViewerScene {
     fallV: number;
     fallFrom: number;
     simId: number;
+    /** The node's index in the carrier's `nodes`, for reading it off the shared bones. */
+    nodeIndex?: number;
   }>();
   /** Carrier keys whose looping bed (`BuffFx.loop` — CycloneLoop) is playing. */
   private carrierLoops = new Set<string>();
@@ -9943,17 +9945,65 @@ export class MapViewerScene {
       }
       // Where the node is, against where it sits in the model at rest: the carrier stands
       // unturned at the unit's feet, so its rest point is its own location plus the pivot.
-      const n = r.node, at = r.inst.localLocation;
+      if (!this.carrierNodeWorld(r, this.rideNodeAt, r.turn)) continue;
+      const n = r.node, at = r.inst.localLocation, w = this.rideNodeAt;
+      r.off[0] = w[0] - (at[0] + n.pivot[0]);
+      r.off[1] = w[1] - (at[1] + n.pivot[1]);
+      r.off[2] = w[2] - (at[2] + n.pivot[2]);
+      rts.setRide(id, r.off, r.turn);
+    }
+  }
+
+  /** Scratch for carrierNodeWorld's location. */
+  private readonly rideNodeAt = new Float32Array(3);
+  /** Scratch: the carrier node's matrix in the instance's own space, read off the shared bones. */
+  private readonly rideLocalM = new Float32Array(16);
+  private readonly rideWorldM = new Float32Array(16);
+
+  /**
+   * The carrier's node in WORLD space this frame — its location into `loc`, its rotation into
+   * `rot`. False while there is nothing to read yet.
+   *
+   * The node's own `worldLocation`/`worldRotation` are only world space while the carrier is
+   * posed the ordinary way. Under the SHARED SKELETON (every Animation Quality rung,
+   * `VideoBridge.sharedPoses`; docs/video-options.md) a model whose pose can be shared hangs its
+   * root off an identity instead of the instance (`ow3LocalPose`): the composed matrices are in
+   * the instance's OWN space, and an instance wearing a bucket somebody else composed does no
+   * node work at all — its matrices are the bucket's, in `ow3SharedBones` (node order, 16 per
+   * node), and its nodes keep whatever they last held. `ImpaleHitTarget.mdx` qualifies, so its
+   * node was read in model space and the instance's world position subtracted from it: the
+   * body was drawn ~(−x, −y) of where it stood and sunk into the ground — "Impale moves units
+   * DOWNWARDS". Composed back here exactly as the vertex shader does (`u_instance` × local),
+   * the read that `modelPickVolumes` already makes for a click.
+   */
+  private carrierNodeWorld(r: { inst: SpawnInstance; node: { pivot: ArrayLike<number>; worldLocation: ArrayLike<number>; worldRotation: ArrayLike<number> }; nodeIndex?: number }, loc: Float32Array, rot: Float32Array): boolean {
+    const inst = r.inst as SpawnInstance & { ow3LocalPose?: boolean; ow3SharedBones?: Float32Array | null; nodes?: ArrayLike<unknown>; worldMatrix?: Float32Array; worldRotation?: Float32Array };
+    const n = r.node as typeof r.node & { worldMatrix?: Float32Array };
+    if (inst.ow3LocalPose !== true || !inst.worldMatrix) {
       // …once the viewer has posed it. A carrier that has only just been spawned has never been
       // updated, and its node still sits at the world origin — read then, the body was flung
       // five hundred units into the ground for one frame.
-      if (n.worldLocation[0] === 0 && n.worldLocation[1] === 0 && n.worldLocation[2] === 0) continue;
-      r.off[0] = n.worldLocation[0] - (at[0] + n.pivot[0]);
-      r.off[1] = n.worldLocation[1] - (at[1] + n.pivot[1]);
-      r.off[2] = n.worldLocation[2] - (at[2] + n.pivot[2]);
-      r.turn.set(n.worldRotation as Float32Array);
-      rts.setRide(id, r.off, r.turn);
+      if (n.worldLocation[0] === 0 && n.worldLocation[1] === 0 && n.worldLocation[2] === 0) return false;
+      loc.set(n.worldLocation as Float32Array);
+      rot.set(n.worldRotation as Float32Array);
+      return true;
     }
+    // Instance space: the bucket's matrix for this node if the instance wears one, else the
+    // node's own (it composed the bucket, or this is the frame the mode flipped on).
+    const bones = inst.ow3SharedBones;
+    if (r.nodeIndex === undefined) r.nodeIndex = inst.nodes ? Array.prototype.indexOf.call(inst.nodes, r.node) : -1;
+    const i = r.nodeIndex;
+    if (bones && i >= 0 && bones.length >= (i + 1) * 16) this.rideLocalM.set(bones.subarray(i * 16, i * 16 + 16));
+    else if (n.worldMatrix) this.rideLocalM.set(n.worldMatrix);
+    else return false;
+    mat4.multiply(this.rideWorldM, inst.worldMatrix, this.rideLocalM);
+    const m = this.rideWorldM, p = n.pivot;
+    loc[0] = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12];
+    loc[1] = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+    loc[2] = m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14];
+    // The rotation the node's own walk would have written: the instance's, then the pose's.
+    mat4.getRotation(rot, m);
+    return true;
   }
 
   /** Blend a unit quaternion toward identity: `k` = 1 leaves it, 0 lands on identity. */

@@ -154,6 +154,12 @@ How it is drawn (`MapViewerScene.trackCarrier` / `updateRiders`, `RtsController.
   by that rotation over its own facing. It is pushed every frame, not only on sim steps, so the
   spin stays smooth at any frame rate; the node is read after the viewer last posed it, which is
   one frame behind and invisible.
+- **The node is NOT always in world space** (`carrierNodeWorld`). Under the shared skeleton
+  (docs/video-options.md, on at every Animation Quality rung) a carrier whose pose can be shared
+  is composed in its INSTANCE's space, and one wearing a bucket another instance composed holds
+  its matrices in `ow3SharedBones` and never touches its nodes. Read raw, `ImpaleHitTarget`'s
+  node put the hurled body thousands of units off and under the ground; it is composed back as
+  the vertex shader does (`instance.worldMatrix` × the local matrix), as `modelPickVolumes` does.
 - **Only the picture moves.** The sim unit, its pathing, its selection circle, the drag box and
   the click volumes stay where it stands: `pickVolumes` reads the model's collision shapes where
   they are drawn and carries them back onto the standing pose (`rebaseVolumes`). The health bar
