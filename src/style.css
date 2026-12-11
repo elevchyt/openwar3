@@ -4174,6 +4174,15 @@ body.in-game .fdf-screen.fdf-ingame {
    and must draw over it, and the minimap/portrait/command card go in the bottom band's
    sockets) but above the world. Its chrome takes no clicks; the buttons inside it turn
    pointer events back on (.fdf-button). */
+/* A map's script frames (ui/scriptFrames.ts) are the FRAME group, which the game draws OVER the
+   SIMPLE frames the console is made of (the two groups' order, as Tasyen's Big UI-Frame Tutorial
+   lays it out — hiveworkshop pastebin 20598). Under the console strip, Direct Strike's
+   Move Army Front / Back buttons lost their lower half to the console art. Later in the DOM than
+   the top bar, so the same z-index puts it on top. */
+.fdf-screen.script-frames {
+  z-index: 2;
+}
+
 .fdf-screen.fdf-topbar {
   z-index: 2;
   pointer-events: none;

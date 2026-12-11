@@ -9,7 +9,7 @@ import { MpqDataSource } from "../vfs/mpq";
 import { MapTableSource } from "../vfs/mapTables";
 import { LayeredDataSource } from "../vfs/layered";
 import { tilesetOverlay } from "../vfs/tileset";
-import { createAssetSolver, type MapFileLayer, type Solver } from "./assetSolver";
+import { createAssetSolver, imageBytes, type MapFileLayer, type Solver } from "./assetSolver";
 import { SkyDome, skyModelPath, type SkyViewer } from "./sky";
 import { CAMERA_MARGIN, CELL, cameraBoundsOf, parseW3E, playableRect, scriptMinimapFrame, type TerrainData, type WorldRect } from "../world/terrain";
 import { brushPoints, parseCellRarity, pickCell } from "./terrainBrush";
@@ -13364,7 +13364,7 @@ export class MapViewerScene {
       // mounts the map above its own archives, so a file a map ships at an interface path IS
       // that interface art for the match (DotA's `UI\Minimap\minimap-hero.blp`).
       blpCanvas: (path) => {
-        const bytes = this.mapFiles.archive?.rawBytes(path) ?? this.vfs.rawBytes(path);
+        const bytes = imageBytes(path, (p) => this.mapFiles.archive?.rawBytes(p) ?? this.vfs.rawBytes(p));
         return bytes ? blpToCanvas(bytes) : null;
       },
       modelBytes: (path) => this.mapFiles.archive?.rawBytes(path) ?? this.vfs.rawBytes(path),

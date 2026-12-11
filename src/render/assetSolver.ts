@@ -97,3 +97,22 @@ export function imageTwins(path: string): string[] {
   const stem = path.slice(0, -m[0].length);
   return [".blp", ".dds", ".tga"].filter((e) => e !== `.${m[1].toLowerCase()}`).map((e) => stem + e);
 }
+
+/**
+ * An image's bytes for a UI picture: the path as named, `.blp` after a bare name (the skin table
+ * leaves it off — `ConsoleTexture01`), then its `imageTwins`. Direct Strike's own
+ * war3mapSkin.txt names `UI\HUD_Override\options-menu-background.blp` for every escape-menu
+ * button's face and ships the `.dds`; without the twin, every script button was a gold frame
+ * around nothing.
+ */
+export function imageBytes(path: string, read: (path: string) => Uint8Array | null | undefined): Uint8Array | null {
+  const named = read(path);
+  if (named) return named;
+  const bare = !/\.\w{3,4}$/.test(path);
+  if (bare) return read(`${path}.blp`) ?? read(`${path}.dds`) ?? read(`${path}.tga`) ?? null;
+  for (const twin of imageTwins(path)) {
+    const bytes = read(twin);
+    if (bytes) return bytes;
+  }
+  return null;
+}

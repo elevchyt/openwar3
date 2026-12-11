@@ -1426,7 +1426,7 @@ decided inside the obfuscated Lua, and nothing published says what the real game
 
 `5335_Direct Strike 6.5.13f.w3x` (w3i v39, no listfile) is a JASS map whose whole front end
 is script frames: the mode vote (Classic / Draft / Mixed), the race picker, the Menu, Ability
-A.I. and Move Army buttons. Six things stood between it and a played wave:
+A.I. and Move Army buttons. Eight things stood between it and a played wave:
 
 - **A texture named under the wrong extension.** Its loading-screen model names `FullScreen.tga`
   and the archive holds `FullScreen.dds`. A 1.32+ client finds an image under any of its three
@@ -1453,6 +1453,18 @@ A.I. and Move Army buttons. Six things stood between it and a played wave:
   with caps on the four corners. Its lengths only fit the rectangle if the stretch runs along
   WORLD X/Y after the rotation. mdx-m3-viewer scales in the model's own axes, which drew the
   outline as a white cross through the build area (render/doodadScale.ts has the arithmetic).
+
+- **Its own skin names twins too.** The map's war3mapSkin.txt sends `EscMenuButtonBackground`,
+  the console tiles and the upper buttons to `UI\HUD_Override\*.blp`, and the map ships the
+  `.dds`. The UI's image loader takes the twins as well (`imageBytes`, render/assetSolver.ts), or
+  every script button was a gold frame around nothing.
+- **Script frames draw over the console.** They are the FRAME group and the console is SIMPLE
+  frames, which the game draws underneath. The console strip had covered the lower half of Move
+  Army Front / Back (style.css `.script-frames`).
+
+A button's face is the install's own art and is not fully opaque: `human-options-menu-background`
+and `quest-normal-background` both carry alpha 191. Over the world a Legion TD panel is meant to
+show a little of what is behind it.
 
 Open question: the map gives every seat 0–5 a base and a builder (a random race for the seats
 nobody picked for) although `GetPlayerSlotState` correctly answers EMPTY for them. Whether the

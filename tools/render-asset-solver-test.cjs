@@ -12,7 +12,7 @@ const { join } = require("node:path");
 const { resolveObjectURL } = require("node:buffer");
 const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
-const { createAssetSolver } = require(join(REPO, ".sim-build", "src", "render", "assetSolver.js"));
+const { createAssetSolver, imageBytes } = require(join(REPO, ".sim-build", "src", "render", "assetSolver.js"));
 
 let failed = 0;
 function check(what, got, want) {
@@ -73,6 +73,20 @@ const text = async (url) => (typeof url === "string" && url.startsWith("blob:") 
   layer.archive = null;
   check("nothing of the map is left", solve("war3mapImported\\Santa.mdx"), "war3mapImported\\Santa.mdx");
   check("every URL minted is on the revocation list", new Set(created).size, created.length);
+
+  // A UI picture is found under its twin too: Direct Strike's skin names
+  // UI\HUD_Override\options-menu-background.blp and ships the .dds.
+  const files = new Map([
+    ["UI\\HUD_Override\\options-menu-background.dds", new Uint8Array([1])],
+    ["UI\\HUD_Override\\UITile01.dds", new Uint8Array([2])],
+    ["UI\\Console\\Human\\HumanUITile01.blp", new Uint8Array([3])],
+    ["UI\\Console\\Human\\HumanUITile01.dds", new Uint8Array([4])],
+  ]);
+  const read = (p) => files.get(p) ?? null;
+  check("a .blp the archive holds as .dds", imageBytes("UI\\HUD_Override\\options-menu-background.blp", read)?.[0], 1);
+  check("a bare name the archive holds as .dds", imageBytes("UI\\HUD_Override\\UITile01", read)?.[0], 2);
+  check("a bare name with a .blp reads the .blp first", imageBytes("UI\\Console\\Human\\HumanUITile01", read)?.[0], 3);
+  check("nothing under any name is null", imageBytes("UI\\Nope.blp", read), null);
 
   if (failed) {
     console.log(`\n${failed} check(s) failed`);

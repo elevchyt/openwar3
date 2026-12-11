@@ -1,6 +1,7 @@
 import type { DataSource } from "../../vfs/types";
 import { modalOver } from "../modal";
 import { blpToCanvas } from "../../render/blputil";
+import { imageBytes } from "../../render/assetSolver";
 import { wc3StripMarkup, wc3ToHtml } from "../wc3Text";
 import { gameFontStack, gameFontsReady, onGameFontsReady } from "../gameFont";
 import type { FdfFrame } from "./parser";
@@ -263,7 +264,8 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
     // The skin table is inconsistent about the extension — `GoldIcon` ends in `.blp` and
     // `ConsoleTexture01` does not (`UI\Console\Human\HumanUITile01`). The engine does not
     // care; neither should we, or the entire console strip resolves to nothing.
-    const bytes = opts.vfs.rawBytes(path) ?? (/\.\w{3,4}$/.test(path) ? null : opts.vfs.rawBytes(`${path}.blp`));
+    // A map's own skin may name the twin of what it ships (imageBytes).
+    const bytes = imageBytes(path, (p) => opts.vfs.rawBytes(p));
     // `reviveDeadAlpha` is the UI chrome's own quirk: the night elf and undead button faces
     // are painted textures shipped with an all-zero alpha channel, and the game draws them
     // (see render/blputil.ts). It has to be asked for at DECODE time — a canvas premultiplies,
