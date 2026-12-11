@@ -1352,6 +1352,24 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
 }
 .hud-zone { position: absolute; pointer-events: auto; }
 
+/* A map's script has re-arranged the console (GameHud.applyStockLayout, compat/stockFrames.ts).
+   `hud-stock-hidden` is a piece the script took away; `hud-stock-free` is a container whose
+   pieces the script placed one by one, so it stops laying them out and stops being a thing to
+   click; `hud-stock-placed` is one of those pieces. The info panel goes INVISIBLE rather than
+   away — it stays the box its pieces are sized against (its `cqw`) — and each placed piece
+   turns itself back on. */
+.hud-stock-hidden { display: none !important; }
+/* The map's FDF gives these faces `AlphaMode "ADD"`: black is nothing, as on its own buttons. */
+.hud-stock-sys { background: center / 100% 100% no-repeat; mix-blend-mode: screen; pointer-events: auto; }
+.hud-stock-sys:hover, .hud-stock-sys.pad-hover { filter: brightness(1.35); }
+.hud-command.hud-stock-free,
+.hud-inventory.hud-stock-free { display: block; pointer-events: none; background: none; border: none; }
+.hud-inv-grid.hud-stock-free { display: block; position: static; height: 100%; }
+.hud-stock-free .hud-slot.hud-stock-placed { pointer-events: auto; }
+.hud-info-text.hud-stock-free { visibility: hidden; pointer-events: none; background: none; border: none; box-shadow: none; }
+.hud-info-text.hud-stock-free .hud-stat-cols { transform: none; }
+.hud-info-text.hud-stock-free .hud-stock-placed { visibility: visible; pointer-events: auto; margin: 0; white-space: nowrap; }
+
 /* The minimap frame. The map picture inside it (.hud-minimap-view) is contain-fitted
    to the map's aspect and centred on both axes, so a square map fills the frame while
    a non-square one letterboxes over this dark backing rather than stretching (#42).

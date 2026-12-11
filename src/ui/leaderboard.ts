@@ -69,7 +69,23 @@ export class LeaderboardOverlay {
    *  isn't up). The timer-dialog stack hangs below it, so the two never overlap — as in WC3.
    *  MARGIN_Y is the shared top inset, so this is the board's own height. */
   occupiedHeight(): number {
-    return this.screen ? this.lastHeight : 0;
+    return this.screen && this.chrome ? this.lastHeight : 0;
+  }
+
+  /**
+   * A map's script took the board's BACKDROP away (`LeaderboardBackdrop`, `LeaderboardTitle` by
+   * name — compat/stockFrames.ts). That is the "full-screen parent" idiom: a leaderboard made
+   * only so there is a frame to hang a custom UI on, sized to nothing and stripped of its art
+   * (Gaias Retaliation creates one titled "title"). With no backdrop the board is not drawn.
+   */
+  setChrome(backdrop: boolean, _title: boolean): void {
+    if (backdrop === this.chrome) return;
+    this.chrome = backdrop;
+    this.applyChrome();
+  }
+  private chrome = true;
+  private applyChrome(): void {
+    if (this.screen) this.screen.element.style.display = this.chrome ? "" : "none";
   }
 
   /** `skin` is the war3skins.txt section the panel's chrome is decorated from — WC3 gives
@@ -119,6 +135,7 @@ export class LeaderboardOverlay {
         // kill bumped its revision. That was the "the label vanishes when I hit F11" bug.
         onBuild: (screen) => this.paintRows(screen, lb),
       });
+      this.applyChrome();
       prev?.dispose(); // swap only once the new one is up, so the board never blinks
     } catch (err) {
       console.warn("[leaderboard] could not mount the FDF panel:", err);

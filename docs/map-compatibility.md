@@ -1304,6 +1304,78 @@ answer where the sim keeps a value (`src/compat/blzFields.ts` lists which);
 all: `RACE_PREF_FORSAKEN` (docs/patches.md) and `ITEM_TYPE_EQUIPMENT`, whose index is 1.30.4's
 own `ITEM_TYPE_UNKNOWN`.
 
+### Gaias Retaliation — a HUD built out of the game's own console
+
+Gaias Retaliation ORPG (`GaiasORPG_v1_3A`) does not draw a HUD beside the console: it takes the
+console APART. One function hides everything (`BlzHideOriginFrames(true)`, then
+`ConsoleTopBar`, `ConsoleBottomBar` and `ConsoleUIBackdrop` by name), brings pieces back one by
+one, and puts each where it wants it — twelve `CommandButton_<i>` in ONE row at 0.77 scale, the
+six `InventoryButton_<i>` as a 2 × 3 block, the minimap in the bottom-left corner, the Quests /
+Menu / Allies / Log buttons in a column of round buttons of its own — and it READS the console
+too: its health bar is the portrait's "657 / 657" parsed every 0.04 s.
+
+`src/compat/stockFrames.ts` is the dictionary between those 1.32 frame names and the widgets
+our console is made of, and `GameHud.applyStockLayout` places the widgets. The rules:
+
+- **Shown is read off outcomes.** A stock piece is on screen when every frame in its chain is
+  visible AND, if `BlzHideOriginFrames` is in force, one of them was shown or re-parented
+  AFTER it. That is what makes a map that only hides (Test of Balance) still lose everything.
+- **Only what the script pinned is placed.** An absolute point pins edges; a piece with a
+  corner and a scale is our own cell × that scale from the corner. The script's pitch for the
+  command row, 0.0305, is our cell (0.0396) × 0.77 — which is the check that the sizes agree.
+- **An anchor on one of the map's own frames** is solved off where that frame was drawn
+  (`ScriptFrameOverlay.rectOf`), so the console is laid out again for 400 ms after the frame
+  model changes. A text piece pinned by two such anchors is `worn`: the map draws that text
+  itself and ours is not drawn twice.
+- **The portrait is not drawn once it is moved.** The engine renders it UNDER every frame and
+  a custom HUD tucks it behind a panel; our console stacks above the map's frames.
+- **The HUD root stays up.** Chat, game messages and the error line live in it and are no part
+  of the console; before this, `BlzHideOriginFrames` took them too.
+- **The system buttons** follow the map's own `UpperButtonBarFrame` (its TOC redefines the
+  file): size and pitch from that FDF, the corner from the script's anchor on the first button,
+  the faces from the textures it paints by name (`SystemColumn`).
+- **A leaderboard with no backdrop is not drawn** — the "full-screen parent" idiom.
+
+Two engine bugs the map found, neither about stock frames:
+
+- **A frame setter in an extra `GetLocalPlayer` pass reached this screen.** The interpreter
+  re-runs a local-player block once per other viewer with world writes refused
+  (`Runtime.presentationOnly`); the frame model is ONE screen, this machine's, so its setters
+  are refused there as well. Without it a HUD built once per player and shown inside
+  `if Player(i) == GetLocalPlayer()` drew all six copies on top of each other.
+- **A SIMPLEBUTTON's inline `Texture` / `String` blocks were never drawn** — only the four
+  named face templates were. A custom button whose art the script sets on that child had none.
+
+Picking a hero found four more:
+
+- **A shop need not be a building.** The class picker is a row of Neutral Passive HEROES, each
+  with `Sellunits` naming its own hero; the Brave Soul buys one. The command card only offered
+  a foreign shop's wares when the shop was a building, and `train` asked for a building's
+  queue. A shop that is a unit now shows its shelf, and its sale — which takes no time anyway
+  (`SHOP_HIRE_TIME` = 0) — is handed over at once from where the seller stands
+  (`SimWorld.enqueueTrain`).
+- **`BlzFrameSetLevel` decides what draws on top**, not the order frames were made in. The
+  health bar's fill (level 1) is made after its text (level 3) and covered "657 / 657"; a
+  level is now the frame's CSS `z-index`.
+- **`BlzFrameSetTextAlignment` reached nothing.** It is read for each value's own axis (TOP /
+  MIDDLE / BOTTOM vertical, LEFT / CENTER / RIGHT horizontal), because the common idiom passes
+  `TEXT_JUSTIFY_CENTER, TEXT_JUSTIFY_MIDDLE` the "wrong" way round and draws centred text.
+- **A TEXT made by type draws at 0.010**, measured off the recording (`DEFAULT_TEXT_HEIGHT`);
+  at the 0.013 we had assumed, the threat meter's title wrapped and was clipped.
+
+And the map grants every player control of its "Allied Forces" computer, which put our
+engine-drawn Team Resources board on screen; it is drawn in the multiboard frame, so the map's
+`MultiboardAllowDisplayBJ(false)` now hides it too.
+
+And the load itself: the map has 71 110 doodads over 989 imported models, and each doodad
+fetched and parsed its model again because bytes handed to the viewer are not cached by path.
+Every string load now goes through the scene's caching solver (`viewer.load` wrapper in
+`mapViewer.ts`), the doodad click search and the walkable-deck lookup are spatial hashes, and
+the script-frame overlay keeps its decoded art across rebuilds.
+
+A texture the install does not have (the map names Reforged's `_hd.w3mod:textures\…`) is drawn
+flat GREY — `greyMissingTexture` re-uploads the viewer's stand-in texture, which was white.
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

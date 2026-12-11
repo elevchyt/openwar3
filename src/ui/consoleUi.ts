@@ -227,13 +227,42 @@ export class ConsoleUi {
     this.backdropShown = on;
     this.applyScriptHides();
   }
+  /**
+   * The console ART itself, a half at a time: 1.32 named the two bands `ConsoleTopBar` and
+   * `ConsoleBottomBar`, and a map with a HUD of its own hides both by name (Gaias Retaliation;
+   * compat/stockFrames.ts). The top half takes everything that hangs in it — the resource
+   * readout, the four buttons and the day/night medallion — which is what the real client is
+   * left showing with that map: nothing along the top edge at all.
+   */
+  setArtVisible(top: boolean, bottom: boolean): void {
+    if (top === this.artTop && bottom === this.artBottom) return;
+    this.artTop = top;
+    this.artBottom = bottom;
+    this.applyScriptHides();
+  }
+  private artTop = true;
+  private artBottom = true;
   private originHidden = false;
   private backdropShown = true;
   private applyScriptHides(screen: FdfScreen | null = this.screen): void {
     if (!screen) return;
+    // Which half a piece belongs to is where it IS: the strip is one frame carrying two runs
+    // of texture told apart only by their anchors (see the header), and the bars and the clock
+    // are hung on it afterwards.
+    const root = screen.frame("ConsoleUI") ?? screen.element;
+    const box = root.getBoundingClientRect();
+    if (box.height > 0) {
+      const mid = box.top + box.height / 2;
+      for (const el of new Set<Element>([...root.children, ...screen.element.children])) {
+        if (el === root || !(el instanceof HTMLElement)) continue;
+        const r = el.getBoundingClientRect();
+        if (!r.width && !r.height) continue;
+        el.style.visibility = ((r.top + r.bottom) / 2 < mid ? this.artTop : this.artBottom) ? "" : "hidden";
+      }
+    }
     const buttons = screen.frame("UpperButtonBarFrame");
-    if (buttons) buttons.style.visibility = this.originHidden ? "hidden" : "";
-    for (const el of screen.element.querySelectorAll<HTMLElement>(".console-backing")) el.style.visibility = this.backdropShown ? "" : "hidden";
+    if (buttons) buttons.style.visibility = this.originHidden || !this.artTop ? "hidden" : "";
+    for (const el of screen.element.querySelectorAll<HTMLElement>(".console-backing")) el.style.visibility = this.backdropShown && this.artBottom ? "" : "hidden";
   }
 
   /**
@@ -255,6 +284,7 @@ export class ConsoleUi {
     this.shown = on;
     const el = this.screen?.element;
     if (el) el.style.display = on ? "" : "none";
+    if (on) this.applyScriptHides(); // measured, so it could not be applied while hidden
   }
 
   /** Re-ask `disabledPanels` and redress the four buttons. Applied in place — a rebuild would
@@ -464,10 +494,10 @@ export class ConsoleUi {
         // that runs on EVERY build instead of only the first.
         onBuild: (built) => {
           this.backing(built);
-          this.applyScriptHides(built);
           this.paint(built);
           this.hoverZones(built);
           this.mountClock(built);
+          this.applyScriptHides(built); // after the clock: it sorts what hangs in each half
           this.applyEnabled(built);
           this.mountQuestGlow(built);
           this.applyObserver(built);

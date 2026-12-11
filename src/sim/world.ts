@@ -6796,6 +6796,14 @@ export class SimWorld {
   enqueueTrain(buildingId: number, unitId: string, buildTime: number, free = false, buyer?: number): boolean {
     const u = this.units.get(buildingId);
     const b = u?.building;
+    // A shop that is not a BUILDING — an RPG's vendor standing in the street — has no queue,
+    // and needs none: what it sells is handed over at once (the HIRE branch below), from where
+    // it stands. Gaias Retaliation's class picker is a row of such units, each selling a hero.
+    if (u && !b && buildTime <= 0 && this.isShopUnit(buildingId)) {
+      this.noteTrain(buildingId, unitId, "start");
+      this.completeTrain(u, { rallyX: u.x, rallyY: u.y, rallyKind: "none", rallyTargetId: -1 }, unitId, buyer);
+      return true;
+    }
     if (!u || !b || b.queue.length >= MAX_BUILD_QUEUE) return false;
     this.noteTrain(buildingId, unitId, "start"); // EVENT_(PLAYER_)UNIT_TRAIN_START
     // A HIRE is not production, so it never touches the queue. A shop hands the unit over at
@@ -6832,7 +6840,7 @@ export class SimWorld {
    *  pillar is Player(0)'s, every seat hires its hero off it, and with the building's owner as
    *  the answer all four heroes of a four-player game were born Red's. Single player could not
    *  show it — the one person in the match IS the pillar's owner. */
-  private completeTrain(u: SimUnit, b: BuildingState, unitId: string, buyer?: number): void {
+  private completeTrain(u: SimUnit, b: RallyPoint, unitId: string, buyer?: number): void {
     const sold = buyer !== undefined && (u.neutralPassive || this.shopWaresOf(u.id).units.includes(unitId));
     const owner = sold ? buyer! : u.owner;
     this.trainCompletions.push({ buildingId: u.id, unitId, owner, x: u.x, y: u.y, rallyX: b.rallyX, rallyY: b.rallyY, rallyKind: b.rallyKind, rallyTargetId: b.rallyTargetId });

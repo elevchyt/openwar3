@@ -1140,6 +1140,9 @@ export interface EngineHooks {
   hideOriginFrames?(hide: boolean): void;
   /** BlzFrameSetVisible on `ConsoleUIBackdrop` — the black box behind the bottom console. */
   setConsoleBackdropVisible?(visible: boolean): void;
+  /** What one of the console's own readouts says right now — `BlzFrameGetText` on the
+   *  portrait's hit points or mana, the selection's name or its class line (compat/stockFrames.ts). */
+  stockFrameText?(which: "hp" | "mana" | "name" | "class"): string;
   /** UnitId / UnitId2String — a unit type by its internal UnitUI `name`, and back. */
   unitTypeByName?(name: string): string;
   unitTypeName?(typeId: string): string | undefined;

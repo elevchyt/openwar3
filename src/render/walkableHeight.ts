@@ -223,6 +223,11 @@ class WalkableSurface {
  * Empty on most maps and on every melee map in the game, which is why the query starts with a
  * length check: this costs literally nothing where there are no bridges.
  */
+/** The side of one cell of `WalkableSurfaces.index`, in world units. Ours: four terrain
+ *  cells, so a bridge lands in a handful and a point's list is short. */
+const INDEX_CELL = 512;
+const NO_SURFACES: readonly WalkableSurface[] = [];
+
 export class WalkableSurfaces {
   private readonly surfaces: WalkableSurface[] = [];
   /** The decks that RISE — a Volcano's cone (`Volc` is `walkable`), whose whole mesh hangs on one
@@ -232,6 +237,13 @@ export class WalkableSurfaces {
   /** So the same destructible is never added twice — the doodad pass runs every frame until
    *  the last model has streamed in, and a bridge's model may arrive on any of them. */
   private readonly seen = new Set<number>();
+  /** `surfaces` by the coarse cell their bounds overlap. Both queries below are asked per
+   *  POINT — the fog's level field asks one for every vision cell of the map, and every unit
+   *  asks the other every step — and walking every deck for each was fine for a map with four
+   *  bridges and 22 s of load on one with hundreds of walkable destructibles (Gaias
+   *  Retaliation, profiled). Both answers are a MAX over the decks under the point, so which
+   *  order they come in does not matter. */
+  private readonly index = new Map<number, WalkableSurface[]>();
 
   /** Has this destructible (by its .doo id) already been taken? */
   has(destId: number): boolean {
@@ -244,7 +256,22 @@ export class WalkableSurfaces {
     if (this.seen.has(destId)) return;
     this.seen.add(destId);
     const surface = new WalkableSurface(geosets, at);
-    if (Number.isFinite(surface.minX)) this.surfaces.push(surface);
+    if (!Number.isFinite(surface.minX)) return;
+    this.surfaces.push(surface);
+    for (let cy = Math.floor(surface.minY / INDEX_CELL); cy <= Math.floor(surface.maxY / INDEX_CELL); cy++) {
+      for (let cx = Math.floor(surface.minX / INDEX_CELL); cx <= Math.floor(surface.maxX / INDEX_CELL); cx++) {
+        const key = cx * 65536 + cy;
+        const cell = this.index.get(key);
+        if (cell) cell.push(surface);
+        else this.index.set(key, [surface]);
+      }
+    }
+  }
+
+  /** The decks whose bounds reach the index cell (x, y) is in — every deck that could be
+   *  under the point, and usually none. */
+  private near(x: number, y: number): readonly WalkableSurface[] {
+    return this.index.get(Math.floor(x / INDEX_CELL) * 65536 + Math.floor(y / INDEX_CELL)) ?? NO_SURFACES;
   }
 
   /** Put a rising deck under the world; `lift` is how far its mesh is off its rest pose now. */
@@ -264,6 +291,7 @@ export class WalkableSurfaces {
 
   clear(): void {
     this.surfaces.length = 0;
+    this.index.clear();
     this.seen.clear();
     this.moving.clear();
   }
@@ -280,7 +308,7 @@ export class WalkableSurfaces {
   heightAt(x: number, y: number): number {
     if (!this.surfaces.length && !this.moving.size) return -Infinity;
     let best = -Infinity;
-    for (const s of this.surfaces) {
+    for (const s of this.near(x, y)) {
       const z = s.heightAt(x, y);
       if (z > best) best = z;
     }
@@ -307,7 +335,7 @@ export class WalkableSurfaces {
     let level = cliff(x, y);
     if (!this.surfaces.length) return level;
     let floor: number | undefined;
-    for (const s of this.surfaces) {
+    for (const s of this.near(x, y)) {
       const z = s.heightAt(x, y);
       if (z === -Infinity) continue;
       floor ??= ground(x, y);
