@@ -1374,6 +1374,9 @@ export interface EngineHooks {
   customCampaignButtonVisible?(index: number): boolean | undefined;
   /** PauseGame — CustomVictoryDialogBJ freezes a single-player game under its dialog. */
   pauseGame?(flag: boolean): void;
+  /** IsNoVictoryCheat / IsNoDefeatCheat — the `itvexesme` / `strengthandhonor` cheats. */
+  noVictoryCheat?(): boolean;
+  noDefeatCheat?(): boolean;
   /** EnableUserUI(false) — hide the HUD (the victory dialog does this in campaigns). */
   enableUserUi?(flag: boolean): void;
   // --- the trigger's AUDIO output (7.20) ---

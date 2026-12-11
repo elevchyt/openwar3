@@ -98,6 +98,10 @@ export interface FrameModel {
   lib: FdfLibrary;
   /** Those same FDF files as text, for the renderer's own library. */
   sources: Array<{ id: string; text: string }>;
+  /** The game's own FrameDef.toc has been read into `lib` (`gameTemplates`). */
+  gameLoaded: boolean;
+  /** The install's FDF files the script's frames stand on — the renderer loads these by path. */
+  gameFiles: Set<string>;
   /** Bumped by everything that changes what is drawn or where. */
   revision: number;
   /** Bumped by a text change alone — the drawing patches those in place. */
@@ -121,13 +125,17 @@ export function frameModel(rt: Runtime): FrameModel {
   let m = models.get(rt);
   if (!m) {
     m = {
-      frames: new Map(), lib: new FdfLibrary(NO_FILES), sources: [], revision: 0, textRevision: 0,
+      frames: new Map(), lib: new FdfLibrary(NO_FILES), sources: [], gameLoaded: false, gameFiles: new Set(),
+      revision: 0, textRevision: 0,
       textChanged: new Set(), events: new Map(),
     };
     models.set(rt, m);
   }
   return m;
 }
+
+/** The list of FDF files the game reads at startup (compat/frames.ts `gameTemplates`). */
+const GAME_TOC = "UI\\FrameDef\\FrameDef.toc";
 
 /** The model's library never reads a file: its sources are handed over as text. */
 const NO_FILES = {
@@ -174,6 +182,31 @@ export function registerFrameNatives(rt: Runtime): void {
   };
   const out = (f: FrameObj | undefined): JassValue => (f ? jHandle(f.handleId, "framehandle") : JNULL);
 
+  // --- the game's own templates ---------------------------------------------------------
+  // The game reads every file its `UI\FrameDef\FrameDef.toc` lists at startup, and a script
+  // may stamp ANY template in them with no .toc of its own — "ScriptDialogButton"
+  // (ScriptDialog.fdf), "EscMenuEditBoxTemplate" (EscMenuTemplates.fdf),
+  // "QuestButtonBackdropTemplate" (QuestDialog.fdf), even a glue file's
+  // "TeamLabelTextTemplate" (BattleNetProfilePanel.fdf): W3Champions' Legion TD builds its
+  // panels out of all four. Read the first time a script asks for a template, through the
+  // same reader as a map's .toc (so a map file of the same path wins, as in the game).
+  const gameTemplates = (c: NativeCtx): void => {
+    const m = model(c);
+    if (m.gameLoaded) return;
+    m.gameLoaded = true;
+    const read = c.rt.hooks?.readMapFile;
+    const toc = read?.(GAME_TOC);
+    if (!read || !toc) return;
+    for (const line of decodeGameText(toc).split(/\r?\n/)) {
+      const fdf = line.trim();
+      if (/\.fdf$/i.test(fdf)) m.lib.loadSync(fdf, read);
+    }
+  };
+  /** Note the install files behind a template, for the renderer (`FrameModel.gameFiles`). */
+  const useTemplate = (c: NativeCtx, name: string): void => {
+    for (const f of model(c).lib.filesBehind(name)) model(c).gameFiles.add(f);
+  };
+
   // --- the TOC ----------------------------------------------------------------------
   // A .toc lists the .fdf files a map wants loaded, one path per line, relative to the archive
   // root (Test of Balance: "BoxedText.fdf", "HeroIcon.fdf"). Each is read here, while the
@@ -207,6 +240,8 @@ export function registerFrameNatives(rt: Runtime): void {
   // file defines still gets a frame — typed FRAME, and said once — because a null here would
   // silently end the script's UI function.
   const stamp = (c: NativeCtx, name: string, parent: number, ctx: number): FrameObj => {
+    gameTemplates(c);
+    useTemplate(c, name);
     const tmpl = model(c).lib.resolveRoot(name);
     const root = make(c, name, ctx, false, parent, tmpl?.type ?? "FRAME");
     root.template = name;
@@ -236,6 +271,10 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzCreateFrameByType", (c, a) => {
     const f = make(c, asStr(a[1]), asInt(a[4]), false, handleOf(a[2] ?? JNULL), asStr(a[0]).toUpperCase() || "FRAME");
     f.inherits = asStr(a[3]);
+    if (f.inherits) {
+      gameTemplates(c);
+      useTemplate(c, f.inherits);
+    }
     return out(f);
   });
   def(rt, "BlzDestroyFrame", (c, a) => {

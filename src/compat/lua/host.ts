@@ -1,6 +1,6 @@
 import { lua, lauxlib, lualib, to_luastring, to_jsstring, type LuaState } from "fengari";
 import type { Interpreter } from "../../jass/interpreter";
-import type { HostFunction, Runtime } from "../../jass/runtime";
+import type { HostFunction, JassArray, Runtime } from "../../jass/runtime";
 import { rawcodeToInt } from "../../jass/lexer";
 import { asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, type JassValue } from "../../jass/values";
 import { installOs, matchEpoch } from "./osLib";
@@ -405,6 +405,28 @@ export function createLuaMapScript(
     });
   };
 
+  /**
+   * A blizzard.j (or common.j) ARRAY global as a Lua table. In Reforged, blizzard.j is itself
+   * compiled to Lua, so `bj_FORCE_PLAYER` is an ordinary table a map indexes —
+   * `ForceAddPlayer(bj_FORCE_PLAYER[i], …)` — while here the array lives in the JASS runtime
+   * (`Runtime.globalArrays`) and the globals bridge used to read only SCALARS, answering nil
+   * for every array: W3Champions' Legion TD 11.4 died in its first second on
+   * "attempt to index a nil value" doing exactly that. The table holds nothing itself; reads
+   * and writes go straight through to the one JassArray, so blizzard.j's own functions and the
+   * map see the same slots (a write coerces to the element type as a JASS `set` does). An
+   * index is truncated to an integer, as JASS has no other kind.
+   */
+  const pushArrayProxy = (S: LuaState, arr: JassArray): void => {
+    const slot = (C: LuaState): number => Math.trunc(asNum(read(C, 2)));
+    lua.lua_createtable(S, 0, 0);
+    lua.lua_createtable(S, 0, 2);
+    lua.lua_pushjsfunction(S, (C: LuaState) => { push(C, arr.get(slot(C))); return 1; });
+    lua.lua_setfield(S, -2, to_luastring("__index"));
+    lua.lua_pushjsfunction(S, (C: LuaState) => { arr.set(slot(C), read(C, 3)); return 0; });
+    lua.lua_setfield(S, -2, to_luastring("__newindex"));
+    lua.lua_setmetatable(S, -2);
+  };
+
   /** `FourCC("hfoo")` — a rawcode as the integer a JASS literal would have been. */
   const pushFourCC = (S: LuaState): void => {
     lua.lua_pushjsfunction(S, (C: LuaState) => {
@@ -447,6 +469,9 @@ export function createLuaMapScript(
       // A JASS GLOBAL is read LIVE and never cached (see note 1).
       const g = rt.globals.get(key);
       if (g !== undefined) { push(S, g); return 1; }
+      // A JASS ARRAY global is a table whose slots ARE the array's (see `pushArrayProxy`).
+      const arr = rt.globalArrays.get(key);
+      if (arr !== undefined) { pushArrayProxy(S, arr); cacheGlobal(S, key); return 1; }
       if (INTERCEPTED.has(key)) { pushWaitClosure(S); cacheGlobal(S, key); return 1; }
       if (LUA_ONLY.has(key)) { pushFourCC(S); cacheGlobal(S, key); return 1; }
       // A name the runtime knows how to call: a native, a blizzard.j function, or a native

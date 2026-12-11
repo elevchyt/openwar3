@@ -617,7 +617,7 @@ diff --git a/dist/cjs/parsers/mpq/isarchive.js b/dist/cjs/parsers/mpq/isarchive.
 index fbd43cb761b6de95a8a74aacc2f3087203c5c9e7..bf8e927987f5295727656033499491fa082810df 100644
 --- a/dist/cjs/parsers/mpq/isarchive.js
 +++ b/dist/cjs/parsers/mpq/isarchive.js
-@@ -11,7 +11,11 @@ function searchHeader(bytes) {
+@@ -11,7 +11,25 @@ function searchHeader(bytes) {
          const base = i * 512;
          // Test 'MPQ\x1A'.
          if (bytes[base] === 77 && bytes[base + 1] === 80 && bytes[base + 2] === 81 && bytes[base + 3] === 26) {
@@ -626,7 +626,21 @@ index fbd43cb761b6de95a8a74aacc2f3087203c5c9e7..bf8e927987f5295727656033499491fa
 +            // (e.g. War3.mpq) embed maps whose own MPQ headers appear later in the
 +            // file; keeping the last match read an 18-file stub instead of the real
 +            // archive. Maps (HM3W at 0) still resolve to their MPQ header at 512.
-+            return base;
++            //
++            // OpenWar3: ...but the first header whose TABLES ARE IN THE FILE. A protector may put
++            // a DECOY header at 512 — the signature followed by noise — and the real one on a
++            // later 512-byte boundary: W3Champions' Legion TD 11.4 has its decoy at 512 (hash
++            // table "at" 0xec2e8a9b in a 31 MB file) and the real header at 1024. Storm, which the
++            // game reads maps with, keeps scanning past a header like that (StormLib calls it a
++            // fake MPQ header). Positions wrap in 32 bits ("MoonLight", see archive.js), so this
++            // is asked after the wrap. With no plausible header at all, the first one stands.
++            if (offset === -1) offset = base;
++            if (base + 32 <= bytes.byteLength) {
++                const u32 = (at) => (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24)) >>> 0;
++                const hashPos = (u32(base + 16) + base) >>> 0;
++                const blockPos = (u32(base + 20) + base) >>> 0;
++                if (hashPos < bytes.byteLength && blockPos < bytes.byteLength) return base;
++            }
          }
      }
      return offset;
@@ -1258,6 +1272,23 @@ index 26347d6d988194c95415c2a40597123e80bd61a2..3d28cc4165be8474ed4005abfe3ce726
          this.webglResource = id;
      }
  }
+diff --git a/dist/cjs/viewer/handlers/dds/texture.js b/dist/cjs/viewer/handlers/dds/texture.js
+index 308d9278e041fa24b83dd42fafa27d76685138ba..2b028300c18526976cf689a5b4de6804a2f7b982 100644
+--- a/dist/cjs/viewer/handlers/dds/texture.js
++++ b/dist/cjs/viewer/handlers/dds/texture.js
+@@ -22,7 +22,11 @@
+         const compressedTextures = webgl.extensions['WEBGL_compressed_texture_s3tc'];
+         const format = image.format;
+         let internalFormat = 0;
+-        if (compressedTextures) {
++        // OpenWar3: S3TC wants a level-0 image whose sides are whole 4x4 blocks
++        // (WEBGL_compressed_texture_s3tc: INVALID_OPERATION otherwise, in WebGL 1 and 2 alike),
++        // where Direct3D takes any size. W3Champions' Legion TD loading screen is a 1672x941
++        // DXT5, which left the screen black; such an image goes to the client-side decoder below.
++        if (compressedTextures && image.width % 4 === 0 && image.height % 4 === 0) {
+             if (format === image_1.FOURCC_DXT1) {
+                 internalFormat = compressedTextures.COMPRESSED_RGB_S3TC_DXT1_EXT;
+             }
 diff --git a/dist/cjs/viewer/handlers/mdx/attachmentinstance.js b/dist/cjs/viewer/handlers/mdx/attachmentinstance.js
 index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7c2882e6b 100644
 --- a/dist/cjs/viewer/handlers/mdx/attachmentinstance.js

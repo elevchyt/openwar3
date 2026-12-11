@@ -15678,6 +15678,13 @@ export class SimWorld {
       // the weapon as unrestricted rather than silently disarming the unit.
       if (!w.targets.length) return w;
       if (w.targets.includes(targetKeyOf(t))) return w;
+      // …and a list that names no KIND at all restricts no kind — the rule an ability row
+      // already follows (sim/targeting.ts). W3Champions' Legion TD gives every wave creep
+      // `ua1g=enemies,vulnerable` (its Crab is a Footman with that one edit), and those creeps
+      // walk down the lane and hit the fighters and the King's STRUCTURE; read as an allow-list
+      // of kinds it named none, so every wave stood at its spawn with every attack refused.
+      // (`none` is the editor's own word for "targets nothing", and keeps meaning that.)
+      if (!w.targets.includes("none") && !w.targets.some((k) => WEAPON_KIND_WORDS.has(k))) return w;
     }
     return null;
   }
@@ -36646,6 +36653,10 @@ const ATTACK_KIND_ERRORS: Readonly<Record<string, string>> = {
   tree: "Notree", // "Unable to target trees."
   item: "Noitem", // "Unable to target items."
 };
+
+/** Every answer `targetKeyOf` can give — the KIND half of a weapon's Targets Allowed
+ *  (`UI\UnitEditorData.txt` [targetList]); the rest of the list is allegiance and state. */
+const WEAPON_KIND_WORDS: ReadonlySet<string> = new Set(["ground", "air", "structure", "ward", "item", "debris", "tree", "wall", "bridge", "decoration"]);
 
 function targetKeyOf(t: SimUnit): string {
   // …and a WEBBED flyer answers to `ground`, because that is where it is. Web's whole point is

@@ -119,10 +119,12 @@ export function registerDialogNatives(rt: Runtime): void {
   });
   // EnableUserControl is REAL now (7.24, natives/cinematic.ts) — a cinematic takes the mouse
   // and keyboard away from the player, and hands them back when it ends.
-  // AllowVictoryDefeat gates the whole end-game path on these two. They report the "no
-  // victory"/"no defeat" CHEATS being off — which they are; we implement no cheat codes.
-  def(rt, "IsNoVictoryCheat", () => jBool(false));
-  def(rt, "IsNoDefeatCheat", () => jBool(false));
+  // AllowVictoryDefeat gates the whole end-game path on these two: the single-player cheats
+  // `itvexesme` ("no victory") and `strengthandhonor` ("no defeat" — keep playing after a
+  // loss), RtsController.cheat. A map may ask them itself: W3Champions' Legion TD spares a
+  // player its "W3C ONLY" defeat when IsNoDefeatCheat is true.
+  def(rt, "IsNoVictoryCheat", (c) => jBool(c.rt.hooks?.noVictoryCheat?.() ?? false));
+  def(rt, "IsNoDefeatCheat", (c) => jBool(c.rt.hooks?.noDefeatCheat?.() ?? false));
   // RestartGame — the defeat dialog's Restart (and its Reduce Difficulty, which is the same
   // button with a lower difficulty set in front of it). See Runtime.restartGame.
   def(rt, "RestartGame", (c, a) => {

@@ -2,6 +2,8 @@ import ModelViewerCtor from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import mdxHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/mdx/handler";
 import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
 import tgaHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/tga/handler";
+import ddsHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/dds/handler";
+import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import { LOAD_BAR_MODEL } from "../data/loadingScreens";
 import { UI_HEIGHT, UI_WIDTH } from "../ui/fdf/layout";
 import type { DataSource } from "../vfs/types";
@@ -67,6 +69,9 @@ interface MdxInstance {
   setScene(scene: unknown): void;
   setSequence(index: number): void;
   setSequenceLoopMode(mode: number): void;
+  setLocation(v: Float32Array | number[]): void;
+  setScale(v: Float32Array | number[]): void;
+  isVisible(camera: unknown): boolean;
 }
 interface MdxModel {
   sequences: Array<{ name: string; interval: Int32Array | number[] }>;
@@ -117,6 +122,8 @@ export class LoadingScene {
   private raf = 0;
   private last = 0;
   private progress = 0;
+  /** A background authored WIDER than the 0.8 box (a 1.32+ editor's), and its x span. */
+  private wide: { instance: MdxInstance; min: number; max: number } | null = null;
 
   /** `transparent` composites the bar over whatever is behind the canvas instead of painting the
    *  screen black — what the UPDATE overlay wants (ui/updateOverlay.ts), where the bar is the only
@@ -140,6 +147,11 @@ export class LoadingScene {
     // missing-texture white — the whole screen a blank page under the blurb. The match's own
     // viewer (War3MapViewer) has always registered it.
     viewer.addHandler(tgaHandler);
+    // …and DDS, which a map saved by a 1.32+ editor may name as well: W3Champions' Legion TD's
+    // `war3mapImported\LoadingScreen.mdx` is one plane wearing `Fullscreen.dds`, and with no
+    // handler the texture failed to load and the whole screen stayed black. The match's viewer
+    // registers it already (War3MapViewer's constructor).
+    viewer.addHandler(ddsHandler);
 
     const scene = viewer.addScene();
     scene.alpha = transparent; // the loading screen is the whole picture; nothing shows behind it
@@ -173,7 +185,11 @@ export class LoadingScene {
     const bg = background ? await this.model(background.path) : null;
     // A campaign background's clip is chosen by NUMBER, not by name — one model serves a whole
     // campaign and `[LoadingScreens]` says which of its clips is this chapter's.
-    if (bg && background) this.add(bg, Math.min(background.sequence, bg.sequences.length - 1));
+    if (bg && background) {
+      const instance = this.add(bg, Math.min(background.sequence, bg.sequences.length - 1));
+      const span = background.path && this.vfs.exists(background.path) ? authoredSpan(await this.vfs.read(background.path)) : null;
+      if (span && (span[0] < -SPAN_SLACK || span[1] > UI_WIDTH + SPAN_SLACK)) this.wide = { instance, min: span[0], max: span[1] };
+    }
 
     const barModel = await this.model(LOAD_BAR_MODEL);
     const birth = barModel?.sequences.findIndex((s) => /^birth$/i.test(s.name)) ?? -1;
@@ -272,6 +288,11 @@ export class LoadingScene {
     // location marker is keyed to its own); the bar holds, because it is seeked, not played.
     instance.setSequenceLoopMode(loopMode);
     instance.setSequence(Math.max(0, sequence));
+    // Never culled: this is the whole picture, and the game draws it whatever its bounds say. A
+    // map's own screen may carry no extent at all — W3Champions' Legion TD's one plane says
+    // min = max = 0, a sphere of radius 0 on the corner of the frustum, which the viewer's
+    // sphere test threw away, leaving the screen black behind the bar.
+    instance.isVisible = (): boolean => true;
     this.instances.push(instance);
     return instance;
   }
@@ -292,6 +313,16 @@ export class LoadingScene {
       new Float32Array([0, 1, 0]),
     );
     this.scene.viewport.set([0, 0, w, h]);
+    // A background authored for the WIDE UI of a 1.32+ client spans more than the 0.8 box
+    // (Legion TD's runs x -0.1333…0.9333: 16:9 at height 0.6). That client shows the box's
+    // middle at the screen's own aspect, so such art is drawn UNSTRETCHED — squeezed back by
+    // exactly the stretch the box gets — about the box's centre; a 4:3 screen shows its middle.
+    // The stock screens stay stretched, as 1.30.4 draws them (see the file header).
+    if (this.wide) {
+      const sx = Math.min(1, UI_WIDTH / (UI_HEIGHT * (w / h)));
+      this.wide.instance.setScale([sx, 1, 1]);
+      this.wide.instance.setLocation([(UI_WIDTH / 2) * (1 - sx), 0, 0]);
+    }
   }
 
   private syncCanvasSize(): void {
@@ -302,5 +333,28 @@ export class LoadingScene {
       this.canvas.height = h;
       this.frameCamera();
     }
+  }
+}
+
+/** How far past the 0.8 box a background's geometry may reach and still be a 4:3 screen. */
+const SPAN_SLACK = 0.01;
+
+/** The x span of a loading model's geometry, read off its own vertices — the viewer keeps only
+ *  GPU buffers, and a map's model may state no extent to read instead. */
+function authoredSpan(bytes: Uint8Array): [number, number] | null {
+  try {
+    const m = new MdlxModel();
+    m.load(bytes);
+    let min = Infinity;
+    let max = -Infinity;
+    for (const g of m.geosets) {
+      for (let i = 0; i < g.vertices.length; i += 3) {
+        min = Math.min(min, g.vertices[i]);
+        max = Math.max(max, g.vertices[i]);
+      }
+    }
+    return min <= max ? [min, max] : null;
+  } catch {
+    return null;
   }
 }

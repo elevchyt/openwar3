@@ -1376,6 +1376,52 @@ the script-frame overlay keeps its decoded art across rebuilds.
 A texture the install does not have (the map names Reforged's `_hd.w3mod:textures\…`) is drawn
 flat GREY — `greyMissingTexture` re-uploads the viewer's stand-in texture, which was white.
 
+### W3Champions' Legion TD — a Lua map behind a decoy header
+
+Legion TD 11.4c (Team OZE, from the W3Champions map pack) is a 1.32 Lua map whose script is
+Luraph-obfuscated, behind a protector. Everything it needed was a general gap, and each fix
+names it where it lives:
+
+- **A decoy MPQ header.** The archive carries a fake header at 512 and the real one at 1024;
+  the viewer's `searchHeader` took the first. It now takes the first whose hash and block
+  tables lie inside the file (the `isarchive.js` hunk; `tools/mpq-protection-test.cjs` case 11).
+- **JASS array globals from Lua.** `bj_FORCE_PLAYER[i]` is a table to Lua — a proxy whose
+  `__index`/`__newindex` read and write the live `JassArray` (`compat/lua/host.ts`).
+- **`Player(i)` out of range is null** (28 client slots, `CLIENT_PLAYER_SLOTS`): the script loops
+  `Player(i)` until it gets nothing back.
+- **The game's own FrameDef templates.** `BlzCreateFrame("ScriptDialogButton", …)` names a
+  template from `UI\FrameDef\FrameDef.toc`, which the game loads at startup; a map's frames now
+  find them there, and the files behind each template mount with the map's screen
+  (`compat/frames.ts` `gameTemplates`, `FdfLibrary.loadSync`/`filesBehind`).
+- **Its loading screen** is a map model (`war3mapImported\LoadingScreen.mdx`) over a
+  1672×941 DXT5 `.dds`. Three things kept it black: the loading scene had no DDS handler; S3TC
+  refuses a level-0 image whose sides are not whole 4×4 blocks (INVALID_OPERATION, WebGL 1
+  and 2 alike — the `dds/texture.js` hunk decodes such an image on the CPU instead); and the
+  model states min = max = 0, so the viewer's sphere test culled it (the loading scene never
+  culls). Its plane spans x −0.1333…0.9333 — art for the wide 16:9 UI — and is drawn
+  unstretched about the box's centre, as that client shows it; the stock screens keep
+  stretching.
+- **A builder that gathers nothing.** The builder `u00T` is an Acolyte with a 91-entry
+  "Structures Built" list and no harvest row; a unit with a `Builds` list is a worker
+  (`BUILDER_ONLY`, data/races.ts), so it gets its Build button.
+- **A weapon's Targets Allowed that names no kind restricts no kind.** Every wave creep is
+  `ua1g=enemies,vulnerable` and every fighter `ua1g=enemies`; read as a kind allow-list they
+  hit nothing, and every wave stood at its spawn (`weaponVs`, `WEAPON_KIND_WORDS`;
+  `tools/sim-attack-order-test.cjs`).
+- **`IsNoVictoryCheat`/`IsNoDefeatCheat`** answer the game's `itvexesme`/`strengthandhonor`.
+
+**The W3C lock is left alone.** At 8.68 s the script reads
+`\Legion_TD_TeamOZE\Player 1\W3C\DataW3C.txt` through `Preloader`, syncs it, and defeats every
+player whose file does not carry the token ("This Game Version is for W3C ONLY") unless
+`IsNoDefeatCheat()`. That file is written by the W3Champions client (`launch_preload_write`)
+from its server, so forging it would be getting round the author's platform lock — a player
+who owns the map plays it on W3Champions, and testing here uses `strengthandhonor` (the dev
+drawer's **No Defeat**). The dev boot `?dev&edition=tft&map=Legion&close=1,2,3,4,5,6,7`
+gives the script one seat to sync; open, client-less seats leave its sync loops waiting.
+
+Not yet settled: wave 1 in its `-pracmix` mode is 100 Crabs into one lane. The count is
+decided inside the obfuscated Lua, and nothing published says what the real game spawns.
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

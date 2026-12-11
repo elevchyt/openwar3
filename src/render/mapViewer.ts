@@ -2654,7 +2654,13 @@ export class MapViewerScene {
       // this loader is shared with (weather, lightning, shadows) is tileset art, and those
       // paths pass through untouched.
       const tilesetArt = tilesetOverlay(this.vfs);
+      // The MAP comes first, as it does for every file the game reads: a script's CreateImage
+      // names the map's own art (W3Champions' Legion TD lays `war3mapImported\BarracksIcons\
+      // h04T.blp` on the ground for every unit a barracks offers), and a map may replace a
+      // stock splat as it may any texture.
       const splatLoader = (p: string) => {
+        const own = archive.rawBytes(p.replace(/\//g, "\\"));
+        if (own) return blpToCanvas(own);
         const art = tilesetArt(p, terrain.tileset);
         const b = art.source.rawBytes(art.path);
         return b ? blpToCanvas(b) : null;
@@ -5676,6 +5682,8 @@ export class MapViewerScene {
         if (result === PLAYER_GAME_RESULT_VICTORY && player === this.localPlayer) this.onLocalVictory?.();
       },
       pauseGame: (flag) => (this.scriptPaused = flag),
+      noVictoryCheat: () => this.rts?.noVictory ?? false,
+      noDefeatCheat: () => this.rts?.noDefeat ?? false,
       // SAVED GAMES from the script (natives/saves.ts): requests, carried out between steps.
       saveGame: (name) => void (this.pendingScriptSave = name),
       loadGame: (name) => void (this.pendingScriptLoad = name),
@@ -6796,6 +6804,10 @@ export class MapViewerScene {
     if (!engine || !this.rts) return;
     try {
       engine.interp.advanceTime(dt); // timers + trigger threads (waits) — 7.4a/7.15
+      // …which may have ENDED the match: a script's EndGame leaves the scene from inside this
+      // call (W3Champions' Legion TD when its King falls), and the rest of the pump has no
+      // world to drain.
+      if (!this.rts || this.mapScript !== engine) return;
       // A resumed thread (or any live trigger) may have registered new events — re-derive
       // what the sim needs to record if the registration list changed.
       if (engine.interp.rt.triggerRegs.length !== this.scriptRegCount) this.syncEventCaptures(engine);
@@ -13508,7 +13520,7 @@ export class MapViewerScene {
       skinPath: (key) => this.skinPath(key),
       cheat: (kind) => {
         const on = this.rts?.cheat(kind) ?? false;
-        this.matchLog?.event(`cheat ${kind}${kind === "fastbuild" || kind === "godmode" ? (on ? " on" : " off") : ""}`);
+        this.matchLog?.event(`cheat ${kind}${kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" ? (on ? " on" : " off") : ""}`);
         return on;
       },
       speedBoost: (factor) => (factor === undefined ? this.speedBoost : this.setSpeedBoost(factor)),
@@ -13747,8 +13759,9 @@ export class MapViewerScene {
    * (GlobalStrings.fdf). Single player only — in any other match the line is ordinary chat.
    *
    * `/dev` is OURS (it opens the dev tools panel — a slash command, so it can never collide
-   * with a cheat code the original game has or a word a player means as chat); the other four
-   * are the original game's `whosyourdaddy`, `riseandshine`, `lightsout` and `sharpandshiny`.
+   * with a cheat code the original game has or a word a player means as chat); the rest are the
+   * original game's `whosyourdaddy`, `riseandshine`, `lightsout`, `sharpandshiny`, the instant
+   * victory/defeat pair and `itvexesme`/`strengthandhonor`.
    */
   private typedCheat(text: string): boolean {
     if (!this.cheatsAllowed || !this.rts) return false;
@@ -13765,6 +13778,12 @@ export class MapViewerScene {
     // The original game's instant victory and defeat (RtsController.onEndCheat).
     else if (code === "allyourbasearebelongtous") this.rts.cheat("victory");
     else if (code === "somebodysetupusthebomb") this.rts.cheat("defeat");
+    // ...and its "no victory" / "no defeat", which the SCRIPT asks for (IsNoVictoryCheat).
+    else if (code === "itvexesme") on = this.rts.cheat("novictory");
+    else if (code === "strengthandhonor") {
+      on = this.rts.cheat("nodefeat");
+      this.hud?.markCheat("nodefeat", on);
+    }
     else return false;
     const key = on ? "CHEATENABLED" : "CHEATDISABLED";
     this.hud?.showMessage(this.globalStrings?.strings.get(key) ?? (on ? "Cheat enabled!" : "Cheat disabled!"), -1);

@@ -61,7 +61,7 @@ import { disabledIconPath } from "../data/commandStrings";
 import { observePlayer, type ObserverPlayerView } from "./observerView";
 import { researchableFor, scoreRow, type ScoreRow, type ScoreSeat, type ScoreTable } from "./scoreTable";
 import { type ItemRegistry } from "../data/items";
-import { workerProfileFor, harvestAbilityOf, depotRoleFor, isHarvestCode, type PlayableRace } from "../data/races";
+import { BUILDER_ONLY, workerProfileFor, harvestAbilityOf, depotRoleFor, isHarvestCode, type PlayableRace } from "../data/races";
 import { MeleeAi } from "../ai";
 import { armAiSeats, pickAi } from "./aiSeating";
 import { ScriptAi, type ScriptAiSources } from "../ai/scriptAi";
@@ -79,7 +79,7 @@ import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
 
 /** What the single-player dev tools can do to the local player's side (RtsController.cheat). */
-export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat";
+export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat" | "novictory" | "nodefeat";
 
 // Ties the headless SimWorld to the rendered map (plan §5 vertical slice):
 // seeds movable units from the loaded map, syncs sim state → model instances
@@ -1678,6 +1678,10 @@ export class RtsController {
    *  it runs Blizzard.j's own CustomVictoryBJ / CustomDefeatBJ, which is what a campaign chapter
    *  and a melee map both end through. */
   onEndCheat: ((player: number, won: boolean) => void) | null = null;
+  /** `itvexesme` / `strengthandhonor` are on: what the script's IsNoVictoryCheat /
+   *  IsNoDefeatCheat answer (natives/dialogs.ts). Match state, so a save keeps it. */
+  noVictory = false;
+  noDefeat = false;
   /** A cheat was used — the replay recorder's tap (game/replay.ts). */
   onCheat: ((player: number, kind: CheatKind) => void) | null = null;
   /** …and a selection cheat, with the units it acted on. */
@@ -4974,7 +4978,8 @@ export class RtsController {
     // A worker is whatever CARRIES a harvest ability, not one of five known ids — see
     // workerProfileFor. The map's own builder is a Peasant with `Ahar` and a custom `Builds`
     // list, and without this it had no worker state, so no Build button and no gathering.
-    const profile = workerProfileFor(def.id, innate.map((a) => a.code));
+    // A unit with a `Builds` list and no harvest row is a builder all the same (BUILDER_ONLY).
+    const profile = workerProfileFor(def.id, innate.map((a) => a.code)) ?? (this.tech.builds(def.id).length ? BUILDER_ONLY : null);
     // …and a depot is whatever carries `Artn` ("Return Resources"), whose two Data columns ARE
     // these two flags — so a custom map's own Town Hall takes gold, and the War Mill and the
     // Graveyard take lumber. See depotRoleFor.
@@ -11320,6 +11325,11 @@ export class RtsController {
       this.onEndCheat?.(player, kind === "victory");
       return false;
     }
+    // `itvexesme` / `strengthandhonor`: the script's IsNoVictoryCheat / IsNoDefeatCheat, which
+    // Blizzard.j's MeleeDoDefeat and CustomDefeatBJ ask before ending a game. The game keeps ONE
+    // switch for the match, not one per player — a single-player cheat has one player.
+    if (kind === "novictory") return (this.noVictory = !this.noVictory);
+    if (kind === "nodefeat") return (this.noDefeat = !this.noDefeat);
     if (kind === "day" || kind === "night") {
       // `riseandshine` / `lightsout`: wind the clock to the morning or the evening — the
       // game's own Dawn and Dusk hours (UI\MiscData.txt [Misc], 6.00 and 18.00), the exact

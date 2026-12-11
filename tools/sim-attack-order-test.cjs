@@ -867,5 +867,27 @@ console.log("a target teleported out of sight");
   check(`Hold Position: turns to what it can strike at once (${hold.toFixed(2)}s left)`, hold > 0.3);
 }
 
+// A Targets Allowed list that names no KIND restricts no kind — the rule an ability row already
+// follows. W3Champions' Legion TD gives every wave creep `ua1g=enemies,vulnerable` and every
+// fighter `ua1g=enemies`, and in the game those creeps hit the fighters and the King's
+// structure; read as a kind allow-list they could hit nothing and every wave stood still.
+// `none` keeps meaning nothing, and a list that DOES name a kind still restricts.
+console.log("a weapon whose targets name no kind may hit any kind");
+{
+  const w = new SimWorld(grid(), 1);
+  const slot = (targets) => ({ ...WEAPON(), targets });
+  const crab = addUnit(w, 1, 0, 500, 500, { weapons: [slot(["enemies", "vulnerable"])] });
+  const nothing = addUnit(w, 2, 0, 500, 600, { weapons: [slot(["none"])] });
+  const airOnly = addUnit(w, 3, 0, 500, 700, { weapons: [slot(["air", "enemies"])] });
+  const king = addUnit(w, 4, 1, 560, 500, { weapons: [] });
+  king.targClass = "structure"; // the type's own `targType`, as the registry hands it over
+  const fighter = addUnit(w, 5, 1, 560, 600, { weapons: [] });
+  check("kind-less list hits a structure", w.weaponVs(crab, king) !== null);
+  check("kind-less list hits a ground unit", w.weaponVs(crab, fighter) !== null);
+  check("`none` hits nothing", w.weaponVs(nothing, fighter) === null);
+  check("…and a stock ground-only list still refuses a structure", w.weaponVs(addUnit(w, 6, 0, 500, 800, { weapons: [slot(["ground", "enemies"])] }), king) === null);
+  check("an air-only list still refuses the ground", w.weaponVs(airOnly, fighter) === null);
+}
+
 console.log(failures === 0 ? "\nattack-order: all checks passed" : `\nattack-order: ${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

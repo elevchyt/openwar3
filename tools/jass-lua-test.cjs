@@ -154,6 +154,12 @@ const CHUNK = [
   'function spin() while true do end end',
   'function spinCaught() while true do pcall(spin) end end',
   'function afterSpin() after = after + 1 return after end',
+  // A JASS ARRAY global is a table to Lua — read, written, and seen by JASS (W3Champions'
+  // Legion TD walks bj_FORCE_PLAYER[i] from its first line).
+  'function jassArrayRoundTrip() bj_meleeDefeated[3] = true return tostring(bj_meleeDefeated[3]) .. "|" .. tostring(bj_meleeDefeated[4]) end',
+  // Player() past the client's 28 slots is nil, not a handle — Legion TD loops Player(i)
+  // until it gets one.
+  'function playerPastTable() return Player(28) == nil and Player(27) ~= nil end',
 ].join('\n');
 
 lua.load(CHUNK, 'test.lua');
@@ -183,6 +189,9 @@ check('…and its environment is the sandboxed globals, or the one it is handed'
 check('os.date reads UTC in the C locale', call('osDates').s, '1970-01-01 00:00:00|Thu Jan  1 00:00:00 1970|028 Tue January AM 20');
 check('os.time of a date table, normalised', call('osTimeOf').s, '1580169600|3|1580558400');
 check('os.difftime subtracts', call('osDiff').n, 6);
+check('a JASS array global reads and writes from Lua', call('jassArrayRoundTrip').s, 'true|false');
+check('…and JASS sees the write', interp.rt.globalArrays.get('bj_meleeDefeated').get(3).b, true);
+check('Player(28) is nil', call('playerPastTable').b, true);
 check('an invalid conversion is Lua\'s error', call('osBad').b, false);
 check('math.random rolls what GetRandomInt rolls after SetRandomSeed', call('rollLua').s, call('rollJass').s);
 {

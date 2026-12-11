@@ -33,6 +33,8 @@ export class FdfLibrary {
   /** The FrameDef strings — with the running map's war3mapSkin.txt [FrameDef] on top. */
   readonly strings: Map<string, string> = new OverlaidStrings();
   private loaded = new Set<string>();
+  /** Which file registered a template (lower-cased name → path) — install files only. */
+  private fileOf = new Map<string, string>();
   /** The DecorateFileNames skin table (UI\war3skins.txt): section → key → BLP path. */
   private skins = new Map<string, Map<string, string>>();
   /** Which race's chrome to decorate with — WC3 skins the in-game panels by the local
@@ -79,7 +81,46 @@ export class FdfLibrary {
     // Includes first, so their templates are registered before this file uses them.
     for (const inc of file.includes) await this.loadFile(inc);
     for (const [k, v] of file.strings) if (!this.strings.has(k)) this.strings.set(k, v);
-    for (const frame of file.frames) this.register(frame);
+    for (const frame of file.frames) this.register(frame, false, path);
+  }
+
+  /**
+   * `loadFile` without the wait: the same file, the same first-definition-wins, read through a
+   * SYNCHRONOUS reader — for a script that asks for a template on the line after it creates
+   * nothing else to wait on (compat/frames.ts loads the game's own `FrameDef.toc` this way).
+   * A file the reader cannot supply is skipped, as `loadFile` skips one that does not exist.
+   */
+  loadSync(path: string, read: (path: string) => Uint8Array | null): void {
+    const key = path.toLowerCase();
+    if (this.loaded.has(key)) return;
+    this.loaded.add(key);
+    const bytes = read(path);
+    if (!bytes) return;
+    const file = parseFdf(decodeGameText(bytes));
+    for (const inc of file.includes) this.loadSync(inc, read);
+    for (const [k, v] of file.strings) if (!this.strings.has(k)) this.strings.set(k, v);
+    for (const frame of file.frames) this.register(frame, false, path);
+  }
+
+  /**
+   * Every install file a template stands on: the one that defines it, and the ones behind
+   * each INHERITS it or any frame inside it names. A renderer with a library of its own loads
+   * these (mountFdfScreen's `includeFdf`) rather than the whole FrameDef.toc again.
+   */
+  filesBehind(name: string, out = new Set<string>(), seen = new Set<string>()): Set<string> {
+    const lc = name.toLowerCase();
+    if (seen.has(lc)) return out;
+    seen.add(lc);
+    const f = this.template(name);
+    if (!f) return out;
+    const file = this.fileOf.get(lc);
+    if (file) out.add(file);
+    const walk = (n: FdfFrame): void => {
+      if (n.inherits) this.filesBehind(n.inherits, out, seen);
+      for (const c of n.children) walk(c);
+    };
+    walk(f);
+    return out;
   }
 
   /**
@@ -109,13 +150,17 @@ export class FdfLibrary {
 
   /** Register a frame and its nested named frames as reusable templates. The install's files
    *  keep the FIRST definition of a name; an override (above) replaces it. */
-  private register(frame: FdfFrame, force = false): void {
+  private register(frame: FdfFrame, force = false, file?: string): void {
     if (frame.name) {
       if (force || !this.templates.has(frame.name)) this.templates.set(frame.name, frame);
       const lc = frame.name.toLowerCase();
-      if (force || !this.lowered.has(lc)) this.lowered.set(lc, frame);
+      if (force || !this.lowered.has(lc)) {
+        this.lowered.set(lc, frame);
+        if (file) this.fileOf.set(lc, file);
+        else this.fileOf.delete(lc);
+      }
     }
-    for (const child of frame.children) this.register(child, force);
+    for (const child of frame.children) this.register(child, force, file);
   }
 
   /** Find a named frame/template (case-insensitive fallback). */

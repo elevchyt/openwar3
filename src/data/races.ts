@@ -167,6 +167,20 @@ export const WORKERS: Record<string, WorkerProfile> = {
  * The numbers are still stand-ins — SimWorld.applyHarvestData reads the real rates off the
  * ability's own row — so keying by that row is also what keeps the two in step.
  */
+/**
+ * A unit that BUILDS and gathers nothing: no harvest ability, but a `Builds` list of its own.
+ * The World Editor's "Techtree - Structures Built" is the whole of what makes a builder — the
+ * game hands such a unit its race's Build button with no build ability in its `abilList` — and
+ * that is how every tower-defence builder is made: W3Champions' Legion TD builder `u00T` is an
+ * Acolyte with a list of 91 fighters and not one harvest row. `worker` is the one switch the
+ * Build button, the build order and construction all hang off (SelectionInfo.isWorker), so it
+ * gets one; it carries nothing and every harvest order refuses it (`gold`/`lumber` false).
+ */
+export const BUILDER_ONLY: WorkerProfile = {
+  gold: false, lumber: false, harvestAbility: "", lumberCapacity: 0, lumberPerChop: 0, chopPeriod: 1,
+  goldPerTrip: 0, damagesTree: false, deliversInPlace: false, minesInRing: false,
+};
+
 const WORKER_BY_HARVEST: Record<string, WorkerProfile> = Object.fromEntries(
   Object.values(WORKERS).map((w) => [w.harvestAbility, w]),
 );

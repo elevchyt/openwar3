@@ -116,6 +116,8 @@ export class ScriptFrameOverlay {
         container: this.container,
         vfs: this.files(),
         fdfPath: STRINGS_FDF,
+        // The install's own files the script's templates came out of (compat/frames.ts).
+        includeFdf: [...model.gameFiles],
         rootFrame: SCRIPT_UI_ROOT,
         overlayClass: "fdf-ingame script-frames",
         skin: this.skin,

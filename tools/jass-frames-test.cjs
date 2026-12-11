@@ -69,8 +69,15 @@ Frame "BACKDROP" "BoxedText" INHERITS "BoxedTextBackgroundTemplate" {
 `,
 };
 const hides = [];
+// A path the map does not have is the INSTALL's, as through the game's own archive order — which
+// is where the game's FrameDef.toc and the files it lists come from.
+const INSTALL_UI = join(REPO, 'Warcraft III', 'ExtractedData', 'merged');
+const installFile = (p) => {
+  const f = join(INSTALL_UI, ...p.split(/[\\/]/));
+  return existsSync(f) ? new Uint8Array(readFileSync(f)) : null;
+};
 const hooks = {
-  readMapFile: (p) => (p in FILES ? new TextEncoder().encode(FILES[p]) : null),
+  readMapFile: (p) => (p in FILES ? new TextEncoder().encode(FILES[p]) : installFile(p)),
   hideOriginFrames: (h) => hides.push(['origin', h]),
   stockFrameText: (which) => (which === 'hp' ? '657 / 657' : ''),
   clientSize: () => ({ width: 1600, height: 900 }),
@@ -168,6 +175,12 @@ endfunction
 function NoToc takes nothing returns boolean
     return BlzLoadTOCFile("Missing.toc")
 endfunction
+function GameButton takes nothing returns framehandle
+    return BlzCreateFrame("ScriptDialogButton", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
+endfunction
+function GameEditBox takes nothing returns framehandle
+    return BlzCreateFrameByType("EDITBOX", "LtdBox", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "EscMenuEditBoxTemplate", 0)
+endfunction
 `;
 
 const realInfo = console.info;
@@ -254,6 +267,15 @@ check("a stock readout reads the console's live text", g('stockHp').s, '657 / 65
 check('ConsoleUIBackdrop is as wide as the screen in frame units', +g('stockW').n.toFixed(4), +((1600 / 900) * 0.6).toFixed(4));
 check("a setter inside another seat's GetLocalPlayer block does not reach this screen",
   [L.of('item0').shown, L.of('item1').shown], [true, false]);
+
+console.log("\n--- the game's own templates (FrameDef.toc) ---");
+const gameButton = model.frames.get(call('GameButton').h);
+check('a template only the GAME loads is stamped with no .toc of the map\'s', gameButton.type, 'GLUETEXTBUTTON');
+check('…with the children its INHERITS WITHCHILDREN brings', [...model.frames.values()].some((f) => f.instance === gameButton.handleId && f.handleId !== gameButton.handleId), true);
+call('GameEditBox');
+check('the renderer is handed the install files behind them, INHERITS included',
+  [...model.gameFiles].map((f) => f.split('\\').pop()).sort(), ['EscMenuTemplates.fdf', 'ScriptDialog.fdf']);
+check("…and the map's own templates still win their names", model.lib.template('BoxedText') !== undefined, true);
 
 console.log(failures ? `\n${failures} failure(s).` : '\nAll frame checks passed.');
 process.exit(failures ? 1 : 0);

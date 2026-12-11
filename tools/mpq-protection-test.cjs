@@ -14,6 +14,8 @@
 //   9. the hash table's empty slots all filled with junk (0xEEEEEEEE), as Bleach vs One Piece does
 //  10. a file imported under a name with a LEADING BACKSLASH (`\\Naruto.mdx`), as Angel Arena
 //      Allstars does — through the engine's own MpqDataSource, which is where it was lost
+//  11. a DECOY header at 512 (signature + noise) ahead of the real one at 1024, as W3Champions'
+//      Legion TD 11.4 does — the archive used to open on the decoy and hold nothing
 //
 // Run: pnpm sim:test (or node tools/mpq-protection-test.cjs)
 const mpqMod = require("mdx-m3-viewer/dist/cjs/parsers/mpq");
@@ -225,6 +227,28 @@ console.log("\n9. every empty hash slot filled with junk (Bleach vs One Piece)")
   const b = new Archive();
   b.load(rewrite(clean, h, hdr, hash, blockWords(a)), true);
   check("…and a missing name is simply missing", b.get("war3mapUnits.doo") === null);
+}
+
+console.log("\n11. a decoy header ahead of the real one (W3Champions' Legion TD 11.4)");
+{
+  const { h } = open(clean);
+  // [512 bytes of map header][decoy: the signature, then Legion TD's own seven words of noise]
+  // [the real archive, header first — its positions are relative to its header, so it moves whole].
+  const out = new Uint8Array(1024 + clean.length - h);
+  out.set([72, 77, 51, 87], 0); // HM3W
+  out.set(clean.slice(h), 1024);
+  const dv = new DataView(out.buffer);
+  out.set([77, 80, 81, 26], 512);
+  [0x20200102, 0x01edb938, 0x20032020, 0xec2e889b, 0xb14bb636, 0xc6839fc6, 0xaeb6a2d2]
+    .forEach((w, i) => dv.setUint32(512 + 4 + i * 4, w, true));
+  const { searchHeader } = require("mdx-m3-viewer/dist/cjs/parsers/mpq/isarchive.js");
+  check("the search passes over the decoy to the real header", searchHeader(out) === 1024, `found ${searchHeader(out)}`);
+  readsBack("decoy header", out);
+  // …and a lone header whose tables are out of the file is still taken, as before (no regression
+  // for an archive the search has no better answer for).
+  const lone = new Uint8Array(1024);
+  lone.set(out.slice(0, 544));
+  check("with no plausible header, the first one still stands", searchHeader(lone) === 512);
 }
 
 console.log("\n10. a name with a leading backslash (Angel Arena Allstars)");

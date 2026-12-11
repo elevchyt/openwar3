@@ -11,6 +11,9 @@ import { neutralSlot, PlayerSlot, widePlayerTable } from "../../data/enums";
 import { MAP_CONTROL, type JassPlayer, type NativeCtx, type Runtime } from "../runtime";
 import { asInt, asNum, asStr, jBool, jInt, JNULL, jReal, truthy, type JassValue } from "../values";
 
+/** The player table of a 1.29+ client: 24 players and four neutrals. */
+const CLIENT_PLAYER_SLOTS = 28;
+
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
 const player = (ctx: NativeCtx, v: JassValue): JassPlayer | undefined => ctx.rt.data<JassPlayer>(v);
@@ -183,7 +186,15 @@ export function registerConfigNatives(rt: Runtime): void {
   def(rt, "GetPlayerNeutralPassive", () => jInt(neutralSlot(PlayerSlot.NeutralPassive)));
 
   // --- player queries (used by blizzard.j slot logic + custom triggers) ---
-  def(rt, "Player", (c, a) => c.rt.playerHandle(asInt(a[0])));
+  // A slot the client's player table does not have is NULL — nil to a Lua map — rather than a
+  // fresh player. The table is 28 slots on every 1.29+ client whichever way its neutrals are
+  // numbered (a 1.30 map seats players on 16–23 too, see GetBJMaxPlayerSlots above), and a
+  // script may count on the null: W3Champions' Legion TD 11.4 finds its players with
+  // `while Player(i) do … i = i + 1 end`, which used to run past two million handles.
+  def(rt, "Player", (c, a) => {
+    const i = asInt(a[0]);
+    return i >= 0 && i < CLIENT_PLAYER_SLOTS ? c.rt.playerHandle(i) : JNULL;
+  });
   def(rt, "GetPlayerId", (c, a) => jInt(player(c, a[0])?.index ?? 0));
   // Resolves against the current AUDIENCE, not against the host's own seat — see
   // Runtime.audience. Identical today (every client runs its own interpreter, so the audience
