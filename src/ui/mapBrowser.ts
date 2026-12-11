@@ -62,6 +62,25 @@ let registry: UnitRegistry | null = null;
 // …and it is the EDITION's unit table (src/vfs/edition.ts), so a switch drops it.
 onEditionChange(() => { registry = null; });
 
+/**
+ * The last map the player STARTED or HOSTED, remembered across sessions so that the next visit to
+ * Custom Game or Create Game opens on it: its folder walked into and the map picked, as though
+ * they had clicked their way back there. ONE value for both screens (the developer's call):
+ * a game made from either is "the map I play", and a host does not want to walk to the same
+ * folder again in two places. Written when a game actually starts (`rememberHostedMap`), never
+ * when a map is merely clicked: browsing is not a choice.
+ */
+const LAST_HOSTED_KEY = "openwar3.lastHostedMap";
+
+/** Remember `path` (a key into the maps table) as the map to open on next time. */
+export function rememberHostedMap(path: string): void {
+  try { localStorage.setItem(LAST_HOSTED_KEY, path); } catch { /* no storage: no memory */ }
+}
+
+function lastHostedMap(): string | null {
+  try { return localStorage.getItem(LAST_HOSTED_KEY); } catch { return null; }
+}
+
 /** A map the player has settled on: the file, and what is inside it. */
 export interface ChosenMap {
   path: string;
@@ -269,6 +288,25 @@ export class MapBrowser {
     this.selected = { path, file, info };
     this.readPreview(path, file);
     this.onChange();
+  }
+
+  /**
+   * Open the screen's list: on the last map the player started or hosted (`rememberHostedMap`)
+   * when it is still in the install and playable, its folder walked into and the row scrolled
+   * to, as `jumpTo` does for a search; otherwise on the folder WC3 opens on.
+   */
+  async openInitial(): Promise<void> {
+    const last = lastHostedMap();
+    const e = last ? this.entries.find((x) => x.path === last) : undefined;
+    if (!e) { await this.openFolder(this.cwd); return; }
+    await this.openFolder(e.folder);
+    if (!this.alive || this.cwd !== e.folder) return; // the player moved on
+    // The folder's read says whether the map still reads and plays here (an edition switch, a
+    // format this engine cannot play): such a row is not one to start the screen on.
+    const read = this.entries.find((x) => x.path === e.path);
+    if (!read || read.invalid || read.unsupported || this.selected) return;
+    this.revealPath = e.path;
+    await this.choose(e.path);
   }
 
   /**

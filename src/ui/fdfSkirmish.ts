@@ -14,7 +14,7 @@ import { startsExplored } from "../world/mapKind";
 import { freeColorsFor, swapColors } from "../net/lobbySetup";
 import { OBSERVER_PLAYER, meleeSeat, type Controller, type FogMode, type MeleeConfig, type SlotConfig } from "./lobby";
 import {
-  BLURB_SCROLLBAR_FDF, MapBrowser, adopt, findFrame, layoutInfoPane, nudgeX, nudgeY, num,
+  BLURB_SCROLLBAR_FDF, MapBrowser, adopt, rememberHostedMap, findFrame, layoutInfoPane, nudgeX, nudgeY, num,
   setProp, size, str,
 } from "./mapBrowser";
 import {
@@ -276,6 +276,7 @@ export async function mountSkirmish(
     const picked = browser.selected;
     if (!picked) return;
     const fog = visibilityFog(advanced.visibility, startsExplored(picked.info.classification.flags));
+    rememberHostedMap(picked.path);
     h.onStart(picked.file, picked.info, toConfig(slots, picked.info, {
       fog,
       mapFlags: mapFlagsOf(advanced, fog),
@@ -288,7 +289,7 @@ export async function mountSkirmish(
   const dispose = screen.dispose.bind(screen);
   screen.dispose = (): void => { browser.dispose(); dispose(); };
 
-  void browser.openFolder(browser.cwd);
+  void browser.openInitial(); // on the last map started or hosted, if any
 
   return screen;
 

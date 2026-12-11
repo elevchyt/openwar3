@@ -14,7 +14,7 @@ import type { FdfFrame } from "./fdf/parser";
 import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import {
-  BLURB_SCROLLBAR_FDF, MapBrowser, adopt, findFrame, layoutInfoPane, nudgeX, setProp,
+  BLURB_SCROLLBAR_FDF, MapBrowser, adopt, rememberHostedMap, findFrame, layoutInfoPane, nudgeX, setProp,
 } from "./mapBrowser";
 import { savedPlayerName } from "./fdfLan";
 import { widescreen } from "./widescreen";
@@ -120,7 +120,9 @@ export async function mountLanCreateScreen(
   const create = (): void => {
     const picked = browser.selected;
     const where = target();
-    if (picked && where) h.onCreate(picked.path, picked.info, gameName, { ...advanced }, where.url);
+    if (!picked || !where) return;
+    rememberHostedMap(picked.path);
+    h.onCreate(picked.path, picked.info, gameName, { ...advanced }, where.url);
   };
 
   browser.onChange = () => screen.relayout();
@@ -177,7 +179,7 @@ export async function mountLanCreateScreen(
   const dispose = screen.dispose.bind(screen);
   screen.dispose = (): void => { alive = false; browser.dispose(); dispose(); };
 
-  void browser.openFolder(browser.cwd);
+  void browser.openInitial(); // on the last map started or hosted, if any
   return screen;
 
   /** The Server row, and Create Game with it: there is nothing to host ON until something answers. */
