@@ -37,6 +37,7 @@ import { matchHost } from "./gamepad";
 
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
 import { gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
+import { cooldownSweep } from "./cooldownSweep";
 
 /** Which upkeep band a food count falls in: 0 none, 1 low, 2 high — at the bands of this match
  *  (gameplayConstants `upkeepBands`: the edition's, or the map's war3mapMisc.txt). Shared with
@@ -4176,7 +4177,7 @@ export class GameHud {
       if (s && s.cooldownLeft > 0) {
         cd.hidden = false;
         const elapsedDeg = (1 - s.cooldownFrac) * 360;
-        cd.style.background = `conic-gradient(transparent 0deg ${elapsedDeg}deg, rgba(0,0,0,0.62) ${elapsedDeg}deg 360deg)`;
+        cd.style.background = cooldownSweep(elapsedDeg);
         this.invCdText[i].textContent = cdSeconds(s.cooldownLeft);
       } else {
         cd.hidden = true;
@@ -4584,7 +4585,7 @@ export class GameHud {
     this.cmdTooltip.hidden = false;
   }
 
-  /** Per-frame: draw a clockwise dark radial sweep + a seconds count over any
+  /** Per-frame: draw a clockwise blue radial sweep + a seconds count over any
    *  ability button that's on cooldown (WC3-style). */
   private updateCooldownOverlays(cmds: CommandButton[]): void {
     for (const cd of this.cmdCdOverlay) cd.hidden = true;
@@ -4594,10 +4595,10 @@ export class GameHud {
       const cd = this.cmdCdOverlay[idx];
       if (!cd) continue;
       cd.hidden = false;
-      // The revealed (elapsed) wedge grows clockwise from the top; the dark part
-      // is what's still on cooldown.
+      // The revealed (elapsed) wedge grows clockwise from the top; the blue part
+      // is what's still on cooldown (cooldownSweep).
       const elapsedDeg = (1 - (c.cooldownFrac ?? 0)) * 360;
-      cd.style.background = `conic-gradient(transparent 0deg ${elapsedDeg}deg, rgba(0,0,0,0.62) ${elapsedDeg}deg 360deg)`;
+      cd.style.background = cooldownSweep(elapsedDeg);
       this.cmdCdText[idx].textContent = cdSeconds(c.cooldownLeft);
     }
   }

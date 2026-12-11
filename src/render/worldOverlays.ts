@@ -1,6 +1,7 @@
 import { worldLayer } from "../ui/stage";
 import { wc3ToHtml } from "../ui/wc3Text";
 import type { Options } from "../data/options";
+import { cooldownSweep } from "../ui/cooldownSweep";
 
 // The floating world overlays: a status bar above every visible unit, and the hover
 // slab under the cursor. Both are DOM, both live in the world layer (ui/stage.ts),
@@ -730,7 +731,7 @@ export class WorldOverlays {
           const deg = Math.round((1 - a.cooldownFrac) * 360);
           if (cd.dataset.deg !== String(deg)) {
             cd.dataset.deg = String(deg);
-            cd.style.background = `conic-gradient(transparent 0deg ${deg}deg, rgba(0,0,0,0.62) ${deg}deg 360deg)`;
+            cd.style.background = cooldownSweep(deg);
           }
           const secs = String(Math.ceil(a.cooldownLeft));
           const text = cd.firstElementChild as HTMLSpanElement;
