@@ -4094,7 +4094,7 @@ body.in-game .fdf-screen.fdf-ingame {
    than a stack of them, and these faces are alpha-blended, so a Down art that draws its detail
    a pixel or two in leaves the normal art's showing through beside it — the campaign rows'
    arrow button wore two arrows while held. */
-:where(:root:not(.ow3-alt-press)) .fdf-button:active > .fdf-base-face { opacity: 0; }
+:where(:root:not(.ow3-alt-press)) .fdf-button.fdf-has-pushed:active > .fdf-base-face { opacity: 0; }
 
 /* The multiboard's corner button (ui/multiboard.ts). Its pushed and disabled faces are the SAME
    file as its normal one (war3skins.txt MultiboardMinimizeButtonEnabled/Pushed/Disabled all name
@@ -4111,7 +4111,7 @@ body.in-game .fdf-screen.fdf-ingame {
 /* A latched button stays pressed even when not held — the Options screen's active category
    tab (Gameplay / Video / Sound), which WC3 keeps depressed to show which panel is open. */
 .fdf-button.fdf-latched .fdf-pushed { opacity: 1; }
-.fdf-button.fdf-latched > .fdf-base-face { opacity: 0; }
+.fdf-button.fdf-latched.fdf-has-pushed > .fdf-base-face { opacity: 0; }
 .fdf-button.fdf-latched .fdf-btn-text { transform: translate(var(--push-x, 0), var(--push-y, 0)); }
 
 /* --- disabled state (issue #61) — the FDF's own ControlDisabledBackdrop, revealed over

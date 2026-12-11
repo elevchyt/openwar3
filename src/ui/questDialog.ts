@@ -214,6 +214,9 @@ export class QuestDialogOverlay {
         centerRoot: true,
         buildRoot: (lib) => this.rootFrame(lib),
         handlers,
+        // Selecting a quest is SILENT in the real client — the row is a button only so it can
+        // be clicked; it is not one of the UI's sounding buttons (Done still clicks).
+        silentButton: (name) => name.startsWith("QuestListItemButton"),
         textOverrides: this.texts(),
         onBuild: (built) => this.onBuild(built),
       });
@@ -356,6 +359,16 @@ export class QuestDialogOverlay {
     const backdrop = button && backdropName ? button.children.find((c) => c.name === backdropName) : undefined;
     const state = lib.resolveRoot(ROW_BACKDROP[rowState(q)]);
     if (backdrop && state) backdrop.props = state.props.map((p) => ({ key: p.key, args: p.args.slice() }));
+    // …and the row has NO pressed face. `QuestButtonTemplate` names its four backdrops as a
+    // button's four states, but the engine reads them as the QUEST's four states (the table at
+    // the top of this file), and a row does not sink or change art while it is held: clicking
+    // an in-progress quest in the real log does not flash it to the green Completed art, which
+    // is what the template's ControlPushedBackdrop (QuestButtonPushedBackdropTemplate) drew.
+    if (button) {
+      button.props = button.props.filter(
+        (p) => p.key !== "ControlPushedBackdrop" && p.key !== "ControlDisabledPushedBackdrop",
+      );
+    }
   }
 
   /** Every TEXT the log fills in — the engine's half of the file's "filled in by game code". */

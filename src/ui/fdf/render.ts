@@ -162,6 +162,13 @@ export interface FdfScreenOptions {
   /** BUTTON frames that behave as dropdowns (PlayerSlot's TeamButton / ColorButton are
    *  declared as plain BUTTONs in the FDF; the engine gives them a menu). */
   dropdownButtons?: string[];
+  /**
+   * The BUTTON frames whose click makes NO sound — a predicate on the frame name, because the
+   * frames that need it are stamped at runtime under names of their own (`QuestListItemButton7`).
+   * Every other FDF button answers with the UI's click (`setFdfClickSound`); the Quest Log's
+   * rows are the exception the real client shows: selecting a quest is silent.
+   */
+  silentButton?: (frameName: string) => boolean;
   /** Called after every build — including the rebuilds a resize triggers — so the screen
    *  can (re)fill its widgets from its own model. Widgets are DOM, and a rebuild throws
    *  the old DOM away; this is the hook that puts the contents back. */
@@ -334,6 +341,7 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
       sprites: opts.sprites ?? {},
       hidden: new Set(opts.hidden ?? []),
       dropdownButtons: new Set(opts.dropdownButtons ?? []),
+      silentButton: opts.silentButton,
       scrollAt, shortcuts, elements, controls, disposers, backdrops,
     });
     if (opts.oneLineLabels) fitRowLabels(elements, ROW_LABEL_GAP * fit.scale);
@@ -482,6 +490,8 @@ interface RenderCtx {
   hidden: Set<string>;
   /** BUTTON frames the screen wants treated as dropdowns (PlayerSlot's Team/Colour). */
   dropdownButtons: Set<string>;
+  /** `FdfScreenOptions.silentButton`. */
+  silentButton?: (frameName: string) => boolean;
   /** Where each scrolling FRAME (`renderScrollFrame`) stood before this rebuild, by frame
    *  name — a relayout must not throw the player back to the top of a list they had scrolled. */
   scrollAt: Map<string, number>;
@@ -980,6 +990,10 @@ function renderButtonLayers(
     const canvas = compositeBackdrop(pushedChild.frame, Math.round(px.width), Math.round(px.height), ctx);
     if (canvas) {
       canvas.className = "fdf-pushed";
+      // Only a button WITH a Down face trades its normal one for it while held: one with none
+      // (the Quest Log's rows, ui/questDialog.ts) keeps the face it has, as the engine's single
+      // backdrop-per-state does, instead of going blank under the cursor.
+      el.classList.add("fdf-has-pushed");
       canvas.style.position = "absolute";
       canvas.style.inset = "0";
       canvas.style.width = "100%";
@@ -1358,6 +1372,7 @@ function wireButton(el: HTMLElement, f: FdfFrame, ctx: RenderCtx): void {
   el.classList.add("fdf-button");
 
   const handler: (() => void) | undefined = ctx.handlers[f.name];
+  const silent = ctx.silentButton?.(f.name) ?? false;
   // A disabled button eats its click rather than firing — as does a button on a screen that
   // is mid-transition, which is what stops a second menu button being pressed while the
   // panels are already on their way out (issue #61). CSS kills the pointer events, but a
@@ -1365,7 +1380,7 @@ function wireButton(el: HTMLElement, f: FdfFrame, ctx: RenderCtx): void {
   const fire = (): void => {
     if (el.classList.contains("fdf-disabled")) return;
     if (el.closest(".fdf-screen-disabled, .fdf-screen-inert")) return;
-    clickSound?.(); // the button answers before its handler runs — the screen may leave
+    if (!silent) clickSound?.(); // the button answers before its handler runs — the screen may leave
     handler?.();
   };
   if (handler) {
