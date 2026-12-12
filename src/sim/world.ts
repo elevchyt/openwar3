@@ -3324,6 +3324,10 @@ const ASSIST_RANGE = 800;
 // walking in front of a unit visibly re-routes it, long enough that a walker briefly
 // crossing our tile is simply waited out instead of triggering an A* every time.
 const BLOCKED_REPATH_TIME = 0.3;
+/** How many rings past its own size an ally asked to make way (makeWay) may go looking for a
+ *  free block when every nearer one is taken. Ours: the game states nothing about a shuffle's
+ *  reach; three rings is enough to clear the neighbours that box a body in. */
+const MAKE_WAY_REACH = 3;
 /** How far round a boxed-in mover pathTo looks for its own idle units to plan through (world
  *  units). OURS, not the game's: wide enough for a nook a hero's army has parked across, and
  *  small enough that a plan never counts on shuffling a body across the base. */
@@ -35940,6 +35944,7 @@ export class SimWorld {
       // away from what is coming. Nearest ring still wins a tie, so the shuffle stays small.
       let best: [number, number] | null = null;
       let bestD = -1;
+      let bestR = 0;
       // Out to a whole block of its OWN size. The ally still reserves the block it stands on, so
       // blockClaimable refuses any block overlapping it, and the first ring wholly clear of it
       // is `m` cells out: two for a 2×2 body, THREE for a 3×3 one (collision 32–47 — a Grunt, a
@@ -35947,7 +35952,16 @@ export class SimWorld {
       // 3×3 unit could never make way for anybody: on Orc07 (The Oracle) Thrall's route to the
       // King's key ran through his own idle Grunt in a lane, and he stood re-planning at its
       // mouth for the rest of the match.
-      for (let r = 1; r <= Math.max(2, m) && !best; r++) {
+      //
+      // …and past that, when every block that close is taken, a few rings FURTHER
+      // (`MAKE_WAY_REACH`), which the ally then WALKS to rather than steps to. A body boxed in by
+      // its own neighbours used to answer "no room" and nobody budged: in Into the Shadow Web
+      // Caverns (UndeadX07a) Arthas stood in a four-cell pocket whose mouth held an idle Crypt
+      // Fiend, itself hemmed in by the second Fiend, the Meat Wagon and the pocket's walls —
+      // the nearest block it could take was FOUR cells out, so Arthas re-planned into its back
+      // for the rest of the match, with open ground a few steps beyond it.
+      const near = Math.max(2, m);
+      for (let r = 1; r <= near + MAKE_WAY_REACH && !best; r++) {
         for (let dy = -r; dy <= r; dy++) {
           for (let dx = -r; dx <= r; dx++) {
             if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
@@ -35957,12 +35971,27 @@ export class SimWorld {
             if (!this.blockClaimable(o, cx0, cy0)) continue;
             const [sx, sy] = this.grid.footprintCenter(cx0 + (m >> 1), cy0 + (m >> 1), m);
             const dist = Math.hypot(sx - u.x, sy - u.y);
-            if (dist > bestD) { bestD = dist; best = [sx, sy]; }
+            if (dist > bestD) { bestD = dist; best = [sx, sy]; bestR = r; }
           }
         }
       }
       if (!best) continue; // boxed in — somebody else may still have room
       const [sx, sy] = best;
+      if (bestR > near) {
+        // A FAR block is past the bodies hemming the ally in, so the straight line to it runs
+        // into them: it is planned like any walk. A WAITING ally (parked mid-order) gets its
+        // own destination back afterwards, as the direct errand below leaves it untouched.
+        const keep = o.order === "idle" ? null : [o.chaseX, o.chaseY, o.chaseHX, o.chaseHY];
+        this.unsettle(o);
+        if (!this.pathTo(o, sx, sy)) {
+          if (o.order === "idle") this.settle(o);
+          continue;
+        }
+        if (keep) [o.chaseX, o.chaseY, o.chaseHX, o.chaseHY] = keep;
+        o.waitT = 0;
+        o.stuckT = 0;
+        return;
+      }
       // Written onto the path directly rather than through pathTo(), so the ally's
       // OWN destination (chaseX/chaseY) survives the errand: it steps out of the way
       // and then carries straight on with the order it was already under.

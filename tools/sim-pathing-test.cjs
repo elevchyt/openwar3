@@ -631,5 +631,37 @@ console.log("an ally's idle units in the gap are still a wall");
   check(`the mover waits on the near side (x ${Math.round(u.x)}, order ${u.order})`, u.x < 960 && u.order === "move");
 }
 
+// …and an ally boxed in by its OWN neighbours still makes way: it walks to the nearest free
+// block a few rings out (MAKE_WAY_REACH). Into the Shadow Web Caverns (UndeadX07a): Arthas
+// (3×3) stood in a four-cell pocket whose mouth held an idle Crypt Fiend (3×3), hemmed in by
+// the second Fiend, the Meat Wagon (4×4) and the pocket's walls. Every block within three cells
+// of the Fiend was taken, so makeWay found "no room", nobody budged, and Arthas re-planned into
+// its back for the rest of the match. The layout below is that pocket, cell for cell.
+console.log("an ally hemmed in by its own neighbours still makes way");
+{
+  const flags = new Uint8Array(W * H);
+  const wall = (x, y) => { flags[y * W + x] = PathingFlag.Unwalkable; };
+  for (let y = 41; y <= 44; y++) for (let x = 30; x <= 55; x++) if (x < 40 || x > 43) wall(x, y); // the pocket's sides
+  for (let y = 45; y <= 46; y++) for (let x = 30; x <= 55; x++) wall(x, y); // …and its back
+  const grid = gridOf(flags);
+  const w = new SimWorld(grid, 1);
+  const at = (ox, oy, n) => grid.footprintCenter(ox + (n >> 1), oy + (n >> 1), n);
+  const [fx, fy] = at(41, 38, 3);
+  const fiend = addUnit(w, 2, 0, fx, fy, { radius: 32 });
+  addUnit(w, 3, 0, ...at(45, 37, 3), { radius: 32 });
+  addUnit(w, 4, 0, ...at(40, 34, 4), { radius: 48 });
+  const [hx, hy] = at(40, 41, 3);
+  const hero = addUnit(w, 1, 0, hx, hy, { radius: 32 });
+  w.tick(SIM_DT);
+  const where = (u) => grid.footprintOrigin(u.x, u.y, u.footprint).join(",");
+  check(`the pocket is laid out as in the chapter (hero ${where(hero)}, fiend ${where(fiend)}, wagon ${where(w.units.get(4))})`,
+    where(hero) === "40,41" && where(fiend) === "41,38" && where(w.units.get(3)) === "45,37" && where(w.units.get(4)) === "40,34");
+  w.issueMove(1, 20 * PATHING_CELL, 20 * PATHING_CELL);
+  const overlap = runWatched(w, grid, 12);
+  check(`the hero walked out of the pocket (${Math.round(Math.hypot(hero.x - hx, hero.y - hy))} units)`, Math.hypot(hero.x - hx, hero.y - hy) > 500);
+  check(`…the fiend made way (${Math.round(fiend.x)},${Math.round(fiend.y)})`, Math.hypot(fiend.x - fx, fiend.y - fy) > PATHING_CELL);
+  check(`without ever standing inside anybody (${overlap ?? "clean"})`, overlap === null);
+}
+
 console.log(failures ? `\npathing: ${failures} check(s) FAILED` : "\npathing: all checks passed");
 process.exit(failures ? 1 : 0);
