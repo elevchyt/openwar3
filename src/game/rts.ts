@@ -9203,8 +9203,8 @@ export class RtsController {
   /** Fill an item tooltip's `<ID,Field>` value references — a Potion of Healing's "<AIh1,DataA1>"
    *  heal, Dust of Appearance's "<dust,uses>" charges. One resolver for every tooltip surface
    *  (src/data/tipRefs.ts); the shop card runs the same text through the same code. */
-  private tipText(text: string): string {
-    return resolveTipRefs(text, { abilities: this.abilities, items: this.items, units: this.registry, upgrades: this.upgrades });
+  private tipText(text: string, self?: AbilityDef, level = 1): string {
+    return resolveTipRefs(text, { abilities: this.abilities, items: this.items, units: this.registry, upgrades: this.upgrades }, { self, level });
   }
 
   /** The gold left in the mine a unit HOLDS — an Entangled Gold Mine (`SimUnit.mineId`) or a
@@ -11021,8 +11021,16 @@ export class RtsController {
       // there. An ability's words are written into the registry's per-MAP overlay — a clone, not
       // the row, so nothing leaks into the next map (`clearCustom`) or into the install's table.
       abilityText: (abilId, rank, extended) => {
+        // "Supports Unit/Item/Ability/Tech Codes" (jassdoc): Mini Dota's hero picker describes the
+        // hero by its unit id. The `<ID,Field>` references come back filled in: that map, like
+        // every user of the HeroInfo library, prints the answer on a frame as it is.
         const def = this.abilities.get(abilId);
-        return def ? (extended ? def.uberTips : def.tips)[rank] ?? "" : "";
+        if (def) return this.tipText((extended ? def.uberTips : def.tips)[rank] ?? "", def, rank + 1);
+        const unit = this.registry.get(abilId);
+        if (unit) return this.tipText(extended ? unit.description : unit.tip);
+        const item = this.items.get(abilId);
+        if (item) return this.tipText(extended ? item.description : item.tip);
+        return this.tipText((extended ? this.upgrades.uberTip(abilId, rank + 1) : this.upgrades.tip(abilId, rank + 1)) ?? "");
       },
       setAbilityText: (abilId, rank, text, extended) => {
         const def = this.abilities.get(abilId);
@@ -11098,7 +11106,7 @@ export class RtsController {
             : field === "x" ? def.unButtonX : def.unButtonY;
         }
         if (face === "research") {
-          return field === "tip" ? def.researchTip : field === "ubertip" ? def.researchUberTip : field === "icon" ? def.icon
+          return field === "tip" ? this.tipText(def.researchTip, def) : field === "ubertip" ? this.tipText(def.researchUberTip, def) : field === "icon" ? def.icon
             : field === "x" ? def.learnX : def.learnY;
         }
         return field === "tip" ? def.tips[rank] : field === "ubertip" ? def.uberTips[rank] : field === "icon" ? def.icon

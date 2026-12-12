@@ -25,6 +25,9 @@ import type { FrameBox, FrameModel } from "../jass/index";
 import type { DataSource } from "../vfs/types";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import type { BoardSizes } from "./multiboard";
+import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
+import { blpToCanvas } from "../render/blputil";
+import { MODAL_FX_OVERHANG, modalRampOf, ModalButtonFx } from "./modalButtonFx";
 import { buildScriptFrameTree, SCRIPT_UI_ROOT, type ScriptFrameTree } from "./scriptFrameTree";
 
 /** common.j's FRAMEEVENT_CONTROL_CLICK / _MOUSE_ENTER / _MOUSE_LEAVE (ConvertFrameEventType). */
@@ -36,6 +39,7 @@ const MOUSE_LEAVE = 3;
 const REBUILD_MS = 100;
 
 /** Any FDF the screen must load for its strings; the map's own are laid over it at build. */
+const HERO_SPARK = "Textures\\HeroLevel-Particle.blp";
 const STRINGS_FDF = "UI\\FrameDef\\GlobalStrings.fdf";
 
 /** The sizes a script gave the game's own multiboard (ui/multiboard.ts `BoardSizes`). */
@@ -66,6 +70,9 @@ export class ScriptFrameOverlay {
    *  rebuilt whenever a frame moves, out of the same files every time. One overlay is one
    *  map's, so nothing here outlives the archive it was read from. */
   private art = new Map<string, HTMLCanvasElement | null>();
+  /** Model path → the effect that draws it; null for a model we have no drawing for. */
+  private effects = new Map<string, ModalButtonFx | null>();
+  private lastTick = 0;
 
   constructor(
     private container: HTMLElement,
@@ -122,6 +129,9 @@ export class ScriptFrameOverlay {
       this.teardown();
       return;
     }
+    const at = performance.now();
+    for (const fx of this.effects.values()) fx?.tick(at - this.lastTick);
+    this.lastTick = at;
     const stock = this.stockKey(model);
     if (model.revision !== this.builtRevision || stock !== this.builtStock) {
       const now = performance.now();
@@ -208,6 +218,17 @@ export class ScriptFrameOverlay {
       const el = screen.frame(tip);
       if (el) el.style.visibility = "hidden";
     }
+    for (const fx of this.effects.values()) fx?.clearOverlays();
+    for (const { name, model } of tree.sprites) {
+      const el = screen.frame(name);
+      const fx = el ? this.effectOf(model) : null;
+      if (!el || !fx) continue;
+      const ring = fx.makeOverlay();
+      ring.style.setProperty("--modal-fx-overhang", `${(MODAL_FX_OVERHANG * 100).toFixed(3)}%`);
+      ring.hidden = false;
+      el.style.overflow = "visible";
+      el.appendChild(ring);
+    }
     for (const [name, opacity] of Object.entries(tree.alpha)) {
       const el = screen.frame(name);
       if (el) el.style.opacity = String(opacity);
@@ -245,6 +266,32 @@ export class ScriptFrameOverlay {
         });
       }
     }
+  }
+
+  /**
+   * What draws a SPRITE frame's model. One model so far, the ring of sparks the game lays over a
+   * button that stands on, in whatever colours the map's copy has (ui/modalButtonFx.ts): it is what
+   * a script marks a picked button with, by sizing the sprite over it. Any other model is not drawn.
+   */
+  private effectOf(path: string): ModalButtonFx | null {
+    const key = path.replace(/\//g, "\\").replace(/\.mdl$/i, ".mdx").toLowerCase();
+    const known = this.effects.get(key);
+    if (known !== undefined) return known;
+    let fx: ModalButtonFx | null = null;
+    const bytes = this.files().rawBytes(key);
+    if (bytes) {
+      try {
+        const model = new MdlxModel();
+        model.load(bytes);
+        const ramp = modalRampOf(model);
+        const spark = ramp && this.files().rawBytes(HERO_SPARK);
+        if (ramp) fx = new ModalButtonFx(spark ? blpToCanvas(spark) : null, ramp);
+      } catch (err) {
+        console.warn(`[script frames] could not read the model ${path}:`, err);
+      }
+    }
+    this.effects.set(key, fx);
+    return fx;
   }
 
   /** Put a tooltip in the layer over everything, where it stood. Once a build: it stays there,
@@ -298,6 +345,7 @@ export class ScriptFrameOverlay {
     this.screen?.dispose();
     this.screen = null;
     this.tree = null;
+    this.effects.clear();
     this.builtRevision = -1;
     this.textRevision = -1;
   }

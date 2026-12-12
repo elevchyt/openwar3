@@ -63,7 +63,7 @@ import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type RtsHost
 import type { Instance as RtsInstance } from "../game/rts";
 import type { MatchLinkSetup } from "../game/matchLink";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
-import { newUnitSnapshots, unitSnapshot, unitSnapshots } from "../game/jassHooks";
+import { newUnitSnapshots, unitSnapshot, unitSnapshots, worldWriterNames } from "../game/jassHooks";
 import { SoundBoard } from "../audio/sounds";
 import { VoiceChat } from "../audio/voiceChat";
 import { onVoiceControlChange, setVoiceHost, voiceControlOn } from "../voice/control";
@@ -5404,7 +5404,7 @@ export class MapViewerScene {
    * exactly what must not run N times.
    */
   private worldWritingHookNames(): string[] {
-    return Object.keys(this.rts?.worldHooks((p) => this.teamOf(p)) ?? {});
+    return worldWriterNames(this.rts?.worldHooks((p) => this.teamOf(p)) ?? {});
   }
 
   /**
@@ -5586,7 +5586,7 @@ export class MapViewerScene {
       // rawcode can name a unit, an ability ('AHhb' — what GetSpellAbilityId hands back)
       // or an item, so try each registry: "Paladin cast Holy Light on Peasant" needs all
       // three (the custom overlays are checked first inside each `get`).
-      objectName: (typeId) => this.registry.get(typeId)?.name ?? this.abilities.get(typeId)?.name ?? this.items.get(typeId)?.name,
+      objectName: (typeId) => this.registry.get(typeId)?.name ?? this.abilities.get(typeId)?.name ?? this.items.get(typeId)?.name ?? (this.upgrades.get(typeId) ? this.upgrades.name(typeId, 1) : undefined),
       // --- destructibles (issue #85): a gate opens by dying ---
       // Presentation-side because the map's destructibles ARE renderer state: the .doo records
       // it drew, the footprints it stamped, and the stand-in instances that play their clips.

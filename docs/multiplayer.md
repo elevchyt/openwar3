@@ -2088,6 +2088,12 @@ enumerated by body rather than by name.
    `hooks?.x?.(…) ?? fallback`, so a muzzled entry takes the same path as one the host never
    implemented, and says so once in the console.
 
+   **Only the WRITERS of that table are refused** (added for Mini Dota). The whole key set used to
+   be, lookups included, so in every pass but the host's `IsPlayerAlly` was false, a unit stood at
+   0,0 and an icon had no path: a map that asks before it draws drew the wrong thing for every
+   other player. `worldWriterNames` (game/jassHooks.ts) takes the readers out, and a hook it does
+   not know counts as a writer.
+
    **Two guards that are not obvious and are each pinned by an injection.** The fan-out is
    skipped when `rt.audience !== null` — inside a `forAudience` the runtime has already resolved
    who is watching, and fanning out again is N passes of the same block for the same person. And

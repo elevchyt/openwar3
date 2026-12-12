@@ -1,3 +1,5 @@
+import type MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
+
 // `UI\Feedback\Autocast\UI-ModalButtonOn.mdx` — the sparkle WC3 lays over a button that is
 // standing ON: an autocast toggled on, and a hero with a skill point waiting to be spent.
 //
@@ -50,6 +52,16 @@ const SEG_COLOR = [
   [0.769, 0.6, 0.149],
 ] as const;
 const SEG_ALPHA = [1, 1, 0] as const;
+/** A colour per ramp key. A map may ship the model recoloured (Tasyen's HeroSelector rings the hero
+ *  about to be BANNED in violet and red): the same four emitters, other segment colours. */
+export type ModalRamp = ReadonlyArray<readonly number[]>;
+const MODEL_NAME = "UI-ModalButtonOn";
+
+/** The ramp of a model that IS this effect, or null for any other model. */
+export function modalRampOf(model: MdlxModel): ModalRamp | null {
+  if (model.name !== MODEL_NAME || model.particleEmitters2.length !== EMITTERS) return null;
+  return model.particleEmitters2[0].segmentColors.map((c) => [c[0], c[1], c[2]]);
+}
 const SEG_SCALE = [0.005, 0.0025, 0.001] as const;
 
 /** A command-card cell, in the same FDF UI units the model is authored in. Straight off the
@@ -138,11 +150,11 @@ export class ModalButtonFx {
   /** `spark` is Textures\HeroLevel-Particle.blp decoded (HudDriver.blpCanvas). Without an
    *  install there is none, and the effect draws a soft round spark of its own instead — the
    *  same rule the rest of the console follows: authentic when present, placeholder otherwise. */
-  constructor(spark: HTMLCanvasElement | null) {
+  constructor(spark: HTMLCanvasElement | null, ramp: ModalRamp = SEG_COLOR) {
     this.frame.width = FX_SIZE;
     this.frame.height = FX_SIZE;
     this.ctx = this.frame.getContext("2d")!;
-    this.ramp = buildRamp(spark);
+    this.ramp = buildRamp(spark, ramp);
   }
 
   /** A fresh overlay canvas to park over one square button. Starts hidden; show it by
@@ -155,6 +167,11 @@ export class ModalButtonFx {
     el.hidden = true;
     this.overlays.push({ el, ctx: el.getContext("2d")! });
     return el;
+  }
+
+  /** Let go of the overlays of a screen that is gone (a map's frames are rebuilt as they change). */
+  clearOverlays(): void {
+    this.overlays = [];
   }
 
   /** Advance the shared frame and blit it onto every overlay that is showing. Costs nothing
@@ -227,7 +244,7 @@ export class ModalButtonFx {
 
 /** Bake the spark once per colour step. The texture's own alpha is left alone — it is the
  *  glow's shape — and only its RGB is multiplied, which is what an MDX segment colour does. */
-function buildRamp(spark: HTMLCanvasElement | null): HTMLCanvasElement[] {
+function buildRamp(spark: HTMLCanvasElement | null, colors: ModalRamp): HTMLCanvasElement[] {
   const src = spark ?? placeholderSpark();
   const w = src.width, h = src.height;
   if (!w || !h) return [];
@@ -240,9 +257,9 @@ function buildRamp(spark: HTMLCanvasElement | null): HTMLCanvasElement[] {
   const out: HTMLCanvasElement[] = [];
   for (let s = 0; s < RAMP_STEPS; s++) {
     const f = (s + 0.5) / RAMP_STEPS;
-    const r = segment(SEG_COLOR.map((c) => c[0]), f);
-    const g = segment(SEG_COLOR.map((c) => c[1]), f);
-    const b = segment(SEG_COLOR.map((c) => c[2]), f);
+    const r = segment(colors.map((c) => c[0]), f);
+    const g = segment(colors.map((c) => c[1]), f);
+    const b = segment(colors.map((c) => c[2]), f);
     const tinted = new ImageData(w, h);
     for (let i = 0; i < base.data.length; i += 4) {
       tinted.data[i] = base.data[i] * r;

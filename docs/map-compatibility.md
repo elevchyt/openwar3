@@ -1562,6 +1562,35 @@ in seats of their own. Both are played from the first vote to the fall of a base
 
 Dev boot: `?dev&edition=tft&map=5076_Surv&player=10`, `?dev&edition=tft&map=5473_Surv`.
 
+### W3Champions' Mini Dota — a hero picker out of libraries
+
+`5438_Mini_Dota_Reforged` is five against five on one lane with the army computers on seats 5 and
+11. A captain of each side bans, everybody picks, and the Castle or the Black Citadel falling ends
+it. Its script is readable GUI and vJass, and the picker is Tasyen's HeroSelector, HeroInfo and
+TeamViewer, libraries many maps share. What they asked for:
+
+* **A frame by type that nobody sized or placed has no area.** HeroSelector keeps an "indicator"
+  button above its whole box and only gives it a place when a hero is picked. Our layout fills the
+  parent with an unplaced frame, so the button took every click and no hero could be chosen
+  (`scriptFrameTree.ts` writes width and height 0).
+* **`BlzFrameSetText` on a TEXTAREA** sets its lines. It looked for a label, and the hero's
+  description box stayed empty.
+* **A SPRITE frame can be the game's own autocast sparkle.** The picked hero is marked with
+  `UI-ModalButtonOn`, the banned one with the map's recoloured copy of it. `modalRampOf` reads the
+  colours out of the model's four emitters and `ModalButtonFx` draws it, the same drawing the
+  command card uses. No other sprite model is drawn yet.
+* **`BlzGetAbility…Tooltip` takes "Unit/Item/Ability/Tech Codes"** (jassdoc) and its `<ID,Field>`
+  references come back filled in. The hero's own text is asked for by unit id.
+* **`GetObjectName` of an id nothing has is `""`.** HeroSelector asks exactly that before it offers
+  a hero. The map's 25th is the Forsaken Paladin, which does not exist here
+  ([patches.md](patches.md)); answered with the raw id, he went into the random roll and the player
+  who drew him had no hero.
+* **A lookup inside a `GetLocalPlayer` block is not refused** ([multiplayer.md](multiplayer.md),
+  item 7b).
+
+Empty seats get a hero from the script and nobody to play it: there is no computer player for this
+map.
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

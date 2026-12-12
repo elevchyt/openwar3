@@ -174,7 +174,12 @@ export function registerTextNatives(rt: Runtime): void {
   });
   def(rt, "GetObjectName", (c, a) => {
     const raw = intToRawcode(asInt(a[0]));
-    return jStr(c.rt.hooks?.objectName?.(raw) ?? raw);
+    const named = c.rt.hooks?.objectName;
+    // An id no table has is "", and scripts test for exactly that: Tasyen's HeroSelector asks
+    // `if GetObjectName(unitCode) == ""` ("Such an object Exist?") before it offers a hero.
+    // Answered with the id, Mini Dota put a hero of a later patch in its random roll, and the
+    // player who drew it played the match with none.
+    return jStr(named ? named(raw) ?? "" : raw);
   });
   def(rt, "GetUnitName", (c, a) => jStr(unitName(c, unit(c, a[0]))));
   def(rt, "GetHeroProperName", (c, a) => jStr(unitName(c, unit(c, a[0]))));

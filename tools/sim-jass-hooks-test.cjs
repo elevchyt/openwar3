@@ -17,7 +17,7 @@ const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
-const { simHooks, authorityHooks, visionHooks, rosterHooks, MINE_ID_BASE } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));
+const { simHooks, authorityHooks, visionHooks, rosterHooks, worldWriterNames, MINE_ID_BASE } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));
 const { Authority } = require(join(REPO, ".sim-build", "src", "game", "authority.js"));
 
 let failed = 0;
@@ -632,6 +632,17 @@ check("all units, complete only", roster.playerUnitCount(5, false), 2);
 // MeleeGetAllyKeyStructureCount finds a main hall whatever tier it has reached.
 check("a Keep is not literally named townhall", roster.playerTypedUnitCount(5, "townhall", true, false), 0);
 check("…but counts as one up the upgrade chain", roster.playerTypedUnitCount(5, "townhall", true, true), 1);
+
+// A GetLocalPlayer block is re-run per recipient with the WRITERS refused (multiplayer.md 7b).
+// The lookups must get through, or IsPlayerAlly says "no" to every player but the first.
+console.log("\nonly writers are refused inside a per-recipient block");
+{
+  const table = { ...simHooks(world, () => 0), ...roster };
+  const writers = new Set(worldWriterNames(table));
+  for (const k of ["killUnit", "setUnitPosition", "removeUnit", "addHeroXp", "createItem", "drainHeroEvents", "storeUnit"]) check(`${k} is refused`, k in table && writers.has(k), true);
+  for (const k of ["getUnitX", "unitName", "itemInfo", "isUnitInRange", "enumUnits"]) check(`${k} is let through`, k in table && !writers.has(k), true);
+  check("a hook nobody has classified counts as a writer", worldWriterNames({ somethingNew: 1 }), ["somethingNew"]);
+}
 
 console.log(failed ? `\njass-hooks: ${failed} FAILED` : "\njass-hooks: all checks passed");
 process.exit(failed ? 1 : 0);

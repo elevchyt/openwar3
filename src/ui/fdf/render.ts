@@ -393,6 +393,10 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
     setText(name, text): void {
       const el = elements.get(name);
       if (!el) return;
+      // A TEXTAREA's words are its lines, not a label. ONE line, whatever breaks are in it: a
+      // colour left open runs on across them.
+      const area = controls.get(name) as Partial<TextAreaControl> | undefined;
+      if (area?.setLines) return area.setLines([text]);
       const span = el.querySelector("span");
       if (span) span.innerHTML = wc3ToHtml(text);
     },
@@ -718,7 +722,10 @@ function renderWidget(
   } else if (kind === "edit") {
     ctx.controls.set(f.name, buildEditBox(el, f, scale));
   } else if (kind === "textarea") {
-    ctx.controls.set(f.name, buildTextArea(el, f, scale, scrollBarStyle(node, ctx)));
+    const area = buildTextArea(el, f, scale, scrollBarStyle(node, ctx));
+    ctx.controls.set(f.name, area);
+    const text = ctx.textOverrides[f.name];
+    if (text) area.setLines([text]);
   } else if (kind === "popup") {
     // A POPUPMENU names its label frame outright (PopupTitleFrame). A BUTTON pressed into
     // service as a dropdown (PlayerSlot's TeamButton / ColorButton) doesn't, and names its

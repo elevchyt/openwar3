@@ -27,6 +27,29 @@ import type { UnitDef } from "../data/units";
 export const MINE_ID_BASE = 1_000_000;
 
 /**
+ * The entries of the world table that only LOOK (docs/multiplayer.md item 7b): every `get…` and
+ * `is…`, and these. A `GetLocalPlayer` block is re-run once per recipient with the world's
+ * WRITERS refused, and looking changes nothing: refused along with them, `IsPlayerAlly` answered
+ * "no" and a unit stood at 0,0 for every player but the first (Mini Dota's team panels).
+ * `drainHeroEvents` and its family are not here: they empty the list they read.
+ */
+const WORLD_READERS = new Set([
+  "waygateDestination", "waygateIsActive", "playerTechCount", "unitStat", "unitName", "unitRace",
+  "unitAbilityRef", "unitAbilityAt", "unitAbilityCooldownLeft", "unitAbilityRankData", "abilityRankData", "abilityField",
+  "itemAbilityIds", "itemInfo", "itemText", "enumItems", "countBuffs", "xpHandicap", "playerHandicap", "terrainCliffLevel",
+  "unitTransport", "unitInventorySize", "unitItemInSlot", "unitIgnoresAlarm", "unitSleepPerm", "unitCollisionSize",
+  "unitsOwnedBy", "playerScore", "enumUnits", "unitTypePropWindow", "unitTypeDefault", "unitTypeField", "findPlacedUnit",
+  "playerStructureCount", "playerUnitCount", "playerTypedUnitCount", "abilityText", "abilityIcon", "abilityArt",
+  "abilitySound", "abilityFace", "unitOrderCount", "unitAnimationDuration",
+]);
+
+/** The names in a world table that WRITE. Anything not known to be a reader counts as a writer,
+ *  which is the safe way round. */
+export function worldWriterNames(table: object): string[] {
+  return Object.keys(table).filter((k) => !/^(get|is)[A-Z]/.test(k) && !WORLD_READERS.has(k));
+}
+
+/**
  * The mine behind a script's unit handle, or undefined if that handle is a real unit.
  *
  * Takes the narrowest thing that can answer — a map of mines — rather than `SimWorld`, so the

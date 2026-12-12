@@ -56,6 +56,7 @@ function boot(base) {
     abilityIcon: (a) => `icon-of-${a}`,
     setAbilityIcon: rec('icon'),
     setItemExtendedTooltip: rec('itemTip'),
+    objectName: (id) => ({ Hamg: 'Archmage' })[id],
   };
   const SRC = `
 globals
@@ -95,6 +96,12 @@ endfunction
 function Tip0 takes nothing returns string
     return BlzGetAbilityTooltip('A000', 0)
 endfunction
+function Known takes nothing returns string
+    return GetObjectName('Hamg')
+endfunction
+function Unknown takes nothing returns string
+    return GetObjectName('Zzzz')
+endfunction
 function Icon takes nothing returns string
     return BlzGetAbilityIcon('A000')
 endfunction
@@ -108,6 +115,11 @@ endfunction
   return { calls, call: (fn) => interp.callFunction(fn, []) };
 }
 const J = (x) => JSON.stringify(x);
+
+// "Such an object Exist?" — Tasyen's HeroSelector asks whether the name is "" (Mini Dota).
+console.log('--- an object no table has is named "" ---');
+check('a known object has its name', boot(0).call('Known').s, 'Archmage');
+check('an unknown one has none', boot(0).call('Unknown').s, '');
 
 console.log('--- one unit\'s ability: the counters and the clock ---');
 {

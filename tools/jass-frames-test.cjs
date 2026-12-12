@@ -187,6 +187,13 @@ function GameButton takes nothing returns framehandle
     call BlzFrameSetText(b, "Menu")
     return b
 endfunction
+function Indicator takes nothing returns framehandle
+    local framehandle host = BlzCreateFrameByType("BUTTON", "MyIndicator", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    local framehandle s = BlzCreateFrameByType("SPRITE", "", host, "", 0)
+    call BlzFrameSetAllPoints(s, host)
+    call BlzFrameSetModel(s, "war3mapImported\\\\Glow.mdx", 0)
+    return host
+endfunction
 function HiddenOwnerTip takes nothing returns framehandle
     local framehandle b = BlzCreateFrame("ScriptDialogButton", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
     local framehandle t = BlzCreateFrameByType("TEXT", "SV_Tooltip", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
@@ -372,6 +379,15 @@ check("…and the map's own templates still win their names", model.lib.template
     [prop(node, 'SetPoint')[0].slice(0, 1), prop(find(up.root, rel), 'SetPoint')[0].slice(3)], [['TOPRIGHT'], [0.6, 0.52]]);
   check('...and the frame is free of the 4:3 box, as the board is', up.root.children.some((c) => c.name === node.name), true);
   check('with no board up it is not drawn', buildScriptFrameTree(model, model.lib, () => null).names.has(h), false);
+}
+// A frame by type that nobody sized or placed has no area: Mini Dota's "this one is picked" button
+// sits above the whole hero picker until a hero is picked, and filling its parent it took every click.
+{
+  const h = call('Indicator').h;
+  const t = buildScriptFrameTree(model, model.lib);
+  const node = find(t.root, t.names.get(h));
+  check('a frame with neither size nor points has no area', [prop(node, 'Width')[0], prop(node, 'Height')[0]], [[0], [0]]);
+  check('a sprite is listed with its model', t.sprites.map((s) => s.model), ['war3mapImported\\Glow.mdx']);
 }
 // A tooltip whose owner is hidden is never up — Direct Strike's eight option tips, drawn at once.
 {

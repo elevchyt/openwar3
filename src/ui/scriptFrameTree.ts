@@ -50,6 +50,8 @@ export interface ScriptFrameTree {
   /** handle → the frame its TEXT lands in, where that is not the frame itself (a text button's
    *  label child); the in-place text patch asks this before `names`. */
   textNames: Map<number, string>;
+  /** Frames a script gave a MODEL (`BlzFrameSetModel`), and the file it named. */
+  sprites: Array<{ name: string; model: string }>;
   /** The script's own TEXT frames, as against a label the game's button sizes. */
   textFrames: string[];
   /** (owner, tooltip) FDF names: the tooltip is drawn only while its owner is hovered. `grow` is
@@ -117,7 +119,7 @@ const TEXT_BUTTONS = new Set(["GLUETEXTBUTTON", "TEXTBUTTON", "GLUEBUTTON", "BUT
 export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRect?: StockRect): ScriptFrameTree {
   const out: ScriptFrameTree = {
     root: { type: "FRAME", name: SCRIPT_UI_ROOT, inherits: null, withChildren: false, props: [], children: [] },
-    names: new Map(), texts: {}, textNames: new Map(), textFrames: [], tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
+    names: new Map(), texts: {}, textNames: new Map(), textFrames: [], sprites: [], tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
   };
   out.root.children.push({
     type: "FRAME", name: SCRIPT_UI_43, inherits: null, withChildren: false,
@@ -253,6 +255,7 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
       const grow = pts.some((p) => p <= 2) || !pts.length ? "down" : pts.some((p) => p >= 6) ? "up" : "middle";
       out.tooltips.push({ owner: node.name, tip: out.names.get(f.tooltip)!, grow });
     }
+    if (node.type === "SPRITE" && typeof f.extra?.model === "string" && f.extra.model) out.sprites.push({ name: node.name, model: f.extra.model });
     const events = model.events.get(f.handleId);
     const button = /BUTTON$/.test(node.type);
     if (button || events?.size || f.tooltip) out.listen.push({ name: node.name, handle: f.handleId, events: [...(events ?? [])], button });
@@ -303,6 +306,15 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
       };
       if (base) scaleNode(node, scaleOf(f));
       apply(node, f, !base);
+      // A frame nobody sized or placed has no area in the game, where the solver here would let it
+      // fill its parent. Tasyen's HeroSelector (Mini Dota) parks the glow of the picked hero under
+      // a bare BUTTON at level 9: filling the panel, it took every click on it. (A TEXT is its
+      // button's caption or is sized by its words, so it is the layout's.)
+      if (node.type !== "TEXT" && !f.sized && !f.points.length
+        && !node.props.some((q) => q.key === "Width" || q.key === "Height" || q.key === "SetPoint" || q.key === "SetAllPoints" || q.key === "Anchor")) {
+        setProp(node, "Width", [num(0)]);
+        setProp(node, "Height", [num(0)]);
+      }
     }
     for (const c of scriptChildren(f)) {
       const built = build(c);
