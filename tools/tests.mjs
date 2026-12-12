@@ -274,6 +274,7 @@ export const SUITES = {
     { file: "jass-player-state-test.cjs", data: true },
     { file: "jass-time-of-day-test.cjs", data: true },
     { file: "jass-create-destructable-test.cjs", data: true },
+    { file: "jass-elevator-height-test.cjs", data: true },
     { file: "jass-allied-victory-test.cjs", data: true },
     "jass-cinematic-test.cjs",
     "jass-hashtable-test.cjs",

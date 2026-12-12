@@ -737,6 +737,8 @@ export interface DestructableSnapshot {
   y: number;
   life: number;
   maxLife: number;
+  /** The type's `occH` — what GetDestructableOccluderHeight answers before a script sets one. */
+  occH?: number;
 }
 
 /** An item TYPE's data (our ItemRegistry) — what GetItemLevel / GetItemType /

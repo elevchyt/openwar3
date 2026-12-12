@@ -51,6 +51,10 @@ export interface MapDestructible {
    * the riverbed the bridge spans, i.e. underneath it.
    */
   walkable: boolean;
+  /** `occH` — "Occlusion Height" (WESTRING_BEVAL_OCCH), the height the type starts with for
+   *  `GetDestructableOccluderHeight`. 0 on an elevator: blizzard.j's GetElevatorHeight reads the
+   *  lift's level back out of this number (`1 + occH / bj_CLIFFHEIGHT`), so it starts at level 1. */
+  occH: number;
   /** `targType` verbatim — the weapon-target class this destructible presents. The stock data
    *  uses five: `tree` (27 types), `debris` (77), `wall` (15), `bridge` (100), `decoration` (28).
    *  It is matched against a weapon's own Targets Allowed, and that list really does name them:
@@ -191,6 +195,7 @@ export function destructibleRecord(
     pathTexDeath,
     isTree: targType === "tree",
     walkable: row.string("walkable") === "1",
+    occH: Number(row.string("occH")) || 0,
     targType,
     selectable,
     radius: Number(row.string("radius")) || 0,

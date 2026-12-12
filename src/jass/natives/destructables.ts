@@ -41,6 +41,8 @@ export interface JassDestructable {
   life: number;
   maxLife: number;
   invulnerable?: boolean;
+  /** Set by SetDestructableOccluderHeight; until then the type's own `occH` answers. */
+  occluderHeight?: number;
 }
 
 const dest = (c: NativeCtx, v: JassValue): JassDestructable | undefined => c.rt.data<JassDestructable>(v);
@@ -210,9 +212,21 @@ export function registerDestructableNatives(rt: Runtime): void {
     return JNULL;
   });
   // Occluder height is the "how tall is this for line-of-sight" knob a gate toggles with its
-  // state. We have no per-destructible LOS blocker, so it is accepted and reported back.
-  def(rt, "SetDestructableOccluderHeight", () => JNULL);
-  def(rt, "GetDestructableOccluderHeight", () => jReal(0));
+  // state. We have no per-destructible LOS blocker, but the number is STATE a script reads
+  // back: blizzard.j keeps an ELEVATOR's level in it (ChangeElevatorHeight sets
+  // `bj_CLIFFHEIGHT*(level-1)`, GetElevatorHeight reads `1 + occH / bj_CLIFFHEIGHT`). Answering
+  // 0 put every lift at level 1 for good — UndeadX07c's elevator grid re-rolls its heights every
+  // 5 s and opens the walls between lifts on equal levels, and with every lift "at 1" the grid
+  // never opened a way across. Before a script sets one, the type's `occH` answers.
+  def(rt, "SetDestructableOccluderHeight", (c, a) => {
+    const d = dest(c, a[0]);
+    if (d) d.occluderHeight = asNum(a[1]);
+    return JNULL;
+  });
+  def(rt, "GetDestructableOccluderHeight", (c, a) => {
+    const d = dest(c, a[0]);
+    return jReal(d?.occluderHeight ?? info(c, d)?.occH ?? 0);
+  });
 
   // --- identity -------------------------------------------------------------
   def(rt, "GetDestructableTypeId", (c, a) => jInt(rawcodeToInt(dest(c, a[0])?.typeId ?? "\0\0\0\0")));

@@ -11525,7 +11525,7 @@ export class MapViewerScene {
   }
 
   private snapshotOf(d: MapDestructible): DestructableSnapshot {
-    return { id: d.id, typeId: d.typeId, name: this.westring(d.name), x: d.x, y: d.y, life: d.life, maxLife: d.maxLife };
+    return { id: d.id, typeId: d.typeId, name: this.westring(d.name), x: d.x, y: d.y, life: d.life, maxLife: d.maxLife, occH: d.occH };
   }
 
   private destructibleSnapshot(id: number): DestructableSnapshot | null {
