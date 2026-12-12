@@ -35717,8 +35717,20 @@ export class SimWorld {
     const [wx, wy] = u.path[u.waypoint];
     const d = Math.hypot(wx - u.x, wy - u.y);
     if (d < 1e-3) return;
-    // The block we just failed to take: one cell further along the way we were heading.
-    const [bx0, by0] = this.grid.footprintOrigin(u.x + ((wx - u.x) / d) * PATHING_CELL, u.y + ((wy - u.y) / d) * PATHING_CELL, n);
+    // The block we just failed to take: the FIRST block along the way we were heading that is
+    // not the one we hold — which is the block claimStep refused, because a step is a few
+    // world units and the footprint origin changes on whichever axis crosses a cell line
+    // first. It used to be the block a whole cell further on, and on a diagonal heading the
+    // two differ: Kael, a 3×3 body teleported out of the Dalaran cave (HumanX03) a couple of
+    // units inside his cell, failed to take the block one cell WEST of his own while this
+    // looked one cell NORTH-west of it — and the idle Priest standing in the first was "not
+    // in our way", so he was never asked to move and Kael stood under his order for good.
+    const ux = (wx - u.x) / d, uy = (wy - u.y) / d;
+    const [hx0, hy0] = u.hasClaim ? [u.claimX, u.claimY] : this.grid.footprintOrigin(u.x, u.y, n);
+    let bx0 = hx0, by0 = hy0;
+    for (let t = 1; t <= PATHING_CELL * 2 && bx0 === hx0 && by0 === hy0; t++) {
+      [bx0, by0] = this.grid.footprintOrigin(u.x + ux * t, u.y + uy * t, n);
+    }
     for (const o of this.units.values()) {
       if (!this.mayMakeWay(o, u)) continue;
       const m = o.footprint;

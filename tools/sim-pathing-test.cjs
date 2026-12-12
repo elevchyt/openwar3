@@ -589,6 +589,32 @@ console.log("an idle 3×3 body steps a whole block out of a one-body lane");
   check(`without ever standing inside anybody (${overlap ?? "clean"})`, overlap === null);
 }
 
+// makeWay asks about the block the step FAILED to take, not a block a whole cell further on.
+// A step is a few world units, so the footprint origin moves on whichever axis crosses a cell
+// line first; on a diagonal heading that is not the block a full cell along it. HumanX03 (The
+// Dungeons of Dalaran): Kael, teleported out of the cave a couple of units inside his cell,
+// set off north-north-west and was refused the block one cell WEST of his own — an idle Priest
+// stood in its corner — while makeWay looked a cell north-west, found nobody in the way, and
+// he stood under his order for the rest of the chapter.
+console.log("a diagonal first step asks the ally in the block it actually failed to take");
+{
+  const grid = gridOf();
+  const w = new SimWorld(grid, 1);
+  const priest = addUnit(w, 2, 0, 38 * PATHING_CELL, 39 * PATHING_CELL); // 2×2, corner of the hero's west block
+  const hero = addUnit(w, 1, 0, 1296, 1296, { radius: 32 });
+  w.tick(SIM_DT);
+  const hx = 40 * PATHING_CELL + 1.9, hy = 40 * PATHING_CELL + 25.5; // where the cave put him
+  w.setUnitPosition(1, hx, hy, true);
+  w.tick(SIM_DT);
+  check(`the hero is 3×3 and stands where he was put (fp ${hero.footprint})`, hero.footprint === 3 && Math.abs(hero.x - hx) < 0.01);
+  check("the priest stands settled and idle", priest.hasReservation && priest.order === "idle");
+  w.issueMove(1, hx - 500, hy + 865);
+  const overlap = runWatched(w, grid, 10);
+  check(`the hero walked away (${Math.round(Math.hypot(hero.x - hx, hero.y - hy))} units)`, Math.hypot(hero.x - hx, hero.y - hy) > 900);
+  check(`…the priest only stepped aside (${Math.round(priest.x)},${Math.round(priest.y)})`, Math.hypot(priest.x - 38 * PATHING_CELL, priest.y - 39 * PATHING_CELL) < 4 * PATHING_CELL);
+  check(`without ever standing inside anybody (${overlap ?? "clean"})`, overlap === null);
+}
+
 // …but only the mover's OWN idle units: an ally's, or an own unit told to HOLD, is still a wall
 // (the corked-gap tests above, and makeWay's own rule).
 console.log("an ally's idle units in the gap are still a wall");
