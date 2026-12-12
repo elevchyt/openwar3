@@ -2,8 +2,10 @@ import { lua, lauxlib, lualib, to_luastring, to_jsstring, type LuaState } from "
 import type { Interpreter } from "../../jass/interpreter";
 import type { HostFunction, JassArray, Runtime } from "../../jass/runtime";
 import { rawcodeToInt } from "../../jass/lexer";
+import { printToScreens } from "../../jass/natives/text";
 import { asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, type JassValue } from "../../jass/values";
 import { installOs, matchEpoch } from "./osLib";
+import { hasUserCode, preloadFileToLua } from "./preloadLua";
 
 // Running a map whose triggers are LUA (docs/map-compatibility.md, step 6).
 //
@@ -516,14 +518,17 @@ export function createLuaMapScript(
     lua.lua_pop(S, 1);
   }
 
-  /** The map's own `print` — into the console the rest of the engine logs to, prefixed so a
-   *  line from a map is never mistaken for one of ours. `print` is already in `_G` from
+  /** The map's own `print` — on the players' screens (`printToScreens`), and into the console the
+   *  rest of the engine logs to, prefixed so a line from a map is never mistaken for one of ours.
+   *  `print` is already in `_G` from
    *  `openlibs`, so the globals metatable never sees it; it is replaced outright. */
   function installPrint(): void {
     lua.lua_pushjsfunction(L, (S: LuaState) => {
       const parts: string[] = [];
       for (let i = 1, n = lua.lua_gettop(S); i <= n; i++) parts.push(asStr(read(S, i)));
-      console.info(`[lua] ${parts.join("\t")}`);
+      const line = parts.join("\t");
+      console.info(`[lua] ${line}`);
+      printToScreens(rt, line);
       return 0;
     });
     lua.lua_setglobal(L, to_luastring("print"));
@@ -647,6 +652,16 @@ export function createLuaMapScript(
 
   const before = new Set(globalFunctionNames());
 
+  rt.runLuaPreload = (path, text) => {
+    if (!hasUserCode(text)) return false;
+    try {
+      run(preloadFileToLua(text), path);
+    } catch (err) {
+      rt.warnOnce(`Preloader:${path}`, `could not run ${path}: ${(err as Error).message}`);
+    }
+    return true;
+  };
+
   return {
     load(source: string, chunkName: string): void {
       run(source, chunkName);
@@ -672,6 +687,7 @@ export function createLuaMapScript(
       for (const name of published) rt.hostFunctions.delete(name);
       published.clear();
       handleBoxes.clear();
+      rt.runLuaPreload = null;
     },
   };
 

@@ -27,7 +27,7 @@ import { AllianceType } from "../sim/alliances";
 import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
-import { frameModel, loadMapScript, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
+import { frameModel, loadMapScript, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
 import { decodeGraph, encodeGraph, newEncodeStats, type DecodeReport, type EncodeStats, type GraphDoc } from "../game/save/graph";
 import { registerSaveClasses } from "../game/save/classes";
 import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasses";
@@ -5577,10 +5577,15 @@ export class MapViewerScene {
         // for every map, scripted or not. Said once.
         if (this.goneLines.delete(msg)) return;
         this.logMessage(msg);
-        this.hud?.showMessage(msg, duration);
+        // A line printed during main() is read once the match is on screen: its time on the
+        // screen is not spent behind the loading screen (W3Champions' "type -commands" hint).
+        if (this.loadingScreenUp) this.loadingMessages.push([msg, duration]);
+        else this.hud?.showMessage(msg, duration);
       },
       clearText: (player) => {
-        if (player === this.localPlayer) this.hud?.clearMessages();
+        if (player !== this.localPlayer) return;
+        this.loadingMessages.length = 0;
+        this.hud?.clearMessages();
       },
       // GetObjectName / GetUnitName resolve rawcodes to their real data-table names. A
       // rawcode can name a unit, an ability ('AHhb' — what GetSpellAbilityId hands back)
@@ -6572,6 +6577,8 @@ export class MapViewerScene {
           controller: MAP_CONTROL_FOR[s.controller],
           team: s.team,
           startLocation: -1, // config()'s SetPlayerStartLocation already placed each slot
+          // …and where the map FILE puts them, for a script whose config() never got that far.
+          start: { x: s.startX, y: s.startY },
           // The lobby's colour, re-applied AFTER config() has written the map's default over
           // the one `setPlayerColor` below already gave the controller (see LobbySlot.color).
           ...(s.color !== undefined && s.color !== s.id ? { color: s.color } : {}),
@@ -7080,7 +7087,7 @@ export class MapViewerScene {
     // for the local player, as a dialog button's click is.
     this.scriptFrames = new ScriptFrameOverlay(ui, () => this.assetFiles(), skin, (frame, event) => {
       if (!this.replayPlayback) this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
-    }, (name) => this.multiboard?.frameBox(name) ?? null);
+    }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? null);
     this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin);
     this.teamResources?.dispose();
     this.teamResources = new MultiboardOverlay(ui, this.liveAssets, skin);
@@ -13333,6 +13340,10 @@ export class MapViewerScene {
       setAutoCamera: (on) => this.autoCam.setEnabled(on),
       creepCamps: () => this.rts?.creepCamps() ?? [],
       minimapIcons: () => this.rts?.minimapIcons() ?? [],
+      scriptMinimapIcons: () => {
+        const rt = this.mapScript?.interp.rt, rts = this.rts;
+        return rt && rts ? scriptMinimapIcons(rt, (id) => rts.simWorld.units.get(id) ?? null, (x, y) => rts.getVision().stateAt(x, y)) : [];
+      },
       mapBounds: () => {
         const r = this.minimapRect();
         return r ? [r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY] : [0, 0, 1, 1];
@@ -15131,8 +15142,13 @@ export class MapViewerScene {
   setLoadingScreen(on: boolean): void {
     const lifting = this.loadingScreenUp && !on;
     this.loadingScreenUp = on;
-    if (lifting) this.forgetLoadingInput();
+    const held = this.loadingMessages.splice(0);
+    if (!lifting) return; // a load beginning: what the last one held is not this one's
+    this.forgetLoadingInput();
+    for (const [msg, duration] of held) this.hud?.showMessage(msg, duration);
   }
+  /** What the map's script printed while the loading screen was up, shown as it lifts. */
+  private readonly loadingMessages: Array<[string, number]> = [];
 
   /**
    * The match starts with a clean hand: nothing the player did while the loading screen was up

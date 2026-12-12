@@ -2031,6 +2031,20 @@ endfunction`;
     ok(`a fresh tag is PERMANENT by default (the classic floating-text leak); lifespan 3.0 / fadepoint 2.0 only bite once permanence is cleared`);
   } else fail(`permanence: fresh ${forever?.permanent} (want true), configured ${tag?.permanent} life ${tag?.lifespan} fade ${tag?.fadepoint}`);
 
+  // Alpha is taken from a SUSPENDED tag only: W3Champions' worker count asks for 100 % transparency
+  // on a running one and is read by everybody.
+  const call = (name, ...args) => rt.natives.get(name)({ rt, call: () => undefined }, args);
+  const tint = [{ k: 'int', n: 0 }, { k: 'int', n: 255 }, { k: 'int', n: 0 }, { k: 'int', n: 0 }];
+  const h = { k: 'handle', h: forever.handleId, t: 'texttag' };
+  call('SetTextTagColor', h, ...tint);
+  const running = forever.color >>> 0;
+  forever.suspended = true;
+  call('SetTextTagColor', h, ...tint);
+  forever.suspended = false;
+  if (running === 0xff00ff00 && forever.color === 0x0000ff00) {
+    ok('SetTextTagColor recolours a running tag but takes the alpha of a suspended one only');
+  } else fail(`text tag alpha: running ${running.toString(16)}, suspended ${forever.color.toString(16)}`);
+
   // Age it on GAME time (advanceTime is the same sim-tick pump the timers ride).
   interp.advanceTime(1.0);
   if (near(tag.age, 1.0) && near(tag.offsetY, 0.0355) && rt.textTags.length === 2) {

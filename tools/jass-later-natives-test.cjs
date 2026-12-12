@@ -235,6 +235,15 @@ function Handles takes nothing returns boolean
     call DestroyCommandButtonEffect(e)
     return m != null and e != null
 endfunction
+function MapIcons takes nothing returns nothing
+    local minimapicon m
+    call CreateMinimapIcon(10.0, 20.0, 255, 128, 0, "seen.mdl", FOG_OF_WAR_VISIBLE)
+    call CreateMinimapIcon(10.0, 20.0, 255, 255, 255, "always.mdl", FOG_OF_WAR_MASKED)
+    set m = CreateMinimapIconOnUnit(u, 1, 2, 3, "rider.mdl", FOG_OF_WAR_FOGGED)
+    call SetMinimapIconOrphanDestroy(m, true)
+    set m = CreateMinimapIcon(0.0, 0.0, 1, 2, 3, "hidden.mdl", FOG_OF_WAR_MASKED)
+    call SetMinimapIconVisible(m, false)
+endfunction
 function Effects takes nothing returns nothing
     local effect e = AddSpecialEffect("x.mdl", 0.0, 0.0)
     call BlzRemoveEffect(e)
@@ -477,6 +486,14 @@ check('…and the two that reach the screen', take().filter((c) => c[0] === 'sel
 console.log('\nstored, and absent');
 check('a setter\'s value comes back out of its getter', run('Stored').s, 'hud+label,handicap,flags');
 check('minimap icons and button effects are real handles', run('Handles').b, true);
+{
+  const { scriptMinimapIcons } = require(join(BUILD, 'jass', 'natives', 'later.js'));
+  run('MapIcons');
+  const at = (unit, fog) => scriptMinimapIcons(interp.rt, () => unit, () => fog).map((i) => i.model.replace('.mdl', '')).join('|');
+  check('a minimap icon shows while the fog is no darker than it was given', [at({ x: 1, y: 2 }, 2), at({ x: 1, y: 2 }, 1), at({ x: 1, y: 2 }, 0)].join(' / '), 'seen|always|rider / always|rider / always');
+  check('its colour and place', JSON.stringify(scriptMinimapIcons(interp.rt, () => ({ x: 7, y: 8 }), () => 2).map((i) => [i.x, i.y, i.colour]).filter((_, i) => i !== 1)), JSON.stringify([[10, 20, 'rgb(255, 128, 0)'], [7, 8, 'rgb(1, 2, 3)']]));
+  check('OrphanDestroy takes it with its unit, for good', [at(null, 2), at({ x: 1, y: 2 }, 2)].join(' / '), 'seen|always / seen|always');
+}
 check('the equipment system answers as an engine without one', run('Absent').s, 'none equipped,empty loadout,no answer');
 check('an item field the classic API has a native for goes through it; the rest are refused', run('ItemFields').s, 'set,refused,3=3,0');
 

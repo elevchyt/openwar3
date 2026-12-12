@@ -396,6 +396,8 @@ export interface HudDriver {
   /** Persistent map glyphs — gold mines and the neutral buildings that carry a
    *  minimap icon — as a world position and the BLP to stamp there. */
   minimapIcons(): Array<{ x: number; y: number; icon: string }>;
+  /** The icons the map's own script put on the minimap (`CreateMinimapIcon`), as models. */
+  scriptMinimapIcons(): Array<{ x: number; y: number; model: string; colour: string }>;
   /** World rect the minimap shows — the map's PLAYABLE AREA, which is what its picture
    *  (war3mapMap.blp) is rendered of: [originX, originY, width, height]. */
   mapBounds(): [number, number, number, number];
@@ -4268,6 +4270,14 @@ export class GameHud {
     return card;
   }
 
+  /** Where a command or inventory button is on screen, by the name a map's script finds it under
+   *  (`CommandButton_3`, compat/stockFrames.ts), for the frames a map pins to one. */
+  consoleButton(name: string): DOMRect | null {
+    const m = /^(Command|Inventory)Button_(\d+)$/.exec(name);
+    const el = m && (m[1] === "Command" ? this.cmdSlots : this.invSlots)[Number(m[2])];
+    return el ? el.getBoundingClientRect() : null;
+  }
+
   /** Rebuild the command-card buttons from the driver's current command list.
    *  Cheap enough to run each frame; skips work when nothing changed. */
   private refreshCommandCard(): void {
@@ -5502,6 +5512,22 @@ export class GameHud {
     return model;
   }
   private minimapModels = new Map<"hero" | "ping", MinimapModel | null>();
+  /** The model a script named for a minimap icon; null when nothing in the map or the install has
+   *  it (the `.mdl` a script may write is the `.mdx` the archives hold). */
+  private scriptIconModel(path: string): MinimapModel | null {
+    const cached = this.scriptIconModels.get(path);
+    if (cached !== undefined) return cached;
+    let model: MinimapModel | null = null;
+    try {
+      const bytes = this.driver.modelBytes(path.replace(/\//g, "\\").replace(/\.mdl$/i, ".mdx"));
+      model = bytes ? new MinimapModel(bytes, (p) => this.driver.blpCanvas(p)) : null;
+    } catch (err) {
+      console.warn(`[OpenWar3] couldn't read ${path}:`, err);
+    }
+    this.scriptIconModels.set(path, model);
+    return model;
+  }
+  private scriptIconModels = new Map<string, MinimapModel | null>();
 
   /**
    * A ping is `MinimapIndicator` (`UI\Minimap\Minimap-Ping.mdx`) played through: its Birth, its
@@ -5617,6 +5643,13 @@ export class GameHud {
         }
       }
       ctx.drawImage(g.img, x, y, s, s);
+    }
+    ctx.globalAlpha = 1;
+    // The script's own icons go over the stock glyphs: W3Champions marks a tavern by laying its
+    // tankard on top of the house the game draws there.
+    for (const i of this.driver.scriptMinimapIcons()) {
+      const p = this.toMini(i.x, i.y, ox, oy, w, h);
+      if (p) this.scriptIconModel(i.model)?.draw(ctx, p[0], p[1], MINIMAP_PX_PER_UNIT, "Stand", 0, 0, i.colour);
     }
     for (const c of camps) {
       ctx.globalAlpha = c.crowded ? MARKER_CROWD_ALPHA : 1;

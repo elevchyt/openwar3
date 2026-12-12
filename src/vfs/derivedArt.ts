@@ -107,7 +107,19 @@ const ICON_ALIAS: Readonly<Record<string, string>> = {
   // autocast border still says which state the button is in.
   incinerateon: "Incinerate",
   incinerateoff: "Incinerate",
+  // The Reign of Chaos siege engines' icons, under a later build's names (RENAMED_MODEL).
+  catapultold: "Catapult",
+  ballistaold: "Ballista",
+  steamtankold: "SteamTank",
 };
+
+/**
+ * A model a LATER build keeps under another name. The Reign of Chaos siege engines are
+ * `Catapult.mdx`, `Ballista.mdx` and `WarWagon.mdx` in 1.30.4, beside the `_V1` twins The Frozen
+ * Throne draws (data/units.ts unitModelPath); W3Champions' RoC maps, saved by a 3.0 editor, ask
+ * for `catapultold.mdl` and its fellows, and such a Catapult had no body here.
+ */
+const RENAMED_MODEL = /^(Units\\(?:Orc\\Catapult\\Catapult|NightElf\\Ballista\\Ballista|Human\\WarWagon\\WarWagon))old(_portrait)?\.mdx$/i;
 
 type Source = { kind: "passive" | "same" | "track4" | "teamcolor" | "teamglow" | "wall"; from: string; n?: number };
 
@@ -152,6 +164,8 @@ function sourceOf(path: string): Source | null {
   }
   const moved = movedTexture(whole);
   if (moved) return { kind: "same", from: moved };
+  const renamed = RENAMED_MODEL.exec(whole);
+  if (renamed) return { kind: "same", from: `${renamed[1]}${renamed[2] ?? ""}.mdx` };
   // The skin table names these with no extension (`UI\Console\Human\HumanUITile05`).
   const wall = /^(.*UITile0)([56])(\.blp)?$/i.exec(whole);
   if (wall) return { kind: "wall", from: `${wall[1]}1.blp`, n: Number(wall[2]) };

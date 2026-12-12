@@ -104,7 +104,8 @@ export class MinimapModel {
    * multiplied by.
    */
   draw(ctx: CanvasRenderingContext2D, cx: number, cy: number, pxPerUnit: number, seq: string, ms: number, globalMs: number, colour: string): void {
-    const s = this.sequence(seq);
+    // A map's own icon model (`CreateMinimapIcon`) may hold no sequence at all: its bind pose.
+    const s = this.sequence(seq) ?? (this.model.sequences.length ? null : { start: 0, end: 0 });
     if (!s) return;
     const clock: Clock = { start: s.start, end: s.end, frame: Math.min(s.end, s.start + Math.max(0, ms)), globalMs };
     this.world.clear();

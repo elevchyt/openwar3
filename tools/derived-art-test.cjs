@@ -113,6 +113,9 @@ if (!fs.existsSync(join(REPO, "Warcraft III", ".build.info"))) {
     check(`BTN${later} is BTN${stock}, byte for byte`, Buffer.compare(Buffer.from(vfs.rawBytes(`${CB}BTN${later}.blp`) ?? []), Buffer.from(base.rawBytes(`${CB}BTN${stock}.blp`))), 0);
     check(`…and DISBTN${later} is DISBTN${stock}`, vfs.exists(`${DB}DISBTN${later}.blp`) && Buffer.compare(Buffer.from(vfs.rawBytes(`${DB}DISBTN${later}.blp`)), Buffer.from(base.rawBytes(`${DB}DISBTN${stock}.blp`))), 0);
   }
+  for (const [later, stock] of [["units\\orc\\catapult\\catapultold.mdx", "Units\\Orc\\Catapult\\Catapult.mdx"], ["units\\nightelf\\Ballista\\ballistaold_portrait.mdx", "Units\\NightElf\\Ballista\\Ballista_Portrait.mdx"], ["units\\human\\warwagon\\warwagonold.mdx", "Units\\Human\\WarWagon\\WarWagon.mdx"], [`${CB}btnsteamtankold.blp`, `${CB}BTNSteamTank.blp`]]) {
+    check(`${later.split("\\").pop()} is the Reign of Chaos ${stock.split("\\").pop()}`, vfs.exists(later) && Buffer.compare(Buffer.from(vfs.rawBytes(later)), Buffer.from(base.rawBytes(stock))), 0);
+  }
   // 1.30.4 HAS the Incinerate pair, so the alias is asked of an install without it (1.17a's case).
   {
     const lacks = (p) => /BTNIncinerateO(n|ff)\.blp$/i.test(p);

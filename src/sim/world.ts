@@ -12381,12 +12381,14 @@ export class SimWorld {
    *  when a script is listening (`captureOrders`). Called at the EXPLICIT-order boundaries
    *  (trigger IssueXOrder + the player command router), never the internal-AI issue* calls,
    *  so auto-acquisition retargeting stays silent, matching WC3. `kind` picks the event
-   *  family; `target` is the ordered unit (target orders) else null. */
-  noteOrder(unitId: number, orderId: number, kind: "immediate" | "point" | "target", x: number, y: number, targetId: number, itemId = 0, treeId = 0): void {
+   *  family; `target` is the ordered unit (target orders) else null — a GOLD MINE, which is a
+   *  unit to the script and no unit of ours, is handed in whole (`mineAsUnit`, jassHooks.ts). */
+  noteOrder(unitId: number, orderId: number, kind: "immediate" | "point" | "target", x: number, y: number, target: number | EventUnitInfo, itemId = 0, treeId = 0): void {
     if (!this.captureOrders) return;
     const u = this.units.get(unitId);
     if (!u) return;
-    const t = targetId ? this.units.get(targetId) : undefined;
+    const targeted = typeof target === "number" ? this.units.get(target) : undefined;
+    const t = typeof target === "number" ? (targeted ? eventInfo(targeted) : null) : target;
     // An order aimed at an ITEM on the ground (a right-click to pick it up, an attack on it):
     // `GetOrderTargetItem()`. Snapshotted now — the item may be in a pack by the time the event
     // is pumped.
@@ -12394,7 +12396,7 @@ export class SimWorld {
     const item = it ? { id: it.id, typeId: it.itemId, charges: it.charges, x: it.x, y: it.y } : null;
     // …and one aimed at a TREE (harvest it, attack it): `GetOrderTargetDestructable()`, the tree's
     // sim id, which the engine maps back to its destructable record.
-    this.orderEvents.push({ unit: eventInfo(u), orderId, kind, x, y, target: t ? eventInfo(t) : null, item, ...(treeId ? { tree: treeId } : {}) });
+    this.orderEvents.push({ unit: eventInfo(u), orderId, kind, x, y, target: t, item, ...(treeId ? { tree: treeId } : {}) });
   }
   /** Issued-order events since the last drain — only when a script registered one
    *  (`captureOrders`). Same shape/lifecycle as the death/damage/attack drains. */

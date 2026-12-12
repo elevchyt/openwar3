@@ -1591,6 +1591,50 @@ TeamViewer, libraries many maps share. What they asked for:
 Empty seats get a hero from the script and nobody to play it: there is no computer player for this
 map.
 
+### W3Champions' melee maps — a library in front of the game
+
+Every ladder map (1v1, 2v2, 4v4, FFA, ATR and the RoC set) is the plain map with one w3ts library
+compiled into its Lua: `-commands` lists what it adds — a clock, a worker count over each mine, a
+"!" over a denied unit, its own minimap icons, a creep's possible drops on the command card, zoom,
+the `-draw` and `-gg` votes. Nearly all of them have the w3i melee flag CLEAR, so they come in
+through `startCustom`, and Computer+ plays them as an altered melee map (docs/computer-plus.md).
+
+- **Everybody on one spot in the middle of the map** was the library calling `os.clock()` in front
+  of the map's own `config()`. There was no `os`, `config()` died on its first line, no start
+  location was ever defined, and each base was built at 0,0. `os` (`compat/lua/osLib.ts`, v0.4.29)
+  is the cure. `Runtime.applyLobby` is the net under the next one: a seat whose `config()` gave it no
+  start takes the one in the map's own files (`LobbySlot.start`), and the console says so.
+- **Its settings are Lua inside a preload file.** w3ts' `File` closes the `Preload` call and writes
+  `//! beginusercode … //! endusercode`, which the game runs as Lua on a Lua map. Read as JASS it
+  did not parse, so no setting outlived a match (`compat/lua/preloadLua.ts`, run in an environment
+  of its own because the file assigns `Preload`).
+- **A worker sent to a mine or a tree is an ORDER** (`smart`, aimed at it), and so is Return
+  Resources; none was announced to triggers (`Authority.notePlayerOrder`). The mine is the unit a
+  script knows it by (`mineAsUnit`). The worker count hears nothing else.
+- **A text tag takes a new ALPHA only while it is suspended.** The worker count asks for 100 %
+  transparency on a running one, and is read.
+- **`print` is a line on every player's screen**, as each client runs the script; the draw vote has
+  no other line. Text printed during `main()` waits for the loading screen to lift, or its twelve
+  seconds are spent behind it.
+- **The loot preview is pinned to the command card**: one icon per `CommandButton_n`, so those
+  stand in the frame tree where the console draws them (`Hud.consoleButton`), and what is pinned to
+  them is drawn over the console. Its tooltips are hidden by the script that registers them: a
+  tooltip's visibility is the engine's.
+- **Minimap icons** (`CreateMinimapIcon…`) are small models at a point or on a unit, each with the
+  darkest fog it still shows under. (The FFA maps also carry a shrinking ring drawn out of them,
+  which nothing in the current versions starts.)
+- **`IsUnitVisible` of a unit that has just died** is asked of the spot it fell on
+  (`natives/predicates.ts`): it has left the sim by the time its death event is heard, and "no such
+  unit" hid the "!" over a denied unit from the player watching.
+- **The RoC maps' siege engines** name `catapultold.mdl`, `ballistaold.mdl` and `warwagonold.mdl`,
+  a later build's names for the Reign of Chaos models this install has as `Catapult.mdx` and so on
+  (`RENAMED_MODEL`, `vfs/derivedArt.ts`).
+- The FFA and 4v4 maps' `Lua error: … attempt to index a nil value (upvalue 'owner')` is the
+  map's own: its "unit denied" trigger looks up the killer of a unit that nobody killed.
+
+The mines also carry OUR crew label (`worldOverlays.ts`), so a mine here shows both counts;
+`-workercount` turns the map's off.
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

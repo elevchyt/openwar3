@@ -33,6 +33,17 @@ function clipMessage(msg: string): string {
   return Array.from(msg).slice(0, MESSAGE_MAX_CHARS).join("");
 }
 
+/** A Lua map's `print`: the line on every player's own screen. Each client runs the script in the
+ *  real game, so each one prints it, and there the place it prints is the message area — which is
+ *  where W3Champions' `-draw` and `-gg` votes are counted out to both sides (`print(… " player(s)
+ *  remaining.")`, with no other line saying it). Before main() it reaches nobody, as any text. */
+export function printToScreens(rt: Runtime, msg: string): void {
+  if (rt.beforeMain || !msg) return;
+  const to = rt.audience === null ? [...new Set([...rt.viewers(), ...rt.watchers])] : [rt.audience];
+  if (!to.length) to.push(rt.localPlayer); // a boot with nobody seated (Runtime.broadcast)
+  for (const p of to) rt.hooks?.displayText?.(p, clipMessage(msg), -1);
+}
+
 /** A unit's engine-resolved display name, falling back through the data bridge to
  *  the raw type id when no engine is attached (headless). */
 function unitName(c: NativeCtx, u: JassUnit | undefined): string {
@@ -86,10 +97,15 @@ export function registerTextNatives(rt: Runtime): void {
     }
     return JNULL;
   });
+  // The ALPHA is taken only from a SUSPENDED tag (jassdoc on the native, lep.duckdns.org/jassbot;
+  // Hive thread 341060 found the same of a permanent one); a running one keeps
+  // what it has and takes the colour alone. W3Champions' worker count over a gold mine is written
+  // with `SetTextTagColorBJ(tag, 0, 100, 0, 100)` — 100 % transparent — and its players read it.
   def(rt, "SetTextTagColor", (c, a) => {
     const tt = tag(c, a[0]);
     if (tt) {
-      const r = asInt(a[1]) & 0xff, g = asInt(a[2]) & 0xff, b = asInt(a[3]) & 0xff, al = asInt(a[4]) & 0xff;
+      const r = asInt(a[1]) & 0xff, g = asInt(a[2]) & 0xff, b = asInt(a[3]) & 0xff;
+      const al = tt.suspended ? asInt(a[4]) & 0xff : (tt.color >>> 24) & 0xff;
       tt.color = ((al << 24) | (r << 16) | (g << 8) | b) >>> 0;
     }
     return JNULL;

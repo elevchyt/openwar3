@@ -164,6 +164,8 @@ const registryKey = (name: string, createContext: number): string => `${createCo
  *  one-column multiboard with nothing in its cells, its backdrop stretched to the table's size,
  *  and the table's frames on `MultiboardListContainer`. */
 export const isMultiboardPiece = (name: string): boolean => /^Multiboard/.test(name);
+/** A button of the game's command card or inventory, under the name `originFrameName` gives it. */
+export const isConsoleButton = (name: string): boolean => /^(?:Command|Inventory)Button_\d+$/.test(name);
 
 /** The height a TEXT the script made by type draws at. MEASURED off a real client's recording of
  *  Gaias Retaliation (1280×720, so 0.6 = 720 px): its health readout — a by-type TEXT at scale

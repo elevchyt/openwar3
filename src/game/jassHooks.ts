@@ -49,6 +49,9 @@ export function worldWriterNames(table: object): string[] {
   return Object.keys(table).filter((k) => !/^(get|is)[A-Z]/.test(k) && !WORLD_READERS.has(k));
 }
 
+/** A mine as the unit a script sees (see MINE_ID_BASE). */
+export const mineAsUnit = (m: SimMine): UnitSnapshot => ({ id: MINE_ID_BASE + m.id, typeId: "ngol", owner: neutralSlot(PlayerSlot.NeutralPassive), x: m.x, y: m.y, facing: 0 });
+
 /**
  * The mine behind a script's unit handle, or undefined if that handle is a real unit.
  *
@@ -658,7 +661,7 @@ export function unitSnapshots(sim: {
     snap.push({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing, locust: u.locust, hidden: isOffField(u) });
   }
   for (const m of sim.mines.values()) {
-    snap.push({ id: MINE_ID_BASE + m.id, typeId: "ngol", owner: neutralSlot(PlayerSlot.NeutralPassive), x: m.x, y: m.y, facing: 0 });
+    snap.push(mineAsUnit(m));
   }
   return snap;
 }
@@ -848,7 +851,7 @@ export function rosterHooks(
         if (t) return { x: t.x, y: t.y, unit: t };
       } else if (b.rallyKind === "mine") {
         const m = sim.mines.get(b.rallyTargetId);
-        if (m) return { x: m.x, y: m.y, unit: { id: MINE_ID_BASE + m.id, typeId: "ngol", owner: neutralSlot(PlayerSlot.NeutralPassive), x: m.x, y: m.y, facing: 0 } };
+        if (m) return { x: m.x, y: m.y, unit: mineAsUnit(m) };
       }
       return { x: b.rallyX, y: b.rallyY };
     },

@@ -137,18 +137,29 @@ export function registerPredicateNatives(rt: Runtime): void {
   // Five questions about a unit, three about a point, and they are genuinely five questions
   // rather than one — see VisionSet for what each one means. Each answers from the very
   // viewpoint the renderer draws from, so a script cannot be told something the player is not.
-  const unitVision = (name: string, ask: (h: NonNullable<Runtime["hooks"]>, id: number, p: number) => boolean | undefined): void => {
+  //
+  // A unit that has just DIED is out of the sim before its death event is heard, and it is still a
+  // widget lying where it fell: it is asked about as the spot its handle keeps (what GetUnitX
+  // answers then). Read as "no such unit", W3Champions' "!" over a denied unit was hidden from the
+  // player watching it die.
+  const unitVision = (
+    name: string,
+    ask: (h: NonNullable<Runtime["hooks"]>, id: number, p: number) => boolean | undefined,
+    askSpot?: (h: NonNullable<Runtime["hooks"]>, p: number, x: number, y: number) => boolean | undefined,
+  ): void => {
     def(rt, name, (c, a) => {
-      const id = simOf(c, a[0]);
+      const u = unit(c, a[0]);
       const hooks = c.rt.hooks;
-      if (id === undefined || !hooks) return jBool(false);
-      return jBool(ask(hooks, id, playerIndex(c, a[1])) ?? false);
+      if (!u || u.simId < 0 || !hooks) return jBool(false);
+      const p = playerIndex(c, a[1]);
+      const dead = askSpot && !u.removed && hooks.getUnitX && hooks.getUnitX(u.simId) === undefined && !hooks.unitLeftGame?.(u.simId);
+      return jBool((dead ? askSpot(hooks, p, u.x, u.y) : ask(hooks, u.simId, p)) ?? false);
     });
   };
-  unitVision("IsUnitVisible", (h, id, p) => h.isUnitVisibleTo?.(id, p));
-  unitVision("IsUnitFogged", (h, id, p) => h.isUnitFoggedTo?.(id, p));
-  unitVision("IsUnitMasked", (h, id, p) => h.isUnitMaskedTo?.(id, p));
-  unitVision("IsUnitInvisible", (h, id, p) => h.isUnitInvisibleTo?.(id, p));
+  unitVision("IsUnitVisible", (h, id, p) => h.isUnitVisibleTo?.(id, p), (h, p, x, y) => h.isPointVisibleTo?.(p, x, y));
+  unitVision("IsUnitFogged", (h, id, p) => h.isUnitFoggedTo?.(id, p), (h, p, x, y) => h.isPointFoggedTo?.(p, x, y));
+  unitVision("IsUnitMasked", (h, id, p) => h.isUnitMaskedTo?.(id, p), (h, p, x, y) => h.isPointMaskedTo?.(p, x, y));
+  unitVision("IsUnitInvisible", (h, id, p) => h.isUnitInvisibleTo?.(id, p), (h, p, x, y) => !h.isPointVisibleTo?.(p, x, y));
   unitVision("IsUnitDetected", (h, id, p) => h.isUnitDetectedTo?.(id, p));
   const pointVision = (name: string, ask: (h: NonNullable<Runtime["hooks"]>, p: number, x: number, y: number) => boolean | undefined): void => {
     def(rt, name, (c, a) => {

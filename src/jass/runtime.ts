@@ -584,6 +584,15 @@ export interface LobbySlot {
   team: number;
   startLocation: number;
   /**
+   * Where the MAP FILE starts this player (the w3i's copy), used only when the script gave the
+   * seat no start location at all. `config()` is where a script says it, and one that dies there
+   * says nothing: `GetStartLocationX` then answered 0 for everybody and blizzard.j built every
+   * base on the middle of the map, one on top of the other. That was every W3Champions melee map
+   * before 0.4.29, whose library asks `os.clock()` in front of the map's own `config` (reported
+   * on Last Refuge 1.5). OURS, and a net only: a start location the script set is never touched.
+   */
+  start?: { x: number; y: number };
+  /**
    * The colour the lobby gave the seat (a playercolor index), or absent for the slot's own.
    *
    * It has to come through HERE and not only through the engine's `setPlayerColor` door,
@@ -2197,6 +2206,9 @@ export class Runtime {
   preloadGenStart = 0;
   /** Inside a `Preloader` running a file back — its own `Preload` lines are not buffered. */
   preloaderDepth = 0;
+  /** Run a preload file that holds a block of Lua — set by a Lua map's front end, null on a JASS
+   *  map (compat/lua/preloadLua.ts). Answers false for a file that is plain JASS. */
+  runLuaPreload: ((path: string, text: string) => boolean) | null = null;
   /** Seconds of game time elapsed (advanced from the sim tick). */
   gameTime = 0;
   /** BlzSendSyncData messages on their way, in send order: each is delivered as a `playerSync`
@@ -2568,6 +2580,14 @@ export class Runtime {
       p.controller = s.controller;
       p.team = s.team;
       if (s.startLocation >= 0) p.startLocation = s.startLocation;
+      if (s.start && !this.setup.startLocations.has(p.startLocation)) {
+        // An index nobody has: its own when that is free (LobbySlot.start).
+        let at = p.startLocation >= 0 ? p.startLocation : s.index;
+        while (this.setup.startLocations.has(at)) at++;
+        this.setup.startLocations.set(at, { ...s.start });
+        p.startLocation = at;
+        console.warn(`[jass] config() gave player ${s.index} no start location — using the map file's (${s.start.x}, ${s.start.y}).`);
+      }
       // The lobby's colour — OVER config()'s default for the slot, which every melee map
       // writes (see LobbySlot.color), and out through the same hook the native uses, or the
       // engine keeps minting the map's colour for every unit it spawns from here on.

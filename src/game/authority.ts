@@ -8,6 +8,7 @@ import type { TechRegistry } from "../data/techtree";
 import type { UpgradeRegistry } from "../data/upgrades";
 import type { Command } from "./commands";
 import { ApmMeter } from "./apm";
+import { mineAsUnit } from "./jassHooks";
 import { engineFoodCeiling, gameNum, heroReviveCost, upgradeCost, type ReviveMode } from "../data/gameplayConstants";
 
 // The authority half of the bridge (docs/multiplayer.md Phase B): the questions whose
@@ -458,7 +459,7 @@ export class Authority {
     if (!mine) return false;
     let ok = false;
     if (s === "smart" || s === "harvest") ok = this.sim.issueHarvest(unitId, "gold", mine.id);
-    if (ok) this.sim.noteOrder(unitId, orderId, "target", mine.x, mine.y, 0);
+    if (ok) this.sim.noteOrder(unitId, orderId, "target", mine.x, mine.y, mineAsUnit(mine));
     return ok;
   }
 
@@ -855,6 +856,30 @@ export class Authority {
         break;
       case "stop":
         this.sim.noteOrder(id, ORDER_IDS.stop, "immediate", 0, 0, 0);
+        break;
+      // Gathering is `smart`, the right-click's order, aimed at the mine or the tree: the Gather
+      // button's own `harvest` (852018) leaves through this same command and reads the same.
+      // Never announced, a worker sent to a mine was an order no trigger heard: W3Champions'
+      // worker count listens for exactly this, and never showed.
+      case "harvest": {
+        const mine = o.res === "gold" ? this.sim.mines.get(o.nodeId) : undefined;
+        const tree = o.res === "lumber" ? this.sim.trees.get(o.nodeId) : undefined;
+        if (mine) this.sim.noteOrder(id, ORDER_IDS.smart, "target", mine.x, mine.y, mineAsUnit(mine));
+        else if (tree) this.sim.noteOrder(id, ORDER_IDS.smart, "target", tree.x, tree.y, 0, 0, tree.id);
+        break;
+      }
+      case "attacktree": {
+        const tree = this.sim.trees.get(o.treeId);
+        if (tree) this.sim.noteOrder(id, ORDER_IDS.attack, "target", tree.x, tree.y, 0, 0, tree.id);
+        break;
+      }
+      case "attackitem":
+        this.sim.noteOrder(id, ORDER_IDS.attack, "target", 0, 0, 0, o.itemId);
+        break;
+      case "returnresources":
+        // A right-click on a depot names it; the button names nothing.
+        if (o.depotId) this.sim.noteOrder(id, ORDER_IDS.smart, "target", 0, 0, o.depotId);
+        else this.sim.noteOrder(id, orderStringToId("returnresources"), "immediate", 0, 0, 0);
         break;
     }
   }

@@ -340,6 +340,18 @@ check('IsUnitVisible', B('Visible'), true);
 check('…and is false for the other unit', B('VisibleB'), false);
 check('IsUnitFogged is its own question', B('Fogged'), true);
 check('IsUnitMasked is its own question', B('Masked'), false);
+{
+  // Dead a moment ago, a unit is out of the sim and still lies where it fell (W3Champions' deny mark).
+  const live = hooks.getUnitX;
+  hooks.getUnitX = () => undefined;
+  hooks.isPointVisibleTo = () => true;
+  check('a unit that has just died is seen where it fell', [B('Visible'), B('VisibleB')].join(), 'true,true');
+  hooks.unitLeftGame = () => true;
+  check('…until its body is gone', B('VisibleB'), false);
+  delete hooks.unitLeftGame;
+  hooks.getUnitX = live;
+  hooks.isPointVisibleTo = (p, x, y) => { pointCalls.push(['visible', p, x, y]); return x === 100; };
+}
 check('IsUnitInvisible is its own question', B('Invisible'), true);
 check('IsUnitDetected is its own question', B('Detected'), true);
 check('a location can be visible', B('LocVisible'), true);

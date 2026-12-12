@@ -45,6 +45,47 @@ const unitAlive = (c: NativeCtx, v: JassValue | undefined): boolean => {
 };
 /** This module's own settings, on the runtime so a saved game carries them. */
 const store = (c: NativeCtx): Map<string, number | string> => c.rt.nativeTable<string, number | string>("later");
+/** One `CreateMinimapIcon*`. */
+interface MinimapIconObj {
+  handleId: number;
+  x: number; y: number;
+  /** The unit it rides, −1 for one standing on a point. */
+  simId: number;
+  r: number; g: number; b: number;
+  /** The model, as the script named it. */
+  model: string;
+  /** `fogstate`: FOG_OF_WAR_MASKED 1, FOGGED 2, VISIBLE 4 — the darkest it still shows under. */
+  fog: number;
+  visible: boolean;
+  orphanDestroy: boolean;
+}
+const minimapIconTable = (rt: Runtime): Map<number, MinimapIconObj> => rt.nativeTable<number, MinimapIconObj>("minimapIcons");
+
+/** A script's minimap icon as the HUD draws it. */
+export interface ScriptMinimapIcon { x: number; y: number; model: string; colour: string }
+
+/** The script's minimap icons to draw now, in the order they were made. `unitAt` finds a unit that
+ *  an icon rides (null once it is gone, which takes an `OrphanDestroy` icon with it) and `fogAt`
+ *  the viewer's fog at a point: 0 unexplored, 1 explored, 2 visible. */
+export function scriptMinimapIcons(rt: Runtime, unitAt: (simId: number) => { x: number; y: number } | null, fogAt: (x: number, y: number) => number): ScriptMinimapIcon[] {
+  const out: ScriptMinimapIcon[] = [];
+  const table = minimapIconTable(rt);
+  for (const i of table.values()) {
+    const at = i.simId < 0 ? i : unitAt(i.simId);
+    if (!at) {
+      if (i.orphanDestroy) {
+        table.delete(i.handleId);
+        rt.handles.free(i.handleId);
+      }
+      continue;
+    }
+    if (!i.visible || !i.model) continue;
+    if (fogAt(at.x, at.y) < (i.fog >= 4 ? 2 : i.fog >= 2 ? 1 : 0)) continue;
+    out.push({ x: at.x, y: at.y, model: i.model, colour: `rgb(${i.r & 255}, ${i.g & 255}, ${i.b & 255})` });
+  }
+  return out;
+}
+
 /** Call another native by name — the classic native a later one is a variation of. */
 const via = (c: NativeCtx, native: string, args: JassValue[]): JassValue => c.rt.natives.get(native)?.(c, args) ?? JNULL;
 
@@ -460,25 +501,54 @@ export function registerLaterNatives(rt: Runtime): void {
   def(rt, "HeroGlowIsAllowedOnUnit", (c, a) => jBool(!store(c).has(`noGlow:${simOf(c, a[0])}`)));
   def(rt, "SetMaxCheckpointSaves", setNum("maxCheckpoints"));
 
-  // Minimap icons and command-button effects are HANDLES a script creates, shows, hides and
-  // destroys. The objects are real, so a script that stores one and destroys it later behaves;
-  // what they would draw is not: a minimap icon's art is a MODEL (a `pingPath` .mdx) on a
-  // minimap we paint as a canvas, and a button effect is the autocast-style glow on a command
-  // card button.
-  const handleOf = (ty: string, fields: Record<string, unknown>) => (c: NativeCtx): JassValue => {
-    const o = { handleId: 0, ...fields };
+  // A script's own minimap icons: a small flat MODEL at a point or on a unit, tinted, shown while
+  // the point's fog is no darker than the state it was given. W3Champions marks every tavern,
+  // shop, mercenary camp and laboratory with one of its own, and its FFA
+  // maps carry a ring drawn out of them. ui/hud.ts draws what `scriptMinimapIcons` lists.
+  const handleOf = (c: NativeCtx, ty: string, o: { handleId: number }): JassValue => {
     o.handleId = c.rt.handles.alloc(o);
     return jHandle(o.handleId, ty);
   };
-  for (const name of ["CreateMinimapIcon", "CreateMinimapIconAtLoc", "CreateMinimapIconOnUnit"]) def(rt, name, (c) => handleOf("minimapicon", { visible: true })(c));
+  const addIcon = (c: NativeCtx, at: { x: number; y: number; simId: number }, a: JassValue[]): JassValue => {
+    const icon: MinimapIconObj = {
+      handleId: 0, ...at, r: asInt(a[0]), g: asInt(a[1]), b: asInt(a[2]),
+      model: asStr(a[3]), fog: c.rt.enumIndex(a[4] ?? JNULL), visible: true, orphanDestroy: false,
+    };
+    const v = handleOf(c, "minimapicon", icon);
+    minimapIconTable(c.rt).set(icon.handleId, icon);
+    return v;
+  };
+  def(rt, "CreateMinimapIcon", (c, a) => addIcon(c, { x: asNum(a[0]), y: asNum(a[1]), simId: -1 }, a.slice(2)));
+  def(rt, "CreateMinimapIconAtLoc", (c, a) => {
+    const at = c.rt.data<{ x: number; y: number }>(a[0] ?? JNULL);
+    return at ? addIcon(c, { x: at.x, y: at.y, simId: -1 }, a.slice(1)) : JNULL;
+  });
+  def(rt, "CreateMinimapIconOnUnit", (c, a) => {
+    const simId = simOf(c, a[0]);
+    return simId < 0 ? JNULL : addIcon(c, { x: 0, y: 0, simId }, a.slice(1));
+  });
+  const icon = (c: NativeCtx, v: JassValue | undefined): MinimapIconObj | undefined => (v?.k === "handle" ? minimapIconTable(c.rt).get(v.h) : undefined);
   def(rt, "SetMinimapIconVisible", (c, a) => {
-    const icon = c.rt.data<{ visible: boolean }>(a[0]);
-    if (icon) icon.visible = truthy(a[1]);
+    const i = icon(c, a[0]);
+    if (i) i.visible = truthy(a[1]);
     return JNULL;
   });
-  def(rt, "SetMinimapIconOrphanDestroy", () => JNULL);
-  def(rt, "DestroyMinimapIcon", (c, a) => (a[0]?.k === "handle" && c.rt.handles.free(a[0].h), JNULL));
-  for (const name of ["CreateCommandButtonEffect", "CreateUpgradeCommandButtonEffect", "CreateLearnCommandButtonEffect"]) def(rt, name, (c) => handleOf("commandbuttoneffect", {})(c));
+  def(rt, "SetMinimapIconOrphanDestroy", (c, a) => {
+    const i = icon(c, a[0]);
+    if (i) i.orphanDestroy = truthy(a[1]);
+    return JNULL;
+  });
+  def(rt, "DestroyMinimapIcon", (c, a) => {
+    const i = icon(c, a[0]);
+    if (i) {
+      minimapIconTable(c.rt).delete(i.handleId);
+      c.rt.handles.free(i.handleId);
+    }
+    return JNULL;
+  });
+  // Command-button effects are HANDLES a script creates and destroys. What they would draw — the
+  // autocast-style glow on a command card button — is not drawn.
+  for (const name of ["CreateCommandButtonEffect", "CreateUpgradeCommandButtonEffect", "CreateLearnCommandButtonEffect"]) def(rt, name, (c) => handleOf(c, "commandbuttoneffect", { handleId: 0 }));
   def(rt, "DestroyCommandButtonEffect", (c, a) => (a[0]?.k === "handle" && c.rt.handles.free(a[0].h), JNULL));
   // The command-button click events (1.32). Registered; nothing raises them yet.
   for (const [name, kind] of [["TriggerRegisterCommandEvent", "commandEvent"], ["TriggerRegisterUpgradeCommandEvent", "upgradeCommandEvent"]] as const) {

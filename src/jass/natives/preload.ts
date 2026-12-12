@@ -75,6 +75,12 @@ export function preloadFileText(lines: readonly string[], elapsed: number): stri
 /** Run a preload file: parse it, and call its `PreloadFiles` with the file's own functions as the
  *  only JASS there is (natives answer as always). A file that does not parse runs nothing. */
 function runPreloadFile(c: NativeCtx, path: string, text: string): void {
+  c.rt.preloaderDepth++;
+  try {
+    if (c.rt.runLuaPreload?.(path, text)) return;
+  } finally {
+    c.rt.preloaderDepth--;
+  }
   let prog;
   try {
     prog = parseJass(text);

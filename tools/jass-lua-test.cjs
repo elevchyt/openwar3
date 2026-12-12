@@ -299,6 +299,61 @@ console.log('\n--- a long call finishes (fact 10) ---');
   check('a 30-million-turn loop (~120 M instructions) runs to the end', n, 30000000);
 }
 
+console.log('\n--- a config() that dies still starts everybody apart ---');
+{
+  // Last Refuge 1.5's shape: the W3Champions library wraps config() and asks `os.clock()` first.
+  // Before the engine had `os` that stopped config(), no start location was ever defined, and
+  // blizzard.j built both bases at 0,0. The wrapped call must work — and when some other line
+  // stops one, the map file's own starts are used (LobbySlot.start).
+  const quiet = console.info;
+  const opens = (first) => {
+    console.info = console.warn = () => {};
+    const halls = [];
+    const it = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {
+      gameType: 1,
+      hooks: { createUnit: (p, id, x, y) => { if (id === 'htow' || id === 'ogre') halls.push(`${p}:${x},${y}`); return halls.length + 1; } },
+    });
+    createLuaMapScript(it).load([
+      'local function map()',
+      '  DefineStartLocation(0, -3904.0, -3968.0) DefineStartLocation(1, 3840.0, 3328.0)',
+      '  SetPlayerStartLocation(Player(0), 0) SetPlayerStartLocation(Player(1), 1)',
+      'end',
+      `function config() ${first} map() end`,
+      'function main() InitBlizzard() MeleeStartingUnits() end',
+    ].join('\n'), 'war3map.lua');
+    it.run('config', []);
+    // The file's copies are a hair off the script's here, so the check can tell which was used.
+    it.rt.applyLobby([
+      { index: 0, raceIndex: 1, controller: 0, team: 0, startLocation: -1, start: { x: -3900, y: -3960 } },
+      { index: 1, raceIndex: 2, controller: 1, team: 1, startLocation: -1, start: { x: 3800, y: 3300 } },
+    ], 0);
+    it.run('main', []);
+    console.info = quiet;
+    console.warn = realWarn;
+    return halls.join(' ');
+  };
+  check('os.clock() in config: the script\'s starts', opens('t = os.clock()'), '0:-3904,-3968 1:3840,3328');
+  check('a config() that stops: the map file\'s starts', opens('t = nothing.clock()'), '0:-3900,-3960 1:3800,3300');
+}
+
+{
+  // `print` is a line on every player's screen: W3Champions counts its -draw vote out with it.
+  const shown = [];
+  const it = buildInterpreter([common, COMPAT_PRELUDE, blizzard], { hooks: { displayText: (p, msg) => void shown.push(`${p}:${msg}`) } });
+  createLuaMapScript(it).load("function say() print('2 player(s)', 'remaining.') end", 'war3map.lua');
+  const quiet = console.info;
+  console.info = () => {};
+  it.rt.beforeMain = true;
+  it.callFunction('say', []);
+  const early = shown.length;
+  it.rt.beforeMain = false;
+  it.rt.localPlayer = 0;
+  it.callFunction('say', []);
+  console.info = quiet;
+  check('print before main() reaches nobody', early, 0);
+  check('print reaches the player', shown.join('|'), '0:2 player(s)\tremaining.');
+}
+
 if (notes.length) {
   console.log('\nnotes while loading:');
   for (const n of [...new Set(notes)].slice(0, 10)) console.log('   ' + n);

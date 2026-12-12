@@ -25,6 +25,7 @@ if (!existsSync(join(BUILD, 'jass', 'headless.js'))) {
 }
 writeFileSync(join(REPO, '.jass-build', 'package.json'), '{"type":"commonjs"}');
 const { buildInterpreter } = require(join(BUILD, 'jass', 'headless.js'));
+const { createLuaMapScript } = require(join(BUILD, 'compat', 'lua', 'host.js'));
 const { PreloadDisk, mapDataPath } = require(join(BUILD, 'game', 'preloadFiles.js'));
 
 let failures = 0;
@@ -127,6 +128,34 @@ console.log('\nthe rules around it');
   check('a preload file runs natives only — not the map\'s own functions', g.run('CallsMapCode', 'own.pld').n, 0);
   g.interp.callFunction('MapOwn', []);
   check('…and after it the map\'s own functions are all back', g.interp.rt.globals.get('touched').n, 1);
+}
+
+console.log('\na Lua map\'s file (w3ts File, which every W3Champions map keeps its settings in)');
+{
+  // w3ts' own write and read, with a player's name where it uses an ability's icon.
+  const LUA = `
+    function Save(path, text)
+      PreloadGenClear() PreloadGenStart()
+      Preload("\\")\\n//! beginusercode\\nlocal o=''\\nPreload=function(s)o=o..s end\\nPreloadEnd=function()end\\n//!endusercode\\n//")
+      Preload(text)
+      Preload("\\")\\n//! beginusercode\\nSetPlayerName(Player(0),o)\\n//!endusercode\\n//")
+      PreloadGenEnd(path)
+    end
+    function Load(path) SetPlayerName(Player(0), "nobody") Preloader(path) return GetPlayerName(Player(0)) end
+  `;
+  const luaGame = (files) => {
+    const g = game(files);
+    createLuaMapScript(g.interp).load(LUA, 'war3map.lua');
+    return g;
+  };
+  const g = luaGame({});
+  g.run('Save', 'w3cZoomFFA.txt', '2400');
+  check('the Lua block is written raw between its markers', /\n\/\/! beginusercode\nlocal o=''\n/.test(g.writes[0][1]), true);
+  check('…and runs back: the text it kept is read', g.run('Load', 'w3cZoomFFA.txt').s, '2400');
+  g.run('Save', 'second.txt', 'on');
+  check('the file\'s own Preload does not outlive it: the next write is whole', g.run('Load', 'second.txt').s, 'on');
+  check('a plain JASS file still reads back on a Lua map',
+    luaGame({ 'old.pld': 'function PreloadFiles takes nothing returns nothing\r\ncall SetPlayerName(Player(0), "OLD")\r\nendfunction\r\n' }).run('Load', 'old.pld').s, 'OLD');
 }
 
 console.log('\nthis machine\'s files only');

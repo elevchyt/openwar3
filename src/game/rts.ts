@@ -11066,9 +11066,11 @@ export class RtsController {
         if (!def) return undefined;
         switch (field) {
           case "name": return def.name;
-          case "tooltip": return def.tip;
-          case "description": return def.summary; // ItemStrings "Description", the one-liner
-          case "ubertip": return def.description;
+          // The words come back with their `<AIfs,DataA1>` numbers filled in, as an ability's
+          // do: W3Champions' loot table prints an item's Ubertip exactly as it was handed it.
+          case "tooltip": return this.tipText(def.tip);
+          case "description": return this.tipText(def.summary); // ItemStrings "Description", the one-liner
+          case "ubertip": return this.tipText(def.description);
           case "icon": return def.icon;
         }
       },

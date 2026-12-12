@@ -88,6 +88,8 @@ const hooks = {
 
 const SRC = `
 globals
+    framehandle lootIcon = null
+    framehandle lootBox = null
     framehandle panel = null
     framehandle icon = null
     framehandle hover = null
@@ -229,6 +231,21 @@ function Board takes nothing returns framehandle
     call BlzFrameSetSize(f, 0.2, 0.08)
     call BlzFrameSetPoint(f, FRAMEPOINT_TOPRIGHT, BlzGetFrameByName("MultiboardBackdrop", 0), FRAMEPOINT_TOPRIGHT, 0, 0)
     return f
+endfunction
+// W3Champions' loot preview: an icon laid over a command button, its tooltip — hidden by the
+// script itself, box and all — hung on a bare SIMPLEFRAME over the game's own UI.
+function Loot takes nothing returns nothing
+    local framehandle ui = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)
+    local framehandle layer = BlzCreateFrameByType("SIMPLEFRAME", "LootLayer", ui, "", 0)
+    local framehandle tip = BlzCreateFrameByType("SIMPLEFRAME", "LootTip", ui, "", 0)
+    set lootIcon = BlzCreateFrameByType("BUTTON", "LootIcon", ui, "", 0)
+    call BlzFrameSetAllPoints(lootIcon, BlzGetFrameByName("CommandButton_3", 0))
+    set lootBox = BlzCreateFrameByType("BACKDROP", "LootBox", tip, "", 0)
+    call BlzFrameSetSize(lootBox, 0.1, 0.05)
+    call BlzFrameSetPoint(lootBox, FRAMEPOINT_BOTTOMRIGHT, layer, FRAMEPOINT_BOTTOMRIGHT, 0, 0.168)
+    call BlzFrameSetTooltip(lootIcon, tip)
+    call BlzFrameSetVisible(lootBox, false)
+    call BlzFrameSetVisible(tip, false)
 endfunction
 function GameEditBox takes nothing returns framehandle
     return BlzCreateFrameByType("EDITBOX", "LtdBox", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "EscMenuEditBoxTemplate", 0)
@@ -393,6 +410,25 @@ check("…and the map's own templates still win their names", model.lib.template
 {
   const tip = call('HiddenOwnerTip').h;
   check('a tooltip whose owner is hidden is not drawn', buildScriptFrameTree(model, model.lib).names.has(tip), false);
+}
+// The console's own buttons, for a frame laid over one (ui/hud.ts measures where each is).
+{
+  call('Loot');
+  const asked = [];
+  const t = buildScriptFrameTree(model, model.lib, (name) => {
+    asked.push(name);
+    return { left: 0.7, right: 0.73, top: 0.12, bottom: 0.09 };
+  });
+  const icon = t.names.get(g('lootIcon').h);
+  const anchor = prop(find(t.root, icon), 'SetAllPoints').length ? null : prop(find(t.root, icon), 'SetPoint')[0][1];
+  check('only the button in use is measured', asked.filter((n) => n.startsWith('CommandButton_')), ['CommandButton_3']);
+  check('...and listed, so a moved console rebuilds the tree', t.stock.includes('CommandButton_3'), true);
+  check('...the icon stands on it', anchor !== null && prop(find(t.root, anchor), 'SetPoint')[0].slice(3), [0.7, 0.12]);
+  check('...and is drawn over the console', t.overConsole, [icon]);
+  const box = find(t.root, t.names.get(g('lootBox').h));
+  check('a tooltip is drawn whatever the script last said of it, and so is the box in a SIMPLE one', !!box, true);
+  const layer = find(t.root, prop(box, 'SetPoint')[0][1]);
+  check("a bare SIMPLEFRAME on the game's UI is a layer the size of it", [prop(layer, 'Width')[0], prop(layer, 'Height')[0]], [[0.8], [0.6]]);
 }
 
 console.log(failures ? `\n${failures} failure(s).` : '\nAll frame checks passed.');

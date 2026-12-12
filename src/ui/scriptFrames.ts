@@ -89,7 +89,7 @@ export class ScriptFrameOverlay {
   private readonly stockRect = (name: string): FrameBox | null => {
     const r = this.stockElement(name);
     const stage = (this.screen?.element ?? this.container).getBoundingClientRect();
-    if (!r || !stage.height) return null;
+    if (!r?.height || !stage.height) return null;
     const k = 0.6 / stage.height;
     const left = stage.left + stage.width / 2 - 0.4 / k;
     return { left: (r.left - left) * k, right: (r.right - left) * k, top: (stage.bottom - r.top) * k, bottom: (stage.bottom - r.bottom) * k };
@@ -98,8 +98,8 @@ export class ScriptFrameOverlay {
    *  folds or goes is a rebuild. */
   private stockKey(model: FrameModel): string {
     let key = "";
-    for (const f of model.boardPieces) {
-      const r = this.stockRect(f.name);
+    for (const name of this.tree?.stock ?? model.boardPieces.map((f) => f.name)) {
+      const r = this.stockRect(name);
       key += r ? `${r.left.toFixed(3)},${r.top.toFixed(3)},${r.right.toFixed(3)},${r.bottom.toFixed(3)};` : "-;";
     }
     return key;
@@ -137,7 +137,6 @@ export class ScriptFrameOverlay {
       const now = performance.now();
       if (this.mounting || now - this.lastBuild < REBUILD_MS) return;
       this.lastBuild = now;
-      this.builtStock = stock;
       void this.build(model);
       return;
     }
@@ -188,11 +187,13 @@ export class ScriptFrameOverlay {
       model.textChanged.clear();
       this.builtRevision = revision;
       this.textRevision = textRevision;
+      this.builtStock = this.stockKey(model); // off the tree just built: it names what to watch
       prev?.dispose(); // swap only once the new one is up, so the panel never blinks
     } catch (err) {
       console.warn("[script frames] could not mount the map's frames:", err);
       this.screen = null;
       this.builtRevision = model.revision; // do not retry a broken tree every frame
+      this.builtStock = this.stockKey(model);
     } finally {
       this.mounting = false;
     }
@@ -218,6 +219,7 @@ export class ScriptFrameOverlay {
       const el = screen.frame(tip);
       if (el) el.style.visibility = "hidden";
     }
+    this.raise(screen, tree.overConsole);
     for (const fx of this.effects.values()) fx?.clearOverlays();
     for (const { name, model } of tree.sprites) {
       const el = screen.frame(name);
@@ -294,6 +296,30 @@ export class ScriptFrameOverlay {
     return fx;
   }
 
+  /** Put the frames a script pinned to the console's buttons over the console, where they stood:
+   *  the overlay itself is under our HUD, whose empty slot took the mouse from W3Champions' loot
+   *  icons. */
+  private raise(screen: FdfScreen, names: string[]): void {
+    if (names.length && !this.overLayer) {
+      this.overLayer = document.createElement("div");
+      this.overLayer.className = "script-over-console";
+      this.container.appendChild(this.overLayer);
+    }
+    const layer = this.overLayer;
+    if (!layer) return;
+    const at = layer.getBoundingClientRect();
+    const put = names.flatMap((n) => {
+      const el = screen.frame(n);
+      return el ? [{ el, r: el.getBoundingClientRect() }] : [];
+    });
+    layer.replaceChildren(...put.map((p) => p.el)); // the last build's are not this one's
+    for (const { el, r } of put) {
+      el.style.left = `${r.left - at.left}px`;
+      el.style.top = `${r.top - at.top}px`;
+    }
+  }
+  private overLayer: HTMLElement | null = null;
+
   /** Put a tooltip in the layer over everything, where it stood. Once a build: it stays there,
    *  hidden, until the frames are built again. */
   private lift(tip: HTMLElement): void {
@@ -342,6 +368,8 @@ export class ScriptFrameOverlay {
   private teardown(): void {
     this.tipLayer?.remove();
     this.tipLayer = null;
+    this.overLayer?.remove();
+    this.overLayer = null;
     this.screen?.dispose();
     this.screen = null;
     this.tree = null;

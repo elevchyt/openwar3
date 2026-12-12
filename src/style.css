@@ -674,6 +674,9 @@ body.hud-tooltip-skinned .unit-hover-tooltip {
 /* The tooltips of a MAP's own frames (ui/scriptFrames.ts), lifted out of their panels: over
    everything that is not a tooltip, under the game's own. */
 .script-tips { position: fixed; inset: 0; z-index: 9999; pointer-events: none; }
+/* …and its frames pinned to the console's own buttons (ui/scriptFrames.ts `raise`): over `.hud`, which
+   is the same z-index and earlier in the DOM, and under the HUD-wide layers above that. */
+.script-over-console { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
 
 /* OpenWar3's own hover hints (ui/gameTip.ts) — the idle-worker button, the XP bar's numbers, the
    clock — in place of the browser's `title` bubble, which grows DOWN from the pointer. Pinned by

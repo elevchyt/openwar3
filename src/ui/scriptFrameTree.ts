@@ -31,7 +31,7 @@
 
 import { cloneNamespaced, type FdfLibrary } from "./fdf/library";
 import type { Arg, FdfFrame, FdfProp } from "./fdf/parser";
-import { DEFAULT_TEXT_HEIGHT, isMultiboardPiece, type FrameBox, type FrameModel, type FrameObj } from "../jass/index";
+import { DEFAULT_TEXT_HEIGHT, isConsoleButton, isMultiboardPiece, type FrameBox, type FrameModel, type FrameObj } from "../jass/index";
 
 /** FRAMEPOINT_* in common.j's order (ConvertFramePointType 0..8). */
 const POINTS = ["TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT"];
@@ -67,6 +67,11 @@ export interface ScriptFrameTree {
   disabled: string[];
   /** The FDF name of the box the 4:3-bound frames are drawn inside, which clips them. */
   clipped: string;
+  /** The game's own frames the map's are laid out from: when one moves, the tree is stale. */
+  stock: string[];
+  /** The frames pinned to one of the console's buttons. They belong over it, so the drawing takes
+   *  them out of the overlay's own layer, which is under our HUD. */
+  overConsole: string[];
 }
 
 /** Game frames a map may hang its own on to let them leave the 4:3 area (see the header). */
@@ -119,7 +124,7 @@ const TEXT_BUTTONS = new Set(["GLUETEXTBUTTON", "TEXTBUTTON", "GLUEBUTTON", "BUT
 export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRect?: StockRect): ScriptFrameTree {
   const out: ScriptFrameTree = {
     root: { type: "FRAME", name: SCRIPT_UI_ROOT, inherits: null, withChildren: false, props: [], children: [] },
-    names: new Map(), texts: {}, textNames: new Map(), textFrames: [], sprites: [], tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
+    names: new Map(), texts: {}, textNames: new Map(), textFrames: [], sprites: [], tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43, stock: [], overConsole: [],
   };
   out.root.children.push({
     type: "FRAME", name: SCRIPT_UI_43, inherits: null, withChildren: false,
@@ -140,7 +145,13 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
   }
   const shown = (f: FrameObj, depth = 0): boolean => {
     for (let x: FrameObj | undefined = f, n = 0; x && n < 64; x = frames.get(x.parent), n++) {
-      if (!x.visible) return false;
+      // A TOOLTIP's own visibility is the engine's — it shows the frame on hover whatever the
+      // script last said, and W3Champions' loot table hides each one right after handing it over.
+      // Showing a SIMPLE frame also shows the ordinary frames hung in it, which is why that same
+      // script has to hide the box inside as well.
+      const over = frames.get(x.parent);
+      const engines = x.tooltipOf || (over?.tooltipOf && /^SIMPLE/.test(over.type) && !/^SIMPLE/.test(x.type));
+      if (!x.visible && !engines) return false;
       // A frame hung on the multiboard comes and goes with it: hidden while no board is up, and
       // while the player has it folded to its title bar.
       if (x.origin && stockRect && isMultiboardPiece(x.name) && !stockRect(x.name)) return false;
@@ -167,9 +178,26 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
     out.names.set(f.handleId, nameOf(f));
     if (f.type === "TEXT") out.textFrames.push(nameOf(f));
   }
-  // A multiboard piece the map's frames are pinned to stands in the tree as an empty box where the
-  // real one is drawn (ui/multiboard.ts), so an anchor on it is an anchor like any other.
-  for (const f of model.boardPieces) {
+  // …and the console BUTTONS a drawn frame is pinned to. W3Champions lays a creep's possible drops
+  // over the command card, one icon `BlzFrameSetAllPoints`-ed to each of its twelve buttons: with
+  // nowhere to stand they were all drawn in the corner of the screen. Only the ones in use are
+  // looked up, because where a button is has to be measured (ui/hud.ts `consoleButton`).
+  const buttons = new Map<number, FrameObj>();
+  for (const f of frames.values()) {
+    if (f.origin || !f.points.length || !out.names.has(f.handleId)) continue;
+    let over = false;
+    for (const p of f.points) {
+      const rel = p.relative ? frames.get(p.relative) : undefined;
+      if (!rel?.origin || !isConsoleButton(rel.name)) continue;
+      buttons.set(rel.handleId, rel);
+      over = true;
+    }
+    if (over) out.overConsole.push(out.names.get(f.handleId)!);
+  }
+  out.stock = [...model.boardPieces, ...buttons.values()].map((f) => f.name);
+  // A piece of the game's the map's frames are pinned to stands in the tree as an empty box where
+  // the real one is drawn (ui/multiboard.ts), so an anchor on it is an anchor like any other.
+  for (const f of [...model.boardPieces, ...buttons.values()]) {
     const at = stockRect?.(f.name);
     if (!at) continue;
     const name = `__stock${f.handleId}`;
@@ -312,8 +340,15 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
       // button's caption or is sized by its words, so it is the layout's.)
       if (node.type !== "TEXT" && !f.sized && !f.points.length
         && !node.props.some((q) => q.key === "Width" || q.key === "Height" || q.key === "SetPoint" || q.key === "SetAllPoints" || q.key === "Anchor")) {
-        setProp(node, "Width", [num(0)]);
-        setProp(node, "Height", [num(0)]);
+        // …except a SIMPLEFRAME hung on the game's own UI, which is a layer the size of it:
+        // W3Champions pins its loot tooltips to the BOTTOMRIGHT of one, 0.168 up, and they stand
+        // above the command card. (Read off that layout; no source states the rule.)
+        const layer = node.type === "SIMPLEFRAME" && (!f.parent || !!frames.get(f.parent)?.origin);
+        if (layer) {
+          setProp(node, "SetPoint", [word("CENTER"), str(SCRIPT_UI_43), word("CENTER"), num(0), num(0)]);
+        }
+        setProp(node, "Width", [num(layer ? 0.8 : 0)]);
+        setProp(node, "Height", [num(layer ? 0.6 : 0)]);
       }
     }
     for (const c of scriptChildren(f)) {

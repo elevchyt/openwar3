@@ -341,6 +341,28 @@ check("…and a real unit's id never does", mineOrders.length, 0);
 check("issueMineOrder refuses a mine that is not there", authority.issueMineOrder(77, 0, "harvest", 999), false);
 check("…and a unit with no worker profile", authority.issueMineOrder(3, 0, "harvest", 3), false);
 
+// The player's own click, as a trigger hears it. A worker sent to a mine or a tree raised no order
+// event at all, so W3Champions' worker count never counted anybody.
+{
+  const unit = { id: 55, owner: 0, typeId: "hpea", x: 0, y: 0, facing: 0 };
+  const heard = (o) => {
+    world.units.set(unit.id, unit);
+    world.captureOrders = true;
+    authority.notePlayerOrder(unit.id, o);
+    const [e] = world.drainOrderEvents();
+    world.captureOrders = false;
+    world.units.delete(unit.id);
+    return e ? [e.kind, e.orderId, e.target && e.target.id, e.target && e.target.typeId, e.tree ?? 0] : null;
+  };
+  const mine = world.addMine(1024, 1024, 12500, 128);
+  const tree = world.addTree(640, 640);
+  check("gathering gold is `smart` on the mine, a unit to the script", heard({ kind: "harvest", res: "gold", nodeId: mine.id }), ["target", 851971, MINE_ID_BASE + mine.id, "ngol", 0]);
+  check("gathering lumber is `smart` on the tree", heard({ kind: "harvest", res: "lumber", nodeId: tree.id }), ["target", 851971, null, null, tree.id]);
+  check("attacking a tree is `attack` on it", heard({ kind: "attacktree", treeId: tree.id }), ["target", 851983, null, null, tree.id]);
+  check("the Return Resources button names no target", heard({ kind: "returnresources" }), ["immediate", 852020, null, null, 0]);
+  world.mines.delete(mine.id);
+}
+
 // RestoreUnit is a CREATE — the game cache only says what to make (docs/campaigns.md) — so it
 // is here beside CreateUnit rather than in the pure-world half, and it is synchronous for the
 // same reason: `set udg_Arthas = GetLastRestoredUnitBJ()` is the very next line of every
