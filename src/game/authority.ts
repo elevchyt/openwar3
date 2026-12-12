@@ -1094,13 +1094,19 @@ export class Authority {
         // at all — pressing one must not throw away what the unit was told to do next.
         if (cmd.queued) return this.applyOrder(player, cmd.unitId, { kind: "cast", code: cmd.code, targetId: cmd.targetId, x: cmd.x, y: cmd.y, itemId: cmd.itemId }, true);
         else {
-          const ok = this.sim.issueCast(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y, false, cmd.itemId ?? 0);
+          const before = this.sim.units.get(cmd.unitId)?.pendingCast;
+          // A press during another spell's wind-up is KEPT for a person (SimWorld.keepCast). A
+          // computer looks again in a moment and decides on what it sees then.
+          const ok = this.sim.issueCast(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y, false, cmd.itemId ?? 0, !this.sim.computerPlayers.has(player));
           if (ok) this.noteCastOrder(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y);
           // An unqueued cast REPLACES what the unit was told to do next, exactly as an unqueued
           // move does — but only when it actually became the unit's order. That test is what
           // keeps an immediate ability out of it: Avatar and Uproot never touch `order`, and a
-          // hero who buffs himself mid-route must not lose the rest of his route for it.
-          if (ok && this.sim.units.get(cmd.unitId)?.order === "cast") this.sim.clearQueue(cmd.unitId);
+          // hero who buffs himself mid-route must not lose the rest of his route for it. A cast
+          // that was already running is not this press's either: the same buff pressed in the
+          // middle of a spell, or a spell kept for after it, leaves the queue as it is.
+          const now = this.sim.units.get(cmd.unitId);
+          if (ok && now?.order === "cast" && now.pendingCast !== before) this.sim.clearQueue(cmd.unitId);
           return ok;
         }
       case "garrison":

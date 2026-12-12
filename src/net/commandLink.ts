@@ -150,7 +150,8 @@ const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" }
   buildresume: { buildingId: "int", ax: "num?", ay: "num?" },
   drink: { wellId: "int" },
   rootat: { x: "num", y: "num" },
-  cast: { code: "str", targetId: "int", x: "num", y: "num", itemId: "int?" },
+  // `held` is the sim's mark too (keepCast): a client presses the spell, and the host keeps it.
+  cast: { code: "str", targetId: "int", x: "num", y: "num", itemId: "int?", held: "none" },
   entangleat: { mineId: "int", adjacent: "bool?" },
   dropitem: { slot: "int", itemId: "int", x: "num", y: "num" },
 };

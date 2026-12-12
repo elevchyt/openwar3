@@ -8582,7 +8582,9 @@ export class RtsController {
       const u = this.sim.units.get(id);
       if (!u || !this.controls(id) || u.isIllusion) continue;
       if (this.sim.castError(id, code, targetId, x, y) !== null) continue;
-      const busy = u.order === "cast" && u.pendingCast?.code === code && !u.pendingCast.fired;
+      // …and so does one in the middle of ANY spell: it would keep the press for afterwards
+      // (SimWorld.keepCast), and a caster that is free now answers it now.
+      const busy = (u.order === "cast" && u.pendingCast?.code === code && !u.pendingCast.fired) || this.sim.isWindingUp(id);
       ranked.push({ id, rank: (focused.has(id) ? 0 : 2) + (busy ? 1 : 0), d: Math.hypot(u.x - tx, u.y - ty) });
     }
     ranked.sort((a, b) => a.rank - b.rank || a.d - b.d);

@@ -145,6 +145,7 @@ export const SUITES = {
     "sim-build-site-clear-test.cjs",
     "sim-spells-test.cjs",
     { file: "sim-cast-range-buffer-test.cjs", data: true },
+    { file: "sim-cast-hold-test.cjs", data: true },
     { file: "sim-parasite-test.cjs", data: true },
     "sim-corpse-test.cjs",
     "sim-drain-test.cjs",

@@ -548,6 +548,13 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   Breaker). A row that names no KIND word restricts no kind: `[Aste] targs1 = notself` admits a
   building, and what keeps the Wand of Mana Stealing off an Arcane Vault is its mana rule — a
   Moon Well, which has a pool, stays legal.
+- **A spell pressed during another's wind-up is KEPT** (`SimWorld.keepCast`, the developer's
+  request). A wind-up (Cast Point + the row's Casting Time — 1.3 s for a Blizzard) takes no orders,
+  so the second of two quick spells was lost. A PLAYER's press now waits as a `held` queue entry and
+  starts when the caster is free: the instant a one-shot spell goes off, or at a channel's END. It
+  comes before auto-acquire (a map may stop the channel itself between ticks). Once a channel is
+  RUNNING a press still breaks it; a Stop forgets the lot; computers and scripts are refused as
+  before, since they decide again (`tools/sim-cast-hold-test.cjs`).
 - **Orb effects:** read [`docs/orbs.md`](docs/orbs.md) before touching any ATTACK MODIFIER — the orb items, the
   arrow abilities (Searing/Cold/Black/Incinerate), Slow Poison, Envenomed Spears, Feedback, Frost Attack or the
   Mask of Death. They are ONE family under one rule — only **one** orb effect may ride a blow, by a fixed priority

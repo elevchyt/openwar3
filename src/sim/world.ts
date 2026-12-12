@@ -1526,7 +1526,10 @@ export type QueuedOrder =
   // past three trees to eat the one clicked most recently. `targetId` 0 with x/y for a point
   // spell, a unit id for a targeted one, both empty for a self cast — the same three shapes
   // `issueCast` already takes.
-  | { kind: "cast"; code: string; targetId: number; x: number; y: number; itemId?: number }
+  //
+  // `held`: not shift-queued at all — a spell PRESSED while the caster was winding up another,
+  // kept for the moment it is free (SimWorld.keepCast).
+  | { kind: "cast"; code: string; targetId: number; x: number; y: number; itemId?: number; held?: boolean }
   // Go and take that gold mine — the whole night elf expansion in one right-click. An
   // uprooted Tree of Life walks to a spot beside the mine that its own footprint fits on,
   // PLANTS itself there, and casts Entangle (`Aent`) once its roots are down. Three acts, one
@@ -13823,8 +13826,51 @@ export class SimWorld {
     // order of anybody's reaches it either. Its own orders are KEPT, as a net keeps them —
     // the lock refuses new ones, it clears nothing (see recomputeStats).
     if (this.teleportChannels.size && this.portalHolds(u)) return true;
+    return this.windingUp(u);
+  }
+
+  /** Is this unit committed to a spell that has not gone off yet — inside its Cast Point plus
+   *  the ability's own Casting Time? The last and commonest clause of `castLocked`. */
+  private windingUp(u: SimUnit): boolean {
     const pc = u.pendingCast;
     return u.order === "cast" && pc !== null && pc.started && !pc.fired;
+  }
+
+  /** `windingUp` by id, for the controller choosing which of several casters takes a press. */
+  isWindingUp(id: number): boolean {
+    const u = this.units.get(id);
+    return !!u && this.windingUp(u);
+  }
+
+  /**
+   * Keep a spell a player PRESSED while the caster was winding up another one, and cast it as
+   * soon as the caster is free (developer request). The wind-up takes no orders, and it is not
+   * short — the Archmage's Blizzard is 0.3 + 1.0 s — so Blizzard and then Rain of Fire in one
+   * breath lost the second spell without a word.
+   *
+   * "Free" is the instant a one-shot spell goes off (tickCast skips the backswing, which is what
+   * a fresh order does to it anyway), or the END of a channel: both spells were asked for, and
+   * starting the second inside the first would throw the first away. Once a channel is running a
+   * press breaks it, as any order does — that is a decision the player can see the result of.
+   *
+   * Presses are cast in the order they were made, one entry a spell (a second press re-aims it);
+   * whatever was shift-queued is replaced, as by any unqueued order. The spell being wound up is
+   * refused, or a double-tapped key would cast it twice.
+   */
+  private keepCast(u: SimUnit, ab: SimAbility, targetId: number, x: number, y: number, itemId: number): boolean {
+    const pc = u.pendingCast;
+    if (!pc || pc.abilityId === ab.id) return false;
+    const kept = u.orderQueue.filter((o) => o.kind === "cast" && o.held && o.code !== ab.id);
+    this.clearQueue(u.id);
+    pc.resume = null; // the order an autocast would have gone back to has been replaced
+    u.orderQueue.push(...kept, { kind: "cast", code: ab.id, targetId, x, y, itemId, held: true });
+    return true;
+  }
+
+  /** Is the next thing this unit has to do a spell kept by `keepCast`? */
+  private castKept(u: SimUnit): boolean {
+    const o = u.orderQueue[0];
+    return o !== undefined && o.kind === "cast" && o.held === true;
   }
 
   /**
@@ -13848,12 +13894,15 @@ export class SimWorld {
    * (developer request — an Archmage raining Blizzard keeps raining while the Footmen selected
    * with him walk off, then follows). It also replaces what the cast would have RESUMED
    * (`PendingCast.resume`), which is the order the player just overrode. A Stop has nothing to
-   * wait for: it is "forget the queue" and the channel is left to run.
+   * wait for: it is "forget the queue" and the channel is left to run. A spell pressed during the
+   * wind-up (`keepCast`) is part of what the hero is busy casting, so the order goes behind it.
    */
   deferPastChannel(id: number, order: QueuedOrder): void {
     const u = this.units.get(id);
     if (!u) return;
+    const held = order.kind === "stop" ? [] : u.orderQueue.filter((o) => o.kind === "cast" && o.held);
     this.clearQueue(id);
+    u.orderQueue.push(...held);
     if (u.pendingCast) u.pendingCast.resume = null;
     if (order.kind !== "stop") this.queueOrder(id, order);
   }
@@ -14768,7 +14817,17 @@ export class SimWorld {
    *  one is tried on the following tick. */
   private startNextQueued(u: SimUnit): void {
     const o = u.orderQueue.shift();
-    if (o) this.dispatch(u.id, o);
+    if (!o) return;
+    // A spell kept from a wind-up was affordable when it was pressed; the one in front of it may
+    // have spent the mana since. Say so, where a shift-queued order is dropped in silence.
+    if (o.kind === "cast" && o.held) {
+      const why = this.castUseError(u.id, o.code);
+      if (why !== null) {
+        if (why !== SILENT_REFUSAL) this.refusals.push({ owner: u.owner, key: why });
+        return;
+      }
+    }
+    this.dispatch(u.id, o);
   }
 
   /** Put a worker to work on a GOLD MINE the way its own race works one.
@@ -18848,8 +18907,9 @@ export class SimWorld {
 
   /** Order a unit to cast an ability. `code` is the ability's base code; targetId
    *  (unit) / x,y (point) depend on the ability's target type. Returns false if
-   *  the cast can't be started (unknown/unlearned ability, wrong target, dead). */
-  issueCast(unitId: number, code: string, targetId = 0, x = 0, y = 0, auto = false, itemId = 0): boolean {
+   *  the cast can't be started (unknown/unlearned ability, wrong target, dead). `hold`: a
+   *  PLAYER's press, kept rather than refused while another spell is winding up (keepCast). */
+  issueCast(unitId: number, code: string, targetId = 0, x = 0, y = 0, auto = false, itemId = 0, hold = false): boolean {
     const u = this.units.get(unitId);
     if (!u || u.stunned || u.silenced || !this.abilities) return false;
     // An illusion is a picture of a caster, not a caster: it has the abilities on its sheet
@@ -18912,7 +18972,11 @@ export class SimWorld {
     // They take no order and touch none of the unit's state below, so they neither need
     // the castLocked gate nor interrupt a swing, a walk, or another spell's wind-up.
     if (IMMEDIATE.has(code)) return this.castImmediate(u, ab, def, lvl);
-    if (this.castLocked(u)) return false; // already committed to a spell — see castLocked
+    // Already committed to a spell (see castLocked): refused, or — a player's press during a
+    // wind-up — kept for afterwards, once the target tests below have passed it.
+    const keep = hold && this.windingUp(u);
+    if (!keep && this.castLocked(u)) return false;
+    if (keep && def.target === "none") return this.keepCast(u, ab, 0, u.x, u.y, 0);
     // Root / Unroot (`Aroo`) is immediate too, and for the same two reasons the three above
     // are: AbilityData `Cast1` = 0, and `[Aroo]` in NightElfAbilityFunc carries no `Animnames`
     // at all — an order pair (`Order=root` / `Unorder=unroot`) and nothing else. There is
@@ -18959,6 +19023,7 @@ export class SimWorld {
     if (itemId && !aimedItem) return false;
     const t = def.target === "unit" && !aimedItem ? this.units.get(targetId) : undefined;
     if (def.target === "unit" && !aimedItem && (!t || this.aimsAtItems(def, true) || !this.castableTarget(u, t, def.targetFlags, code))) return false;
+    if (keep) return this.keepCast(u, ab, targetId, x, y, itemId);
     // The ACOLYTE'S Sacrifice (`Alam`) is the pit's (`Asac`) asked from the other end: one rite,
     // two buttons ("Target a Sacrificial Pit to sacrifice the Acolyte…" / "Target an Acolyte to
     // sacrifice it…"). So it is handed to the pit, whose cast already walks the Acolyte in
@@ -19433,6 +19498,9 @@ export class SimWorld {
     // animation-cancelling seat does not skip it either.
     pc.backLeft = Math.max(pc.backLeft, this.loopingCastLength(def, lvl));
     if (u.moving) this.settle(u);
+    // A spell pressed during the wind-up is waiting (keepCast): it is the fresh order that ends a
+    // recovery, given in advance. A channel is left to run — its END is when the caster is free.
+    if (pc.channelLeft <= 0 && this.castKept(u)) pc.backLeft = 0;
     if (pc.channelLeft <= 0 && pc.backLeft <= 0) this.endCast(u, pc); // instant, no recovery
   }
 
@@ -25254,6 +25322,11 @@ export class SimWorld {
       // across the world one auto-acquired kill at a time.
       if (u.guarding && this.tickGuardLeash(u, dt)) continue;
       if (u.holdCast || u.dropNext) this.tickCargoSpell(u);
+      // A spell kept from a wind-up (keepCast) comes before anything the unit would find to do by
+      // itself. A cast can end BETWEEN ticks — Test of Balance stops every Blizzard the moment it
+      // is falling, so its heroes may walk — and the idle hero then swung at the nearest monster
+      // and the spell waited out the whole fight behind that.
+      if (u.order !== "cast" && this.castKept(u) && !this.castLocked(u)) this.startNextQueued(u);
       switch (u.order) {
         case "move":
           // Movement itself is driven by tickMovement while u.moving stays true;
@@ -25400,6 +25473,8 @@ export class SimWorld {
       // …nor while it is changing shape: the morph's own end starts what was ordered meanwhile
       // (SimUnit.afterMorph), and a shift-queued order popped now would be refused by the lock.
       if (u.morphT > 0 || u.landingMorph) continue;
+      // …nor a spell kept from a wind-up while the caster is stunned: it waits the stun out.
+      if (u.stunned && this.castKept(u)) continue;
       if (u.orderQueue.length && u.order === "idle" && u.constructing === 0 && !u.buildPending) {
         // …nor while a Moon Well still owes it the drink it walked over for. tickDrinkWalk
         // ends the walk at the EDGE of the pour, and the pour lands on the well's own tick —
