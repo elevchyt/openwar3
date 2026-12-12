@@ -308,6 +308,54 @@ console.log("Load from a SHIP: it sails for the water nearest the passenger, at 
   world.removeUnit(archer.id);
 }
 
+console.log("Load from a ship out at sea: the passenger walks to ITS shore, not to the nearest land");
+{
+  // NightElfX04: the transport lay off a Naga island, the Runner stood on the mainland, and every
+  // Load was refused. The door beside a ship is in the waves; the old walk-up snapped it to the
+  // nearest LAND — the island — found no way there, and stood the passenger down before the
+  // ship had set off. Its own grid: mainland on the left, sea, and an island between them.
+  const F = new Uint8Array(64 * 64).fill(SEA);
+  for (let cy = 0; cy < 64; cy++) for (let cx = 0; cx < 20; cx++) F[cy * 64 + cx] = LAND;
+  for (let cy = 28; cy < 36; cy++) for (let cx = 40; cx < 47; cx++) F[cy * 64 + cx] = LAND; // the island
+  const g2 = new PathingGrid({ width: 64, height: 64, flags: F }, [0, 0]);
+  const w2 = new SimWorld(g2, 1, abilities, undefined, unitReg);
+  const ship = w2.add(
+    {
+      id: 903, typeId: "etrs", owner: 0, team: 0, race: "nightelf", x: 1616, y: 1024,
+      prevX: 1616, prevY: 1024, facing: 0, speed: 270, turnRate: 0.6, radius: 48, flying: false,
+      flyHeight: 0, sightDay: 1400, sightNight: 1400, hp: 500, maxHp: 500, mana: 0, maxMana: 0,
+      armor: 0, baseArmor: 0, baseMaxHp: 500, baseMaxMana: 0, baseSpeed: 270,
+      weapons: [], attackType: "normal", armorType: "medium", food: 0, foodMade: 0,
+      goldCost: 0, lumberCost: 0, buildTime: 0, worker: null, abilities: ["Sch5"], buffs: [],
+      inventory: [], footprint: 4, hasReservation: false, detectRadius: 0, isSummon: false,
+      depotGold: false, depotLumber: false,
+    },
+    null,
+  );
+  if (!ship.garrisonCap) ship.garrisonCap = w2.computeGarrisonCap("etrs");
+  const runner = w2.add(
+    {
+      id: 904, typeId: "hfoo", owner: 0, team: 0, race: "nightelf", x: 300, y: 1024,
+      prevX: 300, prevY: 1024, facing: 0, speed: 270, turnRate: 0.6, radius: 16, flying: false,
+      flyHeight: 0, sightDay: 1400, sightNight: 1400, hp: 500, maxHp: 500, mana: 0, maxMana: 0,
+      armor: 0, baseArmor: 0, baseMaxHp: 500, baseMaxMana: 0, baseSpeed: 270,
+      weapons: [], attackType: "normal", armorType: "medium", food: 0, foodMade: 0,
+      goldCost: 0, lumberCost: 0, buildTime: 0, worker: null, abilities: [], buffs: [],
+      inventory: [], footprint: 1, hasReservation: false, detectRadius: 0, isSummon: false,
+      depotGold: false, depotLumber: false,
+    },
+    null,
+  );
+  const [ix, iy] = g2.worldToCell(1616 - 128, 1024);
+  check("(the land beside the ship is the island)", g2.walkable(ix, iy), true);
+  check("Load took", w2.issueLoad(ship.id, runner.id), true);
+  check("…the passenger keeps his order", runner.order, "garrison");
+  check("…and the ship is under way", ship.order, "load");
+  for (let i = 0; i < 60 * 12 && !runner.inBurrow; i++) w2.tick(1 / 60);
+  check("they meet, and he is aboard", runner.garrisonHost, ship.id);
+  check("…having never set foot on the island", runner.x < 20 * 32 || runner.inBurrow, true);
+}
+
 console.log("a right-click board also fetches an IDLE transport — and never a busy one");
 {
   const zep = zeppelin({ x: 900, y: 1700 });

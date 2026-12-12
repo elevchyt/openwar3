@@ -7703,7 +7703,20 @@ export class SimWorld {
     // documents at length).
     const m = Math.max(Math.abs(dx), Math.abs(dy)) || 1;
     const reach = this.hostExtent(b) + p.radius + PATHING_CELL;
-    const ax = b.x + (dx / m) * reach, ay = b.y + (dy / m) * reach;
+    let ax = b.x + (dx / m) * reach, ay = b.y + (dy / m) * reach;
+    // A SHIP's door is at sea. Lying off a beach, the square above lands on the sand and
+    // nothing changes; out in open water it lands in the waves, which no land unit can
+    // reach, and the walk-up read that as "the way is shut" — so a Load aimed at a passenger
+    // the ship was still SAILING to was refused before the ship had set off (NightElfX04:
+    // the Runner, the transport out past the point, every Load answered with nothing).
+    // Boarding is a meeting (docs/transports.md): the passenger comes as far as the ground
+    // lets it — the shore nearest the ship, on its own land — and if no shore of its own is
+    // anywhere near, it stands where it is and lets the ship come in to its berth.
+    if (b.waterborne && this.grid && !this.terrainReachable(p, ax, ay)) {
+      const shore = this.shoreNearest(p, b.x, b.y);
+      if (!shore) return [p.x, p.y];
+      [ax, ay] = shore;
+    }
     // …and snap onto a spot the passenger's own BLOCK fits on, exactly as mineStandSpot
     // does — the other half of that trap. `nearestWalkable` clears one CELL, and a door
     // one cell wide is no door to a unit two cells across: A* is asked for a route to a
@@ -8044,6 +8057,20 @@ export class SimWorld {
     if (!berth) return; // no water of ours anywhere near it: wait for the walk-up
     if (Math.hypot(berth[0] - b.x, berth[1] - b.y) <= PATHING_CELL * 2) return; // moored there already
     this.chasePoint(b, berth[0], berth[1]);
+  }
+
+  /** The ground nearest (x, y) that a LAND unit can actually walk to — a cell in its own
+   *  region at its own footprint — or null when there is none within BERTH_REACH cells. The
+   *  passenger's half of a ship's pick-up, as berthNear is the ship's. */
+  private shoreNearest(p: SimUnit, x: number, y: number): [number, number] | null {
+    const n = p.footprint || 1;
+    const domain = pathDomain(p);
+    const [px, py] = this.grid.footprintAnchor(p.x, p.y, n);
+    const region = this.grid.regionAt(px, py, domain, n);
+    if (region < 0) return null;
+    const [cx, cy] = this.grid.worldToCell(x, y);
+    const cell = this.grid.nearestWalkable(cx, cy, BERTH_REACH, domain, (qx, qy) => this.grid.regionAt(qx, qy, domain, n) === region);
+    return cell ? this.grid.cellToWorld(cell[0], cell[1]) : null;
   }
 
   /** The water nearest (x, y) that a waterborne unit can actually sail to — a cell in its own
