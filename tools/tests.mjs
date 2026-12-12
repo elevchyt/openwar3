@@ -44,6 +44,7 @@ export const SUITES = {
     "sim-targeting-test.cjs",
     "sim-target-rules-test.cjs",
     "sim-doodad-pathing-test.cjs",
+    "map-destructible-rows-test.cjs",
     "sim-pathing-test.cjs",
     { file: "sim-unit-pathing-test.cjs", data: true },
     { file: "sim-move-crowd-test.cjs", data: true },

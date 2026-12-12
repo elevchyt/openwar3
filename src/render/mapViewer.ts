@@ -14,7 +14,7 @@ import { SkyDome, skyModelPath, type SkyViewer } from "./sky";
 import { CAMERA_MARGIN, CELL, cameraBoundsOf, parseW3E, playableRect, scriptMinimapFrame, type TerrainData, type WorldRect } from "../world/terrain";
 import { brushPoints, parseCellRarity, pickCell } from "./terrainBrush";
 import { parseDoo } from "../world/doodads";
-import { collectMapDestructibles, destructibleRecord, findDestructibleAt, SCRIPT_DESTRUCTIBLE_BASE, type MapDestructible } from "../world/mapDestructibles";
+import { collectMapDestructibles, destructibleRecord, findDestructibleAt, mapDestructableRows, rowTouched, SCRIPT_DESTRUCTIBLE_BASE, type DestructableRow, type MapDestructible } from "../world/mapDestructibles";
 import Doodad from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/doodad";
 import War3MapViewerMap from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/map";
 import War3MapW3u from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3u/file";
@@ -3229,10 +3229,21 @@ export class MapViewerScene {
       // (An MPQ-era install has no such folder, and no RoC tables to be misled by: `destr` it is.)
       const expansionRows = dataVersion() === 0 ? this.slkText("Custom_V1\\Units\\DestructableData.slk") : "";
       const selectableData = expansionRows ? new MappedData(expansionRows) : destr;
+      // …and the map's OWN destructible table (war3map.w3b) on top, for the types it changed
+      // or invented — see mapDestructableRows (UndeadX02's city exit is a custom gate).
+      const edited = this.mapEditedDoodadRows();
+      const rowOf = mapDestructableRows((id) => destr.getRow(id) ?? undefined, edited.row, edited.touched);
       this.destructibles = collectMapDestructibles(
         doodads,
-        (id) => destr.getRow(id) ?? undefined,
-        (id) => selectableData.getRow(id)?.string("selectable") === "1",
+        rowOf,
+        (id) => {
+          const own = edited.touched(id) || !destr.getRow(id) ? edited.row(id) : undefined;
+          // A map's own row says for itself — except on Reign of Chaos, whose tables say 0
+          // for every type (above), so a stock type it merely re-numbered still asks the
+          // expansion's copy.
+          if (own && dataVersion() !== 0) return own.string("selectable") === "1";
+          return selectableData.getRow(id)?.string("selectable") === "1" || own?.string("selectable") === "1";
+        },
       );
       // …and the ones it placed dead are drawn dead, once their models arrive (poseDeadPlaced).
       this.deadPlacedAwaitingPose = new Set(this.destructibles.filter((d) => d.life <= 0).map((d) => d.id));
@@ -3242,7 +3253,7 @@ export class MapViewerScene {
       const dead = new Map<number, string>(); // .doo index (1-based) → the texture that replaces pathTex
       for (const d of this.destructibles) if (d.life <= 0) dead.set(d.id, d.pathTexDeath);
       const pathTexOf = (id: string): string | undefined =>
-        destr.getRow(id)?.string("pathTex") || dood.getRow(id)?.string("pathTex") || undefined;
+        rowOf(id)?.string("pathTex") || dood.getRow(id)?.string("pathTex") || undefined;
       // EVERY doodad the map draws also blocks — including the `scriptCreated` ones, whose
       // .doo record only looks non-solid because the editor handed the live copy to
       // war3map.j (see DoodadInstance). Skipping those was issue #85: WarChasers' gates
@@ -7424,6 +7435,27 @@ export class MapViewerScene {
         console.warn(`[campaign] ${name} failed (non-fatal):`, err);
       }
     }
+  }
+
+  /** The viewer's `doodadsData` rows the current map's object files changed or added, told
+   *  apart from the install's by the snapshot `resetObjectData` keeps (see mapDestructableRows). */
+  private mapEditedDoodadRows(): { row: DestructableRow; touched: (typeId: string) => boolean } {
+    const table = this.viewer.doodadsData;
+    const rows = table.map as Record<string, { map: Record<string, unknown> }>;
+    const before = this.pristineObjectData.get("doodads");
+    const memo = new Map<string, boolean>();
+    return {
+      row: (id) => table.getRow(id) ?? undefined,
+      touched: (id) => {
+        let t = memo.get(id);
+        if (t === undefined) {
+          // No snapshot yet means nothing has been laid over the tables: nothing is touched.
+          t = before ? rowTouched(before.get(id), rows[id]?.map) : false;
+          memo.set(id, t);
+        }
+        return t;
+      },
+    };
   }
 
   private resetObjectData(): void {
