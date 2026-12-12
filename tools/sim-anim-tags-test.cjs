@@ -53,6 +53,21 @@ check("…\"Attack Defend\" its only swing", set(FOOTMAN, ["defend"]).anims.atta
 check("…and \"Walk Defend\" its walk", set(FOOTMAN, ["defend"]).anims.walk, 8);
 check("…while its death is still its own", set(FOOTMAN, ["defend"]).anims.death, 9);
 
+// Swimming: an amphibious unit out in deep water is tagged `swim` (rts.ts applyStanceAnims,
+// RtsController.swimPoses). NagaMyrmidon.mdx's own sequence list, in file order.
+console.log("\nNagaMyrmidon.mdx swimming");
+const MYRMIDON = ["Stand", "Walk", "Stand Ready", "Attack -1", "Attack - 2", "Death", "Decay Flesh", "Decay Bone", "Stand Swim", "Walk Swim", "Stand Ready Swim", "Attack Swim", "Death Swim", "Decay Swim", "MORPH swim", "stand swim alternate", "morph swim alternate", "Spell Swim", "Stand - 2", "Spell"];
+check("ashore it never stands in a swim clip", set(MYRMIDON, []).anims.standVariants, [0, 18]);
+check("…nor walks in one", set(MYRMIDON, []).anims.walk, 1);
+check("in deep water \"Stand Swim\" is its only stand", set(MYRMIDON, ["swim"]).anims.standVariants, [8]);
+check("…\"Walk Swim\" its walk", set(MYRMIDON, ["swim"]).anims.walk, 9);
+check("…\"Attack Swim\" its only swing", set(MYRMIDON, ["swim"]).anims.attackVariants, [11]);
+check("…and \"Death Swim\" its death", set(MYRMIDON, ["swim"]).anims.death, 12);
+// IllidanEvil.mdx authors one swim clip: he swims, and treads water in his plain stand.
+const ILLIDAN = ["Stand", "Stand 2", "Stand 3", "Stand Ready", "Attack", "Attack 2", "Death", "Walk", "Walk Swim"];
+check("Illidan swims with \"Walk Swim\"", set(ILLIDAN, ["swim"]).anims.walk, 8);
+check("…and keeps his plain stands (he has no swim stand)", set(ILLIDAN, ["swim"]).anims.standVariants, [0, 1, 2]);
+
 if (failed) {
   console.log(`\n${failed} check(s) failed`);
   process.exit(1);

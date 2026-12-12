@@ -133,9 +133,9 @@ export interface AnimSet {
 // Guard, Cannon and Arcane towers the same way — and the unit's Animprops name its own set.
 // This is the whole closed vocabulary used for tiers across the real game data.
 //
-// `swim` is also an Animprops but is STATE, not identity (a unit plays it only in water — never
-// here, water is unwalkable), so it's not handled — the pickers exclude swim clips outright
-// (issue #38). `alternate`/`alternateex`, HOWEVER, when they sit in a unit's OWN static Animprops,
+// `swim` is also an Animprops but is STATE, not identity (a unit plays it only in deep water), so
+// it is not a tier: the plain pickers exclude swim clips outright (issue #38), and an amphibious
+// unit out in deep water wears them as a POSE (RtsController.swimPoses, scriptAnimTags). `alternate`/`alternateex`, HOWEVER, when they sit in a unit's OWN static Animprops,
 // name that unit's PERMANENT alternate look: the Troll Berserker (otbk, Animprops=alternate) is
 // the Headhunter model's alternate animation set. So they ARE identity here, handled just like a
 // tier — the picker sees the "* Alternate" clips renamed to their base action.
@@ -418,8 +418,8 @@ export function buildAnimSet(raw: Array<{ name: string }>, animProps: string[] =
   // The "plain" idle-stand / auto-attack clips: the base name or a numbered variant
   // ("Stand", "Stand - 2", "Attack -1"), with NO trailing word. Everything with a WORD
   // after it is a context/state clip and is deliberately excluded: "* Swim" (only while
-  // swimming — which never happens here, water is unwalkable; a land unit playing its swim
-  // swing/idle is the bug in issue #38), "* Gold"/"* Lumber" (carry pose, chosen by carry
+  // swimming, and then as a pose that renames it — a land unit playing its swim swing/idle is
+  // the bug in issue #38), "* Gold"/"* Lumber" (carry pose, chosen by carry
   // state), "Stand Ready"/"Stand Victory"/"Stand Defend"/"Stand Work" and "Attack Defend"
   // /"Attack Alternate"/"Attack Slam" (ability/stance clips, not the idle/attack loop).
   // `standVariants` is the full plain-stand set; the idle fidget cycles through it (we drive

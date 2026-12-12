@@ -64,6 +64,7 @@ export const SUITES = {
     "sim-destructible-test.cjs",
     "sim-destructible-body-test.cjs",
     "sim-transport-test.cjs",
+    "sim-amphibious-test.cjs",
     "sim-alliance-test.cjs",
     "sim-item-regen-test.cjs",
     "sim-item-test.cjs",

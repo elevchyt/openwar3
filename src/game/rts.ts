@@ -333,6 +333,10 @@ interface Entry {
   /** `movetp` = "float": the unit rides the WATER SURFACE rather than the ground under it
    *  (see `standZ`). Ships and shipyards; set wherever `moveHeight` is. */
   floats?: boolean;
+  /** An AMPHIBIOUS body (`movetp` = "amph", the Naga) out in deep water this frame
+   *  (`RtsController.swimming`): it rides the water's surface as a hull does and wears its
+   *  model's "* Swim" clips (applyStanceAnims). */
+  swims?: boolean;
   /** This unit changed shape between a walker and a flyer (an Obsidian Statue into a
    *  Destroyer), so its height is the SIM's (`flyHeight`) rather than its type's: it stays on
    *  the ground through its Morph clip and climbs over the row's Altitude Adjustment Duration
@@ -864,6 +868,11 @@ export class RtsController {
    *  model's "Upgrade" clips — MountainGiant.mdx's own names for the tree in hand: "Stand
    *  Upgrade", "Walk Upgrade", "Attack Upgrade" beside the plain ones. See applyStanceAnims. */
   private readonly clubPoses = new Set<number>();
+  /** Amphibious units out in deep water, which wear the model's "swim" clips — NagaMyrmidon
+   *  .mdx's "Stand Swim", "Walk Swim", "Attack Swim", "Death Swim" beside its plain ones;
+   *  IllidanEvil.mdx has only "Walk Swim", so he treads water in his plain stand. The same
+   *  word a pose tag is (unitAnims.scriptAnimTags). See applyStanceAnims. */
+  private readonly swimPoses = new Set<number>();
 
   /** The clip set for a unit: its type's props, plus whatever its script has tagged it with
    *  (unitAnims.scriptAnimTags). Every rebuild of a unit's clips goes through here. */
@@ -871,6 +880,7 @@ export class RtsController {
     const scripted = this.animTags.get(simId);
     let tags = this.stancePoses.has(simId) ? [...(scripted ?? []), "defend"] : scripted;
     if (this.clubPoses.has(simId)) tags = [...(tags ?? []), "upgrade"];
+    if (this.swimPoses.has(simId)) tags = [...(tags ?? []), "swim"];
     if (!tags?.length) return buildAnimSet(seqs, props);
     const tagged = scriptAnimTags(seqs, tags);
     return buildAnimSet(tagged.seqs, [...(props ?? []), ...tagged.props]);
@@ -2823,11 +2833,14 @@ export class RtsController {
   private applyStanceAnims(e: Entry, u: RenderUnit): void {
     const on = u.abilities.some((a) => a.code === "Adef" && a.autocastOn);
     const club = u.buffs.some((b) => b.group === "warclub");
-    if (on === this.stancePoses.has(e.simId) && club === this.clubPoses.has(e.simId)) return;
+    const swim = !!e.swims;
+    if (on === this.stancePoses.has(e.simId) && club === this.clubPoses.has(e.simId) && swim === this.swimPoses.has(e.simId)) return;
     if (on) this.stancePoses.add(e.simId);
     else this.stancePoses.delete(e.simId);
     if (club) this.clubPoses.add(e.simId);
     else this.clubPoses.delete(e.simId);
+    if (swim) this.swimPoses.add(e.simId);
+    else this.swimPoses.delete(e.simId);
     const seqs = e.unit.instance.model?.sequences;
     if (!seqs) return; // no body yet — attachInstance builds the set through animSetFor
     e.anims = this.animSetFor(e.simId, seqs, animPropsFor(this.registry.get(e.typeId), u.altModel));
@@ -3287,7 +3300,7 @@ export class RtsController {
       // sea (Rise of the Naga's harbour fills its docks with `CreateUnit(p, 'etrs', …)` at
       // water coordinates), and asked the GROUND question every one of those was "displaced"
       // onto the nearest beach — a fleet of boats standing on the sand.
-      const domain = def.moveType === MoveType.Float ? "water" : "ground";
+      const domain = def.moveType === MoveType.Float ? "water" : def.moveType === MoveType.Amphibious ? "amphibious" : "ground";
       const n = footprintCells(def.collision || 16);
       const [cx, cy] = grid.worldToCell(x, y);
       if (!grid.footprintFits(cx, cy, n, domain)) {
@@ -6135,7 +6148,8 @@ export class RtsController {
         e.floorFoot = e.footHalfW;
         e.floorEpoch = this.floorEpoch;
       }
-      if (e.floats) this.loc[2] = Math.max(this.loc[2], this.waterAt(u.x, u.y)); // a hull rides the surface, not the sea floor
+      e.swims = this.swimming(e, u);
+      if (e.floats || e.swims) this.loc[2] = Math.max(this.loc[2], this.waterAt(u.x, u.y)); // a hull rides the surface, not the sea floor — and so does a swimmer
       this.loc[2] += e.moveHeight;
       setZQuat(this.quat, u.facing);
       if (e.ride) this.placeRiding(e, this.loc, this.quat);
@@ -9617,13 +9631,25 @@ export class RtsController {
     return this.primary;
   }
 
+  /** Is this body SWIMMING — an amphibious type (`movetp` = "amph") on the ground, over water
+   *  too deep to wade (`PathingGrid.deepWater`)? Only the amphibious ever get there: the sim
+   *  keeps every other walker out of it (PathDomain `amphibious`). */
+  private swimming(e: Entry, u: RenderUnit): boolean {
+    if (u.flying || u.building) return false;
+    const grid = this.sim.grid;
+    if (!grid) return false;
+    const [cx, cy] = grid.worldToCell(u.x, u.y);
+    if (!grid.deepWater(cx, cy)) return false;
+    return this.registry.get(e.typeId)?.moveType === MoveType.Amphibious;
+  }
+
   /** Terrain height at a world point (for placing ground-hugging ghosts). */
   /** Where a unit's body STANDS before its fly height: the ground — or, for a floating unit,
    *  whichever is higher of the ground and the water surface (`makeWaterSampler`). The max
    *  keeps a ship honest in the shallows, where the beach rises above the water plane. */
   private standZ(e: Entry, x: number, y: number): number {
     const ground = this.groundOrDeck(x, y);
-    return e.floats ? Math.max(ground, this.waterAt(x, y)) : ground;
+    return e.floats || e.swims ? Math.max(ground, this.waterAt(x, y)) : ground;
   }
 
   /**

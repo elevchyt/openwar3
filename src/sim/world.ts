@@ -1963,6 +1963,10 @@ export interface SimUnit {
    *  it is a ground unit — it is hit by ground attacks, holds cells, and takes AoE — which is
    *  exactly why it cannot simply be spelled `flying`. Derived at spawn from the registry. */
   waterborne: boolean;
+  /** `movetp` = "amph" — the Naga. Walks the land AND swims the deep water (PathDomain's
+   *  `amphibious`): NightElfX08's Naga base is an island no ground unit leaves. Derived at
+   *  spawn from the registry, as `waterborne` is. */
+  amphibious: boolean;
   flyHeight: number; // altitude above ground the unit floats/draws at (0 for ground);
   // matches the render lift so missiles launch from / land at the unit's real height
   sightDay: number; // fog-of-war sight radius in daylight (UnitBalance `sight`)
@@ -3400,7 +3404,7 @@ export function summonsBuildings(u: SimUnit): boolean {
  *  pathing off on searches nothing at all (`SimUnit.pathingOff`, PathDomain's `ghost`). */
 export function pathDomain(u: SimUnit): PathDomain {
   if (u.pathingOff) return "ghost";
-  return u.waterborne ? "water" : "ground";
+  return u.waterborne ? "water" : u.amphibious ? "amphibious" : "ground";
 }
 
 /** Is this body in anybody's WAY? The three ghost flags answer to different owners — the sim's
@@ -11148,6 +11152,7 @@ export class SimWorld {
       SimUnit,
       | "desiredFacing"
       | "waterborne" // derived from the type's movetype, below
+      | "amphibious" // likewise
       | "targClass" // …and from the type's targType, alongside it
       | "sapper" // …and from its UnitBalance classification
       | "cargoSize" // …and its transported size
@@ -11449,6 +11454,7 @@ export class SimWorld {
       // SimUnit.waterborne. Derived rather than passed because it is a fact about the TYPE,
       // and every caller that spawns a unit would otherwise have to remember to look it up.
       waterborne: this.unitReg?.get(unit.typeId)?.moveType === MoveType.Float,
+      amphibious: this.unitReg?.get(unit.typeId)?.moveType === MoveType.Amphibious,
       // …and which class another unit's "Targets Allowed" list has to name to reach it. Same
       // reasoning as waterborne: a fact about the TYPE, so no caller has to remember it.
       targClass: this.unitReg?.get(unit.typeId)?.targType ?? "",
@@ -12255,7 +12261,7 @@ export class SimWorld {
       if (u === b || u.building || u.flying || u.hp <= 0 || u.hidden || u.inMine || u.insideBuild || u.pathingOff) continue;
       if (Math.abs(u.x - stamp.x) > halfW + u.radius || Math.abs(u.y - stamp.y) > halfH + u.radius) continue;
       const [cx, cy] = this.grid.footprintAnchor(u.x, u.y, u.footprint);
-      if (this.grid.footprintClear(cx, cy, u.footprint)) continue;
+      if (this.grid.footprintClear(cx, cy, u.footprint, pathDomain(u))) continue;
       this.unwedge(u); // the watchdog's own way out — a shuffle, not a teleport
     }
   }
@@ -24155,7 +24161,7 @@ export class SimWorld {
     this.releaseClaim(u); // the tile it was walking onto is behind it now
     if (this.grid && !u.flying) {
       const [cx, cy] = this.grid.footprintAnchor(x, y, u.footprint);
-      const spot = this.grid.nearestFit(cx, cy, u.footprint, 12) ?? this.grid.nearestWalkable(cx, cy, 12);
+      const spot = this.grid.nearestFit(cx, cy, u.footprint, 12, undefined, pathDomain(u)) ?? this.grid.nearestWalkable(cx, cy, 12, pathDomain(u));
       if (spot) [x, y] = this.grid.footprintCenter(spot[0], spot[1], u.footprint);
     } else if (this.grid && u.flying && !this.grid.playableAt(x, y)) {
       // A flyer skips the walkability snap above — it may stand on a cliff or over water —

@@ -62,7 +62,7 @@ export enum PathingFlag {
  *  Read as ordinary ground that order can never complete, the caravan stops at the treeline,
  *  and the `RemoveSlaves` enter-region trigger that deletes each body as it crosses never
  *  fires: the orcs the cinematic says have left are still standing on the map. */
-export type PathDomain = "ground" | "water" | "air" | "ghost";
+export type PathDomain = "ground" | "water" | "amphibious" | "air" | "ghost";
 
 export interface PathingData {
   width: number;
@@ -302,8 +302,25 @@ export class PathingGrid {
     // body is not in the world's way, and nothing in the world is in its.
     if (domain === "ghost") return true;
     const i = cy * this.width + cx;
+    if (this.blockStamps && this.blockStamps[i] > 0) return false;
+    // An AMPHIBIOUS body (`movetp` = "amph": every Naga, Illidan in his Naga form, the Sea
+    // Turtles — "Heavy melee amphibious unit", their own Ubertips) goes wherever EITHER of the
+    // other two may: the land a Footman walks and the deep water a ship sails. Only a cell
+    // that refuses both — a cliff (0xca), the border (0xce) — stops it. `UI\TriggerData.txt`
+    // names it as a pathing type of its own, `PATHING_TYPE_AMPHIBIOUSPATHING`.
+    if (domain === "amphibious") return (this.flags[i] & (PathingFlag.Unwalkable | PathingFlag.NoWater)) !== (PathingFlag.Unwalkable | PathingFlag.NoWater);
     const flag = domain === "water" ? PathingFlag.NoWater : PathingFlag.Unwalkable;
-    return (this.flags[i] & flag) === 0 && !(this.blockStamps && this.blockStamps[i] > 0);
+    return (this.flags[i] & flag) === 0;
+  }
+
+  /** Water too deep to WADE: the terrain refuses a walker (`Unwalkable`) and admits a hull
+   *  (`NoWater` clear) — 0x0a in a real wpm. Where an amphibious body SWIMS (its "* Swim"
+   *  clips, at the water's surface), as against the shallows (0x00) it walks through. Terrain
+   *  only: a stamp on the cell changes who may stand there, not how deep it is. */
+  deepWater(cx: number, cy: number): boolean {
+    if (!this.inBounds(cx, cy)) return false;
+    const f = this.flags[cy * this.width + cx];
+    return (f & PathingFlag.Unwalkable) !== 0 && (f & PathingFlag.NoWater) === 0;
   }
 
   /** True if a building may be founded on this cell: not unbuildable *and* not
