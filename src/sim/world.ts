@@ -7748,8 +7748,19 @@ export class SimWorld {
    *  it was sent and is told it has not arrived. (That is not hypothetical: at 48 units of
    *  tolerance against a gold mine's 128-unit block, wisps walked to the rim and stood there.) */
   private inHostReach(p: SimUnit, b: SimUnit): boolean {
+    const dx = p.x - b.x, dy = p.y - b.y;
     const door = this.hostExtent(b) + p.radius + PATHING_CELL;
-    return Math.max(Math.abs(p.x - b.x), Math.abs(p.y - b.y)) <= door + PATHING_CELL;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) <= door + PATHING_CELL) return true;
+    // A SHIP is boarded from the beach at its hold's own cast range — `Sch5` "Cargo Hold
+    // (Ship)" Rng1 = 200, against 160 for the Zeppelin's `Sch3` and 120 for a burrow — measured
+    // edge to edge as every WC3 range is. A hull can never touch the shore, and where the coast
+    // is a cliff or a rock band the water's edge and the land's are three or four cells apart:
+    // Misconceptions (HumanX01) has a peasant stand on the sand 250 from a ship lying against
+    // the rocks, and with only the doorstep above for reach the two waited on each other for
+    // ever. Ships only: a burrow or a mine is walked up to.
+    if (!b.waterborne) return false;
+    const rng = this.abilities?.get(this.cargoHold(b.typeId)?.alias ?? "")?.levelData[0]?.castRange ?? 0;
+    return rng > 0 && Math.hypot(dx, dy) - b.radius - p.radius <= rng;
   }
 
   /** Drive a unit walking to its cargo hold: enter once it reaches the host's edge. */

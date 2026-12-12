@@ -37,7 +37,7 @@ function check(what, got, want) {
 
 // The two data rows this rests on, as the SLKs have them.
 const ABILITIES = {
-  Sch5: { id: "Sch5", code: "Acar", order: "", levelData: [{ data: [10], area: 250, duration: 0.5 }] }, // Cargo Hold (Ship)
+  Sch5: { id: "Sch5", code: "Acar", order: "", levelData: [{ data: [10], area: 250, duration: 0.5, castRange: 200 }] }, // Cargo Hold (Ship) — Rng1 200
   Sch3: { id: "Sch3", code: "Acar", order: "", levelData: [{ data: [8], area: 250, duration: 0.5 }] }, // Cargo Hold (Transport) — the Zeppelin
   Slo3: { id: "Slo3", code: "Aloa", order: "load", levelData: [{ data: [] }] }, // the ship's Load button
   Aloa: { id: "Aloa", code: "Aloa", order: "load", levelData: [{ data: [] }] }, // …and the Zeppelin's
@@ -354,6 +354,35 @@ console.log("Load from a ship out at sea: the passenger walks to ITS shore, not 
   for (let i = 0; i < 60 * 12 && !runner.inBurrow; i++) w2.tick(1 / 60);
   check("they meet, and he is aboard", runner.garrisonHost, ship.id);
   check("…having never set foot on the island", runner.x < 20 * 32 || runner.inBurrow, true);
+}
+
+console.log("a ship lying against a rock band is boarded from the sand beyond it (Sch5 Rng1)");
+{
+  // Misconceptions (HumanX01): between the sea and the beach a band of rock four cells wide,
+  // which neither hull nor peasant may stand on. The ship lay against the rocks, the peasant
+  // stood on the sand 250 from it, and each waited for the other for ever. The hold's own
+  // cast range (Sch5 "Cargo Hold (Ship)" Rng1 = 200, edge to edge) is how far a ship is
+  // boarded from.
+  const ROCK = 0xca;
+  const F = new Uint8Array(64 * 64).fill(SEA);
+  for (let cy = 0; cy < 64; cy++) for (let cx = 0; cx < 20; cx++) F[cy * 64 + cx] = LAND;
+  for (let cy = 0; cy < 64; cy++) for (let cx = 20; cx < 24; cx++) F[cy * 64 + cx] = ROCK;
+  const g3 = new PathingGrid({ width: 64, height: 64, flags: F }, [0, 0]);
+  const w3 = new SimWorld(g3, 1, abilities, undefined, unitReg);
+  const base = {
+    owner: 0, team: 0, race: "human", facing: 0, speed: 270, turnRate: 0.6, flying: false,
+    flyHeight: 0, sightDay: 1400, sightNight: 1400, hp: 500, maxHp: 500, mana: 0, maxMana: 0,
+    armor: 0, baseArmor: 0, baseMaxHp: 500, baseMaxMana: 0, baseSpeed: 270, weapons: [],
+    attackType: "normal", armorType: "medium", food: 0, foodMade: 0, goldCost: 0, lumberCost: 0,
+    buildTime: 0, worker: null, buffs: [], inventory: [], hasReservation: false, detectRadius: 0,
+    isSummon: false, depotGold: false, depotLumber: false,
+  };
+  const ship = w3.add({ ...base, id: 905, typeId: "etrs", x: 24 * 32 + 64, y: 1024, prevX: 24 * 32 + 64, prevY: 1024, radius: 48, abilities: ["Sch5"], footprint: 4 }, null);
+  if (!ship.garrisonCap) ship.garrisonCap = w3.computeGarrisonCap("etrs");
+  const peasant = w3.add({ ...base, id: 906, typeId: "hfoo", x: 300, y: 1024, prevX: 300, prevY: 1024, radius: 16, abilities: [], footprint: 1 }, null);
+  check("Load took", w3.issueLoad(ship.id, peasant.id), true);
+  for (let i = 0; i < 60 * 15 && !peasant.inBurrow; i++) w3.tick(1 / 60);
+  check("he boards across the rocks", peasant.garrisonHost, ship.id);
 }
 
 console.log("a right-click board also fetches an IDLE transport — and never a busy one");
