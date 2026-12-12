@@ -315,6 +315,10 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   // --- Movement -------------------------------------------------------------------
   umvt: (d, v) => { d.moveType = toMoveType(s(v)); },
   umvs: (d, v) => { d.speed = n(v); },
+  // "Movement - Speed Minimum / Maximum": the type's own clamp, 0 = the gameplay constant
+  // (UnitDef.minSpeed). HumanX04 sets `umis` 40 on its Prison Wagon.
+  umis: (d, v) => { d.minSpeed = n(v); },
+  umas: (d, v) => { d.maxSpeed = n(v); },
   umvh: (d, v) => { d.moveHeight = n(v); },
   umvr: (d, v) => { d.turnRate = n(v); },
 
@@ -488,8 +492,6 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
   umh1: "missiles always home (MissileHoming)", umh2: "missiles always home (MissileHoming)",
 
   // Movement / pathing we do not model yet.
-  umas: "maxSpd — no speed clamp of either kind is applied yet, per-type or global",
-  umis: "minSpd — no speed clamp of either kind is applied yet, per-type or global",
   umvf: "no move floor (moveFloor)", uabr: "no AI buffer radius (buffRadius)",
   upap: "no placement-prevention list (preventPlace)", upaw: "no water-radius placement (requireWaterRadius)",
   urpo: "no unit repulsion (repulse)", urpg: "no unit repulsion (repulseGroup)",

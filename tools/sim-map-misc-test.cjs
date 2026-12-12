@@ -109,7 +109,10 @@ console.log("\nthe MinUnitSpeed floor");
     new PathingGrid({ width: N, height: N, flags: new Uint8Array(N * N).fill(0x40) }, [0, 0]), 1,
     { get: () => undefined, has: () => false, buffFx: () => [] },
     { get: () => undefined, has: () => false },
-    { get: () => ({ priority: 0, buffType: "", abilities: [], upgradesUsed: [], moveHeight: 0, defUp: 2 }), has: () => false },
+    // Per-TYPE speed clamps (UnitBalance minSpd/maxSpd; a map's umis/umas): HumanX04's Prison
+    // Wagon, a stock critter, and the Goblin Alchemist's Chemical Rage ogre.
+    { get: (t) => ({ priority: 0, buffType: "", abilities: [], upgradesUsed: [], moveHeight: 0, defUp: 2,
+      minSpeed: { eilw: 40, nshe: 100 }[t] ?? 0, maxSpeed: { eilw: 300, Nalm: 522 }[t] ?? 0 }), has: () => false },
   );
   let id = 1;
   const unit = (over = {}) => {
@@ -127,7 +130,15 @@ console.log("\nthe MinUnitSpeed floor");
   };
   const slow = (value) => ({ kind: "slow", group: "test", value, value2: 0, timeLeft: 10, sourceId: 0 });
   check("a walker slowed 60% stops at the floor: 150, not 108", unit({ buffs: [slow(0.6)] }).speed, 150);
-  check("a critter's own 100 walks at 150", unit({ baseSpeed: 100, speed: 100 }).speed, 150);
+  check("a type with no floor of its own and a speed of 100 walks at 150", unit({ baseSpeed: 100, speed: 100 }).speed, 150);
+  // A type's own minSpd REPLACES the constant: every stock critter's is its own spd.
+  check("a sheep (minSpd 100) walks at its own 100", unit({ typeId: "nshe", baseSpeed: 100, speed: 100 }).speed, 100);
+  // HumanX04 (The Search for Illidan): the w3u gives the Prison Wagon umis 40 and the script
+  // SetUnitMoveSpeed(40)s it — floored to 150 it reached Maiev 80 s after the intro.
+  check("HumanX04's Prison Wagon (umis 40) crawls at the script's 40", unit({ typeId: "eilw", baseSpeed: 40, speed: 40 }).speed, 40);
+  check("…and its own floor still holds a slow up (40, not 16)", unit({ typeId: "eilw", baseSpeed: 40, speed: 40, buffs: [slow(0.6)] }).speed, 40);
+  check("…and its umas 300 is its ceiling", unit({ typeId: "eilw", baseSpeed: 350, speed: 350 }).speed, 300);
+  check("the Alchemist's ogre (maxSpd 522) is not held to 400", unit({ typeId: "Nalm", baseSpeed: 500, speed: 500 }).speed, 500);
   check("a pinned unit (a 100% root slow) stays at 0", unit({ buffs: [{ ...slow(1), kind: "root" }] }).speed, 0);
   check("a type with no speed stays at 0", unit({ baseSpeed: 0, speed: 0 }).speed, 0);
   overlay({ MinUnitSpeed: "50.0" }); // Angel Arena

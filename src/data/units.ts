@@ -346,6 +346,17 @@ export interface UnitDef {
   shadowX: number;
   shadowY: number;
   speed: number; // world units / second
+  /** UnitBalance `minSpd` / `maxSpd` ("Movement - Speed Minimum / Maximum", `umis`/`umas` in a
+   *  map's w3u): this TYPE's own speed floor and ceiling. **0 means the gameplay constant**
+   *  (`MinUnitSpeed`/`MaxUnitSpeed`, or the building pair), and a non-zero value REPLACES it in
+   *  either direction — the stock table says so twice: every critter carries `minSpd` equal to
+   *  its own `spd` (19 rows at 100, `ntor` 75), which the 150 floor would otherwise eat, and
+   *  the Goblin Alchemist's three Chemical Rage forms carry `maxSpd` 522, above the 400
+   *  ceiling. HumanX04 (The Search for Illidan) is why it matters: its w3u sets `umis` 40 on
+   *  the Prison Wagon (`eilw`), Maiev and her guards, so the script's SetUnitMoveSpeed(40)
+   *  crawls the caravan as written instead of racing it to Maiev at 150. */
+  minSpeed: number;
+  maxSpeed: number;
   /** UnitData `turnRate` (a 0..1 scale, see sim turnSpeed()). **0 means the unit CANNOT turn** —
    *  which is what the SLK's "-" says, and every structure row carries it: a Guard Tower, a
    *  Ziggurat and a Phoenix Egg all read `turnRate="-", orientInterp=0`. A tower shoots
@@ -826,6 +837,8 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
       shadowX: u ? num(u, "shadowX", 0) : 0,
       shadowY: u ? num(u, "shadowY", 0) : 0,
       speed: b ? num(b, "spd", 0) : 0,
+      minSpeed: b ? num(b, "minSpd", 0) : 0,
+      maxSpeed: b ? num(b, "maxSpd", 0) : 0,
       // "-" is NOT a missing value here, it is "no turn rate" — so it must not fall back to
       // the 0.5 default the way `num` would. See UnitDef.turnRate: 0 = this thing never rotates.
       // Neither is an EMPTY cell in a row that exists: a map optimizer (the "widgetizer" that
@@ -1258,6 +1271,8 @@ export function destructibleUnitDef(d: {
     shadowX: 0,
     shadowY: 0,
     speed: 0,
+    minSpeed: 0,
+    maxSpeed: 0,
     turnRate: 0,
     moveHeight: 0,
     propWin: 60,

@@ -463,6 +463,16 @@ console.log("\n[unit fields] Azure Tower Defense's Azure Wisp — an edited STAN
   check("...and the INSTALL's Acolyte is untouched", [reg.base("uaco").soundSet, reg.base("uaco").name], ["Acolyte", "Acolyte"]);
 }
 
+console.log("\n[unit fields] a type's own speed floor and ceiling (umis/umas)");
+{
+  // HumanX04's war3map.w3u, ORIGINAL table: `eilw` umas=300 umis=40 (and umis=40 on Maiev and
+  // her guards). The script then SetUnitMoveSpeed(40)s the wagon; without the type's own
+  // floor the engine held it at MinUnitSpeed 150 and the caravan reached Maiev in 80 s.
+  const reg = new UnitRegistry(new Map([["eilw", baseDef()]]));
+  applyMapUnitData(reg, w3u([], [obj("eilw", "\0\0\0\0", [mod("umas", 300), mod("umis", 40)])]));
+  check("the Prison Wagon's floor is 40 and its ceiling 300", [reg.get("eilw").minSpeed, reg.get("eilw").maxSpeed], [40, 300]);
+}
+
 console.log("\n[unit fields] the families that were being dropped wholesale");
 {
   const slot = () => ({

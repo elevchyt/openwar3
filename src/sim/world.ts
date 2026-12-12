@@ -9586,6 +9586,10 @@ export class SimWorld {
     // ability that put the unit in it (morphToggle's `altFormAbil`).
     const chemicalRage = !!u.altFormAbil && this.abilities?.get(u.altFormAbil)?.code === "ANcr";
     if (windWalk || chemicalRage) return ENGINE_MAX_UNIT_SPEED;
+    // A type's own `maxSpd` replaces the constant (UnitDef.maxSpeed — the Alchemist's ogres say
+    // 522 in the table as well).
+    const own = this.unitReg?.get(u.typeId)?.maxSpeed ?? 0;
+    if (own > 0) return own;
     return u.building ? gameNum("MaxBldgSpeed") : gameNum("MaxUnitSpeed");
   }
 
@@ -16262,11 +16266,17 @@ export class SimWorld {
     // of Chaos; ten of the downloaded maps restate it). A slow never takes a walker under it —
     // "If you have movement speed of 30, you probably hit the minimum limit in Gameplay Constants
     // meaning it's set to something like 150 instead of 30" (hiveworkshop 335806) — and neither
-    // does its own type's speed, so a TFT critter's 100 walks at 150. Only a unit that MOVES at
-    // all: a pinned one (Ensnare is a 100% `root` slow) or a type with no speed stays at 0.
-    // An uprooted Ancient is still a STRUCTURE (Root is a building deciding to walk), so its
-    // UnitBalance 40 is held to the building floor, 25, and walks at 40.
-    if (u.baseSpeed > 0 && u.speed > 0) u.speed = Math.max(u.speed, u.building || root ? gameNum("MinBldgSpeed") : gameNum("MinUnitSpeed"));
+    // does its own type's speed — UNLESS the type names a floor of its own (`minSpd`, UnitDef.
+    // minSpeed), which REPLACES the constant: every critter's is its own `spd` (a sheep walks
+    // at 100, not 150), and HumanX04's Prison Wagon is given 40 so the script's
+    // SetUnitMoveSpeed(40) holds. Only a unit that MOVES at all: a pinned one (Ensnare is a 100%
+    // `root` slow) or a type with no speed stays at 0. An uprooted Ancient is still a STRUCTURE
+    // (Root is a building deciding to walk), so its UnitBalance 40 is held to the building
+    // floor, 25, and walks at 40.
+    if (u.baseSpeed > 0 && u.speed > 0) {
+      const own = this.unitReg?.get(u.typeId)?.minSpeed ?? 0;
+      u.speed = Math.max(u.speed, own > 0 ? own : u.building || root ? gameNum("MinBldgSpeed") : gameNum("MinUnitSpeed"));
+    }
     // A critter walks at exactly its own pace, whatever it was before (HEX_MOVE_SPEED) — but a
     // NET still holds it. The set used to come after the pin and overwrite it: a Huntress hexed
     // by a Shadow Hunter and Ensnared by a Raider walked out of the net as a sheep (reported).
