@@ -30906,7 +30906,14 @@ export class SimWorld {
     if (slot < 0) return false;
     const ankh = this.itemAbility(u, "AIrc");
     if (!ankh) return false;
+    const held = u.inventory[slot]!;
     u.inventory[slot] = null; // spent — `uses` 1, `perishable` 1
+    // Spending it IS a use: the game raises EVENT_PLAYER_UNIT_USE_ITEM for the Ankh as the hero
+    // goes down, with the Ankh as GetManipulatedItem — WarChasers' "Player N Reincarnates"
+    // triggers hang their "You have been reincarnated" text and the 8-second vision around the
+    // body off exactly that event, and the Hive's "detecting reincarnation" threads give the
+    // same answer ("Unit - A unit Uses an item" + "Item being manipulated equal to Ankh").
+    this.noteItem(u, held, "use");
     // Its own three columns, through the same window the ability uses: DataA "Delay After
     // Death" 7, DataB "Restored Life" 500, DataC "Restored Mana (-1 for current)".
     this.goDown(u, ankh.def, this.dataOf(ankh.level, 0, 7), this.dataOf(ankh.level, 1, 500), this.dataOf(ankh.level, 2, -1));
