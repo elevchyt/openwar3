@@ -119,6 +119,40 @@ if (!existsSync(MAP) || !existsSync(META)) {
   }
 }
 
+const UPG_META = join(REPO, "Warcraft III", "ExtractedData", "merged", "Units", "UpgradeMetaData.slk");
+if (existsSync(UPG_META)) {
+  // Warhammer: Eternal Strife keeps all its 953 upgrades' names and icons in war3mapSkin.w3q. Until
+  // that file was read, every one of them wore its base's: "Doctrine of Wealth" was a Ghoul Frenzy.
+  console.log("\nan upgrade: effects from war3map.w3q, name and key from war3mapSkin.w3q");
+  const { UpgradeRegistry } = B("data", "upgrades.js");
+  const { applyMapUpgradeData } = B("data", "objectData.js");
+  // A v2 level-indexed table of one custom upgrade: no stock rows, then R001 made from Rhme.
+  const w3q = (mods) => {
+    const out = [];
+    const int = (n) => out.push(n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255);
+    const text = (s) => out.push(...Buffer.from(s, "latin1"));
+    int(2); int(0); int(1);
+    text("Rhme"); text("R001"); int(mods.length);
+    for (const [field, level, value] of mods) {
+      text(field); int(typeof value === "number" ? 0 : 3); int(level); int(0);
+      if (typeof value === "number") int(value);
+      else { text(value); out.push(0); }
+      int(0);
+    }
+    return new Uint8Array(out);
+  };
+  const meta = readFileSync(UPG_META);
+  const strings = Buffer.from("STRING 7\r\n{\r\nW\r\n}\r\n");
+  const reg = new UpgradeRegistry(new Map([["Rhme", {
+    id: "Rhme", name: "Iron Forged Swords", maxLevel: 3, effects: [], names: ["Iron Forged Swords"], tips: [], uberTips: [], hotkeys: ["S"], icons: ["BTNSteelMelee.blp"],
+  }]]));
+  applyMapUpgradeData(reg, w3q([["glvl", 0, 1]]), meta);
+  applyMapUpgradeData(reg, w3q([["gnam", 1, "Doctrine of Wealth"], ["ghk1", 1, "TRIGSTR_007"], ["gar1", 1, "BTNDoc.tga"]]), meta, strings, { skin: true });
+  const got = reg.get("R001");
+  check("the main file's level count stands under the skin's words", [got.maxLevel, got.names[0], got.icons[0]], [1, "Doctrine of Wealth", "BTNDoc.tga"]);
+  check("…and a hotkey stored as a string key is its letter", got.hotkeys[0], "W");
+}
+
 console.log("\na unit a SCRIPT stocked is one the shop sells");
 {
   const { SimWorld } = B("sim", "world.js");

@@ -814,6 +814,14 @@ export function rosterHooks(
       case 14: return def.race === "undead"; // UNIT_TYPE_UNDEAD
       case 15: return def.classification.includes("mechanical"); // UNIT_TYPE_MECHANICAL
       case 16: return def.classification.includes("peon"); // UNIT_TYPE_PEON
+      // The rest of the UnitBalance `type` words. A victory trigger asks them of the DYING unit —
+      // `IsUnitType(GetDyingUnit(), UNIT_TYPE_TOWNHALL)` — which a destroyed building has already
+      // left the sim for by then; W3Champions' Eternal Strife never ended a match over it.
+      case 9: return def.classification.includes("giant"); // UNIT_TYPE_GIANT
+      case 17: return def.classification.includes("sapper"); // UNIT_TYPE_SAPPER
+      case 18: return def.classification.includes("townhall"); // UNIT_TYPE_TOWNHALL
+      case 19: return def.classification.includes("ancient"); // UNIT_TYPE_ANCIENT
+      case 20: return def.classification.includes("tauren"); // UNIT_TYPE_TAUREN
       default: return false;
     }
   };

@@ -175,13 +175,15 @@ export function disabledIconPath(path: string): string | null {
  * Last, the `.dds` of the same name: a later client reads either format under either extension, so
  * a map saved by its editor imports `BTNPot.dds` and names it `BTNpot` (Test of Balance v1.30's Pot
  * of Greed) — drawn as the missing-art square until this asked. No install of ours holds one.
+ * And the `.tga`, which an archive may really hold (the loader has already read the name as `.blp`
+ * by then): Warhammer: Eternal Strife imports 1,840 of them, nearly every icon in the mod.
  */
 export function iconFileCandidates(path: string): string[] {
+  const m = /\.(blp|tga|dds)$/i.exec(path);
+  if (!m && /\.[a-z0-9]{3,4}$/i.test(path)) return [path]; // some other file altogether
+  const stem = m ? path.slice(0, -m[0].length) : path;
   const out = [path];
-  if (/\.tga$/i.test(path)) out.push(path.replace(/\.tga$/i, ".blp"));
-  else if (!/\.[a-z0-9]{3,4}$/i.test(path)) out.push(`${path}.blp`);
-  const dds = `${path.replace(/\.(blp|tga|dds)$/i, "")}.dds`;
-  if (dds.toLowerCase() !== path.toLowerCase()) out.push(dds);
+  for (const ext of [".blp", ".dds", ".tga"]) if (ext !== m?.[0].toLowerCase()) out.push(stem + ext);
   return out;
 }
 

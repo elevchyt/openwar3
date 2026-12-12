@@ -41,30 +41,39 @@ export interface MapMisc {
    *  Units\MiscMetaData.slk: section "Misc", int, 1..999). Null when the map states none, in
    *  which case the engine's own default stands (MISC_ENGINE.FoodCeiling). */
   foodCeiling: number | null;
+  /** The TECH EQUIVALENTS other sections state: `[TWN2] DependencyOr=hkee,ostr,…,h017`, the
+   *  World Editor's "Techtree - Dependency Equivalents" constants. `Units\ItemFunc.txt` keeps the
+   *  install's own rows for TWN1-TWN3, TALT and HERO under the same section names, and a map's
+   *  line REPLACES the row (it restates the stock ids itself). It is how a mod's own halls count
+   *  as a town hall, a tier 2 and a tier 3: Warhammer: Eternal Strife has sixteen races of them. */
+  equivalents: Map<string, string[]>;
 }
 
 /** A map that ships no war3mapMisc.txt — every constant the install's. */
-export const NO_MAP_MISC: MapMisc = { values: new Map(), foodCeiling: null };
+export const NO_MAP_MISC: MapMisc = { values: new Map(), foodCeiling: null, equivalents: new Map() };
 
 /**
- * Parse a `war3mapMisc.txt`. Anything outside `[Misc]` is ignored (nothing stock writes another
- * section, but the format is the game's ordinary INI-ish `.txt` and the editor is free to), as
- * are blank lines and `//` comments.
+ * Parse a `war3mapMisc.txt`. Outside `[Misc]` only a section's `DependencyOr` is kept (see
+ * `MapMisc.equivalents`); anything else there is ignored, as are blank lines and `//` comments.
  */
 export function parseMapMisc(src: string): MapMisc {
   const values = new Map<string, string>();
-  let inMisc = false;
+  const equivalents = new Map<string, string[]>();
+  let section = "";
   for (const raw of src.split(/\r?\n/)) {
     const line = raw.replace(/\/\/.*$/, "").trim();
     if (!line) continue;
     const head = /^\[(.+)\]$/.exec(line);
-    if (head) { inMisc = head[1].trim().toLowerCase() === "misc"; continue; }
-    if (!inMisc) continue;
+    if (head) { section = head[1].trim(); continue; }
     const eq = line.indexOf("=");
     if (eq <= 0) continue;
-    values.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim());
+    const [key, value] = [line.slice(0, eq).trim(), line.slice(eq + 1).trim()];
+    if (section.toLowerCase() === "misc") values.set(key, value);
+    else if (section && key.toLowerCase() === "dependencyor") {
+      equivalents.set(section, value.split(",").map((id) => id.trim()).filter((id) => id && id !== "_" && id !== "-"));
+    }
   }
-  return { values, foodCeiling: miscNumber(values, "FoodCeiling") };
+  return { values, foodCeiling: miscNumber(values, "FoodCeiling"), equivalents };
 }
 
 /** One key as a number — the first field if it is a comma list, null if absent or unreadable. */

@@ -75,7 +75,7 @@ import { customKeys, rekeyDefs, withCustomKeys, type CustomKeys } from "../data/
 import { makeVoiceHost } from "../game/voiceActions";
 import { Talkers, VOICE_HUD_MAX, VOICE_KEY_CODE, voiceFromBase64, voiceRecipients, voiceToBase64 } from "../game/voice";
 import { loadUnitRegistry, slotMissileArt, type UnitRegistry, type UnitDef } from "../data/units";
-import { applyMapUnitData, applyMapAbilityData, applyMapBuffData, applyMapItemData, rebuffAbilities, applyMapUpgradeData, applyMapTechData, heroFoldConstants, makeTrigStr, refoldHeroConstants } from "../data/objectData";
+import { applyMapUnitData, applyMapAbilityData, applyMapBuffData, applyMapItemData, rebuffAbilities, applyMapUpgradeData, applyMapEquivalents, applyMapTechData, heroFoldConstants, makeTrigStr, refoldHeroConstants } from "../data/objectData";
 import { readMapFormat, UNKNOWN_FORMAT, type MapFormatProfile } from "../compat/mapFormat";
 import { readW3i } from "../compat/w3i";
 import { preloadLuaHost } from "../compat/lua/index";
@@ -6374,6 +6374,9 @@ export class MapViewerScene {
       if (skinT) console.info(`[jass] object skins: ${applyMapItemData(this.items, skinT, wts, { skin: true })} item(s) (war3mapSkin.w3t).`);
       const skinH = skin("war3mapSkin.w3h");
       if (skinH && buffMeta) console.info(`[jass] object skins: ${applyMapBuffData(this.abilities, skinH, buffMeta, wts, { skin: true })} buff(s) (war3mapSkin.w3h).`);
+      const skinQ = skin("war3mapSkin.w3q");
+      const upgMeta = this.vfs.rawBytes("Units\\UpgradeMetaData.slk");
+      if (skinQ && upgMeta) console.info(`[jass] object skins: ${applyMapUpgradeData(this.upgrades, skinQ, upgMeta, wts, { skin: true })} upgrade(s) (war3mapSkin.w3q).`);
     } catch (err) {
       console.warn("[jass] object skin data failed (non-fatal):", err);
     }
@@ -6438,6 +6441,8 @@ export class MapViewerScene {
     // vitals carry the attribute bonuses — so any fold constant the map moves is re-applied to
     // them here, AFTER the map's object data (loadMapObjectData runs first) and before a unit
     // is made.
+    const groups = applyMapEquivalents(this.tech, this.mapMisc.equivalents);
+    if (groups) console.info(`[jass] map tech equivalents (${MAP_MISC_FILE}): ${[...this.mapMisc.equivalents.keys()].join(", ")}`);
     const before = heroFoldConstants();
     setMapMiscOverlay(this.mapMisc.values);
     this.miscEpoch = mapMiscEpoch();

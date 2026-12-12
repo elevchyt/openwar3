@@ -88,6 +88,12 @@ dead key can never disagree. Three reasons put a panel on the list:
 - **the match is STOPPED** — everything on the strip is a thing you do while a game runs. The
   Game Menu survives this reason alone, because `KEY_RESUME_GAME` lives inside it.
 
+**Enter still opens the chat line in a stopped match.** Talking is not a command, players chat
+through a pause, and a map may be WAITING for it: Warhammer: Eternal Strife calls
+`PauseGame(true)` at 0.01 s and lifts it only when every player has typed the race they want.
+While the HUD's key handler returned at `game-paused`, that map could not be started at all
+(`GameHud.onKey`, and `acceptsInput(true)` for the gamepad's button).
+
 A panel's own key still CLOSES it — `togglePanel` tests that before consulting the list, and a
 panel that is up must never become unclosable — but **no key swaps one modal for another**.
 Pressing F11 over an open Quest Log does nothing at all; it does not close the log, and it does

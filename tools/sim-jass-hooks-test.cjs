@@ -579,6 +579,17 @@ check("a hero TYPE is a HERO", roster.isUnitIdType("Hpal", 0), true);
 check("…a soldier type is not", roster.isUnitIdType("hfoo", 0), false);
 check("…and a type is never DEAD", roster.isUnitIdType("Hpal", 1), false);
 
+// The UnitBalance `type` words outlive the unit: W3Champions' Eternal Strife ends a match on
+// `IsUnitType(GetDyingUnit(), UNIT_TYPE_TOWNHALL)`, and a destroyed hall is gone from the sim by
+// the time its death trigger runs. (7001 is no unit: the type alone answers.)
+for (const [t, word] of [[9, "giant"], [17, "sapper"], [18, "townhall"], [19, "ancient"], [20, "tauren"]]) {
+  TYPEDEFS.zzzz = { ...TYPEDEFS.hkee, classification: [word] };
+  check(`a DEAD ${word} still answers to its class`, roster.isUnitType(7001, t, "zzzz"), true);
+  check(`…and so does its type id`, roster.isUnitIdType("zzzz", t), true);
+  check(`…and a footman does not`, roster.isUnitType(7001, t, "hfoo"), false);
+}
+delete TYPEDEFS.zzzz;
+
 // enumUnits must include the MINES, or blizzard.j's MeleeFindNearestMine finds nothing: it
 // enumerates UNITS and keeps the nearest 'ngol'.
 const enumerated = roster.enumUnits();

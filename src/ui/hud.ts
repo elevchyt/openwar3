@@ -2168,11 +2168,16 @@ export class GameHud {
     // script still holds control.
     if (!this.driver.controlEnabled()) return;
     if (document.body.classList.contains("game-menu-open")) return; // F10 menu is modal
-    // …and a STOPPED match has no commands to give: control groups, the command card's
-    // letters and the chat key all stand down until it is running again. Set by
-    // mapViewer.syncPauseUi, and deliberately NOT set for a pause that is only a panel being
-    // open — the scrim test below is what covers those.
-    if (document.body.classList.contains("game-paused")) return;
+    // …and a STOPPED match has no commands to give: control groups and the command card's
+    // letters stand down until it is running again. Set by mapViewer.syncPauseUi, and
+    // deliberately NOT set for a pause that is only a panel being open — the scrim test below
+    // is what covers those. TALKING is not a command: players chat through a pause, and a map
+    // counts on it (Warhammer: Eternal Strife calls PauseGame(true) and waits for each player to
+    // TYPE the race they want).
+    if (document.body.classList.contains("game-paused")) {
+      if (e.key === "Enter" && !e.repeat && !anyModalOpen() && !isTyping(e.target)) this.openChatByKey(e);
+      return;
+    }
     // So is every other dialog — the Allies and Messaging panels, a script's own, and OpenWar3's
     // own (the update prompt). The two flags above do not cover them (`game-menu-open` is the F10
     // panel's alone, and `game-paused` is deliberately not set for a pause that is only a panel
@@ -2201,11 +2206,7 @@ export class GameHud {
     // "SHIFT-ENTER: Send message to Everyone"). The modifiers OVERRIDE the default, which in a
     // team game is the allies. They are read here rather than left to a modal picker because
     // that is the binding: there is no "switch target" step in the middle.
-    if (e.key === "Enter") {
-      e.preventDefault();
-      this.openChat(e.ctrlKey ? { scope: "allies" } : e.shiftKey ? { scope: "all" } : this.defaultChatTarget());
-      return;
-    }
+    if (e.key === "Enter") return this.openChatByKey(e);
     if (e.key === "Tab") {
       e.preventDefault(); // Tab cycles the focused sub-group; Shift+Tab reverses
       this.driver.cycleFocus(e.shiftKey);
@@ -2830,6 +2831,12 @@ export class GameHud {
     return target.scope === "allies" && !this.driver.chatHasAllies() ? { scope: "all" } : target;
   }
 
+  /** Enter, with whatever modifier picks the audience. */
+  private openChatByKey(e: KeyboardEvent): void {
+    e.preventDefault();
+    this.openChat(e.ctrlKey ? { scope: "allies" } : e.shiftKey ? { scope: "all" } : this.defaultChatTarget());
+  }
+
   /** Open the chat entry line addressed at `target` (Enter → the default, Shift+Enter → all, Ctrl+Enter → allies). */
   openChat(target: ChatTarget): void {
     if (!this.driver.chatAllowed()) return; // a replay (HudDriver.chatAllowed)
@@ -2854,7 +2861,7 @@ export class GameHud {
       this.closeChat();
       return null;
     }
-    if (!this.acceptsInput() || !this.driver.chatAllowed()) return null;
+    if (!this.acceptsInput(true) || !this.driver.chatAllowed()) return null;
     this.openChat(this.defaultChatTarget());
     return this.chatInput;
   }
@@ -4422,11 +4429,12 @@ export class GameHud {
   // because it is a list of those.
 
   /** May the player give an order through the console now? Every gate `onKey` asks, in one
-   *  place, for the gamepad's actions that have no key to go through `onKey` with. */
-  acceptsInput(): boolean {
+   *  place, for the gamepad's actions that have no key to go through `onKey` with. `talking` is
+   *  the chat line's own question, and a stopped match is no bar to that one. */
+  acceptsInput(talking = false): boolean {
     if (this.root.hidden || !this.driver.controlEnabled()) return false;
     const body = document.body.classList;
-    return !body.contains("game-menu-open") && !body.contains("game-paused") && !anyModalOpen();
+    return !body.contains("game-menu-open") && (talking || !body.contains("game-paused")) && !anyModalOpen();
   }
 
   /** Move the selector one slot, clamped to the card's edges. */

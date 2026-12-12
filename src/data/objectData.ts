@@ -1181,7 +1181,7 @@ function applyUpgradeMods(def: UpgradeDef, mods: AbilMod[], meta: MappedData, tr
       case "Name": setLevel(def.names, lvl, trigStr(s(m.value))); break;
       case "Tip": setLevel(def.tips, lvl, trigStr(s(m.value))); break;
       case "Ubertip": setLevel(def.uberTips, lvl, trigStr(s(m.value))); break;
-      case "Hotkey": setLevel(def.hotkeys, lvl, s(m.value)); break;
+      case "Hotkey": setLevel(def.hotkeys, lvl, trigStr(s(m.value))); break;
       case "Art": setLevel(def.icons, lvl, s(m.value).replace(/\//g, "\\")); break;
       default: break; // Requires/Requiresamount (see above), EditorSuffix, inherit, global
     }
@@ -1201,7 +1201,7 @@ export function applyMapUpgradeData(registry: UpgradeRegistry, w3qBytes: Uint8Ar
   let count = 0;
 
   for (const obj of w3q.customTable.objects) {
-    const base = registry.base(obj.oldId) ?? registry.get(obj.oldId);
+    const base = (layer.skin ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
     if (!base) continue;
     const def = cloneUpgrade(base, obj.newId);
     applyUpgradeMods(def, obj.modifications as AbilMod[], meta, trigStr);
@@ -1209,7 +1209,7 @@ export function applyMapUpgradeData(registry: UpgradeRegistry, w3qBytes: Uint8Ar
     count++;
   }
   for (const obj of w3q.originalTable.objects) {
-    const base = layer.over ? registry.get(obj.oldId) : registry.base(obj.oldId);
+    const base = layer.skin || layer.over ? registry.get(obj.oldId) : registry.base(obj.oldId);
     if (!base) continue;
     const def = cloneUpgrade(base, obj.oldId);
     applyUpgradeMods(def, obj.modifications as AbilMod[], meta, trigStr);
@@ -1426,9 +1426,24 @@ function cloneTech(base: TechDef, id: string): TechDef {
   };
 }
 
+/** Lay a map's dependency equivalents (war3mapMisc.txt `[TWN2] DependencyOr=…`, see
+ *  `MapMisc.equivalents`) over the tech graph. A section the install has no row for is a group of
+ *  the map's own: a requirement may name it, and only this line says what meets it. */
+export function applyMapEquivalents(tech: TechRegistry, equivalents: ReadonlyMap<string, readonly string[]>): number {
+  for (const [id, ids] of equivalents) {
+    const base = tech.get(id);
+    const def = cloneTech(base, id);
+    if (!base.id) def.name = id;
+    def.dependencyOr = [...ids];
+    tech.setCustom(id, def);
+  }
+  return equivalents.size;
+}
+
 /** One object's tech overrides, applied onto a (already cloned) node. */
 function applyTechMods(def: TechDef, mods: AbilMod[], trigStr: (v: string) => string): boolean {
   let touched = false;
+  let tiersUsed = Infinity;
   for (const m of mods) {
     // The display name, for the yellow "Requires: …" line a gated button prints. Carried here as
     // well as on the UnitDef because a pseudo-tech (TWN2, HERO) has no unit row to read it off.
@@ -1444,12 +1459,13 @@ function applyTechMods(def: TechDef, mods: AbilMod[], trigStr: (v: string) => st
       touched = true;
       continue;
     }
-    // `Requirescount` ("Requirements - Tiers Used") only ever GROWS the tier list here: the
-    // tiers themselves arrive as their own fields, and a tier the map doesn't mention keeps
-    // whatever the base type had (WC3 stores the whole ladder, not a diff).
+    // `Requirescount` ("Requirements - Tiers Used") is how many tiers are live, as techtree.ts
+    // reads it off the install's own rows. The tiers arrive as fields of their own, in any order,
+    // and one the map doesn't mention keeps the base type's (WC3 stores the whole ladder, not a
+    // diff), so the ladder grows here and is cut to the count once every field is in.
     if (m.id === "urqc") {
-      const want = Math.max(1, n(m.value));
-      while (def.requiresTiers.length < want) def.requiresTiers.push([]);
+      tiersUsed = Math.max(1, n(m.value));
+      while (def.requiresTiers.length < tiersUsed) def.requiresTiers.push([]);
       touched = true;
       continue;
     }
@@ -1464,6 +1480,9 @@ function applyTechMods(def: TechDef, mods: AbilMod[], trigStr: (v: string) => st
     def.requiresTiers[t] = techList(m.value);
     touched = true;
   }
+  // 0 is a real answer: a vampire lord made from the Blood Mage needs no Keep for the second one
+  // (Warhammer: Eternal Strife), only `Requires`, which a count of 0 still leaves standing.
+  if (def.requiresTiers.length > tiersUsed) def.requiresTiers.length = tiersUsed;
   return touched;
 }
 

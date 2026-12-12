@@ -43,8 +43,8 @@ const mae = (a, b) => {
 };
 
 console.log("\nthe last resort is a fuchsia square, and only for a live button icon");
-check("an extension-less icon is a .blp, then the .dds a later editor imports", iconFileCandidates("BTNpot"), ["BTNpot", "BTNpot.blp", "BTNpot.dds"]);
-check("…and so is one the loader has already put a .blp on", iconFileCandidates("BTNpot.blp"), ["BTNpot.blp", "BTNpot.dds"]);
+check("an extension-less icon is a .blp, then the .dds or the .tga a map imports", iconFileCandidates("BTNpot"), ["BTNpot", "BTNpot.blp", "BTNpot.dds", "BTNpot.tga"]);
+check("…and so is one the loader has already put a .blp on", iconFileCandidates("BTNpot.blp"), ["BTNpot.blp", "BTNpot.dds", "BTNpot.tga"]);
 check("a missing command icon", isButtonIcon("ReplaceableTextures\\CommandButtons\\BTNNoSuchThing.blp"), true);
 check("a missing passive icon", isButtonIcon("ReplaceableTextures\\PassiveButtons\\PASBTNNoSuchThing.blp"), true);
 check("a map's imported icon by name", isButtonIcon("war3mapImported\\BTNCustom.blp"), true);

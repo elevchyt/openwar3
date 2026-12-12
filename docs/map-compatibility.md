@@ -1685,6 +1685,31 @@ template its ranked-statistics button names, which the map's own files never def
 of the Allies and Escape windows (a list of commands over the first, no Save and no Exit Program in
 the second), which stay the game's own here.
 
+### W3Champions' Warhammer: Eternal Strife — sixteen races, picked by typing
+
+`(2)WHEternalStrife_2026-11-14_{AL,LR,NIS,ST,TH}.w3x` (w3i v39, JASS, 92,000 lines, the same object
+data in all five): melee on five ladder maps with sixteen Warhammer races beside the stock four.
+The map stops the game at 0.01 s, lists the races, and goes on when every person has typed one
+(`emp`, `skv`, … or `no` for an original race); computers get a stock race.
+
+- **Chat works in a stopped match** (docs/pause.md). Without it the map cannot be started.
+- **`war3mapMisc.txt` has sections beside `[Misc]`**: `[TWN2] DependencyOr=hkee,ostr,…,h017`, with
+  `[TWN1]`, `[TWN3]`, `[TALT]` and `[HERO]`, are the editor's "Dependency Equivalents", the map's
+  replacement for the rows of the same name in `Units\ItemFunc.txt` (`MapMisc.equivalents`,
+  `applyMapEquivalents`). Unread, no custom hall was a town hall or a tier, no custom altar an altar.
+- **`Requirescount` 0 takes a hero's tiers away** (`applyTechMods`): its vampire lords are a Blood
+  Mage and a Death Knight with "Tiers Used" 0, rationed by the script. The count used only to grow
+  the ladder, so the second vampire asked for a human Keep.
+- **A dead unit keeps its class.** The match ends on `IsUnitType(GetDyingUnit(),
+  UNIT_TYPE_TOWNHALL)`, and a destroyed hall has left the sim before its death trigger runs:
+  `deadTypeIs` (jassHooks.ts) now answers giant, sapper, townhall, ancient and tauren off the
+  type's own row, for `IsUnitType` and `IsUnitIdType` alike. Nobody could win before. (The map
+  arms that trigger 180 s in, so an earlier kill decides nothing — that is its own rule.)
+- **Upgrades have a skin file too**: the names and icons of all 953 are in `war3mapSkin.w3q`, and
+  an upgrade's hotkey may be a `TRIGSTR_` like any other.
+- **An icon may be a `.tga` in the archive.** Every path is read as `.blp` on the way in, so the
+  last names asked for are the `.dds` and the `.tga` twins (`iconFileCandidates`).
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

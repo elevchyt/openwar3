@@ -20,7 +20,8 @@ const { join } = require("node:path");
 const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const { TechRegistry } = require(join(REPO, ".sim-build", "src", "data", "techtree.js"));
-const { applyMapTechData } = require(join(REPO, ".sim-build", "src", "data", "objectData.js"));
+const { parseMapMisc } = require(join(REPO, ".sim-build", "src", "data", "mapMisc.js"));
+const { applyMapEquivalents, applyMapTechData } = require(join(REPO, ".sim-build", "src", "data", "objectData.js"));
 
 const W3u = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "parsers", "w3x", "w3u", "file")).default;
 const W3d = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "parsers", "w3x", "w3d", "file")).default;
@@ -138,6 +139,36 @@ console.log("\n[map tech] a map's own Trains/Sell*/Researches/Builds/Requires re
   check("clearCustom drops the overlay", tech.has("h00C"), false);
   check("...and restores the stock gating the map had cleared", tech.requirements("Nfir", 0), [{ tech: "TALT", level: 1 }]);
   check("...and re-indexes: the map's chain is gone", tech.satisfies("h02Y").includes("h02X"), false);
+}
+
+console.log("\n[map tech] war3mapMisc.txt says which of the map's halls are a tier");
+{
+  // Warhammer: Eternal Strife's own shape: sixteen races of custom halls, listed under the same
+  // section names `Units\\ItemFunc.txt` uses, plus a group of the map's own (TWN4).
+  const tech = new TechRegistry(baseDefs());
+  const misc = parseMapMisc("[Misc]\r\nReviveTimeFactor=0.6\r\n[TWN2]\r\nDependencyOr=hkee,ostr,h017\r\n[TWN4]\r\nDependencyOr=o02V\r\n");
+  check("the sections are read beside [Misc]", [...misc.equivalents], [["TWN2", ["hkee", "ostr", "h017"]], ["TWN4", ["o02V"]]]);
+  check("…and do not leak into it", [...misc.values.keys()], ["ReviveTimeFactor"]);
+  check("before it, the map's second hall is no tier 2", tech.satisfies("h017").includes("TWN2"), false);
+  check("two groups laid over the graph", applyMapEquivalents(tech, misc.equivalents), 2);
+  check("now it is", tech.satisfies("h017").includes("TWN2"), true);
+  check("…the stock Keep still is", tech.satisfies("hkee").includes("TWN2"), true);
+  check("…and a group only the map has is met too", tech.satisfies("o02V").includes("TWN4"), true);
+}
+
+console.log("\n[map tech] `Requirescount` 0 or 1 takes the hero tiers off a clone");
+{
+  // Eternal Strife's vampire lords are a Blood Mage and a Death Knight with "Tiers Used" 0: their
+  // script rations them by altar. Keeping the base's ladder asked a vampire for a human Keep.
+  const tech = new TechRegistry(baseDefs());
+  applyMapTechData(tech, { w3u: build(W3u, [
+    obj("Nfir", "H04L", [mod("urqc", 0)]),
+    obj("Nfir", "H04M", [mod("urqc", 2)]),
+    obj("Nfir", "H04N", [mod("unam", "Says nothing")]),
+  ], []) });
+  check("the second hero needs no hall", tech.requirements("H04L", 1).length, tech.requirements("H04L", 0).length);
+  check("a count of 2 keeps two tiers", tech.get("H04M").requiresTiers, [["TALT"], ["TWN2", "TALT"]]);
+  check("…and a map that states none keeps the base's three", tech.get("H04N").requiresTiers.length, 3);
 }
 
 console.log("\n[map tech] an UPGRADE's requirement is tiered by LEVEL, and rides levelOrVariation");
