@@ -1144,6 +1144,12 @@ export interface EngineHooks {
   /** What one of the console's own readouts says right now — `BlzFrameGetText` on the
    *  portrait's hit points or mana, the selection's name or its class line (compat/stockFrames.ts). */
   stockFrameText?(which: "hp" | "mana" | "name" | "class"): string;
+  /** The size a string is drawn at, in frame units — `BlzFrameGetWidth`/`Height` on a TEXT the
+   *  script never sized. `width` 0 = not wrapped. */
+  measureFrameText?(text: string, fontHeight: number, width: number): { width: number; lines: number };
+  /** The size one of the game's own frames is on screen at, in frame units (the multiboard's
+   *  pieces); undefined for one we do not draw as a frame. */
+  stockFrameSize?(name: string): { width: number; height: number } | undefined;
   /** UnitId / UnitId2String — a unit type by its internal UnitUI `name`, and back. */
   unitTypeByName?(name: string): string;
   unitTypeName?(typeId: string): string | undefined;

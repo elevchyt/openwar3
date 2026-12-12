@@ -31,17 +31,10 @@
 
 import { cloneNamespaced, type FdfLibrary } from "./fdf/library";
 import type { Arg, FdfFrame, FdfProp } from "./fdf/parser";
-import type { FrameModel, FrameObj } from "../jass/index";
+import { DEFAULT_TEXT_HEIGHT, isMultiboardPiece, type FrameBox, type FrameModel, type FrameObj } from "../jass/index";
 
 /** FRAMEPOINT_* in common.j's order (ConvertFramePointType 0..8). */
 const POINTS = ["TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT"];
-
-/** The height a TEXT the script made by type draws at (see the header). MEASURED off a real
- *  client's recording of Gaias Retaliation (1280×720, so 0.6 = 720 px): its health readout —
- *  a by-type TEXT at scale 0.715 — sets "657 / 657" 40 px wide, and its threat meter's title
- *  (scale 0.84) "Threat Meter - Team" 94.5 px; against Friz Quadrata's own advance widths both
- *  come out at 0.0100. The 0.013 this used to borrow from the renderer wrapped that title. */
-const DEFAULT_TEXT_HEIGHT = 0.01;
 
 export const SCRIPT_UI_ROOT = "__ScriptUIRoot";
 /** The 0.8 × 0.6 box an absolute point is measured in, centred on the screen. */
@@ -74,6 +67,9 @@ export interface ScriptFrameTree {
 
 /** Game frames a map may hang its own on to let them leave the 4:3 area (see the header). */
 const FREEING_PARENTS = new Set(["ConsoleUIBackdrop", "Leaderboard", "Multiboard"]);
+
+/** Where one of the game's own frames is on screen, in frame units, or null while it is down. */
+export type StockRect = (name: string) => FrameBox | null;
 
 const str = (s: string): Arg => ({ s, n: null, str: true });
 const word = (s: string): Arg => ({ s, n: null, str: false });
@@ -116,7 +112,7 @@ function scaleNode(f: FdfFrame, s: number): void {
 /** The frame types whose text is a label child's (`ButtonText`) — ui/fdf/render.ts's buttons. */
 const TEXT_BUTTONS = new Set(["GLUETEXTBUTTON", "TEXTBUTTON", "GLUEBUTTON", "BUTTON"]);
 
-export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): ScriptFrameTree {
+export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRect?: StockRect): ScriptFrameTree {
   const out: ScriptFrameTree = {
     root: { type: "FRAME", name: SCRIPT_UI_ROOT, inherits: null, withChildren: false, props: [], children: [] },
     names: new Map(), texts: {}, textNames: new Map(), tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
@@ -141,6 +137,9 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): Script
   const shown = (f: FrameObj, depth = 0): boolean => {
     for (let x: FrameObj | undefined = f, n = 0; x && n < 64; x = frames.get(x.parent), n++) {
       if (!x.visible) return false;
+      // A frame hung on the multiboard comes and goes with it: hidden while no board is up, and
+      // while the player has it folded to its title bar.
+      if (x.origin && stockRect && isMultiboardPiece(x.name) && !stockRect(x.name)) return false;
       // A TOOLTIP is up only while its owner is hovered, so one whose owner is not drawn is never
       // up. Direct Strike parks eight option tips on the game UI and hides their buttons until
       // its options panel opens; drawn on their own, all eight sat on top of each other.
@@ -160,14 +159,36 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): Script
   // Names first, for every frame that will be drawn: an anchor may point at a frame built later.
   const nameOf = (f: FrameObj): string => (f.instance ? `${f.name}__${f.instance}` : `__f${f.handleId}`);
   for (const f of frames.values()) if (!f.origin && shown(f)) out.names.set(f.handleId, nameOf(f));
+  // A multiboard piece the map's frames are pinned to stands in the tree as an empty box where the
+  // real one is drawn (ui/multiboard.ts), so an anchor on it is an anchor like any other.
+  for (const f of model.boardPieces) {
+    const at = stockRect?.(f.name);
+    if (!at) continue;
+    const name = `__stock${f.handleId}`;
+    out.names.set(f.handleId, name);
+    out.root.children.push({
+      type: "FRAME", name, inherits: null, withChildren: false, children: [],
+      props: [
+        { key: "Width", args: [num(at.right - at.left)] },
+        { key: "Height", args: [num(at.top - at.bottom)] },
+        { key: "SetPoint", args: [word("TOPLEFT"), str(SCRIPT_UI_43), word("BOTTOMLEFT"), num(at.left), num(at.top)] },
+      ],
+    });
+  }
 
   /** Lay the script's own changes over a node (a stamped one, or one made by type). */
   const apply = (node: FdfFrame, f: FrameObj, byType: boolean): void => {
     const s = scaleOf(f);
     if (!byType) scaleNode(node, s);
     if (f.sized) {
-      setProp(node, "Width", [num(f.width * s)]);
-      setProp(node, "Height", [num(f.height * s)]);
+      // A TEXT's dimension set to 0 is not a box nothing fits in: it is "as big as the words",
+      // the engine's auto-size (compat/frames.ts `sizeOf` has the source). Every text Castle
+      // Fight gives a column width carries a height of 0, and its names were all clipped away.
+      const text = node.type === "TEXT";
+      for (const [key, v] of [["Width", f.width], ["Height", f.height]] as const) {
+        if (text && !(v > 0)) node.props = withoutKeys(node, [key]);
+        else setProp(node, key, [num(v * s)]);
+      }
     }
     if (f.cleared) node.props = withoutKeys(node, ["SetPoint", "SetAllPoints", "Anchor"]);
     for (const p of f.points) {
@@ -293,7 +314,7 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary): Script
     if (parent && !parent.origin) continue; // drawn under its parent
     const built = build(f);
     if (!built) continue;
-    const free = /^SIMPLE/.test(built.type) || (!!parent && FREEING_PARENTS.has(parent.name));
+    const free = /^SIMPLE/.test(built.type) || (!!parent && (FREEING_PARENTS.has(parent.name) || isMultiboardPiece(parent.name)));
     // Free frames hang off the screen root; everything else is drawn inside the 4:3 box, which
     // clips it — the child's anchors name the box by name either way, so nothing moves.
     (free ? out.root : out.root.children[0]).children.push(built);

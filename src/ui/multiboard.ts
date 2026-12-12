@@ -74,7 +74,13 @@ const s = (v: string): Arg => ({ s: v, n: null, str: true });
 const word = (v: string): Arg => ({ s: v, n: null, str: false });
 const num = (v: number): Arg => ({ s: String(v), n: v, str: false });
 
+/** What a script has set on the board's own frames (`BlzFrameSetSize` on
+ *  `MultiboardTitleBackdrop` / `MultiboardBackdrop`), over what the grid asks for. */
+export interface BoardSizes { width?: number; bodyHeight?: number }
+
 export class MultiboardOverlay {
+  private sizes: BoardSizes = {};
+
   private screen: FdfScreen | null = null;
   private mounting = false;
   private builtFor = "";
@@ -82,6 +88,13 @@ export class MultiboardOverlay {
   private lastTop = 0;
 
   constructor(private container: HTMLElement, private vfs: DataSource, private skin: string) {}
+
+  /** The box one of the board's frames (a name in MultiBoard.fdf) is drawn in, null while no
+   *  board is up — or, for the body's frames, while it is folded to its title bar. */
+  frameBox(name: string): DOMRect | null {
+    const r = this.screen?.element.querySelector(`[data-frame="${name}"]`)?.getBoundingClientRect();
+    return r && r.width > 1 && r.height > 1 ? r : null;
+  }
 
   /** How much of the top-right corner this board occupies (0 when it isn't up), so the
    *  timer-dialog stack can hang below it — the same contract the leaderboard has. */
@@ -92,7 +105,7 @@ export class MultiboardOverlay {
   /** Poll each frame. `topOffset` is how far down the panel hangs (below the leaderboard).
    *  A minimized board still shows its title bar, as in WC3 — that's what the minimize
    *  button is for — so `minimized` shrinks it rather than taking it down. */
-  update(boards: readonly MultiboardObj[], suppressed: boolean, topOffset: number): void {
+  update(boards: readonly MultiboardObj[], suppressed: boolean, topOffset: number, sizes: BoardSizes = {}): void {
     // WC3 shows one multiboard at a time; a script that displays a second replaces the
     // first on screen. So take the last DISPLAYED one.
     const mb = suppressed ? null : [...boards].reverse().find((b) => b.displayed) ?? null;
@@ -100,7 +113,8 @@ export class MultiboardOverlay {
       this.teardown();
       return;
     }
-    const key = `${mb.handleId}:${mb.revision}:${topOffset.toFixed(4)}`;
+    this.sizes = sizes;
+    const key = `${mb.handleId}:${mb.revision}:${topOffset.toFixed(4)}:${sizes.width ?? 0}:${sizes.bodyHeight ?? 0}`;
     if (key === this.builtFor || this.mounting) return;
     this.builtFor = key;
     void this.build(mb, topOffset);
@@ -170,9 +184,9 @@ export class MultiboardOverlay {
     // FRACTION of the board), falling back to a sane default for any column that has none.
     let width = 0;
     for (let c = 0; c < mb.columns; c++) width += this.columnWidth(mb, c) || COL_W;
-    width = Math.max(0.08, width);
+    width = this.sizes.width || Math.max(0.08, width);
     // A minimized board keeps its title bar and drops the body — that is what minimizing IS.
-    const bodyH = mb.minimized ? 0 : mb.rows * ROW_H + PAD;
+    const bodyH = mb.minimized ? 0 : this.sizes.bodyHeight || mb.rows * ROW_H + PAD;
     const height = TITLE_H + bodyH;
     this.lastHeight = height;
     this.lastTop = MARGIN_Y + topOffset;

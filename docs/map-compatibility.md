@@ -1513,8 +1513,21 @@ things stood between it and a played round (draft → build → spawn → the la
   lane 0x08, so a placement ghost goes red there and green on the grass strips beside it. That
   is the map, not a bug.
 
-Still rough: the ready screen's player-name rows are blank, the text over the draft cards is
-missing, the top-left Round/Units labels overlap, and a bordered panel on the left stays empty.
+* **It lays its UI out by the size of its texts.** Every table row is as tall as
+  `BlzFrameGetHeight` of the texts in it, and a run of labels is centred by their
+  `BlzFrameGetWidth`. Both answered 0, so rows and labels sat on one another. A TEXT now answers
+  what its words take (`sizeOf` in `compat/frames.ts`, measured by `ui/fdf/render.ts`
+  `measureUiText` in the face we draw), and a dimension a script sets to 0 stays automatic instead
+  of clipping the text away.
+* **Its scoreboard hangs on the game's own multiboard**: a one-column board with nothing in its
+  cells, `MultiboardTitleBackdrop` and `MultiboardBackdrop` sized to the table, and the table's
+  frames on `MultiboardListContainer`. Those three are real places now: the script's sizes reach
+  `ui/multiboard.ts`, and the frames are pinned to where the board is drawn and come and go with it.
+* **`SubString(name, 0, -1)` is the whole name.** The script cuts a battle tag at `#`, and for a
+  name without one the search answers -1. An end before the start runs to the end of the string
+  (jassdoc's measured `SubString("abcdef", 2, 0) == "cdef"`); we answered "", so every name was
+  blank.
+
 Dev boot: `?dev&edition=tft&map=5329_Castle`, then OK → Ladder Modes → I'm ready → six draft picks.
 
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)

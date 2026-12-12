@@ -1,6 +1,7 @@
 import type { NativeCtx, Runtime } from "../jass/runtime";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, truthy, type JassValue } from "../jass/values";
-import { FdfLibrary } from "../ui/fdf/library";
+import { FdfLibrary, firstProp, numProp } from "../ui/fdf/library";
+import { fontSizeOf, textLinesHeight } from "../ui/fdf/layout";
 import type { FdfFrame } from "../ui/fdf/parser";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
@@ -114,6 +115,9 @@ export interface FrameModel {
    *  touched since is back on screen (compat/stockFrames.ts). */
   originHidden?: boolean;
   originHiddenAt?: number;
+  /** The multiboard's own frames the script has asked for — looked at every frame, and a map may
+   *  hold seven thousand of its own. */
+  boardPieces: FrameObj[];
   /** Counts the calls that show or re-parent a frame, so the two above can be ordered. */
   clock?: number;
 }
@@ -127,7 +131,7 @@ export function frameModel(rt: Runtime): FrameModel {
     m = {
       frames: new Map(), lib: new FdfLibrary(NO_FILES), sources: [], gameLoaded: false, gameFiles: new Set(),
       revision: 0, textRevision: 0,
-      textChanged: new Set(), events: new Map(),
+      textChanged: new Set(), events: new Map(), boardPieces: [],
     };
     models.set(rt, m);
   }
@@ -154,6 +158,19 @@ const handleOf = (v: JassValue): number => (v.k === "handle" ? v.h : 0);
 /** The key a frame is remembered under — the (createContext, name) pair the API itself keys
  *  on. The context leads so the number cannot run into the name. */
 const registryKey = (name: string, createContext: number): string => `${createContext}:${name}`;
+
+/** The pieces of the game's own multiboard (`UI\FrameDef\UI\MultiBoard.fdf`) a map hangs its
+ *  frames on and pins them to. W3Champions' Castle Fight draws its whole scoreboard that way: a
+ *  one-column multiboard with nothing in its cells, its backdrop stretched to the table's size,
+ *  and the table's frames on `MultiboardListContainer`. */
+export const isMultiboardPiece = (name: string): boolean => /^Multiboard/.test(name);
+
+/** The height a TEXT the script made by type draws at. MEASURED off a real client's recording of
+ *  Gaias Retaliation (1280×720, so 0.6 = 720 px): its health readout — a by-type TEXT at scale
+ *  0.715 — sets "657 / 657" 40 px wide, and its threat meter's title (scale 0.84) "Threat Meter -
+ *  Team" 94.5 px; against Friz Quadrata's own advance widths both come out at 0.0100. The 0.013
+ *  this used to borrow from the renderer wrapped that title. */
+export const DEFAULT_TEXT_HEIGHT = 0.01;
 
 /** FRAMEPOINT_TOPLEFT (0) and FRAMEPOINT_BOTTOMRIGHT (8) — the two a SetAllPoints pins. */
 const TOPLEFT = 0;
@@ -183,6 +200,7 @@ export function registerFrameNatives(rt: Runtime): void {
     f.handleId = c.rt.handles.alloc(f);
     model(c).frames.set(f.handleId, f);
     byName.set(registryKey(name, createContext), f);
+    if (origin && isMultiboardPiece(name)) model(c).boardPieces.push(f);
     bump(c);
     return f;
   };
@@ -484,8 +502,50 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzFrameGetTextSizeLimit", (c, a) => jInt(Number(frame(c, a[0])?.extra?.textSizeLimit ?? 0)));
   def(rt, "BlzFrameGetEnable", (c, a) => jBool(frame(c, a[0])?.enabled ?? false));
   def(rt, "BlzFrameGetAlpha", (c, a) => jInt(frame(c, a[0])?.alpha ?? 0));
-  // The size a script SET. A frame sized only by its FDF or its anchors answers 0: the solved
-  // box is the drawing's, and the model does not hold it.
+  // The size a frame HAS: what the script set, else what the file says, else — for a TEXT —
+  // what its words take. The last is the engine's own auto-size, and a script lays out by it:
+  // W3Champions' Castle Fight stacks every row of every table with `BlzFrameGetHeight` of the
+  // texts in it (`SetSize(text, w, GetHeight(text))`, then the next row that much lower) and
+  // centres a run of labels by the sum of their `BlzFrameGetWidth`. Answered 0, all its rows sat
+  // on one line and the labels on one another. A dimension the script set to 0 is the engine's
+  // "fit the text" too (hiveworkshop 340790: size a text's width to 0 "and the text frame would
+  // then adapt to the width of the text content").
+  const nodes = new Map<string, FdfFrame | null>();
+  const fileNode = (c: NativeCtx, f: FrameObj): FdfFrame | null => {
+    const root = f.instance ? model(c).frames.get(f.instance)?.template ?? "" : f.inherits;
+    if (!root) return null;
+    const key = f.instance && f.instance !== f.handleId ? `${root}/${f.name}` : root;
+    let node = nodes.get(key);
+    if (node === undefined) {
+      const top = model(c).lib.resolveRoot(root) ?? null;
+      const find = (n: FdfFrame): FdfFrame | null => {
+        if (n.name === f.name) return n;
+        for (const k of n.children) { const hit = find(k); if (hit) return hit; }
+        return null;
+      };
+      node = key === root || !top ? top : find(top);
+      if (top) nodes.set(key, node);
+    }
+    return node;
+  };
+  const sizeOf = (c: NativeCtx, f: FrameObj): { width: number; height: number } => {
+    if (f.origin) {
+      const stock = c.rt.hooks?.stockFrameSize?.(f.name);
+      return { width: f.width || stock?.width || 0, height: f.height || stock?.height || 0 };
+    }
+    const node = fileNode(c, f);
+    let width = f.sized ? f.width : node ? numProp(node, "Width") ?? 0 : 0;
+    let height = f.sized ? f.height : node ? numProp(node, "Height") ?? 0 : 0;
+    if (f.type === "TEXT" && !(width > 0 && height > 0)) {
+      const set = Number(f.extra?.fontHeight ?? 0);
+      const font = set > 0 ? set : (node && fontSizeOf(node)) || DEFAULT_TEXT_HEIGHT;
+      const text = f.textSet ? f.text : model(c).lib.string(node ? firstProp(node, "Text")?.args[0]?.s ?? "" : "");
+      const m = c.rt.hooks?.measureFrameText?.(text, font, width) ?? { width: 0, lines: 1 };
+      if (!(width > 0)) width = m.width;
+      if (!(height > 0)) height = text ? textLinesHeight(font, m.lines) : 0;
+    }
+    return { width, height };
+  };
   // …with one exception a script measures the SCREEN by: `ConsoleUIBackdrop` spans the whole
   // window, so its width is the window's in frame units — 0.8 at 4:3, 1.0667 at 16:9. Gaias
   // scales its full-screen parent by `width / 0.8` (Tasyen's TasFullScreenParent idiom), and
@@ -496,9 +556,12 @@ export function registerFrameNatives(rt: Runtime): void {
       const size = c.rt.hooks?.clientSize?.();
       return jReal(size && size.height > 0 ? Math.max(0.8, (size.width / size.height) * 0.6) : 0.8);
     }
-    return jReal(f?.width ?? 0);
+    return jReal(f ? sizeOf(c, f).width : 0);
   });
-  def(rt, "BlzFrameGetHeight", (c, a) => jReal(frame(c, a[0])?.height ?? 0));
+  def(rt, "BlzFrameGetHeight", (c, a) => {
+    const f = frame(c, a[0]);
+    return jReal(f ? sizeOf(c, f).height : 0);
+  });
   // A frame's children, in the order they were made (handle ids only ever grow).
   const children = (c: NativeCtx, v: JassValue | undefined): FrameObj[] => {
     const f = frame(c, v ?? JNULL);

@@ -42,7 +42,7 @@ import { jStr, JNULL, type JassValue } from "../jass/values";
 import { learnOrderStrings } from "../jass/orders";
 import { localizedHotkey } from "../jass/natives/text";
 import { neutralSlot, PlayerSlot, setWidePlayerTable } from "../data/enums";
-import { ScriptFrameOverlay } from "../ui/scriptFrames";
+import { scriptBoardSizes, ScriptFrameOverlay } from "../ui/scriptFrames";
 import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpreter";
 import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type RectObj, type Runtime } from "../jass/runtime";
 import { makeHeightSampler, makeWaterSampler, makeCliffLevelSampler, makeFootprintMaxSampler, type HeightSampler, type FootprintMaxSampler } from "../game/heightmap";
@@ -212,7 +212,8 @@ import { ScriptCamera, farPlane, type CameraState } from "./scriptCamera";
 import { AutoCamera } from "../game/autoCamera";
 import { BOUNTY_TEXT_STYLE, CombatTextTags, GOLD_TEXT_STYLE, LUMBER_TEXT_STYLE, MISS_TEXT_STYLE, TextTagOverlay, XP_TEXT_STYLE, type CombatTextStyle, type TextTagContext } from "./textTags";
 import { FdfLibrary } from "../ui/fdf/library";
-import { playFdfClick } from "../ui/fdf/render";
+import { measureUiText, playFdfClick } from "../ui/fdf/render";
+import { UI_HEIGHT } from "../ui/fdf/layout";
 import { blpToCanvas, blpToDataUrl } from "./blputil";
 import { loadTechRegistry, type TechRegistry } from "../data/techtree";
 import { loadUpgradeRegistry, type UpgradeRegistry } from "../data/upgrades";
@@ -5962,6 +5963,12 @@ export class MapViewerScene {
       },
       setConsoleBackdropVisible: (visible) => this.consoleUi?.setBackdropVisible(visible),
       stockFrameText: (which) => this.hud?.stockText(which) ?? "",
+      measureFrameText: (text, size, width) => measureUiText(text, size, width, (this.canvas.clientHeight || window.innerHeight) / UI_HEIGHT),
+      stockFrameSize: (name) => {
+        const r = this.multiboard?.frameBox(name);
+        const k = UI_HEIGHT / (this.canvas.clientHeight || window.innerHeight);
+        return r ? { width: r.width * k, height: r.height * k } : undefined;
+      },
       // BlzLoadTOCFile's .toc and .fdf files: the map's archive over the install, synchronously.
       readMapFile: (path) => this.assetFiles().rawBytes(path.replace(/\//g, "\\")),
       unitTypeByName: (name) => {
@@ -7073,7 +7080,7 @@ export class MapViewerScene {
     // for the local player, as a dialog button's click is.
     this.scriptFrames = new ScriptFrameOverlay(ui, () => this.assetFiles(), skin, (frame, event) => {
       if (!this.replayPlayback) this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
-    });
+    }, (name) => this.multiboard?.frameBox(name) ?? null);
     this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin);
     this.teamResources?.dispose();
     this.teamResources = new MultiboardOverlay(ui, this.liveAssets, skin);
@@ -7185,7 +7192,7 @@ export class MapViewerScene {
     // …and the map's own panels are interface too.
     this.scriptFrames?.update(cine ? null : frameModel(rt));
     this.syncStockLayout(frameModel(rt));
-    this.multiboard?.update(rt.multiboards, cine || rt.multiboardSuppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0);
+    this.multiboard?.update(rt.multiboards, cine || rt.multiboardSuppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0, scriptBoardSizes(frameModel(rt)));
     // The engine's own TEAM RESOURCES board (issue #397), under the script's: the banks of the
     // players whose base we run under full shared control — a leaver's, chiefly.
     const underScript = underBoard + (this.multiboard?.occupiedHeight() ?? 0);

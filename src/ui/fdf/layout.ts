@@ -119,9 +119,10 @@ function readPoints(frame: FdfFrame): { setAllPoints: boolean; points: PointSpec
  */
 const LINE_LEADING = 1.2;
 export function textBoxHeight(frame: FdfFrame, lines: number): number {
-  const size = fontSizeOf(frame) ?? 0.013;
-  return lines <= 1 ? size : lines * size * LINE_LEADING;
+  return textLinesHeight(fontSizeOf(frame) ?? 0.013, lines);
 }
+/** The same for a bare font size (a frame a map's script made: compat/frames.ts). */
+export const textLinesHeight = (size: number, lines: number): number => (lines <= 1 ? size : lines * size * LINE_LEADING);
 
 /** A text frame's declared type size. `Frame "TEXT"` spells it `FrameFont`; a `String` block
  *  spells it `Font` — same thing, and the resource bar's readouts are the latter. */

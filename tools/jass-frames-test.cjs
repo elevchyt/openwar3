@@ -80,6 +80,8 @@ const hooks = {
   readMapFile: (p) => (p in FILES ? new TextEncoder().encode(FILES[p]) : installFile(p)),
   hideOriginFrames: (h) => hides.push(['origin', h]),
   stockFrameText: (which) => (which === 'hp' ? '657 / 657' : ''),
+  // Half the type's height a letter, and as many lines as that takes: a font of round numbers.
+  measureFrameText: (t, size, w) => ({ width: t.length * size * 0.5, lines: w > 0 ? Math.ceil(t.length * size * 0.5 / w - 1e-6) : 1 }),
   clientSize: () => ({ width: 1600, height: 900 }),
   setConsoleBackdropVisible: (v) => hides.push(['backdrop', v]),
 };
@@ -135,6 +137,11 @@ endfunction
 globals
     string stockHp = ""
     real stockW = 0.
+    framehandle row = null
+    real rowW = 0.
+    real rowH = 0.
+    real rowW2 = 0.
+    real rowH2 = 0.
 endglobals
 function Loose takes nothing returns nothing
     call BlzFrameSetAbsPoint(BlzCreateFrameByType("BACKDROP", "", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0), FRAMEPOINT_TOPLEFT, 0.9, 0.5)
@@ -197,6 +204,23 @@ function QuestSlider takes nothing returns framehandle
     local framehandle f = BlzCreateFrameByType("SLIDER", "RotationSlider", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "QuestMainListScrollBar", 0)
     call BlzFrameSetSize(f, 0.015, 0.085)
     call BlzFrameSetAbsPoint(f, FRAMEPOINT_BOTTOMLEFT, 0.196, 0.022)
+    return f
+endfunction
+function TextSizes takes nothing returns nothing
+    set row = BlzCreateFrameByType("TEXT", "Row", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    call BlzFrameSetText(row, "0123456789")
+    set rowW = BlzFrameGetWidth(row)
+    set rowH = BlzFrameGetHeight(row)
+    call BlzFrameSetSize(row, 0.04, 0.0)
+    call BlzFrameSetAbsPoint(row, FRAMEPOINT_TOPLEFT, 0.1, 0.5)
+    set rowW2 = BlzFrameGetWidth(row)
+    set rowH2 = BlzFrameGetHeight(row)
+endfunction
+function Board takes nothing returns framehandle
+    local framehandle f = BlzCreateFrameByType("FRAME", "PlayerBoard", BlzGetFrameByName("MultiboardListContainer", 0), "", 0)
+    call BlzFrameSetSize(BlzGetFrameByName("MultiboardTitleBackdrop", 0), 0.2492, 0)
+    call BlzFrameSetSize(f, 0.2, 0.08)
+    call BlzFrameSetPoint(f, FRAMEPOINT_TOPRIGHT, BlzGetFrameByName("MultiboardBackdrop", 0), FRAMEPOINT_TOPRIGHT, 0, 0)
     return f
 endfunction
 function GameEditBox takes nothing returns framehandle
@@ -324,6 +348,30 @@ check("…and the map's own templates still win their names", model.lib.template
   const node = find(t.root, t.names.get(h));
   check('a point on a frame that is not in the tree is dropped',
     node.props.filter((p) => p.key === 'SetPoint').map((p) => p.args[1]?.s), ['__ScriptUI43']);
+}
+// A TEXT answers the size of its WORDS: Castle Fight stacks its rows by BlzFrameGetHeight and
+// centres its labels by BlzFrameGetWidth, and answered 0 they all sat on one another. A height
+// set to 0 is still "fit the words", and is drawn so rather than clipped to nothing.
+{
+  call('TextSizes');
+  const r = (n) => +g(n).n.toFixed(4);
+  check('an unsized TEXT measures its words', [r('rowW'), r('rowH')], [0.05, 0.01]);
+  check('...and wraps to a width it was given, a height of 0 staying automatic', [r('rowW2'), r('rowH2')], [0.04, 0.024]);
+  const t = buildScriptFrameTree(model, model.lib);
+  const node = find(t.root, t.names.get(g('row').h));
+  check('a TEXT height of 0 is no Height at all in the tree', [prop(node, 'Width').length, prop(node, 'Height').length], [1, 0]);
+}
+// Frames hung on the game's own multiboard: pinned to where it is drawn, and gone while it is.
+{
+  const h = call('Board').h;
+  check('the multiboard pieces a script holds are listed', model.boardPieces.map((f) => f.name), ['MultiboardListContainer', 'MultiboardTitleBackdrop', 'MultiboardBackdrop']);
+  const up = buildScriptFrameTree(model, model.lib, () => ({ left: 0.6, right: 0.87, top: 0.52, bottom: 0.43 }));
+  const node = find(up.root, up.names.get(h));
+  const rel = prop(node, 'SetPoint')[0][1];
+  check('a point on MultiboardBackdrop is kept, on a box where the board stands',
+    [prop(node, 'SetPoint')[0].slice(0, 1), prop(find(up.root, rel), 'SetPoint')[0].slice(3)], [['TOPRIGHT'], [0.6, 0.52]]);
+  check('...and the frame is free of the 4:3 box, as the board is', up.root.children.some((c) => c.name === node.name), true);
+  check('with no board up it is not drawn', buildScriptFrameTree(model, model.lib, () => null).names.has(h), false);
 }
 // A tooltip whose owner is hidden is never up — Direct Strike's eight option tips, drawn at once.
 {

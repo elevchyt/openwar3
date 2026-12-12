@@ -102,16 +102,23 @@ export function stringBytes(s: string): number {
 
 /** `SubString(s, start, end)` over UTF-8 bytes. A cut through the middle of a character decodes
  *  that character's stray bytes as U+FFFD — we keep text, not bytes, so that is the nearest
- *  answer to the game's half-character. */
+ *  answer to the game's half-character.
+ *
+ *  An end BEFORE the start is not an empty cut, it runs to the end of the string: "For start>end
+ *  returns substring beginning with start until the actual end of string", measured as
+ *  `SubString("abcdef", 2, 0) == "cdef"` (jassdoc common.j, github.com/lep/jassdoc). Scripts lean
+ *  on it with `SubString(name, 0, find(name, "#"))`, whose find answers -1 for a name with no
+ *  battle tag: W3Champions' Castle Fight blanked every player's name in its ready list and on its
+ *  scoreboard. */
 export function subStringBytes(s: string, start: number, end: number): string {
   if (ASCII.test(s)) {
     const from = Math.max(0, Math.min(start, s.length));
-    const to = Math.max(0, Math.min(end, s.length));
+    const to = end < start ? s.length : Math.max(0, Math.min(end, s.length));
     return to > from ? s.slice(from, to) : "";
   }
   const b = utf8In.encode(s);
   const from = Math.max(0, Math.min(start, b.length));
-  const to = Math.max(0, Math.min(end, b.length));
+  const to = end < start ? b.length : Math.max(0, Math.min(end, b.length));
   return to > from ? utf8Out.decode(b.subarray(from, to)) : "";
 }
 

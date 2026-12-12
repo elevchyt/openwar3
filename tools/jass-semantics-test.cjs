@@ -514,7 +514,7 @@ endfunction
   check('a local set before it is read is fine', call('UnsetLater'), 5);
   check('each ExecuteFunc thread has its own budget', call('LimitResets'), 4);
   check('debug statements (and blocks) are skipped', call('Debugged'), 1);
-  check('SubString("abcdef", 4, 2) is ""', call('Sub1'), '');
+  check('SubString("abcdef", 4, 2) runs to the end (jassdoc: an end before the start)', call('Sub1'), 'ef');
   check('SubString("abcdef", 2, 4)', call('Sub2'), 'cd');
   check('out-of-range offsets clamp', call('Sub3'), 'abc');
   const len = (s) => call('Len', [{ k: 'string', s }]);

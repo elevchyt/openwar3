@@ -24,6 +24,7 @@
 import type { FrameBox, FrameModel } from "../jass/index";
 import type { DataSource } from "../vfs/types";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
+import type { BoardSizes } from "./multiboard";
 import { buildScriptFrameTree, SCRIPT_UI_ROOT, type ScriptFrameTree } from "./scriptFrameTree";
 
 /** common.j's FRAMEEVENT_CONTROL_CLICK / _MOUSE_ENTER / _MOUSE_LEAVE (ConvertFrameEventType). */
@@ -36,6 +37,17 @@ const REBUILD_MS = 100;
 
 /** Any FDF the screen must load for its strings; the map's own are laid over it at build. */
 const STRINGS_FDF = "UI\\FrameDef\\GlobalStrings.fdf";
+
+/** The sizes a script gave the game's own multiboard (ui/multiboard.ts `BoardSizes`). */
+export function scriptBoardSizes(model: FrameModel): BoardSizes {
+  const out: BoardSizes = {};
+  for (const f of model.boardPieces) {
+    if (!f.sized) continue;
+    if (f.name === "MultiboardTitleBackdrop" && f.width > 0) out.width = f.width;
+    else if (f.name === "MultiboardBackdrop" && f.height > 0) out.bodyHeight = f.height;
+  }
+  return out;
+}
 
 export class ScriptFrameOverlay {
   private screen: FdfScreen | null = null;
@@ -60,7 +72,32 @@ export class ScriptFrameOverlay {
     private files: () => DataSource,
     private skin: string,
     private onEvent: (frameHandle: number, eventIndex: number) => void,
+    /** The screen box of one of the game's own frames (the multiboard's pieces), null while it
+     *  is not up. */
+    private stockElement: (name: string) => DOMRect | null = () => null,
   ) {}
+
+  /** A game frame's place in frame units. The 4:3 box is centred on the stage, which is what the
+   *  container is: 0.6 tall, whatever its aspect. */
+  private readonly stockRect = (name: string): FrameBox | null => {
+    const r = this.stockElement(name);
+    const stage = (this.screen?.element ?? this.container).getBoundingClientRect();
+    if (!r || !stage.height) return null;
+    const k = 0.6 / stage.height;
+    const left = stage.left + stage.width / 2 - 0.4 / k;
+    return { left: (r.left - left) * k, right: (r.right - left) * k, top: (stage.bottom - r.top) * k, bottom: (stage.bottom - r.bottom) * k };
+  };
+  /** Where the game's pieces the map hangs frames on stood at the last build: a board that moves,
+   *  folds or goes is a rebuild. */
+  private stockKey(model: FrameModel): string {
+    let key = "";
+    for (const f of model.boardPieces) {
+      const r = this.stockRect(f.name);
+      key += r ? `${r.left.toFixed(3)},${r.top.toFixed(3)},${r.right.toFixed(3)},${r.bottom.toFixed(3)};` : "-;";
+    }
+    return key;
+  }
+  private builtStock = "";
 
   /** Poll, every frame. `model` null (or holding no frame of the map's) takes it down. */
   /**
@@ -85,10 +122,12 @@ export class ScriptFrameOverlay {
       this.teardown();
       return;
     }
-    if (model.revision !== this.builtRevision) {
+    const stock = this.stockKey(model);
+    if (model.revision !== this.builtRevision || stock !== this.builtStock) {
       const now = performance.now();
       if (this.mounting || now - this.lastBuild < REBUILD_MS) return;
       this.lastBuild = now;
+      this.builtStock = stock;
       void this.build(model);
       return;
     }
@@ -126,7 +165,7 @@ export class ScriptFrameOverlay {
         // override object before the renderer reads it.
         buildRoot: (lib) => {
           for (const s of model.sources) lib.loadOverride(s.id, s.text);
-          const tree = buildScriptFrameTree(model, lib);
+          const tree = buildScriptFrameTree(model, lib, this.stockRect);
           Object.assign(texts, tree.texts);
           this.tree = tree;
           return tree.root;

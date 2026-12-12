@@ -1537,7 +1537,37 @@ function measureTextFrame(
   // that carries the stretch. A hair of slack first: a box measured to the exact advance width
   // clips the last glyph's right side bearing on some faces, and `overflow: hidden` on a TEXT
   // frame is unforgiving.
-  return (measureCtx.measureText(text).width * 1.04) / (fit.scale * fit.xScale);
+  return (widestLine(measureCtx, raw ?? "", text) * 1.04) / (fit.scale * fit.xScale);
+}
+
+/** The advance of the WIDEST line of a string. A text with breaks in it is as wide as its
+ *  longest line, not as all of them laid end to end — `wc3StripMarkup` flattens a `|n` to a
+ *  space, so the breaks are put back first. `plain` is the stripped text (a reserve of digits
+ *  has no `raw`). */
+function widestLine(ctx: CanvasRenderingContext2D, raw: string, plain: string): number {
+  const text = /\|n|[\r\n]/i.test(raw) ? wc3StripMarkup(raw.replace(/\|[nN]/g, "\n")) : plain;
+  let w = 0;
+  for (const line of text.split(/\r\n|[\r\n]/)) w = Math.max(w, ctx.measureText(line).width);
+  return w;
+}
+
+/**
+ * The size a string takes, in world units, outside any build — what a map's script reads back
+ * off a TEXT frame it never sized (`BlzFrameGetWidth` / `Height`, compat/frames.ts). The same
+ * arithmetic the layout uses, so the box the script lays out by is the box that is drawn.
+ * `widthWorld` 0 = not wrapped.
+ */
+export function measureUiText(raw: string, sizeWorld: number, widthWorld: number, scale: number): { width: number; lines: number } {
+  const text = raw ? wc3StripMarkup(raw.replace(/\|[nN]/g, "\n")) : "";
+  if (!text || !(scale > 0)) return { width: 0, lines: 1 };
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  if (!measureCtx) return { width: 0, lines: 1 };
+  measureCtx.font = `${Math.max(8, sizeWorld * scale)}px ${uiFont()}`;
+  const paras = text.split(/\r\n|[\r\n]/);
+  const width = (widestLine(measureCtx, raw, text) * 1.04) / scale;
+  let lines = 0;
+  for (const para of paras) lines += widthWorld > 0 ? wrappedLines(measureCtx, para, widthWorld * scale) : 1;
+  return { width, lines: Math.max(1, lines) };
 }
 
 /**
