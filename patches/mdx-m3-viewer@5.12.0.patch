@@ -1,3 +1,22 @@
+diff --git a/dist/cjs/parsers/blp/image.js b/dist/cjs/parsers/blp/image.js
+index fd7fc96..508cfe3 100644
+--- a/dist/cjs/parsers/blp/image.js
++++ b/dist/cjs/parsers/blp/image.js
+@@ -64,7 +64,13 @@ class BlpImage {
+         let imageData;
+         if (this.content === exports.CONTENT_JPG) {
+             const jpgHeader = this.jpgHeader;
+-            const data = new Uint8Array(jpgHeader.length + size);
++            // OpenWar3: the end marker (EOI) is written after the data again. A map's own BLP can
++            // state a mip one byte short, which cuts its EOI in half ("...00 ff"); the game reads
++            // it as libjpeg does, which supplies an EOI at the end of the data. Here it threw, and
++            // one such mip cost the whole texture. Nothing reads past a file's own EOI.
++            const data = new Uint8Array(jpgHeader.length + size + 2);
++            data[data.length - 2] = 0xFF;
++            data[data.length - 1] = 0xD9;
+             const jpegImage = new jpg_js_1.JpegImage();
+             data.set(jpgHeader);
+             data.set(uint8array.subarray(offset, offset + size), jpgHeader.length);
 diff --git a/dist/cjs/parsers/mdlx/layer.js b/dist/cjs/parsers/mdlx/layer.js
 index f9e7f8614096ec0da6a9b2dd7cb827777aff4bc1..bbecdac6514cfdcd07bc178f94eabbd90edf4882 100644
 --- a/dist/cjs/parsers/mdlx/layer.js

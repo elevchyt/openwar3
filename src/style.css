@@ -2240,6 +2240,11 @@ body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-m
   /* tuck under the golden arch */
   border-radius: 45% 45% 0 0 / 28% 28% 0 0;
 }
+/* With nobody in it the socket draws NOTHING: the black behind the arch is the console's own
+   backing, and a map's panel may stand there. Survival Chaos Reborn's race panel does, and had
+   the empty socket cut out of it. (The sockets themselves stay over a map's frames: Gaias
+   Retaliation lays its own HUD art under the minimap and the command buttons.) */
+.hud-console.hud-console-skinned .hud-portrait.empty { background: none; }
 /* HP and mana: the two strips the console art cuts under the arch, one number filling each
    (issue #92). The stacked `.hud-portrait-values` plate further down is the PLACEHOLDER
    console's — with the art up it is never built, so the bust keeps the whole arch. The size

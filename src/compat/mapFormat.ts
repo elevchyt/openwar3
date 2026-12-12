@@ -1,5 +1,6 @@
 import type { MpqDataSource } from "../vfs/mpq";
 import type { StatedDataSet } from "../data/edition";
+import { decodeGameText } from "../vfs/gameText";
 import { readW3i } from "./w3i";
 
 // What FORMAT a map file is, asked once at the map door (docs/map-compatibility.md).
@@ -40,6 +41,9 @@ export interface MapFormatProfile {
    *  client, so it is the map's own build that says which convention its author tested. The
    *  two rebalance maps in the corpus pass 0 in 81 of 108 such calls. */
   blzIndexBase: 0 | 1;
+  /** The map was written for the 24-PLAYER table (data/enums.ts `setWidePlayerTable`): saved by
+   *  a 1.31+ editor, or seating a PLAYER on 12–15, where the old table has its neutrals. */
+  widePlayers: boolean;
   /** What the map STATES about its balance tables — the Game Data Set (w3i v25+) and Game Data
    *  Version (v31+). See `statedDataSet`. */
   dataSet: StatedDataSet;
@@ -56,6 +60,7 @@ export const UNKNOWN_FORMAT: MapFormatProfile = {
   partialW3i: false,
   laterFormat: false,
   blzIndexBase: 1,
+  widePlayers: false,
   dataSet: { set: null, version: null },
 };
 
@@ -83,6 +88,12 @@ export function readMapFormat(mpq: MpqDataSource): MapFormatProfile {
     objectVersion = Math.max(objectVersion, versionAt(mpq.rawBytes(name), 0));
   }
   const editorBuild = info.getBuildVersion();
+  // A protected map's w3i is rewritten as well as cut short, and can deny its own age: W3Champions'
+  // Survival Chaos 4.33 says v25 with no build at all and seats its four people on 10, 12, 13 and
+  // 15. Its script cannot lie — it names what it calls — so a map with no build stamp is asked
+  // there as well.
+  const script = editorBuild ? "" : jassText(mpq);
+  const later = editorBuild >= 131 || LATER_CLIENT.test(script);
   return {
     w3iVersion: info.version,
     editorBuild,
@@ -93,9 +104,34 @@ export function readMapFormat(mpq: MpqDataSource): MapFormatProfile {
     // 1.30.4 is what we target; anything the 1.31+ editors stamped is "later". A 2003 map
     // stamps nothing at all (build 0), which is the common case and not a later format.
     laterFormat: editorBuild > 130 || info.version > 25,
-    blzIndexBase: editorBuild >= 131 ? 0 : 1,
+    blzIndexBase: later ? 0 : 1,
+    widePlayers: later || info.players.some((p) => seatsWide(p.id)) || scriptSeats(script).some(seatsWide),
     dataSet: statedDataSet(info.version, info.loadingScreen, info.unknown1),
   };
+}
+
+/** Natives no client before 1.31 has (the frame API's doors): a script that calls one was run on
+ *  a later client, whatever its w3i says. */
+const LATER_CLIENT = /\b(?:BlzGetFrameByName|BlzGetOriginFrame|BlzCreateFrame|BlzCreateFrameByType|BlzLoadTOCFile)\b/;
+
+/** Is this a seat only the 24-player table has — 12–23? On the old one 12–15 are the neutrals,
+ *  and no editor before 1.29 could give them to a player. */
+const seatsWide = (id: number): boolean => id >= 12 && id < 24;
+
+/** The seats a script's `config` fills: `SetPlayerController(Player(n), …)`, n in any of the
+ *  three spellings JASS has (12, $C, 0xC). `Player('x')` and a variable name nothing here. */
+export function scriptSeats(script: string): number[] {
+  const out: number[] = [];
+  for (const m of script.matchAll(/\bSetPlayerController\s*\(\s*Player\s*\(\s*(\$[0-9a-f]+|0x[0-9a-f]+|\d+)\s*\)/gi)) {
+    out.push(/^\d/.test(m[1]) && !/^0x/i.test(m[1]) ? parseInt(m[1], 10) : parseInt(m[1].replace(/^(\$|0x)/i, ""), 16));
+  }
+  return out;
+}
+
+/** The map's JASS as text, "" for a Lua map (which only a 1.31+ editor writes, stamped). */
+function jassText(mpq: MpqDataSource): string {
+  const bytes = mpq.rawBytes("war3map.j") ?? mpq.rawBytes("scripts\\war3map.j");
+  return bytes ? decodeGameText(bytes) : "";
 }
 
 /**

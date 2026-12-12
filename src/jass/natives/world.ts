@@ -497,6 +497,7 @@ export function registerWorldNatives(rt: Runtime): void {
   def(rt, "GetUnitTypeId", (c, a) => {
     const u = unit(c, a[0]);
     if (!u || (u.removed && c.rt.gameTime > (u.removedAt ?? -Infinity))) return jInt(0);
+    if (typeof u.typeId !== "string") return jInt(0); // a handle that is no unit's (Survival Chaos Reborn)
     // The LIVE type: Human06's `VillagerSummonedRemoveConversionMan` asks
     // `GetUnitTypeId(GetSummonedUnit()) == 'nzom'` of a villager its handle met as `nC00`.
     const live = u.simId >= 0 ? c.rt.hooks?.getUnitTypeId?.(u.simId) : undefined;

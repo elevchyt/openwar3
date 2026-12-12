@@ -6295,9 +6295,9 @@ export class MapViewerScene {
     // behaves oddly, and every branch that CARES about them is behind a parser.
     const format = readMapFormat(this.mapArchive);
     this.mapFormat = format;
-    // A map a 1.31+ editor saved is on the 24-player table (data/enums.ts setWidePlayerTable):
-    // decided here, before its units are read or its script's constants evaluated.
-    setWidePlayerTable(format.editorBuild >= 131);
+    // Which player table the map was written for (data/enums.ts setWidePlayerTable): decided
+    // here, before its units are read or its script's constants evaluated.
+    setWidePlayerTable(format.widePlayers);
     console.info(`[map] format: w3i v${format.w3iVersion}, terrain v${format.terrainVersion}, object data v${format.objectVersion}, ${format.scriptLanguage} script`
       + (format.editorBuild ? `, editor build ${(format.editorBuild / 100).toFixed(2)}` : "")
       + (format.partialW3i ? ", w3i stops early (protected?)" : "")
@@ -14782,7 +14782,10 @@ export class MapViewerScene {
     if (this.consoleSkinCache !== undefined) return this.consoleSkinCache;
     // The same four files ConsoleUI.fdf's ConsoleTexture01…04 decorate to (war3skins.txt).
     // Present ⇒ the FDF screen will have chrome to draw; absent ⇒ it will not.
-    this.consoleSkinCache = [1, 2, 3, 4].every((i) => this.vfs.exists(this.skinPath(`ConsoleTexture0${i}`)));
+    // Asked of the MAP's archive too: Direct Strike imports a console of its own, as
+    // .dds files under names the install has nothing for, and got our placeholder chrome laid over it.
+    const files = this.assetFiles();
+    this.consoleSkinCache = [1, 2, 3, 4].every((i) => iconFileCandidates(this.skinPath(`ConsoleTexture0${i}`)).some((p) => files.exists(p)));
     return this.consoleSkinCache;
   }
 

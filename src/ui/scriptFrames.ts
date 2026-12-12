@@ -197,6 +197,13 @@ export class ScriptFrameOverlay {
     // The 4:3 box holds the frames the game will not let out of it (scriptFrameTree's header).
     const box = screen.frame(tree.clipped);
     if (box) box.style.overflow = "hidden";
+    // A TEXT taller than the box its script gave it spills over, half above and half below when it
+    // is centred. OURS: no source says what the client does there, and the clip the game's own
+    // FDF boxes get cut Survival Chaos Reborn's two-line instructions through the letters.
+    for (const name of tree.textFrames) {
+      const el = screen.frame(name);
+      if (el) el.style.overflow = "visible";
+    }
     for (const { tip } of tree.tooltips) {
       const el = screen.frame(tip);
       if (el) el.style.visibility = "hidden";

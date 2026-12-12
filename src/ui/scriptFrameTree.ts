@@ -50,6 +50,8 @@ export interface ScriptFrameTree {
   /** handle → the frame its TEXT lands in, where that is not the frame itself (a text button's
    *  label child); the in-place text patch asks this before `names`. */
   textNames: Map<number, string>;
+  /** The script's own TEXT frames, as against a label the game's button sizes. */
+  textFrames: string[];
   /** (owner, tooltip) FDF names: the tooltip is drawn only while its owner is hovered. `grow` is
    *  which way it makes room for a line more — away from the edge it is anchored by. */
   tooltips: Array<{ owner: string; tip: string; grow: "down" | "up" | "middle" }>;
@@ -115,7 +117,7 @@ const TEXT_BUTTONS = new Set(["GLUETEXTBUTTON", "TEXTBUTTON", "GLUEBUTTON", "BUT
 export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRect?: StockRect): ScriptFrameTree {
   const out: ScriptFrameTree = {
     root: { type: "FRAME", name: SCRIPT_UI_ROOT, inherits: null, withChildren: false, props: [], children: [] },
-    names: new Map(), texts: {}, textNames: new Map(), tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
+    names: new Map(), texts: {}, textNames: new Map(), textFrames: [], tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43,
   };
   out.root.children.push({
     type: "FRAME", name: SCRIPT_UI_43, inherits: null, withChildren: false,
@@ -158,7 +160,11 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
 
   // Names first, for every frame that will be drawn: an anchor may point at a frame built later.
   const nameOf = (f: FrameObj): string => (f.instance ? `${f.name}__${f.instance}` : `__f${f.handleId}`);
-  for (const f of frames.values()) if (!f.origin && shown(f)) out.names.set(f.handleId, nameOf(f));
+  for (const f of frames.values()) {
+    if (f.origin || !shown(f)) continue;
+    out.names.set(f.handleId, nameOf(f));
+    if (f.type === "TEXT") out.textFrames.push(nameOf(f));
+  }
   // A multiboard piece the map's frames are pinned to stands in the tree as an empty box where the
   // real one is drawn (ui/multiboard.ts), so an anchor on it is an anchor like any other.
   for (const f of model.boardPieces) {

@@ -2061,6 +2061,14 @@ enumerated by body rather than by name.
    stated because it is real:** only the conditions are watched, and a later branch's condition
    that was never reached is unknown rather than assumed.
 
+   **A condition that stores does not fan out, and a pass leaves no variable behind** (added for
+   Survival Chaos Reborn). Asking a condition again for every seat is only right when it is a
+   question. One that writes the map's own globals (`mapStores`; blizzard.j's `bj_` counters are
+   not that) is work, and a compiled map runs its whole start-up that way. And in WC3 each machine
+   has its own copy of the variables, so whatever a pass for seat p assigns is undone when the pass
+   ends (`asSeat`, `noteForUndo`). A `return` in somebody else's pass ends that pass, not our
+   function. A pass that sleeps is its seat only while it runs, not while other threads do.
+
    **The developer's decision on world writes, and it was a third option neither side of the
    original question had.** The entry framed it as enforce-the-contract vs accept-the-risk.
    Sizing the work turned up a better answer: **the HOST's own pass runs exactly as it always

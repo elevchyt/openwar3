@@ -118,6 +118,18 @@ console.log("\n-- a Town Hall halfway to a Keep pays back what the Keep cost ---
   check("…680 + 240, 790 + 158", stash(0), [920, 948]);
 }
 
+console.log("\n-- a SCRIPT's order by object id upgrades a building too -------------------------");
+{
+  // IssueImmediateOrderById(hall, 'hkee') — Blizzard.j's IssueTrainOrderByIdBJ. It went out as
+  // "train a Keep", which a Town Hall does not, so Survival Chaos's random bonus never came.
+  newWorld();
+  world.initStash(0, 1000, 1000);
+  const hall = building("htow", 0);
+  check("the order is taken", authority.issueUnitOrder(hall.id, 0x686b6565 /* 'hkee' */, "", "immediate", 0, 0, 0), true);
+  check("…charged the difference, 320/210", stash(0), [680, 790]);
+  check("…and the hall is upgrading", hall.building.queue.map((j) => j.unitId ?? j.toTypeId), ["hkee"]);
+}
+
 console.log("\n-- removed outright (RemoveUnit) pays back the same, and only once ---------------");
 {
   newWorld();

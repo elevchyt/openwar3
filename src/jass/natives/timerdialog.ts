@@ -32,9 +32,13 @@
 
 import type { NativeCtx, Runtime, TimerDialogObj, TimerObj } from "../runtime";
 import { asInt, asNum, asStr, jBool, jHandle, JNULL, truthy, type JassValue } from "../values";
+import { ownScreen } from "./ownScreen";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
-const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
+/** Every native named `TimerDialog…` that is not a question changes the screen (see ownScreen). */
+const SETTER = /^TimerDialog/;
+const def = (rt: Runtime, name: string, fn: NativeFn): void =>
+  void rt.natives.set(name, SETTER.test(name) ? ownScreen(fn) : fn);
 const td = (c: NativeCtx, v: JassValue): TimerDialogObj | undefined => c.rt.data<TimerDialogObj>(v);
 
 /** Pack an (r, g, b, a) quad — each 0–255, as the natives take them — into 0xAARRGGBB,

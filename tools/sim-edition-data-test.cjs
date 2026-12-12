@@ -260,6 +260,19 @@ console.log("\nthe map KIND picks the other half of the set");
 // Custom / Melee) and a "Game Data Version" (v31+: RoC / TFT), and "Data Set + Data Version pick
 // the balance tables" — Custom + RoC reads the custom v0 set, and a map that states neither keeps
 // the 2×2 above (Hive "Game & Editor — Facts Megathread" fact 67, Reforged 3.0.x; issue #428).
+console.log("\nthe seats a script's config() fills  (scriptSeats)");
+{
+  // A protected map can deny its build: Survival Chaos 4.33 stamps none and seats people on 12–15,
+  // which only the 24-player table has. All three spellings of an integer are in its own script.
+  const { scriptSeats } = require(join(REPO, ".sim-build", "src", "compat", "mapFormat.js"));
+  check("decimal, $hex and 0xhex", scriptSeats(`
+call SetPlayerController(Player(3),MAP_CONTROL_COMPUTER)
+call SetPlayerController(Player($A),MAP_CONTROL_USER)
+call SetPlayerController( Player( 0x0F ), MAP_CONTROL_USER)
+call SetPlayerController(Player(12),MAP_CONTROL_USER)
+call SetPlayerController(p,MAP_CONTROL_USER)`), [3, 10, 15, 12]);
+}
+
 console.log("\na map's own Game Data Set / Data Version pick the set  (statedDataSet)");
 {
   const { statedDataSet } = require(join(REPO, ".sim-build", "src", "compat", "mapFormat.js"));

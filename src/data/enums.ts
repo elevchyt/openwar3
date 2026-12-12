@@ -133,8 +133,8 @@ export function isNeutralSlot(p: number): boolean {
  * a player keeps the number its map gave it, the `.doo` keeps the numbers the editor wrote
  * (24–27 are its neutrals already, world/mapUnits.ts), and `GetBJMaxPlayers` /
  * `GetPlayerNeutralAggressive` & co. answer 24 / 28 / 24–27 (jass/natives/config.ts). Set at the
- * map door off the map's editor build (MapFormatProfile.editorBuild >= 131) and back to the
- * 1.30.4 table when it closes.
+ * map door (MapFormatProfile.widePlayers: the map's editor build, or a player it seats on 12–15)
+ * and back to the 1.30.4 table when it closes.
  */
 let widePlayers = false;
 export function setWidePlayerTable(on: boolean): void {

@@ -35,9 +35,13 @@
 
 import type { MultiboardItem, MultiboardObj, NativeCtx, Runtime } from "../runtime";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, JNULL, jStr, truthy, type JassValue } from "../values";
+import { ownScreen } from "./ownScreen";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
-const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
+/** Every native named `Multiboard…` that is not a question changes the screen (see ownScreen). */
+const SETTER = /^Multiboard(?!Get|ReleaseItem)/;
+const def = (rt: Runtime, name: string, fn: NativeFn): void =>
+  void rt.natives.set(name, SETTER.test(name) ? ownScreen(fn) : fn);
 
 /** A `multiboarditem` handle: a cursor into a board's cell, not a copy of it. */
 interface MultiboardItemRef {

@@ -1530,6 +1530,38 @@ things stood between it and a played round (draft → build → spawn → the la
 
 Dev boot: `?dev&edition=tft&map=5329_Castle`, then OK → Ladder Modes → I'm ready → six draft picks.
 
+### W3Champions' Survival Chaos — people above seat 11, a screen per player, and a start-up in a condition
+
+Two maps: `5076_SurvivalChaos4.33w3c.w3x` (obfuscated JASS) and `5473_SurvivalChaosReborn_v1.59c.w3x`
+(a Wurst map). Four players' bases send waves at one another; the computers that own the waves sit
+in seats of their own. Both are played from the first vote to the fall of a base.
+
+- **A protector can hide which editor saved the map.** 4.33's w3i says v25 and no build, yet its
+  people sit in seats 10, 12, 13 and 15, which only the 24-player table has: read on the 12-player
+  one, three of the four bases were the neutrals'. Where the w3i states no build, `mapFormat.ts`
+  reads the script: a frame native means a later client (`LATER_CLIENT`), and a `SetPlayerController`
+  for a seat of 12–23 (`scriptSeats`) means the wide table (`widePlayers`).
+- **Every player has a scoreboard of their own.** All four were up at once and the last one drawn was
+  read as ours. What draws on this machine's one screen ignores another seat's pass of a
+  `GetLocalPlayer` block (`natives/ownScreen.ts`).
+- **A script orders a building to UPGRADE by the unit's id.** `IssueTrainOrderByIdBJ(foundation, …)`
+  gives the random bonus to whoever picked none. It went out as "train", which a Foundation does not
+  (`Authority.objectOrder`).
+- **Reborn runs its whole start-up inside a condition** (Wurst's `TriggerEvaluate`), and that start-up
+  reads `GetLocalPlayer`. The per-seat passes ran it once per player and the game went on in the last
+  player's copy: the mode vote never showed, and the race panel on screen was player 3's, so no click
+  on it counted. A condition that stores in the map's own globals is work, and runs once; and what a
+  pass for another seat writes to a variable is put back when it ends (docs/multiplayer.md 7b).
+- **Its panels stand ON the console.** The portrait's empty socket was painted black over them; it
+  draws nothing now (the console's backing is black already). The map's frames stay UNDER the sockets:
+  Gaias Retaliation's HUD art lies beneath its minimap and command buttons, and moving the layer up
+  hid them. A text taller than its box spills over it instead of being cut through the
+  letters; that is our choice, no source says what the client does.
+- **A JPEG mip one byte short.** `RogFoot.blp` and `Frost2.blp` state a mip size that cuts the end
+  marker in half; the viewer patch appends one.
+
+Dev boot: `?dev&edition=tft&map=5076_Surv&player=10`, `?dev&edition=tft&map=5473_Surv`.
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

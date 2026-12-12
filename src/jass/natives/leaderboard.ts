@@ -19,9 +19,13 @@
 
 import type { JassPlayer, LeaderboardItem, LeaderboardObj, NativeCtx, Runtime } from "../runtime";
 import { asInt, asStr, jBool, jHandle, jInt, JNULL, jStr, truthy, type JassValue } from "../values";
+import { ownScreen } from "./ownScreen";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
-const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
+/** Every native named `Leaderboard…` that is not a question changes the screen (see ownScreen). */
+const SETTER = /^Leaderboard(?!Get|Has)/;
+const def = (rt: Runtime, name: string, fn: NativeFn): void =>
+  void rt.natives.set(name, SETTER.test(name) ? ownScreen(fn) : fn);
 const board = (c: NativeCtx, v: JassValue): LeaderboardObj | undefined => c.rt.data<LeaderboardObj>(v);
 const playerIndex = (c: NativeCtx, v: JassValue): number => c.rt.data<JassPlayer>(v)?.index ?? 0;
 

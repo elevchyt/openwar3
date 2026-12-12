@@ -31,6 +31,9 @@ function check(what, got, want) {
 const SRC = `
 globals
     integer seen = -1
+    player udg_viewer = null
+    integer udg_starts = 0
+    integer array udg_slots
 endglobals
 
 function WhoAmI takes nothing returns nothing
@@ -82,6 +85,52 @@ function SelectHeroForSeat takes integer seat returns nothing
         call ClearSelection()
         call SelectUnit(hero, true)
     endif
+endfunction
+
+// Survival Chaos: a scoreboard per player, each shown to its own; and a countdown for one.
+function BoardPerSeat takes integer seat returns nothing
+    local multiboard mb = CreateMultiboard()
+    local timerdialog td = CreateTimerDialog(null)
+    local leaderboard lb = CreateLeaderboard()
+    if GetLocalPlayer() == Player(seat) then
+        call MultiboardDisplay(mb, true)
+        call MultiboardMinimize(mb, true)
+        call TimerDialogDisplay(td, true)
+        call LeaderboardDisplay(lb, true)
+    endif
+endfunction
+
+// Survival Chaos Reborn: the viewer is remembered by a function called as a CONDITION, and what is
+// drawn for "the local player" is asked of the variable from then on.
+function RememberViewer takes nothing returns boolean
+    set udg_starts = udg_starts + 1
+    set udg_viewer = GetLocalPlayer()
+    return true
+endfunction
+function InitViewer takes nothing returns nothing
+    if RememberViewer() then
+    endif
+endfunction
+function ViewerSeat takes nothing returns integer
+    return GetPlayerId(udg_viewer)
+endfunction
+
+// A variable of each kind, written for one seat only, and a block that sends the others home.
+function SeatVars takes integer seat returns integer
+    local integer mine = 1
+    set udg_slots[2] = 1
+    if GetLocalPlayer() == Player(seat) then
+        set mine = mine + 10
+        set udg_slots[2] = udg_slots[2] + 100
+        set udg_slots[3] = 1000
+    endif
+    return mine + udg_slots[2] + udg_slots[3]
+endfunction
+function OnlyFor takes integer seat returns integer
+    if GetLocalPlayer() != Player(seat) then
+        return 0
+    endif
+    return 1
 endfunction
 
 // No GetLocalPlayer anywhere in the condition: must not fan out at all.
@@ -351,6 +400,36 @@ console.log("\nsomebody else's SelectUnitForPlayerSingle does not change MY sele
   for (const p of [0, 5, 9]) interp.callFunction("SelectHeroForSeat", [{ k: "int", n: p }]);
   check("only my own seat's hero is selected here", JSON.stringify(sel), '["clear/0","100/0"]');
   rt.localViewHooks = new Set();
+}
+
+console.log("\na scoreboard shown to one player is shown on that player's screen only");
+{
+  // Every other seat's pass used to land on the one board this machine draws: in Survival Chaos
+  // all four players' boards were up at once, and the last one drawn was read as your own.
+  rt.applyLobby([seat(0), seat(5), seat(9)], 5);
+  rt.hooks = {};
+  rt.multiboards.length = rt.timerDialogs.length = rt.leaderboards.length = 0;
+  for (const p of [0, 5, 9]) interp.callFunction("BoardPerSeat", [{ k: "int", n: p }]);
+  check("the multiboard", JSON.stringify(rt.multiboards.map((b) => [b.displayed, b.minimized])), "[[false,false],[true,true],[false,false]]");
+  check("the countdown window", JSON.stringify(rt.timerDialogs.map((d) => d.displayed)), "[false,true,false]");
+  check("the leaderboard", JSON.stringify(rt.leaderboards.map((b) => b.displayed)), "[false,true,false]");
+}
+
+console.log("\na variable written for another seat is that machine's copy, not ours");
+{
+  rt.applyLobby([seat(0), seat(5), seat(9)], 0);
+  rt.hooks = {};
+  interp.callFunction("InitViewer", []);
+  check("the remembered viewer is this machine's", interp.callFunction("ViewerSeat", []).n, 0);
+  check("…and the condition that stored it ran once, not once a seat", rt.globals.get("udg_starts").n, 1);
+  const vars = (p) => {
+    rt.globalArrays.get("udg_slots").restore(3, undefined);
+    return interp.callFunction("SeatVars", [{ k: "int", n: p }]).n;
+  };
+  check("a local and two array slots, written for us", vars(0), 11 + 101 + 1000);
+  check("…and for somebody else", vars(5), 2);
+  check("a `return` for the others does not send us home", interp.callFunction("OnlyFor", [{ k: "int", n: 0 }]).n, 1);
+  check("…and ours does", interp.callFunction("OnlyFor", [{ k: "int", n: 9 }]).n, 0);
 }
 
 console.log("\nthe refusal is scoped to the extra passes, not to the hook");

@@ -1894,6 +1894,14 @@ export class JassArray {
   set(i: number, v: JassValue): void {
     this.data.set(i, coerceTo(this.elemType, v));
   }
+  /** What is written in slot `i`, undefined when nothing is — and the way to put that back. */
+  written(i: number): JassValue | undefined {
+    return this.data.get(i);
+  }
+  restore(i: number, v: JassValue | undefined): void {
+    if (v === undefined) this.data.delete(i);
+    else this.data.set(i, v);
+  }
 }
 
 /** mulberry32 — a tiny deterministic PRNG. JASS GetRandomInt/Real must be

@@ -542,7 +542,13 @@ export class Authority {
     // `dispatch`, not `execute`: the gates are wanted, the bookkeeping is not — a script's
     // purchase is an effect of the authoritative sim, not a command anybody sent (see
     // issueUnitOrder), so it is neither an action for the APM meter nor an applied input.
-    if (this.registry.get(code)) return this.dispatch(player, { c: "train", buildingId: unitId, unitId: code });
+    if (this.registry.get(code)) {
+      // A unit type a BUILDING turns into is its upgrade, and the order is the same one: 'hkee'
+      // to a Town Hall. Survival Chaos gives a player who picked no bonus a random one this way.
+      const from = this.sim.units.get(unitId);
+      if (from && this.tech.upgradesTo(from.typeId).includes(code)) return this.dispatch(player, { c: "upgradebuilding", buildingId: unitId, toTypeId: code });
+      return this.dispatch(player, { c: "train", buildingId: unitId, unitId: code });
+    }
     if (this.upgrades.get(code)) return this.dispatch(player, { c: "research", buildingId: unitId, upgradeId: code });
     return this.dispatch(player, { c: "buyitem", shopId: unitId, itemId: code });
   }

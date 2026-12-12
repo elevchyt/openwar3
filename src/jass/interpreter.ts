@@ -445,7 +445,7 @@ export type TraceRec =
   | { k: "set"; ph: 0 | 1; value: JassValue }
   /** An `if`: conditions (0, `bi` the branch being asked), the taken body (1, `bi` = -1 for
    *  else, -2 for none), and the audience fan-out (2) — see `exec`. */
-  | { k: "if"; ph: 0 | 1 | 2; bi: number; before: number; dep: boolean; ps: number[]; pi: number; pt: number; prevAudience: number | null; prevGuard: boolean }
+  | { k: "if"; ph: 0 | 1 | 2; bi: number; before: number; dep: boolean; ps: number[]; pi: number; pt: number }
   | { k: "loop"; iters: number; j: number; mid: boolean }
   | { k: "ecall"; args: JassValue[]; ph: 0 | 1 }
   | { k: "bin"; ph: 0 | 1; l: JassValue }
@@ -949,8 +949,8 @@ export class Interpreter {
       case "if": {
         const resumed = ts.take("if");
         const r = resumed ?? {
-          k: "if" as const, ph: 0 as 0 | 1 | 2, bi: 0, before: this.rt.localViewerReads, dep: false,
-          ps: [] as number[], pi: 0, pt: -2, prevAudience: null as number | null, prevGuard: false,
+          k: "if" as const, ph: 0 as 0 | 1 | 2, bi: 0, before: this.rt.localViewerReads, dep: false as boolean,
+          ps: [] as number[], pi: 0, pt: -2,
         };
         ts.recs.push(r);
         try {
@@ -958,6 +958,7 @@ export class Interpreter {
           // SLEEP — `if not PrepSuicideOnPlayer(seconds) then` is common.ai's own wave loop.
           // The map's own pass below is the same statement, plus the audience fan-out.
           if (r.ph === 0) {
+            const stores = this.mapStores;
             // evalG: a condition that calls a script function may WAIT, and the thread waits
             // with it (`if not Buy(hero, item) then` — see evalG).
             for (; r.bi < s.branches.length; r.bi++) {
@@ -969,7 +970,14 @@ export class Interpreter {
             // or through a BJ wrapper. It sees only the CONDITIONS — reads inside the body are the
             // body's business, and a later branch's condition that was never reached is genuinely
             // unknown rather than assumed (stated because it is the honest limit of the probe).
-            r.dep = this.rt.localViewerReads !== r.before;
+            //
+            // A condition that STORES in the map's own variables is doing work, not asking who is
+            // there, and the work must not be done again for every seat. A compiled map (Wurst, and
+            // anything that calls its start-up through TriggerEvaluate) runs whole packages this
+            // way: Survival Chaos Reborn's entire start-up was run four times over, and the game
+            // went on in the last seat's copy — its mode vote never shown, everybody's race panel
+            // player 3's. blizzard.j's predicates count in their own `bj_` globals, which is not that.
+            r.dep = this.rt.localViewerReads !== r.before && this.mapStores === stores;
             r.ph = 1;
           }
           if (r.ph === 1) {
@@ -990,28 +998,24 @@ export class Interpreter {
           }
           for (; r.pi < r.ps.length; r.pi++) {
             const p = r.ps[r.pi];
-            if (!(resumed && r.pt !== -2)) {
-              r.prevAudience = this.rt.audience;
-              r.prevGuard = this.rt.presentationOnly;
+            if (r.pt === -2) {
+              r.pt = this.asSeat(p, () => {
+                for (let i = 0; i < s.branches.length; i++) if (truthy(this.eval(s.branches[i].cond, frame))) return i;
+                return s.elseBody ? -1 : -3;
+              });
             }
-            this.rt.audience = p;
-            this.rt.presentationOnly = true; // world writes refused for the extra passes only
-            try {
-              if (r.pt === -2) {
-                let t = -3;
-                for (let i = 0; i < s.branches.length; i++) {
-                  if (truthy(this.eval(s.branches[i].cond, frame))) { t = i; break; }
-                }
-                r.pt = t >= 0 ? t : s.elseBody ? -1 : -3;
+            const body = r.pt >= 0 ? s.branches[r.pt].body : r.pt === -1 ? s.elseBody! : null;
+            if (body) {
+              // Stepped by hand: a block that SLEEPS hands the machine back to every other thread,
+              // and none of those is running as `p`.
+              const pass = this.execBlockG(body, frame, ts);
+              let step = this.asSeat(p, () => pass.next());
+              while (!step.done) {
+                yield step.value as number;
+                step = this.asSeat(p, () => pass.next());
               }
-              const left = r.pt >= 0 ? yield* this.execBlockG(s.branches[r.pt].body, frame, ts)
-                : r.pt === -1 ? yield* this.execBlockG(s.elseBody!, frame, ts) : JNULL;
-              if (left === RETURN_MARK || left === EXIT_MARK) return left;
-            } finally {
-              // Restored even if the block throws, or the runtime answers `GetLocalPlayer` as
-              // somebody else for the rest of the match — the same care `forAudience` takes.
-              this.rt.audience = r.prevAudience;
-              this.rt.presentationOnly = r.prevGuard;
+              // However p's block ended, OURS is the one that says where this thread goes next:
+              // `if GetLocalPlayer() != p then return` sends the others home, not us.
             }
             r.pt = -2;
           }
@@ -1049,13 +1053,67 @@ export class Interpreter {
 
   /** The write of a `set` statement, once its value (and index) are known. */
   private assign(s: Extract<Stmt, { kind: "set" }>, value: JassValue, idx: number, frame: Frame): void {
+    if (this.passUndo) this.noteForUndo(this.passUndo, s, idx, frame);
     if (s.index !== undefined) {
-      this.arrayFor(s.name, frame).set(idx, value);
+      const arr = this.arrayFor(s.name, frame);
+      if (arr === this.rt.globalArrays.get(s.name) && !s.name.startsWith("bj_")) this.mapStores++;
+      arr.set(idx, value);
     } else if (frame.vars.has(s.name)) {
       frame.unset.delete(s.name);
       frame.vars.set(s.name, frame.reals.has(s.name) ? coerceTo("real", value) : value);
     } else {
+      if (!s.name.startsWith("bj_")) this.mapStores++;
       this.rt.assignGlobal(s.name, value); // may raise a variable event, synchronously
+    }
+  }
+
+  /** Writes to the map's own globals so far — what an `if` watches its condition by (`exec`). */
+  private mapStores = 0;
+
+  /**
+   * The variables a pass run for ANOTHER seat has written, each with the way back — null outside
+   * one. Every machine in a WC3 game has its own copy of the script's variables, so what
+   * `if GetLocalPlayer() == p` stores on p's machine is never seen on ours; we run p's pass here,
+   * on the one copy we keep, and put it back when the pass ends.
+   */
+  private passUndo: Array<() => void> | null = null;
+
+  /** Run `fn` as the player watching at seat `p`: `GetLocalPlayer` is p, the world is not written
+   *  to, and the variables are as they were once it is over — even if it throws, or the runtime
+   *  answers as somebody else for the rest of the match (the care `forAudience` takes). */
+  private asSeat<T>(p: number, fn: () => T): T {
+    const { audience, presentationOnly } = this.rt;
+    const outer = this.passUndo;
+    const undo: Array<() => void> = (this.passUndo = []);
+    this.rt.audience = p;
+    this.rt.presentationOnly = true; // world writes refused for the extra passes only
+    try {
+      return fn();
+    } finally {
+      this.rt.audience = audience;
+      this.rt.presentationOnly = presentationOnly;
+      this.passUndo = outer;
+      for (let i = undo.length - 1; i >= 0; i--) undo[i]();
+    }
+  }
+
+  private noteForUndo(undo: Array<() => void>, s: Extract<Stmt, { kind: "set" }>, idx: number, frame: Frame): void {
+    const { name } = s;
+    if (s.index !== undefined) {
+      const arr = this.arrayFor(name, frame);
+      const was = arr.written(idx);
+      undo.push(() => arr.restore(idx, was));
+    } else if (frame.vars.has(name)) {
+      const was = frame.vars.get(name)!;
+      const unset = frame.unset.has(name);
+      undo.push(() => {
+        frame.vars.set(name, was);
+        if (unset) frame.unset.add(name);
+      });
+    } else {
+      const { globals } = this.rt;
+      const was = globals.get(name);
+      undo.push(() => (was === undefined ? globals.delete(name) : globals.set(name, was)));
     }
   }
 
