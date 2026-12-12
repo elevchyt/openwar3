@@ -395,6 +395,7 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   // "Stats - Hide Minimap Display" is the OTHER neutral-building flag; this one is
   // "Show Neutral Building Icon" — the house glyph a usable neutral building wears.
   unbm: (d, v) => { d.minimapIcon = bool01(v); },
+  uhom: (d, v) => { d.hideOnMinimap = bool01(v); },
   // Economy.
   ufoo: (d, v) => { d.foodUsed = n(v); },
   ufma: (d, v) => { d.foodMade = n(v); }, // a custom Farm that supplies nothing was this
@@ -504,7 +505,7 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
   ucbo: "no build-on-top (canBuildOn)", uibo: "no build-on-top (isBuildOn)",
   ufle: "canFlee — no creep flee behaviour (and only 2 stock rows clear it)", ufor: "no formation ranks (formation)",
   uhhb: "no hero bar hiding (hideHeroBar)", uhhd: "no hero death message (hideHeroDeathMsg)",
-  uhhm: "no hero minimap glyph hiding (hideHeroMinimap)", uhom: "hideOnMinimap — 0 on all 836 stock rows; no engine hook",
+  uhhm: "no hero minimap glyph hiding (hideHeroMinimap)",
   unbr: "no random neutral-building rolls (nbrandom)",
   urva: "no altar revive-at list (Reviveat)",
 

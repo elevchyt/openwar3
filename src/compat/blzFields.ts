@@ -46,7 +46,7 @@ export type UnitFieldKey =
   | "collisionSize" | "speed" | "sightRadiusDay" | "sightRadiusNight"
   | "hitPointsMaximum" | "manaMaximum" | "manaInitial" | "manaRegeneration"
   | "hitPointsRegeneration" | "defense" | "isBuilding" | "canSleep" | "isHero"
-  | "raisable" | "decayable" | "minimumAttackRange" | "pointValue"
+  | "raisable" | "decayable" | "hideOnMinimap" | "minimumAttackRange" | "pointValue"
   // THIS unit's CURRENT values, with no type row behind them (SimWorld.unitField answers them
   // for a live unit): its life, its mana, its altitude and the sight it sees with right now.
   | "life" | "mana" | "flyHeight" | "sightRadius"
@@ -217,7 +217,7 @@ export const UNIT_BOOLEAN_FIELDS: ReadonlyArray<BlzFieldDef> = [
   { name: "UNIT_BF_HIDE_HERO_BAR", reads: null },
   { name: "UNIT_BF_HIDE_HERO_MINIMAP_DISPLAY", reads: null },
   { name: "UNIT_BF_HIDE_HERO_DEATH_MESSAGE", reads: null },
-  { name: "UNIT_BF_HIDE_MINIMAP_DISPLAY", reads: null },
+  { name: "UNIT_BF_HIDE_MINIMAP_DISPLAY", reads: "hideOnMinimap" },
   { name: "UNIT_BF_USE_EXTENDED_LINE_OF_SIGHT", reads: null },
   { name: "UNIT_BF_NEUTRAL_BUILDING_SHOWS_MINIMAP_ICON", reads: null },
   { name: "UNIT_BF_HERO_HIDE_HERO_INTERFACE_ICON", reads: null },

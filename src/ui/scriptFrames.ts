@@ -28,6 +28,7 @@ import type { BoardSizes } from "./multiboard";
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import { blpToCanvas } from "../render/blputil";
 import { MODAL_FX_OVERHANG, modalRampOf, ModalButtonFx } from "./modalButtonFx";
+import { MinimapMarks } from "./minimapMarks";
 import { buildScriptFrameTree, SCRIPT_UI_ROOT, type ScriptFrameTree } from "./scriptFrameTree";
 
 /** common.j's FRAMEEVENT_CONTROL_CLICK / _MOUSE_ENTER / _MOUSE_LEAVE (ConvertFrameEventType). */
@@ -82,7 +83,10 @@ export class ScriptFrameOverlay {
     /** The screen box of one of the game's own frames (the multiboard's pieces), null while it
      *  is not up. */
     private stockElement: (name: string) => DOMRect | null = () => null,
-  ) {}
+  ) {
+    this.marks = new MinimapMarks(container, files);
+  }
+  private readonly marks: MinimapMarks;
 
   /** A game frame's place in frame units. The 4:3 box is centred on the stage, which is what the
    *  container is: 0.6 tall, whatever its aspect. */
@@ -125,6 +129,7 @@ export class ScriptFrameOverlay {
   }
 
   update(model: FrameModel | null): void {
+    this.marks.update(model);
     if (!model || !model.frames.size) {
       this.teardown();
       return;
@@ -379,6 +384,7 @@ export class ScriptFrameOverlay {
   }
 
   dispose(): void {
+    this.marks.dispose();
     this.teardown();
   }
 }

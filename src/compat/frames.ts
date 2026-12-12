@@ -5,7 +5,7 @@ import { fontSizeOf, textLinesHeight } from "../ui/fdf/layout";
 import type { FdfFrame } from "../ui/fdf/parser";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
-import { HAS_STOCK_PARENT, originFrameName, parentFrameName, stockTextOf } from "./stockFrames";
+import { HAS_STOCK_PARENT, ORIGIN, RESOURCE_HOVER, originFrameName, parentFrameName, stockTextOf } from "./stockFrames";
 
 // The 1.31 custom-UI FRAME API (docs/map-compatibility.md, step 5b).
 //
@@ -118,6 +118,12 @@ export interface FrameModel {
   /** The multiboard's own frames the script has asked for — looked at every frame, and a map may
    *  hold seven thousand of its own. */
   boardPieces: FrameObj[];
+  /** The map's own MINIMAP MARKS: bare BACKDROPs hung on the minimap and placed on the screen,
+   *  which is how W3Champions' Risk Europe draws every city and every army on it (two thousand in
+   *  a pool, moved five times a second). They are painted as pictures rather than built as frames
+   *  (ui/minimapMarks.ts), so moving one bumps `markRevision` and leaves the panels alone. */
+  marks: Set<FrameObj>;
+  markRevision: number;
   /** Counts the calls that show or re-parent a frame, so the two above can be ordered. */
   clock?: number;
 }
@@ -131,7 +137,7 @@ export function frameModel(rt: Runtime): FrameModel {
     m = {
       frames: new Map(), lib: new FdfLibrary(NO_FILES), sources: [], gameLoaded: false, gameFiles: new Set(),
       revision: 0, textRevision: 0,
-      textChanged: new Set(), events: new Map(), boardPieces: [],
+      textChanged: new Set(), events: new Map(), boardPieces: [], marks: new Set(), markRevision: 0,
     };
     models.set(rt, m);
   }
@@ -159,6 +165,10 @@ const handleOf = (v: JassValue): number => (v.k === "handle" ? v.h : 0);
  *  on. The context leads so the number cannot run into the name. */
 const registryKey = (name: string, createContext: number): string => `${createContext}:${name}`;
 
+/** The game's minimap: the frame a map parents its own marks to, by origin type or by name. */
+export const isMinimapFrame = (f: FrameObj | undefined): boolean =>
+  !!f?.origin && (f.name === `OriginFrame${ORIGIN.MINIMAP}_0` || f.name === "Minimap");
+
 /** The pieces of the game's own multiboard (`UI\FrameDef\UI\MultiBoard.fdf`) a map hangs its
  *  frames on and pins them to. W3Champions' Castle Fight draws its whole scoreboard that way: a
  *  one-column multiboard with nothing in its cells, its backdrop stretched to the table's size,
@@ -166,6 +176,8 @@ const registryKey = (name: string, createContext: number): string => `${createCo
 export const isMultiboardPiece = (name: string): boolean => /^Multiboard/.test(name);
 /** A button of the game's command card or inventory, under the name `originFrameName` gives it. */
 export const isConsoleButton = (name: string): boolean => /^(?:Command|Inventory)Button_\d+$/.test(name);
+/** A piece of the top bar: the four readouts and the four system buttons, by their FrameDef names. */
+export const isTopBarPiece = (name: string): boolean => /^(?:ResourceBar|UpperButtonBar)[A-Za-z]+$/.test(name);
 
 /** The height a TEXT the script made by type draws at. MEASURED off a real client's recording of
  *  Gaias Retaliation (1280×720, so 0.6 = 720 px): its health readout — a by-type TEXT at scale
@@ -197,12 +209,21 @@ export function registerFrameNatives(rt: Runtime): void {
   const byName = new Map<string, FrameObj>();
   const model = (c: NativeCtx): FrameModel => frameModel(c.rt);
   const bump = (c: NativeCtx): void => void model(c).revision++;
+  /** Anything that makes a mark more than a picture — a child, an anchor on it or on another
+   *  frame, a tooltip, an event — makes it an ordinary frame for good. */
+  const notMark = (c: NativeCtx, handle: number): void => {
+    const f = model(c).frames.get(handle);
+    if (!f || !model(c).marks.delete(f)) return;
+    model(c).markRevision++;
+    bump(c);
+  };
   const make = (c: NativeCtx, name: string, createContext: number, origin: boolean, parent: number, type: string): FrameObj => {
     const f = blankFrame(name, createContext, origin, parent, type);
     f.handleId = c.rt.handles.alloc(f);
     model(c).frames.set(f.handleId, f);
     byName.set(registryKey(name, createContext), f);
     if (origin && isMultiboardPiece(name)) model(c).boardPieces.push(f);
+    if (parent) notMark(c, parent);
     bump(c);
     return f;
   };
@@ -300,7 +321,7 @@ export function registerFrameNatives(rt: Runtime): void {
     if (f.inherits) {
       gameTemplates(c);
       useTemplate(c, f.inherits);
-    }
+    } else if (f.type === "BACKDROP" && isMinimapFrame(model(c).frames.get(f.parent))) model(c).marks.add(f);
     return out(f);
   });
   def(rt, "BlzDestroyFrame", (c, a) => {
@@ -312,6 +333,7 @@ export function registerFrameNatives(rt: Runtime): void {
       for (const child of [...m.frames.values()]) if (child.parent === x.handleId) gone(child);
       m.frames.delete(x.handleId);
       m.events.delete(x.handleId);
+      if (m.marks.delete(x)) m.markRevision++;
       if (byName.get(registryKey(x.name, x.createContext)) === x) byName.delete(registryKey(x.name, x.createContext));
       c.rt.handles.free(x.handleId);
     };
@@ -382,7 +404,9 @@ export function registerFrameNatives(rt: Runtime): void {
       if (f && !elsewhere(c)) {
         const before = stateOf(f);
         apply(f, a, c);
-        if (stateOf(f) !== before) bump(c);
+        if (stateOf(f) === before) return JNULL;
+        if (model(c).marks.has(f)) model(c).markRevision++;
+        else bump(c);
       }
       return JNULL;
     });
@@ -408,6 +432,8 @@ export function registerFrameNatives(rt: Runtime): void {
   // The tooltip frame is the ENGINE's to show from then on: hidden until its owner is hovered.
   set("BlzFrameSetTooltip", (f, a, c) => {
     const tip = frame(c, a[1] ?? JNULL);
+    notMark(c, f.handleId);
+    if (tip) notMark(c, tip.handleId);
     f.tooltip = tip?.handleId ?? 0;
     if (tip && tip.tooltipOf !== f.handleId) {
       tip.tooltipOf = f.handleId; // another frame's state: `set` cannot see it change
@@ -418,8 +444,10 @@ export function registerFrameNatives(rt: Runtime): void {
   // "Sets all points of frame to relative" — the frame covers `relative`, which stays whatever
   // it was in the hierarchy; it is NOT reparented. Two opposite corners say the same thing to
   // the solver and are what the game's own FDFs write for it.
-  set("BlzFrameSetAllPoints", (f, a) => {
+  set("BlzFrameSetAllPoints", (f, a, c) => {
     const rel = handleOf(a[1] ?? JNULL);
+    notMark(c, f.handleId);
+    notMark(c, rel);
     f.cleared = true;
     f.points = [
       { point: TOPLEFT, relative: rel, relativePoint: TOPLEFT, x: 0, y: 0 },
@@ -434,6 +462,8 @@ export function registerFrameNatives(rt: Runtime): void {
     else f.points = f.points.map((q, j) => (j === i ? p : q));
   };
   set("BlzFrameSetPoint", (f, a, c) => {
+    notMark(c, f.handleId);
+    notMark(c, handleOf(a[2] ?? JNULL));
     anchor(f, {
       point: c.rt.enumIndex(a[1] ?? JNULL), relative: handleOf(a[2] ?? JNULL),
       relativePoint: c.rt.enumIndex(a[3] ?? JNULL), x: asNum(a[4]), y: asNum(a[5]),
@@ -482,6 +512,8 @@ export function registerFrameNatives(rt: Runtime): void {
   });
   // Re-parenting moves the frame in the tree the drawing walks, so it is a real change.
   set("BlzFrameSetParent", (f, a, c) => {
+    notMark(c, f.handleId);
+    notMark(c, handleOf(a[1] ?? JNULL));
     f.parent = handleOf(a[1] ?? JNULL);
     touch(f, c);
   });
@@ -548,16 +580,16 @@ export function registerFrameNatives(rt: Runtime): void {
     }
     return { width, height };
   };
-  // …with one exception a script measures the SCREEN by: `ConsoleUIBackdrop` spans the whole
-  // window, so its width is the window's in frame units — 0.8 at 4:3, 1.0667 at 16:9. Gaias
-  // scales its full-screen parent by `width / 0.8` (Tasyen's TasFullScreenParent idiom), and
-  // a 0 here made that scale 0.
+  // …with one exception, `ConsoleUIBackdrop`, whose width a script reads the player's HUD SCALE
+  // off: the bottom console is the 4:3 box's 0.8 wide at 100 % and narrower below it, whatever the
+  // window's shape. Risk Europe divides it by 0.8 and lays its own minimap marks out from
+  // `0.4 - 0.8 * scale / 2`, the console's left edge, and clamps the same number to 0…1; Gaias
+  // Retaliation scales one parent by it beside a second one it sizes by the CLIENT's width and
+  // height. Ours is always at 100 %. (This answered the window's width, which read as a HUD scale
+  // of 133 % on a 16:9 screen and put Risk Europe's marks outside the minimap.)
   def(rt, "BlzFrameGetWidth", (c, a) => {
     const f = frame(c, a[0]);
-    if (f?.origin && f.name === "ConsoleUIBackdrop" && !f.sized) {
-      const size = c.rt.hooks?.clientSize?.();
-      return jReal(size && size.height > 0 ? Math.max(0.8, (size.width / size.height) * 0.6) : 0.8);
-    }
+    if (f?.origin && f.name === "ConsoleUIBackdrop" && !f.sized) return jReal(0.8);
     return jReal(f ? sizeOf(c, f).width : 0);
   });
   def(rt, "BlzFrameGetHeight", (c, a) => {
@@ -565,8 +597,14 @@ export function registerFrameNatives(rt: Runtime): void {
     return jReal(f ? sizeOf(c, f).height : 0);
   });
   // A frame's children, in the order they were made (handle ids only ever grow).
+  // The game's own resource bar answers with the four hover areas that raise its tooltips
+  // (compat/stockFrames.ts `RESOURCE_HOVER`): a map that gives the readouts another meaning takes
+  // the hints off that way.
   const children = (c: NativeCtx, v: JassValue | undefined): FrameObj[] => {
     const f = frame(c, v ?? JNULL);
+    if (f?.origin && f.name === "ResourceBarFrame") {
+      return RESOURCE_HOVER.map((name) => byName.get(registryKey(name, 0)) ?? make(c, name, 0, true, f.handleId, ""));
+    }
     return f ? [...model(c).frames.values()].filter((k) => k.parent === f.handleId).sort((x, y) => x.handleId - y.handleId) : [];
   };
   def(rt, "BlzFrameGetChildrenCount", (c, a) => jInt(children(c, a[0]).length));
@@ -617,6 +655,7 @@ export function registerFrameNatives(rt: Runtime): void {
     const f = frame(c, a[1] ?? JNULL);
     if (!t || !f) return JNULL;
     const eventIndex = c.rt.enumIndex(a[2] ?? JNULL);
+    notMark(c, f.handleId);
     c.rt.addTriggerReg({ kind: "frameEvent", trigId: t.handleId, params: [a[1], a[2] ?? JNULL] });
     const m = model(c);
     let set = m.events.get(f.handleId);

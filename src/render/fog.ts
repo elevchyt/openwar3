@@ -17,8 +17,14 @@ export interface DistFog {
   honourFlags?: boolean;
 }
 
-/** Build a fog config (rgb in 0..1). */
+/**
+ * Build a fog config (rgb in 0..1). A ramp with no length is a WALL at its distance: the 2.0
+ * editor writes `SetTerrainFogEx(0, 100000.0, 100000.0, …)` to put the fog out of sight, and
+ * `(end - depth) / (end - start)` with nothing under the line fogged the whole of W3Champions'
+ * Risk Europe to black instead.
+ */
 export function makeFog(start: number, end: number, r: number, g: number, b: number): DistFog {
+  if (end === start) end = start + 1;
   return { enabled: true, start, end, color: new Float32Array([r, g, b]) };
 }
 

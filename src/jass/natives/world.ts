@@ -272,7 +272,11 @@ export function registerWorldNatives(rt: Runtime): void {
     // order event is the old owner's. Only on an actual change: a script re-applying the owner
     // it already has (to refresh a colour) is not handing the unit to anybody. That guard is
     // ours; the fact does not say.
-    if (prev !== newOwner && u.simId >= 0) c.rt.hooks?.issueUnitOrder?.(u.simId, orderStringToId("stop"), "stop", "immediate", 0, 0, 0);
+    // Its event is delivered here too, while the old owner still has it.
+    if (prev !== newOwner && u.simId >= 0) {
+      c.rt.hooks?.issueUnitOrder?.(u.simId, orderStringToId("stop"), "stop", "immediate", 0, 0, 0);
+      c.flushOrderEvents?.();
+    }
     u.player = newOwner;
     if (u.simId >= 0) c.rt.hooks?.setUnitOwner?.(u.simId, newOwner, changeColor);
     // EVENT_PLAYER_UNIT_CHANGE_OWNER = ConvertPlayerUnitEvent(270). Fire it for the

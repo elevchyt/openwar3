@@ -878,6 +878,34 @@ endfunction
 }
 
 {
+  console.log('--- an event that was queued before a unit was given away keeps the new owner ---');
+  // W3Champions' Risk Europe: SetUnitOwner, then IssuePointOrder("setrally") on the next line. The
+  // event names the owner the unit HAD; the handle must go on naming the one it has.
+  let owner = 0;
+  const hooks = {
+    createUnit: () => 5,
+    getUnitOwner: () => owner,
+    setUnitOwner: (_id, p) => { owner = p; },
+    issueUnitOrder: () => true,
+  };
+  const { interp, call } = boot(`
+globals
+    unit u = null
+endglobals
+function Convert takes nothing returns nothing
+    set u = CreateUnit(Player(0), 'hfoo', 0., 0., 0.)
+    call SetUnitOwner(u, Player(1), true)
+endfunction
+function Owner takes nothing returns integer
+    return GetPlayerId(GetOwningPlayer(u))
+endfunction
+`, { hooks });
+  call('Convert');
+  interp.rt.unitForSim({ id: 5, typeId: 'hfoo', owner: 0, x: 0, y: 0, facing: 0 });
+  check('GetOwningPlayer still answers the new owner', call('Owner'), 1);
+}
+
+{
   console.log('--- a script\'s order raises its order event inside the call (#417) ---');
   // Hive "Game & Editor — Facts Megathread" fact 43, measured on Reforged 3.0.x. A stand-in sim:
   // an order that takes queues its event, as SimWorld.noteOrder does, and a stop cancels it.

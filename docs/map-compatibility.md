@@ -1635,6 +1635,56 @@ through `startCustom`, and Computer+ plays them as an altered melee map (docs/co
 The mines also carry OUR crew label (`worldOverlays.ts`), so a mine here shows both counts;
 `-workercount` turns the map's off.
 
+### W3Champions' Risk Europe — a map that draws its own minimap
+
+`Risk_Europe_4.09-rc_1v1_w3c.w3x` (w3i v33, Lua out of TypeScript). Europe in 233 cities: both
+players are dealt 22, train at them, walk a soldier onto a city's circle to take it, are paid for
+whole countries once a 60-second turn, and win at 140 cities, best of three. A seat nobody sits in
+is nobody: with one player it says "Victory by default!" at once, so it needs two.
+
+- **`rawget(_G, name)` must see the engine's names** (`installRawget`, `compat/lua/host.ts`). In the
+  game natives and blizzard.j are raw entries of `_G`; ours come out of a metatable, which `rawget`
+  skips by definition. Total Initialization, the usual start-up library, finds `MarkGameStarted`
+  that way, read "no such function" as "already started" and threw its own API away, so nothing of
+  the map ran. It then puts a wrapper over it, so blizzard.j's own call has to reach the wrapper
+  and the wrapper's call the original (`callFunction(…, engineOnly)`).
+- **A fog with no length is a wall at its distance.** `SetTerrainFogEx(0, 100000, 100000, …)` puts
+  the fog out of sight; divided by zero, it blacked out the world (`render/fog.ts`).
+- **The minimap is the map's.** Every unit type has `Hide Minimap Display` (`hideOnMinimap`, set on
+  no stock unit, honoured by `minimapView.ts` and carried to a LAN client), and the script moves up
+  to two thousand bare BACKDROPs over the minimap five times a second. Those are not frames of the
+  tree but MARKS, painted on one canvas (`FrameModel.marks`, `ui/minimapMarks.ts`); the first thing
+  that makes one more than a picture (a child, an anchor, a tooltip, an event) makes it a frame again.
+- **`ConsoleUIBackdrop`'s width is the HUD scale**: 0.8 at 100 %, whatever the window's shape. The
+  script divides it by 0.8 to find the minimap. We answered the window's width.
+- **The resource bar is a clock.** The lumber's text is blanked and the upkeep line, moved beside
+  its new icon, counts the seconds; the supply is the turn; the three hints are switched off through
+  `BlzFrameGetChild(ResourceBarFrame, 1…3)` (`resourceReadouts`, `compat/stockFrames.ts`). A number
+  the script wrote stands until the engine's own value changes.
+- **Anchors on the game's UI** (`ORIGIN_FRAME_GAME_UI`, or `"ConsoleUI"` inside the map's own .fdf)
+  are anchors on the 4:3 box; thrown away, the eight option buttons sat in one corner. A `String`
+  with no size, anchor or justification is written in the middle of its bar.
+- **An event names its unit's owner AS IT IS NOW.** The script gives a unit away and then orders it;
+  the order's event was written with the old owner and put that back on the handle when it was
+  heard, so a captured spawner kept working for nobody (`unitForSim`, the `getUnitOwner` hook).
+- **A hold's buttons are orders and spells.** Load is 852046 aimed at the passenger, a click on a
+  passenger's slot 852047, Unload All 852048 at its point, each followed (Load, Unload All) by the
+  SPELL events under the button's own rawcode (`readyHoldCast`, sim/world.ts). Ships here may load and
+  unload only on a port's pebble, and the script says so by stopping the ship from those events, so
+  they are raised one step before anybody moves. Its ships carry two Unload buttons over one base
+  code, and a pair used to be cast as a spell instead of unloading.
+- **The quest log's requirement box can be shrunk** (`questItemsBox`): its quests are pages of text
+  with no requirements, and the description hangs under that box.
+- **`smart` at a friendly hold boards it**, as the right-click does. Auto-Load is nothing but that
+  order, once a second, to everybody near.
+- A player's army is spread over the empty seats (soldiers owned by players 2, 3, 4…, full shared
+  control), which the box select and group orders already took as one's own.
+
+Not answered: `UNIT_BF_USE_EXTENDED_LINE_OF_SIGHT` (no such thing in 1.30.4); the `BoxedText`
+template its ranked-statistics button names, which the map's own files never define; and its edits
+of the Allies and Escape windows (a list of commands over the first, no Save and no Exit Program in
+the second), which stay the game's own here.
+
 ## A 3.0 editor's map (w3i v39, war3map.doo v13)
 
 Measured on **Test of Balance v1.30-4p.w3x** (editor build 3.0.1) against v1.24 of the same map

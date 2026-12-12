@@ -755,6 +755,16 @@ export type BuffKind =
   //             (invisHides) hides the unit outright from a viewer who neither owns it nor
   //             detects it, and fades it for the ones who may see it.
 
+/** See SimUnit.holdCast. */
+interface HoldCast {
+  abilityId: string;
+  order: "load" | "unload";
+  targetId: number; // the passenger of a Load; 0 for an Unload All
+  x: number;
+  y: number;
+  at: number;
+}
+
 /** An in-progress spell cast (order === "cast"). The lifecycle, matching WC3
  *  (hiveworkshop "Cast Point and Backswing Point" thread 265781): walk into range
  *  and face → WIND UP for the cast point (unit `castPoint` + the ability's own
@@ -2217,6 +2227,11 @@ export interface SimUnit {
   unloadX: number;
   unloadY: number;
   unloadT: number;
+  /** A transport's Load or Unload All as the SPELL a map hears it as (beginHoldCast); null or
+   *  absent when it is doing neither. `at` is the step its effect was raised on, -1 before. */
+  holdCast?: HoldCast | null;
+  /** The passenger a click on its slot puts off at the next step (issueUnloadOne), 0 = none. */
+  dropNext?: number;
   linkGroup: number[]; // Spirit Link: the co-linked unit ids sharing this unit's damage (empty = unlinked)
   linkT: number; // Spirit Link time remaining (0 = not linked)
   linkShare: number; // Spirit Link: fraction of a hit distributed across the group (dataA)
@@ -2946,6 +2961,9 @@ export interface SimUnit {
   /** `UnitSetUsesAltIcon` — draws the "special minimap icon" (SimWorld.altMinimapIcon) on the
    *  minimap in place of its dot. */
   altIcon?: boolean;
+  /** No dot on anybody's minimap: the type's `hideOnMinimap` column, or a script's
+   *  `UNIT_BF_HIDE_MINIMAP_DISPLAY` on this one unit. */
+  hideOnMinimap?: boolean;
   /** `UnitShareVision` — players this one unit lends its sight to, whatever the alliance says
    *  (game/viewpoint.ts revealsFor). */
   visionSharedWith?: number[];
@@ -7775,6 +7793,7 @@ export class SimWorld {
     // must not walk on to the spot it aimed at a moment ago beside where the Zeppelin used to
     // be, and only then look round.
     if (this.inHostReach(u, b) && this.hostHasRoom(b, u)) {
+      if (!this.loadAnnounced(u, b)) return;
       this.enterHost(u, b);
       u.nodeRetries = 0;
       return;
@@ -7833,6 +7852,7 @@ export class SimWorld {
     if (!host.garrison.includes(passenger.id)) host.garrison.push(passenger.id);
     this.recomputeStats(host); // switch the burrow's arrow attack on / rescale its cooldown
     this.noteLoad(passenger, host);
+    if (host.holdCast?.order === "load" && host.holdCast.targetId === passenger.id) this.endHoldCast(host, true);
   }
 
   /**
@@ -7964,6 +7984,19 @@ export class SimWorld {
     return true;
   }
 
+  /** The click on a passenger's slot as an ORDER to a transport: refused now if there is no
+   *  ground for it, carried out on the next step, so that a script which hears the order
+   *  ("unload", aimed at the passenger) and stops the ship is in time (tickCargoSpell, `stop`). */
+  issueUnloadOne(hostId: number, passengerId: number): boolean {
+    const b = this.units.get(hostId);
+    if (!b || !this.isTransport(b)) return this.unloadOne(hostId, passengerId);
+    const p = this.units.get(passengerId);
+    if (!p || !b.garrison.includes(passengerId) || !this.dropSpot(p, b)) return false;
+    if (b.dropNext && b.dropNext !== passengerId) this.unloadOne(hostId, b.dropNext); // two clicks in one step
+    b.dropNext = passengerId;
+    return true;
+  }
+
   /**
    * Unload All — the transport's `Adro`/`Sdro` button, which is a POINT order ("Unloads all
    * carried units at a target location"): the transport goes THERE and then puts its cargo
@@ -7991,16 +8024,26 @@ export class SimWorld {
     // water anywhere near it) is not a refusal of the ORDER — it unloads where it stands,
     // if it can, and hovers if it cannot.
     if (Math.hypot(x - b.x, y - b.y) > MOVE_MIN_DIST) this.pathTo(b, x, y);
+    this.readyHoldCast(b, "unload", 0, x, y);
     return true;
   }
 
   /** Drive an Unload All: sail/fly to the point, then put the passengers off one at a time. */
   private tickUnload(u: SimUnit, dt: number): void {
     if (u.garrison.length === 0) {
+      this.endHoldCast(u, true);
       this.stop(u.id); // done
       return;
     }
     if (u.moving || u.waitT > 0) return; // still on the way (or parked in a jam on it)
+    const hc = u.holdCast;
+    if (hc) {
+      // The spell's point is where the ship CAME TO, not the click: Risk Europe refuses an
+      // Unload whose ordered point is more than 300 from GetSpellTargetX/Y, which could never
+      // happen were they the same point.
+      if (hc.at < 0) [hc.x, hc.y] = [u.x, u.y];
+      if (!this.holdAnnounced(u, hc)) return;
+    }
     u.unloadT -= dt;
     if (u.unloadT > 0) return;
     for (const pid of u.garrison) {
@@ -8027,8 +8070,71 @@ export class SimWorld {
     if (!b || !this.isTransport(b) || this.castLocked(b)) return false;
     if (!this.issueGarrison(passengerId, hostId, false)) return false;
     const p = this.units.get(passengerId);
-    if (p && !p.inBurrow) this.approachPassenger(b, p);
+    if (p && !p.inBurrow) {
+      this.approachPassenger(b, p);
+      this.readyHoldCast(b, "load", p.id, p.x, p.y);
+    }
     return true;
+  }
+
+  // ---------------------------------------------------------------- a hold's orders as spells
+  //
+  // Load and Unload All are ABILITIES (`Aloa`/`Slo3`, `Adro`/`Sdro`), so a map hears them as
+  // spells: EVENT_PLAYER_UNIT_SPELL_CHANNEL … ENDCAST with the button's own rawcode. Risk
+  // Europe is built on it. Its ships may only load and unload on the pebble of a port, and it
+  // enforces that from the events: it reads an Unload All's point off the order, compares it
+  // with the spell's at SPELL_CHANNEL and a Load's passenger at SPELL_EFFECT, and orders the
+  // ship to stop when the ground is wrong; SPELL_ENDCAST is where it counts who stepped off.
+  // The events are heard between two steps here, so nobody boards or steps off on the step that
+  // announced it: a script that says stop is in time.
+
+  /** Make ready the spell of a Load / Unload All just ordered. A hold without the button (a
+   *  script's order to a hold that has none) raises nothing and is driven as ever. */
+  private readyHoldCast(b: SimUnit, order: "load" | "unload", targetId: number, x: number, y: number): void {
+    this.endHoldCast(b, false); // a fresh order over one still running
+    const code = order === "load" ? "Aloa" : "Adro";
+    const abilityId = b.abilities.find((a) => a.code === code)?.id;
+    if (abilityId) b.holdCast = { abilityId, order, targetId, x, y, at: -1 };
+  }
+
+  /** The effect of the hold's order, raised once; true on every step after the one it was. */
+  private holdAnnounced(b: SimUnit, hc: HoldCast): boolean {
+    if (hc.at >= 0) return this.elapsed > hc.at;
+    hc.at = this.elapsed;
+    const pc = { ...hc, itemId: 0 };
+    this.noteSpell(b, pc, "channel");
+    this.noteSpell(b, pc, "cast");
+    this.noteSpell(b, pc, "effect");
+    return false;
+  }
+
+  /** May `p`, at the door of `b`, climb in now? Always, except one the transport was told to
+   *  Load, which waits out the step its spell is announced on. */
+  private loadAnnounced(p: SimUnit, b: SimUnit): boolean {
+    const hc = b.holdCast;
+    return !hc || hc.order !== "load" || b.order !== "load" || hc.targetId !== p.id || this.holdAnnounced(b, hc);
+  }
+
+  /** The hold's order is over: carried out (`done`), or given up for another. */
+  private endHoldCast(b: SimUnit, done: boolean): void {
+    const hc = b.holdCast;
+    if (!hc) return;
+    b.holdCast = null;
+    if (hc.at < 0) return; // never came to the effect: nothing was heard of it
+    const pc = { ...hc, itemId: 0 };
+    if (done) this.noteSpell(b, pc, "finish");
+    this.noteSpell(b, pc, "endcast");
+  }
+
+  /** Close a spell whose order was replaced, and put off whoever was clicked out of the hold. */
+  private tickCargoSpell(b: SimUnit): void {
+    const hc = b.holdCast;
+    if (hc && (b.order !== hc.order || (hc.order === "load" && b.targetId !== hc.targetId))) this.endHoldCast(b, false);
+    if (b.dropNext) {
+      const pid = b.dropNext;
+      b.dropNext = 0;
+      this.unloadOne(b.id, pid);
+    }
   }
 
   /** The transport's half of a boarding: head for the passenger (order "load", tickLoad). */
@@ -8130,9 +8236,9 @@ export class SimWorld {
     if (this.inHostReach(p, u)) {
       // Met. The passenger's own tick would board it too; doing it here means it happens
       // on the tick the gap closed rather than the one after.
-      if (this.hostHasRoom(u, p)) this.enterHost(p, u);
-      else this.stop(p.id);
       if (u.moving) this.settle(u);
+      if (!this.hostHasRoom(u, p)) this.stop(p.id);
+      else if (this.loadAnnounced(p, u)) this.enterHost(p, u);
       return;
     }
     this.fetchPassenger(u, p, dt); // a ship sails for the water nearest the passenger (its berth)
@@ -11472,6 +11578,7 @@ export class SimWorld {
       // …and whether it is a Sapper, which `nonsapper` Targets Allowed rows refuse (issue #362).
       sapper: !!this.unitReg?.get(unit.typeId)?.classification?.includes("sapper"),
       cargoSize: Math.max(1, this.unitReg?.get(unit.typeId)?.cargoSize ?? 1),
+      hideOnMinimap: this.unitReg?.get(unit.typeId)?.hideOnMinimap || undefined,
       // Pre-upgrade vision baselines. recomputeStats() rebuilds the live values from these
       // every tick, so researching Forged Swords mid-game lifts every existing Footman (the
       // weapon baselines live on each SimWeapon — see SimWeapon.base*).
@@ -12409,7 +12516,7 @@ export class SimWorld {
 
   /** Record a spell event (EVENT_(PLAYER_)UNIT_SPELL_*) — only when a script is
    *  listening (`captureSpells`). Raised from the cast timeline in tickCast. */
-  private noteSpell(u: SimUnit, pc: PendingCast, phase: SpellPhase): void {
+  private noteSpell(u: SimUnit, pc: Pick<PendingCast, "abilityId" | "targetId" | "itemId" | "x" | "y">, phase: SpellPhase): void {
     if (!this.captureSpells) return;
     const t = pc.targetId ? this.units.get(pc.targetId) : undefined;
     const it = pc.itemId ? this.castItemTarget(u, pc.itemId) : null;
@@ -13751,6 +13858,7 @@ export class SimWorld {
     const u = this.units.get(id);
     if (u) {
       u.afterMorph = false; // Stop means stop: not "…and then walk off once you have changed"
+      u.dropNext = 0; // …and nobody clicked out of the hold steps off
       this.standDown(u, false);
     }
   }
@@ -24651,6 +24759,7 @@ export class SimWorld {
       case "targetedAs": return targetedAsCode(u.targClass);
       case "level": return u.level;
       case "castPoint": return u.castPoint;
+      case "hideOnMinimap": return u.hideOnMinimap;
       case "strengthPerLevel": return u.isHero ? u.strPerLevel : undefined;
       case "agilityPerLevel": return u.isHero ? u.agiPerLevel : undefined;
       case "intelligencePerLevel": return u.isHero ? u.intPerLevel : undefined;
@@ -24697,6 +24806,7 @@ export class SimWorld {
       // so this writes only a non-hero's, which is what XP-on-kill and GetUnitLevel read.
       case "level": if (u.isHero) return false; u.level = Math.max(0, Math.round(value)); return true;
       case "castPoint": u.castPoint = Math.max(0, value); return true;
+      case "hideOnMinimap": u.hideOnMinimap = value !== 0; return true;
       case "strengthPerLevel": if (!u.isHero) return false; u.strPerLevel = value; return true;
       case "agilityPerLevel": if (!u.isHero) return false; u.agiPerLevel = value; return true;
       case "intelligencePerLevel": if (!u.isHero) return false; u.intPerLevel = value; return true;
@@ -25133,6 +25243,7 @@ export class SimWorld {
       // SimUnit.guarding): it holds the ground the map put it on instead of ratcheting
       // across the world one auto-acquired kill at a time.
       if (u.guarding && this.tickGuardLeash(u, dt)) continue;
+      if (u.holdCast || u.dropNext) this.tickCargoSpell(u);
       switch (u.order) {
         case "move":
           // Movement itself is driven by tickMovement while u.moving stays true;

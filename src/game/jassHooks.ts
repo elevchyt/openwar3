@@ -170,6 +170,10 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     // hall/worker clump off `GetUnitLoc(nearestMine)`. `undefined` (not 0) when the unit is
     // gone — the native then reads the handle's last-known value instead of the map origin.
     // See SimWorld.getUnitX.
+    getUnitOwner: (id) => {
+      const u = sim.units.get(id);
+      return u ? jassOwnerOf(u) : undefined;
+    },
     getUnitX: (id) => mineForScript(sim, id)?.x ?? sim.getUnitX(id),
     getUnitY: (id) => mineForScript(sim, id)?.y ?? sim.getUnitY(id),
     getResourceAmount: (id) => mineForScript(sim, id)?.gold ?? 0,
@@ -730,6 +734,7 @@ function unitTypeField(def: TypeDef, field: string): number | boolean | string |
     // UnitData `deathType`: 0 none, 1 raise, 2 decay, 3 both (UI\UnitEditorData.txt [deathType]).
     case "raisable": return ((def.deathType ?? 3) & 1) !== 0;
     case "decayable": return ((def.deathType ?? 3) & 2) !== 0;
+    case "hideOnMinimap": return def.hideOnMinimap ?? false;
     case "minimumAttackRange": return def.minRange ?? 0;
     case "pointValue": return def.points; // UnitBalance `points`, as GetUnitPointValue reads it
     case "goldBountyBase": return def.bountyPlus;

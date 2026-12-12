@@ -31,7 +31,7 @@
 
 import { cloneNamespaced, type FdfLibrary } from "./fdf/library";
 import type { Arg, FdfFrame, FdfProp } from "./fdf/parser";
-import { DEFAULT_TEXT_HEIGHT, isConsoleButton, isMultiboardPiece, type FrameBox, type FrameModel, type FrameObj } from "../jass/index";
+import { DEFAULT_TEXT_HEIGHT, isConsoleButton, isMinimapFrame, isMultiboardPiece, isTopBarPiece, type FrameBox, type FrameModel, type FrameObj } from "../jass/index";
 
 /** FRAMEPOINT_* in common.j's order (ConvertFramePointType 0..8). */
 const POINTS = ["TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT"];
@@ -76,6 +76,15 @@ export interface ScriptFrameTree {
 
 /** Game frames a map may hang its own on to let them leave the 4:3 area (see the header). */
 const FREEING_PARENTS = new Set(["ConsoleUIBackdrop", "Leaderboard", "Multiboard"]);
+
+/**
+ * The game's frames that ARE the 4:3 box: `ORIGIN_FRAME_GAME_UI` and `ORIGIN_FRAME_SIMPLE_UI_PARENT`
+ * (origin types 0 and 18), and the root of `ConsoleUI.fdf` by its name. A frame pinned to one is
+ * pinned to the box. W3Champions' Risk Europe hangs its eight option buttons off the first one's
+ * TOPLEFT, and writes `SetPoint CENTER, "ConsoleUI", CENTER, 0, .15` in its own FrameDef for its
+ * messages; with the anchor thrown away all of them were drawn in one corner, or on one line.
+ */
+const SCREEN_FRAMES = new Set(["OriginFrame0_0", "OriginFrame18_0", "ConsoleUI"]);
 
 /** Where one of the game's own frames is on screen, in frame units, or null while it is down. */
 export type StockRect = (name: string) => FrameBox | null;
@@ -174,21 +183,26 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
   // Names first, for every frame that will be drawn: an anchor may point at a frame built later.
   const nameOf = (f: FrameObj): string => (f.instance ? `${f.name}__${f.instance}` : `__f${f.handleId}`);
   for (const f of frames.values()) {
-    if (f.origin || !shown(f)) continue;
+    if (f.origin || model.marks.has(f) || !shown(f)) continue;
     out.names.set(f.handleId, nameOf(f));
     if (f.type === "TEXT") out.textFrames.push(nameOf(f));
   }
   // …and the console BUTTONS a drawn frame is pinned to. W3Champions lays a creep's possible drops
   // over the command card, one icon `BlzFrameSetAllPoints`-ed to each of its twelve buttons: with
   // nowhere to stand they were all drawn in the corner of the screen. Only the ones in use are
-  // looked up, because where a button is has to be measured (ui/hud.ts `consoleButton`).
+  // looked up, because where a button is has to be measured (ui/hud.ts `consoleButton`). A piece of
+  // the top bar is looked up the same way (ui/consoleUi.ts `pieceBox`): Risk Europe writes its
+  // version beside the supply.
   const buttons = new Map<number, FrameObj>();
   for (const f of frames.values()) {
     if (f.origin || !f.points.length || !out.names.has(f.handleId)) continue;
-    let over = false;
+    // …and what hangs on the MINIMAP belongs over it (Risk Europe's own ally-colour button).
+    let over = isMinimapFrame(frames.get(f.parent));
     for (const p of f.points) {
       const rel = p.relative ? frames.get(p.relative) : undefined;
-      if (!rel?.origin || !isConsoleButton(rel.name)) continue;
+      if (!rel?.origin) continue;
+      if (isTopBarPiece(rel.name)) buttons.set(rel.handleId, rel);
+      if (!isConsoleButton(rel.name)) continue;
       buttons.set(rel.handleId, rel);
       over = true;
     }
@@ -235,7 +249,8 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
         node.props.push({ key: "SetPoint", args: [word(mine), str(SCRIPT_UI_43), word("BOTTOMLEFT"), num(p.x), num(p.y)] });
         continue;
       }
-      const rel = out.names.get(p.relative);
+      const game = frames.get(p.relative);
+      const rel = game?.origin && SCREEN_FRAMES.has(game.name) ? SCRIPT_UI_43 : out.names.get(p.relative);
       if (!rel) continue; // anchored to a frame that is not drawn (or is the game's own)
       node.props.push({ key: "SetPoint", args: [word(mine), str(rel), word(POINTS[p.relativePoint] ?? mine), num(p.x * s), num(p.y * s)] });
     }
@@ -373,7 +388,21 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
     (free ? out.root : out.root.children[0]).children.push(built);
   }
   dropDanglingPoints(out.root);
+  centreStrings(out.root);
   return out;
+}
+
+/**
+ * A `String` laid over a whole bar — no size, no anchor, no justification — is written in the
+ * middle of it. That is how every bar a map draws for itself puts its words ("Fight Bonus: 0 / 175"
+ * on Risk Europe's), and not one of those files says so, so it is the engine's default. Ours is
+ * the left edge, which the game's own panels are laid out against (ui/fdf/layout.ts).
+ */
+function centreStrings(n: FdfFrame): void {
+  if (n.type === "STRING" && !n.props.some((p) => p.key === "FontJustificationH" || p.key === "SetPoint" || p.key === "Anchor")) {
+    setProp(n, "FontJustificationH", [word("JUSTIFYCENTER")]);
+  }
+  for (const c of n.children) centreStrings(c);
 }
 
 /**
@@ -390,6 +419,10 @@ function dropDanglingPoints(root: FdfFrame): void {
   const names = new Set<string>();
   const collect = (n: FdfFrame): void => {
     if (n.name) names.add(n.name);
+    if (n.props.some((p) => p.key === "SetPoint" && p.args[1]?.str && SCREEN_FRAMES.has(p.args[1].s ?? ""))) {
+      n.props = n.props.map((p) => (p.key === "SetPoint" && p.args[1]?.str && SCREEN_FRAMES.has(p.args[1].s ?? "")
+        ? { key: p.key, args: p.args.map((a, i) => (i === 1 ? str(SCRIPT_UI_43) : a)) } : p));
+    }
     for (const c of n.children) collect(c);
   };
   collect(root);

@@ -108,6 +108,10 @@ console.log("\na unit that is off the field gets no dot, not even its owner's (i
   check("all five off-field friendlies are gone from the minimap", minimapDots(world, vp).length, 1);
   check("…and the one left is the unit actually standing on the map", minimapDots(world, vp)[0].x, 400);
   check("an ENEMY inside a burrow gets no dot either", minimapDots(world, vp).every((d) => d.owner === 0), true);
+  // `hideOnMinimap` (unitUI "Hide Minimap Display"): Risk Europe sets it on every unit and draws
+  // its own marks, so a dot of ours beside one would be a second, wrong one.
+  world.units.get(7).hideOnMinimap = true;
+  check("a type that asks for no dot has none, on its owner's screen either", minimapDots(world, vp), []);
 }
 
 console.log("\nunits nobody can see are hidden for everyone, whatever the fog says");

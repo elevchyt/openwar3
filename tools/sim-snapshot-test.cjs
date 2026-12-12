@@ -761,6 +761,12 @@ console.log("an Entangled Gold Mine's crew pose reaches EVERY client that can se
     const m = units.find((u) => u.id === 50);
     check(`${who}: the mine plays Stand Work Third`, pickSequence(anims, m, false), 23);
   }
+  {
+    // `hideOnMinimap` shares a word with the chop counter and `hidden`: each must come back alone.
+    const w2 = worldOf([wireUnit({ id: 71, hideOnMinimap: true, chopSeq: 5 }), wireUnit({ id: 72, chopSeq: 6 })]);
+    const back = decodeSnapshot(encodeSnapshot(snapshotFor(w2, viewer(0, { 0: 0 }), 0, 1))).units;
+    check("a unit that asks for no minimap dot says so to a client", back.map((u) => [!!u.hideOnMinimap, !!u.hidden, u.chopSeq]), [[true, false, 5], [false, false, 6]]);
+  }
   check("…while the enemy is still sent no wisp", onWire(viewer(1, { 0: 0, 1: 1 }), 1).filter((u) => u.typeId === "ewsp").length, 0);
   const fogged = snapshotFor(world, viewer(1, { 0: 0, 1: 1 }, { fogBlocksClick: () => true }), 1, 1).units.find((u) => u.id === 50);
   check("a remembered mine stands empty", [fogged?.remembered, fogged && pickSequence(anims, fogged, false)], [true, 1]);

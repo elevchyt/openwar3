@@ -51,6 +51,7 @@ declare module "fengari" {
     lua_pcall(L: LuaState, nargs: number, nresults: number, errfunc: number): number;
     lua_rawgeti(L: LuaState, t: number, n: number): number;
     lua_rawget(L: LuaState, t: number): number;
+    lua_rawequal(L: LuaState, a: number, b: number): boolean;
     lua_remove(L: LuaState, i: number): void;
     lua_insert(L: LuaState, i: number): void;
     lua_replace(L: LuaState, i: number): void;
@@ -70,6 +71,7 @@ declare module "fengari" {
     luaL_checkinteger(L: LuaState, arg: number): number;
     luaL_checknumber(L: LuaState, arg: number): number;
     luaL_checkstring(L: LuaState, arg: number): Uint8Array;
+    luaL_checkany(L: LuaState, arg: number): void;
     luaL_checktype(L: LuaState, arg: number, t: number): void;
   };
 

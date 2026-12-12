@@ -27,7 +27,7 @@ import { AllianceType } from "../sim/alliances";
 import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
-import { frameModel, loadMapScript, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
+import { frameModel, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
 import { decodeGraph, encodeGraph, newEncodeStats, type DecodeReport, type EncodeStats, type GraphDoc } from "../game/save/graph";
 import { registerSaveClasses } from "../game/save/classes";
 import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasses";
@@ -7087,7 +7087,7 @@ export class MapViewerScene {
     // for the local player, as a dialog button's click is.
     this.scriptFrames = new ScriptFrameOverlay(ui, () => this.assetFiles(), skin, (frame, event) => {
       if (!this.replayPlayback) this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
-    }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? null);
+    }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? this.consoleUi?.pieceBox(name) ?? null);
     this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin);
     this.teamResources?.dispose();
     this.teamResources = new MultiboardOverlay(ui, this.liveAssets, skin);
@@ -13710,6 +13710,7 @@ export class MapViewerScene {
       // table that resolves it (empty until a script loads one, which resolves to itself).
       mapName: () => this.mapScript?.interp.rt.resolveTrigStr(this.mapDisplayName) ?? this.mapDisplayName,
       revision: () => this.mapScript?.interp.rt.questsRevision ?? 0,
+      itemsBox: () => (this.mapScript ? questItemsBox(frameModel(this.mapScript.interp.rt)) : null),
       // Done, and Escape: both are doors out of the log that `togglePanel` never sees, and in
       // single-player this panel STOPS THE WORLD. Recompute from what is actually open.
       onClose: () => this.syncPanelPause(),
@@ -15394,6 +15395,7 @@ export class MapViewerScene {
     const layout = stockLayout(model, (h) => this.scriptFrames?.rectOf(h) ?? null);
     this.hud?.applyStockLayout(layout);
     this.consoleUi?.setArtVisible(layout.of("consoleTop").shown, layout.of("consoleBottom").shown);
+    this.consoleUi?.setScriptResources(resourceReadouts(model));
     this.leaderboard?.setChrome(layout.of("leaderboardBackdrop").shown, layout.of("leaderboardTitle").shown);
   }
 
@@ -17268,12 +17270,17 @@ export class MapViewerScene {
       // hold and the click names who boards — and a transport's goes to meet the unit it was
       // given. Unload All is a POINT: the transport flies/sails there and puts its cargo off.
       // The mine's Unload Instant (`Adri`) empties the hold here and now.
-      if (code === "Aloa" || code === "Adro" || code === "Adri") {
+      //
+      // Asked of the BASE code: a hold with two Unload buttons sends their ids (`pressKey` —
+      // Risk Europe's ships carry the game's `Sdro` beside a copy on another hotkey), and an id
+      // that matched nothing here was cast at the point as a spell with no effect.
+      const hold = book?.code ?? code;
+      if (hold === "Aloa" || hold === "Adro" || hold === "Adri") {
         const sel = this.rts.selectedInfo();
         if (!sel) return;
-        if (code === "Aloa" && this.rts.armLoad(sel.id)) this.hud?.setArmed(true);
-        else if (code === "Adro" && this.rts.armUnload(sel.id)) this.hud?.setArmed(true);
-        else if (code === "Adri") this.rts.execute(this.localPlayer, { c: "standdown", buildingId: sel.id });
+        if (hold === "Aloa" && this.rts.armLoad(sel.id)) this.hud?.setArmed(true);
+        else if (hold === "Adro" && this.rts.armUnload(sel.id)) this.hud?.setArmed(true);
+        else if (hold === "Adri") this.rts.execute(this.localPlayer, { c: "standdown", buildingId: sel.id });
         return;
       }
       // Entangle Gold Mine is AIMED: the press puts up a reticle and the next click names the

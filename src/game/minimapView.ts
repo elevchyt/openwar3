@@ -71,6 +71,8 @@ export function hiddenFor(vp: Viewpoint, u: SimUnit): boolean {
  * **Measured in the real client: they get no dot.** So the off-field test is applied
  * first, on its own, and the own-team clause is left doing only the fog job it reads like.
  *
+ * A unit that asks for no dot (SimUnit.hideOnMinimap) gets none, its owner's screen included.
+ *
  * Neutral-passive units — critters, shops, the neutral buildings — never get a dot. They are
  * furniture, and `minimapIcons` paints the ones that get an icon instead.
  */
@@ -81,7 +83,7 @@ export function minimapDots(world: MinimapWorld, vp: Viewpoint): MinimapDot[] {
     // …and a Mechanical Critter is furniture to anybody it is disguised from (SimUnit.critterGuise;
     // the client's copy arrives already named Neutral Passive and is caught by the line above).
     if (u.critterGuise && !vp.seesFor(u.owner)) continue;
-    if (isOffField(u)) continue;
+    if (isOffField(u) || u.hideOnMinimap) continue;
     if (!hiddenFor(vp, u) || u.owner === vp.player) out.push({ x: u.x, y: u.y, owner: u.owner, hero: !!u.isHero });
   }
   return out;
@@ -101,6 +103,7 @@ export interface SnapshotDotUnit {
   devouredBy: number;
   vanished: boolean;
   hidden: boolean;
+  hideOnMinimap?: boolean;
 }
 
 /**
@@ -120,7 +123,7 @@ export function dotsFromSnapshot(units: readonly SnapshotDotUnit[]): MinimapDot[
   const out: MinimapDot[] = [];
   for (const u of units) {
     if (u.neutralPassive) continue;
-    if (isOffField(u)) continue;
+    if (isOffField(u) || u.hideOnMinimap) continue;
     out.push({ x: u.x, y: u.y, owner: u.owner, hero: !!u.isHero });
   }
   return out;

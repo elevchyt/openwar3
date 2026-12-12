@@ -354,6 +354,29 @@ console.log('\n--- a config() that dies still starts everybody apart ---');
   check('print reaches the player', shown.join('|'), '0:2 player(s)\tremaining.');
 }
 
+{
+  // Bribe's Total Initialization — the start-up library of Lua maps, Risk Europe's too — finds
+  // MarkGameStarted by rawget and puts a function of its own over it. In the game both natives
+  // and blizzard.j are raw entries of _G, and blizzard.j's own timer calls whatever is there now.
+  const it = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
+  createLuaMapScript(it).load([
+    "native = type(rawget(_G, 'CreateTimer'))",
+    "missing = type(rawget(_G, 'NoSuchThing'))",
+    "other = type(rawget({ MarkGameStarted = nil }, 'MarkGameStarted'))",
+    "started = 0",
+    "local was = rawget(_G, 'MarkGameStarted')",
+    "kind = type(was)",
+    "if was then rawset(_G, 'MarkGameStarted', function() started = started + 1 was() end) end",
+    "function report() return native .. ' ' .. kind .. ' ' .. missing .. ' ' .. other end",
+    "function count() return started end",
+  ].join('\n'), 'war3map.lua');
+  check('rawget(_G, …) sees the natives and blizzard.j, and nothing else', it.callFunction('report', [])?.s, 'function function nil nil');
+  it.callFunction('InitBlizzardGlobals', []);
+  it.callFunction('MarkGameStarted', []);
+  check('a map\'s wrapper is what the engine calls, once', it.callFunction('count', [])?.n, 1);
+  check('…and reaches the original', it.rt.globals.get('bj_gameStarted')?.b ?? it.rt.globals.get('bj_gameStarted')?.n, true);
+}
+
 if (notes.length) {
   console.log('\nnotes while loading:');
   for (const n of [...new Set(notes)].slice(0, 10)) console.log('   ' + n);

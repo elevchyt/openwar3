@@ -187,6 +187,10 @@ console.log("the order funnel routes board / load / unload");
   // It must NOT be swallowed by castOrder as the ship's own `Slo3` ability (Order=load).
   check('IssueTargetOrder(ship, "load", u)', authority.issueUnitOrder(ship.id, 0, "load", "target", 0, 0, rider.id), true);
   check("…and he is aboard again", ship.garrison, [rider.id]);
+  // "smart" is the right-click, and a right-click on a friendly ship boards it.
+  authority.issueUnitOrder(ship.id, 0, "unload", "immediate", 0, 0, 0);
+  check('IssueTargetOrder(u, "smart", ship)', authority.issueUnitOrder(rider.id, 0, "smart", "target", 0, 0, ship.id), true);
+  check("…boards him too", ship.garrison, [rider.id]);
 }
 
 console.log("…and then the ship SAILS — the other half of the scene");
@@ -552,6 +556,66 @@ console.log("a hold that dies: `Achd` says who goes down with it");
     return grid.walkable(c[0], c[1]);
   }), true);
   check("…beside the wreck", peons.every((p) => Math.hypot(p.x - 400, p.y - 1200) < 400), true);
+}
+
+console.log("the buttons are ORDERS and SPELLS to a map's script, heard before they take effect");
+{
+  // Risk Europe (W3Champions): its ships may load and unload only on a port's pebble, and the
+  // script enforces it by stopping the ship from the order and spell events.
+  const authority = new Authority(world, unitReg, abilities, undefined, undefined);
+  world.captureOrders = world.captureSpells = true;
+  const zep = zeppelin({ x: 600, y: 700, abilities: [{ id: "a010", code: "Aloa", level: 1 }, { id: "a011", code: "Adro", level: 1 }] });
+  const a = unit({ typeId: "hfoo", x: 600, y: 700 });
+  const b = unit({ typeId: "hfoo", x: 620, y: 700 });
+  world.drainOrderEvents(), world.drainSpellEvents();
+  const orders = () => world.drainOrderEvents().map((o) => [o.orderId, o.kind, o.target ? o.target.id : 0]);
+  const spells = () => world.drainSpellEvents().map((s) => `${s.abilityId} ${s.phase}`);
+  const START = (id) => [`${id} channel`, `${id} cast`, `${id} effect`];
+  const END = (id) => [`${id} finish`, `${id} endcast`];
+
+  // (zeppelin(…) stands right beside them; issueGarrison boards such a unit on the spot, so
+  // the passengers are put within walking distance instead.)
+  a.x = 200; b.x = 1000;
+  check("Load is taken", authority.execute(0, { c: "load", transportId: zep.id, unitId: a.id }), true);
+  check('…the script hears "load" (852046) aimed at the passenger', orders(), [[852046, "target", a.id]]);
+  let heard = [];
+  for (let t = 0; t < 900 && !heard.length; t++) { world.tick(1 / 60); heard = spells(); }
+  check("…then the spell, at the door", heard, START("a010"));
+  check("…with nobody aboard yet", zep.garrison, []);
+  world.tick(1 / 60);
+  check("…and a step later he is in, and the spell ends", [zep.garrison, spells()], [[a.id], END("a010")]);
+
+  // Refused at the door, the way the script refuses: stop both.
+  authority.execute(0, { c: "load", transportId: zep.id, unitId: b.id });
+  for (let t = 0, h = []; t < 900 && !h.length; t++) { world.tick(1 / 60); h = spells(); }
+  world.stop(b.id), world.stop(zep.id);
+  world.tick(1 / 60);
+  check("a script's stop at the door keeps him out", [zep.garrison, spells()], [[a.id], ["a010 endcast"]]);
+
+  // One passenger out of the panel.
+  orders();
+  check("a click on his slot is taken", authority.execute(0, { c: "unloadone", buildingId: zep.id, unitId: a.id }), true);
+  check('…"unload" (852047) aimed at him', orders(), [[852047, "target", a.id]]);
+  world.stop(zep.id);
+  world.tick(1 / 60);
+  check("…a stop from the script keeps him aboard", zep.garrison, [a.id]);
+  authority.execute(0, { c: "unloadone", buildingId: zep.id, unitId: a.id });
+  world.tick(1 / 60);
+  check("…and with none he steps off", zep.garrison, []);
+
+  // Unload All.
+  world.issueGarrison(a.id, zep.id);
+  for (let t = 0; t < 300 && !zep.garrison.length; t++) world.tick(1 / 60);
+  orders(), spells();
+  check("Unload All is taken", authority.execute(0, { c: "unloadat", unitId: zep.id, x: 300, y: 900 }), true);
+  check('…"unloadall" (852048) at the point', orders(), [[852048, "point", 0]]);
+  let ev = [];
+  for (let t = 0; t < 900 && !ev.length; t++) { world.tick(1 / 60); ev = world.drainSpellEvents(); }
+  check("…the spell is raised where it came to", [ev.map((s) => s.phase), Math.hypot(ev[0].x - zep.x, ev[0].y - zep.y) < 16], [["channel", "cast", "effect"], true]);
+  check("…with its cargo still aboard", zep.garrison, [a.id]);
+  for (let t = 0; t < 120 && zep.order === "unload"; t++) world.tick(1 / 60);
+  check("…and ends once it is empty", [zep.garrison, spells()], [[], END("a011")]);
+  world.captureOrders = world.captureSpells = false;
 }
 
 console.log(failed === 0 ? "\ntransport: all checks passed" : `\ntransport: ${failed} FAILED`);

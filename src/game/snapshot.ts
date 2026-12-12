@@ -380,6 +380,8 @@ export interface UnitSnapshot {
   devouredBy: number;
   vanished: boolean;
   hidden: boolean;
+  /** SimUnit.hideOnMinimap — a client draws its dots from the payload. Present only when set. */
+  hideOnMinimap?: boolean;
   invisible: boolean;
   ethereal: boolean;
 
@@ -1022,6 +1024,7 @@ export function snapshotFor(
       devouredBy: u.devouredBy,
       vanished: u.vanished,
       hidden: u.hidden,
+      ...(u.hideOnMinimap ? { hideOnMinimap: true } : {}),
       invisible: u.invisible,
       ethereal: u.ethereal,
 

@@ -376,6 +376,10 @@ export class Authority {
       // that says "this widget is a destructable" (RtsController.addDestructible); the local
       // player's own right-click already routes this way, and this is the same rule for a
       // trigger's `IssueTargetOrder(u, "smart", …)` and for a networked command.
+      // smart at a friendly HOLD boards it, as the same right-click does ("smart" IS the
+      // right-click: ORDER_IDS.smart). Risk Europe's Auto-Load sends every soldier near the ship
+      // that way, and a follow left them all standing beside it.
+      else if (s === "smart" && u && t && t.garrisonCap > 0 && this.sim.issueGarrison(unitId, targetId)) ok = true;
       else if (u && t?.targetKey) ok = this.sim.issueAttack(unitId, targetId, true, true, true);
       else if (u && t) ok = this.sim.hostile(u, t) ? this.sim.issueAttack(unitId, targetId, false, true, true) : this.sim.issueFollow(unitId, targetId);
     } else {
@@ -1554,11 +1558,22 @@ export class Authority {
         // Both ends gated: the transport is the one being ordered, and the passenger is
         // ordered too (it walks to meet it) — an ally's Footman is not yours to send anywhere,
         // however friendly the hold's `targs` call it.
-        return this.commands(player, cmd.transportId) && this.commands(player, cmd.unitId) && this.sim.issueLoad(cmd.transportId, cmd.unitId);
+        //
+        // All three are ORDERS a map's triggers hear, under the engine's own numbers: 852046
+        // "load" and 852047 "unload" aimed at the passenger, 852048 "unloadall" at the point
+        // (UI\TriggerData.txt: UnitOrderUnload is a unit-target order, UnitOrderUnloadAll a
+        // point one). Risk Europe remembers the ship's load and unload targets from them.
+        if (!this.commands(player, cmd.transportId) || !this.commands(player, cmd.unitId) || !this.sim.issueLoad(cmd.transportId, cmd.unitId)) return false;
+        this.sim.noteOrder(cmd.transportId, orderStringToId("load"), "target", 0, 0, cmd.unitId);
+        return true;
       case "unloadone":
-        return this.commands(player, cmd.buildingId) && this.sim.unloadOne(cmd.buildingId, cmd.unitId);
+        if (!this.commands(player, cmd.buildingId) || !this.sim.issueUnloadOne(cmd.buildingId, cmd.unitId)) return false;
+        this.sim.noteOrder(cmd.buildingId, orderStringToId("unload"), "target", 0, 0, cmd.unitId);
+        return true;
       case "unloadat":
-        return this.commands(player, cmd.unitId) && this.sim.issueUnloadAt(cmd.unitId, cmd.x, cmd.y);
+        if (!this.commands(player, cmd.unitId) || !this.sim.issueUnloadAt(cmd.unitId, cmd.x, cmd.y)) return false;
+        this.sim.noteOrder(cmd.unitId, orderStringToId("unloadall"), "point", cmd.x, cmd.y, 0);
+        return true;
       case "buyitem": {
         // No ownership gate ON PURPOSE — a Goblin Merchant is Neutral Passive and an ally's
         // Vault is shoppable (Aall). Who may buy is `purchaseItem`'s own judgement: it checks

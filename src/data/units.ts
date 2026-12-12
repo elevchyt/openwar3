@@ -329,6 +329,9 @@ export interface UnitDef {
   // (murloc/gnoll/troll huts, city buildings, centaur tents). Only the former get a
   // house glyph on the minimap.
   minimapIcon: boolean;
+  /** unitUI `hideOnMinimap` ("Art - Hide Minimap Display", `uhom`) — no dot on anybody's minimap.
+   *  Set on no stock unit; W3Champions' Risk Europe draws its own marks and sets it. */
+  hideOnMinimap?: boolean;
   // Unit shadow blob (unitUI shadow columns) — WC3's cheap "shadow system": a soft,
   // directional shadow decal painted on the terrain under the unit. `unitShadow` names a
   // texture in ReplaceableTextures\Shadows\ (Shadow, ShadowFlyer, …); "" = none (SLK "_"),
@@ -814,6 +817,7 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
       requirePlace: ((b ? str(b, "requirePlace") : "") || "").toLowerCase().trim().replace(/^[-_]$/, ""),
       uberSplat: u ? str(u, "uberSplat") : "", // building ground-texture code (UberSplatData.slk)
       minimapIcon: (u ? num(u, "nbmmIcon", 0) : 0) === 1,
+      hideOnMinimap: (u ? num(u, "hideOnMinimap", 0) : 0) === 1,
       // Shadow decal art + geometry (see UnitDef). "_" (SLK "none") → "".
       unitShadow: u ? shadowName(str(u, "unitShadow")) : "",
       buildingShadow: u ? shadowName(str(u, "buildingShadow")) : "",

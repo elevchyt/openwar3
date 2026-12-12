@@ -181,6 +181,50 @@ function Stock takes nothing returns nothing
         call BlzFrameSetVisible(BlzGetFrameByName("InventoryButton_1", 0), true)
     endif
 endfunction
+globals
+    framehandle markA = null
+    framehandle markB = null
+    framehandle onScreen = null
+endglobals
+function Clock takes nothing returns nothing
+    call BlzFrameSetText(BlzGetFrameByName("ResourceBarLumberText", 0), "")
+    call BlzFrameSetText(BlzGetFrameByName("ResourceBarSupplyText", 0), "3")
+    call BlzFrameSetText(BlzGetFrameByName("ResourceBarUpkeepText", 0), "|cffffffff41|r")
+    call BlzFrameClearAllPoints(BlzGetFrameByName("ResourceBarUpkeepText", 0))
+    call BlzFrameSetAbsPoint(BlzGetFrameByName("ResourceBarUpkeepText", 0), FRAMEPOINT_TOPRIGHT, 0.655, 0.597)
+    call BlzFrameSetVisible(BlzFrameGetChild(BlzGetFrameByName("ResourceBarFrame", 0), 1), false)
+endfunction
+function Mark takes real x, real y returns framehandle
+    local framehandle m = BlzCreateFrameByType("BACKDROP", "", BlzGetOriginFrame(ORIGIN_FRAME_MINIMAP, 0), "", 0)
+    call BlzFrameSetSize(m, 0.003, 0.003)
+    call BlzFrameSetTexture(m, "ReplaceableTextures\\TeamColor\\TeamColor00.blp", 0, true)
+    call BlzFrameSetAbsPoint(m, FRAMEPOINT_CENTER, x, y)
+    return m
+endfunction
+function Marks takes nothing returns nothing
+    set markA = Mark(0.05, 0.05)
+    set markB = Mark(0.08, 0.09)
+endfunction
+function MoveMark takes nothing returns nothing
+    call BlzFrameSetAbsPoint(markA, FRAMEPOINT_CENTER, 0.06, 0.05)
+endfunction
+function MarkTip takes nothing returns nothing
+    call BlzFrameSetTooltip(markA, BlzCreateFrameByType("FRAME", "", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0))
+endfunction
+function MarkGone takes nothing returns nothing
+    call BlzDestroyFrame(markB)
+endfunction
+function MarksGone takes nothing returns nothing
+    call BlzDestroyFrame(markA)
+endfunction
+function OnScreen takes nothing returns nothing
+    set onScreen = BlzCreateFrameByType("BACKDROP", "", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    call BlzFrameSetSize(onScreen, 0.02, 0.02)
+    call BlzFrameSetPoint(onScreen, FRAMEPOINT_TOPLEFT, BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), FRAMEPOINT_TOPLEFT, 0.1, -0.03)
+endfunction
+function QuestRoom takes nothing returns nothing
+    call BlzFrameSetSize(BlzGetFrameByName("QuestItemListContainer", 0), 0.01, 0.01)
+endfunction
 function NoToc takes nothing returns boolean
     return BlzLoadTOCFile("Missing.toc")
 endfunction
@@ -334,9 +378,51 @@ check('…and an unmoved one is shown but not moved', [L.of('command5').shown, L
 check('ConsoleTopBar hidden by name; the bottom art is not', [L.of('consoleTop').shown, L.of('consoleBottom').shown], [false, true]);
 check('alpha 0 is carried', L.of('xpBar').alpha, 0);
 check("a stock readout reads the console's live text", g('stockHp').s, '657 / 657');
-check('ConsoleUIBackdrop is as wide as the screen in frame units', +g('stockW').n.toFixed(4), +((1600 / 900) * 0.6).toFixed(4));
+check("ConsoleUIBackdrop is the bottom console's 0.8, the player's HUD scale and not the window's shape", +g('stockW').n.toFixed(4), 0.8);
 check("a setter inside another seat's GetLocalPlayer block does not reach this screen",
   [L.of('item0').shown, L.of('item1').shown], [true, false]);
+
+console.log('\n--- a map that draws its own minimap and its own resource bar (Risk Europe) ---');
+{
+  const { resourceReadouts } = require(join(BUILD, 'compat', 'stockFrames.js'));
+  const bars = () => {
+    const r = resourceReadouts(model) ?? {};
+    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [v.text ?? null, v.shown, v.hover, v.at ? +(v.at.right ?? v.at.left ?? v.at.cx).toFixed(3) : null]]));
+  };
+  check('a resource bar nobody touched is the engine\'s', resourceReadouts(model), null);
+  call('Clock');
+  check('the script\'s words, the moved line and the hints it took off', bars(),
+    { lumber: ['', true, false, null], supply: ['3', true, true, null], upkeep: ['|cffffffff41|r', true, true, 0.655] });
+  resourceReadouts(model).supply.engineWrote('5/10');
+  check('a number the engine writes again is the engine\'s until the script\'s next', bars().supply, [null, true, true, null]);
+
+  const shapes = model.revision;
+  call('Marks');
+  check('two bare pictures on the minimap are marks', model.marks.size, 2);
+  const treeM = buildScriptFrameTree(model, model.lib);
+  check('…which are not frames of the tree', [...model.marks].some((f) => treeM.names.has(f.handleId)), false);
+  const panels = model.revision, marks = model.markRevision;
+  check('(making them is a change of shape)', panels > shapes, true);
+  call('MoveMark');
+  check('moving one repaints the marks and leaves the panels alone', [model.revision - panels, model.markRevision > marks], [0, true]);
+  call('MarkTip');
+  check('one that gets a tooltip is an ordinary frame from then on', [model.marks.size, model.revision > panels], [1, true]);
+  call('MarkGone');
+  check('a destroyed mark is gone', model.marks.size, 0);
+  call('MarksGone');
+
+  const { questItemsBox } = require(join(BUILD, 'compat', 'stockFrames.js'));
+  check('the quest log\'s requirement box is the file\'s own', questItemsBox(model), null);
+  call('QuestRoom');
+  const room = questItemsBox(model);
+  check('…until a script shrinks it', [room.width, room.height].map((v) => +v.toFixed(4)), [0.01, 0.01]);
+
+  // Anchored to the game's UI, a frame is anchored to the 4:3 box.
+  call('OnScreen');
+  const treeS = buildScriptFrameTree(model, model.lib);
+  const onScreen = find(treeS.root, treeS.names.get(g('onScreen').h));
+  check('a SetPoint on ORIGIN_FRAME_GAME_UI is a SetPoint on the box', prop(onScreen, 'SetPoint').map((p) => p[1]), [SCRIPT_UI_43]);
+}
 
 console.log("\n--- the game's own templates (FrameDef.toc) ---");
 const gameButton = model.frames.get(call('GameButton').h);

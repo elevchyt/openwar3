@@ -37,7 +37,7 @@ const world = new SimWorld(grid);
 const EXPECTED = [
   "addHeroXp", "addToStock", "createBlightedGoldMine", "createItem", "enumItems",
   "getHeroSkillPoints", "getHeroXp", "getResourceAmount", "killUnit", "removeUnit",
-  "getTimeOfDay", "getUnitAbilityLevel", "getUnitAcquireRange", "getUnitFacing", "getUnitFlyHeight", "getUnitLevel",
+  "getTimeOfDay", "getUnitAbilityLevel", "getUnitAcquireRange", "getUnitFacing", "getUnitFlyHeight", "getUnitLevel", "getUnitOwner",
   "getUnitMoveSpeed", "getUnitState", "getUnitTurnSpeed", "getUnitTypeId", "getUnitX", "getUnitY",
   "isDawnDuskEnabled", "isPointBlighted", "setBlight", "isUnitPaused", "itemInfo",
   "modifySkillPoints", "pauseUnit", "playerTechCount", "removeFromStock", "removeItem",

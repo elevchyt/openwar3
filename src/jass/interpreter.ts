@@ -605,8 +605,11 @@ export class Interpreter {
    *  wait in any of these places either.
    *
    *  Resolution order: native impl → user function → declared-but-unimplemented native
-   *  (typed default) → unknown (null). Never throws for a missing target. */
-  callFunction(name: string, args: JassValue[], adoptWaits = false): JassValue {
+   *  (typed default) → unknown (null). Never throws for a missing target.
+   *
+   *  `engineOnly` skips the map's own replacement of the name: it is how a Lua map that put its
+   *  own function over a blizzard.j one still reaches the original it wrapped (compat/lua). */
+  callFunction(name: string, args: JassValue[], adoptWaits = false, engineOnly = false): JassValue {
     // The three that START a thread keep their thread rule from here too: run the actions
     // inline, and if they wait, the rest detaches and the caller carries on (execThreadNative,
     // hiveworkshop 275707). A JASS statement reaches that rule by its call site; this door is
@@ -627,7 +630,7 @@ export class Interpreter {
     // A HOST function (a Lua map's own — src/compat/lua/) is the map's code and outranks
     // blizzard.j's, exactly as a JASS map's own definition of a BJ would. It is looked up
     // before `functions` for that reason and after the natives, which are the engine's.
-    const host = this.rt.hostFunctions.get(name);
+    const host = engineOnly ? undefined : this.rt.hostFunctions.get(name);
     if (host) return this.callHost(name, host, args);
     const fn = this.rt.functions.get(name);
     if (fn) {

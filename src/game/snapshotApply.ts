@@ -139,6 +139,7 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   u.devouredBy = s.devouredBy;
   u.vanished = s.vanished;
   u.hidden = s.hidden;
+  u.hideOnMinimap = s.hideOnMinimap;
   u.invisible = s.invisible;
   u.ethereal = s.ethereal;
 

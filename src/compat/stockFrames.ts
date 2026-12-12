@@ -308,6 +308,72 @@ export function stockLayout(model: FrameModel, measure?: (handle: number) => Fra
   return { active, originHidden: hidden, anyShown, of: (w) => read(w), system };
 }
 
+// --- the resource bar ----------------------------------------------------------------------
+// Its four numbers are frames of `UI\FrameDef\UI\ResourceBar.fdf`, the same file and the same
+// names in 1.30.4 and in Reforged, so a script finds them by name. W3Champions' Risk Europe has no
+// lumber, no food and no upkeep and makes a clock of them: the lumber number is blanked, the supply
+// is the TURN, and the upkeep line is moved beside the (reskinned) lumber icon and counts the
+// seconds.
+
+export const RESOURCE_KINDS = ["gold", "lumber", "supply", "upkeep"] as const;
+export type ResourceReadoutKind = (typeof RESOURCE_KINDS)[number];
+const RESOURCE_TEXT: Record<ResourceReadoutKind, string> = {
+  gold: "ResourceBarGoldText", lumber: "ResourceBarLumberText",
+  supply: "ResourceBarSupplyText", upkeep: "ResourceBarUpkeepText",
+};
+/** What `BlzFrameGetChild(ResourceBarFrame, 0…3)` answers: the areas that raise the four tooltips.
+ *  Risk Europe hides 1, 2 and 3, the three readouts it gives another meaning. The names are ours
+ *  (the engine's have none) and so is the order, which is the file's own. */
+export const RESOURCE_HOVER: readonly string[] = RESOURCE_KINDS.map((k) => `ResourceBarFrame.hover.${k}`);
+
+/** One readout as the script left it. */
+export interface ResourceReadout {
+  /** The words the script wrote, or undefined while the number is the engine's own. */
+  text?: string;
+  shown: boolean;
+  /** Its tooltip still answers the mouse. */
+  hover: boolean;
+  /** Where the script pinned it (`StockPlacement`'s edges), when it did. */
+  at?: Pick<StockPlacement, "left" | "right" | "cx" | "top" | "bottom" | "cy">;
+  /** The engine wrote this readout again: its words are on screen until the script's next. */
+  engineWrote(text: string): void;
+}
+export type ResourceReadouts = Partial<Record<ResourceReadoutKind, ResourceReadout>>;
+
+/** The resource bar as the map's script has changed it; null while it has not. Read when the frame
+ *  model's revision moves; a readout's `text` is live after that. */
+export function resourceReadouts(model: FrameModel): ResourceReadouts | null {
+  const named = new Map<string, FrameObj>();
+  for (const f of model.frames.values()) if (f.origin && f.createContext === 0 && f.name.startsWith("ResourceBar")) named.set(f.name, f);
+  if (!named.size) return null;
+  const out: ResourceReadouts = {};
+  let any = false;
+  RESOURCE_KINDS.forEach((kind, i) => {
+    const f = named.get(RESOURCE_TEXT[kind]);
+    const hover = named.get(RESOURCE_HOVER[i])?.visible ?? true;
+    if (!f && hover) return;
+    any = true;
+    const at: StockPlacement = { shown: true, alpha: 1, scale: 1, moved: false };
+    for (const p of f?.points ?? []) {
+      if (p.relative !== 0) continue;
+      pin(at, p.point, p.x, p.y);
+      at.moved = true;
+    }
+    out[kind] = {
+      get text() { return f?.textSet ? f.text : undefined; },
+      shown: f?.visible ?? true,
+      hover,
+      at: at.moved ? at : undefined,
+      engineWrote(text) {
+        if (!f) return;
+        f.text = text;
+        f.textSet = false;
+      },
+    };
+  });
+  return any ? out : null;
+}
+
 /** A placement as a box, given the size the widget has when the script names none. `x` from the
  *  left of the 4:3 box, `y` its BOTTOM edge up from the screen's — the shape ui/hud.ts places. */
 export function stockRect(p: StockPlacement, defW: number, defH: number): { x: number; y: number; w: number; h: number } {
@@ -316,4 +382,19 @@ export function stockRect(p: StockPlacement, defW: number, defH: number): { x: n
   const x = p.left ?? (p.right !== undefined ? p.right - w : (p.cx ?? 0) - w / 2);
   const y = p.bottom ?? (p.top !== undefined ? p.top - h : (p.cy ?? 0) - h / 2);
   return { x, y, w: Math.abs(w), h: Math.abs(h) };
+}
+
+// --- the quest log -------------------------------------------------------------------------
+
+/**
+ * The size a script gave `QuestItemListContainer`, the requirement list's box in
+ * `UI\FrameDef\UI\QuestDialog.fdf`; null while it is the file's own. The description is anchored
+ * under that box, so a map whose quests are pages of text and no requirements (Risk Europe's
+ * "How to Play") shrinks it to nothing and the text takes the whole panel.
+ */
+export function questItemsBox(model: FrameModel): { width: number; height: number } | null {
+  for (const f of model.frames.values()) {
+    if (f.origin && f.createContext === 0 && f.name === "QuestItemListContainer" && f.sized) return { width: f.width, height: f.height };
+  }
+  return null;
 }

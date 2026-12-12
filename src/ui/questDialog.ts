@@ -78,6 +78,9 @@ export interface QuestModel {
   mapName(): string;
   /** The revision counter; the open dialog repaints when it moves. */
   revision(): number;
+  /** The size the map's script gave the requirement list's box, null for the file's own
+   *  (compat/stockFrames.ts `questItemsBox`). */
+  itemsBox?(): { width: number; height: number } | null;
   /**
    * The log CLOSED — by its own Done button, or by Escape.
    *
@@ -273,6 +276,13 @@ export class QuestDialogOverlay {
     const children = dialog.children.map((c) =>
       c.name === "QuestMainContainer" || c.name === "QuestOptionalContainer" ? { ...c, children: c.children.slice() } : c,
     );
+    const items = this.model.itemsBox?.();
+    if (items) {
+      const resize = (f: FdfFrame): FdfFrame => f.name === "QuestItemListContainer"
+        ? { ...f, props: [...f.props.filter((p) => p.key !== "Width" && p.key !== "Height"), prop("Width", num(items.width)), prop("Height", num(items.height))] }
+        : { ...f, children: f.children.map(resize) };
+      for (let i = 0; i < children.length; i++) children[i] = resize(children[i]);
+    }
     const containers = new Map(children.filter((c) => c.name.endsWith("Container")).map((c) => [c.name, c]));
     if (rowTemplate) {
       const quests = this.enabled();

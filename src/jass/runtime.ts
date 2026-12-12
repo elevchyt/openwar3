@@ -853,6 +853,8 @@ export interface EngineHooks {
   // victim one tick after kill() deleted it), and the native falls back to the handle's
   // last-known field. Answering 0 instead hands out the map origin: see SimWorld.getUnitX.
   getUnitX?(unitId: number): number | undefined;
+  /** Whose the unit is NOW, as the script's player number; undefined once it has left the sim. */
+  getUnitOwner?(unitId: number): number | undefined;
   getUnitY?(unitId: number): number | undefined;
   getUnitFacing?(unitId: number): number | undefined;
   /**
@@ -2659,7 +2661,11 @@ export class Runtime {
       ju.x = u.x;
       ju.y = u.y;
       ju.facing = u.facing;
-      ju.player = u.owner;
+      // An event's snapshot says whose the unit WAS when the thing happened, and a queued one may
+      // be delivered after the script has given the unit away. Risk Europe hands a spawner to the
+      // country's new owner and sets its rally point on the next line: the order's event put the
+      // old owner back on the handle, and the spawner made no soldiers.
+      ju.player = this.hooks?.getUnitOwner?.(u.id) ?? u.owner;
       ju.typeId = u.typeId; // a morph keeps the unit — and its handle — under a new type
     }
     return jHandle(hid, "unit");

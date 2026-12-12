@@ -56,8 +56,8 @@ function readUtf8(vfs: DataSource | MpqDataSource, ...paths: string[]): string |
 
 // The map's own FRAMES (the 1.31 UI API — compat/frames.ts) are drawn by ui/scriptFrames.ts,
 // and reach it through this door rather than by an import of the compatibility layer.
-export { DEFAULT_TEXT_HEIGHT, frameModel, isConsoleButton, isMultiboardPiece, type FrameModel, type FrameObj } from "../compat/frames";
-export { stockLayout, stockRect, type FrameBox, type StockLayout, type StockPlacement, type StockText, type StockWidget, type SystemColumn } from "../compat/stockFrames";
+export { DEFAULT_TEXT_HEIGHT, frameModel, isConsoleButton, isMinimapFrame, isMultiboardPiece, isTopBarPiece, type FrameModel, type FrameObj } from "../compat/frames";
+export { RESOURCE_KINDS, questItemsBox, resourceReadouts, stockLayout, stockRect, type ResourceReadout, type ResourceReadouts, type FrameBox, type StockLayout, type StockPlacement, type StockText, type StockWidget, type SystemColumn } from "../compat/stockFrames";
 
 export interface MapScriptEngine {
   interp: Interpreter;

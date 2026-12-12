@@ -41,6 +41,7 @@ import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import { fitLine } from "./fdf/widgets";
 import { wc3ToHtml } from "./wc3Text";
 import type { ResourceKind } from "./hud";
+import { isTopBarPiece, RESOURCE_KINDS, stockRect, type ResourceReadouts } from "../jass/index";
 import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { decodeGameText } from "../vfs/gameText";
 
@@ -174,6 +175,12 @@ export interface ConsoleUiActions {
    *  Returns false when there is no install to render the model from. */
   mountClock(slot: HTMLElement): boolean;
 }
+
+/** ResourceBar.fdf's own name for each number. */
+const READOUT_FRAME: Record<ResourceKind, string> = {
+  gold: "ResourceBarGoldText", lumber: "ResourceBarLumberText",
+  supply: "ResourceBarSupplyText", upkeep: "ResourceBarUpkeepText",
+};
 
 /** What the resource readout shows. Formatted by the caller — the bar only places it. */
 export interface ConsoleResources {
@@ -332,10 +339,63 @@ export class ConsoleUi {
    *  strings when one of them actually changed. */
   update(next: ConsoleResources): void {
     const prev = this.last;
-    if (prev && prev.gold === next.gold && prev.lumber === next.lumber
+    // A readout the map's script has written over is the script's until the ENGINE has something
+    // new to say there: the game writes a number into its frame when the number changes, not every
+    // frame, so whichever wrote last is what is on screen. Risk Europe's turn and seconds stand
+    // because nobody on that map has food or upkeep to change.
+    let wrote = false;
+    for (const kind of RESOURCE_KINDS) {
+      if (prev && prev[kind] !== next[kind]) this.script?.[kind]?.engineWrote(next[kind]);
+      const text = this.script?.[kind]?.text;
+      if (text !== this.wrote[kind]) {
+        this.wrote[kind] = text;
+        wrote = true;
+      }
+    }
+    if (prev && !wrote && prev.gold === next.gold && prev.lumber === next.lumber
       && prev.supply === next.supply && prev.upkeep === next.upkeep) return;
     this.last = next;
     this.paint();
+  }
+
+  /** The resource bar as the map's script has re-dressed it (compat/stockFrames.ts). */
+  setScriptResources(script: ResourceReadouts | null): void {
+    if (!script && !this.script) return;
+    this.script = script;
+    this.applyScriptResources();
+    this.paint();
+  }
+  private script: ResourceReadouts | null = null;
+  private wrote: Partial<Record<ResourceKind, string>> = {};
+
+  /** Put each readout where the script pinned it, and take away what it hid. Again on every build:
+   *  a resize lays the bar out from the file. */
+  private applyScriptResources(screen: FdfScreen | null = this.screen): void {
+    const bar = screen?.frame("ResourceBarFrame");
+    if (!screen || !bar) return;
+    const stage = screen.element.getBoundingClientRect();
+    const host = bar.getBoundingClientRect();
+    // The stage is what the page LAYS OUT; its rects carry the stage's own CSS scale.
+    const css = bar.offsetWidth > 0 ? host.width / bar.offsetWidth : 1;
+    const k = stage.height / UI_HEIGHT; // screen pixels per world unit
+    for (const kind of RESOURCE_KINDS) {
+      const s = this.script?.[kind];
+      const el = screen.frame(READOUT_FRAME[kind]);
+      if (!el) continue;
+      el.style.visibility = s?.shown === false ? "hidden" : "";
+      const zone = bar.querySelector<HTMLElement>(`.console-resource-hover[data-kind="${kind}"]`);
+      if (zone) zone.style.display = s?.hover === false ? "none" : "";
+      if (!s?.at) continue;
+      const r = stockRect({ shown: true, alpha: 1, scale: 1, moved: true, ...s.at }, el.offsetWidth * css / k, el.offsetHeight * css / k);
+      el.style.left = `${(stage.left + stage.width / 2 + (r.x - UI_WIDTH / 2) * k - host.left) / css}px`;
+      el.style.top = `${(stage.bottom - (r.y + r.h) * k - host.top) / css}px`;
+    }
+  }
+
+  /** Where a piece of the top bar is on screen, by its FrameDef name, for the frames a map pins to
+   *  one (compat/frames.ts `isTopBarPiece`). */
+  pieceBox(name: string): DOMRect | null {
+    return isTopBarPiece(name) ? this.screen?.frame(name)?.getBoundingClientRect() ?? null : null;
   }
 
   /**
@@ -349,17 +409,14 @@ export class ConsoleUi {
   private hoverZones(screen: FdfScreen): void {
     const bar = screen.frame("ResourceBarFrame");
     if (!bar || !this.actions.resourceHover) return;
-    const texts: Array<[ResourceKind, string]> = [
-      ["gold", "ResourceBarGoldText"], ["lumber", "ResourceBarLumberText"],
-      ["supply", "ResourceBarSupplyText"], ["upkeep", "ResourceBarUpkeepText"],
-    ];
     let left = 0;
-    for (const [kind, name] of texts) {
-      const el = screen.frame(name);
+    for (const kind of RESOURCE_KINDS) {
+      const el = screen.frame(READOUT_FRAME[kind]);
       if (!el) continue;
       const right = parseFloat(el.style.left) + parseFloat(el.style.width);
       const zone = document.createElement("div");
       zone.className = "console-resource-hover";
+      zone.dataset.kind = kind;
       zone.style.left = `${left}px`;
       zone.style.width = `${Math.max(0, right - left)}px`;
       zone.addEventListener("pointerenter", () => this.actions.resourceHover?.(kind));
@@ -374,10 +431,8 @@ export class ConsoleUi {
   private paint(screen: FdfScreen | null = this.screen): void {
     const r = this.last;
     if (!screen || !r) return;
-    screen.setText("ResourceBarGoldText", r.gold);
-    screen.setText("ResourceBarLumberText", r.lumber);
-    screen.setText("ResourceBarSupplyText", r.supply);
-    screen.setText("ResourceBarUpkeepText", r.upkeep); // its colour is in the string
+    // The upkeep's colour is in its string.
+    for (const kind of RESOURCE_KINDS) screen.setText(READOUT_FRAME[kind], this.script?.[kind]?.text ?? r[kind]);
     // The upkeep label is the one readout a MAP rewrites (war3mapSkin.txt [FrameDef]
     // `UPKEEP_NONE`…), and its frame is a fixed 0.0758 × 0.0164 box: one line. DotA puts its
     // version there ("v6.77b AI 1.1.7 Fun 2.7c"), which wrapped onto a second line the box
@@ -496,6 +551,7 @@ export class ConsoleUi {
           this.backing(built);
           this.paint(built);
           this.hoverZones(built);
+          this.applyScriptResources(built);
           this.mountClock(built);
           this.applyScriptHides(built); // after the clock: it sorts what hangs in each half
           this.applyEnabled(built);
