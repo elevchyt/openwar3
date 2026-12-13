@@ -36,6 +36,13 @@ Inner Fire: the model a unit wears while the buff lasts lives on the buff's own 
 (`buffid1`), with an attachment point beside it. `def.targetArt` is the one-shot CAST flash
 and belongs in `emitEffect`. Reaching for it here renders nothing.
 
+**Auras share their ring.** Nearly every aura's buff row names the same model at the same point
+(`GeneralAuraTarget.mdl` at `origin`), and a unit wears ONE of them however many auras reach it:
+`updateAuraEffects` keys the swirl on the model and its attachment (`auraRingOf`), not on the
+aura. One per aura stacked identical rings under every unit on Mini Dota, whose heroes and towers
+carry most of the auras in the game: 237 rings on 34 units, 18% of a software-rendered frame. An
+aura whose buff has art of its own (a Healing Ward's `ANrmTarget`) still shows it.
+
 A buff row carries **three** different arts and they are not interchangeable:
 
 * `Targetart` — worn **while the buff lasts** (`AbilityDef.buffFx`).
