@@ -628,7 +628,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   pulldown): its cards are READ out of the tables (`data/hotkeyCatalog.ts`), it edits the player's
   file IN PLACE and takes a value set back to the game's own out of it (`data/customKeysDoc.ts` —
   never regenerate the file), tooltips are not editable and re-gild themselves, and Save goes back
-  through the install door's own writer (`PickedInstall.saveCustomKeys`).
+  through the install door's own writer (`PickedInstall.saveCustomKeys`). An AUTOCAST button's left
+  click and key always CAST (only a stance, `isStance`, toggles on them); the switch is the right
+  click, or **Alt + its hotkey**, which is ours (`autocastButton`) and is asked above the minimap
+  column's Alt letters.
 - **Tooltips:** read [`docs/tooltips.md`](docs/tooltips.md) before touching the slab a command button raises, the
   world hover slab, or anything that composes a line into either. Do **not** go looking for its FrameDef — there
   isn't one, and `UI\MiscUI.txt` says why in as many words ("not created through the use of FrameDef files"). Its

@@ -87,6 +87,39 @@ export function gridCommandSlot(code: string): number {
   return GRID_CARD_CODES.indexOf(code);
 }
 
+/** As much of a card button as finding it by key needs (ui/hud.ts `CommandButton`). */
+interface KeyedButton {
+  row: number;
+  col: number;
+  hotkey: string;
+  altId?: string;
+  disabled?: boolean;
+  passive?: boolean;
+}
+
+/**
+ * The button an ALT + hotkey press switches the AUTOCAST of, or undefined when the chord names
+ * none. The key is the button's own under the scheme in force: its place (Grid) or its letter
+ * (Legacy, Custom). The right click is the only way to do this in the original; the chord is OURS,
+ * the developer's request.
+ *
+ * Only a button that HAS a right-click meaning answers, so on any other card Alt + letter is what
+ * it always was: the minimap column's Alt-A/G/T/R, or the order under an Alt press. A letter is
+ * read off `key` first and then off `code`, because macOS composes a character out of Option +
+ * letter ("®" for R).
+ */
+export function autocastButton<B extends KeyedButton>(e: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "key" | "code">, card: readonly B[]): B | undefined {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return undefined;
+  const live = card.filter((c) => c.altId && !c.disabled && !c.passive);
+  if (gridHotkeys()) {
+    const slot = gridCommandSlot(e.code);
+    return slot < 0 ? undefined : live.find((c) => c.row * 4 + c.col === slot);
+  }
+  const printed = e.key.toUpperCase();
+  const physical = /^Key([A-Z])$/.exec(e.code)?.[1];
+  return live.find((c) => c.hotkey === printed) ?? (physical ? live.find((c) => c.hotkey === physical) : undefined);
+}
+
 /** The inventory slot this physical key uses, or -1. */
 export function gridInventorySlot(code: string): number {
   return GRID_INVENTORY_CODES.indexOf(code);

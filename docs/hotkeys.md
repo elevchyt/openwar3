@@ -50,6 +50,19 @@ that is where the key came from (`|cffffcc00M|rove`), and a grid key is nowhere 
 "Potion of Healing (T)" — in the parentheses and the `|cfffed312` gold the game's own
 `ITEM_NAME_HOTKEY` uses for exactly this.
 
+## Alt + hotkey: the autocast switch
+
+The original has one way to switch an autocast, a right click on its button. **Alt + that button's
+hotkey** does the same here, and it is OURS (the developer's request). The plain key, like the left
+click, CASTS: `pushAbilityButtons` gives every autocast button `ability:` as its `id` and `autocast:`
+as its `altId`, and only a stance (`isStance`: Defend, Magic Defense, Prioritize) has the toggle on
+both.
+
+`autocastButton` ([`hotkeys.ts`](../src/data/hotkeys.ts)) finds the button under whichever scheme is
+on, by place or by letter, and only among buttons with an `altId`. The HUD asks it **before** the
+minimap column's Alt-A/G/T/R, because half the game's autocasts are on R. So with a Priestess's Searing
+Arrows up Alt-R is the arrows, and with anything else selected it is the creep camps again.
+
 ## Custom — `CustomKeys.txt`
 
 **The format documents itself.** `CustomKeyInfo.txt` ships in every install and is the source for
@@ -166,7 +179,7 @@ unit's command card, and the selected button's key.
   key on every card. Everything else is fixed in 1.30.4 and shown read-only in the game's own
   words: `UI\HelpStrings.txt` (the in-game Help page) sorted by key, the minimap column's
   `MINIMAP*TOOLTIP` strings for Alt-G/T/A/R, Tip50 for the keypad pockets, Tip53 for Shift, and
-  our own "-" (issue #131).
+  our own "-" (issue #131) and Alt + hotkey.
 * **Esc, Shift, Tab, Alt, Ctrl, F1–F12 and the number row are reserved** (`reservedKey`) — each
   already means something on every card (cancel, queue/add, subgroups, the two held-order
   modifiers, heroes and menus, the ten control groups), and the HUD answers them before it asks

@@ -232,6 +232,7 @@ export const SUITES = {
     "sim-audio-nostack-test.cjs",
     "sim-options-test.cjs",
     "custom-keys-test.cjs",
+    "autocast-hotkey-test.cjs",
     "custom-keys-editor-test.cjs",
     "sim-profiles-test.cjs",
     "campaign-progress-test.cjs",

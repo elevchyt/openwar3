@@ -36,7 +36,7 @@ import { ARMY_ICON, CHAT_ICON, LEFT_CLICK_ICON, RIGHT_CLICK_ICON, TOWN_ICON } fr
 import { matchHost } from "./gamepad";
 
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
-import { gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
+import { autocastButton, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
 import { cooldownSweep } from "./cooldownSweep";
 
 /** Which upkeep band a food count falls in: 0 none, 1 low, 2 high — at the bands of this match
@@ -144,7 +144,8 @@ export interface CommandButton {
   modal?: boolean;
   /** What a RIGHT-click on this button runs instead of `id`. An autocastable ability is the
    *  one button in WC3 that answers to both buttons: left casts it now, right flips whether
-   *  the unit casts it by itself (issue #106). Absent on everything else. */
+   *  the unit casts it by itself (issue #106). Alt + the button's hotkey runs it too, which is
+   *  ours (data/hotkeys.ts autocastButton). Absent on everything else. */
   altId?: string;
   cooldownLeft?: number; // seconds remaining on the ability's cooldown (0/undefined = ready)
   cooldownFrac?: number; // remaining fraction 0..1 (drives the radial sweep)
@@ -2309,6 +2310,17 @@ export class GameHud {
     if ((e.ctrlKey || e.metaKey) && e.code === "KeyC") {
       e.preventDefault();
       this.driver.toggleCameraLock();
+      return;
+    }
+    // Alt + an autocast ability's hotkey switches its autocast, as a right click on the button
+    // does (data/hotkeys.ts autocastButton). Asked ABOVE the minimap column's Alt letters: half
+    // the autocasts in the game are on R (Searing Arrows, Repair, Renew…) and Alt-R is the creep
+    // camps' toggle, so below it the chord would be dead on exactly those. The column keeps every
+    // letter the selected card has no autocast on, and its buttons are there to click regardless.
+    const auto = e.altKey ? autocastButton(e, this.driver.commandCard()) : undefined;
+    if (auto) {
+      e.preventDefault();
+      this.driver.runCommand(auto.altId!);
       return;
     }
     // Alt-A cycles the Ally Color Mode — the game's own binding, printed in the button's

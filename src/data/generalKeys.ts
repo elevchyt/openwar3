@@ -16,7 +16,8 @@
 // Three groups have keys the page does not list. Their words come from where the game prints
 // them instead: the minimap column's tooltips (GlobalStrings.fdf `MINIMAP*TOOLTIP`, each with its
 // `Alt-` key in parentheses), Tip50 for the pockets (UI\TipStrings.txt: 7/8, 4/5, 1/2 "on the
-// number keypad"), and the one binding that is OURS, "-" for the whole army (issue #131).
+// number keypad"), and the two bindings that are OURS: "-" for the whole army
+// (issue #131) and Alt + an autocast ability's own hotkey.
 
 import type { CatalogButton } from "./hotkeyCatalog";
 
@@ -159,6 +160,8 @@ export function generalKeys(src: GeneralSources): GeneralKey[] {
   // The Help page names Alt and Ctrl held over an order but not Shift, which the game teaches in
   // a loading-screen tip instead (Tip53, quoted at RESERVED_KEYS).
   out.push({ group: "orders", keys: "Shift", note: "(when held issuing a command)", text: "Queue the order after the unit's current ones." });
+  // Ours: the original switches an autocast by right click alone (data/hotkeys.ts autocastButton).
+  out.push({ group: "orders", keys: "Alt + Hotkey", text: "Turn the ability's autocast on or off, as a right click on its button does." });
   // Ours (issue #131): "-" is a control group the game keeps for you — every unit that fights.
   out.push({ group: "selection", keys: "-", text: "Select your whole army. Two rapid presses center view on it." });
   // Tip50: "The top two item slots correspond to 7 and 8; the middle two slots, to 4 and 5; and
