@@ -621,7 +621,9 @@ function paintMinimap(
   const box = s.frame("MinimapImage");
   if (!art || !box) return;
   if (!poster && preview && icons) drawPreviewMarkers(art, info, preview, icons);
-  box.style.background = `url(${art.toDataURL()}) 0 0/100% 100% no-repeat`;
+  // On BLACK, as the game draws it: a map that is not square leaves the rest of its minimap
+  // transparent, and the loading art showed through the bars.
+  box.style.background = `url(${art.toDataURL()}) 0 0/100% 100% no-repeat #000`;
 }
 
 /** A GlobalStrings lookup with a literal to fall back on. */

@@ -623,10 +623,13 @@ export class MapBrowser {
  *  pane is only its frame and its labels. */
 const NAME_ROW = ["MaxPlayersIcon", "MapNameValue"];
 
-/** The FDF's author badge — MapInfoPane's `AuthIcon`, the Blizzard emblem beside the name.
- *  Taken OUT — the developer's call, not the game's. Hidden rather than removed from the tree,
- *  so the FDF's chain off it still resolves. */
+/** The FDF's author badge — MapInfoPane's `AuthIcon`, the Blizzard emblem beside the name of
+ *  one of its own maps (`MapInfo.official`), hidden on anybody else's. */
 const AUTHOR_BADGE = "AuthIcon";
+/** What the emblem is drawn with. The FDF names `bnet-blizzard.blp`, the bare lettering, and the
+ *  engine swaps it: 1.30.4's exe names a family of `Icon-Map-*` scrolls beside the frame
+ *  (Authenticated, Blizzard, Unknown…), and the real client shows this one on its own maps. */
+const AUTHOR_BADGE_ART = "ui\\widgets\\glues\\Icon-Map-Blizzard.blp";
 const VALUES = ["SuggestedPlayersValue", "MapSizeValue", "MapTilesetValue"];
 
 /** Write the blurb. On a pane that made it scrollable (`makeBlurbScrollable`) it is a TEXTAREA
@@ -671,7 +674,7 @@ export function fillMapInfo(
     if (el) el.style.display = ""; // back from the empty state — and before centreNameRow measures them
   }
   const author = s.frame(AUTHOR_BADGE);
-  if (author) author.style.display = "none";
+  if (author) author.style.display = info.official ? "" : "none";
   s.setText("MaxPlayersValue", String(info.maxPlayers));
   s.setText("MapNameValue", info.name);
   s.setText("SuggestedPlayersValue", info.recommendedPlayers || `${info.maxPlayers} players`);
@@ -725,9 +728,8 @@ function minimapPicture(
 }
 
 /**
- * Centre the name row — the player-count badge and the map's name (the author badge is gone,
- * `AUTHOR_BADGE`) — as one
- * group over the pane. The engine sizes a TEXT frame to its TEXT and then anchors it, so the
+ * Centre the name row — the player-count badge, the map's name and, on an official map,
+ * Blizzard's emblem (`AUTHOR_BADGE`) — as one group over the pane. The engine sizes a TEXT frame to its TEXT and then anchors it, so the
  * three sit shoulder to shoulder whatever the name's length; our layout solver gives a text
  * frame a fixed box instead, so the row has to be measured once the name is in.
  *
@@ -762,6 +764,8 @@ function centreNameRow(s: FdfScreen): void {
   }
 
   const gap = badge.offsetWidth * 0.13; // the FDF's 0.0025 against the badge's own 0.01875
+  const emblem = s.frame(AUTHOR_BADGE);
+  const author = emblem && emblem.style.display !== "none" ? emblem : null;
   const room = Math.floor(pane.clientWidth - 2 * (badge.offsetWidth + gap));
   // Two lines of the FDF's own type (paintText's line-height 1.2), plus the 2 px of slack below.
   const maxH = Math.max(baseH, Math.ceil(2 * 1.2 * baseFont) + 2);
@@ -789,15 +793,18 @@ function centreNameRow(s: FdfScreen): void {
   name.style.height = `${height}px`;
   name.style.top = `${baseTop + baseH - height}px`; // grow up: the row's BOTTOM is the anchor
 
-  const left = Math.round((pane.clientWidth - (badge.offsetWidth + gap + width)) / 2);
+  const authorW = author ? gap + author.offsetWidth : 0;
+  const left = Math.round((pane.clientWidth - (badge.offsetWidth + gap + width + authorW)) / 2);
   badge.style.left = `${left}px`;
   name.style.left = `${left + badge.offsetWidth + gap}px`;
+  if (author) author.style.left = `${left + badge.offsetWidth + gap + width + gap}px`;
   // The badge sits on the middle of the name's TEXT, however many lines it runs to — not of
   // its frame: the frame keeps a little slack under the line for the descenders, so its middle
   // is below the text's and a badge centred on it read low beside the name.
   const top = baseTop + baseH - height;
   const middle = top + span.offsetTop + span.offsetHeight / 2;
   badge.style.top = `${middle - badge.offsetHeight / 2}px`;
+  if (author) author.style.top = `${middle - author.offsetHeight / 2}px`;
 }
 
 /** Stamp the lobby's markers onto a copy of the map's own minimap picture. */
@@ -1089,12 +1096,13 @@ export function layoutInfoPane(pane: FdfFrame, box: PaneBox): FdfFrame {
   // zero box rather than clipping it, so the LAN summary wore Echo Isles' description across
   // its map name.)
 
-  // The name row: the player-count badge, then the map's name, then the author badge (hidden,
-  // AUTHOR_BADGE) — the FDF chains all three to each other, so only the badge needs placing,
+  // The name row: the player-count badge, then the map's name, then the author badge
+  // (AUTHOR_BADGE) — the FDF chains all three to each other, so only the badge needs placing,
   // and the row is re-centred on the name's real width once it is in (centreNameRow).
   // NAME_ROW_TOP sits it high enough that a descender clears the minimap's border.
   setProp(findFrame(pane, "MaxPlayersIcon"), "SetPoint", [arg("TOPLEFT"), str("MapInfoPane"), arg("TOPLEFT"), num(0.03), num(-NAME_ROW_TOP)]);
   size(findFrame(pane, "MapNameValue"), 0.14, 0.019);
+  setProp(findFrame(pane, AUTHOR_BADGE), "BackdropBackground", [str(AUTHOR_BADGE_ART)]);
   // The count sits INSIDE its badge: the engine sizes the TEXT frame to its digit and then
   // centres it on the icon, which for a frame we size to the icon is the same as centring
   // the text in it. (Left as it comes off StandardSmallTextTemplate, the digit lands on the
