@@ -2679,7 +2679,9 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
    is — one attribute, set from one function. */
 .hud-hp-value[data-state="yellow"] { color: #e0d84a; }
 .hud-hp-value[data-state="red"] { color: #e85048; }
-.hud-mp-value { font-size: 13px; color: #4a7cff; white-space: nowrap; }
+/* Reforged's pale blue-white, not classic's blue (the developer's pick): sampled off a Reforged
+   screenshot, the mean of the brightest, fully covered pixels of the number's strokes. */
+.hud-mp-value { font-size: 13px; color: #d2defc; white-space: nowrap; }
 .hud-mp-value:empty { display: none; }
 
 /* Detail panel: the unit's name + damage/armor, always
