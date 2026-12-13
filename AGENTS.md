@@ -770,9 +770,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   exception is an ALTERED MELEE map, whose script runs all eight `Melee*` init calls
   (`runsMeleeInit` — the all-random "ATR" maps): it plays those, and meets their random-hero
   altars with `settleHeroSlots` (a hero in no slot is ADOPTED; a slot whose hero no altar or
-  Tavern can supply trains a random entry the altar still allows). The three custom
+  Tavern can supply trains a random entry the altar still allows). The custom
   maps that DO have it are seated somewhere else entirely (`startCandyWarAI`,
-  `startWarChasersAI`, `startGrandPrixAI`), and none goes through `StartMeleeAI`.
+  `startWarChasersAI`, `startGrandPrixAI`, `startBalanceAI`, `startMiniDotaAI` — listed for the map
+  details' "Computer+ Compatible" sash in `src/ai/plus/customMaps.ts`), and none goes through `StartMeleeAI`.
   CREEPING is PRICED, never measured in food ([`plus/power.ts`](src/ai/plus/power.ts)): a camp's
   combined level already says how hard it is on the game's own green/orange/red scale, and a
   party is priced by √Σ(dps × current hp) × a hero factor — FOOD is not what an army is worth,
@@ -1175,6 +1176,16 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   past 2500 from the pillar — so while the pillar stands every move is clamped inside it
   (`insideWall`); the ENDING removes the pillar, and the end boss is `udg_end_boss`, its void traps
   read off what they ARE (an unhittable burning aura, `hazardOf`), never their ids.
+- **Mini Dota:** read [`docs/mini-dota-ai.md`](docs/mini-dota-ai.md) before touching
+  [`src/ai/plus/minidota/`](src/ai/plus/minidota/). It is Computer+ as a LANE hero on the map
+  W3Champions hosts, seated by `startCustom` on hero seats 0–4/6–10 when the script has the map's eight
+  trigger functions, and it must serve every copy of the lineage (0.49 … Reforged 1.4.3), so units,
+  items and shops are known by what they DO, never by id. The bounty goes to whoever lands the kill:
+  it last hits, and denies its own creeps under 25 %. A drink is broken by any hit, so it is drunk out
+  of reach. An item must SUIT its hero's attribute (`items.ts` `suits`). The difficulties are a ladder
+  (`profile.ts`), none of it the game's. The "Computer+ Compatible" sash on a map's details
+  (`src/ui/plusBadge.ts`) is for CUSTOM maps only, off `src/ai/plus/customMaps.ts`: a new map AI goes
+  in that list.
 - **Download Maps:** read the headers of [`src/ui/mapSites.ts`](src/ui/mapSites.ts) and
   [`electron/mapSitesView.mjs`](electron/mapSitesView.mjs) before touching the map list's
   download glyph (right end of the search box) or its dialog. EpicWar is READ — searched and

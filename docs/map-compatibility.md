@@ -1588,8 +1588,21 @@ TeamViewer, libraries many maps share. What they asked for:
 * **A lookup inside a `GetLocalPlayer` block is not refused** ([multiplayer.md](multiplayer.md),
   item 7b).
 
-Empty seats get a hero from the script and nobody to play it: there is no computer player for this
-map.
+* **A weapon slot the base table leaves out.** Its towers are declared armed by the MAP's own unit
+  edits (Targets Allowed on a type with none). `declareSlots` (objectData.ts) arms the slot whichever
+  edit states it, in whatever order; read off the base row alone, no tower ever fired.
+
+Computer+ plays it, every copy ([mini-dota-ai.md](mini-dota-ai.md)). The older ones asked for more:
+
+* **A zero-byte archive entry is an empty file**, not a missing one (`vfs/mpq.ts`), and an emptied
+  `*Func.txt` answers with the strings its `*Strings.txt` twin carries (`vfs/mapTables.ts`).
+* **`realHP`, `realM` and `realdef` are a spreadsheet's answer, not a source.** An optimiser drops
+  them, and a 0.49 hero was born with 90 hit points and no mana. `loadUnitRegistry` works a hero's
+  life, mana and armour out of the base columns and his attributes; the install's own derived columns
+  agree on every hero it ships.
+* **A dead unit still has a side.** `IsUnitAlly(GetTriggerUnit(), p)` in a death trigger asks about a
+  unit the sim has already let go; answered "no", both sides' revive triggers refused and nobody came
+  back. The handle's own player answers (`isUnitAlly`, jassHooks.ts), as its type does for `IsUnitRace`.
 
 ### W3Champions' melee maps — a library in front of the game
 

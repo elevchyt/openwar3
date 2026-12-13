@@ -2498,7 +2498,7 @@ function buffFree(t: SimUnit, lvl: AbilityLevel): boolean {
  *   aimed at an enemy, single      → nuke if it does damage, else disable
  *   a bare self-cast               → buff
  */
-function roleOf(def: AbilityDef, lvl: AbilityLevel): Role | null {
+export function roleOf(def: AbilityDef, lvl: AbilityLevel): Role | null {
   const named = ROLE_OF.get(def.code);
   if (named) return named;
   const F = targetFlagSet(def.targetFlags);

@@ -70,6 +70,7 @@ import { ComputerPlusAi, type ConcedeReading, type PlusHost, type PlusLogReading
 import { CandyWarAi, type CandyHost } from "../ai/plus/candy";
 import { WarChasersAi } from "../ai/plus/warchasers";
 import { BalanceAi, type BalancePort } from "../ai/plus/balance";
+import { MiniDotaAi, type MiniDotaPort } from "../ai/plus/minidota";
 import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/grandprix";
 import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
@@ -1277,6 +1278,7 @@ export class RtsController {
     this.warChasers = null;
     this.grandPrix = null;
     this.balance = null;
+    this.miniDota = null;
   }
 
   /** The lobby's answer for each computer seat — where it starts, how hard it plays, and which
@@ -1400,10 +1402,10 @@ export class RtsController {
     // what it adds is a rule on top (a random hero out of the altar), and Computer+ meets that
     // with its altar fallback (plus/index.ts `settleHeroSlots`).
     //
-    // The two custom maps that DO have Computer+ are seated somewhere else entirely and are
-    // untouched by this — Extreme Candy War through `startCandyWarAI` and WarChasers through
-    // `startWarChasersAI`, each with its own AI object and its own rules for that one map
-    // (docs/candy-war-ai.md, docs/warchasers-ai.md). Neither goes through `StartMeleeAI`,
+    // The custom maps that DO have Computer+ are seated somewhere else entirely and are
+    // untouched by this — Extreme Candy War (`startCandyWarAI`), WarChasers (`startWarChasersAI`),
+    // Azeroth Grand Prix, Test of Balance and Mini Dota, each with its own AI object and its own
+    // rules for that one map (src/ai/plus/customMaps.ts lists them). None goes through `StartMeleeAI`,
     // because a scenario runs none of the melee library.
     // …and in a CAMPAIGN chapter, never at all (`pickAi` answers "melee" with
     // `plusRefused: "campaign"`, silently — a chapter offers no switch to have ticked).
@@ -1469,6 +1471,8 @@ export class RtsController {
   private grandPrix: GrandPrixAi | null = null;
   /** Computer+ on Test of Balance (src/ai/plus/balance/) — null on every other map. */
   private balance: BalanceAi | null = null;
+  /** Computer+ on Mini Dota (src/ai/plus/minidota/) — null on every other map. */
+  private miniDota: MiniDotaAi | null = null;
   /** Selections a COMPUTER made this step (`selectForAi`), raised with the local player's own in
    *  `drainSelectionEvents`. */
   private aiSelections: SelectionEvent[] = [];
@@ -1545,6 +1549,22 @@ export class RtsController {
   startBalanceAI(seats: ReadonlyArray<{ player: number; difficulty: number }>, port: BalancePort): void {
     if (!this.plusHost || !seats.length) return;
     const ai = (this.balance ??= new BalanceAi(this.plusHost));
+    ai.attach(port);
+    for (const s of seats) ai.add(s.player, s.difficulty, this.meleeSeed);
+  }
+
+  /**
+   * Seat Computer+ on MINI DOTA's hero seats (src/ai/plus/minidota/, docs/mini-dota-ai.md).
+   *
+   * The same seam as `startCandyWarAI`, for the other lane map and for every version of it. `port` is
+   * the Reforged copies' hero-picker window, which is the script's and so the scene's; the older
+   * copies sell their heroes out of taverns, which the AI walks to and buys from through `execute`.
+   * Nothing is granted: the seat's gold, its income and its place on the board come from the map's
+   * own init, because the script is told the seat is a player's (`runMapScript`'s `onBoot`).
+   */
+  startMiniDotaAI(seats: ReadonlyArray<{ player: number; difficulty: number }>, port: MiniDotaPort): void {
+    if (!this.plusHost || !seats.length) return;
+    const ai = (this.miniDota ??= new MiniDotaAi({ ...this.plusHost, heroKills: () => this.sim.heroKills }));
     ai.attach(port);
     for (const s of seats) ai.add(s.player, s.difficulty, this.meleeSeed);
   }
@@ -5922,6 +5942,7 @@ export class RtsController {
         if (this.warChasers?.active && this.seeded) this.warChasers.tick(dt);
         if (this.grandPrix?.active && this.seeded) this.grandPrix.tick(dt);
         if (this.balance?.active && this.seeded) this.balance.tick(dt);
+        if (this.miniDota?.active && this.seeded) this.miniDota.tick(dt);
         if (this.seatDriver && this.seeded) this.seatDriver.tick(dt);
       }
       // A map's OWN AI script (a campaign's `o03_blue.ai`, Monolith's creep players) is part of
@@ -10266,6 +10287,7 @@ export class RtsController {
     this.computerPlus?.heard(line, heard);
     this.candyWar?.heard(line, heard);
     this.warChasers?.heard(line, heard);
+    this.miniDota?.heard(line, heard);
   }
 
   /** HOST: a client asked for the match to stop or start again (already stamped with a real

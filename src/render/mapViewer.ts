@@ -41,6 +41,7 @@ import { mintedOrders, restoreMintedOrders } from "../jass/orders";
 import { jStr, JNULL, type JassValue } from "../jass/values";
 import { learnOrderStrings } from "../jass/orders";
 import { localizedHotkey } from "../jass/natives/text";
+import { intToRawcode } from "../jass/lexer";
 import { neutralSlot, PlayerSlot, setWidePlayerTable } from "../data/enums";
 import { scriptBoardSizes, ScriptFrameOverlay } from "../ui/scriptFrames";
 import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpreter";
@@ -161,6 +162,8 @@ import { HERO_SEATS as CANDY_HERO_SEATS, isCandyWarScript } from "../ai/plus/can
 import { HERO_SEATS as WARCHASERS_HERO_SEATS, isWarChasersScript } from "../ai/plus/warchasers/map";
 import { RACER_SEATS as GRAND_PRIX_SEATS, isGrandPrixScript } from "../ai/plus/grandprix/map";
 import { isBalanceScript, isHeroSeat as isBalanceHeroSeat } from "../ai/plus/balance/map";
+import { MINI_DOTA_SEATS, PICKER as MINI_DOTA_PICKER, isMiniDotaScript } from "../ai/plus/minidota/map";
+import type { MiniDotaPort } from "../ai/plus/minidota";
 import type { GrandPrixPort } from "../ai/plus/grandprix";
 import { playerLabels } from "../ui/playerSlots";
 import { ModelViewerScene } from "./modelViewer";
@@ -2437,6 +2440,7 @@ export class MapViewerScene {
       baseUrls.delete(path);
     }
 
+    setMapMiscOverlay(null); // folded with the INSTALL's attribute constants — see `syncDataSet`
     // The object tables are read through a source a map can lay its OWN tables over
     // (src/vfs/mapTables.ts); with no map on it yet it is the install.
     const tables = new MapTableSource(vfs);
@@ -2458,6 +2462,10 @@ export class MapViewerScene {
    * them — and once more by the next map that does not, to put the install's back.
    */
   private syncDataSet(map: DataSource): void {
+    // A hero type is folded with the attribute constants as its table is read (units.ts), so the
+    // last map's own `war3mapMisc.txt` must be off before that: a ChangeLevel loads this scene
+    // while the one it replaces still stands. `loadMapMisc` lays this map's on and re-folds.
+    setMapMiscOverlay(null);
     const want = dataSetFolder();
     const shadowed = this.tables.shadows(map);
     const mapTables = shadowed.length > 0;
@@ -5373,6 +5381,15 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && isBalanceHeroSeat(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.grandPrixPort());
     }
+    // COMPUTER+ ON MINI DOTA (src/ai/plus/minidota/, docs/mini-dota-ai.md), any version of it — the
+    // same seam. Told by the script's own trigger FUNCTIONS, which every copy keeps; the two armies'
+    // seats (5 and 11) are the map's own and never ours.
+    const scriptFunctions = this.mapScript?.interp.rt.functions;
+    if (scriptFunctions && isMiniDotaScript(scriptFunctions)) {
+      this.rts.startMiniDotaAI(config.slots
+        .filter((s) => s.controller === "computer" && MINI_DOTA_SEATS.has(s.id))
+        .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.miniDotaPort());
+    }
     if (save) this.applySave(save);
     this.rts.holdWorld(false); // the map has had its say — let the world run
     console.info(`[openwar3] Custom map: ${seeds.length} pre-placed player unit(s) seeded owned (issue #33)${dummies ? `, plus ${dummies} model-less dummy unit(s)` : ""}.`);
@@ -6195,6 +6212,44 @@ export class MapViewerScene {
       },
     };
   }
+
+  /**
+   * A COMPUTER's door onto Mini Dota's hero-picker WINDOW (src/ai/plus/minidota/): what it offers,
+   * and a click on a hero's button followed by one on Accept — the same two frame events a person's
+   * mouse raises (`fireFrameEvent`), so the map hands over the hero by its own path and a replay
+   * hears the clicks as it hears anybody's. The window is the script's: its buttons are found in the
+   * script's own arrays, looked up live. A copy of the map without one answers null.
+   */
+  private miniDotaPort(): MiniDotaPort {
+    const FRAMEEVENT_CONTROL_CLICK = 1; // common.j 1.31: ConvertFrameEventType(1)
+    const interp = (): MapScriptEngine["interp"] | undefined => this.mapScript?.interp;
+    const frameOf = (v: JassValue | undefined): { handle: number; visible: boolean; enabled: boolean } | null => {
+      const d = v?.k === "handle" ? interp()?.rt.data<{ visible?: unknown; enabled?: unknown }>(v) : undefined;
+      return v?.k === "handle" && d ? { handle: v.h, visible: d.visible === true, enabled: d.enabled === true } : null;
+    };
+    const button = (i: number): ReturnType<typeof frameOf> => frameOf(interp()?.rt.globalArrays.get(MINI_DOTA_PICKER.frames)?.get(i));
+    return {
+      picker: () => {
+        const rt = interp()?.rt;
+        const count = rt?.globals.get(MINI_DOTA_PICKER.count);
+        if (!rt || count?.k !== "int") return null;
+        const heroes: Array<{ button: number; typeId: string }> = [];
+        for (let i = 1; i <= count.n; i++) {
+          const code = rt.globalArrays.get(MINI_DOTA_PICKER.codes)?.get(i);
+          if (code?.k === "int" && code.n > 0 && button(i)?.enabled) heroes.push({ button: i, typeId: intToRawcode(code.n) });
+        }
+        return { open: frameOf(rt.globals.get(MINI_DOTA_PICKER.accept))?.visible === true, heroes };
+      },
+      pick: (player, index) => {
+        const it = interp();
+        const b = button(index);
+        const accept = frameOf(it?.rt.globals.get(MINI_DOTA_PICKER.accept));
+        if (!it || !b || !accept || this.replayPlayback) return;
+        it.fireFrameEvent(b.handle, FRAMEEVENT_CONTROL_CLICK, player);
+        it.fireFrameEvent(accept.handle, FRAMEEVENT_CONTROL_CLICK, player);
+      },
+    };
+  }
   /** common.j's `EVENT_PLAYER_ARROW_<KEY>_DOWN`; the matching `_UP` is the next number. */
   private static readonly ARROW_EVENTS: Readonly<Record<string, number>> = {
     ArrowLeft: 261, ArrowRight: 263, ArrowDown: 265, ArrowUp: 267,
@@ -6701,6 +6756,15 @@ export class MapViewerScene {
           if (!opts.melee && isBalanceScript(e.interp.rt.globals)) {
             for (const s of lobby.slots) {
               if (s.controller === MAP_CONTROL_FOR.computer && isBalanceHeroSeat(s.index)) s.controller = MAP_CONTROL_FOR.user;
+            }
+          }
+          // …and COMPUTER+ SEATS ON MINI DOTA (src/ai/plus/minidota/). The script pays its income and
+          // its kill bounties, opens its hero picker and builds its board for `MAP_CONTROL_USER`
+          // seats alone, so a computer hero seat is given no gold and no hero. The army computers
+          // (5 and 11) are the map's and stay exactly what it declared them.
+          if (!opts.melee && isMiniDotaScript(e.interp.rt.functions)) {
+            for (const s of lobby.slots) {
+              if (s.controller === MAP_CONTROL_FOR.computer && MINI_DOTA_SEATS.has(s.index)) s.controller = MAP_CONTROL_FOR.user;
             }
           }
         },

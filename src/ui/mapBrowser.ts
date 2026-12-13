@@ -19,6 +19,7 @@ import { gameFontsReady, onGameFontsReady } from "./gameFont";
 import type { ListItem } from "./fdf/widgets";
 import { mountWorking } from "./workingIndicator";
 import { modalOver } from "./modal";
+import { clearPlusBadge, markPlusMap } from "./plusBadge";
 
 // The map browser: the folder-browsing map list (MapListBox.fdf) and the map summary pane
 // (MapInfoPane.fdf), which are the SAME two widgets on every screen that picks a map.
@@ -650,6 +651,7 @@ export function clearMapInfo(s: FdfScreen): void {
   const minimap = s.frame("MinimapImage");
   if (minimap) {
     minimap.querySelector(":scope > .ow3-minimap")?.remove();
+    clearPlusBadge(minimap);
     minimap.style.background = "none"; // the cover frame's empty box, not a black one
   }
 }
@@ -688,6 +690,7 @@ export function fillMapInfo(
   const picture = minimapPicture(info, preview, icons, colorOf);
   if (picture) el.prepend(picture); // a rebuild's fresh frame takes it from the old one
   el.style.background = picture ? "none" : "#000";
+  markPlusMap(el, info);
 }
 
 /**
