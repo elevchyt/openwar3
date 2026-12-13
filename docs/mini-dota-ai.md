@@ -32,6 +32,37 @@ things do, never by id or name**. (5v5)MiniDotA v1.55 is an unrelated map and is
 | **Drink** (`sipMove`) | Salve and clarity pour and STOP at the first hit, so it walks out of reach first, between waves when it can wait. |
 | **Shop** (items.ts, `goalOf`) | `suits` refuses an attribute item that is not the hero's own; `worth` scores the rest by attribute. A full bag gives up its worst item for one worth 1.8× as much — sold, or dropped where no shop buys. |
 | **Towers** (`siegeOn`, `walksOver`) | With two creeps to take the shots, in a called push, or alone once a tower's fire no longer matters to it. |
+| **Strike** (`strikeFor`) | The side bursts ONE enemy hero: see below. |
+| **Camps** (`huntPass`) | Two or more leave the lane for a jungle camp: see below. |
+| **Jungle shops** (`marketPass`) | Lumber, tomes and mercenaries: see below. |
+
+## Playing as a side
+
+The computers of a side share one board in `MiniDotaAi` (`strikes`, `hunts`, `camps`) and say on the
+allies channel what is on it. The sums and the words are in team.ts and chat.ts. Easy does none of this.
+
+- **A strike** is called when the ready spells of every hero within 1150 of the target, plus a few seconds
+  of their swings, come out past his life (`strikeDamage`, × `strikeMargin`). "focus Lich": they close in
+  holding their spells until `goAt` (1.8 s at most), then all press at once. It ends when he dies, gets out
+  of reach or under an untanked tower, or after 8 s. A second pure disable is kept while he is stunned.
+  `burstOnHero` prices the spells; the shared `nukeBurst` leaves out the stuns and the waves, and answers
+  Infinity for Transmute, which a hero cannot be the target of.
+- **A camp** is the creeps whose guard posts are within 750 of each other. `campCost` gives the seconds and
+  the share of the party's life it would take, a flyer counting only the blows that can reach it. The
+  smallest party of two or more that can afford it goes, from a lane that is pushed out, and somebody stays
+  behind. They gather 850 off, hit one creep at a time, pick up what drops (to whom it is worth most) and go
+  back. A camp counts as standing until somebody of the side SEES it empty, and again 180 s later.
+- **The jungle's shops** are neutral, so `shops` never found them. `goalOf` now weighs their shelves with
+  the base's; on 1.4.3 the Goblin Merchant is the only seller of lumber, which every big item asks for. A
+  hero goes when the purse covers it and the lane can spare it, and hires a mercenary with gold to spare
+  (`hires`: one on Normal, two on Insane). A shop nobody can walk up to (the Black Market behind its trees)
+  is left out (`standAt`).
+- **People** take part: "focus the lich" starts a strike, "lets take the top left camp" a hunt with you in
+  it, "leave the camp" ends it (`readCampCall`). What another computer says is on the board already and is
+  never read back as a call.
+
+A trap this work found: a NEUTRAL body has `owner` −1 in the sim, not slot 12. The old test for 12 was
+never true, so the AI did not see creeps at all, not even one that was hitting it. Use `isCreep`.
 
 **Difficulty** is `profile.ts`, and every number in it is ours: Easy walks with the wave, hits what is
 nearest and minds neither towers nor last hits; Normal does all of it at a person's pace; Insane looks

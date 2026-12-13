@@ -74,7 +74,14 @@ const MELEE_ONLY: ReadonlySet<string> = new Set(["AUav", "AIcf", "AHbh"]);
 const NOT_GEAR: ReadonlySet<string> = new Set(["AIfs", "Aeye", "AItb", "Amec", "Aret", "AIpm", "AIgo", "ANtm", "AIil", "AIsh", "AIrd", "AIrs", "AUin", "AIvi", "AIsa", "AIfa"]);
 
 /** The tomes: eaten on the spot (`powerup`), and worth the attribute they give for good. */
-const TOME: Readonly<Record<string, Weights>> = { AIsm: ATTRIBUTE.str, AIam: ATTRIBUTE.agi, AIim: ATTRIBUTE.int, AIxm: [5.3, 5.4, 5.5] };
+const TOME: Readonly<Record<string, Weights>> = { AIsm: ATTRIBUTE.str, AIam: ATTRIBUTE.agi, AIim: ATTRIBUTE.int, AIxm: [5.3, 5.4, 5.5], AIlm: [20, 20, 20] };
+
+/** A Tome of Experience (`AIem`), a point of fit for this many of its points: five of 1.4.3's are
+ *  about the Tome of Power's one level (`AIlm`) in the middle of a game. */
+const XP_PER_POINT = 20;
+
+/** Does it teach — is it nothing to a hero at the level cap? */
+export const teaches = (def: ItemDef, code: CodeOf): boolean => def.abilities.some((id) => { const c = code(id)?.code; return c === "AIlm" || c === "AIem"; });
 
 /** Lumber off a shelf — the second currency, which the big items cost one to four of. */
 export const isLumber = (def: ItemDef, code: CodeOf): boolean => def.powerup && def.abilities.some((id) => code(id)?.code === "AIlu");
@@ -110,6 +117,7 @@ export function worth(def: ItemDef, fit: Fit, code: CodeOf, held: ReadonlySet<st
       v += num(d, 2) * pick(ATTRIBUTE.str, fit.primary) + num(d, 0) * pick(ATTRIBUTE.agi, fit.primary) + num(d, 1) * pick(ATTRIBUTE.int, fit.primary);
       continue;
     }
+    if (def.powerup && c === "AIem") { v += num(d, 0) / XP_PER_POINT; continue; }
     if (def.powerup && TOME[c]) { v += Math.max(1, num(d, 0), num(d, 1), num(d, 2)) * pick(TOME[c], fit.primary); continue; }
     const p = PER_POINT[c];
     if (p) {
@@ -184,7 +192,7 @@ export const isClarity = (def: ItemDef, code: CodeOf): boolean => { const d = dr
 // --- the rest of the buttons --------------------------------------------------------------------
 
 /** What pressing a carried item is for. */
-export type Press = "blink" | "enemy" | "around" | "save" | "boost";
+export type Press = "blink" | "enemy" | "around" | "save" | "boost" | "summon";
 
 const PRESS: Readonly<Record<string, Press>> = {
   AEbl: "blink", AIbk: "blink",
@@ -192,6 +200,7 @@ const PRESS: Readonly<Record<string, Press>> = {
   AHtc: "around", AOws: "around", AUhp: "around",
   AIvu: "save", AHds: "save", Aams: "save",
   AIda: "boost", AIsa: "boost", AIsp: "boost", Aroa: "boost", AIxs: "boost", Absk: "boost", Ablo: "boost",
+  AIfs: "summon",
 };
 
 export function pressOf(def: ItemDef, code: CodeOf): { use: Press; ability: AbilityDef } | null {

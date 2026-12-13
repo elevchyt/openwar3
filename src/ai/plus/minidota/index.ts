@@ -1,25 +1,33 @@
-import { armorDamageReduction, damageMultiplier, MELEE } from "../../../data/gameplayConstants";
-import { PrimaryAttribute } from "../../../data/enums";
+import { armorDamageReduction, damageMultiplier, gameNum, MELEE } from "../../../data/gameplayConstants";
+import { AttackType, PrimaryAttribute } from "../../../data/enums";
 import type { AbilityDef } from "../../../data/abilities";
 import type { ItemDef } from "../../../data/items";
 import type { ChatLine } from "../../../game/chat";
 import { Mulberry32Stream } from "../../../sim/streams";
-import { ITEM_REGEN_GROUP, type HeroKill, type SimUnit } from "../../../sim/world";
+import { ITEM_REGEN_GROUP, type HeroKill, type SimItem, type SimUnit } from "../../../sim/world";
 import {
   BANTER_CHANCE, BANTER_GAP, CANDY_ANSWER_GAP, CANDY_BUSY_LINES, CANDY_COMING_LINES, CANDY_RALLY_NO_LINES,
   CANDY_RALLY_YES_LINES, CANDY_TALK_GAP, DEATH_LINES, ENGAGE_TALK_GAP, GOOD_SPORT_CHANCE, GOOD_SPORT_LINES,
   SELF_BACK_LINES, TEAM_BACK_LINES, WARN_GAP, engageLines, followLines, heroCallName, killLines, namedHero,
   readCandyCall, type HeroName,
 } from "../candy/chat";
-import { PlusCaster, nukeBurst, roleOf } from "../casting";
+import { PlusCaster, roleOf } from "../casting";
 import { GREETINGS, GREET_AT, GREET_SPREAD } from "../chatter";
 import type { PlusHost } from "../index";
 import { MELEE_NEWBIE } from "../../ids";
 import { plusProfile } from "../profile";
-import { SIEGE_LINES, TOWER_DOWN_LINES, banterLines } from "./chat";
-import { drinkOf, isClarity, isLumber, isSalve, kindsOf, pressOf, suits, worth, type Fit } from "./items";
+import {
+  CAMP_DONE_LINES, CAMP_NO_LINES, CAMP_OFF_LINES, CAMP_YES_LINES, HIRE_LINES, MARKET_LINES, SIEGE_LINES, TOWER_DOWN_LINES,
+  banterLines, campLines, strikeLines,
+} from "./chat";
+import { drinkOf, isClarity, isLumber, isSalve, kindsOf, pressOf, suits, teaches, worth, type Fit } from "./items";
 import { FOUNTAIN_CODE, LANE_WIDTH, OBJECTIVE_HP, dist, enemySide, sideOf, type Pt, type Side } from "./map";
 import { miniDotaProfile, type MiniDotaProfile } from "./profile";
+import {
+  CAMP_BACK, CAMP_MUSTER, CAMP_SECONDS, CAMP_SPREAD, GATHER_TIME, HUNT_GAP, HUNT_TIME, LOOT_TIME, STRIKE_CLOSE, STRIKE_GAP,
+  STRIKE_GATHER, STRIKE_HELD, STRIKE_LOST, STRIKE_REACH, STRIKE_TIME, STRIKE_WINDOW, burstOnHero, campCost, placeOf, readCampCall,
+  strikeDamage, type Blow, type Camp, type CampCreep, type Hunt, type Strike,
+} from "./team";
 
 // Computer+ on Mini Dota — a LANE player, for every version of the map (map.ts).
 //
@@ -43,6 +51,9 @@ import { miniDotaProfile, type MiniDotaProfile } from "./profile";
 //     touch it (`sipPass` — a hit ends either of them), go home when that is not enough.
 //  6. SPEND on what suits ITS hero (items.ts): strength for a strength hero, and so on.
 //  7. TAKE THE TOWERS with the creeps in front, then the main building.
+//  8. PLAY AS A SIDE (team.ts): call one enemy hero and burst him together (`strikeFor`), leave a lane
+//     that can spare it for a jungle camp the party can take (`huntPass`), and say so as it does.
+//  9. USE THE JUNGLE'S SHOPS (`marketPass`): the lumber, the tomes and the mercenaries home does not sell.
 
 export interface MiniDotaHost extends PlusHost {
   /** Every hero death so far, oldest first (SimWorld.heroKills). */
@@ -58,7 +69,7 @@ export interface MiniDotaPort {
   pick(player: number, button: number): void;
 }
 
-type Mode = "lane" | "fight" | "sip" | "home" | "backoff" | "help";
+type Mode = "lane" | "fight" | "sip" | "home" | "backoff" | "help" | "hunt" | "market";
 
 interface Brain {
   player: number;
@@ -114,6 +125,15 @@ interface Brain {
   orderKey: string;
   orderAt: number;
   minionAt: number;
+  // --- the jungle
+  /** When it last looked for a camp to take, and last set out for the shops out there. */
+  huntAt: number;
+  marketAt: number;
+  hiredAt: number;
+  /** What it is picking up off the ground. */
+  lootId: number;
+  /** The strike whose word it has acted on (`Strike.goAt`). */
+  struck: number;
   // --- talk
   greeted: boolean;
   greetAt: number;
@@ -135,6 +155,10 @@ interface Frame {
   heroes: SimUnit[];
   units: SimUnit[];
   buildings: SimUnit[];
+  /** The jungle's creeps, and its shops. Neutral bodies have no seat (`owner` -1): what tells a creep
+   *  from a shopkeeper is the sim's own `isCreep` and `neutralPassive`. */
+  creeps: SimUnit[];
+  markets: SimUnit[];
   /** Damage a second arriving on a unit, from everything that is swinging at it. */
   incoming: Map<number, number>;
   lanes: Map<Side, LaneView | null>;
@@ -220,8 +244,16 @@ const PUSH_TIME = 10;
 const TURN_BACK = 550;
 /** An item under this many points of fit is nothing to this hero (items.ts). */
 const LEAST_WORTH = 5;
-/** Neutral Hostile's slot. */
-const PLAYER_NEUTRAL_HOSTILE = 12;
+/** No trip to the jungle's shops, and no camp, before the lane has found its feet; a trip is over after
+ *  this long, whatever it has got; and the gap between two. Ours. */
+const JUNGLE_FROM = 150;
+const MARKET_TIME = 60;
+const MARKET_GAP = 45;
+/** What a purse holds over a mercenary's price before a hero walks out for one, and between two. */
+const HIRE_SPARE = 450;
+const HIRE_GAP = 240;
+/** The furthest camp a hero leaves the lane for. */
+const CAMP_REACH = 4600;
 /** What is worth of the swings of a fight's next seconds, when a kill is added up. */
 const BURST_TIME = 3;
 
@@ -233,6 +265,8 @@ const EMPTY: ReadonlySet<string> = new Set();
 const pct = (u: SimUnit): number => (u.maxHp > 0 ? u.hp / u.maxHp : 0);
 const mana = (u: SimUnit): number => (u.maxMana > 0 ? u.mana / u.maxMana : 1);
 const edge = (a: SimUnit, b: SimUnit): number => Math.max(0, dist(a, b) - a.radius - b.radius);
+/** One of the jungle's own: hostile to everybody, and nobody's. */
+const isJungle = (u: SimUnit): boolean => u.owner < 0 && u.isCreep;
 const isRanged = (u: SimUnit): boolean => (u.weapon?.range ?? 0) >= RANGED;
 const reachOf = (t: SimUnit): number => (t.weapon?.range ?? 0) + t.radius;
 
@@ -246,6 +280,12 @@ function swingPerSecond(u: SimUnit): number {
 function hurts(a: SimUnit, t: SimUnit): number {
   return a.weapon ? damageMultiplier(a.weapon.attackType, t.armorType) * (1 - armorDamageReduction(t.armor + t.bonusArmor)) : 0;
 }
+
+/** A creep as the price of its camp is added up (team.ts). */
+const asCreep = (u: SimUnit): CampCreep => ({
+  level: u.level, hp: u.hp, dps: swingPerSecond(u), attack: u.weapon?.attackType ?? AttackType.Normal, armorType: u.armorType, armor: u.armor + u.bonusArmor,
+  flying: u.flying && !u.webbed,
+});
 
 /** Life × damage a second, with a hero's spells priced as more of the second (CandyWarAi `strength`). */
 const strength = (u: SimUnit): number => u.hp * (swingPerSecond(u) + (u.isHero ? 8 * u.level + 10 : 0) + 1);
@@ -261,6 +301,16 @@ export class MiniDotaAi {
   /** Enemy heroes an ally of a side has declared it is going in on. */
   private readonly engagements: Array<{ side: Side; from: number; targetId: number; until: number }> = [];
   private frame: Frame | null = null;
+  // --- what a side is doing together (team.ts): one board for every computer on it. Their clocks run
+  // in step, so a time on the board means the same to all of them.
+  private readonly strikes: Strike[] = [];
+  /** For each army, when its last strike and its last outing ended. */
+  private readonly strikeEnded = new Map<number, number>();
+  private readonly huntEnded = new Map<number, number>();
+  private readonly camps: Camp[] = [];
+  private readonly hunts: Hunt[] = [];
+  /** Where to stand to buy at each of the jungle's shops, or null for one nobody can walk up to. */
+  private readonly stands = new Map<number, Pt | null>();
 
   constructor(private readonly host: MiniDotaHost) {}
 
@@ -300,6 +350,7 @@ export class MiniDotaAi {
       lastHp: 0, hurtAt: -Infinity, misread: 0, misreadAt: -Infinity, stepAt: 0, claim: 0, claimUntil: 0,
       errand: false, lastShopAt: -Infinity, goal: "", goalAt: -Infinity, buyTried: new Map(), itemTried: new Map(),
       orderKey: "", orderAt: -Infinity, minionAt: 0,
+      huntAt: 0, marketAt: -Infinity, hiredAt: -Infinity, lootId: 0, struck: -1,
       greeted: false, greetAt: GREET_AT + rng() * GREET_SPREAD, spokeAt: -Infinity, engageSaidAt: -Infinity, engageSaidOn: 0,
       banterAt: -Infinity, warnAt: -Infinity, siegeSaidAt: -Infinity, objective: 0, answeredAt: -Infinity,
       killSeq: kills.length ? kills[kills.length - 1].seq : 0, heard: [],
@@ -309,6 +360,12 @@ export class MiniDotaAi {
   reset(): void {
     this.brains.length = 0;
     this.engagements.length = 0;
+    this.strikes.length = 0;
+    this.strikeEnded.clear();
+    this.huntEnded.clear();
+    this.camps.length = 0;
+    this.hunts.length = 0;
+    this.stands.clear();
     this.port = null;
   }
 
@@ -354,8 +411,9 @@ export class MiniDotaAi {
         b.target = 0;
         b.orderKey = "";
         this.mode(b, "lane");
+        this.leaveHunt(b);
       }
-      this.hearPass(b, null);
+      this.hearPass(b, null, null);
       this.killTalk(b);
       return;
     }
@@ -371,7 +429,8 @@ export class MiniDotaAi {
     const lane = this.laneOf(b.side);
     if (!lane) return;
     const s = this.sense(b, hero, lane);
-    this.hearPass(b, hero);
+    this.scoutCamps(b);
+    this.hearPass(b, hero, s);
     this.killTalk(b);
     const next = lane.objective?.id ?? 0;
     if (b.objective && next !== b.objective && !this.host.world.units.get(b.objective)?.hp && s.allyHeroes.length > 1
@@ -379,6 +438,12 @@ export class MiniDotaAi {
     b.objective = next;
     this.decide(b, hero, s);
     this.itemPass(b, hero, s);
+    // The word of a strike is given: whatever the hand was waiting for, the spells go NOW.
+    const strike = this.strikeOf(b);
+    if (strike && b.clock >= strike.goAt && b.struck !== strike.goAt) {
+      b.struck = strike.goAt;
+      b.castIn = 0;
+    }
     if (b.castIn <= 0) {
       b.castIn = b.castPeriod;
       b.caster.pass(b.clock, { holdsPortal: () => false, home: lane.home, holds: (u, code) => this.spellHeld(b, u, code) });
@@ -403,10 +468,14 @@ export class MiniDotaAi {
 
   private getFrame(): Frame {
     if (this.frame) return this.frame;
-    const f: Frame = { heroes: [], units: [], buildings: [], incoming: new Map(), lanes: new Map() };
+    const f: Frame = { heroes: [], units: [], buildings: [], incoming: new Map(), creeps: [], markets: [], lanes: new Map() };
     for (const u of this.host.world.units.values()) {
-      if (u.hp <= 0 || u.vanished || u.hidden || u.owner < 0 || u.owner > PLAYER_NEUTRAL_HOSTILE) continue;
-      if (u.building) f.buildings.push(u);
+      if (u.hp <= 0 || u.vanished || u.hidden || u.owner >= MELEE.MAX_PLAYERS) continue;
+      if (isJungle(u)) f.creeps.push(u);
+      else if (u.owner < 0) {
+        if (u.building && this.host.world.isShopUnit(u.id)) f.markets.push(u);
+        continue;
+      } else if (u.building) f.buildings.push(u);
       else if (u.isHero && !u.isIllusion) f.heroes.push(u);
       else f.units.push(u);
       if (u.order !== "attack" || !u.targetId || !u.weapon) continue;
@@ -422,7 +491,7 @@ export class MiniDotaAi {
   }
 
   private hostileTo(player: number, u: SimUnit): boolean {
-    if (u.owner === PLAYER_NEUTRAL_HOSTILE) return true;
+    if (isJungle(u)) return true;
     return u.owner >= 0 && u.owner < MELEE.MAX_PLAYERS && !u.neutralPassive && !this.alliedSeat(player, u.owner);
   }
 
@@ -512,14 +581,14 @@ export class MiniDotaAi {
     for (const u of f.heroes) {
       if (dist(hero, u) > LOOK) continue;
       if (this.alliedSeat(b.player, u.owner)) s.allyHeroes.push(u);
-      else if (u.owner !== PLAYER_NEUTRAL_HOSTILE && !u.invulnerable && this.hostileTo(b.player, u) && this.sees(b, u)) s.foeHeroes.push(u);
+      else if (!u.invulnerable && this.hostileTo(b.player, u) && this.sees(b, u)) s.foeHeroes.push(u);
     }
     for (const u of f.units) {
       if (dist(hero, u) > NEAR || u.invulnerable || !this.hostileTo(b.player, u) || !this.sees(b, u)) continue;
-      // The neutral camps beside the lane are not the lane: one only counts once it is on us.
-      if (u.owner === PLAYER_NEUTRAL_HOSTILE && u.targetId !== hero.id) continue;
       s.foeUnits.push(u);
     }
+    // The camps beside the lane are not the lane: a creep of theirs only counts once it is on us.
+    for (const u of f.creeps) if (u.targetId === hero.id && dist(hero, u) <= NEAR && this.sees(b, u)) s.foeUnits.push(u);
     return s;
   }
 
@@ -682,12 +751,13 @@ export class MiniDotaAi {
       if (close.length && b.clock - b.spokeAt > CANDY_TALK_GAP && b.rng() < 0.4) this.tell(b, SELF_BACK_LINES);
       this.mode(b, "home");
       b.target = 0;
+      this.leaveHunt(b);
       return;
     }
     // A SHOPPING TRIP: the purse holds the next thing on the list and the lane can spare the hero. An
     // enemy across the wave does not hold it there (there always is one) — only one it would be
     // turning its back on.
-    if (P.shopTrips && !close.some((f) => dist(hero, f) <= TURN_BACK) && b.mode !== "sip" && b.mode !== "help" && b.clock - b.lastShopAt > TRIP_GAP && b.clock > b.rallyUntil && this.canSpend(b, hero, s)) {
+    if (P.shopTrips && !close.some((f) => dist(hero, f) <= TURN_BACK) && b.mode !== "sip" && b.mode !== "help" && b.mode !== "market" && !this.huntOf(b) && !this.strikeOf(b) && b.clock - b.lastShopAt > TRIP_GAP && b.clock > b.rallyUntil && this.canSpend(b, hero, s)) {
       this.mode(b, "home");
       b.errand = true;
       b.target = 0;
@@ -723,6 +793,10 @@ export class MiniDotaAi {
     b.target = 0;
     b.joined = false;
     if (b.mode === "fight") this.mode(b, "lane");
+
+    // THE JUNGLE: the camp its side is taking, then the shops out there.
+    if (b.mode !== "help" && this.huntPass(b, hero, s)) return;
+    if (b.mode !== "help" && this.marketPass(b, hero, s)) return;
 
     // A DRINK (`sipPass`): while one is pouring, or when a bar is down and there is one in the bag.
     if (P.safeSip) {
@@ -762,6 +836,11 @@ export class MiniDotaAi {
    *  best of what is in front of it. One hero at a time, the whole side on the same one. */
   private chooseTarget(b: Brain, hero: SimUnit, s: Sense): SimUnit | null {
     const P = b.profile;
+    const strike = this.strikeFor(b, hero, s);
+    if (strike) {
+      b.harassUntil = 0;
+      return strike;
+    }
     const cur = b.target ? s.foeHeroes.find((f) => f.id === b.target) : undefined;
     if (cur) {
       const chased = b.targetFrom ? dist(b.targetFrom, cur) : 0;
@@ -805,9 +884,21 @@ export class MiniDotaAi {
   }
 
   /** CAN WE KILL IT NOW? Its life against what this hero's ready spells take off at the press
-   *  (casting.ts `nukeBurst`) with the mana to pay for them, and a few seconds of swings from it and
+   *  (team.ts `burstOnHero`) with the mana to pay for them, and a few seconds of swings from it and
    *  from the allies already standing there. */
   private killable(b: Brain, hero: SimUnit, t: SimUnit, s: Sense): boolean {
+    let sum = this.nukes(hero, t, 250) * 0.75; // heroes take three quarters of a spell
+    for (const a of s.allyHeroes) {
+      if (edge(a, t) > (a.weapon?.range ?? 100) + 250 || (a.id !== hero.id && pct(a) < 0.3)) continue;
+      sum += swingPerSecond(a) * hurts(a, t) * BURST_TIME;
+    }
+    return sum >= t.hp * (b.profile.kites ? 0.95 : 1.15);
+  }
+
+  /** What this hero's ready spells take off `t` at the press, those it can pay for and is within
+   *  `slack` of reaching him with. */
+  private nukes(hero: SimUnit, t: SimUnit, slack: number): number {
+    if (t.magicImmune) return 0;
     let pool = hero.mana;
     let sum = 0;
     const spells: Array<{ dmg: number; cost: number }> = [];
@@ -816,15 +907,127 @@ export class MiniDotaAi {
       const def = this.codeOf(a.id);
       const lvl = def?.levelData[Math.min(a.level, def.levelData.length) - 1];
       if (!def || !lvl) continue;
-      const dmg = nukeBurst(def.code, lvl);
-      if (dmg > 0 && dist(hero, t) <= Math.max(lvl.castRange, 300) + 250) spells.push({ dmg, cost: lvl.cost });
+      const dmg = burstOnHero(def.code, lvl);
+      if (dmg > 0 && dist(hero, t) <= Math.max(lvl.castRange, 300) + slack) spells.push({ dmg, cost: lvl.cost });
     }
-    for (const x of spells.sort((p, q) => q.dmg - p.dmg)) if (x.cost <= pool) { pool -= x.cost; sum += x.dmg * 0.75; } // heroes take three quarters of a spell
-    for (const a of s.allyHeroes) {
-      if (edge(a, t) > (a.weapon?.range ?? 100) + 250 || (a.id !== hero.id && pct(a) < 0.3)) continue;
-      sum += swingPerSecond(a) * hurts(a, t) * BURST_TIME;
+    for (const x of spells.sort((p, q) => q.dmg - p.dmg)) if (x.cost <= pool) { pool -= x.cost; sum += x.dmg; }
+    return sum;
+  }
+
+  // --- together: a strike (team.ts) -----------------------------------------------------------
+
+  /** The strike this computer is part of. */
+  private strikeOf(b: Brain): Strike | undefined {
+    return this.strikes.find((k) => k.army === b.side.army && k.members.includes(b.player));
+  }
+
+  private endStrike(k: Strike, now: number): void {
+    this.strikes.splice(this.strikes.indexOf(k), 1);
+    this.strikeEnded.set(k.army, now);
+  }
+
+  /**
+   * THE HERO ITS SIDE IS BURSTING, if it is in on it — joined, or called here.
+   *
+   * What makes it more than everybody fighting the same hero is the CLOCK: each of them holds its
+   * spells and closes in until `goAt`, and then they all land in the same second, before he can walk
+   * off or drink. Called only when the sum comes out past his life (`Blow`): the spells every hero
+   * near enough has ready and can pay for, and the swings of the seconds after them.
+   */
+  private strikeFor(b: Brain, hero: SimUnit, s: Sense): SimUnit | null {
+    const P = b.profile;
+    if (!P.strikes) return null;
+    const on = this.strikes.find((k) => k.army === b.side.army);
+    if (on) {
+      const t = this.host.world.units.get(on.targetId);
+      const seen = !!t && t.hp > 0 && !t.invulnerable && this.sees(b, t);
+      if (seen) on.seenAt = b.clock;
+      if (!t || t.hp <= 0 || b.clock > on.until || b.clock - on.seenAt > STRIKE_LOST
+        || (b.clock > on.goAt + 2 && pct(t) > 0.35 && this.ratioAt(t, s) < 0.55) || (b.clock > on.goAt && this.slipped(b, on, t, s))) {
+        this.endStrike(on, b.clock);
+        return null;
+      }
+      if (!seen) return null;
+      if (on.members.includes(b.player)) return t;
+      if (!this.canStrike(b, hero, t)) return null;
+      on.members.push(b.player);
+      // One of them says it is coming; the rest just come.
+      if (on.members.length === 2 && b.clock - b.spokeAt > 4) this.tell(b, followLines(this.heroName(t)));
+      return t;
     }
-    return sum >= t.hp * (b.profile.kites ? 0.95 : 1.15);
+    if (b.clock - (this.strikeEnded.get(b.side.army) ?? -Infinity) < STRIKE_GAP) return null;
+    let best: SimUnit | null = null;
+    let top = 0;
+    for (const t of s.foeHeroes) {
+      if (dist(hero, t) > STRIKE_REACH || !this.canStrike(b, hero, t)) continue;
+      const blows = this.blowsOn(b, t);
+      if (blows.length < 2) continue;
+      const sum = strikeDamage(blows, STRIKE_WINDOW + (this.holders(b, t) ? STRIKE_HELD : 0)) / (t.hp * P.strikeMargin);
+      const dived = this.towerCovers(s, t, 60) && !this.tanked(s, t);
+      if (sum < (dived ? 1.5 : 1) || this.ratioAt(t, s) < (dived ? 1.1 : 0.75)) continue;
+      if (sum > top) { top = sum; best = t; }
+    }
+    if (best) this.callStrike(b, best, b.player);
+    return best;
+  }
+
+  /** Has he got out of it — out of everybody's reach, or under a tower that has nobody else to shoot? */
+  private slipped(b: Brain, k: Strike, t: SimUnit, s: Sense): boolean {
+    const on = this.getFrame().heroes.filter((u) => k.members.includes(u.owner));
+    if (!on.some((u) => edge(u, t) <= (u.weapon?.range ?? 100) + 450)) return true;
+    return this.towerCovers(s, t, 60) && !this.tanked(s, t) && strikeDamage(this.blowsOn(b, t), STRIKE_WINDOW) < t.hp * 1.5;
+  }
+
+  private callStrike(b: Brain, t: SimUnit, from: number): void {
+    // Up to a moment for the furthest of them to come up, none when they stand on him already.
+    const far = Math.max(0, ...this.strikers(b, t).map((a) => (dist(a, t) - STRIKE_CLOSE) / Math.max(150, a.speed)));
+    const goAt = b.clock + Math.min(STRIKE_GATHER, 0.4 + far);
+    this.strikes.push({ army: b.side.army, from, targetId: t.id, goAt, until: goAt + STRIKE_TIME, members: [b.player], seenAt: b.clock });
+    if (from !== b.player) {
+      if (b.clock - b.spokeAt > 4) this.tell(b, followLines(this.heroName(t)));
+      return;
+    }
+    if (b.engageSaidOn === t.id && b.clock - b.engageSaidAt < ENGAGE_TALK_GAP) return;
+    b.engageSaidOn = t.id;
+    b.engageSaidAt = b.clock;
+    this.tell(b, strikeLines(this.heroName(t)));
+  }
+
+  /** Is this computer one that could go in on him now? */
+  private canStrike(b: Brain, hero: SimUnit, t: SimUnit): boolean {
+    if (!b.profile.strikes || b.mode === "home" || b.mode === "backoff" || b.mode === "sip") return false;
+    return pct(hero) >= b.profile.retreatHp + 0.08 && dist(hero, t) <= STRIKE_REACH && !hero.stunned;
+  }
+
+  /** The heroes of the side that are near enough and fit to: the computers, and the people. */
+  private strikers(b: Brain, t: SimUnit): SimUnit[] {
+    return this.getFrame().heroes.filter((u) => {
+      if (!b.side.seats.includes(u.owner) || dist(u, t) > STRIKE_REACH) return false;
+      const o = this.brainOf(u.owner);
+      return o ? this.canStrike(o, u, t) : pct(u) >= 0.4;
+    });
+  }
+
+  /** …and what each brings. A person's hero counts for half his swings and none of his spells: what he
+   *  will do is his own affair. */
+  private blowsOn(b: Brain, t: SimUnit): Blow[] {
+    return this.strikers(b, t).map((u) => {
+      const ours = !!this.brainOf(u.owner);
+      return {
+        nukes: ours ? this.nukes(u, t, 700) : 0,
+        dps: swingPerSecond(u) * hurts(u, t) * (ours ? 1 : 0.5),
+        walk: Math.max(0, edge(u, t) - (u.weapon?.range ?? 100)) / Math.max(150, u.speed),
+      };
+    });
+  }
+
+  /** Has one of them a spell ready that holds him in place? */
+  private holders(b: Brain, t: SimUnit): boolean {
+    return !t.magicImmune && this.strikers(b, t).some((u) => !!this.brainOf(u.owner) && u.abilities.some((a) => {
+      const def = this.codeOf(a.id);
+      const lvl = def?.levelData[Math.max(0, Math.min(a.level, def.levelData.length) - 1)];
+      return a.level >= 1 && a.cooldownLeft <= 0 && !!def && !!lvl && def.target !== "passive" && lvl.cost <= u.mana && roleOf(def, lvl) === "disable";
+    }));
   }
 
   private allyEngagement(b: Brain, hero: SimUnit, s: Sense): SimUnit | null {
@@ -843,7 +1046,7 @@ export class MiniDotaAi {
   }
 
   private announceEngage(b: Brain, hero: SimUnit, t: SimUnit, s: Sense): void {
-    if (b.harassUntil > b.clock) return;
+    if (b.harassUntil > b.clock || this.strikeOf(b)) return; // a strike has been said already
     this.engagements.push({ side: b.side, from: b.player, targetId: t.id, until: b.clock + ENGAGE_HOLD });
     const others = s.allyHeroes.some((a) => a.id !== hero.id);
     if (!others || (b.engageSaidOn === t.id && b.clock - b.engageSaidAt < ENGAGE_TALK_GAP) || b.clock - b.spokeAt < CANDY_TALK_GAP) return;
@@ -894,6 +1097,10 @@ export class MiniDotaAi {
       }
       case "sip":
         return this.sipMove(b, hero, s);
+      case "hunt":
+        return this.huntMove(b, hero);
+      case "market":
+        return; // `shopPass` has the legs
       case "help": {
         if (t && t.hp > 0) return void this.fight(b, hero, t, s);
         const anchor = this.host.world.units.get(b.helpAnchor);
@@ -913,6 +1120,12 @@ export class MiniDotaAi {
    *  melee hero that has reached it, after one that is leaving. The weapon is cooling down either way. */
   private fight(b: Brain, hero: SimUnit, t: SimUnit, s: Sense): void {
     if (hero.swingLeft >= 0) return; // the blow is on its way out
+    const strike = this.strikeOf(b);
+    if (strike && strike.targetId === t.id && b.clock < strike.goAt && edge(hero, t) > (hero.weapon?.range ?? 100)) {
+      // Not before the rest of them: up to a distance he thinks nothing of, and then the wave again.
+      if (dist(hero, t) > STRIKE_CLOSE) return void this.move(b, hero, t.x, t.y);
+      return this.laneMove(b, hero, s);
+    }
     if (b.profile.kites && isRanged(hero) && hero.cooldownLeft > 0.25) {
       const onUs = s.foeHeroes.find((f) => !isRanged(f) && edge(hero, f) <= 260 && (f.targetId === hero.id || f.id === t.id));
       if (onUs) {
@@ -1098,6 +1311,379 @@ export class MiniDotaAi {
     return hero.hp - fire * PUSH_TIME > hero.maxHp * 0.45;
   }
 
+  // --- together: a camp of the jungle (team.ts) -----------------------------------------------
+
+  private huntOf(b: Brain): Hunt | undefined {
+    return this.hunts.find((h) => h.army === b.side.army && h.members.includes(b.player));
+  }
+
+  private leaveHunt(b: Brain): void {
+    const h = this.huntOf(b);
+    b.lootId = 0;
+    if (!h) return;
+    h.members = h.members.filter((p) => p !== b.player);
+    if (!h.members.some((p) => this.brainOf(p))) this.endHunt(h, b.clock);
+  }
+
+  private endHunt(h: Hunt, now: number): void {
+    const i = this.hunts.indexOf(h);
+    if (i >= 0) this.hunts.splice(i, 1);
+    this.huntEnded.set(h.army, now);
+    for (const p of h.members) {
+      const o = this.brainOf(p);
+      if (!o) continue;
+      o.lootId = 0;
+      if (o.mode === "hunt") this.mode(o, "lane");
+    }
+  }
+
+  /** The creeps whose post is in this camp, wherever they have been pulled to. */
+  private campCreeps(c: Camp): SimUnit[] {
+    return this.getFrame().creeps.filter((u) => Math.hypot(u.guardX - c.x, u.guardY - c.y) <= CAMP_SPREAD);
+  }
+
+  /**
+   * THE CAMPS. Where they are and what stands in them is the map, which anybody who has played it
+   * knows, so it is read once off the creeps' own posts. Whether one is standing NOW is not: that is
+   * what somebody of the side has seen, and a camp seen empty is taken to be back after `CAMP_BACK`.
+   */
+  private scoutCamps(b: Brain): void {
+    if (!b.profile.jungle) return;
+    if (!this.camps.length) {
+      const groups: SimUnit[][] = [];
+      for (const u of this.getFrame().creeps) {
+        if (!u.weapon) continue;
+        const near = groups.find((g) => g.some((o) => Math.hypot(o.guardX - u.guardX, o.guardY - u.guardY) <= CAMP_SPREAD));
+        if (near) near.push(u);
+        else groups.push([u]);
+      }
+      for (const g of groups) {
+        this.camps.push({
+          x: g.reduce((n, u) => n + u.guardX, 0) / g.length, y: g.reduce((n, u) => n + u.guardY, 0) / g.length, emptyAt: {},
+          roster: g.map((u) => ({ ...asCreep(u), hp: u.maxHp })),
+        });
+      }
+    }
+    for (const c of this.camps) {
+      if (!this.host.visible(b.player, c.x, c.y)) continue;
+      if (this.campCreeps(c).some((u) => this.sees(b, u))) delete c.emptyAt[b.side.army];
+      else if (this.campStands(b.side.army, c, b.clock)) c.emptyAt[b.side.army] = b.clock;
+    }
+  }
+
+  private campStands(army: number, c: Camp, now: number): boolean {
+    return now - (c.emptyAt[army] ?? -Infinity) > CAMP_BACK;
+  }
+
+  /** What these heroes would pay for these creeps (team.ts `campCost`): their swings through the camp's
+   *  armour, with the spells they have ready spread over the fight, and the camp's through theirs. */
+  private price(party: readonly SimUnit[], creeps: readonly CampCreep[]): { seconds: number; toll: number } {
+    const n = Math.max(1, creeps.length);
+    const m = Math.max(1, party.length);
+    const hunters = party.map((u) => ({
+      hp: u.hp,
+      dps: creeps.reduce((sum, c) => sum + swingPerSecond(u) * (u.weapon ? damageMultiplier(u.weapon.attackType, c.armorType) : 0) * (1 - armorDamageReduction(c.armor)), 0) / n
+        + (this.brainOf(u.owner) ? (u.maxMana > 0 ? u.mana / 25 : 0) : 0),
+    }));
+    // A drake over the trees has only the archers' arrows to fear: it lasts as much longer as the share
+    // of the party's blows that reach it is small, and for ever when none do.
+    const all = hunters.reduce((sum, h) => sum + h.dps, 0);
+    const air = hunters.reduce((sum, h, i) => sum + (this.hitsAir(party[i]) ? h.dps : 0), 0);
+    return campCost(hunters, creeps.map((c) => ({
+      hp: c.flying ? (air > 0 ? (c.hp * all) / air : Infinity) : c.hp,
+      dps: party.reduce((sum, u) => sum + c.dps * damageMultiplier(c.attack, u.armorType) * (1 - armorDamageReduction(u.armor + u.bonusArmor)), 0) / m,
+    })));
+  }
+
+  private hitsAir(u: SimUnit): boolean {
+    return !!this.host.registry.get(u.typeId)?.weapons.some((w) => w.enabled && w.targets.includes("air"));
+  }
+
+  /** Could this computer leave the lane for a camp now? */
+  private freeToHunt(o: Brain): SimUnit | null {
+    if (!o.profile.jungle || o.mode !== "lane" || o.clock <= o.rallyUntil || this.huntOf(o) || this.strikeOf(o)) return null;
+    const u = this.heroOf(o);
+    if (!u || pct(u) < 0.7 || (u.maxMana > 0 && mana(u) < 0.35)) return null;
+    return this.getFrame().heroes.some((f) => dist(f, u) <= LOOK && this.hostileTo(o.player, f) && this.sees(o, f)) ? null : u;
+  }
+
+  /** Can the lane spare anybody: is their wave nowhere near our towers, and no tower of theirs being
+   *  taken that the heroes ought to be at? */
+  private laneSpares(b: Brain, lane: LaneView): boolean {
+    if (lane.front === null) return false;
+    const deep = Math.min(...lane.foes.filter((u) => this.sees(b, u)).map((u) => this.progress(lane, u)), Infinity);
+    if (deep < lane.post + 500 || lane.front < lane.len * 0.4) return false;
+    const t = lane.objective;
+    return !t || lane.creeps.filter((u) => dist(u, t) <= reachOf(t) + 150).length < 2;
+  }
+
+  /**
+   * CALL AN OUTING: the smallest party that takes a standing camp in good time and with life to spare,
+   * to the camp that pays best for the walk. `asked` is a person who named one (`where` is what he said
+   * of it); he is in the party, and is taken at his word that the lane can wait.
+   */
+  private callHunt(b: Brain, lane: LaneView, asked: { player: number; where: readonly string[] } | null): Hunt | null {
+    if (this.hunts.some((h) => h.army === b.side.army)) return null;
+    const mates = this.getFrame().heroes.filter((u) => b.side.seats.includes(u.owner));
+    const person = asked ? mates.find((u) => u.owner === asked.player) : undefined;
+    if (asked && !person) return null;
+    const free = this.brains.filter((o) => o.side.army === b.side.army).map((o) => this.freeToHunt(o)).filter((u): u is SimUnit => !!u);
+    // Somebody stays with the wave while there is anybody to stay.
+    const most = asked ? free.length : Math.min(free.length, mates.length >= 3 ? mates.length - 1 : mates.length);
+    let best: { camp: number; party: SimUnit[] } | null = null;
+    let top = 0;
+    this.camps.forEach((c, i) => {
+      if (!this.campStands(b.side.army, c, b.clock)) return;
+      const place = placeOf(c, { y: lane.y, mid: (lane.mine.x + lane.theirs.x) / 2 });
+      if (asked?.where.some((w) => !place.includes(w))) return;
+      // Behind their towers is theirs, unless somebody wants it.
+      if (!asked && this.progress(lane, c) > lane.len * 0.78) return;
+      const near = free.filter((u) => dist(u, c) <= CAMP_REACH).sort((p, q) => dist(p, c) - dist(q, c));
+      for (let n = person ? 1 : 2; n <= Math.min(most, near.length); n++) {
+        const party = person ? [person, ...near.slice(0, n)] : near.slice(0, n);
+        const cost = this.price(party, c.roster);
+        if (cost.seconds > CAMP_SECONDS * (asked ? 1.4 : 1) || cost.toll > b.profile.campToll * (asked ? 1.3 : 1)) continue;
+        // A kill pays by its level (`Trig_RewardKill_Actions`: four gold a level and eight of experience).
+        const pay = c.roster.reduce((sum, x) => sum + x.level, 0) / n;
+        const v = pay / (cost.seconds + dist(party[party.length - 1], c) / 150 + 15);
+        if (v > top) { top = v; best = { camp: i, party }; }
+        break;
+      }
+    });
+    const pick = best as { camp: number; party: SimUnit[] } | null;
+    if (!pick || !this.host.world.canWalkTo(pick.party[pick.party.length - 1].id, this.camps[pick.camp].x, this.camps[pick.camp].y)) return null;
+    const h: Hunt = {
+      army: b.side.army, camp: pick.camp, from: asked?.player ?? b.player, members: pick.party.map((u) => u.owner),
+      phase: "gather", phaseAt: b.clock, focus: 0, firstAt: -1, seenAt: b.clock, answered: false,
+    };
+    this.hunts.push(h);
+    return h;
+  }
+
+  /** The party's camp, a step further: gather out of its sight, go in together on one creep at a time,
+   *  pick up what they dropped. True while this hero is out there. */
+  private huntPass(b: Brain, hero: SimUnit, s: Sense): boolean {
+    const P = b.profile;
+    if (!P.jungle) return false;
+    let h = this.huntOf(b);
+    if (!h) {
+      if (b.mode !== "lane" || b.clock < JUNGLE_FROM || b.clock < b.huntAt) return false;
+      b.huntAt = b.clock + 4;
+      if (b.clock - (this.huntEnded.get(b.side.army) ?? -Infinity) < HUNT_GAP) return false;
+      if (!this.freeToHunt(b) || !this.laneSpares(b, s.lane)) return false;
+      const called = this.callHunt(b, s.lane, null);
+      if (!called) return false;
+      this.tell(b, campLines(this.campPlace(called, s.lane)));
+      h = this.huntOf(b);
+      if (!h) return false; // the nearest two are others: they go
+    }
+    const camp = this.camps[h.camp];
+    if (!camp) return this.endHunt(h, b.clock), false;
+    if (h.from !== b.player && !h.answered && b.clock - h.phaseAt > 1.2) {
+      h.answered = true;
+      this.tell(b, CAMP_YES_LINES);
+    }
+    const party = h.members.map((p) => this.getFrame().heroes.find((u) => u.owner === p)).filter((u): u is SimUnit => !!u);
+    const there = party.filter((u) => dist(u, camp) <= CAMP_MUSTER + 200);
+    const seen = this.campCreeps(camp).filter((u) => this.sees(b, u) && !u.invulnerable);
+    if (seen.length) h.seenAt = b.clock;
+    const off = (): boolean => {
+      this.tell(b, CAMP_OFF_LINES);
+      this.endHunt(h!, b.clock);
+      return false;
+    };
+    // Company: theirs have come for the party, and are more than it can take on with the camp at its back.
+    if (s.foeHeroes.some((f) => dist(f, hero) <= 900) && this.ratioAt(hero, s) < 0.8) return off();
+
+    if (h.phase === "gather") {
+      if (there.length && h.firstAt < 0) h.firstAt = b.clock;
+      // Somebody has been there before us.
+      if (!this.campStands(h.army, camp, b.clock)) return this.endHunt(h, b.clock), false;
+      const all = there.length === party.length && party.length >= 2;
+      const late = h.firstAt >= 0 && b.clock - h.firstAt > 10;
+      if (all || (late && there.length >= 2) || seen.some((u) => h!.members.includes(this.host.world.units.get(u.targetId ?? -1)?.owner ?? -1))) {
+        const cost = this.price(there, seen.length ? seen.map(asCreep) : camp.roster);
+        if (cost.toll > P.campToll * 1.35) return off();
+        h.phase = "fight";
+        h.phaseAt = b.clock;
+        h.seenAt = b.clock;
+      } else if (b.clock - h.phaseAt > GATHER_TIME + 15 || (h.firstAt >= 0 && b.clock - h.firstAt > GATHER_TIME)) return off();
+    }
+    if (h.phase === "fight") {
+      const focus = seen.find((u) => u.id === h!.focus);
+      if (!focus) {
+        // The most bite for its life goes first, among those the party is standing at.
+        const near = seen.slice().sort((p, q) => swingPerSecond(q) / q.hp - dist(hero, q) / 40000 - (swingPerSecond(p) / p.hp - dist(hero, p) / 40000))[0];
+        h.focus = near?.id ?? 0;
+      }
+      if (!seen.length && b.clock - h.seenAt > 1.5 && there.some((u) => dist(u, camp) <= 600)) {
+        camp.emptyAt[h.army] = b.clock;
+        h.phase = "loot";
+        h.phaseAt = b.clock;
+        this.tell(b, CAMP_DONE_LINES);
+      } else if (seen.length && b.clock - h.phaseAt > 2) {
+        // Past its time it is only finished when there is next to nothing left to finish.
+        const left = this.price(there, seen.map(asCreep));
+        if (left.toll > 0.9 || (b.clock - h.phaseAt > HUNT_TIME && left.seconds > 12)) return off();
+      } else if (b.clock - h.phaseAt > HUNT_TIME) return off();
+    }
+    if (h.phase === "loot" && (b.clock - h.phaseAt > LOOT_TIME || (b.clock - h.phaseAt > 1 && !this.lootOf(b, hero, h)))) {
+      this.leaveHunt(b);
+      this.mode(b, "lane");
+      return false;
+    }
+    this.mode(b, "hunt");
+    return true;
+  }
+
+  private campPlace(h: Hunt, lane: LaneView): string {
+    return placeOf(this.camps[h.camp], { y: lane.y, mid: (lane.mine.x + lane.theirs.x) / 2 });
+  }
+
+  private huntMove(b: Brain, hero: SimUnit): void {
+    const h = this.huntOf(b);
+    const camp = h && this.camps[h.camp];
+    if (!h || !camp) return;
+    if (h.phase === "gather") {
+      if (dist(hero, camp) > CAMP_MUSTER) this.move(b, hero, camp.x, camp.y);
+      else if (hero.order !== "idle") this.order(b, hero, "hold", { c: "order", unitId: hero.id, order: { kind: "stop" }, queued: false });
+      return;
+    }
+    if (h.phase === "loot") {
+      const it = this.lootOf(b, hero, h);
+      b.lootId = it?.id ?? 0;
+      if (it && !(hero.order === "getitem" && hero.getItemId === it.id)) this.order(b, hero, `get${it.id}`, { c: "getitem", unitId: hero.id, itemId: it.id });
+      return;
+    }
+    if (hero.swingLeft >= 0) return;
+    let t = h.focus ? this.host.world.units.get(h.focus) : undefined;
+    // The one they are all on is in the air, and this one cannot jump: the nearest of the rest.
+    if (t && t.flying && !t.webbed && !this.hitsAir(hero)) {
+      t = this.campCreeps(camp).filter((u) => (!u.flying || u.webbed) && this.sees(b, u)).sort((p, q) => dist(hero, p) - dist(hero, q))[0];
+    }
+    if (t && t.hp > 0 && this.sees(b, t)) {
+      // A ranged hero a creep has reached steps back between its shots, like anywhere else.
+      const on = b.profile.kites && isRanged(hero) && hero.cooldownLeft > 0.3 && pct(hero) < 0.6
+        ? this.getFrame().creeps.find((u) => u.targetId === hero.id && !isRanged(u) && edge(hero, u) <= 200) : undefined;
+      if (on) {
+        const d = dist(hero, on) || 1;
+        return void this.move(b, hero, hero.x + ((hero.x - on.x) / d) * 180, hero.y + ((hero.y - on.y) / d) * 180);
+      }
+      return void this.attack(b, hero, t);
+    }
+    this.attackMove(b, hero, camp.x, camp.y);
+  }
+
+  /** What is on the ground at the camp for THIS hero: a thing used on the spot, gear that suits it, or
+   *  something to press — unless one of the others is after it, or would get more out of it. */
+  private lootOf(b: Brain, hero: SimUnit, h: Hunt): SimItem | null {
+    const camp = this.camps[h.camp];
+    const code = (id: string): AbilityDef | undefined => this.codeOf(id);
+    const value = (u: SimUnit, def: ItemDef): number => {
+      if (def.powerup) return (suits(def, this.fit(u), code) ? worth(def, this.fit(u), code, EMPTY) : 0) + 1;
+      if (!this.fits(u, def)) return 0;
+      if (drinkOf(def, code) || pressOf(def, code)) return 6;
+      const v = suits(def, this.fit(u), code) ? worth(def, this.fit(u), code, this.worn(u)) : 0;
+      return v >= LEAST_WORTH ? v : 0;
+    };
+    const others = this.brains.filter((o) => o !== b && h.members.includes(o.player));
+    let best: SimItem | null = null;
+    let top = 0;
+    for (const it of this.host.world.items.values()) {
+      if (dist(it, camp) > 900 || others.some((o) => o.lootId === it.id)) continue;
+      const def = this.host.items.get(it.itemId);
+      if (!def) continue;
+      const v = value(hero, def);
+      if (v <= 0 || others.some((o) => { const u = this.heroOf(o); return !!u && dist(u, camp) <= 1200 && value(u, def) > v; })) continue;
+      const score = v / (200 + dist(hero, it));
+      if (score > top) { top = score; best = it; }
+    }
+    return best;
+  }
+
+  // --- the shops out in the jungle --------------------------------------------------------------
+
+  /** The jungle's shops this seat can buy from: neutral, and with a place to stand at their counter. */
+  private markets(b: Brain, hero: SimUnit): SimUnit[] {
+    const P = b.profile;
+    if (!P.market) return [];
+    return this.getFrame().markets.filter((u) => this.host.world.canUseShop(u.id, b.player) && this.standAt(hero, u) !== null);
+  }
+
+  /** Where a hero stands to buy there, found once for each shop: the walkable ground inside its reach
+   *  that is nearest the middle of the lane's side of it. */
+  private standAt(hero: SimUnit, shop: SimUnit): Pt | null {
+    const known = this.stands.get(shop.id);
+    if (known !== undefined) return known;
+    const world = this.host.world;
+    const reach = world.shopReach(shop.id) - 60;
+    const spots: Pt[] = [];
+    for (const r of [shop.radius + 130, (shop.radius + 130 + reach) / 2, reach]) {
+      for (let i = 0; i < 12; i++) spots.push({ x: shop.x + Math.cos((i * Math.PI) / 6) * r, y: shop.y + Math.sin((i * Math.PI) / 6) * r });
+    }
+    // Reach first: the nearest to the counter, and of those the one on the hero's own side.
+    const found = spots.filter((p) => dist(p, shop) <= reach + 1)
+      .sort((p, q) => dist(p, shop) * 2 + dist(p, hero) - dist(q, shop) * 2 - dist(q, hero))
+      .find((p) => world.canWalkTo(hero.id, p.x, p.y)) ?? null;
+    this.stands.set(shop.id, found);
+    return found;
+  }
+
+  /** Somebody to fight beside it off a jungle shelf: the most body and bite for the money among what
+   *  the purse covers with `spare` left over. Nothing that cannot swing, and nobody who came to dig. */
+  private hireWanted(b: Brain, hero: SimUnit, spare: number): { shop: SimUnit; typeId: string } | null {
+    if (b.profile.hires <= 0 || b.clock - b.hiredAt < HIRE_GAP) return null;
+    const owned = this.getFrame().units.filter((u) => u.owner === b.player && u.weapon && !u.isSummon && !u.isIllusion).length;
+    if (owned >= b.profile.hires) return null;
+    const world = this.host.world;
+    const purse = world.stashOf(b.player);
+    let best: { shop: SimUnit; typeId: string } | null = null;
+    let top = 0;
+    for (const shop of this.markets(b, hero)) for (const id of world.shopWaresOf(shop.id).units) {
+      const d = this.host.registry.get(id);
+      if (!d || d.isHero || !this.ready(b, id) || world.shopStock(shop.id, id) <= 0) continue;
+      if (d.goldCost + spare > purse.gold || d.lumberCost > purse.lumber || d.attackCooldown <= 0 || !d.speed) continue;
+      if (d.abilities.some((a) => /^(Asd|Ahr|Aha|Adt)/.test(this.codeOf(a)?.code ?? a))) continue; // a bomb, a lumberjack
+      const dps = (d.attackDamage + (d.attackDice * (d.attackSides + 1)) / 2) / d.attackCooldown;
+      const v = Math.sqrt(d.hitPoints * dps) / (d.goldCost + d.lumberCost * 300 + 100);
+      if (dps > 0 && v > top) { top = v; best = { shop, typeId: id }; }
+    }
+    return best;
+  }
+
+  /**
+   * OUT TO THE JUNGLE'S SHOPS, for the thing on its list that home does not sell (lumber, first of all:
+   * every big item asks for some, and the map pays one in four and a half minutes), or with a purse
+   * that can spare a mercenary. Only from a lane that will not miss it, and never hurt. True while out.
+   */
+  private marketPass(b: Brain, hero: SimUnit, s: Sense): boolean {
+    if (!b.profile.market) return false;
+    const out = b.mode === "market";
+    if (!out) {
+      if (b.mode !== "lane" || b.clock < JUNGLE_FROM || b.clock - b.marketAt < MARKET_GAP || b.clock <= b.rallyUntil) return false;
+      if (pct(hero) < 0.6 || s.foeHeroes.length || !this.laneSpares(b, s.lane)) return false;
+      // One at a time out of three, two out of four or five: the wave is not left to itself.
+      const mates = this.brains.filter((o) => o.side.army === b.side.army);
+      const away = mates.filter((o) => o !== b && (o.mode === "market" || o.mode === "hunt" || o.mode === "home")).length;
+      if (away >= Math.max(1, this.getFrame().heroes.filter((u) => b.side.seats.includes(u.owner)).length - 2)) return false;
+    } else if (b.clock - b.modeAt > MARKET_TIME || pct(hero) < 0.45) {
+      this.mode(b, "lane");
+      return false;
+    }
+    const want = this.nextBuy(b, hero, s);
+    const buys = !!want && this.counters(b, hero, s, want, "market").length > 0 && !this.counters(b, hero, s, want, "home").length;
+    if (!buys && !this.hireWanted(b, hero, out ? 0 : HIRE_SPARE)) {
+      if (out) this.mode(b, "lane");
+      return false;
+    }
+    if (!out) {
+      b.marketAt = b.clock;
+      this.mode(b, "market");
+      if (b.clock - b.spokeAt > CANDY_TALK_GAP) this.tell(b, MARKET_LINES);
+    }
+    return true;
+  }
+
   // --- drinking -----------------------------------------------------------------------------
 
   /** Is a salve or a clarity pouring into it now? */
@@ -1202,6 +1788,12 @@ export class MiniDotaAi {
           case "around": go = !!t && edge(hero, t) <= Math.max(120, (lvl.area || 250) - 60); break;
           case "save": go = hp < 0.3 && !!chaser; break;
           case "boost": go = fighting && pct(t!) > 0.25; break;
+          case "summon": {
+            // Something to stand in front: in a fight, at a camp, or under a tower.
+            const obj = s.lane.objective;
+            go = fighting || this.huntOf(b)?.phase === "fight" || (!!obj && b.mode === "lane" && edge(hero, obj) <= 900);
+            break;
+          }
         }
       }
       if (!go) continue;
@@ -1223,6 +1815,13 @@ export class MiniDotaAi {
   private shops(b: Brain, lane: LaneView): SimUnit[] {
     const world = this.host.world;
     return this.getFrame().buildings.filter((u) => dist(u, lane.home) <= BASE_REACH && world.canUseShop(u.id, b.player) && world.shopWares(u.typeId).items.length > 0);
+  }
+
+  /** Who sells `def` now, at home or out in the jungle. */
+  private counters(b: Brain, hero: SimUnit, s: Sense, def: ItemDef, where: "home" | "market"): SimUnit[] {
+    return (where === "home" ? this.shops(b, s.lane) : this.markets(b, hero))
+      .filter((u) => this.host.world.shopWaresOf(u.id).items.includes(def.id) && this.onShelf(u, def.id))
+      .sort((p, q) => dist(hero, p) - dist(hero, q));
   }
 
   /** On a shelf it can be taken from now: in stock (boots come round after a while on most copies). */
@@ -1267,7 +1866,8 @@ export class MiniDotaAi {
     const fit = this.fit(hero);
     const worn = this.worn(hero);
     const purse = world.stashOf(b.player);
-    const bundle = this.bundlePrice(b, s.lane);
+    const bundle = this.bundlePrice(b, hero, s.lane);
+    const learned = hero.level >= gameNum("MaxHeroLevel");
     const free = hero.inventory.filter((h) => !h).length;
     // Early the cheap bonus is the good one (it pays from now on); as the slots run out it is the slot
     // that is dear, and the same points are worth waiting for in one thing.
@@ -1276,9 +1876,10 @@ export class MiniDotaAi {
     const carriesDrink = hero.inventory.some((h) => { const d = h ? this.host.items.get(h.itemId) : undefined; return !!d && !!drinkOf(d, code); });
     let best: ItemDef | null = null;
     let top = 0;
-    for (const shop of this.shops(b, s.lane)) {
-      for (const id of world.shopWares(shop.typeId).items) {
+    for (const shop of [...this.shops(b, s.lane), ...(b.clock < JUNGLE_FROM ? [] : this.markets(b, hero))]) {
+      for (const id of world.shopWaresOf(shop.id).items) {
         const def = this.host.items.get(id);
+        if (def && learned && teaches(def, code)) continue;
         if (!def || !this.ready(b, id) || !this.onShelf(shop, id) || drinkOf(def, code)) continue;
         const rebuy = hero.inventory.some((h) => h?.itemId === id) && upgrades(def);
         // The last slot is for something to drink, once the bag is not going to be full of gear anyway.
@@ -1324,8 +1925,9 @@ export class MiniDotaAi {
     return this.shops(b, lane).filter((u) => this.host.world.canPawnAt(u)).sort((p, q) => dist(hero, p) - dist(hero, q))[0];
   }
 
-  private bundlePrice(b: Brain, lane: LaneView): number {
-    for (const shop of this.shops(b, lane)) for (const id of this.host.world.shopWares(shop.typeId).items) {
+  /** What a bundle of lumber costs, wherever one is sold — on 1.4.3 that is the jungle's merchant alone. */
+  private bundlePrice(b: Brain, hero: SimUnit, lane: LaneView): number {
+    for (const shop of [...this.shops(b, lane), ...this.markets(b, hero)]) for (const id of this.host.world.shopWaresOf(shop.id).items) {
       const def = this.host.items.get(id);
       if (def && isLumber(def, (a) => this.codeOf(a))) return def.gold;
     }
@@ -1359,62 +1961,88 @@ export class MiniDotaAi {
   /** What a purse would buy NOW, or null: the drinks, then the goal — or the lumber it is short of. */
   private nextBuy(b: Brain, hero: SimUnit, s: Sense): ItemDef | null {
     const purse = this.host.world.stashOf(b.player);
-    const drink = this.drinkWanted(b, hero, s.lane);
+    // A drink is bought by whoever is there anyway: out in the lane it must not hide the goal behind it.
+    const drink = b.mode === "home" ? this.drinkWanted(b, hero, s.lane) : null;
     if (drink && purse.gold >= drink.gold) return drink;
     const goal = this.goalOf(b, hero, s);
     if (!goal) return null;
     const short = goal.lumber - purse.lumber;
-    const bundle = short > 0 ? this.bundlePrice(b, s.lane) : 0;
+    const bundle = short > 0 ? this.bundlePrice(b, hero, s.lane) : 0;
     if (purse.gold < goal.gold + Math.max(0, short) * bundle) return null;
     if (short <= 0) return goal;
-    for (const shop of this.shops(b, s.lane)) for (const id of this.host.world.shopWares(shop.typeId).items) {
+    for (const shop of [...this.shops(b, s.lane), ...this.markets(b, hero)]) for (const id of this.host.world.shopWaresOf(shop.id).items) {
       const def = this.host.items.get(id);
       if (def && this.ready(b, id) && this.onShelf(shop, id) && isLumber(def, (a) => this.codeOf(a))) return def;
     }
     return null;
   }
 
-  /** Is there a purchase worth a walk — gear, not a drink it happens to be short of? */
+  /** Is there a purchase worth a walk HOME — gear, not a drink it happens to be short of? */
   private canSpend(b: Brain, hero: SimUnit, s: Sense): boolean {
     const want = this.nextBuy(b, hero, s);
-    return !!want && (b.mode === "home" || !drinkOf(want, (id) => this.codeOf(id)));
+    return !!want && this.counters(b, hero, s, want, "home").length > 0 && (b.mode === "home" || !drinkOf(want, (id) => this.codeOf(id)));
   }
 
-  /** At home: buy, one thing a pass, walking to the counter that has it. True while it has the legs. */
+  /** At home, or at a jungle shop: buy, one thing a pass, walking to the counter that has it. True while
+   *  it has the legs. */
   private shopPass(b: Brain, hero: SimUnit, s: Sense): boolean {
-    if (b.mode !== "home" || dist(hero, s.lane.home) > BASE_REACH) return false;
+    const out = b.mode === "market";
+    if (!out && (b.mode !== "home" || dist(hero, s.lane.home) > BASE_REACH)) return false;
     if (s.foeHeroes.some((f) => dist(f, hero) <= 700)) return false;
     // Hurt and not here to shop: the fountain first.
-    if (!b.errand && pct(hero) < 0.5) return false;
+    if (!out && !b.errand && pct(hero) < 0.5) return false;
     const want = this.nextBuy(b, hero, s);
-    if (!want) return false;
+    const shop = want ? this.counters(b, hero, s, want, out ? "market" : "home")[0] : undefined;
+    if (!want || !shop) return out && this.hirePass(b, hero);
     const world = this.host.world;
     if (!this.fits(hero, want)) {
       // A full bag: the least of it goes first, over the counter that takes things back. The walk and
       // the sale are the hero's own order (SimWorld.issueSellItem).
-      const pawn = this.pawnShop(b, hero, s.lane);
+      const pawn = out ? this.markets(b, hero).find((u) => world.canPawnAt(u)) : this.pawnShop(b, hero, s.lane);
       const slot = this.spare(b, hero, want);
       if (slot < 0) return false;
       if (!pawn) return this.host.execute(b.player, { c: "dropitem", unitId: hero.id, slot, x: hero.x, y: hero.y }), true;
       this.order(b, hero, `sell${slot}`, { c: "sellitem", unitId: hero.id, slot, shopId: pawn.id });
       return true;
     }
-    const shop = this.shops(b, s.lane).filter((u) => world.shopWares(u.typeId).items.includes(want.id) && this.onShelf(u, want.id)).sort((p, q) => dist(hero, p) - dist(hero, q))[0];
-    if (!shop) return false;
     if (!world.shopReaches(shop.id, hero.id)) {
-      this.order(b, hero, `shop${shop.id}`, { c: "order", unitId: hero.id, order: { kind: "move", x: shop.x, y: shop.y, targetId: shop.id }, queued: false });
+      this.walkToShop(b, hero, shop, out);
       // A counter it cannot walk up to is not stood in front of for ever.
       if (b.clock - b.modeAt > 40) b.buyTried.set(want.id, b.clock);
       return true;
     }
     this.host.execute(b.player, { c: "shopbuyer", shopId: shop.id, unitId: hero.id });
     if (this.host.execute(b.player, { c: "buyitem", shopId: shop.id, itemId: want.id })) {
-      b.lastShopAt = b.clock;
+      // Lumber is half of a purchase: the other half is at home, and there is nothing to wait for.
+      b.lastShopAt = isLumber(want, (a) => this.codeOf(a)) ? -Infinity : b.clock;
       if (want.id === b.goal) b.goal = "";
       // A shelf that has just been sold from may be empty for a while, and a click sent to it again in
       // the same breath would be refused: look again on the next pass.
       b.buyTried.set(want.id, b.clock - BUY_RETRY + 1);
     } else b.buyTried.set(want.id, b.clock);
+    return true;
+  }
+
+  private walkToShop(b: Brain, hero: SimUnit, shop: SimUnit, out: boolean): void {
+    const at = out ? this.standAt(hero, shop) : null;
+    if (at) this.move(b, hero, at.x, at.y);
+    else this.order(b, hero, `shop${shop.id}`, { c: "order", unitId: hero.id, order: { kind: "move", x: shop.x, y: shop.y, targetId: shop.id }, queued: false });
+  }
+
+  /** Out there with gold to spare: take on somebody to fight beside it. */
+  private hirePass(b: Brain, hero: SimUnit): boolean {
+    const want = this.hireWanted(b, hero, 0);
+    if (!want) return false;
+    if (!this.host.world.shopReaches(want.shop.id, hero.id)) {
+      this.walkToShop(b, hero, want.shop, true);
+      if (b.clock - b.modeAt > 40) b.buyTried.set(want.typeId, b.clock);
+      return true;
+    }
+    this.host.execute(b.player, { c: "shopbuyer", shopId: want.shop.id, unitId: hero.id });
+    if (this.host.execute(b.player, { c: "train", buildingId: want.shop.id, unitId: want.typeId })) {
+      b.hiredAt = b.clock;
+      if (b.clock - b.spokeAt > 4) this.tell(b, HIRE_LINES);
+    } else b.buyTried.set(want.typeId, b.clock);
     return true;
   }
 
@@ -1429,8 +2057,10 @@ export class MiniDotaAi {
   private spellFoe(player: number, u: SimUnit): boolean {
     if (u.hp <= 0 || u.building || !this.hostileTo(player, u)) return false;
     const b = this.brainOf(player);
-    if (!b || u.owner !== b.foe.army) return u.owner !== PLAYER_NEUTRAL_HOSTILE;
-    const hero = this.host.world.units.get(b.heroId);
+    const hero = b && this.host.world.units.get(b.heroId);
+    // A creep of the jungle is one only at the camp it is taking, or when it has come for the hero.
+    if (isJungle(u)) return !!b && !!hero && (u.targetId === hero.id || this.huntOf(b)?.phase === "fight") && !this.rivals(b, hero).length;
+    if (!b || u.owner !== b.foe.army) return true;
     return !hero || !this.rivals(b, hero).length;
   }
 
@@ -1441,7 +2071,9 @@ export class MiniDotaAi {
   /** All its single-target spells go on the hero it is FIGHTING, whenever that one can be reached. */
   private spellRefuses(player: number, u: SimUnit, code: string, t: SimUnit): boolean {
     const b = this.brainOf(player);
-    if (!b || !this.hostileTo(player, t)) return false;
+    if (!b || !this.hostileTo(player, t) || isJungle(t)) return false;
+    // Two stuns at once are one stun: the second is worth having when the first runs out.
+    if (b.profile.focus && t.isHero && (t.stunned || t.hexed) && this.disables(u, code)) return true;
     if (t.owner === b.foe.army) return b.profile.waveCatch > 1; // one creep is not worth a spell
     if (!b.profile.focus || !t.isHero || !b.target || t.id === b.target) return false;
     const target = this.host.world.units.get(b.target);
@@ -1450,6 +2082,14 @@ export class MiniDotaAi {
     const def = a ? this.codeOf(a.id) : undefined;
     const range = def?.levelData[Math.max(0, Math.min(a!.level, def.levelData.length) - 1)]?.castRange ?? 0;
     return dist(u, target) <= range + target.radius;
+  }
+
+  /** Does this spell do nothing but hold its target? One that also hurts is thrown whatever he is under. */
+  private disables(u: SimUnit, code: string): boolean {
+    const a = u.abilities.find((x) => x.code === code);
+    const def = a ? this.codeOf(a.id) : undefined;
+    const lvl = def?.levelData[Math.max(0, Math.min(a!.level, def.levelData.length) - 1)];
+    return !!def && !!lvl && roleOf(def, lvl) === "disable" && burstOnHero(code, lvl) <= 0;
   }
 
   /**
@@ -1466,6 +2106,9 @@ export class MiniDotaAi {
     if (!a || !def || !lvl || !u.isHero) return false;
     const role = roleOf(def, lvl);
     if (role === "heal" || role === "panic") return mana(u) < 0.2 && pct(u) > 0.5 && role === "heal" && b.mode !== "fight";
+    // A strike: not a spell until the word is given, and then all of them.
+    const strike = this.strikeOf(b);
+    if (strike && b.clock < strike.goAt) return true;
     const committed = (b.mode === "fight" || b.mode === "help") && b.harassUntil <= b.clock && !!b.target;
     if (committed) return false;
     const rivals = this.rivals(b, u);
@@ -1474,12 +2117,17 @@ export class MiniDotaAi {
       // Leaving: only what makes him stop following.
       return !(rivals.some((f) => dist(u, f) <= 650) && (role === "disable" || role === "debuff" || role === "utility"));
     }
-    if (b.mode === "sip") return true;
+    if (b.mode === "sip" || b.mode === "market") return true;
+    if (b.mode === "hunt" && !rivals.length) {
+      // At a camp the mana is spent on getting it over with, less what the walk back may need.
+      if (this.huntOf(b)?.phase !== "fight") return true;
+      return big || (u.mana - lvl.cost) / Math.max(1, u.maxMana) < 0.3;
+    }
     if (rivals.length) {
       if (big) return P.readsFights;
       if (role === "summon") return mana(u) < 0.5 && P.readsFights;
       if (role === "buff" || role === "morph") return P.readsFights;
-      if (rivals.some((f) => nukeBurst(code, lvl) * 0.75 >= f.hp)) return false;
+      if (rivals.some((f) => burstOnHero(code, lvl) * 0.75 >= f.hp)) return false;
       return (u.mana - lvl.cost) / Math.max(1, u.maxMana) < P.harassMana - 0.15 || mana(u) < P.harassMana;
     }
     if (role === "summon") return mana(u) < Math.max(0.45, P.waveMana - 0.1) && P.readsFights;
@@ -1496,10 +2144,14 @@ export class MiniDotaAi {
     b.minionAt = b.clock + 1.5;
     const t = b.target && b.harassUntil <= b.clock ? s.foeHeroes.find((f) => f.id === b.target) : undefined;
     const front = this.at(s.lane, s.lane.front ?? s.lane.post, this.slot(b));
+    const h = this.huntOf(b);
+    const prey = h?.phase === "fight" && h.focus ? this.host.world.units.get(h.focus) : undefined;
     for (const u of this.getFrame().units) {
       if (u.owner !== b.player || !u.weapon || u.worker || u.speed <= 0 || dist(u, hero) > 3000) continue;
       if (t && !this.towerCovers(s, t, 0)) {
         if (u.targetId !== t.id) this.host.execute(b.player, { c: "order", unitId: u.id, order: { kind: "attack", targetId: t.id }, queued: false });
+      } else if (prey && dist(u, prey) <= 1300) {
+        if (u.targetId !== prey.id) this.host.execute(b.player, { c: "order", unitId: u.id, order: { kind: "attack", targetId: prey.id }, queued: false });
       } else if (u.order === "idle" && dist(u, front) > 250) {
         this.host.execute(b.player, { c: "order", unitId: u.id, order: { kind: "attackmove", x: front.x, y: front.y }, queued: false });
       }
@@ -1568,11 +2220,17 @@ export class MiniDotaAi {
 
   /** What its allies said (CandyWarAi.hearPass, with one lane to say it about): a call to fall back,
    *  an enemy hero named, a call for help, a call to push. The last two are answered. */
-  private hearPass(b: Brain, hero: SimUnit | null): void {
+  private hearPass(b: Brain, hero: SimUnit | null, s: Sense | null): void {
     const due = b.heard.filter((h) => h.at <= b.clock);
     if (!due.length) return;
     b.heard = b.heard.filter((h) => h.at > b.clock);
     for (const line of due) {
+      // The jungle. What another COMPUTER says of it is on the board already (team.ts).
+      const jungle = readCampCall(line.text);
+      if (jungle) {
+        if (b.profile.jungle && s && !this.brainOf(line.from)) this.campAsked(b, s, line.from, jungle);
+        continue;
+      }
       const call = readCandyCall(line.text);
       if (!call || call.kind === "answer" || call.kind === "lane") continue;
       const caller = this.getFrame().heroes.find((u) => u.owner === line.from);
@@ -1590,6 +2248,8 @@ export class MiniDotaAi {
         const id = namedHero(line.text, foes.map((u): HeroName => ({ id: u.id, typeName: this.host.registry.get(u.typeId)?.name ?? "", properName: u.properName })));
         if (id) {
           const t = this.host.world.units.get(id);
+          // A person's "focus the Lich" is a strike like any other, unless it is plainly a bad one.
+          if (t && hero && s && !this.brainOf(line.from) && this.canStrike(b, hero, t) && this.sees(b, t) && !this.strikes.some((k) => k.army === b.side.army) && this.ratioAt(t, s) >= 0.6) this.callStrike(b, t, line.from);
           if (t && hero && dist(hero, t) <= 2000 && hp >= 0.4) this.engagements.push({ side: b.side, from: line.from, targetId: t.id, until: b.clock + ENGAGE_HOLD });
           continue;
         }
@@ -1601,6 +2261,7 @@ export class MiniDotaAi {
       if (!hero) { this.tell(b, no.dead); continue; }
       if (hp < 0.4 || b.mode === "home") { this.tell(b, no.hurt); continue; }
       if (b.mode === "fight") { this.tell(b, no.fighting); continue; }
+      this.leaveHunt(b); // a friend in trouble, or a push, is worth more than a camp
       if (call.kind === "help") {
         if (!caller) continue;
         this.mode(b, "help");
@@ -1611,6 +2272,29 @@ export class MiniDotaAi {
         b.rallyUntil = b.clock + 45;
         this.tell(b, CANDY_RALLY_YES_LINES);
       }
+    }
+  }
+
+  /** A person of the side said something about the jungle: "lets take the top left camp", "leave it". */
+  private campAsked(b: Brain, s: Sense, from: number, call: { go: boolean; where: readonly string[] }): void {
+    const on = this.hunts.find((h) => h.army === b.side.army);
+    if (!call.go) {
+      if (on) this.endHunt(on, b.clock);
+      return;
+    }
+    if (on) {
+      // Already on the way to one: he is welcome.
+      if (!on.members.includes(from)) on.members.push(from);
+      return;
+    }
+    const h = this.callHunt(b, s.lane, { player: from, where: call.where });
+    if (h) {
+      h.answered = true;
+      const first = this.brainOf(h.members.find((p) => this.brainOf(p)) ?? -1);
+      if (first) this.tell(first, CAMP_YES_LINES);
+    } else if (!this.brains.some((o) => o !== b && o.side.army === b.side.army && b.clock - o.answeredAt < 10)) {
+      b.answeredAt = b.clock;
+      this.tell(b, CAMP_NO_LINES);
     }
   }
 }

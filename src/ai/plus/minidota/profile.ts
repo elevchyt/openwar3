@@ -41,6 +41,15 @@ export interface MiniDotaProfile {
   /** Does a ranged hero walk between its shots — away from a melee one, after a fleeing one? */
   readonly kites: boolean;
 
+  // --- together (team.ts)
+  /** Does it call a STRIKE — the side's spells and swings on one enemy hero at the same moment? And
+   *  how far past his life the sum has to come out. */
+  readonly strikes: boolean;
+  readonly strikeMargin: number;
+  /** Does it take jungle camps with its side? And the share of the party's life one may cost. */
+  readonly jungle: boolean;
+  readonly campToll: number;
+
   // --- spells
   /** The share of its mana it keeps for fighting heroes: below it no spell goes on a creep. */
   readonly waveMana: number;
@@ -71,6 +80,9 @@ export interface MiniDotaProfile {
   readonly shopSkill: number;
   /** Does it walk home to spend a full purse, rather than only when it is there anyway? */
   readonly shopTrips: boolean;
+  /** Does it use the shops out in the jungle — and how many hired units does it keep? */
+  readonly market: boolean;
+  readonly hires: number;
   /** Salves and clarities it carries. */
   readonly sips: number;
 }
@@ -81,9 +93,10 @@ export const MINI_DOTA_EASY: MiniDotaProfile = {
   difficulty: MELEE_NEWBIE, think: 1.0,
   spacing: false, lastHit: false, hitError: 0.6, patience: 0, deny: false,
   killHp: 0.12, chase: 350, readsFights: false, focus: false, harass: false, kites: false,
+  strikes: false, strikeMargin: 2, jungle: false, campToll: 0,
   waveMana: 0, waveCatch: 1, harassMana: 0,
   retreatHp: 0.2, returnHp: 0.6, retreatMana: 0, towerSense: false, shedsAggro: false, safeSip: false, sipHp: 0.4, sipMana: 0.15,
-  shopSkill: 0, shopTrips: false, sips: 1,
+  shopSkill: 0, shopTrips: false, market: false, hires: 0, sips: 1,
 };
 
 /** Normal — has played the map. Stays behind its creeps, goes for last hits and gets a good part of
@@ -92,9 +105,10 @@ export const MINI_DOTA_NORMAL: MiniDotaProfile = {
   difficulty: MELEE_NORMAL, think: 0.45,
   spacing: true, lastHit: true, hitError: 0.3, patience: 0.4, deny: true,
   killHp: 0.28, chase: 650, readsFights: true, focus: true, harass: true, kites: false,
+  strikes: true, strikeMargin: 1.25, jungle: true, campToll: 0.45,
   waveMana: 0.6, waveCatch: 3, harassMana: 0.7,
   retreatHp: 0.3, returnHp: 0.85, retreatMana: 0.1, towerSense: true, shedsAggro: true, safeSip: true, sipHp: 0.6, sipMana: 0.4,
-  shopSkill: 0.6, shopTrips: true, sips: 1,
+  shopSkill: 0.6, shopTrips: true, market: true, hires: 1, sips: 1,
 };
 
 /** Insane — good at it. Reads the wave a second ahead, lands last hits and denies, adds up what its
@@ -104,9 +118,10 @@ export const MINI_DOTA_INSANE: MiniDotaProfile = {
   difficulty: MELEE_INSANE, think: 0.15,
   spacing: true, lastHit: true, hitError: 0, patience: 1, deny: true,
   killHp: 0.42, chase: 1000, readsFights: true, focus: true, harass: true, kites: true,
+  strikes: true, strikeMargin: 1.05, jungle: true, campToll: 0.55,
   waveMana: 0.55, waveCatch: 3, harassMana: 0.5,
   retreatHp: 0.33, returnHp: 0.88, retreatMana: 0.1, towerSense: true, shedsAggro: true, safeSip: true, sipHp: 0.65, sipMana: 0.4,
-  shopSkill: 1, shopTrips: true, sips: 1,
+  shopSkill: 1, shopTrips: true, market: true, hires: 2, sips: 1,
 };
 
 /** The profile a lobby difficulty seats — anything unrecognised plays Normal. */

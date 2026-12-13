@@ -6110,6 +6110,13 @@ export class SimWorld {
     return !!shop && !!u && this.inShopRange(shop, u);
   }
 
+  /** …and how far from its middle that is, for a caller that has to find a place to stand: a shop
+   *  behind a treeline (Mini Dota's Black Market) is bought from across it. */
+  shopReach(shopId: number): number {
+    const shop = this.units.get(shopId);
+    return shop ? this.shopRadius(shop.typeId) + shop.radius : 0;
+  }
+
   /** The requirements `player` has NOT met for `itemId` AT THIS SHOP — the yellow "Requires:" line,
    *  and the gate on the purchase itself.
    *

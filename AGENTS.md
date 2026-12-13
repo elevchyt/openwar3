@@ -1192,7 +1192,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   items and shops are known by what they DO, never by id. The bounty goes to whoever lands the kill:
   it last hits, and denies its own creeps under 25 %. A drink is broken by any hit, so it is drunk out
   of reach. An item must SUIT its hero's attribute (`items.ts` `suits`). The difficulties are a ladder
-  (`profile.ts`), none of it the game's. The "Computer+ Compatible" sash on a map's details
+  (`profile.ts`), none of it the game's. Above Easy a side shares ONE board (`team.ts`): it bursts one enemy hero at a
+  called moment, takes jungle camps in a party and uses the jungle's neutral shops, saying so on the allies
+  channel; a neutral body's `owner` is −1 (ask `isCreep`), never slot 12. The "Computer+ Compatible" sash on a map's details
   (`src/ui/plusBadge.ts`) is for CUSTOM maps only, off `src/ai/plus/customMaps.ts`: a new map AI goes
   in that list.
 - **Download Maps:** read the headers of [`src/ui/mapSites.ts`](src/ui/mapSites.ts) and

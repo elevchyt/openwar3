@@ -11,8 +11,11 @@ const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (...f) => require(join(REPO, ".sim-build", "src", ...f));
 const { soloSeats, isMiniDotaScript, MINI_DOTA_FUNCTIONS, MINI_DOTA_SEATS, sideOf, enemySide, WEST, EAST } = B("ai", "plus", "minidota", "map.js");
-const { worth, suits, drinkOf, isSalve, isClarity, isLumber, pressOf } = B("ai", "plus", "minidota", "items.js");
+const { worth, suits, drinkOf, isSalve, isClarity, isLumber, pressOf, teaches } = B("ai", "plus", "minidota", "items.js");
 const { MINI_DOTA_EASY: E, MINI_DOTA_NORMAL: N, MINI_DOTA_INSANE: I } = B("ai", "plus", "minidota", "profile.js");
+const { strikeDamage, campCost, placeOf, readCampCall, burstOnHero, STRIKE_WINDOW } = B("ai", "plus", "minidota", "team.js");
+const CHAT = B("ai", "plus", "minidota", "chat.js");
+const { readCandyCall, namedHero } = B("ai", "plus", "candy", "chat.js");
 const { customMapForPlus, soloComputerSeats } = B("ai", "plus", "customMaps.js");
 const { CANDY_SCRIPT_MARKERS } = B("ai", "plus", "candy", "map.js");
 const { MELEE_INIT_FUNCS } = B("world", "triggers.js");
@@ -59,6 +62,7 @@ const ABIL = {
   haste: { code: "AIas", levelData: [{ data: [0.2] }] }, mana: { code: "AIrm", levelData: [{ data: [0.65] }] },
   salve: { code: "AIrg", levelData: [{ data: [400, 0], duration: 45 }] }, clarity: { code: "AIrg", levelData: [{ data: [0, 100], duration: 30 }] },
   heal: { code: "AIhe", levelData: [{ data: [250] }] }, boots: { code: "AIms", levelData: [{ data: [60] }] },
+  level: { code: "AIlm", levelData: [{ data: [1] }] }, xp: { code: "AIem", levelData: [{ data: [100] }] }, token: { code: "AIfs", levelData: [{ data: [1] }] },
   lumber: { code: "AIlu", levelData: [{ data: [1] }] }, blink: { code: "AIbk", levelData: [{ data: [] }] }, cleave: { code: "AIcf", levelData: [{ data: [10] }] },
 };
 const code = (id) => ABIL[id];
@@ -86,6 +90,41 @@ check("no charges, no drink (1.4.3's boots carry AIrg as a dummy)", drinkOf(item
 check("lumber off a shelf is lumber", isLumber(item(["lumber"], { powerup: true }), code) && !isLumber(salve, code));
 check("a dagger is for blinking", pressOf(item(["blink"]), code).use === "blink" && pressOf(item(["boots"]), code) === null);
 
+check("a tome of power teaches, and is worth several of experience", teaches(item(["level"], { powerup: true }), code) && !teaches(item(["all5"], { powerup: true }), code)
+  && worth(item(["level"], { powerup: true }), STR, code, NONE) > 3 * worth(item(["xp"], { powerup: true }), STR, code, NONE) && worth(item(["xp"], { powerup: true }), STR, code, NONE) >= 5);
+check("a summoning token is pressed, never bought as gear", pressOf(item(["token"], { charges: 1 }), code).use === "summon" && worth(item(["token"]), STR, code, NONE) === 0);
+
+// --- a side together (team.ts) ----------------------------------------------------------------
+const near2 = [{ nukes: 300, dps: 40, walk: 0 }, { nukes: 200, dps: 50, walk: 0 }];
+check("a strike is the spells of all of them and the swings after", strikeDamage(near2, STRIKE_WINDOW) === 500 * 0.75 + 90 * STRIKE_WINDOW);
+check("…and one who has to walk there brings fewer swings, never less than none", strikeDamage([{ nukes: 0, dps: 50, walk: 1 }], 3) === 100 && strikeDamage([{ nukes: 0, dps: 50, walk: 9 }], 3) === 0);
+const rank = (...data) => ({ data });
+check("a Storm Bolt and an Impale count for their damage, a Transmute for nothing on a hero", burstOnHero("AHtb", rank(100)) === 100 && burstOnHero("AUim", rank(600, 0, 75, 1)) === 75 && burstOnHero("ANtm", rank()) === 0);
+const camp = [{ hp: 1500, dps: 40 }, { hp: 1000, dps: 40 }, { hp: 800, dps: 20 }];
+const one = campCost([{ hp: 800, dps: 50 }], camp);
+const three = campCost([{ hp: 800, dps: 50 }, { hp: 800, dps: 50 }, { hp: 800, dps: 50 }], camp);
+check("three take a camp in a third of the time and for a ninth of the share of their life", Math.abs(one.seconds / three.seconds - 3) < 1e-9 && Math.abs(one.toll / three.toll - 9) < 1e-9, [one, three]);
+check("…which one alone cannot", one.toll > 1 && three.toll < 0.6, [one, three]);
+check("nobody takes nothing", campCost([], camp).toll === Infinity);
+const lane = { y: -832, mid: 0 };
+const places = [[-1890, 2070, "top left"], [1890, 2050, "top right"], [1590, -3280, "bottom right"], [16, -2860, "bottom middle"], [-1660, -3330, "bottom left"]];
+check("1.4.3's five camps have five names", places.every(([x, y, name]) => placeOf({ x, y }, lane) === name));
+for (const [, , name] of places) for (const l of CHAT.campLines(name)) {
+  const c = readCampCall(l);
+  check(`"${l}" is a call to that camp`, !!c && c.go && c.where.length === 2 && c.where.every((w) => name.includes(w)), c);
+}
+check("a person's words for it", ["go jungle", "lets do the golems", "camp bot right pls", "take top camp"].every((l) => readCampCall(l)?.go));
+check("…to leave it", ["leave the camp", "stop jungling", "no camp now"].every((l) => readCampCall(l)?.go === false));
+check("…and talk that asks nothing", ["camp cleared", "help at the camp", "push mid", "nice", "they are in our jungle"].every((l) => !readCampCall(l)));
+check("none of its own news sends anybody to a camp", [...CHAT.CAMP_DONE_LINES, ...CHAT.CAMP_OFF_LINES, ...CHAT.CAMP_YES_LINES, ...CHAT.CAMP_NO_LINES, ...CHAT.MARKET_LINES, ...CHAT.HIRE_LINES].every((l) => !readCampCall(l)?.go),
+  [...CHAT.CAMP_DONE_LINES, ...CHAT.CAMP_OFF_LINES, ...CHAT.CAMP_YES_LINES, ...CHAT.CAMP_NO_LINES, ...CHAT.MARKET_LINES, ...CHAT.HIRE_LINES].filter((l) => readCampCall(l)?.go));
+// A line that readCampCall does not take goes on to the team's other parser: it must not be a call there.
+const news = [...CHAT.CAMP_DONE_LINES, ...CHAT.CAMP_OFF_LINES, ...CHAT.CAMP_YES_LINES, ...CHAT.CAMP_NO_LINES, ...CHAT.MARKET_LINES, ...CHAT.HIRE_LINES].filter((l) => !readCampCall(l));
+const asks = news.filter((l) => { const c = readCandyCall(l); return !!c && (c.kind === "help" || c.kind === "retreat" || (c.kind === "rally" && c.ask)); });
+check("…nor calls for help, a push or a retreat", asks.length === 0, asks);
+const foes = [{ id: 7, typeName: "Lich", properName: "Kel" }, { id: 8, typeName: "Mountain King", properName: "Bor" }];
+check("a strike names its hero, and nobody else", CHAT.strikeLines("Lich").every((l) => namedHero(l, foes) === 7 && readCandyCall(l)?.kind !== "help" && readCandyCall(l)?.kind !== "retreat"));
+
 // --- the ladder -------------------------------------------------------------------------------
 check("each rung looks more often", E.think > N.think && N.think > I.think);
 check("…misjudges a creep's life less", E.hitError > N.hitError && N.hitError > I.hitError && I.hitError === 0);
@@ -93,6 +132,8 @@ check("…follows a kill further and sees it sooner", E.killHp < N.killHp && N.k
 check("…shops better", E.shopSkill < N.shopSkill && N.shopSkill < I.shopSkill);
 check("Easy neither last hits, denies, focuses nor minds a tower", !E.lastHit && !E.deny && !E.focus && !E.towerSense && !E.safeSip);
 check("Normal and Insane do all five", [N, I].every((p) => p.lastHit && p.deny && p.focus && p.towerSense && p.safeSip));
+check("Easy plays for itself: no strikes, no camps, no jungle shops", !E.strikes && !E.jungle && !E.market && E.hires === 0);
+check("Normal and Insane play as a side, Insane with less to spare", [N, I].every((p) => p.strikes && p.jungle && p.market) && N.strikeMargin > I.strikeMargin && I.strikeMargin > 1 && N.campToll < I.campToll && N.hires < I.hires);
 
 if (failed) { console.log(`\n${failed} check(s) FAILED`); process.exit(1); }
 console.log("\nall Mini Dota Computer+ checks passed");
