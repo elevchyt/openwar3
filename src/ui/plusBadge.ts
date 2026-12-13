@@ -7,11 +7,10 @@
 // picture rather than given a row of its own, so every screen that shows the pane (Custom Game, the
 // LAN list, Create Game, a lobby) carries it without giving up a line of the map's description, and
 // a map that is not supported looks exactly as it did. It covers a corner of that picture, so it
-// fades out under the pointer (style.css).
+// fades out under the pointer (style.css) and raises no tooltip there.
 
 import { customMapForPlus } from "../ai/plus/customMaps";
 import type { MapInfo } from "../world/mapInfo";
-import { setGameTip } from "./gameTip";
 
 const CLASS = "ow3-plus-badge";
 
@@ -29,7 +28,6 @@ export function markPlusMap(minimap: HTMLElement, info: MapInfo): void {
   const tag = document.createElement("span");
   tag.className = "ow3-plus-tag";
   tag.innerHTML = `<b>Computer+</b><i>Compatible</i>`;
-  setGameTip(tag, "Computer+ can play this map. Pick it for a computer's seat under Advanced Options.");
   layer.append(tag);
   minimap.append(layer);
 }
