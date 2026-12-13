@@ -9283,8 +9283,7 @@ export class MapViewerScene {
   // when the buff falls off. Two families feed this, both data-driven:
   //   • auras — WC3 shows TWO models: a BIG one under the aura's OWNER only (the
   //     ability's own TargetArt, e.g. DevotionAura) and a SMALL swirl under EVERY
-  //     affected unit incl. the owner (the buff's TargetArt = GeneralAuraTarget) —
-  //     ONE swirl, whichever and however many auras share that model.
+  //     affected unit incl. the owner (the buff's TargetArt = GeneralAuraTarget).
   //   • single-target buffs that carry their own art (Banish's ethereal BanishTarget).
   private buffFx = new Map<string, SpawnInstance>();
   private buffFxLoading = new Set<string>();
@@ -9379,15 +9378,6 @@ export class MapViewerScene {
     return fx;
   }
 
-  /** What makes two auras' swirls the SAME ring: one model on one attachment point. Kept per
-   *  effect — it is asked for every aura on every unit, every frame. */
-  private readonly auraRings = new WeakMap<BuffFx, string>();
-  private auraRingOf(fx: BuffFx): string {
-    let ring = this.auraRings.get(fx);
-    if (ring === undefined) this.auraRings.set(fx, (ring = `ring:${fx.path.toLowerCase()}@${fx.attach.join(",")}`));
-    return ring;
-  }
-
   private updateAuraEffects(): void {
     const world = this.rts?.simWorld;
     const map = this.viewer.map;
@@ -9438,17 +9428,10 @@ export class MapViewerScene {
           // Warsong Battle Drums — both `Aakb` — left the hero wearing the KODO's copy, and the
           // drums' art went out on the hero still beating them (issue #196).
           //
-          // The swirl is keyed on the RING and not on the aura: nearly every aura's buff row names
-          // the same GeneralAuraTarget at the same origin, and a unit wears ONE of those however
-          // many auras reach it (the developer's call). One per aura was up to
-          // eight identical rings on top of each other: 237 on 34 units in a Mini Dota fight, a
-          // fifth of a software-rendered frame (docs/spell-fx.md). An aura with art of its own
-          // still shows it, and the ring does not restart when the aura that brought it goes and
-          // another stays.
-          for (const fx of def.buffFx) {
-            const key = this.fxKey(u.id, this.auraRingOf(fx), 0, "s");
-            if (!active.has(key)) this.trackBuffFx(active, key, fx, u.id);
-          }
+          // One swirl per aura TYPE (the developer's rule): two Brilliance Auras are one ring, a
+          // Brilliance and a Devotion are two, although both rows name GeneralAuraTarget. The base
+          // `code` is the type: the hero's, the creep's and the item's copy of an aura share it.
+          for (let i = 0; i < def.buffFx.length; i++) this.trackBuffFx(active, this.fxKey(u.id, auraCode, i, "s"), def.buffFx[i], u.id);
           if (b.sourceId === u.id || this.broadcastsAura(u, auraCode)) this.trackBuffFx(active, this.fxKey(u.id, auraCode, -1), this.auraOwnerFxOf(def), u.id);
         } else if (b.fx.length) {
           // Key off the models themselves, not `art`: a buff whose fx came from its own
