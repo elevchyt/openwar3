@@ -405,8 +405,15 @@ console.log("\nthe Ankh of Reincarnation is spent, and the hero gets up where he
   world = newWorld();
   const hero = give(unit({ isHero: true, hp: 0 }), "ankh");
   hero.mana = 123;
+  world.captureItems = true;
+  world.drainItemEvents();
   check("the Ankh catches the death", world.tryReincarnate(hero), true);
   check("…and the item is gone", hero.inventory[0], null);
+  // Spending it is a USE: the game raises EVENT_PLAYER_UNIT_USE_ITEM with the Ankh as
+  // GetManipulatedItem as the hero goes down — WarChasers' "Player N Reincarnates" triggers
+  // (its "The Ankh of Reincarnation glows brightly…" line and the vision around the body)
+  // listen for exactly that, and never fired without it.
+  check("…and the game saw it USED", world.drainItemEvents().map((e) => [e.phase, e.item.typeId, e.unit.id === hero.id].join()).join(";"), "use,ankh,true");
   // `AIrc` DataA "Delay After Death" = 7. He is DOWN for it: one hit point, untouchable and
   // unable to act, with ReincarnationTarget standing over him (see SimWorld.goDown).
   near("…he is down, not up", hero.hp, 1);
