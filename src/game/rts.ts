@@ -815,8 +815,9 @@ export interface HeroBarEntry {
 const HOVER_OWNER_ENEMY = "#ff0303"; // WC3 red — a hostile player's name
 const HOVER_OWNER_ALLY = "#ffcc00"; // WC3 gold — an allied player's name
 /** An ally whose units we COMMAND (shared control, issue #397): the owner's name goes green —
- *  measured off the developer's real-client screenshot (≈ 74,210,105, a video frame). */
-const HOVER_OWNER_SHARED = "#4ad269";
+ *  the developer's call: the very green of a full health readout under the portrait
+ *  (`.hud-hp-value`, style.css), not the bluish 74,210,105 a video frame of the real client gave. */
+const HOVER_OWNER_SHARED = "#46e05a";
 const HOVER_TEXT = "#ffffff"; // unit name, "Level N", "Gold: N" — always white
 
 /** A body owed to a script-created unit: the sim unit already exists at this resolved
