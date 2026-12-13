@@ -108,7 +108,7 @@ export const MINI_DOTA_NORMAL: MiniDotaProfile = {
   strikes: true, strikeMargin: 1.25, jungle: true, campToll: 0.45,
   waveMana: 0.6, waveCatch: 3, harassMana: 0.7,
   retreatHp: 0.3, returnHp: 0.85, retreatMana: 0.1, towerSense: true, shedsAggro: true, safeSip: true, sipHp: 0.6, sipMana: 0.4,
-  shopSkill: 0.6, shopTrips: true, market: true, hires: 1, sips: 1,
+  shopSkill: 0.6, shopTrips: true, market: true, hires: 2, sips: 1,
 };
 
 /** Insane — good at it. Reads the wave a second ahead, lands last hits and denies, adds up what its
@@ -121,7 +121,7 @@ export const MINI_DOTA_INSANE: MiniDotaProfile = {
   strikes: true, strikeMargin: 1.05, jungle: true, campToll: 0.55,
   waveMana: 0.55, waveCatch: 3, harassMana: 0.5,
   retreatHp: 0.33, returnHp: 0.88, retreatMana: 0.1, towerSense: true, shedsAggro: true, safeSip: true, sipHp: 0.65, sipMana: 0.4,
-  shopSkill: 1, shopTrips: true, market: true, hires: 2, sips: 1,
+  shopSkill: 1, shopTrips: true, market: true, hires: 3, sips: 1,
 };
 
 /** The profile a lobby difficulty seats — anything unrecognised plays Normal. */

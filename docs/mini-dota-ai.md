@@ -55,11 +55,15 @@ allies channel what is on it. The sums and the words are in team.ts and chat.ts.
 - **The jungle's shops** are neutral, so `shops` never found them. `goalOf` now weighs their shelves with
   the base's; on 1.4.3 the Goblin Merchant is the only seller of lumber, which every big item asks for. A
   hero goes when the purse covers it and the lane can spare it, and hires a mercenary with gold to spare
-  (`hires`: one on Normal, two on Insane). A shop nobody can walk up to (the Black Market behind its trees)
+  (`hires`: two on Normal, three on Insane, one every two minutes at most). A shop nobody can walk up to (the Black Market behind its trees)
   is left out (`standAt`).
 - **People** take part: "focus the lich" starts a strike, "lets take the top left camp" a hunt with you in
   it, "leave the camp" ends it (`readCampCall`). What another computer says is on the board already and is
   never read back as a call.
+
+**The purse is spent, not saved** (`goalOf`): with a slot empty a hero takes what it can pay for now or a
+wave from now, and at the counter only what it can pay for there. Only a FULL bag saves up, for something
+worth `TRADE_UP` times the weakest thing in it, which is sold when the new one is bought (`spare`).
 
 A trap this work found: a NEUTRAL body has `owner` −1 in the sim, not slot 12. The old test for 12 was
 never true, so the AI did not see creeps at all, not even one that was hitting it. Use `isCreep`.

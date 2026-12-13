@@ -235,8 +235,16 @@ const BUY_RETRY = 12;
 const TRIP_GAP = 50;
 /** How near home a shop has to be to be one of OURS to use: the base and its two flanks. */
 const BASE_REACH = 3200;
-/** The purse a goal may ask for past what is in it: what a couple of waves bring in. */
-const SAVE_AHEAD = 450;
+/** The purse a goal may ask for past what is in it: what a couple of waves bring in while there is an
+ *  empty slot, and a real saving once the bag is full and only something better is worth having. Ours. */
+const SAVE_AHEAD = 350;
+const SAVE_UP = 1800;
+/** A hero with an empty slot waits this long for the thing it picked, then looks again. Ours. */
+const WAIT_FOR = 40;
+/** A purse this full buys the better thing rather than the better bargain. Ours. */
+const RICH = 1200;
+/** How many times what it replaces a new item has to be worth, for a full bag to sell the old one. Ours. */
+const TRADE_UP = 1.4;
 /** How many seconds of a tower's fire a hero must be able to shrug off before it stops waiting for
  *  its creeps to be shot first. Ours. */
 const PUSH_TIME = 10;
@@ -250,8 +258,8 @@ const JUNGLE_FROM = 150;
 const MARKET_TIME = 60;
 const MARKET_GAP = 45;
 /** What a purse holds over a mercenary's price before a hero walks out for one, and between two. */
-const HIRE_SPARE = 450;
-const HIRE_GAP = 240;
+const HIRE_SPARE = 150;
+const HIRE_GAP = 120;
 /** The furthest camp a hero leaves the lane for. */
 const CAMP_REACH = 4600;
 /** What is worth of the swings of a fight's next seconds, when a kill is added up. */
@@ -1820,32 +1828,35 @@ export class MiniDotaAi {
   /** Who sells `def` now, at home or out in the jungle. */
   private counters(b: Brain, hero: SimUnit, s: Sense, def: ItemDef, where: "home" | "market"): SimUnit[] {
     return (where === "home" ? this.shops(b, s.lane) : this.markets(b, hero))
-      .filter((u) => this.host.world.shopWaresOf(u.id).items.includes(def.id) && this.onShelf(u, def.id))
+      .filter((u) => this.host.world.shopWaresOf(u.id).items.includes(def.id) && this.onShelf(b, u, def.id))
       .sort((p, q) => dist(hero, p) - dist(hero, q));
   }
 
-  /** On a shelf it can be taken from now: in stock (boots come round after a while on most copies). */
-  private onShelf(shop: SimUnit, id: string): boolean {
-    return this.host.world.shopStock(shop.id, id) > 0;
+  /** On a shelf it can be taken from now: in stock (boots come round after a while on most copies), and
+   *  with nothing its `Requires` still asks for — or a hero saves for, and sells something for, an item
+   *  the counter refuses. */
+  private onShelf(b: Brain, shop: SimUnit, id: string): boolean {
+    return this.host.world.shopStock(shop.id, id) > 0 && !this.host.world.missingForShop(shop.id, id, b.player).length;
   }
 
   private ready(b: Brain, id: string): boolean {
     return b.clock - (b.buyTried.get(id) ?? -Infinity) > BUY_RETRY;
   }
 
-  /** A slot for it: a free one, its own stack — or none needed, for a tome or a map's own upgrade
-   *  (the copies that sell "Upgradable ••••" items take the second one INTO the first). */
+  /** A slot for it: a free one, its own stack — or none needed, for a tome. The second of an
+   *  "Upgradable ••••" item goes INTO the first, but by the map's trigger once it is in the bag: the
+   *  counter wants an empty slot for it like any other (`SimWorld.purchaseItem`). */
   private fits(hero: SimUnit, def: ItemDef): boolean {
     if (def.powerup || hero.inventory.some((h) => !h)) return true;
     const same = hero.inventory.find((h) => h?.itemId === def.id);
-    return !!same && (upgrades(def) || (def.stackMax > 1 && same.charges < def.stackMax));
+    return !!same && def.stackMax > 1 && same.charges < def.stackMax;
   }
 
-  /** The kinds it already wears that count once (items.ts `worth`). */
-  private worn(hero: SimUnit): Set<string> {
+  /** The kinds it already wears that count once (items.ts `worth`), leaving out the slot `but`. */
+  private worn(hero: SimUnit, but = -1): Set<string> {
     const out = new Set<string>();
-    for (const h of hero.inventory) {
-      const def = h ? this.host.items.get(h.itemId) : undefined;
+    for (const [i, h] of hero.inventory.entries()) {
+      const def = h && i !== but ? this.host.items.get(h.itemId) : undefined;
       if (def) for (const k of kindsOf(def, (id) => this.codeOf(id))) out.add(k);
     }
     return out;
@@ -1853,12 +1864,17 @@ export class MiniDotaAi {
 
   /**
    * THE NEXT THING TO BUY, off everything our shops stock: the most fit for its price among what it
-   * can have within a couple of waves. Kept until it is bought (or for two minutes), so that a hero
-   * saves for one thing instead of spending itself out of it.
+   * can have soon. Gold in the purse wins no fights, so while a slot is empty it takes what it can pay
+   * for now or a wave from now, and at the counter only what it can pay for there and then. A FULL bag
+   * is what it saves behind: then the next thing has to be worth selling something for (`spare`), and it
+   * keeps to that for two minutes at a time.
    */
   private goalOf(b: Brain, hero: SimUnit, s: Sense): ItemDef | null {
     const kept = b.goal ? this.host.items.get(b.goal) : undefined;
-    if (kept && b.clock - b.goalAt < 120 && this.ready(b, kept.id) && (this.fits(hero, kept) || this.spare(b, hero, kept) >= 0)) return kept;
+    const free = hero.inventory.filter((h) => !h).length;
+    const stale = !!kept && free > 0 && (b.mode === "home" || b.clock - b.goalAt > WAIT_FOR) && !this.affords(b, hero, s, kept);
+    const sold = (d: ItemDef): boolean => (["home", "market"] as const).some((w) => this.counters(b, hero, s, d, w).length > 0);
+    if (kept && !stale && b.clock - b.goalAt < 120 && this.ready(b, kept.id) && sold(kept) && (this.fits(hero, kept) || this.spare(b, hero, kept) >= 0)) return kept;
     b.goal = "";
     b.goalAt = b.clock;
     const world = this.host.world;
@@ -1868,11 +1884,10 @@ export class MiniDotaAi {
     const purse = world.stashOf(b.player);
     const bundle = this.bundlePrice(b, hero, s.lane);
     const learned = hero.level >= gameNum("MaxHeroLevel");
-    const free = hero.inventory.filter((h) => !h).length;
     // Early the cheap bonus is the good one (it pays from now on); as the slots run out it is the slot
     // that is dear, and the same points are worth waiting for in one thing.
-    const thrift = free >= 2 ? 0.8 : 0.3;
-    const ceiling = purse.gold + (free >= 2 ? SAVE_AHEAD : SAVE_AHEAD * 4);
+    const thrift = free < 2 ? 0.3 : purse.gold >= RICH ? 0.5 : 0.8;
+    const ceiling = purse.gold + (free <= 0 ? SAVE_UP : b.mode === "home" ? 0 : SAVE_AHEAD);
     const carriesDrink = hero.inventory.some((h) => { const d = h ? this.host.items.get(h.itemId) : undefined; return !!d && !!drinkOf(d, code); });
     let best: ItemDef | null = null;
     let top = 0;
@@ -1880,18 +1895,22 @@ export class MiniDotaAi {
       for (const id of world.shopWaresOf(shop.id).items) {
         const def = this.host.items.get(id);
         if (def && learned && teaches(def, code)) continue;
-        if (!def || !this.ready(b, id) || !this.onShelf(shop, id) || drinkOf(def, code)) continue;
+        if (!def || !this.ready(b, id) || !this.onShelf(b, shop, id) || drinkOf(def, code)) continue;
         const rebuy = hero.inventory.some((h) => h?.itemId === id) && upgrades(def);
         // The last slot is for something to drink, once the bag is not going to be full of gear anyway.
-        const trade = free <= 0 && !def.powerup && !rebuy;
+        const trade = !this.fits(hero, def);
         if (!def.powerup && !rebuy && free === 1 && !carriesDrink && b.clock < 900) continue;
         const lumber = Math.max(0, def.lumber - purse.lumber);
         if (lumber > 0 && bundle <= 0) continue;
         const price = Math.max(50, def.gold) + lumber * bundle;
         if (price > ceiling) continue;
         if (!suits(def, fit, code)) continue;
-        const v = worth(def, fit, code, rebuy ? EMPTY : worn);
-        if (v < LEAST_WORTH || (trade && this.spare(b, hero, def) < 0)) continue;
+        const out = trade ? this.spare(b, hero, def) : -1;
+        if (trade && out < 0) continue;
+        // In a full bag it is worth what it adds over the thing that makes room for it.
+        const v = trade ? this.worthBeside(hero, def, out) - this.worthBeside(hero, this.host.items.get(hero.inventory[out]!.itemId)!, out)
+          : worth(def, fit, code, rebuy ? EMPTY : worn);
+        if (v < LEAST_WORTH) continue;
         const score = (v / Math.pow(price, thrift)) * (1 + (1 - b.profile.shopSkill) * b.rng() * 1.5);
         if (score > top) { top = score; best = def; }
       }
@@ -1909,16 +1928,27 @@ export class MiniDotaAi {
   private spare(b: Brain, hero: SimUnit, def: ItemDef): number {
     if (!b.profile.shopTrips || hero.inventory.some((h) => !h)) return -1;
     const code = (id: string): AbilityDef | undefined => this.codeOf(id);
-    const fit = this.fit(hero);
     let slot = -1;
-    let least = worth(def, fit, code, EMPTY) / 1.8;
+    let least = Infinity;
     hero.inventory.forEach((h, i) => {
       const d = h ? this.host.items.get(h.itemId) : undefined;
-      if (!d || !d.droppable || drinkOf(d, code)) return;
-      const v = worth(d, fit, code, EMPTY);
+      if (!d || !d.droppable || drinkOf(d, code) || (d.id === def.id && upgrades(def))) return;
+      const v = this.worthBeside(hero, d, i);
       if (v < least) { least = v; slot = i; }
     });
-    return slot;
+    return slot >= 0 && this.worthBeside(hero, def, slot) > least * TRADE_UP ? slot : -1;
+  }
+
+  /** What an item is worth in THAT slot, beside the rest of the bag: a second pair of boots is nothing. */
+  private worthBeside(hero: SimUnit, def: ItemDef, slot: number): number {
+    return worth(def, this.fit(hero), (id) => this.codeOf(id), this.worn(hero, slot));
+  }
+
+  /** Does the purse cover it, with the lumber it is short of? */
+  private affords(b: Brain, hero: SimUnit, s: Sense, def: ItemDef): boolean {
+    const purse = this.host.world.stashOf(b.player);
+    const short = Math.max(0, def.lumber - purse.lumber);
+    return purse.gold >= def.gold + (short > 0 ? short * this.bundlePrice(b, hero, s.lane) : 0);
   }
 
   private pawnShop(b: Brain, hero: SimUnit, lane: LaneView): SimUnit | undefined {
@@ -1946,7 +1976,7 @@ export class MiniDotaAi {
       let best: ItemDef | null = null;
       for (const shop of this.shops(b, lane)) for (const id of this.host.world.shopWares(shop.typeId).items) {
         const def = this.host.items.get(id);
-        if (def && is(def) && this.ready(b, id) && this.onShelf(shop, id) && this.fits(hero, def) && def.lumber <= 0 && (!best || def.gold < best.gold)) best = def;
+        if (def && is(def) && this.ready(b, id) && this.onShelf(b, shop, id) && this.fits(hero, def) && def.lumber <= 0 && (!best || def.gold < best.gold)) best = def;
       }
       return best;
     };
@@ -1967,12 +1997,11 @@ export class MiniDotaAi {
     const goal = this.goalOf(b, hero, s);
     if (!goal) return null;
     const short = goal.lumber - purse.lumber;
-    const bundle = short > 0 ? this.bundlePrice(b, hero, s.lane) : 0;
-    if (purse.gold < goal.gold + Math.max(0, short) * bundle) return null;
+    if (!this.affords(b, hero, s, goal)) return null;
     if (short <= 0) return goal;
     for (const shop of [...this.shops(b, s.lane), ...this.markets(b, hero)]) for (const id of this.host.world.shopWaresOf(shop.id).items) {
       const def = this.host.items.get(id);
-      if (def && this.ready(b, id) && this.onShelf(shop, id) && isLumber(def, (a) => this.codeOf(a))) return def;
+      if (def && this.ready(b, id) && this.onShelf(b, shop, id) && isLumber(def, (a) => this.codeOf(a))) return def;
     }
     return null;
   }
@@ -2012,6 +2041,8 @@ export class MiniDotaAi {
       return true;
     }
     this.host.execute(b.player, { c: "shopbuyer", shopId: shop.id, unitId: hero.id });
+    // A shop with no Select Hero button takes its customer by itself, a tick after he walks up.
+    if (!world.shopBuyer(shop.id, b.player) && b.clock - b.modeAt < 40) return true;
     if (this.host.execute(b.player, { c: "buyitem", shopId: shop.id, itemId: want.id })) {
       // Lumber is half of a purchase: the other half is at home, and there is nothing to wait for.
       b.lastShopAt = isLumber(want, (a) => this.codeOf(a)) ? -Infinity : b.clock;
