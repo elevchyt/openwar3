@@ -163,6 +163,11 @@ export interface LuaMapScript {
   dispose(): void;
 }
 
+/** Lua 5.3's own opcode numbers (lopcodes.h), for reading where a running call stands among its
+ *  `if`s: every test is followed by the jump it takes when it fails. */
+const OP_JMP = 30, OP_RETURN = 38;
+const TESTS = new Set([31, 32, 33, 34, 35]); // EQ, LT, LE, TEST, TESTSET
+
 /**
  * Put a Lua front end on a running interpreter. The interpreter must already have the
  * install's `common.j`, our compat prelude and `blizzard.j` loaded — that is what the
@@ -344,6 +349,57 @@ export function createLuaMapScript(
     return true;
   }
 
+  // --- who asked who is watching ----------------------------------------------------------
+  // `GetLocalPlayer() == p` compares two light userdata, which Lua does without asking anybody, so
+  // the JASS side's re-run of the block for each other player (Interpreter.exec) has no twin here:
+  // a Lua map is run once, as this machine. What can be known is which functions ASKED, and while
+  // one of those is still running — or the one that called it, for the `isLocal(p)` helpers every
+  // TypeScript map has — what is drawn may be for this machine's player alone (SeatScreens.hostAlone).
+
+  /** A call in progress: Lua's record of it, which is reused from call to call, its function, and
+   *  how far it has got. */
+  interface Call { func: { value: unknown }; l_code: { opcode: number; sBx: number }[] | null; l_savedpc: number }
+  const callAt = (S: LuaState, level: number): Call | null => {
+    const ar = new lua.lua_Debug() as { i_ci: Call | null };
+    return lua.lua_getstack(S, level, ar) ? ar.i_ci : null;
+  };
+  /** …and the first place in it that asked. */
+  const askers = new Map<Call, { fn: unknown; pc: number }>();
+  /** The states Lua is running in now, outermost first: a callback runs on one of its own. */
+  const running: LuaState[] = [];
+  const noteAsker = (S: LuaState): void => {
+    if (rt.screens.remote.size === 0) return;
+    for (const level of [1, 2]) { // 0 is the native itself
+      const call = callAt(S, level);
+      if (!call?.l_code) continue;
+      const before = askers.get(call);
+      if (before && before.fn === call.func.value && before.pc <= call.l_savedpc) continue;
+      askers.set(call, { fn: call.func.value, pc: call.l_savedpc });
+    }
+  };
+  /** Is the call inside an `if` it came to after asking — or past one that might have sent it home
+   *  (`if p ~= GetLocalPlayer() then return end`)? Asking by itself decides nothing: Risk Europe
+   *  greets `LocalMessage(GetLocalPlayer(), …)` and starts the game for everybody a line later. */
+  const decided = (call: Call, asked: number): boolean => {
+    const code = call.l_code!, here = call.l_savedpc - 1;
+    for (let i = asked + 1; i < here; i++) {
+      if (code[i].opcode !== OP_JMP || !TESTS.has(code[i - 1].opcode)) continue;
+      const end = i + 1 + code[i].sBx;
+      const otherwise = code[end - 1]?.opcode === OP_JMP ? end + code[end - 1].sBx : end; // past an `else`
+      if (Math.max(end, otherwise) > here) return true;
+      for (let j = i + 1; j < end; j++) if (code[j].opcode === OP_RETURN) return true;
+    }
+    return false;
+  };
+  rt.askerRunning = () => askers.size > 0 && running.some((S) => {
+    for (let level = 0; ; level++) {
+      const call = callAt(S, level);
+      if (!call) return false;
+      const asked = askers.get(call);
+      if (asked && asked.fn === call.func.value && call.l_code && decided(call, asked.pc)) return true;
+    }
+  });
+
   /** Drive a registered Lua function as a COROUTINE, yielding the seconds it asks to sleep. */
   function* runCoroutine(name: string, args: JassValue[]): Generator<number, JassValue, void> {
     const co = lua.lua_newthread(L);
@@ -358,7 +414,14 @@ export function createLuaMapScript(
       for (const a of args) push(co, a);
       let nargs = args.length;
       for (let i = 0; i < MAX_RESUMES; i++) {
-        const status = onBudget(() => lua.lua_resume(co, null, nargs));
+        if (running.length === 0) askers.clear();
+        running.push(co);
+        let status: number;
+        try {
+          status = onBudget(() => lua.lua_resume(co, null, nargs));
+        } finally {
+          running.pop();
+        }
         if (status === lua.LUA_YIELD) {
           const secs = lua.lua_gettop(co) ? Math.max(MIN_WAIT, lua.lua_tonumber(co, -1)) : MIN_WAIT;
           lua.lua_settop(co, 0);
@@ -408,6 +471,7 @@ export function createLuaMapScript(
       const args: JassValue[] = [];
       for (let i = 1; i <= n; i++) args.push(read(C, i));
       let out: JassValue;
+      if (name === "GetLocalPlayer") noteAsker(C);
       try {
         // `adoptWaits`: a BJ that sleeps is handed to the scheduler rather than abandoned,
         // which is the same answer the JASS side gives a wait it cannot park inline.

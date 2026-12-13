@@ -396,6 +396,10 @@ type ThreadGen = Generator<number, JassValue, void>;
  *  enough that a clip which never arrives costs a beat rather than the whole cinematic. */
 const WAIT_FOR_SOUND_SPINS = 120;
 
+/** The calls that write the map's boards, its countdown windows and its message area, natives and
+ *  blizzard.j's thin wrappers alike (see Interpreter.perSeat). */
+const DRAWS = /^(?:(?:Multiboard|Leaderboard|TimerDialog)(?!Get|Has)|Display(?:Timed)?Text)/;
+
 const THREAD_NATIVES = new Set(["TriggerSleepAction", "TriggerWaitForSound", "TriggerExecute", "ConditionalTriggerExecute", "ExecuteFunc"]);
 /** …and the two `common.ai` adds, which only an AI script's VM knows (`Interpreter.aiScript`):
  *  `Sleep(seconds)` parks the calling AI thread, `StartThread(function f)` starts another. A
@@ -894,10 +898,15 @@ export class Interpreter {
         // A plain native over arguments that cannot wait never suspends, so it keeps no record
         // (nearly every statement there is — see TraceRec on which levels keep one).
         if (nat && !this.argsMayWait(s)) {
-          this.callNative(s.name, nat, s.args.map((a) => this.eval(a, frame)));
+          const reads = this.rt.localViewerReads;
+          const args = s.args.map((a) => this.eval(a, frame));
+          if (this.perSeat(s, reads)) this.callPerSeat(s, args, frame);
+          else this.callNative(s.name, nat, args);
           return JNULL;
         }
         const r = ts.take("call") ?? { k: "call" as const, args: [] as JassValue[], ph: 0 as 0 | 1 };
+        const fresh = r.ph === 0 && r.args.length === 0; // not a wait being resumed from a save
+        const reads = this.rt.localViewerReads;
         ts.recs.push(r);
         try {
           if (r.ph === 0) {
@@ -910,6 +919,10 @@ export class Interpreter {
           const args = r.args;
           if (thread) {
             yield* this.execThreadNative(s.name, args, ts);
+            return JNULL;
+          }
+          if (fresh && this.perSeat(s, reads)) {
+            this.callPerSeat(s, args, frame);
             return JNULL;
           }
           if (nat) {
@@ -984,8 +997,21 @@ export class Interpreter {
             r.ph = 1;
           }
           if (r.ph === 1) {
-            const left = r.bi >= 0 ? yield* this.execBlockG(s.branches[r.bi].body, frame, ts)
-              : r.bi === -1 ? yield* this.execBlockG(s.elseBody!, frame, ts) : JNULL;
+            const body = r.bi >= 0 ? s.branches[r.bi].body : r.bi === -1 ? s.elseBody! : null;
+            // …as THIS machine's player, when it is one of those: what the block puts on screen is
+            // theirs, and the others have a pass each coming (Runtime.ownPass). Stepped by hand
+            // for the same reason those are — a block that sleeps gives the machine back.
+            const own = r.dep && !this.aiScript && this.rt.audience === null && !this.rt.ownPass;
+            let left: JassValue = JNULL;
+            if (body && own) {
+              const pass = this.execBlockG(body, frame, ts);
+              let step = this.asOwn(() => pass.next());
+              while (!step.done) {
+                yield step.value as number;
+                step = this.asOwn(() => pass.next());
+              }
+              left = step.value as JassValue;
+            } else if (body) left = yield* this.execBlockG(body, frame, ts);
             if (left === RETURN_MARK || left === EXIT_MARK) return left;
             if (this.aiScript) return JNULL;
             // (The HOST's own pass above is the statement exactly as it has always run —
@@ -993,7 +1019,9 @@ export class Interpreter {
             // Only the OUTERMOST such statement fans out. Inside a `forAudience` the runtime has
             // already resolved who is watching, so `GetLocalPlayer` is answering correctly and a
             // second fan-out would be N² passes of the same block for the same person.
-            if (!r.dep || this.rt.audience !== null) return JNULL;
+            // Nor inside OUR pass of one: the others' passes of the outer block reach this one
+            // themselves, and a block meant for us alone must not run as them from in here.
+            if (!own) return JNULL;
             r.ps = [...this.rt.viewers()].filter((p) => p !== this.rt.localPlayer); // the local one already ran, as itself, with writes allowed
             r.pi = 0;
             r.pt = -2;
@@ -1080,6 +1108,37 @@ export class Interpreter {
    * on the one copy we keep, and put it back when the pass ends.
    */
   private passUndo: Array<() => void> | null = null;
+
+  /** Run `fn` as our own pass of a `GetLocalPlayer` block (Runtime.ownPass). */
+  private asOwn<T>(fn: () => T): T {
+    this.rt.ownPass = true;
+    try {
+      return fn();
+    } finally {
+      this.rt.ownPass = false;
+    }
+  }
+
+  /**
+   * Does this call draw something, with arguments that depended on WHO IS WATCHING?
+   *
+   * The other way a script says "this player's screen" is in the call itself, with no block round
+   * it: `DisplayTimedTextToPlayer(GetLocalPlayer(), 0, 0, 10, s)` is a line for everybody, and
+   * `MultiboardDisplay(mb, GetLocalPlayer() == p)` one board for one player. Asked of the calls
+   * that write the map's boards and its message area alone — whatever else reads the local player
+   * on its way into a call keeps the one answer it always had.
+   */
+  private perSeat(s: Extract<Stmt, { kind: "call" }>, readsBefore: number): boolean {
+    return this.rt.localViewerReads !== readsBefore && DRAWS.test(s.name) && !this.aiScript
+      && this.rt.audience === null && !this.rt.ownPass;
+  }
+
+  /** Make such a call for us and then for each other player, its arguments worked out as them. */
+  private callPerSeat(s: Extract<Stmt, { kind: "call" }>, args: JassValue[], frame: Frame): void {
+    const others = this.rt.viewers().filter((p) => p !== this.rt.localPlayer);
+    this.asOwn(() => this.callFunction(s.name, args));
+    for (const p of others) this.asSeat(p, () => this.callFunction(s.name, s.args.map((a) => this.eval(a, frame))));
+  }
 
   /** Run `fn` as the player watching at seat `p`: `GetLocalPlayer` is p, the world is not written
    *  to, and the variables are as they were once it is over — even if it throws, or the runtime

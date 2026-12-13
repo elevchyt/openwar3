@@ -211,6 +211,12 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   touching [`src/net/wordFilter.ts`](src/net/wordFilter.ts), `src/net/words/*.txt`, or a new door a
   player's name or a typed line comes in by. A bad name is replaced whole ("WarmTheory"), a bad
   word in a message by `@#%!`; the map's script, the AIs and a replay always hear the RAW line.
+- **The map's screen:** read [`docs/multiplayer.md`](docs/multiplayer.md) "The map's screen" before
+  touching [`src/jass/seatScreens.ts`](src/jass/seatScreens.ts),
+  [`src/game/mapScreen.ts`](src/game/mapScreen.ts) or a multiboard, leaderboard, timer-dialog or
+  text native. Only the host pumps a map's script, so it keeps each other player's copy of the
+  boards and sends them the picture. A new setter writes through `rt.screens.writes`, never onto
+  the handle's object directly, or the other players never see it.
 - **Dropped players:** read [`docs/multiplayer.md`](docs/multiplayer.md) "A player who drops"
   before touching `peer-drop`/`drop`/`seat`/`abandon`, `LanLobby.onLost` or `waitingFor` in
   `mapViewer.ts`. A CHOSEN exit (Quit, Exit Program, closing the window or tab) is a `leave` and

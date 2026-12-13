@@ -19,27 +19,29 @@
 
 import type { JassPlayer, LeaderboardItem, LeaderboardObj, NativeCtx, Runtime } from "../runtime";
 import { asInt, asStr, jBool, jHandle, jInt, JNULL, jStr, truthy, type JassValue } from "../values";
-import { ownScreen } from "./ownScreen";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
-/** Every native named `Leaderboard…` that is not a question changes the screen (see ownScreen). */
-const SETTER = /^Leaderboard(?!Get|Has)/;
-const def = (rt: Runtime, name: string, fn: NativeFn): void =>
-  void rt.natives.set(name, SETTER.test(name) ? ownScreen(fn) : fn);
-const board = (c: NativeCtx, v: JassValue): LeaderboardObj | undefined => c.rt.data<LeaderboardObj>(v);
+const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
+/** The board to READ: the one in front of whoever is being asked (jass/seatScreens.ts). */
+const board = (c: NativeCtx, v: JassValue): LeaderboardObj | undefined => {
+  const lb = c.rt.data<LeaderboardObj>(v);
+  return lb && c.rt.screens.asked(c.rt, lb);
+};
 const playerIndex = (c: NativeCtx, v: JassValue): number => c.rt.data<JassPlayer>(v)?.index ?? 0;
 
 /** Pack an (r,g,b,a) 0–255 quad as 0xAARRGGBB — the same layout SetTextTagColor uses. */
 const rgba = (r: number, g: number, b: number, a: number): number =>
   (((a & 0xff) << 24) | ((r & 0xff) << 16) | ((g & 0xff) << 8) | (b & 0xff)) >>> 0;
 
-/** Run `fn` on the board and mark it changed, so the UI rebuilds exactly once per tick
- *  no matter how many setters a trigger walks through. */
+/** Run `fn` on the board — on every copy of it the caller is speaking to (jass/seatScreens.ts) —
+ *  and mark it changed, so the UI rebuilds exactly once per tick no matter how many setters a
+ *  trigger walks through. */
 function edit(c: NativeCtx, v: JassValue, fn: (lb: LeaderboardObj) => void): JassValue {
-  const lb = board(c, v);
-  if (lb) {
-    fn(lb);
-    lb.revision++;
+  const lb = c.rt.data<LeaderboardObj>(v);
+  if (!lb) return JNULL;
+  for (const copy of c.rt.screens.writes(c.rt, lb)) {
+    fn(copy);
+    copy.revision++;
   }
   return JNULL;
 }
@@ -63,13 +65,14 @@ export function registerLeaderboardNatives(rt: Runtime): void {
     return jHandle(lb.handleId, "leaderboard");
   });
   def(rt, "DestroyLeaderboard", (c, a) => {
-    const lb = board(c, a[0]);
+    const lb = c.rt.data<LeaderboardObj>(a[0]);
     if (lb) {
       const i = c.rt.leaderboards.indexOf(lb);
       if (i >= 0) c.rt.leaderboards.splice(i, 1);
       // Un-assign it from anyone still looking at it, or the UI would keep drawing a
       // destroyed board (leaderboardFor resolves through the handle table).
       for (const [p, hid] of c.rt.playerBoards) if (hid === lb.handleId) c.rt.playerBoards.delete(p);
+      c.rt.screens.drop(lb.handleId);
       c.rt.handles.free(lb.handleId);
     }
     return JNULL;

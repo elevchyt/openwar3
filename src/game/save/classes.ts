@@ -55,6 +55,9 @@ export function registerSaveClasses(): void {
     "engineHooks", "muzzled", "worldWritingHooks", "localViewHooks",
     // A cache of `triggerRegs` (Runtime.regsFor) — rebuilt on the first dispatch after a load.
     "regIndex", "regVersion",
+    // The other players' copies of the boards, held by the host of a live multiplayer game alone
+    // (jass/seatScreens.ts), and whose pass is running, which is never true between statements.
+    "screens", "ownPass", "askerRunning",
   ]);
   registerSaveClass("jass.HandleTable", HandleTable);
   registerSaveClass("jass.JassArray", JassArray);

@@ -58,6 +58,9 @@ declare module "fengari" {
     lua_yield(L: LuaState, nresults: number): number;
     lua_isyieldable(L: LuaState): boolean;
     lua_tojsstring(L: LuaState, i: number): string;
+    /** The call `level` deep on the stack (0 = the running function), into `ar.i_ci`. */
+    lua_getstack(L: LuaState, level: number, ar: unknown): number;
+    lua_Debug: new () => unknown;
     lua_sethook(L: LuaState, fn: ((L: LuaState, ar: unknown) => void) | null, mask: number, count: number): void;
   };
 

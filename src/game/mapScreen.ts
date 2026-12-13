@@ -1,0 +1,244 @@
+// The MAP'S SCREEN, over the wire (docs/multiplayer.md "The map's screen").
+//
+// A client runs a map's `config()` and `main()` and nothing after them — the host alone pumps the
+// script — so whatever a timer or a trigger draws later existed on the host's monitor and nowhere
+// else: the scoreboard, the countdown windows, "The Game will start in 8". The host works out what
+// each other player would be seeing (jass/seatScreens.ts keeps their copies) and sends it to them.
+//
+// What goes is the PICTURE and never the script's calls: a board that is rewritten in full every
+// second but says the same thing costs nothing, one that changed a number costs that cell, and
+// nobody is told more than `INTERVAL` apart. Lines of text are the exception — each is said once
+// and in order — so they leave on the step they were written.
+
+import type { Runtime, LeaderboardObj, MultiboardItem, MultiboardObj, TimerDialogObj, TimerObj } from "../jass/runtime";
+import type { FrameText } from "../jass/seatScreens";
+
+/** Seconds between two looks at a player's screen. OURS: a scoreboard read four times a second is
+ *  as live as one that is redrawn every frame, and a map that rewrites one every 0.03 s is common. */
+const INTERVAL = 0.25;
+/** How far a countdown may drift from the client's own count of it before it is corrected. */
+const CLOCK_SLACK = 0.4;
+
+/** index, value, icon, width, 1 = show value | 2 = show icon, colour. */
+export type BoardCell = [index: number, value: string, icon: string, width: number, show: number, color: number];
+interface BoardHead { id: number; title: string; color: number; rows: number; cols: number; min: boolean }
+/** id, title, title colour, time colour, seconds shown, seconds it moves by in a second (0 = stopped). */
+type TimerWindow = [id: number, title: string, titleColor: number | null, timeColor: number | null, secs: number, rate: number];
+type Leaderboard = Omit<LeaderboardObj, "revision">;
+
+/** What changed on one player's screen. A part that is absent is as it was. */
+export interface MapScreenMessage {
+  k: "scr";
+  /** The multiboard: null = none is up; `h` its frame when that is new, `c` the changed cells. */
+  b?: null | { h?: BoardHead; c?: BoardCell[] };
+  /** `MultiboardSuppressDisplay`, which takes the engine's own Team Resources board down too. */
+  sup?: boolean;
+  l?: null | Leaderboard;
+  t?: TimerWindow[];
+  /** Text the script has put in named frames (compat/frames.ts `putFrameText`). */
+  f?: FrameText[];
+  /** Lines for the message area, in order; null empties it (`ClearTextMessages`). */
+  m?: ([text: string, seconds: number] | null)[];
+}
+
+export function isMapScreenMessage(data: unknown): data is MapScreenMessage {
+  return typeof data === "object" && data !== null && (data as { k?: unknown }).k === "scr";
+}
+
+/** CLIENT → host: "I have just come to the match" — a page that was reloaded and took its seat
+ *  back had no link yet when the host sent it the screen. */
+export interface MapScreenRequest { k: "scrreq" }
+export function isMapScreenRequest(data: unknown): data is MapScreenRequest {
+  return typeof data === "object" && data !== null && (data as { k?: unknown }).k === "scrreq";
+}
+
+/** What one player was last told. */
+interface Told {
+  shape: string;
+  head: string;
+  cells: string[];
+  board: boolean | null;
+  suppressed: boolean | null;
+  leader: string | null;
+  timerKey: string | null;
+  clocks: { at: number; secs: number; rate: number }[];
+  /** The next look sends every frame text, not only the changed ones. */
+  allTexts: boolean;
+}
+const nothing = (allTexts: boolean): Told => ({
+  shape: "", head: "", cells: [], board: null, suppressed: null, leader: null, timerKey: null, clocks: [], allTexts,
+});
+
+/** HOST: every other player's screen, sent as it changes. */
+export class MapScreens {
+  private readonly told = new Map<number, Told>();
+  private readonly lines = new Map<number, ([string, number] | null)[]>();
+  private clock = 0;
+  private wait = 0;
+
+  constructor(private readonly rt: Runtime, private readonly send: (seat: number, msg: MapScreenMessage) => boolean) {
+    // Their own `main()` wrote what ours did, so the frames start out the same on both sides.
+    rt.screens.forgetTexts();
+  }
+
+  say(seat: number, text: string, seconds: number): void {
+    if (this.rt.screens.remote.has(seat)) this.queue(seat).push([text, seconds]);
+  }
+
+  clear(seat: number): void {
+    if (this.rt.screens.remote.has(seat)) this.lines.set(seat, [null]);
+  }
+
+  private queue(seat: number): ([string, number] | null)[] {
+    let q = this.lines.get(seat);
+    if (!q) this.lines.set(seat, (q = []));
+    return q;
+  }
+
+  /** This player came back, with a screen that missed whatever was sent meanwhile: all of it again. */
+  owe(seat: number): void {
+    if (this.rt.screens.remote.has(seat)) this.told.set(seat, nothing(true));
+  }
+
+  tick(dt: number): void {
+    this.clock += dt;
+    this.wait -= dt;
+    const look = this.wait <= 0;
+    if (look) this.wait = INTERVAL;
+    if (!look && this.lines.size === 0) return;
+    for (const seat of this.rt.screens.remote) {
+      const msg: MapScreenMessage = { k: "scr" };
+      const lines = this.lines.get(seat);
+      if (lines) msg.m = lines;
+      if (look) this.compose(seat, msg);
+      if (Object.keys(msg).length > 1 && !this.send(seat, msg)) this.told.set(seat, nothing(true));
+    }
+    this.lines.clear();
+  }
+
+  private compose(seat: number, msg: MapScreenMessage): void {
+    const { rt } = this;
+    let told = this.told.get(seat);
+    if (!told) this.told.set(seat, (told = nothing(false)));
+
+    const suppressed = rt.screens.suppressedFor(rt, seat);
+    if (suppressed !== told.suppressed) msg.sup = told.suppressed = suppressed;
+
+    // One multiboard at a time, the last displayed — MultiboardOverlay's own rule.
+    let board: MultiboardObj | null = null;
+    if (!suppressed) for (const mb of rt.multiboards) {
+      const seen = rt.screens.seen(seat, mb);
+      if (seen.displayed) board = seen;
+    }
+    if (!board) {
+      if (told.board !== false) msg.b = null;
+      told.board = false;
+      told.shape = told.head = "";
+    } else {
+      const h: BoardHead = { id: board.handleId, title: board.title, color: board.titleColor, rows: board.rows, cols: board.columns, min: board.minimized };
+      const shape = `${h.id}:${h.rows}:${h.cols}`;
+      const head = JSON.stringify(h);
+      if (shape !== told.shape) told.cells = [];
+      const changed: BoardCell[] = [];
+      board.items.forEach((it, i) => {
+        const cell: BoardCell = [i, it.value, it.icon, it.width, (it.showValue ? 1 : 0) | (it.showIcon ? 2 : 0), it.valueColor];
+        const key = cell.join("\u0001");
+        if (told.cells[i] === key) return;
+        told.cells[i] = key;
+        changed.push(cell);
+      });
+      if (head !== told.head || changed.length) msg.b = { ...(head !== told.head ? { h } : {}), ...(changed.length ? { c: changed } : {}) };
+      told.board = true;
+      told.shape = shape;
+      told.head = head;
+    }
+
+    const lb = rt.leaderboardFor(seat);
+    const sent = lb ? (({ revision: _, ...rest }) => rest)(lb) : null;
+    const leader = JSON.stringify(sent);
+    if (leader !== told.leader) {
+      msg.l = sent;
+      told.leader = leader;
+    }
+
+    const windows: TimerWindow[] = [];
+    for (const raw of rt.timerDialogs) {
+      const d = rt.screens.seen(seat, raw);
+      if (!d.displayed) continue;
+      const timer = d.timerId ? (rt.handles.get(d.timerId) as TimerObj | undefined) : undefined;
+      windows.push([d.handleId, d.title, d.titleColor, d.timeColor, Math.round(rt.timerDialogSeconds(d) * 100) / 100, timer?.running ? -(d.speed || 1) : 0]);
+    }
+    const timerKey = JSON.stringify(windows.map((w) => [...w.slice(0, 4), w[5]]));
+    const clocks = told.clocks;
+    const drifted = windows.some((w, i) => {
+      const c = clocks[i];
+      return !c || Math.abs(Math.max(0, c.secs + c.rate * (this.clock - c.at)) - w[4]) > CLOCK_SLACK;
+    });
+    if (timerKey !== told.timerKey || drifted) {
+      if (windows.length || told.timerKey !== null) msg.t = windows;
+      told.timerKey = timerKey;
+      told.clocks = windows.map((w) => ({ at: this.clock, secs: w[4], rate: w[5] }));
+    }
+
+    const texts = rt.screens.takeTexts(seat, told.allTexts);
+    told.allTexts = false;
+    if (texts.length) msg.f = texts;
+  }
+}
+
+/** CLIENT: the screen the host says we have, in the shapes the panels already draw. */
+export class MapScreenView {
+  multiboards: MultiboardObj[] = [];
+  suppressed = false;
+  leaderboard: LeaderboardObj | null = null;
+  timerDialogs: TimerDialogObj[] = [];
+  private readonly clocks = new Map<number, { secs: number; rate: number }>();
+  private revision = 0;
+  /** The fold the host last told us of: the player's own click stands until the MAP says another. */
+  private scriptMin = false;
+
+  take(msg: MapScreenMessage): void {
+    if (msg.sup !== undefined) this.suppressed = msg.sup;
+    if (msg.b === null) this.multiboards = [];
+    else if (msg.b) this.takeBoard(msg.b);
+    if (msg.l !== undefined) this.leaderboard = msg.l && { ...msg.l, revision: ++this.revision };
+    if (msg.t) {
+      const before = new Map(this.timerDialogs.map((d) => [d.handleId, d]));
+      this.clocks.clear();
+      this.timerDialogs = msg.t.map(([handleId, title, titleColor, timeColor, secs, rate]) => {
+        this.clocks.set(handleId, { secs, rate });
+        const old = before.get(handleId);
+        // The same window with its clock put right is not rebuilt: its number is read live.
+        if (old && old.title === title && old.titleColor === titleColor && old.timeColor === timeColor) return old;
+        return { handleId, timerId: 0, title, titleColor, timeColor, speed: 1, displayed: true, realTimeRemaining: 0, revision: ++this.revision };
+      });
+    }
+  }
+
+  private takeBoard(b: { h?: BoardHead; c?: BoardCell[] }): void {
+    let mb: MultiboardObj | undefined = this.multiboards[0];
+    const { h } = b;
+    if (h) {
+      const same = mb && mb.handleId === h.id && mb.rows === h.rows && mb.columns === h.cols ? mb : undefined;
+      const fold = mb && mb.handleId === h.id && this.scriptMin === h.min ? mb.minimized : h.min;
+      this.scriptMin = h.min;
+      const items = same?.items ?? Array.from({ length: h.rows * h.cols }, (): MultiboardItem => ({ value: "", icon: "", width: 0, showValue: true, showIcon: true, valueColor: 0xffffffff }));
+      mb = { handleId: h.id, title: h.title, titleColor: h.color, rows: h.rows, columns: h.cols, items, displayed: true, minimized: fold, revision: 0 };
+      this.multiboards = [mb];
+    }
+    if (!mb) return;
+    for (const [i, value, icon, width, show, valueColor] of b.c ?? []) {
+      if (i < mb.items.length) mb.items[i] = { value, icon, width, showValue: (show & 1) !== 0, showIcon: (show & 2) !== 0, valueColor };
+    }
+    mb.revision = ++this.revision;
+  }
+
+  /** The countdowns run here between two words from the host, on the world's clock. */
+  advance(dt: number): void {
+    for (const c of this.clocks.values()) c.secs = Math.max(0, c.secs + c.rate * dt);
+  }
+
+  secondsOf(d: TimerDialogObj): number {
+    return this.clocks.get(d.handleId)?.secs ?? 0;
+  }
+}

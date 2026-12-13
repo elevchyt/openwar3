@@ -7,6 +7,7 @@ import { commandMessage, isCommandMessage, type CommandMessage } from "../net/co
 import type { Command } from "./commands";
 import type { WireNotices, AttackReveal, DeathReveal, SpellFieldView, TeleportView } from "../sim/world";
 import type { ChatLine, ChatTarget } from "./chat";
+import { isMapScreenMessage, isMapScreenRequest, type MapScreenMessage, type MapScreenRequest } from "./mapScreen";
 
 /**
  * The match's end of the wire (docs/multiplayer.md Phase E item 10b).
@@ -723,6 +724,24 @@ export class MatchLink {
     return true;
   }
 
+  /** Host side: what changed on one player's copy of the map's own screen (game/mapScreen.ts). */
+  sendMapScreen(player: number, msg: MapScreenMessage): boolean {
+    const peer = player === this.localPlayer ? undefined : this.peerFor(player);
+    if (peer === undefined) return false;
+    this.channel.send(msg, peer);
+    return true;
+  }
+
+  /** Client side: ask for the whole of it, having just arrived. */
+  askMapScreen(): void {
+    this.channel.send({ k: "scrreq" } satisfies MapScreenRequest, this.hostPeer);
+  }
+
+  /** Client side: …and here it is. */
+  onMapScreen: (msg: MapScreenMessage) => void = () => {};
+  /** A player's connection came back: they are owed whatever is only ever sent as it changes. */
+  onPlayerBack: (player: number) => void = () => {};
+
   constructor(
     private readonly channel: MatchChannel,
     /** This machine's own slot. A snapshot addressed to anybody else is a routing bug. */
@@ -753,6 +772,11 @@ export class MatchLink {
         this.onCommand(from, data);
       }
       else if (isDialogMessage(data)) { if (fromHost) this.onDialog(data); }
+      else if (isMapScreenMessage(data)) { if (fromHost) this.onMapScreen(data); }
+      else if (isMapScreenRequest(data)) {
+        const player = this.seats.find((s) => s.peer === from)?.id;
+        if (player !== undefined) this.onPlayerBack(player);
+      }
       else if (isRefusalMessage(data)) { if (fromHost) this.onRefusal(data); }
       // Host side: a client asking to say something. The sender is the RELAY's stamp, never
       // the payload's — see ChatMessage. A peer holding no seat is simply not heard.
@@ -817,6 +841,8 @@ export class MatchLink {
     channel.onPeerRejoin = (peer) => {
       this.owed.add(peer);
       this.felledUntold.delete(peer);
+      const player = this.seats.find((s) => s.peer === peer)?.id;
+      if (player !== undefined) this.onPlayerBack(player);
       previousRejoin(peer);
     };
   }

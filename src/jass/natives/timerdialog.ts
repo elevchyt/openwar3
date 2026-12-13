@@ -32,14 +32,19 @@
 
 import type { NativeCtx, Runtime, TimerDialogObj, TimerObj } from "../runtime";
 import { asInt, asNum, asStr, jBool, jHandle, JNULL, truthy, type JassValue } from "../values";
-import { ownScreen } from "./ownScreen";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
-/** Every native named `TimerDialog…` that is not a question changes the screen (see ownScreen). */
-const SETTER = /^TimerDialog/;
-const def = (rt: Runtime, name: string, fn: NativeFn): void =>
-  void rt.natives.set(name, SETTER.test(name) ? ownScreen(fn) : fn);
-const td = (c: NativeCtx, v: JassValue): TimerDialogObj | undefined => c.rt.data<TimerDialogObj>(v);
+const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
+/** WRITE the window — every copy of it the caller is speaking to (jass/seatScreens.ts). */
+function edit(c: NativeCtx, v: JassValue, fn: (d: TimerDialogObj) => void): JassValue {
+  const d = c.rt.data<TimerDialogObj>(v);
+  if (!d) return JNULL;
+  for (const copy of c.rt.screens.writes(c.rt, d)) {
+    fn(copy);
+    copy.revision++;
+  }
+  return JNULL;
+}
 
 /** Pack an (r, g, b, a) quad — each 0–255, as the natives take them — into 0xAARRGGBB,
  *  the same form TextTagObj and the leaderboard already use. */
@@ -66,68 +71,33 @@ export function registerTimerDialogNatives(rt: Runtime): void {
     return jHandle(d.handleId, "timerdialog");
   });
   def(rt, "DestroyTimerDialog", (c, a) => {
-    const d = td(c, a[0]);
+    const d = c.rt.data<TimerDialogObj>(a[0]);
     if (d) {
       const i = c.rt.timerDialogs.indexOf(d);
       if (i >= 0) c.rt.timerDialogs.splice(i, 1);
+      c.rt.screens.drop(d.handleId);
       c.rt.handles.free(d.handleId);
     }
     return JNULL;
   });
-  def(rt, "TimerDialogSetTitle", (c, a) => {
-    const d = td(c, a[0]);
-    if (d) {
-      d.title = asStr(a[1]);
-      d.revision++;
-    }
-    return JNULL;
-  });
-  def(rt, "TimerDialogSetTitleColor", (c, a) => {
-    const d = td(c, a[0]);
-    if (d) {
-      d.titleColor = rgba(a, 1);
-      d.revision++;
-    }
-    return JNULL;
-  });
-  def(rt, "TimerDialogSetTimeColor", (c, a) => {
-    const d = td(c, a[0]);
-    if (d) {
-      d.timeColor = rgba(a, 1);
-      d.revision++;
-    }
-    return JNULL;
-  });
+  def(rt, "TimerDialogSetTitle", (c, a) => edit(c, a[0], (d) => (d.title = asStr(a[1]))));
+  def(rt, "TimerDialogSetTitleColor", (c, a) => edit(c, a[0], (d) => (d.titleColor = rgba(a, 1))));
+  def(rt, "TimerDialogSetTimeColor", (c, a) => edit(c, a[0], (d) => (d.timeColor = rgba(a, 1))));
   // TimerDialogSetSpeed scales the DISPLAY, not the timer — a dialog can run its numbers
   // faster than the clock behind it. 0 would freeze the readout, which no script wants and
   // which would read as a bug, so it is ignored (the engine's own default is 1.0).
   def(rt, "TimerDialogSetSpeed", (c, a) => {
-    const d = td(c, a[0]);
     const s = asNum(a[1]);
-    if (d && s > 0) {
-      d.speed = s;
-      d.revision++;
-    }
-    return JNULL;
+    return s > 0 ? edit(c, a[0], (d) => (d.speed = s)) : JNULL;
   });
-  def(rt, "TimerDialogDisplay", (c, a) => {
-    const d = td(c, a[0]);
-    // A show asked for during map initialization never reaches the screen (Runtime.mapInitializing).
-    if (d && !(c.rt.mapInitializing && truthy(a[1]))) {
-      d.displayed = truthy(a[1]);
-      d.revision++;
-    }
-    return JNULL;
+  // A show asked for during map initialization never reaches the screen (Runtime.mapInitializing).
+  def(rt, "TimerDialogDisplay", (c, a) =>
+    c.rt.mapInitializing && truthy(a[1]) ? JNULL : edit(c, a[0], (d) => (d.displayed = truthy(a[1]))));
+  def(rt, "IsTimerDialogDisplayed", (c, a) => {
+    const d = c.rt.data<TimerDialogObj>(a[0]);
+    return jBool(!!d && c.rt.screens.asked(c.rt, d).displayed);
   });
-  def(rt, "IsTimerDialogDisplayed", (c, a) => jBool(td(c, a[0])?.displayed ?? false));
-  def(rt, "TimerDialogSetRealTimeRemaining", (c, a) => {
-    const d = td(c, a[0]);
-    if (d) {
-      d.realTimeRemaining = asNum(a[1]);
-      d.revision++;
-    }
-    return JNULL;
-  });
+  def(rt, "TimerDialogSetRealTimeRemaining", (c, a) => edit(c, a[0], (d) => (d.realTimeRemaining = asNum(a[1]))));
   // The whole "…ForPlayer" family is blizzard.j gating on GetLocalPlayer() and then calling
   // TimerDialogDisplay, so `displayed` IS local visibility — nothing extra to implement.
 }

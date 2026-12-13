@@ -575,6 +575,57 @@ the grants, a full grantor's research, and which of its own units an ally is dri
 grantor's bank arrives through the `allies` lane, written into the ledger the client's authority
 prices against.
 
+### The map's screen
+
+A client runs a map's `config()` and `main()` and then never pumps the script again (Phase G), so
+whatever a timer or a trigger draws LATER used to exist on the host's monitor alone: the
+scoreboard, the countdown windows, "The Game will start in 8". The host now works out what each
+other player would be seeing and sends it to them. No relay change and no protocol bump: the
+messages are opaque game-channel ones.
+
+**Whose copy.** In WC3 every machine has its own copy of every board, and a block guarded by
+`if GetLocalPlayer() == p` writes p's alone. [`src/jass/seatScreens.ts`](../src/jass/seatScreens.ts)
+keeps those copies on the host (`rt.screens`): the board in the handle table is what THIS machine
+draws, and another player's copy is made the first time it differs. `writes` is the one place that
+knows who a setter reaches: everybody, the player whose pass it is (`presentationOnly`), or the
+host's player alone (`ownPass`, the host's own pass of such a block). A board native must go
+through it, and read through `asked`. A call whose ARGUMENTS ask
+(`MultiboardDisplay(mb, GetLocalPlayer() == p)`) is run once per player by the interpreter
+(`perSeat`), like the block is.
+
+**What is sent.** [`src/game/mapScreen.ts`](../src/game/mapScreen.ts): `scr`, host to one client,
+holds the PICTURE and never the script's calls. `MapScreens` looks four times a second and sends
+the board's changed cells, the leaderboard when it changed, the timer windows when one came, went
+or drifted (a client counts the seconds down by itself), and changed frame texts. A map that
+rewrites the same board every 0.03 s costs nothing. Lines of text are each said once and in order,
+so they leave on the step they were written. `scrreq`, client to host, is a page that came back
+to its seat asking for all of it again; a rejoin does the same.
+
+**What the client draws.** `MapScreenView`, instead of its own script's boards. Folding a board
+with its corner button stays the player's own.
+
+**Frames** (`BlzCreateFrame`) are not synced. Only TEXT put in a named frame is, since that is how
+newer maps write in the middle of the screen. A message frame the client never made (Risk Europe
+makes its `CountdownFrame` on a timer, after `main()`) is stamped from its template on the first
+text (`putFrameText`, [`src/compat/frames.ts`](../src/compat/frames.ts)).
+
+**Limits, each known:**
+
+- A map's custom frame UI made after `main()` (panels, bars, buttons) is on the host only, and a
+  client's click on one is not routed back.
+- **A LUA map is run once, as the host.** `GetLocalPlayer() == p` compares two light userdata and
+  asks nobody, so there is no block to run again per player. Boards are therefore the host's view
+  for everyone, and `DisplayTextToPlayer(GetLocalPlayer(), …)` reaches the host alone. A frame
+  shown inside such a decision is the host's own and is not passed on: `rt.askerRunning`
+  (`compat/lua/host.ts`) reads where the running calls stand among their `if`s. It errs towards
+  saying nothing rather than putting one player's text on another's screen.
+- An observer gets the common copy; there is no pass of a `GetLocalPlayer` block for one.
+
+Pinned by [`tools/map-screen-test.cjs`](../tools/map-screen-test.cjs) and the last section of
+[`tools/jass-lua-test.cjs`](../tools/jass-lua-test.cjs). Checked with two real clients on Risk
+Europe (Lua: the 26-row board, its late updates, the countdown) and Survival Chaos (JASS: a board
+per player and a timer window).
+
 ## Where we are
 
 Progress tracker — update this when a phase moves. Everything below it is the plan; this is the
@@ -1232,7 +1283,8 @@ creeps currently aggro through fog and will stop), so it is last and gets its ow
    per-player in the data model; `mapViewer` picks `this.localPlayer` out of them because the
    renderer renders for the local player. That is the client question, correctly answered —
    the same category as the ~35 `execute(this.localPlayer, …)` calls. Nothing there was
-   client-by-construction.
+   client-by-construction. (What a block guarded by `GetLocalPlayer` writes on a board is the
+   exception, found later: [The map's screen](#the-maps-screen).)
 
    **Still coupled, and Phase E owns it:** `dots` and `creepCamps` iterate `this.entries`, the
    local client's render records. A viewpoint parameter makes them answer *the fog question*
@@ -3532,7 +3584,8 @@ rather than an expedition.
      region triggers and victory checks run only on the authority; what they produce
      reaches a client over the wire, which items F7/G1 already built (dialogs and the
      `over`-stamped verdict). Melee loses nothing; a custom map's local presentation now
-     plainly waits on 2e's relay rather than half-running against a wrong world.
+     plainly waits on 2e's relay rather than half-running against a wrong world. (That relay
+     exists now: [The map's screen](#the-maps-screen).)
 
    **Verified live, two windows through the relay:** the client draws its full base, its
    readout says **6 units** — the record store holding exactly its own hall and five
@@ -3619,8 +3672,9 @@ refactor can pass every suite while showing an enemy base through the fog.
   `runMapScript` executes on every machine — that is why `GetLocalPlayer` had to be made
   per-recipient (item 7b). A client that stops simulating has a JASS interpreter still mutating a
   world that no longer exists, so the script's world-writing half must be muzzled on clients, and
-  anything it drives locally then has to arrive over the wire instead. Item F7 is the first
-  instance of exactly that, done for the victory/defeat dialog. The half-populated-record risk in
+  anything it drives locally then has to arrive over the wire instead. Item F7 was the first
+  instance of exactly that, done for the victory/defeat dialog; boards, timer windows and texts
+  followed ([The map's screen](#the-maps-screen)). The half-populated-record risk in
   option 2 is bounded and testable, and sizing it is the first move.
 - **Host input delay.** Handicap the host to the room's median RTT, or accept the advantage in v1?
 - ~~**NAT traversal.**~~ **Done — direct WebRTC links to the host, the relay as signaling and

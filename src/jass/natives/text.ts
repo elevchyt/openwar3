@@ -39,7 +39,7 @@ function clipMessage(msg: string): string {
  *  remaining.")`, with no other line saying it). Before main() it reaches nobody, as any text. */
 export function printToScreens(rt: Runtime, msg: string): void {
   if (rt.beforeMain || !msg) return;
-  const to = rt.audience === null ? [...new Set([...rt.viewers(), ...rt.watchers])] : [rt.audience];
+  const to = rt.ownPass ? [rt.localPlayer] : rt.audience === null ? [...new Set([...rt.viewers(), ...rt.watchers])] : [rt.audience];
   if (!to.length) to.push(rt.localPlayer); // a boot with nobody seated (Runtime.broadcast)
   for (const p of to) rt.hooks?.displayText?.(p, clipMessage(msg), -1);
 }
@@ -145,7 +145,7 @@ export function registerTextNatives(rt: Runtime): void {
   const tell = (c: NativeCtx, to: number, msg: string, duration: number): void => {
     if (c.rt.beforeMain) return;
     msg = clipMessage(msg);
-    c.rt.hooks?.displayText?.(to, msg, duration);
+    if (c.rt.screenHears(to)) c.rt.hooks?.displayText?.(to, msg, duration);
     for (const w of c.rt.watcherEcho(to, msg)) c.rt.hooks?.displayText?.(w, msg, duration);
   };
   def(rt, "DisplayTextToPlayer", (c, a) => {

@@ -87,7 +87,14 @@ export class MultiboardOverlay {
   private lastHeight = 0;
   private lastTop = 0;
 
-  constructor(private container: HTMLElement, private vfs: DataSource, private skin: string) {}
+  constructor(
+    private container: HTMLElement, private vfs: DataSource, private skin: string,
+    /** The corner button was pressed. A host keeps it off the other players' screens (jass/seatScreens.ts). */
+    private fold: (mb: MultiboardObj) => void = (mb) => {
+      mb.minimized = !mb.minimized;
+      mb.revision++;
+    },
+  ) {}
 
   /** The box one of the board's frames (a name in MultiBoard.fdf) is drawn in, null while no
    *  board is up — or, for the body's frames, while it is folded to its title bar. */
@@ -150,8 +157,7 @@ export class MultiboardOverlay {
         // folded back by every redraw.
         handlers: {
           MultiboardMinimizeButton: () => {
-            mb.minimized = !mb.minimized;
-            mb.revision++;
+            this.fold(mb);
           },
         },
         // The cells aren't in the FDF tree, so every rebuild — a RESIZE is a rebuild — drops

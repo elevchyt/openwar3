@@ -1375,6 +1375,7 @@ async function startGame(
     // tenth to the preload, in the ratio the two were measured at on `(2)EchoIsles.w3x`
     // (~1.0 s of streaming against ~0.3 s of preload).
     const setupProgress = (p: number): void => loading?.setProgress(0.6 + 0.3 * p);
+    mapScene?.hostFor(link);
     await step(0.6, () => (info.isMelee
       ? mapScene?.startMelee(config, setupProgress)
       : mapScene?.startCustom(config, setupProgress)));

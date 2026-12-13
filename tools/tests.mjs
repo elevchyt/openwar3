@@ -246,6 +246,7 @@ export const SUITES = {
     "direct-link-test.cjs",
     "auto-camera-test.cjs",
     "observer-view-test.cjs",
+    "map-screen-test.cjs",
     "sim-wire-test.cjs",
     "lobby-test.cjs",
     "word-filter-test.cjs",

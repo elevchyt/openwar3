@@ -27,7 +27,7 @@ import { AllianceType } from "../sim/alliances";
 import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
-import { frameModel, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
+import { frameModel, putFrameText, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
 import { decodeGraph, encodeGraph, newEncodeStats, type DecodeReport, type EncodeStats, type GraphDoc } from "../game/save/graph";
 import { registerSaveClasses } from "../game/save/classes";
 import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasses";
@@ -63,6 +63,7 @@ import { FogState, VISION_CELL, type VisionMap } from "../sim/vision";
 import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type RtsHost, type SelectionInfo, type PlacedRef } from "../game/rts";
 import type { Instance as RtsInstance } from "../game/rts";
 import type { MatchLinkSetup } from "../game/matchLink";
+import { MapScreens, MapScreenView } from "../game/mapScreen";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
 import { newUnitSnapshots, unitSnapshot, unitSnapshots, worldWriterNames } from "../game/jassHooks";
 import { SoundBoard } from "../audio/sounds";
@@ -1641,6 +1642,12 @@ export class MapViewerScene {
   /** The match's seating (`MatchLinkSetup.seats`) — which relay peer sits in which slot, so a
    *  peer leaving the room can be named as the PLAYER who left the game (`peerLeft`). */
   private linkSeats: MatchLinkSetup["seats"] = [];
+  /** HOST: the players at other machines, known before the script runs (`hostFor`). */
+  private hostedSeats: number[] = [];
+  /** HOST: what the map has on each of their screens, on its way to them (game/mapScreen.ts). */
+  private mapScreens: MapScreens | null = null;
+  /** CLIENT: what the map has on ours. The script behind it runs on the host alone. */
+  private mapScreenView: MapScreenView | null = null;
   /** Seats whose game is already over — `RemovePlayer` (a defeat, a leave) — so a defeated
    *  player hanging up afterwards is not made to leave a second time (`peerLeft`). */
   private playersOut = new Set<number>();
@@ -4799,10 +4806,30 @@ export class MapViewerScene {
    *  The old hard-coded roster survives only as a fallback for a melee-flagged map that
    *  ships no script at all (see startMeleeFallback). */
 
+  /** HOST: who sits at another machine, said BEFORE the map's script runs, so that what its
+   *  `main()` puts on one player's board alone is kept for them (jass/seatScreens.ts). */
+  hostFor(setup: MatchLinkSetup | undefined): void {
+    this.hostedSeats = setup?.isHost ? setup.seats.filter((s) => s.peer !== undefined && s.id !== setup.localPlayer).map((s) => s.id) : [];
+  }
+
   /** Hand the LAN match's end of the wire to the controller (docs/multiplayer.md 10b-note).
    *  A plain pass-through — the scene owns the `RtsController`, and `startGame` in main.ts
    *  owns the setup; neither should reach across the other. */
   attachMatchLink(setup: MatchLinkSetup): void {
+    const script = this.mapScript?.interp;
+    if (this.rts && script) {
+      if (setup.isHost) {
+        this.mapScreens = new MapScreens(script.rt, (seat, msg) => this.rts?.relayMapScreen(seat, msg) ?? false);
+        this.rts.onPlayerBack = (seat) => this.mapScreens?.owe(seat);
+      } else {
+        const view = (this.mapScreenView = new MapScreenView());
+        this.rts.onMapScreen = (msg) => {
+          view.take(msg);
+          for (const line of msg.m ?? []) line ? this.showScriptLine(line[0], line[1]) : this.clearScriptLines();
+          for (const text of msg.f ?? []) putFrameText(script.rt, (name, args) => script.callFunction(name, args), text);
+        };
+      }
+    }
     this.rts?.attachMatchLink(setup);
     // A LAN CLIENT's world is a fog-limited copy the host writes — it records nothing; the
     // host's replay is the match's (issue #158).
@@ -4832,6 +4859,7 @@ export class MapViewerScene {
     this.linkSeats = setup.seats;
     this.playersOut.clear();
     this.announcedGone.clear();
+    this.goneLines.clear();
     this.waitingFor.clear();
     this.heldUntil.clear();
     this.relayLetsGo.clear();
@@ -5575,6 +5603,20 @@ export class MapViewerScene {
     return Object.keys(this.localViewHooks());
   }
 
+  /** A line the map's script has for the player sitting here. */
+  private showScriptLine(msg: string, duration: number): void {
+    this.logMessage(msg);
+    // A line printed during main() is read once the match is on screen: its time on the
+    // screen is not spent behind the loading screen (W3Champions' "type -commands" hint).
+    if (this.loadingScreenUp) this.loadingMessages.push([msg, duration]);
+    else this.hud?.showMessage(msg, duration);
+  }
+
+  private clearScriptLines(): void {
+    this.loadingMessages.length = 0;
+    this.hud?.clearMessages();
+  }
+
   private textHooks(): EngineHooks {
     // The world/authority half, built once so the two DUAL-WRITER natives below can call back
     // into it. `SetUnitOwner` and `SetUnitFlyHeight` each write the world AND the model, and the
@@ -5599,21 +5641,16 @@ export class MapViewerScene {
       ...world,
       // `duration` is seconds (timed action) or < 0 (untimed) — showMessage handles both.
       displayText: (player, msg, duration) => {
-        if (player !== this.localPlayer) return;
         // A melee map's leave runs `RemovePlayerPreserveUnitsBJ(…, true)`, whose CustomDefeatBJ
         // prints "%s has left the game." itself — the very line `announceGone` has just printed
-        // for every map, scripted or not. Said once.
-        if (this.goneLines.delete(msg)) return;
-        this.logMessage(msg);
-        // A line printed during main() is read once the match is on screen: its time on the
-        // screen is not spent behind the loading screen (W3Champions' "type -commands" hint).
-        if (this.loadingScreenUp) this.loadingMessages.push([msg, duration]);
-        else this.hud?.showMessage(msg, duration);
+        // for every map, scripted or not, on every machine. Said once.
+        if (this.goneLines.has(msg)) return;
+        if (player === this.localPlayer) this.showScriptLine(msg, duration);
+        else this.mapScreens?.say(player, msg, duration); // a host's, for a player who is elsewhere
       },
       clearText: (player) => {
-        if (player !== this.localPlayer) return;
-        this.loadingMessages.length = 0;
-        this.hud?.clearMessages();
+        if (player === this.localPlayer) this.clearScriptLines();
+        else this.mapScreens?.clear(player);
       },
       // GetObjectName / GetUnitName resolve rawcodes to their real data-table names. A
       // rawcode can name a unit, an ability ('AHhb' — what GetSpellAbilityId hands back)
@@ -6692,6 +6729,7 @@ export class MapViewerScene {
         // the interpreter itself (ChooseRandomItem draws from its seeded RNG — 7.18).
         onBoot: (e) => {
           this.mapScript = e;
+          for (const seat of this.hostedSeats) e.interp.rt.screens.remote.add(seat);
           // A computer the map seats on an AI script of its OWN (`StartMeleeAI(p, "war3mapImported\\…ai")`
           // — src/ai/scriptAi.ts) runs it in a VM of its own on the install's common.j + common.ai,
           // calling the same engine table as this one. The file is the map's import, else the
@@ -7168,7 +7206,12 @@ export class MapViewerScene {
     this.scriptFrames = new ScriptFrameOverlay(ui, () => this.assetFiles(), skin, (frame, event) => {
       if (!this.replayPlayback) this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
     }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? this.consoleUi?.pieceBox(name) ?? null);
-    this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin);
+    this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin, (mb) => {
+      const screens = this.mapScreenView ? null : this.mapScript?.interp.rt.screens;
+      if (screens) return screens.foldHere(mb);
+      mb.minimized = !mb.minimized;
+      mb.revision++;
+    });
     this.teamResources?.dispose();
     this.teamResources = new MultiboardOverlay(ui, this.liveAssets, skin);
     this.timerDialogs = new TimerDialogOverlay(ui, this.vfs, skin);
@@ -7271,7 +7314,10 @@ export class MapViewerScene {
     // console panels: `EnableUserUI(false)` is the momentary blackout blizzard.j flicks around
     // each cinematic fade, and a board must not blink for it.
     const cine = !this.interfaceShown;
-    this.leaderboard?.update(cine ? null : rt.leaderboardFor(this.localPlayer));
+    // On a CLIENT all of it is the host's word: our own script stopped at the end of `main()`.
+    const theirs = this.mapScreenView;
+    const suppressed = cine || (theirs ? theirs.suppressed : rt.multiboardSuppressed);
+    this.leaderboard?.update(cine ? null : theirs ? theirs.leaderboard : rt.leaderboardFor(this.localPlayer));
     // The three top-right panels stack, in the order WC3 stacks them: leaderboard, then
     // multiboard, then the countdown windows — each hangs below whatever the ones above it
     // are already using, so they never overlap.
@@ -7279,7 +7325,7 @@ export class MapViewerScene {
     // …and the map's own panels are interface too.
     this.scriptFrames?.update(cine ? null : frameModel(rt));
     this.syncStockLayout(frameModel(rt));
-    this.multiboard?.update(rt.multiboards, cine || rt.multiboardSuppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0, scriptBoardSizes(frameModel(rt)));
+    this.multiboard?.update(theirs ? theirs.multiboards : rt.multiboards, suppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0, scriptBoardSizes(frameModel(rt)));
     // The engine's own TEAM RESOURCES board (issue #397), under the script's: the banks of the
     // players whose base we run under full shared control — a leaver's, chiefly.
     const underScript = underBoard + (this.multiboard?.occupiedHeight() ?? 0);
@@ -7287,12 +7333,12 @@ export class MapViewerScene {
     // multiboards suppresses it too: Gaias Retaliation grants every player control of its
     // "Allied Forces" computer, then calls MultiboardAllowDisplayBJ(false) — and the real
     // client shows no board at all there.
-    this.teamResources?.update(this.teamResourcesBoard(), cine || rt.multiboardSuppressed, underScript ? underScript + TIMER_STACK_GAP : 0);
+    this.teamResources?.update(this.teamResourcesBoard(), suppressed, underScript ? underScript + TIMER_STACK_GAP : 0);
     // Countdown windows stack below both (7.21). Their TIME isn't pushed — it's read live
     // off each dialog's timer, so this runs every frame, not just when something changed.
     if (this.timerDialogs) {
       const below = underScript + (this.teamResources?.occupiedHeight() ?? 0);
-      this.timerDialogs.update(cine ? [] : rt.timerDialogs, (td) => rt.timerDialogSeconds(td), below ? below + TIMER_STACK_GAP : 0);
+      this.timerDialogs.update(cine ? [] : theirs ? theirs.timerDialogs : rt.timerDialogs, (td) => theirs ? theirs.secondsOf(td) : rt.timerDialogSeconds(td), below ? below + TIMER_STACK_GAP : 0);
     }
     // The AUTHORITY's dialogs, for players who are not sitting here (item F7). A client's own
     // script never raises the melee victory/defeat screen — blizzard.j's check runs off unit
@@ -14378,6 +14424,7 @@ export class MapViewerScene {
   private seatLeft(seat: number): void {
     this.announceGone(seat);
     if (this.rts?.frozenClient) return;
+    this.mapScript?.interp.rt.screens.leave(seat);
     // The game they had paused is not theirs to hold any more: the pause lifts with them. Ruled
     // by NOBODY (-1), so no machine prints "has resumed the game." over a player who is gone.
     if (this.playerPaused && this.pausedBy === seat) {
@@ -19126,6 +19173,8 @@ export class MapViewerScene {
       // a dying framerate that looks nothing like ours, and folding it into "sim" would hide it.
       perfLog.begin("script");
       if (!this.rts?.frozenClient) this.pumpMapScript(SIM_DT); // Phase 7: the map's timers + enter/leave-region triggers
+      this.mapScreens?.tick(SIM_DT); // …and what that drew on the other players' screens
+      this.mapScreenView?.advance(SIM_DT);
       perfLog.end("script");
       // …and only NOW the frame's picture: every model placed where the step AND the script
       // that ran on it left its unit, so a unit a trigger moves is drawn where the camera that
@@ -20300,8 +20349,11 @@ export class MapViewerScene {
     this.consoleUi = null;
     this.hostSeat = null;
     this.linkSeats = [];
+    this.mapScreens = null;
+    this.mapScreenView = null;
     this.playersOut.clear();
     this.announcedGone.clear();
+    this.goneLines.clear();
     this.waitingFor.clear();
     this.heldUntil.clear();
     this.relayLetsGo.clear();

@@ -12,6 +12,7 @@ import type { FunctionDecl } from "./ast";
 import { type JassValue, JNULL, jHandle, coerceTo, defaultForType, truthy } from "./values";
 import { isNeutralSlot, PlayerSlot, widePlayerTable } from "../data/enums";
 import type { StoredUnitState } from "../sim/world";
+import { SeatScreens } from "./seatScreens";
 
 /** A trigger object (CreateTrigger) — its conditions + actions (function names)
  *  and enabled flag. The engine fires it when a registered event occurs (7.4). */
@@ -2157,6 +2158,8 @@ export class Runtime {
    *  without clearing any `displayed` flag. Skibi's Castle TD toggles it around its
    *  cinematics (MultiboardAllowDisplayBJ). A global switch, so it lives here. */
   multiboardSuppressed = false;
+  /** The other players' copies of the boards above, where this machine hosts them. */
+  readonly screens = new SeatScreens();
   /** Live `timerdialog`s (CreateTimerDialog) — the countdown windows (7.21). Polled by the
    *  UI like the boards above, but for a second reason as well: a timer dialog's *time* is
    *  never pushed, it is read live off the timer it is bound to, every frame. */
@@ -2390,6 +2393,9 @@ export class Runtime {
    * still land somewhere.
    */
   broadcast(fn: (recipient: number) => void): void {
+    // Inside a `GetLocalPlayer` block "everyone" is the one machine running it.
+    if (this.presentationOnly && this.audience !== null) return fn(this.audience);
+    if (this.ownPass) return this.forAudience(this.localPlayer, () => fn(this.localPlayer));
     const seats = this.viewers();
     if (seats.length === 0) {
       this.forAudience(this.localPlayer, () => fn(this.localPlayer));
@@ -2479,6 +2485,26 @@ export class Runtime {
    * N times, and never zero times where it happens today.
    */
   presentationOnly = false;
+
+  /**
+   * …and the other half of that: we are in THIS machine's own pass of such a block, whose body is
+   * addressed to the player sitting here and to nobody else. World writes run as they always do;
+   * what it puts on screen — a line of text, a board's cell — must not be sent to the others, who
+   * get a pass each (seatScreens.ts, `broadcast`).
+   */
+  ownPass = false;
+
+  /** A LUA map's answer to "is a function that asked who is watching still running?"
+   *  (compat/lua/host.ts). A Lua block is not re-run for each player, so this is as near as can
+   *  be known to what `ownPass` says for JASS. Null for a JASS map. */
+  askerRunning: (() => boolean) | null = null;
+
+  /** May a line the script just addressed to `player` reach them? Inside a `GetLocalPlayer` block
+   *  only the machine whose pass it is runs the call, so only its own player can read it. */
+  screenHears(player: number): boolean {
+    if (this.presentationOnly) return player === this.audience;
+    return !this.ownPass || player === this.localPlayer;
+  }
 
   /**
    * Hook names that WRITE THE WORLD, told to us by whoever built the table.
@@ -2760,7 +2786,8 @@ export class Runtime {
     const hid = this.playerBoards.get(player);
     if (hid === undefined) return null;
     const lb = this.handles.get(hid) as LeaderboardObj | undefined;
-    return lb && lb.displayed ? lb : null;
+    const seen = lb && this.screens.seen(player, lb);
+    return seen && seen.displayed ? seen : null;
   }
 
   /** Resolve a "TRIGSTR_nnn" placeholder to its war3map.wts text (the World Editor

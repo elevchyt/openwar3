@@ -35,13 +35,9 @@
 
 import type { MultiboardItem, MultiboardObj, NativeCtx, Runtime } from "../runtime";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, JNULL, jStr, truthy, type JassValue } from "../values";
-import { ownScreen } from "./ownScreen";
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
-/** Every native named `Multiboard…` that is not a question changes the screen (see ownScreen). */
-const SETTER = /^Multiboard(?!Get|ReleaseItem)/;
-const def = (rt: Runtime, name: string, fn: NativeFn): void =>
-  void rt.natives.set(name, SETTER.test(name) ? ownScreen(fn) : fn);
+const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
 
 /** A `multiboarditem` handle: a cursor into a board's cell, not a copy of it. */
 interface MultiboardItemRef {
@@ -54,7 +50,21 @@ interface MultiboardItemRef {
 
 const WHITE = 0xffffffff;
 
-const board = (c: NativeCtx, v: JassValue): MultiboardObj | undefined => c.rt.data<MultiboardObj>(v);
+/** The board to READ: the one in front of whoever is being asked (jass/seatScreens.ts). */
+const board = (c: NativeCtx, v: JassValue): MultiboardObj | undefined => {
+  const mb = c.rt.data<MultiboardObj>(v);
+  return mb && c.rt.screens.asked(c.rt, mb);
+};
+/** WRITE the board — every copy of it the caller is speaking to (jass/seatScreens.ts). */
+function edit(c: NativeCtx, v: JassValue, fn: (mb: MultiboardObj) => void): JassValue {
+  const mb = c.rt.data<MultiboardObj>(v);
+  if (!mb) return JNULL;
+  for (const copy of c.rt.screens.writes(c.rt, mb)) {
+    fn(copy);
+    copy.revision++;
+  }
+  return JNULL;
+}
 const itemRef = (c: NativeCtx, v: JassValue): MultiboardItemRef | undefined => c.rt.data<MultiboardItemRef>(v);
 
 const blankItem = (): MultiboardItem => ({
@@ -89,17 +99,18 @@ function reshape(mb: MultiboardObj, rows: number, columns: number): void {
     if (r < oldRows && c < oldCols) return old[r * oldCols + c] ?? blankItem();
     return blankItem();
   });
-  mb.revision++;
 }
 
 /** Apply `fn` to a cell through an item handle, unless the handle has been released. */
 function withCell(c: NativeCtx, v: JassValue, fn: (cell: MultiboardItem, mb: MultiboardObj) => void): JassValue {
   const ref = itemRef(c, v);
   if (!ref || ref.released) return JNULL;
-  const cell = cellAt(ref.board, ref.row, ref.col);
-  if (!cell) return JNULL;
-  fn(cell, ref.board);
-  ref.board.revision++;
+  for (const mb of c.rt.screens.writes(c.rt, ref.board)) {
+    const cell = cellAt(mb, ref.row, ref.col);
+    if (!cell) continue;
+    fn(cell, mb);
+    mb.revision++;
+  }
   return JNULL;
 }
 
@@ -121,79 +132,33 @@ export function registerMultiboardNatives(rt: Runtime): void {
     return jHandle(mb.handleId, "multiboard");
   });
   def(rt, "DestroyMultiboard", (c, a) => {
-    const mb = board(c, a[0]);
+    const mb = c.rt.data<MultiboardObj>(a[0]);
     if (!mb) return JNULL;
     const i = c.rt.multiboards.indexOf(mb);
     if (i >= 0) c.rt.multiboards.splice(i, 1);
+    c.rt.screens.drop(mb.handleId);
     return JNULL;
   });
 
   // --- board-level state ---
-  def(rt, "MultiboardDisplay", (c, a) => {
-    const mb = board(c, a[0]);
-    // A show asked for during map initialization never reaches the screen (Runtime.mapInitializing).
-    if (mb && !(c.rt.mapInitializing && truthy(a[1]))) {
-      mb.displayed = truthy(a[1]);
-      mb.revision++;
-    }
-    return JNULL;
-  });
+  // A show asked for during map initialization never reaches the screen (Runtime.mapInitializing).
+  def(rt, "MultiboardDisplay", (c, a) =>
+    c.rt.mapInitializing && truthy(a[1]) ? JNULL : edit(c, a[0], (mb) => (mb.displayed = truthy(a[1]))));
   def(rt, "IsMultiboardDisplayed", (c, a) => jBool(board(c, a[0])?.displayed ?? false));
-  def(rt, "MultiboardMinimize", (c, a) => {
-    const mb = board(c, a[0]);
-    if (mb) {
-      mb.minimized = truthy(a[1]);
-      mb.revision++;
-    }
-    return JNULL;
-  });
+  def(rt, "MultiboardMinimize", (c, a) => edit(c, a[0], (mb) => (mb.minimized = truthy(a[1]))));
   def(rt, "IsMultiboardMinimized", (c, a) => jBool(board(c, a[0])?.minimized ?? false));
-  def(rt, "MultiboardClear", (c, a) => {
-    const mb = board(c, a[0]);
-    if (mb) {
-      mb.items = mb.items.map(() => blankItem());
-      mb.revision++;
-    }
-    return JNULL;
-  });
-  def(rt, "MultiboardSetTitleText", (c, a) => {
-    const mb = board(c, a[0]);
-    if (mb) {
-      mb.title = asStr(a[1]);
-      mb.revision++;
-    }
-    return JNULL;
-  });
+  def(rt, "MultiboardClear", (c, a) => edit(c, a[0], (mb) => (mb.items = mb.items.map(() => blankItem()))));
+  def(rt, "MultiboardSetTitleText", (c, a) => edit(c, a[0], (mb) => (mb.title = asStr(a[1]))));
   def(rt, "MultiboardGetTitleText", (c, a) => jStr(board(c, a[0])?.title ?? ""));
-  def(rt, "MultiboardSetTitleTextColor", (c, a) => {
-    const mb = board(c, a[0]);
-    if (mb) {
-      mb.titleColor = argb(asInt(a[1]), asInt(a[2]), asInt(a[3]), asInt(a[4]));
-      mb.revision++;
-    }
-    return JNULL;
-  });
+  def(rt, "MultiboardSetTitleTextColor", (c, a) => edit(c, a[0], (mb) => (mb.titleColor = argb(asInt(a[1]), asInt(a[2]), asInt(a[3]), asInt(a[4])))));
   def(rt, "MultiboardGetRowCount", (c, a) => jInt(board(c, a[0])?.rows ?? 0));
   def(rt, "MultiboardGetColumnCount", (c, a) => jInt(board(c, a[0])?.columns ?? 0));
-  def(rt, "MultiboardSetRowCount", (c, a) => {
-    const mb = board(c, a[0]);
-    if (mb) reshape(mb, asInt(a[1]), mb.columns);
-    return JNULL;
-  });
-  def(rt, "MultiboardSetColumnCount", (c, a) => {
-    const mb = board(c, a[0]);
-    if (mb) reshape(mb, mb.rows, asInt(a[1]));
-    return JNULL;
-  });
+  def(rt, "MultiboardSetRowCount", (c, a) => edit(c, a[0], (mb) => reshape(mb, asInt(a[1]), mb.columns)));
+  def(rt, "MultiboardSetColumnCount", (c, a) => edit(c, a[0], (mb) => reshape(mb, mb.rows, asInt(a[1]))));
 
   // --- "…Items…" (plural): set EVERY cell at once ---
-  const allCells = (c: NativeCtx, v: JassValue, fn: (cell: MultiboardItem) => void): JassValue => {
-    const mb = board(c, v);
-    if (!mb) return JNULL;
-    for (const cell of mb.items) fn(cell);
-    mb.revision++;
-    return JNULL;
-  };
+  const allCells = (c: NativeCtx, v: JassValue, fn: (cell: MultiboardItem) => void): JassValue =>
+    edit(c, v, (mb) => mb.items.forEach(fn));
   def(rt, "MultiboardSetItemsStyle", (c, a) =>
     allCells(c, a[0], (cell) => {
       cell.showValue = truthy(a[1]);
@@ -212,7 +177,7 @@ export function registerMultiboardNatives(rt: Runtime): void {
   // blizzard.j BJ that calls it passes (curRow - 1, curCol - 1) from a 1-based (col, row)
   // signature, so the swap happens in Blizzard's code, not ours.
   def(rt, "MultiboardGetItem", (c, a) => {
-    const mb = board(c, a[0]);
+    const mb = c.rt.data<MultiboardObj>(a[0]);
     if (!mb) return JNULL;
     const ref: MultiboardItemRef = { handleId: 0, board: mb, row: asInt(a[1]), col: asInt(a[2]), released: false };
     ref.handleId = c.rt.handles.alloc(ref);
@@ -243,7 +208,7 @@ export function registerMultiboardNatives(rt: Runtime): void {
   // flag — a cinematic toggle (Skibi's Castle TD wraps its minigames in it), so the boards
   // come back exactly as they were.
   def(rt, "MultiboardSuppressDisplay", (c, a) => {
-    c.rt.multiboardSuppressed = truthy(a[0]);
+    c.rt.screens.suppress(c.rt, truthy(a[0]));
     return JNULL;
   });
 }

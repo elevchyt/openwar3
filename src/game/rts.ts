@@ -35,6 +35,7 @@ import { VisionMap, FogState, fogStateOf } from "../sim/vision";
 import { Viewpoint, VisionSet } from "./viewpoint";
 import { GhostMemory } from "./ghosts";
 import { MatchLink, SNAPSHOT_INTERVAL, type DialogMessage, type MatchLinkSetup, type SuspendMessage } from "./matchLink";
+import type { MapScreenMessage } from "./mapScreen";
 import { PoseInterpolator, type PoseOut } from "./poseInterp";
 import type { ChatLine } from "./chat";
 import { applyWorldSnapshot } from "./snapshotApply";
@@ -10207,6 +10208,8 @@ export class RtsController {
     this.matchLink = link;
     this.matchLinkIsHost = setup.isHost;
     link.onDialog = this.remoteDialog; // set before the link existed, in either order
+    link.onMapScreen = (msg) => this.onMapScreen?.(msg);
+    link.onPlayerBack = (player) => this.onPlayerBack?.(player);
     // Chat, both directions: on the host a client's request, already stamped with a real
     // sender; on a client the host's ruling that we were meant to hear this. Both end up at
     // the same renderer callback, which routes (host) or just shows it (client).
@@ -10261,9 +10264,15 @@ export class RtsController {
       // Client: the authority refused one of our commands — surface it through the same
       // refuse pathway a local refusal uses (the gold line + error sound).
       link.onRefusal = (msg) => this.onRefuse?.(msg.key);
+      link.askMapScreen();
     }
   }
   private matchLinkIsHost = false;
+
+  /** Client: the host's word on what the map has on OUR screen (game/mapScreen.ts). */
+  onMapScreen: ((msg: MapScreenMessage) => void) | null = null;
+  /** Host: a player who had dropped is back. */
+  onPlayerBack: ((player: number) => void) | null = null;
 
   /** A chat line arrived over the wire. The renderer fills this in; see mapViewer.deliverChat. */
   onChatSaid: ((line: ChatLine) => void) | null = null;
@@ -10756,6 +10765,11 @@ export class RtsController {
   relayDialog(player: number, msg: DialogMessage): boolean {
     if (!this.matchLink || !this.matchLinkIsHost) return false;
     return this.matchLink.sendDialog(player, msg);
+  }
+
+  /** Host: the map's own screen, as one other player has it. False if it went nowhere. */
+  relayMapScreen(player: number, msg: MapScreenMessage): boolean {
+    return !!this.matchLink && this.matchLinkIsHost && this.matchLink.sendMapScreen(player, msg);
   }
 
   /**

@@ -377,6 +377,69 @@ console.log('\n--- a config() that dies still starts everybody apart ---');
   check('…and reaches the original', it.rt.globals.get('bj_gameStarted')?.b ?? it.rt.globals.get('bj_gameStarted')?.n, true);
 }
 
+// What a Lua map writes in the middle of the screen, for the players at other machines (host side
+// jass/seatScreens.ts, client side compat/frames.ts putFrameText). Its `GetLocalPlayer` blocks run
+// as the host alone, so whatever came after such a question must never be passed on.
+console.log('\na Lua map\'s message frames, on the other players\' screens');
+{
+  const { frameModel, putFrameText } = require(join(BUILD, 'compat', 'frames.js'));
+  const FDF = 'Frame "TEXT" "Centre" { SetPoint TOP, "ConsoleUI", TOP, 0, -0.1, }\nFrame "TEXT" "Private" { }\n';
+  const files = { 'a.toc': 'a.fdf\r\n', 'a.fdf': FDF };
+  const boot = () => {
+    const it = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
+    it.rt.hooks = { ...(it.rt.hooks ?? {}), readMapFile: (p) => (files[p] ? new TextEncoder().encode(files[p]) : null) };
+    createLuaMapScript(it, { instructionBudget: 50_000_000 }).load(`
+      function main() BlzLoadTOCFile("a.toc") end
+      -- As real maps do: the frames are made on a timer, after main().
+      function later()
+        BlzCreateFrame("Centre", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
+        local f = BlzCreateFrame("Private", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
+        BlzFrameSetVisible(f, false)
+        if GetLocalPlayer() == Player(0) then BlzFrameSetVisible(f, true) end
+      end
+      function centre() BlzFrameSetText(BlzGetFrameByName("Centre", 0), "starts in 8") end
+      function forHost() BlzFrameSetText(BlzGetFrameByName("Private", 0), "for the host") end
+      local function deeper() local me = GetLocalPlayer() end
+      local function unrelated() deeper() end
+      function helper() unrelated() BlzFrameSetText(BlzGetFrameByName("Centre", 0), "starts in 6") end
+      local function tell(p, s) end
+      function greets() tell(GetLocalPlayer(), "hi") for i = 1, 2 do if i == 2 then tell(1) end end BlzFrameSetText(BlzGetFrameByName("Centre", 0), "greeted") end
+      function otherwise() if GetLocalPlayer() ~= Player(0) then tell(1) else BlzFrameSetText(BlzGetFrameByName("Centre", 0), "else") end end
+      function sentHome() if GetLocalPlayer() ~= Player(0) then return end BlzFrameSetText(BlzGetFrameByName("Centre", 0), "still here") end
+      local function isLocal(p) return GetLocalPlayer() == p end
+      function wrapped() if isLocal(Player(0)) then BlzFrameSetText(BlzGetFrameByName("Centre", 0), "wrapped") end end
+      function hide() BlzFrameSetVisible(BlzGetFrameByName("Centre", 0), false) end
+      function asked()
+        if GetLocalPlayer() == Player(0) then BlzFrameSetText(BlzGetFrameByName("Centre", 0), "you are the host") end
+      end
+    `, 'war3map.lua');
+    it.callFunction('main', []);
+    return it;
+  };
+  const host = boot(), client = boot();
+  host.rt.screens.remote.add(1);
+  for (const fn of ['later', 'centre', 'forHost']) host.callFunction(fn, []);
+  const sent = host.rt.screens.takeTexts(1, false);
+  check('the one meant for everybody, with what to make it from', JSON.stringify(sent), '[["Centre",0,"starts in 8","Centre"]]');
+  const shown = () => [...frameModel(client.rt).frames.values()].filter((f) => !f.origin).map((f) => `${f.name}=${f.text}`).join();
+  for (const t of sent) putFrameText(client.rt, (n, a) => client.callFunction(n, a), t);
+  check('a client that never made the frame makes it', shown(), 'Centre=starts in 8');
+  putFrameText(client.rt, (n, a) => client.callFunction(n, a), ['Centre', 0, 'starts in 7', 'Centre']);
+  check('…once', shown(), 'Centre=starts in 7');
+  host.callFunction('helper', []);
+  check('an asker that has returned holds nothing back', JSON.stringify(host.rt.screens.takeTexts(1, false)), '[["Centre",0,"starts in 6","Centre"]]');
+  host.callFunction('greets', []);
+  check('nor one that asked only to name somebody', JSON.stringify(host.rt.screens.takeTexts(1, false)), '[["Centre",0,"greeted","Centre"]]');
+  for (const fn of ['otherwise', 'sentHome', 'wrapped']) {
+    host.callFunction(fn, []);
+    check(`a decision does (${fn})`, JSON.stringify(host.rt.screens.takeTexts(1, false)), '[]');
+  }
+  host.callFunction('hide', []);
+  check('a message taken down is taken down there too', JSON.stringify(host.rt.screens.takeTexts(1, false)), '[["Centre",0,"",""]]');
+  host.callFunction('asked', []);
+  check('what the host alone was shown is not sent', JSON.stringify(host.rt.screens.takeTexts(1, false)), '[]');
+}
+
 if (notes.length) {
   console.log('\nnotes while loading:');
   for (const n of [...new Set(notes)].slice(0, 10)) console.log('   ' + n);

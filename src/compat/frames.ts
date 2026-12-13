@@ -1,4 +1,5 @@
 import type { NativeCtx, Runtime } from "../jass/runtime";
+import type { FrameText } from "../jass/seatScreens";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, truthy, type JassValue } from "../jass/values";
 import { FdfLibrary, firstProp, numProp } from "../ui/fdf/library";
 import { fontSizeOf, textLinesHeight } from "../ui/fdf/layout";
@@ -88,6 +89,8 @@ export interface FrameObj {
   touchedAt?: number;
   /** This frame IS a tooltip — the engine shows it only while its owner is hovered. */
   tooltipOf: number;
+  /** A script showed this one to the player at THIS machine alone (seatScreens.ts). */
+  hostOnly?: boolean;
 }
 
 /** What the drawing reads: every frame, the map's templates, and two counters that say
@@ -142,6 +145,29 @@ export function frameModel(rt: Runtime): FrameModel {
     models.set(rt, m);
   }
   return m;
+}
+
+/**
+ * The template a MESSAGE frame can be stamped from on another machine, "" for any other frame.
+ *
+ * A map that writes in the middle of the screen makes one frame for it out of its own FDF, which
+ * also says where it stands, and hangs it on the game UI — Risk Europe's "CountdownFrame" — on a
+ * zero-second timer, since a frame made in `main()` is not safe in the real game. So a client,
+ * whose script stopped at the end of `main()`, has never made it, and can with the one call.
+ * Anything the script has placed, hidden or hung on a panel of its own is part of a UI we do not
+ * send (docs/multiplayer.md "The map's screen").
+ */
+function messageTemplate(rt: Runtime, f: FrameObj): string {
+  const parent = frameModel(rt).frames.get(f.parent);
+  const root = !f.parent || (!!parent?.origin && !parent.parent);
+  return f.template && root && f.visible && !f.points.length && !f.cleared ? f.template : "";
+}
+
+/** CLIENT: the host's script wrote this into a frame we know by the same name (seatScreens.ts). */
+export function putFrameText(rt: Runtime, call: (name: string, args: JassValue[]) => JassValue, [name, context, text, template]: FrameText): void {
+  const made = [...frameModel(rt).frames.values()].some((f) => !f.origin && f.name === name && f.createContext === context);
+  const frame = !made && template ? call("BlzCreateFrame", [jStr(template), JNULL, jInt(0), jInt(context)]) : call("BlzGetFrameByName", [jStr(name), jInt(context)]);
+  call("BlzFrameSetText", [frame, jStr(text)]);
 }
 
 /** The list of FDF files the game reads at startup (compat/frames.ts `gameTemplates`). */
@@ -419,6 +445,8 @@ export function registerFrameNatives(rt: Runtime): void {
   };
   set("BlzFrameSetVisible", (f, a, c) => {
     f.visible = truthy(a[1]);
+    if (f.visible && c.rt.screens.hostAlone(c.rt)) f.hostOnly = true;
+    if (f.textSet && f.template) tellOthers(c, f, f.visible ? f.text : ""); // a message taken down
     if (f.visible) touch(f, c);
     // The one game frame whose visibility is ours to draw: the black behind the bottom console.
     if (f.origin && f.name === "ConsoleUIBackdrop") c.rt.hooks?.setConsoleBackdropVisible?.(f.visible);
@@ -478,8 +506,14 @@ export function registerFrameNatives(rt: Runtime): void {
   // damage total on every blow), so it bumps its own counter and names the frame: the drawing
   // patches those in place instead of rebuilding the panel. A map's frame text is authored text
   // like any other, so it carries TRIGSTR keys.
+  /** Pass a text on to the players at other machines (jass/seatScreens.ts) — unless the frame is
+   *  this player's own, which is what being SHOWN to them alone even once makes it. */
+  const tellOthers = (c: NativeCtx, f: FrameObj, text: string): void => {
+    if (!f.hostOnly) c.rt.screens.noteText(c.rt, f.name, f.createContext, text, messageTemplate(c.rt, f));
+  };
   def(rt, "BlzFrameSetText", (c, a) => {
     const f = frame(c, a[0]);
+    if (f) tellOthers(c, f, c.rt.resolveTrigStr(asStr(a[1])));
     if (f && !elsewhere(c)) {
       const text = c.rt.resolveTrigStr(asStr(a[1]));
       if (f.textSet && f.text === text) return JNULL; // the same words again: nothing to patch
@@ -501,6 +535,7 @@ export function registerFrameNatives(rt: Runtime): void {
     if (f && !elsewhere(c)) {
       const line = c.rt.resolveTrigStr(asStr(a[1]));
       f.text = f.textSet && f.text ? `${f.text}\n${line}` : line;
+      tellOthers(c, f, f.text);
       const first = !f.textSet;
       f.textSet = true;
       const m = model(c);
