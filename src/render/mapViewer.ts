@@ -17670,8 +17670,6 @@ export class MapViewerScene {
     const own = a.player === this.localPlayer;
     const ally = !own && (this.rts?.playersAreCoAllied(a.player, this.localPlayer) ?? false);
     if (!own && !ally) return; // an enemy's troubles are their own
-    const name = (typeId: string | undefined, proper: string | undefined): string =>
-      proper || this.registry.get(typeId ?? "")?.name || "";
     let key = "";
     let sound = "";
     switch (a.kind) {
@@ -17715,15 +17713,7 @@ export class MapViewerScene {
       }
       case "herodeath":
         sound = own ? "HeroDies" : "AllyHeroDies";
-        // Read as a line of RECORD, not a warning: the real client prints `Herodeath` ("%s the %s
-        // (level %d) has been slain.") in the message area, in plain white with the hero's NAME in
-        // its owner's colour — ours and an ally's alike (the developer's screenshot of the game).
-        // It is that row whoever struck the blow. The dot in front is ours, the chat's own.
-        this.announce(fillSlots(this.strings.forRace("Herodeath", this.localRace), [
-          this.inSeatColour(wc3ToPlain(name(a.hero?.typeId, a.hero?.properName)), a.player, true),
-          wc3ToPlain(this.registry.get(a.hero?.typeId ?? "")?.name ?? ""),
-          a.hero?.level ?? 0,
-        ]));
+        this.announceHeroDeath(a, this.localRace);
         break;
       case "minelow":
       case "minedestroyed":
@@ -17736,6 +17726,21 @@ export class MapViewerScene {
     // are indexed by it and the rest come back whole, exactly as `refuse` relies on.
     if (key) this.hud?.showError(this.strings.forRace(key, this.localRace));
     this.sounds?.playUi(`${sound}${UI_SOUND_RACE[this.localRace]}`);
+  }
+
+  /**
+   * "• Larodar the Keeper of the Grove (level 5) has been slain." — our own hero, an ally's, or
+   * (to somebody watching) anybody's.
+   *
+   * A line of RECORD and not a warning: the real client prints `Herodeath` ("%s the %s (level %d)
+   * has been slain.") in the message area, in plain white with the hero's NAME in its owner's
+   * colour (the developer's screenshot of the game). It is that row whoever struck the blow. The
+   * dot in front is ours, the chat's own. `race` picks which of the row's four wordings.
+   */
+  private announceHeroDeath(a: Alert, race: PlayableRace): void {
+    const type = wc3ToPlain(this.registry.get(a.hero?.typeId ?? "")?.name ?? "");
+    const name = wc3ToPlain(a.hero?.properName ?? "") || type;
+    this.announce(fillSlots(this.strings.forRace("Herodeath", race), [this.inSeatColour(name, a.player, true), type, a.hero?.level ?? 0]));
   }
 
   /**
@@ -17755,13 +17760,12 @@ export class MapViewerScene {
    * The collapsed mine's row is spelled `NoGoldGeneric` in the table and its file is
    * GenericWarningGoldCollapsed1.mp3 — there is no `GoldMineCollapseGeneric` — so the FILE is
    * what is trusted. The lines are the third-person [Errors] rows the data already has
-   * ("%s's city is under siege!", "%s has fallen in battle.") and the human copy of the two
-   * mine rows, which is the one worded for nobody in particular ("A gold mine has collapsed.").
+   * ("%s's city is under siege!") and the human copy of the two mine rows, which is the one
+   * worded for nobody in particular ("A gold mine has collapsed."). A hero's death is the line a
+   * player reads (`announceHeroDeath`), in that same human copy.
    */
   private showWatchedAlert(a: Alert): void {
     if (a.player < 0) return; // a creep camp's troubles are nobody's news
-    const name = (typeId: string | undefined, proper: string | undefined): string =>
-      proper || this.registry.get(typeId ?? "")?.name || "";
     let key = "";
     let sound = "";
     const args: Array<string | number> = [];
@@ -17776,13 +17780,7 @@ export class MapViewerScene {
         break;
       case "herodeath":
         sound = "HeroDiesGeneric";
-        if (a.killer) {
-          key = "Herokilledhero";
-          args.push(name(a.hero?.typeId, a.hero?.properName), name(a.killer.typeId, a.killer.properName));
-        } else {
-          key = "Herodies";
-          args.push(name(a.hero?.typeId, a.hero?.properName));
-        }
+        this.announceHeroDeath(a, "human");
         break;
       case "minelow":
         key = "Goldminelow";

@@ -1804,10 +1804,6 @@ export interface Alert {
   /** `herodeath` only — the dead hero, whose record is gone by the time anyone drains
    *  (kill() deletes it), so the three fields `Herodeath` prints travel with the alert. */
   hero?: { properName: string; typeId: string; level: number };
-  /** `herodeath` only, and only when another HERO struck the blow — `Herokilledhero`
-   *  ("%s was defeated by %s.") is the line a WATCHER reads for that; a player reads
-   *  `Herodeath` whoever struck it (MapViewerScene.showAlert). */
-  killer?: { properName: string; typeId: string };
 }
 
 /** A running spell field as the renderer sees it (SimWorld.activeSpellFields). */
@@ -31453,7 +31449,6 @@ export class SimWorld {
       this.noteAlert({
         kind: "herodeath", player: u.owner, x: u.x, y: u.y,
         hero: { properName: u.properName, typeId: u.typeId, level: u.level },
-        killer: killer?.isHero ? { properName: killer.properName, typeId: killer.typeId } : undefined,
       });
       this.recordFallenHero(u);
       // …and on the READ-ONLY log a computer player reads (`heroKills`), because the alert above
