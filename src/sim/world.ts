@@ -5709,6 +5709,11 @@ export class SimWorld {
     return this.alliedPlayers(shop.owner, player) === true;
   }
 
+  /** The race a unit TYPE's row names ("" for none) — what answers for a unit already gone. */
+  raceOfType(typeId: string | undefined): string {
+    return (typeId && this.unitReg?.get(typeId)?.race) || "";
+  }
+
   /** What a shop's "interact" ability says about using it. WC3 puts all of this on the
    *  ability, not the building, and there are three of them (AbilityData.slk, all with
    *  base code `Aneu`; column names from AbilityMetaData `Neu1..Neu4`):
@@ -16225,7 +16230,7 @@ export class SimWorld {
       // `renw` REPLACES weapsOn (see upgradeBonuses) — hence a bit test against the new mask
       // rather than an OR with the old one, which is what lets Impaling Bolt take the Glaive
       // Thrower OFF its original weapon.
-      if (upg.weaponMask >= 0) w.enabled = (upg.weaponMask & (1 << u.weapons.indexOf(w))) !== 0;
+      if (upg.weaponMask >= 0) w.enabled = (upg.weaponMask & (1 << w.slot)) !== 0;
       // A script's own mask for THIS unit (UNIT_WEAPON_BF_ATTACKS_ENABLED) replaces the data's, as
       // `renw` does — and, like it, still yields to an orb waking a slot (below).
       if (u.scriptWeaponsOn !== undefined) w.enabled = (u.scriptWeaponsOn & (1 << w.slot)) !== 0;
@@ -16234,7 +16239,7 @@ export class SimWorld {
       // 500-range homing missile that lists `air` (UnitWeapons.slk), and carrying the orb is
       // all it takes to wake it. An OR, never an assignment — the orb adds a way to attack,
       // it never takes the melee away.
-      if (item.weaponsOn & (1 << u.weapons.indexOf(w))) w.enabled = true;
+      if (item.weaponsOn & (1 << w.slot)) w.enabled = true;
       // …and a War Club in hand puts one slot down and picks another up (SimWorld.grabTree).
       if (u.warClub && u.warClub.armT <= 0) {
         const i = u.weapons.indexOf(w);
@@ -16272,7 +16277,7 @@ export class SimWorld {
       const lvl = this.abilities?.get(root.id)?.levelData[0];
       const mask = u.uprooted ? lvl?.data[1] : lvl?.data[0];
       if (mask !== undefined && !Number.isNaN(mask)) {
-        for (let i = 0; i < u.weapons.length; i++) u.weapons[i].enabled = (mask & (1 << i)) !== 0;
+        for (const w of u.weapons) w.enabled = (mask & (1 << w.slot)) !== 0;
       }
     }
     // Orc Burrow: its arrow weapon is `weapsOn=1` in data but only fires while GARRISONED,

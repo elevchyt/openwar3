@@ -641,6 +641,10 @@ check("neutral passive is everybody's ally", [roster.isUnitAlly(79, 0), roster.i
 // Neutral Victim / Extra are their own players (`neutralSlot`) and keep the plain rule.
 world.units.set(80, { id: 80, owner: -1, team: -2, hp: 100, neutralPassive: true, neutralSlot: 14 });
 check("neutral extra is not swept in with it", roster.isUnitAlly(80, 0), false);
+// A unit that has just DIED is out of the sim, and a death trigger asks about exactly that one: its
+// handle's own player answers (MiniDota 0.49 revives a hero only if `IsUnitAlly(dying, Player(5))`).
+check("a dead unit is still its owner's side's", [roster.isUnitAlly(9077, 1, 0), roster.isUnitAlly(9077, 0, 0), roster.isUnitAlly(9077, 2, 0)], [true, true, false]);
+check("…a dead creep is nobody's ally, a dead critter everybody's", [roster.isUnitAlly(9078, 0, 12), roster.isUnitAlly(9079, 0, 15)], [false, true]);
 // …and WITH a matrix the matrix decides, whatever the team numbers say. This is DotA's army
 // computer: a player the lobby never seats (so its "team" is its own slot) that the script
 // allied to its heroes with SetPlayerAlliance alone.
@@ -649,6 +653,7 @@ check("neutral extra is not swept in with it", roster.isUnitAlly(80, 0), false);
   world.alliedPlayers = (a, b) => (a === 0 && b === 2) || (a === 2 && b === 0);
   check("the matrix makes an ally of another team's player", roster.isUnitAlly(77, 2), true);
   check("…and an enemy of a team-mate it does not list", roster.isUnitAlly(77, 1), false);
+  check("…for the dead as for the living", [roster.isUnitAlly(9077, 2, 0), roster.isUnitAlly(9077, 1, 0)], [true, false]);
   check("…a unit is always its own owner's ally", roster.isUnitAlly(77, 0), true);
   check("…and neutral hostile is still nobody's", roster.isUnitAlly(78, 0), false);
   world.alliedPlayers = before;

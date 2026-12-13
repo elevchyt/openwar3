@@ -916,8 +916,9 @@ export interface EngineHooks {
   isUnitType?(unitId: number, unitType: number, typeId?: string): boolean;
   /** IsUnitIdType — the same classification asked of a unit TYPE (a rawcode), not a unit. */
   isUnitIdType?(typeId: string, unitType: number): boolean;
-  /** IsUnitAlly/IsUnitEnemy — is the unit allied to `player` (same team)? */
-  isUnitAlly?(unitId: number, player: number): boolean;
+  /** IsUnitAlly/IsUnitEnemy — is the unit allied to `player`? `owner` is the handle's own player,
+   *  which answers for a unit that has already left the sim (what GetDyingUnit hands a trigger). */
+  isUnitAlly?(unitId: number, player: number, owner?: number): boolean;
   /** IsPlayerAlly/IsPlayerEnemy — are two player slots on the same team? */
   isPlayerAlly?(player: number, other: number): boolean;
   // --- abilities + heroes (7.17): a trigger grants a spell, levels a hero ---
@@ -1055,7 +1056,7 @@ export interface EngineHooks {
   /** IsSuspendedXP — the reader of SuspendHeroXP's flag. */
   isHeroXpSuspended?(unitId: number): boolean;
   /** IsUnitRace — the unit's race, as `UnitData.slk` spells it ("human", "orc", …). */
-  unitRace?(unitId: number): string;
+  unitRace?(unitId: number, typeId?: string): string;
   /** IsTerrainPathable — `t` is common.j's `pathingtype` index. TRUE means BLOCKED: the
    *  native's polarity is the opposite of its name (see natives/predicates.ts). */
   isTerrainPathable?(x: number, y: number, pathingType: number): boolean;

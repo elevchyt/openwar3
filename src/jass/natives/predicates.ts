@@ -75,7 +75,7 @@ export function registerPredicateNatives(rt: Runtime): void {
   def(rt, "IsUnitRace", (c, a) => {
     const id = simOf(c, a[0]);
     if (id === undefined) return jBool(false);
-    const index = raceIndexOf(c.rt.hooks?.unitRace?.(id) ?? "");
+    const index = raceIndexOf(c.rt.hooks?.unitRace?.(id, c.rt.data<JassUnit>(a[0])?.typeId) ?? "");
     return jBool(index > 0 && index === c.rt.enumIndex(a[1]));
   });
   // `GetUnitRace` answers from the same table, so `GetUnitRace(u) == RACE_X` and
@@ -83,7 +83,7 @@ export function registerPredicateNatives(rt: Runtime): void {
   // reads as index 0, the same "no race" `GetPlayerRace` hands back for an empty slot.
   def(rt, "GetUnitRace", (c, a) => {
     const id = simOf(c, a[0]);
-    const index = id === undefined ? -1 : raceIndexOf(c.rt.hooks?.unitRace?.(id) ?? "");
+    const index = id === undefined ? -1 : raceIndexOf(c.rt.hooks?.unitRace?.(id, c.rt.data<JassUnit>(a[0])?.typeId) ?? "");
     return c.rt.enumHandle("Race", Math.max(0, index));
   });
   // The id's FIRST LETTER, and nothing else: true for any uppercase one — an id that names no

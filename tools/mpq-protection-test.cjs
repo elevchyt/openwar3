@@ -274,6 +274,14 @@ console.log("\n10. a name with a leading backslash (Angel Arena Allstars)");
   check("…with a forward slash too", same(src.rawBytes("/Naruto.mdx"), led));
   check("the bare name is a different entry, and is not there", !src.exists("Naruto.mdx") && src.rawBytes("Naruto.mdx") === null);
   check("two entries one backslash apart each answer to their own name", same(src.rawBytes("\\Twin.blp"), both) && same(src.rawBytes("Twin.blp"), FILES.get("FullScreen.blp")));
+  // A zero-byte file with a "compressed" block has no sectors: reading its sector table threw, and
+  // MiniDota 0.49 (an optimised map with four such tables) never loaded. It reads as empty.
+  const z = new Archive();
+  z.load(a.save(), true);
+  Object.assign(z.get("war3map.j").block, { normalSize: 0, compressedSize: 0, flags: 0x80000200 });
+  const zsrc = new MpqDataSource("zero", a.save());
+  zsrc.archive = z;
+  check("a zero-byte compressed file reads as empty, not as a throw", zsrc.exists("war3map.j") && zsrc.rawBytes("war3map.j")?.length === 0);
   check("a stray leading slash still finds an ordinary file", same(src.rawBytes("\\war3map.j"), FILES.get("war3map.j")) && src.exists("/war3map.j"));
 }
 

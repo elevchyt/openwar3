@@ -352,7 +352,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     isUnitIllusion: (id) => sim.units.get(id)?.isIllusion ?? false,
     unitTransport: (id) => sim.units.get(id)?.garrisonHost ?? 0,
     isHeroXpSuspended: (id) => sim.units.get(id)?.xpSuspended ?? false,
-    unitRace: (id) => sim.units.get(id)?.race ?? "",
+    unitRace: (id, typeId) => sim.units.get(id)?.race ?? sim.raceOfType(typeId), // …the dead by their type
     // `IsTerrainPathable` — and remember its polarity: TRUE means NOT pathable, which the
     // install states outright (natives/predicates.ts quotes `UI\TriggerStrings.txt`). So each
     // branch here asks the grid the POSITIVE question and the native's own `true` is the
@@ -976,8 +976,19 @@ export function rosterHooks(
     // fountain. A pair the SCRIPT has written itself (`SetPlayerAlliance` on Player(15)) is
     // read off the matrix instead. Neutral Victim and Extra (`neutralSlot`) are their own
     // players and keep the rule above.
-    isUnitAlly: (id, player) => {
+    //
+    // A unit that has just DIED is out of `sim.units` already, and it is the one a death trigger
+    // asks about: MiniDota 0.49's `Trig_Revive_Hero_L_Conditions` is `IsUnitAlly(GetTriggerUnit(),
+    // Player(5))` on EVENT_PLAYER_UNIT_DEATH. Answered "no" for want of a body, neither side's
+    // trigger ever ran and no hero on that map came back. Whose it was does not change with its
+    // death, so the handle's own player answers — as its type does for `isUnitType` above.
+    isUnitAlly: (id, player, owner) => {
       const u = sim.units.get(id);
+      if (!u && owner !== undefined) {
+        if (owner === neutralSlot(PlayerSlot.NeutralPassive)) return sim.passiveWritten(owner, player) ? sim.passivePlayers(owner, player) === true : true;
+        if (isNeutralSlot(owner)) return false;
+        return owner === player || (sim.alliedPlayers(owner, player) ?? teamOf(owner) === teamOf(player));
+      }
       if (u?.neutralPassive && u.neutralSlot < 0) {
         const slot = jassOwnerOf(u);
         return sim.passiveWritten(slot, player) ? sim.passivePlayers(slot, player) === true : true;

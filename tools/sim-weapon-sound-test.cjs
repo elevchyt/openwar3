@@ -52,7 +52,7 @@ function splitCsv(line) {
 }
 
 const slot = (over = {}) => ({
-  enabled: true, targets: ["ground"], weaponType: "normal", attackType: "hero",
+  slot: 0, enabled: true, targets: ["ground"], weaponType: "normal", attackType: "hero",
   damage: 20, dice: 1, sides: 1, cooldown: 2.05, range: 100, rangeBuffer: 250, damagePoint: 0.1, backswing: 0.1,
   weaponSound: "", missileArt: "", missileSpeed: 900,
   spillDist: 0, spillRadius: 0, damageLoss: 0, areaFull: 0, areaHalf: 0, areaQuarter: 0,
@@ -65,7 +65,7 @@ const slot = (over = {}) => ({
 console.log("the def's weaponSound is the primary slot's");
 {
   const def = {
-    weapons: [slot({ weaponSound: "MetalHeavySlice" }), slot({ enabled: false, weaponSound: "WoodLightBash" })],
+    weapons: [slot({ weaponSound: "MetalHeavySlice" }), slot({ slot: 1, enabled: false, weaponSound: "WoodLightBash" })],
   };
   syncPrimaryWeapon(def);
   check("slot 1 is primary, so its sound is the summary's", def.weaponSound === "MetalHeavySlice", def.weaponSound);
@@ -108,7 +108,7 @@ console.log("\na map's own units can retune the clang (ucs1/ucs2)");
   const baseDef = () => ({
     id: "Ewar", name: "Warden", race: "nightelf", weapons: [
       slot({ weaponSound: "MetalHeavySlice" }),
-      slot({ weaponType: "missile", range: 500, enabled: false, weaponSound: "" }),
+      slot({ slot: 1, weaponType: "missile", range: 500, enabled: false, weaponSound: "" }),
     ],
     abilities: [], heroAbilities: [], classification: [], properNames: [],
     animProps: [], attachAnimProps: [], attachLinkProps: [], upgradesUsed: [], tint: [1, 1, 1], targType: "ground",

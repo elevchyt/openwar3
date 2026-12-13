@@ -28,7 +28,7 @@ import War3MapW3d from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3d/file";
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { PrimaryAttribute, toArmorType, toAttackType, toMoveType, toPrimaryAttribute, toRegenType, toWeaponType } from "./enums";
 import { gameNum } from "./gameplayConstants";
-import { heroUnitId, syncPrimaryWeapon, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
+import { heroUnitId, snapArmor, syncPrimaryWeapon, undeclaredSlot, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
 import { emptyAbilityLevel, mdlPath, reReadAbilityBuffArt, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry, type BuffSource } from "./abilities";
 import { blankItemDef, type ItemDef, type ItemRegistry } from "./items";
 import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
@@ -106,13 +106,12 @@ function shadowName(v: string): string {
 }
 
 const bool01 = (v: Val): boolean => n(v) === 1;
-/** An armour value with the float noise of the Agility fold cleared (13 × 0.3 is 3.9000000000000004). */
-const snapArmor = (v: number): number => Math.round(v * 1e6) / 1e6;
 
-/** One weapon SLOT, addressed the way the `ua1*` / `ua2*` code families do. A row that
- *  declares no such slot simply ignores the override, exactly as the SLK loader does. */
+/** One weapon SLOT, addressed the way the `ua1*` / `ua2*` code families do — by its NUMBER, not
+ *  its place in the list, since a type may declare only its second. A type that declares no such
+ *  slot ignores the override; a map that states Targets Allowed declares it (declareSlots). */
 function slot(d: UnitDef, i: 0 | 1): WeaponSlotDef | undefined {
-  return d.weapons[i];
+  return d.weapons.find((w) => w.slot === i);
 }
 /** Write one field on both slots' worth of codes with one line each. `w1`/`w2` below. */
 function w1<T>(conv: (v: Val) => T, set: (w: WeaponSlotDef, v: T) => void) {
@@ -295,7 +294,7 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   // "Attacks Enabled" (weapsOn). A custom unit may switch a slot on or off outright — the
   // same mask the `renw` upgrades write. 1 = slot 1, 2 = slot 2, 3 = both. This can MOVE which
   // slot is primary, which is the other reason the summary is re-derived rather than patched.
-  uaen: (d, v) => { d.weapons.forEach((w, i) => { w.enabled = (n(v) & (1 << i)) !== 0; }); },
+  uaen: (d, v) => { d.weapons.forEach((w) => { w.enabled = (n(v) & (1 << w.slot)) !== 0; }); },
   uacq: (d, v) => { d.acquireRange = n(v); },
   // `minRange` — the dead zone inside which the unit cannot fire at all (the siege four's
   // 250). A UNIT column, not a slot one, so it is the def's; weaponsFromDef hands it on.
@@ -548,6 +547,7 @@ function applyMods(def: UnitDef, mods: Array<{ id: string; value: Val }>, trigSt
   let rawArmor: number | undefined;
   const rawDmg: Array<number | undefined> = [undefined, undefined];
 
+  declareSlots(def, mods);
   for (const m of mods) {
     switch (m.id) {
       case "unam": def.name = trigStr(s(m.value)); continue;
@@ -588,13 +588,38 @@ function applyMods(def: UnitDef, mods: Array<{ id: string; value: Val }>, trigSt
     def.armor = snapArmor(def.armor + (def.agility - was.agi) * gameNum("AgiDefenseBonus"));
   }
   const primary = primaryVal(def);
-  def.weapons.forEach((w, i) => {
-    if (rawDmg[i] !== undefined) w.damage = rawDmg[i]! + primary;
+  def.weapons.forEach((w) => {
+    const raw = rawDmg[w.slot];
+    if (raw !== undefined) w.damage = raw + primary;
     else w.damage += primary - was.primary;
   });
+  // …and a list a map CLEARED takes its slot away again, as "_" does in the table.
+  def.weapons = def.weapons.filter((w) => w.targets.length > 0);
 
   // 2. The slots are settled; re-derive the flat attack* view from them.
   syncPrimaryWeapon(def);
+}
+
+/**
+ * A WEAPON SLOT IS MADE BY ITS TARGETS ALLOWED, wherever that list is written. The SLK loader
+ * reads it so (units.ts `weaponSlots`: a row whose `targs` is "_" declares no slot), and 250 of
+ * the 837 stock rows declare none at all — every Farm, Altar and town hall. But the object editor
+ * shows BOTH attacks on every unit, so a map may base its tower on a Farm and fill one in, and
+ * there was no slot for those `ua1*` edits to land on: they were all dropped, and the tower came
+ * up unarmed without a word. (Mini Dota's towers are `hhou` with `ua1g` "ground,structure,…,ward",
+ * `uaen` 1, `ua1b` 79 and range 700, and its Castle is an `ogre`; nothing on the map ever fired.)
+ *
+ * So a stated list DECLARES the slot before the edits are read, whatever order the map wrote them
+ * in, and the rest of the object lands on it as on any other. It comes up switched OFF — that is
+ * `uaen`'s to say, and every unarmed row's own `weapsOn` is 0.
+ */
+function declareSlots(def: UnitDef, mods: ReadonlyArray<{ id: string; value: Val }>): void {
+  for (const i of [0, 1] as const) {
+    if (slot(def, i)) continue;
+    const stated = mods.find((m) => m.id === (i === 0 ? "ua1g" : "ua2g"));
+    if (stated && targetList(s(stated.value)).length) def.weapons.push(undeclaredSlot(i, primaryVal(def)));
+  }
+  def.weapons.sort((a, b) => a.slot - b.slot);
 }
 
 /** A fresh clone of a UnitDef under a new id (arrays copied so overrides don't alias). The

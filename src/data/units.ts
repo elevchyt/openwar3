@@ -19,6 +19,10 @@ import {
   toWeaponType,
 } from "./enums";
 import { decodeGameText } from "../vfs/gameText";
+import { gameNum } from "./gameplayConstants";
+
+/** An armour value with the float noise of the Agility fold cleared (13 × 0.3 is 3.9000000000000004). */
+export const snapArmor = (v: number): number => Math.round(v * 1e6) / 1e6;
 
 // Unit data registry (plan §4). Merges WC3's split unit SLK tables into one
 // lookup keyed by unit id — our own data layer, independent of the renderer.
@@ -751,19 +755,22 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
     const fn = funcs.getRow(id) as Row | undefined;
     const [bx, by] = fn ? parseButtonPos(str(fn, "buttonpos")) : [0, 0];
 
-    // Heroes: the base hp/mana/def fields are level-1 BASE values; the game
-    // precomputes the real level-1 stats (base + attributes) into realhp/realm/
-    // realdef — Paladin: hp 100 → realhp 650 (100 + STR 22×25). Their attack base
-    // also gets the primary attribute (Paladin dmg 0 + STR 22 + 2d6 = 24–34).
-    // Verified against the real MPQ UnitBalance.slk.
+    // Heroes: the base hp/manaN/def fields are the BASE values, and what a level-1 hero has is
+    // base + attributes — Paladin: hp 100 + STR 22×25 = 650, manaN 0 + INT 17×15 = 255,
+    // def 2 − 2 + AGI 13×0.3 = 3.9. Their attack base also gets the primary attribute
+    // (Paladin dmg 0 + STR 22 + 2d6 = 24–34).
+    //
+    // The sum is done HERE and never read off `realhp`/`realm`/`realdef`. Those three columns are
+    // Blizzard's own spreadsheet showing that same sum (all 264 hero rows of the install's four
+    // UnitBalance tables agree with it to the last digit) and nothing the game needs — which is why
+    // a map OPTIMISER that ships its own table drops them along with `mindmg1`/`avgdmg1`/`maxdmg1`.
+    // Reading them gave every hero of such a map its base alone: MiniDota 0.49's Paladin was born
+    // with 90 hit points and no mana at all.
     const primary = toPrimaryAttribute(b ? str(b, "primary") : "");
     const isHero = primary !== PrimaryAttribute.None; // only heroes carry a primary attribute
     const strAttr = b ? num(b, "STR", 0) : 0;
     const agiAttr = b ? num(b, "AGI", 0) : 0;
     const intAttr = b ? num(b, "INT", 0) : 0;
-    const realhp = b ? num(b, "realhp", 0) : 0;
-    const realm = b ? num(b, "realm", 0) : 0;
-    const realdef = b ? num(b, "realdef", 0) : 0;
     const primaryVal =
       primary === PrimaryAttribute.Strength ? strAttr
       : primary === PrimaryAttribute.Agility ? agiAttr
@@ -861,16 +868,16 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
       deathTime: d ? num(d, "death", 0) : 0,
       points: d ? num(d, "points", 0) : 0,
       deathType: d ? num(d, "deathType", 3) : 3,
-      hitPoints: isHero && realhp > 0 ? realhp : b ? num(b, "hp", 0) : 0,
+      hitPoints: (b ? num(b, "hp", 0) : 0) + (isHero ? strAttr * gameNum("StrHitPointBonus") : 0),
       hpRegen: b ? num(b, "regenHP", 0) : 0,
       regenType: toRegenType(b ? str(b, "regenType") : ""),
-      mana: isHero && realm > 0 ? realm : b ? num(b, "manaN", 0) : 0,
+      mana: (b ? num(b, "manaN", 0) : 0) + (isHero ? intAttr * gameNum("IntManaBonus") : 0),
       manaStart: b ? num(b, "mana0", 0) : 0,
       manaRegen: b ? num(b, "regenMana", 0) : 0,
       // NOT rounded: armour is a real in WC3 and a hero's is fractional off its Agility
-      // (`realdef` 2.6 on a Death Knight — 1 − 2 + 12×0.3). The info panel prints 3, and the
+      // (2.6 on a Death Knight — 1 − 2 + 12×0.3). The info panel prints 3, and the
       // Armor slab's "Damage Reduction: 13%" is only right off the 2.6.
-      armor: isHero && realdef > 0 ? realdef : b ? num(b, "def", 0) : 0,
+      armor: snapArmor((b ? num(b, "def", 0) : 0) + (isHero ? gameNum("AgiDefenseBase") + agiAttr * gameNum("AgiDefenseBonus") : 0)),
       defUp: b ? num(b, "defUp", 0) : 0,
       stockMax: b ? num(b, "stockMax", 0) : 0,
       stockRegen: b ? num(b, "stockRegen", 0) : 0,
@@ -1093,6 +1100,21 @@ function weaponSlots(w: Row | undefined, fn: Row | undefined, primaryVal: number
     });
   }
   return out;
+}
+
+/**
+ * A slot the table leaves UNDECLARED, as the object editor shows it when a map fills one in
+ * (objectData.ts `declareSlots`). These are the stock rows' own values for such a slot, the same
+ * on every one of them: no number at all except one target, `atkType` "normal" and `showUI` 1.
+ */
+export function undeclaredSlot(slot: 0 | 1, primaryVal: number): WeaponSlotDef {
+  return {
+    slot, enabled: false, targets: [], damage: primaryVal, dice: 0, sides: 0, cooldown: 0,
+    damagePoint: 0, backswing: 0, range: 0, rangeBuffer: 250, weaponType: WeaponType.None,
+    attackType: AttackType.Normal, weaponSound: "", missileArt: "", missileSpeed: 900, missileArc: 0,
+    spillDist: 0, spillRadius: 0, damageLoss: 0, areaFull: 0, areaHalf: 0, areaQuarter: 0,
+    areaHalfFactor: 0.5, areaQuarterFactor: 0.25, splashTargets: [], targetCount: 1, showUI: true,
+  };
 }
 
 /** A comma-separated token list, minus the SLK's "-"/"_" empties, lowercased. */

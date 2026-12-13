@@ -65,6 +65,15 @@ console.log("the source");
   check("taking the map off puts the install back", text(tables.rawBytes("Units\\UnitData.slk")), "install units");
 }
 
+console.log("\nthe Optimizer's merged profiles (MiniDota 0.49): an empty Func file beside a full Strings one");
+{
+  const merged = "[n005]\nArt=BTNTavern.blp\nName=Tavern\nSellunits=U000,H001\n";
+  const tables = new MapTableSource(memory("install", { "Units\\CampaignUnitFunc.txt": "install", "Units\\OrcUnitFunc.txt": "install" }));
+  tables.setMap(memory("map", { "Units\\CampaignUnitFunc.txt": "", "Units\\CampaignUnitStrings.txt": merged, "Units\\OrcUnitFunc.txt": "", "Units\\OrcUnitStrings.txt": "" }));
+  check("the Func half answers with the file the keys are in", text(tables.rawBytes("Units\\CampaignUnitFunc.txt")), merged);
+  check("a pair that is empty on both sides still says 'none'", text(tables.rawBytes("Units\\OrcUnitFunc.txt")), "");
+}
+
 console.log("\nan omitted Data cell is ZERO, a dash is not this ability's column");
 {
   // One custom spell on Blizzard, the way an optimised map writes it: DataA1 set, DataB1 a
@@ -185,6 +194,45 @@ if (!fs.existsSync(DOTA) || !fs.existsSync(join(EXTRACT, "Units", "UnitData.slk"
   check("a spellbook's contents come off its row (Job Change)", abilities.get("A5OZ")?.bookSpells?.slice(0, 3), ["A5PH", "A5PI", "A5QV"]);
   // …and a type's Point Value, which DotA routes every shop purchase on.
   check("a sold dummy unit carries its Point Value (UnitData.slk points)", units.get("h02G")?.points, 200);
+}
+
+// A HERO's vitals are its base columns plus its attributes, worked out by the loader. The derived
+// `realHP`/`realM`/`realdef` are Blizzard's spreadsheet of that same sum, and an optimiser drops them
+// (MiniDota 0.49 ships none): read off them, its Paladin was born with 90 hit points and no mana.
+console.log("\na hero's life, mana and armour with the derived columns dropped");
+{
+  const sheet = (rows) => "ID;PWXL;N;E\r\n" + rows.flatMap((r, y) => r.map((v, x) => `C;X${x + 1};Y${y + 1};K${typeof v === "number" ? v : `"${v}"`}`)).join("\r\n") + "\r\nE\r\n";
+  const src = memory("map", {
+    "Units\\UnitData.slk": sheet([["unitID", "race"], ["Hpal", "human"], ["hfoo", "human"]]),
+    "Units\\unitUI.slk": sheet([["unitUIID", "file"], ["Hpal", "units\\human\\HeroPaladin\\HeroPaladin"], ["hfoo", "units\\human\\Footman\\Footman"]]),
+    "Units\\UnitBalance.slk": sheet([["unitBalanceID", "HP", "manaN", "def", "STR", "INT", "AGI", "Primary"], ["Hpal", 200, 0, 2, 22, 17, 13, "STR"], ["hfoo", 420, 0, 2, 0, 0, 0, "_"]]),
+  });
+  const reg = loadUnitRegistry(src);
+  const of = (id) => { const d = reg.get(id); return d && [d.hitPoints, d.mana, d.armor]; };
+  check("the Paladin: 200 + 22×25, 17×15, 2 − 2 + 13×0.3", of("Hpal"), [750, 255, 3.9]);
+  check("a Footman has no attributes to add", of("hfoo"), [420, 0, 2]);
+}
+if (fs.existsSync(join(EXTRACT, "Units", "UnitBalance.slk"))) {
+  // …and the install's own derived columns agree with the sum, hero for hero.
+  const { MappedData } = require("mdx-m3-viewer/dist/cjs/utils/mappeddata");
+  // Case-insensitive, as the archives are: the files on disk are spelled as the extractor found them.
+  const find = (p) => p.split("\\").filter(Boolean).reduce((dir, part) => {
+    const hit = dir && fs.existsSync(dir) && fs.statSync(dir).isDirectory() ? fs.readdirSync(dir).find((n) => n.toLowerCase() === part.toLowerCase()) : undefined;
+    return hit ? join(dir, hit) : null;
+  }, EXTRACT);
+  const disk = { label: "disk", exists: (p) => find(p) !== null, list: () => [], read: async (p) => disk.rawBytes(p), rawBytes: (p) => { const f = find(p); return f ? new Uint8Array(fs.readFileSync(f)) : null; } };
+  const reg = loadUnitRegistry(disk);
+  const table = new MappedData(fs.readFileSync(join(EXTRACT, "Units", "UnitBalance.slk"), "latin1"));
+  let heroes = 0;
+  const off = [];
+  for (const d of reg.all()) {
+    if (!d.isHero) continue;
+    heroes++;
+    const r = table.getRow(d.id);
+    const [hp, mp, def] = [r.number("realHP"), r.number("realM"), r.number("realdef")];
+    if (d.hitPoints !== hp || d.mana !== mp || Math.abs(d.armor - def) > 0.051) off.push(`${d.id} ${d.hitPoints}/${hp} ${d.mana}/${mp} ${d.armor}/${def}`);
+  }
+  check(`the install's realHP/realM/realdef, ${heroes} heroes`, [heroes > 40, off], [true, []]);
 }
 
 // Two maps that keep the install's tables and edit them through their w3u/w3a: every STOCK

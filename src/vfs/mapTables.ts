@@ -56,11 +56,29 @@ export class MapTableSource implements DataSource {
   }
 
   read(path: string): Promise<Uint8Array> {
-    return this.from(path).read(path);
+    const twin = this.merged(path);
+    return twin ? Promise.resolve(twin) : this.from(path).read(path);
   }
 
   rawBytes(path: string): Uint8Array | null {
-    return this.from(path).rawBytes(path);
+    return this.merged(path) ?? this.from(path).rawBytes(path);
+  }
+
+  /**
+   * A map's EMPTY `*Func.txt` beside a full `*Strings.txt` is one file, not a race with no buttons.
+   *
+   * The game reads every profile text in `Units\\` into ONE database keyed on the object id, so
+   * which of the two files a key sits in never mattered to it — only our loaders ask the Func file
+   * for `Art`/`Sellunits`/`Order` and the Strings file for `Tip`/`Ubertip`. The Optimizer leans on
+   * that: MiniDota 0.49 writes all its keys into `Campaign{Unit,Ability,Upgrade}Strings.txt` and
+   * leaves the Func twins at zero bytes, and read apart its taverns sold no hero and no unit had an
+   * icon. A map whose Func AND Strings are both empty still says "none of these".
+   */
+  private merged(path: string): Uint8Array | null {
+    if (!this.map || !/func\.txt$/i.test(path) || this.from(path) !== this.map) return null;
+    if (this.map.rawBytes(path)?.length !== 0) return null;
+    const twin = this.map.rawBytes(path.replace(/func\.txt$/i, "Strings.txt"));
+    return twin?.length ? twin : null;
   }
 
   list(): string[] {

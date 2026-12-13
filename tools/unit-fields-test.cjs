@@ -411,6 +411,41 @@ function baseDef(over = {}) {
   };
 }
 
+// A type the install ships UNARMED (250 of the 837 rows: every Farm, Altar and town hall) that a
+// map arms. A slot is declared by its Targets Allowed, so stating that list makes one; every
+// `ua1*` edit used to fall on the floor and the map's towers stood there without a weapon.
+// These are Mini Dota 1.4.3's own numbers for its Guard Tower, a Farm (`hhou`).
+console.log("\n[unit fields] a map ARMS a type that ships with no weapon at all");
+{
+  const reg = new UnitRegistry(new Map([["hhou", baseDef({ id: "hhou", isBuilding: true, weapons: [] })]]));
+  const arms = [
+    mod("ua1b", 79), mod("ua1d", 1), mod("ua1s", 1), mod("ua1c", 1), mod("ua1r", 700), mod("ua1z", 1600),
+    mod("ua1g", "ground,structure,debris,air,item,ward"), mod("uaen", 1), mod("ua1t", "pierce"), mod("ua1w", "missile"),
+  ];
+  applyMapUnitData(reg, w3u([
+    obj("hhou", "h004", arms),
+    obj("hhou", "h005", arms.filter((m) => m.id !== "ua1g")), // edits, and no targets list
+    obj("hhou", "h006", arms.filter((m) => m.id !== "uaen")), // a list, and never switched on
+    obj("hhou", "h007", [mod("ua2g", "air"), mod("ua2b", 30), mod("ua2c", 2), mod("ua2r", 900), mod("uaen", 2)]),
+  ], []));
+  const tower = reg.get("h004");
+  check("stating Targets Allowed declares the slot, and every edit lands on it",
+    tower.weapons.map((w) => [w.slot, w.enabled, w.damage, w.dice, w.sides, w.cooldown, w.range, w.missileSpeed, w.attackType, w.weaponType, w.targets.length]),
+    [[0, true, 79, 1, 1, 1, 700, 1600, "pierce", "missile", 6]]);
+  check("...the flat summary the HUD reads follows it", [tower.attackRange, tower.attackDamage], [700, 79]);
+  const { weaponsFromDef } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
+  check("...and the sim arms a unit with it", weaponsFromDef(tower).map((w) => [w.range, w.enabled]), [[700, true]]);
+  check("without a targets list there is no attack, as in the table", reg.get("h005").weapons, []);
+  check("`uaen` unstated leaves it OFF (every unarmed row's weapsOn is 0)", reg.get("h006").weapons.map((w) => w.enabled), [false]);
+  check("a type armed with ONLY its second slot keeps the codes on slot 2",
+    reg.get("h007").weapons.map((w) => [w.slot, w.enabled, w.damage, w.cooldown, w.range]), [[1, true, 30, 2, 900]]);
+  check("the install's Farm stays unarmed", reg.base("hhou").weapons, []);
+
+  const foot = new UnitRegistry(new Map([["hfoo", baseDef({ id: "hfoo", weapons: [{ slot: 0, enabled: true, targets: ["ground"], splashTargets: [], damage: 10 }] })]]));
+  applyMapUnitData(foot, w3u([], [obj("hfoo", "\0\0\0\0", [mod("ua1g", "_")])]));
+  check("and a map that CLEARS the list disarms the type", foot.get("hfoo").weapons, []);
+}
+
 // The two titles a fallen HERO's button can wear, which are two fields and not one: an ALTAR
 // revives (`utpr` Revivetip) and a TAVERN awakens (`uawt` Awakentip) — the game's own word for
 // it, in MiscGame's own comment, "Max awaken (tavern) cost of a hero". The stock data writes
@@ -475,15 +510,15 @@ console.log("\n[unit fields] a type's own speed floor and ceiling (umis/umas)");
 
 console.log("\n[unit fields] the families that were being dropped wholesale");
 {
-  const slot = () => ({
-    enabled: true, targets: ["ground"], damage: 10, dice: 1, sides: 3, cooldown: 1.4,
+  const slot = (n = 0) => ({
+    slot: n, enabled: true, targets: ["ground"], damage: 10, dice: 1, sides: 3, cooldown: 1.4,
     damagePoint: 0.3, backswing: 0.3, range: 90, weaponType: "normal", attackType: "normal",
     weaponSound: "MetalMediumSlice", missileArt: "", missileSpeed: 900,
     spillDist: 0, spillRadius: 0, damageLoss: 0,
     areaFull: 0, areaHalf: 0, areaQuarter: 0, areaHalfFactor: 0.5, areaQuarterFactor: 0.25,
     splashTargets: [], showUI: true,
   });
-  const reg = new UnitRegistry(new Map([["hfoo", baseDef({ id: "hfoo", weapons: [slot(), slot()] })]]));
+  const reg = new UnitRegistry(new Map([["hfoo", baseDef({ id: "hfoo", weapons: [slot(0), slot(1)] })]]));
   applyMapUnitData(reg, w3u([obj("hfoo", "x000", [
     // Sound
     mod("usnd", "Rifleman"), mod("uarm", "Metal"),
@@ -551,8 +586,8 @@ console.log("\n[unit fields] a HERO's vitals are the game's PRECOMPUTED ones, so
   // editor exposes only the BASE column, so applying `uhpm` raw robbed a custom hero of its
   // Strength. Paladin numbers, straight out of the install's UnitBalance.slk:
   //   hp 100, STR 22 → realhp 650 · manaN 0, INT 17 → realm 255 · def 2, AGI 13 → realdef 3.9
-  const slot = () => ({
-    enabled: true, targets: ["ground"], damage: 22, dice: 2, sides: 6, cooldown: 1.9,
+  const slot = (n = 0) => ({
+    slot: n, enabled: true, targets: ["ground"], damage: 22, dice: 2, sides: 6, cooldown: 1.9,
     damagePoint: 0.4, backswing: 0.5, range: 90, weaponType: "normal", attackType: "hero",
     weaponSound: "MetalHeavyBash", missileArt: "", missileSpeed: 900,
     spillDist: 0, spillRadius: 0, damageLoss: 0,

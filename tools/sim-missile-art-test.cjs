@@ -199,8 +199,8 @@ console.log("\na map's own units obey the same rule");
   /** A base def shaped like the loader's, with the two slots a hero really carries. */
   const baseDef = (over = {}) => ({
     id: "Ewar", name: "Warden", race: "nightelf", weapons: [
-      slot({ weaponType: "normal", range: 100, missileArt: "WardenMissile.mdx" }),
-      slot({ weaponType: "missile", range: 500, targets: AIR_TARGETS, enabled: false, missileArt: "WardenMissile.mdx" }),
+      slot({ slot: 0, weaponType: "normal", range: 100, missileArt: "WardenMissile.mdx" }),
+      slot({ slot: 1, weaponType: "missile", range: 500, targets: AIR_TARGETS, enabled: false, missileArt: "WardenMissile.mdx" }),
     ],
     abilities: [], heroAbilities: [], classification: [], properNames: [],
     animProps: [], attachAnimProps: [], attachLinkProps: [], upgradesUsed: [], tint: [1, 1, 1], targType: "ground",

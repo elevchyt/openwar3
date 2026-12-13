@@ -50,6 +50,11 @@ export class MpqDataSource implements DataSource {
   /** Synchronous read — returns null if absent (MPQ decode is itself sync). */
   rawBytes(path: string): Uint8Array | null {
     const file = this.archive.get(this.nameOf(path));
+    // A ZERO-byte file flagged as compressed has no sectors at all, so the parser's read of its
+    // sector table runs off the end of nothing and throws. It is a real answer (vfs/mapTables.ts:
+    // an empty `CampaignUnitFunc.txt` means "no campaign units"); MiniDota 0.49, an optimised
+    // map, ships four of them and could not be loaded at all.
+    if (file?.block.normalSize === 0) return new Uint8Array(0);
     if (file) return file.bytes(); // decodes + decompresses on demand
     return this.fallback?.rawBytes(path) ?? null;
   }

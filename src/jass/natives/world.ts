@@ -579,7 +579,7 @@ export function registerWorldNatives(rt: Runtime): void {
     if (!u) return false;
     const p = c.rt.data<JassPlayer>(playerV)?.index ?? asInt(playerV);
     if (u.simId < 0 || !c.rt.hooks?.isUnitAlly) return u.player === p; // headless: same owner
-    return c.rt.hooks.isUnitAlly(u.simId, p);
+    return c.rt.hooks.isUnitAlly(u.simId, p, u.player);
   };
   def(rt, "IsUnitAlly", (c, a) => jBool(allied(c, a[0], a[1])));
   def(rt, "IsUnitEnemy", (c, a) => jBool(!allied(c, a[0], a[1])));

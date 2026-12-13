@@ -115,7 +115,7 @@ function unitField(def: UnitDef, field: string): number | null {
   // which reproduces the SLK's own precomputed mindmg/avgdmg/maxdmg columns exactly.
   const w = /^(min|max|avg)dmg(\d*)$/.exec(f);
   if (w) {
-    const slot = def.weapons[(parseInt(w[2] || "1", 10) || 1) - 1];
+    const slot = def.weapons.find((s) => s.slot === (parseInt(w[2] || "1", 10) || 1) - 1);
     if (!slot) return null;
     if (w[1] === "min") return slot.damage + slot.dice;
     if (w[1] === "max") return slot.damage + slot.dice * slot.sides;
