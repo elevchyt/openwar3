@@ -2264,8 +2264,12 @@ body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-m
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: calc(var(--console-h) * 0.052);
+  font-size: calc(var(--console-h) * 0.062);
   line-height: 1;
+  /* The face's digits sit a little under the middle of their own line box; measured against the
+     black the art leaves between two gold dividers, this is what centres the INK in it. */
+  box-sizing: border-box;
+  padding-bottom: 0.06em;
   white-space: nowrap;
   pointer-events: none;
 }
