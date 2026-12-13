@@ -5,6 +5,7 @@ import { mapSizeLabel } from "../data/gameplayConstants";
 import { parseMapInfo, type MapInfo } from "../world/mapInfo";
 import { unsupportedReason } from "../compat/mapFormat";
 import { readMapPreview, type MapPreview } from "../world/mapPreview";
+import type { MapMaker } from "../world/mapSignature";
 import { loadUnitRegistry, type UnitRegistry } from "../data/units";
 import { MAPS_PREFIX } from "../assets/opfs";
 import { PLAYER_COLORS } from "./hud";
@@ -623,13 +624,17 @@ export class MapBrowser {
  *  pane is only its frame and its labels. */
 const NAME_ROW = ["MaxPlayersIcon", "MapNameValue"];
 
-/** The FDF's author badge — MapInfoPane's `AuthIcon`, the Blizzard emblem beside the name of
- *  one of its own maps (`MapInfo.official`), hidden on anybody else's. */
+/** The FDF's author badge — MapInfoPane's `AuthIcon`, the scroll beside the map's name. */
 const AUTHOR_BADGE = "AuthIcon";
-/** What the emblem is drawn with. The FDF names `bnet-blizzard.blp`, the bare lettering, and the
- *  engine swaps it: 1.30.4's exe names a family of `Icon-Map-*` scrolls beside the frame
- *  (Authenticated, Blizzard, Unknown…), and the real client shows this one on its own maps. */
-const AUTHOR_BADGE_ART = "ui\\widgets\\glues\\Icon-Map-Blizzard.blp";
+/** What the scroll is drawn with, by who made the map (world/mapSignature.ts). The FDF names
+ *  `bnet-blizzard.blp`, the bare lettering, and the engine swaps it: 1.30.4's exe names a family
+ *  of `Icon-Map-*` scrolls beside the frame. The real client shows the Blizzard one on its own
+ *  maps and the plain one ("Authenticated") on a player's. */
+const AUTHOR_BADGE_ART: Record<MapMaker, string> = {
+  blizzard: "ui\\widgets\\glues\\Icon-Map-Blizzard.blp",
+  community: "ui\\widgets\\glues\\Icon-Map-Blizzard-Community.blp",
+  player: "ui\\widgets\\glues\\Icon-Map-Authenticated.blp",
+};
 const VALUES = ["SuggestedPlayersValue", "MapSizeValue", "MapTilesetValue"];
 
 /** Write the blurb. On a pane that made it scrollable (`makeBlurbScrollable`) it is a TEXTAREA
@@ -674,7 +679,11 @@ export function fillMapInfo(
     if (el) el.style.display = ""; // back from the empty state — and before centreNameRow measures them
   }
   const author = s.frame(AUTHOR_BADGE);
-  if (author) author.style.display = info.official ? "" : "none";
+  const scroll = icons.makers[info.maker];
+  if (author) {
+    author.style.display = scroll ? "" : "none";
+    author.replaceChildren(...(scroll ? [scroll] : []));
+  }
   s.setText("MaxPlayersValue", String(info.maxPlayers));
   s.setText("MapNameValue", info.name);
   s.setText("SuggestedPlayersValue", info.recommendedPlayers || `${info.maxPlayers} players`);
@@ -728,10 +737,10 @@ function minimapPicture(
 }
 
 /**
- * Centre the name row — the player-count badge, the map's name and, on an official map,
- * Blizzard's emblem (`AUTHOR_BADGE`) — as one group over the pane. The engine sizes a TEXT frame to its TEXT and then anchors it, so the
- * three sit shoulder to shoulder whatever the name's length; our layout solver gives a text
- * frame a fixed box instead, so the row has to be measured once the name is in.
+ * Centre the name row — the player-count badge, the map's name and the author scroll
+ * (`AUTHOR_BADGE`) — as one group over the pane. The engine sizes a TEXT frame to its TEXT and
+ * then anchors it, so the three sit shoulder to shoulder whatever the name's length; our layout
+ * solver gives a text frame a fixed box instead, so the row has to be measured once the name is in.
  *
  * A name too long for the pane WRAPS ("Funny Bunny's Egg Hunt" wants two lines) and the row
  * grows UPWARDS to hold it — its bottom stays where it was, so the minimap below never moves.
@@ -850,11 +859,13 @@ function tinted(art: HTMLCanvasElement, colour: string): HTMLCanvasElement {
   return out;
 }
 
-/** The lobby preview's glyphs — the RoC icon set the engine keeps for this screen. */
+/** The lobby preview's glyphs — the RoC icon set the engine keeps for this screen — and the
+ *  scroll beside the map's name, one per kind of author. */
 export interface MinimapIcons {
   gold: HTMLCanvasElement | null;
   building: HTMLCanvasElement | null;
   start: HTMLCanvasElement | null;
+  makers: Record<MapMaker, HTMLCanvasElement | null>;
 }
 
 export function loadMinimapIcons(vfs: DataSource): MinimapIcons {
@@ -862,7 +873,13 @@ export function loadMinimapIcons(vfs: DataSource): MinimapIcons {
     const bytes = vfs.rawBytes(path);
     return bytes ? blpToCanvas(bytes) : null;
   };
+  const scroll = (maker: MapMaker): HTMLCanvasElement | null => {
+    const canvas = icon(AUTHOR_BADGE_ART[maker]);
+    canvas?.classList.add("ow3-map-maker");
+    return canvas;
+  };
   return {
+    makers: { blizzard: scroll("blizzard"), community: scroll("community"), player: scroll("player") },
     gold: icon("UI\\MiniMap\\MiniMapIcon\\MinimapIconGold.blp"),
     building: icon("UI\\MiniMap\\MiniMapIcon\\MinimapIconNeutralBuilding.blp"),
     start: icon("UI\\MiniMap\\MiniMapIcon\\MinimapIconStartLoc.blp"),
@@ -1102,7 +1119,8 @@ export function layoutInfoPane(pane: FdfFrame, box: PaneBox): FdfFrame {
   // NAME_ROW_TOP sits it high enough that a descender clears the minimap's border.
   setProp(findFrame(pane, "MaxPlayersIcon"), "SetPoint", [arg("TOPLEFT"), str("MapInfoPane"), arg("TOPLEFT"), num(0.03), num(-NAME_ROW_TOP)]);
   size(findFrame(pane, "MapNameValue"), 0.14, 0.019);
-  setProp(findFrame(pane, AUTHOR_BADGE), "BackdropBackground", [str(AUTHOR_BADGE_ART)]);
+  // The scroll is the MAP's (AUTHOR_BADGE_ART), so `fillMapInfo` puts it in: no art of its own.
+  setProp(findFrame(pane, AUTHOR_BADGE), "BackdropBackground", [str("")]);
   // The count sits INSIDE its badge: the engine sizes the TEXT frame to its digit and then
   // centres it on the icon, which for a frame we size to the icon is the same as centring
   // the text in it. (Left as it comes off StandardSmallTextTemplate, the digit lands on the

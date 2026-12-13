@@ -19,7 +19,8 @@ const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { readMapPreview } = B("world", "mapPreview.js");
 const { MpqDataSource } = B("vfs", "mpq.js");
 const { readW3i } = B("compat", "w3i.js");
-const { hasBlizzardSignature } = B("world", "mapSignature.js");
+const { hasBlizzardSignature, mapMaker } = B("world", "mapSignature.js");
+const { parseMapInfo } = B("world", "mapInfo.js");
 const { parseMapUnits } = B("world", "mapUnits.js");
 
 let failed = 0;
@@ -80,11 +81,20 @@ optional("Wofaa_v17_5_AI_2.w3x", (bytes) => {
   check(`World of Angel Arena: no war3mapUnits.doo, still its 37 mmp buildings (got ${buildings})`, buildings === 37);
 });
 
-// 3. Blizzard's emblem beside the name (world/mapSignature.ts): every map the game shipped is
+// 3. The scroll beside the name (world/mapSignature.ts): every map the game shipped is
 // signed, and a player's own — BootyBay_v.2.2 is an edited official one — is not.
 const unsigned = fs.readdirSync(MAPS).filter((n) => /\.w3m$/i.test(n) && !hasBlizzardSignature(read(join(MAPS, n))));
 check("every stock map carries Blizzard's signature", unsigned.length === 0, unsigned.join(", "));
 optional("(2)BootyBay_v.2.2.w3m", (bytes) => check("an edited Booty Bay does not", !hasBlizzardSignature(bytes)));
+const COMMUNITY = join(MAPS, "FrozenThrone", "Community");
+if (fs.existsSync(COMMUNITY)) {
+  const makerOf = (path) => parseMapInfo(read(path), "").maker;
+  const wrong = fs.readdirSync(COMMUNITY).filter((n) => /\.w3x$/i.test(n) && makerOf(join(COMMUNITY, n)) !== "community");
+  check("every Community map is a community one", wrong.length === 0, wrong.join(", "));
+  const not = fs.readdirSync(MAPS).filter((n) => /\.w3m$/i.test(n) && makerOf(join(MAPS, n)) !== "blizzard");
+  check("every stock map is Blizzard's own, its name misspelt or not", not.length === 0, not.join(", "));
+}
+check("an unsigned map is a player's, whoever it says it is by", mapMaker(false, "Blizzard Entertainment") === "player");
 check("a file that is no archive does not", !hasBlizzardSignature(new Uint8Array(1024)));
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

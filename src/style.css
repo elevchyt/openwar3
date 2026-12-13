@@ -5147,6 +5147,8 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
    laid over its SPRITE frame the way the old `center/contain` background was. On BLACK, as the
    game draws it: a map that is not square leaves the rest of its picture transparent. Ours. */
 .ow3-minimap { background: #000; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+/* The scroll beside the map's name (`AuthIcon`), drawn into its frame per map. */
+.ow3-map-maker { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .ow3-working { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 /* Sized in `--hud-px`, the pixel that shrinks below a 1080-line screen: a flat 30px ring stood
    a third of the map list's height on a phone. */

@@ -1,4 +1,4 @@
-// Is this map one of Blizzard's own? The game says so with the emblem beside the map's name
+// Whose map is it? The game says so with the scroll beside the map's name
 // (MapInfoPane.fdf `AuthIcon`), and it knows from the file: an official map is an MPQ carrying
 // the STRONG SIGNATURE, four bytes "NGIS" and a 2048-bit RSA signature laid straight AFTER the
 // archive (StormLib documents the layout). Measured on the install's own Maps folder: every map
@@ -24,4 +24,19 @@ export function hasBlizzardSignature(bytes: Uint8Array): boolean {
     return end + STRONG_SIGNATURE_SIZE <= bytes.length && view.getUint32(end, true) === STRONG_SIGNATURE_MAGIC;
   }
   return false;
+}
+
+/** Blizzard's own map, a community map Blizzard shipped, or anybody else's. */
+export type MapMaker = "blizzard" | "community" | "player";
+
+/**
+ * Who made a map, from its signature and the author its w3i names. Every signed map in the
+ * install is by "Blizzard Entertainment" except the nine of `Maps\FrozenThrone\Community`, which
+ * credit the player who made them. The exe has a COMM scroll and no word on when it is shown; the
+ * author is our reading of it, and unlike the folder it goes with the file. A signed map that
+ * names nobody is Blizzard's.
+ */
+export function mapMaker(signed: boolean, author: string): MapMaker {
+  if (!signed) return "player";
+  return !author.trim() || /^blizzard\b/i.test(author.trim()) ? "blizzard" : "community";
 }

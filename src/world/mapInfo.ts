@@ -5,7 +5,7 @@ import { raceFromW3i, type Race } from "../data/races";
 import { parseWts } from "../jass/wts";
 import { classifyMap, type MapClassification } from "./mapKind";
 import { decodeGameText } from "../vfs/gameText";
-import { hasBlizzardSignature } from "./mapSignature";
+import { hasBlizzardSignature, mapMaker, type MapMaker } from "./mapSignature";
 
 // Map metadata for the lobby (plan Phase 5.5), read from war3map.w3i: name,
 // recommended players, tileset/size, and the player slots with their start
@@ -153,8 +153,8 @@ export interface MapInfo {
    *  loading screen's image box shows it in place of the minimap — Bleach vs One Piece's poster
    *  is what the real 1.30.4 client puts there, not its terrain. Null on every stock map. */
   previewImage: Uint8Array | null;
-  /** One of Blizzard's own maps, by the signature on the file (world/mapSignature.ts). */
-  official: boolean;
+  /** Whose map it is, for the scroll beside its name (world/mapSignature.ts). */
+  maker: MapMaker;
   /** Whether the map is a standard melee map (drives melee vs. custom start). */
   isMelee: boolean;
   /**
@@ -194,10 +194,10 @@ export function parseMapInfo(bytes: Uint8Array, fallbackName: string): MapInfo {
   const minimap = mpq.rawBytes("war3mapMap.blp") ?? null;
   const previewImage = mpq.rawBytes("war3mapPreview.tga") ?? null;
   const format = readMapFormat(mpq);
-  const official = hasBlizzardSignature(bytes);
+  const signed = hasBlizzardSignature(bytes);
   const empty: MapInfo = {
     name: fallbackName, description: "", recommendedPlayers: "", tileset: "", width: 0, height: 0,
-    slots: [], neutralPlayers: [], maxPlayers: 0, minimap, previewImage, official, isMelee: classification.isMelee, forces: [], fixedPlayerSettings: false,
+    slots: [], neutralPlayers: [], maxPlayers: 0, minimap, previewImage, maker: mapMaker(signed, ""), isMelee: classification.isMelee, forces: [], fixedPlayerSettings: false,
     loading: { screen: -1, model: "", title: "", subtitle: "", text: "" },
     classification,
     format,
@@ -250,7 +250,7 @@ export function parseMapInfo(bytes: Uint8Array, fallbackName: string): MapInfo {
     maxPlayers: playable.filter((p) => p.type === 1).length || slots.length,
     minimap,
     previewImage,
-    official,
+    maker: mapMaker(signed, resolveName(info.author, "", strings)),
     isMelee: classification.isMelee,
     // Only a map that claims its forces gets to name them; a melee map's single force is an
     // implementation detail of the file, not a heading the lobby should print.
