@@ -87,37 +87,40 @@ export function gridCommandSlot(code: string): number {
   return GRID_CARD_CODES.indexOf(code);
 }
 
-/** As much of a card button as finding it by key needs (ui/hud.ts `CommandButton`). */
-interface KeyedButton {
-  row: number;
-  col: number;
-  hotkey: string;
-  altId?: string;
-  disabled?: boolean;
-  passive?: boolean;
+/** A card hotkey pressed a moment ago, on a button whose right click means something else. */
+export interface AutocastTap {
+  /** `KeyboardEvent.code` of the press. */
+  code: string;
+  /** What the button's right click runs — the autocast switch (ui/hud.ts `CommandButton.altId`). */
+  altId: string;
+  /** Whether that press left an order on the cursor, waiting for its target. */
+  armed: boolean;
+  /** `performance.now()` of the press. */
+  at: number;
+}
+
+/** How quickly the second press has to follow, ms: the same window as a control group's double tap
+ *  (ui/hud.ts `tapAgain`). Ours. */
+export const DOUBLE_TAP_MS = 350;
+
+/** What to remember of a card hotkey press, or null for a button a second press says nothing new
+ *  about: one with no autocast, and a STANCE, whose one press already is the switch. */
+export function autocastTap(button: { id: string; altId?: string }, code: string, armed: boolean, now: number): AutocastTap | null {
+  return button.altId && button.altId !== button.id ? { code, altId: button.altId, armed, at: now } : null;
 }
 
 /**
- * The button an ALT + hotkey press switches the AUTOCAST of, or undefined when the chord names
- * none. The key is the button's own under the scheme in force: its place (Grid) or its letter
- * (Legacy, Custom). The right click is the only way to do this in the original; the chord is OURS,
- * the developer's request.
+ * Is this press the second half of a DOUBLE TAP, which switches the ability's autocast? The right
+ * click is the only way to do that in the original; this is OURS, the developer's request. No
+ * modifier would do: Alt + letter is the minimap column's and Ctrl + letter is the camera lock's
+ * and the browser's.
  *
- * Only a button that HAS a right-click meaning answers, so on any other card Alt + letter is what
- * it always was: the minimap column's Alt-A/G/T/R, or the order under an Alt press. A letter is
- * read off `key` first and then off `code`, because macOS composes a character out of Option +
- * letter ("®" for R).
+ * The first tap has already CAST, as a hotkey does, so the pair is only a double tap while nothing
+ * came of it: the reticle it put up must still be up. R, click, R is two arrows at two targets
+ * however fast the fingers are.
  */
-export function autocastButton<B extends KeyedButton>(e: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "key" | "code">, card: readonly B[]): B | undefined {
-  if (!e.altKey || e.ctrlKey || e.metaKey) return undefined;
-  const live = card.filter((c) => c.altId && !c.disabled && !c.passive);
-  if (gridHotkeys()) {
-    const slot = gridCommandSlot(e.code);
-    return slot < 0 ? undefined : live.find((c) => c.row * 4 + c.col === slot);
-  }
-  const printed = e.key.toUpperCase();
-  const physical = /^Key([A-Z])$/.exec(e.code)?.[1];
-  return live.find((c) => c.hotkey === printed) ?? (physical ? live.find((c) => c.hotkey === physical) : undefined);
+export function isAutocastDoubleTap(first: AutocastTap | null, code: string, armed: boolean, now: number): first is AutocastTap {
+  return !!first && first.code === code && first.armed === armed && now - first.at < DOUBLE_TAP_MS;
 }
 
 /** The inventory slot this physical key uses, or -1. */

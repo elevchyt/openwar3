@@ -50,18 +50,27 @@ that is where the key came from (`|cffffcc00M|rove`), and a grid key is nowhere 
 "Potion of Healing (T)" — in the parentheses and the `|cfffed312` gold the game's own
 `ITEM_NAME_HOTKEY` uses for exactly this.
 
-## Alt + hotkey: the autocast switch
+## Double tap: the autocast switch
 
-The original has one way to switch an autocast, a right click on its button. **Alt + that button's
-hotkey** does the same here, and it is OURS (the developer's request). The plain key, like the left
-click, CASTS: `pushAbilityButtons` gives every autocast button `ability:` as its `id` and `autocast:`
-as its `altId`, and only a stance (`isStance`: Defend, Magic Defense, Prioritize) has the toggle on
-both.
+The original has one way to switch an autocast, a right click on its button. A **double tap of that
+button's hotkey** does the same here, and it is OURS (the developer's request). One press, like the
+left click, CASTS: `pushAbilityButtons` gives every autocast button `ability:` as its `id` and
+`autocast:` as its `altId`, and only a stance (`isStance`: Defend, Magic Defense, Prioritize) has the
+toggle on both, so a stance has no double tap.
 
-`autocastButton` ([`hotkeys.ts`](../src/data/hotkeys.ts)) finds the button under whichever scheme is
-on, by place or by letter, and only among buttons with an `altId`. The HUD asks it **before** the
-minimap column's Alt-A/G/T/R, because half the game's autocasts are on R. So with a Priestess's Searing
-Arrows up Alt-R is the arrows, and with anything else selected it is the creep camps again.
+No modifier does it, because none is free: Alt-R/A/G/T are the minimap column's and half the game's
+autocasts are on R, while Ctrl+C is the camera lock and Ctrl+W/T close and open tabs in a browser.
+
+`isAutocastDoubleTap` ([`hotkeys.ts`](../src/data/hotkeys.ts)) has three rules:
+
+* The first tap casts AT ONCE; nothing waits to see whether a second is coming. For an aimed ability
+  that only puts up a reticle, which the second tap takes back. A no-target one (Raise Dead, Get
+  Corpse, Frenzy) has really been cast once by then.
+* The reticle the first tap put up must still be up, so R, click, R is two arrows at two targets.
+* Any other key in between makes the next press a first tap again, and so does the switch itself.
+
+The HUD also swallows every Ctrl + letter during a match: Ctrl held over an order means "active
+subgroup only", so Ctrl+R is a legal order that would otherwise reload a browser tab.
 
 ## Custom — `CustomKeys.txt`
 
@@ -179,7 +188,7 @@ unit's command card, and the selected button's key.
   key on every card. Everything else is fixed in 1.30.4 and shown read-only in the game's own
   words: `UI\HelpStrings.txt` (the in-game Help page) sorted by key, the minimap column's
   `MINIMAP*TOOLTIP` strings for Alt-G/T/A/R, Tip50 for the keypad pockets, Tip53 for Shift, and
-  our own "-" (issue #131) and Alt + hotkey.
+  our own "-" (issue #131) and the autocast double tap.
 * **Esc, Shift, Tab, Alt, Ctrl, F1–F12 and the number row are reserved** (`reservedKey`) — each
   already means something on every card (cancel, queue/add, subgroups, the two held-order
   modifiers, heroes and menus, the ten control groups), and the HUD answers them before it asks
