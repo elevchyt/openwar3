@@ -1805,7 +1805,8 @@ export interface Alert {
    *  (kill() deletes it), so the three fields `Herodeath` prints travel with the alert. */
   hero?: { properName: string; typeId: string; level: number };
   /** `herodeath` only, and only when another HERO struck the blow — `Herokilledhero`
-   *  ("%s was defeated by %s.") is the line for that, in place of the plain one. */
+   *  ("%s was defeated by %s.") is the line a WATCHER reads for that; a player reads
+   *  `Herodeath` whoever struck it (MapViewerScene.showAlert). */
   killer?: { properName: string; typeId: string };
 }
 

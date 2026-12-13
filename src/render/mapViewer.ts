@@ -14419,8 +14419,14 @@ export class MapViewerScene {
    * none — its swatch already is one.
    */
   private colouredName(seat: number, dot = false): string {
+    return this.inSeatColour(this.playerLabel(seat), seat, dot);
+  }
+
+  /** Any words of a player's — their name, or their hero's (`showAlert`'s hero death) — in that
+   *  player's colour, under `colouredName`'s rules for the colour and the dot. */
+  private inSeatColour(text: string, seat: number, dot: boolean): string {
     const paint = (text: string, hex: string | null): string => (hex ? `|c${hex}${text}|r` : text);
-    const name = paint(this.playerLabel(seat), teamColorHex(this.vfs, this.rts?.unitColor(seat) ?? seat));
+    const name = paint(text, teamColorHex(this.vfs, this.rts?.unitColor(seat) ?? seat));
     if (!dot || !chatShowsPlayerDot({ from: seat, text: "", target: { scope: "all" } }, this.chatWorld())) return name;
     return `${paint(CHAT_PLAYER_DOT, teamColorHex(this.vfs, this.rts?.playerColor(seat) ?? seat))} ${name}`;
   }
@@ -17647,7 +17653,8 @@ export class MapViewerScene {
   /**
    * Say the game's own news out loud: the [Errors] rows nobody asked for (see SimWorld.Alert).
    *
-   * Same gold line as a refusal, deliberately — these live in the same 216-row block as
+   * Same gold line as a refusal, deliberately (a HERO's death excepted, which is a line in the
+   * message area — see its case) — these live in the same 216-row block as
    * "Not enough gold." and the engine hands them to the same one-line, replace-never-stack
    * display, so "Our town is under siege!" arrives exactly where "Spell is not ready yet."
    * does. Each is paired with its war3skins.txt sound, all of which are the local player's
@@ -17667,7 +17674,6 @@ export class MapViewerScene {
       proper || this.registry.get(typeId ?? "")?.name || "";
     let key = "";
     let sound = "";
-    const args: Array<string | number> = [];
     switch (a.kind) {
       case "attack":
       case "townattack": {
@@ -17709,18 +17715,15 @@ export class MapViewerScene {
       }
       case "herodeath":
         sound = own ? "HeroDies" : "AllyHeroDies";
-        if (!own) {
-          // An ALLY's hero is HEARD and not read, like an ally's raid above: the data carries
-          // `Herodies` ("%s has fallen in battle."), but the real client does not print it
-          // (the developer's ruling, off the game) — the race's `AllyHeroDies` voice is the
-          // whole of it, and a map that wants words says its own ("Bolt was defeated by Chen").
-        } else if (a.killer) {
-          key = "Herokilledhero"; // "%s was defeated by %s." — a hero taken by another hero is a duel
-          args.push(name(a.hero?.typeId, a.hero?.properName), name(a.killer.typeId, a.killer.properName));
-        } else {
-          key = "Herodeath"; // "%s the %s (level %d) has fallen." — proper name, then TYPE name
-          args.push(name(a.hero?.typeId, a.hero?.properName), this.registry.get(a.hero?.typeId ?? "")?.name ?? "", a.hero?.level ?? 0);
-        }
+        // Read as a line of RECORD, not a warning: the real client prints `Herodeath` ("%s the %s
+        // (level %d) has been slain.") in the message area, in plain white with the hero's NAME in
+        // its owner's colour — ours and an ally's alike (the developer's screenshot of the game).
+        // It is that row whoever struck the blow. The dot in front is ours, the chat's own.
+        this.announce(fillSlots(this.strings.forRace("Herodeath", this.localRace), [
+          this.inSeatColour(wc3ToPlain(name(a.hero?.typeId, a.hero?.properName)), a.player, true),
+          wc3ToPlain(this.registry.get(a.hero?.typeId ?? "")?.name ?? ""),
+          a.hero?.level ?? 0,
+        ]));
         break;
       case "minelow":
       case "minedestroyed":
@@ -17729,9 +17732,9 @@ export class MapViewerScene {
         sound = a.kind === "minelow" ? "GoldMineLow" : "GoldMineCollapse";
         break;
     }
-    // forRace on every key: the four-way rows (Goldminelow, Goldminedestroyed, Herodeath)
+    // forRace on every key: the four-way rows (Goldminelow, Goldminedestroyed)
     // are indexed by it and the rest come back whole, exactly as `refuse` relies on.
-    if (key) this.hud?.showError(fillSlots(this.strings.forRace(key, this.localRace), args));
+    if (key) this.hud?.showError(this.strings.forRace(key, this.localRace));
     this.sounds?.playUi(`${sound}${UI_SOUND_RACE[this.localRace]}`);
   }
 
