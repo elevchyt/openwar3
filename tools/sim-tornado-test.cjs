@@ -212,5 +212,24 @@ console.log("\nthe Tornado stands only while its caster CHANNELS it (\"the spell
   }
 }
 
+console.log("\nthe ability makes what it summons INVULNERABLE, whatever the unit's own row says (SimUnit.tornado)");
+{
+  const w = world();
+  const { SPELL_HANDLERS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
+  const naga = addUnit(w, 10, 0, 600, 600, { isHero: true });
+  SPELL_HANDLERS.ANto(w.spellApi, naga, DEFS.ANto, 1, { x: 1000, y: 1000 });
+  const [req] = w.drainSummonRequests();
+  check("the cast asks for its funnel as a Tornado's", req && req.unitId === "ntor" && req.tornado === true);
+  const tor = tornadoOf(w, 1000, 1000);
+  check("the type alone is not", !tor.invulnerable);
+  w.makeTornado(tor);
+  check("…and the one it summoned is", tor.invulnerable);
+  w.landDamage(tor, 400, 10, false);
+  check("a blow takes nothing off it", tor.hp === 1000, `hp ${tor.hp}`);
+  w.setInvulnerable(tor.id, false);
+  w.recomputeStats(tor);
+  check("a script's Make Vulnerable does not take it off (hiveworkshop 340401)", tor.invulnerable);
+}
+
 console.log(`\n${failures ? `${failures} FAILED` : "all passed"}`);
 process.exit(failures ? 1 : 0);

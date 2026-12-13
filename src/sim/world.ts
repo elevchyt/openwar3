@@ -973,6 +973,8 @@ export interface SummonRequest {
    *  army in the game stops to hack at the clouds it walks through. `uplg` itself lists no `Aloc`
    *  (its abilList is `Aap2` alone), so the rule is the engine's and lives on the request. */
   locust?: boolean;
+  /** The funnel a Tornado (`ANto`) put there — SimUnit.tornado, SimWorld.makeTornado. */
+  tornado?: boolean;
   sourceId: number; // the caster
   /** It arrives a working FACTORY (Pocket Factory — SimWorld.startFactory). */
   factory?: FactoryState;
@@ -2289,6 +2291,18 @@ export interface SimUnit {
    *  through it, so it holds no cells and is in nobody's way (`ghosting`). Seeded from the
    *  type's abilList and kept in step by add/removeAbility, as `locust` is. */
   ghostBody: boolean;
+  /**
+   * Summoned by a TORNADO (`ANto`, `CAbilityTornado`) — and so INVULNERABLE, for as long as it
+   * stands. No field says it, which is why it was missed: `[ntor]`'s row lists no `Avul`, has
+   * 500 hit points and Large armour. It is the ABILITY's doing and not the unit's: "The tornado
+   * spell always forces the summoned unit to be invulnerable", "regardless of any object editor
+   * setting, game play constant, or triggered workaround" (hiveworkshop 340401), and a map that
+   * summoned a Rock Elemental through it got an invulnerable Rock Elemental (hiveworkshop
+   * 207652). So it hangs on the summons and not on the type, and it is a flag of its own rather
+   * than `baseInvulnerable`, because a script's "Make Vulnerable" does NOT take it off (both
+   * threads tried).
+   */
+  tornado: boolean;
   /** A LOCUST of a Locust Swarm (`AUls`): its errand, run by tickLocustSwarms rather than by
    *  auto-acquisition. Null on everything else. */
   swarm: LocustBody | null;
@@ -11505,6 +11519,7 @@ export class SimWorld {
       | "hidden"
       | "locust"
       | "ghostBody"
+      | "tornado"
       | "swarm"
       | "teleports"
       | "isIllusion"
@@ -11828,6 +11843,7 @@ export class SimWorld {
       locust: !!this.unitReg?.get(unit.typeId)?.abilities.includes("Aloc") || (opts?.abilities ?? []).some((a) => a.code === "Aloc"),
       // …and its Ghost, the same two ways (SimUnit.ghostBody).
       ghostBody: (this.unitReg?.get(unit.typeId)?.abilities ?? []).some((id) => GHOST_BODY.has(this.abilities?.get(id)?.code ?? id)) || (opts?.abilities ?? []).some((a) => GHOST_BODY.has(a.code)),
+      tornado: false,
       swarm: null,
       teleports: 0,
       isIllusion: false,
@@ -16479,6 +16495,7 @@ export class SimWorld {
     u.cloaked = cloaked;
     if (windWalk !== u.windWalk) this.setWindWalk(u, windWalk);
     u.invulnerable = invuln || u.baseInvulnerable; // buffs (Divine Shield/Avatar) OR the unit type's Avul (issue #26)
+    if (u.tornado) u.invulnerable = true; // …or the Tornado that summoned it, which no script takes off (SimUnit.tornado)
     if (u.vanished) u.invulnerable = true; // whisked off the field mid-effect — nothing can reach it
     // A hero channelling a Town Portal is invulnerable for the whole five seconds — Blizzard's
     // own words, see SimUnit.portalLeft. It is still ON the field and still visible (unlike
@@ -19556,6 +19573,13 @@ export class SimWorld {
     const typeId = def?.levelData[Math.min(pc.rank, def.levelData.length) - 1]?.summon;
     if (!typeId) return;
     for (const t of [...this.units.values()]) if (t.summonedBy === u.id && t.isSummon && t.typeId === typeId && t.hp > 0) this.expireSummon(t);
+  }
+
+  /** This unit came out of a Tornado (SummonRequest.tornado): what the ability does to whatever
+   *  it summons, from the moment it lands — SimUnit.tornado. */
+  makeTornado(u: SimUnit): void {
+    u.tornado = true;
+    this.recomputeStats(u);
   }
 
   /**
@@ -24135,8 +24159,8 @@ export class SimWorld {
     fireSalvo: (caster, def, x, y, area, count) => this.fireSalvo(caster, def, x, y, area, count),
     startFactory: (caster, def, rank, x, y) => this.startFactory(caster, def, rank, x, y),
     spendBlast: (u) => { this.exploded.add(u.id); },
-    requestSummon: (unitId, x, y, facing, owner, team, dur, src, art, atPoint, bound, cloakAfter) => {
-      this.summonRequests.push({ unitId, x, y, facing, owner, team, summonLeft: dur, summoned: true, sourceId: src, summonArt: art?.summon ?? "", unsummonArt: art?.unsummon ?? "", atPoint: !!atPoint, bound: !!bound, cloakAfter });
+    requestSummon: (unitId, x, y, facing, owner, team, dur, src, art, atPoint, bound, cloakAfter, tornado) => {
+      this.summonRequests.push({ unitId, x, y, facing, owner, team, summonLeft: dur, summoned: true, sourceId: src, summonArt: art?.summon ?? "", unsummonArt: art?.unsummon ?? "", atPoint: !!atPoint, bound: !!bound, cloakAfter, tornado });
     },
     claimCorpses: (caster, def, x, y, radius, max, o) => this.claimCorpses(caster, def, x, y, radius, max, o),
     dropHeldCorpses: (holderId, x, y) => this.dropHeldCorpses(holderId, x, y),

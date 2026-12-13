@@ -211,7 +211,9 @@ half-size copy of the Cyclone's funnel (lift 220–290, landing at the same fram
 three rows are only SEATED because `KNOWN_ABILITIES` names them — without that the summon was a
 harmless unit that walked about. Its howl is its summoning ability's timed-life buff (`[BNto]
 Effectsoundlooped = TornadoLoop`, mapViewer `updateSummonLoops`), carried along as it moves
-(`SoundBoard.movePathLoop`). See `tools/sim-tornado-test.cjs`.
+(`SoundBoard.movePathLoop`). It is INVULNERABLE, and no column says so: `[ntor]` has no `Avul`. The
+ABILITY forces it on whatever it summons (hiveworkshop 340401, 207652), so it is `SimUnit.tornado`,
+set on the summons and not on the type. See `tools/sim-tornado-test.cjs`.
 
 A trap that made Cyclone do nothing at all for a long time, and that is not art: becoming
 invulnerable wipes a unit's buffs (`clearStatusForInvulnerable`, the Divine Shield rule), and

@@ -99,7 +99,8 @@ export interface SpellApi {
    *  and only for an ability that says so: the Avatar of Vengeance's Spirits last "50 seconds
    *  or until the avatar dies", while an Archmage's Water Elemental outlives him. */
   /** `cloakAfter`: the summon is an INVISIBLE ward, fading out that many seconds after it lands
-   *  (SimWorld.cloakSummon). Omitted for everything that stays in plain sight. */
+   *  (SimWorld.cloakSummon). Omitted for everything that stays in plain sight.
+   *  `tornado`: it is a Tornado's funnel, and what that makes of it is SimUnit.tornado. */
   /** Make room under a per-caster summon cap: kill this caster's oldest summons of these types
    *  until one more fits (see SimWorld.summonCapMake). */
   summonCapMake(casterId: number, typeIds: readonly string[], cap: number, incoming: number): void;
@@ -110,7 +111,7 @@ export interface SpellApi {
   startFactory(caster: SimUnit, def: AbilityDef, rank: number, x: number, y: number): void;
   /** This unit has already gone off: its death sets off no second blast (SimWorld.deathBlast). */
   spendBlast(u: SimUnit): void;
-  requestSummon(unitId: string, x: number, y: number, facing: number, owner: number, team: number, durationSec: number, sourceId: number, art?: { summon: string; unsummon: string }, atPoint?: boolean, bound?: boolean, cloakAfter?: number): void;
+  requestSummon(unitId: string, x: number, y: number, facing: number, owner: number, team: number, durationSec: number, sourceId: number, art?: { summon: string; unsummon: string }, atPoint?: boolean, bound?: boolean, cloakAfter?: number, tornado?: boolean): void;
   /**
    * TAKE up to `max` corpses within `radius` — the one door onto the corpse pool, shared by
    * every ability that spends bodies (see sim/corpses.ts for the family and the filter).
@@ -1186,12 +1187,12 @@ function chainBolts(api: SpellApi, caster: SimUnit, def: AbilityDef, chain: SimU
 
 /** Summon `count` copies of a unit for the caster, fanned around a point (each
  *  request is placed on the nearest free tile by the renderer). */
-function summonMany(api: SpellApi, caster: SimUnit, def: AbilityDef, unitId: string, x: number, y: number, count: number, durationSec: number, atPoint = false, cloakAfter?: number): void {
+function summonMany(api: SpellApi, caster: SimUnit, def: AbilityDef, unitId: string, x: number, y: number, count: number, durationSec: number, atPoint = false, cloakAfter?: number, tornado?: boolean): void {
   if (!unitId) return;
   const art = summonArt(def);
   for (let i = 0; i < Math.max(1, count); i++) {
     const facing = caster.facing + (i - (count - 1) / 2) * 0.5;
-    api.requestSummon(unitId, x, y, facing, caster.owner, caster.team, durationSec, caster.id, art, atPoint, false, cloakAfter);
+    api.requestSummon(unitId, x, y, facing, caster.owner, caster.team, durationSec, caster.id, art, atPoint, false, cloakAfter, tornado);
   }
 }
 
@@ -3994,8 +3995,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   ANlm: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
   // Serpent Ward (Shadow Hunter) — a stationary attack ward at the point.
   AOwd: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true }, ctx),
-  // Tornado (Naga, ult) — a roaming tornado at the point.
-  ANto: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true }, ctx),
+  // Tornado (Naga, ult) — a roaming tornado at the point, which nothing can hurt (SimUnit.tornado).
+  ANto: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true, tornado: true }, ctx),
   // Pocket Factory (Tinker) — a factory thrown to the point, which makes Clockwerk Goblins until
   // its time is up (SimWorld.startFactory, where the columns Nsy1..Nsy5 are read).
   ANsy: (api, caster, def, rank, ctx) => api.startFactory(caster, def, rank, ctx.x, ctx.y),
@@ -5036,7 +5037,7 @@ function summonSpell(
   caster: SimUnit,
   def: AbilityDef,
   rank: number,
-  opts: { count: number; atPoint: boolean; ward?: WardRule },
+  opts: { count: number; atPoint: boolean; ward?: WardRule; tornado?: boolean },
   ctx?: CastContext,
 ): void {
   const lvl = lv(def, rank);
@@ -5055,7 +5056,7 @@ function summonSpell(
   // The summon burst rides each unit (requestSummon's `art.summon`), fired where it
   // actually materializes. It used to be emitted once, here, at the CASTER's feet — so
   // three wolves fanned out around the Far Seer shared a single puff behind them.
-  summonMany(api, caster, def, unitId, x, y, count, life, opts.atPoint, cloak);
+  summonMany(api, caster, def, unitId, x, y, count, life, opts.atPoint, cloak, opts.tornado);
 }
 
 /**
