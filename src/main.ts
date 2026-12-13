@@ -56,7 +56,7 @@ import { OFFICIAL_SERVERS } from "./net/officialServer";
 import { observerSlots } from "./net/lobbySetup";
 import type { AdvancedOptions } from "./net/advancedOptions";
 import { WebSocketTransport } from "./net/transport";
-import { confirmNativeRenderer, exitApp, isAndroidApp, onServersFound, onShellClosing } from "./assets/nativeInstall";
+import { confirmNativeRenderer, exitApp, isAndroidApp, isDesktopApp, onServersFound, onShellClosing } from "./assets/nativeInstall";
 import { watchForUpdates } from "./ui/updatePrompt";
 import { gpuToJudge, maybeAskWeakGpu } from "./ui/weakGpu";
 import { startGamepad } from "./ui/gamepad";
@@ -284,9 +284,7 @@ function mainMenuScreen(vfs: DataSource): { chrome: "MainMenu"; mount: () => Pro
         onLan: () => void glue.goTo(lanScreen(vfs)),
         onOptions: () => void glue.goTo(optionsScreen(vfs)),
         onCredits: () => void startCredits(vfs),
-        // Quit leaves through the shell's own exit (`exitApp`): a WebView ignores `window.close()`,
-        // so on Android the button did nothing until it asked the bridge (`App.exitApp`).
-        onQuit: () => exitApp(),
+        onQuit: () => void quitGame(),
       });
       void offerReconnect(vfs);
       return screen;
@@ -407,6 +405,28 @@ async function switchEdition(vfs: DataSource): Promise<void> {
     await menuScene?.reloadEdition();
     glueAudio?.swapEdition();
   }, mainMenuScreen(vfs));
+}
+
+/** How long a browser gets to act on `window.close()` before the menu is given back. */
+const QUIT_REFUSED_MS = 500;
+
+/**
+ * The main menu's Quit: picture and sound fade out together, at the edition switch's pace, and
+ * only then does the program close. (The in-game "Exit Program" closes at once and does not come
+ * through here.)
+ *
+ * It leaves through the shell's own exit (`exitApp`): a WebView ignores `window.close()`, so on
+ * Android the button did nothing until it asked the bridge (`App.exitApp`). A browser may refuse
+ * too — a page can only close a tab a script opened — and there the menu comes back, rather than
+ * leaving the player on a black, silent page.
+ */
+async function quitGame(): Promise<void> {
+  if (!(await glue.fadeAway(() => sounds?.fadeOutput(WORLD_FADE_MS)))) return;
+  exitApp();
+  if (isDesktopApp()) return; // the shell is closing; stay black until the window goes
+  await new Promise((r) => setTimeout(r, QUIT_REFUSED_MS));
+  sounds?.restoreOutput();
+  await glue.fadeBack();
 }
 
 /** The install's maps the current edition can open. A Reign of Chaos client never could read a

@@ -290,6 +290,27 @@ export class GlueManager {
     this.current = null;
   }
 
+  /**
+   * Fade the menu to black where it stands, for good: the main menu's Quit. The same black at the
+   * same pace as the edition switch (`crossWorlds`), with nothing coming up after it. False when a
+   * transition is already running, so a second press does not start a second exit; `onStart` runs only when this one does.
+   */
+  async fadeAway(onStart: () => void): Promise<boolean> {
+    if (this.busy) return false;
+    this.busy = true;
+    onStart();
+    this.current?.setAllDisabled(true);
+    await this.toBlack(true, WORLD_FADE_MS);
+    return true;
+  }
+
+  /** Give the menu back after a `fadeAway` that did not end the program. */
+  async fadeBack(): Promise<void> {
+    await this.toBlack(false, WORLD_FADE_MS);
+    this.current?.setAllDisabled(false);
+    this.busy = false;
+  }
+
   /** Cover the screen in black (or take the cover away), and resolve once it has finished.
    *  The overlay swallows clicks while it is up, so the dead beat mid-swap cannot be clicked
    *  through to whichever screen happens to be mounted underneath. */

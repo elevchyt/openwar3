@@ -630,6 +630,23 @@ export class SoundBoard {
     if (this.master && !this.muted) this.master.gain.value = this.volume;
   }
 
+  /** Ramp EVERYTHING this board plays — music, ambience, clicks — down to silence over `ms`: the
+   *  way out of the program (main.ts `quitGame`). `restoreOutput` undoes it. */
+  fadeOutput(ms: number): void {
+    if (!this.ctx || !this.master) return;
+    const gain = this.master.gain;
+    const now = this.ctx.currentTime;
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(0, now + ms / 1000);
+  }
+
+  /** Bring the output back to the player's own volume after a `fadeOutput`. */
+  restoreOutput(): void {
+    if (!this.ctx || !this.master) return;
+    this.master.gain.cancelScheduledValues(0);
+    this.master.gain.setValueAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime);
+  }
+
   /** Play a unit voice line (or death cry). Voice acknowledgements are exclusive
    *  PER SOURCE (a unit/building instance): a given `source`'s line is dropped
    *  while its own previous line still plays, but different sources overlap. Pass
