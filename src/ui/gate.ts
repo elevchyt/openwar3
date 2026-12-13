@@ -1,7 +1,7 @@
 import { pickInstall, requestPersistence, storedInstall, type PickedInstall } from "../assets/opfs";
 import { isDesktopApp, loadNativeInstall, pickNativeInstall, rememberedInstall } from "../assets/nativeInstall";
 import { loadProfile } from "../vfs/loader";
-import { RECOMMENDED_INSTALL, refusedFolderMessage, SUPPORTED_BUILDS, UnsupportedBuildError, wrongVersionMessage } from "../vfs/version";
+import { refusedFolderMessage, UnsupportedBuildError, wrongVersionMessage } from "../vfs/version";
 import { DEFAULT_PROFILE } from "../vfs/profiles";
 import type { DataSource } from "../vfs/types";
 import { bindHotkeys, createGlueButton, createPanel, createProgressBar } from "@openwar3/ui/dom";
@@ -32,6 +32,9 @@ export interface GateLoad {
   /** Which game files this is, as a replay's header names it (vfs/loader.ts). */
   flavour: string;
 }
+
+/** The one button, on a first run, after a failure and after Cancel alike: it always picks a folder. */
+const BUTTON_LABEL = "Choose Warcraft III Folder";
 
 /** What the bar says while the install mounts. */
 const LOADING = "Loading game data…";
@@ -65,15 +68,13 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   // Any classic Warcraft III will do (issue #319): the mount brings every build's game data to
   // the same patch (src/vfs/normalize.ts), so what is NAMED here is the one a player can still
   // get — the Legacy install Battle.net offers to everybody who owns the game.
-  sub.textContent = native
-    ? `Select your Warcraft III folder. We recommend ${RECOMMENDED_INSTALL}; almost any classic install with The Frozen Throne works (${SUPPORTED_BUILDS}), and its game data is brought to the current patch for you. You will only be asked once: the game remembers where it is. Nothing is uploaded; your install is read from your own disk.`
-    : `Select your Warcraft III folder to begin. We recommend ${RECOMMENDED_INSTALL}; almost any classic install with The Frozen Throne works (${SUPPORTED_BUILDS}), and its game data is brought to the current patch for you. The menu is built from the game's own files, so they're loaded first. Nothing is uploaded — your install is read locally in the browser.`;
+  sub.append(
+    "Select your classic Warcraft III folder.",
+    document.createElement("br"),
+    "We recommend Warcraft III (Legacy) from Battle.net.",
+  );
 
-  /** What the button says when it is not busy. The desktop app changes it once — a player who
-   *  is being asked a SECOND time is choosing a folder, not loading files — so a failure has to
-   *  restore this rather than the original wording. */
-  let idleLabel = "Load Game Files";
-  const btn = createGlueButton({ label: idleLabel, hotkey: "L", size: "lg", bordered: true });
+  const btn = createGlueButton({ label: BUTTON_LABEL, hotkey: "C", size: "lg", bordered: true });
 
   // The bar takes the button's place while the install mounts: there is nothing left to press,
   // and the mount is the one wait on this screen worth watching.
@@ -113,7 +114,6 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     status.textContent = msg;
     status.classList.add("error");
     btn.setDisabled(false);
-    btn.setLabel(idleLabel);
   };
 
   /** Mount whatever was picked and hand it on. Shared by both doors, because past the picking
@@ -190,10 +190,8 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
       if (stale()) return;
       mounting = false;
       // An unsupported build is not a failure to read the folder, and its message already says
-      // what to do instead. On the desktop the button then CHOOSES a folder, after either kind of
-      // failure, as it does for a remembered one that cannot be used (it always opens the picker).
+      // what to do instead.
       const unsupported = err instanceof UnsupportedBuildError;
-      if (native) idleLabel = "Choose Warcraft III Folder";
       fail(unsupported ? err.message : `Couldn't load that folder: ${(err as Error).message}`);
     }
   };
@@ -207,15 +205,12 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     if (!mounting) return;
     mountGen++;
     mounting = false;
-    // Back to the choice this screen exists for. On the desktop the button now picks a folder
-    // (the shell's dialog), so it says so, as it does for a remembered folder that failed.
-    if (native) idleLabel = "Choose Warcraft III Folder";
+    // Back to the choice this screen exists for.
     showBar(false);
     // The screen as it was before the load, with nothing to say about it: the player chose this.
     status.classList.remove("error");
     status.textContent = "";
     btn.setDisabled(false);
-    btn.setLabel(idleLabel);
   };
 
   cancelLink.onclick = (): void => cancelled();
@@ -251,9 +246,7 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
       // folder that is still exactly where it was but has been PATCHED is not a folder that
       // moved. The game checks the version at every launch (src/vfs/version.ts), so this is the
       // screen a player who updated Warcraft III between sessions arrives at.
-      if (path) idleLabel = "Choose Warcraft III Folder";
       btn.setDisabled(false);
-      btn.setLabel(idleLabel);
       if (path && !present) fail(`Your Warcraft III folder is no longer at ${path}.`);
       else if (path) fail(wrongVersionMessage(version));
     });
