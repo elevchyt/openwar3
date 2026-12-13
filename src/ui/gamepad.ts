@@ -609,6 +609,10 @@ const FOCUSABLE = [
   ".fdf-button", ".fdf-popup", ".fdf-checkbox", ".fdf-slider", ".fdf-list-row", ".fdf-editbox-input",
   ".ow3-glue-btn", ".hk-slot", ".load-gate-link",
 ].join(", ");
+/** …and while a context menu is up (ui/contextMenu.ts) its rows, and nothing else. The menus
+ *  themselves as a LIVE collection, because the question is asked every frame (ui/modal.ts). */
+const MENU_ROWS = ".ctx-menu .ctx-row:not(.disabled)";
+const contextMenus: { length: number } = typeof document === "undefined" ? [] : document.getElementsByClassName("ctx-menu");
 
 let focusOn = false;
 let focusEl: HTMLElement | null = null;
@@ -635,7 +639,7 @@ const FOCUS_SETTLE_MS = 250;
 /** Is the D-pad walking a menu rather than the command card? Any time outside a match, and in
  *  one while the F10 panel or a dialog is over it. */
 function menuNavigation(): boolean {
-  return !host || document.body.classList.contains("game-menu-open") || anyModalOpen();
+  return !host || contextMenus.length > 0 || document.body.classList.contains("game-menu-open") || anyModalOpen();
 }
 
 function centre(r: DOMRect): [number, number] {
@@ -657,6 +661,7 @@ function focusable(el: HTMLElement): boolean {
 }
 
 function focusables(): HTMLElement[] {
+  if (contextMenus.length) return [...document.querySelectorAll<HTMLElement>(MENU_ROWS)].filter(focusable);
   const all = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)];
   return all.filter((el) => !all.some((o) => o !== el && o.contains(el)) && focusable(el));
 }

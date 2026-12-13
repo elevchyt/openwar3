@@ -2,6 +2,8 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
+import { mapOnDisk, removeMap } from "../electron/install.mjs";
+import { answerReveal, fromHere, trashFile } from "./shell-files";
 
 /**
  * Dev-only: serve the developer's own Warcraft III install over HTTP so a browser can boot
@@ -20,7 +22,10 @@ import type { Plugin } from "vite";
  *   GET /wc3/manifest.json          → { archives, maps, casc, customKeys }
  *   GET /wc3/file?path=<encoded>    → the bytes of one of those paths
  *   POST /wc3/customkeys            → write the body to the install's CustomKeys.txt — the hotkey
- *                                      editor's Save (issue #156), and the ONE write the plugin does
+ *                                      editor's Save (issue #156)
+ *   POST /wc3/map?name=N            → keep the body in Maps\Download\
+ *   POST /wc3/map-reveal?path=P     → open that map's folder in the file manager
+ *   POST /wc3/map-delete?path=P     → delete that map (to the trash), both from this machine only
  *
  * Paths speak WC3's `\` separator, matching the keys `InstallFiles` uses (assets/opfs.ts), so
  * what the manifest hands back can be used as a map key verbatim.
@@ -147,6 +152,18 @@ export function devInstall(): Plugin {
               }
             })();
           });
+          return;
+        }
+
+        // The map list's right-click menu (src/assets/mapFiles.ts), by the shell's own rules.
+        if (url.pathname === "/map-reveal" && req.method === "POST") {
+          return void answerReveal(req, res, mapOnDisk(root, url.searchParams.get("path")));
+        }
+        if (url.pathname === "/map-delete" && req.method === "POST") {
+          void (fromHere(req) ? removeMap(root, url.searchParams.get("path"), trashFile) : Promise.reject(new Error("Only on the machine the dev server runs on."))).then(
+            () => { res.statusCode = 204; res.end(); },
+            (err: Error) => { res.statusCode = 500; res.end(err.message); },
+          );
           return;
         }
 

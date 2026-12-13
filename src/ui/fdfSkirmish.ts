@@ -94,7 +94,7 @@ export async function mountSkirmish(
   maps: Map<string, File>,
   h: SkirmishHandlers,
 ): Promise<FdfScreen> {
-  const browser = new MapBrowser(vfs, maps);
+  const browser = new MapBrowser(vfs, maps, container);
 
   // Screen state. The FDF screen rebuilds its DOM on every resize, so this — not the DOM —
   // is the source of truth; `onBuild` re-fills the widgets from it each time. The map list
@@ -221,6 +221,12 @@ export async function mountSkirmish(
         plusBefore = null;
       }
       groups = forceGroups(info, slots.map((s) => s.id));
+    } else {
+      // Nothing picked: the folder is still being read, or the picked map was just deleted off the
+      // list — and its seats go with it.
+      slots = [];
+      groups = [];
+      maxSlots = 0;
     }
     // The whole screen is rebuilt: the rows and their headings are frames, and there are now
     // a different number of them. (MapBrowser saves the list's scroll across this.) The player

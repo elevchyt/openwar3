@@ -20,6 +20,10 @@ import { gameFontsReady, onGameFontsReady } from "./gameFont";
 import type { ListItem } from "./fdf/widgets";
 import { mountWorking } from "./workingIndicator";
 import { modalOver } from "./modal";
+import { closeContextMenu, openContextMenu, type ContextMenuItem } from "./contextMenu";
+import { showGlueDialog } from "./glueDialog";
+import { mapFileOps, shellErrorText } from "../assets/mapFiles";
+import { stripMarkup } from "../game/chat";
 import { clearPlusBadge, markPlusMap } from "./plusBadge";
 
 // The map browser: the folder-browsing map list (MapListBox.fdf) and the map summary pane
@@ -190,6 +194,8 @@ export class MapBrowser {
   constructor(
     private readonly vfs: DataSource,
     private readonly maps: Map<string, File>,
+    /** Where a message box over the screen goes — the screen's own container. */
+    private readonly container: HTMLElement,
   ) {
     this.entries = mapEntries(maps);
     this.icons = loadIcons(vfs);
@@ -386,6 +392,64 @@ export class MapBrowser {
       if (value.startsWith("folder:")) void this.openFolder(value.slice("folder:".length));
       else this.onActivate();
     };
+    list.onContext = (value, x, y) => {
+      const e = this.entries.find((m) => m.path === value);
+      if (e) this.mapMenu(e, x, y);
+    };
+  }
+
+  /** Right click on a map: where its file is, and Delete. Each row is there only where the way the
+   *  install was opened can do it (assets/mapFiles.ts), and with neither there is no menu. */
+  private mapMenu(e: MapEntry, x: number, y: number): void {
+    const { reveal, remove } = mapFileOps();
+    const items: ContextMenuItem[] = [];
+    if (reveal) items.push({ label: this.str("OPEN_FILE_LOCATION", "Open file location"), onPick: () => void reveal(e.path).catch((err) => this.say(err)) });
+    if (remove) items.push({ label: this.str("DELETE", "Delete"), danger: true, onPick: () => this.askDelete(e, remove) });
+    if (items.length) openContextMenu(x, y, { title: stripMarkup(e.label), items });
+  }
+
+  /** The menus' own Yes/No box, as a replay and a profile are asked about. Under the question, the
+   *  FILE: two versions of one map carry the same name and only their files tell them apart. */
+  private askDelete(e: MapEntry, remove: (path: string) => Promise<void>): void {
+    void showGlueDialog({
+      container: this.container,
+      vfs: this.vfs,
+      buttons: "yesno",
+      dimmed: true,
+      text: `${this.str("DELETE_MAP_MESSAGE", "Are you sure you want to delete the map '%s'?").replace("%s", () => stripMarkup(e.label))}|n|n|cff808080${fileName(e.path)}|r`,
+      onConfirm: () => void remove(e.path).then(() => this.dropMap(e.path), (err) => this.say(err)),
+    });
+  }
+
+  private say(err: unknown): void {
+    void showGlueDialog({ container: this.container, vfs: this.vfs, buttons: "ok", dimmed: true, text: shellErrorText(err) });
+  }
+
+  /** A map's file is gone: off the list, out of the `maps` the other screens share, and out of the
+   *  summary pane if it was the one picked. */
+  private dropMap(path: string): void {
+    this.maps.delete(path);
+    mapCache.delete(path);
+    previewCache.delete(path);
+    if (lastHostedMap() === path) {
+      try { localStorage.removeItem(LAST_HOSTED_KEY); } catch { /* no storage: no memory */ }
+    }
+    if (!this.alive) return;
+    this.entries = this.entries.filter((x) => x.path !== path);
+    if (this.filter) this.filter = this.filter.filter((p) => p !== path);
+    if (this.cursor === path) this.cursor = null;
+    this.listScroll = this.screen?.list("MapListBox")?.scrollTop ?? this.listScroll;
+    if (this.selected?.path === path) {
+      this.selected = null;
+      this.preview = null;
+      this.onChange();
+    } else if (this.screen) this.fillList(this.screen); // the picked map, and the seats set up on it, stand
+  }
+
+  /** A string out of the screen's library, or its English when it has none. */
+  private str(key: string, fallback: string): string {
+    const v = this.strings?.string(key);
+    return v && v !== key ? v : fallback;
   }
 
   /** The list's working ring: up while its folder is being read or the search box is answering
@@ -610,6 +674,7 @@ export class MapBrowser {
 
   dispose(): void {
     this.alive = false;
+    closeContextMenu();
     this.offFontReady();
     this.finder.dispose();
     this.sites.dispose();
@@ -1047,6 +1112,12 @@ function countBadge(art: HTMLCanvasElement, players: number): HTMLCanvasElement 
   return canvas;
 }
 
+/** A map's file name, its folders dropped. */
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
+
+/** …and without its extension. */
 export function baseName(path: string): string {
   const file = path.split("\\").pop() ?? path;
   return file.replace(/\.(w3m|w3x)$/i, "");

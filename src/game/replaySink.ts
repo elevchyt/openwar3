@@ -32,6 +32,9 @@ export interface ReplaySink {
   read(name: string): Promise<Uint8Array | null>;
   /** Delete one replay; true when it is gone. */
   remove(name: string): Promise<boolean>;
+  /** Open the replay's folder in the system's file manager. Absent where there is no folder to
+   *  open: a web page's IndexedDB, and the Android app's private storage. */
+  reveal?(name: string): Promise<void>;
   /**
    * ANOTHER VERSION's replay (docs/replays.md "Versions", electron/replayBundles.mjs) — the
    * desktop app only. `bundleInfo`: did that version publish replay files, and how big are they
@@ -60,6 +63,7 @@ interface NativeReplays {
   list(): Promise<ReplayFileInfo[]>;
   read(name: string): Promise<Uint8Array | null>;
   remove(name: string): Promise<boolean>;
+  reveal?(name: string): Promise<void>;
   bundleInfo?(version: string): Promise<{ size: number; usable: boolean } | null>;
   watchVersion?(request: WatchVersionRequest, onProgress: (p: { received: number; total: number }) => void): Promise<unknown>;
 }
@@ -78,6 +82,7 @@ export function replaySink(): ReplaySink | null {
         return b ? new Uint8Array(b) : null;
       },
       remove: (name) => native.remove(name),
+      ...(native.reveal ? { reveal: (name: string) => native.reveal!(name) } : {}),
       ...(native.add ? { add: (name: string, bytes: Uint8Array) => native.add!(name, bytes) } : {}),
       ...(native.bundleInfo && native.watchVersion ? {
         bundleInfo: (version: string) => native.bundleInfo!(version),
@@ -110,6 +115,10 @@ export function replaySink(): ReplaySink | null {
       remove: async (name) => {
         const r = await fetch(`/replays/delete?name=${encodeURIComponent(name)}`, { method: "POST" });
         return r.ok && ((await r.json()) as { ok: boolean }).ok;
+      },
+      reveal: async (name) => {
+        const r = await fetch(`/replays/reveal?name=${encodeURIComponent(name)}`, { method: "POST" });
+        if (!r.ok) throw new Error((await r.text()) || `The dev server refused (${r.status}).`);
       },
     };
   }

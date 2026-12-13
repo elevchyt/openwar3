@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
 import { startServer } from "./server.mjs";
-import { installVersion, describeRefusal, looksLikeInstall, serveInstall, writeCustomKeys, writeDownloadedMap } from "./install.mjs";
+import { installVersion, describeRefusal, looksLikeInstall, mapOnDisk, removeMap, serveInstall, writeCustomKeys, writeDownloadedMap } from "./install.mjs";
 import { detectInstall } from "./locate.mjs";
 import { startBeacon } from "./beacon.mjs";
 import { startUpdates } from "./updates.mjs";
@@ -368,6 +368,22 @@ const appIpc = {
   }),
 };
 
+/**
+ * "Open file location": the system's file manager on the file's folder, the file selected —
+ * Explorer on Windows, and on Linux whichever one answers `org.freedesktop.FileManager1` (Nemo,
+ * Nautilus, Dolphin, Thunar), or the folder through `xdg-open` where none does. Electron does both.
+ *
+ * On Linux a FULLSCREEN game steps aside for it. The file manager is another process told over
+ * D-Bus, so the window manager takes its window for one nobody asked for and opens it UNDERNEATH
+ * the game, where the click looks like it did nothing. Windows hands the foreground over itself.
+ */
+function revealFile(event, file) {
+  if (!file || !existsSync(file)) throw new Error("The file is no longer there.");
+  shell.showItemInFolder(file);
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (process.platform === "linux" && win?.isFullScreen()) win.minimize();
+}
+
 function createWindow(url) {
   const win = new BrowserWindow({
     width: 1600,
@@ -542,6 +558,10 @@ app.whenReady().then(async () => {
   appIpc.handle("ow3:customkeys-save", (_event, bytes) => writeCustomKeys(currentInstall().path, bytes));
   // …and a map a LAN game handed us, into Maps\Download\ (src/assets/downloadedMaps.ts).
   appIpc.handle("ow3:map-save", (_event, name, bytes) => writeDownloadedMap(currentInstall().path, name, bytes));
+  // The map list's right-click menu (src/assets/mapFiles.ts). The page names a map by its key on
+  // the list, and only a map of the install answers (electron/install.mjs `mapOnDisk`).
+  appIpc.handle("ow3:map-reveal", (event, path) => revealFile(event, mapOnDisk(currentInstall().path, path)));
+  appIpc.handle("ow3:map-delete", (_event, path) => removeMap(currentInstall().path, path, (file) => shell.trashItem(file)));
   // The map list's Download Maps dialog (src/ui/mapSites.ts): EpicWar READ for the page, under
   // the allow-list in electron/mapSites.mjs — and the sites it cannot read SHOWN in a web view
   // laid over the dialog, whose map downloads land in Maps\Download\ and on the page's list.
@@ -561,6 +581,7 @@ app.whenReady().then(async () => {
   appIpc.handle("ow3:replay-add", (_event, name, bytes) => replayFiles.add(String(name ?? ""), Buffer.from(bytes)));
   appIpc.handle("ow3:replay-list", () => replayFiles.list());
   appIpc.handle("ow3:replay-read", (_event, name) => replayFiles.read(String(name ?? "")));
+  appIpc.handle("ow3:replay-reveal", (event, name) => revealFile(event, replayFiles.locate(String(name ?? ""))));
   appIpc.handle("ow3:replay-delete", (_event, name) => replayFiles.remove(String(name ?? "")));
   appIpc.handle("ow3:save-write", (_event, name, bytes) => saveFiles.write(String(name ?? ""), Buffer.from(bytes)));
   appIpc.handle("ow3:save-list", () => saveFiles.list());

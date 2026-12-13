@@ -353,7 +353,13 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
     const res = await fetch(`/wc3/map?name=${encodeURIComponent(name)}`, { method: "POST", body: bytes.slice() });
     if (!res.ok) throw new Error(`The map could not be written (${res.status}).`);
   };
-  const load = await loadProfile({ files, casc, customKeys, saveCustomKeys, saveMap }, DEFAULT_PROFILE, (msg) => log(msg));
+  // …and the map list's right-click menu reaches the served install's files (src/assets/mapFiles.ts).
+  const mapFile = (what: string) => async (path: string): Promise<void> => {
+    const res = await fetch(`/wc3/map-${what}?path=${encodeURIComponent(path)}`, { method: "POST" });
+    if (!res.ok) throw new Error((await res.text()) || `The dev server refused (${res.status}).`);
+  };
+  const mapFiles = { reveal: mapFile("reveal"), remove: mapFile("delete") };
+  const load = await loadProfile({ files, casc, customKeys, saveCustomKeys, saveMap, mapFiles }, DEFAULT_PROFILE, (msg) => log(msg));
   log(`mounted ${load.mounted.join(", ")} — ${load.fileCount.toLocaleString()} files`);
   if (wantMap && !mapPath) {
     mapPath = [...load.maps.keys()]

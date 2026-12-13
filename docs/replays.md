@@ -254,7 +254,9 @@ Two of the game's own screens keep and find them:
   "Observers". More than fit scroll under the glue's own `StandardScrollBarTemplate` (the FRAME is
   handed a SCROLLBAR, `buildScrollFrame`). The HIGHLIGHTED row carries a trash can at its far
   right (Lucide's `trash`, the list's row action) that deletes the file from this machine after
-  the game's own `DELETE_REPLAY_MESSAGE` — the question the score screen's Save Replay asks.
+  the game's own `DELETE_REPLAY_MESSAGE` — the question the score screen's Save Replay asks. A
+  RIGHT CLICK on any replay raises the same Delete beside "Open file location"
+  ([`context-menu.md`](context-menu.md)), without picking the row.
 
 ## Watching one
 

@@ -80,7 +80,7 @@ export async function mountLanCreateScreen(
   lobby: LanLobby,
   h: LanCreateHandlers,
 ): Promise<FdfScreen> {
-  const browser = new MapBrowser(vfs, maps);
+  const browser = new MapBrowser(vfs, maps, container);
   /** GlobalStrings' own GAMENAME format — "Local Game (%s)", the name the real client gives a
    *  local game it creates. Filled in from the library the screen is built with. */
   let gameName = `Local Game (${savedPlayerName()})`;

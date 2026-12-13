@@ -43,6 +43,8 @@ interface OpenWar3Plugin {
   getInstall(): Promise<NativeInstallState>;
   pickInstall(): Promise<{ path?: string; refused?: { version: string | null; reignOfChaos: boolean }; cancelled?: boolean }>;
   writeInstallFile(options: { kind: "customKeys" | "map"; name: string; data: string; overwrite?: boolean }): Promise<{ name: string }>;
+  revealMap(options: { path: string }): Promise<void>;
+  deleteMap(options: { path: string }): Promise<void>;
   updateState(): Promise<UpdateState>;
   checkUpdate(): Promise<UpdateState>;
   downloadUpdate(): Promise<void>;
@@ -366,6 +368,12 @@ function install(): void {
     },
     saveMap: async (name: string, bytes: Uint8Array) => {
       await native.writeInstallFile({ kind: "map", name, data: toBase64(bytes) });
+    },
+    // The map list's right-click menu (assets/mapFiles.ts): the folder opens in Android's Files app.
+    // A replay has a Delete alone — it is in the app's private storage, which no Files app shows.
+    mapFiles: {
+      reveal: (path: string) => native.revealMap({ path }),
+      remove: (path: string) => native.deleteMap({ path }),
     },
     // A phone hears no LAN beacon (electron/beacon.mjs is a Node UDP socket): no machines found.
     servers: async () => [],

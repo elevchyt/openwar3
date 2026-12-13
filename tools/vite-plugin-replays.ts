@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
 // The same store the desktop shell writes through (electron/replayStore.mjs).
 import { createReplayStore } from "../electron/replayStore.mjs";
+import { answerReveal } from "./shell-files";
 
 /**
  * Dev: the REPLAY folder (issue #158, src/game/replay.ts) — the repo's own `.replays/`
@@ -14,6 +15,7 @@ import { createReplayStore } from "../electron/replayStore.mjs";
  *   GET  /replays/list                    → [{ name, size, mtime }]
  *   GET  /replays/file?name=N             → <bytes>
  *   POST /replays/delete?name=N           → { ok }     deletes N
+ *   POST /replays/reveal?name=N                       opens N's folder in the file manager
  */
 export function replays(): Plugin {
   return {
@@ -39,6 +41,7 @@ export function replays(): Plugin {
           return res.end(bytes);
         }
         if (req.method === "POST" && url.pathname === "/delete") return json(200, { ok: store.remove(url.searchParams.get("name") ?? "") });
+        if (req.method === "POST" && url.pathname === "/reveal") return void answerReveal(req, res, store.locate(url.searchParams.get("name") ?? ""));
         if (req.method === "POST" && url.pathname === "/keep") return json(200, { name: store.keepLast(url.searchParams.get("name") ?? "") });
         if (req.method === "POST" && url.pathname === "/add") {
           const chunks: Buffer[] = [];

@@ -5229,3 +5229,73 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
 .ow3-plus-tag b, .ow3-plus-tag i { display: block; font-weight: normal; font-style: normal; }
 .ow3-plus-tag b { font-size: 6.6cqh; color: #fcd312; }
 .ow3-plus-tag i { font-size: 4.6cqh; }
+
+/* ---------------------------------------------------------------------------
+   The context menu (ui/contextMenu.ts, docs/context-menu.md) — the one right-click menu, on the
+   glue screens and in a match. */
+.ctx-menu {
+  position: fixed;
+  z-index: 10002;
+  box-sizing: border-box;
+  min-width: calc(var(--stage-h) * 0.13 / 0.6);
+  padding: var(--ctx-pad);
+  font: 400 var(--ctx-font) / 1 var(--game-font);
+  color: #fff;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+  user-select: none;
+  isolation: isolate;
+}
+.ctx-menu::before {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: var(--ctx-inset);
+  background: var(--ctx-fill);
+}
+.ctx-menu::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border: var(--ctx-band) solid transparent;
+  border-image: var(--ctx-edge) var(--ctx-slice) / var(--ctx-band) round;
+  pointer-events: none;
+}
+.ctx-title {
+  color: #fcd312;
+  height: var(--ctx-row);
+  line-height: var(--ctx-row);
+  padding: 0 0.45em;
+  max-width: calc(var(--stage-h) * 0.26 / 0.6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctx-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--ctx-row);
+  padding: 0 0.45em;
+}
+.ctx-label { flex: 1 1 auto; }
+.ctx-key { color: #fcd312; margin-left: 2em; }
+.ctx-check, .ctx-icon { display: none; flex: none; background: center / contain no-repeat; }
+.ctx-has-checks .ctx-check { display: block; width: 1.1em; height: 1.1em; margin-right: 0.35em; }
+.ctx-check.on { background-image: var(--ctx-check); }
+.ctx-has-icons .ctx-icon { display: block; height: calc(var(--ctx-row) * 0.86); aspect-ratio: 1; margin-right: 0.55em; }
+.ctx-arrow.on {
+  width: 0.42em;
+  height: 0.72em;
+  margin-left: 0.5em;
+  background: #fcd312;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.ctx-sep { height: calc(var(--ctx-row) * 0.5); display: flex; align-items: center; }
+.ctx-sep::before { content: ""; flex: 1; height: 1px; margin: 0 0.45em; background: #2b3fb8; }
+/* The row under the pointer: the list box's own band (.fdf-list-row.selected). */
+.ctx-row.on { color: #fcd312; background: #0707a2; }
+.ctx-row.danger { color: #ff5a48; }
+.ctx-row.danger.on { color: #ff8a78; }
+.ctx-row.disabled, .ctx-row.disabled .ctx-key { color: #808080; }
+.ctx-row.disabled .ctx-icon { filter: grayscale(1) brightness(0.6); }

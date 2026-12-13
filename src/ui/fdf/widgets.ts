@@ -104,6 +104,9 @@ export interface ListControl extends Control {
   onChange?: (value: string) => void;
   /** Double-click / Enter on a row — the map list's "just start it" shortcut. */
   onActivate?: (value: string) => void;
+  /** Right click on a row, at (x, y) in client pixels — where a screen raises its context menu
+   *  (ui/contextMenu.ts). A greyed row answers too: it cannot be picked, but it can be deleted. */
+  onContext?: (value: string, x: number, y: number) => void;
 }
 
 export interface CheckBoxControl extends Control {
@@ -684,6 +687,7 @@ export function buildList(el: HTMLElement, f: FdfFrame, scale: number, bar?: Scr
         control.onChange?.(it.value);
       });
       row.addEventListener("dblclick", () => { if (enabled && !it.disabled) control.onActivate?.(it.value); });
+      row.addEventListener("contextmenu", (e) => { if (enabled) control.onContext?.(it.value, e.clientX, e.clientY); });
       rows.appendChild(row);
     }
     scrollbar?.sync();

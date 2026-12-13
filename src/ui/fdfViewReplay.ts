@@ -9,6 +9,8 @@ import {
 } from "./mapBrowser";
 import { widescreen } from "./widescreen";
 import { showGlueDialog } from "./glueDialog";
+import { openContextMenu } from "./contextMenu";
+import { shellErrorText } from "../assets/mapFiles";
 import { isRoc } from "../data/edition";
 import { replayWindowOptions } from "../data/options";
 import { blpToCanvas } from "../render/blputil";
@@ -418,6 +420,9 @@ export function mountViewReplayScreen(
           paint();
         } else watch();
       };
+      list.onContext = (value, x, y) => {
+        if (!value.startsWith(FOLDER) && !busy) replayMenu(value, x, y);
+      };
       if (picked) list.select(picked);
       list.scrollTop = scroll;
     }
@@ -529,6 +534,23 @@ export function mountViewReplayScreen(
     resync();
   }
 
+  /** Right click on a replay: where its file is, and Delete — the trash can's own question. */
+  function replayMenu(name: string, x: number, y: number): void {
+    const reveal = sink?.reveal;
+    openContextMenu(x, y, {
+      title: leafName(name),
+      items: [
+        ...(reveal ? [{
+          label: str("OPEN_FILE_LOCATION", "Open file location"),
+          onPick: () => void reveal(name).catch((err: unknown) => {
+            void showGlueDialog({ container, vfs, buttons: "ok", dimmed: true, text: shellErrorText(err) });
+          }),
+        }] : []),
+        { label: str("DELETE", "Delete"), danger: true, onPick: () => askDelete(name) },
+      ],
+    });
+  }
+
   /** The trash can on the highlighted row: the game's own question first (DELETE_REPLAY_MESSAGE,
    *  on the menus' message box), then the file goes from this machine's replay folder. */
   function askDelete(name: string): void {
@@ -537,6 +559,7 @@ export function mountViewReplayScreen(
       container,
       vfs,
       buttons: "yesno",
+      dimmed: true,
       text: str("DELETE_REPLAY_MESSAGE", "Are you sure you want to delete the replay '%s'?").replace("%s", leafName(name)),
       onConfirm: () => void deleteReplay(name),
     });
@@ -545,7 +568,7 @@ export function mountViewReplayScreen(
   async function deleteReplay(name: string): Promise<void> {
     const gone = await sink?.remove(name).catch(() => false);
     if (!gone) {
-      void showGlueDialog({ container, vfs, buttons: "ok", text: `The replay '${leafName(name)}' could not be deleted.` });
+      void showGlueDialog({ container, vfs, buttons: "ok", dimmed: true, text: `The replay '${leafName(name)}' could not be deleted.` });
       return;
     }
     files = files.filter((f) => f.name !== name);

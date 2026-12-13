@@ -221,6 +221,15 @@ still read the header. And a slice is STREAMED (`InstallStore.RangeStream`), nev
 array: the mount's largest slice is 117 MB, which with FileChannel's temporary copy was past the
 app's 256 MB heap and killed the whole app with an OutOfMemoryError.
 
+## A map's right-click menu
+
+Two fingers tapped on a map raise it ([`context-menu.md`](context-menu.md)). "Open file location"
+opens the map's FOLDER in the system's Files app (`revealMap`: a VIEW of the folder's own document —
+Android has no "show this one file"), and says so when the device has no Files app. Delete goes
+through the same SAF grant the install is read by (`InstallStore.deleteMap`), and is for good: there
+is no trash behind a picked folder. A replay gets Delete alone, since the app's private storage is in
+no Files app. Compiled, not yet tried on a device.
+
 ## The keyboard
 
 The activity is `windowSoftInputMode="adjustNothing"`: the keyboard sits OVER the game and the

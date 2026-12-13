@@ -33,6 +33,7 @@ assert.deepEqual(names(buildPlan(everything)), [
   "test-plan",
   "web:typecheck",
   "relay:test",
+  "files:test",
   "sim:test",
   "jass:test",
   "app:test",

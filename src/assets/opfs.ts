@@ -1,6 +1,7 @@
 import { fileReader, type CascFiles } from "../vfs/casc";
 import type { CustomKeysWriter } from "../data/customKeys";
 import { DOWNLOAD_FOLDER, type MapWriter } from "./downloadedMaps";
+import type { MapFileOps } from "./mapFiles";
 import { decodeGameText } from "../vfs/gameText";
 
 // Asset import + persistence (plan §1.2). Import once → read the user's own WC3
@@ -75,6 +76,8 @@ export interface DirHandle {
   /** The write half, used only by `customKeysWriter` and `mapWriter`. */
   getFileHandle?(name: string, opts: { create: boolean }): Promise<{ createWritable(): Promise<WritableFile> }>;
   getDirectoryHandle?(name: string, opts: { create: boolean }): Promise<DirHandle>;
+  /** Delete a file of this folder — `mapWriter`'s `remove`. */
+  removeEntry?(name: string): Promise<void>;
   queryPermission?(opts: { mode: "readwrite" }): Promise<"granted" | "denied" | "prompt">;
   requestPermission?(opts: { mode: "readwrite" }): Promise<"granted" | "denied" | "prompt">;
 }
@@ -113,7 +116,7 @@ function customKeysWriter(dir: DirHandle, name: string): CustomKeysWriter | unde
  * itself comes seconds later, when the download ends and the gesture is long spent. A handle with no
  * permission API to ask (an older build's copy in OPFS, `storedInstall`) answers granted.
  */
-function mapWriter(root: DirHandle): { write: MapWriter; ask: () => Promise<boolean> } | undefined {
+function mapWriter(root: DirHandle): { write: MapWriter; ask: () => Promise<boolean>; remove: MapFileOps["remove"] } | undefined {
   if (!root.getDirectoryHandle) return undefined;
   const ask = async (): Promise<boolean> => {
     if ((await root.queryPermission?.({ mode: "readwrite" })) === "granted") return true;
@@ -135,7 +138,20 @@ function mapWriter(root: DirHandle): { write: MapWriter; ask: () => Promise<bool
     await out.write(bytes);
     await out.close();
   };
-  return { write, ask };
+  // The map list's Delete (assets/mapFiles.ts). Its Yes is the click the permission prompt needs.
+  const remove = async (path: string): Promise<void> => {
+    if (!(await ask())) throw new Error("Permission to write to the Warcraft III folder was refused.");
+    const parts = path.split("\\");
+    const name = parts.pop()!;
+    try {
+      let dir = root;
+      for (const part of parts) dir = await dir.getDirectoryHandle!(part, { create: false });
+      await dir.removeEntry!(name);
+    } catch (err) {
+      if ((err as DOMException).name !== "NotFoundError") throw err; // already gone is gone
+    }
+  };
+  return { write, ask, remove };
 }
 
 const isMpq = (name: string): boolean => name.toLowerCase().endsWith(".mpq");
@@ -172,6 +188,8 @@ export interface PickedInstall {
   /** Ask for the write access `saveMap` needs while a click is in hand — the browser's picker
    *  only; every other door can write without asking. */
   askMapWrite?: () => Promise<boolean>;
+  /** What the map list's right-click menu may do with a map's file (assets/mapFiles.ts). */
+  mapFiles?: MapFileOps;
 }
 
 /**
@@ -271,7 +289,7 @@ export async function readInstallDir(handle: DirHandle): Promise<PickedInstall> 
     casc: casc.buildInfo ? casc : null,
     customKeys,
     saveCustomKeys: customKeysWriter(keysDir, keysName),
-    ...(maps ? { saveMap: maps.write, askMapWrite: maps.ask } : {}),
+    ...(maps ? { saveMap: maps.write, askMapWrite: maps.ask, mapFiles: { remove: maps.remove } } : {}),
   };
 }
 

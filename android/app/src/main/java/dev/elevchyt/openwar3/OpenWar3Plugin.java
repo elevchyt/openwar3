@@ -1,8 +1,10 @@
 package dev.elevchyt.openwar3;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
@@ -124,6 +126,46 @@ public class OpenWar3Plugin extends Plugin {
                 call.resolve(o);
             } catch (Exception e) {
                 call.reject(e.getMessage() != null ? e.getMessage() : e.toString());
+            }
+        });
+    }
+
+    /** Delete a map — the map list's right-click menu (src/assets/mapFiles.ts). */
+    @PluginMethod
+    public void deleteMap(PluginCall call) {
+        String path = call.getString("path", "");
+        getBridge().execute(() -> {
+            try {
+                store.deleteMap(path);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : e.toString());
+            }
+        });
+    }
+
+    /**
+     * Open a map's folder in Android's Files app. Android has no "show this file": the nearest is
+     * a VIEW of the folder's own document, which the system's Files app answers. A device without
+     * one (some TV boxes) says so.
+     */
+    @PluginMethod
+    public void revealMap(PluginCall call) {
+        String path = call.getString("path", "");
+        getBridge().execute(() -> {
+            Uri folder = store.mapFolder(path);
+            if (folder == null) {
+                call.reject("The file is no longer there.");
+                return;
+            }
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR);
+            view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                getContext().startActivity(view);
+                call.resolve();
+            } catch (ActivityNotFoundException | SecurityException e) {
+                call.reject("This device has no Files app that can open the folder.");
             }
         });
     }

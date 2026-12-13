@@ -33,6 +33,7 @@ export const STEPS = [
   { name: "test-plan", cmd: "node tools/test-plan-test.mjs" },
   { name: "web:typecheck", cmd: "pnpm web:typecheck", needs: ["web"] },
   { name: "relay:test", cmd: "pnpm relay:test" },
+  { name: "files:test", cmd: "pnpm files:test" },
   { name: "sim:test", cmd: "pnpm sim:test" },
   { name: "jass:test", cmd: "pnpm jass:test" },
   { name: "app:test", cmd: "pnpm app:test", needs: ["dist"] },

@@ -100,6 +100,8 @@ contextBridge.exposeInMainWorld("ow3native", {
     list: () => ipcRenderer.invoke("ow3:replay-list"),
     read: (name) => ipcRenderer.invoke("ow3:replay-read", String(name ?? "")),
     remove: (name) => ipcRenderer.invoke("ow3:replay-delete", String(name ?? "")),
+    /** Open the replay's folder in the system's file manager, the file selected. */
+    reveal: (name) => ipcRenderer.invoke("ow3:replay-reveal", String(name ?? "")),
     /** Another version's replay (electron/replayBundles.mjs): `{ size, usable }` when that
      *  version published replay files, or null. */
     bundleInfo: (version) => ipcRenderer.invoke("ow3:replay-bundle-info", String(version ?? "")),
@@ -140,6 +142,13 @@ contextBridge.exposeInMainWorld("ow3native", {
   /** Keep a map a LAN game handed us, in the install's Maps\Download\ (src/assets/downloadedMaps.ts).
    *  The page names a FILE, never a folder: the shell puts it in that one folder or nowhere. */
   saveMap: (name, bytes) => ipcRenderer.invoke("ow3:map-save", String(name), bytes),
+  /** The map list's right-click menu (src/assets/mapFiles.ts): open a map's folder in the system's
+   *  file manager, and delete one (to the trash). A map is named by its key on the list, and the
+   *  shell answers only for a map file under the install's `Maps` folder. */
+  mapFiles: {
+    reveal: (path) => ipcRenderer.invoke("ow3:map-reveal", String(path ?? "")),
+    remove: (path) => ipcRenderer.invoke("ow3:map-delete", String(path ?? "")),
+  },
   /**
    * The map list's Download Maps dialog (src/ui/mapSites.ts, electron/mapSitesView.mjs).
    * `fetch` reads an EpicWar page or file — the shell refuses any other address

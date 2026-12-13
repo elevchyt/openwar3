@@ -103,6 +103,7 @@ import { MenuScene } from "./render/menuScene";
 import { applyMenuCursor } from "./ui/cursor";
 import { applyGameFont } from "./ui/gameFont";
 import { setGameTipSkin } from "./ui/gameTip";
+import { setContextMenuSkin } from "./ui/contextMenu";
 import { tooltipSkinVars } from "./ui/hud";
 import { blpToCanvas } from "./render/blputil";
 
@@ -1826,10 +1827,12 @@ function mountInstall(load: GateLoad): void {
   // Every `setGameTip` hover hint from here on wears the game's tooltip art (the command card's border strip
   // and fill), menus included — the update prompt's release link is up before any screen that
   // could otherwise have dressed it (src/ui/updatePrompt.ts).
-  setGameTipSkin(tooltipSkinVars((path) => {
+  const blp = (path: string): HTMLCanvasElement | null => {
     const bytes = load.vfs.rawBytes(path);
     return bytes ? blpToCanvas(bytes) : null;
-  }));
+  };
+  setGameTipSkin(tooltipSkinVars(blp));
+  setContextMenuSkin(blp); // …and so does every right-click menu (src/ui/contextMenu.ts)
   // Audio: every sound comes out of the archives, so this is the first moment it can exist.
   // The gate button the player just pressed is also the gesture that opens the browser's
   // autoplay gate, so the theme can start with the menu.

@@ -56,6 +56,7 @@
     "relay": "node server/relay.mjs",
     "relay-kill": "node server/relay-kill.mjs",
     "relay:test": "node tools/run-tests.mjs relay",
+    "files:test": "node tools/run-tests.mjs files",
     "loopback:test": "node tools/loopback-test.mjs",
     "test:free": "node tools/run-tests.mjs relay sim jass --free",
     "web:typecheck": "pnpm --dir web typecheck"

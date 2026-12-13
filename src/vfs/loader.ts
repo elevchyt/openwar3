@@ -6,6 +6,7 @@ import { installMaps, type PickedInstall } from "../assets/opfs";
 import { checkVersion, UnsupportedBuildError, unsupportedMpqMessage } from "./version";
 import { setCustomKeys } from "../data/customKeys";
 import { setMapWriter } from "../assets/downloadedMaps";
+import { setMapFileOps } from "../assets/mapFiles";
 import { EditionDataSource } from "./edition";
 import { PatchDataSource } from "./patch";
 import { DerivedArtDataSource } from "./derivedArt";
@@ -61,6 +62,8 @@ export async function loadProfile(
   // …and the writer that keeps a map a LAN game hands us, in `Maps\Download\` — the same one
   // door, for the same reason (src/assets/downloadedMaps.ts).
   setMapWriter(install.saveMap ?? null, install.askMapWrite ?? null);
+  // …and what the map list's right-click menu may do with a map's file (src/assets/mapFiles.ts).
+  setMapFileOps(install.mapFiles ?? null);
 
   const maps = installMaps(install.files);
 

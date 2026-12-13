@@ -329,6 +329,12 @@ export const SUITES = {
     tests: ["relay-test.mjs", "loopback-test.mjs", "relay-log-sweep-test.mjs"],
   },
 
+  // What the desktop shell may do to a file the page names (the maps' and replays' right-click
+  // menu). A folder of its own making, so no game data and no build.
+  files: {
+    tests: ["map-files-test.mjs"],
+  },
+
   // The desktop shell's local server, the LAN beacon and the replay bundle. Tests the BUILT
   // app, so it needs `dist/` (`pnpm build`).
   app: {

@@ -1203,6 +1203,14 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   channel; a neutral body's `owner` is −1 (ask `isCreep`), never slot 12. The "Computer+ Compatible" sash on a map's details
   (`src/ui/plusBadge.ts`) is for CUSTOM maps only, off `src/ai/plus/customMaps.ts`: a new map AI goes
   in that list.
+- **Context menus (right click):** read [`docs/context-menu.md`](docs/context-menu.md) before adding
+  one. There is ONE, [`src/ui/contextMenu.ts`](src/ui/contextMenu.ts): call `openContextMenu(x, y,
+  { title, items })`, never draw or restyle another. Its look (the glue pulldown's blue list) is the
+  developer's pick. A row that cannot work on this platform is LEFT OUT, and a Delete asks first on
+  `showGlueDialog({ buttons: "yesno", dimmed: true })` — the dark backdrop our own modals stand on.
+  On an FDF list it is `ListControl.onContext`. Maps and replays have one (Open file location,
+  Delete); the page only names a file, and the shell (`mapOnDisk`, `electron/install.mjs`) decides
+  whether it may be touched.
 - **Download Maps:** read the headers of [`src/ui/mapSites.ts`](src/ui/mapSites.ts) and
   [`electron/mapSitesView.mjs`](electron/mapSitesView.mjs) before touching the map list's
   download glyph (right end of the search box) or its dialog. EpicWar is READ — searched and

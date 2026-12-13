@@ -1,4 +1,5 @@
 import type { PickedInstall, InstallFiles } from "./opfs";
+import type { MapFileOps } from "./mapFiles";
 import { isMpqEraInstall, MPQ_ERA_ORDER } from "../vfs/mpqEra";
 import type { RefusedFolder } from "../vfs/version";
 import {
@@ -50,6 +51,8 @@ interface NativeBridge {
   saveCustomKeys?(bytes: Uint8Array): Promise<void>;
   /** Keep a map a LAN game handed us in `Maps\Download\`. Absent on a shell older than it. */
   saveMap?(name: string, bytes: Uint8Array): Promise<void>;
+  /** The map list's right-click menu (assets/mapFiles.ts). Absent on a shell older than it. */
+  mapFiles?: MapFileOps;
   /** Where the install's two routes are served, when not at `ow3-install://local` — the Android
    *  app serves them on the page's own origin (src/platform/android.ts), because its WebView
    *  will not fetch a scheme it does not know. */
@@ -261,5 +264,5 @@ export async function loadNativeInstall(): Promise<PickedInstall> {
   // …and so does a map a LAN game hands us (assets/downloadedMaps.ts), for the same reason.
   const saveMap = native?.saveMap ? (name: string, bytes: Uint8Array) => native.saveMap!(name, bytes) : undefined;
 
-  return { files, casc: manifest.casc && !mpqEra ? await fetchCasc(fileUrl, manifest.casc) : null, customKeys, saveCustomKeys, saveMap };
+  return { files, casc: manifest.casc && !mpqEra ? await fetchCasc(fileUrl, manifest.casc) : null, customKeys, saveCustomKeys, saveMap, mapFiles: native?.mapFiles };
 }

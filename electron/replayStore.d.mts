@@ -19,6 +19,8 @@ export interface ReplayStore {
   list(): Array<{ name: string; size: number; mtime: number }>;
   /** One replay's bytes, or null. */
   read(name: string): Uint8Array | null;
+  /** Where one replay is on the disk, or null when it is not there. */
+  locate(name: string): string | null;
   /** Delete one replay; true when it is gone. */
   remove(name: string): boolean;
 }

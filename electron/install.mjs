@@ -17,7 +17,7 @@
 // paths in it speak WC3's `\` separator so they can be used as `InstallFiles` keys verbatim.
 
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 
@@ -181,6 +181,33 @@ export async function writeDownloadedMap(root, name, bytes, { overwrite = true }
   }
   await writeFile(join(dir, written), data);
   return written;
+}
+
+/**
+ * The file a map on the page's list stands for, or null — the map list's right-click menu
+ * (src/assets/mapFiles.ts). The page names it by the key the MANIFEST gave it, and nothing else in
+ * the folder answers: it must be a `.w3m`/`.w3x` under `Maps\`, and still inside the install once
+ * resolved. So neither of the two things done with it can reach the game's own archives.
+ */
+export function mapOnDisk(root, path) {
+  if (!root || typeof path !== "string" || !/^maps[\\/]/i.test(path) || !MAP.test(path)) return null;
+  const full = safeJoin(root, path);
+  const maps = full && resolve(root, path.slice(0, 4));
+  return full && full.startsWith(maps + sep) ? full : null;
+}
+
+/**
+ * Delete a map (the player has said Yes). `trash` is the shell's way to the system's trash, tried
+ * first because the file is the player's own; a disk that has none — a network share, a USB stick,
+ * a Linux desktop without one — loses the file outright, which is what was asked. A map already
+ * gone (deleted in the file manager meanwhile) is simply gone.
+ */
+export async function removeMap(root, path, trash) {
+  const full = mapOnDisk(root, path);
+  if (!full) throw new Error("Not a map of this install.");
+  if (!existsSync(full)) return;
+  await trash(full).catch((err) => console.warn(`[install] no trash for ${full}: ${err?.message ?? err}`));
+  if (existsSync(full)) await unlink(full);
 }
 
 /** The build every install is turned INTO (src/vfs/normalize.ts). MUST equal `REQUIRED_VERSION` in src/vfs/version.ts, which states

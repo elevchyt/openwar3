@@ -431,6 +431,38 @@ final class InstallStore {
         }
     }
 
+    // --- the map list's right-click menu (install.mjs mapOnDisk / removeMap) ---------------------
+
+    /** The map the page named by its key on the list, or null: only a map file under `Maps`. */
+    private Node mapNode(String rel) {
+        if (rel == null || !rel.matches("(?i)^maps[\\\\/].*") || !MAP.matcher(rel).matches()) return null;
+        index.remove(key(rel)); // ask the folder, not the index: the file may have gone meanwhile
+        Node n = resolve(rel);
+        return n == null || n.dir ? null : n;
+    }
+
+    /** The folder a map is in, as a document the system's Files app can open, or null. */
+    synchronized Uri mapFolder(String rel) {
+        Node map = mapNode(rel);
+        if (map == null) return null;
+        Node dir = resolve(rel.substring(0, Math.max(rel.lastIndexOf('\\'), rel.lastIndexOf('/'))));
+        // The plain document, not the one inside our tree: the Files app opens it by its own right,
+        // and it is the plain one it knows how to walk to.
+        return dir == null ? null : DocumentsContract.buildDocumentUri(tree.getAuthority(), dir.docId);
+    }
+
+    /** Delete a map. One already gone is simply gone. There is no trash behind a SAF folder. */
+    synchronized void deleteMap(String rel) throws IOException {
+        Node map = mapNode(rel);
+        if (map == null) return;
+        Open held = open.remove(map.docId);
+        if (held != null) held.close();
+        if (!DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, map.docId))) {
+            throw new IOException("Android could not delete " + map.name + ".");
+        }
+        index.remove(key(map.rel));
+    }
+
     // --- serving the page --------------------------------------------------------------------
 
     private static Map<String, String> headers() {

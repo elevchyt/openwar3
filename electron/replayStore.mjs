@@ -111,6 +111,12 @@ export function createReplayStore(dir, opts = {}) {
         return null;
       }
     },
+    /** Where one replay is on the disk, or null when it is not there (the View Replay list's
+     *  "Open file location"). */
+    locate(name) {
+      const file = pathOf(name);
+      return file && existsSync(file) ? file : null;
+    },
     /** Delete one replay (the Save Replay panel's Delete). True when it is gone. */
     remove(name) {
       const file = pathOf(name);

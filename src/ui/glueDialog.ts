@@ -35,7 +35,8 @@ export interface GlueDialogOptions {
    * about the screen you are looking at ("delete this profile?"), and pushing that screen back
    * would be answering a different question. On by OpenWar3's OWN modals — an update is not
    * about the main menu, it is about the game — which is the same line src/style.css draws for
-   * the Join Server panel.
+   * the Join Server panel. On too for a question a context menu raised (ui/contextMenu.ts): its
+   * Delete takes a FILE off the disk, which is not about the screen either.
    */
   dimmed?: boolean;
 }

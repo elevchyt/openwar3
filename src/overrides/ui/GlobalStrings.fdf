@@ -25,6 +25,12 @@ StringList {
     // is a mode rather than a guest list.
     COLON_OBSERVER_MODE         "Observer Mode:",
 
+    // The right-click menu on a map and on a replay (src/ui/contextMenu.ts). Its other row is the
+    // game's own DELETE; the question that one asks of a map is worded as the game's
+    // DELETE_REPLAY_MESSAGE is, because the game never offered to delete a map.
+    OPEN_FILE_LOCATION          "Open file location",
+    DELETE_MAP_MESSAGE          "Are you sure you want to delete the map '%s'?",
+
     // Options → Gameplay, directly under AUTOSAVE_REPLAY ("Automatically Save Replays").
     COMPUTER_PLUS_DEFAULT       "Use Computer+ as default AI",
 
