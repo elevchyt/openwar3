@@ -39,7 +39,9 @@ Normal was close to even when it was last measured, and is where tuning should s
 
 `src/ai/plus/customMaps.ts` answers it from the archive alone, with the same markers the seating uses,
 for the map details' minimap (`src/ui/plusBadge.ts`): CUSTOM maps only, since Computer+ plays every
-melee map. A new map AI is added to that list too.
+melee map. A map whose w3i melee flag is clear but whose script runs the whole Melee Initialization
+(nearly every ladder map W3Champions hosts, and the ATR ones) is a melee map here. The sash fades out
+under the pointer, so the corner it covers can be read. A new map AI is added to that list too.
 
 ## What the map asked of the engine
 

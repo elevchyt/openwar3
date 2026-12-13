@@ -9,7 +9,7 @@
 // Authority-side AI code must not be pulled into the menu for this: what is imported is the five
 // `map.ts` files, which are constants and predicates.
 
-import { runsMeleeInit, type MapClassification } from "../../world/mapKind";
+import type { MapClassification } from "../../world/mapKind";
 import { isBalanceScript } from "./balance/map";
 import { isCandyWarScript } from "./candy/map";
 import { isGrandPrixScript } from "./grandprix/map";
@@ -19,10 +19,14 @@ import { isWarChasersScript } from "./warchasers/map";
 const answers = new WeakMap<MapClassification, boolean>();
 
 /**
- * Is this a custom map Computer+ plays? The ones that have a Computer+ of their own, and the ALTERED
- * melee ones (`runsMeleeInit`: a custom map by its w3i, a melee match by its script). A MELEE map
- * answers no: it plays every one of them, so saying so there says nothing (the developer's call) —
- * what a player cannot tell is which of the custom ones it can.
+ * Is this a custom map Computer+ plays — one that has a Computer+ of its own? A MELEE map answers
+ * no: it plays every one of them, so saying so there says nothing (the developer's call) — what a
+ * player cannot tell is which of the custom ones it can.
+ *
+ * "Melee" is not the w3i flag alone. A ladder map has it CLEAR and is a melee map all the same: its
+ * script runs the whole Melee Initialization (world/mapKind.ts `runsMeleeInit`), as 75 of the 91 maps
+ * W3Champions hosts do, and the ATR ones. Computer+ is seated on those too, and they answer no here
+ * for the same reason. Nothing needs to ask: no map with a Computer+ of its own runs it.
  *
  * The script is read as TEXT here: a marker is a global's or a function's name, and a name that
  * stands whole in the source is declared in it. Kept per map, since the pane is filled again on
@@ -33,8 +37,8 @@ export function customMapForPlus(map: MapClassification): boolean {
   if (known !== undefined) return known;
   const { source } = map.script;
   const names = { has: (name: string): boolean => source.includes(name) && new RegExp(`\\b${name}\\b`).test(source) };
-  const answer = !map.isMelee && (runsMeleeInit(map.script)
-    || [isCandyWarScript, isWarChasersScript, isGrandPrixScript, isBalanceScript, isMiniDotaScript].some((is) => is(names)));
+  const answer = !map.isMelee
+    && [isCandyWarScript, isWarChasersScript, isGrandPrixScript, isBalanceScript, isMiniDotaScript].some((is) => is(names));
   answers.set(map, answer);
   return answer;
 }

@@ -36,7 +36,7 @@ check("…and the other one, a loaded save's copy included", enemySide(WEST) ===
 // --- may it be played: the sash ---------------------------------------------------------------
 const map = (source, isMelee = false, meleeFuncs = []) => ({ isMelee, script: { source, meleeFuncs } });
 check("a melee map wears no sash, whatever its script says", !customMapForPlus(map("", true)) && !customMapForPlus(map("", true, [...MELEE_INIT_FUNCS])));
-check("an altered melee map (a custom one) does", customMapForPlus(map("", false, [...MELEE_INIT_FUNCS])));
+check("…nor does one that is melee by its script alone (a W3Champions ladder map)", !customMapForPlus(map("", false, [...MELEE_INIT_FUNCS])));
 check("Mini Dota is", customMapForPlus(map(MINI_DOTA_FUNCTIONS.map((f) => `function ${f} takes nothing returns nothing`).join("\n"))));
 check("Extreme Candy War is", customMapForPlus(map(CANDY_SCRIPT_MARKERS.map((g) => `trigger ${g} = null`).join("\n"))));
 check("a name inside a longer one is not it", !customMapForPlus(map(CANDY_SCRIPT_MARKERS.map((g) => `trigger ${g}_2 = null`).join("\n"))));

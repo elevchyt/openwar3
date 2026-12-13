@@ -5199,7 +5199,9 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
 
 /* "Computer+ Compatible" over a map's details (ui/plusBadge.ts): a sash across the corner of the
    minimap. Ours. The layer is the minimap's own box and the type is sized in IT (cqh), so the sash
-   is one proportion of the picture on every screen that shows the pane. */
+   is one proportion of the picture on every screen that shows the pane. Pointing at it fades it out,
+   in case it covers something — by OPACITY, which leaves it there to be pointed at (`visibility` or
+   `display` would lose the hover and flicker). */
 .ow3-plus-badge { position: absolute; inset: 0; overflow: hidden; container-type: size; pointer-events: none; }
 .ow3-plus-tag {
   position: absolute; right: -19cqh; top: 13cqh; width: 72cqh; padding: 1.8cqh 0 1.6cqh;
@@ -5207,7 +5209,9 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
   font-family: var(--game-font); color: #fff; text-shadow: 0 0.5cqh 0.5cqh #000;
   background: linear-gradient(to bottom, #2c55b4, #16296a);
   box-shadow: 0 0 0 0.6cqh #d8b45a, 0 1cqh 2.4cqh rgba(0, 0, 0, 0.8);
+  transition: opacity 0.25s;
 }
+.ow3-plus-tag:hover, .ow3-plus-tag.pad-hover { opacity: 0; }
 .ow3-plus-tag b, .ow3-plus-tag i { display: block; font-weight: normal; font-style: normal; }
 .ow3-plus-tag b { font-size: 6.6cqh; color: #fcd312; }
 .ow3-plus-tag i { font-size: 4.6cqh; }
