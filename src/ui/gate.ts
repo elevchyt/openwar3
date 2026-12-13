@@ -99,13 +99,18 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   cancelLink.textContent = "Cancel";
   cancelLink.hidden = true;
 
-  /** `cancelable` puts the Cancel link under the bar — a player watching "Loading game data…" may
+  /** The bar takes the button's place, and the "Select your…" lines go with the button: they ask
+   *  for a folder, and while one is loading there is nothing to select. Both come back together on
+   *  a failure or a Cancel.
+   *
+   *  `cancelable` puts the Cancel link under the bar — a player watching "Loading game data…" may
    *  have realised it is the WRONG folder (or the desktop app went straight into the one it
    *  remembered), and the way out is back to this screen's choice, not a wait for a menu they did
    *  not want. */
   const showBar = (on: boolean, cancelable = false): void => {
     bar.root.hidden = !on;
     btn.root.hidden = on;
+    sub.hidden = on;
     cancelLink.hidden = !on || !cancelable;
   };
 
@@ -237,8 +242,10 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
 
   // The desktop app's ordinary launch: it already knows where the install is, so nothing here is
   // ever seen — this screen exists for the first run and for the day the folder moves.
+  // The words wait for the answer too, or they would flash up in front of every such launch.
   if (native) {
     btn.setDisabled(true);
+    sub.hidden = true;
     void rememberedInstall().catch(() => ({ path: null, valid: false, present: false, version: null })).then(({ path, valid, present, version }) => {
       if (valid) return mount(loadNativeInstall);
       // A remembered folder that cannot be used is NAMED, and named for the right reason:
@@ -247,6 +254,7 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
       // moved. The game checks the version at every launch (src/vfs/version.ts), so this is the
       // screen a player who updated Warcraft III between sessions arrives at.
       btn.setDisabled(false);
+      sub.hidden = false;
       if (path && !present) fail(`Your Warcraft III folder is no longer at ${path}.`);
       else if (path) fail(wrongVersionMessage(version));
     });
@@ -256,9 +264,11 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   // origin's storage is this browser's install, so it is mounted without asking (src/assets/opfs.ts).
   if (!native) {
     btn.setDisabled(true);
+    sub.hidden = true;
     void storedInstall().catch(() => null).then((install) => {
       if (install) return mount(async () => install);
       btn.setDisabled(false);
+      sub.hidden = false;
     });
   }
 
