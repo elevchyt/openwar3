@@ -1058,7 +1058,8 @@ at every rank, and their waves are a second apart. DotA's table can — Upheaval
 waves with Cast 1 and a real ten-second channel, Decay / Vacuum / Smoke Screen are ten waves
 with no Cast and are instant in the real client — so `waveSchedule` (`src/sim/spells.ts`) reads
 the column, and a wave spell with no Casting Time is no channel: the caster is free when the
-cast is done.
+cast is done. It is the gap and nothing else: the wind-up in front of the first wave is the
+caster's bare Cast Point (docs/spell-fx.md "Field channels").
 
 **Interface art is the map's too.** The HUD's own textures and models are asked of the map
 archive before the install (`blpCanvas` / `modelBytes` on the HUD driver), as every world asset

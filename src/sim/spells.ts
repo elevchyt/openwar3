@@ -507,6 +507,7 @@ export interface SpellFieldInit {
    *  (see AbilityDef.fxLoopSound / effectSoundLooped), carried on the field so the renderer
    *  can key one loop per field without having to find the ability again. */
   loopSound?: string;
+  artGap?: number; // seconds between one wave's copies of `art` appearing (default 0: all at once). See SHARD_GAP.
   artPerWave?: number; // how many copies of `art` to scatter across the area each wave (default 1).
   //                      WC3's Blizzard rains a handful of shards per wave, not a single one.
   waveSound?: boolean; // cue the art's folder WAV once per wave (Blizzard's shard fall).
@@ -789,6 +790,11 @@ const IMPALE_AIR_GROUP = "impaleAir";
  *  lingering on the ground. So a wave hurts you 0.8s after it appears in the sky —
  *  you can walk out from under a Blizzard you see coming. */
 const SHARD_FALL = 0.8;
+/** A wave's shards do not come down together: they are thrown one after another, this far apart.
+ *  Measured off a 60 fps recording of the real client's Blizzard, six shards a wave: the impact
+ *  flashes of three waves came at 8.77 / 8.82 / 8.87 / 8.90 / 8.95 / 9.00 s, and the waves before
+ *  and after it the same to a frame. Rain of Fire's rocks fall in the same file. */
+const SHARD_GAP = 0.05;
 
 // Flame Strike models, straight from the real game data (War3x, Abilities\Spells\Human\
 // FlameStrike\). The ability's Specialart lists FlameStrike1,FlameStrike2,FlameStrike
@@ -1014,6 +1020,12 @@ export const FIELD_PIERCES_SPELL_IMMUNITY = new Set(["AUdd", "AEsf", "ANst", "AO
  *
  * Ten waves and nothing else separates Decay from Upheaval but the Casting Time, so ten waves
  * of no time at all is no channel: the caster is free when the cast is done.
+ *
+ * **And the gap is ALL it is: it is not waited out in front of the first wave as well.** Both
+ * spells were recorded off the real client at 60 fps (Archmage, then Pit Lord, rank 1): the mana
+ * goes exactly one unit Cast Point after the order is taken up (0.30 s and 0.75 s), the first wave
+ * is thrown on that instant, and the rest follow it a second apart. Adding the column to the
+ * wind-up too (world.ts CAST_TIME_IS_NOT_A_WINDUP) started the rain one second late.
  */
 export function waveSchedule(lvl: AbilityLevel): { waves: number; interval: number } {
   return { waves: d(lvl, 0, 6), interval: Math.max(0, lvl.castTime || 0) };
@@ -1052,6 +1064,7 @@ function waveField(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number
     art,
     loopSound: fieldLoop(def),
     artPerWave: Math.max(0, d(lvl, 2, 6)), // DataC "Number of Shards": 6/7/10 by rank; 0 draws none
+    artGap: SHARD_GAP,
     waveSound: true,
     impactDelay: SHARD_FALL,
     buildingReduction: d(lvl, 3, 0), // DataD

@@ -319,6 +319,12 @@ in the world has to go with it. There are two shapes, and they need different te
   Death the same frame. Not every field's effect-object art is a shard to scatter: Starfall's
   is that caster swirl, and its stars are the BUFF row's (`[AEsd]` StarfallTarget), played on
   each unit a wave hurts and riding it (`hitArt`).
+  **When it rains** was read off 60 fps recordings of the real client (Blizzard and Rain of Fire,
+  rank 1). The mana goes and the first wave is thrown at the caster's bare Cast Point (0.30 s for
+  the Archmage, 0.75 s for the Pit Lord), and a wave follows every `Cast1` = 1 s: that column is
+  the gap and is never waited out in front as well (`CAST_TIME_IS_NOT_A_WINDUP`). A wave's shards
+  are thrown one after another, 0.05 s apart (`SHARD_GAP`), and each falls for its model's own
+  0.77 s from about 1040 above the ground, so the first impact is ~0.8 s after the mana goes.
 * **The Drain** (`AHdr` — Life Drain / Siphon Mana) — the effect is a pair of ordinary timed
   BUFFS, one on each end, and a buff does not know its caster walked away. `tickDrains` runs
   the same interrupt test and strips the drain buffs off **both** units, then cuts the beam by

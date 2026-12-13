@@ -549,7 +549,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   building, and what keeps the Wand of Mana Stealing off an Arcane Vault is its mana rule — a
   Moon Well, which has a pool, stays legal.
 - **A spell pressed during another's wind-up is KEPT** (`SimWorld.keepCast`, the developer's
-  request). A wind-up (Cast Point + the row's Casting Time — 1.3 s for a Blizzard) takes no orders,
+  request). A wind-up (Cast Point + the row's Casting Time, where that column is one) takes no orders,
   so the second of two quick spells was lost. A PLAYER's press now waits as a `held` queue entry and
   starts when the caster is free: the instant a one-shot spell goes off, or at a channel's END. It
   comes before auto-acquire (a map may stop the channel itself between ticks). Once a channel is

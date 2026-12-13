@@ -148,6 +148,7 @@ export const SUITES = {
     "sim-spells-test.cjs",
     { file: "sim-cast-range-buffer-test.cjs", data: true },
     { file: "sim-cast-hold-test.cjs", data: true },
+    { file: "sim-wave-spell-timing-test.cjs", data: true },
     { file: "sim-parasite-test.cjs", data: true },
     "sim-corpse-test.cjs",
     { file: "sim-autocast-manual-test.cjs", data: true },

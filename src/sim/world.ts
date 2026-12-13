@@ -4010,9 +4010,8 @@ const CAST_START_ART: Record<string, (d: AbilityDef) => { art: string; follow: b
 /**
  * Abilities whose `Cast` column is NOT a casting time.
  *
- * AbilityData.slk's `Cast` is a wind-up for the spells that have one (Blizzard 1.0, Flame
- * Strike 0.9/1.33, Rain of Fire 1.0 — the Archmage really does hold his staff up before the
- * first shard). But the column is a free number, and several rows use it for something else
+ * AbilityData.slk's `Cast` is a wind-up for the spells that have one (Flame Strike 0.9/1.33,
+ * Possession 1.0). But the column is a free number, and several rows use it for something else
  * entirely. Shadow Strike's own Ubertip is the proof, quoting the field as an interval:
  *
  *     "…dealing <AEsh,DataE1> initial damage, and <AEsh,DataA1> damage every
@@ -4030,8 +4029,14 @@ const CAST_START_ART: Record<string, (d: AbilityDef) => { art: string; follow: b
  * the revive delay) doesn't run through the ordinary cast path and needs no entry. The OBSIDIAN STATUE's `Arpl`/`Arpm` borrow the column too (`Cast1`
  * = 6 is "Maximum Units Affected") and DO run through it — they are in `NO_WINDUP` below,
  * which zeroes the whole wind-up rather than just this term of it.
+ *
+ * Blizzard and Rain of Fire (`WAVE_FIELDS`) are the same story: their 1.0 is the gap BETWEEN
+ * waves (spells.ts waveSchedule) and was being spent twice, once there and once here. The real
+ * client pays the mana and throws the first wave at the caster's bare Cast Point — 0.30 s after
+ * the order for the Archmage, 0.75 s for the Pit Lord, off a 60 fps recording of each — so ours
+ * began to rain a whole second late.
  */
-const CAST_TIME_IS_NOT_A_WINDUP = new Set(["AEsh", "ANpa", "Arpb"]); // Arpb: Replenish's Cast1 6 is the family's "Max Units Affected" too
+const CAST_TIME_IS_NOT_A_WINDUP = new Set([...WAVE_FIELDS, "AEsh", "ANpa", "Arpb"]); // Arpb: Replenish's Cast1 6 is the family's "Max Units Affected" too
 /** Abilities whose CAST ANIMATION runs for the ability's whole duration even though the
  *  caster is free to walk and fight through it — so they are NOT in CHANNELED, which would
  *  pin them in place. Bladestorm is the only one in 1.30: the Blademaster spins for `Dur1` =
@@ -13871,8 +13876,8 @@ export class SimWorld {
 
   /**
    * Keep a spell a player PRESSED while the caster was winding up another one, and cast it as
-   * soon as the caster is free (developer request). The wind-up takes no orders, and it is not
-   * short — the Archmage's Blizzard is 0.3 + 1.0 s — so Blizzard and then Rain of Fire in one
+   * soon as the caster is free (developer request). The wind-up takes no orders — 0.3 s of the
+   * Archmage's Blizzard, 0.75 s of the Pit Lord's Rain of Fire — so Blizzard and then Rain of Fire in one
    * breath lost the second spell without a word.
    *
    * "Free" is the instant a one-shot spell goes off (tickCast skips the backswing, which is what
@@ -19418,8 +19423,8 @@ export class SimWorld {
       u.desiredFacing = u.facing;
       // Wind-up before the effect = the unit's Cast Point PLUS the ability's own
       // Casting Time (they add — hiveworkshop "Cast Point and Backswing" 265781;
-      // castPoint 0 → an instant cast). Storm Bolt = MK's 0.4; Blizzard = Archmage's
-      // 0.3 + the spell's 1.0 Casting Time = 1.3s before the first shard.
+      // castPoint 0 → an instant cast). Storm Bolt = MK's 0.4; Possession = the Banshee's
+      // plus the spell's 1.0. Blizzard's 1.0 is NOT one: see CAST_TIME_IS_NOT_A_WINDUP.
       // …and NONE of it for an ability that has no gesture to wind up (see NO_WINDUP): the
       // walk was the whole delay, and it fires the tick it arrives.
       // …and none for a FORM TOGGLE either: it has no gesture, and its `Cast1` is the first part
@@ -23063,7 +23068,12 @@ export class SimWorld {
             // `sound` cues the art's folder WAV — ONCE per wave (on the first shard),
             // not once per shard: six overlapping 3s BlizzardTarget clips a second
             // would be a wall of noise, where WC3 gives one shard-fall per wave.
-            this.spellEffects.push({ art: f.art, x: wx + Math.cos(ang) * r, y: wy + Math.sin(ang) * r, targetId: 0, z: 0, sound: f.waveSound && s === 0 });
+            // Blizzard's are thrown one after another (SHARD_GAP): the first now, the rest on their
+            // own clock. What has been thrown for lands, as its damage does, if the channel breaks.
+            const fx: SimSpellEffect = { art: f.art, x: wx + Math.cos(ang) * r, y: wy + Math.sin(ang) * r, targetId: 0, z: 0, sound: f.waveSound && s === 0 };
+            const t = s * (f.artGap ?? 0);
+            if (t > 0) this.delayedEffects.push({ t, fx });
+            else this.spellEffects.push(fx);
           }
         }
       }
