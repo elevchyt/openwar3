@@ -18801,8 +18801,16 @@ export class SimWorld {
    * and a terrible answer.
    */
   private corpseRefusal(u: SimUnit, def: AbilityDef, lvl: AbilityLevel | undefined, x: number, y: number): string | null {
-    if (!lvl || !spawnsFromCorpse(def.code)) return null;
-    if (def.code === "Acan") return this.mealFor(u, def, lvl) ? null : corpseMissingError(def.targetFlags);
+    if (!lvl) return null;
+    // A LOADER builds nothing, but it is refused the same way: a hold with no room in it says
+    // "Cargo capacity unavailable." and an empty field says there is no corpse nearby.
+    if (CORPSE_LOADERS.has(def.code)) {
+      const cap = this.cargoCapacityOf(u);
+      if (cap > 0 && this.heldCorpseCount(u.id) >= cap) return "Noroom";
+      return this.bodyFor(u, def, lvl) ? null : corpseMissingError(def.targetFlags);
+    }
+    if (!spawnsFromCorpse(def.code)) return null;
+    if (def.code === "Acan") return this.bodyFor(u, def, lvl) ? null : corpseMissingError(def.targetFlags);
     if (this.corpsesFor(u, def, x, y, corpseReach(def.code, lvl), corpseNeed(def.code)).length > 0) return null;
     return corpseMissingError(def.targetFlags);
   }
@@ -18827,7 +18835,8 @@ export class SimWorld {
   }
 
   /**
-   * The body a CANNIBALIZE press walks to: the nearest one the unit can SEE work at.
+   * The body a CANNIBALIZE or a GET CORPSE press walks to: the nearest one the unit can SEE work
+   * at, or null for an ability that walks to none.
    *
    * `Rng1` = 50 is where it EATS, not how far it looks — a Ghoul told to cannibalize beside a
    * battlefield trots over to the nearest body rather than refusing because none is lying
@@ -18836,11 +18845,23 @@ export class SimWorld {
    * "how far does a caster look for work" answer the autocasts use (autocastSearchRange).
    * The Ghoul's `acquire` is 600. Ordered nearest-first by corpsesFor, a wagon's cargo at the
    * wagon's own position.
+   *
+   * Get Corpse DOES state it: `[Amel] Rng1` = 100 is where it loads from and `Area1` = 600 how far
+   * it looks, the two ranges its autocast already drives between (tickAutocast).
    */
-  private mealFor(u: SimUnit, def: AbilityDef, lvl: AbilityLevel): SimCorpse | null {
+  private bodyFor(u: SimUnit, def: AbilityDef, lvl: AbilityLevel): SimCorpse | null {
+    if (CORPSE_LOADERS.has(def.code)) {
+      return this.corpsesFor(u, def, u.x, u.y, Math.max(this.bodyReach(def, lvl), lvl.area), { forLoad: true })[0] ?? null;
+    }
+    if (def.code !== "Acan") return null;
     const reach = corpseReach(def.code, lvl);
     const [body] = this.corpsesFor(u, def, u.x, u.y, this.autocastSearchRange(u, reach) + u.radius, corpseNeed(def.code));
     return body ?? null;
+  }
+
+  /** How close that body has to be for the handler to take it (spells.ts `Acan`, `Amel`). */
+  private bodyReach(def: AbilityDef, lvl: AbilityLevel): number {
+    return CORPSE_LOADERS.has(def.code) ? lvl.castRange || 100 : corpseReach(def.code, lvl);
   }
 
   /**
@@ -19112,9 +19133,9 @@ export class SimWorld {
     u.targetId = null;
     u.order = "cast";
     this.campStirred.add(u.id); // see campQuiet
-    // Cannibalize aims its no-target press at a BODY (mealFor) and walks there like a point
-    // cast: to within the `Rng1` its handler eats from, then the channel faces the meal.
-    const meal = code === "Acan" ? this.mealFor(u, def, lvl) : null;
+    // Cannibalize and Get Corpse aim their no-target press at a BODY (bodyFor) and walk there
+    // like a point cast: to within the `Rng1` the handler takes it from, then face it.
+    const meal = this.bodyFor(u, def, lvl);
     const [mealX, mealY] = meal ? this.corpseAt(meal) : [u.x, u.y];
     u.pendingCast = {
       code,
@@ -19124,7 +19145,7 @@ export class SimWorld {
       itemId: aimedItem ? aimedItem.id : 0,
       x: def.target === "point" ? x : meal ? mealX : (aimedItem?.x ?? t?.x ?? u.x),
       y: def.target === "point" ? y : meal ? mealY : (aimedItem?.y ?? t?.y ?? u.y),
-      range: meal ? corpseReach(code, lvl) : def.target === "none" ? 0 : lvl.castRange + this.aimedBlockRadius(code, u, x, y),
+      range: meal ? this.bodyReach(def, lvl) : def.target === "none" ? 0 : lvl.castRange + this.aimedBlockRadius(code, u, x, y),
       castLeft: -1,
       started: false,
       committed: false,

@@ -1,18 +1,20 @@
 // Headless check that an autocast row's ON/OFF orders are filled from `UI\TriggerData.txt` when
 // its AbilityFunc row states only `Order` (abilities.ts, fillIntrinsicOrders).
 //
-// The pair is what the command card reads to tell an autocast WITH a manual aim (left button
-// casts, right button toggles) from a bare toggle. The Moon Well's `[Ambt]` carries
-// `Order=recharge` and nothing else, though TriggerData pairs it with `rechargeon`/`rechargeoff`
-// and its own Untip says "Right-click to activate auto-casting" — so a left-click flipped the
-// autocast instead of aiming the well at a friendly unit.
+// The Moon Well's `[Ambt]` carries `Order=recharge` and nothing else, though TriggerData pairs it
+// with `rechargeon`/`rechargeoff`.
+//
+// And that the command card's LEFT button casts every autocast there is, pair or no pair: only a
+// STANCE (Defend, Magic Defense) is flipped by it. The card used to read "no Orderon" as "a bare
+// toggle", which is what left Frost Arrows, Searing Arrows, Orb of Annihilation, Quill Spray and
+// Get Corpse with no way to be aimed.
 //
 // Run: node tools/ability-autocast-orders-test.cjs (needs `pnpm data:extract`)
 const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..");
 fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
-const { loadAbilityRegistry } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
+const { loadAbilityRegistry, isStance } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 
 const EXTRACT = join(REPO, "Warcraft III", "ExtractedData", "merged");
 if (!fs.existsSync(join(EXTRACT, "Units", "AbilityData.slk"))) {
@@ -45,10 +47,10 @@ const pair = (id) => {
   const d = ABILITIES.get(id);
   return d ? [d.orderOn, d.orderOff] : null;
 };
-// The command card's rule (mapViewer pushAbilityButtons): an autocast with no Orderon is a toggle.
+// The command card's rule (mapViewer pushAbilityButtons): only a stance toggles on the left button.
 const leftToggles = (id) => {
   const d = ABILITIES.get(id);
-  return !!d && d.autocast && !d.orderOn;
+  return !!d && isStance(d);
 };
 
 console.log("autocast rows missing Orderon/Orderoff take TriggerData's pair");
@@ -56,7 +58,10 @@ check("Ambt (Moon Well Replenish) answers rechargeon/rechargeoff", pair("Ambt"),
 check("…so its LEFT button casts rather than toggling", leftToggles("Ambt"), false);
 check("…and so does its twin Amb2 (same code)", pair("Amb2"), ["rechargeon", "rechargeoff"]);
 check("Heal keeps the pair its own row states", pair("Ahea"), ["healon", "healoff"]);
-check("Get Corpse (Amel) has no pair to take and stays a toggle", leftToggles("Amel"), true);
+for (const [id, name] of [["ANfa", "Frost Arrows"], ["AHca", "Cold Arrows"], ["ACcw", "Cold Arrows (creep)"], ["AHfa", "Searing Arrows"], ["ACsa", "Searing Arrows (creep)"], ["Afak", "Orb of Annihilation"], ["ANak", "Quill Spray"], ["Amel", "Get Corpse"]]) {
+  check(`${name} (${id}) has no pair to take, and its left button casts all the same`, [pair(id), leftToggles(id)], [["", ""], false]);
+}
+check("the only autocast rows a left click flips are the stances", ABILITIES.all().filter((d) => d.autocast && leftToggles(d.id)).map((d) => d.id).sort(), ["Adef", "Amdf"]);
 check("a stance (Defend) gains no autocast orders", pair("Adef"), ["", ""]);
 
 console.log(failed ? `\nautocast orders: ${failed} FAILED` : "\nautocast orders: all checks passed");

@@ -150,6 +150,7 @@ export const SUITES = {
     { file: "sim-cast-hold-test.cjs", data: true },
     { file: "sim-parasite-test.cjs", data: true },
     "sim-corpse-test.cjs",
+    { file: "sim-autocast-manual-test.cjs", data: true },
     "sim-drain-test.cjs",
     "sim-cannibalize-test.cjs",
     "sim-death-blast-test.cjs",

@@ -243,7 +243,7 @@ TARGS.Amed = [];
   // [Amel] Rng1 100 — one body a cast, into a hold of [Amtc] DataA = 8.
   const near = corpse({ x: 60, y: 0, decayLeft: 88 });
   const far = corpse({ x: 500, y: 0, decayLeft: 88 });
-  const wagon = { id: 9, owner: 0, team: 0, x: 0, y: 0, facing: 0 };
+  const wagon = { id: 9, owner: 0, team: 0, x: 0, y: 0, facing: 0, radius: 32 };
   const { api } = pool([near, far]);
   SPELL_HANDLERS.Amel(api, wagon, def("Amel", { castRange: 100, area: 600 }), 1);
   eq("Get Corpse loads the body in reach", near.heldBy, 9);
@@ -280,7 +280,7 @@ TARGS.Amed = [];
   eq("…and the slot is free again", api.heldCorpseCount(9), 1);
 }
 {
-  const wagon = { id: 9, owner: 0, team: 0, x: 0, y: 0, facing: 0 };
+  const wagon = { id: 9, owner: 0, team: 0, x: 0, y: 0, facing: 0, radius: 32 };
   const full = Array.from({ length: 8 }, () => corpse({ x: 0, y: 0, heldBy: 9, decayLeft: 88 }));
   const spare = corpse({ x: 60, y: 0, decayLeft: 88 });
   const { api } = pool([...full, spare]);

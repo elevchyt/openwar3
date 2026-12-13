@@ -3974,9 +3974,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = def.levelData[rank - 1];
     const cap = api.cargoCapacity(caster);
     if (cap > 0 && api.heldCorpseCount(caster.id) >= cap) return;
-    // `Rng1` = 100 is how close it has to be, not how far it can see — see the autocast's own
-    // walk (world.ts tickAutocast), which drives the wagon the rest of the way.
-    api.claimCorpses(caster, def, caster.x, caster.y, lvl.castRange || 100, 1, { hold: true, forLoad: true });
+    // `Rng1` = 100 is how close it has to be, not how far it can see: the press and the autocast
+    // both drive the wagon the rest of the way (world.ts bodyFor, tickAutocast). Off its hull, as
+    // the walk that brought it here is measured (castGap).
+    api.claimCorpses(caster, def, caster.x, caster.y, (lvl.castRange || 100) + caster.radius, 1, { hold: true, forLoad: true });
   },
   // Drop All Corpses: the whole hold, where the wagon now stands. `targs1` is bare `_` and
   // there is no range, no cost and no cooldown — it is a door being opened.

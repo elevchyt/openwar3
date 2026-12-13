@@ -1572,9 +1572,8 @@ function fillIntrinsicOrders(defs: Map<string, AbilityDef>, vfs: DataSource): st
   // A handful of autocast rows carry `Order` and no `Orderon`/`Orderoff` in AbilityFunc — the
   // Moon Well's `[Ambt]` (and its twin `Amb2`), Black Arrow `ANbs`, creep Frost Armor `ACfa` —
   // though the engine answers both orders for them, and the strings say so ("Right-click to
-  // activate auto-casting", `[Ambt] Untip`). The pair is what tells an autocast WITH a manual
-  // aim from a bare toggle (the command card's left button), so without it a left-click on
-  // the Moon Well's Replenish flipped its autocast instead of aiming it at a friendly unit.
+  // activate auto-casting", `[Ambt] Untip`). A script's order and a replay's
+  // are read against the pair, so a row without it could not be switched by either.
   // Only for a row that IS an autocast and not a stance or an item: an item ability that
   // gained the pair would put a button on its carrier's card (mapViewer's `CARRIED_ONTO_SHEET`).
   const autoPairs = new Map<string, [string, string]>();

@@ -17182,17 +17182,14 @@ export class MapViewerScene {
         // …unless the button is a STANCE rather than an autocast, in which case the toggle IS
         // the only meaning it has and both buttons flip it.
         //
-        // The data draws that line itself, and drawing it any other way gets it wrong. An
-        // autocast row carries the PAIR `Orderon`/`Orderoff` beside its plain `Order`
-        // (`[Arai] Order=raisedead / Orderon=raisedeadon / Orderoff=raisedeadoff`); a stance
-        // carries `Unorder` instead (`[Adef] Order=defend / Unorder=undefend`) and has no
-        // autocast at all — it rides `def.autocast` here only because on/off is the same
-        // SHAPE. Asking "is it no-target?" instead lumped the two together and cost Raise Dead
-        // and the Avatar's Spirit of Vengeance their manual cast: left-clicking Raise Dead
-        // flipped the autocast rather than raising anything, which is not what either button
-        // does in the original. `Amel` (the Meat Wagon's Get Corpse) carries neither pair and
-        // stays a toggle, as it is in the game.
-        id: passive ? "noop" : def.autocast && !def.orderOn ? `autocast:${ab.code}` : `ability:${pressKey}`,
+        // Which of the two it is is the ability's CLASS (isStance: Defend, Magic Defense,
+        // Prioritize) and nothing in its row. This used to ask whether the row carries the
+        // `Orderon`/`Orderoff` pair, and seven real autocasts do not: Frost and Cold Arrows
+        // (`AHca`), Searing Arrows (`AHfa`, the old `Unorder=unflamingarrows` instead), the
+        // Destroyer's Orb of Annihilation, the Quill Beast's Quill Spray and the Meat Wagon's
+        // Get Corpse. Every one of them flipped on a left click and could not be aimed, while
+        // its own Untip says "Right-click to activate auto-casting."
+        id: passive ? "noop" : isStance(def) ? `autocast:${ab.code}` : `ability:${pressKey}`,
         altId: passive || !def.autocast ? undefined : `autocast:${ab.code}`,
         icon: this.blpIcon(reversed ? def.unIcon : iconAt(def, ab.level)),
         // The reverse direction has no `Unname` of its own — the row carries one Name — so
