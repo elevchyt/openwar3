@@ -32,7 +32,7 @@ things do, never by id or name**. (5v5)MiniDotA v1.55 is an unrelated map and is
 **Difficulty** is `profile.ts`, and every number in it is ours: Easy walks with the wave, hits what is
 nearest and minds neither towers nor last hits; Normal does all of it at a person's pace; Insane looks
 three times as often, misjudges nothing and kites. Over the matches played on it, Normal beat Easy
-(main building down at 29:36) and Insane had 112 kills to 1 against Easy in 25 minutes. Insane against
+(main building down at 29:36) and so did Insane (down at about 31 minutes, 105 kills to none). Insane against
 Normal was close to even when it was last measured, and is where tuning should start.
 
 ## The "Computer+ Compatible" sash
