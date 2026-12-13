@@ -55,6 +55,8 @@ import {
 import { perfNow, simProfile } from "./profile";
 import { DamageType, armourReduces, banishAdmits, spellImmunityBlocks } from "./damageType";
 import { flyHeight, type MissileFlight } from "./missile";
+import { angleDiff } from "./angles";
+import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
 import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
@@ -1735,7 +1737,7 @@ export function jassOwnerOf(u: { owner: number; neutralPassive: boolean; neutral
   return neutralSlot(u.neutralPassive ? PlayerSlot.NeutralPassive : PlayerSlot.NeutralHostile);
 }
 
-const eventInfo = (u: SimUnit): EventUnitInfo => ({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing });
+const eventInfo = (u: SimUnit): EventUnitInfo => ({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.bodyFacing });
 
 /**
  * One of the unit events the engine raised for nothing until issue #376 — the hero's trip
@@ -1963,8 +1965,15 @@ export interface SimUnit {
   cargoSize: number;
   x: number;
   y: number;
-  facing: number; // radians
+  /** Radians. Where it is AIMED: what it walks by, swings by and casts by. Its body may still be
+   *  coming round (`bodyFacing`). */
+  facing: number;
   desiredFacing: number; // turning continues toward this even when standing
+  /** Where its BODY points: what is drawn and what `GetUnitFacing` answers, chasing `facing`
+   *  along the type's orientInterp curve (sim/orient.ts)… */
+  bodyFacing: number;
+  /** …and how fast it is turning, radians per ORIENT_FRAME. */
+  bodyTurn: number;
   speed: number; // world units / second
   turnRate: number; // UnitData turnrate; scaled to rad/sec below
   radius: number; // collision radius (0 = no unit collision)
@@ -2993,6 +3002,12 @@ export interface SimUnit {
   rescueRange?: number;
   /** `SetUnitPropWindow` — the propulsion window, RADIANS. Undefined = the type's `propWin`. */
   propWindow?: number;
+  /** Turning on the spot this tick: it has somewhere to walk and is facing too far off it to set
+   *  off (`propWindowOf`). Not STUCK, so the stuck and stall clocks wait it out. */
+  turnHeld?: boolean;
+  /** The turn a TRIGGER ordered (`SetUnitFacing[Timed]`), with its own speed in rad/s — it lives
+   *  only as long as `desiredFacing` is still the heading it asked for (see the turning pass). */
+  scriptTurn?: { to: number; rate: number };
   /** `SetUnitCreepGuard(u, true)` — Blizzard.j's LockGuardPosition: the owning computer's AI may
    *  not take this unit from where it stands (ai/scriptAi.ts ScriptSeat.heldBy). */
   creepGuard?: boolean;
@@ -3204,11 +3219,16 @@ const TRANSMUTE_IMPACT_SOUND = "TransmuteMissileImpact";
 // A move ordered within this distance of the unit only turns it in place (WC3
 // doesn't shuffle a unit a few pixels — it just pivots to face the point).
 const MOVE_MIN_DIST = 40;
-// WC3 turn rate (hiveworkshop thread 129619): the object-editor value is
-// radians per internal 0.03s frame, capped at ~0.2 rad/frame (≈381.95°/s).
-const TURN_FRAME = 0.03;
-const TURN_RATE_CAP = 0.2;
-const FACING_EPS = 0.35; // radians — must roughly face the target to swing
+/** What a unit that WALKS but states a turn rate of 0 turns at. In the game 0 "does not work
+ *  (neither do negative values), it just turns at a slow rate then" (ap0calypse, hiveworkshop
+ *  129619): measured off the real client at about 2.5° a second (docs/turning.md), so one told to
+ *  go behind it never sets off. A structure's "-" is a different thing: it never turns. */
+const TURN_RATE_ZERO = 0.0013;
+/** The propulsion window of a type that states none — UnitData `propWin`, 60° on 730 of 836 rows. */
+const PROP_WINDOW_DEFAULT = 60;
+/** "half angle in radians that a unit must meet to be facing his target" (Units\MiscData.txt
+ *  `AttackHalfAngle`, 0.5) — the gate a swing and an aimed cast both wait on (`facesTarget`). */
+const ATTACK_HALF_ANGLE = (): number => dataNum("AttackHalfAngle");
 // Hysteresis: once a unit is attacking in range, the target must move this much
 // FURTHER than weapon range before it gives chase again — stops the walk/attack
 // animation flip-flop (and position jiggle) at the range boundary.
@@ -3885,7 +3905,6 @@ const WANDER_EVERY = 8;
 /** How far past that radius a critter must be found before it is taken to have been MOVED
  *  (and its post moved with it — tickWander). Ours: room for a stroll that ended a step wide. */
 const WANDER_SLACK = 64;
-const FACING_CAST_EPS = 0.4; // must roughly face a unit target to cast
 // Channelled abilities (base code): the caster stands locked for the channel and a
 // new order stops it AND the remaining ticks (unlike a backswing, which is free to
 // cancel because its effect already happened). These are WC3's stand-and-channel
@@ -9718,6 +9737,7 @@ export class SimWorld {
     u.baseSightDay = sight.day;
     u.baseSightNight = sight.night;
     u.baseSpeed = def.speed;
+    u.turnRate = def.turnRate; // …and it turns as the new body does (the propulsion window follows `typeId`)
     // Cast point / backswing are the unit's half of every spell's timeline (see tickCast:
     // wind-up = u.castPoint + the ability's own Casting Time), and they are NOT the same in
     // both forms — UnitWeapons.slk gives the Druid of the Claw 0.5/1.17 and his bear 0.3/0.51,
@@ -11305,6 +11325,8 @@ export class SimWorld {
     unit: Omit<
       SimUnit,
       | "desiredFacing"
+      | "bodyFacing"
+      | "bodyTurn"
       | "waterborne" // derived from the type's movetype, below
       | "amphibious" // likewise
       | "targClass" // …and from the type's targType, alongside it
@@ -11623,6 +11645,8 @@ export class SimWorld {
       baseSightDay: unit.sightDay,
       baseSightNight: unit.sightNight,
       desiredFacing: unit.facing,
+      bodyFacing: unit.facing,
+      bodyTurn: 0,
       order: "idle",
       targetId: null,
       cooldownLeft: 0,
@@ -13154,7 +13178,7 @@ export class SimWorld {
     // Faced at once, cooldown or not: this target cannot circle the attacker, so there is no
     // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
     if (u.swingLeft < 0) u.desiredFacing = Math.atan2(tree.y - u.y, tree.x - u.x);
-    if (!this.facesTarget(u, FACING_EPS) || u.cooldownLeft > 0 || this.fading(u)) return;
+    if (!this.facesTarget(u) || u.cooldownLeft > 0 || this.fading(u)) return;
     u.cooldownLeft = w.cooldown;
     u.swingLeft = Math.max(0, w.damagePoint);
     u.swingBroken = false;
@@ -13284,7 +13308,7 @@ export class SimWorld {
     // Faced at once, cooldown or not: this target cannot circle the attacker, so there is no
     // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
     if (u.swingLeft < 0) u.desiredFacing = Math.atan2(it.y - u.y, it.x - u.x);
-    if (!this.facesTarget(u, FACING_EPS) || u.cooldownLeft > 0 || this.fading(u)) return;
+    if (!this.facesTarget(u) || u.cooldownLeft > 0 || this.fading(u)) return;
     u.cooldownLeft = w.cooldown;
     u.swingLeft = Math.max(0, w.damagePoint);
     u.swingBroken = false;
@@ -13463,7 +13487,7 @@ export class SimWorld {
     // Faced at once, cooldown or not: this target cannot circle the attacker, so there is no
     // heading to hold between blows (engage's rule), and the turn is done when the weapon is ready.
     if (u.swingLeft < 0) u.desiredFacing = Math.atan2(g.y - u.y, g.x - u.x);
-    if (!this.facesTarget(u, FACING_EPS) || u.cooldownLeft > 0 || this.fading(u)) return;
+    if (!this.facesTarget(u) || u.cooldownLeft > 0 || this.fading(u)) return;
     u.cooldownLeft = w.cooldown;
     u.swingLeft = Math.max(0, w.damagePoint);
     u.swingBroken = false;
@@ -16752,6 +16776,7 @@ export class SimWorld {
       u.y = s.y1;
       u.facing = u.builtFacing;
       u.desiredFacing = u.builtFacing;
+      snapBody(u);
       u.rootSettle = null;
       return;
     }
@@ -16763,6 +16788,7 @@ export class SimWorld {
     // base well before the clip ends instead of rotating all the way into the ground.
     u.facing = s.f0 + angleDiff(s.f0, u.builtFacing) * Math.min(1, k * ROOT_TURN_SPEEDUP);
     u.desiredFacing = u.facing; // …so the shared turning pass has nothing to add on top
+    snapBody(u); // …and no easing either: this turn is the settle's own
   }
 
   /**
@@ -19406,7 +19432,7 @@ export class SimWorld {
       // Divine Shield, Avatar) keep the current facing so the caster doesn't spin
       // to face east — and so the summon appears in front of where it's looking.
       if (Math.hypot(tx - u.x, ty - u.y) > 1) u.desiredFacing = Math.atan2(ty - u.y, tx - u.x);
-      if (!this.facesTarget(u, FACING_CAST_EPS, false)) return; // still turning
+      if (!this.facesTarget(u, false)) return; // still turning
       // Gate on affordability up front so the caster never winds up a spell it
       // can't pay for. Mana/cooldown are only COMMITTED at the effect (below), so
       // interrupting the wind-up cancels the spell for free.
@@ -19416,7 +19442,7 @@ export class SimWorld {
       }
       pc.started = true;
       // The heading is LOCKED for the cast point, exactly as a swing locks it for the attack
-      // point (see engage): the caster is within FACING_CAST_EPS of its target, that is the
+      // point (see engage): the caster is within ATTACK_HALF_ANGLE of its target, that is the
       // angle the spell goes out at, and the shared turning pass must not finish the last
       // few degrees underneath the cast animation. Nothing re-aims it until the effect has
       // fired — a channel then tracks its point again (below), which is where the game turns.
@@ -23550,7 +23576,7 @@ export class SimWorld {
       unitId: u.typeId,
       x: u.x,
       y: u.y,
-      facing: u.facing,
+      facing: u.bodyFacing, // it lies as it fell
       owner: u.owner,
       isHero: u.isHero,
       mechanical: u.mechanical,
@@ -24809,12 +24835,30 @@ export class SimWorld {
         if (!this.grid.walkable(cx, cy, domain) || this.grid.isOccupied(cx, cy)) return false;
     return true;
   }
-  /** JASS SetUnitFacing[Timed] — instant sets both facing + target so it doesn't turn
-   *  back; timed sets only the target so it rotates there at the unit's turn rate. */
-  setUnitFacing(id: number, rad: number, instant: boolean): void {
+  /** How far into the current ORIENT_FRAME the bodies are, seconds. */
+  private bodyClock = 0;
+  /** Where to DRAW a body: `bodyFacing` steps every 0.03 s, so the step it is in is drawn part way. */
+  drawnFacing(id: number): number {
+    const u = this.units.get(id);
+    return u ? u.bodyFacing - u.bodyTurn * (1 - this.bodyClock / ORIENT_FRAME) : 0;
+  }
+  /** JASS SetUnitFacing / SetUnitFacingTimed / BlzSetUnitFacingEx.
+   *
+   *  Only the last is `instant`. The others "slowly turn [it] around on the spot", and "while the
+   *  unit is moving, calling this function will have no effect" (jassdoc). Measured off the real
+   *  client (docs/turning.md): SetUnitFacing ignores the unit's turn rate, so what is seen is its
+   *  BODY coming round, and the Timed form turns at the angle left over the `duration`, one speed
+   *  throughout — unless that is hardly a frame, when it is SetUnitFacing. (There the long ones
+   *  stop a few degrees short; ours arrive.) */
+  setUnitFacing(id: number, rad: number, instant: boolean, duration = 0): void {
+    // Azeroth Grand Prix steers by this: 0.05 s, every 0.05 s. Measured at 0.05 (at once) and at
+    // 0.5 (not); where between the two it changes is ours.
+    if (duration < 2 * ORIENT_FRAME) duration = 0;
     const u = this.units.get(id);
     if (!u) return;
+    if (!instant && u.moving && !u.paused) return;
     u.desiredFacing = rad;
+    u.scriptTurn = duration > 0 ? { to: rad, rate: Math.abs(angleDiff(u.facing, rad)) / duration } : undefined;
     // A ROOTED Ancient turns back to the facing it was raised at when it stops fighting
     // (tickAncientRest), so a trigger that turns a planted building is naming where it RESTS —
     // without this the facing the script asked for would be undone two seconds later. Inert for
@@ -24826,7 +24870,8 @@ export class SimWorld {
     // A PAUSED unit is left out of the turning pass, yet war3.exe still turns it (1.27, checked:
     // a row of paused units turned with SetUnitFacingTimed(…, 0) is drawn facing the new way).
     // So it lands at once too.
-    if (instant || u.turnRate <= 0 || u.paused) u.facing = rad;
+    if (duration <= 0 || turnRateOf(u) <= 0 || u.paused) u.facing = rad;
+    if (instant || turnRateOf(u) <= 0) snapBody(u);
   }
   /** JASS SetUnitOwner — reassign owner + team (team decides allegiance/vision). Goes
    *  through changeUnitOwner so a script-driven handover re-tints the model too, exactly as
@@ -25073,7 +25118,7 @@ export class SimWorld {
     return this.units.get(id)?.y;
   }
   getUnitFacing(id: number): number | undefined {
-    return this.units.get(id)?.facing;
+    return this.units.get(id)?.bodyFacing;
   }
   getUnitMoveSpeed(id: number): number | undefined {
     return this.units.get(id)?.speed;
@@ -25514,6 +25559,10 @@ export class SimWorld {
     this.tickFallenHeroes(dt); // …and a hero's body, which dissipates instead (issue #126)
     simProfile.end("sim.world.spells");
     simProfile.begin("sim.world.post");
+    // Bodies come round on the engine's own 0.03 s frame, not on ours (sim/orient.ts).
+    this.bodyClock += dt;
+    const bodyFrames = Math.floor(this.bodyClock / ORIENT_FRAME + 1e-6);
+    this.bodyClock = Math.max(0, this.bodyClock - bodyFrames * ORIENT_FRAME);
     for (const u of this.units.values()) {
       // Turning runs every tick, independent of movement: a unit that arrived
       // (or stands attacking) still finishes rotating to its desired heading —
@@ -25522,8 +25571,15 @@ export class SimWorld {
       // …and a rooted Ancient that has stopped fighting asks for its rest heading back first,
       // so the same pass carries it home (ANCIENT_REST_DELAY).
       this.tickAncientRest(u, dt);
-      if (u.turnRate > 0 && u.facing !== u.desiredFacing && !u.paused) {
-        u.facing = turnToward(u.facing, u.desiredFacing, turnSpeed(u.turnRate) * dt);
+      // A trigger's own turn runs at its own speed (setUnitFacing), and is over the moment
+      // anything else has named a heading.
+      if (u.scriptTurn && (u.scriptTurn.to !== u.desiredFacing || u.facing === u.desiredFacing)) u.scriptTurn = undefined;
+      if (u.facing !== u.desiredFacing && !u.paused && turnRateOf(u) > 0) {
+        u.facing = turnToward(u.facing, u.desiredFacing, (u.scriptTurn?.rate ?? turnSpeed(turnRateOf(u))) * dt);
+      }
+      if (bodyFrames > 0 && (u.bodyFacing !== u.facing || u.bodyTurn !== 0)) {
+        const mode = this.unitReg?.get(u.typeId)?.orientInterp ?? 0;
+        for (let i = 0; i < bodyFrames; i++) turnBody(u, mode);
       }
       this.tickSwing(u, dt); // land pending strikes at their damage point
       // Any walking (only possible after the damage point — the wind-up holds
@@ -25575,7 +25631,9 @@ export class SimWorld {
   // that "dancing" and breaks it up, while a unit legitimately detouring around an
   // obstacle keeps covering real ground and is left alone.
   private checkStuck(u: SimUnit, dt: number): void {
-    if (!u.moving || u.speed <= 0) {
+    // …and a unit coming round to set off (turnHeld) is not failing to move: a ship takes most
+    // of a second over it, longer than the whole window.
+    if (!u.moving || u.speed <= 0 || u.turnHeld) {
       u.stuckT = 0;
       return;
     }
@@ -26081,8 +26139,8 @@ export class SimWorld {
     }
     // A PINNED unit is not failing to close, it is held (see engage): no headway is the
     // expected reading, and re-deciding would only hand it another target it cannot reach.
-    if (this.pinned(u)) {
-      u.stallT = 0;
+    if (this.pinned(u) || u.turnHeld) {
+      u.stallT = 0; // …nor is one still turning to set off (turnHeld)
       return;
     }
     // Committed to standing after giving up (or briefly cooling down after a block):
@@ -26330,15 +26388,23 @@ export class SimWorld {
    * Upgrade Second"), which is the model's business, not the sim's. Without this a tower
    * would be gated forever on a heading it can never reach, and never fire at all.
    */
-  private facesTarget(u: SimUnit, eps: number, swing = true): boolean {
-    // A script's propulsion window of 0 disarms the unit too (jassdoc on SetUnitPropWindow:
-    // "setting a unit's prop window to 0 will prevent it from attacking"). A SWING only — a
-    // cast passes `swing` false, as nothing says the window stops a spell.
-    if (swing && u.propWindow !== undefined && u.propWindow <= 0) return false;
+  private facesTarget(u: SimUnit, swing = true): boolean {
+    // A propulsion window of 0 disarms the unit too (jassdoc on SetUnitPropWindow: "setting a
+    // unit's prop window to 0 will prevent it from attacking"). A SWING only — a cast passes
+    // `swing` false, as nothing says the window stops a spell.
+    if (swing && turnRateOf(u) > 0 && this.propWindowOf(u) <= 0) return false;
     // Tank Turret (`Attu`, "Tank Turret", no columns): the gun turns, not the hull, so a swing
     // never waits on the body coming round. No stock unit carries it.
     if (swing && u.abilities.some((a) => a.code === "Attu" && a.level >= 1)) return true;
-    return u.turnRate <= 0 || Math.abs(angleDiff(u.facing, u.desiredFacing)) <= eps;
+    return turnRateOf(u) <= 0 || Math.abs(angleDiff(u.facing, u.desiredFacing)) <= ATTACK_HALF_ANGLE();
+  }
+
+  /** The PROPULSION WINDOW this unit walks by, radians: how far off its heading it may be facing
+   *  and still move. A script's own (`SetUnitPropWindow`), else the TYPE's `propWin` — read off
+   *  the type it is now, so a morph brings its own. */
+  private propWindowOf(u: SimUnit): number {
+    if (u.propWindow !== undefined) return u.propWindow;
+    return ((this.unitReg?.get(u.typeId)?.propWin ?? PROP_WINDOW_DEFAULT) * Math.PI) / 180;
   }
 
   /** Close to weapon range, then face + swing at the damage point. Shared by
@@ -26481,7 +26547,7 @@ export class SimWorld {
     // ordered attack, not a Hold, not an attack-move, and not an auto-acquire. The unit stands
     // where it is, faces its target and swings the instant it is actually hidden — this gate
     // is the one door every one of those routes comes through.
-    if (!this.facesTarget(u, FACING_EPS) || u.cooldownLeft > 0 || u.swingLeft >= 0 || this.fading(u)) return;
+    if (!this.facesTarget(u) || u.cooldownLeft > 0 || u.swingLeft >= 0 || this.fading(u)) return;
     // Begin the attack: the cooldown starts now, but the strike/projectile only
     // lands at the weapon's damage point (a fraction into the swing animation) —
     // matching WC3 so e.g. the Archmage's fireball leaves at the right moment.
@@ -26493,7 +26559,7 @@ export class SimWorld {
     u.swingTargetId = t.id;
     // …and WHERE IT STANDS, for the missile this swing may loose (see SimUnit.swingTeleports).
     u.swingTeleports = t.teleports;
-    // The heading is LOCKED for the attack point: the unit is within FACING_EPS of its
+    // The heading is LOCKED for the attack point: the unit is within ATTACK_HALF_ANGLE of its
     // target (the gate above), and that is the angle the blow goes out at — the shared
     // turning pass has nothing left to add, and neither wind-up branch (engage's or
     // tickAttackMove's) re-aims it until tickSwing has fired the strike.
@@ -26692,6 +26758,10 @@ export class SimWorld {
     if (gap <= w.range + ATTACK_LEASH && !this.meleeApart(u, t, w)) {
       u.stallT = 0; // in the fight — nothing to watch
       u.attackStalls = 0;
+      return false;
+    }
+    if (u.turnHeld) {
+      u.stallT = 0; // turning round to set off (turnHeld), not failing to close
       return false;
     }
     if (u.stallT === 0) {
@@ -28741,6 +28811,11 @@ export class SimWorld {
           // toward the drop-off (forming the mine→hall line) whatever side it
           // entered from. `mine` is still a valid object even if just depleted.
           [u.x, u.y] = this.mineApproach(u, mine);
+          // …and facing OUT, for the same reason: it walked in facing the rock, and what it
+          // did about that in the dark is nobody's business. Left on its old heading it would
+          // stand at the mouth turning round on every trip (the propulsion window).
+          u.facing = u.desiredFacing = Math.atan2(u.y - mine.y, u.x - mine.x);
+          snapBody(u);
         }
         // Emerging from the mine with gold: ghost through other units for the
         // whole auto back-and-forth (WC3), until the player takes manual control.
@@ -36349,6 +36424,7 @@ export class SimWorld {
     }
     simProfile.end("sim.world.move.walk.claims");
     for (const u of this.units.values()) {
+      if (u.turnHeld) u.turnHeld = undefined;
       if (!u.moving || !u.path.length) continue; // parked units hold a claim but walk nowhere
       // Still materializing: a raised Skeleton is climbing out of the ground and has no feet
       // to walk on yet. The order switch already skips a `spawning` unit (tickUnits), but an
@@ -36366,6 +36442,8 @@ export class SimWorld {
         continue;
       }
       let budget = u.speed * dt;
+      // A thing with no turn rate (a structure's "-") has no heading to wait for.
+      const propWindow = turnRateOf(u) > 0 ? this.propWindowOf(u) : Infinity;
       let dirX = 0;
       let dirY = 0;
       let blocked = false;
@@ -36389,8 +36467,8 @@ export class SimWorld {
         // parked there for good. The snap goes through claimStep like any other move — a
         // body that has since taken the cell blocks it, exactly as it would the step.
         if (dist <= ARRIVE_EPS) {
-          // A script's propulsion window of 0 holds even this settle: "unable to move at all".
-          if (dist > 0 && u.propWindow !== undefined && u.propWindow <= 0 && u.turnRate > 0) break;
+          // A propulsion window of 0 holds even this settle: "unable to move at all".
+          if (dist > 0 && propWindow <= 0) break;
           if (dist > 0 && !this.claimStep(u, wx, wy)) {
             blocked = true;
             break;
@@ -36400,15 +36478,29 @@ export class SimWorld {
         }
         const ux = dx / dist;
         const uy = dy / dist;
-        // The PROPULSION WINDOW a script set (`SetUnitPropWindow`): the unit walks only while it
-        // faces within that angle of where it is going, and turns on the spot until it does.
-        // jassdoc: "A propulsion window of 0 makes the unit unable to move at all", and one of
-        // 180° (π) "will force it to start moving as soon as the command is given". Only a
-        // SCRIPT's window is enforced: the type's own `propWin` is the default the sim's steering
-        // was tuned without, and laying it over every unit is a change to every walk in the game.
-        if (u.propWindow !== undefined && u.turnRate > 0) {
-          u.desiredFacing = Math.atan2(uy, ux); // …so the turning pass brings it round
-          if (u.propWindow <= 0 || Math.abs(angleDiff(u.facing, u.desiredFacing)) > u.propWindow) break;
+        // The PROPULSION WINDOW (UnitData `propWin`, 60° for most, 30° for siege, 15° for
+        // ships): the unit walks only while it faces within that angle of where it is going, and
+        // turns on the spot until it does — jassdoc on SetUnitPropWindow: it "determines at which
+        // facing angle difference to the target command's location … a unit will begin to move …
+        // or if it will turn without movement". Without it a unit told to go back the way it came
+        // ran backwards at full speed while its body came round, a third of a second to the good
+        // on every reversal. "A propulsion window of 0 makes the unit unable to move at all."
+        //
+        // A leg shorter than a cell is not a heading — it is the settle onto the footprint's
+        // corner, along an arbitrary axis (the same legs the steering below ignores) — so no
+        // unit stops and turns round for one.
+        if (propWindow <= 0) {
+          dirX = ux;
+          dirY = uy;
+          break;
+        }
+        const from = u.waypoint > 0 ? u.path[u.waypoint - 1] : null;
+        const leg = from ? Math.hypot(wx - from[0], wy - from[1]) : dist;
+        if (leg >= PATHING_CELL && Math.abs(angleDiff(u.facing, Math.atan2(uy, ux))) > propWindow) {
+          dirX = ux; // …so the turning pass brings it round
+          dirY = uy;
+          u.turnHeld = true;
+          break;
         }
         const step = Math.min(budget, dist);
         // The tile has to be OURS before we glide onto it (issue #108). claimStep takes the
@@ -37050,8 +37142,19 @@ function targetKeyOf(t: SimUnit): string {
   return t.targClass || (t.building ? "structure" : t.flying ? "air" : "ground");
 }
 
+/** The turn rate a unit turns BY: its own, or `TURN_RATE_ZERO` for a walker that states 0. Still 0
+ *  for a thing that neither walks nor turns — a structure, a ward: UnitData's "-". */
+function turnRateOf(u: SimUnit): number {
+  if (u.turnRate > 0) return u.turnRate;
+  return u.baseSpeed > 0 && !u.building ? TURN_RATE_ZERO : 0;
+}
+
+/** Radians a second. The editor's value is radians per 0.03 s frame (Dr Super Good, hiveworkshop
+ *  300224), and there is no ceiling on it: his 381.95°/s is how fast the BODY comes round, the top
+ *  speed of orientInterp 0 (sim/orient.ts). Measured off the real client: a unit at 0.6 told to walk
+ *  back the way it came aims 34.4° further round every frame. */
 function turnSpeed(turnRate: number): number {
-  return Math.min(turnRate, TURN_RATE_CAP) / TURN_FRAME;
+  return turnRate / ORIENT_FRAME;
 }
 
 // Rotate `from` toward `to` by at most `maxDelta` radians, shortest direction.
@@ -37059,13 +37162,5 @@ function turnToward(from: number, to: number, maxDelta: number): number {
   const diff = angleDiff(from, to);
   if (Math.abs(diff) <= maxDelta) return to;
   return from + Math.sign(diff) * maxDelta;
-}
-
-// Signed shortest angular distance from `from` to `to`, in (-π, π].
-function angleDiff(from: number, to: number): number {
-  let diff = to - from;
-  while (diff > Math.PI) diff -= 2 * Math.PI;
-  while (diff < -Math.PI) diff += 2 * Math.PI;
-  return diff;
 }
 

@@ -185,7 +185,7 @@ function richSnapshot() {
     stash: { gold: 812, lumber: 344 },
     research: { Rome: 2, Rowd: 1 },
     creepCamps: [{ x: 900, y: -700, level: 12 }],
-    units: [hero(), shop(), peon(), rememberedUnit({ ...base(), id: 4, owner: 3, team: 3, typeId: "hcas", x: 4000, y: 4000, facing: 0, altModel: true, building: {}, mineId: 0 })],
+    units: [hero(), shop(), peon(), rememberedUnit({ ...base(), id: 4, owner: 3, team: 3, typeId: "hcas", x: 4000, y: 4000, bodyFacing: 0, altModel: true, building: {}, mineId: 0 })],
     mines: [{ id: 501, x: 2000, y: 2000, radius: 96, gold: 11250 }, { id: 502, x: -2000, y: -2000, radius: 96, gold: -1 }],
     items: [{ id: 7001, itemId: "gold", x: 44, y: -12 }],
     projectiles: projectiles(),
@@ -291,7 +291,7 @@ console.log("\nthe win, measured on a teamfight-sized world");
   for (let i = 0; i < 190; i++) units.push(grunt(i));
   for (let i = 0; i < 10; i++) units.push({ ...hero(), id: 15000 + i, orderQueue: null, buildPending: null, pendingCastCode: null });
   for (let i = 0; i < 24; i++) units.push({ ...shop(), id: 20000 + i });
-  for (let i = 0; i < 16; i++) units.push(rememberedUnit({ ...base(), id: 30000 + i, typeId: "hcas", building: {}, mineId: 0 }));
+  for (let i = 0; i < 16; i++) units.push(rememberedUnit({ ...base(), bodyFacing: 0, id: 30000 + i, typeId: "hcas", building: {}, mineId: 0 }));
   const projs = [];
   for (let i = 0; i < 60; i++) projs.push({ ...projectiles()[0], id: 40000 + i });
   const snap = { ...richSnapshot(), units, projectiles: projs };

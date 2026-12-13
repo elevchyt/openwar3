@@ -238,13 +238,13 @@ export function registerWorldNatives(rt: Runtime): void {
     if (u && loc) move(c, u, loc.x, loc.y, true);
     return JNULL;
   });
-  const face = (c: NativeCtx, u: JassUnit, deg: number, instant: boolean): void => {
-    if (instant) u.facing = deg;
-    if (u.simId >= 0) c.rt.hooks?.setUnitFacing?.(u.simId, deg * DEG, instant);
+  const face = (c: NativeCtx, u: JassUnit, deg: number, instant: boolean, duration = 0): void => {
+    if (instant || u.simId < 0) u.facing = deg;
+    if (u.simId >= 0) c.rt.hooks?.setUnitFacing?.(u.simId, deg * DEG, instant, duration);
   };
-  def(rt, "SetUnitFacing", (c, a) => (unit(c, a[0]) && face(c, unit(c, a[0])!, asNum(a[1]), true), JNULL));
-  // "Same as SetUnitFacing, but turns the unit around immediately" (jassbot) — and our
-  // SetUnitFacing is already the immediate turn, so it is that call.
+  // "Makes the unit slowly turn around on the spot" (jassdoc) — the sim turns it.
+  def(rt, "SetUnitFacing", (c, a) => (unit(c, a[0]) && face(c, unit(c, a[0])!, asNum(a[1]), false), JNULL));
+  // "Same as SetUnitFacing, but turns the unit around immediately" (jassdoc) — the one that is.
   def(rt, "BlzSetUnitFacingEx", (c, a) => (unit(c, a[0]) && face(c, unit(c, a[0])!, asNum(a[1]), true), JNULL));
   // One unit's name (BlzSetUnitName) and a hero's given name (BlzSetHeroProperName), "Applies
   // immediately" (jassbot) — to its panel and to GetUnitName / GetHeroProperName.
@@ -258,7 +258,7 @@ export function registerWorldNatives(rt: Runtime): void {
     if (u && u.simId >= 0) c.rt.hooks?.setUnitName?.(u.simId, asStr(a[1] ?? JNULL), true);
     return JNULL;
   });
-  def(rt, "SetUnitFacingTimed", (c, a) => (unit(c, a[0]) && face(c, unit(c, a[0])!, asNum(a[1]), false), JNULL));
+  def(rt, "SetUnitFacingTimed", (c, a) => (unit(c, a[0]) && face(c, unit(c, a[0])!, asNum(a[1]), false, asNum(a[2])), JNULL));
 
   def(rt, "SetUnitOwner", (c, a) => {
     const u = unit(c, a[0]);

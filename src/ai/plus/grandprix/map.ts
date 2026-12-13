@@ -58,17 +58,18 @@ export const CART_TYPES: ReadonlySet<string> = new Set(["h000", "h002", "h004", 
  *   the cart is SET `speed / 3` further along that angle (`RealSpeed`), if the ground there is
  *   cliff level 4 (`IsValidLocForVehicle`) — else it stops dead (`StopCart`).
  *
- * So the number on the speedometer is three times the distance a tick covers, a cart turns 60° a
- * second whatever its speed, and its turning CIRCLE therefore grows with its speed: flat out
- * (205 → 1367 world units a second) it is 1300 across the radius, which is wider than the track.
+ * So the number on the speedometer is three times the distance a tick covers, a cart turns at one
+ * rate whatever its speed, and its turning CIRCLE therefore grows with its speed: flat out
+ * (205 → 1367 world units a second) it is 1600 across the radius, which is wider than the track.
  * Braking for a corner is not style here, it is the only way round one.
  */
 export const TICK = 0.05;
-export const TURN_DEG_PER_TICK = 3;
 /** World units a second per point of speedometer: `/ 3` a tick, 20 ticks a second. */
 export const UNITS_PER_SPEED = 1 / 3 / TICK;
-/** Radians a second a held turn key is worth. */
-export const TURN_RATE = (TURN_DEG_PER_TICK * Math.PI) / 180 / TICK;
+/** Radians a second a held turn key is worth. Not the 60° that 3° a tick comes to: the script reads
+ *  the cart's facing back with `GetUnitFacing`, which is its BODY, still on its way to the last 3°.
+ *  Measured off the real client with the script's own loop on a Siege Engine (docs/turning.md). */
+export const TURN_RATE = (48.9 * Math.PI) / 180;
 /** `IsValidLocForVehicle`: the track is the ground at this cliff level and nothing else. */
 export const TRACK_CLIFF_LEVEL = 4;
 /** `udg_ModelAttributes[model * 4 + …]`: top speed, turn rate, acceleration, drag. */

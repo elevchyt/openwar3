@@ -8747,8 +8747,9 @@ export class MapViewerScene {
       // A unit's end is re-anchored on it every frame, and the SOURCE's at its launch offset
       // turned by the facing it has NOW (SimLightning.slx/sly — the sim's launchPoint: forward
       // is launchY, right is launchX), so a Chimaera's bolt stays in its jaws as it turns.
-      const fc = src ? Math.cos(src.facing) : 0;
-      const fs = src ? Math.sin(src.facing) : 0;
+      const facing = rts.simWorld.drawnFacing(b.srcId);
+      const fc = Math.cos(facing);
+      const fs = Math.sin(facing);
       const lx = b.slx ?? 0;
       const ly = b.sly ?? 0;
       const sx = src ? src.x + ly * fc + lx * fs : b.sx;

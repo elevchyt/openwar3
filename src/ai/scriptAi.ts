@@ -856,7 +856,7 @@ export class ScriptSeat {
 /** The JASS value for a sim unit, interned in this VM. */
 function unitValue(rt: Runtime, u: SimUnit | null | undefined): JassValue {
   if (!u || u.hp <= 0) return JNULL;
-  return rt.unitForSim({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing });
+  return rt.unitForSim({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.bodyFacing });
 }
 
 /** The common.ai natives, answered for one seat. */

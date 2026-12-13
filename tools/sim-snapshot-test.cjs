@@ -40,7 +40,7 @@ function check(what, got, want) {
 const unit = (o) => ({
   id: 1, owner: 0, team: 0, typeId: "hfoo", race: "human", neutralPassive: false,
   isHero: false, properName: "", isCreep: false,
-  x: 10, y: 20, facing: 0, flyHeight: 0, speed: 270, radius: 16, flying: false,
+  x: 10, y: 20, facing: 0, bodyFacing: 0, flyHeight: 0, speed: 270, radius: 16, flying: false,
   order: "idle", moving: false, inCombat: false, working: false,
   swingSeq: 0, chopSeq: 0, swingBroken: false, swingSlam: false, swingSpell: false,
   altModel: false, altFormLeft: 0, spawning: 0, constructing: 0, repair: null,
@@ -366,7 +366,7 @@ console.log("a building seen once is remembered, and the memory is redacted");
   // on screen — so fogHides is FALSE — but there are no eyes on it, so fogBlocksClick is TRUE.
   // That pair is the whole three-valued rule.
   const barracks = unit({
-    id: 1, owner: 1, team: 1, typeId: "hbar", x: 3000, y: 3000, facing: 1.5, altModel: true,
+    id: 1, owner: 1, team: 1, typeId: "hbar", x: 3000, y: 3000, facing: 1.5, bodyFacing: 1.5, altModel: true,
     hp: 400, maxHp: 1500, level: 3, garrison: [8, 9], garrisonCap: 4,
     abilities: [{ id: "Adef", code: "Adef", level: 1 }],
     buffs: [{ kind: "armor", value: 3 }],

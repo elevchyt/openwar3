@@ -118,7 +118,7 @@ export interface RenderUnit {
   // Frankenstein the item exists to avoid.
   readonly x: number;
   readonly y: number;
-  readonly facing: number;
+  // (Not its facing: what is drawn is the BODY's, part way through its turn — `SimWorld.drawnFacing`.)
   /** Altitude above the ground the SIM holds the unit at. Read for a unit whose form moved it
    *  between the ground and the air (Entry.liftFromSim) — the climb is the sim's. */
   readonly flyHeight: number;

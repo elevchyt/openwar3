@@ -368,10 +368,14 @@ export interface UnitDef {
    *  its own attack clip, but the model never rotates). The uprootable Ancients are the
    *  structures that DO turn, and the data says so: `etol`/`etoa` carry turnRate 0.4. */
   turnRate: number;
+  /** UnitData `orientInterp` — which of nine curves the BODY comes round to a new facing along
+   *  (sim/orient.ts). How it looks turning, never how soon it walks or swings. */
+  orientInterp: number;
   moveHeight: number; // fly altitude above ground (0 for ground units)
   /** UnitData `propWin` — the propulsion window, DEGREES: how far off its heading a unit may be
-   *  and still move forward. What `GetUnitDefaultPropWindow` answers (in degrees, as the file has
-   *  it — Blizzard.j's GetUnitDefaultPropWindowBJ passes it through unconverted). */
+   *  and still move forward; past it, it turns on the spot (SimWorld.propWindowOf). What
+   *  `GetUnitDefaultPropWindow` answers (in degrees, as the file has it —
+   *  Blizzard.j's GetUnitDefaultPropWindowBJ passes it through unconverted). */
   propWin: number;
   collision: number;
   // Fog-of-war sight radii (UnitBalance.slk `sight`/`nsight`, world units). Night
@@ -855,6 +859,7 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
       // Ziggurat-based tower on the map toward what it shot at. Only a unit with NO UnitData
       // row at all takes the default.
       turnRate: d ? num(d, "turnrate", 0) : 0.5,
+      orientInterp: d ? num(d, "orientInterp", 0) : 0,
       moveHeight: d ? num(d, "moveheight", 0) : 0,
       propWin: d ? num(d, "propWin", 60) : 60,
       // Layering quirk: collision lives in UnitBalance.slk in the
@@ -1296,6 +1301,7 @@ export function destructibleUnitDef(d: {
     minSpeed: 0,
     maxSpeed: 0,
     turnRate: 0,
+    orientInterp: 0,
     moveHeight: 0,
     propWin: 60,
     collision: d.radius,

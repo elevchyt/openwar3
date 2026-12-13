@@ -302,6 +302,8 @@ const siphon = (data) => {
   ranger.mana = 300;
   ranger.hp = 100;
   victim.hp = 10;
+  victim.weapon = null; // …and cannot hit back: her hit points are the reading
+  victim.weapons = [];
   let killer = null;
   w.deathObserver = (u, k) => { if (u === victim) killer = k ? k.id : null; };
   w.issueCast(ranger.id, "AHdr", victim.id);

@@ -605,7 +605,7 @@ function parseLike(raw: string, base: unknown): Shaped | null {
  */
 export const MISC_UNREAD: ReadonlySet<string> = new Set([
   "AbilSaleAggroRange", "AgiMoveBonus", "BaseMeleeCritDamage", "BaseSpellCritDamage", "ConstructionLifeDrainRate",
-  "AttackHalfAngle", "BuildingAngle", "BuildingUnblightRadius", "BulletDeathTime", "CancelTime",
+  "BuildingAngle", "BuildingUnblightRadius", "BulletDeathTime", "CancelTime",
   "CloseEnoughRange", "CreepCampPathingCellDistance", "DecayTime", "EffectDeathTime",
   "FogFlashTime", "FollowItemRange", "FollowRange", "GoldMineMaxGold", "GoldMineOwnDuration",
   "IllusionsGetHealingBonus", "IllusionsGetMagicResist",

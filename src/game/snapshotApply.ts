@@ -105,7 +105,7 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   u.prevY = u.y;
   u.x = s.x;
   u.y = s.y;
-  u.facing = s.facing;
+  u.facing = u.bodyFacing = s.facing;
   u.flyHeight = s.flyHeight;
   u.speed = s.speed;
   u.radius = s.radius;

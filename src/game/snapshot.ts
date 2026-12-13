@@ -817,7 +817,7 @@ export function rememberedUnit(u: SimUnit): UnitSnapshot {
 
     x: u.x,
     y: u.y,
-    facing: u.facing,
+    facing: u.bodyFacing,
     flyHeight: u.flyHeight,
     speed: 0,
     radius: u.radius,
@@ -987,7 +987,7 @@ export function snapshotFor(
 
       x: u.x,
       y: u.y,
-      facing: u.facing,
+      facing: u.bodyFacing,
       flyHeight: u.flyHeight,
       speed: u.speed,
       radius: u.radius,

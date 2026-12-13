@@ -561,6 +561,12 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   ladder — so adding one in isolation is always wrong. Two things it does NOT gate: the flat damage bonus (a
   carried stat, it stacks) and the air attack (`DataE` = "Enabled Attack Index", waking the hero's dormant second
   weapon). And an orb's `Targetart` is not a hit effect: it is the LOOPING model worn on the carrier's weapon bone.
+- **Turning:** read [`docs/turning.md`](docs/turning.md) before touching a facing, `turnRate`,
+  `propWin` or `SetUnitFacing`. A unit has TWO facings: `facing` is where it is AIMED (turn rate,
+  no ceiling; walks, swings and casts wait on it) and `bodyFacing` is what is DRAWN and what
+  `GetUnitFacing` answers (the `orientInterp` curves in [`src/sim/orient.ts`](src/sim/orient.ts),
+  measured frame by frame off the real client). Never gate a rule on the body. That doc also has
+  the recipe for running the real 1.30.4 client silently to measure anything a trigger can log.
 - **Artillery:** read [`docs/artillery.md`](docs/artillery.md) before touching a siege weapon,
   `applyAreaSplash`, `minRange` or anything that sets a missile's height. A shell flies at the
   GROUND and can be walked out from under; its height is the weapon's `Missilearc` (a FRACTION of
@@ -1150,7 +1156,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   interpreter is the scene's), so the map's own 0.05 s loop moves a computer's cart exactly as it
   moves a person's; the picker, the four power-up slots and the gun are the cart's buttons through
   `execute`, cast by ABILITY ID (every one is a Channel dummy, so the base code names nothing).
-  Four traps: a cart turns 60° a second WHATEVER its speed, so flat out its turning circle is wider
+  Four traps: a cart turns 49° a second WHATEVER its speed, so flat out its turning circle is wider
   than the track and the speed plan (`route.ts`: an A* racing line through the script's 34 check
   points over cliff-level-4 walkable ground, a corner limit per sample, a backward braking pass) is
   the whole of the driving; a STOPPED cart cannot turn (`CalcTurnSpeed`), so a wall is left in

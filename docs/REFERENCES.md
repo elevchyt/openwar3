@@ -29,7 +29,10 @@ upkeep, …), **check [Liquipedia's Warcraft wiki](https://liquipedia.net/warcra
 Hive Workshop threads first** — both have empirically documented most mechanics. Example: turn rate
 semantics came from
 [How does Turn Rate work? (thread 129619)](https://www.hiveworkshop.com/threads/how-does-turn-rate-work.129619/)
-— the object-editor value is radians per 0.03 s internal frame, capped at ~0.2 rad/frame.
+— the object-editor value is radians per 0.03 s internal frame — and the 382°/s "cap" from
+[thread 300224](https://www.hiveworkshop.com/threads/unit-turning-mechanics.300224/), which turned out
+to be something else once measured ([`turning.md`](turning.md)). Hive now sits behind a Cloudflare
+check that a browser `User-Agent` no longer passes: open a thread in a real browser.
 
 **When the AI casts a spell** is documented in exactly one place, and it is an observation
 thread rather than a file: [Base Abilities for Custom Spells used by AI Casters (thread

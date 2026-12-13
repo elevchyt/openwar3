@@ -165,7 +165,7 @@ console.log("\nturning a paused unit");
   check(`a paused unit faces where it was turned (${(u.facing * 180 / Math.PI).toFixed(0)}°)`, near(u.facing, Math.PI / 2));
   const v = addUnit(w, 2, 1200, 800);
   w.setUnitFacing(2, Math.PI, false);
-  check("an unpaused one still turns at its own rate, not at once", !near(v.facing, Math.PI));
+  check("an unpaused one's body still comes round, not at once", !near(v.bodyFacing, Math.PI));
 }
 
 if (failures) {

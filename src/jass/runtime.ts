@@ -832,7 +832,7 @@ export interface EngineHooks {
   isUnitHidden?(unitId: number): boolean; // IsUnitHidden
   // --- unit-mutation effects (7.7 cont. — a trigger visibly moves/alters a unit) ---
   setUnitPosition?(unitId: number, x: number, y: number, pathed: boolean): void; // SetUnitPosition/Loc (pathed: true) · SetUnitX/Y (false) — SimWorld.setUnitPosition
-  setUnitFacing?(unitId: number, facingRad: number, instant: boolean): void; // SetUnitFacing[Timed]
+  setUnitFacing?(unitId: number, facingRad: number, instant: boolean, duration?: number): void; // SetUnitFacing[Timed] / BlzSetUnitFacingEx (instant)
   setUnitOwner?(unitId: number, player: number, changeColor: boolean): void; // SetUnitOwner
   pauseUnit?(unitId: number, flag: boolean): void; // PauseUnit
   isUnitPaused?(unitId: number): boolean; // IsUnitPaused

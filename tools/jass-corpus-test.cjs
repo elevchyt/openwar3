@@ -671,7 +671,7 @@ endfunction`;
   const g = (n) => interp.rt.globals.get(n);
   if (u && u.x === 512 && u.y === 256) ok(`SetUnitX/Y teleported the sim unit (512, 256)`);
   else fail(`position: ${u && u.x},${u && u.y} (want 512,256)`);
-  if (u && Math.abs(u.facing - Math.PI) < 1e-6 && u.facingInstant === true) ok(`SetUnitFacing set the sim facing to 180° (π rad), instant`);
+  if (u && Math.abs(u.facing - Math.PI) < 1e-6 && u.facingInstant === false) ok(`SetUnitFacing asked the sim to TURN to 180° (π rad), not to snap there`);
   else fail(`facing: ${u && u.facing} (want ${Math.PI})`);
   if (u && u.scale === 1.5) ok(`SetUnitScale applied (1.5)`);
   else fail(`scale: ${u && u.scale} (want 1.5)`);

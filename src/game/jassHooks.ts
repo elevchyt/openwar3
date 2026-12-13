@@ -226,7 +226,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     },
     // --- unit-mutation effects (7.7 cont.) — a trigger visibly moves/alters a unit ---
     setUnitPosition: (id, x, y, pathed) => sim.setUnitPosition(id, x, y, pathed),
-    setUnitFacing: (id, rad, instant) => sim.setUnitFacing(id, rad, instant),
+    setUnitFacing: (id, rad, instant, duration) => sim.setUnitFacing(id, rad, instant, duration),
     pauseUnit: (id, flag) => sim.pauseUnit(id, flag),
     isUnitPaused: (id) => sim.isUnitPaused(id),
     getUnitFlyHeight: (id) => sim.getUnitFlyHeight(id),
@@ -662,7 +662,7 @@ export function unitSnapshots(sim: {
     // `GetUnitsOfPlayerAll(Player(PLAYER_NEUTRAL_PASSIVE))` meant to find a map's shops would
     // otherwise list every crate and barrel with them.
     if (u.targetKey) continue;
-    snap.push({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing, locust: u.locust, hidden: isOffField(u) });
+    snap.push({ id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.bodyFacing, locust: u.locust, hidden: isOffField(u) });
   }
   for (const m of sim.mines.values()) {
     snap.push(mineAsUnit(m));
@@ -676,7 +676,7 @@ export function unitSnapshots(sim: {
 export function* newUnitSnapshots(sim: { readonly units: ReadonlyMap<number, SimUnit> }, known: (id: number) => boolean): Generator<UnitSnapshot> {
   for (const u of sim.units.values()) {
     if (u.targetKey || known(u.id)) continue;
-    yield { id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing, locust: u.locust, hidden: isOffField(u) };
+    yield { id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.bodyFacing, locust: u.locust, hidden: isOffField(u) };
   }
 }
 
@@ -685,7 +685,7 @@ export function* newUnitSnapshots(sim: { readonly units: ReadonlyMap<number, Sim
  *  the unit has left the world between the event and the drain. */
 export function unitSnapshot(sim: { readonly units: ReadonlyMap<number, SimUnit> }, id: number): UnitSnapshot | null {
   const u = sim.units.get(id);
-  return u ? { id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.facing } : null;
+  return u ? { id: u.id, typeId: u.typeId, owner: jassOwnerOf(u), x: u.x, y: u.y, facing: u.bodyFacing } : null;
 }
 
 /** How far a pre-placed unit may sit from the coordinates its own script row names. They should

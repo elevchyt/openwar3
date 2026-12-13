@@ -2218,10 +2218,9 @@ Things the install settles that are easy to get backwards:
 - **The propulsion window is an asymmetric trio.** Blizzard.j converts degrees→radians before
   `SetUnitPropWindow` and radians→degrees after `GetUnitPropWindow`, and passes
   `GetUnitDefaultPropWindow` straight through — so the default is already in DEGREES (UnitData
-  `propWin`). A window a SCRIPT set is enforced: the unit walks only while it faces within it and
-  turns on the spot until it does, and a window of 0 holds it still and stops its swings
-  (jassdoc). The type's own `propWin` is not laid over every unit — the sim's steering was tuned
-  without it, and that would change every walk in the game.
+  `propWin`). A unit walks only while it faces within its window, a script's or else its type's, and
+  turns on the spot until it does; a window of 0 holds it still and stops its swings (jassdoc). See
+  [`turning.md`](turning.md).
 - **`SetUnitCreepGuard(u, true)` is Blizzard.j's `LockGuardPosition`**, which "prevents the AI
   from changing the guard position of a unit" (`UI\TriggerStrings.txt`): a flag on the unit that
   keeps it out of both of the computer's captains (`ScriptSeat.heldBy`). HumanX03 locks four heroes

@@ -425,7 +425,7 @@ const SEATS = [{ id: 0, peer: 1 }, { id: 1, peer: 2 }, { id: 2 }]; // p2 is a co
 function worldAt(hp) {
   const u = {
     id: 1, owner: 0, team: 0, typeId: "hfoo", race: "human", neutralPassive: false,
-    isHero: false, properName: "", isCreep: false, x: 10, y: 20, facing: 0, flyHeight: 0,
+    isHero: false, properName: "", isCreep: false, x: 10, y: 20, facing: 0, bodyFacing: 0, flyHeight: 0,
     speed: 270, radius: 16, flying: false, order: "idle", moving: false, inCombat: false,
     working: false, swingSeq: 0, chopSeq: 0, swingBroken: false, swingSlam: false,
     altModel: false, spawning: 0, constructing: 0, repair: null, inMine: false,

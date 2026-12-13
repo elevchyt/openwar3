@@ -6172,7 +6172,7 @@ export class RtsController {
       e.swims = this.swimming(e, u);
       if (e.floats || e.swims) this.loc[2] = Math.max(this.loc[2], this.waterAt(u.x, u.y)); // a hull rides the surface, not the sea floor — and so does a swimmer
       this.loc[2] += e.moveHeight;
-      setZQuat(this.quat, u.facing);
+      setZQuat(this.quat, this.sim.drawnFacing(e.simId));
       if (e.ride) this.placeRiding(e, this.loc, this.quat);
       else placeInstance(e.unit.instance, this.loc, this.quat);
       // A reincarnating unit lies where it fell for the whole Reincarnation Delay (lieDown).
@@ -10546,7 +10546,7 @@ export class RtsController {
       if (!this.poses.sample(u.id, out)) continue;
       u.x = out.x;
       u.y = out.y;
-      u.facing = out.f;
+      u.facing = u.bodyFacing = out.f;
       u.flyHeight = out.h;
       if (out.gliding) this.poseGliding.add(u.id);
     }

@@ -133,7 +133,7 @@ console.log("\nan attacker loses a target that is hidden mid-fight");
   const hp = hero.hp;
   run(w, 2, immortal(murloc));
   check("…and stops when it is hidden", murloc.targetId === hero.id && murloc.order === "attack", false);
-  check("…with no blow landing after", hero.hp, hp);
+  check("…with no blow landing after", hero.hp >= hp, true); // (it regenerates)
 }
 
 console.log("\nno spell may be aimed at it, and no area finds it");

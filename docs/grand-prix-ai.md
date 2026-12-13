@@ -42,8 +42,9 @@ the map's own init then gives the seat its picker, its cart, its row on the mult
   moving at all**; then the cart is SET `speed / 3` along that facing with a pathed
   `SetUnitPositionLoc`, if the ground there is cliff level 4 (`IsValidLocForVehicle`), else it stops
   dead. The cart's own move speed is 0: no order moves it.
-- **So the turning circle grows with the speed.** 60° a second whatever the speed means that flat
-  out (205 on the speedometer = 1367 world units a second) the circle is 1300 in radius — wider than
+- **So the turning circle grows with the speed.** 49° a second (3° a tick, less what the cart's body
+  lags behind its facing: [`turning.md`](turning.md)) whatever the speed means that flat
+  out (205 on the speedometer = 1367 world units a second) the circle is 1600 in radius — wider than
   the track. Braking for a corner is the only way round one.
 - **A stopped cart cannot turn** (`CalcTurnSpeed` is 0 at speed 0). Nose against a wall, the
   throttle does nothing for ever; the way out is reverse.
@@ -90,7 +91,7 @@ speedometer (`udg_Speed`), its slots (`udg_CartPowerUps`), its ammo, and where t
    the script's move is pathed) on a 128-unit grid; an A* from each check point to the next in which
    a step beside a wall costs more than one down the middle; the string pulled smooth without being
    let nearer a wall than 330; a sample every 64 units; and at each sample the speed its curvature
-   allows a cart that turns 60° a second. A check point is snapped only to the piece of ground the
+   allows a cart that turns 49° a second. A check point is snapped only to the piece of ground the
    others share — the infield of a loop is level grass too.
 5. **The speed plan** (`speedPlan`, per seat): that corner limit × the rung's nerve, capped at its
    model's top × the rung's pace, then walked BACKWARDS with the script's own brake (twice the

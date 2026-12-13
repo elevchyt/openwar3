@@ -320,6 +320,8 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   umas: (d, v) => { d.maxSpeed = n(v); },
   umvh: (d, v) => { d.moveHeight = n(v); },
   umvr: (d, v) => { d.turnRate = n(v); },
+  uori: (d, v) => { d.orientInterp = n(v); }, // "Art - Orientation Interpolation" (sim/orient.ts)
+  uprw: (d, v) => { d.propWin = n(v); }, // "Art - Propulsion Window (degrees)" (SimWorld.propWindowOf)
 
   // --- Pathing --------------------------------------------------------------------
   ucol: (d, v) => { d.collision = n(v); },
@@ -474,8 +476,7 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
   ufrd: "fog radius is taken from sight, not fogRad",
   ulos: "no fat line-of-sight (fatLOS)", uver: "a map's own fileVerFlags (the table's `_V1` twin is picked at load, units.ts unitModelPath)",
   umxp: "no terrain pitch/roll on models (maxPitch)", umxr: "no terrain pitch/roll on models (maxRoll)",
-  uori: "orientInterp — turnRate carries the turn; no interpolation mode",
-  uprw: "no propulsion window (propWin)", uscb: "no bull-scaling (scaleBull)",
+  uscb: "no bull-scaling (scaleBull)",
   usew: "no selection circle on water flag", ushr: "no shadow-on-water flag",
   uslz: "no selection-circle Z offset (selZ)",
   utcc: "no custom team colour (customTeamColor)", utco: "no team-colour override (teamColor)",

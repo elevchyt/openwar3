@@ -227,6 +227,7 @@ export const SUITES = {
     "sim-map-tables-test.cjs",
     "sim-jass-hooks-test.cjs",
     "sim-script-move-test.cjs",
+    "sim-turning-test.cjs",
     "sim-native-gaps-test.cjs",
     "sim-minimap-test.cjs",
     "sim-ally-color-test.cjs",
