@@ -213,7 +213,9 @@ harmless unit that walked about. Its howl is its summoning ability's timed-life 
 Effectsoundlooped = TornadoLoop`, mapViewer `updateSummonLoops`), carried along as it moves
 (`SoundBoard.movePathLoop`). It is INVULNERABLE, and no column says so: `[ntor]` has no `Avul`. The
 ABILITY forces it on whatever it summons (hiveworkshop 340401, 207652), so it is `SimUnit.tornado`,
-set on the summons and not on the type. See `tools/sim-tornado-test.cjs`.
+set on the summons and not on the type. The same flag makes it a `ghosting()` body: it walks through
+units and they through it (its `collision` 32 says otherwise, the original game does not), while cliffs,
+trees and buildings still turn it. See `tools/sim-tornado-test.cjs`.
 
 A trap that made Cyclone do nothing at all for a long time, and that is not art: becoming
 invulnerable wipes a unit's buffs (`clearStatusForInvulnerable`, the Divine Shield rule), and

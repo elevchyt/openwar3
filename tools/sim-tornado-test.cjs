@@ -231,5 +231,62 @@ console.log("\nthe ability makes what it summons INVULNERABLE, whatever the unit
   check("a script's Make Vulnerable does not take it off (hiveworkshop 340401)", tor.invulnerable);
 }
 
+console.log("\nits funnel walks THROUGH units, and they through it (SimUnit.tornado, ghosting)");
+{
+  // A wall across the map at rows 40..43 with one three-cell gap in it, plugged by a footman of
+  // another player's: collision 32 is a three-cell body, so whoever has one cannot pass.
+  const CELL = 32, GAP = 46;
+  const walled = () => {
+    const flags = new Uint8Array(W * H);
+    for (let cy = 40; cy < 44; cy++) for (let cx = 0; cx < W; cx++) if (cx < GAP || cx >= GAP + 3) flags[cy * W + cx] = 0x02 | 0x08;
+    return new SimWorld(new PathingGrid({ width: W, height: H, flags }, [0, 0]), 7);
+  };
+  const gx = (GAP + 1.5) * CELL, gy = 42 * CELL;
+  const run = (w, secs) => {
+    for (let i = 0; i < secs * 20; i++) w.tick(0.05);
+  };
+  const cross = (asTornado) => {
+    const w = walled();
+    const plug = addUnit(w, 20, 1, gx, gy, { radius: 32 });
+    const mover = addUnit(w, 21, 0, gx, gy - 400, { radius: 32 });
+    if (asTornado) w.makeTornado(mover);
+    run(w, 0.2);
+    w.issueMove(mover.id, gx, gy + 400, false);
+    run(w, 8);
+    return { w, plug, mover };
+  };
+  check("a body its size does not get past the plug", cross(false).mover.y < gy);
+  const { plug, mover } = cross(true);
+  check("the tornado walks straight through it", Math.abs(mover.y - (gy + 400)) < 64, `y ${mover.y.toFixed(0)}`);
+  check("…without pushing it aside", Math.hypot(plug.x - gx, plug.y - gy) < 40);
+  check("…and holds no ground where it stops", !mover.hasReservation && !mover.hasClaim);
+
+  const w = walled();
+  const tor = addUnit(w, 22, 0, gx, gy, { radius: 32 });
+  w.makeTornado(tor);
+  const foot = addUnit(w, 23, 1, gx, gy - 400, { radius: 32 });
+  w.issueMove(foot.id, gx, gy + 400, false);
+  run(w, 8);
+  check("a footman walks through a tornado standing in the gap", Math.abs(foot.y - (gy + 400)) < 64, `y ${foot.y.toFixed(0)}`);
+
+  // Terrain still turns it: the same wall with no gap at all.
+  const solid = new Uint8Array(W * H);
+  for (let cy = 40; cy < 44; cy++) for (let cx = 0; cx < W; cx++) solid[cy * W + cx] = 0x02 | 0x08;
+  const ws = new SimWorld(new PathingGrid({ width: W, height: H, flags: solid }, [0, 0]), 7);
+  const t2 = addUnit(ws, 24, 0, gx, gy - 400, { radius: 32 });
+  ws.makeTornado(t2);
+  ws.issueMove(t2.id, gx, gy + 400, false);
+  run(ws, 8);
+  check("a wall still stops it", t2.y < 40 * CELL, `y ${t2.y.toFixed(0)}`);
+
+  // Cast onto a crowd, it stands where it was aimed.
+  const wc = new SimWorld(grid(), 7);
+  addUnit(wc, 25, 1, 1000, 1000, { radius: 32 });
+  const t3 = addUnit(wc, 26, 0, 1000, 1000, { radius: 32 });
+  wc.makeTornado(t3, 1000, 1000);
+  run(wc, 1);
+  check("cast onto a unit, it stands on the spot it was aimed at", Math.hypot(t3.x - 1000, t3.y - 1000) < 1);
+}
+
 console.log(`\n${failures ? `${failures} FAILED` : "all passed"}`);
 process.exit(failures ? 1 : 0);

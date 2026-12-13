@@ -2301,6 +2301,11 @@ export interface SimUnit {
    * 207652). So it hangs on the summons and not on the type, and it is a flag of its own rather
    * than `baseInvulnerable`, because a script's "Make Vulnerable" does NOT take it off (both
    * threads tried).
+   *
+   * And it walks THROUGH units, and they through it: the sixth owner of `ghosting()`, so only
+   * bodies stop mattering — cliffs, trees and buildings still turn it. No field says this either:
+   * `[ntor]` is `collision` 32, `movetp` "foot", with no `Aeth`. The developer's own observation of
+   * the original game, and we have no written source beside it.
    */
   tornado: boolean;
   /** A LOCUST of a Locust Swarm (`AUls`): its errand, run by tickLocustSwarms rather than by
@@ -3446,12 +3451,12 @@ export function pathDomain(u: SimUnit): PathDomain {
   return u.waterborne ? "water" : u.amphibious ? "amphibious" : "ground";
 }
 
-/** Is this body in anybody's WAY? The three ghost flags answer to different owners — the sim's
- *  own harvester ghost (`noCollision`), the script's `SetUnitPathing` (`pathingOff`) and Wind
- *  Walk (`windWalk`) — and every "can I stand here / who do I have to walk around" test wants
- *  all three. */
+/** Is this body in anybody's WAY? The ghost flags answer to different owners — the sim's own
+ *  harvester ghost (`noCollision`), the script's `SetUnitPathing` (`pathingOff`), Wind Walk
+ *  (`windWalk`), a Locust, a Ghost's body and a Tornado's funnel (`tornado`) — and every "can I
+ *  stand here / who do I have to walk around" test wants all of them. */
 export function ghosting(u: SimUnit): boolean {
-  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
+  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.tornado; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
 }
 // Nobody stays STUCK inside something (unstickPass / unwedge). WC3 never leaves a body standing
 // in a wall or inside another body: a unit created or revived on blocked ground comes out
@@ -19576,9 +19581,15 @@ export class SimWorld {
   }
 
   /** This unit came out of a Tornado (SummonRequest.tornado): what the ability does to whatever
-   *  it summons, from the moment it lands — SimUnit.tornado. */
-  makeTornado(u: SimUnit): void {
+   *  it summons, from the moment it lands — SimUnit.tornado. (x, y) is where it was aimed: every
+   *  unit is born with a body and settles clear of the crowd, which a funnel has no need to. */
+  makeTornado(u: SimUnit, x = u.x, y = u.y): void {
     u.tornado = true;
+    // It is in nobody's way from here on, so it hands back the ground it was born standing on.
+    this.unsettle(u);
+    this.releaseClaim(u);
+    u.x = x;
+    u.y = y;
     this.recomputeStats(u);
   }
 

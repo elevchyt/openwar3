@@ -18870,7 +18870,11 @@ export class MapViewerScene {
       if (!d) continue;
       const summonLeft = s.summonLeft;
       // A LOCUST comes out of the Crypt Lord himself: no fan, no free cell (SummonRequest.swarm).
-      const [sx, sy] = s.swarm ? [s.x, s.y] : this.summonSpot(s.x, s.y, s.facing, d.collision || 16, s.atPoint, summonClaimed);
+      // …and a TORNADO walks through units (SimUnit.tornado), so it lands on the click whoever is
+      // standing there. Only the ground has to hold it.
+      const n = footprintCells(d.collision || 16);
+      const exact = s.swarm || (s.tornado && !!this.grid?.footprintClear(...this.grid.footprintAnchor(s.x, s.y, n), n));
+      const [sx, sy] = exact ? [s.x, s.y] : this.summonSpot(s.x, s.y, s.facing, d.collision || 16, s.atPoint, summonClaimed);
       // The summon burst belongs on the SPOT the unit lands on, not on the caster —
       // three wolves fan out around the Far Seer, and each arrives in its own.
       if (s.summonArt) world.emitEffectAt(s.summonArt, sx, sy, true); // the model carries its own SND event
@@ -18913,7 +18917,7 @@ export class MapViewerScene {
         // Beetle has no clock, and Abolish Magic still kills it.
         if (su && s.summoned) su.isSummon = true;
         if (su && s.locust) su.locust = true; // a Disease Cloud: on the field, beyond reach (SummonRequest.locust)
-        if (su && s.tornado) world.makeTornado(su); // a Tornado's funnel: invulnerable (SimUnit.tornado)
+        if (su && s.tornado) world.makeTornado(su, sx, sy); // a Tornado's funnel: invulnerable, and in nobody's way (SimUnit.tornado)
         if (su && s.sourceId) su.summonedBy = s.sourceId; // whose cap it counts under (summonCapMake)
         // …and a swarm's locust is enrolled in it — which may take it straight back off the
         // field, if the swarm ended on the step it was let out (SimWorld.joinSwarm).
