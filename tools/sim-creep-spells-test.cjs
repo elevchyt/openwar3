@@ -606,6 +606,16 @@ console.log("\nInferno: the meteor is in the air for its Impact Delay, and the c
   check("…the trees inside Area1 are flattened", !w.trees.has(inA.id) && !w.trees.has(inB.id), true);
   check("…and the one outside it stands", w.trees.has(out.id), true);
   check("…and stunned (`BNin`)", buffIdOn(f, "BNin") && buffIdOn(f2, "BNin"), true);
+  // `[BNin]` names no Targetart, so the swirl is the engine's own `[BPSE]`'s: whatever stuns a unit,
+  // the unit wears it.
+  const swirl = (u) => u.buffs.some((b) => b.kind === "stun" && b.fx.some((x) => /ThunderclapTarget/i.test(x.path) && x.attach.join() === "overhead"));
+  check("…with the stun swirl over their heads", swirl(f) && swirl(f2), true);
+  const stars = footman(w, 2400, 2400);
+  w.applyBuffInternal(stars, { kind: "stun", timeLeft: 2, sourceId: lord.id, buffId: "BUim", art: "Stars.mdx", fx: [{ path: "Stars.mdx", attach: ["overhead"] }] });
+  check("…while a stun with art of its own keeps that", stars.buffs.find((b) => b.kind === "stun").fx.map((x) => x.path).join(), "Stars.mdx");
+  const spun = footman(w, 2600, 2400);
+  w.applyBuffInternal(spun, { kind: "stun", group: "cyclone", timeLeft: 2, sourceId: lord.id });
+  check("…and a cycloned unit, which is not stunned to look at, wears none", swirl(spun), false);
   // The summon is a REQUEST the renderer drains (a headless host never does), so what the
   // sim owes is the request — `ninf`, at the impact point, for DataB.
   const req = w.drainSummonRequests().find((r) => r.unitId === "ninf");

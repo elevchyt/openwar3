@@ -58,7 +58,7 @@ import { flyHeight, type MissileFlight } from "./missile";
 import { angleDiff } from "./angles";
 import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -4260,6 +4260,12 @@ const TINY_BUILDING_RACES = ["human", "orc", "undead", "nightelf"];
  *  only its row counts (`staffHeld`). Read as "any slow", a Footman merely chilled by a
  *  Frost Wyrm's Frost Attack, or caught in a Thunder Clap, could not be sent home at all. */
 const CROWD_CONTROL_BUFFS = new Set<BuffKind>(["stun", "sleep", "root", "ethereal", "hex"]);
+/** The engine's own "Stunned" row, the art of every stun that brings none (applyBuffInternal). */
+const STUN_BUFF = "BPSE";
+/** Things that HOLD a unit by the stun kind and are not a stun to look at: each is drawn by its own
+ *  carrier, beam or partner buff, and wears no swirl when that is missing. (A caster holding ITSELF —
+ *  Phase Shift, Possession — is told by its source.) */
+const HOLD_GROUPS: ReadonlySet<string> = new Set(["cyclone", TORNADO_SPIN_GROUP, IMPALE_AIR_GROUP, DRAIN_GROUP, POSSESSION_GROUP, FREEZE_GROUP, "ANsa"]);
 /** Is this buff one that holds a unit against a staff (see CROWD_CONTROL_BUFFS)? */
 function staffHeld(b: SimBuff): boolean {
   return CROWD_CONTROL_BUFFS.has(b.kind) || (b.kind === "slow" && b.group === "purge");
@@ -18270,6 +18276,13 @@ export class SimWorld {
         return;
       }
     }
+    // ANYTHING STUNNED wears the swirl over its head, whatever stunned it — the engine's own buff row
+    // for it, `[BPSE]` (Targetart ThunderclapTarget.mdl, `overhead`). A stun whose row dresses itself
+    // keeps its own (Impale's Storm Bolt stars); one whose row names no model — Inferno's `[BNin]`, a
+    // Firebolt with no BuffID at all — was a unit standing still for no visible reason.
+    const bare = init.kind === "stun" && !init.art && !init.fx?.length && init.sourceId !== u.id && !HOLD_GROUPS.has(group);
+    const swirl = bare ? this.abilities?.buffFx?.(STUN_BUFF) ?? [] : [];
+    if (swirl.length) init = { ...init, art: swirl[0].path, fx: swirl };
     const art = init.art ?? "";
     const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
     u.buffs.push(made);

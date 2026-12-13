@@ -780,7 +780,7 @@ function flare(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, ct
   api.emitEffect(def.fxArt || FLARE_TARGET_ART, ctx.x, ctx.y, 0, 0, undefined, { global: true, events: true, delay });
 }
 /** The group of the short stun a hurled unit spends in the AIR (spells.ts `AUim`). */
-const IMPALE_AIR_GROUP = "impaleAir";
+export const IMPALE_AIR_GROUP = "impaleAir";
 
 /** When a shard's damage lands, measured off the models themselves: in BOTH
  *  BlizzardTarget.mdx and RainOfFireTarget.mdx (the same rig, reskinned) the falling

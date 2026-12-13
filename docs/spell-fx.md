@@ -77,6 +77,11 @@ buff. The one thing the fallback table `KIND_BUFF_ROW` is for is the states the 
 rather than an ability: Storm Bolt, Firebolt and Bash carry no `BuffID`, yet a stunned unit
 always shows "Stunned" — that is `BPSE`, whose `EditorSuffix= (Pause)` says what it is.
 
+The same holds for the MODEL: whatever stuns a unit, it wears `[BPSE]`'s swirl over its head.
+`SimWorld.applyBuffInternal` dresses every stun that arrives with no art of its own (Inferno's `[BNin]`
+names no `Targetart`), so a handler never has to. A stun whose row has art keeps it (Impale's stars), and
+the things that only HOLD a unit by the stun kind (`HOLD_GROUPS`: Cyclone, Possession, a drain…) get none.
+
 Two traps when looking a row up:
 
 * **`BuffID` is not always a `B….`** — Tranquility's `[AEtq] BuffID1 = AEtr`, an ability row.
