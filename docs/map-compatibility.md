@@ -1591,6 +1591,11 @@ TeamViewer, libraries many maps share. What they asked for:
 * **A weapon slot the base table leaves out.** Its towers are declared armed by the MAP's own unit
   edits (Targets Allowed on a type with none). `declareSlots` (objectData.ts) arms the slot whichever
   edit states it, in whatever order; read off the base row alone, no tower ever fired.
+* **"All players" holds nobody who is not there.** The 45 s picking phase ends in
+  `ForForce(GetPlayersAll(), …)`, which forces a hero on everyone without one and asks only whether
+  the player is one of the ten hero seats. Our `ForceEnumPlayers` walked every slot `config()`
+  declared, empty chairs included, so a 3v3 got four more heroes standing in the bases
+  (`enumSlots`, `src/jass/natives/forces.ts`).
 
 Computer+ plays it, every copy ([mini-dota-ai.md](mini-dota-ai.md)). The older ones asked for more:
 

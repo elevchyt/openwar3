@@ -278,6 +278,8 @@ the HUD. Built:
   action compiles to `DisplayTextToForce(GetPlayersAll(), msg)`, and blizzard.j gates every force-targeted text helper
   on `IsPlayerInForce(GetLocalPlayer(), toForce)`. Once `CreateForce`/`ForceEnumPlayers`/`ForForce`/… exist,
   blizzard.j's own `InitBlizzardGlobals` populates `bj_FORCE_ALL_PLAYERS`/`bj_FORCE_PLAYER[]` for free.
+  A `ForceEnum*` walks the SEATED players (computers, neutral/rescuable ones and leavers too) and never an
+  empty chair (`enumSlots`).
 - **`src/jass/wts.ts`** — `parseWts`: the World Editor doesn't inline authored strings, it emits `TRIGSTR_nnn`
   placeholders and ships the text in `war3map.wts`. `Runtime.resolveTrigStr` swaps them in at the interpreter's
   string-literal choke point, so `"TRIGSTR_019"` renders as *"The gates have been opened…"*.

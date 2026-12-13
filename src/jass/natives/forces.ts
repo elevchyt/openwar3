@@ -36,13 +36,25 @@ function join(f: ForceObj, idx: number): void {
 const force = (c: NativeCtx, v: JassValue): ForceObj | undefined => c.rt.data<ForceObj>(v);
 const playerIndex = (c: NativeCtx, v: JassValue): number => c.rt.data<JassPlayer>(v)?.index ?? asInt(v);
 
-/** The player slots ForceEnumPlayers should walk. Prefer the slots config()
- *  actually declared (both melee and custom maps declare their players there);
- *  fall back to all 16 for synthetic scripts that never ran config(). Real WC3
- *  also gates on slot-playing state — we don't model that yet, which at worst
- *  over-includes a slot in bj_FORCE_ALL_PLAYERS (harmless for text; noted). */
+/** The players a ForceEnum* walks: whoever the lobby SEATED — people, computers and the map's own
+ *  neutral/rescuable players, a leaver included — and never an EMPTY chair. jassdoc's common.j, on
+ *  `ForceEnumPlayers`: it iterates "all existing players and AI (excluding player neutral etc.)".
+ *  Blizzard.j agrees: `SetForceAllianceStateBJ` walks all bj_MAX_PLAYER_SLOTS and has to ask
+ *  `sourceForce==bj_FORCE_ALL_PLAYERS or IsPlayerInForce(…)`, which a force holding every slot
+ *  would not need. (The World Editor's hint on "All players", `UI\TriggerStrings.txt`
+ *  GetPlayersAllHint, says "Includes unused and neutral players"; it is the one voice against.)
+ *
+ *  It matters wherever a map makes something per player: Mini Dota Reforged ends its picking phase
+ *  with `ForForce(GetPlayersAll(), …)` forcing a hero on everyone without one, and with the empty
+ *  chairs in that force a 3v3 got four more heroes, standing in the bases for the whole game.
+ *
+ *  A script run with nobody seated (no lobby: the headless ones) walks what config() declared, or
+ *  all 16 when it never ran config(). */
 function enumSlots(rt: Runtime): number[] {
-  if (rt.setup.players.size) return [...rt.setup.players.keys()].sort((a, b) => a - b);
+  const players = [...rt.setup.players.values()].sort((a, b) => a.index - b.index);
+  const seated = players.filter((p) => p.slotState !== 0); // 0 = PLAYER_SLOT_STATE_EMPTY
+  if (seated.length) return seated.map((p) => p.index);
+  if (players.length) return players.map((p) => p.index);
   return Array.from({ length: widePlayerTable() ? 28 : 16 }, (_v, i) => i);
 }
 
@@ -92,7 +104,7 @@ export function registerForceNatives(rt: Runtime): void {
     return jBool(f.players.has(p) || (f.group === true && c.rt.watchers.has(p)));
   });
 
-  // ForceEnumPlayers(force, filter): add every (matching) slot to the force.
+  // ForceEnumPlayers(force, filter): add every (matching) seated player to the force.
   const enumInto = (c: NativeCtx, f: ForceObj | undefined, filter: JassValue | undefined, limit = Infinity): void => {
     if (!f) return;
     let n = 0;
