@@ -213,10 +213,12 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   word in a message by `@#%!`; the map's script, the AIs and a replay always hear the RAW line.
 - **The map's screen:** read [`docs/multiplayer.md`](docs/multiplayer.md) "The map's screen" before
   touching [`src/jass/seatScreens.ts`](src/jass/seatScreens.ts),
-  [`src/game/mapScreen.ts`](src/game/mapScreen.ts) or a multiboard, leaderboard, timer-dialog or
-  text native. Only the host pumps a map's script, so it keeps each other player's copy of the
-  boards and sends them the picture. A new setter writes through `rt.screens.writes`, never onto
-  the handle's object directly, or the other players never see it.
+  [`src/game/mapScreen.ts`](src/game/mapScreen.ts), [`src/compat/frameWire.ts`](src/compat/frameWire.ts)
+  or a multiboard, leaderboard, timer-dialog, frame or text native. Only the host pumps a map's script, so it keeps each other player's copy of the
+  boards and custom frames, sends them the picture and takes their clicks back. A new setter writes
+  through `rt.screens.writes`, never onto the handle's object directly, or the other players never
+  see it. A LUA map runs once, as the host: what it draws because of who is watching
+  (`src/compat/lua/localFlow.ts`) is withheld, since another player's panel is worse than none.
 - **Dropped players:** read [`docs/multiplayer.md`](docs/multiplayer.md) "A player who drops"
   before touching `peer-drop`/`drop`/`seat`/`abandon`, `LanLobby.onLost` or `waitingFor` in
   `mapViewer.ts`. A CHOSEN exit (Quit, Exit Program, closing the window or tab) is a `leave` and

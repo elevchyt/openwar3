@@ -54,6 +54,10 @@ declare module "fengari" {
     lua_rawequal(L: LuaState, a: number, b: number): boolean;
     lua_remove(L: LuaState, i: number): void;
     lua_insert(L: LuaState, i: number): void;
+    lua_call(L: LuaState, nargs: number, nresults: number): void;
+    lua_pushjsclosure(L: LuaState, fn: (L: LuaState) => number, n: number): void;
+    lua_tothread(L: LuaState, i: number): LuaState | null;
+    lua_upvalueindex(i: number): number;
     lua_replace(L: LuaState, i: number): void;
     lua_yield(L: LuaState, nresults: number): number;
     lua_isyieldable(L: LuaState): boolean;

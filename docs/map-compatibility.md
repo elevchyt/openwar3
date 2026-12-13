@@ -1341,8 +1341,9 @@ Two engine bugs the map found, neither about stock frames:
 
 - **A frame setter in an extra `GetLocalPlayer` pass reached this screen.** The interpreter
   re-runs a local-player block once per other viewer with world writes refused
-  (`Runtime.presentationOnly`); the frame model is ONE screen, this machine's, so its setters
-  are refused there as well. Without it a HUD built once per player and shown inside
+  (`Runtime.presentationOnly`); the frame model is this machine's screen, so there a setter writes
+  that player's own copy, where the host keeps one for them, and nothing otherwise
+  ([multiplayer.md](multiplayer.md), "The map's screen"). Without it a HUD built once per player and shown inside
   `if Player(i) == GetLocalPlayer()` drew all six copies on top of each other.
 - **A SIMPLEBUTTON's inline `Texture` / `String` blocks were never drawn** — only the four
   named face templates were. A custom button whose art the script sets on that child had none.

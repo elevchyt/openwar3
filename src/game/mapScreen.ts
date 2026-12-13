@@ -11,7 +11,7 @@
 // and in order — so they leave on the step they were written.
 
 import type { Runtime, LeaderboardObj, MultiboardItem, MultiboardObj, TimerDialogObj, TimerObj } from "../jass/runtime";
-import type { FrameText } from "../jass/seatScreens";
+import { FrameFeed, FrameMirror, mayPress, type FramesMessage } from "../compat/frameWire";
 
 /** Seconds between two looks at a player's screen. OURS: a scoreboard read four times a second is
  *  as live as one that is redrawn every frame, and a map that rewrites one every 0.03 s is common. */
@@ -35,8 +35,8 @@ export interface MapScreenMessage {
   sup?: boolean;
   l?: null | Leaderboard;
   t?: TimerWindow[];
-  /** Text the script has put in named frames (compat/frames.ts `putFrameText`). */
-  f?: FrameText[];
+  /** The map's own panels, bars and buttons (compat/frameWire.ts). */
+  f?: FramesMessage;
   /** Lines for the message area, in order; null empties it (`ClearTextMessages`). */
   m?: ([text: string, seconds: number] | null)[];
 }
@@ -52,6 +52,17 @@ export function isMapScreenRequest(data: unknown): data is MapScreenRequest {
   return typeof data === "object" && data !== null && (data as { k?: unknown }).k === "scrreq";
 }
 
+/** CLIENT → host: the player did something to one of the map's frames. It says which frame, by the
+ *  host's handle, and which FRAMEEVENT; WHO is the relay's word and never the payload's. */
+export interface MapFrameMessage { k: "scrfr"; f: number; e: number }
+export function isMapFrameMessage(data: unknown): data is MapFrameMessage {
+  const d = data as Partial<MapFrameMessage> | null;
+  return typeof data === "object" && d !== null && d.k === "scrfr" && Number.isInteger(d.f) && Number.isInteger(d.e);
+}
+/** Frame events taken from one player in a second; the rest are dropped. OURS: a mouse run across a
+ *  panel of buttons raises a few dozen, and each one runs the map's script. */
+const PRESSES_PER_SECOND = 60;
+
 /** What one player was last told. */
 interface Told {
   shape: string;
@@ -62,11 +73,10 @@ interface Told {
   leader: string | null;
   timerKey: string | null;
   clocks: { at: number; secs: number; rate: number }[];
-  /** The next look sends every frame text, not only the changed ones. */
-  allTexts: boolean;
+  frames: FrameFeed;
 }
-const nothing = (allTexts: boolean): Told => ({
-  shape: "", head: "", cells: [], board: null, suppressed: null, leader: null, timerKey: null, clocks: [], allTexts,
+const nothing = (): Told => ({
+  shape: "", head: "", cells: [], board: null, suppressed: null, leader: null, timerKey: null, clocks: [], frames: new FrameFeed(),
 });
 
 /** HOST: every other player's screen, sent as it changes. */
@@ -76,9 +86,17 @@ export class MapScreens {
   private clock = 0;
   private wait = 0;
 
-  constructor(private readonly rt: Runtime, private readonly send: (seat: number, msg: MapScreenMessage) => boolean) {
-    // Their own `main()` wrote what ours did, so the frames start out the same on both sides.
-    rt.screens.forgetTexts();
+  constructor(private readonly rt: Runtime, private readonly send: (seat: number, msg: MapScreenMessage) => boolean) {}
+
+  private readonly presses = new Map<number, { second: number; n: number }>();
+
+  /** Whether an event a player says they raised on a frame is one they could have. */
+  pressed(seat: number, frame: number, event: number): boolean {
+    if (!this.rt.screens.remote.has(seat) || !mayPress(this.rt, seat, frame, event)) return false;
+    const second = Math.floor(this.clock);
+    let count = this.presses.get(seat);
+    if (count?.second !== second) this.presses.set(seat, (count = { second, n: 0 }));
+    return ++count.n <= PRESSES_PER_SECOND;
   }
 
   say(seat: number, text: string, seconds: number): void {
@@ -97,7 +115,7 @@ export class MapScreens {
 
   /** This player came back, with a screen that missed whatever was sent meanwhile: all of it again. */
   owe(seat: number): void {
-    if (this.rt.screens.remote.has(seat)) this.told.set(seat, nothing(true));
+    if (this.rt.screens.remote.has(seat)) this.told.set(seat, nothing());
   }
 
   tick(dt: number): void {
@@ -111,7 +129,7 @@ export class MapScreens {
       const lines = this.lines.get(seat);
       if (lines) msg.m = lines;
       if (look) this.compose(seat, msg);
-      if (Object.keys(msg).length > 1 && !this.send(seat, msg)) this.told.set(seat, nothing(true));
+      if (Object.keys(msg).length > 1 && !this.send(seat, msg)) this.told.set(seat, nothing());
     }
     this.lines.clear();
   }
@@ -119,7 +137,7 @@ export class MapScreens {
   private compose(seat: number, msg: MapScreenMessage): void {
     const { rt } = this;
     let told = this.told.get(seat);
-    if (!told) this.told.set(seat, (told = nothing(false)));
+    if (!told) this.told.set(seat, (told = nothing()));
 
     const suppressed = rt.screens.suppressedFor(rt, seat);
     if (suppressed !== told.suppressed) msg.sup = told.suppressed = suppressed;
@@ -180,9 +198,8 @@ export class MapScreens {
       told.clocks = windows.map((w) => ({ at: this.clock, secs: w[4], rate: w[5] }));
     }
 
-    const texts = rt.screens.takeTexts(seat, told.allTexts);
-    told.allTexts = false;
-    if (texts.length) msg.f = texts;
+    const frames = told.frames.next(rt, seat);
+    if (frames) msg.f = frames;
   }
 }
 
@@ -192,12 +209,17 @@ export class MapScreenView {
   suppressed = false;
   leaderboard: LeaderboardObj | null = null;
   timerDialogs: TimerDialogObj[] = [];
+  /** The map's own frames; null until the host has said anything of them, and then in place of the
+   *  ones our own copy of the script made in `main()`. */
+  frames: FrameMirror | null = null;
   private readonly clocks = new Map<number, { secs: number; rate: number }>();
   private revision = 0;
   /** The fold the host last told us of: the player's own click stands until the MAP says another. */
   private scriptMin = false;
 
-  take(msg: MapScreenMessage): void {
+  /** `read` fetches a file out of the map or the install, for the templates the frames stand on. */
+  take(msg: MapScreenMessage, read: (path: string) => Uint8Array | null = () => null): void {
+    if (msg.f) (this.frames ??= new FrameMirror()).take(msg.f, read);
     if (msg.sup !== undefined) this.suppressed = msg.sup;
     if (msg.b === null) this.multiboards = [];
     else if (msg.b) this.takeBoard(msg.b);

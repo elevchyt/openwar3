@@ -10210,6 +10210,7 @@ export class RtsController {
     link.onDialog = this.remoteDialog; // set before the link existed, in either order
     link.onMapScreen = (msg) => this.onMapScreen?.(msg);
     link.onPlayerBack = (player) => this.onPlayerBack?.(player);
+    link.onMapFrame = (player, frame, event) => this.onMapFrame?.(player, frame, event);
     // Chat, both directions: on the host a client's request, already stamped with a real
     // sender; on a client the host's ruling that we were meant to hear this. Both end up at
     // the same renderer callback, which routes (host) or just shows it (client).
@@ -10273,6 +10274,12 @@ export class RtsController {
   onMapScreen: ((msg: MapScreenMessage) => void) | null = null;
   /** Host: a player who had dropped is back. */
   onPlayerBack: ((player: number) => void) | null = null;
+  /** Host: a player elsewhere did something to one of the map's own frames. */
+  onMapFrame: ((player: number, frame: number, event: number) => void) | null = null;
+  /** Client: …and that is us. */
+  sendMapFrame(frame: number, event: number): void {
+    if (this.matchLink && !this.matchLinkIsHost) this.matchLink.sendMapFrame(frame, event);
+  }
 
   /** A chat line arrived over the wire. The renderer fills this in; see mapViewer.deliverChat. */
   onChatSaid: ((line: ChatLine) => void) | null = null;

@@ -26,10 +26,6 @@ interface Drawn {
   handleId: number;
 }
 
-/** One frame's text, named the way both machines know the frame, and the template to stamp it from
- *  where the other machine may have no such frame yet ("" = leave it, compat/frames.ts). */
-export type FrameText = [name: string, createContext: number, text: string, template: string];
-
 /** A copy deep enough for the rows a board keeps in `items`; nothing else here nests. */
 function copyOf<T extends Drawn>(obj: T): T {
   const out = { ...obj } as T & { items?: object[] };
@@ -45,8 +41,9 @@ export class SeatScreens {
   /** The copies of one player's own: seat → handle id → copy. */
   private readonly own = new Map<number, Map<number, Drawn>>();
 
-  /** The copies a setter reached right now must write (see above). `obj` is the handle's own. */
-  writes<T extends Drawn>(rt: Runtime, obj: T): T[] {
+  /** The copies a setter reached right now must write (see above). `obj` is the handle's own, and
+   *  `here` says the write is this machine's player's alone. */
+  writes<T extends Drawn>(rt: Runtime, obj: T, here = rt.ownPass): T[] {
     if (rt.presentationOnly) {
       const seat = rt.audience;
       if (seat === null || !this.remote.has(seat)) return [];
@@ -57,7 +54,7 @@ export class SeatScreens {
       return [copy];
     }
     if (this.remote.size === 0) return [obj];
-    if (rt.ownPass) {
+    if (here) {
       if (!this.common.has(obj.handleId)) this.common.set(obj.handleId, copyOf(obj));
       return [obj];
     }
@@ -86,6 +83,10 @@ export class SeatScreens {
   drop(handleId: number): void {
     this.common.delete(handleId);
     for (const mine of this.own.values()) mine.delete(handleId);
+    this.withheld.delete(handleId);
+    this.parked.delete(handleId);
+    this.forgetPlace(handleId);
+    this.changed(handleId, this.remote);
   }
 
   // --- `MultiboardSuppressDisplay` ---------------------------------------------------------------
@@ -122,55 +123,115 @@ export class SeatScreens {
     this.remote.delete(seat);
     this.own.delete(seat);
     this.suppressed.delete(seat);
-    this.texts.delete(seat);
-    this.fresh.delete(seat);
+    this.dirty.delete(seat);
   }
 
-  // --- the words in the map's own frames ---------------------------------------------------------
-  // A client ran the map's `main()`, so it holds every frame that built, under the same name and
-  // create context; what it lacks is everything written into them since, and any frame built on a
-  // timer. Risk Europe's "The Game will start in 8" is both. Kept per seat, newest text only.
+  // --- the map's own frames ----------------------------------------------------------------------
+  // Panels, bars and buttons (compat/frames.ts): the same copies as a board's, with two things more.
+  // A map holds up to seven thousand of them, so the ones that moved are noted as they move rather
+  // than looked for; and a LUA map's, whose blocks cannot be run again as each player, may have to
+  // be kept from the others altogether.
 
-  private readonly texts = new Map<number, Map<string, FrameText>>();
-  /** …and which of them the seat has not been told. */
-  private readonly fresh = new Map<number, Set<string>>();
+  /** Seat → the frames on their screen that changed since they were last told. */
+  private readonly dirty = new Map<number, Set<number>>();
+  /** Frames nobody but this machine's player is to see, and how often that list has grown. */
+  readonly withheld = new Set<number>();
+  withheldRevision = 0;
+  /** The frames `hideElsewhere` took off the others' screens. */
+  private readonly parked = new Set<number>();
+  /** Where in a Lua map's script each frame was made, and what was made there: a place that makes
+   *  one per player, and shows one of them to somebody, makes none of them for everybody. */
+  private readonly places = new Map<string, { made: number[]; decided: boolean }>();
+  private readonly madeAt = new Map<number, string>();
 
   /** Is the script drawing for THIS machine's player alone? Our own pass of a block is; and since
-   *  a LUA map's blocks run as the host and nobody else (docs/multiplayer.md), so may be whatever
-   *  is drawn while a Lua function that asked who is watching is running. Such a thing is not
-   *  passed on, rather than put on the wrong player's screen. */
+   *  a LUA map's blocks run as the host and nobody else (docs/multiplayer.md), so is whatever it
+   *  draws because of who is watching (compat/lua/localFlow.ts). */
   hostAlone(rt: Runtime): boolean {
     return this.remote.size > 0 && (rt.ownPass || rt.askerRunning?.() === true);
   }
 
-  noteText(rt: Runtime, name: string, createContext: number, text: string, template: string): void {
-    if (this.remote.size === 0 || !name || this.hostAlone(rt)) return;
-    const to = !rt.presentationOnly ? this.remote
-      : rt.audience !== null && this.remote.has(rt.audience) ? [rt.audience] : [];
-    const key = `${createContext}:${name}`;
-    for (const seat of to) {
-      let mine = this.texts.get(seat);
-      if (!mine) this.texts.set(seat, (mine = new Map()));
-      const before = mine.get(key);
-      if (before?.[2] === text && before[3] === template) continue;
-      mine.set(key, [name, createContext, text, template]);
-      let fresh = this.fresh.get(seat);
-      if (!fresh) this.fresh.set(seat, (fresh = new Set()));
-      fresh.add(key);
+  /** The players elsewhere whose screen a setter reached right now writes on. */
+  audience(rt: Runtime, here: boolean): Iterable<number> {
+    if (!rt.presentationOnly) return here ? [] : this.remote;
+    return rt.audience !== null && this.remote.has(rt.audience) ? [rt.audience] : [];
+  }
+
+  changed(handleId: number, seats: Iterable<number>): void {
+    for (const seat of seats) {
+      let set = this.dirty.get(seat);
+      if (!set) this.dirty.set(seat, (set = new Set()));
+      set.add(handleId);
     }
   }
 
-  forgetTexts(): void {
-    this.texts.clear();
-    this.fresh.clear();
+  /** The frames changed for `seat` since the last call, oldest first. */
+  takeChanged(seat: number): number[] {
+    const set = this.dirty.get(seat);
+    if (!set?.size) return [];
+    this.dirty.delete(seat);
+    return [...set];
   }
 
-  /** The frame texts `seat` has not been told — or, with `all`, every one it ever was. */
-  takeTexts(seat: number, all: boolean): FrameText[] {
-    const mine = this.texts.get(seat);
-    const fresh = this.fresh.get(seat);
-    this.fresh.delete(seat);
-    if (!mine) return [];
-    return all ? [...mine.values()] : fresh ? [...fresh].map((k) => mine.get(k)!) : [];
+  withhold(handleId: number): void {
+    if (this.withheld.has(handleId)) return;
+    this.withheld.add(handleId);
+    this.withheldRevision++;
+  }
+
+  /** The Lua map is about to hide this frame on every machine but those of some players, and we may
+   *  be one of those: it goes from the others' screens whether or not we get there. */
+  hideElsewhere(rt: Runtime, handleId: number): void {
+    const f = rt.handles.get(handleId) as (Drawn & { visible?: boolean }) | undefined;
+    if (!f || f.visible === undefined || this.remote.size === 0) return;
+    const shared = this.shared(f);
+    if (!shared.visible) return;
+    this.parked.add(handleId);
+    shared.visible = false;
+    this.changed(handleId, this.remote);
+  }
+  /** …and it was us who hid it: the others have it as they had. */
+  putBack(handleId: number): void {
+    const shared = this.common.get(handleId) as (Drawn & { visible?: boolean }) | undefined;
+    if (!this.parked.delete(handleId) || !shared) return;
+    shared.visible = true;
+    this.changed(handleId, this.remote);
+  }
+
+  /** A Lua map made a frame. */
+  born(rt: Runtime, handleId: number): void {
+    const place = this.remote.size ? rt.scriptPlace?.() : "";
+    if (!place) return;
+    if (this.hostAlone(rt)) this.withhold(handleId);
+    let at = this.places.get(place);
+    if (!at) this.places.set(place, (at = { made: [], decided: false }));
+    at.made.push(handleId);
+    this.madeAt.set(handleId, place);
+    if (at.decided) for (const h of at.made) this.withhold(h);
+  }
+  /** A Lua map showed or hid a frame because of who is watching, which here is us. */
+  decidedHere(f: Drawn & { visible: boolean }): void {
+    if (!f.visible) this.putBack(f.handleId);
+    else if (!this.shared(f).visible) this.withhold(f.handleId);
+    const at = this.places.get(this.madeAt.get(f.handleId) ?? "");
+    if (!at) return;
+    at.decided = true;
+    if (at.made.length > 1) for (const h of at.made) this.withhold(h);
+  }
+
+  private forgetPlace(handleId: number): void {
+    const place = this.madeAt.get(handleId);
+    if (place === undefined) return;
+    this.madeAt.delete(handleId);
+    const at = this.places.get(place);
+    const i = at ? at.made.indexOf(handleId) : -1;
+    if (i >= 0) at!.made.splice(i, 1);
+  }
+
+  /** The others' copy of a frame, made now if it has not differed from ours yet. */
+  shared<T extends Drawn>(obj: T): T {
+    let copy = this.common.get(obj.handleId) as T | undefined;
+    if (!copy) this.common.set(obj.handleId, (copy = copyOf(obj)));
+    return copy;
   }
 }

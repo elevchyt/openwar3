@@ -4,6 +4,7 @@ import type { HostFunction, JassArray, Runtime } from "../../jass/runtime";
 import { rawcodeToInt } from "../../jass/lexer";
 import { printToScreens } from "../../jass/natives/text";
 import { asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, type JassValue } from "../../jass/values";
+import { LocalFlow, type Closure, type Proto, type Where } from "./localFlow";
 import { installOs, matchEpoch } from "./osLib";
 import { hasUserCode, preloadFileToLua } from "./preloadLua";
 
@@ -163,10 +164,9 @@ export interface LuaMapScript {
   dispose(): void;
 }
 
-/** Lua 5.3's own opcode numbers (lopcodes.h), for reading where a running call stands among its
- *  `if`s: every test is followed by the jump it takes when it fails. */
-const OP_JMP = 30, OP_RETURN = 38;
-const TESTS = new Set([31, 32, 33, 34, 35]); // EQ, LT, LE, TEST, TESTSET
+/** How many Lua calls up a script's place is told apart by (`Runtime.scriptPlace`): a map built
+ *  in TypeScript makes every frame through the same one-line wrapper. Ours. */
+const PLACE_DEPTH = 5;
 
 /**
  * Put a Lua front end on a running interpreter. The interpreter must already have the
@@ -350,55 +350,77 @@ export function createLuaMapScript(
   }
 
   // --- who asked who is watching ----------------------------------------------------------
-  // `GetLocalPlayer() == p` compares two light userdata, which Lua does without asking anybody, so
-  // the JASS side's re-run of the block for each other player (Interpreter.exec) has no twin here:
-  // a Lua map is run once, as this machine. What can be known is which functions ASKED, and while
-  // one of those is still running — or the one that called it, for the `isLocal(p)` helpers every
-  // TypeScript map has — what is drawn may be for this machine's player alone (SeatScreens.hostAlone).
+  // A Lua map is run once, as this machine, so what it draws because of who is watching is this
+  // machine's player's alone (SeatScreens.hostAlone). Which calls those are is read off the code
+  // (localFlow.ts); here is where the running ones stand.
 
-  /** A call in progress: Lua's record of it, which is reused from call to call, its function, and
-   *  how far it has got. */
-  interface Call { func: { value: unknown }; l_code: { opcode: number; sBx: number }[] | null; l_savedpc: number }
+  /** A call in progress: Lua's record of it, its function, and how far it has got. */
+  interface Call { func: { value: Closure }; l_code: unknown[] | null; l_savedpc: number; l_base: number }
   const callAt = (S: LuaState, level: number): Call | null => {
     const ar = new lua.lua_Debug() as { i_ci: Call | null };
     return lua.lua_getstack(S, level, ar) ? ar.i_ci : null;
   };
-  /** …and the first place in it that asked. */
-  const askers = new Map<Call, { fn: unknown; pc: number }>();
+  const flow = new LocalFlow((c) => {
+    const str = c as { getstr?(): Uint8Array } | null;
+    return typeof str?.getstr === "function" ? to_jsstring(str.getstr()) : null;
+  });
   /** The states Lua is running in now, outermost first: a callback runs on one of its own. */
-  const running: LuaState[] = [];
+  const running: LuaState[] = [L];
+  /** A value in a running call, as the code would fetch it: a local, an upvalue, a field of either. */
+  const fetch = (S: LuaState, call: Call, at: Where): { value: unknown } | null => {
+    if (at.k === "reg") return (S as { stack: ({ value: unknown } | undefined)[] }).stack[call.l_base + at.r] ?? null;
+    if (at.k === "up") return (call.func.value.upvals[at.i] as { value: unknown } | undefined) ?? null;
+    const of = fetch(S, call, at.of)?.value as { strong?: Map<unknown, unknown> } | null | undefined;
+    if (!of?.strong) return null; // not a table
+    lua.lua_pushnil(S); // a slot of our own to look it up through
+    const slot = (S as { stack: { type: number; value: unknown }[]; top: number }).top - 1;
+    const stack = (S as { stack: { type: number; value: unknown }[] }).stack;
+    stack[slot].type = lua.LUA_TTABLE;
+    stack[slot].value = of;
+    lua.lua_pushstring(S, to_luastring(at.key));
+    lua.lua_rawget(S, -2);
+    const got = { value: stack[slot + 1].value };
+    lua.lua_pop(S, 2);
+    return got;
+  };
   const noteAsker = (S: LuaState): void => {
     if (rt.screens.remote.size === 0) return;
-    for (const level of [1, 2]) { // 0 is the native itself
+    for (let level = 1; ; level++) { // 0 is the native itself
       const call = callAt(S, level);
-      if (!call?.l_code) continue;
-      const before = askers.get(call);
-      if (before && before.fn === call.func.value && before.pc <= call.l_savedpc) continue;
-      askers.set(call, { fn: call.func.value, pc: call.l_savedpc });
+      if (!call?.l_code) return;
+      const pc = call.l_savedpc - 1;
+      const passedOn = flow.ask(call.func.value, pc);
+      // `if GetLocalPlayer() ~= p then Hide(panel) end` is not run here when p is us, and is on
+      // every other machine: take it off theirs now. Should it be run after all, it is us it was
+      // meant for, and `decidedHere` puts theirs back.
+      for (const { on, off } of flow.guarded(call.func.value, "BlzFrameSetVisible", pc)) {
+        const box = off ? (fetch(S, call, on)?.value as { h?: number } | null | undefined) : null;
+        if (typeof box?.h === "number") rt.screens.hideElsewhere(rt, box.h);
+      }
+      if (!passedOn) return;
     }
   };
-  /** Is the call inside an `if` it came to after asking — or past one that might have sent it home
-   *  (`if p ~= GetLocalPlayer() then return end`)? Asking by itself decides nothing: Risk Europe
-   *  greets `LocalMessage(GetLocalPlayer(), …)` and starts the game for everybody a line later. */
-  const decided = (call: Call, asked: number): boolean => {
-    const code = call.l_code!, here = call.l_savedpc - 1;
-    for (let i = asked + 1; i < here; i++) {
-      if (code[i].opcode !== OP_JMP || !TESTS.has(code[i - 1].opcode)) continue;
-      const end = i + 1 + code[i].sBx;
-      const otherwise = code[end - 1]?.opcode === OP_JMP ? end + code[end - 1].sBx : end; // past an `else`
-      if (Math.max(end, otherwise) > here) return true;
-      for (let j = i + 1; j < end; j++) if (code[j].opcode === OP_RETURN) return true;
-    }
-    return false;
-  };
-  rt.askerRunning = () => askers.size > 0 && running.some((S) => {
+  rt.askerRunning = () => running.some((S) => {
     for (let level = 0; ; level++) {
       const call = callAt(S, level);
       if (!call) return false;
-      const asked = askers.get(call);
-      if (asked && asked.fn === call.func.value && call.l_code && decided(call, asked.pc)) return true;
+      if (call.l_code && flow.depends(call.func.value, call.l_savedpc - 1)) return true;
     }
   });
+  // Where in the script we are, the calls that led here included: a loop over the players makes
+  // each its panel at one and the same place (compat/frames.ts `privacy`).
+  rt.scriptPlace = () => {
+    const S = running[running.length - 1];
+    let out = "";
+    if (S) for (let level = 0, n = 0; n < PLACE_DEPTH; level++) {
+      const call = callAt(S, level);
+      if (!call) break;
+      if (!call.l_code) continue;
+      out += `${(call.func.value.p as Proto & { id: number }).id}:${call.l_savedpc};`;
+      n++;
+    }
+    return out;
+  };
 
   /** Drive a registered Lua function as a COROUTINE, yielding the seconds it asks to sleep. */
   function* runCoroutine(name: string, args: JassValue[]): Generator<number, JassValue, void> {
@@ -414,7 +436,6 @@ export function createLuaMapScript(
       for (const a of args) push(co, a);
       let nargs = args.length;
       for (let i = 0; i < MAX_RESUMES; i++) {
-        if (running.length === 0) askers.clear();
         running.push(co);
         let status: number;
         try {
@@ -542,6 +563,7 @@ export function createLuaMapScript(
   installRandom();
   installOs(L, () => rt.gameTime, matchEpoch(opts.matchSeed));
   installSqrt();
+  installResume();
 
   /** Push what the running JASS runtime has under `key`, nil if nothing. */
   function pushEngineName(S: LuaState, key: string): void {
@@ -562,6 +584,37 @@ export function createLuaMapScript(
       return;
     }
     lua.lua_pushnil(S);
+  }
+
+  /**
+   * `coroutine.resume` and `coroutine.wrap`, so that `running` knows of a coroutine the MAP made:
+   * Lua keeps no record of which one resumed which. TypeScriptToLua turns every `async` function
+   * into one, and Risk Europe's whole match is inside — where a panel shown to one player looked
+   * like one shown to everybody, since nobody asked anything in the call that resumed it.
+   */
+  function installResume(): void {
+    lua.lua_getglobal(L, to_luastring("coroutine"));
+    lua.lua_getfield(L, -1, to_luastring("resume"));
+    lua.lua_pushjsclosure(L, (C: LuaState) => {
+      const co = lua.lua_type(C, 1) === lua.LUA_TTHREAD ? lua.lua_tothread(C, 1) : null;
+      const n = lua.lua_gettop(C);
+      lua.lua_pushvalue(C, lua.lua_upvalueindex(1));
+      lua.lua_insert(C, 1);
+      if (co) running.push(co);
+      try {
+        lua.lua_call(C, n, lua.LUA_MULTRET);
+      } finally {
+        if (co) running.pop();
+      }
+      return lua.lua_gettop(C);
+    }, 1);
+    lua.lua_setfield(L, -2, to_luastring("resume"));
+    lua.lua_pop(L, 1);
+    const wrap = `local create, resume = coroutine.create, coroutine.resume
+      local function pass(ok, ...) if ok then return ... end error((...), 0) end
+      coroutine.wrap = function(f) local co = create(f) return function(...) return pass(resume(co, ...)) end end`;
+    const bytes = to_luastring(wrap);
+    if (lauxlib.luaL_loadbuffer(L, bytes, bytes.length, to_luastring("=coroutine")) === lua.LUA_OK) lua.lua_call(L, 0, 0);
   }
 
   function installGlobalsBridge(): void {

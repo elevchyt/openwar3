@@ -12,6 +12,7 @@ const BUILD = join(REPO, ".sim-build", "src");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const { buildInterpreter } = require(join(BUILD, "jass", "headless.js"));
 const { MapScreens, MapScreenView } = require(join(BUILD, "game", "mapScreen.js"));
+const { frameModel } = require(join(BUILD, "compat", "frames.js"));
 const { MatchLink } = require(join(BUILD, "game", "matchLink.js"));
 
 let failed = 0;
@@ -29,7 +30,16 @@ globals
     leaderboard lb = null
     timer clock = null
     timerdialog td = null
+    framehandle shared = null
+    framehandle button = null
+    player me = null
+    integer presses = 0
+    integer pressedBy = -1
 endglobals
+
+function ShowIt takes framehandle f, boolean on returns nothing
+    call BlzFrameSetVisible(f, on)
+endfunction
 
 function Cell takes multiboard b, integer row, integer col, string s returns nothing
     local multiboarditem it = MultiboardGetItem(b, row, col)
@@ -117,6 +127,123 @@ function Say takes nothing returns nothing
         call DisplayTimedTextToPlayer(Player(9), 0, 0, 5, "for nine")
         call DisplayTimedTextToPlayer(Player(5), 0, 0, 5, "never read")
     endif
+endfunction
+
+// The map's own panels (compat/frames.ts).
+function Panel takes nothing returns nothing
+    set shared = BlzCreateFrameByType("TEXT", "shared", null, "", 0)
+    call BlzFrameSetText(shared, "v1")
+    call BlzFrameSetSize(shared, 0.2, 0.05)
+endfunction
+function SetShared takes integer n returns nothing
+    call BlzFrameSetText(shared, "v" + I2S(n))
+endfunction
+// One each, shown to its own player: in a block, inside the call, and through a variable.
+function Bar takes integer i returns framehandle
+    local framehandle f = BlzCreateFrameByType("TEXT", "bar", null, "", i)
+    call BlzFrameSetText(f, "bar " + I2S(i))
+    call BlzFrameSetVisible(f, false)
+    return f
+endfunction
+function Bars takes integer how returns nothing
+    local integer i = 0
+    local framehandle f
+    local boolean mine
+    set me = GetLocalPlayer()
+    loop
+        exitwhen i > 9
+        set f = Bar(i)
+        if how == 0 then
+            if GetLocalPlayer() == Player(i) then
+                call BlzFrameSetVisible(f, true)
+            endif
+        elseif how == 1 then
+            call BlzFrameSetVisible(f, GetLocalPlayer() == Player(i))
+        elseif how == 2 then
+            if me == Player(i) then
+                call BlzFrameSetVisible(f, true)
+            endif
+        elseif how == 3 then
+            set mine = false
+            if GetLocalPlayer() == Player(i) then
+                set mine = true
+            endif
+            call BlzFrameSetVisible(f, mine)
+        elseif how == 4 then
+            set mine = GetLocalPlayer() == Player(i)
+            call ShowIt(f, mine)
+        elseif how == 5 then
+            call BlzFrameSetVisible(f, true)
+            if me != Player(i) then
+                call BlzFrameSetVisible(f, false)
+            endif
+        endif
+        set i = i + 1
+    endloop
+endfunction
+function ForOne takes integer seat returns nothing
+    local framehandle f
+    if GetLocalPlayer() == Player(seat) then
+        set f = BlzCreateFrameByType("TEXT", "mine", null, "", 0)
+    endif
+endfunction
+function Pressed takes nothing returns nothing
+    set pressedBy = GetPlayerId(GetTriggerPlayer())
+    set presses = presses + 1
+endfunction
+function Button takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    set button = BlzCreateFrameByType("BUTTON", "button", null, "", 0)
+    call BlzTriggerRegisterFrameEvent(t, button, ConvertFrameEventType(1))
+    call TriggerAddAction(t, function Pressed)
+endfunction
+function ButtonOff takes integer seat returns nothing
+    if GetLocalPlayer() == Player(seat) then
+        call BlzFrameSetEnable(button, false)
+    endif
+endfunction
+function ButtonGone takes nothing returns nothing
+    call BlzDestroyFrame(button)
+endfunction
+function Many takes nothing returns nothing
+    local integer i = 0
+    loop
+        exitwhen i == 1500
+        call BlzCreateFrameByType("FRAME", "many", null, "", i)
+        set i = i + 1
+    endloop
+endfunction
+// A button whose handler answers on the presser's own machine, and tells the others so.
+function Synced takes nothing returns nothing
+    set pressedBy = GetPlayerId(GetTriggerPlayer())
+    set presses = presses + S2I(BlzGetTriggerSyncData())
+endfunction
+function Told takes nothing returns nothing
+    if GetLocalPlayer() == GetTriggerPlayer() then
+        call BlzSendSyncData("roll", "7")
+    endif
+endfunction
+function Syncer takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    local integer i = 0
+    set button = BlzCreateFrameByType("BUTTON", "button", null, "", 0)
+    call BlzTriggerRegisterFrameEvent(t, button, ConvertFrameEventType(1))
+    call TriggerAddAction(t, function Told)
+    set t = CreateTrigger()
+    loop
+        exitwhen i > 9
+        call BlzTriggerRegisterPlayerSyncEvent(t, Player(i), "roll", false)
+        set i = i + 1
+    endloop
+    call TriggerAddAction(t, function Synced)
+endfunction
+// What a player's own variables hold is only ever asked about: the world goes on with ours.
+function Ours takes nothing returns integer
+    local integer n = 0
+    if GetLocalPlayer() == Player(5) then
+        set n = 5
+    endif
+    return n
 endfunction
 `;
 
@@ -272,6 +399,100 @@ console.log("\na player who comes back is sent the whole screen");
   check("and nothing once they have left", [...new Set(m.wire.map((w) => w.p))], [9]);
 }
 
+/** The frames a player at another machine has up, as "name=text". */
+const up = (view) => [...(view.frames?.model.frames.values() ?? [])].filter((f) => f.visible && !f.origin).map((f) => (f.text ? `${f.name}=${f.text}` : f.name));
+const here = (m) => [...frameModel(m.rt).frames.values()].filter((f) => f.visible && !f.origin).map((f) => f.text);
+
+console.log("\nthe map's own panels");
+{
+  const m = match();
+  m.call("Panel");
+  m.run(0.5);
+  check("one for everybody is on every screen", [up(m.views.get(5)), up(m.views.get(9))], [["shared=v1"], ["shared=v1"]]);
+  const at = [...m.views.get(5).frames.model.frames.values()][0];
+  check("…as the script made it", [at.type, at.width, at.height, at.sized], ["TEXT", 0.2, 0.05, true]);
+  m.wire.length = 0;
+  m.call("SetShared", 1);
+  m.run(1);
+  check("written again with nothing new in it, it costs nothing", m.wire.length, 0);
+  m.call("SetShared", 2);
+  m.run(0.5);
+  check("new words are all that is sent", m.wire.map((w) => w.msg.f.d.map((d) => d[1])), [[{ t: "v2" }], [{ t: "v2" }]]);
+  check("…and are there", up(m.views.get(9)), ["shared=v2"]);
+  m.views.set(5, new MapScreenView());
+  m.screens.owe(5);
+  m.run(0.5);
+  check("a player who comes back has it", up(m.views.get(5)), ["shared=v2"]);
+}
+const WAYS = ["in a block", "inside the call", "through a variable kept since the start", "by a local set in a block", "by a value handed on to another function", "by hiding everybody else's"];
+WAYS.forEach((way, how) => {
+  const m = match();
+  m.call("Bars", how);
+  m.run(0.5);
+  check(`one each, told apart ${way}`, [here(m), up(m.views.get(5)), up(m.views.get(9))], [["bar 0"], ["bar=bar 5"], ["bar=bar 9"]]);
+});
+{
+  const m = match();
+  m.call("ForOne", 5);
+  m.run(0.5);
+  check("one made inside a player's block is theirs alone", [here(m), up(m.views.get(5)), up(m.views.get(9))], [[], ["mine"], []]);
+  check("the world never takes another player's variable", m.call("Ours").n, 0);
+}
+{
+  const m = match();
+  m.call("Many");
+  m.run(0.3);
+  check("a great many are not drawn by halves", up(m.views.get(5)).length, 0);
+  m.run(1);
+  check("…and all arrive, a batch at a time", [up(m.views.get(5)).length, m.wire.filter((w) => w.p === 5).map((w) => w.msg.f.d.length)], [1500, [600, 600, 300]]);
+}
+
+console.log("\na press on one, from another player's machine");
+{
+  const m = match();
+  m.call("Panel");
+  m.call("Button");
+  m.run(0.5);
+  const theirs = [...m.views.get(5).frames.model.frames.values()].find((f) => f.name === "button");
+  check("their button is the host's own", [theirs.handleId, [...m.views.get(5).frames.model.events.get(theirs.handleId)]], [m.rt.globals.get("button").h, [1]]);
+  const press = (seat, frame, ev) => { if (m.screens.pressed(seat, frame, ev)) m.interp.fireFrameEvent(frame, ev, seat); m.run(0.1); };
+  const heard = () => [m.rt.globals.get("presses").n, m.rt.globals.get("pressedBy").n];
+  press(5, theirs.handleId, 1);
+  check("the script hears it, and who it was", heard(), [1, 5]);
+  press(5, theirs.handleId, 2);
+  press(5, m.rt.globals.get("shared").h, 1);
+  press(5, 999999, 1);
+  press(7, theirs.handleId, 1);
+  check("not an event it never asked for, nor a frame that is no button, nor one that is none, nor a stranger", heard(), [1, 5]);
+  m.call("ButtonOff", 5);
+  press(5, theirs.handleId, 1);
+  press(9, theirs.handleId, 1);
+  check("a button that is off for one player is on for the other", heard(), [2, 9]);
+  m.call("ButtonGone");
+  m.run(0.5);
+  check("one taken away is gone from their screen", [up(m.views.get(9)), m.screens.pressed(9, theirs.handleId, 1)], [["shared=v1"], false]);
+}
+{
+  const m = match();
+  m.call("Syncer");
+  m.run(0.5);
+  const h = m.rt.globals.get("button").h;
+  if (m.screens.pressed(5, h, 1)) m.interp.fireFrameEvent(h, 1, 5);
+  m.run(0.5);
+  check("what their machine then syncs is sent as them, once", [m.rt.globals.get("presses").n, m.rt.globals.get("pressedBy").n], [7, 5]);
+}
+{
+  const m = match();
+  m.call("Bars", 0);
+  m.run(0.5);
+  const bar = [...frameModel(m.rt).frames.values()].find((f) => f.text === "bar 9");
+  frameModel(m.rt).events.set(bar.handleId, new Set([1]));
+  check("nobody presses what is on somebody else's screen", [m.screens.pressed(5, bar.handleId, 1), m.screens.pressed(9, bar.handleId, 1)], [false, true]);
+  let taken = 0;
+  for (let i = 0; i < 500; i++) if (m.screens.pressed(9, bar.handleId, 1)) taken++;
+  check("a flood of them is cut off", taken < 100, true);
+}
+
 console.log("\nover the link");
 {
   const channel = () => ({ sent: [], send(data, to) { this.sent.push([to, data]); }, onPeerData: () => {}, onPeerRejoin: () => {}, onPeerLeave: () => {}, onRoomClosed: () => {} });
@@ -291,6 +512,14 @@ console.log("\nover the link");
   h.onPeerRejoin(2);
   h.onPeerData(3, { k: "scrreq" });
   check("a rejoin and a request both owe that player", back, [5, 9]);
+  const pressed = [];
+  host.onMapFrame = (...a) => pressed.push(a);
+  client.sendMapFrame(31, 1);
+  check("a press goes to the host", c.sent.at(-1), [1, { k: "scrfr", f: 31, e: 1 }]);
+  h.onPeerData(2, { k: "scrfr", f: 31, e: 1, p: 9 });
+  h.onPeerData(8, { k: "scrfr", f: 31, e: 1 });
+  h.onPeerData(3, { k: "scrfr", f: "31", e: 1 });
+  check("from whoever the relay says, and nobody without a seat", pressed, [[5, 31, 1]]);
 }
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }

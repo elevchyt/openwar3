@@ -361,6 +361,9 @@ export class Frame {
   readonly reals = new Set<string>();
   /** Locals declared with no initialiser and not yet `set`: reading one kills the thread. */
   readonly unset = new Set<string>();
+  /** The ones that hold something else on another player's machine (Runtime.seatVars); null while
+   *  there is none, which is nearly always. */
+  seats: Map<string, Map<number, JassValue>> | null = null;
 }
 
 const MAX_CALL_DEPTH = 3000; // deep enough for blizzard.j; a backstop against runaway recursion
@@ -396,9 +399,12 @@ type ThreadGen = Generator<number, JassValue, void>;
  *  enough that a clip which never arrives costs a beat rather than the whole cinematic. */
 const WAIT_FOR_SOUND_SPINS = 120;
 
-/** The calls that write the map's boards, its countdown windows and its message area, natives and
+/** The calls that write the map's boards, its countdown windows, its frames and its message area, natives and
  *  blizzard.j's thin wrappers alike (see Interpreter.perSeat). */
-const DRAWS = /^(?:(?:Multiboard|Leaderboard|TimerDialog)(?!Get|Has)|Display(?:Timed)?Text)/;
+const DRAWS = /^(?:(?:Multiboard|Leaderboard|TimerDialog)(?!Get|Has)|Display(?:Timed)?Text|BlzFrame(?:Set|Clear|Add|Cage)|BlzHideOriginFrames)/;
+/** The natives that only answer (see Interpreter.onlyReads): asked again they change nothing, which
+ *  `GetRandomInt` cannot say. */
+const READS = /^(?:Get(?!Random)|Is|Load(?!TOC|Zep)|Have|I2|R2|S2|SubString|StringLength|StringCase|StringHash|Player$|Blz(?:Get|Is|FrameGet|FrameIs))/;
 
 const THREAD_NATIVES = new Set(["TriggerSleepAction", "TriggerWaitForSound", "TriggerExecute", "ConditionalTriggerExecute", "ExecuteFunc"]);
 /** …and the two `common.ai` adds, which only an AI script's VM knows (`Interpreter.aiScript`):
@@ -821,7 +827,7 @@ export class Interpreter {
     throw new ThreadCrash(why);
   }
 
-  private *callUserG(fn: FunctionDecl, args: JassValue[], ts: Trace): ThreadGen {
+  private *callUserG(fn: FunctionDecl, args: JassValue[], ts: Trace, seats?: (Map<number, JassValue> | undefined)[]): ThreadGen {
     // On a RESUME the frame comes back from the saved trace, so `args` are not looked at; the
     // depth and the record-only scope are re-entered exactly as the first time (a restored
     // thread's own depth starts at zero for that reason — see restoreThreads).
@@ -844,6 +850,8 @@ export class Interpreter {
         const p = fn.params[i];
         if (p.type === "real") frame.reals.add(p.name);
         frame.vars.set(p.name, args[i] ? coerceTo(p.type, args[i]) : defaultForType(p.type));
+        const theirs = seats?.[i];
+        if (theirs) (frame.seats ??= new Map()).set(p.name, theirs);
       }
       r = { k: "user", fn: fn.name, frame, ph: 0, li: 0 };
     }
@@ -857,7 +865,10 @@ export class Interpreter {
           else {
             if (loc.type === "real") frame.reals.add(loc.name);
             if (!loc.init) frame.unset.add(loc.name);
+            const reads = this.rt.localViewerReads;
             frame.vars.set(loc.name, loc.init ? coerceTo(loc.type, yield* this.evalG(loc.init, frame, ts)) : defaultForType(loc.type));
+            const theirs = loc.init && this.seatsOf(loc.init, reads, frame);
+            if (theirs) (frame.seats ??= new Map()).set(loc.name, theirs);
           }
         }
         r.ph = 1;
@@ -904,6 +915,7 @@ export class Interpreter {
           else this.callNative(s.name, nat, args);
           return JNULL;
         }
+        let seats: (Map<number, JassValue> | undefined)[] | undefined;
         const r = ts.take("call") ?? { k: "call" as const, args: [] as JassValue[], ph: 0 as 0 | 1 };
         const fresh = r.ph === 0 && r.args.length === 0; // not a wait being resumed from a save
         const reads = this.rt.localViewerReads;
@@ -911,7 +923,10 @@ export class Interpreter {
         try {
           if (r.ph === 0) {
             while (r.args.length < s.args.length) {
-              const v = yield* this.evalG(s.args[r.args.length], frame, ts);
+              const arg = s.args[r.args.length], before = this.rt.localViewerReads;
+              const v = yield* this.evalG(arg, frame, ts);
+              const theirs = this.seatsOf(arg, before, frame);
+              if (theirs) (seats ??= [])[r.args.length] = theirs;
               r.args.push(v);
             }
             r.ph = 1;
@@ -931,7 +946,7 @@ export class Interpreter {
           }
           const fn = this.rt.functions.get(s.name);
           if (fn) {
-            yield* this.callUserG(fn, args, ts); // a user function may wait (PolledWait, a spawn loop, …)
+            yield* this.callUserG(fn, args, ts, seats); // a user function may wait (PolledWait, a spawn loop, …)
             return JNULL;
           }
           this.missing(s.name);
@@ -942,7 +957,10 @@ export class Interpreter {
       }
       case "set": {
         if (!this.mayWait(s.value) && !(s.index !== undefined && this.mayWait(s.index))) {
-          this.assign(s, this.eval(s.value, frame), s.index !== undefined ? asInt(this.eval(s.index, frame)) : 0, frame);
+          const reads = this.rt.localViewerReads;
+          const value = this.eval(s.value, frame);
+          const theirs = this.seatsOf(s.value, reads, frame);
+          this.assign(s, value, s.index !== undefined ? asInt(this.eval(s.index, frame)) : 0, frame, theirs);
           return JNULL;
         }
         const r = ts.take("set") ?? { k: "set" as const, ph: 0 as 0 | 1, value: JNULL as JassValue };
@@ -1083,8 +1101,9 @@ export class Interpreter {
   }
 
   /** The write of a `set` statement, once its value (and index) are known. */
-  private assign(s: Extract<Stmt, { kind: "set" }>, value: JassValue, idx: number, frame: Frame): void {
+  private assign(s: Extract<Stmt, { kind: "set" }>, value: JassValue, idx: number, frame: Frame, seats?: Map<number, JassValue>): void {
     if (this.passUndo) this.noteForUndo(this.passUndo, s, idx, frame);
+    this.keepSeats(s, value, idx, frame, seats);
     if (s.index !== undefined) {
       const arr = this.arrayFor(s.name, frame);
       if (arr === this.rt.globalArrays.get(s.name) && !s.name.startsWith("bj_")) this.mapStores++;
@@ -1097,6 +1116,81 @@ export class Interpreter {
       this.rt.assignGlobal(s.name, value); // may raise a variable event, synchronously
     }
   }
+
+  /**
+   * What the other players' machines hold in a variable being written (Runtime.seatVars).
+   *
+   * Written outside any `GetLocalPlayer` block it is the same for everybody, unless the value was
+   * itself worked out from who is watching (`theirs`); in one player's pass it is theirs alone, and
+   * goes back to ours when the pass ends; and in OUR pass the others are left with what it held.
+   */
+  private keepSeats(s: Extract<Stmt, { kind: "set" }>, value: JassValue, idx: number, frame: Frame, theirs?: Map<number, JassValue>): void {
+    const { rt } = this;
+    const mine = frame.vars.has(s.name) || frame.arrays.has(s.name);
+    const held = mine ? frame.seats : rt.seatVars;
+    const key = s.index !== undefined ? `${s.name}[${idx}]` : s.name;
+    const seat = rt.presentationOnly ? rt.audience : null;
+    if (seat === null && !rt.ownPass) {
+      if (theirs) (mine ? (frame.seats ??= new Map()) : rt.seatVars).set(key, theirs);
+      else if (held?.size) held.delete(key);
+      return;
+    }
+    if (this.aiScript) return;
+    const others = seat === null ? rt.viewers().filter((p) => p !== rt.localPlayer) : [];
+    if (seat === null && others.length === 0) return; // nobody else is watching anything
+    let at = held?.get(key);
+    if (!at) (mine ? (frame.seats ??= new Map()) : rt.seatVars).set(key, (at = new Map()));
+    if (seat !== null) {
+      at.set(seat, !mine || s.index !== undefined || !frame.reals.has(s.name) ? value : coerceTo("real", value));
+      return;
+    }
+    const was = s.index !== undefined ? this.arrayFor(s.name, frame).get(idx) : mine ? frame.vars.get(s.name)! : rt.globals.get(s.name) ?? JNULL;
+    for (const p of others) if (!at.has(p)) at.set(p, was);
+  }
+
+  /** What each other player's machine makes of an expression that just read who is watching, or
+   *  nothing where it did not. One that DOES something is not worked out again for them: theirs is
+   *  then an empty value, which no player, no number and no test will match. */
+  private seatsOf(e: Expr, readsBefore: number, frame: Frame): Map<number, JassValue> | undefined {
+    const { rt } = this;
+    if (rt.localViewerReads === readsBefore || this.aiScript || rt.audience !== null || rt.ownPass) return undefined;
+    const others = rt.viewers().filter((p) => p !== rt.localPlayer);
+    if (others.length === 0) return undefined;
+    const pure = this.onlyReads(e);
+    return new Map(others.map((p) => [p, pure ? this.asSeat(p, () => this.eval(e, frame)) : JNULL]));
+  }
+
+  /** A variable that differs by machine is read: asking who is watching by another name, so it
+   *  counts as that (`exec`), and in another player's pass it is what THEY hold. */
+  private theirs(at: Map<number, JassValue> | undefined): JassValue | undefined {
+    if (!at) return undefined;
+    this.rt.localViewerReads++;
+    return this.rt.presentationOnly && this.rt.audience !== null ? at.get(this.rt.audience) : undefined;
+  }
+
+  /** Can this be worked out again with nothing to show for it? */
+  private onlyReads(e: Expr): boolean {
+    switch (e.kind) {
+      case "index": return this.onlyReads(e.index);
+      case "unary": return this.onlyReads(e.expr);
+      case "binary": return this.onlyReads(e.left) && this.onlyReads(e.right);
+      case "call": {
+        if (!e.args.every((a) => this.onlyReads(a))) return false;
+        const fn = this.rt.functions.get(e.name);
+        if (!fn) return READS.test(e.name);
+        let known = this.readers.get(fn);
+        if (known === undefined) {
+          this.readers.set(fn, false); // one that calls itself is not worth the question
+          const only = fn.locals.length === 0 && fn.body.length === 1 ? fn.body[0] : null;
+          known = only?.kind === "return" && !!only.value && this.onlyReads(only.value);
+          this.readers.set(fn, known);
+        }
+        return known;
+      }
+      default: return true;
+    }
+  }
+  private readonly readers = new WeakMap<FunctionDecl, boolean>();
 
   /** Writes to the map's own globals so far — what an `if` watches its condition by (`exec`). */
   private mapStores = 0;
@@ -1427,6 +1521,11 @@ export class Interpreter {
       case "var": {
         // One lookup a scope: a stored value is never `undefined`, so a miss is the answer.
         const l = frame?.vars.get(e.name);
+        const held = l !== undefined ? frame!.seats : this.rt.seatVars;
+        if (held !== null && held.size) {
+          const theirs = this.theirs(held.get(e.name));
+          if (theirs) return theirs;
+        }
         if (l !== undefined) {
           // A local that was declared and never given a value: the game kills the thread that
           // reads it (it does not hand back a default), so nothing after this line runs.
@@ -1440,6 +1539,11 @@ export class Interpreter {
       }
       case "index": {
         const idx = asInt(this.eval(e.index, frame));
+        const held = frame?.arrays.has(e.name) ? frame.seats : this.rt.seatVars;
+        if (held !== null && held.size) {
+          const theirs = this.theirs(held.get(`${e.name}[${idx}]`));
+          if (theirs) return theirs;
+        }
         return this.arrayFor(e.name, frame).get(idx);
       }
       case "call":

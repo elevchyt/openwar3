@@ -326,7 +326,11 @@ export function registerLaterNatives(rt: Runtime): void {
     return jHandle(0, "event");
   });
   def(rt, "BlzSendSyncData", (c, a) => {
-    c.rt.syncQueue.push({ at: c.rt.gameTime + SYNC_DELAY, sender: c.rt.localPlayer, prefix: asStr(a[0]), data: syncPayload(asStr(a[1])) });
+    // Sent inside a block run as somebody else (Runtime.presentationOnly) it is THEIR machine that
+    // sends it: Direct Strike's reroll answers its button that way, and a joined player's reroll was
+    // spent out of the host's two.
+    const sender = c.rt.presentationOnly && c.rt.audience !== null ? c.rt.audience : c.rt.localPlayer;
+    c.rt.syncQueue.push({ at: c.rt.gameTime + SYNC_DELAY, sender, prefix: asStr(a[0]), data: syncPayload(asStr(a[1])) });
     return jBool(true);
   });
   def(rt, "BlzGetTriggerSyncPrefix", (c) => { const v = c.rt.eventResponse("TriggerSyncPrefix"); return v.k === "string" ? v : jStr(""); });

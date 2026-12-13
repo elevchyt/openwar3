@@ -7,7 +7,7 @@ import { commandMessage, isCommandMessage, type CommandMessage } from "../net/co
 import type { Command } from "./commands";
 import type { WireNotices, AttackReveal, DeathReveal, SpellFieldView, TeleportView } from "../sim/world";
 import type { ChatLine, ChatTarget } from "./chat";
-import { isMapScreenMessage, isMapScreenRequest, type MapScreenMessage, type MapScreenRequest } from "./mapScreen";
+import { isMapFrameMessage, isMapScreenMessage, isMapScreenRequest, type MapFrameMessage, type MapScreenMessage, type MapScreenRequest } from "./mapScreen";
 
 /**
  * The match's end of the wire (docs/multiplayer.md Phase E item 10b).
@@ -737,6 +737,13 @@ export class MatchLink {
     this.channel.send({ k: "scrreq" } satisfies MapScreenRequest, this.hostPeer);
   }
 
+  /** Client side: our player did something to one of the map's own frames. */
+  sendMapFrame(frame: number, event: number): void {
+    this.channel.send({ k: "scrfr", f: frame, e: event } satisfies MapFrameMessage, this.hostPeer);
+  }
+  /** Host side: …and who says so. */
+  onMapFrame: (player: number, frame: number, event: number) => void = () => {};
+
   /** Client side: …and here it is. */
   onMapScreen: (msg: MapScreenMessage) => void = () => {};
   /** A player's connection came back: they are owed whatever is only ever sent as it changes. */
@@ -776,6 +783,10 @@ export class MatchLink {
       else if (isMapScreenRequest(data)) {
         const player = this.seats.find((s) => s.peer === from)?.id;
         if (player !== undefined) this.onPlayerBack(player);
+      }
+      else if (isMapFrameMessage(data)) {
+        const player = this.seats.find((s) => s.peer === from)?.id;
+        if (player !== undefined) this.onMapFrame(player, data.f, data.e);
       }
       else if (isRefusalMessage(data)) { if (fromHost) this.onRefusal(data); }
       // Host side: a client asking to say something. The sender is the RELAY's stamp, never

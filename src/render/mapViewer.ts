@@ -27,7 +27,7 @@ import { AllianceType } from "../sim/alliances";
 import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
-import { frameModel, putFrameText, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
+import { frameModel, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
 import { decodeGraph, encodeGraph, newEncodeStats, type DecodeReport, type EncodeStats, type GraphDoc } from "../game/save/graph";
 import { registerSaveClasses } from "../game/save/classes";
 import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasses";
@@ -4821,12 +4821,23 @@ export class MapViewerScene {
       if (setup.isHost) {
         this.mapScreens = new MapScreens(script.rt, (seat, msg) => this.rts?.relayMapScreen(seat, msg) ?? false);
         this.rts.onPlayerBack = (seat) => this.mapScreens?.owe(seat);
+        this.rts.onMapFrame = (seat, frame, event) => {
+          if (this.mapScreens?.pressed(seat, frame, event)) script.fireFrameEvent(frame, event, seat);
+        };
       } else {
         const view = (this.mapScreenView = new MapScreenView());
         this.rts.onMapScreen = (msg) => {
-          view.take(msg);
+          view.take(msg, (path) => this.assetFiles().rawBytes(path.replace(/\//g, "\\")));
           for (const line of msg.m ?? []) line ? this.showScriptLine(line[0], line[1]) : this.clearScriptLines();
-          for (const text of msg.f ?? []) putFrameText(script.rt, (name, args) => script.callFunction(name, args), text);
+          // The two of them that are this screen's rather than a frame's (compat/frames.ts).
+          if (view.frames && msg.f && !msg.f.more) {
+            const hidden = view.frames.model.originHidden === true;
+            if (hidden !== this.originHidden) {
+              this.originHidden = hidden;
+              this.syncHudVisible();
+            }
+            this.consoleUi?.setBackdropVisible(view.frames.backdrop);
+          }
         };
       }
     }
@@ -7204,7 +7215,10 @@ export class MapViewerScene {
     // the mouse on them raised as the frame events its triggers registered — on this machine,
     // for the local player, as a dialog button's click is.
     this.scriptFrames = new ScriptFrameOverlay(ui, () => this.assetFiles(), skin, (frame, event) => {
-      if (!this.replayPlayback) this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
+      if (this.replayPlayback) return;
+      // A client's frames are the host's, and so is the script that answers them.
+      if (this.mapScreenView?.frames) this.rts?.sendMapFrame(frame, event);
+      else this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
     }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? this.consoleUi?.pieceBox(name) ?? null);
     this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin, (mb) => {
       const screens = this.mapScreenView ? null : this.mapScript?.interp.rt.screens;
@@ -7323,9 +7337,10 @@ export class MapViewerScene {
     // are already using, so they never overlap.
     const underBoard = this.leaderboard?.occupiedHeight() ?? 0;
     // …and the map's own panels are interface too.
-    this.scriptFrames?.update(cine ? null : frameModel(rt));
-    this.syncStockLayout(frameModel(rt));
-    this.multiboard?.update(theirs ? theirs.multiboards : rt.multiboards, suppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0, scriptBoardSizes(frameModel(rt)));
+    const frames = this.scriptFrameModel(rt);
+    this.scriptFrames?.update(cine ? null : frames);
+    this.syncStockLayout(frames);
+    this.multiboard?.update(theirs ? theirs.multiboards : rt.multiboards, suppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0, scriptBoardSizes(frames));
     // The engine's own TEAM RESOURCES board (issue #397), under the script's: the banks of the
     // players whose base we run under full shared control — a leaver's, chiefly.
     const underScript = underBoard + (this.multiboard?.occupiedHeight() ?? 0);
@@ -13862,7 +13877,7 @@ export class MapViewerScene {
       // table that resolves it (empty until a script loads one, which resolves to itself).
       mapName: () => this.mapScript?.interp.rt.resolveTrigStr(this.mapDisplayName) ?? this.mapDisplayName,
       revision: () => this.mapScript?.interp.rt.questsRevision ?? 0,
-      itemsBox: () => (this.mapScript ? questItemsBox(frameModel(this.mapScript.interp.rt)) : null),
+      itemsBox: () => (this.mapScript ? questItemsBox(this.scriptFrameModel(this.mapScript.interp.rt)) : null),
       // Done, and Escape: both are doors out of the log that `togglePanel` never sees, and in
       // single-player this panel STOPS THE WORLD. Recompute from what is actually open.
       onClose: () => this.syncPanelPause(),
@@ -15532,6 +15547,11 @@ export class MapViewerScene {
       this.deadPanelKey = key;
       this.consoleUi?.refreshEnabled();
     }
+  }
+
+  /** The map's own frames on THIS screen: our script's, or on a client the ones the host sends. */
+  private scriptFrameModel(rt: Parameters<typeof frameModel>[0]): FrameModel {
+    return this.mapScreenView?.frames?.model ?? frameModel(rt);
   }
 
   /** The frame model's revision the console was last laid out for, and how long to keep

@@ -2494,10 +2494,23 @@ export class Runtime {
    */
   ownPass = false;
 
-  /** A LUA map's answer to "is a function that asked who is watching still running?"
-   *  (compat/lua/host.ts). A Lua block is not re-run for each player, so this is as near as can
-   *  be known to what `ownPass` says for JASS. Null for a JASS map. */
+  /** A LUA map's answer to "does what the script is doing now depend on who is watching?"
+   *  (compat/lua/localFlow.ts). A Lua block is not re-run for each player, so this is as near as
+   *  can be known to what `ownPass` says for JASS. Null for a JASS map. */
   askerRunning: (() => boolean) | null = null;
+  /** …and where in the script that is, as a name for the place. */
+  scriptPlace: (() => string) | null = null;
+
+  /**
+   * The script's variables that hold something different on another player's machine, and what they
+   * hold there: name (with its index) → seat → value. A seat with no entry holds what we do.
+   *
+   * `set me = GetLocalPlayer()` in a map's start-up and `if me == p` ever after is how half the maps
+   * with panels of their own ask the question, and `if GetLocalPlayer() == p then set show = true`
+   * followed by one plain call is how the other half do. Kept on the one copy of the variables we
+   * have, the first said every player was us and the second was forgotten (Interpreter.assign).
+   */
+  readonly seatVars = new Map<string, Map<number, JassValue>>();
 
   /** May a line the script just addressed to `player` reach them? Inside a `GetLocalPlayer` block
    *  only the machine whose pass it is runs the call, so only its own player can read it. */

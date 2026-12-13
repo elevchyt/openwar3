@@ -1,5 +1,4 @@
 import type { NativeCtx, Runtime } from "../jass/runtime";
-import type { FrameText } from "../jass/seatScreens";
 import { asInt, asNum, asStr, jBool, jHandle, jInt, jReal, jStr, JNULL, truthy, type JassValue } from "../jass/values";
 import { FdfLibrary, firstProp, numProp } from "../ui/fdf/library";
 import { fontSizeOf, textLinesHeight } from "../ui/fdf/layout";
@@ -89,8 +88,6 @@ export interface FrameObj {
   touchedAt?: number;
   /** This frame IS a tooltip — the engine shows it only while its owner is hovered. */
   tooltipOf: number;
-  /** A script showed this one to the player at THIS machine alone (seatScreens.ts). */
-  hostOnly?: boolean;
 }
 
 /** What the drawing reads: every frame, the map's templates, and two counters that say
@@ -118,6 +115,9 @@ export interface FrameModel {
    *  touched since is back on screen (compat/stockFrames.ts). */
   originHidden?: boolean;
   originHiddenAt?: number;
+  /** The same two as each player has them: a thing of its own, so that it can be copied per
+   *  screen like a frame is (jass/seatScreens.ts). */
+  origin: OriginState;
   /** The multiboard's own frames the script has asked for — looked at every frame, and a map may
    *  hold seven thousand of its own. */
   boardPieces: FrameObj[];
@@ -131,43 +131,27 @@ export interface FrameModel {
   clock?: number;
 }
 
+/** `BlzHideOriginFrames` on one screen. */
+export interface OriginState { handleId: number; hidden: boolean; at: number }
+/** Its place among the handles, which no real one has. */
+export const ORIGIN_STATE = -1;
+
+/** A model with nothing in it. */
+export function emptyFrameModel(): FrameModel {
+  return {
+    frames: new Map(), lib: new FdfLibrary(NO_FILES), sources: [], gameLoaded: false, gameFiles: new Set(),
+    revision: 0, textRevision: 0, textChanged: new Set(), events: new Map(), boardPieces: [], marks: new Set(), markRevision: 0,
+    origin: { handleId: ORIGIN_STATE, hidden: false, at: 0 },
+  };
+}
+
 const models = new WeakMap<Runtime, FrameModel>();
 
 /** This runtime's frames (created on first use). */
 export function frameModel(rt: Runtime): FrameModel {
   let m = models.get(rt);
-  if (!m) {
-    m = {
-      frames: new Map(), lib: new FdfLibrary(NO_FILES), sources: [], gameLoaded: false, gameFiles: new Set(),
-      revision: 0, textRevision: 0,
-      textChanged: new Set(), events: new Map(), boardPieces: [], marks: new Set(), markRevision: 0,
-    };
-    models.set(rt, m);
-  }
+  if (!m) models.set(rt, (m = emptyFrameModel()));
   return m;
-}
-
-/**
- * The template a MESSAGE frame can be stamped from on another machine, "" for any other frame.
- *
- * A map that writes in the middle of the screen makes one frame for it out of its own FDF, which
- * also says where it stands, and hangs it on the game UI — Risk Europe's "CountdownFrame" — on a
- * zero-second timer, since a frame made in `main()` is not safe in the real game. So a client,
- * whose script stopped at the end of `main()`, has never made it, and can with the one call.
- * Anything the script has placed, hidden or hung on a panel of its own is part of a UI we do not
- * send (docs/multiplayer.md "The map's screen").
- */
-function messageTemplate(rt: Runtime, f: FrameObj): string {
-  const parent = frameModel(rt).frames.get(f.parent);
-  const root = !f.parent || (!!parent?.origin && !parent.parent);
-  return f.template && root && f.visible && !f.points.length && !f.cleared ? f.template : "";
-}
-
-/** CLIENT: the host's script wrote this into a frame we know by the same name (seatScreens.ts). */
-export function putFrameText(rt: Runtime, call: (name: string, args: JassValue[]) => JassValue, [name, context, text, template]: FrameText): void {
-  const made = [...frameModel(rt).frames.values()].some((f) => !f.origin && f.name === name && f.createContext === context);
-  const frame = !made && template ? call("BlzCreateFrame", [jStr(template), JNULL, jInt(0), jInt(context)]) : call("BlzGetFrameByName", [jStr(name), jInt(context)]);
-  call("BlzFrameSetText", [frame, jStr(text)]);
 }
 
 /** The list of FDF files the game reads at startup (compat/frames.ts `gameTemplates`). */
@@ -185,6 +169,11 @@ type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
 
 const frame = (c: NativeCtx, v: JassValue): FrameObj | undefined => c.rt.data<FrameObj>(v);
+/** …as the player being answered for has it. */
+const seen = (c: NativeCtx, v: JassValue): FrameObj | undefined => {
+  const f = frame(c, v);
+  return f && c.rt.screens.asked(c.rt, f);
+};
 const handleOf = (v: JassValue): number => (v.k === "handle" ? v.h : 0);
 
 /** The key a frame is remembered under — the (createContext, name) pair the API itself keys
@@ -222,7 +211,7 @@ function stateOf(f: FrameObj): string {
   return JSON.stringify(rest);
 }
 
-function blankFrame(name: string, createContext: number, origin: boolean, parent: number, type: string): FrameObj {
+export function blankFrame(name: string, createContext: number, origin: boolean, parent: number, type: string): FrameObj {
   return {
     handleId: 0, name, createContext, origin, type, template: "", instance: 0, inherits: "", parent,
     visible: true, enabled: true, alpha: 255, scale: 1, text: "", textSet: false, texture: "",
@@ -237,11 +226,27 @@ export function registerFrameNatives(rt: Runtime): void {
   const bump = (c: NativeCtx): void => void model(c).revision++;
   /** Anything that makes a mark more than a picture — a child, an anchor on it or on another
    *  frame, a tooltip, an event — makes it an ordinary frame for good. */
+  const shownAsMark = new WeakSet<FrameObj>(); // by a Lua map, and nobody asked for whom (`set`)
   const notMark = (c: NativeCtx, handle: number): void => {
     const f = model(c).frames.get(handle);
     if (!f || !model(c).marks.delete(f)) return;
     model(c).markRevision++;
     bump(c);
+    tell(c, handle);
+    if (shownAsMark.has(f)) c.rt.screens.withhold(handle);
+  };
+  /** Something about this frame changed on everybody's screen. */
+  const tell = (c: NativeCtx, handle: number): void => c.rt.screens.changed(handle, c.rt.screens.remote);
+  /** A frame made inside somebody's `GetLocalPlayer` block is on their screen and no other. The
+   *  handle must exist whoever is asking, so the others have it hidden. */
+  const born = (c: NativeCtx, f: FrameObj): void => {
+    const s = c.rt.screens;
+    if (c.rt.presentationOnly) {
+      f.visible = false;
+      for (const copy of s.writes(c.rt, f)) copy.visible = true;
+    } else if (c.rt.ownPass && s.remote.size) s.shared(f).visible = false;
+    else s.born(c.rt, f.handleId);
+    tell(c, f.handleId);
   };
   const make = (c: NativeCtx, name: string, createContext: number, origin: boolean, parent: number, type: string): FrameObj => {
     const f = blankFrame(name, createContext, origin, parent, type);
@@ -250,6 +255,7 @@ export function registerFrameNatives(rt: Runtime): void {
     byName.set(registryKey(name, createContext), f);
     if (origin && isMultiboardPiece(name)) model(c).boardPieces.push(f);
     if (parent) notMark(c, parent);
+    tell(c, f.handleId);
     bump(c);
     return f;
   };
@@ -319,6 +325,7 @@ export function registerFrameNatives(rt: Runtime): void {
     const root = make(c, name, ctx, false, parent, tmpl?.type ?? "FRAME");
     root.template = name;
     root.instance = root.handleId;
+    born(c, root);
     if (!tmpl) {
       c.rt.warnOnce(`frame template ${name}`, "no loaded .fdf defines it — drawn as an empty FRAME");
       return root;
@@ -348,11 +355,17 @@ export function registerFrameNatives(rt: Runtime): void {
       gameTemplates(c);
       useTemplate(c, f.inherits);
     } else if (f.type === "BACKDROP" && isMinimapFrame(model(c).frames.get(f.parent))) model(c).marks.add(f);
+    born(c, f);
     return out(f);
   });
   def(rt, "BlzDestroyFrame", (c, a) => {
     const f = frame(c, a[0]);
     if (!f || f.origin) return JNULL;
+    if (c.rt.presentationOnly) { // off that player's screen; the frame is still everybody else's
+      for (const copy of c.rt.screens.writes(c.rt, f)) copy.visible = false;
+      c.rt.screens.changed(f.handleId, c.rt.screens.audience(c.rt, false));
+      return JNULL;
+    }
     const m = model(c);
     // A frame takes its children with it — and a stamped root its whole instance.
     const gone = (x: FrameObj): void => {
@@ -362,6 +375,7 @@ export function registerFrameNatives(rt: Runtime): void {
       if (m.marks.delete(x)) m.markRevision++;
       if (byName.get(registryKey(x.name, x.createContext)) === x) byName.delete(registryKey(x.name, x.createContext));
       c.rt.handles.free(x.handleId);
+      c.rt.screens.drop(x.handleId);
     };
     gone(f);
     bump(c);
@@ -401,39 +415,58 @@ export function registerFrameNatives(rt: Runtime): void {
   // `ConsoleUIBackdrop`, which a map hides by name (Tasyen, "UI: OriginFrames", hiveworkshop
   // 316034). The scene owns all of that (MapViewerScene.originHidden).
   def(rt, "BlzHideOriginFrames", (c, a) => {
-    if (c.rt.presentationOnly) return JNULL; // somebody else's screen (see `elsewhere`)
     const m = model(c);
-    m.originHidden = truthy(a[0] ?? JNULL);
-    m.originHiddenAt = m.clock = (m.clock ?? 0) + 1;
-    bump(c);
-    c.rt.hooks?.hideOriginFrames?.(m.originHidden);
+    const s = c.rt.screens;
+    const here = s.hostAlone(c.rt);
+    m.clock = (m.clock ?? 0) + 1;
+    for (const copy of s.writes(c.rt, m.origin, here)) {
+      copy.hidden = truthy(a[0] ?? JNULL);
+      copy.at = m.clock;
+      if (copy !== m.origin) continue;
+      m.originHidden = copy.hidden;
+      m.originHiddenAt = copy.at;
+      bump(c);
+      c.rt.hooks?.hideOriginFrames?.(copy.hidden);
+    }
+    s.changed(ORIGIN_STATE, s.audience(c.rt, here));
     return JNULL;
   });
 
   // --- setting ----------------------------------------------------------------------
-  // There is ONE frame model and it is the screen at THIS machine, so a setter reached in an
-  // extra pass of a `GetLocalPlayer` block — the block being evaluated as some other seat
-  // (Runtime.presentationOnly, interpreter `exec`) — is addressed to a screen that is not here.
-  // Let through, a map that builds its HUD once per player and shows each one inside
-  // `if Player(i) == GetLocalPlayer()` had all of them on screen together: Gaias Retaliation
-  // drew six action bars on top of each other. Creation is left alone — a handle must exist
-  // whoever is asking.
-  const elsewhere = (c: NativeCtx): boolean => c.rt.presentationOnly;
+  // The handle's own frame is the screen at THIS machine; the players at others have a copy each
+  // where theirs differs (jass/seatScreens.ts), and a setter reached in an extra pass of a
+  // `GetLocalPlayer` block — the block being evaluated as some other seat (Runtime.presentationOnly,
+  // interpreter `exec`) — is addressed to that copy. At a machine which is not telling anybody what
+  // they see there is none, and it is dropped. Let through to ours, a map that builds its HUD once
+  // per player and shows each one inside `if Player(i) == GetLocalPlayer()` had all of them on
+  // screen together: Gaias Retaliation drew six action bars on top of each other.
   // A setter bumps the revision only when it CHANGED something: a revision is a rebuild of the
   // whole drawn panel, and a map may re-apply the same state on a timer. Direct Strike sets its
   // frames ~450 times a game second, every one a value they already held — the panel was torn
   // down and remounted without end, and a click landed on a button the latest tree no longer
   // knew. `touchedAt` is left out: stockFrames reads it every frame and needs no rebuild.
-  const set = (name: string, apply: (f: FrameObj, a: JassValue[], c: NativeCtx) => void): void => {
+  const set = (name: string, apply: (f: FrameObj, a: JassValue[], c: NativeCtx) => void, after?: (f: FrameObj, here: boolean, c: NativeCtx) => void): void => {
     def(rt, name, (c, a) => {
       const f = frame(c, a[0]);
-      if (f && !elsewhere(c)) {
-        const before = stateOf(f);
-        apply(f, a, c);
-        if (stateOf(f) === before) return JNULL;
+      if (!f) return JNULL;
+      const s = c.rt.screens;
+      // A LUA map's marks on the minimap are never sent — the host works out where they go from
+      // what the HOST can see — so nobody is asked whose they are, two thousand at a time.
+      const mark = model(c).marks.has(f) && !!c.rt.askerRunning;
+      const here = !mark && s.hostAlone(c.rt);
+      let changed = false;
+      for (const copy of mark ? [f] : s.writes(c.rt, f, here)) {
+        const before = stateOf(copy);
+        apply(copy, a, c);
+        if (stateOf(copy) === before) continue;
+        changed = true;
+        if (copy !== f) continue;
         if (model(c).marks.has(f)) model(c).markRevision++;
         else bump(c);
       }
+      if (changed && mark && name === "BlzFrameSetVisible") shownAsMark.add(f);
+      if (changed && !mark) s.changed(f.handleId, s.audience(c.rt, here));
+      after?.(f, here, c);
       return JNULL;
     });
   };
@@ -445,9 +478,10 @@ export function registerFrameNatives(rt: Runtime): void {
   };
   set("BlzFrameSetVisible", (f, a, c) => {
     f.visible = truthy(a[1]);
-    if (f.visible && c.rt.screens.hostAlone(c.rt)) f.hostOnly = true;
-    if (f.textSet && f.template) tellOthers(c, f, f.visible ? f.text : ""); // a message taken down
     if (f.visible) touch(f, c);
+  }, (f, here, c) => {
+    if (c.rt.presentationOnly) return;
+    if (here && c.rt.askerRunning) c.rt.screens.decidedHere(f);
     // The one game frame whose visibility is ours to draw: the black behind the bottom console.
     if (f.origin && f.name === "ConsoleUIBackdrop") c.rt.hooks?.setConsoleBackdropVisible?.(f.visible);
   });
@@ -463,9 +497,15 @@ export function registerFrameNatives(rt: Runtime): void {
     notMark(c, f.handleId);
     if (tip) notMark(c, tip.handleId);
     f.tooltip = tip?.handleId ?? 0;
-    if (tip && tip.tooltipOf !== f.handleId) {
-      tip.tooltipOf = f.handleId; // another frame's state: `set` cannot see it change
-      bump(c);
+  }, (f, here, c) => { // the tip is another frame, whose change `set` cannot see
+    const s = c.rt.screens;
+    const tip = model(c).frames.get(s.asked(c.rt, f).tooltip);
+    if (!tip) return;
+    for (const copy of s.writes(c.rt, tip, here)) {
+      if (copy.tooltipOf === f.handleId) continue;
+      copy.tooltipOf = f.handleId;
+      if (copy === tip) bump(c);
+      s.changed(tip.handleId, s.audience(c.rt, here));
     }
   });
   set("BlzFrameClearAllPoints", (f) => { f.points = []; f.cleared = true; });
@@ -486,7 +526,7 @@ export function registerFrameNatives(rt: Runtime): void {
   // must leave the list as it was, or the reorder alone reads as a change (`set`).
   const anchor = (f: FrameObj, p: FrameObj["points"][number]): void => {
     const i = f.points.findIndex((q) => q.point === p.point);
-    if (i < 0) f.points.push(p);
+    if (i < 0) f.points = [...f.points, p]; // never in place: a copy of the frame shares the list
     else f.points = f.points.map((q, j) => (j === i ? p : q));
   };
   set("BlzFrameSetPoint", (f, a, c) => {
@@ -506,43 +546,36 @@ export function registerFrameNatives(rt: Runtime): void {
   // damage total on every blow), so it bumps its own counter and names the frame: the drawing
   // patches those in place instead of rebuilding the panel. A map's frame text is authored text
   // like any other, so it carries TRIGSTR keys.
-  /** Pass a text on to the players at other machines (jass/seatScreens.ts) — unless the frame is
-   *  this player's own, which is what being SHOWN to them alone even once makes it. */
-  const tellOthers = (c: NativeCtx, f: FrameObj, text: string): void => {
-    if (!f.hostOnly) c.rt.screens.noteText(c.rt, f.name, f.createContext, text, messageTemplate(c.rt, f));
-  };
-  def(rt, "BlzFrameSetText", (c, a) => {
-    const f = frame(c, a[0]);
-    if (f) tellOthers(c, f, c.rt.resolveTrigStr(asStr(a[1])));
-    if (f && !elsewhere(c)) {
-      const text = c.rt.resolveTrigStr(asStr(a[1]));
-      if (f.textSet && f.text === text) return JNULL; // the same words again: nothing to patch
-      const first = !f.textSet;
-      f.text = text;
-      f.textSet = true;
-      const m = model(c);
+  const write = (c: NativeCtx, v: JassValue, words: (f: FrameObj) => string): void => {
+    const f = frame(c, v);
+    if (!f) return;
+    const s = c.rt.screens;
+    const m = model(c);
+    const here = s.hostAlone(c.rt);
+    for (const copy of s.writes(c.rt, f, here)) {
+      const text = words(copy);
+      if (copy.textSet && copy.text === text) continue; // the same words again: nothing to patch
+      const first = !copy.textSet;
+      copy.text = text;
+      copy.textSet = true;
+      s.changed(f.handleId, s.audience(c.rt, here));
+      if (copy !== f) continue;
       if (first) m.revision++; // a frame that had no text of its own may not be in the tree
       m.textRevision++;
       m.textChanged.add(f.handleId);
     }
+  };
+  def(rt, "BlzFrameSetText", (c, a) => {
+    const text = c.rt.resolveTrigStr(asStr(a[1]));
+    write(c, a[0], () => text);
     return JNULL;
   });
 
   // --- the rest of the 1.31 / 1.32 frame setters (declared by src/compat/preludeLater.ts) ---
   // BlzFrameAddText appends a line to a TEXTAREA; it is a text change like any other.
   def(rt, "BlzFrameAddText", (c, a) => {
-    const f = frame(c, a[0]);
-    if (f && !elsewhere(c)) {
-      const line = c.rt.resolveTrigStr(asStr(a[1]));
-      f.text = f.textSet && f.text ? `${f.text}\n${line}` : line;
-      tellOthers(c, f, f.text);
-      const first = !f.textSet;
-      f.textSet = true;
-      const m = model(c);
-      if (first) m.revision++;
-      m.textRevision++;
-      m.textChanged.add(f.handleId);
-    }
+    const line = c.rt.resolveTrigStr(asStr(a[1]));
+    write(c, a[0], (f) => (f.textSet && f.text ? `${f.text}\n${line}` : line));
     return JNULL;
   });
   // Re-parenting moves the frame in the tree the drawing walks, so it is a real change.
@@ -568,9 +601,9 @@ export function registerFrameNatives(rt: Runtime): void {
   keep("BlzFrameSetFont", (a) => ({ font: asStr(a[1]), fontHeight: asNum(a[2]), fontFlags: asInt(a[3]) }));
   keep("BlzFrameSetTextAlignment", (a, c) => ({ alignVert: c.rt.enumIndex(a[1] ?? JNULL), alignHorz: c.rt.enumIndex(a[2] ?? JNULL) }));
   keep("BlzTextAreaFrameSetAutoScroll", (a) => ({ autoScroll: truthy(a[1]) }));
-  def(rt, "BlzFrameGetTextSizeLimit", (c, a) => jInt(Number(frame(c, a[0])?.extra?.textSizeLimit ?? 0)));
-  def(rt, "BlzFrameGetEnable", (c, a) => jBool(frame(c, a[0])?.enabled ?? false));
-  def(rt, "BlzFrameGetAlpha", (c, a) => jInt(frame(c, a[0])?.alpha ?? 0));
+  def(rt, "BlzFrameGetTextSizeLimit", (c, a) => jInt(Number(seen(c, a[0])?.extra?.textSizeLimit ?? 0)));
+  def(rt, "BlzFrameGetEnable", (c, a) => jBool(seen(c, a[0])?.enabled ?? false));
+  def(rt, "BlzFrameGetAlpha", (c, a) => jInt(seen(c, a[0])?.alpha ?? 0));
   // The size a frame HAS: what the script set, else what the file says, else — for a TEXT —
   // what its words take. The last is the engine's own auto-size, and a script lays out by it:
   // W3Champions' Castle Fight stacks every row of every table with `BlzFrameGetHeight` of the
@@ -623,12 +656,12 @@ export function registerFrameNatives(rt: Runtime): void {
   // height. Ours is always at 100 %. (This answered the window's width, which read as a HUD scale
   // of 133 % on a 16:9 screen and put Risk Europe's marks outside the minimap.)
   def(rt, "BlzFrameGetWidth", (c, a) => {
-    const f = frame(c, a[0]);
+    const f = seen(c, a[0]);
     if (f?.origin && f.name === "ConsoleUIBackdrop" && !f.sized) return jReal(0.8);
     return jReal(f ? sizeOf(c, f).width : 0);
   });
   def(rt, "BlzFrameGetHeight", (c, a) => {
-    const f = frame(c, a[0]);
+    const f = seen(c, a[0]);
     return jReal(f ? sizeOf(c, f).height : 0);
   });
   // A frame's children, in the order they were made (handle ids only ever grow).
@@ -654,12 +687,12 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzGetTriggerFrameText", (c) => jStr(triggerFrame(c)?.text ?? ""));
 
   // --- reading ----------------------------------------------------------------------
-  def(rt, "BlzFrameIsVisible", (c, a) => jBool(frame(c, a[0])?.visible ?? false));
+  def(rt, "BlzFrameIsVisible", (c, a) => jBool(seen(c, a[0])?.visible ?? false));
   // The text of one of the game's own readouts is LIVE — what the console is showing now — until
   // the script writes over it: Gaias draws its own health bar by parsing the portrait's
   // "657 / 657" every 0.04 s, and copies the selection's name out of `SimpleNameValue`.
   def(rt, "BlzFrameGetText", (c, a) => {
-    const f = frame(c, a[0]);
+    const f = seen(c, a[0]);
     const live = f && !f.textSet ? stockTextOf(f) : undefined;
     if (live) return jStr(c.rt.hooks?.stockFrameText?.(live) ?? "");
     return jStr(f?.text ?? "");
@@ -667,9 +700,9 @@ export function registerFrameNatives(rt: Runtime): void {
   // A REAL, as BlzFrameSetValue's argument and the trigger-frame value are: answered rounded to
   // an integer, a slider stepped by 0.1 read back its whole numbers only (Reforged common.j
   // declares it `returns real`; it was implemented here and declared nowhere, issue #446).
-  def(rt, "BlzFrameGetValue", (c, a) => jReal(frame(c, a[0])?.value ?? 0));
+  def(rt, "BlzFrameGetValue", (c, a) => jReal(seen(c, a[0])?.value ?? 0));
   def(rt, "BlzFrameGetParent", (c, a) => {
-    const f = frame(c, a[0]);
+    const f = seen(c, a[0]);
     const p = f?.parent ?? 0;
     // A stock frame's own parent, which has no name to ask for it by (compat/stockFrames.ts).
     if (f && !p && f.origin && HAS_STOCK_PARENT.has(f.name)) {
@@ -696,6 +729,7 @@ export function registerFrameNatives(rt: Runtime): void {
     let set = m.events.get(f.handleId);
     if (!set) m.events.set(f.handleId, (set = new Set()));
     set.add(eventIndex);
+    tell(c, f.handleId);
     bump(c);
     return JNULL;
   });

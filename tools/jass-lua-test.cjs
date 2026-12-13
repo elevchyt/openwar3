@@ -377,67 +377,117 @@ console.log('\n--- a config() that dies still starts everybody apart ---');
   check('…and reaches the original', it.rt.globals.get('bj_gameStarted')?.b ?? it.rt.globals.get('bj_gameStarted')?.n, true);
 }
 
-// What a Lua map writes in the middle of the screen, for the players at other machines (host side
-// jass/seatScreens.ts, client side compat/frames.ts putFrameText). Its `GetLocalPlayer` blocks run
-// as the host alone, so whatever came after such a question must never be passed on.
-console.log('\na Lua map\'s message frames, on the other players\' screens');
+// A Lua map's own panels, for the players at other machines (compat/frames.ts, frameWire.ts). Its
+// `GetLocalPlayer` blocks run as the host alone, so whatever is drawn because of such a question
+// must never be passed on (compat/lua/localFlow.ts) — and everything else must be.
+console.log('\na Lua map\'s panels, on the other players\' screens');
 {
-  const { frameModel, putFrameText } = require(join(BUILD, 'compat', 'frames.js'));
-  const FDF = 'Frame "TEXT" "Centre" { SetPoint TOP, "ConsoleUI", TOP, 0, -0.1, }\nFrame "TEXT" "Private" { }\n';
+  const { frameModel } = require(join(BUILD, 'compat', 'frames.js'));
+  const { FrameFeed, FrameMirror } = require(join(BUILD, 'compat', 'frameWire.js'));
+  const FDF = 'Frame "TEXT" "Centre" { SetPoint TOP, "ConsoleUI", TOP, 0, -0.1, }\n';
   const files = { 'a.toc': 'a.fdf\r\n', 'a.fdf': FDF };
-  const boot = () => {
+  const readFile = (p) => (files[p] ? new TextEncoder().encode(files[p]) : null);
+  /** Run `body` on a host with one player elsewhere: what is up here, and there. */
+  const play = (body, calls = ['go']) => {
     const it = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
-    it.rt.hooks = { ...(it.rt.hooks ?? {}), readMapFile: (p) => (files[p] ? new TextEncoder().encode(files[p]) : null) };
-    createLuaMapScript(it, { instructionBudget: 50_000_000 }).load(`
-      function main() BlzLoadTOCFile("a.toc") end
-      -- As real maps do: the frames are made on a timer, after main().
-      function later()
-        BlzCreateFrame("Centre", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
-        local f = BlzCreateFrame("Private", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0, 0)
-        BlzFrameSetVisible(f, false)
-        if GetLocalPlayer() == Player(0) then BlzFrameSetVisible(f, true) end
-      end
-      function centre() BlzFrameSetText(BlzGetFrameByName("Centre", 0), "starts in 8") end
-      function forHost() BlzFrameSetText(BlzGetFrameByName("Private", 0), "for the host") end
-      local function deeper() local me = GetLocalPlayer() end
-      local function unrelated() deeper() end
-      function helper() unrelated() BlzFrameSetText(BlzGetFrameByName("Centre", 0), "starts in 6") end
-      local function tell(p, s) end
-      function greets() tell(GetLocalPlayer(), "hi") for i = 1, 2 do if i == 2 then tell(1) end end BlzFrameSetText(BlzGetFrameByName("Centre", 0), "greeted") end
-      function otherwise() if GetLocalPlayer() ~= Player(0) then tell(1) else BlzFrameSetText(BlzGetFrameByName("Centre", 0), "else") end end
-      function sentHome() if GetLocalPlayer() ~= Player(0) then return end BlzFrameSetText(BlzGetFrameByName("Centre", 0), "still here") end
-      local function isLocal(p) return GetLocalPlayer() == p end
-      function wrapped() if isLocal(Player(0)) then BlzFrameSetText(BlzGetFrameByName("Centre", 0), "wrapped") end end
-      function hide() BlzFrameSetVisible(BlzGetFrameByName("Centre", 0), false) end
-      function asked()
-        if GetLocalPlayer() == Player(0) then BlzFrameSetText(BlzGetFrameByName("Centre", 0), "you are the host") end
-      end
-    `, 'war3map.lua');
-    it.callFunction('main', []);
-    return it;
+    it.rt.hooks = { ...(it.rt.hooks ?? {}), readMapFile: readFile };
+    it.rt.screens.remote.add(1);
+    const script = createLuaMapScript(it, { instructionBudget: 50_000_000 });
+    script.load(`
+      local function panel(name, i) local f = BlzCreateFrameByType("TEXT", name, BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", i or 0) BlzFrameSetText(f, name .. (i or "")) return f end
+      ${body}`, 'war3map.lua');
+    const feed = new FrameFeed(), there = new FrameMirror();
+    const look = () => { for (let m = feed.next(it.rt, 1); m; m = feed.next(it.rt, 1)) there.take(JSON.parse(JSON.stringify(m)), readFile); };
+    for (const fn of calls) { it.callFunction(fn, []); look(); }
+    const up = (model) => [...model.frames.values()].filter((f) => f.visible && !f.origin).map((f) => f.text || f.name).join();
+    return { here: up(frameModel(it.rt)), there: up(there.model), model: there.model };
   };
-  const host = boot(), client = boot();
-  host.rt.screens.remote.add(1);
-  for (const fn of ['later', 'centre', 'forHost']) host.callFunction(fn, []);
-  const sent = host.rt.screens.takeTexts(1, false);
-  check('the one meant for everybody, with what to make it from', JSON.stringify(sent), '[["Centre",0,"starts in 8","Centre"]]');
-  const shown = () => [...frameModel(client.rt).frames.values()].filter((f) => !f.origin).map((f) => `${f.name}=${f.text}`).join();
-  for (const t of sent) putFrameText(client.rt, (n, a) => client.callFunction(n, a), t);
-  check('a client that never made the frame makes it', shown(), 'Centre=starts in 8');
-  putFrameText(client.rt, (n, a) => client.callFunction(n, a), ['Centre', 0, 'starts in 7', 'Centre']);
-  check('…once', shown(), 'Centre=starts in 7');
-  host.callFunction('helper', []);
-  check('an asker that has returned holds nothing back', JSON.stringify(host.rt.screens.takeTexts(1, false)), '[["Centre",0,"starts in 6","Centre"]]');
-  host.callFunction('greets', []);
-  check('nor one that asked only to name somebody', JSON.stringify(host.rt.screens.takeTexts(1, false)), '[["Centre",0,"greeted","Centre"]]');
-  for (const fn of ['otherwise', 'sentHome', 'wrapped']) {
-    host.callFunction(fn, []);
-    check(`a decision does (${fn})`, JSON.stringify(host.rt.screens.takeTexts(1, false)), '[]');
+  const both = (what, body, here, there, calls) => {
+    const got = play(body, calls);
+    check(`${what} (here)`, got.here, here);
+    check(`${what} (there)`, got.there, there);
+  };
+
+  both('made on a timer, after main()', 'function go() panel("score") end', 'score', 'score');
+  {
+    const got = play(`function go() BlzLoadTOCFile("a.toc") BlzFrameSetText(BlzCreateFrame("Centre", nil, 0, 0), "starts in 8") end
+      function tick() BlzFrameSetText(BlzGetFrameByName("Centre", 0), "starts in 7") end`, ['go', 'tick']);
+    check('a template of the map\'s own, read out of its own copy', [got.there, got.model.sources[0]?.id, !!got.model.lib.resolveRoot('Centre')].join(), 'starts in 7,a.fdf,true');
   }
-  host.callFunction('hide', []);
-  check('a message taken down is taken down there too', JSON.stringify(host.rt.screens.takeTexts(1, false)), '[["Centre",0,"",""]]');
-  host.callFunction('asked', []);
-  check('what the host alone was shown is not sent', JSON.stringify(host.rt.screens.takeTexts(1, false)), '[]');
+  // Each of these shows player 0, the host, a panel of their own.
+  const PRIVATE = {
+    'in a block': 'if GetLocalPlayer() == Player(i) then BlzFrameSetVisible(f, true) end',
+    'inside the call': 'BlzFrameSetVisible(f, GetLocalPlayer() == Player(i))',
+    'by a local': 'local mine = GetLocalPlayer() == Player(i) BlzFrameSetVisible(f, mine)',
+    'by a local set in a block': 'local mine = false if GetLocalPlayer() == Player(i) then mine = true end BlzFrameSetVisible(f, mine)',
+    'by a helper': 'if isLocal(i) then BlzFrameSetVisible(f, true) end',
+    'by a helper of a helper': 'if isMine(i) then BlzFrameSetVisible(f, true) end',
+    'by an upvalue': 'if me == Player(i) then BlzFrameSetVisible(f, true) end',
+    'by a field': 'if ui.viewer == Player(i) then BlzFrameSetVisible(f, true) end',
+    'by a global': 'if WATCHING == Player(i) then BlzFrameSetVisible(f, true) end',
+    'by a number': 'if GetPlayerId(me) == i then BlzFrameSetVisible(f, true) end',
+    'in a function handed the answer': 'show(f, GetLocalPlayer() == Player(i))',
+    'by leaving early': 'reveal(f, i)',
+    'in a coroutine of the map\'s own': 'coroutine.resume(coroutine.create(function() if GetLocalPlayer() == Player(i) then BlzFrameSetVisible(f, true) end end))',
+    'by whoever resumed one': 'if GetLocalPlayer() == Player(i) then coroutine.wrap(function() coroutine.wrap(function() BlzFrameSetVisible(f, true) end)() end)() end',
+    'by a table of them': 'all[i] = f if i == 1 then BlzFrameSetVisible(all[GetPlayerId(GetLocalPlayer())], true) end',
+  };
+  for (const [how, line] of Object.entries(PRIVATE)) {
+    both(`the host\'s own, told apart ${how}`, `
+      local me, ui, all
+      local function isLocal(i) return GetLocalPlayer() == Player(i) end
+      local function isMine(i) local yes = isLocal(i) return yes end
+      local function show(f, on) BlzFrameSetVisible(f, on) end
+      local function reveal(f, i) if GetLocalPlayer() ~= Player(i) then return end BlzFrameSetVisible(f, true) end
+      function go()
+        me = GetLocalPlayer() ui = { viewer = GetLocalPlayer() } WATCHING = GetLocalPlayer() all = {}
+        panel("shared")
+        for i = 0, 1 do local f = panel("own", i) BlzFrameSetVisible(f, false) ${line} end
+      end`, 'shared,own0', 'shared');
+  }
+  both('the others\' hidden from us, and ours not from them', `function go() panel("shared") for i = 0, 1 do
+      local f = panel("own", i) if GetLocalPlayer() ~= Player(i) then BlzFrameSetVisible(f, false) end end end`, 'shared,own0', 'shared');
+  both('a panel hidden from everybody but us', 'function go() local f = panel("admin") if GetLocalPlayer() ~= Player(0) then BlzFrameSetVisible(f, false) end end', 'admin', '');
+  both('one made in a block', 'function go() if GetLocalPlayer() == Player(0) then panel("mine") end panel("shared") end', 'mine,shared', 'shared');
+  both('what hangs on a panel of ours', `function go() local f = panel("own") BlzFrameSetVisible(f, false)
+      if GetLocalPlayer() == Player(0) then BlzFrameSetVisible(f, true) end BlzCreateFrameByType("TEXT", "child", f, "", 0) end`, 'own,child', '');
+  both('a tooltip of a button of ours', `function go() panel("shared") for i = 0, 1 do local f, tip = panel("own", i), panel("tip", i)
+      BlzFrameSetTooltip(f, tip) BlzFrameSetVisible(f, GetLocalPlayer() == Player(i)) end end`, 'shared,own0,tip0,tip1', 'shared');
+  both('panels made inside a coroutine, where one is ours', `function go() coroutine.wrap(function() panel("shared") panel("also") local f = panel("own") BlzFrameSetVisible(f, false)
+      if GetLocalPlayer() == Player(0) then BlzFrameSetVisible(f, true) end end)() end`, 'shared,also,own', 'shared,also');
+  both('words for us on a panel for all', `function go() f = panel("shared") if GetLocalPlayer() == Player(0) then BlzFrameSetText(f, "you are the host") end end`, 'you are the host', 'shared');
+  both('…worked out from who we are', 'function go() f = panel("shared") BlzFrameSetText(f, "gold " .. GetPlayerId(GetLocalPlayer())) end', 'gold 0', 'shared');
+
+  // …and these only mention the local player on the way to something for everybody.
+  const SHARED = {
+    'asked, to greet somebody': 'local function tell(p, s) end function go() tell(GetLocalPlayer(), "hi") for i = 1, 2 do if i == 2 then tell(1) end end panel("shared") end',
+    'asked, in a function that has returned': 'local function deeper() local me = GetLocalPlayer() end function go() deeper() if true then panel("shared") end end',
+    'after the block': 'function go() if GetLocalPlayer() == Player(0) then local x = 1 end panel("shared") end',
+    // W3Champions' clock: what each player saved about it decides whether it starts hidden.
+    'a setting read in a block': 'local on = true function go() local f = panel("shared") for i = 0, 1 do local mine = GetLocalPlayer() == Player(i) if mine then local t = nil if t then on = t end end BlzFrameSetVisible(f, on) end end',
+  };
+  for (const [how, body] of Object.entries(SHARED)) both(`one for everybody, with the player ${how}`, body, 'shared', 'shared');
+  // …and one player turning the clock off leaves the others'.
+  both('one player puts a shared panel away', `local on = true function go() f = panel("clock") end
+      function off() if Player(0) ~= GetLocalPlayer() then return end on = not on BlzFrameSetVisible(f, on) end`, '', 'clock', ['go', 'off']);
+}
+
+// `coroutine.resume` and `wrap` are the host's (installResume), and do what Lua's do.
+{
+  const it = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
+  const script = createLuaMapScript(it, { instructionBudget: 50_000_000 });
+  script.load(`function go()
+    local out = {}
+    local co = coroutine.create(function(a, b) local c = coroutine.yield(a + b) error({ code = c }) end)
+    out[1] = select(2, coroutine.resume(co, 1, 2))
+    local ok, err = coroutine.resume(co, 7) out[2] = tostring(ok) .. err.code
+    out[3] = tostring(coroutine.resume(co)) .. coroutine.status(co)
+    local gen = coroutine.wrap(function() for i = 1, 3 do coroutine.yield(i) end end) out[4] = gen() + gen() + gen()
+    local ok2, why = pcall(coroutine.wrap(function() error("no", 0) end)) out[5] = tostring(ok2) .. why
+    out[6] = tostring((pcall(coroutine.resume, 5)))
+    return table.concat(out, " ")
+  end`, 'war3map.lua');
+  check('a map\'s own coroutines', it.callFunction('go', []).s, '3 false7 falsedead 6 falseno false');
 }
 
 if (notes.length) {

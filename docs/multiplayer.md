@@ -596,7 +596,7 @@ through it, and read through `asked`. A call whose ARGUMENTS ask
 **What is sent.** [`src/game/mapScreen.ts`](../src/game/mapScreen.ts): `scr`, host to one client,
 holds the PICTURE and never the script's calls. `MapScreens` looks four times a second and sends
 the board's changed cells, the leaderboard when it changed, the timer windows when one came, went
-or drifted (a client counts the seconds down by itself), and changed frame texts. A map that
+or drifted (a client counts the seconds down by itself), and the map's frames that changed. A map that
 rewrites the same board every 0.03 s costs nothing. Lines of text are each said once and in order,
 so they leave on the step they were written. `scrreq`, client to host, is a page that came back
 to its seat asking for all of it again; a rejoin does the same.
@@ -604,27 +604,61 @@ to its seat asking for all of it again; a rejoin does the same.
 **What the client draws.** `MapScreenView`, instead of its own script's boards. Folding a board
 with its corner button stays the player's own.
 
-**Frames** (`BlzCreateFrame`) are not synced. Only TEXT put in a named frame is, since that is how
-newer maps write in the middle of the screen. A message frame the client never made (Risk Europe
-makes its `CountdownFrame` on a timer, after `main()`) is stamped from its template on the first
-text (`putFrameText`, [`src/compat/frames.ts`](../src/compat/frames.ts)).
+**The map's own frames** (`BlzCreateFrame`: panels, bars, buttons) go the same way. Every setter in
+[`src/compat/frames.ts`](../src/compat/frames.ts) writes the copies `writes` gives it and notes the
+handle as changed (`screens.changed`), since a map holds up to eighteen thousand of them and none
+can be searched for. [`src/compat/frameWire.ts`](../src/compat/frameWire.ts) is both ends:
+`FrameFeed` sends one player what changed on each frame since they were last told, 600 frames to a
+message, and `FrameMirror` builds it up as the same `FrameModel` the drawing reads, under the HOST's
+handles. Templates and art are never sent: a client is told which FDF files to read and takes them
+from its own map and install. Direct Strike's whole screen is 1 MB, once; a click on it is 500 bytes.
+
+**A click on one** is `scrfr`, client to host: the frame and the `FRAMEEVENT`, with the player taken
+from the relay's word and never the message. `mayPress` refuses a frame that player does not have in
+front of them, one that is disabled for them, and an event no trigger asked for; then it is
+`fireFrameEvent` as that player, which is also what a replay records. `BlzSendSyncData` reached in a
+player's pass is sent as THEM: a map's button usually answers through it.
+
+**Which player is watching, kept in a variable.** Half the maps write `set me = GetLocalPlayer()`
+once and compare against that for ever. The JASS interpreter remembers what each other player's
+machine holds in a variable whose value came from that question (`Runtime.seatVars`, `Frame.seats`,
+`Interpreter.keepSeats`); reading one counts as asking, so the block is run per player. An expression
+that DOES something is not worked out again for them, and theirs is then an empty value.
+
+**A LUA map's frames.** Its blocks run once, as the host, so the host's own panels must be told from
+everybody's, and showing one player's panel to another is worse than showing nothing.
+[`src/compat/lua/localFlow.ts`](../src/compat/lua/localFlow.ts) reads off the bytecode which calls
+depend on who is watching, through locals, upvalues, fields, helpers and coroutines. Then
+(`SeatScreens.born`, `decidedHere`, `hideElsewhere`):
+
+- what such a call writes stays on the host's screen, and a frame it shows or makes is WITHHELD:
+  never sent, nor anything that hangs on it, nor its tooltip;
+- frames made at one and the same place in the script, one of which is shown that way, are one per
+  player, and the whole lot is withheld (Risk Europe's Fight Bonus bars);
+- `if GetLocalPlayer() ~= p then Hide(f) end` hides it from the others though the host never runs it;
+- every other frame is everybody's.
 
 **Limits, each known:**
 
-- A map's custom frame UI made after `main()` (panels, bars, buttons) is on the host only, and a
-  client's click on one is not routed back.
-- **A LUA map is run once, as the host.** `GetLocalPlayer() == p` compares two light userdata and
-  asks nobody, so there is no block to run again per player. Boards are therefore the host's view
-  for everyone, and `DisplayTextToPlayer(GetLocalPlayer(), …)` reaches the host alone. A frame
-  shown inside such a decision is the host's own and is not passed on: `rt.askerRunning`
-  (`compat/lua/host.ts`) reads where the running calls stand among their `if`s. It errs towards
-  saying nothing rather than putting one player's text on another's screen.
+- **A LUA map's per-player panels are the host's alone.** A joined player gets what is shown to
+  everybody and not a panel of their own (Risk Europe: the version label and the ally-colour button,
+  but no Fight Bonus bar). Boards are the host's view for everyone, `DisplayTextToPlayer(
+  GetLocalPlayer(), …)` reaches the host alone, and a click whose handler answers inside
+  `if GetLocalPlayer() == GetTriggerPlayer()` does nothing for a joined player.
+- Two ways the answer can travel in Lua are not followed: a table key worked out at run time, and a
+  value a decided block put in an upvalue (W3Champions' clock, which is everybody's).
+- A Lua map's own marks on the minimap are never sent: it places them by what the HOST can see.
+- A JASS condition that asks AND stores into the map's variables is not run per player.
+- What a script reads off the console (a portrait's hit points) is the host's console.
+- A player who comes back is sent the whole screen again, but what a custom map's own triggers did
+  when they left is not undone.
 - An observer gets the common copy; there is no pass of a `GetLocalPlayer` block for one.
 
 Pinned by [`tools/map-screen-test.cjs`](../tools/map-screen-test.cjs) and the last section of
 [`tools/jass-lua-test.cjs`](../tools/jass-lua-test.cjs). Checked with two real clients on Risk
-Europe (Lua: the 26-row board, its late updates, the countdown) and Survival Chaos (JASS: a board
-per player and a timer window).
+Europe (Lua: the 26-row board, its late updates, the countdown, shared and private frames), Survival
+Chaos (JASS: a board per player and a timer window) and Direct Strike (JASS: a draft panel per
+player, and a joined player's reroll).
 
 ## Where we are
 
