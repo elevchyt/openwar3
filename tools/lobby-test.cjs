@@ -456,6 +456,8 @@ const ME = { id: 2, name: "Joiner", host: false };
 
     check("no bench without Full Observers", newSetup("m", "M", "G", melee).observers.length, 0);
     check("the bench is the game's twelve seats less the map's", observerSlots(2, full), 10);
+    check("…and a map of more than twelve shares the 24-player table's", observerSlots(23, full), 1);
+    check("…which a 24-seat map fills by itself", observerSlots(24, full), 0);
     const fresh = newSetup("m", "M", "G", melee, full);
     check("…and opens every one of them", fresh.observers.map((o) => o.kind).slice(0, 3), ["open", "open", "open"]);
 

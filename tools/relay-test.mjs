@@ -296,6 +296,27 @@ try {
     check("…and one reclaimed in time is not", !leaves.includes(3));
   }
 
+  console.log("a room as big as the widest map (24 players)");
+  {
+    const { RelayCore } = await import(pathToFileURL(join(REPO, "server", "rooms.mjs")).href);
+    const core = new RelayCore();
+    const conn = () => { const c = { got: [], send: (m) => c.got.push(m) }; core.connect(c); return c; };
+    const hostC = conn();
+    core.handle(hostC, { t: "create", name: "Big", playerName: "Host", mapPath: MAP_PATH, maxPlayers: 99 });
+    const { id: roomId, maxPlayers } = hostC.got.find((m) => m.t === "created").room;
+    check("a room never seats more than 24", maxPlayers === 24);
+    const joiners = Array.from({ length: 24 }, (_, i) => {
+      const c = conn();
+      core.handle(c, { t: "join", roomId, playerName: `P${i + 2}` });
+      return c;
+    });
+    check("23 people can join the host", joiners.slice(0, 23).every((c) => c.got.some((m) => m.t === "joined")));
+    check("…the last of them is told of everybody", joiners[22].got.find((m) => m.t === "joined").peers.length === 24);
+    check("…and the next one is refused as full", joiners[23].got.some((m) => m.t === "error" && /full/i.test(m.message)));
+    core.handle(hostC, { t: "relay", data: "hello" });
+    check("what the host sends reaches all 23", joiners.slice(0, 23).every((c) => c.got.some((m) => m.t === "deliver" && m.data === "hello")));
+  }
+
   console.log("the host lets a dropped seat go (\"Waiting for players...\" ran out)");
   {
     // The host's countdown is shorter than the relay's hold, and a `drop` ends the hold early:

@@ -143,6 +143,11 @@ export function setWidePlayerTable(on: boolean): void {
 export function widePlayerTable(): boolean {
   return widePlayers;
 }
+/** How many PLAYERS the table in force seats: 0–11, or 0–23 on the wide one — what a walk over
+ *  "every player" runs to, where the number it would otherwise write is 12. */
+export function playerSeats(): number {
+  return widePlayers ? 24 : 12;
+}
 /** Where neutral `slot` (a PlayerSlot) is on the table in force: itself, or twelve up. */
 export function neutralSlot(slot: PlayerSlot): number {
   return widePlayers ? slot + 12 : slot;

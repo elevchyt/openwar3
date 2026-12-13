@@ -13,7 +13,7 @@ import { profilePlayerName } from "../data/profiles";
 import { VISIBILITY_ITEMS, mapFlagsOf, visibilityFog, type Visibility } from "../net/advancedOptions";
 import { startsExplored } from "../world/mapKind";
 import { freeColorsFor, swapColors } from "../net/lobbySetup";
-import { OBSERVER_PLAYER, meleeSeat, type Controller, type FogMode, type MeleeConfig, type SlotConfig } from "./lobby";
+import { meleeSeat, observerBase, type Controller, type FogMode, type MeleeConfig, type SlotConfig } from "./lobby";
 import {
   BLURB_SCROLLBAR_FDF, MapBrowser, adopt, rememberHostedMap, findFrame, layoutInfoPane, nudgeX, nudgeY, num,
   setProp, size, str,
@@ -624,7 +624,7 @@ function toConfig(
     forces: info.forces.map((f) => ({ allied: f.allied, sharedVision: f.sharedVision })),
     seed: 1 + Math.floor(Math.random() * 2147483645),
     // Advanced Options → Observer Mode: nobody in `playing` is us, so the match is told which
-    // seat this machine watches from — one that is nobody's (ui/lobby.ts OBSERVER_PLAYER).
-    ...(opts.observer ? { observer: true, localPlayer: OBSERVER_PLAYER } : {}),
+    // seat this machine watches from — one that is nobody's (ui/lobby.ts observerBase).
+    ...(opts.observer ? { observer: true, localPlayer: observerBase(playing) } : {}),
   };
 }

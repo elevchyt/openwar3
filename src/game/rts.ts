@@ -51,7 +51,7 @@ import type { HeightSampler, FootprintMaxSampler } from "./heightmap";
 import { lookAtBone } from "./lookAt";
 import { modelPickVolumes, rayVolume, rebaseVolumes, type CollisionHost, type CollisionShapeNode, type PickVolume } from "../render/modelCollision";
 import { autoArmed, bornSight, type UnitRegistry, type UnitDef } from "../data/units";
-import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot, PrimaryAttribute } from "../data/enums";
+import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot, playerSeats, PrimaryAttribute } from "../data/enums";
 import { MELEE, dataNum, gameNum, xpToReachLevel } from "../data/gameplayConstants";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel } from "../data/abilities";
 import { AURA_BUFFS, CHILL_BUFFS } from "../sim/spells";
@@ -1165,9 +1165,9 @@ export class RtsController {
     if (neutral) this.sim.neutralPlayers.add(player);
     else this.sim.neutralPlayers.delete(player);
     if (!neutral) return;
-    // Slots 0–11 and the two engine players a map talks to by name: 12 Neutral Hostile (whose
-    // creeps would otherwise maul the village) and 15 Neutral Passive.
-    for (const other of [...Array(12).keys(), 12, 15]) {
+    // Every player's slot and the two engine players a map talks to by name: Neutral Hostile (12,
+    // or 24 on the wide table — whose creeps would otherwise maul the village) and Neutral Passive.
+    for (const other of [...Array(playerSeats()).keys(), neutralSlot(PlayerSlot.NeutralHostile), neutralSlot(PlayerSlot.NeutralPassive)]) {
       if (other === player) continue;
       this.alliances.set(player, other, AllianceType.Passive, true);
       this.alliances.set(other, player, AllianceType.Passive, true);

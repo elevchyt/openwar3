@@ -10,7 +10,7 @@ import { OW3_STRINGS, REPLAY_BROWSER_DIALOG_OVERRIDE } from "../overrides";
 import { blpToCanvas } from "../render/blputil";
 import { setGameTip } from "./gameTip";
 import { mountWorking } from "./workingIndicator";
-import { PLAYER_COLORS } from "./hud";
+import { SEAT_COLORS } from "./hud";
 import { wc3ToHtml, wc3ToPlain } from "./wc3Text";
 import { collectionCatalog, replayIdentity, type CatalogRace, type ReplayCatalog, type SharedReplay, type SharedSeat } from "./replayCatalog";
 
@@ -266,7 +266,7 @@ export async function showReplayBrowser(opts: {
   const seatEl = (seat: SharedSeat): HTMLElement => {
     const s = el("span", "ow3-rb-seat");
     const swatch = el("span", "ow3-rb-swatch");
-    swatch.style.background = PLAYER_COLORS[seat.color] ?? "#888";
+    swatch.style.background = SEAT_COLORS[seat.color] ?? "#888";
     s.append(swatch, el("span", `ow3-rb-name${seat.computer ? " ow3-rb-cpu" : ""}`, seat.name), raceMark(seat));
     return s;
   };
@@ -309,7 +309,7 @@ export async function showReplayBrowser(opts: {
       const t = el("span", "ow3-rb-team");
       for (const s of team) {
         const chip = el("span", `ow3-rb-chip${s.computer ? " cpu" : ""}`);
-        chip.style.setProperty("--seat", PLAYER_COLORS[s.color] ?? "#888");
+        chip.style.setProperty("--seat", SEAT_COLORS[s.color] ?? "#888");
         const url = symbolOf(s.race);
         if (s.random) chip.append(icon(Dices, "ow3-rb-die"));
         // A race with no symbol (a custom map's own) keeps the chip's size with an empty face.

@@ -68,6 +68,11 @@ const ROOM_NAME_MAX = 64;
 const MAP_NAME_MAX = 128;
 const MAP_PATH_MAX = 512;
 
+/** People one room holds: the 24 players of the widest map there is (1.29's table — a 1.31+ map
+ *  may seat them all). What a room actually gets is its host's `maxPlayers`, which counts the
+ *  map's slots and the Observers bench; this is only the ceiling on that. */
+const MAX_ROOM_PLAYERS = 24;
+
 /** Rooms one relay holds at once. Each connection can own one room, so this only bites a
  *  flood of connections; ours, sized for a free-tier box. */
 const MAX_ROOMS = 500;
@@ -333,7 +338,7 @@ export class RelayCore {
           hostName: peer.name,
           mapName: text(msg.mapName, MAP_NAME_MAX),
           mapPath: text(msg.mapPath, MAP_PATH_MAX),
-          maxPlayers: Number.isInteger(msg.maxPlayers) ? Math.max(2, Math.min(12, msg.maxPlayers)) : 12,
+          maxPlayers: Number.isInteger(msg.maxPlayers) ? Math.max(2, Math.min(MAX_ROOM_PLAYERS, msg.maxPlayers)) : 12,
           observers: msg.observers === true,
           edition: msg.edition === "roc" ? "roc" : "tft",
           // 0 Slow … 3 Fastest; anything else (an older client's silence) is Fast, 2.

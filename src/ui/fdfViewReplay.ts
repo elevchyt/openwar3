@@ -15,7 +15,7 @@ import { blpToCanvas } from "../render/blputil";
 import { readReplayHeader, REPLAY_EXT, type ReplayHeader } from "../game/replay";
 import type { ReplayFileInfo, ReplaySink } from "../game/replaySink";
 import { OW3_STRINGS, VIEW_REPLAY_OVERRIDE } from "../overrides";
-import { PLAYER_COLORS } from "./hud";
+import { SEAT_COLORS } from "./hud";
 import { setGameTip } from "./gameTip";
 import { dressReplayBrowserButton, showReplayBrowser } from "./replayBrowser";
 import { replayIdentity } from "./replayCatalog";
@@ -499,7 +499,7 @@ export function mountViewReplayScreen(
       r.className = "ow3-replay-player";
       const swatch = document.createElement("span");
       swatch.className = "ow3-replay-swatch";
-      const hex = color !== undefined ? PLAYER_COLORS[color] : undefined;
+      const hex = color !== undefined ? SEAT_COLORS[color] : undefined;
       if (hex) swatch.style.background = hex;
       else swatch.style.visibility = "hidden";
       const label = document.createElement("span");

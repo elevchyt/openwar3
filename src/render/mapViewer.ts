@@ -42,7 +42,7 @@ import { jStr, JNULL, type JassValue } from "../jass/values";
 import { learnOrderStrings } from "../jass/orders";
 import { localizedHotkey } from "../jass/natives/text";
 import { intToRawcode } from "../jass/lexer";
-import { neutralSlot, PlayerSlot, setWidePlayerTable } from "../data/enums";
+import { neutralSlot, PlayerSlot, playerSeats, setWidePlayerTable } from "../data/enums";
 import { scriptBoardSizes, ScriptFrameOverlay } from "../ui/scriptFrames";
 import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpreter";
 import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type RectObj, type Runtime } from "../jass/runtime";
@@ -168,7 +168,7 @@ import type { GrandPrixPort } from "../ai/plus/grandprix";
 import { playerLabels } from "../ui/playerSlots";
 import { ModelViewerScene } from "./modelViewer";
 import { animPropsFor, buildAnimSet } from "./unitAnims";
-import { OBSERVER_NAME, OBSERVER_PLAYER, type Controller, type MeleeConfig, type SlotConfig } from "../ui/lobby";
+import { OBSERVER_NAME, observerBase, type Controller, type MeleeConfig, type SlotConfig } from "../ui/lobby";
 import { MetricsOverlay, metricCommand } from "../ui/metrics";
 import { cursorImageValue, cursorPx, cursorValue } from "../ui/cursor";
 import { perfLog } from "../dev/perfLog";
@@ -189,7 +189,7 @@ import { TerrainCull } from "./terrainCull";
 import type { PickVolume } from "./modelCollision";
 import { setSimProfiler } from "../sim/profile";
 import { wc3StripMarkup, wc3ToPlain } from "../ui/wc3Text";
-import { GameHud, isTyping, upkeepBand, PLAYER_COLORS, type HudDriver, type MinimapBlight, type CommandButton, type SpawnEntry, type SpawnOwner, type SpawnRequest } from "../ui/hud";
+import { GameHud, isTyping, upkeepBand, SEAT_COLORS, type HudDriver, type MinimapBlight, type CommandButton, type SpawnEntry, type SpawnOwner, type SpawnRequest } from "../ui/hud";
 import { GAME_HEIGHT, disposeWorldLayer, worldLayer } from "../ui/stage";
 import { EscMenu } from "../ui/escMenu";
 import { AllianceDialogOverlay } from "../ui/allianceDialog";
@@ -3419,7 +3419,7 @@ export class MapViewerScene {
     this.allTalk = config.allTalk === true;
     // A LAN client is told (every human slot in a shared config says "user", so
     // the fallback would seat every machine on the same player — see MeleeConfig.localPlayer).
-    this.localPlayer = playback ? OBSERVER_PLAYER : config.localPlayer
+    this.localPlayer = playback ? observerBase(config.slots) : config.localPlayer
       ?? config.slots.find((s) => s.controller === "user")?.id
       ?? config.slots[0]?.id
       ?? 0;
@@ -5162,10 +5162,10 @@ export class MapViewerScene {
   private spawnOwners(): SpawnOwner[] {
     const seats = this.watchedSeats.map((s) => s.id);
     if (!seats.length) {
-      for (const u of this.rts?.simWorld.units.values() ?? []) if (u.owner >= 0 && u.owner < 12 && !seats.includes(u.owner)) seats.push(u.owner);
+      for (const u of this.rts?.simWorld.units.values() ?? []) if (u.owner >= 0 && u.owner < playerSeats() && !seats.includes(u.owner)) seats.push(u.owner);
       seats.sort((a, b) => a - b);
     }
-    const colour = (p: number) => PLAYER_COLORS[this.rts?.playerColor(p) ?? p] ?? "#808080";
+    const colour = (p: number) => SEAT_COLORS[this.rts?.playerColor(p) ?? p] ?? "#808080";
     const out: SpawnOwner[] = seats.map((p) => ({
       player: p,
       name: this.playerNames.get(p) ?? `Player ${p + 1}`,
@@ -13413,7 +13413,7 @@ export class MapViewerScene {
           // The colour the seat's units WEAR right now — `unitColor`, so the ally-colour filter
           // (a watcher's per-team colours in mode 3) reaches the swatches as it reaches the
           // bodies and the minimap, rather than the player's slot colour the world no longer shows.
-          color: PLAYER_COLORS[rts.unitColor(seat.id) % PLAYER_COLORS.length],
+          color: SEAT_COLORS[rts.unitColor(seat.id) % SEAT_COLORS.length],
           race: seat.race,
           team: this.teamOf(seat.id),
           computer: seat.computer,
@@ -14277,7 +14277,7 @@ export class MapViewerScene {
     this.replayRecorder?.push({ k: "ping", p: from, x, y });
     const link = this.rts?.matchLinkHandle ?? null;
     if (link) {
-      for (let p = 0; p < MELEE.MAX_PLAYERS; p++) {
+      for (let p = 0; p < playerSeats(); p++) {
         if (p === from || this.rts?.playersAreCoAllied(from, p)) link.relaySignal(p, from, x, y);
       }
     }
@@ -19848,7 +19848,7 @@ export class MapViewerScene {
             color:
               credit?.color ??
               (t.colorSlot >= 0
-                ? argbOf(PLAYER_COLORS[this.rts!.playerColor(t.colorSlot) % PLAYER_COLORS.length])
+                ? argbOf(SEAT_COLORS[this.rts!.playerColor(t.colorSlot) % SEAT_COLORS.length])
                 : CRIT_TEXT_COLOR),
             x: t.x,
             y: t.y,

@@ -21,7 +21,7 @@
 
 import type { SimWorld, SimUnit } from "../sim/world";
 import type { AiReading } from "./matchLog";
-import { MELEE } from "../data/gameplayConstants";
+import { playerSeats } from "../data/enums";
 
 /** Steps between two samples: one game second (60 steps at 60 Hz). Ours. */
 export const STATE_EVERY = 60;
@@ -124,7 +124,7 @@ export class StateTracker {
       this.units.delete(id);
       out.gone.push(id);
     }
-    for (let p = 0; p < MELEE.MAX_PLAYERS; p++) {
+    for (let p = 0; p < playerSeats(); p++) {
       const s = sim.stashOf(p);
       const research = Object.fromEntries(sim.tech?.researchedBy(p) ?? []);
       const row: PlayerRow = [p, Math.floor(s.gold), Math.floor(s.lumber), sim.foodUsedOf?.(p) ?? 0, research];

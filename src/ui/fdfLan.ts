@@ -14,7 +14,7 @@ import type { StartMatch } from "../net/protocol";
 import { advancedOf, mapFlagsOf, visibilityFog } from "../net/advancedOptions";
 import { LAN_JOIN_OVERRIDE, OW3_STRINGS } from "../overrides";
 import { showJoinAddressDialog, type JoinAddressDialog } from "./joinAddressDialog";
-import { OBSERVER_PLAYER, type MeleeConfig, type SlotConfig } from "./lobby";
+import { observerBase, type MeleeConfig, type SlotConfig } from "./lobby";
 import type { Race } from "../data/races";
 import {
   INFO_ROWS, adopt, baseName, clearMapInfo, fillMapInfo, findFrame, layoutInfoPane,
@@ -364,13 +364,14 @@ function writePlayerName(name: string): void {
 }
 
 /**
- * The Observers bench as the match numbers it: the first watcher is `OBSERVER_PLAYER`, the
+ * The Observers bench as the match numbers it: the first watcher is `observerBase`, the
  * next one past it, and so on — outside the alliance matrix and the sim's player range, for
  * the reasons OBSERVER_PLAYER gives. Every machine numbers them the same way off the same
  * `start`, which is what lets the host address one by number and the watcher answer to it.
  */
 export function observerSeats(msg: StartMatch): Array<{ id: number; peer: number; name: string }> {
-  return (msg.observers ?? []).map((o, i) => ({ id: OBSERVER_PLAYER + i, peer: o.peer, name: cleanName(o.name) }));
+  const base = observerBase(msg.slots);
+  return (msg.observers ?? []).map((o, i) => ({ id: base + i, peer: o.peer, name: cleanName(o.name) }));
 }
 
 /** A start message as THIS machine's `MeleeConfig` — the same match, seen from our seat.

@@ -76,9 +76,9 @@ export function attachRelay(wss, core, { heartbeatMs = 15_000, maxConnections = 
     ws.on("pong", () => { ws.isAlive = true; });
 
     // Per-connection message rate: a fixed one-second window. A HOST is the busiest honest
-    // sender — a snapshot per peer at 20 Hz, eleven peers, plus chat, dialogs and direct-link
-    // signalling — which is a few hundred a second at worst; the cap is several times that, so
-    // it only ever meets a client that is flooding. Over it, the message is DROPPED rather than
+    // sender — a snapshot per peer at 20 Hz, 23 peers at the most, plus chat, dialogs and
+    // direct-link signalling — which is about 500 a second at worst; the cap is three times that,
+    // so it only ever meets a client that is flooding. Over it, the message is DROPPED rather than
     // the socket closed: a burst from a real host (a rejoin's full snapshot on top of the
     // cadence) must cost at most a stale frame, never the match.
     let windowStart = 0;

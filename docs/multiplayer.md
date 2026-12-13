@@ -161,6 +161,12 @@ Three rules it lives by, each of which is a way to lose every game on it:
   ($0.05/GB). Once a link opens, that player's match traffic stops crossing it entirely. A snapshot is ~190 bytes per unit on
   the wire (`tools/sim-wire-test.cjs`: 240 units + 60 projectiles = 45 KB), so at 60 Hz a non-host
   player costs roughly 4–12 Mbit/s — and so does the host's upload, per player.
+- **A room seats up to 24** (`MAX_ROOM_PLAYERS`, `rooms.mjs`) — what a room gets is its host's
+  `maxPlayers`, the map's slots plus the bench. The relay does not mind; the HOST's upload is the
+  limit, since every player gets a payload of their own 20 times a second. Measured with 23 people
+  on Risk Europe (2026-12-14, `?dev&lan=host&peers=23` and node peers): 10 KB a payload while each
+  saw ~55 units (36 Mbit/s for all 22), 44 KB once each saw ~300 (157 Mbit/s), and 134 KB with the
+  whole map revealed (~470 Mbit/s, which never kept up — the backlog grew for as long as it ran).
 
 On the client: `LanLobby.addRelay(url, "official")` (main.ts `lanSession`, once per entry of
 `OFFICIAL_SERVERS`, EU first) watches each as a Servers List row with no ✕, listed first in that

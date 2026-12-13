@@ -25,7 +25,7 @@
 // which has no disk to write to (`matchLogSink`, src/game/matchLogSink.ts). Both writers are electron/logStore.mjs: about a megabyte per file
 // before it rolls over, and nothing kept past three days.
 
-import { MELEE } from "../data/gameplayConstants";
+import { playerSeats } from "../data/enums";
 import type { SimUnit, SimWorld } from "../sim/world";
 
 /** Where the lines go. */
@@ -110,7 +110,7 @@ export function countList(counts: ReadonlyMap<string, number>, name: (id: string
   return shown.join(", ");
 }
 
-const isPlayer = (owner: number): boolean => owner >= 0 && owner < MELEE.MAX_PLAYERS;
+const isPlayer = (owner: number): boolean => owner >= 0 && owner < playerSeats();
 
 export class MatchLog {
   private id: string | null = null;

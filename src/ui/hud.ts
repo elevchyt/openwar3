@@ -5522,7 +5522,7 @@ export class GameHud {
             : dot.tone === "enemy"
               ? ENEMY_DOT_COLOR
               : dot.owner >= 0
-                ? PLAYER_COLORS[dot.owner % PLAYER_COLORS.length]
+                ? SEAT_COLORS[dot.owner % SEAT_COLORS.length] // a COLOUR by now (RtsController.dotColor)
                 : NEUTRAL_DOT_COLOR;
       // A hero is not a dot: it is `MinimapHero`, drawn after every plain dot so an army
       // standing on it cannot bury it.

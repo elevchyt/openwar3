@@ -114,6 +114,18 @@ export type FogMode = "explored" | "unexplored" | "revealall";
  */
 export const OBSERVER_PLAYER = 16;
 
+/**
+ * …which on a map of more than twelve players is NOT past the last slot: 16 is the seventeenth
+ * player there (data/enums.ts `setWidePlayerTable` — players 0–23, neutrals 24–27), and a watcher
+ * numbered 16 would be handed that player's army. So a match that seats anybody past slot 11
+ * numbers its watchers from 28, common.j's own `bj_MAX_PLAYER_SLOTS` on that table. Read off the
+ * match's slots rather than off the table, because every machine in a LAN game has to number the
+ * bench alike before any of them has opened the map.
+ */
+export function observerBase(slots: ReadonlyArray<{ id: number }>): number {
+  return slots.some((s) => s.id >= 12) ? 28 : OBSERVER_PLAYER;
+}
+
 /** What the match calls a watcher — `UI\FrameDef\GlobalStrings.fdf`'s own `OBSERVER`
  *  ("Observer"). Here rather than in the FDF overrides layer for the reason the Computer+
  *  labels are in ui/playerSlots.ts: it is asked for mid-match, with no FDF library in scope. */

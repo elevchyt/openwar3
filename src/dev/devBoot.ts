@@ -11,7 +11,7 @@ import {
   fetchCasc, fetchInstallGameText, fetchInstallFile, type FileUrl, type InstallManifest,
 } from "../assets/remoteInstall";
 import type { GateLoad } from "../ui/gate";
-import { OBSERVER_PLAYER, type FogMode, type MeleeConfig, type SlotConfig } from "../ui/lobby";
+import { observerBase, type FogMode, type MeleeConfig, type SlotConfig } from "../ui/lobby";
 import { parseMapInfo, type MapInfo } from "../world/mapInfo";
 import { startsExplored } from "../world/mapKind";
 import { RACES, type Race } from "../data/races";
@@ -149,7 +149,7 @@ function meleeConfigFor(
 
 /**
  * `&observe` — the Custom Game screen's OBSERVER MODE without the screen: this machine gets up
- * from its seat and watches (MeleeConfig.observer, `localPlayer` = OBSERVER_PLAYER), and every
+ * from its seat and watches (MeleeConfig.observer, `localPlayer` = observerBase), and every
  * seat a person could have taken is a computer, so there is a match to watch. The only way to
  * reach anything an observer alone has — the Auto Camera (issue #167) first — in one URL.
  */
@@ -157,7 +157,7 @@ function observeConfig(cfg: MeleeConfig, ai: number | null, aiPlus: boolean): Me
   return {
     ...cfg,
     slots: cfg.slots.map((s) => (s.controller === "user" ? { ...s, controller: "computer", aiDifficulty: ai ?? MELEE_NORMAL, aiPlus } : s)),
-    localPlayer: OBSERVER_PLAYER,
+    localPlayer: observerBase(cfg.slots),
     observer: true,
   };
 }
@@ -503,7 +503,10 @@ async function devLanBoot(
     log("LAN host: waiting for a joiner…");
     // Generous on purpose: the joiner may be a second browser cold-booting the whole
     // install fetch, which takes well past the default 15 s on the harness machine.
-    await waitForLobby(lobby, (s) => s.peers.length >= 2, 180000);
+    // `&peers=N` — how many people to wait for, the host included (2 by default): a full house
+    // of a 24-player map is this and N − 2 node peers on the relay.
+    const people = Math.max(2, Number(new URLSearchParams(location.search).get("peers")) || 2);
+    await waitForLobby(lobby, (s) => s.peers.length >= people, 180000);
     // The seating the GAME LOBBY would have produced, without the lobby screen: every peer
     // auto-seated in join order (src/net/lobbySetup.ts, the same call fdfLanLobby makes), and
     // every seat nobody took filled with a computer — the harness wants a full map, where a
