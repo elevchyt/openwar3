@@ -10,10 +10,10 @@ const { join } = require("node:path");
 const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (...f) => require(join(REPO, ".sim-build", "src", ...f));
-const { isMiniDotaScript, MINI_DOTA_FUNCTIONS, MINI_DOTA_SEATS, sideOf, enemySide, WEST, EAST } = B("ai", "plus", "minidota", "map.js");
+const { soloSeats, isMiniDotaScript, MINI_DOTA_FUNCTIONS, MINI_DOTA_SEATS, sideOf, enemySide, WEST, EAST } = B("ai", "plus", "minidota", "map.js");
 const { worth, suits, drinkOf, isSalve, isClarity, isLumber, pressOf } = B("ai", "plus", "minidota", "items.js");
 const { MINI_DOTA_EASY: E, MINI_DOTA_NORMAL: N, MINI_DOTA_INSANE: I } = B("ai", "plus", "minidota", "profile.js");
-const { customMapForPlus } = B("ai", "plus", "customMaps.js");
+const { customMapForPlus, soloComputerSeats } = B("ai", "plus", "customMaps.js");
 const { CANDY_SCRIPT_MARKERS } = B("ai", "plus", "candy", "map.js");
 const { MELEE_INIT_FUNCS } = B("world", "triggers.js");
 const { PrimaryAttribute: A } = B("data", "enums.js");
@@ -41,6 +41,16 @@ check("Mini Dota is", customMapForPlus(map(MINI_DOTA_FUNCTIONS.map((f) => `funct
 check("Extreme Candy War is", customMapForPlus(map(CANDY_SCRIPT_MARKERS.map((g) => `trigger ${g} = null`).join("\n"))));
 check("a name inside a longer one is not it", !customMapForPlus(map(CANDY_SCRIPT_MARKERS.map((g) => `trigger ${g}_2 = null`).join("\n"))));
 check("any other custom map is not", !customMapForPlus(map("function main takes nothing returns nothing")));
+
+// --- the Custom Game screen opens it three a side ----------------------------------------------
+const fills = (...taken) => [...soloSeats(new Set(taken))].join();
+check("you on the first seat, the armies on 5 and 11 → 1, 2 and 6, 7, 8", fills(0, 5, 11) === "1,2,6,7,8", fills(0, 5, 11));
+check("an observer's game is three computers a side", fills(5, 11) === "0,1,2,6,7,8", fills(5, 11));
+check("a side that has its three gets nobody", fills(0, 1, 2, 3, 6, 7, 8) === "", fills(0, 1, 2, 3, 6, 7, 8));
+const dota = map(MINI_DOTA_FUNCTIONS.map((f) => `function ${f} takes nothing returns nothing`).join("\n"));
+check("Mini Dota is filled", soloComputerSeats(dota, new Set([0]))?.size === 5);
+check("no other map is, a Computer+ one included", soloComputerSeats(map(CANDY_SCRIPT_MARKERS.map((g) => `trigger ${g} = null`).join("\n")), new Set([0])) === null
+  && soloComputerSeats(map("", true), new Set([0])) === null);
 
 // --- what suits whom --------------------------------------------------------------------------
 const ABIL = {

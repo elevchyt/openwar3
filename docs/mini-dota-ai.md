@@ -16,6 +16,10 @@ things do, never by id or name**. (5v5)MiniDotA v1.55 is an unrelated map and is
   `MAP_CONTROL_USER` (`runMapScript`'s `onBoot`): its income, kill and revive triggers ask for a person.
 - A bot leaves through `execute` like a click does. The one thing that does not is 1.4.3's picker
   window, which is made of script frames: `MiniDotaPort` (mapViewer.ts `miniDotaPort`) clicks it.
+- **The single-player Custom Game screen opens it three a side.** Picking the map, in any version,
+  seats Computer+ (Normal) in the lowest free hero seats until each side has three, you included
+  (`soloSeats`, `SOLO_TEAM`), and turns the Computer+ switch on; the switch goes back when another map
+  is picked. Any row can be changed after. A LAN lobby is not touched: its open seats are for people.
 
 ## What it does
 

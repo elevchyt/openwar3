@@ -47,6 +47,22 @@ export const sideOf = (player: number): Side | null =>
   WEST.seats.includes(player) ? WEST : EAST.seats.includes(player) ? EAST : null;
 export const enemySide = (side: Side): Side => (side.army === WEST.army ? EAST : WEST);
 
+/** How many heroes a side the Custom Game screen opens the map with. Five a side is the map's full
+ *  house; three is the developer's pick for a game against computers. */
+export const SOLO_TEAM = 3;
+
+/** The hero seats a computer takes so that each side has `SOLO_TEAM`, the lowest free ones first.
+ *  `taken` is who is sitting already: a side that has its three, or more, gets nobody. */
+export function soloSeats(taken: ReadonlySet<number>): Set<number> {
+  const fill = new Set<number>();
+  for (const { seats } of [WEST, EAST]) {
+    const free = seats.filter((s) => !taken.has(s));
+    const missing = Math.max(0, SOLO_TEAM - (seats.length - free.length));
+    for (const s of free.slice(0, missing)) fill.add(s);
+  }
+  return fill;
+}
+
 /** The building that HEALS, by what it does: an owned structure with the Replenish aura a Fountain
  *  of Health carries (`Aoar`, "Aura of Regeneration"). `nfoh` in 0.49 and 1.4.3, `o00D` in 5.33. */
 export const FOUNTAIN_CODE = "Aoar";

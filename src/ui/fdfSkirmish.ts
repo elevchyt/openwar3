@@ -1,4 +1,5 @@
 import { MELEE_NORMAL } from "../ai/ids";
+import { soloComputerSeats } from "../ai/plus/customMaps";
 import { computerPlusDefault } from "../data/options";
 import { ADVANCED_OPTIONS_OVERRIDE, OW3_STRINGS } from "../overrides";
 import type { DataSource } from "../vfs/types";
@@ -174,6 +175,10 @@ export async function mountSkirmish(
     observerMode: false,
   };
 
+  /** What the Computer+ switch said before a map turned it on by itself (`soloComputerSeats`), to
+   *  put back when another map is picked; null while the switch is the player's own. */
+  let plusBefore: boolean | null = null;
+
   /** A map was picked (or its folder finished reading): reseat the player rows on it. */
   browser.onChange = () => {
     const info = browser.selected?.info;
@@ -204,6 +209,17 @@ export async function mountSkirmish(
         color: s.id,
         locked: s.controller === "computer",
       }));
+      // Mini Dota opens as a three-a-side against Computer+ (Normal), ready to start. The switch
+      // is the whole match's, so it comes on with the seats and goes back with the next map.
+      const computers = soloComputerSeats(info.classification, new Set(slots.filter(isSeated).map((s) => s.id)));
+      if (computers) {
+        for (const s of slots) if (computers.has(s.id)) s.controller = "computer";
+        plusBefore ??= advanced.computerPlus;
+        advanced.computerPlus = true;
+      } else if (plusBefore !== null) {
+        advanced.computerPlus = plusBefore;
+        plusBefore = null;
+      }
       groups = forceGroups(info, slots.map((s) => s.id));
     }
     // The whole screen is rebuilt: the rows and their headings are frames, and there are now
@@ -439,7 +455,7 @@ export async function mountSkirmish(
     const plus = s.checkBox("ComputerPlusCheckBox");
     if (plus) {
       plus.checked = advanced.computerPlus;
-      plus.onChange = (on) => { advanced.computerPlus = on; fill(s); };
+      plus.onChange = (on) => { advanced.computerPlus = on; plusBefore = null; fill(s); };
     }
     const observer = s.checkBox("ObserverModeCheckBox");
     if (observer) {

@@ -13,7 +13,7 @@ import type { MapClassification } from "../../world/mapKind";
 import { isBalanceScript } from "./balance/map";
 import { isCandyWarScript } from "./candy/map";
 import { isGrandPrixScript } from "./grandprix/map";
-import { isMiniDotaScript } from "./minidota/map";
+import { isMiniDotaScript, soloSeats } from "./minidota/map";
 import { isWarChasersScript } from "./warchasers/map";
 
 const answers = new WeakMap<MapClassification, boolean>();
@@ -35,10 +35,26 @@ const answers = new WeakMap<MapClassification, boolean>();
 export function customMapForPlus(map: MapClassification): boolean {
   const known = answers.get(map);
   if (known !== undefined) return known;
-  const { source } = map.script;
-  const names = { has: (name: string): boolean => source.includes(name) && new RegExp(`\\b${name}\\b`).test(source) };
+  const names = namesIn(map);
   const answer = !map.isMelee
     && [isCandyWarScript, isWarChasersScript, isGrandPrixScript, isBalanceScript, isMiniDotaScript].some((is) => is(names));
   answers.set(map, answer);
   return answer;
+}
+
+/** What the script declares, asked of its text. */
+function namesIn(map: MapClassification): { has(name: string): boolean } {
+  const { source } = map.script;
+  return { has: (name) => source.includes(name) && new RegExp(`\\b${name}\\b`).test(source) };
+}
+
+/**
+ * The seats the SINGLE-PLAYER Custom Game screen fills with Computer+ by itself when this map is
+ * picked, `taken` being the ones already sat in; null for a map that opens the ordinary way, with
+ * its spare seats Open. Mini Dota alone, in any version: it is a team game with nobody in the other
+ * chairs, and seating both sides by hand for every match is work (the developer's call). A LAN
+ * lobby never asks: its open seats are for people.
+ */
+export function soloComputerSeats(map: MapClassification, taken: ReadonlySet<number>): Set<number> | null {
+  return customMapForPlus(map) && isMiniDotaScript(namesIn(map)) ? soloSeats(taken) : null;
 }
