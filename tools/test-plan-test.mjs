@@ -55,6 +55,7 @@ assert.deepEqual(names(buildPlan(freshClone).filter((s) => !s.skip)), [
   "cycles",
   "test-plan",
   "relay:test",
+  "files:test",
   "sim:test",
   "jass:test",
 ]);
