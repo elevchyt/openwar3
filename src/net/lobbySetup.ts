@@ -373,6 +373,13 @@ export function colorsFreeFor(setup: LobbySetup, index: number): number[] {
   return freeColorsFor(setup.slots, index, isSeated);
 }
 
+/** How many colours a lobby of `rows` seats picks from: the twelve, or all 24 on a map with more
+ *  seats than that (1.29's wide table) — whose thirteenth row otherwise wore a colour that was
+ *  not on its own menu, and could not be given one nobody else had. */
+function paletteSize(rows: number): number {
+  return rows > MELEE.MAX_PLAYERS ? MELEE.MAX_PLAYERS * 2 : MELEE.MAX_PLAYERS;
+}
+
 /**
  * The colour rule itself, over ANY rows that wear one — the two above are it on a `LobbySetup`,
  * and the Custom Game screen (ui/fdfSkirmish.ts) runs it over its own rows, which are not
@@ -390,7 +397,7 @@ export function swapColors<T extends { color: number }>(
   seated: (row: T) => boolean,
 ): T[] | null {
   const slot = rows[index];
-  if (!slot || !Number.isInteger(color) || color < 0 || color >= MELEE.MAX_PLAYERS) return null;
+  if (!slot || !Number.isInteger(color) || color < 0 || color >= paletteSize(rows.length)) return null;
   if (slot.color === color) return null;
   const holder = rows.findIndex((s) => s.color === color);
   if (holder >= 0 && seated(rows[holder])) return null;
@@ -408,7 +415,7 @@ export function freeColorsFor<T extends { color: number }>(
   seated: (row: T) => boolean,
 ): number[] {
   const taken = new Set(rows.filter((s, i) => i !== index && seated(s)).map((s) => s.color));
-  return Array.from({ length: MELEE.MAX_PLAYERS }, (_, i) => i).filter((c) => !taken.has(c));
+  return Array.from({ length: paletteSize(rows.length) }, (_, i) => i).filter((c) => !taken.has(c));
 }
 
 /**

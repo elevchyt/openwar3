@@ -38,6 +38,7 @@ import { matchHost } from "./gamepad";
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
 import { type AutocastTap, autocastTap, DOUBLE_TAP_MS, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons, isAutocastDoubleTap } from "../data/hotkeys";
 import { cooldownSweep } from "./cooldownSweep";
+import { TEAM_COLORS } from "../vfs/derivedArt";
 
 /** Which upkeep band a food count falls in: 0 none, 1 low, 2 high — at the bands of this match
  *  (gameplayConstants `upkeepBands`: the edition's, or the map's war3mapMisc.txt). Shared with
@@ -799,6 +800,14 @@ function place(el: HTMLElement, zone: { x: number; y: number; w: number; h: numb
 export const PLAYER_COLORS = [
   "#ff0303", "#0042ff", "#1ce6b9", "#540081", "#fffc01", "#fe8a0e",
   "#20c000", "#e55bb0", "#959697", "#7ebff1", "#106246", "#4e2a04",
+];
+
+/** …and the twelve 1.29 added behind them: what a LOBBY row wears, where a map may seat up to
+ *  24 (`TeamColor12…23.blp`, vfs/derivedArt.ts). Kept apart from PLAYER_COLORS because a match's
+ *  own readers hand that one an OWNER, and 12–15 are the neutrals there. */
+export const SEAT_COLORS: readonly string[] = [
+  ...PLAYER_COLORS,
+  ...Array.from({ length: 12 }, (_, i) => `#${TEAM_COLORS[12 + i].map((v) => v.toString(16).padStart(2, "0")).join("")}`),
 ];
 
 // Marker sizes, as a fraction of the minimap widget's side. Measured off the real

@@ -4396,8 +4396,6 @@ body.in-game .fdf-screen.fdf-ingame {
 .fdf-popup-menu {
   position: absolute;
   z-index: 3;
-  max-height: 42vh;
-  overflow-y: auto;
   pointer-events: auto;
   padding: 3px 0;
   /* The menu's FDF backdrop is the bordered button art; matched here as a flat panel so
@@ -4407,6 +4405,13 @@ body.in-game .fdf-screen.fdf-ingame {
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.7);
   font-family: var(--ui-font, "Trajan Pro", "Cinzel", "Palatino Linotype", serif);
 }
+.fdf-popup-rows {
+  max-height: 42vh;
+  overflow-y: auto;
+}
+/* …scrolled by the game's own bar beside them (ui/fdf/widgets.ts buildPopup). */
+.fdf-popup-rows-barred { scrollbar-width: none; }
+.fdf-popup-rows-barred::-webkit-scrollbar { display: none; }
 /* …unless the FDF gave us the real thing. A POPUPMENU names a MENU frame (usually
    StandardPopupMenuMenuTemplate) carrying the bordered-button backdrop, MenuBorder and
    MenuItemHeight — with that composited behind the rows (ui/fdf/widgets.ts), the flat
@@ -4818,9 +4823,9 @@ body.in-game .fdf-screen.fdf-ingame {
 .fdf-scroll-view::-webkit-scrollbar { display: none; }
 
 /* A thin, dark scrollbar so the popup's own chrome (the FDF border) stays the loud part. */
-.fdf-popup-menu::-webkit-scrollbar { width: 10px; }
-.fdf-popup-menu::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.4); }
-.fdf-popup-menu::-webkit-scrollbar-thumb { background: #6b5f45; border-radius: 2px; }
+.fdf-popup-rows::-webkit-scrollbar { width: 10px; }
+.fdf-popup-rows::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.4); }
+.fdf-popup-rows::-webkit-scrollbar-thumb { background: #6b5f45; border-radius: 2px; }
 
 /* The GLUE screens (main menu, Single Player, Custom Game) hide themselves during a match.
    The in-game FDF panels — the script's dialogs and leaderboards (7.19) — are built from

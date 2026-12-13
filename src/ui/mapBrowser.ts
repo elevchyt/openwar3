@@ -8,7 +8,7 @@ import { readMapPreview, type MapPreview } from "../world/mapPreview";
 import type { MapMaker } from "../world/mapSignature";
 import { loadUnitRegistry, type UnitRegistry } from "../data/units";
 import { MAPS_PREFIX } from "../assets/opfs";
-import { PLAYER_COLORS } from "./hud";
+import { SEAT_COLORS } from "./hud";
 import type { FdfFrame } from "./fdf/parser";
 import type { FdfLibrary } from "./fdf/library";
 import { uiFont, type FdfScreen } from "./fdf/render";
@@ -822,7 +822,7 @@ export function drawPreviewMarkers(
   info: MapInfo,
   preview: MapPreview,
   icons: MinimapIcons,
-  colorOf: (slotId: number) => string = (id) => PLAYER_COLORS[id % PLAYER_COLORS.length],
+  colorOf: (slotId: number) => string = (id) => SEAT_COLORS[id % SEAT_COLORS.length],
 ): void {
   const g = canvas.getContext("2d");
   if (!g) return;

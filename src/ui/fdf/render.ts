@@ -878,7 +878,11 @@ function stretched(canvas: HTMLCanvasElement, cls: string): HTMLCanvasElement {
  */
 function scrollBarStyle(node: LaidOutFrame, ctx: RenderCtx): ScrollBarStyle | null {
   const bar = node.children.find((c) => c.frame.type === "SCROLLBAR")?.frame;
-  if (!bar) return null;
+  return bar ? barStyle(bar, ctx) : null;
+}
+
+/** …from the SCROLLBAR frame itself. */
+function barStyle(bar: FdfFrame, ctx: RenderCtx): ScrollBarStyle {
   const scale = ctx.fit.scale;
   /** A named sub-frame's ControlBackdrop, composited at a pixel size. */
   const face = (name: string | undefined) => {
@@ -942,6 +946,11 @@ function popupMenuStyle(f: FdfFrame, node: LaidOutFrame, ctx: RenderCtx): PopupM
     border: (numProp(menu, "MenuBorder") ?? 0.009) * scale,
     fontSize: Math.max(8, (firstProp(menu, "FrameFont")?.args[1]?.n ?? 0.011) * scale * POPUP_LABEL_SCALE),
     highlight: highlight && highlight.length >= 3 ? rgba(highlight) : "rgb(252, 211, 18)",
+    // The glue's bar, or — a screen built from the in-game templates alone — the in-game one.
+    bar: () => {
+      const bar = ctx.lib.resolveRoot("StandardScrollBarTemplate") ?? ctx.lib.resolveRoot("EscMenuScrollBarTemplate");
+      return bar ? barStyle(bar, ctx) : null;
+    },
   };
 }
 

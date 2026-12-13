@@ -5,7 +5,7 @@ import { ADVANCED_OPTIONS_OVERRIDE, OW3_STRINGS } from "../overrides";
 import type { DataSource } from "../vfs/types";
 import { RACES, RACE_LABEL, type Race } from "../data/races";
 import type { MapInfo } from "../world/mapInfo";
-import { PLAYER_COLORS } from "./hud";
+import { SEAT_COLORS } from "./hud";
 import type { FdfFrame } from "./fdf/parser";
 import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
@@ -19,7 +19,7 @@ import {
   setProp, size, str,
 } from "./mapBrowser";
 import {
-  HANDICAPS, PLAYER_SLOT_FDF, buildSlotRows, dropdownButtonNames, fillForceLabels,
+  HANDICAPS, PLAYER_SLOT_FDF, adoptSlotRows, dropdownButtonNames, fillForceLabels,
   forceGroups, labelOf, slotOption, slotOptionValue, slotOptionsFor, teamOptions, type Group,
 } from "./playerSlots";
 import { widescreen } from "./widescreen";
@@ -73,7 +73,7 @@ interface Slot {
   team: number;
   handicap: number;
   /**
-   * The colour the seat plays in — a PLAYER_COLORS index (ui/hud.ts), and the match's
+   * The colour the seat plays in — a SEAT_COLORS index (ui/hud.ts), and the match's
    * `SetPlayerColor` for this slot through `SlotConfig.color`.
    *
    * Opens on the slot's own index, which is WC3's default (player 6 is green because it is
@@ -223,7 +223,11 @@ export async function mountSkirmish(
       groups = forceGroups(info, slots.map((s) => s.id));
     }
     // The whole screen is rebuilt: the rows and their headings are frames, and there are now
-    // a different number of them. (MapBrowser saves the list's scroll across this.)
+    // a different number of them. (MapBrowser saves the list's scroll across this.) The player
+    // rows are another map's now, so they start from the top rather than where the last one's
+    // were left — a rebuild otherwise keeps its place (ui/fdf/render.ts `scrollAt`).
+    const rows = screen.element.querySelector('[data-frame="TeamSetupPanel"] > .fdf-scroll-view');
+    if (rows) rows.scrollTop = 0;
     screen.relayout();
   };
   browser.onActivate = () => start();
@@ -388,12 +392,12 @@ export async function mountSkirmish(
         // on this screen), so it is live on any seated row; picking a colour an empty row
         // holds swaps the two, which re-fills every row's menu and swatch.
         const free = freeColorsFor(slots, i, isSeated);
-        colour.setOptions(free.map((c) => ({ value: PLAYER_COLORS[c], label: `Player ${c + 1}` })));
-        colour.value = PLAYER_COLORS[slot.color % PLAYER_COLORS.length];
+        colour.setOptions(free.map((c) => ({ value: SEAT_COLORS[c], label: `Player ${c + 1}` })));
+        colour.value = SEAT_COLORS[slot.color % SEAT_COLORS.length];
         colour.onChange = (v) => {
           // Validated at the pick, not only in the menu: a colour another SEATED row wears
           // by now is refused (swapColors answers null) and the row keeps the colour it had.
-          const next = swapColors(slots, i, PLAYER_COLORS.indexOf(v), isSeated);
+          const next = swapColors(slots, i, SEAT_COLORS.indexOf(v), isSeated);
           if (!next) return false;
           slots = next;
           fill(s);
@@ -492,9 +496,10 @@ function buildSkirmishRoot(lib: FdfLibrary, groups: Group[]): FdfFrame {
     adopt(root, "AdvancedOptionsPaneContainer", [advanced]);
   }
 
-  // The player rows, stacked down the team-setup frame under the map's own force headings
-  // (ui/playerSlots.ts — the LAN game lobby builds the same rows out of the same file).
-  adopt(root, "TeamSetupContainer", buildSlotRows(lib, groups, "TeamSetupContainer"));
+  // The player rows, stacked down the team-setup frame under the map's own force headings and
+  // scrolling when there are more than fit (ui/playerSlots.ts — the LAN game lobby builds the
+  // same rows out of the same file).
+  adoptSlotRows(root, lib, groups, "TeamSetupContainer");
 
   // The right-hand chrome is a 3D model (render/menuScene.ts) stretched to frame a 16:9
   // screen, so its two panels sit a little left of where Skirmish.fdf's 4:3 anchors put

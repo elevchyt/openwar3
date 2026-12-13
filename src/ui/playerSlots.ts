@@ -1,11 +1,10 @@
 import { MELEE_INSANE, MELEE_NEWBIE, MELEE_NORMAL } from "../ai/ids";
-import { MELEE } from "../data/gameplayConstants";
 import type { FdfFrame } from "./fdf/parser";
-import type { FdfLibrary } from "./fdf/library";
+import { numProp, type FdfLibrary } from "./fdf/library";
 import type { FdfScreen } from "./fdf/render";
 import type { Option } from "./fdf/widgets";
 import { OBSERVER_NAME, type Controller } from "./lobby";
-import { arg, findFrame, num, setProp, size, str } from "./mapBrowser";
+import { adopt, arg, findFrame, num, setProp, size, str } from "./mapBrowser";
 
 // The player rows — one `UI\FrameDef\Glue\PlayerSlot.fdf` per slot, stacked under the map's
 // own force headings — and everything about laying them out.
@@ -239,10 +238,15 @@ export function forceGroups(map: ForceMap, slotIds: readonly number[]): Group[] 
   return groups;
 }
 
+/** The most player rows a lobby can hold: 24 since 1.29, whatever the match's own table. */
+const MAX_ROWS = 24;
+
 /** Frame names of the dropdowns PlayerSlot declares as plain BUTTONs (TeamButton /
  *  ColorButton), for every row a map could have. Pass to `mountFdfScreen`'s `dropdownButtons`
- *  — it is read once at mount, before a map (and so a slot count) is known. */
-export function dropdownButtonNames(rows: number = MELEE.MAX_PLAYERS): string[] {
+ *  — it is read once at mount, before a map (and so a slot count) is known. Short of the rows a
+ *  map has, the ones past the end are plain buttons nobody fills: a 23-player map's rows 13–23
+ *  stood with empty Team and Colour boxes. */
+export function dropdownButtonNames(rows: number = MAX_ROWS): string[] {
   const names: string[] = [];
   for (let i = 0; i < rows; i++) names.push(`TeamButton${i}`, `ColorButton${i}`);
   return names;
@@ -297,6 +301,39 @@ export function buildSlotRows(lib: FdfLibrary, groups: Group[], container: strin
 }
 
 /**
+ * Put `buildSlotRows`' rows in `container`, with the bar that SCROLLS them when a map has more
+ * than fit — on both screens, which give the container the same 0.46375 × 0.39 (Skirmish.fdf,
+ * GameChatroom.fdf): fifteen rows at the row pitch, against the 24 seats a map may have, a
+ * heading per force and the lobby's Observers bench.
+ *
+ * The bar is the game's own: TeamSetup.fdf, the file the engine fills this container from, is
+ * nothing BUT a `TeamSetupScrollBar` — a `StandardScrollBarTemplate` down the TOPRIGHT, the bar
+ * the map list wears. Handing a FRAME a SCROLLBAR is what makes it a viewport
+ * (ui/fdf/widgets.ts `buildScrollFrame`), and the bar is drawn only while the rows overrun the
+ * box, so a lobby that fits has none.
+ */
+export function adoptSlotRows(root: FdfFrame, lib: FdfLibrary, groups: Group[], container: string): void {
+  const rows = buildSlotRows(lib, groups, container);
+  const bar = lib.resolveRoot("StandardScrollBarTemplate");
+  if (bar) {
+    bar.name = "TeamSetupScrollBar";
+    rows.push(bar);
+    // The bar stands down the container's RIGHT edge, and the file's width is the rows' own — a
+    // PlayerSlot's Handicap box ends a hair inside it, and a row under a force heading is
+    // indented ROW_INDENT further. So the box grows by the bar and that indent, or the widest
+    // row's Handicap runs under the bar's strip and the viewport clips it. The rows anchor
+    // TOPLEFT and do not move; the chrome's panel has the room.
+    const box = findFrame(root, container);
+    const barW = numProp(bar, "Width") ?? 0.0165;
+    setProp(box, "Width", [num(((box && numProp(box, "Width")) ?? TEAM_SETUP_W) + barW + ROW_INDENT)]);
+  }
+  adopt(root, container, rows);
+}
+
+/** TeamSetupContainer's width in both files — the rows' own. */
+const TEAM_SETUP_W = 0.46375;
+
+/**
  * The handicap dropdown, wider than the 0.05 PlayerSlot.fdf gives it.
  *
  * Every dropdown in the row declares the same type size (`FrameFont "MasterFont",0.011`
@@ -316,7 +353,7 @@ const HANDICAP_WIDTH = 0.06;
 /** One line of the team-setup panel: a player row (PlayerSlot is 0.025 tall) or a force's
  *  heading. The rows sit shoulder to shoulder in the reference, so the pitch is barely more
  *  than the row itself. */
-const ROW_PITCH = 0.026;
+export const ROW_PITCH = 0.026;
 /** The rows are indented under their heading, and the heading itself sits in a little from
  *  the panel's left edge. */
 export const ROW_INDENT = 0.012;

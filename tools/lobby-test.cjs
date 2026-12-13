@@ -512,6 +512,14 @@ const ME = { id: 2, name: "Joiner", host: false };
     check("the host edits its computers' colours by the same rule", editSlot(swapped, 2, { color: 0 }), null);
     check("…and swaps by the same rule", editSlot(swapped, 2, { color: 5 }).slots.map((s) => s.color), [0, 2, 5]);
     check("the colour crosses at Start", buildStart(swapped, 7).slots.map((s) => s.color), [0, 2]);
+
+    // A map with more than twelve seats (1.29's wide table) picks from all 24, so its last rows
+    // have their own colour on their own menu.
+    const wide = { slots: Array.from({ length: 23 }, (_, id) => ({ id, defaultRace: "human", startX: id, startY: 0, controller: "user", team: id })) };
+    const big = seatPeers(newSetup("m", "M", "G", wide), [HOST, BOB]).setup;
+    check("a 23-seat map offers its last row its own colour", colorsFreeFor(big, 22).includes(22), true);
+    check("…and the 24th, which no seat opens on", setSlotColor(big, 1, 23).slots[1].color, 23);
+    check("…and nothing past it", setSlotColor(big, 1, 24), null);
   }
 
   console.log("\ngame lobby: races are rolled on the host, and Computer+ rides per seat");

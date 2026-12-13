@@ -321,6 +321,8 @@ export interface PopupMenuStyle {
   border: number; // px — MenuBorder (the backdrop's inset)
   fontSize: number; // px — the MENU's FrameFont
   highlight: string; // MenuTextHighlightColor — the row under the mouse
+  /** The bar a list too long for the screen scrolls with. Asked only when one is. */
+  bar(): ScrollBarStyle | null;
 }
 
 export interface PopupOptions {
@@ -424,6 +426,10 @@ export function buildPopup(
   let options: Option[] = [];
   let value = "";
   let enabled = true;
+  /** The press now under way began ON the list — its bar, or the knob being dragged — so the
+   *  click it ends in is not a click elsewhere, wherever the pointer had got to by then. */
+  let pressed = false;
+  const press = (e: PointerEvent): void => { pressed = menu.contains(e.target as Node); };
 
   const paint = (): void => {
     const label = options.find((o) => o.value === value)?.label ?? "";
@@ -436,6 +442,8 @@ export function buildPopup(
 
   const close = (): void => {
     menu.hidden = true;
+    pressed = false;
+    document.removeEventListener("pointerdown", press, true);
     el.classList.remove("fdf-popup-open");
     if (openPopup === close) openPopup = null;
   };
@@ -446,10 +454,17 @@ export function buildPopup(
     openPopup = close;
     menu.textContent = "";
     if (style) menu.appendChild(chrome);
+    const rows = document.createElement("div");
+    rows.className = "fdf-popup-rows";
+    menu.appendChild(rows);
+    let current: HTMLElement | null = null;
     for (const o of options) {
       const item = document.createElement("div");
       item.className = "fdf-popup-item";
-      if (o.value === value) item.classList.add("selected");
+      if (o.value === value) {
+        item.classList.add("selected");
+        current = item;
+      }
       if (style) item.style.height = `${style.itemHeight}px`;
       if (opts.swatchEl && opts.paintSwatch) {
         // A menu whose closed face is a swatch drops a column of swatches: the game's own
@@ -479,7 +494,7 @@ export function buildPopup(
           paint();
         }
       });
-      menu.appendChild(item);
+      rows.appendChild(item);
     }
     // Drop the list directly under the closed button, matched to its width.
     const box = el.getBoundingClientRect();
@@ -488,6 +503,21 @@ export function buildPopup(
     menu.style.left = `${box.left - host.left}px`;
     menu.style.top = `${box.bottom - host.top}px`;
     menu.style.minWidth = `${box.width}px`;
+    // A list longer than its ceiling (24 teams, 24 colours) scrolls, beside the game's own bar:
+    // PlayerSlot.fdf hangs a StandardScrollBarTemplate off its TeamColorMenu. The column keeps
+    // its width and the list grows by the bar.
+    const bar = rows.scrollHeight > rows.clientHeight + 1 ? style?.bar() ?? null : null;
+    if (bar) {
+      rows.classList.add("fdf-popup-rows-barred"); // the browser's own bar stands down
+      rows.style.marginRight = `${bar.width}px`;
+      menu.style.minWidth = `${box.width + bar.width}px`;
+    }
+    // …or above it, where the list would run off the bottom of the screen: the last player rows
+    // of a long lobby sit against the panel's lower edge.
+    const below = host.bottom - box.bottom, above = box.top - host.top;
+    if (menu.offsetHeight > below && above > below) {
+      menu.style.top = `${Math.max(0, above - menu.offsetHeight)}px`;
+    }
     // The backdrop is composited to the list's own size, so its border sits on the edge —
     // which means the list must have a size first, hence after it is in the document.
     if (style) {
@@ -497,6 +527,11 @@ export function buildPopup(
       chrome.width = w; chrome.height = h;
       if (painted && g) g.drawImage(painted, 0, 0);
     }
+    if (bar) buildScrollBar(menu, rows, bar, style?.border ?? 0);
+    // A long list opens on the choice it is showing, not on its first page.
+    const at = current as HTMLElement | null;
+    if (at) rows.scrollTop = at.offsetTop - rows.offsetTop - (rows.clientHeight - at.offsetHeight) / 2;
+    document.addEventListener("pointerdown", press, true);
     el.classList.add("fdf-popup-open");
   };
 
@@ -507,8 +542,15 @@ export function buildPopup(
   });
   popupState.set(el, () => ({ options, value }));
   // Any click elsewhere dismisses it, as it does in the game.
-  document.addEventListener("click", close);
-  disposers.push(() => document.removeEventListener("click", close));
+  const elsewhere = (): void => {
+    if (pressed) pressed = false;
+    else close();
+  };
+  document.addEventListener("click", elsewhere);
+  disposers.push(() => {
+    document.removeEventListener("click", elsewhere);
+    document.removeEventListener("pointerdown", press, true);
+  });
 
   const control: PopupControl = {
     setOptions(next: Option[]): void {
@@ -793,12 +835,12 @@ export function buildTextArea(el: HTMLElement, f: FdfFrame, scale: number, bar?:
  * (one PlayerSlot per seat, a heading per force, an Observers bench under its own) can run
  * past the 0.39 GameChatroom.fdf gives it.
  *
- * The engine has no such thing — a FRAME is a bare container, and only a TEXTAREA or a list
- * drives a bar — so this is OURS: the renderer treats a FRAME that carries a SCROLLBAR child
- * as one of these (ui/fdf/render.ts `renderScrollFrame`). The bar is whatever SCROLLBAR the
- * frame was handed, drawn from its own art exactly as a list's is; and as everywhere else it
- * goes away when there is nothing to scroll (`buildScrollBar.sync`), so a lobby that fits is
- * laid out exactly as it was before there was a bar at all.
+ * The bar is the game's (TeamSetup.fdf's own `TeamSetupScrollBar`, ui/playerSlots.ts
+ * `adoptSlotRows`), but a FRAME is a bare container in every file, so scrolling one is OURS:
+ * the renderer treats a FRAME that carries a SCROLLBAR child as one of these (ui/fdf/render.ts
+ * `renderScrollFrame`). The bar is drawn from its own art exactly as a list's is; and as
+ * everywhere else it goes away when there is nothing to scroll (`buildScrollBar.sync`), so a
+ * lobby that fits is laid out exactly as it was before there was a bar at all.
  *
  * `view` is where the frame's children go. Every one of them is `position:absolute` inside
  * it, so the viewport's scroll height is the bottom of the lowest row and nothing more.
@@ -810,6 +852,9 @@ export function buildScrollFrame(el: HTMLElement, bar: ScrollBarStyle | null): {
   // gives the strip back while the bar is hidden.
   if (bar) view.style.right = `${bar.width}px`;
   el.appendChild(view);
+  // A dropdown's list hangs off the overlay, not off its row: scrolled away, it would be left
+  // standing over somebody else's.
+  view.addEventListener("scroll", () => openPopup?.());
   const scrollbar = bar ? buildScrollBar(el, view, bar, 0) : null;
   return { view, sync: () => scrollbar?.sync() };
 }
