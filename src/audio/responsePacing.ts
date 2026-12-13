@@ -20,7 +20,7 @@ import type { SoundCategory } from "./sounds";
 // swallow it. And a BUILDING keeps its own timers apart from the units' (the developer's rule
 // again): clicking your Barracks does not silence the Footman you select next, nor the other
 // way round. A building never answers an order (RtsController.ack), so in practice its only
-// timer is its selection one. Every timer is 8 s, the developer's number.
+// timer is its selection one. Every timer is 12 s, the developer's number.
 //
 // A timer starts when a line is HEARD — `SoundBoard.play` stamps it only when a voice actually
 // began — so a click whose line was dropped (the unit still talking, no clip) costs nothing,
@@ -29,9 +29,9 @@ import type { SoundCategory } from "./sounds";
 // world does not change how often they are spoken to.
 
 /** The select/move timer, in ms (the developer's number). */
-export const RESPONSE_PACE_ORDER_MS = 8000;
+export const RESPONSE_PACE_ORDER_MS = 12000;
 /** The attack timer, in ms (the developer's number). */
-export const RESPONSE_PACE_ATTACK_MS = 8000;
+export const RESPONSE_PACE_ATTACK_MS = 12000;
 
 type PaceKind = "order" | "attack";
 /** Whose timers: a unit's or a building's — two independent sets. */
