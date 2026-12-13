@@ -926,6 +926,26 @@ one unit that cannot path home holds `allHome` false for ever, and — the one t
 night elf does at night, a Footman does not), so a human or orc group that came home at half
 health can sit in its own base until fresh production alone lifts the average.
 
+### …and a HIDDEN creep is not there
+
+Found on Echo Isles: at night an Insane army walked up to the Murloc camp at (-3136, -3656), stood
+in front of it doing nothing for twenty seconds and went home `stuck`. One of the four is a Murloc
+Nightcrawler (`nmrm`), which melds at its post (`[Ashm]` Hide, docs/creeps.md). It stands nearest
+the camp's centre, which is how `focusTarget` breaks a tie, so every commit ordered the whole army
+onto it; the sim dropped the order the same tick, since nobody on that side could see it; and
+`REISSUE_PERIOD` later it was ordered again. The three Murlocs asleep beside it were never swung at.
+
+`knows` asked the fog grid, and fog is about the GROUND. `AiPlayer.detects` is the other half: an
+invisible body is seen only by its own team or under our True Sight (`SimWorld.teamDetects`, the
+test the sim drops the attack on, and the casters' `seenFoes` already made). `knows` asks it ahead
+of `bypassFog`, because being told the whole map does not make a melded unit a legal target, and
+`enemiesNear`, which every army commit aims from, asks it directly. The Nightcrawler gets up the
+moment its camp is fought, and is then picked like any other body.
+
+A camp whose LAST creeps are all hidden (`campHidden`) has nobody in it to fight until dawn, so the
+run ends on arrival: the camp is shunned for `CAMP_SHUN` and the party goes on to the next one.
+`tools/ai-plus-hidden-creep-test.cjs` pins both halves.
+
 ### …and an ASSAULT it could not reach is written off too
 
 The same rule, at the other end of the target list, and for most of this file's life the second

@@ -6402,6 +6402,14 @@ export class ComputerPlusAi {
         this.mercRoll(b, target);
         return void this.endWave(b);
       }
+      // …or when what is LEFT of it has melded into the night and nothing of ours can see it
+      // (`campHidden`). There is nobody to swing at, so the party is on to the next camp at once
+      // instead of standing here until the stall watchdog walks it home; the camp is shunned
+      // (`CAMP_SHUN`) rather than finished with, since the night ends.
+      if (this.atGoal(b, target) && b.ai.campHidden(target.x, target.y)) {
+        this.writeOff(b);
+        return void this.endWave(b);
+      }
     } else if (target.id) {
       const u = this.host.world.units.get(target.id);
       // …and an objective that FALLS is the next building, or the press, before it is home —
@@ -7262,6 +7270,12 @@ export class ComputerPlusAi {
    * within `CLEARED_RADIUS` of the spot the wave is standing on and fighting over, which its
    * own eyes cover several times over. (`scoutInDanger` and `contactPass` do ask, because those
    * two read ground the AI is not standing on.)
+   *
+   * Gated on `detects`, though, which standing there does NOT settle. The Murloc camps of Echo
+   * Isles have a Nightcrawler that melds at night, and it stands nearest the camp's centre — so
+   * the focus pick named it, the sim dropped the attack the same tick (nobody of ours can see
+   * it), and the next commit named it again: an army standing idle beside three Murlocs asleep,
+   * re-ordered every `REISSUE_PERIOD` at nothing, until the stall watchdog took it home.
    */
   private enemiesNear(b: Brain, x: number, y: number): { bodies: SimUnit[]; buildings: SimUnit[] } {
     const bodies: SimUnit[] = [];
@@ -7269,7 +7283,7 @@ export class ComputerPlusAi {
     for (const u of this.host.world.units.values()) {
       if (u.hp <= 0 || u.owner === b.ai.player || u.invulnerable) continue;
       if (Math.hypot(u.x - x, u.y - y) > CLEARED_RADIUS) continue; // …before the alliance lookup — see `enemyNear`
-      if (!b.ai.hostileTo(u)) continue;
+      if (!b.ai.hostileTo(u) || !b.ai.detects(u)) continue;
       if (!u.building) {
         bodies.push(u);
         continue;

@@ -389,7 +389,27 @@ export class AiPlayer {
    * went up somewhere the map never promised one, and whether it has towers around it.
    */
   knows(u: SimUnit): boolean {
-    return this.bypassFog || this.host.visible(this.player, u.x, u.y);
+    return this.detects(u) && (this.bypassFog || this.host.visible(this.player, u.x, u.y));
+  }
+
+  /**
+   * Is this body one our side can SEE at all — not invisible, or under our True Sight?
+   *
+   * The half of `knows` the fog grid cannot answer: a melded Murloc Nightcrawler (`[Ashm]`) or a
+   * Wind Walking Blademaster stands on ground we have in plain view and is still not there for
+   * us. It is asked before `bypassFog`, because it is not fog: the sim drops an attack on a unit
+   * the attacker's team does not detect (`SimWorld.teamDetects`, `tickAttack`'s "it vanished"),
+   * so an AI that aims at one — whatever it is told about the map — is an army ordered at nothing
+   * every few seconds. Same rule as the casters' `seenFoes` (issue #378). Detection is a TEAM's,
+   * and the team is read off any body of ours: a player with none has no eyes either.
+   */
+  detects(u: SimUnit): boolean {
+    if (!u.invisible || u.owner === this.player) return true;
+    for (const own of this.host.world.units.values()) {
+      if (own.owner !== this.player) continue;
+      return own.team === u.team || this.host.world.teamDetects(own.team, u.x, u.y, u);
+    }
+    return false;
   }
 
   /**
@@ -2763,6 +2783,16 @@ export class AiPlayer {
       if (d < bestD) { bestD = d; best = camp; }
     }
     return best;
+  }
+
+  /**
+   * Is everything still alive in the camp at this spot HIDDEN from us (`detects`)? Then there is
+   * nothing here to fight until daylight or a detector, however full the camp reads. False for a
+   * camp with nobody left: that one is cleared, which is a different end.
+   */
+  campHidden(x: number, y: number, radius = CAMP_MATCH): boolean {
+    const alive = this.campCreepsAt(x, y, radius);
+    return alive.length > 0 && alive.every((u) => !this.detects(u));
   }
 
   /**
