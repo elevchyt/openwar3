@@ -6,7 +6,8 @@
 // bytes, and none of the W3Champions or downloaded ones does, "BootyBay_v.2.2" included.
 //
 // We ask only whether the signature is THERE, and do not check it against Blizzard's public key.
-// The badge is a label and gates nothing; an editor that re-saves a map drops the trailer.
+// What reads it is a label (the scroll) and a courtesy (which maps a dropped player may come back
+// to, world/reconnect.ts), neither worth forging; an editor that re-saves a map drops the trailer.
 
 /** "MPQ\x1A" and "NGIS", as the little-endian words they are read as. */
 const MPQ_MAGIC = 0x1a51504d;

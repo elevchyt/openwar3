@@ -526,6 +526,16 @@ re-dial used to be all it got, and a two-second dip lost the game.
   world still loading would drop it. **No** is a leave (`abandon`), said to the room now rather
   than left to the hold, so the team learns at once that nobody is coming.
 
+**Which maps can be come back to** (`supportsReconnect`, `src/world/reconnect.ts`; the developer's
+rule): a melee map — the all-random "ATR" ones and the ladder's included, whose script runs the
+whole melee init — and every map Blizzard shipped, known by the signature in the file
+(`world/mapSignature.ts`), so an edited WarChasers is not one. On any other custom map the host
+holds no seat: at zero the player has left, whoever is on their side, and nobody reads "Time to
+reconnect". Their main menu then says "Reconnect is only supported for Melee games." where it would
+have asked, as long as the room is still open on the relay. The ten-second wait and the dropped
+client's own re-dial are the same on every map: that is a wire blinking in a world that is still
+standing, not a return to the game.
+
 What makes the menu prompt possible is that a client's `RejoinSession` carries the MATCH beside
 the token (`match`: the relay URL, the start message, its own peer and the host's), and that the
 session is KEPT when the match ends because the wire could not be got back (`giveUp(…, true)`)

@@ -225,7 +225,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   is immediate; a lost CONNECTION pauses everybody 10 s behind WC3's own SuspendDialog (no Drop
   button). At zero a player with no side still playing has LEFT (a 1v1 ends), while a team
   player's seat is HELD for the relay's 120 s with "X has lost connection (Time to reconnect
-  87s...)", and the main menu offers "Reconnect?" off the session the client keeps.
+  87s...)", and the main menu offers "Reconnect?" off the session the client keeps. Holding and
+  offering are for MELEE maps (ATR included) and Blizzard's own custom ones alone
+  (`supportsReconnect`, `src/world/reconnect.ts`); elsewhere the menu says it is not supported.
 - **Fog rebuild:** the per-seat vision rebuild (`sim.fog`) is the largest sub-phase of the sim
   after the world step in a team game, and `SightStamps` in [`src/sim/vision.ts`](src/sim/vision.ts)
   is why it is no longer. A sight's footprint is a fact about the TERRAIN, not about who is

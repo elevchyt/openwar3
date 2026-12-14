@@ -189,6 +189,19 @@ const ME = { id: 2, name: "Joiner", host: false };
     const dials = made.length;
     await new Promise((r) => setTimeout(r, 50));
     check("…and nothing dials any more", made.length, dials);
+
+    // Back on the menu, a map that cannot be come back to says so only while its game goes on.
+    const menu = new LanLobby(() => {
+      const t = fakeTransport();
+      made.push(t);
+      return t;
+    }, store);
+    await menu.connect();
+    made.at(-1).onMessage({ t: "rooms", rooms: [ROOM] });
+    check("the menu can tell the game is still going", menu.matchStillOpen(), true);
+    made.at(-1).onMessage({ t: "rooms", rooms: [] });
+    check("…and that it is over", menu.matchStillOpen(), false);
+    menu.close();
   }
 
   console.log("\na rejoin REFUSED because the host let the seat go ends the match for us");

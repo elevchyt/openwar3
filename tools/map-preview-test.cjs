@@ -21,6 +21,7 @@ const { MpqDataSource } = B("vfs", "mpq.js");
 const { readW3i } = B("compat", "w3i.js");
 const { hasBlizzardSignature, mapMaker } = B("world", "mapSignature.js");
 const { parseMapInfo } = B("world", "mapInfo.js");
+const { supportsReconnect } = B("world", "reconnect.js");
 const { parseMapUnits } = B("world", "mapUnits.js");
 
 let failed = 0;
@@ -96,6 +97,23 @@ if (fs.existsSync(COMMUNITY)) {
 }
 check("an unsigned map is a player's, whoever it says it is by", mapMaker(false, "Blizzard Entertainment") === "player");
 check("a file that is no archive does not", !hasBlizzardSignature(new Uint8Array(1024)));
+
+// 4. Which maps a dropped player may come back to (world/reconnect.ts): every one the game shipped,
+// the altered melee maps, and nobody else's custom map — an edited Candy War included.
+const reconnects = (path) => supportsReconnect(parseMapInfo(read(path), ""));
+for (const dir of [["Scenario"], ["FrozenThrone", "Scenario"], ["FrozenThrone", "Community"], ["FrozenThrone"], []]) {
+  const at = join(MAPS, ...dir);
+  if (!fs.existsSync(at)) continue;
+  const not = fs.readdirSync(at).filter((n) => /\.w3[mx]$/i.test(n) && !reconnects(join(at, n)));
+  check(`every map in Maps\\${dir.join("\\")} can be reconnected to`, not.length === 0, not.join(", "));
+}
+for (const [name, want] of [
+  ["(2) Fairy Tale v1.3 ATR.w3x", true], ["(2)SunhoofMesa_v1.4_ATR.w3m", true], ["(2)BootyBay_v.2.2.w3m", true],
+  ["ExtremeCandyWarAI.w3x", false], ["DotA v6.71b AI.w3x", false], ["BleachVsOnepiece13.w3x", false], ["Test of Faith v3.00.w3x", false],
+]) {
+  const at = join(MAPS, "Download", name);
+  if (fs.existsSync(at)) check(`${name}: ${want ? "can" : "cannot"} be reconnected to`, reconnects(at) === want);
+}
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
 console.log("\nmap preview: all ok");

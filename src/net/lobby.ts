@@ -751,6 +751,12 @@ export class LanLobby {
     this.store.save(null);
   }
 
+  /** Is the room our session names still open on its relay — is that game still going? Off the
+   *  relay's own list, which it sends on connect and so ahead of any `probeSeat` answer. */
+  matchStillOpen(): boolean {
+    return reconnectPlan(this.store.load(), this.ownRooms) !== null;
+  }
+
   /** From the main menu: how much longer is the seat our session names held, in ms? 0 = not
    *  held, or any doubt. Needs a connection (`connect(session.match.url)`), and asks nothing of
    *  the room but that. */

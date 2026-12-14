@@ -1688,6 +1688,9 @@ export class MapViewerScene {
    * own countdown is longer because it has no reconnect at all.
    */
   static readonly WAIT_FOR_DROPPED_S = 10;
+  /** HOST: may a dropped player come back to this map from the main menu (world/reconnect.ts
+   *  `supportsReconnect`)? Set with the match's wire; false, and no seat is ever held. */
+  reconnectable = true;
   /** Each seat's `PLAYER_GAME_RESULT_*` as `RemovePlayer` stated it — which name plate the
    *  score screen gives it (issue #199). */
   private gameResults = new Map<number, number>();
@@ -14642,8 +14645,10 @@ export class MapViewerScene {
         // in a 1v1 that is the other player's victory. A player with a TEAM is not: the team
         // plays on, the seat stays theirs with their units standing in it, and they have until
         // the relay's hold runs out (server/rooms.mjs HOLD_MS) to come back through the menu's
-        // Reconnect prompt — or to say No to it, which is a leave like any other.
-        const gone = due.filter((seat) => !this.hasAllyPlaying(seat));
+        // Reconnect prompt — or to say No to it, which is a leave like any other. Only on a map
+        // that can be come back to, though: on any other the seat would be held, and "Time to
+        // reconnect" counted down, for somebody the menu is going to turn away.
+        const gone = due.filter((seat) => !this.reconnectable || !this.hasAllyPlaying(seat));
         for (const seat of due) {
           if (!gone.includes(seat)) this.heldUntil.set(seat, this.relayLetsGo.get(seat) ?? now + 110_000);
         }
