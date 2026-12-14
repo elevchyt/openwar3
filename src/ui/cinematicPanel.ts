@@ -92,6 +92,9 @@ export class CinematicPanelOverlay {
    *  have to). So it sits under the panel and over the canvas. */
   private filterEl: HTMLDivElement;
   private live: LiveFilter | null = null;
+  /** What `tickFilter` last wrote on the filter's element (see there). */
+  private filterKey = "";
+  private filterTex: string | null | undefined = undefined;
   /** The SKIP cover — ours, not the map's (see `setSkipCover`). */
   private skipEl: HTMLDivElement;
 
@@ -215,7 +218,6 @@ export class CinematicPanelOverlay {
     const b = Math.round(lerp(filter.start.b, filter.end.b));
     const a = lerp(filter.start.a, filter.end.a) / 255;
     const st = this.filterEl.style;
-    st.mixBlendMode = BLEND_CSS[filter.blendMode] ?? "normal";
     // The quad is TEXTURED: what is drawn is the texture × this colour, with the texture's own
     // alpha as its shape. For the two masks nearly every fade names that changes nothing we
     // could see (`Black_mask`/`White_mask` are 16×16 and opaque), but the others are PICTURES —
@@ -227,6 +229,14 @@ export class CinematicPanelOverlay {
       return;
     }
     this.filterEl.hidden = false;
+    // Written only when something changed: a held filter (a map's frame picture stays up for the
+    // whole match) re-set the same dozen properties every frame, the mask a data URL of the whole
+    // picture, which the page re-parsed and re-styled each time — 60 ms a second on a phone.
+    const key = `${r},${g},${b},${a},${filter.blendMode},${this.letterbox}`;
+    if (key === this.filterKey && tex === this.filterTex) return; // the texture by identity: a data URL is long
+    this.filterKey = key;
+    this.filterTex = tex;
+    st.mixBlendMode = BLEND_CSS[filter.blendMode] ?? "normal";
     // The filter is laid over the WORLD's viewport, and with the interface up that is not the
     // screen: the classic client draws the world between the top bar and the console, 0.13 to
     // 0.58 of the UI's 0.6 height, and a full-screen picture filter (a map's own frame picture,
