@@ -186,7 +186,7 @@ import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
-import { GRID_CELL, HIDDEN_STRIDE, SIM_HZ_MOBILE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
+import { DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, SIM_HZ_MOBILE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
 import { installGlStateCache } from "./glStateCache";
 import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
@@ -21670,6 +21670,8 @@ export class MapViewerScene {
     (scene as unknown as { ow3HiddenStride?: number }).ow3HiddenStride = mobilePerf() ? HIDDEN_STRIDE : 1;
     // …and re-poses the furniture in view every other frame (drawn on every one).
     (scene as unknown as { ow3StaticStride?: number }).ow3StaticStride = mobilePerf() ? STATIC_STRIDE : 1;
+    // …and re-poses a body wearing a shared skeleton every other frame.
+    (scene as unknown as { ow3DynamicStride?: number }).ow3DynamicStride = mobilePerf() && !perfFlag("nodyn") ? DYNAMIC_STRIDE : 1;
     // …and draws the furniture that differs only in where it stands together, instanced.
     (scene as unknown as { ow3Instancing?: boolean }).ow3Instancing = mobilePerf() && !perfFlag("noinst");
 

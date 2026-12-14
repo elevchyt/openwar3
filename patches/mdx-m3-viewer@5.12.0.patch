@@ -5609,7 +5609,7 @@ index 95256d9c030a86e6254af29d858b2e848d6ef19a..c2ce869918a1e6ffab0200d46995f785
      updateAnimations(_dt) {
      }
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..2eb50565415e0969a2b138041d7b5a30f40a6eb6 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..15ba5c4fc5bacbf5c6b74be31ded3474e6b5c52b 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -13,6 +13,21 @@ const emittedobjectupdater_1 = require("./emittedobjectupdater");
@@ -5671,7 +5671,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..2eb50565415e0969a2b138041d7b5a30
                  this.visibleCells += 1;
                  for (const instance of cell.instances) {
                      // If an instance is rendered, wasn't updated on this frame, and has no parent, update it.
-@@ -179,11 +213,56 @@ class Scene {
+@@ -179,11 +213,61 @@ class Scene {
                      // Note that the update frame is needed because instances can exist in any number of cells at the same time.
                      if (instance.rendered && instance.updateFrame < frame && !instance.parent) {
                          instance.updateFrame = frame;
@@ -5680,7 +5680,12 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..2eb50565415e0969a2b138041d7b5a30
 +                        // (a phone's lever, render/mobilePerf.ts) and drawn on every one: a tree's
 +                        // sway sampled at 30 Hz reads the same, and most of what is in view is trees.
 +                        const sStride = this.ow3StaticStride ?? 1;
-+                        if (instance.ow3Static && sStride > 1 && (frame + (instance.ow3Phase ?? (instance.ow3Phase = (Math.random() * sStride) | 0))) % sStride !== 0 && instance.ow3Frame !== undefined) {
++                        // …and so is a body wearing a SHARED skeleton with nothing hung on it, every
++                        // `ow3DynamicStride`th frame: its skeleton is in its own space and its matrix
++                        // follows it every frame (u_instance), so only the clip steps at 30 Hz.
++                        const dStride = this.ow3DynamicStride ?? 1;
++                        const stride = instance.ow3Static ? sStride : dStride > 1 && instance.ow3LocalPose === true && instance.ow3SharedTexture && instance.children.length === 0 ? dStride : 1;
++                        if (stride > 1 && (frame + (instance.ow3Phase ?? (instance.ow3Phase = (Math.random() * 4) | 0))) % stride !== 0 && instance.ow3Frame !== undefined) {
 +                            if (instance.isVisible(camera)) {
 +                                this.renderInstance(instance);
 +                            }
@@ -5729,7 +5734,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..2eb50565415e0969a2b138041d7b5a30
          // Sort the visible instances based on depth.
          instances.length = this.visibleInstances;
          instances.sort((a, b) => a.depth - b.depth);
-@@ -222,6 +301,39 @@ class Scene {
+@@ -222,6 +306,39 @@ class Scene {
       */
      renderOpaque() {
          const instances = this.instances;

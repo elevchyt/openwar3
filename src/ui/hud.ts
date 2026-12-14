@@ -2003,8 +2003,9 @@ export class GameHud {
     }
     // A live ping PULSES, so while one is up the minimap redraws every frame instead of at
     // the 10 Hz the static dots are content with.
-    if (this.agePings(dtMs / 1000)) this.dotsT = DOTS_PERIOD;
-    if (this.dotsT >= DOTS_PERIOD && !perfFlag("nominimap")) {
+    if (this.agePings(dtMs / 1000)) this.dotsT = Infinity;
+    // A phone redraws the dots at 5 Hz (render/mobilePerf.ts): a redraw is ~2 ms there.
+    if (this.dotsT >= (mobilePerf() ? 2 * DOTS_PERIOD : DOTS_PERIOD) && !perfFlag("nominimap")) {
       this.dotsT = 0;
       perfLog.begin("ui.hud.minimap");
       this.drawDots();

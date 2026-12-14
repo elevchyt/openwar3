@@ -101,3 +101,7 @@ export function installDomWriteGuards(): void {
     }
   };
 }
+
+/** How many frames apart a body IN VIEW that wears a shared skeleton and carries nothing is
+ *  re-posed (`ow3DynamicStride`): its matrix follows it every frame, only its clip steps at 30 Hz. */
+export const DYNAMIC_STRIDE = 2;
