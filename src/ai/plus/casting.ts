@@ -871,6 +871,10 @@ export interface CastCtx {
   /** …and the creep camp the party is WALKING TO, while it is on a creep run — where a summon is
    *  thrown AHEAD of the army (`summonAhead`). Optional for the same reason as `campLeft`. */
   creepAim?: { x: number; y: number } | null;
+  /** …and, on a map AI with no camps of its own, the monster its hero is about to fight: a summon
+   *  (or a Mirror Image) is thrown while that is still `SUMMON_AHEAD` away, so the new bodies are
+   *  in front when it arrives (balance/index.ts `comingFight`). */
+  fightAim?: { x: number; y: number } | null;
 }
 
 /** One Computer+ player's casters. */
@@ -1584,7 +1588,7 @@ export class PlusCaster {
         // out of the altar threw his Water Elemental at a Peasant and stood beside it while its
         // 60 seconds ran out (reported, and traced live: `hpea` at 639, nothing else within
         // 900). A summon is for a fight with something in it that FIGHTS BACK (`foughtBack`).
-        if (!engaged) return this.summonAhead(u, foes);
+        if (!engaged) return this.fightAhead(u) || this.summonAhead(u, foes);
         return this.foughtBack(u, foes) && !this.campSpent(u, foes);
       case "buff":
       case "utility":
@@ -1593,7 +1597,7 @@ export class PlusCaster {
         // ability instead of waiting for the mirror images to die first".
         // …nor while the Blademaster is INVULNERABLE: the press dispels everything on him, his
         // own Potion of Invulnerability included (`stripsOwnShield`).
-        if (def.code === MIRROR_IMAGE) return engaged && !stripsOwnShield(def.code, u) && !this.imagesStanding(u);
+        if (def.code === MIRROR_IMAGE) return (engaged || this.fightAhead(u)) && !stripsOwnShield(def.code, u) && !this.imagesStanding(u);
         // …and an autocast pressed by HAND beside a heal that holds the slot (the Priest's Inner
         // Fire, see `armAutocasts`) leaves the heal its mana — see `SLOT_HEAL_RESERVE`.
         if (def.autocast && this.healHoldsSlot(u)) { // (never the slot itself — `tryCast` skips it)
@@ -1625,6 +1629,12 @@ export class PlusCaster {
     if (!camp) return false;
     const left = this.ctx.campLeft?.(camp);
     return !left || (left.health >= CAMP_SPENT_HP && !(left.alive <= CAMP_FEW_BODIES && left.health < CAMP_FEW_HP));
+  }
+
+  /** Is the fight a map AI says is coming (`CastCtx.fightAim`) within a summon's lead of this hero? */
+  private fightAhead(u: SimUnit): boolean {
+    const aim = this.ctx.fightAim;
+    return !!aim && u.isHero && Math.hypot(u.x - aim.x, u.y - aim.y) <= SUMMON_AHEAD;
   }
 
   /** Is there a body in this caster's reach that can fight back — anything but a worker or a

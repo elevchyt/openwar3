@@ -16067,7 +16067,7 @@ export class SimWorld {
 
   /** Whether `u` has any weapon that may strike `t`. Every automatic target scan asks this, so
    *  a Footman never walks across the map at a passing Gargoyle it can never hit. */
-  private canAttack(u: SimUnit, t: SimUnit): boolean {
+  canAttack(u: SimUnit, t: SimUnit): boolean {
     return this.weaponVs(u, t) !== null;
   }
 

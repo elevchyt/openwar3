@@ -15,6 +15,8 @@ const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, in
 const { scoreReward, chooseReward, abilityTaste, BUILDS } = B("rewards.js");
 const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE } = B("items.js");
 
+const { stanceOf, isMinion, minionScore, letThemLead } = B("front.js");
+
 let failed = 0;
 function check(what, ok, detail) {
   if (!ok) failed++;
@@ -51,6 +53,31 @@ check("a re-id'd, wider trap is still read", hazardOf({ ...trap, abilities: [{ i
 check("a monster with an immolation that can be hit is fought, not avoided",
   hazardOf({ locust: false, invulnerable: false, abilities: [{ id: "A0PH", level: 1 }] }, ab) === 0);
 check("an untouchable unit that does not burn is no hazard", hazardOf({ ...trap, abilities: [{ id: "AHtb", level: 1 }] }, ab) === 0);
+
+// --- when the hero leaves a fight, and who stands in front of it (front.ts) -----------------------
+const st = (hp, over = {}) => stanceOf({ hp, was: "fight", aimed: false, chased: false, loose: false, near: true, last: false, ...over });
+const ON_ME = { aimed: true, chased: true };
+check("at 30% with every monster on somebody else it fights on", st(0.3) === "fight" && st(0.3, { last: true }) === "fight");
+check("at 30% with one on it, it backs off", st(0.3, ON_ME) === "back");
+check("backed off, it goes back in above a quarter once the aggro is elsewhere", st(0.26, { was: "back" }) === "fight" && st(0.26, { was: "run" }) === "fight");
+check("…not below it", st(0.2, { was: "back" }) === "back");
+check("…and not while a monster is still after it, until it has healed", st(0.4, { was: "back", chased: true }) === "back" && st(0.61, { was: "back", chased: true }) === "fight");
+check("under a tenth it runs, whoever they are hitting", st(0.09) === "run" && st(0.09, ON_ME) === "run");
+check("…but not from an empty field", st(0.09, { near: false }) === "fight");
+check("the last hero standing backs off sooner", st(0.45, ON_ME) === "fight" && st(0.45, { ...ON_ME, last: true }) === "back");
+
+const body = (over) => ({ owner: 1, isHero: false, isIllusion: false, isPeon: false, locust: false, invulnerable: false, hidden: false, speed: 270, building: null, weapon: {}, ...over });
+check("a summon, a guardian and an illusion of the hero are minions", isMinion(body({}), 1) && isMinion(body({ isHero: true, isIllusion: true }), 1));
+check("the hero, a ward, the map's dummies and somebody else's are not",
+  !isMinion(body({ isHero: true }), 1) && !isMinion(body({ speed: 0 }), 1) && !isMinion(body({ invulnerable: true }), 1) && !isMinion(body({ locust: true }), 1) && !isMinion(body({ owner: 2 }), 1));
+const foeAt = (id, x, targetId) => ({ id, x, y: 0, targetId });
+const me = { x: 0, y: 0, targetId: null };
+check("a minion takes what is on its hero before what is nearer", minionScore(foeAt(5, 800, 1), me, 1, 0, 9) > minionScore(foeAt(6, 100, 9), me, 1, 0, 9));
+const lead = (over = {}) => letThemLead({ minions: [{ id: 7, x: 100, y: 0 }], foes: [foeAt(5, 700, 9)], hero: { x: 0, y: 0 }, target: { x: 700, y: 0 }, reach: 100, urgent: false, waited: 0, ...over });
+check("the hero lets its minions go first", lead());
+check("…until a monster has taken one", !lead({ foes: [foeAt(5, 700, 7)] }));
+check("…and not with none, with the pillar under attack, for ever, or already in reach",
+  !lead({ minions: [] }) && !lead({ urgent: true }) && !lead({ waited: 5 }) && !lead({ target: { x: 150, y: 0 } }));
 
 // --- rewards ----------------------------------------------------------------------------------
 const ctx = (build, over = {}) => ({ build, wave: 8, pillarHp: 1, hasMana: true, summons: 0, ...over });
