@@ -156,9 +156,7 @@ context menu; 0.016 is the art's own resolution, not a statement about the toolt
 
 `RtsController.computeHoverTip` is the list. Two of its rules are easy to undo by accident: a unit
 owned by a slot NOBODY is in has no owner line (Test of Balance's monsters belong to Player(21..23),
-which its w3i never lists — never print a "Player N" fallback there; its one listed monster side,
-"Enemies", is a single map's exception in `ai/plus/customMaps.ts` `unnamedSides`, since other maps'
-computer sides do show their name), and your OWN hero is its name
+which its w3i never lists — never print a "Player N" fallback there), and your OWN hero is its name
 alone, with no level.
 
 ## The box
