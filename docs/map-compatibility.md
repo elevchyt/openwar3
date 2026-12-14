@@ -1498,7 +1498,9 @@ things stood between it and a played round (draft → build → spawn → the la
   Ultimate Builder and hides it on the very next line, and the builder's drafted buildings are
   handed out by its enter-region trigger. Pumped at the end of the tick, the builder was already
   hidden, and a hidden unit crosses nothing: it came up with an empty build menu. The script's
-  `CreateUnit` now fires the crossing before it returns (`Interpreter.enterRegionsNow`), and the
+  `CreateUnit` now records the crossing, and runs the registration's filter (the map's indexer),
+  before it returns (`Interpreter.enterRegionsNow`; the trigger's actions follow once the creating
+  thread lets go, docs/triggers.md), and the
   engine's OWN newborns (a building the computer founds, a trained unit) enter their regions at
   the TOP of the script pump, ahead of their order and construct events
   (`Interpreter.enterNewUnits`). The map's unit indexer is built on that event, and its order

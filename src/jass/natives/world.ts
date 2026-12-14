@@ -47,7 +47,8 @@ export function createUnit(ctx: NativeCtx, playerV: JassValue, typeInt: number, 
   // the headless corpus counts CreateAllUnits' handles.
   if (made === -1) return JNULL;
   const handle = mintUnitHandle(rt, playerIdx, typeId, x, y, facing, made ?? -1);
-  // …and it ENTERS the regions it was made in before this call returns (enterRegionsNow).
+  // …and it ENTERS the regions it was made in: their filters run before this call returns, their
+  // triggers once this thread lets go (Interpreter.enterRegionsNow).
   if (made !== undefined && made >= 0) {
     // Where the SIM stood it, which may not be the exact point asked for (a unit made on a
     // blocked spot is put down beside it) — the same position the pump will measure.

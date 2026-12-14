@@ -90,6 +90,28 @@ function InitT takes nothing returns nothing
     call Watch(r, function EnterR, function LeaveR)
     call Watch(m, function EnterM, function LeaveM)
 endfunction
+function Index takes nothing returns boolean
+    call Mark("index", GetFilterUnit())
+    return false
+endfunction
+function InitIndexer takes nothing returns nothing
+    local region g = CreateRegion()
+    call RegionAddRect(g, Rect(-400.0, -400.0, -300.0, -300.0))
+    call TriggerRegisterEnterRegion(CreateTrigger(), g, Filter(function Index))
+endfunction
+function Grow takes nothing returns nothing
+    set log = log + "mark" + I2S(GetUnitUserData(GetEnteringUnit())) + ";"
+endfunction
+function InitGrow takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    call TriggerRegisterEnterRectSimple(t, Rect(-400.0, -400.0, -300.0, -300.0))
+    call TriggerAddAction(t, function Grow)
+endfunction
+function MakeMarked takes nothing returns nothing
+    local unit u = CreateUnit(Player(0), 'h009', -350.0, -350.0, 0.0)
+    set log = log + "made;"
+    call SetUnitUserData(u, 64)
+endfunction
 function MakeAt takes real x, real y returns nothing
     local unit u = CreateUnit(Player(0), 'h009', x, y, 0.0)
     set log = log + "made;"
@@ -195,12 +217,13 @@ for (const incremental of [true, false]) {
 }
 RegionDiff.enabled = true;
 
-// --- A created unit enters inside CreateUnit -----------------------------------------------------
-// The game fires a created unit's enter-region events from inside `CreateUnit` (a unit indexer
-// has indexed it by the time the call returns). W3Champions' Castle Fight hides its builder on
-// the line after creating it and hands out the builder's buildings from that event, so a pump
-// that only looked next tick found a hidden unit and fired nothing.
-console.log('\na created unit enters inside CreateUnit');
+// --- A created unit enters at its birth -----------------------------------------------------------
+// The crossing belongs to the birth: W3Champions' Castle Fight hides its builder on the line after
+// creating it and hands out the builder's buildings from that event, so a pump that only looked
+// next tick found a hidden unit and fired nothing. The registration's FILTER runs inside
+// `CreateUnit` (that map's unit indexer is one); the trigger's ACTIONS run once the creating thread
+// has let go, because Test of Balance marks and heals its monsters on that order.
+console.log('\na created unit enters at its birth');
 const H009 = Buffer.from('h009').readInt32BE(0);
 for (const incremental of [true, false]) {
   RegionDiff.enabled = incremental;
@@ -218,16 +241,23 @@ for (const incremental of [true, false]) {
   const pump = () => interp.pumpRegions(world.map((u) => ({ ...u })));
   pump(); pump(); // the baseline, and one ordinary pump
   interp.run('MakeAt', [{ k: 'real', n: -350 }, { k: 'real', n: -350 }]);
-  check(`${arm}: made inside A, it entered before CreateUnit returned`, log(), `A+${H009};made;`);
+  check(`${arm}: the trigger waits for the creating thread`, log(), 'made;');
   world[world.length - 1].hidden = true; // …and the script hides it on the next line
   pump(); pump();
-  check(`${arm}: the next pumps do not fire it a second time, hidden or not`, log(), `A+${H009};made;`);
+  check(`${arm}: it fires once, though the unit is hidden by then`, log(), `made;A+${H009};`);
   world[world.length - 1].hidden = false; pump(); // shown where it stands: re-measured, still in A
   world[world.length - 1].x = 0; world[world.length - 1].y = 0; pump();
-  check(`${arm}: shown and walked out, it leaves A once`, log(), `A+${H009};made;A-${H009};`);
+  check(`${arm}: shown and walked out, it leaves A once`, log(), `made;A+${H009};A-${H009};`);
   interp.run('MakeAt', [{ k: 'real', n: 0 }, { k: 'real', n: 0 }]);
   pump();
-  check(`${arm}: made outside every region, it enters none`, log(), `A+${H009};made;A-${H009};made;`);
+  check(`${arm}: made outside every region, it enters none`, log(), `made;A+${H009};A-${H009};made;`);
+  interp.rt.globals.get('log').s = '';
+  interp.run('InitIndexer', []); interp.run('InitGrow', []);
+  pump(); // the new registrations' baseline
+  interp.run('MakeMarked', []);
+  check(`${arm}: an indexer's filter runs inside CreateUnit`, log(), `index${H009};made;`);
+  pump();
+  check(`${arm}: …and an action sees what the script set after the create`, log(), `index${H009};made;A+${H009};mark64;`);
 }
 RegionDiff.enabled = true;
 

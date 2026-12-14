@@ -2213,6 +2213,7 @@ export class Interpreter {
    * differs is how membership is computed — the baseline, the filter and the responses
    * are the rect event's. See `inRangeMembers`. */
   pumpRegions(units: ReadonlyArray<UnitSnapshot>): void {
+    this.fireBirthCrossings();
     const gen = ++this.regionGen;
     // Which units MOVED since the last pump (a unit new to the pump counts as moved), and which
     // are GONE. A rect registration whose rects are as they were, and which was pumped last
@@ -2327,15 +2328,22 @@ export class Interpreter {
     }
   }
 
-  /** A unit the script has just CREATED enters every watched region it stands in, NOW — inside
-   *  the `CreateUnit` call, as in the game. A unit indexer's index is already on the unit when
-   *  `CreateUnit` returns, which is the whole reason indexers are built on this event; waiting
-   *  for the next pump broke the two things scripts lean on it for. W3Champions' Castle Fight
-   *  creates its Ultimate Builder and hides it on the very next line (`ShowUnit(u, false)`,
-   *  shown again a moment later), and the builder's buildings are handed out by its
-   *  enter-region trigger — by the pump it was hidden, a hidden unit crosses nothing, and it
-   *  came up with nothing to build. The same map orders units the line after it makes them,
-   *  and its order handler found them unindexed ("error - E40" on screen).
+  /** A unit the script has just CREATED enters every watched region it stands in as it is
+   *  made — but only the registration's FILTER runs inside `CreateUnit`. The trigger's own
+   *  conditions and actions wait until the thread that made the unit has let go
+   *  (`fireBirthCrossings`), and two maps between them pin both halves:
+   *
+   *   * W3Champions' Castle Fight: its unit indexer IS the filter
+   *     (`TriggerRegisterEnterRegion(t, r, Filter(f))`, no action — how every indexer is
+   *     written), and a unit ordered on the line after it is made must already be indexed
+   *     ("error - E40" otherwise). It also creates its builder and hides it on the very next
+   *     line, and an enter trigger hands the builder its buildings: so the CROSSING belongs to
+   *     the birth, whatever the script has done to the unit by the time the actions run.
+   *   * Test of Balance: `wave_units_spawn` makes a monster and only THEN marks it a giant
+   *     (`SetUnitUserData(GetLastCreatedUnit(), 16 / 32 / 64)`), and `Creeps_Enter_Map`'s
+   *     ACTIONS read the mark to size it. Its day-7 boss likewise gets `BlzSetUnitMaxHP(+1000)`
+   *     after the create, and is filled by the enter trigger's `SetUnitLifePercentBJ(u, 100)`.
+   *     Run inside `CreateUnit`, no giant ever grew and every boss walked in 1000 life short.
    *
    *  Only a registration that has its baseline already (the pump's `regionMembers`) is asked:
    *  one registered after this unit was made would seed it silently, exactly as the pump does.
@@ -2356,7 +2364,26 @@ export class Interpreter {
   }
 
   enterNewUnits(units: Iterable<UnitSnapshot>): void {
+    this.fireBirthCrossings(); // what the script made while the timers ran came first
     for (const u of units) if (!u.hidden && !this.regionPos.has(u.id)) this.enterRegionsNow(u);
+    this.fireBirthCrossings(); // …and nothing is on the stack here, so these wait for nobody
+  }
+
+  /** Enter triggers whose crossing has happened and whose filter has passed, waiting for the
+   *  creating thread to let go. Saved with the VM: a unit made by one of the tick's last events
+   *  is still in here when a save is taken. */
+  private readonly birthCrossings: { trigId: number; responses: Map<string, JassValue> }[] = [];
+
+  /** Run the waiting enter triggers, oldest first. Called where no script thread is on the
+   *  stack: at the top of the script pump (after the timers and resumed threads) and again as
+   *  the region pump opens. One made BY these actions waits for the next call, so a trigger
+   *  that creates a unit in its own region cannot hold the tick for ever. */
+  private fireBirthCrossings(): void {
+    if (!this.birthCrossings.length) return;
+    for (const c of this.birthCrossings.splice(0)) {
+      const trig = this.rt.handles.get(c.trigId) as TriggerObj | undefined;
+      if (trig?.enabled) this.fireTrigger(trig, c.responses);
+    }
   }
 
   private enterRegionsNow(u: UnitSnapshot): void {
@@ -2373,7 +2400,9 @@ export class Interpreter {
     this.regionPos.set(u.id, [u.x, u.y, this.regionGen]);
     for (const reg of entered) {
       const trig = this.rt.handles.get(reg.trigId) as TriggerObj | undefined;
-      if (trig?.enabled) this.fireRegionCrossing(reg, trig, u, "EnteringUnit");
+      if (!trig?.enabled) continue; // off at the birth: no event, even if switched on since
+      const responses = this.regionCrossing(reg, trig, u, "EnteringUnit");
+      if (responses) this.birthCrossings.push({ trigId: reg.trigId, responses });
     }
   }
 
@@ -2474,13 +2503,20 @@ export class Interpreter {
    * already holds that one in the global it registered with. The filter's index does differ:
    * the rect event's is its 3rd argument, the circle's its 4th. */
   private fireRegionCrossing(reg: TriggerReg, trig: TriggerObj, u: UnitSnapshot, respKey: string): void {
+    const responses = this.regionCrossing(reg, trig, u, respKey);
+    if (responses) this.fireTrigger(trig, responses);
+  }
+
+  /** The half of a crossing that happens AS it happens: ask the filter, and answer the event
+   *  responses the trigger will run with — null when the filter refuses the unit. */
+  private regionCrossing(reg: TriggerReg, trig: TriggerObj, u: UnitSnapshot, respKey: string): Map<string, JassValue> | null {
     const handle = this.rt.unitForSim(u);
-    if (!this.eventFilterPasses(reg.params[reg.kind === "unitInRange" ? 2 : 1], handle)) return;
+    if (!this.eventFilterPasses(reg.params[reg.kind === "unitInRange" ? 2 : 1], handle)) return null;
     const responses = new Map<string, JassValue>([["TriggerUnit", handle], [respKey, handle]]);
     // GetTriggeringRegion — the region the registration was made on (not the circle of a
     // unit-in-range event, which has none).
     if (reg.kind !== "unitInRange" && reg.params[0]) responses.set("TriggeringRegion", reg.params[0]);
-    this.fireTrigger(trig, this.withTrigger(responses, trig, reg));
+    return this.withTrigger(responses, trig, reg);
   }
 
   /** Evaluate an event registration's boolexpr filter (enter-region's 3rd arg, a
