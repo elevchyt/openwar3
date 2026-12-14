@@ -486,7 +486,9 @@ console.log("\nA STACKABLE item pours into the one already carried (SimWorld.sta
   world.addToStock(s.id, "phea", "item", 0, 1);
   checkJ("put out as 0 of 1 it is out of stock, and due", [st("phea").count, st("phea").timer], [0, 120]);
   for (let i = 0; i < 121; i++) world.tickShops(1);
-  checkJ("…and comes in by itself, up to the cap", [st("phea").count, st("phea").timer], [1, Infinity]);
+  checkJ("…and comes in by itself", st("phea").count, 1);
+  for (let i = 0; i < 240; i++) world.tickShops(1);
+  checkJ("…and never past the cap", st("phea").count, 1);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");
