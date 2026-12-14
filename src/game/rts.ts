@@ -13071,8 +13071,12 @@ export class RtsController {
    *  hovered warrants a tooltip. The WC3 rules (verified against the real client's
    *  mouseover shots):
    *    • another player's unit → the owner's name (red enemy / gold ally); a hero
-   *      adds its given name + "Level N".
-   *    • your own unit → nothing, UNLESS it's a hero (its name + "Level N").
+   *      adds its given name + "Level N". A slot NOBODY is in has no owner line: Test of
+   *      Balance gives most of its monsters to Player(21..23), which its w3i never lists, and
+   *      the original names no one over them ("the unit of [an] 'Empty' player … doesn't show
+   *      you name of the player", Hive Workshop on hiding the hover name).
+   *    • your own unit → nothing, UNLESS it's a hero: its name alone, no level (the
+   *      developer's call; the level is on its hero icon and the info panel).
    *    • a neutral-hostile creep → its name + "Level N".
    *    • a neutral-passive prop (shop, critter, neutral building) → its name only.
    *    • a gold mine → "Gold Mine" + "Gold: N"; a ground item → its name. */
@@ -13099,17 +13103,19 @@ export class RtsController {
           if (lvl > 0) lines.push({ text: levelLine(lvl), color: HOVER_TEXT });
         }
       } else if (u.owner === this.localPlayer) {
-        // Your own units wear no owner line; only a hero (name + level) and a covered gold
+        // Your own units wear no owner line; only a hero (its name) and a covered gold
         // mine (name + gold) are worth a slab.
         if (!u.isHero && gold === null) return null;
         lines.push({ text: u.properName || e.name, color: HOVER_TEXT });
-        if (u.isHero) lines.push({ text: levelLine(u.level), color: HOVER_TEXT });
       } else {
         // Another player's unit: the owner's name, coloured by diplomacy to us — GREEN when it
-        // has shared control of its units with us (issue #397).
+        // has shared control of its units with us (issue #397). Only a slot somebody is IN has a
+        // name here (`playerNames` is the match's seats), and an empty one draws no owner line.
         const shared = this.controls(this.hovered);
         const ally = this.localAlly(u.owner);
-        lines.push({ text: this.playerLabel(u.owner), color: shared ? HOVER_OWNER_SHARED : ally ? HOVER_OWNER_ALLY : HOVER_OWNER_ENEMY });
+        if (this.playerNames.has(u.owner)) {
+          lines.push({ text: this.playerLabel(u.owner), color: shared ? HOVER_OWNER_SHARED : ally ? HOVER_OWNER_ALLY : HOVER_OWNER_ENEMY });
+        }
         if (u.isHero) {
           // A hero we command is named by its CLASS ("Blademaster"), not its given name — the
           // developer's call (issue #397): the given name is on the info panel's title.
@@ -13118,6 +13124,7 @@ export class RtsController {
         }
       }
       if (gold !== null) lines.push({ text: goldLine(gold), color: HOVER_TEXT });
+      if (!lines.length) return null;
       return { x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, radius: e.selRadius, lines };
     }
     if (this.hoveredMine !== null) {

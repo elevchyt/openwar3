@@ -152,6 +152,13 @@ tempting because it is exactly the tile at 1:1 on a 600-tall screen. **It was tr
 wrong for the tooltip.** It is 1.7× too heavy, a fat rounded frame. That FDF dresses a 0.18 × 0.2
 context menu; 0.016 is the art's own resolution, not a statement about the tooltip.
 
+## What the hover slab says
+
+`RtsController.computeHoverTip` is the list. Two of its rules are easy to undo by accident: a unit
+owned by a slot NOBODY is in has no owner line (Test of Balance's monsters belong to Player(21..23),
+which its w3i never lists — never print a "Player N" fallback there), and your OWN hero is its name
+alone, with no level.
+
 ## The box
 
 `right: 0`, not `left`. In the reference shot the slab is far wider than the command card and

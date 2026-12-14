@@ -1798,10 +1798,13 @@ export class GameHud {
     // action, the focus move, is declined), and it does the same for the numpad/hotkey
     // twins, which never went through the mouse at all. Text fields are the one exception,
     // and they are the one thing left out: typing into the Allies gift boxes IS focus.
-    this.root.addEventListener("mousedown", (e) => {
-      const el = e.target as HTMLElement | null;
-      if (el?.closest?.("button") && !isTyping(el)) e.preventDefault();
-    });
+    //
+    // Asked of the whole DOCUMENT for as long as there is a match, not of this root: the four
+    // buttons along the top (Quests, Menu, Allies, Chat), the panels they open and a map's own
+    // frames are FrameDef frames mounted outside it, each a `role="button"` that answers Enter
+    // and Space itself (ui/fdf/render.ts wireButton) — so Menu, clicked and closed, took the next
+    // Enter for itself and opened again in place of the chat line.
+    document.addEventListener("mousedown", this.refuseFocus, true);
     window.addEventListener("keydown", this.onKey);
     // Keyup and blur are NOT gated the way `onKey` is (hidden console, open dialog, typing):
     // whatever swallows the press, a hold that has already begun must always be released.
@@ -1910,6 +1913,7 @@ export class GameHud {
     this.observerHud?.dispose();
     this.devTools?.dispose();
     window.removeEventListener("keydown", this.onKey);
+    document.removeEventListener("mousedown", this.refuseFocus, true);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.endFollow);
     this.unwatchPress();
@@ -2161,6 +2165,12 @@ export class GameHud {
     if (this.followKey === null) return;
     this.followKey = null;
     this.driver.followSelection(false);
+  };
+
+  /** A button in a match takes the press and never the keyboard (see the constructor). */
+  private refuseFocus = (e: MouseEvent): void => {
+    const el = e.target as HTMLElement | null;
+    if (el?.closest?.('button, [role="button"]') && !isTyping(el)) e.preventDefault();
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
