@@ -1224,7 +1224,7 @@ that has no file, so a script that configures one still runs).
 
 ## Timer dialogs — the countdown windows (7.21 — done, live)
 
-The little panel WC3 hangs top-right: *"Build Town Hall  1:59"*, *"Next Level  0:23"*. Every TD and AoS puts one
+The little panel WC3 hangs top-right: *"Remaining  00:01:59"*, *"Next Level  00:00:23"*. Every TD and AoS puts one
 up — and the reason this is a **melee leftover** rather than a custom-map nicety is that **blizzard.j's own melee
 library builds two of them and we were throwing both away**:
 
@@ -1274,10 +1274,9 @@ removed mid-pump). Pinned by its own regression gate, **§7.4c**.
 
 `src/ui/timerDialog.ts` mounts the game's own `UI\FrameDef\UI\TimerDialog.fdf` — unlike the leaderboard it needs
 nothing injected (the title and the time are already TEXT frames in the file), so we only override their strings. What
-the file can't say and the game decides at runtime: **where** it sits (the frame carries no `SetPoint`; WC3 puts it
-top-right, and we hang it below the leaderboard when there is one, so the two never overlap) and that there can be
-**several** — a map can show a wave timer and a revive timer at once, so the frame is cloned per displayed dialog and
-stacked.
+the file can't say and the game decides at runtime: **where** it sits (the frame carries no `SetPoint`) and that there
+can be **several** — a map can show a wave timer and a revive timer at once, so the frame is cloned per displayed
+dialog. Both are in "Measured" below.
 
 The same **unsized-TEXT-frame** trap the leaderboard hit bit again, and only the live run showed it: the FDF sizes the
 title purely by *two opposing anchors* (`SetPoint LEFT, "TimerDialogBackdrop"` + `SetPoint RIGHT, "TimerDialogValue"`),
@@ -1288,22 +1287,32 @@ beside it.
 Verified (`pnpm jass:test` §7.21), through the **real** blizzard.j BJs: `CreateTimerDialogBJ` → a *displayed* window
 (the BJ shows it; the native alone does not) and `IsTimerDialogDisplayed` agrees; the window reads **45 s** off its
 timer and **32.5 s** after 12.5 s of game time (live, not a copy); `MeleeInitVictoryDefeat` builds exactly **3**
-windows — the null-timer "finish soon" one plus a cripple window for each of the 2 PLAYING slots, titled *"Build Town
-Hall"* (human) / *"Build Great Hall"* (orc) from the game's own strings — and **none** is on screen at init;
-`MeleeCheckForCrippledPlayers` then shows **only** the crippled player's, opening at **2:00** (`bj_MELEE_CRIPPLE_TIMEOUT`)
-and ticking to 0:59 after 61 s, with `bj_playerIsCrippled[0]` set and `[1]` clear.
+windows — the null-timer "finish soon" one plus a cripple window for each of the 2 PLAYING slots, untitled
+(see "Measured") — and **none** is on screen at init;
+`MeleeCheckForCrippledPlayers` then shows **only** the crippled player's, opening at **00:02:00** (`bj_MELEE_CRIPPLE_TIMEOUT`)
+and ticking to 00:00:59 after 61 s, with `bj_playerIsCrippled[0]` set and `[1]` clear; placing a hall takes it down,
+and losing that hall starts a fresh two minutes.
 
-Verified **live** on Echo Isles: the map's own script builds all 3 windows at init; giving player 0 a farm and then
-razing their town hall (so they are *crippled*, not *defeated*) pops blizzard.j's real **"Build Town Hall  1:48"**
-window together with its own *"You will be revealed to your opponents unless you build a Town Hall."* warning in the
-HUD, while player 1's window stays hidden; and three windows stack neatly below the leaderboard in the game's own
-chrome (screenshots).
+### Measured on the real client
 
-> **The one thing NOT ground-truthed: the countdown's exact format.** `Game.dll` carries exactly two countdown
-> `printf` formats — `%d:%02d` and `%02d:%02d:%02d` — so we render `1:59` under an hour and `01:02:03` at or over one.
-> That is an *inference from the binary's strings*, not a measurement in the running client, and it's the kind of
-> detail AGENTS.md says to measure. To settle it: load `(10)Skibi'sCastleTD.w3x` (or `(4)Monolith.w3x`) in the real
-> game — both display a timer window — and read it off the screen.
+From a 60 fps recording of 1.30.4's own crippled window, and a probe map run in it under Wine (the recipe is in
+[`turning.md`](turning.md)):
+
+- **The readout is always `HH:MM:SS`**, `00:01:58` and never `1:58`, to the **nearest** second: 119.6 s left reads
+  `00:02:00`, 119.2 reads `00:01:59`, 117.6 still reads `00:01:58`. The client re-reads its clock every 0.4 s, and a new
+  window shows the FDF's blank `00:00:00` until the first reading. We read every frame, so ours opens on the number.
+- **The digits are gold**, as the FDF says. Ours were white, and no script colour ever showed: a TEXT frame's letters
+  are in a span inside its box, and the panel wrote to the box.
+- **A title or a colour given during map initialization is dropped**, as a show is. The window then reads the FDF's
+  `DEFAULTTIMERDIALOGTEXT`, "Remaining". Blizzard's own melee library is caught by it: `MeleeInitVictoryDefeat` titles
+  the crippled windows "Build Town Hall" from `main()`, and no player ever sees that. A title set later sticks, and an
+  empty one stays empty.
+- **Several windows stand side by side**, right to left in the order they were first shown: 0.172 apart, 0.005 from the
+  right edge and 0.035 from the top.
+- **The row is at the top of the corner**; the multiboard and the leaderboard hang below it. (The real client puts the
+  multiboard above the leaderboard; ours still has those two the other way round.)
+- The client gives a window that is hidden and shown again its old place even when another has moved into it, and draws
+  one over the other. We keep the place and move the others along.
 
 **Not modelled:** `TimerDialogSetSpeed` scales the readout but the engine's own preemption/priority rules around it
 aren't simulated. *(**`MeleeExposePlayer`** — what the cripple timer* does *when it drains — was the other gap here, and
@@ -1348,7 +1357,7 @@ Two things the fog now reads, and they are **different systems that look alike**
 - **`CripplePlayer(whichPlayer, toWhichPlayers, flag)`** reveals that player's **units** *to* you, wherever they stand
   (`RtsController.exposed`, checked in `fogHides`). The units show; the **ground stays black**.
 
-**This is what the 7.21 cripple timer was missing.** `MeleeInitVictoryDefeat` built the *"Build Town Hall 1:59"* window
+**This is what the 7.21 cripple timer was missing.** `MeleeInitVictoryDefeat` built the crippled window
 and `MeleeCheckForCrippledPlayers` started its clock — and when it drained, blizzard.j's `MeleeExposePlayer` called a
 `CripplePlayer` that did nothing, so the message printed and the player was never revealed. It is real now:
 

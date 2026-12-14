@@ -1,7 +1,7 @@
 // Timer dialogs — the countdown windows (Phase 7.21 — issue #33; see docs/triggers.md).
 //
-// The little panel WC3 hangs top-right: "Build Town Hall  1:59", "Next Level  0:23",
-// "Hero Revives In  0:42". Every TD and AoS puts one up, and — the reason this is a MELEE
+// The little panel WC3 hangs top-right: "Remaining  00:01:59", "Next Level  00:00:23",
+// "Hero Revives In  00:00:42". Every TD and AoS puts one up, and — the reason this is a MELEE
 // leftover rather than a custom-map nicety — **blizzard.j's own melee library builds two of
 // them and we were silently throwing both away**:
 //
@@ -18,6 +18,11 @@
 // REVEALED to every opponent. MeleeCheckForCrippledPlayers already runs here (it rides the
 // death / construct-cancel / construct-finish events, and its structure counts came in with
 // 7.3), so the state was correct; the player just could not see the clock ticking.
+//
+// Its title is set too early to show, and that is the game's own quirk: MeleeInitVictoryDefeat
+// runs during MAP INITIALIZATION, where the engine drops a timer window's title and colours, so
+// the window a player sees reads "Remaining" (TimerDialog.fdf's default) and never "Build Town
+// Hall". Measured on the real 1.30.4 client; docs/triggers.md 7.21.
 //
 // Two shapes worth naming, both read off the sources:
 //
@@ -51,6 +56,11 @@ function edit(c: NativeCtx, v: JassValue, fn: (d: TimerDialogObj) => void): Jass
 const rgba = (a: JassValue[], i: number): number =>
   (((asInt(a[i + 3]) & 0xff) << 24) | ((asInt(a[i]) & 0xff) << 16) | ((asInt(a[i + 1]) & 0xff) << 8) | (asInt(a[i + 2]) & 0xff)) >>> 0;
 
+/** A title or colour given during map initialization is lost, like a show asked for there
+ *  (Runtime.mapInitializing): the window keeps the FDF's own until a later call sets it. */
+const dress = (c: NativeCtx, v: JassValue, fn: (d: TimerDialogObj) => void): JassValue =>
+  c.rt.mapInitializing ? JNULL : edit(c, v, fn);
+
 export function registerTimerDialogNatives(rt: Runtime): void {
   def(rt, "CreateTimerDialog", (c, a) => {
     // The timer may be null (see the header) — a real-time dialog, not an error.
@@ -58,7 +68,7 @@ export function registerTimerDialogNatives(rt: Runtime): void {
     const d: TimerDialogObj = {
       handleId: 0,
       timerId: t?.handleId ?? 0,
-      title: "",
+      title: null, // null = keep the FDF's own text, "Remaining"
       titleColor: null, // null = keep the FDF's own font colour
       timeColor: null,
       speed: 1,
@@ -80,9 +90,9 @@ export function registerTimerDialogNatives(rt: Runtime): void {
     }
     return JNULL;
   });
-  def(rt, "TimerDialogSetTitle", (c, a) => edit(c, a[0], (d) => (d.title = asStr(a[1]))));
-  def(rt, "TimerDialogSetTitleColor", (c, a) => edit(c, a[0], (d) => (d.titleColor = rgba(a, 1))));
-  def(rt, "TimerDialogSetTimeColor", (c, a) => edit(c, a[0], (d) => (d.timeColor = rgba(a, 1))));
+  def(rt, "TimerDialogSetTitle", (c, a) => dress(c, a[0], (d) => (d.title = asStr(a[1]))));
+  def(rt, "TimerDialogSetTitleColor", (c, a) => dress(c, a[0], (d) => (d.titleColor = rgba(a, 1))));
+  def(rt, "TimerDialogSetTimeColor", (c, a) => dress(c, a[0], (d) => (d.timeColor = rgba(a, 1))));
   // TimerDialogSetSpeed scales the DISPLAY, not the timer — a dialog can run its numbers
   // faster than the clock behind it. 0 would freeze the readout, which no script wants and
   // which would read as a bug, so it is ignored (the engine's own default is 1.0).
@@ -91,8 +101,18 @@ export function registerTimerDialogNatives(rt: Runtime): void {
     return s > 0 ? edit(c, a[0], (d) => (d.speed = s)) : JNULL;
   });
   // A show asked for during map initialization never reaches the screen (Runtime.mapInitializing).
-  def(rt, "TimerDialogDisplay", (c, a) =>
-    c.rt.mapInitializing && truthy(a[1]) ? JNULL : edit(c, a[0], (d) => (d.displayed = truthy(a[1]))));
+  def(rt, "TimerDialogDisplay", (c, a) => {
+    const on = truthy(a[1]);
+    if (on && c.rt.mapInitializing) return JNULL;
+    // The windows stand in the order they were FIRST shown, not made: the list is the order.
+    const d = c.rt.data<TimerDialogObj>(a[0]);
+    if (d && on && !d.shown) {
+      d.shown = true;
+      const i = c.rt.timerDialogs.indexOf(d);
+      if (i >= 0) c.rt.timerDialogs.push(...c.rt.timerDialogs.splice(i, 1));
+    }
+    return edit(c, a[0], (copy) => (copy.displayed = on));
+  });
   def(rt, "IsTimerDialogDisplayed", (c, a) => {
     const d = c.rt.data<TimerDialogObj>(a[0]);
     return jBool(!!d && c.rt.screens.asked(c.rt, d).displayed);

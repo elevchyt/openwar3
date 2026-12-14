@@ -24,9 +24,16 @@ import type { DataSource } from "../vfs/types";
 import type { Arg, FdfFrame } from "./fdf/parser";
 import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
-import { formatTimerValue } from "./timerDialog";
 
 const SUSPEND_FDF = "UI\\FrameDef\\UI\\SuspendDialog.fdf";
+
+/** The time left, as `M:SS`. Game.dll carries two countdown formats, `%d:%02d` and
+ *  `%02d:%02d:%02d`; the second is the timer window's (ui/timerDialog.ts, measured), and this
+ *  clock taking the first is our reading, not a measurement. Seconds round up. */
+function formatWait(seconds: number): string {
+  const total = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
 
 // Where the rows start under the title and how far apart they sit — ours, measured off the
 // reference screenshot (the first row a title's height below "Waiting for players...", rows
@@ -75,7 +82,7 @@ export class SuspendDialogOverlay {
       this.builtFor = key;
       void this.build(rows, title, seconds);
     }
-    const text = formatTimerValue(seconds);
+    const text = formatWait(seconds);
     if (this.timerEl && this.timerEl.textContent !== text) this.timerEl.textContent = text;
   }
 
@@ -91,7 +98,7 @@ export class SuspendDialogOverlay {
   private async build(rows: SuspendRow[], title: string, seconds: number): Promise<void> {
     this.mounting = true;
     try {
-      const textOverrides: Record<string, string> = { SuspendTimerText: formatTimerValue(seconds) };
+      const textOverrides: Record<string, string> = { SuspendTimerText: formatWait(seconds) };
       rows.forEach((r, i) => (textOverrides[`SuspendPlayerSlotPlayerNameLabel${i}`] = r.name));
       // Modal, as `GameDialogOverlay` is and for the same reason: the world behind it is
       // stopped, and a click that reached it would give an order nobody can carry out. The

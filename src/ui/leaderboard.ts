@@ -52,7 +52,7 @@ const TITLE_H = 0.032; // the title band: the FDF's 0.015 top inset + the line +
 const ROW_INSET = 0.012; // a row's own left/right inset inside the backdrop
 const PAD = 0.014; // backdrop inset below the last row (its border is 0.0125 of corner)
 const MARGIN_X = 0.006; // gap from the right edge of the screen
-const MARGIN_Y = 0.052; // gap from the top — clears the resource bar, as in WC3
+export const MARGIN_Y = 0.052; // gap from the top — clears the resource bar, as in WC3
 
 const s = (v: string): Arg => ({ s: v, n: null, str: true });
 const word = (v: string): Arg => ({ s: v, n: null, str: false });
@@ -64,12 +64,13 @@ export class LeaderboardOverlay {
   /** The (handle, revision, row-count) we last built for — rebuild only when it changes. */
   private builtFor = "";
   private lastHeight = 0;
+  /** How far below MARGIN_Y the board hangs: under the countdown windows when there are any. */
+  private topOffset = 0;
 
   /** How much of the top-right corner the board is using, in FDF 0.8×0.6 units (0 when it
-   *  isn't up). The timer-dialog stack hangs below it, so the two never overlap — as in WC3.
-   *  MARGIN_Y is the shared top inset, so this is the board's own height. */
+   *  isn't up): its own height below MARGIN_Y, the shared top inset, and whatever pushed it down. */
   occupiedHeight(): number {
-    return this.screen && this.chrome ? this.lastHeight : 0;
+    return this.screen && this.chrome ? this.topOffset + this.lastHeight : 0;
   }
 
   /**
@@ -95,14 +96,15 @@ export class LeaderboardOverlay {
 
   /** Poll: show/refresh the local player's board, or take it down. Called every frame —
    *  it does nothing at all unless the board actually changed (revision). */
-  update(lb: LeaderboardObj | null): void {
+  update(lb: LeaderboardObj | null, topOffset = 0): void {
     if (!lb) {
       this.teardown();
       return;
     }
-    const key = `${lb.handleId}:${lb.revision}`;
+    const key = `${lb.handleId}:${lb.revision}:${topOffset.toFixed(4)}`;
     if (key === this.builtFor || this.mounting) return;
     this.builtFor = key;
+    this.topOffset = topOffset;
     void this.build(lb);
   }
 
@@ -161,7 +163,7 @@ export class LeaderboardOverlay {
 
     const props = board.props.filter((p) => p.key !== "Height" && p.key !== "SetPoint");
     props.push({ key: "Height", args: [num(height)] });
-    props.push({ key: "SetPoint", args: [word("TOPRIGHT"), s("LeaderboardRoot"), word("TOPRIGHT"), num(-MARGIN_X), num(-MARGIN_Y)] });
+    props.push({ key: "SetPoint", args: [word("TOPRIGHT"), s("LeaderboardRoot"), word("TOPRIGHT"), num(-MARGIN_X), num(-(MARGIN_Y + this.topOffset))] });
 
     // The title is a TEXT frame with neither Width nor Height of its own. In WC3 a text
     // frame is one line tall and sized to its box; our layout solver falls back to the

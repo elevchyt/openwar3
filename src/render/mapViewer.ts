@@ -207,9 +207,9 @@ import {
 } from "../game/chat";
 import { neutralTeamColor, teamColorCss, teamColorHex, teamColorRgb } from "./teamColor";
 import { GameDialogOverlay } from "../ui/gameDialog";
-import { LeaderboardOverlay } from "../ui/leaderboard";
+import { LeaderboardOverlay, MARGIN_Y as BOARD_MARGIN_Y } from "../ui/leaderboard";
 import { MultiboardOverlay } from "../ui/multiboard";
-import { TimerDialogOverlay } from "../ui/timerDialog";
+import { TimerDialogOverlay, UNDER_TIMER_DIALOGS } from "../ui/timerDialog";
 import { SuspendDialogOverlay, type SuspendRow } from "../ui/suspendDialog";
 import { CinematicPanelOverlay } from "../ui/cinematicPanel";
 import { ScriptCamera, farPlane, type CameraState } from "./scriptCamera";
@@ -240,7 +240,7 @@ const SKIN_SECTION: Record<PlayableRace, string> = {
   nightelf: "NightElf",
 };
 
-/** Gap (FDF 0.8×0.6 units) between the leaderboard and the countdown-window stack below it. */
+/** Gap (FDF 0.8×0.6 units) between two boards stacked in the top-right corner. */
 const TIMER_STACK_GAP = 0.006;
 
 // War3MapViewer.update() hardcodes super.update() to 1000/60 ms per frame, so
@@ -7331,30 +7331,30 @@ export class MapViewerScene {
     // On a CLIENT all of it is the host's word: our own script stopped at the end of `main()`.
     const theirs = this.mapScreenView;
     const suppressed = cine || (theirs ? theirs.suppressed : rt.multiboardSuppressed);
-    this.leaderboard?.update(cine ? null : theirs ? theirs.leaderboard : rt.leaderboardFor(this.localPlayer));
-    // The three top-right panels stack, in the order WC3 stacks them: leaderboard, then
-    // multiboard, then the countdown windows — each hangs below whatever the ones above it
-    // are already using, so they never overlap.
+    // The top-right panels stack: the row of countdown windows first, which nothing moves, then
+    // the leaderboard and the multiboard, each hanging below whatever the ones above it are
+    // already using. (The windows go on top: read off the real client, docs/triggers.md 7.21.)
+    // A window's TIME isn't pushed — it's read live off its timer, so this runs every frame.
+    const timersUp = this.timerDialogs?.update(
+      cine ? [] : theirs ? theirs.timerDialogs : rt.timerDialogs,
+      (td) => (theirs ? theirs.secondsOf(td) : rt.timerDialogSeconds(td)),
+    );
+    const underTimers = timersUp ? UNDER_TIMER_DIALOGS - BOARD_MARGIN_Y : 0;
+    this.leaderboard?.update(cine ? null : theirs ? theirs.leaderboard : rt.leaderboardFor(this.localPlayer), underTimers);
     const underBoard = this.leaderboard?.occupiedHeight() ?? 0;
     // …and the map's own panels are interface too.
     const frames = this.scriptFrameModel(rt);
     this.scriptFrames?.update(cine ? null : frames);
     this.syncStockLayout(frames);
-    this.multiboard?.update(theirs ? theirs.multiboards : rt.multiboards, suppressed, underBoard ? underBoard + TIMER_STACK_GAP : 0, scriptBoardSizes(frames));
+    this.multiboard?.update(theirs ? theirs.multiboards : rt.multiboards, suppressed, underBoard ? underBoard + TIMER_STACK_GAP : underTimers, scriptBoardSizes(frames));
     // The engine's own TEAM RESOURCES board (issue #397), under the script's: the banks of the
     // players whose base we run under full shared control — a leaver's, chiefly.
-    const underScript = underBoard + (this.multiboard?.occupiedHeight() ?? 0);
+    const underScript = this.multiboard?.occupiedHeight() || underBoard; // measured from the same top, so not a sum
     // It is drawn in the MULTIBOARD frame (see teamResourcesBoard), so a script that suppresses
     // multiboards suppresses it too: Gaias Retaliation grants every player control of its
     // "Allied Forces" computer, then calls MultiboardAllowDisplayBJ(false) — and the real
     // client shows no board at all there.
-    this.teamResources?.update(this.teamResourcesBoard(), suppressed, underScript ? underScript + TIMER_STACK_GAP : 0);
-    // Countdown windows stack below both (7.21). Their TIME isn't pushed — it's read live
-    // off each dialog's timer, so this runs every frame, not just when something changed.
-    if (this.timerDialogs) {
-      const below = underScript + (this.teamResources?.occupiedHeight() ?? 0);
-      this.timerDialogs.update(cine ? [] : theirs ? theirs.timerDialogs : rt.timerDialogs, (td) => theirs ? theirs.secondsOf(td) : rt.timerDialogSeconds(td), below ? below + TIMER_STACK_GAP : 0);
-    }
+    this.teamResources?.update(this.teamResourcesBoard(), suppressed, underScript ? underScript + TIMER_STACK_GAP : underTimers);
     // The AUTHORITY's dialogs, for players who are not sitting here (item F7). A client's own
     // script never raises the melee victory/defeat screen — blizzard.j's check runs off unit
     // DEATH events in the world it can see, and a client's world never receives the host's

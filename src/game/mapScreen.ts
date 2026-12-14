@@ -23,7 +23,7 @@ const CLOCK_SLACK = 0.4;
 export type BoardCell = [index: number, value: string, icon: string, width: number, show: number, color: number];
 interface BoardHead { id: number; title: string; color: number; rows: number; cols: number; min: boolean }
 /** id, title, title colour, time colour, seconds shown, seconds it moves by in a second (0 = stopped). */
-type TimerWindow = [id: number, title: string, titleColor: number | null, timeColor: number | null, secs: number, rate: number];
+type TimerWindow = [id: number, title: string | null, titleColor: number | null, timeColor: number | null, secs: number, rate: number];
 type Leaderboard = Omit<LeaderboardObj, "revision">;
 
 /** What changed on one player's screen. A part that is absent is as it was. */

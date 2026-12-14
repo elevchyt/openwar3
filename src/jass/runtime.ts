@@ -425,8 +425,8 @@ export function regionContains(rg: RegionObj, x: number, y: number): boolean {
 
 /** A JASS `timerdialog` (CreateTimerDialog) — 7.21.
  *
- *  The small countdown window WC3 hangs in the top-right ("Build Town Hall  1:59",
- *  "Next Level  0:23"). It is a **view onto a timer**, holding no time of its own: the
+ *  The small countdown window WC3 hangs in the top-right ("Remaining  00:01:59",
+ *  "Next Level  00:00:23"). It is a **view onto a timer**, holding no time of its own: the
  *  engine reads the bound timer's remaining each frame. That is why `CreateTimerDialog`
  *  takes the timer, and why blizzard.j can hand it one it started much later.
  *
@@ -438,7 +438,9 @@ export interface TimerDialogObj {
   handleId: number;
   /** Handle id of the timer it displays; 0 = none (a real-time dialog, see above). */
   timerId: number;
-  title: string;
+  /** null = never titled, or titled during map initialization, where the engine drops it: the
+   *  window reads the FDF's own "Remaining". An EMPTY title is a title and stays empty. */
+  title: string | null;
   /** TimerDialogSetTitleColor / SetTimeColor — 0xAARRGGBB, or null to keep the FDF's own
    *  font colour (a script that never calls them must not be forced to a colour we chose). */
   titleColor: number | null;
@@ -446,6 +448,8 @@ export interface TimerDialogObj {
   /** TimerDialogSetSpeed — how fast the DISPLAY counts relative to the timer. */
   speed: number;
   displayed: boolean;
+  /** Has been on screen once, and so has its place in the row (natives/timerdialog.ts). */
+  shown?: boolean;
   /** TimerDialogSetRealTimeRemaining — the shown time for a dialog with no timer. */
   realTimeRemaining: number;
   revision: number; // bumped on every mutation, so the UI only rebuilds when it changed

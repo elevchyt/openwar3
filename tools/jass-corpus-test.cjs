@@ -2487,10 +2487,11 @@ console.log('\n[7.21] Timer dialogs — the countdown windows (and the MELEE cri
 {
   // The crippled check counts a player's structures and their MAIN HALLS. Player 0 holds
   // buildings but no hall (→ crippled); player 1 holds a hall (→ not crippled).
+  let halls = 0; // player 0's main halls
   const hooks = {
     localizedString: (key) => GLOBAL_STRINGS.get(key),
     playerStructureCount: (p) => (p === 0 || p === 1 ? 3 : 0),
-    playerTypedUnitCount: (p) => (p === 1 ? 1 : 0), // only player 1 still has a main hall
+    playerTypedUnitCount: (p, type) => (p === 1 ? 1 : p === 0 && type === 'townhall' ? halls : 0), // only player 1 still has a main hall
     displayText: () => {},
     soundLabelInfo: () => null,
     playSound: () => true,
@@ -2510,6 +2511,10 @@ function MakeWave takes nothing returns nothing
 endfunction
 function HideWave takes nothing returns nothing
     call TimerDialogDisplayBJ( false, udg_wave )
+endfunction
+function RetitleWave takes nothing returns nothing
+    call TimerDialogSetTitle( udg_wave, "Late" )
+    call TimerDialogDisplay( udg_wave, true )
 endfunction
 // The MELEE path: MeleeInitVictoryDefeat builds a cripple timer + window per playing slot.
 function Melee takes nothing returns nothing
@@ -2556,15 +2561,23 @@ endfunction
   interp.run('MakeWave', []);
   const initWave = rt.timerDialogs[rt.timerDialogs.length - 1];
   rt.mapInitializing = false;
-  if (initWave !== wave && initWave.title === 'Next Level' && initWave.displayed === false && rt.globals.get('udg_shown').b === false) {
-    ok(`a window made during map initialization exists, titled, but is NOT on screen (the BJ's show is dropped there)`);
+  if (initWave !== wave && initWave.title === null && initWave.displayed === false && rt.globals.get('udg_shown').b === false) {
+    ok(`a window made during map initialization exists, but its title and its show are both dropped there (measured: the real client reads "Remaining")`);
   } else fail(`init wave: ${JSON.stringify({ title: initWave.title, shown: initWave.displayed })}`);
+  // The row's order is the order of the FIRST show: `wave` was shown, `initWave` never was.
+  interp.run('RetitleWave', []);
+  if (initWave.title === 'Late' && initWave.displayed && rt.timerDialogs.indexOf(initWave) > rt.timerDialogs.indexOf(wave)) {
+    ok(`...and a title set once the game is running sticks, the window taking the next place in the row`);
+  } else fail(`retitled: ${JSON.stringify({ title: initWave.title, shown: initWave.displayed })}`);
   interp.run('HideWave', []);
   rt.timerDialogs.splice(rt.timerDialogs.indexOf(initWave), 1); // the melee counts below start from one window
 
   // --- the melee leftover this milestone closes ---------------------------------------
   const before = rt.timerDialogs.length;
+  // As a map does it: from its Melee Initialization trigger, while main() runs.
+  rt.mapInitializing = true;
   interp.run('Melee', []);
+  rt.mapInitializing = false;
   const made = rt.timerDialogs.slice(before);
   // One "finish soon" dialog (over a NULL timer) + one cripple window per PLAYING slot.
   const nullTimer = made.filter((d) => d.timerId === 0);
@@ -2577,9 +2590,10 @@ endfunction
   if (rt.timerDialogSeconds(nullTimer[0]) === 0) {
     ok(`the "finish soon" window is CreateTimerDialog(null) — a legal, clock-less dialog (it reads TimerDialogSetRealTimeRemaining)`);
   } else fail(`null-timer seconds: ${rt.timerDialogSeconds(nullTimer[0])}`);
-  // Its title is the race-specific "Build <main hall>" string, off the game's own table.
-  if (crippleWins[0].title === 'Build Town Hall' && crippleWins[1].title === 'Build Great Hall') {
-    ok(`the cripple windows are titled from the game's own strings, per RACE — "Build Town Hall" (human) / "Build Great Hall" (orc)`);
+  // blizzard.j titles them "Build <main hall>", during map initialization, where the engine
+  // drops a title: the window a player sees reads the FDF's own "Remaining".
+  if (crippleWins.every((d) => d.title === null)) {
+    ok(`the cripple windows keep the FDF's "Remaining": MeleeInitVictoryDefeat titles them too early for it to take`);
   } else fail(`cripple titles: ${crippleWins.map((d) => d.title).join(' / ')}`);
   // Not shown yet — a player is only crippled once they LOSE their last hall.
   if (!crippleWins.some((d) => d.displayed)) {
@@ -2590,7 +2604,7 @@ endfunction
   // Player 0 has structures but no main hall → crippled. Player 1 still has its hall.
   const p0 = crippleWins[0], p1 = crippleWins[1];
   if (p0.displayed === true && p1.displayed === false) {
-    ok(`MeleeCheckForCrippledPlayers: player 0 lost their last hall → their "Build Town Hall" window APPEARS; player 1 (still has one) stays clear`);
+    ok(`MeleeCheckForCrippledPlayers: player 0 lost their last hall → their window APPEARS; player 1 (still has one) stays clear`);
   } else fail(`displayed: p0 ${p0.displayed}, p1 ${p1.displayed}`);
   if (rt.globals.get('bj_playerIsCrippled') && rt.globals.get('bj_playerIsCrippled')) {
     // the flag lives in a JASS array; read it through the array table
@@ -2601,13 +2615,31 @@ endfunction
   }
   // 120 s is blizzard.j's own bj_MELEE_CRIPPLE_TIMEOUT, and the window counts it down.
   const shown = formatTimerValueCheck(rt.timerDialogSeconds(p0));
-  if (shown === '2:00') {
-    ok(`the window opens at 2:00 — blizzard.j's bj_MELEE_CRIPPLE_TIMEOUT (120 s), formatted as the engine does`);
-  } else fail(`cripple countdown: ${shown} (want 2:00)`);
+  if (shown === '00:02:00') {
+    ok(`the window opens at 00:02:00 — blizzard.j's bj_MELEE_CRIPPLE_TIMEOUT (120 s), formatted as the engine does`);
+  } else fail(`cripple countdown: ${shown} (want 00:02:00)`);
   interp.advanceTime(61);
-  if (formatTimerValueCheck(rt.timerDialogSeconds(p0)) === '0:59') {
-    ok(`...ticking: 0:59 after 61 s`);
+  if (formatTimerValueCheck(rt.timerDialogSeconds(p0)) === '00:00:59') {
+    ok(`...ticking: 00:00:59 after 61 s`);
   } else fail(`after 61 s: ${formatTimerValueCheck(rt.timerDialogSeconds(p0))}`);
+  // Read off a recording of the real client: to the NEAREST second, neither up nor down.
+  const read = [119.6, 119.2, 117.6, 3661].map(formatTimerValueCheck).join(' ');
+  if (read === '00:02:00 00:01:59 00:01:58 01:01:01') ok(`...to the nearest second: ${read}`);
+  else fail(`rounding: ${read}`);
+
+  // A new hall counts from the moment it is PLACED, and takes the clock down with it...
+  halls = 1;
+  interp.run('Cripple', []);
+  if (!p0.displayed && rt.globalArrays.get('bj_playerIsCrippled').get(0).b === false) {
+    ok(`placing a new hall takes the window down`);
+  } else fail(`still crippled with a hall placed`);
+  // ...and losing that one starts again from the full two minutes, not from what was left.
+  halls = 0;
+  interp.advanceTime(5);
+  interp.run('Cripple', []);
+  if (p0.displayed && formatTimerValueCheck(rt.timerDialogSeconds(p0)) === '00:02:00') {
+    ok(`losing it again starts a fresh 00:02:00`);
+  } else fail(`second time: ${p0.displayed} ${formatTimerValueCheck(rt.timerDialogSeconds(p0))}`);
 }
 
 // The timer-pump bug 7.21 uncovered — a general engine bug, so it gets its own gate.
@@ -3684,13 +3716,12 @@ endfunction
   } else fail(`follow: ${cam.targetX}, ${cam.targetY}`);
 }
 
-// Mirrors src/ui/timerDialog.ts formatTimerValue — Game.dll carries exactly two countdown
-// formats (`%d:%02d` and `%02d:%02d:%02d`), so under an hour is M:SS and over is HH:MM:SS.
+// Mirrors src/ui/timerDialog.ts formatTimerValue: always HH:MM:SS, to the nearest second.
 function formatTimerValueCheck(seconds) {
-  const total = Math.max(0, Math.ceil(seconds));
+  const total = Math.max(0, Math.round(seconds));
   const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
   const pad = (n) => String(n).padStart(2, '0');
-  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
 // --- 7.25: the enum-index gate — every common.j constant we hard-code, re-derived --------
