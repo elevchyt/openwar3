@@ -98,7 +98,7 @@ index 819b5459014ef60441683f396f391ec82df03281..401e55a45dd6111fec9d5a4576f4b0ea
      let ChannelIndex;
      is.readUint8();
 diff --git a/dist/cjs/parsers/mpq/archive.js b/dist/cjs/parsers/mpq/archive.js
-index 47e2551cb38ccd86a82f2f2f36c7cfe63a7eae4d..d9110b29d13e39cee47ecaedf9ddcf86ea9afac9 100644
+index 47e2551cb38ccd86a82f2f2f36c7cfe63a7eae4d..b5ea27c78bf97ae258518cd1efcce707239c7955 100644
 --- a/dist/cjs/parsers/mpq/archive.js
 +++ b/dist/cjs/parsers/mpq/archive.js
 @@ -12,6 +12,8 @@ const isarchive_1 = require("./isarchive");
@@ -110,7 +110,20 @@ index 47e2551cb38ccd86a82f2f2f36c7cfe63a7eae4d..d9110b29d13e39cee47ecaedf9ddcf86
  class MpqArchive {
      constructor() {
          this.readonly = false;
-@@ -36,7 +38,13 @@ class MpqArchive {
+@@ -28,6 +30,12 @@ class MpqArchive {
+      * Note that this clears the archive from whatever it had in it before.
+      */
+     load(buffer, readonly = false) {
++        // OpenWar3: an archive read ON DEMAND (an object with `ow3ReadSync`, a phone's: see
++        // src/assets/syncRange.ts) — the header and the two tables are read now, each file's
++        // bytes only when it is decoded, and never kept.
++        if (buffer && typeof buffer.ow3ReadSync === 'function') {
++            return this.ow3LoadLazy(buffer, readonly);
++        }
+         const bytes = (0, bytesof_1.bytesOf)(buffer);
+         this.readonly = readonly;
+         // let fileSize = buffer.byteLength;
+@@ -36,7 +44,13 @@ class MpqArchive {
              throw new Error('No MPQ header');
          }
          // Read the header.
@@ -125,7 +138,7 @@ index 47e2551cb38ccd86a82f2f2f36c7cfe63a7eae4d..d9110b29d13e39cee47ecaedf9ddcf86
          // let headerSize = uint32array[1];
          // let archiveSize = uint32array[2];
          const formatVersionSectorSize = uint32array[3];
-@@ -52,14 +60,30 @@ class MpqArchive {
+@@ -52,14 +66,30 @@ class MpqArchive {
          }
          this.headerOffset = headerOffset;
          this.sectorSize = 512 * (1 << (formatVersionSectorSize >>> 16)); // Generally 4096
@@ -159,7 +172,7 @@ index 47e2551cb38ccd86a82f2f2f36c7cfe63a7eae4d..d9110b29d13e39cee47ecaedf9ddcf86
          // Clear any existing files.
          this.files.length = 0;
          // Read the files.
-@@ -68,19 +92,33 @@ class MpqArchive {
+@@ -68,19 +98,99 @@ class MpqArchive {
              // If the block index is valid, load a file.
              // This isn't the case when the block is marked as deleted with HASH_ENTRY_DELETED.
              // This also isn't the case for archives with fake block indices.
@@ -200,10 +213,76 @@ index 47e2551cb38ccd86a82f2f2f36c7cfe63a7eae4d..d9110b29d13e39cee47ecaedf9ddcf86
 +            for (const name of list.split(/\r\n|\n|\r/)) {
 +                // get() internally also sets the file's name to the given one.
 +                if (name) this.get(name);
++            }
++        }
++    }
++    /**
++     * OpenWar3: `load` for an archive read on demand (`src.byteLength`, `src.ow3ReadSync(at, len)`).
++     * The same reading as `load`, of the same parts, without holding the archive: a file remembers
++     * where its data lies and asks for it when decoded (MpqFile.decode).
++     */
++    ow3LoadLazy(src, readonly) {
++        this.readonly = readonly;
++        const size = src.byteLength;
++        const head = src.ow3ReadSync(0, Math.min(size, 1 << 20));
++        const headerOffset = (0, isarchive_1.searchHeader)(head);
++        if (headerOffset === -1) {
++            throw new Error('No MPQ header');
++        }
++        const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
++        const uint32array = new Uint32Array(8);
++        for (let i = 0; i < 8 && headerOffset + i * 4 + 4 <= head.byteLength; i++) {
++            uint32array[i] = view.getUint32(headerOffset + i * 4, true);
++        }
++        const formatVersionSectorSize = uint32array[3];
++        const hashPos = (0, typecast_1.numberToUint32)(uint32array[4] + headerOffset);
++        const blockPos = (0, typecast_1.numberToUint32)(uint32array[5] + headerOffset);
++        const hashSize = uint32array[6];
++        let blockSize = uint32array[7];
++        if (blockSize > hashSize) {
++            blockSize = hashSize;
++        }
++        this.headerOffset = headerOffset;
++        this.sectorSize = 512 * (1 << (formatVersionSectorSize >>> 16));
++        let hashCount = hashSize;
++        const hashHeld = Math.max(0, Math.floor((size - Math.min(hashPos, size)) / 16));
++        if (hashCount > MAX_TABLE_ENTRIES) {
++            hashCount = 1;
++            while (hashCount * 2 <= Math.min(hashHeld, MAX_TABLE_ENTRIES)) hashCount *= 2;
++        }
++        this.hashTable.load(src.ow3ReadSync(hashPos, Math.min(hashCount, hashHeld) * 16), hashCount);
++        const blockHeld = Math.max(0, Math.floor((size - Math.min(blockPos, size)) / 16));
++        blockSize = Math.min(blockSize, MAX_TABLE_ENTRIES);
++        this.blockTable.load(src.ow3ReadSync(blockPos, Math.min(blockSize, blockHeld) * 16), blockSize);
++        this.files.length = 0;
++        for (const hash of this.hashTable.entries) {
++            const blockIndex = hash.blockIndex;
++            if (blockIndex < this.blockTable.entries.length && !this.files[blockIndex]) {
++                const block = this.blockTable.entries[blockIndex];
++                if ((block.flags & constants_1.FILE_EXISTS) === 0) continue;
++                const at = (0, typecast_1.numberToUint32)(headerOffset + block.offset);
++                if (at > size || at + block.compressedSize > size) continue;
++                const file = new file_1.default(this, hash, block, null, null);
++                file.ow3Src = src;
++                file.ow3At = at;
++                this.files[blockIndex] = file;
++            }
++        }
++        let list = null;
++        try {
++            const listfile = this.get('(listfile)');
++            list = listfile ? listfile.text() : null;
++        }
++        catch (e) {
++            list = null;
++        }
++        if (list) {
++            for (const name of list.split(/\r\n|\n|\r/)) {
++                if (name) this.get(name);
              }
          }
      }
-@@ -282,19 +320,26 @@ class MpqArchive {
+@@ -282,19 +392,26 @@ class MpqArchive {
       * If the file doesn't exist, null is returned.
       */
      get(name) {
@@ -492,7 +571,7 @@ index 0000000000000000000000000000000000000000..b60a31635e3857141c0d4e3d4419c07c
 +    return Uint8Array.from(out);
 +}
 diff --git a/dist/cjs/parsers/mpq/file.js b/dist/cjs/parsers/mpq/file.js
-index 89dd7786a851dba1409a5fd9e893843cddbf7745..de9d2488504090f2dd1720d8fcf899315305713e 100644
+index 89dd7786a851dba1409a5fd9e893843cddbf7745..d1c16b9ea9312b4b2b8fe6665cb2f6a132738cf1 100644
 --- a/dist/cjs/parsers/mpq/file.js
 +++ b/dist/cjs/parsers/mpq/file.js
 @@ -3,8 +3,12 @@ Object.defineProperty(exports, "__esModule", { value: true });
@@ -522,7 +601,24 @@ index 89dd7786a851dba1409a5fd9e893843cddbf7745..de9d2488504090f2dd1720d8fcf89931
          }
          if (buffer) {
              this.buffer = buffer;
-@@ -228,12 +237,24 @@ class MpqFile {
+@@ -32,6 +41,16 @@ class MpqFile {
+      * An exception will be thrown if the file needs to be decoded, and decoding fails.
+      */
+     bytes() {
++        // OpenWar3: a file of an archive read on demand (MpqArchive.ow3LoadLazy) is decoded from
++        // freshly read bytes every time and keeps neither: what is asked for is the caller's.
++        if (this.ow3Src && this.buffer === null) {
++            this.rawBuffer = this.ow3Src.ow3ReadSync(this.ow3At, this.block.compressedSize);
++            this.decode();
++            const decoded = this.buffer;
++            this.buffer = null;
++            this.rawBuffer = null;
++            return decoded;
++        }
+         // Decode if needed
+         if (this.buffer === null) {
+             this.decode();
+@@ -228,12 +247,24 @@ class MpqFile {
          }
          else {
              const compressionMask = bytes[0];
@@ -549,7 +645,7 @@ index 89dd7786a851dba1409a5fd9e893843cddbf7745..de9d2488504090f2dd1720d8fcf89931
                  }
                  catch (e) {
                      throw new Error(`File ${this.name}: failed to decompress with 'explode': ${e}`);
-@@ -241,27 +262,34 @@ class MpqFile {
+@@ -241,27 +272,34 @@ class MpqFile {
              }
              if (compressionMask & constants_1.COMPRESSION_DEFLATE) {
                  try {
@@ -1454,10 +1550,10 @@ index f8f11b10761fef9f217186d917dc2582043a35b4..c1fd179cacf98132f4e3cac1ab0dca5a
          this.y = y;
          this.width = width;
 diff --git a/dist/cjs/viewer/handlers/blp/texture.js b/dist/cjs/viewer/handlers/blp/texture.js
-index 26347d6d988194c95415c2a40597123e80bd61a2..3d28cc4165be8474ed4005abfe3ce7265f762b9c 100644
+index 26347d6d988194c95415c2a40597123e80bd61a2..475cd392aefcc4b7502c18ee144f1c1f862068d0 100644
 --- a/dist/cjs/viewer/handlers/blp/texture.js
 +++ b/dist/cjs/viewer/handlers/blp/texture.js
-@@ -29,28 +29,58 @@ class BlpTexture extends texture_1.default {
+@@ -29,28 +29,93 @@ class BlpTexture extends texture_1.default {
              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
          }
          const mipmaps = image.mipmaps();
@@ -1480,6 +1576,41 @@ index 26347d6d988194c95415c2a40597123e80bd61a2..3d28cc4165be8474ed4005abfe3ce726
 +        const ow3 = globalThis.__OW3_VIDEO__;
 +        const atlas = image.width > image.height;
 +        const drop = atlas ? 0 : Math.max(0, Math.min(ow3 ? ow3.textureMipDrop | 0 : 0, mipmaps - 1));
++        // OpenWar3: a phone decodes a JPEG texture's chain OFF the page's thread (src/render/blpDecode.ts,
++        // installed as `__OW3_BLP_DECODE__`). The texture is made now from its SMALLEST mipmap -- a
++        // few pixels, decoded here -- and the whole chain is put in when the worker hands it back:
++        // a blurred skin for a frame or two instead of the page standing still while it decodes.
++        const decodeAsync = globalThis.__OW3_BLP_DECODE__;
++        if (decodeAsync && image.content === image_1.CONTENT_JPG && mipmaps > 2 && !image.fakeMipmaps() && isPOT) {
++            let width = image.width;
++            let height = image.height;
++            for (let i = 0; i < drop; i++) {
++                width = Math.ceil(width / 2);
++                height = Math.ceil(height / 2);
++            }
++            this.width = width;
++            this.height = height;
++            const small = image.getMipmap(mipmaps - 1);
++            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
++            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, small);
++            this.webglResource = id;
++            const levels = [];
++            for (let i = drop; i < mipmaps; i++)
++                levels.push(i);
++            decodeAsync(image.uint8array, levels).then((mips) => {
++                if (this.webglResource !== id || gl.isContextLost()) return;
++                gl.bindTexture(gl.TEXTURE_2D, id);
++                let w = width;
++                let h = height;
++                for (let k = 0; k < mips.length; k++) {
++                    gl.texImage2D(gl.TEXTURE_2D, k, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(mips[k].data.buffer));
++                    w = Math.ceil(w / 2);
++                    h = Math.ceil(h / 2);
++                }
++                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
++            }, () => undefined); // the smallest mip stays: a blurred skin, never a hole
++            return;
++        }
          // If there is one mipmap, or fake mipmaps, or it's an NPOT image, use just the first mipmap. Otherwise load all of them.
          if (mipmaps === 1 || image.fakeMipmaps() || !isPOT) {
 +            // Nothing to drop here: there is no chain to climb down, and re-sampling the single
@@ -5648,3 +5779,42 @@ index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767a
 +Vector4Animation.prototype.ow3Typed = Float32Array;
  //# sourceMappingURL=animations.js.map
 \ No newline at end of file
+diff --git a/dist/cjs/common/fetchdatatype.js b/dist/cjs/common/fetchdatatype.js
+index 3a8324edacd5b50672e5b57fb00c0b55acd91c62..6d8898c0952106cad370b7a5ef3bf4411a95db2b 100644
+--- a/dist/cjs/common/fetchdatatype.js
++++ b/dist/cjs/common/fetchdatatype.js
+@@ -13,6 +13,34 @@ exports.fetchDataType = void 0;
+  *     "blob" => Blob
+  */
+ async function fetchDataType(path, dataType) {
++    // OpenWar3: an `ow3mem:` url is an asset the page already holds (src/render/assetSolver.ts,
++    // a phone's): its bytes are handed over as they are, with no Blob made of them and no fetch.
++    const mem = globalThis.__OW3_MEM_FETCH__;
++    if (mem && typeof path === 'string' && path.startsWith('ow3mem:')) {
++        const bytes = mem(path);
++        if (!bytes) {
++            return { ok: false, error: 'Http Error', data: null };
++        }
++        if (dataType === 'image') {
++            path = URL.createObjectURL(new Blob([bytes]));
++        }
++        else {
++            let data;
++            if (dataType === 'text') {
++                data = new TextDecoder().decode(bytes);
++            }
++            else if (dataType === 'bytes') {
++                data = bytes;
++            }
++            else if (dataType === 'blob') {
++                data = new Blob([bytes]);
++            }
++            else {
++                data = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
++            }
++            return { ok: true, data };
++        }
++    }
+     if (dataType === 'image') {
+         // Promise wrapper for an image load.
+         return new Promise((resolve) => {

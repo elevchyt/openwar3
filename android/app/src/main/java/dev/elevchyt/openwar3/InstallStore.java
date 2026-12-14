@@ -548,6 +548,34 @@ final class InstallStore {
         }
     }
 
+    /**
+     * `length` bytes of the install file at `rel` from `start`, read at once — the page's
+     * SYNCHRONOUS reads of an on-demand archive (InstallSyncReader, assets/syncRange.ts). Null when
+     * the file is not there or will not read.
+     */
+    byte[] readRange(String rel, long start, int length) {
+        try {
+            Node n = resolve(rel);
+            if (n == null || n.dir || start < 0 || length < 0) return null;
+            byte[] out = new byte[length];
+            ByteBuffer buf = ByteBuffer.wrap(out);
+            long pos = start;
+            while (buf.hasRemaining()) {
+                int r;
+                try {
+                    r = opened(n).channel.read(buf, pos);
+                } catch (java.nio.channels.ClosedChannelException e) {
+                    r = opened(n).channel.read(buf, pos); // evicted between the lookup and the read
+                }
+                if (r <= 0) return null; // past the end: the page asked for bytes that are not there
+                pos += r;
+            }
+            return out;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /** Answer one request under PREFIX: `/manifest.json`, or `/file?path=<rel>` honouring Range. */
     WebResourceResponse serve(WebResourceRequest req) {
         String path = req.getUrl().getPath();
