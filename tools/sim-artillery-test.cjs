@@ -150,6 +150,24 @@ function burst(splashTargets, ally = true) {
   check("a row that SAYS enemy still spares the shooter's side", foe.hp < 1000 && friend.hp === 1000, `friend hp ${friend.hp}`);
 }
 
+// Test of Balance: the Sacred Pillar is `targType` ward, and its Glaive Thrower may aim at wards
+// (`targs1`) while its burst names only `debris,ground,wall`. Ten shells, no damage.
+console.log("\nTHE AIM: splashTargs says who ELSE is caught, not whether the aimed body is");
+{
+  const w = new SimWorld(grid(), 2);
+  const gun = addUnit(w, 1, 0, 1000, 1000, mortar({ splashTargets: ["debris", "ground", "wall"] }));
+  const pillar = addUnit(w, 2, 1, 1600, 1000, []);
+  const nearby = addUnit(w, 3, 1, 1640, 1000, []);
+  const footman = addUnit(w, 4, 1, 1600, 1040, []);
+  pillar.targClass = nearby.targClass = "ward";
+  w.issueOrder(gun.id, { kind: "attack", targetId: pillar.id, force: true });
+  let launched = false;
+  run(w, 600, () => launched && w.projectiles.size === 0, (w) => { if (w.projectiles.size) launched = true; });
+  check("a ward the shell was aimed at is hit, though the burst names no ward", pillar.hp < 1000, `hp ${pillar.hp}`);
+  check("…a ward that only stood beside it is not", nearby.hp === 1000, `hp ${nearby.hp}`);
+  check("…and what the burst does name is", footman.hp < 1000 && footman.hp > pillar.hp, `hp ${footman.hp}`);
+}
+
 console.log("\nSPLATTER: what a burst kills leaves no corpse");
 {
   const w = new SimWorld(grid(), 2);

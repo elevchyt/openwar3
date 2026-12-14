@@ -70,6 +70,15 @@ Gryphon's line). `notself` (the Cannon Tower) spares only the shooter.
 
 The burst was enemies-only before this, which made every siege weapon safe to fire into a melee.
 
+The list says who ELSE is caught, never whether the body the shell was AIMED at is. All of the siege
+rows may aim at `ward` and `item` (`targs`), and no 1.30.4 splash list names either — 2.0.3 added
+`ward` to the live melee ones — so reading it as a veto makes a weapon that shoots at a ward for ever
+and never hurts it. The aimed body is struck if it is still in the rings (`burstRings` `aimedId`), by
+the ring it is in; a ward merely standing NEARBY is still spared by a list that does not name it. This
+is a reading of the data, not a measurement of the real client. It showed on Test of Balance, whose
+Sacred Pillar is `targType` ward and whose Glaive Thrower's splash is `debris,ground,wall`: ten shells
+at the pillar in one match, 0 damage.
+
 `tree` in the list is trees: each trunk in the rings takes its ring's share (`shellTrees`).
 
 A row with NO rings strikes the body its shell lands on and nobody else. No stock slot is one, but

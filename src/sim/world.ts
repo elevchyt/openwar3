@@ -2114,7 +2114,8 @@ export interface SimUnit {
   // for Bash/Avatar). The clip is chosen when the swing begins, so the roll must be too.
   swingCrit: boolean; // Critical Strike (AOcr) hit this swing — dealDamage multiplies it
   swingBash: boolean; // Bash (AHbh) procced this swing — dealDamage adds its bonus + stuns
-  swingSlam: boolean; // this swing shows "Attack Slam": a crit, a bash, or the Wind Walk backstab
+  swingPulverize: boolean; // Pulverize (Awar) procced this swing — dealDamage splashes it
+  swingSlam: boolean; // this swing shows "Attack Slam": a crit, a bash, a pulverize, or the Wind Walk backstab
   /** This swing is an ABILITY's attack (SimWorld.attackAbility — Corrosive Breath's acid at a
    *  building) and so shows the model's "Attack Spell" clip rather than its plain swing. */
   swingSpell: boolean;
@@ -11400,6 +11401,7 @@ export class SimWorld {
       | "reaim"
       | "swingCrit"
       | "swingBash"
+      | "swingPulverize"
       | "swingSlam"
       | "swingSpell"
       | "chopSeq"
@@ -11713,6 +11715,7 @@ export class SimWorld {
       reaim: false,
       swingCrit: false,
       swingBash: false,
+      swingPulverize: false,
       swingSlam: false,
       swingSpell: false,
       chopSeq: 0,
@@ -13243,6 +13246,7 @@ export class SimWorld {
     u.swingWeapon = w;
     u.swingCrit = false; // crit, bash and backstab are all blows on a UNIT
     u.swingBash = false;
+    u.swingPulverize = false;
     u.swingSlam = false;
     u.swingSpell = false;
     u.desiredFacing = u.facing;
@@ -13373,6 +13377,7 @@ export class SimWorld {
     u.swingWeapon = w;
     u.swingCrit = false; // crit, bash and backstab are all blows on a UNIT
     u.swingBash = false;
+    u.swingPulverize = false;
     u.swingSlam = false;
     u.swingSpell = false;
     u.desiredFacing = u.facing;
@@ -13552,6 +13557,7 @@ export class SimWorld {
     u.swingWeapon = w;
     u.swingCrit = false; // crit, bash and backstab are all blows on a UNIT
     u.swingBash = false;
+    u.swingPulverize = false;
     u.swingSlam = false;
     u.swingSpell = false;
     u.desiredFacing = u.facing;
@@ -27022,6 +27028,10 @@ export class SimWorld {
     // something it may target: AHbh's targs1 is "ground,air" with no `friend`, so a
     // force-attack on your own unit never bashes.
     u.swingBash = this.hostile(u, t) && !t.invulnerable && this.rollBash(u);
+    // Pulverize (Awar) rolls here too: `[Awar]` and `[ACpv]` both carry `Animnames=slam`
+    // (OrcAbilityFunc / NeutralAbilityFunc), so a swing that will pulverize is SHOWN as one —
+    // the Tauren's and the Sea Giants' "Attack Slam". Spent in dealDamage, so a melee swing's.
+    u.swingPulverize = !w.ranged && this.hostile(u, t) && !t.invulnerable && this.rollPulverize(u);
 
     // A blow out of Wind Walk shows the same strike: the fade breaks at the damage point
     // (tickSwing) and that blow carries the Backstab Damage, so a swing begun while the unit
@@ -27034,7 +27044,7 @@ export class SimWorld {
     // and swung at an enemy from under one the Blademaster struck his "Attack Slam" for a
     // blow that did nothing extra.
     const backstab = u.invisible && u.buffs.some((b) => b.kind === "invisible" && b.delay <= 0 && b.value > 0);
-    u.swingSlam = u.swingCrit || (u.swingBash && !w.ranged) || backstab;
+    u.swingSlam = u.swingCrit || (u.swingBash && !w.ranged) || u.swingPulverize || backstab;
     // …and a blow an ABILITY strikes shows the model's spell swing: the Chimaera breathes its
     // Corrosive Breath at a building with "attack spell", and the lightning at everything else
     // with its plain "Attack" (Chimaera.mdx authors exactly those two).
@@ -28737,6 +28747,14 @@ export class SimWorld {
    * your own army." (`splashAdmits`; the burst used to be enemies-only, which made every
    * siege weapon in the game safe to fire into a melee it was not.)
    *
+   * The list is who ELSE is caught, though, never whether the body the shell was AIMED at is: that
+   * was settled by `targs` when the shot was loosed. Every siege row may aim at `ward` and `item`
+   * and not one 1.30.4 splash list names either (UnitWeapons.slk), which read the other way
+   * would be a weapon allowed to shoot for ever at a thing it can never hurt. So the aimed body
+   * is struck if it is still in the rings (`aimedId`), as an aimed item is (tickAreaProjectile).
+   * Test of Balance is where it showed: its Sacred Pillar is `targType` ward and its Glaive
+   * Thrower's splash is `debris,ground,wall`, so it shelled the pillar for no damage at all.
+   *
    * `tree` in the list is TREES: the burst takes its ring's share off every trunk in it, which
    * is how a Mortar Team shelling a treeline opens it (and what Attack Ground is for).
    *
@@ -28774,7 +28792,7 @@ export class SimWorld {
     const hitShare = this.splashHitShare(shooter, aimedCaught ? aimed : undefined, { x: a.aimX, y: a.aimY });
     const ring = (gap: number): number => ringShare(a, gap) * hitShare;
     // What it kills SPLATTERS (the doc comment above) — an artillery rule, not a splash one.
-    const nearest = this.burstRings(p, a, source, a.aimX, a.aimY, hitShare, { splatter: true });
+    const nearest = this.burstRings(p, a, source, a.aimX, a.aimY, hitShare, { splatter: true, aimedId: p.targetId });
     if (a.targets.includes("tree")) this.shellTrees(a.aimX, a.aimY, outer, (gap) => p.damage * ring(gap));
     this.applyShellPassives(shooter, a.aimX, a.aimY, p.attackType ?? AttackType.None); // Fragmentation Shards, Burning Oil
     // Artillery (Line) — the Glaive Thrower — is BOTH: it bursts, and with Impaling Bolt
@@ -28800,20 +28818,23 @@ export class SimWorld {
    * shot, to whoever `splashTargs` admits by kind and by allegiance (`splashAdmits`). Shared by
    * the artillery shell (applyAreaSplash) and the splash missile (applyMissileSplash), which
    * differ only in where the centre is, in `skipId` (the unit a homing missile already struck
-   * in full) and in `splatter`. Returns the first hostile body in the full ring, which is
+   * in full), in `splatter` and in `aimedId` (the unit a shell was thrown at, which the list does
+   * not have to name — see applyAreaSplash). Returns the first hostile body in the full ring, which is
    * where an `aline` shot's spill starts.
    */
   private burstRings(
     p: SimProjectile, a: SplashRings, source: SimUnit, x: number, y: number, hitShare: number,
-    opts: { skipId?: number; splatter?: boolean } = {},
+    opts: { skipId?: number; splatter?: boolean; aimedId?: number } = {},
   ): SimUnit | undefined {
     const shooter = this.units.get(p.sourceId);
     let nearest: SimUnit | undefined;
     for (const t of this.units.values()) {
       if (t.id === opts.skipId) continue;
       if (t.hp <= 0 || t.invulnerable || t.hidden || isOffField(t)) continue; // nobody there to hit
-      if (a.targets.length && !a.targets.includes(targetKeyOf(t))) continue;
-      if (!this.splashAdmits(source, t, a.targets)) continue;
+      if (t.id !== opts.aimedId) {
+        if (a.targets.length && !a.targets.includes(targetKeyOf(t))) continue;
+        if (!this.splashAdmits(source, t, a.targets)) continue;
+      }
       const gap = Math.hypot(t.x - x, t.y - y) - t.radius;
       // The outer rings' shares are the SLOT's own — a Mortar Team's "half" ring is 0.4 and
       // its "quarter" ring 0.1. Only a row that states neither takes the names literally.
@@ -29744,7 +29765,7 @@ export class SimWorld {
       if (back > 0) this.landDamage(attacker, back, target.id, false);
     }
     if (dealt > 0) this.applyFrostArmorChill(attacker, target); // Frost Armor: the struck shield slows the striker
-    if (dealt > 0) this.applyPulverize(attacker, target); // Tauren passive: chance for a splash
+    if (dealt > 0 && attacker.swingPulverize) this.applyPulverize(attacker, target); // rolled when the swing began (see engage)
     this.applyOrbEffect(attacker, target, orb, dealt, connected); // the one orb this swing carried
     this.applyStrikePassives(attacker, target, w.attackType); // War Club's strikes, Freezing Breath
     this.applyPillage(attacker, target, dealt); // Pillage: gold off a struck enemy building
@@ -29763,18 +29784,31 @@ export class SimWorld {
     this.stashOf(attacker.owner).gold += dealt * this.dataOf(lvl, 0, 0.5);
   }
 
-  /** Pulverize (Tauren passive Awar): dataA% chance that a landed attack also deals dataB
-   *  damage around the struck target — in full inside `War3 "Full Damage Radius"` (DataC,
-   *  250) and HALF between that and `War4 "Half Damage Radius"` (DataD, 350). The outer ring
-   *  used to be dropped altogether (issue #290). Who it reaches is the row's own `targs1 =
-   *  ground,enemy,neutral`, so not a flyer and not a building. */
+  /**
+   * Pulverize (`Awar` — the Tauren's, and `ACpv` on the Sea Giants and the Earth pandaren):
+   * DataA % chance for a swing about to begin, rolled at its START as a crit's is, because the
+   * swing it modifies has a clip of its own (`Animnames=slam`, see swingSlam).
+   *
+   * What it waits on is the ROW's own `Requires` and nothing named here (gatedPassive). In
+   * 1.30.4 that is `[Awar] Requires=Rows`, the Pulverize research; 1.31.0 dropped it ("Tauren now
+   * start with a reduced Pulverize that deals 20 damage", Liquipedia's Pulverize page) and made
+   * the research a second RANK of 60; and `[ACpv]` never had one. Asking for `Rows` by name here
+   * left every un-upgraded Tauren and every creep in the game without the ability.
+   */
+  private rollPulverize(u: SimUnit): boolean {
+    const p = this.gatedPassive(u, "Awar");
+    if (!p) return false;
+    const chance = this.dataOf(p.lvl, 0, 25) / 100; // dataA — % chance
+    return chance > 0 && this.rng() < chance;
+  }
+
+  /** …and the blow that landed: DataB damage around the struck target — in full inside `War3
+   *  "Full Damage Radius"` (DataC, 250) and HALF between that and `War4 "Half Damage Radius"`
+   *  (DataD, 350). The outer ring used to be dropped altogether (issue #290). Who it reaches is
+   *  the row's own `targs1 = ground,enemy,neutral`, so not a flyer and not a building. */
   private applyPulverize(attacker: SimUnit, target: SimUnit): void {
-    const lvl = this.passiveLevelData(attacker, "Awar");
-    // Pulverize is granted by the Pulverize upgrade (Rows, Awar's Requires) — the ability
-    // sits on the Tauren from birth but only splashes once researched.
-    if (!lvl || !this.tech || this.tech.researchLevel(attacker.owner, "Rows") <= 0) return;
-    const chance = this.dataOf(lvl, 0, 25) / 100; // dataA — % chance
-    if (chance <= 0 || this.rng() >= chance) return;
+    const lvl = this.gatedPassive(attacker, "Awar")?.lvl;
+    if (!lvl) return;
     const dmg = this.dataOf(lvl, 1, 60); // dataB — splash damage
     const full = this.dataOf(lvl, 2, 250) || 250; // dataC — Full Damage Radius
     const half = Math.max(full, this.dataOf(lvl, 3, 0)); // dataD — Half Damage Radius

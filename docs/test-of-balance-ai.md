@@ -57,6 +57,15 @@ falls with the abilities it has (`LEARN_WORTH`), and each ability reward in a ro
 less (`ABILITY_AGAIN`). Over four live v1.30 matches: an ability on 44 of the 116 days with a choice,
 and a harder wave 0 times out of the 67 it was offered.
 
+**What the map can offer, and when** (`Trig_Reward_Round_Actions`, v1.30; every one was made to appear
+in the running engine). Twenty-one kinds sit in `udg_reward_trigger_list` (1–19, 21, 22; slot 20 is
+empty). The ones that look missing are the script's own conditions: **Upgrade All Abilities** (22) is
+only ever the FIRST button, from day 11, while fewer have been taken than full weeks have passed, on
+the day rolled for that week (its 4th, 5th or 6th) or at 1 in 8 — and never on an all-Learn day (a
+multiple of 4) while the hero has fewer than seven abilities. **−20% Mob Difficulty** needs a
+difficulty level of at least day + 15, up to day 42; **Spend All Gold** needs day 15 and
+1000 + 25 × day gold; the **−50% Max HP** trades need day 11.
+
 Every weight in rewards.ts and items.ts is OURS; the map says what a reward does, never which is good.
 
 ## Traps
