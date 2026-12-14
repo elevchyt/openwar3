@@ -1,0 +1,14 @@
+// OpenWar3 override — the loading screen's "Created by: <author>" line.
+//
+// The game keeps a map's author for the World Editor and the scroll beside its name in the map
+// list; no screen prints it. Asked for by the developer: a small line under the minimap, white,
+// with the name in the gold the map's own name is drawn in (Loading.fdf `LoadingMeleeMapName`).
+// src/ui/loadingScreen.ts adds it only for a map that names an author, and hangs it under the
+// "Game Type:" rows instead where a melee map has them.
+
+Frame "TEXT" "LoadingMapAuthor" INHERITS "StandardExtraSmallTextTemplate" {
+    Width 0.16,
+    FontColor 1.0 1.0 1.0 1.0,
+    SetPoint TOP, "MinimapImage", BOTTOM, 0.0, -0.013,
+    FontJustificationH JUSTIFYCENTER,
+}

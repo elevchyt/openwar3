@@ -1,4 +1,4 @@
-import { CHAT_PLAYER_DOT } from "../game/chat";
+import { CHAT_PLAYER_DOT, stripMarkup } from "../game/chat";
 import { blpToCanvas, tgaToCanvas } from "../render/blputil";
 import { LoadingScene } from "../render/loadingScene";
 import { teamColorHex } from "../render/teamColor";
@@ -7,6 +7,7 @@ import {
   type LoadingScreenDef,
 } from "../data/loadingScreens";
 import { RACE_LABEL, type Race } from "../data/races";
+import { layer, LOADING_OVERRIDE, OW3_STRINGS } from "../overrides";
 import type { DataSource } from "../vfs/types";
 import type { MapInfo } from "../world/mapInfo";
 import { cloneNamespaced, FdfLibrary } from "./fdf/library";
@@ -95,6 +96,9 @@ const BAR_TOP = 0.08;
  *  it ran out of room, which is precisely what `fitBlurb` exists to avoid the look of. */
 const BLURB_CLEARANCE = 0.012;
 
+/** The gold the map's own name wears (`LoadingMeleeMapName`'s FontColor, 0.99 0.827 0.0705). */
+const AUTHOR_GOLD = "fffcd312";
+
 export interface LoadingScreenOptions {
   container: HTMLElement;
   /** The canvas the background art and the load bar are drawn into. */
@@ -166,6 +170,7 @@ export async function mountLoadingScreen(opts: LoadingScreenOptions): Promise<Lo
   // because those captions have to be in hand as `textOverrides` (see `captions`).
   const lib = new FdfLibrary(vfs);
   await lib.load(LOADING_FDF);
+  layer(lib, OW3_STRINGS);
 
   /**
    * Which seats wear the green band — `LoadingPlayerSlotReadyHighlight`, the reference's
@@ -211,7 +216,8 @@ export async function mountLoadingScreen(opts: LoadingScreenOptions): Promise<Lo
     // …and it must survive `body.in-game`, which the match sets on its way in while this is
     // still the only thing on screen (style.css hides the GLUE screens on that class).
     overlayClass: "fdf-loading",
-    buildRoot: (built) => buildLoadingRoot(built, rows, melee),
+    overrides: [OW3_STRINGS, LOADING_OVERRIDE],
+    buildRoot: (built) => buildLoadingRoot(built, rows, melee, info.isMelee, !!overrides.LoadingMapAuthor),
     hidden: melee
       ? // …and a CUSTOM map on the player panel has no "Game Type:" line: the reference shot of
         // Bleach vs One Piece shows the name, the picture and the players and nothing between.
@@ -492,10 +498,20 @@ function rosterRows(config: MeleeConfig): RosterRow[] {
 }
 
 /** Loading.fdf plus a stamped `LoadingPlayerSlot` per player in the melee panel's container. */
-function buildLoadingRoot(lib: FdfLibrary, rows: RosterRow[], melee: boolean): FdfFrame {
+function buildLoadingRoot(lib: FdfLibrary, rows: RosterRow[], melee: boolean, gameType: boolean, author: boolean): FdfFrame {
   const root = lib.resolveRoot("Loading");
   if (!root) throw new Error("Loading.fdf: no Loading frame");
   if (melee) adopt(root, "LoadingMeleePlayerContainer", buildRoster(lib, rows));
+  // "Created by: …" (src/overrides/ui/Loading.fdf). Under the picture — or, on a melee map, under
+  // the "Game Type:" rows that stand there, and flush left as they are.
+  const by = melee && author ? lib.resolveRoot("LoadingMapAuthor") : null;
+  if (by) {
+    if (gameType) {
+      setProp(by, "SetPoint", [arg("TOP"), str("LoadingMeleeGameTypeValue"), arg("BOTTOM"), num(0), num(-0.008)]);
+      setProp(by, "FontJustificationH", [arg("JUSTIFYLEFT")]);
+    }
+    adopt(root, "LoadingMeleePanel", [by]);
+  }
   // The file's own `SetPoint BOTTOM, "Loading", BOTTOM, 0.0, 0.057`, dropped by the caps
   // correction — see BAR_TEXT_NUDGE.
   setProp(findFrame(root, "LoadingBarText"), "SetPoint", [
@@ -575,6 +591,9 @@ function captions(
     LoadingMeleeMapName: config.mapName ?? info.name,
     LoadingMeleeGameTypeValue: gameType(rows, text),
   };
+  // The author's own colour codes go: the name is gold and nothing else. No author, no line.
+  const author = stripMarkup(info.author).replace(/\s+/g, " ").trim();
+  if (author) out.LoadingMapAuthor = text("CREATED_BY", "Created by: %s").replace("%s", () => `|c${AUTHOR_GOLD}${author}|r`);
   // The names the MATCH will use, letter for letter — a computer as its lobby row read
   // ("Computer+ (Insane)", never a bare "Computer"), and twin names numbered exactly as the
   // owner line and chat number them. The bench goes in too, though it is never listed here,

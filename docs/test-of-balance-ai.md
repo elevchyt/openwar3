@@ -65,6 +65,10 @@ the day rolled for that week (its 4th, 5th or 6th) or at 1 in 8 — and never on
 multiple of 4) while the hero has fewer than seven abilities. **−20% Mob Difficulty** needs a
 difficulty level of at least day + 15, up to day 42; **Spend All Gold** needs day 15 and
 1000 + 25 × day gold; the **−50% Max HP** trades need day 11.
+**v1.24 is simpler**: nineteen kinds, no day-11 gate, and Upgrade All Abilities is the other half of
+the Upgrade Ability button's own roll (`Trig_Upgrade_Ability`, `GetRandomInt(1, 2)`) — so it may be the
+FIRST button on any day but an all-Learn one (day 2 and the multiples of 4, always below seven
+abilities and at 1 in 2 from there on, where days from 22 keep only the first button to Learn).
 
 Every weight in rewards.ts and items.ts is OURS; the map says what a reward does, never which is good.
 

@@ -9,6 +9,7 @@ import joinAddressDialogFdf from "./ui/JoinAddressDialog.fdf?raw";
 import mapSitesDialogFdf from "./ui/MapSitesDialog.fdf?raw";
 import replayBrowserDialogFdf from "./ui/ReplayBrowserDialog.fdf?raw";
 import hotkeyEditorFdf from "./ui/HotkeyEditor.fdf?raw";
+import loadingFdf from "./ui/Loading.fdf?raw";
 import localMultiplayerCreateFdf from "./ui/LocalMultiplayerCreate.fdf?raw";
 import localMultiplayerJoinFdf from "./ui/LocalMultiplayerJoin.fdf?raw";
 import optionsMenuFdf from "./ui/OptionsMenu.fdf?raw";
@@ -117,6 +118,10 @@ export const GLUE_DIALOG_OVERRIDE: FdfOverride = {
 /** Strings the game has no key for. Layered by both screens below — a screen's own override
  *  carries frames, and the labels those frames name live in one place. */
 export const OW3_STRINGS: FdfOverride = { id: "ow3-strings", source: globalStringsFdf };
+
+/** The loading screen's "Created by: <author>" line. Only the frame: ui/loadingScreen.ts adopts it
+ *  itself, because whether there is one, and what it hangs under, is the map's. */
+export const LOADING_OVERRIDE: FdfOverride = { id: "ow3-loading", source: loadingFdf };
 
 /**
  * Options → Gameplay: out with the Game Port and the Chat Support gateway, in with the

@@ -136,4 +136,7 @@ StringList {
     // The game names four races in this table and never a neutral one -- the World Editor's
     // palette calls that column by its PLAYER ("Neutral Passive"), which is not a race.
     NEUTRAL                     "Neutral",
+
+    // The loading screen's line under the minimap (src/overrides/ui/Loading.fdf): who made the map.
+    CREATED_BY                  "Created by: %s",
 }
