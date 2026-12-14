@@ -2,6 +2,7 @@ import type { PickedInstall, InstallFiles } from "./opfs";
 import type { MapFileOps } from "./mapFiles";
 import { isMpqEraInstall, MPQ_ERA_ORDER } from "../vfs/mpqEra";
 import type { RefusedFolder } from "../vfs/version";
+import { type LazyBytes, syncRangeFile } from "./syncRange";
 import {
   fetchCasc, fetchInstallGameText, fetchInstallFile, lazyMapFile,
   type FileUrl, type InstallManifest,
@@ -249,7 +250,11 @@ export async function loadNativeInstall(): Promise<PickedInstall> {
   const mpqEra = isMpqEraInstall(manifest.archives);
   if (mpqEra) {
     for (const name of manifest.archives) {
-      if ((MPQ_ERA_ORDER as readonly string[]).includes(name.toLowerCase())) files.set(name.toLowerCase(), await fetchInstallFile(fileUrl, name));
+      if (!(MPQ_ERA_ORDER as readonly string[]).includes(name.toLowerCase())) continue;
+      // The Android app reads an archive ON DEMAND (assets/syncRange.ts) — fetched whole, a
+      // 1.2x install's ~860 MB was more than a 4 GB tablet's renderer was allowed.
+      const lazy = (bridge() as { platform?: string } | null)?.platform === "android" ? await lazyArchive(fileUrl, name) : null;
+      files.set(name.toLowerCase(), lazy ?? (await fetchInstallFile(fileUrl, name)));
     }
   }
 
@@ -265,4 +270,16 @@ export async function loadNativeInstall(): Promise<PickedInstall> {
   const saveMap = native?.saveMap ? (name: string, bytes: Uint8Array) => native.saveMap!(name, bytes) : undefined;
 
   return { files, casc: manifest.casc && !mpqEra ? await fetchCasc(fileUrl, manifest.casc) : null, customKeys, saveCustomKeys, saveMap, mapFiles: native?.mapFiles };
+}
+
+/** An archive the Android app reads on demand (assets/syncRange.ts): a File with nothing in it,
+ *  carrying the reader the MPQ mount takes instead (vfs/mpqEra.ts `lazy`). Null when the install
+ *  route cannot say the size or does not take a range in the query (then it is fetched whole). */
+async function lazyArchive(fileUrl: (path: string) => string, name: string): Promise<(File & { lazy: LazyBytes }) | null> {
+  const head = await fetch(fileUrl(name), { method: "HEAD" }).catch(() => null);
+  if (!head?.ok || head.headers.get("x-ow3-ranges") !== "query") return null;
+  const size = Number(head.headers.get("x-ow3-size") ?? head.headers.get("content-length") ?? 0);
+  if (!(size > 0)) return null;
+  const url = fileUrl(name);
+  return Object.assign(new File([], name.split("\\").pop() ?? name), { lazy: syncRangeFile(size, (a, b) => `${url}&range=${a}-${b}`) });
 }

@@ -1,3 +1,4 @@
+import type { LazyBytes } from "../assets/syncRange";
 import { MpqDataSource } from "./mpq";
 import { type DataSource, type LoadProgress, normalizeMpqPath } from "./types";
 
@@ -49,7 +50,7 @@ export class MpqEraDataSource implements DataSource {
   /** The archives mounted, lowest first, as the folder spells them. */
   mounted: string[] = [];
 
-  static async open(files: Map<string, { name?: string; arrayBuffer(): Promise<ArrayBuffer> }>, onProgress?: LoadProgress): Promise<MpqEraDataSource> {
+  static async open(files: Map<string, { name?: string; arrayBuffer(): Promise<ArrayBuffer>; lazy?: LazyBytes }>, onProgress?: LoadProgress): Promise<MpqEraDataSource> {
     const source = new MpqEraDataSource();
     const byName = new Map([...files].map(([key, file]) => [key.toLowerCase(), file]));
     const present = MPQ_ERA_ORDER.filter((name) => byName.has(name));
@@ -57,7 +58,8 @@ export class MpqEraDataSource implements DataSource {
       const file = byName.get(name)!;
       const label = file.name ?? name;
       onProgress?.(`Mounting ${label}…`, i / present.length);
-      source.layers.unshift(new MpqDataSource(label, new Uint8Array(await file.arrayBuffer())));
+      // An archive the install reads on demand (a phone's, assets/syncRange.ts) is mounted as one.
+      source.layers.unshift(new MpqDataSource(label, file.lazy ?? new Uint8Array(await file.arrayBuffer())));
       source.mounted.push(label);
     }
     if (!source.layers.length) throw new Error("No Warcraft III archives in this folder.");

@@ -1,5 +1,6 @@
 import mpqParser from "mdx-m3-viewer/dist/cjs/parsers/mpq";
 import { type DataSource, normalizeMpqPath } from "./types";
+import type { LazyBytes } from "../assets/syncRange";
 
 // One WC3 MoPaQ (MPQ v1) archive as a DataSource, backed by mdx-m3-viewer's
 // battle-tested parser (plan §1 "borrow parsing", §3 oracle). Handles the WC3
@@ -17,9 +18,11 @@ export class MpqDataSource implements DataSource {
    */
   fallback: DataSource | null = null;
 
-  constructor(readonly label: string, buffer: Uint8Array) {
+  constructor(readonly label: string, buffer: Uint8Array | LazyBytes) {
     this.archive = new mpqParser.Archive();
-    this.archive.load(buffer, true); // readonly — we never write back
+    // readonly — we never write back. An on-demand archive goes to the patched parser's
+    // `ow3LoadLazy` (assets/syncRange.ts), which the typings do not know of.
+    this.archive.load(buffer as Uint8Array, true);
   }
 
   /**
