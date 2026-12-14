@@ -58,7 +58,7 @@ import { flyHeight, type MissileFlight } from "./missile";
 import { angleDiff } from "./angles";
 import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, immuneToBuff, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -18458,16 +18458,18 @@ export class SimWorld {
     // A HIDDEN unit is no target at all, friend or foe — "You can't order unit to target hidden
     // or locust unit" (SimUnit.hidden). Nobody can click one, so the game has no line for it.
     if ((target.hidden || target.locust) && target.id !== caster.id) return SILENT_REFUSAL; // …nor a Locust one
+    // …nor one OFF THE FIELD: swallowed by a Kodo, loaded, down a mine. It is still in `units`,
+    // and a meal RIDES with its Kodo (tickDevour), so every autocast in reach found it there and
+    // spent its Curse and its Slow on a Footman in a belly.
+    if (isOffField(target) && target.id !== caster.id) return SILENT_REFUSAL;
     if (target.invulnerable && this.hostile(caster, target)) return "Notinvulnerable";
-    // Magic Immunity — "That unit is immune to magic." It refuses the ENEMY's spells and
-    // only those: you cannot Polymorph, Sleep or Storm Bolt a Spell Breaker, but your own
-    // Priest may Inner Fire one, a Druid may Rejuvenate a Dryad and a Shaman may Bloodlust
-    // either, exactly as in the game — `[Amim]`'s "immune to all spells" reads as a tooltip,
-    // not as a rule, and the whole point of fielding Dryads and Spell Breakers is that
-    // they can still be buffed and healed by their own side. Measured with `hostile`, so an
-    // ALLY's caster is on the unit's side (any target that may be friendly may be an
-    // ally's). See MAGIC_IMMUNE_EXEMPT for the dispels the engine lets through regardless.
-    if (target.magicImmune && !MAGIC_IMMUNE_EXEMPT.has(code) && this.hostile(caster, target)) return "Immunetomagic";
+    // Magic Immunity — "That unit is immune to magic." It refuses every spell of the ENEMY's,
+    // and its own side's BUFFS (IMMUNE_REFUSES_BUFF, spells.ts): no Storm Bolt on a Spell
+    // Breaker, and no Bloodlust either. Its own side's heals still land. Measured with
+    // `hostile`, so an ALLY's caster is on the unit's side (any target that may be friendly may
+    // be an ally's). See MAGIC_IMMUNE_EXEMPT for the dispels the engine lets through regardless.
+    if (target.magicImmune && !MAGIC_IMMUNE_EXEMPT.has(code)
+      && (this.hostile(caster, target) || immuneToBuff(caster, target, code))) return "Immunetomagic";
     const flagError = this.targetAllowed(caster, target, flags);
     if (flagError !== null) return flagError;
     // A WARD is a kind of its own, and an OPT-IN one: `ward` is a Targets Allowed word beside
@@ -24207,7 +24209,10 @@ export class SimWorld {
     for (const t of this.units.values()) {
       // A HIDDEN unit is in no area: no spell, item circle or aura around it finds it
       // (SimUnit.hidden). The one enumeration every area handler walks, so it is said once.
-      if (t.hp <= 0 || t.hidden || t.locust) continue; // …and neither is a LOCUST one (SimUnit.locust)
+      if (t.hp <= 0 || t.locust) continue; // …and neither is a LOCUST one (SimUnit.locust)
+      // …nor one swallowed, loaded or down a mine (`hidden` is one of isOffField's own): a Frost
+      // Nova on a Kodo does not reach the Footman inside it.
+      if (isOffField(t)) continue;
       // Too far along either axis is too far: `hypot` is never below either leg, so this drops
       // exactly the units the test below would, without paying for it. Every Moon Well asks
       // this twice a step of the whole map (tickReplenish), and nearly all of the map is out.

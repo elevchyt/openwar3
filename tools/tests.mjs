@@ -93,6 +93,7 @@ export const SUITES = {
     "sim-high-ground-test.cjs",
     "sim-bladestorm-test.cjs",
     "sim-spell-immune-fields-test.cjs",
+    "blood-growth-test.cjs",
     "sim-starfall-test.cjs",
     "sim-tranquility-test.cjs",
     "sim-healing-spray-test.cjs",

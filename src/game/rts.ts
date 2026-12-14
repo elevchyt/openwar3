@@ -1,3 +1,4 @@
+import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
 import { SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
@@ -394,6 +395,7 @@ interface Entry {
   ownBody?: { instance: Instance; modelPath: string };
   baseScale: number; // model scale at full size (buildings scale up while built)
   curScale: number; // last uniform scale applied (avoid redundant sets)
+  bloodGrowth?: BloodGrowth; // how far a Bloodlust has swollen it (game/bloodGrowth.ts)
   birthSeq: number; // "Birth" sequence index (-1 = none → scale-up fallback)
   birthStart: number; // Birth animation frame interval, for scrubbing
   birthEnd: number;
@@ -5406,6 +5408,14 @@ export class RtsController {
   // Scale, vertex colour, fly-height lift and team colour are pure render state on
   // the Entry (the sim doesn't care), so the mutators live here, not in SimWorld.
 
+  /** Draw the body at its own size, times whatever a Bloodlust has added. */
+  private applyScale(e: Entry): void {
+    const scale = e.baseScale * bloodScale(e.bloodGrowth);
+    if (e.curScale === scale) return;
+    e.curScale = scale;
+    e.unit.instance.setUniformScale(scale);
+  }
+
   /** JASS SetUnitScale — the model's full-size scale (the render loop re-applies it,
    *  and building-birth scaling layers on top). WC3 uses scaleX uniformly. */
   setUnitScale(simId: number, scale: number): void {
@@ -6199,8 +6209,12 @@ export class RtsController {
       setZQuat(this.quat, this.sim.drawnFacing(e.simId));
       if (e.ride) this.placeRiding(e, this.loc, this.quat);
       else placeInstance(e.unit.instance, this.loc, this.quat);
+      e.bloodGrowth = stepBloodGrowth(e.bloodGrowth, u.buffs, dt);
       // A reincarnating unit lies where it fell for the whole Reincarnation Delay (lieDown).
-      if (this.lieDown(e, u, dt)) continue;
+      if (this.lieDown(e, u, dt)) {
+        this.applyScale(e);
+        continue;
+      }
       // Workers inside a gold mine vanish; enemy units vanish in the fog of war.
       this.applyVisibility(e, u, this.modelHidden(e.simId), dt);
       // A building the fog has swallowed is a STILL PICTURE: no construction scrub, no
@@ -6256,10 +6270,7 @@ export class RtsController {
         }
         continue; // don't run the normal animation picker while building
       }
-      if (e.curScale !== e.baseScale) {
-        e.curScale = e.baseScale;
-        e.unit.instance.setUniformScale(e.baseScale);
-      }
+      this.applyScale(e);
       // A finished building UPGRADING into its next tier plays the TARGET tier's "Birth"
       // clip, scrubbed to the upgrade timer — the same treatment construction gets, because
       // it is the same thing: that clip exists for no other reason. HumanTower.mdx's is
@@ -6622,6 +6633,9 @@ export class RtsController {
     // reads the instance, so the Death clip, the corpse and the decay are the unit's and not the
     // critter's. The sim has already taken the hex off and played the poof (SimWorld.kill).
     if (e.skinPath && def) this.unskin(simId, def);
+    // …and at its own SIZE: a Bloodlust's growth goes with the life, not over half a second.
+    e.bloodGrowth = undefined;
+    this.applyScale(e);
     // A body killed while riding a carrier (a trigger's KillUnit on a cycloned unit) dies where
     // it STANDS: the corpse is the unit's, and the funnel it was hanging from plays out alone.
     if (e.ride) this.setRide(simId, null);

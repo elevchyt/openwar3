@@ -451,7 +451,7 @@ Adjustment Duration") is the second it then takes to climb to the Destroyer's `m
 (`SimWorld.shiftAltitude`). A paid morph arrives with the new type's `mana0` — 0 — and the
 Destroyer's mana regeneration is −3/s, so its mana comes from `Advm` Devour Magic (+50 hp / +75
 mana per unit devoured, nothing for a FRIENDLY buff — `DataF1` "Ignore Friendly Buffs") and `Aabs`
-Absorb Mana (all of one of your OWN units' mana — `targs1 = player` → `Targetowned`).
+Absorb Mana (one of your OWN units' mana, as much as the Destroyer has room for — `targs1 = player` → `Targetowned`).
 
 ## The Obsidian Statue is the race's only healer
 

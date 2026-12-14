@@ -59,7 +59,7 @@ const UNITS = loadUnitRegistry(vfs);
 
 let failed = 0;
 function check(what, got, want) {
-  const ok = got === want;
+  const ok = Array.isArray(want) ? JSON.stringify(got) === JSON.stringify(want) : got === want;
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"}  ${what}`);
   if (!ok) console.log(`        want ${want}, got ${got}`);
@@ -297,6 +297,26 @@ console.log("\na body wearing a creep's Slow is the camp's to hunt, and an aura 
 //  from (Units\AbilityMetaData.slk's field groups through UI\WorldEditStrings.txt).
 // ======================================================================================
 
+console.log("\nThe Destroyer: Absorb Mana's room, and an immunity its own side's buffs meet too");
+{
+  const w = world();
+  const d = spawn(w, "ubsp", 1000, 1000, 0, 0);
+  const necro = spawn(w, "unec", 1100, 1000, 0, 0);
+  const ghoul = spawn(w, "ugho", 1000, 1100, 0, 0);
+  const { SPELL_HANDLERS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
+  const press = (caster, id, t) => SPELL_HANDLERS[ABILITIES.get(id).code](w.spellApi, caster, ABILITIES.get(id), 1, { x: t.x, y: t.y, targetId: t.id });
+  necro.maxMana = 400;
+  const absorb = (mine, its) => { d.mana = mine; necro.mana = its; press(d, "Aabs", necro); return [d.mana, necro.mana]; };
+  check("50 short of full, it takes 50 and leaves 150", absorb(d.maxMana - 50, 200), [d.maxMana, 150]);
+  check("full, it takes nothing", absorb(d.maxMana, 200), [d.maxMana, 200]);
+  check("with room, it takes the lot", absorb(0, 200), [200, 0]);
+  check("(the Destroyer is magic immune)", d.magicImmune, true);
+  const aim = (id, t) => w.targetError(necro, t, ABILITIES.get(id).targetFlags, ABILITIES.get(id).code);
+  for (const id of ["Ablo", "Ainf", "Auhf", "AUfu", "Aams", "AIuf"]) check(`${id} is refused on it, and not on a Ghoul`, [aim(id, d), aim(id, ghoul)], ["Immunetomagic", null]);
+  press(necro, "Aroa", necro);
+  check("Roar passes it by and reaches the Ghoul beside it", [buffOn(d, "damagePct"), buffOn(ghoul, "damagePct")], [false, true]);
+}
+
 console.log("\nDevour: the creeps' own code, and the Max Creep Level nobody was reading");
 {
   // "Consumes a target unit, slowly digesting it and dealing 5 damage per second to it. If
@@ -314,10 +334,20 @@ console.log("\nDevour: the creeps' own code, and the Max Creep Level nobody was 
   const before = f.hp;
   run(w, null, 4);
   const dps = (before - f.hp) / 4;
+  // A meal rides INSIDE its devourer, so it is always in reach of whoever fights the thing.
+  const sorc = spawn(w, "hsor", 1100, 1000, 1, 1);
+  const slow = sorc.abilities.find((x) => x.code === "Aslo") ?? (sorc.abilities.push({ id: "Aslo", code: "Aslo", level: 1, cooldownLeft: 0, autocastOn: true }), sorc.abilities.at(-1));
+  sorc.mana = sorc.maxMana = 400;
+  const def = ABILITIES.get("Aslo");
+  const pick = () => w.autocastTarget(sorc, 2000, false, "Aslo", false, def.targetFlags, [])?.id ?? null;
+  check("no autocast Slow at a swallowed Footman", [slow.code, pick()], ["Aslo", null]);
+  check("…nor one by hand", w.castError(sorc.id, "Aslo", f.id), "");
+  check("…and no area finds it", w.spellApi.unitsInArea(f.x, f.y, 300).includes(f), false);
   check("…digesting at Advc DataB's 5 a second", Math.round(dps), 5);
   w.kill(dragon);
   check("killing the devourer frees the prey", f.devouredBy, 0);
   check("…alive", f.hp > 0, true);
+  check("…and a target again", pick(), f.id);
 }
 {
   // The Kodo's own row says level 5, so the Dragon (level 10) is refused with the game's own

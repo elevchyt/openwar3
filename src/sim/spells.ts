@@ -1105,7 +1105,8 @@ function enemiesInArea(api: SpellApi, caster: SimUnit, def: AbilityDef, x: numbe
 /** Living allies of `caster` within `radius` of a point (optionally including the caster),
  *  filtered by the ability's Targets Allowed the same way. */
 function alliesInArea(api: SpellApi, caster: SimUnit, def: AbilityDef, x: number, y: number, radius: number, opts: { self?: boolean } = {}): SimUnit[] {
-  return api.unitsInArea(x, y, radius).filter((t) => (opts.self || t !== caster) && api.ally(caster, t) && api.admits(def, t) && api.allows(caster, def, t));
+  return api.unitsInArea(x, y, radius).filter((t) => (opts.self || t !== caster) && api.ally(caster, t) && api.admits(def, t) && api.allows(caster, def, t)
+    && !immuneToBuff(caster, t, def.code));
 }
 
 /** Units struck by a line from the caster toward (tx,ty): within `length` forward
@@ -1430,6 +1431,40 @@ export function worthDispelling(t: SimUnit, units: ReadonlyMap<number, SimUnit>,
 // Essence of Blight is NOT one: it takes no target, and its full-bar refusal is
 // `replenishRefusal`.
 export const HEAL_SPELLS = new Set(["Ahea", "Anhe"]);
+
+/**
+ * The spells a MAGIC-IMMUNE unit is closed to from its OWN side too, by base `code`. `[Amim]` is
+ * "Renders this unit immune to all spells", and the real client means it of a friend's buff: no
+ * Bloodlust, Inner Fire, Roar or Unholy Frenzy on a Destroyer, a Dryad or a Spell Breaker (the
+ * developer's observation; Wowpedia's and NamuWiki's Dryad pages both say the immunity blocks
+ * beneficial magic as well, and that a Dryad gets nothing from Roar).
+ *
+ * A LIST rather than "everything friendly", because what still works is the larger half and no
+ * column tells the two apart: the HEALS ("war3 makes an exception for 'healing' type spells" —
+ * Heal, Holy Light, Death Coil, Rejuvenation, Healing Wave), auras, the dispels, Absorb Mana,
+ * Replenish, the staves, loading and repair. Hostile spells never ask this (targetError).
+ * Aliases arrive under their base code: the creeps' copies, `AIuf` and `AIls` the items.
+ */
+const IMMUNE_REFUSES_BUFF = new Set([
+  "Ablo", // Bloodlust
+  "Ainf", // Inner Fire
+  "Aroa", // Roar
+  "ANbr", // Battle Roar
+  "Auhf", // Unholy Frenzy
+  "AUfa", "AUfu", // Frost Armor, and its autocast row
+  "Alsh", // Lightning Shield
+  "Aams", // Anti-magic Shell
+  "Aivs", // Invisibility
+  "Aspl", // Spirit Link
+  "AHbn", // Banish — no allegiance in its `targs1`, so it may be aimed at a friend
+]);
+
+/** Does `t`'s magic immunity refuse this friendly buff? Asked at the aimed door (`targetError`)
+ *  and by the handlers that hand a buff round an area. The caster's own body is let through:
+ *  what it does to itself is not a spell cast ON it. */
+export function immuneToBuff(caster: SimUnit, t: SimUnit, code: string): boolean {
+  return t.magicImmune && t !== caster && IMMUNE_REFUSES_BUFF.has(code);
+}
 
 /** Friendly buffs whose AUTOCAST is for a unit that is FIGHTING — Bloodlust (`Ablo`, the
  *  Shaman's, and the code behind the Ogre Magi's `ACbb`): attack speed and movement are worth
@@ -1976,7 +2011,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const anchor = api.getUnit(ctx.targetId) ?? caster;
     const group = api
       .unitsInArea(anchor.x, anchor.y, lvl.area || 500)
-      .filter((t) => api.ally(caster, t) && !t.building && !t.isSummon)
+      .filter((t) => api.ally(caster, t) && !t.building && !t.isSummon && !immuneToBuff(caster, t, def.code))
       .slice(0, cap);
     if (group.length < 2) return;
     const ids = group.map((u) => u.id);
@@ -3560,20 +3595,20 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // to the Destroyer." `targs1` = player,vuln,invu: one of YOUR units (targetAllowed answers
   // anyone else with `Targetowned`), from `Rng1` = 900, for no mana and no cooldown. The columns
   // are `DataA1` "Maximum Life Absorbed" = 0 and `DataB1` "Maximum Mana Absorbed" = 99999 — so
-  // all of it, and none of the life. ALL of it leaves the unit even when the Destroyer's pool
-  // cannot hold it: the ability takes rather than tops up, and the tooltip says "all mana".
+  // all of it, and none of the life. But never more than the Destroyer has ROOM for: 50 short of
+  // full, it takes 50 and the unit keeps the rest (the developer's observation of the real client).
   // `AbsorbManaBirthMissile.mdl` flies back from the unit drained (MISSILE_COMES_BACK).
   Aabs: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t || t === caster || t.hp <= 0) return;
     const lvl = def.levelData[rank - 1];
-    const mana = api.burnMana(t, d(lvl, 1, 99999));
+    const mana = api.burnMana(t, Math.min(d(lvl, 1, 99999), caster.maxMana - caster.mana)); // burnMana floors at 0
     const life = Math.min(Math.max(0, t.hp - 1), d(lvl, 0, 0));
     if (life > 0) {
       t.hp -= life;
       api.spellHeal(caster, life);
     }
-    if (mana > 0) caster.mana = Math.min(caster.maxMana, caster.mana + mana);
+    caster.mana += mana;
     if (mana > 0 || life > 0) api.missileBack(t, caster, def);
   },
 
