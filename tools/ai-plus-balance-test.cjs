@@ -27,6 +27,17 @@ const has = (names) => ({ has: (n) => names.includes(n) });
 check("all five markers → Test of Balance", isBalanceScript(has([...BALANCE_SCRIPT_MARKERS, "gg_trg_start"])));
 check("four of five → not", !isBalanceScript(has(BALANCE_SCRIPT_MARKERS.slice(1))));
 check("a melee script → not", !isBalanceScript(has(["gg_trg_Melee_Initialization"])));
+// The hover slab names nobody over its monsters, its listed "Enemies" side included; any other
+// map's computer side keeps its name (customMaps.ts `unnamedSides`).
+{
+  const { unnamedSides } = require(join(REPO, ".sim-build", "src", "ai", "plus", "customMaps.js"));
+  const info = (names) => ({
+    isMelee: false, classification: { isMelee: false, script: { source: names.map((n) => `trigger ${n} = null`).join("\n"), meleeFuncs: [] } },
+    slots: [{ id: 0, controller: "user" }, { id: 20, controller: "computer" }],
+  });
+  check("its computer side goes unnamed on a hover, its players do not", [...unnamedSides(info(BALANCE_SCRIPT_MARKERS))].join() === "20");
+  check("another map's computer side is named", unnamedSides(info(["gg_trg_start"])).size === 0);
+}
 check("seats 0..3 are heroes', 20 is the monsters'", [0, 1, 2, 3].every(isHeroSeat) && !isHeroSeat(20) && !isHeroSeat(23));
 check("markup is stripped", plain("|cffff5e19+32 Base Damage|r|n|cff707370+6 Difficulty Level|r") === "+32 Base Damage +6 Difficulty Level");
 

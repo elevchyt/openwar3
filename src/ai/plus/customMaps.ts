@@ -9,6 +9,7 @@
 // Authority-side AI code must not be pulled into the menu for this: what is imported is the five
 // `map.ts` files, which are constants and predicates.
 
+import type { MapInfo } from "../../world/mapInfo";
 import type { MapClassification } from "../../world/mapKind";
 import { isBalanceScript } from "./balance/map";
 import { isCandyWarScript } from "./candy/map";
@@ -57,4 +58,19 @@ function namesIn(map: MapClassification): { has(name: string): boolean } {
  */
 export function soloComputerSeats(map: MapClassification, taken: ReadonlySet<number>): Set<number> | null {
   return customMapForPlus(map) && isMiniDotaScript(namesIn(map)) ? soloSeats(taken) : null;
+}
+
+/**
+ * The computer sides a map fields whose NAME the hover slab must not print over their units.
+ *
+ * Test of Balance alone, in any version: the developer reports that the original shows no name over
+ * its monsters, and one of their four owners is a side its w3i does name ("Enemies", Player(20)).
+ * Nothing in that record or in the script says why, and other maps' sides are named there ("The
+ * reason it's popping up is because ... they are owned by player 2", Hive Workshop 152122), so this
+ * is one map's exception and not a rule. Read off the map FILE, because a LAN client is never told
+ * which seats the map fields.
+ */
+export function unnamedSides(info: MapInfo): Set<number> {
+  if (info.isMelee || !isBalanceScript(namesIn(info.classification))) return new Set();
+  return new Set(info.slots.filter((s) => s.controller === "computer").map((s) => s.id));
 }

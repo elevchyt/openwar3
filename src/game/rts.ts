@@ -1010,6 +1010,7 @@ export class RtsController {
   // Display names for the owner line ("Computer (Normal)", a human's account name).
   // Seeded from the lobby at match start; a player with no entry falls back to "Player N".
   private playerNames = new Map<number, string>();
+  private unnamedSides: ReadonlySet<number> = new Set();
   // Corpses adopt the dead unit's model instance and sequence it through Death →
   // Decay Flesh → Decay Bone in place, holding the bones until the sim corpse
   // decays (88s). `corpseId` links to the sim corpse so a spell that raises it
@@ -1137,6 +1138,12 @@ export class RtsController {
    *  "(Normal)" / "(Insane)"). */
   setPlayerNames(names: Map<number, string>): void {
     this.playerNames = names;
+  }
+
+  /** The sides whose name the hover slab leaves out (ai/plus/customMaps.ts `unnamedSides`). Their
+   *  name stands everywhere else: chat, `GetPlayerName`, the observer's scoreboard. */
+  setUnnamedSides(sides: ReadonlySet<number>): void {
+    this.unnamedSides = sides;
   }
 
   /** Which slots the lobby seated as COMPUTERS. Their map-placed units hold their ground
@@ -13073,8 +13080,9 @@ export class RtsController {
    *    • another player's unit → the owner's name (red enemy / gold ally); a hero
    *      adds its given name + "Level N". A slot NOBODY is in has no owner line: Test of
    *      Balance gives most of its monsters to Player(21..23), which its w3i never lists, and
-   *      the original names no one over them ("the unit of [an] 'Empty' player … doesn't show
-   *      you name of the player", Hive Workshop on hiding the hover name).
+   *      the original names no one over them ("the unit of "Empty" player then it doesn't show
+   *      you name of the player", Hive Workshop 290932). Its fourth monster side IS listed, and
+   *      is that one map's exception (`unnamedSides`).
    *    • your own unit → nothing, UNLESS it's a hero: its name alone, no level (the
    *      developer's call; the level is on its hero icon and the info panel).
    *    • a neutral-hostile creep → its name + "Level N".
@@ -13113,7 +13121,7 @@ export class RtsController {
         // name here (`playerNames` is the match's seats), and an empty one draws no owner line.
         const shared = this.controls(this.hovered);
         const ally = this.localAlly(u.owner);
-        if (this.playerNames.has(u.owner)) {
+        if (this.playerNames.has(u.owner) && !this.unnamedSides.has(u.owner)) {
           lines.push({ text: this.playerLabel(u.owner), color: shared ? HOVER_OWNER_SHARED : ally ? HOVER_OWNER_ALLY : HOVER_OWNER_ENEMY });
         }
         if (u.isHero) {

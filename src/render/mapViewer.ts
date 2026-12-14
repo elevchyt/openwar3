@@ -162,6 +162,7 @@ import { AI_SCRIPT_FOR } from "../ai";
 import { HERO_SEATS as CANDY_HERO_SEATS, isCandyWarScript } from "../ai/plus/candy/map";
 import { HERO_SEATS as WARCHASERS_HERO_SEATS, isWarChasersScript } from "../ai/plus/warchasers/map";
 import { RACER_SEATS as GRAND_PRIX_SEATS, isGrandPrixScript } from "../ai/plus/grandprix/map";
+import { unnamedSides } from "../ai/plus/customMaps";
 import { isBalanceScript, isHeroSeat as isBalanceHeroSeat } from "../ai/plus/balance/map";
 import { MINI_DOTA_SEATS, PICKER as MINI_DOTA_PICKER, isMiniDotaScript } from "../ai/plus/minidota/map";
 import type { MiniDotaPort } from "../ai/plus/minidota";
@@ -2138,6 +2139,8 @@ export class MapViewerScene {
   private watchedSeats: Array<{ id: number; race: string; team: number; computer: boolean }> = [];
   /** Lobby labels by slot — the owner line, and the Allies dialog's player rows. */
   private playerNames = new Map<number, string>();
+  /** The sides this map's units wear no owner name for (ai/plus/customMaps.ts). */
+  private unnamedSides: ReadonlySet<number> = new Set();
   /** Every chat line this player has heard, AS SAID — the F12 dialog's Chat History and the
    *  Message Log both read it. Kept here rather than in the HUD because it must outlive the
    *  on-screen lines, which expire; and kept raw rather than rendered because the colour a
@@ -2646,9 +2649,12 @@ export class MapViewerScene {
     // name's TRIGSTR_ through war3map.wts), not the w3i bytes — feeding it the w3i was a
     // "No MPQ header" throw that killed the entire map load.
     try {
-      this.mapDisplayName = parseMapInfo(bytes, "").name;
+      const info = parseMapInfo(bytes, "");
+      this.mapDisplayName = info.name;
+      this.unnamedSides = unnamedSides(info);
     } catch {
       this.mapDisplayName = ""; // a nameless log is a poorer log, not a failed boot
+      this.unnamedSides = new Set();
     }
     const minimapBytes = archive.rawBytes("war3mapMap.blp");
     this.minimap = minimapBytes ? blpToCanvas(minimapBytes) : null;
@@ -3449,6 +3455,7 @@ export class MapViewerScene {
     }
     this.humanPlayers = config.slots.filter((s) => s.controller === "user").length;
     this.rts!.setPlayerNames(this.playerNames);
+    this.rts!.setUnnamedSides(this.unnamedSides);
     // Whose placed units hold their ground (see SimUnit.guarding). Set before seeding, since
     // that is when a unit is told whether it has a post.
     this.rts!.setAiPlayers(config.slots.filter((s) => s.controller === "computer").map((s) => s.id));
