@@ -61,8 +61,9 @@ export interface FindHost {
   pick(path: string): Promise<void>;
   /** Show only these maps in the list, in this order — or the open folder again (null). */
   setFilter(paths: string[] | null): void;
-  /** Start reading the folders nobody has opened, so their maps answer by their own names. */
-  warm(): void;
+  /** Read the folders nobody has opened, so their maps answer by their own names. Resolves once
+   *  every map has been read; asking again joins a read already under way. */
+  warm(): Promise<void>;
   /** A search is under way (true) or done (false): the list is empty under its working ring
    *  meanwhile, and its answer goes up all at once. */
   busy(on: boolean): void;
@@ -117,7 +118,7 @@ export class MapFind {
     input.setAttribute("aria-label", PLACEHOLDER);
     input.addEventListener("input", () => this.queue());
     input.addEventListener("keydown", (e) => this.onKey(e));
-    input.addEventListener("focus", () => { this.wantFocus = true; this.host.warm(); });
+    input.addEventListener("focus", () => { this.wantFocus = true; void this.host.warm(); });
     const clear = document.createElement("button");
     clear.type = "button";
     clear.className = "ow3-find-close";
@@ -210,6 +211,7 @@ export class MapFind {
   private queue(): void {
     window.clearTimeout(this.timer);
     const run = ++this.run;
+    this.results = []; // the last word's matches: Enter and the arrows must not pick from them now
     this.host.busy(true);
     this.clear.hidden = !this.input.value;
     this.timer = window.setTimeout(() => void this.search(run), SEARCH_DELAY_MS);
@@ -225,6 +227,14 @@ export class MapFind {
   private async search(run = ++this.run): Promise<void> {
     this.timer = 0;
     const q = this.input.value.trim();
+    // A map's name, colours, player count and kind are all INSIDE its file, so nothing is answered
+    // until every map has been read (the ring is up meanwhile): a row from a folder nobody had
+    // opened was otherwise its bare file name, and a map whose file is named something else was
+    // not found at all. Only the first search of a screen ever waits.
+    if (q) {
+      await this.host.warm();
+      if (run !== this.run) return; // typed past, emptied, or the screen is gone
+    }
     this.results = q ? this.host.results(q) : [];
     this.at = 0;
     this.host.setFilter(q ? this.results : null);

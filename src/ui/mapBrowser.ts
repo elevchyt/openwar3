@@ -60,8 +60,6 @@ const ICON_UMS = "UI\\Widgets\\Glues\\icon-file-ums.blp";
 const mapCache = new Map<string, MapInfo>();
 /** …and the minimap markers of the maps that were actually picked. */
 const previewCache = new Map<string, MapPreview | null>();
-/** The folders whose maps have all been read — the only ones a list may show. */
-const readFolders = new Set<string>();
 /** The install's unit table, loaded on the first map picked (it says which neutral buildings
  *  earn a minimap glyph). Module-level for the same reason as the map cache. */
 let registry: UnitRegistry | null = null;
@@ -172,7 +170,13 @@ export class MapBrowser {
   private cursor: string | null = null;
   /** The screen this browser last filled — the list only takes keys while it is up. */
   private screen: FdfScreen | null = null;
-  private indexing = false; // the background read of every folder is running
+  /** The folders whose maps have all been read — the only ones the list may show. This browser's
+   *  own and not the module's, because what a read fills in is `entries`: kept across screens, it
+   *  called a folder read whose fresh entries still wore their file names. (The parse itself IS
+   *  kept, in `mapCache`, so reading a folder again costs nothing.) */
+  private readonly readFolders = new Set<string>();
+  /** The read of every folder, while it is running — see `indexAll`. */
+  private indexing: Promise<void> | null = null;
   /** The search box is working (ui/mapFind.ts): the list is EMPTY under its ring until the
    *  answer is all in, exactly as it is while a folder is read. */
   private searching = false;
@@ -232,7 +236,7 @@ export class MapBrowser {
         if (this.screen) this.fillList(this.screen);
         else this.onChange();
       },
-      warm: () => void this.indexAll(),
+      warm: () => this.indexAll(),
       // The ring goes up over an EMPTY list, and the answer comes down all at once: rows put up
       // while the search was still picking a map are rows that move under the player's cursor
       // (the developer's call — the same reason a folder is read before it is shown).
@@ -265,10 +269,7 @@ export class MapBrowser {
     const known = new Map(this.entries.map((x) => [x.path, x]));
     this.entries = mapEntries(this.maps).map((x) => (x.path === m.key ? x : known.get(x.path) ?? x));
     const e = this.entries.find((x) => x.path === m.key);
-    readFolders.delete(e?.folder ?? ""); // the new one is read on the way in, its neighbours are cached
-    // A list the search box has narrowed was narrowed before this map existed: ask it again, so
-    // the map the player went and got for that search is among its answers.
-    if (this.filter && this.finder.query) this.filter = this.search(this.finder.query).map((x) => x.path);
+    this.readFolders.delete(e?.folder ?? ""); // the new one is read on the way in, its neighbours are cached
     if (!e) return;
     // The folder was just struck off as read, and `jumpTo` only reads a folder it WALKS INTO —
     // so when the new map lands in the folder already open (Maps\Download, the usual case), the
@@ -276,9 +277,13 @@ export class MapBrowser {
     // here: its old maps are cached, so this is the one new file.
     if (e.folder === this.cwd) {
       this.onChange(); // the ring, while the new map is read
-      await this.readFolder(e.folder);
-      if (!this.alive) return;
     }
+    await this.readFolder(e.folder);
+    if (!this.alive) return;
+    // A list the search box has narrowed was narrowed before this map existed: ask it again, so
+    // the map the player went and got for that search is among its answers — now that it has been
+    // read, and answers by its own name.
+    if (this.filter && this.finder.query) this.filter = this.search(this.finder.query).map((x) => x.path);
     await this.jumpTo(e);
   }
 
@@ -356,7 +361,7 @@ export class MapBrowser {
     // The search box's matches stand in for the folder, and come from every folder — so they
     // are ready whatever the open one is doing, once the search itself has answered.
     const filtered = this.filtered();
-    const ready = !this.searching && (!!filtered || readFolders.has(this.cwd));
+    const ready = !this.searching && (!!filtered || this.readFolders.has(this.cwd));
     const upOneLevel = this.strings?.string("UP_ONE_LEVEL") ?? "(up one level)";
     const rows = !ready ? [] : filtered ?? folderRows(this.entries, this.cwd);
     list.setItems(rows.map((r) => toListItem(r, this.icons, upOneLevel)));
@@ -514,7 +519,7 @@ export class MapBrowser {
         console.warn(`[OpenWar3] couldn't read ${e.path}:`, err);
       }
     }
-    if (this.alive) readFolders.add(folder);
+    if (this.alive) this.readFolders.add(folder);
   }
 
   // --- the keyboard -------------------------------------------------------------------
@@ -559,7 +564,7 @@ export class MapBrowser {
   private onNavKey(key: string): boolean {
     // A list the search box has narrowed is walked as it shows: its matches, best first.
     const filtered = this.filtered();
-    if (!filtered && !readFolders.has(this.cwd)) return false; // still reading: the list takes nothing
+    if (!filtered && !this.readFolders.has(this.cwd)) return false; // still reading: the list takes nothing
     const values = (filtered ?? folderRows(this.entries, this.cwd))
       .filter((r) => isFolder(r) || !r.unsupported)
       .map((r) => (isFolder(r) ? folderValue(r) : r.path));
@@ -652,24 +657,23 @@ export class MapBrowser {
   }
 
   /**
-   * Read every folder's maps in the background, once the player has gone to the search box.
+   * Read every folder's maps, once the player has gone to the search box.
    *
-   * A map's OWN name ("Turtle Rock") lives inside the file; until its folder has been read all
-   * a search has to go on is the file name ("(4)TurtleRock"), which is close enough to find it
-   * and not close enough for every map. So focusing the box starts the read. A folder that lands
-   * re-fills the list (`readFolder` → nothing here) but does not re-run the search: the box
-   * answers its next keystroke with the names that are in by then, and a selection never moves
-   * under a player who has stopped typing.
+   * A map's OWN name ("Turtle Rock"), its colours, its player count and whether it is melee all
+   * live inside the file; until its folder has been read a search has only the file name
+   * ("(4)TurtleRock") to match and to show. So focusing the box starts the read, and the search
+   * WAITS for it (ui/mapFind.ts): the answer goes up once, whole, and never re-sorts itself under
+   * the player. Measured on an install of 303 maps (1.1 GB): about six seconds, once — what is
+   * read is kept for the session (`mapCache`), so the next screen's is instant.
    */
-  private async indexAll(): Promise<void> {
-    if (this.indexing) return;
-    this.indexing = true;
-    const folders = [...new Set(this.entries.map((e) => e.folder))];
-    for (const folder of folders) {
-      if (readFolders.has(folder)) continue;
-      await this.readFolder(folder);
-      if (!this.alive) return;
-    }
+  private indexAll(): Promise<void> {
+    return (this.indexing ??= (async () => {
+      for (const folder of new Set(this.entries.map((e) => e.folder))) {
+        if (this.readFolders.has(folder)) continue;
+        await this.readFolder(folder);
+        if (!this.alive) return;
+      }
+    })().finally(() => { this.indexing = null; }));
   }
 
   dispose(): void {

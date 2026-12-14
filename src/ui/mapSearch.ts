@@ -18,8 +18,8 @@ export interface SearchEntry {
   path: string;
   /** The folder it lives in, "" for the top level. */
   folder: string;
-  /** The map's OWN name once its folder has been read ("Echo Isles"), the file's stem
-   *  ("(2)EchoIsles") until then. Both are matched, so a search works either way. */
+  /** The map's OWN name ("Echo Isles") — every map is read before a search is answered
+   *  (ui/mapFind.ts). The file's name is matched too, so a search works either way. */
   label: string;
 }
 
@@ -52,9 +52,8 @@ export function norm(s: string): string {
  * point: enough to break a tie in favour of where the player is already looking, never enough
  * to let a loose match there beat a tighter one somewhere else.
  *
- * A map is matched by BOTH its own name and its file's — a folder nobody has opened has no map
- * names to offer yet, and the file name is all a search across the whole install has to go on
- * until the background read catches up.
+ * A map is matched by BOTH its own name and its file's: a downloaded map is as often remembered
+ * by what its file was called as by what its author named it.
  */
 export function matchScore(e: SearchEntry, query: string, inCwd: boolean): number {
   const names = [norm(wc3StripMarkup(e.label)), norm(fileStem(e.path))];
