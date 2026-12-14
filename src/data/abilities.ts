@@ -313,6 +313,10 @@ export interface AbilityDef {
   levels: number; // max learnable ranks
   reqLevel: number; // hero level required for rank 1 (ultimates: 6)
   levelSkip: number; // hero levels between ranks (basics: 2 → learn at 1,3,5)
+  /** `priority` — how much a Spell Breaker wants this spell's buff: Bloodlust and Frenzy 11, Inner
+   *  Fire 10, Slow 3, Faerie Fire 2, Curse 1, and 0 on every other row (spells.ts
+   *  `spellStealPlan`). Absent on a hand-built row, which is 0. */
+  stealPriority?: number;
   target: TargetType; // how it's cast (from KNOWN_ABILITIES; "passive" if unknown)
   /** The button draws on no card although the ability is there and can be cast — Channel's
    *  "Visible" option cleared (`shapeChannel`). Distinct from a script's hide, which also stops
@@ -1704,6 +1708,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
       levels,
       reqLevel: num(r, "reqlevel", 0),
       levelSkip: num(r, "levelskip", 0),
+      stealPriority: num(r, "priority", 0),
       target: known ? known.target : "passive",
       targetFlags: normalizeTargetFlags(str(r, "targs1") || ""),
       autocast: !!known?.autocast,

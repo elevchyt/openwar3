@@ -246,6 +246,103 @@ console.log("\nSpell Steal (Asps): a buff the enemy's side hung goes to the Spel
   check("the autocast lifts a Slow with only a Dryad to send it to, and she does not get it", [foot, dryad].map((u) => u.buffs.some((b) => b.group === "slow")), [false, false]);
 }
 
+console.log("\nSpell Steal's order, its recipient and its clock");
+{
+  // Everybody quiet: what is measured is the steal. `lay` runs the spell's own handler, as its cast does.
+  const quiet = (us) => { for (const u of us) { u.weapons = []; for (const a of u.abilities) a.autocastOn = false; } };
+  const lay = (w, code, by, on) => w.applySpellEffect(code, 1, by, { targetId: on.id, x: on.x, y: on.y }, ABILITIES.get(code));
+  const groups = (u) => [...new Set(u.buffs.map((b) => b.group))].filter((g) => ["bloodlust", "innerfire", "slow", "curse", "roar", "rejuv", "frostarmor", "lightningshield", "unholyfrenzy", "hex", "faeriefire", "banish"].includes(g)).sort();
+  const steal = (w, br, t) => { const ab = br.abilities.find((a) => a.code === "Asps"); ab.cooldownLeft = 0; br.mana = br.maxMana; const ok = w.issueCast(br.id, "Asps", t.id); run(w, 1.5); return ok; };
+  const scene = () => {
+    const w = world();
+    const br = spawn(w, "hspt", C, C, 0, 0);
+    const foot = spawn(w, "hfoo", C - 150, C, 0, 0);
+    const grunt = spawn(w, "ogru", C + 400, C, 1, 1);
+    const sham = spawn(w, "oshm", C + 600, C, 1, 1);
+    quiet([br, foot, grunt, sham]);
+    return { w, br, foot, grunt, sham };
+  };
+  check("the priorities are the data's own", ["Ablo", "Afzy", "Ainf", "Aslo", "Afae", "Acrs", "Aroa"].map((id) => ABILITIES.get(id).stealPriority), [11, 11, 10, 3, 2, 1, 0]);
+  {
+    const { w, br, foot, grunt, sham } = scene();
+    lay(w, "Ablo", sham, grunt);
+    run(w, 20);
+    lay(w, "Ainf", sham, grunt);
+    run(w, 0.2);
+    steal(w, br, grunt);
+    check("Inner Fire was laid last, so it goes first, both halves of it", [groups(grunt), foot.buffs.filter((b) => b.group === "innerfire").map((b) => b.kind).sort()], [["bloodlust"], ["armor", "damage"]]);
+    steal(w, br, grunt);
+    check("…then the Bloodlust", [groups(grunt), groups(foot)], [[], ["bloodlust", "innerfire"]]);
+    const left = foot.buffs.find((b) => b.group === "bloodlust").timeLeft;
+    check("…on a full clock: Dur1 60, not what the Grunt had left", left > 57 && left <= 60, true);
+  }
+  {
+    const { w, br, foot, grunt, sham } = scene();
+    lay(w, "Arej", sham, grunt);
+    lay(w, "Aroa", sham, grunt);
+    steal(w, br, grunt);
+    check("no priority: Roar before Rejuvenation", [groups(grunt), groups(foot)], [["rejuv"], ["roar"]]);
+  }
+  {
+    // Nearest to the SPELL BREAKER, not to the Grunt; and past one that wears it already.
+    const { w, br, foot, grunt, sham } = scene();
+    const far = spawn(w, "hfoo", C + 300, C, 0, 0);
+    quiet([far]);
+    lay(w, "Ablo", sham, grunt);
+    steal(w, br, grunt);
+    check("the Footman beside the Spell Breaker has it, not the one beside the Grunt", [groups(foot), groups(far)], [["bloodlust"], []]);
+    lay(w, "Ablo", sham, grunt);
+    steal(w, br, grunt);
+    check("…and the next goes past him to the other", [groups(foot), groups(far), groups(grunt)], [["bloodlust"], ["bloodlust"], []]);
+  }
+  {
+    const { w, br, foot, grunt, sham } = scene();
+    lay(w, "AUfu", sham, grunt);
+    lay(w, "Alsh", sham, grunt);
+    steal(w, br, grunt);
+    check("a Frost Armor and a Lightning Shield stay where they are", [groups(grunt), groups(foot)], [["frostarmor", "lightningshield"], []]);
+    lay(w, "Auhf", sham, grunt);
+    br.mana = br.maxMana;
+    br.abilities.find((a) => a.code === "Asps").cooldownLeft = 0;
+    br.abilities.find((a) => a.code === "Asps").autocastOn = true;
+    run(w, 3);
+    check("the autocast leaves an Unholy Frenzy alone", [groups(grunt).includes("unholyfrenzy"), groups(foot)], [true, []]);
+    br.abilities.find((a) => a.code === "Asps").autocastOn = false;
+    steal(w, br, grunt);
+    check("…and an order takes it, the burn with it", [groups(grunt).includes("unholyfrenzy"), foot.buffs.filter((b) => b.group === "unholyfrenzy").map((b) => b.kind).sort()], [false, ["dot", "haste"]]);
+  }
+  {
+    // The autocast takes the buff the data wants most, though the other unit is nearer.
+    const { w, br, foot, grunt, sham } = scene();
+    const near = spawn(w, "ogru", C + 250, C, 1, 1);
+    quiet([near]);
+    lay(w, "Aroa", sham, near);
+    grunt.buffs = []; // a Roar is an area: the one it caught him in is not the point here
+    lay(w, "Ablo", sham, grunt);
+    br.abilities.find((a) => a.code === "Asps").autocastOn = true;
+    run(w, 1.5);
+    check("the autocast goes for the Bloodlust further off before the Roar nearer", [groups(near), groups(grunt), groups(foot)], [["roar"], [], ["bloodlust"]]);
+  }
+  {
+    // A curse of the other side's, sent back at a hero: his own, shorter, duration.
+    const { w, br, foot, grunt, sham } = scene();
+    w.removeUnit(grunt.id);
+    w.removeUnit(sham.id);
+    const bm = spawn(w, "Obla", C + 300, C, 1, 1, 1);
+    bm.isHero = true; // the table this fixture spawns from does not say so
+    quiet([bm]);
+    lay(w, "Aslo", bm, foot);
+    steal(w, br, foot);
+    const slow = bm.buffs.find((b) => b.group === "slow");
+    check("a Slow sent to a Blademaster lasts the hero's 10 seconds", [groups(foot), !!slow && slow.timeLeft > 8 && slow.timeLeft <= 10], [[], true]);
+    bm.buffs = [];
+    lay(w, "Aply", bm, foot);
+    check("(a sheep)", foot.hexForm !== "", true);
+    steal(w, br, foot);
+    check("a Polymorph is never put on a hero: it is only lifted", [groups(foot), groups(bm), foot.hexForm], [[], [], ""]);
+  }
+}
+
 console.log("\nDark Conversion (ANdc): a commoner sleeps Dur1, then is the caster's zombie");
 {
   const w = world();

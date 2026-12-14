@@ -672,6 +672,11 @@ export interface SimBuff {
    *  when the holder leaves, so it is not a timed buff anybody can end — see spells.ts
    *  `clockedBuff`, which every "is there anything here to dispel" question asks. */
   aura?: boolean;
+  /** The ability row (its id, and the rank) whose CAST laid this, filled in by `applyBuff` — what
+   *  Spell Steal reads the buff's priority and its full duration off. Absent on one no cast laid
+   *  (an attack's rider, an aura's). */
+  spell?: string;
+  spellRank?: number;
   /** How much LARGER the holder is drawn while it wears this, as a fraction — Bloodlust's `Blo3`
    *  (0.3). Picture only (game/bloodGrowth.ts). Absent when there is none. */
   grow?: number;
@@ -18322,6 +18327,10 @@ export class SimWorld {
         if (init.art) existing.art = init.art;
         if (init.buffId) existing.buffId = init.buffId;
         if (init.grow) existing.grow = init.grow;
+        if (init.spell) {
+          existing.spell = init.spell;
+          existing.spellRank = init.spellRank;
+        }
         if (init.procAbility) {
           existing.procAbility = init.procAbility;
           existing.procRank = init.procRank;
@@ -18340,6 +18349,10 @@ export class SimWorld {
     const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
     if (init.level) made.level = init.level; // set only when there is one, like `meld`
     if (init.grow) made.grow = init.grow;
+    if (init.spell) {
+      made.spell = init.spell;
+      made.spellRank = init.spellRank;
+    }
     u.buffs.push(made);
     if (auraPass) this.auraPassHeld.add(made); // a second source this pass raises it, never replaces it
   }
@@ -19826,7 +19839,7 @@ export class SimWorld {
     // one item dispatcher answers (applyItemAbility), as it does for the three item doors; a
     // code with a spell handler of its own still goes the spell way.
     if (!SPELL_HANDLERS[pc.code] && def.code.startsWith("AI")) this.applyItemAbility(u, def, null, pc.targetId, pc.x, pc.y, pc.itemId ?? 0);
-    else this.applySpellEffect(pc.code, pc.rank, u, { targetId: pc.targetId, x: pc.x, y: pc.y }, def);
+    else this.applySpellEffect(pc.code, pc.rank, u, { targetId: pc.targetId, x: pc.x, y: pc.y, ...(pc.auto ? { auto: true } : {}) }, def);
     // A self-invisibility ends the caster's fight as it lands — see dropAggression. Here
     // rather than in the handler because it is an ORDER change and not an effect, and here
     // rather than at each caller because every route into a cast (a click, an autocast, a
@@ -19962,17 +19975,20 @@ export class SimWorld {
       }
       // SPELL STEAL is a dispel that hands on what it takes: it wants a target with a stealable
       // buff on it (spellStealPlan, the handler's own test). Nobody near who can take the buff is
-      // no reason to hold back — it is then a plain dispel. Nearest first, like one.
+      // no reason to hold back — it is then a plain dispel. The buff the data wants most first
+      // (`priority`: a Bloodlust before a Curse), then the nearest.
       if (def.code === "Asps") {
         let best: SimUnit | null = null;
         let bestD = Infinity;
+        let bestP = -Infinity;
         for (const t of this.autocastPool()) {
           if (t.hp <= 0 || t.building || autocastOutOfReach(u, t, range)) continue;
           if (claimed?.has(t.id)) continue;
           if (this.targetError(u, t, def.targetFlags, def.code) !== null) continue;
-          if (!spellStealPlan(this.spellApi, u, def, ab.level, t)) continue;
+          const plan = spellStealPlan(this.spellApi, u, def, ab.level, t, true);
+          if (!plan) continue;
           const dd = Math.hypot(t.x - u.x, t.y - u.y);
-          if (dd < bestD) { bestD = dd; best = t; }
+          if (plan.priority > bestP || (plan.priority === bestP && dd < bestD)) { bestP = plan.priority; bestD = dd; best = t; }
         }
         if (best) return this.issueCast(u.id, def.code, best.id, 0, 0, true);
         continue;
@@ -24372,7 +24388,7 @@ export class SimWorld {
       if (!harmless && this.casting && src && src !== t && this.hostile(src, t)) this.provoke(t, src.id);
       if (buff.group === "ensnare" && src?.isCreep) this.noteEnsnared(src, t);
       const c = this.casting;
-      this.applyBuffInternal(t, c ? { ...buff, buffId: buff.buffId ?? buffIdOf(c.def, c.rank), level: buff.level ?? buffLevel(c.def, c.rank) } : buff);
+      this.applyBuffInternal(t, c ? { ...buff, buffId: buff.buffId ?? buffIdOf(c.def, c.rank), level: buff.level ?? buffLevel(c.def, c.rank), spell: buff.spell ?? c.def.id, spellRank: buff.spell ? buff.spellRank : c.rank } : buff);
     },
     dispel: (t) => this.dispelUnit(t),
     endBuffGroup: (t, group) => {
