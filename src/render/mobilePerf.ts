@@ -105,3 +105,8 @@ export function installDomWriteGuards(): void {
 /** How many frames apart a body IN VIEW that wears a shared skeleton and carries nothing is
  *  re-posed (`ow3DynamicStride`): its matrix follows it every frame, only its clip steps at 30 Hz. */
 export const DYNAMIC_STRIDE = 2;
+
+/** How many sliced steps apart a DORMANT unit takes its turn (SimWorld.dormantStride): one standing
+ *  idle with nothing on it and no enemy within 1 500 units — most of a custom map's creatures. It
+ *  is handed the time it was owed, so it keeps every clock; it only answers a step or three later. */
+export const DORMANT_STRIDE = 4;

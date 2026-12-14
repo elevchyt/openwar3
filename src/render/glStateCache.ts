@@ -227,4 +227,92 @@ export function installGlStateCache(gl: WebGLRenderingContext): void {
     blendS = blendD = -1;
     realBlendSep(...a);
   };
+
+  // --- vertex attributes ------------------------------------------------------------------------
+  // The viewer switches every attribute array off and on again at each program change and sets
+  // every pointer for every batch: ~650 calls a frame in a Mini RPG fight, most of them setting
+  // what is set. Which arrays are on and what each pointer reads belong to the VERTEX ARRAY
+  // OBJECT bound (the default one included), so they are kept per VAO; the ARRAY_BUFFER binding a
+  // pointer captures is global. A VAO made before the cache was installed starts out unknown.
+  interface Ptr { buf: WebGLBuffer | null; size: number; type: number; norm: boolean; stride: number; offset: number }
+  interface VaoState { on: Int8Array; ptr: Array<Ptr | undefined> } // on: 1 on, 0 off, -1 unknown
+  const fresh = (known: boolean): VaoState => ({ on: new Int8Array(32).fill(known ? 0 : -1), ptr: [] });
+  const vaos = new WeakMap<object, VaoState>();
+  const unknownVao = new WeakMap<object, VaoState>(); // a VAO made before the cache: learnt as used
+  let cur = fresh(false); // the default VAO, as it was before the cache
+  const defaultVao = cur;
+  let arrayBuffer: WebGLBuffer | null | undefined = undefined; // undefined: not known yet
+  const realBindBuffer = gl.bindBuffer.bind(gl);
+  own("bindBuffer");
+  g.bindBuffer = (target: number, b: WebGLBuffer | null): void => {
+    if (target === gl.ARRAY_BUFFER) arrayBuffer = b;
+    realBindBuffer(target, b);
+  };
+  const realDeleteBuffer = gl.deleteBuffer.bind(gl);
+  own("deleteBuffer");
+  g.deleteBuffer = (b: WebGLBuffer | null): void => {
+    if (b && arrayBuffer === b) arrayBuffer = null; // GL unbinds it
+    realDeleteBuffer(b);
+  };
+  const realEnableAttrib = gl.enableVertexAttribArray.bind(gl);
+  own("enableVertexAttribArray");
+  g.enableVertexAttribArray = (i: number): void => {
+    if (i < 32 && cur.on[i] === 1) return;
+    if (i < 32) cur.on[i] = 1;
+    realEnableAttrib(i);
+  };
+  const realDisableAttrib = gl.disableVertexAttribArray.bind(gl);
+  own("disableVertexAttribArray");
+  g.disableVertexAttribArray = (i: number): void => {
+    if (i < 32 && cur.on[i] === 0) return;
+    if (i < 32) cur.on[i] = 0;
+    realDisableAttrib(i);
+  };
+  const realPointer = gl.vertexAttribPointer.bind(gl);
+  own("vertexAttribPointer");
+  g.vertexAttribPointer = (i: number, size: number, type: number, norm: boolean, stride: number, offset: number): void => {
+    const p = cur.ptr[i];
+    if (p && arrayBuffer !== undefined && p.buf === arrayBuffer && p.size === size && p.type === type && p.norm === norm && p.stride === stride && p.offset === offset) return;
+    if (arrayBuffer !== undefined) cur.ptr[i] = { buf: arrayBuffer, size, type, norm, stride, offset };
+    realPointer(i, size, type, norm, stride, offset);
+  };
+  const stateOf = (v: object | null): VaoState => {
+    if (!v) return defaultVao;
+    let st = vaos.get(v) ?? unknownVao.get(v);
+    if (!st) unknownVao.set(v, (st = fresh(false)));
+    return st;
+  };
+  // WebGL 2's own VAO calls (render/scene.ts), and the extension's (the viewer's terrain): the
+  // extension object is the same one every getExtension hands out — webgl2Compat's shim included,
+  // whose methods are bound to the context's ORIGINAL ones, so they are replaced here too.
+  const gl2 = gl as unknown as Partial<WebGL2RenderingContext> & Record<string, unknown>;
+  if (typeof gl2.bindVertexArray === "function") {
+    const realBindVao = gl2.bindVertexArray.bind(gl);
+    const realCreateVao = gl2.createVertexArray!.bind(gl);
+    own("bindVertexArray");
+    own("createVertexArray");
+    gl2.bindVertexArray = (v: WebGLVertexArrayObject | null): void => {
+      cur = stateOf(v);
+      realBindVao(v);
+    };
+    gl2.createVertexArray = ((): WebGLVertexArrayObject | null => {
+      const v = realCreateVao();
+      if (v) vaos.set(v, fresh(true));
+      return v;
+    }) as WebGL2RenderingContext["createVertexArray"];
+  }
+  const ext = gl.getExtension("OES_vertex_array_object") as (OES_vertex_array_object & Record<string, unknown>) | null;
+  if (ext) {
+    const realBindVaoOes = ext.bindVertexArrayOES.bind(ext);
+    const realCreateVaoOes = ext.createVertexArrayOES.bind(ext);
+    ext.bindVertexArrayOES = (v: WebGLVertexArrayObjectOES | null): void => {
+      cur = stateOf(v);
+      realBindVaoOes(v);
+    };
+    ext.createVertexArrayOES = (): WebGLVertexArrayObjectOES => {
+      const v = realCreateVaoOes();
+      if (v) vaos.set(v, fresh(true));
+      return v;
+    };
+  }
 }

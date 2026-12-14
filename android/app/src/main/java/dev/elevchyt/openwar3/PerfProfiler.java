@@ -54,14 +54,15 @@ final class PerfProfiler {
                 int secs = intent.getIntExtra("secs", 10);
                 boolean trace = "trace".equals(intent.getStringExtra("mode"));
                 File out = new File(c.getExternalFilesDir(null), trace ? "trace.json" : "profile.cpuprofile");
-                new Thread(() -> run(secs, out, trace), "perf-profiler").start();
+                String cats = intent.getStringExtra("cats"); // `--es cats a,b,c`: the trace's categories
+                new Thread(() -> run(secs, out, trace, cats), "perf-profiler").start();
             }
         };
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, filter, Context.RECEIVER_EXPORTED);
         else ctx.registerReceiver(r, filter);
     }
 
-    private static void run(int secs, File out, boolean trace) {
+    private static void run(int secs, File out, boolean trace, String cats) {
         String sock = "webview_devtools_remote_" + Process.myPid();
         try {
             // The page's target: GET /json over the same socket.
@@ -89,7 +90,8 @@ final class PerfProfiler {
                 if (trace) {
                     // A timeline trace instead (`--es mode trace`): every main-thread task, native
                     // ones included — style, layout, paint, GC — as a Chrome trace file.
-                    send(os, "{\"id\":1,\"method\":\"Tracing.start\",\"params\":{\"categories\":\"devtools.timeline,blink,cc,gpu,v8,disabled-by-default-devtools.timeline\",\"transferMode\":\"ReportEvents\"}}");
+                    String categories = cats != null ? cats : "devtools.timeline,blink,cc,gpu,v8,disabled-by-default-devtools.timeline";
+                    send(os, "{\"id\":1,\"method\":\"Tracing.start\",\"params\":{\"categories\":\"" + categories + "\",\"transferMode\":\"ReportEvents\"}}");
                     Thread.sleep(secs * 1000L);
                     send(os, "{\"id\":2,\"method\":\"Tracing.end\"}");
                     try (FileOutputStream f = new FileOutputStream(out)) {

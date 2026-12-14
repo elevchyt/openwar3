@@ -2041,10 +2041,17 @@ export class GameHud {
     // Last: the two refreshes above are what say which buttons are lit, and the effect is
     // simulated once for all of them (see ModalButtonFx).
     if (perfFlag("nofx")) return;
-    this.modalFx.tick(dtMs);
-    this.heroLevelFx.tick(dtMs);
-    this.questFx.tick(dtMs);
+    // A phone draws the sparkles at 30 Hz, handed both frames' time (render/mobilePerf.ts): each
+    // lit button is a canvas cleared and redrawn, ~2 ms a frame there for a hero's level-up ring.
+    this.fxOwed += dtMs;
+    if (mobilePerf() && (this.hudTurn & 1) === 1) return;
+    const owed = this.fxOwed;
+    this.fxOwed = 0;
+    this.modalFx.tick(owed);
+    this.heroLevelFx.tick(owed);
+    this.questFx.tick(owed);
   }
+  private fxOwed = 0;
 
   /** Redraw the selection-dependent panels right now rather than on the next
    *  animation frame. A control-group or hero hotkey should read as instant: the

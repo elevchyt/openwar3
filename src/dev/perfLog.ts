@@ -333,7 +333,7 @@ class PerfLog {
       for (const r of this.pending) {
         if (r.t !== "sample") continue;
         const c = (r.counts ?? {}) as PerfCounts;
-        console.info(`[perf] ${JSON.stringify({ t: r.t, fps: r.fps, mean: r.mean, p95: r.p95, max: r.max, phase: r.phase, counts: { units: c.units, visible: c.visible, particles: c.particles } })}`);
+        console.info(`[perf] ${JSON.stringify({ t: r.t, fps: r.fps, mean: r.mean, p95: r.p95, max: r.max, steps: (r.rate as Record<string, number> | undefined)?.simSteps, stepMs: (r.worst as Record<string, number> | undefined)?.stepMs, heap: r.heap, phase: r.phase, counts: { units: c.units, visible: c.visible, particles: c.particles } })}`);
       }
       this.pending = [];
       this.flushAt = performance.now() + 1000;

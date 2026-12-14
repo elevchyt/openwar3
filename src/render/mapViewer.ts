@@ -186,7 +186,7 @@ import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
-import { DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, SIM_HZ_MOBILE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
+import { DORMANT_STRIDE, DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, SIM_HZ_MOBILE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
 import { installGlStateCache } from "./glStateCache";
 import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
@@ -11040,6 +11040,12 @@ export class MapViewerScene {
     const world = this.rts?.simWorld;
     const map = this.viewer.map;
     if (!world || !map) return;
+    // A phone looks for new and dead Blood Mages on the frames a step landed (who stands where
+    // changes only then), and between them only swings the spheres it already has.
+    if (mobilePerf() && this.lastSimStep === 0 && !this.paused) {
+      for (const [id, rig] of this.bloodMageSpheres) this.updateSphereRig(id, rig, dt);
+      return;
+    }
     const live = new Set<number>();
     for (const u of world.units.values()) {
       if (u.hp <= 0 || !this.hasSpheres(u.typeId)) continue;
@@ -19216,7 +19222,7 @@ export class MapViewerScene {
     if (seeking) this.sounds?.setLoadingGate(true);
     // A phone's step is spread over the frames before the next one (advanceSliced).
     if (!seeking && this.slicing()) {
-      this.advanceSliced();
+      this.advanceSliced(dt);
       return;
     }
     let steps = 0;
@@ -19353,36 +19359,73 @@ export class MapViewerScene {
     this.renderT = Math.min(done, Math.max(done - 2 * this.simDt, this.renderT));
     return (this.renderT - (done - 2 * this.simDt)) / this.simDt;
   }
-  private static readonly SLICE_MS = 3; // a frame's share of a step's units, at most (ours)
-  private advanceSliced(): void {
+  private static readonly SLICE_MIN_MS = 1; // a frame's share of a step's work, at least (ours)
+  private sliceFrameMs = 1000 / 60; // the frames' running length, ms
+  /** The work one whole sliced step costs (begin, every unit's turn, end), a running average in
+   *  ms: what a frame's share of it is reckoned from (advanceSliced). */
+  private sliceStepMs = 4;
+  private sliceWork = 0; // the step in progress: its work so far, ms
+  /**
+   * The sliced step's driver. REAL TIME COMES FIRST: a frame takes its share of the step work a
+   * second of game needs (`sliceStepMs` × steps per second × this frame's length, with headroom),
+   * never just a fixed slice — on a phone too slow for a fixed 3 ms the game ran in slow motion
+   * (a third of real time on an Exynos 9611 in Mini RPG) while it still drew 50 fps. And once the
+   * next step is already due the step in progress is finished at once, and the owed steps after
+   * it as well (`MAX_SLICED_CATCHUP` a frame); only then does the frame rate give way, never the
+   * game's clock. Debt beyond `MAX_SLICED_DEBT` steps (a stall, the app in the background) is
+   * dropped like a desktop's clamped frame.
+   */
+  private static readonly MAX_SLICED_CATCHUP = 3;
+  private static readonly MAX_SLICED_DEBT = 4;
+  private advanceSliced(frameMs: number): void {
     const rts = this.rts;
     if (!rts) return;
+    if (this.simAccum > MapViewerScene.MAX_SLICED_DEBT * this.simDt) this.simAccum = MapViewerScene.MAX_SLICED_DEBT * this.simDt;
+    // The step in progress is due to be finished when the next one falls due: its remaining work
+    // over the frames left until then (at the frame rate the phone is drawing) is this frame's
+    // share. Paced on progress, not on this frame's own length — a long frame then never buys
+    // itself a longer share, which fed back on itself.
+    this.sliceFrameMs += (Math.min(Math.max(frameMs, 4), 100) - this.sliceFrameMs) * 0.1;
+    const owed = this.sliced ? this.simAccum : this.simAccum - this.simDt; // once this frame's step began
+    const framesLeft = Math.max(1, ((this.simDt - owed) * 1000) / this.sliceFrameMs);
+    const left = Math.max(0.5, (this.sliced ? this.sliceStepMs - this.sliceWork : this.sliceStepMs));
+    const until = performance.now() + Math.max(MapViewerScene.SLICE_MIN_MS, (1.2 * left) / framesLeft);
     let steps = 0;
-    // Too far behind (a stall, a slow phone): owe no more than two steps.
-    if (this.simAccum > 2 * this.simDt) this.simAccum = 2 * this.simDt;
-    const until = performance.now() + MapViewerScene.SLICE_MS;
-    if (!this.sliced && this.simAccum >= this.simDt) {
-      perfLog.begin("sim");
-      this.stepStage = "pre";
-      this.tickPendingBuild(this.simDt);
-      const ok = rts.beginSlicedTick(this.simDt);
-      perfLog.end("sim");
-      if (!ok) return; // a held world: nothing steps
-      this.simAccum -= this.simDt;
-      this.sliced = { phase: "units" };
-      this.stepStage = null;
-    }
-    const s = this.sliced;
-    if (s && s.phase === "units") {
-      perfLog.begin("sim");
-      let done = false;
-      while (!done && performance.now() < until) done = rts.sliceTick(this.simDt, 12);
-      perfLog.end("sim");
-      if (done) s.phase = "end";
-    }
-    // The end goes on a frame of its own unless this one still has room — or the next step is
-    // already due, when nothing may wait.
-    if (s && s.phase === "end" && (performance.now() < until - 1 || this.simAccum >= this.simDt)) {
+    for (;;) {
+      if (!this.sliced) {
+        if (this.simAccum < this.simDt || steps >= MapViewerScene.MAX_SLICED_CATCHUP) break;
+        // A new step starts only while the frame still has room, unless it is owed already twice.
+        if (steps > 0 && performance.now() >= until && this.simAccum < 2 * this.simDt) break;
+        const at = performance.now();
+        perfLog.begin("sim");
+        this.stepStage = "pre";
+        this.tickPendingBuild(this.simDt);
+        if (rts.simWorld) rts.simWorld.dormantStride = perfFlag("nodormant") ? 1 : DORMANT_STRIDE;
+        const ok = rts.beginSlicedTick(this.simDt);
+        perfLog.end("sim");
+        this.stepStage = null;
+        if (!ok) break; // a held world: nothing steps
+        this.simAccum -= this.simDt;
+        this.sliced = { phase: "units" };
+        this.sliceWork = performance.now() - at;
+      }
+      const s = this.sliced!;
+      // Behind: the next step is due already, so this one is finished now, whatever it costs.
+      const behind = this.simAccum >= this.simDt;
+      if (s.phase === "units") {
+        const at = performance.now();
+        perfLog.begin("sim");
+        let done = false;
+        while (!done && (behind || performance.now() < until)) done = rts.sliceTick(this.simDt, 12);
+        perfLog.end("sim");
+        this.sliceWork += performance.now() - at;
+        if (!done) break;
+        s.phase = "end";
+      }
+      // The end goes on a frame of its own unless this one still has room — or the next step is
+      // already due, when nothing may wait.
+      if (!(behind || performance.now() < until - 1)) break;
+      const at = performance.now();
       perfLog.begin("sim");
       this.stepStage = "post";
       rts.endSlicedTick(this.simDt);
@@ -19405,9 +19448,12 @@ export class MapViewerScene {
       if (this.pendingScriptSave !== null || this.pendingScriptLoad !== null) this.servePendingScriptSave();
       if (import.meta.env.DEV) this.devStepHook?.(this.simTick);
       this.sliced = null;
-      steps = 1;
+      this.sliceWork += performance.now() - at;
+      this.sliceStepMs = this.sliceStepMs * 0.8 + this.sliceWork * 0.2;
+      steps++;
     }
     perfLog.tally("simSteps", steps);
+    perfLog.gauge("stepMs", this.sliceStepMs);
     this.lastSimStep = steps * this.simDt * 1000;
     this.simAdvanced += steps * this.simDt;
   }
@@ -19839,7 +19885,9 @@ export class MapViewerScene {
       if (this.waterTint) this.applyWaterTint(); // SetWaterBaseColor, held against a late Water.slk
       this.lightning?.update(wdt / 1000); // age the live bolts; expired ones retire themselves
       this.updateMirrorMissiles(wdt / 1000);
-      this.updateAuraEffects();
+      // A phone re-reads which buffs and auras are worn on the frames a step landed (20 Hz), not on
+      // every frame: they change only on a step, and the effects themselves animate on their own.
+      if (!mobilePerf() || this.lastSimStep > 0 || this.paused) this.updateAuraEffects();
       this.updateRiders(wdt / 1000); // bodies riding a carrier (Cyclone): after the carriers are tracked
       this.updateSpecialFx(wdt / 1000); // script effects: age them, settle Birth→Stand, fog-gate
       this.updateDyingFx(wdt / 1000); // buff art + script effects playing out their Death clip

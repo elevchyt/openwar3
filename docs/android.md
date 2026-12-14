@@ -277,19 +277,29 @@ a Snapdragon 835 in a 4-player melee start (~160 units): ~30 fps before, 55–59
 - **The sim steps at 20 Hz** (`SIM_HZ_MOBILE`) in a game of its own (a networked match and a
   replay keep their rate; a replay records `simHz`), its per-step budgets scaled by
   `SimWorld.stepMul`; each step is **sliced** over the frames before the next one is due
-  (`advanceSliced`: the units' turns a few at a time within 3 ms a frame), and bodies and missiles
-  are drawn between the last three finished steps on a render clock (`RtsController.interpolate`).
-  A sliced game records no replay.
+  (`advanceSliced`), and bodies and missiles are drawn between the last three finished steps on a
+  render clock (`RtsController.interpolate`). **Real time comes first**: a frame takes the share
+  of the step's work (`sliceStepMs`, measured) that finishes it by the time the next one is due,
+  and once that one IS due the step in progress is finished at once and the owed ones after it
+  (three a frame, four owed at most) — the frame rate gives way, never the game's clock. (A fixed
+  3 ms a frame ran Mini RPG at a third of real time on an Exynos 9611.) A sliced game records no
+  replay.
+- **Dormant units** (`DORMANT_STRIDE`, SimWorld.dormantStride): a unit standing idle with nothing
+  on it and no enemy within 1 536 units takes its turn every 4th sliced step with the time it was
+  owed — ~400 of Mini RPG's ~440 forest monsters. The **autocast search** walks a per-step grid of
+  512-unit cells instead of the world (a unit blinked mid-step is found on the next step).
 - **The viewer**: off-screen cells are ticked in turns (`ow3HiddenStride`), map furniture keeps no
   clock off screen (`ow3Static`) and is re-posed at 15 Hz in view (`ow3StaticStride`), a finer
   culling grid (`ow3GridCell` 1024), furniture wearing the same shared skeleton is drawn
   **instanced** (`ow3Instancing`, ModelInstance.ow3BatchKey), the terrain's visible rows are one
   draw per pass (TerrainCull), cliff models with no piece in view are skipped.
 - **The GL state cache** (render/glStateCache.ts) drops calls that set what is set — over half of
-  all calls; the GPU command thread halved.
+  all calls; the GPU command thread halved. Attribute arrays and pointers are kept per vertex array
+  object (the viewer switched every array off and on at each program change).
 - **Half-rate work**: the HUD's card / bag+heroes on alternate frames, the minimap's fog read every
   third redraw, the fog of war re-read at 5 Hz with its passes spread over frames, the medallion at
-  15 Hz, off-camera units synced every other frame, **DOM writes that change nothing** skipped
+  15 Hz, off-camera units synced every other frame, the buttons' sparkles at 30 Hz, which buffs and
+  auras are worn re-read on the frames a step landed, **DOM writes that change nothing** skipped
   (`installDomWriteGuards`).
 
 A **profiling build** (`OW3_PERF_CONSOLE=1`): the page's per-second phase timings in logcat

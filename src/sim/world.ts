@@ -20229,7 +20229,7 @@ export class SimWorld {
     // every step. The same two tests in the same arithmetic.
     const fast = AutocastScan.fast;
     const ux = u.x, uy = u.y, ur = u.radius;
-    for (const t of this.autocastPool()) {
+    for (const t of this.scanGrid ? this.scanNear(ux, uy, range + ur) : this.autocastPool()) {
       if (fast) {
         const lim = range + ur + t.radius + 1;
         const dx = t.x - ux;
@@ -25702,7 +25702,170 @@ export class SimWorld {
     this.tickBegin(dt);
     this.sliceUnits = [...this.units.values()];
     this.sliceAt = 0;
-    this.sliceDone.clear();
+    this.sliceStep++;
+    if (this.dormantStride > 1) {
+      this.markOwnerCells();
+      this.buildScanGrid();
+    }
+  }
+
+  /**
+   * A PHONE's autocast search grid (the sliced step only, render/mobilePerf.ts): every unit by
+   * 512-unit cell, as it stood when the step's units began their turns. An idle caster's search
+   * (`autocastTarget`) then walks the few cells its reach covers instead of the whole world — 44
+   * casters × 500 units a step in a Mini RPG fight, a third of the step. The candidates are taken
+   * in the world's own order, so the pick is the full search's; only a unit moved DURING the
+   * step (a blink, a teleport) is seen where it stood, and found where it is on the next step.
+   * Null outside the sliced units pass: the desktop's step, a replay's and a networked one's
+   * search the whole world, exactly as before.
+   */
+  private scanGrid: Map<number, SimUnit[]> | null = null;
+  private scanIndex = new Map<SimUnit, number>();
+  private scanVersion = -1;
+  private scanMaxRadius = 0;
+  private buildScanGrid(): void {
+    const grid = new Map<number, SimUnit[]>();
+    const index = this.scanIndex;
+    index.clear();
+    const C = SimWorld.DORMANT_CELL;
+    let maxR = 0;
+    const list = this.unitsInOrder();
+    for (let i = 0; i < list.length; i++) {
+      const u = list[i];
+      index.set(u, i);
+      if (u.radius > maxR) maxR = u.radius;
+      const k = Math.floor(u.x / C) * 65536 + Math.floor(u.y / C);
+      const cell = grid.get(k);
+      if (cell) cell.push(u);
+      else grid.set(k, [u]);
+    }
+    this.scanGrid = grid;
+    this.scanVersion = this.unitsVersion;
+    this.scanMaxRadius = maxR;
+  }
+  /** The units within `reach` (plus any unit's radius) of a point, in the world's order — from the
+   *  step's grid; units made since it was built come along whole (they have no cell yet). */
+  private scanNear(x: number, y: number, reach: number): readonly SimUnit[] {
+    const grid = this.scanGrid!;
+    const C = SimWorld.DORMANT_CELL;
+    const r = reach + this.scanMaxRadius + 1;
+    const x0 = Math.floor((x - r) / C), x1 = Math.floor((x + r) / C);
+    const y0 = Math.floor((y - r) / C), y1 = Math.floor((y + r) / C);
+    const out: SimUnit[] = [];
+    let cells = 0;
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cy = y0; cy <= y1; cy++) {
+        const cell = grid.get(cx * 65536 + cy);
+        if (!cell) continue;
+        cells++;
+        for (const u of cell) if (this.units.get(u.id) === u) out.push(u); // not one gone since
+      }
+    }
+    if (this.unitsVersion !== this.scanVersion) {
+      for (const u of this.unitsInOrder()) if (!this.scanIndex.has(u)) out.push(u);
+      cells = 2; // the newcomers are out of order: sort
+    }
+    if (cells > 1) {
+      const index = this.scanIndex;
+      out.sort((a, b) => (index.get(a) ?? 1e9) - (index.get(b) ?? 1e9));
+    }
+    return out;
+  }
+
+  /**
+   * A PHONE's dormant units (render/mobilePerf.ts `DORMANT_STRIDE`): a unit standing idle with
+   * nothing on it, and no enemy of its side within `DORMANT_REACH`, takes its turn every
+   * `dormantStride`-th sliced step, handed the time it was owed. Nothing near it can be
+   * acquired, healed or slowed, nothing wears off it, and every clock it keeps runs on `dt` — so
+   * it does what it would have done, a step or three later. Most of a custom map's units are
+   * that (Mini RPG: ~400 of ~440 monsters in the forest), and each turn is ~30 µs on a phone.
+   * 1 everywhere else — the desktop, a replay, a networked match: their step is exact.
+   */
+  dormantStride = 1;
+  static readonly DORMANT_CELL = 512;
+  static readonly DORMANT_REACH = 3; // cells each way: 1 536 units, past any acquisition range
+  private sliceStep = 0;
+  /** The game time a dormant unit is owed, by unit id (the unit itself alongside: an id can be
+   *  taken over by a new unit). Arrays by id, not maps: this is asked of every unit every step. */
+  private readonly dormantOwed: number[] = [];
+  private readonly dormantOwedBy: Array<SimUnit | undefined> = [];
+  /** Each 512-unit cell's sides this step: one unit of each owner standing in it (a few at most). */
+  private ownerCells = new Map<number, SimUnit[]>();
+  private markOwnerCells(): void {
+    // The id arrays let go of units that are gone, now and then (they are kept by id, not by unit).
+    if (this.sliceStep % 200 === 0) {
+      for (let id = 0; id < this.sliceDoneObj.length; id++) {
+        const done = this.sliceDoneObj[id];
+        if (done && this.units.get(id) !== done) this.sliceDoneObj[id] = undefined;
+        const owed = this.dormantOwedBy[id];
+        if (owed && this.units.get(id) !== owed) {
+          this.dormantOwedBy[id] = undefined;
+          this.dormantOwed[id] = 0;
+        }
+      }
+    }
+    const cells = this.ownerCells;
+    cells.clear();
+    this.nearHostile.clear();
+    const C = SimWorld.DORMANT_CELL;
+    for (const u of this.units.values()) {
+      if (u.hp <= 0) continue;
+      const k = Math.floor(u.x / C) * 65536 + Math.floor(u.y / C);
+      const reps = cells.get(k);
+      if (!reps) cells.set(k, [u]);
+      else if (reps.length < 8 && !reps.some((r) => r.owner === u.owner && r.team === u.team)) reps.push(u);
+    }
+  }
+  private dormant(u: SimUnit): boolean {
+    if (u.order !== "idle" || u.moving || u.isHero || u.building || u.inCombat || u.buffs.length || u.stunned) return false;
+    if (u.pendingCast || u.spawning > 0 || u.reviveT > 0 || u.summonLeft > 0 || u.morphT > 0 || u.portalLeft > 0) return false;
+    const C = SimWorld.DORMANT_CELL;
+    const cx = Math.floor(u.x / C), cy = Math.floor(u.y / C);
+    // Is anyone within reach of this cell an ENEMY of this unit's side, either way round? Asked
+    // once per cell and side a step. Its allies and the neutral by-standers do not wake it: what
+    // they could want of it (a heal, a buff) is only answered a turn or three later.
+    const key = (cx * 65536 + cy) * 64 + ((u.owner + 8) & 63);
+    let near = this.nearHostile.get(key);
+    if (near === undefined) {
+      near = false;
+      const R = SimWorld.DORMANT_REACH;
+      for (let x = cx - R; x <= cx + R && !near; x++) {
+        for (let y = cy - R; y <= cy + R && !near; y++) {
+          const reps = this.ownerCells.get(x * 65536 + y);
+          if (!reps) continue;
+          for (const r of reps) {
+            if (r.owner === u.owner && r.team === u.team) continue;
+            if (this.hostile(u, r) || this.hostile(r, u)) {
+              near = true;
+              break;
+            }
+          }
+        }
+      }
+      this.nearHostile.set(key, near);
+    }
+    return !near;
+  }
+  private nearHostile = new Map<number, boolean>();
+  /** The unit's turn in a sliced step, or — dormant — its share of the turns it is owed. */
+  private sliceTurn(u: SimUnit, dt: number): void {
+    if (this.dormantStride > 1) {
+      const id = u.id;
+      const owed = this.dormantOwedBy[id] === u ? this.dormantOwed[id] : 0;
+      if (this.dormant(u)) {
+        const due = (id + this.sliceStep) % this.dormantStride === 0;
+        if (!due) {
+          this.dormantOwed[id] = owed + dt;
+          this.dormantOwedBy[id] = u;
+          return;
+        }
+      }
+      if (owed) {
+        this.dormantOwed[id] = 0;
+        dt += owed;
+      }
+    }
+    this.tickUnit(u, dt);
   }
 
   /** Up to `count` more units' turns of a sliced step; true once every unit has had one. */
@@ -25713,16 +25876,18 @@ export class SimWorld {
     for (; this.sliceAt < end; this.sliceAt++) {
       const u = list[this.sliceAt];
       if (this.units.get(u.id) !== u) continue; // gone (or replaced) before its turn
-      this.sliceDone.add(u);
-      this.tickUnit(u, dt);
+      this.sliceDoneObj[u.id] = u;
+      this.sliceDoneStep[u.id] = this.sliceStep;
+      this.sliceTurn(u, dt);
     }
     let done = this.sliceAt >= list.length;
     if (done) {
       // …and whoever joined during the step, as `tick`'s live pass would have reached them.
       for (const u of this.units.values()) {
-        if (this.sliceDone.has(u)) continue;
-        this.sliceDone.add(u);
-        this.tickUnit(u, dt);
+        if (this.sliceDoneStep[u.id] === this.sliceStep && this.sliceDoneObj[u.id] === u) continue;
+        this.sliceDoneObj[u.id] = u;
+        this.sliceDoneStep[u.id] = this.sliceStep;
+        this.sliceTurn(u, dt);
       }
       this.sliceUnits = [];
       done = true;
@@ -25732,7 +25897,9 @@ export class SimWorld {
   }
   private sliceUnits: SimUnit[] = [];
   private sliceAt = 0;
-  private readonly sliceDone = new Set<SimUnit>();
+  /** The units that have had this step's turn, by id (see dormantOwed). */
+  private readonly sliceDoneObj: Array<SimUnit | undefined> = [];
+  private readonly sliceDoneStep: number[] = [];
 
   /** The part of a step before the units' turns (`tick`). */
   tickBegin(dt: number): void {
@@ -25783,6 +25950,7 @@ export class SimWorld {
 
   /** The part of a step after the units' turns (`tick`). */
   tickEnd(dt: number): void {
+    this.scanGrid = null; // the units move from here on (see buildScanGrid)
     simProfile.begin("sim.world.move");
     this.pumpPathJob(); // the escalated search in flight gets its slice first (its own span)
     simProfile.begin("sim.world.move.walk");
