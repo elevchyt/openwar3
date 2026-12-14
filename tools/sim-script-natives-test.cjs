@@ -204,16 +204,19 @@ console.log("\nCreateCorpse");
 
 console.log("\nChooseRandomCreep");
 {
-  const row = (id, o) => ({ id, level: 3, isHero: false, isBuilding: false, hostilePal: true, special: false, campaign: false, tilesets: ["*"], ...o });
+  const row = (id, o) => ({ id, race: "creeps", level: 3, isHero: false, isBuilding: false, hostilePal: true, special: false, campaign: false, tilesets: ["*"], ...o });
   const reg = new UnitRegistry(new Map([
     ["nkob", row("nkob", {})],
     ["nhid", row("nhid", { special: true })], // hidden from the palette
-    ["ncam", row("ncam", { campaign: true })], // campaign-only
+    ["nglm", row("nglm", { level: 0, campaign: true })], // a campaign creep IS drawn (measured, units.ts)
+    ["nzom", row("nzom", { race: "undead", campaign: true })], // …and a palette row of another race never is
+    ["h01M", row("h01M", { race: "undead" })], // Test of Balance's 1100-damage Mortar Team
     ["hfoo", row("hfoo", { hostilePal: false })], // not a creep
     ["ntow", row("ntow", { isBuilding: true })],
     ["Nher", row("Nher", { isHero: true })],
     ["nlv5", row("nlv5", { level: 5 })],
-    ["ninf", row("ninf", { level: 8, tilesets: ["C", "O", "K"] })], // the Infernal: Felwood, Outland, Black Citadel
+    ["ndrh", row("ndrh", { level: 8, tilesets: ["C", "O", "K"] })], // Felwood, Outland, Black Citadel
+    ["ninf", row("ninf", { race: "demon", level: 8, tilesets: ["C", "O", "K"] })], // the Infernal, a demon
     ["nnr8", row("nnr8", { level: 8, tilesets: ["I", "N"] })],
   ]));
   const draws = new Set();
@@ -221,13 +224,14 @@ console.log("\nChooseRandomCreep");
   for (let i = 0; i < 20; i++) draws.add(reg.chooseRandomCreep(3, () => (r = (r + 0.37) % 1))?.id);
   check("level 3 draws only the one palette creep of that level", [...draws], ["nkob"]);
   check("level 5 draws its own", reg.chooseRandomCreep(5, () => 0)?.id, "nlv5");
+  check("a campaign creep is in the pool", reg.chooseRandomCreep(0, () => 0)?.id, "nglm");
   check("an empty level draws nothing", reg.chooseRandomCreep(9, () => 0), undefined);
   check("a negative level is any level", reg.chooseRandomCreep(-1, () => 0.99)?.id, "nnr8");
-  // jassdoc: drawn "from the units tied to the map's base tileset" — a Northrend map (Test of
-  // Balance) never draws the Infernal, an Outland one may.
+  // jassdoc: the pool is "the base tileset of the map". The Infernal is a demon, so not even its
+  // own tilesets draw it.
   const at = (ts) => new Set([0, 0.3, 0.6, 0.99].map((x) => reg.chooseRandomCreep(8, () => x, ts)?.id));
   check("level 8 on Northrend: only Northrend's own", [...at("N")], ["nnr8"]);
-  check("level 8 on Outland: only the Infernal", [...at("O")], ["ninf"]);
+  check("level 8 on Outland: the creep, never the Infernal", [...at("O")], ["ndrh"]);
   check("a \"*\" creep is on every tileset", reg.chooseRandomCreep(3, () => 0, "Z")?.id, "nkob");
 }
 

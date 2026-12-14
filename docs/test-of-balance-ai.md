@@ -56,9 +56,12 @@ Every weight in rewards.ts and items.ts is OURS; the map says what a reward does
   IS the pillar's owner. Fixed in the engine, not worked around here.
 - **The day's monsters are `ChooseRandomCreep(level)`**, and the budget is the party's FOOD USED
   (`Trig_wave_units_spawn`: the sum over seats with a hero, the level `GetRandomInt(1, budget mod 11)`),
-  so a level-8 draw is possible on the fourth day. What keeps the real game easy there is the
-  native's POOL: only creeps whose UnitBalance `tilesets` name the map's tileset (or `*`). The map
-  is Northrend (`N`), so the Infernal (`C,O,K`) never comes; drawn off every tileset it did, on day 4.
+  so a level-8 draw is possible on the fourth day. What keeps the waves fair is the native's POOL
+  (`UnitRegistry.chooseRandomCreep`): race `creeps` AND the map's tileset (Northrend, `N`) or `*`.
+  The race is what the author steers by: every stock unit meant for a wave is edited to `creeps`
+  (Footman, Knight, the ordinary Mortar Team…), while the scripted monsters keep the hostile palette
+  flag and are `undead` — `h01M`, a level-2 Mortar Team with 1100 damage, walked in on day 1 while
+  the pool ignored it. The Infernal (a demon, which v1.30 puts on every tileset) is out the same way.
 - **A single-player dialog pauses the game**, so while a person's reward dialog is up the computers
   do not think; they answer a moment after the person does.
 - **Who may press the pillar's heal** is the map's to say (v1.24: Player(0) alone). Every seat asks

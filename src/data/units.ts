@@ -640,22 +640,24 @@ export class UnitRegistry {
     return this.defs.get(id);
   }
   /** ChooseRandomCreep(level) (common.j) — a random creep TYPE of that level, or undefined.
-   *  Nothing in the install states the pool, so it is the one the World Editor's own
-   *  random-creep placement offers: the Neutral Hostile palette (`hostilePal`) less the hidden
-   *  `special` rows, the campaign-only ones, buildings and heroes — 272 stock rows, every
-   *  level 1..10 represented — and of those only the ones that BELONG ON THE MAP'S TILESET
-   *  (UnitBalance `tilesets`, "*" for anywhere). jassdoc's own words for the native: the type
-   *  is drawn "from the units tied to the map's base tileset" (lep.duckdns.org/jassbot/doc/
-   *  ChooseRandomCreep). Without that a Northrend map such as Test of Balance drew the Infernal
-   *  (`ninf`, level 8, `C,O,K` — Felwood, Outland, Black Citadel) on its fourth day, which the
-   *  real client never can. `tileset` undefined skips the filter (no map loaded yet).
+   *  Nothing in the install states the pool, so it was read off the real 1.30.4 client: 4000
+   *  draws at each level on a Lordaeron Summer map gave exactly the rows below, all 28 of them.
+   *   - Neutral Hostile palette (`hostilePal`), not a hidden `special` row, not a building or hero;
+   *   - RACE `creeps`, whatever the palette says. Every `*`-tileset palette row of another race
+   *     (the Zombie `nzom`, undead level 1; the Chaos orcs; the naga) was never drawn. A map
+   *     relies on it: Test of Balance turns each stock unit it wants in its waves to `creeps`
+   *     and keeps its scripted monsters `undead`, so without this day 1 could send `h01M`, a
+   *     level-2 Mortar Team that hits for 1100;
+   *   - on the map's TILESET (UnitBalance `tilesets`, "*" for anywhere), as jassdoc says: "the
+   *     base tileset of the map". `tileset` undefined skips the filter (no map loaded yet).
+   *  The `campaign` flag is NOT asked: the one `*` creep that carries it (`nglm`) was drawn.
    *  A map's custom creep joins it by keeping its base's flags, as a w3u copy does.
    *  `level` < 0 is any level (the rule common.j states for its item twin).
    *  The order is the registry's own (base rows, then the map's), so a seeded RNG draws the
    *  same type on every client. */
   chooseRandomCreep(level: number, rng: () => number, tileset?: string): UnitDef | undefined {
     const ts = tileset?.toUpperCase();
-    const pool = this.all().filter((d) => d.hostilePal && !d.special && !d.campaign && !d.isBuilding && !d.isHero
+    const pool = this.all().filter((d) => d.hostilePal && d.race === "creeps" && !d.special && !d.isBuilding && !d.isHero
       && (level < 0 || d.level === level)
       && (!ts || d.tilesets.includes("*") || d.tilesets.includes(ts)));
     return pool.length ? pool[Math.floor(rng() * pool.length)] : undefined;
