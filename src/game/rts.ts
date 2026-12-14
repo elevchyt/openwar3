@@ -6251,7 +6251,15 @@ export class RtsController {
       let steps = frameSteps;
       if (half >= 0) {
         const inst = e.unit.instance as { isVisible?(c: unknown): boolean };
-        if ((e.simId & 1) !== half && inst.isVisible && !inst.isVisible(camera)) {
+        // Off camera: synced every other step — and one standing idle (nothing about it moves)
+        // every eighth: most of a big custom map's units, and its body is not in view to change.
+        const turn = this.syncTurn;
+        let skip = (e.simId & 1) !== half;
+        if (!skip && ((e.simId >> 1) & 3) !== ((turn >> 1) & 3)) {
+          const su = this.sim.units.get(e.simId);
+          skip = !!su && su.order === "idle" && !su.moving;
+        }
+        if (skip && inst.isVisible && !inst.isVisible(camera)) {
           e.owedDt = (e.owedDt ?? 0) + frameDt;
           e.owedSteps = (e.owedSteps ?? 0) + frameSteps;
           continue;
