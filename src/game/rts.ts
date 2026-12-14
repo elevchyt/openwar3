@@ -6934,7 +6934,7 @@ export class RtsController {
    *  retired after it. Deferred because `dropEntry` splices `this.entries`, and splicing the
    *  array a `for…of` is walking silently skips the next element. */
   private readonly forgotten: Entry[] = [];
-  /** A phone's 30 Hz sim (MapViewerScene.simHz): bodies are drawn BETWEEN their last two step
+  /** A phone's 20 Hz sim (MapViewerScene.simHz): bodies are drawn BETWEEN their last two step
    *  poses at the frame's fraction of the next step (`interpolate`), so units walk at 60 fps on
    *  a sim that steps at 30. `lerping` holds the bodies whose two poses differ. */
   lerpOn = false;

@@ -28,6 +28,44 @@
 import type { DataSource } from "../vfs/types";
 import { tilesetOverlay } from "../vfs/tileset";
 
+/**
+ * A PHONE's assets handed to the viewer from memory (render/mobilePerf.ts): an `ow3mem:` url the
+ * viewer's fetch answers from here (our patch, `__OW3_MEM_FETCH__`). A blob url costs a phone a
+ * copy into the browser's blob store, an object url and a fetch back across the process — for
+ * every model and texture a load touches (~2 s of a Mini RPG loading screen on a Snapdragon 835).
+ * The bytes are let go once the viewer has them; a second ask reads the archive again.
+ */
+let memAssets = false;
+const memBytes = new Map<string, Uint8Array>();
+let memSeq = 0;
+function memUrl(bytes: Uint8Array, read: () => Uint8Array | null): string {
+  const url = `ow3mem:${++memSeq}`;
+  memBytes.set(url, bytes);
+  memReread.set(url, read);
+  return url;
+}
+const memReread = new Map<string, () => Uint8Array | null>();
+export function installMemAssets(): void {
+  if (memAssets) return;
+  memAssets = true;
+  // A scene revokes the urls it was handed when it ends (`created`): an `ow3mem:` one is let go
+  // here, or the old match's archive would stay reachable through its re-read.
+  const revoke = URL.revokeObjectURL.bind(URL);
+  URL.revokeObjectURL = (url: string): void => {
+    if (url.startsWith("ow3mem:")) {
+      memBytes.delete(url);
+      memReread.delete(url);
+    } else revoke(url);
+  };
+  (globalThis as { __OW3_MEM_FETCH__?: (url: string) => Uint8Array | null }).__OW3_MEM_FETCH__ = (url) => {
+    const held = memBytes.get(url);
+    memBytes.delete(url);
+    if (held instanceof Uint8Array) return held;
+    return memReread.get(url)?.() ?? null;
+  };
+}
+if (typeof location !== "undefined" && new URLSearchParams(location.search).has("mobileperf")) installMemAssets();
+
 /** The viewer calls the solver as (src, solverParams) — params carry the map's tileset letter
  *  once war3map.w3i is parsed. */
 export type Solver = (src: unknown, params?: { tileset?: string }) => unknown;
@@ -51,7 +89,7 @@ export function createAssetSolver(vfs: DataSource, mapFiles: MapFileLayer, baseU
     let url = blobUrls.get(key);
     if (url === undefined) {
       const bytes = read(); // MPQ decode is synchronous (mpq.ts)
-      url = bytes ? URL.createObjectURL(new Blob([bytes as BlobPart])) : null;
+      url = !bytes ? null : memAssets ? memUrl(bytes, read) : URL.createObjectURL(new Blob([bytes as BlobPart]));
       blobUrls.set(key, url);
       if (url) created.push(url);
     }

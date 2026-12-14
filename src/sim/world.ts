@@ -25813,8 +25813,13 @@ export class SimWorld {
       const k = Math.floor(u.x / C) * 65536 + Math.floor(u.y / C);
       const reps = cells.get(k);
       if (!reps) cells.set(k, [u]);
-      else if (reps.length < 8 && !reps.some((r) => r.owner === u.owner && r.team === u.team)) reps.push(u);
+      else if (reps.length < 8 && !reps.some((r) => SimWorld.sameSide(r, u))) reps.push(u);
     }
+  }
+  /** One side for the dormancy test. Owner and team do not say it alone: every neutral is owner -1,
+   *  and a critter (passive, nobody's enemy) must not answer for the creep standing beside it. */
+  private static sameSide(a: SimUnit, b: SimUnit): boolean {
+    return a.owner === b.owner && a.team === b.team && !a.neutralPassive === !b.neutralPassive;
   }
   private dormant(u: SimUnit): boolean {
     if (u.order !== "idle" || u.moving || u.isHero || u.building || u.inCombat || u.buffs.length || u.stunned) return false;
@@ -25824,7 +25829,7 @@ export class SimWorld {
     // Is anyone within reach of this cell an ENEMY of this unit's side, either way round? Asked
     // once per cell and side a step. Its allies and the neutral by-standers do not wake it: what
     // they could want of it (a heal, a buff) is only answered a turn or three later.
-    const key = (cx * 65536 + cy) * 64 + ((u.owner + 8) & 63);
+    const key = (cx * 65536 + cy) * 128 + ((u.owner + 8) & 63) * 2 + (u.neutralPassive ? 1 : 0);
     let near = this.nearHostile.get(key);
     if (near === undefined) {
       near = false;
@@ -25834,7 +25839,7 @@ export class SimWorld {
           const reps = this.ownerCells.get(x * 65536 + y);
           if (!reps) continue;
           for (const r of reps) {
-            if (r.owner === u.owner && r.team === u.team) continue;
+            if (SimWorld.sameSide(r, u)) continue;
             if (this.hostile(u, r) || this.hostile(r, u)) {
               near = true;
               break;
@@ -25918,7 +25923,7 @@ export class SimWorld {
     // Sub-phases of `sim.world`, for the log (src/sim/profile.ts). Six spans a step, on a
     // profiler that is a no-op unless a match plugged one in.
     // How many 60 Hz steps this one stands for: 1 on every machine but a phone's, whose sim steps
-    // at 30 Hz (MapViewerScene.simHz). The per-STEP allowances below are rates per 60th of a
+    // at 20 Hz (MapViewerScene.simHz). The per-STEP allowances below are rates per 60th of a
     // second, so a longer step owes that many of them — the same budget per second of game.
     this.stepMul = Math.max(1, Math.round(dt * 60));
     this.longSearchIn -= this.stepMul; // the escalation allowance ages one step — see pathTo
@@ -36833,7 +36838,7 @@ export class SimWorld {
    *  than in step() because tickMovement is the only pass that spends it, and a counter reset
    *  next to what spends it cannot drift away from it. */
   private repathsThisStep = 0;
-  /** 60 Hz steps per step (tick): 1, or 2 on a phone's 30 Hz sim. Read by the AI's order budget too. */
+  /** 60 Hz steps per step (tick): 1, or 3 on a phone's 20 Hz sim. Read by the AI's order budget too. */
   stepMul = 1;
 
   private tickMovement(dt: number): void {

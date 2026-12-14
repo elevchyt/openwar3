@@ -56,7 +56,19 @@ game sees an ordinary mouse:
 | tap, then tap and hold (and drag) | left button held — a selection box |
 | tap, tap | double left click — every unit of that type on screen; on a gold mine, the one click that selects it |
 | one finger, drag | middle button held — drag-pan (on a menu: scrolls the list under the finger) |
-| pinch | wheel — zoom (ours, beyond the brief: a phone has no other zoom) |
+| two fingers, move | drag and zoom the map at once, each finger holding its own point of the ground (on a menu: the wheel) |
+
+**The two-finger map gesture** (`touchGrab`/`touchDrag` in render/mapViewer.ts, the arithmetic in
+render/touchCamera.ts) is the one gesture NOT said as a mouse: the wheel zooms by rungs and the
+middle-button pan by a rate, and neither keeps a finger on its point of the map. The ground under
+each finger is taken at the grab (on the plane through the focus, which stops following the terrain
+while the fingers are down), and every move solves for the camera that puts those two points back
+under the fingers: the ground answer for spread and midpoint first, then fitted on the SCREEN
+(Gauss-Newton over focus and distance). A twist cannot be followed — WC3's camera does not turn —
+and the fit then splits the difference. The limits are the mouse's: the map's camera bounds, which a
+script may have set to one room, and "Maximum Zoom" (the near end is 700 rather than the wheel's
+1250). At a limit the fingers slip, and are back on their points once they return inside it. Either
+finger lifting ends the gesture, and so does a cinematic, a script's camera or a pause.
 
 Timing is read off the touches' own `timeStamp`s, never `performance.now()` or a timer: a match
 drawing slowly delivers events late, and a timer racing the lift turned double taps into holds. The
@@ -221,6 +233,21 @@ still read the header. And a slice is STREAMED (`InstallStore.RangeStream`), nev
 array: the mount's largest slice is 117 MB, which with FileChannel's temporary copy was past the
 app's 256 MB heap and killed the whole app with an OutOfMemoryError.
 
+A 1.2x install's MPQs are read ON DEMAND (assets/syncRange.ts, the MPQ parser's `ow3LoadLazy`):
+the reader is synchronous, so it asks the app through a JavaScript interface
+(`ow3InstallSync.read64`, InstallSyncReader.java) for 256 KB at a time — through the request hook a
+synchronous slice took ~60 ms a megabyte on a Snapdragon 835, the WebView pulling the body through
+its network pipeline in small pieces; the interface hands it over in one, as base64 (a string of
+chars past 127 crossed far slower). The next eight chunks are asked for ahead with ordinary
+requests while the page goes on decoding: a load reads an archive nearly in order.
+
+Loading also keeps two costs off the page's thread: a BLP texture's JPEG chain is decoded in two or
+three workers (render/blpDecode.ts; the texture is made at once from its smallest mipmap and gets
+the whole chain a moment later; a worker that fails to load or crashes hands its textures back to
+the page to decode), and the viewer is handed each asset's bytes from memory (an
+`ow3mem:` url, render/assetSolver.ts) instead of a Blob and an object url per file. Mini RPG's
+loading screen on that phone: ~40 s → ~25 s.
+
 ## A map's right-click menu
 
 Two fingers tapped on a map raise it ([`context-menu.md`](context-menu.md)). "Open file location"
@@ -283,7 +310,8 @@ a Snapdragon 835 in a 4-player melee start (~160 units): ~30 fps before, 55–59
   and once that one IS due the step in progress is finished at once and the owed ones after it
   (three a frame, four owed at most) — the frame rate gives way, never the game's clock. (A fixed
   3 ms a frame ran Mini RPG at a third of real time on an Exynos 9611.) A sliced game records no
-  replay.
+  replay: an input between two slices has no place in a step. A SAVE runs the step in progress to
+  its end first (`finishSlicedStep`), so the file is always the world between two steps.
 - **Dormant units** (`DORMANT_STRIDE`, SimWorld.dormantStride): a unit standing idle with nothing
   on it and no enemy within 1 536 units takes its turn every 4th sliced step with the time it was
   owed — ~400 of Mini RPG's ~440 forest monsters. The **autocast search** walks a per-step grid of

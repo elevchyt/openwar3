@@ -2,6 +2,8 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
 import { installDomWriteGuards } from "../render/mobilePerf";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { App } from "@capacitor/app";
+import { installBlpDecode } from "../render/blpDecode";
+import { installMemAssets } from "../render/assetSolver";
 
 // THE ANDROID APP'S BRIDGE (docs/android.md): `window.ow3native`, the object the desktop app's
 // preload script (electron/preload.cjs) hands the page, said again on Android.
@@ -355,6 +357,8 @@ function wireUpdates(): void {
 function install(): void {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android") return;
   installDomWriteGuards(); // a phone's: writes that change nothing restyle nothing (render/mobilePerf.ts)
+  installBlpDecode(); // a phone's textures decoded off the page's thread (render/blpDecode.ts)
+  installMemAssets(); // …and its assets handed to the viewer without a blob of each (render/assetSolver.ts)
   const w = window as unknown as { ow3native?: unknown };
   if (w.ow3native) return;
   w.ow3native = {

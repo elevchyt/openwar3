@@ -33,6 +33,7 @@ export const SUITES = {
     "w3g-driver-test.cjs",
     "tip-refs-test.cjs",
     "mpq-protection-test.cjs",
+    "mpq-lazy-test.cjs",
     "map-reforged-tables-test.cjs",
     "font-unhint-test.cjs",
     { file: "map-preview-test.cjs", data: true },
@@ -249,6 +250,7 @@ export const SUITES = {
     "pose-interp-test.cjs",
     "direct-link-test.cjs",
     "auto-camera-test.cjs",
+    "touch-camera-test.cjs",
     "observer-view-test.cjs",
     "map-screen-test.cjs",
     "sim-wire-test.cjs",
@@ -265,6 +267,7 @@ export const SUITES = {
     "apm-test.cjs",
     "save-file-test.cjs",
     "save-sim-test.cjs",
+    "sim-sliced-step-test.cjs",
     { file: "save-jass-test.cjs", data: true },
     { file: "save-ai-script-test.cjs", data: true },
       // The @openwar3/ui kit's progress bar (issue #310); Node strips the .ts types itself.

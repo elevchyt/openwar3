@@ -22,6 +22,9 @@ public class MainActivity extends BridgeActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WebView web = getBridge().getWebView();
         web.setWebViewClient(new OW3WebViewClient(getBridge()));
+        // The install's synchronous reads (InstallSyncReader). Added before the page has loaded
+        // (the bridge is still starting it), so the first document already sees it.
+        web.addJavascriptInterface(new InstallSyncReader(this), "ow3InstallSync");
         // The menu music and unit voices start without a touch first, as the desktop app's
         // `autoplay-policy` switch lets them (electron/main.mjs).
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
