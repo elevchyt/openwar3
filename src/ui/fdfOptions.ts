@@ -69,6 +69,10 @@ const PANEL_FRAME: Record<PanelName, string> = {
   video: "VideoPanel",
   sound: "SoundPanel",
 };
+/** The button column on the RIGHT-hand panel, which stays up while the settings frame swings
+ *  away and back — so it is what has to say, visibly, that it is dead meanwhile. */
+const COLUMN_BUTTONS = ["GameplayButton", "VideoButton", "SoundButton", "OKButton", "CancelButton"] as const;
+
 export interface OptionsHandlers {
   /** The live SoundBoard, so the Sound panel is audible as you drag it. */
   sounds?: SoundBoard | null;
@@ -208,13 +212,16 @@ export async function mountOptions(
    * frame as it lands. `fadePanels` puts an exit at the start of the window it is given and
    * an entrance at the end, so handing it the two clip lengths is all the timing there is.
    *
-   * Re-entrant clicks are dropped: the screen is inert for the duration anyway, but the
-   * category buttons live on the OTHER panel and stay up throughout.
+   * The screen is inert for the duration, and the button column — which lives on the OTHER
+   * panel and stays up throughout — is GREYED until the frame has landed, as every other glue
+   * transition greys the buttons it leaves (GlueManager.goTo). Those buttons alone and not
+   * `setAllDisabled`: the arriving panel's controls must not fade up grey and then pop.
    */
   async function showPanel(panel: PanelName): Promise<void> {
     if (panel === activePanel || swapping) return;
     swapping = true;
     screen.setInteractive(false);
+    syncColumn(screen);
     try {
       const { death, birth } = h.swapPanel?.() ?? { death: 0, birth: 0 };
       const leaving = screen.frame(PANEL_FRAME[activePanel]);
@@ -225,8 +232,15 @@ export async function mountOptions(
       if (arriving) await fadePanels([arriving], "in", birth);
     } finally {
       swapping = false;
+      syncColumn(screen);
       screen.setInteractive(true);
     }
+  }
+
+  /** The button column is live unless a swap is under way. Asked by every build too, so a
+   *  resize mid-swap does not hand back live-looking buttons. */
+  function syncColumn(s: FdfScreen): void {
+    for (const name of COLUMN_BUTTONS) s.setEnabled(name, !swapping);
   }
 
   function applyPanelState(s: FdfScreen): void {
@@ -239,6 +253,7 @@ export async function mountOptions(
   /** (Re)fill every widget from the working copy — called on first build and each rebuild. */
   function bind(s: FdfScreen): void {
     applyPanelState(s);
+    syncColumn(s);
     for (const d of OPTION_DEFS) bindOne(s, d);
     // "Maximum Zoom:"'s edit box, kept in step with its slider (ui/maxZoomRow.ts).
     bindMaxZoomRow(s, {
