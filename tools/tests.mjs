@@ -132,6 +132,7 @@ export const SUITES = {
     "ai-plus-warchasers-test.cjs",
     "ai-plus-grandprix-test.cjs",
     "ai-plus-balance-test.cjs",
+    "shop-slots-test.cjs",
     "ai-plus-minidota-test.cjs",
     "ai-plus-army-test.cjs",
     { file: "ai-plus-hidden-creep-test.cjs", data: true },

@@ -479,6 +479,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   measured curve; 3/255 from the real ones), a missing `DISPASBTN<X>` IS `DISBTN<X>` — and last
   a flat fuchsia square, (255, 0, 255), drawn rather than an empty slot. An `Art` may list one icon per LEVEL
   (`iconAt`), which `rlev` upgrade effects advance.
+- **Shop cards:** of two buttons that want one cell, the one that was there FIRST keeps it — a shop's
+  own ability before any ware, a script's wares in the order it stocked them
+  ([`src/data/shopSlots.ts`](src/data/shopSlots.ts), read off the real client).
 - **Minimap markers:** a MELEE match (the w3i flag, or a script that runs the whole melee init)
   wears our own house letters, gold ball and camp discs
   ([`src/ui/minimapMarkers.ts`](src/ui/minimapMarkers.ts), the developer's pick); any other map
@@ -1193,7 +1196,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   tooltip says (items.ts), the pillar is the unit the script names as the draft's building. It picks
   its hero AFTER the people (14 s at most — the script's own timer picks at 30), rolls one of four
   builds so a party of computers differs, and ranks staying alive beside the pillar: retreat, kite,
-  the roast and the vial. Three traps: the detection markers must be SCALAR globals (an array global is
+  the roast and the vial. WHO the monsters are on decides a retreat, not the life alone (`stanceOf`,
+  `balance/front.ts`), and its summons and illusions follow it when it is quiet and go in first
+  (`minionPass`, `lead`). Three traps: the detection markers must be SCALAR globals (an array global is
   in `globalArrays`); a unit SOLD by a player-owned shop belongs to its BUYER (`completeTrain` — the
   pillar is Player(0)'s, and every hero used to be born Red's); and a script sound named the Reforged
   way (`Sound/Interface/Warning.flac`) is found as the install's `.wav` (`SoundBoard.scriptSoundPath`).
