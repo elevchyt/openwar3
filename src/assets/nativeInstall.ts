@@ -281,5 +281,5 @@ async function lazyArchive(fileUrl: (path: string) => string, name: string): Pro
   const size = Number(head.headers.get("x-ow3-size") ?? head.headers.get("content-length") ?? 0);
   if (!(size > 0)) return null;
   const url = fileUrl(name);
-  return Object.assign(new File([], name.split("\\").pop() ?? name), { lazy: syncRangeFile(size, (a, b) => `${url}&range=${a}-${b}`) });
+  return Object.assign(new File([], name.split("\\").pop() ?? name), { lazy: syncRangeFile(size, (a, b) => `${url}&range=${a}-${b}`, name) });
 }

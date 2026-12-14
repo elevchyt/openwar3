@@ -1550,10 +1550,10 @@ index f8f11b10761fef9f217186d917dc2582043a35b4..c1fd179cacf98132f4e3cac1ab0dca5a
          this.y = y;
          this.width = width;
 diff --git a/dist/cjs/viewer/handlers/blp/texture.js b/dist/cjs/viewer/handlers/blp/texture.js
-index 26347d6d988194c95415c2a40597123e80bd61a2..3d28cc4165be8474ed4005abfe3ce7265f762b9c 100644
+index 26347d6d988194c95415c2a40597123e80bd61a2..475cd392aefcc4b7502c18ee144f1c1f862068d0 100644
 --- a/dist/cjs/viewer/handlers/blp/texture.js
 +++ b/dist/cjs/viewer/handlers/blp/texture.js
-@@ -29,28 +29,58 @@ class BlpTexture extends texture_1.default {
+@@ -29,28 +29,93 @@ class BlpTexture extends texture_1.default {
              gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
          }
          const mipmaps = image.mipmaps();
@@ -1576,6 +1576,41 @@ index 26347d6d988194c95415c2a40597123e80bd61a2..3d28cc4165be8474ed4005abfe3ce726
 +        const ow3 = globalThis.__OW3_VIDEO__;
 +        const atlas = image.width > image.height;
 +        const drop = atlas ? 0 : Math.max(0, Math.min(ow3 ? ow3.textureMipDrop | 0 : 0, mipmaps - 1));
++        // OpenWar3: a phone decodes a JPEG texture's chain OFF the page's thread (src/render/blpDecode.ts,
++        // installed as `__OW3_BLP_DECODE__`). The texture is made now from its SMALLEST mipmap -- a
++        // few pixels, decoded here -- and the whole chain is put in when the worker hands it back:
++        // a blurred skin for a frame or two instead of the page standing still while it decodes.
++        const decodeAsync = globalThis.__OW3_BLP_DECODE__;
++        if (decodeAsync && image.content === image_1.CONTENT_JPG && mipmaps > 2 && !image.fakeMipmaps() && isPOT) {
++            let width = image.width;
++            let height = image.height;
++            for (let i = 0; i < drop; i++) {
++                width = Math.ceil(width / 2);
++                height = Math.ceil(height / 2);
++            }
++            this.width = width;
++            this.height = height;
++            const small = image.getMipmap(mipmaps - 1);
++            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
++            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, small);
++            this.webglResource = id;
++            const levels = [];
++            for (let i = drop; i < mipmaps; i++)
++                levels.push(i);
++            decodeAsync(image.uint8array, levels).then((mips) => {
++                if (this.webglResource !== id || gl.isContextLost()) return;
++                gl.bindTexture(gl.TEXTURE_2D, id);
++                let w = width;
++                let h = height;
++                for (let k = 0; k < mips.length; k++) {
++                    gl.texImage2D(gl.TEXTURE_2D, k, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(mips[k].data.buffer));
++                    w = Math.ceil(w / 2);
++                    h = Math.ceil(h / 2);
++                }
++                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
++            }, () => undefined); // the smallest mip stays: a blurred skin, never a hole
++            return;
++        }
          // If there is one mipmap, or fake mipmaps, or it's an NPOT image, use just the first mipmap. Otherwise load all of them.
          if (mipmaps === 1 || image.fakeMipmaps() || !isPOT) {
 +            // Nothing to drop here: there is no chain to climb down, and re-sampling the single
@@ -5675,3 +5710,42 @@ index 2ae99b7f8f6167035bd01cf13339de280c3f402c..64281c010591f82e43696323f024f66e
          let computedLocation;
          let computedRotation;
          let computedScaling;
+diff --git a/dist/cjs/common/fetchdatatype.js b/dist/cjs/common/fetchdatatype.js
+index 3a8324edacd5b50672e5b57fb00c0b55acd91c62..6d8898c0952106cad370b7a5ef3bf4411a95db2b 100644
+--- a/dist/cjs/common/fetchdatatype.js
++++ b/dist/cjs/common/fetchdatatype.js
+@@ -13,6 +13,34 @@ exports.fetchDataType = void 0;
+  *     "blob" => Blob
+  */
+ async function fetchDataType(path, dataType) {
++    // OpenWar3: an `ow3mem:` url is an asset the page already holds (src/render/assetSolver.ts,
++    // a phone's): its bytes are handed over as they are, with no Blob made of them and no fetch.
++    const mem = globalThis.__OW3_MEM_FETCH__;
++    if (mem && typeof path === 'string' && path.startsWith('ow3mem:')) {
++        const bytes = mem(path);
++        if (!bytes) {
++            return { ok: false, error: 'Http Error', data: null };
++        }
++        if (dataType === 'image') {
++            path = URL.createObjectURL(new Blob([bytes]));
++        }
++        else {
++            let data;
++            if (dataType === 'text') {
++                data = new TextDecoder().decode(bytes);
++            }
++            else if (dataType === 'bytes') {
++                data = bytes;
++            }
++            else if (dataType === 'blob') {
++                data = new Blob([bytes]);
++            }
++            else {
++                data = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
++            }
++            return { ok: true, data };
++        }
++    }
+     if (dataType === 'image') {
+         // Promise wrapper for an image load.
+         return new Promise((resolve) => {

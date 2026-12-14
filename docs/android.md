@@ -221,6 +221,20 @@ still read the header. And a slice is STREAMED (`InstallStore.RangeStream`), nev
 array: the mount's largest slice is 117 MB, which with FileChannel's temporary copy was past the
 app's 256 MB heap and killed the whole app with an OutOfMemoryError.
 
+A 1.2x install's MPQs are read ON DEMAND (assets/syncRange.ts, the MPQ parser's `ow3LoadLazy`):
+the reader is synchronous, so it asks the app through a JavaScript interface
+(`ow3InstallSync.read64`, InstallSyncReader.java) for 256 KB at a time — through the request hook a
+synchronous slice took ~60 ms a megabyte on a Snapdragon 835, the WebView pulling the body through
+its network pipeline in small pieces; the interface hands it over in one, as base64 (a string of
+chars past 127 crossed far slower). The next eight chunks are asked for ahead with ordinary
+requests while the page goes on decoding: a load reads an archive nearly in order.
+
+Loading also keeps two costs off the page's thread: a BLP texture's JPEG chain is decoded in two or
+three workers (render/blpDecode.ts; the texture is made at once from its smallest mipmap and gets
+the whole chain a moment later), and the viewer is handed each asset's bytes from memory (an
+`ow3mem:` url, render/assetSolver.ts) instead of a Blob and an object url per file. Mini RPG's
+loading screen on that phone: ~40 s → ~25 s.
+
 ## A map's right-click menu
 
 Two fingers tapped on a map raise it ([`context-menu.md`](context-menu.md)). "Open file location"

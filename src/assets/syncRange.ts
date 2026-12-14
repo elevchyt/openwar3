@@ -19,23 +19,85 @@ export interface LazyBytes {
   ow3ReadSync(at: number, length: number): Uint8Array;
 }
 
-const CHUNK = 1 << 20;
+const CHUNK = 1 << 18;
 /** Chunks kept, most recently used last — 48 MB. A load reads an archive's files roughly in
  *  the order they were packed, so a small window catches nearly every repeat. */
-const MAX_CHUNKS = 48;
+const MAX_CHUNKS = 192;
+/** How many chunks past the one being read are asked for ahead of time (`readAhead`). Ours. */
+const READ_AHEAD = 8;
 
-/** `rangeUrl(start, endInclusive)` is the URL of those bytes of the file. */
-export function syncRangeFile(size: number, rangeUrl: (start: number, end: number) => string): LazyBytes {
+/** The Android app's synchronous reader (android/…/InstallSyncReader.java): the bytes as a
+ *  Latin-1 string, one char a byte, or null. */
+interface SyncReader {
+  read64(path: string, start: number, length: number): string | null;
+}
+
+/** `rangeUrl(start, endInclusive)` is the URL of those bytes of the file; `path` its install path,
+ *  for the app's synchronous reader when it has one (a far quicker way in than a synchronous
+ *  request — see InstallSyncReader). */
+/** Base64 to bytes: the engine's own decoder where it has one (Chrome 140+), else `atob`. */
+function fromBase64(b64: string): Uint8Array {
+  const native = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64;
+  if (native) return native(b64);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k);
+  return out;
+}
+
+export function syncRangeFile(size: number, rangeUrl: (start: number, end: number) => string, path?: string): LazyBytes {
+  const reader = path !== undefined ? (globalThis as { ow3InstallSync?: SyncReader }).ow3InstallSync : undefined;
   const cache = new Map<number, Uint8Array>();
+  const chunks = Math.ceil(size / CHUNK);
+  /** Chunks on their way in by an ordinary (asynchronous) request — see `readAhead`. */
+  const coming = new Set<number>();
+  const keep = (i: number, bytes: Uint8Array): void => {
+    cache.set(i, bytes);
+    if (cache.size > MAX_CHUNKS) cache.delete(cache.keys().next().value!);
+  };
+  /**
+   * The next few chunks, asked for now WITHOUT waiting: a load reads an archive nearly in order,
+   * so by the time the reader gets there they are usually in. A synchronous request holds the
+   * page while the app reads the folder (a fifth of a phone's loading screen was spent so), and
+   * hands the bytes over as text to be unpicked one by one; these arrive as an ArrayBuffer while
+   * the page goes on decoding. A chunk asked for synchronously while one of these is still on its
+   * way is simply read twice.
+   */
+  const readAhead = (i: number): void => {
+    for (let j = i + 1; j <= i + READ_AHEAD && j < chunks; j++) {
+      if (cache.has(j) || coming.has(j)) continue;
+      coming.add(j);
+      const start = j * CHUNK;
+      const end = Math.min(size, start + CHUNK);
+      fetch(rangeUrl(start, end - 1))
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((buf) => {
+          if (buf.byteLength === end - start && !cache.has(j)) {
+            keep(j, new Uint8Array(buf));
+          }
+        })
+        .catch(() => undefined) // the synchronous read is still there to fall back on
+        .finally(() => coming.delete(j));
+    }
+  };
   const chunk = (i: number): Uint8Array => {
     const hit = cache.get(i);
     if (hit) {
       cache.delete(i);
       cache.set(i, hit);
+      readAhead(i);
       return hit;
     }
+    readAhead(i);
     const start = i * CHUNK;
     const end = Math.min(size, start + CHUNK);
+    const b64 = reader ? reader.read64(path!, start, end - start) : null;
+    if (b64 !== null) {
+      const bytes = fromBase64(b64);
+      if (bytes.length !== end - start) throw new Error(`install read [${start},${end}): ${bytes.length} bytes`);
+      keep(i, bytes);
+      return bytes;
+    }
     const xhr = new XMLHttpRequest();
     xhr.open("GET", rangeUrl(start, end - 1), false);
     xhr.overrideMimeType("text/plain; charset=x-user-defined");
@@ -45,8 +107,7 @@ export function syncRangeFile(size: number, rangeUrl: (start: number, end: numbe
     const bytes = new Uint8Array(text.length);
     for (let k = 0; k < text.length; k++) bytes[k] = text.charCodeAt(k) & 0xff;
     if (bytes.length !== end - start) throw new Error(`install read [${start},${end}): ${bytes.length} bytes`);
-    cache.set(i, bytes);
-    if (cache.size > MAX_CHUNKS) cache.delete(cache.keys().next().value!);
+    keep(i, bytes);
     return bytes;
   };
   return {
