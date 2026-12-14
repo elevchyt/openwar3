@@ -12,7 +12,7 @@ const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "balance", f));
 const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, insideWall, WALL_WARN } = B("map.js");
-const { scoreReward, chooseReward, abilityTaste, BUILDS } = B("rewards.js");
+const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS } = B("rewards.js");
 const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE } = B("items.js");
 
 const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEngages } = B("front.js");
@@ -90,7 +90,7 @@ check("holding: what is in the pillar's heal is fought, what is still out is wai
 check("…unless it is already hitting the pillar or the hero", holdEngages(foeAt(5, 1200, 9), pil, 1) && holdEngages(foeAt(5, 1200, 1), pil, 1) && !holdEngages(foeAt(5, 1600, 1), pil, 1));
 
 // --- rewards ----------------------------------------------------------------------------------
-const ctx = (build, over = {}) => ({ build, wave: 8, pillarHp: 1, hasMana: true, summons: 0, ...over });
+const ctx = (build, over = {}) => ({ build, wave: 8, pillarHp: 1, hasMana: true, summons: 0, learned: 0, abilityRun: 0, ...over });
 const pick = (build, texts, over) => chooseReward(texts.map((text) => ({ text })), ctx(build, over), () => 0.5).text;
 
 // The three rules, for every build, in both versions' wording.
@@ -107,6 +107,16 @@ const TRADES = [
   "Spend All |cffffff00Gold|r for |cff00ff00x1.5 Agility|r",
   "|cf0ff4f06Unlearn Blizzard|r",
 ];
+// Every wording the two versions raise a seat's difficulty in (v1.30's `PLAYER_STATE_RESOURCE_FOOD_USED`).
+const HARDER = [
+  "|cffff5e19+500 Base Damage|r|n|cff707370+3 Difficulty Level|r",
+  "|cffc0c0c0+90 Armor|r|n|cff707370+6 Difficulty Level|r",
+  "|cffff0000+3% Life Steal|r|n|cff707370+3 Difficulty Level|r",
+  "|cffbc8000-10% Attack Cooldown|r|n|cff707370+4 Difficulty Level|r",
+  "|cff0045ffCrown of Kings +5|r|n|cff707370+8 Level Difficulty|r",
+  "+10 Armor|n|cff707370+7 Difficuly Level|r", // v1.24
+  "|ccfff0000Hard",
+];
 const PLAIN = "|cffbcffff+25 Movement Speed|r";
 for (const build of BUILDS) {
   for (const bad of [...PAID_WITH_THE_PILLAR, ...TRADES]) {
@@ -114,18 +124,57 @@ for (const build of BUILDS) {
   }
   check(`${build}: the pillar's price is the worst thing on any dialog`,
     PAID_WITH_THE_PILLAR.every((p) => TRADES.every((t) => scoreReward(p, ctx(build)) < scoreReward(t, ctx(build)))));
-  check(`${build}: a spell is learnt before a number is taken`,
+  check(`${build}: the first spell is learnt before a number is taken`,
     pick(build, ["|cffff0000+16 Strength|r", "|cffffff00Learn Slow", "|cffc0c0c0+4 Armor|r"]) === "|cffffff00Learn Slow");
-  check(`${build}: "+6 Difficulty Level" costs more than the damage it comes with`,
-    scoreReward("|cffff5e19+32 Base Damage|r|n|cff707370+6 Difficulty Level|r", ctx(build)) < scoreReward("|cffff5e19+16 Base Damage|r", ctx(build)));
-  check(`${build}: v1.24's misspelt "Difficuly" is still read as a cost`,
-    scoreReward("+10 Armor|n|cff707370+7 Difficuly Level|r", ctx(build)) < scoreReward("|cffc0c0c0+4 Armor|r", ctx(build)));
+  check(`${build}: a harder wave is never taken, whatever it comes with or beside`,
+    HARDER.every((h) => [...PAID_WITH_THE_PILLAR, ...TRADES, PLAIN].every((o) => pick(build, [h, o]) === o)));
   check(`${build}: v1.30's vote is answered Balanced`, pick(build, ["|ccfff0000Hard", "|ccf1fdf00Balanced"]) === "|ccf1fdf00Balanced");
   check(`${build}: the ending's question is answered NO`, pick(build, ["|cffff0000YES|r", "|cffff0000NO|r"]) === "|cffff0000NO|r");
   check(`${build}: a hurt pillar is mended before a number is taken`,
     pick(build, ["|cff00ff00+75% Missing Health for Pillar|r", PLAIN, "|cffc0c0c0+4 Armor|r"], { pillarHp: 0.3 }) === "|cff00ff00+75% Missing Health for Pillar|r");
   check(`${build}: …and a whole one is not`,
     pick(build, ["|cff00ff00Heal 75% of missing health for Pillar|r", "|cffc0c0c0+4 Armor|r"], { pillarHp: 1 }) === "|cffc0c0c0+4 Armor|r");
+}
+check("every raise is read as one, and a reduction is not", HARDER.every(raisesDifficulty)
+  && !raisesDifficulty("|cffff8080-20% Mob Difficulty Level|r") && !raisesDifficulty(PLAIN) && !raisesDifficulty("|ccf1fdf00Balanced"));
+check("of two raises and nothing else, the smaller", pick("bruiser", [HARDER[1], HARDER[0]]) === HARDER[0]);
+
+// THE MIX. Twenty-eight days drawn as v1.30's `Trig_Reward_Round` draws them: days 2, 4, 8, 12 … are
+// five Learn buttons until the hero is full, and every other day is ONE ability button and four of
+// the rest. A computer that only ever took the ability is what this is here to keep from coming back.
+{
+  const rand = ((a) => () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff))(7);
+  const any = (l) => l[Math.floor(rand() * l.length)];
+  const NAMES = ["Summon Water Elemental", "Blizzard", "Chain Lightning", "Critical Strike", "Bash", "Evasion", "Slow", "Hex", "Holy Light", "Devotion Aura",
+    "Brilliance Aura", "Blink", "Storm Bolt", "Thunder Clap", "Mirror Image", "Hardened Skin", "Command Aura", "Cripple", "Healing Wave", "Immolation"];
+  const REST = [["+16 Strength", "+16 Agility", "+16 Intelligence", "+300 Max HP", "+25 Health Regen"], ["+30 Base Damage", HARDER[0]], ["+6 Armor", HARDER[1]],
+    ["+2% Life Steal", HARDER[2]], ["-7% Attack Cooldown", HARDER[3]], ["Spend All Gold for x1.3 Strength"], TRADES, ["Heal 75% of missing health for Pillar", "+40% Pillar HP progression"],
+    ["Crown of Kings +5", HARDER[4]], ["x2 Claws of Attack +9"], ["Two 700 HP 47 DMG guardians"], ["+30 Movement Speed", "+100 Attack Range"], ["-20% Mob Difficulty Level"],
+    ["+2 Strength per Level", "+2 Agility per Level", "+2 Intelligence per Level"], ["+20% Spell Damage"], ["+20% Summons Damage"]];
+  for (const build of BUILDS) {
+    let mixed = 0, ability = 0, harder = 0, learnt = 0, full = 0, early = 0;
+    for (let g = 0; g < 200; g++) {
+      let learned = 1, abilityRun = 1;
+      for (let wave = 1; wave <= 28; wave++) {
+        const learnDay = learned < 7 && (wave === 2 || wave % 8 === 0 || (wave < 25 && wave % 4 === 0));
+        const others = [...REST].sort(() => rand() - 0.5).slice(0, 4).map(any);
+        const first = learned < 7 && wave < 15 ? `Learn ${any(NAMES)}` : rand() < 0.5 ? `x2 Upgrade ${any(NAMES)}` : `-30% Cooldown for ${any(NAMES)}`;
+        const texts = learnDay ? Array.from({ length: 5 }, () => `Learn ${any(NAMES)}`) : [first, ...others];
+        const t = chooseReward(texts.map((text) => ({ text })), ctx(build, { wave, learned, abilityRun }), rand).text;
+        if (raisesDifficulty(t)) harder++;
+        if (!learnDay) { mixed++; if (isAbilityReward(t)) ability++; if (wave === 1 || wave === 3) early += isAbilityReward(t) ? 1 : 0; }
+        if (isLearnReward(t)) learned++;
+        abilityRun = isAbilityReward(t) ? abilityRun + 1 : 0;
+      }
+      learnt += learned;
+      if (learned >= 6) full++;
+    }
+    const share = ability / mixed;
+    if (process.env.SHOW) console.log(build, "ability share", share.toFixed(2), "days 1+3", (early / 400).toFixed(2), "learnt", (learnt / 200).toFixed(1), "full", full);
+    check(`${build}: on a day with a choice it takes an ability sometimes, and something else more often (${Math.round(share * 100)} %)`, share > 0.08 && share < 0.5);
+    check(`${build}: and still ends with a full hand of abilities`, learnt / 200 >= 6);
+    check(`${build}: never once a harder wave`, harder === 0);
+  }
 }
 // The builds differ — which is the point of having them.
 const STATS = ["|cffff0000+16 Strength|r", "|cff00ff00+16 Agillity|r", "|cff3763ff+16 Intelligence|r", "|cffe42828Two 1100 HP 111 DMG summons"];

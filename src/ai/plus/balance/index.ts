@@ -13,7 +13,7 @@ import {
   dist, hazardOf, insideWall, isHeroSeat, type Pt,
 } from "./map";
 import { fromSeveralSides, holdEngages, isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
-import { chooseReward, isSummonName, type Build, type RewardCtx } from "./rewards";
+import { chooseReward, isAbilityReward, isLearnReward, isSummonName, type Build, type RewardCtx } from "./rewards";
 
 // Computer+ on Test of Balance — a HERO beside the pillar.
 //
@@ -93,6 +93,10 @@ interface Brain {
   // --- dialogs
   dialogId: number;
   dialogAt: number;
+  /** The abilities it has learnt off the dialogs, and how many of its last rewards in a row were an
+   *  ability's (rewards.ts `RewardCtx`). */
+  learned: number;
+  abilityRun: number;
   /** What lay on the ground when it last chose a reward: anything new by the pillar is its own. */
   claimKnown: number[];
   claimUntil: number;
@@ -281,7 +285,7 @@ export class BalanceAi {
       }, plus, "human"),
       build: null,
       heroId: 0, pickSeen: -1, peopleDoneAt: -1, pickDelay: 0, pickTried: new Map(),
-      dialogId: 0, dialogAt: 0, claimKnown: [], claimUntil: -1,
+      dialogId: 0, dialogAt: 0, learned: 0, abilityRun: 0, claimKnown: [], claimUntil: -1,
       target: 0, targetAt: -Infinity, stance: "fight", chasedAt: -Infinity, kiteUntil: 0, kiteNext: 0, holdUntil: -1, holdRest: 0, holdIdle: -1, leadSince: -1, minionOrders: new Map(), blindSince: -1,
       orderKey: "", orderAt: -Infinity,
       pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
@@ -548,9 +552,13 @@ export class BalanceAi {
       pillarHp: pillar ? pct(pillar) : 1,
       hasMana: !!hero && hero.maxMana > 0,
       summons: hero ? hero.abilities.filter((a) => isSummonName(this.host.abilities.get(a.id)?.name ?? "")).length : 0,
+      learned: b.learned,
+      abilityRun: b.abilityRun,
     };
     const choice = chooseReward(d.buttons, ctx, b.rng);
     if (!choice) return;
+    if (isLearnReward(choice.text)) b.learned++;
+    b.abilityRun = isAbilityReward(choice.text) ? b.abilityRun + 1 : 0;
     // What the choice puts on the ground is this seat's: a "x2 Tome of Power" is made in the item
     // rect by the pillar (`CreateItemLoc('tkno', GetRectCenter(gg_rct_item_spawn))`), and so is an
     // item reward the hero's bag had no room for.

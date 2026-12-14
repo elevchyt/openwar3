@@ -46,7 +46,16 @@ past and future, so the design rule of the whole module is: **read words, not id
 1. **The pillar is never paid with** — "-500 Pillar Health for +80 Strength" scores below everything.
 2. **The hero is not traded away** — "-50% Max HP for…", "Spend All Gold for…", and "Unlearn" (taken
    only when a full hero's whole dialog is Unlearns, and then the ability the build wants least).
-3. **A harder wave is a cost** — "+6 Difficulty Level" is charged against what it comes with.
+3. **The waves are never made harder** (the developer, 2026-12-14) — "+6 Difficulty Level" is refused
+   whatever it comes with, and so is the vote's "Hard" (`raisesDifficulty`). v1.30 adds a raise to the
+   seat's food used, and every reward that does it says so on its button.
+
+**Abilities are not everything** (the developer, 2026-12-14). The first button of every day is an
+ability's and whole days (2, 4, 8, 12, 16, 20) are nothing but Learn buttons, so a Learn that outscored
+every number meant a computer took nothing else until its hero was full. What learning is worth now
+falls with the abilities it has (`LEARN_WORTH`), and each ability reward in a row makes the next worth
+less (`ABILITY_AGAIN`). Over four live v1.30 matches: an ability on 44 of the 116 days with a choice,
+and a harder wave 0 times out of the 67 it was offered.
 
 Every weight in rewards.ts and items.ts is OURS; the map says what a reward does, never which is good.
 
