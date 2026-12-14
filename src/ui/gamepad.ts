@@ -99,9 +99,10 @@ export interface GamepadMatchHost {
   /** Would a left click at this client point, in the world with no order armed, select a bare
    *  gold mine? The touch layer's single tap only moves the cursor there (ui/touchControls.ts). */
   tapSelectsMine(clientX: number, clientY: number): boolean;
-  /** Touch: take hold of the ground under these fingers (client points, one or two). From now
+  /** Touch: take hold of the ground under these two fingers (client points). From now
    *  until `touchRelease`, `touchDrag` moves and zooms the camera so the ground point each finger
-   *  went down on stays under that finger. False when the camera is not the player's to move. */
+   *  went down on stays under that finger, as far as the camera's limits let it. False when
+   *  the camera is not the player's to move. */
   touchGrab(points: ReadonlyArray<readonly [number, number]>): boolean;
   /** …the same fingers, moved (in the same order as they were grabbed). */
   touchDrag(points: ReadonlyArray<readonly [number, number]>): void;

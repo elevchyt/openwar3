@@ -19,8 +19,7 @@ import { matchHost, virtualMouse } from "./gamepad";
 // The two-finger map gesture is the one thing NOT said as a mouse: the wheel zooms in rungs and
 // the middle button pans by a rate, and neither can keep a finger on its point of the map. It
 // speaks to the camera directly (`touchGrab`/`touchDrag`, render/mapViewer.ts), which solves for
-// the view that puts both held points back under their fingers — and lets the map be zoomed
-// further out and dragged past its edge than the mouse may, so a finger never has to slip.
+// the view that puts both held points back under their fingers, within the limits the mouse has.
 //
 // It does not invent a second input path. Every gesture is replayed through the GAMEPAD's drawn
 // cursor (`virtualMouse`, ui/gamepad.ts) — the same hit test, the same pointer/mouse/click
@@ -49,7 +48,7 @@ const DOUBLE_SLOP = 40;
 const HOLD_MS = 250;
 /** Two fingers that land within this of each other land TOGETHER: the click goes between them. */
 const TOGETHER_MS = 120;
-/** How far the fingers must spread or close before two fingers are a pinch, not a tap. */
+/** How far two fingers must spread, close or slide before they are a pinch, not a tap. */
 const PINCH_SLOP = 24;
 /** Pixels of spread per wheel notch. */
 const PINCH_NOTCH = 36;
@@ -220,7 +219,8 @@ function onMove(e: TouchEvent): void {
     const d = spread(t, b) - spread0;
     if (mode === "two") {
       // Two fingers that MOVE are no longer a right click: spread, closed, or slid together.
-      const slid = Math.hypot(t.clientX - startX, t.clientY - startY) > TAP_SLOP || Math.hypot(b.clientX - secondX, b.clientY - secondY) > TAP_SLOP;
+      // The pinch's own slop, not the single tap's: two fingers landing roll further than one.
+      const slid = Math.hypot(t.clientX - startX, t.clientY - startY) > PINCH_SLOP || Math.hypot(b.clientX - secondX, b.clientY - secondY) > PINCH_SLOP;
       if (!slid && Math.abs(d) <= PINCH_SLOP) return;
       mode = "pinch";
       spread0 += Math.sign(d) * PINCH_SLOP;

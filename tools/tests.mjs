@@ -249,6 +249,7 @@ export const SUITES = {
     "pose-interp-test.cjs",
     "direct-link-test.cjs",
     "auto-camera-test.cjs",
+    "touch-camera-test.cjs",
     "observer-view-test.cjs",
     "map-screen-test.cjs",
     "sim-wire-test.cjs",

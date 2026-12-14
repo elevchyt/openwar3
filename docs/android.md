@@ -58,16 +58,17 @@ game sees an ordinary mouse:
 | one finger, drag | middle button held — drag-pan (on a menu: scrolls the list under the finger) |
 | two fingers, move | drag and zoom the map at once, each finger holding its own point of the ground (on a menu: the wheel) |
 
-**The two-finger map gesture** (`touchGrab`/`touchDrag` in render/mapViewer.ts) is the one gesture
-NOT said as a mouse: the wheel zooms by rungs and the middle-button pan by a rate, and neither keeps
-a finger on its point of the map. The ground under each finger is taken at the grab (on the plane
-through the focus, which stops following the terrain while the fingers are down), and every move
-solves for the camera that puts those two points back under the fingers: the ground answer for
-spread and midpoint first, then fitted on the SCREEN (Gauss-Newton over focus and distance). Only a
-twist cannot be followed — WC3's camera does not turn — and the fit then splits the difference.
-The touch zoom runs from 700 to 6000 (the wheel's 1250…"Maximum Zoom"), and on a touch screen the
-focus may go half a view, at least 3000, past the whole terrain, so a finger does not slip at a
-limit. Either finger lifting ends the gesture.
+**The two-finger map gesture** (`touchGrab`/`touchDrag` in render/mapViewer.ts, the arithmetic in
+render/touchCamera.ts) is the one gesture NOT said as a mouse: the wheel zooms by rungs and the
+middle-button pan by a rate, and neither keeps a finger on its point of the map. The ground under
+each finger is taken at the grab (on the plane through the focus, which stops following the terrain
+while the fingers are down), and every move solves for the camera that puts those two points back
+under the fingers: the ground answer for spread and midpoint first, then fitted on the SCREEN
+(Gauss-Newton over focus and distance). A twist cannot be followed — WC3's camera does not turn —
+and the fit then splits the difference. The limits are the mouse's: the map's camera bounds, which a
+script may have set to one room, and "Maximum Zoom" (the near end is 700 rather than the wheel's
+1250). At a limit the fingers slip, and are back on their points once they return inside it. Either
+finger lifting ends the gesture, and so does a cinematic, a script's camera or a pause.
 
 Timing is read off the touches' own `timeStamp`s, never `performance.now()` or a timer: a match
 drawing slowly delivers events late, and a timer racing the lift turned double taps into holds. The
