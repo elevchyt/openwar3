@@ -1126,7 +1126,7 @@ unspent and the comment says so.
 | `Atau` | Taunt | the nearest DataA enemies inside `Area1` are put on the caster, DataD pulses DataE apart (`taunts`) |
 | `Agra` | War Club | the tree in reach comes out; slot DataC (0-based) down, DataD up, for DataE strikes — the Giant's "Upgrade" clips (`SimUnit.warClub`) |
 | `Aesn` | Sentinel | the owl on the nearest standing tree, a detecting sight of DataB for DataE |
-| `Asps` | Spell Steal | a buff the target's own side hung goes to the caster's side, a curse the other way; autocast only when there is a recipient (`spellStealPlan`) |
+| `Asps` | Spell Steal | a buff the target's own side hung goes to the caster's side, a curse the other way, never onto a magic-immune unit (the Spell Breaker included); with no recipient it is a plain dispel (`spellStealPlan`) |
 | `Apos` | Possession (RoC) | `Aps2` with no hold: the soul leaves at the cast, and the body changes hands where it lands |
 | `ANsu` | Submerge | the morph toggle (DataA ⇄ `UnitID1`) |
 | `Amfl` | Mana Flare | a CHANNEL; an enemy cast inside `Area1` costs its caster cost × DataA/DataB, capped DataC/DataD, under `[Bmfl]`'s `MFPB` bolt (`flareStrike`) |

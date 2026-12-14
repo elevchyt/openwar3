@@ -215,7 +215,35 @@ console.log("\nSpell Steal (Asps): a buff the enemy's side hung goes to the Spel
   check("the press is accepted", w.issueCast(breaker.id, "Asps", grunt.id), true);
   run(w, 1.5);
   check("the Grunt has lost its Bloodlust", grunt.buffs.some((b) => b.group === "bloodlust"), false);
-  check("…and the Spell Breaker (the only friend in Area1) wears it", breaker.buffs.some((b) => b.group === "bloodlust" && b.sourceId === breaker.id), true);
+  check("…and nobody has it: the Spell Breaker, the only friend in Area1, is magic immune", breaker.buffs.some((b) => b.group === "bloodlust"), false);
+}
+{
+  // A magic-immune unit is passed over for one further away that is not, both ways round.
+  const w = world();
+  const breaker = spawn(w, "hspt", C, C, 0, 0);
+  const second = spawn(w, "hspt", C + 250, C + 100, 0, 0);
+  const foot = spawn(w, "hfoo", C - 200, C, 0, 0);
+  const grunt = spawn(w, "ogru", C + 300, C, 1, 1);
+  const shaman = spawn(w, "oshm", C + 500, C, 1, 1);
+  for (const u of [breaker, second, foot, grunt, shaman]) { u.weapons = []; for (const a of u.abilities) a.autocastOn = false; }
+  const has = (u, g) => u.buffs.some((b) => b.group === g);
+  w.spellApi.applyBuff(grunt, { kind: "haste", group: "bloodlust", timeLeft: 40, sourceId: shaman.id, value: 0.25, value2: 0.4, buffId: "Bblo" });
+  check("a steal with a Footman in reach is accepted", w.issueCast(breaker.id, "Asps", grunt.id), true);
+  run(w, 1.5);
+  check("…the Footman has it, not the nearer second Spell Breaker", [grunt, second, breaker, foot].map((u) => has(u, "bloodlust")), [false, false, false, true]);
+}
+{
+  // A curse on a friend, with only an immune enemy near to send it to: lifted, and nobody wears it.
+  const w = world();
+  const breaker = spawn(w, "hspt", C, C, 0, 0);
+  const foot = spawn(w, "hfoo", C + 200, C, 0, 0);
+  const dryad = spawn(w, "edry", C + 400, C, 1, 1);
+  for (const u of [breaker, foot, dryad]) { u.weapons = []; for (const a of u.abilities) a.autocastOn = false; }
+  w.spellApi.applyBuff(foot, { kind: "slow", group: "slow", timeLeft: 40, sourceId: dryad.id, value: 0.6, value2: 0.25, buffId: "Bslo" });
+  // Left to its AUTOCAST: no recipient is no reason to hold back.
+  breaker.abilities.find((a) => a.code === "Asps").autocastOn = true;
+  run(w, 3);
+  check("the autocast lifts a Slow with only a Dryad to send it to, and she does not get it", [foot, dryad].map((u) => u.buffs.some((b) => b.group === "slow")), [false, false]);
 }
 
 console.log("\nDark Conversion (ANdc): a commoner sleeps Dur1, then is the caster's zombie");

@@ -19960,9 +19960,9 @@ export class SimWorld {
         if (t) return this.issueCast(u.id, def.code, t.id, 0, 0, true);
         continue;
       }
-      // SPELL STEAL is a dispel that has to have somewhere to PUT what it takes: a target with a
-      // stealable buff on it AND a recipient on the far side of the exchange (spellStealPlan,
-      // the handler's own test), or the 75 mana buys nothing. Nearest first, like a dispel.
+      // SPELL STEAL is a dispel that hands on what it takes: it wants a target with a stealable
+      // buff on it (spellStealPlan, the handler's own test). Nobody near who can take the buff is
+      // no reason to hold back — it is then a plain dispel. Nearest first, like one.
       if (def.code === "Asps") {
         let best: SimUnit | null = null;
         let bestD = Infinity;

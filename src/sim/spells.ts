@@ -4758,7 +4758,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // take is stealable (`stealableBuff`). The buff goes over WHOLE — its kind, its numbers, the
   // time it has left and its art — with the Spell Breaker as its new source, carried by the
   // row's `Missileart` from the one body to the other (`SpellStealMissile.mdl`), and lands under
-  // `Targetart = …\SpellStealTarget.mdl` at `overhead`.
+  // `Targetart = …\SpellStealTarget.mdl` at `overhead`. With nobody to take it the buff is simply
+  // gone, as by a dispel (spellStealPlan); the target art then plays on the unit it left.
   Asps: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t) return;
@@ -4766,6 +4767,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     if (!plan) return;
     const b = plan.buff;
     api.takeBuff(t, b);
+    if (!plan.to) {
+      if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id, 0, def.targetAttach);
+      return;
+    }
     api.applyBuff(plan.to, {
       kind: b.kind, group: b.group, timeLeft: b.timeLeft, sourceId: caster.id,
       value: b.value, value2: b.value2, art: b.art, fx: b.fx, buffId: b.buffId,
@@ -4950,17 +4955,25 @@ export function rainOfChaosDrops(lvl: AbilityLevel): number {
 const SACRIFICE_SHADE = "ushd";
 
 /**
- * Which buff Spell Steal would take off `t`, and who it would go to — or null when the cast
- * would do nothing, which is also what the AUTOCAST asks before it spends 75 mana.
+ * Which buff Spell Steal would take off `t`, and who it would go to — or null when there
+ * is nothing to take and the cast would do nothing, which is also what the AUTOCAST asks before it spends 75 mana.
  *
  * From an ENEMY a buff its own side hung (one it wanted); from a FRIEND one the other side hung.
  * Only a CLOCKED buff a dispel could take is stealable (`survivesDispel`, `clockedBuff` — an aura
  * or a stance comes straight back), and its source must still be on the map to say whose it is,
  * the rule `worthDispelling` keeps. The recipient is the nearest unit inside `Area1` of `t` on
- * the far side of the exchange — for a stolen buff one of the caster's own (himself included,
- * `targs1` lists `self`), for a returned curse an enemy — that the row's Targets Allowed admits.
+ * the far side of the exchange — for a stolen buff one of the caster's own, for a returned
+ * curse an enemy — that the row's Targets Allowed admits.
+ *
+ * A MAGIC-IMMUNE unit is never the recipient, whichever way the buff is going — which rules out
+ * the Spell Breaker himself and every other one — and with no recipient (`to` null) the buff is
+ * still taken and nobody gets it: "Cannot be transferred to units with spell immunity",
+ * not even a Rejuvenation, which may be CAST on one; "if there is no target to transmit to, the
+ * magic disappears" (NamuWiki, Spell Breaker), and "if there are no units
+ * sufficiently close, the status effect is only dispelled" (Liquipedia, Spell Breaker); the
+ * developer saw the same in the original.
  */
-export function spellStealPlan(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, t: SimUnit): { buff: SimBuff; to: SimUnit } | null {
+export function spellStealPlan(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, t: SimUnit): { buff: SimBuff; to: SimUnit | null } | null {
   const fromEnemy = api.hostile(caster, t);
   let buff: SimBuff | null = null;
   for (const b of t.buffs) {
@@ -4975,13 +4988,13 @@ export function spellStealPlan(api: SpellApi, caster: SimUnit, def: AbilityDef, 
   let to: SimUnit | null = null;
   let best = Infinity;
   for (const u of api.unitsInArea(t.x, t.y, area)) {
-    if (u === t || u.hp <= 0 || u.building || u.invulnerable || !api.admits(def, u)) continue;
+    if (u === t || u.hp <= 0 || u.building || u.invulnerable || u.magicImmune || !api.admits(def, u)) continue;
     const wanted = fromEnemy ? u === caster || api.ally(caster, u) : api.hostile(caster, u);
     if (!wanted) continue;
     const dd = Math.hypot(u.x - t.x, u.y - t.y);
     if (dd < best) { best = dd; to = u; }
   }
-  return to ? { buff, to } : null;
+  return { buff, to };
 }
 
 /**
