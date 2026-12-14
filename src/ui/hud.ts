@@ -31,8 +31,8 @@ import { QuestButtonFx } from "./questButtonFx";
 import { anyModalOpen } from "./modal";
 import { ObserverHud, OBS, clock as matchClockText, type ObserverSeat } from "./observerHud";
 import { REPLAY_SPEEDS } from "./replayPanel";
-import { clickBeforeTouch, touchControlsOn } from "./touchControls";
-import { ARMY_ICON, CHAT_ICON, LEFT_CLICK_ICON, RIGHT_CLICK_ICON, TOWN_ICON } from "./touchIcons";
+import { clickBeforeTouch, setTouchAttackMove, touchAttackMove, touchControlsOn } from "./touchControls";
+import { ARMY_ICON, ATTACK_MOVE_ICON, CHAT_ICON, DESELECT_ICON, LEFT_CLICK_ICON, RESET_CAMERA_ICON, RIGHT_CLICK_ICON, TOWN_ICON } from "./touchIcons";
 import { matchHost } from "./gamepad";
 
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
@@ -2103,6 +2103,25 @@ export class GameHud {
     const leftClick = button(clicks, "hud-touch-lclick", LEFT_CLICK_ICON);
     const right = button(clicks, "hud-touch-rclick", RIGHT_CLICK_ICON);
     const chat = button(group("hud-touch-corner"), "hud-touch-chat", CHAT_ICON);
+    // Above the two clicks: what a tap's order is, and the two ways back to a plain view.
+    const tools = group("hud-touch-tools");
+    const attackMove = button(tools, "hud-touch-amove", ATTACK_MOVE_ICON);
+    const deselect = button(tools, "hud-touch-deselect", DESELECT_ICON);
+    const resetCam = button(tools, "hud-touch-camera", RESET_CAMERA_ICON);
+    attackMove.classList.toggle("hud-touch-on", touchAttackMove());
+    onPress(attackMove, () => {
+      setTouchAttackMove(!touchAttackMove());
+      attackMove.classList.toggle("hud-touch-on", touchAttackMove());
+    });
+    onPress(deselect, () => {
+      const host = matchHost();
+      if (!host?.canAct()) return;
+      host.deselectAll();
+      this.refreshSelectionNow();
+    });
+    onPress(resetCam, () => {
+      matchHost()?.resetZoom();
+    });
     onPress(this.touchTown, () => {
       const host = matchHost();
       if (!host?.canAct()) return;

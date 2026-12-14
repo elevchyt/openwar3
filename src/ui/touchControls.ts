@@ -6,13 +6,19 @@ import { matchHost, virtualMouse } from "./gamepad";
 // Warcraft III has no touch input at all, so the GESTURES are the developer's (the Android
 // port's brief) and every one of them is a MOUSE gesture said with fingers:
 //
-//   one finger, tap ................ left click
+//   one finger, tap ................ with a unit of the player's selected (not a building) and
+//                                    nothing armed: the RIGHT click there — move, attack,
+//                                    gather, whatever the selection's right click means; with
+//                                    Attack-Move switched on (the HUD's toggle), an attack-move
+//                                    there. Otherwise the LEFT click: it selects, or it is the
+//                                    armed order's aim, a building's placement, a HUD press
+//   tap, tap (quick) ............... double left click — every unit of that type on screen (a
+//                                    tap that selects, only)
+//   one finger, drag ............... in a match, the left button held from where it went down:
+//                                    a selection box (with an order armed, the cursor is aimed
+//                                    and the lift clicks); on a menu, a scroll of the list
 //   two fingers, tap ............... right click (at the first finger; at the middle of the two
 //                                    when they land together)
-//   tap, then tap and HOLD ......... left button held down — drag it for a selection box
-//   tap, tap (quick) ............... double left click — every unit of that type on screen
-//   one finger, drag ............... the middle button held — WC3's drag-pan; on a menu, a
-//                                    scroll of the list under the finger
 //   two fingers, move .............. in a match, drag and zoom the map at once, each finger
 //                                    holding its own point of the ground; on a menu, the wheel
 //
@@ -58,7 +64,7 @@ type Mode =
   | "idle"
   | "pending" // one finger down, not yet a tap or a drag
   | "second" // a finger down inside a double-tap window, not yet a tap or a hold
-  | "pan" // the middle button is held
+  | "aim" // one finger drags the cursor with an order armed; the lift clicks
   | "scroll" // a drag on a menu: the list under the finger scrolls
   | "hold" // the left button is held
   | "two" // two fingers down, not yet a tap or a pinch
@@ -86,6 +92,8 @@ let spread0 = 0;
 let notches = 0;
 /** The pinch holds the map (the touch camera) rather than turning the wheel. */
 let mapPinch = false;
+/** The HUD's Attack-Move toggle: a tap that orders is an attack-move rather than a right click. */
+let attackMove = false;
 /** The last completed single tap, for the double tap. `mine`: it was on a gold mine and
  *  clicked nothing (`onEnd`), so its double tap is the mine's ONE click. */
 let lastTap: { x: number; y: number; at: number; mine?: boolean } | null = null;
@@ -101,6 +109,14 @@ let before: { x: number; y: number } | null = null;
  *  under touch emulation. */
 export function touchControlsOn(): boolean {
   return on;
+}
+
+/** The Attack-Move toggle (the HUD's button, docs/android.md). */
+export function touchAttackMove(): boolean {
+  return attackMove;
+}
+export function setTouchAttackMove(v: boolean): void {
+  attackMove = v;
 }
 
 function wanted(): boolean {
@@ -153,15 +169,18 @@ function scrollableAt(x: number, y: number): Element | null {
   return null;
 }
 
-/** One finger has moved past the tap slop: in a match it is the middle button's drag-pan, on a
- *  menu a scroll of what is under it (a middle drag does nothing there, and a list a finger
- *  cannot scroll is a list half of which cannot be reached). */
+/** One finger has moved past the tap slop: in a match a selection box (the left button held
+ *  from where it went down) — or, with an order armed, the cursor aimed under the finger until
+ *  the lift clicks; on a menu a scroll of what is under it (a list a finger cannot scroll is a
+ *  list half of which cannot be reached). Moving the map is two fingers' work. */
 function beginDrag(): void {
-  if (matchHost()) {
-    mode = "pan";
-    virtualMouse.moveTo(startX, startY, 0, 0);
-    virtualMouse.press(1, NO_MODS, 0);
-    virtualMouse.moveTo(lastX, lastY, lastX - startX, lastY - startY);
+  const host = matchHost();
+  if (host && onWorld(startX, startY)) {
+    if (host.targeting()) {
+      mode = "aim";
+      virtualMouse.moveTo(lastX, lastY);
+      lastTap = null;
+    } else beginHold();
     return;
   }
   scrollEl = scrollableAt(startX, startY);
@@ -252,7 +271,7 @@ function onMove(e: TouchEvent): void {
   const far = Math.hypot(lastX - startX, lastY - startY) > TAP_SLOP;
   if (mode === "pending" && far) beginDrag();
   else if (mode === "second" && far) beginHold();
-  else if (mode === "pan" || mode === "hold") virtualMouse.moveTo(lastX, lastY, dx, dy);
+  else if (mode === "hold" || mode === "aim") virtualMouse.moveTo(lastX, lastY, dx, dy);
   else if (mode === "scroll" && scrollEl) scrollEl.scrollTop -= dy;
 }
 
@@ -264,7 +283,13 @@ function onEnd(e: TouchEvent): void {
   const lifted = (id: number): boolean => touchById(e.changedTouches, id) !== null;
 
   if (mode === "pending" && lifted(first)) {
-    if (!cancelled) {
+    const host = matchHost();
+    if (!cancelled && host?.tapOrders(lastX, lastY)) {
+      // The selection's order, where the finger was: an attack-move with the toggle on (a
+      // selection with no Attack takes the right click instead), else the right click.
+      if (!(attackMove && host.attackMoveAt(lastX, lastY))) click(lastX, lastY, 2, 1);
+      lastTap = null;
+    } else if (!cancelled) {
       // A single tap on a GOLD MINE only puts the cursor on it (it is already there); the double
       // tap selects it. The developer's rule — a mine's pick reaches 300 units round the rock
       // and kept swallowing taps meant for the ground beside it. Only a tap that would select
@@ -287,8 +312,8 @@ function onEnd(e: TouchEvent): void {
   } else if (mode === "hold" && lifted(first)) {
     virtualMouse.release(0, NO_MODS, 1);
     mode = "done";
-  } else if (mode === "pan" && lifted(first)) {
-    virtualMouse.release(1, NO_MODS, 0);
+  } else if (mode === "aim" && lifted(first)) {
+    if (!cancelled) click(lastX, lastY, 0, 1);
     mode = "done";
   } else if (mode === "two" && (lifted(first) || lifted(second))) {
     if (!cancelled) {

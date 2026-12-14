@@ -51,11 +51,11 @@ game sees an ordinary mouse:
 
 | Gesture | Mouse |
 |---|---|
-| one finger, tap | left click — on a GOLD MINE it only moves the cursor there (see below) |
+| one finger, tap, with a unit of the player's selected (not a building) and nothing armed | right click there — move, attack, gather, whatever the selection's right click is; with **Attack-Move** switched on, an attack-move there |
+| one finger, tap, otherwise | left click — it selects, or it is the armed order's aim, a building's placement, a HUD press; on a GOLD MINE it only moves the cursor there (see below) |
 | two fingers, tap | right click (at the first finger; between them when they land together) |
-| tap, then tap and hold (and drag) | left button held — a selection box |
-| tap, tap | double left click — every unit of that type on screen; on a gold mine, the one click that selects it |
-| one finger, drag | middle button held — drag-pan (on a menu: scrolls the list under the finger) |
+| tap, tap | double left click — every unit of that type on screen (a tap that selects, only); on a gold mine, the one click that selects it |
+| one finger, drag | in a match, a selection box (the left button held from where the finger went down); with an order armed, the cursor follows the finger and the lift clicks; on a menu, scrolls the list under the finger |
 | two fingers, move | drag and zoom the map at once, each finger holding its own point of the ground (on a menu: the wheel) |
 
 **The two-finger map gesture** (`touchGrab`/`touchDrag` in render/mapViewer.ts) is the one gesture
@@ -104,6 +104,12 @@ kept selecting it. A single tap that would select a mine — a bare one, or the 
 Entangled Gold Mine built over one (its building, or its rock inside the same 300 units); nothing
 else under it, no order armed, the tap on the world rather than on the HUD (`tapSelectsMine`,
 `selectsMineAt`) — only puts the cursor on it; a double tap (or the Left Click button) selects it.
+- **Attack-Move** (a gold sword over an arrow), **Deselect** (a selection ring struck through) and
+  **Reset Camera** (a camera with an arrow turning back round it), in a row over the two click
+  buttons: the first is a toggle, lit gold while it is on — a tap that orders is then an
+  attack-move (a selection with no Attack takes the right click instead); Deselect drops the whole
+  selection, so the next tap selects again; Reset Camera brings the zoom and angle back to the
+  ones a match opens on.
 - **Chat** (a speech scroll), in the console's bottom-right corner over its frame: opens or puts
   away the chat line (the gamepad's L3+R3 path). Focusing the line brings up the phone's keyboard,
   and in touch mode the line rides at the TOP of the frame, clear of it (see "The keyboard").

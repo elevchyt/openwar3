@@ -1553,6 +1553,12 @@ body:not(.hud-tooltip-skinned) .dev-concede { outline: 1px solid rgba(200, 160, 
 /* The two click buttons, side by side, half as large again as the rest (the developer asked:
    they are pressed most, and a fingertip misses a small target). */
 .hud-touch-right { right: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 305 / 1080); flex-direction: row; --touch-btn: calc(var(--stage-h) * 126 / 1080); }
+/* Attack-Move, Deselect and Reset Camera: a row over the two click buttons. */
+.hud-touch-tools { right: calc(var(--stage-h) * 6 / 1080); bottom: calc(var(--stage-h) * 445 / 1080); flex-direction: row; }
+/* A toggle that is on (Attack-Move): the gold rim of an autocast that is switched on. */
+.hud-touch-btn.hud-touch-on {
+  box-shadow: 0 0 0 calc(var(--stage-h) * 3 / 1080) #fcd312, 0 0 calc(var(--stage-h) * 14 / 1080) #ffb000;
+}
 .hud-touch-corner { right: calc(var(--stage-h) * 10 / 1080); bottom: calc(var(--stage-h) * 10 / 1080); z-index: 6; }
 .hud-touch-btn {
   width: var(--touch-btn);

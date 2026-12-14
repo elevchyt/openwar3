@@ -1,8 +1,9 @@
 // The touch layer's button faces (ui/hud.ts `buildTouchButtons`, docs/android.md): Town, Army,
 // Right Click and Chat. WC3 has no such buttons, so their art is OURS — drawn for the project in
 // the game's command-button manner (a 64×64 painting with its own bevel: lit top-left, shaded
-// bottom-right, a black hairline), on one slate ground in steel and gold so the four read as a
-// set. The developer picked each face from drawn options. SVG, so a face is sharp at whatever
+// bottom-right, a black hairline), on one slate ground in steel and gold so they read as a set.
+// The developer picked the first four from drawn options; Attack-Move, Deselect and Reset Camera
+// were drawn the same way later. SVG, so a face is sharp at whatever
 // size a phone's stage makes the button; each is a data URL for `background-image`.
 
 /** The bevel and the palette every face shares. Ids are per IMAGE (a data URL is a document of
@@ -79,3 +80,35 @@ export const CHAT_ICON = face(`
 <path d="M14 21 L50 21 M14 27.5 L50 27.5 M14 34 L38 34" stroke="url(#gold)" stroke-width="3.2" stroke-linecap="round"/>
 <path d="M14 21 L50 21 M14 27.5 L50 27.5 M14 34 L38 34" stroke="#5a3d02" stroke-width="3.2" stroke-linecap="round" stroke-opacity="0.25" transform="translate(0.6 0.8)"/>
 <path d="M9 17 L9 37" stroke="#fff" stroke-opacity="0.4" stroke-width="1.6" stroke-linecap="round"/>`);
+
+/** ATTACK-MOVE: a gold sword over a steel arrow pointing on — "go there, and fight on the way".
+ *  The toggle's face; lit (hud.ts `hud-touch-on`) while taps are attack-moves. */
+export const ATTACK_MOVE_ICON = face(`
+<circle cx="32" cy="32" r="22" fill="url(#glow)" opacity="0.35"/>
+<path d="M8 44 L36 44 L36 37 L52 48 L36 59 L36 52 L8 52 Z" fill="url(#steelV)" stroke="#0b0c10" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M45 6 L52 6 L52 13 L26 39 L19 32 Z" fill="url(#steel)" stroke="#0b0c10" stroke-width="1.4" stroke-linejoin="round"/>
+<path d="M47.5 8.5 L23 33" stroke="#fff" stroke-opacity="0.5" stroke-width="1.2"/>
+<path d="M14 30 L28 44" stroke="url(#gold)" stroke-width="5" stroke-linecap="round"/>
+<path d="M14 30 L28 44" stroke="#3a2600" stroke-width="5" stroke-linecap="round" stroke-opacity="0.25" transform="translate(0.6 0.8)"/>
+<path d="M20 38 L12 46" stroke="#6b4a08" stroke-width="4.2" stroke-linecap="round"/>
+<circle cx="10.5" cy="47.5" r="3" fill="url(#gold)" stroke="#3a2600" stroke-width="0.8"/>`);
+
+/** DESELECT: a selection ring on the ground, struck through with a gold cross. */
+export const DESELECT_ICON = face(`
+<circle cx="32" cy="34" r="22" fill="url(#glow)" opacity="0.3"/>
+<ellipse cx="32" cy="38" rx="22" ry="12" fill="none" stroke="#0b0c10" stroke-width="6"/>
+<ellipse cx="32" cy="38" rx="22" ry="12" fill="none" stroke="#3ccf3c" stroke-width="3.2" stroke-dasharray="7 4.5"/>
+<path d="M18 14 L46 52 M46 14 L18 52" stroke="#0b0c10" stroke-width="8.5" stroke-linecap="round"/>
+<path d="M18 14 L46 52 M46 14 L18 52" stroke="url(#gold)" stroke-width="5.5" stroke-linecap="round"/>`);
+
+/** RESET CAMERA: a steel camera with a gold arrow turning back round it. */
+export const RESET_CAMERA_ICON = face(`
+<circle cx="32" cy="34" r="22" fill="url(#glow)" opacity="0.3"/>
+<path d="M12 46 A22 22 0 1 1 46 52" fill="none" stroke="#0b0c10" stroke-width="7" stroke-linecap="round"/>
+<path d="M12 46 A22 22 0 1 1 46 52" fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round"/>
+<path d="M5 41 L12 52 L19 42 Z" fill="url(#gold)" stroke="#3a2600" stroke-width="1"/>
+<rect x="19" y="26" width="26" height="18" rx="3" fill="url(#steel)" stroke="#0b0c10" stroke-width="1.4"/>
+<path d="M26 26 L28 22 L36 22 L38 26 Z" fill="url(#steelV)" stroke="#0b0c10" stroke-width="1.2" stroke-linejoin="round"/>
+<circle cx="32" cy="35" r="6" fill="#151b2a" stroke="#0b0c10" stroke-width="1.2"/>
+<circle cx="32" cy="35" r="3.4" fill="#34425e"/>
+<circle cx="30.6" cy="33.6" r="1.2" fill="#fff" fill-opacity="0.7"/>`);

@@ -3451,6 +3451,16 @@ export class RtsController {
     return [...this.selected];
   }
 
+  /** Does the local selection hold a unit the local player may order that is not a building —
+   *  something a touch screen's tap sends where it lands (ui/touchControls.ts)? */
+  selectionTakesOrders(): boolean {
+    for (const id of this.selected) {
+      const e = this.byId.get(id);
+      if (e && !this.registry.get(e.typeId)?.isBuilding && this.controls(id)) return true;
+    }
+    return false;
+  }
+
   /** Drop the whole selection. JASS `ClearSelection`, and what cinematic mode does on the
    *  way in — a cinematic plays with nothing selected, so no selection ring or command card
    *  survives into the shot (7.24). */

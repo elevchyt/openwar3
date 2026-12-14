@@ -12876,6 +12876,21 @@ export class MapViewerScene {
       touchGrab: (points) => this.touchGrab(points),
       touchDrag: (points) => this.touchDrag(points),
       touchRelease: () => this.touchRelease(),
+      tapOrders: (clientX, clientY) => {
+        if (!this.rts || this.rts.orderMode || this.placement || !this.hud?.acceptsInput() || this.hardPaused) return false;
+        const top = document.elementsFromPoint(clientX, clientY).find((el) => el.id !== "gamepad-veil" && !el.classList.contains("gamepad-cursor"));
+        return top === this.canvas && this.rts.selectionTakesOrders();
+      },
+      deselectAll: () => {
+        if (!this.rts || !this.hud?.acceptsInput()) return;
+        this.rts.clearSelection(); // the HUD's button refreshes its panel itself
+      },
+      resetZoom: () => {
+        if (!this.userControl || this.hardPaused || !this.interfaceShown || this.scriptCam.active) return;
+        this.touchAnchors = null;
+        this.releaseCameraRide();
+        this.setZoomStop(0);
+      },
     });
   }
 
@@ -12887,15 +12902,16 @@ export class MapViewerScene {
    * refuses leaves nothing armed behind it. Over an enemy it is an attack on that unit, exactly
    * as the reticle's click would be.
    */
-  private padAttackMove(clientX: number, clientY: number): void {
+  private padAttackMove(clientX: number, clientY: number): boolean {
     const rts = this.rts;
-    if (!rts || this.placement) return;
-    if (!this.commandCard().some((c) => c.id === "attack" && !c.disabled)) return;
+    if (!rts || this.placement) return false;
+    if (!this.commandCard().some((c) => c.id === "attack" && !c.disabled)) return false;
     rts.orderMode = "attack";
     rts.armedCast = null;
     rts.orderClickAt(clientX - this.frame.left, clientY - this.frame.top, false);
     rts.orderMode = null;
     this.hud?.clearOrderMode();
+    return true;
   }
 
   private jumpToSelection(): void {

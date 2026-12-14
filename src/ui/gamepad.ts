@@ -78,8 +78,9 @@ export interface GamepadMatchHost {
   canAct(): boolean;
   /** L3: centre the camera on the selection. */
   jumpToSelection(): void;
-  /** Square: attack-move the selection to the point under the cursor — no reticle. */
-  attackMoveAt(clientX: number, clientY: number): void;
+  /** Square: attack-move the selection to the point under the cursor — no reticle. False when
+   *  the selection has no Attack to give (a building, a worker-only Wisp). */
+  attackMoveAt(clientX: number, clientY: number): boolean;
   /** L2: select the next of the player's buildings and centre on it. `restart` starts the
    *  cycle again at the main hall (the touch layer's Town button after any other action). */
   cycleBuilding(restart?: boolean): void;
@@ -107,6 +108,14 @@ export interface GamepadMatchHost {
   touchDrag(points: ReadonlyArray<readonly [number, number]>): void;
   /** …and let go. */
   touchRelease(): void;
+  /** Touch: is a tap on the world at this client point an ORDER — the local selection holds a unit
+   *  the player commands (not a building), and nothing is armed or on the cursor? Then a tap is
+   *  the right click there; otherwise it is the left click that selects (ui/touchControls.ts). */
+  tapOrders(clientX: number, clientY: number): boolean;
+  /** Touch: drop the whole selection (the Deselect button). */
+  deselectAll(): void;
+  /** Touch: the camera back to the zoom and angle a match opens on (the Reset Camera button). */
+  resetZoom(): void;
 }
 
 let host: GamepadMatchHost | null = null;
