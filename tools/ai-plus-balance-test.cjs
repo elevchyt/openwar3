@@ -15,7 +15,7 @@ const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, in
 const { scoreReward, chooseReward, abilityTaste, BUILDS } = B("rewards.js");
 const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE } = B("items.js");
 
-const { stanceOf, isMinion, minionScore, letThemLead } = B("front.js");
+const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEngages } = B("front.js");
 
 let failed = 0;
 function check(what, ok, detail) {
@@ -78,6 +78,16 @@ check("the hero lets its minions go first", lead());
 check("…until a monster has taken one", !lead({ foes: [foeAt(5, 700, 7)] }));
 check("…and not with none, with the pillar under attack, for ever, or already in reach",
   !lead({ minions: [] }) && !lead({ urgent: true }) && !lead({ waited: 5 }) && !lead({ target: { x: 150, y: 0 } }));
+
+// Fighting at the pillar when they come from several sides.
+const pil = { id: 9, x: 0, y: 0 };
+const ring = (...degs) => degs.map((d) => ({ x: 1500 * Math.cos((d * Math.PI) / 180), y: 1500 * Math.sin((d * Math.PI) / 180) }));
+check("two opposite sides, or a ring, are several sides", fromSeveralSides(ring(0, 180), pil) && fromSeveralSides(ring(0, 90, 180, 270), pil));
+check("a pack from one side is not — nor one lying across due west", !fromSeveralSides(ring(10, 40, 80), pil) && !fromSeveralSides(ring(160, -160), pil));
+check("one monster, or one standing on the pillar, makes no second side", !fromSeveralSides(ring(0), pil) && !fromSeveralSides([...ring(0), { x: -100, y: 0 }], pil));
+check("holding: what is in the pillar's heal is fought, what is still out is waited for",
+  holdEngages(foeAt(5, 800, 0), pil, 1) && !holdEngages(foeAt(5, 1200, 0), pil, 1));
+check("…unless it is already hitting the pillar or the hero", holdEngages(foeAt(5, 1200, 9), pil, 1) && holdEngages(foeAt(5, 1200, 1), pil, 1) && !holdEngages(foeAt(5, 1600, 1), pil, 1));
 
 // --- rewards ----------------------------------------------------------------------------------
 const ctx = (build, over = {}) => ({ build, wave: 8, pillarHp: 1, hasMana: true, summons: 0, ...over });

@@ -12,7 +12,7 @@ import {
   END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, WALL_WARN, WAVE_GLOBAL,
   dist, hazardOf, insideWall, isHeroSeat, type Pt,
 } from "./map";
-import { isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
+import { fromSeveralSides, holdEngages, isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
 import { chooseReward, isSummonName, type Build, type RewardCtx } from "./rewards";
 
 // Computer+ on Test of Balance — a HERO beside the pillar.
@@ -104,6 +104,11 @@ interface Brain {
   chasedAt: number;
   kiteUntil: number;
   kiteNext: number;
+  /** Until when it fights at the pillar rather than going out to meet the wave (`holdPass`). */
+  holdUntil: number;
+  /** Not before this does it hold again, and since when it has held with nothing in reach (-1: no). */
+  holdRest: number;
+  holdIdle: number;
   /** Since when it has been letting its minions go in first (front.ts `letThemLead`); -1: no fight. */
   leadSince: number;
   /** The last order given to each of its summons and illusions (`minionPass`) — one per unit, apart
@@ -177,6 +182,13 @@ const LOOSE_REACH = 450;
 /** The aggro has been off the hero this long before it turns round: a monster choosing between two
  *  targets drops one for a moment, and a hero that answered each of those danced on the spot. */
 const CALM = 1.2;
+/** HOLDING AT THE PILLAR (`holdPass`): it goes on this long after the last look that showed several
+ *  sides (one of them is out of sight half the time)… */
+const HOLD_LINGER = 5;
+/** …and is given up for `HOLD_REST` when nothing has come within reach for `HOLD_PATIENCE`: the last
+ *  two of a wave, stuck on opposite rims, would otherwise be waited for all day. */
+const HOLD_PATIENCE = 9;
+const HOLD_REST = 20;
 /** MINIONS (`minionPass`): the ring they follow the hero in, how far in front of it they stand while
  *  a wave is still walking in, the side step between two of them, how far off the hero's side a
  *  monster is theirs when there is no pillar, and the least time between two orders to one of them. */
@@ -270,7 +282,7 @@ export class BalanceAi {
       build: null,
       heroId: 0, pickSeen: -1, peopleDoneAt: -1, pickDelay: 0, pickTried: new Map(),
       dialogId: 0, dialogAt: 0, claimKnown: [], claimUntil: -1,
-      target: 0, targetAt: -Infinity, stance: "fight", chasedAt: -Infinity, kiteUntil: 0, kiteNext: 0, leadSince: -1, minionOrders: new Map(), blindSince: -1,
+      target: 0, targetAt: -Infinity, stance: "fight", chasedAt: -Infinity, kiteUntil: 0, kiteNext: 0, holdUntil: -1, holdRest: 0, holdIdle: -1, leadSince: -1, minionOrders: new Map(), blindSince: -1,
       orderKey: "", orderAt: -Infinity,
       pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
       centre: null, wall: null,
@@ -327,6 +339,7 @@ export class BalanceAi {
       const ctx: ItemCtx = { home, losing: b.stance !== "fight", portalWorthIt: false, creeping: false, mayShop: false };
       b.belt.beltPass(ctx);
     }
+    if (pillar) this.holdPass(b, hero, pillar, s);
     // Its summons and illusions are ordered every pass, whatever the hero itself goes on to do.
     this.minionPass(b, hero, home, pillar, s);
     // Getting out comes before everything, a cast in the hand included: out of a trap, back inside
@@ -762,7 +775,7 @@ export class BalanceAi {
     if (!s.minions.length) return;
     const world = this.host.world;
     const foes = s.foes.filter((f) => pillar
-      ? this.engageable(f, hero, pillar, s) && dist(f, pillar) <= WALL_KEEP
+      ? this.engageable(b, f, hero, pillar, s) && dist(f, pillar) <= WALL_KEEP
       : dist(f, hero) <= MINION_REACH);
     const coming = s.foes.length ? s.foes.reduce((x, y) => (dist(x, hero) <= dist(y, hero) ? x : y)) : null;
     s.minions.forEach((m, i) => {
@@ -921,8 +934,28 @@ export class BalanceAi {
 
   // --- the fight -----------------------------------------------------------------------------
 
+  /**
+   * FIGHT AT THE PILLAR when the wave is coming from several sides (front.ts `fromSeveralSides`):
+   * only what has come within `HOLD_RING` is anybody's business, the hero's or its minions', and the
+   * hero waits for the rest at its post. There the pillar's heal reaches it, and the side it was not
+   * looking at does not get the pillar to itself. A wave from ONE side is still met on its way in.
+   */
+  private holdPass(b: Brain, hero: SimUnit, pillar: SimUnit, s: Sense): void {
+    if (b.clock >= b.holdRest && fromSeveralSides(s.foes, pillar)) b.holdUntil = b.clock + HOLD_LINGER;
+    if (b.clock >= b.holdUntil || !s.foes.length || s.foes.some((f) => holdEngages(f, pillar, hero.id))) {
+      b.holdIdle = -1;
+      return;
+    }
+    if (b.holdIdle < 0) b.holdIdle = b.clock;
+    if (b.clock - b.holdIdle < HOLD_PATIENCE) return;
+    b.holdIdle = -1;
+    b.holdUntil = -1;
+    b.holdRest = b.clock + HOLD_REST;
+  }
+
   /** Is this monster the party's business yet (`fightPass`)? The hero and its minions ask alike. */
-  private engageable(f: SimUnit, hero: SimUnit, pillar: SimUnit, s: Sense): boolean {
+  private engageable(b: Brain, f: SimUnit, hero: SimUnit, pillar: SimUnit, s: Sense): boolean {
+    if (b.clock < b.holdUntil) return holdEngages(f, pillar, hero.id);
     if (dist(f, pillar) > LEASH && dist(f, hero) > SELF_FIGHT) return false;
     if (dist(f, pillar) <= ENGAGE || dist(f, hero) <= SELF_FIGHT) return true;
     return f.targetId === pillar.id || s.heroes.some((h) => h.id === f.targetId);
@@ -944,7 +977,7 @@ export class BalanceAi {
     }
     b.blindSince = -1;
     const party = new Set(s.heroes.map((h) => h.id));
-    const cands = s.foes.filter((f) => this.engageable(f, hero, pillar, s));
+    const cands = s.foes.filter((f) => this.engageable(b, f, hero, pillar, s));
     if (!cands.length) {
       // In sight and still coming: wait for it at the post, on the side it is coming from.
       b.target = 0;

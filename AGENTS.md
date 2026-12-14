@@ -1198,7 +1198,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   builds so a party of computers differs, and ranks staying alive beside the pillar: retreat, kite,
   the roast and the vial. WHO the monsters are on decides a retreat, not the life alone (`stanceOf`,
   `balance/front.ts`), and its summons and illusions follow it when it is quiet and go in first
-  (`minionPass`, `lead`). Three traps: the detection markers must be SCALAR globals (an array global is
+  (`minionPass`, `lead`).
+  A wave from SEVERAL sides is fought at the pillar, never out on one side of it (`holdPass`). Three traps: the detection markers must be SCALAR globals (an array global is
   in `globalArrays`); a unit SOLD by a player-owned shop belongs to its BUYER (`completeTrain` — the
   pillar is Player(0)'s, and every hero used to be born Red's); and a script sound named the Reforged
   way (`Sound/Interface/Warning.flac`) is found as the install's `.wav` (`SoundBoard.scriptSoundPath`).

@@ -115,3 +115,34 @@ export function letThemLead(a: {
   if (!able.length) return false;
   return !a.foes.some((f) => a.minions.some((m) => m.id === f.targetId));
 }
+
+/** Monsters that do not fit in this much of the circle round the pillar are coming from more than one
+ *  SIDE… */
+const ONE_SIDE = (Math.PI * 2) / 3;
+/** …and one standing this close to it is on no side at all. */
+const ON_TOP = 250;
+
+/**
+ * ARE THEY COMING FROM SEVERAL SIDES? The smallest arc round the pillar that holds every monster in
+ * sight, against `ONE_SIDE`. A hero that walks out to meet one side of such a wave leaves the pillar
+ * to the other — the one in its blind spot — and leaves the pillar's own heal as well (the
+ * developer, 2026-12-14), so index.ts `holdPass` keeps the fight at the pillar while this is so.
+ */
+export function fromSeveralSides(foes: readonly Pt[], pillar: Pt): boolean {
+  const at = foes.filter((f) => dist(f, pillar) > ON_TOP).map((f) => Math.atan2(f.y - pillar.y, f.x - pillar.x)).sort((a, b) => a - b);
+  if (at.length < 2) return false;
+  let gap = at[0] + Math.PI * 2 - at[at.length - 1];
+  for (let i = 1; i < at.length; i++) gap = Math.max(gap, at[i] - at[i - 1]);
+  return Math.PI * 2 - gap > ONE_SIDE;
+}
+
+/** HOLDING AT THE PILLAR: a monster this near it is fought — inside the reach of Essence of Blight
+ *  (800) give or take a sword's length… */
+export const HOLD_RING = 850;
+/** …and one that is hitting the pillar or this hero is answered out to here. */
+export const HOLD_OUT = 1250;
+
+export function holdEngages(f: Foe, pillar: Pt & { id: number }, heroId: number): boolean {
+  const d = dist(f, pillar);
+  return d <= HOLD_RING || (d <= HOLD_OUT && (f.targetId === pillar.id || f.targetId === heroId));
+}
