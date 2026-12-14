@@ -12637,11 +12637,21 @@ export class SimWorld {
   }
 
   drainDeaths(): number[] {
+    this.drainedDeathSpots = this.deathSpots;
+    this.deathSpots = new Map();
     if (!this.deaths.length) return this.deaths;
     const out = this.deaths;
     this.deaths = [];
     return out;
   }
+
+  /** Where a unit the last `drainDeaths` named was standing when it died — its record is gone by
+   *  then. (A host with no models to read the spot off: the match's worker, docs/sim-worker.md.) */
+  deathSpot(id: number): { x: number; y: number } | undefined {
+    return this.drainedDeathSpots.get(id);
+  }
+  private deathSpots = new Map<number, { x: number; y: number }>();
+  private drainedDeathSpots = new Map<number, { x: number; y: number }>();
 
   /**
    * The STRUCTURES that died since the last drain, as whole units rather than ids
@@ -32233,6 +32243,7 @@ export class SimWorld {
     this.teleportedFrom.delete(u.id); // a missile at a unit that is gone fizzles; nothing reads these again
     this.boardedFrom.delete(u.id);
     this.deaths.push(u.id);
+    this.deathSpots.set(u.id, { x: u.x, y: u.y });
     // …and anything BOUND to it goes with it — "Lasts 50 seconds or until the avatar dies".
     // Death does not run through removeUnit (a corpse stays behind, a hero goes to the
     // altar), so the sweep has to be asked for on both paths.

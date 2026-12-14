@@ -34,6 +34,7 @@ declare const __OW3_COMMIT__: string;
 declare const __OW3_SIM_FINGERPRINT__: string;
 import { decodeSave, encodeSave, saveIncompatibility, SAVE_FORMAT, SAVE_GAME_VERSION, type LoadableSave, type SaveHeader } from "./game/save/saveFile";
 import { ReplayKeyframes } from "./game/replayKeyframes";
+import { offloadSim, prepareSimWorker, recordInstall, simWorkerWanted } from "./simWorker/client";
 import { saveSink } from "./game/save/saveSink";
 import { mountLoadSavedGameScreen } from "./ui/fdfLoadSavedGame";
 import { creditsMap, loadCampaigns, type Campaign, type CampaignEntry } from "./data/campaigns";
@@ -234,7 +235,7 @@ async function enterMap(bytes: Uint8Array, name: string): Promise<string> {
   document.body.classList.add("in-game"); // hide the main-menu panel over the map
   if (vfs) {
     show("map");
-    if (!mapScene) mapScene = await MapViewerScene.create(mapCanvas, vfs, sounds);
+    if (!mapScene) mapScene = await MapViewerScene.create(mapCanvas, recordInstall(vfs), sounds);
     // F10 → End Game, or a Quit button — with the score table when the game it leaves is OVER.
     // …except in a REPLAY WINDOW (src/replayBoot.ts), which has no menu to go back to: leaving
     // the replay closes the window.
@@ -962,7 +963,7 @@ async function saveCurrentGame(name: string): Promise<string> {
   const m = lastMatch;
   const config = scene?.matchConfig();
   if (!scene || !m || !config) throw new Error("there is no match to save");
-  const cap = scene.captureSave();
+  const cap = await scene.captureSaveAsync();
   const header: SaveHeader = {
     format: SAVE_FORMAT,
     version: __OW3_VERSION__,
@@ -1387,6 +1388,11 @@ async function startGame(
     };
 
     const bytes = await step(0.05, () => mapBytes);
+    // The match's worker (docs/sim-worker.md) lays the map out while the art loads below.
+    if (!link && !config.replay && simWorkerWanted() && resolver.installSource) {
+      recordInstall(resolver.installSource);
+      prepareSimWorker(bytes);
+    }
     // …kept, so the match can be PLAYED AGAIN without going back to the menu: `RestartGame`,
     // the defeat dialog's first button (see restartMatch). The bytes rather than the `File`,
     // because a file handle a browser handed us once may not be readable a second time.
@@ -1434,6 +1440,8 @@ async function startGame(
     // seconds before the player is looking at the map, and the creeps, the melee clock and the
     // music used to spend those seconds running behind the loading screen.
     mapScene?.holdAtStart(true);
+    // The match's world to a worker of its own (docs/sim-worker.md), where wanted and possible.
+    if (!link && !config.replay && mapScene && simWorkerWanted()) await offloadSim(mapScene, bytes, info.isMelee);
     // A replay goes back in time by being played again (`rewindReplay`).
     if (config.replay && mapScene) mapScene.onReplayRewind = (at, view) => void rewindReplay(at, view);
     // A LAN match hands over the match's end of the wire (docs/multiplayer.md item 10b-note); a
