@@ -12873,6 +12873,9 @@ export class MapViewerScene {
         const top = document.elementsFromPoint(clientX, clientY).find((el) => el.id !== "gamepad-veil" && !el.classList.contains("gamepad-cursor"));
         return top === this.canvas && this.rts.selectsMineAt(clientX - this.frame.left, clientY - this.frame.top);
       },
+      touchGrab: (points) => this.touchGrab(points),
+      touchDrag: (points) => this.touchDrag(points),
+      touchRelease: () => this.touchRelease(),
     });
   }
 
@@ -21805,6 +21808,148 @@ export class MapViewerScene {
     this.pan(fwd, (my * worldPerPx) / Math.sin(this.pitch));
   }
 
+  // --- the touch camera (ui/touchControls.ts, docs/android.md) ------------------------------
+  // Two fingers on the world HOLD the ground they went down on: they drag and zoom the map at
+  // once, and each finger stays on its own point of the map throughout. Solved
+  // directly from the lens rather than replayed as a mouse, because the middle-button pan moves
+  // the camera by a rate, not by a point, and the wheel zooms in rungs.
+  //
+  // The ground is the plane through the camera's focus at the grab (followGround is held still
+  // while fingers are down, or the plane would move under them). Over that plane a ray's hit,
+  // measured from the focus, is the camera DISTANCE times a vector that depends only on the
+  // lens, the angles and the screen point (`touchRay`) — so one finger fixes the focus exactly,
+  // and two fix the distance (the fingers' spread) and then the focus (their midpoint) exactly.
+  // Only a twist of the two fingers cannot be followed: WC3's camera does not turn.
+  /** The touch zoom's range. Wider than the wheel's on both ends, so the fingers stay put
+   *  rather than slipping at a limit. Ours. */
+  static readonly TOUCH_ZOOM_MIN = 700;
+  static readonly TOUCH_ZOOM_MAX = 6000;
+  /** How far past the whole terrain the touch camera's focus may go, at least (clampTarget). */
+  static readonly TOUCH_EDGE = 3000;
+  /** The ground points the fingers hold (world x/y on the plane z = touchPlaneZ), or null. */
+  private touchAnchors: Array<[number, number]> | null = null;
+
+  /** The ray through a client point, met with the focus plane: the hit's offset from the focus
+   *  per unit of camera distance (see above). Null above the horizon. */
+  private touchRay(clientX: number, clientY: number): [number, number] | null {
+    const f = this.frame;
+    const w = f.right - f.left, h = f.bottom - f.top;
+    if (w <= 0 || h <= 0) return null;
+    const nx = ((clientX - f.left) / w) * 2 - 1;
+    const ny = 1 - ((clientY - f.top) / h) * 2;
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    // viewRect's basis: forward, right, up of the eye (no roll).
+    const ty = Math.tan(this.fov / 2), tx = ty * this.aspect();
+    const dx = cy * cp + ny * ty * cy * sp + nx * tx * sy;
+    const dy = sy * cp + ny * ty * sy * sp - nx * tx * cy;
+    const dz = -sp + ny * ty * cp;
+    if (dz > -1e-3) return null;
+    const s = -sp / dz;
+    return [-cy * cp + dx * s, -sy * cp + dy * s];
+  }
+
+  private touchGrab(points: ReadonlyArray<readonly [number, number]>): boolean {
+    this.touchAnchors = null;
+    if (!this.userControl || this.hardPaused || !this.interfaceShown || !points.length) return false;
+    const anchors: Array<[number, number]> = [];
+    for (const [x, y] of points.slice(0, 2)) {
+      const r = this.touchRay(x, y);
+      if (!r) return false;
+      anchors.push([this.target[0] + r[0] * this.distance, this.target[1] + r[1] * this.distance]);
+    }
+    // The fingers have the camera: whatever was easing or following lets go of it.
+    this.releaseCameraRide();
+    this.cameraLock = false;
+    this.groupFollow = false;
+    this.zoomT = 1;
+    this.playerDistance = this.distance;
+    this.playerPitch = this.pitch;
+    this.touchAnchors = anchors;
+    return true;
+  }
+
+  private touchDrag(points: ReadonlyArray<readonly [number, number]>): void {
+    const a = this.touchAnchors;
+    if (!a || points.length < a.length) return;
+    const r1 = this.touchRay(points[0][0], points[0][1]);
+    if (!r1) return;
+    if (a.length === 1) {
+      this.target[0] = a[0][0] - r1[0] * this.distance;
+      this.target[1] = a[0][1] - r1[1] * this.distance;
+      return;
+    }
+    const r2 = this.touchRay(points[1][0], points[1][1]);
+    if (!r2) return;
+    // A first answer that is exact for the spread and the midpoint on the GROUND…
+    const g = Math.hypot(r1[0] - r2[0], r1[1] - r2[1]);
+    const span = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]);
+    let d = this.distance;
+    if (g > 1e-6) d = clamp(span / g, MapViewerScene.TOUCH_ZOOM_MIN, MapViewerScene.TOUCH_ZOOM_MAX);
+    let tx = (a[0][0] + a[1][0]) / 2 - ((r1[0] + r2[0]) / 2) * d;
+    let ty = (a[0][1] + a[1][1]) / 2 - ((r1[1] + r2[1]) / 2) * d;
+    // …then refined so the two points sit as close to the two fingers ON THE SCREEN as a camera
+    // that does not turn can put them (least squares over focus and distance, Gauss-Newton). The
+    // ground answer alone is off by the perspective: a pair of fingers slid up the screen without
+    // turning reads, on the tilted ground, as a pair that turned.
+    const res = (x: number, y: number, dd: number, out: number[]): boolean => {
+      for (let i = 0; i < 2; i++) {
+        const p = this.touchProject(a[i][0], a[i][1], x, y, dd);
+        if (!p) return false;
+        out[2 * i] = p[0] - points[i][0];
+        out[2 * i + 1] = p[1] - points[i][1];
+      }
+      return true;
+    };
+    const r0 = [0, 0, 0, 0], rp = [0, 0, 0, 0];
+    for (let iter = 0; iter < 4; iter++) {
+      if (!res(tx, ty, d, r0)) break;
+      // Jacobian by forward differences: x, y in world units, distance by its logarithm.
+      const J: number[][] = [];
+      const steps = [1, 1, 1e-3];
+      for (let k = 0; k < 3; k++) {
+        const ok = res(k === 0 ? tx + 1 : tx, k === 1 ? ty + 1 : ty, k === 2 ? d * Math.exp(1e-3) : d, rp);
+        if (!ok) return;
+        J.push(rp.map((v, i) => (v - r0[i]) / steps[k]));
+      }
+      // Normal equations (JᵀJ) δ = −Jᵀr, 3×3, by Cramer's rule.
+      const A = [0, 1, 2].map((r) => [0, 1, 2].map((c) => J[r].reduce((acc, v, i) => acc + v * J[c][i], 0)));
+      const b = [0, 1, 2].map((r) => -J[r].reduce((acc, v, i) => acc + v * r0[i], 0));
+      const det = (m: number[][]): number =>
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+      const D = det(A);
+      if (!Number.isFinite(D) || Math.abs(D) < 1e-12) break;
+      const delta = [0, 1, 2].map((k) => det(A.map((row, r) => row.map((v, c) => (c === k ? b[r] : v)))) / D);
+      tx += delta[0];
+      ty += delta[1];
+      d = clamp(d * Math.exp(delta[2]), MapViewerScene.TOUCH_ZOOM_MIN, MapViewerScene.TOUCH_ZOOM_MAX);
+      if (Math.abs(delta[0]) + Math.abs(delta[1]) < 0.01 && Math.abs(delta[2]) < 1e-6) break;
+    }
+    this.distance = this.playerDistance = this.zoomFromDistance = d;
+    this.target[0] = tx;
+    this.target[1] = ty;
+  }
+
+  /** Where a point of the focus plane is drawn, in client pixels, for a camera at focus
+   *  (`tx`, `ty`) and `distance` with the current angles and lens — touchRay's inverse. */
+  private touchProject(wx: number, wy: number, tx: number, ty: number, distance: number): [number, number] | null {
+    const f = this.frame;
+    const w = f.right - f.left, h = f.bottom - f.top;
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    const tyl = Math.tan(this.fov / 2), txl = tyl * this.aspect();
+    const vx = wx - (tx - cy * cp * distance), vy = wy - (ty - sy * cp * distance), vz = -sp * distance;
+    const zf = vx * cy * cp + vy * sy * cp - vz * sp;
+    if (zf <= 1e-3) return null;
+    const nx = (vx * sy - vy * cy) / zf / txl;
+    const ny = (vx * cy * sp + vy * sy * sp + vz * cp) / zf / tyl;
+    return [f.left + ((nx + 1) / 2) * w, f.top + ((1 - ny) / 2) * h];
+  }
+
+  private touchRelease(): void {
+    this.touchAnchors = null;
+  }
+
   /** How far Insert/Delete swing the view, and how fast. The wiki states the angle: "Hold down
    *  Insert to rotate view 90 degrees left and hold Delete to rotate view 90 degrees right.
    *  Letting go of the key will snap the view back to center." The RATE is ours — WC3 documents
@@ -21862,6 +22007,23 @@ export class MapViewerScene {
   private clampTarget(): void {
     const b = this.mapBounds;
     if (!b) return;
+    if (touchControlsOn()) {
+      // On a touch screen the map may be dragged past its edge (so a finger never
+      // has to slip off its point at a wall) — as far as half a view (TOUCH_EDGE at least) beyond
+      // the whole terrain, so the map's edge can be held anywhere on the screen.
+      const map = this.viewer.map;
+      if (map) {
+        const [cols, rows] = map.mapSize;
+        const [ox, oy] = map.centerOffset;
+        // Half a view, and never less than TOUCH_EDGE: zoomed in, half a view is little, and a
+        // pinch that ends near the edge would be pulled off its fingers.
+        const v = this.viewRect();
+        const mx = Math.max(v.w / 2, MapViewerScene.TOUCH_EDGE), my = Math.max(v.h / 2, MapViewerScene.TOUCH_EDGE);
+        this.target[0] = clamp(this.target[0], Math.min(b.minX, ox) - mx, Math.max(b.maxX, ox + (cols - 1) * CELL) + mx);
+        this.target[1] = clamp(this.target[1], Math.min(b.minY, oy) - my, Math.max(b.maxY, oy + (rows - 1) * CELL) + my);
+        return;
+      }
+    }
     this.target[0] = clamp(this.target[0], b.minX, b.maxX);
     this.target[1] = clamp(this.target[1], b.minY, b.maxY);
   }
@@ -21889,6 +22051,11 @@ export class MapViewerScene {
   private static readonly GROUND_TELEPORT = 512; // focus jumped ≥ 4 cells in a frame ⇒ no ease
   private lastFocus: [number, number] | null = null;
   private followGround(dtMs: number): void {
+    if (this.touchAnchors) {
+      // Fingers hold the ground: the plane they hold it on stays where it was (see touchRay).
+      this.lastFocus = [this.target[0], this.target[1]];
+      return;
+    }
     // Not the ground under the focus: the terrain SMOOTHED over ~500 units around it, which is
     // what the real client's focus rides (render/cameraHeight.ts has the measurement).
     const ground =
