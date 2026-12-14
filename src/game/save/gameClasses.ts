@@ -27,6 +27,8 @@ export function registerGameSaveClasses(): void {
     "entries", "byId", "corpses", "seededInstances", "clearedInstances", "processedInstances", "lastSeenUnitCount",
     "hovered", "hoveredMine", "hoveredItem", "previewIds", "aoeHighlight", "flashRequests", "treePulses", "orderArrows",
     "forgotten", "settledEntries", "barSpecs", "upgradeBoxCache", "buildingTiers", "creepCampView",
+    // …and how a phone glides those bodies between two steps (`interpolate`)
+    "lerpOn", "lerping", "lerpQuat", "lerpU", "syncTurn",
     // input: what is armed on the card, which modifier is down, the last voice clicked
     "orderMode", "armedUnload", "armedShopUser", "armedLoad", "armedCast", "armedItem", "shiftRearmed", "altHeld",
     "lastVoiceId", "voiceStreak",

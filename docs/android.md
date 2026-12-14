@@ -294,3 +294,44 @@ at `http://127.0.0.1:9444/json` (or `chrome://inspect`).
   Android the dialog has neither.
 - **Voice Control** — no "." key to hold, and Whisper's threads need a cross-origin-isolated page.
 - **Performance** is a phone's: the Video options' lowest preset and Resolution rung are the levers.
+
+## Performance on a phone
+
+`render/mobilePerf.ts` holds the Android app's levers, each the desktop's behaviour when off
+(`mobilePerf()` is the Android bridge, or `?mobileperf` to measure them on a desktop). Measured on
+a Snapdragon 835 in a 4-player melee start (~160 units): ~30 fps before, 55–59 after.
+
+- **The sim steps at 20 Hz** (`SIM_HZ_MOBILE`) in a game of its own (a networked match and a
+  replay keep their rate; a replay records `simHz`), its per-step budgets scaled by
+  `SimWorld.stepMul`; each step is **sliced** over the frames before the next one is due
+  (`advanceSliced`), and bodies and missiles are drawn between the last three finished steps on a
+  render clock (`RtsController.interpolate`). **Real time comes first**: a frame takes the share
+  of the step's work (`sliceStepMs`, measured) that finishes it by the time the next one is due,
+  and once that one IS due the step in progress is finished at once and the owed ones after it
+  (three a frame, four owed at most) — the frame rate gives way, never the game's clock. (A fixed
+  3 ms a frame ran Mini RPG at a third of real time on an Exynos 9611.) A sliced game records no
+  replay: an input between two slices has no place in a step. A SAVE runs the step in progress to
+  its end first (`finishSlicedStep`), so the file is always the world between two steps.
+- **Dormant units** (`DORMANT_STRIDE`, SimWorld.dormantStride): a unit standing idle with nothing
+  on it and no enemy within 1 536 units takes its turn every 4th sliced step with the time it was
+  owed — ~400 of Mini RPG's ~440 forest monsters. The **autocast search** walks a per-step grid of
+  512-unit cells instead of the world (a unit blinked mid-step is found on the next step).
+- **The viewer**: off-screen cells are ticked in turns (`ow3HiddenStride`), map furniture keeps no
+  clock off screen (`ow3Static`) and is re-posed at 15 Hz in view (`ow3StaticStride`), a finer
+  culling grid (`ow3GridCell` 1024), furniture wearing the same shared skeleton is drawn
+  **instanced** (`ow3Instancing`, ModelInstance.ow3BatchKey), the terrain's visible rows are one
+  draw per pass (TerrainCull), cliff models with no piece in view are skipped.
+- **The GL state cache** (render/glStateCache.ts) drops calls that set what is set — over half of
+  all calls; the GPU command thread halved. Attribute arrays and pointers are kept per vertex array
+  object (the viewer switched every array off and on at each program change).
+- **Half-rate work**: the HUD's card / bag+heroes on alternate frames, the minimap's fog read every
+  third redraw, the fog of war re-read at 5 Hz with its passes spread over frames, the medallion at
+  15 Hz, off-camera units synced every other frame, the buttons' sparkles at 30 Hz, which buffs and
+  auras are worn re-read on the frames a step landed, **DOM writes that change nothing** skipped
+  (`installDomWriteGuards`).
+
+A **profiling build** (`OW3_PERF_CONSOLE=1`): the page's per-second phase timings in logcat
+(`[perf]`, src/dev/perfLog.ts), unminified, and `am broadcast -a <package>.PROFILE --ei secs N
+[--es mode trace]` writes a V8 CPU profile or a Chrome trace to Android/data/<package>/files
+(PerfProfiler.java — the app connects to its own DevTools socket). `--es mode set --es key <name>
+--ez on <bool>` flips a named experiment flag (`perfFlag`) for A/B runs.

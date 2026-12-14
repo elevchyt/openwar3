@@ -34,8 +34,12 @@ declare const __OW3_PERF_MS__: number;
 /** …and the deep-snapshot period, same source, same 0-means-off rule. */
 declare const __OW3_PERF_SNAPSHOT_MS__: number;
 
-/** Dev-server only, opt-in with `pnpm dev:log`, and skippable with `?noperf`. */
-const ON = import.meta.env.DEV && __OW3_PERF_MS__ > 0 && !new URLSearchParams(location.search).has("noperf");
+/** …and true in a build made with OW3_PERF_CONSOLE=1: each sample goes to the console, one
+ *  line a second (on Android, logcat's Capacitor/Console), for a device with no dev server. */
+declare const __OW3_PERF_CONSOLE__: boolean;
+
+/** Dev-server only, opt-in with `pnpm dev:log`, and skippable with `?noperf` — or a console build. */
+const ON = (import.meta.env.DEV && __OW3_PERF_MS__ > 0 && !new URLSearchParams(location.search).has("noperf")) || __OW3_PERF_CONSOLE__;
 
 /** Real milliseconds per aggregated `sample` record. One second reads well and is small. */
 const SAMPLE_MS = __OW3_PERF_MS__ || 1000;
@@ -121,6 +125,12 @@ class PerfLog {
       // means for this session.
       heapLimit: memory()?.jsHeapSizeLimit ?? 0,
     };
+    if (__OW3_PERF_CONSOLE__) {
+      this.opening = false;
+      this.id = "console";
+      console.info(`[perf] ${JSON.stringify(header)}`);
+      return;
+    }
     void fetch("/perf/begin", { method: "POST", body: JSON.stringify(header) })
       .then((r) => (r.ok ? r.json() : null))
       .then((r: { id?: string; file?: string } | null) => {
@@ -222,6 +232,12 @@ class PerfLog {
   close(): void {
     if (!ON || !this.id) return;
     if (this.winFrames.length) this.closeWindow(performance.now());
+    if (__OW3_PERF_CONSOLE__) {
+      this.flush();
+      this.id = null;
+      this.reset();
+      return;
+    }
     const id = this.id;
     this.flush();
     this.id = null;
@@ -312,6 +328,17 @@ class PerfLog {
 
   private flush(force = false): void {
     if (!this.id || (!this.pending.length && !force)) return;
+    if (__OW3_PERF_CONSOLE__) {
+      // Compact: logcat cuts a line at ~4 KB, and a full sample with its census is longer.
+      for (const r of this.pending) {
+        if (r.t !== "sample") continue;
+        const c = (r.counts ?? {}) as PerfCounts;
+        console.info(`[perf] ${JSON.stringify({ t: r.t, fps: r.fps, mean: r.mean, p95: r.p95, max: r.max, steps: (r.rate as Record<string, number> | undefined)?.simSteps, stepMs: (r.worst as Record<string, number> | undefined)?.stepMs, heap: r.heap, phase: r.phase, counts: { units: c.units, visible: c.visible, particles: c.particles } })}`);
+      }
+      this.pending = [];
+      this.flushAt = performance.now() + 1000;
+      return;
+    }
     const body = JSON.stringify({ id: this.id, lines: this.pending });
     this.pending = [];
     this.flushAt = performance.now() + FLUSH_MS;
@@ -487,3 +514,4 @@ function memory(): { usedJSHeapSize: number; jsHeapSizeLimit: number } | null {
 
 /** The one recorder. A match begins and ends it; nothing else needs a handle on it. */
 export const perfLog = new PerfLog();
+

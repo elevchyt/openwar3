@@ -20229,7 +20229,7 @@ export class SimWorld {
     // every step. The same two tests in the same arithmetic.
     const fast = AutocastScan.fast;
     const ux = u.x, uy = u.y, ur = u.radius;
-    for (const t of this.autocastPool()) {
+    for (const t of this.scanGrid ? this.scanNear(ux, uy, range + ur) : this.autocastPool()) {
       if (fast) {
         const lim = range + ur + t.radius + 1;
         const dx = t.x - ux;
@@ -25483,7 +25483,431 @@ export class SimWorld {
     this.tickBlight(dt);
   }
 
+  /** One unit's turn of a step (the body of `tick`'s unit pass; `tickUnits` runs it in slices). */
+  private tickUnit(u: SimUnit, dt: number): void {
+    gateSeen = -1; // this unit's ability gate is read afresh (GATE_BITS)
+    if (this.tickBuffs(u, dt)) return; // decay timed effects (a DoT may kill)
+    if (u.avatarForm) this.tickAvatarForm(u); // the giant shrinks back when its buff is gone
+    this.tickRevive(u, dt); // a reincarnating unit counting down to standing up again
+    this.syncCarriedAbilities(u); // a Cloak of Shadows' Shadow Meld comes and goes with the cloak
+    this.syncBookAbilities(u); // …and a spellbook's spells with the book
+    this.tickMeld(u); // Shadow Meld holds only while the unit is still and the sun is down
+    this.tickAutoMeld(u); // …and a unit standing about at night takes it by itself
+    this.tickAltForm(u, dt); // a timed form (militia) running out and reverting
+    this.tickImmolation(u, dt); // Immolation burns whatever it is standing next to, and pays for it
+    if (gateOf(u) & GATE_PERMANENT_IMMOLATION) this.tickPermanentImmolation(u, dt); // …and a permanent one for free
+    if (gateOf(u) & GATE_PERMANENT_INVIS) this.tickPermanentInvisibility(u); // Ghost / Permanent Invisibility fades back in after a break
+    this.tickVoodoo(u, dt); // …and Big Bad Voodoo renews its circle for as long as the ritual holds
+    if (gateOf(u) & GATE_EXHUME) this.tickExhume(u, dt); // …and a Meat Wagon with the upgrade grows its own bodies
+    else u.exhumeLeft = 0; // …what tickExhume itself does with no Exhume on the sheet
+    this.tickCarriedItems(u, dt); // …and an Amulet of Spell Shield regrowing its shield
+    this.tickTornado(u, dt); // …and a Tornado battering buildings and tossing whoever it passes over
+    if (gateOf(u) & GATE_MINE) this.tickMine(u, dt); // …and a Goblin Land Mine hiding itself, arming, and going off
+    if (gateOf(u) & GATE_PHOENIX_FIRE) this.tickPhoenixFire(u, dt); // …and a Phoenix throwing its fire at whoever is near
+    this.tickFlareMark(u); // …and a Faerie Dragon's flare going out with her channel
+    if (gateOf(u) & GATE_CHAOS) this.tickChaos(u); // …and a unit whose Acha row's research has landed becoming its UnitID
+    if (u.warClub && u.warClub.armT > 0 && (u.warClub.armT -= dt) <= 0) this.recomputeStats(u); // the tree is in hand
+    this.recomputeStats(u); // derive armour/speed/damage/regen/stun/invuln
+    this.tickRegen(u, dt); // mana + (hero) hp regeneration
+    if (gateOf(u) & GATE_REPLENISH) this.tickReplenish(u, dt); // a Moon Well pouring itself into whoever is drinking
+    if (u.landingMorph) this.tickLandingMorph(u, dt); // a Storm Crow on its way down to become a druid
+    if (u.morphT > 0) this.tickMorphLock(u, dt); // a unit changing shape (an Ancient mid-root, a Fiend burrowing…)
+    if (u.altitudeShift) this.tickAltitude(u, dt); // …and a Destroyer lifting off once its morph is done
+    if (u.portalLeft > 0) this.tickTownPortal(u, dt); // …and a hero mid-Town-Portal
+    if (u.rootSettle) this.tickRootSettle(u); // …and one mid-ROOT is still lowering itself onto its site
+    if (u.rootPending) this.tickRootAt(u); // an Ancient that walked to the spot it was told to plant on
+    if (u.entanglePending) this.tickEntangleAt(u); // …and a Tree of Life that planted there to take a mine
+    if (u.militiaCall) this.tickMilitiaCall(u); // …and a Peasant running to the hall to be armed
+    if (u.drinkWellId) this.tickDrinkWalk(u); // …and a unit sent to a Moon Well stopping once it is in reach
+    if (gateOf(u) & GATE_REPAIR) this.tickRenew(u); // an idle Wisp with Renew on, looking for something to mend
+    if (u.cooldownLeft > 0) u.cooldownLeft -= dt;
+    // Spirit Link expired — or its BUFF is gone, which is the same thing: the link IS the
+    // `[Bspl]` buff the cast hangs on every member (spells.ts Aspl), so whatever took the buff
+    // off — Dispel Magic, Purge, Abolish or Devour Magic, a Wand of Negation, Mirror Image's
+    // wipe — ends that member's share of the damage (breakSpiritLink).
+    if (u.linkT > 0 && ((u.linkT -= dt) <= 0 || !u.buffs.some((b) => b.group === SPIRIT_LINK_GROUP))) this.breakSpiritLink(u);
+    if (u.repathT > 0) u.repathT -= dt;
+    if (u.chaseWaitT > 0) u.chaseWaitT -= dt;
+    if (u.waitT > 0) u.waitT -= dt; // parked in a jam — counting down to the next try
+    for (const a of u.abilities) if (a.cooldownLeft > 0) a.cooldownLeft -= dt;
+    for (const it of u.inventory) if (it && it.cooldownLeft > 0) it.cooldownLeft -= dt;
+    // …and the group clocks behind them, which run whether or not an item of that group is
+    // still in the bag (SimUnit.itemCooldowns). Dropped when they lapse, so the map holds
+    // only what is actually ticking.
+    if (u.itemCooldowns?.size) {
+      for (const [group, left] of u.itemCooldowns) {
+        if (left - dt > 0) u.itemCooldowns.set(group, left - dt);
+        else u.itemCooldowns.delete(group);
+      }
+    }
+    if (u.factory) this.tickFactory(u, u.factory, dt);
+    if (u.summonLeft > 0 && !u.timedLifePaused) {
+      u.summonLeft -= dt;
+      if (u.summonLeft <= 0) {
+        // Its time is up. A summon whose data declares an unsummon effect LEAVES via it
+        // (a Feral Spirit wolf is replaced by feralspiritdone, it is not slain); one that
+        // declares none has no other way to go than to die, which is what a Water
+        // Elemental does — BHwe carries no Effectart and the elemental splashes.
+        this.expireSummon(u);
+        return;
+      }
+    }
+    u.prevX = u.x;
+    u.prevY = u.y;
+    if (u.paused) return; // PauseUnit: no orders/movement/turning until unpaused
+    // SWALLOWED (Devour): no orders, no movement, no auto-acquire, no autocast — it does
+    // nothing at all until it is digested or the eater dies. Left to the order switch, its
+    // `idle` auto-acquired the nearest enemy, which is the Kodo it is standing inside, and it
+    // went on swinging at it from the belly (the developer's report). castLocked refuses
+    // every order to it as well.
+    if (u.devouredBy > 0) return;
+    if (u.spawning > 0) {
+      u.spawning -= dt; // still materializing (playing its birth clip) — can't act
+      return;
+    }
+    if (u.stunned) {
+      this.interruptForStun(u); // stunned units can't act this tick
+      return;
+    }
+    // …and a unit mid-Town-Portal / Mass Teleport acts even less than a stunned one:
+    // "the Hero cannot do any action (such as move, attack, use any other item nor his
+    // spell)" (SimUnit.portalLeft). `castLocked` already refuses every ORDER for the
+    // duration and `recomputeStats` has taken the speed — but neither of those is what
+    // makes a unit swing. Auto-acquire is, and it lives in the order switch below: the
+    // caster is left `idle` by the stop that starts the channel, so `tickAcquire` picked
+    // a target on the very next tick and `tickAutocast` was free to fire as well. Zero
+    // speed hid it for a melee hero (it could never close), which is exactly why this
+    // read as "ranged units keep attacking through a teleport" — a Sorceress or a
+    // Sylvanas with something already inside her range never had to walk anywhere.
+    // Skipping the switch is the whole fix: no acquire, no autocast, no order resumed.
+    // Movement still runs in tickMovement, and finds a speed of 0 there.
+    //
+    // `cast` is the one order let through, and it is not an action: a Mass Teleport starts
+    // its own channel from inside its cast's effect phase, so the Archmage is still holding
+    // the pendingCast that fired it. That cast has to be allowed to run out its recovery and
+    // raise SPELL_FINISH / SPELL_ENDCAST like every other one — tickCast past `fired` only
+    // stands the caster still and then stops him, and every order `endCast` might resume is
+    // refused by `castLocked` anyway.
+    if (u.portalLeft > 0 && u.order !== "cast") return;
+    // A REINCARNATING body does nothing at all: it is off the field for the window (goDown),
+    // and left in the switch it would go on acquiring and chasing from under the ground.
+    if (u.reviveT > 0) return;
+    // Neutral Hostile creeps run a guard/leash/sleep controller on top of the
+    // normal order handling. It returns true when it has taken the unit over for
+    // this tick (asleep at its post, or leashing home) — skip the order switch;
+    // movement still runs in tickMovement so a returning creep keeps walking home.
+    if (u.isCreep && this.tickCreep(u, dt)) return;
+    // …and a map-placed AI unit keeps the LEASH half of that behaviour (see
+    // SimUnit.guarding): it holds the ground the map put it on instead of ratcheting
+    // across the world one auto-acquired kill at a time.
+    if (u.guarding && this.tickGuardLeash(u, dt)) return;
+    if (u.holdCast || u.dropNext) this.tickCargoSpell(u);
+    // A spell kept from a wind-up (keepCast) comes before anything the unit would find to do by
+    // itself. A cast can end BETWEEN ticks — Test of Balance stops every Blizzard the moment it
+    // is falling, so its heroes may walk — and the idle hero then swung at the nearest monster
+    // and the spell waited out the whole fight behind that.
+    if (u.order !== "cast" && this.castKept(u) && !this.castLocked(u)) this.startNextQueued(u);
+    switch (u.order) {
+      case "move":
+        // Movement itself is driven by tickMovement while u.moving stays true;
+        // this restarts a move that a stun/interrupt paused, and — when there is no path
+        // left at all — one that PARKED because the way was blocked (see parkAndWait).
+        if (!u.moving && u.waypoint < u.path.length) u.moving = true;
+        else if (!u.moving) this.resumeRoute(u);
+        break;
+      case "attack":
+        this.tickAttack(u, dt);
+        break;
+      case "attacktree":
+        this.tickAttackTree(u);
+        break;
+      case "attackitem":
+        this.tickAttackItem(u);
+        break;
+      case "attackground":
+        this.tickAttackGround(u);
+        break;
+      case "cast":
+        this.tickCast(u, dt); // walk into range, then fire the spell effect
+        break;
+      case "getitem":
+        this.tickGetItem(u); // walk to a ground item / another hero, then pick up / hand over
+        break;
+      case "garrison":
+        this.tickGarrison(u); // walk to the Orc Burrow, then climb inside
+        break;
+      case "load":
+        this.tickLoad(u, dt); // a transport going to meet the unit it was told to load
+        break;
+      case "unload":
+        this.tickUnload(u, dt); // …or to the point it was told to put its cargo off at
+        break;
+      case "follow":
+        this.tickFollow(u, dt); // trail the leader; guard it against nearby enemies once caught up
+        break;
+      case "harvest":
+        this.tickHarvest(u, dt);
+        break;
+      case "return":
+        this.tickReturn(u);
+        break;
+      case "repair":
+        this.tickRepair(u, dt);
+        break;
+      case "attackmove":
+        this.tickAttackMove(u, dt); // fight nearby enemies first, then advance
+        break;
+      case "patrol":
+        if (!u.moving && u.waypoint < u.path.length) u.moving = true; // resume after a stun
+        else if (!u.moving) this.resumeRoute(u); // …or after parking in a jam
+        // Autocast first here too — patrol is one of the orders Liquipedia lists as leaving
+        // autocast active, so a patrolling Priest heals what it passes (issue #94).
+        if (!this.tickAutocast(u)) this.tickAcquire(u, dt); // else engage enemies en route
+        break;
+      case "hold":
+        // Autocast gets first refusal here too: Liquipedia's Autocast page lists hold
+        // position among the orders that do NOT suppress it, so a Priest told to hold a
+        // line still heals the Footmen holding it beside him. IN PLACE — he takes only what
+        // is already within Heal's own 250 and never walks out to find work, because not
+        // moving is the whole of what the order says (see tickAutocast's `inPlace`).
+        // A committed swing lands first, exactly as in tickAttack.
+        if (u.swingLeft >= 0 || !this.tickAutocast(u, true)) this.tickHold(u, dt); // else attack enemies in range, but never chase
+        break;
+      case "idle":
+        // Autocast (toggled-on Heal/Slow/…) gets first refusal, then auto-attack.
+        if (!this.tickAutocast(u)) this.tickAcquire(u, dt);
+        if (u.order === "idle") this.tickWander(u, dt); // …and a critter with nothing to do strolls
+        break;
+    }
+  }
+
   tick(dt: number): void {
+    this.tickBegin(dt);
+    simProfile.begin("sim.world.units");
+    for (const u of this.units.values()) {
+      this.tickUnit(u, dt);
+    }
+    simProfile.end("sim.world.units");
+    this.tickEnd(dt);
+  }
+
+  /**
+   * A PHONE's step in slices (RtsController.beginSlicedTick): `tickBegin`, then the units' turns a
+   * few at a time (`tickUnitSlice`), then `tickEnd` — the same work as `tick`, with frames drawn in
+   * between. The turns go in the order `tick` would take them: the units as they stood when the
+   * step began, then any that joined during it; one that left before its turn is passed over.
+   * (Not the desktop's path: `tick`'s live iteration is what replays and LAN agree on.)
+   */
+  beginSlicedTick(dt: number): void {
+    this.tickBegin(dt);
+    this.sliceUnits = [...this.units.values()];
+    this.sliceAt = 0;
+    this.sliceStep++;
+    if (this.dormantStride > 1) {
+      this.markOwnerCells();
+      this.buildScanGrid();
+    }
+  }
+
+  /**
+   * A PHONE's autocast search grid (the sliced step only, render/mobilePerf.ts): every unit by
+   * 512-unit cell, as it stood when the step's units began their turns. An idle caster's search
+   * (`autocastTarget`) then walks the few cells its reach covers instead of the whole world — 44
+   * casters × 500 units a step in a Mini RPG fight, a third of the step. The candidates are taken
+   * in the world's own order, so the pick is the full search's; only a unit moved DURING the
+   * step (a blink, a teleport) is seen where it stood, and found where it is on the next step.
+   * Null outside the sliced units pass: the desktop's step, a replay's and a networked one's
+   * search the whole world, exactly as before.
+   */
+  private scanGrid: Map<number, SimUnit[]> | null = null;
+  private scanIndex = new Map<SimUnit, number>();
+  private scanVersion = -1;
+  private scanMaxRadius = 0;
+  private buildScanGrid(): void {
+    const grid = new Map<number, SimUnit[]>();
+    const index = this.scanIndex;
+    index.clear();
+    const C = SimWorld.DORMANT_CELL;
+    let maxR = 0;
+    const list = this.unitsInOrder();
+    for (let i = 0; i < list.length; i++) {
+      const u = list[i];
+      index.set(u, i);
+      if (u.radius > maxR) maxR = u.radius;
+      const k = Math.floor(u.x / C) * 65536 + Math.floor(u.y / C);
+      const cell = grid.get(k);
+      if (cell) cell.push(u);
+      else grid.set(k, [u]);
+    }
+    this.scanGrid = grid;
+    this.scanVersion = this.unitsVersion;
+    this.scanMaxRadius = maxR;
+  }
+  /** The units within `reach` (plus any unit's radius) of a point, in the world's order — from the
+   *  step's grid; units made since it was built come along whole (they have no cell yet). */
+  private scanNear(x: number, y: number, reach: number): readonly SimUnit[] {
+    const grid = this.scanGrid!;
+    const C = SimWorld.DORMANT_CELL;
+    const r = reach + this.scanMaxRadius + 1;
+    const x0 = Math.floor((x - r) / C), x1 = Math.floor((x + r) / C);
+    const y0 = Math.floor((y - r) / C), y1 = Math.floor((y + r) / C);
+    const out: SimUnit[] = [];
+    let cells = 0;
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cy = y0; cy <= y1; cy++) {
+        const cell = grid.get(cx * 65536 + cy);
+        if (!cell) continue;
+        cells++;
+        for (const u of cell) if (this.units.get(u.id) === u) out.push(u); // not one gone since
+      }
+    }
+    if (this.unitsVersion !== this.scanVersion) {
+      for (const u of this.unitsInOrder()) if (!this.scanIndex.has(u)) out.push(u);
+      cells = 2; // the newcomers are out of order: sort
+    }
+    if (cells > 1) {
+      const index = this.scanIndex;
+      out.sort((a, b) => (index.get(a) ?? 1e9) - (index.get(b) ?? 1e9));
+    }
+    return out;
+  }
+
+  /**
+   * A PHONE's dormant units (render/mobilePerf.ts `DORMANT_STRIDE`): a unit standing idle with
+   * nothing on it, and no enemy of its side within `DORMANT_REACH`, takes its turn every
+   * `dormantStride`-th sliced step, handed the time it was owed. Nothing near it can be
+   * acquired, healed or slowed, nothing wears off it, and every clock it keeps runs on `dt` — so
+   * it does what it would have done, a step or three later. Most of a custom map's units are
+   * that (Mini RPG: ~400 of ~440 monsters in the forest), and each turn is ~30 µs on a phone.
+   * 1 everywhere else — the desktop, a replay, a networked match: their step is exact.
+   */
+  dormantStride = 1;
+  static readonly DORMANT_CELL = 512;
+  static readonly DORMANT_REACH = 3; // cells each way: 1 536 units, past any acquisition range
+  private sliceStep = 0;
+  /** The game time a dormant unit is owed, by unit id (the unit itself alongside: an id can be
+   *  taken over by a new unit). Arrays by id, not maps: this is asked of every unit every step. */
+  private readonly dormantOwed: number[] = [];
+  private readonly dormantOwedBy: Array<SimUnit | undefined> = [];
+  /** Each 512-unit cell's sides this step: one unit of each owner standing in it (a few at most). */
+  private ownerCells = new Map<number, SimUnit[]>();
+  private markOwnerCells(): void {
+    // The id arrays let go of units that are gone, now and then (they are kept by id, not by unit).
+    if (this.sliceStep % 200 === 0) {
+      for (let id = 0; id < this.sliceDoneObj.length; id++) {
+        const done = this.sliceDoneObj[id];
+        if (done && this.units.get(id) !== done) this.sliceDoneObj[id] = undefined;
+        const owed = this.dormantOwedBy[id];
+        if (owed && this.units.get(id) !== owed) {
+          this.dormantOwedBy[id] = undefined;
+          this.dormantOwed[id] = 0;
+        }
+      }
+    }
+    const cells = this.ownerCells;
+    cells.clear();
+    this.nearHostile.clear();
+    const C = SimWorld.DORMANT_CELL;
+    for (const u of this.units.values()) {
+      if (u.hp <= 0) continue;
+      const k = Math.floor(u.x / C) * 65536 + Math.floor(u.y / C);
+      const reps = cells.get(k);
+      if (!reps) cells.set(k, [u]);
+      else if (reps.length < 8 && !reps.some((r) => SimWorld.sameSide(r, u))) reps.push(u);
+    }
+  }
+  /** One side for the dormancy test. Owner and team do not say it alone: every neutral is owner -1,
+   *  and a critter (passive, nobody's enemy) must not answer for the creep standing beside it. */
+  private static sameSide(a: SimUnit, b: SimUnit): boolean {
+    return a.owner === b.owner && a.team === b.team && !a.neutralPassive === !b.neutralPassive;
+  }
+  private dormant(u: SimUnit): boolean {
+    if (u.order !== "idle" || u.moving || u.isHero || u.building || u.inCombat || u.buffs.length || u.stunned) return false;
+    if (u.pendingCast || u.spawning > 0 || u.reviveT > 0 || u.summonLeft > 0 || u.morphT > 0 || u.portalLeft > 0) return false;
+    const C = SimWorld.DORMANT_CELL;
+    const cx = Math.floor(u.x / C), cy = Math.floor(u.y / C);
+    // Is anyone within reach of this cell an ENEMY of this unit's side, either way round? Asked
+    // once per cell and side a step. Its allies and the neutral by-standers do not wake it: what
+    // they could want of it (a heal, a buff) is only answered a turn or three later.
+    const key = (cx * 65536 + cy) * 128 + ((u.owner + 8) & 63) * 2 + (u.neutralPassive ? 1 : 0);
+    let near = this.nearHostile.get(key);
+    if (near === undefined) {
+      near = false;
+      const R = SimWorld.DORMANT_REACH;
+      for (let x = cx - R; x <= cx + R && !near; x++) {
+        for (let y = cy - R; y <= cy + R && !near; y++) {
+          const reps = this.ownerCells.get(x * 65536 + y);
+          if (!reps) continue;
+          for (const r of reps) {
+            if (SimWorld.sameSide(r, u)) continue;
+            if (this.hostile(u, r) || this.hostile(r, u)) {
+              near = true;
+              break;
+            }
+          }
+        }
+      }
+      this.nearHostile.set(key, near);
+    }
+    return !near;
+  }
+  private nearHostile = new Map<number, boolean>();
+  /** The unit's turn in a sliced step, or — dormant — its share of the turns it is owed. */
+  private sliceTurn(u: SimUnit, dt: number): void {
+    if (this.dormantStride > 1) {
+      const id = u.id;
+      const owed = this.dormantOwedBy[id] === u ? this.dormantOwed[id] : 0;
+      if (this.dormant(u)) {
+        const due = (id + this.sliceStep) % this.dormantStride === 0;
+        if (!due) {
+          this.dormantOwed[id] = owed + dt;
+          this.dormantOwedBy[id] = u;
+          return;
+        }
+      }
+      if (owed) {
+        this.dormantOwed[id] = 0;
+        dt += owed;
+      }
+    }
+    this.tickUnit(u, dt);
+  }
+
+  /** Up to `count` more units' turns of a sliced step; true once every unit has had one. */
+  tickUnitSlice(dt: number, count: number): boolean {
+    simProfile.begin("sim.world.units");
+    const list = this.sliceUnits;
+    const end = Math.min(list.length, this.sliceAt + count);
+    for (; this.sliceAt < end; this.sliceAt++) {
+      const u = list[this.sliceAt];
+      if (this.units.get(u.id) !== u) continue; // gone (or replaced) before its turn
+      this.sliceDoneObj[u.id] = u;
+      this.sliceDoneStep[u.id] = this.sliceStep;
+      this.sliceTurn(u, dt);
+    }
+    let done = this.sliceAt >= list.length;
+    if (done) {
+      // …and whoever joined during the step, as `tick`'s live pass would have reached them.
+      for (const u of this.units.values()) {
+        if (this.sliceDoneStep[u.id] === this.sliceStep && this.sliceDoneObj[u.id] === u) continue;
+        this.sliceDoneObj[u.id] = u;
+        this.sliceDoneStep[u.id] = this.sliceStep;
+        this.sliceTurn(u, dt);
+      }
+      this.sliceUnits = [];
+      done = true;
+    }
+    simProfile.end("sim.world.units");
+    return done;
+  }
+  private sliceUnits: SimUnit[] = [];
+  private sliceAt = 0;
+  /** The units that have had this step's turn, by id (see dormantOwed). */
+  private readonly sliceDoneObj: Array<SimUnit | undefined> = [];
+  private readonly sliceDoneStep: number[] = [];
+
+  /** The part of a step before the units' turns (`tick`). */
+  tickBegin(dt: number): void {
     this.attackersTracked = true; // a world that steps issues its own orders (campHasFighter)
     this.elapsed += dt;
     this.stats.tick(dt, this.foodUsedOf); // the score screen's Largest Army sample
@@ -25498,7 +25922,11 @@ export class SimWorld {
     this.tech?.invalidate();
     // Sub-phases of `sim.world`, for the log (src/sim/profile.ts). Six spans a step, on a
     // profiler that is a no-op unless a match plugged one in.
-    this.longSearchIn--; // the escalation allowance ages one step — see pathTo
+    // How many 60 Hz steps this one stands for: 1 on every machine but a phone's, whose sim steps
+    // at 20 Hz (MapViewerScene.simHz). The per-STEP allowances below are rates per 60th of a
+    // second, so a longer step owes that many of them — the same budget per second of game.
+    this.stepMul = Math.max(1, Math.round(dt * 60));
+    this.longSearchIn -= this.stepMul; // the escalation allowance ages one step — see pathTo
     simProfile.begin("sim.world.pre");
     this.tickAttackReveals(dt);
     if (this.captureDetects) this.tickDetections(dt);
@@ -25523,204 +25951,11 @@ export class SimWorld {
     }
     this.tickBlight(dt); // the rot spreading out from each new structure (before recompute)
     simProfile.end("sim.world.pre");
-    simProfile.begin("sim.world.units");
-    for (const u of this.units.values()) {
-      gateSeen = -1; // this unit's ability gate is read afresh (GATE_BITS)
-      if (this.tickBuffs(u, dt)) continue; // decay timed effects (a DoT may kill)
-      if (u.avatarForm) this.tickAvatarForm(u); // the giant shrinks back when its buff is gone
-      this.tickRevive(u, dt); // a reincarnating unit counting down to standing up again
-      this.syncCarriedAbilities(u); // a Cloak of Shadows' Shadow Meld comes and goes with the cloak
-      this.syncBookAbilities(u); // …and a spellbook's spells with the book
-      this.tickMeld(u); // Shadow Meld holds only while the unit is still and the sun is down
-      this.tickAutoMeld(u); // …and a unit standing about at night takes it by itself
-      this.tickAltForm(u, dt); // a timed form (militia) running out and reverting
-      this.tickImmolation(u, dt); // Immolation burns whatever it is standing next to, and pays for it
-      if (gateOf(u) & GATE_PERMANENT_IMMOLATION) this.tickPermanentImmolation(u, dt); // …and a permanent one for free
-      if (gateOf(u) & GATE_PERMANENT_INVIS) this.tickPermanentInvisibility(u); // Ghost / Permanent Invisibility fades back in after a break
-      this.tickVoodoo(u, dt); // …and Big Bad Voodoo renews its circle for as long as the ritual holds
-      if (gateOf(u) & GATE_EXHUME) this.tickExhume(u, dt); // …and a Meat Wagon with the upgrade grows its own bodies
-      else u.exhumeLeft = 0; // …what tickExhume itself does with no Exhume on the sheet
-      this.tickCarriedItems(u, dt); // …and an Amulet of Spell Shield regrowing its shield
-      this.tickTornado(u, dt); // …and a Tornado battering buildings and tossing whoever it passes over
-      if (gateOf(u) & GATE_MINE) this.tickMine(u, dt); // …and a Goblin Land Mine hiding itself, arming, and going off
-      if (gateOf(u) & GATE_PHOENIX_FIRE) this.tickPhoenixFire(u, dt); // …and a Phoenix throwing its fire at whoever is near
-      this.tickFlareMark(u); // …and a Faerie Dragon's flare going out with her channel
-      if (gateOf(u) & GATE_CHAOS) this.tickChaos(u); // …and a unit whose Acha row's research has landed becoming its UnitID
-      if (u.warClub && u.warClub.armT > 0 && (u.warClub.armT -= dt) <= 0) this.recomputeStats(u); // the tree is in hand
-      this.recomputeStats(u); // derive armour/speed/damage/regen/stun/invuln
-      this.tickRegen(u, dt); // mana + (hero) hp regeneration
-      if (gateOf(u) & GATE_REPLENISH) this.tickReplenish(u, dt); // a Moon Well pouring itself into whoever is drinking
-      if (u.landingMorph) this.tickLandingMorph(u, dt); // a Storm Crow on its way down to become a druid
-      if (u.morphT > 0) this.tickMorphLock(u, dt); // a unit changing shape (an Ancient mid-root, a Fiend burrowing…)
-      if (u.altitudeShift) this.tickAltitude(u, dt); // …and a Destroyer lifting off once its morph is done
-      if (u.portalLeft > 0) this.tickTownPortal(u, dt); // …and a hero mid-Town-Portal
-      if (u.rootSettle) this.tickRootSettle(u); // …and one mid-ROOT is still lowering itself onto its site
-      if (u.rootPending) this.tickRootAt(u); // an Ancient that walked to the spot it was told to plant on
-      if (u.entanglePending) this.tickEntangleAt(u); // …and a Tree of Life that planted there to take a mine
-      if (u.militiaCall) this.tickMilitiaCall(u); // …and a Peasant running to the hall to be armed
-      if (u.drinkWellId) this.tickDrinkWalk(u); // …and a unit sent to a Moon Well stopping once it is in reach
-      if (gateOf(u) & GATE_REPAIR) this.tickRenew(u); // an idle Wisp with Renew on, looking for something to mend
-      if (u.cooldownLeft > 0) u.cooldownLeft -= dt;
-      // Spirit Link expired — or its BUFF is gone, which is the same thing: the link IS the
-      // `[Bspl]` buff the cast hangs on every member (spells.ts Aspl), so whatever took the buff
-      // off — Dispel Magic, Purge, Abolish or Devour Magic, a Wand of Negation, Mirror Image's
-      // wipe — ends that member's share of the damage (breakSpiritLink).
-      if (u.linkT > 0 && ((u.linkT -= dt) <= 0 || !u.buffs.some((b) => b.group === SPIRIT_LINK_GROUP))) this.breakSpiritLink(u);
-      if (u.repathT > 0) u.repathT -= dt;
-      if (u.chaseWaitT > 0) u.chaseWaitT -= dt;
-      if (u.waitT > 0) u.waitT -= dt; // parked in a jam — counting down to the next try
-      for (const a of u.abilities) if (a.cooldownLeft > 0) a.cooldownLeft -= dt;
-      for (const it of u.inventory) if (it && it.cooldownLeft > 0) it.cooldownLeft -= dt;
-      // …and the group clocks behind them, which run whether or not an item of that group is
-      // still in the bag (SimUnit.itemCooldowns). Dropped when they lapse, so the map holds
-      // only what is actually ticking.
-      if (u.itemCooldowns?.size) {
-        for (const [group, left] of u.itemCooldowns) {
-          if (left - dt > 0) u.itemCooldowns.set(group, left - dt);
-          else u.itemCooldowns.delete(group);
-        }
-      }
-      if (u.factory) this.tickFactory(u, u.factory, dt);
-      if (u.summonLeft > 0 && !u.timedLifePaused) {
-        u.summonLeft -= dt;
-        if (u.summonLeft <= 0) {
-          // Its time is up. A summon whose data declares an unsummon effect LEAVES via it
-          // (a Feral Spirit wolf is replaced by feralspiritdone, it is not slain); one that
-          // declares none has no other way to go than to die, which is what a Water
-          // Elemental does — BHwe carries no Effectart and the elemental splashes.
-          this.expireSummon(u);
-          continue;
-        }
-      }
-      u.prevX = u.x;
-      u.prevY = u.y;
-      if (u.paused) continue; // PauseUnit: no orders/movement/turning until unpaused
-      // SWALLOWED (Devour): no orders, no movement, no auto-acquire, no autocast — it does
-      // nothing at all until it is digested or the eater dies. Left to the order switch, its
-      // `idle` auto-acquired the nearest enemy, which is the Kodo it is standing inside, and it
-      // went on swinging at it from the belly (the developer's report). castLocked refuses
-      // every order to it as well.
-      if (u.devouredBy > 0) continue;
-      if (u.spawning > 0) {
-        u.spawning -= dt; // still materializing (playing its birth clip) — can't act
-        continue;
-      }
-      if (u.stunned) {
-        this.interruptForStun(u); // stunned units can't act this tick
-        continue;
-      }
-      // …and a unit mid-Town-Portal / Mass Teleport acts even less than a stunned one:
-      // "the Hero cannot do any action (such as move, attack, use any other item nor his
-      // spell)" (SimUnit.portalLeft). `castLocked` already refuses every ORDER for the
-      // duration and `recomputeStats` has taken the speed — but neither of those is what
-      // makes a unit swing. Auto-acquire is, and it lives in the order switch below: the
-      // caster is left `idle` by the stop that starts the channel, so `tickAcquire` picked
-      // a target on the very next tick and `tickAutocast` was free to fire as well. Zero
-      // speed hid it for a melee hero (it could never close), which is exactly why this
-      // read as "ranged units keep attacking through a teleport" — a Sorceress or a
-      // Sylvanas with something already inside her range never had to walk anywhere.
-      // Skipping the switch is the whole fix: no acquire, no autocast, no order resumed.
-      // Movement still runs in tickMovement, and finds a speed of 0 there.
-      //
-      // `cast` is the one order let through, and it is not an action: a Mass Teleport starts
-      // its own channel from inside its cast's effect phase, so the Archmage is still holding
-      // the pendingCast that fired it. That cast has to be allowed to run out its recovery and
-      // raise SPELL_FINISH / SPELL_ENDCAST like every other one — tickCast past `fired` only
-      // stands the caster still and then stops him, and every order `endCast` might resume is
-      // refused by `castLocked` anyway.
-      if (u.portalLeft > 0 && u.order !== "cast") continue;
-      // A REINCARNATING body does nothing at all: it is off the field for the window (goDown),
-      // and left in the switch it would go on acquiring and chasing from under the ground.
-      if (u.reviveT > 0) continue;
-      // Neutral Hostile creeps run a guard/leash/sleep controller on top of the
-      // normal order handling. It returns true when it has taken the unit over for
-      // this tick (asleep at its post, or leashing home) — skip the order switch;
-      // movement still runs in tickMovement so a returning creep keeps walking home.
-      if (u.isCreep && this.tickCreep(u, dt)) continue;
-      // …and a map-placed AI unit keeps the LEASH half of that behaviour (see
-      // SimUnit.guarding): it holds the ground the map put it on instead of ratcheting
-      // across the world one auto-acquired kill at a time.
-      if (u.guarding && this.tickGuardLeash(u, dt)) continue;
-      if (u.holdCast || u.dropNext) this.tickCargoSpell(u);
-      // A spell kept from a wind-up (keepCast) comes before anything the unit would find to do by
-      // itself. A cast can end BETWEEN ticks — Test of Balance stops every Blizzard the moment it
-      // is falling, so its heroes may walk — and the idle hero then swung at the nearest monster
-      // and the spell waited out the whole fight behind that.
-      if (u.order !== "cast" && this.castKept(u) && !this.castLocked(u)) this.startNextQueued(u);
-      switch (u.order) {
-        case "move":
-          // Movement itself is driven by tickMovement while u.moving stays true;
-          // this restarts a move that a stun/interrupt paused, and — when there is no path
-          // left at all — one that PARKED because the way was blocked (see parkAndWait).
-          if (!u.moving && u.waypoint < u.path.length) u.moving = true;
-          else if (!u.moving) this.resumeRoute(u);
-          break;
-        case "attack":
-          this.tickAttack(u, dt);
-          break;
-        case "attacktree":
-          this.tickAttackTree(u);
-          break;
-        case "attackitem":
-          this.tickAttackItem(u);
-          break;
-        case "attackground":
-          this.tickAttackGround(u);
-          break;
-        case "cast":
-          this.tickCast(u, dt); // walk into range, then fire the spell effect
-          break;
-        case "getitem":
-          this.tickGetItem(u); // walk to a ground item / another hero, then pick up / hand over
-          break;
-        case "garrison":
-          this.tickGarrison(u); // walk to the Orc Burrow, then climb inside
-          break;
-        case "load":
-          this.tickLoad(u, dt); // a transport going to meet the unit it was told to load
-          break;
-        case "unload":
-          this.tickUnload(u, dt); // …or to the point it was told to put its cargo off at
-          break;
-        case "follow":
-          this.tickFollow(u, dt); // trail the leader; guard it against nearby enemies once caught up
-          break;
-        case "harvest":
-          this.tickHarvest(u, dt);
-          break;
-        case "return":
-          this.tickReturn(u);
-          break;
-        case "repair":
-          this.tickRepair(u, dt);
-          break;
-        case "attackmove":
-          this.tickAttackMove(u, dt); // fight nearby enemies first, then advance
-          break;
-        case "patrol":
-          if (!u.moving && u.waypoint < u.path.length) u.moving = true; // resume after a stun
-          else if (!u.moving) this.resumeRoute(u); // …or after parking in a jam
-          // Autocast first here too — patrol is one of the orders Liquipedia lists as leaving
-          // autocast active, so a patrolling Priest heals what it passes (issue #94).
-          if (!this.tickAutocast(u)) this.tickAcquire(u, dt); // else engage enemies en route
-          break;
-        case "hold":
-          // Autocast gets first refusal here too: Liquipedia's Autocast page lists hold
-          // position among the orders that do NOT suppress it, so a Priest told to hold a
-          // line still heals the Footmen holding it beside him. IN PLACE — he takes only what
-          // is already within Heal's own 250 and never walks out to find work, because not
-          // moving is the whole of what the order says (see tickAutocast's `inPlace`).
-          // A committed swing lands first, exactly as in tickAttack.
-          if (u.swingLeft >= 0 || !this.tickAutocast(u, true)) this.tickHold(u, dt); // else attack enemies in range, but never chase
-          break;
-        case "idle":
-          // Autocast (toggled-on Heal/Slow/…) gets first refusal, then auto-attack.
-          if (!this.tickAutocast(u)) this.tickAcquire(u, dt);
-          if (u.order === "idle") this.tickWander(u, dt); // …and a critter with nothing to do strolls
-          break;
-      }
-    }
-    simProfile.end("sim.world.units");
+  }
+
+  /** The part of a step after the units' turns (`tick`). */
+  tickEnd(dt: number): void {
+    this.scanGrid = null; // the units move from here on (see buildScanGrid)
     simProfile.begin("sim.world.move");
     this.pumpPathJob(); // the escalated search in flight gets its slice first (its own span)
     simProfile.begin("sim.world.move.walk");
@@ -35424,7 +35659,7 @@ export class SimWorld {
     simProfile.begin("sim.world.move.walk.reroute");
     try {
       if (!this.pathAheadBlocked(u)) return;
-      if (this.repathsThisStep >= REPATH_BUDGET_PER_STEP) return; // …next poll, then
+      if (this.repathsThisStep >= REPATH_BUDGET_PER_STEP * this.stepMul) return; // …next poll, then
       this.repathsThisStep++;
       // `pathAheadBlocked` is "bodies have stopped across my route", which is the same event
       // the blocked branch answers a moment later — so it gets the same answer first: MEND
@@ -36603,6 +36838,8 @@ export class SimWorld {
    *  than in step() because tickMovement is the only pass that spends it, and a counter reset
    *  next to what spends it cannot drift away from it. */
   private repathsThisStep = 0;
+  /** 60 Hz steps per step (tick): 1, or 3 on a phone's 20 Hz sim. Read by the AI's order budget too. */
+  stepMul = 1;
 
   private tickMovement(dt: number): void {
     this.repathsThisStep = 0;
@@ -36779,7 +37016,7 @@ export class SimWorld {
             // Under the per-step reroute budget too: its own note says it exists for "a
             // hundred units shoved into the same corridor by the same event, all blocked
             // on the same step", and this is that step. A skipped repair is not a lost one.
-            if (this.repathsThisStep < REPATH_BUDGET_PER_STEP) {
+            if (this.repathsThisStep < REPATH_BUDGET_PER_STEP * this.stepMul) {
               this.repathsThisStep++;
               this.repairPath(u);
             }

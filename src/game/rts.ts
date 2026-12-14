@@ -80,6 +80,7 @@ import type { SoundBoard, SoundCategory } from "../audio/sounds";
 import { WorldOverlays, healthBarsVisibility, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
 import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
+import { mobilePerf } from "../render/mobilePerf";
 
 /** What the single-player dev tools can do to the local player's side (RtsController.cheat). */
 export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat" | "novictory" | "nodefeat";
@@ -333,6 +334,17 @@ export interface RingInfo {
 
 interface Entry {
   simId: number;
+  /** A phone's slower sim (`lerpOn`): the body's last THREE step poses — base position and
+   *  facing, oldest first — that `interpolate` draws it between, and where it drew it last
+   *  (`lerpX`/`lerpY`, which the bars and rings follow). */
+  lerpPoses?: [Float32Array, Float32Array, Float32Array];
+  lerpX?: number;
+  lerpY?: number;
+  /** The bar this body was given on the last sync (updateHealthBars), moved with it. */
+  barSpec?: BarSpec;
+  /** Game time and steps a phone held this body's sync back by (syncEntries, off camera). */
+  owedDt?: number;
+  owedSteps?: number;
   unit: MapUnit;
   anims: AnimSet;
   moveHeight: number;
@@ -598,6 +610,9 @@ export type { FogArea, FogModifier } from "./fog";
 // smoothed to avoid flicker), fall back to the stand pose instead.
 const MOVE_ANIM_MIN_RATIO = 0.2;
 const MOVE_EMA_ALPHA = 0.25; // per-tick blend toward the current ratio
+/** A phone's slower sim (RtsController.lerpTo): a move further than this in one step is a jump
+ *  (a blink, a teleport, a script placing the unit), drawn at once rather than glided. */
+const LERP_JUMP = 160;
 
 // Corpse lifecycle (WC3): a dead unit plays Death, then — if the model has them —
 // Decay Flesh and Decay Bone, and the bones linger until the sim corpse fully
@@ -5966,83 +5981,99 @@ export class RtsController {
       // and no gold mine for `MeleeFindNearestMine` to have found.
       // Sub-phases of `sim`, for the session log (src/dev/perfLog.ts). Dotted, so they are a
       // breakdown of the span they sit inside rather than siblings of it.
-      perfLog.begin("sim.ai");
-      this.inAiPhase = true;
-      if (this.replayAiInputs) this.replayAiInputs();
-      else {
-        if (this.meleeAi?.active && this.seeded) this.meleeAi.tick(dt);
-        if (this.computerPlus?.active && this.seeded) this.computerPlus.tick(dt);
-        if (this.candyWar?.active && this.seeded) this.candyWar.tick(dt);
-        if (this.warChasers?.active && this.seeded) this.warChasers.tick(dt);
-        if (this.grandPrix?.active && this.seeded) this.grandPrix.tick(dt);
-        if (this.balance?.active && this.seeded) this.balance.tick(dt);
-        if (this.miniDota?.active && this.seeded) this.miniDota.tick(dt);
-        if (this.seatDriver && this.seeded) this.seatDriver.tick(dt);
-      }
-      // A map's OWN AI script (a campaign's `o03_blue.ai`, Monolith's creep players) is part of
-      // the MAP, like its triggers: it orders through the same engine hooks they do rather than
-      // through `execute`, so a replay could not carry its decisions — it runs on playback as it
-      // ran in the match, and what it does pass through `execute` is not recorded (`inScriptAi`).
-      if (this.scriptAi?.active && this.seeded) {
-        this.inScriptAi = true;
-        try {
-          this.scriptAi.tick(dt);
-        } finally {
-          this.inScriptAi = false;
-        }
-      }
-      this.inAiPhase = false;
-      // …and the map's own creeps think here too (src/ai/creeps.ts): Neutral Hostile is a
-      // player with no seat, and its casting is the same authority-only pass as a computer's.
-      if (this.seeded) (this.creepCaster ??= new CreepCaster(this.sim, this.abilities)).tick(dt);
-      perfLog.end("sim.ai");
+      this.thinkAi(dt);
       perfLog.begin("sim.world");
       this.sim.tick(dt);
       perfLog.end("sim.world");
-      perfLog.begin("sim.fx");
-      // The spell/ability PRESENTATION drains — ONE consumer of the sim's queues (this),
-      // two audiences: this machine's own renderer (via the drainFx* methods the renderer
-      // now reads instead of the sim's), and, when hosting a wire, the recipients' payloads
-      // (`takeWireFx` → MatchLink's buffer). Splitting here is what lets both see each event
-      // exactly once; a frozen client fills the same renderer queues from its payload.
-      const fxE = this.sim.drainSpellEffects();
-      const fxS = this.sim.drainSpellSplats();
-      const fxL = this.sim.drainSpellLightnings();
-      const fxLs = this.sim.drainLightningStops();
-      const fxCs = this.sim.drainCastStarts();
-      const fxCf = this.sim.drainCastFires();
-      const fxT = this.sim.drainCombatTexts();
-      if (fxE.length) this.fxEffects.push(...fxE);
-      if (fxS.length) this.fxSplats.push(...fxS);
-      if (fxL.length) this.fxLightnings.push(...fxL);
-      if (fxLs.length) this.fxLightningStops.push(...fxLs);
-      if (fxCs.length) {
-        this.fxCastStarts.push(...fxCs);
-        this.disarmOnCast(fxCs);
-      }
-      if (fxCf.length) this.fxCastFires.push(...fxCf);
-      if (fxT.length) this.fxCombatTexts.push(...fxT);
-      if (this.matchLinkIsHost && this.matchLink && (fxE.length || fxS.length || fxL.length || fxLs.length || fxCs.length || fxCf.length || fxT.length)) {
-        this.wireFx.effects.push(...fxE);
-        this.wireFx.splats.push(...fxS);
-        this.wireFx.lightnings.push(...fxL);
-        this.wireFx.lightningStops.push(...fxLs);
-        // Combat text needs no enrichment on the way out: the sim already stamped each one
-        // with where it happened, which is both the anchor and the recipients' AoI test.
-        this.wireFx.texts.push(...fxT);
-        // The wire copy of a cast carries the CASTER's position — the AoI test each
-        // recipient's filter runs; the sim's event names only the caster.
-        for (const c of fxCs) {
-          const u = this.sim.units.get(c.casterId);
-          this.wireFx.castStarts.push({ ...c, x: u?.x ?? c.tx, y: u?.y ?? c.ty });
-        }
-        for (const c of fxCf) {
-          const u = this.sim.units.get(c.casterId);
-          this.wireFx.castFires.push({ ...c, x: u?.x ?? 0, y: u?.y ?? 0 });
-        }
-      }
-      perfLog.end("sim.fx");
+      this.drainSimFx();
     }
+    this.tickAfterStep(dt);
+    if (drawSteps > 0) this.syncEntries(dt * drawSteps, drawSteps);
+  }
+
+  /** The computers' turn before a step (`tick`, and a phone's sliced step). */
+  private thinkAi(dt: number): void {
+    perfLog.begin("sim.ai");
+    this.inAiPhase = true;
+    if (this.replayAiInputs) this.replayAiInputs();
+    else {
+      if (this.meleeAi?.active && this.seeded) this.meleeAi.tick(dt);
+      if (this.computerPlus?.active && this.seeded) this.computerPlus.tick(dt);
+      if (this.candyWar?.active && this.seeded) this.candyWar.tick(dt);
+      if (this.warChasers?.active && this.seeded) this.warChasers.tick(dt);
+      if (this.grandPrix?.active && this.seeded) this.grandPrix.tick(dt);
+      if (this.balance?.active && this.seeded) this.balance.tick(dt);
+      if (this.miniDota?.active && this.seeded) this.miniDota.tick(dt);
+      if (this.seatDriver && this.seeded) this.seatDriver.tick(dt);
+    }
+    // A map's OWN AI script (a campaign's `o03_blue.ai`, Monolith's creep players) is part of
+    // the MAP, like its triggers: it orders through the same engine hooks they do rather than
+    // through `execute`, so a replay could not carry its decisions — it runs on playback as it
+    // ran in the match, and what it does pass through `execute` is not recorded (`inScriptAi`).
+    if (this.scriptAi?.active && this.seeded) {
+      this.inScriptAi = true;
+      try {
+        this.scriptAi.tick(dt);
+      } finally {
+        this.inScriptAi = false;
+      }
+    }
+    this.inAiPhase = false;
+    // …and the map's own creeps think here too (src/ai/creeps.ts): Neutral Hostile is a
+    // player with no seat, and its casting is the same authority-only pass as a computer's.
+    if (this.seeded) (this.creepCaster ??= new CreepCaster(this.sim, this.abilities)).tick(dt);
+    perfLog.end("sim.ai");
+  }
+
+  /** The spell/ability presentation drains after the world's step (`tick`). */
+  private drainSimFx(): void {
+    perfLog.begin("sim.fx");
+    // The spell/ability PRESENTATION drains — ONE consumer of the sim's queues (this),
+    // two audiences: this machine's own renderer (via the drainFx* methods the renderer
+    // now reads instead of the sim's), and, when hosting a wire, the recipients' payloads
+    // (`takeWireFx` → MatchLink's buffer). Splitting here is what lets both see each event
+    // exactly once; a frozen client fills the same renderer queues from its payload.
+    const fxE = this.sim.drainSpellEffects();
+    const fxS = this.sim.drainSpellSplats();
+    const fxL = this.sim.drainSpellLightnings();
+    const fxLs = this.sim.drainLightningStops();
+    const fxCs = this.sim.drainCastStarts();
+    const fxCf = this.sim.drainCastFires();
+    const fxT = this.sim.drainCombatTexts();
+    if (fxE.length) this.fxEffects.push(...fxE);
+    if (fxS.length) this.fxSplats.push(...fxS);
+    if (fxL.length) this.fxLightnings.push(...fxL);
+    if (fxLs.length) this.fxLightningStops.push(...fxLs);
+    if (fxCs.length) {
+      this.fxCastStarts.push(...fxCs);
+      this.disarmOnCast(fxCs);
+    }
+    if (fxCf.length) this.fxCastFires.push(...fxCf);
+    if (fxT.length) this.fxCombatTexts.push(...fxT);
+    if (this.matchLinkIsHost && this.matchLink && (fxE.length || fxS.length || fxL.length || fxLs.length || fxCs.length || fxCf.length || fxT.length)) {
+      this.wireFx.effects.push(...fxE);
+      this.wireFx.splats.push(...fxS);
+      this.wireFx.lightnings.push(...fxL);
+      this.wireFx.lightningStops.push(...fxLs);
+      // Combat text needs no enrichment on the way out: the sim already stamped each one
+      // with where it happened, which is both the anchor and the recipients' AoI test.
+      this.wireFx.texts.push(...fxT);
+      // The wire copy of a cast carries the CASTER's position — the AoI test each
+      // recipient's filter runs; the sim's event names only the caster.
+      for (const c of fxCs) {
+        const u = this.sim.units.get(c.casterId);
+        this.wireFx.castStarts.push({ ...c, x: u?.x ?? c.tx, y: u?.y ?? c.ty });
+      }
+      for (const c of fxCf) {
+        const u = this.sim.units.get(c.casterId);
+        this.wireFx.castFires.push({ ...c, x: u?.x ?? 0, y: u?.y ?? 0 });
+      }
+    }
+    perfLog.end("sim.fx");
+  }
+
+  /** Everything after the world's step but the drawing half: deaths, fog, the link (`tick`). */
+  private tickAfterStep(dt: number): void {
     perfLog.begin("sim.deaths");
     this.playImpacts(); // BEFORE deaths — a killed target's entry is still around to read its armour
     // An order the sim accepted and then had to give up on — a transport's Unload All that
@@ -6076,7 +6107,111 @@ export class RtsController {
     // being a question we answer and becomes one we were answered (`modelHidden`).
     this.snapshot.update(this.matchLink?.latest() ?? null);
     perfLog.end("sim.link");
-    if (drawSteps > 0) this.syncEntries(dt * drawSteps, drawSteps);
+  }
+
+  /**
+   * A PHONE's step in slices (MapViewerScene's sliced step, render/mobilePerf.ts): the same step
+   * as `tick(dt, 0)`, with the units' turns spread over the frames before the next one is due —
+   * a step of a 200-unit melee is ~7 ms on a phone, more than a frame can spare on top of its
+   * drawing. Begin (the computers' turn and the world's pre-pass), then `sliceTick` until it
+   * answers true, then `endSlicedTick`. False when the step is not this machine's to run (a held
+   * world, a frozen client): the caller steps with `tick` instead.
+   */
+  beginSlicedTick(dt: number): boolean {
+    this.trySeed();
+    if (this.worldHeld || this.frozenClient) return false;
+    this.thinkAi(dt);
+    perfLog.begin("sim.world");
+    this.sim.beginSlicedTick(dt);
+    perfLog.end("sim.world");
+    return true;
+  }
+
+  /** Up to `count` more units' turns of the sliced step; true once every unit has had its turn. */
+  sliceTick(dt: number, count: number): boolean {
+    perfLog.begin("sim.world");
+    const done = this.sim.tickUnitSlice(dt, count);
+    perfLog.end("sim.world");
+    return done;
+  }
+
+  /** The rest of the sliced step, once `sliceTick` is done. */
+  endSlicedTick(dt: number): void {
+    perfLog.begin("sim.world");
+    this.sim.tickEnd(dt);
+    perfLog.end("sim.world");
+    this.drainSimFx();
+    this.tickAfterStep(dt);
+  }
+
+  /** A phone's slower sim: the pose a body was just synced to joins its last three (`lerpPoses`),
+   *  the oldest dropping off; `interpolate` draws it on the scene's render clock between them. A
+   *  jump further than any walk in one step (a blink, a teleport, a script's SetUnitPosition) is
+   *  not glided: all three become the new pose. */
+  private lerpTo(e: Entry, facing: number): void {
+    const first = !e.lerpPoses;
+    const p = (e.lerpPoses ??= [new Float32Array(4), new Float32Array(4), new Float32Array(4)]);
+    const old = p[0];
+    p[0] = p[1];
+    p[1] = p[2];
+    p[2] = old;
+    old[0] = this.loc[0];
+    old[1] = this.loc[1];
+    old[2] = this.loc[2];
+    old[3] = facing;
+    if (first || Math.hypot(old[0] - p[1][0], old[1] - p[1][1]) > LERP_JUMP) {
+      p[0].set(old);
+      p[1].set(old);
+    }
+    const still = p[0][0] === old[0] && p[0][1] === old[1] && p[0][2] === old[2] && p[0][3] === old[3]
+      && p[1][0] === old[0] && p[1][1] === old[1] && p[1][2] === old[2] && p[1][3] === old[3];
+    if (still) {
+      this.lerping.delete(e);
+      this.placeLerp(e, 2);
+    } else {
+      this.lerping.add(e);
+      this.placeLerp(e, this.lerpU);
+    }
+  }
+
+  /** Draw a gliding body at `u` along its three poses: 0 the oldest, 1 the middle, 2 the newest. */
+  private placeLerp(e: Entry, u: number): void {
+    const p = e.lerpPoses!;
+    const from = u >= 1 ? p[1] : p[0], to = u >= 1 ? p[2] : p[1];
+    const a = u >= 1 ? Math.min(1, u - 1) : Math.max(0, u);
+    const x = from[0] + (to[0] - from[0]) * a;
+    const y = from[1] + (to[1] - from[1]) * a;
+    this.loc[0] = x;
+    this.loc[1] = y;
+    this.loc[2] = from[2] + (to[2] - from[2]) * a;
+    let df = to[3] - from[3];
+    if (df > Math.PI) df -= 2 * Math.PI;
+    else if (df < -Math.PI) df += 2 * Math.PI;
+    setZQuat(this.lerpQuat, from[3] + df * a);
+    placeInstance(e.unit.instance, this.loc, this.lerpQuat);
+    e.lerpX = x;
+    e.lerpY = y;
+    if (e.barSpec) {
+      e.barSpec.x = x;
+      e.barSpec.y = y;
+    }
+  }
+
+  /** Where along their last three poses the bodies are drawn this frame (0…2; `interpolate`). */
+  private lerpU = 2;
+
+  /** A phone's slower sim, every frame: draw every gliding body at `u` along its last three step
+   *  poses (0 the oldest, 2 the newest) — the scene's render clock (MapViewerScene.lerpAlpha). */
+  interpolate(u: number): void {
+    this.lerpU = Math.max(0, Math.min(2, u));
+    if (!this.lerpOn || !this.lerping.size) return;
+    for (const e of this.lerping) {
+      if (this.byId.get(e.simId) !== e) {
+        this.lerping.delete(e); // dropped since (a death, a remodel)
+        continue;
+      }
+      this.placeLerp(e, this.lerpU);
+    }
   }
 
   /**
@@ -6104,12 +6239,41 @@ export class RtsController {
    * with the world. `dt` is the whole stretch since the last sync (`steps` × the step), so every
    * clock in here (a cast hold, a fade, the hammer) still runs down in game time.
    */
-  private syncEntries(dt: number, steps: number): void {
+  private syncEntries(frameDt: number, frameSteps: number): void {
     perfLog.begin("sim.entries");
-    // MOVE_EMA_ALPHA is a per-STEP blend; `steps` of them folded into one keeps the walk clip's
-    // smoothing the same length of game time however many steps a frame carries.
-    const emaAlpha = steps === 1 ? MOVE_EMA_ALPHA : 1 - (1 - MOVE_EMA_ALPHA) ** steps;
+    // A phone syncs a body the camera cannot see on every other frame, handing it the time and
+    // steps it is owed (render/mobilePerf.ts): nobody watches it move, and every clock below
+    // runs on `dt`/`steps`, so it is where it should be the moment it comes into view.
+    const half = mobilePerf() ? ++this.syncTurn & 1 : -1;
+    const camera = this.host.camera;
     for (const e of this.entries) {
+      let dt = frameDt;
+      let steps = frameSteps;
+      if (half >= 0) {
+        const inst = e.unit.instance as { isVisible?(c: unknown): boolean };
+        // Off camera: synced every other step — and one standing idle (nothing about it moves)
+        // every eighth: most of a big custom map's units, and its body is not in view to change.
+        const turn = this.syncTurn;
+        let skip = (e.simId & 1) !== half;
+        if (!skip && ((e.simId >> 1) & 3) !== ((turn >> 1) & 3)) {
+          const su = this.sim.units.get(e.simId);
+          skip = !!su && su.order === "idle" && !su.moving;
+        }
+        if (skip && inst.isVisible && !inst.isVisible(camera)) {
+          e.owedDt = (e.owedDt ?? 0) + frameDt;
+          e.owedSteps = (e.owedSteps ?? 0) + frameSteps;
+          continue;
+        }
+        if (e.owedSteps) {
+          dt += e.owedDt!;
+          steps += e.owedSteps;
+          e.owedDt = 0;
+          e.owedSteps = 0;
+        }
+      }
+      // MOVE_EMA_ALPHA is a per-STEP blend; `steps` of them folded into one keeps the walk clip's
+      // smoothing the same length of game time however many steps a frame carries.
+      const emaAlpha = steps === 1 ? MOVE_EMA_ALPHA : 1 - (1 - MOVE_EMA_ALPHA) ** steps;
       // The FRAME's record: the local sim on the host and in single-player, the received
       // snapshot on a client (item 10c-2c-2). `undefined` means there is nothing to draw —
       // either the sim dropped the unit between ticks, or this client was never sent it — and
@@ -6206,8 +6370,10 @@ export class RtsController {
       e.swims = this.swimming(e, u);
       if (e.floats || e.swims) this.loc[2] = Math.max(this.loc[2], this.waterAt(u.x, u.y)); // a hull rides the surface, not the sea floor — and so does a swimmer
       this.loc[2] += e.moveHeight;
-      setZQuat(this.quat, this.sim.drawnFacing(e.simId));
+      const facing = this.sim.drawnFacing(e.simId);
+      setZQuat(this.quat, facing);
       if (e.ride) this.placeRiding(e, this.loc, this.quat);
+      else if (this.lerpOn) this.lerpTo(e, facing);
       else placeInstance(e.unit.instance, this.loc, this.quat);
       e.bloodGrowth = stepBloodGrowth(e.bloodGrowth, u.buffs, dt);
       // A reincarnating unit lies where it fell for the whole Reincarnation Delay (lieDown).
@@ -6768,6 +6934,14 @@ export class RtsController {
    *  retired after it. Deferred because `dropEntry` splices `this.entries`, and splicing the
    *  array a `for…of` is walking silently skips the next element. */
   private readonly forgotten: Entry[] = [];
+  /** A phone's 20 Hz sim (MapViewerScene.simHz): bodies are drawn BETWEEN their last two step
+   *  poses at the frame's fraction of the next step (`interpolate`), so units walk at 60 fps on
+   *  a sim that steps at 30. `lerping` holds the bodies whose two poses differ. */
+  lerpOn = false;
+  private readonly lerping = new Set<Entry>();
+  private readonly lerpQuat = new Float32Array(4);
+  /** A phone's alternating off-camera sync (syncEntries). */
+  private syncTurn = 0;
 
   /**
    * Fog a CORPSE. A corpse outlives its render Entry — the model is adopted into `corpses` and
@@ -9917,7 +10091,7 @@ export class RtsController {
       // entities ring yellow.
       // Air units' ring floats at their flight altitude (e.moveHeight matches the
       // model's drawn base), so it hugs the unit instead of sitting on the ground.
-      if (u && e) out.push({ x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building, dashed: this.allyDrives(id) });
+      if (u && e) out.push({ x: e.lerpX ?? u.x, y: e.lerpY ?? u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building, dashed: this.allyDrives(id) });
     }
     if (this.selectedMine !== null) {
       const m = this.sim.mines.get(this.selectedMine);
@@ -9939,7 +10113,7 @@ export class RtsController {
     const u = this.frameUnit(id);
     const e = this.byId.get(id);
     if (!u || !e || isOffField(u)) return null;
-    return { x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
+    return { x: e.lerpX ?? u.x, y: e.lerpY ?? u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
   }
 
   /** Ground-circles for the units currently inside the live drag-box, so the player previews
@@ -9950,7 +10124,7 @@ export class RtsController {
     for (const id of this.previewIds) {
       const u = this.frameUnit(id);
       const e = this.byId.get(id);
-      if (u && e) out.push({ x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building });
+      if (u && e) out.push({ x: e.lerpX ?? u.x, y: e.lerpY ?? u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building });
     }
     return out;
   }
@@ -9962,7 +10136,7 @@ export class RtsController {
     if (this.hovered !== null && !this.selected.has(this.hovered)) {
       const u = this.frameUnit(this.hovered);
       const e = this.byId.get(this.hovered);
-      if (u && e) return { x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
+      if (u && e) return { x: e.lerpX ?? u.x, y: e.lerpY ?? u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, deck: this.deckUnder(u.x, u.y), radius: e.selRadius, owner: u.owner, team: u.team, sizeToRadius: !!u.building, allegiance: this.ringAllegiance(u), isBuilding: !!u.building };
     }
     if (this.hoveredMine !== null && this.hoveredMine !== this.selectedMine) {
       const m = this.sim.mines.get(this.hoveredMine);
@@ -12941,8 +13115,8 @@ export class RtsController {
       if (filtered && !hpMissing && !manaMissing) continue;
       const row = this.allyAbilityRow(u, e.typeId);
       specs.push({
-        x: u.x,
-        y: u.y,
+        x: e.lerpX ?? u.x,
+        y: e.lerpY ?? u.y,
         // Bar floats at the unit's drawn base — for air units, their altitude, and for a body
         // riding a carrier (Cyclone) the height it has been carried up to.
         z: this.standZ(e, u.x, u.y) + e.moveHeight + (e.ride ? e.ride.off[2] : 0),
@@ -12976,6 +13150,7 @@ export class RtsController {
         abilities: row?.list ?? null,
         abilitySig: row?.sig ?? "",
       });
+      if (this.lerpOn) e.barSpec = specs[specs.length - 1]; // moved with its body (interpolate)
     }
     this.barSpecs = specs;
     this.overlays.syncBars(specs);

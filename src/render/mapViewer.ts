@@ -187,6 +187,8 @@ import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { solveTouchCamera, touchRay, type TouchLens } from "./touchCamera";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
+import { DORMANT_STRIDE, DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, SIM_HZ_MOBILE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
+import { installGlStateCache } from "./glStateCache";
 import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
 import type { PickVolume } from "./modelCollision";
@@ -1459,6 +1461,12 @@ export class MapViewerScene {
   private keys = new Set<string>();
   private dragging = false;
   private midPanning = false; // middle-mouse (button 1) held → drag-pan the camera (WC3)
+  /** A phone's every-other-frame fog fade and 15 Hz medallion (render/mobilePerf.ts): the time
+   *  saved up for the next one, and the frame count that picks it. */
+  private fogFadeDt = 0;
+  private fogFadeTurn = 0;
+  private clockDt = 0;
+  private clockTurn = 0;
   private downX = 0;
   private downY = 0;
   private moved = false;
@@ -1770,6 +1778,17 @@ export class MapViewerScene {
   /** Ticks elapsed since the match began. THE match clock — the number a multiplayer
    *  command is stamped with and a snapshot is taken at (docs/multiplayer.md). */
   private simTick = 0;
+  /** The fixed step this match runs at: SIM_HZ, or a phone's 20 (render/mobilePerf.ts
+   *  `SIM_HZ_MOBILE`) in a game of its own — never a networked one or a replay recorded at
+   *  60 — and a replay plays at the rate it was recorded at (`ReplayHeader.simHz`). */
+  private simHz = SIM_HZ;
+  private simDt = SIM_DT;
+  /** Where along the last three finished steps this frame is drawn (0 the oldest, 2 the newest),
+   *  when the sim steps slower than the screen — bodies and missiles alike
+   *  (RtsController.interpolate, updateProjectiles); 2 at SIM_HZ, which draws the step it ran. */
+  private lerpAlpha = 2;
+  /** …a missile's last two step positions, for the same (updateProjectiles). */
+  private projectileLerp = new Map<number, { tick: number; p: [Float32Array, Float32Array, Float32Array] }>();
   /** `simTick` when this match's world began — a replay counts its steps from here
    *  (game/replay.ts), so the stamp is the match's own and not the scene's. */
   private replayTick0 = 0;
@@ -2289,6 +2308,8 @@ export class MapViewerScene {
     // The menu already built a SoundBoard (and with it the page's one AudioContext) to play
     // its theme and its wind — take that same one into the match rather than opening a second.
     this.sounds = shared ?? new SoundBoard(vfs);
+    // A phone filters the GL calls that change nothing (render/glStateCache.ts).
+    if (mobilePerf()) installGlStateCache((viewer as unknown as { gl: WebGLRenderingContext }).gl);
     this.strings = loadCommandStrings(tables); // the console's refusal lines, out of the archive
     this.setupKeyboardLock();
     // When the unit shown in the portrait speaks, mouth it on the 3D bust. Also
@@ -2583,6 +2604,8 @@ export class MapViewerScene {
     // Audio's twin is below.
     this.mapFiles.archive = archive;
     this.mapFiles.epoch++;
+    // A phone culls with finer grid cells (render/mobilePerf.ts, read by the viewer's map).
+    (globalThis as { ow3GridCell?: number }).ow3GridCell = mobilePerf() ? GRID_CELL : 0;
     this.viewer.loadMap(bytes);
     this.repairCustomRowIds(); // …before anything asks a placed unit which type it is
     const map = this.viewer.map;
@@ -3408,6 +3431,10 @@ export class MapViewerScene {
     // set however the match was locked.
     const playback = config.replay ?? null;
     this.replayPlayback = playback ? new ReplayPlayer(playback) : null;
+    // The step rate: a replay's own, else a phone's 20 Hz (a LAN match puts it back to SIM_HZ
+    // in attachMatchLink — its machines must agree), else SIM_HZ.
+    this.simHz = playback ? playback.header.simHz ?? SIM_HZ : mobilePerf() ? SIM_HZ_MOBILE : SIM_HZ;
+    this.simDt = 1 / this.simHz;
     this.replayRecorder = null;
     this.replayTick0 = this.simTick;
     this.replayDiverged = null;
@@ -3657,6 +3684,9 @@ export class MapViewerScene {
     // is not a game off a list, and WC3 keeps no replay of one either), or a build with nowhere
     // to put the file: nothing records. A LAN CLIENT stops it again in `attachMatchLink`.
     if (!this.replayMap || config.campaign || !replaySink()) return;
+    // …nor a phone's own game, whose steps run in slices (`slicing`): an input that lands between
+    // two of them has no place in a step a replay could put it back at.
+    if (this.simHz !== SIM_HZ && mobilePerf()) return;
     const header: ReplayHeader = {
       format: 1,
       version: __OW3_VERSION__,
@@ -3691,6 +3721,7 @@ export class MapViewerScene {
         })),
       localPlayer: this.localPlayer,
       observer: this.observer,
+      ...(this.simHz !== SIM_HZ ? { simHz: this.simHz } : {}),
       edition: isRoc() ? "roc" : "tft",
       patch: patchLevel(),
     };
@@ -3838,7 +3869,7 @@ export class MapViewerScene {
     this.lastSimStep = 0;
     if (t > key.t) this.replaySeekTo = t;
     else this.endReplaySeek();
-    if (import.meta.env.DEV) console.info(`[replay] keyframe at ${(key.t / SIM_HZ).toFixed(0)} s loaded in place in ${(performance.now() - took).toFixed(0)} ms; racing ${((t - key.t) / SIM_HZ).toFixed(1)} s`);
+    if (import.meta.env.DEV) console.info(`[replay] keyframe at ${(key.t / this.simHz).toFixed(0)} s loaded in place in ${(performance.now() - took).toFixed(0)} ms; racing ${((t - key.t) / this.simHz).toFixed(1)} s`);
     return true;
   }
 
@@ -3990,7 +4021,7 @@ export class MapViewerScene {
       else if (this.replayPlayback && !this.replayPlayback.verify(t, () => stateHash(rts.simWorld))) {
         if (this.replayDiverged === null) {
           this.replayDiverged = t;
-          console.warn(`[replay] the match has parted from the recording at ${(t / SIM_HZ).toFixed(1)} s (step ${t})`);
+          console.warn(`[replay] the match has parted from the recording at ${(t / this.simHz).toFixed(1)} s (step ${t})`);
           const was = this.replayPlayback.replay.dumps?.[t] as ReturnType<typeof stateDump> | undefined;
           if (was) console.warn(`[replay] first differences:\n  ${diffDumps(was, stateDump(rts.simWorld)).join("\n  ")}`);
         }
@@ -4026,7 +4057,7 @@ export class MapViewerScene {
       store.add(t, json);
       if (import.meta.env.DEV) {
         const st = store.stats;
-        console.info(`[replay] keyframe at ${(t / SIM_HZ).toFixed(0)} s: ${(json.length / 1048576).toFixed(1)} MB in ${(performance.now() - took).toFixed(0)} ms (${st.count} kept, ${(st.bytes / 1048576).toFixed(0)} MB, every ${st.every / SIM_HZ} s)`);
+        console.info(`[replay] keyframe at ${(t / this.simHz).toFixed(0)} s: ${(json.length / 1048576).toFixed(1)} MB in ${(performance.now() - took).toFixed(0)} ms (${st.count} kept, ${(st.bytes / 1048576).toFixed(0)} MB, every ${st.every / this.simHz} s)`);
       }
     } catch (err) {
       // A match that cannot be written down is still watched; it is only rewound the long way.
@@ -4050,7 +4081,7 @@ export class MapViewerScene {
     if (!client && !this.replayRecorder) return; // nothing is recording this match
     watchInputSource();
     // A client has no step count of its own: the host's game clock, at 60 steps a second.
-    const clock = client ? (): number => Math.round(rts.matchSeconds() * SIM_HZ) : (): number => this.simTick - this.replayTick0;
+    const clock = client ? (): number => Math.round(rts.matchSeconds() * this.simHz) : (): number => this.simTick - this.replayTick0;
     const tracker = (this.inputTracker = new InputTracker(clock));
     rts.onGroup = (op, key, ids) => tracker.group(op, key, ids);
     rts.onLocalCommand = (cmd) => tracker.command(cmd.c === "order" ? `order:${cmd.order.kind}` : cmd.c, commandSource());
@@ -4245,6 +4276,7 @@ export class MapViewerScene {
     if (why) throw new Error(`cannot save ${why}`);
     registerSaveClasses();
     registerGameSaveClasses();
+    this.finishSlicedStep();
     // A path search half-way through cannot be written down: land it now (SimWorld.settleForSave)
     // — which changes the match, so the replay is told (`settle`, issue #365).
     if (this.rts!.simWorld.settleForSave()) this.replayRecorder?.push({ k: "settle" });
@@ -4691,7 +4723,7 @@ export class MapViewerScene {
     const keep = autosaveReplay() ? autosaveName(rec.header.map.name) : undefined;
     const written = rec.finish().then(async (bytes) => {
       await sink.saveLast(bytes, keep);
-      console.info(`[replay] recorded ${rec.eventCount} inputs over ${(ticks / SIM_HZ).toFixed(0)} s (${bytes.length} bytes)`);
+      console.info(`[replay] recorded ${rec.eventCount} inputs over ${(ticks / this.simHz).toFixed(0)} s (${bytes.length} bytes)`);
       // …and, for a MULTIPLAYER match, offered to the collection (game/replayUpload.ts) — by
       // the host, which is the one machine that recorded it. A single-player match's replay
       // stays on this machine. (A dev build sends nothing unless VITE_REPLAY_UPLOAD_URL names a
@@ -4828,6 +4860,9 @@ export class MapViewerScene {
    *  A plain pass-through — the scene owns the `RtsController`, and `startGame` in main.ts
    *  owns the setup; neither should reach across the other. */
   attachMatchLink(setup: MatchLinkSetup): void {
+    // A networked match steps at SIM_HZ on every machine, a phone's too (see `simHz`).
+    this.simHz = SIM_HZ;
+    this.simDt = SIM_DT;
     const script = this.mapScript?.interp;
     if (this.rts && script) {
       if (setup.isHost) {
@@ -11007,6 +11042,12 @@ export class MapViewerScene {
     const world = this.rts?.simWorld;
     const map = this.viewer.map;
     if (!world || !map) return;
+    // A phone looks for new and dead Blood Mages on the frames a step landed (who stands where
+    // changes only then), and between them only swings the spheres it already has.
+    if (mobilePerf() && this.lastSimStep === 0 && !this.paused) {
+      for (const [id, rig] of this.bloodMageSpheres) this.updateSphereRig(id, rig, dt);
+      return;
+    }
     const live = new Set<number>();
     for (const u of world.units.values()) {
       if (u.hp <= 0 || !this.hasSpheres(u.typeId)) continue;
@@ -12460,6 +12501,24 @@ export class MapViewerScene {
       this.loc3[2] = this.rts!.groundHeightAt(p.x, p.y) + p.z; // per-projectile launch→impact height
       const floor = this.rts!.floorAt(p.x, p.y); // …and never through a deck: a rock coming down on the cone that threw it
       if (floor > this.loc3[2]) this.loc3[2] = floor;
+      // A phone's 20 Hz sim: the missile is drawn between its last two step positions too.
+      if (this.simHz !== SIM_HZ) {
+        let g = this.projectileLerp.get(id);
+        if (!g) {
+          const p0 = Float32Array.from(this.loc3);
+          this.projectileLerp.set(id, (g = { tick: this.simTick, p: [p0, Float32Array.from(p0), Float32Array.from(p0)] }));
+        } else if (g.tick !== this.simTick) {
+          g.tick = this.simTick;
+          const old = g.p[0];
+          g.p[0] = g.p[1];
+          g.p[1] = g.p[2];
+          g.p[2] = old;
+          old.set(this.loc3);
+        }
+        const u = Math.max(0, Math.min(2, this.lerpAlpha));
+        const from = u >= 1 ? g.p[1] : g.p[0], to = u >= 1 ? g.p[2] : g.p[1], a = u >= 1 ? u - 1 : u;
+        for (let k = 0; k < 3; k++) this.loc3[k] = from[k] + (to[k] - from[k]) * a;
+      }
       inst.setLocation(this.loc3);
       // A WAVE has no target to point at — it IS a direction — and its model has a definite
       // forward axis: Shock Wave's wedge, Carrion Swarm's swarm, the Brewmaster's breath.
@@ -12504,6 +12563,7 @@ export class MapViewerScene {
 
   private detachProjectile(id: number): void {
     this.projectileLoading.delete(id);
+    this.projectileLerp.delete(id);
     this.projectileHidden.delete(id);
     this.projectileArt.delete(id);
     const inst = this.projectileInsts.get(id);
@@ -14928,7 +14988,12 @@ export class MapViewerScene {
    *  feeds the model's real-time glow pulse. */
   private updateClock(dt: number): void {
     const tod = this.rts?.timeOfDay();
-    this.clock?.render(tod?.hour ?? MELEE.MELEE_STARTING_TOD, dt);
+    // The medallion is a model drawn on its own canvas; a phone draws it at 15 Hz.
+    this.clockDt += dt;
+    if (!mobilePerf() || ++this.clockTurn % 4 === 0) {
+      this.clock?.render(tod?.hour ?? MELEE.MELEE_STARTING_TOD, this.clockDt);
+      this.clockDt = 0;
+    }
     if (!tod) {
       this.wasDay = null; // no match running; re-arm for the next one
       return;
@@ -19113,10 +19178,10 @@ export class MapViewerScene {
       if (scriptOnly && this.mapScript && this.simLast) {
         this.scriptPauseAccum += (Math.max(0, now - this.simLast) / 1000) * this.speedRate;
         let quanta = 0;
-        while (this.scriptPauseAccum >= SIM_DT && quanta++ < MAX_STEPS_PER_FRAME) {
-          this.scriptPauseAccum -= SIM_DT;
+        while (this.scriptPauseAccum >= this.simDt && quanta++ < MAX_STEPS_PER_FRAME) {
+          this.scriptPauseAccum -= this.simDt;
           try {
-            this.mapScript.interp.advanceWaitsOnly(SIM_DT);
+            this.mapScript.interp.advanceWaitsOnly(this.simDt);
           } catch (e) {
             console.warn("[jass] wait under PauseGame failed:", e);
           }
@@ -19151,7 +19216,7 @@ export class MapViewerScene {
     this.simAccum += (dt / 1000) * this.speedRate;
     // A replay seek owes exactly the steps to its target, and as many of them as one frame's
     // budget affords — the time it costs is the machine's, not the speed's.
-    if (seeking) this.simAccum = (this.replaySeekTo! - (this.simTick - this.replayTick0) + 0.5) * SIM_DT;
+    if (seeking) this.simAccum = (this.replaySeekTo! - (this.simTick - this.replayTick0) + 0.5) * this.simDt;
     const maxSteps = seeking ? Number.MAX_SAFE_INTEGER : Math.ceil(MAX_STEPS_PER_FRAME * Math.max(1, this.speedRate));
     // …and a BOOSTED sim (the Sim Speed cheat, `setSpeedBoost`) is held to a time budget as well
     // as a count: at a few thousand per cent the count alone would let one frame step for
@@ -19160,8 +19225,13 @@ export class MapViewerScene {
     const budgetEnd = this.speedBoost > 1 || seeking ? now + MapViewerScene.BOOST_FRAME_MS : Infinity;
     // Silent while it races: a minute of fighting in a tenth of a second is noise, not sound.
     if (seeking) this.sounds?.setLoadingGate(true);
+    // A phone's step is spread over the frames before the next one (advanceSliced).
+    if (!seeking && this.slicing()) {
+      this.advanceSliced(dt);
+      return;
+    }
     let steps = 0;
-    while (this.simAccum >= SIM_DT && steps < maxSteps) {
+    while (this.simAccum >= this.simDt && steps < maxSteps) {
       // A REPLAY's inputs for this step, from between the frames and the step's start — and a
       // recorded input landing from here on is stamped inside the step (game/replay.ts).
       this.stepStage = "pre";
@@ -19172,23 +19242,23 @@ export class MapViewerScene {
       // collision family this whole phase removes.
       perfLog.begin("sim"); // …the world's own step, timed apart from the map script's (dev/perfLog.ts)
       const stepAt = performance.now();
-      if (!this.rts?.frozenClient) this.tickPendingBuild(SIM_DT); // seconds, matching the sim's clock
+      if (!this.rts?.frozenClient) this.tickPendingBuild(this.simDt); // seconds, matching the sim's clock
       // The entry sync (where each model stands, which clip it plays, the health bars) is the
       // DRAWING half of a step, and a frame only ever draws its last one — so only the last
       // step of the frame pays for it, handed every step it is owed (RtsController.syncEntries).
       // Predicted with the loop's own condition, and nothing in the loop body touches
       // `simAccum`, so the prediction is exact; a frame of one step is exactly as before.
       this.drawOwed++;
-      const lastStep = !(this.simAccum - SIM_DT >= SIM_DT && steps + 1 < maxSteps)
+      const lastStep = !(this.simAccum - this.simDt >= this.simDt && steps + 1 < maxSteps)
         || performance.now() + 2 * this.stepCost >= budgetEnd;
       // The step only; the drawing half waits for the map script below (RtsController.syncDrawn).
-      this.rts?.tick(SIM_DT, 0); // sim runs in seconds
+      this.rts?.tick(this.simDt, 0); // sim runs in seconds
       this.stepStage = "post";
       // Engine combat text ages on the SIM clock, like a script's text tags do inside the
       // interpreter — so the F10 menu freezes a crit number in place instead of running it
       // out while the game is stopped. Both machines do this: a frozen client is fed the
       // same events over the wire and owes them the same rise and fade.
-      this.combatText.advance(SIM_DT);
+      this.combatText.advance(this.simDt);
       // A unit that came into existence THIS step exists for this step's triggers. The spawns
       // used to be drained during render, i.e. after the script had already been pumped, so a
       // trained unit was one whole frame old before any trigger could see it — and a map that
@@ -19215,16 +19285,16 @@ export class MapViewerScene {
       // The script gets a phase of its own: a map whose triggers pile up is the one cause of
       // a dying framerate that looks nothing like ours, and folding it into "sim" would hide it.
       perfLog.begin("script");
-      if (!this.rts?.frozenClient) this.pumpMapScript(SIM_DT); // Phase 7: the map's timers + enter/leave-region triggers
-      this.mapScreens?.tick(SIM_DT); // …and what that drew on the other players' screens
-      this.mapScreenView?.advance(SIM_DT);
+      if (!this.rts?.frozenClient) this.pumpMapScript(this.simDt); // Phase 7: the map's timers + enter/leave-region triggers
+      this.mapScreens?.tick(this.simDt); // …and what that drew on the other players' screens
+      this.mapScreenView?.advance(this.simDt);
       perfLog.end("script");
       // …and only NOW the frame's picture: every model placed where the step AND the script
       // that ran on it left its unit, so a unit a trigger moves is drawn where the camera that
       // follows it already is (RtsController.syncDrawn). Billed to `sim`, where it always was.
       if (lastStep) {
         perfLog.begin("sim");
-        this.rts?.syncDrawn(SIM_DT, this.drawOwed);
+        this.rts?.syncDrawn(this.simDt, this.drawOwed);
         perfLog.end("sim");
         this.drawOwed = 0;
       }
@@ -19234,7 +19304,7 @@ export class MapViewerScene {
       this.replayStepDone();
       if (this.pendingScriptSave !== null || this.pendingScriptLoad !== null) this.servePendingScriptSave();
       if (import.meta.env.DEV) this.devStepHook?.(this.simTick);
-      this.simAccum -= SIM_DT;
+      this.simAccum -= this.simDt;
       steps++;
       this.stepCost = this.stepCost * 0.9 + (performance.now() - stepAt) * 0.1;
       // A REPLAY that has just reached the end of its recording stops ON that step: the steps
@@ -19255,11 +19325,159 @@ export class MapViewerScene {
     // between "the game is slow" and "the game is slow AND running in slow motion".
     if (steps === maxSteps) perfLog.tally("simClamped");
     if (steps === maxSteps) this.simAccum = 0;
-    this.lastSimStep = steps * SIM_DT * 1000; // the clock the held-key camera follow runs on
+    this.lastSimStep = steps * this.simDt * 1000; // the clock the held-key camera follow runs on
     // How much GAME time this pass actually bought. The two clocks are not the same clock —
     // a slow frame steps at most MAX_STEPS_PER_FRAME and drops the rest — and anything the
     // SCRIPT timed has to be aged by this one (see the cinematic panel's update).
-    this.simAdvanced += steps * SIM_DT;
+    this.simAdvanced += steps * this.simDt;
+  }
+
+  /**
+   * A PHONE's sim (render/mobilePerf.ts): each step is run over the frames before the next is
+   * due rather than inside one — the computers' turn and the world's pre-pass, the units' turns
+   * a few at a time within a small time budget a frame, then the rest of the step (the world's
+   * post-pass, the map's script, the drawing half). A step of a 200-unit melee is ~7 ms on a
+   * phone; in one frame on top of its drawing it missed every third vsync. Bodies are drawn
+   * between the last two FINISHED steps (`lerpAlpha`), so the slicing never shows.
+   *
+   * Only where nothing has to agree with it step by step: a game of its own, not a replay, not a
+   * race (`simHz` is already SIM_HZ in a networked match), and no replay is recorded of it
+   * (an input between two slices has no single place in a step to be written at).
+   */
+  private slicing(): boolean {
+    if (this.sliced) return true; // a step in progress is finished as it began
+    return this.simHz !== SIM_HZ && mobilePerf() && !perfFlag("noslice") && !this.replayPlayback && this.speedBoost <= 1 && !this.rts?.frozenClient && !this.rts?.networked;
+  }
+  /** The step in progress: its units still owed their turns, or only its end. */
+  private sliced: { phase: "units" | "end" } | null = null;
+  /** The sliced mode's render clock, in game seconds (slicedAlpha), and the frame it last ran. */
+  private renderT = 0;
+  private renderAt = 0;
+  private slicedAlpha(now: number): number {
+    const done = this.simTick * this.simDt; // the game time of the last finished step
+    if (this.renderAt && !this.paused) this.renderT += (Math.min(now - this.renderAt, 100) / 1000) * this.speedRate;
+    this.renderAt = now;
+    // Kept within the last TWO finished steps — never ahead of what exists — and eased toward
+    // 1.3 steps behind the newest: a step that ends a frame early or late then never pulls the
+    // clock, it only changes which of the two glides the frame is on (RtsController.placeLerp).
+    this.renderT += (done - 1.3 * this.simDt - this.renderT) * 0.05;
+    this.renderT = Math.min(done, Math.max(done - 2 * this.simDt, this.renderT));
+    return (this.renderT - (done - 2 * this.simDt)) / this.simDt;
+  }
+  private static readonly SLICE_MIN_MS = 1; // a frame's share of a step's work, at least (ours)
+  private sliceFrameMs = 1000 / 60; // the frames' running length, ms
+  /** The work one whole sliced step costs (begin, every unit's turn, end), a running average in
+   *  ms: what a frame's share of it is reckoned from (advanceSliced). */
+  private sliceStepMs = 4;
+  private sliceWork = 0; // the step in progress: its work so far, ms
+  /**
+   * The sliced step's driver. REAL TIME COMES FIRST: a frame takes its share of the step work a
+   * second of game needs (`sliceStepMs` × steps per second × this frame's length, with headroom),
+   * never just a fixed slice — on a phone too slow for a fixed 3 ms the game ran in slow motion
+   * (a third of real time on an Exynos 9611 in Mini RPG) while it still drew 50 fps. And once the
+   * next step is already due the step in progress is finished at once, and the owed steps after
+   * it as well (`MAX_SLICED_CATCHUP` a frame); only then does the frame rate give way, never the
+   * game's clock. Debt beyond `MAX_SLICED_DEBT` steps (a stall, the app in the background) is
+   * dropped like a desktop's clamped frame.
+   */
+  private static readonly MAX_SLICED_CATCHUP = 3;
+  private static readonly MAX_SLICED_DEBT = 4;
+  private advanceSliced(frameMs: number): void {
+    const rts = this.rts;
+    if (!rts) return;
+    if (this.simAccum > MapViewerScene.MAX_SLICED_DEBT * this.simDt) this.simAccum = MapViewerScene.MAX_SLICED_DEBT * this.simDt;
+    // The step in progress is due to be finished when the next one falls due: its remaining work
+    // over the frames left until then (at the frame rate the phone is drawing) is this frame's
+    // share. Paced on progress, not on this frame's own length — a long frame then never buys
+    // itself a longer share, which fed back on itself.
+    this.sliceFrameMs += (Math.min(Math.max(frameMs, 4), 100) - this.sliceFrameMs) * 0.1;
+    const owed = this.sliced ? this.simAccum : this.simAccum - this.simDt; // once this frame's step began
+    const framesLeft = Math.max(1, ((this.simDt - owed) * 1000) / this.sliceFrameMs);
+    const left = Math.max(0.5, (this.sliced ? this.sliceStepMs - this.sliceWork : this.sliceStepMs));
+    const until = performance.now() + Math.max(MapViewerScene.SLICE_MIN_MS, (1.2 * left) / framesLeft);
+    let steps = 0;
+    for (;;) {
+      if (!this.sliced) {
+        if (this.simAccum < this.simDt || steps >= MapViewerScene.MAX_SLICED_CATCHUP) break;
+        // A new step starts only while the frame still has room, unless it is owed already twice.
+        if (steps > 0 && performance.now() >= until && this.simAccum < 2 * this.simDt) break;
+        const at = performance.now();
+        perfLog.begin("sim");
+        this.stepStage = "pre";
+        this.tickPendingBuild(this.simDt);
+        if (rts.simWorld) rts.simWorld.dormantStride = perfFlag("nodormant") ? 1 : DORMANT_STRIDE;
+        const ok = rts.beginSlicedTick(this.simDt);
+        perfLog.end("sim");
+        this.stepStage = null;
+        if (!ok) break; // a held world: nothing steps
+        this.simAccum -= this.simDt;
+        this.sliced = { phase: "units" };
+        this.sliceWork = performance.now() - at;
+      }
+      const s = this.sliced!;
+      // Behind: the next step is due already, so this one is finished now, whatever it costs.
+      const behind = this.simAccum >= this.simDt;
+      if (s.phase === "units") {
+        const at = performance.now();
+        perfLog.begin("sim");
+        let done = false;
+        while (!done && (behind || performance.now() < until)) done = rts.sliceTick(this.simDt, 12);
+        perfLog.end("sim");
+        this.sliceWork += performance.now() - at;
+        if (!done) break;
+        s.phase = "end";
+      }
+      // The end goes on a frame of its own unless this one still has room — or the next step is
+      // already due, when nothing may wait.
+      if (!(behind || performance.now() < until - 1)) break;
+      this.endSlicedStep(rts);
+      steps++;
+    }
+    perfLog.tally("simSteps", steps);
+    perfLog.gauge("stepMs", this.sliceStepMs);
+    this.lastSimStep = steps * this.simDt * 1000;
+    this.simAdvanced += steps * this.simDt;
+  }
+
+  /** The end of the sliced step: the world's post-pass, the map's script, the drawing half. */
+  private endSlicedStep(rts: RtsController): void {
+    const at = performance.now();
+    perfLog.begin("sim");
+    this.stepStage = "post";
+    rts.endSlicedTick(this.simDt);
+    this.combatText.advance(this.simDt);
+    perfLog.end("sim");
+    perfLog.begin("spawns");
+    if (rts.simWorld) this.drainWorldSpawns(rts.simWorld);
+    this.reapDestructibles();
+    perfLog.end("spawns");
+    perfLog.begin("script");
+    this.pumpMapScript(this.simDt);
+    this.mapScreens?.tick(this.simDt);
+    this.mapScreenView?.advance(this.simDt);
+    perfLog.end("script");
+    perfLog.begin("sim");
+    rts.syncDrawn(this.simDt, 1);
+    perfLog.end("sim");
+    this.simTick++;
+    this.stepStage = null;
+    this.sliced = null; // BEFORE a script's own save is served: that is a save of the finished step
+    this.sliceWork += performance.now() - at;
+    this.sliceStepMs = this.sliceStepMs * 0.8 + this.sliceWork * 0.2;
+    if (this.pendingScriptSave !== null || this.pendingScriptLoad !== null) this.servePendingScriptSave();
+    if (import.meta.env.DEV) this.devStepHook?.(this.simTick);
+  }
+
+  /** Run the step in progress to its end, now: a saved game is the world BETWEEN two steps, and
+   *  a phone's menu opens on whatever frame it is pressed, in the middle of one (`captureSave`). */
+  private finishSlicedStep(): void {
+    const rts = this.rts;
+    if (!this.sliced || !rts) return;
+    const at = performance.now();
+    if (this.sliced.phase === "units") while (!rts.sliceTick(this.simDt, 64));
+    this.sliceWork += performance.now() - at;
+    this.endSlicedStep(rts);
+    this.simAdvanced += this.simDt;
   }
 
   /** Keep a LAN match simulating when Chrome stops the render loop (docs/multiplayer.md
@@ -19587,7 +19805,15 @@ export class MapViewerScene {
       // one frame ago, by a margin that changes with however many steps the frame went on to
       // retire. Deriving it here instead means the focus and the positions the frame is about
       // to DRAW come from the same instant of game time.
+      // A phone's 20 Hz sim draws its bodies BETWEEN the last two steps (RtsController.interpolate).
+      const lerp = this.simHz !== SIM_HZ;
+      if (this.rts) this.rts.lerpOn = lerp;
       this.advanceSim(t);
+      // Sliced (a phone): on a render clock of game time that runs at real speed about one step
+      // behind the last FINISHED step — a step ends a frame or two after it was due, unevenly,
+      // and the clock is what keeps the glide even across that.
+      this.lerpAlpha = !lerp ? 2 : this.slicing() ? this.slicedAlpha(t) : 1 + Math.min(1, this.simAccum / this.simDt);
+      if (lerp) this.rts?.interpolate(this.lerpAlpha);
       this.tickMatchLog(); // the match's record (src/game/matchLog.ts) — once a game-second
       this.tickInputTrack(); // this player's camera, cursor and selection (game/inputTrack.ts)
       // **How much time the WORLD is worth this frame — zero while it is stopped.**
@@ -19609,16 +19835,26 @@ export class MapViewerScene {
       this.syncPauseUi();
       // …and scaled by the Game Speed, so a clip plays at the rate the sim under it walks.
       const wdt = this.paused ? 0 : dt * this.speedRate;
+      perfLog.begin("ui.camera");
       this.updateCamera(dt);
-      this.rts?.reprojectBars(); // the bars follow THIS camera, not the one the step saw
+      perfLog.end("ui.camera");
+      perfLog.begin("ui.bars");
+      if (!perfFlag("nobars")) this.rts?.reprojectBars(); // the bars follow THIS camera, not the one the step saw
+      perfLog.end("ui.bars");
       this.metrics.frame(dt, this.rts?.unitCount() ?? 0, this.rts?.pingMs(), () => this.rts?.localApm() ?? 0);
       // One `selectedInfo` for the whole interface pass: the HUD, its command card and the
       // portrait each asked for it again about the same world (issue #391).
       this.rts?.holdSelectionInfo(true);
       try {
-        this.hud?.frame(dt);
+        perfLog.begin("ui.hud");
+        if (!perfFlag("nohud")) this.hud?.frame(dt);
+        perfLog.end("ui.hud");
+        perfLog.begin("ui.clock");
         this.updateClock(wdt);
+        perfLog.end("ui.clock");
+        perfLog.begin("ui.portrait");
         this.updatePortrait();
+        perfLog.end("ui.portrait");
       } finally {
         this.rts?.holdSelectionInfo(false);
       }
@@ -19671,7 +19907,9 @@ export class MapViewerScene {
       if (this.waterTint) this.applyWaterTint(); // SetWaterBaseColor, held against a late Water.slk
       this.lightning?.update(wdt / 1000); // age the live bolts; expired ones retire themselves
       this.updateMirrorMissiles(wdt / 1000);
-      this.updateAuraEffects();
+      // A phone re-reads which buffs and auras are worn on the frames a step landed (20 Hz), not on
+      // every frame: they change only on a step, and the effects themselves animate on their own.
+      if (!mobilePerf() || this.lastSimStep > 0 || this.paused) this.updateAuraEffects();
       this.updateRiders(wdt / 1000); // bodies riding a carrier (Cyclone): after the carriers are tracked
       this.updateSpecialFx(wdt / 1000); // script effects: age them, settle Birth→Stand, fog-gate
       this.updateDyingFx(wdt / 1000); // buff art + script effects playing out their Death clip
@@ -20026,9 +20264,15 @@ export class MapViewerScene {
       perfLog.begin("anim");
       aimPoseLod(this.target[0], this.target[1], this.distance); // Animation Quality: Low's distance LOD
       aimModelLod(this.distance); // Model Detail's distances, at this zoom
+      perfLog.begin("anim.viewer");
       baseUpdate.call(this.viewer, wdt);
+      perfLog.end("anim.viewer");
+      perfLog.begin("anim.widgets");
       if (!this.paused) this.updateMapWidgets(wdt);
+      perfLog.end("anim.widgets");
+      perfLog.begin("anim.occlusion");
       this.updateOcclusion(dt);
+      perfLog.end("anim.occlusion");
       // Re-pin under-construction buildings AFTER the animation advance so a
       // halted build's Birth animation truly freezes (and resumes with progress).
       this.rts?.repinConstructionFrames();
@@ -20039,13 +20283,20 @@ export class MapViewerScene {
       this.ensureFog();
       if (this.fog) {
         this.fogAccum += dt;
-        if (this.fogAccum >= 100) {
+        // A phone's fog is re-read at 5 Hz, its passes spread over the frames after (updateFog).
+        if (this.fogPhase) this.stepFogPhase();
+        else if (this.fogAccum >= (mobilePerf() ? 200 : 100)) {
           this.fogAccum = 0;
           this.updateFog();
         }
         // A real client's fog FADES: vision moves ten times a second, what is drawn eases toward it.
-        this.fog.fade(wdt);
-        this.fadeWidgets(wdt);
+        // A phone eases it on every other frame, twice the step (render/mobilePerf.ts).
+        this.fogFadeDt += wdt;
+        if (!mobilePerf() || ++this.fogFadeTurn % 2 === 0) {
+          this.fog.fade(this.fogFadeDt);
+          this.fadeWidgets(this.fogFadeDt);
+          this.fogFadeDt = 0;
+        }
       }
       perfLog.end("fog");
       perfLog.begin("render");
@@ -20147,6 +20398,17 @@ export class MapViewerScene {
       if (map && fogScene && this.terrainCull) {
         this.terrainCull.update(fogScene.camera);
         map.ow3Runs = this.terrainCull.runs();
+        // A phone also skips the cliff models out of view (mdx-m3-viewer's TerrainModel.render).
+        const cliffs = map as unknown as { ow3CliffVisible?: ((m: { ow3Locations?: number[] }) => boolean) | null };
+        if (mobilePerf() && !cliffs.ow3CliffVisible) {
+          const cull = this.terrainCull;
+          const blocks = new WeakMap<object, Int32Array>();
+          cliffs.ow3CliffVisible = (m) => {
+            let b = blocks.get(m);
+            if (!b) blocks.set(m, (b = m.ow3Locations ? cull.blocksOf(m.ow3Locations) : new Int32Array(0)));
+            return b.length === 0 ? !m.ow3Locations : cull.anyVisible(b);
+          };
+        } else if (!mobilePerf() && cliffs.ow3CliffVisible) cliffs.ow3CliffVisible = null;
       }
       if (this.shadows && unitShadows) this.updateShadowBatch();
       if (map && fogScene && map.anyReady) {
@@ -20157,8 +20419,10 @@ export class MapViewerScene {
         if (!this.shoreline && (map as unknown as { terrainReady?: boolean }).terrainReady && this.fogTerrain) {
           this.shoreline = new Shoreline(this.fogTerrain, map as unknown as ConstructorParameters<typeof Shoreline>[1], this.viewer, this.solver);
         }
+        perfLog.begin("render.ground");
         map.renderGround();
         map.renderCliffs();
+        perfLog.end("render.ground");
         // Unit shadows draw BEFORE the opaque units: the top-right cast falls north (away
         // from the camera), so it must be laid down first or the unit body would occlude it.
         // The map's baked shadow layer goes down FIRST, under everything: it is part of how
@@ -20166,7 +20430,9 @@ export class MapViewerScene {
         // It takes the terrain's runs like the veil does (render/terrainCull.ts).
         if (this.terrainShadows) this.terrainShadows.render(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
         if (this.shadows && unitShadows) this.shadows.render(fogScene.camera.viewProjectionMatrix);
-        fogScene.renderOpaque();
+        perfLog.begin("render.opaque");
+        if (!perfFlag("noopaque")) fogScene.renderOpaque();
+        perfLog.end("render.opaque");
         // The fog veil over the sea FLOOR goes down before the sea (FogOverlay.waterCells): the
         // water sheet dims itself, and the rest of the veil, drawn last, no longer crosses it.
         if (this.fog) this.fog.renderUnderWater(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
@@ -20180,7 +20446,9 @@ export class MapViewerScene {
         // foundation decal — issue #16) and BEFORE the translucent units (so a unit body
         // draws over its own ring, which reads as sitting under it).
         if (this.ringSplats) this.ringSplats.render(fogScene.camera.viewProjectionMatrix);
+        perfLog.begin("render.translucent");
         fogScene.renderTranslucent();
+        perfLog.end("render.translucent");
         // Lightning LAST of the world's own passes: a bolt is additive and depth-TESTS
         // (a cliff in front of it hides it) but writes no depth, so it must come after the
         // units it arcs between rather than punching a hole in them.
@@ -20197,7 +20465,9 @@ export class MapViewerScene {
       }
       // …and the veil takes the terrain's own runs: it is one quad per cell over the same
       // grid, so what the ground skipped this frame the fog skips too (render/terrainCull.ts).
+      perfLog.begin("render.fog");
       if (this.fog && fogScene) this.fog.render(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
+      perfLog.end("render.fog");
       // Weather LAST of the world passes — after the fog-of-war veil, because rain and snow
       // fall between the eye and the world rather than being part of it: WC3 shows you the
       // storm over ground you have never explored. It advances on the RENDER clock rather
@@ -20569,12 +20839,33 @@ export class MapViewerScene {
     const vision = this.rts.getVision();
     this.fog.update(vision);
     this.shoreline?.applyFog(vision);
+    if (mobilePerf()) {
+      // A phone spreads the whole-map passes over the next frames (render/mobilePerf.ts):
+      // together they were a ~5 ms frame, ten times a second. `stepFogPhase` runs the rest.
+      this.fogPhase = 1;
+      return;
+    }
     this.fogWidgets(vision);
     this.fogItems(vision);
     // Sight moved, so anything held back for want of it is worth re-asking: blight painted
     // out of view (syncBlight) and a tree felled out of view (flushPendingFells).
     this.blightSweepDue = true;
     this.flushPendingFells();
+  }
+
+  /** A phone's fog update, its later passes one frame each (updateFog). 0 = nothing owed. */
+  private fogPhase = 0;
+  private stepFogPhase(): void {
+    if (!this.fogPhase || !this.fog || !this.rts) return;
+    const vision = this.rts.getVision();
+    if (this.fogPhase === 1) this.fogWidgets(vision);
+    else if (this.fogPhase === 2) this.fogSpawnedInstances(vision);
+    else {
+      this.fogItems(vision);
+      this.blightSweepDue = true;
+      this.flushPendingFells();
+    }
+    this.fogPhase = this.fogPhase >= 3 ? 0 : this.fogPhase + 1;
   }
 
   /** Conceal ground items outside current sight. Unlike buildings (which persist in
@@ -20665,7 +20956,8 @@ export class MapViewerScene {
   private updateMapWidgets(wdt: number): void {
     const map = this.viewer.map;
     if (!map) return;
-    const stride = animStride();
+    // A phone scans the map's widgets on every 4th frame, whatever the Animation Quality.
+    const stride = mobilePerf() ? Math.max(4, animStride()) : animStride();
     map.advanceWater(wdt / 1000);
     if (stride <= 1 || this.widgetScanPhase++ % stride === 0) map.update();
     this.shoreline?.update();
@@ -20889,7 +21181,8 @@ export class MapViewerScene {
       if (this.rts?.managesViewerInstance(w.instance)) continue; // RTS fog-hides creeps/shops
       tint(w);
     }
-    this.fogSpawnedInstances(vision);
+    // A phone runs the last pass on a frame of its own (updateFog's phases).
+    if (!mobilePerf()) this.fogSpawnedInstances(vision);
   }
 
   /** fogWidgets' doodad table, brought up to date with the map: rebuilt when a doodad streams
@@ -21443,6 +21736,14 @@ export class MapViewerScene {
       scene.viewport[2] = this.canvas.width;
       scene.viewport[3] = this.canvas.height;
     }
+    // A phone ticks off-screen cells in turns (render/mobilePerf.ts); the desktop every frame.
+    (scene as unknown as { ow3HiddenStride?: number }).ow3HiddenStride = mobilePerf() ? HIDDEN_STRIDE : 1;
+    // …and re-poses the furniture in view every other frame (drawn on every one).
+    (scene as unknown as { ow3StaticStride?: number }).ow3StaticStride = mobilePerf() ? STATIC_STRIDE : 1;
+    // …and re-poses a body wearing a shared skeleton every other frame.
+    (scene as unknown as { ow3DynamicStride?: number }).ow3DynamicStride = mobilePerf() && !perfFlag("nodyn") ? DYNAMIC_STRIDE : 1;
+    // …and draws the furniture that differs only in where it stands together, instanced.
+    (scene as unknown as { ow3Instancing?: boolean }).ow3Instancing = mobilePerf() && !perfFlag("noinst");
 
     this.clampTarget(); // keep the focus on the map, whatever moved it (pan/edge-scroll/minimap/follow)
     if (autoCamOn) this.autoCam.confirm({ x: this.target[0], y: this.target[1] });
@@ -21486,7 +21787,7 @@ export class MapViewerScene {
   private updateAutoCamera(dt: number): boolean {
     if (!this.observer || !this.autoCam.enabled || !this.rts) return false;
     if (!this.userControl || this.scriptCam.active) return false;
-    const want = this.autoCam.update(dt, { x: this.target[0], y: this.target[1] }, this.rts.simView.units.values(), this.simTick * SIM_DT);
+    const want = this.autoCam.update(dt, { x: this.target[0], y: this.target[1] }, this.rts.simView.units.values(), this.simTick * this.simDt);
     if (want?.ride) {
       // FOLLOWING: locked the way Ctrl+C locks (`rideLocked`) — the same spring, on the same
       // game clock, so the two locks feel the same and a paused match holds the camera too.

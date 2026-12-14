@@ -405,3 +405,9 @@ recorded match overwrites `LastReplay.o3r`, Options → "Automatically Save Repl
 under `Autosaved/`, Save Replay keeps a copy under a name, the collection's Keep never overwrites
 (" (2)", " (3)"…), and nothing is swept. It used to record nothing at all — View Replay was an
 empty list and the score screen had no Save Replay button.
+
+## Not on a phone
+
+A single-player match in the Android app is not recorded: its sim runs at 20 Hz with each step sliced
+over several frames, and an input landing between two slices has no place in a step that a playback
+could put it back at ([`android.md`](android.md), "Performance on a phone").

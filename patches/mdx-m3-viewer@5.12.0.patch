@@ -1749,10 +1749,10 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8c2d1e51b 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398a4aa0ec6 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-@@ -2,6 +2,27 @@
+@@ -2,6 +2,73 @@
  Object.defineProperty(exports, "__esModule", { value: true });
  const handler_1 = require("./handler");
  const batch_1 = require("./batch");
@@ -1775,12 +1775,67 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8
 +    const depth = instance.depth;
 +    return depth > lod.far ? 2 : depth > lod.near ? 1 : 0;
 +}
++// OpenWar3: instanced drawing (BatchGroup.render with a list). The viewer's one instance buffer:
++// per instance its world matrix (16 floats) and tint (4), 80 bytes apart.
++const OW3_INST_FLOATS = 20;
++let ow3InstData = new Float32Array(OW3_INST_FLOATS * 64);
++function ow3Instancing(viewer) {
++    if (viewer.ow3InstExt === undefined) {
++        viewer.ow3InstExt = viewer.gl.getExtension('ANGLE_instanced_arrays') || null;
++    }
++    return viewer.ow3InstExt;
++}
++function ow3BindInstances(viewer, ext, shader, list) {
++    const gl = viewer.gl;
++    const n = list.length;
++    if (ow3InstData.length < n * OW3_INST_FLOATS) {
++        ow3InstData = new Float32Array(n * OW3_INST_FLOATS * 2);
++    }
++    const data = ow3InstData;
++    for (let i = 0; i < n; i++) {
++        const one = list[i];
++        const o = i * OW3_INST_FLOATS;
++        data.set(one.worldMatrix, o);
++        const c = one.vertexColor;
++        data[o + 16] = c[0];
++        data[o + 17] = c[1];
++        data[o + 18] = c[2];
++        data[o + 19] = c[3];
++    }
++    if (!viewer.ow3InstBuffer) {
++        viewer.ow3InstBuffer = gl.createBuffer();
++    }
++    gl.bindBuffer(gl.ARRAY_BUFFER, viewer.ow3InstBuffer);
++    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * OW3_INST_FLOATS), gl.STREAM_DRAW);
++    const locs = shader.ow3InstLocs;
++    for (let k = 0; k < 5; k++) {
++        gl.enableVertexAttribArray(locs[k]);
++        gl.vertexAttribPointer(locs[k], 4, gl.FLOAT, false, OW3_INST_FLOATS * 4, k * 16);
++        ext.vertexAttribDivisorANGLE(locs[k], 1);
++    }
++}
++function ow3UnbindInstances(viewer, ext, shader) {
++    const gl = viewer.gl;
++    for (const loc of shader.ow3InstLocs) {
++        ext.vertexAttribDivisorANGLE(loc, 0);
++        gl.disableVertexAttribArray(loc);
++    }
++}
 +// OpenWar3 (issue #161): what `u_instance` says when the bones are already world space.
 +const OW3_IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
  /**
   * A group of batches that are going to be rendered together.
   */
-@@ -31,11 +52,119 @@ class BatchGroup {
+@@ -12,7 +79,7 @@ class BatchGroup {
+         this.skinningType = skinningType;
+         this.isHd = isHd;
+     }
+-    render(instance) {
++    render(instance, ow3List) {
+         const scene = instance.scene;
+         const camera = scene.camera;
+         const textureOverrides = instance.textureOverrides;
+@@ -31,11 +98,137 @@ class BatchGroup {
          const shader = handler_1.default.getBatchShader(viewer, skinningType, isHd);
          shader.use();
          const uniforms = shader.uniforms;
@@ -1886,7 +1941,25 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8
 +        // Those matrices are in the INSTANCE's own space, and `u_instance` is what puts them in
 +        // the world; an instance composing for itself sends the identity and is unchanged.
 +        const boneTexture = instance.ow3SharedTexture || instance.boneTexture;
-+        if (uniforms['u_instance']) {
++        // OpenWar3: an INSTANCED draw (Scene.renderOpaque's groups, a phone's lever): every
++        // instance of `ow3List` wears the same skeleton, textures and clip frame — only where it
++        // stands and its tint differ, and those go in per-instance attributes.
++        const ext = ow3List && !isHd ? ow3Instancing(viewer) : null;
++        const instanced = ext !== null && shader.ow3InstLocs !== undefined && shader.ow3InstLocs.length === 5;
++        if (ow3List && !instanced) {
++            // No instancing here (an HD model, no extension): one by one, as ever.
++            for (const one of ow3List) {
++                this.render(one);
++            }
++            return;
++        }
++        if (uniforms['u_instanced']) {
++            gl.uniform1f(uniforms['u_instanced'], instanced ? 1 : 0);
++        }
++        if (instanced) {
++            ow3BindInstances(viewer, ext, shader, ow3List);
++        }
++        else if (uniforms['u_instance']) {
 +            gl.uniformMatrix4fv(uniforms['u_instance'], false, instance.ow3LocalPose === true ? instance.worldMatrix : OW3_IDENTITY);
 +        }
          // Instances of models with no bones don't have a bone texture.
@@ -1901,7 +1974,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8
              gl.uniform1f(uniforms['u_hasBones'], 1);
              gl.uniform1i(uniforms['u_boneMap'], 15);
              gl.uniform1f(uniforms['u_vectorSize'], 1 / boneTexture.width);
-@@ -44,24 +173,14 @@ class BatchGroup {
+@@ -44,24 +237,14 @@ class BatchGroup {
          else {
              gl.uniform1f(uniforms['u_hasBones'], 0);
          }
@@ -1928,7 +2001,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8
              for (const index of this.objects) {
                  const batch = batches[index];
                  const geoset = batch.geoset;
-@@ -115,6 +234,16 @@ class BatchGroup {
+@@ -115,6 +298,19 @@ class BatchGroup {
              const uvAnims = instance.uvAnims;
              gl.uniform4fv(uniforms['u_vertexColor'], instance.vertexColor);
              gl.uniform1i(uniforms['u_texture'], 0);
@@ -1940,12 +2013,15 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8
 +            const lodLevel = ow3LodLevel(instance, model);
 +            gl.uniform1f(uniforms['u_instanceAlpha'], instanceAlpha);
 +            if (instanceAlpha < 0.01) {
++                if (instanced) {
++                    ow3UnbindInstances(viewer, ext, shader);
++                }
 +                return; // fully transparent — nothing to draw
 +            }
              for (const object of this.objects) {
                  const batch = batches[object];
                  const geoset = batch.geoset;
-@@ -123,6 +252,10 @@ class BatchGroup {
+@@ -123,6 +319,10 @@ class BatchGroup {
                  const layerIndex = layer.index;
                  const geosetColor = geosetColors[geosetIndex];
                  const layerAlpha = layerAlphas[layerIndex];
@@ -1956,7 +2032,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8
                  if (geosetColor[3] > 0.01 && layerAlpha > 0.01) {
                      const textureIndex = layerTextures[layerIndex];
                      const layerTexture = textures[textureIndex];
-@@ -133,7 +266,7 @@ class BatchGroup {
+@@ -133,7 +333,7 @@ class BatchGroup {
                      gl.uniform2f(uniforms['u_uvTrans'], uvAnim[0], uvAnim[1]);
                      gl.uniform2f(uniforms['u_uvRot'], uvAnim[2], uvAnim[3]);
                      gl.uniform1f(uniforms['u_uvScale'], uvAnim[4]);
@@ -1965,15 +2041,25 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..330af22af964299a405b0619307a4de8
                      let texture = textureOverrides.get(textureIndex);
                      if (!texture) {
                          const replaceable = layerTexture.replaceableId;
-@@ -158,7 +291,7 @@ class BatchGroup {
+@@ -158,9 +358,17 @@ class BatchGroup {
                      else {
                          geoset.bind(shader, layer.coordId);
                      }
 -                    geoset.render();
-+                    geoset.render(lodLevel);
++                    if (instanced) {
++                        geoset.ow3RenderInstanced(lodLevel, ow3List.length, ext);
++                    }
++                    else {
++                        geoset.render(lodLevel);
++                    }
                  }
              }
++            if (instanced) {
++                ow3UnbindInstances(viewer, ext, shader);
++            }
          }
+     }
+ }
 diff --git a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 index f99a7bfa398290e89ccd13ed7e1490808a1d3185..5ba4c21bbfdfe55761dc2b418896da4d3f94adab 100644
 --- a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
@@ -2020,7 +2106,7 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..5ba4c21bbfdfe55761dc2b418896da4d
          const p0Offset = floatOffset + exports.FLOAT_OFFSET_P0;
          const vertices = object.vertices;
 diff --git a/dist/cjs/viewer/handlers/mdx/geoset.js b/dist/cjs/viewer/handlers/mdx/geoset.js
-index 7e435006eacb86635a981fd1805011dfe1517d69..aaba86de5a4b0857281d5f0266cc8566596dd7ff 100644
+index 7e435006eacb86635a981fd1805011dfe1517d69..af0fbcdd78621d18fdf9f097cc751e9dc2f6d59a 100644
 --- a/dist/cjs/viewer/handlers/mdx/geoset.js
 +++ b/dist/cjs/viewer/handlers/mdx/geoset.js
 @@ -18,6 +18,9 @@ class Geoset {
@@ -2033,7 +2119,7 @@ index 7e435006eacb86635a981fd1805011dfe1517d69..aaba86de5a4b0857281d5f0266cc8566
          for (const geosetAnimation of model.geosetAnimations) {
              if (geosetAnimation.geosetId === index) {
                  this.geosetAnimation = geosetAnimation;
-@@ -75,8 +78,18 @@ class Geoset {
+@@ -75,8 +78,28 @@ class Geoset {
              this.bindVertexGroups(gl, attribs);
          }
      }
@@ -2043,8 +2129,18 @@ index 7e435006eacb86635a981fd1805011dfe1517d69..aaba86de5a4b0857281d5f0266cc8566
 +     * (`ow3Lods`) — the same vertices, so the skinning, the UVs and the team colour are untouched;
 +     * only which triangles are drawn changes. 0 (and a geoset with no levels) is the authored mesh.
 +     */
-+    render(lod = 0) {
++    /** OpenWar3: `count` instances in one call (ANGLE_instanced_arrays; BatchGroup's list). */
++    ow3RenderInstanced(lod, count, ext) {
          const gl = this.model.viewer.gl;
++        const level = lod && this.ow3Lods ? this.ow3Lods[lod - 1] : null;
++        if (level) {
++            ext.drawElementsInstancedANGLE(this.faceType, level.count, gl.UNSIGNED_SHORT, level.offset, count);
++            return;
++        }
++        ext.drawElementsInstancedANGLE(this.faceType, this.elements, gl.UNSIGNED_SHORT, this.faceOffset, count);
++    }
++    render(lod = 0) {
++        const gl = this.model.viewer.gl;
 +        const level = lod && this.ow3Lods ? this.ow3Lods[lod - 1] : null;
 +        if (level) {
 +            gl.drawElements(this.faceType, level.count, gl.UNSIGNED_SHORT, level.offset);
@@ -2155,13 +2251,18 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..3101fe8514c3933b217efeeaa2f1397b
              solverParams.hd = true;
              // mdxHandler.loadEnv(viewer);
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf461c94e2 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206cf71ca1c 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-@@ -15,18 +15,669 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
+@@ -15,18 +15,674 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
  const eventobjectsndemitter_1 = require("./eventobjectsndemitter");
  const geometryemitterfuncs_1 = require("./geometryemitterfuncs");
  const visibilityHeap = new Float32Array(1);
++/** OpenWar3: a small stable id for any object (ow3BatchKey's parts). */
++let ow3NextId = 1;
++function ow3IdOf(o) {
++    return o.ow3Id || (o.ow3Id = ow3NextId++);
++}
 +/** OpenWar3: scratch for an event object's on/off value (ow3TickHidden). */
 +const ow3EventHeap = new Uint32Array(1);
 +/**
@@ -2828,7 +2929,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
          this.attachments = [];
          this.particleEmitters = [];
          this.particleEmitters2 = [];
-@@ -48,12 +699,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -48,12 +704,60 @@ class MdxModelInstance extends modelinstance_1.default {
          // Any later non-forced update can then use variancy to skip updating things.
          // It is set to true every time the sequence is set with setSequence().
          this.forced = true;
@@ -2889,7 +2990,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -216,45 +915,222 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -216,45 +920,222 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -3081,7 +3182,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
 +                        sc[1] += (snapshot[s + 8] - sc[1]) * blendInv;
 +                        sc[2] += (snapshot[s + 9] - sc[2]) * blendInv;
 +                    }
-+                }
+                 }
 +                // OpenWar3 (issue #161): this instance is the one sampling this bucket, so what
 +                // it sampled becomes the bucket's pose for everybody else in it.
 +                if (fillPose) {
@@ -3100,11 +3201,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
 +                    trs[s + 8] = sc[1];
 +                    trs[s + 9] = sc[2];
 +                    pose.dirty[i] = 1;
-                 }
-             }
++                }
++            }
 +            if (i === ow3LookNode) {
 +                wasDirty = true; // OpenWar3 (issue #376): aimed every frame, the target moves
-+            }
+             }
              node.wasDirty = wasDirty;
              // If this is a forced update, or this node's local data was updated, or the parent node was updated, do a full world update.
              if (wasDirty) {
@@ -3125,7 +3226,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -262,13 +1138,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -262,13 +1143,60 @@ class MdxModelInstance extends modelinstance_1.default {
              }
              // Recalculate and update child nodes.
              // Note that this only affects normal nodes such as instances, and not skeletal nodes.
@@ -3187,7 +3288,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1285,192 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1290,219 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -3213,22 +3314,22 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
 +        // to send — the texture was filled once, by whoever composed it (`ow3CaptureSkeleton`).
 +        if (this.ow3SharedTexture) {
 +            return;
-+        }
+         }
 +        if (this.boneTexture && (this.ow3BonesDirty || !this.ow3BonesUploaded)) {
 +            // …or from `ow3LocalBones` when this instance wears a shared pose with billboarded
 +            // subtrees of its own in it (ow3FixBillboards).
 +            this.boneTexture.bindAndUpdate(this.ow3LocalBones && this.ow3LocalPose ? this.ow3LocalBones : this.worldMatrices);
 +            this.ow3BonesUploaded = true;
 +            this.ow3BonesDirty = false;
-         }
-     }
++        }
++    }
 +    // OpenWar3 (issue #66): a faded instance (vertex-colour alpha < 1 — Wind Walk,
 +    // Banish, SetUnitVertexColor) has no opaque geometry left. Its "opaque" groups
 +    // move to the translucent pass so they blend over a finished depth buffer instead
 +    // of over whatever the opaque pass happened to have drawn so far.
 +    isFaded() {
 +        return this.vertexColor[3] * this.ow3Fade < 1;
-+    }
+     }
      renderOpaque() {
          const model = this.model;
 +        if (this.isFaded()) {
@@ -3238,6 +3339,33 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
              group.render(this);
          }
      }
++    /**
++     * OpenWar3: what this instance can be drawn TOGETHER with (Scene.renderOpaque's instanced
++     * groups, a phone's lever) — a key that is the same for instances that differ in nothing but
++     * where they stand and their tint: map furniture wearing the same shared skeleton (so the
++     * same model, clip and frame), with the same texture overrides and team colour, at the same
++     * detail level, not faded. Null for anything else, which is drawn on its own as ever.
++     */
++    ow3BatchKey() {
++        const model = this.model;
++        if (!this.ow3Static || !this.ow3SharedTexture || this.isFaded() || !model.opaqueGroups || model.opaqueGroups.length === 0) {
++            return null;
++        }
++        let key = ow3IdOf(model) + ':' + ow3IdOf(this.ow3SharedTexture) + ':' + this.teamColor;
++        const video = globalThis.__OW3_VIDEO__;
++        const lod = model.ow3HasLod && video && video.modelLod ? (this.depth > video.modelLod.far ? 2 : this.depth > video.modelLod.near ? 1 : 0) : 0;
++        key += ':' + lod;
++        for (const [index, texture] of this.textureOverrides) {
++            key += ':' + index + '=' + ow3IdOf(texture);
++        }
++        return key;
++    }
++    /** OpenWar3: draw `list` (this instance first; one `ow3BatchKey`) in one call per batch. */
++    ow3RenderOpaqueInstanced(list) {
++        for (const group of this.model.opaqueGroups) {
++            group.render(this, list);
++        }
++    }
      renderTranslucent() {
          const model = this.model;
 +        if (this.isFaded()) {
@@ -3382,7 +3510,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1496,20 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1528,20 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -3403,7 +3531,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1525,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1557,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -3416,15 +3544,20 @@ index 020a99b949ec1634579d439261027e00b6da23ac..55eedcd89808e42497f16f574d733cdf
          return this;
      }
      /**
-@@ -436,6 +1546,7 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1578,12 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
++        // OpenWar3: furniture that plays anything but a Stand (a tree's death, a gate opening)
++        // keeps time again. (Not `nonLooping`: the trees' own Stand clips carry that flag.)
++        if (this.ow3Static && id >= 0 && id < sequences.length && !/^stand/i.test(sequences[id].name)) {
++            this.ow3Static = false;
++        }
 +        const previous = this.sequence; // captured before the switch, for cross-fade
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1556,86 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1593,86 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -3959,10 +4092,10 @@ index 235f29101256617d34587316e8f40984a8f95685..d20085e0dbf2594fc97f4da377601cc1
  }
  
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js b/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
-index 49733805785c0ef269901d8928e47a953ada93a9..a775564649537a6fcf399023cf671c1872bf2ef7 100644
+index 49733805785c0ef269901d8928e47a953ada93a9..a560c541c94774b7994174be63f266e9ea166e01 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
 +++ b/dist/cjs/viewer/handlers/mdx/shaders/sd.vert.js
-@@ -12,6 +12,12 @@ uniform vec2 u_uvTrans;
+@@ -12,6 +12,20 @@ uniform vec2 u_uvTrans;
  uniform vec2 u_uvRot;
  uniform float u_uvScale;
  uniform bool u_hasBones;
@@ -3972,10 +4105,18 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a775564649537a6fcf399023cf671c18
 +// can only be shared by a crowd if it carries no position, and this is what puts each body back
 +// where it stands. See mdx/modelinstance.js.
 +uniform mat4 u_instance;
++// OpenWar3: INSTANCED drawing (a phone's lever, BatchGroup.render with a list): the matrix and
++// the tint come per instance from these attributes instead of u_instance/u_vertexColor.
++uniform float u_instanced;
++attribute vec4 a_i0;
++attribute vec4 a_i1;
++attribute vec4 a_i2;
++attribute vec4 a_i3;
++attribute vec4 a_iColor;
  
  attribute vec3 a_position;
  attribute vec3 a_normal;
-@@ -23,6 +29,18 @@ varying vec4 v_color;
+@@ -23,6 +37,18 @@ varying vec4 v_color;
  varying vec4 v_uvTransRot;
  varying float v_uvScale;
  varying vec3 v_lightDir;
@@ -3994,13 +4135,15 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a775564649537a6fcf399023cf671c18
  
  ${bonetexture_glsl_1.default}
  ${transforms_glsl_1.default}
-@@ -35,12 +53,36 @@ void main() {
+@@ -35,12 +61,38 @@ void main() {
      transformVertexGroups(position, normal);
    }
  
 +  // OpenWar3 (issue #161): identity unless this instance wears a shared skeleton.
-+  position = (u_instance * vec4(position, 1.0)).xyz;
-+  normal = normalize(mat3(u_instance) * normal);
++  mat4 instanceMatrix = u_instanced > 0.5 ? mat4(a_i0, a_i1, a_i2, a_i3) : u_instance;
++  vec4 vertexColor = u_instanced > 0.5 ? a_iColor : u_vertexColor;
++  position = (instanceMatrix * vec4(position, 1.0)).xyz;
++  normal = normalize(mat3(instanceMatrix) * normal);
 +
    v_uv = a_uv;
    v_normal = normal;
@@ -4010,7 +4153,7 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a775564649537a6fcf399023cf671c18
 +  // applied in sd.frag as u_instanceAlpha, AFTER the 1-bit alpha test — folding it
 +  // in here would drag a filterMode-1 texel under the 0.75 cutoff and discard the
 +  // fragment, making a faded unit vanish instead of ghosting.
-+  v_color = vec4(u_vertexColor.rgb, 1.0) * u_geosetColor.bgra * vec4(1.0, 1.0, 1.0, u_layerAlpha);
++  v_color = vec4(vertexColor.rgb, 1.0) * u_geosetColor.bgra * vec4(1.0, 1.0, 1.0, u_layerAlpha);
    v_uvTransRot = vec4(u_uvTrans, u_uvRot);
    v_uvScale = u_uvScale;
    v_lightDir = normalize(u_lightPos - position);
@@ -4033,7 +4176,7 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a775564649537a6fcf399023cf671c18
    gl_Position = u_VP * vec4(position, 1.0);
  }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa269d4dc68 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88be2463baf 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -4151,9 +4294,15 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
      }
      async loadTerrainCliffsAndWater() {
          const mpqFile = this.map.get('war3map.w3e');
-@@ -136,12 +197,32 @@ class War3MapViewerMap {
+@@ -134,14 +195,37 @@ class War3MapViewerMap {
+         this.centerOffset.set(centerOffset);
+         this.mapSize.set(mapSize);
          // Override the grid based on the map.
-         this.worldScene.grid = new grid_1.default(centerOffset[0], centerOffset[1], mapSize[0] * 128 - 128, mapSize[1] * 128 - 128, 16 * 128, 16 * 128);
+-        this.worldScene.grid = new grid_1.default(centerOffset[0], centerOffset[1], mapSize[0] * 128 - 128, mapSize[1] * 128 - 128, 16 * 128, 16 * 128);
++        // OpenWar3: the cell size is the host's to choose (`ow3GridCell`, render/mobilePerf.ts): a
++        // phone culls with finer cells, so a frame touches the instances near the view, not 8× that.
++        const ow3Cell = globalThis.ow3GridCell || 16 * 128;
++        this.worldScene.grid = new grid_1.default(centerOffset[0], centerOffset[1], mapSize[0] * 128 - 128, mapSize[1] * 128 - 128, ow3Cell, ow3Cell);
          const texturesExt = this.solverParams.reforged ? '.dds' : '.blp';
 -        const tileset = parser.tileset;
 +        // OpenWar3 fix: the rest of this function is keyed on the tileset LETTER -- the
@@ -4186,7 +4335,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
              this.tilesets.push(row);
              tilesetTextures.push(this.load(`${row.string('dir')}\\${row.string('file')}${texturesExt}`));
          }
-@@ -165,16 +246,33 @@ class War3MapViewerMap {
+@@ -165,16 +249,33 @@ class War3MapViewerMap {
              Y: 'Village',
              Z: 'Ruins',
          };
@@ -4223,7 +4372,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
          this.waterTextures.length = 0;
          this.maxDeepColor.set([waterRow.number('Dmax_R'), waterRow.number('Dmax_G'), waterRow.number('Dmax_B'), waterRow.number('Dmax_A')]);
          this.minDeepColor.set([waterRow.number('Dmin_R'), waterRow.number('Dmin_G'), waterRow.number('Dmin_B'), waterRow.number('Dmin_A')]);
-@@ -199,6 +297,102 @@ class War3MapViewerMap {
+@@ -199,6 +300,102 @@ class War3MapViewerMap {
          const cliffs = {};
          this.columns = columns - 1;
          this.rows = rows - 1;
@@ -4326,7 +4475,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
          for (let y = 0; y < rows; y++) {
              for (let x = 0; x < columns; x++) {
                  const bottomLeft = corners[y][x];
-@@ -209,8 +403,15 @@ class War3MapViewerMap {
+@@ -209,8 +406,15 @@ class War3MapViewerMap {
                  if (y < rows - 1 && x < columns - 1) {
                      // Water can be used with cliffs and normal corners, so store water state regardless.
                      waterFlags[instance] = this.isWater(x, y);
@@ -4344,7 +4493,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
                          const bottomLeftLayer = bottomLeft.layerHeight;
                          const bottomRightLayer = corners[y][x + 1].layerHeight;
                          const topLeftLayer = corners[y + 1][x].layerHeight;
-@@ -234,38 +435,30 @@ class War3MapViewerMap {
+@@ -234,38 +438,30 @@ class War3MapViewerMap {
                          }
                      }
                      else {
@@ -4402,7 +4551,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
          const gl = this.viewer.gl;
          const webgl = this.viewer.webgl;
          this.vertexBuffer = gl.createBuffer();
-@@ -278,10 +471,25 @@ class War3MapViewerMap {
+@@ -278,10 +474,25 @@ class War3MapViewerMap {
          gl.bindTexture(gl.TEXTURE_2D, this.cliffHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
          gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, columns, rows, 0, gl.ALPHA, gl.FLOAT, cliffHeights);
@@ -4429,7 +4578,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
          this.waterHeightMap = gl.createTexture();
          gl.bindTexture(gl.TEXTURE_2D, this.waterHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
-@@ -291,10 +499,17 @@ class War3MapViewerMap {
+@@ -291,10 +502,17 @@ class War3MapViewerMap {
          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instanceCount).map((currentValue, index) => index), gl.STATIC_DRAW);
          this.textureBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.textureBuffer);
@@ -4449,7 +4598,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
          this.waterBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
          gl.bufferData(gl.ARRAY_BUFFER, waterFlags, gl.STATIC_DRAW);
-@@ -315,6 +530,165 @@ class War3MapViewerMap {
+@@ -315,6 +533,165 @@ class War3MapViewerMap {
          this.cliffModels = await Promise.all(cliffPromisesForReal);
          this.cliffsReady = true;
      }
@@ -4615,7 +4764,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
      loadDoodadsAndDestructibles() {
          const mpqFile = this.map.get('war3map.doo');
          if (!mpqFile) {
-@@ -354,11 +728,34 @@ class War3MapViewerMap {
+@@ -354,11 +731,34 @@ class War3MapViewerMap {
                              promise = this.load(mpqFile.name);
                          }
                          else {
@@ -4652,7 +4801,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
                              }
                          });
                      }
-@@ -371,32 +768,8 @@ class War3MapViewerMap {
+@@ -371,32 +771,8 @@ class War3MapViewerMap {
                  console.warn(`Failed to load doodad/destructible ID ${doodad.id}: ${e}`);
              }
          }
@@ -4687,7 +4836,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
          this.doodadsReady = true;
          this.anyReady = true;
      }
-@@ -459,10 +832,6 @@ class War3MapViewerMap {
+@@ -459,10 +835,6 @@ class War3MapViewerMap {
       */
      update() {
          if (this.anyReady) {
@@ -4698,7 +4847,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
              for (const doodad of this.doodads) {
                  doodad.update();
              }
-@@ -471,6 +840,14 @@ class War3MapViewerMap {
+@@ -471,6 +843,14 @@ class War3MapViewerMap {
              }
          }
      }
@@ -4713,7 +4862,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
      /**
       * Render the map.
       */
-@@ -485,6 +862,31 @@ class War3MapViewerMap {
+@@ -485,6 +865,31 @@ class War3MapViewerMap {
              worldScene.renderTranslucent();
          }
      }
@@ -4745,7 +4894,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
      renderGround() {
          if (this.terrainReady) {
              const gl = this.viewer.gl;
-@@ -503,6 +905,8 @@ class War3MapViewerMap {
+@@ -503,6 +908,8 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -4754,7 +4903,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
              gl.uniform2fv(uniforms['u_offset'], this.centerOffset);
              gl.uniform2f(uniforms['u_size'], this.columns, this.rows);
              gl.uniform1i(uniforms['u_heightMap'], 15);
-@@ -527,15 +931,32 @@ class War3MapViewerMap {
+@@ -527,15 +934,32 @@ class War3MapViewerMap {
                  gl.uniform1i(uniforms[`u_tilesets[${i}]`], i);
                  webgl.bindTexture(tilesetTextures[i], i);
              }
@@ -4794,7 +4943,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
              }
              instancedArrays.vertexAttribDivisorANGLE(texturesAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(variationsAttrib, 0);
-@@ -558,11 +979,19 @@ class War3MapViewerMap {
+@@ -558,11 +982,19 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -4814,7 +4963,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
              gl.uniform1f(uniforms['u_offsetHeight'], this.waterHeightOffset);
              gl.uniform4fv(uniforms['u_maxDeepColor'], this.maxDeepColor);
              gl.uniform4fv(uniforms['u_minDeepColor'], this.minDeepColor);
-@@ -582,7 +1011,14 @@ class War3MapViewerMap {
+@@ -582,7 +1014,14 @@ class War3MapViewerMap {
              gl.vertexAttribPointer(isWaterAttrib, 1, gl.UNSIGNED_BYTE, false, 1, 0);
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 1);
              gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faceBuffer);
@@ -4830,7 +4979,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(instanceAttrib, 0);
          }
-@@ -599,6 +1035,8 @@ class War3MapViewerMap {
+@@ -599,6 +1038,8 @@ class War3MapViewerMap {
              gl.disable(gl.BLEND);
              shader.use();
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -4839,7 +4988,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
              gl.uniform1i(uniforms['u_heightMap'], 0);
              gl.uniform2f(uniforms['u_pixel'], 1 / (this.columns + 1), 1 / (this.rows + 1));
              gl.uniform2fv(uniforms['u_centerOffset'], this.centerOffset);
-@@ -612,6 +1050,23 @@ class War3MapViewerMap {
+@@ -612,6 +1053,23 @@ class War3MapViewerMap {
                  gl.activeTexture(gl.TEXTURE2);
                  gl.bindTexture(gl.TEXTURE_2D, this.cliffTextures[1].webglResource);
              }
@@ -4863,7 +5012,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
              // Set instanced attributes.
              if (!vertexArrayObject) {
                  instancedArrays.vertexAttribDivisorANGLE(attribs['a_instancePosition'], 1);
-@@ -671,6 +1126,86 @@ class War3MapViewerMap {
+@@ -671,6 +1129,86 @@ class War3MapViewerMap {
          const topRight = corners[row + 1][column + 1].layerHeight;
          return bottomLeft !== bottomRight || bottomLeft !== topLeft || bottomLeft !== topRight;
      }
@@ -4950,7 +5099,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,6 +1227,108 @@ class War3MapViewerMap {
+@@ -692,6 +1230,108 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -5059,7 +5208,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..528f2481675625f5392f80970e815aa2
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-@@ -730,17 +1367,37 @@ class War3MapViewerMap {
+@@ -730,17 +1370,37 @@ class War3MapViewerMap {
      applyModificationTable(dataMap, metadataMap, modificationTable) {
          for (const modificationObject of modificationTable.objects) {
              let row;
@@ -5576,14 +5725,14 @@ index 3839c8af5d3f624640e87bec6d447483f9d706bf..5f1ae14a98b5bf0791333865a04bf302
      gl_Position = vec4(0.0);
    }
 diff --git a/dist/cjs/viewer/modelinstance.js b/dist/cjs/viewer/modelinstance.js
-index 95256d9c030a86e6254af29d858b2e848d6ef19a..084a089ba5304f7a0c90f0f6c472402601e4cfe7 100644
+index 95256d9c030a86e6254af29d858b2e848d6ef19a..c2ce869918a1e6ffab0200d46995f785db4d1e44 100644
 --- a/dist/cjs/viewer/modelinstance.js
 +++ b/dist/cjs/viewer/modelinstance.js
 @@ -108,6 +108,10 @@ class ModelInstance extends node_1.Node {
              // Update child nodes if there are any, such as instances parented to instances.
              super.update(dt);
          }
-+        else if (scene && this.rendered && this.ow3TickHidden) {
++        else if (scene && this.rendered && this.ow3TickHidden && !this.ow3Static) {
 +            // OpenWar3: off camera, the clock still runs (see Scene.update's second pass).
 +            this.ow3TickHidden(dt * this.timeScale);
 +        }
@@ -5591,19 +5740,32 @@ index 95256d9c030a86e6254af29d858b2e848d6ef19a..084a089ba5304f7a0c90f0f6c4724026
      updateAnimations(_dt) {
      }
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..e5be08a165678cce92965ab9a0e08fa39c123db2 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..15ba5c4fc5bacbf5c6b74be31ded3474e6b5c52b 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
-@@ -13,6 +13,8 @@ const emittedobjectupdater_1 = require("./emittedobjectupdater");
+@@ -13,6 +13,21 @@ const emittedobjectupdater_1 = require("./emittedobjectupdater");
   * If audio is enabled, the AudioContext's listener's location will be updated automatically.
   * Note that due to browser policies, this may be done only after user interaction with the web page.
   */
 +/** OpenWar3: scratch list of the cells a frame's camera cannot see (Scene.update). */
 +const ow3HiddenCells = [];
++/** OpenWar3: scratch map of Scene.renderOpaque's instanced groups. */
++const ow3Groups = new Map();
++/**
++ * OpenWar3: how much time an instance is owed on this update — the scene clock since it was last
++ * ticked, when that was within the hidden pass's stride (a skipped cell), else just this frame's
++ * `dt`: an instance that was not rendered, or not in the scene, stood still and must not jump.
++ */
++function ow3Owed(instance, frame, clock, dt, stride) {
++    const owed = instance.ow3Frame !== undefined && frame - instance.ow3Frame <= stride && instance.ow3Clock !== undefined ? clock - instance.ow3Clock : dt;
++    instance.ow3Frame = frame;
++    instance.ow3Clock = clock;
++    return owed > 0 ? owed : dt;
++}
  class Scene {
      constructor(viewer) {
          this.camera = new camera_1.default();
-@@ -52,6 +54,16 @@ class Scene {
+@@ -52,6 +67,16 @@ class Scene {
           * Affects HD MDX and M3 models.
           */
          this.lightPosition = gl_matrix_1.vec3.fromValues(0, 0, 10000);
@@ -5620,13 +5782,16 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..e5be08a165678cce92965ab9a0e08fa3
          this.viewer = viewer;
          const canvas = viewer.canvas;
          const width = canvas.width;
-@@ -169,9 +181,15 @@ class Scene {
+@@ -169,9 +194,18 @@ class Scene {
          const instances = this.instances;
          this.visibleCells = 0;
          this.visibleInstances = 0;
 +        // OpenWar3: the cells the camera cannot see, kept for the second pass below.
 +        const ow3Hidden = ow3HiddenCells;
 +        ow3Hidden.length = 0;
++        // OpenWar3: the scene's own clock, so an instance that was skipped for a frame or two (the
++        // staggered hidden pass below) is handed every millisecond it is owed when next reached.
++        const ow3Clock = (this.ow3Clock = (this.ow3Clock ?? 0) + dt);
          // Update and collect all of the visible instances.
          for (const cell of this.grid.cells) {
 -            if (cell.isVisible(camera)) {
@@ -5637,10 +5802,32 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..e5be08a165678cce92965ab9a0e08fa3
                  this.visibleCells += 1;
                  for (const instance of cell.instances) {
                      // If an instance is rendered, wasn't updated on this frame, and has no parent, update it.
-@@ -184,6 +202,26 @@ class Scene {
-                 }
-             }
-         }
+@@ -179,11 +213,61 @@ class Scene {
+                     // Note that the update frame is needed because instances can exist in any number of cells at the same time.
+                     if (instance.rendered && instance.updateFrame < frame && !instance.parent) {
+                         instance.updateFrame = frame;
+-                        instance.update(dt);
++                        // OpenWar3: furniture in view is re-posed on every `ow3StaticStride`th frame
++                        // (a phone's lever, render/mobilePerf.ts) and drawn on every one: a tree's
++                        // sway sampled at 30 Hz reads the same, and most of what is in view is trees.
++                        const sStride = this.ow3StaticStride ?? 1;
++                        // …and so is a body wearing a SHARED skeleton with nothing hung on it, every
++                        // `ow3DynamicStride`th frame: its skeleton is in its own space and its matrix
++                        // follows it every frame (u_instance), so only the clip steps at 30 Hz.
++                        const dStride = this.ow3DynamicStride ?? 1;
++                        const stride = instance.ow3Static ? sStride : dStride > 1 && instance.ow3LocalPose === true && instance.ow3SharedTexture && instance.children.length === 0 ? dStride : 1;
++                        if (stride > 1 && (frame + (instance.ow3Phase ?? (instance.ow3Phase = (Math.random() * 4) | 0))) % stride !== 0 && instance.ow3Frame !== undefined) {
++                            if (instance.isVisible(camera)) {
++                                this.renderInstance(instance);
++                            }
++                            continue;
++                        }
++                        const owed = ow3Owed(instance, frame, ow3Clock, dt, this.ow3HiddenStride ?? 1);
++                        instance.update(owed);
++                    }
++                }
++            }
++        }
 +        // OpenWar3: …and everything the camera cannot see still KEEPS TIME. Stock, an instance
 +        // outside the frustum was simply not updated: its clip stood still, `sequenceEnded`
 +        // never came, and an animation EVENT (a spawned model, a splat, an ubersplat) keyed
@@ -5650,20 +5837,74 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..e5be08a165678cce92965ab9a0e08fa3
 +        // has to land somewhere (handlers/mdx/modelinstance.js). A SECOND pass, so an instance
 +        // that straddles a visible cell and a hidden one is drawn, never merely ticked: the
 +        // first pass stamped `updateFrame` on everything it reached.
-+        for (const cell of ow3Hidden) {
++        //
++        // …and STAGGERED: a hidden cell is reached on one frame in `ow3HiddenStride` (the cells
++        // take turns), and its instances are then handed all the time they are owed. Nobody sees
++        // a hidden clock, so what this changes is only how late an off-screen animation event
++        // lands — by a few frames at most — while thousands of trees and doodads off screen
++        // stop costing a call each, every frame. A cell that comes into view is updated that
++        // frame by the first pass, with everything it is owed.
++        const stride = this.ow3HiddenStride ?? 1;
++        const turn = frame % stride;
++        for (let c = 0; c < ow3Hidden.length; c++) {
++            const cell = ow3Hidden[c];
++            if (stride > 1 && (cell.ow3Index ?? (cell.ow3Index = this.grid.cells.indexOf(cell))) % stride !== turn) continue;
 +            for (const instance of cell.instances) {
++                // Furniture keeps no clock off camera (Doodad's `ow3Static`).
++                if (instance.ow3Static) continue;
 +                if (instance.rendered && instance.updateFrame < frame && !instance.parent) {
 +                    instance.updateFrame = frame;
++                    const owed = ow3Owed(instance, frame, ow3Clock, dt, stride);
 +                    if (instance.ow3TickHidden) {
-+                        instance.ow3TickHidden(dt * instance.timeScale);
-+                    }
-+                }
-+            }
-+        }
++                        instance.ow3TickHidden(owed * instance.timeScale);
+                     }
+                 }
+             }
+         }
 +        ow3Hidden.length = 0;
          // Sort the visible instances based on depth.
          instances.length = this.visibleInstances;
          instances.sort((a, b) => a.depth - b.depth);
+@@ -222,6 +306,39 @@ class Scene {
+      */
+     renderOpaque() {
+         const instances = this.instances;
++        // OpenWar3: a phone draws the instances that differ only in where they stand (mostly the
++        // trees: ~150 in a frame, in ~30 groups) together, one call per batch (`ow3Instancing`,
++        // ModelInstance.ow3BatchKey). Opaque, so the order between groups is free: the depth
++        // test decides what shows.
++        if (this.ow3Instancing) {
++            const groups = ow3Groups;
++            groups.clear();
++            for (let i = 0, l = instances.length; i < l; i++) {
++                const instance = instances[i];
++                const key = instance.ow3BatchKey ? instance.ow3BatchKey() : null;
++                if (key === null) {
++                    instance.renderOpaque();
++                    continue;
++                }
++                const list = groups.get(key);
++                if (list) {
++                    list.push(instance);
++                }
++                else {
++                    groups.set(key, [instance]);
++                }
++            }
++            for (const list of groups.values()) {
++                if (list.length === 1) {
++                    list[0].renderOpaque();
++                }
++                else {
++                    list[0].ow3RenderOpaqueInstanced(list);
++                }
++            }
++            groups.clear();
++            return;
++        }
+         for (let i = 0, l = instances.length; i < l; i++) {
+             instances[i].renderOpaque();
+         }
 diff --git a/dist/cjs/viewer/skeletalnode.js b/dist/cjs/viewer/skeletalnode.js
 index 2ae99b7f8f6167035bd01cf13339de280c3f402c..64281c010591f82e43696323f024f66ed5bfa6e7 100644
 --- a/dist/cjs/viewer/skeletalnode.js
@@ -5818,3 +6059,77 @@ index 3a8324edacd5b50672e5b57fb00c0b55acd91c62..6d8898c0952106cad370b7a5ef3bf441
      if (dataType === 'image') {
          // Promise wrapper for an image load.
          return new Promise((resolve) => {
+diff --git a/dist/cjs/viewer/gl/gl.js b/dist/cjs/viewer/gl/gl.js
+index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..185307e375fdf75008943e2de04544d00c2123ef 100644
+--- a/dist/cjs/viewer/gl/gl.js
++++ b/dist/cjs/viewer/gl/gl.js
+@@ -94,6 +94,7 @@ class WebGL {
+         if (shader && shader !== this.currentShader) {
+             let oldAttribs = 0;
+             const newAttribs = shader.attribsCount;
++            const previous = this.currentShader;
+             if (this.currentShader) {
+                 oldAttribs = this.currentShader.attribsCount;
+             }
+@@ -105,6 +106,25 @@ class WebGL {
+                 this.disableVertexAttribs(newAttribs, oldAttribs);
+             }
+             this.currentShader = shader;
++            // OpenWar3: …and what the PREVIOUS shader switched off of its own (below) is put back on
++            // for this one, where it falls inside this one's range: the ranges above assume every
++            // location under the count was left enabled.
++            if (previous && previous.ow3InstLocs) {
++                for (const loc of previous.ow3InstLocs) {
++                    if (loc < Math.min(newAttribs, oldAttribs)) {
++                        this.gl.enableVertexAttribArray(loc);
++                    }
++                }
++            }
++            // OpenWar3: a shader's per-INSTANCE attributes (a_i*, BatchGroup's instanced draw) are
++            // switched on only for that draw — enabled with no buffer behind them, every other
++            // draw with this shader would fail.
++            if (shader.ow3InstLocs === undefined) {
++                shader.ow3InstLocs = ['a_i0', 'a_i1', 'a_i2', 'a_i3', 'a_iColor'].map((n) => shader.attribs[n]).filter((l) => l !== undefined && l >= 0);
++            }
++            for (const loc of shader.ow3InstLocs) {
++                this.gl.disableVertexAttribArray(loc);
++            }
+         }
+     }
+     /**
+diff --git a/dist/cjs/viewer/handlers/w3x/doodad.js b/dist/cjs/viewer/handlers/w3x/doodad.js
+index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea469d8a0ae 100644
+--- a/dist/cjs/viewer/handlers/w3x/doodad.js
++++ b/dist/cjs/viewer/handlers/w3x/doodad.js
+@@ -14,6 +14,10 @@ class Doodad extends widget_1.Widget {
+         instance.rotateLocal(gl_matrix_1.quat.setAxisAngle(gl_matrix_1.quat.create(), gl_matrix_addon_1.VEC3_UNIT_Z, doodad.angle));
+         instance.scale(doodad.scale);
+         instance.setScene(map.worldScene);
++        // OpenWar3: map furniture. Off camera it keeps no clock (Scene.update's hidden pass skips
++        // it), since an idle sway nobody watched needs no catching up — until a clip that ENDS is
++        // set on it (a tree felled: ModelInstance.setSequence), which makes it an ordinary instance.
++        instance.ow3Static = true;
+         this.instance = instance;
+         this.row = row;
+     }
+diff --git a/dist/cjs/viewer/handlers/w3x/terrainmodel.js b/dist/cjs/viewer/handlers/w3x/terrainmodel.js
+index 4a294da54805e3f68808ce0f86bfd33bbb1f5fb7..1dab0bb800abee33c383731b24350f27d71b88c5 100644
+--- a/dist/cjs/viewer/handlers/w3x/terrainmodel.js
++++ b/dist/cjs/viewer/handlers/w3x/terrainmodel.js
+@@ -69,8 +69,16 @@ class TerrainModel {
+         this.texturesOffset = texturesOffset;
+         this.instances = locations.length / 3;
+         this.vao = vao;
++        // OpenWar3: where every piece of this model stands, for a phone's cull (render).
++        this.ow3Locations = locations;
+     }
+     render(shader) {
++        // OpenWar3: a phone skips a cliff model none of whose pieces stands in terrain the camera
++        // can see (`ow3CliffVisible`, the host's — render/terrainCull.ts): a map has dozens of these
++        // models, each a draw call every frame, and a view shows a few of them.
++        if (this.map.ow3CliffVisible && !this.map.ow3CliffVisible(this)) {
++            return;
++        }
+         const viewer = this.map.viewer;
+         const gl = viewer.gl;
+         const webgl = viewer.webgl;

@@ -74,7 +74,8 @@ export default defineConfig({
     // than `require-corp`, so a cross-origin fetch that sends no CORP header still loads.
     headers: { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "credentialless" },
   },
-  build: { target: "es2022", outDir: "dist" },
+  // A profiling build (OW3_PERF_CONSOLE, src/dev/perfLog.ts) keeps its names, so a phone's profile reads.
+  build: { target: "es2022", outDir: "dist", ...(process.env.OW3_PERF_CONSOLE ? { minify: false } : {}) },
   // Voice Control's recogniser runs in a MODULE worker (src/voice/whisperWorker.ts) that code-
   // splits transformers.js; the default "iife" worker format cannot.
   worker: { format: "es" },

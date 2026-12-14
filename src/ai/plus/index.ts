@@ -3438,7 +3438,7 @@ export class ComputerPlusAi {
       // spot while the hold is being set.
       if (b.backline.has(cmd.unitId) && b.clock < (b.backline.get(cmd.unitId) ?? 0)) return true;
       if (kind === "move" || kind === "attackmove" || kind === "attack" || kind === "patrol") {
-        if (b.ordersThisStep >= ORDERS_PER_STEP) {
+        if (b.ordersThisStep >= ORDERS_PER_STEP * (this.host.world.stepMul ?? 1)) {
           b.orderQueue.push(cmd);
           simProfile.tally("aiOrdersQueued");
           return true;
@@ -3465,7 +3465,7 @@ export class ComputerPlusAi {
     const rest: Command[] = [];
     for (const cmd of b.orderQueue) {
       if (cmd.c !== "order" || latest.get(cmd.unitId) !== cmd) continue; // superseded
-      if (b.ordersThisStep >= ORDERS_PER_STEP) { rest.push(cmd); continue; }
+      if (b.ordersThisStep >= ORDERS_PER_STEP * (this.host.world.stepMul ?? 1)) { rest.push(cmd); continue; }
       const u = this.host.world.units.get(cmd.unitId);
       if (!u || u.hp <= 0) continue; // gone
       // …and asked again on the way out: the order was queued before the channel began.

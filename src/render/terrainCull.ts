@@ -1,4 +1,5 @@
 import { CELL, cornerAt, cornerHeight, type TerrainData } from "../world/terrain";
+import { mobilePerf } from "./mobilePerf";
 
 // Terrain camera culling — draw the terrain cells the camera can SEE, and not the whole map.
 //
@@ -178,6 +179,18 @@ export class TerrainCull {
     }
     this.runCount = n;
     this.cells = cells;
+    // A phone draws the visible rows as ONE span (render/mobilePerf.ts): from the first visible
+    // cell to the last, the off-screen cells between the rows included. Every pass over the
+    // terrain (ground, water, the fog veil and the baked shadows) then costs one draw call rather
+    // than one per row — two dozen each, a phone's command buffer's worth — for a few thousand
+    // more four-vertex instances the GPU clips for next to nothing.
+    if (mobilePerf() && n > 2) {
+      const first = runs[0];
+      const end = runs[n - 2] + runs[n - 1];
+      runs[0] = first;
+      runs[1] = end - first;
+      this.runCount = 2;
+    }
   }
 
   /**
@@ -205,6 +218,35 @@ export class TerrainCull {
   }
 
   /** The runs as the patched map reads them: (first instance, count) pairs. */
+  /**
+   * The blocks (indices into this cull's grid) a set of world points stand in — a cliff model's
+   * pieces, for `anyVisible`. Computed once per model by the caller and kept.
+   */
+  blocksOf(xyz: ArrayLike<number>): Int32Array {
+    const set = new Set<number>();
+    for (let i = 0; i + 1 < xyz.length; i += 3) {
+      const bx = Math.floor((xyz[i] - this.originX) / CELL / BLOCK);
+      const by = Math.floor((xyz[i + 1] - this.originY) / CELL / BLOCK);
+      if (bx >= 0 && by >= 0 && bx < this.blockCols && by < this.blockRows) set.add(by * this.blockCols + bx);
+    }
+    return Int32Array.from(set);
+  }
+
+  /** Is any of these blocks — or a block next to one, since a piece of a model reaches past its
+   *  own cell — inside this frame's visible span? */
+  anyVisible(blocks: Int32Array): boolean {
+    const cols = this.blockCols;
+    for (let k = 0; k < blocks.length; k++) {
+      const bx = blocks[k] % cols;
+      const by = (blocks[k] - bx) / cols;
+      for (let y = Math.max(0, by - 1); y <= Math.min(this.blockRows - 1, by + 1); y++) {
+        const first = this.bandFirst[y];
+        if (first >= 0 && bx >= first - 1 && bx <= this.bandLast[y] + 1) return true;
+      }
+    }
+    return false;
+  }
+
   runs(): Int32Array {
     return this.runBuf.subarray(0, this.enabled ? this.runCount : 0);
   }

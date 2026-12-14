@@ -267,6 +267,7 @@ export const SUITES = {
     "apm-test.cjs",
     "save-file-test.cjs",
     "save-sim-test.cjs",
+    "sim-sliced-step-test.cjs",
     { file: "save-jass-test.cjs", data: true },
     { file: "save-ai-script-test.cjs", data: true },
       // The @openwar3/ui kit's progress bar (issue #310); Node strips the .ts types itself.

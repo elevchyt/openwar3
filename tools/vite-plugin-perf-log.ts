@@ -83,6 +83,12 @@ export function perfLogDefines(): Record<string, string> {
   return {
     __OW3_PERF_MS__: JSON.stringify(f.on ? f.sampleMs : 0),
     __OW3_PERF_SNAPSHOT_MS__: JSON.stringify(f.on ? f.snapshotMs : 0),
+    // A BUILD that prints each sample to the console instead (a phone's logcat, where there is
+    // no dev server to write a file): OW3_PERF_CONSOLE=1 pnpm build.
+    __OW3_PERF_CONSOLE__: JSON.stringify(!!process.env.OW3_PERF_CONSOLE),
+    // …and one that boots every session on the lowest Video settings, as `?lowperf` does
+    // (data/options.ts), for measuring a device whose page cannot be handed a query.
+    __OW3_PERF_LOWPERF__: JSON.stringify(!!process.env.OW3_PERF_LOWPERF),
   };
 }
 

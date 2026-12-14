@@ -17,6 +17,8 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: "https",
   },
+  // A profiling build (OW3_PERF_CONSOLE=1, src/dev/perfLog.ts) prints to logcat in release too.
+  ...(process.env.OW3_PERF_CONSOLE ? { loggingBehavior: "production" as const } : {}),
   plugins: {
     // A game is the whole screen: no status or navigation bar (MainActivity also keeps them
     // hidden), and the page is laid out under the camera cutout too — index.html's
