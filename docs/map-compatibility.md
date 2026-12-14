@@ -604,6 +604,11 @@ max mana and armour are TOTALS with the base solved under today's bonuses (sourc
 hiveworkshop 319734), the life pool is held ABSOLUTE across a new ceiling (317026), and a hero's
 "Damage Base" has its starting primary attribute taken back out of the sim's copy.
 
+What these write outlives a DEATH: a revived hero is the same unit, so `SimWorld.heroKeep` files
+every one of them with the fallen hero and the revival puts them back. Test of Balance revives whoever
+fell each wave and re-applies nothing, so its Base Damage, armour and cooldown rewards used to last
+only until the hero first died.
+
 **The weapon index is counted from 0 or 1 depending on the MAP**: "in 1.30 or lower, the function
 is 1-indexed, but in 1.31 and newer, it is 0-indexed" (hiveworkshop 319334). Our 1.30.4 counts
 from 1; the two rebalance maps, saved by 1.36 and 2.0 editors, pass index 0 in 81 of 108 calls. A

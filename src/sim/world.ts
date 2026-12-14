@@ -1098,6 +1098,29 @@ export interface FallenHero {
    * DissipateTime), so the sim's clock and the model's are the same clock.
    */
   bodyLeft: number;
+  /** What the hero's own numbers had become beyond its type's (see HeroKeep). Absent in a save
+   *  written before it was filed. */
+  keep?: HeroKeep;
+}
+
+/**
+ * The numbers a SCRIPT (or a damage tome) wrote onto one hero, carried through its death.
+ *
+ * A revived hero is the same unit, so what was set on it is still set. Test of Balance says so
+ * by what it does NOT do: its daily rewards are `BlzSetUnitBaseDamage(hero, … + n, 0)` and their
+ * armour, mana, cooldown and speed cousins, it calls `ReviveHeroLoc` on everybody who fell that
+ * wave, and it re-applies nothing — while the same script has an "illusion stat fix" trigger that
+ * copies every one of these onto a fresh illusion by hand. The revival spawns a blank unit of the
+ * type here, so without this one death undid every reward the player had picked.
+ */
+export interface HeroKeep {
+  /** The fields that stand apart from the body's TYPE: kept whatever form it died in. */
+  own: Pick<SimUnit, "tomeDamage" | "nameOverride" | "scriptAcquire" | "scriptWeaponsOn" | "fieldOverrides" | "strPerLevel" | "agiPerLevel" | "intPerLevel">;
+  /** The bases a morph re-derives from the new type (morphUnit). Null for a hero that died in its
+   *  ALTERNATE form: those are the demon's, and it is the normal form that stands up. */
+  body: (Pick<SimUnit, "baseArmor" | "baseMaxMana" | "baseSpeed" | "turnRate" | "castPoint"> & {
+    weapons: Pick<SimWeapon, "slot" | "baseDamage" | "baseDice" | "sides" | "baseCooldown" | "baseRange" | "minRange" | "attackType">[];
+  }) | null;
 }
 
 export interface HeldItem {
@@ -7007,9 +7030,41 @@ export class SimWorld {
       baseStr: u.baseStr, baseAgi: u.baseAgi, baseInt: u.baseInt, baseMaxHp: u.baseMaxHp,
       x: u.x, y: u.y, revivingAt: 0,
       bodyLeft: heroBodyTime(this.unitReg?.get(u.typeId)?.deathTime ?? 0),
+      keep: this.heroKeep(u),
     });
     // EVENT_(PLAYER_)HERO_REVIVABLE — the hero is now on its owner's altar roster.
     if (this.captureRevives) this.unitNews.push({ kind: "revivable", unit: eventInfo(u), other: null, player: jassOwnerOf(u) });
+  }
+
+  private heroKeep(u: SimUnit): HeroKeep {
+    return {
+      own: {
+        tomeDamage: u.tomeDamage, nameOverride: u.nameOverride,
+        scriptAcquire: u.scriptAcquire, scriptWeaponsOn: u.scriptWeaponsOn,
+        fieldOverrides: u.fieldOverrides && { ...u.fieldOverrides },
+        strPerLevel: u.strPerLevel, agiPerLevel: u.agiPerLevel, intPerLevel: u.intPerLevel,
+      },
+      body: this.normalFormOf(u) !== u.typeId ? null : {
+        baseArmor: u.baseArmor, baseMaxMana: u.baseMaxMana, baseSpeed: u.baseSpeed,
+        turnRate: u.turnRate, castPoint: u.castPoint,
+        weapons: u.weapons.map((w) => ({
+          slot: w.slot, baseDamage: w.baseDamage, baseDice: w.baseDice, sides: w.sides,
+          baseCooldown: w.baseCooldown, baseRange: w.baseRange, minRange: w.minRange, attackType: w.attackType,
+        })),
+      },
+    };
+  }
+
+  /** …and back onto the body that stands up in its place. The caller recomputes. */
+  private restoreHeroKeep(u: SimUnit, keep: HeroKeep): void {
+    Object.assign(u, keep.own);
+    if (!keep.body) return;
+    const { weapons, ...bases } = keep.body;
+    Object.assign(u, bases);
+    for (const w of weapons) {
+      const live = u.weapons.find((x) => x.slot === w.slot);
+      if (live) Object.assign(live, w);
+    }
   }
 
   /** A fallen hero as the trigger engine sees it: it has no SimUnit while it lies dead, but it
@@ -7170,8 +7225,14 @@ export class SimWorld {
     // type no longer carries (a map that re-authored the hero mid-match) is simply dropped.
     for (const learned of f.abilities) {
       const ab = u.abilities.find((a) => a.id === learned.id);
-      if (ab) ab.level = learned.level;
-      else {
+      if (ab) {
+        ab.level = learned.level;
+        // …and what a script made of this hero's own copy of it (see SimAbility): its rewritten
+        // row and the two counters.
+        if (learned.def) ab.def = learned.def;
+        if (learned.disableCount) ab.disableCount = learned.disableCount;
+        if (learned.hideCount) ab.hideCount = learned.hideCount;
+      } else {
         u.abilities.push({ ...learned });
         abilityAdds++; // the units loop's gate (GATE_BITS)
       }
@@ -7182,6 +7243,7 @@ export class SimWorld {
     u.baseAgi = f.baseAgi;
     u.baseInt = f.baseInt;
     u.baseMaxHp = f.baseMaxHp;
+    if (f.keep) this.restoreHeroKeep(u, f.keep);
     this.recomputeStats(u);
     const vitals = heroReviveVitals(mode, u.maxHp, u.maxMana, this.unitReg?.get(u.typeId)?.manaStart ?? 0);
     u.hp = Math.min(u.maxHp, vitals.hp);

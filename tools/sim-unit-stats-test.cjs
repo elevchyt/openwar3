@@ -171,5 +171,51 @@ function check(what, got, want) {
   check("a unit that is not there has none", world.getUnitAcquireRange(9999), undefined);
 }
 
+// --- 8. a death does not undo any of it -----------------------------------------------------
+// Test of Balance's daily rewards are these setters, and the map revives whoever fell each wave
+// with ReviveHeroLoc and re-applies nothing: a revived hero is the SAME unit. The revival stands
+// up a blank body of the type (RtsController.addSimUnit), which the record has to fill back in.
+{
+  const hero = (id) => {
+    const h = unit({
+      isHero: true, typeId: "Hpal", primaryAttr: "STR", startStr: 22, baseStr: 22, str: 22, properName: "Uther",
+      scriptAcquire: -1, garrison: [], heldCorpses: [], orderQueue: [], worker: null, turnRate: 0.6, castPoint: 0.5,
+      weapons: [weapon(0, { baseDamage: 24, damage: 24 })],
+      abilities: [{ id: "AHhb", code: "AHhb", level: 1, cooldownLeft: 0, autocastOn: false }],
+    });
+    if (id) { world.units.delete(h.id); h.id = id; world.units.set(id, h); }
+    return h;
+  };
+  const u = hero();
+  const before = u.weapon.damage;
+  world.setUnitStat(u.id, "baseDamage", world.unitStat(u.id, "baseDamage", 0) + 32, 0);
+  check("a +32 Base Damage reward raises the blow by 32", u.weapon.damage, before + 32);
+  world.setUnitStat(u.id, "attackCooldown", 0.9, 0);
+  world.setUnitStat(u.id, "diceSides", 9, 0);
+  world.setUnitStat(u.id, "armor", 12);
+  world.setUnitStat(u.id, "maxMana", 333);
+  world.setUnitMoveSpeed(u.id, 325);
+  world.setUnitField(u.id, "turnRate", 1);
+  world.setUnitAcquireRange(u.id, 1500);
+  u.tomeDamage = 4;
+  const row = { id: "AHhb", levelData: [] };
+  u.abilities[0].def = row;
+  world.recomputeStats(u);
+  const read = (x) => ({
+    damage: x.weapon.damage, base: world.unitStat(x.id, "baseDamage", 0), cd: world.unitStat(x.id, "attackCooldown", 0),
+    sides: world.unitStat(x.id, "diceSides", 0), armor: x.armor, mana: x.maxMana, speed: x.baseSpeed, turn: x.turnRate,
+    acquire: world.getUnitAcquireRange(x.id), ownRow: x.abilities[0].def === row,
+  });
+  const want = read(u);
+  world.killUnit(u.id);
+  check("it fell", [world.units.has(u.id), world.fallen.has(u.id)], [false, true]);
+  const back = hero(u.id);
+  check("the blank body has none of it", world.unitStat(back.id, "baseDamage", 0), 2);
+  world.reviveFallenHero(u.id, u.id, "altar", false);
+  check("the revived hero has all of it", read(back), want);
+  world.recomputeStats(back);
+  check("…through a tick", read(back), want);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall unit-stat checks passed");
 process.exit(failed ? 1 : 0);
