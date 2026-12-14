@@ -4,7 +4,7 @@ import type { Interpreter } from "../jass/interpreter";
 import type { EngineHooks, JassUnit, NativeCtx, Runtime } from "../jass/runtime";
 import { asInt, asNum, jBool, jInt, JNULL, truthy, type JassValue } from "../jass/values";
 import { jassOwnerOf, type SimUnit } from "../sim/world";
-import { AiPlayer, type AiHost, REGROUP_HP_FRACTION, RETREAT_HP_FRACTION, TOWN_RADIUS } from "./aiPlayer";
+import { AiPlayer, type AiHost, hostileToPlayer, REGROUP_HP_FRACTION, RETREAT_HP_FRACTION, TOWN_RADIUS } from "./aiPlayer";
 import { AiCaster, CAST_PERIOD } from "./casting";
 
 // A computer player that runs ITS MAP'S OWN `.ai` SCRIPT (docs/melee-ai.md, "A map's own AI").
@@ -1065,17 +1065,55 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
 }
 
 /**
+ * A computer the map seated on NO script — `StartMeleeAI(Player(20), "")`, or a file nobody can
+ * find. There is nothing to run, so it builds nothing and leads no army; what is left is the half
+ * of a computer player that never was in a script: its units press their own buttons
+ * (src/ai/casting.ts). A wave map asks for it for exactly that. Test of Balance makes its whole
+ * enemy side under that seat, orders it about with triggers, and orders no spell — its Satyr
+ * Tricksters walked up and never cast a Purge, because a seat with no script had nobody behind it
+ * at all.
+ *
+ * That the real client keeps the caster for a seat whose script is missing is READ OFF such maps
+ * and off players' reports that a computer slot's units cast on a built-in "mini AI"
+ * (hiveworkshop 302024), not measured.
+ */
+export class CasterSeat {
+  readonly caster: AiCaster;
+  castIn: number;
+
+  constructor(readonly player: number, host: AiHost) {
+    this.caster = new AiCaster({
+      world: host.world,
+      player,
+      def: (id) => host.abilities.get(id),
+      hostile: (u) => hostileToPlayer(host, player, u),
+      order: (cmd) => host.execute(player, cmd),
+    });
+    this.castIn = CAST_PERIOD * (1 + player / 12);
+  }
+
+  tick(dt: number): void {
+    this.castIn -= dt;
+    if (this.castIn > 0) return;
+    this.castIn += CAST_PERIOD;
+    this.caster.pass();
+  }
+}
+
+/**
  * Every computer in the match that runs a script of its own. Driven beside `MeleeAi` from the
  * authority's tick (RtsController), and only there.
  */
 export class ScriptAi {
   private readonly seats: ScriptSeat[] = [];
+  /** Computers seated with no script to run: their units cast and nothing else (CasterSeat). */
+  private readonly casters: CasterSeat[] = [];
   private readonly paused = new Set<number>();
 
   constructor(private readonly host: AiHost) {}
 
   get active(): boolean {
-    return this.seats.length > 0;
+    return this.seats.length > 0 || this.casters.length > 0;
   }
 
   has(player: number): boolean {
@@ -1095,6 +1133,9 @@ export class ScriptAi {
     hooks: EngineHooks | null,
   ): void {
     if (this.has(player)) return;
+    // A seat that was only casting and is now given a script casts through that (ScriptSeat.caster).
+    const bare = this.casters.findIndex((s) => s.player === player);
+    if (bare >= 0) this.casters.splice(bare, 1);
     let seat: ScriptSeat;
     try {
       seat = new ScriptSeat(player, name, this.host, race, difficulty, startX, startY, seed, sources, hooks);
@@ -1104,6 +1145,12 @@ export class ScriptAi {
     }
     this.seats.push(seat);
     seat.start();
+  }
+
+  /** Seat `player` with no script: its units press their own buttons (CasterSeat). */
+  addCaster(player: number): void {
+    if (this.has(player) || this.casters.some((s) => s.player === player)) return;
+    this.casters.push(new CasterSeat(player, this.host));
   }
 
   /** `CommandAI(p, command, data)` — pushed onto that computer's stack (GetLastCommand reads the
@@ -1139,9 +1186,11 @@ export class ScriptAi {
 
   reset(): void {
     this.seats.length = 0;
+    this.casters.length = 0;
   }
 
   tick(dt: number): void {
     for (const s of this.seats) if (!this.paused.has(s.player)) s.tick(dt);
+    for (const s of this.casters) if (!this.paused.has(s.player)) s.tick(dt);
   }
 }

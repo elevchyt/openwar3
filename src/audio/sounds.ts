@@ -180,6 +180,9 @@ const MAX_VOICES = 8; // concurrent voice lines across all sources (safety cap o
  *  The engine's own per-channel voice count isn't in any data file, so this size is ours:
  *  generous enough that a normal fight never drops, small enough to bound a mass battle. */
 const CHANNEL_VOICES = 16;
+/** How long a field's looping bed takes to die away when its field ends, in seconds. OURS: no file
+ *  states one; long enough not to click, short enough not to outlast the fire. */
+const LOOP_FADE_S = 0.4;
 
 /** The decoded-PCM cache (`SoundBoard.buffers`) may never hold more than this many bytes.
  *  This budget is OURS — no file in the install describes one — and is sized so the cache
@@ -1244,6 +1247,8 @@ export class SoundBoard {
   }
   /** The panner each positioned path loop plays through, by its key (movePathLoop). */
   private readonly loopPanners = new Map<string, PannerNode>();
+  /** …and its gain, so a bed that ends can be faded (LOOP_FADE_S). */
+  private readonly loopGains = new Map<string, GainNode>();
 
   setPathLoop(key: string, path: string, on: boolean, at?: SoundPos, gain = 0.6): void {
     if (on) {
@@ -1268,7 +1273,9 @@ export class SoundBoard {
         if (!buf || !this.ctx || !this.master || this.loops.get(key) !== placeholder) return;
         const src = this.source(buf, clip);
         src.loop = true;
-        const g = src.connect(this.gain(clip.gain));
+        const level = this.gain(clip.gain);
+        this.loopGains.set(key, level);
+        const g = src.connect(level);
         if (at && this.listener) {
           const p = this.panner(clip, at);
           this.loopPanners.set(key, p);
@@ -1284,9 +1291,20 @@ export class SoundBoard {
       this.loopFile.delete(key);
       this.loopPanners.delete(key);
       const src = this.loops.get(key);
+      const level = this.loopGains.get(key);
+      this.loopGains.delete(key);
       if (src) {
         this.loops.delete(key);
-        try { src.stop(); } catch { /* not started yet / already stopped */ }
+        // A bed is cut wherever in its file it happens to be, so it is let DOWN rather than
+        // stopped dead: a fire's crackle ending mid-sample is a click (LOOP_FADE_S).
+        let end = 0;
+        if (level && this.ctx) {
+          const now = this.ctx.currentTime;
+          end = now + LOOP_FADE_S;
+          level.gain.setValueAtTime(level.gain.value, now);
+          level.gain.linearRampToValueAtTime(0, end);
+        }
+        try { src.stop(end); } catch { /* not started yet / already stopped */ }
       }
       if (!file) return;
       const queue = this.loopQueue.get(file);

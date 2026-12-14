@@ -432,5 +432,23 @@ function breath(over = {}, setup = () => {}) {
   check("what it kills does NOT splatter — that is the Artillery type's rule", !r.w.units.has(r.ids.foe.id) && !r.w.diedExploded(r.ids.foe.id));
 }
 
+console.log("\nONE BOOM: a shell is heard once, where it came down, whoever it caught");
+{
+  const w = new SimWorld(grid(), 2);
+  const gun = addUnit(w, 1, 0, 1000, 1000, mortar());
+  const foe = addUnit(w, 2, 1, 1600, 1000, []);
+  for (let i = 0; i < 5; i++) addUnit(w, 3 + i, 1, 1600, 1040 + i * 8, []);
+  w.issueOrder(gun.id, { kind: "attack", targetId: foe.id, force: true });
+  const hits = [];
+  for (let i = 0, flown = false; i < 600 && !(flown && !w.projectiles.size); i++) {
+    w.tick(SIM_DT);
+    if (w.projectiles.size) flown = true;
+    hits.push(...w.drainHits());
+  }
+  check("several bodies were caught", [...w.units.values()].filter((u) => u.owner === 1 && u.hp < 1000).length >= 4);
+  check("…for one hit to sound", hits.length === 1, `${hits.length} hits`);
+  check("…carrying the shell's own art, at the burst", /MortarMissile/.test(hits[0]?.missileArt ?? "") && Math.hypot(hits[0].x - 1600, hits[0].y - 1000) < 64, JSON.stringify(hits[0]));
+}
+
 console.log(failures ? `\nartillery: ${failures} FAILED` : "\nartillery: all checks passed");
 process.exit(failures ? 1 : 0);

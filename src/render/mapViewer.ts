@@ -13745,7 +13745,7 @@ export class MapViewerScene {
           // An unavailable pocket wears the icon's DIS* twin, never a tint (see disabledArt).
           s ? { icon: s.icon ? this.inventoryIcon(s.icon, s.disabled) : null, name: s.name, desc: s.desc, charges: s.charges, cooldownLeft: s.cooldownLeft, cooldownFrac: s.cooldownFrac, usable: s.usable, pawnable: s.pawnable, sellGold: s.sellGold, sellLumber: s.sellLumber, disabled: s.disabled, patronView: s.patronView } : null,
         ),
-      useInventory: (slot) => {
+      useInventory: (slot, clicked) => {
         // A shop's patron's pockets, shown while the SHOP is selected (rts.inventorySlots): to
         // be looked at, never pressed — not even the click sound.
         if (this.rts?.inventorySlots()[slot]?.patronView) return;
@@ -13756,6 +13756,9 @@ export class MapViewerScene {
           this.hud?.setArmed(false);
           return;
         }
+        // …and one aimed by anything that does NOT take items is refused, not pressed. A CLICK
+        // only: a pocket's hotkey is a press of that item, as every other key replaces the aim.
+        if (clicked && this.rts?.refuseAimAtPocket(slot, !!this.placement && this.placement.itemSlot !== slot)) return;
         // A press on something that can be USED — a potion, a scroll, a wand, a rod — is a
         // command-card press in every respect and sounds like one: `InterfaceClick`
         // (UISounds.slk: `Sound\Interface\MouseClick1.wav`), the same row runCommand plays.

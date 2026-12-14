@@ -1347,7 +1347,9 @@ export const DISPEL_CODES = new Set(["Aprg", "Adis", "Aadm", "Advm", "Adch"]);
  * rather than off `MISC_GAME`, and the data set underfoot answers it (docs/editions.md).
  */
 /**
- * Does this buff SURVIVE a dispel? Three kinds do: the one flagged `undispellable`, the
+ * Does this buff SURVIVE a dispel? Four kinds do: the one flagged `undispellable`, an AURA's (the
+ * developer's rule, of every dispel there is: it is worn for as long as its holder stands near, and
+ * a dispel has nothing to take — stripped, it only blinked off until the next `applyAuras` pass), the
  * frost Slowed buff (`SLOWED_BUFF`, "dispellable=no"), and every STUN — the developer's rule, "stun cannot be removed via dispel": a Storm Bolt, a War
  * Stomp or a Bash holds for its whole duration whatever Dispel Magic, Abolish Magic, Purge,
  * Devour Magic or a scripted auto-dispel lands on it. The one stun that DOES go is the Staff of
@@ -1377,8 +1379,8 @@ export const DISPEL_CODES = new Set(["Aprg", "Adis", "Aadm", "Advm", "Adch"]);
  * `autoDispel` query and `worthDispelling` below — so the autocast never spends mana on an
  * effect the cast would leave standing.
  */
-export function survivesDispel(b: { kind: BuffKind; group?: string; buffId?: string; undispellable?: boolean; untilHealed?: boolean }): boolean {
-  return !!b.undispellable || b.buffId === SLOWED_BUFF || (b.kind === "stun" && !b.untilHealed && !NOT_A_STUN.has(b.group ?? ""));
+export function survivesDispel(b: { kind: BuffKind; group?: string; buffId?: string; undispellable?: boolean; untilHealed?: boolean; aura?: boolean }): boolean {
+  return !!b.undispellable || !!b.aura || b.buffId === SLOWED_BUFF || (b.kind === "stun" && !b.untilHealed && !NOT_A_STUN.has(b.group ?? ""));
 }
 /**
  * The generic **Slowed** buff, `Bfro` — the BuffID of every frost source in the game: Frost
@@ -5043,22 +5045,31 @@ export function spellStealPlan(api: SpellApi, caster: SimUnit, def: AbilityDef, 
  * `Robf`). It is Flame Strike's own column group — AbilityMetaData's `Hfs1..Hfs6` are declared
  * `useSpecific=AHfs,…,Abof`, so DataA..F mean here exactly what they mean there: "Full Damage
  * Dealt" 6 every "Full Damage Interval" 0.5, then "Half Damage Dealt" 3 every "Half Damage
- * Interval" 1, over `Area1` 150 — and the same two-phase reading `AHfs` makes of them, the full
- * burn for the first third of `Dur1` (2.51) and the half burn for the rest. `[Xbof] Effectart =
- * …\FlameStrike\FlameStrikeEmbers.mdl` is the fire, with `Effectsoundlooped = HumanFireLarge`.
+ * Interval" 1, over `Area1` 150. `[Xbof] Effectart = …\FlameStrike\FlameStrikeEmbers.mdl` is the
+ * fire, with `Effectsoundlooped = HumanFireLarge`.
+ *
+ * WHERE the full burn ends is `HeroDur1`, which nothing says in words and the numbers do: 1.01 is
+ * two 0.5 intervals and a hair, i.e. three waves, and Flame Strike's own 2.67 at 0.33 is the nine
+ * waves its Ubertip's "3 seconds" of 15 are. The half burn then ticks at the END of each interval
+ * up to `Dur1`. Test of Balance writes it that way: its Firehand Gauntlets' row is `HeroDur1` 0,
+ * `Dur1` 5.001, no full damage and 100 half damage, under "100 per second … Lasts 5 seconds"; read
+ * as a third of the whole each, that fire burned for three of its five seconds.
+ *
+ * Both phases carry the art and the loop: the fire is on the ground until the last wave. The loop
+ * used to ride the full burn alone, so it stopped dead a second after the shell landed.
  */
 export function burningOilField(caster: SimUnit, def: AbilityDef, lvl: AbilityLevel, x: number, y: number): SpellFieldInit[] {
   const area = lvl.area || 150;
   const total = lvl.duration || 2.51;
-  const fullDur = total / 3;
+  const fullDur = Math.min(total, lvl.heroDuration);
   const fullInt = d(lvl, 1, 0.5) || 0.5;
   const halfInt = d(lvl, 3, 1) || 1;
   const reduction = d(lvl, 4, 1);
-  const base = { code: def.code, x, y, area, casterId: caster.id, buildingReduction: reduction >= 1 ? 0 : reduction };
-  const out: SpellFieldInit[] = [{ ...base, damagePerWave: d(lvl, 0, 6), waves: Math.max(1, Math.round(fullDur / fullInt)), interval: fullInt, art: fieldArt(def), loopSound: fieldLoop(def) }];
+  const base = { code: def.code, x, y, area, casterId: caster.id, buildingReduction: reduction >= 1 ? 0 : reduction, art: fieldArt(def), loopSound: fieldLoop(def) };
+  const out: SpellFieldInit[] = [{ ...base, damagePerWave: d(lvl, 0, 6), waves: Math.floor(fullDur / fullInt) + 1, interval: fullInt }];
   const half = d(lvl, 2, 0);
-  const halfWaves = Math.max(0, Math.round((total - fullDur) / halfInt));
-  if (half > 0 && halfWaves > 0) out.push({ ...base, damagePerWave: half, waves: halfWaves, interval: halfInt, delay: fullDur, art: "" });
+  const halfWaves = Math.floor((total - fullDur) / halfInt);
+  if (half > 0 && halfWaves > 0) out.push({ ...base, damagePerWave: half, waves: halfWaves, interval: halfInt, delay: fullDur + halfInt });
   return out;
 }
 

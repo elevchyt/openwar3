@@ -425,6 +425,16 @@ stall. Two engine gaps this surfaced and closed: `GetPlayers()` was unimplemente
 `StaggerSleep` divides by it, so every AI thread slept for ever), and `CommandAI` was a no-op.
 `tools/ai-script-test.cjs` runs the real `Murloc_AI.ai` headlessly.
 
+### A computer with NO script still casts
+
+`StartMeleeAI(p, "")` seats nobody, and a wave map does exactly that: Test of Balance starts its enemy
+side (Player 20) with an empty name and then drives it by orders alone. Nothing pressed its units'
+spells, so a Satyr Trickster never Purged and a Geomancer never Slowed. Such a seat is a `CasterSeat`
+(`src/ai/scriptAi.ts`): `AiCaster` over the units that player owns, and nothing else: no build, no
+captain, no orders. It is not the creep caster (`src/ai/creeps.ts`), which is the neutral camps' alone.
+What the engine itself does for a script-less computer is only described by players (hiveworkshop
+302024), not measured, so it is tied to the map having made the call.
+
 ### Campaign chapters
 
 A chapter seats its computers the same way: `StartCampaignAI(Player(1), "o03_blue.ai")` (30 of

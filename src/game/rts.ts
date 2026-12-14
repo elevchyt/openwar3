@@ -1329,12 +1329,14 @@ export class RtsController {
   aiScriptHost: { sources(name: string): ScriptAiSources | null; hooks(): EngineHooks | null } | null = null;
 
   /** `StartMeleeAI(p, "war3mapImported\\Murloc_AI.ai")` — a computer on a script of the map's
-   *  own (src/ai/scriptAi.ts). A file nobody can find seats NOTHING (said once): the seat
-   *  simply has no AI, which is what an unreadable script does in the real client too. */
+   *  own (src/ai/scriptAi.ts). A file nobody can find, or no name at all, leaves the
+   *  seat with nothing to run but its units still CAST (ai/scriptAi.ts CasterSeat): Test of
+   *  Balance seats its wave enemies with `StartMeleeAI(Player(20), "")`. */
   private startScriptAI(player: number, script: string, seat: { race: PlayableRace; startX: number; startY: number; difficulty: number }): void {
     const sources = this.aiScriptHost?.sources(script) ?? null;
     if (!sources || !this.scriptAi) {
-      console.warn(`[ai] StartMeleeAI(${player}, "${script}"): no such AI script in the map or the install — that computer will not play`);
+      if (script) console.warn(`[ai] StartMeleeAI(${player}, "${script}"): no such AI script in the map or the install — its units cast, and that computer does nothing else`);
+      this.scriptAi?.addCaster(player);
       return;
     }
     const [startX, startY] = this.townFor(player, seat.startX, seat.startY);
@@ -1386,7 +1388,13 @@ export class RtsController {
     // so each one gets the wiring it would have had (its host, its JASS VM's engine table).
     this.aiSeatLog.push([player, script]);
     const seat = this.meleeSeats.get(player) ?? this.unseatedComputer(player);
-    if (!this.meleeAi || !seat) return;
+    if (!this.meleeAi) return;
+    if (!seat) {
+      // Nothing of its on the map yet, so no town to seat an AI at — but a wave map may well say
+      // `StartMeleeAI(p, "")` before it makes its first enemy, and those still cast.
+      if (!script && !this.meleeStarts.some((s) => s.player === player)) this.scriptAi?.addCaster(player);
+      return;
+    }
     // The file is named by its BASENAME for the four melee races (`Scripts\human.ai` and
     // `human.ai` are the same AI). Any other name is the MAP's own script, and it is RUN, never
     // replaced by a race AI: a Murloc player on elf.ai builds nothing a Murloc can build and
@@ -8863,6 +8871,26 @@ export class RtsController {
     if (!held || !this.castAtItem(cast.code, held.id, queued, id)) return false;
     this.orderMode = null;
     this.armedCast = null;
+    return true;
+  }
+
+  /** A CLICK on a pocket while an order is being AIMED (a spell, Attack, Move, another item, …)
+   *  names the item in it as the target; it is never a press of that item. Whoever may take an
+   *  item has by now taken it (castAtInventorySlot, and useInventorySlot for an armed item whose
+   *  row names `item`), so what is left is refused in the game's own words — [Errors] `Noitem`,
+   *  "Unable to target items." — and stays armed for another try, as any other refused aim does.
+   *  Three clicks are not this: an empty pocket (no item to aim at, so nothing happens and the
+   *  order stays armed), the pocket a CARRIED item is set down in, and a second press of the
+   *  armed item itself, which is the double-click. True when the click is spent. */
+  refuseAimAtPocket(slot: number, placing = false): boolean {
+    if (!placing && this.orderMode === null) return false;
+    const armed = this.orderMode === "item" ? this.armedItem : null;
+    if (armed && (armed.mode === "move" || armed.slot === slot)) return false;
+    const held = this.primary === null ? null : this.sim.units.get(this.primary)?.inventory[slot];
+    if (!held) return true;
+    const aiming = armed?.abilityId ? this.abilities.get(armed.abilityId) : undefined;
+    if (aiming && this.sim.aimsAtItems(aiming)) return false;
+    this.refuseOrder("Noitem");
     return true;
   }
 

@@ -987,6 +987,12 @@ export class Authority {
       case "follow":
         return ORDER_IDS.move;
       case "attack":
+        // A fight the unit picked up BY ITSELF is not an order, and reads 0 like the idling it
+        // came out of. Wave maps are written on it: Test of Balance walks its whole enemy side
+        // every 2 s and sends in whoever's current order is OrderId("") (`Trig_Order_Creeps_Obelisk`).
+        // Answered "attack", an enemy that had stopped at the pillar and turned on it was skipped for
+        // good. Read off that script, not measured.
+        return u.attackOrdered ? ORDER_IDS.attack : 0;
       case "attackmove":
         return ORDER_IDS.attack;
       case "patrol":

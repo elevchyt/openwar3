@@ -905,5 +905,32 @@ console.log("a weapon whose targets name no kind may hit any kind");
   check("an air-only list still refuses the ground", w.weaponVs(airOnly, fighter) === null);
 }
 
+// ── A unit choosing for ITSELF takes a body before a building (Test of Balance: its waves stood at
+// the Sacred Pillar hitting it with the heroes a few steps away).
+console.log("picking its own target: bodies before buildings");
+{
+  const w = new SimWorld(grid(), 1);
+  const foe = addUnit(w, 1, 1, 800, 800);
+  const hall = w.add(addSpec(2, 0, 900, 800, { weapons: [], speed: 0, isBuilding: true, radius: 32 }), { constructionLeft: 0, queue: [] });
+  run(w, 1);
+  check("alone with a building, it attacks the building", foe.order === "attack" && foe.targetId === hall.id);
+  const hero = addUnit(w, 3, 0, 800, 1150, { weapons: [] });
+  run(w, 3);
+  check("an enemy body comes into reach: it turns on that", foe.targetId === hero.id);
+
+  const w2 = new SimWorld(grid(), 1);
+  const f2 = addUnit(w2, 1, 1, 800, 800);
+  w2.add(addSpec(2, 0, 900, 800, { weapons: [], speed: 0, isBuilding: true, radius: 32 }), { constructionLeft: 0, queue: [] });
+  addUnit(w2, 3, 0, 800, 1150, { weapons: [] });
+  w2.issueOrder(1, { kind: "attack", targetId: 2 });
+  run(w2, 3);
+  check("ORDERED onto the building, it stays on it", f2.targetId === 2);
+
+  const { Authority } = require(join(REPO, ".sim-build", "src", "game", "authority.js"));
+  const current = (world, id) => Authority.prototype.currentOrderId.call({ sim: world }, id);
+  check("GetUnitCurrentOrder: a fight it picked up itself is no order (0)", current(w, 1) === 0);
+  check("…an ordered one is 'attack'", current(w2, 1) === 851983);
+}
+
 console.log(failures === 0 ? "\nattack-order: all checks passed" : `\nattack-order: ${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

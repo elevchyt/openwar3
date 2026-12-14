@@ -522,7 +522,7 @@ export interface HudDriver {
   /** The primary selected hero's 6 inventory slots (null = empty; [] = no inventory). */
   inventory(): Array<HudInvSlot | null>;
   /** Left-click / numpad an inventory slot: use it (or arm its drop/give targeting). */
-  useInventory(slot: number): void;
+  useInventory(slot: number, /** by the mouse, so an armed order is aimed AT the item */ clicked?: boolean): void;
   /** Right-click an inventory slot: arm its drop/give targeting. */
   /** `queued`: Shift was held — the drop this pick-up ends in goes behind the unit's orders. */
   moveInventory(slot: number, queued?: boolean): void;
@@ -4170,7 +4170,7 @@ export class GameHud {
       // autocast buttons do it, and the same bug when they did not: a right-click hung off
       // `contextmenu` fires at whichever end of the click the platform chose, so the slot
       // never moved. `contextmenu` keeps the menu off it and nothing else.
-      onPress(btn, () => this.driver.useInventory(i), (e) => this.driver.moveInventory(i, e.shiftKey));
+      onPress(btn, () => this.driver.useInventory(i, true), (e) => this.driver.moveInventory(i, e.shiftKey));
       btn.oncontextmenu = (e) => e.preventDefault();
       // Drag an item OUT of the pocket and onto another hero's button in the top-left bar to
       // hand it over. The slot index is the whole payload; where it lands decides what

@@ -174,6 +174,14 @@ range. The hop carries the damage only: no orb, no strike passive.
 The same death `SetUnitExploded` asks for — Art - Special, no corpse — keyed on the unit the
 burst is striking (`splatterId`), never on a building or a hero.
 
+## One shell is one boom, and its fire outlives the gun
+
+The noise is the missile model's own event, parked in the Death clip it plays where it comes down,
+so it is ONE hit at the burst (`applyAreaSplash`) and not one per body caught. Burning Oil
+(`Abof`, `burningOilField`) is laid as the shooter's even when he has died with the shell in the air,
+burns in full to `HeroDur1`, in half to `Dur1`, and carries its flames and its fire loop to the last
+wave. Test of Balance's Firehand Gauntlets are the case: a dummy on a 2-second life throws the rock.
+
 ## Minimum range — a dead zone, not a retreat
 
 UnitWeapons `minRange` is 250 on the siege four: nothing nearer (hull to hull, like `range`) is

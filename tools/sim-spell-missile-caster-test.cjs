@@ -125,6 +125,37 @@ const step = (w, seconds, dt = 0.05) => { for (let i = 0; i < Math.round(seconds
   check("a dead Tauren's Shockwave still hits what it reaches", [a.hp, b.hp], [425, 425]);
 }
 
+// --- an ATTACK's shot is its dead shooter's blow too --------------------------------------
+// Test of Balance's Power Staff: a dummy on a 1-second timed life fires a 750-a-second bolt, and the
+// map deals the 1000 damage off the TYPE of the damage event's source — null, once the dummy
+// was dead, so from any distance the staff did nothing.
+{
+  const w = world();
+  const dummy = add(w, {
+    x: 0, y: 0, typeId: "h01C",
+    weapons: [{
+      slot: 0, damage: 5, baseDamage: 5, dice: 1, baseDice: 1, sides: 1, cooldown: 1, baseCooldown: 1, damagePoint: 0, baseDamagePoint: 0,
+      backswing: 0, baseBackswing: 0, range: 2000, baseRange: 2000, rangeBuffer: 0, enabled: true, baseEnabled: true, targets: ["ground"],
+      ranged: true, missileSpeed: 750, missileArt: "x.mdl", missileArc: 0, launchX: 0, launchY: 0, launchZ: 60, impactZ: 60,
+      areaFull: 0, areaHalf: 0, areaQuarter: 0, spillDist: 0, spillRadius: 0, damageLoss: 0, targetCount: 1, attackType: "spells", weaponSound: "", weaponType: "missile", acquire: 0,
+    }],
+  });
+  dummy.weapon = dummy.weapons[0];
+  const victim = add(w, { x: 1500, y: 0, team: 1, owner: 1, hp: 5, name: "Footman" });
+  const sources = [];
+  w.damageHook = (phase, blow) => sources.push(blow.source ? blow.source.typeId : null);
+  let killer = -1;
+  w.deathObserver = (u, k) => { if (u === victim) killer = k ? k.id : null; };
+  w.issueAttack(dummy.id, victim.id);
+  for (let i = 0; i < 40 && !w.projectiles.size; i++) w.tick(0.05);
+  check("the dummy's bolt is away", w.projectiles.size, 1);
+  w.killUnit(dummy.id);
+  step(w, 3);
+  check("it lands with the dead dummy named as its source", [...new Set(sources)], ["h01C"]);
+  check("…and the kill is the dummy's", [victim.hp <= 0, killer], [true, dummy.id]);
+  check("…which is let go once nothing of its is in the air", w.missileCasters.size, 0);
+}
+
 // --- Storm Bolt and Shadow Strike read their SOURCE at the hit (fact 30, #415) ---------------
 // "Remove the dummy first → source is nil; change the dummy's owner → the new owner gets the
 // credit. The same holds for Shadow Strike's ticks" (Hive "Game & Editor — Facts Megathread").

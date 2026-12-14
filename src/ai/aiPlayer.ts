@@ -1855,9 +1855,7 @@ export class AiPlayer {
   }
 
   hostileTo(u: SimUnit): boolean {
-    if (u.owner < 0 || u.isCreep) return !u.neutralPassive;
-    if (u.neutralPassive) return false;
-    return !this.host.coAllied(this.player, u.owner);
+    return hostileToPlayer(this.host, this.player, u);
   }
 
   // ======================================================================================
@@ -2902,6 +2900,14 @@ export class AiPlayer {
   order(cmd: Command): boolean {
     return this.host.execute(this.player, cmd);
   }
+}
+
+/** Is `u` an enemy of computer `player`? Creeps are, a Goblin Merchant or a critter is not, and
+ *  between players it is the alliance matrix. */
+export function hostileToPlayer(host: AiHost, player: number, u: SimUnit): boolean {
+  if (u.owner < 0 || u.isCreep) return !u.neutralPassive;
+  if (u.neutralPassive) return false;
+  return !host.coAllied(player, u.owner);
 }
 
 /** How near a point has to be to a camp's centre to be "that camp" — `campHealthAt`. The

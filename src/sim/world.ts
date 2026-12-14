@@ -17410,12 +17410,27 @@ export class SimWorld {
    * fell dealt nothing, a Storm Bolt's kill paid its owner nothing), and a dead Tauren's
    * Shockwave hit nobody at all. `shieldCasters` is the same idea for Lightning Shield; this
    * one is filled at the launch (`spawnSpellProjectile`/`spawnWaveProjectile`) and a caster
-   * is let go with its last missile (`removeProjectile`).
+   * is let go with its last missile (`removeProjectile`). An ATTACK's shooter joins it only when
+   * it dies with a shot in the air (`kill`): its arrow is still its kill, and still its blow.
    */
   private missileCasters = new Map<number, SimUnit>();
   /** The `missileCasters` that were REMOVED (removeUnit — JASS RemoveUnit) rather than killed
    *  while their missiles flew. Let go with the caster's last missile, like the entry itself. */
   private removedMissileCasters = new Set<number>();
+
+  /**
+   * Who a blow came from, as the script's damage events name it: the live unit, else a shooter or
+   * caster that DIED with the missile in the air (`missileCasters`). A dead unit is still a unit
+   * until its body is gone, and GetEventDamageSource answers it — Test of Balance's Power Staff is
+   * built on that: it fires with a dummy on a 1-second timed life whose bolt flies 750 a second, and
+   * deals its 1000 damage off `GetUnitTypeId(udg_DamageEventSource) == 'h01C'`. Answered null, the
+   * staff only worked on a target the bolt reached inside that second. A REMOVED unit is none.
+   */
+  private blowSource(id: number): EventUnitInfo | null {
+    if (!id) return null;
+    const u = this.units.get(id) ?? (this.removedMissileCasters.has(id) ? undefined : this.missileCasters.get(id));
+    return u ? eventInfo(u) : null;
+  }
 
   /** Who a spell missile lands as — its caster, alive or (`missileCasters`) not. */
   private spellCasterOf(p: SimProjectile): SimUnit | undefined {
@@ -19102,7 +19117,7 @@ export class SimWorld {
     if (def.target !== "unit") return null;
     // An ITEM aimed at: legal only for a row whose Targets Allowed names `item`, and then only
     // one on the ground or in the caster's own pockets (castItemTarget).
-    if (itemId) return this.aimsAtItems(def) && this.castItemTarget(u, itemId) ? null : "Targetunit";
+    if (itemId) return !this.aimsAtItems(def) ? "Noitem" : this.castItemTarget(u, itemId) ? null : "Targetunit";
     const t = this.units.get(targetId);
     // "Must target an item." / "Must target a unit with this action." — clicked bare ground
     if (!t) return this.aimsAtItems(def, true) ? "Targetitem" : "Targetunit";
@@ -22784,13 +22799,13 @@ export class SimWorld {
     spots: Array<{ x: number; y: number; hero: boolean; t: number; flight: number; sx: number; sy: number; landed: boolean }>;
   }> = [];
 
-  /** Strip every timed buff (Dispel Magic). Auras re-apply on the next tick, so only the
-   *  timed ones actually go. Mirror Image is NOT this — it is a total wipe; see
-   *  `wipeAllStatus`. */
+  /** Strip every buff a dispel may take (Dispel Magic). Mirror Image is NOT this — it is a
+   *  total wipe; see `wipeAllStatus`. */
   private dispelUnit(u: SimUnit): void {
     // …except the ones no dispel may touch (`survivesDispel`): Doom — the whole ability is that
-    // "This spell cannot be dispelled", a Doomed unit is going to die — and every STUN, which
-    // holds for its whole duration whatever lands on it.
+    // "This spell cannot be dispelled", a Doomed unit is going to die — every STUN, which holds
+    // for its whole duration whatever lands on it, and every AURA: taken, it was back on the
+    // next `applyAuras` pass, so all a dispel did was blink it off for half a second.
     u.buffs = u.buffs.filter(survivesDispel);
   }
 
@@ -22990,7 +23005,7 @@ export class SimWorld {
   private addSpellFieldInternal(f: SpellFieldInit): void {
     // Capture the caster's team + the ability's Targets Allowed (targs1) NOW, so the
     // field keeps affecting the right allegiances even after the caster dies mid-channel.
-    const caster = this.units.get(f.casterId);
+    const caster = this.units.get(f.casterId) ?? this.missileCasters.get(f.casterId); // a shell's fire, laid after its shooter fell
     const team = caster?.team ?? 0;
     const ab = caster ? this.findAbility(caster, f.code) : undefined;
     const flags = f.targetFlags ?? (ab && this.abilityDefOf(ab)?.targetFlags) ?? [];
@@ -23403,6 +23418,8 @@ export class SimWorld {
       this.waveImpacts.splice(i, 1);
       this.landWave(w);
     }
+    // A fallen caster whose last field has burnt out (kill) is let go here.
+    if (this.missileCasters.size) for (const id of [...this.missileCasters.keys()]) this.releaseBlowSource(id);
     // …and the Infernal, which falls on the same principle: what is standing there when it
     // LANDS is what it crushes.
     for (let i = this.infernoDrops.length - 1; i >= 0; i--) {
@@ -24388,8 +24405,7 @@ export class SimWorld {
     if (t.magicImmune) return 0;
     let blow: DamageBlow | null = null;
     if (this.damageHook && !t.invulnerable && !this.godProtected(t)) {
-      const s = src ? this.units.get(src) : undefined;
-      blow = { target: eventInfo(t), source: s ? eventInfo(s) : null, amount, attackType: AttackType.Spells, damageType: DamageType.Unknown, weaponSound: "", isAttack: false };
+      blow = { target: eventInfo(t), source: this.blowSource(src), amount, attackType: AttackType.Spells, damageType: DamageType.Unknown, weaponSound: "", isAttack: false };
       if (!this.raiseDamage("damaging", blow)) return 0;
       amount = blow.amount;
       if (amount <= 0) return this.blockOrHeal(t, amount);
@@ -24409,13 +24425,13 @@ export class SimWorld {
    */
   private zeroHit(t: SimUnit, src: number): void {
     if (t.hp <= 0 || t.invulnerable || this.godProtected(t)) return;
-    const s = src ? this.units.get(src) : undefined;
+    const source = this.blowSource(src);
     if (!this.damageHook) {
       // The queued path (a map that only listens): EVENT_UNIT_DAMAGED with 0, as it is raised.
-      if (this.captureDamage) this.damageEvents.push({ target: eventInfo(t), source: s ? eventInfo(s) : null, amount: 0 });
+      if (this.captureDamage) this.damageEvents.push({ target: eventInfo(t), source, amount: 0 });
       return;
     }
-    const blow: DamageBlow = { target: eventInfo(t), source: s ? eventInfo(s) : null, amount: 0, attackType: AttackType.Spells, damageType: DamageType.Unknown, weaponSound: "", isAttack: false };
+    const blow: DamageBlow = { target: eventInfo(t), source, amount: 0, attackType: AttackType.Spells, damageType: DamageType.Unknown, weaponSound: "", isAttack: false };
     if (!this.raiseDamage("damaging", blow)) return;
     if (blow.amount > 0) {
       this.landDamage(t, blow.amount, src, false, "", blow);
@@ -26557,6 +26573,22 @@ export class SimWorld {
     // so does a unit whose attack was ORDERED: "attack THAT one" means walking past the
     // ones in between, exactly as it does in WC3 (issue #83). This switch exists for
     // targets the unit picked up itself.
+    //
+    // …and a unit that picked a BUILDING for itself leaves it for a soldier, mid-swing-cycle or
+    // not: the building was what there was to hit, and somebody has come. The attack-move ladder
+    // (attackMoveTier) has always re-asked this; a fight picked up standing still never did, so
+    // in Test of Balance half a wave went on chopping the Sacred Pillar with the heroes beside it.
+    if (t.building && !u.isCreep && !u.isPeon && !u.attackOrdered && u.swingLeft < 0) {
+      u.acquireT -= dt;
+      if (u.acquireT <= 0) {
+        u.acquireT = this.acquireRearm(u);
+        const body = this.acquireTarget(u, this.acquireRange(u), !this.canPursue(u));
+        if (body && !body.building && this.canReachToAttack(u, body) && this.issueAttack(u.id, body.id)) {
+          t = body;
+          w = this.weaponVs(u, t) ?? w; // the new target may want the other slot
+        }
+      }
+    }
     if (!u.inCombat && !u.isPeon && !u.attackOrdered) {
       u.acquireT -= dt; // throttle the scan to ~5x/sec (not every tick — it's an O(units) scan)
       if (u.acquireT <= 0) {
@@ -28864,9 +28896,20 @@ export class SimWorld {
     const hitShare = this.splashHitShare(shooter, aimedCaught ? aimed : undefined, { x: a.aimX, y: a.aimY });
     const ring = (gap: number): number => ringShare(a, gap) * hitShare;
     // What it kills SPLATTERS (the doc comment above) — an artillery rule, not a splash one.
+    const hitsBefore = this.hits.length;
     const nearest = this.burstRings(p, a, source, a.aimX, a.aimY, hitShare, { splatter: true, aimedId: p.targetId });
+    // ONE shell is ONE boom, where it came down and whoever it caught: the noise is the missile
+    // model's own event, parked in the Death clip it plays there once (DemolisherFireMissile.mdx's
+    // `SNDxMCAT` at frame 0 of Death). Sounded per BODY struck, a shell in a crowd asked for more
+    // copies than the row has files and each cut the last one off, and one on bare ground was
+    // silent. A burst whose weapon has a clang (a map's melee weapon made artillery) keeps those.
+    this.hits = this.hits.filter((h, i) => i < hitsBefore || h.attackerId !== p.sourceId || !!h.weaponSound);
+    if (p.art) this.hits.push({ attackerId: p.sourceId, targetId: 0, weaponSound: "", x: a.aimX, y: a.aimY, missileArt: p.art });
     if (a.targets.includes("tree")) this.shellTrees(a.aimX, a.aimY, outer, (gap) => p.damage * ring(gap));
-    this.applyShellPassives(shooter, a.aimX, a.aimY, p.attackType ?? AttackType.None); // Fragmentation Shards, Burning Oil
+    // Fragmentation Shards, Burning Oil — the shell's, so they land though the shooter has fallen:
+    // Test of Balance's Firehand Gauntlets throw theirs with a dummy on a 2-second timed life,
+    // whose rock is in the air longer than that at range (and used to come down with no fire).
+    this.applyShellPassives(this.spellCasterOf(p), a.aimX, a.aimY, p.attackType ?? AttackType.None);
     // Artillery (Line) — the Glaive Thrower — is BOTH: it bursts, and with Impaling Bolt
     // researched the bolt carries on down the line from whoever it hit (see applySpill).
     if (p.spill && nearest) this.applySpill(p, nearest);
@@ -29089,15 +29132,22 @@ export class SimWorld {
     if (!p) return;
     this.projectiles.delete(id);
     this.removedProjectiles.push(id);
-    // A spell missile's caster is let go with his LAST missile in the air (missileCasters).
-    if (p.spell && this.missileCasters.has(p.sourceId)) {
-      let flying = false;
-      for (const q of this.projectiles.values()) if (q.spell && q.sourceId === p.sourceId) { flying = true; break; }
-      if (!flying) {
-        this.missileCasters.delete(p.sourceId);
-        this.removedMissileCasters.delete(p.sourceId);
-      }
-    }
+    // A missile's caster is let go with his LAST missile in the air (missileCasters).
+    this.releaseBlowSource(p.sourceId);
+  }
+
+  /** Is anything of this unit's still on its way to hurting somebody: a missile in the air, a
+   *  field on the ground (Burning Oil, Flame Strike), a wave of one that is falling? */
+  private blowsPending(id: number): boolean {
+    for (const q of this.projectiles.values()) if (q.sourceId === id) return true;
+    return this.spellFields.some((f) => f.casterId === id) || this.waveImpacts.some((w) => w.casterId === id);
+  }
+
+  /** Let go of a `missileCasters` entry once nothing of its unit's is left to land. */
+  private releaseBlowSource(id: number): void {
+    if (!this.missileCasters.has(id) || this.blowsPending(id)) return;
+    this.missileCasters.delete(id);
+    this.removedMissileCasters.delete(id);
   }
 
   // Path toward the target; repath only when the target strays from the path
@@ -30626,7 +30676,7 @@ export class SimWorld {
     let blow: DamageBlow | null = null;
     let damageType: number = DamageType.Normal;
     if (this.damageHook) {
-      blow = { target: eventInfo(target), source: attacker ? eventInfo(attacker) : null, amount: rawDamage, attackType, damageType: DAMAGE_TYPE_NORMAL, weaponSound, isAttack: true };
+      blow = { target: eventInfo(target), source: this.blowSource(attackerId), amount: rawDamage, attackType, damageType: DAMAGE_TYPE_NORMAL, weaponSound, isAttack: true };
       this.lastAttackBlow = blow;
       if (!this.raiseDamage("damaging", blow)) return 0;
       rawDamage = blow.amount;
@@ -31306,8 +31356,7 @@ export class SimWorld {
     // an orb's — damage the engine lands as it is, so its "before resistances" is this amount.
     let blow = raised;
     if (this.damageHook && !blow) {
-      const src = attackerId ? this.units.get(attackerId) : undefined;
-      blow = { target: eventInfo(target), source: src ? eventInfo(src) : null, amount, attackType: AttackType.Spells, damageType: 0, weaponSound, isAttack: false };
+      blow = { target: eventInfo(target), source: this.blowSource(attackerId), amount, attackType: AttackType.Spells, damageType: 0, weaponSound, isAttack: false };
       if (!this.raiseDamage("damaging", blow)) return 0;
       amount = blow.amount;
       weaponSound = blow.weaponSound;
@@ -31361,8 +31410,7 @@ export class SimWorld {
     // EVENT_UNIT_DAMAGED: the amount that actually landed (after mana shield), with
     // the source. Captured before the hp subtraction so the target snapshot is live.
     if (this.captureDamage && !this.damageHook) {
-      const src = attackerId ? this.units.get(attackerId) : undefined;
-      this.damageEvents.push({ target: eventInfo(target), source: src ? eventInfo(src) : null, amount });
+      this.damageEvents.push({ target: eventInfo(target), source: this.blowSource(attackerId), amount });
     }
     target.hp -= amount;
     // Dead at the engine's threshold, about 0.405 life, and not at 0 (data/life.ts — Hive
@@ -32109,6 +32157,9 @@ export class SimWorld {
     // The body goes on seeing while it falls — read off the unit here, one line before it
     // stops existing (issue #126; see revealDyingUnit).
     this.revealDyingUnit(u);
+    // A shot already loosed lands as its shooter's (missileCasters), whatever has become of it.
+    // …and a field he laid burns on as his.
+    if (this.blowsPending(u.id)) this.missileCasters.set(u.id, u);
     this.units.delete(u.id); // Map delete during values() iteration is safe
     this.unitsVersion++; // see unitsInOrder
     this.teleportChannels.delete(u.id); // a caster that leaves mid-teleport takes its channel with it
@@ -34913,7 +34964,11 @@ export class SimWorld {
    *  auto-acquire. Beyond plain hostility it must be (a) VISIBLE to the acquirer's
    *  team — WC3 units never aggro a target hidden in the fog of war — and (b) not
    *  an un-triggered neutral-hostile creep camp: you only pull a camp by attacking
-   *  it or walking into its own aggro range, never by an idle unit noticing it. */
+   *  it or walking into its own aggro range, never by an idle unit noticing it.
+   *
+   *  A BUILDING is taken only when there is nobody else: the nearest body in range comes first,
+   *  however much nearer the building stands — the bottom rung of `attackMoveTier`, which is the
+   *  same question asked by an army on the march. */
   private acquireTarget(u: SimUnit, range: number, strikeOnly = false, airOnly = false): SimUnit | null {
     if (u.swarm) return null; // a locust bites what its swarm hands it (tickLocustSwarms)
     // A Gargoyle on PRIORITIZE takes the nearest enemy FLYER in reach before anything on the
@@ -34924,13 +34979,16 @@ export class SimWorld {
     }
     let best: SimUnit | null = null;
     let bestGap = range;
+    let hall: SimUnit | null = null; // the nearest BUILDING, kept for when nothing else is in range
+    let hallGap = range;
     // A siege unit does not pick what it cannot shoot: an enemy inside its minimum range is
     // not a target of its own choosing (deadZone). Read off the primary slot — `minRange` is
     // the unit's, and every slot of the siege four is a thrown one.
     const dz = u.weapon ? this.deadZone(u.weapon) : 0;
     for (const t of this.units.values()) {
       if (t === u) continue;
-      if (distSkip(u, t, bestGap)) continue; // the cheapest thing there is to know — see nearestEnemy
+      if (t.building && best) continue; // outranked already
+      if (distSkip(u, t, t.building ? hallGap : bestGap)) continue; // the cheapest thing there is to know — see nearestEnemy
       if (airOnly && !t.flying) continue;
       if (!this.hostile(u, t)) continue;
       if (t.invulnerable) continue; // invulnerable enemies (goblin merchant, gold mine, Divine Shield, …) aren't attackable (issue #26)
@@ -34944,10 +35002,15 @@ export class SimWorld {
       if (strikeOnly && this.meleeApart(u, t)) continue;
       const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
       if (dz > 0 && gap < dz) continue;
+      if (t.building) {
+        hallGap = gap;
+        hall = t;
+        continue;
+      }
       bestGap = gap;
       best = t;
     }
-    return best;
+    return best ?? hall;
   }
 
   /**
@@ -34990,6 +35053,8 @@ export class SimWorld {
     }
     let best: SimUnit | null = null;
     let bestGap = range;
+    let hall: SimUnit | null = null; // acquireTarget's: a building only when there is nobody else
+    let hallGap = range;
     let assist: SimUnit | null = null;
     let assistGap = assistRange;
     const dz = u.weapon ? this.deadZone(u.weapon) : 0;
@@ -34997,7 +35062,8 @@ export class SimWorld {
       if (t === u) continue;
       // --- the acquire half: acquireTarget's loop body, clause for clause ---
       if (
-        !distSkip(u, t, bestGap) &&
+        !(t.building && best) &&
+        !distSkip(u, t, t.building ? hallGap : bestGap) &&
         this.hostile(u, t) &&
         !t.invulnerable &&
         !t.critterGuise &&
@@ -35008,12 +35074,17 @@ export class SimWorld {
       ) {
         const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
         if (!(dz > 0 && gap < dz)) {
-          bestGap = gap;
-          best = t;
+          if (t.building) {
+            hallGap = gap;
+            hall = t;
+          } else {
+            bestGap = gap;
+            best = t;
+          }
           continue; // the assist half is moot from here on
         }
       }
-      if (best) continue;
+      if (best || hall) continue;
       // --- the assist half: the old assistTarget, clause for clause ---
       if (t.team !== u.team) continue;
       if (t.order !== "attack" || t.targetId === null) continue;
@@ -35026,7 +35097,7 @@ export class SimWorld {
       assistGap = gap;
       assist = enemy;
     }
-    return best ?? assist;
+    return best ?? hall ?? assist;
   }
 
   /** True while a neutral-hostile creep is in its aggroed (fighting) state — it has

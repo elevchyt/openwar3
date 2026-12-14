@@ -401,6 +401,10 @@ const casts = (log) => log.filter((c) => c.c === "cast").map((c) => [c.code, c.t
   check("(the villagers are no enemy of his)", c.view.hostile(vil), false);
   check("castError: an enemy Footman is not a villager (Notthisunit)", w.castError(mal.id, "ANdc", foot.id), "Notthisunit");
   check("castError: a villager is", w.castError(mal.id, "ANdc", vil.id), null);
+  // …and an item in his own pockets, the click on an inventory button with the spell armed.
+  mal.inventory[0] = { id: 9001, itemId: "phea", charges: 1, cooldownLeft: 0 };
+  check("castError: an ITEM is not (Noitem, \"Unable to target items.\")", w.castError(mal.id, "ANdc", 0, 0, 0, 9001), "Noitem");
+  mal.inventory[0] = null;
   c.pass();
   check("Mal'Ganis converts the villager in reach, though it is no enemy of his", casts(log), [["ANdc", vil.id]]);
   // …never one already asleep under his conversion, and never one out of Rng1.
@@ -419,6 +423,36 @@ const casts = (log) => log.filter((c) => c.c === "cast").map((c) => [c.code, c.t
   const { c, log } = ai(w, (u) => u.team === 1);
   c.pass();
   check("a hidden dummy is not driven by the caster", casts(log), []);
+}
+
+// --- a computer seated on NO script still casts (ai/scriptAi.ts CasterSeat) ----------------
+// Test of Balance seats its wave enemies with `StartMeleeAI(Player(20), "")` and sends them in on
+// an attack-move: nothing to run, and a Satyr Trickster that never pressed a button.
+{
+  const { ScriptAi } = require(join(REPO, ".sim-build", "src", "ai", "scriptAi.js"));
+  const w = world();
+  const bolt = caster(w, ["AHtb"], { owner: 20, team: 20, x: -400 });
+  const hero = add(w, { owner: 0, team: 0, x: 0, isHero: true, hp: 5000, maxHp: 5000, speed: 0, weapons: [], weapon: null });
+  const log = [];
+  const ai20 = new ScriptAi({
+    world: w, abilities: { get: (id) => DEFS[id] }, coAllied: (a, b) => a === b,
+    execute: (player, cmd) => {
+      log.push([player, cmd.c, cmd.code, cmd.targetId]);
+      return cmd.c === "cast" && w.issueCast(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y);
+    },
+  });
+  check("no computer, nothing to run", ai20.active, false);
+  ai20.addCaster(20);
+  ai20.addCaster(20);
+  check("a seat with no script is a computer all the same", [ai20.active, ai20.has(20)], [true, false]);
+  w.issueAttackMove(bolt.id, 600, 0);
+  ai20.setPaused(20, true);
+  for (let i = 0; i < 40; i++) { w.tick(0.05); ai20.tick(0.05); }
+  check("PauseCompAI holds it", log, []);
+  ai20.setPaused(20, false);
+  for (let i = 0; i < 60; i++) { w.tick(0.05); ai20.tick(0.05); }
+  check("its unit bolts the hero it is marching on", log.some((l) => l[0] === 20 && l[1] === "cast" && l[2] === "AHtb" && l[3] === hero.id), true);
+  check("…and goes on fighting afterwards", ["attack", "attackmove", "cast"].includes(bolt.order), true);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");

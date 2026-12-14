@@ -31,7 +31,7 @@ import { CreepCaster, CreepView } from "../../ai/creeps";
 import { AiCaster } from "../../ai/casting";
 import { AiPlayer } from "../../ai/aiPlayer";
 import { MeleeAi } from "../../ai/index";
-import { GuardPosts, ScriptAi, ScriptCaptain, ScriptSeat } from "../../ai/scriptAi";
+import { CasterSeat, GuardPosts, ScriptAi, ScriptCaptain, ScriptSeat } from "../../ai/scriptAi";
 import { ComputerPlusAi } from "../../ai/plus/index";
 import { PlusItems } from "../../ai/plus/items";
 import { PlusCaster } from "../../ai/plus/casting";
@@ -127,6 +127,7 @@ export function registerSaveClasses(): void {
   registerSaveClass("ai.AiPlayer", AiPlayer);
   registerSaveClass("ai.MeleeAi", MeleeAi);
   registerSaveClass("ai.ScriptAi", ScriptAi);
+  registerSaveClass("ai.CasterSeat", CasterSeat);
   registerSaveClass("ai.ScriptSeat", ScriptSeat);
   registerSaveClass("ai.ScriptCaptain", ScriptCaptain);
   registerSaveClass("ai.GuardPosts", GuardPosts);

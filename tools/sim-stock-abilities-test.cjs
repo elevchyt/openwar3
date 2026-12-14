@@ -408,6 +408,50 @@ console.log("\nFreezing Breath, Flak Cannons, Fragmentation Shards, Burning Oil"
   const fields = w.spellFields.length;
   w.applyShellPassives(demo, C + 800, C - 2000, "siege");
   check("Burning Oil: the shell lays Flame Strike's two burns on the ground", w.spellFields.length - fields, 2);
+  const oil = w.spellFields.slice(fields);
+  check("…6 at 0, 0.5 and 1.0 s (HeroDur1 1.01), then one 3 inside Dur1 2.51", oil.map((f) => [f.damagePerWave, f.waves, f.timer]), [[6, 3, 0], [3, 1, 2.01]]);
+  check("…both burning and crackling, so the fire is there until its last wave", oil.every((f) => f.art && f.loopSound), true);
+  // Test of Balance's Firehand Gauntlets: 100 a second for 5 s, thrown by a dummy that dies first.
+  const row = ABILITIES.get("Abof").levelData[0];
+  const { burningOilField } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
+  const lvl = { ...row, heroDuration: 0, duration: 5.000999927520752, data: row.data.map((v, i) => (i < 2 ? 0 : i === 2 ? 100 : v)) };
+  check("a row with no full burn (HeroDur1 0, Dur1 5.001) ticks five times", burningOilField(demo, ABILITIES.get("Abof"), lvl, 0, 0).map((f) => f.damagePerWave * f.waves), [0, 500]);
+}
+
+console.log("\nBurning Oil outlives the Demolisher that threw it");
+{
+  const w = world();
+  w.captureDamage = true;
+  const demo = spawn(w, "ocat", C, C, 0, 0);
+  const foe = spawn(w, "hfoo", C + 900, C, 1, 1);
+  foe.hp = foe.maxHp = 5000;
+  foe.paused = true;
+  w.issueOrder(demo.id, { kind: "attack", targetId: foe.id, force: true });
+  for (let i = 0; i < 400 && !w.projectiles.size; i++) w.tick(DT);
+  check("the shell is in the air", w.projectiles.size, 1);
+  w.kill(demo, 0);
+  for (let i = 0; i < 400 && w.projectiles.size; i++) w.tick(DT);
+  check("it lays its fire all the same", w.spellFields.length, 2);
+  check("…as the Demolisher's", w.spellFields.every((f) => f.team === demo.team && f.flags.length > 0), true);
+  w.drainDamageEvents();
+  run(w, 3);
+  const burns = w.drainDamageEvents().filter((e) => e.target.id === foe.id);
+  check("…which burns, every wave of it his blow", [burns.length > 0, burns.every((e) => e.source?.typeId === "ocat")], [true, true]);
+  check("…and he is let go once it is out", w.missileCasters.size, 0);
+}
+
+console.log("\nA dispel takes no AURA");
+{
+  const w = world();
+  const pal = spawn(w, "Hpal", C, C, 0, 0, 1);
+  const foot = spawn(w, "hfoo", C + 100, C, 0, 0);
+  run(w, 1);
+  const aura = () => foot.buffs.filter((b) => b.aura).length;
+  check("the Footman wears the Paladin's Devotion Aura", aura() > 0, true);
+  w.applyBuffInternal(foot, { kind: "haste", group: "bloodlust", timeLeft: 30, sourceId: pal.id, value: 0.25 });
+  const before = aura();
+  w.spellApi.dispel(foot);
+  check("dispelled: the timed buff goes, the aura stays", [foot.buffs.some((b) => b.group === "bloodlust"), aura()], [false, before]);
 }
 
 console.log("\nWander (Awan): a critter left alone strolls about its post");
