@@ -2425,6 +2425,10 @@ body.hud-tooltip-skinned .unit-crew-count::after {
    explanation under them is the ordinary white body, run straight on with no gap. */
 .hud-tooltip-desc.hud-tooltip-stats { color: #a8a8a8; }
 .hud-tooltip-desc.hud-tooltip-stats + .hud-tooltip-desc { margin-top: 0; }
+/* …except on the Rank slab and a Status buff's "Level:" line, which the same client sets half a
+   line clear of the title over them and of the white body under them (measured at 1024×768: 7 px of a 14 px line). */
+.hud-tooltip-title + .hud-tooltip-desc.hud-tooltip-stats.spaced,
+.hud-tooltip-desc.hud-tooltip-stats.spaced + .hud-tooltip-desc { margin-top: 0.5em; }
 /* The Hero Attributes slab's bullets are " - Each point…" with a LEADING space, which the
    client keeps as an indent under each attribute's name. */
 .hud-tooltip-desc.hud-tooltip-attrs { white-space: pre-wrap; }

@@ -1052,6 +1052,7 @@ export class MatchLink {
       this.noticeBuf.built.push(...notices.built);
       this.noticeBuf.researched.push(...notices.researched);
       this.noticeBuf.levelUps.push(...notices.levelUps);
+      this.noticeBuf.possessed.push(...notices.possessed);
     }
     const felled = sources.drainFelledTrees?.();
     if (felled?.length) {
@@ -1109,12 +1110,13 @@ export class MatchLink {
         // allies' — no fog test, since being told your ally's base is under attack is the point
         // — and a completion is only ever the owner's.
         const b = this.noticeBuf;
-        if (b.alerts.length || b.built.length || b.researched.length || b.levelUps.length) {
+        if (b.alerts.length || b.built.length || b.researched.length || b.levelUps.length || b.possessed.length) {
           const alerts = b.alerts.filter((a) => a.player === player || (sources.coAllied?.(a.player, player) ?? false));
           const built = b.built.filter((c) => c.owner === player);
           const researched = b.researched.filter((c) => c.owner === player);
           const levelUps = b.levelUps.filter((l) => !viewer.fogBlocksAt(l));
-          if (alerts.length || built.length || researched.length || levelUps.length) snap.notices = { alerts, built, researched, levelUps };
+          const possessed = b.possessed.filter((c) => c.player === player);
+          if (alerts.length || built.length || researched.length || levelUps.length || possessed.length) snap.notices = { alerts, built, researched, levelUps, possessed };
         }
       }
       // Deaths ride EVERY send — the record's absence does too, and the death must never
@@ -1152,7 +1154,7 @@ export class MatchLink {
     if (due) {
       this.fxBuf = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
       this.deathBuf = [];
-      this.noticeBuf = { alerts: [], built: [], researched: [], levelUps: [] };
+      this.noticeBuf = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
     }
     // Cleared whether or not a seat was found for them: an unseated peer is a routing bug to
     // notice elsewhere, not a debt to keep re-paying every tick for the rest of the match.
@@ -1162,7 +1164,7 @@ export class MatchLink {
 
   private fxBuf: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
   private deathBuf: Array<{ id: number; x: number; y: number }> = [];
-  private noticeBuf: WireNotices = { alerts: [], built: [], researched: [], levelUps: [] };
+  private noticeBuf: WireNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
   /** Every tree felled this match, and per PEER the ones it has not yet been told of
    *  (WorldSnapshot.felledTrees). A returning peer starts again from the whole log
    *  (`onPeerRejoin`) — a repeat is a no-op on a client, a miss is a tree that stands for ever. */
@@ -1227,15 +1229,16 @@ export class MatchLink {
       this.pendingNotices.built.push(...(n.built ?? []));
       this.pendingNotices.researched.push(...(n.researched ?? []));
       this.pendingNotices.levelUps.push(...(n.levelUps ?? []));
+      this.pendingNotices.possessed.push(...(n.possessed ?? []));
     }
   }
 
-  private pendingNotices: WireNotices = { alerts: [], built: [], researched: [], levelUps: [] };
+  private pendingNotices: WireNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
 
   /** Client side: every notice received since the last take, across all payloads. */
   takeNotices(): WireNotices {
     const out = this.pendingNotices;
-    this.pendingNotices = { alerts: [], built: [], researched: [], levelUps: [] };
+    this.pendingNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
     return out;
   }
 

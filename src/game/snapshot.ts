@@ -400,6 +400,7 @@ export interface UnitSnapshot {
    *  recipient's own ledger, above) this one travels with whatever units you can see. */
   attackUpgrade: number;
   armorUpgrade: number;
+  casterUpgrade: number; // …and the Rank card's (SimUnit.casterUpgrade)
   /** The armour CLASS the damage table reads off this unit NOW — not the type's: Reinforced
    *  Burrows / Reinforced Defenses (`rart`) make a Burrow Fortified, and an uprooted Ancient is
    *  Heavy on the walk. The info panel's armour icon and its "Armor Type:" line follow it. */
@@ -864,6 +865,7 @@ export function rememberedUnit(u: SimUnit): UnitSnapshot {
     invulnerable: false,
     attackUpgrade: 0,
     armorUpgrade: 0,
+    casterUpgrade: 0,
     armorType: ArmorType.Unknown,
     weapon: null,
     swingWeapon: null,
@@ -1038,6 +1040,7 @@ export function snapshotFor(
       invulnerable: u.invulnerable,
       attackUpgrade: u.attackUpgrade,
       armorUpgrade: u.armorUpgrade,
+      casterUpgrade: u.casterUpgrade,
       armorType: u.armorType,
       weapon: weaponOf(u.weapon),
       swingWeapon: weaponOf(u.swingWeapon),

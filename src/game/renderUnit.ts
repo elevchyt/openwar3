@@ -74,6 +74,8 @@ export interface RenderBuff {
   /** The `B….` buff row this IS — where the Status line reads its icon, name and tooltip
    *  (see BuffDef). "" when nothing named one, which falls back to the group. */
   readonly buffId: string;
+  /** The Status tooltip's "Level:" — the rank it was laid at, absent for a one-rank ability. */
+  readonly level?: number;
   /** Seconds until the effect actually engages — an invisibility's Transition Time, counting
    *  down (see SimBuff.delay). The renderer reads it to draw the vanish as the BLEND it is
    *  rather than as a snap; it crosses the wire with the rest of the buff. */
@@ -180,6 +182,8 @@ export interface RenderUnit {
    *  icons. Carried by the unit, so an ENEMY's shows its owner's research (WC3 scouting). */
   readonly attackUpgrade: number;
   readonly armorUpgrade: number;
+  /** …and its caster training's: the Rank card's number (SimUnit.casterUpgrade). */
+  readonly casterUpgrade: number;
   /** The armour CLASS in force now (Reinforced Burrows, an uprooted Ancient) — not the type's. */
   readonly armorType: string; // an `ArmorType` (data/enums) — this file imports nothing
   readonly xp: number;

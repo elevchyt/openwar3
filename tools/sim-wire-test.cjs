@@ -71,7 +71,7 @@ const base = () => ({
   inMine: false, insideBuild: false, inBurrow: false, devouredBy: 0, vanished: false, hidden: false,
   invisible: false, ethereal: false,
   hp: 420, maxHp: 420, mana: 0, maxMana: 0, armor: 2.5, bonusArmor: 0, bonusDamage: 0,
-  attackUpgrade: 0, armorUpgrade: 0, armorType: "fort",
+  attackUpgrade: 0, armorUpgrade: 0, casterUpgrade: 0, armorType: "fort",
   invulnerable: false, weapon: null, swingWeapon: null,
   level: 0, xp: 0, skillPoints: 0, str: 0, agi: 0, int: 0, bonusStr: 0, bonusAgi: 0, bonusInt: 0,
   worker: null, building: null, abilities: [], buffs: [], inventory: [], garrison: [], garrisonCap: 0,
@@ -86,6 +86,7 @@ const base = () => ({
 // recipient's own unit), and the summon/illusion tell unmasked.
 const hero = () => ({
   ...base(),
+  casterUpgrade: 2, // a Master's Rank card
   id: 1042, owner: 1, team: 1, typeId: "Ogld", race: "orc", isHero: true,
   properName: "Grom Hellscream", x: -1204, y: 887, facing: Math.PI / 2, flyHeight: 90.5,
   speed: 320, radius: 24, flying: true, order: "attack", moving: true, inCombat: true,
@@ -106,7 +107,7 @@ const hero = () => ({
   ],
   buffs: [
     { kind: "damagePct", group: "aura:command", buffId: "Boac", timeLeft: Infinity, total: Infinity, sourceId: 1042, value: 0.25, value2: 0,
-      art: "Abilities\\Spells\\Orc\\CommandAura\\CommandAura.mdx", fx: [{ path: "cmd.mdx", attach: ["overhead"] }], delay: 0 },
+      art: "Abilities\\Spells\\Orc\\CommandAura\\CommandAura.mdx", fx: [{ path: "cmd.mdx", attach: ["overhead"] }], delay: 0, level: 3 }, // the Status tooltip's "Level:"
     { kind: "invuln", group: "", buffId: "", timeLeft: 9.5, total: 12, sourceId: 77, value: 0, value2: 0.5,
       art: "", fx: [{ path: "meld.mdx", attach: ["chest", "mount", "left"] }, { path: "second.mdx", attach: [] }], delay: 0.5, meld: true },
     // …and one wearing a SIZE variant (BuffFx.anim — the ensnare family's Medium/Large clips),

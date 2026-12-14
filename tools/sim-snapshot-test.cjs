@@ -751,7 +751,7 @@ console.log("an Entangled Gold Mine's crew pose reaches EVERY client that can se
     worker: null, walk: -1, attack: -1, standGold: 1, standLumber: 1, build: -1 };
   const BUILT = { constructionLeft: 0, buildTimeTotal: 60, queue: [], producesUnits: false, rallyX: 0, rallyY: 0, rallyKind: "point", rallyTargetId: 0 };
   // `unit()` predates a few fields the WIRE interns; the payload itself never omits them.
-  const wireUnit = (o) => unit({ hexForm: "", hidden: false, swingFollowThrough: false, attackUpgrade: 0, armorUpgrade: 0, ringSlot: 0, ...o });
+  const wireUnit = (o) => unit({ hexForm: "", hidden: false, swingFollowThrough: false, attackUpgrade: 0, armorUpgrade: 0, casterUpgrade: 0, ringSlot: 0, ...o });
   const mine = wireUnit({ id: 50, owner: 0, typeId: "egol", race: "nightelf", speed: 0, building: BUILT, garrison: [61, 62, 63], garrisonCap: 5 });
   const wisps = [61, 62, 63].map((id) => wireUnit({ id, owner: 0, typeId: "ewsp", inBurrow: true }));
   const world = worldOf([mine, ...wisps]);

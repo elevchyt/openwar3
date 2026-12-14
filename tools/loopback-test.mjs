@@ -442,7 +442,7 @@ function worldAt(hp) {
     // planted difference (hp) arrives fifth in a list of five. A field added to the snapshot
     // and not to this unit fails these checks with the new field's name in them — which is the
     // signal to add it here, not to loosen the check.
-    ringSlot: 0, altFormLeft: 0, attackUpgrade: 0, armorUpgrade: 0, armorType: "medium",
+    ringSlot: 0, altFormLeft: 0, attackUpgrade: 0, armorUpgrade: 0, casterUpgrade: 0, armorType: "medium",
     hexForm: "", uprooted: false, morphT: 0, portalLeft: 0, immolation: "", asleep: false,
     swingFollowThrough: false, hidden: false, swingSpell: false, mercenary: false, foodFree: false,
   };
@@ -1049,12 +1049,13 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
     researched: [{ buildingId: 5, upgradeId: "Rhme", level: 1, owner: 0 }],
     // An enemy hero's nova is anybody's who can SEE it: one in view, one in the dark.
     levelUps: [{ unitId: 30, level: 2, x: 100, y: 0 }, { unitId: 31, level: 2, x: 9000, y: 0 }],
+    possessed: [],
   }];
   const src = {
     ...sources,
     viewers: () => [{ player: 0, viewer: seer }, { player: 1, viewer: eyes }],
     drainFelledTrees: () => felledQ.shift() ?? [],
-    drainNotices: () => noticesQ.shift() ?? { alerts: [], built: [], researched: [], levelUps: [] },
+    drainNotices: () => noticesQ.shift() ?? { alerts: [], built: [], researched: [], levelUps: [], possessed: [] },
     coAllied: () => false,
   };
   hostLink.tickHost(1 / 20, worldAt(420), src, 1);

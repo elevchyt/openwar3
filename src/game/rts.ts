@@ -196,6 +196,8 @@ export interface SelectionInfo {
    *  owner holds ("Unholy Strength" at 0 and 1, "Improved Unholy Strength" at 2). "" = none. */
   attackUpgradeName: string;
   armorUpgradeName: string;
+  /** A CASTER's rank — the Rank card where a hero's attributes go (HudSelection.rank). */
+  rank: { level: number; art: string; name: string; upgrade: string; spells: string } | null;
   /** The LIVE armour, unrounded — what "Damage Reduction" is computed from. A hero's is
    *  fractional (`realdef` 2.6 on a Death Knight): the panel prints 3 and the slab says 13 %. */
   armorTotal: number;
@@ -275,8 +277,9 @@ export interface SelectionInfo {
   hexFrac: number;
   /** Active auras/buffs/debuffs, as the info panel's Status row shows them: the BUFF's
    *  own icon, name and tooltip body (`Buffart`/`Bufftip`/`Buffubertip`), and whether it is a
-   *  NEGATIVE one (SimBuff.hostile), which titles its tooltip red rather than green. */
-  buffs: Array<{ icon: string; name: string; tip: string; hostile: boolean }>;
+   *  NEGATIVE one (SimBuff.hostile), which titles its tooltip red rather than green. `level` is
+   *  the rank it was laid at, 0 for an ability with only one (SimBuff.level). */
+  buffs: Array<{ icon: string; name: string; tip: string; hostile: boolean; level: number }>;
   /** Who is ABOARD — the cargo panel's slots (docs/transports.md): each passenger's id, icon,
    *  health, and the SEATS it takes (UnitDef.cargoSize — a Demolisher spans two). Empty for
    *  anything with nobody inside, which is almost everything. */
@@ -5833,21 +5836,40 @@ export class RtsController {
     }
   }
 
+  /** A player who had the Banshee selected has the body she took (SimWorld.completePossession) —
+   *  the real client's, measured: the selection goes with her soul, not to nothing. */
+  private passSelection(): void {
+    for (const p of this.sim.drainPossessed()) {
+      if (p.player !== this.localPlayer || !this.selected.has(p.from) || !this.sim.units.has(p.to)) continue;
+      const led = this.primary === p.from;
+      this.selected.delete(p.from);
+      this.selected.add(p.to);
+      if (led) {
+        this.primary = p.to;
+        this.focusedKey = this.groupKeyOf(p.to);
+      }
+    }
+  }
+
   /** The units the sim retired since the last look, off the screen: the collapse and the
    *  corpse for a death, the model put away for a removal. Every step does this, and so does
    *  a world held at the start gate (`settleHeld`) — the init's own removals are in here. */
   private retireDrained(): void {
+    this.passSelection(); // before the Banshee it passes FROM is dropped, below
     for (const id of this.sim.drainDeaths()) {
+      // A body that BURST, or was spent on the one it possessed, leaves nothing to collapse — so a
+      // recipient is told nothing either, and its absence puts the model away (onRemove).
+      const exploded = this.sim.diedExploded(id);
       // Hosting a wire: the recipients must be TOLD a unit died — its absence from the next
       // payload alone reads exactly like fog, and fog plays no collapse. Position from the
       // entry's drawn spot (the corpse falls where the model stood); each recipient's filter
       // needs it for the eyes-on-the-spot test.
-      if (this.matchLinkIsHost && this.matchLink) {
+      if (this.matchLinkIsHost && this.matchLink && !exploded) {
         const loc = this.byId.get(id)?.unit.instance.localLocation;
         const su = this.sim.units.get(id);
         this.wireDeaths.push({ id, x: loc?.[0] ?? su?.x ?? 0, y: loc?.[1] ?? su?.y ?? 0 });
       }
-      this.onDeath(id);
+      this.onDeath(id, exploded);
     }
     for (const id of this.sim.drainRemovals()) {
       // A frozen client's applier removes records for two different reasons and says which:
@@ -6549,7 +6571,7 @@ export class RtsController {
 
   /** The sim removed this unit: play its death animation, then decay the corpse
    *  (flesh → bone) in place until it's fully removed (see tickCorpses). */
-  private onDeath(simId: number): void {
+  private onDeath(simId: number, exploded = false): void {
     this.pendingLook.delete(simId); // a look still waiting for a body that never came
     this.scriptLook.delete(simId);
     this.scriptBlend.delete(simId);
@@ -6558,7 +6580,7 @@ export class RtsController {
     const e = this.byId.get(simId);
     // An EXPLODED death (SetUnitExploded) leaves nothing to animate: the sim has already put the
     // unit's "Art - Special" burst where it stood, and the body simply goes.
-    if (this.sim.diedExploded(simId)) {
+    if (exploded) {
       if (e) this.dropEntry(e);
       this.animTags.delete(simId);
       this.stancePoses.delete(simId);
@@ -9213,7 +9235,7 @@ export class RtsController {
       id: -2000 - itemId, // synthetic, negative — never clashes with a unit/mine id
       typeId: it.itemId, race: "", name: def?.name || it.itemId, owner: -1,
       hp: 0, maxHp: 0, mana: 0, maxMana: 0, armor: 0, armorBonus: 0, invulnerable: false, damageMin: 0, damageMax: 0, damageBonus: 0,
-      attackType: AttackType.None, armorType: ArmorType.Unknown, attackUpgrade: -1, armorUpgrade: -1, attackUpgradeName: "", armorUpgradeName: "", armorTotal: 0, attackRange: 0, attackCooldown: 0, moveSpeed: 0, isHero: false, isIllusion: false, altModel: false, properName: "", level: 0, xp: 0, xpThis: 0, xpNext: 0, skillPoints: 0, strength: 0,
+      attackType: AttackType.None, armorType: ArmorType.Unknown, attackUpgrade: -1, armorUpgrade: -1, attackUpgradeName: "", armorUpgradeName: "", rank: null, armorTotal: 0, attackRange: 0, attackCooldown: 0, moveSpeed: 0, isHero: false, isIllusion: false, altModel: false, properName: "", level: 0, xp: 0, xpThis: 0, xpNext: 0, skillPoints: 0, strength: 0,
       agility: 0, intelligence: 0, strengthBonus: 0, agilityBonus: 0, intelligenceBonus: 0, primaryAttr: PrimaryAttribute.None,
       model: def?.model ?? "", isWorker: false, isBuilding: false,
       underConstruction: false, buildProgress: 0, trainProgress: 0, secondsLeft: 0, queueLength: 0, soleJob: false, queueOwned: false,
@@ -9252,7 +9274,7 @@ export class RtsController {
       typeId: "ngol", race: "", name: def?.name || "Gold Mine", owner: -1,
       hp: 0, maxHp: 0, mana: 0, maxMana: 0, armor: 0, armorBonus: 0, invulnerable: true, damageMin: 0, damageMax: 0, damageBonus: 0,
       // `[ngol] defType = fort` (UnitBalance.slk): the panel's Armor row wears the stone art.
-      attackType: AttackType.None, armorType: def?.armorType ?? ArmorType.Fort, attackUpgrade: -1, armorUpgrade: -1, attackUpgradeName: "", armorUpgradeName: "", armorTotal: 0, attackRange: 0, attackCooldown: 0, moveSpeed: 0, isHero: false, isIllusion: false, altModel: false, properName: "", level: 0, xp: 0, xpThis: 0, xpNext: 0, skillPoints: 0, strength: 0,
+      attackType: AttackType.None, armorType: def?.armorType ?? ArmorType.Fort, attackUpgrade: -1, armorUpgrade: -1, attackUpgradeName: "", armorUpgradeName: "", rank: null, armorTotal: 0, attackRange: 0, attackCooldown: 0, moveSpeed: 0, isHero: false, isIllusion: false, altModel: false, properName: "", level: 0, xp: 0, xpThis: 0, xpNext: 0, skillPoints: 0, strength: 0,
       agility: 0, intelligence: 0, strengthBonus: 0, agilityBonus: 0, intelligenceBonus: 0, primaryAttr: PrimaryAttribute.None,
       model: def?.model ?? "", isWorker: false, isBuilding: false,
       underConstruction: false, buildProgress: 0, trainProgress: 0, secondsLeft: 0, queueLength: 0, soleJob: false, queueOwned: false,
@@ -9309,12 +9331,12 @@ export class RtsController {
    *  both sides already hold — unlike the LEVEL, which is the owner's research and rides on
    *  the unit so that clicking an enemy still scouts it. Cached: fixed per type, asked every
    *  frame the panel draws. */
-  private upgradeBoxCache = new Map<string, { attack: boolean; armor: boolean; attackId: string; armorId: string }>();
-  private upgradeBoxes(typeId: string): { attack: boolean; armor: boolean; attackId: string; armorId: string } {
+  private upgradeBoxCache = new Map<string, { attack: boolean; armor: boolean; attackId: string; armorId: string; casterId: string }>();
+  private upgradeBoxes(typeId: string): { attack: boolean; armor: boolean; attackId: string; armorId: string; casterId: string } {
     const hit = this.upgradeBoxCache.get(typeId);
     if (hit) return hit;
     // The ids ride along for the hover slabs' "Upgrade:" line, which names the research.
-    const boxes = { attack: false, armor: false, attackId: "", armorId: "" };
+    const boxes = { attack: false, armor: false, attackId: "", armorId: "", casterId: "" };
     const def = this.registry.get(typeId);
     if (def?.isBuilding) {
       this.upgradeBoxCache.set(typeId, boxes);
@@ -9328,10 +9350,34 @@ export class RtsController {
       } else if (cls === "armor") {
         boxes.armor = true;
         boxes.armorId ||= upId;
+      } else if (cls === "caster") {
+        boxes.casterId ||= upId;
       }
     }
     this.upgradeBoxCache.set(typeId, boxes);
     return boxes;
+  }
+
+  /**
+   * A caster's RANK — the info panel's Rank card and its slab, or null for anything that is not
+   * one (HudSelection.rank). Which types are is the data's own answer: `Casterupgradeart`, the
+   * card's icon, is stated by the trainable casters and nothing else (UnitDef.casterUpgradeArt).
+   * The name and the spell list are the type's at that level; the research is named as the
+   * Damage and Armor slabs name theirs, which is what the 1.30.4 client prints — "Priest Adept
+   * Training - Level 0" on an Initiate.
+   */
+  private rankOf(typeId: string, level: number): SelectionInfo["rank"] {
+    const def = this.registry.get(typeId);
+    if (!def?.casterUpgradeArt) return null;
+    const at = (list: string[] | undefined): string => list?.[Math.min(level, list.length - 1)] ?? "";
+    const id = this.upgradeBoxes(typeId).casterId;
+    return {
+      level,
+      art: def.casterUpgradeArt,
+      name: at(def.casterUpgradeNames),
+      upgrade: id ? this.upgrades.name(id, level) : "",
+      spells: this.tipText(at(def.casterUpgradeTips)),
+    };
   }
 
   /**
@@ -9475,6 +9521,7 @@ export class RtsController {
       attackUpgrade: upgradeBoxes.attack ? u.attackUpgrade : -1,
       armorUpgrade: upgradeBoxes.armor ? u.armorUpgrade : -1,
       attackUpgradeName: upgradeBoxes.attack ? this.upgrades.name(upgradeBoxes.attackId, u.attackUpgrade) : "",
+      rank: this.rankOf(typeId, u.casterUpgrade),
       armorUpgradeName: upgradeBoxes.armor ? this.upgrades.name(upgradeBoxes.armorId, u.armorUpgrade) : "",
       armorTotal: u.armor,
       attackRange: w?.range ?? 0,
@@ -9632,15 +9679,15 @@ export class RtsController {
    *  Its polarity rides along (`hostile`): the game titles a positive buff's tooltip GREEN and a
    *  negative one's RED (Spirit Link against Curse, read off the 1.30.4 client), and no file
    *  says which a buff is — SimBuff.hostile is where that is decided. */
-  private statusBuffsFor(u: RenderUnit): Array<{ icon: string; name: string; tip: string; hostile: boolean }> {
+  private statusBuffsFor(u: RenderUnit): Array<{ icon: string; name: string; tip: string; hostile: boolean; level: number }> {
     if (!u.buffs.length) return [];
-    const out: Array<{ icon: string; name: string; tip: string; hostile: boolean }> = [];
+    const out: Array<{ icon: string; name: string; tip: string; hostile: boolean; level: number }> = [];
     const seen = new Set<string>();
     for (const b of u.buffs) {
       const row = this.abilities.buff(b.buffId || KIND_BUFF_ROW[b.kind] || "");
       if (!row?.icon || seen.has(row.id)) continue;
       seen.add(row.id);
-      out.push({ icon: row.icon, name: row.name, tip: this.tipText(row.tip), hostile: !!b.hostile });
+      out.push({ icon: row.icon, name: row.name, tip: this.tipText(row.tip), hostile: !!b.hostile, level: b.level ?? 0 });
     }
     return out;
   }

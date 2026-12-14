@@ -58,7 +58,7 @@ import { flyHeight, type MissileFlight } from "./missile";
 import { angleDiff } from "./angles";
 import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -312,7 +312,14 @@ export interface SimProjectile extends MissileFlight {
   /** A missile that CARRIES nothing: the magic a Destroyer devours or absorbs, flying from the
    *  unit it was taken off back to the Destroyer (SpellApi.missileBack). It lands and dies. */
   visual?: boolean;
+  /** A Banshee's SOUL on its way into the body she has been holding: the possession happens
+   *  where this lands (SimWorld.completePossession). */
+  possession?: boolean;
 }
+
+/** One Possession under way (SimWorld.possessions): `left` seconds of the hold, then `missileId`
+ *  is the Banshee's soul in the air (0 = still holding). */
+interface Possessing { casterId: number; targetId: number; left: number; abilityId: string; missileId: number }
 
 /** One lightning bolt the renderer should string up (issue #97).
  *
@@ -595,6 +602,12 @@ const NEGATIVE_BUFF_KINDS: ReadonlySet<BuffKind> = new Set<BuffKind>([
   "stun", "slow", "dot", "sleep", "silence", "hex", "root", "vuln", "miss", "mark", "ethereal", "dusted",
 ]);
 
+/** A refreshed buff's "Level:" — the KEY goes with it, so a buff with none has no key. */
+function setLevel(b: SimBuff, level: number | undefined): void {
+  if (level) b.level = level;
+  else if (b.level) delete b.level;
+}
+
 export interface SimBuff {
   kind: BuffKind;
   group: string; // non-stacking key ("" = always its own instance)
@@ -614,6 +627,10 @@ export interface SimBuff {
   /** The `B….` row this buff IS ("" when nothing named one). The info panel's Status row
    *  takes its icon, name and tooltip straight off it — see BuffDef and statusBuffsFor. */
   buffId: string;
+  /** The RANK of the ability that laid it, when that ability has more than one — the Status
+   *  tooltip's "Level: 2" line (spells.ts `buffLevel`, which says when the game prints it).
+   *  Absent otherwise. Of the picture only: every number of the buff is already resolved. */
+  level?: number;
   /** Seconds until the buff's effect actually engages — Wind Walk's "Transition Time"
    *  (AbilityData.slk AOwk DataA = 0.6), the beat between the cast and the vanish. The
    *  buff exists and its duration is already running; it just isn't in force yet. 0 for
@@ -1832,6 +1849,8 @@ export interface WireNotices {
   /** A hero's level-up nova, with where it happened — it is anybody's to see who has eyes on
    *  the hero, so it is fog-gated rather than owner-gated. */
   levelUps: Array<{ unitId: number; level: number; x: number; y: number }>;
+  /** A Banshee's soul landed: the player who had `from` selected has `to` now. Her owner's only. */
+  possessed: Array<{ player: number; from: number; to: number }>;
 }
 
 /** A structure's construction reaching a milestone (EVENT_(PLAYER_)UNIT_CONSTRUCT_*):
@@ -2448,6 +2467,10 @@ export interface SimUnit {
    *  along its upgrades are. Both derived. */
   attackUpgrade: number;
   armorUpgrade: number;
+  /** …and of its CASTER training (`class` = caster: Priest Adept/Master Training), the number
+   *  in the corner of the panel's Rank card — 0 an Initiate, 1 an Adept, 2 a Master. Derived,
+   *  and on the unit for the same reason. */
+  casterUpgrade: number;
   abilities: SimAbility[]; // learned/innate abilities
   buffs: SimBuff[]; // active timed effects
   stunned: boolean; // derived from buffs (cannot act)
@@ -3614,7 +3637,7 @@ interface UpgradeBonuses {
   lumber: number; spillDist: number; spillRadius: number; weaponMask: number;
   /** `ratc` — bodies added to a bouncing slot's `targCount` (Upgrade Moon Glaive). */
   targetCount: number;
-  attackLevel: number; armorLevel: number;
+  attackLevel: number; armorLevel: number; casterLevel: number;
   /** `rhpr` — hit points a second, on top of the type's own `regenHP` (Troll Regeneration). */
   hpRegen: number;
   /** `rart` — the armour CLASS the research swaps the type's for, or null (Reinforced Defenses). */
@@ -3943,9 +3966,12 @@ const WANDER_SLACK = 64;
 // (Blizzard, Rain of Fire, Stampede) over again and orders the hero to "stop" a tenth of a
 // second later, so the hero walks off and the dummy channels. Fire-and-forget, the stop ended
 // nothing and every cast was two volcanoes on one spot.
+// POSSESSION (`Aps2`) is "Possession (Channeling)" in its own comments column, and measured as one
+// on 1.30.4: the Banshee keeps the order and the clip for the row's 4.5 s, and a Stop ends it
+// (spells.ts Aps2). The Reign of Chaos row, `Apos`, has no hold and so is not here.
 // RAIN OF CHAOS (`ANrc`) — "the amount of time the caster will stand there, channeling" (Wc3C
 // 101804, spells.ts ANrc): one Infernal per `Dur1`, for as long as Archimonde holds it.
-const CHANNELED = new Set(["ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "ANvc", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf", "ANrc"]);
+const CHANNELED = new Set(["ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "ANvc", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf", "ANrc", "Aps2"]);
 /** Is `code` a CHANNEL — held for exactly as long as the caster keeps it up? The renderer asks,
  *  so that a channel's clip ends with the channel rather than with the clip's own hold. */
 export function isChanneled(code: string): boolean {
@@ -4220,6 +4246,9 @@ const NO_WINDUP = new Set(["Arpl", "Arpm"]);
  * in it: the stolen buff flies from the unit it was taken off to the one it is given to.
  */
 const MISSILE_COMES_BACK = new Set(["Aabs", "Asps"]);
+/** …and the ones whose missile is the END of the spell: a Possession's is the Banshee's own soul
+ *  leaving her body for the other one, 4.5 seconds after the cast (SimWorld.releaseSoul). */
+const MISSILE_COMES_LAST = new Set(["Aps2", "Apos"]);
 /** Unit-target rows cast by something that cannot walk, where the TARGET walks to the caster
  *  instead: Sacrifice (`Asac`) — "Target an Acolyte to sacrifice it and turn it into a Shade"
  *  (UndeadAbilityStrings), `Rng1` 75, cast by the Sacrificial Pit, which has no feet. */
@@ -6668,8 +6697,8 @@ export class SimWorld {
   /** Host side: the notices since the last ask (`MatchLink`'s notices lane). The first ask
    *  switches the tap on. */
   drainNoticesForWire(): WireNotices {
-    const out = this.noticeWire ?? { alerts: [], built: [], researched: [], levelUps: [] };
-    this.noticeWire = { alerts: [], built: [], researched: [], levelUps: [] };
+    const out = this.noticeWire ?? { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+    this.noticeWire = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
     return out;
   }
 
@@ -6679,6 +6708,7 @@ export class SimWorld {
     if (n.alerts) this.alerts.push(...n.alerts);
     if (n.built) this.buildCompletions.push(...n.built);
     if (n.researched) this.researchCompletions.push(...n.researched);
+    if (n.possessed) this.possessed.push(...n.possessed);
     if (n.levelUps) for (const l of n.levelUps) this.levelUps.push({ unitId: l.unitId, level: l.level });
   }
 
@@ -10655,7 +10685,7 @@ export class SimWorld {
     u.immolation = ab.id; // paid for at the press (castImmediate); the per-second drain starts on the next tick
     // `[BEim] Targetart = …\NightElf\Immolation\ImmolationTarget.mdl` — the flames he
     // wears. Timeless: it holds until the toggle goes off, so the buff carries no clock.
-    this.applyBuffInternal(u, { kind: "mark", group: "immolation", timeLeft: Infinity, sourceId: u.id, ...this.buffArtOf(def) });
+    this.applyBuffInternal(u, { kind: "mark", group: "immolation", timeLeft: Infinity, sourceId: u.id, ...this.buffArtOf(def, ab.level) });
   }
 
   /** Lay the PERMANENT invisibility back on (see PERMANENT_INVIS) whenever it is not there —
@@ -11494,6 +11524,7 @@ export class SimWorld {
       | "bonusInt"
       | "attackUpgrade"
       | "armorUpgrade"
+      | "casterUpgrade"
       | "abilities"
       | "buffs"
       | "stunned"
@@ -11818,6 +11849,7 @@ export class SimWorld {
       bonusInt: 0,
       attackUpgrade: 0,
       armorUpgrade: 0,
+      casterUpgrade: 0,
       abilities: opts?.abilities ?? [],
       buffs: [],
       stunned: false,
@@ -15807,7 +15839,7 @@ export class SimWorld {
     const b = {
       dice: 0, armor: 0, hp: 0, hpPct: 0, mana: 0, manaRegen: 0, range: 0, sight: 0, speed: 0,
       attackSpeed: 0, damage: 0, lumber: 0, spillDist: 0, spillRadius: 0, targetCount: 0,
-      attackLevel: 0, armorLevel: 0,
+      attackLevel: 0, armorLevel: 0, casterLevel: 0,
       hpRegen: 0, armorType: null as ArmorType | null, spikes: 0, spikesPct: 0, raiseLife: 0,
       // -1 = "no `renw` researched" — the unit keeps whatever mask its data shipped with.
       weaponMask: -1,
@@ -15828,12 +15860,14 @@ export class SimWorld {
       // `class` column: the 9 melee/ranged attack researches, the 9 `armor` ones (Masonry
       // included, which is why a Farm's shield carries a number too), and nothing else. A
       // caster's Master Training raises attack dice as well (`ratd` on `Rhpt` et al.) but is
-      // class `caster`, so it does not move either number.
+      // class `caster`, so it moves neither number but a third one: the Rank card's.
       if (up.className === "melee" || up.className === "ranged") {
         // A unit is only ever listed against ONE attack class, so the max IS its level.
         b.attackLevel = Math.max(b.attackLevel, level);
       } else if (up.className === "armor") {
         b.armorLevel = Math.max(b.armorLevel, level);
+      } else if (up.className === "caster") {
+        b.casterLevel = Math.max(b.casterLevel, level);
       }
       for (const e of up.effects) {
         const v = e.base + e.mod * (level - 1);
@@ -16261,6 +16295,7 @@ export class SimWorld {
     // The corner numbers on the info panel's two icons: the LEVEL researched, not the bonus.
     u.attackUpgrade = upg.attackLevel;
     u.armorUpgrade = upg.armorLevel;
+    u.casterUpgrade = upg.casterLevel;
     // Attack speed ("IAS"): every source — agility, items, buffs, upgrades, slows — sums
     // into ONE additive bonus term, which then divides the base attack time exactly once.
     // Bonuses never chain multiplicatively (Hive "Attack Speed Formula?" #12, Dr Super Good:
@@ -17919,6 +17954,7 @@ export class SimWorld {
         // the buff's group key and its id are the source's, and a source reaches dozens of
         // bodies a step where a crowd stands (a hero-select ring: 6 000 refreshes a step).
         const buffId = buffIdOf(def, ab.level);
+        const level = buffLevel(def, ab.level); // the Status tooltip's "Level:"
         // Which side an aura lands on is the ability's own business, read off `targs1`, and
         // there are THREE answers, not two:
         //   • `friend` and not `enemy` — the hero auras (`air,ground,friend,self,vuln,invu`).
@@ -17987,7 +18023,7 @@ export class SimWorld {
             if (e.pctOfMax && value <= 0) continue; // a unit with no mana pool gains nothing
             // An ordinary aura re-applies on a short TTL so it fades as its holder walks
             // away; one with its own `duration` (Disease Cloud) leaves something behind.
-            this.applyBuffInternal(t, { kind: e.kind, group: groups[ei], timeLeft: e.duration ?? AURA_REFRESH, sourceId: src.id, value, value2: e.value2, buffId, aura: e.duration === undefined, undispellable: e.undispellable }, true);
+            this.applyBuffInternal(t, { kind: e.kind, group: groups[ei], timeLeft: e.duration ?? AURA_REFRESH, sourceId: src.id, value, value2: e.value2, buffId, level, aura: e.duration === undefined, undispellable: e.undispellable }, true);
           }
         }
       }
@@ -18253,11 +18289,15 @@ export class SimWorld {
           // buff rather than being swallowed by it (fact 29). Its clock is the later of the two.
           existing.value = init.value ?? 0;
           existing.value2 = init.value2 ?? 0;
+          setLevel(existing, init.level);
         } else if (!this.auraPassHeld.has(existing)) {
           this.auraPassHeld.add(existing);
           existing.value = init.value ?? 0;
           existing.value2 = init.value2 ?? 0;
+          setLevel(existing, init.level);
         } else {
+          // Two sources of one aura: the stronger holds, so it is its level the panel prints.
+          if ((init.level ?? 0) > (existing.level ?? 0)) existing.level = init.level;
           existing.value = Math.max(existing.value, init.value ?? 0);
           existing.value2 = Math.max(existing.value2, init.value2 ?? 0);
         }
@@ -18292,6 +18332,7 @@ export class SimWorld {
     if (swirl.length) init = { ...init, art: swirl[0].path, fx: swirl };
     const art = init.art ?? "";
     const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
+    if (init.level) made.level = init.level; // set only when there is one, like `meld`
     u.buffs.push(made);
     if (auraPass) this.auraPassHeld.add(made); // a second source this pass raises it, never replaces it
   }
@@ -18353,7 +18394,7 @@ export class SimWorld {
     if (stunDur <= 0) return;
     // Bash's buff is BPSE — the same overhead swirl every stun in the game wears
     // (CommonAbilityFunc [BPSE] Targetart=…\Thunderclap\ThunderclapTarget.mdl, overhead).
-    this.applyBuffInternal(target, { kind: "stun", group: "AHbh", timeLeft: stunDur, sourceId: attacker.id, ...fx(def) });
+    this.applyBuffInternal(target, { kind: "stun", group: "AHbh", timeLeft: stunDur, sourceId: attacker.id, ...fx(def), level: ab ? buffLevel(def, ab.level) : undefined });
   }
 
   /** The flat damage a rolled Bash adds to its swing (dataC "Damage Bonus" — 25). */
@@ -19765,7 +19806,7 @@ export class SimWorld {
     // the game throws no orb — the CLPB/CLSB ribbon IS the spell (docs/spell-fx.md), and
     // launching the missile drew a Far Seer-looking projectile ahead of the chain and held
     // the whole chain back until it landed.
-    if (def.target === "unit" && def.missileArt && !def.lightning.length && pc.targetId && !MISSILE_COMES_BACK.has(def.code)) {
+    if (def.target === "unit" && def.missileArt && !def.lightning.length && pc.targetId && !MISSILE_COMES_BACK.has(def.code) && !MISSILE_COMES_LAST.has(def.code)) {
       // Travelling spell (Storm Bolt, Death Coil): the effect fires on impact.
       this.spawnSpellProjectile(u, pc.targetId, def, pc.rank);
       return;
@@ -20309,7 +20350,7 @@ export class SimWorld {
 
   /** Launch a spell projectile that runs the ability's effect on its target on
    *  impact (Storm Bolt hammer, Death Coil orb). */
-  private spawnSpellProjectile(u: SimUnit, targetId: number, def: AbilityDef, rank: number): void {
+  private spawnSpellProjectile(u: SimUnit, targetId: number, def: AbilityDef, rank: number): SimProjectile {
     const id = this.nextProjectileId++;
     // Launch from the caster's weapon model point if it has one (e.g. the Death
     // Knight's Death Coil from his hand); otherwise from a default missile height so
@@ -20350,6 +20391,7 @@ export class SimWorld {
     this.missileCasters.set(u.id, u); // it lands as his even if he falls first (issue #350)
     this.projectiles.set(id, proj);
     this.spawnedProjectiles.push({ id, art: proj.art, x: proj.x, y: proj.y, z: proj.z });
+    return proj;
   }
 
   /** A missile that carries nothing, from `from` to `to` (SimProjectile.visual) — the art and
@@ -20635,56 +20677,126 @@ export class SimWorld {
   }
 
   /**
-   * Possessions in progress (`Aps2`) — the Banshee's ultimate, mid-flight.
+   * Possessions in progress (`Aps2`, and the RoC `Apos`) — the Banshee's ultimate.
    *
    * Held here rather than on either unit for the reason the drains above are: it is a fact
-   * about a PAIR, and both ends can be destroyed independently. The tooltip is the spec —
-   * "Stuns a target unit and the Banshee for <Aps2,Dur1> seconds, during which the Banshee
-   * takes extra damage from attacks. She then displaces the soul of the enemy, giving you
-   * permanent control of it, but destroying the caster's body." — so the cast lands two stuns
-   * and a vulnerability and leaves this behind; `tickPossessions` is what "she then" means.
+   * about a PAIR, and both ends can be destroyed independently. What happens, and when, was
+   * measured on the 1.30.4 client (2026-12-14, a trigger log beside a screen recording):
    *
-   * Both ends are also the counterplay: kill the Banshee inside those 4.5 seconds (which the
-   * +66% she is wearing is there to make possible) and the soul stays where it is.
+   *   1. she CHANNELS for `Dur1`, the two of them under their overhead art (spells.ts Aps2). A
+   *      Stop, a stun or her death ends it and frees the body at once;
+   *   2. at the end of it SPELL_FINISH and SPELL_ENDCAST are raised, both buffs drop, HER BODY
+   *      VANISHES — no death clip — and the green PossessionMissile leaves where she stood, at
+   *      the row's own 1500 (`releaseSoul`);
+   *   3. where it LANDS the unit changes hands, and only then does the Banshee die: a death
+   *      event with no killer, no clip and no corpse. A player who had her selected now has the
+   *      body she took (`completePossession`).
+   *
+   * Her death is also the counterplay: kill her inside those 4.5 seconds (which the +66% she is
+   * wearing is there to make possible) and the soul stays where it is.
    */
-  private possessions: Array<{ casterId: number; targetId: number; left: number }> = [];
+  private possessions: Possessing[] = [];
 
   /** Begin one (SpellApi.possess). The buffs are the handler's; this is the clock. */
-  beginPossession(casterId: number, targetId: number, seconds: number): void {
+  private beginPossession(casterId: number, targetId: number, seconds: number, abilityId: string): void {
     this.possessions = this.possessions.filter((p) => p.casterId !== casterId);
-    this.possessions.push({ casterId, targetId, left: seconds });
+    this.possessions.push({ casterId, targetId, left: seconds, abilityId, missileId: 0 });
   }
 
   private tickPossessions(dt: number): void {
     if (!this.possessions.length) return;
-    let w = 0;
-    for (const p of this.possessions) {
+    const going = this.possessions;
+    this.possessions = [];
+    for (const p of going) {
       const caster = this.units.get(p.casterId);
       const target = this.units.get(p.targetId);
-      p.left -= dt;
-      // Either body destroyed before the clock ran out and nothing happens: the soul stays
-      // where it is and the survivor simply loses the stun with the buff. No cleanup needed
-      // for the dead end, and the live one's stun expires on its own — it was given the same
-      // duration as this clock, so it has at most a tick left anyway.
-      if (!caster || caster.hp <= 0 || !target || target.hp <= 0) continue;
-      if (p.left > 0) {
-        this.possessions[w++] = p;
+      if (p.missileId) {
+        // Her soul is in the air; landing is completePossession's, which takes this record with
+        // it. One whose missile is GONE never arrived — the body was killed, or carried off the
+        // field, in that last tenth of a second — and she steps back out of nowhere. That much is
+        // ours: the case is too short to have been measured.
+        if (this.projectiles.has(p.missileId)) this.possessions.push(p);
+        else if (caster?.vanished) {
+          caster.vanished = false;
+          this.recomputeStats(caster);
+        }
         continue;
       }
-      // …and the trade completes. The soul changes hands PERMANENTLY (this is not a Charm
-      // with a timer), the stun that held the body goes with the possession that placed it,
-      // and the Banshee's body is destroyed — killed rather than removed, so it dies the way
-      // anything dies: a death animation, a corpse, and the kill credited to nobody.
-      this.stripPossession(target);
-      target.foodFree = true; // a soul taken, not a unit trained (SimUnit.foodFree)
-      this.changeUnitOwner(target, caster.owner, caster.team);
-      this.recomputeStats(target);
-      this.kill(caster, 0);
+      const def = this.abilities?.get(p.abilityId);
+      // The hold is the channel's own, so a Stop, an order or a stun ends it. The RoC row has no
+      // hold at all: its cast is over before this is asked.
+      const held = !!caster && caster.hp > 0 && (!def || !CHANNELED.has(def.code) || this.channelling(caster, def.code));
+      if (!held || !target || target.hp <= 0 || isOffField(target)) {
+        // Broken: whoever is left loses the buffs now, not when they would have run out.
+        const pc = caster?.pendingCast;
+        if (caster && def && pc && this.channelling(caster, def.code)) pc.channelLeft = 0; // the body went: nothing left to hold
+        if (caster) this.stripPossession(caster);
+        if (target) this.stripPossession(target);
+        continue;
+      }
+      p.left -= dt;
+      if (p.left > 1e-6) this.possessions.push(p);
+      else this.releaseSoul(p, caster, target, def);
     }
-    this.possessions.length = w;
   }
 
-  /** Take the possession's own buffs off a unit (the stun that held it, the vulnerability the
+  /** The hold is over: her body is gone and her soul is on its way (`possessions`, step 2). */
+  private releaseSoul(p: Possessing, caster: SimUnit, target: SimUnit, def: AbilityDef | undefined): void {
+    this.stripPossession(caster);
+    this.stripPossession(target);
+    const pc = caster.pendingCast;
+    if (pc && !pc.ended) {
+      pc.resume = null; // there is nobody left to go back to what she was doing
+      this.endCast(caster, pc);
+    }
+    this.clearQueue(caster.id);
+    this.stop(caster.id);
+    // From where she stands, so before she is off the field.
+    if (def?.missileArt) {
+      const soul = this.spawnSpellProjectile(caster, target.id, def, 1);
+      soul.spell = undefined; // it carries HER, not another cast of the row
+      soul.possession = true;
+      p.missileId = soul.id;
+    }
+    caster.vanished = true;
+    this.recomputeStats(caster);
+    this.possessions.push(p);
+    if (!p.missileId) this.completePossession(0, target); // a map that stripped the art
+  }
+
+  /** Her soul landed in `target` (`possessions`, step 3). */
+  private completePossession(missileId: number, target: SimUnit): void {
+    const i = this.possessions.findIndex((p) => p.missileId === missileId && p.targetId === target.id);
+    if (i < 0) return;
+    const [p] = this.possessions.splice(i, 1);
+    const caster = this.units.get(p.casterId);
+    if (!caster) return;
+    target.foodFree = true; // a soul taken, not a unit trained (SimUnit.foodFree)
+    this.changeUnitOwner(target, caster.owner, caster.team);
+    this.recomputeStats(target);
+    const pass = { player: caster.owner, from: caster.id, to: target.id };
+    this.possessed.push(pass);
+    if (this.possessed.length > 64) this.possessed.splice(0, this.possessed.length - 64); // nobody draining (headless)
+    this.noticeWire?.possessed.push(pass);
+    // Her body is spent rather than slain: a death, with no killer, and nothing of it to see —
+    // the burst-less half of an exploded one, which is what Transmute's victim already is.
+    caster.vanished = false;
+    this.meltId = caster.id;
+    this.kill(caster, 0);
+    this.meltId = 0;
+  }
+
+  /** Bodies taken since the last drain, for the selection that goes with them
+   *  (RtsController.passSelection). */
+  private possessed: Array<{ player: number; from: number; to: number }> = [];
+  drainPossessed(): Array<{ player: number; from: number; to: number }> {
+    if (!this.possessed.length) return this.possessed;
+    const out = this.possessed;
+    this.possessed = [];
+    return out;
+  }
+
+  /** Take the possession's own buffs off a unit (the hold that was on it, the vulnerability the
    *  Banshee wore). Keyed by the buff GROUP the handler stamps, so nothing else is touched. */
   private stripPossession(u: SimUnit): void {
     if (!u.buffs.length) return;
@@ -23331,7 +23443,7 @@ export class SimWorld {
   /** Infernals in the air — see startInferno. */
   private infernoDrops: Array<{
     t: number; x: number; y: number; area: number; damage: number; stun: number; heroStun: number;
-    buffId: string; art?: string; fx: BuffFx[]; summon: string; duration: number; summonArt: string;
+    buffId: string; level?: number; art?: string; fx: BuffFx[]; summon: string; duration: number; summonArt: string;
     unsummonArt: string; casterId: number; owner: number; team: number; facing: number; flags: string[];
     fellsTrees: boolean;
   }> = [];
@@ -23399,6 +23511,7 @@ export class SimWorld {
         timeLeft: t.isHero || t.resistant ? drop.heroStun : drop.stun,
         sourceId: drop.casterId,
         buffId: drop.buffId,
+        level: drop.level,
         art: drop.art,
         fx: drop.fx,
       });
@@ -23427,7 +23540,7 @@ export class SimWorld {
     if (!hb) return;
     for (const t of this.unitsInAreaInternal(f.x, f.y, f.area)) {
       if (t.neutralPassive || t.team === f.team || !this.areaEffectAffects(f.casterId, f.team, f.flags, t)) continue;
-      this.applyBuffInternal(t, { kind: hb.kind, value: hb.value, group: hb.group, timeLeft: f.interval + 0.25, sourceId: f.casterId, art: hb.art, fx: hb.fx, buffId: hb.buffId });
+      this.applyBuffInternal(t, { kind: hb.kind, value: hb.value, group: hb.group, timeLeft: f.interval + 0.25, sourceId: f.casterId, art: hb.art, fx: hb.fx, buffId: hb.buffId, level: hb.level });
     }
   }
 
@@ -23448,7 +23561,7 @@ export class SimWorld {
       // the one chime the press used to be given for it (mapViewer SOUNDED_BY_EFFECT).
       if (f.healArt) this.spellEffects.push({ art: f.healArt, x: t.x, y: t.y, targetId: t.id, z: 0, events: true });
       // The worn model, kept alive a beat past the next wave so it does not blink between two.
-      if (f.healBuff) this.applyBuffInternal(t, { kind: "mark", group: f.healBuff.group, timeLeft: f.interval + 0.25, sourceId: caster.id, art: f.healBuff.art, fx: f.healBuff.fx, buffId: f.healBuff.buffId });
+      if (f.healBuff) this.applyBuffInternal(t, { kind: "mark", group: f.healBuff.group, timeLeft: f.interval + 0.25, sourceId: caster.id, art: f.healBuff.art, fx: f.healBuff.fx, buffId: f.healBuff.buffId, level: f.healBuff.level });
     }
   }
 
@@ -23503,13 +23616,13 @@ export class SimWorld {
       }
       // Rain of Fire's burn: every wave (re)lights whatever it hits for DataE dps.
       if (w.dot && w.dot.dps > 0 && !t.building) {
-        this.applyBuffInternal(t, { kind: "dot", group: w.dot.group, timeLeft: t.isHero && w.dot.heroDuration > 0 ? w.dot.heroDuration : w.dot.duration, sourceId: w.casterId, value: w.dot.dps, art: w.dot.art, buffId: w.dot.buffId });
+        this.applyBuffInternal(t, { kind: "dot", group: w.dot.group, timeLeft: t.isHero && w.dot.heroDuration > 0 ? w.dot.heroDuration : w.dot.duration, sourceId: w.casterId, value: w.dot.dps, art: w.dot.art, buffId: w.dot.buffId, level: w.dot.level });
       }
       // Volcano's rocks stun what they hit (SpellFieldInit.stun) — a body, never a building.
       if (w.stun && dmg > 0 && !t.building && !w.stun.hit?.includes(t.id)) {
         w.stun.hit?.push(t.id);
         const time = debuffDuration({ duration: w.stun.duration, heroDuration: w.stun.heroDuration } as AbilityLevel, t);
-        if (time > 0) this.applyBuffInternal(t, { kind: "stun", group: `field:${w.code}`, timeLeft: time, sourceId: w.casterId, art: w.stun.art, fx: w.stun.fx, buffId: w.stun.buffId });
+        if (time > 0) this.applyBuffInternal(t, { kind: "stun", group: `field:${w.code}`, timeLeft: time, sourceId: w.casterId, art: w.stun.art, fx: w.stun.fx, buffId: w.stun.buffId, level: w.stun.level });
       }
     }
     // Burn down trees too when the ability lists `tree` in Targets Allowed
@@ -24231,7 +24344,8 @@ export class SimWorld {
       const harmless = buff.kind === "dusted";
       if (!harmless && this.casting && src && src !== t && this.hostile(src, t)) this.provoke(t, src.id);
       if (buff.group === "ensnare" && src?.isCreep) this.noteEnsnared(src, t);
-      this.applyBuffInternal(t, buff.buffId === undefined && this.casting ? { ...buff, buffId: buffIdOf(this.casting.def, this.casting.rank) } : buff);
+      const c = this.casting;
+      this.applyBuffInternal(t, c ? { ...buff, buffId: buff.buffId ?? buffIdOf(c.def, c.rank), level: buff.level ?? buffLevel(c.def, c.rank) } : buff);
     },
     dispel: (t) => this.dispelUnit(t),
     endBuffGroup: (t, group) => {
@@ -24346,7 +24460,7 @@ export class SimWorld {
     inferno: (caster, def, rank, x, y) => this.startInferno(caster, def, rank, x, y),
     changeOwner: (u, owner, team) => this.changeUnitOwner(u, owner, team),
     techMeets: (player, id) => this.techMeets(player, id),
-    possess: (casterId, targetId, seconds) => this.beginPossession(casterId, targetId, seconds),
+    possess: (casterId, targetId, seconds, def) => this.beginPossession(casterId, targetId, seconds, def.id),
     convert: (casterId, targetId, typeId, seconds, art) => {
       const caster = this.units.get(casterId);
       if (!caster) return;
@@ -25566,7 +25680,7 @@ export class SimWorld {
     this.tickSpellFields(dt); // Blizzard-style repeating area effects
     this.tickLocustSwarms(dt); // …and the Locust Swarms: release, bite, carry home
     this.tickDrains(dt); // a drain moves what it takes, and a broken channel takes its buffs and beam down
-    this.tickPossessions(dt); // …and a Possession that survived its 4.5s changes hands
+    this.tickPossessions(dt); // …and a Possession held for its 4.5s sends her soul across
     this.tickConversions(dt); // …and a Dark Conversion's villager waking up a zombie
     this.tickTaunts(dt); // …and a Mountain Giant's Taunt pulsing again
     this.tickCouples(); // …and a Hippogryph that has reached its Archer
@@ -28197,6 +28311,8 @@ export class SimWorld {
         this.dropShotWard(p, t.x - dx * edge, t.y - dy * edge); // a Meat Wagon's cloud, at the wall it struck
         if (p.visual) {
           // nothing rides it — the spell already happened (missileBack)
+        } else if (p.possession) {
+          this.completePossession(p.id, t);
         } else if (p.spell) {
           // Spell missile (Storm Bolt/Death Coil): run the ability effect on impact.
           // Resolve the exact ability by id (several abilities share a base code).
@@ -29673,7 +29789,7 @@ export class SimWorld {
         if (extra > 0) this.landDamage(target, extra, attacker.id, false);
         this.applyBuffInternal(target, {
           kind: "slow", group: "coldarrow", timeLeft: dur || 4,
-          value: this.dataOf(lvl, 1, 0.3), value2: this.dataOf(lvl, 2, 0.3), sourceId: attacker.id, ...this.buffArtOf(def),
+          value: this.dataOf(lvl, 1, 0.3), value2: this.dataOf(lvl, 2, 0.3), sourceId: attacker.id, ...this.buffArtOf(def, orb.rank),
         });
         break;
       }
@@ -29689,7 +29805,7 @@ export class SimWorld {
         // kills, the blow's own arrow (arrowBlow) still raises the minion.
         if (target.hp > 0 && this.blackArrowTakes(target, lvl)) {
           target.blackArrow = { abilityId: def.id, rank: orb.rank, sourceId: attacker.id, owner: attacker.owner, team: attacker.team };
-          this.applyBuffInternal(target, { kind: "mark", group: "blackarrow", timeLeft: dur || 2, sourceId: attacker.id, ...this.buffArtOf(def) });
+          this.applyBuffInternal(target, { kind: "mark", group: "blackarrow", timeLeft: dur || 2, sourceId: attacker.id, ...this.buffArtOf(def, orb.rank) });
         }
         break;
       }
@@ -29706,7 +29822,7 @@ export class SimWorld {
         if (target.hp > 0) {
           this.applyBuffInternal(target, {
             kind: "mark", group: "incinerate", timeLeft: dur || 4, value: 0, value2: stacks,
-            sourceId: attacker.id, ...this.buffArtOf(def),
+            sourceId: attacker.id, ...this.buffArtOf(def, orb.rank),
           });
           target.incinerate = { abilityId: def.id, rank: orb.rank, sourceId: attacker.id };
         }
@@ -29959,9 +30075,10 @@ export class SimWorld {
   /** The persistent models a buff-carrying orb hangs on its victim — its own `buffid1` row's
    *  art, exactly as every other buff resolves it. Never the ability's `Targetart`: for an
    *  orb that field is the model worn by the CARRIER (see orbAttachments). */
-  private buffArtOf(def: AbilityDef, rank = 1): { art?: string; fx?: BuffFx[]; buffId: string } {
+  private buffArtOf(def: AbilityDef, rank?: number): { art?: string; fx?: BuffFx[]; buffId: string; level?: number } {
     const buffId = buffIdOf(def, rank);
-    return def.buffFx?.length ? { art: def.buffArt, fx: def.buffFx, buffId } : { buffId };
+    const level = rank === undefined ? undefined : buffLevel(def, rank); // never a guess: no rank, no "Level:"
+    return def.buffFx?.length ? { art: def.buffArt, fx: def.buffFx, buffId, level } : { buffId, level };
   }
 
   /**
@@ -31525,7 +31642,8 @@ export class SimWorld {
     // Artillery attacks splatter and do not leave corpses behind", Liquipedia's Weapon Types).
     // Not a building: a shelled Town Hall still collapses through its own Death clip.
     // …and a body TRANSMUTE melted goes the same way, minus the burst: it turned into the coins
-    // transmuteInternal puts where it stood (issue #204).
+    // transmuteInternal puts where it stood (issue #204). A Banshee's does too, spent on the
+    // body she took (completePossession).
     const melted = this.meltId === u.id;
     const corpseBefore = this.nextCorpseId; // did spawnCorpse below lay one? (unitLeftGame)
     // …and so does a body INCINERATE burned up ("it is incinerated", the ability's Ubertip): it

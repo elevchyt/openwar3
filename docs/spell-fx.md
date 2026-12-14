@@ -347,6 +347,17 @@ in the world has to go with it. There are two shapes, and they need different te
   friend's bar, it never drains it. The art stays with the role either way. Which of
   `DRAB,DRAL,DRAM` and which buff trio it wears follow from the same numbers.
 
+* **Possession** (`Aps2`) — a hold first and a missile LAST. Measured on the 1.30.4 client
+  (2026-12-14, a trigger log beside a recording): the Banshee channels for `Dur1` 4.5 s looping
+  her "Spell - Wail" clip, with `PossessionTarget.mdl` over the body and `PossessionCaster.mdl`
+  over her (one per unit: the target wears buff row 1, the caster row 2). The body is stunned and
+  nothing can touch it; she takes ×1.66; a Stop, or her death, lets it go. Only when the hold is
+  over does `PossessionMissile.mdl` fly, at `Missilespeed` 1500, and her body is gone as it leaves.
+  The body changes hands where the missile LANDS, and the Banshee dies there with no killer, no
+  clip and no corpse; a player who had her selected has the taken unit selected instead. Reign of
+  Chaos's `Apos` is the same ending with no hold in front of it. `SimWorld.beginPossession`,
+  `tools/sim-possession-test.cjs`.
+
 Not channelled, despite looking it: Flame Strike, Locust Swarm, Bladestorm (the
 Blademaster keeps moving), Immolation, Cluster Rockets.
 

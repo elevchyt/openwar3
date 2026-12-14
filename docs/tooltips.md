@@ -386,3 +386,35 @@ a source that is gone or NEUTRAL PASSIVE (a Fountain of Health's aura) falls bac
 a stun, a slow, a damage-over-time is negative whoever cast it. It is decided on the authority
 and crosses the wire as a bit (codec 16), because a client may not see the caster to ask, and
 `UnitRemoveBuffsEx`/`UnitCountBuffsEx` sort on the same stamp.
+
+Under the title, a buff whose ability has MORE THAN ONE rank prints a line of its own,
+`COLON_LEVEL_FORMAT` "Level: 2" — grey, the number white — half a line clear of the title and of
+the body (read off the same client, 2026-12-14). Devotion Aura, Brilliance Aura and Frost Armor
+carry it, at rank 1 as well; War Drums, Bloodlust, Slow and Unholy Frenzy, which have one rank,
+do not (`spells.ts buffLevel`). The rank is stamped on the buff where it is laid
+(`SimBuff.level`) and crosses the wire with it (codec 20). Of two sources of one aura it is the
+stronger's.
+
+## A caster's Rank card
+
+A trainable caster (Priest, Sorceress, Shaman, Witch Doctor, Spirit Walker, both Druids, Banshee,
+Necromancer…) has a third block where a hero has its attributes: `SimpleInfoPanel.fdf`
+`SimpleInfoPanelIconRank`, the Damage block's shape over `COLON_RANK`. Everything in it is the
+type's own: the icon is `Casterupgradeart` (and a type that states none has no block), the name
+`Casterupgradename` = Initiate / Adept / Master, and the number in the corner box is the OWNER's
+level of the `caster`-class research in the unit's `upgrades` (`SimUnit.casterUpgrade`, carried on
+the unit so that an enemy's can be read, like the attack and armour numbers). A map's edits reach
+it through `ucua`/`ucun`/`ucut`.
+
+Its slab, at 2, 1 and 0 (the client's own):
+
+    Rank:
+    Name:  Master                                    (grey)
+    Upgrade: Banshee Master Training - Level 2       (grey)
+    Spells:
+    - Curse …                                        Casterupgradetip at that level
+    <blank>
+    CASTER_UPGRADE_TIP                               from Adept up; an Initiate has none
+
+An Initiate's Upgrade line names the research he has NOT got, at 0: "Priest Adept Training -
+Level 0".

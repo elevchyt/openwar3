@@ -202,6 +202,9 @@ export interface HudSelection {
   armorUpgrade: number; // level of the owner's armour research; NEGATIVE = none reaches this unit
   attackUpgradeName: string; // that research's name at the owner's level ("" = none) — the slab's "Upgrade:" line
   armorUpgradeName: string;
+  /** A CASTER's rank (Initiate / Adept / Master), null for everything else: the owner's training
+   *  level, the card's art, the rank's name, the research's, and the spells it has so far. */
+  rank: { level: number; art: string; name: string; upgrade: string; spells: string } | null;
   armorTotal: number; // live armour, UNROUNDED — the Armor slab's "Damage Reduction"
   attackRange: number; // live weapon reach — "Range: Melee" at MeleeRangeMax or less
   attackCooldown: number; // live seconds between swings — the "Speed:" rung
@@ -265,8 +268,9 @@ export interface HudSelection {
   hexFrac: number;
   /** Active auras/buffs/debuffs, as the info panel's Status row shows them: the BUFF's
    *  own icon, name and tooltip body (`Buffart`/`Bufftip`/`Buffubertip`), and whether it is a
-   *  NEGATIVE one (SimBuff.hostile), which titles its tooltip red rather than green. */
-  buffs: Array<{ icon: string; name: string; tip: string; hostile: boolean }>;
+   *  NEGATIVE one (SimBuff.hostile), which titles its tooltip red rather than green. `level` is
+   *  the rank it was laid at, 0 for an ability with only one — the slab's "Level:" line. */
+  buffs: Array<{ icon: string; name: string; tip: string; hostile: boolean; level: number }>;
   /** Who is ABOARD a cargo hold — a Zeppelin's passengers, a Burrow's peons — for the cargo
    *  panel that replaces the stat lines while anybody is in there (docs/transports.md). Each
    *  entry is one passenger; `size` is the SEATS it takes (a Demolisher spans two slots, the
@@ -1536,6 +1540,7 @@ export class GameHud {
   private xpText!: HTMLDivElement; // "Level N  into/span" or "Summoned Unit (Ns)" — inside the bar
   private selStats!: HTMLDivElement;
   private attackStat!: StatBlock;
+  private rankStat!: StatBlock; // a caster's "Rank:" card, in the hero attributes' place
   /** The mine's "Gold:" row — `infocard-gold.blp` over COLON_GOLD, a Damage/Armor-shaped
    *  block shown only for a gold mine (and an Entangled / Haunted one with nobody inside). */
   private goldStat!: StatBlock;
@@ -3966,10 +3971,16 @@ export class GameHud {
     this.allyUpkeep = document.createElement("div");
     this.allyUpkeep.className = "hud-ally-upkeep";
     this.allyBox.appendChild(this.allyUpkeep);
-    rightCol.append(this.attrIconEl, this.attrLines, this.allyBox);
+    // A CASTER's rank: `SimpleInfoPanel.fdf` SimpleInfoPanelIconRank, the same block as Damage
+    // and Armor (icon, COLON_RANK over the name, the level in the icon's corner box), pinned
+    // where a hero's attributes go. No stock unit is both.
+    this.rankStat = makeStatBlock();
+    this.rankStat.row.hidden = true;
+    rightCol.append(this.rankStat.row, this.attrIconEl, this.attrLines, this.allyBox);
     this.bindStatTooltip(this.attackStat.icon, "attack");
     this.bindStatTooltip(this.armorStat.icon, "armor");
     this.bindStatTooltip(this.attrIconEl, "attributes");
+    this.bindStatTooltip(this.rankStat.icon, "rank");
     const cols = document.createElement("div");
     cols.className = "hud-stat-cols";
     cols.append(leftCol, rightCol);
@@ -4720,6 +4731,7 @@ export class GameHud {
     put(this.goldStat.label, "COLON_GOLD", "Gold:");
     put(this.attackStat.label, "COLON_DAMAGE", "Damage:");
     put(this.armorStat.label, "COLON_ARMOR", "Armor:");
+    put(this.rankStat.label, "COLON_RANK", "Rank:");
     put(this.selStatusLabel, "COLON_STATUS", "Status:");
   }
 
@@ -4789,6 +4801,7 @@ export class GameHud {
         this.selDesc.innerHTML = wc3ToHtml(sel.description); // Ubertip markup, as in-game
         this.attrIconEl.hidden = true;
         this.attrLines.hidden = true;
+        this.rankStat.row.hidden = true;
       } else if (sel.isMine) {
         // Gold mine: the real console's two stat blocks — "Gold:" over the figure beside
         // `infocard-gold.blp`, then "Armor:" over the red INVULNERABLE beside the mine's own
@@ -4802,6 +4815,7 @@ export class GameHud {
         this.attackStat.row.hidden = true;
         this.attrIconEl.hidden = true;
         this.attrLines.hidden = true;
+        this.rankStat.row.hidden = true;
         this.renderGoldStat(sel.goldRemaining);
         this.armorStat.row.hidden = false;
         this.setIcon(this.armorStat.icon, infocard("armor", sel.armorType, true));
@@ -4819,6 +4833,7 @@ export class GameHud {
         this.selCarry.hidden = true;
         this.attrIconEl.hidden = true;
         this.attrLines.hidden = true;
+        this.rankStat.row.hidden = true;
         // An Entangled Gold Mine with Wisps inside still says how much gold is left — on the
         // sub-line under its name, in the info panel's gold, "Gold:12450" (the reference shot
         // of the real client), with the crew's pockets taking the stat blocks' place.
@@ -5008,6 +5023,13 @@ export class GameHud {
         } else {
           this.attrIconEl.hidden = true;
           this.attrLines.hidden = true;
+        }
+        // A caster's Rank card: 0 / 1 / 2 in the box, and the rank's own name beside it.
+        this.rankStat.row.hidden = !sel.rank || sel.isHero;
+        if (sel.rank) {
+          this.setIcon(this.rankStat.icon, sel.rank.art);
+          this.rankStat.level.textContent = String(sel.rank.level);
+          this.rankStat.value.textContent = sel.rank.name;
         }
         if (sel.ally) this.renderAlly(sel.ally);
         this.renderStatus(sel.buffs);
@@ -5327,7 +5349,7 @@ export class GameHud {
   private refreshStatTooltip(): void {
     const which = this.statHover;
     if (!which) return;
-    const el = which === "attack" ? this.attackStat.icon : which === "armor" ? this.armorStat.icon : this.attrIconEl;
+    const el = which === "attack" ? this.attackStat.icon : which === "armor" ? this.armorStat.icon : which === "rank" ? this.rankStat.icon : this.attrIconEl;
     const sel = this.driver.selection();
     const html = sel && isHovered(el) && el.getClientRects().length > 0 ? this.statTooltipHtml(which, sel) : "";
     if (!html) {
@@ -5339,7 +5361,7 @@ export class GameHud {
   }
 
   /**
-   * The info panel's three hover slabs, composed as the game composes them — every word out of
+   * The info panel's four hover slabs, composed as the game composes them — every word out of
    * `UI\FrameDef\InfoPanelStrings.fdf` (plus `COLON_ARMOR`/`COLON_HERO_ATTRIBUTES` and the speed
    * words, which live in GlobalStrings), the bands out of `UI\MiscData.txt` [InfoPanel]:
    *
@@ -5352,12 +5374,22 @@ export class GameHud {
    *
    * and the hero's "Hero Attributes:" slab, one block per attribute with the PRIMARY one
    * flagged and carrying the damage line. The per-point numbers are MiscGame's, never retyped.
+   *
+   * A caster's "Rank:" slab, read off the 1.30.4 client at all three levels (2026-12-14):
+   *
+   *   Rank:
+   *   Name: Master                                          (grey)
+   *   Upgrade: Banshee Master Training - Level 2            (grey)
+   *   Spells:
+   *   - Curse …                                             Casterupgradetip at that level
+   *   <blank>
+   *   CASTER_UPGRADE_TIP                                    (from Adept up; not on an Initiate)
    */
   private statTooltipHtml(which: StatTip, sel: HudSelection): string {
     const str = (key: string): string => this.driver.uiString(key, "");
     const title = (html: string): string => `<div class="hud-tooltip-title">${html}</div>`;
-    const stats = (lines: string[]): string =>
-      `<div class="hud-tooltip-desc hud-tooltip-stats">${lines.filter(Boolean).map(wc3ToHtml).join("<br>")}</div>`;
+    const stats = (lines: string[], spaced = false): string =>
+      `<div class="hud-tooltip-desc hud-tooltip-stats${spaced ? " spaced" : ""}">${lines.filter(Boolean).map(wc3ToHtml).join("<br>")}</div>`;
     const tip = (key: string): string => {
       const t = str(key);
       return t ? `<div class="hud-tooltip-desc">${wc3ToHtml(t)}</div>` : "";
@@ -5391,6 +5423,17 @@ export class GameHud {
           upgrade(sel.armorUpgradeName, sel.armorUpgrade),
         ]) +
         tip(`ARMORTIP_${key}`)
+      );
+    }
+    if (which === "rank") {
+      const rank = sel.rank;
+      if (!rank) return "";
+      const body = [str("COLON_SPELLS"), rank.spells, rank.level > 0 ? `|n${str("CASTER_UPGRADE_TIP")}` : ""];
+      return (
+        title(wc3ToHtml(str("COLON_RANK"))) +
+        // Two spaces after "Name:", as the client's own line has.
+        stats([`${str("COLON_NAME")}\u00a0 ${rank.name}`, upgrade(rank.upgrade, rank.level)], true) +
+        `<div class="hud-tooltip-desc">${body.filter(Boolean).map(wc3ToHtml).join("<br>")}</div>`
       );
     }
     if (!sel.isHero) return "";
@@ -5429,7 +5472,7 @@ export class GameHud {
    *  over its `Buffubertip` ("This unit has Bloodlust; its attack rate and movement speed are
    *  increased.") — in the same slab above the command card every other HUD tooltip uses, the
    *  title green for a positive buff and red for a negative one. */
-  private renderStatus(buffs: Array<{ icon: string; name: string; tip: string; hostile: boolean }>): void {
+  private renderStatus(buffs: HudSelection["buffs"]): void {
     this.selStatus.hidden = buffs.length === 0;
     for (let i = 0; i < this.selStatusSlots.length; i++) {
       const slot = this.selStatusSlots[i];
@@ -5459,7 +5502,11 @@ export class GameHud {
         // own Status tooltip, read off the 1.30.4 client (Spirit Link / Bloodlust green,
         // Curse / Slow red). The Bufftip carries no colour code; the engine adds it.
         const tone = b.hostile ? "hud-tooltip-buff-negative" : "hud-tooltip-buff-positive";
-        this.setTooltip(`<div class="hud-tooltip-title ${tone}">${wc3ToHtml(b.name)}</div>${desc}`);
+        // "Level: 2" under it, grey with the number white (COLON_LEVEL_FORMAT carries the
+        // white itself), for a buff whose ability has more than one rank — SimBuff.level.
+        const word = fdfFormat(this.driver.uiString("COLON_LEVEL_FORMAT", "Level: |CFFFFFFFF%d|R"), b.level);
+        const level = b.level > 0 ? `<div class="hud-tooltip-desc hud-tooltip-stats spaced">${wc3ToHtml(word)}</div>` : "";
+        this.setTooltip(`<div class="hud-tooltip-title ${tone}">${wc3ToHtml(b.name)}</div>${level}${desc}`);
       };
       slot.onpointerleave = () => {
         this.buffHover = -1;
@@ -5868,7 +5915,7 @@ function makeStatBlock(): StatBlock {
   row.append(icon, text);
   return { row, icon, level, label: lab, value };
 }
-type StatTip = "attack" | "armor" | "attributes";
+type StatTip = "attack" | "armor" | "attributes" | "rank";
 
 /** The `InfoPanelStrings.fdf` suffix for each attack type (`DAMAGE_*`, `DAMAGETIP_*`). There is
  *  no SPELLS row in the file, so Spells reads as Magic — the same stand-in the icon makes. */

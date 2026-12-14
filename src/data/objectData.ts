@@ -28,7 +28,7 @@ import War3MapW3d from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3d/file";
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { PrimaryAttribute, toArmorType, toAttackType, toMoveType, toPrimaryAttribute, toRegenType, toWeaponType } from "./enums";
 import { gameNum } from "./gameplayConstants";
-import { heroUnitId, snapArmor, syncPrimaryWeapon, undeclaredSlot, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
+import { casterNames, casterTips, heroUnitId, snapArmor, syncPrimaryWeapon, undeclaredSlot, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
 import { emptyAbilityLevel, mdlPath, reReadAbilityBuffArt, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry, type BuffSource } from "./abilities";
 import { blankItemDef, type ItemDef, type ItemRegistry } from "./items";
 import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
@@ -173,6 +173,8 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   udea: (d, v) => { d.deathType = n(v); },
   // "Art - Special": what an exploding death leaves (SetUnitExploded).
   uspa: (d, v) => { d.specialArt = normModel(s(v)); },
+  // "Art - Caster Upgrade": the info panel's Rank card (UnitDef.casterUpgradeArt).
+  ucua: (d, v) => { d.casterUpgradeArt = normIcon(s(v)); },
   ubpx: (d, v) => { d.buttonX = n(v); },
   ubpy: (d, v) => { d.buttonY = n(v); },
   // "Art - Tinting Color" — three 0–255 channels written as three separate codes. Each lands
@@ -470,7 +472,7 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
   // Art we do not drive yet. Each names a real WC3 behaviour; the note is the feature that
   // has to exist before the field has anywhere to land.
   ubpr: "no per-bone art overrides (Boneprops)",
-  ucua: "no caster-upgrade art (Casterupgradeart)", ussi: "no score screen (ScoreScreenIcon)",
+  ussi: "no score screen (ScoreScreenIcon)",
   utaa: "no per-unit Targetart hook",
   uept: "no elevation sampling (elevPts)", uerd: "no elevation sampling (elevRad)",
   ufrd: "fog radius is taken from sight, not fogRad",
@@ -513,13 +515,12 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
 
   // Text we do not print yet.
   ides: "Description — the HUD prints Ubertip (utub), which IS applied",
-  ucun: "no caster-upgrade name (Casterupgradename)", ucut: "no caster-upgrade tip (Casterupgradetip)",
   upru: "nameCount — the proper-name pool's length is taken from upro itself",
 };
 
 /** The five codes `applyMods` folds in after the loop, plus the text codes it resolves
  *  through the .wts. Listed for the coverage test — they are handled, just not in UNIT_SETTERS. */
-export const UNIT_DEFERRED_FIELDS = ["uhpm", "umpm", "udef", "ua1b", "ua2b", "unam", "upro", "utip", "utpr", "uawt", "utub", "uhot"];
+export const UNIT_DEFERRED_FIELDS = ["uhpm", "umpm", "udef", "ua1b", "ua2b", "unam", "upro", "utip", "utpr", "uawt", "utub", "uhot", "ucun", "ucut"];
 
 /**
  * Apply one modified object's field overrides onto a UnitDef (mutated in place).
@@ -564,6 +565,10 @@ function applyMods(def: UnitDef, mods: Array<{ id: string; value: Val }>, trigSt
       case "uawt": def.awakenTip = trigStr(s(m.value)); continue; // Awakentip — and the TAVERN's
       case "utub": def.description = trigStr(s(m.value)); continue;
       case "uhot": def.hotkey = (trigStr(s(m.value)).trim()[0] ?? "").toUpperCase(); continue;
+      // The caster's Rank block: a name and a spell list per research level. Resolved BEFORE
+      // splitting, as `upro` is — the whole list is one TRIGSTR_.
+      case "ucun": def.casterUpgradeNames = casterNames(trigStr(s(m.value))); continue;
+      case "ucut": def.casterUpgradeTips = casterTips(trigStr(s(m.value))); continue;
       case "uhpm": rawHp = n(m.value); continue;
       case "umpm": rawMana = n(m.value); continue;
       case "udef": rawArmor = n(m.value); continue;

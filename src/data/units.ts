@@ -241,6 +241,14 @@ export interface UnitDef {
    *  `[hfoo] Specialart=…\HumanLargeDeathExplode.mdl`. Played by SimWorld.kill for a unit a script
    *  marked with `SetUnitExploded`. "" for a row that names none (optional, as on a stub row). */
   specialArt?: string;
+  /** A CASTER's Rank block on the info panel (hud.ts `rankStat`) — the card icon (UnitFunc
+   *  `Casterupgradeart`, `infocard-banshee.blp`), and per research level the rank's name and
+   *  the spells it has (UnitStrings `Casterupgradename=Initiate, Adept, Master`,
+   *  `Casterupgradetip="- Curse","- Curse|n- Anti-magic Shell",…`). Nineteen stock rows state
+   *  them, level 0 first. Absent on every other type (optional, as on a stub row). */
+  casterUpgradeArt?: string;
+  casterUpgradeNames?: string[];
+  casterUpgradeTips?: string[];
   description: string; // command-card tooltip body (UnitStrings "Ubertip"), WC3 markup intact
   // The command-card tooltip TITLE, exactly as the game writes it (UnitStrings
   // "Tip"): "Train |cffffcc00P|reasant" / "Build |cffffcc00F|rarm". It already
@@ -815,6 +823,13 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
       armorSound: soundBase(u ? str(u, "armor") : ""),
       icon: fn ? str(fn, "art") : "",
       specialArt: fn ? mdxPath(str(fn, "specialart")) : "",
+      ...(fn && str(fn, "Casterupgradeart")
+        ? {
+            casterUpgradeArt: str(fn, "Casterupgradeart"),
+            casterUpgradeNames: casterNames(strings ? str(strings, "Casterupgradename") : ""),
+            casterUpgradeTips: casterTips(strings ? str(strings, "Casterupgradetip") : ""),
+          }
+        : {}),
       // Tooltip text (Name/Tip/Ubertip/Hotkey) lives in the per-race *UnitStrings*
       // INI, NOT the *UnitFunc* INI (which only holds art/buttonpos/missile). The
       // description was previously read from `fn` → always empty → generic fallback.
@@ -1020,6 +1035,18 @@ export function syncPrimaryWeapon(def: UnitDef): void {
 function soundBase(v: string): string {
   const s = (v || "").trim();
   return s === "_" || s === "-" ? "" : s;
+}
+
+/** `Casterupgradename=Initiate, Adept, Master` — one name per research level, level 0 first. */
+export function casterNames(v: string): string[] {
+  return v.split(",").map((s) => s.replace(/^\s*"|"\s*$/g, "").trim()).filter(Boolean);
+}
+
+/** `Casterupgradetip="- Curse","- Curse|n- Anti-magic Shell",…` — one QUOTED body per level. The
+ *  seam is the `","` between them, as in upgrades.ts `quotedList`: a spell's name may hold a
+ *  comma of its own. */
+export function casterTips(v: string): string[] {
+  return v ? v.split(/"\s*,\s*"/).map((s) => s.replace(/^\s*"|"\s*$/g, "").trim()) : [];
 }
 
 // WC3 tooltip text (Tip/Ubertip) uses |cAARRGGBB…|r colour codes and |n line

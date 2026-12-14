@@ -108,7 +108,7 @@ function snapshot(w) {
   const out = [];
   for (const u of w.units.values()) {
     out.push(u.id, u.typeId, u.owner, u.x, u.y, u.hp, u.maxHp, u.maxMana, u.armor, u.bonusArmor,
-      u.speed, u.sightDay, u.sightNight, u.attackUpgrade, u.armorUpgrade,
+      u.speed, u.sightDay, u.sightNight, u.attackUpgrade, u.armorUpgrade, u.casterUpgrade,
       u.weapons.map((x) => `${x.enabled}:${x.dice}:${x.range}:${x.damage}`).join("|"));
   }
   return JSON.stringify(out);
@@ -168,14 +168,14 @@ function scenario(cached, steps, timed) {
   const at = (s) => JSON.parse(a.trace[s]);
   const statsOf = (s, type, owner) => {
     const f = at(s);
-    for (let i = 0; i < f.length; i += 16) if (f[i + 1] === type && f[i + 2] === owner) return f.slice(i, i + 16);
+    for (let i = 0; i < f.length; i += 17) if (f[i + 1] === type && f[i + 2] === owner) return f.slice(i, i + 17);
     return null;
   };
   const foot59 = statsOf(59, "hfoo", 0), foot61 = statsOf(61, "hfoo", 0);
   check("research landing mid-fight moved a stat (the invalidation ran)",
-    !!foot59 && !!foot61 && foot59[15] !== foot61[15], `${foot59?.[15]} → ${foot61?.[15]}`);
+    !!foot59 && !!foot61 && foot59[16] !== foot61[16], `${foot59?.[16]} → ${foot61?.[16]}`);
   const prie179 = statsOf(179, "hmpr", 1), prie181 = statsOf(181, "hmpr", 1);
-  check("renw woke the dormant slot", !!prie181 && /^true:.*\|true:/.test(prie181[15]) && !/\|true:/.test(prie179?.[15] ?? ""));
+  check("renw woke the dormant slot", !!prie181 && /^true:.*\|true:/.test(prie181[16]) && !/\|true:/.test(prie179?.[16] ?? ""));
 }
 
 // --- the cache against the sum itself, after every kind of write ---------------------------

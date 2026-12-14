@@ -250,11 +250,12 @@ export interface SpellApi {
   changeOwner(unit: SimUnit, owner: number, team: number): void;
   /** SimWorld.techMeets — does `player` meet an id's `Requires`? */
   techMeets(player: number, id: string): boolean;
-  /** Start a Possession (`Aps2`): after `seconds`, IF both bodies are still standing, the
-   *  target changes hands permanently and the caster is destroyed. The stuns and the
-   *  vulnerability that hold the two of them there are the handler's; this is the clock, and
-   *  it lives on the world because either end can die inside it. */
-  possess(casterId: number, targetId: number, seconds: number): void;
+  /** Start a Possession (`Aps2`, `Apos`) of `seconds`. If it is held that long with both bodies
+   *  still standing, the caster leaves her own body as `def`'s missile and the target changes
+   *  hands where it lands (SimWorld.possessions). The buffs the two of them wear meanwhile are
+   *  the handler's; this is the clock, and it lives on the world because either end can die
+   *  inside it. */
+  possess(casterId: number, targetId: number, seconds: number, def: AbilityDef): void;
   /** Dark Conversion (`ANdc`): after `seconds` asleep, IF the body is still standing it becomes
    *  a `typeId` of `owner`'s, wearing `art` as it turns. The clock is the world's for the same
    *  reason a Possession's is — the sleeper can be killed inside it. */
@@ -399,6 +400,9 @@ export interface SimBuffInit {
    *  row can name and describe it the way the game does — see `fx(def)`, which supplies
    *  it alongside the art, and AbilityRegistry.buff(). */
   buffId?: string;
+  /** The RANK this buff was laid at, of an ability that has more than one — see SimBuff.level
+   *  and `buffLevel`. A handler need not say: `applyBuff` fills it in from the cast. */
+  level?: number;
   delay?: number; // seconds before the effect engages (Wind Walk's Transition Time)
   /** Marks a Shadow Meld invisibility, which also breaks on MOVEMENT and at DAWN
    *  (world.ts tickMeld). See SimBuff.meld. */
@@ -485,6 +489,17 @@ function shackleFx(
   return { art: list[0].path, fx: list, buffId };
 }
 
+/**
+ * The "Level:" a buff of this ability prints on the info panel, or undefined for none.
+ *
+ * Read off the 1.30.4 client (2026-12-14): the Status tooltip carries the line for every buff
+ * whose ability has MORE THAN ONE rank (Devotion Aura, Brilliance Aura, Frost Armor) and leaves
+ * it out for a single-rank one (War Drums, Bloodlust, Slow, Unholy Frenzy).
+ */
+export function buffLevel(def: AbilityDef, rank: number): number | undefined {
+  return def.levelData.length > 1 ? rank : undefined;
+}
+
 /** An ability's buff row (`buffid<rank>`, first of the list). Rank is rarely worth passing:
  *  no stock ability changes which buff it applies between ranks — the LEVELS of a spell
  *  differ in numbers, not in the state they put the target in. */
@@ -518,13 +533,13 @@ export interface SpellFieldInit {
   //                            budget evenly — Blizzard's 30/wave hits 5 units for full, 10 for 15.
   buildingReduction?: number; // "Building Reduction": the SHARE of the wave's damage a BUILDING
   //                             takes (0.5 → half, Starfall's 0.35 → 35%). 0/absent = full.
-  dot?: { dps: number; duration: number; heroDuration: number; group: string; art: string; buffId: string }; // per-wave
+  dot?: { dps: number; duration: number; heroDuration: number; group: string; art: string; buffId: string; level?: number }; // per-wave
   //       burn left on everything the wave hits (Rain of Fire's "and N damage per second for 3 seconds").
   /** A STUN laid on every non-building a wave hurts — Volcano's "causing N damage to each
    *  target and stunning it for `Dur1` seconds" (2, `HeroDur1` 1 on a hero or a resistant
    *  body, the `dur` rule). Re-laid by each wave, like `dot`. */
   stun?: {
-    duration: number; heroDuration: number; art: string; fx: BuffFx[]; buffId: string;
+    duration: number; heroDuration: number; art: string; fx: BuffFx[]; buffId: string; level?: number;
     /** Laid ONCE on a body, by the first wave that hurts it, rather than re-laid by each: Cluster
      *  Rockets' "stunning them for <ANcs,Dur1> second" over ground that burns for as long again.
      *  The ids it has been laid on. */
@@ -595,7 +610,7 @@ export interface SpellFieldInit {
   /** The buff a healed unit WEARS for as long as the waves keep reaching it — re-applied each
    *  wave for a little over one interval, so its model holds its Stand while the unit stays in
    *  and plays its Death once the waves stop coming (Tranquility's `[AEtr]` TranquilityTarget). */
-  healBuff?: { group: string; art: string; fx: BuffFx[]; buffId: string };
+  healBuff?: { group: string; art: string; fx: BuffFx[]; buffId: string; level?: number };
   /** A model played on every unit a HEALING wave reaches, once per wave — Healing Spray's
    *  `[XNhs] Specialart = HealTarget.mdl`, the flash of the bottle breaking over it. */
   healArt?: string;
@@ -605,7 +620,7 @@ export interface SpellFieldInit {
    * interval — so it is worn for exactly as long as the field runs and comes off a beat after
    * the field ends, however it ends (Cloud, `Aclf`). No damage, no impact, nothing provoked.
    */
-  holdBuff?: { kind: BuffKind; value: number; group: string; art: string; fx: BuffFx[]; buffId: string };
+  holdBuff?: { kind: BuffKind; value: number; group: string; art: string; fx: BuffFx[]; buffId: string; level?: number };
   /** Each wave SUMMONS instead of striking. `cast`: the wave is another ability's effect, cast by
    *  the field's caster at a random spot in the circle (Rain of Chaos's DataA, an Inferno each
    *  wave). `units`: the wave is `min`..`max` of `types`, each type rolled per body, stepping out
@@ -1069,7 +1084,7 @@ function waveField(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number
     impactDelay: SHARD_FALL,
     buildingReduction: d(lvl, 3, 0), // DataD
     maxDamagePerWave: d(lvl, 5, 0), // DataF (0 = uncapped)
-    dot: dps > 0 ? { dps, duration: lvl.duration || 3, heroDuration: lvl.heroDuration || lvl.duration || 3, group: def.code, art: def.buffArt, buffId: buffIdOf(def, rank) } : undefined,
+    dot: dps > 0 ? { dps, duration: lvl.duration || 3, heroDuration: lvl.heroDuration || lvl.duration || 3, group: def.code, art: def.buffArt, buffId: buffIdOf(def, rank), level: buffLevel(def, rank) } : undefined,
   });
 }
 
@@ -1175,9 +1190,9 @@ export function drainTag(casterId: number): string {
 export const DRAIN_GROUP = "drain";
 /** The buff group a Cannibalize meal carries, so a broken channel strips that and nothing else. */
 export const CANNIBALIZE_GROUP = "cannibalize";
-/** The non-stacking key the two halves of a Possession wear — the stun on the body and the
+/** The non-stacking key the two halves of a Possession wear — the hold on the body and the
  *  vulnerability on the Banshee. One key so `SimWorld.stripPossession` can lift both off in a
- *  single pass when the soul changes hands. */
+ *  single pass, when the soul changes hands or the channel is broken. */
 export const POSSESSION_GROUP = "possession";
 
 /** Seconds between a chain's bounces. Chain Lightning and Healing Wave visibly WALK down
@@ -2566,7 +2581,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       damagePerWave: 0, waves: Math.max(1, Math.round(total / interval)), interval,
       casterId: caster.id, art: "", loopSound: fieldLoop(def), casterArt: fieldArt(def),
       healPerWave: d(lvl, 0, 40), buildingReduction: d(lvl, 2, 1),
-      healBuff: { group: "tranquility", art: worn.art, fx: worn.fx, buffId: worn.buffId },
+      healBuff: { group: "tranquility", art: worn.art, fx: worn.fx, buffId: worn.buffId, level: buffLevel(def, rank) },
     });
   },
 
@@ -2602,7 +2617,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       thrown: { speed: def.missileSpeed, arc: def.missileArc },
       healPerWave: d(lvl, 0, 30), maxHealPerWave: cap > 0 ? cap / waves : 0,
       healArt: def.fxSpecialArt || undefined,
-      healBuff: { group: "healingspray", art: worn.art, fx: worn.fx, buffId: worn.buffId },
+      healBuff: { group: "healingspray", art: worn.art, fx: worn.fx, buffId: worn.buffId, level: buffLevel(def, rank) },
     });
   },
 
@@ -3003,7 +3018,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       code: def.code, x: ctx.x, y: ctx.y, area, delay,
       damagePerWave: d(lvl, 0, 11.25), waves: Math.max(1, Math.floor((d(lvl, 5, 1.01) || 1.01) / interval + 1e-6)), interval,
       maxDamagePerWave: d(lvl, 3, 0), buildingReduction: d(lvl, 4, 1),
-      stun: { duration: lvl.duration, heroDuration: lvl.heroDuration, art: worn.art, fx: worn.fx, buffId: buffIdOf(def, rank), hit: [] },
+      stun: { duration: lvl.duration, heroDuration: lvl.heroDuration, art: worn.art, fx: worn.fx, buffId: buffIdOf(def, rank), level: buffLevel(def, rank), hit: [] },
       casterId: caster.id, art: def.missileArt ? "" : fieldArt(def), waveSound: !def.missileArt,
     });
   },
@@ -3049,7 +3064,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       interval: d(lvl, 2, 5) || 5, delay: VOLCANO.delay,
       buildingReduction: d(lvl, 3, 2), // a SHARE of the wave, so 2 is the row's "2 times more"
       halfRing: { fullRadius: VOLCANO.full, factor: d(lvl, 5, 0.5) },
-      stun: { duration: lvl.duration, heroDuration: lvl.heroDuration, ...fx(def) },
+      stun: { duration: lvl.duration, heroDuration: lvl.heroDuration, ...fx(def), level: buffLevel(def, rank) },
       casterId: caster.id, art: fieldArt(def), loopSound: fieldLoop(def), skipEthereal: true,
       unchanneled: !pc || pc.code !== def.code,
       centerDestructible: lvl.summon, centerSplat: VOLCANO.splat, endArt: def.fxSpecialArt,
@@ -3859,10 +3874,24 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   DataB "Damage Multiplier"    1.66    ← what she takes while she is doing it
   //   Dur1                         4.5     Rng1 350     targs1 ground,nonhero,enemy,organic
   //
+  //   DataC "Target Is Invulnerable"  1    DataD "Target Is Magic Immune"  1
+  //   BuffID1 = Bpos,Bpoc          ← the victim's row, then "Buff for looping caster art"
+  //
   // `ground` and `nonhero` in the flags already refuse a flier and a hero, so only the creep
-  // cap needs saying here. The stuns are the spell's OWN effect and land now; the handover is
-  // four and a half seconds away and belongs to the world, because the answer depends on
-  // whether both bodies are still standing when it arrives (api.possess → tickPossessions).
+  // cap needs saying here.
+  //
+  // The comments column calls it "Possession (Channeling)", and that is what the 1.30.4 client
+  // does (measured 2026-12-14 with a trigger log and a screen recording): the Banshee is not
+  // stunned, she HOLDS the cast — her order stays `possession`, her channel clip loops, and a
+  // Stop, an order or a stun ends it there and then, with both buffs gone and the mana spent.
+  // The two rows of art are up for the whole hold, one over each head:
+  //
+  //     [Bpos] Targetart = PossessionTarget.mdl   Targetattach = overhead
+  //     [Bpoc] Targetart = PossessionCaster.mdl   Targetattach = overhead
+  //
+  // and NO missile flies at the cast: `Missileart` is her soul leaving at the end of it, which
+  // is the world's half (api.possess → SimWorld.possessions), because the answer depends on
+  // whether both bodies are still standing when it arrives.
   Aps2: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t) return;
@@ -3870,14 +3899,21 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const cap = d(lvl, 0, 5);
     if (t.isHero || (t.isCreep && t.level > cap)) return;
     const hold = lvl.duration || 4.5;
+    const own = { group: POSSESSION_GROUP, timeLeft: hold, sourceId: caster.id };
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
-    api.applyBuff(t, { kind: "stun", group: POSSESSION_GROUP, timeLeft: hold, sourceId: caster.id, ...fx(def) });
-    api.applyBuff(caster, { kind: "stun", group: POSSESSION_GROUP, timeLeft: hold, sourceId: caster.id });
+    api.applyBuff(t, { kind: "stun", ...own, ...fx(def) });
+    // Out of everybody's reach while it lasts: 50 chaos and 50 magic damage both did nothing to
+    // the body in the measurement above.
+    if (d(lvl, 2, 1) > 0) api.applyBuff(t, { kind: "invuln", ...own });
+    if (d(lvl, 3, 1) > 0) api.applyBuff(t, { kind: "magicImmune", ...own });
     // DataB is a MULTIPLIER (1.66×), and `vuln` is the fraction of EXTRA damage taken — so it
     // is the multiplier minus one, the same reading Berserk's +50% gets. This is what makes
-    // killing her inside the channel the counterplay it is meant to be.
-    api.applyBuff(caster, { kind: "vuln", group: POSSESSION_GROUP, timeLeft: hold, sourceId: caster.id, value: Math.max(0, d(lvl, 1, 1.66) - 1) });
-    api.possess(caster.id, t.id, hold);
+    // killing her inside the channel the counterplay it is meant to be. It is also the buff
+    // that wears HER art: the second of the two rows, never `fx(def)`, which is the victim's.
+    const casterRow = lvl.buffs[1] ?? "Bpoc";
+    const casterFx = api.buffFxOf(casterRow);
+    api.applyBuff(caster, { kind: "vuln", ...own, value: Math.max(0, d(lvl, 1, 1.66) - 1), art: casterFx[0]?.path ?? "", fx: casterFx, buffId: casterRow });
+    api.possess(caster.id, t.id, hold, def);
   },
 
   // Charm (Dark Ranger, ult) — take control of a non-hero enemy of level ≤ dataA. The unit
@@ -4537,7 +4573,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       damagePerWave: 0, waves: Math.max(1, Math.round(total / interval)), interval,
       casterId: caster.id, art: "", loopSound: fieldLoop(def),
       centerArt: fieldArt(def),
-      holdBuff: { kind: "prevent", value: d(lvl, 0, 2), group: "cloud", buffId: buffIdOf(def, rank), art: def.buffArt, fx: def.buffFx },
+      holdBuff: { kind: "prevent", value: d(lvl, 0, 2), group: "cloud", buffId: buffIdOf(def, rank), level: buffLevel(def, rank), art: def.buffArt, fx: def.buffFx },
       unchanneled: !pc || pc.code !== def.code,
       targetFlags: def.targetFlags,
     });
@@ -4696,8 +4732,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
 
   // Possession (`Apos`) — the Reign of Chaos Banshee's. The TFT `Aps2` beside it adds the hold
   // and the vulnerability; this row has neither: `Dur1` 0 and one column, DataA "Maximum Creep
-  // Level" 5. Its `Cast1` 1 is the wind-up (tickCast), and once it lands the soul changes hands
-  // at once — the same world clock (SpellApi.possess) run for no seconds at all.
+  // Level" 5. Its `Cast1` 1 is the wind-up (tickCast), and once that is out her soul leaves at
+  // once — the same world clock (SpellApi.possess) run for no seconds at all, with the same
+  // ending: hidden, the missile, the change of hands where it lands (measured on 1.30.4).
   Apos: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t) return;
@@ -4709,7 +4746,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       api.applyBuff(t, { kind: "stun", group: POSSESSION_GROUP, timeLeft: hold, sourceId: caster.id, ...fx(def) });
       api.applyBuff(caster, { kind: "stun", group: POSSESSION_GROUP, timeLeft: hold, sourceId: caster.id });
     }
-    api.possess(caster.id, t.id, hold);
+    api.possess(caster.id, t.id, hold, def);
   },
 
   // Submerge (`ANsu` — `Asb1` Myrmidon, `Asb2` Royal Guard, `Asb3` Snap Dragon) — the Burrow

@@ -325,7 +325,7 @@ const SIM_RENDER_QUEUES = new Set([
   "spellEffects", "spellSplats", "spellLightnings", "spellLightningStops", "castStarts", "castFires", "combatTexts",
   "refusals", "levelUps", "alerts", "powerupPickups", "itemSpawns", "itemRemovals", "deaths", "removals", "felled",
   "depleted", "morphs", "attackReveals", "deathReveals", "itemReveals", "researchCompletions", "buildCompletions",
-  "foodStalls", "mirrorMissiles", "addedMines", "deadStructures",
+  "foodStalls", "mirrorMissiles", "addedMines", "deadStructures", "possessed",
 ]);
 const EVENT_GAME_SAVE = 259;
 /** Catch-up steps allowed in one frame before the remainder is dropped. Without a cap, a
