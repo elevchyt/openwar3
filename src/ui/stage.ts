@@ -38,10 +38,26 @@ export function stageSize(): { w: number; h: number } {
   // No window is a headless test (tools/sim-options-test.cjs): the widest stage, the one the
   // Resolution rungs are named by.
   if (typeof window === "undefined") return { w: GAME_WIDTH, h: GAME_HEIGHT };
-  return {
-    w: window.innerWidth,
-    h: Math.min(window.innerHeight, window.innerWidth / MIN_GAME_ASPECT),
-  };
+  const [w, h] = windowSize();
+  return { w, h: Math.min(h, w / MIN_GAME_ASPECT) };
+}
+
+/** `innerWidth`/`innerHeight`, read once per resize. Asked every frame (the canvas's size, the
+ *  camera's aspect), and the read is not free: with anything in the page changed since the last
+ *  layout it lays the page out first, there and then — 12 ms a second on a phone. */
+let winSize: [number, number] | null = null;
+let winWatched = false;
+function windowSize(): [number, number] {
+  // A stand-in window with no events (the headless tests) is read as it is, every time.
+  if (typeof window.addEventListener !== "function") return [window.innerWidth, window.innerHeight];
+  if (!winWatched) {
+    winWatched = true;
+    const forget = (): void => void (winSize = null);
+    window.addEventListener("resize", forget);
+    window.visualViewport?.addEventListener("resize", forget);
+    screen.orientation?.addEventListener?.("change", forget);
+  }
+  return (winSize ??= [window.innerWidth, window.innerHeight]);
 }
 
 /** The stage's aspect (width / height), never narrower than 4:3. */

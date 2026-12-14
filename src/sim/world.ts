@@ -19944,7 +19944,11 @@ export class SimWorld {
       const range = inPlace ? lvl.castRange : this.autocastSearchRange(u, lvl.castRange);
       // What the player's OTHER casters of this ability are already on (issue #317): one Dryad
       // takes the Bloodlusted Grunt and the rest look for other work.
-      const claimed = this.autocastClaims(u, def.code);
+      // Taken lazily for the plain search below (`autocastTarget`): a walk over the world and the
+      // missiles, asked by every idle caster every step, and wanted only once a candidate in reach
+      // has passed every cheaper test — for most of them, never.
+      const claimLater = DISPEL_CODES.has(def.code) || def.code === "Asps";
+      const claimed = claimLater ? this.autocastClaims(u, def.code) : null;
       // A DISPEL IS NEITHER a friendly autocast nor a hostile one — it is BOTH, and it wants a
       // target with something on it. See `dispelAutocastTarget`; Abolish Magic (`Aadm`, the
       // Dryad's) is the one that reaches this, and it is the whole of what that unit does.
@@ -19970,7 +19974,7 @@ export class SimWorld {
         if (best) return this.issueCast(u.id, def.code, best.id, 0, 0, true);
         continue;
       }
-      const target = this.autocastTarget(u, range, friendly, def.code, F.has("self"), def.targetFlags, lowerIds(lvl.buffs), claimed);
+      const target = this.autocastTarget(u, range, friendly, def.code, F.has("self"), def.targetFlags, lowerIds(lvl.buffs), null, true);
       if (target) return this.issueCast(u.id, def.code, target.id, 0, 0, true);
     }
     return false;
@@ -20148,7 +20152,11 @@ export class SimWorld {
     return out;
   }
 
-  private autocastTarget(u: SimUnit, range: number, friendly: boolean, code: string, selfOk: boolean, flags: string[] = [], buffs: string[] = [], claimed: Set<number> | null = null): SimUnit | null {
+  /** `lazyClaims`: the other casters' claims are taken here, and only once a candidate in
+   *  reach has passed the cheap half of `autocastWants` (they are a walk over the world). The
+   *  answer is the one an up-front set gives: both tests are pure, so their order cannot change
+   *  it, and `creepNetRefused` — the one that keeps a record — still comes after both. */
+  private autocastTarget(u: SimUnit, range: number, friendly: boolean, code: string, selfOk: boolean, flags: string[] = [], buffs: string[] = [], claimed: Set<number> | null = null, lazyClaims = false): SimUnit | null {
     let best: SimUnit | null = null;
     let bestScore = friendly ? 1.999 : Infinity;
     /**
@@ -20189,10 +20197,26 @@ export class SimWorld {
     // to chase (threatTier's CREEP_SLOWED_TIER), so the debuff and the focus come together.
     const wantCampFight = !friendly && u.isCreep;
     let campFight: Set<number> | null = null;
+    let claims: Set<number> | null | undefined = lazyClaims ? undefined : claimed;
+    const claimedHas = (id: number): boolean => {
+      if (claims === undefined) claims = this.autocastClaims(u, code);
+      return !!claims && claims.has(id);
+    };
+    // autocastOutOfReach, inlined: this loop runs over the whole world for every idle caster on
+    // every step. The same two tests in the same arithmetic.
+    const fast = AutocastScan.fast;
+    const ux = u.x, uy = u.y, ur = u.radius;
     for (const t of this.autocastPool()) {
-      if (autocastOutOfReach(u, t, range)) continue;
-      if (claimed?.has(t.id)) continue;
-      if (!this.autocastWants(u, t, friendly, code, selfOk, flags, buffs)) continue;
+      if (fast) {
+        const lim = range + ur + t.radius + 1;
+        const dx = t.x - ux;
+        if (dx > lim || dx < -lim) continue;
+        const dy = t.y - uy;
+        if (dy > lim || dy < -lim) continue;
+      }
+      if (Math.hypot(t.x - ux, t.y - uy) - ur - t.radius > range) continue;
+      if (claims !== undefined && claims?.has(t.id)) continue;
+      if (!this.autocastWants(u, t, friendly, code, selfOk, flags, buffs, claims === undefined ? claimedHas : undefined)) continue;
       if (wantFight) fight ??= this.fightSides();
       if (wantCampFight) campFight ??= this.fightSides();
       if (friendly) {
@@ -20264,7 +20288,7 @@ export class SimWorld {
    *  the search so the APPROACH can re-ask it (see PendingCast.auto): a Priest halfway to a
    *  wounded ally that someone else just healed turns around instead of arriving to spend
    *  mana on a full-health unit. */
-  private autocastWants(u: SimUnit, t: SimUnit, friendly: boolean, code: string, selfOk: boolean, flags: string[], buffs: string[] = []): boolean {
+  private autocastWants(u: SimUnit, t: SimUnit, friendly: boolean, code: string, selfOk: boolean, flags: string[], buffs: string[] = [], claimedHas?: (id: number) => boolean): boolean {
     if (t.building || t.hp <= 0) return false;
     // Skip the caster unless the spell's flags permit self-targeting (a `self`
     // autocast like Priest Heal can pick itself when it's the most-hurt ally).
@@ -20291,6 +20315,7 @@ export class SimWorld {
       // nothing else: not a Peon that happens to be hurt, and not a Grunt standing about —
       // even one being hit — until it hits back (FIGHTER_BUFFS, issue #213).
       if (FIGHTER_BUFFS.has(code) && (t.isPeon || t.worker || !this.attackingEnemy(t))) return false;
+      if (claimedHas?.(t.id)) return false; // another caster's already (autocastTarget's lazy claims)
       return this.targetError(u, t, flags, code) === null;
     }
     if (!this.hostile(u, t) || t.invulnerable) return false;
@@ -20299,6 +20324,7 @@ export class SimWorld {
     // the Geomancer 50 mana it then lacks for the next body. (This read `u.buffs.length` — the
     // CASTER's list — so a caster wearing nothing re-cast on its own victim every time.)
     if (t.buffs.length && (this.findBuffFrom(t, u.id) || (buffs.length && t.buffs.some((b) => b.buffId && buffs.includes(b.buffId.toLowerCase()))))) return false;
+    if (claimedHas?.(t.id)) return false; // another caster's already (autocastTarget's lazy claims)
     if (this.targetError(u, t, flags, code) !== null) return false;
     // A creep's Ensnare goes on what ENTERS its reach after the fight has begun (creepNetRefused).
     if (this.creepNetRefused(u, code, t)) return false;
