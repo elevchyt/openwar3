@@ -13,8 +13,13 @@ import { matchHost, virtualMouse } from "./gamepad";
 //   tap, tap (quick) ............... double left click — every unit of that type on screen
 //   one finger, drag ............... the middle button held — WC3's drag-pan; on a menu, a
 //                                    scroll of the list under the finger
-//   two fingers, pinch ............. the wheel — zoom (ours, beyond the brief: a phone has no
-//                                    other way to reach it)
+//   two fingers, move .............. in a match, drag and zoom the map at once, each finger
+//                                    holding its own point of the ground; on a menu, the wheel
+//
+// The two-finger map gesture is the one thing NOT said as a mouse: the wheel zooms in rungs and
+// the middle button pans by a rate, and neither can keep a finger on its point of the map. It
+// speaks to the camera directly (`touchGrab`/`touchDrag`, render/mapViewer.ts), which solves for
+// the view that puts both held points back under their fingers, within the limits the mouse has.
 //
 // It does not invent a second input path. Every gesture is replayed through the GAMEPAD's drawn
 // cursor (`virtualMouse`, ui/gamepad.ts) — the same hit test, the same pointer/mouse/click
@@ -43,7 +48,7 @@ const DOUBLE_SLOP = 40;
 const HOLD_MS = 250;
 /** Two fingers that land within this of each other land TOGETHER: the click goes between them. */
 const TOGETHER_MS = 120;
-/** How far the fingers must spread or close before two fingers are a pinch, not a tap. */
+/** How far two fingers must spread, close or slide before they are a pinch, not a tap. */
 const PINCH_SLOP = 24;
 /** Pixels of spread per wheel notch. */
 const PINCH_NOTCH = 36;
@@ -56,7 +61,7 @@ type Mode =
   | "scroll" // a drag on a menu: the list under the finger scrolls
   | "hold" // the left button is held
   | "two" // two fingers down, not yet a tap or a pinch
-  | "pinch"
+  | "pinch" // two fingers hold the map (the touch camera); off a match, the wheel
   | "done"; // the gesture is spent; wait for every finger to come up
 
 const NO_MODS = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
@@ -75,9 +80,11 @@ let second = -1;
 let secondX = 0;
 let secondY = 0;
 let secondAt = 0;
-/** Finger spread when the pinch began, and the notches already sent. */
+/** Finger spread when the pinch began, and the notches already sent (the menu's wheel pinch). */
 let spread0 = 0;
 let notches = 0;
+/** The pinch holds the map (the touch camera) rather than turning the wheel. */
+let mapPinch = false;
 /** The last completed single tap, for the double tap. `mine`: it was on a gold mine and
  *  clicked nothing (`onEnd`), so its double tap is the mine's ONE click. */
 let lastTap: { x: number; y: number; at: number; mine?: boolean } | null = null;
@@ -125,6 +132,12 @@ function beginHold(): void {
   virtualMouse.press(0, NO_MODS, 1);
   if (lastX !== startX || lastY !== startY) virtualMouse.moveTo(lastX, lastY);
   lastTap = null;
+}
+
+/** Is the finger on the game world itself — not the console, a button or a dialog over it? */
+function onWorld(x: number, y: number): boolean {
+  const top = document.elementsFromPoint(x, y).find((el) => el.id !== "gamepad-veil" && !el.classList.contains("gamepad-cursor"));
+  return top?.id === "map"; // the match's canvas (index.html)
 }
 
 /** The nearest box under (`x`, `y`) that can scroll vertically, or null. */
@@ -189,6 +202,7 @@ function onStart(e: TouchEvent): void {
       const a = touchById(e.touches, first);
       spread0 = a ? spread(a, t) : 0;
       notches = 0;
+      mapPinch = false;
       lastTap = null;
     }
     // A third finger, or a second one landing on a drag already under way, changes nothing.
@@ -203,11 +217,22 @@ function onMove(e: TouchEvent): void {
     const b = touchById(e.touches, second);
     if (!t || !b) return;
     const d = spread(t, b) - spread0;
-    if (mode === "two" && Math.abs(d) > PINCH_SLOP) {
+    if (mode === "two") {
+      // Two fingers that MOVE are no longer a right click: spread, closed, or slid together.
+      // The pinch's own slop, not the single tap's: two fingers landing roll further than one.
+      const slid = Math.hypot(t.clientX - startX, t.clientY - startY) > PINCH_SLOP || Math.hypot(b.clientX - secondX, b.clientY - secondY) > PINCH_SLOP;
+      if (!slid && Math.abs(d) <= PINCH_SLOP) return;
       mode = "pinch";
       spread0 += Math.sign(d) * PINCH_SLOP;
+      // In a match, both hold the map from where they went DOWN, so nothing they moved is lost.
+      const host = matchHost();
+      mapPinch = !!host && onWorld(startX, startY) && host.touchGrab([[startX, startY], [secondX, secondY]]);
     }
     if (mode !== "pinch") return;
+    if (mapPinch) {
+      matchHost()?.touchDrag([[t.clientX, t.clientY], [b.clientX, b.clientY]]);
+      return;
+    }
     const want = Math.trunc((spread(t, b) - spread0) / PINCH_NOTCH);
     if (want === notches) return;
     // The wheel goes where the fingers are, as a mouse's does where the cursor is.
@@ -279,6 +304,11 @@ function onEnd(e: TouchEvent): void {
     mode = "done";
   }
 
+  if (mapPinch && (mode !== "pinch" || e.touches.length < 2)) {
+    // Either finger of the map's pinch lifting ends it: the camera stays where they left it.
+    matchHost()?.touchRelease();
+    mapPinch = false;
+  }
   if (e.touches.length === 0) {
     mode = "idle";
     first = -1;

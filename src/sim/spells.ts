@@ -403,6 +403,11 @@ export interface SimBuffInit {
   /** The RANK this buff was laid at, of an ability that has more than one — see SimBuff.level
    *  and `buffLevel`. A handler need not say: `applyBuff` fills it in from the cast. */
   level?: number;
+  /** The ability row and rank that laid it. See SimBuff.spell: `applyBuff` fills it in. */
+  spell?: string;
+  spellRank?: number;
+  /** How much larger the holder is drawn. See SimBuff.grow. */
+  grow?: number;
   delay?: number; // seconds before the effect engages (Wind Walk's Transition Time)
   /** Marks a Shadow Meld invisibility, which also breaks on MOVEMENT and at DAWN
    *  (world.ts tickMeld). See SimBuff.meld. */
@@ -726,6 +731,8 @@ export interface CastContext {
    *  (SimWorld.neutralCast). The building is still the caster; what it does is done FOR this
    *  player and their side, and paid for by them. */
   onBehalfOf?: { owner: number; team: number };
+  /** An AUTOCAST fired this, not an order — Spell Steal leaves some buffs to a manual cast. */
+  auto?: boolean;
 }
 
 type Handler = (api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, ctx: CastContext) => void;
@@ -1105,7 +1112,8 @@ function enemiesInArea(api: SpellApi, caster: SimUnit, def: AbilityDef, x: numbe
 /** Living allies of `caster` within `radius` of a point (optionally including the caster),
  *  filtered by the ability's Targets Allowed the same way. */
 function alliesInArea(api: SpellApi, caster: SimUnit, def: AbilityDef, x: number, y: number, radius: number, opts: { self?: boolean } = {}): SimUnit[] {
-  return api.unitsInArea(x, y, radius).filter((t) => (opts.self || t !== caster) && api.ally(caster, t) && api.admits(def, t) && api.allows(caster, def, t));
+  return api.unitsInArea(x, y, radius).filter((t) => (opts.self || t !== caster) && api.ally(caster, t) && api.admits(def, t) && api.allows(caster, def, t)
+    && !immuneToBuff(caster, t, def.code));
 }
 
 /** Units struck by a line from the caster toward (tx,ty): within `length` forward
@@ -1430,6 +1438,40 @@ export function worthDispelling(t: SimUnit, units: ReadonlyMap<number, SimUnit>,
 // Essence of Blight is NOT one: it takes no target, and its full-bar refusal is
 // `replenishRefusal`.
 export const HEAL_SPELLS = new Set(["Ahea", "Anhe"]);
+
+/**
+ * The spells a MAGIC-IMMUNE unit is closed to from its OWN side too, by base `code`. `[Amim]` is
+ * "Renders this unit immune to all spells", and the real client means it of a friend's buff: no
+ * Bloodlust, Inner Fire, Roar or Unholy Frenzy on a Destroyer, a Dryad or a Spell Breaker (the
+ * developer's observation; Wowpedia's Dryad page says the immunity blocks
+ * beneficial magic as well, and that a Dryad gets nothing from Roar).
+ *
+ * A LIST rather than "everything friendly", because what still works is the larger half and no
+ * column tells the two apart: the HEALS ("war3 makes an exception for 'healing' type spells" —
+ * Heal, Holy Light, Death Coil, Rejuvenation, Healing Wave), auras, the dispels, Absorb Mana,
+ * Replenish, the staves, loading and repair. Hostile spells never ask this (targetError).
+ * Aliases arrive under their base code: the creeps' copies, `AIuf` and `AIls` the items.
+ */
+const IMMUNE_REFUSES_BUFF = new Set([
+  "Ablo", // Bloodlust
+  "Ainf", // Inner Fire
+  "Aroa", // Roar
+  "ANbr", // Battle Roar
+  "Auhf", // Unholy Frenzy
+  "AUfa", "AUfu", // Frost Armor, and its autocast row
+  "Alsh", // Lightning Shield
+  "Aams", // Anti-magic Shell
+  "Aivs", // Invisibility
+  "Aspl", // Spirit Link
+  "AHbn", // Banish — no allegiance in its `targs1`, so it may be aimed at a friend
+]);
+
+/** Does `t`'s magic immunity refuse this friendly buff? Asked at the aimed door (`targetError`)
+ *  and by the handlers that hand a buff round an area. The caster's own body is let through:
+ *  what it does to itself is not a spell cast ON it. */
+export function immuneToBuff(caster: SimUnit, t: SimUnit, code: string): boolean {
+  return t.magicImmune && t !== caster && IMMUNE_REFUSES_BUFF.has(code);
+}
 
 /** Friendly buffs whose AUTOCAST is for a unit that is FIGHTING — Bloodlust (`Ablo`, the
  *  Shaman's, and the code behind the Ogre Magi's `ACbb`): attack speed and movement are worth
@@ -1849,12 +1891,13 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   },
 
   // Bloodlust (Shaman) — buff a friendly unit: +attack speed (dataA) and +move
-  // speed (dataB). haste buff: value = move fraction, value2 = attack fraction.
+  // speed (dataB). haste buff: value = move fraction, value2 = attack fraction. dataC (`Blo3`)
+  // is how much bigger the unit is drawn: 0.3 on all three stock rows, and on Frenzy's.
   Ablo: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t || !api.ally(caster, t)) return;
     const lvl = def.levelData[rank - 1];
-    api.applyBuff(t, { kind: "haste", group: "bloodlust", timeLeft: dur(lvl, t) || 60, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
+    api.applyBuff(t, { kind: "haste", group: "bloodlust", grow: d(lvl, 2, 0.3), timeLeft: dur(lvl, t) || 60, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
   },
 
   // Purge (Shaman) — strip ALL buffs from the target; an enemy is then slowed to a
@@ -1976,7 +2019,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const anchor = api.getUnit(ctx.targetId) ?? caster;
     const group = api
       .unitsInArea(anchor.x, anchor.y, lvl.area || 500)
-      .filter((t) => api.ally(caster, t) && !t.building && !t.isSummon)
+      .filter((t) => api.ally(caster, t) && !t.building && !t.isSummon && !immuneToBuff(caster, t, def.code))
       .slice(0, cap);
     if (group.length < 2) return;
     const ids = group.map((u) => u.id);
@@ -2244,7 +2287,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // only unit it can land on.
   Afzy: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
-    api.applyBuff(caster, { kind: "haste", group: "bloodlust", timeLeft: dur(lvl, caster) || 20, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
+    api.applyBuff(caster, { kind: "haste", group: "bloodlust", grow: d(lvl, 2, 0.3), timeLeft: dur(lvl, caster) || 20, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
   },
 
   // Unstable Concoction (Batrider) — the rider blows himself up: dataB damage to the target
@@ -3560,20 +3603,20 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // to the Destroyer." `targs1` = player,vuln,invu: one of YOUR units (targetAllowed answers
   // anyone else with `Targetowned`), from `Rng1` = 900, for no mana and no cooldown. The columns
   // are `DataA1` "Maximum Life Absorbed" = 0 and `DataB1` "Maximum Mana Absorbed" = 99999 — so
-  // all of it, and none of the life. ALL of it leaves the unit even when the Destroyer's pool
-  // cannot hold it: the ability takes rather than tops up, and the tooltip says "all mana".
+  // all of it, and none of the life. But never more than the Destroyer has ROOM for: 50 short of
+  // full, it takes 50 and the unit keeps the rest (the developer's observation of the real client).
   // `AbsorbManaBirthMissile.mdl` flies back from the unit drained (MISSILE_COMES_BACK).
   Aabs: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t || t === caster || t.hp <= 0) return;
     const lvl = def.levelData[rank - 1];
-    const mana = api.burnMana(t, d(lvl, 1, 99999));
+    const mana = api.burnMana(t, Math.min(d(lvl, 1, 99999), caster.maxMana - caster.mana)); // burnMana floors at 0
     const life = Math.min(Math.max(0, t.hp - 1), d(lvl, 0, 0));
     if (life > 0) {
       t.hp -= life;
       api.spellHeal(caster, life);
     }
-    if (mana > 0) caster.mana = Math.min(caster.maxMana, caster.mana + mana);
+    caster.mana += mana;
     if (mana > 0 || life > 0) api.missileBack(t, caster, def);
   },
 
@@ -4714,27 +4757,41 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // Spell Steal (`Asps`, the Blood Elf Spell Breaker) — "Steals a positive buff from an enemy unit
   // and applies it to a nearby friendly unit, or takes a negative buff from a friendly unit and
   // applies it to a nearby enemy unit." (HumanAbilityStrings)
-  //   Rng1 700 — the reach to the unit stolen FROM;  Area1 700 — "nearby", round that unit
-  // What is positive and what negative is who put it there — the rule `worthDispelling` already
-  // reads (a buff hung by the bearer's own side is one it wanted), and only what a dispel could
-  // take is stealable (`stealableBuff`). The buff goes over WHOLE — its kind, its numbers, the
-  // time it has left and its art — with the Spell Breaker as its new source, carried by the
-  // row's `Missileart` from the one body to the other (`SpellStealMissile.mdl`), and lands under
-  // `Targetart = …\SpellStealTarget.mdl` at `overhead`.
+  //   Rng1 700 — the reach to the unit stolen FROM;  Area1 700 — "nearby", round the Spell Breaker
+  // Which buff goes, and to whom, is `spellStealPlan`. The buff goes over WHOLE — every part of it
+  // (an Inner Fire is an armour buff and a damage one), its numbers and its art — with the Spell
+  // Breaker as its new source and its clock started again: "its duration is reset (applied for the
+  // full duration as if cast anew)" (Liquipedia, Spell Breaker), so a Slow sent back at a hero is
+  // the row's `HeroDur1` on him. It is carried by the row's `Missileart` from the one body to the
+  // other (`SpellStealMissile.mdl`) and lands under `Targetart = …\SpellStealTarget.mdl` at
+  // `overhead`. With nobody to take it the buff is simply gone, as by a dispel; the target art
+  // then plays on the unit it left.
   Asps: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t) return;
-    const plan = spellStealPlan(api, caster, def, rank, t);
+    const plan = spellStealPlan(api, caster, def, rank, t, !!ctx.auto);
     if (!plan) return;
-    const b = plan.buff;
-    api.takeBuff(t, b);
-    api.applyBuff(plan.to, {
-      kind: b.kind, group: b.group, timeLeft: b.timeLeft, sourceId: caster.id,
-      value: b.value, value2: b.value2, art: b.art, fx: b.fx, buffId: b.buffId,
-      ...(b.nonLethal ? { nonLethal: true } : {}),
-    });
-    api.missileBack(t, plan.to, def);
-    if (def.targetArt) api.emitEffect(def.targetArt, plan.to.x, plan.to.y, plan.to.id, 0, def.targetAttach);
+    const to = plan.to;
+    for (const b of plan.buffs) api.takeBuff(t, b);
+    if (!to) {
+      if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id, 0, def.targetAttach);
+      return;
+    }
+    for (const b of plan.buffs) {
+      const row = b.spell ? api.abilityOf(b.spell) : undefined;
+      const lvl = row ? lv(row, b.spellRank ?? 1) : undefined;
+      const init: SimBuffInit = {
+        kind: b.kind, group: b.group, timeLeft: (lvl && dur(lvl, to)) || b.total, sourceId: caster.id,
+        value: b.value, value2: b.value2, art: b.art, fx: b.fx, buffId: b.buffId, level: b.level,
+        ...(b.spell ? { spell: b.spell, spellRank: b.spellRank } : {}),
+        ...(b.nonLethal ? { nonLethal: true } : {}),
+        ...(b.grow ? { grow: b.grow } : {}),
+      };
+      if (b.kind === "hex") api.hexUnit(to, lvl, init); // a Polymorph brings its critter along
+      else api.applyBuff(to, init);
+    }
+    api.missileBack(t, to, def);
+    if (def.targetArt) api.emitEffect(def.targetArt, to.x, to.y, to.id, 0, def.targetAttach);
   },
 
   // Possession (`Apos`) — the Reign of Chaos Banshee's. The TFT `Aps2` beside it adds the hold
@@ -4910,39 +4967,75 @@ export function rainOfChaosDrops(lvl: AbilityLevel): number {
 /** Sacrifice's Shade when the row names none — the tooltip's "turn it into a Shade". */
 const SACRIFICE_SHADE = "ushd";
 
+/** Buffs no Spell Steal takes: "Some status effects cannot be stolen (e.g., Frost Armor, Lightning
+ *  Shield)" (Liquipedia, Spell Breaker). By buff group. */
+const UNSTEALABLE: ReadonlySet<string> = new Set([FROST_ARMOR_GROUP, "lightningshield"]);
+/** …and the ones its AUTOCAST leaves alone: "Some spells such as Anti-magic Shell, Unholy Frenzy,
+ *  and Cyclone, are only affected if Spell Steal is cast on them manually" (classic.battle.net,
+ *  Spell Breaker). */
+const STOLEN_BY_HAND: ReadonlySet<string> = new Set(["antimagic", "unholyfrenzy", "cyclone"]);
+/** The order buffs of steal priority 0 go in, first to last (Liquipedia, Spell Breaker): Spirit
+ *  Link, Roar, Unholy Frenzy, Rejuvenation, Scroll of Protection, Polymorph. */
+const ZERO_PRIORITY_ORDER = ["spiritlink", "roar", "unholyfrenzy", "rejuv", "item:defense", "hex"];
+
 /**
- * Which buff Spell Steal would take off `t`, and who it would go to — or null when the cast
- * would do nothing, which is also what the AUTOCAST asks before it spends 75 mana.
+ * Which buff Spell Steal would take off `t`, and who it would go to — or null when there
+ * is nothing to take and the cast would do nothing, which is also what the AUTOCAST (`auto`) asks
+ * before it spends 75 mana.
  *
  * From an ENEMY a buff its own side hung (one it wanted); from a FRIEND one the other side hung.
  * Only a CLOCKED buff a dispel could take is stealable (`survivesDispel`, `clockedBuff` — an aura
  * or a stance comes straight back), and its source must still be on the map to say whose it is,
- * the rule `worthDispelling` keeps. The recipient is the nearest unit inside `Area1` of `t` on
- * the far side of the exchange — for a stolen buff one of the caster's own (himself included,
- * `targs1` lists `self`), for a returned curse an enemy — that the row's Targets Allowed admits.
+ * the rule `worthDispelling` keeps. Never a HERO's: it "doesn't work on Hero spells"
+ * (classic.battle.net); nor the two above.
+ *
+ * ONE buff goes a cast, all its parts together. Of several with a steal priority
+ * (AbilityData `priority`) the LAST laid goes first; of those with none, ZERO_PRIORITY_ORDER
+ * (Liquipedia). A unit with both kinds gives them up in an order that "seems random" there; the
+ * ones with a priority go first here, and so does a listed 0 before an unlisted one — both ours.
+ *
+ * The recipient is "the unit closest to the Spell Breaker that does not already have the same
+ * buff" (Liquipedia), inside `Area1` of him — for a stolen buff one of the caster's own, for a
+ * returned curse an enemy — that this row's Targets Allowed admits, and the buff's own spell's
+ * kinds too (ours: no Polymorph on a hero).
+ *
+ * A MAGIC-IMMUNE unit is never the recipient, whichever way the buff is going — the developer's
+ * word on the original — which rules out the Spell Breaker himself and every other one. With no
+ * recipient (`to` null) the buff is still taken and nobody gets it: "if there are no units
+ * sufficiently close, the status effect is only dispelled" (Liquipedia).
  */
-export function spellStealPlan(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, t: SimUnit): { buff: SimBuff; to: SimUnit } | null {
+export function spellStealPlan(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, t: SimUnit, auto = false): { buffs: SimBuff[]; to: SimUnit | null; priority: number } | null {
   const fromEnemy = api.hostile(caster, t);
-  let buff: SimBuff | null = null;
-  for (const b of t.buffs) {
-    if (survivesDispel(b) || !clockedBuff(b)) continue;
+  let pick: SimBuff | null = null;
+  let pickRow: AbilityDef | undefined;
+  let pickRank = Infinity;
+  for (let i = t.buffs.length - 1; i >= 0; i--) { // the latest first, so it wins a tie
+    const b = t.buffs[i];
+    if (survivesDispel(b) || !clockedBuff(b) || UNSTEALABLE.has(b.group)) continue;
+    if (auto && STOLEN_BY_HAND.has(b.group)) continue;
     const src = api.getUnit(b.sourceId);
     if (!src) continue;
     const theirOwn = src.team === t.team;
-    if (fromEnemy ? theirOwn : !theirOwn) { buff = b; break; }
+    if (fromEnemy ? !theirOwn : theirOwn) continue;
+    const row = b.spell ? api.abilityOf(b.spell) : undefined;
+    if (row?.isHero) continue;
+    const listed = ZERO_PRIORITY_ORDER.indexOf(b.group);
+    const order = row?.stealPriority ? 0 : listed >= 0 ? 1 + listed : 1 + ZERO_PRIORITY_ORDER.length;
+    if (order < pickRank) { pick = b; pickRow = row; pickRank = order; }
   }
-  if (!buff) return null;
-  const area = lv(def, rank)?.area || 700;
+  if (!pick) return null;
+  const same = (b: SimBuff): boolean => b === pick || (pick!.group ? b.group === pick!.group : !!pick!.buffId && b.buffId === pick!.buffId);
   let to: SimUnit | null = null;
   let best = Infinity;
-  for (const u of api.unitsInArea(t.x, t.y, area)) {
-    if (u === t || u.hp <= 0 || u.building || u.invulnerable || !api.admits(def, u)) continue;
+  for (const u of api.unitsInArea(caster.x, caster.y, lv(def, rank)?.area || 700)) {
+    if (u === t || u.hp <= 0 || u.building || u.invulnerable || u.magicImmune || !api.admits(def, u)) continue;
+    if (pickRow && !api.admits(pickRow, u)) continue;
     const wanted = fromEnemy ? u === caster || api.ally(caster, u) : api.hostile(caster, u);
-    if (!wanted) continue;
-    const dd = Math.hypot(u.x - t.x, u.y - t.y);
+    if (!wanted || u.buffs.some(same)) continue;
+    const dd = Math.hypot(u.x - caster.x, u.y - caster.y);
     if (dd < best) { best = dd; to = u; }
   }
-  return to ? { buff, to } : null;
+  return { buffs: t.buffs.filter(same), to, priority: pickRow?.stealPriority ?? 0 };
 }
 
 /**

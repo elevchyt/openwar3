@@ -848,6 +848,7 @@ export function readAbilityField(def: AbilityDef, metaId: string, level: number,
     case "levels": return def.levels;
     case "reqlevel": return def.reqLevel;
     case "levelskip": return def.levelSkip;
+    case "priority": return def.stealPriority ?? 0;
     case "hotkey": return def.hotkey;
     case "researchtip": return def.researchTip;
     case "researchubertip": return def.researchUberTip;
@@ -934,6 +935,7 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
       case "levels": def.levels = n(m.value); break;
       case "reqlevel": def.reqLevel = n(m.value); break;
       case "levelskip": def.levelSkip = n(m.value); break;
+      case "priority": def.stealPriority = n(m.value); break;
       // A hotkey is a STRING field like any tip, so the World Editor stores it the same way: as a
       // TRIGSTR key into war3map.wts. Extreme Candy War's Concussive Shot and Wing Clip write
       // `ahky` = "TRIGSTR_1737" / "TRIGSTR_2047" ("C" / "W"), and taking the first letter of the

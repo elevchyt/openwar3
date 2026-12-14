@@ -58,7 +58,7 @@ import { flyHeight, type MissileFlight } from "./missile";
 import { angleDiff } from "./angles";
 import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, immuneToBuff, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -672,6 +672,14 @@ export interface SimBuff {
    *  when the holder leaves, so it is not a timed buff anybody can end — see spells.ts
    *  `clockedBuff`, which every "is there anything here to dispel" question asks. */
   aura?: boolean;
+  /** The ability row (its id, and the rank) whose CAST laid this, filled in by `applyBuff` — what
+   *  Spell Steal reads the buff's priority and its full duration off. Absent on one no cast laid
+   *  (an attack's rider, an aura's). */
+  spell?: string;
+  spellRank?: number;
+  /** How much LARGER the holder is drawn while it wears this, as a fraction — Bloodlust's `Blo3`
+   *  (0.3). Picture only (game/bloodGrowth.ts). Absent when there is none. */
+  grow?: number;
   /** The ability row (its id, and the rank it was cast at) a PROC of this buff reads when it
    *  fires, long after the cast: Frost Armor's shield slows whoever strikes it for that row's
    *  own `Dur`/`HeroDur` and flashes its buff's `Specialart` (applyFrostArmorChill). An id and
@@ -16067,7 +16075,7 @@ export class SimWorld {
 
   /** Whether `u` has any weapon that may strike `t`. Every automatic target scan asks this, so
    *  a Footman never walks across the map at a passing Gargoyle it can never hit. */
-  private canAttack(u: SimUnit, t: SimUnit): boolean {
+  canAttack(u: SimUnit, t: SimUnit): boolean {
     return this.weaponVs(u, t) !== null;
   }
 
@@ -18318,6 +18326,11 @@ export class SimWorld {
         existing.delay = init.delay ?? 0; // a re-cast restarts the transition
         if (init.art) existing.art = init.art;
         if (init.buffId) existing.buffId = init.buffId;
+        if (init.grow) existing.grow = init.grow;
+        if (init.spell) {
+          existing.spell = init.spell;
+          existing.spellRank = init.spellRank;
+        }
         if (init.procAbility) {
           existing.procAbility = init.procAbility;
           existing.procRank = init.procRank;
@@ -18335,6 +18348,11 @@ export class SimWorld {
     const art = init.art ?? "";
     const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
     if (init.level) made.level = init.level; // set only when there is one, like `meld`
+    if (init.grow) made.grow = init.grow;
+    if (init.spell) {
+      made.spell = init.spell;
+      made.spellRank = init.spellRank;
+    }
     u.buffs.push(made);
     if (auraPass) this.auraPassHeld.add(made); // a second source this pass raises it, never replaces it
   }
@@ -18458,16 +18476,18 @@ export class SimWorld {
     // A HIDDEN unit is no target at all, friend or foe — "You can't order unit to target hidden
     // or locust unit" (SimUnit.hidden). Nobody can click one, so the game has no line for it.
     if ((target.hidden || target.locust) && target.id !== caster.id) return SILENT_REFUSAL; // …nor a Locust one
+    // …nor one OFF THE FIELD: swallowed by a Kodo, loaded, down a mine. It is still in `units`,
+    // and a meal RIDES with its Kodo (tickDevour), so every autocast in reach found it there and
+    // spent its Curse and its Slow on a Footman in a belly.
+    if (isOffField(target) && target.id !== caster.id) return SILENT_REFUSAL;
     if (target.invulnerable && this.hostile(caster, target)) return "Notinvulnerable";
-    // Magic Immunity — "That unit is immune to magic." It refuses the ENEMY's spells and
-    // only those: you cannot Polymorph, Sleep or Storm Bolt a Spell Breaker, but your own
-    // Priest may Inner Fire one, a Druid may Rejuvenate a Dryad and a Shaman may Bloodlust
-    // either, exactly as in the game — `[Amim]`'s "immune to all spells" reads as a tooltip,
-    // not as a rule, and the whole point of fielding Dryads and Spell Breakers is that
-    // they can still be buffed and healed by their own side. Measured with `hostile`, so an
-    // ALLY's caster is on the unit's side (any target that may be friendly may be an
-    // ally's). See MAGIC_IMMUNE_EXEMPT for the dispels the engine lets through regardless.
-    if (target.magicImmune && !MAGIC_IMMUNE_EXEMPT.has(code) && this.hostile(caster, target)) return "Immunetomagic";
+    // Magic Immunity — "That unit is immune to magic." It refuses every spell of the ENEMY's,
+    // and its own side's BUFFS (IMMUNE_REFUSES_BUFF, spells.ts): no Storm Bolt on a Spell
+    // Breaker, and no Bloodlust either. Its own side's heals still land. Measured with
+    // `hostile`, so an ALLY's caster is on the unit's side (any target that may be friendly may
+    // be an ally's). See MAGIC_IMMUNE_EXEMPT for the dispels the engine lets through regardless.
+    if (target.magicImmune && !MAGIC_IMMUNE_EXEMPT.has(code)
+      && (this.hostile(caster, target) || immuneToBuff(caster, target, code))) return "Immunetomagic";
     const flagError = this.targetAllowed(caster, target, flags);
     if (flagError !== null) return flagError;
     // A WARD is a kind of its own, and an OPT-IN one: `ward` is a Targets Allowed word beside
@@ -19819,7 +19839,7 @@ export class SimWorld {
     // one item dispatcher answers (applyItemAbility), as it does for the three item doors; a
     // code with a spell handler of its own still goes the spell way.
     if (!SPELL_HANDLERS[pc.code] && def.code.startsWith("AI")) this.applyItemAbility(u, def, null, pc.targetId, pc.x, pc.y, pc.itemId ?? 0);
-    else this.applySpellEffect(pc.code, pc.rank, u, { targetId: pc.targetId, x: pc.x, y: pc.y }, def);
+    else this.applySpellEffect(pc.code, pc.rank, u, { targetId: pc.targetId, x: pc.x, y: pc.y, ...(pc.auto ? { auto: true } : {}) }, def);
     // A self-invisibility ends the caster's fight as it lands — see dropAggression. Here
     // rather than in the handler because it is an ORDER change and not an effect, and here
     // rather than at each caller because every route into a cast (a click, an autocast, a
@@ -19944,7 +19964,11 @@ export class SimWorld {
       const range = inPlace ? lvl.castRange : this.autocastSearchRange(u, lvl.castRange);
       // What the player's OTHER casters of this ability are already on (issue #317): one Dryad
       // takes the Bloodlusted Grunt and the rest look for other work.
-      const claimed = this.autocastClaims(u, def.code);
+      // Taken lazily for the plain search below (`autocastTarget`): a walk over the world and the
+      // missiles, asked by every idle caster every step, and wanted only once a candidate in reach
+      // has passed every cheaper test — for most of them, never.
+      const claimLater = DISPEL_CODES.has(def.code) || def.code === "Asps";
+      const claimed = claimLater ? this.autocastClaims(u, def.code) : null;
       // A DISPEL IS NEITHER a friendly autocast nor a hostile one — it is BOTH, and it wants a
       // target with something on it. See `dispelAutocastTarget`; Abolish Magic (`Aadm`, the
       // Dryad's) is the one that reaches this, and it is the whole of what that unit does.
@@ -19953,24 +19977,27 @@ export class SimWorld {
         if (t) return this.issueCast(u.id, def.code, t.id, 0, 0, true);
         continue;
       }
-      // SPELL STEAL is a dispel that has to have somewhere to PUT what it takes: a target with a
-      // stealable buff on it AND a recipient on the far side of the exchange (spellStealPlan,
-      // the handler's own test), or the 75 mana buys nothing. Nearest first, like a dispel.
+      // SPELL STEAL is a dispel that hands on what it takes: it wants a target with a stealable
+      // buff on it (spellStealPlan, the handler's own test). Nobody near who can take the buff is
+      // no reason to hold back — it is then a plain dispel. The buff the data wants most first
+      // (`priority`: a Bloodlust before a Curse), then the nearest.
       if (def.code === "Asps") {
         let best: SimUnit | null = null;
         let bestD = Infinity;
+        let bestP = -Infinity;
         for (const t of this.autocastPool()) {
           if (t.hp <= 0 || t.building || autocastOutOfReach(u, t, range)) continue;
           if (claimed?.has(t.id)) continue;
           if (this.targetError(u, t, def.targetFlags, def.code) !== null) continue;
-          if (!spellStealPlan(this.spellApi, u, def, ab.level, t)) continue;
+          const plan = spellStealPlan(this.spellApi, u, def, ab.level, t, true);
+          if (!plan) continue;
           const dd = Math.hypot(t.x - u.x, t.y - u.y);
-          if (dd < bestD) { bestD = dd; best = t; }
+          if (plan.priority > bestP || (plan.priority === bestP && dd < bestD)) { bestP = plan.priority; bestD = dd; best = t; }
         }
         if (best) return this.issueCast(u.id, def.code, best.id, 0, 0, true);
         continue;
       }
-      const target = this.autocastTarget(u, range, friendly, def.code, F.has("self"), def.targetFlags, lowerIds(lvl.buffs), claimed);
+      const target = this.autocastTarget(u, range, friendly, def.code, F.has("self"), def.targetFlags, lowerIds(lvl.buffs), null, true);
       if (target) return this.issueCast(u.id, def.code, target.id, 0, 0, true);
     }
     return false;
@@ -20148,7 +20175,11 @@ export class SimWorld {
     return out;
   }
 
-  private autocastTarget(u: SimUnit, range: number, friendly: boolean, code: string, selfOk: boolean, flags: string[] = [], buffs: string[] = [], claimed: Set<number> | null = null): SimUnit | null {
+  /** `lazyClaims`: the other casters' claims are taken here, and only once a candidate in
+   *  reach has passed the cheap half of `autocastWants` (they are a walk over the world). The
+   *  answer is the one an up-front set gives: both tests are pure, so their order cannot change
+   *  it, and `creepNetRefused` — the one that keeps a record — still comes after both. */
+  private autocastTarget(u: SimUnit, range: number, friendly: boolean, code: string, selfOk: boolean, flags: string[] = [], buffs: string[] = [], claimed: Set<number> | null = null, lazyClaims = false): SimUnit | null {
     let best: SimUnit | null = null;
     let bestScore = friendly ? 1.999 : Infinity;
     /**
@@ -20189,10 +20220,26 @@ export class SimWorld {
     // to chase (threatTier's CREEP_SLOWED_TIER), so the debuff and the focus come together.
     const wantCampFight = !friendly && u.isCreep;
     let campFight: Set<number> | null = null;
+    let claims: Set<number> | null | undefined = lazyClaims ? undefined : claimed;
+    const claimedHas = (id: number): boolean => {
+      if (claims === undefined) claims = this.autocastClaims(u, code);
+      return !!claims && claims.has(id);
+    };
+    // autocastOutOfReach, inlined: this loop runs over the whole world for every idle caster on
+    // every step. The same two tests in the same arithmetic.
+    const fast = AutocastScan.fast;
+    const ux = u.x, uy = u.y, ur = u.radius;
     for (const t of this.autocastPool()) {
-      if (autocastOutOfReach(u, t, range)) continue;
-      if (claimed?.has(t.id)) continue;
-      if (!this.autocastWants(u, t, friendly, code, selfOk, flags, buffs)) continue;
+      if (fast) {
+        const lim = range + ur + t.radius + 1;
+        const dx = t.x - ux;
+        if (dx > lim || dx < -lim) continue;
+        const dy = t.y - uy;
+        if (dy > lim || dy < -lim) continue;
+      }
+      if (Math.hypot(t.x - ux, t.y - uy) - ur - t.radius > range) continue;
+      if (claims !== undefined && claims?.has(t.id)) continue;
+      if (!this.autocastWants(u, t, friendly, code, selfOk, flags, buffs, claims === undefined ? claimedHas : undefined)) continue;
       if (wantFight) fight ??= this.fightSides();
       if (wantCampFight) campFight ??= this.fightSides();
       if (friendly) {
@@ -20264,7 +20311,7 @@ export class SimWorld {
    *  the search so the APPROACH can re-ask it (see PendingCast.auto): a Priest halfway to a
    *  wounded ally that someone else just healed turns around instead of arriving to spend
    *  mana on a full-health unit. */
-  private autocastWants(u: SimUnit, t: SimUnit, friendly: boolean, code: string, selfOk: boolean, flags: string[], buffs: string[] = []): boolean {
+  private autocastWants(u: SimUnit, t: SimUnit, friendly: boolean, code: string, selfOk: boolean, flags: string[], buffs: string[] = [], claimedHas?: (id: number) => boolean): boolean {
     if (t.building || t.hp <= 0) return false;
     // Skip the caster unless the spell's flags permit self-targeting (a `self`
     // autocast like Priest Heal can pick itself when it's the most-hurt ally).
@@ -20291,6 +20338,7 @@ export class SimWorld {
       // nothing else: not a Peon that happens to be hurt, and not a Grunt standing about —
       // even one being hit — until it hits back (FIGHTER_BUFFS, issue #213).
       if (FIGHTER_BUFFS.has(code) && (t.isPeon || t.worker || !this.attackingEnemy(t))) return false;
+      if (claimedHas?.(t.id)) return false; // another caster's already (autocastTarget's lazy claims)
       return this.targetError(u, t, flags, code) === null;
     }
     if (!this.hostile(u, t) || t.invulnerable) return false;
@@ -20299,6 +20347,7 @@ export class SimWorld {
     // the Geomancer 50 mana it then lacks for the next body. (This read `u.buffs.length` — the
     // CASTER's list — so a caster wearing nothing re-cast on its own victim every time.)
     if (t.buffs.length && (this.findBuffFrom(t, u.id) || (buffs.length && t.buffs.some((b) => b.buffId && buffs.includes(b.buffId.toLowerCase()))))) return false;
+    if (claimedHas?.(t.id)) return false; // another caster's already (autocastTarget's lazy claims)
     if (this.targetError(u, t, flags, code) !== null) return false;
     // A creep's Ensnare goes on what ENTERS its reach after the fight has begun (creepNetRefused).
     if (this.creepNetRefused(u, code, t)) return false;
@@ -24207,7 +24256,10 @@ export class SimWorld {
     for (const t of this.units.values()) {
       // A HIDDEN unit is in no area: no spell, item circle or aura around it finds it
       // (SimUnit.hidden). The one enumeration every area handler walks, so it is said once.
-      if (t.hp <= 0 || t.hidden || t.locust) continue; // …and neither is a LOCUST one (SimUnit.locust)
+      if (t.hp <= 0 || t.locust) continue; // …and neither is a LOCUST one (SimUnit.locust)
+      // …nor one swallowed, loaded or down a mine (`hidden` is one of isOffField's own): a Frost
+      // Nova on a Kodo does not reach the Footman inside it.
+      if (isOffField(t)) continue;
       // Too far along either axis is too far: `hypot` is never below either leg, so this drops
       // exactly the units the test below would, without paying for it. Every Moon Well asks
       // this twice a step of the whole map (tickReplenish), and nearly all of the map is out.
@@ -24362,7 +24414,7 @@ export class SimWorld {
       if (!harmless && this.casting && src && src !== t && this.hostile(src, t)) this.provoke(t, src.id);
       if (buff.group === "ensnare" && src?.isCreep) this.noteEnsnared(src, t);
       const c = this.casting;
-      this.applyBuffInternal(t, c ? { ...buff, buffId: buff.buffId ?? buffIdOf(c.def, c.rank), level: buff.level ?? buffLevel(c.def, c.rank) } : buff);
+      this.applyBuffInternal(t, c ? { ...buff, buffId: buff.buffId ?? buffIdOf(c.def, c.rank), level: buff.level ?? buffLevel(c.def, c.rank), spell: buff.spell ?? c.def.id, spellRank: buff.spell ? buff.spellRank : c.rank } : buff);
     },
     dispel: (t) => this.dispelUnit(t),
     endBuffGroup: (t, group) => {

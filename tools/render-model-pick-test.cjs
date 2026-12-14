@@ -19,7 +19,7 @@ function check(what, got, want) {
   if (!ok) console.log(`        want ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
 }
 
-const { modelPickVolumes, rayVolume } = require(join(REPO, ".sim-build", "src", "render", "modelCollision.js"));
+const { modelPickVolumes, pickTier, rayVolume } = require(join(REPO, ".sim-build", "src", "render", "modelCollision.js"));
 
 /** A column-major mat4 for "stand this model at (x,y,z), facing along +X, scaled by s". */
 function place(x, y, z, s = 1) {
@@ -113,6 +113,14 @@ check("orc barracks (no collision shapes at all): nothing extracted",
   modelPickVolumes({ nodes: [], model: { collisionShapes: [] } }, []), 0);
 check("a body with no skeleton yet: nothing extracted",
   modelPickVolumes({ model: { collisionShapes: FOOTMAN } }, []), 0);
+
+// --- which body of a heap answers (lowest tier, then nearest) ------------------------------
+// pickTier(refused, building, passedOver): passedOver is "not an enemy", asked by the hover, the
+// right-click and the Attack order only.
+check("heap: an enemy unit is taken before a friendly one", pickTier(false, false, false) < pickTier(false, false, true), true);
+check("heap: a friendly unit still beats an enemy building's slab", pickTier(false, false, true) < pickTier(false, true, false), true);
+check("heap: an enemy building beats a friendly one", pickTier(false, true, false) < pickTier(false, true, true), true);
+check("heap: what the order may take beats an enemy it may not", pickTier(false, true, true) < pickTier(true, false, false), true);
 
 function round1(n) { return Math.round(n * 10) / 10; }
 

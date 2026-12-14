@@ -1,5 +1,6 @@
 import War3MapViewer from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/viewer";
 import { dataSetFolder, dataVersion, isRoc, mapKind } from "../data/edition";
+import { shopWareSlots } from "../data/shopSlots";
 import ModelViewer from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import { unpackPlanes } from "mdx-m3-viewer/dist/cjs/common/gl-matrix-addon";
 import { mat4 } from "gl-matrix";
@@ -9,7 +10,7 @@ import { MpqDataSource } from "../vfs/mpq";
 import { MapTableSource } from "../vfs/mapTables";
 import { LayeredDataSource } from "../vfs/layered";
 import { tilesetOverlay } from "../vfs/tileset";
-import { createAssetSolver, imageBytes, type MapFileLayer, type Solver } from "./assetSolver";
+import { createAssetSolver, imageBytes, imageTwins, type MapFileLayer, type Solver } from "./assetSolver";
 import { SkyDome, skyModelPath, type SkyViewer } from "./sky";
 import { CAMERA_MARGIN, CELL, cameraBoundsOf, parseW3E, playableRect, scriptMinimapFrame, type TerrainData, type WorldRect } from "../world/terrain";
 import { brushPoints, parseCellRarity, pickCell } from "./terrainBrush";
@@ -183,6 +184,7 @@ import { Occlusion, type OccluderWidget } from "./occlusion";
 import { DoodadScale, type ScaledDoodad } from "./doodadScale";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
+import { solveTouchCamera, touchRay, type TouchLens } from "./touchCamera";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
 import { setMouseConfine } from "../ui/mouseConfine";
@@ -3368,6 +3370,9 @@ export class MapViewerScene {
     return bytes ? decodeGameText(bytes) : "";
   }
 
+  /** Is the running match a MELEE one (the w3i flag, or a script that runs the melee init)? The minimap wears our markers on one. */
+  private meleeMap = false;
+
   /** Shared match bring-up for both melee and custom starts: pick the local
    *  player, aim the camera at their base, resolve each slot's race (so roster +
    *  console skin agree), seed teams/stashes, and mount the HUD. Returns the
@@ -3377,6 +3382,10 @@ export class MapViewerScene {
   private beginMatch(config: MeleeConfig, startGold: number, startLumber: number, melee = false): Map<number, PlayableRace> {
     // A melee opening is a tour of the bases for the observer's Auto Camera (game/autoCamera.ts).
     this.autoCam.meleeOpening = melee;
+    // A map whose w3i flag is clear but whose script runs the whole melee init (world/mapKind.ts)
+    // sets up a melee match too: the minimap's markers and Computer+ both treat it as one.
+    const alteredMelee = !melee && !!this.mapArchive && runsMeleeInit(readMapScript(this.mapArchive));
+    this.meleeMap = melee || alteredMelee;
     // Seed the match's RNG before anything can roll. The world is built at map load, when
     // the lobby's choices aren't known yet, so the seed arrives here — still ahead of unit
     // seeding, the map script and the first tick, which is the last moment it is safe.
@@ -3576,7 +3585,7 @@ export class MapViewerScene {
       config.campaign === true,
       // …and whether a CUSTOM map sets up a melee match anyway (its script runs the whole melee
       // init — the all-random "ATR" maps), which Computer+ does play (game/aiSeating.ts).
-      !melee && !!this.mapArchive && runsMeleeInit(readMapScript(this.mapArchive)),
+      alteredMelee,
     );
     for (const slot of config.slots) this.rts!.simWorld.initStash(slot.id, startGold, startLumber);
     // …and the supply CEILING this map asks for, before a line of its script runs — a chapter
@@ -12873,6 +12882,9 @@ export class MapViewerScene {
         const top = document.elementsFromPoint(clientX, clientY).find((el) => el.id !== "gamepad-veil" && !el.classList.contains("gamepad-cursor"));
         return top === this.canvas && this.rts.selectsMineAt(clientX - this.frame.left, clientY - this.frame.top);
       },
+      touchGrab: (points) => this.touchGrab(points),
+      touchDrag: (points) => this.touchDrag(points),
+      touchRelease: () => this.touchRelease(),
     });
   }
 
@@ -13510,6 +13522,11 @@ export class MapViewerScene {
       setAutoCamera: (on) => this.autoCam.setEnabled(on),
       creepCamps: () => this.rts?.creepCamps() ?? [],
       minimapIcons: () => this.rts?.minimapIcons() ?? [],
+      ownMarkers: () => this.meleeMap,
+      mapShips: (path) => {
+        const map = this.mapFiles.archive;
+        return !!map && [path, ...imageTwins(path)].some((p) => map.exists(p));
+      },
       scriptMinimapIcons: () => {
         const rt = this.mapScript?.interp.rt, rts = this.rts;
         return rt && rts ? scriptMinimapIcons(rt, (id) => rts.simWorld.units.get(id) ?? null, (x, y) => rts.getVision().stateAt(x, y)) : [];
@@ -16152,7 +16169,11 @@ export class MapViewerScene {
     }));
   }
 
-  private pushShopButtons(sel: SelectionInfo, out: CommandButton[]): void {
+  /** Where each shop's wares were last drawn, so that one stays put when another sells out. */
+  private readonly shelfSeats = new WeakMap<object, ReadonlyMap<string, number>>();
+
+  /** The wares on a shop's card. `own` is the shop's own ability buttons, whose cells no ware takes. */
+  private pushShopButtons(sel: SelectionInfo, out: CommandButton[], own: readonly CommandButton[]): void {
     const world = this.rts!.simWorld;
     // Built from the BUILDING, not the unit type: a Marketplace declares no wares at all and
     // carries only what Blizzard.j's stock timer has put on its shelves (issue #57).
@@ -16160,15 +16181,9 @@ export class MapViewerScene {
     if (!wares.items.length) return;
     const stash = this.rts!.stashFor(this.localPlayer);
     const hasPatron = world.shopPatrons(sel.id, this.localPlayer).length > 0;
-    // Slot assignment, and it is NOT simply "read Buttonpos". Three of the Goblin Merchant's
-    // eleven wares — Boots of Speed, Scroll of Protection, Potion of Invisibility — declare NO
-    // Buttonpos at all in ItemFunc.txt, and its other eight leave exactly three gaps on the
-    // 4×3 card (Cancel owns the last slot). So WC3 pins the wares that name a slot and lets
-    // the rest fill the holes; treating "no Buttonpos" as 0,0 stacked all three under the
-    // Circlet, which really is at 0,0, and they simply vanished from the shop.
-    //
-    // The same pass carries the Marketplace, whose stock is RANDOM: two rolled items can want
-    // the same slot, and the loser takes the next free one rather than disappearing.
+    // Slot assignment, and it is NOT simply "read Buttonpos": of two buttons that want one cell,
+    // the one that was there first keeps it — and the shop's OWN ABILITIES (`own`) were there
+    // before anything on its shelf (data/shopSlots.ts has the measurements).
     //
     // (3,2) is held back only while there is a CANCEL to put there — and a shop has one only
     // with a production queue (the building card pushes it on `queueLength`). It used to be
@@ -16179,24 +16194,20 @@ export class MapViewerScene {
     // Select Hero button", whether the new ware asked for (0,0) or for (3,2) itself — and the
     // opening post of the same thread is a map that lost Select Hero to a full shelf. So the
     // wares are seated first and layoutCard drops Select User when nothing is left for it.
-    const taken = new Set<number>(sel.queueLength ? [3 + 2 * 4] : []); // (3,2) — Cancel
-    const slots = new Map<string, number>();
-    const claim = (id: string, want: number): void => {
-      let s = want;
-      if (s < 0 || s > 11 || taken.has(s)) {
-        s = 0;
-        while (s < 12 && taken.has(s)) s++;
-      }
-      if (s > 11) return; // card full — nothing left to put it in
-      taken.add(s);
-      slots.set(id, s);
-    };
-    const wants = (id: string): number => {
-      const d = this.items.get(id);
-      return d && d.buttonX >= 0 && d.buttonY >= 0 ? d.buttonX + d.buttonY * 4 : -1;
-    };
-    for (const id of wares.items) if (wants(id) >= 0) claim(id, wants(id)); // pinned first…
-    for (const id of wares.items) if (!slots.has(id)) claim(id, -1); // …then the rest fill the gaps
+    const held = own.map((b) => b.col + b.row * 4);
+    if (sel.queueLength) held.push(3 + 2 * 4); // (3,2) — Cancel
+    const shelf = world.units.get(sel.id)?.building;
+    const slots = shopWareSlots({
+      wares: wares.items.map((id) => {
+        const d = this.items.get(id);
+        return { id, want: d && d.buttonX >= 0 && d.buttonY >= 0 ? d.buttonX + d.buttonY * 4 : -1 };
+      }),
+      listed: world.shopWares(sel.typeId).items.length,
+      held,
+      was: shelf ? this.shelfSeats.get(shelf) : undefined,
+    });
+    // (Not while a Cancel is borrowing the corner: the ware it displaces goes back there.)
+    if (shelf && !sel.queueLength) this.shelfSeats.set(shelf, slots);
     for (const itemId of wares.items) {
       const d = this.items.get(itemId);
       const slot = slots.get(itemId);
@@ -16599,7 +16610,11 @@ export class MapViewerScene {
       // at the bottom of this branch.
       const wantsRally = !foreignShop && !!world.units.get(sel.id)?.building?.producesUnits;
       const reserved = [...(wantsRally ? ["3,1"] : []), ...(sel.queueLength ? ["3,2"] : [])];
-      this.pushShopButtons(sel, out); // items a shop sells (Arcane Vault, Goblin Merchant)
+      // The building's own ability buttons, made first because the wares are seated round them.
+      const own: CommandButton[] = [];
+      if (!foreignShop) this.pushAbilityButtons(sel, own);
+      else this.pushNeutralCastButtons(sel.id, own); // …the Goblin Laboratory's Reveal, for a patron
+      this.pushShopButtons(sel, out, own); // items a shop sells (Arcane Vault, Goblin Merchant)
       this.pushReviveButtons(sel, out); // fallen heroes this altar/tavern can bring back
       this.pushTrainButtons(sel, out, reserved); // units it trains / sells (Barracks, Tavern, Merc Camp)
       this.pushResearchButtons(sel, out); // upgrades it researches (Blacksmith, Lumber Mill…)
@@ -16688,8 +16703,7 @@ export class MapViewerScene {
       // Magic Sentry (`Adts`, 2,1) live, and the Nerubian Tower's Frost Attack (`Afra`, 0,2).
       // Same call the mobile card makes, so an upgrade-gated one (`[Adts] Requires=Rhse`) only
       // appears once that research lands, exactly as it does on a unit.
-      if (!foreignShop) this.pushAbilityButtons(sel, out);
-      else this.pushNeutralCastButtons(sel.id, out); // …the Goblin Laboratory's Reveal, for a patron
+      out.push(...own);
       // Select User LAST, because it is the button that gives way. `[Anei] Buttonpos=3,2` is
       // the same cell `[Aroo] Buttonpos=3,2` asks for, and on the Ancient of Wonders the real
       // client keeps Uproot in the corner and seats Select User beside it at (2,2) (the
@@ -21805,6 +21819,66 @@ export class MapViewerScene {
     this.pan(fwd, (my * worldPerPx) / Math.sin(this.pitch));
   }
 
+  // --- the touch camera (ui/touchControls.ts, render/touchCamera.ts, docs/android.md) --------
+  // Two fingers on the world HOLD the ground they went down on: they drag and zoom the map at
+  // once, each finger staying on its own point of it. Solved from the lens rather than replayed
+  // as a mouse, because the middle-button pan moves the camera by a rate, not by a point, and
+  // the wheel zooms in rungs. The limits are the mouse's own — the map's camera bounds
+  // (clampTarget) and "Maximum Zoom:" — and at one of them the fingers slip; every move is solved
+  // from where they went DOWN, so they are back on their points as soon as the limit allows.
+  /** The closest two fingers may bring the camera, nearer than the wheel's 1250. Ours. */
+  private static readonly TOUCH_ZOOM_MIN = 700;
+  /** The two ground points the fingers hold (world x/y on the focus plane) and the zoom range they
+   *  have, or null. The plane is held still meanwhile (followGround). */
+  private touchHold: { anchors: [[number, number], [number, number]]; min: number; max: number } | null = null;
+
+  /** Is the camera the player's to hold? Asked at the grab and again on every move: a cinematic,
+   *  a script's camera or a pause that begins under the fingers takes the camera from them. */
+  private touchMayHold(): boolean {
+    return this.userControl && this.interfaceShown && !this.hardPaused && !this.scriptCam.active;
+  }
+
+  private touchLens(): TouchLens {
+    const f = this.frame;
+    return { left: f.left, top: f.top, width: f.right - f.left, height: f.bottom - f.top, pitch: this.pitch, yaw: this.yaw, fov: this.fov, aspect: this.aspect() };
+  }
+
+  private touchGrab(points: ReadonlyArray<readonly [number, number]>): boolean {
+    this.touchHold = null;
+    if (points.length < 2 || !this.touchMayHold()) return false;
+    const lens = this.touchLens();
+    const r1 = touchRay(lens, points[0][0], points[0][1]);
+    const r2 = touchRay(lens, points[1][0], points[1][1]);
+    if (!r1 || !r2) return false;
+    // The fingers have the camera: whatever was easing or following lets go of it.
+    this.releaseCameraRide();
+    this.cameraLock = false;
+    this.groupFollow = false;
+    this.zoomT = 1;
+    this.playerDistance = this.distance;
+    this.playerPitch = this.pitch;
+    const at = (r: [number, number]): [number, number] => [this.target[0] + r[0] * this.distance, this.target[1] + r[1] * this.distance];
+    // A map's script may have parked the camera outside the player's range: the grab does not
+    // yank it back in, it only lets it go no further.
+    this.touchHold = { anchors: [at(r1), at(r2)], min: Math.min(MapViewerScene.TOUCH_ZOOM_MIN, this.distance), max: Math.max(zoomMax(), this.distance) };
+    return true;
+  }
+
+  private touchDrag(points: ReadonlyArray<readonly [number, number]>): void {
+    if (!this.touchHold || points.length < 2) return;
+    if (!this.touchMayHold()) return this.touchRelease();
+    const { anchors, min, max } = this.touchHold;
+    const view = solveTouchCamera(this.touchLens(), anchors, [points[0], points[1]], min, max);
+    if (!view) return;
+    this.distance = this.playerDistance = this.zoomFromDistance = view.distance;
+    this.target[0] = view.x;
+    this.target[1] = view.y;
+  }
+
+  private touchRelease(): void {
+    this.touchHold = null;
+  }
+
   /** How far Insert/Delete swing the view, and how fast. The wiki states the angle: "Hold down
    *  Insert to rotate view 90 degrees left and hold Delete to rotate view 90 degrees right.
    *  Letting go of the key will snap the view back to center." The RATE is ours — WC3 documents
@@ -21889,6 +21963,12 @@ export class MapViewerScene {
   private static readonly GROUND_TELEPORT = 512; // focus jumped ≥ 4 cells in a frame ⇒ no ease
   private lastFocus: [number, number] | null = null;
   private followGround(dtMs: number): void {
+    if (this.touchHold && !this.touchMayHold()) this.touchRelease(); // …with no move to notice it by
+    if (this.touchHold) {
+      // Fingers hold the ground: the plane they hold it on stays where it was.
+      this.lastFocus = [this.target[0], this.target[1]];
+      return;
+    }
     // Not the ground under the focus: the terrain SMOOTHED over ~500 units around it, which is
     // what the real client's focus rides (render/cameraHeight.ts has the measurement).
     const ground =

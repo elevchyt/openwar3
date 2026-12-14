@@ -88,14 +88,23 @@ CASES.push(
 );
 
 // Magic Immunity (`Amim`) — the Dryad, Spell Breaker, Destroyer, Faerie Dragon. It refuses
-// the ENEMY's spells and only those: no Polymorph or Slow on an enemy one, but its own side's
-// Bloodlust, Heal and Rejuvenation land — a Dryad is still a unit a Druid may keep alive.
+// the ENEMY's spells and its own side's BUFFS (Bloodlust, Inner Fire…), but not a friendly HEAL —
+// a Dryad is still a unit a Druid may keep alive.
 const immuneFoe = unit({ owner: 1, team: 1, magicImmune: true });
 const immuneAlly = unit({ owner: 0, team: 0, magicImmune: true, hp: 50 }); // hurt, so the Heal below is refused by nothing but immunity
 CASES.push(
   ["Aslo", "air,ground,enemy", immuneFoe, "Immunetomagic", "no Slow on an enemy Dryad"],
-  ["Ablo", "air,ground,friend,organic,self,neutral", immuneAlly, null, "Bloodlust on a friendly Spell Breaker lands"],
+  ["Ablo", "air,ground,friend,organic,self,neutral", immuneAlly, "Immunetomagic", "no Bloodlust on a friendly Spell Breaker"],
+  ["Ainf", "air,ground,friend,neutral,self", immuneAlly, "Immunetomagic", "…nor Inner Fire"],
+  ["Auhf", "air,ground,organic", immuneAlly, "Immunetomagic", "…nor Unholy Frenzy"],
+  ["Alsh", "ground,friend,enemy,neutral", immuneAlly, "Immunetomagic", "…nor Lightning Shield"],
+  ["Arej", "air,ground,friend,vuln,invu,self,organic,neutral", immuneAlly, null, "Rejuvenation lands"],
+  ["Aabs", "player,vuln,invu", immuneAlly, null, "Absorb Mana takes from one"],
   ["Ahea", "air,ground,friend,vuln,invu,self,organic,nonancient,neutral", immuneAlly, null, "…and so does a Priest's Heal"],
+  // Off the field — swallowed, loaded, down a mine: no target for anybody's spell.
+  ["Aslo", "air,ground,enemy", unit({ owner: 1, team: 1, devouredBy: 9 }), "", "no Slow on a unit in a Kodo's belly"],
+  ["Ahea", "air,ground,friend", unit({ owner: 0, team: 0, hp: 50, devouredBy: 9 }), "", "…nor a Heal on one"],
+  ["Aslo", "air,ground,enemy", unit({ owner: 1, team: 1, inMine: true }), "", "…nor a Slow on one down a mine"],
   // The dispels are exempt: a debuff placed before the immunity applied must be removable.
   ["Adis", "air,ground,ward,invu,vuln,tree", immuneFoe, null, "Dispel Magic still reaches it"],
   ["Aadm", "air,ground,ward,invu,vuln,tree", immuneAlly, null, "…and so does Abolish Magic"],

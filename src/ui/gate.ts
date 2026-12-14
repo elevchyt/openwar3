@@ -5,8 +5,9 @@ import { refusedFolderMessage, UnsupportedBuildError, wrongVersionMessage } from
 import { DEFAULT_PROFILE } from "../vfs/profiles";
 import type { DataSource } from "../vfs/types";
 import { bindHotkeys, createGlueButton, createPanel, createProgressBar } from "@openwar3/ui/dom";
-// `art/openwar3-logo.png` cropped to the mark and scaled to 480×240: about twice the size it is drawn
-// at (`.load-gate-logo`), for a high-density screen.
+// `art/openwar3-logo.png` cropped to the mark and scaled to 880×440, four times the size it is drawn
+// at (`.load-gate-logo`), so it halves cleanly. LOSSLESS on purpose: lossy WebP keeps colour at half
+// resolution, which smeared every yellow/red/black edge of it.
 import logoUrl from "./openwar3-logo.webp";
 
 // The load-files gate (issue #54). WC3's menus are constructed from the game's own
@@ -67,8 +68,8 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   const logo = document.createElement("img");
   logo.src = logoUrl;
   logo.alt = "OpenWar3";
-  logo.width = 480;
-  logo.height = 240;
+  logo.width = 880;
+  logo.height = 440;
   logo.draggable = false;
   title.append(logo);
 

@@ -5710,6 +5710,75 @@ index 2ae99b7f8f6167035bd01cf13339de280c3f402c..64281c010591f82e43696323f024f66e
          let computedLocation;
          let computedRotation;
          let computedScaling;
+diff --git a/dist/cjs/parsers/mdlx/animations.js b/dist/cjs/parsers/mdlx/animations.js
+index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767aedbaac29 100644
+--- a/dist/cjs/parsers/mdlx/animations.js
++++ b/dist/cjs/parsers/mdlx/animations.js
+@@ -24,6 +24,29 @@ class Animation {
+         this.name = name;
+         this.interpolationType = interpolationType;
+         this.globalSequenceId = stream.readInt32();
++        // OpenWar3: every key's value (and its two tangents) is a VIEW into one array per track,
++        // not an array of its own. A loaded match holds ~1.7 million of these (a Mini RPG load:
++        // ~180 MB of typed-array objects and their buffers), and a phone's 32-bit renderer has
++        // little room for that; the numbers are the same, read the same way.
++        const per = this.ow3Per;
++        if (per) {
++            const all = new this.ow3Typed(tracksCount * per * (interpolationType > 1 ? 3 : 1));
++            let at = 0;
++            const next = () => {
++                const v = all.subarray(at, at + per);
++                at += per;
++                return per === 1 && this.ow3Typed === Uint32Array ? stream.readUint32Array(v) : stream.readFloat32Array(v);
++            };
++            for (let i = 0; i < tracksCount; i++) {
++                frames.push(stream.readInt32());
++                values.push(next());
++                if (interpolationType > 1) {
++                    inTans.push(next());
++                    outTans.push(next());
++                }
++            }
++            return;
++        }
+         for (let i = 0; i < tracksCount; i++) {
+             frames.push(stream.readInt32());
+             values.push(this.readMdxValue(stream));
+@@ -162,6 +185,8 @@ class UintAnimation extends Animation {
+     }
+ }
+ exports.UintAnimation = UintAnimation;
++UintAnimation.prototype.ow3Per = 1; // OpenWar3: see Animation.readMdx
++UintAnimation.prototype.ow3Typed = Uint32Array;
+ /**
+  * A float animation
+  */
+@@ -180,6 +205,8 @@ class FloatAnimation extends Animation {
+     }
+ }
+ exports.FloatAnimation = FloatAnimation;
++FloatAnimation.prototype.ow3Per = 1; // OpenWar3: see Animation.readMdx
++FloatAnimation.prototype.ow3Typed = Float32Array;
+ /**
+  * A vector 3 animation.
+  */
+@@ -198,6 +225,8 @@ class Vector3Animation extends Animation {
+     }
+ }
+ exports.Vector3Animation = Vector3Animation;
++Vector3Animation.prototype.ow3Per = 3; // OpenWar3: see Animation.readMdx
++Vector3Animation.prototype.ow3Typed = Float32Array;
+ /**
+  * A vector 4 animation.
+  */
+@@ -216,4 +245,6 @@ class Vector4Animation extends Animation {
+     }
+ }
+ exports.Vector4Animation = Vector4Animation;
++Vector4Animation.prototype.ow3Per = 4; // OpenWar3: see Animation.readMdx
++Vector4Animation.prototype.ow3Typed = Float32Array;
+ //# sourceMappingURL=animations.js.map
+\ No newline at end of file
 diff --git a/dist/cjs/common/fetchdatatype.js b/dist/cjs/common/fetchdatatype.js
 index 3a8324edacd5b50672e5b57fb00c0b55acd91c62..6d8898c0952106cad370b7a5ef3bf4411a95db2b 100644
 --- a/dist/cjs/common/fetchdatatype.js

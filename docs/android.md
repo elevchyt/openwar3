@@ -56,7 +56,19 @@ game sees an ordinary mouse:
 | tap, then tap and hold (and drag) | left button held — a selection box |
 | tap, tap | double left click — every unit of that type on screen; on a gold mine, the one click that selects it |
 | one finger, drag | middle button held — drag-pan (on a menu: scrolls the list under the finger) |
-| pinch | wheel — zoom (ours, beyond the brief: a phone has no other zoom) |
+| two fingers, move | drag and zoom the map at once, each finger holding its own point of the ground (on a menu: the wheel) |
+
+**The two-finger map gesture** (`touchGrab`/`touchDrag` in render/mapViewer.ts, the arithmetic in
+render/touchCamera.ts) is the one gesture NOT said as a mouse: the wheel zooms by rungs and the
+middle-button pan by a rate, and neither keeps a finger on its point of the map. The ground under
+each finger is taken at the grab (on the plane through the focus, which stops following the terrain
+while the fingers are down), and every move solves for the camera that puts those two points back
+under the fingers: the ground answer for spread and midpoint first, then fitted on the SCREEN
+(Gauss-Newton over focus and distance). A twist cannot be followed — WC3's camera does not turn —
+and the fit then splits the difference. The limits are the mouse's: the map's camera bounds, which a
+script may have set to one room, and "Maximum Zoom" (the near end is 700 rather than the wheel's
+1250). At a limit the fingers slip, and are back on their points once they return inside it. Either
+finger lifting ends the gesture, and so does a cinematic, a script's camera or a pause.
 
 Timing is read off the touches' own `timeStamp`s, never `performance.now()` or a timer: a match
 drawing slowly delivers events late, and a timer racing the lift turned double taps into holds. The
@@ -231,7 +243,8 @@ requests while the page goes on decoding: a load reads an archive nearly in orde
 
 Loading also keeps two costs off the page's thread: a BLP texture's JPEG chain is decoded in two or
 three workers (render/blpDecode.ts; the texture is made at once from its smallest mipmap and gets
-the whole chain a moment later), and the viewer is handed each asset's bytes from memory (an
+the whole chain a moment later; a worker that fails to load or crashes hands its textures back to
+the page to decode), and the viewer is handed each asset's bytes from memory (an
 `ow3mem:` url, render/assetSolver.ts) instead of a Blob and an object url per file. Mini RPG's
 loading screen on that phone: ~40 s → ~25 s.
 

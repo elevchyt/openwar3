@@ -7,11 +7,11 @@
 // killer took the page down while a match loaded (a fault report from an SM-T720). Read this
 // way, the archive stays in the player's folder: the MPQ parser asks for the header, the tables
 // and then each file's bytes as it is decoded (mdx-m3-viewer's `ow3LoadLazy`), and this answers
-// from 1 MB chunks it fetches with a synchronous request and keeps a few dozen of.
+// from 256 KB chunks it reads synchronously and keeps a window of (`MAX_CHUNKS`).
 //
-// The request is the Android app's own install route (`…/file?path=…&range=a-b`, InstallStore),
-// served from the folder off the page's thread; a synchronous XMLHttpRequest may not ask for an
-// ArrayBuffer in a page, so the bytes come as `x-user-defined` text, one char a byte.
+// The read is the Android app's JavaScript interface (`SyncReader`), or without one its install
+// route (`…/file?path=…&range=a-b`, InstallStore); a synchronous XMLHttpRequest may not ask for an
+// ArrayBuffer in a page, so there the bytes come as `x-user-defined` text, one char a byte.
 
 /** What the MPQ reader reads an on-demand archive through (mdx-m3-viewer's `ow3LoadLazy`). */
 export interface LazyBytes {
@@ -26,15 +26,12 @@ const MAX_CHUNKS = 192;
 /** How many chunks past the one being read are asked for ahead of time (`readAhead`). Ours. */
 const READ_AHEAD = 8;
 
-/** The Android app's synchronous reader (android/…/InstallSyncReader.java): the bytes as a
- *  Latin-1 string, one char a byte, or null. */
+/** The Android app's synchronous reader (android/…/InstallSyncReader.java): the bytes as
+ *  base64, or null. */
 interface SyncReader {
   read64(path: string, start: number, length: number): string | null;
 }
 
-/** `rangeUrl(start, endInclusive)` is the URL of those bytes of the file; `path` its install path,
- *  for the app's synchronous reader when it has one (a far quicker way in than a synchronous
- *  request — see InstallSyncReader). */
 /** Base64 to bytes: the engine's own decoder where it has one (Chrome 140+), else `atob`. */
 function fromBase64(b64: string): Uint8Array {
   const native = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64;
@@ -45,6 +42,9 @@ function fromBase64(b64: string): Uint8Array {
   return out;
 }
 
+/** `rangeUrl(start, endInclusive)` is the URL of those bytes of the file; `path` its install path,
+ *  for the app's synchronous reader when it has one (a far quicker way in than a synchronous
+ *  request — see InstallSyncReader). */
 export function syncRangeFile(size: number, rangeUrl: (start: number, end: number) => string, path?: string): LazyBytes {
   const reader = path !== undefined ? (globalThis as { ow3InstallSync?: SyncReader }).ow3InstallSync : undefined;
   const cache = new Map<number, Uint8Array>();

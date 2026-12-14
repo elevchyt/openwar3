@@ -12,7 +12,8 @@ import {
   END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, WALL_WARN, WAVE_GLOBAL,
   dist, hazardOf, insideWall, isHeroSeat, type Pt,
 } from "./map";
-import { chooseReward, isSummonName, type Build, type RewardCtx } from "./rewards";
+import { fromSeveralSides, holdEngages, isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
+import { chooseReward, isAbilityReward, isLearnReward, isSummonName, type Build, type RewardCtx } from "./rewards";
 
 // Computer+ on Test of Balance — a HERO beside the pillar.
 //
@@ -92,15 +93,31 @@ interface Brain {
   // --- dialogs
   dialogId: number;
   dialogAt: number;
+  /** The abilities it has learnt off the dialogs, and how many of its last rewards in a row were an
+   *  ability's (rewards.ts `RewardCtx`). */
+  learned: number;
+  abilityRun: number;
   /** What lay on the ground when it last chose a reward: anything new by the pillar is its own. */
   claimKnown: number[];
   claimUntil: number;
   // --- the fight
   target: number;
   targetAt: number;
-  retreating: boolean;
+  stance: Stance;
+  /** When a monster was last after this hero: the aggro is off it only once it STAYS off (`CALM`). */
+  chasedAt: number;
   kiteUntil: number;
   kiteNext: number;
+  /** Until when it fights at the pillar rather than going out to meet the wave (`holdPass`). */
+  holdUntil: number;
+  /** Not before this does it hold again, and since when it has held with nothing in reach (-1: no). */
+  holdRest: number;
+  holdIdle: number;
+  /** Since when it has been letting its minions go in first (front.ts `letThemLead`); -1: no fight. */
+  leadSince: number;
+  /** The last order given to each of its summons and illusions (`minionPass`) — one per unit, apart
+   *  from the hero's own `orderKey`. */
+  minionOrders: Map<number, { key: string; at: number }>;
   /** Since when a wave has been on with nothing in sight (`searchPass`). */
   blindSince: number;
   orderKey: string;
@@ -124,6 +141,8 @@ interface Sense {
   waveOn: boolean;
   /** The party's living heroes, itself included. */
   heroes: SimUnit[];
+  /** The bodies this seat can spend: its summons, its illusions, its guardians (front.ts `isMinion`). */
+  minions: SimUnit[];
   /** What it can see and must not walk into: an untouchable unit that burns (map.ts `hazardOf`). */
   hazards: Array<Pt & { r: number }>;
 }
@@ -146,12 +165,6 @@ const SELF_FIGHT = 650;
 const LEASH = 1900;
 /** A target is kept this long before it is chosen again. */
 const TARGET_HOLD = 2;
-/** RETREAT: the life fraction it backs off at and comes back at — and the same two for the LAST
- *  hero standing, whose fall ends the game (`lose_condition`). */
-const RETREAT_HP = 0.35;
-const RETURN_HP = 0.6;
-const LAST_RETREAT_HP = 0.5;
-const LAST_RETURN_HP = 0.75;
 /** What counts as being under threat: a monster this close, or one aimed at the hero within reach. */
 const THREAT_NEAR = 320;
 const THREAT_AIMED = 380;
@@ -161,6 +174,35 @@ const KITE_RANGE = 350;
 const KITE_CLOSE = 260;
 const KITE_TIME = 0.75;
 const KITE_GAP = 2.1;
+/** …and a MELEE hero does the same only to hand a monster over: hurt below `HANDOVER_HP`, with a
+ *  minion this close to the monster to take it, and this long between two steps. */
+const HANDOVER_HP = 0.7;
+const HANDOVER_REACH = 450;
+const HANDOVER_GAP = 4;
+/** What "near" means to a hero deciding whether to stay in a fight… */
+const DANGER_REACH = 1100;
+/** …and how close a monster with no target in hand has to be to count as a threat. */
+const LOOSE_REACH = 450;
+/** The aggro has been off the hero this long before it turns round: a monster choosing between two
+ *  targets drops one for a moment, and a hero that answered each of those danced on the spot. */
+const CALM = 1.2;
+/** HOLDING AT THE PILLAR (`holdPass`): it goes on this long after the last look that showed several
+ *  sides (one of them is out of sight half the time)… */
+const HOLD_LINGER = 5;
+/** …and is given up for `HOLD_REST` when nothing has come within reach for `HOLD_PATIENCE`: the last
+ *  two of a wave, stuck on opposite rims, would otherwise be waited for all day. */
+const HOLD_PATIENCE = 9;
+const HOLD_REST = 20;
+/** MINIONS (`minionPass`): the ring they follow the hero in, how far in front of it they stand while
+ *  a wave is still walking in, the side step between two of them, how far off the hero's side a
+ *  monster is theirs when there is no pillar, and the least time between two orders to one of them. */
+const MINION_RING = 170;
+const MINION_AHEAD = 280;
+const MINION_SPREAD = 110;
+const MINION_REACH = 1600;
+const MINION_REORDER = 0.8;
+/** A minion keeps the target it was given this long, unless a monster turns on its hero. */
+const MINION_HOLD = 1.5;
 /** How far one step back goes, and how many directions are weighed for it. */
 const STEP = 380;
 const STEP_DIRS = 16;
@@ -243,8 +285,8 @@ export class BalanceAi {
       }, plus, "human"),
       build: null,
       heroId: 0, pickSeen: -1, peopleDoneAt: -1, pickDelay: 0, pickTried: new Map(),
-      dialogId: 0, dialogAt: 0, claimKnown: [], claimUntil: -1,
-      target: 0, targetAt: -Infinity, retreating: false, kiteUntil: 0, kiteNext: 0, blindSince: -1,
+      dialogId: 0, dialogAt: 0, learned: 0, abilityRun: 0, claimKnown: [], claimUntil: -1,
+      target: 0, targetAt: -Infinity, stance: "fight", chasedAt: -Infinity, kiteUntil: 0, kiteNext: 0, holdUntil: -1, holdRest: 0, holdIdle: -1, leadSince: -1, minionOrders: new Map(), blindSince: -1,
       orderKey: "", orderAt: -Infinity,
       pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
       centre: null, wall: null,
@@ -297,10 +339,13 @@ export class BalanceAi {
     if (pillar) this.pillarHealPass(b, pillar, s);
     if (b.castIn <= 0) {
       b.castIn = b.plus.castPeriod;
-      b.caster.pass(b.clock, { holdsPortal: () => false, home });
-      const ctx: ItemCtx = { home, losing: b.retreating, portalWorthIt: false, creeping: false, mayShop: false };
+      b.caster.pass(b.clock, { holdsPortal: () => false, home, fightAim: this.comingFight(hero, home, s) });
+      const ctx: ItemCtx = { home, losing: b.stance !== "fight", portalWorthIt: false, creeping: false, mayShop: false };
       b.belt.beltPass(ctx);
     }
+    if (pillar) this.holdPass(b, hero, pillar, s);
+    // Its summons and illusions are ordered every pass, whatever the hero itself goes on to do.
+    this.minionPass(b, hero, home, pillar, s);
     // Getting out comes before everything, a cast in the hand included: out of a trap, back inside
     // the wall, and away from what is killing it.
     if (this.hazardPass(b, hero, home, pillar, s)) return;
@@ -383,7 +428,7 @@ export class BalanceAi {
   }
 
   private sense(b: Brain): Sense {
-    const s: Sense = { foes: [], waveOn: false, heroes: [], hazards: [] };
+    const s: Sense = { foes: [], waveOn: false, heroes: [], minions: [], hazards: [] };
     const ability = (id: string) => this.host.abilities.get(id);
     for (const u of this.units()) {
       if (u.hidden) continue;
@@ -401,6 +446,7 @@ export class BalanceAi {
         if (u.invulnerable || u.invisible || !this.host.visible(b.player, u.x, u.y)) continue;
         s.foes.push(u);
       } else if (u.isHero && !u.isIllusion && this.alliedSeat(b.player, u.owner)) s.heroes.push(u);
+      else if (isMinion(u, b.player)) s.minions.push(u);
     }
     return s;
   }
@@ -506,9 +552,13 @@ export class BalanceAi {
       pillarHp: pillar ? pct(pillar) : 1,
       hasMana: !!hero && hero.maxMana > 0,
       summons: hero ? hero.abilities.filter((a) => isSummonName(this.host.abilities.get(a.id)?.name ?? "")).length : 0,
+      learned: b.learned,
+      abilityRun: b.abilityRun,
     };
     const choice = chooseReward(d.buttons, ctx, b.rng);
     if (!choice) return;
+    if (isLearnReward(choice.text)) b.learned++;
+    b.abilityRun = isAbilityReward(choice.text) ? b.abilityRun + 1 : 0;
     // What the choice puts on the ground is this seat's: a "x2 Tome of Power" is made in the item
     // rect by the pillar (`CreateItemLoc('tkno', GetRectCenter(gg_rct_item_spawn))`), and so is an
     // item reward the hero's bag had no room for.
@@ -602,19 +652,21 @@ export class BalanceAi {
   /**
    * SURVIVE. Two different things, and the second is the brief's "kite away":
    *
-   *  - RETREAT: below `RETREAT_HP` with something on it, the hero leaves the fight — a step at a time
-   *    to the safest ground in reach (`safeSpot`), which is the side of the pillar the monsters are
-   *    not on and inside the pillar's own heal — and comes back at `RETURN_HP`. The LAST hero
-   *    standing leaves sooner and comes back later, because the map ends with it.
+   *  - LEAVE THE FIGHT when it is hurt and the monsters are ON IT (front.ts `stanceOf`), a step at
+   *    a time to the safest ground in reach (`safeSpot`): the side of the pillar the monsters are
+   *    not on, inside the pillar's own heal. With every monster busy on somebody else it stays, or
+   *    comes back at a quarter of its life; under a tenth it runs whatever they are doing. The LAST
+   *    hero standing leaves sooner and comes back later, because the map ends with it.
    *  - KITE: a hero with a ranged weapon does not stand and trade with a melee monster. It steps
    *    off it for `KITE_TIME`, and then has `KITE_GAP` to shoot before it steps again — so the
-   *    monster spends the fight walking.
+   *    monster spends the fight walking. A MELEE hero does it only when it is hurt and has a minion
+   *    beside the monster to leave it with (`HANDOVER_HP`).
    *
    * Between days a hero is invulnerable (`Trig_waves_Actions` adds `Avul`) and nothing here runs.
    */
   private survivePass(b: Brain, hero: SimUnit, home: Pt, pillar: SimUnit | null, s: Sense): boolean {
     if (!s.foes.length || hero.invulnerable) {
-      b.retreating = false;
+      b.stance = "fight";
       b.kiteUntil = 0;
       return false;
     }
@@ -622,16 +674,17 @@ export class BalanceAi {
     const aimed = s.foes.filter((f) => f.targetId === hero.id && dist(f, hero) <= (f.weapon?.range ?? 100) + THREAT_AIMED);
     const close = s.foes.filter((f) => dist(f, hero) <= THREAT_NEAR);
     const threat = aimed.length > 0 || close.length > 0;
-    const last = s.heroes.length <= 1;
-    const low = last ? LAST_RETREAT_HP : RETREAT_HP;
-    const back = last ? LAST_RETURN_HP : RETURN_HP;
-    if (b.retreating) {
-      if (hp >= back || (!threat && hp >= low + 0.08)) b.retreating = false;
-    } else if (hp < low && threat) {
-      b.retreating = true;
-    }
-    const near = s.foes.filter((f) => dist(f, hero) <= 1100);
-    if (b.retreating) {
+    const near = s.foes.filter((f) => dist(f, hero) <= DANGER_REACH);
+    if (near.some((f) => f.targetId === hero.id)) b.chasedAt = b.clock;
+    b.stance = stanceOf({
+      hp, was: b.stance, last: s.heroes.length <= 1,
+      aimed: aimed.length > 0,
+      chased: b.clock - b.chasedAt < CALM,
+      loose: near.some((f) => !f.targetId && dist(f, hero) <= LOOSE_REACH),
+      near: near.length > 0,
+    });
+    if (b.stance !== "fight") {
+      b.leadSince = -1;
       // Out of everything's reach already: stand and let the roast, the pillar and the regen work
       // rather than walk off the far side of the arena.
       if (!threat && near.every((f) => dist(f, hero) > (f.weapon?.range ?? 100) + 250)) return this.holdStill(b, hero);
@@ -639,8 +692,10 @@ export class BalanceAi {
       this.move(b, hero, p.x, p.y);
       return true;
     }
-    if ((hero.weapon?.range ?? 100) < KITE_RANGE) return false;
-    const onMe = aimed.filter((f) => (f.weapon?.range ?? 100) <= 200 && dist(f, hero) <= KITE_CLOSE);
+    const shoots = (hero.weapon?.range ?? 100) >= KITE_RANGE;
+    if (!shoots && hp >= HANDOVER_HP) return false;
+    const onMe = aimed.filter((f) => (f.weapon?.range ?? 100) <= 200 && dist(f, hero) <= KITE_CLOSE
+      && (shoots || s.minions.some((m) => dist(m, f) <= HANDOVER_REACH)));
     if (b.clock < b.kiteUntil) {
       if (!onMe.length) {
         b.kiteUntil = 0;
@@ -652,7 +707,7 @@ export class BalanceAi {
     }
     if (!onMe.length || b.clock < b.kiteNext) return false;
     b.kiteUntil = b.clock + KITE_TIME;
-    b.kiteNext = b.kiteUntil + KITE_GAP;
+    b.kiteNext = b.kiteUntil + (shoots ? KITE_GAP : HANDOVER_GAP);
     const p = this.safeSpot(hero, near, home, pillar, s.hazards);
     this.move(b, hero, p.x, p.y);
     return true;
@@ -701,11 +756,102 @@ export class BalanceAi {
     return best;
   }
 
+  /** Stand where it is — on HOLD, not on a stop: an idle hero acquires whatever comes into sight
+   *  and walks at it, which is the one thing a hero told to stand still must not do. */
   private holdStill(b: Brain, hero: SimUnit): boolean {
-    if (hero.order !== "idle" && hero.order !== "hold") {
-      this.order(b, hero, "hold", { c: "order", unitId: hero.id, order: { kind: "stop" }, queued: false });
-    }
+    if (hero.order !== "hold") this.order(b, hero, "hold", { c: "order", unitId: hero.id, order: { kind: "hold" }, queued: false });
     return true;
+  }
+
+  // --- its summons and illusions ---------------------------------------------------------------
+
+  /**
+   * ITS MINIONS — the summons, the illusions, the guardians (front.ts `isMinion`). Left to themselves
+   * they stood wherever the last fight ended. So, every pass (the developer, 2026-12-14):
+   *
+   *  · NOTHING IN SIGHT — between two days, or with a wave still out in the fog: they FOLLOW their
+   *    hero, each in its own place on a ring round it (the game's own follow order, so they keep up
+   *    by themselves and guard it on the way);
+   *  · a wave IN SIGHT and still walking in: they stand in FRONT of the hero, towards it;
+   *  · a FIGHT: they are the front line. Each goes for whatever is on the hero first, then for what
+   *    the hero is hitting — and `lead` holds the hero back until the first of them is in.
+   *
+   * They keep inside the wall as the hero does: `Trig_Walls` bleeds every unit of a person's.
+   */
+  private minionPass(b: Brain, hero: SimUnit, home: Pt, pillar: SimUnit | null, s: Sense): void {
+    for (const id of b.minionOrders.keys()) if (!s.minions.some((m) => m.id === id)) b.minionOrders.delete(id);
+    if (!s.minions.length) return;
+    const world = this.host.world;
+    const foes = s.foes.filter((f) => pillar
+      ? this.engageable(b, f, hero, pillar, s) && dist(f, pillar) <= WALL_KEEP
+      : dist(f, hero) <= MINION_REACH);
+    const coming = s.foes.length ? s.foes.reduce((x, y) => (dist(x, hero) <= dist(y, hero) ? x : y)) : null;
+    s.minions.forEach((m, i) => {
+      if (m.order === "cast" || world.holdsChannel(m.id)) return; // a guardian may have a spell of its own
+      const last = b.minionOrders.get(m.id);
+      if (pillar && dist(m, pillar) >= WALL_TURN) {
+        const p = insideWall(m, pillar, WALL_BACK);
+        return void this.orderMinion(b, m, "wall", { kind: "move", x: p.x, y: p.y });
+      }
+      const can = foes.filter((f) => world.canAttack(m, f));
+      if (can.length) {
+        // A target is kept a moment — unless something is on the hero and this one is not on it.
+        const cur = m.order === "attack" ? can.find((f) => f.id === m.targetId) : undefined;
+        const rescue = can.some((f) => f.targetId === hero.id) && cur?.targetId !== hero.id;
+        if (cur && !rescue && last && b.clock - last.at < MINION_HOLD) return;
+        const score = (f: SimUnit): number => minionScore(f, m, hero.id, b.target, pillar?.id ?? 0);
+        const t = can.reduce((best, f) => (score(f) > score(best) ? f : best));
+        return void this.orderMinion(b, m, `t${t.id}`, { kind: "attack", targetId: t.id });
+      }
+      const side = i - (s.minions.length - 1) / 2;
+      if (coming) {
+        const d = dist(coming, hero) || 1;
+        const ux = (coming.x - hero.x) / d, uy = (coming.y - hero.y) / d;
+        const to = { x: hero.x + ux * MINION_AHEAD - uy * side * MINION_SPREAD, y: hero.y + uy * MINION_AHEAD + ux * side * MINION_SPREAD };
+        const p = b.wall ? insideWall(to, home, WALL_KEEP) : to;
+        if (dist(m, p) > 130) this.orderMinion(b, m, `w${Math.round(p.x / 96)},${Math.round(p.y / 96)}`, { kind: "move", x: p.x, y: p.y });
+        return;
+      }
+      if (m.order === "follow" && m.targetId === hero.id) return;
+      const a = (i / s.minions.length) * Math.PI * 2 + this.postAngle(b);
+      this.orderMinion(b, m, "f", { kind: "follow", targetId: hero.id, offX: Math.cos(a) * MINION_RING, offY: Math.sin(a) * MINION_RING });
+    });
+  }
+
+  /** One order to one minion: the same order is not repeated while it is being carried out, and a
+   *  spot that moves with the hero is not re-chased faster than `MINION_REORDER`. */
+  private orderMinion(
+    b: Brain, m: SimUnit, key: string,
+    order: { kind: "attack"; targetId: number } | { kind: "move"; x: number; y: number } | { kind: "follow"; targetId: number; offX: number; offY: number },
+  ): void {
+    const last = b.minionOrders.get(m.id);
+    if (last && m.order === order.kind) {
+      if (last.key === key && b.clock - last.at < 3) return;
+      if (order.kind === "move" && b.clock - last.at < MINION_REORDER) return;
+    }
+    if (this.host.execute(b.player, { c: "order", unitId: m.id, order, queued: false })) b.minionOrders.set(m.id, { key, at: b.clock });
+  }
+
+  /** LET THE MINIONS GO FIRST (front.ts `letThemLead`): the hero stands while they walk in, until a
+   *  monster has taken one of them or its patience with this fight is spent. */
+  private lead(b: Brain, hero: SimUnit, t: SimUnit, s: Sense, urgent: boolean): boolean {
+    if (!s.minions.length) return false;
+    if (b.leadSince < 0) b.leadSince = b.clock;
+    const reach = hero.weapon?.range ?? 100;
+    const able = s.minions.filter((m) => this.host.world.canAttack(m, t));
+    if (!letThemLead({ minions: able, foes: s.foes, hero, target: t, reach, urgent, waited: b.clock - b.leadSince })) return false;
+    return this.holdStill(b, hero);
+  }
+
+  /** The nearest monster the hero is about to fight, for a summon to be thrown BEFORE it arrives
+   *  (`CastCtx.fightAim`) — or the minions it makes are never in front of anything. */
+  private comingFight(hero: SimUnit, home: Pt, s: Sense): Pt | null {
+    let best: SimUnit | null = null;
+    for (const f of s.foes) {
+      if (dist(f, home) > ENDING_REACH) continue;
+      if (!best || dist(f, hero) < dist(best, hero)) best = f;
+    }
+    return best ? { x: best.x, y: best.y } : null;
   }
 
   /**
@@ -755,6 +901,7 @@ export class BalanceAi {
       if (onMe.length) t = onMe.reduce((x, y) => (dist(x, hero) <= dist(y, hero) ? x : y));
     }
     if (!t) {
+      b.leadSince = -1;
       if (b.blindSince < 0) b.blindSince = b.clock;
       const a = ((b.clock - b.blindSince) / SEARCH_LAP) * Math.PI * 2 + this.postAngle(b);
       this.move(b, hero, home.x + Math.cos(a) * BOSS_SEARCH, home.y + Math.sin(a) * BOSS_SEARCH);
@@ -762,6 +909,7 @@ export class BalanceAi {
     }
     b.blindSince = -1;
     b.target = t.id;
+    if (this.lead(b, hero, t, s, s.foes.some((f) => f.targetId === hero.id))) return;
     this.attack(b, hero, t, s);
   }
 
@@ -795,6 +943,33 @@ export class BalanceAi {
   // --- the fight -----------------------------------------------------------------------------
 
   /**
+   * FIGHT AT THE PILLAR when the wave is coming from several sides (front.ts `fromSeveralSides`):
+   * only what has come within `HOLD_RING` is anybody's business, the hero's or its minions', and the
+   * hero waits for the rest at its post. There the pillar's heal reaches it, and the side it was not
+   * looking at does not get the pillar to itself. A wave from ONE side is still met on its way in.
+   */
+  private holdPass(b: Brain, hero: SimUnit, pillar: SimUnit, s: Sense): void {
+    if (b.clock >= b.holdRest && fromSeveralSides(s.foes, pillar)) b.holdUntil = b.clock + HOLD_LINGER;
+    if (b.clock >= b.holdUntil || !s.foes.length || s.foes.some((f) => holdEngages(f, pillar, hero.id))) {
+      b.holdIdle = -1;
+      return;
+    }
+    if (b.holdIdle < 0) b.holdIdle = b.clock;
+    if (b.clock - b.holdIdle < HOLD_PATIENCE) return;
+    b.holdIdle = -1;
+    b.holdUntil = -1;
+    b.holdRest = b.clock + HOLD_REST;
+  }
+
+  /** Is this monster the party's business yet (`fightPass`)? The hero and its minions ask alike. */
+  private engageable(b: Brain, f: SimUnit, hero: SimUnit, pillar: SimUnit, s: Sense): boolean {
+    if (b.clock < b.holdUntil) return holdEngages(f, pillar, hero.id);
+    if (dist(f, pillar) > LEASH && dist(f, hero) > SELF_FIGHT) return false;
+    if (dist(f, pillar) <= ENGAGE || dist(f, hero) <= SELF_FIGHT) return true;
+    return f.targetId === pillar.id || s.heroes.some((h) => h.id === f.targetId);
+  }
+
+  /**
    * HOLD THE PILLAR. A monster is the party's business when it is near the pillar, near the hero, or
    * aimed at the pillar or at one of the party — and of those the hero takes, in this order of
    * weight: what is hitting the PILLAR, what is hitting a HERO, what is already hurt, what is near.
@@ -805,19 +980,16 @@ export class BalanceAi {
   private fightPass(b: Brain, hero: SimUnit, pillar: SimUnit, s: Sense): boolean {
     if (!s.foes.length) {
       b.target = 0;
+      b.leadSince = -1;
       return false;
     }
     b.blindSince = -1;
     const party = new Set(s.heroes.map((h) => h.id));
-    const mine = (f: SimUnit): boolean => {
-      if (dist(f, pillar) > LEASH && dist(f, hero) > SELF_FIGHT) return false;
-      if (dist(f, pillar) <= ENGAGE || dist(f, hero) <= SELF_FIGHT) return true;
-      return f.targetId === pillar.id || party.has(f.targetId ?? 0);
-    };
-    const cands = s.foes.filter(mine);
+    const cands = s.foes.filter((f) => this.engageable(b, f, hero, pillar, s));
     if (!cands.length) {
       // In sight and still coming: wait for it at the post, on the side it is coming from.
       b.target = 0;
+      b.leadSince = -1;
       const first = s.foes.reduce((x, y) => (dist(x, pillar) <= dist(y, pillar) ? x : y));
       const d = dist(first, pillar) || 1;
       const p = { x: pillar.x + ((first.x - pillar.x) / d) * (POST_RADIUS + 120), y: pillar.y + ((first.y - pillar.y) / d) * (POST_RADIUS + 120) };
@@ -840,6 +1012,8 @@ export class BalanceAi {
       b.target = t.id;
       b.targetAt = b.clock;
     }
+    const urgent = cands.some((f) => f.targetId === pillar.id || party.has(f.targetId ?? 0));
+    if (this.lead(b, hero, t, s, urgent)) return true;
     if (!(hero.order === "attack" && hero.targetId === t.id)) {
       this.order(b, hero, `a${t.id}`, { c: "order", unitId: hero.id, order: { kind: "attack", targetId: t.id }, queued: false });
     }

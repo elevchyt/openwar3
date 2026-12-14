@@ -17,7 +17,8 @@ import { CHAT_MAX_LENGTH, sanitizeChat, type ChatTarget } from "../game/chat";
 import type { CheatKind, HeroBarEntry } from "../game/rts";
 import type { ConcedeReading } from "../ai/plus";
 import { allyButtonSkin, type AllyColorMode } from "../game/allyColor";
-import type { MinimapDot } from "../game/minimapView";
+import type { MinimapDot, MinimapGlyph } from "../game/minimapView";
+import { CAMP_FILES, CAMP_MODELS, CAMP_SIDE, campBeside, campSvg, MarkerSprites, ownMarker } from "./minimapMarkers";
 import { CONSOLE_BAND_H, type ConsoleResources } from "./consoleUi";
 import { stockRect, type StockLayout, type StockPlacement, type StockText, type StockWidget, type SystemColumn } from "../jass/index";
 import { VoiceHud, type VoiceEntry } from "./voiceHud";
@@ -401,7 +402,11 @@ export interface HudDriver {
   creepCamps(): Array<{ x: number; y: number; level: number }>;
   /** Persistent map glyphs — gold mines and the neutral buildings that carry a
    *  minimap icon — as a world position and the BLP to stamp there. */
-  minimapIcons(): Array<{ x: number; y: number; icon: string }>;
+  minimapIcons(): MinimapGlyph[];
+  /** Does this match wear our own markers (ui/minimapMarkers.ts)? A melee map does. */
+  ownMarkers(): boolean;
+  /** Does the running MAP carry a file of its own at this interface path? */
+  mapShips(path: string): boolean;
   /** The icons the map's own script put on the minimap (`CreateMinimapIcon`), as models. */
   scriptMinimapIcons(): Array<{ x: number; y: number; model: string; colour: string }>;
   /** World rect the minimap shows — the map's PLAYABLE AREA, which is what its picture
@@ -1593,6 +1598,12 @@ export class GameHud {
    *  even with nothing selected. */
   private portraitForced = false;
   private dotsCanvas!: HTMLCanvasElement;
+  private fogCanvas!: HTMLCanvasElement;
+  private marksCanvas!: HTMLCanvasElement;
+  private marksKey = ""; // what the marker layer was last painted with
+  private marksReady = 0; // bumped as a marker's art lands, so the layer repaints with it
+  private readonly markerSprites = new MarkerSprites(() => void this.marksReady++);
+  private minimapCssWidth = 0; // the map picture's width on screen (`fitMinimap`)
   // Minimap frame (the console zone) and the map picture contain-fitted inside it.
   private minimapBox?: HTMLDivElement;
   private minimapView?: HTMLDivElement;
@@ -3154,8 +3165,8 @@ export class GameHud {
     if (Math.abs(aspect - this.minimapAspect) < 1e-6) return;
     this.setMinimapAspect(aspect);
     if (this.dotsCanvas) {
-      this.dotsCanvas.width = this.mmW;
-      this.dotsCanvas.height = this.mmH;
+      this.dotsCanvas.width = this.fogCanvas.width = this.mmW;
+      this.dotsCanvas.height = this.fogCanvas.height = this.mmH;
     }
     this.fogImage = null; // sized mmW × mmH
     const image = this.driver.minimapImage();
@@ -3205,6 +3216,18 @@ export class GameHud {
     this.blightCanvas.className = "hud-minimap-blight";
     this.blightCanvas.hidden = true;
     view.appendChild(this.blightCanvas);
+    // Three layers over it: the fog veil, the map's markers, and what moves. The markers have
+    // one of their own because they hold still — it is repainted only when one changes, so it
+    // can afford the screen's own resolution (`drawMapMarkers`).
+    this.fogCanvas = document.createElement("canvas");
+    this.fogCanvas.className = "hud-minimap-dots";
+    this.fogCanvas.width = this.mmW;
+    this.fogCanvas.height = this.mmH;
+    view.appendChild(this.fogCanvas);
+    this.marksCanvas = document.createElement("canvas");
+    this.marksCanvas.className = "hud-minimap-dots";
+    this.marksKey = "";
+    view.appendChild(this.marksCanvas);
     this.dotsCanvas = document.createElement("canvas");
     this.dotsCanvas.className = "hud-minimap-dots";
     this.dotsCanvas.width = this.mmW;
@@ -3796,6 +3819,7 @@ export class GameHud {
     if (h > bh) { h = bh; w = bh * this.minimapAspect; }
     view.style.width = `${w}px`;
     view.style.height = `${h}px`;
+    this.minimapCssWidth = w;
   }
 
   private buildInfoPanel(skinned: boolean): { portraitWrap: HTMLDivElement; infoText: HTMLDivElement } {
@@ -5555,10 +5579,10 @@ export class GameHud {
     ctx.clearRect(0, 0, this.mmW, this.mmH);
     const [ox, oy, w, h] = this.driver.mapBounds();
     this.paintBlight();
-    this.paintFog(ctx, ox, oy, w, h); // black/grey fog under the markers (own units always shown)
+    this.paintFog(this.fogCanvas.getContext("2d")!, ox, oy, w, h); // black/grey fog under the markers (own units always shown)
     // Camp dots and map glyphs ride ON TOP of the fog veil, at full brightness and
     // whatever the fog says — the real client paints them from the opening frame.
-    this.drawMapMarkers(ctx, ox, oy, w, h);
+    this.drawMapMarkers(ox, oy, w, h);
     // Unit dots last, so a creep's dot sits over whatever it is standing on. Neutral
     // passives are absent from dots() — a glyph, or nothing, marks those.
     const d = UNIT_DOT / 2;
@@ -5707,39 +5731,86 @@ export class GameHud {
    *  or two glyphs are the same kind of marker twice, where fading both says nothing and only
    *  costs contrast. And the camp dots go on TOP, because a camp dot is a plain disc SMALLER
    *  than a glyph: under the glyph it is covered entirely and 60 % of nothing is still nothing,
-   *  while over it the glyph's ring and its rim read around and through the disc. */
-  private drawMapMarkers(ctx: CanvasRenderingContext2D, ox: number, oy: number, w: number, h: number): void {
-    const s = MAP_GLYPH * MINIMAP_SIZE; // glyph side in the dots canvas's pixel space
-    const camps: Array<{ x: number; y: number; r: number; color: string; crowded: boolean }> = [];
-    const glyphs: Array<{ x: number; y: number; r: number; icon: string; img: HTMLImageElement; crowded: boolean }> = [];
+   *  while over it the glyph's ring and its rim read around and through the disc.
+   *
+   *  On a MELEE map the art is our own (ui/minimapMarkers.ts) wherever the map has none, and the
+   *  layer is painted at the SCREEN's resolution so a letter can be read; any other map keeps the
+   *  game's art at the dots canvas's own. Either way it is repainted only when a marker, its art
+   *  or the layer's size has changed. */
+  private drawMapMarkers(ox: number, oy: number, w: number, h: number): void {
+    const own = this.driver.ownMarkers();
+    const scale = own ? Math.max(1, (this.minimapCssWidth * (window.devicePixelRatio || 1)) / this.mmW) : 1;
+    const s = MAP_GLYPH * MINIMAP_SIZE; // a stock glyph's side, in the dots canvas's pixel space
+    const scripted = this.driver.scriptMinimapIcons();
+    type Art = { key: string; sprite: HTMLCanvasElement | null; img?: HTMLImageElement; model?: string };
+    type Marker = Art & { x: number; y: number; r: number; color: string; crowded: boolean };
+    const camps: Marker[] = [], glyphs: Marker[] = [];
+    const campModels = own && CAMP_FILES.some((f) => this.mapShips(f)); // the map's own camp art
     // Toggle Minimap Creep Display hides the camp indicators and nothing else — the glyphs stay.
     for (const camp of this.minimapCreepsShown ? this.driver.creepCamps() : []) {
       const p = this.toMini(camp.x, camp.y, ox, oy, w, h);
       if (!p) continue;
-      const { color, scale } = campMarker(camp.level);
-      camps.push({ x: p[0], y: p[1], r: (CAMP_DOT * MINIMAP_SIZE * scale) / 2, color, crowded: false });
+      const { color, scale: wide } = campMarker(camp.level);
+      const side = (own ? CAMP_SIDE : CAMP_DOT) * MINIMAP_SIZE * wide;
+      const art: Art = { key: `camp${color}${wide}`, sprite: null };
+      if (campModels) art.model = wide > 1 ? CAMP_MODELS.large : CAMP_MODELS.small;
+      else if (own) art.sprite = this.markerSprites.get(art.key, campSvg(color), side * scale, scale);
+      camps.push({ ...art, x: p[0], y: p[1], r: side / 2, color, crowded: false });
     }
     for (const g of this.driver.minimapIcons()) {
-      const img = this.mapGlyph(g.icon);
-      if (!img?.complete || img.naturalWidth === 0) continue;
       const p = this.toMini(g.x, g.y, ox, oy, w, h);
       if (!p) continue;
-      glyphs.push({ x: p[0], y: p[1], r: s / 2, icon: g.icon, img, crowded: false });
+      const mine = own ? ownMarker(g, scripted, (path) => this.mapShips(path)) : null;
+      if (mine) {
+        const side = mine.side * MINIMAP_SIZE;
+        const sprite = this.markerSprites.get(mine.key, mine.svg, side * scale, scale);
+        if (sprite) glyphs.push({ key: mine.key, sprite, x: p[0], y: p[1], r: side / 2, color: "", crowded: false });
+        continue;
+      }
+      const img = this.mapGlyph(g.icon);
+      if (!img?.complete || img.naturalWidth === 0) continue;
+      glyphs.push({ key: g.icon, sprite: null, img, x: p[0], y: p[1], r: s / 2, color: "", crowded: false });
     }
+
+    if (own) for (const c of camps) Object.assign(c, campBeside(c, glyphs, this.mmW, this.mmH));
+
+    const width = Math.round(this.mmW * scale), height = Math.round(this.mmH * scale);
+    const at = (m: { x: number; y: number }): string => `${m.x.toFixed(2)},${m.y.toFixed(2)}`;
+    const key = `${width}x${height};${this.marksReady};` + [
+      ...glyphs.map((g) => g.key + at(g)), ...camps.map((c) => c.key + at(c)),
+      ...scripted.map((i) => `${i.model}${i.colour}${i.x},${i.y}`), `${ox},${oy},${w},${h}`,
+    ].join("|");
+    if (key === this.marksKey) return;
+    this.marksKey = key;
+
     // Which markers are crowded: a camp and a glyph touch when the distance between their
-    // centres is less than the sum of their radii. Only the mixed pairs are asked, so the
-    // sweep is camps × glyphs — and both counts are small enough (a melee map has a couple
-    // of dozen markers all told) that it costs nothing at the minimap's redraw rate.
-    for (const c of camps) {
+    // centres is less than the sum of their radii. Only the mixed pairs are asked.
+    // Ours are never faded: a camp has stepped off what it guards instead (`campBeside`).
+    for (const c of own ? [] : camps) {
       for (const g of glyphs) {
         const dx = c.x - g.x, dy = c.y - g.y, reach = c.r + g.r;
         if (dx * dx + dy * dy < reach * reach) { c.crowded = true; g.crowded = true; }
       }
     }
+    const canvas = this.marksCanvas;
+    canvas.width = width; // …which also clears it
+    canvas.height = height;
+    const ctx = canvas.getContext("2d")!;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    /** A bitmap of ours goes down pixel for pixel, on whole pixels, so it stays sharp. */
+    const blit = (m: Marker, sprite: HTMLCanvasElement): void => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(sprite, Math.round(m.x * scale - sprite.width / 2), Math.round(m.y * scale - sprite.height / 2));
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    };
     for (const g of glyphs) {
       ctx.globalAlpha = g.crowded ? MARKER_CROWD_ALPHA : 1;
+      if (g.sprite) {
+        blit(g, g.sprite);
+        continue;
+      }
       const x = g.x - s / 2, y = g.y - s / 2;
-      const rim = this.glyphOutline(g.icon, g.img, s);
+      const rim = this.glyphOutline(g.key, g.img!, s);
       // The rim is the glyph's own silhouette stamped at eight one-pixel offsets — the art is
       // a shape with holes in it, so a box or a circle behind it would not follow the outline.
       for (let dx = -MARKER_OUTLINE; dx <= MARKER_OUTLINE; dx += MARKER_OUTLINE) {
@@ -5748,27 +5819,40 @@ export class GameHud {
           ctx.drawImage(rim, x - GLYPH_RIM_PAD + dx, y - GLYPH_RIM_PAD + dy);
         }
       }
-      ctx.drawImage(g.img, x, y, s, s);
+      ctx.drawImage(g.img!, x, y, s, s);
     }
     ctx.globalAlpha = 1;
-    // The script's own icons go over the stock glyphs: W3Champions marks a tavern by laying its
+    // The script's own icons go over the stock glyphs: such a map marks a tavern by laying its
     // tankard on top of the house the game draws there.
-    for (const i of this.driver.scriptMinimapIcons()) {
+    for (const i of scripted) {
       const p = this.toMini(i.x, i.y, ox, oy, w, h);
       if (p) this.scriptIconModel(i.model)?.draw(ctx, p[0], p[1], MINIMAP_PX_PER_UNIT, "Stand", 0, 0, i.colour);
     }
     for (const c of camps) {
       ctx.globalAlpha = c.crowded ? MARKER_CROWD_ALPHA : 1;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
-      ctx.fillStyle = c.color;
-      ctx.fill();
-      ctx.lineWidth = MARKER_OUTLINE;
-      ctx.strokeStyle = "#000";
-      ctx.stroke();
+      const model = c.model ? this.scriptIconModel(c.model) : null;
+      if (c.sprite) blit(c, c.sprite);
+      else if (model) model.draw(ctx, c.x, c.y, MINIMAP_PX_PER_UNIT, "Stand", 0, 0, c.color);
+      else if (!own || campModels) {
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fillStyle = c.color;
+        ctx.fill();
+        ctx.lineWidth = MARKER_OUTLINE;
+        ctx.strokeStyle = "#000";
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
   }
+
+  /** `driver.mapShips`, remembered: the archive is searched once per file and match. */
+  private mapShips(path: string): boolean {
+    let ships = this.shipped.get(path);
+    if (ships === undefined) this.shipped.set(path, (ships = this.driver.mapShips(path)));
+    return ships;
+  }
+  private readonly shipped = new Map<string, boolean>();
 
   /** A glyph's black silhouette, cached per icon path: the art drawn into an offscreen canvas
    *  and then filled black through `source-in`, which keeps the art's own alpha shape. Padded

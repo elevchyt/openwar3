@@ -36,6 +36,10 @@ export interface RewardCtx {
   readonly hasMana: boolean;
   /** How many of the hero's abilities summon something — what a "+Summons Damage" has to work on. */
   readonly summons: number;
+  /** How many abilities it has taken off these dialogs, its starting spell included. */
+  readonly learned: number;
+  /** How many of its last rewards in a row were about an ability (learnt, upgraded, quickened). */
+  readonly abilityRun: number;
 }
 
 const W = (bruiser: number, striker: number, caster: number, summoner: number): Record<Build, number> =>
@@ -96,6 +100,33 @@ export function abilityTaste(name: string, build: Build): number {
 /** Does a learnt ability summon something? (index.ts counts these for `RewardCtx.summons`.) */
 export const isSummonName = (name: string): boolean => ABILITY_TASTE[0].re.test(name);
 
+/**
+ * WHAT LEARNING IS WORTH, by how many abilities the hero has already. It used to be one number above
+ * every other reward there is, and the first button of every day is an ability (`Trig_Reward_Round`,
+ * slot 1), so a computer took nothing else until its hero was full. It need not: whole days are
+ * nothing BUT Learn buttons (2, 4, 8, 12, 16, 20) and fill the hero by themselves. So the first
+ * spells come before any number, and after that an ability has to be one the build WANTS to beat a
+ * good number — the ordinary days are where the numbers are.
+ */
+const LEARN_WORTH = [96, 78, 62, 54, 48, 42, 38];
+/** …and each ability reward in a row makes the next worth this much less, twice at most. */
+const ABILITY_AGAIN = 12;
+
+/** Is this button about an ABILITY — learning one, its ranks, its cooldown? */
+export const isAbilityReward = (text: string): boolean =>
+  /^learn\s|upgrade all abilities|^x2 upgrade\s|cooldown for\s/i.test(plain(text));
+export const isLearnReward = (text: string): boolean => /^learn\s/i.test(plain(text));
+
+/**
+ * Does it make the waves HARDER? Every button that does says so — in v1.30 "+3 Difficulty Level",
+ * "+4 Level Difficulty"; in v1.24 "+7 Difficuly Level" — and the vote's "Hard" is the same thing for
+ * the whole match. Any mention that is not plainly a reduction ("-20% Mob Difficulty Level") counts.
+ */
+export function raisesDifficulty(text: string): boolean {
+  const t = plain(text);
+  return /^hard$/i.test(t) || (/difficul/i.test(t) && !/-\s*\d+%?\s+(?:mob\s+|level\s+)*difficul/i.test(t));
+}
+
 const num = (m: RegExpMatchArray | null): number => (m ? Number(m[1]) : 0);
 
 /**
@@ -107,13 +138,15 @@ const num = (m: RegExpMatchArray | null): number => (m ? Number(m[1]) : 0);
  *  2. THE HERO IS NOT TRADED AWAY EITHER. "-50% Max HP for x1.8 Base Damage" and its kin are refused,
  *     and so is anything that costs the bank ("Spend All Gold…") — gold is the roast, the vial and
  *     the pillar's repair.
- *  3. A HARDER WAVE IS A COST. "+6 Difficulty Level" is charged against what it comes with, because
- *     the brief is to survive, and every seat's difficulty is added into one wave everybody fights.
+ *  3. THE WAVES ARE NEVER MADE HARDER (the developer, 2026-12-14). "+6 Difficulty Level" is refused
+ *     whatever it comes with — every seat's difficulty is added into one wave everybody fights — and
+ *     so far below the rest that a dialog with any other button on it is never answered with one.
  */
 export function scoreReward(text: string, ctx: RewardCtx): number {
   const t = plain(text);
   const b = ctx.build;
   // --- the three rules
+  if (raisesDifficulty(t)) return -300 - num(t.match(/\+(\d+)[^+]*$/));
   if (/pillar/i.test(t) && /\sfor\s/i.test(t) && /^-/.test(t)) return -100;
   // "Unlearn <ability>" — what the Learn slot turns into once the hero has seven abilities
   // (`Trig_Learn_Ability_Actions`: `udg_maxabilities_counter == 7`), and on a day whose whole dialog
@@ -123,58 +156,54 @@ export function scoreReward(text: string, ctx: RewardCtx): number {
   if (unlearn) return -60 - abilityTaste(unlearn[1], b) * 0.5;
   if (/^spend all/i.test(t)) return -45;
   if (/^(-|1\/2|\d+% slowed)/i.test(t) && /\sfor\s/i.test(t)) return -40;
-  const harder = num(t.match(/\+(\d+)\s+(?:level\s+)?difficul\w*(?:\s+level)?/i));
-  const cost = harder * 5;
-  const body = harder ? t.replace(/\+\d+\s+(?:level\s+)?difficul\w*(?:\s+level)?/i, "").trim() : t;
-
   // --- the map's own two dialogs that are not rewards (v1.30's vote, the ending's question)
-  if (/^balanced$/i.test(body)) return 90;
-  if (/^hard$/i.test(body)) return 10;
-  if (/^no$/i.test(body)) return 60;
-  if (/^yes$/i.test(body)) return 5;
+  if (/^balanced$/i.test(t)) return 90;
+  if (/^no$/i.test(t)) return 60;
+  if (/^yes$/i.test(t)) return 5;
 
-  // --- abilities: the core of the map
-  const learn = body.match(/^learn\s+(.+)$/i);
-  if (learn) return 96 + abilityTaste(learn[1], b) - cost;
-  if (/upgrade all abilities/i.test(body)) return 92 + (b === "caster" ? 10 : 0) - cost;
-  const up = body.match(/^x2 upgrade\s+(.+)$/i);
-  if (up) return 74 + abilityTaste(up[1], b) * 0.6 - cost;
-  const cd = body.match(/cooldown for\s+(.+)$/i);
-  if (cd) return STAT.cooldown[b] + abilityTaste(cd[1], b) * 0.4 - cost;
+  // --- abilities: the core of the map, but not all of it
+  const again = ABILITY_AGAIN * Math.min(ctx.abilityRun, 2);
+  const learn = t.match(/^learn\s+(.+)$/i);
+  if (learn) return LEARN_WORTH[Math.min(ctx.learned, LEARN_WORTH.length - 1)] + abilityTaste(learn[1], b) - again;
+  if (/upgrade all abilities/i.test(t)) return 84 + (b === "caster" ? 10 : 0) - again;
+  const up = t.match(/^x2 upgrade\s+(.+)$/i);
+  if (up) return 56 + abilityTaste(up[1], b) * 0.6 - again;
+  const cd = t.match(/cooldown for\s+(.+)$/i);
+  if (cd) return STAT.cooldown[b] + abilityTaste(cd[1], b) * 0.4 - again;
 
   // --- the pillar and the wave
-  if (/mob difficulty/i.test(body)) return 72; // "-25% Mob Difficulty Level": everything else gets easier
-  if (/missing health.*pillar|heal.*pillar/i.test(body)) return 30 + 90 * (1 - ctx.pillarHp);
-  if (/pillar/i.test(body)) return 58 - cost; // +40% Bonus HP, +20% Return Damage, +5 Mana Regen
+  if (/mob difficulty/i.test(t)) return 72; // "-25% Mob Difficulty Level": everything else gets easier
+  if (/missing health.*pillar|heal.*pillar/i.test(t)) return 30 + 90 * (1 - ctx.pillarHp);
+  if (/pillar/i.test(t)) return 58; // +40% Bonus HP, +20% Return Damage, +5 Mana Regen
 
   // --- summons
-  if (/\b(one|two|three)\b.*\bdmg\b/i.test(body)) return STAT.summonUnits[b] - cost;
-  if (/summons?\s+damage|hp\s+summons|summon damage/i.test(body)) {
-    return (ctx.summons > 0 ? STAT.summonPower[b] : STAT.summonPower[b] * 0.3) - cost;
+  if (/\b(one|two|three)\b.*\bdmg\b/i.test(t)) return STAT.summonUnits[b];
+  if (/summons?\s+damage|hp\s+summons|summon damage/i.test(t)) {
+    return ctx.summons > 0 ? STAT.summonPower[b] : STAT.summonPower[b] * 0.3;
   }
 
   // --- plain numbers
-  const perLevel = /per level/i.test(body);
+  const perLevel = /per level/i.test(t);
   // "per Level" compounds: worth most early, when most of the levels are still to come.
-  const scale = perLevel ? (ctx.wave <= 14 ? 1.15 : 0.8) : /^x\d/i.test(body) ? (ctx.wave >= 10 ? 1.1 : 0.85) : 1;
-  if (/strength/i.test(body)) return STAT.strength[b] * scale - cost;
-  if (/agil+ity/i.test(body)) return STAT.agility[b] * scale - cost;
-  if (/intelligence/i.test(body)) return STAT.intelligence[b] * scale - cost;
-  if (/spell damage/i.test(body)) return STAT.spellDamage[b] - cost;
-  if (/base damage/i.test(body)) return STAT.baseDamage[b] - cost;
-  if (/attack cooldown/i.test(body)) return STAT.attackSpeed[b] - cost;
-  if (/life steal/i.test(body)) return STAT.lifeSteal[b] - cost;
-  if (/armor/i.test(body)) return STAT.armor[b] - cost;
-  if (/health regen/i.test(body)) return STAT.regen[b] - cost;
-  if (/max hp/i.test(body)) return STAT.maxHp[b] - cost;
-  if (/max mana/i.test(body)) return (ctx.hasMana ? STAT.maxMana[b] : 0) - cost;
-  if (/movement speed/i.test(body)) return STAT.moveSpeed[b] - cost;
-  if (/attack range/i.test(body)) return STAT.range[b] - cost;
-  if (/experience/i.test(body)) return STAT.experience[b] - cost;
-  if (/tome of power/i.test(body)) return 52 - cost;
+  const scale = perLevel ? (ctx.wave <= 14 ? 1.15 : 0.8) : /^x\d/i.test(t) ? (ctx.wave >= 10 ? 1.1 : 0.85) : 1;
+  if (/strength/i.test(t)) return STAT.strength[b] * scale;
+  if (/agil+ity/i.test(t)) return STAT.agility[b] * scale;
+  if (/intelligence/i.test(t)) return STAT.intelligence[b] * scale;
+  if (/spell damage/i.test(t)) return STAT.spellDamage[b];
+  if (/base damage/i.test(t)) return STAT.baseDamage[b];
+  if (/attack cooldown/i.test(t)) return STAT.attackSpeed[b];
+  if (/life steal/i.test(t)) return STAT.lifeSteal[b];
+  if (/armor/i.test(t)) return STAT.armor[b];
+  if (/health regen/i.test(t)) return STAT.regen[b];
+  if (/max hp/i.test(t)) return STAT.maxHp[b];
+  if (/max mana/i.test(t)) return ctx.hasMana ? STAT.maxMana[b] : 0;
+  if (/movement speed/i.test(t)) return STAT.moveSpeed[b];
+  if (/attack range/i.test(t)) return STAT.range[b];
+  if (/experience/i.test(t)) return STAT.experience[b];
+  if (/tome of power/i.test(t)) return 52;
 
   // --- what is left is an ITEM by its name ("x2 Claws of Attack +9", "Crown of the Manalord").
-  return 42 - cost;
+  return 42;
 }
 
 /**
