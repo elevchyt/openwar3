@@ -1194,6 +1194,9 @@ export const CANNIBALIZE_GROUP = "cannibalize";
  *  vulnerability on the Banshee. One key so `SimWorld.stripPossession` can lift both off in a
  *  single pass, when the soul changes hands or the channel is broken. */
 export const POSSESSION_GROUP = "possession";
+/** …and the key its WARD wears: the body's invulnerability and magic immunity, which outlast the
+ *  hold by the soul's flight and so cannot come off in the same pass (SimWorld.releaseSoul). */
+export const POSSESSION_WARD_GROUP = "possession:ward";
 
 /** Seconds between a chain's bounces. Chain Lightning and Healing Wave visibly WALK down
  *  their chain rather than lighting every link at once, but — unlike Finger of Death
@@ -3904,8 +3907,12 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     api.applyBuff(t, { kind: "stun", ...own, ...fx(def) });
     // Out of everybody's reach while it lasts: 50 chaos and 50 magic damage both did nothing to
     // the body in the measurement above.
-    if (d(lvl, 2, 1) > 0) api.applyBuff(t, { kind: "invuln", ...own });
-    if (d(lvl, 3, 1) > 0) api.applyBuff(t, { kind: "magicImmune", ...own });
+    // It is the world's to take off — when her soul has LANDED, or the moment she dies or is
+    // stopped (SimWorld.tickPossessions) — so its own clock runs a second past the hold and can
+    // never be what lets a blow in between the two.
+    const ward = { ...own, group: POSSESSION_WARD_GROUP, timeLeft: hold + 1 };
+    if (d(lvl, 2, 1) > 0) api.applyBuff(t, { kind: "invuln", ...ward });
+    if (d(lvl, 3, 1) > 0) api.applyBuff(t, { kind: "magicImmune", ...ward });
     // DataB is a MULTIPLIER (1.66×), and `vuln` is the fraction of EXTRA damage taken — so it
     // is the multiplier minus one, the same reading Berserk's +50% gets. This is what makes
     // killing her inside the channel the counterplay it is meant to be. It is also the buff

@@ -58,7 +58,7 @@ import { flyHeight, type MissileFlight } from "./missile";
 import { angleDiff } from "./angles";
 import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -16642,6 +16642,8 @@ export class SimWorld {
   private clearStatusForInvulnerable(u: SimUnit): void {
     const before = u.buffs.length;
     const own = new Set(u.buffs.filter((b) => b.kind === "invuln" && b.group).map((b) => b.group));
+    // A Possession's ward is keyed apart from its hold, and is the same spell for all that.
+    if (own.has(POSSESSION_WARD_GROUP)) own.add(POSSESSION_GROUP);
     u.buffs = u.buffs.filter((b) => b.kind === "invuln" || b.undispellable || own.has(b.group));
     // Re-derive off what is LEFT — the pass that called this read the old list, so every
     // number it just wrote (armour, move speed, the stun) still carries the stripped buffs.
@@ -20687,7 +20689,8 @@ export class SimWorld {
    *      Stop, a stun or her death ends it and frees the body at once;
    *   2. at the end of it SPELL_FINISH and SPELL_ENDCAST are raised, both buffs drop, HER BODY
    *      VANISHES — no death clip — and the green PossessionMissile leaves where she stood, at
-   *      the row's own 1500 (`releaseSoul`);
+   *      the row's own 1500 (`releaseSoul`). The body stays out of everybody's reach until it
+   *      lands: the spell is not over before that;
    *   3. where it LANDS the unit changes hands, and only then does the Banshee die: a death
    *      event with no killer, no clip and no corpse. A player who had her selected now has the
    *      body she took (`completePossession`).
@@ -20699,7 +20702,12 @@ export class SimWorld {
 
   /** Begin one (SpellApi.possess). The buffs are the handler's; this is the clock. */
   private beginPossession(casterId: number, targetId: number, seconds: number, abilityId: string): void {
-    this.possessions = this.possessions.filter((p) => p.casterId !== casterId);
+    this.possessions = this.possessions.filter((p) => {
+      if (p.casterId !== casterId) return true;
+      const was = p.targetId !== targetId ? this.units.get(p.targetId) : undefined;
+      if (was) this.stripPossession(was);
+      return false;
+    });
     this.possessions.push({ casterId, targetId, left: seconds, abilityId, missileId: 0 });
   }
 
@@ -20715,8 +20723,12 @@ export class SimWorld {
         // it. One whose missile is GONE never arrived — the body was killed, or carried off the
         // field, in that last tenth of a second — and she steps back out of nowhere. That much is
         // ours: the case is too short to have been measured.
-        if (this.projectiles.has(p.missileId)) this.possessions.push(p);
-        else if (caster?.vanished) {
+        if (this.projectiles.has(p.missileId)) {
+          this.possessions.push(p);
+          continue;
+        }
+        if (target) this.stripPossession(target);
+        if (caster?.vanished) {
           caster.vanished = false;
           this.recomputeStats(caster);
         }
@@ -20743,7 +20755,10 @@ export class SimWorld {
   /** The hold is over: her body is gone and her soul is on its way (`possessions`, step 2). */
   private releaseSoul(p: Possessing, caster: SimUnit, target: SimUnit, def: AbilityDef | undefined): void {
     this.stripPossession(caster);
-    this.stripPossession(target);
+    this.stripPossession(target, true);
+    // …however long the flight is (a map's own slow missile): landing takes it off, or the
+    // missile being gone does, and one of the two always comes.
+    for (const b of target.buffs) if (b.group === POSSESSION_WARD_GROUP) b.timeLeft = Infinity;
     const pc = caster.pendingCast;
     if (pc && !pc.ended) {
       pc.resume = null; // there is nobody left to go back to what she was doing
@@ -20769,6 +20784,7 @@ export class SimWorld {
     const i = this.possessions.findIndex((p) => p.missileId === missileId && p.targetId === target.id);
     if (i < 0) return;
     const [p] = this.possessions.splice(i, 1);
+    this.stripPossession(target); // it is over, whoever is left
     const caster = this.units.get(p.casterId);
     if (!caster) return;
     target.foodFree = true; // a soul taken, not a unit trained (SimUnit.foodFree)
@@ -20797,11 +20813,12 @@ export class SimWorld {
   }
 
   /** Take the possession's own buffs off a unit (the hold that was on it, the vulnerability the
-   *  Banshee wore). Keyed by the buff GROUP the handler stamps, so nothing else is touched. */
-  private stripPossession(u: SimUnit): void {
+   *  Banshee wore). Keyed by the buff GROUPS the handler stamps, so nothing else is touched.
+   *  `keepWard` leaves the body its invulnerability, which outlasts the hold by the flight. */
+  private stripPossession(u: SimUnit, keepWard = false): void {
     if (!u.buffs.length) return;
     const before = u.buffs.length;
-    u.buffs = u.buffs.filter((b) => b.group !== POSSESSION_GROUP);
+    u.buffs = u.buffs.filter((b) => b.group !== POSSESSION_GROUP && (keepWard || b.group !== POSSESSION_WARD_GROUP));
     if (u.buffs.length !== before) this.recomputeStats(u);
   }
 
@@ -28208,7 +28225,8 @@ export class SimWorld {
     // spill, and — for a spell missile — `applySpellEffect`, so a Storm Bolt would stun a unit
     // nothing is supposed to be able to touch. `landDamage`'s invulnerable check guards the
     // DAMAGE and nothing else; this guards the whole delivery.
-    if (t.invulnerable) return "fizzle";
+    // Not a Possession's soul: the ward it arrives at is the one its own spell put there.
+    if (t.invulnerable && !p.possession) return "fizzle";
     return null;
   }
 

@@ -117,6 +117,9 @@ const start = (s) => {
   check("her body is gone already, and she is not dead", [s.her.vanished, s.w.units.has(s.her.id), s.w.deathEvents.length], [true, true, 0]);
   check("both models are down", [s.art(s.foe), s.art(s.her)], [[], []]);
   check("the body is still theirs until it lands", s.foe.owner, 1);
+  const whole = s.foe.hp;
+  s.w.applyDamage(s.foe, 5000, 0, "chaos", "", false);
+  check("…and nothing can kill it in that time either", [s.foe.invulnerable, s.foe.magicImmune, s.foe.hp === whole], [true, true, true]);
   s.run(2, () => s.foe.owner === 0);
   const flight = s.w.elapsed - s.flown[0].at;
   check(`it lands ${flight.toFixed(3)} s later (0.135 at 200 range)`, near(flight, 0.135, 0.04), true);
@@ -136,7 +139,21 @@ const start = (s) => {
   s.run(DT * 2);
   check("both models down, the body free", [s.art(s.foe), s.art(s.her), s.foe.stunned, s.foe.invulnerable], [[], [], false, false]);
   s.run(5);
+  s.w.applyDamage(s.foe, 50, 0, "chaos", "", false);
+  check("the body can be hurt again", s.foe.hp < s.foe.maxHp, true);
   check("nothing was taken, and she lives", [s.foe.owner, s.w.units.has(s.her.id), s.flown.length], [1, true, 0]);
+}
+{
+  console.log("\nuntouchable on every step of it, from the effect to the landing");
+  const s = scene();
+  start(s);
+  let open = 0;
+  s.run(7, () => {
+    if (s.foe.owner !== 1) return true;
+    if (!s.foe.invulnerable) open++;
+    return false;
+  });
+  check("not one step open", [open, s.foe.owner, s.foe.invulnerable], [0, 0, false]);
 }
 {
   console.log("\nkilled inside it: the counterplay");
@@ -157,6 +174,7 @@ const start = (s) => {
   s.run(6, () => s.flown.length > 0);
   s.w.killUnit(s.foe.id);
   s.run(0.5);
+  check("no record of it is left", s.w.possessions.length, 0);
   check("she is there, and herself", [s.w.units.has(s.her.id), s.her.vanished, s.her.invulnerable], [true, false, false]);
 }
 {

@@ -351,7 +351,7 @@ in the world has to go with it. There are two shapes, and they need different te
   (2026-12-14, a trigger log beside a recording): the Banshee channels for `Dur1` 4.5 s looping
   her "Spell - Wail" clip, with `PossessionTarget.mdl` over the body and `PossessionCaster.mdl`
   over her (one per unit: the target wears buff row 1, the caster row 2). The body is stunned and
-  nothing can touch it; she takes ×1.66; a Stop, or her death, lets it go. Only when the hold is
+  nothing can touch it until the soul has LANDED, or the moment she dies or is stopped; she takes ×1.66; a Stop, or her death, lets it go. Only when the hold is
   over does `PossessionMissile.mdl` fly, at `Missilespeed` 1500, and her body is gone as it leaves.
   The body changes hands where the missile LANDS, and the Banshee dies there with no killer, no
   clip and no corpse; a player who had her selected has the taken unit selected instead. Reign of
