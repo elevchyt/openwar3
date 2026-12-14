@@ -5,6 +5,9 @@ import { refusedFolderMessage, UnsupportedBuildError, wrongVersionMessage } from
 import { DEFAULT_PROFILE } from "../vfs/profiles";
 import type { DataSource } from "../vfs/types";
 import { bindHotkeys, createGlueButton, createPanel, createProgressBar } from "@openwar3/ui/dom";
+// `art/openwar3-logo.png` cropped to the mark and scaled to 480×240: about twice the size it is drawn
+// at (`.load-gate-logo`), for a high-density screen.
+import logoUrl from "./openwar3-logo.webp";
 
 // The load-files gate (issue #54). WC3's menus are constructed from the game's own
 // UI\FrameDef\*.fdf files and textures, so the install must be mounted before the
@@ -60,8 +63,14 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   const panel = createPanel("div", "load-gate-panel");
 
   const title = document.createElement("h1");
-  title.className = "ow3-heading load-gate-title";
-  title.textContent = "OpenWar3";
+  title.className = "ow3-heading load-gate-title load-gate-logo";
+  const logo = document.createElement("img");
+  logo.src = logoUrl;
+  logo.alt = "OpenWar3";
+  logo.width = 480;
+  logo.height = 240;
+  logo.draggable = false;
+  title.append(logo);
 
   const sub = document.createElement("p");
   sub.className = "load-gate-sub";

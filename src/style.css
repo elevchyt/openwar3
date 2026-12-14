@@ -3932,6 +3932,14 @@ body.in-game .fdf-screen.fdf-ingame {
   font-size: 34px;
 }
 
+/* The wordmark in the heading's place (src/ui/gate.ts), between the heading's own gold rules. The
+   img carries its width/height, so the panel has its final size before the picture has loaded. */
+.load-gate-logo img {
+  flex: none;
+  width: 220px;
+  height: auto;
+}
+
 .load-gate-sub {
   margin: 0;
   font-size: 15px;
