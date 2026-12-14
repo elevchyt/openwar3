@@ -184,6 +184,7 @@ import { Occlusion, type OccluderWidget } from "./occlusion";
 import { DoodadScale, type ScaledDoodad } from "./doodadScale";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
 import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
+import { solveTouchCamera, touchRay, type TouchLens } from "./touchCamera";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
 import { setMouseConfine } from "../ui/mouseConfine";
@@ -12881,6 +12882,9 @@ export class MapViewerScene {
         const top = document.elementsFromPoint(clientX, clientY).find((el) => el.id !== "gamepad-veil" && !el.classList.contains("gamepad-cursor"));
         return top === this.canvas && this.rts.selectsMineAt(clientX - this.frame.left, clientY - this.frame.top);
       },
+      touchGrab: (points) => this.touchGrab(points),
+      touchDrag: (points) => this.touchDrag(points),
+      touchRelease: () => this.touchRelease(),
     });
   }
 
@@ -21815,6 +21819,66 @@ export class MapViewerScene {
     this.pan(fwd, (my * worldPerPx) / Math.sin(this.pitch));
   }
 
+  // --- the touch camera (ui/touchControls.ts, render/touchCamera.ts, docs/android.md) --------
+  // Two fingers on the world HOLD the ground they went down on: they drag and zoom the map at
+  // once, each finger staying on its own point of it. Solved from the lens rather than replayed
+  // as a mouse, because the middle-button pan moves the camera by a rate, not by a point, and
+  // the wheel zooms in rungs. The limits are the mouse's own — the map's camera bounds
+  // (clampTarget) and "Maximum Zoom:" — and at one of them the fingers slip; every move is solved
+  // from where they went DOWN, so they are back on their points as soon as the limit allows.
+  /** The closest two fingers may bring the camera, nearer than the wheel's 1250. Ours. */
+  private static readonly TOUCH_ZOOM_MIN = 700;
+  /** The two ground points the fingers hold (world x/y on the focus plane) and the zoom range they
+   *  have, or null. The plane is held still meanwhile (followGround). */
+  private touchHold: { anchors: [[number, number], [number, number]]; min: number; max: number } | null = null;
+
+  /** Is the camera the player's to hold? Asked at the grab and again on every move: a cinematic,
+   *  a script's camera or a pause that begins under the fingers takes the camera from them. */
+  private touchMayHold(): boolean {
+    return this.userControl && this.interfaceShown && !this.hardPaused && !this.scriptCam.active;
+  }
+
+  private touchLens(): TouchLens {
+    const f = this.frame;
+    return { left: f.left, top: f.top, width: f.right - f.left, height: f.bottom - f.top, pitch: this.pitch, yaw: this.yaw, fov: this.fov, aspect: this.aspect() };
+  }
+
+  private touchGrab(points: ReadonlyArray<readonly [number, number]>): boolean {
+    this.touchHold = null;
+    if (points.length < 2 || !this.touchMayHold()) return false;
+    const lens = this.touchLens();
+    const r1 = touchRay(lens, points[0][0], points[0][1]);
+    const r2 = touchRay(lens, points[1][0], points[1][1]);
+    if (!r1 || !r2) return false;
+    // The fingers have the camera: whatever was easing or following lets go of it.
+    this.releaseCameraRide();
+    this.cameraLock = false;
+    this.groupFollow = false;
+    this.zoomT = 1;
+    this.playerDistance = this.distance;
+    this.playerPitch = this.pitch;
+    const at = (r: [number, number]): [number, number] => [this.target[0] + r[0] * this.distance, this.target[1] + r[1] * this.distance];
+    // A map's script may have parked the camera outside the player's range: the grab does not
+    // yank it back in, it only lets it go no further.
+    this.touchHold = { anchors: [at(r1), at(r2)], min: Math.min(MapViewerScene.TOUCH_ZOOM_MIN, this.distance), max: Math.max(zoomMax(), this.distance) };
+    return true;
+  }
+
+  private touchDrag(points: ReadonlyArray<readonly [number, number]>): void {
+    if (!this.touchHold || points.length < 2) return;
+    if (!this.touchMayHold()) return this.touchRelease();
+    const { anchors, min, max } = this.touchHold;
+    const view = solveTouchCamera(this.touchLens(), anchors, [points[0], points[1]], min, max);
+    if (!view) return;
+    this.distance = this.playerDistance = this.zoomFromDistance = view.distance;
+    this.target[0] = view.x;
+    this.target[1] = view.y;
+  }
+
+  private touchRelease(): void {
+    this.touchHold = null;
+  }
+
   /** How far Insert/Delete swing the view, and how fast. The wiki states the angle: "Hold down
    *  Insert to rotate view 90 degrees left and hold Delete to rotate view 90 degrees right.
    *  Letting go of the key will snap the view back to center." The RATE is ours — WC3 documents
@@ -21899,6 +21963,12 @@ export class MapViewerScene {
   private static readonly GROUND_TELEPORT = 512; // focus jumped ≥ 4 cells in a frame ⇒ no ease
   private lastFocus: [number, number] | null = null;
   private followGround(dtMs: number): void {
+    if (this.touchHold && !this.touchMayHold()) this.touchRelease(); // …with no move to notice it by
+    if (this.touchHold) {
+      // Fingers hold the ground: the plane they hold it on stays where it was.
+      this.lastFocus = [this.target[0], this.target[1]];
+      return;
+    }
     // Not the ground under the focus: the terrain SMOOTHED over ~500 units around it, which is
     // what the real client's focus rides (render/cameraHeight.ts has the measurement).
     const ground =
