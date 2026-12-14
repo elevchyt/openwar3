@@ -2,7 +2,8 @@ import type { DataSource } from "../vfs/types";
 import { onEditionChange } from "../data/edition";
 import { blpToCanvas, tgaToCanvas } from "../render/blputil";
 import { mapSizeLabel } from "../data/gameplayConstants";
-import { parseMapInfo, type MapInfo } from "../world/mapInfo";
+import type { MapInfo } from "../world/mapInfo";
+import { decodeMinimap, readMapInfoOf, readMapPreviewOf, type Pixels } from "../world/mapRead";
 import { unsupportedReason } from "../compat/mapFormat";
 import { readMapPreview, type MapPreview } from "../world/mapPreview";
 import type { MapMaker } from "../world/mapSignature";
@@ -98,7 +99,7 @@ export async function readMapInfo(maps: Map<string, File>, path: string): Promis
   if (cached) return cached;
   const file = maps.get(path);
   if (!file) return null;
-  const info = parseMapInfo(new Uint8Array(await file.arrayBuffer()), baseName(path));
+  const info = await readMapInfoOf(file, baseName(path)); // in a worker: the menu keeps drawing
   mapCache.set(path, info);
   return info;
 }
@@ -121,8 +122,7 @@ export async function readMapPreviewFor(
   if (cached !== undefined) return cached;
   const file = maps.get(path);
   if (!file) return null;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const read = readMapPreviewBytes(vfs, bytes);
+  const read = await readMapPreviewOf(file, minimapIcons(vfs));
   previewCache.set(path, read);
   return read;
 }
@@ -131,8 +131,24 @@ export async function readMapPreviewFor(
  *  it is about to play, not a path to browse for (ui/loadingScreen.ts). Which neutral buildings
  *  earn a glyph is the unit table's `nbmmIcon`, so the registry is loaded once and kept. */
 export function readMapPreviewBytes(vfs: DataSource, bytes: Uint8Array): MapPreview | null {
-  registry ??= loadUnitRegistry(vfs);
-  return readMapPreview(bytes, (id) => registry?.get(id)?.minimapIcon ?? false);
+  return readMapPreview(bytes, minimapIcons(vfs));
+}
+
+/** Which neutral buildings earn a glyph. The unit table behind it is loaded on the first question,
+ *  and only a map without a `war3map.mmp` ever asks one: loaded for every map picked, it was
+ *  ~120 ms of the Custom Game screen's opening for an answer nobody wanted. */
+const minimapIcons = (vfs: DataSource) => (id: string): boolean =>
+  (registry ??= loadUnitRegistry(vfs)).get(id)?.minimapIcon ?? false;
+
+/** A minimap's decoded pixels, by the map it is of — see `readMinimapPixels`. */
+const minimapPixels = new WeakMap<MapInfo, Pixels>();
+
+/** Decode a map's minimap ahead of showing it, off the page's thread. Whoever shows a map without
+ *  asking first still gets the picture; it is then decoded on the spot (`minimapPicture`). */
+async function readMinimapPixels(info: MapInfo): Promise<void> {
+  if (!info.minimap || info.previewImage || minimapPixels.has(info)) return;
+  const pixels = await decodeMinimap(info.minimap);
+  if (pixels) minimapPixels.set(info, pixels);
 }
 
 /**
@@ -182,8 +198,9 @@ export class MapBrowser {
   private searching = false;
   /** Whether the list last filled had its rows — a folder still being read has none. */
   private listReady = false;
-  /** The selected map's preview read, for a search to wait out before it calls itself done. */
-  private previewRead: Promise<void> = Promise.resolve();
+  /** Counts the picks, so a map that takes longer to read than the one clicked after it does not
+   *  come back over it. */
+  private picks = 0;
   private strings: FdfLibrary | null = null; // for "(up one level)" — GlobalStrings
   private offFontReady: () => void = () => {}; // unsubscribe from the font-ready relayout (issue #82)
 
@@ -292,15 +309,29 @@ export class MapBrowser {
     this.strings = lib;
   }
 
-  /** Pick a map: reads its w3i and kicks off its minimap preview. */
+  /** Pick a map: its w3i, its minimap and the markers on it are all read before it is shown, so
+   *  the screen is rebuilt ONCE for it, with everything in place. */
   async choose(path: string): Promise<void> {
     const file = this.maps.get(path);
+    const pick = ++this.picks;
+    this.cursor = path; // now, or an arrow key held down steps from the row before
     const info = await readMapInfo(this.maps, path);
-    if (!file || !info || !this.alive) return;
-    this.cursor = path;
+    if (!file || !info) return;
+    const [preview] = await Promise.all([
+      readMapPreviewFor(this.vfs, this.maps, path).catch(() => null), // a map whose terrain will not read still plays
+      readMinimapPixels(info),
+    ]);
+    if (!this.alive || pick !== this.picks || !this.maps.has(path)) return;
     this.selected = { path, file, info };
-    this.readPreview(path, file);
+    this.preview = preview;
     this.onChange();
+  }
+
+  /** A double-click PLAYS the map under it, and its first click's read may still be going: wait
+   *  for that map, or the one picked before it would be the one started. */
+  private async activate(path: string): Promise<void> {
+    if (this.selected?.path !== path) await this.choose(path);
+    if (this.alive && this.selected?.path === path) this.onActivate();
   }
 
   /**
@@ -395,7 +426,7 @@ export class MapBrowser {
     };
     list.onActivate = (value) => {
       if (value.startsWith("folder:")) void this.openFolder(value.slice("folder:".length));
-      else this.onActivate();
+      else void this.activate(value);
     };
     list.onContext = (value, x, y) => {
       const e = this.entries.find((m) => m.path === value);
@@ -469,26 +500,6 @@ export class MapBrowser {
   /** Paint the chosen map into the summary pane. */
   private fillInfo(s: FdfScreen): void {
     if (this.selected) fillMapInfo(s, this.selected.info, this.preview, this.minimapIcons);
-  }
-
-  /**
-   * The chosen map's preview markers (gold mines, shops, start locations). Reading them
-   * means unpacking the map's terrain header and its placed units, so it happens for the
-   * ONE map the player picked — never for the whole folder the list is showing.
-   */
-  private readPreview(path: string, file: File): void {
-    const cached = previewCache.get(path);
-    if (cached !== undefined) { this.preview = cached; this.previewRead = Promise.resolve(); return; }
-    this.preview = null;
-    this.previewRead = (async () => {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      registry ??= loadUnitRegistry(this.vfs);
-      const read = readMapPreview(bytes, (id) => registry?.get(id)?.minimapIcon ?? false);
-      previewCache.set(path, read);
-      if (!this.alive || this.selected?.path !== path) return;
-      this.preview = read;
-      this.onChange();
-    })();
   }
 
   /**
@@ -653,7 +664,6 @@ export class MapBrowser {
       if (!this.alive || this.cwd !== e.folder) return; // the player moved on
     }
     await this.choose(e.path);
-    await this.previewRead;
   }
 
   /**
@@ -798,10 +808,18 @@ function minimapPicture(
   // The map's own PREVIEW picture (`war3mapPreview.tga`) wins over its minimap here exactly as
   // on the loading screen: a poster, so no markers go on it.
   const poster = info.previewImage ? tgaToCanvas(info.previewImage) : null;
-  const canvas = poster ?? (info.minimap ? blpToCanvas(info.minimap) : null);
+  const canvas = poster ?? pixelsToCanvas(minimapPixels.get(info)) ?? (info.minimap ? blpToCanvas(info.minimap) : null);
   if (canvas && !poster && preview) drawPreviewMarkers(canvas, info, preview, icons, colorOf);
   canvas?.classList.add("ow3-minimap");
   minimapPictures.set(info, { preview, icons, colors, canvas });
+  return canvas;
+}
+
+/** A fresh canvas every time: the markers are drawn onto it. */
+function pixelsToCanvas(p: Pixels | undefined): HTMLCanvasElement | null {
+  if (!p) return null;
+  const canvas = Object.assign(document.createElement("canvas"), { width: p.width, height: p.height });
+  canvas.getContext("2d")!.putImageData(new ImageData(p.data as Uint8ClampedArray<ArrayBuffer>, p.width, p.height), 0, 0);
   return canvas;
 }
 
