@@ -482,7 +482,10 @@ export function withLowestVideo(o: Options): Options {
  * Not DEV-gated, unlike `?dev` — this one is for the machine that needs it. `location` is guarded
  * because this module is required from Node by `tools/sim-options-test.cjs`.
  */
+declare const __OW3_PERF_LOWPERF__: boolean | undefined;
+
 function lowPerfFlag(o: Options): Options {
+  if (typeof __OW3_PERF_LOWPERF__ !== "undefined" && __OW3_PERF_LOWPERF__) return withLowestVideo(o);
   try {
     if (typeof location !== "undefined" && new URLSearchParams(location.search).has("lowperf")) return withLowestVideo(o);
   } catch {

@@ -33,6 +33,8 @@ import { anyModalOpen } from "./modal";
 import { ObserverHud, OBS, clock as matchClockText, type ObserverSeat } from "./observerHud";
 import { REPLAY_SPEEDS } from "./replayPanel";
 import { clickBeforeTouch, touchControlsOn } from "./touchControls";
+import { perfLog } from "../dev/perfLog";
+import { mobilePerf, perfFlag } from "../render/mobilePerf";
 import { ARMY_ICON, CHAT_ICON, LEFT_CLICK_ICON, RIGHT_CLICK_ICON, TOWN_ICON } from "./touchIcons";
 import { matchHost } from "./gamepad";
 
@@ -1609,6 +1611,7 @@ export class GameHud {
   private minimapView?: HTMLDivElement;
   private minimapResize?: ResizeObserver;
   private minimapAspect = 1; // map width / height
+  private hudTurn = 0; // a phone's alternating card / bag+heroes refresh (frame())
   private mmW = MINIMAP_SIZE; // dots-canvas backing store, sized to the map's aspect
   private mmH = MINIMAP_SIZE;
   private camRect?: HTMLDivElement; // the white camera box over the map picture (#112)
@@ -1988,9 +1991,11 @@ export class GameHud {
       this.lastSelId = selId;
       this.textT = TEXT_PERIOD;
     }
-    if (this.textT >= TEXT_PERIOD) {
+    if (this.textT >= TEXT_PERIOD && !perfFlag("notexts")) {
       this.textT = 0;
+      perfLog.begin("ui.hud.texts");
       this.updateTexts();
+      perfLog.end("ui.hud.texts");
       this.refreshStatTooltip(); // at the panel's own rate: it reads the numbers the panel just drew
       this.refreshQueueTooltip(); // …and so does the queue's: a finished job shifts the slots under the cursor
       this.refreshMealTooltip(); // …and a Devour meal's, whose health runs down and which can be digested under it
@@ -1999,15 +2004,30 @@ export class GameHud {
     // A live ping PULSES, so while one is up the minimap redraws every frame instead of at
     // the 10 Hz the static dots are content with.
     if (this.agePings(dtMs / 1000)) this.dotsT = DOTS_PERIOD;
-    if (this.dotsT >= DOTS_PERIOD) {
+    if (this.dotsT >= DOTS_PERIOD && !perfFlag("nominimap")) {
       this.dotsT = 0;
+      perfLog.begin("ui.hud.minimap");
       this.drawDots();
+      perfLog.end("ui.hud.minimap");
     }
     this.updateCameraRect(); // every frame, unthrottled: the box IS the camera's motion
-    this.refreshCommandCard();
-    this.syncPadCard();
-    this.refreshInventory();
-    this.refreshHeroBar();
+    // A phone refreshes the card on one frame and the bag and hero bar on the next — each at
+    // 30 Hz (render/mobilePerf.ts). A press is never late for it: a button acts on its own event.
+    const turn = perfFlag("nocard") ? 2 : mobilePerf() ? ++this.hudTurn % 2 : -1;
+    if (turn !== 1 && turn !== 2) {
+      perfLog.begin("ui.hud.card");
+      this.refreshCommandCard();
+      this.syncPadCard();
+      perfLog.end("ui.hud.card");
+    }
+    if (turn !== 0 && turn !== 2) {
+      perfLog.begin("ui.hud.inventory");
+      this.refreshInventory();
+      perfLog.end("ui.hud.inventory");
+      perfLog.begin("ui.hud.heroes");
+      this.refreshHeroBar();
+      perfLog.end("ui.hud.heroes");
+    }
     this.refreshAutoCameraBox();
     this.observerHud?.frame(dtMs);
     if (this.matchClock) {
@@ -2019,6 +2039,7 @@ export class GameHud {
     this.updateIdleWorkers();
     // Last: the two refreshes above are what say which buttons are lit, and the effect is
     // simulated once for all of them (see ModalButtonFx).
+    if (perfFlag("nofx")) return;
     this.modalFx.tick(dtMs);
     this.heroLevelFx.tick(dtMs);
     this.questFx.tick(dtMs);
@@ -3169,6 +3190,7 @@ export class GameHud {
       this.dotsCanvas.height = this.fogCanvas.height = this.mmH;
     }
     this.fogImage = null; // sized mmW × mmH
+    this.fogTurn = 0; // the resized veil canvas is blank: repaint it on the next redraw
     const image = this.driver.minimapImage();
     if (image) this.setMinimapImage(image);
     this.fitMinimap();
@@ -5579,7 +5601,9 @@ export class GameHud {
     ctx.clearRect(0, 0, this.mmW, this.mmH);
     const [ox, oy, w, h] = this.driver.mapBounds();
     this.paintBlight();
-    this.paintFog(this.fogCanvas.getContext("2d")!, ox, oy, w, h); // black/grey fog under the markers (own units always shown)
+    // A phone re-reads the veil on every third redraw (~3 Hz; vision itself moves at 10): the whole
+    // lattice read and its putImageData were a ~7 ms spike on every redraw a phone made.
+    if (!mobilePerf() || this.fogTurn++ % 3 === 0) this.paintFog(this.fogCanvas.getContext("2d")!, ox, oy, w, h); // black/grey fog under the markers (own units always shown)
     // Camp dots and map glyphs ride ON TOP of the fog veil, at full brightness and
     // whatever the fog says — the real client paints them from the opening frame.
     this.drawMapMarkers(ox, oy, w, h);
@@ -5941,6 +5965,8 @@ export class GameHud {
   private blightCanvas: HTMLCanvasElement | null = null;
   /** The `MinimapBlight.version` the layer was last painted at; -1 forces a repaint. */
   private blightVersion = -1;
+
+  private fogTurn = 0; // a phone's minimap redraws since the veil was last re-read
 
   /** Paint the fog-of-war mask onto the minimap: unexplored is opaque black (hiding
    *  the terrain image behind), explored is a translucent grey veil (terrain shown,

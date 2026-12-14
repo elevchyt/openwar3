@@ -80,6 +80,9 @@ export interface ReplayHeader {
   install?: string;
   /** When it was recorded (ISO). */
   recordedAt: string;
+  /** The fixed step it was recorded at, per second, when not 60 — a phone's game steps at 30
+   *  (render/mobilePerf.ts), and its inputs are stamped in those steps. */
+  simHz?: number;
   /** The map: where it was found, what it is called, and a hash of its bytes — the same NAME is
    *  not the same map, and a replay on a different map is a different match. */
   map: { path: string; name: string; hash: string; size: number };

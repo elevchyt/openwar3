@@ -26,6 +26,7 @@ public class MainActivity extends BridgeActivity {
         // `autoplay-policy` switch lets them (electron/main.mjs).
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         immersive();
+        PerfProfiler.install(this, web); // a profiling build only
     }
 
     @Override

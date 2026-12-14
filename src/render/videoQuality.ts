@@ -1,6 +1,7 @@
 import type { Options } from "../data/options";
 import { stageAspect, stageSize } from "../ui/stage";
 import { setFixedMenuAspect } from "../ui/widescreen";
+import { perfFlag } from "./mobilePerf";
 
 // The Video panel, wired to the engine (issue #81 follow-up).
 //
@@ -319,7 +320,7 @@ function resolution(v: unknown): [number, number] {
  * 1v1). A HiDPI screen is unaffected: its stage is already that many device pixels tall.
  */
 export function renderSize(): { width: number; height: number } {
-  const height = Math.min(current.renderHeight, screenHeight());
+  const height = Math.min(current.renderHeight, screenHeight(), perfFlag("res720") ? 720 : Infinity);
   return { width: Math.round(height * stageAspect()), height };
 }
 

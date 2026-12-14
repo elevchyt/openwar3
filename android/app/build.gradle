@@ -31,11 +31,17 @@ android {
         versionCode ow3VersionCode
         versionName ow3Version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // A profiling build (OW3_PERF_CONSOLE): the page's timings in logcat and a CPU profiler
+        // on a broadcast (PerfProfiler, docs/android.md "Performance on a phone"). Never a release.
+        buildConfigField "boolean", "OW3_PROFILER", (System.getenv('OW3_PERF_CONSOLE') ? "true" : "false")
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    buildFeatures {
+        buildConfig true
     }
     signingConfigs {
         release {

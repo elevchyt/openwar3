@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import { installDomWriteGuards } from "../render/mobilePerf";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { App } from "@capacitor/app";
 
@@ -353,6 +354,7 @@ function wireUpdates(): void {
 
 function install(): void {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android") return;
+  installDomWriteGuards(); // a phone's: writes that change nothing restyle nothing (render/mobilePerf.ts)
   const w = window as unknown as { ow3native?: unknown };
   if (w.ow3native) return;
   w.ow3native = {
