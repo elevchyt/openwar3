@@ -320,6 +320,24 @@ console.log("\nminimap glyphs appear on discovery and stay (#71)");
   check("the tavern draws too (nbmmIcon set)", all.filter((i) => i.icon === ICON_NEUTRAL_BUILDING).length, 1);
   check("the murloc hut does not (no nbmmIcon)", all.some((i) => i.x === 800), false);
   check("an ENEMY building is not a neutral glyph", all.some((i) => i.x === 900), false);
+
+  // Our own markers (src/ui/minimapMarkers.ts): the map's art always wins over them.
+  const { ownMarker, campBeside } = require(join(REPO, ".sim-build", "src", "ui", "minimapMarkers.js"));
+  const tavern = all.find((i) => i.icon === ICON_NEUTRAL_BUILDING), mine = all.find((i) => i.icon === ICON_GOLD_MINE);
+  const no = () => false;
+  check("a tavern wears the T house", ownMarker(tavern, [], no)?.key, "houseT");
+  check("both fountains wear the F", ["nfoh", "nmoo"].map((typeId) => ownMarker({ ...tavern, typeId }, [], no)?.key), ["houseF", "houseF"]);
+  check("a mercenary camp wears the M, a marketplace the merchant's S", ["nmer", "nmrf", "nmrk", "ngme"].map((typeId) => ownMarker({ ...tavern, typeId }, [], no)?.key), ["houseM", "houseM", "houseS", "houseS"]);
+  check("a way gate wears the W", ownMarker({ ...tavern, typeId: "nwgt" }, [], no)?.key, "houseW");
+  check("a dragon roost keeps the stock house", ownMarker({ ...tavern, typeId: "ndrr" }, [], no), null);
+  check("a gold mine wears ours", ownMarker(mine, [], no)?.key, "gold");
+  check("…unless the map ships the file", ownMarker(mine, [], (p) => p === ICON_GOLD_MINE), null);
+  check("a script's icon on the building (tile-snapped) keeps ours off it", ownMarker(tavern, [{ x: tavern.x - 127, y: tavern.y - 127 }], no), null);
+  check("…and one elsewhere does not", ownMarker(tavern, [{ x: tavern.x + 600, y: tavern.y }], no)?.key, "houseT");
+  const g = { x: 50, y: 50, r: 7 };
+  check("a camp on a building steps clear of it", Math.round(Math.hypot(campBeside({ x: 50, y: 50, r: 4 }, [g], 168, 168).x - 50, campBeside({ x: 50, y: 50, r: 4 }, [g], 168, 168).y - 50) * 10), 88);
+  check("a camp well away from it stays where it is", (({ x, y }) => [x, y])(campBeside({ x: 70, y: 50, r: 4 }, [g], 168, 168)), [70, 50]);
+  check("…and it never leaves the picture", campBeside({ x: 50, y: 166, r: 4 }, [{ ...g, y: 166 }], 168, 168).y < 168, true);
 }
 
 // ---------------------------------------------------------------------------------------

@@ -9,7 +9,7 @@ import { MpqDataSource } from "../vfs/mpq";
 import { MapTableSource } from "../vfs/mapTables";
 import { LayeredDataSource } from "../vfs/layered";
 import { tilesetOverlay } from "../vfs/tileset";
-import { createAssetSolver, imageBytes, type MapFileLayer, type Solver } from "./assetSolver";
+import { createAssetSolver, imageBytes, imageTwins, type MapFileLayer, type Solver } from "./assetSolver";
 import { SkyDome, skyModelPath, type SkyViewer } from "./sky";
 import { CAMERA_MARGIN, CELL, cameraBoundsOf, parseW3E, playableRect, scriptMinimapFrame, type TerrainData, type WorldRect } from "../world/terrain";
 import { brushPoints, parseCellRarity, pickCell } from "./terrainBrush";
@@ -3368,6 +3368,9 @@ export class MapViewerScene {
     return bytes ? decodeGameText(bytes) : "";
   }
 
+  /** Is the running match a MELEE one (the w3i flag, or a script that runs the melee init)? The minimap wears our markers on one. */
+  private meleeMap = false;
+
   /** Shared match bring-up for both melee and custom starts: pick the local
    *  player, aim the camera at their base, resolve each slot's race (so roster +
    *  console skin agree), seed teams/stashes, and mount the HUD. Returns the
@@ -3377,6 +3380,10 @@ export class MapViewerScene {
   private beginMatch(config: MeleeConfig, startGold: number, startLumber: number, melee = false): Map<number, PlayableRace> {
     // A melee opening is a tour of the bases for the observer's Auto Camera (game/autoCamera.ts).
     this.autoCam.meleeOpening = melee;
+    // A map whose w3i flag is clear but whose script runs the whole melee init (world/mapKind.ts)
+    // sets up a melee match too: the minimap's markers and Computer+ both treat it as one.
+    const alteredMelee = !melee && !!this.mapArchive && runsMeleeInit(readMapScript(this.mapArchive));
+    this.meleeMap = melee || alteredMelee;
     // Seed the match's RNG before anything can roll. The world is built at map load, when
     // the lobby's choices aren't known yet, so the seed arrives here — still ahead of unit
     // seeding, the map script and the first tick, which is the last moment it is safe.
@@ -3576,7 +3583,7 @@ export class MapViewerScene {
       config.campaign === true,
       // …and whether a CUSTOM map sets up a melee match anyway (its script runs the whole melee
       // init — the all-random "ATR" maps), which Computer+ does play (game/aiSeating.ts).
-      !melee && !!this.mapArchive && runsMeleeInit(readMapScript(this.mapArchive)),
+      alteredMelee,
     );
     for (const slot of config.slots) this.rts!.simWorld.initStash(slot.id, startGold, startLumber);
     // …and the supply CEILING this map asks for, before a line of its script runs — a chapter
@@ -13510,6 +13517,11 @@ export class MapViewerScene {
       setAutoCamera: (on) => this.autoCam.setEnabled(on),
       creepCamps: () => this.rts?.creepCamps() ?? [],
       minimapIcons: () => this.rts?.minimapIcons() ?? [],
+      ownMarkers: () => this.meleeMap,
+      mapShips: (path) => {
+        const map = this.mapFiles.archive;
+        return !!map && [path, ...imageTwins(path)].some((p) => map.exists(p));
+      },
       scriptMinimapIcons: () => {
         const rt = this.mapScript?.interp.rt, rts = this.rts;
         return rt && rts ? scriptMinimapIcons(rt, (id) => rts.simWorld.units.get(id) ?? null, (x, y) => rts.getVision().stateAt(x, y)) : [];

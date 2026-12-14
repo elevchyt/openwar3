@@ -42,7 +42,7 @@ import { applyWorldSnapshot } from "./snapshotApply";
 import { perfLog } from "../dev/perfLog";
 import type { WorldSnapshot, UnitSnapshot, GroundItemSnapshot, ProjectileSnapshot, FxSnapshot, WatchedPlayer } from "./snapshot";
 import { CommandRouter, accepted } from "../net/commandLink";
-import { CreepCamps, hiddenFor, minimapDots, minimapIcons, dotsFromSnapshot, type MinimapDot } from "./minimapView";
+import { CreepCamps, hiddenFor, minimapDots, minimapIcons, dotsFromSnapshot, type MinimapDot, type MinimapGlyph } from "./minimapView";
 import { minimapDotTone, nextAllyColorMode, observerTeamColors, toAllyColorMode, worldFilterColor, type AllyColorMode, type ColorSide } from "./allyColor";
 import type { RenderBuildJob, RenderUnit } from "./renderUnit";
 import { SnapshotIndex } from "./renderView";
@@ -11574,7 +11574,7 @@ export class RtsController {
    *  a glyph appears when the black mask lifts off its tile and stays for good after (issue
    *  #71), off the same grid the minimap veils itself with — on a client, that client's own.
    *  @see minimapView.minimapIcons. */
-  minimapIcons(vp: Viewpoint = this.local): Array<{ x: number; y: number; icon: string }> {
+  minimapIcons(vp: Viewpoint = this.local): MinimapGlyph[] {
     return minimapIcons(this.sim, this.registry, vp);
   }
 

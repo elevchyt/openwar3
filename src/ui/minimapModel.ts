@@ -169,7 +169,7 @@ export class MinimapModel {
             [sx[i0], sy[i0], sx[i1], sy[i1], sx[i2], sy[i2]],
           );
           if (m) {
-            ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+            ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]); // onto the caller's own scale, never in place of it
             ctx.drawImage(this.tint(layer.textureId, texture, colour, additive), 0, 0);
           }
         }

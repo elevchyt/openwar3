@@ -479,6 +479,12 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   measured curve; 3/255 from the real ones), a missing `DISPASBTN<X>` IS `DISBTN<X>` — and last
   a flat fuchsia square, (255, 0, 255), drawn rather than an empty slot. An `Art` may list one icon per LEVEL
   (`iconAt`), which `rlev` upgrade effects advance.
+- **Minimap markers:** a MELEE match (the w3i flag, or a script that runs the whole melee init)
+  wears our own house letters, gold ball and camp discs
+  ([`src/ui/minimapMarkers.ts`](src/ui/minimapMarkers.ts), the developer's pick); any other map
+  keeps the game's art, and on a melee one the MAP's still wins: its file at the stock path, or
+  its script's icon on the spot. SVG source, rasterised once per size, on a layer of its own
+  that repaints only when a marker changes.
 - **Camera:** read [`docs/camera.md`](docs/camera.md) before touching `GAME_FOV`, the zoom constants, or a map's
   camera. The FOV *field* the data carries (70) is **not** the angle the game renders with (**45°**, measured off
   the real client) — conflate them and every distance changes meaning and every map camera breaks.
