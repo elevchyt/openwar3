@@ -1,6 +1,6 @@
 import War3MapViewer from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/viewer";
 import { dataSetFolder, dataVersion, isRoc, mapKind } from "../data/edition";
-import { shopWareSlots } from "../data/shopSlots";
+import { freeSlotFrom, shopWareSlots } from "../data/shopSlots";
 import ModelViewer from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import { unpackPlanes } from "mdx-m3-viewer/dist/cjs/common/gl-matrix-addon";
 import { mat4 } from "gl-matrix";
@@ -16002,7 +16002,7 @@ export class MapViewerScene {
     const atHeroCap = rosterLimit >= 0 && heroCount >= rosterLimit;
     // Some races share a buttonpos between two VISIBLE trainees (Orc's Grunt & Demolisher are
     // both 0,0; Shaman & Spirit Walker collide too), so when a slot is already taken the button
-    // flows to the next free cell (WC3 packs them left-to-right). rtma-replaced units
+    // flows to the next free cell after it (freeSlotFrom, data/shopSlots.ts). rtma-replaced units
     // (Headhunter↔Berserker) never both show, so those don't count as collisions.
     //
     // `reserved` is the cells the CALLER will occupy this frame — Rally (3,1) and Cancel
@@ -16012,11 +16012,12 @@ export class MapViewerScene {
     // `[Nalc] Buttonpos=3,2`), so the Firelord and the Alchemist were shoved up into the
     // empty top row and the card came out in the wrong order — for a neutral shop that is
     // yours to neither rally nor, until you queue something, cancel.
-    const used = new Set<string>(reserved);
+    const used = new Set(reserved.map((c) => Number(c[0]) + Number(c[2]) * 4)); // "col,row"
     const place = (bx: number, by: number): [number, number] => {
-      if (!used.has(`${bx},${by}`)) return [bx, by];
-      for (let ry = 0; ry < 3; ry++) for (let rx = 0; rx < 4; rx++) if (!used.has(`${rx},${ry}`)) return [rx, ry];
-      return [bx, by];
+      const s = freeSlotFrom(bx + by * 4, used);
+      if (s < 0) return [bx, by];
+      used.add(s);
+      return [s % 4, Math.floor(s / 4)];
     };
     // Nobody of ours standing at this shop: its sold units say so in advance, as its item
     // wares do (patronLine). `undefined` — our own building, or a shop that asks for nobody —
@@ -16068,7 +16069,6 @@ export class MapViewerScene {
       // own rule in pushShopButtons.
       const restocking = restockDue;
       const [col, row] = place(d.buttonX, d.buttonY);
-      used.add(`${col},${row}`);
       out.push(this.cmd({
         id: `train:${uid}`, icon: this.blpIcon(d.icon), name: d.name, hotkey: d.hotkey || (d.name[0]?.toUpperCase() ?? ""),
         tip: d.tip, // "Train |cffffcc00P|reasant" — the game's own tooltip title

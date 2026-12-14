@@ -6332,9 +6332,19 @@ export class SimWorld {
       for (const s of stock.values()) if (s.kind === kind) used++;
       if (used >= this.typeSlots(b, kind)) return false; // shelf full
     }
-    // A script-stocked ware carries no restock schedule of its own — the script IS its
-    // schedule (the 30s stock-update timer), so regen stays 0 and the timer never runs.
-    stock.set(wareId, { count: Math.max(0, count), max: Math.max(1, max), regen: 0, timer: Infinity, period: Infinity, kind });
+    // `currentStock` past `stockMax` is a FULL shelf, not a deeper one: Test of Balance stocks its
+    // cheap wares with `AddItemToStockBJ(type, pillar, 999, GetRandomInt(1, 2 + wave / 10))`, and
+    // the real client's badge says the 1 or the 2 (the developer's screenshots, 2026-12-14).
+    const cap = Math.max(1, max);
+    const shelved = Math.max(0, Math.min(cap, count));
+    // The ware restocks on its OWN "Stock Replenish Interval": "an added item will grow in stock
+    // count up to the value of stockMax", at the interval set in the object editor, and adding one
+    // already there replaces it and refreshes both (jassdoc, AddItemToAllStock). The same map
+    // leans on it: "Reroll Items" (`I040`, istr 5) is put out as 0 of 1 and comes in by itself.
+    // A Marketplace's window still rotates — its sale trigger takes the ware off the shelf whole.
+    const regen = (kind === "item" ? this.itemReg?.get(wareId)?.stockRegen : this.unitReg?.get(wareId)?.stockRegen) ?? 0;
+    const wait = regen > 0 && shelved < cap ? regen : Infinity;
+    stock.set(wareId, { count: shelved, max: cap, regen, timer: wait, period: wait, kind, unlimited: regen <= 0 });
     return true;
   }
 

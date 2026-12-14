@@ -26,6 +26,13 @@ const seats = (wants, { listed = 0, held = [], was } = {}) => {
 // wares that all name 0,1, and a Tome that names 0,2 — where Essence of Blight already is.
 check("the Sacred Pillar's card is the real client's",
   seats([-1, 0, -1, -1, 4, 4, 4, 4, at(0, 2)], { held: [at(0, 2)] }), [0, 1, 2, 3, 4, 5, 6, 7, at(1, 2)]);
+// The same pillar's DRAFT: seven heroes at 2,2 and one at 0,2 fill rows two and three, top row empty.
+for (const z of [0, 3, 7]) {
+  const wants = Array(8).fill(at(2, 2)); wants[z] = at(0, 2);
+  check(`the draft leaves the top row empty (the 0,2 hero stocked at ${z})`, seats(wants).sort((a, b) => a - b), [4, 5, 6, 7, 8, 9, 10, 11]);
+}
+check("a lost cell sends the ware on from there, not back to the corner", seats([5, 5]), [5, 6]);
+check("…and back from there only past the end of the card", seats([10, 10, 10, 10]), [10, 11, 9, 8]);
 check("a short shelf leaves the ability its corner too", seats([at(0, 2)], { held: [at(0, 2)] })[0] !== at(0, 2), true);
 // The Goblin Merchant's own list ([ngme] Sellitems with ItemFunc's Buttonpos): put out together, so
 // the Circlet (cnob) has its 0,0 although the Boots (bspd, no cell) are listed before it.

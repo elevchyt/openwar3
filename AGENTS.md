@@ -480,7 +480,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   a flat fuchsia square, (255, 0, 255), drawn rather than an empty slot. An `Art` may list one icon per LEVEL
   (`iconAt`), which `rlev` upgrade effects advance.
 - **Shop cards:** of two buttons that want one cell, the one that was there FIRST keeps it — a shop's
-  own ability before any ware, a script's wares in the order it stocked them
+  own ability before any ware, a script's wares in the order it stocked them; the loser takes the
+  next free cell AFTER the one it asked for (`freeSlotFrom`, units and items alike). A script's
+  stock count is capped at its max and restocks at the ware's own interval
   ([`src/data/shopSlots.ts`](src/data/shopSlots.ts), read off the real client).
 - **Minimap markers:** a MELEE match (the w3i flag, or a script that runs the whole melee init)
   wears our own house letters, gold ball and camp discs
