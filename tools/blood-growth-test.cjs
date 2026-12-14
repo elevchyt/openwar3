@@ -16,12 +16,12 @@ function check(what, got, want) {
 const DT = 0.05;
 /** A unit wearing a Bloodlust of `secs`, its record refreshed only every `every` frames. */
 function unit(secs, every = 1) {
-  let g, left = secs, seen = [{ group: "bloodlust", timeLeft: secs }], n = 0;
+  let g, left = secs, seen = [{ grow: 0.3, timeLeft: secs }], n = 0;
   return {
     run(t) {
       for (let i = 0; i < Math.round(t / DT); i++) {
         left -= DT;
-        if (++n % every === 0) seen = left > 1e-9 ? [{ group: "bloodlust", timeLeft: left }] : [];
+        if (++n % every === 0) seen = left > 1e-9 ? [{ grow: 0.3, timeLeft: left }] : [];
         g = stepBloodGrowth(g, seen, DT);
       }
       return bloodScale(g);
@@ -31,13 +31,13 @@ function unit(secs, every = 1) {
 }
 check("a unit without one is its own size", bloodScale(stepBloodGrowth(undefined, [], DT)), 1);
 const a = unit(10);
-check("half way up at a quarter of a second", a.run(0.25), 1.125);
-check("x1.25 at half a second", a.run(0.25), 1.25);
-check("…and no more", a.run(5), 1.25);
+check("half way up at a quarter of a second", a.run(0.25), 1.15);
+check("x1.3 at half a second", a.run(0.25), 1.3);
+check("…and no more", a.run(5), 1.3);
 check("dispelled or stolen: its own size at once", a.strip(), 1);
 const b = unit(2);
-check("grown to the end of its time", b.run(1.95), 1.25);
-check("run out: half way down a quarter of a second on", b.run(0.25), 1.125);
+check("grown to the end of its time", b.run(1.95), 1.3);
+check("run out: half way down a quarter of a second on", b.run(0.25), 1.15);
 check("…and its own size after the half second", b.run(0.25), 1);
 const c = unit(2, 3); // a LAN client: a snapshot every third frame
 c.run(2.1);

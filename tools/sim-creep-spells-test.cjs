@@ -313,6 +313,8 @@ console.log("\nThe Destroyer: Absorb Mana's room, and an immunity its own side's
   check("(the Destroyer is magic immune)", d.magicImmune, true);
   const aim = (id, t) => w.targetError(necro, t, ABILITIES.get(id).targetFlags, ABILITIES.get(id).code);
   for (const id of ["Ablo", "Ainf", "Auhf", "AUfu", "Aams", "AIuf"]) check(`${id} is refused on it, and not on a Ghoul`, [aim(id, d), aim(id, ghoul)], ["Immunetomagic", null]);
+  press(necro, "Ablo", ghoul);
+  check("Bloodlust carries its row's own growth (DataC1 0.3)", ghoul.buffs.find((b) => b.group === "bloodlust")?.grow, 0.3);
   press(necro, "Aroa", necro);
   check("Roar passes it by and reaches the Ghoul beside it", [buffOn(d, "damagePct"), buffOn(ghoul, "damagePct")], [false, true]);
 }

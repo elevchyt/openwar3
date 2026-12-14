@@ -672,6 +672,9 @@ export interface SimBuff {
    *  when the holder leaves, so it is not a timed buff anybody can end — see spells.ts
    *  `clockedBuff`, which every "is there anything here to dispel" question asks. */
   aura?: boolean;
+  /** How much LARGER the holder is drawn while it wears this, as a fraction — Bloodlust's `Blo3`
+   *  (0.3). Picture only (game/bloodGrowth.ts). Absent when there is none. */
+  grow?: number;
   /** The ability row (its id, and the rank it was cast at) a PROC of this buff reads when it
    *  fires, long after the cast: Frost Armor's shield slows whoever strikes it for that row's
    *  own `Dur`/`HeroDur` and flashes its buff's `Specialart` (applyFrostArmorChill). An id and
@@ -18318,6 +18321,7 @@ export class SimWorld {
         existing.delay = init.delay ?? 0; // a re-cast restarts the transition
         if (init.art) existing.art = init.art;
         if (init.buffId) existing.buffId = init.buffId;
+        if (init.grow) existing.grow = init.grow;
         if (init.procAbility) {
           existing.procAbility = init.procAbility;
           existing.procRank = init.procRank;
@@ -18335,6 +18339,7 @@ export class SimWorld {
     const art = init.art ?? "";
     const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
     if (init.level) made.level = init.level; // set only when there is one, like `meld`
+    if (init.grow) made.grow = init.grow;
     u.buffs.push(made);
     if (auraPass) this.auraPassHeld.add(made); // a second source this pass raises it, never replaces it
   }

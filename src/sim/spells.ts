@@ -403,6 +403,8 @@ export interface SimBuffInit {
   /** The RANK this buff was laid at, of an ability that has more than one — see SimBuff.level
    *  and `buffLevel`. A handler need not say: `applyBuff` fills it in from the cast. */
   level?: number;
+  /** How much larger the holder is drawn. See SimBuff.grow. */
+  grow?: number;
   delay?: number; // seconds before the effect engages (Wind Walk's Transition Time)
   /** Marks a Shadow Meld invisibility, which also breaks on MOVEMENT and at DAWN
    *  (world.ts tickMeld). See SimBuff.meld. */
@@ -1884,12 +1886,13 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   },
 
   // Bloodlust (Shaman) — buff a friendly unit: +attack speed (dataA) and +move
-  // speed (dataB). haste buff: value = move fraction, value2 = attack fraction.
+  // speed (dataB). haste buff: value = move fraction, value2 = attack fraction. dataC (`Blo3`)
+  // is how much bigger the unit is drawn: 0.3 on all three stock rows, and on Frenzy's.
   Ablo: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t || !api.ally(caster, t)) return;
     const lvl = def.levelData[rank - 1];
-    api.applyBuff(t, { kind: "haste", group: "bloodlust", timeLeft: dur(lvl, t) || 60, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
+    api.applyBuff(t, { kind: "haste", group: "bloodlust", grow: d(lvl, 2, 0.3), timeLeft: dur(lvl, t) || 60, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
   },
 
   // Purge (Shaman) — strip ALL buffs from the target; an enemy is then slowed to a
@@ -2279,7 +2282,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // only unit it can land on.
   Afzy: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
-    api.applyBuff(caster, { kind: "haste", group: "bloodlust", timeLeft: dur(lvl, caster) || 20, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
+    api.applyBuff(caster, { kind: "haste", group: "bloodlust", grow: d(lvl, 2, 0.3), timeLeft: dur(lvl, caster) || 20, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
   },
 
   // Unstable Concoction (Batrider) — the rider blows himself up: dataB damage to the target
@@ -4767,6 +4770,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       kind: b.kind, group: b.group, timeLeft: b.timeLeft, sourceId: caster.id,
       value: b.value, value2: b.value2, art: b.art, fx: b.fx, buffId: b.buffId,
       ...(b.nonLethal ? { nonLethal: true } : {}),
+      ...(b.grow ? { grow: b.grow } : {}),
     });
     api.missileBack(t, plan.to, def);
     if (def.targetArt) api.emitEffect(def.targetArt, plan.to.x, plan.to.y, plan.to.id, 0, def.targetAttach);

@@ -109,7 +109,7 @@ const hero = () => ({
     { kind: "damagePct", group: "aura:command", buffId: "Boac", timeLeft: Infinity, total: Infinity, sourceId: 1042, value: 0.25, value2: 0,
       art: "Abilities\\Spells\\Orc\\CommandAura\\CommandAura.mdx", fx: [{ path: "cmd.mdx", attach: ["overhead"] }], delay: 0, level: 3 }, // the Status tooltip's "Level:"
     { kind: "invuln", group: "", buffId: "", timeLeft: 9.5, total: 12, sourceId: 77, value: 0, value2: 0.5,
-      art: "", fx: [{ path: "meld.mdx", attach: ["chest", "mount", "left"] }, { path: "second.mdx", attach: [] }], delay: 0.5, meld: true },
+      art: "", fx: [{ path: "meld.mdx", attach: ["chest", "mount", "left"] }, { path: "second.mdx", attach: [] }], delay: 0.5, meld: true, grow: 0.25 },
     // …and one wearing a SIZE variant (BuffFx.anim — the ensnare family's Medium/Large clips),
     // beside the two above that carry none: the key is written only when it is set, so both
     // shapes have to survive the round trip.
@@ -220,6 +220,7 @@ console.log("decode(encode(snap)) is the same payload, field for field");
   check("an aura's timeLeft survives as real Infinity, which JSON never carried", back.units[0].buffs[0].timeLeft, Infinity);
   check("the never-restocking ware still crosses -1-encoded (snapshotFor's stamp)", back.units[1].building.stock[1].timer, -1);
   check("the inventory keeps its hole where it was", back.units[0].inventory.map((i) => i && i.itemId), ["pinv", null, "stwp"]);
+  check("a buff's growth crosses, and only where there is one", ["grow" in back.units[0].buffs[0], back.units[0].buffs[1].grow], [false, 0.25]);
   check("meld is a latch, not a default — absent stays absent", ["meld" in back.units[0].buffs[0], back.units[0].buffs[1].meld], [false, true]);
   check("the remembered stub is still a building-shaped memory", [back.units[3].remembered, back.units[3].hp, back.units[3].building.queue], [true, 0, []]);
   // …and the flag that says a structure raises ITSELF (the Entangled Gold Mine, which has no
