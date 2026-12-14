@@ -15,6 +15,8 @@ import { matchHost, virtualMouse } from "./gamepad";
 //                                    scroll of the list under the finger
 //   two fingers, move .............. in a match, drag and zoom the map at once, each finger
 //                                    holding its own point of the ground; on a menu, the wheel
+//   minimap, tap or drag ........... the view goes there — only ever the view: no click, no
+//                                    order, no ping
 //
 // The two-finger map gesture is the one thing NOT said as a mouse: the wheel zooms in rungs and
 // the middle button pans by a rate, and neither can keep a finger on its point of the map. It
@@ -58,6 +60,7 @@ type Mode =
   | "pending" // one finger down, not yet a tap or a drag
   | "second" // a finger down inside a double-tap window, not yet a tap or a hold
   | "pan" // the middle button is held
+  | "minimap" // a finger on the minimap moves the view
   | "scroll" // a drag on a menu: the list under the finger scrolls
   | "hold" // the left button is held
   | "two" // two fingers down, not yet a tap or a pinch
@@ -180,7 +183,15 @@ function onStart(e: TouchEvent): void {
       startY = lastY = t.clientY;
       startAt = now;
       const inWindow = lastTap && now - lastTap.at < DOUBLE_MS && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < DOUBLE_SLOP;
-      if (inWindow) {
+      const host = matchHost();
+      const onMinimap = host?.minimapAt(t.clientX, t.clientY);
+      if (host && onMinimap) {
+        // The minimap only moves the view, at once and for as long as the finger is on it.
+        // The cursor stays where it was, so nothing can click or order there.
+        mode = "minimap";
+        lastTap = null;
+        host.viewTo(onMinimap[0], onMinimap[1]);
+      } else if (inWindow) {
         mode = "second";
       } else {
         mode = "pending";
@@ -245,6 +256,12 @@ function onMove(e: TouchEvent): void {
     return;
   }
   if (!t) return;
+  if (mode === "minimap") {
+    const host = matchHost();
+    const at = host?.minimapAt(t.clientX, t.clientY, true);
+    if (host && at) host.viewTo(at[0], at[1]);
+    return;
+  }
   const dx = t.clientX - lastX;
   const dy = t.clientY - lastY;
   lastX = t.clientX;
@@ -289,6 +306,8 @@ function onEnd(e: TouchEvent): void {
     mode = "done";
   } else if (mode === "pan" && lifted(first)) {
     virtualMouse.release(1, NO_MODS, 0);
+    mode = "done";
+  } else if (mode === "minimap" && lifted(first)) {
     mode = "done";
   } else if (mode === "two" && (lifted(first) || lifted(second))) {
     if (!cancelled) {
