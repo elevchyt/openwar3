@@ -50,7 +50,7 @@ import type { FogArea, FogModifier } from "./fog";
 import { AllianceTable, AllianceType } from "../sim/alliances";
 import type { HeightSampler, FootprintMaxSampler } from "./heightmap";
 import { lookAtBone } from "./lookAt";
-import { modelPickVolumes, rayVolume, rebaseVolumes, type CollisionHost, type CollisionShapeNode, type PickVolume } from "../render/modelCollision";
+import { modelPickVolumes, pickTier, rayVolume, rebaseVolumes, type CollisionHost, type CollisionShapeNode, type PickVolume } from "../render/modelCollision";
 import { autoArmed, bornSight, type UnitRegistry, type UnitDef } from "../data/units";
 import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot, playerSeats, PrimaryAttribute } from "../data/enums";
 import { MELEE, dataNum, gameNum, xpToReachLevel } from "../data/gameplayConstants";
@@ -7537,7 +7537,11 @@ export class RtsController {
       this.hoveredItem = item.id;
       return;
     }
-    this.hovered = this.pickAt(cssX, cssY, this.aimPrefers()); // …and the body an armed click would take
+    // …and the body an armed click would take, or with nothing armed the one a right-click would:
+    // an enemy in the heap before ours. A building setting a RALLY flag attacks nobody, so its
+    // hover stays on the body its flag would land on (resolveRally).
+    const rallying = this.orderMode === null && this.primary !== null && this.controls(this.primary) && this.sim.acceptsRally(this.primary);
+    this.hovered = this.pickAt(cssX, cssY, this.aimPrefers(), (this.orderMode === null && !rallying) || this.orderMode === "attack");
     if (this.hovered === null && g) {
       // Mirror selectAt's priority: a ground item (tight radius) wins over a mine
       // (broad radius) so an item near a mine gets its own hover ring, not the mine's.
@@ -8201,7 +8205,7 @@ export class RtsController {
     // Only when NOBODY took it. A mixed selection that got the order away — the Footmen in it
     // can walk — is an order given, and the tower that couldn't is not worth a line.
     if (mode === "attack") {
-      const picked = this.pickAt(cssX, cssY, this.aimPrefers());
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers(), true);
       const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
       // The ACTIVE unit is a target like any other member of the group (issue #178): the rest of
       // the selection force-attacks it and it alone sits the order out (`id !== picked` below).
@@ -11652,8 +11656,8 @@ export class RtsController {
       return;
     }
     // A smart order has nothing to say to the one unit it is given to, so that unit does not stand
-    // in front of what it overlaps (pickAt).
-    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id)) ?? this.mineCoverAt(cssX, cssY);
+    // in front of what it overlaps, and an enemy in the heap is taken before ours (pickAt).
+    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id), true) ?? this.mineCoverAt(cssX, cssY);
     // A PLANTED BUILDING with no rally point to set has almost nothing a right-click can mean,
     // and the one thing it does mean is an attack — for the buildings the data gave a weapon
     // you are allowed to aim (UnitWeapons `showUI`: every tower, the Orc Burrow, the Ancient
@@ -12501,8 +12505,12 @@ export class RtsController {
    * footman standing over a town hall is picked by being where the player can see him.
    * A hit BEHIND the terrain is dropped, so a unit over the lip of a cliff is not clickable
    * through the cliff.
+   *
+   * `enemiesFirst` puts an enemy before ours and our allies' where they overlap: the hover, the
+   * right-click and the Attack order ask for it (pickTier). A left click does not, because it
+   * SELECTS, and the unit you want to select in a melee is your own.
    */
-  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null): number | null {
+  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null, enemiesFirst = false): number | null {
     const dpr = this.dpr();
     this.screen[0] = cssX * dpr;
     this.screen[1] = cssY * dpr;
@@ -12559,13 +12567,23 @@ export class RtsController {
         hitT = Math.min(hitT, t);
       }
       if (hitT === Infinity) continue;
-      const tier = (prefer && !prefer(e.simId) ? 2 : 0) + (u.building ? 1 : 0);
+      const tier = pickTier(!!prefer && !prefer(e.simId), !!u.building, enemiesFirst && !this.enemyUnderCursor(e.simId));
       if (tier > bestTier || (tier === bestTier && hitT >= bestT)) continue;
       bestTier = tier;
       bestT = hitT;
       best = e.simId;
     }
     return best;
+  }
+
+  /** Is this body an ENEMY to the click about to be made — hostile to the unit the order would go
+   *  to, which is the question `moveAt` asks before it attacks, or to the local player when nothing
+   *  of ours is selected to ask. A shop, a critter and whatever passes for one are nobody's enemy. */
+  private enemyUnderCursor(id: number): boolean {
+    const u = this.sim.units.get(id);
+    if (!u || this.ringAllegiance(u) === "own" || u.neutralPassive || this.guised(u)) return false;
+    const prim = this.primary !== null && this.controls(this.primary) ? this.sim.units.get(this.primary) : undefined;
+    return prim ? this.sim.hostile(prim, u) : this.ringAllegiance(u) === "enemy";
   }
 
   /** What the ARMED order may be aimed at, for a pick that prefers it (pickAt) — or null when

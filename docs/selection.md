@@ -84,6 +84,12 @@ clickable stops being so.
   often entered through the slab first and the click took the Barracks. Where a unit's volume and
   a building's are both under the cursor the unit is picked, whichever the ray met first; the
   nearest building answers only when no unit was hit at all.
+- **An ENEMY beats ours and our allies'** for the hover, the right-click and the Attack order
+  (`enemiesFirst`, the developer's rule): where bodies of several players overlap, a right-click on
+  the heap is the attack, not a walk after the friend drawn in front. It ranks inside unit-before-
+  building (`pickTier`), so a friendly unit still beats an enemy building's slab. A LEFT click does
+  not ask: it selects, and stays nearest-first, as does a building's rally flag (and the hover
+  while one would be set).
 - **A hit behind the terrain is dropped** (`tGround`), so a unit over the lip of a cliff is not
   clickable through the cliff. With `PICK_GROUND_SLACK` of give, because a building's slab lies
   *on* the ground it stands on.

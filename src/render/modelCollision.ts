@@ -319,3 +319,17 @@ function rayCapsule(
   }
   return best;
 }
+
+/**
+ * Which of several bodies under ONE cursor the pick answers: the LOWEST tier, and the nearest
+ * along the ray within a tier. Three questions, each outranking the ones after it:
+ *
+ *  1. may the click be aimed at it at all (`refused`: the armed order's own test);
+ *  2. a unit before a building, whose footprint slab reaches out past its walls;
+ *  3. an ENEMY before ours and our allies', where the caller asks for it (`passedOver`: not an
+ *     enemy). In a melee the bodies overlap, and a right-click on the heap means the attack and
+ *     never a walk after whichever friend happens to be drawn in front.
+ */
+export function pickTier(refused: boolean, building: boolean, passedOver: boolean): number {
+  return (refused ? 4 : 0) + (building ? 2 : 0) + (passedOver ? 1 : 0);
+}
