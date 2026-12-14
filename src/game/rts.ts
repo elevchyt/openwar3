@@ -1,3 +1,4 @@
+import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
 import { SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
@@ -42,7 +43,7 @@ import { applyWorldSnapshot } from "./snapshotApply";
 import { perfLog } from "../dev/perfLog";
 import type { WorldSnapshot, UnitSnapshot, GroundItemSnapshot, ProjectileSnapshot, FxSnapshot, WatchedPlayer } from "./snapshot";
 import { CommandRouter, accepted } from "../net/commandLink";
-import { CreepCamps, hiddenFor, minimapDots, minimapIcons, dotsFromSnapshot, type MinimapDot } from "./minimapView";
+import { CreepCamps, hiddenFor, minimapDots, minimapIcons, dotsFromSnapshot, type MinimapDot, type MinimapGlyph } from "./minimapView";
 import { minimapDotTone, nextAllyColorMode, observerTeamColors, toAllyColorMode, worldFilterColor, type AllyColorMode, type ColorSide } from "./allyColor";
 import type { RenderBuildJob, RenderUnit } from "./renderUnit";
 import { SnapshotIndex } from "./renderView";
@@ -50,7 +51,7 @@ import type { FogArea, FogModifier } from "./fog";
 import { AllianceTable, AllianceType } from "../sim/alliances";
 import type { HeightSampler, FootprintMaxSampler } from "./heightmap";
 import { lookAtBone } from "./lookAt";
-import { modelPickVolumes, rayVolume, rebaseVolumes, type CollisionHost, type CollisionShapeNode, type PickVolume } from "../render/modelCollision";
+import { modelPickVolumes, pickTier, rayVolume, rebaseVolumes, type CollisionHost, type CollisionShapeNode, type PickVolume } from "../render/modelCollision";
 import { autoArmed, bornSight, type UnitRegistry, type UnitDef } from "../data/units";
 import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot, playerSeats, PrimaryAttribute } from "../data/enums";
 import { MELEE, dataNum, gameNum, xpToReachLevel } from "../data/gameplayConstants";
@@ -394,6 +395,7 @@ interface Entry {
   ownBody?: { instance: Instance; modelPath: string };
   baseScale: number; // model scale at full size (buildings scale up while built)
   curScale: number; // last uniform scale applied (avoid redundant sets)
+  bloodGrowth?: BloodGrowth; // how far a Bloodlust has swollen it (game/bloodGrowth.ts)
   birthSeq: number; // "Birth" sequence index (-1 = none → scale-up fallback)
   birthStart: number; // Birth animation frame interval, for scrubbing
   birthEnd: number;
@@ -5406,6 +5408,14 @@ export class RtsController {
   // Scale, vertex colour, fly-height lift and team colour are pure render state on
   // the Entry (the sim doesn't care), so the mutators live here, not in SimWorld.
 
+  /** Draw the body at its own size, times whatever a Bloodlust has added. */
+  private applyScale(e: Entry): void {
+    const scale = e.baseScale * bloodScale(e.bloodGrowth);
+    if (e.curScale === scale) return;
+    e.curScale = scale;
+    e.unit.instance.setUniformScale(scale);
+  }
+
   /** JASS SetUnitScale — the model's full-size scale (the render loop re-applies it,
    *  and building-birth scaling layers on top). WC3 uses scaleX uniformly. */
   setUnitScale(simId: number, scale: number): void {
@@ -6199,8 +6209,12 @@ export class RtsController {
       setZQuat(this.quat, this.sim.drawnFacing(e.simId));
       if (e.ride) this.placeRiding(e, this.loc, this.quat);
       else placeInstance(e.unit.instance, this.loc, this.quat);
+      e.bloodGrowth = stepBloodGrowth(e.bloodGrowth, u.buffs, dt);
       // A reincarnating unit lies where it fell for the whole Reincarnation Delay (lieDown).
-      if (this.lieDown(e, u, dt)) continue;
+      if (this.lieDown(e, u, dt)) {
+        this.applyScale(e);
+        continue;
+      }
       // Workers inside a gold mine vanish; enemy units vanish in the fog of war.
       this.applyVisibility(e, u, this.modelHidden(e.simId), dt);
       // A building the fog has swallowed is a STILL PICTURE: no construction scrub, no
@@ -6256,10 +6270,7 @@ export class RtsController {
         }
         continue; // don't run the normal animation picker while building
       }
-      if (e.curScale !== e.baseScale) {
-        e.curScale = e.baseScale;
-        e.unit.instance.setUniformScale(e.baseScale);
-      }
+      this.applyScale(e);
       // A finished building UPGRADING into its next tier plays the TARGET tier's "Birth"
       // clip, scrubbed to the upgrade timer — the same treatment construction gets, because
       // it is the same thing: that clip exists for no other reason. HumanTower.mdx's is
@@ -6622,6 +6633,9 @@ export class RtsController {
     // reads the instance, so the Death clip, the corpse and the decay are the unit's and not the
     // critter's. The sim has already taken the hex off and played the poof (SimWorld.kill).
     if (e.skinPath && def) this.unskin(simId, def);
+    // …and at its own SIZE: a Bloodlust's growth goes with the life, not over half a second.
+    e.bloodGrowth = undefined;
+    this.applyScale(e);
     // A body killed while riding a carrier (a trigger's KillUnit on a cycloned unit) dies where
     // it STANDS: the corpse is the unit's, and the funnel it was hanging from plays out alone.
     if (e.ride) this.setRide(simId, null);
@@ -7537,7 +7551,11 @@ export class RtsController {
       this.hoveredItem = item.id;
       return;
     }
-    this.hovered = this.pickAt(cssX, cssY, this.aimPrefers()); // …and the body an armed click would take
+    // …and the body an armed click would take, or with nothing armed the one a right-click would:
+    // an enemy in the heap before ours. A building setting a RALLY flag attacks nobody, so its
+    // hover stays on the body its flag would land on (resolveRally).
+    const rallying = this.orderMode === null && this.primary !== null && this.controls(this.primary) && this.sim.acceptsRally(this.primary);
+    this.hovered = this.pickAt(cssX, cssY, this.aimPrefers(), (this.orderMode === null && !rallying) || this.orderMode === "attack");
     if (this.hovered === null && g) {
       // Mirror selectAt's priority: a ground item (tight radius) wins over a mine
       // (broad radius) so an item near a mine gets its own hover ring, not the mine's.
@@ -8201,7 +8219,7 @@ export class RtsController {
     // Only when NOBODY took it. A mixed selection that got the order away — the Footmen in it
     // can walk — is an order given, and the tower that couldn't is not worth a line.
     if (mode === "attack") {
-      const picked = this.pickAt(cssX, cssY, this.aimPrefers());
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers(), true);
       const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
       // The ACTIVE unit is a target like any other member of the group (issue #178): the rest of
       // the selection force-attacks it and it alone sits the order out (`id !== picked` below).
@@ -11574,7 +11592,7 @@ export class RtsController {
    *  a glyph appears when the black mask lifts off its tile and stays for good after (issue
    *  #71), off the same grid the minimap veils itself with — on a client, that client's own.
    *  @see minimapView.minimapIcons. */
-  minimapIcons(vp: Viewpoint = this.local): Array<{ x: number; y: number; icon: string }> {
+  minimapIcons(vp: Viewpoint = this.local): MinimapGlyph[] {
     return minimapIcons(this.sim, this.registry, vp);
   }
 
@@ -11652,8 +11670,8 @@ export class RtsController {
       return;
     }
     // A smart order has nothing to say to the one unit it is given to, so that unit does not stand
-    // in front of what it overlaps (pickAt).
-    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id)) ?? this.mineCoverAt(cssX, cssY);
+    // in front of what it overlaps, and an enemy in the heap is taken before ours (pickAt).
+    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id), true) ?? this.mineCoverAt(cssX, cssY);
     // A PLANTED BUILDING with no rally point to set has almost nothing a right-click can mean,
     // and the one thing it does mean is an attack — for the buildings the data gave a weapon
     // you are allowed to aim (UnitWeapons `showUI`: every tower, the Orc Burrow, the Ancient
@@ -12501,8 +12519,12 @@ export class RtsController {
    * footman standing over a town hall is picked by being where the player can see him.
    * A hit BEHIND the terrain is dropped, so a unit over the lip of a cliff is not clickable
    * through the cliff.
+   *
+   * `enemiesFirst` puts an enemy before ours and our allies' where they overlap: the hover, the
+   * right-click and the Attack order ask for it (pickTier). A left click does not, because it
+   * SELECTS, and the unit you want to select in a melee is your own.
    */
-  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null): number | null {
+  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null, enemiesFirst = false): number | null {
     const dpr = this.dpr();
     this.screen[0] = cssX * dpr;
     this.screen[1] = cssY * dpr;
@@ -12559,13 +12581,23 @@ export class RtsController {
         hitT = Math.min(hitT, t);
       }
       if (hitT === Infinity) continue;
-      const tier = (prefer && !prefer(e.simId) ? 2 : 0) + (u.building ? 1 : 0);
+      const tier = pickTier(!!prefer && !prefer(e.simId), !!u.building, enemiesFirst && !this.enemyUnderCursor(e.simId));
       if (tier > bestTier || (tier === bestTier && hitT >= bestT)) continue;
       bestTier = tier;
       bestT = hitT;
       best = e.simId;
     }
     return best;
+  }
+
+  /** Is this body an ENEMY to the click about to be made — hostile to the unit the order would go
+   *  to, which is the question `moveAt` asks before it attacks, or to the local player when nothing
+   *  of ours is selected to ask. A shop, a critter and whatever passes for one are nobody's enemy. */
+  private enemyUnderCursor(id: number): boolean {
+    const u = this.sim.units.get(id);
+    if (!u || this.ringAllegiance(u) === "own" || u.neutralPassive || this.guised(u)) return false;
+    const prim = this.primary !== null && this.controls(this.primary) ? this.sim.units.get(this.primary) : undefined;
+    return prim ? this.sim.hostile(prim, u) : this.ringAllegiance(u) === "enemy";
   }
 
   /** What the ARMED order may be aimed at, for a pick that prefers it (pickAt) — or null when

@@ -53,7 +53,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 20; // 20: a unit carries its caster training's level and a buff the rank it was laid at (19: a unit carries `hideOnMinimap` (18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
+const CODEC_VERSION = 21; // 21: a buff carries how much larger it draws its holder (20: a unit carries its caster training's level and a buff the rank it was laid at (19: a unit carries `hideOnMinimap` (18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)
 
 const TWO_PI = Math.PI * 2;
 
@@ -473,8 +473,9 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
     w.f32(b.value2);
     w.f32(b.delay);
     w.u8(b.meld ? 1 : 0);
-    w.u8((b.nonLethal ? 1 : 0) | (b.hostile ? 2 : 0)); // …and a NEGATIVE buff (SimBuff.hostile)
+    w.u8((b.nonLethal ? 1 : 0) | (b.hostile ? 2 : 0) | (b.grow ? 4 : 0)); // …and a NEGATIVE buff (SimBuff.hostile)
     w.u8(Math.min(255, b.level ?? 0)); // the Status tooltip's "Level:" (SimBuff.level); 0 = none
+    if (b.grow) w.f32(b.grow); // Bloodlust's growth (SimBuff.grow), only when it has one
     w.u8(b.fx.length);
     for (const fx of b.fx) {
       w.u16(w.intern(fx.path));
@@ -776,6 +777,7 @@ function readUnit(r: Reader): UnitSnapshot {
     if (flags & 2) b.hostile = true; // …and a negative buff's
     const level = r.u8();
     if (level) b.level = level;
+    if (flags & 4) b.grow = r.f32();
     b.fx = [];
     const nFx = r.u8();
     for (let j = 0; j < nFx; j++) {

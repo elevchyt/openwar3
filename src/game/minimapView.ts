@@ -132,6 +132,10 @@ export function dotsFromSnapshot(units: readonly SnapshotDotUnit[]): MinimapDot[
 export const ICON_GOLD_MINE = "UI\\MiniMap\\minimap-gold.blp";
 export const ICON_NEUTRAL_BUILDING = "UI\\MiniMap\\MiniMap-NeutralBuilding.blp";
 
+/** One persistent glyph: where it stands, the game's art for it and, for a neutral building,
+ *  which one it is (what a melee map's lettered house is picked by — ui/minimapMarkers.ts). */
+export interface MinimapGlyph { x: number; y: number; icon: string; typeId?: string }
+
 /**
  * Persistent minimap glyphs: each world position and the BLP to stamp there.
  *
@@ -168,8 +172,8 @@ export function minimapIcons(
   world: MinimapWorld & { readonly mines: ReadonlyMap<number, { x: number; y: number }>; readonly altMinimapIcon?: string },
   registry: { get(typeId: string): { minimapIcon?: boolean } | undefined },
   vp: Viewpoint,
-): Array<{ x: number; y: number; icon: string }> {
-  const out: Array<{ x: number; y: number; icon: string }> = [];
+): MinimapGlyph[] {
+  const out: MinimapGlyph[] = [];
   for (const m of world.mines.values()) {
     if (vp.hasExplored(m)) out.push({ x: m.x, y: m.y, icon: ICON_GOLD_MINE });
   }
@@ -185,7 +189,7 @@ export function minimapIcons(
     if (!u.neutralPassive || u.building == null) continue;
     if (!registry.get(u.typeId)?.minimapIcon) continue;
     if (!vp.hasExplored(u)) continue;
-    out.push({ x: u.x, y: u.y, icon: ICON_NEUTRAL_BUILDING });
+    out.push({ x: u.x, y: u.y, icon: ICON_NEUTRAL_BUILDING, typeId: u.typeId });
   }
   return out;
 }

@@ -1,5 +1,6 @@
 import War3MapViewer from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/viewer";
 import { dataSetFolder, dataVersion, isRoc, mapKind } from "../data/edition";
+import { shopWareSlots } from "../data/shopSlots";
 import ModelViewer from "mdx-m3-viewer/dist/cjs/viewer/viewer";
 import { unpackPlanes } from "mdx-m3-viewer/dist/cjs/common/gl-matrix-addon";
 import { mat4 } from "gl-matrix";
@@ -9,7 +10,7 @@ import { MpqDataSource } from "../vfs/mpq";
 import { MapTableSource } from "../vfs/mapTables";
 import { LayeredDataSource } from "../vfs/layered";
 import { tilesetOverlay } from "../vfs/tileset";
-import { createAssetSolver, imageBytes, type MapFileLayer, type Solver } from "./assetSolver";
+import { createAssetSolver, imageBytes, imageTwins, type MapFileLayer, type Solver } from "./assetSolver";
 import { SkyDome, skyModelPath, type SkyViewer } from "./sky";
 import { CAMERA_MARGIN, CELL, cameraBoundsOf, parseW3E, playableRect, scriptMinimapFrame, type TerrainData, type WorldRect } from "../world/terrain";
 import { brushPoints, parseCellRarity, pickCell } from "./terrainBrush";
@@ -3368,6 +3369,9 @@ export class MapViewerScene {
     return bytes ? decodeGameText(bytes) : "";
   }
 
+  /** Is the running match a MELEE one (the w3i flag, or a script that runs the melee init)? The minimap wears our markers on one. */
+  private meleeMap = false;
+
   /** Shared match bring-up for both melee and custom starts: pick the local
    *  player, aim the camera at their base, resolve each slot's race (so roster +
    *  console skin agree), seed teams/stashes, and mount the HUD. Returns the
@@ -3377,6 +3381,10 @@ export class MapViewerScene {
   private beginMatch(config: MeleeConfig, startGold: number, startLumber: number, melee = false): Map<number, PlayableRace> {
     // A melee opening is a tour of the bases for the observer's Auto Camera (game/autoCamera.ts).
     this.autoCam.meleeOpening = melee;
+    // A map whose w3i flag is clear but whose script runs the whole melee init (world/mapKind.ts)
+    // sets up a melee match too: the minimap's markers and Computer+ both treat it as one.
+    const alteredMelee = !melee && !!this.mapArchive && runsMeleeInit(readMapScript(this.mapArchive));
+    this.meleeMap = melee || alteredMelee;
     // Seed the match's RNG before anything can roll. The world is built at map load, when
     // the lobby's choices aren't known yet, so the seed arrives here — still ahead of unit
     // seeding, the map script and the first tick, which is the last moment it is safe.
@@ -3576,7 +3584,7 @@ export class MapViewerScene {
       config.campaign === true,
       // …and whether a CUSTOM map sets up a melee match anyway (its script runs the whole melee
       // init — the all-random "ATR" maps), which Computer+ does play (game/aiSeating.ts).
-      !melee && !!this.mapArchive && runsMeleeInit(readMapScript(this.mapArchive)),
+      alteredMelee,
     );
     for (const slot of config.slots) this.rts!.simWorld.initStash(slot.id, startGold, startLumber);
     // …and the supply CEILING this map asks for, before a line of its script runs — a chapter
@@ -13513,6 +13521,11 @@ export class MapViewerScene {
       setAutoCamera: (on) => this.autoCam.setEnabled(on),
       creepCamps: () => this.rts?.creepCamps() ?? [],
       minimapIcons: () => this.rts?.minimapIcons() ?? [],
+      ownMarkers: () => this.meleeMap,
+      mapShips: (path) => {
+        const map = this.mapFiles.archive;
+        return !!map && [path, ...imageTwins(path)].some((p) => map.exists(p));
+      },
       scriptMinimapIcons: () => {
         const rt = this.mapScript?.interp.rt, rts = this.rts;
         return rt && rts ? scriptMinimapIcons(rt, (id) => rts.simWorld.units.get(id) ?? null, (x, y) => rts.getVision().stateAt(x, y)) : [];
@@ -16155,7 +16168,11 @@ export class MapViewerScene {
     }));
   }
 
-  private pushShopButtons(sel: SelectionInfo, out: CommandButton[]): void {
+  /** Where each shop's wares were last drawn, so that one stays put when another sells out. */
+  private readonly shelfSeats = new WeakMap<object, ReadonlyMap<string, number>>();
+
+  /** The wares on a shop's card. `own` is the shop's own ability buttons, whose cells no ware takes. */
+  private pushShopButtons(sel: SelectionInfo, out: CommandButton[], own: readonly CommandButton[]): void {
     const world = this.rts!.simWorld;
     // Built from the BUILDING, not the unit type: a Marketplace declares no wares at all and
     // carries only what Blizzard.j's stock timer has put on its shelves (issue #57).
@@ -16163,15 +16180,9 @@ export class MapViewerScene {
     if (!wares.items.length) return;
     const stash = this.rts!.stashFor(this.localPlayer);
     const hasPatron = world.shopPatrons(sel.id, this.localPlayer).length > 0;
-    // Slot assignment, and it is NOT simply "read Buttonpos". Three of the Goblin Merchant's
-    // eleven wares — Boots of Speed, Scroll of Protection, Potion of Invisibility — declare NO
-    // Buttonpos at all in ItemFunc.txt, and its other eight leave exactly three gaps on the
-    // 4×3 card (Cancel owns the last slot). So WC3 pins the wares that name a slot and lets
-    // the rest fill the holes; treating "no Buttonpos" as 0,0 stacked all three under the
-    // Circlet, which really is at 0,0, and they simply vanished from the shop.
-    //
-    // The same pass carries the Marketplace, whose stock is RANDOM: two rolled items can want
-    // the same slot, and the loser takes the next free one rather than disappearing.
+    // Slot assignment, and it is NOT simply "read Buttonpos": of two buttons that want one cell,
+    // the one that was there first keeps it — and the shop's OWN ABILITIES (`own`) were there
+    // before anything on its shelf (data/shopSlots.ts has the measurements).
     //
     // (3,2) is held back only while there is a CANCEL to put there — and a shop has one only
     // with a production queue (the building card pushes it on `queueLength`). It used to be
@@ -16182,24 +16193,20 @@ export class MapViewerScene {
     // Select Hero button", whether the new ware asked for (0,0) or for (3,2) itself — and the
     // opening post of the same thread is a map that lost Select Hero to a full shelf. So the
     // wares are seated first and layoutCard drops Select User when nothing is left for it.
-    const taken = new Set<number>(sel.queueLength ? [3 + 2 * 4] : []); // (3,2) — Cancel
-    const slots = new Map<string, number>();
-    const claim = (id: string, want: number): void => {
-      let s = want;
-      if (s < 0 || s > 11 || taken.has(s)) {
-        s = 0;
-        while (s < 12 && taken.has(s)) s++;
-      }
-      if (s > 11) return; // card full — nothing left to put it in
-      taken.add(s);
-      slots.set(id, s);
-    };
-    const wants = (id: string): number => {
-      const d = this.items.get(id);
-      return d && d.buttonX >= 0 && d.buttonY >= 0 ? d.buttonX + d.buttonY * 4 : -1;
-    };
-    for (const id of wares.items) if (wants(id) >= 0) claim(id, wants(id)); // pinned first…
-    for (const id of wares.items) if (!slots.has(id)) claim(id, -1); // …then the rest fill the gaps
+    const held = own.map((b) => b.col + b.row * 4);
+    if (sel.queueLength) held.push(3 + 2 * 4); // (3,2) — Cancel
+    const shelf = world.units.get(sel.id)?.building;
+    const slots = shopWareSlots({
+      wares: wares.items.map((id) => {
+        const d = this.items.get(id);
+        return { id, want: d && d.buttonX >= 0 && d.buttonY >= 0 ? d.buttonX + d.buttonY * 4 : -1 };
+      }),
+      listed: world.shopWares(sel.typeId).items.length,
+      held,
+      was: shelf ? this.shelfSeats.get(shelf) : undefined,
+    });
+    // (Not while a Cancel is borrowing the corner: the ware it displaces goes back there.)
+    if (shelf && !sel.queueLength) this.shelfSeats.set(shelf, slots);
     for (const itemId of wares.items) {
       const d = this.items.get(itemId);
       const slot = slots.get(itemId);
@@ -16602,7 +16609,11 @@ export class MapViewerScene {
       // at the bottom of this branch.
       const wantsRally = !foreignShop && !!world.units.get(sel.id)?.building?.producesUnits;
       const reserved = [...(wantsRally ? ["3,1"] : []), ...(sel.queueLength ? ["3,2"] : [])];
-      this.pushShopButtons(sel, out); // items a shop sells (Arcane Vault, Goblin Merchant)
+      // The building's own ability buttons, made first because the wares are seated round them.
+      const own: CommandButton[] = [];
+      if (!foreignShop) this.pushAbilityButtons(sel, own);
+      else this.pushNeutralCastButtons(sel.id, own); // …the Goblin Laboratory's Reveal, for a patron
+      this.pushShopButtons(sel, out, own); // items a shop sells (Arcane Vault, Goblin Merchant)
       this.pushReviveButtons(sel, out); // fallen heroes this altar/tavern can bring back
       this.pushTrainButtons(sel, out, reserved); // units it trains / sells (Barracks, Tavern, Merc Camp)
       this.pushResearchButtons(sel, out); // upgrades it researches (Blacksmith, Lumber Mill…)
@@ -16691,8 +16702,7 @@ export class MapViewerScene {
       // Magic Sentry (`Adts`, 2,1) live, and the Nerubian Tower's Frost Attack (`Afra`, 0,2).
       // Same call the mobile card makes, so an upgrade-gated one (`[Adts] Requires=Rhse`) only
       // appears once that research lands, exactly as it does on a unit.
-      if (!foreignShop) this.pushAbilityButtons(sel, out);
-      else this.pushNeutralCastButtons(sel.id, out); // …the Goblin Laboratory's Reveal, for a patron
+      out.push(...own);
       // Select User LAST, because it is the button that gives way. `[Anei] Buttonpos=3,2` is
       // the same cell `[Aroo] Buttonpos=3,2` asks for, and on the Ancient of Wonders the real
       // client keeps Uproot in the corner and seats Select User beside it at (2,2) (the
