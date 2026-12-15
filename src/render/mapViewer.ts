@@ -2801,6 +2801,11 @@ export class MapViewerScene {
       // the per-unit overlay passes (RtsController.groundSeen).
       this.rts.groundSeen = (x: number, y: number, pad: number) => this.terrainCull?.overlaps(x - pad, y - pad, x + pad, y + pad) ?? true;
       this.syncVoiceTags();
+      // A phone draws the health bars into the frame rather than as DOM (render/barGl.ts) — on the
+      // page, never in a sim worker, which draws nothing.
+      if (mobilePerf() && typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === "undefined" && this.viewer.gl) {
+        this.rts.useGlBars(this.viewer.gl as WebGLRenderingContext);
+      }
       // Ships ride the water the viewer draws, at the viewer's own tileset offset (read lazily —
       // see makeWaterSampler).
       this.rts.setWaterSampler(makeWaterSampler(terrain, () => map.waterHeightOffset));
@@ -20644,6 +20649,8 @@ export class MapViewerScene {
         this.weather.render(cam.viewProjectionMatrix, cam.location, cam.directionX, cam.directionY);
       }
       this.syncWeatherBeds();
+      // A phone's health bars, over everything the world drew (render/barGl.ts).
+      this.rts?.renderGlBars();
       // Building-placement footprint grid (green = buildable, red = obstructed) — drawn
       // over the world while a build is being positioned so the player sees the pathing
       // collider and which cells block the site. Reuses the debug-collider overlay pass.
