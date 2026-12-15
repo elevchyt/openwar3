@@ -111,6 +111,10 @@ export class TechRegistry {
   base(id: string): TechDef | undefined {
     return this.defs.get(id);
   }
+  /** The overlay's own node for `id` (a map's or a custom campaign's), if it has one. */
+  overlay(id: string): TechDef | undefined {
+    return this.custom.get(id);
+  }
   /** Add/override a node in the per-map overlay (custom object data). */
   setCustom(id: string, def: TechDef): void {
     this.custom.set(id, def);

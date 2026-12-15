@@ -1537,6 +1537,7 @@ export function applyMapTechData(
   tech: TechRegistry,
   files: { w3u?: Uint8Array; w3t?: Uint8Array; w3a?: Uint8Array; w3q?: Uint8Array },
   wtsBytes?: Uint8Array,
+  layer: ObjectLayer = {},
 ): number {
   const trigStr = makeTrigStr(wtsBytes);
   let count = 0;
@@ -1547,7 +1548,12 @@ export function applyMapTechData(
     // rawcode as "this is an override of oldId".
     const id = newId && newId !== "\0\0\0\0" ? newId : oldId;
     const isClone = id !== oldId;
-    const base = tech.get(oldId); // overlay-aware, so a chained custom inherits its parent
+    // Overlay-aware, so a chained custom inherits its parent. Over a custom campaign's data
+    // (ObjectLayer.over) a custom id the CAMPAIGN already declared starts from the campaign's
+    // node, never its stock base: a chapter re-listing the campaign's barracks with no field
+    // changed would otherwise hand it the stock building's Trains and Requires.
+    const prior = layer.over && isClone ? tech.overlay(id) : undefined;
+    const base = prior ?? tech.get(oldId);
     const def = cloneTech(base, id);
     if (!base.id) def.name = id; // no base row at all (a Farm has no tech node) — start blank
     const touched = applyTechMods(def, mods, trigStr);

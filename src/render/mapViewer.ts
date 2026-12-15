@@ -19,6 +19,7 @@ import { collectMapDestructibles, destructibleRecord, findDestructibleAt, mapDes
 import Doodad from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/doodad";
 import War3MapViewerMap from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/map";
 import War3MapW3u from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3u/file";
+import War3MapW3d from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3d/file";
 import { activeCampaign } from "../data/customCampaigns";
 import { customButton, setCustomButton } from "../data/campaignProgress";
 import { destructibleUnitDef } from "../data/units";
@@ -6547,7 +6548,7 @@ export class MapViewerScene {
     // applyMapTechData. Without it every building a custom map declares comes up with an
     // EMPTY card, which is exactly what "WTii's Unit Tester" showed.
     if (w3u || w3t || w3a || w3q) {
-      const nodes = applyMapTechData(this.tech, { w3u, w3t, w3a, w3q }, wts);
+      const nodes = applyMapTechData(this.tech, { w3u, w3t, w3a, w3q }, wts, over);
       console.info(`[jass] custom object data: ${nodes} map tech-tree node(s) (Trains/Sell*/Researches/Builds/Requires).`);
     }
   }
@@ -7583,26 +7584,41 @@ export class MapViewerScene {
   }
 
   /**
-   * The viewer's half of a custom campaign's OBJECT DATA (`war3campaign.w3u`/`.w3t`): the
-   * campaign-wide edits every chapter starts from, under the chapter's own `war3map.w3u`, which
-   * the viewer lays next. DemoCampaign re-dresses the stock murlocs here (`nmsc` wears the Murloc
-   * model), so without it a placed creep draws the install's own. The viewer's writer is
-   * borrowed as is: it touches nothing of the map instance but the two tables it is handed.
+   * The viewer's half of a custom campaign's OBJECT DATA (`war3campaign.w3d`/`.w3b`/`.w3u`/`.w3t`):
+   * the campaign-wide edits every chapter starts from, under the chapter's own `war3map.*`, which
+   * the viewer lays next, in the viewer's own order (doodads, destructables, units, items).
+   * DemoCampaign re-dresses the stock murlocs here (`nmsc` wears the Murloc model), so without it
+   * a placed creep draws the install's own; and a chapter PLACES the campaign's own doodad and
+   * destructable types (WarCraft: The Beginning's Lonely Tower stands 342 of them, its later
+   * chapters 5000 — `D6xx`/`B6xx` rows no chapter declares), which without these two files have
+   * no row and are silently never drawn. The viewer's writer is borrowed as is: it touches
+   * nothing of the map instance but the tables it is handed.
    */
   private layCampaignObjects(): void {
     const campaign = activeCampaign()?.archive;
     if (!campaign) return;
-    const viewer = this.viewer as unknown as { unitsData: MappedData; unitMetaData: MappedData };
-    const proto = War3MapViewerMap.prototype as unknown as {
-      applyModificationFile(this: unknown, data: MappedData, meta: MappedData, file: War3MapW3u): void;
+    const viewer = this.viewer as unknown as {
+      unitsData: MappedData; unitMetaData: MappedData;
+      doodadsData: MappedData; doodadMetaData: MappedData; destructableMetaData: MappedData;
     };
-    for (const name of ["war3campaign.w3u", "war3campaign.w3t"]) {
+    const proto = War3MapViewerMap.prototype as unknown as {
+      applyModificationFile(this: unknown, data: MappedData, meta: MappedData, file: War3MapW3u | War3MapW3d): void;
+    };
+    // A doodad file is level-indexed (its variations), the other three are not — the split the
+    // viewer's own readModifications makes.
+    const files: Array<[string, () => War3MapW3u | War3MapW3d, MappedData, MappedData]> = [
+      ["war3campaign.w3d", () => new War3MapW3d(), viewer.doodadsData, viewer.doodadMetaData],
+      ["war3campaign.w3b", () => new War3MapW3u(), viewer.doodadsData, viewer.destructableMetaData],
+      ["war3campaign.w3u", () => new War3MapW3u(), viewer.unitsData, viewer.unitMetaData],
+      ["war3campaign.w3t", () => new War3MapW3u(), viewer.unitsData, viewer.unitMetaData],
+    ];
+    for (const [name, make, data, meta] of files) {
       const bytes = campaign.rawBytes(name);
       if (!bytes) continue;
       try {
-        const file = new War3MapW3u();
+        const file = make();
         file.load(bytes);
-        proto.applyModificationFile.call(proto, viewer.unitsData, viewer.unitMetaData, file);
+        proto.applyModificationFile.call(proto, data, meta, file);
       } catch (err) {
         console.warn(`[campaign] ${name} failed (non-fatal):`, err);
       }

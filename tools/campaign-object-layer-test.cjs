@@ -9,6 +9,9 @@
 //   * the Khadgar model has two particle emitters whose object id AND parent id are -1, and
 //     `setupHierarchy(-1)` recursed into the root for ever: the model was thrown away, and a
 //     pre-placed unit with no model is never placed — no hero, no portrait in the hero bar.
+// The TECH TREE is the same layering and had the same bug: the campaign makes `o610` (on the
+// Spirit Lodge, `osld`) a Shrine that trains its own `u600` and researches `R600`, and a chapter
+// re-listing it by name only handed the Shrine the Spirit Lodge's Witch Doctors and Shamans.
 // Both halves are built here in the layouts the readers document; no install is needed.
 //
 // Run: pnpm sim:test
@@ -16,8 +19,9 @@ const { join } = require("node:path");
 const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
-const { applyMapUnitData } = B("data", "objectData.js");
+const { applyMapUnitData, applyMapTechData } = B("data", "objectData.js");
 const { UnitRegistry } = B("data", "units.js");
+const { TechRegistry } = B("data", "techtree.js");
 const W3u = require("mdx-m3-viewer/dist/cjs/parsers/w3x/w3u/file").default;
 const ModifiedObject = require("mdx-m3-viewer/dist/cjs/parsers/w3x/w3u/modifiedobject").default;
 const Modification = require("mdx-m3-viewer/dist/cjs/parsers/w3x/w3u/modification").default;
@@ -79,6 +83,34 @@ console.log("a chapter's custom object lies over the campaign's");
   const plain = registry();
   applyMapUnitData(plain, chapter);
   check("outside a campaign the same entry is Jaina's row, as before", plain.get("H602").model, "units\\human\\Jaina\\Jaina.mdx");
+}
+
+console.log("\na chapter's custom object keeps the campaign's tech node");
+{
+  const node = (id, over = {}) => ({
+    id, name: id, requiresTiers: [[]], requiresAmount: [], dependencyOr: [],
+    trains: [], researches: [], builds: [], upgrade: [], makeitems: [], sellitems: [],
+    sellunits: [], revive: false, ...over,
+  });
+  const tech = () => new TechRegistry(new Map([["osld", node("osld", { trains: ["odoc", "oshm"], researches: ["Rowd", "Rost"], requiresTiers: [["ostr"]] })]]));
+  const shrine = w3u("osld", "o610", { unam: "Shrine", utra: "u600", ures: "R600" });
+  const renamed = w3u("osld", "o610", { unam: "Shrine of Sargeras" });
+
+  const t = tech();
+  applyMapTechData(t, { w3u: shrine });
+  applyMapTechData(t, { w3u: renamed }, undefined, { over: true });
+  check("a chapter that only renames it keeps the campaign's Trains and Researches",
+    [t.get("o610").trains, t.get("o610").researches], [["u600"], ["R600"]]);
+  check("…and the Spirit Lodge's own Requires, which the campaign never touched", t.get("o610").requiresTiers, [["ostr"]]);
+
+  const own = tech();
+  applyMapTechData(own, { w3u: shrine });
+  applyMapTechData(own, { w3u: w3u("osld", "o610", { utra: "u601" }) }, undefined, { over: true });
+  check("a tech field the chapter DOES set wins", [own.get("o610").trains, own.get("o610").researches], [["u601"], ["R600"]]);
+
+  const plain = tech();
+  applyMapTechData(plain, { w3u: renamed });
+  check("outside a campaign a re-listed id starts from its base, as before", plain.get("o610").trains, ["odoc", "oshm"]);
 }
 
 console.log("\na model node numbered -1 is placed once, at its own position");
