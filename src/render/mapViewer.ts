@@ -50,6 +50,7 @@ import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpre
 import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type RectObj, type Runtime } from "../jass/runtime";
 import { makeHeightSampler, makeWaterSampler, makeCliffLevelSampler, makeFootprintMaxSampler, type HeightSampler, type FootprintMaxSampler } from "../game/heightmap";
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
+import { readModelTops, type ModelTops } from "./modelExtents";
 import { WalkableSurfaces, liftAt, type LiftTrack, type WalkableGeoset } from "./walkableHeight";
 import { FOG_FADE_PER_MS, FogOverlay, type BoundaryMask } from "./fogOverlay";
 import { UberSplatOverlay } from "./uberSplatOverlay";
@@ -2351,6 +2352,25 @@ export class MapViewerScene {
     return this.assetLayer.files;
   }
   private assetLayer: { epoch: number; files: DataSource } | null = null;
+  /** `modelTops` per model path, for the map it was read from (an imported model of the same
+   *  name in the next map is a different file). */
+  private readonly modelTopsCache = new Map<string, ModelTops | null>();
+  private modelTopsEpoch = -1;
+  private modelTops(path: string): ModelTops | null {
+    if (this.modelTopsEpoch !== this.mapFiles.epoch) {
+      this.modelTopsCache.clear();
+      this.modelTopsEpoch = this.mapFiles.epoch;
+    }
+    let tops = this.modelTopsCache.get(path);
+    if (tops === undefined) {
+      const files = this.assetFiles();
+      const mdx = path.replace(/\.mdl$/i, ".mdx");
+      const bytes = files.rawBytes(mdx) ?? (/\.md[lx]$/i.test(mdx) ? null : files.rawBytes(`${mdx}.mdx`));
+      tops = bytes ? readModelTops(bytes) : null;
+      this.modelTopsCache.set(path, tops);
+    }
+    return tops;
+  }
   /** `assetFiles()` as a DataSource that asks it at every read, for the overlays made once per
    *  scene before any map is mounted: a cinematic filter (`SetCineFilterTexture` on a
    *  `war3mapImported\…` mask) and a multiboard icon may be the map's own art. */
@@ -2763,6 +2783,11 @@ export class MapViewerScene {
         // the controller never opens the archives. Asked by the team-coloured health bars
         // (issue #141).
         teamColorCss: (slot) => teamColorCss(this.vfs, slot),
+        // Where a status bar floats: the top of the model's extents (render/modelExtents.ts),
+        // read off the same map-first layer the world's models load from.
+        modelTops: (path) => this.modelTops(path),
+        // What the camera looks at: where a status bar's length is measured (worldOverlays.ts).
+        focus: () => this.target,
       };
       this.heightSampler = makeHeightSampler(terrain);
       this.footMaxHeight = makeFootprintMaxSampler(terrain);

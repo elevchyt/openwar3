@@ -77,6 +77,7 @@ import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/grandprix";
 import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
 import type { SoundBoard, SoundCategory } from "../audio/sounds";
+import { barTop, type ModelTops } from "../render/modelExtents";
 import { WorldOverlays, healthBarsVisibility, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
 import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
@@ -113,6 +114,8 @@ export interface Instance {
   /** Instances parented to THIS one (not to one of its bones). */
   children?: ArrayLike<unknown>;
   setSequence(i: number): unknown;
+  /** The sequence the instance is playing (mdx-m3-viewer; -1 for none). */
+  sequence?: number;
   setSequenceLoopMode(m: number): unknown;
   setUniformScale(s: number): unknown;
   setTeamColor?(id: number): unknown; // re-tint team-coloured parts (SetUnitColor/SetUnitOwner)
@@ -170,6 +173,11 @@ export interface RtsHost {
    *  `neutralColor` and `setIconResolver` are handed in — and the only thing that asks is the
    *  team-coloured health bar (render/worldOverlays.ts `OverlayHost`, which this satisfies). */
   teamColorCss?(slot: number): string | null;
+  /** The tops of a model's extents (render/modelExtents.ts), off the map-first asset layer —
+   *  where a status bar floats. Null when the file cannot be read. Cached by the host. */
+  modelTops?(path: string): ModelTops | null;
+  /** The camera's focus point — where the status bars' scale is measured (worldOverlays.ts). */
+  focus?(): ArrayLike<number> | null;
 }
 
 /** One pocket of the console's cargo panel (SelectionInfo.cargo). */
@@ -13041,6 +13049,7 @@ export class RtsController {
           x: u.x,
           y: u.y,
           z: this.standZ(e, u.x, u.y) + e.moveHeight + (e.ride ? e.ride.off[2] : 0),
+          top: this.barTopOf(e),
           selRadius: e.selRadius,
           name,
           n: labels.shown(e.simId),
@@ -13064,6 +13073,16 @@ export class RtsController {
    */
   reprojectBars(): void {
     this.overlays.syncBars(this.barSpecs);
+  }
+
+  /** How far above its drawn base a unit's status bar floats, in WORLD units: the top of its
+   *  model's extents for the sequence it is playing × its current scale (render/modelExtents.ts).
+   *  0 when the model says nothing, and the overlay falls back on the selection radius. */
+  private barTopOf(e: Entry): number {
+    const path = e.skinPath || e.modelPath;
+    if (!path || !this.host.modelTops) return 0;
+    const tops = this.host.modelTops(path);
+    return tops ? barTop(tops, e.unit.instance.sequence ?? -1) * (e.curScale || 1) : 0;
   }
 
   /** Draw a floating HP bar above every visible unit each frame (always-on),
@@ -13156,10 +13175,14 @@ export class RtsController {
       specs.push({
         x: e.lerpX ?? u.x,
         y: e.lerpY ?? u.y,
-        // Bar floats at the unit's drawn base — for air units, their altitude, and for a body
-        // riding a carrier (Cyclone) the height it has been carried up to.
+        // The unit's drawn base — for air units, their altitude, and for a body riding a
+        // carrier (Cyclone) the height it has been carried up to…
         z: this.standZ(e, u.x, u.y) + e.moveHeight + (e.ride ? e.ride.off[2] : 0),
+        // …and the bar floats at the top of its MODEL's extents for the clip it is playing,
+        // scaled with the body (render/modelExtents.ts — how the game places it).
+        top: this.barTopOf(e),
         selRadius: e.selRadius,
+        selScale: e.selRadius / SEL_RADIUS_PER_SCALE,
         hpFrac: u.maxHp > 0 ? Math.max(0, Math.min(1, u.hp / u.maxHp)) : 0,
         hpShown: !filtered || hpMissing,
         manaFrac: u.maxMana > 0 ? Math.max(0, Math.min(1, u.mana / u.maxMana)) : null,
@@ -13327,7 +13350,7 @@ export class RtsController {
    *    • a neutral-hostile creep → its name + "Level N".
    *    • a neutral-passive prop (shop, critter, neutral building) → its name only.
    *    • a gold mine → "Gold Mine" + "Gold: N"; a ground item → its name. */
-  private computeHoverTip(): { x: number; y: number; z: number; radius: number; lines: HoverLine[] } | null {
+  private computeHoverTip(): { x: number; y: number; z: number; radius: number; top?: number; lines: HoverLine[] } | null {
     // Read, never retyped (docs/tooltips.md): `GlobalStrings.fdf` INFOPANEL_LEVEL "Level %u" and
     // `InfoPanelStrings.fdf` COLON_GOLD "Gold:" — the info panel's own two strings (hud.ts).
     const levelLine = (n: number): string => (this.uiString?.("INFOPANEL_LEVEL", "Level %u") ?? "Level %u").replace("%u", String(n));
@@ -13372,7 +13395,7 @@ export class RtsController {
       }
       if (gold !== null) lines.push({ text: goldLine(gold), color: HOVER_TEXT });
       if (!lines.length) return null;
-      return { x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, radius: e.selRadius, lines };
+      return { x: u.x, y: u.y, z: this.standZ(e, u.x, u.y) + e.moveHeight, radius: e.selRadius, top: this.barTopOf(e), lines };
     }
     if (this.hoveredMine !== null) {
       const m = this.sim.mines.get(this.hoveredMine);

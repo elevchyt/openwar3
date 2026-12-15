@@ -46,7 +46,13 @@ export interface BarSpec {
   x: number;
   y: number;
   z: number; // the unit's drawn base — for air units, their altitude
-  selRadius: number; // world-space selection radius; sets the bar's width and float height
+  /** How far above `z` the bar floats, in world units: the top of the model's extents for the
+   *  clip it is playing (render/modelExtents.ts). 0 → unknown, and the bar is lifted off the
+   *  selection radius instead. */
+  top?: number;
+  selRadius: number; // world-space selection radius; the fallback float height
+  /** UnitUI `scale` (Selection Scale) — sets the bar's LENGTH (see syncBars). */
+  selScale?: number;
   hpFrac: number; // 0..1
   /** false → the HEALTH bar is not drawn: "Bars Visibility: Only damaged or missing mana" over
    *  a body at full health that has spent mana (issue #401). Its PLACE is kept (it is made
@@ -120,6 +126,8 @@ export interface VoiceLabelSpec {
   y: number;
   z: number;
   selRadius: number; // as a bar's: the tag rides just above where the unit's bar floats
+  /** As `BarSpec.top`. */
+  top?: number;
   name: string;
   /** The label number, or null when it is the only one of its kind. */
   n: number | null;
@@ -133,6 +141,8 @@ export interface HoverTip {
   y: number;
   z: number;
   radius: number;
+  /** As `BarSpec.top`: where the unit's bar floats, which the slab sits just above. */
+  top?: number;
   lines: HoverLine[];
 }
 
@@ -143,6 +153,8 @@ export interface OverlayHost {
     worldToScreen(out: Float32Array, v: Float32Array, viewport: Float32Array): Float32Array;
   };
   viewport(): Float32Array;
+  /** The point the camera looks at (MapViewerScene.target) — where the bars' scale is measured. */
+  focus?(): ArrayLike<number> | null;
   /** One player-colour SLOT as a CSS colour — `render/teamColor.ts`'s `teamColorCss`, which
    *  reads the install's own `TeamColorNN.blp`. Handed in rather than reached for, because a
    *  swatch is a VFS read and neither this module nor the controller opens the archives; null
@@ -220,19 +232,36 @@ const CREEP_BAR_COLOR = "#974b58";
 const PASSIVE_BAR_COLOR = "#656b0c";
 
 const MIN_RING_PX = 12; // don't let rings vanish when zoomed far out
+const HOVER_OVER_BAR = 14; // px from a bar's middle to the hover slab's foot (half a hero panel and a gap)
+const PPU_PROBE = 100; // world units — the step `project` measures a screen scale over
 /** How far up a gold mine's body its worker count sits, in the mine's own foreshortened
  *  radii: a little above the centre of the pit, where the game prints it (syncCrewLabels). */
 const CREW_LABEL_LIFT = 0.45;
 
-// The bar's shape, measured off the real client (Warcraft III/Screenshots, 1424×720).
+// The bar's shape, measured off the real client.
 //
-// Its HEIGHT is fixed: a peasant's bar and a Town Hall's are both ~7px of frame there, only
-// four times apart in width. Its WIDTH grows with how big the thing is on screen — 64px of
-// fill for a peasant, 298px for a Town Hall — with the peasant's as the floor.
+// Its HEIGHT is fixed on screen: ~7px of frame at 720 lines (Warcraft III/Screenshots,
+// 1424×720), and 11 rows — 7 of fill — at 1080 in the developer's own screenshots
+// (2026-12-16), at the default camera and fully zoomed in alike. A Peon's bar and a Great
+// Hall's are the same thickness.
+//
+// Its LENGTH is the unit's Selection Scale (UnitUI `scale` — "Higher selection scale = longer
+// health bar", Hive Workshop; Warsmash sizes it off the same field), times the ZOOM. In those
+// 1080-line screenshots the fill is ~45px per unit of scale wherever the unit stands — Peon (1)
+// 44 at the bottom of the picture, Great Hall (6.6) 298 at the top, Troll Burrow (2.75) 123,
+// Altar of Storms (4.5) 202, Tauren Chieftain (2) 90 in the middle — so it is NOT a length in
+// the world, which the perspective would draw a third bigger at the bottom than at the top.
+// What it does follow is the camera's distance: fully zoomed in, every bar is ×1.43 (the Great
+// Hall 426, a Grunt 63), exactly as much as the world under the screen's centre grew. So the
+// bar is a world length measured at the camera's FOCUS (`focusPpu`) and drawn at that one
+// scale everywhere on the screen: STATBAR_FILL_PER_SCALE world units per unit of scale, which
+// puts 45px on a scale-1 unit where our picture matches the screenshot's (our default 2400).
 const STATBAR_H_FRAC = 7 / 720; // outer height, as a fraction of the viewport's
 const STATBAR_MIN_H = 7; // …never below the client's own 5 rows of fill plus its frame
-const STATBAR_W_FRAC = 64 / 1424; // the smallest bar's fill, as a fraction of the viewport's width
-const STATBAR_MAX_W = 5; // × that, so a Town Hall's bar can reach the width the game gives it
+const STATBAR_FILL_PER_SCALE = 57; // world units of FILL per unit of Selection Scale, at the focus
+const STATBAR_DEFAULT_PPU = 0.79; // px per world unit at the focus, 1080 lines, our default camera — the fallback
+const STATBAR_MIN_FILL = 12; // px — a critter's bar far off still reads as a bar
+const STATBAR_FRAME_W = 4; // the track's 2px black ends (.unit-hpbar-track), outside the fill
 
 // The two bars a unit WITH MANA wears, matched by eye to footage of the original (the 1.30
 // client draws them; no file describes them): health over a thinner mana bar, a small gap
@@ -522,6 +551,30 @@ export class WorldOverlays {
     return true;
   }
 
+  /**
+   * CSS pixels per world unit at the camera's FOCUS — the one scale every bar this frame is
+   * drawn at (see STATBAR_FILL_PER_SCALE: the game sizes a bar off the zoom, not off how deep
+   * in the picture the unit stands). Measured across the screen: along world X, and along Y
+   * for a camera turned side-on, the longer of the two. 0 when the host has no focus to give.
+   */
+  private focusPpu(): number {
+    const focus = this.host.focus?.();
+    if (!focus) return 0;
+    const g = this.frameGeom;
+    this.world[0] = focus[0];
+    this.world[1] = focus[1];
+    this.world[2] = focus[2];
+    this.host.camera.worldToScreen(this.screen, this.world, g.viewport);
+    let best = 0;
+    for (let axis = 0; axis < 2; axis++) {
+      this.world2.set(this.world);
+      this.world2[axis] += PPU_PROBE;
+      this.host.camera.worldToScreen(this.screen2, this.world2, g.viewport);
+      best = Math.max(best, Math.abs(this.screen2[0] - this.screen[0]));
+    }
+    return best / PPU_PROBE / g.dpr;
+  }
+
   /** slot → the CSS colour a Team Colored bar wears, or null when there is no swatch to read
    *  (no install mounted) and the bar keeps the ordinary green→red art. Cached: the swatches
    *  never change (render/teamColor.ts), and this is asked once per bar per frame. */
@@ -551,15 +604,20 @@ export class WorldOverlays {
     const g = this.frameGeom;
     // Frame-constant, not unit-constant: the bar's floor width and its fixed height come from
     // the viewport, which cannot change while this loop runs.
-    const minW = g.clientW * STATBAR_W_FRAC;
-    const maxW = minW * STATBAR_MAX_W;
     const barH = Math.max(STATBAR_MIN_H, Math.round(g.clientH * STATBAR_H_FRAC));
     const teamStyle = healthBarStyle() === "team"; // frame-constant: one read, not one per bar
     const abilPx = Math.max(ABIL_ICON_MIN, Math.min(ABIL_ICON_MAX, Math.round(barH * ABIL_ICON_SCALE)));
+    // Frame-constant too: the zoom's scale, which every bar's LENGTH is drawn at. With no focus
+    // to measure (a host without one), the 1080-line default camera's.
+    const ppu = this.focusPpu() || (STATBAR_DEFAULT_PPU * g.clientH) / 1080;
 
     let n = 0;
     for (const s of specs) {
-      if (!this.project(s.x, s.y, s.z, s.selRadius)) continue;
+      // Floats at the top of the model's extents (BarSpec.top) — a point in the WORLD, so the
+      // bar stays over the unit's head however the camera is tilted — or, with no extents to
+      // go on, one foreshortened selection radius over its base as before.
+      const lift = s.top ?? 0;
+      if (!this.project(s.x, s.y, s.z + lift, s.selRadius)) continue;
       const p = this.proj;
       const bar = this.hpBars[n] ?? (this.hpBars[n] = makeHpBar(worldLayer()));
       n++;
@@ -770,9 +828,7 @@ export class WorldOverlays {
       // Bar width tracks the unit/building on-screen size (≈ its footprint), floored at the
       // width the game gives its smallest units. Heroes get a wider one so their HP + mana
       // stand out (no file sizes it, so the share is ours).
-      const barW = s.isHero
-        ? Math.max(minW * 1.25, Math.min(maxW, p.ry * 3))
-        : Math.max(minW, Math.min(maxW, p.ry * 2.4));
+      const barW = Math.round(Math.max(STATBAR_MIN_FILL, (s.selScale ?? s.selRadius / 36) * STATBAR_FILL_PER_SCALE * ppu)) + STATBAR_FRAME_W;
       if (last.barW !== barW || last.barH !== barH) {
         last.barW = barW;
         last.barH = barH;
@@ -805,7 +861,7 @@ export class WorldOverlays {
       // that used to live in the stylesheet: a single transform cannot be written from both
       // ends, so it comes along here (see .unit-hpbar in style.css).
       const left = Math.round(p.sx / g.dpr);
-      const top = Math.round((g.h - p.sy) / g.dpr - (p.ry + 24));
+      const top = Math.round((g.h - p.sy) / g.dpr - (lift ? 0 : p.ry + 24));
       if (last.left !== left || last.top !== top) {
         last.left = left;
         last.top = top;
@@ -891,7 +947,8 @@ export class WorldOverlays {
     const g = this.frameGeom;
     let n = 0;
     for (const s of specs) {
-      if (!this.project(s.x, s.y, s.z, s.selRadius)) continue;
+      const lift = s.top ?? 0;
+      if (!this.project(s.x, s.y, s.z + lift, s.selRadius)) continue;
       const p = this.proj;
       const tag = this.voiceTags[n] ?? (this.voiceTags[n] = makeVoiceTag(worldLayer()));
       n++;
@@ -914,7 +971,7 @@ export class WorldOverlays {
         tag.root.hidden = false;
       }
       const left = Math.round(p.sx / g.dpr);
-      const top = Math.round((g.h - p.sy) / g.dpr - (p.ry + 24) - VOICE_TAG_LIFT);
+      const top = Math.round((g.h - p.sy) / g.dpr - (lift ? HOVER_OVER_BAR : p.ry + 24) - VOICE_TAG_LIFT);
       if (last.left !== left || last.top !== top) {
         last.left = left;
         last.top = top;
@@ -960,7 +1017,8 @@ export class WorldOverlays {
     // as the status bars do — so the slab floats at the same zoom-tracked height.
     // One slab, so this samples the canvas geometry for itself rather than riding syncBars'.
     this.sampleGeom();
-    if (!this.project(tip.x, tip.y, tip.z, tip.radius)) {
+    const lift = tip.top ?? 0;
+    if (!this.project(tip.x, tip.y, tip.z + lift, tip.radius)) {
       root.hidden = true;
       return;
     }
@@ -969,7 +1027,9 @@ export class WorldOverlays {
     // Same as the bars: positioned by transform, carrying the centring the stylesheet used to
     // hold. One element rather than two hundred, so this is for consistency rather than cost.
     const x = p.sx / g.dpr;
-    const y = (g.h - p.sy) / g.dpr - (p.ry + 34); // just above the HP bar (ry + 24), which sits above the unit
+    // Just above the HP bar: over the bar's middle by HOVER_OVER_BAR, or, with no extents to go
+    // on, above where the fallback puts it (ry + 24).
+    const y = (g.h - p.sy) / g.dpr - (lift ? HOVER_OVER_BAR : p.ry + 34);
     root.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     root.hidden = false;
   }
