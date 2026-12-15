@@ -614,15 +614,20 @@ type ReticleTint = "teal" | "green" | "yellow" | "red";
 // and the carried gauntlet below. A DOM stand-in that skips it moves the aiming point out
 // from under the player mid-gesture, which is the whole complaint.
 const CURSOR_HOTSPOT: [number, number] = [cursorPx(3), cursorPx(3)];
-// The pulse a TINTED cursor wears, the hover hand and the reticle over a target alike (overlayCursor):
-// a triangle over PULSE_MS, in eight held steps, measured at 30 fps off the real 1.30.4 client under
-// Wine. Each table is the gain per step on a fixed texel: the hand against the idle hand, the reticle
-// against the resting teal one (which does not pulse, as the model's one-frame "Target" sequence with
-// no colour track says, UI\Cursor\HumanCursor.mdx). A cursor image cannot animate, so these are baked
-// into stills and stepped on the wall clock.
+// The pulse the tinted hover HAND wears (overlayCursor): a triangle over PULSE_MS, in eight held
+// steps, measured at 30 fps off the real 1.30.4 client under Wine — the gain per step on a fixed
+// texel against the idle hand. A cursor image cannot animate, so these are baked into stills and
+// stepped on the wall clock.
 const PULSE_MS = 500;
 const HAND_PULSE = [1, 1.23, 1.45, 1.69, 1.9, 1.69, 1.45, 1.23];
-const RETICLE_PULSE = [0.61, 0.71, 0.76, 0.87, 1, 0.87, 0.76, 0.71];
+// The RETICLE over a target needs no table: its pulse is ART. UI\Cursor\HumanCursor.mdx's
+// "TargetSelect" sequence (2600–3133) steps the texture across the EIGHT cells of the sheet's row
+// 2 one key every 67 ms — cells whose own brightness rises and falls (mean 76 → 145 → 76) — and
+// the colour multiplies them. The resting "Target" sequence (0–33) has no key at all, so it shows
+// the geoset's base UV: row 3, col 1, the reticle drawn ALREADY cyan (64,255,255, with a dark-teal
+// 17,71,71 outline) — which is why it never pulses.
+const RETICLE_FRAME_MS = 67;
+const RETICLE_FRAMES = 8;
 // Where the carried item's icon sits against the gauntlet holding it, straight off
 // `UI\Cursor\<race>Cursor.mdx`: "HoldItem" shows geoset 1 — the replaceable-21 quad that is
 // the item's own icon — at model x[-0.020, 0.007] y[-0.0186, 0.008], BEHIND (z -0.0192) the
@@ -18540,17 +18545,19 @@ export class MapViewerScene {
     return c;
   }
 
-  /** The real WC3 target reticle (row 2 of the race cursor sheet: a circle with
-   *  four brackets + centre pip), recoloured to `colorKey` and cached. Replaces
-   *  the old canvas-drawn brackets. Null until the cursor sheet loads. */
-  private reticleImg(colorKey: ReticleTint): HTMLCanvasElement | null {
-    const cached = this.reticleImgs.get(colorKey);
+  /** The real WC3 target reticle, cached: at rest (`teal`) the sheet's own cyan cell (row 3,
+   *  col 1), and over a target frame `frame` of row 2's eight-cell pulse multiplied by the colour
+   *  — both as the cursor model draws them (see RETICLE_FRAME_MS). Null until the sheet loads.
+   *
+   *  It used to be row 2's FIRST cell recoloured for all four, with a ×1.2 gain to reach the
+   *  measured peak and a brightness filter faking the pulse; that turned the cyan cell's dark-teal
+   *  outline black and banded its arms, which is what read as a rough reticle. */
+  private reticleImg(colorKey: ReticleTint, frame = 0): HTMLCanvasElement | null {
+    const key = colorKey === "teal" ? "teal" : `${colorKey}:${frame}`;
+    const cached = this.reticleImgs.get(key);
     if (cached) return cached;
     const sheet = this.cursorSheet;
     if (!sheet) return null;
-    // Measured off the real 1.30.4 client under Wine, at the brightest texel of the reticle's
-    // arms: teal is the armed cursor at rest, the other three what it turns over a target.
-    const color = { teal: [64, 255, 255], green: [0, 255, 0], yellow: [255, 255, 0], red: [255, 0, 0] }[colorKey];
     const cell = Math.round(sheet.width / 8);
     const size = cursorPx(cell);
     const c = document.createElement("canvas");
@@ -18558,21 +18565,23 @@ export class MapViewerScene {
     c.height = size;
     const ctx = c.getContext("2d")!;
     ctx.imageSmoothingEnabled = true; // bilinear (see CURSOR_SCALE)
-    ctx.drawImage(sheet, 0, cell * 2, cell, cell, 0, 0, size, size); // reticle = row 2, col 0
-    const img = ctx.getImageData(0, 0, size, size);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      // Grayscale art × the tint, as the real one reads: its arms fade from full colour at the
-      // root to 70 % of it (64,255,255 → 45,182,182). The art peaks at 213 once scaled up and the
-      // real reticle's arms reach 255, hence the 1.2 (clamped by the canvas).
-      const inten = (1.2 * Math.max(d[i], d[i + 1], d[i + 2])) / 255;
-      d[i] = color[0] * inten;
-      d[i + 1] = color[1] * inten;
-      d[i + 2] = color[2] * inten;
-      // alpha (d[i+3]) preserved — defines the reticle shape
+    if (colorKey === "teal") {
+      ctx.drawImage(sheet, cell, cell * 3, cell, cell, 0, 0, size, size); // resting reticle = row 3, col 1
+    } else {
+      ctx.drawImage(sheet, cell * frame, cell * 2, cell, cell, 0, 0, size, size); // pulse = row 2
+      // A vertex colour multiplying the art, as on the hover hand. Measured off the real 1.30.4
+      // client under Wine at the brightest texel of the arms: (0,255,0), (255,255,0), (255,0,0).
+      const color = { green: [0, 255, 0], yellow: [255, 255, 0], red: [255, 0, 0] }[colorKey];
+      const img = ctx.getImageData(0, 0, size, size);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        d[i] = (d[i] * color[0]) / 255;
+        d[i + 1] = (d[i + 1] * color[1]) / 255;
+        d[i + 2] = (d[i + 2] * color[2]) / 255;
+      }
+      ctx.putImageData(img, 0, 0);
     }
-    ctx.putImageData(img, 0, 0);
-    this.reticleImgs.set(colorKey, c);
+    this.reticleImgs.set(key, c);
     return c;
   }
 
@@ -18613,22 +18622,25 @@ export class MapViewerScene {
    *  These used to be a DOM element moved to the pointer every frame, and so drew a frame or two
    *  behind it — the reticle you aim with visibly trailed the mouse. A real cursor is drawn by the
    *  OS wherever the pointer IS. What that costs is the pulse: a cursor cannot run a CSS animation,
-   *  so it is baked into stills (HAND_PULSE, RETICLE_PULSE) and stepped on the wall clock. The
+   *  so it is baked into stills (HAND_PULSE; the reticle's own frames) and stepped on the wall clock. The
    *  resting teal reticle is always one still, and that one is the rule the whole document inherits
    *  (setOverlayCursor). Empty until the cursor sheet loads. */
   private overlayCursor(kind: "reticle" | "hand", colorKey: ReticleTint): string {
-    const pulse = kind === "hand" ? HAND_PULSE : RETICLE_PULSE;
-    const frame = colorKey === "teal" ? -1 : Math.floor((performance.now() % PULSE_MS) / (PULSE_MS / pulse.length));
+    const now = performance.now();
+    const frame = colorKey === "teal" ? -1
+      : kind === "reticle" ? Math.floor(now / RETICLE_FRAME_MS) % RETICLE_FRAMES
+      : Math.floor((now % PULSE_MS) / (PULSE_MS / HAND_PULSE.length));
     const key = `${kind}:${colorKey}:${frame}`;
     const cached = this.overlayCursors.get(key);
     if (cached !== undefined) return cached;
-    const base = kind === "reticle" ? this.reticleImg(colorKey) : colorKey === "teal" ? null : this.handImg(colorKey);
+    const base = kind === "reticle" ? this.reticleImg(colorKey, Math.max(frame, 0))
+      : colorKey === "teal" ? null : this.handImg(colorKey);
     if (!base) return "";
     const c = document.createElement("canvas");
     c.width = base.width;
     c.height = base.height;
     const ctx = c.getContext("2d")!;
-    if (frame >= 0) ctx.filter = `brightness(${pulse[frame]})`;
+    if (kind === "hand" && frame >= 0) ctx.filter = `brightness(${HAND_PULSE[frame]})`;
     ctx.drawImage(base, 0, 0);
     // The reticle is aimed from its CENTRE; the hand from the gauntlet's fingertip, as the plain one.
     const rule = kind === "reticle"
