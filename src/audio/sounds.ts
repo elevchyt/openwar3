@@ -459,8 +459,33 @@ export class SoundBoard {
    * a map that names a stock path still gets the stock file.
    */
   mountMap(map: DataSource | null): void {
+    // The decoded clips are cached by PATH, and a map (a custom campaign, through its chapter's
+    // fallback) may hold its own file at a STOCK path: "TROLL CAMPAIGN" re-voices the Footman,
+    // the Archer and a dozen heroes by importing `Units\Human\Footman\FootmanWarcry1.wav` and
+    // the rest. A clip either archive holds is dropped as the layers change, or the stock voice
+    // decoded in an earlier match keeps answering in the campaign — and the campaign's in the
+    // next melee game. Everything else stays warm.
+    const before = this.mapLayer;
+    this.mapLayer = map;
+    for (const path of [...this.buffers.keys()]) {
+      if (!before?.exists(path) && !map?.exists(path)) continue;
+      this.buffers.delete(path);
+      this.decoded.delete(path);
+      const bytes = this.bufferBytes.get(path);
+      if (bytes !== undefined) {
+        this.bufferBytes.delete(path);
+        this.buffersBytes -= bytes;
+      }
+    }
+    // What was FOUND through the layers — the WAVs beside a model, the events inside one — is
+    // found again on demand: a map's own model at a stock path carries its own.
+    if (before !== map) {
+      this.soundCache.clear();
+      this.modelSounds.clear();
+    }
     this.vfs = map ? new LayeredDataSource([map, this.install]) : this.install;
   }
+  private mapLayer: DataSource | null = null;
 
   private loadTable(path: string): Table | null {
     const bytes = this.vfs.rawBytes(path);

@@ -3,6 +3,7 @@ import { maxOmniLights, renderScale } from "./videoQuality";
 import mdxHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/mdx/handler";
 import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
 import type { DataSource } from "../vfs/types";
+import { LayeredDataSource } from "../vfs/layered";
 import { isRoc } from "../data/edition";
 import { makeFog, type DistFog } from "./fog";
 import { animTimeout, onAnimFrame, type AnimTimer } from "./animClock";
@@ -370,6 +371,9 @@ export class MenuScene {
   private menuInstance: MdxInstance | null = null;
   /** Campaign backdrops, cached by path — four models the player switches between. */
   private backdrops = new Map<string, MdxModel>();
+  /** Which backdrop is up, as `showBackdrop` keyed it: its path, and the archive it was read
+   *  through when a custom campaign brought one (`archiveKey`). */
+  private backdropKey: string | null = null;
   private backdropModel: MdxModel | null = null;
   private backdropInstance: MdxInstance | null = null;
   /** The frame the current backdrop's Birth ends on, or null once it has settled (see
@@ -491,6 +495,9 @@ export class MenuScene {
 
   /** The campaign backdrop currently up (its model path), or null on the menu's own scene. */
   get backdropPath(): string | null { return this.backdropShown; }
+  /** `backdropPath` with the archive it came through — what tells two campaigns' copies of one
+   *  stock backdrop apart. */
+  get backdropShownKey(): string | null { return this.backdropKey; }
 
   /** The tuning block the debug controls should be driving: the backdrop's while one is up,
    *  else the menu's own. Null when a backdrop is up that failed to load. */
@@ -626,18 +633,31 @@ export class MenuScene {
    * whole scene lurched and re-assembled behind a screen the player never left. A Birth is
    * how a scene ARRIVES; if it is already standing there, it has arrived.
    */
-  async showBackdrop(path: string, fog: { r: number; g: number; b: number; start: number; end: number }): Promise<void> {
-    if (path === this.backdropShown && this.backdropInstance) return; // already standing
-    if (!this.vfs.exists(path)) return;
-    let model = this.backdrops.get(path);
+  async showBackdrop(
+    path: string,
+    fog: { r: number; g: number; b: number; start: number; end: number },
+    archive?: { source: DataSource; key: string },
+  ): Promise<void> {
+    // A CUSTOM campaign's screen is read through its own archive first: its backdrop may be a
+    // model it ships ("TROLL CAMPAIGN"'s `Campaign Screen 16.mdx`, which the install has never
+    // heard of — the screen came up empty), and a stock backdrop may wear its textures
+    // ("DwarfCampaign"'s `ui\Glues\MainMenu\MainMenu3d\Banner_orc2.blp` over the main menu's
+    // scene). Keyed by archive too, so the stock copy of the same model is a different backdrop.
+    const key = archive ? `${archive.key}|${path}` : path;
+    if (key === this.backdropKey && this.backdropInstance) return; // already standing
+    const vfs = archive ? new LayeredDataSource([archive.source, this.vfs]) : this.vfs;
+    if (!vfs.exists(path)) return;
+    let model = this.backdrops.get(key);
     if (!model) {
-      model = (await this.viewer.load(await this.vfs.read(path), this.solver)) as MdxModel | undefined;
+      const solver: Solver = archive ? (src) => (typeof src === "string" ? vfs.read(src) : src) : this.solver;
+      model = (await this.viewer.load(await vfs.read(path), solver)) as MdxModel | undefined;
       if (!model) return;
-      this.backdrops.set(path, model);
+      this.backdrops.set(key, model);
     }
     this.clearBackdrop();
     this.backdropModel = model;
     this.backdropShown = path;
+    this.backdropKey = key;
     // Seed this backdrop's tuning the first time it is shown: neutral camera, the campaign's
     // own fog. Coming back to a campaign keeps whatever the sliders left on it.
     if (!this.backdropTunings.has(path)) {
@@ -691,6 +711,7 @@ export class MenuScene {
     this.backdropInstance = null;
     this.backdropModel = null;
     this.backdropShown = null;
+    this.backdropKey = null;
     this.backdropBirthEnd = null;
   }
 

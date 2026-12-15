@@ -706,6 +706,12 @@ async function openInstallCampaign(vfs: DataSource, path: string): Promise<Custo
   }
 }
 
+/** A custom campaign's archive for the Campaign screen's backdrop (MenuScene.showBackdrop). */
+function campaignArchive(key: string): { source: DataSource; key: string } | undefined {
+  const c = customFor(key);
+  return c ? { source: c.archive, key } : undefined;
+}
+
 /** The open custom campaign, if `key` is it. */
 const customFor = (key: string | undefined): CustomCampaign | null =>
   key && customOpen?.campaign.key === key ? customOpen : null;
@@ -815,7 +821,7 @@ function campaignScreen(vfs: DataSource): GlueScreenDef {
     // hides the screen edges here entirely. `chrome` is unread while `backdrop` is set.
     chrome: "SinglePlayer",
     backdrop: state.campaign.background
-      ? { path: state.campaign.background, fog: state.campaign.fog }
+      ? { path: state.campaign.background, fog: state.campaign.fog, archive: campaignArchive(state.campaign.key) }
       : undefined,
     // The campaign's own racial cursor, put on under the black once the backdrop is up — not
     // while the player is still looking at the screen they are leaving (see onArrived).
@@ -926,9 +932,16 @@ async function changeLevel(mapPath: string): Promise<void> {
     // chapter two's list, not on the one the session happened to start from.
     campaignState = { campaign: found.campaign, chapters: true, difficulty };
     pendingCampaign = { key: found.campaign.key, index: found.index };
-  } else {
+  } else if (!pendingCampaign || !customFor(pendingCampaign.key)?.archive.exists(mapPath)) {
     pendingCampaign = null;
   }
+  // …and a map the CAMPAIGN holds but does not list as a chapter stays inside it: a SUB-MAP. The
+  // w3f keeps two lists, the chapters the screen shows and every map the campaign carries, and a
+  // side map a chapter walks into (`SaveAndChangeLevelBJ("Ch3Main.w3z", "Ch3Sub1.w3x")` in
+  // "TROLL CAMPAIGN", whose Chapter 3 is three maps) is only in the second. Dropping the campaign
+  // there took its object data and its imports with it — the heroes restored into the side map
+  // are the campaign's own units. It stays the chapter that led there, so a victory declared in it
+  // credits that chapter.
   const title = found?.entry.name ?? mapPath.replace(/^.*[\\/]/, "").replace(/\.w3[mx]$/i, "");
   const info = parseMapInfo(bytes, title);
   await startGame(bytes, info, campaignConfig(info, difficulty, title), undefined, undefined, mapPath);

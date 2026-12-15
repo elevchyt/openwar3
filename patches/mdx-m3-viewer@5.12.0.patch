@@ -125,6 +125,35 @@ index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767a
 +Vector4Animation.prototype.ow3Typed = Float32Array;
  //# sourceMappingURL=animations.js.map
 \ No newline at end of file
+diff --git a/dist/cjs/parsers/mdlx/collisionshape.js b/dist/cjs/parsers/mdlx/collisionshape.js
+index 7c9fc073662b4dba39043bd74ccd81ee59dc9fff..303a0548a632bb08a4115649b3a60c547b6fa238 100644
+--- a/dist/cjs/parsers/mdlx/collisionshape.js
++++ b/dist/cjs/parsers/mdlx/collisionshape.js
+@@ -11,9 +11,23 @@ class CollisionShape extends genericobject_1.default {
+         this.vertices = [new Float32Array(3), new Float32Array(3)];
+         this.boundsRadius = 0;
+     }
+-    readMdx(stream) {
++    readMdx(stream, version, end = Infinity) {
+         super.readMdx(stream);
+         this.type = stream.readUint32();
++        // OpenWar3: a shape whose vertices do not fit before the end of its chunk (or of the
++        // file). Two models a custom campaign ships ("TROLL CAMPAIGN"'s `GlowFog.mdx` and
++        // `Ashenvale Water.mdx`, a "Plane_Col" Cylinder with 8 bytes where 28 belong) threw
++        // here and took the whole model with them, so seven of its doodad types never drew. The
++        // shape is kept — it is a NODE, and every node index after it counts on it — as a
++        // Plane, which no click ray tests (render/modelCollision.ts), and the rest is skipped.
++        const want = (this.type === 2 /* Sphere */ ? 12 : 24) + (this.type === 2 || this.type === 3 ? 4 : 0);
++        const stop = Math.min(end, stream.byteLength);
++        if (stream.index + want > stop) {
++            this.type = 1 /* Plane */;
++            this.ow3Truncated = true;
++            stream.index = stop;
++            return;
++        }
+         stream.readFloat32Array(this.vertices[0]);
+         if (this.type !== 2 /* Sphere */) {
+             stream.readFloat32Array(this.vertices[1]);
 diff --git a/dist/cjs/parsers/mdlx/layer.js b/dist/cjs/parsers/mdlx/layer.js
 index f9e7f8614096ec0da6a9b2dd7cb827777aff4bc1..bbecdac6514cfdcd07bc178f94eabbd90edf4882 100644
 --- a/dist/cjs/parsers/mdlx/layer.js
@@ -189,6 +218,21 @@ index e2dd7133b41aae9be6a700950611adf97b7e9934..b266107dbc3429bb5a7addcaf3597b06
              this.shader = stream.read(80);
          }
          stream.skip(4); // LAYS
+diff --git a/dist/cjs/parsers/mdlx/model.js b/dist/cjs/parsers/mdlx/model.js
+index be04d9a25936a03ef6ec2d972876afd61839d685..8dbd40d34a1d0730fc0ab8019e93d813f2d36a16 100644
+--- a/dist/cjs/parsers/mdlx/model.js
++++ b/dist/cjs/parsers/mdlx/model.js
+@@ -214,7 +214,9 @@ class Model {
+         const end = stream.index + size;
+         while (stream.index < end) {
+             const object = new constructor();
+-            object.readMdx(stream, this.version);
++            // OpenWar3: the chunk's end goes in too, for the one reader that has to know it
++            // (CollisionShape — a shape cut short at the end of its chunk).
++            object.readMdx(stream, this.version, end);
+             out.push(object);
+         }
+     }
 diff --git a/dist/cjs/parsers/mpq/adpcm.js b/dist/cjs/parsers/mpq/adpcm.js
 index 819b5459014ef60441683f396f391ec82df03281..401e55a45dd6111fec9d5a4576f4b0ea7fed35b4 100644
 --- a/dist/cjs/parsers/mpq/adpcm.js
@@ -2207,7 +2251,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
      }
  }
 diff --git a/dist/cjs/viewer/handlers/mdx/genericobject.js b/dist/cjs/viewer/handlers/mdx/genericobject.js
-index 29a39886b1399851ab3ba4463236d1be9bbda600..82e9d24f9fc804e500b0907a2cbc34576cd105cb 100644
+index 29a39886b1399851ab3ba4463236d1be9bbda600..687f8f744451dc607d189c5b57700189ac0bdfdc 100644
 --- a/dist/cjs/viewer/handlers/mdx/genericobject.js
 +++ b/dist/cjs/viewer/handlers/mdx/genericobject.js
 @@ -11,9 +11,15 @@ class GenericObject extends animatedobject_1.default {
@@ -2389,7 +2433,7 @@ index 0d26837b8214841c35ccc52702bb9593a1cc18fc..77137433ad4e622c9a79972a71242b6a
          }
          else {
 diff --git a/dist/cjs/viewer/handlers/mdx/model.js b/dist/cjs/viewer/handlers/mdx/model.js
-index 5f2c0c2ffbfae107c42070fe99e41669814924ef..ff282808839a0bd4d5e559caf22eafabcc8f9f1f 100644
+index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0dc5e0fa4b 100644
 --- a/dist/cjs/viewer/handlers/mdx/model.js
 +++ b/dist/cjs/viewer/handlers/mdx/model.js
 @@ -86,7 +86,11 @@ class MdxModel extends model_2.default {

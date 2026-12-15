@@ -845,6 +845,32 @@ Horde"); 1.30.4 no longer has the folder. What is inside, read off that file:
   campaign's rather than over the install's (`ObjectLayer.over`): Demo03's `war3map.w3u` retunes
   `nmsc`'s abilities and nothing else, and applied from the stock row it threw the campaign's
   "Murloc Seacultist" away and drew the install's Mur'gul Shadowcaster.
+- **The campaign screen reads through the campaign too.** Its backdrop may be a model the `.w3n`
+  ships ("TROLL CAMPAIGN"'s `Campaign Screen 16.mdx`, WCtB's `war3campImported\MainMenu3d.mdx`),
+  and a stock backdrop may wear the campaign's textures (DwarfCampaign's `Banner_orc2.blp` over
+  the main menu's scene), so `MenuScene.showBackdrop` takes the archive (`campaignArchive` in
+  `main.ts`) and keys the model by archive AND path. Read from the install alone, both screens
+  were black.
+- **A campaign can hold more maps than chapters.** The w3f keeps two lists — the chapters its
+  screen shows and every map it carries — and a SUB-MAP is only in the second: "TROLL CAMPAIGN"'s
+  Chapter 3 walks into `Ch3Sub1.w3x` with `SaveAndChangeLevelBJ("Ch3Main.w3z", "Ch3Sub1.w3x")`
+  and comes back with `SaveAndLoadGameBJ("Ch3Sub1.w3z", "Ch3Main.w3z")`. Three things make that
+  round trip work, and each one alone left the chapter stuck: `changeLevel` keeps the campaign
+  (and the chapter that led there) for a map the `.w3n` holds and the chapter list does not name;
+  a `ChangeLevel` right behind a `SaveGame` waits until the save is CAPTURED
+  (`pendingScriptLevel`), or the match is gone before it is written; and a loaded game has
+  `MAP_RELOADED` set (`applySave`), which is what the main map's `EVENT_GAME_LOADED` trigger tests
+  before it restores the heroes the side map stored in the game cache.
+- **A campaign re-voices stock units by importing files at STOCK paths** (TROLL CAMPAIGN imports
+  135 clips under `Units\…`, WCtB 429). The sound board reads through the map, and through it
+  the campaign, first — and its decoded clips are cached by path, so `SoundBoard.mountMap` drops
+  every cached clip either the outgoing or the incoming map holds. Without it the voice decoded
+  in an earlier match answered in the campaign, and the campaign's in the next melee game.
+- **A cinematic cast can belong to players the w3i never lists.** TROLL CAMPAIGN's opening
+  cinematic seats only player 0 and builds its whole cast for players 12, 20, 22 and 23; the
+  24-player table is chosen off the script's `CreateUnitsForPlayerN` and any literal
+  `Player(16…23)` too (`scriptOwners`, src/compat/mapFormat.ts), or those units wear the
+  neutrals' black.
 
 The screen is `ui/fdfCustomCampaign.ts` (the list by file name, the w3f's details and minimap,
 Play Campaign) and Play opens the chapter list on the ordinary Campaign screen, on the backdrop the

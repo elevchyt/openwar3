@@ -1,6 +1,7 @@
 import type { FdfScreen } from "./fdf/render";
 import type { ChromeClips, GlueChrome, MenuScene, PanelSide } from "../render/menuScene";
 import { animWait } from "../render/animClock";
+import type { DataSource } from "../vfs/types";
 
 // The glue-screen manager (issue #61): one screen on the menu at a time, and the
 // transition between them.
@@ -64,7 +65,12 @@ export interface GlueScreenDef {
    * own scene fill the frame. So a screen with a backdrop skips the chrome clips: the model
    * named here plays its own Birth/Stand instead, under its own fog (render/menuScene.ts).
    */
-  backdrop?: { path: string; fog: { r: number; g: number; b: number; start: number; end: number } };
+  backdrop?: {
+    path: string;
+    fog: { r: number; g: number; b: number; start: number; end: number };
+    /** A custom campaign's archive, read before the install (MenuScene.showBackdrop). */
+    archive?: { source: DataSource; key: string };
+  };
   /** Build the FDF screen. Fading it in is the manager's job, not the screen's. */
   mount(): Promise<FdfScreen>;
   /**
@@ -143,7 +149,7 @@ export class GlueManager {
    *  what we are LEAVING happens here too, so the two can never get out of step. */
   private async arrive(def: GlueScreenDef): Promise<number> {
     if (def.backdrop) {
-      await this.scene?.showBackdrop(def.backdrop.path, def.backdrop.fog);
+      await this.scene?.showBackdrop(def.backdrop.path, def.backdrop.fog, def.backdrop.archive);
       this.backdropUp = true;
       def.onArrived?.();
       return 0; // the backdrop's own Birth runs behind the screen; the DOM doesn't wait on it
@@ -170,7 +176,8 @@ export class GlueManager {
     // the menu's own Icecrown, which is the same cut in reverse. Re-entering the SAME backdrop
     // is not a change — the scene stays exactly where it is (MenuScene.showBackdrop) — so there
     // is nothing to cover and the screen must not blink.
-    const swappingScene = (def.backdrop?.path ?? null) !== (this.scene?.backdropPath ?? null);
+    const wanted = def.backdrop ? (def.backdrop.archive ? `${def.backdrop.archive.key}|${def.backdrop.path}` : def.backdrop.path) : null;
+    const swappingScene = wanted !== (this.scene?.backdropShownKey ?? null);
     let wentBlack = false;
     // Every button on the screen goes dead the moment one of them is clicked — BEFORE the
     // next screen is built below, which is an await and can take a moment (the Custom Game

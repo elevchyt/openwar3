@@ -226,6 +226,7 @@ export const SUITES = {
     "sim-terrain-brush-test.cjs",
     "render-asset-solver-test.cjs",
     "render-mdx-v1100-test.cjs",
+    "render-mdx-clid-truncated-test.cjs",
     "render-pose-cache-test.cjs",
     "sim-map-misc-test.cjs",
     "sim-object-skin-test.cjs",

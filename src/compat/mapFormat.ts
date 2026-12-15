@@ -105,7 +105,7 @@ export function readMapFormat(mpq: MpqDataSource): MapFormatProfile {
     // stamps nothing at all (build 0), which is the common case and not a later format.
     laterFormat: editorBuild > 130 || info.version > 25,
     blzIndexBase: later ? 0 : 1,
-    widePlayers: later || info.players.some((p) => seatsWide(p.id)) || scriptSeats(script).some(seatsWide),
+    widePlayers: later || info.players.some((p) => seatsWide(p.id)) || scriptSeats(script).some(seatsWide) || scriptOwners(script).some(seatsWide),
     dataSet: statedDataSet(info.version, info.loadingScreen, info.unknown1),
   };
 }
@@ -124,6 +124,23 @@ export function scriptSeats(script: string): number[] {
   const out: number[] = [];
   for (const m of script.matchAll(/\bSetPlayerController\s*\(\s*Player\s*\(\s*(\$[0-9a-f]+|0x[0-9a-f]+|\d+)\s*\)/gi)) {
     out.push(/^\d/.test(m[1]) && !/^0x/i.test(m[1]) ? parseInt(m[1], 10) : parseInt(m[1].replace(/^(\$|0x)/i, ""), 16));
+  }
+  return out;
+}
+
+/** The players a script hands units to that its `config` may never seat: the World Editor's own
+ *  `CreateUnitsForPlayerN` / `CreateBuildingsForPlayerN` (it writes one per player that has
+ *  preplaced units), and any literal `Player(16…23)` — a seat the old table does not have at all,
+ *  where 12–15 would still be its neutrals. "TROLL CAMPAIGN"'s opening cinematic seats only
+ *  player 0, lists only player 0 in its w3i, and builds its whole cast for players 12, 20, 22 and
+ *  23: read on the old table its Headhunters wore red (a player 20 there has no colour) and its
+ *  centrepiece, made for the maroon player 12, was handed to the neutrals and wore their black. */
+export function scriptOwners(script: string): number[] {
+  const out: number[] = [];
+  for (const m of script.matchAll(/\bfunction\s+Create(?:Units|Buildings)ForPlayer(\d+)\b/g)) out.push(parseInt(m[1], 10));
+  for (const m of script.matchAll(/\bPlayer\s*\(\s*(\d+)\s*\)/g)) {
+    const n = parseInt(m[1], 10);
+    if (n >= 16) out.push(n);
   }
   return out;
 }

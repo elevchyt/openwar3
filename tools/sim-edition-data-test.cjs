@@ -273,6 +273,22 @@ call SetPlayerController(Player(12),MAP_CONTROL_USER)
 call SetPlayerController(p,MAP_CONTROL_USER)`), [3, 10, 15, 12]);
 }
 
+console.log("\nthe players a script builds for that its config() never seats  (scriptOwners)");
+{
+  // TROLL CAMPAIGN's opening cinematic: one seat in its w3i and in config(), and its cast built
+  // for players 12, 20, 22 and 23 — which only the 24-player table has as players at all.
+  const { scriptOwners } = require(join(REPO, ".sim-build", "src", "compat", "mapFormat.js"));
+  check("the editor's CreateUnits/BuildingsForPlayerN, and a literal Player(16…23)", scriptOwners(`
+function CreateBuildingsForPlayer0 takes nothing returns nothing
+function CreateUnitsForPlayer12 takes nothing returns nothing
+    local player p = Player(12)
+function CreateUnitsForPlayer20 takes nothing returns nothing
+    local player p = Player(20)
+    call SetPlayerColorBJ( Player(23), PLAYER_COLOR_MAROON, true )`), [0, 12, 20, 20, 23]);
+  check("a literal Player(12…15) alone is no evidence: on the old table those are the neutrals",
+    scriptOwners("call CreateUnit( Player(12), 'nfrl', 0, 0, 0 )\ncall CreateUnit( Player(15), 'nshe', 0, 0, 0 )"), []);
+}
+
 console.log("\na map's own Game Data Set / Data Version pick the set  (statedDataSet)");
 {
   const { statedDataSet } = require(join(REPO, ".sim-build", "src", "compat", "mapFormat.js"));

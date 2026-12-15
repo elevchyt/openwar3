@@ -322,6 +322,8 @@ const SIM_DT = 1 / SIM_HZ;
 
 /** common.j `EVENT_GAME_LOADED = ConvertGameEvent(256)`, `EVENT_GAME_SAVE = ConvertGameEvent(259)`. */
 const EVENT_GAME_LOADED = 256;
+/** common.j `MAP_RELOADED = ConvertMapFlag(8192*64)` — "this match was loaded from a save". */
+const MAP_RELOADED = 8192 * 64;
 
 /** The SimWorld queues the RENDERER drains once a frame (effects, sounds, flashes) — state for a
  *  save, but not for comparing two matches step by step (`devStateHash`). */
@@ -4178,6 +4180,10 @@ export class MapViewerScene {
   /** A `SaveGame` / `LoadGame` the map's script asked for, carried out between steps. */
   private pendingScriptSave: string | null = null;
   private pendingScriptLoad: string | null = null;
+  /** A `ChangeLevel` that came right behind a `SaveGame` (Blizzard.j `SaveAndChangeLevelBJ`):
+   *  held until the save has been TAKEN, or the match is gone before it is written and the
+   *  sub-map's `SaveAndLoadGameBJ` back into it finds nothing to load. */
+  private pendingScriptLevel: string | null = null;
   /** The saves on disk, lowercased — what `SaveGameExists` answers from (it cannot wait on a
    *  disk), refreshed at the start of the match and after every save. */
   private knownSaves = new Set<string>();
@@ -4200,6 +4206,18 @@ export class MapViewerScene {
       void this.onSaveGame(save).then(() => this.refreshKnownSaves(), (err) => console.warn("[save] the script's SaveGame failed:", err));
     }
     if (load !== null) this.onLoadGame?.(load);
+    // The save above was CAPTURED synchronously (saveCurrentGame takes the picture before its
+    // first await), so the match may go now while the file is still being written.
+    const level = this.pendingScriptLevel;
+    this.pendingScriptLevel = null;
+    if (level !== null) this.leaveForLevel(level);
+  }
+
+  private leaveForLevel(mapName: string): void {
+    this.showDialog(null);
+    this.scriptPaused = false;
+    if (this.onChangeLevel) this.onChangeLevel(mapName);
+    else this.onExit?.(null); // nobody owns a campaign here (a lone map, a test boot)
   }
 
   /** The match was loaded from a saved game — for the tests, and for nothing that changes play. */
@@ -4393,6 +4411,13 @@ export class MapViewerScene {
     // The region pump's bookkeeping is a cache of where the units WERE (TRANSIENT): measured whole.
     this.mapScript?.interp.forgetRegionCaches();
     if (!inPlace) this.loadedFromSave = true;
+    // MAP_RELOADED is what a SUB-MAP campaign tells "the player came back" by: its main map's
+    // EVENT_GAME_LOADED trigger opens on `IsMapFlagSet(MAP_RELOADED)` and only then restores the
+    // heroes the side map stored ("TROLL CAMPAIGN" Chapter 3's `MainMap Loaded from SubMap 1`,
+    // reached by SaveAndLoadGameBJ). The flags are the save's, so it is set over them; never for
+    // a replay's keyframe, where nobody loaded anything.
+    const loadedRt = this.mapScript?.interp.rt;
+    if (loadedRt && !this.replayPlayback) loadedRt.mapFlags |= MAP_RELOADED;
 
     // --- the picture ------------------------------------------------------------------------------
     // Nothing below writes the pathing GRID: it is the save's, written whole by the codec, with
@@ -5783,10 +5808,8 @@ export class MapViewerScene {
         return c ? customButton(c.campaign.key, index) ?? c.campaign.custom?.visibleAtStart[index] : undefined;
       },
       changeLevel: (mapName) => {
-        this.showDialog(null);
-        this.scriptPaused = false;
-        if (this.onChangeLevel) this.onChangeLevel(mapName);
-        else this.onExit?.(null); // nobody owns a campaign here (a lone map, a test boot)
+        if (this.pendingScriptSave !== null) this.pendingScriptLevel = mapName; // SaveAndChangeLevelBJ
+        else this.leaveForLevel(mapName);
       },
       // RemovePlayer(p, PLAYER_GAME_RESULT_*) — blizzard.j's own "this player's game is over",
       // called by CustomVictoryBJ/CustomDefeatBJ before either of them shows anything. Recorded
