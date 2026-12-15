@@ -1633,6 +1633,8 @@ export class MapViewerScene {
   private consoleUi: ConsoleUi | null = null;
   /** war3map.w3i's name — the Quest Log's subtitle. May be a TRIGSTR_ until the script loads. */
   private mapDisplayName = "";
+  /** The map's loading-screen title and subtitle — the 1.27 Quest Log's heading. */
+  private mapLoadingTitles: [string, string] = ["", ""];
   /** The last FlashQuestDialogButton count the HUD was shown, so a new flash glows once. */
   private questFlashesSeen = 0;
   /** Dialogs already relayed to a remote player, by `handleId:revision` — so a screen that is
@@ -2700,7 +2702,9 @@ export class MapViewerScene {
     // name's TRIGSTR_ through war3map.wts), not the w3i bytes — feeding it the w3i was a
     // "No MPQ header" throw that killed the entire map load.
     try {
-      this.mapDisplayName = parseMapInfo(bytes, "").name;
+      const info = parseMapInfo(bytes, "");
+      this.mapDisplayName = info.name;
+      this.mapLoadingTitles = [info.loading.title, info.loading.subtitle];
     } catch {
       this.mapDisplayName = ""; // a nameless log is a poorer log, not a failed boot
     }
@@ -14078,6 +14082,7 @@ export class MapViewerScene {
       // The w3i name is routinely a TRIGSTR_ placeholder; the script's runtime holds the
       // table that resolves it (empty until a script loads one, which resolves to itself).
       mapName: () => this.mapScript?.interp.rt.resolveTrigStr(this.mapDisplayName) ?? this.mapDisplayName,
+      loadingTitles: () => this.mapLoadingTitles,
       revision: () => this.mapScript?.interp.rt.questsRevision ?? 0,
       itemsBox: () => (this.mapScript ? questItemsBox(this.scriptFrameModel(this.mapScript.interp.rt)) : null),
       // Done, and Escape: both are doors out of the log that `togglePanel` never sees, and in
