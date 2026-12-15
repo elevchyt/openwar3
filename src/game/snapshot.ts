@@ -158,6 +158,10 @@ export type Visibility = "live" | "remembered" | "omit";
  *  3. **Fog.** Then the memory split above.
  */
 export function visibilityFor(viewer: SnapshotViewer, u: SimUnit, unitOf?: (id: number) => SimUnit | undefined): Visibility {
+  // A destructible's body (a crate, a gate) is scenery the client draws through fog
+  // anyway, so it always crosses. Fogged away, the client took its absence for a death and
+  // broke the crate on its side.
+  if (u.targetKey) return "live";
   if (isOffField(u)) {
     if (viewer.seesFor(u.owner)) return "live";
     // …and a SWALLOWED unit is also the EATER's side's to know about: selecting a Kodo Beast
