@@ -59,6 +59,8 @@
 // reaches 0.01 UI units (26% of the button) beyond that. Drawn ADDITIVELY over the portrait,
 // which is what filterMode 3 / 1 do and is why the art underneath is never hidden by it.
 
+import { FX_CANVAS } from "../render/mobilePerf";
+
 /** Everything above, as numbers. Nothing here is a taste call — it is the chunk dump. */
 const RING_MS = 2000; // GLBS: the global sequence the border's KMTA runs on
 const LIFESPAN = 1; // seconds
@@ -196,7 +198,7 @@ export class HeroLevelFx {
   constructor(spark: HTMLCanvasElement | null, border: HTMLCanvasElement | null) {
     this.frame.width = FX_SIZE;
     this.frame.height = FX_SIZE;
-    this.ctx = this.frame.getContext("2d")!;
+    this.ctx = this.frame.getContext("2d", FX_CANVAS)!;
     this.ramp = buildRamp(spark);
     this.ring = buildRing(border);
   }
@@ -209,7 +211,7 @@ export class HeroLevelFx {
     el.width = FX_SIZE;
     el.height = FX_SIZE;
     el.hidden = true;
-    this.overlays.push({ el, ctx: el.getContext("2d")! });
+    this.overlays.push({ el, ctx: el.getContext("2d", FX_CANVAS)! });
     return el;
   }
 

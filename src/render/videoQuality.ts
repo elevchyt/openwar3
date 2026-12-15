@@ -1,7 +1,10 @@
 import type { Options } from "../data/options";
 import { stageAspect, stageSize } from "../ui/stage";
 import { setFixedMenuAspect } from "../ui/widescreen";
-import { perfFlag } from "./mobilePerf";
+import { mobilePerf, perfFlag } from "./mobilePerf";
+
+/** The tallest world buffer a phone draws (see renderSize). */
+export const PHONE_RENDER_HEIGHT = 720;
 
 // The Video panel, wired to the engine (issue #81 follow-up).
 //
@@ -351,7 +354,12 @@ function resolution(v: unknown): [number, number] {
  * 1v1). A HiDPI screen is unaffected: its stage is already that many device pixels tall.
  */
 export function renderSize(): { width: number; height: number } {
-  const height = Math.min(current.renderHeight, screenHeight(), perfFlag("res720") ? 720 : Infinity);
+  // A PHONE draws the world 720 lines tall at most (render/mobilePerf.ts): its GPU fills a
+  // 1080-line buffer at its limit, and each new back buffer of that size the browser allocates
+  // cost its GPU thread ~20 ms (Galaxy A51: 42–45 fps at 1080, 54–58 at 720 in the same Mini RPG
+  // scene). The interface is DOM and stays sharp. `fullres` lifts it for A/B runs.
+  const phoneCap = mobilePerf() && !perfFlag("fullres") ? PHONE_RENDER_HEIGHT : Infinity;
+  const height = Math.min(current.renderHeight, screenHeight(), phoneCap, perfFlag("res720") || perfFlag("lowres") ? 720 : Infinity);
   return { width: Math.round(height * stageAspect()), height };
 }
 

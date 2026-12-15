@@ -11,6 +11,12 @@ export interface BlpOptions {
   reviveDeadAlpha?: boolean;
 }
 
+/** The decoded image's canvas stays in memory, not on the GPU: it is read back (a data URL) or
+ *  drawn into another canvas, never shown, and each GPU-backed one was a surface the browser's
+ *  GPU thread made and read back — on a phone, the icon warmer's sixty a second took a frame's
+ *  worth of that thread's time. */
+const CPU_CANVAS: CanvasRenderingContext2DSettings = { willReadFrequently: true };
+
 export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanvasElement | null {
   // A map may import its art as TARGA under any name a texture is asked for by — an item icon
   // `BTN….tga`, a cinematic filter mask in `war3mapImported\` (RLE, 32-bit). The game reads
@@ -25,7 +31,7 @@ export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanva
     const canvas = document.createElement("canvas");
     canvas.width = data.width;
     canvas.height = data.height;
-    canvas.getContext("2d")!.putImageData(data, 0, 0);
+    canvas.getContext("2d", CPU_CANVAS)!.putImageData(data, 0, 0);
     return canvas;
   } catch {
     return null;
@@ -51,7 +57,7 @@ function ddsToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+    canvas.getContext("2d", CPU_CANVAS)!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
     return canvas;
   } catch {
     return null;
@@ -69,7 +75,7 @@ export function tgaToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
     const canvas = document.createElement("canvas");
     canvas.width = data.width;
     canvas.height = data.height;
-    canvas.getContext("2d")!.putImageData(data, 0, 0);
+    canvas.getContext("2d", CPU_CANVAS)!.putImageData(data, 0, 0);
     return canvas;
   } catch {
     return null;
