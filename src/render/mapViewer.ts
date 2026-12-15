@@ -1898,6 +1898,14 @@ export class MapViewerScene {
   /** `BlzHideOriginFrames(true)` is in force (see syncHudVisible). */
   private originHidden = false;
   private multiboard: MultiboardOverlay | null = null; // CreateMultiboard — the grid scoreboard (7.22)
+  /** The player pressed a board's corner button. A sim worker's page hands it to the worker, whose
+   *  script owns the board (simWorker/client.ts): folded here, the worker's next copy undid it. */
+  foldBoard(mb: MultiboardObj): void {
+    const screens = this.mapScreenView ? null : this.mapScript?.interp.rt.screens;
+    if (screens) return screens.foldHere(mb);
+    mb.minimized = !mb.minimized;
+    mb.revision++;
+  }
   private timerDialogs: TimerDialogOverlay | null = null; // CreateTimerDialog — the countdown windows (7.21)
   private suspendDialog: SuspendDialogOverlay | null = null; // "Waiting for players..." (`waitingFor`)
   private cinematic: CinematicPanelOverlay | null = null; // the letterbox + transmissions + the fade (7.24)
@@ -2904,12 +2912,22 @@ export class MapViewerScene {
 
   /** Give ONE destructible its sim unit, if it is a thing a weapon can be pointed at (see
    *  seedDestructibles for which). Also how a crate a script makes mid-match gets one. */
-  private seedDestructible(d: MapDestructible): void {
+  private seedDestructible(d: MapDestructible, body?: number): void {
     const rts = this.rts;
     if (!rts) return;
     if (d.isTree || !d.selectable || d.life <= 0) return;
     if (!MapViewerScene.ATTACKABLE_TARG.has(d.targType)) return;
     const def = this.destDefFor(d);
+    // A sim worker's page: the body is the worker's, under the id the worker gave it. One minted
+    // here took an id the worker had given a unit of its own (MiniRPG's hero ring, made before
+    // its forest), and that unit was then drawn as the crate's borrowed body: never placed.
+    if (body !== undefined) {
+      if (body < 0) return;
+      this.destSimIds.set(body, d.id);
+      this.destSimByDoo.set(d.id, body);
+      this.destAwaitingBody.add(body);
+      return;
+    }
     const simId = rts.addDestructible(def, d.x, d.y, d.angle, d.life);
     this.destSimIds.set(simId, d.id);
     this.destSimByDoo.set(d.id, simId);
@@ -3046,6 +3064,11 @@ export class MapViewerScene {
   }
   private readonly risingDecks = new Map<string, SpawnInstance>();
 
+  /** WORKER: the sim id of a script-made destructible's body, -1 for none (simWorker/host.ts). */
+  destBodyOf(destId: number): number {
+    return this.destSimByDoo.get(destId) ?? -1;
+  }
+
   /** Destructibles still waiting for the doodad pass to build their model. */
   private destAwaitingBody = new Set<number>();
 
@@ -3075,6 +3098,7 @@ export class MapViewerScene {
       }
       const w = this.destWidget(d, doodads);
       if (!w?.instance?.model) continue; // the pass has not reached this one yet
+      if (!this.rts.simWorld.units.has(simId)) continue; // a worker's body its snapshot has not brought yet
       this.rts.attachDestructibleBody(simId, def, w.instance as unknown as RtsInstance);
       this.destAwaitingBody.delete(simId);
     }
@@ -5830,7 +5854,7 @@ export class MapViewerScene {
       // Presentation-side because the map's destructibles ARE renderer state: the .doo records
       // it drew, the footprints it stamped, and the stand-in instances that play their clips.
       findDestructable: (typeId, x, y) => findDestructibleAt(this.destructibles, typeId, x, y)?.id ?? 0,
-      createDestructable: (typeId, x, y, z, facing, scale, variation, dead) => this.spawnDestructible(typeId, x, y, z, facing, scale, variation, dead),
+      createDestructable: (typeId, x, y, z, facing, scale, variation, dead, body) => this.spawnDestructible(typeId, x, y, z, facing, scale, variation, dead, body),
       destructableInfo: (id) => this.destructibleSnapshot(id),
       // The sim unit a gate or crate fights as — what `IssueTargetOrder` aims at when its
       // widget is a destructable (jass/natives/orderTarget.ts). 0 for a tree or a bridge.
@@ -7420,12 +7444,7 @@ export class MapViewerScene {
       if (this.mapScreenView?.frames) this.rts?.sendMapFrame(frame, event);
       else this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
     }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? this.consoleUi?.pieceBox(name) ?? null);
-    this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin, (mb) => {
-      const screens = this.mapScreenView ? null : this.mapScript?.interp.rt.screens;
-      if (screens) return screens.foldHere(mb);
-      mb.minimized = !mb.minimized;
-      mb.revision++;
-    });
+    this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin, (mb) => this.foldBoard(mb));
     this.teamResources?.dispose();
     this.teamResources = new MultiboardOverlay(ui, this.liveAssets, skin);
     this.timerDialogs = new TimerDialogOverlay(ui, this.vfs, skin);
@@ -12098,7 +12117,7 @@ export class MapViewerScene {
    * of the map. A scenario can grow its entire forest so, and clear a glade in it with
    * `EnumDestructablesInCircleBJ` + `RemoveDestructable`.
    */
-  private spawnDestructible(typeId: string, x: number, y: number, z: number | null, facingDeg: number, scale: number, variation: number, dead: boolean): number {
+  private spawnDestructible(typeId: string, x: number, y: number, z: number | null, facingDeg: number, scale: number, variation: number, dead: boolean, simBody?: number): number {
     const row = this.viewer.doodadsData.getRow(typeId);
     if (!row || !row.string("HP")) return 0; // a plain doodad, or nothing at all
     const id = this.nextScriptDestructible++;
@@ -12120,7 +12139,7 @@ export class MapViewerScene {
     }
     if (d.life > 0) {
       this.plantSimTree(d);
-      this.seedDestructible(d);
+      this.seedDestructible(d, simBody);
     } else this.deadPlacedAwaitingPose.add(id);
     void this.spawnDestructibleModel(d, row, variation);
     return id;

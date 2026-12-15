@@ -11215,7 +11215,10 @@ export class RtsController {
         controlFor: (p) => this.controlFor(p),
       }, this.matchTime);
       if (sent) this.onLinkSent?.(this.matchTime);
-    } else if (link.latest()) {
+    } else if (link.latest() && !this.localLink) {
+      // (Not on a worker's page: its world is the worker's own snapshot written down, never a
+      // prediction, and building a second snapshot to compare every step cost a phone a tenth
+      // of the page's time until the first command.)
       // Client: compare the authority's newest view against our own, for OUR seat — while that
       // still means anything. `compare` refuses once a command has landed on either side (F5):
       // the local sim is a prediction fed only OUR input, so from then on a difference reports

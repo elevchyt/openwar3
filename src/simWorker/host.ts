@@ -106,6 +106,10 @@ export async function hostMatch(m: LaidMatch, b: SimWorkerBoot): Promise<void> {
     else if (m.k === "sw-boost") (scene as unknown as { setSpeedBoost(f: number): number }).setSpeedBoost(m.factor);
     else if (m.k === "sw-lock") (scene as unknown as { takeBirthLock(id: number, secs: number, ago: number): void }).takeBirthLock(m.id, m.secs, m.ago);
     else if (m.k === "sw-sel") s.rts?.takePageSelection(m.ids, m.re);
+    else if (m.k === "sw-fold") {
+      const mb = (rt as unknown as { multiboards: Array<{ handleId: number }> } | undefined)?.multiboards.find((b) => b.handleId === m.id);
+      if (mb) (scene as unknown as { foldBoard(mb: unknown): void }).foldBoard(mb);
+    }
     else if (m.k === "sw-input") takeInput(s, local, m.fn, m.args);
     else if (m.k === "sw-cam") {
       const v = s as unknown as Record<string, unknown> & { target: Float32Array };
@@ -127,7 +131,7 @@ export async function hostMatch(m: LaidMatch, b: SimWorkerBoot): Promise<void> {
   // run here and on the page (forward.ts).
   const rt = s.mapScript?.interp.rt;
   const calls: HookCall[] = [];
-  if (rt?.hooks) rt.hooks = forwardingHooks(rt.hooks, calls);
+  if (rt?.hooks) rt.hooks = forwardingHooks(rt.hooks, calls, (id) => (scene as unknown as { destBodyOf(id: number): number }).destBodyOf(id));
   const lane = new FieldLane();
   const ui = rt ? new UiLane(rt as unknown as import("../jass/runtime").Runtime, local) : null;
   let fields: unknown[][] = [];

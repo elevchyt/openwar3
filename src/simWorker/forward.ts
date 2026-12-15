@@ -49,14 +49,19 @@ export const FORWARDED_HOOKS: ReadonlySet<string> = new Set([
 
 export type HookCall = [name: string, args: unknown[]];
 
-/** WORKER: wrap `hooks` so each forwarded entry also lands in `out`. */
-export function forwardingHooks<T extends object>(hooks: T, out: HookCall[]): T {
+/** WORKER: wrap `hooks` so each forwarded entry also lands in `out`. `bodyOf` names the sim id
+ *  the worker gave a new destructible's body, sent along as the call's last argument: the page
+ *  takes it rather than minting its own, which would collide with the worker's units. */
+export function forwardingHooks<T extends object>(hooks: T, out: HookCall[], bodyOf?: (destId: number) => number): T {
   const wrapped = { ...hooks } as Record<string, unknown>;
   for (const [name, fn] of Object.entries(hooks)) {
     if (typeof fn !== "function" || !FORWARDED_HOOKS.has(name)) continue;
     wrapped[name] = (...args: unknown[]) => {
-      out.push([name, args]);
-      return (fn as (...a: unknown[]) => unknown)(...args);
+      const call: HookCall = [name, args];
+      out.push(call);
+      const r = (fn as (...a: unknown[]) => unknown)(...args);
+      if (name === "createDestructable" && bodyOf) call[1] = [...args.slice(0, 8), typeof r === "number" && r > 0 ? bodyOf(r) : -1];
+      return r;
     };
   }
   return wrapped as T;

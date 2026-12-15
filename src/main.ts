@@ -34,7 +34,7 @@ declare const __OW3_COMMIT__: string;
 declare const __OW3_SIM_FINGERPRINT__: string;
 import { decodeSave, encodeSave, saveIncompatibility, SAVE_FORMAT, SAVE_GAME_VERSION, type LoadableSave, type SaveHeader } from "./game/save/saveFile";
 import { ReplayKeyframes } from "./game/replayKeyframes";
-import { offloadSim, prepareSimWorker, recordInstall, simWorkerWanted } from "./simWorker/client";
+import { offloadSim, prepareSimWorker, recordInstall, simWorkerWanted, warmSimWorkerFiles } from "./simWorker/client";
 import { saveSink } from "./game/save/saveSink";
 import { mountLoadSavedGameScreen } from "./ui/fdfLoadSavedGame";
 import { creditsMap, loadCampaigns, type Campaign, type CampaignEntry } from "./data/campaigns";
@@ -1919,6 +1919,9 @@ function showMenu(load: GateLoad): void {
       // The menu is up and its world is drawing, so this launch's renderer WORKS — which is what
       // keeps an Experimental one chosen for the next launch (electron/main.mjs RENDERER).
       confirmNativeRenderer();
+      // A phone's match world runs in a worker that needs the install's tables handed to it;
+      // they are read now, a slice at a time, rather than all at once at the start of a match.
+      if (load.vfs) warmSimWorkerFiles(load.vfs);
       // Never on Android: EVERY phone is a mobile GPU, so the question would be asked of all of
       // them, and its answer — 1280x720 and every row at its lowest — is a desktop laptop's.
       if (isAndroidApp()) return;

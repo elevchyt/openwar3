@@ -98,11 +98,33 @@ function eagerFiles(rec: RecordingDataSource): void {
     rec.rawBytes(path);
     n++;
   }
+  warming = null;
   // …and the tables a listfile may not name (a patch lays them over the archives).
   for (const path of EAGER_NAMED) {
     if (!rec.reads.has(vfsKey(path)) && rec.rawBytes(path)) n++;
   }
   console.info(`[sim-worker] read ${n} more install file(s) for the worker in ${Math.round(performance.now() - t0)} ms`);
+}
+
+/** The same files, read a few at a time while the player is still in the menus (`warmSimWorkerFiles`),
+ *  so the start of the first match has only what is left: read all at once they held the loading
+ *  screen still for 2.5 s on a phone (Galaxy A51). */
+let warming: { rec: RecordingDataSource; paths: string[]; at: number } | null = null;
+export function warmSimWorkerFiles(vfs: DataSource): void {
+  if (eagerDone || warming || !simWorkerWanted()) return;
+  const rec = recordInstall(vfs) as RecordingDataSource;
+  warming = { rec, paths: rec.inner.list().filter((p) => EAGER.test(p.replace(/\//g, "\\"))), at: 0 };
+  const step = (): void => {
+    const w = warming;
+    if (!w || eagerDone || recorder !== w.rec) return;
+    const until = performance.now() + 6; // a slice of a menu frame, never a frame's worth
+    while (w.at < w.paths.length && performance.now() < until) {
+      const path = w.paths[w.at++];
+      if (!w.rec.reads.has(vfsKey(path))) w.rec.rawBytes(path);
+    }
+    if (w.at < w.paths.length) setTimeout(step, 30);
+  };
+  setTimeout(step, 3000); // after the menu has settled
 }
 
 /** The worker of the match being loaded: started as the load starts (`prepareSimWorker`), so it
@@ -362,6 +384,9 @@ export async function offloadSim(scene: MapViewerScene, mapBytes: Uint8Array, is
   // would not).
   const onVisibility = (): void => channel.send({ k: "sw-pause", on: document.hidden || s.panelPaused || s.playerPaused });
   document.addEventListener("visibilitychange", onVisibility);
+  // A scoreboard's fold is the script's board's, in the worker: the page's copy is replaced by the
+  // worker's next one.
+  (scene as unknown as { foldBoard: unknown }).foldBoard = (mb: { handleId: number }) => channel.send({ k: "sw-fold", id: mb.handleId });
   // A summon's Birth clip, measured off the model only the page has.
   (scene as unknown as { onBirthLock: unknown }).onBirthLock = (id: number, secs: number, ago: number) => channel.send({ k: "sw-lock", id, secs, ago });
   // The match ending (the scene stopping) ends the worker.

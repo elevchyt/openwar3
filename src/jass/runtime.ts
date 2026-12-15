@@ -1090,7 +1090,9 @@ export interface EngineHooks {
    *  whole forest this way (hundreds of trees and crates, each at a random spot, facing, scale
    *  and variation). `z` is null for "on the ground". Answers its record id, 0 if the type is
    *  unknown. */
-  createDestructable?(typeId: string, x: number, y: number, z: number | null, facingDeg: number, scale: number, variation: number, dead: boolean): number;
+  /** `body`: a sim worker's page is handed the sim id the worker gave the destructible's body
+   *  (-1 for none) instead of minting one of its own (simWorker/forward.ts). */
+  createDestructable?(typeId: string, x: number, y: number, z: number | null, facingDeg: number, scale: number, variation: number, dead: boolean, body?: number): number;
   /** Live state of one record (null once it is removed). */
   destructableInfo?(id: number): DestructableSnapshot | null;
   /** KillDestructable — life to 0, collider to the death footprint, `clip` held on the model

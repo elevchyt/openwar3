@@ -81,6 +81,8 @@ export type SimWorkerWire =
   | { k: "sw-cheatsel"; kind: string; ids: number[] }
   | { k: "sw-speed"; speed: unknown }
   | { k: "sw-boost"; factor: number }
+  /** Page → worker: the player pressed a scoreboard's corner button (mapViewer.ts `foldBoard`). */
+  | { k: "sw-fold"; id: number }
   /** Page → worker: a summon's Birth clip is `secs` long (mapViewer.ts `takeBirthLock`). */
   | { k: "sw-lock"; id: number; secs: number; ago: number }
   /** Page → worker: write the match down (a saved game); answered with `sw-saved`. */
