@@ -29,6 +29,19 @@ and the field defaults are in [`src/data/gameplayConstants.ts`](../src/data/game
 | Insert / Delete | ±90°, linear, ~0.45 s | Angle from the manual/wiki; the rate is ours |
 | Melee camera centre | the starting **workers** | `Blizzard.j:8299` — *not* the town hall |
 
+## The classic 1.27 lens
+
+Compared against war3.exe 1.27 at 4:3. Measured
+the same way as below (DarkForest melee opening, 960×720 under Wine, 128-unit worker spacing):
+~0.49 px a unit on a 641-line frame, i.e. tan(lens/2) = 0.40 over the full height (~44°), and the
+focus drawn 40.5% down the screen (the world framed above the console). The 32° below is the
+1.30.4 client at 1424×720, which keeps a 4:3 screen's width and crops the height. So here
+`LENS_FOV_DEG` is 2·atan(0.40), `LENS_127_CENTRE_Y` raises the principal point (off-axis, like
+the cinematic strip), a wider screen keeps the height and shows more at the sides, and our own
+zoom distances (wheel, touch, "Maximum Zoom:") are scaled by `LENS_DIST_K` = tan 16° / 0.40 so
+they frame what they framed before. Map cameras now frame as in 1.27 (MiniRPG's difficulty and
+hero cameras checked side by side). Cinematics keep the lens measured on the 1.30.4 credits.
+
 ## The trap: the lens and the distance are one knob
 
 What you see is set by **distance × tan(fov/2)**. Narrow the lens and everything looks farther

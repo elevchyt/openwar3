@@ -185,7 +185,7 @@ import { installModelLod } from "./modelLod";
 import { Occlusion, type OccluderWidget } from "./occlusion";
 import { DoodadScale, type ScaledDoodad } from "./doodadScale";
 import { edgeScrollScale, keyScrollScale } from "./scrollOptions";
-import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
+import { ZOOM_MIN_DISTANCE, zoomMax as zoomMaxOption, zoomSteps } from "./zoomRange";
 import { solveTouchCamera, touchRay, type TouchLens } from "./touchCamera";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
@@ -231,6 +231,9 @@ import { parseWar3Skins, skinValue, WAR3SKINS } from "../data/war3skins";
 import { MAP_SKIN_FILE, mapSkinOverlay, parseMapSkin, setMapSkinOverlay, type MapSkin } from "../data/mapSkin";
 import { setMapFont } from "../ui/gameFont";
 import { decodeGameText } from "../vfs/gameText";
+/** The far end of the wheel as a camera distance through the 1.27 lens (LENS_DIST_K) —
+ *  "Maximum Zoom:" keeps its numbers, which mean what they meant through the 32° lens. */
+const zoomMax = (): number => zoomMaxOption() * LENS_DIST_K;
 
 // Our race ids → the section names in the game's own skin table (UI\war3skins.txt), which
 // is what decorates a `DecorateFileNames` frame's textures. WC3 skins the in-game panels
@@ -877,6 +880,21 @@ const RING_NATIVE = 38;
 // ours looked flatter and closer than the client's and from lower down, which is half of
 // why the credits' bridges read as set too high.
 //
+// The GAMEPLAY lens of the classic 4:3 client (war3.exe 1.27).
+// Measured on its own melee opening (DarkForest, 960x720, workers' 128-unit spacing at
+// bj_CAMERA_DEFAULT_DISTANCE): ~0.49 px a unit on a 641-line frame, so tan(lens/2) = 0.40 over
+// the full height (~44°, not the 32° the 1.30.4 client draws at 1424x720 — a newer client that
+// keeps a 4:3 screen's width and crops the height), and the focus drawn 40.5% down the screen,
+// not in the middle (WC3 frames the world above its console). A wider screen keeps this height
+// and shows more at the sides. MiniRPG's own camera objects (distance 2000/1200, field 70) frame
+// as in the original with it. Our own zoom distances are scaled by LENS_DIST_K so the wheel's
+// range shows what it showed through the 32° lens.
+const LENS_127_TAN = 0.4;
+/** Where the focus is drawn, in clip space (0 = the middle, 1 = the top). */
+const LENS_127_CENTRE_Y = 0.19;
+/** What a distance through the old 32° lens is worth through this one, for our own distances. */
+const LENS_DIST_K = Math.tan((16 * Math.PI) / 180) / LENS_127_TAN;
+
 // The strip is `UI\FrameDef\UI\CinematicPanel.fdf`'s: `CinematicTopBorder` Height 0.0275
 // and `CinematicBottomBorder` Height 0.14 on the FDF's 0.6-tall screen, which the stage is
 // scaled to by its height (ui/cinematicPanel.ts draws the same two bars).
@@ -891,8 +909,8 @@ const CINE_CENTRE_Y = 1 - 2 * (CINE_TOP + CINE_STRIP / 2);
  *  projection — clip y gains −P[9]·z, so P[9] = −c moves the centre to NDC c — and everything
  *  that hangs off the projection is recomposed the way the viewer's own `update()` does it,
  *  so picking, the frustum cull and every world-to-screen projection stay in step. */
-function cinematicLens(camera: Camera): void {
-  camera.projectionMatrix[9] = -CINE_CENTRE_Y;
+function cinematicLens(camera: Camera, centreY = CINE_CENTRE_Y): void {
+  camera.projectionMatrix[9] = -centreY;
   mat4.mul(camera.viewProjectionMatrix, camera.projectionMatrix, camera.viewMatrix);
   mat4.invert(camera.inverseViewProjectionMatrix, camera.viewProjectionMatrix);
   unpackPlanes(camera.planes as unknown as Parameters<typeof unpackPlanes>[0], camera.viewProjectionMatrix);
@@ -1383,7 +1401,7 @@ export class MapViewerScene {
   // it announces itself as every distance in the game meaning the wrong thing — and as an urge
   // to keep "fixing" the zoom constants to compensate. Don't; fix the lens. See docs/camera.md.
   private static readonly WC3_FOV_DEG = CAMERA.DEFAULT_FOV; // the FIELD a script speaks (70)
-  private static readonly LENS_FOV_DEG = 32; // …and the lens we render it with, measured above
+  private static readonly LENS_FOV_DEG = (2 * Math.atan(LENS_127_TAN) * 180) / Math.PI; // …and the 1.27 lens we render it with (see LENS_127_TAN; was 32)
   private static readonly GAME_FOV = (MapViewerScene.LENS_FOV_DEG * Math.PI) / 180;
   // WC3's AOA 304 is -56°: the view tilts 56° down, so the eye sits 56° above the focus.
   private static readonly GAME_PITCH = ((360 - CAMERA.DEFAULT_AOA) * Math.PI) / 180;
@@ -12439,7 +12457,7 @@ export class MapViewerScene {
   // The FAR end is now the player's: Options → Gameplay → "Maximum Zoom:", 2400 by default
   // (render/zoomRange.ts `zoomMax`). Read live, never cached here, so the ladder below is
   // always cut across the range the options say.
-  private static readonly ZOOM_MIN = ZOOM_MIN_DISTANCE;
+  private static readonly ZOOM_MIN = ZOOM_MIN_DISTANCE * LENS_DIST_K; // through the 1.27 lens
   /** What a match OPENS on — the far end of the wheel, i.e. zoom stop 0.
    *
    *  This is a deliberate departure from the real client, which opens on
@@ -21855,12 +21873,14 @@ export class MapViewerScene {
     // FARZ 0 = "the game camera's own rule", which is 8× the focus distance.
     // In a cinematic the lens frames the strip BETWEEN the letterbox bars (cinematicLens).
     const cine = !this.interfaceShown;
-    const fov = cine ? 2 * Math.atan(Math.tan(this.fov / 2) / CINE_STRIP) : this.fov;
+    // (A cinematic keeps the lens measured on the 1.30.4 credits — LENS_DIST_K
+    // takes the 1.27 gameplay lens back to it.)
+    const fov = cine ? 2 * Math.atan((Math.tan(this.fov / 2) * LENS_DIST_K) / CINE_STRIP) : this.fov;
     // The NEAR plane is the game's own 100 (CAMERA.NEARZ has why it matters): a cinematic's
     // camera object may sit inside a doodad the real client never draws from there.
     scene.camera.perspective(fov, this.aspect(), CAMERA.NEARZ, farPlane(this.farZ, this.distance));
     scene.camera.moveToAndFace(eye, this.target, this.upVector(eye));
-    if (cine) cinematicLens(scene.camera);
+    cinematicLens(scene.camera, cine ? CINE_CENTRE_Y : LENS_127_CENTRE_Y);
     this.sky?.follow(scene.camera); // the sky surrounds the EYE (render/sky.ts)
     // Drive positional (WANT3D) audio: listener at the ground focus, facing the
     // camera's look direction so on-screen battles pan + attenuate around center.
@@ -22170,9 +22190,10 @@ export class MapViewerScene {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const s of [-1, 1]) {
       for (const v of [-1, 1]) {
-        const dx = fwd[0] + v * ty * up[0] + s * tx * right[0];
-        const dy = fwd[1] + v * ty * up[1] + s * tx * right[1];
-        const dz = fwd[2] + v * ty * up[2];
+        const vy = (v - this.lensCentreY()) * ty; // the focus is drawn above the middle
+        const dx = fwd[0] + vy * up[0] + s * tx * right[0];
+        const dy = fwd[1] + vy * up[1] + s * tx * right[1];
+        const dz = fwd[2] + vy * up[2];
         const len = Math.hypot(dx, dy, dz);
         // A corner ray that points at or above the horizon never meets the ground — a script
         // that tilted the camera up (AOA past the lens's half-angle) has one. Its "hit" is the
@@ -22218,7 +22239,7 @@ export class MapViewerScene {
   // (clampTarget) and "Maximum Zoom:" — and at one of them the fingers slip; every move is solved
   // from where they went DOWN, so they are back on their points as soon as the limit allows.
   /** The closest two fingers may bring the camera, nearer than the wheel's 1250. Ours. */
-  private static readonly TOUCH_ZOOM_MIN = 700;
+  private static readonly TOUCH_ZOOM_MIN = 700 * LENS_DIST_K;
   /** The two ground points the fingers hold (world x/y on the focus plane) and the zoom range they
    *  have, or null. The plane is held still meanwhile (followGround). */
   private touchHold: { anchors: [[number, number], [number, number]]; min: number; max: number } | null = null;
@@ -22231,7 +22252,7 @@ export class MapViewerScene {
 
   private touchLens(): TouchLens {
     const f = this.frame;
-    return { left: f.left, top: f.top, width: f.right - f.left, height: f.bottom - f.top, pitch: this.pitch, yaw: this.yaw, fov: this.fov, aspect: this.aspect() };
+    return { left: f.left, top: f.top, width: f.right - f.left, height: f.bottom - f.top, pitch: this.pitch, yaw: this.yaw, fov: this.fov, aspect: this.aspect(), centreY: this.lensCentreY() };
   }
 
   private touchGrab(points: ReadonlyArray<readonly [number, number]>): boolean {
@@ -22532,6 +22553,12 @@ export class MapViewerScene {
   /** Back to the plain WC3 cursor: the reticle and the tinted hand are only the two classes. */
   private hideCursorOverlay(): void {
     document.body.classList.remove("reticle-on", "armed-on");
+  }
+
+  /** Where the lens draws the focus, in clip space (render's cinematicLens): the 1.27 gameplay
+   *  lens's raised centre, or the letterbox strip's middle in a cinematic. */
+  private lensCentreY(): number {
+    return this.interfaceShown ? LENS_127_CENTRE_Y : CINE_CENTRE_Y;
   }
 
   private aspect(): number {

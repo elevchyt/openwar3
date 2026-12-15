@@ -17,6 +17,8 @@ export interface TouchLens {
   yaw: number;
   fov: number;
   aspect: number;
+  /** Where the lens draws the focus, in clip space (0 = the middle; MapViewerScene.lensCentreY). */
+  centreY?: number;
 }
 export type Point = readonly [number, number];
 
@@ -25,7 +27,7 @@ export type Point = readonly [number, number];
 export function touchRay(l: TouchLens, clientX: number, clientY: number): [number, number] | null {
   if (l.width <= 0 || l.height <= 0) return null;
   const nx = ((clientX - l.left) / l.width) * 2 - 1;
-  const ny = 1 - ((clientY - l.top) / l.height) * 2;
+  const ny = 1 - ((clientY - l.top) / l.height) * 2 - (l.centreY ?? 0);
   const cp = Math.cos(l.pitch), sp = Math.sin(l.pitch);
   const cy = Math.cos(l.yaw), sy = Math.sin(l.yaw);
   const ty = Math.tan(l.fov / 2), tx = ty * l.aspect;
@@ -48,7 +50,7 @@ export function touchProject(l: TouchLens, wx: number, wy: number, fx: number, f
   const zf = vx * cy * cp + vy * sy * cp - vz * sp;
   if (zf <= 1e-3) return null;
   const nx = (vx * sy - vy * cy) / zf / tx;
-  const ny = (vx * cy * sp + vy * sy * sp + vz * cp) / zf / ty;
+  const ny = (vx * cy * sp + vy * sy * sp + vz * cp) / zf / ty + (l.centreY ?? 0);
   return [l.left + ((nx + 1) / 2) * l.width, l.top + ((1 - ny) / 2) * l.height];
 }
 
