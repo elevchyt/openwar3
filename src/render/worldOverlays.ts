@@ -192,7 +192,7 @@ export type HealthBarStyle = "default" | "team";
 /** Which bodies float a bar — `barsVisibility`'s three values. */
 export type BarsVisibility = "off" | "always" | "damaged";
 
-let barsVisibility: BarsVisibility = "always";
+let barsVisibility: BarsVisibility = "off";
 let barStyle: HealthBarStyle = "default";
 
 /** Push the Gameplay panel's health-bar rows onto the overlays. Called at boot with the

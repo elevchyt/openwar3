@@ -220,9 +220,10 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   { key: "computerPlusDefault", frame: "ComputerPlusDefaultCheckBox", kind: "bool", panel: "gameplay", def: true },
   // Issue #401: WHICH bodies float a status bar (see BAR_VISIBILITIES). It replaces the game's
   // "Always show Health Bars" checkbox (issue #141's `healthBars`, whose stored value
-  // `loadOptions` carries over), on a frame of ours where the checkbox stood. "Always" by
-  // default, and live: `applyHealthBarOptions` (render/worldOverlays.ts) is what reads it.
-  { key: "barsVisibility", frame: "BarsVisibilityMenu", escFrame: "EscBarsVisibilityMenu", kind: "choice", panel: "gameplay", def: "always", choices: BAR_VISIBILITIES },
+  // `loadOptions` carries over), on a frame of ours where the checkbox stood. Live:
+  // `applyHealthBarOptions` (render/worldOverlays.ts) is what reads it. "Off" by default,
+  // as the 2003 game's checkbox opened unticked (bars under the cursor, ALT shows them all).
+  { key: "barsVisibility", frame: "BarsVisibilityMenu", escFrame: "EscBarsVisibilityMenu", kind: "choice", panel: "gameplay", def: "off", choices: BAR_VISIBILITIES },
   // …and what those bars are COLOURED like (see HEALTH_BAR_STYLES). A row of ours, on a frame
   // of ours, directly under the row it qualifies.
   { key: "healthBarStyle", frame: "HealthBarStyleMenu", escFrame: "EscHealthBarStyleMenu", kind: "choice", panel: "gameplay", def: "default", choices: HEALTH_BAR_STYLES },
@@ -409,6 +410,9 @@ export function loadOptions(): Options {
     // did. A store without `occlusionOn` (the marker written by `saveOptions` since) has it
     // dropped once, so the default "on" stands; from then on the row is the player's again.
     if (saved.occlusionOn === undefined) delete saved.occlusion;
+    // "Bars Visibility:" defaults to the game's own "off" now. A stored "always" from before
+    // (no `barsOffDefault` marker) was the old default written by OK, so it is dropped once.
+    if (saved.barsOffDefault === undefined && saved.barsVisibility === "always") delete saved.barsVisibility;
     // The Android defaults (ANDROID_DEFAULTS) are the same story on a phone: OK writes every row,
     // so the first APKs, built before those defaults, stored the DESKTOP's answer for rows the
     // player never looked at. A store without a row's marker (ANDROID_MARKS, written by
@@ -506,7 +510,7 @@ export function saveOptions(opts: Options): void {
     // written since Gamma's did, `occlusionOn` one written since Occlusion got a backend — see
     // `loadOptions`; on Android, ANDROID_MARKS' one per row that has an Android default of its own.
     const android = onAndroid() ? Object.fromEntries(Object.values(ANDROID_MARKS).map((m) => [m, true])) : {};
-    const marks = { computerPlusOn: true, gamma46: true, occlusionOn: true, ...android };
+    const marks = { computerPlusOn: true, gamma46: true, occlusionOn: true, barsOffDefault: true, ...android };
     ls.setItem(STORAGE_KEY, JSON.stringify({ ...opts, ...marks }));
   } catch {
     /* quota exceeded / storage disabled — settings are best-effort */

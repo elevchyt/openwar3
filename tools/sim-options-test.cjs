@@ -100,7 +100,7 @@ console.log("\na store from before issue #141 does not turn the health bars off"
   // What every pre-#141 OK button wrote: the checkbox's own default, which nothing read, and
   // no `healthBarStyle` beside it because that row did not exist yet.
   store.set("openwar3.options", JSON.stringify({ healthBars: false, musicVolume: 20 }));
-  check("the unchosen value is dropped", loadOptions().barsVisibility, "always");
+  check("the unchosen value is dropped", loadOptions().barsVisibility, "off");
   check("…and the rest of the store is kept", loadOptions().musicVolume, 20);
 
   // Once the player has committed the new row, an off IS a choice and is honoured — and since
@@ -109,9 +109,15 @@ console.log("\na store from before issue #141 does not turn the health bars off"
   check("a deliberate off survives as the pulldown's Off", loadOptions().barsVisibility, "off");
   check("…and the old key is gone", loadOptions().healthBars, undefined);
   store.set("openwar3.options", JSON.stringify({ healthBars: true, healthBarStyle: "team" }));
-  check("a ticked box is Always", loadOptions().barsVisibility, "always");
+  check("a ticked box was the old default, so the new one stands (off)", loadOptions().barsVisibility, "off");
   store.set("openwar3.options", JSON.stringify({ healthBars: false, healthBarStyle: "team", barsVisibility: "damaged" }));
   check("a stored pulldown outranks the old key", loadOptions().barsVisibility, "damaged");
+  // "Off" became the default. A stored "always" written before that (no marker) was the
+  // old default and is dropped once; written since, it is the player's choice.
+  store.set("openwar3.options", JSON.stringify({ healthBarStyle: "default", barsVisibility: "always" }));
+  check("an unmarked Always is the old default: Off now", loadOptions().barsVisibility, "off");
+  store.set("openwar3.options", JSON.stringify({ healthBarStyle: "default", barsVisibility: "always", barsOffDefault: true }));
+  check("a marked Always is a choice and stays", loadOptions().barsVisibility, "always");
 
   // The Sound panel's "Unit Responses" checkbox became a pulldown the same way.
   store.set("openwar3.options", JSON.stringify({ unitSounds: false }));
@@ -384,7 +390,7 @@ console.log("\nthe Gameplay panel's two health-bar rows (issue #141)");
   // Both are ON-by-default questions, and the checkbox's default is the one a player who never
   // opens this screen lives with: WC3 ships it off, OpenWar3 ships it ON.
   applyHealthBarOptions(defaultOptions());
-  check("bars are shown by default", healthBarsVisibility(), "always");
+  check("bars are off by default, as in the game", healthBarsVisibility(), "off");
   check("…in the game's own colouring", healthBarStyle(), "default");
 
   applyHealthBarOptions({ ...defaultOptions(), barsVisibility: "off", healthBarStyle: "team" });
