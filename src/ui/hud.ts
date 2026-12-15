@@ -993,16 +993,11 @@ const BIGBAR_TINT = {
 } as const;
 
 /** The colour each bar multiplies the fill texture by. Green is measured (see above), so
- *  yellow and red are the engine's matching primaries. WC3 floats no mana bar at all, so
- *  its blue has no measurement to match, and the one it wears is OURS: the developer's pick
- *  off the observer HUD's mock-up (issue #168), a clear azure that reads as mana at a glance.
- *  It replaced the game's own mana art colour, ManaBarConsoleSmall.mdx's geoset colour
- *  (0.0627, 0, 0.9020) — a violet so deep that on the dark slab it read almost black. */
+ *  yellow and red are the engine's matching primaries. Mana is NOT a tint: see MANA_ROWS. */
 const STATBAR_TINT = {
   green: [0, 255, 0],
   yellow: [255, 255, 0],
   red: [255, 0, 0],
-  mana: [42, 108, 240], // #2a6cf0
   /** …and the slab UNTINTED, for the Team Colored bars (issue #141). A player's colour is not
    *  one of four fixed tints — it is whatever slot the body is wearing this frame — so that
    *  multiply cannot be baked here and is done by the stylesheet instead
@@ -1011,6 +1006,36 @@ const STATBAR_TINT = {
    *  point-sampled to STATBAR_ROWS like its four tinted twins. */
   plain: [255, 255, 255],
 } as const;
+
+/**
+ * The mana bars, row by row, read off a screenshot of the real client the developer supplied
+ * (2026-12-16, 1920×1080, a Shadow Hunter at 184/255). No file holds them:
+ * ManaBarConsoleSmall.mdx's geoset colour is (0.0627, 0, 0.9020), a violet, in 1.30.4 and in
+ * Reforged 3.0.1 alike, and the console's `SimpleManaBarConsole` art is grey, tinted by the
+ * engine's code. Nor can our grey slab be TINTED into them — a multiply only darkens, and lifted
+ * far enough to reach the body it bleached the lit top row — so each bar is baked as its own
+ * measured rows (flat across: the client's are). The floating bar's fill is 4 rows there, the
+ * hero icon's 5, and the icon's is a darker cyan, so they are two fills.
+ */
+const MANA_ROWS = {
+  /** Over a unit in the world (and the observer's and the selection icons' bars). */
+  mana: [[49, 157, 205], [0, 137, 210], [0, 139, 202], [25, 130, 174]],
+  /** Under a hero's icon at the top left. */
+  "mana-icon": [[33, 117, 161], [0, 104, 158], [0, 101, 149], [7, 97, 135], [31, 93, 113]],
+} as const;
+
+/** One bar fill painted straight from measured rows — see MANA_ROWS. */
+function bakeRows(rows: readonly (readonly number[])[], w = 64): string {
+  const out = document.createElement("canvas");
+  out.width = w;
+  out.height = rows.length;
+  const ctx = out.getContext("2d")!;
+  rows.forEach(([r, g, b], y) => {
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    ctx.fillRect(0, y, w, 1);
+  });
+  return out.toDataURL();
+}
 
 /** Multi-selection grid tiers (issue #109). WC3's own selection stops at 12 units and draws
  *  them as one row of large icons; OpenWar3 lifts the cap, so instead of refusing units the
@@ -1909,6 +1934,7 @@ export class GameHud {
     for (const [state, tint] of Object.entries(STATBAR_TINT)) {
       root.setProperty(`--statbar-${state}`, `url(${bakeStatBarFill(fill, tint, STATBAR_ROWS)})`);
     }
+    for (const [name, rows] of Object.entries(MANA_ROWS)) root.setProperty(`--statbar-${name}`, `url(${bakeRows(rows)})`);
     document.body.classList.add("hud-statbar-skinned");
   }
 

@@ -477,7 +477,7 @@ html body.loading-screen * { cursor: none !important; }
 }
 .unit-hpbar-fill[data-state="yellow"] { background-color: #c8c800; }
 .unit-hpbar-fill[data-state="red"] { background-color: #c80000; }
-.unit-hpbar-mana { background-color: #2a6cf0; }
+.unit-hpbar-mana { background-color: #008ace; }
 /* A unit's mana bar is thinner than its health, in a frame of its own a small gap below it
    (as the original draws a caster's pair). The gap is the column's 1px plus this margin, so
    it widens with the viewport like everything else (`--manabar-gap`, never under 2px). */
@@ -1889,7 +1889,7 @@ body:not(.hud-tooltip-skinned) .obs-panel { outline: 1px solid rgba(200, 160, 50
 }
 .obs-bar-fill[data-state="yellow"] { background-color: #c8c800; }
 .obs-bar-fill[data-state="red"] { background-color: #c80000; }
-.obs-bar-fill.mana { background-color: #2a6cf0; }
+.obs-bar-fill.mana { background-color: #008ace; }
 /* The real slab, stretched across the whole TRACK and clipped by the fill's width, as the hero
    bar's and the floating bars' are — so its shading stays put as the bar drains. */
 body.hud-statbar-skinned .obs-bar-fill { background: var(--statbar-green) 0 0 / var(--track-w) 100% no-repeat; }
@@ -2196,7 +2196,7 @@ body.hud-widget-skinned .obs-sel-bar .obs-bar-fill.progress { background: var(--
 }
 .hud-hero-fill[data-state="yellow"] { background-color: #c8c800; }
 .hud-hero-fill[data-state="red"] { background-color: #c80000; }
-.hud-hero-fill.mana { background-color: #2a6cf0; }
+.hud-hero-fill.mana { background-color: #00659a; }
 /* The real slab, tinted per state by ui/hud.ts applyStatBarSkin — stretched across the
    whole track and clipped by the fill's width, so its shading stays put as the bar drains
    (the same rule the floating bars follow). */
@@ -2205,7 +2205,7 @@ body.hud-statbar-skinned .hud-hero-fill {
 }
 body.hud-statbar-skinned .hud-hero-fill[data-state="yellow"] { background-image: var(--statbar-yellow); }
 body.hud-statbar-skinned .hud-hero-fill[data-state="red"] { background-image: var(--statbar-red); }
-body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-mana); }
+body.hud-statbar-skinned .hud-hero-fill.mana { background-image: var(--statbar-mana-icon); }
 
 /* The dim over a STOPPED match.
    Parked at the bottom of #ui (mapViewer.mountHud prepends it), which is the layer above both
@@ -3039,7 +3039,7 @@ body.hud-widget-skinned .hud-xpbar.summon .hud-xpbar-fill { background-image: va
 }
 .hud-sel-icon-fill[data-state="yellow"] { background-color: #c8c800; }
 .hud-sel-icon-fill[data-state="red"] { background-color: #c80000; }
-.hud-sel-icon-fill.mana { background-color: #2a6cf0; }
+.hud-sel-icon-fill.mana { background-color: #008ace; }
 /* The real thing: the slab ui/hud.ts baked per bar colour (applyStatBarSkin), stretched across
    the whole track. What varies with the pool is the CLIP, set inline — so the shading stays put
    as the bar drains instead of squashing along with it. */
