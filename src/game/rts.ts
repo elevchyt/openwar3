@@ -13084,6 +13084,16 @@ export class RtsController {
     return tops ? tops * (e.curScale || 1) : 0;
   }
 
+  /** A phone: the bars are drawn into the world's WebGL frame (render/barGl.ts). */
+  useGlBars(gl: WebGLRenderingContext): void {
+    this.overlays.useGl(gl);
+  }
+
+  /** …and drawn, once the world is (mapViewer's frame, after the weather). */
+  renderGlBars(): void {
+    this.overlays.renderGl();
+  }
+
   /** Draw a floating HP bar above every visible unit each frame (always-on),
    *  reusing a pool of DOM elements. Off-screen / hidden units release theirs. */
   /**
