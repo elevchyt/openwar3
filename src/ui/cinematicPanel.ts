@@ -244,6 +244,11 @@ export class CinematicPanelOverlay {
     // under Wine. In cinematic mode (letterbox) the world is the whole screen again.
     st.top = this.letterbox ? "0" : `${(100 * (0.6 - WORLD_FRAME_TOP)) / 0.6}%`;
     st.bottom = this.letterbox ? "0" : `${(100 * WORLD_FRAME_BOTTOM) / 0.6}%`;
+    // A PICTURE keeps the 4:3 screen's width it was drawn for, centred, with nothing at the
+    // sides of a wider screen (MiniRPG's frame picture was stretched across a phone). A flat
+    // fade (no texture, or the stock black/white masks) still covers the whole width.
+    const picture = !!tex && !/(black|white)_mask\.blp$/i.test(filter.texture);
+    st.left = st.right = picture ? "max(0px, calc(50% - 66.6667vh))" : "0";
     if (tex) {
       const url = `url("${tex}")`;
       st.background = "";
