@@ -124,13 +124,36 @@ export class MultiboardOverlay {
     const key = `${mb.handleId}:${mb.revision}:${topOffset.toFixed(4)}:${sizes.width ?? 0}:${sizes.bodyHeight ?? 0}`;
     if (key === this.builtFor || this.mounting) return;
     this.builtFor = key;
+    this.current = mb;
+    // Only the cells changed (a value, an icon, a colour — a scoreboard's every update): they are
+    // repainted in the panel that is up. Rebuilding the FDF panel for them re-read and re-laid
+    // the whole file, ~35 ms on a phone, and MiniRPG updates its board every half second.
+    const shape = this.shapeOf(mb, topOffset);
+    if (this.screen && shape === this.builtShape) {
+      this.paintCells(this.screen, mb);
+      return;
+    }
+    this.builtShape = shape;
     void this.build(mb, topOffset);
+  }
+
+  /** The board being shown, as the latest update handed it (a worker's page gets a new copy of it
+   *  with each change). */
+  private current: MultiboardObj | null = null;
+  private builtShape = "";
+
+  /** Everything the FDF panel itself is built from: the cells are painted into it afterwards. */
+  private shapeOf(mb: MultiboardObj, topOffset: number): string {
+    let widths = "";
+    for (let c = 0; c < mb.columns; c++) widths += `${this.columnWidth(mb, c)},`;
+    return `${mb.handleId}:${mb.rows}x${mb.columns}:${mb.minimized}:${mb.title}:${widths}:${topOffset.toFixed(4)}:${this.sizes.width ?? 0}:${this.sizes.bodyHeight ?? 0}`;
   }
 
   private teardown(): void {
     this.screen?.dispose();
     this.screen = null;
     this.builtFor = "";
+    this.builtShape = "";
     this.lastHeight = 0;
   }
 
@@ -157,7 +180,7 @@ export class MultiboardOverlay {
         // folded back by every redraw.
         handlers: {
           MultiboardMinimizeButton: () => {
-            this.fold(mb);
+            this.fold(this.current ?? mb);
           },
         },
         // The cells aren't in the FDF tree, so every rebuild — a RESIZE is a rebuild — drops
@@ -167,7 +190,7 @@ export class MultiboardOverlay {
         onBuild: (screen) => {
           // Our hook for the button's pressed and hover looks (style.css `.mb-minimize`).
           screen.element.querySelector('[data-frame="MultiboardMinimizeButton"]')?.classList.add("mb-minimize");
-          this.paintCells(screen, mb);
+          this.paintCells(screen, this.current ?? mb);
         },
       });
       prev?.dispose(); // swap only once the new one is up, so the board never blinks
