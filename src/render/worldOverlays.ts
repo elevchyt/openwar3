@@ -48,11 +48,15 @@ export interface BarSpec {
   z: number; // the unit's drawn base — for air units, their altitude
   selRadius: number; // world-space selection radius; sets the bar's width and float height
   hpFrac: number; // 0..1
-  /** false → the HEALTH bar is left out and whatever else the bar carries (its mana, a hero's
-   *  badge) stands alone: "Bars Visibility: Only damaged or missing mana" over a body at full
-   *  health that has spent mana (issue #401). */
+  /** false → the HEALTH bar is not drawn: "Bars Visibility: Only damaged or missing mana" over
+   *  a body at full health that has spent mana (issue #401). Its PLACE is kept (it is made
+   *  invisible, not removed), so the mana bar under it never moves: when the body is then hurt
+   *  the health bar appears ABOVE the mana bar rather than pushing it down. */
   hpShown: boolean;
-  manaFrac: number | null; // null → no mana bar (unit has no mana pool, or it is not shown)
+  manaFrac: number | null; // null → no mana bar (the unit has no mana pool)
+  /** false → the mana bar is not drawn but keeps its place, exactly as `hpShown` (a body that
+   *  has lost health but not spent mana, under "Only damaged or missing mana"). */
+  manaShown: boolean;
   level: number | null; // null → no hero level badge
   isHero: boolean; // heroes get a wider bar
   /** Occupancy of a building/transport that holds units — the segmented bar WC3 floats under
@@ -164,8 +168,8 @@ export interface OverlayHost {
 //                              So ALT is not a second switch — it INVERTS the row for as long
 //                              as it is held (RtsController). The third value, `damaged`, is
 //                              ours: a health bar only over a body that has lost health and a
-//                              mana bar only over one that has spent mana, each on its own.
-//                              It is a SOFTER `off`, so ALT shows every bar in full under it.
+//                              mana bar only over one that has spent mana, each on its own
+//                              (a hero's whole panel when either). ALT hides every bar under it.
 //   "Healthbars:"              Default, or Team Colored (a row of ours — see the option table).
 //
 // Read live, per frame, so a change on the screen is on the field the moment it is made.
@@ -287,6 +291,7 @@ interface HpBar {
   last: {
     hpFrac: number;
     hpShown: boolean;
+    manaShown: boolean;
     state: string;
     manaFrac: number | null;
     level: number | null;
@@ -351,7 +356,7 @@ function makeHpBar(layer: HTMLElement): HpBar {
     root, bars, level, hpTrack, hp, manaTrack, mana, garrisonRow, abilRow,
     // NaN/undefined-ish seeds so the first sync writes everything; `hidden` matches the
     // element's actual initial state.
-    last: { hpFrac: NaN, hpShown: true, state: "", teamColor: "\0", manaFrac: NaN, level: NaN, garrison: "\0", abilities: "\0", barW: NaN, barH: NaN, left: NaN, top: NaN, hidden: true },
+    last: { hpFrac: NaN, hpShown: true, manaShown: true, state: "", teamColor: "\0", manaFrac: NaN, level: NaN, garrison: "\0", abilities: "\0", barW: NaN, barH: NaN, left: NaN, top: NaN, hidden: true },
   };
 }
 
@@ -562,7 +567,13 @@ export class WorldOverlays {
 
       if (last.hpShown !== s.hpShown) {
         last.hpShown = s.hpShown;
-        bar.hpTrack.hidden = !s.hpShown;
+        // `visibility`, never `hidden`: the track keeps its room, so the bar's box — and with it
+        // the mana bar's place — is the same whether or not the health bar is drawn (no snap).
+        bar.hpTrack.style.visibility = s.hpShown ? "" : "hidden";
+      }
+      if (last.manaShown !== s.manaShown) {
+        last.manaShown = s.manaShown;
+        bar.manaTrack.style.visibility = s.manaShown ? "" : "hidden"; // as the health track
       }
       if (last.hpFrac !== s.hpFrac) {
         last.hpFrac = s.hpFrac;

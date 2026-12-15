@@ -116,8 +116,10 @@ const RENDERERS = [
  *  · `always` — the checkbox ticked, and the default (ALT hides them all while held).
  *  · `damaged` — ours: a health bar only over a body that has LOST health, and a mana bar only
  *    over one that has SPENT mana, each on its own — a full-health caster at half mana floats
- *    its mana bar alone. A body missing neither floats nothing (a hero's level badge with it).
- *    ALT shows every bar in full while held, as it does under `off`. See render/worldOverlays.ts.
+ *    its mana bar alone (in the place it holds beside a health bar, so nothing moves when one
+ *    appears). A HERO missing either floats its whole panel; a body missing neither floats
+ *    nothing. The cursor changes nothing here, and ALT HIDES every bar while held.
+ *    See render/worldOverlays.ts.
  *
  * The first entry is the game's own word — OFF "Off", read rather than restated; "Always" and
  * "Damaged" are ours (bare words like the Healthbars row's, since the label says what they are).

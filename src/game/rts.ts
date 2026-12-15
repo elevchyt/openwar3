@@ -2016,7 +2016,7 @@ export class RtsController {
    * will always show unit and building health bars. While this option is enabled, holding down
    * the ALT key will temporarily hide these health bars." So with the option OFF the same key
    * shows them, which is the half issue #141 asks for — and under "Only damaged or missing
-   * mana", a softer off, it shows every bar in full.
+   * mana" it hides every bar (the developer's rule, 2026-12-16).
    *
    * Pushed in per frame by the map viewer, which is where the keyboard is read.
    */
@@ -13089,19 +13089,25 @@ export class RtsController {
       return;
     }
     // "Bars Visibility:" (issue #401, once the game's "Always show Health Bars" checkbox — issue
-    // #141), with ALT inverting it for as long as it is held — the game's own HEALTH_BARS_INFO
-    // describes exactly that pair (see `altHeld`). "Only damaged or missing mana" is a softer
-    // "off", so ALT shows every bar in full under it as it does there.
+    // #141). The game's own HEALTH_BARS_INFO describes ALT as INVERTING the row for as long as it
+    // is held (see `altHeld`): under `always` it hides every bar, under `off` it shows every bar.
+    // Under "Only damaged or missing mana" (ours) it HIDES every bar — the developer's rule
+    // (2026-12-16): it is a way of showing bars, so ALT takes them away as it does under `always`.
     //
-    // When they are NOT all shown, the one under the CURSOR still is, and in full: a bar is how
-    // you read a body you are pointing at, and hiding that one leaves the hover slab naming a
-    // unit whose health you cannot see. Same `hovered` the ring and the tooltip use, so the
-    // three agree.
+    // Under `off` the one under the CURSOR is still drawn, and in full: a bar is how you read a
+    // body you are pointing at. Same `hovered` the ring and the tooltip use, so the three agree.
+    // Under "Only damaged" the cursor changes nothing — the bar answers only to what the body
+    // has lost (the developer's rule, 2026-12-16).
     const visibility = healthBarsVisibility();
-    const showAll = (visibility === "always") !== this.altHeld;
-    const onlyMissing = !showAll && visibility === "damaged";
+    if (visibility === "damaged" && this.altHeld) {
+      this.barSpecs = specs;
+      this.overlays.syncBars(specs);
+      return;
+    }
+    const showAll = visibility === "always" ? !this.altHeld : visibility === "off" ? this.altHeld : false;
+    const onlyMissing = visibility === "damaged";
     for (const e of this.entries) {
-      const hovered = e.simId === this.hovered;
+      const hovered = !onlyMissing && e.simId === this.hovered;
       if (!showAll && !onlyMissing && !hovered) continue;
       // Same source as the model this bar floats over — that is the whole of item 10c-2c-2's
       // atomicity requirement. A bar drawn at the sim's position over a model drawn at the
@@ -13138,12 +13144,14 @@ export class RtsController {
       if (u.building && ((u.neutralPassive && u.invulnerable) || this.registry.get(e.typeId)?.abilities.includes("Avul"))) continue;
       // "Only damaged or missing mana": each bar answers for itself — a health bar over a body
       // that has LOST health, a mana bar over one that has SPENT mana, both when both, and
-      // nothing at all (a hero's badge and spell row with it) when neither. The tiny tolerance
-      // is float noise, not a threshold: regeneration lands on the maximum and is clamped there.
+      // nothing at all when neither. A HERO is the exception: its bar is one panel (level, health,
+      // mana), so either loss shows the WHOLE panel — the developer's rule (2026-12-16); half a
+      // hero panel read as a broken one. The tiny tolerance is float noise, not a threshold:
+      // regeneration lands on the maximum and is clamped there.
       const hpMissing = u.hp < u.maxHp - 1e-6;
       const manaMissing = u.maxMana > 0 && u.mana < u.maxMana - 1e-6;
-      const filtered = onlyMissing && !hovered;
-      if (filtered && !hpMissing && !manaMissing) continue;
+      if (onlyMissing && !hpMissing && !manaMissing) continue;
+      const filtered = onlyMissing && !e.isHero;
       const row = this.allyAbilityRow(u, e.typeId);
       specs.push({
         x: e.lerpX ?? u.x,
@@ -13154,7 +13162,8 @@ export class RtsController {
         selRadius: e.selRadius,
         hpFrac: u.maxHp > 0 ? Math.max(0, Math.min(1, u.hp / u.maxHp)) : 0,
         hpShown: !filtered || hpMissing,
-        manaFrac: u.maxMana > 0 && (!filtered || manaMissing) ? Math.max(0, Math.min(1, u.mana / u.maxMana)) : null,
+        manaFrac: u.maxMana > 0 ? Math.max(0, Math.min(1, u.mana / u.maxMana)) : null,
+        manaShown: !filtered || manaMissing,
         // Read the LIVE level from the sim unit (u.level) — e.level is the spawn-time
         // level and doesn't track level-ups.
         level: e.isHero && u.level > 0 ? u.level : null,
