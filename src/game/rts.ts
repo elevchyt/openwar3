@@ -77,7 +77,7 @@ import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/grandprix";
 import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
 import type { SoundBoard, SoundCategory } from "../audio/sounds";
-import { barTop, type ModelTops } from "../render/modelExtents";
+import type { ModelTops } from "../render/modelExtents";
 import { WorldOverlays, healthBarsVisibility, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
 import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
@@ -114,8 +114,6 @@ export interface Instance {
   /** Instances parented to THIS one (not to one of its bones). */
   children?: ArrayLike<unknown>;
   setSequence(i: number): unknown;
-  /** The sequence the instance is playing (mdx-m3-viewer; -1 for none). */
-  sequence?: number;
   setSequenceLoopMode(m: number): unknown;
   setUniformScale(s: number): unknown;
   setTeamColor?(id: number): unknown; // re-tint team-coloured parts (SetUnitColor/SetUnitOwner)
@@ -13076,13 +13074,14 @@ export class RtsController {
   }
 
   /** How far above its drawn base a unit's status bar floats, in WORLD units: the top of its
-   *  model's extents for the sequence it is playing × its current scale (render/modelExtents.ts).
+   *  model's Stand extents × its current scale (render/modelExtents.ts) — one height whatever
+   *  it is playing, as the real client holds it.
    *  0 when the model says nothing, and the overlay falls back on the selection radius. */
   private barTopOf(e: Entry): number {
     const path = e.skinPath || e.modelPath;
     if (!path || !this.host.modelTops) return 0;
     const tops = this.host.modelTops(path);
-    return tops ? barTop(tops, e.unit.instance.sequence ?? -1) * (e.curScale || 1) : 0;
+    return tops ? tops * (e.curScale || 1) : 0;
   }
 
   /** Draw a floating HP bar above every visible unit each frame (always-on),
@@ -13178,8 +13177,8 @@ export class RtsController {
         // The unit's drawn base — for air units, their altitude, and for a body riding a
         // carrier (Cyclone) the height it has been carried up to…
         z: this.standZ(e, u.x, u.y) + e.moveHeight + (e.ride ? e.ride.off[2] : 0),
-        // …and the bar floats at the top of its MODEL's extents for the clip it is playing,
-        // scaled with the body (render/modelExtents.ts — how the game places it).
+        // …and the bar floats at the top of its MODEL's Stand extents, scaled with the body
+        // (render/modelExtents.ts — how the game places it, and it does not move with the clip).
         top: this.barTopOf(e),
         selRadius: e.selRadius,
         selScale: e.selRadius / SEL_RADIUS_PER_SCALE,

@@ -47,7 +47,7 @@ export interface BarSpec {
   y: number;
   z: number; // the unit's drawn base — for air units, their altitude
   /** How far above `z` the bar floats, in world units: the top of the model's extents for the
-   *  clip it is playing (render/modelExtents.ts). 0 → unknown, and the bar is lifted off the
+   *  Stand sequence, one height whatever it plays (render/modelExtents.ts). 0 → unknown, and the bar is lifted off the
    *  selection radius instead. */
   top?: number;
   selRadius: number; // world-space selection radius; the fallback float height
