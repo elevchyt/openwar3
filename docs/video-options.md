@@ -220,18 +220,76 @@ refresh steps a clip and never stops a body. What it still owes the world every 
 event objects, attached models) is placed off the instance's new matrix through
 `ow3ComposeObjectNodes`, exactly as a replay does; checked live on walking units, those points
 land where the refreshed path puts them. It never skips through a cross-fade, a change of clip or
-of pose space, or a cache clear (`ow3PoseGeneration` — the one-clear-late texture free is only
-safe for an instance refreshed every frame; 854 textures freed under skipping units over a minute,
-none of them in use). Measured on the 300-unit brawl (~380 models on screen): High 7.9 ms, Low 6.3,
+of pose space, or into a pose the cache has let go (`pose.dead`, see the budget below). Measured on the 300-unit brawl (~380 models on screen): High 7.9 ms, Low 6.3,
 **Low with the LOD 3.5**. Because the interval is TIME, a machine already under 15 fps skips
 nothing, and a 144 Hz one refreshes the outer ring every ~10th frame.
 
-One thing the faster rate exposed: a dropped pose's bone TEXTURE was never freed. At 30 Hz the
-cache rarely filled; at 1/240 s a no-billboard model mints a pose a frame, the 3 000-entry cap is
-hit every few seconds, and the textures were left for the garbage collector. `ow3ClearPoses` now
-frees them one clear LATE (`ow3TexturesToFree`), because a clear happens mid-update and an
-instance updated earlier that frame is about to be drawn with a texture of the generation being
-dropped.
+**The cache's budget** (`OW3_POSE_BUDGET`, 128 MB per viewer, `__OW3_VIDEO__.poseBudget` to
+measure another). A pose is its arrays plus, for a model with nothing billboarded, a bone texture;
+at 1/240 s a model mints one a frame per clip it plays, so the cache has to let go. It used to do
+that with a COUNT (3 000 poses) and a clear of everything, and that clear only ever worked once: a
+cleared model kept an empty cache, and only a model with no cache at all was registered for the
+next clear, so from then on nothing but the model that triggered a clear was cleared. Twenty
+minutes of Test of Balance — a map whose every wave brings models nobody has seen — ended holding
+**270,773 poses, 2.4 GB of heap and 138,669 bone textures**.
+
+It is a byte budget with least-recently-used eviction now: every pose is on one list per VIEWER
+(`viewer.ow3Poses`, so it dies with the match's viewer), a pose asked for moves to the front, and
+minting one drops poses from the back until the viewer is inside its budget, deleting their
+textures. A pose asked for in the last 16 frames is never dropped (`OW3_POSE_KEEP_FRAMES`): an
+instance drawn this frame may be wearing it, and Scene.update's phone strides draw some instances
+for a few frames without re-posing them, so a crowd larger than the budget keeps what it wears
+rather than losing a texture under itself. A dropped pose is marked `dead`; an instance that comes
+back to one (`ow3LodSkip`, the strides) asks again. Least recently used, not everything at once,
+because a WARM cache is worth having — the same scene drew 15–24 % faster late in the leaking match,
+purely because it held every clip it needed. `render-pose-cache-test.cjs` holds the bound, the
+list and the textures to it through sixty waves of new models. The census carries it as `poses`,
+`posesMB` and `posesEvicted`, so a leak there would be a row of the report.
+
+Measured on that replay (`performanceTestofbalance`, played through whole at 1× on both builds,
+headless on hardware GL at 1280×720, High, the same driver; 2-minute medians):
+
+| Match time | fps before → after | animation, ms a frame | heap |
+|---|---|---|---|
+| 2 min | 234 → 573 | 1.84 → 0.66 | 1.1 → 0.9 GB |
+| 10 min | 178 → 317 | 2.52 → 1.42 | 2.9 → 1.1 GB |
+| 18 min | 94 → 179 | 5.09 → 2.83 | 4.0 → 1.3 GB |
+| 20 min | 108 → 180 | 4.52 → 2.70 | 4.1 → 1.3 GB |
+
+Most of that is the cache, and it is early as well as late because of HOW the old one failed: the
+model that triggered a clear was usually the busiest one, so the hottest clip in the match lost
+every pose it had every few seconds while the cold ones piled up. At 128 MB this match evicts about
+1,400 poses a second and holds 15–40 thousand. A 256 MB run was started and is not evidence either
+way (the test suite was running beside it); re-measure with `poseBudget` before moving the number.
+
+**Steady clips** (`steadyPose` in videoQuality.ts, `ow3PoseMs` on the instance). Late in that match
+most of what was animated was not units: ~30 corpses on the ground and ~40 buff models looping at
+the heroes' feet, against ~30 units — and a corpse cost exactly what a living unit cost (0.035 ms
+a frame each). Neither needs a pose a frame, so both take the distance LOD's skip at a slower rate
+of their OWN, on every rung and at every distance:
+
+| What | When | Rate (ours) |
+|---|---|---|
+| A corpse | from its Decay Flesh (or bones) on — the Death clip, the fall, plays in full | 15 Hz |
+| A buff's or a script's effect model | in its looping Stand — its Birth and Death play in full | 30 Hz |
+
+The app sets it beside the `setSequence` that starts such a clip, and the next `setSequence` clears
+it. Its frame is ALSO snapped to that step (`ow3SteadyFrame`), so thirty auras at thirty phases ask
+for one lap of thirty poses rather than one pose each; both rates divide every rung's bucket, so
+the step is a bucket of that rung's own. The last frame of a clip is never snapped: a corpse holds
+exactly the pose it fell into. That needed its own rule — a clip that has played out stops BOTH of
+the instance's clocks (`ow3AdvanceClock` takes the frame time back off `counter`), so a skip timed
+on them waited for ever, a step short of the end; `ow3LodSkip` refreshes once on arrival. What is
+NOT stepped: where the body stands (the instance matrix), its particles, sounds and whatever hangs
+on it (`ow3ComposeObjectNodes`, every frame). A carrier — Cyclone, Impale — is left at full rate,
+because a unit hangs from its bones. `__OW3_VIDEO__.noSteadyPose` turns it off for an A/B.
+
+Measured the same way, paused at one moment and the scene's own update timed with
+`noSteadyPose` on and off, interleaved: **−17 % to −30 %** of it late in the match (1.24 → 0.87 ms
+at 88 %, with 24 corpses and 30 effects on screen), and −17 % at 10 % where the only steady clips
+are six corpses. Checked numerically as below: a stepped corpse or effect agrees with the
+per-instance walk at the same frame to ≤0.0013 world units, every snapped frame sits on its step,
+and no instance on screen was wearing a freed texture.
 
 The other rows of the preset are the small half of what it is worth. The large half is this one
 change, and it comes straight off the profile: at 257 units and 6× CPU throttle the

@@ -1,5 +1,44 @@
+diff --git a/dist/cjs/common/fetchdatatype.js b/dist/cjs/common/fetchdatatype.js
+index 3a8324edacd5b50672e5b57fb00c0b55acd91c62..6d8898c0952106cad370b7a5ef3bf4411a95db2b 100644
+--- a/dist/cjs/common/fetchdatatype.js
++++ b/dist/cjs/common/fetchdatatype.js
+@@ -13,6 +13,34 @@ exports.fetchDataType = void 0;
+  *     "blob" => Blob
+  */
+ async function fetchDataType(path, dataType) {
++    // OpenWar3: an `ow3mem:` url is an asset the page already holds (src/render/assetSolver.ts,
++    // a phone's): its bytes are handed over as they are, with no Blob made of them and no fetch.
++    const mem = globalThis.__OW3_MEM_FETCH__;
++    if (mem && typeof path === 'string' && path.startsWith('ow3mem:')) {
++        const bytes = mem(path);
++        if (!bytes) {
++            return { ok: false, error: 'Http Error', data: null };
++        }
++        if (dataType === 'image') {
++            path = URL.createObjectURL(new Blob([bytes]));
++        }
++        else {
++            let data;
++            if (dataType === 'text') {
++                data = new TextDecoder().decode(bytes);
++            }
++            else if (dataType === 'bytes') {
++                data = bytes;
++            }
++            else if (dataType === 'blob') {
++                data = new Blob([bytes]);
++            }
++            else {
++                data = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
++            }
++            return { ok: true, data };
++        }
++    }
+     if (dataType === 'image') {
+         // Promise wrapper for an image load.
+         return new Promise((resolve) => {
 diff --git a/dist/cjs/parsers/blp/image.js b/dist/cjs/parsers/blp/image.js
-index fd7fc96..508cfe3 100644
+index fd7fc9692024ec8dbc94b8a2578b656b5b158660..508cfe321062d48d99af89f2a228911c0640ce44 100644
 --- a/dist/cjs/parsers/blp/image.js
 +++ b/dist/cjs/parsers/blp/image.js
 @@ -64,7 +64,13 @@ class BlpImage {
@@ -17,6 +56,75 @@ index fd7fc96..508cfe3 100644
              const jpegImage = new jpg_js_1.JpegImage();
              data.set(jpgHeader);
              data.set(uint8array.subarray(offset, offset + size), jpgHeader.length);
+diff --git a/dist/cjs/parsers/mdlx/animations.js b/dist/cjs/parsers/mdlx/animations.js
+index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767aedbaac29 100644
+--- a/dist/cjs/parsers/mdlx/animations.js
++++ b/dist/cjs/parsers/mdlx/animations.js
+@@ -24,6 +24,29 @@ class Animation {
+         this.name = name;
+         this.interpolationType = interpolationType;
+         this.globalSequenceId = stream.readInt32();
++        // OpenWar3: every key's value (and its two tangents) is a VIEW into one array per track,
++        // not an array of its own. A loaded match holds ~1.7 million of these (a Mini RPG load:
++        // ~180 MB of typed-array objects and their buffers), and a phone's 32-bit renderer has
++        // little room for that; the numbers are the same, read the same way.
++        const per = this.ow3Per;
++        if (per) {
++            const all = new this.ow3Typed(tracksCount * per * (interpolationType > 1 ? 3 : 1));
++            let at = 0;
++            const next = () => {
++                const v = all.subarray(at, at + per);
++                at += per;
++                return per === 1 && this.ow3Typed === Uint32Array ? stream.readUint32Array(v) : stream.readFloat32Array(v);
++            };
++            for (let i = 0; i < tracksCount; i++) {
++                frames.push(stream.readInt32());
++                values.push(next());
++                if (interpolationType > 1) {
++                    inTans.push(next());
++                    outTans.push(next());
++                }
++            }
++            return;
++        }
+         for (let i = 0; i < tracksCount; i++) {
+             frames.push(stream.readInt32());
+             values.push(this.readMdxValue(stream));
+@@ -162,6 +185,8 @@ class UintAnimation extends Animation {
+     }
+ }
+ exports.UintAnimation = UintAnimation;
++UintAnimation.prototype.ow3Per = 1; // OpenWar3: see Animation.readMdx
++UintAnimation.prototype.ow3Typed = Uint32Array;
+ /**
+  * A float animation
+  */
+@@ -180,6 +205,8 @@ class FloatAnimation extends Animation {
+     }
+ }
+ exports.FloatAnimation = FloatAnimation;
++FloatAnimation.prototype.ow3Per = 1; // OpenWar3: see Animation.readMdx
++FloatAnimation.prototype.ow3Typed = Float32Array;
+ /**
+  * A vector 3 animation.
+  */
+@@ -198,6 +225,8 @@ class Vector3Animation extends Animation {
+     }
+ }
+ exports.Vector3Animation = Vector3Animation;
++Vector3Animation.prototype.ow3Per = 3; // OpenWar3: see Animation.readMdx
++Vector3Animation.prototype.ow3Typed = Float32Array;
+ /**
+  * A vector 4 animation.
+  */
+@@ -216,4 +245,6 @@ class Vector4Animation extends Animation {
+     }
+ }
+ exports.Vector4Animation = Vector4Animation;
++Vector4Animation.prototype.ow3Per = 4; // OpenWar3: see Animation.readMdx
++Vector4Animation.prototype.ow3Typed = Float32Array;
+ //# sourceMappingURL=animations.js.map
+\ No newline at end of file
 diff --git a/dist/cjs/parsers/mdlx/layer.js b/dist/cjs/parsers/mdlx/layer.js
 index f9e7f8614096ec0da6a9b2dd7cb827777aff4bc1..bbecdac6514cfdcd07bc178f94eabbd90edf4882 100644
 --- a/dist/cjs/parsers/mdlx/layer.js
@@ -1527,6 +1635,44 @@ index b602f3b841d5cab7679b90e7505b6b5b64be9278..c412b5465f68e67d0425cea0a14f50c0
          for (const modification of this.modifications) {
              size += modification.getByteLength(useOptionalInts);
          }
+diff --git a/dist/cjs/viewer/gl/gl.js b/dist/cjs/viewer/gl/gl.js
+index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..185307e375fdf75008943e2de04544d00c2123ef 100644
+--- a/dist/cjs/viewer/gl/gl.js
++++ b/dist/cjs/viewer/gl/gl.js
+@@ -94,6 +94,7 @@ class WebGL {
+         if (shader && shader !== this.currentShader) {
+             let oldAttribs = 0;
+             const newAttribs = shader.attribsCount;
++            const previous = this.currentShader;
+             if (this.currentShader) {
+                 oldAttribs = this.currentShader.attribsCount;
+             }
+@@ -105,6 +106,25 @@ class WebGL {
+                 this.disableVertexAttribs(newAttribs, oldAttribs);
+             }
+             this.currentShader = shader;
++            // OpenWar3: …and what the PREVIOUS shader switched off of its own (below) is put back on
++            // for this one, where it falls inside this one's range: the ranges above assume every
++            // location under the count was left enabled.
++            if (previous && previous.ow3InstLocs) {
++                for (const loc of previous.ow3InstLocs) {
++                    if (loc < Math.min(newAttribs, oldAttribs)) {
++                        this.gl.enableVertexAttribArray(loc);
++                    }
++                }
++            }
++            // OpenWar3: a shader's per-INSTANCE attributes (a_i*, BatchGroup's instanced draw) are
++            // switched on only for that draw — enabled with no buffer behind them, every other
++            // draw with this shader would fail.
++            if (shader.ow3InstLocs === undefined) {
++                shader.ow3InstLocs = ['a_i0', 'a_i1', 'a_i2', 'a_i3', 'a_iColor'].map((n) => shader.attribs[n]).filter((l) => l !== undefined && l >= 0);
++            }
++            for (const loc of shader.ow3InstLocs) {
++                this.gl.disableVertexAttribArray(loc);
++            }
+         }
+     }
+     /**
 diff --git a/dist/cjs/viewer/grid.js b/dist/cjs/viewer/grid.js
 index f8f11b10761fef9f217186d917dc2582043a35b4..c1fd179cacf98132f4e3cac1ab0dca5af5c46415 100644
 --- a/dist/cjs/viewer/grid.js
@@ -2251,10 +2397,10 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..3101fe8514c3933b217efeeaa2f1397b
              solverParams.hd = true;
              // mdxHandler.loadEnv(viewer);
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206cf71ca1c 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..a5c921c0daee390e50013a8c048d42fcc90ec13c 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-@@ -15,18 +15,674 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
+@@ -15,18 +15,764 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
  const eventobjectsndemitter_1 = require("./eventobjectsndemitter");
  const geometryemitterfuncs_1 = require("./geometryemitterfuncs");
  const visibilityHeap = new Float32Array(1);
@@ -2334,10 +2480,22 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +    const ms = v === undefined ? 0 : v.poseBucket;
 +    return typeof ms === "number" && ms > 0 ? ms : OW3_POSE_BUCKET;
 +}
-+const OW3_POSE_CAP = 3000; // entries, across all models, before the cache is dropped whole
-+let ow3PoseCount = 0;
-+/** Every model holding a pose cache, so the cap can empty all of them. */
-+const ow3PoseModels = new Set();
++/**
++ * How much the poses of one viewer may hold, in bytes: their arrays, plus the bone texture that
++ * copies some of them to the GPU. `__OW3_VIDEO__.poseBudget` (bytes) overrides it, so what a
++ * different size costs can be MEASURED in a real match.
++ *
++ * It used to be a count — 3 000 poses, then everything dropped at once — and that cap stopped
++ * working after its first clear: a cleared model kept an EMPTY cache, and only a model with none
++ * at all was ever registered again, so nothing but the model that happened to trigger a clear was
++ * ever cleared after that. Twenty minutes of Test of Balance, whose every wave brings models
++ * nobody has seen yet, ended holding 270,773 poses, 2.4 GB of heap and 138,669 textures.
++ */
++const OW3_POSE_BUDGET = 128 * 1024 * 1024;
++/** A pose asked for within this many frames is never evicted, whatever the budget says: an
++ *  instance DRAWN this frame may be wearing its texture, and one may be drawn without being
++ *  re-posed for a few frames (Scene.update's `ow3StaticStride` / `ow3DynamicStride`). */
++const OW3_POSE_KEEP_FRAMES = 16;
 +/** Is Low Performance Mode asking for shared poses — and is this model drawn by a viewer that
 + *  wants them? The first half is read off the same global the texture and particle settings
 + *  travel on (src/render/videoQuality.ts `VideoBridge`). The second is the VIEWER's own opt-in
@@ -2510,17 +2668,12 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +    let cache = model.ow3PoseCache;
 +    if (cache === undefined) {
 +        cache = model.ow3PoseCache = new Map();
-+        ow3PoseModels.add(model);
 +    }
 +    const span = ow3Bucket();
 +    const bucket = Math.round(frame / span);
 +    const key = sequence * 1000000 + bucket;
 +    let pose = cache.get(key);
 +    if (pose === undefined) {
-+        if (ow3PoseCount >= OW3_POSE_CAP) {
-+            ow3ClearPoses(model);
-+            cache = model.ow3PoseCache;
-+        }
 +        const nodes = model.sortedGenericObjects.length;
 +        // `bones`/`rot`/`scl` are the COMPOSED skeleton in instance space — the second half of
 +        // this cache (issue #161). `bones` is what the bone texture is filled from and what the
@@ -2530,51 +2683,92 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +            trs: new Float32Array(nodes * 10), dirty: new Uint8Array(nodes),
 +            frame: bucket * span, filled: false,
 +            bones: null, rot: null, scl: null, texture: null, skeleton: false,
++            // The eviction list's half: whose it is, what it holds, when it was last asked for.
++            cache, key, bytes: 0, used: 0, dead: false, newer: null, older: null,
 +        };
 +        cache.set(key, pose);
-+        ow3PoseCount++;
++        ow3GrowPose(model.viewer, pose, nodes * 41);
 +    }
++    ow3TouchPose(model.viewer, pose);
 +    return pose;
 +}
 +/**
-+ * The bone textures of the generation of poses dropped at the LAST clear, still waiting to be
-+ * freed. A dropped pose's texture used to be left for the garbage collector — harmless when the
-+ * cache filled once a minute at 30 Hz, and not once every rung shares at its own rate: High's
-+ * 1/240 s buckets in a 300-unit fight drop the cache every few frames, and the textures piled up
-+ * at hundreds a second.
++ * The poses of one viewer, most recently asked for first — a doubly linked list through the
++ * poses themselves (`newer` / `older`), so asking for one is a handful of pointer writes.
 + *
-+ * Freed one clear LATE on purpose. A clear happens inside a frame's update, so an instance
-+ * updated earlier in that frame is still wearing a texture from the generation being dropped
-+ * and is about to be drawn with it. By the next clear every instance that is drawn has been
-+ * updated since (a drawn instance is updated before the draw, every frame), so nothing can be
-+ * holding the generation before.
++ * On the VIEWER and not in this module, so a match's poses go with the match: a list here would
++ * hold every model of the last map until the next one had filled the budget.
 + */
-+let ow3TexturesToFree = [];
-+/** Bumped by every clear. An instance may only go on wearing a pose it did not refresh this frame
-+ *  (`ow3LodSkip`) while the generation it was handed in is still the live one — the one-clear-late
-+ *  free above is only safe for an instance that is refreshed every frame. */
-+let ow3PoseGeneration = 0;
-+/** Drop every cached pose. Called when the cache has grown past its cap — the models whose
-+ *  poses are being asked for right now re-fill within a lap of their clips. */
-+function ow3ClearPoses(current) {
-+    ow3PoseGeneration++;
-+    for (const texture of ow3TexturesToFree) {
-+        texture.gl.deleteTexture(texture.texture);
++function ow3PosesOf(viewer) {
++    return viewer.ow3Poses || (viewer.ow3Poses = { newest: null, oldest: null, bytes: 0, count: 0, evicted: 0 });
++}
++function ow3UnlinkPose(list, pose) {
++    if (pose.newer !== null) {
++        pose.newer.older = pose.older;
 +    }
-+    ow3TexturesToFree = [];
-+    for (const model of ow3PoseModels) {
-+        for (const pose of model.ow3PoseCache.values()) {
-+            if (pose.texture !== null) {
-+                ow3TexturesToFree.push(pose.texture);
-+            }
++    else if (list.newest === pose) {
++        list.newest = pose.older;
++    }
++    if (pose.older !== null) {
++        pose.older.newer = pose.newer;
++    }
++    else if (list.oldest === pose) {
++        list.oldest = pose.newer;
++    }
++    pose.newer = pose.older = null;
++}
++/** This pose is worn this frame: first in the list, and safe from eviction for a while. */
++function ow3TouchPose(viewer, pose) {
++    pose.used = viewer.frame;
++    const list = ow3PosesOf(viewer);
++    if (list.newest === pose) {
++        return;
++    }
++    ow3UnlinkPose(list, pose);
++    pose.older = list.newest;
++    if (list.newest !== null) {
++        list.newest.newer = pose;
++    }
++    list.newest = pose;
++    if (list.oldest === null) {
++        list.oldest = pose;
++    }
++}
++/**
++ * Count what a pose has just taken, and make room for it: the poses nobody has asked for the
++ * longest go, texture and all, until the viewer is back inside its budget.
++ *
++ * Least recently used rather than everything at once, because a warm cache is worth having — the
++ * same scenes drew 15–24 % faster late in the match that found the leak, purely because it had
++ * every clip it needed. What goes first here is the last wave's models.
++ *
++ * A pose is only ever freed once it is OW3_POSE_KEEP_FRAMES old, so nothing on screen can be
++ * wearing it; an instance that comes back still holding one finds `dead` set and asks again.
++ */
++function ow3GrowPose(viewer, pose, bytes) {
++    const list = ow3PosesOf(viewer);
++    if (pose.bytes === 0) {
++        list.count++;
++    }
++    pose.bytes += bytes;
++    list.bytes += bytes;
++    const v = globalThis.__OW3_VIDEO__;
++    const budget = v !== undefined && v.poseBudget > 0 ? v.poseBudget : OW3_POSE_BUDGET;
++    while (list.bytes > budget) {
++        const old = list.oldest;
++        if (old === null || old === pose || viewer.frame - old.used < OW3_POSE_KEEP_FRAMES) {
++            break; // all that is left is on screen: a crowd bigger than the budget keeps its poses
 +        }
-+        model.ow3PoseCache = new Map();
-+    }
-+    ow3PoseModels.clear();
-+    ow3PoseCount = 0;
-+    if (current) {
-+        current.ow3PoseCache = new Map();
-+        ow3PoseModels.add(current);
++        ow3UnlinkPose(list, old);
++        old.cache.delete(old.key);
++        old.dead = true;
++        if (old.texture !== null) {
++            old.texture.gl.deleteTexture(old.texture.texture);
++            old.texture = null;
++        }
++        list.bytes -= old.bytes;
++        list.count--;
++        list.evicted++;
 +    }
 +}
 +/** OpenWar3 (issue #161): stand-in for a node's child list while the pose is in instance space. */
@@ -2594,6 +2788,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +        pose.bones = new Float32Array(nodes * 16);
 +        pose.rot = new Float32Array(nodes * 4);
 +        pose.scl = new Float32Array(nodes * 3);
++        ow3GrowPose(model.viewer, pose, nodes * 92);
 +    }
 +    pose.bones.set(instance.worldMatrices);
 +    const instNodes = instance.nodes; // node order, like `worldMatrices` — see ow3ObjectNodes
@@ -2614,6 +2809,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +    if (ow3Billboards(model) === null) {
 +        if (pose.texture === null && instance.boneTexture) {
 +            pose.texture = new datatexture_1.default(model.viewer.gl, 4, model.bones.length * 4, 1);
++            ow3GrowPose(model.viewer, pose, model.bones.length * 64);
 +        }
 +        if (pose.texture) {
 +            pose.texture.bindAndUpdate(pose.bones);
@@ -2695,8 +2891,8 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +    }
 +}
 +/**
-+ * OpenWar3: Animation Quality: Low's distance LOD — may this instance go on wearing the shared
-+ * pose it last refreshed instead of refreshing it this frame?
++ * OpenWar3: may this instance go on wearing the shared pose it last refreshed instead of
++ * refreshing it this frame?
 + *
 + * Only an instance on the SHARED-SKELETON path, because that is the one whose position does not
 + * live in its bone matrices: its body is placed by the instance matrix in the shader
@@ -2705,30 +2901,70 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 + * What it still owes the world this frame — emitters, sounds, attached models, all placed off
 + * the instance's NEW matrix — `ow3Pose` pays through `ow3ComposeObjectNodes` as a replay does.
 + *
-+ * The app says where and how much through `__OW3_VIDEO__.poseLod` = { x, y, r, ms }: an instance
-+ * farther than `r` from the camera's focus (x, y) refreshes at most every `ms` of its own clock
-+ * (src/render/videoQuality.ts POSE_LOD_MS). Never while a clip is fading into another, never across
-+ * a change of clip or of pose space, and never once the cache has been cleared under the pose.
++ * Two things ask for it, and the slower rate wins:
++ *
++ *   · the CLIP (`ow3PoseMs`, set by the app beside `setSequence` and cleared by the next one): a
++ *     body rotting on the ground, an aura looping at somebody's feet — src/render/videoQuality.ts
++ *     `steadyPose`;
++ *   · the DISTANCE, on Animation Quality: Low: `__OW3_VIDEO__.poseLod` = { x, y, r, ms }, for an
++ *     instance farther than `r` from the camera's focus (x, y) (POSE_LOD_MS).
++ *
++ * The interval is the instance's own clock, and its FRAME too, which is not always the same
++ * thing: the app scrubs some clips by hand (a script's BlzSetSpecialEffectTime, a corpse's
++ * double-speed rot). Never while a clip is fading into another, never across a change of clip or
++ * of pose space, and never in a pose that has been evicted.
 + */
 +function ow3LodSkip(instance) {
++    const pose = instance.ow3LodPose;
++    if (pose === null || pose === undefined) {
++        return false;
++    }
 +    const v = globalThis.__OW3_VIDEO__;
 +    const lod = v === undefined ? undefined : v.poseLod;
-+    if (lod === undefined || lod === null || !(lod.ms > 0)) {
-+        return false;
++    const steady = instance.ow3PoseMs > 0 && !(v !== undefined && v.noSteadyPose);
++    let ms = steady ? instance.ow3PoseMs : 0;
++    if (lod !== undefined && lod !== null && lod.ms > ms) {
++        const p = instance.worldLocation;
++        const dx = p[0] - lod.x;
++        const dy = p[1] - lod.y;
++        if (dx * dx + dy * dy > lod.r * lod.r) {
++            ms = lod.ms;
++        }
 +    }
-+    const pose = instance.ow3LodPose;
-+    if (pose === null || pose === undefined || !instance.ow3LocalPose || instance.ow3PoseReset
++    if (!(ms > 0) || pose.dead || !instance.ow3LocalPose || instance.ow3PoseReset
 +        || instance.blendRemaining > 0 || instance.ow3LodSeq !== instance.sequence || instance.ow3LookAt
-+        || instance.ow3PoseGen !== ow3PoseGeneration || !ow3SharePoses(instance.model)) {
++        || !ow3SharePoses(instance.model)) {
 +        return false;
 +    }
-+    if (instance.counter - instance.ow3LodAt >= lod.ms || instance.counter < instance.ow3LodAt) {
++    const since = instance.counter - instance.ow3LodAt;
++    const moved = instance.frame - instance.ow3LodRaw;
++    if (since >= ms || since < 0 || moved >= ms || moved <= -ms) {
 +        return false;
 +    }
-+    const p = instance.worldLocation;
-+    const dx = p[0] - lod.x;
-+    const dy = p[1] - lod.y;
-+    return dx * dx + dy * dy > lod.r * lod.r;
++    // A clip that has just played out stops both clocks (ow3AdvanceClock), so its last pose has to
++    // be taken now: waited for, a body would lie for ever a step short of where it fell.
++    if (moved !== 0 && instance.frame >= instance.model.sequences[instance.sequence].interval[1]) {
++        return false;
++    }
++    ow3TouchPose(instance.model.viewer, pose); // still worn, so still not to be evicted
++    return true;
++}
++/**
++ * The frame a steady clip is posed at: the start of its `ow3PoseMs` step, so that every instance
++ * of the model asks for one of a few dozen poses rather than one of hundreds. An aura's whole
++ * loop is then cached within a lap or two, and thirty of them at thirty phases share it. Every
++ * rung's bucket divides both rates evenly, so the step is a bucket of that rung's own.
++ *
++ * The LAST frame is itself: a clip that has played out holds exactly the pose it ended on.
++ */
++function ow3SteadyFrame(instance, frame) {
++    const ms = instance.ow3PoseMs;
++    const v = globalThis.__OW3_VIDEO__;
++    if (!(ms > 0) || (v !== undefined && v.noSteadyPose)) {
++        return frame;
++    }
++    const interval = instance.model.sequences[instance.sequence].interval;
++    return frame >= interval[1] ? frame : Math.max(interval[0], Math.floor(frame / ms) * ms);
 +}
 +const ow3Quat = gl_matrix_1.quat.create();
 +const ow3Inverse = gl_matrix_1.mat4.create();
@@ -2929,7 +3165,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
          this.attachments = [];
          this.particleEmitters = [];
          this.particleEmitters2 = [];
-@@ -48,12 +704,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -48,12 +794,60 @@ class MdxModelInstance extends modelinstance_1.default {
          // Any later non-forced update can then use variancy to skip updating things.
          // It is set to true every time the sequence is set with setSequence().
          this.forced = true;
@@ -2990,7 +3226,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -216,45 +920,222 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -216,45 +1010,222 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -3051,7 +3287,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +        // which is the one pass that must write every node whatever the tracks say.
 +        let pose = null;
 +        if (!this.ow3PoseReset && !blending && ow3LookNode < 0 && sequence !== -1 && ow3SharePoses(model) && ow3Shareable(model)) {
-+            pose = ow3PoseFor(model, sequence, frame);
++            pose = ow3PoseFor(model, sequence, ow3SteadyFrame(this, frame));
 +        }
 +        // OpenWar3 (issue #161): …and whether the COMPOSED skeleton is shared too, which is the
 +        // half that takes the per-instance node walk away entirely. It means this instance's node
@@ -3063,7 +3299,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +            this.forced = forced = true;
 +            this.ow3PoseReset = true;
 +            this.ow3BonesUploaded = false;
-+            pose = wantLocal ? ow3PoseFor(model, sequence, frame) : null;
++            pose = wantLocal ? ow3PoseFor(model, sequence, ow3SteadyFrame(this, frame)) : null;
 +        }
 +        const skeleton = wantLocal && pose !== null && !this.ow3PoseReset ? pose : null;
 +        const replaySkeleton = skeleton !== null && skeleton.skeleton;
@@ -3182,7 +3418,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +                        sc[1] += (snapshot[s + 8] - sc[1]) * blendInv;
 +                        sc[2] += (snapshot[s + 9] - sc[2]) * blendInv;
 +                    }
-                 }
++                }
 +                // OpenWar3 (issue #161): this instance is the one sampling this bucket, so what
 +                // it sampled becomes the bucket's pose for everybody else in it.
 +                if (fillPose) {
@@ -3201,11 +3437,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +                    trs[s + 8] = sc[1];
 +                    trs[s + 9] = sc[2];
 +                    pose.dirty[i] = 1;
-+                }
-+            }
+                 }
+             }
 +            if (i === ow3LookNode) {
 +                wasDirty = true; // OpenWar3 (issue #376): aimed every frame, the target moves
-             }
++            }
              node.wasDirty = wasDirty;
              // If this is a forced update, or this node's local data was updated, or the parent node was updated, do a full world update.
              if (wasDirty) {
@@ -3226,7 +3462,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -262,13 +1143,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -262,13 +1233,60 @@ class MdxModelInstance extends modelinstance_1.default {
              }
              // Recalculate and update child nodes.
              // Note that this only affects normal nodes such as instances, and not skeletal nodes.
@@ -3272,7 +3508,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +            this.ow3LodSeq = sequence;
 +            this.ow3LodFrame = poseFrame;
 +            this.ow3LodAt = counter;
-+            this.ow3PoseGen = ow3PoseGeneration;
++            this.ow3LodRaw = frame;
 +        }
 +        else if (this.ow3SharedBones) {
 +            this.ow3SharedTexture = null;
@@ -3288,7 +3524,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1290,219 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1380,219 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -3510,7 +3746,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1528,20 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1618,21 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -3519,10 +3755,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
 +    ow3Pose(dt) {
 +        const sequenceId = this.sequence;
          const forced = this.forced;
-+        // OpenWar3: a far instance on Animation Quality: Low keeps last refresh's pose (see
-+        // ow3LodSkip). `forced` does not stop it: on the shared path a MOVE is the instance
-+        // matrix, which the shader and the object-node pass below already take fresh — the
-+        // sequence-change kind of forced is `ow3PoseReset`, and that one does.
++        // OpenWar3: a steady clip (a corpse, a looping aura) and a far instance on Animation
++        // Quality: Low keep last refresh's pose (see ow3LodSkip). `forced` does not stop
++        // it: on the shared path a MOVE is the instance matrix, which the shader and the
++        // object-node pass below already take fresh — the sequence-change kind of forced is
++        // `ow3PoseReset`, and that one does.
 +        if (sequenceId !== -1 && ow3LodSkip(this)) {
 +            ow3ComposeObjectNodes(this, this.ow3LodPose, dt, sequenceId, this.ow3LodFrame, this.counter, this.ow3LodPlan);
 +            this.forced = false;
@@ -3531,7 +3768,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1557,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1648,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -3544,7 +3781,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
          return this;
      }
      /**
-@@ -436,6 +1578,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1669,12 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -3557,7 +3794,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1593,86 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1684,87 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -3580,6 +3817,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..b6dbad4e40e47874c5a48eefb45fe206
          this.resetAttachments();
          this.forced = true;
 +        this.ow3PoseReset = true; // OpenWar3 (issue #161): a new clip rewrites every local
++        this.ow3PoseMs = 0; // OpenWar3: a slower pose rate is asked for per CLIP (ow3LodSkip)
 +        return this;
 +    }
 +    /**
@@ -4175,6 +4413,21 @@ index 49733805785c0ef269901d8928e47a953ada93a9..a560c541c94774b7994174be63f266e9
  
    gl_Position = u_VP * vec4(position, 1.0);
  }
+diff --git a/dist/cjs/viewer/handlers/w3x/doodad.js b/dist/cjs/viewer/handlers/w3x/doodad.js
+index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea469d8a0ae 100644
+--- a/dist/cjs/viewer/handlers/w3x/doodad.js
++++ b/dist/cjs/viewer/handlers/w3x/doodad.js
+@@ -14,6 +14,10 @@ class Doodad extends widget_1.Widget {
+         instance.rotateLocal(gl_matrix_1.quat.setAxisAngle(gl_matrix_1.quat.create(), gl_matrix_addon_1.VEC3_UNIT_Z, doodad.angle));
+         instance.scale(doodad.scale);
+         instance.setScene(map.worldScene);
++        // OpenWar3: map furniture. Off camera it keeps no clock (Scene.update's hidden pass skips
++        // it), since an idle sway nobody watched needs no catching up — until a clip that ENDS is
++        // set on it (a tree felled: ModelInstance.setSequence), which makes it an ordinary instance.
++        instance.ow3Static = true;
+         this.instance = instance;
+         this.row = row;
+     }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
 index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88be2463baf 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
@@ -5724,6 +5977,27 @@ index 3839c8af5d3f624640e87bec6d447483f9d706bf..5f1ae14a98b5bf0791333865a04bf302
  
      gl_Position = vec4(0.0);
    }
+diff --git a/dist/cjs/viewer/handlers/w3x/terrainmodel.js b/dist/cjs/viewer/handlers/w3x/terrainmodel.js
+index 4a294da54805e3f68808ce0f86bfd33bbb1f5fb7..1dab0bb800abee33c383731b24350f27d71b88c5 100644
+--- a/dist/cjs/viewer/handlers/w3x/terrainmodel.js
++++ b/dist/cjs/viewer/handlers/w3x/terrainmodel.js
+@@ -69,8 +69,16 @@ class TerrainModel {
+         this.texturesOffset = texturesOffset;
+         this.instances = locations.length / 3;
+         this.vao = vao;
++        // OpenWar3: where every piece of this model stands, for a phone's cull (render).
++        this.ow3Locations = locations;
+     }
+     render(shader) {
++        // OpenWar3: a phone skips a cliff model none of whose pieces stands in terrain the camera
++        // can see (`ow3CliffVisible`, the host's — render/terrainCull.ts): a map has dozens of these
++        // models, each a draw call every frame, and a view shows a few of them.
++        if (this.map.ow3CliffVisible && !this.map.ow3CliffVisible(this)) {
++            return;
++        }
+         const viewer = this.map.viewer;
+         const gl = viewer.gl;
+         const webgl = viewer.webgl;
 diff --git a/dist/cjs/viewer/modelinstance.js b/dist/cjs/viewer/modelinstance.js
 index 95256d9c030a86e6254af29d858b2e848d6ef19a..c2ce869918a1e6ffab0200d46995f785db4d1e44 100644
 --- a/dist/cjs/viewer/modelinstance.js
@@ -5740,7 +6014,7 @@ index 95256d9c030a86e6254af29d858b2e848d6ef19a..c2ce869918a1e6ffab0200d46995f785
      updateAnimations(_dt) {
      }
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..15ba5c4fc5bacbf5c6b74be31ded3474e6b5c52b 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..f8c1bd5753760c27ef9d792f390015ced90c50b4 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -13,6 +13,21 @@ const emittedobjectupdater_1 = require("./emittedobjectupdater");
@@ -5802,7 +6076,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..15ba5c4fc5bacbf5c6b74be31ded3474
                  this.visibleCells += 1;
                  for (const instance of cell.instances) {
                      // If an instance is rendered, wasn't updated on this frame, and has no parent, update it.
-@@ -179,11 +213,61 @@ class Scene {
+@@ -179,11 +213,63 @@ class Scene {
                      // Note that the update frame is needed because instances can exist in any number of cells at the same time.
                      if (instance.rendered && instance.updateFrame < frame && !instance.parent) {
                          instance.updateFrame = frame;
@@ -5816,7 +6090,9 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..15ba5c4fc5bacbf5c6b74be31ded3474
 +                        // follows it every frame (u_instance), so only the clip steps at 30 Hz.
 +                        const dStride = this.ow3DynamicStride ?? 1;
 +                        const stride = instance.ow3Static ? sStride : dStride > 1 && instance.ow3LocalPose === true && instance.ow3SharedTexture && instance.children.length === 0 ? dStride : 1;
-+                        if (stride > 1 && (frame + (instance.ow3Phase ?? (instance.ow3Phase = (Math.random() * 4) | 0))) % stride !== 0 && instance.ow3Frame !== undefined) {
++                        if (stride > 1 && (frame + (instance.ow3Phase ?? (instance.ow3Phase = (Math.random() * 4) | 0))) % stride !== 0 && instance.ow3Frame !== undefined
++                            // …but never in a pose evicted while the camera was away (ow3GrowPose).
++                            && !(instance.ow3LodPose && instance.ow3LodPose.dead)) {
 +                            if (instance.isVisible(camera)) {
 +                                this.renderInstance(instance);
 +                            }
@@ -5865,7 +6141,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..15ba5c4fc5bacbf5c6b74be31ded3474
          // Sort the visible instances based on depth.
          instances.length = this.visibleInstances;
          instances.sort((a, b) => a.depth - b.depth);
-@@ -222,6 +306,39 @@ class Scene {
+@@ -222,6 +308,39 @@ class Scene {
       */
      renderOpaque() {
          const instances = this.instances;
@@ -5951,185 +6227,3 @@ index 2ae99b7f8f6167035bd01cf13339de280c3f402c..64281c010591f82e43696323f024f66e
          let computedLocation;
          let computedRotation;
          let computedScaling;
-diff --git a/dist/cjs/parsers/mdlx/animations.js b/dist/cjs/parsers/mdlx/animations.js
-index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767aedbaac29 100644
---- a/dist/cjs/parsers/mdlx/animations.js
-+++ b/dist/cjs/parsers/mdlx/animations.js
-@@ -24,6 +24,29 @@ class Animation {
-         this.name = name;
-         this.interpolationType = interpolationType;
-         this.globalSequenceId = stream.readInt32();
-+        // OpenWar3: every key's value (and its two tangents) is a VIEW into one array per track,
-+        // not an array of its own. A loaded match holds ~1.7 million of these (a Mini RPG load:
-+        // ~180 MB of typed-array objects and their buffers), and a phone's 32-bit renderer has
-+        // little room for that; the numbers are the same, read the same way.
-+        const per = this.ow3Per;
-+        if (per) {
-+            const all = new this.ow3Typed(tracksCount * per * (interpolationType > 1 ? 3 : 1));
-+            let at = 0;
-+            const next = () => {
-+                const v = all.subarray(at, at + per);
-+                at += per;
-+                return per === 1 && this.ow3Typed === Uint32Array ? stream.readUint32Array(v) : stream.readFloat32Array(v);
-+            };
-+            for (let i = 0; i < tracksCount; i++) {
-+                frames.push(stream.readInt32());
-+                values.push(next());
-+                if (interpolationType > 1) {
-+                    inTans.push(next());
-+                    outTans.push(next());
-+                }
-+            }
-+            return;
-+        }
-         for (let i = 0; i < tracksCount; i++) {
-             frames.push(stream.readInt32());
-             values.push(this.readMdxValue(stream));
-@@ -162,6 +185,8 @@ class UintAnimation extends Animation {
-     }
- }
- exports.UintAnimation = UintAnimation;
-+UintAnimation.prototype.ow3Per = 1; // OpenWar3: see Animation.readMdx
-+UintAnimation.prototype.ow3Typed = Uint32Array;
- /**
-  * A float animation
-  */
-@@ -180,6 +205,8 @@ class FloatAnimation extends Animation {
-     }
- }
- exports.FloatAnimation = FloatAnimation;
-+FloatAnimation.prototype.ow3Per = 1; // OpenWar3: see Animation.readMdx
-+FloatAnimation.prototype.ow3Typed = Float32Array;
- /**
-  * A vector 3 animation.
-  */
-@@ -198,6 +225,8 @@ class Vector3Animation extends Animation {
-     }
- }
- exports.Vector3Animation = Vector3Animation;
-+Vector3Animation.prototype.ow3Per = 3; // OpenWar3: see Animation.readMdx
-+Vector3Animation.prototype.ow3Typed = Float32Array;
- /**
-  * A vector 4 animation.
-  */
-@@ -216,4 +245,6 @@ class Vector4Animation extends Animation {
-     }
- }
- exports.Vector4Animation = Vector4Animation;
-+Vector4Animation.prototype.ow3Per = 4; // OpenWar3: see Animation.readMdx
-+Vector4Animation.prototype.ow3Typed = Float32Array;
- //# sourceMappingURL=animations.js.map
-\ No newline at end of file
-diff --git a/dist/cjs/common/fetchdatatype.js b/dist/cjs/common/fetchdatatype.js
-index 3a8324edacd5b50672e5b57fb00c0b55acd91c62..6d8898c0952106cad370b7a5ef3bf4411a95db2b 100644
---- a/dist/cjs/common/fetchdatatype.js
-+++ b/dist/cjs/common/fetchdatatype.js
-@@ -13,6 +13,34 @@ exports.fetchDataType = void 0;
-  *     "blob" => Blob
-  */
- async function fetchDataType(path, dataType) {
-+    // OpenWar3: an `ow3mem:` url is an asset the page already holds (src/render/assetSolver.ts,
-+    // a phone's): its bytes are handed over as they are, with no Blob made of them and no fetch.
-+    const mem = globalThis.__OW3_MEM_FETCH__;
-+    if (mem && typeof path === 'string' && path.startsWith('ow3mem:')) {
-+        const bytes = mem(path);
-+        if (!bytes) {
-+            return { ok: false, error: 'Http Error', data: null };
-+        }
-+        if (dataType === 'image') {
-+            path = URL.createObjectURL(new Blob([bytes]));
-+        }
-+        else {
-+            let data;
-+            if (dataType === 'text') {
-+                data = new TextDecoder().decode(bytes);
-+            }
-+            else if (dataType === 'bytes') {
-+                data = bytes;
-+            }
-+            else if (dataType === 'blob') {
-+                data = new Blob([bytes]);
-+            }
-+            else {
-+                data = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
-+            }
-+            return { ok: true, data };
-+        }
-+    }
-     if (dataType === 'image') {
-         // Promise wrapper for an image load.
-         return new Promise((resolve) => {
-diff --git a/dist/cjs/viewer/gl/gl.js b/dist/cjs/viewer/gl/gl.js
-index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..185307e375fdf75008943e2de04544d00c2123ef 100644
---- a/dist/cjs/viewer/gl/gl.js
-+++ b/dist/cjs/viewer/gl/gl.js
-@@ -94,6 +94,7 @@ class WebGL {
-         if (shader && shader !== this.currentShader) {
-             let oldAttribs = 0;
-             const newAttribs = shader.attribsCount;
-+            const previous = this.currentShader;
-             if (this.currentShader) {
-                 oldAttribs = this.currentShader.attribsCount;
-             }
-@@ -105,6 +106,25 @@ class WebGL {
-                 this.disableVertexAttribs(newAttribs, oldAttribs);
-             }
-             this.currentShader = shader;
-+            // OpenWar3: …and what the PREVIOUS shader switched off of its own (below) is put back on
-+            // for this one, where it falls inside this one's range: the ranges above assume every
-+            // location under the count was left enabled.
-+            if (previous && previous.ow3InstLocs) {
-+                for (const loc of previous.ow3InstLocs) {
-+                    if (loc < Math.min(newAttribs, oldAttribs)) {
-+                        this.gl.enableVertexAttribArray(loc);
-+                    }
-+                }
-+            }
-+            // OpenWar3: a shader's per-INSTANCE attributes (a_i*, BatchGroup's instanced draw) are
-+            // switched on only for that draw — enabled with no buffer behind them, every other
-+            // draw with this shader would fail.
-+            if (shader.ow3InstLocs === undefined) {
-+                shader.ow3InstLocs = ['a_i0', 'a_i1', 'a_i2', 'a_i3', 'a_iColor'].map((n) => shader.attribs[n]).filter((l) => l !== undefined && l >= 0);
-+            }
-+            for (const loc of shader.ow3InstLocs) {
-+                this.gl.disableVertexAttribArray(loc);
-+            }
-         }
-     }
-     /**
-diff --git a/dist/cjs/viewer/handlers/w3x/doodad.js b/dist/cjs/viewer/handlers/w3x/doodad.js
-index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea469d8a0ae 100644
---- a/dist/cjs/viewer/handlers/w3x/doodad.js
-+++ b/dist/cjs/viewer/handlers/w3x/doodad.js
-@@ -14,6 +14,10 @@ class Doodad extends widget_1.Widget {
-         instance.rotateLocal(gl_matrix_1.quat.setAxisAngle(gl_matrix_1.quat.create(), gl_matrix_addon_1.VEC3_UNIT_Z, doodad.angle));
-         instance.scale(doodad.scale);
-         instance.setScene(map.worldScene);
-+        // OpenWar3: map furniture. Off camera it keeps no clock (Scene.update's hidden pass skips
-+        // it), since an idle sway nobody watched needs no catching up — until a clip that ENDS is
-+        // set on it (a tree felled: ModelInstance.setSequence), which makes it an ordinary instance.
-+        instance.ow3Static = true;
-         this.instance = instance;
-         this.row = row;
-     }
-diff --git a/dist/cjs/viewer/handlers/w3x/terrainmodel.js b/dist/cjs/viewer/handlers/w3x/terrainmodel.js
-index 4a294da54805e3f68808ce0f86bfd33bbb1f5fb7..1dab0bb800abee33c383731b24350f27d71b88c5 100644
---- a/dist/cjs/viewer/handlers/w3x/terrainmodel.js
-+++ b/dist/cjs/viewer/handlers/w3x/terrainmodel.js
-@@ -69,8 +69,16 @@ class TerrainModel {
-         this.texturesOffset = texturesOffset;
-         this.instances = locations.length / 3;
-         this.vao = vao;
-+        // OpenWar3: where every piece of this model stands, for a phone's cull (render).
-+        this.ow3Locations = locations;
-     }
-     render(shader) {
-+        // OpenWar3: a phone skips a cliff model none of whose pieces stands in terrain the camera
-+        // can see (`ow3CliffVisible`, the host's — render/terrainCull.ts): a map has dozens of these
-+        // models, each a draw call every frame, and a view shows a few of them.
-+        if (this.map.ow3CliffVisible && !this.map.ow3CliffVisible(this)) {
-+            return;
-+        }
-         const viewer = this.map.viewer;
-         const gl = viewer.gl;
-         const webgl = viewer.webgl;

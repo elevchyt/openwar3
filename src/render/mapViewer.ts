@@ -178,7 +178,7 @@ import { perfLog } from "../dev/perfLog";
 declare const __OW3_VERSION__: string;
 declare const __OW3_COMMIT__: string;
 declare const __OW3_SIM_FINGERPRINT__: string;
-import { aimModelLod, aimPoseLod, animStride, antialiasing, renderSize, videoSettings } from "./videoQuality";
+import { aimModelLod, aimPoseLod, animStride, antialiasing, renderSize, steadyPose, videoSettings } from "./videoQuality";
 import { installModelLod } from "./modelLod";
 import { Occlusion, type OccluderWidget } from "./occlusion";
 import { DoodadScale, type ScaledDoodad } from "./doodadScale";
@@ -10385,6 +10385,7 @@ export class MapViewerScene {
       const idle = this.sizedSeq(inst, "stand", fx.anim);
       inst.setSequence(idle >= 0 ? idle : this.effectSequence(inst));
       inst.setSequenceLoopMode(2);
+      if (!fx.carry) steadyPose(inst, "effect"); // a carrier's bones are holding a body up
     }
     inst.show();
     this.buffFx.set(key, inst);
@@ -10424,6 +10425,8 @@ export class MapViewerScene {
     if (stand < 0) return;
     inst.setSequence(stand);
     inst.setSequenceLoopMode(2); // the steady state: loop for the buff's lifetime
+    // …unless it is a carrier (trackCarrier): a body hangs from its bones, and would step with them.
+    if (![...this.rides.values()].some((r) => r.inst === inst)) steadyPose(inst, "effect");
   }
 
   /** The attachment node on `host` for a buff's `Targetattach` tokens. WC3 names these
@@ -10577,6 +10580,7 @@ export class MapViewerScene {
       // No Birth to play out: it just loops the one clip it has, for as long as it lives.
       inst.setSequence(this.effectSequence(inst));
       inst.setSequenceLoopMode(2);
+      steadyPose(inst, "effect");
       fx.standing = true;
     }
     fx.inst = inst;
@@ -10819,6 +10823,7 @@ export class MapViewerScene {
           fx.standing = true;
           inst.setSequence(fx.standIdx);
           inst.setSequenceLoopMode(2); // the steady state: loop until the script destroys it
+          steadyPose(inst, "effect");
         }
       } else {
         this.soundSpecialFx(fx, inst, true);
@@ -19541,6 +19546,7 @@ export class MapViewerScene {
       updatedParticles?: number;
       visibleInstances?: number;
       promiseMap?: Map<string, unknown>;
+      ow3Poses?: { bytes: number; count: number; evicted: number };
     };
     const scene = this.viewer.map?.worldScene as unknown as
       | { instances?: unknown[]; emittedObjectUpdater?: { objects?: unknown[]; alive?: number } }
@@ -19596,6 +19602,11 @@ export class MapViewerScene {
       emittedAlive: scene?.emittedObjectUpdater?.alive ?? 0,
       resources: v.resources?.length ?? 0,
       loading: v.promiseMap?.size ?? 0,
+      // The shared pose cache (docs/video-options.md): what it holds, and how many poses it has let
+      // go. It once leaked 2.4 GB over twenty minutes with no row here to say so.
+      poses: v.ow3Poses?.count ?? 0,
+      posesMB: Math.round((v.ow3Poses?.bytes ?? 0) / 1048576),
+      posesEvicted: v.ow3Poses?.evicted ?? 0,
       // --- the page ---
       domNodes: document.getElementsByTagName("*").length,
       // --- audio (see SoundBoard.perfCounts) ---

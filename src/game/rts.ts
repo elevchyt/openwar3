@@ -81,6 +81,7 @@ import { WorldOverlays, healthBarsVisibility, type HoverLine, type BarAbility, t
 import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
 import { mobilePerf } from "../render/mobilePerf";
+import { steadyPose } from "../render/videoQuality";
 
 /** What the single-player dev tools can do to the local player's side (RtsController.cheat). */
 export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat" | "novictory" | "nodefeat";
@@ -7096,12 +7097,14 @@ export class RtsController {
     if (seq >= 0) {
       c.instance.setSequence(seq);
       c.instance.setSequenceLoopMode(SequenceLoopMode.ModelDefined); // play once, then hold the pose
+      steadyPose(c.instance, "corpse");
       c.phase = stage;
       c.phaseT = 0;
     } else if (stage === "flesh") {
       this.enterDecay(c, "bone"); // no flesh clip → straight to bones
     } else {
       c.phase = "bone"; // no bone clip either → hold the current frame as "bones"
+      steadyPose(c.instance, "corpse");
       c.phaseT = 0;
     }
   }

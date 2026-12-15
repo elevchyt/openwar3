@@ -78,6 +78,11 @@ export interface VideoBridge {
    * turns (`POSE_BUCKET_MS`: 1/240 s on High, 1/60 on Medium, 1/30 on Low).
    */
   poseBucket: number;
+  /** How much the shared poses may hold, in bytes (`OW3_POSE_BUDGET` in the viewer patch when
+   *  absent). A measuring knob. */
+  poseBudget?: number;
+  /** Poses every clip on every frame, `steadyPose` or not — the A/B switch for it. */
+  noSteadyPose?: boolean;
   /**
    * Animation Quality: Low's distance LOD (`POSE_LOD_MS`), or null on the rungs without one: an
    * instance farther than `r` from the camera's focus (`x`, `y`) refreshes its shared pose at
@@ -140,6 +145,32 @@ const POSE_BUCKET_MS: Record<Quality, number> = { high: 1000 / 240, medium: 1000
  * outer half refreshed every 4th frame, 3.2 ms with everything past 400 units every 4th.
  */
 const POSE_LOD_MS: Record<Quality, number> = { high: 0, medium: 0, low: 1000 / 15 };
+
+/**
+ * How often a STEADY clip refreshes its pose, in ms of its own clock, on every rung. OURS.
+ *
+ * Late in a long match most of what is animated is not units: twenty minutes into Test of Balance
+ * ~30 corpses lay about and ~40 buff models looped at the heroes' feet, against ~30 units — and a
+ * corpse cost exactly what a living unit did. Neither is worth a pose a frame:
+ *
+ *   corpse — once it has FALLEN. The Death clip plays in full; after it, flesh takes tens of
+ *            seconds to rot and bones do not move at all.
+ *   effect — a buff's or a script's model in its looping Stand. Its Birth and its Death are the
+ *            flash the player looks at, and play in full. 30 Hz is about the rate an MDX's tracks
+ *            are authored at.
+ *
+ * Only the skeleton steps. Where the model stands, its particles and what hangs on it are placed
+ * every frame (`ow3LodSkip` in the viewer patch), and a clip at a fixed step has few enough poses
+ * that every copy of the model shares them (`ow3SteadyFrame`). Both are whole multiples of every
+ * rung's `POSE_BUCKET_MS`.
+ */
+const STEADY_POSE_MS = { corpse: 1000 / 15, effect: 1000 / 30 } as const;
+
+/** The clip `inst` has just been given is a steady one — call it after `setSequence`, which is
+ *  also what ends it: the next clip is posed in full again. */
+export function steadyPose(inst: object, kind: keyof typeof STEADY_POSE_MS): void {
+  (inst as { ow3PoseMs?: number }).ow3PoseMs = STEADY_POSE_MS[kind];
+}
 
 /**
  * How far from the camera's focus a unit still animates in full on Low, as a fraction of the

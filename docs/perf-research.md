@@ -46,6 +46,8 @@ Read [`docs/video-options.md`](video-options.md) for what the mode IS and
 | 22 | `retryFreedGoal` takes the jam cap too (may still escalate) | **gameplay** (as row 20) | a further −4.4% expansions (7.10M → 6.79M); outcome flat | landed |
 | 23 | A back-off after a failed MEND (wait doubling per failure in a row) | gameplay | nothing — 2 searches saved of 3,160: a failed mend is followed by progress or a new route, almost never by another | **not taken** |
 | 24 | A lower cap on the mend itself (2,048 → 1,024 / 512 / 256) | gameplay | −11% / −16% / −24% expansions, but units engaged slipped in every arm (495 → 479 / 485 / 469 of 540) and a mend that WORKS costs up to 2,027 here (p99 1,544), 300–3,000 at a real choke | **not taken**, knob kept (`RepairBudget`) |
+| 25 | **Pose cache: byte budget + LRU eviction** (`OW3_POSE_BUDGET`, per viewer) — the count cap only ever cleared once | **fix** (leak) | Test of Balance replay, 18–20 min: 94–108 → 179–180 fps, animation 4.5–5.1 → 2.7–2.8 ms, heap 4.1 → 1.3 GB | landed |
+| 26 | **Steady clips** — corpses past their fall at 15 Hz, looping effect models at 30 Hz, frame snapped to the step (`steadyPose`) | **trade** (a rotting body and an aura's loop step) | scene update −17 to −30 % late in the same replay | landed |
 
 **Rows 6, 7, 8 and 12 are the point of this file.** All three are exact, all three were found while
 chasing the low-performance frame, and all three help full quality as much as they help the mode —
