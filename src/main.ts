@@ -1206,8 +1206,15 @@ function campaignConfig(info: MapInfo, difficulty: Difficulty, title: string): M
   // The map's neutral/rescuable players ride along at the end, keeping the controller the map
   // gave them — they are nobody's AI and nobody's seat, but they own units and the mission
   // names them ("Prisoners", "Night Elf Villagers"). See MapInfo.neutralPlayers.
+  // A SECOND user slot is nobody's: a chapter is played alone, so the seat no person took is
+  // EMPTY (`GetPlayerSlotState` ≠ PLAYING) — never a computer. None of Blizzard's 37 chapters
+  // declares one, but a co-op campaign does, and reads the answer: DwarfCampaign-v7's Chapter 3
+  // hands player 1's units and gold to player 0 when slot 1 is not PLAYING, and otherwise adds
+  // it to the force whose every member must vote on the difficulty — a vote no computer casts,
+  // which left the chapter on a black screen for ever. Its preplaced units still exist (every
+  // owner's are adopted, seated or not), exactly as the map's else-branch expects.
   const slots: SlotConfig[] = [
-    ...info.slots.map(seat),
+    ...info.slots.map(seat).filter((_, i) => i === local || info.slots[i].controller !== "user"),
     ...info.neutralPlayers.map((s) => seat(s, -1)),
   ];
   return {

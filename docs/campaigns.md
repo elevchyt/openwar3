@@ -866,6 +866,13 @@ Horde"); 1.30.4 no longer has the folder. What is inside, read off that file:
   the campaign, first — and its decoded clips are cached by path, so `SoundBoard.mountMap` drops
   every cached clip either the outgoing or the incoming map holds. Without it the voice decoded
   in an earlier match answered in the campaign, and the campaign's in the next melee game.
+- **A second user slot is EMPTY, never a computer.** A chapter is played alone, so a user slot
+  nobody sits in answers `GetPlayerSlotState` with EMPTY (`campaignConfig` leaves it out of the
+  seats; its preplaced units are adopted anyway, like every unseated owner's). None of
+  Blizzard's 37 chapters has one, but a co-op campaign does and branches on it: DwarfCampaign-v7's
+  Chapter 3 hands slot 1's units and gold to player 0 when it is not PLAYING, and otherwise makes
+  every member of `udg_PlayersInGame` vote on the difficulty. Seated as a computer, slot 1 never
+  voted and the chapter sat on a black screen.
 - **A cinematic cast can belong to players the w3i never lists.** TROLL CAMPAIGN's opening
   cinematic seats only player 0 and builds its whole cast for players 12, 20, 22 and 23; the
   24-player table is chosen off the script's `CreateUnitsForPlayerN` and any literal
