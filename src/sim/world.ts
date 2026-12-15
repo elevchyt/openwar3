@@ -16210,9 +16210,7 @@ export class SimWorld {
     const dStr = u.isHero ? u.str - Math.floor(u.startStr) : 0;
     const dAgi = u.isHero ? u.agi - Math.floor(u.startAgi) : 0;
     const dInt = u.isHero ? u.int - Math.floor(u.startInt) : 0;
-    // Damage per point of the primary gained since spawn — `StrAttackBonus`, 1.0 in the file and
-    // restated by a map (Extreme Candy War: 1.5).
-    const primaryDelta = (u.primaryAttr === PrimaryAttribute.Strength ? dStr : u.primaryAttr === PrimaryAttribute.Agility ? dAgi : u.primaryAttr === PrimaryAttribute.Intelligence ? dInt : 0) * gameNum("StrAttackBonus");
+    const primaryDelta = this.primaryDamageDelta(u);
     let armorBonus = 0;
     let manaRegenBonus = 0;
     let damageBonus = 0;
@@ -22329,12 +22327,16 @@ export class SimWorld {
    *     becomes −100), and max hit points and mana are given the same reading. Solved by
    *     re-asking `recomputeStats` rather than by restating its formula here, which would be a
    *     second copy to drift.
-   *   * `baseDamage`, `attackCooldown`, `diceNumber`, `diceSides` are the weapon's own columns,
-   *     the object editor's "Attack N - Damage Base" etc. — bonuses stay on top. A hero's
-   *     `baseDamage` has its starting primary attribute folded in (data/units.ts adds it to
-   *     `dmgplus` at parse time), so it is taken back out here and the map sees the editor's
-   *     number; get and set are symmetric either way, so the corpus's read-modify-write idiom
-   *     (`BlzSetUnitBaseDamage(u, BlzGetUnitBaseDamage(u, i) + 15, i)`) is exact regardless.
+   *   * `attackCooldown`, `diceNumber`, `diceSides` are the weapon's own columns, the object
+   *     editor's "Attack N - Cooldown" etc. — bonuses stay on top.
+   *   * `baseDamage` is the WHITE base: the editor's column plus, on a hero, the damage its
+   *     PRIMARY ATTRIBUTE gives — the number the info panel shows less the dice. Measured on the
+   *     real client (Test of Balance's "x1.4 Base Damage", `BlzSetUnitBaseDamage(u,
+   *     R2I(BlzGetUnitBaseDamage(u, 0) * 1.40), 0)`): a level-1 Halberdier — `dmgplus` 0, 2d7,
+   *     22 Strength — went from 24 - 36 to 32 - 44, i.e. 22 read, 30 written, +8. Read as the
+   *     editor's 0 it was a reward that did nothing. Get and set are symmetric, so the corpus's
+   *     read-modify-write idiom (`BlzSetUnitBaseDamage(u, BlzGetUnitBaseDamage(u, i) + 15, i)`)
+   *     is exact either way. Buffs, auras and items' "+N damage" stay outside it (the green).
    *
    * `slot` is the type's weapon SLOT, 0-based — the native's own index is translated into it by
    * the caller, because whether a map counts from 0 or 1 is a fact about the MAP.
@@ -22351,7 +22353,7 @@ export class SimWorld {
     const w = u.weapons.find((x) => x.slot === slot);
     if (!w) return undefined;
     switch (stat) {
-      case "baseDamage": return w.baseDamage - this.foldedPrimary(u);
+      case "baseDamage": return w.baseDamage + this.baseDamageLift(u);
       case "attackCooldown": return w.baseCooldown;
       case "diceNumber": return w.baseDice;
       case "diceSides": return w.sides;
@@ -22387,7 +22389,7 @@ export class SimWorld {
     }
     const w = u.weapons.find((x) => x.slot === slot);
     if (!w) return false;
-    if (stat === "baseDamage") w.baseDamage = Math.trunc(value) + this.foldedPrimary(u);
+    if (stat === "baseDamage") w.baseDamage = Math.trunc(value) - this.baseDamageLift(u);
     else if (stat === "attackCooldown") w.baseCooldown = Math.max(0.01, value);
     else if (stat === "diceNumber") w.baseDice = Math.max(0, Math.trunc(value));
     else w.sides = Math.max(0, Math.trunc(value));
@@ -22461,14 +22463,23 @@ export class SimWorld {
     return lvl ? { cost: lvl.cost, cooldown: lvl.cooldown } : undefined;
   }
 
-  /** The starting primary attribute data/units.ts folded into a hero's `dmgplus` (0 for
-   *  anybody else) — so `unitStat("baseDamage")` can hand back the editor's own column. */
-  private foldedPrimary(u: SimUnit): number {
+  /** Damage per point of the primary gained since spawn — `StrAttackBonus`, 1.0 in the file and
+   *  restated by a map (Extreme Candy War: 1.5). Measured from the TYPE's own attributes
+   *  (startStr), not from baseStr, which a tome raises. 0 for anybody but a hero. */
+  private primaryDamageDelta(u: SimUnit): number {
     if (!u.isHero) return 0;
-    return u.primaryAttr === PrimaryAttribute.Strength ? u.startStr
-      : u.primaryAttr === PrimaryAttribute.Agility ? u.startAgi
-      : u.primaryAttr === PrimaryAttribute.Intelligence ? u.startInt
+    const gained = u.primaryAttr === PrimaryAttribute.Strength ? u.str - Math.floor(u.startStr)
+      : u.primaryAttr === PrimaryAttribute.Agility ? u.agi - Math.floor(u.startAgi)
+      : u.primaryAttr === PrimaryAttribute.Intelligence ? u.int - Math.floor(u.startInt)
       : 0;
+    return gained * gameNum("StrAttackBonus");
+  }
+
+  /** What a weapon's `baseDamage` holds over and above the script's "base damage" (see
+   *  `unitStat`): the primary attribute gained since spawn and the tomes' damage. The starting
+   *  primary is already IN `baseDamage` (data/units.ts folds it into `dmgplus`). */
+  private baseDamageLift(u: SimUnit): number {
+    return this.primaryDamageDelta(u) + (u.tomeDamage ?? 0);
   }
 
   /**
