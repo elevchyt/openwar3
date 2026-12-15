@@ -247,6 +247,7 @@ export const SUITES = {
     "sim-profiles-test.cjs",
     "campaign-progress-test.cjs",
     "campaign-custom-test.cjs",
+    "campaign-object-layer-test.cjs",
     "sim-snapshot-test.cjs",
     "sim-apply-test.cjs",
     "pose-interp-test.cjs",

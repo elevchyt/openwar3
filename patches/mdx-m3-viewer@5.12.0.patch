@@ -2206,6 +2206,28 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
          }
      }
  }
+diff --git a/dist/cjs/viewer/handlers/mdx/genericobject.js b/dist/cjs/viewer/handlers/mdx/genericobject.js
+index 29a39886b1399851ab3ba4463236d1be9bbda600..82e9d24f9fc804e500b0907a2cbc34576cd105cb 100644
+--- a/dist/cjs/viewer/handlers/mdx/genericobject.js
++++ b/dist/cjs/viewer/handlers/mdx/genericobject.js
+@@ -11,9 +11,15 @@ class GenericObject extends animatedobject_1.default {
+         super(model, object);
+         this.index = index;
+         this.name = object.name;
+-        this.objectId = object.objectId;
++        // OpenWar3: a node may carry an OBJECT ID of -1 (seen on two particle emitters in a
++        // custom campaign's hero, "WarCraft: The Beginning"'s Hero_KhadgarYoung.mdx, whose file
++        // still has a pivot for them). The viewer numbers every node by its POSITION — `index`,
++        // and `nodes[parentId]` in the instance — so the position is the id it means. Kept at
++        // -1 with a parent of -1 as well, it made `setupHierarchy(-1)` call itself for ever and
++        // the model never loaded: the unit was not placed at all.
++        this.objectId = object.objectId < 0 ? index : object.objectId;
+         this.parentId = object.parentId;
+-        this.pivot = model.pivotPoints[object.objectId] || gl_matrix_1.vec3.create();
++        this.pivot = model.pivotPoints[this.objectId] || gl_matrix_1.vec3.create();
+         const flags = object.flags;
+         this.dontInheritTranslation = (flags & 1 /* DontInheritTranslation */) > 0;
+         this.dontInheritRotation = (flags & 4 /* DontInheritRotation */) > 0;
 diff --git a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 index f99a7bfa398290e89ccd13ed7e1490808a1d3185..5ba4c21bbfdfe55761dc2b418896da4d3f94adab 100644
 --- a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
@@ -2367,7 +2389,7 @@ index 0d26837b8214841c35ccc52702bb9593a1cc18fc..77137433ad4e622c9a79972a71242b6a
          }
          else {
 diff --git a/dist/cjs/viewer/handlers/mdx/model.js b/dist/cjs/viewer/handlers/mdx/model.js
-index 5f2c0c2ffbfae107c42070fe99e41669814924ef..3101fe8514c3933b217efeeaa2f1397b99c5d7ea 100644
+index 5f2c0c2ffbfae107c42070fe99e41669814924ef..ff282808839a0bd4d5e559caf22eafabcc8f9f1f 100644
 --- a/dist/cjs/viewer/handlers/mdx/model.js
 +++ b/dist/cjs/viewer/handlers/mdx/model.js
 @@ -86,7 +86,11 @@ class MdxModel extends model_2.default {
@@ -2396,8 +2418,28 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..3101fe8514c3933b217efeeaa2f1397b
          if (this.hd) {
              solverParams.hd = true;
              // mdxHandler.loadEnv(viewer);
+@@ -219,12 +223,16 @@ class MdxModel extends model_2.default {
+     addInstance() {
+         return new modelinstance_1.default(this);
+     }
+-    setupHierarchy(parent) {
++    // OpenWar3: each node is placed ONCE. A node whose id equals a parent it is under (an id of
++    // -1 under the root, see GenericObject) recursed here until the stack ran out, which threw
++    // the whole model away; the guard makes any such file load instead.
++    setupHierarchy(parent, placed = new Uint8Array(this.genericObjects.length)) {
+         for (let i = 0, l = this.genericObjects.length; i < l; i++) {
+             const object = this.genericObjects[i];
+-            if (object.parentId === parent) {
++            if (object.parentId === parent && !placed[i]) {
++                placed[i] = 1;
+                 this.hierarchy.push(i);
+-                this.setupHierarchy(object.objectId);
++                this.setupHierarchy(object.objectId, placed);
+             }
+         }
+     }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..a5c921c0daee390e50013a8c048d42fcc90ec13c 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac61687d4957d 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -15,18 +15,764 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");

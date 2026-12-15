@@ -739,7 +739,11 @@ export interface ObjectLayer {
   /** A CUSTOM CAMPAIGN's chapter (data/customCampaigns.ts): the map's object data lies OVER the
    *  campaign's `war3campaign.w3*`, so a stock type the chapter retunes starts from the row the
    *  campaign already made (Demo03's `nmsc` changes its abilities and keeps the campaign's Murloc
-   *  model) instead of from the install's. Custom ids already chain through `registry.get`. */
+   *  model) instead of from the install's. A CUSTOM id the campaign already made is the same:
+   *  the chapter's entry is laid over the campaign's row, never rebuilt from its install base.
+   *  "WarCraft: The Beginning"'s Act I Chapter One declares its Khadgar (`H602`, on `Hjai`) in
+   *  its own war3map.w3u with no field changed at all; rebuilt from Jaina, the hero wore her
+   *  model, portrait, name and spells instead of the campaign's young Khadgar. */
   over?: boolean;
 }
 
@@ -752,7 +756,7 @@ export function applyMapUnitData(registry: UnitRegistry, w3uBytes: Uint8Array, w
 
   // Custom table: NEW unit ids, each based on (oldId) an existing type.
   for (const obj of w3u.customTable.objects) {
-    const base = (layer.skin ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
+    const base = (layer.skin || layer.over ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
     if (!base) continue; // base type unknown (chained custom / non-unit) — skip, don't crash
     const def = cloneDef(base, obj.newId);
     // …and remembers what it was made from (UnitDef.baseId) — a skin layer's row is already the
@@ -1035,7 +1039,7 @@ export function applyMapAbilityData(registry: AbilityRegistry, w3aBytes: Uint8Ar
   let count = 0;
 
   for (const obj of w3a.customTable.objects) {
-    const base = (layer.skin ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
+    const base = (layer.skin || layer.over ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
     if (!base) continue; // base ability unknown — skip (the clone would have no `code`)
     const def = cloneAbility(base, obj.newId);
     applyAbilityMods(def, obj.modifications as AbilMod[], meta, trigStr, registry);
@@ -1103,7 +1107,7 @@ export function applyMapBuffData(registry: AbilityRegistry, w3hBytes: Uint8Array
     changed.add(id.toLowerCase());
   };
   for (const obj of w3h.customTable.objects) {
-    const base = (layer.skin ? registry.buffSource(obj.newId) : undefined) ?? registry.baseBuffSource(obj.oldId);
+    const base = (layer.skin || layer.over ? registry.buffSource(obj.newId) : undefined) ?? registry.baseBuffSource(obj.oldId);
     install(obj.newId, base, obj.modifications as AbilMod[]);
   }
   for (const obj of w3h.originalTable.objects) {
@@ -1234,7 +1238,7 @@ export function applyMapUpgradeData(registry: UpgradeRegistry, w3qBytes: Uint8Ar
   let count = 0;
 
   for (const obj of w3q.customTable.objects) {
-    const base = (layer.skin ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
+    const base = (layer.skin || layer.over ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
     if (!base) continue;
     const def = cloneUpgrade(base, obj.newId);
     applyUpgradeMods(def, obj.modifications as AbilMod[], meta, trigStr);
@@ -1361,7 +1365,7 @@ export function applyMapItemData(registry: ItemRegistry, w3tBytes: Uint8Array, w
   const unknownItem = (id: string, mods: Array<{ id: string }>): ItemDef | undefined =>
     mods.some((m) => m.id.startsWith("i") && m.id !== "ides") ? blankItemDef(id) : undefined;
   for (const obj of w3t.customTable.objects) {
-    const base = (layer.skin ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId)
+    const base = (layer.skin || layer.over ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId)
       ?? unknownItem(obj.oldId, obj.modifications as AbilMod[]);
     if (!base) continue;
     const def = cloneItem(base, obj.newId);

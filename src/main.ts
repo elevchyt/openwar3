@@ -1154,6 +1154,19 @@ async function startChapter(name: string, difficulty: string): Promise<void> {
     await startCampaignMission(vfs, c, index, difficulty as Difficulty);
     return;
   }
+  // …then the install's CUSTOM campaigns (`Campaigns\*.w3n`), matched on the chapter's file
+  // inside its archive, so a reported custom-campaign chapter can be booted the same way.
+  for (const path of installCampaigns.keys()) {
+    const custom = await openInstallCampaign(vfs, path);
+    if (!custom) continue;
+    const c = custom.campaign;
+    const index = c.missions.findIndex((m) => m.playable && m.file.toLowerCase().includes(name.toLowerCase()));
+    if (index < 0) continue;
+    customOpen = custom;
+    campaignState ??= { campaign: c, chapters: true, difficulty: difficulty as Difficulty };
+    await startCampaignMission(vfs, c, index, difficulty as Difficulty);
+    return;
+  }
   throw new Error(`no campaign chapter matching "${name}"`);
 }
 
