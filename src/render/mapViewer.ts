@@ -2883,6 +2883,10 @@ export class MapViewerScene {
    *  the script's own SetDestructableLife drives the record's. */
   private destSimIds = new Map<number, number>();
   private destSimByDoo = new Map<number, number>();
+  /** Bodies a sim worker named that its snapshots have not brought to the page yet. Until
+   *  one arrives its absence is not a death (`reapDestructibles`) — MiniRPG's crates, made by
+   *  script mid-match, were all killed on the page the frame they were made. */
+  private destAwaitingWorker = new Set<number>();
   /** One def per destructible TYPE (a map lays down 11 identical crates). */
   private destDefs = new Map<string, UnitDef>();
 
@@ -2907,6 +2911,7 @@ export class MapViewerScene {
     this.destSimIds.clear();
     this.destSimByDoo.clear();
     this.destAwaitingBody.clear();
+    this.destAwaitingWorker.clear();
     for (const d of this.destructibles) this.seedDestructible(d);
   }
 
@@ -2926,6 +2931,8 @@ export class MapViewerScene {
       this.destSimIds.set(body, d.id);
       this.destSimByDoo.set(d.id, body);
       this.destAwaitingBody.add(body);
+      this.destAwaitingWorker.add(body);
+      rts.expectDestructibleBody(body, def);
       return;
     }
     const simId = rts.addDestructible(def, d.x, d.y, d.angle, d.life);
@@ -3118,6 +3125,8 @@ export class MapViewerScene {
     this.bodyDestructibles();
     for (const [simId, destId] of this.destSimIds) {
       const u = this.rts.simWorld.units.get(simId);
+      if (!u && this.destAwaitingWorker.has(simId)) continue; // not here yet, not dead
+      if (u) this.destAwaitingWorker.delete(simId);
       if (u && u.hp > 0) {
         // The record is what GetDestructableLife reads and what the .doo/`w3d` world calls
         // life, so damage dealt in the sim has to land there too.

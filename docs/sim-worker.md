@@ -20,6 +20,7 @@ host's own, rides beside it (`simWorker/protocol.ts`):
 |---|---|
 | `sw-after` | after every snapshot: the rest of the units' records (`fieldLane.ts`), the map script's presentation (`forward.ts`), the script's lists the scene draws from (`uiLane.ts`: floating texts, dialogs, quests, boards, leaderboard, countdowns), food |
 | `sw-sel`, `sw-cam`, `sw-input` | page → worker: the selection, the camera (what `GetCameraField` reads), what the player does that a script listens for (dialog buttons, keys, chat, frames, trackables, Esc) |
+| `sw-fold` | page → worker: a scoreboard's corner button (the worker's board update would undo a fold made on the page only) |
 | `sw-pause`, `sw-speed`, `sw-boost`, `sw-cheat`, `sw-cheatsel` | the page's pause (and a hidden page), Game Speed, the dev tools' sim speed, cheats |
 | `sw-save` | a saved game is the worker's match written down |
 | `sw-lock` | a summon's Birth clip length, which only the page's model knows |
@@ -64,7 +65,6 @@ leaves the world on the page, as before.
 - `BlzGetUnitAnimationDuration` answers 0 (no body in the worker).
 - A summon is held a second in the worker until the page reports its Birth clip.
 - Frames (`BlzCreateFrame`) and trackables a script makes after the start are not mirrored yet.
-- A multiboard folded with its corner button is folded on the page only.
 
 ## Measured
 
