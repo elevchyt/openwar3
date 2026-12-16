@@ -28764,7 +28764,7 @@ export class SimWorld {
           // A MISSILE (SPLASH) shot is a splash attack, and a splash attack that misses still
           // bursts at a reduced share (see applyAreaSplash) — so its one roll is made here, for
           // the struck unit and the rings alike, and `applyDamage` is told not to roll again.
-          const share = p.splash ? this.splashHitShare(this.units.get(p.sourceId), t) : 1;
+          const share = p.splash ? this.splashHitShare(this.units.get(p.sourceId), t, undefined, p.attackType) : 1;
           const dealt = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash);
           const connected = this.attackConnected(dealt); // before the splash's own blows overwrite it
           if (p.splash) this.applyMissileSplash(p, t, share);
@@ -28904,7 +28904,7 @@ export class SimWorld {
     const aimed = p.targetId ? this.units.get(p.targetId) : undefined;
     const aimedCaught = !!aimed && aimed.hp > 0 && !aimed.invulnerable
       && Math.hypot(aimed.x - a.aimX, aimed.y - a.aimY) - aimed.radius <= outer;
-    const hitShare = this.splashHitShare(shooter, aimedCaught ? aimed : undefined, { x: a.aimX, y: a.aimY });
+    const hitShare = this.splashHitShare(shooter, aimedCaught ? aimed : undefined, { x: a.aimX, y: a.aimY }, p.attackType);
     const ring = (gap: number): number => ringShare(a, gap) * hitShare;
     // What it kills SPLATTERS (the doc comment above) — an artillery rule, not a splash one.
     const hitsBefore = this.hits.length;
@@ -28933,8 +28933,9 @@ export class SimWorld {
    * longer catches it) — never once per body in the rings. `at` is the GROUND the shell was
    * thrown at, for the one roll that needs no unit: a shell lobbed up a cliff (`rollMiss`).
    */
-  private splashHitShare(shooter: SimUnit | undefined, aimed: SimUnit | undefined, at?: { x: number; y: number }): number {
-    const missed = (!!shooter && this.rollMiss(shooter, aimed ?? at, true)) || (!!aimed && this.tryEvade(aimed));
+  private splashHitShare(shooter: SimUnit | undefined, aimed: SimUnit | undefined, at?: { x: number; y: number }, attackType?: AttackType): number {
+    // A SPELLS-type attack is not evaded (applyDamage, the developer's rule).
+    const missed = (!!shooter && this.rollMiss(shooter, aimed ?? at, true)) || (!!aimed && attackType !== AttackType.Spells && this.tryEvade(aimed));
     if (missed) this.noteMiss(aimed ?? at);
     return missed ? 1 - (miscGame("MissDamageReduction") as number) : 1;
   }
@@ -30661,14 +30662,20 @@ export class SimWorld {
       return 0;
     }
     if (attacker?.isIllusion) rawDamage *= attacker.illusionDamageDealt;
-    // Evasion (Demon Hunter passive AEev): a chance to dodge a physical attack.
+    // Evasion (Demon Hunter passive AEev): a chance to dodge a physical attack — and only that.
+    // An attack of the SPELLS type is a spell's delivery, not a weapon: a map fires its item
+    // spells that way, through a dummy that `attackonce`s the target (Test of Balance's Power
+    // Staff: `h01C`, `ua1t = spells`, "dealing 1000 spell damage"), and Evasion dodges "attacks
+    // (but not spells)" (warcraft.wiki.gg, Demon Hunter). No source we could reach states how the
+    // engine treats such an attack, so this is the DEVELOPER's rule (2026-12-16), reported off a
+    // staff bolt evaded twice; the shooter's own misses (Curse, Drunken Haze, uphill) still roll.
     // …and the other side of the same coin: a drunk ATTACKER simply misses. Drunken Haze's
     // `Nsi2 "Chance To Miss (%)"` (0.45/0.65/0.8) is not a damage cut or a slow — the swing
     // is thrown and goes nowhere, which is why the buff has a kind of its own.
     // Both are rolled ONCE per attack, and a SPLASH blow is a share of an attack whose roll
     // was already made (applyAreaSplash → `missedSplash`): a Demon Hunter standing in a
     // Mortar Team's outer ring does not get to dodge the ground under him.
-    if (!splash && (this.tryEvade(target) || (attacker && this.rollMiss(attacker, target, ranged)))) {
+    if (!splash && ((attackType !== AttackType.Spells && this.tryEvade(target)) || (attacker && this.rollMiss(attacker, target, ranged)))) {
       this.noteMiss(target);
       return 0;
     }
