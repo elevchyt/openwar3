@@ -13,7 +13,7 @@ require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"ty
 const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "balance", f));
 const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, insideWall, WALL_WARN } = B("map.js");
 const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS, rewardItem } = B("rewards.js");
-const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE, isSpellStack, spellStackGoal, stacks } = B("items.js");
+const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE, isSpellStack, spellStackGoal, stacks, summonSupport } = B("items.js");
 const { readLine, statusLine, buildLine } = B("chat.js");
 
 const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEngages } = B("front.js");
@@ -248,6 +248,18 @@ check("with no room (and nothing worse to sell) it loses to a plain stat",
   pick("bruiser", ["x7 Crown of Kings", "+3 Strength"], { itemRoom: () => false }) === "+3 Strength");
 check("…but still beats a trap", scoreReward("x7 Crown of Kings", roomy(false)) > scoreReward("-50% Max HP for x1.8 Base Damage", ctx("bruiser")));
 check("an unknown name is left alone", scoreReward("x2 Something Odd", roomy(null)) === scoreReward("x2 Something Odd", ctx("bruiser")));
+
+// An item that works through SUMMONS is a summoner's alone (the developer, 2026-12-16). 1.57's words.
+const standard = item({ name: "|cff00dc00Battle Standard|r", description: "|cffffcc00Agility:|r +24|n|cffffcc00Unique Effect:|r Reduces the attack cooldown of summoned units by 15%.|n|nAdditionally, gives summoned units |cfffa5e1915%|r Evasion." });
+const dogFood = item({ name: "Dog Food", description: "Summons Damage: +10|n|nStackable." });
+const blueFlag = item({ name: "Blue Flag", description: "Damage: +40|nMana Regeneration: +75%|nUnique Effect: Your Summoned units deal 2% of the target's current health as damage." });
+const blade = item({ name: "Engulfing Blade", description: "Armor: +7|nUnique Effect: Gain a bonus 15% attack damage for each summoned unit you control." });
+const figurine = item({ name: "Demonic Figurine", description: "Summons a Doom Guard to fight for you. |nLasts 180 seconds.|nStackable." });
+const orbLight = item({ name: "Orb of Lightning", description: "Damage: +40|nUnique Effect: The Hero's attacks have a 25% chance to dispel magic.|nDeals 500 bonus damage to summoned units." });
+check("summon-support items are read as such", [standard, dogFood, blueFlag, blade].every(summonSupport));
+check("an item that summons, or hurts summons, is not", !summonSupport(figurine) && !summonSupport(orbLight));
+check("the Battle Standard is bought by a summoner only",
+  itemTaste(standard, "summoner") >= BUY_TASTE && ["bruiser", "striker", "caster"].every((b) => itemTaste(standard, b) === 0));
 
 // --- chat ---------------------------------------------------------------------------------------
 const heardAs = { "hi guys": "hello", "glhf": "hello", "help": "help", "defend the pillar!": "help", "pls come back": "help",

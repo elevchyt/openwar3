@@ -172,3 +172,8 @@ the charges onto a copy the hero already carries, and otherwise makes the item o
 pillar. So it is taken if it stacks, a slot is free, or a carried item is worth less to the build and
 the pillar buys it — that slot is then SOLD at the pillar before the pickup (`claimSell`, `lootPass`).
 With none of those it scores below every reward but a trap (`NO_ROOM`).
+
+An item that works through the hero's SUMMONS — the Battle Standard, Dog Food, the Horn of Doom, the
+Blue Flag, the Warsong Battle Drums… (`summonSupport`, read off the tooltip) — is bought by a SUMMONER
+build only (the developer, 2026-12-16): any other build tastes it at 0, so it is never bought and is the
+first thing sold. An item that summons something itself, or that hurts an enemy's summons, is not one.

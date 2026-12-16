@@ -65,11 +65,25 @@ const TASTE: ReadonlyArray<{ re: RegExp; w: Record<Build, number> }> = [
  */
 export function itemTaste(def: ItemDef, build: Build): number {
   const text = `${plain(def.name)} ${plain(def.description)}`;
+  // An item that works through the hero's SUMMONS is a summoner's alone (the developer, 2026-12-16:
+  // the Battle Standard's +24 Agility and "attack cooldown" read as a striker's item otherwise).
+  if (build !== "summoner" && summonSupport(def)) return 0;
   const hits: number[] = [];
   for (const t of TASTE) if (t.re.test(text)) hits.push(t.w[build]);
   if (!hits.length) return 0.35; // unreadable: worth a little, as an unreadable reward is
   hits.sort((x, y) => y - x);
   return hits[0] + hits.slice(1).reduce((s, h) => s + h / 3, 0);
+}
+
+/**
+ * Does the item make the hero's OWN summons better — "attack cooldown of summoned units" (Battle
+ * Standard), "Summons Damage: +10" (Dog Food), "Your Summoned units deal…" (Blue Flag)? Read off the
+ * tooltip (1.57's words). NOT an item that summons something itself ("Summons a Doom Guard") nor one
+ * that hurts an enemy's ("500 bonus damage to summoned units"): anybody may want those.
+ */
+export function summonSupport(def: ItemDef): boolean {
+  const text = `${plain(def.description)} ${plain(def.tip ?? "")}`;
+  return /\b(of|gives|your|friendly)\s+summon|\bsummons?\s+damage|summoned units? you control/i.test(text);
 }
 
 /** What an item is worth to a build: its taste, scaled by what the map charges for it — the price is
