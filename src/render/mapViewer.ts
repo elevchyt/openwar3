@@ -13922,7 +13922,7 @@ export class MapViewerScene {
       skinPath: (key) => this.skinPath(key),
       cheat: (kind) => {
         const on = this.rts?.cheat(kind) ?? false;
-        this.matchLog?.event(`cheat ${kind}${kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" ? (on ? " on" : " off") : ""}`);
+        this.matchLog?.event(`cheat ${kind}${kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall" ? (on ? " on" : " off") : ""}`);
         return on;
       },
       speedBoost: (factor) => (factor === undefined ? this.speedBoost : this.setSpeedBoost(factor)),

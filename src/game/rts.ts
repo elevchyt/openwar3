@@ -86,7 +86,7 @@ import { mobilePerf } from "../render/mobilePerf";
 import { steadyPose } from "../render/videoQuality";
 
 /** What the single-player dev tools can do to the local player's side (RtsController.cheat). */
-export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat" | "novictory" | "nodefeat";
+export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat" | "novictory" | "nodefeat" | "controlall";
 
 // Ties the headless SimWorld to the rendered map (plan §5 vertical slice):
 // seeds movable units from the loaded map, syncs sim state → model instances
@@ -1126,8 +1126,11 @@ export class RtsController {
     // SHARED CONTROL (issue #397) is the OWNER's grant in the alliance matrix: plain control
     // is `ALLIANCE_SHARED_CONTROL`, full control `ALLIANCE_SHARED_ADVANCED_CONTROL` (which
     // `ShareEverythingWithTeam` grants a leaver's team alongside the first).
+    // The dev drawer's Control All cheat lays a FULL grant from every player seat over the
+    // matrix for the player who flipped it (`controlAllPlayer`) — the neutrals stay their own.
     this.authority.controlGrant = (owner, player) =>
-      this.alliances.get(owner, player, AllianceType.SharedAdvancedControl) ? 2
+      player === this.controlAllPlayer && player >= 0 && owner >= 0 && !isNeutralSlot(owner) ? 2
+        : this.alliances.get(owner, player, AllianceType.SharedAdvancedControl) ? 2
         : this.alliances.get(owner, player, AllianceType.SharedControl) ? 1 : 0;
     // Upkeep taxes mined gold by the FOOD a player uses, which the authority derives.
     this.sim.foodUsedOf = (player) => this.authority.foodFor(player).used;
@@ -1772,6 +1775,9 @@ export class RtsController {
 
   /** Inside a map AI script's tick — see the AI block in `tick`. */
   inScriptAi = false;
+
+  /** The player who switched the dev drawer's Control All cheat on, or null (`cheat`). */
+  controlAllPlayer: number | null = null;
 
   /**
    * A DEV tool's hand on seats — src/w3g's re-enactment of a Warcraft III replay (issue #459).
@@ -6015,6 +6021,9 @@ export class RtsController {
     perfLog.begin("sim.ai");
     this.inAiPhase = true;
     if (this.replayAiInputs) this.replayAiInputs();
+    // The Control All cheat stands every computer down (their units are the cheater's to move);
+    // Neutral Hostile's camps below keep theirs.
+    else if (this.controlAllPlayer !== null) { /* nobody thinks */ }
     else {
       if (this.meleeAi?.active && this.seeded) this.meleeAi.tick(dt);
       if (this.computerPlus?.active && this.seeded) this.computerPlus.tick(dt);
@@ -6029,7 +6038,7 @@ export class RtsController {
     // the MAP, like its triggers: it orders through the same engine hooks they do rather than
     // through `execute`, so a replay could not carry its decisions — it runs on playback as it
     // ran in the match, and what it does pass through `execute` is not recorded (`inScriptAi`).
-    if (this.scriptAi?.active && this.seeded) {
+    if (this.scriptAi?.active && this.seeded && this.controlAllPlayer === null) {
       this.inScriptAi = true;
       try {
         this.scriptAi.tick(dt);
@@ -11698,6 +11707,17 @@ export class RtsController {
     // switch for the match, not one per player — a single-player cheat has one player.
     if (kind === "novictory") return (this.noVictory = !this.noVictory);
     if (kind === "nodefeat") return (this.noDefeat = !this.noDefeat);
+    if (kind === "controlall") {
+      // OURS, a dev cheat with no twin in the original: every computer stops thinking, and
+      // `player` gets FULL shared control (Authority.controlOf) over every unit of every player
+      // seat — enemies' included, so their workers build, their buildings train on their own
+      // banks and their heroes cast and use their items — and sees the whole map. Neutral
+      // Hostile keeps its camps' AI and Neutral Passive its shops: neither is a seat.
+      const on = this.controlAllPlayer !== player;
+      this.controlAllPlayer = on ? player : null;
+      if (player === this.localPlayer) this.setLocalRevealAll(on);
+      return on;
+    }
     if (kind === "day" || kind === "night") {
       // `riseandshine` / `lightsout`: wind the clock to the morning or the evening — the
       // game's own Dawn and Dusk hours (UI\MiscData.txt [Misc], 6.00 and 18.00), the exact
