@@ -33,7 +33,7 @@ export interface HoverLine {
  */
 export interface BarAbility {
   icon: string | null; // decoded icon URL (the live art — never the greyed twin)
-  level: number; // current rank — the pips (or, past three, the printed number)
+  level: number; // current rank — the pips (three at most)
   cooldownLeft: number; // seconds remaining (0 = ready) — the number printed in the sweep
   cooldownFrac: number; // remaining fraction 0..1 — how much of the wedge is still dark
   noMana: boolean; // its caster cannot pay this rank's cost — the blue wash
@@ -285,10 +285,9 @@ const HERO_LEVEL_FONT_SCALE = 1.7; // the level number's size
 const ABIL_ICON_SCALE = 2.2; // × the bar's own height
 const ABIL_ICON_MIN = 12;
 const ABIL_ICON_MAX = 22;
-// Past this rank the pips stop being readable at this size and the number is drawn instead.
-// Three is the melee ceiling for an ordinary hero spell (an ultimate has one rank), so on a
-// melee map nothing ever reaches the fallback — it is there for the custom maps that raise
-// `levels` past what the learn page was drawn for.
+// The most pips a rank draws. Three is the melee ceiling for an ordinary hero spell (an ultimate has
+// one rank); a custom map that raises `levels` past it still shows three — a printed number there
+// was taller than the pips and pushed the icon up off the row (the developer, 2026-12-16).
 const ABIL_MAX_PIPS = 3;
 
 // A floating status bar drawn above a unit: a hero level badge (left), an HP bar,
@@ -752,26 +751,14 @@ export class WorldOverlays {
             // way — `!!c.icon` in refreshCommandCard).
             art.classList.toggle("no-mana", a.noMana && !!a.icon);
             const rank = cell.lastElementChild as HTMLDivElement;
-            // Rank: dots up to three, the number itself past that. The dots are elements
-            // rather than text because they have to stay legible over any icon, which is a
-            // white disc with a dark halo — not a glyph.
-            if (a.level > ABIL_MAX_PIPS) {
-              rank.dataset.kind = "number";
-              rank.textContent = String(a.level);
-            } else {
-              // `textContent` only when coming BACK from a printed number — setting it wipes
-              // the pips, and then the two loops below would rebuild every dot every time.
-              if (rank.dataset.kind !== "pips") {
-                rank.dataset.kind = "pips";
-                rank.textContent = "";
-              }
-              const pips = Math.max(1, a.level);
-              while (rank.childElementCount > pips) rank.lastElementChild!.remove();
-              while (rank.childElementCount < pips) {
-                const pip = document.createElement("i");
-                pip.className = "unit-hpbar-abil-pip";
-                rank.appendChild(pip);
-              }
+            // Rank: dots, three at most. Elements rather than text because they have to stay
+            // legible over any icon, which is a white disc with a dark halo — not a glyph.
+            const pips = Math.min(ABIL_MAX_PIPS, Math.max(1, a.level));
+            while (rank.childElementCount > pips) rank.lastElementChild!.remove();
+            while (rank.childElementCount < pips) {
+              const pip = document.createElement("i");
+              pip.className = "unit-hpbar-abil-pip";
+              rank.appendChild(pip);
             }
           }
           bar.abilRow.hidden = false;
