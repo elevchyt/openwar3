@@ -155,3 +155,28 @@ export function insideWall(p: Pt, centre: Pt, limit: number): Pt {
 export function plain(text: string): string {
   return text.replace(/\|c[0-9a-fA-F]{8}/g, "").replace(/\|r/gi, "").replace(/\|n/gi, " ").replace(/\s+/g, " ").trim();
 }
+
+/**
+ * The REWARD PICKER of the copies that draw one (1.57, "Season 1 Legacy"): the same choice the
+ * older copies put in a DIALOG — "Choose Starting Spell", "Choose a reward" — drawn instead as the
+ * map's own frames (`TobRUInit`: a backdrop and six `BUTTON`s), so there is no dialog on the seat's
+ * screen to read. A person's click on a button is `TobRUMouse`, which sends
+ * `BlzSendSyncData("tobrui1", sequence|choice)` from the clicker's machine; `TobRUReceive` checks
+ * the sequence and applies it. A computer seat that never answered the starting spell held
+ * `udg_ChoosePlayers` above zero, and the first day never came.
+ *
+ * The words on the buttons are the script's (`TobRULabel[p*10+i]`, p = player + 1), so this AI
+ * still chooses by READING; only where the picker keeps them is this copy's. A copy without these
+ * globals has no picker and answers null (render/mapViewer.ts `balancePort`).
+ *
+ * Open for a seat while its starting spell is unchosen (`TobRUStartingSpell[p]`, six choices) or a
+ * reward is waiting on it (`TobRQActive[p]`, five) — `TobRUChoiceCount`.
+ */
+export const REWARD_PICKER = {
+  ready: "TobRUReady",
+  buttons: "TobRUButton",
+  labels: "TobRULabel",
+  starting: "TobRUStartingSpell",
+  active: "TobRQActive",
+  sequence: "TobRUSequence",
+} as const;

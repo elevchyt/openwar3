@@ -386,6 +386,25 @@ template-string key per cell (`PathingGrid.clearanceReady`/`labelsReady`) and ca
 times per cell (`footprintHeldOutside`); `tickBuffs` rebuilt every buffed unit's array every step
 though an aura keeps re-applying itself; the renderer's aura pass made a Set per unit per frame.
 
+**THE PARTICLE PASS WAS GL CALLS, NOT PARTICLES** (Test of Balance, 2026-12-16). On a discrete
+GPU (a GTX 1650 driving a 1080p screen) the frame is MAIN-THREAD bound, and half of the main
+thread was `renderTranslucent` — inside it the emitters, at ~90 emitter groups and ~145 live
+emitters for fewer than 800 particles, almost all of them the coast's foam models. Every one of
+them set the particle program up from nothing: ~20 uniforms, eight attribute pointers, seventeen
+divisors (eight of them put back to 0 at the end), a texture bind and a blend function — the same
+values, back to back. The viewer patch now keeps a RUN (`viewer.ow3EmRun`, `mdx/emittergroup.js`):
+set up once while the particle program stays current, every uniform cached per program
+(`ow3U1f`/`ow3U1i`/`ow3Ufv`, `geometryemitterfuncs.js`), the texture and blend set only when they
+change, the attribute pointers left in place after the first emitter (only `bufferSubData` per
+emitter), and a group with nothing alive skipped before any of it. A run ends when another program
+is taken (`WebGL.useShader` → `ow3OnLeave`) or when the scene's translucent pass ends, which is
+where our overlays that call `gl.useProgram` themselves begin. Same match, interleaved 4 s
+windows: **4.17 → 3.73 ms and 4.66 → 4.19 ms a frame** (−10 %), the translucent pass from ~50 %
+of main-thread time to 24 %, and frames stock vs runs differ no more than stock vs stock.
+`viewer.ow3EmitterRuns = false` is the stock path, for taking that measurement again. Beside it
+the HUD stopped rewriting what had not changed every frame (the hero bar's art, bars and counts),
+and `iconFile` asks the map archive once per path per map rather than per icon per frame.
+
 ## A counter that is not a cost
 
 `pathNodes` is the sum of every unit's remaining WAYPOINTS. It is a census of what the units are

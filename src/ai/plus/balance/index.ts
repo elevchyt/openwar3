@@ -1,4 +1,5 @@
 import { PrimaryAttribute } from "../../../data/enums";
+import type { ChatLine } from "../../../game/chat";
 import type { ItemDef } from "../../../data/items";
 import { Mulberry32Stream } from "../../../sim/streams";
 import type { SimUnit } from "../../../sim/world";
@@ -7,13 +8,20 @@ import { PlusCaster } from "../casting";
 import type { PlusHost } from "../index";
 import { PlusItems, type ItemCtx } from "../items";
 import { plusProfile, type PlusProfile } from "../profile";
-import { BUY_TASTE, consumableOf, isRepair, isReroll, itemTaste, itemWorth, manaGoal, roastGoal, type Consumable } from "./items";
+import {
+  BUY_TASTE, consumableOf, isRepair, isReroll, isSpellStack, itemTaste, itemWorth, manaGoal, roastGoal, spellStackGoal, stacks,
+  type Consumable,
+} from "./items";
 import {
   END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, WALL_WARN, WAVE_GLOBAL,
-  dist, hazardOf, insideWall, isHeroSeat, type Pt,
+  dist, hazardOf, insideWall, isHeroSeat, plain, type Pt,
 } from "./map";
+import {
+  announceLine, BOSS_LINES, buildLine, DEAD_LINES, HELLO_LINES, HELP_LINES, LOW_HP_LINES, pickLine,
+  pillarLine, PRAISE_LINES, readLine, REPAIR_LINES, statusLine, THANKS_LINES, type Heard,
+} from "./chat";
 import { fromSeveralSides, holdEngages, isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
-import { chooseReward, isAbilityReward, isLearnReward, isSummonName, type Build, type RewardCtx } from "./rewards";
+import { chooseReward, isAbilityReward, isLearnReward, isSummonName, MANA_SHIELD, rewardItem, spellHeavy, type Build, type RewardCtx } from "./rewards";
 
 // Computer+ on Test of Balance — a HERO beside the pillar.
 //
@@ -100,6 +108,9 @@ interface Brain {
   /** What lay on the ground when it last chose a reward: anything new by the pillar is its own. */
   claimKnown: number[];
   claimUntil: number;
+  /** The item TYPE an item reward it chose will drop, when its bag had no slot for it: the slot to
+   *  sell at the pillar to take it (`rewardRoom`, `lootPass`). Null otherwise. */
+  claimSell: { itemId: string; slot: number } | null;
   // --- the fight
   target: number;
   targetAt: number;
@@ -132,6 +143,15 @@ interface Brain {
   // --- the shop
   shopAt: number;
   shopTried: Map<string, number>;
+  // --- talk (chat.ts)
+  /** Lines waiting for their moment: an answer goes out a beat after the line it answers. `ask` is
+   *  resolved at that moment (a status is read then, not when it was asked). */
+  replies: Array<{ at: number; ask?: Heard; text?: string }>;
+  /** When it last spoke on its own account (`TALK_GAP`). */
+  spokeAt: number;
+  /** Has it said what it is going to play / that its hero is down (reset when the hero is back)? */
+  announced: boolean;
+  downSaid: boolean;
 }
 
 interface Sense {
@@ -146,6 +166,23 @@ interface Sense {
   /** What it can see and must not walk into: an untouchable unit that burns (map.ts `hazardOf`). */
   hazards: Array<Pt & { r: number }>;
 }
+
+// --- talk (chat.ts) — every number OURS
+/** An answer goes out this long after the line it answers, the next seat this much after that. */
+const REPLY_DELAY = 1.2;
+const REPLY_STAGGER = 0.9;
+/** What it plays is said this long after the hero arrives. */
+const ANNOUNCE_DELAY = 3;
+/** The least time between two things it says unasked (a warning that matters skips it). */
+const TALK_GAP = 12;
+/** "low hp, backing off": under this much life, at most this often. */
+const LOW_HP_SAY = 0.35;
+const LOW_HP_GAP = 40;
+/** The pillar's two warnings, once each a day. */
+const PILLAR_WARN = 0.5;
+const PILLAR_URGENT = 0.3;
+/** "help" / "defend the pillar": how long it then fights at the pillar rather than out at the wave. */
+const HELP_HOLD = 20;
 
 /** Seconds between decision passes. */
 const THINK = 0.25;
@@ -249,6 +286,13 @@ export class BalanceAi {
   private readonly brains: Brain[] = [];
   private port: BalancePort | null = null;
   private frame: SimUnit[] | null = null;
+  // --- party-wide talk: said by ONE seat for all of them (`talkPass`)
+  /** The pillar warnings given this day: 1 at `PILLAR_WARN`, 2 at `PILLAR_URGENT`. */
+  private pillarWarned = 0;
+  private pillarWarnDay = -1;
+  private bossSaid = false;
+  /** Whose turn it is to answer small talk, so four computers do not all say hi. */
+  private replyTurn = 0;
 
   constructor(private readonly host: PlusHost) {}
 
@@ -269,7 +313,16 @@ export class BalanceAi {
     const plus = plusProfile(PLAY_AS);
     const allied = (u: SimUnit): boolean => u.owner !== player && this.alliedSeat(player, u.owner);
     const hostile = (u: SimUnit): boolean => this.hostileTo(player, u);
-    const order = (cmd: Parameters<PlusHost["execute"]>[1]): boolean => this.host.execute(player, cmd);
+    // A spell-heavy build never presses Mana Shield (rewards.ts `MANA_SHIELD`): refused here, at the
+    // one door every press of its caster and its belt goes out by, so no rung of the ladder (it is a
+    // PANIC button there) can reach it.
+    const order = (cmd: Parameters<PlusHost["execute"]>[1]): boolean => {
+      if (cmd.c === "cast" && this.isManaShield(cmd.unitId, cmd.code)) {
+        const build = this.brains.find((b) => b.player === player)?.build;
+        if (build && spellHeavy(build)) return false;
+      }
+      return this.host.execute(player, cmd);
+    };
     const view = { world: this.host.world, player, def: (id: string) => this.host.abilities.get(id), hostile, allied, order };
     this.brains.push({
       player, plus, rng, stream, index: this.brains.length,
@@ -285,15 +338,135 @@ export class BalanceAi {
       }, plus, "human"),
       build: null,
       heroId: 0, pickSeen: -1, peopleDoneAt: -1, pickDelay: 0, pickTried: new Map(),
-      dialogId: 0, dialogAt: 0, learned: 0, abilityRun: 0, claimKnown: [], claimUntil: -1,
+      dialogId: 0, dialogAt: 0, learned: 0, abilityRun: 0, claimKnown: [], claimUntil: -1, claimSell: null,
       target: 0, targetAt: -Infinity, stance: "fight", chasedAt: -Infinity, kiteUntil: 0, kiteNext: 0, holdUntil: -1, holdRest: 0, holdIdle: -1, leadSince: -1, minionOrders: new Map(), blindSince: -1,
       orderKey: "", orderAt: -Infinity,
       pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
       centre: null, wall: null,
+      replies: [], spokeAt: -Infinity, announced: false, downSaid: false,
     });
   }
 
+  /** Is `code` on this unit Mana Shield — the Naga's `ANms`, or any ability the map NAMES so? */
+  private isManaShield(unitId: number, code: string): boolean {
+    if (code === "ANms") return true;
+    const ab = this.host.world.units.get(unitId)?.abilities.find((a) => a.code === code);
+    return !!ab && MANA_SHIELD.test(this.host.abilities.get(ab.id)?.name ?? "");
+  }
+
+  // ==========================================================================================
+  //  Talk (chat.ts)
+  // ==========================================================================================
+
+  /**
+   * A line was said and `recipients` heard it. Only a PERSON of the party is answered — never one of
+   * these seats, so two computers cannot answer each other for ever — and nothing is done HERE, in
+   * the middle of chat delivery: the ask is parked on each answering seat and read on its own clock.
+   * A line that names a computer's hero ("mountain king help") is for that one; small talk is
+   * answered by ONE seat in turn; "help", "status" and "build" by every seat it was for.
+   */
+  heard(line: ChatLine, recipients: readonly number[]): void {
+    if (this.brains.some((b) => b.player === line.from)) return;
+    const ask = readLine(line.text);
+    if (!ask) return;
+    const party = this.brains.filter((b) => recipients.includes(b.player) && this.alliedSeat(b.player, line.from) && b.heroId);
+    if (!party.length) return;
+    const said = plain(line.text).toLowerCase();
+    const named = party.filter((b) => {
+      const hero = this.host.world.units.get(b.heroId);
+      const name = hero ? plain(this.host.registry.get(hero.typeId)?.name ?? "").toLowerCase() : "";
+      return !!name && said.includes(name);
+    });
+    let to = named.length ? named : party;
+    if (ask === "hello" || ask === "thanks" || ask === "praise") to = [to[this.replyTurn++ % to.length]];
+    to.forEach((b, turn) => b.replies.push({ at: b.clock + REPLY_DELAY + turn * REPLY_STAGGER, ask }));
+  }
+
+  /** Say what is due. A HELP is also done: the hero holds the pillar for `HELP_HOLD`. */
+  private replyPass(b: Brain): void {
+    if (!b.replies.length) return;
+    const due = b.replies.filter((r) => r.at <= b.clock);
+    if (!due.length) return;
+    b.replies = b.replies.filter((r) => r.at > b.clock);
+    for (const r of due) {
+      const text = r.text ?? this.answer(b, r.ask!);
+      if (text) this.host.say(b.player, text, "allies");
+    }
+  }
+
+  private answer(b: Brain, ask: Heard): string | null {
+    const hero = this.host.world.units.get(b.heroId);
+    switch (ask) {
+      case "help":
+        b.holdUntil = b.clock + HELP_HOLD;
+        b.holdRest = 0;
+        return pickLine(HELP_LINES, b.rng);
+      case "status":
+        if (!hero || hero.hp <= 0) return "im dead atm";
+        return statusLine(pct(hero), hero.maxMana > 0 ? hero.mana / hero.maxMana : null, this.port?.num(WAVE_GLOBAL) ?? 0);
+      case "build": return b.build ? buildLine(b.build) : null;
+      case "thanks": return pickLine(THANKS_LINES, b.rng);
+      case "praise": return pickLine(PRAISE_LINES, b.rng);
+      case "hello": return pickLine(HELLO_LINES, b.rng);
+    }
+  }
+
+  /** Say `text` `delay` seconds from now. */
+  private later(b: Brain, text: string, delay: number): void {
+    b.replies.push({ at: b.clock + delay, text });
+  }
+
+  /** Said on its own account, `TALK_GAP` apart unless `urgent`. */
+  private speak(b: Brain, text: string, urgent = false): void {
+    if (!urgent && b.clock - b.spokeAt < TALK_GAP) return;
+    b.spokeAt = b.clock;
+    this.later(b, text, 0);
+  }
+
+  /**
+   * What is worth TELLING the party, briefly: what this seat plays (once), that it is backing off or
+   * down, and — by ONE seat for all of them, the first with a living hero — that the pillar is going
+   * down or the boss is up. Everything else the script already says to everybody.
+   */
+  private talkPass(b: Brain, hero: SimUnit | null, pillar: SimUnit | null): void {
+    if (hero && b.build && !b.announced) {
+      b.announced = true;
+      this.later(b, announceLine(b.build), ANNOUNCE_DELAY + b.index * REPLY_STAGGER * 2);
+    }
+    if (!hero) {
+      // DEAD, not merely out of sight: a body the script has hidden between days still has its life.
+      const body = b.heroId ? this.host.world.units.get(b.heroId) : undefined;
+      if (b.heroId && !b.downSaid && (!body || body.hp <= 0)) {
+        b.downSaid = true;
+        this.speak(b, pickLine(DEAD_LINES, b.rng), true);
+      }
+      return;
+    }
+    b.downSaid = false;
+    if (b.stance !== "fight" && pct(hero) < LOW_HP_SAY && b.clock - b.spokeAt >= LOW_HP_GAP) this.speak(b, pickLine(LOW_HP_LINES, b.rng));
+    if (this.brains.find((o) => o.heroId && this.host.world.units.get(o.heroId)?.hp) !== b) return;
+    if (pillar) {
+      const day = this.port?.num(WAVE_GLOBAL) ?? 0;
+      if (day !== this.pillarWarnDay) {
+        this.pillarWarnDay = day;
+        this.pillarWarned = 0;
+      }
+      const hp = pct(pillar);
+      const level = hp < PILLAR_URGENT ? 2 : hp < PILLAR_WARN ? 1 : 0;
+      if (level > this.pillarWarned) {
+        this.pillarWarned = level;
+        this.speak(b, pillarLine(hp), true);
+      }
+    } else if (!this.bossSaid && this.endBoss()) {
+      this.bossSaid = true;
+      this.speak(b, pickLine(BOSS_LINES, b.rng), true);
+    }
+  }
+
   reset(): void {
+    this.pillarWarned = 0;
+    this.pillarWarnDay = -1;
+    this.bossSaid = false;
     this.brains.length = 0;
     this.port = null;
   }
@@ -302,6 +475,7 @@ export class BalanceAi {
     this.frame = null;
     for (const b of this.brains) {
       b.clock += dt;
+      this.replyPass(b);
       b.thinkIn -= dt;
       b.castIn -= dt;
       if (b.thinkIn > 0) continue;
@@ -320,6 +494,7 @@ export class BalanceAi {
       b.heroId = hero.id;
       if (!b.build) b.build = this.chooseBuild(b, hero);
     }
+    this.talkPass(b, hero, this.pillar(b.player));
     const pillar = this.pillar(b.player);
     if (pillar) b.centre = { x: pillar.x, y: pillar.y };
     b.wall = pillar ? b.centre : null;
@@ -554,9 +729,12 @@ export class BalanceAi {
       summons: hero ? hero.abilities.filter((a) => isSummonName(this.host.abilities.get(a.id)?.name ?? "")).length : 0,
       learned: b.learned,
       abilityRun: b.abilityRun,
+      itemRoom: (name, count) => (hero && pillar && b.build ? this.rewardRoom(hero, pillar, b.build, name, count) !== false : null),
     };
     const choice = chooseReward(d.buttons, ctx, b.rng);
     if (!choice) return;
+    // Nothing is SAID about the pick: the map already prints every learn and reward (the developer,
+    // 2026-12-16 — "we already know that").
     if (isLearnReward(choice.text)) b.learned++;
     b.abilityRun = isAbilityReward(choice.text) ? b.abilityRun + 1 : 0;
     // What the choice puts on the ground is this seat's: a "x2 Tome of Power" is made in the item
@@ -564,6 +742,10 @@ export class BalanceAi {
     // item reward the hero's bag had no room for.
     b.claimKnown = [...this.host.world.items.keys()];
     b.claimUntil = b.clock + CLAIM_TIME;
+    // An item reward for a full bag: remember which slot pays for it (`lootPass` sells it).
+    const item = rewardItem(choice.text);
+    const room = hero && pillar && b.build ? this.rewardRoom(hero, pillar, b.build, item.name, item.count) : null;
+    b.claimSell = room && typeof room === "object" ? room : null;
     b.dialogId = 0;
     port.clickDialog(b.player, d.id, choice.id);
   }
@@ -1056,7 +1238,18 @@ export class BalanceAi {
     for (const it of this.host.world.items.values()) {
       if (known.has(it.id) || dist(it, pillar) > CLAIM_REACH) continue;
       const def = this.host.items.get(it.itemId);
-      if (!def || !this.fits(hero, def)) continue;
+      if (!def) continue;
+      // The reward it chose for a full bag: sell the slot that pays for it, at the pillar, first.
+      if (!this.fits(hero, def) && b.claimSell?.itemId === def.id && hero.inventory[b.claimSell.slot]) {
+        if (!this.host.world.shopReaches(pillar.id, hero.id)) {
+          this.order(b, hero, `sell${pillar.id}`, { c: "order", unitId: hero.id, order: { kind: "move", x: pillar.x, y: pillar.y, targetId: pillar.id }, queued: false });
+          return true;
+        }
+        this.host.execute(b.player, { c: "sellitem", unitId: hero.id, slot: b.claimSell.slot, shopId: pillar.id });
+        b.claimSell = null;
+        return true; // picked up on the next pass, into the slot now free
+      }
+      if (!this.fits(hero, def)) continue;
       // Another hero is already walking to it: theirs.
       if (this.units().some((u) => u.owner !== b.player && u.order === "getitem" && u.getItemId === it.id)) continue;
       const d = dist(it, hero);
@@ -1067,11 +1260,47 @@ export class BalanceAi {
     return true;
   }
 
+  /** The item an item reward NAMES — "Crown of Kings" — by its name as the map writes it
+   *  (`TobCheapRewardName` returns the bare name; a def may carry a suffix, "Crown of Kings +5"). */
+  private itemNamed(name: string): ItemDef | null {
+    // Exact first; then with the "+N" dropped, since a name the map's own table returns need not
+    // carry the def's number (1.57: "Crown of Kings +7" for `ckng`, whose stock name says +5).
+    const bare = (n: string) => n.replace(/\s*\+\s*\d+\s*$/, "").trim();
+    const want = name.toLowerCase().trim();
+    let loose: ItemDef | null = null;
+    for (const d of this.host.items.all()) {
+      const n = plain(d.name).toLowerCase().trim();
+      if (!n) continue;
+      if (n === want) return d;
+      if (!loose && bare(n) === bare(want)) loose = d;
+    }
+    return loose;
+  }
+
+  /**
+   * Is there ROOM for an item reward (the developer, 2026-12-16)? `Trig_Cheap_Item` adds the charges
+   * straight onto a copy the hero already carries; otherwise the item is made on the ground by the
+   * pillar and must be picked up. So: true if it stacks or a slot is free (or it is used on pickup);
+   * the slot to SELL if a carried item is worth less to the build than the reward (`worstSlot`, which
+   * never offers the roast, the vial or a protected stack) and the pillar buys it; false if neither —
+   * and `scoreReward` then refuses the reward. Null: no item by that name (left alone).
+   */
+  private rewardRoom(hero: SimUnit, pillar: SimUnit, build: Build, name: string, count: number): true | false | null | { itemId: string; slot: number } {
+    const def = this.itemNamed(name);
+    if (!def) return null;
+    if (def.powerup || hero.inventory.some((h) => h && h.itemId === def.id)) return true;
+    if (this.fits(hero, def)) return true;
+    const worst = this.worstSlot(hero, build);
+    const worth = itemWorth(def, build) * Math.max(1, count);
+    if (!worst || worst.worth >= worth || !this.host.world.canPawnAt(pillar)) return false;
+    return { itemId: def.id, slot: worst.slot };
+  }
+
   /** Can the hero take this item without giving anything up: it is used on pickup, it stacks onto
    *  one already carried, or there is a free slot. */
   private fits(hero: SimUnit, def: ItemDef): boolean {
     if (def.powerup) return true;
-    if (def.stackMax > 1 && hero.inventory.some((h) => h && h.itemId === def.id && h.charges < def.stackMax)) return true;
+    if (stacks(def) && hero.inventory.some((h) => h && h.itemId === def.id && (def.stackMax <= 1 || h.charges < def.stackMax))) return true;
     return hero.inventory.some((h) => !h);
   }
 
@@ -1080,7 +1309,8 @@ export class BalanceAi {
    *  1. "Repair Pillar" when the pillar is hurt — it is what the game is about.
    *  2. The ROAST: one more charge whenever the stack is behind the day (items.ts `roastGoal`) —
    *     surviving is the other half of the brief, and a charge costs no slot.
-   *  3. Mana the same way, for a build that spends it.
+   *  3. Mana the same way, for a build that spends it — the Acorn, which a caster stacks hardest.
+   *  3½. The spell-damage stack (the Shadow Orb Fragment) for a caster or a summoner, to its own goal.
    *  4. The best thing on the shelf FOR ITS BUILD that it can afford — unless something much better
    *     is nearly paid for, in which case the gold is kept (`SAVE_RATIO`).
    * A full bag sells its worst slot for something worth half as much again, and never the roast or
@@ -1122,6 +1352,12 @@ export class BalanceAi {
       if (mana && charges("mana") < manaGoal(wave, build)) want = mana;
     }
     if (!want) {
+      // The spell-damage stack (items.ts `isSpellStack`), before anything else on the shelf.
+      const orb = shelf.find((d) => isSpellStack(d) && afford(d) && this.fits(hero, d));
+      const held = hero.inventory.reduce((n, h) => n + (h && orb && h.itemId === orb.id ? Math.max(1, h.charges) : 0), 0);
+      if (orb && held < spellStackGoal(wave, build)) want = orb;
+    }
+    if (!want) {
       const goods = shelf.filter((d) => !isRepair(d) && !this.consumable(d) && itemTaste(d, build) >= BUY_TASTE);
       const worth = (d: ItemDef): number => itemWorth(d, build);
       const worst = this.worstSlot(hero, build);
@@ -1151,6 +1387,7 @@ export class BalanceAi {
     }
     this.host.execute(b.player, { c: "shopbuyer", shopId: pillar.id, unitId: hero.id });
     if (!this.host.execute(b.player, { c: "buyitem", shopId: pillar.id, itemId: want.id })) b.shopTried.set(want.id, b.clock);
+    else if (isRepair(want)) this.later(b, pickLine(REPAIR_LINES, b.rng), 0.5);
     b.shopAt = b.clock + 0.5 + b.rng() * 0.5;
     return true;
   }
@@ -1162,6 +1399,7 @@ export class BalanceAi {
       const held = hero.inventory[slot];
       const def = held ? this.host.items.get(held.itemId) : undefined;
       if (!held || !def || this.consumable(def) || !def.pawnable) continue;
+      if (isSpellStack(def) && spellStackGoal(0, build) > 0) continue;
       const w = itemWorth(def, build) * (def.stackMax > 1 ? Math.max(1, held.charges) : 1);
       if (!worst || w < worst.worth) worst = { slot, worth: w };
     }

@@ -466,6 +466,12 @@ console.log("\nWander (Awan): a critter left alone strolls about its post");
 console.log("\nSubmerge (ANsu) is the morph toggle");
 {
   const w = world();
+  const ashore = spawn(w, "nmyr", C - 600, C, 0, 0);
+  // …only in DEEP water (SimWorld.submergeRefusal: [Errors] Cantsubmergethere). The grid is all
+  // land, so a pool of 0x0a — the wpm's deep water — is dug around the spot it dives at.
+  const [gx, gy] = w.grid.worldToCell(C, C);
+  for (let y = gy - 6; y <= gy + 6; y++) for (let x = gx - 6; x <= gx + 6; x++) w.grid.flags[y * w.grid.width + x] = 0x0a;
+  check("on land the press is refused", w.issueCast(ashore.id, "ANsu", 0, ashore.x, ashore.y), false);
   const myr = spawn(w, "nmyr", C, C, 0, 0);
   check("the press is accepted", w.issueCast(myr.id, "ANsu", 0, myr.x, myr.y), true);
   run(w, 2);

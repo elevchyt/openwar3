@@ -2,6 +2,8 @@ import { worldLayer } from "../ui/stage";
 import { wc3ToHtml } from "../ui/wc3Text";
 import type { Options } from "../data/options";
 import { cooldownSweep } from "../ui/cooldownSweep";
+import { BarGl } from "./barGl";
+import { perfFlag } from "./mobilePerf";
 
 // The floating world overlays: a status bar above every visible unit, and the hover
 // slab under the cursor. Both are DOM, both live in the world layer (ui/stage.ts),
@@ -33,7 +35,7 @@ export interface HoverLine {
  */
 export interface BarAbility {
   icon: string | null; // decoded icon URL (the live art — never the greyed twin)
-  level: number; // current rank — the pips (or, past three, the printed number)
+  level: number; // current rank — the pips (three at most)
   cooldownLeft: number; // seconds remaining (0 = ready) — the number printed in the sweep
   cooldownFrac: number; // remaining fraction 0..1 — how much of the wedge is still dark
   noMana: boolean; // its caster cannot pay this rank's cost — the blue wash
@@ -234,6 +236,14 @@ const PASSIVE_BAR_COLOR = "#656b0c";
 const MIN_RING_PX = 12; // don't let rings vanish when zoomed far out
 const HOVER_OVER_BAR = 14; // px from a bar's middle to the hover slab's foot (half a hero panel and a gap)
 const PPU_PROBE = 100; // world units — the step `project` measures a screen scale over
+/** The GL bars' fill tints — ui/hud.ts STATBAR_TINT, the colours the DOM slabs are baked in. */
+const GREEN_RGB: [number, number, number] = [0, 1, 0];
+const YELLOW_RGB: [number, number, number] = [1, 1, 0];
+const RED_RGB: [number, number, number] = [1, 0, 0];
+/** …and the mana fill's measured rows, top to bottom (ui/hud.ts MANA_ROWS.mana), 0..1. */
+const MANA_ROWS_RGB: ReadonlyArray<[number, number, number]> = [
+  [49 / 255, 157 / 255, 205 / 255], [0, 137 / 255, 210 / 255], [0, 139 / 255, 202 / 255], [25 / 255, 130 / 255, 174 / 255],
+];
 /** How far up a gold mine's body its worker count sits, in the mine's own foreshortened
  *  radii: a little above the centre of the pit, where the game prints it (syncCrewLabels). */
 const CREW_LABEL_LIFT = 0.45;
@@ -285,10 +295,9 @@ const HERO_LEVEL_FONT_SCALE = 1.7; // the level number's size
 const ABIL_ICON_SCALE = 2.2; // × the bar's own height
 const ABIL_ICON_MIN = 12;
 const ABIL_ICON_MAX = 22;
-// Past this rank the pips stop being readable at this size and the number is drawn instead.
-// Three is the melee ceiling for an ordinary hero spell (an ultimate has one rank), so on a
-// melee map nothing ever reaches the fallback — it is there for the custom maps that raise
-// `levels` past what the learn page was drawn for.
+// The most pips a rank draws. Three is the melee ceiling for an ordinary hero spell (an ultimate has
+// one rank); a custom map that raises `levels` past it still shows three — a printed number there
+// was taller than the pips and pushed the icon up off the row (the developer, 2026-12-16).
 const ABIL_MAX_PIPS = 3;
 
 // A floating status bar drawn above a unit: a hero level badge (left), an HP bar,
@@ -456,6 +465,116 @@ export class WorldOverlays {
 
   constructor(private host: OverlayHost) {}
 
+  /** A phone's bars drawn into the world's own frame (render/barGl.ts), or null for DOM bars. */
+  private glBars: BarGl | null = null;
+
+  /** Draw the bars with WebGL from now on (a phone: render/mobilePerf.ts). */
+  useGl(gl: WebGLRenderingContext): void {
+    if (this.glBars) return;
+    try {
+      this.glBars = new BarGl(gl);
+    } catch (err) {
+      console.warn("[bars] WebGL bars unavailable, keeping DOM bars:", err);
+    }
+  }
+
+  /** The GL bars this frame collected, into the frame being drawn (after the world). */
+  renderGl(): void {
+    this.glBars?.render();
+  }
+
+  /** A CSS colour (`#rrggbb` or `rgb(r, g, b)`) as 0..1 channels, cached. */
+  private rgbCache = new Map<string, [number, number, number]>();
+  private rgbOf(css: string): [number, number, number] {
+    let c = this.rgbCache.get(css);
+    if (c) return c;
+    const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(css);
+    const fn = /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/i.exec(css);
+    c = hex ? [parseInt(hex[1], 16) / 255, parseInt(hex[2], 16) / 255, parseInt(hex[3], 16) / 255]
+      : fn ? [+fn[1] / 255, +fn[2] / 255, +fn[3] / 255] : [0, 1, 0];
+    this.rgbCache.set(css, c);
+    return c;
+  }
+
+  /**
+   * One bar into the GL batch, laid out exactly as the DOM bar's box model lays it out (style.css
+   * `.unit-hpbar*`): in CSS pixels around the centre (`cx`, `cy`), scaled by `dpr` into the
+   * drawing buffer. Tracks are content `h` plus a 1px black frame above and below and 2px at
+   * each end; a hero's panel is the level square and the bars in a gold frame `F` wide.
+   */
+  private glBar(gb: BarGl, s: BarSpec, cx: number, cy: number, barW: number, barH: number, team: string | null, dpr: number): void {
+    const hero = s.level !== null;
+    const F = hero ? Math.max(1, Math.round(barH * HERO_FRAME_SCALE)) : 0;
+    const hpH = hero ? Math.round(barH * HERO_HP_SCALE) : barH;
+    const manaH = hero ? Math.round(barH * HERO_MANA_SCALE) : Math.max(3, Math.round(barH * MANABAR_SCALE));
+    const manaGap = hero ? F : Math.max(2, Math.round(barH * MANABAR_GAP_SCALE));
+    const colGap = hero ? F : 1;
+    // The column: which tracks, each its outer height.
+    // An undrawn health or mana bar keeps its room (syncBars: `visibility`, not `hidden`).
+    const rows: Array<{ kind: "hp" | "mana" | "garrison"; h: number }> = [{ kind: "hp", h: hpH + 2 }];
+    if (s.manaFrac !== null) rows.push({ kind: "mana", h: manaH + 2 });
+    if (s.garrison) rows.push({ kind: "garrison", h: barH + 2 });
+    if (!hero && !s.hpShown && (s.manaFrac === null || !s.manaShown) && !s.garrison) return;
+    let colH = 0;
+    rows.forEach((r, i) => (colH += r.h + (i === 0 ? 0 : r.kind === "mana" ? manaGap : colGap)));
+    const levelW = hero ? Math.round(barH * HERO_LEVEL_W_SCALE) : 0;
+    const totalW = hero ? F + levelW + F + barW + F : barW;
+    const totalH = hero ? F + colH + F : colH;
+    const x0 = cx - totalW / 2;
+    const y0 = cy - totalH / 2;
+    const X = (v: number): number => Math.round(v * dpr);
+    const R = (x: number, y: number, w: number, h: number, r: number, g: number, b: number, r2 = r, g2 = g, b2 = b): void =>
+      gb.rect(X(x), X(y), X(x + w) - X(x), X(y + h) - X(y), r, g, b, 1, r2, g2, b2);
+    let bx = x0;
+    let by = y0;
+    if (hero) {
+      // The 1px black outline (its box-shadow), the gold panel, the level square and number.
+      R(x0 - 1, y0 - 1, totalW + 2, totalH + 2, 0, 0, 0);
+      R(x0, y0, totalW, totalH * 0.3, 0xf3 / 255, 0xdc / 255, 0x9a / 255, 0xd8 / 255, 0xb4 / 255, 0x5a / 255);
+      R(x0, y0 + totalH * 0.3, totalW, totalH * 0.45, 0xd8 / 255, 0xb4 / 255, 0x5a / 255, 0xa8 / 255, 0x84 / 255, 0x3e / 255);
+      R(x0, y0 + totalH * 0.75, totalW, totalH * 0.25, 0xa8 / 255, 0x84 / 255, 0x3e / 255, 0x7a / 255, 0x5c / 255, 0x28 / 255);
+      R(x0 + F, y0 + F, levelW, colH, 0x2a / 255, 0x26 / 255, 0x22 / 255);
+      gb.number(String(s.level), X(x0 + F + levelW / 2), X(y0 + F + colH / 2), X(Math.round(barH * HERO_LEVEL_FONT_SCALE)));
+      bx = x0 + F + levelW + F;
+      by = y0 + F;
+    }
+    rows.forEach((r, i) => {
+      if (i > 0) by += r.kind === "mana" ? manaGap : colGap;
+      if (r.kind === "garrison" && s.garrison) {
+        const slots = Math.max(1, Math.round(s.garrison.slots));
+        const cw = (barW - (slots - 1)) / slots;
+        for (let k = 0; k < slots; k++) {
+          const sx = bx + k * (cw + 1);
+          R(sx, by, cw, r.h, 0, 0, 0);
+          if (k < s.garrison.filled) gb.fill(X(sx + 2), X(by + 1), X(sx + cw - 2) - X(sx + 2), X(by + r.h - 1) - X(by + 1), 1, 1, 1, 0);
+        }
+      } else if (r.kind === "mana") {
+        if (s.manaShown) {
+          // Flat measured rows, not a tinted slab (ui/hud.ts MANA_ROWS), cut to the fraction.
+          R(bx, by, barW, r.h, 0, 0, 0);
+          const fx = X(bx + 2);
+          const fw = Math.round((X(bx + barW - 2) - fx) * Math.max(0, Math.min(1, s.manaFrac ?? 0)));
+          const y0 = X(by + 1);
+          const y1 = X(by + r.h - 1);
+          const n = MANA_ROWS_RGB.length;
+          if (fw > 0) {
+            for (let k = 0; k < n; k++) {
+              const ya = y0 + Math.round(((y1 - y0) * k) / n);
+              const yb = y0 + Math.round(((y1 - y0) * (k + 1)) / n);
+              const c = MANA_ROWS_RGB[k];
+              if (yb > ya) gb.rect(fx, ya, fw, yb - ya, c[0], c[1], c[2]);
+            }
+          }
+        }
+      } else if (s.hpShown) {
+        R(bx, by, barW, r.h, 0, 0, 0);
+        const c = team ? this.rgbOf(team) : s.hpFrac > 0.6 ? GREEN_RGB : s.hpFrac > 0.3 ? YELLOW_RGB : RED_RGB;
+        gb.fill(X(bx + 2), X(by + 1), X(bx + barW - 2) - X(bx + 2), X(by + r.h - 1) - X(by + 1), s.hpFrac, c[0], c[1], c[2]);
+      }
+      by += r.h;
+    });
+  }
+
   /**
    * The canvas geometry every projection this frame shares.
    *
@@ -611,6 +730,8 @@ export class WorldOverlays {
     // to measure (a host without one), the 1080-line default camera's.
     const ppu = this.focusPpu() || (STATBAR_DEFAULT_PPU * g.clientH) / 1080;
 
+    const gb = this.glBars && !perfFlag("dombars") ? this.glBars : null; // `dombars`: A/B
+    this.glBars?.begin(g.w, g.h);
     let n = 0;
     for (const s of specs) {
       // Floats at the top of the model's extents (BarSpec.top) — a point in the WORLD, so the
@@ -619,6 +740,14 @@ export class WorldOverlays {
       const lift = s.top ?? 0;
       if (!this.project(s.x, s.y, s.z + lift, s.selRadius)) continue;
       const p = this.proj;
+      // A phone's bar is drawn into the frame (render/barGl.ts) — all but an ally hero's with its
+      // spell row, which stays DOM: icons, sweeps and pips are a page's work, and there are few.
+      if (gb && !s.abilities?.length) {
+        const w = Math.round(Math.max(STATBAR_MIN_FILL, (s.selScale ?? s.selRadius / 36) * STATBAR_FILL_PER_SCALE * ppu)) + STATBAR_FRAME_W;
+        const team = teamStyle ? this.barColor(s.colorSlot) : null;
+        this.glBar(gb, s, Math.round(p.sx / g.dpr), Math.round((g.h - p.sy) / g.dpr - (lift ? 0 : p.ry + 24)), w, barH, team, g.dpr);
+        continue;
+      }
       const bar = this.hpBars[n] ?? (this.hpBars[n] = makeHpBar(worldLayer()));
       n++;
       const last = bar.last;
@@ -752,26 +881,14 @@ export class WorldOverlays {
             // way — `!!c.icon` in refreshCommandCard).
             art.classList.toggle("no-mana", a.noMana && !!a.icon);
             const rank = cell.lastElementChild as HTMLDivElement;
-            // Rank: dots up to three, the number itself past that. The dots are elements
-            // rather than text because they have to stay legible over any icon, which is a
-            // white disc with a dark halo — not a glyph.
-            if (a.level > ABIL_MAX_PIPS) {
-              rank.dataset.kind = "number";
-              rank.textContent = String(a.level);
-            } else {
-              // `textContent` only when coming BACK from a printed number — setting it wipes
-              // the pips, and then the two loops below would rebuild every dot every time.
-              if (rank.dataset.kind !== "pips") {
-                rank.dataset.kind = "pips";
-                rank.textContent = "";
-              }
-              const pips = Math.max(1, a.level);
-              while (rank.childElementCount > pips) rank.lastElementChild!.remove();
-              while (rank.childElementCount < pips) {
-                const pip = document.createElement("i");
-                pip.className = "unit-hpbar-abil-pip";
-                rank.appendChild(pip);
-              }
+            // Rank: dots, three at most. Elements rather than text because they have to stay
+            // legible over any icon, which is a white disc with a dark halo — not a glyph.
+            const pips = Math.min(ABIL_MAX_PIPS, Math.max(1, a.level));
+            while (rank.childElementCount > pips) rank.lastElementChild!.remove();
+            while (rank.childElementCount < pips) {
+              const pip = document.createElement("i");
+              pip.className = "unit-hpbar-abil-pip";
+              rank.appendChild(pip);
             }
           }
           bar.abilRow.hidden = false;

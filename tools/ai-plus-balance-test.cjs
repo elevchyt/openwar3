@@ -12,8 +12,9 @@ const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "balance", f));
 const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, insideWall, WALL_WARN } = B("map.js");
-const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS } = B("rewards.js");
-const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE } = B("items.js");
+const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS, rewardItem } = B("rewards.js");
+const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE, isSpellStack, spellStackGoal, stacks, summonSupport } = B("items.js");
+const { readLine, statusLine, buildLine } = B("chat.js");
 
 const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEngages } = B("front.js");
 
@@ -92,6 +93,17 @@ check("…unless it is already hitting the pillar or the hero", holdEngages(foeA
 // --- rewards ----------------------------------------------------------------------------------
 const ctx = (build, over = {}) => ({ build, wave: 8, pillarHp: 1, hasMana: true, summons: 0, learned: 0, abilityRun: 0, ...over });
 const pick = (build, texts, over) => chooseReward(texts.map((text) => ({ text })), ctx(build, over), () => 0.5).text;
+
+// Mana Shield is never a spell-heavy build's (the developer, 2026-12-16): not learnt, not ranked, and
+// the first thing a full hero unlearns — while a bruiser may still take it.
+const starter = ["Learn Mana Shield", "Learn Slow", "Learn Thorns Aura", "Learn Bash", "Learn Hex", "Learn Siphon Mana"];
+check("a caster never starts on Mana Shield", pick("caster", starter) !== "Learn Mana Shield");
+check("…nor a summoner", pick("summoner", starter) !== "Learn Mana Shield");
+check("…not even against a bare stat", pick("caster", ["Learn Mana Shield", "+3 Strength"]) === "+3 Strength");
+check("…nor ranks it up", pick("summoner", ["x2 Upgrade Mana Shield", "+3 Strength"]) === "+3 Strength");
+check("a full caster unlearns Mana Shield first",
+  pick("caster", ["Unlearn Blizzard", "Unlearn Mana Shield", "Unlearn Slow", "Unlearn Hex", "Unlearn Brilliance Aura"]) === "Unlearn Mana Shield");
+check("a bruiser may still take it", scoreReward("Learn Mana Shield", ctx("bruiser")) > 0);
 
 // The three rules, for every build, in both versions' wording.
 const PAID_WITH_THE_PILLAR = [
@@ -218,6 +230,47 @@ check("Claws are neither", consumableOf(item({ abilities: ["AItn"] }), codeOf) =
 check("the pillar's two services are known by name", isRepair(item({ name: "Repair Pillar" })) && isReroll(item({ name: "Reroll Items" })) && !isRepair(gauntlets));
 check("the roast stack grows with the days and stops", roastGoal(0) === 2 && roastGoal(9) > roastGoal(0) && roastGoal(500) === 10);
 check("only a build that spends mana stacks it", manaGoal(10, "caster") > 0 && manaGoal(10, "bruiser") === 0);
+
+// A caster prefers the Acorn and the Shadow Orb Fragment, and stacks both (the developer, 2026-12-16).
+check("a caster stacks more Acorns than a summoner, and more as the days go",
+  manaGoal(0, "caster") >= 2 && manaGoal(10, "caster") > manaGoal(10, "summoner") && manaGoal(500, "caster") === 12);
+const orb = item({ name: "Shadow Orb Fragment", description: "|cffffcc00Unique Effect:|r Increases spell damage by |cfffa5e195%|r. |n|n|cffffcc00Stackable.|r", gold: 300 });
+check("the Shadow Orb Fragment is the spell-damage stack — by its words", isSpellStack(orb) && stacks(orb) && !isSpellStack(mantle) && !isSpellStack(gauntlets));
+check("a caster keeps buying fragments; a bruiser or striker never does",
+  spellStackGoal(10, "caster") > spellStackGoal(10, "summoner") && spellStackGoal(10, "bruiser") === 0 && spellStackGoal(10, "striker") === 0);
+
+// An ITEM reward needs room (the developer, 2026-12-16): it stacks, a slot is free, or something worth
+// less is sold for it — otherwise it is not taken.
+check("an item reward reads as its name and count", JSON.stringify(rewardItem("|cff00a1aax7 Crown of Kings|r")) === JSON.stringify({ name: "Crown of Kings", count: 7 }));
+const roomy = (room) => ctx("bruiser", { itemRoom: () => room });
+check("with room it scores as any item", scoreReward("x7 Crown of Kings", roomy(true)) === scoreReward("x7 Crown of Kings", ctx("bruiser")));
+check("with no room (and nothing worse to sell) it loses to a plain stat",
+  pick("bruiser", ["x7 Crown of Kings", "+3 Strength"], { itemRoom: () => false }) === "+3 Strength");
+check("…but still beats a trap", scoreReward("x7 Crown of Kings", roomy(false)) > scoreReward("-50% Max HP for x1.8 Base Damage", ctx("bruiser")));
+check("an unknown name is left alone", scoreReward("x2 Something Odd", roomy(null)) === scoreReward("x2 Something Odd", ctx("bruiser")));
+
+// An item that works through SUMMONS is a summoner's alone (the developer, 2026-12-16). 1.57's words.
+const standard = item({ name: "|cff00dc00Battle Standard|r", description: "|cffffcc00Agility:|r +24|n|cffffcc00Unique Effect:|r Reduces the attack cooldown of summoned units by 15%.|n|nAdditionally, gives summoned units |cfffa5e1915%|r Evasion." });
+const dogFood = item({ name: "Dog Food", description: "Summons Damage: +10|n|nStackable." });
+const blueFlag = item({ name: "Blue Flag", description: "Damage: +40|nMana Regeneration: +75%|nUnique Effect: Your Summoned units deal 2% of the target's current health as damage." });
+const blade = item({ name: "Engulfing Blade", description: "Armor: +7|nUnique Effect: Gain a bonus 15% attack damage for each summoned unit you control." });
+const figurine = item({ name: "Demonic Figurine", description: "Summons a Doom Guard to fight for you. |nLasts 180 seconds.|nStackable." });
+const orbLight = item({ name: "Orb of Lightning", description: "Damage: +40|nUnique Effect: The Hero's attacks have a 25% chance to dispel magic.|nDeals 500 bonus damage to summoned units." });
+check("summon-support items are read as such", [standard, dogFood, blueFlag, blade].every(summonSupport));
+check("an item that summons, or hurts summons, is not", !summonSupport(figurine) && !summonSupport(orbLight));
+check("the Battle Standard is bought by a summoner only",
+  itemTaste(standard, "summoner") >= BUY_TASTE && ["bruiser", "striker", "caster"].every((b) => itemTaste(standard, b) === 0));
+
+// --- chat ---------------------------------------------------------------------------------------
+const heardAs = { "hi guys": "hello", "glhf": "hello", "help": "help", "defend the pillar!": "help", "pls come back": "help",
+  "back to pillar": "help", "status?": "status", "u ok?": "status", "how much hp": "status", "what build?": "build",
+  "what are u going": "build", "ty": "thanks", "thanks man": "thanks", "gg": "praise", "nice one": "praise",
+  "hey help me": "help", "gg help the pillar": "help", "lol": null, "where is the shop": null, "this map is hard": null };
+for (const [text, want] of Object.entries(heardAs)) check(`chat: "${text}" → ${want}`, readLine(text) === want, readLine(text));
+// Its OWN lines may well read as an ask ("low hp, backing off" is a status word): what keeps two
+// computers from answering each other is that `heard` skips every line from its own seats.
+check("status reads as numbers", statusLine(0.72, 0.4, 6) === "72% hp, 40% mana, day 6" && statusLine(0.5, null, 0) === "50% hp");
+check("every build says what it is", BUILDS.every((b) => buildLine(b).length > 0));
 
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nall Test of Balance checks passed");
 process.exit(failed ? 1 : 0);

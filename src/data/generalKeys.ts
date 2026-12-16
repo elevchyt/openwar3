@@ -160,8 +160,6 @@ export function generalKeys(src: GeneralSources): GeneralKey[] {
   // The Help page names Alt and Ctrl held over an order but not Shift, which the game teaches in
   // a loading-screen tip instead (Tip53, quoted at RESERVED_KEYS).
   out.push({ group: "orders", keys: "Shift", note: "(when held issuing a command)", text: "Queue the order after the unit's current ones." });
-  // Ours: the original switches an autocast by right click alone (data/hotkeys.ts isAutocastDoubleTap).
-  out.push({ group: "orders", keys: "Hotkey", note: "(pressed twice, quickly)", text: "Turn the ability's autocast on or off, as a right click on its button does." });
   // Ours (issue #131): "-" is a control group the game keeps for you — every unit that fights.
   out.push({ group: "selection", keys: "-", text: "Select your whole army. Two rapid presses center view on it." });
   // Tip50: "The top two item slots correspond to 7 and 8; the middle two slots, to 4 and 5; and

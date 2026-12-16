@@ -25,6 +25,18 @@ import { plain } from "./map";
 export type Build = "bruiser" | "striker" | "caster" | "summoner";
 export const BUILDS: readonly Build[] = ["bruiser", "striker", "caster", "summoner"];
 
+/** The builds that live on their MANA — the two `manaGoal` (items.ts) stocks the Acorn for. */
+export const spellHeavy = (build: Build): boolean => build === "caster" || build === "summoner";
+
+/**
+ * MANA SHIELD is never a spell-heavy build's (the developer, 2026-12-16): it pays for every blow out
+ * of the bar those builds fight with, so the hero that takes it is a hero with no spells left. Never
+ * learnt, ranked or cooled down; the first thing unlearnt if a full hero holds it; and never pressed
+ * (index.ts refuses the cast). Read by NAME, as every reward is — a map rebuilds its spells on other
+ * bases — and by `ANms`, the Naga's own, at the cast.
+ */
+export const MANA_SHIELD = /mana\s*shield/i;
+
 /** What a button's worth may depend on besides its words. */
 export interface RewardCtx {
   readonly build: Build;
@@ -40,6 +52,25 @@ export interface RewardCtx {
   readonly learned: number;
   /** How many of its last rewards in a row were about an ability (learnt, upgraded, quickened). */
   readonly abilityRun: number;
+  /**
+   * Can the hero TAKE an item reward ("x7 Crown of Kings")? index.ts `rewardRoom`: it stacks onto one
+   * carried, or a slot is free, or there is a carried item worth less to sell for it. False refuses the
+   * reward (`NO_ROOM`); null is a name it cannot place, left at the plain item score.
+   */
+  readonly itemRoom?: (name: string, count: number) => boolean | null;
+}
+
+/** An item reward the hero has no room for and nothing worth less to sell — refused while anything
+ *  but a trap is offered (the developer, 2026-12-16). Above the -40 traps: a full bag is not as bad
+ *  as a harder wave. */
+const NO_ROOM = -35;
+
+/** The item an item reward names, and how many: "x7 Crown of Kings" → 7 × "Crown of Kings"
+ *  (`Trig_Cheap_Item`: `"x" + I2S(udg_temp_num) + " " + TobCheapRewardName(itemType)`). */
+export function rewardItem(text: string): { name: string; count: number } {
+  const t = plain(text).trim();
+  const m = t.match(/^x(\d+)\s+(.+)$/i);
+  return m ? { name: m[2].trim(), count: Number(m[1]) } : { name: t, count: 1 };
 }
 
 const W = (bruiser: number, striker: number, caster: number, summoner: number): Record<Build, number> =>
@@ -153,13 +184,22 @@ export function scoreReward(text: string, ctx: RewardCtx): number {
   // is Learn slots it is ALL there is. So it is refused while anything else is offered, and among
   // five of them the one the build wants least is the one that goes.
   const unlearn = t.match(/^unlearn\s+(.+)$/i);
+  if (unlearn && spellHeavy(b) && MANA_SHIELD.test(unlearn[1])) return -50; // the one to let go
   if (unlearn) return -60 - abilityTaste(unlearn[1], b) * 0.5;
+  // Mana Shield, learnt, ranked or cooled down: below every reward but a harder wave.
+  if (spellHeavy(b) && MANA_SHIELD.test(t)) return -250;
   if (/^spend all/i.test(t)) return -45;
   if (/^(-|1\/2|\d+% slowed)/i.test(t) && /\sfor\s/i.test(t)) return -40;
   // --- the map's own two dialogs that are not rewards (v1.30's vote, the ending's question)
   if (/^balanced$/i.test(t)) return 90;
   if (/^no$/i.test(t)) return 60;
   if (/^yes$/i.test(t)) return 5;
+  // 1.57's "Vote for Starting Mode" (`TobQBVoteOpen`): "Default - full game" or "Quickstart - Week 7".
+  // A computer never shortens the people's game: `TobQBVoteResolve` takes Quickstart on HALF the
+  // seats it counts as players, and it counts this one, so with one person beside it a coin flip
+  // here was the computer choosing the mode for them.
+  if (/^default\b.*full game/i.test(t)) return 90;
+  if (/^quick\s*start\b/i.test(t)) return -90;
 
   // --- abilities: the core of the map, but not all of it
   const again = ABILITY_AGAIN * Math.min(ctx.abilityRun, 2);
@@ -203,6 +243,8 @@ export function scoreReward(text: string, ctx: RewardCtx): number {
   if (/tome of power/i.test(t)) return 52;
 
   // --- what is left is an ITEM by its name ("x2 Claws of Attack +9", "Crown of the Manalord").
+  const item = rewardItem(t);
+  if (ctx.itemRoom?.(item.name, item.count) === false) return NO_ROOM;
   return 42;
 }
 

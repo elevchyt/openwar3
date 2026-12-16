@@ -454,7 +454,7 @@ export class DevToolsDrawer {
       const b = el("button", "dev-btn", label);
       b.onclick = () => {
         const on = this.driver.cheat(kind);
-        if (kind === "fastbuild" || kind === "godmode" || kind === "nodefeat") b.classList.toggle("active", on);
+        if (kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall") b.classList.toggle("active", on);
       };
       this.cheatButtons.set(kind, b);
       return b;
@@ -470,7 +470,7 @@ export class DevToolsDrawer {
       this.section("Economy", [mk("+5000 Gold", "gold"), mk("+5000 Lumber", "lumber"), mk("+Food", "food")]),
       // `whosyourdaddy`, `riseandshine`, `lightsout`, `sharpandshiny`, `allyourbasearebelongtous`
       // `somebodysetupusthebomb` and `strengthandhonor` — the original game's cheats.
-      this.section("Cheats", [mk("Fast Build", "fastbuild"), mk("God Mode", "godmode"), mk("Set Day", "day"), mk("Set Night", "night"), mk("All Upgrades", "upgrades"), mk("Instant Victory", "victory"), mk("Instant Defeat", "defeat"), mk("No Defeat", "nodefeat")]),
+      this.section("Cheats", [mk("Fast Build", "fastbuild"), mk("God Mode", "godmode"), mk("Set Day", "day"), mk("Set Night", "night"), mk("All Upgrades", "upgrades"), mk("Instant Victory", "victory"), mk("Instant Defeat", "defeat"), mk("No Defeat", "nodefeat"), mk("Control All", "controlall")]),
       this.section("Selection", [sel("Full HP", "hp"), sel("Full MP", "mp"), sel("Reset Cooldown", "cooldown"), kill]),
       this.buildSpeed(),
     );
@@ -479,6 +479,7 @@ export class DevToolsDrawer {
     setGameTip(this.cheatButtons.get("victory")!, "Win the match now, as the map's own victory does (allyourbasearebelongtous)");
     setGameTip(this.cheatButtons.get("defeat")!, "Lose the match now, as the map's own defeat does (somebodysetupusthebomb)");
     setGameTip(this.cheatButtons.get("nodefeat")!, "Keep playing when the map defeats you (strengthandhonor)");
+    setGameTip(this.cheatButtons.get("controlall")!, "Stop every computer player and command every player's units — enemies' and allies', with their abilities, items and production — and see the whole map. Neutral Hostile keeps its AI");
     return page;
   }
 

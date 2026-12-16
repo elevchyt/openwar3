@@ -873,7 +873,7 @@ export class Interpreter {
         }
         r.ph = 1;
       }
-      if ((yield* this.execBlockG(fn.body, frame, ts)) === RETURN_MARK) return coerceTo(fn.returns, this.returned);
+      if ((yield* this.execBlockG(fn.body, frame, ts, true)) === RETURN_MARK) return coerceTo(fn.returns, this.returned);
     } finally {
       ts.recs.pop();
       this.depth--;
@@ -882,12 +882,17 @@ export class Interpreter {
     return defaultForType(fn.returns);
   }
 
-  private *execBlockG(stmts: Stmt[], frame: Frame, ts: Trace): ThreadGen {
+  private *execBlockG(stmts: Stmt[], frame: Frame, ts: Trace, top = false): ThreadGen {
     const r = ts.take("block") ?? { k: "block" as const, i: 0 };
     ts.recs.push(r);
     try {
       for (; r.i < stmts.length; r.i++) {
         const v = yield* this.exec(stmts[r.i], frame, ts);
+        if (v === RETURN_MARK && top) {
+          const guard = this.guardReturn;
+          this.guardReturn = null;
+          if (guard && guard.frame === frame && guard.stmt === stmts[r.i]) this.restAsOthers(stmts, r.i, frame);
+        }
         if (v === RETURN_MARK || v === EXIT_MARK) return v; // …up to the function or the loop it leaves
       }
     } finally {
@@ -1030,6 +1035,10 @@ export class Interpreter {
               }
               left = step.value as JassValue;
             } else if (body) left = yield* this.execBlockG(body, frame, ts);
+            // OUR pass left the function (`if GetLocalPlayer() != GetTriggerPlayer() then return`):
+            // the other machines may not have — see `restAsOthers`, which the function's own body
+            // runs once this return reaches it.
+            if (left === RETURN_MARK && own) this.guardReturn = { stmt: s, frame };
             if (left === RETURN_MARK || left === EXIT_MARK) return left;
             if (this.aiScript) return JNULL;
             // (The HOST's own pass above is the statement exactly as it has always run —
@@ -1202,6 +1211,50 @@ export class Interpreter {
    * on the one copy we keep, and put it back when the pass ends.
    */
   private passUndo: Array<() => void> | null = null;
+
+  /** A who-is-watching `if` whose body sent OUR pass out of the function, while that `if` is
+   *  still on its way up to the function's own body (`execBlockG`'s `top`); null otherwise. */
+  private guardReturn: { stmt: Stmt; frame: Frame } | null = null;
+
+  /**
+   * The rest of a function as every OTHER player's machine runs it, after a guard sent ours home.
+   *
+   * The commonest way a map writes "only the machine of the player who clicked" is a guard at the
+   * top of the handler, not a block round the work:
+   *
+   *     if GetLocalPlayer() != GetTriggerPlayer() then
+   *         return
+   *     endif
+   *     call BlzSendSyncData("tobrui1", I2S(TobRUSequence[p]) + "|" + I2S(i))
+   *
+   * (Test of Balance 1.57's reward picker, `TobRUMouse`.) The `if` fans out like any other, but
+   * ours is the pass that decides where the thread goes, and ours RETURNED — so the lines below the
+   * guard, the whole of what the clicker's machine does, ran on nobody's: a joined player's or a
+   * Computer+ seat's click on the picker sent nothing, and the script waited on their choice for
+   * ever. Here each other player's machine runs the function from the guard on, as them: the guard
+   * again (it may send them home too), then the rest. It is a pass like every other (`asSeat`):
+   * presentation only, their variables put back, and a `BlzSendSyncData` in it sent as them.
+   *
+   * Only a guard in the function's own body is followed (a `return` from inside a loop has no
+   * "rest" that is the same for everybody), and a pass that would WAIT is stopped there: what the
+   * clicker's machine does after a sleep in such a handler is not run anywhere, as before.
+   */
+  private restAsOthers(stmts: Stmt[], at: number, frame: Frame): void {
+    const others = this.rt.viewers().filter((p) => p !== this.rt.localPlayer);
+    if (others.length === 0) return;
+    const rest = stmts.slice(at);
+    const returned = this.returned;
+    try {
+      for (const p of others) {
+        this.asSeat(p, () => {
+          const pass = this.execBlockG(rest, frame, new Trace());
+          if (!pass.next().done) pass.return(JNULL);
+        });
+      }
+    } finally {
+      this.returned = returned;
+    }
+  }
 
   /** Run `fn` as our own pass of a `GetLocalPlayer` block (Runtime.ownPass). */
   private asOwn<T>(fn: () => T): T {

@@ -629,6 +629,12 @@ front of them, one that is disabled for them, and an event no trigger asked for;
 `fireFrameEvent` as that player, which is also what a replay records. `BlzSendSyncData` reached in a
 player's pass is sent as THEM: a map's button usually answers through it.
 
+**A guard that sends OUR machine home.** `if GetLocalPlayer() != GetTriggerPlayer() then return`
+at the top of a handler, with the work below it, is what the clicker's machine alone runs. Our pass
+of the guard returns, so the rest of that function is then run once as each other player
+(`Interpreter.restAsOthers`, presentation only, a `BlzSendSyncData` in it sent as them). Only a
+guard in the function's own body is followed, and a pass that would wait stops there.
+
 **Which player is watching, kept in a variable.** Half the maps write `set me = GetLocalPlayer()`
 once and compare against that for ever. The JASS interpreter remembers what each other player's
 machine holds in a variable whose value came from that question (`Runtime.seatVars`, `Frame.seats`,

@@ -41,6 +41,22 @@ past and future, so the design rule of the whole module is: **read words, not id
 | **Wall** (`wallPass`) | Past 2500 from the pillar `Trig_Walls` takes 5 % of a person's unit's life every half second (a computer seat is one, to the script). No move goes past 2080 (`WALL_KEEP`), and a hero a chase carried to the warning line (2200, `WALL_WARN`) turns round before it does anything else. |
 | **End boss** (`bossPass`, `hazardPass`) | Once the ending has removed the pillar, the boss in `udg_end_boss` is the target (its shadows die on their own), looked for round the pillar's old spot when it has teleported out of sight. Its void traps are read as what they ARE — an untouchable unit carrying a burn (`hazardOf`: `ANpi`'s own `Area1`, 100) — and kept clear of: a hero inside one's reach steps out first, no retreat step lands in one, and an attack whose straight line crosses one walks round it. The roast covers the 4 % every hero starts the ending on. |
 
+## 1.57: the reward picker is frames
+
+1.57 ("Season 1 Legacy") draws the starting spell and every reward as the map's own FRAMES
+(`TobRUInit`) rather than a dialog, and before the draft it asks "Vote for Starting Mode".
+
+- **The picker is handed to the AI as a dialog** (render/mapViewer.ts `balancePort`, map.ts
+  `REWARD_PICKER`): the words are `TobRULabel[p*10+i]`, and the AI's click is a click on that frame
+  button by its seat (`fireFrameEvent`), so a replay hears it like anybody's. Without it the bots'
+  starting spells were never chosen, `udg_ChoosePlayers` never reached 0 and day 1 never came.
+- **The click has to be SENT from the clicker's machine.** `TobRUMouse` opens with
+  `if GetLocalPlayer() != GetTriggerPlayer() then return` and sends the choice below that guard;
+  our pass of the guard returned, so nobody's machine sent it — a LAN player's click included.
+  `Interpreter.restAsOthers` runs the rest of such a function as every other player's machine.
+- **The mode vote is always Default.** `TobQBVoteResolve` takes Quickstart on half the seats it
+  counts, and it counts the computers, so a coin flip let a bot choose the mode for its person.
+
 ## The rules above the build (rewards.ts)
 
 1. **The pillar is never paid with** — "-500 Pillar Health for +80 Strength" scores below everything.
@@ -49,6 +65,11 @@ past and future, so the design rule of the whole module is: **read words, not id
 3. **The waves are never made harder** (the developer, 2026-12-14) — "+6 Difficulty Level" is refused
    whatever it comes with, and so is the vote's "Hard" (`raisesDifficulty`). v1.30 adds a raise to the
    seat's food used, and every reward that does it says so on its button.
+
+4. **A spell-heavy build never has Mana Shield** (the developer, 2026-12-16) — `caster` and
+   `summoner` fight with their mana, and the shield spends it on every blow. Never learnt, ranked or
+   cooled down, the first thing a full hero unlearns, and never pressed: the seat's one order door
+   refuses the cast (`isManaShield`: `ANms`, or any ability the map names so).
 
 **Abilities are not everything** (the developer, 2026-12-14). The first button of every day is an
 ability's and whole days (2, 4, 8, 12, 16, 20) are nothing but Learn buttons, so a Learn that outscored
@@ -129,3 +150,31 @@ the reverse, because the wares were seated first. The same screenshot settles th
 two buttons that want one cell, the one that was there FIRST keeps it: a Vampiric Potion with no cell
 of its own stays at 0,0 when an Acorn that asks for 0,0 is stocked after it. `src/data/shopSlots.ts`,
 `tools/shop-slots-test.cjs`.
+
+
+## Talk (chat.ts)
+
+The developer's brief: talk a little, tell the player something USEFUL, keep it brief, and answer
+them. On the allies channel each seat says what it plays (once), "low hp, backing
+off", "im down"; ONE seat for all of them warns when the pillar drops under 50 % and 30 % (once each
+a day) and when the boss is up. It never says what it LEARNT or which reward it took — the map
+prints both already (the developer, 2026-12-16). It answers a PERSON only (never its own seats — its own lines can
+parse as asks): a greeting, thanks or praise (one seat, in turn), "status" and "what build" (every
+seat), and "help"/"defend the pillar", which it also DOES — it holds the pillar for 20 s. A line
+naming a computer's hero is for that one. Every word and number is ours.
+
+A CASTER stacks the Acorn hardest (`manaGoal`: two, then one more every second day, to twelve) and
+keeps buying the spell-damage stack — 1.57's Shadow Orb Fragment, +5 % spell damage a charge, read by
+its words (`isSpellStack`) — up to `spellStackGoal`; a summoner wants a few of each, and a hero never
+sells the fragment stack to make room.
+
+An ITEM reward needs ROOM (the developer, 2026-12-16; index.ts `rewardRoom`). `Trig_Cheap_Item` adds
+the charges onto a copy the hero already carries, and otherwise makes the item on the ground by the
+pillar. So it is taken if it stacks, a slot is free, or a carried item is worth less to the build and
+the pillar buys it — that slot is then SOLD at the pillar before the pickup (`claimSell`, `lootPass`).
+With none of those it scores below every reward but a trap (`NO_ROOM`).
+
+An item that works through the hero's SUMMONS — the Battle Standard, Dog Food, the Horn of Doom, the
+Blue Flag, the Warsong Battle Drums… (`summonSupport`, read off the tooltip) — is bought by a SUMMONER
+build only (the developer, 2026-12-16): any other build tastes it at 0, so it is never bought and is the
+first thing sold. An item that summons something itself, or that hurts an enemy's summons, is not one.

@@ -436,6 +436,14 @@ const NEVER = new Set<string>([
   // Ethereal Form, likewise: it trades the Spirit Walker's attack for immunity to physical
   // damage, which is a call about the ENEMY's composition rather than about this fight.
   "Aetf",
+  // MOUNT / DISMOUNT (the Hippogryph Rider): the same "transform" exclusion as the rest — two units
+  // become one and back (SimWorld.couple / decouple), a different unit type each way. Reported
+  // on Test of Balance: a monster Hippogryph Rider pressed its Dismount and Mount over and over,
+  // never fighting. `Acoa`/`Aco2` Mount Hippogryph, `Acoh`/`Aco3` Pick up Archer, `Acoi` the
+  // instant pair, `Adec` Dismount (AbilityData.slk; NightElfAbilityStrings.txt names).
+  "Acoa", "Aco2", "Acoh", "Aco3", "Acoi", "Adec",
+  // Submerge (`ANsu`): a form toggle that hides a fighter, only in deep water (SimWorld.submergeRefusal).
+  "ANsu",
 ]);
 
 // ITEMS — NOT HANDLED HERE, AND DELIBERATELY. See docs/computer-plus.md "Items: not yet".

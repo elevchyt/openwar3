@@ -833,8 +833,10 @@ const FLAMESTRIKE_EMBERS = "Abilities\\Spells\\Human\\FlameStrike\\FlameStrikeEm
  *  · The first rock leaves 1.0 s after the ground starts to crack, a wave every `DataC` after, and
  *    the cone stands 40 s — 8 × 5 — whatever the Ubertip's "35" says (the 1.32 row's 5 × 3 is the
  *    15 its own Ubertip says).
- *  · A wave is one rock at the tip and then `DataA` rings of 3, 6, 9 … at a third, two thirds and
- *    the whole of `Area1`, at RANDOM angles, spat out over about two seconds.
+ *  · A wave is one rock at the tip and then `DataA` rings of SIX rocks each, evenly out to the whole
+ *    of `Area1`, at RANDOM angles, spat out over about two seconds — 19 rocks at the stock 3. The
+ *    recording fits "3, 6, 9" as well; the developer chose six a ring (2026-12-16), because a map
+ *    that raises the count (Test of Balance's 6) threw 64 rocks a wave on the other reading.
  *  · A unit is hurt at most once a wave: the one on the tip for the whole 100 at every wave it was
  *    there for, the gnolls — 290 out — for 50 in two waves of three. `half` is what makes six
  *    rocks on their ring reach them that often, and took the first wave's to 160 away; `full` is
@@ -844,7 +846,7 @@ const FLAMESTRIKE_EMBERS = "Abilities\\Spells\\Human\\FlameStrike\\FlameStrikeEm
  * The vent is the model's: Volcano.mdx's `Tube01` climbs to 223 over a 5 s Birth, and the rim then
  * stands 200 over the ground (the Stand clip's extent).
  */
-const VOLCANO = { delay: 1, perRing: 3, gap: 0.1, full: 65, half: 130, height: 200, rise: 5, splat: "NVOL" };
+const VOLCANO = { delay: 1, perRing: 6, gap: 0.1, full: 65, half: 130, height: 200, rise: 5, splat: "NVOL" };
 
 /** Effect duration on a target: heroes resist longer effects (herodur). */
 export function dur(lvl: AbilityLevel, target: SimUnit): number {

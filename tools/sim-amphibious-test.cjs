@@ -103,6 +103,24 @@ console.log("a Naga stopped in deep water stays there — it is not stuck");
   check("not pushed ashore by the unstick watchdog", Math.hypot(naga.x - sx, naga.y - sy) < 32, true);
 }
 
+// SUBMERGE goes DOWN only in deep water ([Errors] Cantsubmergethere "Unable to submerge there.";
+// the Naga models author the dive only as "MORPH swim"); surfacing is never refused.
+console.log("Submerge: only in deep water, and surfacing anywhere");
+{
+  const def = { id: "Asb1", code: "ANsu", target: "none", targetFlags: [], levelData: [{ dataStr: ["nmyr", "1"], summon: "nmys" }] };
+  const sub = (b) => { b.abilities = [{ id: "Asb1", code: "ANsu", level: 1, cooldownLeft: 0, autocastOn: false, def }]; return b; };
+  const onLand = sub(body("nmyr", 300, 600));
+  const atSea = sub(body("nmyr", 1000, 600));
+  const shallows = sub(body("nmyr", 20 * 32, 600)); // a body is anchored on a cell corner
+  check("on land: refused with the game's own line", world.submergeRefusal(onLand, "ANsu"), "Cantsubmergethere");
+  check("in the shallows: refused (it wades there, it does not swim)", world.submergeRefusal(shallows, "ANsu"), "Cantsubmergethere");
+  check("in deep water: allowed", world.submergeRefusal(atSea, "ANsu"), null);
+  check("…and the order door refuses it too, so a script cannot dive on land", world.issueCast(onLand.id, "ANsu"), false);
+  const under = sub(body("nmys", 300, 600));
+  check("surfacing is never refused, wherever it ends up", world.submergeRefusal(under, "ANsu"), null);
+  check("any other ability is not asked", world.submergeRefusal(onLand, "AHbz"), null);
+}
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);

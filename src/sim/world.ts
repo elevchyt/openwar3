@@ -6451,7 +6451,10 @@ export class SimWorld {
     // an ordinary item it sat there as a button, which is not a thing the game ever shows.
     if (def.powerup) {
       this.notifyCreepsOfShopUse(shop, buyer, gameNum("ItemSaleAggroRange"));
-      this.noteItem(buyer, { id: this.nextItemId++, itemId, charges: def.charges }, "sell", shop);
+      const tome = { id: this.nextItemId++, itemId, charges: def.charges };
+      this.noteItem(buyer, tome, "sell", shop);
+      // …and ACQUIRED: a bought item raises PICKUP_ITEM as well, a powerup included (see below).
+      this.noteItem(buyer, tome, "pickup");
       this.applyPowerup(buyer, def);
       return "ok";
     }
@@ -6461,14 +6464,20 @@ export class SimWorld {
     const sold = { ...bought }; // what was SOLD, before any of it is poured into a stack
     // A STACKABLE ware goes onto the pile the patron already carries (stackOnto); only what
     // will not fit takes a slot — and `itemFits` above has promised there is one for it.
-    const { stacks } = this.stackOnto(buyer, bought);
-    if (bought.charges > 0 || !stacks.length) buyer.inventory[buyer.inventory.indexOf(null)] = bought;
+    const { into, stacks } = this.stackOnto(buyer, bought);
+    const absorbed = !(bought.charges > 0 || !stacks.length);
+    if (!absorbed) buyer.inventory[buyer.inventory.indexOf(null)] = bought;
     this.notifyCreepsOfShopUse(shop, buyer, gameNum("ItemSaleAggroRange"));
     // EVENT_(PLAYER_)UNIT_SELL_ITEM. Blizzard.j listens for this on every neutral-passive
     // building and answers it with RemoveItemFromStock(GetSellingUnit(), …) — so a Marketplace
     // only ever clears a sold item off its shelf (and frees the slot for the next 30s update)
     // BECAUSE this event fires. The seller is the shop; the manipulating unit is the patron.
     this.noteItem(buyer, sold, "sell", shop);
+    // A bought item is also ACQUIRED: the buyer raises EVENT_(PLAYER_)UNIT_PICKUP_ITEM ("Acquires
+    // an item") exactly as one walked over does — the event a map's "what did they buy?" trigger
+    // listens on (Test of Balance's `Tob_Items`: Repair Pillar, the draft pause/resume). Only the
+    // SELL was raised, so those purchases did nothing. Sell before pickup is OURS.
+    this.noteItem(buyer, sold, "pickup", undefined, absorbed ? into : null);
     this.raiseStacks(stacks);
     return "ok";
   }
@@ -11850,8 +11859,16 @@ export class SimWorld {
       prevY: unit.y,
       velX: 0,
       velY: 0,
-      // Buildings (speed 0) block via their stamped static footprint instead.
-      footprint: unit.flying || unit.speed <= 0 ? 0 : footprintCells(unit.radius),
+      // Buildings (speed 0) block via their stamped static footprint instead. A speed-0 UNIT is
+      // not a building and has no stamp — the Pocket Factory (`nfac`: isbldg 0, spd -, pathTex _,
+      // collision 48) and the wards — so it holds its cells the way any standing unit does,
+      // reserved by `settle` below; keyed on speed alone it collided with nothing at all. Sized off
+      // the TYPE's own collision, not `radius`, which is `collision || 16` for picking and drawing:
+      // a collision of 0 is a body that collides with nothing (Test of Balance's speed-0 `h000`
+      // dummies, all made on one spot, stack there).
+      footprint: unit.flying || (unit.speed <= 0 && building)
+        ? 0
+        : footprintCells(unit.speed <= 0 ? this.unitReg?.get(unit.typeId)?.collision ?? unit.radius : unit.radius),
       pathStamp: null, // set by setPathStamp once the building's footprint is on the grid
       resX: 0,
       resY: 0,
@@ -12129,6 +12146,10 @@ export class SimWorld {
     // footprint away from its own roots' mark. Whoever is in the way is the one that moves
     // (pushOutOfFootprint), never the building.
     if (u.building && !u.uprooted) snap = false;
+    // …and so does a unit that cannot WALK (a Pocket Factory, a ward, a map's speed-0 shop or
+    // dummy): it holds the cells under where it was put rather than a walker's snapped tile —
+    // snapped, every such unit a map placed moved up to half a cell off its own spot.
+    if (!u.building && u.baseSpeed <= 0) snap = false;
     const n = u.footprint;
     const domain = pathDomain(u); // a ship settles on WATER (and a ground body's blockFree is ground)
     let sx = u.x;
@@ -18815,6 +18836,24 @@ export class SimWorld {
    * does. The group is the ability's own (`SELF_INVIS_GROUP`), so being hidden by something
    * ELSE — a Potion, a Sorceress — is not what this asks.
    */
+  /**
+   * SUBMERGE (`ANsu`) only goes DOWN in deep water. Every tooltip that names it says so — "dive
+   * beneath water", "hide in water" (`[Asb1]` Ubertip, the Myrmidon's and the Snap Dragon's) — and
+   * the game keeps a line for the refusal, [Errors] `Cantsubmergethere` "Unable to submerge there."
+   * The models agree: NagaMyrmidon.mdx, NagaRoyalGuard.mdx and SnapDragon.mdx author the dive ONLY
+   * as "MORPH swim" — out of the swimming pose — and no land morph at all. Deep is
+   * `PathingGrid.deepWater`, the same cells the renderer puts a body into its "* Swim" clips on.
+   * Surfacing is never refused. Null for every other ability.
+   */
+  submergeRefusal(u: SimUnit, code: string): string | null {
+    if (code !== "ANsu" || !this.grid) return null;
+    const ab = this.findAbility(u, code);
+    const def = ab ? this.abilityDefOf(ab) : undefined;
+    if (!def || def.levelData.some((l) => altFormOf(l) === u.typeId)) return null; // surfacing
+    const [cx, cy] = this.grid.worldToCell(u.x, u.y);
+    return this.grid.deepWater(cx, cy) ? null : "Cantsubmergethere";
+  }
+
   alreadyHidden(u: SimUnit, code: string): boolean {
     const group = SELF_INVIS_GROUP[code];
     return !!group && u.buffs.some((b) => b.kind === "invisible" && b.group === group);
@@ -19112,7 +19151,7 @@ export class SimWorld {
       // the same way and so is answerable at the same moment.
       return this.corpseRefusal(u, def, lvl, x, y) ?? this.treeRefusal(def, lvl, x, y);
     }
-    if (def.target !== "unit") return null;
+    if (def.target !== "unit") return this.submergeRefusal(u, code);
     // An ITEM aimed at: legal only for a row whose Targets Allowed names `item`, and then only
     // one on the ground or in the caster's own pockets (castItemTarget).
     if (itemId) return !this.aimsAtItems(def) ? "Noitem" : this.castItemTarget(u, itemId) ? null : "Targetunit";
@@ -19194,6 +19233,8 @@ export class SimWorld {
     // alreadyHidden). Refused at this door as well as at the button, so a trigger, a hotkey
     // and a command off the wire all mean the same thing the card shows.
     if (this.alreadyHidden(u, code)) return false;
+    // …and a Submerge out of deep water (submergeRefusal) — a script's order included.
+    if (this.submergeRefusal(u, code)) return false;
     // …and a second Devour with a meal still inside (bellyFull) — the button is off the card.
     if (this.bellyFull(u, code)) return false;
     // …and a second War Club with a tree still in hand (clubInHand) — off the card as well.
@@ -23808,14 +23849,14 @@ export class SimWorld {
     else if (w.flags.includes("tree")) this.damageTreesInArea(w.x, w.y, w.area, w.damage);
   }
 
-  /** One wave out of a Volcano (SpellFieldInit.rocks): the rock at the tip, then each ring's at
-   *  random angles, spat `gap` apart in no order, every one landing for itself. */
+  /** One wave out of a Volcano (SpellFieldInit.rocks): the rock at the tip, then each ring's
+   *  `perRing` at random angles, spat `gap` apart in no order, every one landing for itself. */
   private eruptWave(f: LiveSpellField, wave: WaveImpact): void {
     const k = f.rocks!;
     const spots: Array<[number, number]> = [];
     for (let ring = 1; ring <= k.rings; ring++) {
       const r = (f.area * ring) / k.rings;
-      for (let n = 0; n < ring * k.perRing; n++) {
+      for (let n = 0; n < k.perRing; n++) { // the same count on every ring (spells.ts VOLCANO)
         const ang = this.rng() * Math.PI * 2;
         spots.push([f.x + Math.cos(ang) * r, f.y + Math.sin(ang) * r]);
       }
@@ -25064,6 +25105,14 @@ export class SimWorld {
     this.popFromMine(u);
     this.unsettle(u);
     this.releaseClaim(u);
+    // A unit that cannot walk but that a SCRIPT moves is a vehicle the script drives, not a
+    // Pocket Factory standing where it was put: Azeroth Grand Prix's carts are speed 0 and moved
+    // by SetUnitPositionLoc every 0.05 s. It goes back to being a point (footprint 0, the value
+    // every speed-0 unit had before `add` gave the immobile ones their collision), or a cart
+    // driven into the track's edge is set on a cell centre a whole cell BACK rather than
+    // scraping along it, and the script reads that as reversing. Taken after `unsettle`, which
+    // released the cells under the old footprint, and never given back.
+    if (!u.building && u.baseSpeed <= 0) u.footprint = 0;
     if (pathed && this.grid) {
       const domain = pathDomain(u);
       if (!u.flying && domain !== "ghost" && !this.spotHolds(x, y, u.footprint, domain)) {
@@ -28764,7 +28813,7 @@ export class SimWorld {
           // A MISSILE (SPLASH) shot is a splash attack, and a splash attack that misses still
           // bursts at a reduced share (see applyAreaSplash) — so its one roll is made here, for
           // the struck unit and the rings alike, and `applyDamage` is told not to roll again.
-          const share = p.splash ? this.splashHitShare(this.units.get(p.sourceId), t) : 1;
+          const share = p.splash ? this.splashHitShare(this.units.get(p.sourceId), t, undefined, p.attackType) : 1;
           const dealt = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash);
           const connected = this.attackConnected(dealt); // before the splash's own blows overwrite it
           if (p.splash) this.applyMissileSplash(p, t, share);
@@ -28904,7 +28953,7 @@ export class SimWorld {
     const aimed = p.targetId ? this.units.get(p.targetId) : undefined;
     const aimedCaught = !!aimed && aimed.hp > 0 && !aimed.invulnerable
       && Math.hypot(aimed.x - a.aimX, aimed.y - a.aimY) - aimed.radius <= outer;
-    const hitShare = this.splashHitShare(shooter, aimedCaught ? aimed : undefined, { x: a.aimX, y: a.aimY });
+    const hitShare = this.splashHitShare(shooter, aimedCaught ? aimed : undefined, { x: a.aimX, y: a.aimY }, p.attackType);
     const ring = (gap: number): number => ringShare(a, gap) * hitShare;
     // What it kills SPLATTERS (the doc comment above) — an artillery rule, not a splash one.
     const hitsBefore = this.hits.length;
@@ -28933,8 +28982,9 @@ export class SimWorld {
    * longer catches it) — never once per body in the rings. `at` is the GROUND the shell was
    * thrown at, for the one roll that needs no unit: a shell lobbed up a cliff (`rollMiss`).
    */
-  private splashHitShare(shooter: SimUnit | undefined, aimed: SimUnit | undefined, at?: { x: number; y: number }): number {
-    const missed = (!!shooter && this.rollMiss(shooter, aimed ?? at, true)) || (!!aimed && this.tryEvade(aimed));
+  private splashHitShare(shooter: SimUnit | undefined, aimed: SimUnit | undefined, at?: { x: number; y: number }, attackType?: AttackType): number {
+    // A SPELLS-type attack is not evaded (applyDamage, the developer's rule).
+    const missed = (!!shooter && this.rollMiss(shooter, aimed ?? at, true)) || (!!aimed && attackType !== AttackType.Spells && this.tryEvade(aimed));
     if (missed) this.noteMiss(aimed ?? at);
     return missed ? 1 - (miscGame("MissDamageReduction") as number) : 1;
   }
@@ -30661,14 +30711,20 @@ export class SimWorld {
       return 0;
     }
     if (attacker?.isIllusion) rawDamage *= attacker.illusionDamageDealt;
-    // Evasion (Demon Hunter passive AEev): a chance to dodge a physical attack.
+    // Evasion (Demon Hunter passive AEev): a chance to dodge a physical attack — and only that.
+    // An attack of the SPELLS type is a spell's delivery, not a weapon: a map fires its item
+    // spells that way, through a dummy that `attackonce`s the target (Test of Balance's Power
+    // Staff: `h01C`, `ua1t = spells`, "dealing 1000 spell damage"), and Evasion dodges "attacks
+    // (but not spells)" (warcraft.wiki.gg, Demon Hunter). No source we could reach states how the
+    // engine treats such an attack, so this is the DEVELOPER's rule (2026-12-16), reported off a
+    // staff bolt evaded twice; the shooter's own misses (Curse, Drunken Haze, uphill) still roll.
     // …and the other side of the same coin: a drunk ATTACKER simply misses. Drunken Haze's
     // `Nsi2 "Chance To Miss (%)"` (0.45/0.65/0.8) is not a damage cut or a slow — the swing
     // is thrown and goes nowhere, which is why the buff has a kind of its own.
     // Both are rolled ONCE per attack, and a SPLASH blow is a share of an attack whose roll
     // was already made (applyAreaSplash → `missedSplash`): a Demon Hunter standing in a
     // Mortar Team's outer ring does not get to dodge the ground under him.
-    if (!splash && (this.tryEvade(target) || (attacker && this.rollMiss(attacker, target, ranged)))) {
+    if (!splash && ((attackType !== AttackType.Spells && this.tryEvade(target)) || (attacker && this.rollMiss(attacker, target, ranged)))) {
       this.noteMiss(target);
       return 0;
     }

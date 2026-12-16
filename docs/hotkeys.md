@@ -50,24 +50,13 @@ that is where the key came from (`|cffffcc00M|rove`), and a grid key is nowhere 
 "Potion of Healing (T)" — in the parentheses and the `|cfffed312` gold the game's own
 `ITEM_NAME_HOTKEY` uses for exactly this.
 
-## Double tap: the autocast switch
+## The autocast switch
 
-The original has one way to switch an autocast, a right click on its button. A **double tap of that
-button's hotkey** does the same here, and it is OURS (the developer's request). One press, like the
-left click, CASTS: `pushAbilityButtons` gives every autocast button `ability:` as its `id` and
-`autocast:` as its `altId`, and only a stance (`isStance`: Defend, Magic Defense, Prioritize) has the
-toggle on both, so a stance has no double tap.
-
-No modifier does it, because none is free: Alt-R/A/G/T are the minimap column's and half the game's
-autocasts are on R, while Ctrl+C is the camera lock and Ctrl+W/T close and open tabs in a browser.
-
-`isAutocastDoubleTap` ([`hotkeys.ts`](../src/data/hotkeys.ts)) has three rules:
-
-* The first tap casts AT ONCE; nothing waits to see whether a second is coming. For an aimed ability
-  that only puts up a reticle, which the second tap takes back. A no-target one (Raise Dead, Get
-  Corpse, Frenzy) has really been cast once by then.
-* The reticle the first tap put up must still be up, so R, click, R is two arrows at two targets.
-* Any other key in between makes the next press a first tap again, and so does the switch itself.
+The original has one way to switch an autocast, a right click on its button, and so does OpenWar3.
+One press of the hotkey, like the left click, CASTS: `pushAbilityButtons` gives every autocast button
+`ability:` as its `id` and `autocast:` as its `altId`, and only a stance (`isStance`: Defend, Magic
+Defense, Prioritize) has the toggle on both. (A double tap of the hotkey that switched the autocast
+was ours for a while and was taken back out at the developer's request.)
 
 The HUD also swallows every Ctrl + letter during a match: Ctrl held over an order means "active
 subgroup only", so Ctrl+R is a legal order that would otherwise reload a browser tab.

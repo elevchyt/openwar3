@@ -76,6 +76,9 @@ export interface QuestModel {
   quests(): readonly QuestObj[];
   /** The map's display name — the dialog's white subtitle line under "Quests". */
   mapName(): string;
+  /** The map's loading-screen title and subtitle (war3map.w3i) — what the 1.27 client
+   *  heads the log with ("MelTraX" over "Mini RPG"); empty strings when the map has none. */
+  loadingTitles?(): readonly [string, string];
   /** The revision counter; the open dialog repaints when it moves. */
   revision(): number;
   /** The size the map's script gave the requirement list's box, null for the file's own
@@ -346,10 +349,15 @@ export class QuestDialogOverlay {
         // does content sit inside this button", and the title stops riding its top border.
         const title = row.children.find((ch) => ch.name.startsWith("QuestListItemTitle"));
         const btn = row.children.find((ch) => ch.name.startsWith("QuestListItemButton"));
+        // An open quest has no status line in the 1.27 log (see `texts`), and there the
+        // title sits in the middle of its button, as the file's own LEFT anchor puts it.
+        const statusLine = q.discovered && (q.failed || q.completed);
         if (title && btn) {
           title.props = [
             ...title.props.filter((p) => p.key !== "SetPoint" && p.key !== "FrameFont"),
-            prop("SetPoint", word("TOPLEFT"), s(btn.name), word("TOPLEFT"), num(0.002), num(-ROW_CONTENT_INSET)),
+            statusLine
+              ? prop("SetPoint", word("TOPLEFT"), s(btn.name), word("TOPLEFT"), num(0.002), num(-ROW_CONTENT_INSET))
+              : prop("SetPoint", word("LEFT"), s(btn.name), word("LEFT"), num(0.002), num(0)),
             // A notch below the 0.013 EscMenuButtonTextTemplate hands it. That size is meant
             // for a BUTTON's caption filling its whole face; here it shares a 0.033 row with
             // a status line, and our face sets wider than the game's besides.
@@ -385,16 +393,18 @@ export class QuestDialogOverlay {
   private texts(): Record<string, string> {
     // The two headline lines the FDF leaves to the engine: the gold QUESTS caption, and
     // under it the white line naming what these quests belong to — the map.
-    const out: Record<string, string> = {
-      QuestTitleValue: this.string("QUESTS"),
-      QuestSubtitleValue: this.model.mapName(),
-    };
+    // The 1.27 client heads the log with the map's loading-screen title and subtitle
+    // where it has them (measured on war3.exe 1.27, MiniRPG: "MelTraX" over "Mini RPG").
+    const [title, subtitle] = this.model.loadingTitles?.() ?? ["", ""];
+    const out: Record<string, string> = title || subtitle
+      ? { QuestTitleValue: title, QuestSubtitleValue: subtitle }
+      : { QuestTitleValue: this.string("QUESTS"), QuestSubtitleValue: this.model.mapName() };
     for (const q of this.enabled()) {
       out[`QuestListItemTitle${q.handleId}`] = q.discovered ? q.title : this.string("QUESTNOTDISCOVERED");
       out[`QuestListItemComplete${q.handleId}`] = !q.discovered ? ""
         : q.failed ? this.string("QUESTFAILED")
         : q.completed ? this.string("QUESTCOMPLETED")
-        : this.string("QUESTNOTCOMPLETED");
+        : ""; // the 1.27 client leaves an open quest's status line empty (no "Not Completed")
     }
     const sel = this.selectedQuest();
     if (sel) out.QuestDetailsTitle = sel.discovered ? sel.title : this.string("QUESTNOTDISCOVERED");

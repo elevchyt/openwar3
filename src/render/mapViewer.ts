@@ -165,10 +165,11 @@ import { AI_SCRIPT_FOR } from "../ai";
 import { HERO_SEATS as CANDY_HERO_SEATS, isCandyWarScript } from "../ai/plus/candy/map";
 import { HERO_SEATS as WARCHASERS_HERO_SEATS, isWarChasersScript } from "../ai/plus/warchasers/map";
 import { RACER_SEATS as GRAND_PRIX_SEATS, isGrandPrixScript } from "../ai/plus/grandprix/map";
-import { isBalanceScript, isHeroSeat as isBalanceHeroSeat } from "../ai/plus/balance/map";
+import { isBalanceScript, isHeroSeat as isBalanceHeroSeat, REWARD_PICKER } from "../ai/plus/balance/map";
 import { MINI_DOTA_SEATS, PICKER as MINI_DOTA_PICKER, isMiniDotaScript } from "../ai/plus/minidota/map";
 import type { MiniDotaPort } from "../ai/plus/minidota";
 import type { GrandPrixPort } from "../ai/plus/grandprix";
+import type { BalancePort } from "../ai/plus/balance";
 import { playerLabels } from "../ui/playerSlots";
 import { ModelViewerScene } from "./modelViewer";
 import { animPropsFor, buildAnimSet } from "./unitAnims";
@@ -1632,6 +1633,8 @@ export class MapViewerScene {
   private consoleUi: ConsoleUi | null = null;
   /** war3map.w3i's name — the Quest Log's subtitle. May be a TRIGSTR_ until the script loads. */
   private mapDisplayName = "";
+  /** The map's loading-screen title and subtitle — the 1.27 Quest Log's heading. */
+  private mapLoadingTitles: [string, string] = ["", ""];
   /** The last FlashQuestDialogButton count the HUD was shown, so a new flash glows once. */
   private questFlashesSeen = 0;
   /** Dialogs already relayed to a remote player, by `handleId:revision` — so a screen that is
@@ -2699,7 +2702,9 @@ export class MapViewerScene {
     // name's TRIGSTR_ through war3map.wts), not the w3i bytes — feeding it the w3i was a
     // "No MPQ header" throw that killed the entire map load.
     try {
-      this.mapDisplayName = parseMapInfo(bytes, "").name;
+      const info = parseMapInfo(bytes, "");
+      this.mapDisplayName = info.name;
+      this.mapLoadingTitles = [info.loading.title, info.loading.subtitle];
     } catch {
       this.mapDisplayName = ""; // a nameless log is a poorer log, not a failed boot
     }
@@ -2796,6 +2801,11 @@ export class MapViewerScene {
       // the per-unit overlay passes (RtsController.groundSeen).
       this.rts.groundSeen = (x: number, y: number, pad: number) => this.terrainCull?.overlaps(x - pad, y - pad, x + pad, y + pad) ?? true;
       this.syncVoiceTags();
+      // A phone draws the health bars into the frame rather than as DOM (render/barGl.ts) — on the
+      // page, never in a sim worker, which draws nothing.
+      if (mobilePerf() && typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope === "undefined" && this.viewer.gl) {
+        this.rts.useGlBars(this.viewer.gl as WebGLRenderingContext);
+      }
       // Ships ride the water the viewer draws, at the viewer's own tileset offset (read lazily —
       // see makeWaterSampler).
       this.rts.setWaterSampler(makeWaterSampler(terrain, () => map.waterHeightOffset));
@@ -5521,7 +5531,7 @@ export class MapViewerScene {
     if (scriptGlobals && isBalanceScript(scriptGlobals)) {
       this.rts.startBalanceAI(config.slots
         .filter((s) => s.controller === "computer" && isBalanceHeroSeat(s.id))
-        .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.grandPrixPort());
+        .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.balancePort());
     }
     // COMPUTER+ ON MINI DOTA (src/ai/plus/minidota/, docs/mini-dota-ai.md), any version of it — the
     // same seam. Told by the script's own trigger FUNCTIONS, which every copy keeps; the two armies'
@@ -6358,6 +6368,50 @@ export class MapViewerScene {
         d.visibleFor.delete(player);
         d.revision++;
         interp.fireDialogClick(buttonId, dialogId, player);
+      },
+    };
+  }
+
+  /**
+   * A COMPUTER hero's doors onto Test of Balance (src/ai/plus/balance/): the racers' port, with one
+   * more thing behind `dialog`. The copies that draw their rewards as FRAMES (1.57's picker,
+   * `REWARD_PICKER`) show the seat no dialog at all, so the picker is handed over AS one: its words
+   * are the buttons, and a click on one is a click on that frame button by that player
+   * (`fireFrameEvent`) — the map's own `TobRUMouse` then sends the choice from the clicker's machine
+   * (Interpreter `restAsOthers`) and its own receiver applies it. A replay hears it as a click.
+   * The picker's ids are negative so they can never be taken for a dialog's handle.
+   */
+  private balancePort(): BalancePort {
+    const FRAMEEVENT_CONTROL_CLICK = 1; // common.j 1.31: ConvertFrameEventType(1)
+    const base = this.grandPrixPort();
+    const rt = (): Runtime | undefined => this.mapScript?.interp.rt;
+    const cell = (name: string, i: number): JassValue | undefined => rt()?.globalArrays.get(name)?.get(i);
+    const picker = (player: number): { id: number; buttons: Array<{ id: number; text: string }> } | null => {
+      const r = rt();
+      const ready = r?.globals.get(REWARD_PICKER.ready);
+      if (!r || ready?.k !== "bool" || !ready.b) return null;
+      const p = player + 1; // the script counts its players from 1
+      const flag = (name: string): boolean => { const v = cell(name, p); return v?.k === "bool" && v.b; };
+      const starting = flag(REWARD_PICKER.starting);
+      if (!starting && !flag(REWARD_PICKER.active)) return null;
+      const seq = cell(REWARD_PICKER.sequence, p);
+      if (seq?.k !== "int" || seq.n <= 0) return null;
+      const buttons: Array<{ id: number; text: string }> = [];
+      for (let i = 1; i <= (starting ? 6 : 5); i++) {
+        const label = cell(REWARD_PICKER.labels, p * 10 + i);
+        if (label?.k === "string" && label.s) buttons.push({ id: -i, text: label.s });
+      }
+      return buttons.length ? { id: -(seq.n * 16 + player + 1), buttons } : null;
+    };
+    return {
+      ...base,
+      dialog: (player) => base.dialog(player) ?? picker(player),
+      clickDialog: (player, dialogId, buttonId) => {
+        if (dialogId >= 0) return base.clickDialog(player, dialogId, buttonId);
+        const interp = this.mapScript?.interp;
+        const button = cell(REWARD_PICKER.buttons, -buttonId);
+        if (!interp || this.replayPlayback || button?.k !== "handle" || picker(player)?.id !== dialogId) return;
+        interp.fireFrameEvent(button.h, FRAMEEVENT_CONTROL_CLICK, player);
       },
     };
   }
@@ -13877,7 +13931,7 @@ export class MapViewerScene {
       skinPath: (key) => this.skinPath(key),
       cheat: (kind) => {
         const on = this.rts?.cheat(kind) ?? false;
-        this.matchLog?.event(`cheat ${kind}${kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" ? (on ? " on" : " off") : ""}`);
+        this.matchLog?.event(`cheat ${kind}${kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall" ? (on ? " on" : " off") : ""}`);
         return on;
       },
       speedBoost: (factor) => (factor === undefined ? this.speedBoost : this.setSpeedBoost(factor)),
@@ -14033,6 +14087,7 @@ export class MapViewerScene {
       // The w3i name is routinely a TRIGSTR_ placeholder; the script's runtime holds the
       // table that resolves it (empty until a script loads one, which resolves to itself).
       mapName: () => this.mapScript?.interp.rt.resolveTrigStr(this.mapDisplayName) ?? this.mapDisplayName,
+      loadingTitles: () => this.mapLoadingTitles,
       revision: () => this.mapScript?.interp.rt.questsRevision ?? 0,
       itemsBox: () => (this.mapScript ? questItemsBox(this.scriptFrameModel(this.mapScript.interp.rt)) : null),
       // Done, and Escape: both are doors out of the log that `togglePanel` never sees, and in
@@ -18724,14 +18779,29 @@ export class MapViewerScene {
    *  `Art` is a `.blp`). `key` names the source for the icon cache; `bytes` reads lazily, so a
    *  cache hit costs no decode. */
   private iconFile(path: string): { key: string; bytes: () => Uint8Array | null } {
-    const files = iconFileCandidates(path);
     const map = this.mapFiles.archive;
-    const inMap = map ? files.find((f) => map.exists(f)) : undefined;
-    if (inMap) return { key: `map${this.mapFiles.epoch}:${path}`, bytes: () => map!.rawBytes(inMap) };
+    // Which of the map's files answers a path is asked of the archive once per map, not once
+    // per frame: the HUD asks this for every icon it shows on every frame (the card, the pockets,
+    // the hero bar, each ally hero's spell row), and every question hashes each candidate name
+    // into the map's archive — ~4% of a frame's script time in a Test of Balance profile. The
+    // archive is fixed for the life of a map (`mapFiles.epoch` moves when it changes).
+    if (this.iconInMapEpoch !== this.mapFiles.epoch) {
+      this.iconInMapEpoch = this.mapFiles.epoch;
+      this.iconInMap.clear();
+    }
+    let inMap = this.iconInMap.get(path);
+    if (inMap === undefined) {
+      inMap = (map && iconFileCandidates(path).find((f) => map.exists(f))) || null;
+      this.iconInMap.set(path, inMap);
+    }
+    if (inMap && map) {
+      const file = inMap;
+      return { key: `map${this.mapFiles.epoch}:${path}`, bytes: () => map.rawBytes(file) };
+    }
     return {
       key: path,
       bytes: () => {
-        for (const f of files) {
+        for (const f of iconFileCandidates(path)) {
           const b = this.vfs.rawBytes(f);
           if (b) return b;
         }
@@ -18739,6 +18809,10 @@ export class MapViewerScene {
       },
     };
   }
+  /** iconFile's answers for the map now mounted: the file in its archive that a path names, or
+   *  null for one the install answers. */
+  private iconInMap = new Map<string, string | null>();
+  private iconInMapEpoch = -1;
 
   /** An illusion's icon in the selection grid: the unit's own art multiplied by
    *  `ILLUSION_TINT`, the SAME wash `applyFogTint` puts on its model and the portrait bust
@@ -20575,6 +20649,8 @@ export class MapViewerScene {
         this.weather.render(cam.viewProjectionMatrix, cam.location, cam.directionX, cam.directionY);
       }
       this.syncWeatherBeds();
+      // A phone's health bars, over everything the world drew (render/barGl.ts).
+      this.rts?.renderGlBars();
       // Building-placement footprint grid (green = buildable, red = obstructed) — drawn
       // over the world while a build is being positioned so the player sees the pathing
       // collider and which cells block the site. Reuses the debug-collider overlay pass.

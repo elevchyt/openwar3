@@ -662,8 +662,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   never regenerate the file), tooltips are not editable and re-gild themselves, and Save goes back
   through the install door's own writer (`PickedInstall.saveCustomKeys`). An AUTOCAST button's left
   click and key always CAST (only a stance, `isStance`, toggles on them); the switch is the right
-  click, or a **double tap of its hotkey**, which is ours (`isAutocastDoubleTap`). No modifier is
-  free for it.
+  click alone, as in the original (a double tap of the hotkey was tried and taken back out).
 - **Tooltips:** read [`docs/tooltips.md`](docs/tooltips.md) before touching the slab a command button raises, the
   world hover slab, or anything that composes a line into either. Do **not** go looking for its FrameDef — there
   isn't one, and `UI\MiscUI.txt` says why in as many words ("not created through the use of FrameDef files"). Its

@@ -410,11 +410,24 @@ export function animPropsFor(def: { animProps?: string[] } | undefined, rooted: 
   return [...(def?.animProps ?? []), "alternate"];
 }
 
+/**
+ * Is this a SWIM clip — one whose name carries the word `swim` ("Attack Swim", "MORPH swim", "stand
+ * swim alternate")? Swimming is a STATE (deep water), and while a unit is in it its swim clips are
+ * RENAMED to the plain words (`scriptAnimTags` with the "swim" pose, RtsController.swimPoses). So a
+ * name that still says "swim" is, by construction, a clip of a state the unit is NOT in, and no
+ * picker may take it — the developer's rule, 2026-12-16: "Swim animations only play during that
+ * state, for all units".
+ */
+export const isSwimClip = (name: string): boolean => /(^|[\s\-_])swim($|[\s\-_])/i.test(name);
+
 export function buildAnimSet(raw: Array<{ name: string }>, animProps: string[] = []): AnimSet {
   const seqs = applyAnimProps(raw, animProps);
-  const find = (re: RegExp): number => seqs.findIndex((s) => re.test(s.name));
+  // Every lookup below skips a swim clip (`isSwimClip`) — the anchored ones could not match one
+  // anyway, but the loose fallbacks (`/^death/`, `/attack/`, `/^stand/`) could, on a model that
+  // lists its swim clip first.
+  const find = (re: RegExp): number => seqs.findIndex((s) => re.test(s.name) && !isSwimClip(s.name));
   const indices = (re: RegExp): number[] =>
-    seqs.map((s, i) => ({ n: s.name, i })).filter(({ n }) => re.test(n)).map(({ i }) => i);
+    seqs.map((s, i) => ({ n: s.name, i })).filter(({ n }) => re.test(n) && !isSwimClip(n)).map(({ i }) => i);
   // The "plain" idle-stand / auto-attack clips: the base name or a numbered variant
   // ("Stand", "Stand - 2", "Attack -1"), with NO trailing word. Everything with a WORD
   // after it is a context/state clip and is deliberately excluded: "* Swim" (only while
