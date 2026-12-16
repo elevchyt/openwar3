@@ -57,10 +57,10 @@ index fd7fc9692024ec8dbc94b8a2578b656b5b158660..508cfe321062d48d99af89f2a228911c
              data.set(jpgHeader);
              data.set(uint8array.subarray(offset, offset + size), jpgHeader.length);
 diff --git a/dist/cjs/parsers/mdlx/animations.js b/dist/cjs/parsers/mdlx/animations.js
-index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767aedbaac29 100644
+index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..59898d8a6b53286a8c23e9fda7ad93e57491a886 100644
 --- a/dist/cjs/parsers/mdlx/animations.js
 +++ b/dist/cjs/parsers/mdlx/animations.js
-@@ -24,6 +24,29 @@ class Animation {
+@@ -24,6 +24,46 @@ class Animation {
          this.name = name;
          this.interpolationType = interpolationType;
          this.globalSequenceId = stream.readInt32();
@@ -70,27 +70,44 @@ index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767a
 +        // little room for that; the numbers are the same, read the same way.
 +        const per = this.ow3Per;
 +        if (per) {
-+            const all = new this.ow3Typed(tracksCount * per * (interpolationType > 1 ? 3 : 1));
-+            let at = 0;
-+            const next = () => {
-+                const v = all.subarray(at, at + per);
-+                at += per;
-+                return per === 1 && this.ow3Typed === Uint32Array ? stream.readUint32Array(v) : stream.readFloat32Array(v);
-+            };
-+            for (let i = 0; i < tracksCount; i++) {
++            // …and not even a view per key any more: ~1.5 million view OBJECTS were still ~110 MB
++            // of a Mini RPG load. The track is kept FLAT — each key's value, then (with tangents)
++            // its in- and out-tangent — and read by offset (viewer/handlers/mdx/sd.js). `values`,
++            // `inTans` and `outTans` are still there for whoever asks, made on first ask.
++            const tans = interpolationType > 1;
++            const stride = per * (tans ? 3 : 1);
++            const all = new this.ow3Typed(tracksCount * stride);
++            const uint = per === 1 && this.ow3Typed === Uint32Array;
++            for (let i = 0, at = 0; i < tracksCount; i++, at += stride) {
 +                frames.push(stream.readInt32());
-+                values.push(next());
-+                if (interpolationType > 1) {
-+                    inTans.push(next());
-+                    outTans.push(next());
-+                }
++                const v = all.subarray(at, at + stride);
++                if (uint) stream.readUint32Array(v);
++                else stream.readFloat32Array(v);
 +            }
++            this.ow3Flat = { all, per, stride, tans };
++            const lazy = (name, offset) => {
++                Object.defineProperty(this, name, {
++                    configurable: true,
++                    enumerable: true,
++                    get: () => {
++                        const list = [];
++                        if (offset === 0 || tans) {
++                            for (let i = 0; i < tracksCount; i++) list.push(all.subarray(i * stride + offset, i * stride + offset + per));
++                        }
++                        Object.defineProperty(this, name, { value: list, writable: true, configurable: true, enumerable: true });
++                        return list;
++                    },
++                });
++            };
++            lazy('values', 0);
++            lazy('inTans', per);
++            lazy('outTans', 2 * per);
 +            return;
 +        }
          for (let i = 0; i < tracksCount; i++) {
              frames.push(stream.readInt32());
              values.push(this.readMdxValue(stream));
-@@ -162,6 +185,8 @@ class UintAnimation extends Animation {
+@@ -162,6 +202,8 @@ class UintAnimation extends Animation {
      }
  }
  exports.UintAnimation = UintAnimation;
@@ -99,7 +116,7 @@ index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767a
  /**
   * A float animation
   */
-@@ -180,6 +205,8 @@ class FloatAnimation extends Animation {
+@@ -180,6 +222,8 @@ class FloatAnimation extends Animation {
      }
  }
  exports.FloatAnimation = FloatAnimation;
@@ -108,7 +125,7 @@ index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767a
  /**
   * A vector 3 animation.
   */
-@@ -198,6 +225,8 @@ class Vector3Animation extends Animation {
+@@ -198,6 +242,8 @@ class Vector3Animation extends Animation {
      }
  }
  exports.Vector3Animation = Vector3Animation;
@@ -117,7 +134,7 @@ index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767a
  /**
   * A vector 4 animation.
   */
-@@ -216,4 +245,6 @@ class Vector4Animation extends Animation {
+@@ -216,4 +262,6 @@ class Vector4Animation extends Animation {
      }
  }
  exports.Vector4Animation = Vector4Animation;
@@ -4604,6 +4621,114 @@ index e4ddfd497245cdbeeb2b6261bbeeb8b78441dfd0..3da51f6302c056a1d17739c4cf85ce27
          const instance = this.instance;
          if (instance.allowParticleSpawn) {
              const emitterObject = this.emitterObject;
+diff --git a/dist/cjs/viewer/handlers/mdx/sd.js b/dist/cjs/viewer/handlers/mdx/sd.js
+index 19c4e0808e4ed2ddfbdbabd3b5c79146853434e1..3a6cf4167d3f38182a8d1600a4797661b810b2ab 100644
+--- a/dist/cjs/viewer/handlers/mdx/sd.js
++++ b/dist/cjs/viewer/handlers/mdx/sd.js
+@@ -19,6 +19,50 @@ class SdSequence {
+         this.end = end;
+         const interpolationType = sd.interpolationType;
+         const frames = animation.frames;
++        // OpenWar3: a flat track (parsers/mdlx/animations.js) is read by offset — this sequence's
++        // keys are a run of the track's, and nothing is copied.
++        const flat = animation.ow3Flat;
++        if (flat) {
++            this.ow3Flat = flat;
++            this.ow3Base = 0;
++            if (isGlobal && frames[0] > end) {
++                this.frames[0] = frames[0];
++            }
++            else {
++                let first = -1;
++                for (let i = 0, l = frames.length; i < l; i++) {
++                    const frame = frames[i];
++                    if (frame >= start && frame <= end) {
++                        if (first < 0) first = i;
++                        this.frames.push(frame);
++                    }
++                }
++                this.ow3Base = first < 0 ? 0 : first;
++            }
++            const count = this.frames.length;
++            if (count === 0) {
++                // No keys: the default value, as a one-key track of its own.
++                this.constant = true;
++                this.frames[0] = start;
++                this.ow3Flat = { all: sd.defval, per: sd.defval.length, stride: sd.defval.length, tans: false };
++                this.ow3Base = 0;
++            }
++            else if (count === 1) {
++                this.constant = true;
++            }
++            else {
++                const { all, per, stride } = flat;
++                const at = this.ow3Base * stride;
++                let same = true;
++                for (let k = 1; k < count && same; k++) {
++                    for (let j = 0; j < per; j++) {
++                        if (all[at + k * stride + j] !== all[at + j]) { same = false; break; }
++                    }
++                }
++                this.constant = same;
++            }
++            return;
++        }
+         const values = animation.values;
+         const inTans = animation.inTans;
+         const outTans = animation.outTans;
+@@ -66,9 +110,14 @@ class SdSequence {
+     getValue(out, frame) {
+         const frames = this.frames;
+         const length = frames.length;
++        const flat = this.ow3Flat;
+         // Fixed implementation copied directly from Retera's code. Thank you!
+         if (this.constant || frame < this.start) {
+-            this.sd.copy(out, this.values[0]);
++            if (flat) {
++                const at = this.ow3Base * flat.stride;
++                for (let j = 0; j < flat.per; j++) out[j] = flat.all[at + j];
++            }
++            else this.sd.copy(out, this.values[0]);
+             return -1;
+         }
+         else {
+@@ -98,11 +147,36 @@ class SdSequence {
+                 }
+             }
+             const t = ((timeBetweenFrames) == 0 ? 0 : ((frame - startFrame) / timeBetweenFrames));
++            if (flat) {
++                // The two keys (and their tangents) into the Sd's own four scratch values, read
++                // there by the same interpolation as ever.
++                const sd = this.sd;
++                const k = sd.ow3Keys || (sd.ow3Keys = ow3Scratch(flat.per));
++                const { all, per, stride, tans } = flat;
++                const a = (this.ow3Base + startFrameIndex) * stride;
++                const b = (this.ow3Base + endFrameIndex) * stride;
++                for (let j = 0; j < per; j++) {
++                    k.v[0][j] = all[a + j];
++                    k.v[1][j] = all[b + j];
++                    if (tans) {
++                        k.o[0][j] = all[a + 2 * per + j];
++                        k.i[1][j] = all[b + per + j];
++                    }
++                }
++                sd.interpolate(out, k.v, k.i, k.o, 0, 1, t);
++                return startFrameIndex;
++            }
+             this.sd.interpolate(out, this.values, this.inTans, this.outTans, startFrameIndex, endFrameIndex, t);
+             return startFrameIndex;
+         }
+     }
+ }
++/** OpenWar3: an Sd's scratch keys for a flat track (SdSequence.getValue): two values, and the
++ *  out-tangent of the first and the in-tangent of the second. */
++function ow3Scratch(per) {
++    const two = () => [new Float32Array(per), new Float32Array(per)];
++    return { v: two(), i: two(), o: two() };
++}
+ const forcedInterpMap = {
+     KLAV: 0 /* DontInterp */,
+     KATV: 0 /* DontInterp */,
 diff --git a/dist/cjs/viewer/handlers/mdx/setupgeosets.js b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..28f2c2c2510c0579d7fd28218e6726d103a9b512 100644
 --- a/dist/cjs/viewer/handlers/mdx/setupgeosets.js
