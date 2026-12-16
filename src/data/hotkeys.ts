@@ -87,41 +87,9 @@ export function gridCommandSlot(code: string): number {
   return GRID_CARD_CODES.indexOf(code);
 }
 
-/** A card hotkey pressed a moment ago, on a button whose right click means something else. */
-export interface AutocastTap {
-  /** `KeyboardEvent.code` of the press. */
-  code: string;
-  /** What the button's right click runs — the autocast switch (ui/hud.ts `CommandButton.altId`). */
-  altId: string;
-  /** Whether that press left an order on the cursor, waiting for its target. */
-  armed: boolean;
-  /** `performance.now()` of the press. */
-  at: number;
-}
-
-/** How quickly the second press has to follow, ms: the same window as a control group's double tap
+/** How quickly the second press of a control group's double tap has to follow, ms
  *  (ui/hud.ts `tapAgain`). Ours. */
 export const DOUBLE_TAP_MS = 350;
-
-/** What to remember of a card hotkey press, or null for a button a second press says nothing new
- *  about: one with no autocast, and a STANCE, whose one press already is the switch. */
-export function autocastTap(button: { id: string; altId?: string }, code: string, armed: boolean, now: number): AutocastTap | null {
-  return button.altId && button.altId !== button.id ? { code, altId: button.altId, armed, at: now } : null;
-}
-
-/**
- * Is this press the second half of a DOUBLE TAP, which switches the ability's autocast? The right
- * click is the only way to do that in the original; this is OURS, the developer's request. No
- * modifier would do: Alt + letter is the minimap column's and Ctrl + letter is the camera lock's
- * and the browser's.
- *
- * The first tap has already CAST, as a hotkey does, so the pair is only a double tap while nothing
- * came of it: the reticle it put up must still be up. R, click, R is two arrows at two targets
- * however fast the fingers are.
- */
-export function isAutocastDoubleTap(first: AutocastTap | null, code: string, armed: boolean, now: number): first is AutocastTap {
-  return !!first && first.code === code && first.armed === armed && now - first.at < DOUBLE_TAP_MS;
-}
 
 /** The inventory slot this physical key uses, or -1. */
 export function gridInventorySlot(code: string): number {

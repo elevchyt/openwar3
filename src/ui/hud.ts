@@ -39,7 +39,7 @@ import { ARMY_ICON, CHAT_ICON, LEFT_CLICK_ICON, RIGHT_CLICK_ICON, TOWN_ICON } fr
 import { matchHost } from "./gamepad";
 
 /** "Select Unit"'s own button (`Units\NeutralAbilityFunc.txt`), the touch layer's Army face. */
-import { type AutocastTap, autocastTap, DOUBLE_TAP_MS, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons, isAutocastDoubleTap } from "../data/hotkeys";
+import { DOUBLE_TAP_MS, gridCommandKey, gridCommandSlot, gridHotkeys, gridInventoryKey, gridInventorySlot, hotkeyMode, hotkeysOnButtons } from "../data/hotkeys";
 import { cooldownSweep } from "./cooldownSweep";
 import { TEAM_COLORS } from "../vfs/derivedArt";
 
@@ -148,8 +148,7 @@ export interface CommandButton {
   modal?: boolean;
   /** What a RIGHT-click on this button runs instead of `id`. An autocastable ability is the
    *  one button in WC3 that answers to both buttons: left casts it now, right flips whether
-   *  the unit casts it by itself (issue #106). A DOUBLE TAP of the button's hotkey runs it too,
-   *  which is ours (data/hotkeys.ts isAutocastDoubleTap). Absent on everything else. */
+   *  the unit casts it by itself (issue #106). Absent on everything else. */
   altId?: string;
   cooldownLeft?: number; // seconds remaining on the ability's cooldown (0/undefined = ready)
   cooldownFrac?: number; // remaining fraction 0..1 (drives the radial sweep)
@@ -2214,7 +2213,6 @@ export class GameHud {
 
   private lastTapKey = ""; // for double-tap detection (control-group / hero camera jump)
   private lastTapAt = 0;
-  private autocastTap: AutocastTap | null = null; // the card hotkey pressed last, if a second one would switch its autocast
 
   /** The hero key / control-group digit currently HELD after its double-tap, whose
    *  camera-follow ends when it comes back up (see `holdFollow`). */
@@ -2299,18 +2297,6 @@ export class GameHud {
     // preventDefault below let a held Tab tour every focusable control on the page.
     if (e.repeat) {
       if (e.key === "Tab") e.preventDefault();
-      return;
-    }
-    // The second tap of an autocast ability's hotkey switches its autocast, as a right click on
-    // the button does (data/hotkeys.ts isAutocastDoubleTap). Asked before everything else and off
-    // what the FIRST tap found, because an armed order leaves nothing on the card but Cancel. Any
-    // key in between, whatever it did, makes the next one a first tap again.
-    const first = this.autocastTap;
-    this.autocastTap = null;
-    if (isAutocastDoubleTap(first, e.code, this.isArmed(), performance.now())) {
-      e.preventDefault();
-      if (first.armed) this.driver.runCommand("cancel"); // take back the reticle the first tap put up
-      this.driver.runCommand(first.altId);
       return;
     }
     // Enter opens the chat entry line to the default audience, Shift+Enter to everyone and
@@ -2472,7 +2458,7 @@ export class GameHud {
       const slot = gridCommandSlot(e.code);
       if (slot < 0) return;
       const c = this.driver.commandCard().find((b) => b.row * 4 + b.col === slot && !b.disabled && !b.passive);
-      if (c) this.pressCard(c, e.code);
+      if (c) this.pressCard(c);
       return;
     }
     // Trigger the command whose hotkey matches the pressed key. A passive isn't a
@@ -2481,18 +2467,12 @@ export class GameHud {
     // either). One you merely can't afford DOES answer its key — and gets told why.
     const key = e.key.toUpperCase();
     const cmd = this.driver.commandCard().find((c) => c.hotkey === key && !c.disabled && !c.passive);
-    if (cmd) this.pressCard(cmd, e.code);
+    if (cmd) this.pressCard(cmd);
   };
 
-  /** Run a card button off its hotkey, and remember the press in case it is tapped twice. */
-  private pressCard(c: CommandButton, code: string): void {
+  /** Run a card button off its hotkey. */
+  private pressCard(c: CommandButton): void {
     this.driver.runCommand(c.id);
-    this.autocastTap = autocastTap(c, code, this.isArmed(), performance.now());
-  }
-
-  /** Is an order on the cursor, waiting for the click that aims it? */
-  private isArmed(): boolean {
-    return document.body.classList.contains("order-armed");
   }
 
   /** Reflect the armed order state on the body (crosshair cursor). */
