@@ -155,9 +155,10 @@ of its own stays at 0,0 when an Acorn that asks for 0,0 is stocked after it. `sr
 ## Talk (chat.ts)
 
 The developer's brief: talk a little, tell the player something USEFUL, keep it brief, and answer
-them. On the allies channel each seat says what it plays (once), what it learnt, "low hp, backing
+them. On the allies channel each seat says what it plays (once), "low hp, backing
 off", "im down"; ONE seat for all of them warns when the pillar drops under 50 % and 30 % (once each
-a day) and when the boss is up. It answers a PERSON only (never its own seats — its own lines can
+a day) and when the boss is up. It never says what it LEARNT or which reward it took — the map
+prints both already (the developer, 2026-12-16). It answers a PERSON only (never its own seats — its own lines can
 parse as asks): a greeting, thanks or praise (one seat, in turn), "status" and "what build" (every
 seat), and "help"/"defend the pillar", which it also DOES — it holds the pillar for 20 s. A line
 naming a computer's hero is for that one. Every word and number is ours.

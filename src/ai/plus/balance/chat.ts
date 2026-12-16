@@ -72,4 +72,3 @@ export const LOW_HP_LINES = ["low hp, backing off", "low hp, pulling back", "nee
 export const DEAD_LINES = ["im down, hold the pillar", "died, back soon", "im dead, careful"] as const;
 export const BOSS_LINES = ["boss is up, focus it", "boss is here, all on it"] as const;
 export const REPAIR_LINES = ["repaired the pillar", "fixed up the pillar"] as const;
-export const learnedLine = (ability: string): string => `learned ${ability}`;

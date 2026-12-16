@@ -17,7 +17,7 @@ import {
   dist, hazardOf, insideWall, isHeroSeat, plain, type Pt,
 } from "./map";
 import {
-  announceLine, BOSS_LINES, buildLine, DEAD_LINES, HELLO_LINES, HELP_LINES, learnedLine, LOW_HP_LINES, pickLine,
+  announceLine, BOSS_LINES, buildLine, DEAD_LINES, HELLO_LINES, HELP_LINES, LOW_HP_LINES, pickLine,
   pillarLine, PRAISE_LINES, readLine, REPAIR_LINES, statusLine, THANKS_LINES, type Heard,
 } from "./chat";
 import { fromSeveralSides, holdEngages, isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
@@ -733,11 +733,9 @@ export class BalanceAi {
     };
     const choice = chooseReward(d.buttons, ctx, b.rng);
     if (!choice) return;
-    if (isLearnReward(choice.text)) {
-      b.learned++;
-      const name = plain(choice.text).match(/^learn\s+(.+)$/i)?.[1];
-      if (name) this.later(b, learnedLine(name.trim()), 1);
-    }
+    // Nothing is SAID about the pick: the map already prints every learn and reward (the developer,
+    // 2026-12-16 — "we already know that").
+    if (isLearnReward(choice.text)) b.learned++;
     b.abilityRun = isAbilityReward(choice.text) ? b.abilityRun + 1 : 0;
     // What the choice puts on the ground is this seat's: a "x2 Tome of Power" is made in the item
     // rect by the pillar (`CreateItemLoc('tkno', GetRectCenter(gg_rct_item_spawn))`), and so is an
