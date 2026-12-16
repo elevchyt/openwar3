@@ -10710,19 +10710,10 @@ export class RtsController {
     // An older host stamps no count: treat everything sent as heard, so nothing is ever held.
     this.commandsAcked = snap.ack ?? this.commandsSent;
     const res = applyWorldSnapshot(this.sim, snap, (s) => {
-      // A destructible's body has no registry row: build it from the def it was seeded with,
-      // or a crate the snapshot brings back never gets one.
-      const unitDef = this.registry.get(s.typeId);
-      const destDef = unitDef ? undefined : this.destructibleDefs.get(s.id);
-      const def = unitDef ?? destDef;
+      const def = this.registry.get(s.typeId);
       if (!def) return null;
       this.addSimUnit(def, s.x, s.y, s.facing, s.owner, s.team, 0, s.id);
-      const u = this.sim.units.get(s.id);
-      if (u && destDef) {
-        u.neutralPassive = true;
-        u.targetKey = destructibleTargetKey(destDef);
-      }
-      return u ?? null;
+      return this.sim.units.get(s.id) ?? null;
     });
     // Every LIVE pose in the payload goes into the pose buffer under the host time it was built
     // at: the applier has just written where each unit IS, and `tickPoses` rewrites the records
