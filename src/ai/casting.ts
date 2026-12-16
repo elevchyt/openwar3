@@ -88,6 +88,11 @@ const NEVER = new Set<string>([
   // exclusion. Post 44 has the reason: a morph is a different unit type, and the AI "would
   // think he lost a unit". Everything with an alternate form is therefore out.
   "AEme", // Metamorphosis
+  // …and the two the thread NAMES, which were missing: Bear Form (Druid of the Claw) and Crow
+  // Form (Druid of the Talon's Storm Crow Form, `Arav`; Medivh's Raven Form `Amrf`). Reported
+  // 2026-12-16 on Test of Balance: the monsters' Druids of the Claw shifted into bears and back
+  // again, over and over, instead of fighting.
+  "Abrf", "Arav", "Amrf",
   "ANrg", // Robo-Goblin
   "ANcr", // Chemical Rage
   "ANef", // Storm, Earth and Fire — one Brewmaster becomes three units
@@ -117,6 +122,12 @@ const NEVER = new Set<string>([
   "AHmt", // Mass Teleport
   "AEbl", // Blink
   "ANpr", "ANsa", // Staff of Preservation / Sanctuary
+  // MOUNT / DISMOUNT (the Hippogryph Rider): the same "transform" exclusion as the rest — two units
+  // become one and back (SimWorld.couple / decouple), a different unit type each way. Reported
+  // on Test of Balance: a monster Hippogryph Rider pressed its Dismount and Mount over and over,
+  // never fighting. `Acoa`/`Aco2` Mount Hippogryph, `Acoh`/`Aco3` Pick up Archer, `Acoi` the
+  // instant pair, `Adec` Dismount (AbilityData.slk; NightElfAbilityStrings.txt names).
+  "Acoa", "Aco2", "Acoh", "Aco3", "Acoi", "Adec",
 ]);
 
 /** Autocasts the AI must NOT simply switch on. Everything else with an `Orderon`/`Orderoff`
