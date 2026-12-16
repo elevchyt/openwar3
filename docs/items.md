@@ -558,6 +558,12 @@ original's items by id.
 
 ## Stackable items (1.31)
 
+A BOUGHT item is also ACQUIRED: `purchaseItem` raises the buyer's `EVENT_(PLAYER_)UNIT_PICKUP_ITEM`
+right after the shop's `SELL_ITEM`, a powerup included — "Acquires an item" is the event a map's
+"what did they buy?" trigger listens on. With only the sale raised, Test of Balance's Repair Pillar
+(a powerup whose whole effect is the map's `Tob_Items` pickup trigger) was paid for and did nothing.
+Sell before pickup is OURS.
+
 `ItemData.slk` grew a `stackMax` column in 1.31 — "Stats - Max Stacks", `ista` in a map's object
 data. It is 0 on every stock row through 2.0.4, so only a MAP turns it on (Test of Balance sets
 it on 68 items). Above zero, an item a unit ACQUIRES pours its charges into one of the same

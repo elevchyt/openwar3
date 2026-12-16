@@ -417,6 +417,24 @@ console.log("\nA UNIT shelf wants somebody standing at it too (SimWorld.unitSale
   check("…but trains nothing that takes time", world.enqueueTrain(vendor.id, "Hamg", 15, false, 0), false);
 }
 
+console.log("\nA bought item is ACQUIRED too: PICKUP_ITEM beside the shop's SELL_ITEM");
+// WC3 raises "Acquires an item" for a purchase, a powerup included — the event Test of Balance's
+// `Tob_Items` heals the pillar on when Repair Pillar (a powerup) is bought. Only the sale was raised.
+{
+  world = newWorld();
+  world.captureItems = true;
+  const s = shop();
+  const h = hero({ x: 2200, y: 2000, prevX: 2200, prevY: 2000 });
+  world.stashOf(0).gold = 1000;
+  world.purchaseItem(s.id, h.id, "phea", 0);
+  const a = world.drainItemEvents();
+  check("an item bought raises the sale and the pickup", JSON.stringify(a.map((e) => [e.phase, e.item.typeId, e.unit.id])), JSON.stringify([["sell", "phea", h.id], ["pickup", "phea", h.id]]));
+  check("…of the item now carried", a[1].item.id, h.inventory[0].id);
+  world.purchaseItem(s.id, h.id, "lmbr", 0);
+  const b = world.drainItemEvents();
+  check("a POWERUP bought raises them too", JSON.stringify(b.map((e) => [e.phase, e.item.typeId])), JSON.stringify([["sell", "lmbr"], ["pickup", "lmbr"]]));
+}
+
 console.log("\nA STACKABLE item pours into the one already carried (SimWorld.stackOnto)");
 // `ItemData.slk` `stackMax`, a column 1.31 added and only a map ever sets. Unread, every
 // "Stackable" item of a later-format map took a slot of its own.
@@ -432,9 +450,10 @@ console.log("\nA STACKABLE item pours into the one already carried (SimWorld.sta
   world.drainItemEvents();
   checkJ("the second joins it", [world.purchaseItem(s.id, h.id, "acrn", 0), slots(h)], ["ok", "acrn×2 - - - - -"]);
   const ev = world.drainItemEvents();
-  checkJ("…raising the sale, then EVENT_(PLAYER_)UNIT_STACK_ITEM", ev.map((e) => e.phase), ["sell", "stack"]);
-  checkJ("…whose target is the carried Acorn, at 1 before and 2 after", [ev[1].stackTarget.id === h.inventory[0].id, ev[1].stackPrevCharges, ev[1].stackTarget.charges], [true, 1, 2]);
-  checkJ("…and whose source was emptied", ev[1].item.charges, 0);
+  checkJ("…raising the sale, the pickup, then EVENT_(PLAYER_)UNIT_STACK_ITEM", ev.map((e) => e.phase), ["sell", "pickup", "stack"]);
+  checkJ("…the pickup absorbed into the carried Acorn", ev[1].absorbedBy && ev[1].absorbedBy.id === h.inventory[0].id, true);
+  checkJ("…whose target is the carried Acorn, at 1 before and 2 after", [ev[2].stackTarget.id === h.inventory[0].id, ev[2].stackPrevCharges, ev[2].stackTarget.charges], [true, 1, 2]);
+  checkJ("…and whose source was emptied", ev[2].item.charges, 0);
   world.purchaseItem(s.id, h.id, "acrn", 0);
   checkJ("the stack fills to its cap", slots(h), "acrn×3 - - - - -");
   world.purchaseItem(s.id, h.id, "acrn", 0);

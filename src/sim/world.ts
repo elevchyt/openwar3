@@ -6451,7 +6451,10 @@ export class SimWorld {
     // an ordinary item it sat there as a button, which is not a thing the game ever shows.
     if (def.powerup) {
       this.notifyCreepsOfShopUse(shop, buyer, gameNum("ItemSaleAggroRange"));
-      this.noteItem(buyer, { id: this.nextItemId++, itemId, charges: def.charges }, "sell", shop);
+      const tome = { id: this.nextItemId++, itemId, charges: def.charges };
+      this.noteItem(buyer, tome, "sell", shop);
+      // …and ACQUIRED: a bought item raises PICKUP_ITEM as well, a powerup included (see below).
+      this.noteItem(buyer, tome, "pickup");
       this.applyPowerup(buyer, def);
       return "ok";
     }
@@ -6461,14 +6464,20 @@ export class SimWorld {
     const sold = { ...bought }; // what was SOLD, before any of it is poured into a stack
     // A STACKABLE ware goes onto the pile the patron already carries (stackOnto); only what
     // will not fit takes a slot — and `itemFits` above has promised there is one for it.
-    const { stacks } = this.stackOnto(buyer, bought);
-    if (bought.charges > 0 || !stacks.length) buyer.inventory[buyer.inventory.indexOf(null)] = bought;
+    const { into, stacks } = this.stackOnto(buyer, bought);
+    const absorbed = !(bought.charges > 0 || !stacks.length);
+    if (!absorbed) buyer.inventory[buyer.inventory.indexOf(null)] = bought;
     this.notifyCreepsOfShopUse(shop, buyer, gameNum("ItemSaleAggroRange"));
     // EVENT_(PLAYER_)UNIT_SELL_ITEM. Blizzard.j listens for this on every neutral-passive
     // building and answers it with RemoveItemFromStock(GetSellingUnit(), …) — so a Marketplace
     // only ever clears a sold item off its shelf (and frees the slot for the next 30s update)
     // BECAUSE this event fires. The seller is the shop; the manipulating unit is the patron.
     this.noteItem(buyer, sold, "sell", shop);
+    // A bought item is also ACQUIRED: the buyer raises EVENT_(PLAYER_)UNIT_PICKUP_ITEM ("Acquires
+    // an item") exactly as one walked over does — the event a map's "what did they buy?" trigger
+    // listens on (Test of Balance's `Tob_Items`: Repair Pillar, the draft pause/resume). Only the
+    // SELL was raised, so those purchases did nothing. Sell before pickup is OURS.
+    this.noteItem(buyer, sold, "pickup", undefined, absorbed ? into : null);
     this.raiseStacks(stacks);
     return "ok";
   }
