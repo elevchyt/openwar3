@@ -3049,7 +3049,7 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac61687d4957d 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b50f5e8ec 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -15,18 +15,764 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
@@ -3878,7 +3878,17 @@ index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac616
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -216,45 +1010,222 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -179,6 +973,9 @@ class MdxModelInstance extends modelinstance_1.default {
+      * Initialize a skeletal node.
+      */
+     initNode(nodes, node, genericObject, object) {
++        // OpenWar3: the instance a node belongs to, so a model hung on it (Node.setParent) is
++        // counted on its body (`ow3Hung`, Scene.update's stride).
++        node.ow3Owner = this;
+         gl_matrix_1.vec3.copy(node.pivot, genericObject.pivot);
+         if (genericObject.parentId === -1) {
+             node.parent = this;
+@@ -216,45 +1013,222 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -4114,7 +4124,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac616
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -262,13 +1233,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -262,13 +1236,60 @@ class MdxModelInstance extends modelinstance_1.default {
              }
              // Recalculate and update child nodes.
              // Note that this only affects normal nodes such as instances, and not skeletal nodes.
@@ -4176,7 +4186,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac616
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1380,219 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1383,219 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -4398,7 +4408,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac616
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1618,21 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1621,21 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -4420,7 +4430,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac616
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1648,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1651,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -4433,7 +4443,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac616
          return this;
      }
      /**
-@@ -436,6 +1669,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1672,12 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -4446,7 +4456,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..337413731da1f50f72ed8162159ac616
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1684,87 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1687,87 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -6759,10 +6769,22 @@ index 4a294da54805e3f68808ce0f86bfd33bbb1f5fb7..1dab0bb800abee33c383731b24350f27
          const gl = viewer.gl;
          const webgl = viewer.webgl;
 diff --git a/dist/cjs/viewer/modelinstance.js b/dist/cjs/viewer/modelinstance.js
-index 95256d9c030a86e6254af29d858b2e848d6ef19a..c2ce869918a1e6ffab0200d46995f785db4d1e44 100644
+index 95256d9c030a86e6254af29d858b2e848d6ef19a..b0000af2ed6fbcd50aee99ba7efecc1ad23e6fef 100644
 --- a/dist/cjs/viewer/modelinstance.js
 +++ b/dist/cjs/viewer/modelinstance.js
-@@ -108,6 +108,10 @@ class ModelInstance extends node_1.Node {
+@@ -60,6 +60,11 @@ class ModelInstance extends node_1.Node {
+      * Equivalent to scene.removeInstance(instance).
+      */
+     detach() {
++        // OpenWar3: a model hung on a body's bone takes its count with it (Node.setParent).
++        if (this.ow3HungOn) {
++            this.ow3HungOn.ow3Hung = Math.max(0, (this.ow3HungOn.ow3Hung || 0) - 1);
++            this.ow3HungOn = null;
++        }
+         if (this.scene) {
+             return this.scene.removeInstance(this);
+         }
+@@ -108,6 +113,10 @@ class ModelInstance extends node_1.Node {
              // Update child nodes if there are any, such as instances parented to instances.
              super.update(dt);
          }
@@ -6773,8 +6795,32 @@ index 95256d9c030a86e6254af29d858b2e848d6ef19a..c2ce869918a1e6ffab0200d46995f785
      }
      updateAnimations(_dt) {
      }
+diff --git a/dist/cjs/viewer/node.js b/dist/cjs/viewer/node.js
+index 74089bf8fb4d32100e966646a1447b350b850c58..f861574df1c82d96c15778ba67dc48ea644a9f0a 100644
+--- a/dist/cjs/viewer/node.js
++++ b/dist/cjs/viewer/node.js
+@@ -160,6 +160,19 @@ class Node {
+      * Sets the node's parent.
+      */
+     setParent(parent) {
++        // OpenWar3: how many models hang on a body's bones (`ow3Hung`). Scene.update re-poses a
++        // body on a shared skeleton only every other frame on a phone and draws just the body on
++        // the frames between, so a body carrying one (a buff's art on a bone: the Fountain of
++        // Health's swirl) must not take that path, or the art flickers at half the frame rate.
++        if (this.ow3HungOn) {
++            this.ow3HungOn.ow3Hung = Math.max(0, (this.ow3HungOn.ow3Hung || 0) - 1);
++            this.ow3HungOn = null;
++        }
++        const owner = parent && parent.ow3Owner;
++        if (owner) {
++            owner.ow3Hung = (owner.ow3Hung || 0) + 1;
++            this.ow3HungOn = owner;
++        }
+         // If the node already had a parent, detach from it first.
+         if (this.parent) {
+             const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..0f037d6d689a8dc9e8a1bcfcfece17127fce31d4 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..391f4ecfed2832fd02bb7eeaf78872de69f1a926 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,8 @@ const gl_matrix_1 = require("gl-matrix");
@@ -6858,7 +6904,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..0f037d6d689a8dc9e8a1bcfcfece1712
 +                        // `ow3DynamicStride`th frame: its skeleton is in its own space and its matrix
 +                        // follows it every frame (u_instance), so only the clip steps at 30 Hz.
 +                        const dStride = this.ow3DynamicStride ?? 1;
-+                        const stride = instance.ow3Static ? sStride : dStride > 1 && instance.ow3LocalPose === true && instance.ow3SharedTexture && instance.children.length === 0 ? dStride : 1;
++                        const stride = instance.ow3Static ? sStride : dStride > 1 && instance.ow3LocalPose === true && instance.ow3SharedTexture && instance.children.length === 0 && !instance.ow3Hung ? dStride : 1;
 +                        if (stride > 1 && (frame + (instance.ow3Phase ?? (instance.ow3Phase = (Math.random() * 4) | 0))) % stride !== 0 && instance.ow3Frame !== undefined
 +                            // …but never in a pose evicted while the camera was away (ow3GrowPose).
 +                            && !(instance.ow3LodPose && instance.ow3LodPose.dead)) {
