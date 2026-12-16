@@ -51,6 +51,7 @@ export const SUITES = {
     { file: "sim-move-crowd-test.cjs", data: true },
     { file: "sim-windwalk-pathing-test.cjs", data: true },
     "sim-collision-grid-test.cjs",
+    "sim-immobile-unit-test.cjs",
     { file: "sim-scan-shortcuts-test.cjs", data: true },
     { file: "sim-acquire-stagger-test.cjs", data: true },
     { file: "sim-unit-news-test.cjs", data: true },

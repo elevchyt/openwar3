@@ -11859,8 +11859,16 @@ export class SimWorld {
       prevY: unit.y,
       velX: 0,
       velY: 0,
-      // Buildings (speed 0) block via their stamped static footprint instead.
-      footprint: unit.flying || unit.speed <= 0 ? 0 : footprintCells(unit.radius),
+      // Buildings (speed 0) block via their stamped static footprint instead. A speed-0 UNIT is
+      // not a building and has no stamp — the Pocket Factory (`nfac`: isbldg 0, spd -, pathTex _,
+      // collision 48) and the wards — so it holds its cells the way any standing unit does,
+      // reserved by `settle` below; keyed on speed alone it collided with nothing at all. Sized off
+      // the TYPE's own collision, not `radius`, which is `collision || 16` for picking and drawing:
+      // a collision of 0 is a body that collides with nothing (Test of Balance's speed-0 `h000`
+      // dummies, all made on one spot, stack there).
+      footprint: unit.flying || (unit.speed <= 0 && building)
+        ? 0
+        : footprintCells(unit.speed <= 0 ? this.unitReg?.get(unit.typeId)?.collision ?? unit.radius : unit.radius),
       pathStamp: null, // set by setPathStamp once the building's footprint is on the grid
       resX: 0,
       resY: 0,
@@ -12138,6 +12146,10 @@ export class SimWorld {
     // footprint away from its own roots' mark. Whoever is in the way is the one that moves
     // (pushOutOfFootprint), never the building.
     if (u.building && !u.uprooted) snap = false;
+    // …and so does a unit that cannot WALK (a Pocket Factory, a ward, a map's speed-0 shop or
+    // dummy): it holds the cells under where it was put rather than a walker's snapped tile —
+    // snapped, every such unit a map placed moved up to half a cell off its own spot.
+    if (!u.building && u.baseSpeed <= 0) snap = false;
     const n = u.footprint;
     const domain = pathDomain(u); // a ship settles on WATER (and a ground body's blockFree is ground)
     let sx = u.x;
@@ -25093,6 +25105,14 @@ export class SimWorld {
     this.popFromMine(u);
     this.unsettle(u);
     this.releaseClaim(u);
+    // A unit that cannot walk but that a SCRIPT moves is a vehicle the script drives, not a
+    // Pocket Factory standing where it was put: Azeroth Grand Prix's carts are speed 0 and moved
+    // by SetUnitPositionLoc every 0.05 s. It goes back to being a point (footprint 0, the value
+    // every speed-0 unit had before `add` gave the immobile ones their collision), or a cart
+    // driven into the track's edge is set on a cell centre a whole cell BACK rather than
+    // scraping along it, and the script reads that as reversing. Taken after `unsettle`, which
+    // released the cells under the old footprint, and never given back.
+    if (!u.building && u.baseSpeed <= 0) u.footprint = 0;
     if (pathed && this.grid) {
       const domain = pathDomain(u);
       if (!u.flying && domain !== "ghost" && !this.spotHolds(x, y, u.footprint, domain)) {
