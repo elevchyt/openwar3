@@ -158,6 +158,11 @@ export type Visibility = "live" | "remembered" | "omit";
  *  3. **Fog.** Then the memory split above.
  */
 export function visibilityFor(viewer: SnapshotViewer, u: SimUnit, unitOf?: (id: number) => SimUnit | undefined): Visibility {
+  // A destructible's body (a crate, a gate) always crosses, unexplored ground included: it is
+  // the map's own scenery, and the client's `fogHides` still keeps it out of the black mask.
+  // Left out, the applier deleted the record and mapViewer's `reapDestructibles` read the
+  // missing body as a DEATH — the crate broke on the client's side alone and stayed broken.
+  if (u.targetKey) return "live";
   if (isOffField(u)) {
     if (viewer.seesFor(u.owner)) return "live";
     // …and a SWALLOWED unit is also the EATER's side's to know about: selecting a Kodo Beast

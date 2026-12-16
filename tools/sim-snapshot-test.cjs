@@ -342,6 +342,17 @@ console.log("what the fog hides is not sent at all, not sent and ignored");
   check("visibilityFor says so directly", visibilityFor(foe, world.units.get(1)), "omit");
 }
 
+console.log("a destructible's body crosses even in fog");
+{
+  // A crate is scenery the client draws through fog anyway; omitted, the client took its
+  // absence for a death and broke it on its side.
+  const seating = { 0: 0, 1: 1 };
+  const crate = unit({ id: 1, owner: -1, team: -1, neutralPassive: true, x: 5000, y: 5000 });
+  crate.targetKey = "debris";
+  const foe = viewer(0, seating, { fogHides: () => true, fogBlocksClick: () => true });
+  check("a fogged crate is live in the payload", visibilityFor(foe, crate), "live");
+}
+
 console.log("an undetected invisible unit is absent, not merely undrawn");
 {
   const seating = { 0: 0, 1: 1 };
