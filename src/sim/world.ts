@@ -18815,6 +18815,24 @@ export class SimWorld {
    * does. The group is the ability's own (`SELF_INVIS_GROUP`), so being hidden by something
    * ELSE — a Potion, a Sorceress — is not what this asks.
    */
+  /**
+   * SUBMERGE (`ANsu`) only goes DOWN in deep water. Every tooltip that names it says so — "dive
+   * beneath water", "hide in water" (`[Asb1]` Ubertip, the Myrmidon's and the Snap Dragon's) — and
+   * the game keeps a line for the refusal, [Errors] `Cantsubmergethere` "Unable to submerge there."
+   * The models agree: NagaMyrmidon.mdx, NagaRoyalGuard.mdx and SnapDragon.mdx author the dive ONLY
+   * as "MORPH swim" — out of the swimming pose — and no land morph at all. Deep is
+   * `PathingGrid.deepWater`, the same cells the renderer puts a body into its "* Swim" clips on.
+   * Surfacing is never refused. Null for every other ability.
+   */
+  submergeRefusal(u: SimUnit, code: string): string | null {
+    if (code !== "ANsu" || !this.grid) return null;
+    const ab = this.findAbility(u, code);
+    const def = ab ? this.abilityDefOf(ab) : undefined;
+    if (!def || def.levelData.some((l) => altFormOf(l) === u.typeId)) return null; // surfacing
+    const [cx, cy] = this.grid.worldToCell(u.x, u.y);
+    return this.grid.deepWater(cx, cy) ? null : "Cantsubmergethere";
+  }
+
   alreadyHidden(u: SimUnit, code: string): boolean {
     const group = SELF_INVIS_GROUP[code];
     return !!group && u.buffs.some((b) => b.kind === "invisible" && b.group === group);
@@ -19112,7 +19130,7 @@ export class SimWorld {
       // the same way and so is answerable at the same moment.
       return this.corpseRefusal(u, def, lvl, x, y) ?? this.treeRefusal(def, lvl, x, y);
     }
-    if (def.target !== "unit") return null;
+    if (def.target !== "unit") return this.submergeRefusal(u, code);
     // An ITEM aimed at: legal only for a row whose Targets Allowed names `item`, and then only
     // one on the ground or in the caster's own pockets (castItemTarget).
     if (itemId) return !this.aimsAtItems(def) ? "Noitem" : this.castItemTarget(u, itemId) ? null : "Targetunit";
@@ -19194,6 +19212,8 @@ export class SimWorld {
     // alreadyHidden). Refused at this door as well as at the button, so a trigger, a hotkey
     // and a command off the wire all mean the same thing the card shows.
     if (this.alreadyHidden(u, code)) return false;
+    // …and a Submerge out of deep water (submergeRefusal) — a script's order included.
+    if (this.submergeRefusal(u, code)) return false;
     // …and a second Devour with a meal still inside (bellyFull) — the button is off the card.
     if (this.bellyFull(u, code)) return false;
     // …and a second War Club with a tree still in hand (clubInHand) — off the card as well.

@@ -97,6 +97,9 @@ const NEVER = new Set<string>([
   "ANcr", // Chemical Rage
   "ANef", // Storm, Earth and Fire — one Brewmaster becomes three units
   "Abur", // Burrow
+  // …and Submerge, Burrow's row shape on the Naga (`Asb1`/`Asb2`/`Asb3`). Reported 2026-12-16 on
+  // Test of Balance: the monsters' Myrmidons pressed it in the middle of a fight on dry land.
+  "ANsu",
   "Aroo", // Root / Uproot
   "Acpf", // Corporeal / Ethereal Form
   "Amil", "Amic", // Call to Arms / back to work

@@ -26,6 +26,7 @@ import {
   setAnimRate,
   attackAnimRate,
   isSwingClip,
+  isSwimClip,
   walkAnim,
   pickSequence,
   seqDuration,
@@ -5742,11 +5743,14 @@ export class RtsController {
     const byRarity = /^~(rare|freq)~(.*)$/.exec(animation);
     // A named clip may exist several times (Stand, Stand - 2): take the first match…
     const want = (byRarity ? byRarity[2] : animation).toLowerCase();
-    const first = e.anims.seqNames.findIndex((n) => n.toLowerCase().startsWith(want));
+    // A swim clip only when the script ASKED for one by name ("stand swim"): "spell" on a Myrmidon
+    // means its "Spell", not the "Spell Swim" listed before it (`isSwimClip`).
+    const swimOk = isSwimClip(want);
+    const first = e.anims.seqNames.findIndex((n) => n.toLowerCase().startsWith(want) && (swimOk || !isSwimClip(n)));
     if (!byRarity || first < 0) return first;
     // …or, asked for a rarity, the first match of that kind.
     const rare = byRarity[1] === "rare";
-    const pick = e.anims.seqNames.findIndex((n, i) => n.toLowerCase().startsWith(want) && ((seqs?.[i]?.rarity ?? 0) > 0) === rare);
+    const pick = e.anims.seqNames.findIndex((n, i) => n.toLowerCase().startsWith(want) && (swimOk || !isSwimClip(n)) && ((seqs?.[i]?.rarity ?? 0) > 0) === rare);
     return pick >= 0 ? pick : first;
   }
 
@@ -7179,7 +7183,10 @@ export class RtsController {
     // are candidates.
     let ownOnly = false;
     const own = e.anims.seqMine ?? [];
-    const pick = (re: RegExp) => names.findIndex((n, i) => (!ownOnly || own[i]) && re.test(n));
+    // Never a SWIM clip by a loose match (`isSwimClip`): NagaMyrmidon.mdx lists "Spell Swim" ahead of
+    // its plain "Spell", so `/spell/i` dived the Myrmidon under for every cast it made on land. While
+    // the unit swims its swim clips are already renamed to the plain words (swimPoses).
+    const pick = (re: RegExp) => names.findIndex((n, i) => (!ownOnly || own[i]) && re.test(n) && !isSwimClip(n));
     // `looping` in an Animnames list is the OTHER half of the same fact the sim's `loop` flag
     // carries: the gesture is held and repeated for the cast rather than played once. Healing
     // Spray is the row that needs it said here — `[ANhs] Animnames = spell,looping` while the

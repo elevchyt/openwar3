@@ -442,6 +442,8 @@ const NEVER = new Set<string>([
   // never fighting. `Acoa`/`Aco2` Mount Hippogryph, `Acoh`/`Aco3` Pick up Archer, `Acoi` the
   // instant pair, `Adec` Dismount (AbilityData.slk; NightElfAbilityStrings.txt names).
   "Acoa", "Aco2", "Acoh", "Aco3", "Acoi", "Adec",
+  // Submerge (`ANsu`): a form toggle that hides a fighter, only in deep water (SimWorld.submergeRefusal).
+  "ANsu",
 ]);
 
 // ITEMS — NOT HANDLED HERE, AND DELIBERATELY. See docs/computer-plus.md "Items: not yet".
