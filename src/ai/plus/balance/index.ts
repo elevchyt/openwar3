@@ -21,7 +21,7 @@ import {
   pillarLine, PRAISE_LINES, readLine, REPAIR_LINES, statusLine, THANKS_LINES, type Heard,
 } from "./chat";
 import { fromSeveralSides, holdEngages, isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
-import { chooseReward, isAbilityReward, isLearnReward, isSummonName, MANA_SHIELD, spellHeavy, type Build, type RewardCtx } from "./rewards";
+import { chooseReward, isAbilityReward, isLearnReward, isSummonName, MANA_SHIELD, rewardItem, spellHeavy, type Build, type RewardCtx } from "./rewards";
 
 // Computer+ on Test of Balance — a HERO beside the pillar.
 //
@@ -108,6 +108,9 @@ interface Brain {
   /** What lay on the ground when it last chose a reward: anything new by the pillar is its own. */
   claimKnown: number[];
   claimUntil: number;
+  /** The item TYPE an item reward it chose will drop, when its bag had no slot for it: the slot to
+   *  sell at the pillar to take it (`rewardRoom`, `lootPass`). Null otherwise. */
+  claimSell: { itemId: string; slot: number } | null;
   // --- the fight
   target: number;
   targetAt: number;
@@ -335,7 +338,7 @@ export class BalanceAi {
       }, plus, "human"),
       build: null,
       heroId: 0, pickSeen: -1, peopleDoneAt: -1, pickDelay: 0, pickTried: new Map(),
-      dialogId: 0, dialogAt: 0, learned: 0, abilityRun: 0, claimKnown: [], claimUntil: -1,
+      dialogId: 0, dialogAt: 0, learned: 0, abilityRun: 0, claimKnown: [], claimUntil: -1, claimSell: null,
       target: 0, targetAt: -Infinity, stance: "fight", chasedAt: -Infinity, kiteUntil: 0, kiteNext: 0, holdUntil: -1, holdRest: 0, holdIdle: -1, leadSince: -1, minionOrders: new Map(), blindSince: -1,
       orderKey: "", orderAt: -Infinity,
       pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
@@ -726,6 +729,7 @@ export class BalanceAi {
       summons: hero ? hero.abilities.filter((a) => isSummonName(this.host.abilities.get(a.id)?.name ?? "")).length : 0,
       learned: b.learned,
       abilityRun: b.abilityRun,
+      itemRoom: (name, count) => (hero && pillar && b.build ? this.rewardRoom(hero, pillar, b.build, name, count) !== false : null),
     };
     const choice = chooseReward(d.buttons, ctx, b.rng);
     if (!choice) return;
@@ -740,6 +744,10 @@ export class BalanceAi {
     // item reward the hero's bag had no room for.
     b.claimKnown = [...this.host.world.items.keys()];
     b.claimUntil = b.clock + CLAIM_TIME;
+    // An item reward for a full bag: remember which slot pays for it (`lootPass` sells it).
+    const item = rewardItem(choice.text);
+    const room = hero && pillar && b.build ? this.rewardRoom(hero, pillar, b.build, item.name, item.count) : null;
+    b.claimSell = room && typeof room === "object" ? room : null;
     b.dialogId = 0;
     port.clickDialog(b.player, d.id, choice.id);
   }
@@ -1232,7 +1240,18 @@ export class BalanceAi {
     for (const it of this.host.world.items.values()) {
       if (known.has(it.id) || dist(it, pillar) > CLAIM_REACH) continue;
       const def = this.host.items.get(it.itemId);
-      if (!def || !this.fits(hero, def)) continue;
+      if (!def) continue;
+      // The reward it chose for a full bag: sell the slot that pays for it, at the pillar, first.
+      if (!this.fits(hero, def) && b.claimSell?.itemId === def.id && hero.inventory[b.claimSell.slot]) {
+        if (!this.host.world.shopReaches(pillar.id, hero.id)) {
+          this.order(b, hero, `sell${pillar.id}`, { c: "order", unitId: hero.id, order: { kind: "move", x: pillar.x, y: pillar.y, targetId: pillar.id }, queued: false });
+          return true;
+        }
+        this.host.execute(b.player, { c: "sellitem", unitId: hero.id, slot: b.claimSell.slot, shopId: pillar.id });
+        b.claimSell = null;
+        return true; // picked up on the next pass, into the slot now free
+      }
+      if (!this.fits(hero, def)) continue;
       // Another hero is already walking to it: theirs.
       if (this.units().some((u) => u.owner !== b.player && u.order === "getitem" && u.getItemId === it.id)) continue;
       const d = dist(it, hero);
@@ -1241,6 +1260,42 @@ export class BalanceAi {
     if (!best) return false;
     if (!(hero.order === "getitem" && hero.getItemId === best.id)) this.host.execute(b.player, { c: "getitem", unitId: hero.id, itemId: best.id });
     return true;
+  }
+
+  /** The item an item reward NAMES — "Crown of Kings" — by its name as the map writes it
+   *  (`TobCheapRewardName` returns the bare name; a def may carry a suffix, "Crown of Kings +5"). */
+  private itemNamed(name: string): ItemDef | null {
+    // Exact first; then with the "+N" dropped, since a name the map's own table returns need not
+    // carry the def's number (1.57: "Crown of Kings +7" for `ckng`, whose stock name says +5).
+    const bare = (n: string) => n.replace(/\s*\+\s*\d+\s*$/, "").trim();
+    const want = name.toLowerCase().trim();
+    let loose: ItemDef | null = null;
+    for (const d of this.host.items.all()) {
+      const n = plain(d.name).toLowerCase().trim();
+      if (!n) continue;
+      if (n === want) return d;
+      if (!loose && bare(n) === bare(want)) loose = d;
+    }
+    return loose;
+  }
+
+  /**
+   * Is there ROOM for an item reward (the developer, 2026-12-16)? `Trig_Cheap_Item` adds the charges
+   * straight onto a copy the hero already carries; otherwise the item is made on the ground by the
+   * pillar and must be picked up. So: true if it stacks or a slot is free (or it is used on pickup);
+   * the slot to SELL if a carried item is worth less to the build than the reward (`worstSlot`, which
+   * never offers the roast, the vial or a protected stack) and the pillar buys it; false if neither —
+   * and `scoreReward` then refuses the reward. Null: no item by that name (left alone).
+   */
+  private rewardRoom(hero: SimUnit, pillar: SimUnit, build: Build, name: string, count: number): true | false | null | { itemId: string; slot: number } {
+    const def = this.itemNamed(name);
+    if (!def) return null;
+    if (def.powerup || hero.inventory.some((h) => h && h.itemId === def.id)) return true;
+    if (this.fits(hero, def)) return true;
+    const worst = this.worstSlot(hero, build);
+    const worth = itemWorth(def, build) * Math.max(1, count);
+    if (!worst || worst.worth >= worth || !this.host.world.canPawnAt(pillar)) return false;
+    return { itemId: def.id, slot: worst.slot };
   }
 
   /** Can the hero take this item without giving anything up: it is used on pickup, it stacks onto

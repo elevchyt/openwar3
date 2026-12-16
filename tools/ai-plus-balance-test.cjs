@@ -12,7 +12,7 @@ const REPO = join(__dirname, "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "balance", f));
 const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, insideWall, WALL_WARN } = B("map.js");
-const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS } = B("rewards.js");
+const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS, rewardItem } = B("rewards.js");
 const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE, isSpellStack, spellStackGoal, stacks } = B("items.js");
 const { readLine, statusLine, buildLine } = B("chat.js");
 
@@ -238,6 +238,16 @@ const orb = item({ name: "Shadow Orb Fragment", description: "|cffffcc00Unique E
 check("the Shadow Orb Fragment is the spell-damage stack — by its words", isSpellStack(orb) && stacks(orb) && !isSpellStack(mantle) && !isSpellStack(gauntlets));
 check("a caster keeps buying fragments; a bruiser or striker never does",
   spellStackGoal(10, "caster") > spellStackGoal(10, "summoner") && spellStackGoal(10, "bruiser") === 0 && spellStackGoal(10, "striker") === 0);
+
+// An ITEM reward needs room (the developer, 2026-12-16): it stacks, a slot is free, or something worth
+// less is sold for it — otherwise it is not taken.
+check("an item reward reads as its name and count", JSON.stringify(rewardItem("|cff00a1aax7 Crown of Kings|r")) === JSON.stringify({ name: "Crown of Kings", count: 7 }));
+const roomy = (room) => ctx("bruiser", { itemRoom: () => room });
+check("with room it scores as any item", scoreReward("x7 Crown of Kings", roomy(true)) === scoreReward("x7 Crown of Kings", ctx("bruiser")));
+check("with no room (and nothing worse to sell) it loses to a plain stat",
+  pick("bruiser", ["x7 Crown of Kings", "+3 Strength"], { itemRoom: () => false }) === "+3 Strength");
+check("…but still beats a trap", scoreReward("x7 Crown of Kings", roomy(false)) > scoreReward("-50% Max HP for x1.8 Base Damage", ctx("bruiser")));
+check("an unknown name is left alone", scoreReward("x2 Something Odd", roomy(null)) === scoreReward("x2 Something Odd", ctx("bruiser")));
 
 // --- chat ---------------------------------------------------------------------------------------
 const heardAs = { "hi guys": "hello", "glhf": "hello", "help": "help", "defend the pillar!": "help", "pls come back": "help",

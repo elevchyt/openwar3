@@ -52,6 +52,25 @@ export interface RewardCtx {
   readonly learned: number;
   /** How many of its last rewards in a row were about an ability (learnt, upgraded, quickened). */
   readonly abilityRun: number;
+  /**
+   * Can the hero TAKE an item reward ("x7 Crown of Kings")? index.ts `rewardRoom`: it stacks onto one
+   * carried, or a slot is free, or there is a carried item worth less to sell for it. False refuses the
+   * reward (`NO_ROOM`); null is a name it cannot place, left at the plain item score.
+   */
+  readonly itemRoom?: (name: string, count: number) => boolean | null;
+}
+
+/** An item reward the hero has no room for and nothing worth less to sell — refused while anything
+ *  but a trap is offered (the developer, 2026-12-16). Above the -40 traps: a full bag is not as bad
+ *  as a harder wave. */
+const NO_ROOM = -35;
+
+/** The item an item reward names, and how many: "x7 Crown of Kings" → 7 × "Crown of Kings"
+ *  (`Trig_Cheap_Item`: `"x" + I2S(udg_temp_num) + " " + TobCheapRewardName(itemType)`). */
+export function rewardItem(text: string): { name: string; count: number } {
+  const t = plain(text).trim();
+  const m = t.match(/^x(\d+)\s+(.+)$/i);
+  return m ? { name: m[2].trim(), count: Number(m[1]) } : { name: t, count: 1 };
 }
 
 const W = (bruiser: number, striker: number, caster: number, summoner: number): Record<Build, number> =>
@@ -224,6 +243,8 @@ export function scoreReward(text: string, ctx: RewardCtx): number {
   if (/tome of power/i.test(t)) return 52;
 
   // --- what is left is an ITEM by its name ("x2 Claws of Attack +9", "Crown of the Manalord").
+  const item = rewardItem(t);
+  if (ctx.itemRoom?.(item.name, item.count) === false) return NO_ROOM;
   return 42;
 }
 

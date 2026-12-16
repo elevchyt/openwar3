@@ -166,3 +166,9 @@ A CASTER stacks the Acorn hardest (`manaGoal`: two, then one more every second d
 keeps buying the spell-damage stack — 1.57's Shadow Orb Fragment, +5 % spell damage a charge, read by
 its words (`isSpellStack`) — up to `spellStackGoal`; a summoner wants a few of each, and a hero never
 sells the fragment stack to make room.
+
+An ITEM reward needs ROOM (the developer, 2026-12-16; index.ts `rewardRoom`). `Trig_Cheap_Item` adds
+the charges onto a copy the hero already carries, and otherwise makes the item on the ground by the
+pillar. So it is taken if it stacks, a slot is free, or a carried item is worth less to the build and
+the pillar buys it — that slot is then SOLD at the pillar before the pickup (`claimSell`, `lootPass`).
+With none of those it scores below every reward but a trap (`NO_ROOM`).
