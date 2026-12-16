@@ -13,7 +13,8 @@ require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"ty
 const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "balance", f));
 const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, insideWall, WALL_WARN } = B("map.js");
 const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS } = B("rewards.js");
-const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE } = B("items.js");
+const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE, isSpellStack, spellStackGoal, stacks } = B("items.js");
+const { readLine, statusLine, buildLine } = B("chat.js");
 
 const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEngages } = B("front.js");
 
@@ -229,6 +230,25 @@ check("Claws are neither", consumableOf(item({ abilities: ["AItn"] }), codeOf) =
 check("the pillar's two services are known by name", isRepair(item({ name: "Repair Pillar" })) && isReroll(item({ name: "Reroll Items" })) && !isRepair(gauntlets));
 check("the roast stack grows with the days and stops", roastGoal(0) === 2 && roastGoal(9) > roastGoal(0) && roastGoal(500) === 10);
 check("only a build that spends mana stacks it", manaGoal(10, "caster") > 0 && manaGoal(10, "bruiser") === 0);
+
+// A caster prefers the Acorn and the Shadow Orb Fragment, and stacks both (the developer, 2026-12-16).
+check("a caster stacks more Acorns than a summoner, and more as the days go",
+  manaGoal(0, "caster") >= 2 && manaGoal(10, "caster") > manaGoal(10, "summoner") && manaGoal(500, "caster") === 12);
+const orb = item({ name: "Shadow Orb Fragment", description: "|cffffcc00Unique Effect:|r Increases spell damage by |cfffa5e195%|r. |n|n|cffffcc00Stackable.|r", gold: 300 });
+check("the Shadow Orb Fragment is the spell-damage stack — by its words", isSpellStack(orb) && stacks(orb) && !isSpellStack(mantle) && !isSpellStack(gauntlets));
+check("a caster keeps buying fragments; a bruiser or striker never does",
+  spellStackGoal(10, "caster") > spellStackGoal(10, "summoner") && spellStackGoal(10, "bruiser") === 0 && spellStackGoal(10, "striker") === 0);
+
+// --- chat ---------------------------------------------------------------------------------------
+const heardAs = { "hi guys": "hello", "glhf": "hello", "help": "help", "defend the pillar!": "help", "pls come back": "help",
+  "back to pillar": "help", "status?": "status", "u ok?": "status", "how much hp": "status", "what build?": "build",
+  "what are u going": "build", "ty": "thanks", "thanks man": "thanks", "gg": "praise", "nice one": "praise",
+  "hey help me": "help", "gg help the pillar": "help", "lol": null, "where is the shop": null, "this map is hard": null };
+for (const [text, want] of Object.entries(heardAs)) check(`chat: "${text}" → ${want}`, readLine(text) === want, readLine(text));
+// Its OWN lines may well read as an ask ("low hp, backing off" is a status word): what keeps two
+// computers from answering each other is that `heard` skips every line from its own seats.
+check("status reads as numbers", statusLine(0.72, 0.4, 6) === "72% hp, 40% mana, day 6" && statusLine(0.5, null, 0) === "50% hp");
+check("every build says what it is", BUILDS.every((b) => buildLine(b).length > 0));
 
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nall Test of Balance checks passed");
 process.exit(failed ? 1 : 0);

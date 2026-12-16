@@ -10581,6 +10581,7 @@ export class RtsController {
     this.candyWar?.heard(line, heard);
     this.warChasers?.heard(line, heard);
     this.miniDota?.heard(line, heard);
+    this.balance?.heard(line, heard);
   }
 
   /** HOST: a client asked for the match to stop or start again (already stamped with a real

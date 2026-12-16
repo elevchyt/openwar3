@@ -150,3 +150,19 @@ the reverse, because the wares were seated first. The same screenshot settles th
 two buttons that want one cell, the one that was there FIRST keeps it: a Vampiric Potion with no cell
 of its own stays at 0,0 when an Acorn that asks for 0,0 is stocked after it. `src/data/shopSlots.ts`,
 `tools/shop-slots-test.cjs`.
+
+
+## Talk (chat.ts)
+
+The developer's brief: talk a little, tell the player something USEFUL, keep it brief, and answer
+them. On the allies channel each seat says what it plays (once), what it learnt, "low hp, backing
+off", "im down"; ONE seat for all of them warns when the pillar drops under 50 % and 30 % (once each
+a day) and when the boss is up. It answers a PERSON only (never its own seats — its own lines can
+parse as asks): a greeting, thanks or praise (one seat, in turn), "status" and "what build" (every
+seat), and "help"/"defend the pillar", which it also DOES — it holds the pillar for 20 s. A line
+naming a computer's hero is for that one. Every word and number is ours.
+
+A CASTER stacks the Acorn hardest (`manaGoal`: two, then one more every second day, to twelve) and
+keeps buying the spell-damage stack — 1.57's Shadow Orb Fragment, +5 % spell damage a charge, read by
+its words (`isSpellStack`) — up to `spellStackGoal`; a summoner wants a few of each, and a hero never
+sells the fragment stack to make room.
