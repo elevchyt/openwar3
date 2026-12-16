@@ -102,6 +102,10 @@ if (!existsSync(MAP) || !existsSync(META)) {
     // The one field the map never restated, and the one the blank row can still answer: the
     // later game reused icons 1.30.4 already ships (items.ts LATER_ITEM_ART).
     check("…and the Acorn's own icon, which the map never restated", sxpl?.icon, "ReplaceableTextures\\CommandButtons\\BTNAcorn.blp");
+    // …and its RESTOCK TIME (items.ts LATER_ITEM_STOCK, 2.0.4's ItemData.slk: 120 s, as the Cheese
+    // beside it), which the map does not restate — its ceiling it does (`isto` 5). Read as 0 it was
+    // a ware that never left the pillar (the developer, 2026-12-16).
+    check("…and the Acorn's own restock time, which the map never restated", sxpl && [sxpl.stockMax, sxpl.stockRegen, sxpl.stockStart], [5, 120, 0]);
     {
       const { LATER_ITEM_ART } = B("data", "items.js");
       const { PATCH_ART } = B("patches", "art.js");
@@ -164,6 +168,12 @@ console.log("\na unit a SCRIPT stocked is one the shop sells");
   w.addToStock(3, "H01A", "unit", 1, 1); // AddUnitToStockBJ(heroType, pillar, 1, 1)
   w.addToStock(3, "ratf", "item", 1, 1);
   check("the stocked hero is listed — and the item is not a unit", w.stockedUnits(3), ["H01A"]);
+  // A ware with a restock time is TAKEN from a script's shelf: two Acorns stocked, two sold, the
+  // third refused (`shopStock` 0) until 120 s have passed.
+  w.itemReg = { get: (id) => (id === "sxpl" ? { stockRegen: 120 } : undefined) };
+  w.addToStock(3, "sxpl", "item", 2, 2);
+  const takes = [w.takeStock(shop, "sxpl"), w.takeStock(shop, "sxpl"), w.takeStock(shop, "sxpl")];
+  check("a stocked Acorn goes down by one a sale and runs out", [takes, w.shopStock(3, "sxpl")], [[true, true, false], 0]);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall object-skin checks passed");
