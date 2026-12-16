@@ -23837,14 +23837,14 @@ export class SimWorld {
     else if (w.flags.includes("tree")) this.damageTreesInArea(w.x, w.y, w.area, w.damage);
   }
 
-  /** One wave out of a Volcano (SpellFieldInit.rocks): the rock at the tip, then each ring's at
-   *  random angles, spat `gap` apart in no order, every one landing for itself. */
+  /** One wave out of a Volcano (SpellFieldInit.rocks): the rock at the tip, then each ring's
+   *  `perRing` at random angles, spat `gap` apart in no order, every one landing for itself. */
   private eruptWave(f: LiveSpellField, wave: WaveImpact): void {
     const k = f.rocks!;
     const spots: Array<[number, number]> = [];
     for (let ring = 1; ring <= k.rings; ring++) {
       const r = (f.area * ring) / k.rings;
-      for (let n = 0; n < ring * k.perRing; n++) {
+      for (let n = 0; n < k.perRing; n++) { // the same count on every ring (spells.ts VOLCANO)
         const ang = this.rng() * Math.PI * 2;
         spots.push([f.x + Math.cos(ang) * r, f.y + Math.sin(ang) * r]);
       }

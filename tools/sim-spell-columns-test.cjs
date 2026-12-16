@@ -139,7 +139,7 @@ console.log("Volcano (ANvc): DataB waves DataC apart, rocks that hurt where they
   };
   for (let t = 0; t < 4; t += DT) step();
   const rocks = [...seen.values()];
-  check("a wave is a rock at the tip and rings of 3, 6, 9 over Area1", [0, 167, 333, 500].map((r) => rocks.filter((k) => k.dist === r).length), [1, 3, 6, 9]);
+  check("a wave is a rock at the tip and rings of six over Area1", [0, 167, 333, 500].map((r) => rocks.filter((k) => k.dist === r).length), [1, 6, 6, 6]);
   check("…at [XNvc]'s Missilespeed 400 and Missilearc 0.8", [rocks[0].speed, rocks[0].arc], [400, 0.8]);
   check("the one on the tip takes DataE = 100, once, however many land round it", lost(tip), 100);
   check("the one out of Area1 takes nothing", lost(out), 0);
@@ -152,6 +152,19 @@ console.log("Volcano (ANvc): DataB waves DataC apart, rocks that hurt where they
   check("eight waves in all: 800 on the tip, not 96", lost(tip), 800);
   check("…and a body on a ring has been hit by some of them and not by all", ringed.map(lost).some((n) => n > 0) && ringed.every((u) => lost(u) < 800), true);
   check("152 rocks: 19 a wave", seen.size, 152);
+}
+{
+  // A map that RAISES the ring count (Test of Balance's Volcano: DataA = 6) gets six more a ring,
+  // not 3·k on ring k — 37 rocks a wave, not 64 (the developer, 2026-12-16).
+  const w = world();
+  const fire = caster(w, "Nfir", C, C, 1);
+  lvl("ANvc").data[0] = 6;
+  const X = C + 600;
+  w.issueCast(fire.id, "ANvc", 0, X, C);
+  const seen = new Set();
+  for (let t = 0; t < 5.8; t += DT) { w.tick(DT); for (const p of w.projectiles.values()) if (/VolcanoMissile/i.test(p.art)) seen.add(p.id); }
+  lvl("ANvc").data[0] = 3;
+  check("six rings: 37 rocks a wave", seen.size, 37);
 }
 {
   // `[ANvc] Animnames = stand,channel`: the mountain goes with the Firelord's channel.
