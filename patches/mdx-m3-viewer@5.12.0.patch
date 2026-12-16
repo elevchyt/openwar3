@@ -126,7 +126,7 @@ index 65e0a0c85ec2cf672b6b57195c75802762d3f03d..af051e18c125dcae7f358d62ac2c767a
  //# sourceMappingURL=animations.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/parsers/mdlx/collisionshape.js b/dist/cjs/parsers/mdlx/collisionshape.js
-index 7c9fc073662b4dba39043bd74ccd81ee59dc9fff..303a0548a632bb08a4115649b3a60c547b6fa238 100644
+index 7c9fc073662b4dba39043bd74ccd81ee59dc9fff..412c904ea8a50fe50d8560f27d7ab18eb3207cfd 100644
 --- a/dist/cjs/parsers/mdlx/collisionshape.js
 +++ b/dist/cjs/parsers/mdlx/collisionshape.js
 @@ -11,9 +11,23 @@ class CollisionShape extends genericobject_1.default {
@@ -219,7 +219,7 @@ index e2dd7133b41aae9be6a700950611adf97b7e9934..b266107dbc3429bb5a7addcaf3597b06
          }
          stream.skip(4); // LAYS
 diff --git a/dist/cjs/parsers/mdlx/model.js b/dist/cjs/parsers/mdlx/model.js
-index be04d9a25936a03ef6ec2d972876afd61839d685..8dbd40d34a1d0730fc0ab8019e93d813f2d36a16 100644
+index be04d9a25936a03ef6ec2d972876afd61839d685..67ccb56ed1626cf7fd00e96ed47e28766202a0d9 100644
 --- a/dist/cjs/parsers/mdlx/model.js
 +++ b/dist/cjs/parsers/mdlx/model.js
 @@ -214,7 +214,9 @@ class Model {
@@ -1680,18 +1680,28 @@ index b602f3b841d5cab7679b90e7505b6b5b64be9278..c412b5465f68e67d0425cea0a14f50c0
              size += modification.getByteLength(useOptionalInts);
          }
 diff --git a/dist/cjs/viewer/gl/gl.js b/dist/cjs/viewer/gl/gl.js
-index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..185307e375fdf75008943e2de04544d00c2123ef 100644
+index 6d2719fe0b355c0dd2c1232771220ec6a8f6568a..1bcaad2f5d66686a9264edfcc6e2219b0e8d6ab7 100644
 --- a/dist/cjs/viewer/gl/gl.js
 +++ b/dist/cjs/viewer/gl/gl.js
-@@ -94,6 +94,7 @@ class WebGL {
+@@ -92,8 +92,17 @@ class WebGL {
+      */
+     useShader(shader) {
          if (shader && shader !== this.currentShader) {
++            // OpenWar3: the particle program leaves its per-instance divisors set for as long as
++            // it stays current (mdx/emittergroup.js, a RUN) — they are put back before anybody
++            // else draws with those attribute locations.
++            if (this.ow3OnLeave) {
++                const leave = this.ow3OnLeave;
++                this.ow3OnLeave = null;
++                leave();
++            }
              let oldAttribs = 0;
              const newAttribs = shader.attribsCount;
 +            const previous = this.currentShader;
              if (this.currentShader) {
                  oldAttribs = this.currentShader.attribsCount;
              }
-@@ -105,6 +106,25 @@ class WebGL {
+@@ -105,6 +114,25 @@ class WebGL {
                  this.disableVertexAttribs(newAttribs, oldAttribs);
              }
              this.currentShader = shader;
@@ -2250,6 +2260,126 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
          }
      }
  }
+diff --git a/dist/cjs/viewer/handlers/mdx/emittergroup.js b/dist/cjs/viewer/handlers/mdx/emittergroup.js
+index b87c2cd3e16a32ec15ffe64e7b545a22ed9a2591..644b0ab20fb4c57b38e654a9acbcc9ac118921dc 100644
+--- a/dist/cjs/viewer/handlers/mdx/emittergroup.js
++++ b/dist/cjs/viewer/handlers/mdx/emittergroup.js
+@@ -15,41 +15,90 @@ class EmitterGroup {
+         const model = instance.model;
+         const viewer = model.viewer;
+         const gl = viewer.gl;
+-        const instancedArrays = viewer.webgl.extensions['ANGLE_instanced_arrays'];
++        const webgl = viewer.webgl;
++        const instancedArrays = webgl.extensions['ANGLE_instanced_arrays'];
+         const mdxCache = viewer.sharedCache.get('mdx');
+         const shader = mdxCache.particlesShader;
+-        const uniforms = shader.uniforms;
+         const attribs = shader.attribs;
+-        const rectBuffer = mdxCache.rectBuffer;
++        // OpenWar3: a group none of whose emitters has anything alive draws nothing, so it sets
++        // nothing up either (renderEmitter's own test, asked first).
++        let any = false;
++        for (const index of this.objects) {
++            const emitter = nodes[index].object;
++            const alive = emitter.emitterObject.geometryEmitterType === geometryemitterfuncs_1.EMITTER_RIBBON ? emitter.alive - 1 : emitter.alive;
++            if (alive > 0) {
++                any = true;
++                break;
++            }
++        }
++        if (!any) {
++            return;
++        }
+         gl.depthMask(false);
+         gl.enable(gl.BLEND);
+         gl.disable(gl.CULL_FACE);
+         gl.enable(gl.DEPTH_TEST);
+-        shader.use();
+-        gl.uniformMatrix4fv(uniforms['u_VP'], false, scene.camera.viewProjectionMatrix);
+-        gl.uniform1i(uniforms['u_texture'], 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_position'], 0);
+-        gl.bindBuffer(gl.ARRAY_BUFFER, rectBuffer);
+-        gl.vertexAttribPointer(attribs['a_position'], 1, gl.UNSIGNED_BYTE, false, 0, 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_p0'], 1);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_p1'], 1);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_p2'], 1);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_p3'], 1);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_health'], 1);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_color'], 1);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_tail'], 1);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_leftRightTop'], 1);
++        // OpenWar3: a RUN. The stock group set the particle program up from nothing for every
++        // instance — the program, the camera matrix, the quad buffer and seventeen attribute
++        // divisors, the last eight of them put back to 0 on the way out — and a coast's worth of
++        // foam is dozens of instances drawn back to back with nothing else in between. So the
++        // set-up is done once and LEFT in place while the particle program stays current; the
++        // divisors are put back when another program is taken (`ow3OnLeave`, WebGL.useShader)
++        // or when the scene's translucent pass ends (Scene.renderTranslucent), which is also
++        // where the overlays that call `gl.useProgram` themselves begin. A run is one scene's:
++        // a portrait or another scene drawn in between starts its own.
++        let run = viewer.ow3EmRun;
++        if (!run || run.scene !== scene || webgl.currentShader !== shader) {
++            if (webgl.ow3OnLeave) {
++                const leave = webgl.ow3OnLeave;
++                webgl.ow3OnLeave = null;
++                leave();
++            }
++            shader.use();
++            (0, geometryemitterfuncs_1.ow3Ufv)(gl, shader, 'u_VP', scene.camera.viewProjectionMatrix, 16);
++            (0, geometryemitterfuncs_1.ow3U1i)(gl, shader, 'u_texture', 0);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_position'], 0);
++            gl.bindBuffer(gl.ARRAY_BUFFER, mdxCache.rectBuffer);
++            gl.vertexAttribPointer(attribs['a_position'], 1, gl.UNSIGNED_BYTE, false, 0, 0);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_p0'], 1);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_p1'], 1);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_p2'], 1);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_p3'], 1);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_health'], 1);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_color'], 1);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_tail'], 1);
++            instancedArrays.vertexAttribDivisorANGLE(attribs['a_leftRightTop'], 1);
++            run = viewer.ow3EmRun = { scene, texture: null, wrapS: 0, wrapT: 0, pointed: false, blendSrc: -1, blendDst: -1 };
++            webgl.ow3OnLeave = () => {
++                instancedArrays.vertexAttribDivisorANGLE(attribs['a_leftRightTop'], 0);
++                instancedArrays.vertexAttribDivisorANGLE(attribs['a_tail'], 0);
++                instancedArrays.vertexAttribDivisorANGLE(attribs['a_color'], 0);
++                instancedArrays.vertexAttribDivisorANGLE(attribs['a_health'], 0);
++                instancedArrays.vertexAttribDivisorANGLE(attribs['a_p3'], 0);
++                instancedArrays.vertexAttribDivisorANGLE(attribs['a_p2'], 0);
++                instancedArrays.vertexAttribDivisorANGLE(attribs['a_p1'], 0);
++                instancedArrays.vertexAttribDivisorANGLE(attribs['a_p0'], 0);
++                viewer.ow3EmRun = null;
++            };
++        }
++        // `viewer.ow3EmitterRuns = false` is the stock path again, for measuring this against it
++        // in a running match: every uniform re-sent for every emitter and the run ended with its
++        // group, so the next group sets everything up from nothing.
++        const stock = viewer.ow3EmitterRuns === false;
+         for (const index of this.objects) {
++            if (stock) {
++                shader.ow3Uc = null;
++                run.texture = null;
++                run.pointed = false;
++                run.blendSrc = -1;
++            }
+             (0, geometryemitterfuncs_1.renderEmitter)(nodes[index].object, shader);
+         }
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_leftRightTop'], 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_tail'], 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_color'], 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_health'], 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_p3'], 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_p2'], 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_p1'], 0);
+-        instancedArrays.vertexAttribDivisorANGLE(attribs['a_p0'], 0);
++        if (stock && webgl.ow3OnLeave) {
++            const leave = webgl.ow3OnLeave;
++            webgl.ow3OnLeave = null;
++            leave();
++        }
+     }
+ }
+ exports.default = EmitterGroup;
 diff --git a/dist/cjs/viewer/handlers/mdx/genericobject.js b/dist/cjs/viewer/handlers/mdx/genericobject.js
 index 29a39886b1399851ab3ba4463236d1be9bbda600..687f8f744451dc607d189c5b57700189ac0bdfdc 100644
 --- a/dist/cjs/viewer/handlers/mdx/genericobject.js
@@ -2273,7 +2403,7 @@ index 29a39886b1399851ab3ba4463236d1be9bbda600..687f8f744451dc607d189c5b57700189
          this.dontInheritTranslation = (flags & 1 /* DontInheritTranslation */) > 0;
          this.dontInheritRotation = (flags & 4 /* DontInheritRotation */) > 0;
 diff --git a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
-index f99a7bfa398290e89ccd13ed7e1490808a1d3185..5ba4c21bbfdfe55761dc2b418896da4d3f94adab 100644
+index f99a7bfa398290e89ccd13ed7e1490808a1d3185..587dba7e64a50c6a6a45b1e51a7c8a4e947e2011 100644
 --- a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 +++ b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 @@ -60,7 +60,11 @@ function bindParticleEmitter2Buffer(emitter, buffer) {
@@ -2289,25 +2419,210 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..5ba4c21bbfdfe55761dc2b418896da4d
          const byteOffset = offset * exports.BYTES_PER_OBJECT;
          const floatOffset = offset * exports.FLOATS_PER_OBJECT;
          const p0Offset = floatOffset + exports.FLOAT_OFFSET_P0;
-@@ -124,6 +128,17 @@ function bindParticleEmitter2Shader(emitter, shader) {
+@@ -106,6 +110,106 @@ function bindParticleEmitter2Buffer(emitter, buffer) {
+         offset += 1;
+     }
+ }
++/**
++ * OpenWar3: the particle program's uniforms, written only when they CHANGE.
++ *
++ * A uniform's value belongs to the PROGRAM and outlives every draw and every switch to another
++ * program, so a value the particle program already holds never has to be sent again. The stock
++ * code sent every one of them (about two dozen) for every emitter it drew, and a WebGL call is
++ * not free: each is validated and serialized to the GPU process. On a map whose camera sits on a
++ * coast — Test of Balance's pillar has seventy-odd Shoreline foam models around it — that was
++ * ~7,000 calls a frame for some 800 particles, and on an NVIDIA GL driver the particle pass was
++ * half of all main-thread time. Most of the values (the camera's billboard vectors, the fog, an
++ * emitter's grid, the flag words) are the same from one emitter to the next.
++ *
++ * The cache is the program's own, on the Shader object, and it is only right while every write
++ * to these uniforms goes through it — which is every write: this file and EmitterGroup are the
++ * particle program's only users. `Layer.bind` (a ribbon's) writes `u_filterMode` behind its back,
++ * so the ribbon path re-syncs that one entry (bindRibbonEmitterShader).
++ */
++function ow3Uc(shader) {
++    return shader.ow3Uc || (shader.ow3Uc = Object.create(null));
++}
++function ow3U1f(gl, shader, name, v) {
++    const c = ow3Uc(shader);
++    if (c[name] !== v) {
++        c[name] = v;
++        gl.uniform1f(shader.uniforms[name], v);
++    }
++}
++function ow3U1i(gl, shader, name, v) {
++    const c = ow3Uc(shader);
++    if (c[name] !== v) {
++        c[name] = v;
++        gl.uniform1i(shader.uniforms[name], v);
++    }
++}
++/** `n` floats of `v` (a vec3, a vec4 or a mat4); a copy is kept, never the caller's array. */
++function ow3Ufv(gl, shader, name, v, n) {
++    const c = ow3Uc(shader);
++    let had = c[name];
++    if (had !== undefined) {
++        let same = true;
++        for (let i = 0; i < n; i++) {
++            if (had[i] !== v[i]) {
++                same = false;
++                break;
++            }
++        }
++        if (same) {
++            return;
++        }
++    }
++    else {
++        had = c[name] = new Float32Array(n);
++    }
++    for (let i = 0; i < n; i++) {
++        had[i] = v[i];
++    }
++    const loc = shader.uniforms[name];
++    if (n === 3) {
++        gl.uniform3fv(loc, had);
++    }
++    else if (n === 4) {
++        gl.uniform4fv(loc, had);
++    }
++    else {
++        gl.uniformMatrix4fv(loc, false, had);
++    }
++}
++exports.ow3U1f = ow3U1f;
++exports.ow3U1i = ow3U1i;
++exports.ow3Ufv = ow3Ufv;
++const ow3Vec3 = new Float32Array(3);
++/**
++ * OpenWar3: bind an emitter's texture, unless it is the one the previous emitter of this RUN
++ * (EmitterGroup.render) left on unit 0 with the same wrap — nothing else draws inside a run, so
++ * nothing can have rebound the unit or re-set the texture's own wrap parameters in between.
++ */
++function ow3BindTexture(viewer, texture, wrapS, wrapT) {
++    const run = viewer.ow3EmRun;
++    if (run && run.texture === texture && run.wrapS === wrapS && run.wrapT === wrapT && texture) {
++        return;
++    }
++    viewer.webgl.bindTextureAndWrap(texture, 0, wrapS, wrapT);
++    if (run) {
++        run.texture = texture;
++        run.wrapS = wrapS;
++        run.wrapT = wrapT;
++    }
++}
++/** OpenWar3: the blend function, set only when it changes within a RUN (see ow3BindTexture). */
++function ow3Blend(viewer, gl, src, dst) {
++    const run = viewer.ow3EmRun;
++    if (run) {
++        if (run.blendSrc === src && run.blendDst === dst) {
++            return;
++        }
++        run.blendSrc = src;
++        run.blendDst = dst;
++    }
++    gl.blendFunc(src, dst);
++}
+ function bindParticleEmitter2Shader(emitter, shader) {
+     const instance = emitter.instance;
+     const textureOverrides = instance.textureOverrides;
+@@ -122,8 +226,19 @@ function bindParticleEmitter2Shader(emitter, shader) {
+     const replaceable = emitterObject.replaceableId;
+     let vectors;
      let mdxTexture = emitterObject.internalTexture;
-     gl.blendFunc(emitterObject.blendSrc, emitterObject.blendDst);
-     gl.uniform1f(uniforms['u_filterMode'], emitterObject.filterMode);
+-    gl.blendFunc(emitterObject.blendSrc, emitterObject.blendDst);
+-    gl.uniform1f(uniforms['u_filterMode'], emitterObject.filterMode);
++    ow3Blend(viewer, gl, emitterObject.blendSrc, emitterObject.blendDst);
++    ow3U1f(gl, shader, 'u_filterMode', emitterObject.filterMode);
 +    // OpenWar3: distance fog on particles, where the scene asks for it (see particles.frag).
 +    const distFog = scene.distFog;
 +    if (distFog && distFog.enabled && distFog.honourFlags && !emitterObject.unfogged) {
-+        gl.uniform1f(uniforms['u_pFogOn'], 1);
-+        gl.uniform1f(uniforms['u_pFogStart'], distFog.start);
-+        gl.uniform1f(uniforms['u_pFogEnd'], distFog.end);
-+        gl.uniform3fv(uniforms['u_pFogColor'], distFog.color);
++        ow3U1f(gl, shader, 'u_pFogOn', 1);
++        ow3U1f(gl, shader, 'u_pFogStart', distFog.start);
++        ow3U1f(gl, shader, 'u_pFogEnd', distFog.end);
++        ow3Ufv(gl, shader, 'u_pFogColor', distFog.color, 3);
 +    }
 +    else {
-+        gl.uniform1f(uniforms['u_pFogOn'], 0);
++        ow3U1f(gl, shader, 'u_pFogOn', 0);
 +    }
      // Determine where this texture is coming from.
      // This is to get the texture wrap modes.
      // The texture is either a replaceable in which case it's stored internally, a team color in which case it's stored in the handler, or a reference to one of the model textures.
-@@ -246,7 +261,8 @@ function bindEventObjectEmitterBuffer(emitter, buffer) {
+@@ -152,7 +267,7 @@ function bindParticleEmitter2Shader(emitter, shader) {
+             texture = mdxTexture.texture;
+         }
+     }
+-    viewer.webgl.bindTextureAndWrap(texture, 0, mdxTexture.wrapS, mdxTexture.wrapT);
++    ow3BindTexture(viewer, texture, mdxTexture.wrapS, mdxTexture.wrapT);
+     // Choose between a default rectangle or a billboarded one
+     if (emitterObject.xYQuad) {
+         vectors = camera.vectors;
+@@ -160,27 +275,27 @@ function bindParticleEmitter2Shader(emitter, shader) {
+     else {
+         vectors = camera.billboardedVectors;
+     }
+-    gl.uniform1f(uniforms['u_lifeSpan'], emitterObject.lifeSpan);
+-    gl.uniform1f(uniforms['u_timeMiddle'], emitterObject.timeMiddle);
+-    gl.uniform1f(uniforms['u_columns'], emitterObject.columns);
+-    gl.uniform1f(uniforms['u_rows'], emitterObject.rows);
+-    gl.uniform1f(uniforms['u_teamColored'], emitterObject.teamColored);
+-    gl.uniform3fv(uniforms['u_intervals[0]'], intervals[0]);
+-    gl.uniform3fv(uniforms['u_intervals[1]'], intervals[1]);
+-    gl.uniform3fv(uniforms['u_intervals[2]'], intervals[2]);
+-    gl.uniform3fv(uniforms['u_intervals[3]'], intervals[3]);
+-    gl.uniform4fv(uniforms['u_colors[0]'], colors[0]);
+-    gl.uniform4fv(uniforms['u_colors[1]'], colors[1]);
+-    gl.uniform4fv(uniforms['u_colors[2]'], colors[2]);
+-    gl.uniform3fv(uniforms['u_scaling'], emitterObject.scaling);
++    ow3U1f(gl, shader, 'u_lifeSpan', emitterObject.lifeSpan);
++    ow3U1f(gl, shader, 'u_timeMiddle', emitterObject.timeMiddle);
++    ow3U1f(gl, shader, 'u_columns', emitterObject.columns);
++    ow3U1f(gl, shader, 'u_rows', emitterObject.rows);
++    ow3U1f(gl, shader, 'u_teamColored', emitterObject.teamColored);
++    ow3Ufv(gl, shader, 'u_intervals[0]', intervals[0], 3);
++    ow3Ufv(gl, shader, 'u_intervals[1]', intervals[1], 3);
++    ow3Ufv(gl, shader, 'u_intervals[2]', intervals[2], 3);
++    ow3Ufv(gl, shader, 'u_intervals[3]', intervals[3], 3);
++    ow3Ufv(gl, shader, 'u_colors[0]', colors[0], 4);
++    ow3Ufv(gl, shader, 'u_colors[1]', colors[1], 4);
++    ow3Ufv(gl, shader, 'u_colors[2]', colors[2], 4);
++    ow3Ufv(gl, shader, 'u_scaling', emitterObject.scaling, 3);
+     if (emitterObject.head) {
+-        gl.uniform3fv(uniforms['u_vertices[0]'], vectors[0]);
+-        gl.uniform3fv(uniforms['u_vertices[1]'], vectors[1]);
+-        gl.uniform3fv(uniforms['u_vertices[2]'], vectors[2]);
+-        gl.uniform3fv(uniforms['u_vertices[3]'], vectors[3]);
++        ow3Ufv(gl, shader, 'u_vertices[0]', vectors[0], 3);
++        ow3Ufv(gl, shader, 'u_vertices[1]', vectors[1], 3);
++        ow3Ufv(gl, shader, 'u_vertices[2]', vectors[2], 3);
++        ow3Ufv(gl, shader, 'u_vertices[3]', vectors[3], 3);
+     }
+     if (emitterObject.tail) {
+-        gl.uniform3fv(uniforms['u_cameraZ'], camera.directionZ);
++        ow3Ufv(gl, shader, 'u_cameraZ', camera.directionZ, 3);
+     }
+ }
+ function bindRibbonEmitterBuffer(emitter, buffer) {
+@@ -237,16 +352,24 @@ function bindRibbonEmitterShader(emitter, shader) {
+     const texture = model.textures[layer.textureId];
+     const actualTexture = textureOverrides.get(layer.textureId) || texture.texture;
+     layer.bind(shader);
++    // OpenWar3: Layer.bind has just written u_filterMode itself, past the cache — the stock line
++    // below wrote the same value again, so the cache is told rather than the program.
+     gl.uniform1f(uniforms['u_filterMode'], layer.filterMode);
+-    model.viewer.webgl.bindTextureAndWrap(actualTexture, 0, texture.wrapS, texture.wrapT);
+-    gl.uniform1f(uniforms['u_columns'], emitterObject.columns);
+-    gl.uniform1f(uniforms['u_rows'], emitterObject.rows);
++    ow3Uc(shader)['u_filterMode'] = layer.filterMode;
++    // …and it set the blend function itself too, so the run's record of it is no longer true.
++    if (model.viewer.ow3EmRun) {
++        model.viewer.ow3EmRun.blendSrc = -1;
++    }
++    ow3BindTexture(model.viewer, actualTexture, texture.wrapS, texture.wrapT);
++    ow3U1f(gl, shader, 'u_columns', emitterObject.columns);
++    ow3U1f(gl, shader, 'u_rows', emitterObject.rows);
+ }
+ function bindEventObjectEmitterBuffer(emitter, buffer) {
      const objects = emitter.objects;
      const floatView = buffer.floatView;
      let offset = 0;
@@ -2317,6 +2632,88 @@ index f99a7bfa398290e89ccd13ed7e1490808a1d3185..5ba4c21bbfdfe55761dc2b418896da4d
          const floatOffset = offset * exports.FLOATS_PER_OBJECT;
          const p0Offset = floatOffset + exports.FLOAT_OFFSET_P0;
          const vertices = object.vertices;
+@@ -277,18 +400,21 @@ function bindEventObjectSplEmitterShader(emitter, shader) {
+     const uniforms = shader.uniforms;
+     const texture = emitterObject.internalTexture;
+     const actualTexture = textureOverrides.get(exports.EMITTER_EVENT_TEXTURE_OFFSET + emitterObject.index) || texture.texture;
+-    gl.blendFunc(emitterObject.blendSrc, emitterObject.blendDst);
+-    model.viewer.webgl.bindTextureAndWrap(actualTexture, 0, texture.wrapS, texture.wrapT);
+-    gl.uniform1f(uniforms['u_lifeSpan'], emitterObject.lifeSpan);
+-    gl.uniform1f(uniforms['u_columns'], emitterObject.columns);
+-    gl.uniform1f(uniforms['u_rows'], emitterObject.rows);
++    ow3Blend(model.viewer, gl, emitterObject.blendSrc, emitterObject.blendDst);
++    ow3BindTexture(model.viewer, actualTexture, texture.wrapS, texture.wrapT);
++    ow3U1f(gl, shader, 'u_lifeSpan', emitterObject.lifeSpan);
++    ow3U1f(gl, shader, 'u_columns', emitterObject.columns);
++    ow3U1f(gl, shader, 'u_rows', emitterObject.rows);
+     // 3 because the uniform is shared with UBR, which has 3 values.
+-    gl.uniform3f(uniforms['u_intervalTimes'], intervalTimes[0], intervalTimes[1], 0);
+-    gl.uniform3fv(uniforms['u_intervals[0]'], intervals[0]);
+-    gl.uniform3fv(uniforms['u_intervals[1]'], intervals[1]);
+-    gl.uniform4fv(uniforms['u_colors[0]'], colors[0]);
+-    gl.uniform4fv(uniforms['u_colors[1]'], colors[1]);
+-    gl.uniform4fv(uniforms['u_colors[2]'], colors[2]);
++    ow3Vec3[0] = intervalTimes[0];
++    ow3Vec3[1] = intervalTimes[1];
++    ow3Vec3[2] = 0;
++    ow3Ufv(gl, shader, 'u_intervalTimes', ow3Vec3, 3);
++    ow3Ufv(gl, shader, 'u_intervals[0]', intervals[0], 3);
++    ow3Ufv(gl, shader, 'u_intervals[1]', intervals[1], 3);
++    ow3Ufv(gl, shader, 'u_colors[0]', colors[0], 4);
++    ow3Ufv(gl, shader, 'u_colors[1]', colors[1], 4);
++    ow3Ufv(gl, shader, 'u_colors[2]', colors[2], 4);
+ }
+ function bindEventObjectUbrEmitterShader(emitter, shader) {
+     const textureOverrides = emitter.instance.textureOverrides;
+@@ -301,15 +427,15 @@ function bindEventObjectUbrEmitterShader(emitter, shader) {
+     const uniforms = shader.uniforms;
+     const texture = emitterObject.internalTexture;
+     const actualTexture = textureOverrides.get(exports.EMITTER_EVENT_TEXTURE_OFFSET + emitterObject.index) || texture.texture;
+-    gl.blendFunc(emitterObject.blendSrc, emitterObject.blendDst);
+-    model.viewer.webgl.bindTextureAndWrap(actualTexture, 0, texture.wrapS, texture.wrapT);
+-    gl.uniform1f(uniforms['u_lifeSpan'], emitterObject.lifeSpan);
+-    gl.uniform1f(uniforms['u_columns'], emitterObject.columns);
+-    gl.uniform1f(uniforms['u_rows'], emitterObject.rows);
+-    gl.uniform3fv(uniforms['u_intervalTimes'], intervalTimes);
+-    gl.uniform4fv(uniforms['u_colors[0]'], colors[0]);
+-    gl.uniform4fv(uniforms['u_colors[1]'], colors[1]);
+-    gl.uniform4fv(uniforms['u_colors[2]'], colors[2]);
++    ow3Blend(viewer, gl, emitterObject.blendSrc, emitterObject.blendDst);
++    ow3BindTexture(viewer, actualTexture, texture.wrapS, texture.wrapT);
++    ow3U1f(gl, shader, 'u_lifeSpan', emitterObject.lifeSpan);
++    ow3U1f(gl, shader, 'u_columns', emitterObject.columns);
++    ow3U1f(gl, shader, 'u_rows', emitterObject.rows);
++    ow3Ufv(gl, shader, 'u_intervalTimes', intervalTimes, 3);
++    ow3Ufv(gl, shader, 'u_colors[0]', colors[0], 4);
++    ow3Ufv(gl, shader, 'u_colors[1]', colors[1], 4);
++    ow3Ufv(gl, shader, 'u_colors[2]', colors[2], 4);
+ }
+ function renderEmitter(emitter, shader) {
+     let alive = emitter.alive;
+@@ -342,8 +468,22 @@ function renderEmitter(emitter, shader) {
+             bindEventObjectEmitterBuffer(emitter, buffer);
+             bindEventObjectUbrEmitterShader(emitter, shader);
+         }
++        // OpenWar3: inside a RUN (EmitterGroup.render) the per-particle attributes already point
++        // into this very buffer object at these very offsets — a pointer names the buffer OBJECT,
++        // which `reserve` regrows in place — and nothing else has drawn since, so the upload is
++        // all a second emitter needs: ARRAY_BUFFER is still this buffer too.
++        const run = viewer.ow3EmRun;
++        if (run && run.pointed) {
++            gl.bufferSubData(gl.ARRAY_BUFFER, 0, buffer.byteView.subarray(0, size));
++            ow3U1i(gl, shader, 'u_emitter', emitterType);
++            instancedArrays.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, alive);
++            return;
++        }
+         buffer.bindAndUpdate(size);
+-        gl.uniform1i(shader.uniforms['u_emitter'], emitterType);
++        ow3U1i(gl, shader, 'u_emitter', emitterType);
++        if (run) {
++            run.pointed = true;
++        }
+         gl.vertexAttribPointer(attribs['a_p0'], 3, gl.FLOAT, false, exports.BYTES_PER_OBJECT, exports.BYTE_OFFSET_P0);
+         gl.vertexAttribPointer(attribs['a_p1'], 3, gl.FLOAT, false, exports.BYTES_PER_OBJECT, exports.BYTE_OFFSET_P1);
+         gl.vertexAttribPointer(attribs['a_p2'], 3, gl.FLOAT, false, exports.BYTES_PER_OBJECT, exports.BYTE_OFFSET_P2);
 diff --git a/dist/cjs/viewer/handlers/mdx/geoset.js b/dist/cjs/viewer/handlers/mdx/geoset.js
 index 7e435006eacb86635a981fd1805011dfe1517d69..af0fbcdd78621d18fdf9f097cc751e9dc2f6d59a 100644
 --- a/dist/cjs/viewer/handlers/mdx/geoset.js
@@ -6100,7 +6497,7 @@ index 95256d9c030a86e6254af29d858b2e848d6ef19a..c2ce869918a1e6ffab0200d46995f785
      updateAnimations(_dt) {
      }
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..f8c1bd5753760c27ef9d792f390015ced90c50b4 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..400fc91b723029b21f0412e1293db951fab77a9a 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -13,6 +13,21 @@ const emittedobjectupdater_1 = require("./emittedobjectupdater");
@@ -6267,6 +6664,22 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..f8c1bd5753760c27ef9d792f390015ce
          for (let i = 0, l = instances.length; i < l; i++) {
              instances[i].renderOpaque();
          }
+@@ -236,6 +355,15 @@ class Scene {
+         for (let i = instances.length - 1; i >= 0; i--) {
+             instances[i].renderTranslucent();
+         }
++        // OpenWar3: the end of an emitter RUN (mdx/emittergroup.js). Whatever draws next — the
++        // fog veil, the ubersplats, the weather — takes its program with `gl.useProgram` and
++        // never through WebGL.useShader, so the particle program's divisors are put back here.
++        const webgl = this.viewer && this.viewer.webgl;
++        if (webgl && webgl.ow3OnLeave) {
++            const leave = webgl.ow3OnLeave;
++            webgl.ow3OnLeave = null;
++            leave();
++        }
+     }
+     /**
+      * Render this scene.
 diff --git a/dist/cjs/viewer/skeletalnode.js b/dist/cjs/viewer/skeletalnode.js
 index 2ae99b7f8f6167035bd01cf13339de280c3f402c..64281c010591f82e43696323f024f66ed5bfa6e7 100644
 --- a/dist/cjs/viewer/skeletalnode.js

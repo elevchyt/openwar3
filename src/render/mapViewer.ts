@@ -18769,14 +18769,29 @@ export class MapViewerScene {
    *  `Art` is a `.blp`). `key` names the source for the icon cache; `bytes` reads lazily, so a
    *  cache hit costs no decode. */
   private iconFile(path: string): { key: string; bytes: () => Uint8Array | null } {
-    const files = iconFileCandidates(path);
     const map = this.mapFiles.archive;
-    const inMap = map ? files.find((f) => map.exists(f)) : undefined;
-    if (inMap) return { key: `map${this.mapFiles.epoch}:${path}`, bytes: () => map!.rawBytes(inMap) };
+    // Which of the map's files answers a path is asked of the archive once per map, not once
+    // per frame: the HUD asks this for every icon it shows on every frame (the card, the pockets,
+    // the hero bar, each ally hero's spell row), and every question hashes each candidate name
+    // into the map's archive — ~4% of a frame's script time in a Test of Balance profile. The
+    // archive is fixed for the life of a map (`mapFiles.epoch` moves when it changes).
+    if (this.iconInMapEpoch !== this.mapFiles.epoch) {
+      this.iconInMapEpoch = this.mapFiles.epoch;
+      this.iconInMap.clear();
+    }
+    let inMap = this.iconInMap.get(path);
+    if (inMap === undefined) {
+      inMap = (map && iconFileCandidates(path).find((f) => map.exists(f))) || null;
+      this.iconInMap.set(path, inMap);
+    }
+    if (inMap && map) {
+      const file = inMap;
+      return { key: `map${this.mapFiles.epoch}:${path}`, bytes: () => map.rawBytes(file) };
+    }
     return {
       key: path,
       bytes: () => {
-        for (const f of files) {
+        for (const f of iconFileCandidates(path)) {
           const b = this.vfs.rawBytes(f);
           if (b) return b;
         }
@@ -18784,6 +18799,10 @@ export class MapViewerScene {
       },
     };
   }
+  /** iconFile's answers for the map now mounted: the file in its archive that a path names, or
+   *  null for one the install answers. */
+  private iconInMap = new Map<string, string | null>();
+  private iconInMapEpoch = -1;
 
   /** An illusion's icon in the selection grid: the unit's own art multiplied by
    *  `ILLUSION_TINT`, the SAME wash `applyFogTint` puts on its model and the portrait bust

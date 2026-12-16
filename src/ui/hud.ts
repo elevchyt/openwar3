@@ -1424,8 +1424,13 @@ function countBadge(): HTMLSpanElement {
 
 /** Put `text` in a `countBadge`, hiding the whole box when there is nothing to say. */
 function setCount(box: HTMLElement, text: string): void {
-  box.firstElementChild!.textContent = text;
-  box.hidden = text === "";
+  // Written only when it CHANGES: the hero bar and the idle-worker badge call this every frame,
+  // and assigning `textContent` replaces the text node even with the same string — a DOM
+  // mutation, and a style pass, per badge per frame for nothing.
+  const label = box.firstElementChild!;
+  if (label.textContent !== text) label.textContent = text;
+  const hide = text === "";
+  if (box.hidden !== hide) box.hidden = hide;
 }
 
 /** Past this, a pool prints as the CURRENT value alone. See `poolReadout`. */
@@ -1658,6 +1663,10 @@ export class GameHud {
     mana: HTMLDivElement;
     hpFill: HTMLDivElement;
     manaFill: HTMLDivElement;
+    /** What refreshHeroBar last wrote, so an unchanged frame writes nothing. */
+    lastArt?: string | null;
+    lastHp?: number;
+    lastMana?: number;
   }> = [];
   private idleIconSet = false; // worker icon lazily applied once
   /** The console was last dressed for a STOPPED world (`worldPaused`): every button's art is
@@ -3811,8 +3820,14 @@ export class GameHud {
       // "you can't press this". Falls back to the live art for the icons that ship no twin.
       const art = h.dead ? (h.disabledIcon ?? h.icon) : h.icon;
       const url = this.art(art ? this.driver.blpUrl(art) : null);
-      s.btn.style.backgroundImage = url ? `url(${url})` : "";
-      s.slot.dataset.dead = h.dead ? "1" : "";
+      // Every frame, so only what CHANGED is written: an inline style is re-parsed on every
+      // assignment, and a data-URL `url(…)` is tens of kilobytes of string to parse.
+      if (s.lastArt !== url) {
+        s.lastArt = url;
+        s.btn.style.backgroundImage = url ? `url(${url})` : "";
+      }
+      const deadFlag = h.dead ? "1" : "";
+      if (s.slot.dataset.dead !== deadFlag) s.slot.dataset.dead = deadFlag;
       // Its bars are gone with it — the whole CONTAINER, not the two bars inside it. A corpse
       // has no health to report (a bar sitting at zero reads as a hero about to die rather
       // than one already dead), and the frame the bars sit in is painted, so hiding only its
@@ -3822,10 +3837,17 @@ export class GameHud {
       s.mana.hidden = h.dead || h.manaFrac < 0; // a hero with no pool shows no mana bar
       if (!h.dead) {
         const hpFrac = Math.max(0, Math.min(1, h.hpFrac));
-        s.hpFill.style.width = `${hpFrac * 100}%`;
-        // WC3 tints every status bar green→yellow→red by fraction, the hero bar's included.
-        s.hpFill.dataset.state = barState(hpFrac);
-        s.manaFill.style.width = `${Math.max(0, Math.min(1, h.manaFrac)) * 100}%`;
+        const manaFrac = Math.max(0, Math.min(1, h.manaFrac));
+        if (s.lastHp !== hpFrac) {
+          s.lastHp = hpFrac;
+          s.hpFill.style.width = `${hpFrac * 100}%`;
+          // WC3 tints every status bar green→yellow→red by fraction, the hero bar's included.
+          s.hpFill.dataset.state = barState(hpFrac);
+        }
+        if (s.lastMana !== manaFrac) {
+          s.lastMana = manaFrac;
+          s.manaFill.style.width = `${manaFrac * 100}%`;
+        }
       }
       // The revival countdown stands where the skill-point badge does — they cannot both be
       // true (a dead hero spends nothing), so one element says whichever is.
