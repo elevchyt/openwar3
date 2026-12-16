@@ -160,6 +160,12 @@ export function scoreReward(text: string, ctx: RewardCtx): number {
   if (/^balanced$/i.test(t)) return 90;
   if (/^no$/i.test(t)) return 60;
   if (/^yes$/i.test(t)) return 5;
+  // 1.57's "Vote for Starting Mode" (`TobQBVoteOpen`): "Default - full game" or "Quickstart - Week 7".
+  // A computer never shortens the people's game: `TobQBVoteResolve` takes Quickstart on HALF the
+  // seats it counts as players, and it counts this one, so with one person beside it a coin flip
+  // here was the computer choosing the mode for them.
+  if (/^default\b.*full game/i.test(t)) return 90;
+  if (/^quick\s*start\b/i.test(t)) return -90;
 
   // --- abilities: the core of the map, but not all of it
   const again = ABILITY_AGAIN * Math.min(ctx.abilityRun, 2);

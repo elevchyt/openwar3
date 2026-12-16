@@ -165,10 +165,11 @@ import { AI_SCRIPT_FOR } from "../ai";
 import { HERO_SEATS as CANDY_HERO_SEATS, isCandyWarScript } from "../ai/plus/candy/map";
 import { HERO_SEATS as WARCHASERS_HERO_SEATS, isWarChasersScript } from "../ai/plus/warchasers/map";
 import { RACER_SEATS as GRAND_PRIX_SEATS, isGrandPrixScript } from "../ai/plus/grandprix/map";
-import { isBalanceScript, isHeroSeat as isBalanceHeroSeat } from "../ai/plus/balance/map";
+import { isBalanceScript, isHeroSeat as isBalanceHeroSeat, REWARD_PICKER } from "../ai/plus/balance/map";
 import { MINI_DOTA_SEATS, PICKER as MINI_DOTA_PICKER, isMiniDotaScript } from "../ai/plus/minidota/map";
 import type { MiniDotaPort } from "../ai/plus/minidota";
 import type { GrandPrixPort } from "../ai/plus/grandprix";
+import type { BalancePort } from "../ai/plus/balance";
 import { playerLabels } from "../ui/playerSlots";
 import { ModelViewerScene } from "./modelViewer";
 import { animPropsFor, buildAnimSet } from "./unitAnims";
@@ -5521,7 +5522,7 @@ export class MapViewerScene {
     if (scriptGlobals && isBalanceScript(scriptGlobals)) {
       this.rts.startBalanceAI(config.slots
         .filter((s) => s.controller === "computer" && isBalanceHeroSeat(s.id))
-        .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.grandPrixPort());
+        .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.balancePort());
     }
     // COMPUTER+ ON MINI DOTA (src/ai/plus/minidota/, docs/mini-dota-ai.md), any version of it — the
     // same seam. Told by the script's own trigger FUNCTIONS, which every copy keeps; the two armies'
@@ -6358,6 +6359,50 @@ export class MapViewerScene {
         d.visibleFor.delete(player);
         d.revision++;
         interp.fireDialogClick(buttonId, dialogId, player);
+      },
+    };
+  }
+
+  /**
+   * A COMPUTER hero's doors onto Test of Balance (src/ai/plus/balance/): the racers' port, with one
+   * more thing behind `dialog`. The copies that draw their rewards as FRAMES (1.57's picker,
+   * `REWARD_PICKER`) show the seat no dialog at all, so the picker is handed over AS one: its words
+   * are the buttons, and a click on one is a click on that frame button by that player
+   * (`fireFrameEvent`) — the map's own `TobRUMouse` then sends the choice from the clicker's machine
+   * (Interpreter `restAsOthers`) and its own receiver applies it. A replay hears it as a click.
+   * The picker's ids are negative so they can never be taken for a dialog's handle.
+   */
+  private balancePort(): BalancePort {
+    const FRAMEEVENT_CONTROL_CLICK = 1; // common.j 1.31: ConvertFrameEventType(1)
+    const base = this.grandPrixPort();
+    const rt = (): Runtime | undefined => this.mapScript?.interp.rt;
+    const cell = (name: string, i: number): JassValue | undefined => rt()?.globalArrays.get(name)?.get(i);
+    const picker = (player: number): { id: number; buttons: Array<{ id: number; text: string }> } | null => {
+      const r = rt();
+      const ready = r?.globals.get(REWARD_PICKER.ready);
+      if (!r || ready?.k !== "bool" || !ready.b) return null;
+      const p = player + 1; // the script counts its players from 1
+      const flag = (name: string): boolean => { const v = cell(name, p); return v?.k === "bool" && v.b; };
+      const starting = flag(REWARD_PICKER.starting);
+      if (!starting && !flag(REWARD_PICKER.active)) return null;
+      const seq = cell(REWARD_PICKER.sequence, p);
+      if (seq?.k !== "int" || seq.n <= 0) return null;
+      const buttons: Array<{ id: number; text: string }> = [];
+      for (let i = 1; i <= (starting ? 6 : 5); i++) {
+        const label = cell(REWARD_PICKER.labels, p * 10 + i);
+        if (label?.k === "string" && label.s) buttons.push({ id: -i, text: label.s });
+      }
+      return buttons.length ? { id: -(seq.n * 16 + player + 1), buttons } : null;
+    };
+    return {
+      ...base,
+      dialog: (player) => base.dialog(player) ?? picker(player),
+      clickDialog: (player, dialogId, buttonId) => {
+        if (dialogId >= 0) return base.clickDialog(player, dialogId, buttonId);
+        const interp = this.mapScript?.interp;
+        const button = cell(REWARD_PICKER.buttons, -buttonId);
+        if (!interp || this.replayPlayback || button?.k !== "handle" || picker(player)?.id !== dialogId) return;
+        interp.fireFrameEvent(button.h, FRAMEEVENT_CONTROL_CLICK, player);
       },
     };
   }

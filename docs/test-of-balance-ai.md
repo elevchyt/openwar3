@@ -41,6 +41,22 @@ past and future, so the design rule of the whole module is: **read words, not id
 | **Wall** (`wallPass`) | Past 2500 from the pillar `Trig_Walls` takes 5 % of a person's unit's life every half second (a computer seat is one, to the script). No move goes past 2080 (`WALL_KEEP`), and a hero a chase carried to the warning line (2200, `WALL_WARN`) turns round before it does anything else. |
 | **End boss** (`bossPass`, `hazardPass`) | Once the ending has removed the pillar, the boss in `udg_end_boss` is the target (its shadows die on their own), looked for round the pillar's old spot when it has teleported out of sight. Its void traps are read as what they ARE — an untouchable unit carrying a burn (`hazardOf`: `ANpi`'s own `Area1`, 100) — and kept clear of: a hero inside one's reach steps out first, no retreat step lands in one, and an attack whose straight line crosses one walks round it. The roast covers the 4 % every hero starts the ending on. |
 
+## 1.57: the reward picker is frames
+
+1.57 ("Season 1 Legacy") draws the starting spell and every reward as the map's own FRAMES
+(`TobRUInit`) rather than a dialog, and before the draft it asks "Vote for Starting Mode".
+
+- **The picker is handed to the AI as a dialog** (render/mapViewer.ts `balancePort`, map.ts
+  `REWARD_PICKER`): the words are `TobRULabel[p*10+i]`, and the AI's click is a click on that frame
+  button by its seat (`fireFrameEvent`), so a replay hears it like anybody's. Without it the bots'
+  starting spells were never chosen, `udg_ChoosePlayers` never reached 0 and day 1 never came.
+- **The click has to be SENT from the clicker's machine.** `TobRUMouse` opens with
+  `if GetLocalPlayer() != GetTriggerPlayer() then return` and sends the choice below that guard;
+  our pass of the guard returned, so nobody's machine sent it — a LAN player's click included.
+  `Interpreter.restAsOthers` runs the rest of such a function as every other player's machine.
+- **The mode vote is always Default.** `TobQBVoteResolve` takes Quickstart on half the seats it
+  counts, and it counts the computers, so a coin flip let a bot choose the mode for its person.
+
 ## The rules above the build (rewards.ts)
 
 1. **The pillar is never paid with** — "-500 Pillar Health for +80 Strength" scores below everything.
