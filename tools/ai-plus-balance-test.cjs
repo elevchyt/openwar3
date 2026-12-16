@@ -93,6 +93,17 @@ check("…unless it is already hitting the pillar or the hero", holdEngages(foeA
 const ctx = (build, over = {}) => ({ build, wave: 8, pillarHp: 1, hasMana: true, summons: 0, learned: 0, abilityRun: 0, ...over });
 const pick = (build, texts, over) => chooseReward(texts.map((text) => ({ text })), ctx(build, over), () => 0.5).text;
 
+// Mana Shield is never a spell-heavy build's (the developer, 2026-12-16): not learnt, not ranked, and
+// the first thing a full hero unlearns — while a bruiser may still take it.
+const starter = ["Learn Mana Shield", "Learn Slow", "Learn Thorns Aura", "Learn Bash", "Learn Hex", "Learn Siphon Mana"];
+check("a caster never starts on Mana Shield", pick("caster", starter) !== "Learn Mana Shield");
+check("…nor a summoner", pick("summoner", starter) !== "Learn Mana Shield");
+check("…not even against a bare stat", pick("caster", ["Learn Mana Shield", "+3 Strength"]) === "+3 Strength");
+check("…nor ranks it up", pick("summoner", ["x2 Upgrade Mana Shield", "+3 Strength"]) === "+3 Strength");
+check("a full caster unlearns Mana Shield first",
+  pick("caster", ["Unlearn Blizzard", "Unlearn Mana Shield", "Unlearn Slow", "Unlearn Hex", "Unlearn Brilliance Aura"]) === "Unlearn Mana Shield");
+check("a bruiser may still take it", scoreReward("Learn Mana Shield", ctx("bruiser")) > 0);
+
 // The three rules, for every build, in both versions' wording.
 const PAID_WITH_THE_PILLAR = [
   "|cffbc0000-500 Pillar Health|r for |cff00ff00+24 Agillity|r", // v1.24

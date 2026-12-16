@@ -13,7 +13,7 @@ import {
   dist, hazardOf, insideWall, isHeroSeat, type Pt,
 } from "./map";
 import { fromSeveralSides, holdEngages, isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
-import { chooseReward, isAbilityReward, isLearnReward, isSummonName, type Build, type RewardCtx } from "./rewards";
+import { chooseReward, isAbilityReward, isLearnReward, isSummonName, MANA_SHIELD, spellHeavy, type Build, type RewardCtx } from "./rewards";
 
 // Computer+ on Test of Balance — a HERO beside the pillar.
 //
@@ -269,7 +269,16 @@ export class BalanceAi {
     const plus = plusProfile(PLAY_AS);
     const allied = (u: SimUnit): boolean => u.owner !== player && this.alliedSeat(player, u.owner);
     const hostile = (u: SimUnit): boolean => this.hostileTo(player, u);
-    const order = (cmd: Parameters<PlusHost["execute"]>[1]): boolean => this.host.execute(player, cmd);
+    // A spell-heavy build never presses Mana Shield (rewards.ts `MANA_SHIELD`): refused here, at the
+    // one door every press of its caster and its belt goes out by, so no rung of the ladder (it is a
+    // PANIC button there) can reach it.
+    const order = (cmd: Parameters<PlusHost["execute"]>[1]): boolean => {
+      if (cmd.c === "cast" && this.isManaShield(cmd.unitId, cmd.code)) {
+        const build = this.brains.find((b) => b.player === player)?.build;
+        if (build && spellHeavy(build)) return false;
+      }
+      return this.host.execute(player, cmd);
+    };
     const view = { world: this.host.world, player, def: (id: string) => this.host.abilities.get(id), hostile, allied, order };
     this.brains.push({
       player, plus, rng, stream, index: this.brains.length,
@@ -291,6 +300,13 @@ export class BalanceAi {
       pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
       centre: null, wall: null,
     });
+  }
+
+  /** Is `code` on this unit Mana Shield — the Naga's `ANms`, or any ability the map NAMES so? */
+  private isManaShield(unitId: number, code: string): boolean {
+    if (code === "ANms") return true;
+    const ab = this.host.world.units.get(unitId)?.abilities.find((a) => a.code === code);
+    return !!ab && MANA_SHIELD.test(this.host.abilities.get(ab.id)?.name ?? "");
   }
 
   reset(): void {

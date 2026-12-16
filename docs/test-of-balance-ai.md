@@ -66,6 +66,11 @@ past and future, so the design rule of the whole module is: **read words, not id
    whatever it comes with, and so is the vote's "Hard" (`raisesDifficulty`). v1.30 adds a raise to the
    seat's food used, and every reward that does it says so on its button.
 
+4. **A spell-heavy build never has Mana Shield** (the developer, 2026-12-16) — `caster` and
+   `summoner` fight with their mana, and the shield spends it on every blow. Never learnt, ranked or
+   cooled down, the first thing a full hero unlearns, and never pressed: the seat's one order door
+   refuses the cast (`isManaShield`: `ANms`, or any ability the map names so).
+
 **Abilities are not everything** (the developer, 2026-12-14). The first button of every day is an
 ability's and whole days (2, 4, 8, 12, 16, 20) are nothing but Learn buttons, so a Learn that outscored
 every number meant a computer took nothing else until its hero was full. What learning is worth now
