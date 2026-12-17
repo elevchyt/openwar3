@@ -464,5 +464,22 @@ console.log("\nOrb of Annihilation splashes in three bands (issue #366)");
   check("…and nothing past it", 1000 - out.hp, 0);
 }
 
+console.log("\na poison's buff is read off the ATTACKER's level, not level 1's");
+{
+  // Test of Balance v1.24's Envenomed Spears: level 1's BuffID emptied by the map, levels 2+
+  // still the stock `Bpoi,Bpsd`. A level-3 spear must lay `Bpoi`, or the Status line is bare.
+  const w = world();
+  const Aven = { ...abil("A0HH", "Aven", {}), levels: 3, levelData: [
+    lvl({ duration: 15, heroDuration: 5, data: [15, 0, 0, 1], buffs: [] }),
+    lvl({ duration: 15, heroDuration: 5, data: [20, 0, 0, 1], buffs: ["Bpoi", "Bpsd"] }),
+    lvl({ duration: 15, heroDuration: 5, data: [25, 0, 0, 1], buffs: ["Bpoi", "Bpsd"] }),
+  ] };
+  const att = unit(w, {});
+  const foe = unit(w, { owner: 1, team: 1 });
+  w.runOrbPart(att, foe, { def: Aven, rank: 3, lvl: Aven.levelData[2] }, 10);
+  const dot = foe.buffs.find((b) => b.kind === "dot");
+  check("the poison wears its rank's buff row", [dot && dot.buffId, dot && dot.value], ["Bpoi", 25]);
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : "orbs: all checks passed"}`);
 process.exit(failed ? 1 : 0);

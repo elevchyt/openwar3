@@ -171,6 +171,35 @@ console.log("\nseveral sources: every one rolls, and one dodge / ONE crit multip
   check("…and the swing is ×3 (the higher), not ×6 or ×5", w.applyCriticalStrike(both, 50), 150);
 }
 
+console.log("\na RANGED crit: the arrow carries it, outranks every orb but Searing Arrows, and does not bounce");
+{
+  const w = world();
+  const shooter = unit(w, { isHero: true, swingCrit: true, abilities: [skill("AOcr", 1)] }); // ×2
+  const foe = unit(w, { owner: 1, team: 1, x: 600 });
+  shooter.swingTargetId = foe.id;
+  const bow = { ...weapon(), ranged: true, weaponType: "mbounce", targetCount: 3, areaFull: 200, splashTargets: [], missileSpeed: 900, launchX: 0, launchY: 0, launchZ: 0, impactZ: 0 };
+  w.spawnProjectile(shooter, foe, bow);
+  const p = [...w.projectiles.values()].pop();
+  check("the shot carries the multiplied roll (×2 of 100)", p.damage, 200);
+  check("…is marked a crit", p.crit, true);
+  check("…and a Moon Glaive does not bounce on it", p.bounce, undefined);
+  shooter.swingCrit = false;
+  w.spawnProjectile(shooter, foe, bow);
+  const q = [...w.projectiles.values()].pop();
+  check("an ordinary shot is untouched and bounces", [q.damage, !!q.crit, !!q.bounce], [100, false, true]);
+  const orb = (code) => ({ def: { code }, rank: 1, lvl: {} });
+  check("a ranged crit throws Slow Poison off", w.critBlocksOrb(orb("Aspo")), true);
+  check("…and Cold Arrows", w.critBlocksOrb(orb("AHca")), true);
+  check("…but keeps Searing Arrows", w.critBlocksOrb(orb("AHfa")), false);
+}
+{
+  // The crit's swing is rolled for a ranged attacker now (was melee-only).
+  const w = world(0.01);
+  const archer = unit(w, { abilities: [skill("ACct")] });
+  const foe = unit(w, { owner: 1, team: 1 });
+  check("a ranged unit rolls its crit", w.rollCriticalStrike(archer, foe), true);
+}
+
 console.log("\na crit prints the damage DEALT in red, with an exclamation mark");
 {
   const w = world();

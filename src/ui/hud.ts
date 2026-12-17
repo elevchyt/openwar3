@@ -4914,6 +4914,7 @@ export class GameHud {
         this.armorStat.level.textContent = "";
         this.armorStat.value.innerHTML = this.armorValueHtml(sel);
         this.renderStatus([]);
+        this.selStatus.hidden = true; // the mine's panel is Gold and Armor alone (the reference shot)
       } else if (sel.cargo.length > 0) {
         // A hold with somebody INSIDE: the cargo panel takes the place of the stat lines —
         // the name, then one gold pocket per seat with the passengers' icons and health in
@@ -5565,7 +5566,10 @@ export class GameHud {
    *  increased.") — in the same slab above the command card every other HUD tooltip uses, the
    *  title green for a positive buff and red for a negative one. */
   private renderStatus(buffs: HudSelection["buffs"]): void {
-    this.selStatus.hidden = buffs.length === 0;
+    // The line and its "Status:" lead stand whether or not anything is on it — an own unit,
+    // an ally's or an enemy's alike — as the real console's does (the developer's call off
+    // 1.30.4; it used to vanish with the last buff).
+    this.selStatus.hidden = false;
     for (let i = 0; i < this.selStatusSlots.length; i++) {
       const slot = this.selStatusSlots[i];
       const b = buffs[i];

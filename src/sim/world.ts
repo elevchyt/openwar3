@@ -309,6 +309,9 @@ export interface SimProjectile extends MissileFlight {
    *  World.resolveOrb). It travels with the missile because the orb is what the missile is
    *  DRAWN as — swapping art at launch and re-resolving at impact could disagree. */
   orb?: ResolvedOrb;
+  /** This shot is a CRITICAL STRIKE: its `damage` is already multiplied, and it prints the
+   *  red "127!" over what it hits, as a melee crit does (dealDamage). */
+  crit?: boolean;
   /** A missile that CARRIES nothing: the magic a Destroyer devours or absorbs, flying from the
    *  unit it was taken off back to the Destroyer (SpellApi.missileBack). It lands and dies. */
   visual?: boolean;
@@ -27183,15 +27186,17 @@ export class SimWorld {
     u.swingItemId = 0; // …nor an item
     u.swingGround = null; // …nor a spot on the ground
     // Roll this swing's procs now, before the clip is picked (see swingCrit/swingSlam).
-    // Critical Strike is only ever applied by dealDamage, so only a melee swing rolls it —
-    // a ranged shooter must not slam for a crit it would never deal. And only against
+    // A RANGED swing rolls it too: "Critical Strike works for ranged units" — the arrow
+    // carries it (spawnProjectile) and there it outranks every orb but Searing Arrows
+    // (critBlocksOrb; Apheraz Lucent, hiveworkshop 265979). Only a MELEE crit picks the
+    // "Attack Slam" clip (swingSlam below), as it always did. And only against
     // something it may proc on: AOcr's `targs1` is "air,ground,enemy,neutral" — no `friend`
     // — so a force-attack on your own unit never crits (and so never slams). The same list
     // names no `structure` either, and a BUILDING is not "ground" (targsKindError): the
     // Blademaster's Critical Strike does not land on a Town Hall, which is the game's own
     // reading of that row (critSources' per-row `targsAdmit`). Drunken Brawler's row is `_` — no kinds at all —
     // and so is left as unrestricted as the data leaves it.
-    u.swingCrit = !w.ranged && this.hostile(u, t) && this.rollCriticalStrike(u, t);
+    u.swingCrit = this.hostile(u, t) && this.rollCriticalStrike(u, t);
     // Bash (AHbh) rolls here for the same reason crit does — the Mountain King's
     // "Attack Slam" clip is picked as the swing begins. Unlike crit it is NOT melee-only
     // (the item Bash AIbx sits happily on a ranged hero), but like crit it only procs on
@@ -27214,7 +27219,7 @@ export class SimWorld {
     // and swung at an enemy from under one the Blademaster struck his "Attack Slam" for a
     // blow that did nothing extra.
     const backstab = u.invisible && u.buffs.some((b) => b.kind === "invisible" && b.delay <= 0 && b.value > 0);
-    u.swingSlam = u.swingCrit || (u.swingBash && !w.ranged) || u.swingPulverize || backstab;
+    u.swingSlam = (u.swingCrit && !w.ranged) || (u.swingBash && !w.ranged) || u.swingPulverize || backstab;
     // …and a blow an ABILITY strikes shows the model's spell swing: the Chimaera breathes its
     // Corrosive Breath at a building with "attack spell", and the lightning at everything else
     // with its plain "Attack" (Chimaera.mdx authors exactly those two).
@@ -28342,7 +28347,13 @@ export class SimWorld {
     // the orb owns the missile: every member of the family carries its own `Missileart`
     // (Searing Arrows' fire arrow, Orb of Frost's LichMissile, the Mask of Death's
     // NeutralizationMissile), which is the community's own test for what counts as an orb.
-    const orb = this.resolveOrb(u, t);
+    const resolved = this.resolveOrb(u, t);
+    // A CRIT shot carries the crit and, with it, NO orb but Searing Arrows (critBlocksOrb): the
+    // orb was still chosen and paid for above and its missile still flies — "mana will be
+    // spent, missile will be changed but it won't leave buff" is how the same thread describes
+    // an arrow overridden by Wind Walk's bonus, the other "fixed critical" on a blow.
+    const crit = u.swingCrit && u.swingTargetId === t.id;
+    const orb = crit && this.critBlocksOrb(resolved) ? null : resolved;
     // Launch from the weapon's model point (local offset rotated by facing), not the
     // unit's feet — e.g. the Archmage's fireball leaves from launchz=66 (his rod).
     const [lx, ly, lz0] = launchPoint(u, w.launchX, w.launchY, w.launchZ);
@@ -28365,8 +28376,12 @@ export class SimWorld {
       sourceId: u.id,
       targetId: t.id,
       speed: w.missileSpeed > 0 ? w.missileSpeed : 900,
-      damage: this.rollDamage(w) + bonus, // + Backstab Damage if this shot broke a fade
-      art: this.orbMissileArt(orb) || w.missileArt,
+      // The crit multiplies the ROLL only: Backstab Damage is added after it, as on a melee
+      // blow (dealDamage), and Searing Arrows' bonus lands at the hit, so "Searing Arrows will
+      // not crit as well, just the raw attack damage will" (hive 265979).
+      damage: (crit ? this.applyCriticalStrike(u, this.rollDamage(w)) : this.rollDamage(w)) + bonus,
+      crit: crit || undefined,
+      art: this.orbMissileArt(resolved) || w.missileArt,
       attackType: w.attackType,
       weaponSound: w.weaponSound,
       orb: orb ?? undefined,
@@ -28400,7 +28415,9 @@ export class SimWorld {
         : undefined,
       // A MISSILE (BOUNCE) slot: the glaive goes on from whoever it strikes (SimProjectile.bounce).
       // Keyed on `weapTp` like the two above, and on a count that leaves a hop to make.
-      bounce: w.weaponType === WeaponType.MissileBounce && w.targetCount > 1 && w.areaFull > 0
+      // A CRIT shot does not bounce: "Performing a Critical Strike will also disable attack
+      // modifiers such as Barrage or Moon Glaives" (Apheraz Lucent, hiveworkshop 265979).
+      bounce: !crit && w.weaponType === WeaponType.MissileBounce && w.targetCount > 1 && w.areaFull > 0
         ? {
           left: w.targetCount - 1, radius: w.areaFull, loss: w.damageLoss, targets: w.splashTargets, hit: [t.id],
           block: this.bounceFilter(u),
@@ -28822,6 +28839,7 @@ export class SimWorld {
           const share = p.splash ? this.splashHitShare(this.units.get(p.sourceId), t, undefined, p.attackType) : 1;
           const dealt = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash);
           const connected = this.attackConnected(dealt); // before the splash's own blows overwrite it
+          if (p.crit && dealt > 0) this.combatTexts.push({ kind: "crit", unitId: t.id, x: t.x, y: t.y, text: `${Math.round(dealt)}!`, colorSlot: -1, forPlayer: -1 });
           if (p.splash) this.applyMissileSplash(p, t, share);
           // The blow this missile struck is ITS hit: tag it with the art that flew, so the noise
           // is ChimaeraAcidMissile's "ChimaeraAcidHit" on a building and the lightning ball's
@@ -29917,7 +29935,11 @@ export class SimWorld {
     const swing = raw + bashBonus;
     // A melee strike is delivered and lands in the same instant, so its orb is resolved here
     // rather than at a launch — but the ordering inside the blow is the same (see above).
-    const orb = this.resolveOrb(attacker, target);
+    const resolved = this.resolveOrb(attacker, target);
+    // A RANGED crit (an `instant` hitscan slot strikes through here) outranks the orb just as
+    // an arrow's does (critBlocksOrb); a MELEE one never did: "If the unit is ranged then crit
+    // and bash become buff placers" (Death Adder, hiveworkshop 265979).
+    const orb = w.ranged && attacker.swingCrit && this.critBlocksOrb(resolved) ? null : resolved;
     this.applyOrbArmorFirst(attacker, target, orb);
     const struck = this.applyDamage(target, raw, attacker.id, w.attackType, w.weaponSound, w.ranged, false, bashBonus);
     const connected = this.attackConnected(struck);
@@ -30297,7 +30319,12 @@ export class SimWorld {
   /** `chain` is the ids of the orbs already running on this blow, outermost first — see the
    *  `AIsb` case, the one place an orb runs another. */
   private runOrbPart(attacker: SimUnit, target: SimUnit, orb: ResolvedOrb, dealt: number, chain?: readonly string[]): void {
-    const { def, lvl } = orb;
+    // `rank` is the attacker's OWN level of the orb: every buff this blow lays is read off that
+    // rank's BuffID, never level 1's — a map may give each level a different buff list, and Test
+    // of Balance v1.24 empties level 1's on its Envenomed Spears (`A0HH`…`A0HN`, `abuf[1]=`)
+    // while levels 2–10 keep the stock `Bpoi,Bpsd`, so every poison landed with no buff row
+    // and its victim's Status line stayed bare.
+    const { def, lvl, rank } = orb;
     const code = def.code;
     // Duration: WC3 gives heroes their own, shorter figure for almost every debuff, and an
     // orb is no exception (Orb of Frost 3s on a unit, 1s on a hero).
@@ -30390,7 +30417,7 @@ export class SimWorld {
         if (extra > 0) this.landDamage(target, extra, attacker.id, false);
         // `Poa5` is its Stacking Types column (0 — nothing stacks), one place further along
         // than the poison family's, because Poison Arrows carries an Extra Damage column too.
-        this.applyPoison(attacker, target, def, dur, this.dataOf(lvl, 1, 1), this.dataOf(lvl, 2), this.dataOf(lvl, 3), this.dataOf(lvl, 4));
+        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 1, 1), this.dataOf(lvl, 2), this.dataOf(lvl, 3), this.dataOf(lvl, 4));
         break;
       }
       // --- Poison (Slow Poison, Envenomed Spears, Poison Sting, Orb of Venom's half).
@@ -30400,12 +30427,12 @@ export class SimWorld {
       //   Spo2 = "Movement Speed Factor", Spo3 = "Attack Speed Factor"   (Aspo)
       //   Poi2 = "Attack Speed Factor",   Poi3 = "Movement Speed Factor" (Apoi/Apo2/Aven)
       case "Aspo":
-        this.applyPoison(attacker, target, def, dur, this.dataOf(lvl, 0), this.dataOf(lvl, 2), this.dataOf(lvl, 1), this.dataOf(lvl, 3));
+        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 0), this.dataOf(lvl, 2), this.dataOf(lvl, 1), this.dataOf(lvl, 3));
         break;
       case "Apoi":
       case "Apo2":
       case "Aven":
-        this.applyPoison(attacker, target, def, dur, this.dataOf(lvl, 0), this.dataOf(lvl, 1), this.dataOf(lvl, 2), this.dataOf(lvl, 3));
+        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 0), this.dataOf(lvl, 1), this.dataOf(lvl, 2), this.dataOf(lvl, 3));
         break;
       // --- Feedback (Spell Breaker, Arcane Tower): burn up to `DataA` mana from a unit or
       // `DataC` from a hero, and deal that much damage times the matching Damage Ratio
@@ -30449,7 +30476,7 @@ export class SimWorld {
       case "Afrb":
         this.applyBuffInternal(target, {
           kind: "slow", group: "frostattack", timeLeft: dur || 3,
-          value: slowedMove(), value2: slowedAttack(), sourceId: attacker.id, ...this.buffArtOf(def),
+          value: slowedMove(), value2: slowedAttack(), sourceId: attacker.id, ...this.buffArtOf(def, rank),
         });
         break;
       // --- Orb of Freezing (`AIzb`, "Item Attack Freezing Bonus"): DataA 9 is its carried
@@ -30457,7 +30484,7 @@ export class SimWorld {
       // "Freeze" — a STUN for the row's own Dur1. The stock row's Dur1 is 0, so as shipped it
       // freezes nothing; a map that gives it a duration gets one. No stock item carries it.
       case "AIzb":
-        if (dur > 0) this.applyBuffInternal(target, { kind: "stun", group: "orbfreeze", timeLeft: dur, sourceId: attacker.id, ...this.buffArtOf(def) });
+        if (dur > 0) this.applyBuffInternal(target, { kind: "stun", group: "orbfreeze", timeLeft: dur, sourceId: attacker.id, ...this.buffArtOf(def, rank) });
         break;
       // --- Orb of Corruption. Its armour strip goes on BEFORE the blow that carried it, so
       // it is applied in applyOrbArmorFirst rather than here; all that is left for the
@@ -30472,7 +30499,7 @@ export class SimWorld {
         if (target.isSummon && bonusVsSummon > 0) this.landDamage(target, bonusVsSummon, attacker.id, false);
         this.applyBuffInternal(target, {
           kind: "slow", group: "itempurge", timeLeft: dur || 3,
-          value: Math.min(1, this.dataOf(lvl, 0, 1)), value2: 0, sourceId: attacker.id, ...this.buffArtOf(def),
+          value: Math.min(1, this.dataOf(lvl, 0, 1)), value2: 0, sourceId: attacker.id, ...this.buffArtOf(def, rank),
         });
         break;
       }
@@ -30584,17 +30611,18 @@ export class SimWorld {
    * Abolish Magic, Dispel Magic, Purge and Devour Magic leave it running, and the dispel
    * autocast does not spend mana on a poisoned ally (`survivesDispel`, sim/spells.ts).
    */
-  private applyPoison(attacker: SimUnit, target: SimUnit, def: AbilityDef, dur: number, dps: number, attackFactor: number, moveFactor: number, stack = 0): void {
+  private applyPoison(attacker: SimUnit, target: SimUnit, def: AbilityDef, rank: number, dur: number, dps: number, attackFactor: number, moveFactor: number, stack = 0): void {
     const t = dur || 5;
     const group = `poison-${def.code}` + (stack & STACK_DAMAGE ? `-${attacker.id}` : "");
-    if (dps > 0) this.applyBuffInternal(target, { kind: "dot", group, timeLeft: t, value: dps, sourceId: attacker.id, nonLethal: true, undispellable: true, ...this.buffArtOf(def) });
+    const worn = this.buffArtOf(def, rank); // the ATTACKER's rank's buff row (see runOrbPart)
+    if (dps > 0) this.applyBuffInternal(target, { kind: "dot", group, timeLeft: t, value: dps, sourceId: attacker.id, nonLethal: true, undispellable: true, ...worn });
     if (moveFactor > 0 || attackFactor > 0) {
       // Same buff row as the damage half above (`BSpo` IS "Slow Poison"), split in two only
       // because our buffs carry one kind each — so the Status row shows it once.
       const slowStack = stack & (STACK_MOVEMENT | STACK_ATTACKRATE);
       this.applyBuffInternal(target, {
         kind: "slow", group: `poison-${def.code}-slow` + (slowStack ? `-${attacker.id}` : ""), timeLeft: t,
-        value: moveFactor, value2: attackFactor, sourceId: attacker.id, buffId: buffIdOf(def), undispellable: true,
+        value: moveFactor, value2: attackFactor, sourceId: attacker.id, buffId: worn.buffId, level: worn.level, undispellable: true,
         stacks: slowStack || undefined,
       });
     }
@@ -31078,6 +31106,22 @@ export class SimWorld {
     let mult = attacker.swingCritMult ?? 0;
     if (!(mult > 0)) for (const src of this.critSources(attacker)) mult = Math.max(mult, this.dataOf(src.level, 1, 2));
     return mult > 0 ? damage * mult : damage; // dataB — damage multiplier
+  }
+
+  /**
+   * Does a RANGED crit throw this orb off its blow? On a ranged unit "crit and bash become buff
+   * placers" (Death Adder), and "Critical Strike overrides any orb or buff placer as it's #1
+   * priority" — a Slow Poison never lands on a crit (Melth's report that opens the thread) —
+   * "but does not seem to disable Searing Arrows. You can crit an attack with them" (Apheraz
+   * Lucent), all hiveworkshop 265979 "Critical Hits and Slow Poison". So every member of the
+   * family but Searing Arrows (`AHfa`, the creeps' `ACsa` included) is dropped.
+   *
+   * 3.0.1 reverses it for Cold and Poison Arrows (the arrow wins and no crit lands — Blizzard
+   * forums, "[3.0.1] Critical Strike Bugs with Ranged Units and Arrows"); that report is
+   * Reforged's and post-dates our 1.30.4, whose behaviour the 2015 thread describes.
+   */
+  private critBlocksOrb(orb: ResolvedOrb | null): boolean {
+    return !!orb && orb.def.code !== "AHfa";
   }
 
   /** Evasion: dataA chance for the DEFENDER to dodge a physical attack.
