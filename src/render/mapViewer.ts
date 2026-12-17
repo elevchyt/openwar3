@@ -334,7 +334,7 @@ const SIM_RENDER_QUEUES = new Set([
   "spellEffects", "spellSplats", "spellLightnings", "spellLightningStops", "castStarts", "castFires", "combatTexts",
   "refusals", "levelUps", "alerts", "powerupPickups", "itemSpawns", "itemRemovals", "deaths", "removals", "felled",
   "depleted", "morphs", "attackReveals", "deathReveals", "itemReveals", "researchCompletions", "buildCompletions",
-  "foodStalls", "mirrorMissiles", "addedMines", "deadStructures", "possessed",
+  "foodStalls", "mirrorMissiles", "addedMines", "deadStructures", "possessed", "deathSpots", "drainedDeathSpots",
 ]);
 const EVENT_GAME_SAVE = 259;
 /** Catch-up steps allowed in one frame before the remainder is dropped. Without a cap, a
@@ -1745,8 +1745,16 @@ export class MapViewerScene {
   private pausedBy = -1;
   /** Anything at all stopping the world. */
   private get paused(): boolean {
-    return this.panelPaused || this.scriptPaused || this.playerPaused || this.waitPaused || this.replayPaused;
+    return this.panelPaused || this.scriptPaused || this.playerPaused || this.waitPaused || this.replayPaused || this.pageHeld;
   }
+  /** PAGE of a worker's match: a summon's Birth clip began, `secs` long (simWorker/client.ts). */
+  onBirthLock: ((simId: number, secs: number, ago: number) => void) | null = null;
+  /** Called at the top of every frame, paused or not (the page of a worker's match sends what only
+   *  it knows from here — simWorker/client.ts). */
+  frameHook: (() => void) | null = null;
+  /** The match's WORKER (docs/sim-worker.md): the page that draws it has stopped it — a panel is
+   *  open over the match there, or the player paused. */
+  pageHeld = false;
   /** Stopped for a player whose connection is down — theirs (`waitingFor`) or ours (`linkDownAt`). */
   private get waitPaused(): boolean {
     return this.waitingFor.size > 0 || this.linkDownAt !== null;
@@ -1890,6 +1898,14 @@ export class MapViewerScene {
   /** `BlzHideOriginFrames(true)` is in force (see syncHudVisible). */
   private originHidden = false;
   private multiboard: MultiboardOverlay | null = null; // CreateMultiboard — the grid scoreboard (7.22)
+  /** The player pressed a board's corner button. A sim worker's page hands it to the worker, whose
+   *  script owns the board (simWorker/client.ts): folded here, the worker's next copy undid it. */
+  foldBoard(mb: MultiboardObj): void {
+    const screens = this.mapScreenView ? null : this.mapScript?.interp.rt.screens;
+    if (screens) return screens.foldHere(mb);
+    mb.minimized = !mb.minimized;
+    mb.revision++;
+  }
   private timerDialogs: TimerDialogOverlay | null = null; // CreateTimerDialog — the countdown windows (7.21)
   private suspendDialog: SuspendDialogOverlay | null = null; // "Waiting for players..." (`waitingFor`)
   private cinematic: CinematicPanelOverlay | null = null; // the letterbox + transmissions + the fade (7.24)
@@ -2867,6 +2883,10 @@ export class MapViewerScene {
    *  the script's own SetDestructableLife drives the record's. */
   private destSimIds = new Map<number, number>();
   private destSimByDoo = new Map<number, number>();
+  /** Bodies a sim worker named that its snapshots have not brought to the page yet. Until
+   *  one arrives its absence is not a death (`reapDestructibles`) — MiniRPG's crates, made by
+   *  script mid-match, were all killed on the page the frame they were made. */
+  private destAwaitingWorker = new Set<number>();
   /** One def per destructible TYPE (a map lays down 11 identical crates). */
   private destDefs = new Map<string, UnitDef>();
 
@@ -2891,17 +2911,30 @@ export class MapViewerScene {
     this.destSimIds.clear();
     this.destSimByDoo.clear();
     this.destAwaitingBody.clear();
+    this.destAwaitingWorker.clear();
     for (const d of this.destructibles) this.seedDestructible(d);
   }
 
   /** Give ONE destructible its sim unit, if it is a thing a weapon can be pointed at (see
    *  seedDestructibles for which). Also how a crate a script makes mid-match gets one. */
-  private seedDestructible(d: MapDestructible): void {
+  private seedDestructible(d: MapDestructible, body?: number): void {
     const rts = this.rts;
     if (!rts) return;
     if (d.isTree || !d.selectable || d.life <= 0) return;
     if (!MapViewerScene.ATTACKABLE_TARG.has(d.targType)) return;
     const def = this.destDefFor(d);
+    // A sim worker's page: the body is the worker's, under the id the worker gave it. One minted
+    // here took an id the worker had given a unit of its own (MiniRPG's hero ring, made before
+    // its forest), and that unit was then drawn as the crate's borrowed body: never placed.
+    if (body !== undefined) {
+      if (body < 0) return;
+      this.destSimIds.set(body, d.id);
+      this.destSimByDoo.set(d.id, body);
+      this.destAwaitingBody.add(body);
+      this.destAwaitingWorker.add(body);
+      rts.expectDestructibleBody(body, def);
+      return;
+    }
     const simId = rts.addDestructible(def, d.x, d.y, d.angle, d.life);
     this.destSimIds.set(simId, d.id);
     this.destSimByDoo.set(d.id, simId);
@@ -3038,6 +3071,11 @@ export class MapViewerScene {
   }
   private readonly risingDecks = new Map<string, SpawnInstance>();
 
+  /** WORKER: the sim id of a script-made destructible's body, -1 for none (simWorker/host.ts). */
+  destBodyOf(destId: number): number {
+    return this.destSimByDoo.get(destId) ?? -1;
+  }
+
   /** Destructibles still waiting for the doodad pass to build their model. */
   private destAwaitingBody = new Set<number>();
 
@@ -3067,6 +3105,7 @@ export class MapViewerScene {
       }
       const w = this.destWidget(d, doodads);
       if (!w?.instance?.model) continue; // the pass has not reached this one yet
+      if (!this.rts.simWorld.units.has(simId)) continue; // a worker's body its snapshot has not brought yet
       this.rts.attachDestructibleBody(simId, def, w.instance as unknown as RtsInstance);
       this.destAwaitingBody.delete(simId);
     }
@@ -3086,6 +3125,8 @@ export class MapViewerScene {
     this.bodyDestructibles();
     for (const [simId, destId] of this.destSimIds) {
       const u = this.rts.simWorld.units.get(simId);
+      if (!u && this.destAwaitingWorker.has(simId)) continue; // not here yet, not dead
+      if (u) this.destAwaitingWorker.delete(simId);
       if (u && u.hp > 0) {
         // The record is what GetDestructableLife reads and what the .doo/`w3d` world calls
         // life, so damage dealt in the sim has to land there too.
@@ -4302,7 +4343,7 @@ export class MapViewerScene {
   saveRefusal(): string | null {
     if (!this.rts || !this.viewer.map) return "no match";
     if (this.replayPlayback) return "a replay";
-    if (this.rts.frozenClient || this.hostSeat !== null) return "a multiplayer game";
+    if ((this.rts.frozenClient && this.simWorkerRole !== "client") || this.hostSeat !== null) return "a multiplayer game";
     if (this.matchEnded) return "a finished match";
     if (this.startHeld) return "the loading screen";
     if (this.mapScript?.lua) return "a Lua map";
@@ -4327,6 +4368,13 @@ export class MapViewerScene {
       script: this.mapScript?.interp ?? null,
       minted: mintedOrders(),
     };
+  }
+
+  /** The page of a worker's match writes down the WORKER's match (simWorker/client.ts). */
+  captureSaveRemote: (() => Promise<ReturnType<MapViewerScene["captureSave"]>>) | null = null;
+  /** `captureSave`, wherever this match's world is. */
+  captureSaveAsync(): Promise<ReturnType<MapViewerScene["captureSave"]>> {
+    return this.captureSaveRemote ? this.captureSaveRemote() : Promise.resolve().then(() => this.captureSave());
   }
 
   /** Write this match down. Throws when it cannot be (`saveRefusal`). */
@@ -4920,6 +4968,36 @@ export class MapViewerScene {
    *  `main()` puts on one player's board alone is kept for them (jass/seatScreens.ts). */
   hostFor(setup: MatchLinkSetup | undefined): void {
     this.hostedSeats = setup?.isHost ? setup.seats.filter((s) => s.peer !== undefined && s.id !== setup.localPlayer).map((s) => s.id) : [];
+  }
+
+  /** The match's world runs in a worker (docs/sim-worker.md): this scene is "host" there, and
+   *  "client" on the page that draws it. Null when the world is this scene's own. */
+  simWorkerRole: "host" | "client" | null = null;
+
+  /** WORKER: the page's player is served like a LAN client, every step (simWorker/host.ts). */
+  attachSimWorkerHost(setup: MatchLinkSetup): void {
+    this.simWorkerRole = "host";
+    this.rts?.attachMatchLink(setup);
+    if (this.rts) this.rts.localLink = true;
+    const link = this.rts?.matchLinkHandle;
+    if (link) {
+      link.serveLocal = true;
+      link.interval = 0;
+      link.plainSnapshots = true;
+    }
+  }
+
+  /** PAGE: from here the world is the worker's, and this scene draws what it is sent
+   *  (simWorker/client.ts). Drawn at the full rate: the frozen world's poses glide every frame. */
+  attachSimWorkerClient(setup: MatchLinkSetup): void {
+    this.simWorkerRole = "client";
+    this.rts?.attachMatchLink(setup);
+    if (this.rts) this.rts.localLink = true;
+    this.simHz = SIM_HZ;
+    this.simDt = SIM_DT;
+    this.replayRecorder = null;
+    this.rts?.setCommandTap(null);
+    if (this.rts) this.rts.onInputs = null;
   }
 
   /** Hand the LAN match's end of the wire to the controller (docs/multiplayer.md 10b-note).
@@ -5785,7 +5863,7 @@ export class MapViewerScene {
       // Presentation-side because the map's destructibles ARE renderer state: the .doo records
       // it drew, the footprints it stamped, and the stand-in instances that play their clips.
       findDestructable: (typeId, x, y) => findDestructibleAt(this.destructibles, typeId, x, y)?.id ?? 0,
-      createDestructable: (typeId, x, y, z, facing, scale, variation, dead) => this.spawnDestructible(typeId, x, y, z, facing, scale, variation, dead),
+      createDestructable: (typeId, x, y, z, facing, scale, variation, dead, body) => this.spawnDestructible(typeId, x, y, z, facing, scale, variation, dead, body),
       destructableInfo: (id) => this.destructibleSnapshot(id),
       // The sim unit a gate or crate fights as — what `IssueTargetOrder` aims at when its
       // widget is a destructable (jass/natives/orderTarget.ts). 0 for a tree or a bridge.
@@ -7375,12 +7453,7 @@ export class MapViewerScene {
       if (this.mapScreenView?.frames) this.rts?.sendMapFrame(frame, event);
       else this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
     }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? this.consoleUi?.pieceBox(name) ?? null);
-    this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin, (mb) => {
-      const screens = this.mapScreenView ? null : this.mapScript?.interp.rt.screens;
-      if (screens) return screens.foldHere(mb);
-      mb.minimized = !mb.minimized;
-      mb.revision++;
-    });
+    this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin, (mb) => this.foldBoard(mb));
     this.teamResources?.dispose();
     this.teamResources = new MultiboardOverlay(ui, this.liveAssets, skin);
     this.timerDialogs = new TimerDialogOverlay(ui, this.vfs, skin);
@@ -7465,6 +7538,12 @@ export class MapViewerScene {
   private updateScriptUi(): void {
     const engine = this.mapScript;
     if (!engine || !this.rts) return;
+    // The match's worker draws none of it (the page does, off the lists simWorker/uiLane.ts
+    // sends): only the match's end is its business.
+    if (this.simWorkerRole === "host") {
+      if (this.matchDecided && !this.matchEnded) this.matchEnded = true;
+      return;
+    }
     const rt = engine.interp.rt;
     // An open Quest Log repaints when the script changes a quest under it; and a
     // FlashQuestDialogButton since last frame lights the HUD's Quests button, which
@@ -7579,7 +7658,11 @@ export class MapViewerScene {
     if (this.matchDecided && !this.matchEnded) {
       this.matchEnded = true;
       // …and the replay goes to every peer before it does (issue #158; they wait for it).
-      void this.shareReplay().finally(() => this.rts?.endMatchWire());
+      // (Not the wire between a page and its own match's worker: after Victory! the player may
+      // Continue Game, and that game is the worker's.)
+      void this.shareReplay().finally(() => {
+        if (!this.rts?.localLink) this.rts?.endMatchWire();
+      });
     }
   }
 
@@ -8106,6 +8189,12 @@ export class MapViewerScene {
     if (fp && this.grid) [x, y] = this.grid.snapForBuildingRect(x, y, fp.w, fp.h);
     const simId = this.rts.addSimUnit(def, x, y, facing, owner, team, constructionTime);
     this.stampBuilding(def, simId, x, y, fp, false);
+    // The match's worker has no body to read a summon's Birth clip off: it holds the unit a
+    // second, and the page that does draw it says how long the clip really is (`takeBirthLock`).
+    if (onBody && this.simWorkerRole === "host") {
+      const u = this.rts.simWorld.units.get(simId);
+      if (u && !(u.spawning > 0)) u.spawning = 1;
+    }
     if (def.model) {
       void this.spawnUnit(def, x, y, owner, team, constructionTime, facing, simId, true).then((id) => {
         if (id !== null) onBody?.(id);
@@ -12037,7 +12126,7 @@ export class MapViewerScene {
    * of the map. A scenario can grow its entire forest so, and clear a glade in it with
    * `EnumDestructablesInCircleBJ` + `RemoveDestructable`.
    */
-  private spawnDestructible(typeId: string, x: number, y: number, z: number | null, facingDeg: number, scale: number, variation: number, dead: boolean): number {
+  private spawnDestructible(typeId: string, x: number, y: number, z: number | null, facingDeg: number, scale: number, variation: number, dead: boolean, simBody?: number): number {
     const row = this.viewer.doodadsData.getRow(typeId);
     if (!row || !row.string("HP")) return 0; // a plain doodad, or nothing at all
     const id = this.nextScriptDestructible++;
@@ -12059,7 +12148,7 @@ export class MapViewerScene {
     }
     if (d.life > 0) {
       this.plantSimTree(d);
-      this.seedDestructible(d);
+      this.seedDestructible(d, simBody);
     } else this.deadPlacedAwaitingPose.add(id);
     void this.spawnDestructibleModel(d, row, variation);
     return id;
@@ -15037,7 +15126,7 @@ export class MapViewerScene {
     else if (this.peerReplay) await this.peerReplay;
     if (!scores) return this.onExit?.(null);
     let table = this.remoteScores ?? this.scoreTable();
-    if (!table && this.rts && !this.matchEnded && this.rts.askForScores()) {
+    if (!table && this.rts && (!this.matchEnded || this.rts.localLink) && this.rts.askForScores()) {
       table = await new Promise<ScoreTable | null>((resolve) => {
         const timer = setTimeout(() => resolve(null), MapViewerScene.SCORE_ASK_MS);
         this.rts!.onScores = (t) => { clearTimeout(timer); resolve(t); };
@@ -19048,7 +19137,11 @@ export class MapViewerScene {
         // client's Water Elemental simply POPS into the world fully formed. The record's
         // own `spawning` keeps crossing with every payload, so the clip ends on the
         // host's clock like everything else.
-        if (s.spawning > 0) this.rts?.beginSummonBirth(s.id);
+        if (s.spawning > 0) {
+          const secs = this.rts?.beginSummonBirth(s.id);
+          // The page of a worker's match tells the worker how long the clip it just started is.
+          if (secs != null && this.simWorkerRole === "client") this.onBirthLock?.(s.id, secs, Math.max(0, 1 - s.spawning));
+        }
         // …and a unit that walks into view ALREADY a critter is owed its critter: the body just
         // attached is its own type's, and the swap that hexed it happened out of our sight.
         if (s.hexForm) void this.remodelUnit(s.id, s.typeId);
@@ -19300,6 +19393,13 @@ export class MapViewerScene {
     if (lock !== null) this.replayRecorder?.push({ k: "lock", unit: simId, secs: lock });
   }
 
+  /** WORKER: the page drew a summon's Birth clip, `secs` long, `ago` seconds of game time after
+   *  the unit was made — the spawn lock it should have had (`spawnUnitNow`). */
+  takeBirthLock(simId: number, secs: number, ago: number): void {
+    const u = this.rts?.simWorld.units.get(simId);
+    if (u && u.spawning > 0) u.spawning = Math.max(0, secs - ago);
+  }
+
   /** Advance the simulation by however much real time has passed since it LAST advanced —
    *  from whichever driver is asking, the rAF frame or the background pump. The F10 game
    *  menu freezes it (units hold; rendering continues); paused time is not owed to the sim.
@@ -19324,7 +19424,10 @@ export class MapViewerScene {
     const seeking = this.replaySeekTo !== null;
     const stopped = seeking ? this.panelPaused || this.scriptPaused || this.playerPaused || this.waitPaused : this.paused;
     if (seeking && this.scriptPaused) this.endReplaySeek();
-    if (stopped || this.startHeld) {
+    // The page of a worker's match draws whatever the worker sends whatever pauses it: the pauses
+    // are the worker's to keep (a paused world sends nothing new), and what put one up — a
+    // Victory! dialog — and what takes it down again arrive while it holds.
+    if ((stopped && this.simWorkerRole !== "client") || this.startHeld) {
       // The script's OWN pause still counts its waits (Interpreter.advanceWaitsOnly — jassbot:
       // TriggerSleepAction keeps ticking under PauseGame, not under a player's pause), so it is
       // fed here in whole SIM_DT quanta, exactly as a step would feed it: a thread then wakes
@@ -19504,7 +19607,7 @@ export class MapViewerScene {
    */
   private slicing(): boolean {
     if (this.sliced) return true; // a step in progress is finished as it began
-    return this.simHz !== SIM_HZ && mobilePerf() && !perfFlag("noslice") && !this.replayPlayback && this.speedBoost <= 1 && !this.rts?.frozenClient && !this.rts?.networked;
+    return this.simHz !== SIM_HZ && mobilePerf() && !perfFlag("noslice") && !this.replayPlayback && this.speedBoost <= 1 && this.simWorkerRole !== "client" && !this.rts?.frozenClient && !this.rts?.networked;
   }
   /** The step in progress: its units still owed their turns, or only its end. */
   private sliced: { phase: "units" | "end" } | null = null;
@@ -19549,6 +19652,10 @@ export class MapViewerScene {
     // share. Paced on progress, not on this frame's own length — a long frame then never buys
     // itself a longer share, which fed back on itself.
     this.sliceFrameMs += (Math.min(Math.max(frameMs, 4), 100) - this.sliceFrameMs) * 0.1;
+    // The match's WORKER draws no frames to spread a step between: it takes each step whole, on
+    // the phone's own path (the dormant units and the autocast grid are that path's), as soon as
+    // it is due.
+    if (this.simWorkerRole === "host") this.sliceFrameMs = 1000 / this.simHz;
     const owed = this.sliced ? this.simAccum : this.simAccum - this.simDt; // once this frame's step began
     const framesLeft = Math.max(1, ((this.simDt - owed) * 1000) / this.sliceFrameMs);
     const left = Math.max(0.5, (this.sliced ? this.sliceStepMs - this.sliceWork : this.sliceStepMs));
@@ -19953,6 +20060,7 @@ export class MapViewerScene {
       canvas: `${this.canvas.width}x${this.canvas.height}`,
     });
     const frame = (t: number) => {
+      this.frameHook?.();
       const dt = this.last ? t - this.last : 1000 / 60;
       this.last = t;
       this.lastFrameAt = t;
@@ -19999,6 +20107,10 @@ export class MapViewerScene {
       this.syncPauseUi();
       // …and scaled by the Game Speed, so a clip plays at the rate the sim under it walks.
       const wdt = this.paused ? 0 : dt * this.speedRate;
+      // The match's WORKER draws nothing (docs/sim-worker.md): the camera, the HUD, the models, the
+      // ground and the floating texts are the page's, so its frame is the step and the books.
+      const headless = this.simWorkerRole === "host";
+      if (!headless) {
       perfLog.begin("ui.camera");
       this.updateCamera(dt);
       perfLog.end("ui.camera");
@@ -20029,6 +20141,7 @@ export class MapViewerScene {
       if (this.portraitWarmAccum > 2000) {
         this.portraitWarmAccum = 0;
         this.warmPortraits();
+      }
       }
       // The cinematic panel runs on the SIM's clock, not the render one.
       //
@@ -20063,6 +20176,20 @@ export class MapViewerScene {
         }
       }
       perfLog.begin("fx");
+      if (headless) {
+        // Nothing to draw; the queues the drawing empties are emptied all the same, and a
+        // script's effects keep their books (an effect's position is a script's question).
+        this.rts?.drainOrderArrows();
+        this.rts?.drainTreePulses();
+        const w = this.rts?.simWorld;
+        w?.drainTreeHits();
+        w?.drainSpawnedProjectiles();
+        w?.drainProjectileImpacts();
+        w?.drainRemovedProjectiles();
+        this.lightning?.update(wdt / 1000);
+        this.updateSpecialFx(wdt / 1000);
+        this.updateDyingFx(wdt / 1000);
+      } else {
       this.updateSelectionCircles(wdt / 1000);
       this.updateOrderArrows(wdt / 1000);
       this.updateEffects(wdt / 1000);
@@ -20087,6 +20214,7 @@ export class MapViewerScene {
       // lastMouse is CANVAS space (it unprojects into the world); the reticle is a body-fixed
       // overlay, so it rides the VIEWPORT cursor. Letterboxed, the two are a black bar apart.
       this.updateReticle();
+      }
       perfLog.end("fx");
       const world = this.rts?.simWorld;
       const map = this.viewer.map;
@@ -20425,6 +20553,8 @@ export class MapViewerScene {
       // it was. `map.update()` is skipped outright instead: all it does is roll the water
       // texture on and hand a finished Stand clip its next one, both of which are the world
       // moving.
+      if (headless) this.rts?.simWorld.drainBlightUpdates(); // the ground's rot is the page's to paint
+      else {
       perfLog.begin("anim");
       aimPoseLod(this.target[0], this.target[1], this.distance); // Animation Quality: Low's distance LOD
       aimModelLod(this.distance); // Model Detail's distances, at this zoom
@@ -20662,10 +20792,11 @@ export class MapViewerScene {
       if (this.showPathing && fogScene) this.renderPathing(fogScene.camera.viewProjectionMatrix, dt);
       if (this.showRegions && fogScene) this.renderRegions(fogScene.camera.viewProjectionMatrix);
       perfLog.end("render");
+      }
       // The script's on-screen output (7.19) — floating text projected onto this frame's
       // camera, plus the leaderboard/dialog panels. After the world is drawn: it's DOM.
       perfLog.begin("overlay");
-      this.updateFloatingText();
+      if (!headless) this.updateFloatingText();
       this.updateScriptUi();
       perfLog.end("overlay");
       // …and the frame is closed out: every span above is now this frame's split, which is

@@ -3517,6 +3517,27 @@ export class RtsController {
     this.announceSelection();
   }
 
+  /** PAGE of a match whose world is a worker's (docs/sim-worker.md): the local selection, when it
+   *  has changed since it was last asked for — with the units a click re-issued (`reselected`),
+   *  which the worker's trigger engine raises as a deselect+select pair. */
+  selectionForWorker(): { ids: number[]; re: number[] } | null {
+    const re = this.reselected.splice(0);
+    let same = re.length === 0 && this.selected.size === this.selectionSent.size;
+    if (same) for (const id of this.selected) if (!this.selectionSent.has(id)) same = false;
+    if (same) return null;
+    this.selectionSent = new Set(this.selected);
+    return { ids: [...this.selected], re };
+  }
+  private selectionSent = new Set<number>();
+
+  /** WORKER: the page's selection is the local player's (see `selectionForWorker`); the next
+   *  `drainSelectionEvents` tells the script what entered and left. */
+  takePageSelection(ids: readonly number[], re: readonly number[]): void {
+    this.selected = new Set(ids.filter((id) => this.sim.units.has(id)));
+    this.reselected.push(...re);
+    if (this.primary === null || !this.selected.has(this.primary)) this.primary = this.selected.values().next().value ?? null;
+  }
+
   /** Remove a unit from the selection (keeping the primary consistent). */
   private deselect(id: number): void {
     this.selected.delete(id);
@@ -5178,6 +5199,12 @@ export class RtsController {
     return simId;
   }
 
+  /** A destructible whose sim body a sim worker made under `simId` — its snapshots bring
+   *  the body, and this is the def it is built from when they do (applySnapshot). */
+  expectDestructibleBody(simId: number, def: UnitDef): void {
+    this.destructibleDefs.set(simId, def);
+  }
+
   /** Give a destructible its body once the doodad pass has actually built one.
    *
    *  Same late-attach a script-spawned unit gets, and for the same reason: the sim unit has
@@ -5916,7 +5943,7 @@ export class RtsController {
       // needs it for the eyes-on-the-spot test.
       if (this.matchLinkIsHost && this.matchLink && !exploded) {
         const loc = this.byId.get(id)?.unit.instance.localLocation;
-        const su = this.sim.units.get(id);
+        const su = this.sim.units.get(id) ?? this.sim.deathSpot(id);
         this.wireDeaths.push({ id, x: loc?.[0] ?? su?.x ?? 0, y: loc?.[1] ?? su?.y ?? 0 });
       }
       this.onDeath(id, exploded);
@@ -5967,6 +5994,18 @@ export class RtsController {
     this.syncEntries(0, 1);
   }
 
+  /** HOST: snapshots stamped `time` have just gone out (the worker sends what the script put on
+   *  the screen meanwhile, simWorker/host.ts). */
+  onLinkSent: ((time: number) => void) | null = null;
+
+  /** …and after it, with the time of the newest payload drawn from (the page of a worker's match
+   *  runs the script's presentation that came with it). */
+  onFrozenApplied: ((time: number) => void) | null = null;
+
+  /** A frozen client's step, before the payload is taken: the page of a worker's match sends
+   *  what only it knows (simWorker/client.ts). */
+  onFrozenTick: (() => void) | null = null;
+
   /** `entries.length` at the last held settle — see `settleHeld`. */
   private settledEntries = -1;
 
@@ -5983,6 +6022,7 @@ export class RtsController {
       // this process's memory rather than merely off its screen. Everything below the
       // step — the event drains, corpse bookkeeping, vision, the entry sync — runs
       // unchanged against the written records; the drains simply find empty queues.
+      this.onFrozenTick?.();
       const latest = this.matchLink?.latest();
       if (latest && latest !== this.lastApplied) {
         this.applySnapshot(latest); // reads lastApplied for the segment duration — order matters
@@ -5992,6 +6032,7 @@ export class RtsController {
         // the shop's overhead arrow never appeared on a client.
         this.sim.adoptShopBuyers();
       }
+      if (this.lastApplied) this.onFrozenApplied?.(this.lastApplied.time);
       // …and the few clocks that age off records the payload wrote (SimWorld.tickClient).
       this.sim.tickClient(dt);
       // Draw the records between payloads (see `poses`) — the payload wrote where every unit
@@ -10665,8 +10706,11 @@ export class RtsController {
    *  networked match must keep simulating when its window is hidden (the authority owes
    *  the room snapshots), where single-player keeps the browser's natural pause. */
   get networked(): boolean {
-    return this.matchLink !== null;
+    return this.matchLink !== null && !this.localLink;
   }
+  /** The wire is the one between a page and its own match's worker (docs/sim-worker.md): a game
+   *  of one player, which is single player in every rule (cheats, pause, game speed). */
+  localLink = false;
 
   /** The wire itself, for traffic that is neither a command nor a snapshot — chat is the
    *  first of those (`askToSay`/`relaySaid`). Null in a single-player match, which is why
@@ -10681,6 +10725,11 @@ export class RtsController {
    *  map-script init seeded, which the first application then corrects. */
   get frozenClient(): boolean {
     return this.matchLink !== null && !this.matchLinkIsHost;
+  }
+
+  /** When the newest payload drawn from was taken (host time), or null before the first. */
+  lastAppliedTime(): number | null {
+    return this.lastApplied?.time ?? null;
   }
 
   /** The payload object last written into the records, so a payload is applied exactly once
@@ -10710,10 +10759,19 @@ export class RtsController {
     // An older host stamps no count: treat everything sent as heard, so nothing is ever held.
     this.commandsAcked = snap.ack ?? this.commandsSent;
     const res = applyWorldSnapshot(this.sim, snap, (s) => {
-      const def = this.registry.get(s.typeId);
+      // A destructible's body has no registry row: build it from the def it was seeded with,
+      // or a crate the snapshot brings back never gets one.
+      const unitDef = this.registry.get(s.typeId);
+      const destDef = unitDef ? undefined : this.destructibleDefs.get(s.id);
+      const def = unitDef ?? destDef;
       if (!def) return null;
       this.addSimUnit(def, s.x, s.y, s.facing, s.owner, s.team, 0, s.id);
-      return this.sim.units.get(s.id) ?? null;
+      const u = this.sim.units.get(s.id);
+      if (u && destDef) {
+        u.neutralPassive = true;
+        u.targetKey = destructibleTargetKey(destDef);
+      }
+      return u ?? null;
     });
     // Every LIVE pose in the payload goes into the pose buffer under the host time it was built
     // at: the applier has just written where each unit IS, and `tickPoses` rewrites the records
@@ -11135,7 +11193,7 @@ export class RtsController {
     this.matchTime += dt;
     let drift = 0;
     if (this.matchLinkIsHost) {
-      link.tickHost(dt, this.sim, {
+      const sent = link.tickHost(dt, this.sim, {
         // `Viewpoint` satisfies `SnapshotViewer` (pinned by snapshot-viewer-conformance.ts),
         // and `viewerSeats` already pairs each with its player.
         viewers: () => this.viewpoints.viewerSeats(),
@@ -11171,7 +11229,11 @@ export class RtsController {
         alliesFor: (p) => this.alliesFor(p),
         controlFor: (p) => this.controlFor(p),
       }, this.matchTime);
-    } else if (link.latest()) {
+      if (sent) this.onLinkSent?.(this.matchTime);
+    } else if (link.latest() && !this.localLink) {
+      // (Not on a worker's page: its world is the worker's own snapshot written down, never a
+      // prediction, and building a second snapshot to compare every step cost a phone a tenth
+      // of the page's time until the first command.)
       // Client: compare the authority's newest view against our own, for OUR seat — while that
       // still means anything. `compare` refuses once a command has landed on either side (F5):
       // the local sim is a prediction fed only OUR input, so from then on a difference reports
@@ -11197,7 +11259,7 @@ export class RtsController {
    *  the first echo, and `undefined` in single player — where there is no wire to measure and
    *  the strip prints no ping at all. */
   pingMs(): number | null | undefined {
-    return this.matchLink ? this.matchLink.pingMs() : undefined;
+    return this.matchLink && !this.localLink ? this.matchLink.pingMs() : undefined;
   }
 
   /** The LOCAL player's actions per minute, for the metrics strip's `/apm` readout. Counted by
@@ -11629,14 +11691,18 @@ export class RtsController {
 
   /** @see Authority.foodFor */
   foodFor(owner: number): { used: number; made: number } {
-    return this.authority.foodFor(owner);
+    return this.workerFood.get(owner) ?? this.authority.foodFor(owner);
   }
 
   /** @see Authority.foodCapCeilingOf — the most food this player's buildings can ever make
    *  (100 in melee, MISC_ENGINE.FoodCeiling). */
   foodCeilingOf(owner: number): number {
-    return this.authority.foodCapCeilingOf(owner);
+    return this.workerFood.get(owner)?.ceiling ?? this.authority.foodCapCeilingOf(owner);
   }
+
+  /** The page of a worker's match: the worker's food figures for its player (they include what
+   *  the map's script wrote, which no record on the page can say). */
+  readonly workerFood = new Map<number, { used: number; made: number; ceiling: number }>();
 
   /**
    * Why a unit worth `need` food cannot be queued for this player, or "" when it can. Two
@@ -11647,9 +11713,9 @@ export class RtsController {
    */
   foodRefusal(owner: number, need: number): "" | "Nofood" | "Maxsupply" {
     if (need <= 0) return "";
-    const f = this.authority.foodFor(owner);
+    const f = this.foodFor(owner);
     if (f.used + need <= f.made) return "";
-    return f.made >= this.authority.foodCapCeilingOf(owner) ? "Maxsupply" : "Nofood";
+    return f.made >= this.foodCeilingOf(owner) ? "Maxsupply" : "Nofood";
   }
 
   /** @see Authority.setMapFoodCeiling — the map's own `war3mapMisc.txt` `[Misc] FoodCeiling`. */

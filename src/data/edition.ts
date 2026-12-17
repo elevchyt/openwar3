@@ -126,6 +126,12 @@ export function setMapDataSet(mapKind: MapDataSet, mapStates: StatedDataSet = ST
   if (dataSetFolder() + mapDataSet() !== before) for (const fn of listeners) fn(current);
 }
 
+/** What `setMapDataSet` was last told — for the match's worker (docs/sim-worker.md), which is
+ *  told the same before it reads a table. */
+export function mapDataSetState(): { kind: MapDataSet; stated: StatedDataSet } {
+  return { kind, stated: { ...stated } };
+}
+
 /** The set the TABLES are read from: the map's stated Game Data Set, else its kind. */
 export function mapDataSet(): MapDataSet {
   return stated.set ?? kind;

@@ -611,6 +611,16 @@ export function matchLinkFrom(
 
 export class MatchLink {
   private accum = 0;
+  /** HOST in the match's worker (docs/sim-worker.md): the player whose game this is sits at the
+   *  page, so the host's OWN seat is sent its snapshots like any other — every step
+   *  (`interval` 0), since the page is a message away rather than a network. */
+  serveLocal = false;
+  interval = SNAPSHOT_INTERVAL;
+  /** Send snapshots as they are rather than packed (`snapshotWire.ts`): a page and its worker. */
+  plainSnapshots = false;
+  /** HOST: a recipient's snapshot, built and about to be encoded (the match's worker adds what a
+   *  page needs beside it, simWorker/fieldLane.ts). */
+  onSnapshotBuilt: ((player: number, snap: WorldSnapshot) => void) | null = null;
   /** The most recent snapshot this client was sent, or null on the host / before the first. */
   private newest: WorldSnapshot | null = null;
   /** Findings from the last comparison, for whoever wants to show them. */
@@ -970,7 +980,7 @@ export class MatchLink {
   /** Host side: tell one player what was said. Skips the host's own seat and computer slots —
    *  the host shows its own copy directly, and nobody is reading an AI's chat. */
   relaySaid(player: number, line: ChatLine): void {
-    if (player === this.localPlayer) return;
+    if (player === this.localPlayer && !this.serveLocal) return;
     const peer = this.peerFor(player);
     if (peer === undefined) return;
     this.channel.send({ k: "chats", from: line.from, text: line.text, target: line.target } satisfies ChatSaidMessage, peer);
@@ -983,7 +993,7 @@ export class MatchLink {
 
   /** Host side: play one slice of `from`'s voice to one listener. */
   relayVoice(player: number, from: number, data: string): void {
-    if (player === this.localPlayer) return;
+    if (player === this.localPlayer && !this.serveLocal) return;
     const peer = this.peerFor(player);
     if (peer === undefined) return;
     this.channel.send({ k: "voxs", from, d: data } satisfies VoiceSentMessage, peer);
@@ -997,7 +1007,7 @@ export class MatchLink {
 
   /** Host side: hand one ally the signal `from` raised. The host decided who is an ally. */
   relaySignal(player: number, from: number, x: number, y: number): void {
-    if (player === this.localPlayer) return;
+    if (player === this.localPlayer && !this.serveLocal) return;
     const peer = this.peerFor(player);
     if (peer === undefined) return;
     this.channel.send({ k: "signals", from, x, y } satisfies SignalSentMessage, peer);
@@ -1065,12 +1075,12 @@ export class MatchLink {
     this.accum += dt;
     // A hair of slack: three sim steps of 1/60 sum to 0.049999…, a whisker short of 1/20 in
     // floating point, and without it the cadence silently slips to every FOURTH step — 15 Hz.
-    const due = this.accum >= SNAPSHOT_INTERVAL - 1e-6;
+    const due = this.accum >= this.interval - 1e-6;
     if (due) this.accum = 0;
     if (!due && this.owed.size === 0) return 0;
     let sent = 0;
     for (const { player, viewer } of sources.viewers()) {
-      if (player === this.localPlayer) continue;
+      if (player === this.localPlayer && !this.serveLocal) continue;
       const peer = this.peerFor(player);
       if (peer === undefined) continue; // a computer slot: nobody is watching
       if (!due && !this.owed.has(peer)) continue; // off-cadence: only the returning peers
@@ -1083,6 +1093,7 @@ export class MatchLink {
       if (control?.control) snap.control = control.control;
       if (control?.allyCommanded) snap.allyCommanded = control.allyCommanded;
       snap.ack = this.heard.get(peer) ?? 0;
+      this.onSnapshotBuilt?.(player, snap);
       // Fx ride DUE broadcasts only: an expedited or rejoin catch-up send would otherwise
       // replay the same burst again at the next cadence. Filtered per recipient by
       // eyes-on-the-spot — the same "in your eyes or absent" rule items and missiles use.
@@ -1147,7 +1158,10 @@ export class MatchLink {
       // The hot lanes go binary HERE, after fx/deaths are seated — the encoder reads the
       // finished payload once. Encoding per recipient is the cost of AoI: no two payloads
       // share a byte, because no two recipients are entitled to the same world.
-      this.channel.send({ k: "snapw", snap: encodeSnapshot(snap) } satisfies WireSnapshotMessage, peer);
+      // A page and its own worker (docs/sim-worker.md) pass the object itself: a structured clone
+      // is cheaper than the wire's packing for a message that never leaves the machine.
+      if (this.plainSnapshots) this.channel.send({ k: "snap", snap } satisfies SnapshotMessage, peer);
+      else this.channel.send({ k: "snapw", snap: encodeSnapshot(snap) } satisfies WireSnapshotMessage, peer);
       sent++;
       this.emitted++;
     }
