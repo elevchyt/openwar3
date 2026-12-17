@@ -312,6 +312,9 @@ export interface SimProjectile extends MissileFlight {
   /** This shot is a CRITICAL STRIKE: its `damage` is already multiplied, and it prints the
    *  red "127!" over what it hits, as a melee crit does (dealDamage). */
   crit?: boolean;
+  /** The other crits that fired with it, as RATIOS to the one applied — shown, never dealt
+   *  (SimUnit.swingCritEcho). */
+  critEcho?: number[];
   /** This shot PULVERIZES (`Awar`, rolled as the swing began — see swingPulverize): where it
    *  lands it splashes the ground around what it struck (World.applyPulverize). A ranged attack
    *  pulverizes too: in Test of Balance v1.24 a ranged hero's Pulverize (`A0JT`, a plain `Awar`
@@ -2154,6 +2157,10 @@ export interface SimUnit {
    *  sources that fired — see rollCriticalStrike). 0 = not rolled here: applyCriticalStrike
    *  falls back on the best source the unit holds. */
   swingCritMult?: number;
+  /** The OTHER crits that fired on the same swing, as multipliers: they deal nothing, but each
+   *  shows its number — "Numbers will be shown for all procing critical attacks but damage will
+   *  only come from the first" (Dr Super Good, hiveworkshop 273163). */
+  swingCritEcho?: number[];
   swingBash: boolean; // Bash (AHbh) procced this swing — dealDamage adds its bonus + stuns
   swingPulverize: boolean; // Pulverize (Awar) procced this swing — dealDamage splashes it
   swingSlam: boolean; // this swing shows "Attack Slam": a crit, a bash, a pulverize, or the Wind Walk backstab
@@ -17318,9 +17325,9 @@ export class SimWorld {
    *
    *  Items have no ranks: every item ability row is `levels = 1`, so level 1 is the only
    *  level there is. Slot order decides which of two copies answers, which is the same rule
-   *  the orbs already use (src/sim/orbs.ts). A passive whose copies DO each count — two
-   *  Talismans of Evasion are two rolls (tryEvade), two crit items two crits (critSources) —
-   *  walks the inventory itself. */
+   *  the orbs already use (src/sim/orbs.ts). A passive that must see EVERY copy — the
+   *  largest evasion wins (tryEvade), two crit items are two crits (critSources) — walks the
+   *  inventory itself. */
   private itemAbility(u: SimUnit, code: string): { def: AbilityDef; level: AbilityLevel } | null {
     if (!u.inventory.length || !this.itemReg || !this.abilities) return null;
     for (const held of u.inventory) {
@@ -28409,6 +28416,7 @@ export class SimWorld {
       // not crit as well, just the raw attack damage will" (hive 265979).
       damage: (crit ? this.applyCriticalStrike(u, this.rollDamage(w)) : this.rollDamage(w)) + bonus,
       crit: crit || undefined,
+      critEcho: crit && u.swingCritEcho ? u.swingCritEcho.map((m) => m / (u.swingCritMult || m)) : undefined,
       pulverize: (u.swingPulverize && u.swingTargetId === t.id) || undefined,
       bash: u.swingBash && u.swingTargetId === t.id ? { bonus: this.bashDamageBonus(u) } : undefined,
       art: this.orbMissileArt(resolved) || w.missileArt,
@@ -28871,7 +28879,7 @@ export class SimWorld {
           const bashed = this.bashDealt; // the bash's own hit, landed just ahead of the shot
           const dealt = struck + bashed; // as dealDamage counts a melee blow
           const connected = this.attackConnected(struck) || bashed > 0; // before the splash's own blows overwrite it
-          if (p.crit && dealt > 0) this.combatTexts.push({ kind: "crit", unitId: t.id, x: t.x, y: t.y, text: `${Math.round(dealt)}!`, colorSlot: -1, forPlayer: -1 });
+          if (p.crit && dealt > 0) this.pushCritTexts(t, dealt, 1, p.critEcho);
           if (p.splash) this.applyMissileSplash(p, t, share);
           // The blow this missile struck is ITS hit: tag it with the art that flew, so the noise
           // is ChimaeraAcidMissile's "ChimaeraAcidHit" on a building and the lightning ball's
@@ -29984,9 +29992,7 @@ export class SimWorld {
     // mark ("127!"), and it is the DAMAGE DEALT — what the health bar actually loses, after
     // armour — not the pre-mitigation roll. Nothing lands, nothing is printed: a swing the
     // target was invulnerable to (or that an evade ate before this) shows no number.
-    if (attacker.swingCrit && dealt > 0) {
-      this.combatTexts.push({ kind: "crit", unitId: target.id, x: target.x, y: target.y, text: `${Math.round(dealt)}!`, colorSlot: -1, forPlayer: -1 });
-    }
+    if (attacker.swingCrit && dealt > 0) this.pushCritTexts(target, dealt, attacker.swingCritMult ?? 0, attacker.swingCritEcho);
     // Cleaving Attack (Pit Lord passive ANca): splash a fraction to nearby enemies.
     if (dealt > 0) this.applyCleave(attacker, target, swing);
     // Vampiric Aura: the attacker heals for a fraction of the melee damage dealt — and shows
@@ -31142,8 +31148,8 @@ export class SimWorld {
    * 263745). What two that fire on ONE swing do NOT do is stack: "occasionally they will
    * double-proc … but actually only dealing a single crits worth of damage" (Blizzard forums,
    * "Critical strike stacking and other issues in Reforged", 2019 — two x2 crits on one unit).
-   * So the swing carries one multiplier, and which of two DIFFERENT ones wins is no source's
-   * — the highest is OURS (`swingCritMult`). Wietlol's table sums the bonuses instead
+   * So the swing carries one multiplier, the FIRST source's to fire (`swingCritMult`), and the
+   * rest only show their numbers (`swingCritEcho`). Wietlol's table sums the bonuses instead
    * (x2 + x2.5 = x3.5); it is arithmetic in a post, against an observation of the client, and
    * the observation wins.
    *
@@ -31162,30 +31168,36 @@ export class SimWorld {
    */
   private rollCriticalStrike(u: SimUnit, t?: SimUnit): boolean {
     u.swingCritMult = 0;
+    u.swingCritEcho = undefined;
     // "The Blademaster can still attack while casting Bladestorm, but Critical Strike is
     // disabled" (classic.battle.net, Blademaster).
     if (u.buffs.some((b) => b.group === BLADESTORM_GROUP)) return false;
-    let mult = 0;
+    const procs: number[] = [];
     for (const src of this.critSources(u)) {
       if (t && !this.targsAdmit(t, src.def.targetFlags)) continue;
       const chance = this.dataOf(src.level, 0) / 100; // dataA — "Chance to Critical Strike" (%)
       // Every source draws, in a fixed order, whether or not an earlier one fired: they are
       // independent rolls, and a replay must draw the same numbers.
-      if (chance > 0 && this.rng() < chance) mult = Math.max(mult, this.dataOf(src.level, 1, 2));
+      if (chance > 0 && this.rng() < chance) procs.push(this.dataOf(src.level, 1, 2));
     }
-    u.swingCritMult = mult;
-    return mult > 0;
+    // The FIRST that fired is the one applied: "Only 1 critical can proc per attack and in the
+    // case of multiple procing it will be the first one (internal ordering)" (Dr Super Good,
+    // hiveworkshop 273163). The engine's ordering is not stated; ours is critSources' — the
+    // unit's own abilities in the order it gained them, then the inventory slot by slot.
+    u.swingCritMult = procs[0] ?? 0;
+    if (procs.length > 1) u.swingCritEcho = procs.slice(1);
+    return procs.length > 0;
   }
 
   /** Critical Strike (AOcr / ANdb): multiply a swing the roll already marked as a crit by
    *  dataB "Damage Multiplier" (AOcr DataB1..4 = 2/3/4/4 — the Blademaster's x2/x3/x4; ANdb
    *  carries the same 2/3/4 for Drunken Brawler) — ONCE, by the multiplier the roll chose
    *  (rollCriticalStrike: two crits firing together deal one crit's worth). A crit marked
-   *  without the roll (a script, a test) takes the best multiplier the unit holds. */
+   *  without the roll (a script, a test) takes the first multiplier the unit holds. */
   private applyCriticalStrike(attacker: SimUnit, damage: number): number {
     if (!attacker.swingCrit) return damage;
     let mult = attacker.swingCritMult ?? 0;
-    if (!(mult > 0)) for (const src of this.critSources(attacker)) mult = Math.max(mult, this.dataOf(src.level, 1, 2));
+    if (!(mult > 0)) mult = this.critSources(attacker).map((src) => this.dataOf(src.level, 1, 2))[0] ?? 0;
     return mult > 0 ? damage * mult : damage; // dataB — damage multiplier
   }
 
@@ -31201,6 +31213,17 @@ export class SimWorld {
    * forums, "[3.0.1] Critical Strike Bugs with Ranged Units and Arrows"); that report is
    * Reforged's and post-dates our 1.30.4, whose behaviour the 2015 thread describes.
    */
+  private pushCritTexts(target: SimUnit, dealt: number, applied: number, echo: number[] | undefined): void {
+    this.combatTexts.push({ kind: "crit", unitId: target.id, x: target.x, y: target.y, text: `${Math.round(dealt)}!`, colorSlot: -1, forPlayer: -1 });
+    // Every other crit that fired shows ITS number too, though it dealt nothing (swingCritEcho):
+    // the blow scaled by that crit's multiplier instead of the applied one. What the client
+    // prints for it is not measured — this is the reading of "numbers will be shown".
+    for (const m of echo ?? []) {
+      const n = applied > 0 ? (dealt * m) / applied : dealt * m;
+      this.combatTexts.push({ kind: "crit", unitId: target.id, x: target.x, y: target.y, text: `${Math.round(n)}!`, colorSlot: -1, forPlayer: -1 });
+    }
+  }
+
   private critBlocksOrb(orb: ResolvedOrb | null): boolean {
     return !!orb && orb.def.code !== "AHfa";
   }
@@ -31267,18 +31290,27 @@ export class SimWorld {
     this.combatTexts.push({ kind: "miss", unitId: "id" in at ? at.id : 0, x: at.x, y: at.y, text: "", colorSlot: -1, forPlayer: -1 });
   }
 
-  /** Evasion, from EVERY source the defender has: its own Evasion (AEev, dataA), each
-   *  Talisman of Evasion it carries (`AIev`, code = AEev — one per copy), and the dodge half of
-   *  any Critical Strike row (Drunken Brawler's dataD; a Blademaster's AOcr has 0 there).
+  /** Evasion: the defender's LARGEST source, rolled once. The sources are its own Evasion (AEev,
+   *  dataA), each Talisman of Evasion it carries (`AIev`, code = AEev) and the dodge half of any
+   *  Critical Strike row (Drunken Brawler's dataD; a Blademaster's AOcr has 0 there).
    *
-   *  They do not ADD (two 15% talismans are not 30%): each source rolls on its own and one
-   *  success is a dodge, "when you evade an attack multiple times, you still have the same
-   *  effect", so the chance is 1 − Π(1 − p) (Wietlol, hiveworkshop 263745 "Do these Stack?").
-   *  Drawn as ONE number against that product — the same distribution as a draw per source,
-   *  and one draw a replay has to agree on. */
+   *  They do NOT stack, and the game says so in its own words: the Talisman's Ubertip ends
+   *  "Does not stack with Evasion or Drunken Brawler." (Units\ItemStrings.txt [evtl]). What
+   *  happens instead is "the default behaviour of evasion is to use the largest evasion source
+   *  as your evasion amount. This means that Evasion Level 1 is ignored completely when holding
+   *  the Talisman of Evasion while Evasion Level >1 makes the Talisman of Evasion useless" (Dr
+   *  Super Good, hiveworkshop 236026 "Stacking Evasion?") — and so a second Talisman adds
+   *  nothing. (Wietlol's "evasion works the same", hive 263745, read as independent rolls, was
+   *  followed here first and is contradicted by both.) The same thread's Ezekiel12 gives the
+   *  whole rule: the highest evasion ability on the target, the highest blind on the attacker
+   *  (rollMiss) and high ground (shootsUphill) are the three that combine, as separate rolls —
+   *  and evasion is plain random, no pseudo-random distribution. */
   private tryEvade(target: SimUnit): boolean {
-    let pass = 1; // the chance that every source fails
-    const take = (p: number) => { if (p > 0) pass *= 1 - Math.min(1, p); };
+    // "doomed, sleeping, sheeped and paused units have their evasion abilities disabled"
+    // (Ezekiel12, hiveworkshop 273163) — Doom, Sleep, Hex/Polymorph and PauseUnit.
+    if (target.doomed || target.paused || target.buffs.some((b) => b.kind === "sleep" || b.kind === "hex")) return false;
+    let chance = 0;
+    const take = (p: number) => { if (p > chance) chance = Math.min(1, p); };
     const own = this.unitPassiveLevel(target, "AEev");
     if (own) take(this.dataOf(own, 0));
     if (target.inventory.length && this.itemReg && this.abilities) {
@@ -31292,9 +31324,9 @@ export class SimWorld {
       }
     }
     for (const src of this.critSources(target)) take(this.dataOf(src.level, 3)); // Ocr4 "Chance to Evade"
-    const chance = 1 - pass;
     return chance > 0 && this.rng() < chance;
   }
+
 
   /** The Targets Allowed of the passive `passiveLevelData` answers for — the unit's own ability
    *  of this code, else the carried item's. Empty (restricts nothing) when there is no row. */

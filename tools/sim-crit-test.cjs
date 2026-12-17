@@ -119,31 +119,38 @@ console.log("\nDrunken Brawler's dodge is the OTHER half of the same row (dataD,
   check("a Blademaster dodges nothing", w.tryEvade(bm), false);
 }
 
-console.log("\nseveral sources: every one rolls, and one dodge / ONE crit multiplier is all a blow gets");
+console.log("\nseveral sources: crits roll independently (ONE multiplier lands); evasion takes the LARGEST source");
 {
-  // Two Talismans of Evasion (AIev, code = AEev, 15%) are 1 − 0.85² = 27.75%, not 30% and not 15%.
-  // (Wietlol, hiveworkshop 263745: each evasion rolls; succeeding twice is the same as once.)
-  const w = world(0.27);
+  // Evasion does NOT stack: the LARGEST source is the chance. The Talisman's own Ubertip
+  // "Does not stack with Evasion or Drunken Brawler." (ItemStrings [evtl]); Dr Super Good,
+  // hiveworkshop 236026: "use the largest evasion source as your evasion amount".
+  const w = world(0.16);
   const tal = () => ({ id: nextId++, typeId: "evtl" });
   w.itemReg = {};
   w.itemAbilitiesOf = () => ["AIev"];
   w.itemAbilityDefOf = () => AIev;
   const one = unit(w, { isHero: true, inventory: [tal()] });
   const two = unit(w, { isHero: true, inventory: [tal(), tal()] });
-  check("one Talisman (15%) misses a 0.27 roll", w.tryEvade(one), false);
-  check("two Talismans (27.75%) dodge it", w.tryEvade(two), true);
-  const w2 = world(0.278);
-  w2.itemReg = {}; w2.itemAbilitiesOf = () => ["AIev"]; w2.itemAbilityDefOf = () => AIev;
-  const two2 = unit(w2, { isHero: true, inventory: [tal(), tal()] });
-  check("…but they do not ADD to 30% (0.278 is not dodged)", w2.tryEvade(two2), false);
+  check("one Talisman (15%) misses a 0.16 roll", w.tryEvade(one), false);
+  check("…and a second Talisman adds nothing", w.tryEvade(two), false);
+  const dh1 = unit(w, { isHero: true, abilities: [skill("AEev", 1)], inventory: [tal()] });
+  const w2 = world(0.14); w2.itemReg = {}; w2.itemAbilitiesOf = () => ["AIev"]; w2.itemAbilityDefOf = () => AIev;
+  const dh1b = unit(w2, { isHero: true, abilities: [skill("AEev", 1)], inventory: [tal()] });
+  check("Evasion rank 1 (10%) + a Talisman is the Talisman's 15% (0.14 dodged)", w2.tryEvade(dh1b), true);
+  check("…not 23.5% (0.16 not dodged)", w.tryEvade(dh1), false);
+  const dh3 = unit(w, { isHero: true, abilities: [skill("AEev", 3)], inventory: [tal()] });
+  const w3 = world(0.29); w3.itemReg = {}; w3.itemAbilitiesOf = () => ["AIev"]; w3.itemAbilityDefOf = () => AIev;
+  const dh3b = unit(w3, { isHero: true, abilities: [skill("AEev", 3)], inventory: [tal()] });
+  check("Evasion rank 3 (30%) makes the Talisman useless (0.29 dodged)", w3.tryEvade(dh3b), true);
+  const w4 = world(0.31); w4.itemReg = {}; w4.itemAbilitiesOf = () => ["AIev"]; w4.itemAbilityDefOf = () => AIev;
+  check("…and 0.31 is not (not 40.5%)", w4.tryEvade(unit(w4, { isHero: true, abilities: [skill("AEev", 3)], inventory: [tal()] })), false);
 }
 {
-  // Evasion no longer hides Drunken Brawler's dodge: AEev 10% + ANdb rank 3 21% = 1 − 0.9 × 0.79 = 28.9%.
-  const w = world(0.25);
-  const both = unit(w, { isHero: true, abilities: [skill("AEev", 1), skill("ANdb", 3)] });
-  const dhOnly = unit(w, { isHero: true, abilities: [skill("AEev", 1)] });
-  check("Evasion + Drunken Brawler both roll (28.9% dodges 0.25)", w.tryEvade(both), true);
-  check("Evasion alone (10%) does not", w.tryEvade(dhOnly), false);
+  // Evasion and Drunken Brawler: the larger of the two. AEev rank 1 10% vs ANdb rank 3 21%.
+  const wa = world(0.2);
+  check("Evasion + Drunken Brawler rank 3: Brawler's 21% (0.2 dodged)", wa.tryEvade(unit(wa, { isHero: true, abilities: [skill("AEev", 1), skill("ANdb", 3)] })), true);
+  const wb = world(0.22);
+  check("…not 28.9% (0.22 not dodged)", wb.tryEvade(unit(wb, { isHero: true, abilities: [skill("AEev", 1), skill("ANdb", 3)] })), false);
 }
 {
   // A crit ITEM rolls (it was never asked before) — and beside a hero's own crit both roll.
@@ -163,12 +170,29 @@ console.log("\nseveral sources: every one rolls, and one dodge / ONE crit multip
   check("a double proc is a crit", w.rollCriticalStrike(bm), true);
   check("…every source drew its own roll", draws, 2);
   bm.swingCrit = true;
-  check("…and deals ONE multiplier, the highest (×4)", w.applyCriticalStrike(bm, 50), 200);
+  check("…and deals ONE multiplier, the FIRST to fire (the hero's own ×4)", w.applyCriticalStrike(bm, 50), 200);
   // Critical Strike + Drunken Brawler on one hero (a map can give it both).
   const both = unit(w, { isHero: true, swingCrit: false, abilities: [skill("AOcr", 1), skill("ANdb", 2)] });
   check("Critical Strike + Drunken Brawler: both roll", w.rollCriticalStrike(both), true);
   both.swingCrit = true;
-  check("…and the swing is ×3 (the higher), not ×6 or ×5", w.applyCriticalStrike(both, 50), 150);
+  check("…and the swing is the FIRST's ×2 (Dr Super Good, hive 273163), not ×6 or ×5", w.applyCriticalStrike(both, 50), 100);
+  // …but BOTH numbers are shown: "Numbers will be shown for all procing critical attacks".
+  const foe = unit(w, { owner: 1, team: 1 });
+  w.drainCombatTexts();
+  w.dealDamage(both, foe, weapon());
+  check("both crits print a number; only the first's (×2 → 200) was dealt", w.drainCombatTexts().map((t) => t.text), ["200!", "300!"]);
+  check("…and the target lost the first's 200", 1000 - foe.hp, 200);
+}
+
+console.log("\nevasion is switched off on a doomed, sleeping, hexed or paused unit (hive 273163)");
+{
+  const w = world(0.01);
+  const dh = () => unit(w, { isHero: true, abilities: [skill("AEev", 3)] });
+  check("a Demon Hunter dodges a 0.01 roll", w.tryEvade(dh()), true);
+  check("…not while Doomed", w.tryEvade(Object.assign(dh(), { doomed: { abilityId: "ANdo", rank: 1, sourceId: 0, owner: 1, team: 1 } })), false);
+  check("…nor asleep", w.tryEvade(Object.assign(dh(), { buffs: [{ kind: "sleep" }] })), false);
+  check("…nor hexed", w.tryEvade(Object.assign(dh(), { buffs: [{ kind: "hex" }] })), false);
+  check("…nor paused", w.tryEvade(Object.assign(dh(), { paused: true })), false);
 }
 
 console.log("\na RANGED crit: the arrow carries it, outranks every orb but Searing Arrows, and does not bounce");
