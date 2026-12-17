@@ -2519,6 +2519,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   AOws: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     if (def.casterArt) api.emitEffect(def.casterArt, caster.x, caster.y, caster.id);
+    // The cracked ground: `[AOws] Casterart` (WarStompCaster.mdx) parks `UBRxTHND` — UberSplatData
+    // `THND`, Thunder Clap's own scorch — which the renderer lays only off a missile's Death.
+    api.emitSplat("THND", caster.x, caster.y);
     for (const t of enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 250)) {
       if (t.flying) continue;
       api.spellDamage(t, d(lvl, 0, 25), caster.id);

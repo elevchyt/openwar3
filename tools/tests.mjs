@@ -105,6 +105,7 @@ export const SUITES = {
     "sim-spell-missile-caster-test.cjs",
     "sim-artillery-test.cjs",
     "sim-pulverize-test.cjs",
+    "sim-barrage-test.cjs",
     "sim-bounce-test.cjs",
     "sim-invulnerability-test.cjs",
     "sim-tornado-test.cjs",

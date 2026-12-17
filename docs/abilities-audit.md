@@ -15,7 +15,7 @@ Status:
 - `-` **retired** — a later patch took it off the only stock unit that carried it.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 407, **done** 376, **passive** 15, **retired** 1.
+Totals: 799 rows — **alias** 407, **done** 377, **passive** 14, **retired** 1.
 
 ## Art paths this install does not ship
 

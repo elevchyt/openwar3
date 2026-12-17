@@ -1053,10 +1053,12 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // Passive indicators whose EFFECT is the upgrade itself, not an ability: the button is a
   // "you have this now" badge (their art is PASBTN*, the passive button family). Bombs is the
   // `renw` weapon slot, Storm Hammers the `rasd` line spill, Barrage the `rtma` unit swap —
-  // all three already land in the sim, so the badge and the behaviour agree.
+  // all three already land in the sim, so the badge and the behaviour agree. Barrage is also
+  // read off the list: its row rides the rocket slot and spreads each volley over every flyer
+  // in reach (World.fireBarrage).
   Agyb: { target: "passive" }, // Flying Machine Bombs (`Rhgb`)
   Asth: { target: "passive" }, // Storm Hammers (`Rhhb`)
-  Aroc: { target: "passive" }, // Barrage (`Rhrt`)
+  Aroc: { target: "passive" }, // Barrage (`Rhrt`) — World.fireBarrage
   // === Passives the SIM reads off the ability list ===
   // These cast nothing, but recomputeStats DERIVES a unit property from them, and a unit only
   // carries an ability that survives buildInitialAbilities — which keeps exactly what is

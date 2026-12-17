@@ -312,6 +312,11 @@ export interface SimProjectile extends MissileFlight {
   /** This shot is a CRITICAL STRIKE: its `damage` is already multiplied, and it prints the
    *  red "127!" over what it hits, as a melee crit does (dealDamage). */
   crit?: boolean;
+  /** This shot PULVERIZES (`Awar`, rolled as the swing began — see swingPulverize): where it
+   *  lands it splashes the ground around what it struck (World.applyPulverize). A ranged attack
+   *  pulverizes too: in Test of Balance v1.24 a ranged hero's Pulverize (`A0JT`, a plain `Awar`
+   *  with its numbers changed) stomps at the unit its missile hit, filmed on the real client. */
+  pulverize?: boolean;
   /** A missile that CARRIES nothing: the magic a Destroyer devours or absorbs, flying from the
    *  unit it was taken off back to the Destroyer (SpellApi.missileBack). It lands and dies. */
   visual?: boolean;
@@ -3767,6 +3772,14 @@ const REBIRTH_MATCH_RADIUS = 128;
 const REBIRTH_MATCH_WINDOW = 2;
 /** `[BIrb] Effectart` in Units\ItemAbilityFunc.txt — the fallback if the buff row is missing. */
 const REBIRTH_ART = "Abilities\\Spells\\Orc\\FeralSpirit\\feralspiritdone.mdl";
+/** What a Pulverize looks like where it lands: War Stomp's own burst (`[AOws] Casterart`), the
+ *  ground cracking under the unit that was struck. The ENGINE's, not the data's — no build's
+ *  `[Awar]` row (1.07 to 3.0.1, OrcAbilityFunc.txt / AbilitySkin.txt) names any art, and a map
+ *  that only changes `Awar`'s numbers (Test of Balance v1.24's `A0JT`, no trigger involved)
+ *  shows it on the real client, filmed, centred on the target. Test of Balance 1.57, which
+ *  turned the engine's roll off and redid it in its script, draws the same model at the same
+ *  spot (`TobPulvDmg`). The sound comes with the model (applyPulverize). */
+const PULVERIZE_ART = "Abilities\\Spells\\Orc\\WarStomp\\WarStompCaster.mdx"; // .mdx, as every art the tables name is normalised to (the sound is read off this path)
 /** The burst a Way Gate leaves on a unit at the gate it enters and the spot it comes out —
  *  the per-body mark of the game's teleports (`[AHmt]`/`[AItp]` Specialart). See tickWaygates. */
 const WAYGATE_TRAVEL_ART = "Abilities\\Spells\\Human\\MassTeleport\\MassTeleportTarget.mdx"; // .mdx: the viewer loads the binary twin, as every art the tables name is normalised to
@@ -27205,8 +27218,11 @@ export class SimWorld {
     u.swingBash = this.hostile(u, t) && !t.invulnerable && this.rollBash(u);
     // Pulverize (Awar) rolls here too: `[Awar]` and `[ACpv]` both carry `Animnames=slam`
     // (OrcAbilityFunc / NeutralAbilityFunc), so a swing that will pulverize is SHOWN as one —
-    // the Tauren's and the Sea Giants' "Attack Slam". Spent in dealDamage, so a melee swing's.
-    u.swingPulverize = !w.ranged && this.hostile(u, t) && !t.invulnerable && this.rollPulverize(u);
+    // the Tauren's and the Sea Giants' "Attack Slam". A RANGED swing rolls it too and its
+    // missile carries it (SimProjectile.pulverize) — a ranged hero with Pulverize stomps where
+    // its shot lands, filmed on the real client in Test of Balance — but, as with a crit, only a
+    // MELEE one is shown as the slam.
+    u.swingPulverize = this.hostile(u, t) && !t.invulnerable && this.rollPulverize(u);
 
     // A blow out of Wind Walk shows the same strike: the fade breaks at the damage point
     // (tickSwing) and that blow carries the Backstab Damage, so a swing begun while the unit
@@ -27219,7 +27235,7 @@ export class SimWorld {
     // and swung at an enemy from under one the Blademaster struck his "Attack Slam" for a
     // blow that did nothing extra.
     const backstab = u.invisible && u.buffs.some((b) => b.kind === "invisible" && b.delay <= 0 && b.value > 0);
-    u.swingSlam = (u.swingCrit && !w.ranged) || (u.swingBash && !w.ranged) || u.swingPulverize || backstab;
+    u.swingSlam = (u.swingCrit && !w.ranged) || (u.swingBash && !w.ranged) || (u.swingPulverize && !w.ranged) || backstab;
     // …and a blow an ABILITY strikes shows the model's spell swing: the Chimaera breathes its
     // Corrosive Breath at a building with "attack spell", and the lightning at everything else
     // with its plain "Attack" (Chimaera.mdx authors exactly those two).
@@ -27944,6 +27960,7 @@ export class SimWorld {
       // The teleport stamp is the one read when this swing BEGAN — the attack instance's own
       // moment (see SimUnit.swingTeleports and missileDisjointed).
       this.spawnProjectile(u, t, w, backstab, u.swingTeleports);
+      this.fireBarrage(u, t, w); // Barrage: the same rocket at every other flyer in reach
     } else if (w.ranged) {
       // `instant` — ranged HITSCAN. The damage lands on the fire frame with nothing in
       // flight, and the slot's `Missileart` is a one-shot burst played on the unit struck:
@@ -28381,6 +28398,7 @@ export class SimWorld {
       // not crit as well, just the raw attack damage will" (hive 265979).
       damage: (crit ? this.applyCriticalStrike(u, this.rollDamage(w)) : this.rollDamage(w)) + bonus,
       crit: crit || undefined,
+      pulverize: (u.swingPulverize && u.swingTargetId === t.id) || undefined,
       art: this.orbMissileArt(resolved) || w.missileArt,
       attackType: w.attackType,
       weaponSound: w.weaponSound,
@@ -28851,6 +28869,7 @@ export class SimWorld {
           this.applyStrikePassives(this.units.get(p.sourceId), t, p.attackType ?? AttackType.None); // Freezing Breath, Flak Cannons
           const shooter = this.units.get(p.sourceId);
           if (shooter) this.applyPillage(shooter, t, dealt); // ranged Pillage (Raider) off a struck building
+          if (shooter && p.pulverize && dealt > 0) this.applyPulverize(shooter, t); // a ranged Pulverize, around what it struck
           if (p.spill) this.applySpill(p, t); // Storm Hammers / Impaling Bolt carry on down the line
           if (p.bounce) this.bounceOn(p, t); // a glaive leaves again for the next body
           this.sendSpiderBack(shooter, t, p); // a Crypt Fiend's spider comes home (Aspa)
@@ -30016,10 +30035,21 @@ export class SimWorld {
   /** …and the blow that landed: DataB damage around the struck target — in full inside `War3
    *  "Full Damage Radius"` (DataC, 250) and HALF between that and `War4 "Half Damage Radius"`
    *  (DataD, 350). The outer ring used to be dropped altogether (issue #290). Who it reaches is
-   *  the row's own `targs1 = ground,enemy,neutral`, so not a flyer and not a building. */
+   *  the row's own `targs1 = ground,enemy,neutral`, so not a flyer and not a building.
+   *
+   *  It is SEEN and HEARD there too: a War Stomp burst on the ground under the struck unit
+   *  (PULVERIZE_ART). */
   private applyPulverize(attacker: SimUnit, target: SimUnit): void {
     const lvl = this.gatedPassive(attacker, "Awar")?.lvl;
     if (!lvl) return;
+    // `sound`: the model's own SND event is the sound (WarStompCaster.mdx carries `SNDXAHTC`
+    // → AnimLookups `AHTC` → AnimSounds `ThunderClap` → ThunderClapCaster.wav). Not `events`:
+    // the model has one `stand` clip and no Birth, so a Birth window finds nothing to fire.
+    this.spellEffects.push({ art: PULVERIZE_ART, x: target.x, y: target.y, targetId: 0, z: 0, sound: true });
+    // …and the cracks it leaves: the same model parks `UBRxTHND` (UberSplatData `THND`, Thunder
+    // Clap's scorch) on its one clip, which the renderer lays only off a missile's Death — so it
+    // is laid here as Thunder Clap lays it (spells.ts AHtc).
+    this.spellSplats.push({ splatId: "THND", x: target.x, y: target.y });
     const dmg = this.dataOf(lvl, 1, 60); // dataB — splash damage
     const full = this.dataOf(lvl, 2, 250) || 250; // dataC — Full Damage Radius
     const half = Math.max(full, this.dataOf(lvl, 3, 0)); // dataD — Half Damage Radius
@@ -30082,6 +30112,36 @@ export class SimWorld {
    *  Chimaera's own. Such a blow is swung with the model's spell swing (SimUnit.swingSpell). */
   private attackAbility(u: SimUnit, w: SimWeapon): { def: AbilityDef; lvl: AbilityLevel } | null {
     return w.baseEnabled === false ? this.slotAbility(u, w) : null;
+  }
+
+  /**
+   * Barrage (`Aroc`, the Siege Engine's `Rhrt` research — "Fires powerful rockets at nearby
+   * enemy air units, dealing <hrtt,mindmg2> - <hrtt,maxdmg2> damage per hit", HumanAbilityStrings).
+   * The row is tied to its attack slot the way every slot ability is (slotAbility): `[Aroc]
+   * Missileart` is RocketMissile.mdl, which is exactly `[hrtt]`'s second, air-only slot
+   * (HumanUnitFunc Missileart/Missilearc/Missilespeed 0.15/900 on both). So when that slot
+   * fires, the SAME rocket is loosed at once at the other enemy flyers in the row's reach too:
+   * `Area1` 500 round the engine, at most `Efk3` "Maximum number of targets" (DataC, 9) in all
+   * counting the one the slot was aimed at — nearest first — each rocket rolling the slot's own
+   * damage, as the tooltip states; a volley of rockets to every flyer in a group is how the
+   * real client shows it (filmed). Who may be struck is the row's `targs1 = air,enemy`.
+   *
+   * `Efk1`/`Efk2` (DataA 25 per target, DataB 630 in all — Barrage shares Fan of Knives' data
+   * fields, AbilityMetaData `useSpecific = AEfk,Aroc`) are not read: the tooltip prices a
+   * rocket off the WEAPON, and nine of them (9 × 16) never come near the 630 cap.
+   */
+  private fireBarrage(u: SimUnit, primary: SimUnit, w: SimWeapon): void {
+    if (!u.abilities.some((a) => a.code === "Aroc")) return; // every missile shot asks: the common answer first
+    const hit = this.slotAbility(u, w);
+    if (!hit || hit.def.code !== "Aroc") return;
+    const max = Math.floor(this.dataOf(hit.lvl, 2, 9)); // DataC — Efk3 "Maximum number of targets"
+    if (max <= 1) return;
+    const area = hit.lvl.area || 500;
+    const flags = hit.def.targetFlags ?? [];
+    const near = this.unitsInAreaInternal(u.x, u.y, area)
+      .filter((o) => o !== primary && o.hp > 0 && this.hostile(u, o) && this.targsAdmit(o, flags) && this.weaponVs(u, o) === w && this.canSee(u, o))
+      .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y) || a.id - b.id);
+    for (const o of near.slice(0, max - 1)) this.spawnProjectile(u, o, w, 0, o.teleports);
   }
 
   private gatedPassive(u: SimUnit, code: string): { def: AbilityDef; lvl: AbilityLevel } | null {

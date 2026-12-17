@@ -56,9 +56,11 @@ function swing({ id = "Awar", level = 1, roll = 0.1, meets = true, ranged = fals
   const friend = add(5, owner, 1100, 1150, []);
   w.issueOrder(a.id, { kind: "attack", targetId: foe.id, force: true });
   let slam = false, hadSwing = false;
-  for (let i = 0; i < 240 && foe.hp === 1000; i++) { w.tick(1 / 60); if (a.swingLeft >= 0) { hadSwing = true; slam = slam || a.swingSlam; } }
+  const fx = [];
+  for (let i = 0; i < 240 && foe.hp === 1000; i++) { w.tick(1 / 60); fx.push(...w.drainSpellEffects()); if (a.swingLeft >= 0) { hadSwing = true; slam = slam || a.swingSlam; } }
+  const stomps = fx.filter((e) => /WarStompCaster/i.test(e.art));
   const lost = (u) => Math.round((1000 - u.hp) * 100) / 100;
-  return { slam, hadSwing, foe: lost(foe), near: lost(near), far: lost(far), friend: lost(friend) };
+  return { slam, hadSwing, foe: lost(foe), near: lost(near), far: lost(far), friend: lost(friend), stomps, foeAt: [foe.x, foe.y] };
 }
 
 console.log("\nPULVERIZE: a Tauren with nothing researched (1.31 on: 20 damage, 250 full / 350 half)");
@@ -69,12 +71,14 @@ console.log("\nPULVERIZE: a Tauren with nothing researched (1.31 on: 20 damage, 
   check("…the struck unit too, on top of the club", r.foe === 170, r.foe);
   check("…and not its own side", r.friend === 0, r.friend);
   check("the swing is SHOWN as the slam (`Animnames=slam`)", r.hadSwing && r.slam);
+  check("…and SEEN at the TARGET: one War Stomp burst on the ground under the struck unit, its own sound with it",
+    r.stomps.length === 1 && r.stomps[0].x === r.foeAt[0] && r.stomps[0].y === r.foeAt[1] && r.stomps[0].targetId === 0 && r.stomps[0].sound === true, JSON.stringify(r.stomps));
 }
 console.log("\n…upgraded, on an unlucky roll, and where the row still asks for the research");
 {
   check("rank 2 splashes 60", swing({ level: 2 }).near === 60);
   const miss = swing({ roll: 0.9 });
-  check("a swing that rolls over 25 % neither splashes nor slams", miss.hadSwing && !miss.slam && miss.near === 0 && miss.foe === 150, JSON.stringify(miss));
+  check("a swing that rolls over 25 % neither splashes, slams nor stomps", miss.hadSwing && !miss.slam && miss.near === 0 && miss.foe === 150 && miss.stomps.length === 0, JSON.stringify(miss));
   const gated = swing({ meets: false });
   check("1.30.4's `Requires=Rows`, unresearched: no splash and no slam", gated.hadSwing && !gated.slam && gated.near === 0, JSON.stringify(gated));
 }
@@ -83,7 +87,15 @@ console.log("\n…and a Sea Giant, which has an owner that never researches anyt
   const r = swing({ id: "ACpv", owner: 2 });
   check("40 damage, full to 150 and half to 250", r.foe === 190 && r.near === 20 && r.far === 0, JSON.stringify(r));
   check("20 %: a 0.22 roll is a plain swing", swing({ id: "ACpv", roll: 0.22 }).near === 0);
-  check("a ranged blow never pulverizes or slams", (() => { const q = swing({ ranged: true }); return q.foe > 0 && q.near === 0 && !q.slam; })());
+}
+console.log("\n…and a RANGED attacker (Test of Balance v1.24's ranged heroes, filmed on the real client)");
+{
+  const q = swing({ ranged: true });
+  check("its missile pulverizes where it lands: around the TARGET, not the shooter", q.foe === 170 && q.near === 20 && q.far === 10, JSON.stringify(q));
+  check("…with the burst at the target", q.stomps.length === 1 && q.stomps[0].x === q.foeAt[0], JSON.stringify(q.stomps));
+  check("…but is not shown as the melee slam", q.hadSwing && !q.slam);
+  const qm = swing({ ranged: true, roll: 0.9 });
+  check("an unlucky ranged roll is a plain shot", qm.near === 0 && qm.stomps.length === 0, JSON.stringify(qm));
 }
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");
 process.exit(failures ? 1 : 0);
