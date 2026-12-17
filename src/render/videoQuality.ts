@@ -97,8 +97,16 @@ export interface VideoBridge {
    */
   modelLod: { near: number; far: number } | null;
   /** Makes a geoset's detail levels as the world viewer loads it (render/modelLod.ts), or absent
-   *  until the simplifier is ready. Read by setupgeosets.js in the viewer patch. */
-  lodBuild?: (faces: Uint16Array, positions: Float32Array, size: number) => Uint16Array[] | null;
+   *  until the simplifier is ready. Read by setupgeosets.js in the viewer patch, which hands over
+   *  each vertex's binding too: its matrix group (`groups`) or an HD model's bones and weights
+   *  (`skin`, eight bytes a vertex). */
+  lodBuild?: (
+    faces: Uint16Array,
+    positions: Float32Array,
+    size: number,
+    groups?: Uint8Array,
+    skin?: Uint8Array,
+  ) => Uint16Array[] | null;
 }
 
 const bridge = (): VideoBridge => {

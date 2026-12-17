@@ -13,6 +13,19 @@ import { videoBridge } from "./videoQuality";
 // ones at every level; only which triangles are drawn changes (the viewer patch's
 // setupgeosets.js appends the lists, geoset.js draws one, batchgroup.js picks which).
 //
+// TWO THINGS the error bound cannot see, both found on a custom campaign's Khadgar (Warcraft: the
+// Beginning) whose cape went hollow and whose feet came and went as he walked:
+//   - The simplifier measures its error in the BIND POSE, but a unit is drawn ANIMATED. An edge
+//     whose two ends hang off different bones is short in the bind pose and anything at all once
+//     the bones move apart, so collapsing it is a tear the bound never priced. So every vertex
+//     whose triangles reach a different BINDING (matrix group, or an HD model's bones and weights)
+//     is LOCKED (`bindingSeams`): what may still collapse lies inside one rigid piece, which moves
+//     as one, so the bind-pose error is the error in every pose.
+//   - The tolerance is a share of the model's SIZE, and a hero's team glow plane is several times
+//     its body (311 units under Khadgar, against a 209-unit body; the stock heroes 1.5–2.2×), so
+//     every hero was simplified two levels coarser than its rung meant. The viewer patch now
+//     measures the size without the Unselectable geosets those planes are.
+//
 // WHAT IT IS WORTH — measured, and modest. Warcraft III's models are already low-poly (a Footman
 // is 372 triangles, a summer tree 53, a Town Hall 3,220 over 36 geosets), so an error bound that
 // does not visibly change a silhouette takes 10–40 % of the triangles away, and almost never a
@@ -62,14 +75,23 @@ export function installModelLod(): Promise<void> {
 }
 
 /** setupgeosets.js's hook: one geoset's levels, or null to draw it as authored throughout.
- *  `faces` are triangle indices, `positions` xyz, `size` the model's bind-pose diagonal. */
-function buildLevels(faces: Uint16Array, positions: Float32Array, size: number): Uint16Array[] | null {
+ *  `faces` are triangle indices, `positions` xyz, `size` the model's bind-pose diagonal (its
+ *  body's — the glow planes left out), `groups`/`skin` each vertex's binding. */
+function buildLevels(
+  faces: Uint16Array,
+  positions: Float32Array,
+  size: number,
+  groups?: Uint8Array,
+  skin?: Uint8Array,
+): Uint16Array[] | null {
   const tris = Math.floor(faces.length / 3);
   if (tris < MIN_TRIANGLES || !(size > 0) || faces.length % 3 || positions.length % 3) return null;
   // The hook runs INSIDE the viewer's model load: a throw here is a model that fails to load at
   // all (three human buildings did, before the clamp below), so a level that cannot be made is a
   // model drawn as authored instead — never a missing one.
   try {
+    const locks = bindingSeams(faces, positions.length / 3, groups, skin);
+    const none = new Float32Array(0);
     const out: Uint16Array[] = [];
     let useful = false;
     let prev: Uint32Array = new Uint32Array(faces);
@@ -79,7 +101,10 @@ function buildLevels(faces: Uint16Array, positions: Float32Array, size: number):
       // target is clamped to what level 1 left: `Prune` can take a level below the next one's
       // aim, and the simplifier asserts on a target longer than its input.
       const target = Math.min(prev.length, Math.floor(tris * ratio) * 3);
-      const [lod] = MeshoptSimplifier.simplify(prev, positions, 3, target, error * size, ["ErrorAbsolute", "Prune"]);
+      const flags: ("ErrorAbsolute" | "Prune")[] = ["ErrorAbsolute", "Prune"];
+      const [lod] = locks
+        ? MeshoptSimplifier.simplifyWithAttributes(prev, positions, 3, none, 0, [], locks, target, error * size, flags)
+        : MeshoptSimplifier.simplify(prev, positions, 3, target, error * size, flags);
       if (lod.length <= faces.length * (1 - MIN_SAVING)) useful = true;
       out.push(Uint16Array.from(lod));
       prev = lod;
@@ -89,4 +114,30 @@ function buildLevels(faces: Uint16Array, positions: Float32Array, size: number):
     console.warn("[modelLod] drawn as authored:", e);
     return null;
   }
+}
+
+/**
+ * The vertices the simplifier may not move: every one with a triangle that also touches a vertex
+ * of another BINDING — an SD vertex's matrix group (`groups`, one byte a vertex) or an HD vertex's
+ * four bones and weights (`skin`, eight bytes). Null when the whole geoset is one binding (a
+ * rigid piece, nothing to tear) or the binding is unknown.
+ */
+function bindingSeams(faces: Uint16Array, count: number, groups?: Uint8Array, skin?: Uint8Array): Uint8Array | null {
+  const width = groups && groups.length === count ? 1 : skin && skin.length === count * 8 ? 8 : 0;
+  if (!width) return null;
+  const bind = width === 1 ? groups! : skin!;
+  const same = (a: number, b: number): boolean => {
+    for (let k = 0; k < width; k++) if (bind[a * width + k] !== bind[b * width + k]) return false;
+    return true;
+  };
+  const locks = new Uint8Array(count);
+  let any = false;
+  for (let t = 0; t + 2 < faces.length; t += 3) {
+    const a = faces[t], b = faces[t + 1], c = faces[t + 2];
+    if (!same(a, b) || !same(b, c)) {
+      locks[a] = locks[b] = locks[c] = 1;
+      any = true;
+    }
+  }
+  return any ? locks : null;
 }

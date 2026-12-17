@@ -22364,11 +22364,16 @@ export class MapViewerScene {
       // "Maximum Zoom:" changed under a running match (F10 → Options): a LOWER limit pulls the
       // wheel in to it at once, with the notch's own ease, rather than at the next notch. Only
       // on a CHANGE — a map's script may park the camera past the player's limit, and that is
-      // its camera, not the wheel's. A higher limit moves nothing; the wheel just goes further.
+      // its camera, not the wheel's. A camera that sat ON the old far end stays on the far end
+      // and follows a HIGHER limit out as well: it used to follow the slider only one way, so
+      // a player who dragged it down (the camera came in with it) and back up saw the slider
+      // move and nothing else ("it just slides from side to side with no effect"). A camera
+      // the wheel has brought in closer than the far end is left where it is.
       const limit = zoomMax();
       if (limit !== this.seenZoomMax) {
+        const atFar = Math.abs(this.playerDistance - this.seenZoomMax) <= 0.5;
         this.seenZoomMax = limit;
-        if (this.userControl && this.playerDistance > limit + 0.5) this.setZoomStop(0);
+        if (this.userControl && (this.playerDistance > limit + 0.5 || atFar)) this.setZoomStop(0);
       }
       if (this.zoomT < 1) {
         this.zoomT = Math.min(1, this.zoomT + dt / MapViewerScene.ZOOM_EASE);

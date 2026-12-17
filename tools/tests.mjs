@@ -40,6 +40,7 @@ export const SUITES = {
     "render-terrain-cull-test.cjs",
     "render-doodad-scale-test.cjs",
     "render-model-pick-test.cjs",
+    { file: "render-model-lod-test.cjs", data: true },
     "render-emitter-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },
     "sim-targeting-test.cjs",

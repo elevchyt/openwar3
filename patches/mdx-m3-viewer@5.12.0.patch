@@ -2278,7 +2278,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
      }
  }
 diff --git a/dist/cjs/viewer/handlers/mdx/emittergroup.js b/dist/cjs/viewer/handlers/mdx/emittergroup.js
-index b87c2cd3e16a32ec15ffe64e7b545a22ed9a2591..71cc24b7d0c72c2536c1c3f548b443263eba5b83 100644
+index b87c2cd3e16a32ec15ffe64e7b545a22ed9a2591..7c43a3caed3a89227fea193ca59954574c426405 100644
 --- a/dist/cjs/viewer/handlers/mdx/emittergroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/emittergroup.js
 @@ -1,6 +1,67 @@
@@ -2467,7 +2467,7 @@ index 29a39886b1399851ab3ba4463236d1be9bbda600..687f8f744451dc607d189c5b57700189
          this.dontInheritTranslation = (flags & 1 /* DontInheritTranslation */) > 0;
          this.dontInheritRotation = (flags & 4 /* DontInheritRotation */) > 0;
 diff --git a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
-index f99a7bfa398290e89ccd13ed7e1490808a1d3185..dbda1c8c9f4054cd0511b7b0966fb9c06fd5f80e 100644
+index f99a7bfa398290e89ccd13ed7e1490808a1d3185..3b879d1735c546231ef4bc1b081cbd0d5b285a6b 100644
 --- a/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 +++ b/dist/cjs/viewer/handlers/mdx/geometryemitterfuncs.js
 @@ -49,7 +49,7 @@ exports.EMITTER_EVENT_TEXTURE_OFFSET = 10000;
@@ -4740,10 +4740,10 @@ index 19c4e0808e4ed2ddfbdbabd3b5c79146853434e1..3a6cf4167d3f38182a8d1600a4797661
      KLAV: 0 /* DontInterp */,
      KATV: 0 /* DontInterp */,
 diff --git a/dist/cjs/viewer/handlers/mdx/setupgeosets.js b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
-index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..28f2c2c2510c0579d7fd28218e6726d103a9b512 100644
+index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..fc633fd893ddd479e4c7260ab5069d3c751c631f 100644
 --- a/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 +++ b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
-@@ -12,6 +12,57 @@ function setupGeosets(model, geosets) {
+@@ -12,6 +12,83 @@ function setupGeosets(model, geosets) {
          let skinBytes = 0;
          let faceBytes = 0;
          const skinTypes = [];
@@ -4784,11 +4784,37 @@ index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..28f2c2c2510c0579d7fd28218e6726d1
 +        const lodBuild = model.viewer.ow3Lod && video && video.lodBuild && model.ow3Aabb ? video.lodBuild : null;
 +        const lodLevels = [];
 +        if (lodBuild) {
-+            const size = Math.hypot(aabb[3] - aabb[0], aabb[4] - aabb[1], aabb[5] - aabb[2]);
++            // The error is measured against the BODY, not against everything drawn: a hero's team
++            // glow is a flat plane several times the hero's width (311 units under a 125-unit
++            // Khadgar, 475 against the Archmage's 287), and boxed in it loosened every hero's
++            // tolerance 1.5-2.2x. A geoset flagged Unselectable (selection flag 4) is exactly
++            // those planes, so it is left out of the size; a model that is nothing else keeps it.
++            const body = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
++            for (let i = 0, l = geosets.length; i < l; i++) {
++                const geoset = geosets[i];
++                if ((geoset.lod === 0 || geoset.lod === -1) && !(geoset.selectionFlags & 4)) {
++                    const v = geoset.vertices;
++                    for (let j = 0, n = v.length; j < n; j += 3) {
++                        for (let k = 0; k < 3; k++) {
++                            const c = v[j + k];
++                            if (c < body[k]) {
++                                body[k] = c;
++                            }
++                            if (c > body[k + 3]) {
++                                body[k + 3] = c;
++                            }
++                        }
++                    }
++                }
++            }
++            const box = body[0] <= body[3] ? body : aabb;
++            const size = Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]);
 +            for (let i = 0, l = geosets.length; i < l; i++) {
 +                const geoset = geosets[i];
 +                if ((geoset.lod === 0 || geoset.lod === -1) && geoset.faceTypeGroups[0] === 4) {
-+                    const levels = lodBuild(geoset.faces, geoset.vertices, size);
++                    // The vertex's BINDING rides along (its matrix group, or an HD model's four
++                    // bones and weights), so no edge between two bindings is ever collapsed.
++                    const levels = lodBuild(geoset.faces, geoset.vertices, size, geoset.vertexGroups, geoset.skin);
 +                    if (levels) {
 +                        lodLevels[i] = levels;
 +                        for (const level of levels) {
@@ -4801,7 +4827,7 @@ index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..28f2c2c2510c0579d7fd28218e6726d1
          for (let i = 0, l = geosets.length; i < l; i++) {
              const geoset = geosets[i];
              if (geoset.lod === 0 || geoset.lod === -1) {
-@@ -148,6 +199,19 @@ function setupGeosets(model, geosets) {
+@@ -148,6 +225,19 @@ function setupGeosets(model, geosets) {
                  // Faces.
                  gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, faceOffset, faces);
                  faceOffset += faces.byteLength;
@@ -6820,7 +6846,7 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..f861574df1c82d96c15778ba67dc48ea
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..391f4ecfed2832fd02bb7eeaf78872de69f1a926 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..37e79135954a9efc491ee316e874e517c1499294 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,8 @@ const gl_matrix_1 = require("gl-matrix");
