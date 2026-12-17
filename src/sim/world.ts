@@ -2136,6 +2136,10 @@ export interface SimUnit {
   // "Attack"/"Attack 2"; HeroMountainKing.mdx has "Attack Slam" + "Attack Slam Alternate"
   // for Bash/Avatar). The clip is chosen when the swing begins, so the roll must be too.
   swingCrit: boolean; // Critical Strike (AOcr) hit this swing — dealDamage multiplies it
+  /** The ONE multiplier the crit rolled at the swing's start carries (the highest of the
+   *  sources that fired — see rollCriticalStrike). 0 = not rolled here: applyCriticalStrike
+   *  falls back on the best source the unit holds. */
+  swingCritMult?: number;
   swingBash: boolean; // Bash (AHbh) procced this swing — dealDamage adds its bonus + stuns
   swingPulverize: boolean; // Pulverize (Awar) procced this swing — dealDamage splashes it
   swingSlam: boolean; // this swing shows "Attack Slam": a crit, a bash, a pulverize, or the Wind Walk backstab
@@ -17292,7 +17296,9 @@ export class SimWorld {
    *
    *  Items have no ranks: every item ability row is `levels = 1`, so level 1 is the only
    *  level there is. Slot order decides which of two copies answers, which is the same rule
-   *  the orbs already use (src/sim/orbs.ts) — WC3 does not stack two Talismans of Evasion. */
+   *  the orbs already use (src/sim/orbs.ts). A passive whose copies DO each count — two
+   *  Talismans of Evasion are two rolls (tryEvade), two crit items two crits (critSources) —
+   *  walks the inventory itself. */
   private itemAbility(u: SimUnit, code: string): { def: AbilityDef; level: AbilityLevel } | null {
     if (!u.inventory.length || !this.itemReg || !this.abilities) return null;
     for (const held of u.inventory) {
@@ -27183,9 +27189,9 @@ export class SimWorld {
     // — so a force-attack on your own unit never crits (and so never slams). The same list
     // names no `structure` either, and a BUILDING is not "ground" (targsKindError): the
     // Blademaster's Critical Strike does not land on a Town Hall, which is the game's own
-    // reading of that row (critMayProcOn). Drunken Brawler's row is `_` — no kinds at all —
+    // reading of that row (critSources' per-row `targsAdmit`). Drunken Brawler's row is `_` — no kinds at all —
     // and so is left as unrestricted as the data leaves it.
-    u.swingCrit = !w.ranged && this.hostile(u, t) && this.critMayProcOn(u, t) && this.rollCriticalStrike(u);
+    u.swingCrit = !w.ranged && this.hostile(u, t) && this.rollCriticalStrike(u, t);
     // Bash (AHbh) rolls here for the same reason crit does — the Mountain King's
     // "Attack Slam" clip is picked as the swing begins. Unlike crit it is NOT melee-only
     // (the item Bash AIbx sits happily on a ranged hero), but like crit it only procs on
@@ -30985,25 +30991,52 @@ export class SimWorld {
     return dmg * (1 - share) + per; // target keeps the unshared part + its own slice
   }
 
-  /** The Critical Strike level-data the unit carries, from EITHER row the effect ships as —
-   *  the Blademaster's AOcr or the Pandaren Brewmaster's ANdb (Drunken Brawler), which the
-   *  meta table declares as one field group (see isCriticalStrikeCode). A unit is not
-   *  expected to hold both; the first one found wins. */
-  private criticalStrikeLevel(u: SimUnit): AbilityLevel | null {
-    if (!this.abilities) return null;
+  /** Every CRITICAL STRIKE the unit carries, from EITHER row the effect ships as — the
+   *  Blademaster's AOcr or the Pandaren Brewmaster's ANdb (Drunken Brawler), which the meta
+   *  table declares as one field group (see isCriticalStrikeCode) — learned or CARRIED: an
+   *  item's crit (`AIcs`, code = AOcr) is the same row shape, and every copy in the inventory
+   *  is a source of its own.
+   *
+   *  A LIST, not "the first one found", because the sources are independent: "Critical strike
+   *  chance runs separately so 2 abilities of 50% crit chance will sometimes crit twice or not
+   *  crit at all" (Wietlol, hiveworkshop 263745 "Do these Stack?"). A Brewmaster with a crit
+   *  item, or a map hero with Critical Strike AND Drunken Brawler, rolls both. */
+  private critSources(u: SimUnit): { def: AbilityDef; level: AbilityLevel }[] {
+    const out: { def: AbilityDef; level: AbilityLevel }[] = [];
+    if (!this.abilities) return out;
     for (const ab of u.abilities) {
       if (ab.level < 1 || !isCriticalStrikeCode(ab.code)) continue;
       const def = this.abilityDefOf(ab);
-      const lvl = def?.levelData[Math.min(ab.level, def.levelData.length) - 1];
-      if (lvl) return lvl;
+      const level = def?.levelData[Math.min(ab.level, def.levelData.length) - 1];
+      if (def && level) out.push({ def, level });
     }
-    return null;
+    if (u.inventory.length && this.itemReg) {
+      for (const held of u.inventory) {
+        if (!held) continue;
+        for (const abilId of this.itemAbilitiesOf(held)) {
+          const def = this.itemAbilityDefOf(held.id, abilId);
+          const level = def?.levelData[0]; // item rows have one level
+          if (def && level && isCriticalStrikeCode(def.code)) out.push({ def, level });
+        }
+      }
+    }
+    return out;
   }
 
   /**
-   * Critical Strike (AOcr / ANdb): roll dataA "Chance to Critical Strike" for a swing about
-   * to begin. Rolled at the swing's START, not at the blow, so the strike can animate as one
-   * (see swingCrit/swingSlam); dealDamage spends the result via applyCriticalStrike.
+   * Critical Strike (AOcr / ANdb): roll a swing about to begin. Rolled at the swing's START,
+   * not at the blow, so the strike can animate as one (see swingCrit/swingSlam); dealDamage
+   * spends the result via applyCriticalStrike.
+   *
+   * EACH source rolls its own dataA "Chance to Critical Strike", asked only where its own
+   * Targets Allowed admits `t` — so carrying two raises the odds of a crit (Wietlol, hive
+   * 263745). What two that fire on ONE swing do NOT do is stack: "occasionally they will
+   * double-proc … but actually only dealing a single crits worth of damage" (Blizzard forums,
+   * "Critical strike stacking and other issues in Reforged", 2019 — two x2 crits on one unit).
+   * So the swing carries one multiplier, and which of two DIFFERENT ones wins is no source's
+   * — the highest is OURS (`swingCritMult`). Wietlol's table sums the bonuses instead
+   * (x2 + x2.5 = x3.5); it is arithmetic in a post, against an observation of the client, and
+   * the observation wins.
    *
    * dataA is a PERCENT, not a fraction: AbilityMetaData.slk gives Ocr1 `data=1` (→ dataA)
    * with `maxVal=100`, and AOcr carries DataA1..4 = 15 — the Blademaster's 15% (ANdb carries
@@ -31011,46 +31044,40 @@ export class SimWorld {
    * stores 0.1, so the two conventions genuinely differ within one table; read the meta,
    * don't assume — and Drunken Brawler carries BOTH fields, which is what makes it one
    * ability rather than a crit bolted to an evasion (see tryEvade).
-   */
-  private rollCriticalStrike(u: SimUnit): boolean {
-    // "The Blademaster can still attack while casting Bladestorm, but Critical Strike is
-    // disabled" (classic.battle.net, Blademaster).
-    if (u.buffs.some((b) => b.group === BLADESTORM_GROUP)) return false;
-    const lvl = this.criticalStrikeLevel(u);
-    if (!lvl) return false;
-    const chance = this.dataOf(lvl, 0) / 100; // dataA — "Chance to Critical Strike" (%)
-    return chance > 0 && this.rng() < chance;
-  }
-
-  /**
-   * May this unit's Critical Strike proc on `t` at all — the row's own Targets Allowed,
-   * asked of what the target IS (targsKindError, the same air/ground/structure reading a
-   * weapon slot gets).
    *
    * `[AOcr] targs1 = air,ground,enemy,neutral`: no `structure`, and a building is not
    * "ground", so the Blademaster never crits a building — a rank-3 x4 on a Town Hall was the
    * bug. `[ANdb]` (Drunken Brawler) carries `_`, no kinds, and the data is followed there
-   * too: an empty list restricts nothing. Read off the row the unit actually holds, so a
-   * map that retunes it retunes this.
+   * too: an empty list restricts nothing. Read off each row the unit actually holds, so a
+   * map that retunes one retunes it alone.
    */
-  private critMayProcOn(u: SimUnit, t: SimUnit): boolean {
-    if (!this.abilities) return false;
-    for (const ab of u.abilities) {
-      if (ab.level < 1 || !isCriticalStrikeCode(ab.code)) continue;
-      const def = this.abilityDefOf(ab);
-      if (def) return this.targsAdmit(t, def.targetFlags); // the same "first one found" criticalStrikeLevel reads
+  private rollCriticalStrike(u: SimUnit, t?: SimUnit): boolean {
+    u.swingCritMult = 0;
+    // "The Blademaster can still attack while casting Bladestorm, but Critical Strike is
+    // disabled" (classic.battle.net, Blademaster).
+    if (u.buffs.some((b) => b.group === BLADESTORM_GROUP)) return false;
+    let mult = 0;
+    for (const src of this.critSources(u)) {
+      if (t && !this.targsAdmit(t, src.def.targetFlags)) continue;
+      const chance = this.dataOf(src.level, 0) / 100; // dataA — "Chance to Critical Strike" (%)
+      // Every source draws, in a fixed order, whether or not an earlier one fired: they are
+      // independent rolls, and a replay must draw the same numbers.
+      if (chance > 0 && this.rng() < chance) mult = Math.max(mult, this.dataOf(src.level, 1, 2));
     }
-    return false;
+    u.swingCritMult = mult;
+    return mult > 0;
   }
 
   /** Critical Strike (AOcr / ANdb): multiply a swing the roll already marked as a crit by
    *  dataB "Damage Multiplier" (AOcr DataB1..4 = 2/3/4/4 — the Blademaster's x2/x3/x4; ANdb
-   *  carries the same 2/3/4 for Drunken Brawler). */
+   *  carries the same 2/3/4 for Drunken Brawler) — ONCE, by the multiplier the roll chose
+   *  (rollCriticalStrike: two crits firing together deal one crit's worth). A crit marked
+   *  without the roll (a script, a test) takes the best multiplier the unit holds. */
   private applyCriticalStrike(attacker: SimUnit, damage: number): number {
     if (!attacker.swingCrit) return damage;
-    const lvl = this.criticalStrikeLevel(attacker);
-    if (!lvl) return damage;
-    return damage * this.dataOf(lvl, 1, 2); // dataB — damage multiplier
+    let mult = attacker.swingCritMult ?? 0;
+    if (!(mult > 0)) for (const src of this.critSources(attacker)) mult = Math.max(mult, this.dataOf(src.level, 1, 2));
+    return mult > 0 ? damage * mult : damage; // dataB — damage multiplier
   }
 
   /** Evasion: dataA chance for the DEFENDER to dodge a physical attack.
@@ -31115,11 +31142,32 @@ export class SimWorld {
     this.combatTexts.push({ kind: "miss", unitId: "id" in at ? at.id : 0, x: at.x, y: at.y, text: "", colorSlot: -1, forPlayer: -1 });
   }
 
+  /** Evasion, from EVERY source the defender has: its own Evasion (AEev, dataA), each
+   *  Talisman of Evasion it carries (`AIev`, code = AEev — one per copy), and the dodge half of
+   *  any Critical Strike row (Drunken Brawler's dataD; a Blademaster's AOcr has 0 there).
+   *
+   *  They do not ADD (two 15% talismans are not 30%): each source rolls on its own and one
+   *  success is a dodge, "when you evade an attack multiple times, you still have the same
+   *  effect", so the chance is 1 − Π(1 − p) (Wietlol, hiveworkshop 263745 "Do these Stack?").
+   *  Drawn as ONE number against that product — the same distribution as a draw per source,
+   *  and one draw a replay has to agree on. */
   private tryEvade(target: SimUnit): boolean {
-    const evasion = this.passiveLevelData(target, "AEev");
-    const brawler = evasion ? null : this.criticalStrikeLevel(target);
-    // A Blademaster falls through to here too and correctly dodges nothing: AOcr's dataD is 0.
-    const chance = evasion ? this.dataOf(evasion, 0) : brawler ? this.dataOf(brawler, 3) : 0;
+    let pass = 1; // the chance that every source fails
+    const take = (p: number) => { if (p > 0) pass *= 1 - Math.min(1, p); };
+    const own = this.unitPassiveLevel(target, "AEev");
+    if (own) take(this.dataOf(own, 0));
+    if (target.inventory.length && this.itemReg && this.abilities) {
+      for (const held of target.inventory) {
+        if (!held) continue;
+        for (const abilId of this.itemAbilitiesOf(held)) {
+          const def = this.itemAbilityDefOf(held.id, abilId);
+          const level = def?.levelData[0];
+          if (def && level && def.code === "AEev") take(this.dataOf(level, 0));
+        }
+      }
+    }
+    for (const src of this.critSources(target)) take(this.dataOf(src.level, 3)); // Ocr4 "Chance to Evade"
+    const chance = 1 - pass;
     return chance > 0 && this.rng() < chance;
   }
 

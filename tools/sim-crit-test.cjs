@@ -33,8 +33,10 @@ const Acdb = abil("Acdb", "ANdb", [[10, 2, 0, 0.07]]);
 const ACct = abil("ACct", "AOcr", [[20, 2, 0, 0]]);
 // Evasion is its OWN ability, and its chance sits in dataA as a fraction.
 const AEev = abil("AEev", "AEev", [[0.1], [0.2], [0.3]]);
+// The Talisman of Evasion's item row: its own alias, Evasion's `code`, one level of 15%.
+const AIev = abil("AIev", "AEev", [[0.15]]);
 
-const ABILITIES = Object.fromEntries([AOcr, ANdb, Acdb, ACct, AEev].map((a) => [a.id, a]));
+const ABILITIES = Object.fromEntries([AOcr, ANdb, Acdb, ACct, AEev, AIev].map((a) => [a.id, a]));
 
 let failed = 0;
 function check(what, got, want) {
@@ -115,6 +117,58 @@ console.log("\nDrunken Brawler's dodge is the OTHER half of the same row (dataD,
   check("rank 2 (14%) does", w.tryEvade(pm2), true);
   check("Evasion still reads its own dataA", w.tryEvade(dh), false); // 0.1 < 0.1 is false
   check("a Blademaster dodges nothing", w.tryEvade(bm), false);
+}
+
+console.log("\nseveral sources: every one rolls, and one dodge / ONE crit multiplier is all a blow gets");
+{
+  // Two Talismans of Evasion (AIev, code = AEev, 15%) are 1 − 0.85² = 27.75%, not 30% and not 15%.
+  // (Wietlol, hiveworkshop 263745: each evasion rolls; succeeding twice is the same as once.)
+  const w = world(0.27);
+  const tal = () => ({ id: nextId++, typeId: "evtl" });
+  w.itemReg = {};
+  w.itemAbilitiesOf = () => ["AIev"];
+  w.itemAbilityDefOf = () => AIev;
+  const one = unit(w, { isHero: true, inventory: [tal()] });
+  const two = unit(w, { isHero: true, inventory: [tal(), tal()] });
+  check("one Talisman (15%) misses a 0.27 roll", w.tryEvade(one), false);
+  check("two Talismans (27.75%) dodge it", w.tryEvade(two), true);
+  const w2 = world(0.278);
+  w2.itemReg = {}; w2.itemAbilitiesOf = () => ["AIev"]; w2.itemAbilityDefOf = () => AIev;
+  const two2 = unit(w2, { isHero: true, inventory: [tal(), tal()] });
+  check("…but they do not ADD to 30% (0.278 is not dodged)", w2.tryEvade(two2), false);
+}
+{
+  // Evasion no longer hides Drunken Brawler's dodge: AEev 10% + ANdb rank 3 21% = 1 − 0.9 × 0.79 = 28.9%.
+  const w = world(0.25);
+  const both = unit(w, { isHero: true, abilities: [skill("AEev", 1), skill("ANdb", 3)] });
+  const dhOnly = unit(w, { isHero: true, abilities: [skill("AEev", 1)] });
+  check("Evasion + Drunken Brawler both roll (28.9% dodges 0.25)", w.tryEvade(both), true);
+  check("Evasion alone (10%) does not", w.tryEvade(dhOnly), false);
+}
+{
+  // A crit ITEM rolls (it was never asked before) — and beside a hero's own crit both roll.
+  const w = world(0.17);
+  w.itemReg = {}; w.itemAbilitiesOf = () => ["ACct"]; w.itemAbilityDefOf = () => ACct; // 20% ×2
+  const bm = unit(w, { isHero: true, abilities: [skill("AOcr", 3)], inventory: [{ id: nextId++, typeId: "ocsb" }] });
+  check("a carried crit item fires where AOcr's 15% would not", w.rollCriticalStrike(bm), true);
+  bm.swingCrit = true; // engage() stores the roll here
+  check("…with the item's own multiplier (×2), not the hero's ×4", w.applyCriticalStrike(bm, 50), 100);
+}
+{
+  // Both fire on one swing: ONE crit's worth — the higher — never ×4 × ×2 nor ×4 + ×2.
+  const w = world(0.01);
+  w.itemReg = {}; w.itemAbilitiesOf = () => ["ACct"]; w.itemAbilityDefOf = () => ACct;
+  const bm = unit(w, { isHero: true, abilities: [skill("AOcr", 3)], inventory: [{ id: nextId++, typeId: "ocsb" }] });
+  let draws = 0; const r = w.rng; w.rng = () => { draws++; return r(); };
+  check("a double proc is a crit", w.rollCriticalStrike(bm), true);
+  check("…every source drew its own roll", draws, 2);
+  bm.swingCrit = true;
+  check("…and deals ONE multiplier, the highest (×4)", w.applyCriticalStrike(bm, 50), 200);
+  // Critical Strike + Drunken Brawler on one hero (a map can give it both).
+  const both = unit(w, { isHero: true, swingCrit: false, abilities: [skill("AOcr", 1), skill("ANdb", 2)] });
+  check("Critical Strike + Drunken Brawler: both roll", w.rollCriticalStrike(both), true);
+  both.swingCrit = true;
+  check("…and the swing is ×3 (the higher), not ×6 or ×5", w.applyCriticalStrike(both, 50), 150);
 }
 
 console.log("\na crit prints the damage DEALT in red, with an exclamation mark");
