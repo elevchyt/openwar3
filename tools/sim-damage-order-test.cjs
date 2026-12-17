@@ -115,6 +115,39 @@ console.log("\na swing a script zeroed still CONNECTED: its on-hit effects land 
   check("an evaded swing carries no poison", dh.buffs.some((b) => b.kind === "dot"), false);
 }
 
+console.log("\nBash rides a RANGED shot too, and an evaded blow stuns nobody");
+{
+  // A missile slot (an Eredar Warlock, a Mountain King's orb-woken shot): the shot carries the
+  // bash from the loosing, lands the 25 ahead of itself and stuns where it hits.
+  const bow = { ...weapon(), ranged: true, weaponType: "missile", attackType: "pierce", missileSpeed: 900, launchX: 0, launchY: 0, launchZ: 0, impactZ: 0, targetCount: 1, areaFull: 0, splashTargets: [] };
+  const shoot = (foeOver = {}) => {
+    const w = world();
+    const sh = unit(w, { isHero: true, facing: 0, radius: 16, flyHeight: 0, abilities: [skill("AHbh")], swingBash: true });
+    const foe = unit(w, { owner: 1, team: 1, x: 200, radius: 16, flyHeight: 0, cloaked: false, devouring: 0, devouredBy: 0, garrisonHost: 0, constructing: 0, inMine: false, ...foeOver });
+    sh.swingTargetId = foe.id;
+    const seen = [];
+    w.damageHook = (phase, blow) => { if (phase === "damaging") seen.push([blow.amount, blow.isAttack]); };
+    w.spawnProjectile(sh, foe, bow);
+    for (let i = 0; i < 20 && w.projectiles.size; i++) w.tickProjectiles(0.1);
+    return { foe, seen };
+  };
+  const { foe, seen } = shoot();
+  check("the shot lands the 25 bonus first, then itself", seen, [[25, false], [100, true]]);
+  check("…and stuns what it hit", foe.buffs.some((b) => b.kind === "stun"), true);
+  check("…a magic-immune one included", shoot({ magicImmune: true }).foe.buffs.some((b) => b.kind === "stun"), true);
+}
+{
+  const w = world();
+  w.rng = () => 0; // every roll succeeds — the Evasion included
+  const ev = { ...abil("AEev", "AEev", { data: [1] }) };
+  w.abilities = { get: (id) => (id === "AEev" ? ev : ABILITIES[id]), all: () => [...Object.values(ABILITIES), ev] };
+  const mk = unit(w, { isHero: true, abilities: [skill("AHbh")], swingBash: true });
+  const dh = unit(w, { owner: 1, team: 1, isHero: true, abilities: [{ id: "AEev", code: "AEev", level: 1, cooldownLeft: 0, autocastOn: false }] });
+  w.dealDamage(mk, dh, weapon());
+  check("an EVADED bashing swing stuns nobody", dh.buffs.some((b) => b.kind === "stun"), false);
+  check("…and lands no bonus either", dh.hp, 1000);
+}
+
 console.log("\nStorm Bolt and Firebolt send 0-damage event hits beside the real one (fact 37, #414)");
 {
   // Storm Bolt `AHtb` DataA 100, Firebolt `ANfb` DataA 100, Hurl Boulder `ACtb` on Storm Bolt's

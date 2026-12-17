@@ -317,6 +317,12 @@ export interface SimProjectile extends MissileFlight {
    *  pulverizes too: in Test of Balance v1.24 a ranged hero's Pulverize (`A0JT`, a plain `Awar`
    *  with its numbers changed) stomps at the unit its missile hit, filmed on the real client. */
   pulverize?: boolean;
+  /** This shot BASHES (`AHbh`, rolled as the swing began — see swingBash): the Damage Bonus it
+   *  lands ahead of the shot, fixed at the loosing, and the stun applied where it hits. A ranged
+   *  bash is real — the Eredar Warlock is a stock ranged creep with Bash, and 2.0.3's "Mountain
+   *  King Bash will now be able to stun magic immune air units when attacking with an orb"
+   *  (Liquipedia, Bash) is his orb-woken RANGED shot bashing beside the orb. */
+  bash?: { bonus: number };
   /** A missile that CARRIES nothing: the magic a Destroyer devours or absorbs, flying from the
    *  unit it was taken off back to the Destroyer (SpellApi.missileBack). It lands and dies. */
   visual?: boolean;
@@ -27216,6 +27222,11 @@ export class SimWorld {
     // something it may target: AHbh's targs1 is "ground,air" with no `friend`, so a
     // force-attack on your own unit never bashes.
     u.swingBash = this.hostile(u, t) && !t.invulnerable && this.rollBash(u);
+    // …and on a RANGED swing a crit takes its place: there "crit and bash become buff placers"
+    // (Death Adder), and "Critical Strike overrides any orb or buff placer as it's #1 priority
+    // … a 25% bash, a 15% critical … critical strike will deny them ALL and just fire off a
+    // critical" (Apheraz Lucent) — both hiveworkshop 265979. A melee swing keeps both.
+    if (w.ranged && u.swingCrit) u.swingBash = false;
     // Pulverize (Awar) rolls here too: `[Awar]` and `[ACpv]` both carry `Animnames=slam`
     // (OrcAbilityFunc / NeutralAbilityFunc), so a swing that will pulverize is SHOWN as one —
     // the Tauren's and the Sea Giants' "Attack Slam". A RANGED swing rolls it too and its
@@ -28399,6 +28410,7 @@ export class SimWorld {
       damage: (crit ? this.applyCriticalStrike(u, this.rollDamage(w)) : this.rollDamage(w)) + bonus,
       crit: crit || undefined,
       pulverize: (u.swingPulverize && u.swingTargetId === t.id) || undefined,
+      bash: u.swingBash && u.swingTargetId === t.id ? { bonus: this.bashDamageBonus(u) } : undefined,
       art: this.orbMissileArt(resolved) || w.missileArt,
       attackType: w.attackType,
       weaponSound: w.weaponSound,
@@ -28855,8 +28867,10 @@ export class SimWorld {
           // bursts at a reduced share (see applyAreaSplash) — so its one roll is made here, for
           // the struck unit and the rings alike, and `applyDamage` is told not to roll again.
           const share = p.splash ? this.splashHitShare(this.units.get(p.sourceId), t, undefined, p.attackType) : 1;
-          const dealt = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash);
-          const connected = this.attackConnected(dealt); // before the splash's own blows overwrite it
+          const struck = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash, p.bash?.bonus ?? 0);
+          const bashed = this.bashDealt; // the bash's own hit, landed just ahead of the shot
+          const dealt = struck + bashed; // as dealDamage counts a melee blow
+          const connected = this.attackConnected(struck) || bashed > 0; // before the splash's own blows overwrite it
           if (p.crit && dealt > 0) this.combatTexts.push({ kind: "crit", unitId: t.id, x: t.x, y: t.y, text: `${Math.round(dealt)}!`, colorSlot: -1, forPlayer: -1 });
           if (p.splash) this.applyMissileSplash(p, t, share);
           // The blow this missile struck is ITS hit: tag it with the art that flew, so the noise
@@ -28870,6 +28884,9 @@ export class SimWorld {
           const shooter = this.units.get(p.sourceId);
           if (shooter) this.applyPillage(shooter, t, dealt); // ranged Pillage (Raider) off a struck building
           if (shooter && p.pulverize && dealt > 0) this.applyPulverize(shooter, t); // a ranged Pulverize, around what it struck
+          // A ranged Bash's stun — a magic-immune unit included, as a melee bash's (the developer's
+          // call; 2.0.3's patch note says the same for the Mountain King's orb shot).
+          if (shooter && p.bash && connected) this.applyBash(shooter, t);
           if (p.spill) this.applySpill(p, t); // Storm Hammers / Impaling Bolt carry on down the line
           if (p.bounce) this.bounceOn(p, t); // a glaive leaves again for the next body
           this.sendSpiderBack(shooter, t, p); // a Crypt Fiend's spider comes home (Aspa)
@@ -30001,7 +30018,11 @@ export class SimWorld {
     this.applyPillage(attacker, target, dealt); // Pillage: gold off a struck enemy building
     // Bash: rolled when the swing began (see engage), spent here on the blow that landed — a
     // blow a script took to 0 included ("Bash still stuns", fact 36).
-    if (attacker.swingBash) this.applyBash(attacker, target);
+    // …only on a blow that CONNECTED: an evaded or missed swing is a miss and carries nothing
+    // (the bonus already rode the same gate — applyDamage lands it after the evade roll). A blow
+    // a script took to 0 still stuns ("Bash still stuns", fact 36; attackConnected), and so does
+    // one the bonus alone finished.
+    if (attacker.swingBash && (connected || dealt > struck)) this.applyBash(attacker, target);
   }
 
   /** Pillage (Asal): a landed attack on an enemy BUILDING gains its owner gold equal to dataA
