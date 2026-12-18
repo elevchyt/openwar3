@@ -361,6 +361,8 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
       const [cx, cy] = sim.grid.worldToCell(x, y);
       if (pathingType === 3) return !sim.grid.buildable(cx, cy); // PATHING_TYPE_BUILDABILITY
       if (pathingType === 2) return !sim.grid.walkable(cx, cy, "air"); // …FLYABILITY
+      if (pathingType === 6) return !sim.grid.walkable(cx, cy, "water"); // …FLOATABILITY
+      if (pathingType === 7) return !sim.grid.walkable(cx, cy, "amphibious"); // …AMPHIBIOUSPATHING
       return !sim.grid.walkable(cx, cy, "ground"); // …WALKABILITY
     },
     // --- per-unit flags (7.17) ---

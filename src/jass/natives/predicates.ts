@@ -36,11 +36,18 @@ interface ForceLike { players: Set<number> }
 const loc = (c: NativeCtx, v: JassValue): { x: number; y: number } | undefined =>
   c.rt.data<{ x: number; y: number }>(v);
 
-/** common.j's `pathingtype` indices (290–297). Only the three our grid actually carries a bit
+/** common.j's `pathingtype` indices (290–297). Only the five our grid actually carries a bit
  *  for are answered; the rest say so once rather than inventing a "no". */
 const PATHING_WALKABILITY = 1;
 const PATHING_FLYABILITY = 2;
 const PATHING_BUILDABILITY = 3;
+/** The wpm's `NoWater` bit (sim/pathing.ts): deep water a hull sails, and land OR water. A map
+ *  asks it to keep a spawn off the sea — Founders of the North makes each wolf, deer and rabbit
+ *  and removes it again unless `IsTerrainPathable(…, FLOATABILITY)` is TRUE (no water there);
+ *  answered `false` for "unknown", that read as water everywhere and no animal ever stayed. */
+const PATHING_FLOATABILITY = 6;
+const PATHING_AMPHIBIOUS = 7;
+const ANSWERED = new Set([PATHING_WALKABILITY, PATHING_FLYABILITY, PATHING_BUILDABILITY, PATHING_FLOATABILITY, PATHING_AMPHIBIOUS]);
 
 export function registerPredicateNatives(rt: Runtime): void {
   // --- identity and ownership ---
@@ -215,8 +222,8 @@ export function registerPredicateNatives(rt: Runtime): void {
   // answers backwards, which is worse than answering nothing.
   def(rt, "IsTerrainPathable", (c, a) => {
     const type = c.rt.enumIndex(a[2]);
-    if (type !== PATHING_WALKABILITY && type !== PATHING_FLYABILITY && type !== PATHING_BUILDABILITY) {
-      // Amphibious / blight / peon-harvest / floatability / ANY have no bit of their own in our
+    if (!ANSWERED.has(type)) {
+      // Blight / peon-harvest / ANY have no bit of their own in our
       // grid. Say so once; do not answer "pathable" for a question we did not ask the ground.
       c.rt.warnOnce(`IsTerrainPathable:${type}`, "this pathing type has no bit in our grid — reported pathable");
       return jBool(false);

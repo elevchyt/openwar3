@@ -877,6 +877,26 @@ endfunction
 }
 
 {
+  console.log('--- IsTerrainPathable answers FLOATABILITY and AMPHIBIOUS off the ground ---');
+  // TRUE means NOT pathable. Founders of the North removes each animal it spawns unless
+  // FLOATABILITY is TRUE there (dry land); a blanket `false` read as water everywhere.
+  const asked = [];
+  const hooks = { isTerrainPathable: (x, y, t) => (asked.push(t), x > 0) };
+  const { call } = boot(`
+function Float takes real x returns boolean
+    return IsTerrainPathable(x, 0., ConvertPathingType(6))
+endfunction
+function Amph takes real x returns boolean
+    return IsTerrainPathable(x, 0., ConvertPathingType(7))
+endfunction
+`, { hooks });
+  const r = (n) => [{ k: 'real', n }];
+  check('floatability on land (no water) is TRUE', call('Float', r(100)), true);
+  check('…and on water FALSE', call('Float', r(-100)), false);
+  check('amphibious reaches the ground too', `${call('Amph', r(100))} ${asked.join(',')}`, 'true 6,6,7');
+}
+
+{
   console.log('--- a region is 32×32 cells, copied when the rect is added (#424) ---');
   // Hive "Game & Editor — Facts Megathread" fact 21, measured on Reforged 3.0.x.
   const { call } = boot(`
