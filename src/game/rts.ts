@@ -685,6 +685,12 @@ const CAST_ANIM_STAND = new Set(["Arpl", "Arpm", "Aent"]);
  *  (Units\CommonAbilityFunc.txt / CommonAbilityStrings.txt). `Bvul` is the same thing for
  *  invulnerability. Only consulted when the buff named no row of its own. */
 const KIND_BUFF_ROW: Record<string, string> = { stun: "BPSE", invuln: "Bvul" };
+/** Does the model mark clip `seq` as LOOPING (no MDX NonLooping flag)? Read off the instance's
+ *  own model, as the viewer's clock does when it decides whether a clip wraps. */
+function seqLoops(e: { unit: { instance: { model?: unknown } } }, seq: number): boolean {
+  const s = (e.unit.instance.model as { sequences?: { nonLooping?: number }[] } | undefined)?.sequences?.[seq];
+  return s !== undefined && s.nonLooping === 0;
+}
 // mdx-m3-viewer sequence loop modes, named from its ModelInstance code (its own doc
 // comment is stale). The mode is not "how many times to play" — it decides who wins
 // when the clip ends: the model's own MDX looping flag, or us.
@@ -6621,24 +6627,34 @@ export class RtsController {
           // range showed, before its first blow; that is the ready stance too.
           // …and a LOADED worker stands ready with the load still in hand, the same carry
           // rule the swing pool above follows ("Stand Ready Lumber" beside "Attack Lumber").
-          // OPEN: the plain-Stand fallback is the developer's pick for now, NOT what the real
-          // client was seen to do. Recorded on 1.30.4, a custom hero with no "Stand Ready"
-          // (attack clips that open and close on a raised guard, a Stand with the arms down)
-          // stayed STILL in the guard between swings and never took the Stand — so here each
-          // swing swaps guard ↔ Stand through the 150 ms cross-fade. Looping the swing clip
-          // instead was tried and taken back out: it had wrapped into its next punch by the
-          // time the swing came, and the same-clip restart cut that back to frame 0. Holding
-          // the last frame matched the footage but freezes a flyer's wings (see above).
+          // …EXCEPT a swing clip the MODEL marks as LOOPING (no NonLooping flag — every stock
+          // attack clip has one, an imported model often does not). The real 1.30.4 client
+          // neither resets nor leaves such a clip: it keeps playing straight through each
+          // swing and across the cooldown. Filmed with a custom hero whose 1.7 s looping
+          // "Attack - 1"/"Attack - 2" were given a 5 s cooldown, the body threw two to three
+          // punches per blow at the clip's own pace, with no jump at the blow and no ready
+          // stance. So once one is running it is left to run; a swing only STARTS one when
+          // the unit is in something else (an approach, a stand). Restarting it at frame 0
+          // was the snap, and dropping to the Stand between blows was the other one.
+          // OPEN: the plain-Stand fallback is the developer's pick, NOT the real client's. Filmed
+          // on 1.30.4, a Footman (no "Stand Ready"; a 1.0 s non-looping attack against a 1.35 s
+          // cooldown) holds the swing's last frame for the 0.35 s between and never takes its
+          // Stand — while a Wind Rider filmed the same way went on moving between its blows.
           const readyClip =
             w && w.carryGold > 0 ? e.anims.standReadyGold : w && w.carryLumber > 0 ? e.anims.standReadyLumber : e.anims.standReady;
           const ready = readyClip >= 0 ? readyClip : e.anims.stand;
-          if (u.swingSeq !== e.lastSwingSeq) {
+          const loopingSwing = isSwingClip(e.anims, e.curSeq) && seqLoops(e, e.curSeq);
+          if (u.swingSeq !== e.lastSwingSeq && loopingSwing && vs.includes(e.curSeq)) {
+            e.lastSwingSeq = u.swingSeq; // the looping clip carries on through the blow
+          } else if (u.swingSeq !== e.lastSwingSeq) {
             e.lastSwingSeq = u.swingSeq;
             const pick = vs.length > 1 ? vs[(Math.random() * vs.length) | 0] : (vs[0] ?? e.anims.attack);
             e.curSeq = pick;
             e.unit.state = WidgetState.WALK; // non-stand state prevents mdx-m3-viewer's auto-stand
             e.unit.instance.setSequence(pick); // a same-clip restart hard-cuts (no blend) to stay in phase
             e.unit.instance.setSequenceLoopMode(SequenceLoopMode.ModelDefined);
+          } else if (loopingSwing) {
+            // carries on looping across the cooldown (above)
           } else if (isSwingClip(e.anims, e.curSeq) ? e.unit.instance.sequenceEnded : e.curSeq !== ready) {
             // The swing clip has finished (or nothing has been swung yet): the ready stance,
             // looped, until the next swing re-triggers the attack clip above.
