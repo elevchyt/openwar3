@@ -1058,6 +1058,10 @@ export class MenuScene {
   stop(): void {
     this.offFrame?.();
     this.offFrame = null;
+    // A stopped menu draws nothing, and its full-window drawing buffer (~30 MB at 1080p on a phone)
+    // is let go until it starts again: `syncCanvasSize` puts the size back on the first frame.
+    this.canvas.width = 1;
+    this.canvas.height = 1;
   }
 
   dispose(): void {
