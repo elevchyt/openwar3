@@ -51,7 +51,7 @@ const FALLBACK = {
     "Attack Walk Stand Spin",
   ],
   // The ready stance between swings, and its absence: the Grunt authors one, the Wind Rider
-  // (and every other flyer) does not and keeps looping its swing clip instead — never on the
+  // (and every other flyer) does not and stands in its plain Stand instead — never on the
   // held last frame of its 1.33 s "attack" while its 2.0 s cooldown runs out.
   "units\\orc\\Grunt\\Grunt.mdx": [
     "walk", "Stand - 1", "Attack - 1", "Death", "Decay Flesh", "Attack - 2", "Stand - 2",
@@ -128,7 +128,7 @@ console.log("a model with a plain Attack is untouched");
   check("…with every plain variant in the rotation", a.attackVariants.map(name), ["Attack - 1", "Attack - 2"]);
 }
 
-console.log("between swings a unit stands READY, or keeps looping its swing when it has no ready clip");
+console.log("between swings a unit stands READY, or in its plain Stand when it has no ready clip");
 {
   const { buildAnimSet: build, isSwingClip } = require(join(REPO, ".sim-build", "src", "render", "unitAnims.js"));
   const gruntNames = sequences("units\\orc\\Grunt\\Grunt.mdx");
@@ -140,7 +140,7 @@ console.log("between swings a unit stands READY, or keeps looping its swing when
   const wyv = build(wyvNames.map((name) => ({ name })));
   check("the Wind Rider authors no ready clip", wyv.standReady, -1);
   check("…so its swing is its lower-case \"attack\"", named(wyv, wyvNames.map((name) => ({ name })))(wyv.attack), "attack");
-  check("…and its plain Stand is still found (for idling, not between swings)", named(wyv, wyvNames.map((name) => ({ name })))(wyv.stand), "Stand");
+  check("…and its stand is the fallback stance", named(wyv, wyvNames.map((name) => ({ name })))(wyv.stand), "Stand");
 }
 
 console.log("a proc slam is kept out of the ordinary rotation");
