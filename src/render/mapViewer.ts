@@ -6220,9 +6220,18 @@ export class MapViewerScene {
       readMapFile: (path) => this.assetFiles().rawBytes(path.replace(/\//g, "\\")),
       unitTypeByName: (name) => {
         const want = name.trim().toLowerCase();
+        if (want.startsWith("custom_")) return this.registry.get(name.trim().slice(7))?.id ?? "";
         return want ? this.registry.all().find((d) => d.typeName.toLowerCase() === want)?.id ?? "" : "";
       },
-      unitTypeName: (typeId) => this.registry.get(typeId)?.typeName || undefined,
+      // A map's OWN type has no internal name of its own: the client names it `custom_<id>`
+      // (the format string `custom_%s` is in 1.30.4's `Warcraft III.exe`), and that is what
+      // UnitId2String answers and GroupEnumUnitsOfType matches. Founders of the North removes
+      // the heroes of empty seats with `GroupEnumUnitsOfType(g, UnitId2String('H008'), …)`; read
+      // as its base's "paladin", that found nobody and every closed seat kept its Founder.
+      unitTypeName: (typeId) => {
+        const d = this.registry.get(typeId);
+        return d ? (d.baseId ? `custom_${d.id}` : d.typeName || undefined) : undefined;
+      },
       chooseRandomCreep: (level) => this.mapScript?.interp.rt.random
         ? this.registry.chooseRandomCreep(level, this.mapScript.interp.rt.random, this.rts?.simWorld.tileset)?.id ?? ""
         : "",

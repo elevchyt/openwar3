@@ -836,6 +836,47 @@ endfunction
 }
 
 {
+  console.log('--- GroupEnumUnitsOfType matches what UnitId2String answers, custom_<id> included ---');
+  // A map's own type is `custom_<id>` (the format string `custom_%s` is in 1.30.4's client).
+  // Founders of the North finds its heroes, towers and guild buildings this way; matched
+  // against display names, it found nobody (or, with the base's name, every copy of the base).
+  const world = [
+    { id: 1, typeId: 'H008', owner: 0, x: 0, y: 0, facing: 0 },
+    { id: 2, typeId: 'H008', owner: 1, x: 0, y: 0, facing: 0 },
+    { id: 3, typeId: 'H02D', owner: 0, x: 0, y: 0, facing: 0 },
+    { id: 4, typeId: 'hfoo', owner: 0, x: 0, y: 0, facing: 0 },
+  ];
+  const internal = { H008: 'custom_H008', H02D: 'custom_H02D', hfoo: 'footman' };
+  const display = { H008: 'Founder', H02D: 'Founder', hfoo: 'Footman' };
+  const hooks = {
+    enumUnits: () => world,
+    unitTypeName: (id) => internal[id],
+    unitTypeByName: (n) => Object.keys(internal).find((k) => internal[k] === n) ?? '',
+    objectName: (id) => display[id],
+  };
+  const { call } = boot(`
+function Count takes string name returns integer
+    local group g = CreateGroup()
+    local integer n = 0
+    call GroupEnumUnitsOfType(g, name, null)
+    loop
+        exitwhen FirstOfGroup(g) == null
+        call GroupRemoveUnit(g, FirstOfGroup(g))
+        set n = n + 1
+    endloop
+    return n
+endfunction
+function ById takes integer id returns integer
+    return Count(UnitId2String(id))
+endfunction
+`, { hooks });
+  const str = (s) => [{ k: 'string', s }];
+  check("UnitId2String('H008') finds both Founders, not the mounted one", call('ById', [{ k: 'int', n: 0x48303038 }]), 2);
+  check('the internal name of a stock type', call('Count', str('footman')), 1);
+  check('…and its display name, as before', call('Count', str('Footman')), 1);
+}
+
+{
   console.log('--- a region is 32×32 cells, copied when the rect is added (#424) ---');
   // Hive "Game & Editor — Facts Megathread" fact 21, measured on Reforged 3.0.x.
   const { call } = boot(`

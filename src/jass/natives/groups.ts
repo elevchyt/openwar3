@@ -202,12 +202,18 @@ export function registerGroupNatives(rt: Runtime): void {
     enumInto(c, group(c, a[0]), a[2], Infinity, (u) => u.owner === p);
     return JNULL;
   });
-  // GroupEnumUnitsOfType matches the unit type's NAME ("Footman"), not its rawcode —
-  // hence the objectName lookup. (Blizzard's own GetUnitsOfTypeIdAll avoids it, going
-  // through GroupEnumUnitsOfPlayer + a GetUnitTypeId filter instead.)
+  // GroupEnumUnitsOfType matches the unit type's INTERNAL name — the string UnitId2String
+  // answers ("footman", and `custom_H008` for a map's own type), so the pair round-trips — not
+  // its rawcode. The display name ("Footman") is still accepted after it, as it always was here.
+  // (Blizzard's own GetUnitsOfTypeIdAll avoids the question, going through
+  // GroupEnumUnitsOfPlayer + a GetUnitTypeId filter instead.)
   const nameMatches = (c: NativeCtx, u: UnitSnapshot, want: string): boolean => {
+    const w = want.toLowerCase();
+    if (!w) return false;
+    const internal = c.rt.hooks?.unitTypeName?.(u.typeId);
+    if (internal && internal.toLowerCase() === w) return true;
     const name = c.rt.hooks?.objectName?.(u.typeId);
-    return !!name && name.toLowerCase() === want.toLowerCase();
+    return !!name && name.toLowerCase() === w;
   };
   def(rt, "GroupEnumUnitsOfType", (c, a) => {
     const want = asStr(a[1]);
