@@ -1364,6 +1364,12 @@ export const DISPEL_CODES = new Set(["Aprg", "Adis", "Aadm", "Advm", "Adch"]);
  * a dispel is famous for). POSSESSION's hold is NOT excepted — the developer's word, it cannot
  * be dispelled either.
  *
+ * A DRAIN's halves survive too (`DRAIN_GROUP`: Drain Life, Siphon Mana, Aerial Shackles' damage).
+ * They are not an effect the drain LEFT on its victim but the running rates of a CHANNEL its
+ * caster is still holding, which ends by the channel's own rules (range, a stun, a silence —
+ * `SimWorld.tickDrains`). Read as an enemy's debuff, a Forest Troll Shadow Priest being drained
+ * in Test Area autocast Abolish Magic on itself with nothing on it to take.
+ *
  * `undispellable` is set where the buff is applied, and it is carried by:
  *  · Doom ("This spell cannot be dispelled");
  *  · the rest of Liquipedia's Dispel roll-call of debuffs nothing removes — Thunder Clap
@@ -1382,7 +1388,7 @@ export const DISPEL_CODES = new Set(["Aprg", "Adis", "Aadm", "Advm", "Adch"]);
  * effect the cast would leave standing.
  */
 export function survivesDispel(b: { kind: BuffKind; group?: string; buffId?: string; undispellable?: boolean; untilHealed?: boolean; aura?: boolean }): boolean {
-  return !!b.undispellable || !!b.aura || b.buffId === SLOWED_BUFF || (b.kind === "stun" && !b.untilHealed && !NOT_A_STUN.has(b.group ?? ""));
+  return !!b.undispellable || !!b.aura || b.buffId === SLOWED_BUFF || b.group === DRAIN_GROUP || (b.kind === "stun" && !b.untilHealed && !NOT_A_STUN.has(b.group ?? ""));
 }
 /**
  * The generic **Slowed** buff, `Bfro` — the BuffID of every frost source in the game: Frost

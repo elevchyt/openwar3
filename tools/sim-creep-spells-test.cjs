@@ -289,6 +289,13 @@ console.log("\na body wearing a creep's Slow is the camp's to hunt, and an aura 
   check("an aura's buff on an enemy is not worth a dispel", worthDispelling(f, w.units, false, true), false);
   f.buffs[0].aura = false;
   check("…the same buff CAST on it is", worthDispelling(f, w.units, false, true), true);
+  // A drain is the caster's CHANNEL, not a debuff left on its victim: a drained creep has
+  // nothing for its own Abolish Magic to take (Test Area, a Shadow Priest dispelling itself).
+  const drained = creep(w, "nfsp", 3400, 3400);
+  drained.buffs.push({ kind: "dot", group: "drain", timeLeft: 5, total: 5, sourceId: other.id, value: 20, value2: 0, art: "", fx: [], delay: 0 });
+  check("a drain on a creep is not worth its own side's dispel", worthDispelling(drained, w.units, true, true), false);
+  drained.buffs[0].group = "slow";
+  check("…an enemy's timed debuff in its place is", worthDispelling(drained, w.units, true, true), true);
 }
 
 // ======================================================================================
