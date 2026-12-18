@@ -56,9 +56,9 @@ export interface AnimSet {
   /** "Stand Ready" — the ALERT stance a unit holds BETWEEN swings: the Grunt's raised axe,
    *  the Dreadlord's crouch. -1 when the model authors none, which most of the flyers do not
    *  (WyvernRider, Gargoyle, GryphonRider, Hippogryph, Chimaera, BatTroll all go Stand ·
-   *  Walk · Attack · Death with no ready pose), and then the plain `stand` is the stance.
-   *  Never left to hold the attack clip's last frame — see the attacking branch of
-   *  RtsController's tick, where a swing clip that has ENDED hands over to this. */
+   *  Walk · Attack · Death with no ready pose), and then the swing clip itself keeps LOOPING
+   *  between swings rather than handing over to the plain `stand` — see the attacking branch
+   *  of RtsController's tick, where a swing clip that has ENDED hands over to this. */
   standReady: number;
   /** "Stand Ready Gold" / "Stand Ready Lumber" — the same alert stance with the load still in
    *  hand. Ghoul.mdx authors "Stand Ready Lumber" beside its "Attack Lumber", and a loaded Ghoul

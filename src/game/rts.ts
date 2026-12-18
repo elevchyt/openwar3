@@ -6610,28 +6610,36 @@ export class RtsController {
           }
         } else {
           // Between swings a WC3 unit is never a still picture. The attack clip plays ONCE
-          // and the unit then stands in its "Stand Ready" alert stance until the next swing
-          // — or in its plain Stand when the model authors no ready clip, which is what
-          // every flyer does. A cooldown is routinely longer than the swing clip (the Wind
-          // Rider's 2.0 s against a 1.33 s "attack", the Gryphon Rider's 2.2 s against
-          // 1.67 s, the Gargoyle's ground bite 2.2 s against 1.33 s), and holding the
-          // clip's last frame across that gap froze the whole body — on a flyer the wings
-          // stop beating mid-air, which is what reads as "the animation is stuck after an
-          // attack". The swing-clip hold was also what a unit that had merely ARRIVED in
-          // range showed, before its first blow; that is the ready stance too.
+          // and the unit then stands in its "Stand Ready" alert stance until the next swing.
+          // A cooldown is routinely longer than the swing clip (the Wind Rider's 2.0 s
+          // against a 1.33 s "attack", the Gryphon Rider's 2.2 s against 1.67 s, the
+          // Gargoyle's ground bite 2.2 s against 1.33 s), and holding the clip's last frame
+          // across that gap froze the whole body — on a flyer the wings stop beating mid-air,
+          // which is what reads as "the animation is stuck after an attack". The swing-clip
+          // hold was also what a unit that had merely ARRIVED in range showed, before its
+          // first blow; that is the ready stance too.
           // …and a LOADED worker stands ready with the load still in hand, the same carry
           // rule the swing pool above follows ("Stand Ready Lumber" beside "Attack Lumber").
           const readyClip =
             w && w.carryGold > 0 ? e.anims.standReadyGold : w && w.carryLumber > 0 ? e.anims.standReadyLumber : e.anims.standReady;
           const ready = readyClip >= 0 ? readyClip : e.anims.stand;
+          // A model that authors NO ready clip does not drop to its plain Stand between swings:
+          // it keeps LOOPING the swing clip until the next swing restarts it. Observed on the
+          // real 1.30.4 client with a custom hero whose attack clips open and close on a raised
+          // guard and whose Stand has the arms down: between swings the client keeps him in the
+          // guard, never the Stand — and handing over to the Stand here gave every swing two
+          // 80° arm jumps that the 150 ms cross-fade could not hide. Looping (rather than the
+          // old last-frame hold) is the developer's pick between the two readings that footage
+          // allows, and keeps a flyer's wings beating through its cooldown.
+          const loopSwing = readyClip < 0;
           if (u.swingSeq !== e.lastSwingSeq) {
             e.lastSwingSeq = u.swingSeq;
             const pick = vs.length > 1 ? vs[(Math.random() * vs.length) | 0] : (vs[0] ?? e.anims.attack);
             e.curSeq = pick;
             e.unit.state = WidgetState.WALK; // non-stand state prevents mdx-m3-viewer's auto-stand
             e.unit.instance.setSequence(pick); // a same-clip restart hard-cuts (no blend) to stay in phase
-            e.unit.instance.setSequenceLoopMode(SequenceLoopMode.ModelDefined);
-          } else if (isSwingClip(e.anims, e.curSeq) ? e.unit.instance.sequenceEnded : e.curSeq !== ready) {
+            e.unit.instance.setSequenceLoopMode(loopSwing ? SequenceLoopMode.Loop : SequenceLoopMode.ModelDefined);
+          } else if (isSwingClip(e.anims, e.curSeq) ? !loopSwing && e.unit.instance.sequenceEnded : e.curSeq !== ready) {
             // The swing clip has finished (or nothing has been swung yet): the ready stance,
             // looped, until the next swing re-triggers the attack clip above.
             e.curSeq = ready;
