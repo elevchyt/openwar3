@@ -1360,6 +1360,34 @@ function wearsGroundSplat(def: UnitDef): boolean {
 
 /** A .doo record's spot as a key: the viewer places each doodad at the record's own float32
  *  location, so the two round to the same whole unit. */
+type PlacedDoodad = {
+  row?: { string(key: string): string | undefined };
+  /** mdx-m3-viewer's WidgetState: IDLE (0) re-rolls a Stand clip whenever the current one ends. */
+  state?: number;
+  instance: { localLocation: Float32Array; hide(): void; show(): void; model?: { sequences?: Array<{ name: string }> }; setSequence(i: number): void; setSequenceLoopMode(m: number): void };
+};
+
+/** One doodad's `SetDoodadAnimation`: "hide"/"show", else the first clip (or a random one) whose
+ *  name starts with the request, played by the clip's own MDX looping flag. */
+function playDoodadAnim(d: PlacedDoodad, want: string, animRandom: boolean): void {
+  if (want === "hide") { d.instance.hide(); return; }
+  if (want === "show") { d.instance.show(); return; }
+  const matches: number[] = [];
+  (d.instance.model?.sequences ?? []).forEach((s, i) => { if (s.name.toLowerCase().startsWith(want)) matches.push(i); });
+  if (!matches.length) return;
+  d.instance.setSequence(animRandom ? matches[Math.floor(Math.random() * matches.length)] : matches[0]);
+  d.instance.setSequenceLoopMode(0); // obey the clip's own MDX looping flag (ModelDefined)
+  // …and KEEP it. An idle widget (the viewer's `Widget.update`) rolls a fresh Stand clip the
+  // moment its clip ends, and every clip "ends", a looping one at each wrap: a Death the script
+  // played came straight back up as Stand two seconds later, and a door set to "stand alternate"
+  // (open) shut itself again. Any state but IDLE leaves the instance alone, so a looping clip
+  // loops and a non-looping one holds its last frame, as the game's doodads do.
+  d.state = SCRIPT_ANIMATED;
+}
+
+/** A widget state that is not the viewer's IDLE (0) or WALK (1): "a script chose this clip". */
+const SCRIPT_ANIMATED = 2;
+
 function dooSpot(x: number, y: number): string {
   return `${Math.round(x)},${Math.round(y)}`;
 }
@@ -3165,6 +3193,10 @@ export class MapViewerScene {
       }
       this.layoutNodes.set(tree.id, { fp, x: t.x, y: t.y, destId: t.destId });
     }
+    // …and the other things that block sight (SimWorld.sightBlockers), before the vision field
+    // is installed (initVisionBlockers), which stamps whatever is in it.
+    world.sightBlockers.clear();
+    for (const d of this.destructibles) this.syncSightBlocker(d, false);
     const minePathTex = this.registry.get("ngol")?.pathTex || "";
     const mineFp = minePathTex ? this.footprintFor(minePathTex) : null;
     // Size the mine's collider off the footprint's *blocked* extent, not the
@@ -3312,7 +3344,11 @@ export class MapViewerScene {
     if (dooBytes) {
       const doodads = parseDoo(dooBytes, buildVersion);
       this.dooTypeAt.clear();
+      this.dooRecords.length = 0;
+      this.doodadAnimWaiting.clear();
+      this.doodadAnimSeen = 0;
       for (const d of doodads) {
+        this.dooRecords.push({ x: d.x, y: d.y, id: d.id });
         const key = dooSpot(d.x, d.y);
         const ids = this.dooTypeAt.get(key);
         if (ids) ids.push(d.id);
@@ -6511,34 +6547,65 @@ export class MapViewerScene {
     area: { x: number; y: number; radius: number } | { minx: number; miny: number; maxx: number; maxy: number },
     doodadId: string, nearestOnly: boolean, animation: string, animRandom: boolean,
   ): void {
-    type Placed = { row?: { string(key: string): string | undefined }; instance: { localLocation: Float32Array; hide(): void; show(): void; model?: { sequences?: Array<{ name: string }> }; setSequence(i: number): void; setSequenceLoopMode(m: number): void } };
-    const doodads = this.viewer.map?.doodads as unknown as Placed[] | undefined;
-    if (!doodads || !animation) return;
+    if (!animation) return;
+    const doodads = (this.viewer.map?.doodads ?? []) as unknown as PlacedDoodad[];
+    // Matched against the .doo's RECORDS, not the viewer's widgets: a widget exists only once
+    // its model has streamed in, and a map's init script runs long before that. Warcraft: the
+    // Beginning hides its dungeon's second entrance with `SetDoodadAnimationRect("death",
+    // 'D6AD', …)` in its Initialization trigger, and asked of the widgets that call found
+    // nothing — the entrance stood there from the start. A record no widget has yet keeps the
+    // LATEST request and gets it when its model arrives (applyWaitingDoodadAnims).
     const circle = "radius" in area ? area : null;
-    let hits: Array<{ d: Placed; dist: number }> = [];
-    for (const d of doodads) {
-      if (doodadId && this.placedTypeId(d) !== doodadId) continue;
-      const [x, y] = d.instance.localLocation;
+    let hits: Array<{ r: { x: number; y: number; id: string }; dist: number }> = [];
+    for (const r of this.dooRecords) {
+      if (doodadId && r.id !== doodadId) continue;
       if (circle) {
-        const dist = Math.hypot(x - circle.x, y - circle.y);
-        if (dist <= circle.radius) hits.push({ d, dist });
-      } else if ("minx" in area && x >= area.minx && x <= area.maxx && y >= area.miny && y <= area.maxy) {
-        hits.push({ d, dist: 0 });
+        const dist = Math.hypot(r.x - circle.x, r.y - circle.y);
+        if (dist <= circle.radius) hits.push({ r, dist });
+      } else if ("minx" in area && r.x >= area.minx && r.x <= area.maxx && r.y >= area.miny && r.y <= area.maxy) {
+        hits.push({ r, dist: 0 });
       }
     }
     if (nearestOnly && hits.length > 1) hits = [hits.reduce((a, b) => (b.dist < a.dist ? b : a))];
+    if (!hits.length) return;
     const want = animation.trim().toLowerCase();
-    for (const { d } of hits) {
-      if (want === "hide") { d.instance.hide(); continue; }
-      if (want === "show") { d.instance.show(); continue; }
-      const seqs = d.instance.model?.sequences ?? [];
-      const matches: number[] = [];
-      seqs.forEach((s, i) => { if (s.name.toLowerCase().startsWith(want)) matches.push(i); });
-      if (!matches.length) continue;
-      d.instance.setSequence(animRandom ? matches[Math.floor(Math.random() * matches.length)] : matches[0]);
-      d.instance.setSequenceLoopMode(0); // obey the clip's own MDX looping flag (ModelDefined)
+    const keys = new Set(hits.map(({ r }) => `${dooSpot(r.x, r.y)}|${r.id}`));
+    for (const k of keys) this.doodadAnimWaiting.set(k, { want, animRandom });
+    for (const d of doodads) {
+      const loc = d.instance.localLocation;
+      const k = `${dooSpot(loc[0], loc[1])}|${this.placedTypeId(d)}`;
+      if (!keys.has(k)) continue;
+      this.doodadAnimWaiting.delete(k);
+      playDoodadAnim(d, want, animRandom);
     }
   }
+
+  /** Doodads the .doo placed, by spot and type id — what `setDoodadAnimation` matches against. */
+  private readonly dooRecords: Array<{ x: number; y: number; id: string }> = [];
+  /** A script's doodad animation asked for before the doodad's model arrived, by `spot|id`. */
+  private readonly doodadAnimWaiting = new Map<string, { want: string; animRandom: boolean }>();
+  /** How many of the viewer's doodads `applyWaitingDoodadAnims` has already looked at. */
+  private doodadAnimSeen = 0;
+
+  /** Give each newly-arrived doodad the animation a script asked for before it existed. Run from
+   *  the frame loop, which keeps going while the world is held at the start gate. */
+  private applyWaitingDoodadAnims(): void {
+    const doodads = this.viewer.map?.doodads as unknown as PlacedDoodad[] | undefined;
+    if (!doodads || !this.doodadAnimWaiting.size) {
+      if (doodads) this.doodadAnimSeen = doodads.length;
+      return;
+    }
+    for (; this.doodadAnimSeen < doodads.length; this.doodadAnimSeen++) {
+      const d = doodads[this.doodadAnimSeen];
+      const loc = d.instance.localLocation;
+      const k = `${dooSpot(loc[0], loc[1])}|${this.placedTypeId(d)}`;
+      const w = this.doodadAnimWaiting.get(k);
+      if (!w) continue;
+      this.doodadAnimWaiting.delete(k);
+      playDoodadAnim(d, w.want, w.animRandom);
+    }
+  }
+
 
 
 
@@ -11943,11 +12010,39 @@ export class MapViewerScene {
    *  and only the new one's are held. */
   private restampDestructible(d: MapDestructible, wasAlive: boolean): void {
     const nowAlive = d.life > 0;
+    if (nowAlive !== wasAlive) this.syncSightBlocker(d, true);
     if (!this.grid || nowAlive === wasAlive) return;
     const from = this.destructibleFootprint(d, wasAlive);
     const to = this.destructibleFootprint(d, nowAlive);
     if (from) unstampFootprint(this.grid, from, d.x, d.y);
     if (to) stampFootprint(this.grid, to, d.x, d.y);
+  }
+
+  /**
+   * Whether a destructible that is NOT a tree blocks line of sight now (SimWorld.sightBlockers):
+   * its type has an Occlusion Height (`occH` > 0 — DestructableData's own column, 230 on the
+   * Line of Sight Blocker `YTlb` and on rock chunks, 400 on every gate) and it is standing.
+   * Until this, only trees and cliffs cut sight, so the 37 Line of Sight Blockers Warcraft: the
+   * Beginning rings its sealed dungeon with blocked nothing: Khadgar saw straight into it from
+   * the path outside, walls and all, before the puzzle that opens it was solved. Stamped with a
+   * tree's height (vision's TREE_BLOCK) over the type's own pathing footprint, as a tree is.
+   * `live` re-stamps the running viewpoints; at load the field is installed afterwards.
+   */
+  private syncSightBlocker(d: MapDestructible, live: boolean): void {
+    const world = this.rts?.simWorld;
+    if (!world || d.isTree || !(d.occH > 0)) return;
+    const want = d.life > 0 && !d.removed;
+    const have = world.sightBlockers.get(d.id);
+    if (want === !!have) return;
+    if (want) {
+      const fp = d.pathTex ? this.footprintFor(d.pathTex, d.angle) : null;
+      const blockRadius = fp ? footprintRadius(fp) || 64 : 64;
+      world.sightBlockers.set(d.id, { x: d.x, y: d.y, blockRadius });
+      if (live) this.rts?.onTreePlanted(d.x, d.y, blockRadius);
+    } else if (have) {
+      world.sightBlockers.delete(d.id);
+      if (live) this.rts?.onTreeFelled(have.x, have.y, have.blockRadius);
+    }
   }
 
   /** Play one of a destructible's own clips on its scene-animated stand-in. `hold` keeps the
@@ -12120,6 +12215,7 @@ export class MapViewerScene {
     if (d.life > 0) {
       this.plantSimTree(d);
       this.seedDestructible(d);
+      this.syncSightBlocker(d, true); // a gate a script builds closes off sight as a placed one does
     } else this.deadPlacedAwaitingPose.add(id);
     void this.spawnDestructibleModel(d, row, variation);
     return id;
@@ -12291,6 +12387,7 @@ export class MapViewerScene {
     d.life = 0;
     d.pathTexDeath = ""; // nothing left to walk around
     d.removed = true;
+    this.syncSightBlocker(d, true); // nor to see past
     this.hideDestructibleWidget(d);
   }
 
@@ -20154,6 +20251,7 @@ export class MapViewerScene {
       this.updateDyingFx(wdt / 1000); // buff art + script effects playing out their Death clip
       this.updateTreePulses(wdt / 1000);
       this.poseDeadPlaced(); // the stumps the map placed, as their models stream in
+      this.applyWaitingDoodadAnims(); // a script's SetDoodadAnimation from before they arrived
       this.updateTreeActors(wdt / 1000); // per-chop "stand hit" wobble + off-camera clip catch-up
       this.updateProjectiles();
       this.updateBloodMageSpheres(wdt / 1000); // Blood Mage orbiting spheres + thrown balls

@@ -41,6 +41,10 @@ const CASES = [
   ["AEer", "ground,enemy,neutral,organic", enemyGround, null, "roots an enemy footman"],
   ["AEer", "ground,enemy,neutral,organic", enemyAir, "Noair", "cannot root a gryphon"],
   ["AEer", "ground,enemy,neutral,organic", enemyBuilding, "Notmechanical", "cannot root a building"],
+  // `organic,mechanical` is a pair and restricts nothing — Warcraft: the Beginning's Freezing Bolt
+  // (A63G) is aimed at braziers the map made buildings, and its row names both.
+  ["AHtb", "allies,enemy,ground,mechanical,neutral,organic,structure", enemyBuilding, null, "organic+mechanical bolts a building"],
+  ["AHtb", "ground,enemy,mechanical,organic", enemyBuilding, "Nostructure", "…but a building still needs `structure`"],
   // "Notfriendly" is the game's own wording for this: "Unable to target friendly units."
   ["AEer", "ground,enemy,neutral,organic", allyGround, "Notfriendly", "cannot root an ally"],
   // Batrider — Unstable Concoction. Air only: it is the anti-air suicide.

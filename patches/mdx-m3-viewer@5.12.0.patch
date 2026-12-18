@@ -1966,7 +1966,7 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398a4aa0ec6 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..31191e683fa6abe438effa4248ea8c5853dcc75f 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
 @@ -2,6 +2,73 @@
@@ -2052,7 +2052,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
          const scene = instance.scene;
          const camera = scene.camera;
          const textureOverrides = instance.textureOverrides;
-@@ -31,11 +98,137 @@ class BatchGroup {
+@@ -31,11 +98,142 @@ class BatchGroup {
          const shader = handler_1.default.getBatchShader(viewer, skinningType, isHd);
          shader.use();
          const uniforms = shader.uniforms;
@@ -2177,7 +2177,12 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
 +            ow3BindInstances(viewer, ext, shader, ow3List);
 +        }
 +        else if (uniforms['u_instance']) {
-+            gl.uniformMatrix4fv(uniforms['u_instance'], false, instance.ow3LocalPose === true ? instance.worldMatrix : OW3_IDENTITY);
++            // …and a model with NO BONES at all is never skinned (`u_hasBones` 0, below), so its
++            // vertices reach the shader in model space and this matrix is the only thing that can
++            // put them where the instance stands. Sent the identity, such a model was drawn at the
++            // MAP'S ORIGIN — Warcraft: the Beginning's KarazhanBrazier.mdx, a 136-vertex pedestal with
++            // no bones, vanished from its own spot and blinked in at (0,0) as the camera passed.
++            gl.uniformMatrix4fv(uniforms['u_instance'], false, instance.ow3LocalPose === true || !boneTexture ? instance.worldMatrix : OW3_IDENTITY);
 +        }
          // Instances of models with no bones don't have a bone texture.
          if (boneTexture) {
@@ -2191,7 +2196,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
              gl.uniform1f(uniforms['u_hasBones'], 1);
              gl.uniform1i(uniforms['u_boneMap'], 15);
              gl.uniform1f(uniforms['u_vectorSize'], 1 / boneTexture.width);
-@@ -44,24 +237,14 @@ class BatchGroup {
+@@ -44,24 +242,14 @@ class BatchGroup {
          else {
              gl.uniform1f(uniforms['u_hasBones'], 0);
          }
@@ -2218,7 +2223,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
              for (const index of this.objects) {
                  const batch = batches[index];
                  const geoset = batch.geoset;
-@@ -115,6 +298,19 @@ class BatchGroup {
+@@ -115,6 +303,19 @@ class BatchGroup {
              const uvAnims = instance.uvAnims;
              gl.uniform4fv(uniforms['u_vertexColor'], instance.vertexColor);
              gl.uniform1i(uniforms['u_texture'], 0);
@@ -2238,7 +2243,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
              for (const object of this.objects) {
                  const batch = batches[object];
                  const geoset = batch.geoset;
-@@ -123,6 +319,10 @@ class BatchGroup {
+@@ -123,6 +324,10 @@ class BatchGroup {
                  const layerIndex = layer.index;
                  const geosetColor = geosetColors[geosetIndex];
                  const layerAlpha = layerAlphas[layerIndex];
@@ -2249,7 +2254,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
                  if (geosetColor[3] > 0.01 && layerAlpha > 0.01) {
                      const textureIndex = layerTextures[layerIndex];
                      const layerTexture = textures[textureIndex];
-@@ -133,7 +333,7 @@ class BatchGroup {
+@@ -133,7 +338,7 @@ class BatchGroup {
                      gl.uniform2f(uniforms['u_uvTrans'], uvAnim[0], uvAnim[1]);
                      gl.uniform2f(uniforms['u_uvRot'], uvAnim[2], uvAnim[3]);
                      gl.uniform1f(uniforms['u_uvScale'], uvAnim[4]);
@@ -2258,7 +2263,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..e9800b861649558cc982baeb5589a398
                      let texture = textureOverrides.get(textureIndex);
                      if (!texture) {
                          const replaceable = layerTexture.replaceableId;
-@@ -158,9 +358,17 @@ class BatchGroup {
+@@ -158,9 +363,17 @@ class BatchGroup {
                      else {
                          geoset.bind(shader, layer.coordId);
                      }
@@ -4740,7 +4745,7 @@ index 19c4e0808e4ed2ddfbdbabd3b5c79146853434e1..3a6cf4167d3f38182a8d1600a4797661
      KLAV: 0 /* DontInterp */,
      KATV: 0 /* DontInterp */,
 diff --git a/dist/cjs/viewer/handlers/mdx/sequence.js b/dist/cjs/viewer/handlers/mdx/sequence.js
-index 84743f8b9684eabc0339e1d3df98c32ff1f0f02d..a1a1d03150e5db73a7046fc161cfa17377c6ecf4 100644
+index 84743f8b9684eabc0339e1d3df98c32ff1f0f02d..9af4b8c642a91de77f0e0ee23ed767949d6fa374 100644
 --- a/dist/cjs/viewer/handlers/mdx/sequence.js
 +++ b/dist/cjs/viewer/handlers/mdx/sequence.js
 @@ -13,6 +13,9 @@ class Sequence {
@@ -4754,7 +4759,7 @@ index 84743f8b9684eabc0339e1d3df98c32ff1f0f02d..a1a1d03150e5db73a7046fc161cfa173
  }
  exports.default = Sequence;
 diff --git a/dist/cjs/viewer/handlers/mdx/setupgeosets.js b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
-index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..7ca289bca13a3b16267f5078b85bffb2eef4a3f2 100644
+index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..e97d39243c289280167b17e4f8a956e7c40f15e9 100644
 --- a/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 +++ b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 @@ -12,6 +12,99 @@ function setupGeosets(model, geosets) {

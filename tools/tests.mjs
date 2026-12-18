@@ -44,6 +44,7 @@ export const SUITES = {
     "render-emitter-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },
     "sim-targeting-test.cjs",
+    "data-born-sight-test.cjs",
     "sim-target-rules-test.cjs",
     "sim-doodad-pathing-test.cjs",
     "map-destructible-rows-test.cjs",

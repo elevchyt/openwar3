@@ -1094,7 +1094,9 @@ export class RtsController {
     this.viewpoints = new VisionSet(
       this.sim,
       this.alliances,
-      () => this.sim.trees.values(),
+      // Everything that blocks sight for the whole map: the trees and the other destructibles
+      // with an Occlusion Height (SimWorld.sightBlockers).
+      () => [...this.sim.trees.values(), ...this.sim.sightBlockers.values()],
       vox,
       voy,
       grid.width * PATHING_CELL,

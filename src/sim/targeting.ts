@@ -61,7 +61,13 @@ export function targsKindError(target: TargetKind, flags: readonly string[] = []
   if (!bothHero && F.has("hero") && !heroLike) return "Targethero";
   // "organic" is the absence of the two inorganic kinds — WC3 has no organic flag on the
   // unit, it has `mechanical` in UnitData and buildings, and everything else is flesh.
-  if (F.has("organic") && (target.mechanical || target.building)) return "Notmechanical"; // "Must target organic units."
+  //
+  // `organic,mechanical` is a PAIR like `hero,nonhero` — "flesh and machines" — and then it
+  // restricts nothing; the structure question below still decides a building. Warcraft: the
+  // Beginning's brazier puzzle aims its Freezing Bolt (`A63G`, `allies,enemy,ground,mechanical,
+  // neutral,organic,structure`) at three braziers the map made BUILDINGS (`ubdg`), and read as a
+  // bare `organic` every bolt was refused with "Must target organic units."
+  if (F.has("organic") && !F.has("mechanical") && (target.mechanical || target.building)) return "Notmechanical"; // "Must target organic units."
   // What the target IS — the same air/structure/ground classification weaponVs() applies to
   // Targets Allowed, and for the same reason: a building is NOT "ground" (see the
   // Chimaera/Mortar Team note there). Spells read the identical flags, so the rule is

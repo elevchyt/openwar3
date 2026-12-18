@@ -367,8 +367,8 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   uhrt: (d, v) => { d.regenType = toRegenType(s(v)); },
   umpi: (d, v) => { d.manaStart = n(v); }, // the mana a caster is BORN with, not its maximum
   umpr: (d, v) => { d.manaRegen = n(v); }, // mana/sec of the type (a hero adds its Intelligence regen)
-  usid: (d, v) => { d.sightDay = n(v); },
-  usin: (d, v) => { d.sightNight = n(v); },
+  usid: (d, v) => { d.sightDay = n(v); d.sightDaySet = true; }, // a 0 here is meant (bornSight)
+  usin: (d, v) => { d.sightNight = n(v); d.sightNightSet = true; },
   // "Stats - Death Time (seconds)". Gameplay, not just art: it is how long a dying unit goes
   // on seeing (SimWorld.kill) and how long a hero's body takes to start dissipating.
   udtm: (d, v) => { d.deathTime = n(v); },
