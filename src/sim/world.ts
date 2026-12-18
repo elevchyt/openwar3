@@ -3049,6 +3049,13 @@ export interface SimUnit {
   guardAuto: boolean;
   guardX: number; // guard ("home") position — where it was placed; it leashes back here
   guardY: number;
+  /** Where the map ASKED for it — the .doo's or `CreateUnit`'s point, before `settle` snapped it
+   *  onto our walker grid (up to half a cell off). Camp membership is measured from here
+   *  (`sameCamp`): the snap is ours, not the game's, and a test of 26 pathing cells is fine
+   *  enough that half a cell decides it (Test Area's two camps are 826 apart as placed, 837
+   *  as snapped). Follows the guard post wherever the post is re-made where the unit stands. */
+  campPostX: number;
+  campPostY: number;
   guardFacing: number; // facing to restore once it has returned home
   aggroRange: number; // acquisition range (per-placed targetAcquisition, else the weapon's)
   canSleep: boolean; // sleeps at night when guarding at home (UnitData `cansleep`)
@@ -4473,7 +4480,18 @@ const GUARD_RETURN_TIME = (): number => gameNum("GuardReturnTime"); // also the 
 // Seconds a camp must go unstruck before a creep may doze off (campQuiet). OURS, not the game's —
 // no file states a sleep delay; the maintainer's value, short so a camp still sleeps quickly.
 const CREEP_SLEEP_CALM = 3;
-const CREEP_CALL_FOR_HELP = (): number => gameNum("CreepCallForHelp"); // camp cohesion: one aggros → the whole camp wakes/joins
+// What makes two creeps ONE CAMP — the set a call for help reaches, see `sameCamp`. Units\MiscData.txt
+// `CreepCampPathingCellDistance=26`, in pathing cells (32 world units, the wpm's): **832**. It used
+// to be MiscGame `CreepCallForHelp` (600), and the real 1.30.4 client says otherwise. On Test
+// Area.w3x (the developer's recording, 2026-12-18) one blow on a sleeping Forest Troll at night
+// wakes the Gnoll camp too, and all three Gnolls come — their posts are 827–1002 from the troll
+// that was struck and 812–966 from the hero (measured off the video against the six placed posts).
+// No 600, relayed or not, reaches that far: the only link is the troll's post and the nearest
+// Gnoll's, 826 apart as placed, inside 832, and the Gnolls chain from there. Measured as a straight
+// line between the posts AS PLACED (`campPostX`); whether the engine walks the 26 cells through
+// the pathing map instead no file says, and on open ground the two agree. NOT the minimap's camps:
+// the same recording's minimap marks those two camps separately (game/minimapView.ts CAMP_LINK).
+const CREEP_CAMP_LINK = (): number => dataNum("CreepCampPathingCellDistance") * PATHING_CELL;
 const CALL_FOR_HELP = (): number => gameNum("CallForHelp"); // a PLAYER's attacked unit or building calls its owner's idle units in — see callForHelp
 const AI_CALL_FOR_HELP = (): number => engineNum("AICallForHelp"); // …and a COMPUTER player's, further (900 against 600; issue #444)
 // "Radius of creep notification when a new building gets placed" — Units\MiscData.txt's
@@ -11757,6 +11775,8 @@ export class SimWorld {
       | "guardAuto"
       | "guardX"
       | "guardY"
+      | "campPostX"
+      | "campPostY"
       | "guardFacing"
       | "aggroRange"
       | "canSleep"
@@ -12095,6 +12115,8 @@ export class SimWorld {
       guardAuto: false,
       guardX: unit.x,
       guardY: unit.y,
+      campPostX: unit.x, // the REQUESTED point — `guardX` is re-taken off the settled body by its seeder
+      campPostY: unit.y,
       guardFacing: unit.facing,
       aggroRange: 0,
       canSleep: false,
@@ -21364,8 +21386,8 @@ export class SimWorld {
     // shot of the ships — and ours, already beside the bay, arrived in seconds and hung there
     // flapping for the whole of it. So the post follows the critter.
     if (Math.hypot(u.x - u.guardX, u.y - u.guardY) > WANDER_RADIUS + WANDER_SLACK) {
-      u.guardX = u.x;
-      u.guardY = u.y;
+      u.guardX = u.campPostX = u.x;
+      u.guardY = u.campPostY = u.y;
     }
     const hx = u.guardX;
     const hy = u.guardY;
@@ -25291,8 +25313,8 @@ export class SimWorld {
       u.neutralSlot = side === "passive" ? slot : -1; // Neutral Victim/Extra's own slot (jassOwnerOf)
       if (side === "creep" && !u.isCreep && !u.isHero) {
         u.isCreep = true;
-        u.guardX = u.x;
-        u.guardY = u.y;
+        u.guardX = u.campPostX = u.x;
+        u.guardY = u.campPostY = u.y;
         u.guardFacing = u.facing;
         u.aggroRange = u.weapon?.acquire ?? u.aggroRange;
       } else if (side !== "creep" && u.isCreep) {
@@ -31789,7 +31811,7 @@ export class SimWorld {
       if (foe.id !== target.targetId) this.issueAttack(target.id, foe.id);
     }
     // Creep "call for help" (Battle.net creep basics): attacking one creep rallies
-    // its whole camp — every camp-mate within CREEP_CALL_FOR_HELP aggros the
+    // its whole camp (sameCamp, CREEP_CAMP_LINK) — every camp-mate aggros the
     // attacker at once, even one still out of its own acquisition range.
     if (target.isCreep && attacker && this.hostile(target, attacker)) {
       this.alertCamp(target, attacker);
@@ -35832,9 +35854,10 @@ export class SimWorld {
     u.creepFighting = fighting;
   }
 
-  /** Two creeps belong to the same CAMP when their guard posts are CHAINED within
-   *  CreepCallForHelp of each other — the camp is the whole cluster of posts, not the ring
-   *  around any one member. Membership is keyed to the fixed GUARD points, NOT live
+  /** Two creeps belong to the same CAMP when their posts (as placed, `campPostX`) are CHAINED
+   *  within CREEP_CAMP_LINK (MiscData CreepCampPathingCellDistance, 832) of each other — the camp
+   *  is the whole cluster of posts, not the ring around any one member. Membership is keyed to
+   *  the fixed posts, NOT live
    *  positions — so a creep dragged out to the edge of its leash still counts as a
    *  camp-mate and can rally (or be rallied by) the ones back home.
    *
@@ -35844,13 +35867,13 @@ export class SimWorld {
    *  their posts — through the whole fight beside them, because a helper's call is anchored
    *  on the post of the creep that called it (one hop, issue #55). The CLUSTER is what one
    *  hop now reaches, so the call still cannot travel from one camp into the next: a camp
-   *  ends where its posts stop being within CreepCallForHelp of one another. */
+   *  ends where its posts stop being within CREEP_CAMP_LINK of one another. */
   private sameCamp(a: SimUnit, b: SimUnit): boolean {
     if (a === b) return true;
     const ids = this.campClusters();
     const ca = ids.get(a.id);
     const cb = ids.get(b.id);
-    if (ca === undefined || cb === undefined) return Math.hypot(a.guardX - b.guardX, a.guardY - b.guardY) <= CREEP_CALL_FOR_HELP();
+    if (ca === undefined || cb === undefined) return Math.hypot(a.campPostX - b.campPostX, a.campPostY - b.campPostY) <= CREEP_CAMP_LINK();
     return ca === cb;
   }
 
@@ -35869,7 +35892,7 @@ export class SimWorld {
     for (const c of this.units.values()) {
       if (!c.isCreep || c.building) continue;
       creeps.push(c);
-      sig += c.id * 0.001 + c.guardX * 1.31 + c.guardY * 2.71 + 1e6;
+      sig += c.id * 0.001 + c.campPostX * 1.31 + c.campPostY * 2.71 + 1e6;
     }
     if (sig === this.campSig) return this.campIds;
     this.campSig = sig;
@@ -35878,13 +35901,13 @@ export class SimWorld {
       while (parent[i] !== i) i = parent[i] = parent[parent[i]];
       return i;
     };
-    const reach = CREEP_CALL_FOR_HELP();
+    const reach = CREEP_CAMP_LINK();
     for (let i = 0; i < creeps.length; i++) {
       for (let j = i + 1; j < creeps.length; j++) {
         const a = creeps[i];
         const b = creeps[j];
-        if (Math.abs(a.guardX - b.guardX) > reach || Math.abs(a.guardY - b.guardY) > reach) continue;
-        if (Math.hypot(a.guardX - b.guardX, a.guardY - b.guardY) > reach) continue;
+        if (Math.abs(a.campPostX - b.campPostX) > reach || Math.abs(a.campPostY - b.campPostY) > reach) continue;
+        if (Math.hypot(a.campPostX - b.campPostX, a.campPostY - b.campPostY) > reach) continue;
         parent[root(i)] = root(j);
       }
     }
@@ -35893,7 +35916,7 @@ export class SimWorld {
     return this.campIds;
   }
 
-  /** Camp cohesion (MiscGame CreepCallForHelp): a creep that engages a target
+  /** Camp cohesion (the camp is `sameCamp`'s, MiscData CreepCampPathingCellDistance): a creep that engages a target
    *  wakes every sleeping camp-mate and pulls idle ones onto the same target —
    *  "a creep camp acts as one unit; attack one and they all attack" (Battle.net
    *  creep basics). Leashing camp-mates are left alone.
@@ -35996,8 +36019,8 @@ export class SimWorld {
    *
    * EVERY fighter speaks for its camp, and what a fighter's camp IS depends on why it is
    * fighting. An ORIGINATOR — it acquired the enemy inside its own aggro range, or was struck —
-   * speaks for the creeps within CreepCallForHelp of its own post, which is `sameCamp`. A
-   * HELPER speaks for the creeps within CreepCallForHelp of the post of the creep whose call it
+   * speaks for its own camp, which is `sameCamp`. A
+   * HELPER speaks for the camp of the post of the creep whose call it
    * answered (`campCallX/Y`) — the very set that call reached — and never for its own
    * neighbours, which is what keeps the call from hopping camp to camp (issue #55: a creep 2200
    * units from the player charging out of a camp nobody touched).

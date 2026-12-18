@@ -35,7 +35,9 @@ export const MISC_GAME = {
   DefenseArmor: 0.06,
   /** How far a unit's cry for help reaches (an attacked unit's allies come running). */
   CallForHelp: 600,
-  /** Same, for Neutral Hostile: one creep aggroes → the whole camp joins. */
+  /** Same, for Neutral Hostile. Not what decides which creeps join a fight: that is the CAMP,
+   *  MiscData `CreepCampPathingCellDistance` (sim/world.ts CREEP_CAMP_LINK) — the real client pulls
+   *  in a camp whose every creep is 827+ from the one struck. Read by nothing (MISC_UNREAD). */
   CreepCallForHelp: 600,
   /** 1 = a MAGIC-type attack does nothing to a magic-immune unit (a Chimaera against a Dryad,
    *  a Destroyer against a Spell Breaker's Spell Immunity) — the file's own first row. Read at
@@ -307,6 +309,8 @@ export const MISC_DATA = {
   BulletDeathTime: 5,
   EffectDeathTime: 5,
   FogFlashTime: 3,
+  /** Pathing cells (32 world units) within which two creeps' posts make them ONE CAMP, which a
+   *  blow on any member pulls in whole — sim/world.ts CREEP_CAMP_LINK, `sameCamp`. */
   CreepCampPathingCellDistance: 26,
 
   // follow ranges
@@ -606,7 +610,7 @@ function parseLike(raw: string, base: unknown): Shaped | null {
 export const MISC_UNREAD: ReadonlySet<string> = new Set([
   "AbilSaleAggroRange", "AgiMoveBonus", "BaseMeleeCritDamage", "BaseSpellCritDamage", "ConstructionLifeDrainRate",
   "BuildingAngle", "BuildingUnblightRadius", "BulletDeathTime", "CancelTime",
-  "CloseEnoughRange", "CreepCampPathingCellDistance", "DecayTime", "EffectDeathTime",
+  "CloseEnoughRange", "CreepCallForHelp", "DecayTime", "EffectDeathTime",
   "FogFlashTime", "FollowItemRange", "FollowRange", "GoldMineMaxGold", "GoldMineOwnDuration",
   "IllusionsGetHealingBonus", "IllusionsGetMagicResist",
   "InvisSpeed", "MaxCollisionRadius", "RallyZOffset", "ReactionDelay",

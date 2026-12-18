@@ -395,12 +395,13 @@ console.log("\nevery creep in a fight speaks for its camp, not only the one that
   // A camp is the CLUSTER of its posts (sameCamp): a creep 400 past a helper is still the same
   // camp even 900 from the post that shouted — the wide red camp whose far end used to sleep
   // through the fight. What keeps issue #55's rule is where the cluster ENDS: a creep further
-  // than CreepCallForHelp from every post of the camp is the camp next door, and stays put.
+  // than CreepCampPathingCellDistance (26 cells, 832) from every post of the camp is the camp
+  // next door, and stays put.
   const w2 = world();
   const a = creep(w2, "ngno", 1000, 1000, CREEP_CAMP_ACQUIRE_RANGE);
   const b = creep(w2, "ngno", 1500, 1000, CREEP_CAMP_ACQUIRE_RANGE); // a's camp (500)
   const wide = creep(w2, "ngno", 1900, 1000, CREEP_CAMP_ACQUIRE_RANGE); // b's camp-mate, 900 from a
-  const next = creep(w2, "ngno", 2600, 1000, CREEP_CAMP_ACQUIRE_RANGE); // 700 past the camp's last post
+  const next = creep(w2, "ngno", 2800, 1000, CREEP_CAMP_ACQUIRE_RANGE); // 900 past the camp's last post
   const g = footman(w2, 1000, 850);
   w2.issueHold(g.id);
   runKeeping(w2, null, 4, immortal(a, b, wide, g));
@@ -422,6 +423,40 @@ console.log("\nevery creep in a fight speaks for its camp, not only the one that
   runKeeping(w3, null, 4, immortal(s1, s2, s3, g3));
   check("a sleeping wide camp wakes end to end", [s1, s2, s3].every((c) => !c.asleep), true);
   check("…and the far end joins the fight", s3.targetId, g3.id);
+}
+
+console.log("\ntwo camps 826 apart are ONE camp (MiscData CreepCampPathingCellDistance = 26 cells)");
+{
+  // The real 1.30.4 client on Test Area.w3x (the developer's recording, 2026-12-18): a hero hits a
+  // sleeping Forest Troll at night and the Gnoll camp beside it wakes and joins — every Gnoll
+  // 827–1002 from the troll that was struck, past any 600. The camps' nearest posts are 826 apart
+  // AS PLACED (war3map.j CreateNeutralHostile, every one SetUnitAcquireRange 200), inside 26 × 32.
+  // Day or night alike: the camp is a fact about the posts, not the clock.
+  const POSTS = [["ngna", 287.9, 777.5], ["ngnw", 391.2, 674.1], ["ngna", 522.6, 756.8], ["nftr", -325.9, 223.7], ["nftr", -342.9, 23.9], ["nfsp", -449.5, 146.8]];
+  const testArea = (night, shift = 0) => {
+    const w = world();
+    w.timeOfDay = night ? 0 : 12;
+    // `shift` pulls the Gnolls further off along x — 826 → just past 832 for the negative case.
+    const cs = POSTS.map(([t, x, y], i) => {
+      const c = creep(w, t, x + 3000 + (i < 3 ? shift : 0), y + 3000, CREEP_CAMP_ACQUIRE_RANGE);
+      c.canSleep = true;
+      return c;
+    });
+    run(w, null, 1);
+    const hero = spawn(w, "Hmkg", 781 + 3000, -162 + 3000, 0, 0);
+    w.issueAttack(hero.id, cs[3].id, false, true);
+    runKeeping(w, null, 6, () => { hero.hp = hero.maxHp; for (const c of cs) c.hp = Math.max(c.hp, c.maxHp * 0.5); });
+    return { gnolls: cs.slice(0, 3), trolls: cs.slice(3, 5), hero, slept: night };
+  };
+  const n = testArea(true);
+  check("at night, a blow on a troll wakes the Gnoll camp 826 away", n.gnolls.every((c) => !c.asleep), true);
+  check("…and every Gnoll joins the fight", n.gnolls.every((c) => c.targetId === n.hero.id), true);
+  const d = testArea(false);
+  check("by day the same blow brings the Gnolls too", d.gnolls.every((c) => c.targetId === d.hero.id), true);
+  // 826 → 834 as placed: past 26 cells, the camp next door again.
+  const far = testArea(true, 10);
+  check("moved 8 further off (834, past 832), the Gnolls sleep on", far.gnolls.every((c) => c.asleep), true);
+  check("…while the trolls still fight", far.trolls.every((c) => c.targetId === far.hero.id), true);
 }
 
 console.log("\na poisoner that has moved on is not pulled back onto the body it already poisoned");

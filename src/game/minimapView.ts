@@ -194,9 +194,10 @@ export function minimapIcons(
   return out;
 }
 
-/** World units — `MiscGame` CreepCallForHelp, the same "acts as one camp" radius the guard AI
- *  uses (see world.ts `sameCamp`). Two creeps whose GUARD POSTS are within this of each other
- *  belong to one camp. */
+/** World units — `MiscGame` CreepCallForHelp. Two creeps whose GUARD POSTS are within this of each
+ *  other are one MARKER. Not the camp a fight pulls in (world.ts `sameCamp`, 26 pathing cells =
+ *  832): on Test Area.w3x the real client marks a Forest Troll camp and a Gnoll camp 826 apart
+ *  as TWO camps here, yet a blow on the trolls brings the Gnolls (docs/creeps.md). */
 const CAMP_LINK = 600;
 
 /** One creep as the clustering sees it: its id, its guard post and its level. */
