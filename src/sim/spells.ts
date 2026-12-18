@@ -2,6 +2,7 @@ import type { AbilityDef, AbilityLevel, BuffFx } from "../data/abilities";
 import { miscGame } from "../data/gameplayConstants";
 import { corpseNeed, corpseReach } from "./corpses";
 import { slowedAttack, slowedMove, STACK_KILLUNIT } from "./orbs";
+import { snapBody } from "./orient";
 import type { SimUnit, SimBuff, BuffKind, ClaimedCorpse, CorpseClaim, EffectAnim } from "./world";
 
 // Spell effect handlers, dispatched on an ability's base `code` (data/abilities).
@@ -3688,6 +3689,15 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     // CAST_START_ART) — it is art to leave BEHIND, so it is left behind unattached and this
     // teleport walks out of it.
     api.teleport(caster, caster.x + (dx / dist) * r, caster.y + (dy / dist) * r);
+    // …and arrives FACING the way it blinked, as in the original: the hop is a heading, so the
+    // Warden (or a Hero with Kelen's Dagger, which is this handler too) lands looking where she
+    // went rather than wherever she stood. Aimed and drawn facing both, at once (docs/turning.md:
+    // `facing` is what walks and swings wait on, `bodyFacing` what is drawn). A blink onto her
+    // own feet has no heading and leaves her as she was.
+    if (Math.hypot(dx, dy) > 1) {
+      caster.facing = caster.desiredFacing = Math.atan2(dy, dx);
+      snapBody(caster);
+    }
     if (def.areaArt) api.emitEffect(def.areaArt, caster.x, caster.y, 0);
   },
 

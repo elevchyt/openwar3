@@ -34,7 +34,13 @@ const CRIT = {
   lightning: [], buffFx: [], buffArt: "", targetArt: "", casterArt: "", specialArt: "", effectArt: "", areaArt: "", missileArt: "",
   levelData: [{ cost: 0, cooldown: 0, castRange: 0, area: 0, duration: 0, heroDuration: 0, castTime: 0, data: [15, 2, 0, 0], buffs: [], summon: "" }],
 };
-const ABILITIES = { AOww: BLADESTORM, AOcr: CRIT };
+// AEbl rank 1 (Units\AbilityData.slk): DataA 1000 "Maximum Range", Rng1 1000, Cool1 12, Cost1 60.
+const BLINK = {
+  id: "AEbl", code: "AEbl", target: "point", targetFlags: ["ground"],
+  lightning: [], buffFx: [], buffArt: "", targetArt: "", casterArt: "", specialArt: "", effectArt: "", areaArt: "", missileArt: "",
+  levelData: [{ cost: 60, cooldown: 12, castRange: 1000, area: 0, duration: 0, heroDuration: 0, castTime: 0, data: [1000, 0], buffs: [], summon: "" }],
+};
+const ABILITIES = { AOww: BLADESTORM, AOcr: CRIT, AEbl: BLINK };
 
 let failed = 0;
 function check(what, got, want) {
@@ -93,6 +99,7 @@ function scene() {
   bm.abilities = [
     { id: "AOww", code: "AOww", level: 1, cooldownLeft: 0, autocastOn: false },
     { id: "AOcr", code: "AOcr", level: 1, cooldownLeft: 0, autocastOn: false },
+    { id: "AEbl", code: "AEbl", level: 1, cooldownLeft: 0, autocastOn: false },
   ];
   const foe = (over) => add(w, { team: 1, owner: 1, weapon: null, weapons: [], oldWeapons: [], hp: 5000, maxHp: 5000, ...over });
   return { w, bm, foe };
@@ -108,6 +115,10 @@ function scene() {
   step(w, 0.1);
   check("…and paid for (200 mana)", bm.mana <= 101, true);
   check("he is immune to magic while it runs", bm.magicImmune, true);
+  // The storm is the order: every other ability is greyed and refused until it ends (the
+  // developer's rule) — through `silenced`, the flag the card and issueCast both read.
+  check("…and casts nothing else: his abilities are disabled", bm.silenced, true);
+  check("…so a Blink pressed mid-storm is refused", w.castUseError(bm.id, "AEbl") !== null, true);
   w.rng = () => 0;
   check("…and his Critical Strike does not roll", w.rollCriticalStrike(bm), false);
   step(w, 8);
@@ -116,6 +127,7 @@ function scene() {
   check("an AIR unit takes nothing (\"land units\")", flyer.hp, 5000);
   check("his own side takes nothing", friend.hp, 5000);
   check("the immunity is gone once the storm is", bm.magicImmune, false);
+  check("…and so is the silence", bm.silenced, false);
   check("…and Critical Strike rolls again", w.rollCriticalStrike(bm), true);
 }
 
@@ -152,6 +164,18 @@ function scene() {
   w.issueCast(bm.id, "AOww");
   step(w, 4);
   check("an ETHEREAL unit takes no damage", ghost.hp, 5000);
+}
+
+{
+  // BLINK (and Kelen's Dagger, which is this handler) lands the hero FACING the way it went:
+  // aimed and drawn facing both, at once.
+  const { w, bm } = scene();
+  bm.facing = bm.bodyFacing = 0; // looking east…
+  check("Blink is cast", w.issueCast(bm.id, "AEbl", 0, 0, -500), true);
+  step(w, 0.5);
+  check("…the hero lands at the point (to the pathing cell)", Math.abs(bm.y + 500) <= 32, true);
+  check("…facing south, the way it blinked", +bm.facing.toFixed(3), +(-Math.PI / 2).toFixed(3));
+  check("…and is DRAWN facing it, not turning round to it", +bm.bodyFacing.toFixed(3), +(-Math.PI / 2).toFixed(3));
 }
 
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);

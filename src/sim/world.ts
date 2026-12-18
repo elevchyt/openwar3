@@ -14065,6 +14065,15 @@ export class SimWorld {
     return u.hp <= 0 || u.stunned || u.asleep || u.hexed || this.isTeleportTarget(u.id);
   }
 
+  /** Is `held` a BLINK (`code` AEbl — Kelen's Dagger of Escape, `[AIbk] code = AEbl`) on a unit
+   *  in a Bladestorm? The storm silences its caster's own abilities (recomputeStats) but not his
+   *  items, which stay usable — except this one, the developer's rule: the spin is the order,
+   *  and a dagger hop out of it is the Blink that silence already refuses, carried in a pocket. */
+  private stormBlink(u: SimUnit, held: { id: number; itemId: string }): boolean {
+    if (!u.buffs.some((b) => b.group === BLADESTORM_GROUP)) return false;
+    return this.itemAbilitiesOf(held).some((abilId) => this.itemAbilityDefOf(held.id, abilId)?.code === "AEbl");
+  }
+
   /** `itemsLocked`, for the controller's inventory row — so the six buttons can wear their
    *  unavailable art while the hero is stunned, exactly as the command card's do. */
   itemsLockedFor(unitId: number): boolean {
@@ -16336,6 +16345,12 @@ export class SimWorld {
     let windWalk = false;
     for (const b of u.buffs) {
       if (b.group === SELF_INVIS_GROUP.AOwk) windWalk = true; // either half — see SimUnit.windWalk
+      // BLADESTORM silences its own caster for the whole storm: the spin IS the order, and the
+      // Blademaster casts nothing else until it ends (the developer's rule). Through `silenced`,
+      // so the card wears the DIS* art and every route in — click, hotkey, autocast, a computer —
+      // is refused at issueCast/castUseError; items are not gated on it and stay usable. A test
+      // of its own, outside the kind chain: the buff's kind is `magicImmune`, read further down.
+      if (b.group === BLADESTORM_GROUP) silence = true;
       if (b.kind === "armor") armorBonus += b.value;
       // A DRAIN's mana half is moved by tickDrains, which pays out only what it took — never
       // as regeneration (issue #357); the buff stays for its art and its clock.
@@ -33209,6 +33224,7 @@ export class SimWorld {
     if (this.itemsLocked(u)) return false;
     const held = u.inventory[slot];
     if (!held || held.cooldownLeft > 0) return false;
+    if (this.stormBlink(u, held)) return false; // a blink out of a Bladestorm (stormBlink)
     const def = this.itemReg.get(held.itemId);
     if (!def || !def.usable) return false;
     // A "Tiny" building is not PRESSED at a spot, it is BUILT there — the worker's whole flow,
@@ -33865,6 +33881,8 @@ export class SimWorld {
     // game greys the button rather than saying anything, so there is no line to borrow.
     if (this.itemsLocked(u)) return SILENT_REFUSAL;
     if (held.cooldownLeft > 0) return "Itemcooldown"; // "This item is cooling down."
+    // A blink out of a Bladestorm: greyed in the game, so silent (stormBlink).
+    if (this.stormBlink(u, held)) return SILENT_REFUSAL;
     const def = this.itemReg.get(held.itemId);
     if (!def?.usable) return "Cantuseitem";
     // …and a press costs its ability's MANA, like any cast (pressItem).
