@@ -413,6 +413,7 @@ function drive(pad: Gamepad, down: boolean[], prev: boolean[], dt: number, now: 
 
   // The left stick is the mouse — and taking the mouse back is what ends the D-pad's hold on X.
   if (lx || ly) {
+    document.documentElement.classList.remove("touch-driven"); // the pad's cursor is drawn again
     if (!cursorOn) showCursor();
     // The stick is the cursor, and taking it puts the D-pad's selection away (issue #162):
     // the cursor comes back where the selection was, so the eye does not have to find it.

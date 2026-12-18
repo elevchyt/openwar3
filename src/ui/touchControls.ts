@@ -171,6 +171,9 @@ function beginDrag(): void {
 function onStart(e: TouchEvent): void {
   if (!e.isTrusted) return;
   e.preventDefault();
+  // A finger is its own pointer — the drawn cursor it drives stays invisible (style.css
+  // `touch-driven`) until a gamepad's stick takes it back.
+  document.documentElement.classList.add("touch-driven");
   const now = e.timeStamp;
   for (let i = 0; i < e.changedTouches.length; i++) {
     const t = e.changedTouches[i];

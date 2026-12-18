@@ -3644,6 +3644,8 @@ body.observer-hud .metrics { bottom: calc((100vh - var(--stage-h)) / 2 + var(--s
   will-change: transform;
 }
 .gamepad-cursor img { position: absolute; display: block; }
+/* Under a finger the drawn cursor is not shown (ui/touchControls.ts `touch-driven`). */
+html.touch-driven .gamepad-cursor { visibility: hidden !important; }
 /* The OS pointer's cover while the pad has the pointer (ui/gamepad.ts `veilEl`): transparent,
    over the page and under the drawn cursor. An ID and !important, because every other cursor rule
    is !important too (the race gauntlet on `body.in-game *`, the menu hand on
@@ -5312,3 +5314,16 @@ body.in-game .glue-dialog-scrim > .fdf-screen {
 .ctx-row.danger.on { color: #ff8a78; }
 .ctx-row.disabled, .ctx-row.disabled .ctx-key { color: #808080; }
 .ctx-row.disabled .ctx-icon { filter: grayscale(1) brightness(0.6); }
+
+/* The upper bar's four buttons (Quests, Menu, Allies, Chat) take a finger over a bigger
+   area than they draw — the gaps between them closed and the target carried down into the
+   world below the bar. Quests' stops short of the hero icons under it. Only the target grows. */
+html.touch-controls [data-frame^="UpperButtonBar"][data-frame$="Button"]::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  top: 0;
+  bottom: -100%;
+}
+html.touch-controls [data-frame="UpperButtonBarQuestsButton"]::after { bottom: -55%; }
