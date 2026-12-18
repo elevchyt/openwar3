@@ -585,6 +585,10 @@ export interface ProjectileSnapshot {
   arc: number;
   /** World units over which it fades out at the end of its run (SimProjectile.fade), or 0. */
   fade: number;
+  /** The shooter's owner — the player whose colour the missile's team-coloured parts wear (a
+   *  Storm Bolt's hammer glows in it), painted by the CLIENT's own Ally Color Mode. -1 for a
+   *  neutral, or a shooter the host no longer knows. */
+  owner: number;
 }
 
 /** One frame of world, addressed to one player. */
@@ -1170,6 +1174,7 @@ export function snapshotFor(
       ty: w ? w.oy + w.dirY * w.dist : l ? l.y : a ? a.aimY : (t?.y ?? p.y),
       speed: p.speed, art: p.art, startZ: p.startZ, impactZ: p.impactZ, startDist: p.startDist,
       arc: p.arc ?? 0, fade: p.fade ?? 0,
+      owner: world.units.get(p.sourceId)?.owner ?? p.sourceOwner ?? -1,
     });
   }
 

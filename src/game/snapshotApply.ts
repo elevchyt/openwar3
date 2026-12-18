@@ -414,6 +414,7 @@ export function applyWorldSnapshot(world: ApplyWorld, snap: WorldSnapshot, creat
           id: p.id, x: p.x, y: p.y, z: p.z, sourceId: 0, targetId: p.targetId,
           speed: p.speed, damage: 0, art: p.art,
           startZ: p.startZ, impactZ: p.impactZ, startDist: p.startDist, arc: p.arc, ...(p.fade ? { fade: p.fade } : {}),
+          sourceOwner: p.owner, // no shooter id crosses (sourceId 0), so the colour rides on its owner
         });
         createdProjectiles.push(p);
       }

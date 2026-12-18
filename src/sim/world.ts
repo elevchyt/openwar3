@@ -23010,7 +23010,7 @@ export class SimWorld {
         if (m.delayLeft > 0) continue; // MirrorImageCaster is still playing
         m.thrown = true;
         for (const s of m.spots) {
-          this.mirrorMissiles.push({ art: m.missileArt, sx: s.sx, sy: s.sy, tx: s.x, ty: s.y, flight: s.flight });
+          this.mirrorMissiles.push({ art: m.missileArt, sx: s.sx, sy: s.sy, tx: s.x, ty: s.y, flight: s.flight, casterId: caster.id });
         }
         continue;
       }
@@ -23081,9 +23081,9 @@ export class SimWorld {
 
   /** MirrorImageMissile models in flight, drained by the renderer (they are pure visuals —
    *  the sim already knows where and when each one lands). */
-  private mirrorMissiles: Array<{ art: string; sx: number; sy: number; tx: number; ty: number; flight: number }> = [];
+  private mirrorMissiles: Array<{ art: string; sx: number; sy: number; tx: number; ty: number; flight: number; casterId: number }> = [];
 
-  drainMirrorMissiles(): Array<{ art: string; sx: number; sy: number; tx: number; ty: number; flight: number }> {
+  drainMirrorMissiles(): Array<{ art: string; sx: number; sy: number; tx: number; ty: number; flight: number; casterId: number }> {
     const out = this.mirrorMissiles;
     this.mirrorMissiles = [];
     return out;

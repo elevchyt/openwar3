@@ -2838,7 +2838,10 @@ export class MapViewerScene {
       // …and everything OFF the field that wears a player's colour repaints with the bodies:
       // a chat name is read as "that player" only while it matches the units on screen. Raised
       // by the re-tint itself, so an alliance changing hands under a filter reaches it too.
-      this.rts.onWorldColorsChange = () => this.hud?.refreshChatColors();
+      this.rts.onWorldColorsChange = () => {
+        this.hud?.refreshChatColors();
+        for (const [id, inst] of this.projectileInsts) this.tintProjectile(id, inst); // a missile in flight as the filter flips
+      };
       this.registerResourceNodes(nodes);
       // Fog LOS: only cliff LEVELS + treelines block sight (not rolling groundHeight). A unit
       // on a bridge is on the level of the banks the bridge joins, not of the river under it
@@ -9450,7 +9453,7 @@ export class MapViewerScene {
   // so they lerp start→destination over the sim's own flight time and detach on landing.
   private mirrorMissiles: Array<{ inst: SpawnInstance; sx: number; sy: number; tx: number; ty: number; t: number; flight: number }> = [];
 
-  private async spawnMirrorMissile(m: { art: string; sx: number; sy: number; tx: number; ty: number; flight: number }): Promise<void> {
+  private async spawnMirrorMissile(m: { art: string; sx: number; sy: number; tx: number; ty: number; flight: number; casterId: number }): Promise<void> {
     const map = this.viewer.map;
     if (!map || !m.art) return;
     let model = this.effectModels.get(m.art);
@@ -9463,6 +9466,8 @@ export class MapViewerScene {
     inst.setScene(map.worldScene);
     inst.setSequence(this.effectSequence(inst));
     inst.setSequenceLoopMode(2);
+    const color = this.rts?.bodyColor(m.casterId); // the Blademaster's colour, as every missile wears its shooter's (tintProjectile)
+    if (color !== undefined) inst.setTeamColor(color);
     inst.show();
     this.mirrorMissiles.push({ inst, sx: m.sx, sy: m.sy, tx: m.tx, ty: m.ty, t: 0, flight: m.flight });
   }
@@ -12830,6 +12835,21 @@ export class MapViewerScene {
     // that streamed in while flying through the fog would otherwise flash once before it hides.
     const p = this.rts?.simWorld.projectiles.get(id);
     if (p) this.setProjectileShown(id, inst, this.pointVisible(p.x, p.y));
+    this.tintProjectile(id, inst);
+  }
+
+  /** A missile wears its SHOOTER's colour: a Storm Bolt's hammer (StormBoltMissile.mdx) has a
+   *  team-glow layer, and in the real client it glows in the thrower's colour — under the
+   *  viewer's own Ally Color Mode, like the body that threw it. Left untouched, a fresh instance
+   *  wears slot 0, so every hammer glowed red. The shooter's body colour while it stands (its
+   *  own SetUnitColor included), else its owner — a dead thrower, or a LAN client, which is
+   *  sent the owner and no shooter id (ProjectileSnapshot.owner). */
+  private tintProjectile(id: number, inst: SpawnInstance): void {
+    const rts = this.rts;
+    const p = rts?.simWorld.projectiles.get(id);
+    if (!rts || !p) return;
+    const color = (p.sourceId ? rts.bodyColor(p.sourceId) : undefined) ?? (p.sourceOwner !== undefined ? rts.unitColor(p.sourceOwner) : undefined);
+    if (color !== undefined) inst.setTeamColor(color);
   }
 
   /** Capture browser/OS shortcuts (Ctrl+number tab-switch, etc.) so game hotkeys
