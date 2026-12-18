@@ -4158,7 +4158,7 @@ const CAST_TIME_IS_NOT_A_WINDUP = new Set([...WAVE_FIELDS, "AEsh", "ANpa", "Arpb
  *  caster is free to walk and fight through it — so they are NOT in CHANNELED, which would
  *  pin them in place. Bladestorm is the only one in 1.30: the Blademaster spins for `Dur1` =
  *  7 seconds while he keeps moving and killing, and the spin IS the ability. His model has a
- *  clip that exists for nothing else ("Attack Walk Stand Spin", see CAST_ANIM_FALLBACK), and
+ *  clip that exists for nothing else ("Attack Walk Stand Spin", see CAST_ANIM_DEDICATED), and
  *  without this it would be released after the ordinary cast backswing, a fraction of a
  *  second in. */
 export const ANIM_FOR_DURATION = new Set(["AOww"]);

@@ -644,10 +644,13 @@ const SCRIPT_LOOP_HOLD = 1e9;
  *  (Healing Spray, Stampede, Earthquake, Starfall) resolves to "Spell" and not to nothing. */
 const ANIM_MODIFIERS = new Set(["looping"]);
 /** Casters whose AbilityFunc row names no `Animnames` at all, but whose MODEL carries a clip
- *  meant for exactly that ability. Only Bladestorm needs it in 1.30: `[AOww]` is bare, the
- *  Blademaster has no "Spell" sequence to fall back to, and "Attack Walk Stand Spin" is the
- *  whirlwind itself — without this the ultimate played with him standing there. */
-const CAST_ANIM_FALLBACK: Record<string, RegExp> = {
+ *  meant for exactly that ability. Only Bladestorm needs it in 1.30: `[AOww]` is bare, and
+ *  "Attack Walk Stand Spin" is the whirlwind itself. It is asked for FIRST, ahead of the plain
+ *  "Spell" a bare row otherwise means: the Blademaster has no Spell clip, so the order once
+ *  didn't matter, but a custom hero built on Bladestorm usually has both — Test Area's Big
+ *  Smoke (BigSmoke.mdx: Spell … Attack Walk Stand Spin) played one Spell gesture and then
+ *  stood still for the rest of the storm. Without the clip the ultimate plays with no spin. */
+const CAST_ANIM_DEDICATED: Record<string, RegExp> = {
   AOww: /\bspin\b/i,
 };
 /**
@@ -7297,6 +7300,10 @@ export class RtsController {
     // A unit with no own clips (no props, or none its model spells) skips straight to pass two.
     for (const pass of own.some(Boolean) ? [true, false] : [false]) {
       ownOnly = pass;
+      // The ability's own dedicated clip comes before everything else (CAST_ANIM_DEDICATED):
+      // Bladestorm's spin IS the ability, whatever generic Spell clip the model also carries.
+      if (CAST_ANIM_DEDICATED[code]) seq = pick(CAST_ANIM_DEDICATED[code]);
+      if (seq >= 0) break;
       // A looping/channelled cast prefers a dedicated "channel" clip (Blizzard, Starfall,
       // Healing Spray). Under the alternate half of a two-form model applyAnimProps has
       // already renamed "Spell Channel Alternate" to a plain "spell channel" and blanked the
@@ -7315,13 +7322,6 @@ export class RtsController {
       if (seq >= 0) break;
     }
     ownOnly = false;
-    // …and last, the ability's own named clip for the handful whose AbilityFunc row carries
-    // no Animnames at all yet whose caster has a dedicated animation waiting (see
-    // CAST_ANIM_FALLBACK). Bladestorm is the one that matters: `[AOww]` names nothing, the
-    // Blademaster's model has no "Spell" clip either (Stand*/Attack/Attack Slam/Walk/Death/
-    // Dissipate/**Attack Walk Stand Spin**), so the whole ultimate used to play standing
-    // still — the spin IS the ability.
-    if (seq < 0 && CAST_ANIM_FALLBACK[code]) seq = pick(CAST_ANIM_FALLBACK[code]);
     // No Animnames and no Spell clip on the model → the caster simply stands. This used to
     // fall back to the ATTACK animation, which is not something WC3 does: the engine plays
     // the clip Animnames asks for, else "Spell", else nothing. The Blademaster has no Spell
