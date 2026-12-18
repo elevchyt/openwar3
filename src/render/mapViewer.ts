@@ -13140,6 +13140,15 @@ export class MapViewerScene {
       touchGrab: (points) => this.touchGrab(points),
       touchDrag: (points) => this.touchDrag(points),
       touchRelease: () => this.touchRelease(),
+      minimapAt: (clientX, clientY, clamped) => this.hud?.minimapWorldAt(clientX, clientY, clamped) ?? null,
+      viewTo: (wx, wy) => {
+        if (this.touchHold) return; // fingers on the world have the camera
+        this.releaseCameraRide();
+        this.cameraLock = false;
+        this.groupFollow = false;
+        this.target[0] = wx;
+        this.target[1] = wy;
+      },
     });
   }
 
