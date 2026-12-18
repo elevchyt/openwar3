@@ -4739,11 +4739,25 @@ index 19c4e0808e4ed2ddfbdbabd3b5c79146853434e1..3a6cf4167d3f38182a8d1600a4797661
  const forcedInterpMap = {
      KLAV: 0 /* DontInterp */,
      KATV: 0 /* DontInterp */,
+diff --git a/dist/cjs/viewer/handlers/mdx/sequence.js b/dist/cjs/viewer/handlers/mdx/sequence.js
+index 84743f8b9684eabc0339e1d3df98c32ff1f0f02d..a1a1d03150e5db73a7046fc161cfa17377c6ecf4 100644
+--- a/dist/cjs/viewer/handlers/mdx/sequence.js
++++ b/dist/cjs/viewer/handlers/mdx/sequence.js
+@@ -13,6 +13,9 @@ class Sequence {
+         this.bounds = new bounds_1.default();
+         const extent = sequence.extent;
+         this.bounds.fromExtents(extent.min, extent.max);
++        // OpenWar3: the clip's own box, its three axes apart (Bounds keeps only a centre and the
++        // largest half-size) — setupgeosets.js sizes the detail levels by the Stand clip's.
++        this.ow3Diagonal = Math.hypot(extent.max[0] - extent.min[0], extent.max[1] - extent.min[1], extent.max[2] - extent.min[2]);
+     }
+ }
+ exports.default = Sequence;
 diff --git a/dist/cjs/viewer/handlers/mdx/setupgeosets.js b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
-index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..fc633fd893ddd479e4c7260ab5069d3c751c631f 100644
+index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..7ca289bca13a3b16267f5078b85bffb2eef4a3f2 100644
 --- a/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 +++ b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
-@@ -12,6 +12,83 @@ function setupGeosets(model, geosets) {
+@@ -12,6 +12,99 @@ function setupGeosets(model, geosets) {
          let skinBytes = 0;
          let faceBytes = 0;
          const skinTypes = [];
@@ -4808,7 +4822,23 @@ index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..fc633fd893ddd479e4c7260ab5069d3c
 +                }
 +            }
 +            const box = body[0] <= body[3] ? body : aabb;
-+            const size = Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]);
++            let size = Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]);
++            // …and against the body as it STANDS. A model also carries geosets that only one clip
++            // shows — a building's construction scaffolding, a card or a debris mesh that a Birth
++            // or a Death fades in — and every one of them widens the box: the Orc Watch Tower's is
++            // 741 units against the 375 of its Stand clip, so its far level was allowed to move a
++            // vertex 15 units and its legs (about that thick) collapsed, leaving a roof floating
++            // over the ground (the orc prologue). The clip's own extent is the box the artist gave
++            // the standing model, so the first Stand clip's diagonal caps the size; never widens it.
++            for (const sequence of model.sequences) {
++                if (/^stand/i.test(sequence.name)) {
++                    const d = sequence.ow3Diagonal;
++                    if (d > 0 && d < size) {
++                        size = d;
++                    }
++                    break;
++                }
++            }
 +            for (let i = 0, l = geosets.length; i < l; i++) {
 +                const geoset = geosets[i];
 +                if ((geoset.lod === 0 || geoset.lod === -1) && geoset.faceTypeGroups[0] === 4) {
@@ -4827,7 +4857,7 @@ index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..fc633fd893ddd479e4c7260ab5069d3c
          for (let i = 0, l = geosets.length; i < l; i++) {
              const geoset = geosets[i];
              if (geoset.lod === 0 || geoset.lod === -1) {
-@@ -148,6 +225,19 @@ function setupGeosets(model, geosets) {
+@@ -148,6 +241,19 @@ function setupGeosets(model, geosets) {
                  // Faces.
                  gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, faceOffset, faces);
                  faceOffset += faces.byteLength;

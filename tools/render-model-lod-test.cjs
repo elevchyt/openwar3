@@ -60,6 +60,18 @@ function diagonal(geosets, keep) {
   return Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]);
 }
 
+/** Total surface area of the triangles `faces` draws out of `v`. */
+function area(faces, v) {
+  let a = 0;
+  for (let t = 0; t < faces.length; t += 3) {
+    const i = faces[t] * 3, j = faces[t + 1] * 3, k = faces[t + 2] * 3;
+    const ux = v[j] - v[i], uy = v[j + 1] - v[i + 1], uz = v[j + 2] - v[i + 2];
+    const wx = v[k] - v[i], wy = v[k + 1] - v[i + 1], wz = v[k + 2] - v[i + 2];
+    a += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
+  }
+  return a;
+}
+
 /** Vertices with a triangle that reaches another matrix group, computed here independently. */
 function seamVertices(g) {
   const seam = new Uint8Array(g.vertices.length / 3);
@@ -116,6 +128,33 @@ async function main() {
     check(`${name}: no simplified triangle crosses a binding seam`, torn === 0, `${torn} torn triangles`);
   }
   check("control: without the bindings the same models DO tear", controlTears > 0, `${controlTears} torn triangles`);
+
+  // The size is capped by the STAND clip's own extent (setupgeosets.js): a model's construction
+  // scaffolding and Birth/Death-only geosets widen its bind-pose box — the Orc Watch Tower's is
+  // 741 units against a Stand of 375 — and at that size the far level collapsed the tower's legs,
+  // leaving a roof floating over the ground (the orc prologue). Measured as the share of the
+  // main body geoset's SURFACE the far level keeps: a pole collapsed to a sliver keeps none.
+  {
+    const path = "Buildings\\Orc\\WatchTower\\WatchTower.mdx";
+    const bytes = install.vfs.rawBytes(path);
+    if (!bytes) check(`${path} is in the install`, false);
+    else {
+      const m = new Parser();
+      m.load(new Uint8Array(bytes));
+      const g = m.geosets[0];
+      const stand = m.sequences.find((s) => /^stand/i.test(s.name));
+      const e = stand.extent;
+      const standSize = Math.hypot(e.max[0] - e.min[0], e.max[1] - e.min[1], e.max[2] - e.min[2]);
+      const body = diagonal(m.geosets.filter((x) => x.lod === 0 || x.lod === -1), (x) => !(x.selectionFlags & 4));
+      const kept = (size) => {
+        const levels = build(g.faces, g.vertices, size, g.vertexGroups, g.skin);
+        return levels ? area(levels[levels.length - 1], g.vertices) / area(g.faces, g.vertices) : 1;
+      };
+      const capped = kept(Math.min(body, standSize)), uncapped = kept(body);
+      check(`WatchTower: the far level keeps its legs (${(capped * 100).toFixed(0)}% of the body's surface)`, capped >= 0.8);
+      check(`control: sized by the whole box it does not (${(uncapped * 100).toFixed(0)}%)`, uncapped < 0.7);
+    }
+  }
   console.log(failed ? `\n${failed} check(s) failed` : "\nall model-lod checks passed");
   process.exit(failed ? 1 : 0);
 }

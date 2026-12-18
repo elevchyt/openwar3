@@ -1358,6 +1358,12 @@ function wearsGroundSplat(def: UnitDef): boolean {
   return !!def.uberSplat && (def.isBuilding || def.speed <= 0);
 }
 
+/** A .doo record's spot as a key: the viewer places each doodad at the record's own float32
+ *  location, so the two round to the same whole unit. */
+function dooSpot(x: number, y: number): string {
+  return `${Math.round(x)},${Math.round(y)}`;
+}
+
 export class MapViewerScene {
   // The game camera's shape — what the view opens at and what ResetToGameCamera returns to
   // (7.24).
@@ -3302,6 +3308,13 @@ export class MapViewerScene {
     const dooBytes = archive.rawBytes("war3map.doo");
     if (dooBytes) {
       const doodads = parseDoo(dooBytes, buildVersion);
+      this.dooTypeAt.clear();
+      for (const d of doodads) {
+        const key = dooSpot(d.x, d.y);
+        const ids = this.dooTypeAt.get(key);
+        if (ids) ids.push(d.id);
+        else this.dooTypeAt.set(key, [d.id]);
+      }
       const destr = new MappedData(this.slkText("Units\\DestructableData.slk"));
       const dood = new MappedData(this.slkText("Doodads\\Doodads.slk"));
       // The destructibles get their own registry: they have life, and a script can end it —
@@ -6471,7 +6484,7 @@ export class MapViewerScene {
     const yaw = q ? 2 * Math.atan2(q[2], q[3]) : 0;
     return {
       x, y, z, yaw, scale: d.instance.localScale?.[0] ?? 1,
-      id: d.row?.string("doodID") ?? d.row?.string("DestructableID") ?? "", variation: 0,
+      id: this.placedTypeId(d), variation: 0,
     };
   }
 
@@ -6498,8 +6511,7 @@ export class MapViewerScene {
     const circle = "radius" in area ? area : null;
     let hits: Array<{ d: Placed; dist: number }> = [];
     for (const d of doodads) {
-      const id = d.row?.string("doodID") ?? d.row?.string("DestructableID") ?? "";
-      if (doodadId && id !== doodadId) continue;
+      if (doodadId && this.placedTypeId(d) !== doodadId) continue;
       const [x, y] = d.instance.localLocation;
       if (circle) {
         const dist = Math.hypot(x - circle.x, y - circle.y);
@@ -7740,7 +7752,18 @@ export class MapViewerScene {
     const before = this.pristineObjectData.get("doodads");
     const memo = new Map<string, boolean>();
     return {
-      row: (id) => table.getRow(id) ?? undefined,
+      // ONE table holds both kinds (the viewer loads Doodads.slk and DestructableData.slk into
+      // `doodadsData`, and a map's w3d and w3b land in it alike), so a row the map touched is a
+      // destructible only if it IS one: a `DestructableID` row, or a custom type cloned from
+      // one. A DOODAD has no HP and writes 255 for its life byte, so read as a destructible it
+      // came out at 0 life and `poseDeadPlaced` played every edited doodad's Death clip —
+      // Warcraft: the Beginning's custom campaign doodads (its w3d re-points 300 of them):
+      // the cave mound sank into its Decay, the pyres and braziers went out, and the
+      // skulls-on-pikes fell over before the player ever saw them.
+      row: (id) => {
+        const r = table.getRow(id);
+        return r && r.string("DestructableID") !== undefined ? r : undefined;
+      },
       touched: (id) => {
         let t = memo.get(id);
         if (t === undefined) {
@@ -11753,6 +11776,30 @@ export class MapViewerScene {
    * in the fog is put in when it is next seen (`dropTreeModel`, instant).
    */
   private deadPlacedAwaitingPose = new Set<number>();
+
+  /** war3map.doo's type ids by where they stand (`dooSpot`), for `placedTypeId`. */
+  private readonly dooTypeAt = new Map<string, string[]>();
+
+  /**
+   * The type a placed doodad was put down AS — `'D6AC'`, not the `'LOlp'` it was made from.
+   *
+   * The viewer keeps only the table ROW on a placement, and a map's custom type is a CLONE of
+   * its base's row that keeps the base's own `doodID` (Warcraft: the Beginning's `D6AC` reads
+   * `LOlp`). Asked for its id, then, every custom doodad answered with its base: a script's
+   * `SetDoodadAnimationRect("death", 'D6AC', …)` found nothing, and one on `'LOlp'` reached
+   * every custom type built on a Lantern Post too. The .doo record at the same spot whose id
+   * resolves to this very row is the answer — exact, because the viewer looked that row up by
+   * that id — and the row's own id is the fallback for a doodad no record explains.
+   */
+  private placedTypeId(d: { row?: { string(key: string): string | undefined }; instance: { localLocation: ArrayLike<number> } }): string {
+    const loc = d.instance.localLocation;
+    const ids = this.dooTypeAt.get(dooSpot(loc[0], loc[1]));
+    if (ids && d.row) {
+      const table = this.viewer.doodadsData;
+      for (const id of ids) if (table.getRow(id) === d.row) return id;
+    }
+    return d.row?.string("doodID") ?? d.row?.string("DestructableID") ?? "";
+  }
 
   /** Pose every placed-dead destructible whose model has arrived (see deadPlacedAwaitingPose).
    *  Run from the frame loop, which keeps going while the world is held at the start gate, so

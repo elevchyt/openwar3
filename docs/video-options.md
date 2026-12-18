@@ -569,6 +569,13 @@ Khadgar (Warcraft: the Beginning), whose cape went hollow and whose feet came an
   Boxing it in loosened every hero's tolerance 1.5–2.2×. The size leaves out the geosets flagged
   Unselectable (selection flag 4), which is what those planes are. `model.ow3Aabb`, the box the
   occlusion test reads, still holds everything.
+- **The size is the body as it STANDS.** A model also carries geosets that one clip alone shows:
+  a building's construction scaffolding, a card or a debris mesh faded in by a Birth or a Death.
+  They widen the bind-pose box too. The Orc Watch Tower's box is 741 units against the 375 of its
+  Stand clip, so its far level could move a vertex 15 units, and its legs (about that thick)
+  collapsed: a roof floating over the ground in the orc prologue. The first Stand clip's own
+  extent (`Sequence.ow3Diagonal`) therefore CAPS the size; it never widens it.
+  `tools/render-model-lod-test.cjs` pins the tower's legs at the far level.
 
 | Level | Aim | Error bound | Where |
 |---|---|---|---|

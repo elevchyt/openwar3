@@ -24,7 +24,10 @@ import { videoBridge } from "./videoQuality";
 //   - The tolerance is a share of the model's SIZE, and a hero's team glow plane is several times
 //     its body (311 units under Khadgar, against a 209-unit body; the stock heroes 1.5–2.2×), so
 //     every hero was simplified two levels coarser than its rung meant. The viewer patch now
-//     measures the size without the Unselectable geosets those planes are.
+//     measures the size without the Unselectable geosets those planes are, and caps it by the
+//     Stand clip's own extent: a building's construction scaffolding and Birth/Death-only meshes
+//     widen the box as well (the Orc Watch Tower's 741 units against a 375-unit Stand), and at
+//     that size the far level collapsed the tower's legs (the orc prologue).
 //
 // WHAT IT IS WORTH — measured, and modest. Warcraft III's models are already low-poly (a Footman
 // is 372 triangles, a summer tree 53, a Town Hall 3,220 over 36 geosets), so an error bound that
