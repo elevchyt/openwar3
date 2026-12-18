@@ -4871,9 +4871,11 @@ export class SimWorld {
   /** Standing destructibles that block LINE OF SIGHT and are not trees, by destructible id —
    *  every type whose DestructableData `occH` ("Occlusion Height") is above 0: the Line of
    *  Sight Blocker `YTlb`, rock chunks, ice crags (230) and every closed gate and door (400).
+   *  Each is the list of vision cells its own pathing footprint covers (a gate is a thin wall,
+   *  not a disc of its length — mapViewer.syncSightBlocker).
    *  Vision stamps them beside the trees (VisionSet's blocker source); they leave it when they
    *  die or are removed, which is how a gate swinging open opens a sight line. */
-  readonly sightBlockers = new Map<number, { x: number; y: number; blockRadius: number }>();
+  readonly sightBlockers = new Map<number, Array<{ x: number; y: number; blockRadius: number }>>();
   readonly projectiles = new Map<number, SimProjectile>();
   /** Per-player resource stash (gold/lumber). */
   readonly stash = new Map<number, { gold: number; lumber: number }>();

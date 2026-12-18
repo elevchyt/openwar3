@@ -12044,13 +12044,31 @@ export class MapViewerScene {
     const have = world.sightBlockers.get(d.id);
     if (want === !!have) return;
     if (want) {
+      // Over the footprint's OWN blocked cells, one vision cell (64) at a time — never a disc
+      // of its longest side. A gate is 4 by 20 pathing cells: as a 320-radius disc, every unit
+      // attacking it or walking past stood INSIDE the blocker and saw only its own cell.
       const fp = d.pathTex ? this.footprintFor(d.pathTex, d.angle) : null;
-      const blockRadius = fp ? footprintRadius(fp) || 64 : 64;
-      world.sightBlockers.set(d.id, { x: d.x, y: d.y, blockRadius });
-      if (live) this.rts?.onTreePlanted(d.x, d.y, blockRadius);
+      const half = VISION_CELL / 2;
+      const cells = new Map<string, { x: number; y: number; blockRadius: number }>();
+      const add = (wx: number, wy: number): void => {
+        const kx = Math.floor(wx / VISION_CELL);
+        const ky = Math.floor(wy / VISION_CELL);
+        cells.set(`${kx},${ky}`, { x: kx * VISION_CELL + half, y: ky * VISION_CELL + half, blockRadius: half });
+      };
+      if (fp) {
+        const x0 = d.x - (fp.w * PATHING_CELL) / 2;
+        const y0 = d.y - (fp.h * PATHING_CELL) / 2;
+        for (let y = 0; y < fp.h; y++) for (let x = 0; x < fp.w; x++) {
+          if (fp.blocked[y * fp.w + x]) add(x0 + (x + 0.5) * PATHING_CELL, y0 + (y + 0.5) * PATHING_CELL);
+        }
+      }
+      if (!cells.size) add(d.x, d.y);
+      const list = [...cells.values()];
+      world.sightBlockers.set(d.id, list);
+      if (live) for (const c of list) this.rts?.onTreePlanted(c.x, c.y, c.blockRadius);
     } else if (have) {
       world.sightBlockers.delete(d.id);
-      if (live) this.rts?.onTreeFelled(have.x, have.y, have.blockRadius);
+      if (live) for (const c of have) this.rts?.onTreeFelled(c.x, c.y, c.blockRadius);
     }
   }
 
