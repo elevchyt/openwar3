@@ -4430,6 +4430,14 @@ const NO_SITES: ReadonlyArray<{ x: number; y: number; half: number; builderId: n
 // DayHours=24 game hours (so one game hour = 20 real seconds); daytime runs from
 // Dawn to Dusk. Melee games open at bj_MELEE_STARTING_TOD = 08:00.
 const DAY_START = (): number => dataNum("Dawn");
+/** The hour the ENGINE opens a match at, before any script has spoken: MIDNIGHT. 08:00 is not
+ *  the engine's — it is Blizzard.j's `MeleeStartingVisibility`, one line of the melee init
+ *  (`SetFloatGameState(GAME_STATE_TIME_OF_DAY, bj_MELEE_STARTING_TOD)`), so a map whose script
+ *  never runs that line (a custom map with its own init trigger, like the developer's Test
+ *  Area) opens in the dark. Observed on the real 1.30.4 client: Test Area's first frame has the
+ *  moon at the top of the clock and night lighting (recording 2026-12-18 12-51-23). No data
+ *  file states it; MiscData.txt [Misc] has Dawn/Dusk/DayHours and no starting hour. */
+export const ENGINE_START_TOD = 0;
 const DAY_END = (): number => dataNum("Dusk");
 
 // Neutral-hostile creep guard/leash AI, from Units\MiscGame.txt. (These supersede
@@ -4846,7 +4854,9 @@ export class SimWorld {
   /** Per-player resource stash (gold/lumber). */
   readonly stash = new Map<number, { gold: number; lumber: number }>();
   /** Time of day in game-hours [0, DayHours); advances every tick. A melee game
-   *  opens at 08:00 (Scripts\Blizzard.j bj_MELEE_STARTING_TOD). */
+   *  opens at 08:00 (Scripts\Blizzard.j bj_MELEE_STARTING_TOD). That is only the default of a
+   *  bare SimWorld (the headless tests); a MATCH is put back to `ENGINE_START_TOD` before its
+   *  map's script runs (MapViewerScene.runMapScript), and the script moves it from there. */
   timeOfDay: number = MELEE.MELEE_STARTING_TOD;
   /** `EnableDawnDusk(false)` — the clock STOPS (7.24). A cinematic freezes it so the shot
    *  plays under a constant light and doesn't drift from day into night halfway through;

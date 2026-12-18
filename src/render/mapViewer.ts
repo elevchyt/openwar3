@@ -26,7 +26,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -5092,6 +5092,9 @@ export class MapViewerScene {
     const gold = roc ? MELEE.MELEE_STARTING_GOLD_V0 : MELEE.MELEE_STARTING_GOLD_V1;
     const lumber = roc ? MELEE.MELEE_STARTING_LUMBER_V0 : MELEE.MELEE_STARTING_LUMBER_V1;
     for (const slot of config.slots) this.rts.simWorld.initStash(slot.id, gold, lumber);
+    // …and the 08:00 clock, MeleeStartingVisibility's one line (bj_MELEE_STARTING_TOD): with no
+    // script to run it the match would keep the engine's midnight (ENGINE_START_TOD).
+    this.rts.simWorld.timeOfDay = MELEE.MELEE_STARTING_TOD;
     // …and the free-hero token, which is a melee STARTING RESOURCE like the gold and the lumber
     // (Blizzard.j MeleeStartingUnits*: `SetPlayerState(p, PLAYER_STATE_RESOURCE_HERO_TOKENS,
     // bj_MELEE_STARTING_HERO_TOKENS)`). The scripted melee path gets it through that very call;
@@ -6849,6 +6852,11 @@ export class MapViewerScene {
   }
 
   private runMapScript(opts: { melee: boolean; races?: Map<number, PlayableRace>; slots: SlotConfig[]; restore?: boolean }): MapScriptEngine | null {
+    // The engine opens at MIDNIGHT and the script moves the clock from there: a melee map's
+    // init trigger runs MeleeStartingVisibility (08:00), a chapter calls SetTimeOfDay, and a map
+    // that does neither stays in the dark, as the real client does (ENGINE_START_TOD). A saved
+    // game writes its own clock over this (applySave).
+    if (this.rts && !opts.restore) this.rts.simWorld.timeOfDay = ENGINE_START_TOD;
     if (!this.mapArchive) return null;
     try {
       const lobby = {
