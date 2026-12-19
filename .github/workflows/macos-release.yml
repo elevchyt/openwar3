@@ -60,6 +60,9 @@ jobs:
             lipo "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework" -verify_arch "$arch"
           done
           codesign --verify --deep --strict --verbose "$app"
+          # The hardened runtime refuses the microphone without this (packaging/entitlements.mac.plist).
+          codesign -d --entitlements - "$app" 2>/dev/null | grep -q com.apple.security.device.audio-input \
+            || { echo "::error::The app is missing the microphone entitlement"; exit 1; }
       - uses: actions/upload-artifact@v7
         with:
           name: macos-dmg

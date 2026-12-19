@@ -162,6 +162,8 @@
       ],
       "identity": "-",
       "notarize": false,
+      "entitlements": "packaging/entitlements.mac.plist",
+      "entitlementsInherit": "packaging/entitlements.mac.plist",
       "extendInfo": {
         "NSLocalNetworkUsageDescription": "OpenWar3 finds and hosts multiplayer games on your local network.",
         "NSMicrophoneUsageDescription": "OpenWar3 uses the microphone for voice control and multiplayer voice chat."
