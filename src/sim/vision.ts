@@ -65,8 +65,10 @@ export enum JassFogState {
 /** The radius a unit sees with THIS instant: its day sight by day, its night sight after dark.
  *  A 0 is an answer, not missing data — a type the game gives no sight (a Gold Mine, a Locust)
  *  or a unit a script blinded (`BlzSetUnitRealField(u, UNIT_RF_SIGHT_RADIUS, 0)`) lifts no fog
- *  at all. Its OWNER still sees it, because the fog never hides a player's own units
- *  (Viewpoint.fogHides); that is how a map's 0-sight dummy units work in the original. Only a
+ *  at all. Its OWNER still sees it wherever the black mask is off, because the fog never hides
+ *  a player's own units on explored ground (Viewpoint.fogHides); that is how a map's 0-sight
+ *  dummy units work in the original. On UNEXPLORED ground it is not drawn at all (probed on the
+ *  real client — `reveal`'s zero-radius case). Only a
  *  value that is not a number — a unit built with no sight on it — falls back. A type whose
  *  DATA has no sight is given one where it is born (`bornSight`, data/units.ts), never here.
  *  The one reader for the sim (acquisition, the dying reveal) and the fog alike, so the two
@@ -505,6 +507,23 @@ export class VisionMap {
     const ucy = Math.floor((wy - this.originY) / VISION_CELL);
     if (!this.inBounds(ucx, ucy)) return;
     const R = Math.round(radius / VISION_CELL);
+    // A sight of NOTHING (`usid`/`usin` 0 — a dummy, or With Courage to Battle's alchemy table
+    // shut in a sealed dungeon) lights its own cell only where the black mask is already off:
+    // it sees what is already known, and lifts the mask nowhere. Measured on the real 1.30.4
+    // client (2026-12-19, a 0-sight Footman of Player 0's on Echo Isles): placed on unexplored
+    // ground it stayed `IsUnitMasked` and was drawn neither on the map nor on the minimap for
+    // as long as it stood there, while the same unit in a rect made FOGGED read
+    // `IsUnitVisible`. Lit here unconditionally, the cell explored itself and the table it
+    // stood on was on the player's screen from the first frame. Kept out of the footprint
+    // cache: the answer depends on THIS viewpoint's own explored layer.
+    if (R === 0) {
+      const i = ucy * this.width + ucx;
+      if (this.explored[i]) {
+        this.visible[i] = 1;
+        this.seen[i] = 1;
+      }
+      return;
+    }
     // Has this unit already lit this exact cell with this exact sight — for ANY viewpoint on this
     // map? Then the answer is a list of cells rather than a few thousand ray steps. (Switched
     // off, this bypasses the cache COMPLETELY rather than always missing: a miss still records

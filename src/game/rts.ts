@@ -2625,7 +2625,11 @@ export class RtsController {
   private pruneFogged(): void {
     for (const id of [...this.selected]) {
       const u = this.sim.units.get(id);
-      if (u && this.fogBlocksClick(u)) this.deselect(id);
+      // Not a unit of OURS, though: the only one the fog keeps a click off is a 0-sight unit on
+      // unexplored ground (Viewpoint.fogBlocksClick), and a SCRIPT may still select it for us —
+      // With Courage to Battle's "Alchemy Recipes" button selects the alchemy table, shut in
+      // its dungeon, from anywhere on the map, and the book is read off that selection.
+      if (u && u.owner !== this.localPlayer && this.fogBlocksClick(u)) this.deselect(id);
     }
     if (this.hovered !== null) {
       const u = this.sim.units.get(this.hovered);

@@ -218,7 +218,11 @@ export class Viewpoint {
    *  explored is a real distinction and both halves are used here: see VisionMap.hasSeen. */
   fogHides(u: SimUnit): boolean {
     if (this.vision.revealed) return false;
-    if (this.isOurs(u) && !u.neutralPassive) return false;
+    // Ours is drawn wherever the black mask is off — and only there. A unit of ours lifts the
+    // mask under itself the moment it has any sight at all, so this asks nothing of an army;
+    // it is the 0-sight unit (VisionMap.reveal) that it is about: on the real client one
+    // standing on unexplored ground is drawn neither on the map nor on the minimap.
+    if (this.isOurs(u) && !u.neutralPassive) return !this.hasExplored(u);
     if (this.isExposed(u)) return false;
     // A DESTRUCTIBLE — a crate, a barricade, a gate (RtsController.addDestructible) — is the
     // map's own ground, not somebody's army: once the black mask is off it, it is there in the
@@ -267,7 +271,9 @@ export class Viewpoint {
    *  of yours is actually looking. */
   fogBlocksClick(u: SimUnit): boolean {
     if (this.vision.revealed) return false;
-    if (this.isOurs(u) && !u.neutralPassive) return false;
+    // …and what is not drawn is not there to click: the alchemy table in With Courage to
+    // Battle's sealed dungeon was selected, and its book opened, from across the map.
+    if (this.isOurs(u) && !u.neutralPassive) return !this.hasExplored(u);
     if (this.isExposed(u)) return false;
     // …except a DESTRUCTIBLE, which is clickable wherever the ground is explored. Issue #62's
     // rule is about a live thing whose state is news — a shop's stock, a building's life — and
