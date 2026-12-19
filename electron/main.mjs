@@ -477,6 +477,17 @@ function createWindow(url) {
   return win;
 }
 
+/** The macOS menu bar (see `setApplicationMenu` below): Electron's own roles, so the items and
+ *  their shortcuts are the platform's. Quit goes through `before-quit`, which holds the window
+ *  while the page leaves its game, exactly as closing the window does. */
+function macMenu() {
+  return Menu.buildFromTemplate([
+    { role: "appMenu" },
+    { role: "editMenu" },
+    { label: "Window", submenu: [{ role: "minimize" }] },
+  ]);
+}
+
 /** How long a window close waits for the page to say goodbye to its game (ours). The page
  *  answers the moment it is done, so this is only ever reached by a page that is hung — and the
  *  goodbye now includes writing the match's replay (MapViewerScene.closeForShutdown), which on
@@ -531,7 +542,13 @@ app.whenReady().then(async () => {
   // bar, and a lone Alt brought it back over the game — Alt is the WC3 key for showing health
   // bars, so a player pressed it constantly. Removing the menu also removes its accelerators
   // (Ctrl+R reload, Ctrl+W close, Ctrl+± zoom), none of which a game window should answer.
-  Menu.setApplicationMenu(null);
+  //
+  // macOS is the exception: its menu bar is the SCREEN's, not the window's, so there is no Alt
+  // to bring it back, and on a Mac the menu IS where the standard keys live — with none, Cmd+Q,
+  // Cmd+H and Cmd+M do nothing and a text field (chat, the map search, a pasted room address)
+  // takes no Cmd+C/Cmd+V. So the Mac gets the app menu and the Edit menu and nothing else:
+  // still no reload, no Cmd+W and no zoom.
+  Menu.setApplicationMenu(process.platform === "darwin" ? macMenu() : null);
 
   // The install, served to the page over the app's own scheme. The root is read PER REQUEST
   // rather than captured, so choosing a different folder takes effect without a relaunch.
