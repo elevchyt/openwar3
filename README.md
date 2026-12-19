@@ -25,7 +25,8 @@ beside Reforged. Whatever the build, the game data is brought to the current bal
 ## Quick start
 
 Download the desktop app from [Releases](../../releases), run it, and point it at your Warcraft III
-folder. It remembers the folder and updates itself.
+folder. It remembers the folder. Windows and Linux update in the app. On [macOS](docs/macos.md),
+download the universal DMG for each update.
 
 From source:
 

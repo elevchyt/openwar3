@@ -692,7 +692,9 @@ app.whenReady().then(async () => {
   // Only a PACKAGED app has a release to compare itself against; a dev run has no
   // `app-update.yml` and the updater says so at length. Checked at start, as asked, because a
   // player who is about to sit down for an hour is the one who wants to know.
-  if (app.isPackaged) void updates.check();
+  // macOS ships an ad hoc signed DMG only. Squirrel.Mac needs a signed update ZIP
+  // and latest-mac.yml (electron-builder's Auto Update guide, docs/macos.md).
+  if (app.isPackaged && process.platform !== "darwin") void updates.check();
 
   let url = DEV_URL;
   if (!url) {

@@ -81,6 +81,7 @@ Their entries below say so.
 
 - [`windows.md`](windows.md) — the Windows installer and where the app finds the game.
 - [`linux.md`](linux.md) — the Linux AppImages, including the 32-bit one.
+- [`macos.md`](macos.md) — installing, building and releasing the universal Mac disk image.
 
 ## Logging, measurement and generated files
 
