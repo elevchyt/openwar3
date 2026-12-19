@@ -8,7 +8,8 @@
 import { startServer } from "../electron/server.mjs";
 import { describeRefusal, looksLikeInstall, serveInstall, installVersion, REQUIRED_VERSION, NORMALIZED_STORES } from "../electron/install.mjs";
 import { detectInstall } from "../electron/locate.mjs";
-import { chmodSync, mkdirSync, readdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { PROTOCOL_VERSION } from "../server/rooms.mjs";
 import { WebSocket } from "ws";
 import { existsSync } from "node:fs";
@@ -146,6 +147,22 @@ try {
       ok("…an unpackaged one does not look", (await detectInstall({ packaged: false, execPath: exe, ...linux })) === null);
       ok("…and an AppImage is placed by its FILE, not its mount",
          (await detectInstall({ packaged: true, execPath: "/tmp/.mount_x/openwar3", platform: "linux", env: { APPIMAGE: join(tmp, "OpenWar3.AppImage") } })) === tmp);
+      ok("…and a Mac app by its BUNDLE's folder, not the executable's",
+         (await detectInstall({ packaged: true, execPath: join(tmp, "OpenWar3.app", "Contents", "MacOS", "OpenWar3"), platform: "darwin", env: {} })) === tmp);
+      {
+        // Blizzard's Mac installer: `Warcraft III` under Applications, the user's own here (a link
+        // to the test install). A Mac that has the game in /Applications finds that one first.
+        const home = mkdtempSync(join(tmpdir(), "ow3-home-"));
+        try {
+          mkdirSync(join(home, "Applications"));
+          symlinkSync(tmp, join(home, "Applications", "Warcraft III"));
+          const want = looksLikeInstall("/Applications/Warcraft III") ? "/Applications/Warcraft III" : join(home, "Applications", "Warcraft III");
+          ok("…and a Mac finds the game where Blizzard's installer puts it",
+             (await detectInstall({ packaged: false, platform: "darwin", env: { HOME: home } })) === want);
+        } finally {
+          rmSync(home, { recursive: true, force: true });
+        }
+      }
 
       // A folder Windows will not let us into (0.4.29, Windows 10): one unreadable subfolder of
       // Maps\ threw out of the whole manifest, the install never mounted, and the load gate sat

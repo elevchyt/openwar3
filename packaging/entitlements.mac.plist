@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The macOS app's entitlements (docs/macos.md "Signing"). electron-builder signs with the
+  HARDENED RUNTIME even under an ad hoc identity, and the hardened runtime refuses the
+  microphone to an app that does not hold `device.audio-input` — getUserMedia then fails
+  without macOS ever showing the NSMicrophoneUsageDescription prompt, which silenced Voice
+  Control and voice chat. The first three are electron-builder's own default file
+  (app-builder-lib templates/entitlements.mac.plist), which naming a file of ours replaces.
+-->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <!-- Ad hoc signing + hardened runtime needs it: the frameworks carry no team id to match. -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <!-- Voice Control (src/voice/control.ts) and voice chat (src/audio/voiceChat.ts). -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+  </dict>
+</plist>

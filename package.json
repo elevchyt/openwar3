@@ -43,7 +43,7 @@
     "dist:linux": "pnpm build && node tools/make-icon.mjs && electron-builder --linux",
     "dist:linux32": "pnpm build && node tools/make-icon.mjs && node tools/build-legacy-main.mjs && electron-builder --linux --ia32 -c.electronVersion=18.3.15 -c.extraMetadata.main=electron/main-legacy.cjs",
     "dist:win": "pnpm build && node tools/make-icon.mjs && electron-builder --win -c.electronVersion=43.7.0",
-    "dist:mac": "pnpm build && node tools/make-icon.mjs && electron-builder --mac",
+    "dist:mac": "pnpm build && node tools/make-icon.mjs && electron-builder --mac --publish never",
     "release": "pnpm build && node tools/make-icon.mjs && electron-builder --publish always && node tools/replay-bundle.mjs --publish",
     "replay:bundle": "node tools/replay-bundle.mjs",
     "release:linux32": "pnpm build && node tools/make-icon.mjs && node tools/build-legacy-main.mjs && electron-builder --linux --ia32 -c.electronVersion=18.3.15 -c.extraMetadata.main=electron/main-legacy.cjs --publish always",
@@ -155,8 +155,19 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": ["universal"]
+        }
       ],
+      "identity": "-",
+      "notarize": false,
+      "entitlements": "packaging/entitlements.mac.plist",
+      "entitlementsInherit": "packaging/entitlements.mac.plist",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "OpenWar3 finds and hosts multiplayer games on your local network.",
+        "NSMicrophoneUsageDescription": "OpenWar3 uses the microphone for voice control and multiplayer voice chat."
+      },
       "category": "public.app-category.games",
       "icon": "build/icon.icns"
     },

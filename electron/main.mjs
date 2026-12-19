@@ -24,6 +24,7 @@ import { installVersion, describeRefusal, looksLikeInstall, mapOnDisk, removeMap
 import { detectInstall } from "./locate.mjs";
 import { startBeacon } from "./beacon.mjs";
 import { startUpdates } from "./updates.mjs";
+import { startMacUpdates } from "./macUpdates.mjs";
 import { PROTOCOL_VERSION } from "../server/rooms.mjs";
 import { readSettings, useSettingsDir, writeSettings } from "./settings.mjs";
 import { createLogStore } from "./logStore.mjs";
@@ -477,6 +478,17 @@ function createWindow(url) {
   return win;
 }
 
+/** The macOS menu bar (see `setApplicationMenu` below): Electron's own roles, so the items and
+ *  their shortcuts are the platform's. Quit goes through `before-quit`, which holds the window
+ *  while the page leaves its game, exactly as closing the window does. */
+function macMenu() {
+  return Menu.buildFromTemplate([
+    { role: "appMenu" },
+    { role: "editMenu" },
+    { label: "Window", submenu: [{ role: "minimize" }] },
+  ]);
+}
+
 /** How long a window close waits for the page to say goodbye to its game (ours). The page
  *  answers the moment it is done, so this is only ever reached by a page that is hung — and the
  *  goodbye now includes writing the match's replay (MapViewerScene.closeForShutdown), which on
@@ -531,7 +543,13 @@ app.whenReady().then(async () => {
   // bar, and a lone Alt brought it back over the game — Alt is the WC3 key for showing health
   // bars, so a player pressed it constantly. Removing the menu also removes its accelerators
   // (Ctrl+R reload, Ctrl+W close, Ctrl+± zoom), none of which a game window should answer.
-  Menu.setApplicationMenu(null);
+  //
+  // macOS is the exception: its menu bar is the SCREEN's, not the window's, so there is no Alt
+  // to bring it back, and on a Mac the menu IS where the standard keys live — with none, Cmd+Q,
+  // Cmd+H and Cmd+M do nothing and a text field (chat, the map search, a pasted room address)
+  // takes no Cmd+C/Cmd+V. So the Mac gets the app menu and the Edit menu and nothing else:
+  // still no reload, no Cmd+W and no zoom.
+  Menu.setApplicationMenu(process.platform === "darwin" ? macMenu() : null);
 
   // The install, served to the page over the app's own scheme. The root is read PER REQUEST
   // rather than captured, so choosing a different folder takes effect without a relaunch.
@@ -678,14 +696,18 @@ app.whenReady().then(async () => {
   // Updates. Both decisions are the PLAYER's — nothing downloads until they ask and nothing
   // installs until they ask again — so all three of these are things the game calls, never
   // things that happen to it.
-  updates = startUpdates({
+  const onUpdate = (next) => {
+    updateState = next;
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send("ow3:update", next);
+  };
+  const fakeVersion = app.isPackaged ? null : process.env.OPENWAR3_FAKE_UPDATE || null;
+  // A Mac build cannot replace itself (an ad hoc signature, electron/macUpdates.mjs), so a Mac is
+  // TOLD of a new release and the player fetches the DMG; the pretend update stays the real
+  // updater's, which is what it exists to exercise.
+  updates = process.platform === "darwin" && !fakeVersion
+    ? startMacUpdates({ currentVersion: app.getVersion(), openExternal: (u) => shell.openExternal(u), onChange: onUpdate, log: console })
     // Unpackaged only — see `startUpdates`. A shipped app has no way to be told this.
-    fakeVersion: app.isPackaged ? null : process.env.OPENWAR3_FAKE_UPDATE || null,
-    onChange: (next) => {
-      updateState = next;
-      for (const win of BrowserWindow.getAllWindows()) win.webContents.send("ow3:update", next);
-    },
-  });
+    : startUpdates({ fakeVersion, onChange: onUpdate });
   appIpc.handle("ow3:update-state", () => updateState ?? updates.state);
   appIpc.handle("ow3:update-download", () => { updates.download(); });
   appIpc.handle("ow3:update-install", () => { updates.install(); });
@@ -734,15 +756,13 @@ app.whenReady().then(async () => {
   appOrigin = new URL(url).origin;
   createWindow(url);
 
-  // macOS: the app outlives its windows.
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(url);
-  });
 });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+// Closing the game window quits on EVERY platform, the Mac included. The macOS convention of an
+// app that outlives its windows is a document app's; here it left the process running with no
+// window, and with it this process's relay and LAN beacon (`before-quit` below is what stops
+// them) — a Mac host who closed the window left their room open to the other players.
+app.on("window-all-closed", () => app.quit());
 
 // Closing the game closes the room: the relay's own rule is that a host's departure ends the
 // room (server/rooms.mjs), and this process IS the host's relay. Stopping it here rather than
