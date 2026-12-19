@@ -753,15 +753,13 @@ app.whenReady().then(async () => {
   appOrigin = new URL(url).origin;
   createWindow(url);
 
-  // macOS: the app outlives its windows.
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(url);
-  });
 });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+// Closing the game window quits on EVERY platform, the Mac included. The macOS convention of an
+// app that outlives its windows is a document app's; here it left the process running with no
+// window, and with it this process's relay and LAN beacon (`before-quit` below is what stops
+// them) — a Mac host who closed the window left their room open to the other players.
+app.on("window-all-closed", () => app.quit());
 
 // Closing the game closes the room: the relay's own rule is that a host's departure ends the
 // room (server/rooms.mjs), and this process IS the host's relay. Stopping it here rather than
