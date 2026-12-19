@@ -19131,8 +19131,12 @@ export class MapViewerScene {
       // decode a small fixed batch of the player's own instead, so they make steady progress
       // without stealing a whole frame, and leave the rest for an idle moment.
       const hasIdle = !!deadline && !deadline.didTimeout;
+      // A phone decodes two at a time, a tenth of a second apart: its "idle" is the gap before
+      // the next frame, and the warmer filling it at sixty icons a second (MiniRPG's thousands,
+      // for minutes) was frames lost on the browser's side of the work.
+      const phone = mobilePerf();
       let n = 0;
-      while (hasIdle ? deadline!.timeRemaining() > 1 : n < 6) {
+      while (phone ? n < 2 : hasIdle ? deadline!.timeRemaining() > 1 : n < 6) {
         let p = next();
         if (p === undefined && hasIdle) {
           while ((p = this.iconWarmRest[this.iconWarmRestAt++]) !== undefined && this.iconCache.has(p));
@@ -19146,7 +19150,8 @@ export class MapViewerScene {
     };
     const schedule = () => {
       this.iconWarmIdle = false;
-      if (ric) ric(step, { timeout: 1000 });
+      if (mobilePerf()) setTimeout(() => (ric ? ric(step, { timeout: 1000 }) : step()), 100);
+      else if (ric) ric(step, { timeout: 1000 });
       else setTimeout(step, 32);
     };
     this.iconWarmKick = schedule;
@@ -19771,7 +19776,10 @@ export class MapViewerScene {
         perfLog.begin("sim");
         this.stepStage = "pre";
         this.tickPendingBuild(this.simDt);
-        if (rts.simWorld) rts.simWorld.dormantStride = perfFlag("nodormant") ? 1 : DORMANT_STRIDE;
+        if (rts.simWorld) {
+          rts.simWorld.dormantStride = perfFlag("nodormant") ? 1 : perfFlag("dormfour") ? 4 : DORMANT_STRIDE;
+          rts.simWorld.leanStats = !perfFlag("everystats");
+        }
         const ok = rts.beginSlicedTick(this.simDt);
         perfLog.end("sim");
         this.stepStage = null;

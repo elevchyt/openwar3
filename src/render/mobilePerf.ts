@@ -13,7 +13,7 @@ export function mobilePerf(): boolean {
   if (on === undefined && typeof window !== "undefined") {
     on =
       (window as unknown as { ow3native?: { platform?: string } }).ow3native?.platform === "android" ||
-      new URLSearchParams(location.search).has("mobileperf");
+      (typeof location !== "undefined" && new URLSearchParams(location.search).has("mobileperf"));
   }
   // A profiling build's remote switch (`ow3MobilePerf`, PerfProfiler's eval) for A/B runs.
   const forced = (globalThis as { ow3MobilePerf?: boolean }).ow3MobilePerf;
@@ -108,5 +108,14 @@ export const DYNAMIC_STRIDE = 2;
 
 /** How many sliced steps apart a DORMANT unit takes its turn (SimWorld.dormantStride): one standing
  *  idle with nothing on it and no enemy within 1 500 units — most of a custom map's creatures. It
- *  is handed the time it was owed, so it keeps every clock; it only answers a step or three later. */
-export const DORMANT_STRIDE = 4;
+ *  is handed the time it was owed, so it keeps every clock; it only answers up to 0.35 s later,
+ *  and an enemy walking up from beyond that reach takes seconds to arrive. 8 since 0.5.1: at 4,
+ *  Mini RPG's ~440 sleeping monsters were still most of a phone's sim (Galaxy A51: a 50 ms step
+ *  budget nearly used up). */
+export const DORMANT_STRIDE = 8;
+
+/** The HUD's sparkle canvases (ui/modalButtonFx.ts, heroLevelFx.ts, questButtonFx.ts): on a phone
+ *  kept in memory rather than on the GPU, so redrawing one is a small texture upload rather than a
+ *  raster task on the browser's GPU thread — ~100 ms of every second of it on a Galaxy A51 with a
+ *  few buttons lit. */
+export const FX_CANVAS: CanvasRenderingContext2DSettings = { get willReadFrequently() { return mobilePerf(); } } as CanvasRenderingContext2DSettings;

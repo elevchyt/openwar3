@@ -36,6 +36,8 @@
 // off its own BOTTOMLEFT — which is the only reading under which the track is centred on the
 // 0.085-wide button: its x runs 0.0027 … 0.0824, 0.0026 clear of either end.
 
+import { FX_CANVAS } from "../render/mobilePerf";
+
 const SEQ_MS = 1667; // SEQS "Stand": 2500 − 833
 const LIFESPAN = 1; // seconds
 const EMISSION_RATE = 50; // per second, per emitter
@@ -134,7 +136,7 @@ export class QuestButtonFx {
     el.style.top = `${(-MARGIN / BUTTON_H) * 100}%`;
     el.style.height = `${(1 + (2 * MARGIN) / BUTTON_H) * 100}%`;
     el.hidden = true;
-    this.ctx = el.getContext("2d")!;
+    this.ctx = el.getContext("2d", FX_CANVAS)!;
     this.ramps = EMITTERS.map((e) => buildRamp(spark, e.color));
   }
 
