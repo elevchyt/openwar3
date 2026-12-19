@@ -3389,7 +3389,7 @@ console.log('\n[7.24] Cameras + cinematics — the intro shot, the letterbox, th
     isFogMaskEnabled: () => engine.mask,
     displayCineFilter: (f) => { engine.filter = f; },
     setCinematicScene: (s) => { engine.scene = s; },
-    pingMinimap: (p) => engine.pings.push(p),
+    pingMinimap: (_to, p) => engine.pings.push(p),
     setVolumeGroup: (g, v) => engine.volumeGroups.set(g, v),
     resetVolumeGroups: () => engine.volumeGroups.clear(),
     // The transmission speaks FROM a unit, so the bridge has to answer for one.

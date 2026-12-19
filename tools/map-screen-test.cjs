@@ -130,6 +130,17 @@ function Say takes nothing returns nothing
 endfunction
 
 // The map's own panels (compat/frames.ts).
+// A ping bare (every minimap) and one behind blizzard.j's PingMinimapLocForForce gate — the
+// shape of Founders of the North's Location Obelisk, which pings for the player who bought.
+function PingAll takes nothing returns nothing
+    call PingMinimap(100.0, 200.0, 3.0)
+endfunction
+function PingFor takes integer seat returns nothing
+    if GetLocalPlayer() == Player(seat) then
+        call PingMinimapEx(300.0 + seat, 400.0, 4.0, 0, 255, 0, false)
+    endif
+endfunction
+
 function Panel takes nothing returns nothing
     set shared = BlzCreateFrameByType("TEXT", "shared", null, "", 0)
     call BlzFrameSetText(shared, "v1")
@@ -255,21 +266,25 @@ function match() {
   const { rt } = interp;
   rt.applyLobby([seat(0), seat(5), seat(9)], 0);
   const here = [];
+  const herePings = [];
   let screens = null;
   rt.hooks = {
     displayText: (p, msg, secs) => (p === 0 ? here.push(msg) : screens?.say(p, msg, secs)),
     clearText: (p) => (p === 0 ? (here.length = 0) : screens?.clear(p)),
+    pingMinimap: (p, ping) => (p === 0 ? herePings.push(ping.x) : screens?.ping(p, ping)),
   };
   for (const p of [5, 9]) rt.screens.remote.add(p);
   const views = new Map([[5, new MapScreenView()], [9, new MapScreenView()]]);
   const wire = [];
   const lines = new Map([[5, []], [9, []]]);
+  const pings = new Map([[5, []], [9, []]]);
   screens = new MapScreens(rt, (p, msg) => {
     const text = JSON.stringify(msg); // as it crosses: nothing shared, nothing JSON cannot say
     wire.push({ p, bytes: text.length, msg });
     const got = JSON.parse(text);
     views.get(p).take(got);
     for (const l of got.m ?? []) l ? lines.get(p).push(l[0]) : (lines.get(p).length = 0);
+    for (const ping of got.p ?? []) pings.get(p).push(ping.x);
     return true;
   });
   const call = (name, ...n) => interp.callFunction(name, n.map((v) => ({ k: "int", n: v })));
@@ -282,7 +297,7 @@ function match() {
   };
   run(0.5);
   wire.length = 0;
-  return { interp, rt, views, wire, lines, here, screens, call, run };
+  return { interp, rt, views, wire, lines, pings, here, herePings, screens, call, run };
 }
 const board = (v) => (v.multiboards[0] ? { title: v.multiboards[0].title, cells: v.multiboards[0].items.map((i) => i.value) } : null);
 
@@ -368,6 +383,20 @@ console.log("\nleaderboards and countdowns");
   m.call("Hurry");
   m.run(1);
   check("…and is put right when the script moves it", [m.wire.length, off(9)], [2, 0]);
+}
+
+console.log("\nminimap pings go to whoever they were for, once");
+{
+  const m = match();
+  m.call("PingAll");
+  m.call("PingFor", 5);
+  m.call("PingFor", 0);
+  m.run(0.5);
+  check("here: the bare one and our own", m.herePings, [100, 300]);
+  check("player 5: the bare one and theirs", m.pings.get(5), [100, 305]);
+  check("player 9: the bare one alone", m.pings.get(9), [100]);
+  const ping = m.wire.find((w) => w.p === 5 && w.msg.p?.length === 2)?.msg.p[1];
+  check("…with its colour and length", ping && [ping.g, ping.duration, ping.extraEffects], [255, 4, false]);
 }
 
 console.log("\nlines of text go to whoever they were for, once");

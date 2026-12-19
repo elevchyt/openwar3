@@ -10,7 +10,7 @@
 // nobody is told more than `INTERVAL` apart. Lines of text are the exception — each is said once
 // and in order — so they leave on the step they were written.
 
-import type { Runtime, LeaderboardObj, MultiboardItem, MultiboardObj, TimerDialogObj, TimerObj } from "../jass/runtime";
+import type { Runtime, LeaderboardObj, MinimapPing, MultiboardItem, MultiboardObj, TimerDialogObj, TimerObj } from "../jass/runtime";
 import { FrameFeed, FrameMirror, mayPress, type FramesMessage } from "../compat/frameWire";
 
 /** Seconds between two looks at a player's screen. OURS: a scoreboard read four times a second is
@@ -39,6 +39,8 @@ export interface MapScreenMessage {
   f?: FramesMessage;
   /** Lines for the message area, in order; null empties it (`ClearTextMessages`). */
   m?: ([text: string, seconds: number] | null)[];
+  /** Minimap pings, said once each like a line (`PingMinimap`, natives/cinematic.ts). */
+  p?: MinimapPing[];
 }
 
 export function isMapScreenMessage(data: unknown): data is MapScreenMessage {
@@ -83,6 +85,7 @@ const nothing = (): Told => ({
 export class MapScreens {
   private readonly told = new Map<number, Told>();
   private readonly lines = new Map<number, ([string, number] | null)[]>();
+  private readonly pings = new Map<number, MinimapPing[]>();
   private clock = 0;
   private wait = 0;
 
@@ -107,6 +110,15 @@ export class MapScreens {
     if (this.rt.screens.remote.has(seat)) this.lines.set(seat, [null]);
   }
 
+  /** A ping meant for this player — Founders of the North's Location Obelisk answering whoever
+   *  bought from it. Leaves on the step it was made, like a line. */
+  ping(seat: number, ping: MinimapPing): void {
+    if (!this.rt.screens.remote.has(seat)) return;
+    let q = this.pings.get(seat);
+    if (!q) this.pings.set(seat, (q = []));
+    q.push(ping);
+  }
+
   private queue(seat: number): ([string, number] | null)[] {
     let q = this.lines.get(seat);
     if (!q) this.lines.set(seat, (q = []));
@@ -123,15 +135,18 @@ export class MapScreens {
     this.wait -= dt;
     const look = this.wait <= 0;
     if (look) this.wait = INTERVAL;
-    if (!look && this.lines.size === 0) return;
+    if (!look && this.lines.size === 0 && this.pings.size === 0) return;
     for (const seat of this.rt.screens.remote) {
       const msg: MapScreenMessage = { k: "scr" };
       const lines = this.lines.get(seat);
       if (lines) msg.m = lines;
+      const pings = this.pings.get(seat);
+      if (pings) msg.p = pings;
       if (look) this.compose(seat, msg);
       if (Object.keys(msg).length > 1 && !this.send(seat, msg)) this.told.set(seat, nothing());
     }
     this.lines.clear();
+    this.pings.clear();
   }
 
   private compose(seat: number, msg: MapScreenMessage): void {
