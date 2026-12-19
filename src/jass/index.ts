@@ -8,6 +8,7 @@
 // stays engine-agnostic. Everything here is best-effort: a missing library or a
 // script error must never crash the match (AGENTS.md "safe default").
 
+import { normalizeCommonJ } from "./eventIds";
 import type { DataSource } from "../vfs/types";
 import type { MpqDataSource } from "../vfs/mpq";
 import { buildInterpreter } from "./headless";
@@ -146,7 +147,10 @@ export function loadMapScript(
   // common.j constants resolve into them (src/compat/lua/host.ts).
   const mapLua = mapJ ? null : readScript(map, "war3map.lua", "scripts\\war3map.lua");
   if (!mapJ && !mapLua) return null;
-  const common = readScript(install, "Scripts\\common.j", "scripts\\common.j");
+  // …with its events at 1.30.4's numbers, which are the ones the engine raises (jass/eventIds.ts:
+  // on a 1.29 install every SELL_ITEM and SPELL_* trigger was listening on another number).
+  const commonRaw = readScript(install, "Scripts\\common.j", "scripts\\common.j");
+  const common = commonRaw === null ? null : normalizeCommonJ(commonRaw);
   const blizzard = readScript(install, "Scripts\\blizzard.j", "Scripts\\Blizzard.j", "scripts\\blizzard.j");
   // common.j/blizzard.j should always be present in a real install; if not, run the
   // map script alone (natives still resolve to safe defaults, so config() partially

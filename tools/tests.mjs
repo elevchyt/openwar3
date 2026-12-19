@@ -261,6 +261,7 @@ export const SUITES = {
     "touch-camera-test.cjs",
     "observer-view-test.cjs",
     "map-screen-test.cjs",
+    "jass-event-ids-test.cjs",
     "sim-wire-test.cjs",
     "lobby-test.cjs",
     "word-filter-test.cjs",

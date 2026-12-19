@@ -127,6 +127,10 @@ against anyway. `FINGERPRINTS` in src/patches/normalize/index.ts is the list.
   NUMBERS those abilities play with are right; the sentence describing them is the old one.
 - **Scripts.** `common.j` / `Blizzard.j` are the build's own. An older one declares fewer natives
   and BJs; a map that calls a later one degrades as docs/map-compatibility.md describes.
+  The ONE thing in them that is normalized is the `EVENT_*` NUMBERS (`src/jass/eventIds.ts`):
+  1.29 filed its three mouse events at 269–271, so SELL, SELL_ITEM, CHANGE_OWNER, every SPELL_*
+  and PAWN_ITEM sit three higher there than the 1.30.4 numbers the engine raises — and every
+  such trigger a map registered on a 1.29 install never fired.
 - **UI files.** The FrameDefs are the build's. See the gaps below.
 - **Art.** A build draws its own models and textures. Art a later patch ADDED is derived (next
   section) or absent.
