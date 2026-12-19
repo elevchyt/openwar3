@@ -31,7 +31,8 @@ jobs:
         with:
           ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
+      # The pinned pnpm through corepack, as ci.yml and android-release.yml do.
+      - run: corepack enable
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -45,8 +46,10 @@ jobs:
           fi
           echo "DMG=release/OpenWar3-$version-universal.dmg" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
-      # Pass the architecture and ad hoc identity explicitly for tags predating this workflow.
-      - run: pnpm dist:mac --universal -c.mac.identity=-
+      # Pass the architecture, ad hoc identity and no-publish explicitly for tags predating this
+      # workflow, whose dist:mac has none of them. Without --publish never, electron-builder sees
+      # a tag in GITHUB_REF and tries to publish the build itself, then fails for want of GH_TOKEN.
+      - run: pnpm dist:mac --universal -c.mac.identity=- --publish never
       - run: pnpm app:test
       - name: Verify the packaged app on the disk image
         run: |
@@ -61,8 +64,13 @@ jobs:
           done
           codesign --verify --deep --strict --verbose "$app"
           # The hardened runtime refuses the microphone without this (packaging/entitlements.mac.plist).
-          codesign -d --entitlements - "$app" 2>/dev/null | grep -q com.apple.security.device.audio-input \
-            || { echo "::error::The app is missing the microphone entitlement"; exit 1; }
+          # A tag older than that file builds without it: say so rather than fail the release.
+          if ! codesign -d --entitlements - "$app" 2>/dev/null | grep -q com.apple.security.device.audio-input; then
+            if [[ -f packaging/entitlements.mac.plist ]]; then
+              echo "::error::The app is missing the microphone entitlement"; exit 1
+            fi
+            echo "::warning::$TAG predates packaging/entitlements.mac.plist: voice control and voice chat cannot use the microphone"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: macos-dmg
