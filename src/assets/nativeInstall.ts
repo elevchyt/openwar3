@@ -77,6 +77,9 @@ export interface UpdateState {
   version: string | null;
   percent: number;
   error: string | null;
+  /** The macOS app (electron/macUpdates.mjs): it cannot replace itself, so `download()` opens
+   *  the new DMG in the browser and there is no download screen and no restart. */
+  manual?: boolean;
 }
 
 const bridge = (): NativeBridge | null =>

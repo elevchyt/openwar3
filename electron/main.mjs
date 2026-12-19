@@ -24,6 +24,7 @@ import { installVersion, describeRefusal, looksLikeInstall, mapOnDisk, removeMap
 import { detectInstall } from "./locate.mjs";
 import { startBeacon } from "./beacon.mjs";
 import { startUpdates } from "./updates.mjs";
+import { startMacUpdates } from "./macUpdates.mjs";
 import { PROTOCOL_VERSION } from "../server/rooms.mjs";
 import { readSettings, useSettingsDir, writeSettings } from "./settings.mjs";
 import { createLogStore } from "./logStore.mjs";
@@ -695,23 +696,25 @@ app.whenReady().then(async () => {
   // Updates. Both decisions are the PLAYER's — nothing downloads until they ask and nothing
   // installs until they ask again — so all three of these are things the game calls, never
   // things that happen to it.
-  updates = startUpdates({
+  const onUpdate = (next) => {
+    updateState = next;
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send("ow3:update", next);
+  };
+  const fakeVersion = app.isPackaged ? null : process.env.OPENWAR3_FAKE_UPDATE || null;
+  // A Mac build cannot replace itself (an ad hoc signature, electron/macUpdates.mjs), so a Mac is
+  // TOLD of a new release and the player fetches the DMG; the pretend update stays the real
+  // updater's, which is what it exists to exercise.
+  updates = process.platform === "darwin" && !fakeVersion
+    ? startMacUpdates({ currentVersion: app.getVersion(), openExternal: (u) => shell.openExternal(u), onChange: onUpdate, log: console })
     // Unpackaged only — see `startUpdates`. A shipped app has no way to be told this.
-    fakeVersion: app.isPackaged ? null : process.env.OPENWAR3_FAKE_UPDATE || null,
-    onChange: (next) => {
-      updateState = next;
-      for (const win of BrowserWindow.getAllWindows()) win.webContents.send("ow3:update", next);
-    },
-  });
+    : startUpdates({ fakeVersion, onChange: onUpdate });
   appIpc.handle("ow3:update-state", () => updateState ?? updates.state);
   appIpc.handle("ow3:update-download", () => { updates.download(); });
   appIpc.handle("ow3:update-install", () => { updates.install(); });
   // Only a PACKAGED app has a release to compare itself against; a dev run has no
   // `app-update.yml` and the updater says so at length. Checked at start, as asked, because a
   // player who is about to sit down for an hour is the one who wants to know.
-  // macOS ships an ad hoc signed DMG only. Squirrel.Mac needs a signed update ZIP
-  // and latest-mac.yml (electron-builder's Auto Update guide, docs/macos.md).
-  if (app.isPackaged && process.platform !== "darwin") void updates.check();
+  if (app.isPackaged) void updates.check();
 
   let url = DEV_URL;
   if (!url) {
