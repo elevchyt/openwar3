@@ -42,7 +42,7 @@ export interface BarAbility {
 }
 
 /** One unit's status bar, as the controller sees it: where it floats in the world
- *  and what the bars read. Presentation (tint, width, the level badge) is decided
+ *  and what the bars read. Presentation (tint, width) is decided
  *  here, from these numbers. */
 export interface BarSpec {
   x: number;
@@ -65,8 +65,6 @@ export interface BarSpec {
   /** false → the mana bar is not drawn but keeps its place, exactly as `hpShown` (a body that
    *  has lost health but not spent mana, under "Only damaged or missing mana"). */
   manaShown: boolean;
-  level: number | null; // null → no hero level badge
-  isHero: boolean; // heroes get a wider bar
   /** Occupancy of a building/transport that holds units — the segmented bar WC3 floats under
    *  the health bar of an Orc Burrow with peons in it or an Entangled Gold Mine with wisps in
    *  it. `slots` is the cargo hold's own capacity (5 for the mine, 4 for a burrow), so the
@@ -234,7 +232,7 @@ const CREEP_BAR_COLOR = "#974b58";
 const PASSIVE_BAR_COLOR = "#656b0c";
 
 const MIN_RING_PX = 12; // don't let rings vanish when zoomed far out
-const HOVER_OVER_BAR = 14; // px from a bar's middle to the hover slab's foot (half a hero panel and a gap)
+const HOVER_OVER_BAR = 14; // px from a bar's middle to the hover slab's foot (clear of the bar stack and a gap)
 const PPU_PROBE = 100; // world units — the step `project` measures a screen scale over
 /** The GL bars' fill tints — ui/hud.ts STATBAR_TINT, the colours the DOM slabs are baked in. */
 const GREEN_RGB: [number, number, number] = [0, 1, 0];
@@ -273,20 +271,10 @@ const STATBAR_DEFAULT_PPU = 0.79; // px per world unit at the focus, 1080 lines,
 const STATBAR_MIN_FILL = 12; // px — a critter's bar far off still reads as a bar
 const STATBAR_FRAME_W = 4; // the track's 2px black ends (.unit-hpbar-track), outside the fill
 
-// The two bars a unit WITH MANA wears, matched by eye to footage of the original (the 1.30
-// client draws them; no file describes them): health over a thinner mana bar, a small gap
-// between them. A hero's are a panel — its level in a dark square on the left, the two bars on
-// the right, all of it in a gold frame — with both bars a touch fuller than a unit's. Every
-// size is a share of the frame-constant bar height, so it scales with the viewport like the
-// bar itself; the colours are ours (the gold is the HUD's `--gold`), not the clip's, which
-// was a compressed video. See .unit-hpbar.is-hero in style.css.
+// The two bars a unit WITH MANA wears: health over a thinner mana bar, directly
+// touching it. Every unit uses the same tracks; sizes are a share of the
+// frame-constant bar height, so they scale with the viewport like the bar itself.
 const MANABAR_SCALE = 0.65; // a unit's mana bar, × the health bar's height
-const MANABAR_GAP_SCALE = 1 / 5.5; // the gap above it, never under 2px (1px vanishes over a unit)
-const HERO_HP_SCALE = 1.1; // a hero's health bar, × an ordinary one
-const HERO_MANA_SCALE = 0.8; // a hero's mana bar, × an ordinary health bar
-const HERO_FRAME_SCALE = 1 / 5.5; // the gold frame and its dividers (2px at 1080p, 1px at 720p)
-const HERO_LEVEL_W_SCALE = 2.7; // the level square's width
-const HERO_LEVEL_FONT_SCALE = 1.7; // the level number's size
 
 // The ally-hero spell row. Small and quiet on purpose: it is something you read out of the
 // corner of your eye while looking at the fight, not a second command card. Sized off the bar
@@ -300,16 +288,15 @@ const ABIL_ICON_MAX = 22;
 // was taller than the pips and pushed the icon up off the row (the developer, 2026-12-16).
 const ABIL_MAX_PIPS = 3;
 
-// A floating status bar drawn above a unit: a hero level badge (left), an HP bar,
-// and a mana bar below it (for units with mana). Pooled, one per visible unit, so
+// A floating status bar drawn above a unit: an HP bar, and a mana bar directly
+// below it (for units with mana). Pooled, one per visible unit, so
 // bars are always on screen (WC3's "always show health bars").
 //
 // One bar is a black frame (the track) with the game's tinted fill slab clipped inside it
-// to the fraction — see ui/hud.ts applyStatBarSkin for where the art comes from.
+// to the fraction - see ui/hud.ts applyStatBarSkin for where the art comes from.
 interface HpBar {
   root: HTMLDivElement;
   bars: HTMLDivElement;
-  level: HTMLDivElement;
   hpTrack: HTMLDivElement;
   hp: HTMLDivElement;
   manaTrack: HTMLDivElement;
@@ -318,10 +305,9 @@ interface HpBar {
    *  of slots changes (a pool slot may be handed to a burrow one frame and a mine the next). */
   garrisonRow: HTMLDivElement;
   /** The ally-hero spell row, floated over the bar. Absolutely positioned against the BARS —
-   *  so it starts at the health bar's own left edge, clear of the level badge to its left —
-   *  and out of their flow, so growing the row never moves the bar it belongs to (a bar that
-   *  jumped as its hero learned a skill would be the one thing on screen you cannot read at
-   *  a glance). */
+   *  so it starts at the health bar's own left edge — and out of their flow, so growing the
+   *  row never moves the bar it belongs to (a bar that jumped as its hero learned a skill
+   *  would be the one thing on screen you cannot read at a glance). */
   abilRow: HTMLDivElement;
   /** What this SLOT's DOM was last given, so syncBars can skip writes that change nothing.
    *  It describes the elements, not a unit — a pool slot is handed to whichever unit lands
@@ -332,7 +318,6 @@ interface HpBar {
     manaShown: boolean;
     state: string;
     manaFrac: number | null;
-    level: number | null;
     /** The flat CSS colour a Team Colored bar is wearing, or "" for the ordinary green→red
      *  one. Compared as well as `state`, because the style can change under a bar whose
      *  fraction has not moved (a slot recoloured by the Ally Color Mode, the pulldown itself). */
@@ -359,8 +344,6 @@ function makeHpBar(layer: HTMLElement): HpBar {
   const root = document.createElement("div");
   root.className = "unit-hpbar";
   root.hidden = true;
-  const level = document.createElement("div");
-  level.className = "unit-hpbar-level";
   const bars = document.createElement("div");
   bars.className = "unit-hpbar-bars";
   const hpTrack = document.createElement("div");
@@ -382,19 +365,18 @@ function makeHpBar(layer: HTMLElement): HpBar {
   abilRow.className = "unit-hpbar-abils";
   abilRow.hidden = true;
   // The spell row hangs off the BARS' left edge, so the first spell sits over the start of the
-  // health bar rather than over the level badge beside it. Out of the flow (see HpBar.abilRow),
-  // so it displaces nothing.
+  // health bar. Out of the flow (see HpBar.abilRow), so it displaces nothing.
   bars.append(hpTrack, manaTrack, garrisonRow, abilRow);
-  root.append(level, bars);
+  root.append(bars);
   // Into the world layer, whose box IS the canvas's — the bar's position is computed in
   // canvas CSS pixels, so parenting it to the window instead offsets every bar by the
   // letterbox (see ui/stage.ts).
   layer.appendChild(root);
   return {
-    root, bars, level, hpTrack, hp, manaTrack, mana, garrisonRow, abilRow,
+    root, bars, hpTrack, hp, manaTrack, mana, garrisonRow, abilRow,
     // NaN/undefined-ish seeds so the first sync writes everything; `hidden` matches the
     // element's actual initial state.
-    last: { hpFrac: NaN, hpShown: true, manaShown: true, state: "", teamColor: "\0", manaFrac: NaN, level: NaN, garrison: "\0", abilities: "\0", barW: NaN, barH: NaN, left: NaN, top: NaN, hidden: true },
+    last: { hpFrac: NaN, hpShown: true, manaShown: true, state: "", teamColor: "\0", manaFrac: NaN, garrison: "\0", abilities: "\0", barW: NaN, barH: NaN, left: NaN, top: NaN, hidden: true },
   };
 }
 
@@ -500,46 +482,26 @@ export class WorldOverlays {
    * One bar into the GL batch, laid out exactly as the DOM bar's box model lays it out (style.css
    * `.unit-hpbar*`): in CSS pixels around the centre (`cx`, `cy`), scaled by `dpr` into the
    * drawing buffer. Tracks are content `h` plus a 1px black frame above and below and 2px at
-   * each end; a hero's panel is the level square and the bars in a gold frame `F` wide.
+   * each end, stacked with no gap between them.
    */
   private glBar(gb: BarGl, s: BarSpec, cx: number, cy: number, barW: number, barH: number, team: string | null, dpr: number): void {
-    const hero = s.level !== null;
-    const F = hero ? Math.max(1, Math.round(barH * HERO_FRAME_SCALE)) : 0;
-    const hpH = hero ? Math.round(barH * HERO_HP_SCALE) : barH;
-    const manaH = hero ? Math.round(barH * HERO_MANA_SCALE) : Math.max(3, Math.round(barH * MANABAR_SCALE));
-    const manaGap = hero ? F : Math.max(2, Math.round(barH * MANABAR_GAP_SCALE));
-    const colGap = hero ? F : 1;
+    const manaH = Math.max(3, Math.round(barH * MANABAR_SCALE));
     // The column: which tracks, each its outer height.
     // An undrawn health or mana bar keeps its room (syncBars: `visibility`, not `hidden`).
-    const rows: Array<{ kind: "hp" | "mana" | "garrison"; h: number }> = [{ kind: "hp", h: hpH + 2 }];
+    const rows: Array<{ kind: "hp" | "mana" | "garrison"; h: number }> = [{ kind: "hp", h: barH + 2 }];
     if (s.manaFrac !== null) rows.push({ kind: "mana", h: manaH + 2 });
     if (s.garrison) rows.push({ kind: "garrison", h: barH + 2 });
-    if (!hero && !s.hpShown && (s.manaFrac === null || !s.manaShown) && !s.garrison) return;
+    if (!s.hpShown && (s.manaFrac === null || !s.manaShown) && !s.garrison) return;
     let colH = 0;
-    rows.forEach((r, i) => (colH += r.h + (i === 0 ? 0 : r.kind === "mana" ? manaGap : colGap)));
-    const levelW = hero ? Math.round(barH * HERO_LEVEL_W_SCALE) : 0;
-    const totalW = hero ? F + levelW + F + barW + F : barW;
-    const totalH = hero ? F + colH + F : colH;
-    const x0 = cx - totalW / 2;
-    const y0 = cy - totalH / 2;
+    for (const r of rows) colH += r.h;
+    const x0 = cx - barW / 2;
+    const y0 = cy - colH / 2;
     const X = (v: number): number => Math.round(v * dpr);
     const R = (x: number, y: number, w: number, h: number, r: number, g: number, b: number, r2 = r, g2 = g, b2 = b): void =>
       gb.rect(X(x), X(y), X(x + w) - X(x), X(y + h) - X(y), r, g, b, 1, r2, g2, b2);
     let bx = x0;
     let by = y0;
-    if (hero) {
-      // The 1px black outline (its box-shadow), the gold panel, the level square and number.
-      R(x0 - 1, y0 - 1, totalW + 2, totalH + 2, 0, 0, 0);
-      R(x0, y0, totalW, totalH * 0.3, 0xf3 / 255, 0xdc / 255, 0x9a / 255, 0xd8 / 255, 0xb4 / 255, 0x5a / 255);
-      R(x0, y0 + totalH * 0.3, totalW, totalH * 0.45, 0xd8 / 255, 0xb4 / 255, 0x5a / 255, 0xa8 / 255, 0x84 / 255, 0x3e / 255);
-      R(x0, y0 + totalH * 0.75, totalW, totalH * 0.25, 0xa8 / 255, 0x84 / 255, 0x3e / 255, 0x7a / 255, 0x5c / 255, 0x28 / 255);
-      R(x0 + F, y0 + F, levelW, colH, 0x2a / 255, 0x26 / 255, 0x22 / 255);
-      gb.number(String(s.level), X(x0 + F + levelW / 2), X(y0 + F + colH / 2), X(Math.round(barH * HERO_LEVEL_FONT_SCALE)));
-      bx = x0 + F + levelW + F;
-      by = y0 + F;
-    }
-    rows.forEach((r, i) => {
-      if (i > 0) by += r.kind === "mana" ? manaGap : colGap;
+    rows.forEach((r) => {
       if (r.kind === "garrison" && s.garrison) {
         const slots = Math.max(1, Math.round(s.garrison.slots));
         const cw = (barW - (slots - 1)) / slots;
@@ -925,46 +887,26 @@ export class WorldOverlays {
           cd.hidden = false;
         }
       }
-      // Hero level badge to the left of the bars.
-      if (last.level !== s.level) {
-        last.level = s.level;
-        if (s.level !== null) {
-          bar.level.hidden = false;
-          bar.level.textContent = String(s.level);
-        } else {
-          bar.level.hidden = true;
-        }
-        // A hero's badge and bars are one framed panel, not two pieces side by side (see
-        // .unit-hpbar.is-hero) — and a pool slot can pass from a hero to a footman.
-        bar.root.classList.toggle("is-hero", s.level !== null);
-      }
       if (last.hidden) {
         last.hidden = false;
         bar.root.hidden = false;
       }
       // Bar width tracks the unit/building on-screen size (≈ its footprint), floored at the
-      // width the game gives its smallest units. Heroes get a wider one so their HP + mana
-      // stand out (no file sizes it, so the share is ours).
+      // width the game gives its smallest units.
       const barW = Math.round(Math.max(STATBAR_MIN_FILL, (s.selScale ?? s.selRadius / 36) * STATBAR_FILL_PER_SCALE * ppu)) + STATBAR_FRAME_W;
       if (last.barW !== barW || last.barH !== barH) {
         last.barW = barW;
         last.barH = barH;
         bar.bars.style.width = `${barW}px`;
         // The fill art is stretched across the WHOLE bar and clipped by the fraction, so its
-        // shading stays put as the bar drains instead of squashing along with it.
+        // shading stays put as the bars drain instead of squashing along with it.
         bar.bars.style.setProperty("--statbar-w", `${barW}px`);
-        // On the root: the spell row hangs inside the bars and the level square beside them,
-        // and both inherit from here everything the bar is sized by. Whole pixels, all of
-        // it — a fractional bar height smears its one-texel lit top row across two.
+        // On the root: the spell row hangs inside the bars, and everything inherits from
+        // here the sizes the bar is drawn by. Whole pixels, all of it — a fractional bar
+        // height smears its one-texel lit top row across two.
         const rs = bar.root.style;
         rs.setProperty("--statbar-h", `${barH}px`);
         rs.setProperty("--manabar-h", `${Math.max(3, Math.round(barH * MANABAR_SCALE))}px`);
-        rs.setProperty("--manabar-gap", `${Math.max(2, Math.round(barH * MANABAR_GAP_SCALE))}px`);
-        rs.setProperty("--herobar-h", `${Math.round(barH * HERO_HP_SCALE)}px`);
-        rs.setProperty("--heromana-h", `${Math.round(barH * HERO_MANA_SCALE)}px`);
-        rs.setProperty("--hero-frame", `${Math.max(1, Math.round(barH * HERO_FRAME_SCALE))}px`);
-        rs.setProperty("--hero-level-w", `${Math.round(barH * HERO_LEVEL_W_SCALE)}px`);
-        rs.setProperty("--hero-level-font", `${Math.round(barH * HERO_LEVEL_FONT_SCALE)}px`);
         rs.setProperty("--abil-size", `${abilPx}px`);
       }
       // gl y-up → css y-down (floats above the unit). Rounded to whole CSS pixels: the bar

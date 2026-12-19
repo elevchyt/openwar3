@@ -11,7 +11,7 @@
 // The look is the DOM bar's, measured in the same CSS pixels (worldOverlays.ts sizes them all):
 // the black frame, the game's own bar slab (`human-healthbar-fill.blp`, untinted — the HUD's
 // `--statbar-plain`) multiplied by the state's colour and cut to the fraction, the thinner mana
-// bar under it, a hero's gold panel with its level in a dark square, a garrison's slots. Until
+// bar directly under it, a garrison's slots. Until
 // the slab has loaded, the fill is the placeholder's flat colour with its shading faked, as the
 // stylesheet's is.
 //

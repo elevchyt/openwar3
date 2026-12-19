@@ -13161,7 +13161,7 @@ export class RtsController {
     const specs: BarSpec[] = [];
     // A cinematic takes the WHOLE interface, not just the console. `ShowInterface(false)` is
     // the letterbox, and what it hides is everything the player normally reads off the
-    // screen — the floating health and mana bars and the hero level badge included. They are
+    // screen - the floating health and mana bars included. They are
     // drawn in the world layer rather than in the HUD, so hiding the HUD left them stranded
     // over a scene that is meant to look like a film: bars over every Watcher through
     // Maiev's opening lines. Same switch, honoured in the one place that builds them.
@@ -13226,14 +13226,11 @@ export class RtsController {
       if (u.building && ((u.neutralPassive && u.invulnerable) || this.registry.get(e.typeId)?.abilities.includes("Avul"))) continue;
       // "Only damaged or missing mana": each bar answers for itself — a health bar over a body
       // that has LOST health, a mana bar over one that has SPENT mana, both when both, and
-      // nothing at all when neither. A HERO is the exception: its bar is one panel (level, health,
-      // mana), so either loss shows the WHOLE panel — the developer's rule (2026-12-16); half a
-      // hero panel read as a broken one. The tiny tolerance is float noise, not a threshold:
-      // regeneration lands on the maximum and is clamped there.
+      // nothing at all when neither; heroes get the same rule. The tiny tolerance is float
+      // noise, not a threshold: regeneration lands on the maximum and is clamped there.
       const hpMissing = u.hp < u.maxHp - 1e-6;
       const manaMissing = u.maxMana > 0 && u.mana < u.maxMana - 1e-6;
       if (onlyMissing && !hpMissing && !manaMissing) continue;
-      const filtered = onlyMissing && !e.isHero;
       const row = this.allyAbilityRow(u, e.typeId);
       specs.push({
         x: e.lerpX ?? u.x,
@@ -13247,13 +13244,9 @@ export class RtsController {
         selRadius: e.selRadius,
         selScale: e.selRadius / SEL_RADIUS_PER_SCALE,
         hpFrac: u.maxHp > 0 ? Math.max(0, Math.min(1, u.hp / u.maxHp)) : 0,
-        hpShown: !filtered || hpMissing,
+        hpShown: !onlyMissing || hpMissing,
         manaFrac: u.maxMana > 0 ? Math.max(0, Math.min(1, u.mana / u.maxMana)) : null,
-        manaShown: !filtered || manaMissing,
-        // Read the LIVE level from the sim unit (u.level) — e.level is the spawn-time
-        // level and doesn't track level-ups.
-        level: e.isHero && u.level > 0 ? u.level : null,
-        isHero: e.isHero,
+        manaShown: !onlyMissing || manaMissing,
         // Who is INSIDE it — the Orc Burrow's peons and the Entangled Gold Mine's wisps. WC3
         // shows the hold as a row of slots under the health bar, and only while something is
         // in there: an empty burrow floats an ordinary bar like any other building. The slot

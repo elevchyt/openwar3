@@ -16018,9 +16018,8 @@ export class MapViewerScene {
     // under it by ui/consoleUi.ts. Hiding only the HUD left every cinematic playing behind
     // the full frame with empty holes in it, which is the opposite of a letterbox.
     this.consoleUi?.setVisible(on);
-    // …and the WORLD-layer half of the interface: the floating health/mana bars and the hero
-    // level badge, which are drawn over the terrain but belong to the UI (see
-    // RtsController.updateHealthBars).
+    // …and the WORLD-layer half of the interface: the floating health/mana bars, which are
+    // drawn over the terrain but belong to the UI (see RtsController.updateHealthBars).
     this.rts?.setInterfaceShown(on);
     // The MOUSE is part of the interface too. `ShowInterface(false)` is the letterbox, and
     // WC3 draws no cursor at all under one: the console is gone and the pointer goes with it,
