@@ -8,6 +8,7 @@ import type { DataSource } from "../vfs/types";
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { MpqDataSource } from "../vfs/mpq";
 import { MapTableSource } from "../vfs/mapTables";
+import { installedBuild } from "../vfs/loader";
 import { LayeredDataSource } from "../vfs/layered";
 import { tilesetOverlay } from "../vfs/tileset";
 import { createAssetSolver, imageBytes, imageTwins, type MapFileLayer, type Solver } from "./assetSolver";
@@ -20098,6 +20099,9 @@ export class MapViewerScene {
       this.matchLog = log;
       log.open(this.mapDisplayName || "match", {
         version: __OW3_VERSION__,
+        // Which Warcraft III the player's folder is (vfs/loader.ts) — a report from another
+        // machine is otherwise silent on it, and a 1.29 install reads its scripts differently.
+        "warcraft iii": installedBuild() || "unknown",
         edition: isRoc() ? "Reign of Chaos" : "The Frozen Throne",
         patch: patchLevel(),
         mode: rts.networked ? "LAN (host)" : "single player",

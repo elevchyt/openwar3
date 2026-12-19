@@ -1,5 +1,5 @@
 import { intToRawcode, rawcodeToInt } from "../jass/lexer";
-import { normalizeCommonJ } from "../jass/eventIds";
+import { normalizeCommonJ } from "../jass/scriptShape";
 import { buildInterpreter } from "../jass/headless";
 import type { Interpreter } from "../jass/interpreter";
 import type { EngineHooks, JassUnit, NativeCtx, Runtime } from "../jass/runtime";
@@ -720,7 +720,7 @@ export class ScriptSeat {
       order: (cmd) => this.ai.order(cmd),
     });
     this.castIn = CAST_PERIOD * (1 + player / 12);
-    // The install's common.j at 1.30.4's event numbers, as the map's own VM reads it (jass/eventIds.ts).
+    // The install's common.j in 1.30.4's shape, as the map's own VM reads it (jass/scriptShape.ts).
     this.interp = buildInterpreter([normalizeCommonJ(sources.commonJ), sources.commonAi, sources.script], {
       hooks: hooks ?? undefined,
       seed: (seed + player * 7919 + 1) >>> 0,
