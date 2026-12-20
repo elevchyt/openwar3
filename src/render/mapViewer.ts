@@ -8,6 +8,7 @@ import type { DataSource } from "../vfs/types";
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { MpqDataSource } from "../vfs/mpq";
 import { MapTableSource } from "../vfs/mapTables";
+import { installedBuild } from "../vfs/loader";
 import { LayeredDataSource } from "../vfs/layered";
 import { tilesetOverlay } from "../vfs/tileset";
 import { createAssetSolver, imageBytes, imageTwins, type MapFileLayer, type Solver } from "./assetSolver";
@@ -47,7 +48,7 @@ import { intToRawcode } from "../jass/lexer";
 import { neutralSlot, PlayerSlot, playerSeats, setWidePlayerTable } from "../data/enums";
 import { scriptBoardSizes, ScriptFrameOverlay } from "../ui/scriptFrames";
 import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpreter";
-import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type RectObj, type Runtime } from "../jass/runtime";
+import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type MinimapPing, type RectObj, type Runtime } from "../jass/runtime";
 import { makeHeightSampler, makeWaterSampler, makeCliffLevelSampler, makeFootprintMaxSampler, type HeightSampler, type FootprintMaxSampler } from "../game/heightmap";
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import { readModelTops, type ModelTops } from "./modelExtents";
@@ -4994,6 +4995,7 @@ export class MapViewerScene {
         this.rts.onMapScreen = (msg) => {
           view.take(msg, (path) => this.assetFiles().rawBytes(path.replace(/\//g, "\\")));
           for (const line of msg.m ?? []) line ? this.showScriptLine(line[0], line[1]) : this.clearScriptLines();
+          for (const ping of msg.p ?? []) this.showPing(ping);
           // The two of them that are this screen's rather than a frame's (compat/frames.ts).
           if (view.frames && msg.f && !msg.f.more) {
             const hidden = view.frames.model.originHidden === true;
@@ -5725,14 +5727,6 @@ export class MapViewerScene {
         // answer from the panel. See loadCinematicPortrait and CinematicPanelOverlay.setScene.
         void this.loadCinematicPortrait(scene?.portraitUnitId ?? "", scene?.playerColor ?? 0, scene?.voiceoverDuration ?? 0);
       },
-      // A ping IS a notification, and Space is "Center on last notification(s)"
-      // (UI\HelpStrings.txt) — so every ping arms the key as well as lighting the minimap.
-      // `DoTransmissionBasicsXYBJ` pings the speaker, which is exactly the "last transmission"
-      // TipStrings Tip36 promises Space will take you to.
-      pingMinimap: (ping) => {
-        this.hud?.ping(ping);
-        this.noteSpacebarPoint(ping.x, ping.y);
-      },
       setSpacebarPoint: (x, y) => this.noteSpacebarPoint(x, y),
       // BlzChangeMinimapTerrainTex (compat/frames.ts): the minimap's terrain picture becomes the
       // map's own art. A picture on THIS machine's screen, so a writer of the local view.
@@ -5791,6 +5785,15 @@ export class MapViewerScene {
     else this.hud?.showMessage(msg, duration);
   }
 
+  /** A ping IS a notification, and Space is "Center on last notification(s)"
+   *  (UI\HelpStrings.txt) — so every ping arms the key as well as lighting the minimap.
+   *  `DoTransmissionBasicsXYBJ` pings the speaker, which is exactly the "last transmission"
+   *  TipStrings Tip36 promises Space will take you to. */
+  private showPing(ping: MinimapPing): void {
+    this.hud?.ping(ping);
+    this.noteSpacebarPoint(ping.x, ping.y);
+  }
+
   private clearScriptLines(): void {
     this.loadingMessages.length = 0;
     this.hud?.clearMessages();
@@ -5830,6 +5833,13 @@ export class MapViewerScene {
       clearText: (player) => {
         if (player === this.localPlayer) this.clearScriptLines();
         else this.mapScreens?.clear(player);
+      },
+      // A ping is addressed like a line of text (natives/cinematic.ts): this screen's is drawn
+      // here, and a host hands another player's on to them. Not a local-view hook any more —
+      // refused in the per-recipient pass, a ping meant for anybody but the host reached nobody.
+      pingMinimap: (player, ping) => {
+        if (player === this.localPlayer) this.showPing(ping);
+        else this.mapScreens?.ping(player, ping);
       },
       // GetObjectName / GetUnitName resolve rawcodes to their real data-table names. A
       // rawcode can name a unit, an ability ('AHhb' — what GetSpellAbilityId hands back)
@@ -20088,6 +20098,9 @@ export class MapViewerScene {
       this.matchLog = log;
       log.open(this.mapDisplayName || "match", {
         version: __OW3_VERSION__,
+        // Which Warcraft III the player's folder is (vfs/loader.ts) — a report from another
+        // machine is otherwise silent on it, and a 1.29 install reads its scripts differently.
+        "warcraft iii": installedBuild() || "unknown",
         edition: isRoc() ? "Reign of Chaos" : "The Frozen Throne",
         patch: patchLevel(),
         mode: rts.networked ? "LAN (host)" : "single player",

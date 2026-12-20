@@ -41,6 +41,13 @@ export interface LoadResult {
   flavour: string;
 }
 
+/** The Warcraft III build the mounted install IS, in words — "1.29.2 (MPQ, .build.info
+ *  1.29.2.9232-legacy-tft, played as 1.30.4)" — for the match log's header
+ *  (game/matchLog.ts), so a report from somebody else's machine says which game files it ran on.
+ *  Empty before anything is mounted. */
+let installBuild = "";
+export const installedBuild = (): string => installBuild;
+
 export async function loadProfile(
   install: PickedInstall,
   profile: ContentProfile,
@@ -87,6 +94,8 @@ export async function loadProfile(
     vfs.prepare();
     const missing = profile.archives.filter((a) => !mpq.mounted.some((m) => m.toLowerCase() === a));
     const flavour = `mpq-${build}-normalized`;
+    const info = install.casc ? buildInfoVersion(install.casc.buildInfo) : null;
+    installBuild = `${build} (MPQ${info ? `, .build.info ${info}` : ""}${edits ? ", played as 1.30.4" : ""})`;
     return { vfs, mounted: mpq.mounted, missing, fileCount: mpq.list().length, maps, flavour };
   }
 
@@ -114,6 +123,7 @@ export async function loadProfile(
       if (![...maps.keys()].some((k) => k.toLowerCase() === key.toLowerCase())) maps.set(key, file);
     }
     const flavour = `casc-${version ?? "unknown"}${!edits ? "" : build === "1.31.1" ? "-downgraded" : "-normalized"}`;
+    installBuild = `${version ?? "unknown"} (CASC${edits ? ", played as 1.30.4" : ""})`;
     return { vfs, mounted: casc.mounted, missing: [], fileCount: casc.list().length, maps, flavour };
   }
 

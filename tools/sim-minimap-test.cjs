@@ -68,16 +68,41 @@ console.log("the minimap answers for a viewpoint that has rendered nothing");
 console.log("\nyour own team survives the fog; the enemy does not");
 {
   const world = worldOf([
-    unit({ id: 1, owner: 0, team: 0, x: 100, y: 100 }),
-    unit({ id: 2, owner: 1, team: 1, x: 900, y: 900 }),
+    unit({ id: 1, owner: 0, team: 0, x: 100, y: 100, sightDay: 200 }),
+    unit({ id: 2, owner: 1, team: 1, x: 900, y: 900, sightDay: 200 }),
   ]);
   const set = new VisionSet(world, noAlliances, () => [], 0, 0, 1024, 1024);
   set.seat([{ player: 0, team: 0 }, { player: 1, team: 1 }]);
-  // No reveal, no rebuild: nothing is currently visible to anyone.
+  // Each sees only the ground around itself: the other side's unit is out in the dark.
+  set.rebuildAll();
   const p0 = minimapDots(world, set.viewpointFor(0));
-  check("player 0 still sees its OWN unit through the dark", p0.map((d) => d.owner), [0]);
+  check("player 0 sees its OWN unit, and not the enemy out in the dark", p0.map((d) => d.owner), [0]);
   const p1 = minimapDots(world, set.viewpointFor(1));
   check("and player 1 sees only its own", p1.map((d) => d.owner), [1]);
+  // …walk away from it and the own unit's dot stays; the enemy's would not.
+  world.units.get(1).x = 600;
+  set.rebuildAll();
+  check("an own unit is on the minimap wherever it walks", minimapDots(world, set.viewpointFor(0)).map((d) => d.x), [600]);
+}
+
+// …except on ground nobody has EXPLORED, where only a 0-sight unit of ours can stand (anything
+// that sees lifts the mask under itself). Measured on the real 1.30.4 client (2026-12-19): a
+// 0-sight Footman of Player 0's on unexplored ground is drawn neither on the map nor on the
+// minimap — With Courage to Battle's alchemy table, shut in a dungeon not yet opened.
+console.log("\na 0-sight unit of ours on unexplored ground gets no dot (real client)");
+{
+  const world = worldOf([
+    unit({ id: 1, owner: 0, team: 0, x: 100, y: 100, sightDay: 200 }),
+    unit({ id: 2, owner: 0, team: 0, x: 900, y: 900, sightDay: 0, sightNight: 0 }),
+    unit({ id: 3, owner: 0, team: 0, x: 150, y: 100, sightDay: 0, sightNight: 0 }),
+  ]);
+  const set = new VisionSet(world, noAlliances, () => [], 0, 0, 1024, 1024);
+  set.seat([{ player: 0, team: 0 }]);
+  set.rebuildAll();
+  const vp = set.viewpointFor(0);
+  check("it lifts no mask of its own", vp.hasExplored(world.units.get(2)), false);
+  check("so it is neither drawn nor clickable", [vp.fogHides(world.units.get(2)), vp.fogBlocksClick(world.units.get(2))], [true, true]);
+  check("and has no dot — while one on explored ground keeps its", minimapDots(world, vp).map((d) => d.x).sort(), [100, 150]);
 }
 
 // FIXED (docs/multiplayer.md Phase E item 3c), and the fix waited on a measurement rather than
@@ -101,6 +126,7 @@ console.log("\na unit that is off the field gets no dot, not even its owner's (i
   ]);
   const set = new VisionSet(world, noAlliances, () => [], 0, 0, 1024, 1024);
   set.seat([{ player: 0, team: 0 }, { player: 1, team: 1 }]);
+  set.rebuildAll(); // the control has looked about it, as every unit with sight has
   const vp = set.viewpointFor(0);
   check("hiddenFor still says the burrowed friendly is hidden", hiddenFor(vp, world.units.get(1)), true);
   // Measured against the real client: a mining peasant's dot disappears while it is inside and
@@ -385,8 +411,10 @@ console.log("the client is shown no more than the authority sent — fogged");
   ];
   const set = new VisionSet(worldOf(units), noAlliances, () => [], 0, 0, 8192, 8192);
   set.seat([{ player: 0, team: 0 }, { player: 1, team: 1 }]);
-  // No revealall, no rebuild: the fog is black, so both the fogged enemy and the unseen
-  // building are dropped by the sim minimap AND are absent from the snapshot entirely.
+  // No revealall; one rebuild, so our unit has lit the ground around itself and nothing more.
+  // The fog is black out there, so both the fogged enemy and the unseen building are dropped by
+  // the sim minimap AND are absent from the snapshot entirely.
+  set.rebuildAll();
   const vp = set.viewpointFor(0);
   const fromSim = minimapDots(worldOf(units), vp);
   const fromSnap = dotsFromSnapshot(snapshotFor(snapWorld(units), vp, 0, 1).units);

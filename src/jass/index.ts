@@ -8,6 +8,7 @@
 // stays engine-agnostic. Everything here is best-effort: a missing library or a
 // script error must never crash the match (AGENTS.md "safe default").
 
+import { legacyBlizzardChunk, normalizeBlizzardJ, normalizeCommonJ } from "./scriptShape";
 import type { DataSource } from "../vfs/types";
 import type { MpqDataSource } from "../vfs/mpq";
 import { buildInterpreter } from "./headless";
@@ -146,8 +147,15 @@ export function loadMapScript(
   // common.j constants resolve into them (src/compat/lua/host.ts).
   const mapLua = mapJ ? null : readScript(map, "war3map.lua", "scripts\\war3map.lua");
   if (!mapJ && !mapLua) return null;
-  const common = readScript(install, "Scripts\\common.j", "scripts\\common.j");
-  const blizzard = readScript(install, "Scripts\\blizzard.j", "Scripts\\Blizzard.j", "scripts\\blizzard.j");
+  // …in 1.30.4's SHAPE, whichever build the install is (jass/scriptShape.ts): its events at the
+  // numbers the engine raises (on a 1.29 install every SELL_ITEM and SPELL_* trigger was listening
+  // on another number), the player table's literals as the natives they became, and whatever an
+  // older build lacks declared — with the Blizzard.j functions it lacks loaded straight after it.
+  const commonRaw = readScript(install, "Scripts\\common.j", "scripts\\common.j");
+  const common = commonRaw === null ? null : normalizeCommonJ(commonRaw);
+  const blizzardRaw = readScript(install, "Scripts\\blizzard.j", "Scripts\\Blizzard.j", "scripts\\blizzard.j");
+  const blizzard = blizzardRaw === null ? null : normalizeBlizzardJ(blizzardRaw);
+  const legacyBj = blizzardRaw === null ? null : legacyBlizzardChunk(blizzardRaw) || null;
   // common.j/blizzard.j should always be present in a real install; if not, run the
   // map script alone (natives still resolve to safe defaults, so config() partially
   // works — better than nothing).
@@ -155,7 +163,7 @@ export function loadMapScript(
   // The compatibility prelude goes BETWEEN them (src/compat/prelude.ts): it declares only what
   // a 1.31+ map refers to and this install's common.j has never heard of, so a 2003 map never
   // touches a line of it, and blizzard.j — which is the install's — still loads last of the two.
-  const sources = [common, COMPAT_PRELUDE, blizzard, mapJ].filter((s): s is string => s !== null);
+  const sources = [common, COMPAT_PRELUDE, blizzard, legacyBj, mapJ].filter((s): s is string => s !== null);
   const interp = buildInterpreter(sources, {
     gameType: opts.melee ? 1 : 4, hooks: opts.hooks,
     worldWritingHooks: opts.worldWritingHooks, localViewHooks: opts.localViewHooks, wts,

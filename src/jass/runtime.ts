@@ -1670,8 +1670,10 @@ export interface EngineHooks {
   /** SetCinematicScene(...) — a unit "speaks": portrait + speaker name + subtitle for a
    *  duration. null is EndCinematicScene. */
   setCinematicScene?(scene: CinematicScene | null): void;
-  /** PingMinimap / PingMinimapEx — flash a marker on the minimap for `duration` seconds. */
-  pingMinimap?(ping: MinimapPing): void;
+  /** PingMinimap / PingMinimapEx — flash a marker on `player`'s minimap for `duration` seconds.
+   *  Addressed like `displayText`: a host is told whose screen the ping is for, and hands one
+   *  for a player who is elsewhere on to that player (game/mapScreen.ts). */
+  pingMinimap?(player: number, ping: MinimapPing): void;
   /** UnitAddIndicator / AddIndicator — blink a ring around a unit, in `r,g,b` (0–255) at `a`.
    *  blizzard.j's TransmissionFromUnitWithNameBJ calls it, WHITE, on whoever is speaking. */
   unitAddIndicator?(unitId: number, r: number, g: number, b: number, a: number): void;
@@ -2536,7 +2538,8 @@ export class Runtime {
 
   /**
    * Hook names that WRITE THE VIEW IN FRONT OF THE PERSON AT THIS MACHINE — the camera, the
-   * cinematic filter, the letterbox, a minimap ping.
+   * cinematic filter, the letterbox. (Not a minimap ping: that is ADDRESSED, like a line of text,
+   * and a host hands one meant for another player on to them — natives/cinematic.ts.)
    *
    * These are refused in an extra pass for the same reason world writes are, and the reason is
    * sharper: an extra pass is being evaluated as somebody who is NOT sitting here, and every
