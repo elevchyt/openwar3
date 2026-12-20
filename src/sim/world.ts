@@ -35,6 +35,7 @@ import {
   MELEE,
   gameHoursPerSec,
   gameNum,
+  aiCallForHelp,
   engineNum,
   dataNum,
   armorDamageReduction,
@@ -4532,7 +4533,7 @@ const CREEP_SLEEP_CALM = 3;
 // the same recording's minimap marks those two camps separately (game/minimapView.ts CAMP_LINK).
 const CREEP_CAMP_LINK = (): number => dataNum("CreepCampPathingCellDistance") * PATHING_CELL;
 const CALL_FOR_HELP = (): number => gameNum("CallForHelp"); // a PLAYER's attacked unit or building calls its owner's idle units in — see callForHelp
-const AI_CALL_FOR_HELP = (): number => engineNum("AICallForHelp"); // …and a COMPUTER player's, further (900 against 600; issue #444)
+const AI_CALL_FOR_HELP = (): number => aiCallForHelp(); // …and a COMPUTER player's, further (900 against 600; issue #444) — or the map's one stated range
 // "Radius of creep notification when a new building gets placed" — Units\MiscData.txt's
 // own comment on this constant. Laying a foundation shouts to the creeps around it, quite
 // apart from anyone's acquisition range: this is why a gold mine's guards charge a Peasant
