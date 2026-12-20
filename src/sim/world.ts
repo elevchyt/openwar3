@@ -2637,6 +2637,10 @@ export interface SimUnit {
    *  grid while it walks and laid back down where it plants. Null for everything else — and
    *  for a rooted Ancient, whose stamp is live in `pathStamp`. See toggleRoot. */
   rootedStamp: Footprint | null;
+  /** The stamped footprint a HIDDEN building had (`ShowUnit(u, false)`), lifted off the grid
+   *  while it is hidden and laid back down where the building stands when it is shown again.
+   *  Null for everything else. See setHidden. */
+  hiddenStamp: Footprint | null;
   /** The building footprint an uprooted Ancient will take back when it plants (0 for
    *  everything else). While it walks its own `footprint` is 0 — it collides by RADIUS like
    *  any other unit — because a 4×4 stamped block is a thing the pathfinder routes around,
@@ -11754,6 +11758,7 @@ export class SimWorld {
       | "rootedArmorType"
       | "rootedFootprint"
       | "rootedStamp"
+      | "hiddenStamp"
       | "altModel"
       | "avatarForm"
       | "altFormLeft"
@@ -12091,6 +12096,7 @@ export class SimWorld {
       rootedArmorType: null, // …so it wears its own armour class until it uproots
       rootedFootprint: 0, // set when it uproots, spent when it plants
       rootedStamp: null, //  …and the building footprint it carries with it while it walks
+      hiddenStamp: null, // a hidden building's footprint, off the grid until it is shown
       altModel: false, // derived: rooted Ancients and burrowed units wear the alternate model
       avatarForm: false, // …and so does an Avatar while its buff holds
       altFormLeft: 0, // no timed form running
@@ -22901,6 +22907,15 @@ export class SimWorld {
    * (hiveworkshop 325292). Shown again, a unit standing still takes its ground back at once, the
    * way a passenger stepping off a transport does; one with somewhere to walk claims it with its
    * next step.
+   *
+   * A BUILDING's ground is its stamped pathing texture, and it goes the same way: lifted while
+   * the building is hidden, laid back down WHERE THE BUILDING THEN STANDS when it is shown.
+   * This is the mapmaker's standing way to move a structure — hide, SetUnitX/Y, show — since a
+   * plain SetUnitX leaves the pathing behind, and it is the whole of a tower-defence round on
+   * Legion TD: every tower is `ShowUnit(t, false)`, parked off the lane with SetUnitX/Y, and
+   * its fighter is `CreateUnit` at the tower's own coordinates. With the stamp left on the
+   * ground that fighter was created on blocked cells and set down beside the footprint, 80 to
+   * 135 units from where the player put the tower.
    */
   setHidden(unitId: number, hidden: boolean): void {
     const u = this.units.get(unitId);
@@ -22909,6 +22924,17 @@ export class SimWorld {
     if (hidden) {
       this.unsettle(u);
       this.releaseClaim(u);
+      if (u.pathStamp) {
+        u.hiddenStamp = u.pathStamp.fp;
+        this.releasePathStamp(u);
+      }
+    } else if (u.hiddenStamp) {
+      const fp = u.hiddenStamp;
+      u.hiddenStamp = null;
+      if (u.hp > 0 && this.grid) {
+        stampFootprint(this.grid, fp, u.x, u.y);
+        u.pathStamp = { fp, x: u.x, y: u.y };
+      }
     } else if (u.order === "idle" && u.hp > 0) {
       this.settle(u);
     }
