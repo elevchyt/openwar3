@@ -146,7 +146,7 @@ speedometer (`udg_Speed`), its slots (`udg_CartPowerUps`), its ammo, and where t
 
 ## Tested
 
-`tools/ai-plus-grandprix-test.cjs` (in `pnpm sim:test`) runs the REAL `war3map.j` headless
+`tools/tests/ai-plus-grandprix-test.cjs` (in `pnpm sim:test`) runs the REAL `war3map.j` headless
 (`tools/grandprix-harness.cjs`: the real interpreter over a real SimWorld on the map's own w3e and
 wpm) with eight Computer+ seats and asserts that map.ts matches the script's globals, that the
 racing line is a closed road through all 34 check points, that nothing moves with no key pressed

@@ -176,7 +176,7 @@ Two things it deliberately does not decide for itself:
 It runs BEFORE the harvest split in both AIs' build passes, so a worker sent to mend something is
 already spoken for when the slices are filled (`applyHarvest` skips a worker on a repair job) and
 the rest of the crew is redistributed around it. Pinned by
-[`tools/ai-repair-test.cjs`](../tools/ai-repair-test.cjs).
+[`tools/tests/ai-repair-test.cjs`](../tools/tests/ai-repair-test.cjs).
 
 ## Night elf gold is a CAST, not a build order
 
@@ -355,7 +355,7 @@ the army-logistics spells the thread records nothing about (Blink, Mass Teleport
 
 ### Verifying it
 
-[`tools/ai-casting-test.cjs`](../tools/ai-casting-test.cjs) (`pnpm sim:test`) drives the chooser
+[`tools/tests/ai-casting-test.cjs`](../tools/tests/ai-casting-test.cjs) (`pnpm sim:test`) drives the chooser
 over a real `SimWorld` — the legality gate has to be the real one or the test tests nothing —
 and each case quotes the thread line it checks. Live, `?dev&map=EchoIsles&ai=insane` plus a
 staged fight shows Purge, Sentry Ward, Shock Wave, War Stomp and Feral Spirit going off inside
@@ -423,7 +423,7 @@ and until then the editor script only creeps (`GetCreepCamp(0, 6, false)`), so a
 whose camps the players have already cleared sits at home and defends: that is the script, not a
 stall. Two engine gaps this surfaced and closed: `GetPlayers()` was unimplemented (common.ai's
 `StaggerSleep` divides by it, so every AI thread slept for ever), and `CommandAI` was a no-op.
-`tools/ai-script-test.cjs` runs the real `Murloc_AI.ai` headlessly.
+`tools/tests/ai-script-test.cjs` runs the real `Murloc_AI.ai` headlessly.
 
 ### A computer with NO script still casts
 
@@ -489,7 +489,7 @@ needed), `AddDefenders` (150), `IgnoredUnits` (128), `SetReplacementCount` (120)
 - `Cheat("showmap")`, `"dg"`… — eight scripts still carry their designers' debug switches, and
   they are refused.
 
-`tools/ai-campaign-script-test.cjs` runs the real `h02_red.ai` (defenders, guards, Ignore,
+`tools/tests/ai-campaign-script-test.cjs` runs the real `h02_red.ai` (defenders, guards, Ignore,
 two suicide waves) and `o03_blue.ai` (held by `WaitForSignal` until `CommandAI`). Live, on
 Human02 at Normal with nobody playing the human side, Blackrock's waves of Grunts and Head
 Hunters walked to Uther's camp from 3:13 on and razed it by 28:23. On Orc03 the four Alliance
@@ -588,4 +588,4 @@ harvest plan holds, and what differs is the strategy:
 One place reads past the file: elf.ai's last harvest line is `HarvestWood(1, 20)` — the SECOND
 town's forest — and a one-base elf has no town 1, so read literally every wisp past the first
 three would stand idle. While there is no town 1 the slice is asked of town 0. That fallback is
-ours. `tools/ai-roc-script-test.cjs` pins the seat, the food pools, the latch and the gates.
+ours. `tools/tests/ai-roc-script-test.cjs` pins the seat, the food pools, the latch and the gates.

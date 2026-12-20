@@ -93,7 +93,7 @@ node tools/run-tests.mjs sim --list            # the plan, without running it
 **Adding a test:** put its file in the right suite in `tools/tests.mjs`, with `data: true` if it
 reads `Warcraft III/` (a test that cannot find the data should stop with
 ``Run `pnpm data:extract` first …`` and exit code 2, rather than a stack trace). A test that needs
-the data and is not marked fails CI; `node tools/test-plan-test.mjs` fails if a `tools/*-test.*`
+the data and is not marked fails CI; `node tools/tests/test-plan-test.mjs` fails if a `tools/*-test.*`
 file is run by nothing.
 
 Run whichever suite covers what you changed; if you touched `src/data/gameplayConstants.ts`, also

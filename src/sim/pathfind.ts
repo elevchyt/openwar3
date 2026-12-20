@@ -375,7 +375,7 @@ export function beginPath(
  * it, exactly as `findPath` would have returned it. The slice boundary is counted in
  * EXPANSIONS and nothing else, so a search cut into pieces answers exactly what the same
  * search run in one go answers, on every machine — which is what a replay and a LAN host
- * need of it (tools/sim-detour-test.cjs pins it cell for cell).
+ * need of it (tools/tests/sim-detour-test.cjs pins it cell for cell).
  *
  * The state is the working set (`PathScratch`) plus a handful of numbers. A search that
  * runs across sim steps therefore needs a scratch of its OWN: every synchronous search

@@ -87,7 +87,7 @@ nothing in the air — and decides whether the attack instance is created at all
 line: *"Missile and Artillery-type attacks are unaffected by RMB."* So the widely repeated "a missile
 dies at base range + RMB" is folklore — there is no flight-distance cap in the data, and none is
 invented here. Implemented as `missileDisjointed` in `src/sim/world.ts`
-(`tools/sim-missile-disjoint-test.cjs`).
+(`tools/tests/sim-missile-disjoint-test.cjs`).
 
 **Invulnerability wipes status effects, and Mirror Image wipes even that.** Three rules that look
 alike and are not — `dispelUnit` keeps `undispellable`, `clearStatusForInvulnerable` keeps that plus
@@ -102,7 +102,7 @@ wipe, not a friendly cleanse. Mirror Image's total wipe **is** on Liquipedia, on
 undispellable debuffs (Thunder Clap, Doom, Acid Bomb, Shadow Strike, the breaths' DoT halves): *"The
 exception to the above is Blademaster Mirror Image which dispels even such effects."* That page is
 also where **Wisp Detonate** is recorded as the one dispel that reaches an invulnerable unit at all.
-Implemented in `src/sim/world.ts` (`tools/sim-invulnerability-test.cjs`).
+Implemented in `src/sim/world.ts` (`tools/tests/sim-invulnerability-test.cjs`).
 
 **[warcraft3.info](https://warcraft3.info/) articles** are another solid engine-behavior source. Its
 [Hero Experience](https://warcraft3.info/articles/232/hero-experience-in-warcraft-3-how-it-works)

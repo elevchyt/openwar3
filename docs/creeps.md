@@ -4,8 +4,8 @@ Read this before touching `tickCreep` / `threatTier` / `creepScore` / `bestCreep
 [`src/sim/world.ts`](../src/sim/world.ts), the creep caster in [`src/ai/creeps.ts`](../src/ai/creeps.ts),
 or the creep seeding in `RtsController.trySeed`. Almost nothing here is a tuning value: a camp's
 behaviour is a handful of RULES that players have measured for twenty years, and each one is
-quoted next to the code that carries it. The checks are `tools/sim-creep-sleep-test.cjs`,
-`tools/sim-creep-spells-test.cjs` and `tools/sim-creep-behaviour-test.cjs` (`pnpm sim:test`), the
+quoted next to the code that carries it. The checks are `tools/tests/sim-creep-sleep-test.cjs`,
+`tools/tests/sim-creep-spells-test.cjs` and `tools/tests/sim-creep-behaviour-test.cjs` (`pnpm sim:test`), the
 last two built from the install's own unit and ability rows.
 
 ## Sources
@@ -53,7 +53,7 @@ For what no file states:
 | A creep dozes off only once its **camp is quiet**: no camp-mate attacking or casting (at any enemy, not only one it could fight itself), nothing hostile with its attack on the camp, and no member struck for `CREEP_SLEEP_CALM` (3 s). A camp whose fight has ended still sleeps straight away after that. The 3 s is ours (the maintainer's) — no file states a sleep delay. | maintainer | `CREEP_SLEEP_CALM`, `campQuiet`, `SimUnit.struckAt`, tickCreep |
 | **What a CAMP is**: creeps whose posts, as the map PLACED them, chain within **26 pathing cells (832)** of each other — `CreepCampPathingCellDistance`, not `CreepCallForHelp`'s 600. On Test Area.w3x the real client pulls a Gnoll camp 826 from a Forest Troll camp into a fight with the trolls (every Gnoll 827–1002 from the troll struck; recorded at night, but the link is a fact about the posts, not the clock). The minimap's camp markers are a different grouping: that same client marks the two camps separately. | `Units\MiscData.txt`; the real 1.30.4 client (developer's recording, 2026-12-18) | `CREEP_CAMP_LINK`, `sameCamp`, `SimUnit.campPostX/Y` |
 | **A camp acts as one unit**: every creep in a fight speaks for its camp — an originator for the creeps round its own post, a helper for the creeps round the post that CALLED it (so the call still never hops, issue #55). A creep that loses its target rolls onto the next inside its fight range instead of standing down. | Battle.net creep basics | `campFightAnchor`, `joinCampFight`, `SimUnit.campCallX/Y`, `reacquireOrStop` |
-| **A PLAYER's camp calls for help too** (`CallForHelp` 600, beside the creeps' `CreepCallForHelp`): a hit on a player-owned unit OR BUILDING sends that owner's idle, armed non-workers within 600 of it at the attacker, leashed as a fight they picked themselves. This is what an RPG's Player 12 "creeps" are — WarChasers' Gnoll Huts spawn Player 12 Murlocs, and a hero shooting the hut from outside their 400 used to be left alone. Not the victim's allies; not a unit on Hold or already fighting. | MiscGame; Hive 119830 | `callForHelp`, `provoke`; `tools/sim-call-for-help-test.cjs` |
+| **A PLAYER's camp calls for help too** (`CallForHelp` 600, beside the creeps' `CreepCallForHelp`): a hit on a player-owned unit OR BUILDING sends that owner's idle, armed non-workers within 600 of it at the attacker, leashed as a fight they picked themselves. This is what an RPG's Player 12 "creeps" are — WarChasers' Gnoll Huts spawn Player 12 Murlocs, and a hero shooting the hut from outside their 400 used to be left alone. Not the victim's allies; not a unit on Hold or already fighting. | MiscGame; Hive 119830 | `callForHelp`, `provoke`; `tools/tests/sim-call-for-help-test.cjs` |
 | Past `GuardDistance` only a camp-mate fighting INSIDE its own 600 holds a creep's leash; out there each creep is on MiscGame's own clock. | MiscGame `GuardDistance`/`GuardReturnTime` | the leash in `tickCreep` |
 | A map can **turn creep sleep off**: `EnableCreepSleepBJ(false)` is `PLAYER_STATE_NO_CREEP_SLEEP` (25) on Neutral Hostile, then the BJ's own `WakePlayerUnits`. The state only stops a creep DOZING OFF; waking the sleepers is the BJ's job. A `UnitAddSleepPerm` sleeper is exempt. | Blizzard.j; common.j | `SimWorld.setNoCreepSleep`, tickCreep, the state-25 arm in `jassHooks.ts` |
 | A creep that can **Hide never sleeps**: at night it melds instead and keeps watch, and anything that enters its aggro range springs the ambush — out of hiding, onto the target, and a shout that wakes the whole camp. | maintainer | `hidesAtNight`, `creepMelded`, `creepAmbush`, tickCreep |
@@ -64,7 +64,7 @@ For what no file states:
 
 Two reports — "one creep fights and the rest of its camp stands there", and "the Murloc
 Nightcrawler freezes while its camp fights" — were four bugs, each reproduced headless first
-(`tools/sim-creep-behaviour-test.cjs`, `tools/sim-creep-spells-test.cjs` pin them):
+(`tools/tests/sim-creep-behaviour-test.cjs`, `tools/tests/sim-creep-spells-test.cjs` pin them):
 
 1. **Only the originator anchored the camp.** `campFightTarget` skipped every helper to stop the
    call hopping camp to camp. But when one creep pulls a camp, EVERY other creep in the fight is

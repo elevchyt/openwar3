@@ -1,5 +1,5 @@
 // The bone a `SetUnitLookAt` names (issue #376). Pure, so the matching rule is tested headless
-// (tools/sim-unit-news-test.cjs); RtsController applies it to a model's skeleton and the viewer
+// (tools/tests/sim-unit-news-test.cjs); RtsController applies it to a model's skeleton and the viewer
 // patch turns the bone (`ow3AimBone` in mdx/modelinstance.js).
 
 /**

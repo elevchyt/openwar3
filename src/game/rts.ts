@@ -1251,7 +1251,7 @@ export class RtsController {
   ): void {
     // A CAMPAIGN chapter's computers are always Blizzard's — the chapter's own `.ai` script, or a
     // race port if a chapter ever asks for one — and never Computer+, whatever the slot carries
-    // (game/aiSeating.ts, pinned by tools/ai-seating-test.cjs).
+    // (game/aiSeating.ts, pinned by tools/tests/ai-seating-test.cjs).
     this.campaignMatch = campaign;
     slots = armAiSeats(slots, campaign);
     this.meleeSeats = new Map(slots.map((s) => [s.player, s]));
@@ -2677,7 +2677,7 @@ export class RtsController {
    *  AoI-filtered, so asking our own grid again would be re-deriving a decision the authority
    *  already made, and a client that re-derives it is a client that can decide differently
    *  (the maphack `dotsFromSnapshot` refuses to ship). Pinned equal to `hiddenFor` in
-   *  `tools/sim-minimap-test.cjs`, so the switch cannot change what is drawn. */
+   *  `tools/tests/sim-minimap-test.cjs`, so the switch cannot change what is drawn. */
   private modelHidden(id: number): boolean {
     if (this.snapshot.active) return this.snapshot.hidden(id);
     const u = this.sim.units.get(id);

@@ -35,7 +35,7 @@ export const MIN_GAME_ASPECT = 4 / 3;
  *  that fits the window: the window itself, unless it is narrower than 4:3. Mirrors the `--stage-w` / `--stage-h` custom properties CSS lays the
  *  box out with. */
 export function stageSize(): { w: number; h: number } {
-  // No window is a headless test (tools/sim-options-test.cjs): the widest stage, the one the
+  // No window is a headless test (tools/tests/sim-options-test.cjs): the widest stage, the one the
   // Resolution rungs are named by.
   if (typeof window === "undefined") return { w: GAME_WIDTH, h: GAME_HEIGHT };
   const [w, h] = windowSize();

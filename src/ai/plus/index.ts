@@ -567,7 +567,7 @@ function thrown(
  *
  * Pure, and exported, for the same reason `scoutRing` is: what actually matters about it — that
  * the leg it hands back clears every creep it was given — is then pinned by a test rather than
- * by reading it (tools/ai-plus-army-test.cjs).
+ * by reading it (tools/tests/ai-plus-army-test.cjs).
  */
 export function safeLeg(
   from: { x: number; y: number },
@@ -827,7 +827,7 @@ const LUMBER_SHARE = 1 / 3;
  * …and the share while a RUSHED tier 3 is being saved for (`PlusProfile.tier3Rush`, plus/plan.ts
  * `tier3Rushing`): two thirds. The Black Citadel is the dearest upgrade in lumber the race has,
  * and with a third of the ghouls in the trees the rush stood on it for five minutes with a
- * thousand gold banked (tools/ai-plus-ladder-test.cjs). The army is held at its floor for exactly
+ * thousand gold banked (tools/tests/ai-plus-ladder-test.cjs). The army is held at its floor for exactly
  * that window anyway (`coreArmy`), so the ghouls the forest borrows are ones the wave was not
  * going to be given. Ours.
  */
@@ -1446,7 +1446,7 @@ const FREEZE_PROGRESS = 300;
  * `still` is the caller's answer to "is this unit standing about on purpose"; everything else is
  * here. Pure and exported for the reason `pushStalled` is, and the FALSE direction matters most
  * for the same reason: a captain written off while it is merely walking takes an army that was
- * winning home with it (tools/ai-plus-army-test.cjs).
+ * winning home with it (tools/tests/ai-plus-army-test.cjs).
  */
 export function freezeStalled(
   w: { was: { x: number; y: number } | null; since: number },
@@ -1501,7 +1501,7 @@ const HEAL_TRIP_DONE = 0.8;
 const HEAL_TRIP_PATIENCE = 90;
 
 /**
- * One pass of the heal-trip decision, pure so it can be pinned (tools/ai-plus-army-test.cjs).
+ * One pass of the heal-trip decision, pure so it can be pinned (tools/tests/ai-plus-army-test.cjs).
  * `roll` is `Brain.healRoll` (-1 unasked, 0 stays, 1 goes, 2 gone), `hp` the captain's share
  * of its life, `away` whether it is outside our towns, and `coin` the one toss per wound.
  */
@@ -1605,7 +1605,7 @@ const WIN_LATE = 450;
 export type WinPlan = "expand" | "carryOn" | "attack";
 
 /**
- * The roll itself, apart from the seat's stream so it can be checked (tools/ai-plus-army-test.cjs):
+ * The roll itself, apart from the seat's stream so it can be checked (tools/tests/ai-plus-army-test.cjs):
  * `r` is a uniform draw in [0, 1), `clock` the game time and `canExpand` whether an expansion
  * could be taken at all (`expansionOpen`). See `WIN_EXPAND` for the odds.
  */
@@ -1854,7 +1854,7 @@ const MARCH_STEP = 200;
  *
  * Pure and exported for the same reason `safeLeg` and `pullDue` are: an over-eager version of
  * this is an army that walks through the fight it was sent to, so both directions are pinned by
- * a test rather than by reading it (tools/ai-plus-army-test.cjs).
+ * a test rather than by reading it (tools/tests/ai-plus-army-test.cjs).
  */
 export function marching(
   mode: Mode,
@@ -1918,7 +1918,7 @@ export function meanBlow(w: Pick<SimWeapon, "damage" | "dice" | "sides">): numbe
  * The wounded enemy `u` should shoot NOW, or null — see `FINISH_HP`. `owed` is the damage
  * already promised to each target this pass; `canHit` is the sim's own "may this weapon touch
  * that" plus whatever else the caller asks (vision, a body worth a blow). Pure and exported so
- * the rule is pinned by a test (tools/ai-plus-army-test.cjs).
+ * the rule is pinned by a test (tools/tests/ai-plus-army-test.cjs).
  */
 /**
  * A NETTED ENEMY IN REACH — the developer's *"ensnared targets must be focused more by ranged
@@ -1968,7 +1968,7 @@ export function nettedPick<T extends FinishUnit & { building?: unknown; buffs: r
  *     nearest thing worth hitting, never the Priest at the back of the line.
  *
  * Null when nothing is within `look`: the caller then leaves the hero to the ordinary rules
- * minus the group focus. Pure and exported so the rule is pinned (tools/ai-plus-army-test.cjs).
+ * minus the group focus. Pure and exported so the rule is pinned (tools/tests/ai-plus-army-test.cjs).
  */
 export const MELEE_REACH = 48;
 const MELEE_SWAP = 1.35;
@@ -2172,7 +2172,7 @@ const WINDWALK_OUT = 18;
  * Pure and exported for the same reason `safeLeg` and `pushStalled` are — the thing that
  * actually matters about it (that the spot is on the FAR side of the army from the enemy, and
  * that it is a screen away rather than a step) is then pinned by a test rather than by reading
- * it (tools/ai-plus-army-test.cjs).
+ * it (tools/tests/ai-plus-army-test.cjs).
  */
 export function pullBackSpot(
   at: { x: number; y: number },
@@ -2245,7 +2245,7 @@ export function pullDue(
  * so one call per army pass IS the watchdog. Pure and exported for the reason `safeLeg` is: both
  * directions have to be pinned by a test rather than by reading it, and the FALSE one matters
  * most — a wave written off while it is merely walking is an army that never arrives anywhere
- * (tools/ai-plus-army-test.cjs).
+ * (tools/tests/ai-plus-army-test.cjs).
  */
 export function pushStalled(
   w: { gap: number; since: number },
@@ -9498,7 +9498,7 @@ export class ComputerPlusAi {
    * seconds has decided the game every bit as thoroughly as one leaving at ten minutes.
    *
    * The rule itself is `teamLost` in plus/chatter.ts, beside `hopeless`, and it is pinned by
-   * `tools/ai-plus-concede-test.cjs`. This half is the two lists it reads: the ROSTER is
+   * `tools/tests/ai-plus-concede-test.cjs`. This half is the two lists it reads: the ROSTER is
    * `b.team` — every seat that has ever been an ally of ours, which only ever grows — and who
    * is still IN it is `b.allies`, derived from what is standing on the field less the seats
    * whose game is over (`PlusHost.playerOut` — a leaver's units stay on the field, shared).

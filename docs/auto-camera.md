@@ -70,7 +70,7 @@ neighbourhood tried as a centre, its weighted centroid returned. It looks round 
 
 ## Testing
 
-- `tools/auto-camera-test.cjs` (in `pnpm sim:test`) pins: heroes over a quiet base, a brisk
+- `tools/tests/auto-camera-test.cjs` (in `pnpm sim:test`) pins: heroes over a quiet base, a brisk
   pan with an eased start, the cut past `SNAP_DISTANCE`, a lone hero over an idle army, the
   opening tour (both bases turn about, a clash ends it, none on a custom map), the hold between pans (a bigger fight elsewhere waits for it; a
   flip-flopping pair of fights is not ping-ponged), following a marching army, standing aside for

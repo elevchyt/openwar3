@@ -25,7 +25,7 @@
 | 7.2c | **Custom object data** (`war3map.w3u`) → custom **unit** types | ✅ done (live) | §7.7 headless (EC12 → Shandris model, wts name); WarChasers Archer pedestal spawns its custom hero (screenshots) |
 | 7.2d | **Custom ability data** (`war3map.w3a`, level-indexed) | ✅ done (live) | §7.8 headless (A000 inherits base `code`, area 425, DataA via meta); resolves live in-browser |
 | 7.2e | **Custom item data** (`war3map.w3t`) | ✅ done (live) | §7.9 headless (I000 "Kael's Will" → Artifact, ability AIda, usable); resolves live in-browser |
-| — | Custom destructable/upgrade/buff data (`.w3b`/`.w3q`/`.w3h`) | ✅ done (headless) | `.w3h`: `tools/sim-custom-buff-test.cjs` (Extreme Candy War's 27 buffs — `B000` "Hellfire" wears its own icon and model, the edited `Bena` re-dresses the stock Ensnare) |
+| — | Custom destructable/upgrade/buff data (`.w3b`/`.w3q`/`.w3h`) | ✅ done (headless) | `.w3h`: `tools/tests/sim-custom-buff-test.cjs` (Extreme Candy War's 27 buffs — `B000` "Hellfire" wears its own icon and model, the edited `Bena` re-dresses the stock Ensnare) |
 | 7.4c | **Death + combat events** (`DEATH`/`DAMAGED`/`ATTACKED`) live from `rts.tick` | ✅ done (live) | §7.10/§7.11 headless (owner/unit-matched, `GetDyingUnit`/`GetEventDamage`/`GetAttacker`); Candy: 90 attack-trigger fires + 30 damage events on live combat |
 | 7.7 | **Trigger effects land** (`SetPlayerState` resources, `SetUnitState` HP/mana) | ✅ done (live) | §7.12 headless (BJ resource family → gold 650, lumber 300); Candy grants 300 gold + income ticks in the HUD (screenshots) |
 | 7.13 | **Unit-mutation effects** (`SetUnitPosition`/`X`/`Y`/`Loc`, `SetUnitFacing[Timed]`, `SetUnitOwner` + **change-owner event**, `PauseUnit`/`IsUnitPaused`, `SetUnitScale`/`VertexColor`/`FlyHeight`/`MoveSpeed`/`TurnSpeed`/`TimeScale`, `SetUnitColor`, live `Get*`) | ✅ done (live) | §7.13 headless (every effect recorded in a mock sim; `EVENT_PLAYER_UNIT_CHANGE_OWNER` fires w/ `GetChangingUnitPrevOwner`; `Get*` read live); Echo Isles: a unit visibly scaled/tinted/reowned (screenshots) |
@@ -216,7 +216,7 @@ freshly spawned like the melee roster, a few behaviours differ. Watch for these 
 ## Verifying (do this after any trigger change)
 
 - **`pnpm jass:test`** — compiles the pure interpreter (`tools/tsconfig.jass.json` → CJS in `.jass-build/`) and runs
-  `tools/jass-corpus-test.cjs`:
+  `tools/tests/jass-corpus-test.cjs`:
   - **7.0** every `war3map.j` (+ common.j/blizzard.j) parses with zero errors — permanent regression gate.
   - **7.1** `config()` start-locations == `war3map.w3i` on PlunderIsle (2) and WarChasers (5).
   - **7.2** `CreateAllUnits()` count == `war3mapUnits.doo` (PlunderIsle 82==82; WarChasers ~321 vs 334, diff = units
@@ -505,7 +505,7 @@ Each is a tiny bridge method; the sim already had most of the primitives (`telep
     `SetUnitX/Y` "ignores all pathing" and keeps the unit's orders; `SetUnitPosition[Loc]` respects the terrain (a refused
     point falls to the NEAREST legal point — a cart driven into a wall scrapes along it) and issues a `stop`. The frame's
     model sync runs AFTER the script pump (`RtsController.syncDrawn`), or a unit a trigger moves is drawn a step behind the
-    camera that follows it. `tools/sim-script-move-test.cjs`. `SetUnitFacing` (instant) / `SetUnitFacingTimed` (turns at the
+    camera that follows it. `tools/tests/sim-script-move-test.cjs`. `SetUnitFacing` (instant) / `SetUnitFacingTimed` (turns at the
     unit's turn rate) → `setUnitFacing`. JASS angles are **degrees**; the sim is radians (converted at the boundary).
   - **Ownership:** `SetUnitOwner` → `setUnitOwner` (owner **+ team**, so allegiance/vision follow) and, when `changeColor`,
     re-tints the team-coloured model parts. It also fires **`EVENT_PLAYER_UNIT_CHANGE_OWNER`** (id 270) synchronously via a
@@ -741,7 +741,7 @@ spell → order it cast → react when it goes off*. Built:
     `enqueueResearch` (START), a cancelled research job (`dropJob`, CANCEL) and the job landing in
     `tickBuildings` (FINISH, raised after the level is set so `GetPlayerTechCount` already reads
     it). The subject is the **researching building** — `GetTriggerUnit` and `GetResearchingUnit`
-    — and `GetResearched` is the upgrade's rawcode (issue #242; `tools/jass-research-event-test.cjs`).
+    — and `GetResearched` is the upgrade's rawcode (issue #242; `tools/tests/jass-research-event-test.cjs`).
   - **Hero level / skill** (41–42 / 78–79) → `GetLevelingUnit`, `GetLearningUnit` /
     `GetLearnedSkill` / `GetLearnedSkillLevel`.
   - **`EVENT_UNIT_STATE_LIMIT`** (59, via `TriggerRegisterUnitStateEvent`) — the one event nothing
@@ -812,7 +812,7 @@ library — gets none of it. Two of the eight took a while to be true in that se
   Tavern — needed `EVENT_(PLAYER_)UNIT_SELL` (269/286) to exist at all: a shop hire rides the same
   queue a barracks trains from, so `SimWorld.noteTrainFinish` splits them on the building's own
   `Sellunits` (buying is not training, and WC3 raises a different event with a different response for
-  it). `tools/jass-melee-test.cjs` pins all of it against the real `Blizzard.j`. `mapViewer.startMelee` now just brings the
+  it). `tools/tests/jass-melee-test.cjs` pins all of it against the real `Blizzard.j`. `mapViewer.startMelee` now just brings the
 match up and runs the script; the hard-coded roster (`STARTING_UNITS` / `MELEE_WORKER_CLUSTERS`) survives
 only as `startMeleeFallback`, for a melee-flagged map that ships no script at all.
 
@@ -1448,7 +1448,7 @@ Area Width"** and **"Teleport Area Height"**. So the gate is a **400×400 box**,
 > It used to fire on ENTERING the box (a rising edge, with an occupancy baseline per gate so a pair of gates could not
 > ping-pong a traveller — the first implementation did exactly that on `(4)CentaurGrove`). That teleported every army
 > whose road passed a gate. The mark retires the baseline too: a traveller lands inside the partner gate with its mark
-> already spent. Pinned by `tools/sim-waygate-route-test.cjs`.
+> already spent. Pinned by `tools/tests/sim-waygate-route-test.cjs`.
 
 ### The discovery all four needed: a record-only handle points at nothing
 
@@ -1816,7 +1816,7 @@ an **auto-acquired** attack is dropped the moment its target stops being hostile
 mid-battle in WC3 and the shooting stops). An ORDERED attack is never dropped — "attack THAT one"
 is the player overriding alliance, and it is also how the harbour sequence sends those same
 neutral Naga at those same ships when the script finally wants it. `pnpm sim:test` pins all of it
-(`tools/sim-alliance-test.cjs`).
+(`tools/tests/sim-alliance-test.cjs`).
 
 ### A trigger the SCRIPT ran is still "the triggering trigger"
 
@@ -1848,7 +1848,7 @@ pushed on the shared stack, so `resumeThread` carries it across a wait for free.
 now also copies the visible responses into the thread it adopts, because the editor reads them
 right after one — `TriggerSleepAction` then `QueuedTriggerRemoveBJ(GetTriggeringTrigger())`, and
 a queued trigger that never removes itself stalls blizzard.j's strictly-serial queue behind it.
-`pnpm jass:test` pins it (`tools/jass-triggering-trigger-test.cjs`).
+`pnpm jass:test` pins it (`tools/tests/jass-triggering-trigger-test.cjs`).
 
 ### A destructable is a widget, and widgets die
 
@@ -2037,7 +2037,7 @@ The raiser is `render/mapViewer.ts`, gated on **`ShowInterface(false)`** — cin
 `CinematicModeBJ` turns off, and the letterbox is what it looks like. Outside it ESC keeps its
 ordinary job (the HUD's `cancel`), and the two never both answer one press because the HUD's key
 handler stands down while the console is hidden. `pnpm jass:test` pins the match rule
-(`tools/jass-cinematic-test.cjs`, which also pins the sound wait above).
+(`tools/tests/jass-cinematic-test.cjs`, which also pins the sound wait above).
 
 ### Three bugs, and only the live run could find two of them
 
@@ -2157,7 +2157,7 @@ two teams split down the slot order — `meleeSeat` in `src/ui/lobby.ts` — rat
 
 The rest of Theme A came back **clean**: an audit of every hard-coded common.j index in `src/` against `Scripts\common.j`
 found `mapcontrol` (fixed in 7.24) to have been the only wrong one. The **7.25 enum-index gate** in
-`tools/jass-corpus-test.cjs` now re-derives them all from common.j so they cannot drift again — and because our
+`tools/tests/jass-corpus-test.cjs` now re-derives them all from common.j so they cannot drift again — and because our
 constants are *named after* common.j's (`EVENT_UNIT_DEATH = 53`), it picks up new ones automatically.
 
 Verified (`pnpm jass:test` §7.25): 418 common.j constants parsed as the oracle; 40 name-identical constants plus the
@@ -2182,7 +2182,7 @@ Echo Isles: town hall + 5 workers, 500/150, teams unchanged.
 - **Events:** none of common.j's unit events is left unraised. The last was `EVENT_(PLAYER_)UNIT_UPGRADE_*` (29–31 /
   66–68, a structure's tier upgrade): queued, cancelled and landed in the sim exactly as research is (`noteUpgrade`,
   FINISH after the morph so `GetUnitTypeId` already reads the Keep), with the building as `GetTriggerUnit` — common.j
-  declares no other response for them (`tools/jass-upgrade-event-test.cjs`). Which type the real client reports for a
+  declares no other response for them (`tools/tests/jass-upgrade-event-test.cjs`). Which type the real client reports for a
   building MID-upgrade is unverified; we report the one it still has. *(`..._RESEARCH_*` — issue #242; `_SUMMON` and
   `_SELL`/`_SELL_ITEM` fire; `..._SELECTED`/`_DESELECTED` — 7.28; `EVENT_PLAYER_STATE_LIMIT` — 7.2i.)*
 - **Natives on demand** — use `pnpm jass:coverage` to prioritise what is left, and see the caveat on its number above
@@ -2300,8 +2300,8 @@ What is still NOT behaviour, so nobody mistakes a `✓` for it:
 - **The special minimap icon and a unit's lent sight are the authority's**: neither rides a LAN
   snapshot yet.
 
-Pinned by `tools/jass-native-gaps-test.cjs` (the wiring, through Blizzard.j's own wrappers) and
-`tools/sim-native-gaps-test.cjs` (what the world then does).
+Pinned by `tools/tests/jass-native-gaps-test.cjs` (the wiring, through Blizzard.j's own wrappers) and
+`tools/tests/sim-native-gaps-test.cjs` (what the world then does).
 
 ## A bare `\r` is a line terminator, and a map protector writes them
 
@@ -2319,7 +2319,7 @@ when the lexer learned the third terminator — including Extreme Candy War, who
 subsystem ([`candy-war-ai.md`](candy-war-ai.md)) is seated by reading that script's globals and
 so had never been seated at all.
 
-`tools/jass-line-endings-test.cjs` parses the same program written three ways, checks the token
+`tools/tests/jass-line-endings-test.cjs` parses the same program written three ways, checks the token
 counts match, and asserts that every map in `Maps\Download` still parses to at least one
 function — which is the assertion that would have caught this.
 
@@ -2333,7 +2333,7 @@ disabled). `DestroyTrigger` dropped the REGISTRATIONS and left the timers: each 
 and re-arming for the rest of the match, and every sim step walks the whole list
 (`Interpreter.advanceTime`). `TimerObj.ownerTrig` names the trigger such a timer belongs to;
 `Runtime.dropOwnedTimers` ends them with it, and a one-shot is retired the moment it has fired,
-since nothing can ever restart it. `tools/jass-timer-expiry-test.cjs` pins both.
+since nothing can ever restart it. `tools/tests/jass-timer-expiry-test.cjs` pins both.
 
 ## Neutral Passive is nobody's enemy, and an ability's standing effect leaves with it
 

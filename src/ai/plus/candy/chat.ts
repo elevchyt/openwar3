@@ -11,7 +11,7 @@ import { readAllyCall } from "../teamchat";
 //    tagged, logged and relayed exactly like a typed one. Team talk is on the ALLIES channel; the
 //    banter after a kill is on ALL, because an opponent is who it is for.
 //  · The parser must not eat its own vocabulary. Every line below is run through `readCandyCall` by
-//    `tools/ai-plus-candy-test.cjs`, and a line that is not meant as a call must not read as one —
+//    `tools/tests/ai-plus-candy-test.cjs`, and a line that is not meant as a call must not read as one —
 //    an "im back" heard as "back!" pulls every hero on the team out of its lane.
 //
 // The one place it departs from teamchat.ts is the banter. Issue #124 ruled jokes out of the melee

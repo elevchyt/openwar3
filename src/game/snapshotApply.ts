@@ -295,7 +295,7 @@ export interface ApplyResult {
  * Write one payload into the record store. Create, update, remove — in that order per
  * category, and removal is computed against the payload's id set so a record is kept iff it
  * was SENT. The maphack invariant this enforces — a client's world holds no record of a unit
- * it was not sent — has its own named check in `tools/sim-apply-test.cjs`.
+ * it was not sent — has its own named check in `tools/tests/sim-apply-test.cjs`.
  *
  * `create` is a callback rather than a constructor import because building a full `SimUnit`
  * takes the unit REGISTRY (defs seed the ~90 sim-internal fields the wire does not carry),

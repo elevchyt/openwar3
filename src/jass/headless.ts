@@ -2,7 +2,7 @@
 //
 // Builds a Runtime + Interpreter from raw JASS SOURCE STRINGS (common.j,
 // blizzard.j, war3map.j) with no vfs/renderer dependency, so the corpus parse test
-// and the config()/CreateAllUnits() oracles (tools/jass-corpus-test.cjs) can run in
+// and the config()/CreateAllUnits() oracles (tools/tests/jass-corpus-test.cjs) can run in
 // plain Node. The app-facing loader that reads the MPQs lives in src/jass/index.ts.
 
 import { Interpreter } from "./interpreter";

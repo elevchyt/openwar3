@@ -1,6 +1,6 @@
 // Where the MATCH LOG's lines go (src/game/matchLog.ts, docs/match-log.md) — kept apart from the
 // recorder because it is the one browser-only piece (`import.meta.env`, `window`, `fetch`), and
-// the recorder is also compiled for the headless tests (tools/match-log-test.cjs).
+// the recorder is also compiled for the headless tests (tools/tests/match-log-test.cjs).
 
 import type { MatchLogSink } from "./matchLog";
 

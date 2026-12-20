@@ -3710,15 +3710,15 @@ const AURA_CELL_LIMIT = 1 << 20; // cells either side of the origin a key can ho
 
 /** The collision pass's spatial grid (SimWorld.resolveCollisions). On, unless a test or a live A/B
  *  turns it off to run the all-pairs loop it replaced — it changes what the pass COSTS and never
- *  what it does (tools/sim-collision-grid-test.cjs). */
+ *  what it does (tools/tests/sim-collision-grid-test.cjs). */
 export const CollisionGrid = { enabled: true };
 /** The autocast search's flat scan (SimWorld.autocastTarget / dispelAutocastTarget). On, unless a
  *  test or a live A/B turns it off to run the Map-iterator-and-hypot loop it replaced — it changes
- *  what the search COSTS and never what it FINDS (tools/sim-autocast-scan-test.cjs). */
+ *  what the search COSTS and never what it FINDS (tools/tests/sim-autocast-scan-test.cjs). */
 export const AutocastScan = { fast: true };
 /** The upgrade-bonus cache (SimWorld.upgradeBonuses). On, unless a test or a live A/B turns it
  *  off to recompute the sum for every unit every step — it changes what recomputeStats COSTS and
- *  never what it computes (tools/sim-upgrade-cache-test.cjs). */
+ *  never what it computes (tools/tests/sim-upgrade-cache-test.cjs). */
 export const UpgradeBonusCache = { enabled: true };
 /** What the owner's researched upgrades add to one unit type (SimWorld.upgradeBonuses). */
 interface UpgradeBonuses {
@@ -13288,7 +13288,7 @@ export class SimWorld {
    * allow the detour that moment. So every detour the sliced search landed was thrown away
    * within a second and a half: twelve units re-issued every 1.5 s past a 300-cell treeline
    * arrived 1 of 12 in 300 s, eleven standing at the trees, after 150 landed detours
-   * (tools/sim-detour-test.cjs). Ordered ONCE, all twelve arrived.
+   * (tools/tests/sim-detour-test.cjs). Ordered ONCE, all twelve arrived.
    */
   private routeStillServes(u: SimUnit, tx: number, ty: number): boolean {
     const [ax, ay] = this.routeAim(u); // the goal past a Way Gate, not the gate (routeAim)
@@ -28036,7 +28036,7 @@ export class SimWorld {
    * here of whatever no longer holds any of the four (a strike only ages, so once past the calm it
    * can come back only through `provoke` again). Exact: the answer is a pure OR over the units,
    * and a unit not walked returned nothing in the full walk either — `CampFighters.enabled` off is
-   * that walk, compared step for step by tools/sim-scan-shortcuts-test.cjs. A world that does not
+   * that walk, compared step for step by tools/tests/sim-scan-shortcuts-test.cjs. A world that does not
    * STEP (a LAN client's, written off a snapshot) never trusts the set, as campHasFighter does not.
    */
   private campStirred = new Set<number>();
@@ -34591,7 +34591,7 @@ export class SimWorld {
    * A Ghoul is on it and is not a `Peon` in UnitBalance at all; the GOBLIN SHREDDER is not on
    * it and is exactly the same case — `ngir`'s whole abilList is the harvest row `Ahr3`, it is
    * the best lumber gatherer in the game, and a base's whole wood income is often one of them.
-   * Both are covered by `atWork` without a case of their own, and tools/sim-town-portal-test.cjs
+   * Both are covered by `atWork` without a case of their own, and tools/tests/sim-town-portal-test.cjs
    * pins the shredder in both directions: on the trees it stays, standing about it travels.
    *
    * Nor is a WARD (issue #208). A Sentry Ward, a Serpent Ward or a Healing Ward is a planted
@@ -37789,7 +37789,7 @@ export class SimWorld {
     // the pass, which is the farthest any partner could be and still overlap it — sorted back
     // into the order the old loop took them in.
     //
-    // It is a different LOOP and not a different ANSWER, and tools/sim-collision-grid-test.cjs
+    // It is a different LOOP and not a different ANSWER, and tools/tests/sim-collision-grid-test.cjs
     // holds it to that, unit for unit, step for step. The pairs still run in the old (i, j)
     // order. Nudges move bodies mid-pass, so the grid follows each one as it lands: a nudged body
     // is re-filed at once, and when the body whose turn it is (i) is the one that moved, its

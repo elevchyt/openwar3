@@ -189,7 +189,7 @@ place the sim writes one) and only ever answers the negative; `auraCells` bucket
 where they stand and the exact distance test still runs on whatever comes back; the patrons are
 listed once a step, in the units' own order. Toggled live in one match, interleaved:
 **5.07 → 4.00 ms a step (−21%)** for the first two, the shop pass on top of that.
-`tools/sim-scan-shortcuts-test.cjs` runs one raid across 36 camps with the short cuts on and off
+`tools/tests/sim-scan-shortcuts-test.cjs` runs one raid across 36 camps with the short cuts on and off
 and demands the same world on every step; `CampFighters.enabled` / `AuraCells.enabled` are the
 switches. What was LEFT in that step was `recomputeStats` — every unit's stats rebuilt every
 step, a third of it — and that one is not a scan. It is NOT skipped for a unit whose inputs have
@@ -306,7 +306,7 @@ pair order — and it follows the nudges as they land, re-filing a nudged body a
 re-gathering the partners of the body whose turn it is when that body is the one that moved. That
 is the whole argument for exactness: nothing else moves a body during its turn, so a partner the
 grid did not offer is provably clear at the moment the old loop would have reached it.
-`tools/sim-collision-grid-test.cjs` holds it to that, position and facing, step for step, over
+`tools/tests/sim-collision-grid-test.cjs` holds it to that, position and facing, step for step, over
 crossing crowds and a single dense pile, against `CollisionGrid.enabled = false`. The pass alone,
 headless: 450 bodies 0.61 → 0.12 ms, 1,000 bodies 2.53 → 0.31, 1,600 bodies 5.63 → 0.58 — the
 all-pairs cost quadruples as the army doubles, the grid's roughly doubles. **Look for this

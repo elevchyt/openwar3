@@ -150,7 +150,7 @@ export function createEventLog({ relay = "local", env = process.env, now = () =>
       for (const folder of old) {
         // The whole folder is LISTED before anything in it is deleted: deleting under a listing
         // still being paged shifts the pages, and a store whose token is an offset then skips
-        // half the keys (tools/relay-log-sweep-test.mjs caught exactly that).
+        // half the keys (tools/tests/relay-log-sweep-test.mjs caught exactly that).
         const keys = [];
         let t = null;
         do {

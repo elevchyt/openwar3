@@ -472,7 +472,7 @@ note saying so. That only matters for a ROLLBACK; at the latest level the chain 
 A code a later patch introduced is inert until the engine knows it — a unit SPAWNS only with
 abilities whose code is in `KNOWN_ABILITIES` (`RtsController.buildInitialAbilities`), which is how
 the Knight first came out of the Barracks without Sundering Blades while every data check
-passed. `tools/patch-effects-test.cjs` asserts it for each code that matters.
+passed. `tools/tests/patch-effects-test.cjs` asserts it for each code that matters.
 
 | code | row | status |
 |---|---|---|

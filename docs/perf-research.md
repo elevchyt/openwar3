@@ -140,7 +140,7 @@ Roughly in value order, with the kind marked, because that is what decides where
   rescans every unit on the map every step. The search now walks a flat copy of the unit Map in
   the Map's OWN order (the order is load-bearing: a friendly buff's ties go to whichever ally the
   scan met first) and rejects on one axis before `Math.hypot`, with a one-unit margin so rounding
-  never decides a body on the boundary. `tools/sim-autocast-scan-test.cjs` runs a 108-unit melee
+  never decides a body on the boundary. `tools/tests/sim-autocast-scan-test.cjs` runs a 108-unit melee
   both ways and demands the identical world for 900 steps — deaths, reinforcements, heals, Inner
   Fire ties, Slow and Abolish Magic all exercised. The search is 1.47× faster (the scan itself
   2×); in the 287-unit fight that is ~1–2% of the frame, at the noise floor, because the search
@@ -197,7 +197,7 @@ Roughly in value order, with the kind marked, because that is what decides where
   `paintFog`, the fog mask the minimap rebuilds ten times a second: every pixel asked
   `fogAt` → `getVision()` → `stateAt` → `cellState` → `inBounds`, with a division to find its
   cell. It is now one `statesAtGrid` call over a lattice cached per map/minimap shape, each
-  column's and row's cell found once with `stateAt`'s own expression. `tools/sim-vision-grid-test.cjs`
+  column's and row's cell found once with `stateAt`'s own expression. `tools/tests/sim-vision-grid-test.cjs`
   compares it with `stateAt` at every point of three lattices (the minimap's, one past every edge,
   one on cell boundaries) under all eight combinations of reveal-all/FogEnable/FogMaskEnable, and
   live the two paths wrote the identical 84,672-byte mask. The minimap is only 168×126 on Echo
@@ -272,7 +272,7 @@ Roughly in value order, with the kind marked, because that is what decides where
   (67%) of them a (cell, sight) footprint some unit had cast in the previous 10 s. A second layer
   keyed on (cell, sight), least-recently-used and capped at 2M cells (~8 MB, sharing the unit
   entries' arrays), answers those; `invalidateAround` and `clear` cover it by the same rule.
-  `tools/sim-vision-cache-test.cjs` gained a milling army with fellings (30 rounds, cell for cell
+  `tools/tests/sim-vision-cache-test.cjs` gained a milling army with fellings (30 rounds, cell for cell
   against uncast grids) and the pinned case — a felling in reach, then a DIFFERENT unit onto the
   cell — which must cast afresh. Live, interleaved: casts 3–5× fewer in every pair, the fog
   rebuild's total time −47% (366 → 195 ms per 6 s), about 3% of the frame.
@@ -325,7 +325,7 @@ invariant the code does not yet keep:
   `TechState.researchVersion`, bumped by both, is a complete invalidation; the unit def is kept
   beside each entry so a registry that handed back a different row misses instead of serving a
   stale sum. The result is SHARED, so it is read-only — `recomputeStats`, its one caller, only
-  reads it. `tools/sim-upgrade-cache-test.cjs` runs a 120-unit fight both ways for 600 steps
+  reads it. `tools/tests/sim-upgrade-cache-test.cjs` runs a 120-unit fight both ways for 600 steps
   through research on both sides, a level written back DOWN, a unit changing type and a unit
   changing hands, and demands identical stats every step. Worth ~2% of the headless step, as
   estimated — it was never going to be more. It was done because it was safe, not because it was

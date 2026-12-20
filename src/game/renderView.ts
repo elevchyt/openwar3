@@ -34,7 +34,7 @@ import type { MineSnapshot, UnitSnapshot, WorldSnapshot } from "./snapshot";
  *     absence cannot carry the message. Same `isOffField` the sim minimap and the send rule
  *     use — one disjunction, four callers, no chance for a fifth term to be added to some.
  *
- * Pinned equal to `minimapView.hiddenFor(vp, simUnit)` in `tools/sim-minimap-test.cjs`: for
+ * Pinned equal to `minimapView.hiddenFor(vp, simUnit)` in `tools/tests/sim-minimap-test.cjs`: for
  * every unit in a world, revealed and fogged, the client hides exactly what the host hides.
  * That equality is the correctness of this file — not the reasoning above it.
  */

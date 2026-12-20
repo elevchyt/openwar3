@@ -294,7 +294,7 @@ export const UNIT_FIELD_FAMILIES = [
  * Attack's `Iatt`, a Sobi Mask's `Imrp`, `acdn` for the "Cool" column).
  *
  * These rows are the ones a map in the corpus names, each checked by hand against what the maps
- * apply it to (`tools/jass-ability-fields-test.cjs` asserts every id is a real 1.30.4 meta row).
+ * apply it to (`tools/tests/jass-ability-fields-test.cjs` asserts every id is a real 1.30.4 meta row).
  * The rest of the later game's list is src/compat/blzFieldTable.ts, joined on in
  * `ALL_ABILITY_FIELDS`.
  */

@@ -1,5 +1,5 @@
 {
-  "//": "Throwaway config: compile the .w3g reader (src/w3g/, issue #459) to CommonJS so headless Node can run it (tools/w3g-coverage.cjs, tools/w3g-parse-test.cjs). Strict typechecking is done by the main `pnpm typecheck`. Same pattern as tools/tsconfig.casc.json.",
+  "//": "Throwaway config: compile the .w3g reader (src/w3g/, issue #459) to CommonJS so headless Node can run it (tools/w3g-coverage.cjs, tools/tests/w3g-parse-test.cjs). Strict typechecking is done by the main `pnpm typecheck`. Same pattern as tools/tsconfig.casc.json.",
   "compilerOptions": {
     "target": "ES2022",
     "module": "CommonJS",

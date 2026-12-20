@@ -14,7 +14,7 @@ a subsystem rather than five independent handlers.
 Implementation: [`src/sim/orbs.ts`](../src/sim/orbs.ts) (the family, the tiers, the picker),
 `resolveOrb` / `applyOrbEffect` / `orbAttachments` in [`src/sim/world.ts`](../src/sim/world.ts),
 `collectOrbAttachments` in [`src/render/mapViewer.ts`](../src/render/mapViewer.ts). Checked by
-`tools/sim-orb-test.cjs` (`pnpm sim:test`).
+`tools/tests/sim-orb-test.cjs` (`pnpm sim:test`).
 
 ## The priority ladder
 
@@ -81,7 +81,7 @@ answer. Its companion **`syncPrimaryWeapon()`** re-derives a def's flat `attack*
 its slots, and runs both at load and after a `war3map.w3u` lands — so a stock hero, a retuned
 one and a brand-new custom unit are decided by the same line, and `ua1w` (weapTp) / `ua1m`
 (Missileart) / `uaen` (weapsOn) overrides all flow through it. See `src/data/enums.ts` for
-`isRangedWeapon`/`launchesMissile` and `tools/sim-missile-art-test.cjs` for both halves.
+`isRangedWeapon`/`launchesMissile` and `tools/tests/sim-missile-art-test.cjs` for both halves.
 
 ## The family
 

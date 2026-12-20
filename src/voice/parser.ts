@@ -10,7 +10,7 @@
 // Kept pure (no DOM, no game): the NAMES it can match are handed in as a lexicon built from
 // the game's own tables (src/voice/vocabulary.ts), and what comes out is a list of intents for
 // the match to carry out through the very paths a click takes (render/mapViewer.ts). So the
-// grammar can be pinned headlessly (tools/voice-parser-test.cjs).
+// grammar can be pinned headlessly (tools/tests/voice-parser-test.cjs).
 //
 // THE SENTENCE SHAPE is the one a player says out loud:
 //

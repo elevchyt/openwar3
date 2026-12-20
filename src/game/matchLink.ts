@@ -537,7 +537,7 @@ export interface HostSources {
  *  stream per player either way — a third of the cadence is a third of both.
  *
  *  What keeps 20 Hz from LOOKING like 20 Hz is the client's pose buffer (src/game/poseInterp.ts):
- *  measured over a simulated wire (tools/pose-interp-test.cjs), a unit walks steadier at 20 Hz
+ *  measured over a simulated wire (tools/tests/pose-interp-test.cjs), a unit walks steadier at 20 Hz
  *  buffered than it did at 60 Hz with the old glide, for about one interval more of drawn delay.
  *  A client's own ORDERS are not paced by this at all: `expedite` sends the payload carrying a
  *  command's first consequences the tick it is applied. Going further (more recipients, bigger

@@ -83,7 +83,7 @@ damage table those classes are read against changes with them. A Footman is Medi
 Chaos and Heavy on the expansion; a Raider is Light/0 against Medium/1; a Wind Rider goes the
 other way, Heavy against Light; a Knight hits for 19+2d5 against 28+2d5. Read the wrong set and
 nothing breaks — every fight is just quietly balanced for the other game.
-`tools/sim-edition-data-test.cjs` pins the whole chain against the install: the overlay itself
+`tools/tests/sim-edition-data-test.cjs` pins the whole chain against the install: the overlay itself
 (including the twin of `UI\FrameDef\InfoPanelStrings.fdf`, which is filed under a DIFFERENT
 spelling of the folder — `Melee_V0\UI\Framedef\` — so the lookup has to fold case), the rows
 `loadUnitRegistry` builds out of it, and the `damageMultiplier` those rows are graded by.

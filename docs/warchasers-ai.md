@@ -161,7 +161,7 @@ A wait the leader then walks far away from is not held for ever (`WAIT_ABANDON`)
 - The map's item prices (`ankh` 3000, the Deluxe `IC17` 5000) live in its `war3map.w3u`, and are read
   from there (`applyMapItemData`). The AI prices from the registry, so it agrees with the shop.
 
-`tools/ai-plus-warchasers-test.cjs` pins the parser (orders, typos, non-orders, names, heal requests),
+`tools/tests/ai-plus-warchasers-test.cjs` pins the parser (orders, typos, non-orders, names, heal requests),
 the item values, the picker geometry, and — on a stub world through `WarChasersAi.tick` — who a heal
 goes to, the mana rule, a promised heal, kiting, who takes the lead and for how long, and where the
 summons go.

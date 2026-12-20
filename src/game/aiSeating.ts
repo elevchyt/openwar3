@@ -2,7 +2,7 @@ import { AI_SCRIPT_RACES } from "../ai";
 import type { PlayableRace } from "../data/races";
 
 // WHICH AI a computer seat gets — the decision `RtsController.startMeleeAIFor` acts on, kept here
-// as two pure functions so it can be pinned headlessly (tools/ai-seating-test.cjs) without the
+// as two pure functions so it can be pinned headlessly (tools/tests/ai-seating-test.cjs) without the
 // controller, which needs a renderer to construct.
 //
 // Three AIs can sit behind a computer (docs/melee-ai.md, docs/computer-plus.md):

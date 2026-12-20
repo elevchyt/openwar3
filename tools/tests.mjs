@@ -1,4 +1,4 @@
-// The test manifest: every headless test file, which suite runs it, and whether it needs the
+// The test manifest: every headless test file (all of them in tools/tests/), which suite runs it, and whether it needs the
 // game data (issue #394).
 //
 // `sim:test` and `jass:test` used to be one `&&` chain each in package.json, 190 and 43 steps
@@ -16,8 +16,9 @@
 //
 // `heap: true` runs the test with --max-old-space-size=8192.
 //
-// Adding a test: add its file to the right suite below. tools/test-plan-test.mjs fails if a
-// `tools/*-test.*` file is named by no suite and no package.json script.
+// Adding a test: put it in tools/tests/ and add its file to the right suite below.
+// tools/tests/test-plan-test.mjs fails if a file there is named by no suite and no package.json
+// script, or if a `*-test.*` file is left in tools/ itself.
 
 /** @typedef {{ file: string, data?: boolean, heap?: boolean }} TestEntry */
 /** @typedef {{ build?: string[], needs?: "dist", tests: (string | TestEntry)[] }} Suite */

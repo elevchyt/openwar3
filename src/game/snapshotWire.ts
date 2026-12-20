@@ -35,7 +35,7 @@ import { defenseTypeCode, defenseTypeFrom } from "../data/unitFieldCodes";
  * buffer, poseInterp.ts, draws between payload poses either way), hp/mana/speed round to integers (the HUD never
  * shows fractions), facing rounds to 1/65536 of a turn. Time-shaped floats (cooldowns,
  * construction clocks, buff durations) cross as f32, which is exact for anything a player
- * can perceive. Deep round-trip fidelity is pinned by `tools/sim-wire-test.cjs`.
+ * can perceive. Deep round-trip fidelity is pinned by `tools/tests/sim-wire-test.cjs`.
  *
  * Polymorphic composites a fixed layout cannot carry — a building's `queue` (a
  * discriminated union), `orderQueue` (present on the recipient's own units only), the shop

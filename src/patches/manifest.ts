@@ -1,5 +1,5 @@
 // Every patch file in data/, oldest first — src/patches/index.ts sorts them by version anyway.
-// A file that is not listed here is not applied; tools/patch-check.cjs fails if the two
+// A file that is not listed here is not applied; tools/tests/patch-check.cjs fails if the two
 // disagree, so adding a release is: write data/<version>.json, import it below.
 
 import p1_31_0 from "./data/1.31.0.json";

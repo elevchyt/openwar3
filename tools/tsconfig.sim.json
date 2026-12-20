@@ -1,5 +1,5 @@
 {
-  "//": "Throwaway config: compile the sim to CommonJS in a temp dir so headless Node tests can drive SimWorld without a browser or the MPQs. Strict typechecking is done by the main `pnpm typecheck` (tsconfig.json includes src/). See tools/sim-targeting-test.cjs.",
+  "//": "Throwaway config: compile the sim to CommonJS in a temp dir so headless Node tests can drive SimWorld without a browser or the MPQs. Strict typechecking is done by the main `pnpm typecheck` (tsconfig.json includes src/). See tools/tests/sim-targeting-test.cjs.",
   "compilerOptions": {
     "target": "ES2022",
     "module": "CommonJS",

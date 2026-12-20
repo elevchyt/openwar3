@@ -71,7 +71,7 @@ result with the 1.30.4 install's, as tables (row → column → value). It must 
 difference, and for every build above but 1.31.1 it leaves none. `pnpm versions:test` proves the
 same thing again through the engine's own classes, against the real installs:
 
-    node tools/version-normalize-test.cjs "1.29.2=/path/to/Warcraft III (Legacy)" "1.21a=/path/…"
+    node tools/tests/version-normalize-test.cjs "1.29.2=/path/to/Warcraft III (Legacy)" "1.21a=/path/…"
 
 168 tables and 1 254 004 cells per build, all reading as 1.30.4 does (a 1.30+ store is mounted as
 CASC, under the label its normalization is named after). 1.31.1's own store leaves one row over,
@@ -142,7 +142,7 @@ against anyway. `FINGERPRINTS` in src/patches/normalize/index.ts is the list.
     animation enums. The types, natives and constants are declared; the functions are OURS
     (`src/compat/legacyBj.ts`), loaded after the install's Blizzard.j for a name it lacks.
   `common.ai` does not differ. A 1.30.4 file comes through byte for byte; `JASS_HISTORY=<checkout>/
-  war3extract node tools/jass-script-shape-test.cjs` loads every build's real scripts through the
+  war3extract node tools/tests/jass-script-shape-test.cjs` loads every build's real scripts through the
   interpreter and checks each states every 1.30.4 constant at 1.30.4's value.
 - **UI files.** The FrameDefs are the build's. See the gaps below.
 - **Art.** A build draws its own models and textures. Art a later patch ADDED is derived (next

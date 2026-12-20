@@ -97,7 +97,7 @@ its job when the list does reorder, and an element is moved only when it is out 
 
 ## Testing
 
-- `tools/observer-view-test.cjs` (in `pnpm sim:test`) pins the readings (hire order, dead heroes
+- `tools/tests/observer-view-test.cjs` (in `pnpm sim:test`) pins the readings (hire order, dead heroes
   with revive seconds, the three-hero cap, queue heads soonest first, research at its rank, the
   army's exclusions) and the APM window.
 - Live: `?dev&map=TwistedMeadows&observe&ai=insane` seats four computers and this machine as the

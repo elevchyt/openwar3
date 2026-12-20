@@ -67,7 +67,7 @@ Read off a replay 1.30.4 wrote itself — these are why binding is possible at a
    The reader itself (`reader.ts`, `container.ts`, `setup.ts`, `actions.ts`, `stream.ts`,
    `index.ts`) imports nothing at all — not even an inflate, which the caller hands in. The
    driver and the binder see the match only through `world.ts`'s narrow interfaces, which the
-   real `SimWorld` satisfies structurally, so `tools/w3g-driver-test.cjs` drives them against
+   real `SimWorld` satisfies structurally, so `tools/tests/w3g-driver-test.cjs` drives them against
    a dozen plain objects.
 3. **No Blizzard code and no GPL code.** The format is read from its public description
    ("w3g_format.txt" and "w3g_actions.txt", blue & nagger) and proved against real files.
@@ -76,7 +76,7 @@ Read off a replay 1.30.4 wrote itself — these are why binding is possible at a
    length of its own, so one wrong layout derails the rest of its command block. The ids
    marked UNVERIFIED in `actions.ts` are from later community notes; the coverage report
    coming back with no `unparsed` rows over a corpus is what verifies them.
-5. **No replay file is committed.** The test (`tools/w3g-parse-test.cjs`) writes its own
+5. **No replay file is committed.** The test (`tools/tests/w3g-parse-test.cjs`) writes its own
    replay byte by byte. A corpus lives outside the repository (`.w3g/` in the checkout is
    gitignored, or point `OPENWAR3_W3G` at a folder).
 
