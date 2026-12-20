@@ -25271,6 +25271,30 @@ export class SimWorld {
     this.scriptPlace(u, x, y, pathed);
   }
 
+  /**
+   * `CreateUnit(p, id, x, y, face)` — the unit stands ON the point it was created at, when the
+   * ground under it is free. `add` settles a new body the way a walker comes to rest, on its
+   * footprint's own grid, which moves a one-cell body up to half a cell (16, 16) off the spot;
+   * right for a unit stepping out of a Barracks, wrong for one a script placed. Legion TD
+   * creates every fighter at its tower's coordinates and reads the position back. Ground that
+   * is NOT free (a wall, another body) keeps the snapped spot `add` found: that is the game's
+   * own displacement of a unit created on something.
+   */
+  placeCreated(id: number, x: number, y: number): void {
+    const u = this.units.get(id);
+    if (!u || u.building || !u.hasReservation || (u.x === x && u.y === y)) return;
+    this.unsettle(u);
+    if (this.spotHolds(x, y, u.footprint, pathDomain(u))) {
+      u.x = x;
+      u.y = y;
+      u.prevX = x;
+      u.prevY = y;
+      this.settle(u, false);
+    } else {
+      this.settle(u);
+    }
+  }
+
   /** setUnitPosition's move: `teleportUnit`'s bookkeeping without its grid snap. A pathed move
    *  keeps the point when the body may stand there and only otherwise falls back on the nearest
    *  spot that fits (the snap teleportUnit always takes); a ghost (`SetUnitPathing` off) refuses
