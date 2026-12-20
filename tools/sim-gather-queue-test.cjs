@@ -138,6 +138,11 @@ console.log("\na drop-off the player queued is carried out before the order behi
   check("…and the build waits behind the drop-off", [w.order, !!w.buildPending, shape(w.orderQueue)], ["return", false, ["build@1600"]]);
   for (let t = 0; t < 10 / DT && !w.buildPending; t++) world.tick(DT);
   check("the load is banked before the build sets off", [w.worker.carryLumber, world.stashOf(0).lumber - before, w.buildPending && w.buildPending.x], [0, 7 - 40, 1600]);
+  check("…and nothing was invented to do after it: it was idle, not gathering", shape(w.orderQueue), []);
+  w.buildPending = null;
+  world.stop(1);
+  for (let t = 0; t < 2 / DT; t++) world.tick(DT);
+  check("the build done, it stands idle rather than going off to a tree nobody named", w.order, "idle");
 }
 
 console.log("\na GATHERING worker shift-sent to the hall drops off, runs the queue, and goes back to work");

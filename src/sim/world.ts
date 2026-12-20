@@ -30032,9 +30032,20 @@ export class SimWorld {
     w.carryGold = 0;
     w.carryLumber = 0;
     u.returnDepotId = 0; // the picked depot was for THIS load — the next one goes to the nearest
+    const ordered = u.returnOrdered;
     u.returnOrdered = false; // the order is carried out; from here it is the loop's worker again
-    // Head back to the same node (or the nearest remaining tree), WC3-style.
     u.atNode = false;
+    // An ORDERED drop-off with more queued behind it ends HERE, and the queue says what comes
+    // next. Walking back to the node first put the worker on the harvest loop again, which the
+    // pump then cut in on and REMEMBERED (interruptGatherLoop's `resume` entry) — so an idle
+    // Peasant told "drop this off, then build a Barracks" went and chopped a tree nobody had
+    // named once the Barracks was up. A worker that WAS gathering when the drop-off was queued
+    // already has that entry at the end of its queue, and still goes back to its job.
+    if (ordered && u.orderQueue.length) {
+      this.stop(u.id);
+      return;
+    }
+    // Head back to the same node (or the nearest remaining tree), WC3-style.
     if (u.resKind === "gold" && this.mines.has(u.resId)) {
       u.order = "harvest";
       // Return to the SAME hall-facing edge we exited from (not the centre), so the
