@@ -11344,6 +11344,30 @@ export class SimWorld {
     return n;
   }
 
+  /** A research reached without its job — a replay CORRECTION (game/replayFix.ts): the level,
+   *  and its unit swap, as a finished research lands them (tickBuildings). Never lowers a level. */
+  grantResearch(owner: number, upgradeId: string, level: number): boolean {
+    if (!this.tech || this.tech.researchLevel(owner, upgradeId) >= level) return false;
+    this.tech.setResearchLevel(owner, upgradeId, level);
+    this.applyUnitSwap(owner, upgradeId);
+    this.tech.invalidate();
+    return true;
+  }
+
+  /** Finish this building's transformation into `toUnitId` NOW, as the upgrade's own completion
+   *  does (Town Hall → Keep): any upgrade it has queued is dropped (it was already paid for, and
+   *  the tier it was buying is the one it becomes), and the same score and events are raised.
+   *  For the replay converter's steering (game/replayFix.ts), which never pays. */
+  finishUpgrade(unitId: number, toUnitId: string): boolean {
+    const u = this.units.get(unitId);
+    if (!u?.building || u.hp <= 0 || !this.unitReg?.get(toUnitId)) return false;
+    u.building.queue = u.building.queue.filter((j) => j.kind !== "upgrade");
+    this.morphUnit(u, toUnitId);
+    this.stats.upgraded(u.owner, this.scoreValue(toUnitId));
+    this.noteUpgrade(u.id, toUnitId, "finish");
+    return true;
+  }
+
   private applyUnitSwap(owner: number, upgradeId: string): void {
     const swap = this.tech?.unitSwapForUpgrade(upgradeId);
     if (!swap || !this.tech) return;

@@ -22,6 +22,7 @@ import { isOrderId, rawcode } from "./reader";
 import { objKey } from "./timeline";
 import type { Intent, Timeline } from "./timeline";
 import type { Command, DriverHost, WItem, WMine, WTree, WUnit } from "./world";
+import type { Steerer } from "./steer";
 
 /** What an order was aimed at, found again in our world. */
 type Target =
@@ -95,6 +96,8 @@ export class ReplayDriver {
     private readonly timeline: Timeline,
     private readonly seats: ReadonlyMap<number, number>,
     private readonly end: { ms: number; loser: number } | null,
+    /** Holds the match to the original's state, when a `.w3ga` came with the replay (steer.ts). */
+    readonly steerer: Steerer | null = null,
   ) {
     this.binder = new Binder(host.sim, timeline.objects);
     this.stats.binding = this.binder.counts;
@@ -111,6 +114,8 @@ export class ReplayDriver {
     const list = this.timeline.intents;
     this.retry(now / 1000);
     while (this.cursor < list.length && list[this.cursor].ms <= now) this.apply(list[this.cursor++]);
+    // After the orders of this moment, so a correction sees what they did.
+    this.steerer?.tick(now);
     if (this.end && now >= this.end.ms) {
       this.ended = true;
       const seat = this.seats.get(this.end.loser);

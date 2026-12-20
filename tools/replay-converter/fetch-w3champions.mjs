@@ -1,8 +1,8 @@
 // Fetch a corpus of W3Champions ladder replays for the .w3g translation layer (issue #459,
 // src/w3g/README.md). Nothing it downloads goes in the repository.
 //
-//   node tools/w3g-fetch-w3champions.mjs <out folder> [--per-bucket 60] [--modes 1,2,4]
-//   node tools/w3g-fetch-w3champions.mjs <out folder> --players "Grubby#1278,LawLiet#3990" [--count 8]
+//   node tools/replay-converter/fetch-w3champions.mjs <out folder> [--per-bucket 60] [--modes 1,2,4]
+//   node tools/replay-converter/fetch-w3champions.mjs <out folder> --players "Grubby#1278,LawLiet#3990" [--count 8]
 //
 // The second form takes ONE PLAYER's most recent finished 1v1 matches instead of a bracket
 // sample (`pros/<name>/`): the ladder's top players, whose games are the top difficulty's.
@@ -50,7 +50,7 @@ const players = opt("--players", "");
 const count = Number(opt("--count", 8));
 const out = args[0];
 if (!out) {
-  console.error("usage: node tools/w3g-fetch-w3champions.mjs <out folder> [--per-bucket 60] [--modes 1,2,4] [--pages 15]");
+  console.error("usage: node tools/replay-converter/fetch-w3champions.mjs <out folder> [--per-bucket 60] [--modes 1,2,4] [--pages 15]");
   process.exit(2);
 }
 

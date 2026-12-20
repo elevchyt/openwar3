@@ -32,6 +32,8 @@ export const SUITES = {
     "game-text-test.cjs",
     "w3g-parse-test.cjs",
     "w3g-driver-test.cjs",
+    "w3ga-test.cjs",
+    "w3g-steer-test.cjs",
     "tip-refs-test.cjs",
     "mpq-protection-test.cjs",
     "mpq-lazy-test.cjs",

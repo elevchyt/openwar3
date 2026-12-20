@@ -3919,6 +3919,7 @@ export class MapViewerScene {
       return e?.k === "cmd" ? (took) => { if (!took) e.no = 1; } : undefined;
     });
     rts.onCheat = (player, kind) => this.replayRecorder?.push({ k: "cheat", p: player, kind });
+    rts.onFix = (player, fix) => this.replayRecorder?.push({ k: "fix", p: player, fix });
     rts.onCheatSelected = (kind, ids) => this.replayRecorder?.push({ k: "cheatsel", kind, ids: [...ids] });
     rts.onInputs = (player, scheme, samples, id) => this.takeInputs(player, scheme, samples, id);
     // The recorder's own input track starts in `attachMatchLink`, if this is a multiplayer match.
@@ -4155,6 +4156,9 @@ export class MapViewerScene {
         return;
       case "cheatsel":
         rts.cheatSelected(e.kind as "hp" | "mp" | "cooldown" | "kill", e.ids);
+        return;
+      case "fix":
+        rts.fix(e.p, e.fix);
         return;
       case "lock": {
         const u = rts.simWorld.units.get(e.unit);
@@ -14983,6 +14987,15 @@ export class MapViewerScene {
     const driver = make(this.rts, (seat) => this.seatLeft(seat));
     this.rts.seatDriver = driver;
     return driver;
+  }
+
+  /** DEV (the replay converter, tools/replay-converter/convert.mjs): the match recorded so far,
+   *  as an `.o3r` ended where it stands — without leaving the match or touching LastReplay. */
+  async devReplayBytes(): Promise<Uint8Array | null> {
+    const rec = this.replayRecorder;
+    const ticks = this.simTick - this.replayTick0;
+    if (!rec || ticks <= 0) return null;
+    return encodeReplay({ ...rec.snapshot(), ending: this.replayEnding(ticks) });
   }
 
   /** `peerLeft`'s body, by SEAT — also where a dropped player whose countdown ran out goes. */

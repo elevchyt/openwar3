@@ -6,6 +6,7 @@
 // right-click on the ground.
 import { groupTargets } from "../game/formations";
 import type { RtsController } from "../game/rts";
+import type { SteerHost } from "./steer";
 import type { DriverHost } from "./world";
 
 export function liveHost(rts: RtsController, leave: (seat: number) => void): DriverHost {
@@ -26,5 +27,19 @@ export function liveHost(rts: RtsController, leave: (seat: number) => void): Dri
     seconds: () => rts.matchSeconds(),
     groupTargets: (ids, x, y) => groupTargets(sim, ids, x, y),
     leave,
+  };
+}
+
+/** The same match, as the steerer sees it (steer.ts): its units, banks, fallen heroes and
+ *  research, and the controller's own recorded `fix`. */
+export function liveSteerHost(rts: RtsController): SteerHost {
+  const { sim, tech } = rts.seatDriverParts();
+  return {
+    units: () => sim.units.values(),
+    upgradesTo: (type) => tech.upgradesTo(type),
+    bank: (p) => sim.stashOf(p),
+    fallenHeroes: (p) => sim.fallenHeroesOf(p),
+    researchLevel: (p, tech) => sim.tech?.researchLevel(p, tech) ?? 0,
+    fix: (p, f) => rts.fix(p, f),
   };
 }
