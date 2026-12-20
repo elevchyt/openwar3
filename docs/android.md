@@ -57,7 +57,7 @@ game sees an ordinary mouse:
 | tap, tap | double left click — every unit of that type on screen; on a gold mine, the one click that selects it |
 | one finger, drag | middle button held — drag-pan (on a menu: scrolls the list under the finger) |
 | two fingers, move | drag and zoom the map at once, each finger holding its own point of the ground (on a menu: the wheel) |
-| minimap, tap or drag | the view goes there — only the view: no click, no order, no ping |
+| one finger, drag on the minimap | the view follows the finger — only the view, no button goes down (a TAP there is the left click above: it moves the view, or aims an armed order there) |
 
 **The two-finger map gesture** (`touchGrab`/`touchDrag` in render/mapViewer.ts, the arithmetic in
 render/touchCamera.ts) is the one gesture NOT said as a mouse: the wheel zooms by rungs and the

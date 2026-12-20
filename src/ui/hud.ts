@@ -2965,8 +2965,8 @@ export class GameHud {
   /**
    * The touch layer's minimap (ui/touchControls.ts): the world point under a finger on the map
    * picture, or null when the finger is not on it. `clamped` takes a finger that STARTED on the
-   * minimap and has since slid off it to the nearest edge, as a held mouse drag is. On a touch
-   * screen the minimap only ever moves the view — no order, no ping.
+   * minimap and has since slid off it to the nearest edge, as a held mouse drag is. A finger
+   * DRAGGED on the minimap only moves the view; a tap there is an ordinary click.
    */
   minimapWorldAt(clientX: number, clientY: number, clamped = false): [number, number] | null {
     const view = this.minimapView;

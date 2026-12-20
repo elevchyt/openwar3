@@ -15,8 +15,8 @@ import { matchHost, virtualMouse } from "./gamepad";
 //                                    scroll of the list under the finger
 //   two fingers, move .............. in a match, drag and zoom the map at once, each finger
 //                                    holding its own point of the ground; on a menu, the wheel
-//   minimap, tap or drag ........... the view goes there — only ever the view: no click, no
-//                                    order, no ping
+//   minimap, drag .................. the view follows the finger — only the view: no button
+//                                    goes down (a TAP there is the left click it is anywhere)
 //
 // The two-finger map gesture is the one thing NOT said as a mouse: the wheel zooms in rungs and
 // the middle button pans by a rate, and neither can keep a finger on its point of the map. It
@@ -159,7 +159,19 @@ function scrollableAt(x: number, y: number): Element | null {
  *  menu a scroll of what is under it (a middle drag does nothing there, and a list a finger
  *  cannot scroll is a list half of which cannot be reached). */
 function beginDrag(): void {
-  if (matchHost()) {
+  const host = matchHost();
+  if (host) {
+    // A drag that starts on the MINIMAP moves the view under the finger (as a held mouse drag
+    // there does) and nothing else: no button goes down. A TAP there is still the left click
+    // it is anywhere — the view, or an armed order aimed at that point (issue #64) — and two
+    // fingers are still the right click that moves the selection there.
+    const at = host.minimapAt(startX, startY) && host.minimapAt(lastX, lastY, true);
+    if (at) {
+      mode = "minimap";
+      lastTap = null;
+      host.viewTo(at[0], at[1]);
+      return;
+    }
     mode = "pan";
     virtualMouse.moveTo(startX, startY, 0, 0);
     virtualMouse.press(1, NO_MODS, 0);
@@ -183,15 +195,7 @@ function onStart(e: TouchEvent): void {
       startY = lastY = t.clientY;
       startAt = now;
       const inWindow = lastTap && now - lastTap.at < DOUBLE_MS && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < DOUBLE_SLOP;
-      const host = matchHost();
-      const onMinimap = host?.minimapAt(t.clientX, t.clientY);
-      if (host && onMinimap) {
-        // The minimap only moves the view, at once and for as long as the finger is on it.
-        // The cursor stays where it was, so nothing can click or order there.
-        mode = "minimap";
-        lastTap = null;
-        host.viewTo(onMinimap[0], onMinimap[1]);
-      } else if (inWindow) {
+      if (inWindow) {
         mode = "second";
       } else {
         mode = "pending";
