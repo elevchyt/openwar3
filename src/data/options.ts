@@ -218,6 +218,13 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // Extreme Candy War at all — src/ai/plus/candy/). See `loadOptions` for the stored `false` an
   // older store carries without anybody having chosen it.
   { key: "computerPlusDefault", frame: "ComputerPlusDefaultCheckBox", kind: "bool", panel: "gameplay", def: true },
+  // "Use special hero status bars" (PR #488): whether a HERO's floating bar is the framed panel
+  // — its level in a dark square, health over mana in a gold frame, shown whole under "Only
+  // damaged or missing mana" — or the plain bar every other unit wears, with the health and mana
+  // tracks stacked flush. Ours, on a frame of ours under the Computer+ default (both panels: the
+  // in-match one hangs it under "Show hotkeys on command buttons"). ON by default, so a player who
+  // never touches it keeps the panel; live through `applyHealthBarOptions` (render/worldOverlays.ts).
+  { key: "heroStatusBars", frame: "HeroStatusBarsCheckBox", kind: "bool", panel: "gameplay", def: true },
   // Issue #401: WHICH bodies float a status bar (see BAR_VISIBILITIES). It replaces the game's
   // "Always show Health Bars" checkbox (issue #141's `healthBars`, whose stored value
   // `loadOptions` carries over), on a frame of ours where the checkbox stood. "Always" by

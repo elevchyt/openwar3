@@ -196,6 +196,7 @@ export type BarsVisibility = "off" | "always" | "damaged";
 
 let barsVisibility: BarsVisibility = "always";
 let barStyle: HealthBarStyle = "default";
+let heroPanels = true;
 
 /** Push the Gameplay panel's health-bar rows onto the overlays. Called at boot with the
  *  committed options and again by the Options screen on every change, exactly as
@@ -204,6 +205,18 @@ export function applyHealthBarOptions(opts: Options): void {
   const v = opts.barsVisibility;
   barsVisibility = v === "off" || v === "damaged" ? v : "always";
   barStyle = opts.healthBarStyle === "team" ? "team" : "default";
+  heroPanels = opts.heroStatusBars !== false;
+  // The DOM half of the plain look (the stacked tracks, style.css) is one class on the root
+  // rather than a per-bar write, so a change on the Options screen lands on every bar at once.
+  if (typeof document !== "undefined") document.documentElement.classList.toggle("plain-statbars", !heroPanels);
+}
+
+/** "Use special hero status bars" (PR #488). ON: a hero floats the framed panel — level square,
+ *  gold frame, fuller tracks — and an ordinary caster's mana bar sits a small gap under its
+ *  health. OFF: every unit, heroes included, wears the same plain bar with its tracks stacked
+ *  flush, and "Only damaged or missing mana" answers bar by bar for heroes too. */
+export function heroStatusBars(): boolean {
+  return heroPanels;
 }
 
 /** "Bars Visibility:" — which bodies are to carry a bar. (ALT inverts it; the controller owns
@@ -279,7 +292,8 @@ const STATBAR_FRAME_W = 4; // the track's 2px black ends (.unit-hpbar-track), ou
 // the right, all of it in a gold frame — with both bars a touch fuller than a unit's. Every
 // size is a share of the frame-constant bar height, so it scales with the viewport like the
 // bar itself; the colours are ours (the gold is the HUD's `--gold`), not the clip's, which
-// was a compressed video. See .unit-hpbar.is-hero in style.css.
+// was a compressed video. See .unit-hpbar.is-hero in style.css. With "Use special hero status
+// bars" off (heroStatusBars) there is no panel at all and the two tracks touch.
 const MANABAR_SCALE = 0.65; // a unit's mana bar, × the health bar's height
 const MANABAR_GAP_SCALE = 1 / 5.5; // the gap above it, never under 2px (1px vanishes over a unit)
 const HERO_HP_SCALE = 1.1; // a hero's health bar, × an ordinary one
@@ -507,8 +521,10 @@ export class WorldOverlays {
     const F = hero ? Math.max(1, Math.round(barH * HERO_FRAME_SCALE)) : 0;
     const hpH = hero ? Math.round(barH * HERO_HP_SCALE) : barH;
     const manaH = hero ? Math.round(barH * HERO_MANA_SCALE) : Math.max(3, Math.round(barH * MANABAR_SCALE));
-    const manaGap = hero ? F : Math.max(2, Math.round(barH * MANABAR_GAP_SCALE));
-    const colGap = hero ? F : 1;
+    // Plain bars (heroStatusBars() off) stack their tracks flush — html.plain-statbars in style.css.
+    const flush = !heroPanels;
+    const manaGap = hero ? F : flush ? 0 : Math.max(2, Math.round(barH * MANABAR_GAP_SCALE));
+    const colGap = hero ? F : flush ? 0 : 1;
     // The column: which tracks, each its outer height.
     // An undrawn health or mana bar keeps its room (syncBars: `visibility`, not `hidden`).
     const rows: Array<{ kind: "hp" | "mana" | "garrison"; h: number }> = [{ kind: "hp", h: hpH + 2 }];

@@ -23,9 +23,9 @@
 //     Audio", as on the glue panel.
 //
 // …and adds the rows of ours that the glue panel grew with them: the "Bars Visibility:" pulldown
-// in place of "Always show Health Bars" (issue #401), the "Healthbars:" one under it, and
-// "Show hotkeys on command buttons" under "Hotkeys:", and "Maximum Zoom:" under that. The
-// frames below carry the SAME NAMES as their glue twins in `OptionsMenu.fdf` — which is the
+// in place of "Always show Health Bars" (issue #401), the "Healthbars:" one under it, "Show
+// hotkeys on command buttons" under "Hotkeys:", "Use special hero status bars" under that, and
+// "Maximum Zoom:" under those. The frames below carry the SAME NAMES as their glue twins in `OptionsMenu.fdf` — which is the
 // game's own idiom (both of Blizzard's files name this panel's `GameplayPanel`,
 // `MouseScrollSlider` and `HealthBarsCheckBox` alike, over different templates), and is what
 // lets one `OPTION_DEFS` row bind on either screen without naming its control twice.
@@ -172,6 +172,21 @@ Frame "TEXT" "ShowHotkeysLabel" INHERITS "EscMenuLabelTextTemplate" {
     Text "SHOW_HOTKEYS_ON_BUTTONS",
 }
 
+// "Use special hero status bars" (PR #488), the glue panel's row under the Computer+ default. This
+// panel has no Computer+ row (that is a lobby default, nothing a match can change), so it goes
+// with the other checkbox of ours, directly under "Show hotkeys on command buttons", flush, as
+// the game stacks its own checkboxes here (`TooltipsCheckBox` → `SubgroupCheckBox`, 0.0 apart).
+Frame "GLUECHECKBOX" "HeroStatusBarsCheckBox" INHERITS WITHCHILDREN "EscMenuCheckBoxTemplate" {
+    SetPoint TOPLEFT, "ShowHotkeysCheckBox", BOTTOMLEFT, 0.0, 0.0,
+}
+
+Frame "TEXT" "HeroStatusBarsLabel" INHERITS "EscMenuLabelTextTemplate" {
+    SetPoint LEFT, "HeroStatusBarsCheckBox", RIGHT, 0.003, 0.0,
+    Width 0.195,
+    Height 0.024,
+    Text "HERO_STATUS_BARS",
+}
+
 // "Confine Mouse" (src/ui/mouseConfine.ts), after "Disable Mouse Scroll" as on the glue panel.
 // The row is laid out as ONE centred line: the game's "Disable" box is moved left
 // (ESC_OPTIONS_OVERRIDE's `repoint`) so the pair's middle is the panel's, and this box stands
@@ -226,7 +241,7 @@ Frame "TEXT" "VoiceControlLabel" INHERITS "EscMenuLabelTextTemplate" {
 // — `EscMenuEditBoxTemplate`, the box the Save Game panel names a file in, at the pulldowns'
 // height-and-a-bit so four digits sit in it.
 Frame "TEXT" "MaxZoomLabel" INHERITS "EscMenuInfoTextTemplate" {
-    SetPoint TOPLEFT, "ShowHotkeysCheckBox", BOTTOMLEFT, 0.005, -0.004,
+    SetPoint TOPLEFT, "HeroStatusBarsCheckBox", BOTTOMLEFT, 0.005, -0.004,
     Text "COLON_MAX_ZOOM",
 }
 
