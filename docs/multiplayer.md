@@ -481,6 +481,12 @@ and a noun ("WarmTheory") when the player leaves the Multiplayer screen's box or
 and the new name is the one remembered. A **message** has only the bad WORD replaced by `@#%!`,
 so "grass" is safe.
 
+The same `makeName` is also every machine's FIRST name (`savedPlayerName`, ui/fdfLan.ts): a
+machine with nothing stored gets a made name and keeps it until the player types another, and a
+store still holding the old stock "Player" is traded for one ONCE (`openwar3.playerName.madeV1`
+marks it done, so a player who later types "Player" keeps it). Nothing is stored while the word
+lists are missing. The refresh-cw button right of the name box rolls another and keeps it at once.
+
 Both ends ask: every name from a relay goes through `cleanServerMessage`, so an older client's is
 replaced too, by a name that FOLLOWS from it (every machine in the room shows the same one). In a
 match the AUTHORITY censors the copy it hands to the players (`saidLine`), and the screen censors

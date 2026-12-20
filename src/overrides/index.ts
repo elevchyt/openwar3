@@ -411,10 +411,12 @@ export const LAN_ADVANCED_OPTIONS_OVERRIDE: FdfOverride = {
 };
 
 /**
- * The LAN game list: one line saying whether other machines can reach this one, and the Servers
- * List button that opens the set of machines we are watching.
+ * The LAN game list: one line saying whether other machines can reach this one, the Servers
+ * List button that opens the set of machines we are watching, and the refresh button that rolls
+ * another random player name beside the name box.
  *
- * Nothing is retired and nothing moves — both frames go into empty space the screen already has,
+ * Nothing is retired and nothing moves — the frames go into empty space the screen already has
+ * (the name box only gives up the refresh button's width on its right),
  * so no anchor chain is touched and there is no `repoint`. See `ui/LocalMultiplayerJoin.fdf` for
  * why the status line cannot simply be more text on the line above it.
  */
@@ -423,7 +425,8 @@ export const LAN_JOIN_OVERRIDE: FdfOverride = {
   source: localMultiplayerJoinFdf,
   // The list gives up 0.055 of its height so the button has a band to sit in under it. See the
   // FDF for the places it does not fit, and `resize` for why this is not a collision.
-  resize: [{ frame: "GameListContainer", height: 0.22 }],
+  // The name box gives up 0.036 on its right (0.37 → 0.334) for the refresh button beside it.
+  resize: [{ frame: "GameListContainer", height: 0.22 }, { frame: "PlayerNameEditBox", width: 0.334 }],
   // Both buttons move right in the panel. Only CREATE GAME is named: it is the install's own
   // frame, anchored to the screen's bottom-left corner, and Servers List hangs off it — so one
   // dx carries the pair and they cannot come apart. `from` and `to` are the same frame, which
@@ -435,6 +438,7 @@ export const LAN_JOIN_OVERRIDE: FdfOverride = {
   add: [
     { frame: "NetworkStatusText", into: "LocalMultiplayerJoin" },
     { frame: "ServersListBackdrop", into: "GameListPanel" },
+    { frame: "PlayerNameRefreshBackdrop", into: "GameListPanel" },
   ],
 };
 

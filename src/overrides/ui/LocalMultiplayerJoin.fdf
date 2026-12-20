@@ -73,3 +73,56 @@ Frame "BACKDROP" "ServersListBackdrop" INHERITS "StandardMenuSmallButtonBaseBack
         }
     }
 }
+
+// A NEW NAME — an icon button right of the Player Name box that makes another random name
+// ("WarmTheory", the word filter's own `makeName`) and keeps it (src/ui/fdfLan.ts). Every machine
+// used to start out as "Player", so a room full of fresh installs was a room of one name; a first
+// run gets a made name now, and this is the way to roll another.
+//
+// The button is the View Replay screen's globe (ViewReplayScreen.fdf `ReplayOnlineButton`) frame
+// for frame — a `StandardIconicButtonTemplate` in the `GlueScreen-Button2` border, no socket —
+// with Lucide's `refresh-cw` drawn over it by the screen. The box gives up the button's width
+// plus a gutter on its RIGHT (`resize` in src/overrides/index.ts, since `PlayerNameEditBox` is
+// the install's frame), so the pair still ends where the box and the games list did. It is a
+// little taller than the globe's 0.026 to stand level with the box's 0.04 border.
+Frame "FRAME" "PlayerNameRefreshBackdrop" {
+    Width 0.032,
+    Height 0.032,
+    SetPoint LEFT, "PlayerNameEditBox", RIGHT, 0.004, 0.0,
+
+    Frame "GLUEBUTTON" "PlayerNameRefreshButton" INHERITS WITHCHILDREN "StandardIconicButtonTemplate" {
+        Width 0.032,
+        Height 0.032,
+        SetPoint TOPRIGHT, "PlayerNameRefreshBackdrop", TOPRIGHT, 0.0, 0.0,
+
+        ControlBackdrop "PlayerNameRefreshButtonBackdrop",
+        Frame "BACKDROP" "PlayerNameRefreshButtonBackdrop" {
+            BackdropBackground  "UI\Widgets\Glues\GlueScreen-Button1-BackdropBackground.blp",
+            BackdropCornerFlags "UL|UR|BL|BR|T|L|B|R",
+            BackdropCornerSize  0.013,
+            BackdropBackgroundSize  0.026,
+            BackdropBackgroundInsets 0.004 0.004 0.004 0.004,
+            BackdropEdgeFile  "UI\Widgets\Glues\GlueScreen-Button2-BackdropBorder.blp",
+        }
+
+        ControlPushedBackdrop "PlayerNameRefreshButtonPushedBackdrop",
+        Frame "BACKDROP" "PlayerNameRefreshButtonPushedBackdrop" {
+            BackdropBackground  "UI\Widgets\Glues\GlueScreen-Button1-BackdropBackground.blp",
+            BackdropCornerFlags "UL|UR|BL|BR|T|L|B|R",
+            BackdropCornerSize  0.013,
+            BackdropBackgroundSize  0.026,
+            BackdropBackgroundInsets 0.004 0.004 0.004 0.004,
+            BackdropEdgeFile  "UI\Widgets\Glues\GlueScreen-Button2-BackdropBorder-Down.blp",
+        }
+
+        ControlDisabledBackdrop "PlayerNameRefreshButtonDisabledBackdrop",
+        Frame "BACKDROP" "PlayerNameRefreshButtonDisabledBackdrop" {
+            BackdropBackground  "UI\Widgets\Glues\GlueScreen-Button1-BackdropBackground-Disabled.blp",
+            BackdropCornerFlags "UL|UR|BL|BR|T|L|B|R",
+            BackdropCornerSize  0.013,
+            BackdropBackgroundSize  0.026,
+            BackdropBackgroundInsets 0.004 0.004 0.004 0.004,
+            BackdropEdgeFile  "UI\Widgets\Glues\GlueScreen-Button2-BackdropBorder-Disabled.blp",
+        }
+    }
+}
