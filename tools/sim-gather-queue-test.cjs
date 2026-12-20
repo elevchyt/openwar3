@@ -119,6 +119,45 @@ console.log("\nan idle worker's queue is unchanged: nothing is invented to go ba
   check("first build live, second queued, no resume entry", [w.buildPending && w.buildPending.x, shape(w.orderQueue)], [1600, ["build@1792"]]);
 }
 
+// A player's report: shift-click the Town Hall with a laden Peasant, shift-place a Barracks,
+// and the Peasant walked straight to the site with the lumber still on its back. A drop-off
+// the player ORDERED is not the harvest loop's walk home, so the queue waits for it.
+console.log("\na drop-off the player queued is carried out before the order behind it");
+{
+  const { world, w } = setup();
+  world.stop(1);
+  const tree = world.addTree(HALL[0] - 300, HALL[1] + 400, 500);
+  w.resKind = "lumber"; w.resId = tree.id; // an idle worker still remembers the tree it was on
+  w.worker.carryLumber = 7;
+  const before = world.stashOf(0).lumber;
+  world.queueOrder(1, { kind: "returnresources", depotId: 100 });
+  world.tick(DT);
+  check("the worker sets off for the hall", w.order, "return");
+  world.queueOrder(1, site(0));
+  world.tick(DT);
+  check("…and the build waits behind the drop-off", [w.order, !!w.buildPending, shape(w.orderQueue)], ["return", false, ["build@1600"]]);
+  for (let t = 0; t < 10 / DT && !w.buildPending; t++) world.tick(DT);
+  check("the load is banked before the build sets off", [w.worker.carryLumber, world.stashOf(0).lumber - before, w.buildPending && w.buildPending.x], [0, 7 - 40, 1600]);
+}
+
+console.log("\na GATHERING worker shift-sent to the hall drops off, runs the queue, and goes back to work");
+{
+  const { world, mine, w } = setup();
+  for (let t = 0; t < 3 / DT; t++) world.tick(DT);
+  w.worker.carryGold = 10;
+  world.queueOrder(1, { kind: "returnresources", depotId: 100 });
+  world.tick(DT);
+  world.queueOrder(1, site(0));
+  world.tick(DT);
+  check("the drop-off is under way, the build and the job behind it", [w.order, !!w.buildPending, shape(w.orderQueue)], ["return", false, ["build@1600", "harvest(resume)"]]);
+  for (let t = 0; t < 20 / DT && !w.buildPending; t++) world.tick(DT);
+  check("the gold is banked, then the build", [w.worker.carryGold, w.buildPending && w.buildPending.x], [0, 1600]);
+  w.buildPending = null;
+  world.stop(1);
+  world.tick(DT);
+  check("…and then the mine it was pulled off", [w.order, w.resId, w.orderQueue.length], ["harvest", mine.id, 0]);
+}
+
 console.log("\na worker that dies takes its queued builds with it");
 {
   const { world, w } = setup();

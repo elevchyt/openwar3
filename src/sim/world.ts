@@ -2305,6 +2305,11 @@ export interface SimUnit {
   // worker (rts.ts orderOnBuilding) — or 0 for "the nearest", which is every other return.
   // Honoured by nearestDepot while it still takes the load; spent on the deposit.
   returnDepotId: number;
+  // This walk home is a Return Goods the PLAYER gave (the button, or a right-click on a depot)
+  // rather than the harvest loop's own trip. The loop never ends, so the queue pump cuts in on
+  // it (interruptGatherLoop); an ORDER ends at the deposit, and what was shift-queued behind
+  // it waits for that. Cleared with the order (dispatch, startReturn) and on the deposit.
+  returnOrdered: boolean;
   resId: number; // mine/tree id being harvested
   /** Consecutive re-paths a gatherer has spent trying to actually REACH its node/depot
    *  after stopping short of it. Bounded so a boxed-in gatherer still parks and works
@@ -11630,6 +11635,7 @@ export class SimWorld {
       | "blockedT"
       | "resKind"
       | "returnDepotId"
+      | "returnOrdered"
       | "resId"
       | "nodeRetries"
       | "workT"
@@ -11970,6 +11976,7 @@ export class SimWorld {
       blockedT: 0,
       resKind: null,
       returnDepotId: 0,
+      returnOrdered: false,
       resId: 0,
       nodeRetries: 0,
       workT: 0,
@@ -15024,6 +15031,7 @@ export class SimWorld {
       u0.swingFollowThrough = false;
       u0.reaim = true; // …and the one thing that turns a unit before its cooldown is up (SimUnit.reaim)
       u0.returnDepotId = 0; // a depot the player picked belongs to the order that picked it
+      u0.returnOrdered = false; // …and so does the promise to finish the walk there
       u0.viaGate = null; // …and so does a Way Gate it was sent into (the new order re-plans its own)
     }
     switch (o.kind) {
@@ -15474,6 +15482,7 @@ export class SimWorld {
     u.stuckRetries = 0;
     u.waitT = 0;
     this.startReturn(u);
+    u.returnOrdered = true; // an order, not the loop's trip: the queue waits for the deposit
     return true;
   }
 
@@ -15483,6 +15492,7 @@ export class SimWorld {
    *  town hall, whose big footprint made a fixed deposit radius unreachable). */
   private startReturn(u: SimUnit): void {
     u.order = "return";
+    u.returnOrdered = false; // the loop's own trip, until issueReturnResources says otherwise
     u.working = false;
     u.atNode = false;
     const depot = this.nearestDepot(u);
@@ -26357,10 +26367,15 @@ export class SimWorld {
         // shift-right-click a second, and only the second ever served the unit.
         if (u.drinkWellId && this.drinkStillOwed(u)) continue;
         this.startNextQueued(u);
-      } else if (u.orderQueue.length && u.worker && (u.order === "harvest" || u.order === "return") && !isOffField(u) && !u.buildPending && u.constructing === 0) {
+      } else if (u.orderQueue.length && u.worker && (u.order === "harvest" || (u.order === "return" && !u.returnOrdered)) && !isOffField(u) && !u.buildPending && u.constructing === 0) {
         // …and a gatherer's queue never would fall idle, so it is started from the loop and
         // the job resumed after it (interruptGatherLoop). A worker inside the mine or a
         // burrow is off the field and is asked again once it steps out.
+        //
+        // A drop-off the player ORDERED is not that loop (SimUnit.returnOrdered): it ends at
+        // the depot, and cutting in on it was the reported bug — shift-click the Town Hall
+        // with a laden Peasant, shift-place a Barracks, and it walked to the site still
+        // carrying the lumber, because the first queued order was read as "gathering".
         this.interruptGatherLoop(u);
       }
     }
@@ -30017,6 +30032,7 @@ export class SimWorld {
     w.carryGold = 0;
     w.carryLumber = 0;
     u.returnDepotId = 0; // the picked depot was for THIS load — the next one goes to the nearest
+    u.returnOrdered = false; // the order is carried out; from here it is the loop's worker again
     // Head back to the same node (or the nearest remaining tree), WC3-style.
     u.atNode = false;
     if (u.resKind === "gold" && this.mines.has(u.resId)) {
