@@ -11344,6 +11344,16 @@ export class SimWorld {
     return n;
   }
 
+  /** A research reached without its job — a replay CORRECTION (game/replayFix.ts): the level,
+   *  and its unit swap, as a finished research lands them (tickBuildings). Never lowers a level. */
+  grantResearch(owner: number, upgradeId: string, level: number): boolean {
+    if (!this.tech || this.tech.researchLevel(owner, upgradeId) >= level) return false;
+    this.tech.setResearchLevel(owner, upgradeId, level);
+    this.applyUnitSwap(owner, upgradeId);
+    this.tech.invalidate();
+    return true;
+  }
+
   private applyUnitSwap(owner: number, upgradeId: string): void {
     const swap = this.tech?.unitSwapForUpgrade(upgradeId);
     if (!swap || !this.tech) return;

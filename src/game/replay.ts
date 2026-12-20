@@ -32,6 +32,7 @@
 // section (the state track, the input track) without an older reader failing on it. Kept free
 // of the DOM and the renderer: the headless round-trip test compiles it for Node.
 
+import type { Fix } from "./fixes";
 import type { Command } from "./commands";
 import type { MeleeConfig } from "../ui/lobby";
 import type { ChatTarget } from "./chat";
@@ -160,6 +161,9 @@ export type ReplayEvent =
   | { k: "trk"; t: number; ph: Phase; p: number; h: number; hit: boolean }
   | { k: "cheat"; t: number; ph: Phase; p: number; kind: string }
   | { k: "cheatsel"; t: number; ph: Phase; kind: string; ids: number[] }
+  /** A CORRECTION a translated Warcraft III replay made from the original's state (a `.w3ga`,
+   *  game/replayFix.ts) — the original's bank, a hero's level, a unit the original lost. */
+  | { k: "fix"; t: number; ph: Phase; p: number; fix: Fix }
   /** A summon's SPAWN LOCK, which the sim reads off its model when the body arrives — a fact
    *  from outside the sim, so an input (MapViewerScene.summonBirth). */
   | { k: "lock"; t: number; ph: Phase; unit: number; secs: number }

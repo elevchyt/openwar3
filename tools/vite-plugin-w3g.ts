@@ -10,6 +10,7 @@ import type { Plugin } from "vite";
  *
  *   GET /w3g/list             → ["1v1/6b15c5b529….w3g", …]   every .w3g under the folder
  *   GET /w3g/file?name=N      → <bytes>                     one of them, by that relative path
+ *                                                           (or the `.w3ga` beside it: docs/w3ga.md)
  */
 export function w3gReplays(): Plugin {
   return {
@@ -39,7 +40,7 @@ export function w3gReplays(): Plugin {
           const name = url.searchParams.get("name") ?? "";
           const path = resolve(root, name);
           // Nothing outside the folder, whatever the name says.
-          if (!path.startsWith(root + sep) || !path.toLowerCase().endsWith(".w3g")) {
+          if (!path.startsWith(root + sep) || !/\.w3ga?$/.test(path.toLowerCase())) {
             res.statusCode = 400;
             return res.end();
           }

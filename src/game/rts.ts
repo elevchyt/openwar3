@@ -1,3 +1,4 @@
+import { applyFix, type Fix } from "./replayFix";
 import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
@@ -1770,6 +1771,8 @@ export class RtsController {
   onCheat: ((player: number, kind: CheatKind) => void) | null = null;
   /** …and a selection cheat, with the units it acted on. */
   onCheatSelected: ((kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[]) => void) | null = null;
+  /** A replay CORRECTION was applied (`fix`): the recorder keeps it as an input (game/replay.ts). */
+  onFix: ((player: number, fix: Fix) => void) | null = null;
 
   /**
    * Inside the AI block of a step (`tick`) — what a replay stamps an input's PHASE with, since a
@@ -11790,6 +11793,15 @@ export class RtsController {
    *  ability (and item) cooldown, or KILL it, on each selected living unit. A kill is the
    *  sim's own `killUnit` (JASS KillUnit: the Death clip, a corpse, drops, a building's
    *  collapse), whoever owns it — an enemy or a creep selected by a click is fair game. */
+  /** A CORRECTION from a translated replay's original (game/replayFix.ts): applied, and handed
+   *  to the recorder like a cheat, so the `.o3r` replays it without the converter. Refused in a
+   *  networked match, as every cheat is. */
+  fix(player: number, f: Fix): boolean {
+    if (this.networked) return false;
+    this.onFix?.(player, f);
+    return applyFix(this, player, f);
+  }
+
   cheatSelected(kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[] = [...this.selected]): void {
     if (this.networked) return;
     this.onCheatSelected?.(kind, ids);

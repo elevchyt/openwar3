@@ -191,7 +191,7 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
   const w3gName = params.get("w3g");
   const w3g = w3gName ? await import("../w3g/dev") : null;
   const w3gMatch = w3g && w3gName ? await w3g.fetchW3g(w3gName) : null;
-  if (w3gMatch) log(`w3g: ${w3gName} on ${w3gMatch.mapLeaf}, players ${w3gMatch.players.join(", ")}`);
+  if (w3gMatch) log(`w3g: ${w3gName} on ${w3gMatch.mapLeaf}, players ${w3gMatch.players.join(", ")}${w3gMatch.w3ga ? ", steered by its .w3ga" : ""}`);
   const want = w3gMatch?.mapLeaf ?? params.get("map") ?? params.get("dev");
   const wantMap = want && want !== "" && want !== "1" ? want : null;
   const wantChapter = params.get("chapter");
