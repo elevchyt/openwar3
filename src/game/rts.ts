@@ -6934,7 +6934,7 @@ export class RtsController {
     if (!sc || sc.raised) return false; // spent while the model streamed in
     this.loc[0] = x;
     this.loc[1] = y;
-    this.loc[2] = this.groundHeightAt(x, y);
+    this.loc[2] = this.groundOrDeck(x, y);
     instance.setLocation(this.loc);
     setZQuat(this.quat, facing);
     instance.setRotation(this.quat);
@@ -7063,7 +7063,7 @@ export class RtsController {
         c.held = false;
         this.loc[0] = sc ? sc.x : 0;
         this.loc[1] = sc ? sc.y : 0;
-        this.loc[2] = this.groundHeightAt(this.loc[0], this.loc[1]);
+        this.loc[2] = this.groundOrDeck(this.loc[0], this.loc[1]);
         c.instance.setLocation(this.loc);
         c.instance.show();
       }
@@ -10045,7 +10045,8 @@ export class RtsController {
   floorMoved(): void {
     this.floorEpoch++;
   }
-  /** The floor at a point — `groundOrDeck` for the scene. */
+  /** The floor at a point — `groundOrDeck` for the scene: what a point effect, a buff's ground
+   *  art, an item or a text tag stands on (docs/walkable-destructibles.md, Brown Elevator). */
   floorAt(x: number, y: number): number {
     return this.groundOrDeck(x, y);
   }

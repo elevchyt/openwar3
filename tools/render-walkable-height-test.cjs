@@ -189,6 +189,54 @@ if (!fs.existsSync(WC3) || !isCascInstallDir(WC3)) {
     w.removeMoving("v");
     check("…and is gone with the cone", w.heightAt(0, 0) === -Infinity);
   }
+  // --- an ELEVATOR: a deck that rides a bone its CLIPS carry --------------------------------
+  //
+  // `DTrf`/`DTrx` are `walkable` and draw Doodads\Cinematic\ElevatorPuzzle: both geosets hang on
+  // one bone, `goodWall01`, whose BEZIER translation track carries the lift a cliff level per
+  // step — Stand 0, Stand Second 128, Stand Third 256 (255.9 in the keys). Brown Elevator raises a
+  // 16×16 grid of them with "death third" and every hero stands on top; read at rest, the deck
+  // stayed at the ground and the heroes were drawn inside the lifts.
+  console.log("\nan elevator's deck rides its clip");
+  {
+    const bytes = vfs.rawBytes("Doodads\\Cinematic\\ElevatorPuzzle\\ElevatorPuzzle.mdx");
+    check("the elevator model is in the install", !!bytes);
+    if (bytes) {
+      const model = new MdlxModel();
+      model.load(bytes);
+      const bone = model.bones.find((b) => b.name === "goodWall01");
+      const track = bone && bone.animations.find((a) => a.name === "KGTR");
+      check("…its one bone only TRANSLATES, on Bezier keys", !!track && track.interpolationType === 3
+        && !bone.animations.some((a) => a.name === "KGRT" || a.name === "KGSC"));
+      check("…and every geoset rides it", model.geosets.every((g) => g.matrixIndices.length > 0 && Array.from(g.matrixIndices).every((i) => model.bones[i] === bone)));
+      const seq = (name) => model.sequences.find((q) => q.name === name).interval;
+      const at = (name, k) => { const [a, b] = seq(name); return liftAt(track, a + (b - a) * k, a, b); };
+      check("Stand is the rest pose", at("Stand", 0.5) === 0);
+      check("Stand Second is one cliff level up", near(at("Stand Second", 0.5), 128, 0.05), at("Stand Second", 0.5));
+      check("Stand Third is two", near(at("Stand Third", 0.5), 255.9, 0.01), at("Stand Third", 0.5));
+      check("Death Third ends at the top, Birth at the bottom", near(at("Death Third", 1), 255.9, 0.01) && at("Birth", 1) === 0);
+      // Mid-ride the curve is the viewer's own Bezier (mdx-m3-viewer common/math.js), key for key.
+      const math = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "common", "math.js"));
+      const [a] = seq("Death Third");
+      const f = a + 600; // between the keys at 13167 and 14200
+      const i = Array.from(track.frames).findIndex((k) => k > f) - 1;
+      const t = (f - track.frames[i]) / (track.frames[i + 1] - track.frames[i]);
+      const want = math.bezier(track.values[i][2], track.outTans[i][2], track.inTans[i + 1][2], track.values[i + 1][2], t);
+      const got = liftAt(track, f, ...seq("Death Third"));
+      check("…and mid-ride it is the viewer's Bezier, not a straight line", near(got, want, 1e-3), `${got} vs ${want}`);
+
+      const geosets = model.geosets.map((g) => ({ vertices: g.vertices, faces: g.faces }));
+      const w = new WalkableSurfaces();
+      let lift = 0;
+      // One of Brown Elevator's 256: at (3008, -288)-ish, z 0, scale 1.1, turned 270°.
+      w.add(7, geosets, { x: 0, y: 0, z: 0, angle: (3 * Math.PI) / 2, scale: [1.1, 1.1, 1.1] }, () => lift);
+      const rest = w.heightAt(0, 0);
+      check("at rest the deck is a few units over the ground it stands on", rest > 0 && rest < 30, rest);
+      lift = at("Stand Third", 0.5) * 1.1;
+      check("…raised to Stand Third it is two levels (×1.1) higher", near(w.heightAt(0, 0) - rest, 281.5, 0.1), w.heightAt(0, 0));
+      check("…and the LEVEL there is still the rest pose's (the vision field is built once)", w.levelAt(0, 0, () => 0, () => 0) === 0);
+      check("…off the lift the ray still finds nothing", w.heightAt(400, 0) === -Infinity);
+    }
+  }
   console.log(failed ? `\nwalkable: ${failed} check(s) FAILED` : "\nwalkable: all checks passed");
   process.exit(failed ? 1 : 0);
 })();

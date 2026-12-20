@@ -57,14 +57,21 @@ export interface WalkablePlacement {
   scale: [number, number, number];
 }
 
-/** A bone's translation track: linear keys, frames ascending. */
+/** A bone's translation track, frames ascending. `interpolationType` is the MDX one (0 none,
+ *  1 linear, 2 Hermite, 3 Bezier); the tangents are there for the last two. Absent, linear. */
 export interface LiftTrack {
   frames: ArrayLike<number>;
   values: ArrayLike<ArrayLike<number>>;
+  interpolationType?: number;
+  inTans?: ArrayLike<ArrayLike<number>>;
+  outTans?: ArrayLike<ArrayLike<number>>;
 }
 
-/** How far up a LINEAR translation track has carried its bone at `frame` of the clip `[from, to]` —
- *  only that clip's own keys count, as a model's do. */
+/** How far up a translation track has carried its bone at `frame` of the clip `[from, to]` — only
+ *  that clip's own keys count, as a model's do. Between two keys it is the track's own curve, the
+ *  viewer's (`mdx/sd.js` → `common/math.js` hermite/bezier): the elevator's (`ElevatorPuzzle.mdx`,
+ *  `goodWall01`) is a BEZIER that eases in and out, and read as a straight line it is up to a
+ *  tenth of a level off the deck the player watches mid-ride. */
 export function liftAt(track: LiftTrack, frame: number, from: number, to: number): number {
   let prev = -1, next = -1;
   for (let i = 0; i < track.frames.length; i++) {
@@ -76,8 +83,16 @@ export function liftAt(track: LiftTrack, frame: number, from: number, to: number
   if (prev < 0 && next < 0) return 0;
   if (prev < 0) return track.values[next][2];
   if (next < 0) return track.values[prev][2];
-  const k = (frame - track.frames[prev]) / (track.frames[next] - track.frames[prev]);
-  return track.values[prev][2] + (track.values[next][2] - track.values[prev][2]) * k;
+  const a = track.values[prev][2], d = track.values[next][2];
+  const type = track.interpolationType ?? 1;
+  if (type === 0) return a;
+  const t = (frame - track.frames[prev]) / (track.frames[next] - track.frames[prev]);
+  if (type === 1 || !track.outTans || !track.inTans) return a + (d - a) * t;
+  const b = track.outTans[prev][2], c = track.inTans[next][2];
+  const t2 = t * t;
+  if (type === 2) return a * (t2 * (2 * t - 3) + 1) + b * (t2 * (t - 2) + t) + c * (t2 * (t - 1)) + d * (t2 * (3 - 2 * t));
+  const u = 1 - t;
+  return a * u * u * u + b * 3 * t * u * u + c * 3 * t2 * u + d * t2 * t;
 }
 
 /** How coarse the per-surface triangle buckets are, in world units. A bridge is ~1,100 units
@@ -105,6 +120,12 @@ class WalkableSurface {
   private readonly buckets: number[][];
   /** Triangles, nine floats each: ax ay az bx by bz cx cy cz. */
   private readonly tri: Float64Array;
+  /** How far an ANIMATED deck stands off its rest pose right now (`WalkableSurfaces.add`'s
+   *  `lift`): an elevator's mesh hangs whole on one bone that its clips carry up and down. Null
+   *  for the great majority of decks, which never move. Only `WalkableSurfaces.heightAt` adds it
+   *  — `levelOn` reads the rest pose, so what level a lift "is" never changes under the vision
+   *  field that was built once. */
+  lift: (() => number) | null = null;
 
   constructor(geosets: readonly WalkableGeoset[], at: WalkablePlacement) {
     const cos = Math.cos(at.angle);
@@ -251,12 +272,15 @@ export class WalkableSurfaces {
   }
 
   /** Take a walkable destructible's deck. `geosets` is its model's geometry; `at` is where the
-   *  .doo put it. A model with no geometry is remembered as taken and contributes nothing. */
-  add(destId: number, geosets: readonly WalkableGeoset[], at: WalkablePlacement): void {
+   *  .doo put it. A model with no geometry is remembered as taken and contributes nothing.
+   *  `lift`, for a deck that rides a bone (an elevator), says how far above its rest pose it
+   *  stands NOW — asked only when a query's ray actually lands on this deck. */
+  add(destId: number, geosets: readonly WalkableGeoset[], at: WalkablePlacement, lift?: () => number): void {
     if (this.seen.has(destId)) return;
     this.seen.add(destId);
     const surface = new WalkableSurface(geosets, at);
     if (!Number.isFinite(surface.minX)) return;
+    if (lift) surface.lift = lift;
     this.surfaces.push(surface);
     for (let cy = Math.floor(surface.minY / INDEX_CELL); cy <= Math.floor(surface.maxY / INDEX_CELL); cy++) {
       for (let cx = Math.floor(surface.minX / INDEX_CELL); cx <= Math.floor(surface.maxX / INDEX_CELL); cx++) {
@@ -309,7 +333,8 @@ export class WalkableSurfaces {
     if (!this.surfaces.length && !this.moving.size) return -Infinity;
     let best = -Infinity;
     for (const s of this.near(x, y)) {
-      const z = s.heightAt(x, y);
+      let z = s.heightAt(x, y);
+      if (s.lift && z !== -Infinity) z += s.lift();
       if (z > best) best = z;
     }
     for (const m of this.moving.values()) {

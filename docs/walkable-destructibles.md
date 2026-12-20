@@ -190,3 +190,23 @@ drops under the ground in the Death. `WalkableSurfaces.addMoving` casts against 
 adds the bone's height now, read off the model's own clip (`liftAt`), so whoever stands there —
 a building too — is carried up with it and set down again. It is a slope and never high ground:
 `levelAt`, the field vision reads, does not ask the moving decks at all.
+
+## A deck a SCRIPT moves: Brown Elevator's lifts
+
+The other way a deck moves is the map's own script playing a clip on it. `DTrx` (the
+`ElevatorPuzzle.mdx` "elevator") is `walkable`, and Brown Elevator lays its whole arena out of 256
+of them at rest and works them with `SetDestructableAnimation`: "death third" raises a cell to the
+top and holds it there, "birth" drops it back down the shaft. The model's one bone (`goodWall01`)
+climbs on Bezier keys — 0 in Stand, 128 in Stand Second, 255.9 in Stand Third — and every geoset
+rides it, so the deck is the mesh at rest plus that bone's height in the CLIP THE SCRIPT LAST SET,
+at the time it set it (`MapDestructible.clip`, `deckLift`, scaled by the cell's own 1.1). The time
+is the SIM's clock, never the drawn instance's frame: `GetLocationZ` reads the deck, so every peer
+and a replay must agree on it. Read off the static mesh instead, a raised cell's deck stayed 23
+units up while the cell was drawn ~305 up, and every hero stood INSIDE the lift with only its
+health bar showing. A saved game writes the clip down with its time (`SavedScene.destClips`).
+
+What stands on the floor is not only units. A script's point effect (`AddSpecialEffect`), a buff's
+or spell's ground art, a dropped item, a corpse and a floating text tag all ask `floorAt` too: the
+map places them at a point and never sets a Z, and on a raised lift the terrain under them is the
+bottom of the shaft — its death puffs, dust clouds and explosions were drawn ~280 units under the
+fight. The camera's focus, a building's seat and a gold mine still ask the terrain alone.

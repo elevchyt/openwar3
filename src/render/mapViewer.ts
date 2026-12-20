@@ -1103,6 +1103,15 @@ interface SpawnModel {
 /** A placed doodad's scene-animated stand-in — the only way a map doodad can move
  *  (see doodadActors). `clipT` is seconds into the one-shot clip it is playing, or -1
  *  when it is just idling and has nothing to finish. */
+/** A model whose whole deck hangs on one bone that only TRANSLATES (MapViewerScene.risingMesh):
+ *  Volcano's cone, the elevator. `clipIndex` caches a clip pattern's sequence. */
+interface RisingRig {
+  geosets: WalkableGeoset[];
+  track: LiftTrack;
+  sequences: Array<{ name: string; interval: [number, number] }>;
+  clipIndex: Map<string, number>;
+}
+
 interface DoodadActor {
   inst: SpawnInstance;
   dead: boolean;
@@ -2989,6 +2998,7 @@ export class MapViewerScene {
    */
   private buildWalkableSurfaces(): void {
     this.walkables.clear();
+    this.animatedDecks.length = 0;
     const meshes = new Map<string, WalkableGeoset[] | null>();
     for (const d of this.destructibles) {
       if (!d.walkable || !d.model) continue;
@@ -2998,11 +3008,75 @@ export class MapViewerScene {
         meshes.set(d.model, geosets);
       }
       if (!geosets) continue;
-      this.walkables.add(d.id, geosets, { x: d.x, y: d.y, z: d.z, angle: d.angle, scale: d.scale });
+      // An ELEVATOR (`DTrf`/`DTrx`, Doodads\Cinematic\ElevatorPuzzle) is a deck that RIDES: its
+      // whole mesh hangs on one bone (`goodWall01`) that its clips carry a cliff level at a time —
+      // Stand 0, Stand Second 128, Stand Third 256, the Birth/Death clips between. Read at rest, a
+      // raised lift's deck was still at the ground: on Brown Elevator, whose arena is a 16×16 grid
+      // of them raised to Stand Third, every hero stood INSIDE the lift, drawn 280 units under the
+      // floor the player was looking at. Every lod geoset must ride that bone, or it is no lift.
+      const rig = this.risingMesh(d.model);
+      const rides = !!rig && rig.geosets.length === geosets.length;
+      const lift = rides ? () => this.deckLift(d, rig) : undefined;
+      this.walkables.add(d.id, geosets, { x: d.x, y: d.y, z: d.z, angle: d.angle, scale: d.scale }, lift);
+      if (rides) this.animatedDecks.push({ d, rig, last: 0 });
     }
     this.rts?.setWalkableSampler((x, y) => this.walkables.heightAt(x, y));
   }
   private readonly walkables = new WalkableSurfaces();
+  /** The walkable destructibles whose deck rides a bone (the elevators), with the lift each last
+   *  answered — so a frame in which none of them moved costs nobody's kept floor. */
+  private readonly animatedDecks: Array<{ d: MapDestructible; rig: RisingRig; last: number }> = [];
+
+  /**
+   * How far an elevator's deck stands above its rest pose NOW: its current clip (`d.clip`) at the
+   * sim time since the clip began, through the bone's own track, times the placement's Z scale
+   * (Brown Elevator's lifts are 1.1). Mirrors `playDestructibleClip`: a "stand" that does not
+   * hold LOOPS, a one-shot clip that does not hold goes back to "stand" when it ends, and a held
+   * one (a Death) stays on its last frame — which is how `SetDestructableAnimation(d, "death
+   * third")` leaves a lift up, while blizzard.j's own ChangeElevatorHeight queues "stand third".
+   */
+  private deckLift(d: MapDestructible, rig: RisingRig): number {
+    const seqs = rig.sequences;
+    let seq = -1;
+    let frame = 0;
+    const c = d.clip;
+    if (c) {
+      seq = rig.clipIndex.get(c.re) ?? -1;
+      if (!rig.clipIndex.has(c.re)) {
+        const re = new RegExp(c.re, "i");
+        rig.clipIndex.set(c.re, (seq = seqs.findIndex((q) => re.test(q.name))));
+      }
+      if (seq >= 0) {
+        const [from, to] = seqs[seq].interval;
+        const len = to - from;
+        const ms = Math.max(0, ((this.rts?.simWorld.elapsed ?? c.at) - c.at) * 1000);
+        if (!c.hold && /^stand/i.test(seqs[seq].name)) frame = from + (len > 0 ? ms % len : 0);
+        else if (c.hold || ms <= len) frame = from + Math.min(ms, len);
+        else seq = -1; // a one-shot clip that has run out: back to "stand", as the model is
+      }
+    }
+    if (seq < 0) {
+      seq = seqs.findIndex((q) => /^stand$/i.test(q.name));
+      if (seq < 0) return 0;
+      frame = seqs[seq].interval[0];
+    }
+    const [from, to] = seqs[seq].interval;
+    return liftAt(rig.track, frame, from, to) * (d.scale[2] || 1);
+  }
+
+  /** The elevators that moved this frame move every kept floor with them (RtsController.floorEpoch). */
+  private updateAnimatedDecks(): void {
+    if (!this.animatedDecks.length || !this.rts) return;
+    let moved = false;
+    for (const a of this.animatedDecks) {
+      const lift = this.deckLift(a.d, a.rig);
+      if (lift !== a.last) {
+        a.last = lift;
+        moved = true;
+      }
+    }
+    if (moved) this.rts.floorMoved();
+  }
 
   /** One walkable model's triangles, or null if the install hasn't got it / it won't parse.
    *  LOD geosets are skipped for the same reason the viewer skips them when it draws: `lod`
@@ -3024,8 +3098,10 @@ export class MapViewerScene {
 
   /** A walkable model that RISES: the geosets hung whole on one bone, and that bone's linear
    *  translation (Volcano.mdx's `Tube01`; its loose rocks are on bones of their own). */
-  private readonly risingMeshes = new Map<string, { geosets: WalkableGeoset[]; track: LiftTrack } | null>();
-  private risingMesh(path: string): { geosets: WalkableGeoset[]; track: LiftTrack } | null {
+  private readonly risingMeshes = new Map<string, RisingRig | null>();
+  /** Linear keys (Volcano) or curved ones (the elevator's Bezier, `liftAt`) alike; a bone that
+   *  also turns or scales is not a lift, and is left at rest. */
+  private risingMesh(path: string): RisingRig | null {
     let out = this.risingMeshes.get(path);
     if (out !== undefined) return out;
     out = null;
@@ -3034,10 +3110,16 @@ export class MapViewerScene {
       const model = new MdlxModel();
       if (bytes) model.load(bytes);
       for (const bone of bytes ? model.bones : []) {
-        const track = bone.animations.find((a) => a.name === "KGTR" && a.interpolationType === 1);
-        const geosets = model.geosets.filter((g) => g.matrixIndices.length > 0 && Array.from(g.matrixIndices).every((i) => model.bones[i] === bone));
+        const track = bone.animations.find((a) => a.name === "KGTR");
+        if (bone.animations.some((a) => a.name === "KGRT" || a.name === "KGSC")) continue;
+        const geosets = model.geosets.filter((g) => (g.lod === 0 || g.lod === -1) && g.matrixIndices.length > 0 && Array.from(g.matrixIndices).every((i) => model.bones[i] === bone));
         if (!track || !geosets.length) continue;
-        out = { geosets: geosets.map((g) => ({ vertices: g.vertices, faces: g.faces })), track: track as unknown as LiftTrack };
+        out = {
+          geosets: geosets.map((g) => ({ vertices: g.vertices, faces: g.faces })),
+          track: track as unknown as LiftTrack,
+          sequences: model.sequences.map((q) => ({ name: q.name, interval: [q.interval[0], q.interval[1]] as [number, number] })),
+          clipIndex: new Map(),
+        };
         break;
       }
     } catch (err) {
@@ -4426,6 +4508,7 @@ export class MapViewerScene {
       userUi: this.userUi,
       userControl: this.userControl,
       destructibles: this.destructibles.map((d) => [d.id, d.life] as [number, number]),
+      destClips: this.destructibles.flatMap((d) => (d.clip ? [[d.id, d.clip.re, d.clip.at, d.clip.hold] as [number, string, number, boolean]] : [])),
       destSimIds: [...this.destSimIds],
       // The ones a SCRIPT made (`CreateDestructable`): a load lays out the MAP, which never had
       // them, and does not run `main` again — so each is written down whole, with the sim tree
@@ -4595,6 +4678,15 @@ export class MapViewerScene {
       if (d.isTree) continue;
       if (life <= 0 && was > 0) this.poseDestructibleDead(d);
       else if (life > 0 && was <= 0) this.playDestructibleClip(d, /^stand$/i, false);
+    }
+    // …and the clip the script last set, from the moment it set it: an elevator's deck stands
+    // where that clip has carried it by now (deckLift), not at the bottom of the shaft.
+    const byId = new Map(this.destructibles.map((d) => [d.id, d]));
+    for (const [id, re, at, hold] of scene.destClips ?? []) {
+      const d = byId.get(id);
+      if (!d || d.isTree) continue;
+      this.playDestructibleClip(d, new RegExp(re, "i"), hold);
+      if (d.clip) d.clip.at = at;
     }
     // Ground items, corpses and missiles in flight: each wants its model.
     for (const it of world.items.values()) void this.spawnItemModel(it.id, it.itemId, it.x, it.y);
@@ -7347,7 +7439,7 @@ export class MapViewerScene {
         const x = this.rts.simView.getUnitX(s.attachUnit);
         const y = this.rts.simView.getUnitY(s.attachUnit);
         if (x !== undefined && y !== undefined) {
-          this.sounds.moveScript(s.handleId, { x, y, z: this.rts.groundHeightAt(x, y) });
+          this.sounds.moveScript(s.handleId, { x, y, z: this.rts.floorAt(x, y) });
         }
       }
       if (s.killWhenDone && s.started && !playing) rt.destroySound(s);
@@ -7713,7 +7805,7 @@ export class MapViewerScene {
       // fills it), so this is the viewport height plain — not the FDF `/ UI_HEIGHT` scale
       // the panels are laid out with, which over-set every tag by 1/0.6 (issue #120).
       uiScale: clientH || GAME_HEIGHT,
-      groundHeight: (x, y) => rts.groundHeightAt(x, y),
+      groundHeight: (x, y) => rts.floorAt(x, y),
       unitAt: (simId) => {
         const u = rts.simView.units.get(simId);
         return u ? { x: u.x, y: u.y, flyHeight: rts.simView.getUnitFlyHeight(simId) ?? 0 } : null;
@@ -8815,7 +8907,7 @@ export class MapViewerScene {
       // along: keyed on the spot, every step he took was a new field and the loop restarted.
       const key = f.follow ? `${f.code}|u${f.casterId}` : `${f.code}|${Math.round(f.x)}|${Math.round(f.y)}`;
       live.add(key);
-      const at = { x: f.x, y: f.y, z: this.rts!.groundHeightAt(f.x, f.y) };
+      const at = { x: f.x, y: f.y, z: this.rts!.floorAt(f.x, f.y) };
       if (!this.fieldLoops.has(key)) {
         this.fieldLoops.add(key);
         this.sounds?.setPathLoop(key, wav, true, at, FIELD_LOOP_GAIN[f.code]);
@@ -8847,7 +8939,7 @@ export class MapViewerScene {
     this.loc3[1] = u.y;
     // A flyer wears its art at ITS height, not on the terrain under it — the same
     // ground + flyHeight the lightning overlay anchors a bolt's ends with.
-    this.loc3[2] = this.rts!.groundHeightAt(u.x, u.y) + (this.rts!.simView.getUnitFlyHeight(unitId) ?? 0) + zOff;
+    this.loc3[2] = this.rts!.floorAt(u.x, u.y) + (this.rts!.simView.getUnitFlyHeight(unitId) ?? 0) + zOff;
     return true;
   }
 
@@ -8987,7 +9079,7 @@ export class MapViewerScene {
     inst.setScene(map.worldScene);
     this.loc3[0] = x;
     this.loc3[1] = y;
-    this.loc3[2] = this.rts.groundHeightAt(x, y);
+    this.loc3[2] = this.rts.floorAt(x, y);
     inst.setLocation(this.loc3);
     if (def && def.scale !== 1) inst.setUniformScale(def.scale);
     const seqs = inst.model?.sequences ?? [];
@@ -9088,10 +9180,10 @@ export class MapViewerScene {
         return {
           sx: b.sx,
           sy: b.sy,
-          sz: b.absZ ? b.sz : rts.groundHeightAt(b.sx, b.sy) + b.sz,
+          sz: b.absZ ? b.sz : rts.floorAt(b.sx, b.sy) + b.sz,
           tx: b.tx,
           ty: b.ty,
-          tz: b.absZ ? b.tz : rts.groundHeightAt(b.tx, b.ty) + b.tz,
+          tz: b.absZ ? b.tz : rts.floorAt(b.tx, b.ty) + b.tz,
           visible: !b.checkVis || this.pointVisible(b.sx, b.sy) || this.pointVisible(b.tx, b.ty),
         };
       }
@@ -9115,10 +9207,10 @@ export class MapViewerScene {
       return {
         sx,
         sy,
-        sz: rts.groundHeightAt(sx, sy) + b.sz + (src?.flyHeight ?? 0),
+        sz: rts.floorAt(sx, sy) + b.sz + (src?.flyHeight ?? 0),
         tx,
         ty,
-        tz: rts.groundHeightAt(tx, ty) + b.tz + (dst?.flyHeight ?? 0),
+        tz: rts.floorAt(tx, ty) + b.tz + (dst?.flyHeight ?? 0),
         visible,
       };
     });
@@ -9578,7 +9670,7 @@ export class MapViewerScene {
       this.loc3[0] = x;
       this.loc3[1] = y;
       // A shallow arc so it reads as thrown rather than dragged along the floor.
-      this.loc3[2] = (this.rts?.groundHeightAt(x, y) ?? 0) + Math.sin(k * Math.PI) * 60;
+      this.loc3[2] = (this.rts?.floorAt(x, y) ?? 0) + Math.sin(k * Math.PI) * 60;
       m.inst.setLocation(this.loc3);
       if (k >= 1) {
         m.inst.detach();
@@ -9762,6 +9854,7 @@ export class MapViewerScene {
     this.collectFieldCasterFx(active);
     this.collectFieldCenterFx(active);
     this.updateRisingDecks();
+    this.updateAnimatedDecks();
     this.updateSummonLoops();
     for (const [key, inst] of this.buffFx) {
       if (!active.has(key)) this.dropBuffFx(key, inst);
@@ -9849,7 +9942,7 @@ export class MapViewerScene {
         else inst.hide();
         this.loc3[0] = sx;
         this.loc3[1] = sy;
-        this.loc3[2] = this.rts!.groundHeightAt(sx, sy);
+        this.loc3[2] = this.rts!.floorAt(sx, sy);
         inst.setLocation(this.loc3);
         // …and TURNED to face the mine. The mark is not radially symmetric: it is a broken
         // ring whose open side — the straight bar the runes hang off — is the side the
@@ -10051,7 +10144,7 @@ export class MapViewerScene {
       const host = this.rts?.unitInstance(u.id) as unknown as SpawnInstance | undefined;
       this.loc3[0] = u.x;
       this.loc3[1] = u.y;
-      this.loc3[2] = (host?.localLocation[2] ?? this.rts!.groundHeightAt(u.x, u.y)) + lift;
+      this.loc3[2] = (host?.localLocation[2] ?? this.rts!.floorAt(u.x, u.y)) + lift;
       inst.setLocation(this.loc3);
     }
   }
@@ -10287,7 +10380,7 @@ export class MapViewerScene {
       const u = this.rts?.simView.units.get(simId);
       if (wav && u) {
         this.carrierLoops.add(key);
-        this.sounds?.setPathLoop(key, wav, true, { x: u.x, y: u.y, z: this.rts!.groundHeightAt(u.x, u.y) });
+        this.sounds?.setPathLoop(key, wav, true, { x: u.x, y: u.y, z: this.rts!.floorAt(u.x, u.y) });
       }
     }
     // The Death clip is STARTED EARLY, so that the body it sets down touches the ground on the
@@ -10370,7 +10463,7 @@ export class MapViewerScene {
         const wav = this.summonLoopByType.get(u.typeId);
         if (!wav || u.hp <= 0 || rts.unitHidden(u.id)) continue;
         const key = `sumloop|${u.id}`;
-        const at = { x: u.x, y: u.y, z: rts.groundHeightAt(u.x, u.y) };
+        const at = { x: u.x, y: u.y, z: rts.floorAt(u.x, u.y) };
         live.add(key);
         if (!this.summonLoops.has(key)) {
           this.summonLoops.add(key);
@@ -10394,14 +10487,14 @@ export class MapViewerScene {
   private carrierSound(ride: { inst: SpawnInstance; path: string; simId: number }, from: number, to: number): void {
     const u = this.rts?.simView.units.get(ride.simId);
     if (!u || this.rts?.unitHidden(ride.simId)) return;
-    this.sounds?.playModelEventsIn(ride.path, from, to, { x: u.x, y: u.y, z: this.rts!.groundHeightAt(u.x, u.y) });
+    this.sounds?.playModelEventsIn(ride.path, from, to, { x: u.x, y: u.y, z: this.rts!.floorAt(u.x, u.y) });
   }
 
   /** Sound an AnimSounds LABEL at a rider's feet (CARRIER_CLIPS `launch` / `landSound`). */
   private carrierAnimSound(ride: { simId: number }, label: string): void {
     const u = this.rts?.simView.units.get(ride.simId);
     if (!u || this.rts?.unitHidden(ride.simId)) return;
-    this.sounds?.playAnimSound(label, { x: u.x, y: u.y, z: this.rts!.groundHeightAt(u.x, u.y) });
+    this.sounds?.playAnimSound(label, { x: u.x, y: u.y, z: this.rts!.floorAt(u.x, u.y) });
   }
 
   /** The body is back on the ground: take it off the carrier, with the carrier's landing sound. */
@@ -10561,7 +10654,7 @@ export class MapViewerScene {
       if (u) {
         this.loc3[0] = u.x;
         this.loc3[1] = u.y;
-        this.loc3[2] = this.rts!.groundHeightAt(u.x, u.y);
+        this.loc3[2] = this.rts!.floorAt(u.x, u.y);
         inst.setLocation(this.loc3);
       }
     } else if (!this.buffFxLoading.has(key)) {
@@ -10628,7 +10721,7 @@ export class MapViewerScene {
     } else {
       this.loc3[0] = u.x;
       this.loc3[1] = u.y;
-      this.loc3[2] = this.rts!.groundHeightAt(u.x, u.y);
+      this.loc3[2] = this.rts!.floorAt(u.x, u.y);
       inst.setLocation(this.loc3);
     }
     // A buff model is a three-act clip — Birth, Stand, Death (verified on
@@ -10895,7 +10988,7 @@ export class MapViewerScene {
     }
     this.loc3[0] = fx.x;
     this.loc3[1] = fx.y;
-    this.loc3[2] = fx.z ?? this.rts?.groundHeightAt(fx.x, fx.y) ?? 0;
+    this.loc3[2] = fx.z ?? this.rts?.floorAt(fx.x, fx.y) ?? 0;
     inst.setLocation(this.loc3);
   }
 
@@ -11028,7 +11121,7 @@ export class MapViewerScene {
         const fx = live(id);
         if (!fx) return null;
         if (fx.hostId >= 0) return { x: 0, y: 0, z: 0 };
-        return { x: fx.x, y: fx.y, z: fx.z ?? this.rts?.groundHeightAt(fx.x, fx.y) ?? 0 };
+        return { x: fx.x, y: fx.y, z: fx.z ?? this.rts?.floorAt(fx.x, fx.y) ?? 0 };
       },
       surfaceZ: (x, y) => this.rts?.surfaceZ(x, y) ?? 0,
       unitZ: (id) => {
@@ -11136,7 +11229,7 @@ export class MapViewerScene {
     const u = fx.hostId >= 0 ? this.rts?.simView.units.get(fx.hostId) : undefined;
     const x = u?.x ?? fx.x;
     const y = u?.y ?? fx.y;
-    const z = (u ? null : fx.z) ?? this.rts?.groundHeightAt(x, y) ?? 0;
+    const z = (u ? null : fx.z) ?? this.rts?.floorAt(x, y) ?? 0;
     for (const [from, upto] of windows) this.sounds.playModelClipEvents(fx.path, from, upto, { x, y, z });
   }
 
@@ -11480,7 +11573,7 @@ export class MapViewerScene {
     } else if (caster) {
       sx = caster.x;
       sy = caster.y;
-      sz = this.rts!.groundHeightAt(caster.x, caster.y) + 90;
+      sz = this.rts!.floorAt(caster.x, caster.y) + 90;
     } else return;
     ball.setParent?.(null); // detach from orbit and fly free
     this.loc3[0] = sx;
@@ -11491,7 +11584,7 @@ export class MapViewerScene {
     const t = targetId ? world.units.get(targetId) : null;
     const dtx = t ? t.x : tx;
     const dty = t ? t.y : ty;
-    const dtz = this.rts!.groundHeightAt(dtx, dty) + (t ? 60 : 30); // aim at the body, or just off the ground
+    const dtz = this.rts!.floorAt(dtx, dty) + (t ? 60 : 30); // aim at the body, or just off the ground
     const dist = Math.hypot(dtx - sx, dty - sy);
     const sphere = caster ? this.sphereDef(caster.typeId) : null;
     rig.thrown.push({
@@ -12111,6 +12204,7 @@ export class MapViewerScene {
    *  same `revertEnd` a flinch uses. Looped, the thing rebuilds itself for the rest of the
    *  match while its collider has long since been standing. */
   private playDestructibleClip(d: MapDestructible, re: RegExp, hold: boolean): void {
+    d.clip = { re: re.source, at: this.rts?.simWorld.elapsed ?? 0, hold }; // an elevator's deck follows it (deckLift)
     const map = this.viewer.map;
     if (!map) return;
     const w = this.destWidget(d, map.doodads as unknown as HideableWidget[]);
@@ -12807,7 +12901,7 @@ export class MapViewerScene {
       // (rts.playImpacts gates the shooter's own gunshot by the same test). The MODEL is
       // still created — a missile is the one effect that travels, so it is hidden and shown
       // per frame as it crosses the fog line rather than being dropped at birth.
-      if (this.pointVisible(p.x, p.y) && this.rts!.swarmSoundDue(p.art, "launch")) this.sounds?.playMissile(p.art, "launch", { x: p.x, y: p.y, z: this.rts!.groundHeightAt(p.x, p.y) + p.z }); // fire/whoosh/gunshot as it launches
+      if (this.pointVisible(p.x, p.y) && this.rts!.swarmSoundDue(p.art, "launch")) this.sounds?.playMissile(p.art, "launch", { x: p.x, y: p.y, z: this.rts!.floorAt(p.x, p.y) + p.z }); // fire/whoosh/gunshot as it launches
       this.projectileLoading.add(p.id);
       void this.loadProjectile(p.id, p.art);
     }
@@ -12929,7 +13023,7 @@ export class MapViewerScene {
     this.projectileArt.delete(id);
     if (art && this.missileHitArts.has(art.toLowerCase()) && this.pointVisible(x, y)) {
       const w = this.sounds?.modelClipWindow(art, "death");
-      if (w) this.sounds?.playModelEventsIn(art, w[0], w[1], { x, y, z: this.rts!.groundHeightAt(x, y) + z });
+      if (w) this.sounds?.playModelEventsIn(art, w[0], w[1], { x, y, z: this.rts!.floorAt(x, y) + z });
     }
     // …and the SPELL sound a missile parks in its own Death, for every missile and under the
     // same rule. Healing Spray's bottles are why: `SNDXSHSI` on HealBottleMissile.mdx's Death
@@ -12937,7 +13031,7 @@ export class MapViewerScene {
     // wave landing, and the bottles are thrown at a SPOT (SimWorld.spawnSpotMissile), so no
     // HIT ever comes to voice them the way rts.playImpacts voices an arrow. Nothing else plays
     // an S event, so this cannot double one (Sounds.playModelSpellEventsIn).
-    if (art && this.pointVisible(x, y)) this.sounds?.playModelSpellEventsIn(art, "death", { x, y, z: this.rts!.groundHeightAt(x, y) + z });
+    if (art && this.pointVisible(x, y)) this.sounds?.playModelSpellEventsIn(art, "death", { x, y, z: this.rts!.floorAt(x, y) + z });
     const inst = this.projectileInsts.get(id);
     if (!inst) return;
     this.projectileInsts.delete(id);
@@ -13254,7 +13348,7 @@ export class MapViewerScene {
     const dpr = this.canvas.width / this.canvas.clientWidth || 1;
     this.world3[0] = wx;
     this.world3[1] = wy;
-    this.world3[2] = this.rts.groundHeightAt(wx, wy);
+    this.world3[2] = this.rts.floorAt(wx, wy);
     (scene.camera as unknown as RtsHost["camera"]).worldToScreen(this.screen3, this.world3, scene.viewport);
     const sx = this.screen3[0] / dpr;
     const sy = (this.canvas.height - this.screen3[1]) / dpr;
@@ -18148,7 +18242,7 @@ export class MapViewerScene {
       let n = 0;
       for (const id of u.garrison) if (!before.includes(id) && alive(id)) n++; // boarded
       for (const id of before) if (!u.garrison.includes(id) && alive(id) && !view.units.get(id)!.inBurrow) n++; // stepped off
-      const at = { x: u.x, y: u.y, z: this.rts!.groundHeightAt(u.x, u.y) };
+      const at = { x: u.x, y: u.y, z: this.rts!.floorAt(u.x, u.y) };
       for (let i = 0; i < n; i++) this.sounds.playAbilitySound(label, at);
     }
     for (const id of seen.keys()) if (!now.has(id)) seen.delete(id);
@@ -18527,7 +18621,7 @@ export class MapViewerScene {
     // Grab the building's position BEFORE the authority removes it, for the explosion. This
     // is a read; the refund and the removal both belong to `execute`.
     const b = this.rts.simView.units.get(buildingId);
-    const fx = b ? { x: b.x, y: b.y, z: this.rts.groundHeightAt(b.x, b.y) } : null;
+    const fx = b ? { x: b.x, y: b.y, z: this.rts.floorAt(b.x, b.y) } : null;
     if (!this.rts.execute(this.localPlayer, { c: "cancelbuild", buildingId })) return;
     if (fx) void this.spawnEffect(CANCEL_FX[this.localRace], fx.x, fx.y, fx.z);
   }
@@ -19325,7 +19419,7 @@ export class MapViewerScene {
       // AoI filter has already dropped the missiles this client has no business hearing, so
       // this is belt and braces — but a client's own grid is the one that must answer here,
       // exactly as it does for the flight itself (updateProjectiles).
-      if (this.pointVisible(p.x, p.y) && this.rts!.swarmSoundDue(p.art, "launch")) this.sounds?.playMissile(p.art, "launch", { x: p.x, y: p.y, z: this.rts!.groundHeightAt(p.x, p.y) + p.z });
+      if (this.pointVisible(p.x, p.y) && this.rts!.swarmSoundDue(p.art, "launch")) this.sounds?.playMissile(p.art, "launch", { x: p.x, y: p.y, z: this.rts!.floorAt(p.x, p.y) + p.z });
       this.projectileLoading.add(p.id);
       void this.loadProjectile(p.id, p.art);
     }
@@ -19453,7 +19547,7 @@ export class MapViewerScene {
       // any unit and would have played whatever that unit's model happened to key.
       // It is the Birth clip's event and not "any" A event (playModelBirthSound): the Tornado's
       // model keys its Birth AND its Death, and landed to the sound of dying half the time.
-      else if (!s.illusion && !s.swarm && this.pointVisible(sx, sy)) this.sounds?.playModelBirthSound(d.model, { x: sx, y: sy, z: this.rts!.groundHeightAt(sx, sy) });
+      else if (!s.illusion && !s.swarm && this.pointVisible(sx, sy)) this.sounds?.playModelBirthSound(d.model, { x: sx, y: sy, z: this.rts!.floorAt(sx, sy) });
       {
         // Made on THIS step (spawnUnitNow); its Birth clip, and the spawn lock that clip times,
         // wait for the body (`summonBirth`).
@@ -20451,7 +20545,7 @@ export class MapViewerScene {
           const t = fx.targetId ? world.units.get(fx.targetId) : null;
           const x = t ? t.x : fx.x;
           const y = t ? t.y : fx.y;
-          const z = this.rts!.groundHeightAt(x, y);
+          const z = this.rts!.floorAt(x, y);
           // …and it FOLLOWS that unit for as long as it plays: `fx.z` is then a local height
           // above the unit's feet rather than above the ground it was cast on (followedFxPos).
           void this.spawnEffect(fx.art, x, y, z + (fx.z || 0), fx.life ?? 2, fx.anim, t ? fx.targetId : 0, fx.z || 0, fx.attach);
@@ -20508,13 +20602,13 @@ export class MapViewerScene {
           const casterSeen = !caster || this.pointVisible(caster.x, caster.y);
           if (casterSeen) this.rts!.playCastAnim(c.casterId, c.code, c.hold, c.loop, c.abilityId);
           if (casterSeen && caster && GESTURE_SOUNDED.has(c.code)) {
-            this.sounds?.playModelAbilityEvent(this.rts!.renderedModelPath(c.casterId), c.code, { x: caster.x, y: caster.y, z: this.rts!.groundHeightAt(caster.x, caster.y) });
+            this.sounds?.playModelAbilityEvent(this.rts!.renderedModelPath(c.casterId), c.code, { x: caster.x, y: caster.y, z: this.rts!.floorAt(caster.x, caster.y) });
           }
           // A delayed-strike spell drops its "beware" art as the wind-up STARTS, and the
           // sound rides that model: FlameStrikeTarget.mdx fires its SND…AHFT event at frame
           // 0 of its birth clip, so Flame Strike's rising howl begins with the cast point's
           // timer — not 1.33s later at ignition (which sounds the pillar's own AHFS event).
-          if (c.warnArt && this.pointVisible(c.tx, c.ty)) this.sounds?.playModelSound(c.warnArt, { x: c.tx, y: c.ty, z: this.rts!.groundHeightAt(c.tx, c.ty) });
+          if (c.warnArt && this.pointVisible(c.tx, c.ty)) this.sounds?.playModelSound(c.warnArt, { x: c.tx, y: c.ty, z: this.rts!.floorAt(c.tx, c.ty) });
           // Blood Mage: hurl one orbiting sphere at Flame Strike / Banish targets (issue #37).
           if (casterSeen && MapViewerScene.SPHERE_THROW_CODES.has(c.code) && caster && this.hasSpheres(caster.typeId))
             this.throwSphere(c.casterId, c.tx, c.ty, c.targetId);
@@ -20526,7 +20620,7 @@ export class MapViewerScene {
           const def = this.abilities.get(c.abilityId);
           if (!def) continue;
           const caster = world.units.get(c.casterId);
-          const at = caster ? { x: caster.x, y: caster.y, z: this.rts!.groundHeightAt(caster.x, caster.y) } : undefined;
+          const at = caster ? { x: caster.x, y: caster.y, z: this.rts!.floorAt(caster.x, caster.y) } : undefined;
           // Target → caster → special first (the effect the player is looking at), then the
           // three carriers a spell that names NO art of its own falls back on: its own
           // `Effectart` (Silence's SilenceAreaBirth → Silence1.wav), its effect object's
@@ -20610,7 +20704,7 @@ export class MapViewerScene {
           const h = world.units.get(lu.unitId);
           // The nova rides the hero — it is played ON him, and a hero who levels mid-fight
           // keeps fighting while it burns.
-          if (h) void this.spawnEffect(LEVEL_UP_FX, h.x, h.y, this.rts!.groundHeightAt(h.x, h.y), 1.5, undefined, lu.unitId);
+          if (h) void this.spawnEffect(LEVEL_UP_FX, h.x, h.y, this.rts!.floorAt(h.x, h.y), 1.5, undefined, lu.unitId);
         }
         // Summoned / raised units — create their models on the nearest free tile (in front
         // of the caster, or ON the targeted point for a ward — see summonSpot), play their
@@ -20645,7 +20739,7 @@ export class MapViewerScene {
           // An enemy hero drinking a tome in the fog neither glows nor chimes: the pickup is
           // an event at a place, and the place is one we have no eyes on.
           if (!this.pointVisible(u.x, u.y)) continue;
-          const at = { x: u.x, y: u.y, z: this.rts!.groundHeightAt(u.x, u.y) };
+          const at = { x: u.x, y: u.y, z: this.rts!.floorAt(u.x, u.y) };
           // The tome effects are a single 900ms Birth clip with no Death, so they are
           // reaped on a timer rather than by a clip ending.
           if (p.art) void this.spawnEffect(p.art, at.x, at.y, at.z, 1.5, undefined, p.unitId);
