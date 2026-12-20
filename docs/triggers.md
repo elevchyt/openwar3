@@ -1894,7 +1894,7 @@ twelve forces would otherwise ally Neutral Hostile to a real side.
 `ShowInterface(false)` is not just the letterbox. Three surfaces answer to it, and only the first
 did: the HUD's widget layer (`GameHud`), the console CHROME (`ui/consoleUi.ts` — the bottom band
 AND the top strip with the resource readout and the Quests/Menu/Allies/Chat buttons), and the
-world-layer status bars (floating health and mana, built in
+world-layer status bars (floating health, mana, and the hero level badge, built in
 `RtsController.updateHealthBars`). All three are driven off the same `interfaceShown && userUi`
 pair in `MapViewerScene.syncHudVisible`.
 

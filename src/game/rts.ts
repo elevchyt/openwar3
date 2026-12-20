@@ -79,7 +79,7 @@ import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
 import type { SoundBoard, SoundCategory } from "../audio/sounds";
 import type { ModelTops } from "../render/modelExtents";
-import { WorldOverlays, healthBarsVisibility, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
+import { WorldOverlays, healthBarsVisibility, heroStatusBars, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
 import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
 import { mobilePerf } from "../render/mobilePerf";
@@ -13165,7 +13165,7 @@ export class RtsController {
     const specs: BarSpec[] = [];
     // A cinematic takes the WHOLE interface, not just the console. `ShowInterface(false)` is
     // the letterbox, and what it hides is everything the player normally reads off the
-    // screen - the floating health and mana bars included. They are
+    // screen — the floating health and mana bars and the hero level badge included. They are
     // drawn in the world layer rather than in the HUD, so hiding the HUD left them stranded
     // over a scene that is meant to look like a film: bars over every Watcher through
     // Maiev's opening lines. Same switch, honoured in the one place that builds them.
@@ -13192,6 +13192,9 @@ export class RtsController {
     }
     const showAll = visibility === "always" ? !this.altHeld : visibility === "off" ? this.altHeld : false;
     const onlyMissing = visibility === "damaged";
+    // "Use special hero status bars" (PR #488): off, a hero wears the plain bar every other unit
+    // does — no panel, no level square — and so the panel's exception below does not apply.
+    const heroPanels = heroStatusBars();
     for (const e of this.entries) {
       const hovered = !onlyMissing && e.simId === this.hovered;
       if (!showAll && !onlyMissing && !hovered) continue;
@@ -13230,11 +13233,16 @@ export class RtsController {
       if (u.building && ((u.neutralPassive && u.invulnerable) || this.registry.get(e.typeId)?.abilities.includes("Avul"))) continue;
       // "Only damaged or missing mana": each bar answers for itself — a health bar over a body
       // that has LOST health, a mana bar over one that has SPENT mana, both when both, and
-      // nothing at all when neither; heroes get the same rule. The tiny tolerance is float
-      // noise, not a threshold: regeneration lands on the maximum and is clamped there.
+      // nothing at all when neither. A HERO wearing its panel is the exception: the panel is one
+      // piece (level, health, mana), so either loss shows the WHOLE of it — the developer's rule
+      // (2026-12-16); half a hero panel read as a broken one. A hero on the plain bar follows
+      // the per-bar rule. The tiny tolerance is float noise, not a threshold: regeneration lands
+      // on the maximum and is clamped there.
       const hpMissing = u.hp < u.maxHp - 1e-6;
       const manaMissing = u.maxMana > 0 && u.mana < u.maxMana - 1e-6;
       if (onlyMissing && !hpMissing && !manaMissing) continue;
+      const panel = heroPanels && e.isHero;
+      const filtered = onlyMissing && !panel;
       const row = this.allyAbilityRow(u, e.typeId);
       specs.push({
         x: e.lerpX ?? u.x,
@@ -13248,9 +13256,13 @@ export class RtsController {
         selRadius: e.selRadius,
         selScale: e.selRadius / SEL_RADIUS_PER_SCALE,
         hpFrac: u.maxHp > 0 ? Math.max(0, Math.min(1, u.hp / u.maxHp)) : 0,
-        hpShown: !onlyMissing || hpMissing,
+        hpShown: !filtered || hpMissing,
         manaFrac: u.maxMana > 0 ? Math.max(0, Math.min(1, u.mana / u.maxMana)) : null,
-        manaShown: !onlyMissing || manaMissing,
+        manaShown: !filtered || manaMissing,
+        // Read the LIVE level from the sim unit (u.level) — e.level is the spawn-time
+        // level and doesn't track level-ups.
+        level: panel && u.level > 0 ? u.level : null,
+        isHero: e.isHero,
         // Who is INSIDE it — the Orc Burrow's peons and the Entangled Gold Mine's wisps. WC3
         // shows the hold as a row of slots under the health bar, and only while something is
         // in there: an empty burrow floats an ordinary bar like any other building. The slot

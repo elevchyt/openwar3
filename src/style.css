@@ -398,10 +398,10 @@ body.in-game {
 html body.loading-screen,
 html body.loading-screen * { cursor: none !important; }
 
-/* Floating status bars above EVERY visible unit (always-on, WC3-style): an HP bar
-   and a mana bar directly below it (when the unit has mana). Width is set inline,
-   relative to the unit's on-screen size. The selection/hover RING is a separate
-   flat 3D model on the terrain. */
+/* Floating status bars above EVERY visible unit (always-on, WC3-style): a hero
+   level badge (left), an HP bar, and a mana bar below (when the unit has mana).
+   Width is set inline, relative to the unit's on-screen size. The selection/
+   hover RING is a separate flat 3D model on the terrain. */
 .unit-hpbar {
   /* Absolute inside #world-layer, anchored at its origin and moved by TRANSFORM — the whole
      position, centring included, is written by render/worldOverlays.ts as one `transform`.
@@ -415,12 +415,45 @@ html body.loading-screen * { cursor: none !important; }
   top: 0;
   display: flex;
   align-items: center;
+  gap: 2px;
   pointer-events: none;
   z-index: 2;
 }
+/* A HERO's bar is one panel, as the original draws it (matched by eye to footage of the
+   client — no file describes it): the level in a dark square on the left, health over mana on
+   the right, and a gold frame round the whole of it that also divides the parts. The frame is
+   the root's own background showing through the gaps and the padding, so a divider is a GAP,
+   not a border. Colours are ours — the HUD's `--gold`, lit at the top and shaded at the
+   bottom like the clip's metal — and every size is a var render/worldOverlays.ts writes off the
+   viewport (`--hero-frame`, `--herobar-h`, …). `is-hero` is toggled with the level badge. */
+.unit-hpbar.is-hero {
+  gap: var(--hero-frame, 2px);
+  padding: var(--hero-frame, 2px);
+  align-items: stretch;
+  background: linear-gradient(to bottom, #f3dc9a 0%, var(--gold) 30%, #a8843e 75%, #7a5c28 100%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
+}
+.unit-hpbar.is-hero .unit-hpbar-bars { gap: var(--hero-frame, 2px); }
+.unit-hpbar.is-hero .unit-hpbar-track { height: var(--herobar-h, 8px); }
+/* On a hero the gold divider is the gap between the two bars, so no extra margin. */
+.unit-hpbar.is-hero .unit-hpbar-manatrack {
+  height: var(--heromana-h, 6px);
+  margin-top: 0;
+}
+.unit-hpbar-level {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--hero-level-w, 19px);
+  font: 700 var(--hero-level-font, 12px)/1 var(--game-font);
+  color: #fff;
+  text-shadow: 0 1px 1px #000;
+  background: #2a2622;
+}
+.unit-hpbar-level[hidden] { display: none; } /* an author `display` outranks the UA's [hidden] */
 /* `relative` so the ally-hero spell row (.unit-hpbar-abils) can hang above the bars from
    their own left edge without being in their flow — see that rule. */
-.unit-hpbar-bars { position: relative; display: flex; flex-direction: column; gap: 0; }
+.unit-hpbar-bars { position: relative; display: flex; flex-direction: column; gap: 1px; }
 /* The frame. WC3 draws it solid black, 1px above and below the fill and 2px at each end
    (measured off the real client) — the empty stretch of a bar IS this frame showing. */
 .unit-hpbar-track {
@@ -445,12 +478,17 @@ html body.loading-screen * { cursor: none !important; }
 .unit-hpbar-fill[data-state="yellow"] { background-color: #c8c800; }
 .unit-hpbar-fill[data-state="red"] { background-color: #c80000; }
 .unit-hpbar-mana { background-color: #008ace; }
-/* A unit's mana bar is thinner than its health, in a frame of its own directly under it
-   (no gap between the two tracks). */
+/* A unit's mana bar is thinner than its health, in a frame of its own a small gap below it
+   (as the original draws a caster's pair). The gap is the column's 1px plus this margin, so
+   it widens with the viewport like everything else (`--manabar-gap`, never under 2px). */
 .unit-hpbar-manatrack {
   height: var(--manabar-h, 5px);
-  margin-top: 0;
+  margin-top: calc(var(--manabar-gap, 1px) - 1px);
 }
+/* "Use special hero status bars" OFF (render/worldOverlays.ts heroStatusBars, PR #488): no hero
+   panel, and every unit's tracks — health, mana, a garrison's slots — stacked with no gap. */
+html.plain-statbars .unit-hpbar-bars { gap: 0; }
+html.plain-statbars .unit-hpbar-manatrack { margin-top: 0; }
 /* "Bars Visibility: Only damaged or missing mana" (issue #401) can leave either bar undrawn —
    but it is made INVISIBLE, never removed (render/worldOverlays.ts syncBars), so the pair keeps
    one box and neither bar moves when the other appears. */
@@ -503,7 +541,8 @@ body.hud-statbar-skinned .unit-hpbar-slot .unit-hpbar-fill {
    .no-mana). Both rules are restated at this size rather than shared, because a 14px icon
    wants its own type size and its own sweep opacity, not the console's. */
 .unit-hpbar-abils {
-  /* Against the BARS, so the row begins where the health bar does. Absolute,
+  /* Against the BARS, so the row begins where the health bar does — clear of the level badge
+     to its left — and runs right from there, rather than being centred on the bar. Absolute,
      so a hero learning a skill never shifts the bar underneath it. */
   position: absolute;
   left: 0;

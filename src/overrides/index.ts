@@ -220,6 +220,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "ConfineMouseLabel", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultCheckBox", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultLabel", into: "GameplayPanel" },
+    { frame: "HeroStatusBarsCheckBox", into: "GameplayPanel" },
+    { frame: "HeroStatusBarsLabel", into: "GameplayPanel" },
     { frame: "BarsVisibilityLabel", into: "GameplayPanel" },
     { frame: "BarsVisibilityBackdrop", into: "GameplayPanel" },
     { frame: "HealthBarStyleLabel", into: "GameplayPanel" },
@@ -342,6 +344,8 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "HotkeyEditorButton", into: "GameplayPanel" },
     { frame: "ShowHotkeysCheckBox", into: "GameplayPanel" },
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
+    { frame: "HeroStatusBarsCheckBox", into: "GameplayPanel" }, // under it (PR #488)
+    { frame: "HeroStatusBarsLabel", into: "GameplayPanel" },
     // "Maximum Zoom:" (render/zoomRange.ts): caption, slider, and the edit box beside it — each
     // after its anchor.
     { frame: "MaxZoomLabel", into: "GameplayPanel" },
