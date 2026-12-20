@@ -231,7 +231,10 @@ if (verify) {
         const s = window.openwar3.mapScene(), p = s.replayPlayback;
         return { t: s.simTick - s.replayTick0, last: p.lastTick, checks: p.replay.checks.length, passed: p.nextCheck, parted: p.divergedAt, hz: s.simHz };
       })()`);
-      if (playback.parted !== null || playback.t >= playback.last) break;
+      // Every check compared, or it parted. The last check can sit a few steps past the last
+      // input, so the end of the inputs is not the end of the checking.
+      if (playback.parted !== null || playback.passed >= playback.checks) break;
+      if (playback.t >= playback.last + 30 * playback.hz) break; // past the end, and no more come
       if (Date.now() > until) throw new Error("the playback did not finish");
       await sleep(2000);
     }

@@ -33,9 +33,10 @@ export function liveHost(rts: RtsController, leave: (seat: number) => void): Dri
 /** The same match, as the steerer sees it (steer.ts): its units, banks, fallen heroes and
  *  research, and the controller's own recorded `fix`. */
 export function liveSteerHost(rts: RtsController): SteerHost {
-  const { sim } = rts.seatDriverParts();
+  const { sim, tech } = rts.seatDriverParts();
   return {
     units: () => sim.units.values(),
+    upgradesTo: (type) => tech.upgradesTo(type),
     bank: (p) => sim.stashOf(p),
     fallenHeroes: (p) => sim.fallenHeroesOf(p),
     researchLevel: (p, tech) => sim.tech?.researchLevel(p, tech) ?? 0,

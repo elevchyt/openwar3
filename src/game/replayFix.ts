@@ -35,6 +35,10 @@ export function applyFix(rts: RtsController, player: number, fix: Fix): boolean 
       h.mana = Math.max(0, Math.min(h.maxMana, fix.mana));
       return true;
     }
+    case "morph": {
+      const b = sim.units.get(fix.unit);
+      return !!b && b.owner === player && sim.finishUpgrade(b.id, fix.type);
+    }
     case "kill":
       return sim.killUnit(fix.unit);
     case "spawn": {

@@ -47,7 +47,8 @@ The `.o3r` is an ordinary OpenWar3 replay: it plays back the same every time, wi
 - **With one**, the match is also STEERED: every 0.8 game seconds the steerer compares each
   seat with the original's state and corrects what differs — the bank, each hero's level,
   experience, life, mana, death and belt, the count of each kind of unit, buildings the original
-  lost, research — and each correction is written into the `.o3r` as an input
+  lost, buildings it had (placed where its player ordered them, out of the `.w3g`), hall upgrades,
+  research — and each correction is written into the `.o3r` as an input
   ([`src/game/replayFix.ts`](../../src/game/replayFix.ts)). `match.convert.json` counts them; the
   count is how far OpenWar3's match tried to drift.
 

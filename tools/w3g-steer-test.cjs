@@ -48,6 +48,7 @@ const host = {
   bank: () => bank,
   fallenHeroes: () => fallen,
   researchLevel: () => research,
+  upgradesTo: (t) => ({ htow: ["hkee"], hkee: ["hcas"] })[t] ?? [],
   fix: (p, f) => {
     fixes.push({ p, ...f });
     // Apply what the next sample would see, as the game does.
@@ -57,10 +58,11 @@ const host = {
       units.delete(f.unit);
       if (u?.isHero) fallen.push({ id: u.id, typeId: u.typeId });
     }
-    if (f.f === "spawn") unit(f.type, f.x, f.y);
+    if (f.f === "spawn") unit(f.type, f.x, f.y, f.type === "hbar" ? { building: { constructionLeft: 0 } } : {});
+    if (f.f === "morph") units.get(f.unit).typeId = f.type;
     if (f.f === "revive") {
       fallen.splice(fallen.findIndex((x) => x.id === f.unit), 1);
-      units.set(f.unit, { ...hero, id: f.unit, hp: 575, level: 2, xp: 200, mana: 285, maxHp: 650, maxMana: 285, inventory: hero.inventory });
+      units.set(f.unit, { ...hero, id: f.unit, hp: 650, level: 2, xp: 200, mana: 285, maxHp: 650, maxMana: 285, inventory: hero.inventory });
     }
     if (f.f === "hero") Object.assign(units.get(f.unit), { level: f.level, xp: f.xp, hp: f.hp, mana: f.mana });
     if (f.f === "research") research = f.level;
@@ -95,9 +97,20 @@ const w3ga = parseW3ga([
   // The hero dies there; then stands again.
   "13000 h 0 0 Hpal 2 200 0 650 200 285 0 0 0 0 1 0 0 0 0 7000",
   "20000 h 0 0 Hpal 2 200 650 650 285 285 0 0 0 0 1 0 0 0 0 7000",
+  // The original's hall is a Keep now, and a finished Barracks stands; ours has neither.
+  "22000 st 0 hkee/100/0 hbar/100/0",
+  "26500 s 0 600 200 10 20 100 0 0 0 0 0 100",
+  "27000 s 0 600 200 10 20 100 0 0 0 0 0 100",
 ].join("\n"));
 
-const s = new Steerer(host, w3ga, new Map([[0, 3]]));
+// The .w3g's build orders for our seat 3: a Barracks first ordered right beside the hall (a
+// plot our hall now covers, so passed over), then at a free spot.
+const sites = new Map([[3, [
+  { ms: 14000, type: "hbar", x: 40, y: 0 },
+  { ms: 15000, type: "hbar", x: 2000, y: 500 },
+  { ms: 30000, type: "hbar", x: 3000, y: 500 },
+]]]);
+const s = new Steerer(host, w3ga, new Map([[0, 3]]), sites);
 const at = (ms) => {
   fixes.length = 0;
   s.tick(ms);
@@ -125,7 +138,13 @@ check("Riflemen the original had are made beside… nothing of theirs here, so a
 ]);
 check("the hero dies when the original's does", at(13000).filter((f) => f.f === "kill"), [{ f: "kill", unit: hero.id }]);
 check("…and is revived at the hall when the original's stands again", at(20000).filter((f) => f.f === "revive"), [{ f: "revive", unit: hero.id, x: hall.x, y: hall.y }]);
-check("the stats count each kind", s.stats, { bank: 4, hero: 1, kill: 3, spawn: 2, revive: 1, slot: 1, research: 1 });
+check("a hall the original has upgraded waits out the grace too", at(22000).filter((f) => f.f !== "bank"), []);
+check("…then is UPGRADED, never destroyed; the Barracks is made at the first free plot ordered so far", at(26500).filter((f) => f.f !== "bank"), [
+  { f: "morph", unit: hall.id, type: "hkee" },
+  { f: "spawn", type: "hbar", x: 2000, y: 500 },
+]);
+check("…and neither is done twice", at(27000).filter((f) => f.f !== "bank"), []);
+check("the stats count each kind", s.stats, { bank: 4, hero: 1, morph: 1, kill: 3, spawn: 3, revive: 1, slot: 1, research: 1 });
 
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

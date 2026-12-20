@@ -8,6 +8,9 @@ export type Fix =
   /** A hero's level, experience, life and mana, set to the original's. A level only ever rises
    *  (the sim takes no level away); hp and mana are clamped to the pool. */
   | { f: "hero"; unit: number; level: number; xp: number; hp: number; mana: number }
+  /** A building the original had upgraded and ours had not (or not yet): finished in place,
+   *  rather than destroyed as a building the original no longer had. */
+  | { f: "morph"; unit: number; type: string }
   /** A unit the original lost and ours did not: killed (the sim's own death, corpse and all). */
   | { f: "kill"; unit: number }
   /** A unit the original had and ours had lost: made where `x,y` is (the seat's own army of that

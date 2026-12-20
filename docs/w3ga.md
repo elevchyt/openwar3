@@ -153,8 +153,12 @@ original and corrects what differs.
 | bank | set to the original's whenever it differs |
 | heroes | paired by type, in the order they came; level and experience raised, life and mana set when more than 10 % / 20 % of the pool apart, killed when the original's is dead, revived at the hall when it stands, each belt slot set; one the original had and ours never trained is made after 20 s |
 | units | by kind (`ut`): ours above the original's count for 4 s — the most wounded are killed; below — the missing ones are made beside the others of that kind, else at the hall |
-| buildings | a finished one the original no longer had is destroyed after 4 s; a missing one is not made (where it stood is not in the file) |
+| buildings | after 4 s: one of ours whose next tier the original has instead (our Town Hall, its Keep) is UPGRADED in place; one the original no longer had is destroyed; a FINISHED one the original had and ours never began is made at the spot its player ordered it built — the `.w3ga` has no positions, the `.w3g`'s build order does (`src/w3g/sites.ts`) |
 | research | a level the original reached is granted, with its unit swap |
+
+The upgrade rule exists because the API lists a hall under its OLD type while it upgrades and under
+the new one when it is done: a Keep finished four seconds later here than there used to read as
+"a Town Hall the original no longer has", and was destroyed.
 
 Every correction is an INPUT of the `.o3r`: a `fix` event (`src/game/replay.ts`), applied by
 [`src/game/replayFix.ts`](../src/game/replayFix.ts) both when it is made and on playback. It

@@ -13,6 +13,7 @@ import type { Race } from "../data/races";
 import { ReplayDriver } from "./driver";
 import { parseW3g, type W3gReplay } from "./index";
 import { liveHost, liveSteerHost } from "./live";
+import { buildSites } from "./sites";
 import { Steerer } from "./steer";
 import { buildTimeline, type Timeline } from "./timeline";
 import { parseW3ga, type W3ga } from "./w3ga";
@@ -161,7 +162,7 @@ export function attachW3g(m: W3gMatch, seats: Map<number, number>, attach: (make
   const lost = m.replay.stream.leaves.find((l) => l.reason === 7 && seats.has(l.player));
   const end = lost ? { ms: lost.ms, loser: lost.player } : null;
   return attach((rts, leave) => {
-    const steer = m.w3ga ? new Steerer(liveSteerHost(rts), m.w3ga, w3gaSeats(m, m.w3ga, seats)) : null;
+    const steer = m.w3ga ? new Steerer(liveSteerHost(rts), m.w3ga, w3gaSeats(m, m.w3ga, seats), buildSites(m.timeline, seats)) : null;
     return new ReplayDriver(liveHost(rts, leave), m.timeline, seats, end, steer);
   });
 }

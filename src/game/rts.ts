@@ -1802,8 +1802,8 @@ export class RtsController {
   seatDriver: { tick(dt: number): void } | null = null;
 
   /** What a seat driver is handed: the sim and the object tables it translates against. */
-  seatDriverParts(): { sim: SimWorld; registry: UnitRegistry; abilities: AbilityRegistry; items: ItemRegistry; upgrades: UpgradeRegistry } {
-    return { sim: this.sim, registry: this.registry, abilities: this.abilities, items: this.items, upgrades: this.upgrades };
+  seatDriverParts(): { sim: SimWorld; registry: UnitRegistry; abilities: AbilityRegistry; items: ItemRegistry; upgrades: UpgradeRegistry; tech: TechRegistry } {
+    return { sim: this.sim, registry: this.registry, abilities: this.abilities, items: this.items, upgrades: this.upgrades, tech: this.tech };
   }
 
   /**

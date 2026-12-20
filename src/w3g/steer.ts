@@ -16,8 +16,11 @@
 //   - UNIT COUNTS by kind (`ut`): ours above the original's for `GRACE_MS` — the most wounded
 //     are killed; below — the missing ones are made beside the seat's others of that kind, else
 //     at its hall. Counts, not bodies: the API has no single unit (docs/w3ga.md);
-//   - BUILDINGS (`st`): a finished building of ours the original no longer had is destroyed
-//     after `GRACE_MS`. A missing one is NOT made: where it stood is not in the file;
+//   - BUILDINGS (`st`), after `GRACE_MS`: a building of ours whose next tier the original has
+//     instead (a Town Hall where the original's is a Keep) is UPGRADED in place; one the original
+//     no longer had at all is destroyed; and a FINISHED one the original had and ours has not
+//     even begun is made at the spot the original's player ordered it built — the `.w3ga` says
+//     nothing of where a building stands, but the `.w3g`'s build order does (`BuildSite`);
 //   - RESEARCH (`up`): a level the original reached and ours had not is granted.
 //
 // The grace periods are there because the two matches are a few seconds apart in everything:
@@ -55,12 +58,26 @@ export interface SUnit {
 /** What the steerer needs of the match. */
 export interface SteerHost {
   units(): Iterable<SUnit>;
+  /** What a building may become (`Upgrade`: Town Hall → Keep). */
+  upgradesTo(type: string): readonly string[];
   bank(player: number): { readonly gold: number; readonly lumber: number };
   fallenHeroes(player: number): ReadonlyArray<{ readonly id: number; readonly typeId: string }>;
   researchLevel(player: number, tech: string): number;
   /** Apply and RECORD a correction (`RtsController.fix`). */
   fix(player: number, f: Fix): boolean;
 }
+
+/** Where a player of the `.w3g` ordered a building of `type` built, and when. */
+export interface BuildSite {
+  ms: number;
+  type: string;
+  x: number;
+  y: number;
+}
+
+// Ours: a site is taken when a building of anybody's stands this close to it (world units). A
+// Farm is 128 across, so two sites closer than this are the same plot ordered twice.
+const SITE_TAKEN = 96;
 
 /** How many corrections of each kind were made — the measure of how far the match drifted. */
 export type SteerStats = Record<Fix["f"], number>;
@@ -83,8 +100,10 @@ interface SeatState {
   heroes: HeroState[];
   /** Units by kind: how many stand. */
   units: Map<string, number>;
-  /** Finished buildings by kind. */
+  /** Buildings by kind, finished or going up. */
   buildings: Map<string, number>;
+  /** Finished buildings by kind. */
+  finished: Map<string, number>;
   research: Map<string, number>;
 }
 
@@ -95,16 +114,17 @@ export class Steerer {
   private readonly heroOf = new Map<string, number>();
   /** Since when a count has differed, and in which direction (`grace`). */
   private readonly since = new Map<string, { ms: number; sign: number }>();
-  readonly stats: SteerStats = { bank: 0, hero: 0, kill: 0, spawn: 0, revive: 0, slot: 0, research: 0 };
+  readonly stats: SteerStats = { bank: 0, hero: 0, morph: 0, kill: 0, spawn: 0, revive: 0, slot: 0, research: 0 };
 
   /**
    * `seatOf` maps a `.w3ga` seat (the API's player id) to the seat of ours that re-enacts it;
-   * a seat with no entry is left alone.
+   * a seat with no entry is left alone. `sites` are the `.w3g`'s build orders, by OUR seat.
    */
   constructor(
     private readonly host: SteerHost,
     w3ga: W3ga,
     private readonly seatOf: ReadonlyMap<number, number>,
+    private readonly sites: ReadonlyMap<number, readonly BuildSite[]> = new Map(),
   ) {
     this.lines = linesOf(w3ga);
   }
@@ -127,7 +147,7 @@ export class Steerer {
 
   private seat(n: number): SeatState {
     let s = this.seats.get(n);
-    if (!s) this.seats.set(n, (s = { gold: 0, lumber: 0, heroes: [], units: new Map(), buildings: new Map(), research: new Map() }));
+    if (!s) this.seats.set(n, (s = { gold: 0, lumber: 0, heroes: [], units: new Map(), buildings: new Map(), research: new Map(), finished: new Map() }));
     return s;
   }
 
@@ -153,6 +173,7 @@ export class Steerer {
         return;
       case "buildings":
         s.buildings = l.built;
+        s.finished = l.finished;
         return;
       case "research":
         s.research.set(l.tech, l.level);
@@ -251,21 +272,52 @@ export class Steerer {
       }
     }
 
-    // Buildings: only taken away.
-    const built = new Map<string, SUnit[]>();
-    for (const u of mine) {
-      if (!u.building || u.building.constructionLeft > 0 || u.hp <= 0) continue;
-      let list = built.get(u.typeId);
-      if (!list) built.set(u.typeId, (list = []));
+    // Buildings: upgraded, taken away, or made at the original's spot.
+    const standing = [...host.units()].filter((u) => u.building && u.hp > 0);
+    const plotsTaken: Array<{ x: number; y: number }> = standing.map((u) => ({ x: u.x, y: u.y }));
+    const ours = new Map<string, SUnit[]>();
+    for (const u of standing) {
+      if (u.owner !== seat || u.isIllusion) continue;
+      let list = ours.get(u.typeId);
+      if (!list) ours.set(u.typeId, (list = []));
       list.push(u);
     }
-    for (const [type, have] of built) {
-      // A building still going up in the original counts as standing: it is there, unfinished.
-      const want = s.buildings.get(type) ?? 0;
-      const extra = have.length - want;
-      if (!this.grace(`b${seat}.${type}`, Math.sign(Math.max(0, extra)), nowMs, GRACE_MS)) continue;
-      const doomed = [...have].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || a.id - b.id).slice(0, extra);
-      for (const u of doomed) this.fix(seat, { f: "kill", unit: u.id });
+    // A building still going up counts as standing on both sides: it is there, unfinished.
+    const have = (t: string): number => ours.get(t)?.length ?? 0;
+    const want = (t: string): number => s.buildings.get(t) ?? 0;
+    const types = [...new Set([...s.buildings.keys(), ...ours.keys()])];
+    // A tier the original has and ours has not: one of our extras of the tier below becomes it.
+    for (const to of types) {
+      const short = want(to) - have(to);
+      const below = types.find((from) => have(from) > want(from) && host.upgradesTo(from).includes(to));
+      if (!this.grace(`m${seat}.${to}`, short > 0 && below ? 1 : 0, nowMs, GRACE_MS)) continue;
+      const pool = (ours.get(below!) ?? []).filter((u) => u.building!.constructionLeft <= 0);
+      for (const u of pool.slice(0, Math.min(short, have(below!) - want(below!)))) {
+        this.fix(seat, { f: "morph", unit: u.id, type: to });
+        ours.set(below!, ours.get(below!)!.filter((v) => v !== u));
+        ours.set(to, [...(ours.get(to) ?? []), u]);
+      }
+    }
+    for (const type of types) {
+      const list = ours.get(type) ?? [];
+      const extra = list.filter((u) => u.building!.constructionLeft <= 0).length - want(type);
+      if (this.grace(`b${seat}.${type}`, Math.sign(Math.max(0, extra)), nowMs, GRACE_MS)) {
+        const doomed = list.filter((u) => u.building!.constructionLeft <= 0).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || a.id - b.id).slice(0, extra);
+        for (const u of doomed) this.fix(seat, { f: "kill", unit: u.id });
+      }
+      // Made only once the original's is FINISHED and ours has not even been begun: one going
+      // up somewhere else is ours, a few seconds behind.
+      const missing = (s.finished.get(type) ?? 0) - list.length;
+      if (!this.grace(`s${seat}.${type}`, missing > 0 ? 1 : 0, nowMs, GRACE_MS)) continue;
+      const plots = (this.sites.get(seat) ?? []).filter((p) => p.type === type && p.ms <= nowMs);
+      let made = 0;
+      for (const p of plots) {
+        if (made >= missing) break;
+        if (plotsTaken.some((u) => Math.hypot(u.x - p.x, u.y - p.y) < SITE_TAKEN)) continue;
+        this.fix(seat, { f: "spawn", type, x: p.x, y: p.y });
+        plotsTaken.push(p);
+        made++;
+      }
     }
 
     // Research.
@@ -289,7 +341,7 @@ type Line =
   | { k: "hero"; ms: number; seat: number; n: number; hero: Omit<HeroState, "firstMs" | "belt"> }
   | { k: "slot"; ms: number; seat: number; n: number; slot: number; type: string | null; charges: number }
   | { k: "units"; ms: number; seat: number; type: string; alive: number }
-  | { k: "buildings"; ms: number; seat: number; built: Map<string, number> }
+  | { k: "buildings"; ms: number; seat: number; built: Map<string, number>; finished: Map<string, number> }
   | { k: "research"; ms: number; seat: number; tech: string; level: number };
 
 /** The parts of a `.w3ga` that steer, as one list in clock order. */
@@ -305,8 +357,12 @@ function linesOf(w: W3ga): Line[] {
     else if (r.k === "up") out.push({ k: "research", ms: r.ms, seat: r.slot, tech: r.type, level: r.level });
     else if (r.k === "st") {
       const built = new Map<string, number>();
-      for (const b of r.buildings) built.set(b.type, (built.get(b.type) ?? 0) + 1);
-      out.push({ k: "buildings", ms: r.ms, seat: r.slot, built });
+      const finished = new Map<string, number>();
+      for (const b of r.buildings) {
+        built.set(b.type, (built.get(b.type) ?? 0) + 1);
+        if (b.built >= 100) finished.set(b.type, (finished.get(b.type) ?? 0) + 1);
+      }
+      out.push({ k: "buildings", ms: r.ms, seat: r.slot, built, finished });
     }
   }
   // A stable sort keeps file order within one sample: a hero's line before its belt's.
