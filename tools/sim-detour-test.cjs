@@ -157,10 +157,14 @@ console.log("the ceiling is still a real bound, and nothing past it hangs the se
     for (let x = cx; x < cx + 6; x++) flags[y * side + x] = PathingFlag.Unwalkable;
   const g = new PathingGrid({ width: side, height: side, flags }, [0, 0]);
   findPath(g, [20, 20], [side - 24, 20]); // warm the scratch, which is allocated per map size
+  // Bounded in WORK, not in wall-clock time: the ceiling is a number of expansions, and a
+  // millisecond bound measured the machine instead (217 ms on a shared CI runner against a
+  // 200 ms limit failed a search that had stopped exactly where it should).
   const t0 = process.hrtime.bigint();
   const path = findPath(g, [20, 20], [side - 24, 20]);
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-  check(`it returns, bounded (${ms.toFixed(1)} ms)`, path !== null && ms < 200);
+  const spent = pathExpansionsSpent();
+  check(`it returns, bounded (${spent} expansions, ${ms.toFixed(1)} ms)`, path !== null && spent <= 262144 + 1);
   check("…best-effort, as the floor always did", path[path.length - 1][0] < cx);
 }
 
