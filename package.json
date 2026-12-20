@@ -47,7 +47,6 @@
     "release": "pnpm build && node tools/make-icon.mjs && electron-builder --publish always && node tools/replay-bundle.mjs --publish",
     "replay:bundle": "node tools/replay-bundle.mjs",
     "release:linux32": "pnpm build && node tools/make-icon.mjs && node tools/build-legacy-main.mjs && electron-builder --linux --ia32 -c.electronVersion=18.3.15 -c.extraMetadata.main=electron/main-legacy.cjs --publish always",
-    "hive:post": "node tools/hive-post.mjs",
     "android:sync": "pnpm build && cap sync android",
     "dist:android": "node tools/release-android.mjs",
     "dist:android:debug": "node tools/release-android.mjs --debug",
