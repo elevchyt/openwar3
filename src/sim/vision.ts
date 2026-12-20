@@ -611,9 +611,15 @@ export class VisionMap {
         this.lit(i);
       }
       // Then this cell's BLOCK height (terrain + any tree) raises the horizon for
-      // everything beyond it along this ray.
+      // everything beyond it along this ray — but only a cell that stands ABOVE the eye.
+      // Ground at or below the viewer's own level hides nothing: high ground sees the low
+      // ground under it out to its whole radius, however far back from the edge it stands.
+      // Raised by level ground too, the horizon put everything below a ledge in shadow for
+      // seven times the viewer's distance from it, so a pit was seen only from its rim —
+      // Founders of the North's obelisks stand in sunken ponds and went dark (no hover, no
+      // click) to a hero two steps back from the fence.
       const aBlock = (block[i] - eyeH) / dWorld;
-      if (aBlock > maxAngle) maxAngle = aBlock;
+      if (block[i] > eyeH && aBlock > maxAngle) maxAngle = aBlock;
     }
   }
 
@@ -658,7 +664,7 @@ export class VisionMap {
       // (Its own block height is irrelevant — a unit under a tree is not hidden by it.)
       if (cx === tcx && cy === tcy) return (ground[i] - eyeH) / dWorld >= maxAngle - ANGLE_EPS;
       const aBlock = (block[i] - eyeH) / dWorld;
-      if (aBlock > maxAngle) maxAngle = aBlock;
+      if (block[i] > eyeH && aBlock > maxAngle) maxAngle = aBlock; // only what stands above the eye (castRay)
     }
     return true;
   }

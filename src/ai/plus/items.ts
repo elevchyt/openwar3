@@ -3,7 +3,7 @@ import { MELEE } from "../../data/gameplayConstants";
 import { PrimaryAttribute } from "../../data/enums";
 import type { ItemDef } from "../../data/items";
 import type { PlayableRace } from "../../data/races";
-import { ITEM_REGEN_GROUP, type SimUnit } from "../../sim/world";
+import { ITEM_REGEN_GROUP, shelfOf, type SimUnit } from "../../sim/world";
 import { isOrbCode } from "../../sim/orbs";
 import { near, type CasterView } from "../casting";
 import { HERO_KILL_HP } from "./targeting";
@@ -3659,6 +3659,6 @@ export class PlusItems {
    *  latter (docs/computer-plus.md). */
   private sells(shop: SimUnit, itemId: string): boolean {
     if (this.view.wares(shop.typeId).includes(itemId)) return true;
-    return (shop.building?.stock?.has(itemId) ?? false);
+    return (shelfOf(shop)?.stock?.has(itemId) ?? false);
   }
 }

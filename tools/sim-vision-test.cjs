@@ -462,5 +462,33 @@ console.log("\nseating is idempotent and restates rather than duplicating");
   check("seating twice does not add a second", [...set.all()].length, 1);
 }
 
+// --- a pit is seen from back from its rim ---------------------------------------------
+// Level ground at the viewer's own height hides nothing below it: only a cell that stands
+// ABOVE the eye raises the horizon. Founders of the North's obelisks stand in sunken ponds
+// 128 under the plain, and a hero a few steps back from the edge could neither hover nor
+// click them.
+{
+  console.log("\nlow ground under a ledge");
+  // A plain at 128 with a pit (0) across x 512..768; and a wall (400) at x >= 896.
+  const height = (x) => (x >= 896 ? 400 : x >= 512 && x < 768 ? 0 : 128);
+  const v = map();
+  v.setHeightField(height);
+  v.beginFrame();
+  v.reveal(160, 480, 700); // three cells back from the pit's rim
+  check("the pit floor is seen from back from the rim", v.stateAt(608, 480), FogState.Visible);
+  check("…and so is the plain beyond the pit", v.stateAt(800, 480), FogState.Visible);
+  check("the line-of-sight test agrees", v.hasLineOfSight(160, 480, 608, 480), true);
+  const w = map();
+  w.setHeightField(height);
+  w.beginFrame();
+  w.reveal(608, 480, 700); // standing IN the pit
+  check("from the pit, the plain above is still hidden", w.stateAt(160, 480) === FogState.Visible, false);
+  const z = map();
+  z.setHeightField(height);
+  z.beginFrame();
+  z.reveal(800, 480, 700);
+  check("a wall above the eye still hides what is behind it", z.stateAt(990, 480) === FogState.Visible, false);
+}
+
 console.log(failed ? `\nvision: ${failed} FAILED` : "\nvision: all checks passed");
 process.exit(failed ? 1 : 0);

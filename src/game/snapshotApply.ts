@@ -200,6 +200,7 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   } else {
     u.building = null;
   }
+  if (s.shelf) (u.shelf ??= {}).stock = stockMap(s.shelf); // a walking shop's (SimUnit.shelf)
   u.mineId = s.building?.mineId ?? 0;
   u.abilities = s.abilities;
   u.buffs = s.buffs;
@@ -236,11 +237,15 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
  *  the recipient never had. */
 function writeStock(u: SimUnit, stock: BuildingSnapshot["stock"]): void {
   if (!u.building || !stock) return;
+  u.building.stock = stockMap(stock);
+}
+
+function stockMap(stock: NonNullable<BuildingSnapshot["stock"]>): Map<string, ShopStock> {
   const m = new Map<string, ShopStock>();
   for (const st of stock) {
     m.set(st.id, { count: st.count, max: st.max, regen: 0, timer: decodeStockTime(st.timer), period: decodeStockTime(st.period), kind: st.kind, unlimited: st.unlimited });
   }
-  u.building.stock = m;
+  return m;
 }
 
 function mergeWeapon(base: SimUnit["weapon"], s: UnitSnapshot["weapon"]): SimUnit["weapon"] {

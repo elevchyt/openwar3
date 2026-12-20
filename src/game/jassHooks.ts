@@ -118,11 +118,12 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     // own, never a creep.
     setUnitOwner: (id, player) => {
       const creep = player === neutralSlot(PlayerSlot.NeutralHostile);
-      const passive = isNeutralSlot(player) && !creep;
-      const owner = creep || passive ? -1 : player;
-      const team = creep ? -1 : passive ? -2 : teamOf(player);
-      const slot = passive && player !== neutralSlot(PlayerSlot.NeutralPassive) ? player : -1;
-      sim.setUnitOwner(id, owner, team, creep ? "creep" : passive ? "passive" : "player", slot);
+      const victim = player === neutralSlot(PlayerSlot.NeutralVictim); // a fighting slot — see createScriptUnit
+      const passive = isNeutralSlot(player) && !creep && !victim;
+      const owner = creep || passive || victim ? -1 : player;
+      const team = creep || victim ? -1 : passive ? -2 : teamOf(player);
+      const slot = victim || (passive && player !== neutralSlot(PlayerSlot.NeutralPassive)) ? player : -1;
+      sim.setUnitOwner(id, owner, team, creep ? "creep" : victim ? "victim" : passive ? "passive" : "player", slot);
     },
     setUnitFlyHeight: (id, height, rate) => sim.setUnitFlyHeight(id, height, rate),
     // --- unit lifecycle (7.7) ----------------------------------------------------------------

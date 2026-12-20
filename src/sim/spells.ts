@@ -1238,6 +1238,14 @@ function summonMany(api: SpellApi, caster: SimUnit, def: AbilityDef, unitId: str
   }
 }
 
+/** How long a summon stands, in seconds — and 0 is "until it is killed", not a missing number.
+ *  The game's own permanent summon says so: `[Arsg]` "Rexxar - Summon Bear" is `AOsf` with
+ *  Dur1 = HeroDur1 = 0 beside the Far Seer's 60, and a map's edit to 0 means the same (Founders
+ *  of the North's "Call Enekk" is an `Arsg`). A 60-second fallback here put a clock on both. */
+function summonLife(lvl: AbilityLevel): number {
+  return lvl.heroDuration || lvl.duration || 0;
+}
+
 /** The pair of effects a summoning ability gives its summons: the burst each unit
  *  materializes in, and the one that replaces it when it leaves.
  *
@@ -1802,7 +1810,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   AHwe: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     if (!lvl.summon) return;
-    api.requestSummon(lvl.summon, caster.x, caster.y, caster.facing, caster.owner, caster.team, lvl.heroDuration || lvl.duration || 60, caster.id, summonArt(def));
+    api.requestSummon(lvl.summon, caster.x, caster.y, caster.facing, caster.owner, caster.team, summonLife(lvl), caster.id, summonArt(def));
   },
 
   // Blizzard — channelled: DataA waves of DataB damage in `area`, a second apart
@@ -4040,7 +4048,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = def.levelData[rank - 1];
     if (!lvl.summon) return;
     const art = summonArt(def);
-    const life = lvl.heroDuration || lvl.duration || 60;
+    const life = summonLife(lvl);
     for (const spot of api.fellTrees(ctx.x, ctx.y, lvl.area || 150, Math.max(1, d(lvl, 0, 2)))) {
       api.requestSummon(lvl.summon, spot.x, spot.y, caster.facing, caster.owner, caster.team, life, caster.id, art, true);
     }
@@ -4131,7 +4139,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = lv(def, rank);
     const ids = (lvl.dataStr[0] ?? "").split(",").map((s) => s.trim()).filter((s) => s.length === 4);
     if (!ids.length) return summonSpell(api, caster, def, rank, { count: 3, atPoint: false });
-    const life = lvl.heroDuration || lvl.duration || 60;
+    const life = summonLife(lvl);
     const art = summonArt(def);
     ids.forEach((id, i) => {
       const facing = caster.facing + (i - (ids.length - 1) / 2) * 0.5; // fanned as summonMany does
@@ -5234,7 +5242,7 @@ function summonSpell(
   // a HERO gets from the trap ("Target stunned for 6 (Hero 2.5) sec.", classic.battle.net's
   // Witch Doctor page) — read as the trap's life it vanished two and a half seconds after it
   // was planted. Every other summon keeps the old reading, which no stock row tells apart.
-  const life = opts.ward ? lvl.duration || 60 : lvl.heroDuration || lvl.duration || 60;
+  const life = opts.ward ? lvl.duration || 60 : summonLife(lvl);
   const cloak = opts.ward ? opts.ward.cloakAfter(lvl) : undefined;
   // The summon burst rides each unit (requestSummon's `art.summon`), fired where it
   // actually materializes. It used to be emitted once, here, at the CASTER's feet — so

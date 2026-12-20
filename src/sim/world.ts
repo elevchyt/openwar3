@@ -1483,6 +1483,22 @@ export interface BuildingState extends RallyPoint {
   stockUnitSlots?: number;
 }
 
+/** A shop's shelf — the three fields above, which a BUILDING keeps in its `BuildingState` and a
+ *  WALKING shop in `SimUnit.shelf`. Founders of the North's wandering Merchant (`h03X`, a pack
+ *  horse with `Asid` and two `usei` wares) is stocked by the map's script, six
+ *  `AddItemToStockBJ` calls the moment it is made; with the shelf a building's alone, every
+ *  one of them was dropped and he sold his two data wares and nothing else. */
+export interface Shelf {
+  stock?: Map<string, ShopStock>;
+  stockItemSlots?: number;
+  stockUnitSlots?: number;
+}
+
+/** The shelf this unit sells off, wherever it is kept (see Shelf). */
+export function shelfOf(u: SimUnit | null | undefined): Shelf | undefined {
+  return u?.building ?? u?.shelf;
+}
+
 /** One shop slot's stock. WC3 restocks per ITEM, not per shop: each item has its own
  *  `stockStart` (a delay before the shop first carries it), `stockRegen` (seconds to add one
  *  back) and `stockMax` (the ceiling). ItemData.slk carries these for items, UnitBalance.slk
@@ -1992,10 +2008,11 @@ export interface SimUnit {
   ownerCommandAt?: number;
   neutralPassive: boolean; // Neutral Passive (shops, critters): never hostile, yellow ring
   /** The NEUTRAL SLOT a neutral unit belongs to when it is not its side's default one: Neutral
-   *  Victim (13) or Neutral Extra (14) — -1 for everything else. The sim files those slots'
+   *  Victim (13) or Neutral Extra (14) — -1 for everything else. The sim files Neutral Extra's
    *  units as Neutral Passive (owner -1, `neutralPassive`), which is what keeps their colour,
-   *  ring, hostility and every AI reading unchanged; but to the SCRIPT they are their own
-   *  players. `GetOwningPlayer` answers this slot (jassOwnerOf), and its alliances decide whose
+   *  ring, hostility and every AI reading unchanged, and Neutral Victim's on the FIGHTING side
+   *  (owner -1, not passive, no camp — RtsController.createScriptUnit), where `hostile` asks the
+   *  alliance matrix about this slot; to the SCRIPT both are their own players. `GetOwningPlayer` answers this slot (jassOwnerOf), and its alliances decide whose
    *  sight the unit lends: `SetPlayerAlliance(Player(14), p, ALLIANCE_SHARED_VISION, true)` is
    *  how a scenario shows a player the set pieces it builds for Neutral Extra
    *  (Viewpoint.revealsFor). Set by RtsController.createScriptUnit and SetUnitOwner. */
@@ -2903,6 +2920,8 @@ export interface SimUnit {
   rally?: RallyPoint;
   /** This unit makes others on a clock (FactoryState, tickFactory). Absent on everything else. */
   factory?: FactoryState;
+  /** The shelf of a shop that is NOT a building (see Shelf). Absent on everything else. */
+  shelf?: Shelf;
   isSummon: boolean; // a summoned unit (Water Elemental) — leaves no corpse, ×0.5 XP
   spawning: number; // >0: materializing (playing its birth clip) — cannot act yet
   summonLeft: number; // >0: a temporary summon that expires (Water Elemental); else 0
@@ -5793,7 +5812,7 @@ export class SimWorld {
     const u = this.units.get(shopId);
     if (!u) return { items: [], units: [] };
     const w = this.shopWares(u.typeId);
-    for (const [id, s] of u.building?.stock ?? []) {
+    for (const [id, s] of shelfOf(u)?.stock ?? []) {
       const list = s.kind === "item" ? w.items : w.units;
       if (!list.includes(id)) list.push(id);
     }
@@ -5809,7 +5828,7 @@ export class SimWorld {
    *  patron to hand them to? (A unit sale walks out by itself and needs nobody.) */
   private shopSellsItems(shop: SimUnit): boolean {
     if (this.shopWares(shop.typeId).items.length > 0) return true;
-    for (const s of shop.building?.stock?.values() ?? []) if (s.kind === "item") return true;
+    for (const s of shelfOf(shop)?.stock?.values() ?? []) if (s.kind === "item") return true;
     return false;
   }
 
@@ -5824,7 +5843,7 @@ export class SimWorld {
   isShopUnit(shopId: number): boolean {
     const u = this.units.get(shopId);
     if (!u || this.raising(u)) return false;
-    return this.isShop(u.typeId) || (u.building?.stock?.size ?? 0) > 0;
+    return this.isShop(u.typeId) || (shelfOf(u)?.stock?.size ?? 0) > 0;
   }
 
   /** Does this shop bring fallen heroes back — is it a TAVERN?
@@ -6295,7 +6314,7 @@ export class SimWorld {
 
   /** Stock remaining for one ware (item or unit) at a shop; -1 when it isn't stocked at all. */
   shopStock(shopId: number, wareId: string): number {
-    const s = this.units.get(shopId)?.building?.stock?.get(wareId);
+    const s = shelfOf(this.units.get(shopId))?.stock?.get(wareId);
     return s ? s.count : -1;
   }
 
@@ -6304,7 +6323,7 @@ export class SimWorld {
    *  ware wears the same clockwise sweep as an ability on cooldown, because that is exactly
    *  what it is on. */
   shopStockInfo(shopId: number, wareId: string): ShopStock | null {
-    return this.units.get(shopId)?.building?.stock?.get(wareId) ?? null;
+    return shelfOf(this.units.get(shopId))?.stock?.get(wareId) ?? null;
   }
 
   /** The UNITS on this building's shelves right now, in the order they were stocked — its
@@ -6312,7 +6331,7 @@ export class SimWorld {
    *  object-data list at all: Test of Balance's hero pillar sells nothing by data, and its
    *  draft is eight `AddUnitToStockBJ(heroType, pillar, 1, 1)` calls at the start of the match. */
   stockedUnits(shopId: number): string[] {
-    const stock = this.units.get(shopId)?.building?.stock;
+    const stock = shelfOf(this.units.get(shopId))?.stock;
     if (!stock) return [];
     const out: string[] = [];
     for (const [id, st] of stock) if (st.kind === "unit") out.push(id);
@@ -6324,7 +6343,7 @@ export class SimWorld {
    *  otherwise an Arcane Vault put up at minute 10 would make you wait until 17:20 for a
    *  Potion of Healing (stockStart 440). */
   private initShopStock(u: SimUnit): void {
-    if (!u.building || !this.techReg) return;
+    if (!this.techReg) return;
     const wares = this.shopWares(u.typeId);
     if (!wares.items.length && !wares.units.length) return;
     const stock = new Map<string, ShopStock>();
@@ -6363,7 +6382,7 @@ export class SimWorld {
       const d = this.unitReg?.get(id);
       if (d) seed(id, "unit", d.stockMax, d.stockRegen, d.stockStart);
     }
-    if (stock.size) u.building.stock = stock;
+    if (stock.size) (u.building ?? (u.shelf ??= {})).stock = stock;
   }
 
   // --- runtime stock, for Blizzard.j's Marketplace (issue #57) ------------------
@@ -6388,8 +6407,9 @@ export class SimWorld {
   }
 
   setTypeSlots(shopId: number, kind: "item" | "unit", slots: number): void {
-    const b = this.units.get(shopId)?.building;
-    if (!b) return;
+    const shop = this.units.get(shopId);
+    if (!shop) return;
+    const b: Shelf = shop.building ?? (shop.shelf ??= {});
     if (kind === "item") b.stockItemSlots = SimWorld.itemSlotCap(slots);
     else b.stockUnitSlots = Math.max(0, slots);
   }
@@ -6404,7 +6424,7 @@ export class SimWorld {
     return Math.max(0, Math.min(MELEE.MAX_STOCK_ITEM_SLOTS, slots));
   }
 
-  private typeSlots(b: BuildingState, kind: "item" | "unit"): number {
+  private typeSlots(b: Shelf, kind: "item" | "unit"): number {
     return (kind === "item" ? b.stockItemSlots : b.stockUnitSlots) ?? (kind === "item" ? this.allItemSlots : this.allUnitSlots);
   }
 
@@ -6415,8 +6435,8 @@ export class SimWorld {
    *  Returns whether it went on the shelf. */
   addToStock(shopId: number, wareId: string, kind: "item" | "unit", count: number, max: number): boolean {
     const shop = this.units.get(shopId);
-    const b = shop?.building;
-    if (!shop || !b || shop.hp <= 0 || !wareId) return false;
+    if (!shop || shop.hp <= 0 || !wareId) return false;
+    const b: Shelf = shop.building ?? (shop.shelf ??= {}); // a walking shop keeps its own (Shelf)
     const stock = (b.stock ??= new Map());
     const held = stock.get(wareId);
     if (!held) {
@@ -6443,14 +6463,14 @@ export class SimWorld {
   /** JASS RemoveItemFromStock / RemoveUnitFromStock: take the ware off the shelf entirely
    *  (not just decrement it) — the slot is freed for the next stock update. */
   removeFromStock(shopId: number, wareId: string): void {
-    this.units.get(shopId)?.building?.stock?.delete(wareId);
+    shelfOf(this.units.get(shopId))?.stock?.delete(wareId);
   }
 
   /** Replenish every shop's shelves. A full shelf runs no timer; a ware with `stockRegen` 0
    *  never comes back once taken. */
   private tickShops(dt: number): void {
     for (const u of this.units.values()) {
-      const stock = u.building?.stock;
+      const stock = shelfOf(u)?.stock;
       if (!stock || u.hp <= 0) continue;
       for (const s of stock.values()) {
         if (s.count >= s.max || !Number.isFinite(s.timer)) continue;
@@ -6472,7 +6492,7 @@ export class SimWorld {
    *  not stock-limited and always sells; so is an `unlimited` one, which replenishes with no
    *  wait at all and so never actually leaves the shelf. */
   private takeStock(shop: SimUnit, wareId: string): boolean {
-    const s = shop.building?.stock?.get(wareId);
+    const s = shelfOf(shop)?.stock?.get(wareId);
     if (!s) return true;
     if (s.count <= 0) return false;
     if (s.unlimited) return true;
@@ -7523,7 +7543,7 @@ export class SimWorld {
   /** Put one back on the shelf (a cancelled purchase). Caps at stockMax and stops the restock
    *  timer if that refills the shelf. */
   private returnStock(shopId: number, wareId: string): void {
-    const s = this.units.get(shopId)?.building?.stock?.get(wareId);
+    const s = shelfOf(this.units.get(shopId))?.stock?.get(wareId);
     if (!s || s.count >= s.max) return;
     s.count++;
   }
@@ -16190,6 +16210,15 @@ export class SimWorld {
       // No Targets Allowed data at all (a summon or custom unit with no weapons row) → treat
       // the weapon as unrestricted rather than silently disarming the unit.
       if (!w.targets.length) return w;
+      // `ancient` and `hero` name a CLASS the target must have, the mirror of the `nonancient`
+      // and `nonhero` exclusions, and with its pair beside it either restricts nothing
+      // (sim/targeting.ts). Founders of the North's rabbit is `ua1g = "ancient"` and nothing
+      // else — an attack that is enabled and can be aimed at nothing a player owns — and read
+      // as "names no kind, so restricts none" it hunted heroes and razed their buildings.
+      if (w.targets.includes("ancient") && !w.targets.includes("nonancient") && !t.ancient) continue;
+      if (w.targets.includes("hero") && !w.targets.includes("nonhero") && !t.isHero) continue;
+      if (w.targets.includes("nonancient") && !w.targets.includes("ancient") && t.ancient) continue;
+      if (w.targets.includes("nonhero") && !w.targets.includes("hero") && t.isHero) continue;
       if (w.targets.includes(targetKeyOf(t))) return w;
       // …and a list that names no KIND at all restricts no kind — the rule an ability row
       // already follows (sim/targeting.ts). W3Champions' Legion TD gives every wave creep
@@ -21690,7 +21719,9 @@ export class SimWorld {
    */
   private awardBounty(victim: SimUnit, killerId: number): void {
     // Neutral Hostile unless a script switched the flag for the owner (bountyFlags).
-    if (!this.givesBounty(victim.owner, victim.team)) return;
+    // …and Neutral Victim, which shares the creeps' owner, answers for its OWN slot: Blizzard.j
+    // zeroes it and nothing else, so it pays only where a script said so.
+    if (victim.neutralSlot >= 0 ? !this.bountyFlags.get(victim.neutralSlot) : !this.givesBounty(victim.owner, victim.team)) return;
     const killer = killerId ? this.killerUnit(killerId) : undefined;
     if (!killer || !this.hostile(killer, victim)) return; // unattributed, or your own doing
     const def = this.unitReg?.get(victim.typeId);
@@ -24284,7 +24315,7 @@ export class SimWorld {
     }
   }
   removeFromAllStock(wareId: string): void {
-    for (const u of this.units.values()) u.building?.stock?.delete(wareId);
+    for (const u of this.units.values()) shelfOf(u)?.stock?.delete(wareId);
   }
   /** Does this building carry the scripted shelf of `kind` — `Asid` / `Asud`, on the unit itself
    *  (a map may grant one) or in its type's `abilList`? */
@@ -25323,7 +25354,7 @@ export class SimWorld {
   /** JASS SetUnitOwner — reassign owner + team (team decides allegiance/vision). Goes
    *  through changeUnitOwner so a script-driven handover re-tints the model too, exactly as
    *  Charm's does (the native's own `changeColor` argument is what the engine calls it). */
-  setUnitOwner(id: number, owner: number, team: number, side?: "creep" | "passive" | "player", slot = -1): void {
+  setUnitOwner(id: number, owner: number, team: number, side?: "creep" | "passive" | "victim" | "player", slot = -1): void {
     const u = this.units.get(id);
     if (u) {
       this.changeUnitOwner(u, owner, team);
@@ -25333,7 +25364,7 @@ export class SimWorld {
       // where it stands, as a creep the script creates does (RtsController.createScriptUnit);
       // and only the passive slots' units are held out of the fight.
       u.neutralPassive = side === "passive";
-      u.neutralSlot = side === "passive" ? slot : -1; // Neutral Victim/Extra's own slot (jassOwnerOf)
+      u.neutralSlot = side === "passive" || side === "victim" ? slot : -1; // Neutral Victim/Extra's own slot (jassOwnerOf)
       if (side === "creep" && !u.isCreep && !u.isHero) {
         u.isCreep = true;
         u.guardX = u.campPostX = u.x;
@@ -30867,17 +30898,26 @@ export class SimWorld {
    *
    * Unlike the on-hit EFFECT this is not exclusive — a hero carrying three orbs wears three,
    * because carrying is all it takes.
+   *
+   * The carried STAT bonuses are worn the same way (`WORN_ART_CODES`), and so is one on the
+   * unit's OWN ability list: no stock row of theirs names a Targetart, which is why a map
+   * that wants equipment to show builds it on one. Founders of the North has 47 — its
+   * Merchant's `A09M` "Item Show - Noble Cape" is an `AIa1` of +0 agility with
+   * `Targetart = RoyalCloak.mdx` on `chest`, and a hero's sword is one on `hand,right`.
    */
   orbAttachments(u: SimUnit): BuffFx[] {
-    if (!this.abilities || !this.itemReg || !u.inventory.length) return [];
+    if (!this.abilities) return [];
     const out: BuffFx[] = [];
-    for (const held of u.inventory) {
+    const worn = (def: AbilityDef | undefined): void => {
+      if (def && def.targetArt && (isOrbCode(def.code) || WORN_ART_CODES.has(def.code))) out.push({ path: def.targetArt, attach: def.targetAttach });
+    };
+    for (const a of u.abilities) {
+      const def = this.abilities.get(a.id);
+      if (def && WORN_ART_CODES.has(def.code)) worn(def); // an orb of the unit's own is its attack's, not worn art
+    }
+    if (this.itemReg) for (const held of u.inventory) {
       if (!held) continue;
-      for (const abilId of this.itemAbilitiesOf(held)) {
-        const def = this.itemAbilityDefOf(held.id, abilId);
-        if (!def || !isOrbCode(def.code) || !def.targetArt) continue;
-        out.push({ path: def.targetArt, attach: def.targetAttach });
-      }
+      for (const abilId of this.itemAbilitiesOf(held)) worn(this.itemAbilityDefOf(held.id, abilId));
     }
     return out;
   }
@@ -38110,6 +38150,11 @@ const ATTACK_KIND_ERRORS: Readonly<Record<string, string>> = {
   tree: "Notree", // "Unable to target trees."
   item: "Noitem", // "Unable to target items."
 };
+
+/** The carried stat bonuses whose `Targetart` is WORN for as long as the ability is held
+ *  (SimWorld.orbAttachments): attributes, damage, armour, attack speed, move speed, life,
+ *  mana and their regeneration — the base codes `itemBonuses` sums. */
+const WORN_ART_CODES: ReadonlySet<string> = new Set(["AIab", "AIat", "AIde", "AIas", "AIms", "AIml", "AImm", "AIrm", "AIsi", "AIsr", "AIdd"]);
 
 /** Every answer `targetKeyOf` can give — the KIND half of a weapon's Targets Allowed
  *  (`UI\UnitEditorData.txt` [targetList]); the rest of the list is allegiance and state. */

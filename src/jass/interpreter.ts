@@ -3360,8 +3360,10 @@ export class Interpreter {
    * An EMPTY `chatString` with exactMatchOnly false is in every message, so it catches
    * everything the player says — the documented idiom for "give me all of this player's chat".
    *
-   * The comparison is case-SENSITIVE, as WC3's is: a map registering "-ap" is not answered by
-   * "-AP", and maps that want both register both.
+   * The comparison IGNORES CASE, as WC3's does: Founders of the North registers "-skip" and
+   * "-hunting" and tells its players to type "-Skip" and "-Hunting". What the action reads
+   * back keeps its case — `GetEventPlayerChatString` is the line as typed and
+   * `GetEventPlayerChatStringMatched` the string as registered.
    */
   firePlayerChat(player: number, message: string): void {
     const responses = new Map<string, JassValue>([
@@ -3377,7 +3379,8 @@ export class Interpreter {
       if (who?.k === "handle" && (this.rt.data<JassPlayer>(who)?.index ?? -1) !== player) continue;
       const pattern = reg.params[1]?.k === "string" ? reg.params[1].s : "";
       const exact = reg.params[2]?.k === "bool" && reg.params[2].b;
-      if (exact ? message !== pattern : !message.includes(pattern)) continue;
+      const said = message.toLowerCase(), want = pattern.toLowerCase();
+      if (exact ? said !== want : !said.includes(want)) continue;
       const trig = this.rt.handles.get(reg.trigId) as TriggerObj | undefined;
       if (!trig) continue;
       // The MATCHED string is per-registration, so it is added here rather than above.

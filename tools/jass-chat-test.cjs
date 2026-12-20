@@ -12,7 +12,8 @@
 //   • an EMPTY string with exactMatchOnly false is in everything, which is the documented
 //     idiom for "give me all of this player's chat".
 //   • the registration names ONE player, and must not fire for anybody else.
-//   • the comparison is case-SENSITIVE, as WC3's is.
+//   • the comparison IGNORES case, as WC3's does (a map registers "-skip" and tells its
+//     players to type "-Skip"), and the action still reads the line as it was typed.
 //
 // Headless, because none of that needs a browser and all of it needs to stay true.
 //
@@ -95,7 +96,8 @@ console.log("exactMatchOnly = true — equality, nothing else");
 
   reset();
   say(0, "-AP");
-  check("the match is case-sensitive", g("hits")?.n, 0);
+  check("the match ignores case", g("hits")?.n, 1);
+  check("and the action reads the line as typed", g("heard")?.s, "-AP");
 
   reset();
   say(1, "-ap");

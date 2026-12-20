@@ -9702,7 +9702,7 @@ export class MapViewerScene {
     // per-unit and per-kind, so the order they are named in decides nothing.
     for (const u of world.units.values()) {
       if (u.hp <= 0) continue;
-      if (u.inventory.length) this.collectOrbAttachments(active, u);
+      if (u.inventory.length || u.abilities.length) this.collectOrbAttachments(active, u);
       if (u.maxMana > 0) this.collectMoonWellWater(active, u);
       if (u.mineId) this.collectMineCircles(active, u);
       if (u.asleep) this.collectSleepFx(active, u);
@@ -9796,7 +9796,7 @@ export class MapViewerScene {
 
   private collectOrbAttachments(active: Set<string>, u: SimUnit): void {
     const world = this.rts?.simWorld;
-    if (!world || u.hp <= 0 || !u.inventory.length) return;
+    if (!world || u.hp <= 0 || (!u.inventory.length && !u.abilities.length)) return;
     world.orbAttachments(u).forEach((fx, i) => this.trackBuffFx(active, `orb|${u.id}|${i}|${fx.path}`, fx, u.id));
   }
 

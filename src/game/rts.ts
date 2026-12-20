@@ -3401,22 +3401,33 @@ export class RtsController {
     const creep = player === neutralSlot(PlayerSlot.NeutralHostile);
     // 13/14/15 — never a fighting slot. And ONLY those: 16–23 are real players on a map saved
     // for the 24-player table (enums.ts isNeutralSlot).
-    const passive = isNeutralSlot(player) && !creep;
-    const owner = creep ? NEUTRAL_HOSTILE_OWNER : passive ? NEUTRAL_PASSIVE_OWNER : player;
-    const team = creep ? NEUTRAL_HOSTILE_TEAM : passive ? NEUTRAL_PASSIVE_TEAM : teamOf(player);
+    //
+    // Neutral VICTIM (13) is the exception among them, and Blizzard.j says what it is:
+    // `ConfigureNeutralVictim` makes every player hostile to it and it passive to every player
+    // — a body anybody may attack — and a map may turn that round. Founders of the North
+    // writes ALLIANCE_PASSIVE false in BOTH directions and spawns its dungeon monsters on
+    // Player(13). So it is filed on the fighting side of the neutrals with its own slot
+    // (SimUnit.neutralSlot), and `hostile` asks the alliance matrix about that slot; filed as
+    // passive, those monsters stood in their dungeon unable to attack or to be attacked.
+    const victim = player === neutralSlot(PlayerSlot.NeutralVictim);
+    const passive = isNeutralSlot(player) && !creep && !victim;
+    const owner = creep || victim ? NEUTRAL_HOSTILE_OWNER : passive ? NEUTRAL_PASSIVE_OWNER : player;
+    const team = creep || victim ? NEUTRAL_HOSTILE_TEAM : passive ? NEUTRAL_PASSIVE_TEAM : teamOf(player);
     const simId = this.reserveUnitId();
     this.addSimUnit(def, x, y, facing, owner, team, 0, simId); // exists NOW
     // The score screen counts what a script hands a player too — the melee starting units are
     // exactly this, and are what each race's opening Unit Score is made of (sim/matchStats.ts).
-    if (!creep && !passive) this.sim.noteGained(simId);
+    if (!creep && !passive && !victim) this.sim.noteGained(simId);
     // …and a computer on a script of its own gives what a trigger hands it a GUARD POST where it
     // stands, as it does its preplaced units (src/ai/scriptAi.ts GuardPosts).
-    if (!creep && !passive) this.scriptAi?.unitCreated(simId);
+    if (!creep && !passive && !victim) this.scriptAi?.unitCreated(simId);
     const su = this.sim.units.get(simId);
     if (su && creep) {
       // The same guard behaviour a map-placed creep gets (makeCreep).
       this.makeCreep(su, def);
       su.guardFacing = facing;
+    } else if (su && victim) {
+      su.neutralSlot = player;
     } else if (su && passive) {
       su.neutralPassive = true;
       // Neutral Victim (13) and Neutral Extra (14) are filed as Neutral Passive but stay their
