@@ -623,17 +623,25 @@ export class VisionMap {
     }
   }
 
-  /** Can a unit standing at (fromX, fromY) SEE the point (toX, toY)? One ray, the same
-   *  running-horizon rule `castRay` uses to paint the fog: every cell along the way
-   *  raises the horizon by its BLOCK height (terrain + trees), and the target is seen
-   *  only if its ground still rises to that horizon. This is what stops a creep from
-   *  aggroing a hero through a treeline — the fog already hid him, now the creep is
-   *  blind to him too (issue #45 follow-up).
+  /** Can a unit standing at (fromX, fromY), with a sight of `radius`, SEE the point
+   *  (toX, toY)? This is what stops a creep from aggroing a hero through a treeline — the
+   *  fog already hid him, now the creep is blind to him too (issue #45 follow-up).
+   *
+   *  The answer is the FOG's, to the cell: true exactly when `reveal` from that spot with that
+   *  sight would light the target's cell. It has to be, because the two are one fact said
+   *  twice — a unit standing lit in the watcher's own fog that the watcher "cannot see" is
+   *  drawn on one player's screen and ignored by the unit looking at it. That is what this
+   *  was: ONE ray to the target's cell, where the fog casts a fan to the sight ring and
+   *  lights a cell if ANY ray of the fan reaches it. Beside a tree the two parted, so
+   *  Founders of the North's White Fang stood idle with a hero 200 units off in plain view,
+   *  and dropped a fight the moment the hero stepped past a trunk. So this walks the fan's
+   *  own rays — only the ones that pass through the target's cell, which near the eye is
+   *  several — under `castRay`'s own rule.
    *
    *  `flying` (either end airborne) skips the test: a flyer looks over the treeline,
    *  and a flyer is seen over it. With no height field installed (headless sim, no
    *  terrain) nothing blocks. */
-  hasLineOfSight(fromX: number, fromY: number, toX: number, toY: number, flying = false): boolean {
+  hasLineOfSight(fromX: number, fromY: number, toX: number, toY: number, radius: number, flying = false): boolean {
     const ground = this.ground;
     const block = this.block;
     if (flying || !ground || !block) return true;
@@ -641,9 +649,43 @@ export class VisionMap {
     const [tcx, tcy] = this.worldToCell(toX, toY);
     if (!this.inBounds(ox, oy) || !this.inBounds(tcx, tcy)) return true;
     if (ox === tcx && oy === tcy) return true; // same cell — always sees itself
+    const a = tcx - ox;
+    const b = tcy - oy;
+    // The ring the fog casts to (revealLineOfSight). Whether the target is within the sight
+    // at all is the caller's question, asked in world units and with the target's own body
+    // counted; a target whose cell falls just past the ring is given a ring that reaches it.
+    const R = Math.max(Math.round(radius / VISION_CELL), Math.ceil(Math.sqrt(a * a + b * b)));
     const eyeH = ground[oy * this.width + ox] + EYE_BONUS;
-    const dx = tcx - ox;
-    const dy = tcy - oy;
+    // A ray to the ring's top or bottom edge moves one ROW a step, so it is in the target's
+    // row at step |b| and in the target's cell when its column there is `a`; a ray to a side
+    // edge likewise, a column a step. `t` is where on that edge the ray is aimed.
+    if (b !== 0 && this.fanSees(ox, oy, a, b, R, eyeH, false)) return true;
+    if (a !== 0 && this.fanSees(ox, oy, b, a, R, eyeH, true)) return true;
+    return false;
+  }
+
+  /** The rays of one pair of the fan's edges that pass through the target cell: `along` is
+   *  the target's offset on the axis the ray steps a whole cell in, `across` the other.
+   *  `side` swaps the axes (the left/right edges). */
+  private fanSees(ox: number, oy: number, across: number, along: number, R: number, eyeH: number, side: boolean): boolean {
+    const s = Math.abs(along);
+    const dir = along > 0 ? R : -R;
+    // floor(0.5 + t·s/R) === across  ⇔  t ∈ [(across − 0.5)·R/s, (across + 0.5)·R/s)
+    // — one wider each way, because castRay ADDS its step s times and the sum drifts by a
+    // few ulps from this product; a ray that does not pass through the cell reaches nothing.
+    const lo = Math.max(-R, Math.ceil(((across - 0.5) * R) / s) - 1);
+    const hi = Math.min(R, Math.ceil(((across + 0.5) * R) / s));
+    for (let t = lo; t <= hi; t++) {
+      if (side ? this.rayReaches(ox, oy, dir, t, ox + along, oy + across, eyeH) : this.rayReaches(ox, oy, t, dir, ox + across, oy + along, eyeH)) return true;
+    }
+    return false;
+  }
+
+  /** `castRay` toward the ring cell at offset (dx, dy), stopped at the target cell: does the
+   *  ray light it? Step for step the same walk, so the same cells raise the horizon. */
+  private rayReaches(ox: number, oy: number, dx: number, dy: number, tcx: number, tcy: number, eyeH: number): boolean {
+    const ground = this.ground!;
+    const block = this.block!;
     const steps = Math.max(Math.abs(dx), Math.abs(dy));
     const ix = dx / steps;
     const iy = dy / steps;
@@ -666,7 +708,7 @@ export class VisionMap {
       const aBlock = (block[i] - eyeH) / dWorld;
       if (block[i] > eyeH && aBlock > maxAngle) maxAngle = aBlock; // only what stands above the eye (castRay)
     }
-    return true;
+    return false; // float drift carried the ray past the cell it was picked for
   }
 
   worldToCell(wx: number, wy: number): [number, number] {

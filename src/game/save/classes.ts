@@ -78,7 +78,7 @@ export function registerSaveClasses(): void {
   // flight is landed before a save is taken (SimWorld.settleForSave), so there is none to keep.
   // `lastAttackBlow`/`bashDealt` are one blow's hand-off from applyDamage to its caller, read
   // in the same breath — never alive across a step.
-  registerSaveClass("sim.SimWorld", SimWorld, ["jobScratch", "arrowBlow", "lastAttackBlow", "bashDealt", "auraCells", "auraLoose", "auraScratch", "auraGroups", "auraKinds", "auraPassHeld",
+  registerSaveClass("sim.SimWorld", SimWorld, ["wornArtByType", "jobScratch", "arrowBlow", "lastAttackBlow", "bashDealt", "auraCells", "auraLoose", "auraScratch", "auraGroups", "auraKinds", "auraPassHeld",
     // A phone's sliced step (`beginSlicedTick`): its work lists, the two grids it lays each step and
     // how it is paced. A save is taken between steps (MapViewerScene.finishSlicedStep), where they
     // hold nothing. What a dormant unit is OWED (`dormantOwed`) is state, and is saved.

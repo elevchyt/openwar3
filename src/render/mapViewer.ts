@@ -514,6 +514,8 @@ const MINE_CIRCLE_FX: BuffFx = { path: "Abilities\\Spells\\Undead\\UndeadMine\\U
 /** How many persistent-FX key strings MapViewerScene.fxKey keeps before it drops them all and
  *  starts again — the only way a dead unit's names leave. OURS: far above a busy frame's count. */
 const FX_KEY_CAP = 20000;
+/** Frames spawnBuffFx waits for a unit's body before standing its art on the ground instead. Ours. */
+const BUFF_FX_BODY_WAIT = 300;
 /** attachLink's answer for a type with no link words, one list for every such unit. */
 const NO_LINK: readonly string[] = Object.freeze([]);
 /** attachLink's alternate set, one per type's own list — so the same words are the same list. */
@@ -9702,7 +9704,7 @@ export class MapViewerScene {
     // per-unit and per-kind, so the order they are named in decides nothing.
     for (const u of world.units.values()) {
       if (u.hp <= 0) continue;
-      if (u.inventory.length || u.abilities.length) this.collectOrbAttachments(active, u);
+      if (world.wearsArt(u)) this.collectOrbAttachments(active, u);
       if (u.maxMana > 0) this.collectMoonWellWater(active, u);
       if (u.mineId) this.collectMineCircles(active, u);
       if (u.asleep) this.collectSleepFx(active, u);
@@ -9796,7 +9798,7 @@ export class MapViewerScene {
 
   private collectOrbAttachments(active: Set<string>, u: SimUnit): void {
     const world = this.rts?.simWorld;
-    if (!world || u.hp <= 0 || (!u.inventory.length && !u.abilities.length)) return;
+    if (!world || u.hp <= 0) return; // the caller has asked `wearsArt`
     world.orbAttachments(u).forEach((fx, i) => this.trackBuffFx(active, `orb|${u.id}|${i}|${fx.path}`, fx, u.id));
   }
 
@@ -10568,6 +10570,8 @@ export class MapViewerScene {
     }
   }
 
+  /** Frames a model that wants an attachment point has waited for its unit's body (spawnBuffFx). */
+  private readonly buffFxWait = new Map<string, number>();
   private async spawnBuffFx(key: string, fx: BuffFx, simId: number, teamColor?: number, ground = false, at?: readonly [number, number]): Promise<void> {
     const path = fx.path;
     let model = this.effectModels.get(path);
@@ -10585,6 +10589,25 @@ export class MapViewerScene {
     const unit = at ? undefined : this.rts?.simView.units.get(simId);
     const u = at ? { x: at[0], y: at[1] } : unit && unit.hp > 0 ? unit : undefined;
     if (!model || !map || !u || this.buffFx.has(key)) return;
+    const host = ground || at ? undefined : (this.rts?.unitInstance(simId) as unknown as SpawnInstance | undefined);
+    // The unit is in the world before its BODY is (a script's unit is made on its step and its
+    // model streams in behind — docs/replays.md), and art that wants an attachment point has
+    // nothing to ride until then. Spawned now it would be stood on the ground at the unit's
+    // feet for good, since only a PARENTED model is ever re-hung. That is a race the first
+    // unit of a kind wins by accident — its art's own model is still loading — and every
+    // later one loses: Founders of the North's Merchants are removed and made again each
+    // day, and from the second day their cloaks (worn ability art, `chest`) lay in the
+    // street under them. So wait for the body; trackBuffFx asks again next frame. Not for
+    // ever — a unit whose model never arrives still gets its art where it stands.
+    if (!host && !ground && !at) {
+      const waited = (this.buffFxWait.get(key) ?? 0) + 1;
+      if (waited < BUFF_FX_BODY_WAIT) {
+        if (this.buffFxWait.size > 4096) this.buffFxWait.clear(); // keys of units that died waiting
+        this.buffFxWait.set(key, waited);
+        return;
+      }
+    }
+    this.buffFxWait.delete(key);
     const inst = model.addInstance();
     inst.setScene(map.worldScene);
     // Team-coloured art (the shop arrow) resolves its `replaceableId 1` layer against the
@@ -10594,7 +10617,6 @@ export class MapViewerScene {
     // attachmentNode reads as "the origin bone" and parents anyway. A model that carries its
     // own height above the unit's feet (the Moon Well's water) must stand on the ground and
     // inherit nothing, or the building's own transform swallows it.
-    const host = ground || at ? undefined : (this.rts?.unitInstance(simId) as unknown as SpawnInstance | undefined);
     const node = host ? this.attachmentNode(host, fx.attach, simId) : undefined;
     if (node && host) {
       inst.setParent?.(node); // ride the unit's own animated attachment point

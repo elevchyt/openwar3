@@ -346,6 +346,25 @@ console.log("\ncarrying an orb, as opposed to winning with one");
   check("Mask of Death wears nothing (its Targetart is blank)", w.orbAttachments(unit(w, { isHero: true, inventory: bag([[0, "modt"]]) })).length, 0);
 }
 
+{
+  // Worn art that comes with the unit TYPE. A unit is born without the abilities of its type
+  // we do not implement, and a bare stat bonus is one — but its art is the reason a map lists
+  // it: Founders of the North's Merchant, "Item Show - Noble Cape" (base AIa1, code AIab).
+  const w = world();
+  const cape = abil("A09M", "AIab", { data: [0, 0, 0] }, { targetArt: "RoyalCloak.mdx", targetAttach: ["chest"] });
+  const plain = abil("A0zz", "AIab", { data: [1, 0, 0] }, {});
+  w.abilities = { get: (id) => ({ A09M: cape, A0zz: plain })[id] ?? ABILITIES[id], all: () => [] };
+  w.unitReg = { get: (id) => (id === "h03X" ? { abilities: ["Aneu", "A0zz", "A09M"], heroAbilities: [] } : undefined) };
+  const merchant = unit(w, { typeId: "h03X" });
+  check("a type's own worn ability is worn though the unit holds no ability", w.orbAttachments(merchant).map((f) => f.path), ["RoyalCloak.mdx"]);
+  check("…on the point the row names", w.orbAttachments(merchant)[0].attach, ["chest"]);
+  check("the renderer's gate lets it through", w.wearsArt(merchant), true);
+  check("a unit of another type wears nothing", [w.orbAttachments(unit(w)).length, w.wearsArt(unit(w))], [0, false]);
+  check("a script may take it off", w.removeAbility(merchant.id, "A09M"), true);
+  check("…and then it is gone from that unit", w.orbAttachments(merchant).length, 0);
+  check("…and only from that one", w.orbAttachments(unit(w, { typeId: "h03X" })).length, 1);
+}
+
 console.log("\nwho a blow may carry an orb TO (Targets Allowed, targs1)");
 {
   // THE FRIENDLY BLOW. Cold Arrows is `air,ground,enemy,neutral` — no `friend`, no `self` —

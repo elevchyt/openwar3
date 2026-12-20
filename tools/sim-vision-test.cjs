@@ -477,7 +477,7 @@ console.log("\nseating is idempotent and restates rather than duplicating");
   v.reveal(160, 480, 700); // three cells back from the pit's rim
   check("the pit floor is seen from back from the rim", v.stateAt(608, 480), FogState.Visible);
   check("…and so is the plain beyond the pit", v.stateAt(800, 480), FogState.Visible);
-  check("the line-of-sight test agrees", v.hasLineOfSight(160, 480, 608, 480), true);
+  check("the line-of-sight test agrees", v.hasLineOfSight(160, 480, 608, 480, 700), true);
   const w = map();
   w.setHeightField(height);
   w.beginFrame();
@@ -488,6 +488,48 @@ console.log("\nseating is idempotent and restates rather than duplicating");
   z.beginFrame();
   z.reveal(800, 480, 700);
   check("a wall above the eye still hides what is behind it", z.stateAt(990, 480) === FogState.Visible, false);
+}
+
+// --- "can this unit see that one" is the fog's own answer ------------------------------
+// The acquisition gate (SimWorld.canSee) and the fog must be one fact: a unit standing lit in
+// the watcher's fog that the watcher's own line-of-sight test refuses is on the screen and
+// ignored. One ray against a fan of them parted beside every tree — Founders of the North's
+// White Fang stood idle with a hero 200 units away in plain view.
+{
+  console.log("\nline of sight is the fog, cell for cell");
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  let cells = 0;
+  let differ = 0;
+  let treeSide = 0;
+  for (let round = 0; round < 40; round++) {
+    const bumps = Array.from({ length: 6 }, () => [rnd() * 1024, rnd() * 1024, rnd() < 0.5 ? 128 : 0]);
+    const height = (x, y) => bumps.reduce((h, [bx, by, bh]) => (Math.hypot(x - bx, y - by) < 200 ? Math.max(h, bh) : h), 0);
+    const v = map();
+    v.setHeightField(height);
+    for (let i = 0; i < 12; i++) v.addTreeBlocker(rnd() * 1024, rnd() * 1024, 64);
+    const ex = 96 + Math.floor(rnd() * 13) * 64;
+    const ey = 96 + Math.floor(rnd() * 13) * 64;
+    const R = 5 + Math.floor(rnd() * 6);
+    v.beginFrame();
+    v.reveal(ex, ey, R * CELL);
+    for (let cy = 0; cy < 16; cy++) {
+      for (let cx = 0; cx < 16; cx++) {
+        const wx = cx * CELL + 32;
+        const wy = cy * CELL + 32;
+        const dx = cx - cellOf(ex);
+        const dy = cy - cellOf(ey);
+        if (Math.sqrt(dx * dx + dy * dy) > R) continue; // past the ring: the caller's question
+        const fog = v.stateAt(wx, wy) === FogState.Visible;
+        const los = v.hasLineOfSight(ex, ey, wx, wy, R * CELL);
+        cells++;
+        if (fog !== los) differ++;
+        if (!fog) treeSide++;
+      }
+    }
+  }
+  check("forty random maps, every cell inside the sight: no cell differs", differ, 0);
+  check("…and the maps really did hide some of them", treeSide > 200 && cells > 3000, true);
 }
 
 console.log(failed ? `\nvision: ${failed} FAILED` : "\nvision: all checks passed");

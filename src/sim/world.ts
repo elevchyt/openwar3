@@ -2017,6 +2017,8 @@ export interface SimUnit {
    *  how a scenario shows a player the set pieces it builds for Neutral Extra
    *  (Viewpoint.revealsFor). Set by RtsController.createScriptUnit and SetUnitOwner. */
   neutralSlot: number;
+  /** Worn-art abilities of this unit's TYPE that a script has taken off it (SimWorld.typeWornArt). */
+  artShed?: string[];
   /** A MECHANICAL CRITTER (`Amec`, issue #194): the player's own unit, which every viewer
    *  NOT on its owner's side sees as the Neutral Passive critter it looks like — yellow ring,
    *  neutral bar, a name and nothing else on the hover, no minimap dot — and which no enemy
@@ -5122,7 +5124,7 @@ export class SimWorld {
   visibleToTeam: (team: number, x: number, y: number, owner?: number) => boolean = () => true;
   /** Does anything (treeline, high ground) stand between these two points? Injected by
    *  rts from the VisionMap's height field; defaults to open ground for headless sims. */
-  lineOfSight: (fromX: number, fromY: number, toX: number, toY: number, flying: boolean) => boolean = () => true;
+  lineOfSight: (fromX: number, fromY: number, toX: number, toY: number, radius: number, flying: boolean) => boolean = () => true;
   /** Half the width of a building type's stamped footprint, in world units — how far from a
    *  site's CENTRE its edge is. The pathing texture that decides it is a FILE, so only the
    *  renderer can read one (MapViewerScene.footprintFor); installed by
@@ -21998,6 +22000,12 @@ export class SimWorld {
       this.recomputeStats(u);
       return true;
     }
+    // Worn art that came with the TYPE is not an entry either (typeWornArt): note that this
+    // unit has shed it, which is all taking it off means.
+    if (i < 0 && !u.artShed?.includes(abilityId) && this.typeWornArt(u.typeId).some((d) => d.id === abilityId)) {
+      (u.artShed ??= []).push(abilityId);
+      return true;
+    }
     if (i < 0) {
       if (!abilityId || !u.buffs.some((b) => b.buffId === abilityId)) return false;
       u.buffs = u.buffs.filter((b) => b.buffId !== abilityId);
@@ -27739,9 +27747,10 @@ export class SimWorld {
     // it is the nearest "enemy" there is, and the re-acquire that follows the Kodo's own Devour
     // handed the Kodo straight back to it, swinging at nothing until it was digested.
     if (isOffField(t)) return false;
-    if (Math.hypot(t.x - u.x, t.y - u.y) - t.radius > this.sightOf(u)) return false;
+    const sight = this.sightOf(u);
+    if (Math.hypot(t.x - u.x, t.y - u.y) - t.radius > sight) return false;
     if (!this.visibleToTeam(u.team, t.x, t.y, u.owner)) return false;
-    return this.lineOfSight(u.x, u.y, t.x, t.y, u.flying || t.flying);
+    return this.lineOfSight(u.x, u.y, t.x, t.y, sight, u.flying || t.flying);
   }
 
   /** The two things a creep camp turns on LAST, however close they are standing: a WORKER
@@ -30932,6 +30941,37 @@ export class SimWorld {
    * Merchant's `A09M` "Item Show - Noble Cape" is an `AIa1` of +0 agility with
    * `Targetart = RoyalCloak.mdx` on `chest`, and a hero's sword is one on `hand,right`.
    */
+  /**
+   * The worn-art abilities a unit TYPE lists that the unit does not hold in `abilities`.
+   *
+   * A unit is born with the abilities of its type that we implement (`buildAbilitiesFor`,
+   * RtsController.buildInitialAbilities) — the rest are dropped so they never make a dead
+   * button, and a bare stat bonus is one of the rest: `AIab` does nothing on a unit with no
+   * attributes. But its ART is still worn, which is the only reason a map puts one there.
+   * Founders of the North's Merchant lists `A09M` "Item Show - Noble Cape" (base AIa1, code
+   * AIab, `RoyalCloak.mdx` on `chest`); dropped with the ability, the cloak never reached
+   * him. Read off the type once, since it is a fact about the type.
+   */
+  private readonly wornArtByType = new Map<string, readonly AbilityDef[]>();
+  private typeWornArt(typeId: string): readonly AbilityDef[] {
+    let list = this.wornArtByType.get(typeId);
+    if (!list) {
+      const out: AbilityDef[] = [];
+      for (const id of this.unitReg?.get(typeId)?.abilities ?? []) {
+        const def = this.abilities?.get(id);
+        if (def && def.targetArt && WORN_ART_CODES.has(def.code)) out.push(def);
+      }
+      this.wornArtByType.set(typeId, (list = out));
+    }
+    return list;
+  }
+
+  /** Might this unit wear art (orbAttachments)? The renderer's per-frame gate — cheap, and
+   *  false for nearly every unit on the field. */
+  wearsArt(u: SimUnit): boolean {
+    return u.inventory.length > 0 || u.abilities.length > 0 || this.typeWornArt(u.typeId).length > 0;
+  }
+
   orbAttachments(u: SimUnit): BuffFx[] {
     if (!this.abilities) return [];
     const out: BuffFx[] = [];
@@ -30941,6 +30981,11 @@ export class SimWorld {
     for (const a of u.abilities) {
       const def = this.abilities.get(a.id);
       if (def && WORN_ART_CODES.has(def.code)) worn(def); // an orb of the unit's own is its attack's, not worn art
+    }
+    // …and the ones its TYPE lists that never reach `abilities` (typeWornArt), unless a script
+    // has taken that one off this unit.
+    for (const def of this.typeWornArt(u.typeId)) {
+      if (!u.artShed?.includes(def.id) && !u.abilities.some((a) => a.id === def.id)) worn(def);
     }
     if (this.itemReg) for (const held of u.inventory) {
       if (!held) continue;

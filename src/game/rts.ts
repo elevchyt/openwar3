@@ -1121,7 +1121,7 @@ export class RtsController {
     // …and on terrain: a treeline or cliff between watcher and target blinds the watcher,
     // whatever team it's on. This is what stops ranged creeps shooting a hero standing on
     // the far side of a forest they cannot see through.
-    this.sim.lineOfSight = (x1, y1, x2, y2, flying) => this.local.vision.hasLineOfSight(x1, y1, x2, y2, flying);
+    this.sim.lineOfSight = (x1, y1, x2, y2, radius, flying) => this.local.vision.hasLineOfSight(x1, y1, x2, y2, radius, flying);
     // Allegiance between two PLAYER slots comes from the alliance matrix, not the team
     // (7.22) — so a script that allies two players actually stops them fighting. Creeps
     // (owner < 0) are excluded by SimWorld.playerAllegiance and keep the team rule.
