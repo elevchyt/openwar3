@@ -24,7 +24,7 @@ import { PATCH_ART } from "../patches/art";
 
 export class PatchDataSource implements DataSource {
   private cache = new Map<string, Uint8Array | null>();
-  /** Everything the chain could not apply — logged once, and what tools/patch-check.cjs fails on. */
+  /** Everything the chain could not apply — logged once, and what tools/tests/patch-check.cjs fails on. */
   readonly problems: PatchProblem[] = [];
 
   constructor(private base: DataSource) {

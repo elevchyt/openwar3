@@ -15,7 +15,7 @@
 //     in the chain, which is for US — a regression hunt, a test pinning a number — and nothing
 //     a player can reach: no option, no lobby row, no saved setting.
 //   • The Forsaken Paladin (3.0.0) does not exist. His ids are DENIED here, so no patch can
-//     bring him in by accident (tools/patch-check.cjs fails on any mention, and the chain
+//     bring him in by accident (tools/tests/patch-check.cjs fails on any mention, and the chain
 //     below drops the row even if one slipped through).
 
 import { applyReplace, isReplace, type FileEdits, type PatchValue, type RowEdit } from "./tables";
@@ -58,7 +58,7 @@ export const BASE_PATCH = "1.30.4";
 
 /** Ids of the Forsaken Paladin and everything that is only his (3.0.0). A row keyed on one of
  *  these is dropped from the chain. His ABILITY ids were never published, so a check on the
- *  patch files (tools/patch-check.cjs) also refuses his name in any string. */
+ *  patch files (tools/tests/patch-check.cjs) also refuses his name in any string. */
 export const DENIED_IDS: readonly string[] = ["Npal"];
 export const DENIED_WORDS: readonly RegExp[] = [/forsaken\s+paladin/i, /\bNpal\b/];
 

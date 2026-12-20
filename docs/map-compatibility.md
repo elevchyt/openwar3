@@ -205,7 +205,7 @@ binding the existing `registerNatives` table into a Lua VM, not a second engine.
   KMTF — of which an SD renderer draws slot 0 (war3-model's `parseMaterials`, checked byte for
   byte against the file). Alongside it, the model handler no longer turns a v1000+ file into a
   `.dds` request or writes `reforged` into the SHARED solver params — the model-side twin of
-  blocker 4. Pinned by `tools/render-mdx-v1100-test.cjs`.
+  blocker 4. Pinned by `tools/tests/render-mdx-v1100-test.cjs`.
 * `war3mapSkin.txt` (the map's own war3skins and FrameDef-string overlay) is read — see "Test of Balance" below.
 
 ## Where each fix belongs
@@ -280,7 +280,7 @@ guessed.** Three things changed the design, all of them findings:
   a missing standard native family, and it is what every map written after about 2010 keeps its
   state in. A map that finds it missing does not fail loudly: every `Save` is a no-op and every
   `Load` returns 0, so the map runs and quietly forgets everything it knows. Now in
-  `src/jass/natives/hashtable.ts`, with `tools/jass-hashtable-test.cjs` pinning the three facts
+  `src/jass/natives/hashtable.ts`, with `tools/tests/jass-hashtable-test.cjs` pinning the three facts
   it is built on.
 * **The field accessors are the wrong shape for us and were left out on purpose.**
   `BlzSetUnitRealField` changes ONE unit, while the repo's complete meta-id → field routing
@@ -412,7 +412,7 @@ fengari's integers were already 32-bit; its floats are doubles, so the patch mak
 `+ - * / % ^ //` and the numeric `for` step — is the exact result cut toward zero to a single
 (`luai_numtrunc`). Only `+` and `*` were measured; the rest take the same rounding because a
 rounding mode is one setting for the whole VM. Every number of fact 3 comes out of those two
-functions exactly (`tools/jass-lua-test.cjs`). A float PRINTS as Lua 5.3 prints a single
+functions exactly (`tools/tests/jass-lua-test.cjs`). A float PRINTS as Lua 5.3 prints a single
 (`luaconf.h`'s `LUA_FLOAT_FLOAT`, `"%.7g"`), or `tostring(0.1)` would read 0.10000000149012.
 JASS reals are single floats too (`jReal`, src/jass/values.ts), so a number crossing the bridge
 is the same single on either side — but JASS arithmetic rounds to the NEAREST single, not toward
@@ -463,7 +463,7 @@ change to the standard build rather than to this layer. *(Superseded — the tab
 logs once and returns the typed default — better declared than missing, because an undefined
 global is a hard error in Lua and a silent null in JASS.
 
-`tools/jass-blz-fields-test.cjs` pins the values, the defaults, the refusal, and that the
+`tools/tests/jass-blz-fields-test.cjs` pins the values, the defaults, the refusal, and that the
 prelude and the table still share their indices.
 
 ## Step 8 — the native backlog
@@ -700,8 +700,8 @@ from one page of lep.nrw/jassbot or a Hive thread, cited at the code.
 
 Not done, on purpose: `SetUbersplatRender` and `SetImageAboveWater` (nothing says what they do).
 `SetSkyModel` was held back here because nothing drew a sky; it is done now (`render/sky.ts`, the
-Test of Balance section below). Tests: `tools/jass-lightning-test.cjs`, `tools/jass-effect-blz-test.cjs`,
-`tools/jass-imagery-test.cjs`, `tools/sim-effect-anim-test.cjs`, `tools/sim-terrain-brush-test.cjs`.
+Test of Balance section below). Tests: `tools/tests/jass-lightning-test.cjs`, `tools/tests/jass-effect-blz-test.cjs`,
+`tools/tests/jass-imagery-test.cjs`, `tools/tests/sim-effect-anim-test.cjs`, `tools/tests/sim-terrain-brush-test.cjs`.
 
 ### `GetUnitDefault…` — the type, even after the unit is gone
 
@@ -741,7 +741,7 @@ and a type with no speed stay 0, and an uprooted Ancient is a structure, floored
 
 `MISC_UNREAD` lists the 29 rows this engine declares but no system reads (trading,
 the follow ranges, decay after death …); the map door logs a map's restatement of one as "no
-system reads" rather than applying it, and `tools/sim-map-misc-test.cjs` re-derives the list from
+system reads" rather than applying it, and `tools/tests/sim-map-misc-test.cjs` re-derives the list from
 the source so it cannot drift. Frost Nova now reads them too: its `BuffID` is `Bfro` at every rank and its
 Data columns are only its two damages, so its slow is the buff's — 0.5/0.25, which is also what
 Liquipedia's Frost Nova card states. It had been a hand-typed 0.4/0.4.
@@ -752,13 +752,13 @@ means first settling whether 1.31's `EVENT_PLAYER_UNIT_DAMAGED` is pre- or post-
 how it differs from `_DAMAGING` (315) — a question for the sources, not a guess. *(Settled and
 done — see "Test of Balance — the engine under the waves".)*
 
-Tests: `tools/sim-hero-attr-test.cjs` and `tools/sim-trigger-damage-test.cjs` (the sim
+Tests: `tools/tests/sim-hero-attr-test.cjs` and `tools/tests/sim-trigger-damage-test.cjs` (the sim
 arithmetic — the damage multipliers computed from the game's own table rather than transcribed,
-and the collision-inclusive range rule), `tools/jass-widget-damage-test.cjs` and
-`tools/jass-predicates-test.cjs` (the vocabularies and the wiring, through the real interpreter
+and the collision-inclusive range rule), `tools/tests/jass-widget-damage-test.cjs` and
+`tools/tests/jass-predicates-test.cjs` (the vocabularies and the wiring, through the real interpreter
 against the install's own `common.j`; the predicate stubs answer each hook DIFFERENTLY, so a
 native wired to the wrong one of five vision questions cannot pass by accident).
-`tools/sim-jass-hooks-test.cjs` pins the exact hook roster on both tables, so every pass that
+`tools/tests/sim-jass-hooks-test.cjs` pins the exact hook roster on both tables, so every pass that
 adds a hook adds its name there too.
 
 ### Test of Balance — skin object files, imported art, and the shelf a script stocks
@@ -793,10 +793,10 @@ One map, seven reports, five root causes. Every one of them is general.
   (hiveworkshop 134863) — Test of Balance hangs `GeneralHeroGlow.mdx` on its heroes through a
   zero-regeneration `AIgx`, which had drawn as a dead "Glow" button.
 
-Tests: `tools/sim-object-skin-test.cjs` (the skin layer, against the real map when it is in the
-install), `tools/render-asset-solver-test.cjs` (map first, per mount), the minimap checks in
-`tools/jass-imagery-test.cjs`, and the trigger-added-ability checks in
-`tools/sim-shadowmeld-test.cjs`.
+Tests: `tools/tests/sim-object-skin-test.cjs` (the skin layer, against the real map when it is in the
+install), `tools/tests/render-asset-solver-test.cjs` (map first, per mount), the minimap checks in
+`tools/tests/jass-imagery-test.cjs`, and the trigger-added-ability checks in
+`tools/tests/sim-shadowmeld-test.cjs`.
 
 The three natives the map logged as missing, done after it:
 
@@ -821,7 +821,7 @@ The three natives the map logged as missing, done after it:
   worn at once, since a map-placed neutral is not re-posed every frame. The pillar's three stands
   (`stand`, `stand work`, `stand alternate`) are its three states.
 
-Tests: `tools/jass-variable-event-test.cjs`, `tools/sim-anim-tags-test.cjs`.
+Tests: `tools/tests/jass-variable-event-test.cjs`, `tools/tests/sim-anim-tags-test.cjs`.
 
 And the map's interface layer, with the four bugs found standing on it:
 
@@ -879,7 +879,7 @@ And the map's interface layer, with the four bugs found standing on it:
 * Map-imported ICONS (`blpIcon`) and the console strip read only the install; both read the map
   first now, for the same reason `assetSolver.ts` does.
 
-Tests: `tools/sim-map-skin-test.cjs`, the selection case in `tools/jass-audience-test.cjs`.
+Tests: `tools/tests/sim-map-skin-test.cjs`, the selection case in `tools/tests/jass-audience-test.cjs`.
 
 **`SetSkyModel`** ("Environment - Set Sky") — `render/sky.ts`. There is no sky unless a script sets
 one: the GUI's default is `SkyModelNone`, a null string (`UI\TriggerData.txt`), and Test of Balance's
@@ -889,7 +889,7 @@ FIRST, in a scene of its own that shares the world's camera, centred on the EYE 
 camera, before the scene update, so it never trails a frame). The depth buffer is cleared after it,
 because `SkyLight.mdl`'s streak layers DO write depth, and a sphere around the eye is nearer than the
 far terrain. Human01's own call (`LordaeronSummerSky`) reaches it. Tests: the sky checks in
-`tools/jass-imagery-test.cjs`.
+`tools/tests/jass-imagery-test.cjs`.
 
 ### Test of Balance — the engine under the waves
 
@@ -914,8 +914,8 @@ was the reason no wave had ever spawned. In the order the work landed:
   A unit's own rows reach a client as their write log (`AbilityDef.scriptWrites` →
   `UnitSnapshot.abilityWrites`), rebuilt there by `SimWorld.abilityRowFromWrites` and kept until
   the host writes again, so its command card prices, times and words a button as the host does.
-  `tools/jass-ability-fields-test.cjs`, `tools/sim-ability-instance-test.cjs`,
-  `tools/sim-item-ability-list-test.cjs`.
+  `tools/tests/jass-ability-fields-test.cjs`, `tools/tests/sim-ability-instance-test.cjs`,
+  `tools/tests/sim-item-ability-list-test.cjs`.
 * **Per-unit unit fields** (`BlzSetUnit{Integer,Real,Boolean}Field`, the weapon fields). ONE unit
   (`SimUnit.fieldOverrides`, `scriptWeaponsOn`, `nameOverride`), with the integer encodings the
   maps compare as literals in `data/unitFieldCodes.ts`, each cited where it is written down.
@@ -925,13 +925,13 @@ was the reason no wave had ever spawned. In the order the work landed:
   `UNIT_RF_SIGHT_RADIUS` reads the radius in use this instant (day's or night's, upgrades
   included). A sight WRITE holds by day and by night until written again — OUR reading, nothing
   settles it — kept in `fieldOverrides` so a save and a LAN client carry it.
-  `tools/sim-unit-fields-test.cjs`.
+  `tools/tests/sim-unit-fields-test.cjs`.
 * **Damage events a script can change.** For a script that registers DAMAGING or writes a blow
   (`Interpreter.scriptModifiesDamage`), the blow is handed over synchronously, twice: DAMAGING
   "before any armor, armor type and other resistances", DAMAGED just before the hit points move
   (jassbot, `BlzSetEventDamage`). ≤ 0 in DAMAGING skips DAMAGED; negative heals; nesting is capped.
-  Every other map keeps the queued `EVENT_UNIT_DAMAGED`. `tools/sim-damage-hook-test.cjs`,
-  `tools/jass-damage-event-test.cjs`.
+  Every other map keeps the queued `EVENT_UNIT_DAMAGED`. `tools/tests/sim-damage-hook-test.cjs`,
+  `tools/tests/jass-damage-event-test.cjs`.
 * **`GetHandleId` on a `Convert…` constant is its INDEX.** The Damage Engine reads
   `GetHandleId(BlzGetEventAttackType())` and tests `== 0` (a spell) and `== udg_DAMAGE_TYPE_NORMAL`,
   which its own config sets to the literal 4. Our interned ids (49, 55, 76) made every blow a
@@ -965,9 +965,9 @@ was the reason no wave had ever spawned. In the order the work landed:
   `UnitDamageTarget` now hands its damage and weapon types on too, so a DAMAGING handler sees them.
 
 Verified live: wave 1 spawns as Player(20), fights the heroes, and the Damage Engine reads Pierce
-/ Normal / Hero off the blow. Tests: `tools/sim-script-natives-test.cjs` (what each does),
-`tools/jass-script-natives-test.cjs` (every argument through the real blizzard.j BJ), the food
-write in `tools/sim-jass-hooks-test.cjs`.
+/ Normal / Hero off the blow. Tests: `tools/tests/sim-script-natives-test.cjs` (what each does),
+`tools/tests/jass-script-natives-test.cjs` (every argument through the real blizzard.j BJ), the food
+write in `tools/tests/sim-jass-hooks-test.cjs`.
 
 ### Test of Balance — the map's own frames
 
@@ -1008,7 +1008,7 @@ over the install.
   held to the 4:3 box ("If a part of them leave it, they become malformed"), drawn clipped to
   it; SIMPLE frames are free, and a script texture on one's `Texture` block is its `File`.
 
-Tests: `tools/jass-frames-test.cjs` (the model through the real interpreter, and the tree it
+Tests: `tools/tests/jass-frames-test.cjs` (the model through the real interpreter, and the tree it
 becomes). Verified live: the Info toggle opens the panel, hovering a learned skill shows its
 `BoxedText`.
 
@@ -1104,13 +1104,13 @@ from the hero:
 | `AI**` | item abilities on a unit's OWN list | passives apply as on a carrier (`AIdd` is Elune's Grace's `pierceTaken`/`magicTaken` — Spell Shield); an active item code cast off the list runs the item's effect (`AIct` = the Moonstone's night — Darkness) |
 | `AUfa` `ANbr` `ANpa` `AIha` `AIda` `AIde` `AIsb` `Amgl` `ANic` `ANde` `Aphx` | dummy bases | castable / passive as the stock row aims them; the map's triggers do the effect |
 
-`tools/sim-map-tables-test.cjs` asserts every DotA hero skill's base code is known.
+`tools/tests/sim-map-tables-test.cjs` asserts every DotA hero skill's base code is known.
 
 Two more numbers a map's script keys on and the engine never reads: a unit type's **Point
 Value** (`UnitData.slk points`, `upoi`; `GetUnitPointValue[ByType]`) — DotA's shops sell dummy
 UNITS and its sell trigger turns one into an item only when the sold unit is worth 200–499 —
 and an expired one-shot timer reading exactly **0** (see the timer test).
-Tests: `tools/sim-map-tables-test.cjs` (the source's rules, and DotA's types through it when the
+Tests: `tools/tests/sim-map-tables-test.cjs` (the source's rules, and DotA's types through it when the
 map is in the install).
 
 ### Stock abilities a map hands out
@@ -1159,8 +1159,8 @@ horizon is also everything past the camera's FarZ: the Frozen Throne credits loo
 of a far bridge at ground beyond FarZ 4964, and the clip drew it as a black hole where the real
 client shows sky and white fog. The lavender corner is the price.
 
-`tools/sim-stock-abilities-test.cjs` runs each against the install's own rows;
-`tools/sim-map-tables-test.cjs` asserts both maps' stock codes are known.
+`tools/tests/sim-stock-abilities-test.cjs` runs each against the install's own rows;
+`tools/tests/sim-map-tables-test.cjs` asserts both maps' stock codes are known.
 
 ### Bleach vs One Piece — dummies, protected maps, and a script that dresses units early
 
@@ -1232,7 +1232,7 @@ report, on the developer's own replay; 22–37 fps → 113–141 fps headless ov
 
 A protector damages the ARCHIVE as well as the script, in ways Storm (the game's reader) shrugs off.
 The reader is mdx-m3-viewer's, patched (`dist/cjs/parsers/mpq/{archive,hashtable,blocktable,file}.js`
-in `patches/mdx-m3-viewer@5.12.0.patch`), and `tools/mpq-protection-test.cjs` builds each trick by
+in `patches/mdx-m3-viewer@5.12.0.patch`), and `tools/tests/mpq-protection-test.cjs` builds each trick by
 hand and asserts every real file still reads back — the unpatched reader fails 7 of its first 9 cases:
 
 - **Tables that run past EOF** (or claim 2^28 entries): read for the whole entries the file holds,
@@ -1274,7 +1274,7 @@ every map that calls them say 1.0, and `src/render/specialFxClock.ts` sets out t
   Windows virtual-key code and an event id is what `GetTriggerEventId` compares, so those keep
   the later game's numbers; nothing else has to.
 - **Answered** by `src/jass/natives/later.ts`, and the frame API's share by `src/compat/frames.ts`.
-  `tools/jass-later-natives-test.cjs` asserts every native the prelude declares is implemented.
+  `tools/tests/jass-later-natives-test.cjs` asserts every native the prelude declares is implemented.
 
 Each registration states which of three things it is:
 
@@ -1391,7 +1391,7 @@ names it where it lives:
 
 - **A decoy MPQ header.** The archive carries a fake header at 512 and the real one at 1024;
   the viewer's `searchHeader` took the first. It now takes the first whose hash and block
-  tables lie inside the file (the `isarchive.js` hunk; `tools/mpq-protection-test.cjs` case 11).
+  tables lie inside the file (the `isarchive.js` hunk; `tools/tests/mpq-protection-test.cjs` case 11).
 - **JASS array globals from Lua.** `bj_FORCE_PLAYER[i]` is a table to Lua — a proxy whose
   `__index`/`__newindex` read and write the live `JassArray` (`compat/lua/host.ts`).
 - **`Player(i)` out of range is null** (28 client slots, `CLIENT_PLAYER_SLOTS`): the script loops
@@ -1414,7 +1414,7 @@ names it where it lives:
 - **A weapon's Targets Allowed that names no kind restricts no kind.** Every wave creep is
   `ua1g=enemies,vulnerable` and every fighter `ua1g=enemies`; read as a kind allow-list they
   hit nothing, and every wave stood at its spawn (`weaponVs`, `WEAPON_KIND_WORDS`;
-  `tools/sim-attack-order-test.cjs`).
+  `tools/tests/sim-attack-order-test.cjs`).
 - **`IsNoVictoryCheat`/`IsNoDefeatCheat`** answer the game's `itvexesme`/`strengthandhonor`.
 
 **The W3C lock is left alone.** At 8.68 s the script reads
@@ -1488,7 +1488,7 @@ things stood between it and a played round (draft → build → spawn → the la
 
 - **bzip2 sectors.** Storm's mask bit 0x10. The viewer patch adds a decoder written from the
   format (`parsers/mpq/bzip2.js`) and undoes it FIRST, since Storm applies it last. Before it,
-  the map's tables did not open at all. `tools/map-reforged-tables-test.cjs` checks it against
+  the map's tables did not open at all. `tools/tests/map-reforged-tables-test.cjs` checks it against
   the `bzip2` tool's own output, three-block streams and bzip2-over-deflate included.
 - **Reforged's profile layout** (`src/data/reforgedProfiles.ts`). The art moved out of the SLKs
   into `*Skin.txt` (`UnitUI.slk` has no `file` column at all, so every unit was skipped as
@@ -1510,14 +1510,14 @@ things stood between it and a played round (draft → build → spawn → the la
   the TOP of the script pump, ahead of their order and construct events
   (`Interpreter.enterNewUnits`). The map's unit indexer is built on that event, and its order
   handler printed "error - E40" for a building it met unindexed. The region pump records both,
-  so neither fires twice (`tools/jass-region-pump-test.cjs`).
+  so neither fires twice (`tools/tests/jass-region-pump-test.cjs`).
 - **The map's own font.** Its war3mapSkin.txt names `MasterFont=universal.ttf` (13 MB, 47 060
   glyphs) and its tooltips write their stat icons (attack, build time, life, armour) as Private
   Use characters U+E000…U+E008 that only that font has. It goes into the stack right BEHIND Friz
   Quadrata (`setMapFont`, ui/gameFont.ts): the text keeps the classic face and the map's answers
   what Friz cannot. Chromium's sanitiser refused the file over glyph 47050, whose point flags set
   the reserved bit 0x80. Windows ignores that bit, and the copy every font takes clears it
-  (ui/unhintFont.ts, `tools/font-unhint-test.cjs`).
+  (ui/unhintFont.ts, `tools/tests/font-unhint-test.cjs`).
 - **The lane is unbuildable on purpose.** The map's own pathing (`war3map.wpm`) marks the cobbled
   lane 0x08, so a placement ghost goes red there and green on the grass strips beside it. That
   is the map, not a bug.

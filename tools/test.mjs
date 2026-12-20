@@ -30,7 +30,7 @@ export const STEPS = [
   { name: "typecheck", cmd: "pnpm typecheck" },
   { name: "cycles", cmd: "pnpm cycles" },
   // The runner's own skip logic and the manifest's coverage, otherwise checked by nothing.
-  { name: "test-plan", cmd: "node tools/test-plan-test.mjs" },
+  { name: "test-plan", cmd: "node tools/tests/test-plan-test.mjs" },
   { name: "web:typecheck", cmd: "pnpm web:typecheck", needs: ["web"] },
   { name: "relay:test", cmd: "pnpm relay:test" },
   { name: "files:test", cmd: "pnpm files:test" },

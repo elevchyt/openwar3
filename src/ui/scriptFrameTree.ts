@@ -1,6 +1,6 @@
 // A map's own frames (compat/frames.ts) as ONE FDF tree, for the solver and the renderer the
 // game's own panels already use (ui/fdf/layout.ts, ui/fdf/render.ts). Pure — no DOM — so the
-// shape of it is testable in Node (tools/jass-frames-test.cjs); ui/scriptFrames.ts
+// shape of it is testable in Node (tools/tests/jass-frames-test.cjs); ui/scriptFrames.ts
 // mounts what this returns.
 //
 // Everything a script sets becomes the FDF property the file would have written for it:

@@ -603,7 +603,7 @@ function parseLike(raw: string, base: unknown): Shaped | null {
  * Rows this module DECLARES that no code reads yet — each names a system that does not exist
  * (trading, a building's decay after death, the follow ranges, …) or one that
  * reads its own number instead. A map restating one changes nothing, and the map door's log
- * says so rather than reporting it applied. `tools/sim-map-misc-test.cjs` re-derives this list
+ * says so rather than reporting it applied. `tools/tests/sim-map-misc-test.cjs` re-derives this list
  * from the source, so a row that gains a reader must leave it (and one that loses its reader
  * must join it) or the test fails.
  */

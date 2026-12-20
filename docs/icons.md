@@ -94,7 +94,7 @@ all (a model's texture, `isButtonIcon`).
 And a row whose `Art` is EMPTY is not "missing art": the game draws no button for it (Frost
 Attack's `[Afrb]`), and so do we.
 
-`tools/derived-art-test.cjs` checks all of it against the real install.
+`tools/tests/derived-art-test.cjs` checks all of it against the real install.
 
 ## Textures 1.30 moved
 

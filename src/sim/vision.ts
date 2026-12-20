@@ -122,7 +122,7 @@ export function fogStateOf(jassState: number): FogState {
  * and `clear` already account for.
  *
  * DETERMINISM. A replay writes exactly the cell list the cast produced, so a cached rebuild and
- * an uncast one are the same grid to the byte. `tools/sim-vision-cache-test.cjs` asserts that
+ * an uncast one are the same grid to the byte. `tools/tests/sim-vision-cache-test.cjs` asserts that
  * against the real map rather than trusting it.
  */
 /** Cells the position-keyed layer may hold before it drops its least recently used footprint —
@@ -149,7 +149,7 @@ export class SightStamps {
    *
    * It exists for the same reason `TerrainCull.enabled` does: a claim about how much something
    * costs has to be measurable in the running game, on the same match state, at the same moment,
-   * rather than inferred from a benchmark's model of one. `tools/sim-vision-cache-test.cjs`
+   * rather than inferred from a benchmark's model of one. `tools/tests/sim-vision-cache-test.cjs`
    * takes the synthetic measurement; this takes the real one.
    */
   enabled = true;
@@ -325,7 +325,7 @@ export class VisionMap {
 
   /** Share one sight-footprint cache with every other viewpoint on this map (SightStamps).
    *  Without one, every reveal is cast from scratch, which is exactly what the uncached arm of
-   *  `tools/sim-vision-cache-test.cjs` measures against. */
+   *  `tools/tests/sim-vision-cache-test.cjs` measures against. */
   setSightStamps(stamps: SightStamps | null): void {
     this.stamps = stamps;
   }
@@ -412,7 +412,7 @@ export class VisionMap {
     if (this.revealAll) return FogState.Visible;
     // A missing or NaN radius is a POINT, not a cue to answer Unexplored: `undefined <= 0` is
     // false, every span below then comes out NaN, the loops never run, and a building standing
-    // beside the scout read as never seen (what tools/sim-minimap-test.cjs tripped on).
+    // beside the scout read as never seen (what tools/tests/sim-minimap-test.cjs tripped on).
     if (!(radius > 0)) return this.stateAt(wx, wy);
     // Spans computed inline rather than through `cellSpan`, which hands back a tuple. This is
     // the hottest call in the renderer's fog pass — asked for every doodad on the map, and

@@ -21,7 +21,7 @@ import type { PeerInfo, StartMatch } from "./protocol";
 // tick can never disagree about the result.
 //
 // Deliberately free of the DOM, the map reader and the renderer: `SetupMap` is the little of a
-// `MapInfo` this needs, so a headless test can drive the whole seating rule (tools/lobby-test.cjs).
+// `MapInfo` this needs, so a headless test can drive the whole seating rule (tools/tests/lobby-test.cjs).
 
 /** What the seating needs of a map. `MapInfo` (src/world/mapInfo.ts) satisfies it. */
 export interface SetupMap {

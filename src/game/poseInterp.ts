@@ -16,7 +16,7 @@
 // jumped (a step's correction is capped at `CLOCK_RATE` of the step, so the drawn world never
 // visibly speeds up or slows down); and the delay is one interval plus a margin sized off the
 // jitter actually measured, so a LAN pays almost nothing and a bad connection buys itself
-// headroom instead of stutter. tools/pose-interp-test.cjs measures all of this against the old
+// headroom instead of stutter. tools/tests/pose-interp-test.cjs measures all of this against the old
 // glide over a simulated wire.
 //
 // Only POSES are delayed. Everything else in a payload (health, orders, the swing counter) is
@@ -237,7 +237,7 @@ export class PoseInterpolator {
     // Local seconds until the next payload should be here and the newest pose stops being the
     // last thing we know: the rest of the gap to the next payload on the cadence, plus the same
     // jitter margin the shared clock keeps, plus one client step — a payload is only SEEN at the
-    // step after it lands, the reason `MIN_MARGIN` exists. Measured (tools/pose-interp-test.cjs):
+    // step after it lands, the reason `MIN_MARGIN` exists. Measured (tools/tests/pose-interp-test.cjs):
     // without that step the unit stopped again for a frame after one order in four on the EU
     // wire; with it, as often as on the shared clock.
     const margin = this.delay - this.interval + STEP;

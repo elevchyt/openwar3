@@ -109,4 +109,4 @@ occasional "wp" when it dies.
 It HEARS a call for help (answers yes or no and why, and comes — by scroll when it is far), a rally
 ("attack", "lets push mid" — answered, and the lane taken), an engage on a named enemy hero (joined
 silently), "back!" (backs off when close), and lane claims. **Its own lines must never read as calls**
-— `tools/ai-plus-candy-test.cjs` runs every one of them through `readCandyCall`.
+— `tools/tests/ai-plus-candy-test.cjs` runs every one of them through `readCandyCall`.

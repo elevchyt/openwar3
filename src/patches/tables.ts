@@ -54,7 +54,7 @@ export type FileEdits = Record<string, RowEdit | null>;
 
 /** Something the rewrite could not do — an unknown column, a `$base` that is not in the file.
  *  Collected rather than thrown, so a running game still gets every edit that DID apply, and
- *  tools/patch-check.cjs turns each one into a failure. */
+ *  tools/tests/patch-check.cjs turns each one into a failure. */
 export interface PatchProblem {
   file: string;
   row: string;
@@ -304,7 +304,7 @@ export function patchableFile(path: string): boolean {
  * `folded` is for the chain's COMPOSED edit (src/patches/index.ts): a key one release sets and a
  * later one removes folds to a removal of something the install never had, which is the right
  * answer, not a problem. Each release on its own is still checked strictly
- * (tools/patch-check.cjs), and that the folded chain reads the same as the step-by-step one.
+ * (tools/tests/patch-check.cjs), and that the folded chain reads the same as the step-by-step one.
  *
  * `grow` is for a NORMALIZATION (src/vfs/normalize.ts), which turns another build's table into
  * 1.30.4's and so may name a column that build's SLK does not have: the column is added rather

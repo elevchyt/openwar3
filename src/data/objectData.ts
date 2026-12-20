@@ -16,7 +16,7 @@
 //
 // **Every one of the 236 unit-usable codes is accounted for**, and that is enforced rather
 // than hoped for: `UNIT_FIELD_NOTES` below names, with a reason, each code this file does not
-// write, and tools/unit-fields-test.cjs walks UnitMetaData.slk and fails if a code is in
+// write, and tools/tests/unit-fields-test.cjs walks UnitMetaData.slk and fails if a code is in
 // neither table. A silently-dropped field is exactly the bug this closes — Azure Tower
 // Defense's Azure Wisp is an ORIGINAL-table override of the Acolyte (`uaco`) that renames it,
 // gives it the Wisp model and sets `usnd` = "Wisp", and it kept the Acolyte's voice because
@@ -444,7 +444,7 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
 
 /**
  * Unit field codes this file does NOT write, and why. Kept as data rather than as prose so
- * tools/unit-fields-test.cjs can assert that `UNIT_SETTERS` ∪ these ∪ the text/vitals codes cover
+ * tools/tests/unit-fields-test.cjs can assert that `UNIT_SETTERS` ∪ these ∪ the text/vitals codes cover
  * every unit-usable row of UnitMetaData.slk — an override that goes missing again fails a
  * test instead of quietly reverting a unit to its base type.
  *

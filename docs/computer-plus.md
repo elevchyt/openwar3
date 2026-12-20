@@ -35,7 +35,7 @@ port if a chapter ever asked for one. `prepareMeleeAI` is told the match is a ca
 preference, lobby or dev boot can put Computer+ behind a mission. The decision itself is two
 pure functions in [`src/game/aiSeating.ts`](../src/game/aiSeating.ts) — `armAiSeats` (the flag
 cleared when the match is armed) and `pickAi` (refused again at the seat, even on a chapter whose
-w3i sets the melee flag) — and `tools/ai-seating-test.cjs` pins each guard ON ITS OWN, so neither
+w3i sets the melee flag) — and `tools/tests/ai-seating-test.cjs` pins each guard ON ITS OWN, so neither
 can quietly become the only one. Checked live on Orc03 too, by forcing `plus` onto a seat and
 asking `startMeleeAIFor` for `human.ai`: Blizzard's AI took it.
 
@@ -944,7 +944,7 @@ moment its camp is fought, and is then picked like any other body.
 
 A camp whose LAST creeps are all hidden (`campHidden`) has nobody in it to fight until dawn, so the
 run ends on arrival: the camp is shunned for `CAMP_SHUN` and the party goes on to the next one.
-`tools/ai-plus-hidden-creep-test.cjs` pins both halves.
+`tools/tests/ai-plus-hidden-creep-test.cjs` pins both halves.
 
 ### …and an ASSAULT it could not reach is written off too
 
@@ -1013,7 +1013,7 @@ that goes up through `secondaryTown` from plus/plan.ts's `mineBuildings` rather 
 `startExpansion` — a row that exists precisely to catch a town `expand` has only *claimed*, since
 `nextExpansion` registers the town before the foe is asked about. It asked nobody, so an Acolyte
 walked into the camp the Necropolis was being held back from, every build pass. Both doors now ask
-`townGuarded`, which is why it is public. Pinned in `tools/ai-plus-ladder-test.cjs`.
+`townGuarded`, which is why it is public. Pinned in `tools/tests/ai-plus-ladder-test.cjs`.
 
 **…and there was a THIRD door: `meleeTownHall(1, …)`,** near the top of the ladder, which asks for
 the hall of any town with a mine and no hall — which a claimed town is. Watched on Echo Isles (an
@@ -1213,7 +1213,7 @@ Two rules, one at each end of the walk:
   enemy within `COHESION_COMBAT` — pulling one out of a fight is not cohesion — and defence is
   exempt in full: something is in the base, and a soldier that got there first should be swinging.
 - **LOST is asked BEFORE fighting, and that ORDER is the rule.** The two tests above are stated
-  as one function (`cohesionCall`, pinned in `tools/ai-plus-army-test.cjs`) precisely because
+  as one function (`cohesionCall`, pinned in `tools/tests/ai-plus-army-test.cjs`) precisely because
   which of them runs first is the whole answer: a unit past `FOLLOW_RADIUS` is **not in a fight**
   — there is no fight where it is standing, only itself and whatever found it — so the rule that
   leaves a soldier in a battle must not be allowed to reach it. Asked the other way round, which
@@ -1288,7 +1288,7 @@ Two rules, one at each end of the walk:
   are pointedly not in that last one — they stand where they stand and they leash home — and that
   is the entire point. What the AI gives up is the free hits on whatever it walks past, which is
   exactly what it should be trading for arriving as one body. Both directions are pinned in
-  `tools/ai-plus-army-test.cjs`.
+  `tools/tests/ai-plus-army-test.cjs`.
 
 ### Engage, or go home — but never walk past an army
 
@@ -1346,7 +1346,7 @@ them can see and the other cannot is a column that stops walking without ever de
 The frame is every body in the wave plus the anchor, with a bounding box round the lot — the box
 is what keeps it cheap, since contact is asked of every unit in the world on every army pass and
 almost everything fails it in O(1). `inContact` is pure and exported, and pinned by
-[`tools/ai-plus-army-test.cjs`](../tools/ai-plus-army-test.cjs) for the same reason `marching` is.
+[`tools/tests/ai-plus-army-test.cjs`](../tools/tests/ai-plus-army-test.cjs) for the same reason `marching` is.
 
 ### A base under attack with the army far away: the hero READS the scroll home
 
@@ -1493,7 +1493,7 @@ sees the enemy mains (map data anyway) long before anybody has expanded.
   gives a point two cells of slack, while a Town Hall's centre is four cells deep inside its own
   blocked stamp: every expansion on the map read as unreachable, so every wave and every press
   went to the main ("currently they target only their main base"), and the `expansionFirst` roll
-  was never even reached. `tools/sim-reach-building-test.cjs` pins both answers. The guard on our
+  was never even reached. `tools/tests/sim-reach-building-test.cjs` pins both answers. The guard on our
   OWN next mine (`expansionFoe`, a building when somebody else got there first) is asked the same
   way.
 * **The sweep** (`sweepPass`): every `PlusProfile.sweepEvery` (Normal 120 s, Insane 75 s; Easy
@@ -1635,7 +1635,7 @@ it reaches tier 2"*; Easy is excluded by its own `heroes: 1` rather than by a di
 So the row is asked **twice, at two different heights**, and the tier decides which of the two ever
 fires (`tierTwoHero`). Where the tier-2 copy sits is the whole of whether it happens: the first
 attempt put it just above the expansion, and that measured as no change at all —
-[`tools/ai-plus-ladder-test.cjs`](../tools/ai-plus-ladder-test.cjs) had ten of the twenty builds
+[`tools/tests/ai-plus-ladder-test.cjs`](../tools/tests/ai-plus-ladder-test.cjs) had ten of the twenty builds
 reaching ten minutes at tier 2 with **one** hero, halted on the second hero's own row for a third
 of their passes. **A row does not have to be unreached to be unaffordable**: `OneBuildLoop` spends
 a running budget, so the tech buildings, the upgrades and the Castle above it took the gold before
@@ -2083,7 +2083,7 @@ met (`ai.techMeets`; a Workshop wants a Keep and a Blacksmith). "Later into the 
 a TIER-2 hall standing (the Glaive Thrower is tier 1 on the tables, but a tier-1 army should be
 creeping) and `SIEGE_AFTER` (16) army food already fielded. `setBuildUnit` is absolute, so a lost
 Mortar Team is replaced and two standing reserve nothing. Measured over ten headless minutes
-(tools/ai-plus-ladder-test.cjs): the tier-2 clocks are unchanged to the second, and about half the
+(tools/tests/ai-plus-ladder-test.cjs): the tier-2 clocks are unchanged to the second, and about half the
 builds already field 2–4 more army food by then, the siege (the rest reach it after ten minutes).
 
 ## Countering: the damage table, read off what it has scouted
@@ -2240,7 +2240,7 @@ town's own finished Scout Towers, and each id only when `AiPlayer.techMeets` say
 is met — so a tier-1 base buys the Arcane Tower now and the Guard Towers when the Lumber Mill
 lands. The base row is unchanged and asks in the folded count (a Guard Tower *is* a Scout Tower
 to `TownCount`), so an upgrade never makes it ask for another Scout Tower. Pinned in
-[`tools/ai-plus-ladder-test.cjs`](../tools/ai-plus-ladder-test.cjs).
+[`tools/tests/ai-plus-ladder-test.cjs`](../tools/tests/ai-plus-ladder-test.cjs).
 
 ### At least one tower, on Normal and Insane
 
@@ -2364,7 +2364,7 @@ the support buildings and on the tier-up are lifted, because in that state they 
 keeping the field empty rather than a discipline about it. It is unreachable in a stock game, and
 that is the point of it.
 
-`tools/ai-plus-plan-test.cjs` pins all of it: every build of every race has something to train at
+`tools/tests/ai-plus-plan-test.cjs` pins all of it: every build of every race has something to train at
 tier 1 with only a hall and a barracks standing, the fallback is the right unit, it is offered
 only while the mix is empty, and nothing is ever asked for with no producer up.
 
@@ -2402,7 +2402,7 @@ some row in this list means to upgrade, and which we can afford to upgrade, is h
 1 for as long as it still wants workers — which, with `PlusProfile.workers` counted per MINE, is
 most of a match that expands.
 
-Pinned in [`tools/ai-build-cost-test.cjs`](../tools/ai-build-cost-test.cjs).
+Pinned in [`tools/tests/ai-build-cost-test.cjs`](../tools/tests/ai-build-cost-test.cjs).
 
 ### …and nothing halts the ladder for ever
 
@@ -2521,8 +2521,8 @@ The sim's side of the same report is the mine's one-worker latch, which now name
 (`SimMine.busyBy`) and is verified by every miner that would wait on it (`mineLatchStale`), and a
 worker taken off its harvest by a Stop or a teleport is popped out of the shaft first — a latch
 held by nobody used to park the whole crew at the entrance for good. Pinned headless in
-[`tools/ai-mine-watchdog-test.cjs`](../tools/ai-mine-watchdog-test.cjs) and the latch checks in
-[`tools/sim-harvest-test.cjs`](../tools/sim-harvest-test.cjs).
+[`tools/tests/ai-mine-watchdog-test.cjs`](../tools/tests/ai-mine-watchdog-test.cjs) and the latch checks in
+[`tools/tests/sim-harvest-test.cjs`](../tools/tests/sim-harvest-test.cjs).
 
 ### It repairs, and the hall outranks everything
 
@@ -2571,7 +2571,7 @@ is 8 on Easy and 30 on Normal) — so neither could ever build one. It was circu
 building trains one thing at a time (`AiPlayer.trainUnits`), so a single Barracks becomes at most
 a Grunt every thirty seconds however rich the player is, and "get a big army, then buy a second
 Barracks" says "buy one once you no longer need one". Measured headless
-([`tools/ai-plus-ladder-test.cjs`](../tools/ai-plus-ladder-test.cjs)): a Normal computer of every
+([`tools/tests/ai-plus-ladder-test.cjs`](../tools/tests/ai-plus-ladder-test.cjs)): a Normal computer of every
 race at ten minutes with thousands of unspent gold and a handful of soldiers.
 
 The gold threshold is the file's own 800 (`PlusProfile.factoryGold`); what went is the army clause
@@ -2613,7 +2613,7 @@ said twice: the army the plan insists on *having* before it techs is the army it
 hold *while* it techs. The hold ends the moment the hall lands, where `CORE_ARMY_PER_TIER` takes
 over.
 
-Measured over ten headless minutes (`tools/ai-plus-ladder-test.cjs`, which now prints when the
+Measured over ten headless minutes (`tools/tests/ai-plus-ladder-test.cjs`, which now prints when the
 second hall and the build's own tier-2 producer went up), with the human's race clock below:
 
 | race | tier-2 hall standing, before | after |
@@ -2657,7 +2657,7 @@ and each of them is human-specific:
 
 Together: the Keep lands at **336–379 s** instead of 442–487, the first Arcane Sanctum at
 **426–468 s** instead of 552–581, and the human is now the **first** of the four races to its
-second tier rather than the last. `tools/ai-plus-ladder-test.cjs` pins both.
+second tier rather than the last. `tools/tests/ai-plus-ladder-test.cjs` pins both.
 
 ### The undead's lumber comes out of its army
 
@@ -2925,7 +2925,7 @@ the other none. `PlusItems.share` compares the heroes' belts every `SHARE_PERIOD
 holding two or more of a kind (`potionKind` — heal: `healSelf`/`healOther`/`replenish`; mana:
 `mana`/`manaRegen`; a Scroll of Healing is the army's and is neither) hands its LAST one to a hero
 within `SHARE_REACH` (1500) holding none of that kind with a free slot (`potionHandover`, pure and
-pinned in `tools/ai-plus-items-test.cjs`). It is the sim's own `giveitem` — the giver walks into
+pinned in `tools/tests/ai-plus-items-test.cjs`). It is the sim's own `giveitem` — the giver walks into
 `GiveItemRange` — so only our OWN heroes, as in the game, and never while either hero is in a
 fight (`underFire`): the walk replaces whatever the giver was doing.
 
@@ -2992,7 +2992,7 @@ three Abominations stand, and the caster route holds its Necromancers and Banshe
 until then and weights them up after (`fiendcasters`, `ghoulcasters`, `abomcasters`). The hold is
 `waitFor`, which now drops a waiting unit out of the LEAD rows as well as the mix (plan.ts
 `waiting`), so the Boneyard is not put up before it is wanted either. Pinned in
-tools/ai-plus-plan-test.cjs.
+tools/tests/ai-plus-plan-test.cjs.
 
 ### Moon Wells: the well has to be ARMED
 
@@ -3536,7 +3536,7 @@ OTHER autocast the unit carries goes through the ordinary role ladder and is pre
 (`tryCast`) — Inner Fire is a `buff`, so it goes on the army in a fight. The developer's: *"make
 Computer+ AI use inner fire manually and leave auto cast on heal"*. A hand press beside a heal
 slot keeps `SLOT_HEAL_RESERVE` (a quarter of the bar) for the heals. Easy has no `buff` role, so
-an Easy Priest simply heals. Pinned in tools/ai-plus-casting-test.cjs.
+an Easy Priest simply heals. Pinned in tools/tests/ai-plus-casting-test.cjs.
 
 The other half of "the Priest never heals" was the SIM: a unit carrying a MOVE has its autocast
 off (correctly — Liquipedia's Autocast page), and a group sent to one point used to leave its outer
@@ -3544,7 +3544,7 @@ ring PARKED on that move for good, waiting for the cells in the middle. A move t
 as the crowd at its goal now ENDS as a stop (`holdOrGiveUp`, `CROWD_ARRIVE` = 8 cells; the
 developer: *"move commands turn to simple stop command … in the original game"*), so the muster
 point is a blob of stopped units that auto-acquire and autocast. Pinned in
-tools/sim-move-crowd-test.cjs (13 of 18 Footmen were still "moving" before).
+tools/tests/sim-move-crowd-test.cjs (13 of 18 Footmen were still "moving" before).
 
 ### Insane kills summons with its dispels FIRST
 
@@ -3566,7 +3566,7 @@ summon it finishes, else the biggest in reach; an area one goes where it catches
 summon hit points and never where it would catch as much of our own. The caster may walk
 `DISPEL_REACH` (250) past its range to reach one — a short step, not a Priest marched out in front
 of the army for a Spirit Wolf. Legality is still the click's (`castUseError` / `castError`).
-Pinned in tools/ai-plus-casting-test.cjs.
+Pinned in tools/tests/ai-plus-casting-test.cjs.
 
 ### A fight has to be worth the mana
 
@@ -3602,7 +3602,7 @@ time the cooldown came back. In a CREEP fight (no hostile player's body in reach
 asked for it and the press is then spent: one per camp per caster, remembered by the camp the
 nearest creep was placed in (`CastCtx.campKey`, `AiPlayer.campAt`'s centre). It still needs its
 quorum in the circle, so it lands with the camp gathered round the hero. Against a player nothing
-changes. Pinned in `tools/ai-plus-casting-test.cjs`.
+changes. Pinned in `tools/tests/ai-plus-casting-test.cjs`.
 
 **Death Coil needs the rule stated twice**, and that is the trap in it. `AUdc` is graded `heal`
 on the ladder (see below), and a heal is never delayed — so the gate in `ready` cannot see it.
@@ -3799,7 +3799,7 @@ different items — and that is [`docs/items.md`](./items.md)'s own headline exa
 splits them the way the sim already splits them when the button is pressed, off the row itself:
 `Area1` > 0 is an area heal, `Rng1` > 0 is one you point at somebody, and neither means the
 drinker — with `DataA`/`DataB` saying whether that drink is hit points or mana. The test stub in
-`tools/ai-plus-items-test.cjs` had encoded the same mistake (`code` set to the alias), which is
+`tools/tests/ai-plus-items-test.cjs` had encoded the same mistake (`code` set to the alias), which is
 why it passed the whole time; it now carries the real pairs.
 
 #### A regeneration item is never spent inside a fight
@@ -4021,7 +4021,7 @@ neither was `keepPortal`:
   point `shopper` returned nobody at all and the AI stopped shopping for the rest of the match
   with the gold still in the bank. So `shop` now asks **what** to buy before **who** fetches it,
   and a Town Portal is exempt from the ceiling: a free *slot* is the only thing that may stop it.
-  Nothing else is exempt — the control is pinned in `tools/ai-plus-items-test.cjs`.
+  Nothing else is exempt — the control is pinned in `tools/tests/ai-plus-items-test.cjs`.
 * **…and it was still being bought out of the SURPLUS.** Reported again after both of the above
   landed: it *"is still not re-buying Scroll of Town Portal when able to / is available. it does
   sometimes but not very often."* Being first on a list is no use while the row cannot be paid
@@ -4466,7 +4466,7 @@ Three gates, and each one answers a different way of getting this wrong:
   timer". A unit released at a hair under the bar wants pulling again on the very next pass, and a
   rule with no memory is a soldier that walks in and out of the line for the rest of the battle
   instead of fighting in it. `pullDue` is pure and both directions are pinned by
-  `tools/ai-plus-army-test.cjs` — the FALSE one matters most, as it always does here.
+  `tools/tests/ai-plus-army-test.cjs` — the FALSE one matters most, as it always does here.
 
 **Where it goes is measured from the ARMY, not from the unit's feet** (`pullBackSpot`, also pure
 and pinned). That is what makes it *behind the owner's army* rather than merely *away from the
@@ -4496,7 +4496,7 @@ at the back does not walk another nine hundred units for nothing.
   ranged unit is still only stepped behind the line and straight back in, which the same report
   calls fine.
 * **A MELEE HERO swings at what it can REACH** (`meleeHeroReach`, `meleeHeroPick` — pure and
-  pinned in `tools/ai-plus-army-test.cjs`). Reported: melee heroes walked through the line to the
+  pinned in `tools/tests/ai-plus-army-test.cjs`). Reported: melee heroes walked through the line to the
   group focus's Priest and lost their damage on the way. In `commit`, before the group's focus: the
   focus itself only once it is within the hero's `range` + `MELEE_REACH` (48); else the best body
   in that reach off `reachValue` (targeting.ts — a caster in reach 2.5, ranged 1.6, melee 1, a hero
@@ -4504,7 +4504,7 @@ at the back does not walk another nine hundred units for nothing.
   best beats it by `MELEE_SWAP` (1.35); and with nothing in reach the cheapest WALK (distance over
   `reachValue` with a caster priced as the ranged body it is, the anti-chase rule on healthy heroes).
 * **A RANGED unit finishes the wounded first** (`finishWounded`, `finishPick` — pure and pinned in
-  `tools/ai-plus-army-test.cjs`). The developer's: *"focus down targets with low health first (if
+  `tools/tests/ai-plus-army-test.cjs`). The developer's: *"focus down targets with low health first (if
   directly in range)"*. In `commit`, before the group's focus, every ranged soldier and ranged hero
   shoots the enemy body under `FINISH_HP` (35 %) with the FEWEST hit points inside its own range
   (+`FINISH_REACH`, 32 — it never walks for one), under our own eyes and that its weapon may touch.
@@ -4534,7 +4534,7 @@ above the line. Asked in `attacking` (below `fightLost` and `retreatHp`) and in 
 the party is mustering in the field between camps. It is the ordinary `retreating` walk, but it is
 not a lost fight: `itemCtx.losing` is false for it (no Town Portal is read to save the walk), and
 it ends when the HERO is at `HEAL_TRIP_DONE` (80 %) rather than on the army's pooled health, or
-after `HEAL_TRIP_PATIENCE` (90 s). Pinned in tools/ai-plus-army-test.cjs.
+after `HEAL_TRIP_PATIENCE` (90 s). Pinned in tools/tests/ai-plus-army-test.cjs.
 
 ### The wounded, and where they heal
 
@@ -4919,7 +4919,7 @@ reset `hopelessSince` inside a second. Which is also why `concedeAfter` came dow
 minute of a decided game is half a minute nobody wants to play.
 
 None of these numbers are Warcraft III's — nothing in the install describes an AI that resigns —
-so they are ours, and `tools/ai-plus-concede-test.cjs` pins both directions. The "plays on" half
+so they are ours, and `tools/tests/ai-plus-concede-test.cjs` pins both directions. The "plays on" half
 is the half that matters: an AI that concedes a game it could still play is worse than one that
 never concedes.
 
@@ -5143,7 +5143,7 @@ test pins it: a "can't join, my base is under attack" heard as a call for help w
 next computer's army to a base nobody asked it to defend.
 
 Without that ordering two computers answer each other's answers for the rest of the match, which
-is why `tools/ai-plus-teamchat-test.cjs` runs the file's own vocabulary through its own parser and
+is why `tools/tests/ai-plus-teamchat-test.cjs` runs the file's own vocabulary through its own parser and
 requires none of the answers to read as a call.
 
 A call is acted on only if it was **addressed to this computer** (the recipient list `deliverChat`
@@ -5345,7 +5345,7 @@ Every race table was measured on the expansion. On Reign of Chaos (docs/editions
 `ComputerPlusAi.add` runs it through `tableForEdition` (plus/races.ts), which drops every id
 the loaded tech tree lacks (the fourth hero, the race shop, Spell Breakers, Batriders…) and
 moves a unit up a tier where RoC's own `Requires` says so (Wind Rider → Fortress, Gargoyle →
-Black Citadel). `tools/ai-plus-ladder-test.cjs` runs the ladder on RoC data with
+Black Citadel). `tools/tests/ai-plus-ladder-test.cjs` runs the ladder on RoC data with
 `OW3_EDITION=roc`. The orc has no `antiAir` row there: the Batrider does not exist and the Wind
 Rider is tier 3.
 
@@ -5456,7 +5456,7 @@ Pandaren Brewmaster, whose Drunken Haze → Breath of Fire combo must burn.
   (`LUMBER_SHARE_RUSH`) rather than a third. Measured headless, Insane, third hall standing (before
   → after): human never/12:35 → 9:29–9:31, orc never/12:29 → 9:12–10:04 (the Head Hunter rush
   11:10, from its held Keep), undead never → 10:46–12:09, night elf 11:22–12:27 → 9:23–9:30.
-  `tools/ai-plus-ladder-test.cjs` pins the rush as the third hall within 5½ minutes of the second.
+  `tools/tests/ai-plus-ladder-test.cjs` pins the rush as the third hall within 5½ minutes of the second.
 - **The orc's tier 3 is Taurens, Berserkers and Shamans** (`taurens`, which every orc tier-2
   build now grows into) — the developer's standard: *"Taurens along with Berserkers and Shamans
   using Bloodlust on both"*. The Berserkers are the mix's Head Hunter row: `[Robk]` swaps every

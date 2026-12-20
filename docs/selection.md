@@ -166,7 +166,7 @@ focused (Tab / Shift+Tab, or a click on a grid icon). Ctrl bends both halves of 
 | shape extraction + the ray tests | [`src/render/modelCollision.ts`](../src/render/modelCollision.ts) |
 | `pickAt` / `pickVolumes` / `boxSweep` / `boxPicks` | [`src/game/rts.ts`](../src/game/rts.ts) |
 | the wireframe overlay | `pushColliderVolume` in [`src/render/mapViewer.ts`](../src/render/mapViewer.ts) |
-| headless test | `tools/render-model-pick-test.cjs` (`pnpm sim:test`) |
+| headless test | `tools/tests/render-model-pick-test.cjs` (`pnpm sim:test`) |
 
 ---
 

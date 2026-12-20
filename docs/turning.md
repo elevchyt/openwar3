@@ -2,7 +2,7 @@
 
 How a unit comes round to a new heading, and what waits on it. Code: the turning pass and
 `setUnitFacing` / `propWindowOf` / `facesTarget` in [`src/sim/world.ts`](../src/sim/world.ts), the
-body in [`src/sim/orient.ts`](../src/sim/orient.ts); pinned by `tools/sim-turning-test.cjs`.
+body in [`src/sim/orient.ts`](../src/sim/orient.ts); pinned by `tools/tests/sim-turning-test.cjs`.
 
 ## Two facings
 

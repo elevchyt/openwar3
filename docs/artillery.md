@@ -225,8 +225,8 @@ without it); `GetUnitCurrentOrder` answers `attackground` (851984).
 
 ## Tests
 
-`tools/sim-artillery-test.cjs` pins the arc (a spell missile's too), the thrown fields, friendly fire, the `enemy` exception, a missed shell's burst, splatter,
+`tools/tests/sim-artillery-test.cjs` pins the arc (a spell missile's too), the thrown fields, friendly fire, the `enemy` exception, a missed shell's burst, splatter,
 dodging, Attack Ground (at a spot, from out of range, at a tree) and the dead zone.
 
-`tools/sim-bounce-test.cjs` pins the bounce: the count, the halving, `ratc`, the reach, the
+`tools/tests/sim-bounce-test.cjs` pins the bounce: the count, the halving, `ratc`, the reach, the
 allegiance and the 2.0.3 filter.

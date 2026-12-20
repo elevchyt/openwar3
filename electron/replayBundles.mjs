@@ -20,7 +20,7 @@
 // removes those on the next launch.
 //
 // Everything here is plain Node and takes what it touches as arguments (the folder, the fetch,
-// the "is this process alive" question), so tools/replay-bundle-test.mjs can drive all of it
+// the "is this process alive" question), so tools/tests/replay-bundle-test.mjs can drive all of it
 // without Electron and without the network.
 
 import { createHash, randomBytes } from "node:crypto";

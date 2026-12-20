@@ -114,7 +114,7 @@ lines on cliffs" (Lost Temple shows all three at once):
    a cell out at its edges — where the unplayable border is. The veil carries each corner's value
    exactly, so every cliff tile on the border's gradient was a hard square of another brightness
    (Human09's opening). `cornerTexParams` is the mapping now, shared by the cliff, water and model
-   shaders, and `tools/render-fog-uv-test.cjs` holds it to the veil's corners.
+   shaders, and `tools/tests/render-fog-uv-test.cjs` holds it to the veil's corners.
 
 A trap when testing any of this: `MapViewerScene.ensureFog` rebuilds the veil whenever
 `fog` is null, so setting `mapScene().fog = null` from the page does NOT turn the fog off.

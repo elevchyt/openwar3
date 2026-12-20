@@ -138,7 +138,7 @@ Every weight in rewards.ts and items.ts is OURS; the map says what a reward does
 - The map is revealed to Player(0) alone for the fight (`CreateFogModifierRectBJ`), so another
   seat's computer finds a teleported boss by looking for it, not by being told.
 
-`tools/ai-plus-balance-test.cjs` pins the detection, the reward rules in both versions' wording and
+`tools/tests/ai-plus-balance-test.cjs` pins the detection, the reward rules in both versions' wording and
 the item reading, the stances and who leads. Live: `?dev&map=Test of Balance v1.24&ai=normal&observe` seats four computers.
 
 ## The pillar's card
@@ -149,7 +149,7 @@ keeps the ability in the corner and puts the tome beside it (the developer's scr
 the reverse, because the wares were seated first. The same screenshot settles the general rule — of
 two buttons that want one cell, the one that was there FIRST keeps it: a Vampiric Potion with no cell
 of its own stays at 0,0 when an Acorn that asks for 0,0 is stocked after it. `src/data/shopSlots.ts`,
-`tools/shop-slots-test.cjs`.
+`tools/tests/shop-slots-test.cjs`.
 
 
 ## Talk (chat.ts)

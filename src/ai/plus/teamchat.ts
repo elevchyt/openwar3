@@ -197,7 +197,7 @@ const RALLY_VERB = "(attack|atk|hit|push|rush|siege|raid|gank|kill|fight|engage|
  *  · the TEAM — "we attack now", "time to push", "we should hit them".
  *
  * Nothing a computer says as an ANNOUNCEMENT (`attackLine`) has any of these shapes, and
- * `tools/ai-plus-teamchat-test.cjs` pins that: an announcement read as a rally would make every
+ * `tools/tests/ai-plus-teamchat-test.cjs` pins that: an announcement read as a rally would make every
  * teammate answer every computer's attack with a yes or a no.
  */
 const RALLY: readonly RegExp[] = [
@@ -298,7 +298,7 @@ export const HELP_CALLS = [
 export const COMING_LINES = ["omw", "on my way", "coming"] as const;
 
 /** Saying yes to "follow me". None of them is a FOLLOW or a call in this file's own reading
- *  (`following` is not the word `follow`; `tools/ai-plus-teamchat-test.cjs` pins it), so the
+ *  (`following` is not the word `follow`; `tools/tests/ai-plus-teamchat-test.cjs` pins it), so the
  *  third teammate hears an answer and nothing to do. */
 export const FOLLOW_LINES = ["ok, following you", "following", "ok, with you"] as const;
 

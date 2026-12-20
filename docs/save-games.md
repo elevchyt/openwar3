@@ -114,19 +114,19 @@ START.
 
 Headless, in `pnpm sim:test`:
 
-- `tools/save-jass-test.cjs` — a script parked in every kind of place a thread can wait (nested
+- `tools/tests/save-jass-test.cjs` — a script parked in every kind of place a thread can wait (nested
   calls with locals and a local array, mid-loop, inside a function called from an expression with
   the left operand already taken, an `if`/`else` body, a timer handler, a trigger's second action,
   `PolledWait`, an adopted `ExecuteFunc`), saved at six moments through real JSON and loaded into a
   fresh VM: its whole runtime equals the saved one's at every step for ten more seconds, it says
   the same things, and a save with one wake time moved is caught.
-- `tools/save-ai-script-test.cjs` — a campaign computer (Human02's `h02_red.ai` on common.ai, its
+- `tools/tests/save-ai-script-test.cjs` — a campaign computer (Human02's `h02_red.ai` on common.ai, its
   suicide waves asleep in `PrepSuicideOnPlayer`) saved at four moments and re-seated: the same 119
   orders, and the same state, to ten minutes.
-- `tools/save-sim-test.cjs` — two squads fighting, saved at four moments into an empty world: the
+- `tools/tests/save-sim-test.cjs` — two squads fighting, saved at four moments into an empty world: the
   replay state hash and the whole encoded world agree at every step to the end; a nudged hit
   point is caught.
-- `tools/save-file-test.cjs` — the container, the header-only read, the version check, and the
+- `tools/tests/save-file-test.cjs` — the container, the header-only read, the version check, and the
   store's rules (a name is a file, never a path; written beside and moved over).
 
 Live, in headless Chrome against the real 1.30.4 install (the dev build's `devStateHash` — every

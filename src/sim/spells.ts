@@ -2629,7 +2629,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   [AEtr] Targetart = …\Tranquility\TranquilityTarget.mdl      (BuffID1 — worn by each
   //          healed unit; note the buff id is an ABILITY row, see the buff index)
   //
-  // It is a CHANNEL and obeys Starfall's rules (tools/sim-starfall-test.cjs): moving, a stun or
+  // It is a CHANNEL and obeys Starfall's rules (tools/tests/sim-starfall-test.cjs): moving, a stun or
   // a pressed potion ends it, and the healing ends WITH it — which is why it heals wave by wave
   // off the field (`healPerWave`) instead of handing every ally a 15-second heal-over-time at
   // the press, which kept healing after any interrupt and never reached a unit that walked in.

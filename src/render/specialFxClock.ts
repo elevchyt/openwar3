@@ -1,7 +1,7 @@
 // Where a script `effect` is in its life (7.26 — issue #68).
 //
 // An effect runs on the GAME's clock, and this is the rule that says so. It is pure and
-// lives apart from the renderer so the headless suite can drive it (tools/jass-corpus-test.cjs
+// lives apart from the renderer so the headless suite can drive it (tools/tests/jass-corpus-test.cjs
 // §7.26b) — the renderer only has to obey what it returns.
 //
 // Why it exists at all: an mdx instance advances its own `frame` ONLY on the frames the

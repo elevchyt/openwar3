@@ -8,7 +8,7 @@
 // bundle, and the order it picked left the constant in its temporal dead zone when the game
 // lobby's chat line asked for it. The whole screen threw, the screen before it was never
 // disposed, and the two were drawn on top of each other. It happened only in a BUILT artifact,
-// which is the worst place for a bug to be visible first (`tools/import-cycle-test.mjs` now
+// which is the worst place for a bug to be visible first (`tools/tests/import-cycle-test.mjs` now
 // fails on any cycle, in dev, for this reason).
 //
 // So a constant that several screens share belongs somewhere none of them can point back to.

@@ -67,7 +67,7 @@ The Strahnbrad bridge's `-114` is what makes the numbers work out — the model'
 **195** at the ends up to **274** at the crown of its arch, so placed at -114 it lands on the
 banks at **+81** (the ground there is +73) and rises to **+160** over the water.
 
-Those four numbers are what `tools/render-walkable-height-test.cjs` asserts against the real
+Those four numbers are what `tools/tests/render-walkable-height-test.cjs` asserts against the real
 install, because they are the ones that go wrong if the transform is wrong: forget the record's
 z, or turn the model the other way, and one of them moves by hundreds of units.
 
@@ -146,7 +146,7 @@ moves. Trees keep `treeFogRadius` (theirs doubles as their line-of-sight blocker
 table is the fallback under it.
 
 It does not make everything bright: a prop whose whole body is remembered-but-unseen still
-draws at ×0.5. `tools/render-walkable-height-test.cjs` pins both halves — the bridge texture's
+draws at ×0.5. `tools/tests/render-walkable-height-test.cjs` pins both halves — the bridge texture's
 own extent, and that `bestStateAt` at that radius turns one dark cell into a lit prop while a
 wholly dark body stays dark.
 

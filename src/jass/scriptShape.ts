@@ -29,7 +29,7 @@ import { legacyBjFunctions } from "../compat/legacyBj";
  * So a constant the table knows is put back to 1.30.4's value BY NAME, an absent type, native or
  * constant is declared, and an absent Blizzard.j function is supplied from
  * src/compat/legacyBj.ts — whose bodies are ours. A 1.30.4 file comes through unchanged; a build
- * that lacks some row keeps the rest. `tools/jass-script-shape-test.cjs` checks it.
+ * that lacks some row keeps the rest. `tools/tests/jass-script-shape-test.cjs` checks it.
  */
 
 /** `constant <type> <NAME> = <expr>` on one line, with an optional trailing comment. */

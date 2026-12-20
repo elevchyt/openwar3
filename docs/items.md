@@ -20,7 +20,7 @@ Implementation:
 [`src/sim/world.ts`](../src/sim/world.ts),
 the `ITEM abilities` section of `SPELL_HANDLERS` in [`src/sim/spells.ts`](../src/sim/spells.ts),
 `KNOWN_ABILITIES` + `ALIAS_TARGETS` in [`src/data/abilities.ts`](../src/data/abilities.ts).
-Checked by `tools/sim-item-test.cjs` and `tools/sim-item-regen-test.cjs` (`pnpm sim:test`).
+Checked by `tools/tests/sim-item-test.cjs` and `tools/tests/sim-item-regen-test.cjs` (`pnpm sim:test`).
 
 Related: [`orbs.md`](./orbs.md) for the attack-modifier items (they are a family with a rule of
 their own and are **not** covered here), [`illusions.md`](./illusions.md) for the Wand of
@@ -299,7 +299,7 @@ by that side wherever it walks for `Dur1` = 20 s (`SimWorld.teamDetects`, which 
 for exactly this). Its art is `[AItb] Casterart = AItbTarget.mdl` on the user, the Stand played
 once, with the same RevealMap.wav. The mark is worn bare: `Bdet` is filed twice, and the second copy (CommonAbilityFunc.txt)
 carries a Magic Lariat's Aerial Shackles model that key-by-key merging would otherwise put on
-every dusted unit. `tools/sim-reveal-test.cjs` pins all of this.
+every dusted unit. `tools/tests/sim-reveal-test.cjs` pins all of this.
 
 ## The one item that is not instant
 
@@ -458,7 +458,7 @@ sets it — the Wand of Negation — and `[AIdi]`'s own `Cool1` is 0 anyway, so 
 game turns on it; it is honoured for the maps that do use it, and such an item neither waits nor
 makes its group wait.
 
-Pinned by `tools/sim-item-cooldown-test.cjs`, which also pins the case that named this section:
+Pinned by `tools/tests/sim-item-cooldown-test.cjs`, which also pins the case that named this section:
 the Potion of Invulnerability and the **Lesser** one share group `AIvu` and go down together,
 while the Potion of Divinity — group `AHds` — does not.
 

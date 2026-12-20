@@ -100,6 +100,6 @@ cargo, or a razed burrow turning its crew out, plays nothing.
 
 ## Checks
 
-`tools/sim-transport-test.cjs` (in `pnpm sim:test`) pins the meeting, the idle-only nudge, the
+`tools/tests/sim-transport-test.cjs` (in `pnpm sim:test`) pins the meeting, the idle-only nudge, the
 legal drop, the point unload and its half-second beat, the ship landing on the shore, a
 passenger dying aboard, and seat counting.

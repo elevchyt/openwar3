@@ -246,7 +246,7 @@ Damned" would name what the screen is keeping. The two lists the screen is built
 `openCampaigns` and `openRows` (`src/data/campaignProgress.ts`); **a row index is therefore a
 place on the SCREEN, not a place in `campaigns` or in `campaignRows`**, so each row carries what
 it stands for (`CampaignRow.mission`, −1 for a cinematic) rather than being counted back out of
-the list. `tools/campaign-progress-test.cjs` pins both, the unlock chain and the growing chapter
+the list. `tools/tests/campaign-progress-test.cjs` pins both, the unlock chain and the growing chapter
 list, against a stub profile store.
 
 The campaign's own cinematics are not chapters and are not gated like them: the Intro and Open
@@ -271,7 +271,7 @@ dropped frame that still takes its tick) and reads the SRT; `src/ui/moviePlayer.
 to the browser's own VP9 decoder (WebCodecs `VideoDecoder`), draws each on a canvas when the
 SOUNDTRACK's clock reaches it (the mp3 is the master clock, as a film's sound is), and puts the
 captions in the game's own `UI\FrameDef\Glue\MovieScreen.fdf` "Caption" frame. Nothing is shipped.
-`tools/video-avi-test.cjs` pins the container and captions against the install's IntroX.
+`tools/tests/video-avi-test.cjs` pins the container and captions against the install's IntroX.
 
 - **Software decoding, asked for.** Chrome's default path handed the film to the GPU's VP9 decoder,
   which gave up ~25 frames in ("EncodingError: Decoding error.") on a machine where libvpx plays it
@@ -406,7 +406,7 @@ Two traps, both found by doing it:
    orderable but un-*clickable*, because picking walks the Entry list and an Entry is exactly
    what a body buys. It is retried per frame, the same late-attach a script-spawned unit gets.
 
-`pnpm sim:test` pins the rules (`tools/sim-destructible-test.cjs`).
+`pnpm sim:test` pins the rules (`tools/tests/sim-destructible-test.cjs`).
 
 ## A chapter is not a skirmish
 
@@ -587,7 +587,7 @@ sitting inside a building's footprint.
 `EVENT_UNIT_LOADED` (88, and its player twin 51) is raised by the sim, matched on the PASSENGER —
 that is what the map's own registration settles, since it registers on Illidan and not on the
 boat — and answers `GetLoadedUnit` / `GetTransportUnit`. `pnpm sim:test` pins the whole path
-(`tools/sim-transport-test.cjs`).
+(`tools/tests/sim-transport-test.cjs`).
 
 ## A creep with no "Attack" was swinging its War Stomp
 
@@ -769,7 +769,7 @@ and two that deliberately do not:
 `RestoreUnit` is a **create** with that state put on top of it, through the ordinary door
 (`RtsController.restoreScriptUnit` → `createScriptUnit`), so a restored Arthas is an ordinary
 unit of his type the moment he exists and nothing downstream has to know where he came from.
-`tools/sim-game-cache-test.cjs` pins every row of the table above.
+`tools/tests/sim-game-cache-test.cjs` pins every row of the table above.
 
 ## Losing: Restart, and the difficulty that comes back up
 
@@ -884,7 +884,7 @@ Play Campaign) and Play opens the chapter list on the ordinary Campaign screen, 
 campaign chose; Back goes to the Custom Campaign screen again, and so does a chapter that calls
 `ForceCampaignSelectScreen`. A save made in a custom chapter reopens its `.w3n` by the campaign
 key (`w3n:<file name>`). The install doors list `Campaigns\*.w3n` in the same map list under that
-prefix, and `mountInstall` splits them off. `tools/campaign-custom-test.cjs` pins the reader
+prefix, and `mountInstall` splits them off. `tools/tests/campaign-custom-test.cjs` pins the reader
 against a hand-written w3f, and against the real `DemoCampaign.w3n` when `OPENWAR3_W3N` (or the
 1.29.2 version archive) is there.
 

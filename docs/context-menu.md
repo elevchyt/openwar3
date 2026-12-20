@@ -64,4 +64,4 @@ What each can do depends on how the game is running (`src/assets/mapFiles.ts`, `
 
 The page names a file and the shell decides whether it may be touched: `mapOnDisk`
 (`electron/install.mjs`) answers only for a `.w3m`/`.w3x` under the install's own `Maps\`, and the
-Android store applies the same rule. `tools/map-files-test.mjs` is mostly what they refuse.
+Android store applies the same rule. `tools/tests/map-files-test.mjs` is mostly what they refuse.

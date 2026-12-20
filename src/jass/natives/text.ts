@@ -271,7 +271,7 @@ const utf8 = new TextEncoder();
  * — Bob Jenkins' lookup2, his public-domain "My Hash" — over the FOLDED string's UTF-8 bytes
  * with an initial value of 0. Written here from lookup2.c, not from anything of Blizzard's. The
  * check that it is the same function is a number the community publishes:
- * `StringHash("A") = -1587459251`, which this reproduces (tools/jass-semantics-test.cjs).
+ * `StringHash("A") = -1587459251`, which this reproduces (tools/tests/jass-semantics-test.cjs).
  */
 export function stringHash(s: string): number {
   const k = utf8.encode(foldStormString(s));

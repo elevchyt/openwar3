@@ -313,7 +313,7 @@ const isRect = (o: unknown): o is RectObj =>
 const isRegion = (o: unknown): o is RegionObj => !!o && Array.isArray((o as RegionObj).edits);
 
 /** The region pump's incremental re-test (Interpreter.pumpRegions). On, unless a test turns it
- *  off to compare it against re-testing every unit (tools/jass-region-pump-test.cjs). */
+ *  off to compare it against re-testing every unit (tools/tests/jass-region-pump-test.cjs). */
 export const RegionDiff = { enabled: true };
 
 /** An enter/leave registration's region, resolved for the pump (Interpreter.regionShape): a

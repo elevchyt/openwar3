@@ -25,7 +25,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** The command line for one test entry. */
 export function commandFor(test) {
   const t = entry(test);
-  return `node ${t.heap ? "--max-old-space-size=8192 " : ""}tools/${t.file}`;
+  return `node ${t.heap ? "--max-old-space-size=8192 " : ""}tools/tests/${t.file}`;
 }
 
 /**

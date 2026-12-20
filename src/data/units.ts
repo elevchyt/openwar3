@@ -1087,7 +1087,7 @@ function rawTip(v: string): string {
  *  and 32 of those carry no SND "K" event either, so reading the slot alone would silence
  *  THEM. So: the slot's own sound, and UnitUI only when the slot names none. (All 60 + 36
  *  pair with their target's material to name a real UnitCombatSounds row — checked against
- *  the install by tools/sim-weapon-sound-test.cjs.) */
+ *  the install by tools/tests/sim-weapon-sound-test.cjs.) */
 function weaponSlots(w: Row | undefined, fn: Row | undefined, primaryVal: number, ui: Row | undefined): WeaponSlotDef[] {
   if (!w) return [];
   const mask = num(w, "weapsOn", 0);

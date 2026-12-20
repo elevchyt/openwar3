@@ -35,7 +35,7 @@ export const MAX_MESSAGES_PER_SECOND = 1500;
  *
  * `heartbeatMs` is how often every socket is pinged. A socket that has not answered the
  * PREVIOUS ping by the time the next is due is terminated, so a dead peer is noticed within
- * 2 beats. Overridable so `tools/relay-test.mjs` can watch a reaping happen in under a second.
+ * 2 beats. Overridable so `tools/tests/relay-test.mjs` can watch a reaping happen in under a second.
  *
  * Returns a `stop()` that clears the sweep — a dev server that restarts must not leave one
  * ticking over a `wss` nobody reads.

@@ -17,8 +17,8 @@ Implementation: `tickHarvest` / `applyHarvestData` / `popFromCanopy` / `finishCo
 [`src/data/races.ts`](../src/data/races.ts), `raiseEntangledMines` / `collectMoonWellWater` and
 the command card's `UPROOTED_ONLY` in [`src/render/mapViewer.ts`](../src/render/mapViewer.ts), and the two-form clip
 picking in [`src/render/unitAnims.ts`](../src/render/unitAnims.ts) /
-`RtsController.applyFormAnims`. Checked by `tools/sim-nightelf-test.cjs`,
-`tools/sim-root-test.cjs` and `tools/sim-ancient-anim-test.cjs` (`pnpm sim:test`).
+`RtsController.applyFormAnims`. Checked by `tools/tests/sim-nightelf-test.cjs`,
+`tools/tests/sim-root-test.cjs` and `tools/tests/sim-ancient-anim-test.cjs` (`pnpm sim:test`).
 
 ## 1. The Wisp does not haul
 

@@ -108,7 +108,7 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   itself against the local install. `docs/abilities-audit.md` is GENERATED and kept current by the husky
   **pre-commit hook** (`.husky/pre-commit` → `pnpm data:audit`, only when a commit touches a file the audit scans and
   the unpacked data exists) — never hand-edit it; if a new dispatch shape reads as `todo`, teach
-  `tools/audit-abilities.mjs` to see it. A NEW TEST goes in the manifest
+  `tools/audit-abilities.mjs` to see it. A NEW TEST goes in [`tools/tests/`](tools/tests/) and in the manifest
   [`tools/tests.mjs`](tools/tests.mjs) (never a package.json `&&` chain), with `data: true` if
   it reads `Warcraft III/`: CI runs `pnpm test` with no install, i.e. every test NOT so marked
   (issue #394), and `tools/run-tests.mjs` keeps going past a failure and summarises.
@@ -238,7 +238,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   thirds of all casts repeat a footprint another unit cast moments before. Invalidated by the
   tree that comes down and by the sight radius changing (day/night is a different `R`, so it
   re-keys itself). It must stay EXACT — fog gates what an AI knows and what a client may see, so a
-  footprint that is even slightly wrong is a desync and a cheat at once; `tools/sim-vision-cache-test.cjs`
+  footprint that is even slightly wrong is a desync and a cheat at once; `tools/tests/sim-vision-cache-test.cjs`
   compares cached and uncast grids cell for cell, including across a felling, and `SightStamps.enabled`
   turns it off so the claim can be measured in a real match rather than only in a benchmark.
 - **Terrain culling:** read [`docs/terrain-culling.md`](docs/terrain-culling.md) before touching
@@ -454,7 +454,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   change ARMOUR CLASS (a Footman is Medium on RoC and Heavy on TFT, a Raider Light/0 against
   Medium/1), and the damage table they are graded by changes with them — read the wrong set and
   nothing breaks, every fight is just balanced for the other game
-  (`tools/sim-edition-data-test.cjs` pins the overlay, the rows and the multipliers together).
+  (`tools/tests/sim-edition-data-test.cjs` pins the overlay, the rows and the multipliers together).
   A RoC client lists only `.w3m` maps and only RoC LAN rooms (`RoomInfo.edition`), and both
   melee AIs drop rows the edition's tech tree lacks rather than naming TFT ids. The CLASSIC
   computer on RoC plays RoC's OWN `Melee_V0\Scripts\*.ai` (`src/ai/roc/`, a different strategy
@@ -580,7 +580,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   starts when the caster is free: the instant a one-shot spell goes off, or at a channel's END. It
   comes before auto-acquire (a map may stop the channel itself between ticks). Once a channel is
   RUNNING a press still breaks it; a Stop forgets the lot; computers and scripts are refused as
-  before, since they decide again (`tools/sim-cast-hold-test.cjs`).
+  before, since they decide again (`tools/tests/sim-cast-hold-test.cjs`).
 - **Orb effects:** read [`docs/orbs.md`](docs/orbs.md) before touching any ATTACK MODIFIER — the orb items, the
   arrow abilities (Searing/Cold/Black/Incinerate), Slow Poison, Envenomed Spears, Feedback, Frost Attack or the
   Mask of Death. They are ONE family under one rule — only **one** orb effect may ride a blow, by a fixed priority
@@ -754,7 +754,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   which the wave's own `BuildAttackers` thread prices itself against. A campaign NEVER gets
   Computer+: the whole seat decision is `src/game/aiSeating.ts` (`armAiSeats` clears the flag in
   a campaign, `pickAi` refuses it again at the seat), pinned guard by guard in
-  `tools/ai-seating-test.cjs`. **SPELLS are the exception to "a number here is the game's"**: the race scripts say
+  `tools/tests/ai-seating-test.cjs`. **SPELLS are the exception to "a number here is the game's"**: the race scripts say
   what a hero LEARNS and nothing about using it, so [`casting.ts`](src/ai/casting.ts) is built on
   Boris_Spider's observation thread (hiveworkshop 193280) instead — every rule quotes its line,
   and it is keyed on the BASE ability code, which is the thread's own point. A WAVE's reach and
@@ -982,7 +982,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   more read chat it was not addressed than see through the fog. Two traps: the file's own
   vocabulary is read by its own parser, so a decline that parses as a request makes two computers
   answer each other for the rest of the match (`readAllyCall` tests the ANSWERS and then the
-  declines FIRST, and `tools/ai-plus-teamchat-test.cjs` pins it); and nothing is acted on inside
+  declines FIRST, and `tools/tests/ai-plus-teamchat-test.cjs` pins it); and nothing is acted on inside
   `heard`, which is called from the middle of chat delivery. It asks for HELP on two conditions —
   two opponents in its towns, or ONE that is overrunning it, which is a `powerOf` comparison
   rather than a count — and it announces WHO IT IS HITTING ("im going to hit the undead")
@@ -1032,7 +1032,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   stopped: the floor that keeps an army on the field while it saves is `CORE_ARMY_FOOD`, and it
   grows with the tier for that reason. A second production building is bought with the BANK; the
   old `armyFood >= 40` gate was above two of the three difficulties' own army ceilings and could
-  never fire. `tools/ai-plus-ladder-test.cjs` runs ten headless minutes of the ladder per build.
+  never fire. `tools/tests/ai-plus-ladder-test.cjs` runs ten headless minutes of the ladder per build.
   HEROES after the opener are the developer's PAIRINGS (`PlusRaceTable.combos`: Paladin → Blood
   Mage with Siphon Mana first, Blademaster → Shadow Hunter, Death Knight → Lich…, at every
   difficulty), several of them TAVERN heroes, hired by walking a worker to the Tavern's door
@@ -1190,7 +1190,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   the other pedal is down; and eight carts on one line shove each other to a third of their speed
   (the script reads a shove as a slide), so each seat keeps a lane. The route search's costs are
   Float64 on purpose — a float32 that rounded up re-pushed equal-cost paths without end.
-  `tools/ai-plus-grandprix-test.cjs` races eight seats through the REAL `war3map.j` headless
+  `tools/tests/ai-plus-grandprix-test.cjs` races eight seats through the REAL `war3map.j` headless
   (`tools/grandprix-harness.cjs`) and bounds every finish against the lap's own length and the
   cart's top speed. The mine-cart crossing shortcut and the pit stop are not used.
 - **Test of Balance:** read [`docs/test-of-balance-ai.md`](docs/test-of-balance-ai.md) before touching
