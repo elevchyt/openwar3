@@ -20,9 +20,15 @@ export interface LazyBytes {
 }
 
 const CHUNK = 1 << 18;
-/** Chunks kept, most recently used last — 48 MB. A load reads an archive's files roughly in
- *  the order they were packed, so a small window catches nearly every repeat. */
-const MAX_CHUNKS = 192;
+/** Chunks kept, most recently used last, across EVERY archive read on demand — 24 MB. A load
+ *  reads an archive's files roughly in the order they were packed, so a small window catches
+ *  nearly every repeat. (It was 48 MB per archive: the four of a 1.27 install held ~190 MB of
+ *  chunks for the whole match, of a phone's 32-bit renderer that has room for little more than
+ *  the match itself.) */
+const MAX_CHUNKS = 96;
+/** The kept chunks of all archives, by `<archive>:<chunk>`, least recently used first. */
+const kept = new Map<string, Uint8Array>();
+let archives = 0;
 /** How many chunks past the one being read are asked for ahead of time (`readAhead`). Ours. */
 const READ_AHEAD = 8;
 
@@ -47,13 +53,20 @@ function fromBase64(b64: string): Uint8Array {
  *  request — see InstallSyncReader). */
 export function syncRangeFile(size: number, rangeUrl: (start: number, end: number) => string, path?: string): LazyBytes {
   const reader = path !== undefined ? (globalThis as { ow3InstallSync?: SyncReader }).ow3InstallSync : undefined;
-  const cache = new Map<number, Uint8Array>();
+  const id = ++archives;
+  // This archive's chunks in the shared window (`kept`).
+  const cache = {
+    has: (i: number): boolean => kept.has(`${id}:${i}`),
+    get: (i: number): Uint8Array | undefined => kept.get(`${id}:${i}`),
+    delete: (i: number): boolean => kept.delete(`${id}:${i}`),
+    set: (i: number, b: Uint8Array): void => void kept.set(`${id}:${i}`, b),
+  };
   const chunks = Math.ceil(size / CHUNK);
   /** Chunks on their way in by an ordinary (asynchronous) request — see `readAhead`. */
   const coming = new Set<number>();
   const keep = (i: number, bytes: Uint8Array): void => {
     cache.set(i, bytes);
-    if (cache.size > MAX_CHUNKS) cache.delete(cache.keys().next().value!);
+    if (kept.size > MAX_CHUNKS) kept.delete(kept.keys().next().value!);
   };
   /**
    * The next few chunks, asked for now WITHOUT waiting: a load reads an archive nearly in order,

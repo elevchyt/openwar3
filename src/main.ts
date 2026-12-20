@@ -1508,6 +1508,9 @@ async function startGame(
     // that THREW must not leave a frozen, silent world behind a dead loading screen.
     loading?.dispose();
     loadingCanvas.hidden = true;
+    // …and its drawing buffer goes with it (the next loading screen sizes it again).
+    loadingCanvas.width = 1;
+    loadingCanvas.height = 1;
     mapScene?.holdAtStart(false);
     mapScene?.setLoadingScreen(false);
     sounds?.setLoadingGate(false);
