@@ -168,6 +168,11 @@ a change to the steering rules never changes an `.o3r` already written. The grac
 slacks are ours: the two matches are a few seconds apart in everything, and a Footman trained at
 3:02 there and 3:05 here is not one to make and then kill.
 
+## Status
+
+Where the conversion stands and what is next — the memory-reading question included — is
+kept in one place: [`tools/replay-converter/README.md`](../tools/replay-converter/README.md) "Status".
+
 ## Tests
 
 - `tools/w3ga-test.cjs` — the writer (change-only lines, a cast found by its cooldown, a name

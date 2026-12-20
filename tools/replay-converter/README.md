@@ -65,3 +65,42 @@ Needs the real Reforged client, signed in, and an agent with computer use — th
 node tools/replay-converter/record.cjs prepare ~/replays/match.w3g --docs "<…/Documents/Warcraft III>"
 node tools/replay-converter/record.cjs watch   ~/replays/match.w3g --docs "<…/Documents/Warcraft III>"
 ```
+
+## Status (2026-12-20)
+
+**Works end to end on one replay.** `testReplay2.w3g` (25 minutes, a W3Champions human vs
+undead on Last Refuge) recorded to a full-detail `.w3ga` (1933 samples) and converted to a 741 KB
+`.o3r`:
+
+| | |
+|---|---|
+| orders given | 4668 of 5398 (153 refused, 443 with no unit to go to, the rest commands we lack) |
+| corrections | bank 2807, hero 1264, upgrade in place 5, kill 164, spawn 220, revive 4, item slot 112, research 4 |
+| playback | every state check passed; it never parted from the recording |
+
+The `.w3ga` agrees with W3Champions' own match page: lumber and the loser's gold exactly, the
+winner's gold 19 199 against 19 206.
+
+**What is not done yet**, roughly in order of what it would buy:
+
+1. **More state out of the real client.** The Observer API is a sliver of what the game holds:
+   no single unit (only counts by kind), no positions, no items on the ground. Reading the
+   client's own memory while the replay plays would give every unit's id, position, life and
+   order, so the steerer could correct BODIES rather than counts. The developer is looking into
+   it. Three costs to weigh: Reforged's memory layout is undocumented and moves with every
+   patch; it is nearer the legal boundary in AGENTS.md than the official API (reading data out of
+   one's own running client, never lifting code); and the client is signed into Battle.net, whose
+   anti-cheat looks for memory readers, so an account is at some risk even though replays are
+   offline.
+2. **Why hero corrections are so many** (1264 on testReplay2, up from 571 before buildings were
+   placed). Not yet looked into: the likely bulk is life and mana set back after the two matches'
+   fights went differently, but how much is real drift and how much a slack too tight is unknown. Playback is exact
+   either way — this is about how close to the original the match stays.
+3. **The orders we cannot give**: Devour Magic (66), Absorb Mana (29), Avatar (7), item give and
+   drop (11), and a few order ids `coverage.cjs` lists — each one a sim feature, not a converter
+   change.
+4. **A corpus.** One replay is proved. `fetch-w3champions.mjs` + `record.cjs` + `convert.mjs`
+   are the batch, but recording still needs the real client and an agent driving it
+   (docs/w3ga-recording-workflow.md), one replay at a time at 4X.
+5. **Buildings that are missing but never ordered** (a building the original got some other way)
+   are still not made; one ordered at a plot something else now stands on waits for a free one.
