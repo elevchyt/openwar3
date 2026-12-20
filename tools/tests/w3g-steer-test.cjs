@@ -9,7 +9,7 @@
 //
 // Run: pnpm test (tools/tests.mjs)
 const { join } = require("node:path");
-const BUILD = join(__dirname, "..", ".w3g-build");
+const BUILD = join(__dirname, "..", "..", ".w3g-build");
 require("node:fs").writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
 const { Steerer } = require(join(BUILD, "src", "w3g", "steer.js"));
 const { parseW3ga } = require(join(BUILD, "src", "w3g", "w3ga.js"));

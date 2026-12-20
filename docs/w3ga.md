@@ -175,6 +175,6 @@ kept in one place: [`tools/replay-converter/README.md`](../tools/replay-converte
 
 ## Tests
 
-- `tools/w3ga-test.cjs` — the writer (change-only lines, a cast found by its cooldown, a name
+- `tools/tests/w3ga-test.cjs` — the writer (change-only lines, a cast found by its cooldown, a name
   with a space), the reader and the derived losses and deaths, and the API's byte layout read
   back from a section built by hand. No install and no game needed.
