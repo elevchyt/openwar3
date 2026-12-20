@@ -108,6 +108,11 @@ export interface GamepadMatchHost {
   touchDrag(points: ReadonlyArray<readonly [number, number]>): void;
   /** …and let go. */
   touchRelease(): void;
+  /** Touch: the world point under a finger on the minimap, or null off it (`clamped`: a finger
+   *  that started there and slid off, held to the edge). */
+  minimapAt(clientX: number, clientY: number, clamped?: boolean): [number, number] | null;
+  /** Touch: centre the view on a world point (a finger dragged on the minimap). */
+  viewTo(wx: number, wy: number): void;
 }
 
 let host: GamepadMatchHost | null = null;

@@ -2963,6 +2963,31 @@ export class GameHud {
   }
 
   /**
+   * The touch layer's minimap (ui/touchControls.ts): the world point under a finger on the map
+   * picture, or null when the finger is not on it. `clamped` takes a finger that STARTED on the
+   * minimap and has since slid off it to the nearest edge, as a held mouse drag is. A finger
+   * DRAGGED on the minimap only moves the view; a tap there is an ordinary click.
+   */
+  minimapWorldAt(clientX: number, clientY: number, clamped = false): [number, number] | null {
+    const view = this.minimapView;
+    if (!view || !view.isConnected || this.root.hidden) return null;
+    const rect = view.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    let u = (clientX - rect.left) / rect.width;
+    let v = (clientY - rect.top) / rect.height;
+    if (!clamped) {
+      if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+      // Only where the minimap is what the finger touches, not a dialog or button over it.
+      const top = document.elementsFromPoint(clientX, clientY).find((el) => el.id !== "gamepad-veil" && !el.classList.contains("gamepad-cursor"));
+      if (!top || !view.contains(top)) return null;
+    }
+    u = Math.max(0, Math.min(1, u));
+    v = Math.max(0, Math.min(1, v));
+    const [ox, oy, w, h] = this.driver.mapBounds();
+    return [ox + u * w, oy + (1 - v) * h];
+  }
+
+  /**
    * The gamepad's L3+R3 (issue #162): open the chat line at the default audience, as Enter does
    * and behind the same gates, or put an open one away UNSENT, as Escape does. Returns the field
    * when it opened it, so the pad can put its keyboard up over it — null otherwise.
