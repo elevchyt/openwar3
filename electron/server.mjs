@@ -97,6 +97,9 @@ async function sendFile(res, path) {
  * is returned — until the UDP beacon lands (docs/multiplayer.md), that is the number a second
  * machine types, so it must be reported rather than assumed.
  */
+/** How long `stop()` waits for a relay client to answer its close frame before cutting it off. */
+const STOP_GRACE_MS = 1000;
+
 export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0" } = {}) {
   // The handshake tells the client where other machines can reach this game — and, when it
   // cannot be reached at all, that it cannot. We bind every interface, so for the desktop app
@@ -154,8 +157,21 @@ export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0
     protocol: PROTOCOL_VERSION,
     async stop() {
       stopSweep();
+      // `wss.close()` leaves open sockets alone (ws 8), and `http.close()` then waits for every
+      // client to hang up by itself — a connected LAN peer held the app's quit open until it
+      // did (PR #487). So every client is told with a proper close frame (1001, "going away"),
+      // and one that has not finished the handshake within STOP_GRACE_MS is cut off.
+      const clients = [...wss.clients];
+      await Promise.all(clients.map((ws) => new Promise((done) => {
+        if (ws.readyState === ws.CLOSED) return done();
+        const timer = setTimeout(() => { ws.terminate(); done(); }, STOP_GRACE_MS);
+        ws.once("close", () => { clearTimeout(timer); done(); });
+        ws.close(1001, "Server shutting down");
+      })));
       wss.close();
-      await new Promise((done) => http.close(done));
+      const closed = new Promise((done) => http.close(done));
+      http.closeAllConnections();
+      await closed;
     },
   };
 }

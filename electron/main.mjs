@@ -479,7 +479,7 @@ function createWindow(url) {
 }
 
 /** The macOS menu bar (see `setApplicationMenu` below): Electron's own roles, so the items and
- *  their shortcuts are the platform's. Quit goes through `before-quit`, which holds the window
+ *  their shortcuts are the platform's. Quit closes the window first, which holds
  *  while the page leaves its game, exactly as closing the window does. */
 function macMenu() {
   return Menu.buildFromTemplate([
@@ -631,7 +631,7 @@ app.whenReady().then(async () => {
   appIpc.handle("ow3:vsync-set", (_event, on) => { writeSettings({ vsync: on === true }); });
   // …and the restart that applies it. Vsync is a launch switch (see VSYNC above), so the Options
   // screen offers to relaunch rather than make the player quit and start the game again. `quit`,
-  // not `exit`, so `before-quit` still closes the relay cleanly and the new process finds the port
+  // not `exit`, so `will-quit` still closes the relay cleanly and the new process finds the port
   // free. An AppImage's `execPath` is inside its own squashfs mount, which is gone the moment this
   // process exits, so there the file the player launched (`APPIMAGE`, set by its runtime) is what
   // is started again.
@@ -760,7 +760,7 @@ app.whenReady().then(async () => {
 
 // Closing the game window quits on EVERY platform, the Mac included. The macOS convention of an
 // app that outlives its windows is a document app's; here it left the process running with no
-// window, and with it this process's relay and LAN beacon (`before-quit` below is what stops
+// window, and with it this process's relay and LAN beacon (`will-quit` below is what stops
 // them) — a Mac host who closed the window left their room open to the other players.
 app.on("window-all-closed", () => app.quit());
 
@@ -768,8 +768,16 @@ app.on("window-all-closed", () => app.quit());
 // room (server/rooms.mjs), and this process IS the host's relay. Stopping it here rather than
 // letting the process die takes every socket down cleanly, so a client is told rather than left
 // to a heartbeat.
-app.on("before-quit", async (e) => {
-  quitting = true;
+//
+// It is stopped on `will-quit`, AFTER the windows, never on `before-quit`. A quit that starts
+// with the game window still open (Cmd+Q or the Mac's Quit menu, a vsync relaunch) meets
+// `before-quit` first, while the page has not yet sent its `leave` — the window's close hold is
+// where it does that — and the page's own socket is one of the relay's: stopping the relay there
+// waited on a socket the page would only let go of once the window closed, so the quit stalled
+// and took a second press (PR #487, measured on macOS). `will-quit` comes once every window has
+// closed, so the order is always leave, then the room, then the process.
+app.on("before-quit", () => { quitting = true; });
+app.on("will-quit", async (e) => {
   if (!server) return;
   const closing = server;
   server = null;

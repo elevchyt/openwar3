@@ -247,6 +247,22 @@ try {
        JSON.stringify(h.host));
     c.close();
   } finally { await open.stop(); }
+
+  // Stopping the relay ends a CONNECTED client's socket itself, cleanly, rather than waiting for
+  // the client to hang up — a LAN peer used to hold the app's quit open (PR #487).
+  const held = await startServer({ root, port: 0, host: "127.0.0.1" });
+  const peer = new WebSocket(`ws://127.0.0.1:${held.port}/relay`);
+  await first(peer);
+  const peerClosed = new Promise((done) => peer.once("close", (code) => done(code)));
+  const t0 = Date.now();
+  const stopped = await Promise.race([
+    held.stop().then(() => true),
+    new Promise((done) => setTimeout(() => done(false), 3000)),
+  ]);
+  ok("stop() does not wait for a connected client to leave", stopped, `${Date.now() - t0} ms`);
+  const code = await Promise.race([peerClosed, new Promise((done) => setTimeout(() => done("still open"), 1000))]);
+  ok("…and the client is told the server is going away (1001)", code === 1001, String(code));
+  if (!stopped) peer.terminate();
 } finally {
   await server.stop();
 }
