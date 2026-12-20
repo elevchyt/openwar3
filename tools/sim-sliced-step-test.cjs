@@ -169,5 +169,26 @@ for (const count of [1, 5, 64]) {
   check("a critter is dormant; the creep beside it and the Footman in its reach are not", asleep.join() === "1", `dormant: ${asleep}`);
 }
 
+{
+  // A unit ASLEEP between its turns still answers an order on the next step: the shortcut that
+  // skips a sleeping unit's neighbourhood scan must not skip its own state too (a phone's stride
+  // is 8 steps, 0.35 s of an order going unanswered).
+  const m = world(7, true);
+  addUnit(m.w, 1, 0, 0, 0);
+  const quiet = () => {
+    m.w.dormantStride = 8;
+    m.w.beginSlicedTick(SIM_DT);
+    while (!m.w.tickUnitSlice(SIM_DT, 64));
+    m.w.tickEnd(SIM_DT);
+  };
+  for (let i = 0; i < 3; i++) quiet(); // asleep, owed time, its turn still steps away
+  const asleep = m.w.dormantOwed[1] > 0;
+  m.auth.execute(0, { c: "order", unitId: 1, order: { kind: "move", x: 800, y: 0 }, queued: false });
+  quiet();
+  // Its turn (tickUnit: swings, casts, acquisition, the order itself) is taken, and the time it
+  // was owed paid out — not left owing until the step its stride comes round on.
+  check("a sleeping unit given an order takes its turn on the next step", asleep && !m.w.dormantOwed[1], `owed ${m.w.dormantOwed[1]}`);
+}
+
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll sliced step checks passed.");
 process.exit(failures ? 1 : 0);

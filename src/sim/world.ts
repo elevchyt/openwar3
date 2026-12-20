@@ -25990,9 +25990,16 @@ export class SimWorld {
   private static sameSide(a: SimUnit, b: SimUnit): boolean {
     return a.owner === b.owner && a.team === b.team && !a.neutralPassive === !b.neutralPassive;
   }
-  private dormant(u: SimUnit): boolean {
+  /** The unit's OWN half of the dormancy test: standing idle with nothing on it. Cheap, and
+   *  asked every step even of a unit already asleep, so an order, a blow or a buff wakes it on
+   *  the step it lands rather than on its next turn. */
+  private restful(u: SimUnit): boolean {
     if (u.order !== "idle" || u.moving || u.isHero || u.building || u.inCombat || u.buffs.length || u.stunned) return false;
     if (u.pendingCast || u.spawning > 0 || u.reviveT > 0 || u.summonLeft > 0 || u.morphT > 0 || u.portalLeft > 0) return false;
+    return true;
+  }
+  private dormant(u: SimUnit): boolean {
+    if (!this.restful(u)) return false;
     const C = SimWorld.DORMANT_CELL;
     const cx = Math.floor(u.x / C), cy = Math.floor(u.y / C);
     // Is anyone within reach of this cell an ENEMY of this unit's side, either way round? Asked
@@ -26026,9 +26033,12 @@ export class SimWorld {
     if (this.dormantStride > 1) {
       const id = u.id;
       const owed = this.dormantOwedBy[id] === u ? this.dormantOwed[id] : 0;
-      // Found dormant on an earlier step and not due yet: asleep until its turn, unasked (the
-      // test is a neighbourhood scan, and it was most of what a sleeping unit cost a step).
-      if (owed && this.dormantUntil[id] > this.sliceStep) {
+      // Found dormant on an earlier step and not due yet: asleep until its turn without the
+      // neighbourhood scan (most of what a sleeping unit cost a step) — but still RESTFUL, or a
+      // unit given an order while it slept would wait up to `dormantStride` steps (0.35 s) to
+      // answer it. An enemy walking up is the one thing it hears only on its turn: the reach is
+      // 1 536 units, seconds of walking past any acquisition range.
+      if (owed && this.dormantUntil[id] > this.sliceStep && this.restful(u)) {
         this.dormantOwed[id] = owed + dt;
         return;
       }
