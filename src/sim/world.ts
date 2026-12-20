@@ -37640,6 +37640,29 @@ export class SimWorld {
         // continue to the real goal (bounded retries).
         if ((u.order === "move" || u.order === "attackmove") && this.retryFreedGoal(u)) continue;
         // Patrol: reached one endpoint — turn around and head to the other.
+        if (u.order === "patrol" && u.orderQueue.length) {
+          // …unless more was shift-queued behind it. A patrol never ends, so the queue pump —
+          // which waits for a unit to fall idle — never reached what was queued after one: two
+          // more patrol points shift-clicked after the first were simply never visited.
+          //
+          // In the game the points are a ROUTE: the unit visits each in the order given and
+          // then starts again from the first (the developer's observation of the original).
+          // So with another PATROL next, the point just reached goes to the END of the queue
+          // and the next one is taken — A, B, C, A, B, C… — and the spot the unit set off
+          // from, which is only the far end of a ONE-point patrol, is not a stop on it.
+          //
+          // Anything else queued behind a patrol ends it here and the pump starts that order.
+          // OURS: nothing we have says what the game does with a move queued after a patrol,
+          // and an order that could never run is the one answer that is certainly wrong.
+          if (u.orderQueue[0].kind === "patrol") {
+            const reached: QueuedOrder = { kind: "patrol", x: u.chaseX, y: u.chaseY };
+            this.startNextQueued(u);
+            this.queueOrder(u.id, reached);
+          } else {
+            this.stop(u.id);
+          }
+          continue;
+        }
         if (u.order === "patrol") {
           const nx = u.patrolX;
           const ny = u.patrolY;
