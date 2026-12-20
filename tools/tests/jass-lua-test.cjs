@@ -377,6 +377,41 @@ console.log('\n--- a config() that dies still starts everybody apart ---');
   check('…and reaches the original', it.rt.globals.get('bj_gameStarted')?.b ?? it.rt.globals.get('bj_gameStarted')?.n, true);
 }
 
+{
+  // `_G` has NO metatable in the game, and a script can ask: Legion TD 11.5's integrity guard
+  // snapshots getmetatable(_G) and ends the game for everybody when it is not what the client
+  // answers. Ours (the bridge the natives come through) is unseen, and one the MAP sets — the
+  // usual way to trap a global defined late — is kept beside it and asked after the engine.
+  const it = buildInterpreter([common, COMPAT_PRELUDE, blizzard], {});
+  createLuaMapScript(it).load([
+    "before = tostring(getmetatable(_G))",
+    "seen, missed = {}, 0",
+    "local mine = {",
+    "  __index = function(_, k) missed = missed + 1 return nil end,",
+    "  __newindex = function(t, k, v) seen[#seen + 1] = k rawset(t, k, v) end,",
+    "}",
+    "same = setmetatable(_G, mine) == _G",
+    "kept = getmetatable(_G) == mine",
+    "native = type(CreateTimer)",
+    "nothing = type(NoSuchThing)",
+    "GetHandleId = GetHandleId",
+    "bj_forLoopAIndex = 7",
+    "other = getmetatable({}) == nil and getmetatable(setmetatable({}, mine)) == mine",
+    "function report() return before .. ' ' .. tostring(same) .. ' ' .. tostring(kept) .. ' ' .. native .. ' ' .. nothing .. ' ' .. missed .. ' ' .. tostring(other) end",
+    "function heard() return table.concat(seen, ',') end",
+    "function lock()",
+    "  setmetatable(_G, nil)",
+    "  local cleared = getmetatable(_G) == nil and type(CreateGroup) == 'function'",
+    "  setmetatable(_G, { __metatable = 'locked' })",
+    "  return tostring(cleared) .. ' ' .. tostring(getmetatable(_G)) .. ' ' .. tostring(pcall(setmetatable, _G, {}))",
+    "end",
+  ].join('\n'), 'war3map.lua');
+  check('getmetatable(_G) is nil, then the map\'s own; the natives still resolve', it.callFunction('report', [])?.s, 'nil true true function nil 1 true');
+  check('the map\'s __newindex hears of new globals, never of the engine\'s names', it.callFunction('heard', [])?.s, 'same,kept,native,nothing,other,report,heard,lock');
+  check('…and a JASS global is still written through', it.rt.globals.get('bj_forLoopAIndex')?.n, 7);
+  check('cleared, then protected by __metatable', it.callFunction('lock', [])?.s, 'true locked false');
+}
+
 // A Lua map's own panels, for the players at other machines (compat/frames.ts, frameWire.ts). Its
 // `GetLocalPlayer` blocks run as the host alone, so whatever is drawn because of such a question
 // must never be passed on (compat/lua/localFlow.ts) — and everything else must be.

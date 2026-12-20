@@ -1675,6 +1675,16 @@ is nobody: with one player it says "Victory by default!" at once, so it needs tw
   that way, read "no such function" as "already started" and threw its own API away, so nothing of
   the map ran. It then puts a wrapper over it, so blizzard.j's own call has to reach the wrapper
   and the wrapper's call the original (`callFunction(…, engineOnly)`).
+- **`getmetatable(_G)` must answer nil** (`installMetatableDoors`, `compat/lua/host.ts`). The same
+  fact seen from the other side: the game's `_G` has no metatable and ours is one. Legion TD 11.5
+  (Team OZE, a Luraph blob with the whole game init inside) keeps an integrity guard that
+  snapshots `getmetatable(_G)` and every global function it expects, checks them again four
+  seconds in, and on a mismatch syncs a kill switch whose handler calls `EndGame` for every
+  player — the map "crashed" at its mode picker with no error anywhere. The bridge's metatable
+  is hidden, and one the MAP sets on `_G` is kept beside it and asked after the engine's names,
+  so a guard that traps late globals through `__newindex` behaves as it does in the game. Found
+  by dumping the blob's own VM registers (`lua_getstack`/`lua_getlocal`) at the `BlzSendSyncData`
+  that carried the switch: the guard's table was sitting in a local with its field names intact.
 - **A fog with no length is a wall at its distance.** `SetTerrainFogEx(0, 100000, 100000, …)` puts
   the fog out of sight; divided by zero, it blacked out the world (`render/fog.ts`).
 - **The minimap is the map's.** Every unit type has `Hide Minimap Display` (`hideOnMinimap`, set on

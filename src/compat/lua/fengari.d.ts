@@ -38,6 +38,7 @@ declare module "fengari" {
     lua_pushglobaltable(L: LuaState): void;
     lua_createtable(L: LuaState, narr: number, nrec: number): void;
     lua_settable(L: LuaState, i: number): void;
+    lua_gettable(L: LuaState, i: number): number;
     lua_rawset(L: LuaState, i: number): void;
     lua_setmetatable(L: LuaState, i: number): number;
     lua_getglobal(L: LuaState, name: Uint8Array): number;
