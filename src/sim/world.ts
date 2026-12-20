@@ -2398,6 +2398,15 @@ export interface SimUnit {
    *  type's abilList and kept in step by add/removeAbility, as `locust` is. */
   ghostBody: boolean;
   /**
+   * A type whose Collision Size is ZERO (`UnitBalance.slk` collision, a map's `ucol`): a body
+   * that collides with nothing. It holds no cells and is in nobody's way (`ghosting`), while the
+   * TERRAIN still stops it — collision size is about bodies, not ground. No stock unit that
+   * moves is one; a custom map's dummy casters nearly always are (Legion TD's `u006` stands in
+   * every lane), and `radius` cannot say so, being `collision || 16` for picking and drawing —
+   * which gave each of them a 2x2 block of the lane to hold. Read off the type at `add`.
+   */
+  noBody: boolean;
+  /**
    * Summoned by a TORNADO (`ANto`, `CAbilityTornado`) — and so INVULNERABLE, for as long as it
    * stands. No field says it, which is why it was missed: `[ntor]`'s row lists no `Avul`, has
    * 500 hit points and Large armour. It is the ABILITY's doing and not the unit's: "The tornado
@@ -3590,7 +3599,7 @@ export function pathDomain(u: SimUnit): PathDomain {
  *  (`windWalk`), a Locust, a Ghost's body and a Tornado's funnel (`tornado`) — and every "can I
  *  stand here / who do I have to walk around" test wants all of them. */
 export function ghosting(u: SimUnit): boolean {
-  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.tornado; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
+  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.noBody || u.tornado; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
 }
 // Nobody stays STUCK inside something (unstickPass / unwedge). WC3 never leaves a body standing
 // in a wall or inside another body: a unit created or revived on blocked ground comes out
@@ -10463,7 +10472,7 @@ export class SimWorld {
     // Down: a walker again from this instant, holding ground the way `spawn` gives it.
     u.flying = false;
     u.radius = def.collision || u.radius;
-    u.footprint = u.baseSpeed > 0 ? footprintCells(u.radius) : 0;
+    u.footprint = u.baseSpeed > 0 && !u.noBody ? footprintCells(u.radius) : 0;
     u.altitudeShift = { to: 0, rate, wait: false };
     // …and it comes down somewhere a GROUND body can be. A Gargoyle that turns to stone over a
     // forest, or a storm crow that becomes a druid over the water, cannot stand where it was
@@ -11809,6 +11818,7 @@ export class SimWorld {
       | "hidden"
       | "locust"
       | "ghostBody"
+      | "noBody"
       | "tornado"
       | "swarm"
       | "teleports"
@@ -11994,9 +12004,12 @@ export class SimWorld {
       // the TYPE's own collision, not `radius`, which is `collision || 16` for picking and drawing:
       // a collision of 0 is a body that collides with nothing (Test of Balance's speed-0 `h000`
       // dummies, all made on one spot, stack there).
+      // …and a MOVING type that states 0 is the same body (SimUnit.noBody): it used to be sized
+      // off that 16 and hold a 2x2 block wherever it stopped.
       footprint: unit.flying || (unit.speed <= 0 && building)
         ? 0
-        : footprintCells(unit.speed <= 0 ? this.unitReg?.get(unit.typeId)?.collision ?? unit.radius : unit.radius),
+        : footprintCells(unit.speed <= 0 || this.unitReg?.get(unit.typeId)?.collision === 0 ? this.unitReg?.get(unit.typeId)?.collision ?? unit.radius : unit.radius),
+      noBody: !building && this.unitReg?.get(unit.typeId)?.collision === 0,
       pathStamp: null, // set by setPathStamp once the building's footprint is on the grid
       resX: 0,
       resY: 0,
