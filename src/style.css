@@ -3644,8 +3644,6 @@ body.observer-hud .metrics { bottom: calc((100vh - var(--stage-h)) / 2 + var(--s
   will-change: transform;
 }
 .gamepad-cursor img { position: absolute; display: block; }
-/* Under a finger the drawn cursor is not shown (ui/touchControls.ts `touch-driven`). */
-html.touch-driven .gamepad-cursor { visibility: hidden !important; }
 /* The OS pointer's cover while the pad has the pointer (ui/gamepad.ts `veilEl`): transparent,
    over the page and under the drawn cursor. An ID and !important, because every other cursor rule
    is !important too (the race gauntlet on `body.in-game *`, the menu hand on
