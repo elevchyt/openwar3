@@ -196,6 +196,7 @@ import { DORMANT_STRIDE, DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, SIM_HZ_MOBILE
 import { installGlStateCache } from "./glStateCache";
 import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
+import { installCellHeights, terrainZRange } from "./cellCull";
 import type { PickVolume } from "./modelCollision";
 import { setSimProfiler } from "../sim/profile";
 import { wc3StripMarkup, wc3ToPlain } from "../ui/wc3Text";
@@ -2796,6 +2797,9 @@ export class MapViewerScene {
       // Terrain camera culling (render/terrainCull.ts) — built off the same terrain the
       // overlays are, and consulted once a frame just before the ground and water passes.
       this.terrainCull = new TerrainCull(terrain);
+      // …and the INSTANCE cells answer for the heights this map is at (render/cellCull.ts):
+      // tested flat at z = 0 they drop out from under a low camera, with everything on them.
+      installCellHeights((map.worldScene as unknown as { grid: { cells: unknown[] } }).grid, ...terrainZRange(terrain));
       this.splats = new UberSplatOverlay(this.viewer.gl, terrain, splatLoader);
       this.splatTexture = splatLoader; // a script's CreateImage asks it whether its file is there
       // Separate overlay for selection/hover rings: same terrain-tessellation, but drawn

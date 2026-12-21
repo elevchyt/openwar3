@@ -423,7 +423,14 @@ export class VisionMap {
     const x1 = spanHi(wx + radius, this.originX, this.width);
     const y0 = spanLo(wy - radius, this.originY);
     const y1 = spanHi(wy + radius, this.originY, this.height);
-    let best = FogState.Unexplored;
+    // The cell the point itself is in always counts. The spans take only the cells whose
+    // CENTRES fall inside the box, so a radius under half a cell, centred on a cell CORNER,
+    // took none at all and answered Unexplored with the scout standing beside it — Founders of
+    // the North's wheat field (`h009`, collision 0, so the default 16) sits on the grid like
+    // every 4x4 footprint, was never "seen", and was not drawn until its 120 s of growing were
+    // up: the tutorial's planting showed bare ground.
+    let best = this.stateAt(wx, wy);
+    if (best === FogState.Visible) return best;
     for (let cy = y0; cy <= y1; cy++) {
       for (let cx = x0; cx <= x1; cx++) {
         const s = this.cellState(cx, cy);

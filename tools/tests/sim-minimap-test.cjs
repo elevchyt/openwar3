@@ -491,6 +491,27 @@ console.log("a building you have SEEN keeps its image on the client too");
   check("...and so does the client, off a redacted record", [idx.hidden(2), idx.unit(2).remembered, idx.unit(2).hp], [false, true, 0]);
 }
 
+console.log("a SMALL building standing on a cell corner is seen like any other");
+{
+  // VisionMap.bestStateAt took only the cells whose CENTRES fall inside the building's radius,
+  // and a radius under half a 64-unit cell centred on a cell corner holds no centre at all:
+  // it answered Unexplored beside the scout, `seenBuildings` never took the building and it
+  // was not drawn — Founders of the North's tutorial planted its wheat (`h009`, collision 16,
+  // on the 4x4 grid) onto bare ground. The building's own cell counts now.
+  const scout = unit({ id: 1, owner: 0, team: 0, x: 200, y: 200 });
+  const field = unit({ id: 2, owner: 1, team: 1, x: 256, y: 256, radius: 16, building: { constructionLeft: 100 } });
+  const units = [scout, field];
+  const set = new VisionSet(worldOf(units), noAlliances, () => [], 0, 0, 8192, 8192);
+  set.seat([{ player: 0, team: 0 }, { player: 1, team: 1 }]);
+  const vp = set.viewpointFor(0);
+  vp.rebuild([]);
+  check("in sight beside the scout: drawn", hiddenFor(vp, field), false);
+  scout.x = 7000;
+  scout.y = 7000;
+  vp.rebuild([]);
+  check("…and remembered once the scout walks off", hiddenFor(vp, field), false);
+}
+
 console.log("the client dims and de-bars exactly what the host's fog does (item 10c-2c-2)");
 {
   // `hidden` is only half the frame. The other half is "does the viewer KNOW this unit's live
