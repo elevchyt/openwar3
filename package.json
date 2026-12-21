@@ -114,6 +114,7 @@
       "tools/headless-test-tool/runner/**/*",
       "package.json"
     ],
+    "afterPack": "packaging/after-pack.cjs",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -129,14 +130,7 @@
       "executableName": "openwar3",
       "desktop": {
         "entry": {
-          "Name": "OpenWar3",
-          "Actions": "headless-tests;"
-        },
-        "desktopActions": {
-          "headless-tests": {
-            "Name": "OpenWar3 Headless Tests",
-            "Exec": "AppRun --no-sandbox --test-lab"
-          }
+          "Name": "OpenWar3"
         }
       }
     },

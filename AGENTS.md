@@ -199,8 +199,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   once, use the headless test tool (next).
 - **Headless tests:** read [`docs/headless-tests.md`](docs/headless-tests.md) before touching
   [`tools/headless-test-tool/`](tools/headless-test-tool/README.md), `src/headlessBoot.ts`,
-  `src/headless/` or the scene's `setHeadless`. `--test-lab` (the "OpenWar3 Headless Tests"
-  shortcut) opens a tool that runs many REAL matches at once in hidden windows of the game page,
+  `src/headless/` or the scene's `setHeadless`. `--test-lab` (on Windows, "OpenWar3 Headless
+  Tests.exe" in the install folder, `packaging/headless-tests-launcher.nsi`; no Start Menu entry)
+  opens a tool that runs many REAL matches at once in hidden windows of the game page,
   nothing drawn, at a seed and a Sim Speed, and writes each one's replay, match log, per-blow
   `.combat.log` and script report into a folder the user picks; `--headless-batch batch.json
   --out dir` is the same with no window (exit 0/1/2). The runner is plain Node and tested without

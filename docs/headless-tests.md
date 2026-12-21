@@ -19,6 +19,8 @@ that keep it the real match.
 | The shell | `tools/headless-test-tool/shell/` | The Electron half: the `ow3lab` bridge (`labPreload.cjs`), the hidden instances and their `ow3headless` bridge (`headlessPreload.cjs`) |
 | The instance | `src/headlessBoot.ts`, `src/headless/` | The game page's third boot (after the game and the replay window): mounts the install, starts the job's match, pumps frames, reports, and hands back the replay and the scores |
 | The entry | `electron/main.mjs` `TOOL_MODE` | `--test-lab` opens the tool; `--headless-batch` runs the CLI with no window |
+| The launcher | `packaging/headless-tests-launcher.nsi` | **OpenWar3 Headless Tests.exe** in the Windows install folder: starts `OpenWar3.exe --test-lab` and leaves. Compiled by the build's `afterPack` hook (`packaging/after-pack.cjs`) with electron-builder's own `makensis`, and laid in by `packaging/windows-installer.nsh`, 64-bit installs only. No Start Menu entry and no shortcut, by the developer's choice |
+| The icon | `tools/make-icon.mjs` | The wordmark with Lucide's `flask-conical` badged bottom-right: `build/headless-tests.ico` for the launcher, `public/headless-tests-256.png` for the tool's windows |
 
 The runner takes "start an instance" and "write a file" as arguments, so
 `tools/tests/headless-runner-test.mjs` (CI, no game data) tests all of it with fake instances.

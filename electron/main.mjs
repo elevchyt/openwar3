@@ -66,6 +66,8 @@ const DIST = join(here, "..", "dist");
  *  ignore this. It is read out of `dist/` because that is what electron-builder packages —
  *  `build/` is build INPUT and never ships — and tools/make-icon.mjs writes both. */
 const WINDOW_ICON = join(DIST, "icon-512.png");
+/** …and the headless test tool's (TOOL_MODE below), the same wordmark with a flask on it. */
+const TOOL_ICON = join(DIST, "headless-tests-256.png");
 
 /** The scheme the page reads the player's install through (electron/install.mjs). It is NOT a
  *  server: it lives inside this app's session, so the bytes never touch a socket and no other
@@ -623,7 +625,9 @@ app.whenReady().then(async () => {
       serveInstall: (request) => serveInstall(currentInstall().path, request),
       url: pageUrl,
       dataDir: DATA_DIR,
-      icon: WINDOW_ICON,
+      // The tool wears its OWN icon (the wordmark with a flask, tools/make-icon.mjs), the one its
+      // launcher exe in the install folder wears, so its windows are told apart from the game's.
+      icon: existsSync(TOOL_ICON) ? TOOL_ICON : WINDOW_ICON,
       installState: currentInstall,
       openReplay: (bytes, parent) => openLocalReplay(pageUrl, bytes, parent),
     }).catch((err) => {

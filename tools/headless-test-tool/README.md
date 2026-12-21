@@ -7,10 +7,12 @@ side works, the determinism findings and the RAM numbers are in
 
 ## Opening it
 
-It is part of the OpenWar3 desktop app (64-bit only), not a separate program:
+It is part of the OpenWar3 desktop app (64-bit only), not a separate download: every install and
+every update brings it. There is no Start Menu entry or desktop shortcut for it.
 
-- **Windows:** the Start Menu entry **OpenWar3 Headless Tests**.
-- **Linux:** the AppImage's **OpenWar3 Headless Tests** desktop action.
+- **Windows:** **OpenWar3 Headless Tests.exe** in OpenWar3's install folder (`Program Files\OpenWar3`
+  by default), beside `OpenWar3.exe`. It wears its own icon: the wordmark with a flask.
+- **Linux:** the AppImage is one file with no folder, so start it with `--test-lab`.
 - Either platform: `OpenWar3 --test-lab`.
 - From a checkout: `pnpm build`, then `npx electron electron/main.mjs --test-lab`. Set
   `OPENWAR3_DEV_URL=http://localhost:5173` to use a running `pnpm dev` instead of `dist/`.
