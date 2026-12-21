@@ -230,6 +230,24 @@ console.log("Human02 — h02_red.ai: the Blackrock clan's defenders, guards and 
 }
 
 // =================================================================================================
+console.log("\na guard position removed BEFORE the computer starts stays removed (issue #495)");
+{
+  // Human04 runs RemoveGuardPosition(Kel'Thuzad) at map init and StartCampaignAI(green) later;
+  // the call reached no seat and the seat then posted him in the city, where he walked back to.
+  const AI = 3;
+  const w = makeWorld(AI);
+  w.add(AI, "ogre", 0, 0);
+  w.add(AI, "obar", 400, 0);
+  const kept = w.add(AI, "ogru", 600, 600);
+  const early = w.add(AI, "ogru", 700, 600);
+  w.ai.guardPosition(early.id, "ignore"); // no seat yet
+  w.ai.add(AI, "h02_red.ai", "orc", 2, 0, 0, 1, { commonJ: COMMON_J, commonAi: COMMON_AI, script: read("h02_red.ai"), players: 12 }, null);
+  const seat = w.ai.seats[0];
+  check("only the other Grunt holds a post", seat.guards.posts.map((p) => p.unitId), [kept.id]);
+  check("…and the early one is IGNORED", seat.heldBy(early.id), "ignored");
+}
+
+// =================================================================================================
 console.log("\nOrc03 — o03_blue.ai: the Alliance base WAITS for the map's signal");
 {
   const AI = 1;
