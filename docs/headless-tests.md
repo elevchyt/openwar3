@@ -59,6 +59,19 @@ What the tool can claim, measured on Echo Isles at 10 000 %, eight game minutes 
 | Two **classic Normal** | seeds 99 and 4242: 3 of 3 identical | yes, 48 of 48 checks |
 | Two **idle** seats | seeds 99 and 4242: 3 of 3 identical | yes, 48 of 48 checks |
 
+A **Lua** custom map holds too. Legion TD 11.5-beta5 (`war3map.lua`, 12 idle player seats against
+the map's own West/East Legion computers and their waves on the two Kings), 10 000 %:
+
+| Seed | Run against run | Playback |
+|---|---|---|
+| 99 | 3 of 3 identical (the script ends the game at 6:10) | 36 of 36 checks |
+| 4242 | 3 of 3 identical (ended at 6:52) | 41 of 41 checks |
+
+A Lua map's `math.random` IS the script's game stream, seeded from the match's seed, and its
+`os.time()` starts on a date drawn from that seed and runs on game time (compat/lua/host.ts
+`installRandom`, compat/lua/osLib.ts), so a seed decides a Lua map's rolls exactly as a JASS
+map's. Nothing a PLAYER builds is exercised here: the map offers a computer seat nothing to do.
+
 Without playback checking, three more seeds each (7, 4242, 31337) also gave 3 of 3 identical
 for both AIs. Before the fixes below, Computer+ seed 99 parted at 3:00 run against run, and every
 computer match's replay parted at 2:00–3:10.
