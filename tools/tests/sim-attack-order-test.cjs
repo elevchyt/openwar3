@@ -748,6 +748,24 @@ console.log("a webbed flyer shoots what is in reach");
   check("the order still names its target", u.targetId === far.id);
 }
 
+// …and a net LETS GO of a unit that turns ETHEREAL (Banish): Ensnare on a walker and Web on
+// a flyer are both released the moment the ethereal buff lands, and the flyer is no longer
+// pulled down.
+console.log("a netted unit turned ethereal is released");
+for (const [group, flying] of [["ensnare", false], ["web", true]]) {
+  const w = new SimWorld(grid(), 1);
+  const opts = flying ? { flying: true, moveType: "fly", targetedAs: "air" } : {};
+  const u = addUnit(w, 1, 0, 500, 500, opts);
+  w.applyBuffInternal(u, { kind: "root", group, timeLeft: 10, sourceId: 0, value: 1 });
+  w.recomputeStats(u);
+  check(`[${group}] netted`, u.buffs.some((b) => b.group === group) && u.webbed === flying);
+  w.applyBuffInternal(u, { kind: "ethereal", group: "banish", timeLeft: 5, sourceId: 0, value: 0.5 });
+  w.recomputeStats(u);
+  check(`[${group}] ethereal (${u.ethereal})`, u.ethereal);
+  check(`[${group}] the net is gone`, !u.buffs.some((b) => b.group === group));
+  check(`[${group}] no longer webbed (${u.webbed})`, !u.webbed);
+}
+
 // …but ENTANGLING ROOTS disarms as well as pins ("Immobilizes, disarms, and deals 10
 // damage/sec" — warcraft.wiki.gg). The rooted unit strikes nothing, picks nothing up, and
 // keeps its order: the roots let go and it is back on its target.

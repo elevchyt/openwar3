@@ -11313,6 +11313,17 @@ export class SimWorld {
     this.spawnCorpseOf(body, u.x, u.y, u.owner, u.id);
   }
 
+  /** Is this unit ethereal right now? Banish (an `ethereal` buff, timed) OR the Spirit
+   *  Walker's ethereal FORM (persistent) OR born ethereal: `Aetl` "Ethereal" carries no
+   *  columns at all — "Ethereal creatures cannot attack, but can cast spells and will take
+   *  extra damage from Magic attacks and spells." (its Ubertip) is the whole of it, and that
+   *  is what `ethereal` already does. `SimUnit.ethereal` is this, cached by recomputeStats. */
+  private isEthereal(u: SimUnit): boolean {
+    return u.etherealForm
+      || u.buffs.some((b) => b.kind === "ethereal")
+      || u.abilities.some((a) => a.code === "Aetl" && a.level >= 1 && this.unitMeets(u, a.id));
+  }
+
   /** Is this unit type an ETHEREAL form, as opposed to merely a weaponless one? A burrowed
    *  Crypt Fiend has no weapon either and is emphatically not ethereal — it is underground,
    *  not on another plane. Only the Spirit Walker's form pair carries the ethereal rules
@@ -16374,6 +16385,14 @@ export class SimWorld {
   }
 
   private recomputeStats(u: SimUnit): void {
+    // A NET lets go of a unit that turns ETHEREAL (Banish, the Spirit Walker's form): the
+    // ethereal plane is out of the net's reach, so Ensnare and Web (`ensnare`/`web` root
+    // buffs — Aens, ACen, Aweb, ACwb, AIwb) are released the moment it happens, and a flyer
+    // they had pulled down climbs back (the `webbed` edge below sees it go). Done BEFORE the
+    // buff walk so nothing below is derived from a net that no longer holds.
+    if (u.buffs.some((b) => b.group === "ensnare" || b.group === "web") && this.isEthereal(u)) {
+      u.buffs = u.buffs.filter((b) => b.group !== "ensnare" && b.group !== "web");
+    }
     // For the rising edge — see clearStatusForInvulnerable. A Sleep's opening ward is
     // invulnerability that wipes nothing (SimUnit.sleepWard), so it is left out of the edge.
     const wasInvulnerable = u.invulnerable && !u.sleepWard;
@@ -16789,11 +16808,7 @@ export class SimWorld {
     // with the poof it went in with played the other way (HEX_DONE_ART). One place for every
     // way a hex can end, because every one of them ends up recomputing stats.
     if (!hexed && u.hexForm) this.unhex(u);
-    u.ethereal = ethereal || u.etherealForm // Banish (timed) OR the Spirit Walker's ethereal FORM (persistent)
-      // …OR born ethereal: `Aetl` "Ethereal" carries no columns at all — "Ethereal creatures
-      // cannot attack, but can cast spells and will take extra damage from Magic attacks and
-      // spells." (its Ubertip) is the whole of it, and that is what `ethereal` already does.
-      || u.abilities.some((a) => a.code === "Aetl" && a.level >= 1 && this.unitMeets(u, a.id));
+    u.ethereal = ethereal || this.isEthereal(u);
     // Web, landing and letting go. The altitude it returns to is the TYPE's own `moveheight`
     // — the same number the spawner starts it at — rather than one stashed at cast time: a
     // buff carries no expiry hook to restore from, and "back to its default flight height" is
