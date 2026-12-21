@@ -363,8 +363,68 @@ body {
   transition-delay: 0s;
 }
 
-/* One row per round's seeds (main.ts `paintSeeds`). */
-.lab-seed-mode {
+/* The Seeds row's words (main.ts `paintSeedSummary`). */
+.lab-seed-summary {
+  font-size: 0.9rem;
+}
+.lab-seeds-edit {
+  width: auto;
+  padding: 0 12px;
+  font-size: 0.9rem;
+}
+
+/* The Seeds window (main.ts `openSeeds`): the tool's own panel over a dimmed page — the kit has no
+   dialog of its own. One row per round, one box per match; wide batches scroll sideways. */
+.lab-modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.62);
+}
+.lab-modal-back[hidden] {
+  display: none;
+}
+.lab-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, calc(100vw - 60px));
+  max-height: calc(100vh - 80px);
+  box-sizing: border-box;
+}
+.lab-seed-grid {
+  display: grid;
+  grid-template-columns: 90px repeat(var(--matches, 1), minmax(92px, 110px)) max-content;
+  gap: 6px 8px;
+  align-items: center;
+  margin-top: 12px;
+  overflow: auto;
+  min-height: 0;
+  padding-bottom: 4px;
+}
+/* The round names stay put while a wide batch scrolls sideways under them. */
+.lab-seed-grid .lab-seed-corner,
+.lab-seed-grid .lab-label {
   flex: none;
-  width: 9.5em;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  background: rgb(9 13 32);
+}
+.lab-seed-head {
+  font-size: 0.78rem;
+  text-align: center;
+}
+.lab-seed-grid .ow3-field input::placeholder {
+  font-style: italic;
+}
+.lab-seed-acts {
+  white-space: nowrap;
+}
+.lab-seed-acts .lab-link:first-child {
+  margin-left: 4px;
 }

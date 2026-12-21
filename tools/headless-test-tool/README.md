@@ -46,10 +46,11 @@ It reads the Warcraft III install the game already knows. Pick one in the game f
   - **Repeat** (the "i" beside it explains it): how many more rounds after the first. Each round
     starts when every match of the one before it has finished, so 4 matches with Repeat 2 is 12
     matches, never more than 4 at a time.
-  - **Seeds**, one row per round (Seeds, Repeat 1, Repeat 2…): **Random seeds** gives every match
-    of the round a fresh random seed (recorded in the results), **My seeds** takes the seeds you
-    type, exactly one per match. Type a seed more than once, in one round or across rounds, and
-    the batch checks those matches came out the same.
+  - **Seeds**: says how many matches have a seed of yours; **Edit…** opens the Seeds window, a
+    grid with one row per round and one box per match. A box left empty gives that match a fresh
+    random seed (recorded in the results); a number plays that seed. Each row has **Same as round
+    1** and **Clear**, and **All random** empties the grid. Type a seed more than once, in one
+    round or across rounds, and the batch checks those matches came out the same.
   - **Game speed**: 100–10 000 %. The slider and the field are one value.
   - **Stop after** N game minutes, or sooner when the match is decided.
   - **Results folder**.
@@ -98,7 +99,7 @@ A minimal `batch.json`. Everything it leaves out takes the tool's default:
   },
   "matches": 4,
   "repeat": 1,
-  "seeds": [[1337, 1338, 1339, 1340], "random"],
+  "seeds": [[1337, 1338, null, 1340], "random"],
   "outputs": { "replay": true, "matchLog": true, "combatLog": true, "script": true }
 }
 ```
@@ -111,7 +112,8 @@ Field values:
 - `controller`: `computer`, `idle` or `closed`.
 - `matches`: 1–32 at once. `repeat`: rounds after the first (the batch holds at most 256 matches).
 - `seeds`: one entry per round, the first and then each repeat. `"random"`, or a list of exactly
-  `matches` whole numbers. A round left out is `"random"`.
+  `matches` entries, each a whole number or `null` (a random seed for that match). A round left
+  out is `"random"`.
 - `wallMinutes`: the real-time limit per run. When it is left out, it is derived from the speed
   and the game minutes.
 

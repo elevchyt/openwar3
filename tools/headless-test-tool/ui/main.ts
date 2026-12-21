@@ -54,11 +54,6 @@ const RACES: SelectOption<Race>[] = [
   { value: "nightelf", label: "Night Elf" },
 ];
 const RACE_OF: Record<string, Race> = { human: "human", orc: "orc", undead: "undead", nightelf: "nightelf", random: "random" };
-type SeedMode = "random" | "typed";
-const SEED_MODES: SelectOption<SeedMode>[] = [
-  { value: "random", label: "Random seeds" },
-  { value: "typed", label: "My seeds" },
-];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -87,8 +82,9 @@ let running = false;
  *  default — the tool exists to test it), Blizzard's AI when it is not. */
 let usePlus = true;
 const aiFor = (rung: Rung): Ai => (usePlus ? `plus-${rung}` : rung) as Ai;
-/** What is typed in each round's seed box, kept as typed: the batch holds the numbers it reads. */
-let seedDrafts: string[] = [];
+/** What is typed in the Seeds window, [round][match], kept as typed: the batch holds the numbers
+ *  it reads, a blank box being a random seed. */
+let seedCells: string[][] = [];
 
 // ─── layout ───────────────────────────────────────────────────────────────────────────────────
 
@@ -179,7 +175,7 @@ const matches = createField({
     batch.matches = Math.max(1, Math.min(MAX_AT_ONCE, Number(v) || 1));
     matches.value = String(batch.matches);
     if (batch.repeat > maxRepeat()) repeat.value = String((batch.repeat = maxRepeat()));
-    paintSeeds();
+    syncSeeds();
     changed();
   },
 });
@@ -190,7 +186,7 @@ const repeat = createField({
   onChange: (v) => {
     batch.repeat = Math.max(0, Math.min(maxRepeat(), Number(v) || 0));
     repeat.value = String(batch.repeat);
-    paintSeeds();
+    syncSeeds();
     changed();
   },
 });
@@ -206,10 +202,12 @@ function infoTip(title: string, body: string): HTMLElement {
 }
 const repeatTip = infoTip(
   "Repeat",
-  "When every match of a round has finished, play another round of the same number of matches — this many more times. 0 plays one round. Each round takes its own seeds below.",
+  "When every match of a round has finished, play another round of the same number of matches — this many more times. 0 plays one round. Each round has its own seeds (Seeds…).",
 );
-/** One row per round — the first, then each repeat: random seeds, or the seeds typed for it. */
-const seedRows = el("div", "lab-seeds");
+/** The Seeds row: what the rounds' seeds are, in words, and the button that opens the window. */
+const seedSummary = el("span", "lab-grow lab-seed-summary");
+const seedsButton = createFieldButton("Edit…", "Set each match's seed, round by round", () => openSeeds());
+seedsButton.classList.add("lab-seeds-edit");
 const speedSlider = createSlider({
   min: MIN_SPEED,
   max: MAX_SPEED,
@@ -267,7 +265,7 @@ runPanel.append(
   row("Matches", matches.root, el("span", "lab-dim", "at once")),
   matchesHint,
   row("Repeat", repeat.root, el("span", "lab-dim", "more rounds"), repeatTip),
-  seedRows,
+  row("Seeds", seedSummary, seedsButton),
   speedRow,
   hint("A ceiling, 100–10000%. The match is the same at any speed."),
   minutesRow,
@@ -326,50 +324,127 @@ function changed(paintAll = true): void {
   rememberTimer = window.setTimeout(() => void lab?.remember({ ...batch, outDir }), 300);
 }
 
-/** The numbers typed in a seed box: whole numbers, split on spaces, commas or semicolons. */
-const parseSeeds = (v: string): number[] => v.split(/[\s,;]+/).filter(Boolean).map((t) => Number.parseInt(t, 10)).filter(Number.isFinite);
-const roundName = (r: number): string => (r === 0 ? "Seeds" : `Repeat ${r}`);
-/** A typed round's trouble, or null: it must give exactly one seed per match. */
-function seedTrouble(r: number): string | null {
-  const e = batch.seeds[r];
-  if (e === "random" || e === undefined) return null;
-  const words = (seedDrafts[r] ?? "").split(/[\s,;]+/).filter(Boolean);
-  if (words.some((w) => !/^-?\d+$/.test(w))) return `${roundName(r)}: whole numbers only`;
-  if (e.length !== batch.matches) return `${roundName(r)}: type ${batch.matches} seed${batch.matches === 1 ? "" : "s"}, one per match`;
-  return null;
+// ── the Seeds window ──
+//
+// One row per ROUND (the first, then each repeat) and one box per MATCH of it. A box left blank
+// gives that match a fresh random seed, written to the results; a box with a number plays that
+// seed. So there is no "random or typed" switch to disagree with the boxes (the developer's
+// note): the boxes are the whole answer.
+
+const isSeed = (t: string): boolean => /^-?\d+$/.test(t.trim());
+
+/** Fit the typed boxes to the batch's rounds and matches — a box that falls off the end is
+ *  forgotten, a new one is blank — and read them into `batch.seeds`. */
+function syncSeeds(): void {
+  const rounds = batch.repeat + 1;
+  seedCells = Array.from({ length: rounds }, (_, r) => Array.from({ length: batch.matches }, (_, m) => seedCells[r]?.[m] ?? ""));
+  batch.seeds = seedCells.map((row) =>
+    row.every((t) => !t.trim()) ? "random" : row.map((t) => (isSeed(t) ? Number.parseInt(t, 10) : null)),
+  );
+  paintSeedSummary();
 }
 
-/** The seed rows, one per round. A round that has none yet is random; a round past the repeat
- *  count is dropped (its typed seeds kept in the drafts, in case the count comes back). */
-function paintSeeds(): void {
-  const rounds = batch.repeat + 1;
-  batch.seeds = Array.from({ length: rounds }, (_, r) => batch.seeds[r] ?? "random");
-  seedRows.replaceChildren();
-  for (let r = 0; r < rounds; r++) {
-    const typedNow = batch.seeds[r] !== "random";
-    const field = createField({
-      value: seedDrafts[r] ?? "",
-      placeholder: `${batch.matches} seed${batch.matches === 1 ? "" : "s"}: ${Array.from({ length: Math.min(batch.matches, 3) }, (_, k) => 1337 + k).join(", ")}${batch.matches > 3 ? ", …" : ""}`,
-      onInput: (v) => { seedDrafts[r] = v; batch.seeds[r] = parseSeeds(v); mark(); changed(false); },
-      onChange: (v) => { seedDrafts[r] = v; batch.seeds[r] = parseSeeds(v); mark(); changed(); },
+/** How many boxes hold something that is not a seed (Start waits for them). */
+const badSeeds = (): number => seedCells.flat().filter((t) => t.trim() && !isSeed(t)).length;
+
+function paintSeedSummary(): void {
+  const all = seedCells.flat();
+  const typed = all.filter(isSeed).length;
+  const bad = badSeeds();
+  seedSummary.textContent = bad
+    ? `${bad} box${bad === 1 ? "" : "es"} not a whole number`
+    : !typed ? "Random for every match" : typed === all.length ? `All ${typed} set` : `${typed} set, ${all.length - typed} random`;
+  seedSummary.classList.toggle("lab-bad", bad > 0);
+  seedSummary.classList.toggle("lab-dim", !bad);
+}
+
+const seedBack = el("div", "lab-modal-back");
+const seedModal = createPanel("section", "lab-panel lab-modal");
+seedModal.setAttribute("role", "dialog");
+seedModal.setAttribute("aria-modal", "true");
+seedModal.setAttribute("aria-label", "Seeds");
+const seedGrid = el("div", "lab-seed-grid");
+const seedsDone = createGlueButton({ label: "Done", onClick: () => closeSeeds() });
+const seedsRandom = createGlueButton({
+  label: "All random",
+  onClick: () => {
+    seedCells = seedCells.map((row) => row.map(() => ""));
+    syncSeeds();
+    paintSeedGrid();
+    changed();
+  },
+});
+const seedButtons = el("div", "lab-row lab-row--end");
+seedButtons.append(seedsRandom.root, el("span", "lab-fill"), seedsDone.root);
+seedModal.append(
+  el("h2", "", "Seeds"),
+  el("p", "lab-dim lab-note", "One row per round, one box per match. Leave a box empty and that match gets a fresh random seed (written to the results). Give two matches the same seed and the batch checks they came out identical."),
+  seedGrid,
+  seedButtons,
+);
+seedBack.append(seedModal);
+seedBack.hidden = true;
+seedBack.addEventListener("pointerdown", (e) => { if (e.target === seedBack) closeSeeds(); });
+document.body.append(seedBack);
+
+/** While the window is up, the page's letter hotkeys are asleep (a "T" must not start the
+ *  tests behind it) and Escape closes it. */
+const seedKeys = (e: KeyboardEvent): void => {
+  if (e.key === "Escape") { e.preventDefault(); closeSeeds(); return; }
+  const t = e.target as HTMLElement | null;
+  if (e.key.length === 1 && !(t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) e.stopImmediatePropagation();
+};
+
+function openSeeds(): void {
+  syncSeeds();
+  paintSeedGrid();
+  seedBack.hidden = false;
+  window.addEventListener("keydown", seedKeys, true);
+  seedGrid.querySelector("input")?.focus();
+}
+
+function closeSeeds(): void {
+  if (seedBack.hidden) return;
+  seedBack.hidden = true;
+  window.removeEventListener("keydown", seedKeys, true);
+  seedsButton.focus();
+}
+
+function paintSeedGrid(): void {
+  seedGrid.replaceChildren();
+  seedGrid.style.setProperty("--matches", String(batch.matches));
+  seedGrid.append(el("span", "lab-seed-corner"));
+  for (let m = 0; m < batch.matches; m++) seedGrid.append(el("span", "lab-dim lab-seed-head", `Match ${m + 1}`));
+  seedGrid.append(el("span"));
+  seedCells.forEach((cells, r) => {
+    seedGrid.append(el("span", "lab-label", r === 0 ? "Round 1" : `Round ${r + 1}`));
+    cells.forEach((text, m) => {
+      const box = createField({
+        value: text,
+        placeholder: "random",
+        onInput: (v) => {
+          seedCells[r][m] = v;
+          box.setInvalid(!!v.trim() && !isSeed(v));
+          syncSeeds();
+          changed(false);
+        },
+        onChange: () => changed(),
+      });
+      box.input.title = `Round ${r + 1}, match ${m + 1}: a whole number, or empty for a random seed`;
+      box.setInvalid(!!text.trim() && !isSeed(text));
+      seedGrid.append(box.root);
     });
-    field.root.classList.add("lab-grow");
-    const mode = createSelect<SeedMode>({
-      options: SEED_MODES,
-      value: typedNow ? "typed" : "random",
-      onChange: (v) => {
-        batch.seeds[r] = v === "random" ? "random" : parseSeeds(seedDrafts[r] ?? "");
-        paintSeeds();
-        changed();
-      },
-    });
-    mode.root.classList.add("lab-seed-mode");
-    const mark = (): void => field.setInvalid(!!seedTrouble(r));
-    // The typed seeds take a line of their own under the round's menu: a round of eight wants room.
-    seedRows.append(row(roundName(r), mode.root));
-    if (typedNow) seedRows.append(row("", field.root));
-    mark();
-  }
+    const acts = el("span", "lab-seed-acts");
+    const act = (label: string, fn: () => void): void => {
+      const a = el("button", "lab-link", label);
+      a.type = "button";
+      a.addEventListener("click", () => { fn(); syncSeeds(); paintSeedGrid(); changed(); });
+      acts.append(a);
+    };
+    if (r > 0) act("Same as round 1", () => { seedCells[r] = [...seedCells[0]]; });
+    act("Clear", () => { seedCells[r] = cells.map(() => ""); });
+    seedGrid.append(acts);
+  });
 }
 
 const totalRuns = (): number => batch.matches * (batch.repeat + 1);
@@ -377,8 +452,9 @@ const totalRuns = (): number => batch.matches * (batch.repeat + 1);
 /** The matches and their seeds, in words, for the summary line. */
 function seedsText(): string {
   const rounds = batch.repeat + 1;
-  const typed = batch.seeds.filter((e) => e !== "random").length;
-  const seeds = !typed ? "random seeds" : typed === rounds ? "your seeds" : "your seeds and random ones";
+  const all = seedCells.flat();
+  const typed = all.filter(isSeed).length;
+  const seeds = !typed ? "random seeds" : typed === all.length ? "your seeds" : "your seeds and random ones";
   return `<b>${batch.matches}</b> at once${rounds > 1 ? ` × <b>${rounds}</b> rounds` : ""} · ${seeds}`;
 }
 
@@ -430,10 +506,7 @@ function startBlocker(): string | null {
   if (!batch.job.map) return "Choose a map";
   if (!mapInfo) return mapError ? "The map cannot be read" : "Reading the map…";
   if (!batch.job.slots.some((s) => s.controller !== "closed") && !mapInfo.slots.some((s) => s.controller === "computer")) return "Seat at least one player";
-  for (let r = 0; r <= batch.repeat; r++) {
-    const t = seedTrouble(r);
-    if (t) return t;
-  }
+  if (badSeeds()) return "A seed is not a whole number";
   if (!outDir) return "Choose a results folder";
   return null;
 }
@@ -685,7 +758,7 @@ function applyBatch(b: Batch): void {
   delete old.concurrency;
   for (const k of ["fog", "randomHero"]) delete (batch.job as Record<string, unknown>)[k];
   delete (batch.outputs as Record<string, unknown>).verifyPlayback;
-  seedDrafts = batch.seeds.map((e) => (e === "random" ? "" : e.join(", ")));
+  seedCells = batch.seeds.map((e) => (e === "random" ? [] : e.map((n) => (n === null ? "" : String(n)))));
   // The box says which AI the seats play: ticked unless every computer seat is Blizzard's.
   const computers = batch.job.slots.filter((x) => x.controller === "computer");
   usePlus = !computers.length || computers.some((x) => (x.ai ?? "plus-normal").startsWith("plus-"));
@@ -696,7 +769,7 @@ function paintAll(): void {
   matches.value = String(batch.matches);
   repeat.value = String(batch.repeat);
   plusCheck.checked = usePlus;
-  paintSeeds();
+  syncSeeds();
   speedSlider.value = batch.job.speed;
   speedNum.value = String(batch.job.speed);
   minutes.value = String(batch.job.gameMinutes);

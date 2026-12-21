@@ -15,9 +15,9 @@
 //                                    one before it has finished (so 4 × 3 = 12 matches here)
 //     "seeds": [                     ONE PER ROUND, the first and every repeat, and each is either
 //       "random",                    a fresh random seed for every match of the round, or
-//       [1337, 2001, 4242, 7],       the seeds its matches take, one per match — exactly `matches`
-//       "random"                     of them. A round the list leaves out is "random"; type the
-//     ],                             same seeds twice for a determinism check.
+//       [1337, null, 4242, 7],       one entry per match — exactly `matches` of them — where null
+//       "random"                     is a fresh random seed for that match alone. A round the list
+//     ],                             leaves out is "random"; the same seed twice is a determinism check.
 //     "wallMinutes": 15,             a run still going after this many REAL minutes is stopped
 //                                    (left out: derived from the speed and game minutes, `wallFor`)
 //     "outputs": { "replay": true, "matchLog": true, "combatLog": false, "script": true }
@@ -124,7 +124,8 @@ export function wallFor(job) {
 }
 
 /**
- * The rounds' seeds, checked: one entry per round, "random" or exactly `matches` whole numbers.
+ * The rounds' seeds, checked: one entry per round, "random" or exactly `matches` entries, each a
+ * whole number or null (random). A round of nothing but nulls is "random".
  * A setup kept before seeds were per round (`{ rule, base, list }`) reads as random rounds,
  * except "same", which meant one seed for every match and still does.
  */
@@ -140,10 +141,11 @@ function roundSeeds(raw, matches, rounds) {
     if (e === undefined || e === null || e === "random") return "random";
     const where = r === 0 ? "the first round" : `repeat ${r}`;
     if (!Array.isArray(e)) throw new Error(`seeds[${r}] (${where}) is ${JSON.stringify(e)} — "random" or a list of seeds.`);
-    const nums = e.map((n) => (Number.isFinite(Number(n)) ? Math.trunc(Number(n)) : NaN));
-    if (nums.some((n) => !Number.isFinite(n))) throw new Error(`seeds[${r}] (${where}) holds something that is not a whole number.`);
-    if (nums.length !== matches) throw new Error(`seeds[${r}] (${where}) gives ${nums.length} seed(s) for ${matches} match(es) — one per match.`);
-    return nums;
+    const blank = (n) => n === null || n === "" || n === "random";
+    const nums = e.map((n) => (blank(n) ? null : Number.isFinite(Number(n)) ? Math.trunc(Number(n)) : NaN));
+    if (nums.some((n) => Number.isNaN(n))) throw new Error(`seeds[${r}] (${where}) holds something that is not a whole number.`);
+    if (nums.length !== matches) throw new Error(`seeds[${r}] (${where}) gives ${nums.length} seed(s) for ${matches} match(es) — one per match (null for a random one).`);
+    return nums.every((n) => n === null) ? "random" : nums;
   });
 }
 
@@ -157,7 +159,8 @@ export function totalRuns(batch) {
 export function seedsFor(batch, rand = (n) => randomInt(n)) {
   return Array.from({ length: totalRuns(batch) }, (_, i) => {
     const round = batch.seeds[Math.floor(i / batch.matches)] ?? "random";
-    return round === "random" ? rand(2 ** 31 - 1) : round[i % batch.matches];
+    const seed = round === "random" ? null : round[i % batch.matches];
+    return seed === null ? rand(2 ** 31 - 1) : seed;
   });
 }
 

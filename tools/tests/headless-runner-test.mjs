@@ -71,6 +71,8 @@ console.log("seeds: one entry per round, each random or one typed seed per match
   ok("a random round draws one per match", seedsFor(batchOf({ seeds: ["random"] }), () => ++n * 11).join() === "11,22,33,44");
   const mixed = batchOf({ matches: 2, repeat: 2, seeds: [[5, 6], "random", [5, 6]] });
   ok("each repeat takes its own choice", seedsFor(mixed, () => 9).join() === "5,6,9,9,5,6");
+  ok("an empty box (null) is a random seed for that match alone", seedsFor(batchOf({ matches: 3, seeds: [[1, null, 3]] }), () => 9).join() === "1,9,3");
+  ok("a round of nothing but empty boxes is a random round", normalizeBatch({ job: { map: MAP }, matches: 2, seeds: [[null, null]] }).seeds.join() === "random");
   ok("a round the list leaves out is random", seedsFor(batchOf({ matches: 2, repeat: 1, seeds: [[1, 2]] }), () => 7).join() === "1,2,7,7");
   ok("a kept same-seed setup still means that seed for every match", normalizeBatch({ job: { map: MAP }, matches: 2, seeds: { rule: "same", base: 3 } }).seeds[0].join() === "3,3");
   const jobs = expandBatch(batchOf({ matches: 2, repeat: 1, seeds: [[1, 2], [3, 4]] }));

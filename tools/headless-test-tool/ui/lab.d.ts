@@ -3,8 +3,9 @@
 
 export type Ai = "easy" | "normal" | "insane" | "plus-easy" | "plus-normal" | "plus-insane";
 export type Race = "human" | "orc" | "undead" | "nightelf" | "random";
-/** One round's seeds: a fresh random seed per match, or one typed seed per match. */
-export type RoundSeeds = "random" | number[];
+/** One round's seeds: a fresh random seed per match, or one entry per match — a typed seed, or
+ *  null for a random one. */
+export type RoundSeeds = "random" | Array<number | null>;
 
 export interface BatchSlot {
   id: number;

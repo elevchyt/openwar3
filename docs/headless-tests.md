@@ -104,7 +104,7 @@ dev build's state dumps:
 
 A match played by hand has a seed too: the dev tools (`/dev`) show it under every tab with a
 **Copy** button (`DevToolsDrawer.buildSeed`), and the match log's header records it, the rolled one
-included. Typed into a round's **My seeds** it replays that match's ROLLS. It replays the whole match
+included. Typed into a box of the tool's Seeds window it replays that match's ROLLS. It replays the whole match
 only where no player's hands were in it, since a player's clicks live in the replay, not in the seed.
 
 A seed typed more than once is a real check. If runs part, the results say at what game second, and
