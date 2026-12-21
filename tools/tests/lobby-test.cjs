@@ -448,6 +448,28 @@ const ME = { id: 2, name: "Joiner", host: false };
     setup = { ...setup, slots: setup.slots.map((s, i) => (i === 2 ? { ...s, ai: 3 } : s)) };
     check("…and Computer (Insane) crosses as MELEE_INSANE", buildStart(setup, 7).slots[2].aiDifficulty, 3);
     check("a human's row carries no difficulty at all", buildStart(setup, 7).slots[0].aiDifficulty, undefined);
+
+    // A Computer+ plays under a name the HOST rolls ("AI_WarmTheory", ui/aiNames.ts), carried
+    // on the slot's `name` so every machine's loading screen and owner line say the same.
+    const words = (f) => require("node:fs").readFileSync(join(REPO, "src", "net", "words", f), "utf8");
+    require(join(REPO, ".sim-build", "src", "net", "wordFilter.js"))
+      .loadWordLists({ bad: words("badwords.txt"), allowed: words("allowedwords.txt"), positive: words("positivewords.txt"), nouns: words("nouns.txt") });
+    const four = { ...setup, advanced: { ...setup.advanced, computerPlus: true },
+      slots: [...setup.slots, ...[3, 4].map((id) => ({ ...setup.slots[2], id }))] };
+    const plus = buildStart(four, 7).slots;
+    const names = plus.filter((s) => s.controller === "computer").map((s) => s.name);
+    check("every Computer+ seat crosses with an AI_ name", names.every((n) => /^AI_[A-Z][a-z]+[A-Z][a-z]+$/.test(n)), true);
+    check("…no two alike", new Set(names).size, names.length);
+    check("…and a person keeps their own", plus[0].name, "Alice");
+    // Never a duplicate, even when every roll comes out the same (a stuck random, or word lists
+    // that failed to load and make every roll "Player").
+    const { nameComputerPlus } = require(join(REPO, ".sim-build", "src", "ui", "aiNames.js"));
+    const ai = (id, playerName) => ({ id, controller: "computer", aiPlus: true, ...(playerName ? { playerName } : {}) });
+    const stuck = nameComputerPlus([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((id) => ai(id)), () => 0).map((s) => s.playerName.toLowerCase());
+    check("eleven seats on a stuck random still get eleven names", new Set(stuck).size, 11);
+    const kept = nameComputerPlus([{ id: 0, controller: "user", playerName: "ai_" + stuck[0].slice(3) }, ai(1)], () => 0);
+    check("…and none takes a name already in the match, case aside", kept[1].playerName.toLowerCase() !== kept[0].playerName.toLowerCase(), true);
+    check("a seat already named keeps its name", nameComputerPlus([ai(1, "AI_Kept")])[0].playerName, "AI_Kept");
   }
 
   // -------------------------------------------------------------------------------------

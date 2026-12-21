@@ -4,6 +4,7 @@ import { resolveRace, type Race } from "../data/races";
 import { meleeSeat } from "../ui/lobby";
 import { DEFAULT_ADVANCED, type AdvancedOptions } from "./advancedOptions";
 import type { PeerInfo, StartMatch } from "./protocol";
+import { nameComputerPlus } from "../ui/aiNames";
 
 // The GAME LOBBY's seating — the model behind UI\FrameDef\Glue\GameChatroom.fdf (issue #77).
 //
@@ -530,7 +531,7 @@ export function buildStart(
     seed: seed ?? 1 + Math.floor(Math.random() * 2147483645),
     // A seat whose player is still fetching the map is left out — they are not in this match, and
     // their own machine says so (ui/mapDownload.ts).
-    slots: setup.slots
+    slots: nameComputerPlus(setup.slots
       .filter(inGame)
       .map((s) => ({
         id: s.id,
@@ -549,7 +550,11 @@ export function buildStart(
         // Who is sitting there, for the loading screen's roster. Only a PERSON has one —
         // a computer row's `name` is the lobby's label for an empty seat, not a player.
         ...(s.kind === "player" && s.name ? { name: s.name } : {}),
-      })),
+      }))
+      // …and a Computer+ the name the HOST rolls for it ("AI_WarmTheory"), so every machine
+      // shows the same one. It rides as `name`, the field a person's name already uses.
+      .map((s) => ({ ...s, playerName: s.name })))
+      .map(({ playerName, ...s }) => (playerName === undefined ? s : { ...s, name: playerName })),
     // The bench: who is watching, by peer, so every machine can seat them outside the slots.
     observers: setup.observers
       .filter((o) => o.kind === "player" && o.peer !== undefined && o.download === undefined)

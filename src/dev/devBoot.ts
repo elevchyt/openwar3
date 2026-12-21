@@ -27,6 +27,7 @@ import { edition, setEdition, type Edition } from "../data/edition";
 import { patchLevel, setPatchLevel } from "../patches";
 import { isCampaignFile } from "../data/customCampaigns";
 import { DirectLinks } from "../net/directLink";
+import { nameComputerPlus } from "../ui/aiNames";
 
 /**
  * Scripted boot for automated testing — the load gate without the human
@@ -235,6 +236,9 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
     const cfg = observe ? observeConfig(base, ai, aiPlus) : base;
     // An empty seat is simply not in the config — what the lobby's own `toConfig` does.
     if (closed.size) cfg.slots = cfg.slots.filter((sl) => !closed.has(sl.id));
+    // Seeded, so a dev boot's `&seed=` gives the same names every time.
+    let n = seed >>> 0;
+    cfg.slots = nameComputerPlus(cfg.slots, () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296));
     if (!teams.length) return cfg;
     return { ...cfg, slots: cfg.slots.map((s, i) => (i < teams.length && Number.isFinite(teams[i]) ? { ...s, team: teams[i] } : s)) };
   };

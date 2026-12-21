@@ -40,6 +40,7 @@ import { CandyWarAi } from "../../ai/plus/candy/index";
 import { WarChasersAi } from "../../ai/plus/warchasers/index";
 import { BalanceAi } from "../../ai/plus/balance/index";
 import { MiniDotaAi } from "../../ai/plus/minidota/index";
+import { LegionTdAi } from "../../ai/plus/legiontd/index";
 import { GrandPrixAi } from "../../ai/plus/grandprix/index";
 
 let done = false;
@@ -140,6 +141,9 @@ export function registerSaveClasses(): void {
   registerSaveClass("ai.WarChasersAi", WarChasersAi);
   registerSaveClass("ai.BalanceAi", BalanceAi, ["port", "frame"]);
   registerSaveClass("ai.MiniDotaAi", MiniDotaAi, ["port", "frame"]);
+  // Its five caches are the map's object data read once (which tower becomes which fighter, what a
+  // ware pays), found again on the first look after a load.
+  registerSaveClass("ai.LegionTdAi", LegionTdAi, ["towerCache", "fighterByName", "predCache", "wareCache", "wispCache"]);
   // The racing line and each seat's speed limit down it are CACHES of map data, found again on
   // the first look after a load; `port` is the scene's closures onto the script, handed in afresh.
   registerSaveClass("ai.GrandPrixAi", GrandPrixAi, ["route", "routeTried", "plans", "port"]);

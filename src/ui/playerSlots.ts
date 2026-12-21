@@ -134,6 +134,9 @@ function slotNaming(slot: NamedSlot, melee: boolean): { label: string; numbered:
     ? labelOf(slotOptionValue("computer", slot.aiDifficulty, slot.aiPlus === true))
     : slot.playerName?.trim() || `Player ${slot.id + 1}`;
   const human = slot.controller === "user";
+  // A Computer+ seat plays under the name it was given at launch ("AI_WarmTheory",
+  // ui/aiNames.ts) on every kind of map, as a person does.
+  if (slot.controller === "computer" && slot.aiPlus && slot.playerName?.trim()) return { label: slot.playerName.trim(), numbered: false };
   if (melee && seated) return { label: lobby, numbered: human };
   // A PERSON is called by their own name on every kind of map: the w3i's name for the seat is
   // the map's label for an empty chair, and WC3 prints the account that sat down in it. And a

@@ -22,7 +22,7 @@ export function clearPlusBadge(minimap: HTMLElement): void {
 /** Put the mark on the minimap frame of a custom map Computer+ plays, and off any other. */
 export function markPlusMap(minimap: HTMLElement, info: MapInfo): void {
   clearPlusBadge(minimap);
-  if (!customMapForPlus(info.classification)) return;
+  if (!customMapForPlus(info.classification, info.name)) return;
   const layer = document.createElement("div");
   layer.className = CLASS;
   const tag = document.createElement("span");
