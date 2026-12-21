@@ -726,6 +726,28 @@ console.log("\na Tiny building is BUILT, the worker's way  (issue #190)");
   check("…and the hero is let go at once", [hero.buildPending, hero.constructing, tower.building.builderIds.length].join(","), ",0,0");
 }
 
+console.log("\na Tiny building's SITE is the snapped one, whoever asked for the spot");
+{
+  // A script's point arrives raw. Founders of the North's tutorial plants four wheat fields
+  // (an AIbl item) at four adjacent rects whose centres are 32 off the build grid; the first
+  // rose snapped, the second site was held raw, overlapped it by 32 and was dropped. The site
+  // is snapped when the order is taken, as a click's is.
+  world = new SimWorld(new PathingGrid({ width: N, height: N, flags: new Uint8Array(N * N).fill(0x40) }, [0, 0]), 1,
+    { get: (id) => ABILITIES.get(id), has: (id) => ABILITIES.has(id), buffFx: () => [] },
+    { get: (id) => ITEMS.get(id), has: (id) => ITEMS.has(id) },
+    { get: () => ({ priority: 0, buffType: "", abilities: [], upgradesUsed: [], moveHeight: 0, defUp: 2 }), has: (id) => id === "hwtw" });
+  world.buildSnap = (defId, x, y) => world.grid.snapForBuildingRect(x, y, 4, 4); // a 4x4 footprint
+  const hero = world.add({
+    id: nextId++, owner: 0, team: 0, race: "human", typeId: "Hpal", x: 1000, y: 1000, facing: 0,
+    speed: 270, turnRate: 0.5, radius: 16, flying: false, flyHeight: 0, sightDay: 1400, sightNight: 800,
+    hp: 500, maxHp: 500, mana: 0, maxMana: 0, armor: 0, armorType: "hero", weapons: [], oldWeapons: [],
+    castPoint: 0, castBackswing: 0, targetedAs: "ground", moveType: "foot", worker: null, depotGold: false, depotLumber: false,
+  }, null, {});
+  give(hero, "tsct");
+  world.useItem(hero.id, 0, 0, 2016, 1056);
+  check("the site held is on the build grid, not the raw point", [hero.buildPending?.x, hero.buildPending?.y].join(","), "2048,1088");
+}
+
 console.log("\nRune of Rebirth (`rreb` → `AIrb`) — the monster that held it comes back as yours");
 {
   // "Places the monster that held this rune under your control." The rune is a creep drop; it

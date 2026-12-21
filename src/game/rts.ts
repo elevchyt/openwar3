@@ -3325,6 +3325,12 @@ export class RtsController {
       const fp = tex ? read(tex) : null;
       return fp ? (Math.max(fp.w, fp.h) * PATHING_CELL) / 2 : 0;
     };
+    this.sim.buildSnap = (defId, x, y) => {
+      const tex = this.registry.get(defId)?.pathTex;
+      const fp = tex ? read(tex) : null;
+      const grid = this.sim.grid;
+      return fp && grid ? grid.snapForBuildingRect(x, y, fp.w, fp.h) : [x, y];
+    };
   }
   private footprintOf: (texPath: string) => Footprint | null = () => null;
 

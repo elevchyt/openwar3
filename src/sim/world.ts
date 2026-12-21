@@ -5159,6 +5159,10 @@ export class SimWorld {
    *  RtsController.setFootprintReader. 0 when unknown, which reads as "aim at the centre" —
    *  the behaviour buildApproach replaces. */
   buildHalfExtent: (defId: string) => number = () => 0;
+  /** Where a building type's site SNAPS to on the 64-unit build grid (PathingGrid
+   *  .snapForBuildingRect, which needs the footprint's size, and the footprint is a FILE).
+   *  Installed with `buildHalfExtent`; the point itself when unknown. */
+  buildSnap: (defId: string, x: number, y: number) => [number, number] = (_d, x, y) => [x, y];
   /** Are two PLAYER slots allied? Injected by rts from the alliance matrix (7.22), so a
    *  script's `SetPlayerAlliance` can ally two players the lobby put on different teams —
    *  and un-ally two it put on the same one. `null` = "no opinion, use the teams", which
@@ -34925,6 +34929,13 @@ export class SimWorld {
     u.pendingSell = null;
     u.getItemId = 0;
     const lvl = ad.levelData[0] ?? emptyAbilityLevel();
+    // The SITE is the snapped one, as a click's is (MapViewerScene.snapPlacement): the structure
+    // is raised on the build grid whatever point it was asked for, so a site held at the raw
+    // point is re-asked (dropBlockedBuilds) somewhere it will not stand. A SCRIPT's point is the
+    // one that arrives raw — Founders of the North's tutorial plants four wheat fields at four
+    // adjacent 128-unit rects, each centre 32 off the grid: the first rose snapped, the second
+    // site, still raw, overlapped it by 32 and was dropped, and one field of four never grew.
+    [x, y] = this.buildSnap(typeId, x, y);
     u.buildPending = {
       defId: typeId, x, y, gold: 0, lumber: 0, paid: false,
       item: { slot, entity: held.id, abilityId: ad.id, buildTime: lvl.duration || 0 },
