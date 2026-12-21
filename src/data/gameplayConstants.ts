@@ -648,6 +648,24 @@ export function engineNum(key: NumKey<typeof MISC_ENGINE>): number {
   const patched = patchesReach() ? patchValue(key, base) : undefined;
   return typeof patched === "number" ? patched : base;
 }
+/**
+ * `AICallForHelp` for this match — how far a COMPUTER seat's attacked unit calls its idle units
+ * in (`SimWorld.callForHelp`).
+ *
+ * The row is 3.0.0's; a map saved by an earlier editor has ONE knob for the range, "Combat -
+ * Call For Help Range" (`CallForHelp`), and states that one for every seat it owns. So a map
+ * that restates `CallForHelp` and says nothing of the AI row is read as meaning both: Legion TD
+ * (Team OZE, 11.4) states `CallForHelp=1500` for fighters that all belong to computer seats,
+ * and its authors report the engine's 900 as the range being "incorrectly loaded" — their
+ * back rows stood out of a fight the map's number reaches. OURS as a reading of old maps (no
+ * file states the fallback); a map that states `AICallForHelp` is taken at its word, and a
+ * map that states neither keeps the engine's 900.
+ */
+export function aiCallForHelp(): number {
+  if (typeof mapValue("AICallForHelp", MISC_ENGINE.AICallForHelp) === "number") return engineNum("AICallForHelp");
+  const own = mapValue("CallForHelp", MISC_GAME.CallForHelp);
+  return typeof own === "number" ? own : engineNum("AICallForHelp");
+}
 /** A number row of MiscData.txt for this match. */
 export function dataNum(key: NumKey<typeof MISC_DATA>): number {
   return miscData(key) as number;

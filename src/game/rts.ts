@@ -3418,6 +3418,7 @@ export class RtsController {
     const team = creep || victim ? NEUTRAL_HOSTILE_TEAM : passive ? NEUTRAL_PASSIVE_TEAM : teamOf(player);
     const simId = this.reserveUnitId();
     this.addSimUnit(def, x, y, facing, owner, team, 0, simId); // exists NOW
+    this.sim.placeCreated(simId, x, y); // …on the point itself, not its footprint's grid
     // The score screen counts what a script hands a player too — the melee starting units are
     // exactly this, and are what each race's opening Unit Score is made of (sim/matchStats.ts).
     if (!creep && !passive && !victim) this.sim.noteGained(simId);

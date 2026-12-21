@@ -35,6 +35,7 @@ import {
   MELEE,
   gameHoursPerSec,
   gameNum,
+  aiCallForHelp,
   engineNum,
   dataNum,
   armorDamageReduction,
@@ -2398,6 +2399,15 @@ export interface SimUnit {
    *  type's abilList and kept in step by add/removeAbility, as `locust` is. */
   ghostBody: boolean;
   /**
+   * A type whose Collision Size is ZERO (`UnitBalance.slk` collision, a map's `ucol`): a body
+   * that collides with nothing. It holds no cells and is in nobody's way (`ghosting`), while the
+   * TERRAIN still stops it — collision size is about bodies, not ground. No stock unit that
+   * moves is one; a custom map's dummy casters nearly always are (Legion TD's `u006` stands in
+   * every lane), and `radius` cannot say so, being `collision || 16` for picking and drawing —
+   * which gave each of them a 2x2 block of the lane to hold. Read off the type at `add`.
+   */
+  noBody: boolean;
+  /**
    * Summoned by a TORNADO (`ANto`, `CAbilityTornado`) — and so INVULNERABLE, for as long as it
    * stands. No field says it, which is why it was missed: `[ntor]`'s row lists no `Avul`, has
    * 500 hit points and Large armour. It is the ABILITY's doing and not the unit's: "The tornado
@@ -2637,6 +2647,10 @@ export interface SimUnit {
    *  grid while it walks and laid back down where it plants. Null for everything else — and
    *  for a rooted Ancient, whose stamp is live in `pathStamp`. See toggleRoot. */
   rootedStamp: Footprint | null;
+  /** The stamped footprint a HIDDEN building had (`ShowUnit(u, false)`), lifted off the grid
+   *  while it is hidden and laid back down where the building stands when it is shown again.
+   *  Null for everything else. See setHidden. */
+  hiddenStamp: Footprint | null;
   /** The building footprint an uprooted Ancient will take back when it plants (0 for
    *  everything else). While it walks its own `footprint` is 0 — it collides by RADIUS like
    *  any other unit — because a 4×4 stamped block is a thing the pathfinder routes around,
@@ -3586,7 +3600,7 @@ export function pathDomain(u: SimUnit): PathDomain {
  *  (`windWalk`), a Locust, a Ghost's body and a Tornado's funnel (`tornado`) — and every "can I
  *  stand here / who do I have to walk around" test wants all of them. */
 export function ghosting(u: SimUnit): boolean {
-  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.tornado; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
+  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.noBody || u.tornado; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
 }
 // Nobody stays STUCK inside something (unstickPass / unwedge). WC3 never leaves a body standing
 // in a wall or inside another body: a unit created or revived on blocked ground comes out
@@ -4519,7 +4533,7 @@ const CREEP_SLEEP_CALM = 3;
 // the same recording's minimap marks those two camps separately (game/minimapView.ts CAMP_LINK).
 const CREEP_CAMP_LINK = (): number => dataNum("CreepCampPathingCellDistance") * PATHING_CELL;
 const CALL_FOR_HELP = (): number => gameNum("CallForHelp"); // a PLAYER's attacked unit or building calls its owner's idle units in — see callForHelp
-const AI_CALL_FOR_HELP = (): number => engineNum("AICallForHelp"); // …and a COMPUTER player's, further (900 against 600; issue #444)
+const AI_CALL_FOR_HELP = (): number => aiCallForHelp(); // …and a COMPUTER player's, further (900 against 600; issue #444) — or the map's one stated range
 // "Radius of creep notification when a new building gets placed" — Units\MiscData.txt's
 // own comment on this constant. Laying a foundation shouts to the creeps around it, quite
 // apart from anyone's acquisition range: this is why a gold mine's guards charge a Peasant
@@ -10459,7 +10473,7 @@ export class SimWorld {
     // Down: a walker again from this instant, holding ground the way `spawn` gives it.
     u.flying = false;
     u.radius = def.collision || u.radius;
-    u.footprint = u.baseSpeed > 0 ? footprintCells(u.radius) : 0;
+    u.footprint = u.baseSpeed > 0 && !u.noBody ? footprintCells(u.radius) : 0;
     u.altitudeShift = { to: 0, rate, wait: false };
     // …and it comes down somewhere a GROUND body can be. A Gargoyle that turns to stone over a
     // forest, or a storm crow that becomes a druid over the water, cannot stand where it was
@@ -11754,6 +11768,7 @@ export class SimWorld {
       | "rootedArmorType"
       | "rootedFootprint"
       | "rootedStamp"
+      | "hiddenStamp"
       | "altModel"
       | "avatarForm"
       | "altFormLeft"
@@ -11804,6 +11819,7 @@ export class SimWorld {
       | "hidden"
       | "locust"
       | "ghostBody"
+      | "noBody"
       | "tornado"
       | "swarm"
       | "teleports"
@@ -11989,9 +12005,12 @@ export class SimWorld {
       // the TYPE's own collision, not `radius`, which is `collision || 16` for picking and drawing:
       // a collision of 0 is a body that collides with nothing (Test of Balance's speed-0 `h000`
       // dummies, all made on one spot, stack there).
+      // …and a MOVING type that states 0 is the same body (SimUnit.noBody): it used to be sized
+      // off that 16 and hold a 2x2 block wherever it stopped.
       footprint: unit.flying || (unit.speed <= 0 && building)
         ? 0
-        : footprintCells(unit.speed <= 0 ? this.unitReg?.get(unit.typeId)?.collision ?? unit.radius : unit.radius),
+        : footprintCells(unit.speed <= 0 || this.unitReg?.get(unit.typeId)?.collision === 0 ? this.unitReg?.get(unit.typeId)?.collision ?? unit.radius : unit.radius),
+      noBody: !building && this.unitReg?.get(unit.typeId)?.collision === 0,
       pathStamp: null, // set by setPathStamp once the building's footprint is on the grid
       resX: 0,
       resY: 0,
@@ -12091,6 +12110,7 @@ export class SimWorld {
       rootedArmorType: null, // …so it wears its own armour class until it uproots
       rootedFootprint: 0, // set when it uproots, spent when it plants
       rootedStamp: null, //  …and the building footprint it carries with it while it walks
+      hiddenStamp: null, // a hidden building's footprint, off the grid until it is shown
       altModel: false, // derived: rooted Ancients and burrowed units wear the alternate model
       avatarForm: false, // …and so does an Avatar while its buff holds
       altFormLeft: 0, // no timed form running
@@ -22901,6 +22921,15 @@ export class SimWorld {
    * (hiveworkshop 325292). Shown again, a unit standing still takes its ground back at once, the
    * way a passenger stepping off a transport does; one with somewhere to walk claims it with its
    * next step.
+   *
+   * A BUILDING's ground is its stamped pathing texture, and it goes the same way: lifted while
+   * the building is hidden, laid back down WHERE THE BUILDING THEN STANDS when it is shown.
+   * This is the mapmaker's standing way to move a structure — hide, SetUnitX/Y, show — since a
+   * plain SetUnitX leaves the pathing behind, and it is the whole of a tower-defence round on
+   * Legion TD: every tower is `ShowUnit(t, false)`, parked off the lane with SetUnitX/Y, and
+   * its fighter is `CreateUnit` at the tower's own coordinates. With the stamp left on the
+   * ground that fighter was created on blocked cells and set down beside the footprint, 80 to
+   * 135 units from where the player put the tower.
    */
   setHidden(unitId: number, hidden: boolean): void {
     const u = this.units.get(unitId);
@@ -22909,6 +22938,17 @@ export class SimWorld {
     if (hidden) {
       this.unsettle(u);
       this.releaseClaim(u);
+      if (u.pathStamp) {
+        u.hiddenStamp = u.pathStamp.fp;
+        this.releasePathStamp(u);
+      }
+    } else if (u.hiddenStamp) {
+      const fp = u.hiddenStamp;
+      u.hiddenStamp = null;
+      if (u.hp > 0 && this.grid) {
+        stampFootprint(this.grid, fp, u.x, u.y);
+        u.pathStamp = { fp, x: u.x, y: u.y };
+      }
     } else if (u.order === "idle" && u.hp > 0) {
       this.settle(u);
     }
@@ -25243,6 +25283,30 @@ export class SimWorld {
       this.stop(id);
     }
     this.scriptPlace(u, x, y, pathed);
+  }
+
+  /**
+   * `CreateUnit(p, id, x, y, face)` — the unit stands ON the point it was created at, when the
+   * ground under it is free. `add` settles a new body the way a walker comes to rest, on its
+   * footprint's own grid, which moves a one-cell body up to half a cell (16, 16) off the spot;
+   * right for a unit stepping out of a Barracks, wrong for one a script placed. Legion TD
+   * creates every fighter at its tower's coordinates and reads the position back. Ground that
+   * is NOT free (a wall, another body) keeps the snapped spot `add` found: that is the game's
+   * own displacement of a unit created on something.
+   */
+  placeCreated(id: number, x: number, y: number): void {
+    const u = this.units.get(id);
+    if (!u || u.building || !u.hasReservation || (u.x === x && u.y === y)) return;
+    this.unsettle(u);
+    if (this.spotHolds(x, y, u.footprint, pathDomain(u))) {
+      u.x = x;
+      u.y = y;
+      u.prevX = x;
+      u.prevY = y;
+      this.settle(u, false);
+    } else {
+      this.settle(u);
+    }
   }
 
   /** setUnitPosition's move: `teleportUnit`'s bookkeeping without its grid snap. A pathed move
