@@ -29,6 +29,9 @@ export const MAX_RUNS = 256;
 export const MIN_SPEED = 100;
 export const MAX_SPEED = 10000;
 const AIS = ["easy", "normal", "insane", "plus-easy", "plus-normal", "plus-insane"];
+/** A computer seat that names no AI: Computer+ (Normal), the developer's pick — the tool exists
+ *  to test Computer+ at scale. On a map Computer+ does not play it is Blizzard's AI anyway. */
+export const DEFAULT_AI = "plus-normal";
 const RACES = ["human", "orc", "undead", "nightelf", "random"];
 const FOGS = ["explored", "unexplored", "revealall"];
 const RULES = ["count", "same", "list", "random"];
@@ -74,7 +77,7 @@ export function normalizeBatch(raw) {
     return {
       id,
       controller,
-      ...(controller === "computer" ? { ai: s.ai ?? "normal" } : {}),
+      ...(controller === "computer" ? { ai: s.ai ?? DEFAULT_AI } : {}),
       ...(s.race !== undefined ? { race: s.race } : {}),
       ...(s.team !== undefined && Number.isFinite(Number(s.team)) ? { team: int(s.team, 0) } : {}),
     };

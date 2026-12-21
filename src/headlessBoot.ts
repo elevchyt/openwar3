@@ -72,7 +72,7 @@ export function headlessConfig(info: MapInfo, job: HeadlessJob): MeleeConfig {
     }
     const j = bySeat.get(s.id);
     if (!j || j.controller === "closed") continue; // an empty seat is not in the config at all
-    const rung = j.controller === "computer" ? AI_RUNGS[j.ai ?? "normal"] ?? AI_RUNGS.normal : null;
+    const rung = j.controller === "computer" ? AI_RUNGS[j.ai ?? "plus-normal"] ?? AI_RUNGS["plus-normal"] : null;
     slots.push({
       ...base,
       controller: rung ? "computer" : "user",

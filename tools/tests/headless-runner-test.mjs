@@ -52,6 +52,7 @@ console.log("the batch file is checked, and what it leaves out is filled in");
   ok("an unknown AI is refused", throws(() => normalizeBatch({ job: { map: MAP, slots: [{ id: 0, ai: "hard" }] } }), /ai is "hard"/));
   ok("a seat named twice is refused", throws(() => normalizeBatch({ job: { map: MAP, slots: [{ id: 2 }, { id: 2 }] } }), /twice/));
   ok("a list rule with no list is refused", throws(() => normalizeBatch({ job: { map: MAP }, seeds: { rule: "list" } }), /holds no numbers/));
+  ok("a computer seat that names no AI is Computer+ (Normal)", normalizeBatch({ job: { map: MAP, slots: [{ id: 0 }] } }).job.slots[0].ai === "plus-normal");
   ok("an idle seat carries no AI", normalizeBatch({ job: { map: MAP, slots: [{ id: 3, controller: "idle", ai: "insane" }] } }).job.slots[0].ai === undefined);
   ok("the default batch is itself valid once it names a map", normalizeBatch({ ...defaultBatch(), job: { ...defaultBatch().job, map: MAP } }).runs === 4);
 }

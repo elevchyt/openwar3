@@ -101,7 +101,9 @@ A minimal `batch.json`. Everything it leaves out takes the tool's default:
 
 Field values:
 
-- `ai`: `easy`, `normal`, `insane`, `plus-easy`, `plus-normal` or `plus-insane`.
+- `ai`: `easy`, `normal`, `insane`, `plus-easy`, `plus-normal` or `plus-insane`. A computer seat
+  that leaves it out is `plus-normal`, Computer+ (Normal) — the same as a new map's two seats in
+  the tool. On a map Computer+ does not play, a `plus-*` seat is Blizzard's AI at that rung.
 - `controller`: `computer`, `idle` or `closed`.
 - `seeds.rule`: `count`, `same`, `list` (with `"list": [...]`) or `random`.
 - `wallMinutes`: the real-time limit per run. When it is left out, it is derived from the speed

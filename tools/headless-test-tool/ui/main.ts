@@ -480,11 +480,12 @@ function paintMapFacts(): void {
 
 // ── seats ──
 
-/** A fresh map's seats: the first two computers at Normal, the rest closed — two is a match, and
- *  a twelve-seat map seated whole is twelve AIs nobody asked for. */
+/** A fresh map's seats: the first two Computer+ (Normal), the rest closed — two is a match, and
+ *  a twelve-seat map seated whole is twelve AIs nobody asked for. Computer+ is the developer's
+ *  pick (runner/batch.mjs `DEFAULT_AI`); on a map it does not play it is Blizzard's AI anyway. */
 function defaultSeats(): BatchSlot[] {
   const users = (mapInfo?.slots ?? []).filter((s) => s.controller === "user");
-  return users.map((s, i): BatchSlot => (i < 2 ? { id: s.id, controller: "computer", ai: "normal", race: "random", team: teamIndex(s.id) } : { id: s.id, controller: "closed" }));
+  return users.map((s, i): BatchSlot => (i < 2 ? { id: s.id, controller: "computer", ai: "plus-normal", race: "random", team: teamIndex(s.id) } : { id: s.id, controller: "closed" }));
 }
 
 /** A remembered (or loaded) setup's seats, kept where the map still has the seat. */
@@ -534,7 +535,7 @@ function paintSeats(): void {
       continue;
     }
     const slot = batch.job.slots.find((x) => x.id === s.id) ?? { id: s.id, controller: "closed" as const };
-    const seatValue: Seat = slot.controller === "computer" ? slot.ai ?? "normal" : slot.controller;
+    const seatValue: Seat = slot.controller === "computer" ? slot.ai ?? "plus-normal" : slot.controller;
     // The row's writer reads all three, so it is called through `write()` once they all exist.
     const onChange = (): void => write();
     const seat: Select<Seat> = createSelect<Seat>({ options: SEATS, value: seatValue, onChange });
