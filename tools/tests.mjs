@@ -46,6 +46,7 @@ export const SUITES = {
     { file: "render-model-lod-test.cjs", data: true },
     "render-emitter-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },
+    "game-water-sampler-test.cjs",
     "sim-targeting-test.cjs",
     "data-born-sight-test.cjs",
     "sim-target-rules-test.cjs",
