@@ -168,6 +168,7 @@ import { HERO_SEATS as WARCHASERS_HERO_SEATS, isWarChasersScript } from "../ai/p
 import { RACER_SEATS as GRAND_PRIX_SEATS, isGrandPrixScript } from "../ai/plus/grandprix/map";
 import { isBalanceScript, isHeroSeat as isBalanceHeroSeat, REWARD_PICKER } from "../ai/plus/balance/map";
 import { MINI_DOTA_SEATS, PICKER as MINI_DOTA_PICKER, isMiniDotaScript } from "../ai/plus/minidota/map";
+import { LEGION_TD_SEATS, isLegionTdName } from "../ai/plus/legiontd/map";
 import type { MiniDotaPort } from "../ai/plus/minidota";
 import type { GrandPrixPort } from "../ai/plus/grandprix";
 import type { BalancePort } from "../ai/plus/balance";
@@ -5697,6 +5698,14 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && MINI_DOTA_SEATS.has(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.miniDotaPort());
     }
+    // COMPUTER+ ON LEGION TD (src/ai/plus/legiontd/, docs/legion-td-ai.md) — the same seam, told
+    // by the map's NAME: its Lua script is obfuscated and keeps no name of its own to look for. The
+    // eight Legion seats (8–15) are the map's own computers, whose fighters fight, and never ours.
+    if (isLegionTdName(this.mapDisplayName)) {
+      this.rts.startLegionTdAI(config.slots
+        .filter((s) => s.controller === "computer" && LEGION_TD_SEATS.has(s.id))
+        .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })));
+    }
     if (save) this.applySave(save);
     this.rts.holdWorld(false); // the map has had its say — let the world run
     console.info(`[openwar3] Custom map: ${seeds.length} pre-placed player unit(s) seeded owned (issue #33)${dummies ? `, plus ${dummies} model-less dummy unit(s)` : ""}.`);
@@ -5925,6 +5934,8 @@ export class MapViewerScene {
         // prints "%s has left the game." itself — the very line `announceGone` has just printed
         // for every map, scripted or not, on every machine. Said once.
         if (this.goneLines.has(msg)) return;
+        // What the script prints is also what a custom map's computers READ (RtsController.heardScript).
+        this.rts?.heardScript(player, msg);
         if (player === this.localPlayer) this.showScriptLine(msg, duration);
         else this.mapScreens?.say(player, msg, duration); // a host's, for a player who is elsewhere
       },
@@ -7176,6 +7187,15 @@ export class MapViewerScene {
           if (!opts.melee && isMiniDotaScript(e.interp.rt.functions)) {
             for (const s of lobby.slots) {
               if (s.controller === MAP_CONTROL_FOR.computer && MINI_DOTA_SEATS.has(s.index)) s.controller = MAP_CONTROL_FOR.user;
+            }
+          }
+          // …and COMPUTER+ SEATS ON LEGION TD (src/ai/plus/legiontd/). The script hands a builder,
+          // the Town, the Barracks and a column on the board to the seats it finds playing as
+          // `MAP_CONTROL_USER`; a computer in a builder seat would be an empty lane. The Legion seats
+          // (8–15) are the map's own computers and stay exactly what it declared them.
+          if (!opts.melee && isLegionTdName(this.mapDisplayName)) {
+            for (const s of lobby.slots) {
+              if (s.controller === MAP_CONTROL_FOR.computer && LEGION_TD_SEATS.has(s.index)) s.controller = MAP_CONTROL_FOR.user;
             }
           }
         },

@@ -806,7 +806,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   altars with `settleHeroSlots` (a hero in no slot is ADOPTED; a slot whose hero no altar or
   Tavern can supply trains a random entry the altar still allows). The custom
   maps that DO have it are seated somewhere else entirely (`startCandyWarAI`,
-  `startWarChasersAI`, `startGrandPrixAI`, `startBalanceAI`, `startMiniDotaAI` — listed for the map
+  `startWarChasersAI`, `startGrandPrixAI`, `startBalanceAI`, `startMiniDotaAI`, `startLegionTdAI` — listed for the map
   details' "Computer+ Compatible" sash in `src/ai/plus/customMaps.ts`), and none goes through `StartMeleeAI`.
   CREEPING is PRICED, never measured in food ([`plus/power.ts`](src/ai/plus/power.ts)): a camp's
   combined level already says how hard it is on the game's own green/orange/red scale, and a
@@ -1226,6 +1226,24 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   channel; a neutral body's `owner` is −1 (ask `isCreep`), never slot 12. The "Computer+ Compatible" sash on a map's details
   (`src/ui/plusBadge.ts`) is for CUSTOM maps only, off `src/ai/plus/customMaps.ts`: a new map AI goes
   in that list.
+- **Legion TD:** read [`docs/legion-td-ai.md`](docs/legion-td-ai.md) before touching
+  [`src/ai/plus/legiontd/`](src/ai/plus/legiontd/). It is Computer+ as a BUILDER on the 4v4
+  lane-defence map (written against 11.5-beta5 Team OZE), seated by `startCustom` on builder seats
+  0–7 (8–15 are the map's own "Legion" computers, which own every fighter) and presented to the
+  script as a `MAP_CONTROL_USER` seat. The script is obfuscated Lua, so it is the one map told by
+  its w3i NAME (`isLegionTdName`, outside `customMapForPlus`'s per-script cache), and the AI plays
+  off what the script PRINTS (`heardScript`: "You have 42 seconds to prepare for LEVEL 2: 100
+  Murlocs (170 hp, …)") and what `canMake` answers — a tower `Requires` the "Round In Progress"
+  token, so a non-empty hand IS the prep. Gold goes on towers to the guide's lane value and on
+  wisps/lumber upgrades ("hold first"); lumber on sends on the side's send levels ("send for 3, 5,
+  7") and on the King. A wave is a hundred creeps, so a tower is priced by what it adds to the
+  LANE's Lanchester strength, (Σ kills a second) × (Σ effective life) (`lane.ts`, kills with
+  overkill rounded in), never by its own damage × life — two Steamrollers lost to the Crabs that
+  four Wandigoos and three Protons killed for the same gold; a step-by-step fight simulation ranked
+  the observed lanes no better than chance and was taken out.
+  The side's computers share one board and TALK on the allies channel; a person's "send for 5",
+  "save", "up king", "eco?" and "+?" are read (`readCall`, declines first). Never send in
+  single-team mode: the map turns a send back onto its buyer.
 - **Context menus (right click):** read [`docs/context-menu.md`](docs/context-menu.md) before adding
   one. There is ONE, [`src/ui/contextMenu.ts`](src/ui/contextMenu.ts): call `openContextMenu(x, y,
   { title, items })`, never draw or restyle another. Its look (the glue pulldown's blue list) is the

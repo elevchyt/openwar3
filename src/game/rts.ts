@@ -75,6 +75,7 @@ import { CandyWarAi, type CandyHost } from "../ai/plus/candy";
 import { WarChasersAi } from "../ai/plus/warchasers";
 import { BalanceAi, type BalancePort } from "../ai/plus/balance";
 import { MiniDotaAi, type MiniDotaPort } from "../ai/plus/minidota";
+import { LegionTdAi } from "../ai/plus/legiontd";
 import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/grandprix";
 import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
@@ -1324,6 +1325,7 @@ export class RtsController {
     this.grandPrix = null;
     this.balance = null;
     this.miniDota = null;
+    this.legionTd = null;
   }
 
   /** The lobby's answer for each computer seat — where it starts, how hard it plays, and which
@@ -1526,6 +1528,8 @@ export class RtsController {
   private balance: BalanceAi | null = null;
   /** Computer+ on Mini Dota (src/ai/plus/minidota/) — null on every other map. */
   private miniDota: MiniDotaAi | null = null;
+  /** Computer+ on Legion TD (src/ai/plus/legiontd/) — null on every other map. */
+  private legionTd: LegionTdAi | null = null;
   /** Selections a COMPUTER made this step (`selectForAi`), raised with the local player's own in
    *  `drainSelectionEvents`. */
   private aiSelections: SelectionEvent[] = [];
@@ -1620,6 +1624,30 @@ export class RtsController {
     const ai = (this.miniDota ??= new MiniDotaAi({ ...this.plusHost, heroKills: () => this.sim.heroKills }));
     ai.attach(port);
     for (const s of seats) ai.add(s.player, s.difficulty, this.meleeSeed);
+  }
+
+  /**
+   * Seat Computer+ on LEGION TD's builder seats (src/ai/plus/legiontd/, docs/legion-td-ai.md).
+   *
+   * The same seam as `startCandyWarAI`, for a map whose script cannot be read (it is obfuscated
+   * Lua): the seat's builder, its gold and its place on the board come from the map's own init,
+   * because the script is told the seat is a player's (`runMapScript`'s `onBoot`), and what the
+   * map PRINTS reaches the AI through `heardScript`.
+   */
+  startLegionTdAI(seats: ReadonlyArray<{ player: number; difficulty: number }>): void {
+    if (!this.plusHost || !seats.length) return;
+    const ai = (this.legionTd ??= new LegionTdAi(this.plusHost));
+    for (const s of seats) ai.add(s.player, s.difficulty, this.meleeSeed);
+  }
+
+  /**
+   * A line the map's SCRIPT printed for `player` (`DisplayTextToPlayer` and its kin, after the
+   * script's own local-player gate). A custom map's computers read the announcements a person
+   * reads — Legion TD's "LEVEL 3: 100 Scorpions (…)" is the only place the next wave is described.
+   * Authority-side, like `heardChat`.
+   */
+  heardScript(player: number, text: string): void {
+    this.legionTd?.scriptLine(player, text);
   }
 
   /**
@@ -6062,6 +6090,7 @@ export class RtsController {
       if (this.grandPrix?.active && this.seeded) this.grandPrix.tick(dt);
       if (this.balance?.active && this.seeded) this.balance.tick(dt);
       if (this.miniDota?.active && this.seeded) this.miniDota.tick(dt);
+      if (this.legionTd?.active && this.seeded) this.legionTd.tick(dt);
       if (this.seatDriver && this.seeded) this.seatDriver.tick(dt);
     }
     // A map's OWN AI script (a campaign's `o03_blue.ai`, Monolith's creep players) is part of
@@ -10643,6 +10672,7 @@ export class RtsController {
     this.candyWar?.heard(line, heard);
     this.warChasers?.heard(line, heard);
     this.miniDota?.heard(line, heard);
+    this.legionTd?.heard(line, heard);
     this.balance?.heard(line, heard);
   }
 
