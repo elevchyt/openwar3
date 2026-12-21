@@ -70,9 +70,13 @@ from its recording within seconds:
 
 1. **The world stepped during the loading screen.** Setup is seconds of the map's art streaming
    in, and the frame loop kept stepping through it — a critter's wander clock, set on its first
-   step, was different every time. The world is now held from `beginMatch` (the hold that
-   already existed for "press any key", taken earlier): built and adopted while held, begun on the
-   release.
+   step, was different every time. The world is now held from the moment `loadMap` makes it (the
+   hold that already existed for "press any key", taken earlier): built and adopted while held,
+   begun on the release. It was first taken in `beginMatch`, and that left a gap: the setup
+   between `loadMap` and `beginMatch` is awaits, and a frame there stepped the world ONCE. Step
+   zero then came a step late and the world's clock (`elapsed`) a step ahead, which shifted every
+   unit's acquire scan (`acquireRearm`). A playback that did not take the same stray step parted
+   at the first fight against creeps (found by the headless test tool, docs/headless-tests.md).
 2. **A unit came into existence when its MODEL arrived.** A building's foundation, a summon, an
    entangled or haunted mine were made in `spawnUnit`'s `.then` — a browser fetch, which with
    several steps to a frame (a boosted sim, a slow frame) landed a few steps later. They are now

@@ -48,37 +48,47 @@ both AIs and replay recorder. Only work that is no input to the sim is skipped:
 
 ## Determinism
 
-What the tool can claim, measured on Echo Isles at 10 000 % (December 2026):
+What the tool can claim, measured on Echo Isles at 10 000 %, eight game minutes a run, with
+**Verify each replay by playing it back** on (December 2026):
 
-| Seats | Same seed, run against run | Replay plays back to the same match |
+| Seats | Same seed, run against run | Every replay plays back to the same match |
 |---|---|---|
-| Two **idle** seats | 3 of 3 identical | 36 of 36 checks, every run |
-| Two **Computer+ Insane** | seed 4242: 4 of 4 identical over 8 min; seed 99: 2 of 3, parted at 3:00 | parts (2:10–3:00) |
-| Two **classic Normal** | seed 99: 2 of 3, parted at 5:20 | parts (2:20–3:10) |
+| Two **Computer+ Insane** (orc, human) | seeds 99 and 4242: 3 of 3 identical | yes, 48 of 48 checks |
+| Two **classic Normal** | seeds 99 and 4242: 3 of 3 identical | yes, 48 of 48 checks |
+| Two **idle** seats | seeds 99 and 4242: 3 of 3 identical | yes, 48 of 48 checks |
 
-Two fixes landed with the tool:
+Without playback checking, three more seeds each (7, 4242, 31337) also gave 3 of 3 identical
+for both AIs. Before the fixes below, Computer+ seed 99 parted at 3:00 run against run, and every
+computer match's replay parted at 2:00–3:10.
+
+Four fixes got it there. Each was found by this tool, and the last two by its combat log and the
+dev build's state dumps:
 
 - **The unit order.** The world's unit `Map` was filled in the order each preplaced unit's
   model arrived, and the sim iterates it, so a playback parted at 0:10.
   `SimWorld.sortUnitsById()` runs when the start hold lifts, once, before the first step.
 - **A headless playback takes no keyframes** (`main.ts`): a playback check never seeks.
+- **The stray first step.** The new world could STEP in the gap between the map loading and
+  `beginMatch` taking the start hold. That gap is setup awaits, and frames run through them.
+  The match then counted step zero from the world's second step, with its clock (`elapsed`) a
+  step ahead. Every unit's acquire scan is phased on that clock (`acquireRearm`), so in the first
+  fight against creeps a freshly trained Footman picked up its target on a different step. The
+  verifying playback did not take the stray step, because the live match's time limit stopped
+  the loop. Idle seats never fight, so their timers never showed it. The world is now held from
+  the moment `loadMap` makes it. This applies to every match, not only headless ones.
+- **The summon's spawn lock.** The first blow that differed between two live Computer+ runs was
+  a summoned Water Elemental's missile, landing 0.2 s later. The lock is the one fact the sim
+  still takes from a model: the Birth clip's length, written when the body ARRIVES (`summonBirth`
+  → `RtsController.beginSummonBirth`). So a run under more load locked it on a later step. A
+  replay carries the lock as an input (`{k: "lock"}`, docs/replays.md), but two live runs each
+  took it from their own load timing. A headless world now waits for a summon's body before it
+  steps again (`MapViewerScene.bodiesOwed`), so the lock always lands right after the step that
+  made the summon. A match on screen cannot wait and still takes the lock when the body arrives;
+  its replay keeps it as an input.
 
-**Still open: computer players are not reproducible.** Tracked with the combat log (below), the
-first blow that differs between two Computer+ runs of seed 99 is a **summoned Water Elemental's**
-missile landing 0.2 s later. That is a summon's **spawn lock**: the one fact the sim still takes
-from a model (`summonBirth` → `RtsController.beginSummonBirth`). It is set on the step the
-summon's model ARRIVES, so a run under more load locks it on a later step. A replay carries the
-lock as an input (`{k: "lock"}`, docs/replays.md), which is why idle matches play back clean, but
-two LIVE runs each take it from their own load timing. Fixing it means the lock comes from data,
-or headless mode waits for the model on the spawn step. Either change belongs to the replay
-contract, not to this tool.
-
-What this means for anyone using the tool:
-
-- "Same seed for all" is a **real check**, not a formality. It reports where runs parted, and that
-  is the bug, not the tool.
-- A batch of computer players is still a fair **sample** of how a map plays. It is just not a
-  bit-for-bit repeatable one.
+"Same seed for all" is a real check. If runs part, the results say at what game second, and
+that is a determinism bug in the engine. Turn on the combat log and diff the two runs'
+`.combat.log` files: the first line that differs names the unit and the moment.
 
 ## How many at once
 
@@ -101,8 +111,8 @@ A 32-bit process cannot hold that, so the tool refuses to start on `ia32` (the i
 The match log ([docs/match-log.md](match-log.md) "Combat") counts every blow into a 30-second
 COMBAT line in every match. With the tool's **Combat log** output it also writes one `HIT` line
 per blow, which the runner files in `run-NNN_seed-S.combat.log` beside the match log. Diffing two
-runs' combat logs gives the first blow that differs, which is how the spawn-lock finding above
-was made.
+runs' combat logs gives the first blow that differs, which is how the spawn-lock bug above was
+found.
 
 ## Its own data, its own engine folder
 

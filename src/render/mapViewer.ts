@@ -2843,6 +2843,14 @@ export class MapViewerScene {
       this.heightSampler = makeHeightSampler(terrain);
       this.footMaxHeight = makeFootprintMaxSampler(terrain);
       this.rts = new RtsController(grid, this.heightSampler, host, this.registry, this.abilities, this.items, this.tech, this.upgrades, this.footMaxHeight, neutralTeamColor(this.vfs));
+      // …and HELD from the moment it exists. `beginMatch` takes the hold too, but the setup between
+      // here and there is awaits that let frames through, and a frame in that gap STEPPED the new
+      // world before its match had begun: step zero was then counted from the world's second
+      // step, its clock (`elapsed`, which every unit's acquire scan is phased on) one step ahead
+      // of a playback that did not take the same stray step. That is what parted every verified
+      // headless replay with computer players (docs/headless-tests.md "Determinism"); idle
+      // seats never fight, so their timers never told. Released, as before, by holdAtStart(false).
+      this.startHeld = true;
       // The terrain cull is also the cheapest answer to "is this anywhere near the screen" for
       // the per-unit overlay passes (RtsController.groundSeen).
       this.rts.groundSeen = (x: number, y: number, pad: number) => this.terrainCull?.overlaps(x - pad, y - pad, x + pad, y + pad) ?? true;
@@ -8325,8 +8333,13 @@ export class MapViewerScene {
     const simId = this.rts.addSimUnit(def, x, y, facing, owner, team, constructionTime);
     this.stampBuilding(def, simId, x, y, fp, false);
     if (def.model) {
+      // A HEADLESS world waits for a summon's body before it steps again (`bodiesOwed`).
+      const owed = this.headless && !!onBody;
+      if (owed) this.bodiesOwed++;
       void this.spawnUnit(def, x, y, owner, team, constructionTime, facing, simId, true).then((id) => {
         if (id !== null) onBody?.(id);
+      }).finally(() => {
+        if (owed) this.bodiesOwed--;
       });
     }
     return simId;
@@ -19756,7 +19769,7 @@ export class MapViewerScene {
     let steps = 0;
     // A HEADLESS match stops at its time limit (setHeadlessLimit) and owes nothing past it.
     if (this.simTick - this.replayTick0 >= this.headlessLimitTick) this.simAccum = 0;
-    while (this.simAccum >= this.simDt && steps < maxSteps && this.simTick - this.replayTick0 < this.headlessLimitTick) {
+    while (this.simAccum >= this.simDt && steps < maxSteps && this.simTick - this.replayTick0 < this.headlessLimitTick && !this.bodiesOwed) {
       // A REPLAY's inputs for this step, from between the frames and the step's start — and a
       // recorded input landing from here on is stamped inside the step (game/replay.ts).
       this.stepStage = "pre";
@@ -20250,6 +20263,21 @@ export class MapViewerScene {
    *  stepping ON it (`advanceSim`), so a limit of 40:00 ends at 40:00 whatever the pace — a watch
    *  loop that polled for it would overrun by however many steps a frame takes at 10 000 %. */
   private headlessLimitTick = Infinity;
+  /**
+   * HEADLESS: summon bodies made on a step and not yet attached. The world does not step again
+   * until there are none (`advanceSim`).
+   *
+   * A summon's SPAWN LOCK is the one fact the sim still takes from a model: the Birth clip's
+   * length, written onto the unit when the body arrives (`summonBirth` →
+   * `RtsController.beginSummonBirth`). On screen the body arrives whenever the browser has
+   * fetched it, so the lock lands on whatever step that was; a replay carries it as an input
+   * (`{k: "lock"}`, docs/replays.md), but two LIVE runs each took it from their own load timing.
+   * That is what parted two Computer+ runs of one seed at 2:52: a Water Elemental locked a few
+   * steps later in one of them (docs/headless-tests.md "Determinism"). A headless match has no
+   * frame to keep, so it simply waits. The lock then always lands between the step that made
+   * the summon and the next one, as it would if models loaded instantly.
+   */
+  private bodiesOwed = 0;
   setHeadlessLimit(seconds: number): void {
     this.headlessLimitTick = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * this.simHz) : Infinity;
   }

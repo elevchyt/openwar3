@@ -142,7 +142,7 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   player, cheats — stamped with the step AND the phase of the step, and re-simulated; a state hash
   every ten game seconds says whether it is still the same match (`?dev&replaycheck=10` and the
   dev build's `DUMP` section name the unit that parted). Two rules keep it exact and both were
-  found by it: the world does not STEP until the loading screen lifts (`beginMatch` holds it), and
+  found by it: the world does not STEP until the loading screen lifts (held from the moment `loadMap` makes it), and
   NOTHING in the sim may come into existence when a MODEL arrives — a foundation, a summon, a mine
   is made on its step (`spawnUnitNow`) and its body streams in behind; a fact the sim still takes
   from a model (a summon's spawn lock) is carried in the file as an input. A map's own `.ai` script
@@ -204,11 +204,12 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   nothing drawn, at a seed and a Sim Speed, and writes each one's replay, match log, per-blow
   `.combat.log` and script report into a folder the user picks; `--headless-batch batch.json
   --out dir` is the same with no window (exit 0/1/2). The runner is plain Node and tested without
-  Electron. Models still LOAD in headless mode because the sim reads facts off them, and that is
-  the open determinism bug: a summon's spawn lock is set on the step its model ARRIVES, so two
-  live runs of one seed with computer players can part (idle seats replay clean). The world's
-  unit table is sorted by id when the start hold lifts (`sortUnitsById`), or the preplaced units'
-  model-arrival order leaks into iteration. 64-bit only, about 1.4 GB per match.
+  Electron. Same-seed runs with computer players are identical and replay clean, because of three
+  rules that hold everywhere: the world is HELD from the moment `loadMap` makes it (a frame in
+  the setup gap used to step it once, so step zero and every acquire scan's phase came out one
+  step late); the unit table is sorted by id when the hold lifts (`sortUnitsById`); and a
+  headless world waits for a summon's body before it steps again (`bodiesOwed`), because the
+  spawn lock is still read off the model. 64-bit only, about 1.4 GB per match.
 - **Direct links:** read [`docs/multiplayer.md`](docs/multiplayer.md) "Direct links (WebRTC)"
   before touching [`src/net/directLink.ts`](src/net/directLink.ts) or `matchLinkFrom`. In a match
   each client opens ONE ordered, reliable `RTCDataChannel` to the host and the relay is left
