@@ -123,6 +123,27 @@ const fields = (w) => w.activeSpellFields().filter((f) => f.code === "AEsf").len
   check("…and is hit again the moment it walks back in", s.foe.hp < 900, true);
 }
 
+// A destructible's sim body is a neutral-passive BUILDING carrying its own targType (rts.ts
+// addDestructible). `[AEsf] targs1` names `structure` and `neutral` but neither `debris` nor
+// `wall`, so no crate or gate is struck — while a row that lists `debris` (Stampede's) reaches one.
+{
+  const bodies = [];
+  const s = scene((w) => {
+    for (const [targetKey, y] of [["debris", 300], ["wall", -300]]) {
+      const b = add(w, { owner: 15, team: 15, y, name: targetKey, isBuilding: true, speed: 0, radius: 48 },
+        { constructionLeft: 0, buildTimeTotal: 1, builderIds: [], goldCost: 0, lumberCost: 0, queue: [], rallyX: 0, rallyY: y, rallyKind: "point", rallyTargetId: 0, producesUnits: false });
+      b.neutralPassive = true;
+      b.targetKey = targetKey;
+      bodies.push(b);
+    }
+  });
+  step(s.w, 3);
+  check("the enemy among them is struck", s.foe.hp < 1000, true);
+  check("a crate and a wall in the circle are not", bodies.map((b) => b.hp), [1000, 1000]);
+  const reached = (flags) => bodies.filter((b) => s.w.areaEffectAffects(s.pom.id, 0, flags, b)).map((b) => b.targetKey);
+  check("…a row that lists debris still reaches the crate", reached(["ground", "structure", "debris", "enemy", "neutral"]), ["debris"]);
+}
+
 {
   const s = scene();
   const before = s.foe.hp;

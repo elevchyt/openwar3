@@ -1,6 +1,6 @@
 import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid } from "./pathing";
 import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type PathSearch } from "./pathfind";
-import { aimsAtTree, targsKindError } from "./targeting";
+import { aimsAtTree, ATTACK_KIND_ERRORS, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
 import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
@@ -38410,25 +38410,6 @@ export function isArtillery(w: { weaponType: WeaponType }): boolean {
 }
 
 // Angular speed in rad/sec from a unit's UnitData turnrate (WC3 semantics).
-/** Which "Targets Allowed" class a target answers to. WC3 sorts by what the thing IS
- *  (allegiance is the caller's business, via hostile()): a flyer is `air`, a structure is
- *  `structure`, everything else is `ground` — and a DESTRUCTIBLE carries its own class in
- *  `targType` (a gate is `debris`, never a "structure"). Shared by the weapon-slot pick and
- *  by an artillery burst's `splashTargs` list. */
-/** What an Attack command aimed at a thing of this target KIND (`targetKeyOf`) says when no
- *  weapon may strike that kind — `Units\CommandStrings.txt` [Errors], one line per kind. */
-const ATTACK_KIND_ERRORS: Readonly<Record<string, string>> = {
-  air: "Noair", // "Unable to target air units."
-  ground: "Noground", // "Unable to target ground units."
-  structure: "Nostructure", // "Unable to target buildings."
-  ward: "Noward", // "Unable to target wards."
-  debris: "Nodebris", // "Unable to target debris."
-  wall: "Nowall", // "Unable to target walls."
-  bridge: "Nobridge", // "Unable to target bridges."
-  tree: "Notree", // "Unable to target trees."
-  item: "Noitem", // "Unable to target items."
-};
-
 /** The carried stat bonuses whose `Targetart` is WORN for as long as the ability is held
  *  (SimWorld.orbAttachments): attributes, damage, armour, attack speed, move speed, life,
  *  mana and their regeneration — the base codes `itemBonuses` sums. */
@@ -38438,6 +38419,11 @@ const WORN_ART_CODES: ReadonlySet<string> = new Set(["AIab", "AIat", "AIde", "AI
  *  (`UI\UnitEditorData.txt` [targetList]); the rest of the list is allegiance and state. */
 const WEAPON_KIND_WORDS: ReadonlySet<string> = new Set(["ground", "air", "structure", "ward", "item", "debris", "tree", "wall", "bridge", "decoration"]);
 
+/** Which "Targets Allowed" class a target answers to. WC3 sorts by what the thing IS
+ *  (allegiance is the caller's business, via hostile()): a flyer is `air`, a structure is
+ *  `structure`, everything else is `ground` — and a DESTRUCTIBLE carries its own class in
+ *  `targType` (a gate is `debris`, never a "structure"). Shared by the weapon-slot pick and
+ *  by an artillery burst's `splashTargs` list. */
 function targetKeyOf(t: SimUnit): string {
   // …and a WEBBED flyer answers to `ground`, because that is where it is. Web's whole point is
   // that it "forces the target to the ground, where it can be attacked by melee units"
