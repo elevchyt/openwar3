@@ -1411,8 +1411,7 @@ async function startGame(
     mapScene?.setPendingSave(restore ?? null);
     // A replay's save points outlive the scene: a rewind lays the match out again and must still
     // find the ones taken before it (game/replayKeyframes.ts). A different replay starts afresh.
-    // A HEADLESS playback is a check, never watched or rewound: it takes none.
-    if (!config.replay || HEADLESS) replayKeys = null;
+    if (!config.replay) replayKeys = null;
     else if (replayKeys?.replay !== config.replay) replayKeys = new ReplayKeyframes(config.replay);
     mapScene?.setReplayKeyframes(replayKeys);
     // What a REPLAY of this match names its map by (issue #158): the install's own path for it

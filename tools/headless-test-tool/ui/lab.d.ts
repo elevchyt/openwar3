@@ -3,8 +3,8 @@
 
 export type Ai = "easy" | "normal" | "insane" | "plus-easy" | "plus-normal" | "plus-insane";
 export type Race = "human" | "orc" | "undead" | "nightelf" | "random";
-export type Fog = "explored" | "unexplored" | "revealall";
-export type SeedRule = "count" | "same" | "list" | "random";
+/** One round's seeds: a fresh random seed per match, or one typed seed per match. */
+export type RoundSeeds = "random" | number[];
 
 export interface BatchSlot {
   id: number;
@@ -17,27 +17,30 @@ export interface BatchSlot {
 /** The batch file (../runner/batch.mjs), plus the one thing the page keeps beside it. */
 export interface Batch {
   version: number;
-  job: { map: string; edition?: "roc" | "tft"; speed: number; fog: Fog; randomHero: boolean; gameMinutes: number; slots: BatchSlot[] };
-  runs: number;
-  concurrency: number;
-  seeds: { rule: SeedRule; base: number; list?: number[] };
+  job: { map: string; edition?: "roc" | "tft"; speed: number; gameMinutes: number; slots: BatchSlot[] };
+  /** How many matches play at once: one round. */
+  matches: number;
+  /** How many more rounds after the first. */
+  repeat: number;
+  /** One entry per round, the first and every repeat. */
+  seeds: RoundSeeds[];
   wallMinutes: number;
-  outputs: { replay: boolean; matchLog: boolean; combatLog: boolean; script: boolean; verifyPlayback: boolean };
+  outputs: { replay: boolean; matchLog: boolean; combatLog: boolean; script: boolean };
   /** Not part of a batch file: where its folder goes (the CLI's `--out`). Kept in the last setup only. */
   outDir?: string;
 }
 
 export interface RunView {
   index: number;
+  round: number;
   seed: number;
-  state: "queued" | "loading" | "running" | "verifying" | "finished" | "failed" | "crashed" | "hung" | "timeout" | "stopped";
+  state: "queued" | "loading" | "running" | "finished" | "failed" | "crashed" | "hung" | "timeout" | "stopped";
   phase: string | null;
   gameSeconds: number;
   rate: number;
   reason: string | null;
   end: "decided" | "script-ended" | "time-limit" | null;
   winner: string | null;
-  playback: { passed: number; checks: number; partedAt: number | null } | null;
   files: { replay?: string; log?: string; combat?: string; script?: string };
 }
 
@@ -46,6 +49,8 @@ export interface Summary {
   map: string;
   total: number;
   ended: number;
+  rounds: number;
+  round: number;
   running: number;
   wins: Record<string, number>;
   problems: Record<string, number>;

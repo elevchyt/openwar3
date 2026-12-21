@@ -19,9 +19,8 @@ import { loadNativeInstall } from "./assets/nativeInstall";
 import { setEdition } from "./data/edition";
 import { RACES, type Race } from "./data/races";
 import { MELEE_INSANE, MELEE_NEWBIE, MELEE_NORMAL } from "./ai/ids";
-import { decodeReplay } from "./game/replay";
 import type {
-  HeadlessBridge, HeadlessEnd, HeadlessJob, HeadlessPlayback, HeadlessResult, ScriptLine,
+  HeadlessBridge, HeadlessEnd, HeadlessJob, HeadlessResult, ScriptLine,
 } from "./headless/bridge";
 import { mapFlagsOf } from "./net/advancedOptions";
 import type { MapViewerScene } from "./render/mapViewer";
@@ -56,6 +55,9 @@ const AI_RUNGS: Record<string, { difficulty: number; plus: boolean }> = {
   "plus-insane": { difficulty: MELEE_INSANE, plus: true },
 };
 
+/** The one visibility a headless match is played under (see `headlessConfig`). */
+const HEADLESS_FOG = "unexplored";
+
 /** The seats, as the job fills them. Exported for the tool's own test of it. */
 export function headlessConfig(info: MapInfo, job: HeadlessJob): MeleeConfig {
   const bySeat = new Map(job.slots.map((s) => [s.id, s]));
@@ -87,13 +89,16 @@ export function headlessConfig(info: MapInfo, job: HeadlessJob): MeleeConfig {
   }
   return {
     slots,
-    fog: job.fog,
+    // The game's own visibility, as a melee lobby starts it: unexplored ground is black and the
+    // fog of war is on. The tool offers no other (the developer's call) — every match a test
+    // plays is the one a player gets, and what a computer may know rides on the fog.
+    fog: HEADLESS_FOG,
     seed: job.seed,
     // Nobody here plays: the instance WATCHES, from the observer seat (ui/lobby.ts).
     localPlayer: observerBase(slots),
     observer: true,
     forces: info.forces.map((f) => ({ allied: f.allied, sharedVision: f.sharedVision })),
-    mapFlags: mapFlagsOf({ randomHero: !!job.randomHero }, job.fog),
+    mapFlags: mapFlagsOf({}, HEADLESS_FOG),
   };
 }
 
@@ -101,8 +106,7 @@ export function headlessConfig(info: MapInfo, job: HeadlessJob): MeleeConfig {
  *  distinct line once, with a count (the report a map maker opens first). */
 function captureScript(): () => ScriptLine[] {
   const lines = new Map<string, ScriptLine>();
-  // The map script's lines, and the replay's own verdict when a verifying playback parts (with the
-  // dev build's first differences): both are what the report is for.
+  // The map script's lines: what the report is for.
   const SCRIPT = /^\[(jass|lua|script|map|replay)/i;
   const note = (level: ScriptLine["level"], args: unknown[]): void => {
     const first = args[0];
@@ -190,47 +194,10 @@ export async function headlessBoot(bridge: HeadlessBridge, hooks: HeadlessBootHo
     const simHz = scene.headlessState().hz;
     scene.stop(); // …and closes the match log, with the score lines at its foot
 
-    let playback: HeadlessPlayback | null = null;
-    if (job.verifyPlayback && replay) playback = await verify(bridge, hooks, replay, info, mapBytes, mapPath);
-
-    const result: HeadlessResult = { end: end!, gameSeconds, wallSeconds, scores, checks, simHz, script: script(), playback };
+    const result: HeadlessResult = { end: end!, gameSeconds, wallSeconds, scores, checks, simHz, script: script() };
     bridge.finish(result, replay);
   } catch (err) {
     console.error("[headless]", err);
     bridge.fail(String((err as Error)?.message ?? err));
   }
-}
-
-/** Play the replay just recorded, from its start, in this same window — and compare every state
- *  check it carries with the match the playback makes (docs/replays.md). A replay that parts from
- *  its own recording is a determinism bug, and the game second it parted at is where to look. */
-async function verify(
-  bridge: HeadlessBridge, hooks: HeadlessBootHooks, bytes: Uint8Array, info: MapInfo, mapBytes: Uint8Array, mapPath: string,
-): Promise<HeadlessPlayback> {
-  const replay = await decodeReplay(bytes);
-  bridge.progress({ gameSeconds: 0, rate: 0, phase: "verifying" });
-  await hooks.startGame(mapBytes, info, { ...replay.header.config, observer: true, replay }, mapPath);
-  const scene = hooks.scene()!;
-  scene.setSpeedBoost(100); // as fast as the machine goes: a playback is the same match at any pace
-  let p = scene.headlessPlayback();
-  let lastReport = 0;
-  for (;;) {
-    await sleep(WATCH_MS);
-    p = scene.headlessPlayback();
-    if (!p) break;
-    // Every check compared, or it parted — or it is past its last input, and no more come.
-    if (p.partedAt !== null || p.passed >= p.checks) break;
-    if (p.tick >= p.lastTick + 30 * scene.headlessState().hz) break;
-    const now = performance.now();
-    if (now - lastReport >= REPORT_MS) {
-      bridge.progress({ gameSeconds: scene.headlessState().seconds, rate: 0, phase: "verifying" });
-      lastReport = now;
-    }
-  }
-  const hz = scene.headlessState().hz;
-  scene.stop();
-  // `passed` counts the checks COMPARED, the one that parted among them.
-  const compared = p?.passed ?? 0;
-  const parted = p?.partedAt != null;
-  return { passed: parted ? Math.max(0, compared - 1) : compared, checks: p?.checks ?? replay.checks.length, partedAt: parted ? p!.partedAt! / hz : null };
 }

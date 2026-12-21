@@ -202,7 +202,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   `src/headless/` or the scene's `setHeadless`. `--test-lab` (on Windows, "OpenWar3 Headless
   Tests.exe" in the install folder, `packaging/headless-tests-launcher.nsi`; no Start Menu entry)
   opens a tool that runs many REAL matches at once in hidden windows of the game page,
-  nothing drawn, at a seed and a Sim Speed, and writes each one's replay, match log, per-blow
+  nothing drawn, in ROUNDS (Matches at once, Repeat more rounds, each round's seeds random or
+  one typed per match), Computer+ by default, at a Sim Speed, and writes each one's replay, match log, per-blow
   `.combat.log` and script report into a folder the user picks; `--headless-batch batch.json
   --out dir` is the same with no window (exit 0/1/2). The runner is plain Node and tested without
   Electron. Same-seed runs with computer players are identical and replay clean, because of three

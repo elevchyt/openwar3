@@ -1,4 +1,5 @@
-// The RUNNER (docs/headless-tests.md): a batch in, its runs played `concurrency` at a time, its
+// The RUNNER (docs/headless-tests.md): a batch in, its runs played a ROUND at a time — `matches`
+// at once, and the next round only when every run of this one has ended — and its
 // output folder written AS RUNS FINISH — never all at the end, so a batch that is stopped, or a
 // machine that dies, leaves every finished run on disk.
 //
@@ -53,10 +54,10 @@ export const fsWriter = {
 /** The states a run passes through; the last five are where it ends. */
 export const FINAL = new Set(["finished", "failed", "crashed", "hung", "timeout", "stopped"]);
 
-/** A run ended WELL: the match played out (decided, its time limit, or the map ended it) and, when
- *  it was played back, the playback matched. The command line's exit code is this, for all. */
+/** A run ended WELL: the match played out (decided, its time limit, or the map ended it). The
+ *  command line's exit code is this, for all. */
 export function runOk(run) {
-  return run.state === "finished" && (!run.result?.playback || run.result.playback.partedAt === null);
+  return run.state === "finished";
 }
 
 /**
@@ -76,9 +77,9 @@ export function runBatch({ batch, outRoot, startInstance, writer = fsWriter, now
   const done = new Promise((r) => (resolveDone = r));
 
   const view = (run) => ({
-    index: run.index, seed: run.seed, state: run.state, phase: run.phase, gameSeconds: run.gameSeconds, rate: run.rate,
+    index: run.index, round: run.round, seed: run.seed, state: run.state, phase: run.phase, gameSeconds: run.gameSeconds, rate: run.rate,
     reason: run.reason, end: run.result?.end ?? null, winner: run.result ? winnerText(run.result.scores) : null,
-    playback: run.result?.playback ?? null, files: run.files,
+    files: run.files,
   });
   const summary = () => {
     const ended = runs.filter((r) => FINAL.has(r.state));
@@ -86,11 +87,10 @@ export function runBatch({ batch, outRoot, startInstance, writer = fsWriter, now
     for (const r of ended) for (const t of r.result ? winningTeams(r.result.scores) : []) wins[t] = (wins[t] ?? 0) + 1;
     const problems = {};
     for (const r of ended) if (r.state !== "finished") problems[r.state] = (problems[r.state] ?? 0) + 1;
-    const parted = ended.filter((r) => r.result?.playback && r.result.playback.partedAt !== null).length;
-    if (parted) problems["playback parted"] = parted;
     const groups = determinism(runs);
     return {
       folder, version, map: batch.job.map, total: runs.length, ended: ended.length,
+      rounds: batch.repeat + 1, round: currentRound(),
       running: runs.filter((r) => !FINAL.has(r.state) && r.state !== "queued").length,
       wins, problems, determinism: groups, determinismText: determinismText(groups),
       ok: ended.length === runs.length && runs.every(runOk), wallSeconds: (now() - startedAt) / 1000,
@@ -140,7 +140,7 @@ export function runBatch({ batch, outRoot, startInstance, writer = fsWriter, now
         run.gameSeconds = Number(p?.gameSeconds) || 0;
         run.rate = Number(p?.rate) || 0;
         run.phase = p?.phase ?? run.phase;
-        run.state = run.phase === "loading" ? "loading" : run.phase === "verifying" ? "verifying" : "running";
+        run.state = run.phase === "loading" ? "loading" : "running";
         emit(run);
       },
       log: {
@@ -203,17 +203,22 @@ export function runBatch({ batch, outRoot, startInstance, writer = fsWriter, now
     }
   };
 
+  /** The round being played: the earliest that still has a run not ended (the last when all have). */
+  function currentRound() {
+    return runs.find((r) => !FINAL.has(r.state))?.round ?? batch.repeat + 1;
+  }
+
+  // A ROUND at a time: every queued run of the current round starts together, and the next round
+  // waits for the last of these to end — however it ends — so a round is `matches` at once and
+  // never a rolling pool (the developer's "run the next N when the previous N are done").
   const pump = () => {
     if (stopping) {
       for (const r of runs) if (r.state === "queued") end(r, "stopped", "stopped before it began");
     }
-    const live = runs.filter((r) => !FINAL.has(r.state) && r.state !== "queued").length;
-    let free = batch.concurrency - live;
+    const round = currentRound();
     for (const r of runs) {
-      if (free <= 0 || stopping) break;
-      if (r.state !== "queued") continue;
-      free--;
-      start(r);
+      if (stopping) break;
+      if (r.round === round && r.state === "queued") start(r);
     }
     if (runs.every((r) => FINAL.has(r.state))) {
       clearInterval(watch);

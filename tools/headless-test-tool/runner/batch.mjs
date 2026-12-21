@@ -7,16 +7,20 @@
 //     "version": 1,
 //     "job": {                       the match, as src/headless/bridge.ts `HeadlessJob` takes it
 //       "map": "Maps\\FrozenThrone\\(4)LostTemple.w3x",
-//       "edition": "tft", "speed": 4000, "fog": "unexplored", "randomHero": false,
-//       "gameMinutes": 40,
+//       "edition": "tft", "speed": 4000, "gameMinutes": 40,
 //       "slots": [{ "id": 0, "controller": "computer", "ai": "plus-insane", "race": "orc", "team": 0 }, …]
 //     },
-//     "runs": 8,                     how many matches
-//     "concurrency": 8,              how many at once (default: all of them)
-//     "seeds": { "rule": "count", "base": 1337 },   count | same | list (+ "list": [..]) | random
+//     "matches": 4,                  how many matches play AT ONCE — one round
+//     "repeat": 2,                   how many more rounds after the first, each starting when the
+//                                    one before it has finished (so 4 × 3 = 12 matches here)
+//     "seeds": [                     ONE PER ROUND, the first and every repeat, and each is either
+//       "random",                    a fresh random seed for every match of the round, or
+//       [1337, 2001, 4242, 7],       the seeds its matches take, one per match — exactly `matches`
+//       "random"                     of them. A round the list leaves out is "random"; type the
+//     ],                             same seeds twice for a determinism check.
 //     "wallMinutes": 15,             a run still going after this many REAL minutes is stopped
 //                                    (left out: derived from the speed and game minutes, `wallFor`)
-//     "outputs": { "replay": true, "matchLog": true, "combatLog": false, "script": true, "verifyPlayback": false }
+//     "outputs": { "replay": true, "matchLog": true, "combatLog": false, "script": true }
 //   }
 //
 // Everything here is plain data and plain Node, so the runner is testable without Electron
@@ -26,6 +30,9 @@ import { randomInt } from "node:crypto";
 
 export const BATCH_VERSION = 1;
 export const MAX_RUNS = 256;
+/** The most matches one round may hold. The tool suggests what THIS machine holds (about
+ *  1.4 GB a match, docs/headless-tests.md "How many at once"); this is only the ceiling. */
+export const MAX_AT_ONCE = 32;
 export const MIN_SPEED = 100;
 export const MAX_SPEED = 10000;
 const AIS = ["easy", "normal", "insane", "plus-easy", "plus-normal", "plus-insane"];
@@ -33,19 +40,18 @@ const AIS = ["easy", "normal", "insane", "plus-easy", "plus-normal", "plus-insan
  *  to test Computer+ at scale. On a map Computer+ does not play it is Blizzard's AI anyway. */
 export const DEFAULT_AI = "plus-normal";
 const RACES = ["human", "orc", "undead", "nightelf", "random"];
-const FOGS = ["explored", "unexplored", "revealall"];
-const RULES = ["count", "same", "list", "random"];
+
 
 /** A batch with every field the tool needs filled in — what a fresh tool starts from. */
 export function defaultBatch() {
   return {
     version: BATCH_VERSION,
-    job: { map: "", edition: undefined, speed: 4000, fog: "unexplored", randomHero: false, gameMinutes: 40, slots: [] },
-    runs: 4,
-    concurrency: 4,
-    seeds: { rule: "count", base: 1337, list: [] },
+    job: { map: "", edition: undefined, speed: 4000, gameMinutes: 40, slots: [] },
+    matches: 4,
+    repeat: 0,
+    seeds: ["random"],
     wallMinutes: 15,
-    outputs: { replay: true, matchLog: true, combatLog: false, script: true, verifyPlayback: false },
+    outputs: { replay: true, matchLog: true, combatLog: false, script: true },
   };
 }
 
@@ -62,7 +68,6 @@ export function normalizeBatch(raw) {
   const j = raw.job ?? {};
   if (typeof j.map !== "string" || !j.map.trim()) throw new Error("The batch names no map (job.map).");
   if (j.edition !== undefined && j.edition !== "roc" && j.edition !== "tft") throw new Error(`job.edition is "${j.edition}" — it must be "roc" or "tft".`);
-  if (j.fog !== undefined && !FOGS.includes(j.fog)) throw new Error(`job.fog is "${j.fog}" — it must be one of ${FOGS.join(", ")}.`);
   const slots = Array.isArray(j.slots) ? j.slots : [];
   const seen = new Set();
   const outSlots = slots.map((s, i) => {
@@ -82,28 +87,27 @@ export function normalizeBatch(raw) {
       ...(s.team !== undefined && Number.isFinite(Number(s.team)) ? { team: int(s.team, 0) } : {}),
     };
   });
-  const seeds = raw.seeds ?? {};
-  const rule = seeds.rule ?? d.seeds.rule;
-  if (!RULES.includes(rule)) throw new Error(`seeds.rule is "${rule}" — one of ${RULES.join(", ")}.`);
-  const list = Array.isArray(seeds.list) ? seeds.list.map((n) => int(n, NaN)).filter(Number.isFinite) : [];
-  if (rule === "list" && !list.length) throw new Error('seeds.rule is "list" but seeds.list holds no numbers.');
-  const runs = clamp(int(raw.runs, rule === "list" ? list.length : d.runs), 1, MAX_RUNS);
-  const outputs = { ...d.outputs, ...(raw.outputs ?? {}) };
-  for (const k of Object.keys(outputs)) outputs[k] = outputs[k] === true;
+  // A round's size and how many more rounds — or, from a setup kept before there were rounds,
+  // its "concurrency" as the round and its "runs" divided into them.
+  const legacy = raw.matches === undefined && (raw.runs !== undefined || raw.concurrency !== undefined);
+  const matches = clamp(int(legacy ? raw.concurrency ?? raw.runs : raw.matches, d.matches), 1, MAX_AT_ONCE);
+  const repeatRaw = legacy ? Math.ceil(int(raw.runs, matches) / matches) - 1 : int(raw.repeat, d.repeat);
+  const repeat = clamp(repeatRaw, 0, Math.floor(MAX_RUNS / matches) - 1);
+  const seeds = roundSeeds(raw.seeds, matches, repeat + 1);
+  const outputs = {};
+  for (const k of Object.keys(d.outputs)) outputs[k] = (raw.outputs ?? {})[k] === undefined ? d.outputs[k] : raw.outputs[k] === true;
   return {
     version: BATCH_VERSION,
     job: {
       map: j.map.trim(),
       ...(j.edition ? { edition: j.edition } : {}),
       speed: clamp(int(j.speed, d.job.speed), MIN_SPEED, MAX_SPEED),
-      fog: j.fog ?? d.job.fog,
-      randomHero: j.randomHero === true,
       gameMinutes: clamp(Number(j.gameMinutes) || d.job.gameMinutes, 0.1, 24 * 60),
       slots: outSlots,
     },
-    runs,
-    concurrency: clamp(int(raw.concurrency, runs), 1, runs),
-    seeds: { rule, base: int(seeds.base, d.seeds.base), ...(rule === "list" ? { list } : {}) },
+    matches,
+    repeat,
+    seeds,
     wallMinutes: clamp(Number(raw.wallMinutes) || wallFor(j), 0.1, 24 * 60),
     outputs,
   };
@@ -119,23 +123,51 @@ export function wallFor(job) {
   return Math.max(defaultBatch().wallMinutes, Math.ceil(((minutes * 100) / speed) * 2 + 10));
 }
 
-/** The seeds of a batch's runs, in run order. `random` draws them here, so the results file
- *  says which they were — a random seed nobody wrote down is a match nobody can play again. */
-export function seedsFor(batch, rand = (n) => randomInt(n)) {
-  const { rule, base, list } = batch.seeds;
-  return Array.from({ length: batch.runs }, (_, i) => {
-    if (rule === "same") return base;
-    if (rule === "list") return list[i % list.length];
-    if (rule === "random") return rand(2 ** 31 - 1);
-    return base + i;
+/**
+ * The rounds' seeds, checked: one entry per round, "random" or exactly `matches` whole numbers.
+ * A setup kept before seeds were per round (`{ rule, base, list }`) reads as random rounds,
+ * except "same", which meant one seed for every match and still does.
+ */
+function roundSeeds(raw, matches, rounds) {
+  let list = raw;
+  if (raw && !Array.isArray(raw) && typeof raw === "object") {
+    const base = int(raw.base, 1337);
+    list = raw.rule === "same" ? Array.from({ length: rounds }, () => Array(matches).fill(base)) : [];
+  }
+  if (list !== undefined && !Array.isArray(list)) throw new Error('seeds must be a list, one entry per round: "random" or the round\'s seeds.');
+  return Array.from({ length: rounds }, (_, r) => {
+    const e = list?.[r];
+    if (e === undefined || e === null || e === "random") return "random";
+    const where = r === 0 ? "the first round" : `repeat ${r}`;
+    if (!Array.isArray(e)) throw new Error(`seeds[${r}] (${where}) is ${JSON.stringify(e)} — "random" or a list of seeds.`);
+    const nums = e.map((n) => (Number.isFinite(Number(n)) ? Math.trunc(Number(n)) : NaN));
+    if (nums.some((n) => !Number.isFinite(n))) throw new Error(`seeds[${r}] (${where}) holds something that is not a whole number.`);
+    if (nums.length !== matches) throw new Error(`seeds[${r}] (${where}) gives ${nums.length} seed(s) for ${matches} match(es) — one per match.`);
+    return nums;
   });
 }
 
-/** The batch as the runs it is: one job per run, each with its seed and its index. */
+/** How many matches a batch plays in all: a round of `matches`, `repeat` more times. */
+export function totalRuns(batch) {
+  return batch.matches * (batch.repeat + 1);
+}
+
+/** The seeds of a batch's runs, in run order. `random` draws them here, so the results file
+ *  says which they were — a random seed nobody wrote down is a match nobody can play again. */
+export function seedsFor(batch, rand = (n) => randomInt(n)) {
+  return Array.from({ length: totalRuns(batch) }, (_, i) => {
+    const round = batch.seeds[Math.floor(i / batch.matches)] ?? "random";
+    return round === "random" ? rand(2 ** 31 - 1) : round[i % batch.matches];
+  });
+}
+
+/** The batch as the runs it is: one job per run, each with its seed, its index and its ROUND
+ *  (1-based) — a round starts when the one before it has finished (runner.mjs `pump`). */
 export function expandBatch(batch, rand) {
   return seedsFor(batch, rand).map((seed, i) => ({
     index: i + 1,
+    round: Math.floor(i / batch.matches) + 1,
     seed,
-    job: { ...batch.job, seed, verifyPlayback: batch.outputs.verifyPlayback, combatLog: batch.outputs.combatLog },
+    job: { ...batch.job, seed, combatLog: batch.outputs.combatLog },
   }));
 }

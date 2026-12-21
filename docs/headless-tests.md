@@ -15,7 +15,7 @@ that keep it the real match.
 | Piece | Where | What it does |
 |---|---|---|
 | The tool window | `tools/headless-test-tool/ui/` (`headless-tests.html`, Vite's second entry) | The Setup and Runs screens, built from `@openwar3/ui/dom` and `@openwar3/ui/dom/forms` |
-| The runner | `tools/headless-test-tool/runner/` | Plain Node: expands a batch into jobs, keeps `concurrency` alive, runs the watchdog, writes the output folder as runs finish, and provides the CLI |
+| The runner | `tools/headless-test-tool/runner/` | Plain Node: expands a batch into jobs, plays a ROUND of `matches` at once and the next only when the whole round has ended, runs the watchdog, writes the output folder as runs finish, and provides the CLI |
 | The shell | `tools/headless-test-tool/shell/` | The Electron half: the `ow3lab` bridge (`labPreload.cjs`), the hidden instances and their `ow3headless` bridge (`headlessPreload.cjs`) |
 | The instance | `src/headlessBoot.ts`, `src/headless/` | The game page's third boot (after the game and the replay window): mounts the install, starts the job's match, pumps frames, reports, and hands back the replay and the scores |
 | The entry | `electron/main.mjs` `TOOL_MODE` | `--test-lab` opens the tool; `--headless-batch` runs the CLI with no window |
@@ -50,8 +50,10 @@ both AIs and replay recorder. Only work that is no input to the sim is skipped:
 
 ## Determinism
 
-What the tool can claim, measured on Echo Isles at 10 000 %, eight game minutes a run, with
-**Verify each replay by playing it back** on (December 2026):
+What the tool can claim, measured on Echo Isles at 10 000 %, eight game minutes a run (December
+2026). The playback column was measured with the tool's own "verify each replay" option, which
+played every replay back in its window; it was removed afterwards at the developer's request.
+The dev build's `?dev&replaycheck=10` still checks a replay by hand (docs/replays.md):
 
 | Seats | Same seed, run against run | Every replay plays back to the same match |
 |---|---|---|
@@ -76,19 +78,18 @@ Without playback checking, three more seeds each (7, 4242, 31337) also gave 3 of
 for both AIs. Before the fixes below, Computer+ seed 99 parted at 3:00 run against run, and every
 computer match's replay parted at 2:00–3:10.
 
-Four fixes got it there. Each was found by this tool, and the last two by its combat log and the
+Three fixes got it there. Each was found by this tool, and the last two by its combat log and the
 dev build's state dumps:
 
 - **The unit order.** The world's unit `Map` was filled in the order each preplaced unit's
   model arrived, and the sim iterates it, so a playback parted at 0:10.
   `SimWorld.sortUnitsById()` runs when the start hold lifts, once, before the first step.
-- **A headless playback takes no keyframes** (`main.ts`): a playback check never seeks.
 - **The stray first step.** The new world could STEP in the gap between the map loading and
   `beginMatch` taking the start hold. That gap is setup awaits, and frames run through them.
   The match then counted step zero from the world's second step, with its clock (`elapsed`) a
   step ahead. Every unit's acquire scan is phased on that clock (`acquireRearm`), so in the first
   fight against creeps a freshly trained Footman picked up its target on a different step. The
-  verifying playback did not take the stray step, because the live match's time limit stopped
+  replay's playback did not take the stray step, because the live match's time limit stopped
   the loop. Idle seats never fight, so their timers never showed it. The world is now held from
   the moment `loadMap` makes it. This applies to every match, not only headless ones.
 - **The summon's spawn lock.** The first blow that differed between two live Computer+ runs was
@@ -103,10 +104,10 @@ dev build's state dumps:
 
 A match played by hand has a seed too: the dev tools (`/dev`) show it under every tab with a
 **Copy** button (`DevToolsDrawer.buildSeed`), and the match log's header records it, the rolled one
-included. Pasted into "Same seed for all" it replays that match's ROLLS. It replays the whole match
+included. Typed into a round's **My seeds** it replays that match's ROLLS. It replays the whole match
 only where no player's hands were in it, since a player's clicks live in the replay, not in the seed.
 
-"Same seed for all" is a real check. If runs part, the results say at what game second, and
+A seed typed more than once is a real check. If runs part, the results say at what game second, and
 that is a determinism bug in the engine. Turn on the combat log and diff the two runs'
 `.combat.log` files: the first line that differs names the unit and the moment.
 

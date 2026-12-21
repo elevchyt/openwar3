@@ -55,12 +55,8 @@ export interface HeadlessJob {
   speed: number;
   /** One entry per seat the job fills; a seat the map offers that is left out is CLOSED. */
   slots: HeadlessSlot[];
-  fog: "explored" | "unexplored" | "revealall";
-  randomHero?: boolean;
   /** Stop after this many GAME minutes when nothing has decided the match first. */
   gameMinutes: number;
-  /** Play the written replay back in the same window and compare every state check. */
-  verifyPlayback?: boolean;
   /** Write a line per blow (the match log's `HIT` lines), filed apart as `.combat.log`. */
   combatLog?: boolean;
 }
@@ -70,8 +66,8 @@ export interface HeadlessProgress {
   gameSeconds: number;
   /** Game seconds per wall second, over the last report (the achieved speed, ×). */
   rate: number;
-  /** "loading" until the world steps, then "running"; "verifying" while the replay plays back. */
-  phase: "loading" | "running" | "verifying";
+  /** "loading" until the world steps, then "running". */
+  phase: "loading" | "running";
 }
 
 /** Why a match stopped. */
@@ -90,14 +86,6 @@ export interface ScriptLine {
   count: number;
 }
 
-export interface HeadlessPlayback {
-  /** State checks compared, and how many the replay carries. */
-  passed: number;
-  checks: number;
-  /** The game second the playback parted from the recording, or null. */
-  partedAt: number | null;
-}
-
 export interface HeadlessResult {
   end: HeadlessEnd;
   gameSeconds: number;
@@ -109,7 +97,6 @@ export interface HeadlessResult {
   checks: Array<{ t: number; h: string }>;
   simHz: number;
   script: ScriptLine[];
-  playback: HeadlessPlayback | null;
 }
 
 export interface HeadlessBridge {

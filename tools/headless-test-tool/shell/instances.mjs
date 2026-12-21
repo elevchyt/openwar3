@@ -49,8 +49,8 @@ export function createInstances({ BrowserWindow, session, ipcMain, scheme, serve
     return readFileSync(map);
   });
   ipcMain.on("ow3headless:progress", (event, p) => of(event)?.ev.progress(p));
-  // ONE match log per run: the match itself. A verifying playback is a second match in the same
-  // page and would begin a log of its own over the first (the runner opens the file afresh).
+  // ONE match log per run: the match itself, never a second one begun over it (the runner opens
+  // the file afresh).
   ipcMain.handle("ow3headless:log-begin", (event) => {
     const inst = of(event);
     if (!inst || inst.logBegun) return null;

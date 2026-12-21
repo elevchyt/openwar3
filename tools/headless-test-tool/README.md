@@ -31,25 +31,29 @@ It reads the Warcraft III install the game already knows. Pick one in the game f
   Picking one shows its name, players, size and tileset, script language, and whether Computer+
   plays it.
 - **Players**: one row per seat the map offers. Each seat is one of:
-  - Computer (Easy, Normal or Insane);
-  - Computer+ (Easy, Normal or Insane);
+  - a computer, Easy, Normal or Insane;
   - Idle player: a seated person who never acts, which many custom maps need before they start;
   - Closed.
 
   Each seat also has a race and a team. A map's own computer seats and fixed forces are locked as
-  the lobby locks them. Fog and Random hero are set here too.
+  the lobby locks them. The **Computer+** box under the seats (ticked by default) makes every
+  computer seat Computer+; unticked they play Blizzard's AI. On a custom map with no Computer+ of
+  its own, they play Blizzard's AI either way. Every match is played with the game's own
+  visibility (unexplored ground, fog of war on).
 - **Run**:
-  - **Matches**, and how many at once. The hint suggests a count from your cores and free memory,
-    at about 1.4 GB a match.
-  - **Seed** and its rule:
-    - count up from a base;
-    - the same seed for all, which is the determinism check;
-    - a list;
-    - random (recorded).
+  - **Matches**: how many play at once, one ROUND. The hint suggests a count from your cores and
+    free memory, at about 1.4 GB a match.
+  - **Repeat** (the "i" beside it explains it): how many more rounds after the first. Each round
+    starts when every match of the one before it has finished, so 4 matches with Repeat 2 is 12
+    matches, never more than 4 at a time.
+  - **Seeds**, one row per round (Seeds, Repeat 1, Repeat 2…): **Random seeds** gives every match
+    of the round a fresh random seed (recorded in the results), **My seeds** takes the seeds you
+    type, exactly one per match. Type a seed more than once, in one round or across rounds, and
+    the batch checks those matches came out the same.
   - **Game speed**: 100–10 000 %. The slider and the field are one value.
   - **Stop after** N game minutes, or sooner when the match is decided.
   - **Results folder**.
-  - What to save: replay, match log, combat log, script report, and playback checking.
+  - What to save: replay, match log, combat log and script report.
 - **Load preset… / Save preset…** read and write a `batch.json`, the same file the command line
   takes. The tool also remembers your last setup and restores it when it opens.
 
@@ -58,20 +62,19 @@ It reads the Warcraft III install the game already knows. Pick one in the game f
 - seed, state, game clock, achieved speed, progress and result;
 - **Watch replay** (opens it in OpenWar3), **Log**, **Combat**, **Script** and **Stop**.
 
-Above the rows are the batch's progress, wins by team, problems, and, for "same seed for all",
-the determinism result. **Open folder**, **Run again** and **Stop all** sit under the table.
+Above the rows are the batch's progress (with the round, when there are several), wins by team,
+problems, and, when some matches shared a seed, the determinism result. **Open folder**, **Run again** and **Stop all** sit under the table.
 
 ## The command line
 
 ```bash
-OpenWar3 --headless-batch batch.json --out ./results --runs 8 --concurrency 4
+OpenWar3 --headless-batch batch.json --out ./results --matches 4 --repeat 2
 ```
 
-`--runs` and `--concurrency` override the file. Progress goes to stdout: a line whenever a run
+`--matches` and `--repeat` override the file. Progress goes to stdout: a line whenever a run
 changes state, and a status line every ten seconds. The exit code is:
 
-- **0** when every run played out (decided, its time limit, or the map ended it, and its playback
-  matched if checking was on);
+- **0** when every run played out (decided, its time limit, or the map ended it);
 - **1** when any run did not;
 - **2** when the batch could not be read or there is no build.
 
@@ -93,9 +96,10 @@ A minimal `batch.json`. Everything it leaves out takes the tool's default:
       { "id": 1, "controller": "computer", "ai": "normal", "race": "human", "team": 1 }
     ]
   },
-  "runs": 8,
-  "seeds": { "rule": "count", "base": 1337 },
-  "outputs": { "replay": true, "matchLog": true, "combatLog": true, "script": true, "verifyPlayback": false }
+  "matches": 4,
+  "repeat": 1,
+  "seeds": [[1337, 1338, 1339, 1340], "random"],
+  "outputs": { "replay": true, "matchLog": true, "combatLog": true, "script": true }
 }
 ```
 
@@ -105,7 +109,9 @@ Field values:
   that leaves it out is `plus-normal`, Computer+ (Normal) — the same as a new map's two seats in
   the tool. On a map Computer+ does not play, a `plus-*` seat is Blizzard's AI at that rung.
 - `controller`: `computer`, `idle` or `closed`.
-- `seeds.rule`: `count`, `same`, `list` (with `"list": [...]`) or `random`.
+- `matches`: 1–32 at once. `repeat`: rounds after the first (the batch holds at most 256 matches).
+- `seeds`: one entry per round, the first and then each repeat. `"random"`, or a list of exactly
+  `matches` whole numbers. A round left out is `"random"`.
 - `wallMinutes`: the real-time limit per run. When it is left out, it is derived from the speed
   and the game minutes.
 

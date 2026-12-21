@@ -18,7 +18,8 @@ import {
 import { customMapForPlus } from "../../../src/ai/plus/customMaps";
 import { parseMapInfo, type MapInfo } from "../../../src/world/mapInfo";
 import { TILESET_NAMES } from "../../../src/world/tilesetNames";
-import type { Ai, Batch, BatchSlot, LabInfo, Race, RunView, SeedRule, Summary } from "./lab";
+import { Info, createElement as lucideIcon } from "lucide";
+import type { Ai, Batch, BatchSlot, LabInfo, Race, RunView, Summary } from "./lab";
 
 const lab = window.ow3lab;
 const root = document.getElementById("lab")!;
@@ -28,20 +29,23 @@ const root = document.getElementById("lab")!;
 const COLORS = ["#ff0303", "#0042ff", "#1ce6b9", "#540081", "#fffc01", "#fe8a0e", "#20c000", "#e55bb0", "#959697", "#7ebff1", "#106246", "#4e2a04"];
 const MIN_SPEED = 100;
 const MAX_SPEED = 10000;
+/** The batch's ceilings (runner/batch.mjs MAX_RUNS / MAX_AT_ONCE). */
 const MAX_RUNS = 256;
 const MAX_AT_ONCE = 32;
 
-type Seat = "closed" | "idle" | Ai;
-const SEATS: SelectOption<Seat>[] = [
-  { value: "easy", label: "Computer (Easy)" },
-  { value: "normal", label: "Computer (Normal)" },
-  { value: "insane", label: "Computer (Insane)" },
-  { value: "plus-easy", label: "Computer+ (Easy)" },
-  { value: "plus-normal", label: "Computer+ (Normal)" },
-  { value: "plus-insane", label: "Computer+ (Insane)" },
+/** A seat's menu: the AI's RUNG, an idle person or nobody. WHICH AI plays a computer seat is the
+ *  Computer+ box under the seats, so one click moves every seat between the two AIs; the batch
+ *  still names each seat's AI in full ("plus-normal"), as the command line takes it. */
+type Rung = "easy" | "normal" | "insane";
+type Seat = "closed" | "idle" | Rung;
+const seatOptions = (plus: boolean): SelectOption<Seat>[] => [
+  { value: "easy", label: `${plus ? "Computer+" : "Computer"} (Easy)` },
+  { value: "normal", label: `${plus ? "Computer+" : "Computer"} (Normal)` },
+  { value: "insane", label: `${plus ? "Computer+" : "Computer"} (Insane)` },
   { value: "idle", label: "Idle player", sub: "a person who never acts" },
   { value: "closed", label: "Closed" },
 ];
+const rungOf = (ai: Ai | undefined): Rung => (ai ?? "plus-normal").replace(/^plus-/, "") as Rung;
 const RACES: SelectOption<Race>[] = [
   { value: "random", label: "Random" },
   { value: "human", label: "Human" },
@@ -50,11 +54,10 @@ const RACES: SelectOption<Race>[] = [
   { value: "nightelf", label: "Night Elf" },
 ];
 const RACE_OF: Record<string, Race> = { human: "human", orc: "orc", undead: "undead", nightelf: "nightelf", random: "random" };
-const RULES: SelectOption<SeedRule>[] = [
-  { value: "count", label: "Count up, one per match" },
-  { value: "same", label: "Same seed for all (determinism check)" },
-  { value: "list", label: "A list I type" },
-  { value: "random", label: "Random, written to the results" },
+type SeedMode = "random" | "typed";
+const SEED_MODES: SelectOption<SeedMode>[] = [
+  { value: "random", label: "Random seeds" },
+  { value: "typed", label: "My seeds" },
 ];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -80,6 +83,12 @@ let mapError = "";
 let runs: RunView[] = [];
 let summary: Summary | null = null;
 let running = false;
+/** The Computer+ box: every computer seat plays Computer+ when it is ticked (the developer's
+ *  default — the tool exists to test it), Blizzard's AI when it is not. */
+let usePlus = true;
+const aiFor = (rung: Rung): Ai => (usePlus ? `plus-${rung}` : rung) as Ai;
+/** What is typed in each round's seed box, kept as typed: the batch holds the numbers it reads. */
+let seedDrafts: string[] = [];
 
 // ─── layout ───────────────────────────────────────────────────────────────────────────────────
 
@@ -135,20 +144,17 @@ mapPanel.children[1].append(search.root);
 const playersPanel = createPanel("section", "lab-panel");
 const seatTable = el("table", "lab-seats");
 const seatNote = el("p", "lab-dim lab-note");
-const fog = createSelect<Batch["job"]["fog"]>({
-  options: [
-    { value: "unexplored", label: "Unexplored" },
-    { value: "explored", label: "Explored" },
-    { value: "revealall", label: "Always visible" },
-  ],
-  onChange: (v) => { batch.job.fog = v; changed(); },
+const plusCheck = createCheck("Computer+", {
+  checked: true,
+  onChange: (v) => {
+    usePlus = v;
+    batch.job.slots = batch.job.slots.map((s) => (s.controller === "computer" ? { ...s, ai: aiFor(rungOf(s.ai)) } : s));
+    paintSeats();
+    changed();
+  },
 });
-const randomHero = createCheck("Random hero", { onChange: (v) => { batch.job.randomHero = v; changed(); } });
-const playersMisc = el("div", "lab-split");
-const fogRow = el("div", "lab-row");
-fogRow.append(el("label", "lab-label lab-label--short", "Fog"), fog.root);
-fog.root.classList.add("lab-grow");
-playersMisc.append(fogRow, randomHero.root);
+const playersMisc = el("div", "lab-plus");
+playersMisc.append(plusCheck.root, el("p", "lab-dim lab-note", "Every computer seat plays Computer+ instead of Blizzard's AI. On a custom map with no Computer+ of its own they play Blizzard's anyway."));
 const presetRow = el("div", "lab-row lab-row--end");
 const loadPreset = createGlueButton({ label: "Load preset…", hotkey: "L", onClick: () => void doLoadPreset() });
 const savePreset = createGlueButton({ label: "Save preset…", hotkey: "V", onClick: () => void doSavePreset() });
@@ -164,24 +170,46 @@ const row = (label: string, ...kids: HTMLElement[]): HTMLElement => {
 };
 const hint = (text: string): HTMLElement => el("p", "lab-dim lab-hint", text);
 
+/** The most repeats a round of `matches` may have under the batch ceiling. */
+const maxRepeat = (): number => Math.max(0, Math.floor(MAX_RUNS / batch.matches) - 1);
 const matches = createField({
-  number: { min: 1, max: MAX_RUNS },
-  stepper: true,
-  onChange: (v) => { batch.runs = Number(v); if (batch.concurrency > batch.runs) atOnce.value = String((batch.concurrency = batch.runs)); changed(); },
-});
-const atOnce = createField({
   number: { min: 1, max: MAX_AT_ONCE },
   stepper: true,
-  onChange: (v) => { batch.concurrency = Math.min(Number(v), batch.runs); atOnce.value = String(batch.concurrency); changed(); },
+  onChange: (v) => {
+    batch.matches = Math.max(1, Math.min(MAX_AT_ONCE, Number(v) || 1));
+    matches.value = String(batch.matches);
+    if (batch.repeat > maxRepeat()) repeat.value = String((batch.repeat = maxRepeat()));
+    paintSeeds();
+    changed();
+  },
 });
-const atOnceHint = hint("");
-const seed = createField({
-  onInput: (v) => { readSeedField(v); changed(false); },
-  onChange: (v) => { readSeedField(v); changed(); },
+const matchesHint = hint("");
+const repeat = createField({
+  number: { min: 0, max: MAX_RUNS - 1 },
+  stepper: true,
+  onChange: (v) => {
+    batch.repeat = Math.max(0, Math.min(maxRepeat(), Number(v) || 0));
+    repeat.value = String(batch.repeat);
+    paintSeeds();
+    changed();
+  },
 });
-const seedRule = createSelect<SeedRule>({ options: RULES, onChange: (v) => { batch.seeds.rule = v; paintSeedField(); changed(); } });
-seedRule.root.classList.add("lab-grow");
-seed.root.classList.add("lab-grow");
+/** A gold "i" that raises the kit's tooltip slab on hover or focus (lucide's Info glyph). */
+function infoTip(title: string, body: string): HTMLElement {
+  const tip = el("span", "lab-tip");
+  tip.tabIndex = 0;
+  tip.setAttribute("aria-label", `${title}: ${body}`);
+  const slab = el("span", "ow3-tooltip");
+  slab.append(el("span", "ow3-tooltip__title", title), el("span", "ow3-tooltip__body", body));
+  tip.append(lucideIcon(Info), slab);
+  return tip;
+}
+const repeatTip = infoTip(
+  "Repeat",
+  "When every match of a round has finished, play another round of the same number of matches — this many more times. 0 plays one round. Each round takes its own seeds below.",
+);
+/** One row per round — the first, then each repeat: random seeds, or the seeds typed for it. */
+const seedRows = el("div", "lab-seeds");
 const speedSlider = createSlider({
   min: MIN_SPEED,
   max: MAX_SPEED,
@@ -231,17 +259,15 @@ const outReplay = createCheck("Replay (.o3r) for every match", { onChange: (v) =
 const outLog = createCheck("Match log and score table", { onChange: (v) => { batch.outputs.matchLog = v; changed(); } });
 const outCombat = createCheck("Combat log: every hit, its kind and damage", { onChange: (v) => { batch.outputs.combatLog = v; changed(); } });
 const outScript = createCheck("Map script report (unknown natives, crashed threads)", { onChange: (v) => { batch.outputs.script = v; changed(); } });
-const outVerify = createCheck("Verify each replay by playing it back", { onChange: (v) => { batch.outputs.verifyPlayback = v; changed(); } });
 
 const minutesRow = row("Stop after", minutes.root, el("span", "lab-dim", "game minutes"));
 const speedRow = row("Game speed", speedSlider.root, speedNum.root, el("span", "lab-dim", "%"));
 runPanel.append(
   el("h2", "", "Run"),
-  row("Matches", matches.root),
-  row("At once", atOnce.root),
-  atOnceHint,
-  row("Seed", seed.root),
-  row("", seedRule.root),
+  row("Matches", matches.root, el("span", "lab-dim", "at once")),
+  matchesHint,
+  row("Repeat", repeat.root, el("span", "lab-dim", "more rounds"), repeatTip),
+  seedRows,
   speedRow,
   hint("A ceiling, 100–10000%. The match is the same at any speed."),
   minutesRow,
@@ -252,7 +278,6 @@ runPanel.append(
   outLog.root,
   outCombat.root,
   outScript.root,
-  outVerify.root,
 );
 setupView.append(mapPanel, playersPanel, runPanel);
 
@@ -301,36 +326,60 @@ function changed(paintAll = true): void {
   rememberTimer = window.setTimeout(() => void lab?.remember({ ...batch, outDir }), 300);
 }
 
-function readSeedField(v: string): void {
-  if (batch.seeds.rule === "list") {
-    const list = v.split(/[\s,;]+/).map((s) => Number.parseInt(s, 10)).filter(Number.isFinite);
-    batch.seeds.list = list;
-    seed.setInvalid(!list.length);
-    if (list.length) batch.runs = list.length;
-    matches.value = String(batch.runs);
-    return;
+/** The numbers typed in a seed box: whole numbers, split on spaces, commas or semicolons. */
+const parseSeeds = (v: string): number[] => v.split(/[\s,;]+/).filter(Boolean).map((t) => Number.parseInt(t, 10)).filter(Number.isFinite);
+const roundName = (r: number): string => (r === 0 ? "Seeds" : `Repeat ${r}`);
+/** A typed round's trouble, or null: it must give exactly one seed per match. */
+function seedTrouble(r: number): string | null {
+  const e = batch.seeds[r];
+  if (e === "random" || e === undefined) return null;
+  const words = (seedDrafts[r] ?? "").split(/[\s,;]+/).filter(Boolean);
+  if (words.some((w) => !/^-?\d+$/.test(w))) return `${roundName(r)}: whole numbers only`;
+  if (e.length !== batch.matches) return `${roundName(r)}: type ${batch.matches} seed${batch.matches === 1 ? "" : "s"}, one per match`;
+  return null;
+}
+
+/** The seed rows, one per round. A round that has none yet is random; a round past the repeat
+ *  count is dropped (its typed seeds kept in the drafts, in case the count comes back). */
+function paintSeeds(): void {
+  const rounds = batch.repeat + 1;
+  batch.seeds = Array.from({ length: rounds }, (_, r) => batch.seeds[r] ?? "random");
+  seedRows.replaceChildren();
+  for (let r = 0; r < rounds; r++) {
+    const typedNow = batch.seeds[r] !== "random";
+    const field = createField({
+      value: seedDrafts[r] ?? "",
+      placeholder: `${batch.matches} seed${batch.matches === 1 ? "" : "s"}: ${Array.from({ length: Math.min(batch.matches, 3) }, (_, k) => 1337 + k).join(", ")}${batch.matches > 3 ? ", …" : ""}`,
+      onInput: (v) => { seedDrafts[r] = v; batch.seeds[r] = parseSeeds(v); mark(); changed(false); },
+      onChange: (v) => { seedDrafts[r] = v; batch.seeds[r] = parseSeeds(v); mark(); changed(); },
+    });
+    field.root.classList.add("lab-grow");
+    const mode = createSelect<SeedMode>({
+      options: SEED_MODES,
+      value: typedNow ? "typed" : "random",
+      onChange: (v) => {
+        batch.seeds[r] = v === "random" ? "random" : parseSeeds(seedDrafts[r] ?? "");
+        paintSeeds();
+        changed();
+      },
+    });
+    mode.root.classList.add("lab-seed-mode");
+    const mark = (): void => field.setInvalid(!!seedTrouble(r));
+    // The typed seeds take a line of their own under the round's menu: a round of eight wants room.
+    seedRows.append(row(roundName(r), mode.root));
+    if (typedNow) seedRows.append(row("", field.root));
+    mark();
   }
-  const n = Number.parseInt(v, 10);
-  seed.setInvalid(!Number.isFinite(n));
-  if (Number.isFinite(n)) batch.seeds.base = n;
 }
 
-function paintSeedField(): void {
-  const list = batch.seeds.rule === "list";
-  seed.value = list ? (batch.seeds.list ?? []).join(", ") : String(batch.seeds.base);
-  seed.input.placeholder = list ? "1337, 2001, 4242" : "";
-  matches.setDisabled(list);
-  if (list && batch.seeds.list?.length) matches.value = String((batch.runs = batch.seeds.list.length));
-  seed.setInvalid(list && !batch.seeds.list?.length);
-}
+const totalRuns = (): number => batch.matches * (batch.repeat + 1);
 
-/** The seeds the runs will get, as the runner expands them (runner/batch.mjs `seedsFor`). */
+/** The matches and their seeds, in words, for the summary line. */
 function seedsText(): string {
-  const { rule, base, list } = batch.seeds;
-  if (rule === "same") return `seed <b>${base}</b> ×${batch.runs}`;
-  if (rule === "count") return batch.runs === 1 ? `seed <b>${base}</b>` : `seeds <b>${base}–${base + batch.runs - 1}</b>`;
-  if (rule === "list") return `seeds <b>${(list ?? []).join(", ")}</b>`;
-  return `<b>${batch.runs}</b> random seeds`;
+  const rounds = batch.repeat + 1;
+  const typed = batch.seeds.filter((e) => e !== "random").length;
+  const seeds = !typed ? "random seeds" : typed === rounds ? "your seeds" : "your seeds and random ones";
+  return `<b>${batch.matches}</b> at once${rounds > 1 ? ` × <b>${rounds}</b> rounds` : ""} · ${seeds}`;
 }
 
 /** The number of matches this machine can hold at once: one core is left for the shell, and the
@@ -344,10 +393,10 @@ function suggested(): number {
 function paintSeatHints(): void {
   const n = suggested();
   const gb = (b: number): string => `${(b / 1024 ** 3).toFixed(1)} GB`;
-  atOnceHint.textContent = info
-    ? `${info.cores} cores, ${gb(info.freeMem)} free: up to ${n} suggested (~${gb(info.instanceBytes)} each).`
+  matchesHint.textContent = info
+    ? `${info.cores} cores, ${gb(info.freeMem)} free: up to ${n} at once suggested (~${gb(info.instanceBytes)} each).`
     : "";
-  atOnceHint.classList.toggle("lab-warn", batch.concurrency > n);
+  matchesHint.classList.toggle("lab-warn", batch.matches > n);
 }
 
 function paintSummary(): void {
@@ -367,7 +416,8 @@ function paintSummary(): void {
   startBtn.setDisabled(!!why);
   startBtn.button.title = why ?? "";
   const sub = startBtn.button.querySelector(".ow3-glue-btn__sub");
-  if (sub) sub.textContent = running ? "running…" : why ?? `${batch.runs} match${batch.runs === 1 ? "" : "es"}, ${Math.min(batch.concurrency, batch.runs)} at once`;
+  const rounds = batch.repeat + 1;
+  if (sub) sub.textContent = running ? "running…" : why ?? `${totalRuns()} match${totalRuns() === 1 ? "" : "es"}, ${batch.matches} at once${rounds > 1 ? ` × ${rounds}` : ""}`;
   runsTab.setLabel(runs.length ? `Runs (${runs.filter((r) => isEnded(r)).length}/${runs.length})` : "Runs");
   again.setDisabled(running || !!why || !runs.length);
   stopAll.setDisabled(!running);
@@ -380,7 +430,10 @@ function startBlocker(): string | null {
   if (!batch.job.map) return "Choose a map";
   if (!mapInfo) return mapError ? "The map cannot be read" : "Reading the map…";
   if (!batch.job.slots.some((s) => s.controller !== "closed") && !mapInfo.slots.some((s) => s.controller === "computer")) return "Seat at least one player";
-  if (batch.seeds.rule === "list" && !batch.seeds.list?.length) return "Type the seeds";
+  for (let r = 0; r <= batch.repeat; r++) {
+    const t = seedTrouble(r);
+    if (t) return t;
+  }
   if (!outDir) return "Choose a results folder";
   return null;
 }
@@ -480,12 +533,12 @@ function paintMapFacts(): void {
 
 // ── seats ──
 
-/** A fresh map's seats: the first two Computer+ (Normal), the rest closed — two is a match, and
+/** A fresh map's seats: the first two computers at Normal (Computer+ while its box is ticked), the rest closed — two is a match, and
  *  a twelve-seat map seated whole is twelve AIs nobody asked for. Computer+ is the developer's
  *  pick (runner/batch.mjs `DEFAULT_AI`); on a map it does not play it is Blizzard's AI anyway. */
 function defaultSeats(): BatchSlot[] {
   const users = (mapInfo?.slots ?? []).filter((s) => s.controller === "user");
-  return users.map((s, i): BatchSlot => (i < 2 ? { id: s.id, controller: "computer", ai: "plus-normal", race: "random", team: teamIndex(s.id) } : { id: s.id, controller: "closed" }));
+  return users.map((s, i): BatchSlot => (i < 2 ? { id: s.id, controller: "computer", ai: aiFor("normal"), race: "random", team: teamIndex(s.id) } : { id: s.id, controller: "closed" }));
 }
 
 /** A remembered (or loaded) setup's seats, kept where the map still has the seat. */
@@ -535,10 +588,10 @@ function paintSeats(): void {
       continue;
     }
     const slot = batch.job.slots.find((x) => x.id === s.id) ?? { id: s.id, controller: "closed" as const };
-    const seatValue: Seat = slot.controller === "computer" ? slot.ai ?? "plus-normal" : slot.controller;
+    const seatValue: Seat = slot.controller === "computer" ? rungOf(slot.ai) : slot.controller;
     // The row's writer reads all three, so it is called through `write()` once they all exist.
     const onChange = (): void => write();
-    const seat: Select<Seat> = createSelect<Seat>({ options: SEATS, value: seatValue, onChange });
+    const seat: Select<Seat> = createSelect<Seat>({ options: seatOptions(usePlus), value: seatValue, onChange });
     const race = createSelect<Race>({ options: RACES, value: locked ? RACE_OF[s.defaultRace] ?? "random" : slot.race ?? "random", onChange });
     const team = createSelect<string>({ options: teams, value: String(locked ? s.team : slot.team ?? s.team), onChange });
     const sync = (): void => {
@@ -553,7 +606,7 @@ function paintSeats(): void {
       const next: BatchSlot =
         v === "closed" ? { id: s.id, controller: "closed" }
         : v === "idle" ? { id: s.id, controller: "idle", race: race.value, team: Number(team.value) }
-        : { id: s.id, controller: "computer", ai: v, race: race.value, team: Number(team.value) };
+        : { id: s.id, controller: "computer", ai: aiFor(v), race: race.value, team: Number(team.value) };
       batch.job.slots = [...batch.job.slots.filter((x) => x.id !== s.id), next].sort((a, b) => a.id - b.id);
       sync();
       changed();
@@ -619,30 +672,39 @@ function applyBatch(b: Batch): void {
     ...structuredClone(d ?? b),
     ...structuredClone(b),
     job: { ...structuredClone(d?.job ?? b.job), ...structuredClone(b.job) },
-    seeds: { ...structuredClone(d?.seeds ?? b.seeds), ...structuredClone(b.seeds) },
     outputs: { ...structuredClone(d?.outputs ?? b.outputs), ...structuredClone(b.outputs) },
   };
   if (b.outDir) outDir = b.outDir;
   batch.outDir = undefined;
+  // A setup kept before rounds and per-round seeds: one round of its "at once", random seeds.
+  const old = batch as unknown as { runs?: number; concurrency?: number };
+  if (typeof batch.matches !== "number") batch.matches = Math.max(1, Math.min(MAX_AT_ONCE, old.concurrency ?? old.runs ?? 4));
+  if (typeof batch.repeat !== "number") batch.repeat = 0;
+  if (!Array.isArray(batch.seeds)) batch.seeds = ["random"];
+  delete old.runs;
+  delete old.concurrency;
+  for (const k of ["fog", "randomHero"]) delete (batch.job as Record<string, unknown>)[k];
+  delete (batch.outputs as Record<string, unknown>).verifyPlayback;
+  seedDrafts = batch.seeds.map((e) => (e === "random" ? "" : e.join(", ")));
+  // The box says which AI the seats play: ticked unless every computer seat is Blizzard's.
+  const computers = batch.job.slots.filter((x) => x.controller === "computer");
+  usePlus = !computers.length || computers.some((x) => (x.ai ?? "plus-normal").startsWith("plus-"));
   paintAll();
 }
 
 function paintAll(): void {
-  matches.value = String(batch.runs);
-  atOnce.value = String(Math.min(batch.concurrency, batch.runs));
-  seedRule.value = batch.seeds.rule;
-  paintSeedField();
+  matches.value = String(batch.matches);
+  repeat.value = String(batch.repeat);
+  plusCheck.checked = usePlus;
+  paintSeeds();
   speedSlider.value = batch.job.speed;
   speedNum.value = String(batch.job.speed);
   minutes.value = String(batch.job.gameMinutes);
   folder.value = outDir;
-  fog.value = batch.job.fog;
-  randomHero.checked = batch.job.randomHero;
   outReplay.checked = batch.outputs.replay;
   outLog.checked = batch.outputs.matchLog;
   outCombat.checked = batch.outputs.combatLog;
   outScript.checked = batch.outputs.script;
-  outVerify.checked = batch.outputs.verifyPlayback;
   paintSeatHints();
   paintSummary();
 }
@@ -681,7 +743,7 @@ async function start(): Promise<void> {
 }
 
 const STATE_WORDS: Record<RunView["state"], string> = {
-  queued: "Queued", loading: "Loading", running: "Running", verifying: "Verifying", finished: "Finished",
+  queued: "Queued", loading: "Loading", running: "Running", finished: "Finished",
   failed: "Failed", crashed: "Crashed", hung: "Stopped responding", timeout: "Too long", stopped: "Stopped",
 };
 const END_WORDS: Record<string, string> = { decided: "", "script-ended": "map ended it", "time-limit": "time limit" };
@@ -689,9 +751,7 @@ const END_WORDS: Record<string, string> = { decided: "", "script-ended": "map en
 function resultText(r: RunView): string {
   if (r.state === "finished") {
     const parts = [r.winner && r.winner !== "no winner" ? r.winner : r.end === "time-limit" ? "no winner" : r.winner ?? "", END_WORDS[r.end ?? ""] ?? ""].filter(Boolean);
-    let text = `${parts.join(", ")} · ${clock(r.gameSeconds)}`;
-    if (r.playback) text += r.playback.partedAt === null ? ` · playback ${r.playback.passed}/${r.playback.checks} ok` : ` · playback PARTED at ${clock(r.playback.partedAt)}`;
-    return text;
+    return `${parts.join(", ")} · ${clock(r.gameSeconds)}`;
   }
   return r.reason ?? "";
 }
@@ -702,8 +762,8 @@ function paintRuns(): void {
   for (const r of runs) {
     const tr = el("tr");
     const ended = isEnded(r);
-    const bad = ended && (r.state !== "finished" || (r.playback && r.playback.partedAt !== null));
-    const state = el("span", `lab-state ${!ended ? "" : bad ? "lab-bad" : "lab-ok"}`, r.state === "running" && r.phase === "verifying" ? "Verifying" : STATE_WORDS[r.state] ?? r.state);
+    const bad = ended && r.state !== "finished";
+    const state = el("span", `lab-state ${!ended ? "" : bad ? "lab-bad" : "lab-ok"}`, STATE_WORDS[r.state] ?? r.state);
     const bar = createProgressBar({ scale: 0.55 });
     bar.set(ended ? (r.state === "finished" ? 1 : Math.min(1, r.gameSeconds / limit)) : r.phase === "loading" || r.state === "queued" ? 0 : Math.min(1, r.gameSeconds / limit));
     const actions = el("td", "lab-actions");
@@ -737,15 +797,17 @@ function paintRuns(): void {
   const done = runs.filter(isEnded).length;
   const frac = runs.length ? runs.reduce((a, r) => a + (isEnded(r) ? 1 : Math.min(1, r.gameSeconds / limit)), 0) / runs.length : 0;
   total.set(frac);
-  total.setLabel(!runs.length ? "Not started" : done === runs.length ? `All matches finished${s ? ` in ${clock(s.wallSeconds)}` : ""}` : `Running ${runs.length - done} of ${runs.length}…`);
+  const rounds = s?.rounds ?? 1;
+  const roundNote = rounds > 1 ? ` · round ${s?.round ?? 1} of ${rounds}` : "";
+  total.setLabel(!runs.length ? "Not started" : done === runs.length ? `All matches finished${s ? ` in ${clock(s.wallSeconds)}` : ""}` : `${runs.length - done} of ${runs.length} to go${roundNote}…`);
   sFinished.value.textContent = `${done} / ${runs.length}`;
   const wins = Object.entries(s?.wins ?? {});
   sWins.value.textContent = wins.length ? wins.sort((a, b) => Number(a[0]) - Number(b[0])).map(([t, n]) => `T${t}: ${n}`).join(" · ") : done ? "none" : "—";
   const problems = Object.entries(s?.problems ?? {});
   sProblems.value.textContent = problems.length ? problems.map(([k, n]) => `${n} ${k}`).join(", ") : "none";
   sProblems.value.className = problems.length ? "lab-bad" : "lab-ok";
-  // Only a same-seed batch asks the question (the "determinism check" seed rule).
-  sDeterminism.root.hidden = batch.seeds.rule !== "same";
+  // Only runs that SHARE a seed ask the question: a seed typed twice is a determinism check.
+  sDeterminism.root.hidden = new Set(runs.map((r) => r.seed)).size === runs.length;
   sDeterminism.value.textContent = s?.determinismText || "—";
   paintSummary();
 }
@@ -778,7 +840,7 @@ async function boot(): Promise<void> {
   show("setup");
   bindHotkeys(document);
   if (!lab) {
-    batch = { version: 1, job: { map: "", speed: 4000, fog: "unexplored", randomHero: false, gameMinutes: 40, slots: [] }, runs: 4, concurrency: 4, seeds: { rule: "count", base: 1337 }, wallMinutes: 15, outputs: { replay: true, matchLog: true, combatLog: false, script: true, verifyPlayback: false } };
+    batch = { version: 1, job: { map: "", speed: 4000, gameMinutes: 40, slots: [] }, matches: 4, repeat: 0, seeds: ["random"], wallMinutes: 15, outputs: { replay: true, matchLog: true, combatLog: false, script: true } };
     paintAll();
     paintMapList();
     return;

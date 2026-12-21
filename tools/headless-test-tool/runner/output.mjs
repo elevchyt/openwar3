@@ -60,6 +60,7 @@ export function resultRow(run) {
   const r = run.result;
   return {
     run: run.index,
+    round: run.round ?? 1,
     seed: run.seed,
     state: run.state,
     end: r?.end ?? null,
@@ -78,7 +79,6 @@ export function resultRow(run) {
     })),
     scriptLines: (r?.script ?? []).length,
     scriptErrors: (r?.script ?? []).filter((l) => l.level === "error").length,
-    playback: r?.playback ?? null,
     files: run.files ?? {},
   };
 }
@@ -91,14 +91,13 @@ const csvCell = (v) => {
 /** results.csv: one line per run, one per PLAYER beside it would be a second table; the flat file
  *  carries the run and its winner, and results.json carries everything. */
 export function resultsCsv(rows) {
-  const head = ["run", "seed", "state", "end", "reason", "game_seconds", "game_clock", "wall_seconds", "winner", "winning_teams", "script_lines", "script_errors", "playback"];
+  const head = ["run", "round", "seed", "state", "end", "reason", "game_seconds", "game_clock", "wall_seconds", "winner", "winning_teams", "script_lines", "script_errors"];
   const lines = [head.join(",")];
   for (const r of rows) {
-    const pb = r.playback ? (r.playback.partedAt === null ? `${r.playback.passed}/${r.playback.checks} ok` : `parted at ${clock(r.playback.partedAt)}`) : "";
     lines.push([
-      r.run, r.seed, r.state, r.end, r.reason, Math.round(r.gameSeconds), clock(r.gameSeconds),
+      r.run, r.round ?? 1, r.seed, r.state, r.end, r.reason, Math.round(r.gameSeconds), clock(r.gameSeconds),
       r.wallSeconds === null ? "" : Math.round(r.wallSeconds), r.winner, r.winningTeams.join(" "),
-      r.scriptLines, r.scriptErrors, pb,
+      r.scriptLines, r.scriptErrors,
     ].map(csvCell).join(","));
   }
   return `${lines.join("\n")}\n`;

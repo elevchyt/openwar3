@@ -20304,21 +20304,6 @@ export class MapViewerScene {
     return this.replayRecorder ? [...this.replayRecorder.snapshot().checks] : [];
   }
 
-  /** HEADLESS: a replay being played back — how far its state checks have been compared, and
-   *  where it parted from the recording (the tool's "verify each replay"). Null when none is. */
-  headlessPlayback(): { tick: number; lastTick: number; passed: number; checks: number; partedAt: number | null; paused: boolean } | null {
-    const p = this.replayPlayback;
-    if (!p) return null;
-    return {
-      tick: this.simTick - this.replayTick0,
-      lastTick: p.lastTick,
-      passed: p.checked,
-      checks: p.replay.checks.length,
-      partedAt: p.divergedAt,
-      paused: this.replayPaused,
-    };
-  }
-
   /**
    * The MATCH LOG, once a frame: open it the first frame the match is really running (the start
    * gate down, on the machine whose sim steps — a LAN client's world is a fog-limited copy and

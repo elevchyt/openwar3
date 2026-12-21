@@ -103,9 +103,6 @@ body {
   color: var(--ow3-gold);
   text-shadow: 1px 1px 0 #000;
 }
-.lab-label--short {
-  flex-basis: 40px;
-}
 .lab-grow {
   flex: 1;
   min-width: 0;
@@ -201,16 +198,6 @@ body {
   display: block;
   padding: 6px 10px;
   color: var(--ow3-disabled);
-}
-.lab-split {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 18px;
-  margin-top: 10px;
-  align-items: center;
-}
-.lab-split .ow3-check {
-  margin: 0 0 9px;
 }
 
 /* Footer */
@@ -333,4 +320,51 @@ body {
 }
 .lab-setup > .lab-panel:last-child {
   scrollbar-width: thin;
+}
+
+/* The Computer+ box under the seats (main.ts `plusCheck`), where Fog and Random hero were. */
+.lab-plus {
+  margin-top: 10px;
+}
+.lab-plus .ow3-check {
+  margin: 0 0 4px;
+}
+
+/* A gold "i" beside a field that raises the kit's tooltip slab (main.ts `infoTip`). Hung under
+   the glyph and to its left: above it, the Run panel's own scroll box would clip the slab. */
+.lab-tip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  color: #c8a64a;
+  outline: none;
+}
+.lab-tip svg {
+  width: 17px;
+  height: 17px;
+}
+.lab-tip:hover,
+.lab-tip:focus-visible {
+  color: #ffcc00;
+}
+.lab-tip .ow3-tooltip {
+  left: auto;
+  right: -6px;
+  bottom: auto;
+  top: calc(100% + 6px);
+  width: 250px;
+  transform: translateY(-4px);
+}
+.lab-tip:hover .ow3-tooltip,
+.lab-tip:focus-visible .ow3-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition-delay: 0s;
+}
+
+/* One row per round's seeds (main.ts `paintSeeds`). */
+.lab-seed-mode {
+  flex: none;
+  width: 9.5em;
 }
