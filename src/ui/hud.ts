@@ -1989,13 +1989,26 @@ export class GameHud {
     }
   }
 
+  /**
+   * Take the interface off the screen (`ShowInterface(false)`, the letterbox) — all of it but
+   * the MESSAGE column. A line the map prints is not part of the console: the game goes on
+   * showing `DisplayTimedTextToPlayer` text under the bars, and a map's opening cinematic is
+   * very often narrated that way and no other. Founders of the North's whole introduction and
+   * tutorial are `DisplayTimedTextToForce` lines printed inside `CinematicModeBJ(true)`; with
+   * the root hidden outright they were written into a column nobody could see, and the first
+   * line a player read was the one printed after the bars lifted.
+   */
   hide(): void {
-    this.root.hidden = true;
+    this.off = true;
+    this.root.classList.add("hud-off");
   }
 
   show(): void {
-    this.root.hidden = false;
+    this.off = false;
+    this.root.classList.remove("hud-off");
   }
+  /** `hide()` is in force: nothing of the HUD but the message column is on screen. */
+  private off = false;
 
   /** An armed order was executed (or cancelled) — release the button state. */
   clearOrderMode(): void {
@@ -2003,7 +2016,7 @@ export class GameHud {
   }
 
   frame(dtMs: number): void {
-    if (this.root.hidden) return;
+    if (this.off) return;
     this.syncCheatPanel();
     // A stopped world greys the WHOLE console — the command card, the pockets, the hero
     // portraits, the selection and the queue all wear their DIS* art until it moves again —
@@ -2100,7 +2113,7 @@ export class GameHud {
    *  card can follow it in the same tick instead of trailing the sim by a frame.
    *  Priming `lastSelId` keeps frame() from redoing the work a moment later. */
   private refreshSelectionNow(): void {
-    if (this.root.hidden) return;
+    if (this.off) return;
     this.lastSelId = this.selectionId();
     this.textT = 0;
     this.updateTexts();
@@ -2267,7 +2280,7 @@ export class GameHud {
   }
 
   private onKey = (e: KeyboardEvent): void => {
-    if (this.root.hidden) return;
+    if (this.off) return;
     // A cinematic owns the keyboard too. The letterbox usually hides the console (so the line
     // above already caught it), but EnableUserControl(false) and ShowInterface(false) are
     // different natives — a transmission during ordinary play leaves the console up while the
@@ -2977,7 +2990,7 @@ export class GameHud {
    */
   minimapWorldAt(clientX: number, clientY: number, clamped = false): [number, number] | null {
     const view = this.minimapView;
-    if (!view || !view.isConnected || this.root.hidden) return null;
+    if (!view || !view.isConnected || this.off) return null;
     const rect = view.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     let u = (clientX - rect.left) / rect.width;
@@ -4608,7 +4621,7 @@ export class GameHud {
    *  place, for the gamepad's actions that have no key to go through `onKey` with. `talking` is
    *  the chat line's own question, and a stopped match is no bar to that one. */
   acceptsInput(talking = false): boolean {
-    if (this.root.hidden || !this.driver.controlEnabled()) return false;
+    if (this.off || !this.driver.controlEnabled()) return false;
     const body = document.body.classList;
     return !body.contains("game-menu-open") && (talking || !body.contains("game-paused")) && !anyModalOpen();
   }
@@ -4643,7 +4656,7 @@ export class GameHud {
 
   /** Start the selector over when the selection or the card page changes, and paint it. */
   private syncPadCard(): void {
-    const sel = gamepadPaired() && !this.root.hidden ? this.driver.selection() : null;
+    const sel = gamepadPaired() && !this.off ? this.driver.selection() : null;
     const page = sel ? this.driver.cardPage() : "";
     const key = sel ? `${sel.id}|${page}` : "";
     if (key !== this.padKey) {

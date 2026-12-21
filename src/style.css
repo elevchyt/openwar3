@@ -786,6 +786,10 @@ body.in-game .menu-panel { display: none; }
   pointer-events: none;
   z-index: 4;
 }
+/* ShowInterface(false): everything in the HUD goes but the message column (GameHud.hide). */
+.hud.hud-off > :not(.hud-msgcol) {
+  display: none !important;
+}
 .hud-msglog {
   display: flex;
   flex-direction: column;
