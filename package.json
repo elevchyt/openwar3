@@ -110,8 +110,11 @@
       "dist/**/*",
       "electron/**/*",
       "server/**/*",
+      "tools/headless-test-tool/shell/**/*",
+      "tools/headless-test-tool/runner/**/*",
       "package.json"
     ],
+    "afterPack": "packaging/after-pack.cjs",
     "directories": {
       "output": "release",
       "buildResources": "build"

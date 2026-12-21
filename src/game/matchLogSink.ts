@@ -6,6 +6,10 @@ import type { MatchLogSink } from "./matchLog";
 
 /** The sink this build has: the dev server's, the desktop shell's, or none. */
 export function matchLogSink(): MatchLogSink | null {
+  // A HEADLESS instance (src/headlessBoot.ts) hands its log to the test tool, which writes it
+  // beside the match's replay in the batch's own folder.
+  const headless = (window as unknown as { ow3headless?: { matchLog?: MatchLogSink } }).ow3headless?.matchLog;
+  if (headless) return headless;
   const native = (window as unknown as { ow3native?: { matchLog?: { begin(map: string): Promise<string | null>; append(id: string, text: string): void; end(id: string): Promise<unknown> } } }).ow3native?.matchLog;
   if (import.meta.env.DEV) {
     const post = (path: string, body: unknown): Promise<Record<string, unknown> | null> =>

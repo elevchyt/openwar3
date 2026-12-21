@@ -41,6 +41,23 @@ const here = dirname(fileURLToPath(import.meta.url));
  *  own files in `Chromium/` under it (electron/dataDir.mjs). Arranged before ANYTHING asks for a
  *  path, because the engine's half only moves before `ready`. */
 const DATA_DIR = arrangeDataDir(app, { warn: (msg) => console.warn(`[data] ${msg}`) });
+
+/** The HEADLESS TEST TOOL (docs/headless-tests.md, tools/headless-test-tool/): `--test-lab` opens
+ *  its window, `--headless-batch <batch.json>` runs a batch with no window at all. Either way this
+ *  launch is not the game: no game window, no beacon, no updater. It keeps its OWN browser-engine
+ *  folder (`headless-tests/Chromium/`), so it can run beside a game that is already open — two
+ *  processes on one Chromium profile fight over its databases. Read here, before `ready`, because
+ *  that is the only time the engine's folder can still move. */
+const TOOL_MODE = process.argv.includes("--headless-batch") ? "cli" : process.argv.includes("--test-lab") ? "lab" : null;
+if (TOOL_MODE) {
+  // A 32-bit process cannot hold more than one or two instances (docs/headless-tests.md), so the
+  // i386 AppImage and the 32-bit Windows app leave the tool out rather than half-run it.
+  if (process.arch === "ia32") {
+    console.error("openwar3: the headless test tool needs the 64-bit app.");
+    app.exit(2);
+  }
+  app.setPath("userData", join(DATA_DIR, "headless-tests", "Chromium"));
+}
 const DIST = join(here, "..", "dist");
 
 /** The icon the WINDOW wears, for the places Linux asks the running process for one rather than
@@ -49,6 +66,8 @@ const DIST = join(here, "..", "dist");
  *  ignore this. It is read out of `dist/` because that is what electron-builder packages —
  *  `build/` is build INPUT and never ships — and tools/make-icon.mjs writes both. */
 const WINDOW_ICON = join(DIST, "icon-512.png");
+/** …and the headless test tool's (TOOL_MODE below), the same wordmark with a flask on it. */
+const TOOL_ICON = join(DIST, "headless-tests-256.png");
 
 /** The scheme the page reads the player's install through (electron/install.mjs). It is NOT a
  *  server: it lives inside this app's session, so the bytes never touch a socket and no other
@@ -194,6 +213,10 @@ const { RENDERER, EXPERIMENTAL_FAILED } = (() => {
     renderer = "webgl";
     failed = true;
   }
+  // The test tool draws NOTHING (src/headlessBoot.ts), so it takes the CPU rasteriser whatever
+  // the game uses: a dozen hidden WebGL contexts are a dozen GPU contexts for no picture, and the
+  // game's own Experimental trial must not be started — or failed — by a launch that is not it.
+  if (TOOL_MODE) return { RENDERER: "software", EXPERIMENTAL_FAILED: false };
   // `softwareGl: undefined` drops the old key: the store merges, and JSON leaves undefined out.
   const next = { renderer, rendererTrial: renderer === "experimental", softwareGl: undefined };
   if (saved.renderer !== next.renderer || saved.rendererTrial !== next.rendererTrial || "softwareGl" in saved) writeSettings(next);
@@ -334,6 +357,43 @@ async function watchInVersion(mainWin, request) {
     removeSandbox(dir, { warn });
     throw err;
   }
+}
+
+/**
+ * Watch a replay of THIS version in a window of its own (the test tool's Watch replay,
+ * tools/headless-test-tool/shell/tool.mjs): the same replay window `watchInVersion` opens, on
+ * this app's own page rather than a downloaded bundle. In-memory session, the install by its
+ * scheme, the replay bridge and nothing else.
+ */
+function openLocalReplay(pageUrl, bytes, parent) {
+  const partition = `ow3replay-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const ses = session.fromPartition(partition);
+  ses.protocol.handle(INSTALL_SCHEME, (req) => serveInstall(currentInstall().path, req));
+  const win = new BrowserWindow({
+    width: 1600,
+    height: 900,
+    backgroundColor: "#000000",
+    title: "OpenWar3 — Replay",
+    ...(existsSync(WINDOW_ICON) ? { icon: WINDOW_ICON } : {}),
+    show: false,
+    webPreferences: { partition, preload: join(here, "replayPreload.cjs"), nodeIntegration: false, contextIsolation: true },
+  });
+  win.setMenu(null);
+  const id = win.webContents.id;
+  const origin = new URL(pageUrl).origin;
+  replayWindows.set(id, { bytes, options: {}, version: app.getVersion() });
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (e, target) => {
+    if (new URL(target).origin !== origin) e.preventDefault();
+  });
+  win.on("closed", () => {
+    replayWindows.delete(id);
+    void ses.clearStorageData().catch(() => {});
+  });
+  win.once("ready-to-show", () => win.show());
+  parent?.once("closed", () => { if (!win.isDestroyed()) win.close(); });
+  void win.loadURL(pageUrl);
+  return { opened: true };
 }
 
 /** May `target` be handed to the OS's browser? Web and mail links only. */
@@ -537,6 +597,51 @@ app.whenReady().then(async () => {
   // rather than captured, so choosing a different folder takes effect without a relaunch.
   protocol.handle(INSTALL_SCHEME, (request) => serveInstall(currentInstall().path, request));
 
+  // The replay windows' bridge (electron/replayPreload.cjs) — another version's, or the test
+  // tool's Watch replay in this one.
+  ipcMain.on("ow3replay:boot", (event) => {
+    const s = replayWindows.get(event.sender.id);
+    event.returnValue = s ? { options: s.options, version: s.version, contract: SHELL_CONTRACT, maxFps: MAX_FPS } : null;
+  });
+  ipcMain.handle("ow3replay:replay", (event) => replayWindows.get(event.sender.id)?.bytes ?? null);
+  ipcMain.on("ow3replay:exit", (event) => {
+    if (replayWindows.has(event.sender.id)) BrowserWindow.fromWebContents(event.sender)?.close();
+  });
+
+  if (TOOL_MODE) {
+    // The page is served from this machine only: the tool has nothing to offer the network.
+    if (!existsSync(join(DIST, "index.html")) && !DEV_URL) {
+      console.error("openwar3: no build to serve. Run `pnpm build` first.");
+      app.exit(2);
+      return;
+    }
+    if (!DEV_URL) server = await startServer({ root: DIST, port: 0, host: "127.0.0.1" });
+    const pageUrl = DEV_URL ?? server.url;
+    // Loaded only in this mode, so the game's launch never reads the tool's files at all.
+    const { runTool } = await import("../tools/headless-test-tool/shell/tool.mjs");
+    const code = await runTool(TOOL_MODE, {
+      app, BrowserWindow, session, ipcMain, dialog, shell,
+      scheme: INSTALL_SCHEME,
+      serveInstall: (request) => serveInstall(currentInstall().path, request),
+      url: pageUrl,
+      dataDir: DATA_DIR,
+      // The tool wears its OWN icon (the wordmark with a flask, tools/make-icon.mjs), the one its
+      // launcher exe in the install folder wears, so its windows are told apart from the game's.
+      icon: existsSync(TOOL_ICON) ? TOOL_ICON : WINDOW_ICON,
+      installState: currentInstall,
+      openReplay: (bytes, parent) => openLocalReplay(pageUrl, bytes, parent),
+    }).catch((err) => {
+      console.error(`openwar3: ${err?.stack ?? err}`);
+      return 2;
+    });
+    if (code !== null) {
+      await server?.stop().catch(() => {});
+      server = null;
+      app.exit(code);
+    }
+    return;
+  }
+
   appIpc.handle("ow3:install-get", () => currentInstall());
   appIpc.handle("ow3:install-pick", async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog({
@@ -601,14 +706,6 @@ app.whenReady().then(async () => {
   });
   // …and the watching itself. Resolves once the replay window is up.
   appIpc.handle("ow3:replay-watch-version", (event, request) => watchInVersion(BrowserWindow.fromWebContents(event.sender), request));
-  ipcMain.on("ow3replay:boot", (event) => {
-    const s = replayWindows.get(event.sender.id);
-    event.returnValue = s ? { options: s.options, version: s.version, contract: SHELL_CONTRACT, maxFps: MAX_FPS } : null;
-  });
-  ipcMain.handle("ow3replay:replay", (event) => replayWindows.get(event.sender.id)?.bytes ?? null);
-  ipcMain.on("ow3replay:exit", (event) => {
-    if (replayWindows.has(event.sender.id)) BrowserWindow.fromWebContents(event.sender)?.close();
-  });
   appIpc.handle("ow3:vsync-get", () => readSettings().vsync !== false);
   appIpc.handle("ow3:vsync-set", (_event, on) => { writeSettings({ vsync: on === true }); });
   // …and the restart that applies it. Vsync is a launch switch (see VSYNC above), so the Options
@@ -741,6 +838,9 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
+  // The command line's windows are its hidden match windows, closed and opened between runs; it
+  // ends with its exit code (TOOL_MODE in whenReady), never because the last one closed.
+  if (TOOL_MODE === "cli") return;
   if (process.platform !== "darwin") app.quit();
 });
 

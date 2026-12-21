@@ -1,7 +1,8 @@
 // The MATCH LOG (docs/match-log.md): its writer's two limits (about 1 MB per file, nothing kept
 // past three days — electron/logStore.mjs) and the recorder's reading of a world
 // (src/game/matchLog.ts): the starting position is one line, not a flood of "built"/"trained";
-// births, completions, upgrades, hero levels and research are events; deaths name the killer.
+// births, completions, upgrades, hero levels and research are events; deaths name the killer;
+// every blow is counted into a COMBAT line, and written as a HIT line when the sink asks.
 //
 // Run: pnpm sim:test
 const { join } = require("node:path");
@@ -54,23 +55,25 @@ function check(what, got, want) {
   console.log("\n-- the recorder: what a second of world becomes ----------------------------------");
   globalThis.window = {};
   globalThis.addEventListener = () => {};
-  const { MatchLog, countList, clockText } = require(join(REPO, ".sim-build", "src", "game", "matchLog.js"));
+  const { MatchLog, countList, clockText, hitClockText, blowList } = require(join(REPO, ".sim-build", "src", "game", "matchLog.js"));
   check("the clock reads mm:ss", clockText(125.7), "02:05");
   check("…and h:mm:ss past an hour", clockText(3725), "1:02:05");
+  check("a HIT stamp has tenths", hitClockText(125.78), "02:05.7");
+  check("a blow list is most damage first", blowList(new Map([["melee", { hits: 3, damage: 30, kills: 0 }], ["Storm Bolt", { hits: 1, damage: 100, kills: 1 }]])), "Storm Bolt 1 hit 100 dmg (1 kill), melee 3 hits 30 dmg");
   check("a count list is biggest first", countList(new Map([["hpea", 1], ["hfoo", 3]]), (id) => id), "3 hfoo, 1 hpea");
 
   let clock = 0;
   const units = new Map();
   const research = new Map();
   const world = {
-    units, deathObserver: null,
+    units, deathObserver: null, damageObserver: null,
     stashOf: () => ({ gold: 500, lumber: 150 }),
     tech: { researchedBy: (p) => (p === 0 ? research : new Map()) },
   };
   const unit = (o) => ({ id: units.size + 1, owner: 0, hp: 100, building: null, isHero: false, isPeon: false, isSummon: false, isIllusion: false, level: 0, properName: "", ...o });
   const add = (o) => { const u = unit(o); units.set(u.id, u); return u; };
   const written = [];
-  const sink = { begin: async () => "id1", append: (_id, text) => written.push(...text.trim().split("\n")), end: async () => null };
+  const sink = { combat: true, begin: async () => "id1", append: (_id, text) => written.push(...text.trim().split("\n")), end: async () => null };
   const NAMES = { htow: "Town Hall", hkee: "Keep", hpea: "Peasant", hfoo: "Footman", hbar: "Barracks", Hpal: "Paladin", ogru: "Grunt", Rhme: "Iron Forged Swords" };
   const log = new MatchLog(sink, {
     clock: () => clock, world: () => world,
@@ -95,6 +98,13 @@ function check(what, got, want) {
   world.deathObserver(pal, grunt);
   clock = 4.5; log.update();
   const peasant = [...units.values()].find((u) => u.typeId === "hpea");
+  // Blows: a Grunt (P1, a unit of the world) swings at a Footman twice, the second one killing.
+  units.set(99, grunt);
+  const foot = [...units.values()].find((u) => u.typeId === "hfoo");
+  foot.hp = 12; world.damageObserver(foot, 14, 99, "melee", false);
+  foot.hp = -2; world.damageObserver(foot, 14, 99, "melee", true);
+  world.damageObserver(grunt, 90, pal.id, "spell AHtb", false);
+  units.delete(99);
   world.deathObserver(peasant, grunt);
   world.deathObserver({ ...peasant, id: 50 }, grunt);
   clock = 5.5; log.update();
@@ -116,6 +126,11 @@ function check(what, got, want) {
   check("STATUS blocks are written on close", body.some((l) => /STATUS P0 gold=500 lumber=150 food=5\/12/.test(l)), true);
   check("…and the closing lines", written.includes("# result: test"), true);
   check("the death hook is let go on close", world.deathObserver, null);
+  check("a blow is a HIT line, the life before and after", has(/^\[00:04\.5\] HIT P1 Grunt#99 -> P0 Footman#\d+ melee 14\.0 hp 26->12$/), true);
+  check("…the killing one says so", has(/HIT P1 Grunt#99 -> P0 Footman#\d+ melee 14\.0 hp 12->0 KILL$/), true);
+  check("…a spell's blow is named for the spell", has(/HIT P0 Paladin#\d+ -> P1 Grunt#99 AHtb 90\.0/), true);
+  check("COMBAT sums what each player dealt and took", body.filter((l) => /COMBAT P1/.test(l)), ["[00:05] COMBAT P1 dealt 28 in 2 hits: melee 2 hits 28 dmg (1 kill) · took 90 in 1 hits"]);
+  check("the damage hook is let go on close", world.damageObserver, null);
 
   console.log(failed ? `\n${failed} FAILED` : "\nall ok");
   process.exit(failed ? 1 : 0);

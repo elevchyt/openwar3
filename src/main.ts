@@ -1,6 +1,8 @@
 // First of all on Android: the native bridge (`window.ow3native`) every later module reads.
 import "./platform/android";
 import "./render/frameCap"; // first: the desktop app's 300 fps cap patches requestAnimationFrame
+// …or, in a HEADLESS instance (a hidden window of the test tool), a timer replaces it outright.
+import "./headless/pump";
 // The shared UI kit (packages/ui) first, so the game's own sheet can lay its pieces out.
 import "@openwar3/ui/fonts.css";
 import "@openwar3/ui/ui.css";
@@ -24,6 +26,8 @@ import { movieAvailable, playMovie } from "./ui/moviePlayer";
 import { mountCustomCampaignScreen } from "./ui/fdfCustomCampaign";
 import { mountViewReplayScreen, replayMapPath } from "./ui/fdfViewReplay";
 import { replayBoot, replayBridge } from "./replayBoot";
+import { headlessBoot } from "./headlessBoot";
+import { headlessBridge } from "./headless/bridge";
 import { patchLevel, setPatchLevel } from "./patches";
 import { decodeReplay, fnv64, type Replay, type ReplayView } from "./game/replay";
 import { replaySink } from "./game/replaySink";
@@ -176,6 +180,10 @@ let menuDebug: { dispose(): void } | null = null;
 // The page's audio. Built once the archives are mounted (every sound is read out of them)
 // and handed on to the match, so the menu and the game share one AudioContext.
 let sounds: SoundBoard | null = null;
+/** A HEADLESS instance (src/headlessBoot.ts): one match, nothing drawn, nothing heard, no menus. */
+const HEADLESS = headlessBridge() !== null;
+/** …and what it is told when its match leaves by itself (the map's EndGame). */
+let headlessExit: (() => void) | null = null;
 let glueAudio: GlueAudio | null = null;
 let meleeConfig: MeleeConfig | null = null; // consumed by the melee initializer (next)
 // The LIVE match's end of the wire, held here because the match outlives the screen that
@@ -235,10 +243,11 @@ async function enterMap(bytes: Uint8Array, name: string): Promise<string> {
   if (vfs) {
     show("map");
     if (!mapScene) mapScene = await MapViewerScene.create(mapCanvas, vfs, sounds);
+    if (HEADLESS) mapScene.setHeadless(true); // before `start` (MapViewerScene.headless)
     // F10 → End Game, or a Quit button — with the score table when the game it leaves is OVER.
     // …except in a REPLAY WINDOW (src/replayBoot.ts), which has no menu to go back to: leaving
     // the replay closes the window.
-    mapScene.onExit = (scores) => (replayBridge() ? replayBridge()!.exit() : exitToMenu(scores));
+    mapScene.onExit = (scores) => (HEADLESS ? headlessExit?.() : replayBridge() ? replayBridge()!.exit() : exitToMenu(scores));
     // A campaign chapter is completed when its script declares the local player the winner —
     // that, and only that, opens the next one.
     mapScene.onLocalVictory = () => {
@@ -1364,7 +1373,8 @@ async function startGame(
   // The map's bytes, read ONCE: the loading screen reads its art out of them first (a map may
   // import its own), and a `File` a browser handed us may not be readable a second time.
   const mapBytes = map instanceof Uint8Array ? map : new Uint8Array(await map.arrayBuffer());
-  const loading = await showLoadingScreen(info, config, mapBytes);
+  // A HEADLESS instance shows no screen and so waits on none (src/headlessBoot.ts).
+  const loading = HEADLESS ? null : await showLoadingScreen(info, config, mapBytes);
   if (gate && loading) {
     gate.onReady = (peer) => loading.setPeerReady(peer);
     // …including anyone who reported while the screen was still being built.
@@ -1497,12 +1507,16 @@ async function startGame(
     // keeps the gate above and the timed beat below.
     // …except a REPLAY, which is watched rather than played, and is played again from its start
     // every time the watcher goes back in time.
-    if (!link && loading && !config.replay) await loading.waitForKey();
-    else await wait(Math.max(MIN_FULL_BAR_MS, START_HOLD_MS - (performance.now() - tailStart)));
-    // Taken away only once the match has actually DRAWN a frame behind it, so the first thing the
-    // player sees is the map and never the black canvas it was on a moment ago.
-    await nextFrame();
-    await nextFrame();
+    if (HEADLESS) {
+      // Nobody is looking: the match begins the moment it is standing.
+    } else {
+      if (!link && loading && !config.replay) await loading.waitForKey();
+      else await wait(Math.max(MIN_FULL_BAR_MS, START_HOLD_MS - (performance.now() - tailStart)));
+      // Taken away only once the match has actually DRAWN a frame behind it, so the first thing the
+      // player sees is the map and never the black canvas it was on a moment ago.
+      await nextFrame();
+      await nextFrame();
+    }
   } finally {
     // The screen goes, and the match begins in the same breath — whatever happened. A load
     // that THREW must not leave a frozen, silent world behind a dead loading screen.
@@ -1889,6 +1903,8 @@ function mountInstall(load: GateLoad): void {
   // Audio: every sound comes out of the archives, so this is the first moment it can exist.
   // The gate button the player just pressed is also the gesture that opens the browser's
   // autoplay gate, so the theme can start with the menu.
+  // …except in a HEADLESS instance, which is heard by nobody: no board, so no sound is decoded.
+  if (HEADLESS) return;
   sounds = new SoundBoard(load.vfs);
   // Honour the volumes/toggles the player saved last time (issue #81) from the very first
   // sound — before the menu theme starts below, so it comes up at the chosen music volume.
@@ -1958,6 +1974,14 @@ startGamepad();
 const webgl = probeWebgl();
 if (!webgl.ok) {
   mountNoWebgl(ui, webgl);
+} else if (headlessBridge()) {
+  // A HEADLESS INSTANCE: one match off the test tool's job, nothing drawn (src/headlessBoot.ts).
+  void headlessBoot(headlessBridge()!, {
+    mountInstall,
+    startGame: (map, info, config, mapPath) => startGame(map, info, config, undefined, undefined, mapPath),
+    scene: () => mapScene,
+    onExit: (fn) => (headlessExit = fn),
+  });
 } else if (replayBridge()) {
   // A REPLAY WINDOW: another version's replay, opened by a later desktop app in this version's
   // own page (src/replayBoot.ts). It watches the one replay it is handed and nothing else.

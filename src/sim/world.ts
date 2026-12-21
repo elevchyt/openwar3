@@ -4991,6 +4991,20 @@ export class SimWorld {
   /** Told of every death as it happens, with the killer if it is still a unit — the match log's
    *  (src/game/matchLog.ts). Null, and never called, in a world nobody is recording. */
   deathObserver: ((victim: SimUnit, killer: SimUnit | undefined) => void) | null = null;
+  /** Told of every BLOW that takes life, as it lands — the match log's combat detail
+   *  (docs/match-log.md "Combat"): the struck unit, the life that came off (after armour, the
+   *  mana shield and every reduction), the source's id, what KIND of blow it was (`blowKind`),
+   *  and whether it was the killing one. Read-only — it must never change the match — and null,
+   *  never called, in a world nobody is recording. Only blows that pass through `landDamage`
+   *  are told: an attack, a spell's damage, a splash, an orb, a damage-over-time that lands as a
+   *  blow; a few drains and burns spend `hp` directly and are not. */
+  damageObserver: ((target: SimUnit, amount: number, sourceId: number, kind: string, killing: boolean) => void) | null = null;
+  /** What kind of blow is landing NOW, for `damageObserver`: the attack paths set it around
+   *  themselves ("melee", "missile", "splash" — `applyDamage`), and a melee swing's own extras
+   *  (an orb, a cleave, thorns) land as "on-hit" (`dealDamage`). A spell needs no setting: its
+   *  handler runs inside `casting`. Anything else — an aura, a burn, a damage-over-time — is
+   *  "effect". Never read by the sim. */
+  private blowKind = "";
   /** The same news for the REPLAY's state track (src/game/replayState.ts) — a slot of its own,
    *  because the match log opens and closes the one above on its own clock. */
   deathTap: ((victim: SimUnit, killer: SimUnit | undefined) => void) | null = null;
@@ -25849,6 +25863,25 @@ export class SimWorld {
     this.rngDraws = 0;
   }
 
+  /**
+   * Put the units back in ID ORDER — once, as the match begins (MapViewerScene.holdAtStart).
+   *
+   * Every per-unit pass of the step walks `units` in insertion order, and a unit placed by the
+   * MAP is inserted when the renderer ADOPTS it, which is when its MODEL arrives
+   * (RtsController.trySeed): the order a cold page and a warm one (its models already cached)
+   * fetch the art in. Its ID does not move — it is reserved by its place in the .doo — but its
+   * turn in the walk did, and the turn decides which number off the stream it gets: two critters
+   * whose first stroll is on the same step swap their rolls. A replay watched in the page that
+   * recorded it (the headless test tool's playback check, docs/headless-tests.md) parted at its
+   * first state check on exactly that — four critters, the same count of draws, different
+   * places. Sorting on the IDs the .doo fixes makes the walk the same however the art arrived.
+   */
+  sortUnitsById(): void {
+    const sorted = [...this.units.entries()].sort((a, b) => a[0] - b[0]);
+    this.units.clear();
+    for (const [id, u] of sorted) this.units.set(id, u);
+  }
+
   /** Draw from the match's seeded stream. For the few rolls that live just OUTSIDE the sim
    *  but still decide sim state — a hero's proper name, written onto the unit — so they
    *  come off the same reproducible sequence as damage and drops instead of Math.random. */
@@ -30224,6 +30257,18 @@ export class SimWorld {
   /** Land a melee strike. `w` is the slot it was swung with — a Gargoyle's ground claws and
    *  its air spit have different attack types, so the damage table must see the right one. */
   private dealDamage(attacker: SimUnit, target: SimUnit, w: SimWeapon, bonus = 0): void {
+    // What lands around the swing itself — an orb, a cleave, the target's thorns — is the swing's
+    // "on-hit" in the match log's combat detail (`blowKind`); the swing is "melee" inside it.
+    const outer = this.blowKind;
+    this.blowKind = "on-hit";
+    try {
+      this.dealDamageNow(attacker, target, w, bonus);
+    } finally {
+      this.blowKind = outer;
+    }
+  }
+
+  private dealDamageNow(attacker: SimUnit, target: SimUnit, w: SimWeapon, bonus: number): void {
     // Critical Strike (Blademaster passive AOcr): a chance to multiply the swing.
     // `bonus` is Wind Walk's Backstab Damage on the blow that broke the fade. It is added
     // AFTER the crit multiply — the two are independent bonuses on the same swing, and
@@ -30252,7 +30297,10 @@ export class SimWorld {
     // target was invulnerable to (or that an evade ate before this) shows no number.
     if (attacker.swingCrit && dealt > 0) this.pushCritTexts(target, dealt, attacker.swingCritMult ?? 0, attacker.swingCritEcho);
     // Cleaving Attack (Pit Lord passive ANca): splash a fraction to nearby enemies.
+    // Each extra below names itself for the match log's combat detail (`blowKind`).
+    this.blowKind = "cleave";
     if (dealt > 0) this.applyCleave(attacker, target, swing);
+    this.blowKind = "on-hit";
     // Vampiric Aura: the attacker heals for a fraction of the melee damage dealt — and shows
     // it. The drain's own one-shot (lifestealArtOf) plays on the unit that was healed, once
     // per blow that actually restored something: a Ghoul already at full life drinks nothing
@@ -30266,6 +30314,7 @@ export class SimWorld {
         this.spellEffects.push({ art: attacker.lifestealArt, x: attacker.x, y: attacker.y, targetId: attacker.id, z: 0 });
     }
     // Thorns Aura: the target returns a fraction of the damage to the attacker.
+    this.blowKind = "thorns";
     if (target.thorns > 0 && dealt > 0) this.landDamage(attacker, dealt * target.thorns, target.id, false);
     // Spiked Barricades (`Rosp`): "Surrounds Orc buildings with spikes that damage enemy melee
     // attackers" — the flat `rspi` per blow plus 1.31's `rspp` share of the blow itself. A
@@ -30273,11 +30322,16 @@ export class SimWorld {
     if (target.building && dealt > 0 && !w.ranged && target.building.constructionLeft <= 0 && this.hostile(target, attacker)) {
       const upg = this.upgradeBonuses(target);
       const back = upg.spikes + upg.spikesPct * swing;
+      this.blowKind = "spiked barricades";
       if (back > 0) this.landDamage(attacker, back, target.id, false);
     }
+    this.blowKind = "on-hit";
     if (dealt > 0) this.applyFrostArmorChill(attacker, target); // Frost Armor: the struck shield slows the striker
+    this.blowKind = "pulverize";
     if (dealt > 0 && attacker.swingPulverize) this.applyPulverize(attacker, target); // rolled when the swing began (see engage)
+    this.blowKind = "orb";
     this.applyOrbEffect(attacker, target, orb, dealt, connected); // the one orb this swing carried
+    this.blowKind = "on-hit";
     this.applyStrikePassives(attacker, target, w.attackType); // War Club's strikes, Freezing Breath
     this.applyPillage(attacker, target, dealt); // Pillage: gold off a struck enemy building
     // Bash: rolled when the swing began (see engage), spent here on the blow that landed — a
@@ -31098,6 +31152,17 @@ export class SimWorld {
   }
 
   private applyDamage(target: SimUnit, rawDamage: number, attackerId: number, attackType = AttackType.None, weaponSound = "", ranged = false, splash = false, bashBonus = 0): number {
+    // The blow's kind, for the match log's combat detail (`damageObserver`) — nothing else reads it.
+    const outer = this.blowKind;
+    this.blowKind = splash ? "splash" : ranged ? "missile" : "melee";
+    try {
+      return this.applyDamageNow(target, rawDamage, attackerId, attackType, weaponSound, ranged, splash, bashBonus);
+    } finally {
+      this.blowKind = outer;
+    }
+  }
+
+  private applyDamageNow(target: SimUnit, rawDamage: number, attackerId: number, attackType: AttackType, weaponSound: string, ranged: boolean, splash: boolean, bashBonus: number): number {
     this.lastAttackBlow = null;
     this.bashDealt = 0;
     // A Mirror Image illusion swings, connects, and does nothing: AOmi's DataB ("Damage
@@ -31988,6 +32053,10 @@ export class SimWorld {
       this.damageEvents.push({ target: eventInfo(target), source: this.blowSource(attackerId), amount });
     }
     target.hp -= amount;
+    if (this.damageObserver) {
+      const kind = this.casting ? `spell ${this.casting.def.id}` : this.blowKind || "effect";
+      this.damageObserver(target, amount, attackerId, kind, unitLifeDead(target.hp, target.maxHp));
+    }
     // Dead at the engine's threshold, about 0.405 life, and not at 0 (data/life.ts — Hive
     // "Facts Megathread" fact 45; issue #405). Every death in the sim is asked this way, so no
     // unit is ever left standing below it and "alive" stays `hp > 0` everywhere else.

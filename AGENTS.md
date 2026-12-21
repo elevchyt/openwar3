@@ -142,7 +142,7 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   player, cheats — stamped with the step AND the phase of the step, and re-simulated; a state hash
   every ten game seconds says whether it is still the same match (`?dev&replaycheck=10` and the
   dev build's `DUMP` section name the unit that parted). Two rules keep it exact and both were
-  found by it: the world does not STEP until the loading screen lifts (`beginMatch` holds it), and
+  found by it: the world does not STEP until the loading screen lifts (held from the moment `loadMap` makes it), and
   NOTHING in the sim may come into existence when a MODEL arrives — a foundation, a summon, a mine
   is made on its step (`spawnUnitNow`) and its body streams in behind; a fact the sim still takes
   from a model (a summon's spawn lock) is carried in the file as an input. A map's own `.ai` script
@@ -187,12 +187,31 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   `[mm:ss] P<n> …` record to `.logs/` (the repo's under `pnpm dev`, `<userData>/.logs/` in the
   desktop app; a plain web build writes nothing): births, buildings, upgrades, hero levels and
   deaths with the killer, research, Computer+ mode/target/build changes, chat, results, STATUS
-  blocks every 30 game s and the score screen at the close. It is cheap by construction — it
-  DIFFS the world once a game-second, and its one sim hook is `SimWorld.deathObserver` — and the
+  blocks every 30 game s (with a COMBAT line per player: blows dealt by kind — melee, missile,
+  splash, each spell by name — and taken) and the score screen at the close. It is cheap by
+  construction — it DIFFS the world once a game-second, and its two sim hooks are
+  `SimWorld.deathObserver` and `SimWorld.damageObserver` (read-only; a blow's kind is the sim's
+  `blowKind`, set by the attack paths around themselves) — and the
   ONE writer (logStore) caps a file at ~1 MB (rolling into `.partN.log`) and sweeps everything in
   `.logs/` older than three days. To test Computer+ at scale, boot an observed AI match and set
   the dev drawer's Cheats → **Sim Speed** pace (100–10 000 %, `setSpeedBoost`); a boosted frame
-  never steps for more than `BOOST_FRAME_MS`, then read the newest `.log`.
+  never steps for more than `BOOST_FRAME_MS`, then read the newest `.log`. For many matches at
+  once, use the headless test tool (next).
+- **Headless tests:** read [`docs/headless-tests.md`](docs/headless-tests.md) before touching
+  [`tools/headless-test-tool/`](tools/headless-test-tool/README.md), `src/headlessBoot.ts`,
+  `src/headless/` or the scene's `setHeadless`. `--test-lab` (on Windows, "OpenWar3 Headless
+  Tests.exe" in the install folder, `packaging/headless-tests-launcher.nsi`; no Start Menu entry)
+  opens a tool that runs many REAL matches at once in hidden windows of the game page,
+  nothing drawn, in ROUNDS (Matches at once, Repeat more rounds, a seed per match typed in a
+  round-by-match grid or left empty for a random one), Computer+ by default, at a Sim Speed, and writes each one's replay, match log, per-blow
+  `.combat.log` and script report into a folder the user picks; `--headless-batch batch.json
+  --out dir` is the same with no window (exit 0/1/2). The runner is plain Node and tested without
+  Electron. Same-seed runs with computer players are identical and replay clean, because of three
+  rules that hold everywhere: the world is HELD from the moment `loadMap` makes it (a frame in
+  the setup gap used to step it once, so step zero and every acquire scan's phase came out one
+  step late); the unit table is sorted by id when the hold lifts (`sortUnitsById`); and a
+  headless world waits for a summon's body before it steps again (`bodiesOwed`), because the
+  spawn lock is still read off the model. 64-bit only, about 1.4 GB per match.
 - **Direct links:** read [`docs/multiplayer.md`](docs/multiplayer.md) "Direct links (WebRTC)"
   before touching [`src/net/directLink.ts`](src/net/directLink.ts) or `matchLinkFrom`. In a match
   each client opens ONE ordered, reliable `RTCDataChannel` to the host and the relay is left

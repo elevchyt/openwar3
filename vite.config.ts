@@ -75,7 +75,16 @@ export default defineConfig({
     headers: { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "credentialless" },
   },
   // A profiling build (OW3_PERF_CONSOLE, src/dev/perfLog.ts) keeps its names, so a phone's profile reads.
-  build: { target: "es2022", outDir: "dist", ...(process.env.OW3_PERF_CONSOLE ? { minify: false } : {}) },
+  build: {
+    target: "es2022",
+    outDir: "dist",
+    ...(process.env.OW3_PERF_CONSOLE ? { minify: false } : {}),
+    // Two pages: the game, and the headless test tool's window (docs/headless-tests.md), which
+    // the desktop app opens with `--test-lab` and nothing else links to.
+    rollupOptions: {
+      input: { main: fileURLToPath(new URL("./index.html", import.meta.url)), "headless-tests": fileURLToPath(new URL("./headless-tests.html", import.meta.url)) },
+    },
+  },
   // Voice Control's recogniser runs in a MODULE worker (src/voice/whisperWorker.ts) that code-
   // splits transformers.js; the default "iife" worker format cannot.
   worker: { format: "es" },

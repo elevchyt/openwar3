@@ -26,6 +26,7 @@ import { showGlueDialog } from "./glueDialog";
 import { mapFileOps, shellErrorText } from "../assets/mapFiles";
 import { stripMarkup } from "../game/chat";
 import { clearPlusBadge, markPlusMap } from "./plusBadge";
+import { TILESET_NAMES } from "../world/tilesetNames";
 
 // The map browser: the folder-browsing map list (MapListBox.fdf) and the map summary pane
 // (MapInfoPane.fdf), which are the SAME two widgets on every screen that picks a map.
@@ -41,13 +42,8 @@ import { clearPlusBadge, markPlusMap } from "./plusBadge";
 // description at all). So `layoutInfoPane` takes the box it is laying out into rather than
 // baking Skirmish's numbers in, and takes the list of stat rows that box has room for.
 
-/** Tileset letter → name, as the World Editor lists them (WorldEditStrings tileset names). */
-const TILESETS: Record<string, string> = {
-  A: "Ashenvale", B: "Barrens", C: "Felwood", D: "Dungeon", F: "Lordaeron Fall",
-  G: "Underground", I: "Icecrown", J: "Dalaran Ruins", K: "Black Citadel",
-  L: "Lordaeron Summer", N: "Northrend", O: "Outland", Q: "Village Fall",
-  V: "Village", W: "Lordaeron Winter", X: "Dalaran", Y: "Cityscape", Z: "Sunken Ruins",
-};
+/** Tileset letter → name (world/tilesetNames.ts). */
+const TILESETS = TILESET_NAMES;
 
 // The list's row icons — the game's own (MapInfoPane.fdf names icon-file-melee for the
 // player-count badge; the folder/UMS icons sit beside it in UI\Widgets\Glues).

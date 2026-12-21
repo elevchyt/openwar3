@@ -353,9 +353,10 @@ export const SUITES = {
   },
 
   // What the desktop shell may do to a file the page names (the maps' and replays' right-click
-  // menu). A folder of its own making, so no game data and no build.
+  // menu), and the headless test tool's runner, which writes a batch's folder. Folders of their
+  // own making, so no game data and no build.
   files: {
-    tests: ["map-files-test.mjs"],
+    tests: ["map-files-test.mjs", "headless-runner-test.mjs"],
   },
 
   // The desktop shell's local server, the LAN beacon and the replay bundle. Tests the BUILT

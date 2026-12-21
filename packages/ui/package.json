@@ -8,6 +8,7 @@
     "./ui.css": "./src/ui.css",
     "./fonts.css": "./src/fonts.css",
     "./dom": "./src/dom/index.ts",
+    "./dom/forms": "./src/dom/forms.ts",
     "./react": "./src/react/index.ts",
     "./frames/*": "./src/frames/*",
     "./fonts/*": "./src/fonts/*"

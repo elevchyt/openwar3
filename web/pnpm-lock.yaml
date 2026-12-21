@@ -10,7 +10,7 @@ importers:
     dependencies:
       '@openwar3/ui':
         specifier: file:../packages/ui
-        version: file:../packages/ui(react@19.3.0)
+        version: file:../packages/ui(lucide-react@1.86.0(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       lucide-react:
         specifier: ^1.86.0
         version: 1.86.0(@types/react@19.3.0)(react@19.3.0)
@@ -262,8 +262,11 @@ packages:
   '@openwar3/ui@file:../packages/ui':
     resolution: {directory: ../packages/ui, type: directory}
     peerDependencies:
+      lucide-react: '>=1'
       react: '>=19'
     peerDependenciesMeta:
+      lucide-react:
+        optional: true
       react:
         optional: true
 
@@ -535,8 +538,9 @@ snapshots:
   '@next/swc-win32-x64-msvc@16.3.5':
     optional: true
 
-  '@openwar3/ui@file:../packages/ui(react@19.3.0)':
+  '@openwar3/ui@file:../packages/ui(lucide-react@1.86.0(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)':
     optionalDependencies:
+      lucide-react: 1.86.0(@types/react@19.3.0)(react@19.3.0)
       react: 19.3.0
 
   '@swc/helpers@0.5.23':
