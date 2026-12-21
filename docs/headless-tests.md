@@ -2,7 +2,7 @@
 
 The **Headless Test Tool** runs a batch of real OpenWar3 matches unattended: hidden windows of the
 game page, each playing one match at a chosen seed and speed. Each match is written out as a
-replay, a match log, an optional combat log and the map script's complaints. It is for map makers
+replay, a match log, a combat log (on by default) and the map script's complaints. It is for map makers
 ("does my map still play out, on these twelve seeds, in two minutes instead of two hours") and
 for us (AI regressions, determinism).
 
@@ -131,7 +131,7 @@ A 32-bit process cannot hold that, so the tool refuses to start on `ia32` (the i
 
 The match log ([docs/match-log.md](match-log.md) "Combat") counts every blow into a 30-second
 COMBAT line in every match. With the tool's **Combat log** output it also writes one `HIT` line
-per blow, which the runner files in `run-NNN_seed-S.combat.log` beside the match log. Diffing two
+per blow, which the runner files in `run-NNN_seed-S.combat.log` beside the match log, in the match's own `run-NNN_seed-S/` folder. Diffing two
 runs' combat logs gives the first blow that differs, which is how the spawn-lock bug above was
 found.
 

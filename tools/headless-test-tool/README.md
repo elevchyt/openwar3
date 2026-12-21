@@ -55,8 +55,12 @@ It reads the Warcraft III install the game already knows. Pick one in the game f
   - **Stop after** N game minutes, or sooner when the match is decided.
   - **Results folder**.
   - What to save: replay, match log, combat log and script report.
-- **Load preset… / Save preset…** read and write a `batch.json`, the same file the command line
-  takes. The tool also remembers your last setup and restores it when it opens.
+- **Save configuration as… / Load configuration** (the two icon buttons at the far left of the
+  Setup/Runs tabs) write and read the whole setup — map, players, run settings and results
+  folder — as a `batch.json`, the same file the command line takes (it ignores the folder;
+  `--out` is that). The tool also remembers your last setup and restores it when it opens.
+- On a map with forces of its own, the Players list puts each seat under its force's name, as the
+  game's lobby does, and scrolls when the map has more seats than fit.
 
 **Runs**: one row per match, showing:
 
@@ -125,10 +129,11 @@ Each batch gets a dated folder of its own, so two batches never overwrite each o
 results/2026-12-21_16-32_EchoIsles/
   batch.json                      the exact batch, to run it again
   results.json / results.csv      one row per run: seed, state, end, game length, winner, scores, files
-  run-001_seed-1337.o3r           the replay: open it in OpenWar3's View Replay
-  run-001_seed-1337.log           the match log (docs/match-log.md)
-  run-001_seed-1337.combat.log    one HIT line per blow (when Combat log is on)
-  run-001_seed-1337.script.txt    the map script's unknown natives, undefined globals and crashes, each once with a count
+  run-001_seed-1337/               one folder per match, holding its files:
+    run-001_seed-1337.o3r           the replay: open it in OpenWar3's View Replay
+    run-001_seed-1337.log           the match log (docs/match-log.md)
+    run-001_seed-1337.combat.log    one HIT line per blow (Combat log is on by default)
+    run-001_seed-1337.script.txt    the map script's unknown natives, undefined globals and crashes, each once with a count
 ```
 
 ## Layout

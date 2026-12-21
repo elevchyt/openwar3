@@ -20,7 +20,7 @@
 //     ],                             leaves out is "random"; the same seed twice is a determinism check.
 //     "wallMinutes": 15,             a run still going after this many REAL minutes is stopped
 //                                    (left out: derived from the speed and game minutes, `wallFor`)
-//     "outputs": { "replay": true, "matchLog": true, "combatLog": false, "script": true }
+//     "outputs": { "replay": true, "matchLog": true, "combatLog": true, "script": true }
 //   }
 //
 // Everything here is plain data and plain Node, so the runner is testable without Electron
@@ -51,7 +51,7 @@ export function defaultBatch() {
     repeat: 0,
     seeds: ["random"],
     wallMinutes: 15,
-    outputs: { replay: true, matchLog: true, combatLog: false, script: true },
+    outputs: { replay: true, matchLog: true, combatLog: true, script: true },
   };
 }
 

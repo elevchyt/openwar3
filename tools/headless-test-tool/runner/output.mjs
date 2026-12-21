@@ -4,9 +4,11 @@
 //   2026-12-21_14-02_LostTemple/
 //     batch.json                    the exact batch, so it can be run again
 //     results.json / results.csv    one row per run
-//     run-001_seed-1337.o3r         the replay
-//     run-001_seed-1337.log         the match log (docs/match-log.md), as .logs/ keeps it
-//     run-001_seed-1337.script.txt  what the map's script tripped on, each line once with a count
+//     run-001_seed-1337/            one folder per match (the developer's), holding
+//       run-001_seed-1337.o3r         the replay
+//       run-001_seed-1337.log         the match log (docs/match-log.md), as .logs/ keeps it
+//       run-001_seed-1337.combat.log  one HIT line per blow
+//       run-001_seed-1337.script.txt  what the map's script tripped on, each line once with a count
 //
 // Pure functions only: the runner owns the writing.
 
@@ -28,6 +30,14 @@ export function batchFolderName(map, date = new Date()) {
 /** `run-001_seed-1337` — the stem every file of one run shares. */
 export function runStem(index, seed) {
   return `run-${pad(index, 3)}_seed-${seed}`;
+}
+
+/** A run's file, relative to the batch folder: `run-001_seed-1337/run-001_seed-1337.log`. The
+ *  file keeps the stem as well as the folder, so one copied out on its own still says whose it is.
+ *  Always `/`: the shell joins it onto the folder, and results.json reads the same on every OS. */
+export function runFile(index, seed, ext) {
+  const stem = runStem(index, seed);
+  return `${stem}/${stem}${ext}`;
 }
 
 /** `m:ss`, or `h:mm:ss` past an hour. */

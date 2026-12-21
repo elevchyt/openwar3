@@ -4,7 +4,7 @@
 //
 // The page only DESCRIBES a batch; the shell (../shell/tool.mjs, through `window.ow3lab`) checks
 // it, runs it, writes the files and decides which of them may be opened. The batch the page keeps
-// is the same JSON object the command line takes (../runner/batch.mjs), so Save preset… writes
+// is the same JSON object the command line takes (../runner/batch.mjs), so Save configuration writes
 // exactly what `--headless-batch` reads, and the last setup is that object remembered.
 
 import "@openwar3/ui/fonts.css";
@@ -18,7 +18,7 @@ import {
 import { customMapForPlus } from "../../../src/ai/plus/customMaps";
 import { parseMapInfo, type MapInfo } from "../../../src/world/mapInfo";
 import { TILESET_NAMES } from "../../../src/world/tilesetNames";
-import { Info, createElement as lucideIcon } from "lucide";
+import { FolderCog, Info, Save, createElement as lucideIcon, type IconNode } from "lucide";
 import type { Ai, Batch, BatchSlot, LabInfo, Race, RunView, Summary } from "./lab";
 
 const lab = window.ow3lab;
@@ -93,7 +93,27 @@ const heading = el("h1", "ow3-heading", "Headless Tests");
 const tabs = el("div", "lab-tabs");
 const setupTab = createGlueButton({ label: "Setup", hotkey: "S", onClick: () => show("setup") });
 const runsTab = createGlueButton({ label: "Runs", hotkey: "R", onClick: () => show("runs") });
-tabs.append(setupTab.root, runsTab.root);
+/** A square glue button (the Setup / Runs button's frame) with a lucide glyph for its caption and
+ *  the kit's tooltip slab, which the kit's own wrapper raises on hover. */
+function iconButton(icon: IconNode, title: string, body: string, onClick: () => void): HTMLElement {
+  const b = createGlueButton({ label: "", onClick });
+  b.root.classList.add("lab-iconbtn");
+  b.button.setAttribute("aria-label", title);
+  b.button.querySelector(".ow3-glue-btn__label")?.append(lucideIcon(icon));
+  const slab = el("span", "ow3-tooltip");
+  slab.append(el("span", "ow3-tooltip__title", title), el("span", "ow3-tooltip__body", body));
+  b.root.append(slab);
+  return b.root;
+}
+// Save / Load CONFIGURATION: the whole Setup screen — map, seats, run settings and the results
+// folder — as one file (the batch file the command line reads, plus `outDir`). Setup only: the
+// pair is hidden on the Runs screen.
+const configButtons = el("div", "lab-config");
+configButtons.append(
+  iconButton(Save, "Save configuration as…", "Write this whole setup — map, players, run settings and results folder — to a new file. It always asks where and under what name.", () => void doSavePreset()),
+  iconButton(FolderCog, "Load configuration", "Read a saved configuration back into the setup.", () => void doLoadPreset()),
+);
+tabs.append(configButtons, setupTab.root, runsTab.root);
 top.append(heading, tabs);
 
 const main = el("main", "lab-main");
@@ -112,6 +132,7 @@ function show(tab: "setup" | "runs"): void {
   runsView.classList.toggle("is-shown", tab === "runs");
   setupTab.button.classList.toggle("is-current", tab === "setup");
   runsTab.button.classList.toggle("is-current", tab === "runs");
+  configButtons.hidden = tab !== "setup";
 }
 
 // ── Map panel ──
@@ -139,6 +160,10 @@ mapPanel.children[1].append(search.root);
 // ── Players panel ──
 const playersPanel = createPanel("section", "lab-panel");
 const seatTable = el("table", "lab-seats");
+/** The seat list scrolls inside the panel: a map with many seats (Legion TD's eight builders and
+ *  eight Legion computers) must not run over the footer. */
+const seatScroll = el("div", "lab-seats-scroll");
+seatScroll.append(seatTable);
 const seatNote = el("p", "lab-dim lab-note");
 const plusCheck = createCheck("Computer+", {
   checked: true,
@@ -151,11 +176,7 @@ const plusCheck = createCheck("Computer+", {
 });
 const playersMisc = el("div", "lab-plus");
 playersMisc.append(plusCheck.root, el("p", "lab-dim lab-note", "Every computer seat plays Computer+ instead of Blizzard's AI. On a custom map with no Computer+ of its own they play Blizzard's anyway."));
-const presetRow = el("div", "lab-row lab-row--end");
-const loadPreset = createGlueButton({ label: "Load preset…", hotkey: "L", onClick: () => void doLoadPreset() });
-const savePreset = createGlueButton({ label: "Save preset…", hotkey: "V", onClick: () => void doSavePreset() });
-presetRow.append(loadPreset.root, savePreset.root);
-playersPanel.append(el("h2", "", "Players"), seatTable, seatNote, playersMisc, el("div", "lab-fill"), presetRow);
+playersPanel.append(el("h2", "", "Players"), seatScroll, seatNote, playersMisc);
 
 // ── Run panel ──
 const runPanel = createPanel("section", "lab-panel");
@@ -332,6 +353,13 @@ function changed(paintAll = true): void {
 // note): the boxes are the whole answer.
 
 const isSeed = (t: string): boolean => /^-?\d+$/.test(t.trim());
+/** The largest seed a box takes: the game's seeds are 32-bit (a random one is drawn below 2^31). */
+const MAX_SEED = 2 ** 31 - 1;
+/** What a seed box keeps of what was typed or pasted: its digits, and no more than MAX_SEED. */
+const seedDigits = (t: string): string => {
+  const d = t.replace(/\D+/g, "").replace(/^0+(?=\d)/, "").slice(0, 10);
+  return d && Number(d) > MAX_SEED ? String(MAX_SEED) : d;
+};
 
 /** Fit the typed boxes to the batch's rounds and matches — a box that falls off the end is
  *  forgotten, a new one is blank — and read them into `batch.seeds`. */
@@ -422,7 +450,10 @@ function paintSeedGrid(): void {
       const box = createField({
         value: text,
         placeholder: "random",
-        onInput: (v) => {
+        onInput: (raw) => {
+          // Whole numbers only: anything else never reaches the box.
+          const v = seedDigits(raw);
+          if (v !== raw) box.value = v;
           seedCells[r][m] = v;
           box.setInvalid(!!v.trim() && !isSeed(v));
           syncSeeds();
@@ -431,6 +462,12 @@ function paintSeedGrid(): void {
         onChange: () => changed(),
       });
       box.input.title = `Round ${r + 1}, match ${m + 1}: a whole number, or empty for a random seed`;
+      box.input.inputMode = "numeric";
+      box.input.maxLength = 10;
+      // A typed key that is not a digit never lands (no flicker); a paste is cleaned in onInput.
+      box.input.addEventListener("beforeinput", (e) => {
+        if (e.inputType === "insertText" && e.data && /\D/.test(e.data)) e.preventDefault();
+      });
       box.setInvalid(!!text.trim() && !isSeed(text));
       seedGrid.append(box.root);
     });
@@ -645,21 +682,43 @@ function paintSeats(): void {
   seatTable.append(head);
   const locked = m.fixedPlayerSettings;
   const teams = teamOptions();
-  for (const s of m.slots) {
+  // A map with forces of its own lists its seats UNDER their force's name, as the game's lobby
+  // does (a melee map, which declares none, is one list). A seat sits under the team it is set
+  // to, so moving it to another team moves the row.
+  const forceOf = (s: MapInfo["slots"][number]): number => {
+    if (s.controller === "computer" || locked) return s.team;
+    const slot = batch.job.slots.find((x) => x.id === s.id);
+    return slot && slot.controller !== "closed" ? slot.team ?? s.team : s.team;
+  };
+  // Only the seats that can be set are listed: the MAP's own computers (Legion TD's Legion
+  // players) are locked, so they are left off the list — they still play, as the lobby keeps them
+  // (src/headlessBoot.ts), and the summary still counts them.
+  const open = m.slots.filter((s) => s.controller !== "computer");
+  const grouped = m.forces.length
+    ? m.forces.map((f, i) => ({ name: f.name || `Team ${i + 1}`, slots: open.filter((s) => forceOf(s) === i) }))
+        .concat([{ name: "Other", slots: open.filter((s) => { const f = forceOf(s); return f < 0 || f >= m.forces.length; }) }])
+        .filter((g) => g.slots.length)
+    : [{ name: "", slots: open }];
+  for (const g of grouped) {
+    if (g.name) {
+      const tr = el("tr", "lab-force");
+      const td = el("td", "", g.name);
+      td.colSpan = 4;
+      tr.append(td);
+      seatTable.append(tr);
+    }
+    for (const s of g.slots) paintSeat(s);
+  }
+  seatNote.textContent = locked
+    ? "This map fixes its players' races and teams, as the lobby does."
+    : "“Idle player” seats a person who never acts — for custom maps that only count human seats.";
+
+  function paintSeat(s: MapInfo["slots"][number]): void {
     const tr = el("tr");
     const sw = el("span", "lab-swatch");
     sw.style.background = COLORS[s.id % COLORS.length];
     tr.append(el("td"), el("td"), el("td"), el("td"));
     tr.children[0].append(sw);
-    if (s.controller === "computer") {
-      // The MAP's computer stays the map's, as the lobby keeps it (src/headlessBoot.ts).
-      const fixed = (text: string): HTMLElement => Object.assign(el("span", "lab-fixed"), { textContent: text });
-      tr.children[1].append(fixed(`${s.name || "Computer"} (the map's)`));
-      tr.children[2].append(fixed(RACES.find((r) => r.value === RACE_OF[s.defaultRace])?.label ?? "—"));
-      tr.children[3].append(fixed(teams[s.team]?.label ?? `Team ${s.team + 1}`));
-      seatTable.append(tr);
-      continue;
-    }
     const slot = batch.job.slots.find((x) => x.id === s.id) ?? { id: s.id, controller: "closed" as const };
     const seatValue: Seat = slot.controller === "computer" ? rungOf(slot.ai) : slot.controller;
     // The row's writer reads all three, so it is called through `write()` once they all exist.
@@ -680,9 +739,11 @@ function paintSeats(): void {
         v === "closed" ? { id: s.id, controller: "closed" }
         : v === "idle" ? { id: s.id, controller: "idle", race: race.value, team: Number(team.value) }
         : { id: s.id, controller: "computer", ai: aiFor(v), race: race.value, team: Number(team.value) };
+      const before = forceOf(s);
       batch.job.slots = [...batch.job.slots.filter((x) => x.id !== s.id), next].sort((a, b) => a.id - b.id);
       sync();
       changed();
+      if (m!.forces.length && forceOf(s) !== before) paintSeats();
     };
     tr.children[1].append(seat.root);
     tr.children[2].append(race.root);
@@ -690,9 +751,6 @@ function paintSeats(): void {
     sync();
     seatTable.append(tr);
   }
-  seatNote.textContent = locked
-    ? "This map fixes its players' races and teams, as the lobby does."
-    : "“Idle player” seats a person who never acts — for custom maps that only count human seats.";
 }
 
 // ── presets ──
@@ -829,43 +887,74 @@ function resultText(r: RunView): string {
   return r.reason ?? "";
 }
 
+/** One row of the Runs table, kept for the life of the batch and UPDATED in place: rebuilding the
+ *  table on every report made a new progress bar each time, which starts empty and chases its
+ *  number (createProgressBar), so every bar went back to zero and refilled a few times a second. */
+interface RunRow {
+  tr: HTMLTableRowElement;
+  cells: HTMLTableCellElement[];
+  state: HTMLElement;
+  bar: ProgressBar;
+  actions: HTMLTableCellElement;
+  /** What the actions cell was last drawn for: it is rebuilt only when that changes. */
+  actionsKey: string;
+}
+const runRows = new Map<number, RunRow>();
+
+function runRow(index: number): RunRow {
+  let row = runRows.get(index);
+  if (row) return row;
+  const tr = el("tr");
+  const cells = Array.from({ length: 7 }, () => el("td"));
+  const state = el("span", "lab-state");
+  const bar = createProgressBar({ scale: 0.55 });
+  cells[2].append(state);
+  cells[5].className = "lab-bar";
+  cells[5].append(bar.root);
+  const actions = el("td", "lab-actions");
+  tr.append(...cells, actions);
+  row = { tr, cells, state, bar, actions, actionsKey: "" };
+  runRows.set(index, row);
+  return row;
+}
+
 function paintRuns(): void {
-  runsBody.replaceChildren();
   const limit = batch.job.gameMinutes * 60;
-  for (const r of runs) {
-    const tr = el("tr");
+  // A new batch: the rows of the last one go.
+  const live = new Set(runs.map((r) => r.index));
+  for (const [i, row] of runRows) if (!live.has(i)) { row.tr.remove(); runRows.delete(i); }
+  runs.forEach((r, n) => {
+    const row = runRow(r.index);
+    if (runsBody.children[n] !== row.tr) runsBody.insertBefore(row.tr, runsBody.children[n] ?? null);
     const ended = isEnded(r);
     const bad = ended && r.state !== "finished";
-    const state = el("span", `lab-state ${!ended ? "" : bad ? "lab-bad" : "lab-ok"}`, STATE_WORDS[r.state] ?? r.state);
-    const bar = createProgressBar({ scale: 0.55 });
-    bar.set(ended ? (r.state === "finished" ? 1 : Math.min(1, r.gameSeconds / limit)) : r.phase === "loading" || r.state === "queued" ? 0 : Math.min(1, r.gameSeconds / limit));
-    const actions = el("td", "lab-actions");
-    const action = (label: string, fn: () => void): void => {
-      const a = el("button", "lab-link", label);
-      a.type = "button";
-      a.addEventListener("click", fn);
-      actions.append(a);
-    };
-    if (!ended) action("Stop", () => void lab?.stop(r.index));
-    if (r.files.replay) action("Watch replay", () => void lab?.watchReplay(r.files.replay!).catch((e) => alertLine(String(e))));
-    if (r.files.log) action("Log", () => void lab?.openFile(r.files.log!));
-    if (r.files.combat) action("Combat", () => void lab?.openFile(r.files.combat!));
-    if (r.files.script) action("Script", () => void lab?.openFile(r.files.script!));
-    const cells: Array<string | HTMLElement> = [
-      String(r.index), String(r.seed), state,
-      r.state === "queued" ? "—" : clock(r.gameSeconds),
-      !ended && r.rate > 0 ? `${r.rate.toFixed(0)}×` : "—",
-      bar.root, resultText(r),
-    ];
-    for (const c of cells) {
-      const td = el("td");
-      td.append(c);
-      tr.append(td);
+    const text = (i: number, t: string): void => { if (row.cells[i].textContent !== t) row.cells[i].textContent = t; };
+    text(0, String(r.index));
+    text(1, String(r.seed));
+    row.state.className = `lab-state ${!ended ? "" : bad ? "lab-bad" : "lab-ok"}`;
+    row.state.textContent = STATE_WORDS[r.state] ?? r.state;
+    text(3, r.state === "queued" ? "—" : clock(r.gameSeconds));
+    text(4, !ended && r.rate > 0 ? `${r.rate.toFixed(0)}×` : "—");
+    text(6, resultText(r));
+    // Only ever forward: a run's game clock does not go back, and a finished one is full.
+    row.bar.set(ended ? (r.state === "finished" ? 1 : Math.min(1, r.gameSeconds / limit)) : r.phase === "loading" || r.state === "queued" ? 0 : Math.min(1, r.gameSeconds / limit));
+    const key = [ended, r.files.replay, r.files.log, r.files.combat, r.files.script].join("|");
+    if (key !== row.actionsKey) {
+      row.actionsKey = key;
+      row.actions.replaceChildren();
+      const action = (label: string, fn: () => void): void => {
+        const a = el("button", "lab-link", label);
+        a.type = "button";
+        a.addEventListener("click", fn);
+        row.actions.append(a);
+      };
+      if (!ended) action("Stop", () => void lab?.stop(r.index));
+      if (r.files.replay) action("Watch replay", () => void lab?.watchReplay(r.files.replay!).catch((e) => alertLine(String(e))));
+      if (r.files.log) action("Log", () => void lab?.openFile(r.files.log!));
+      if (r.files.combat) action("Combat", () => void lab?.openFile(r.files.combat!));
+      if (r.files.script) action("Script", () => void lab?.openFile(r.files.script!));
     }
-    tr.children[5].className = "lab-bar";
-    tr.append(actions);
-    runsBody.append(tr);
-  }
+  });
   const s = summary;
   const done = runs.filter(isEnded).length;
   const frac = runs.length ? runs.reduce((a, r) => a + (isEnded(r) ? 1 : Math.min(1, r.gameSeconds / limit)), 0) / runs.length : 0;
@@ -913,7 +1002,7 @@ async function boot(): Promise<void> {
   show("setup");
   bindHotkeys(document);
   if (!lab) {
-    batch = { version: 1, job: { map: "", speed: 4000, gameMinutes: 40, slots: [] }, matches: 4, repeat: 0, seeds: ["random"], wallMinutes: 15, outputs: { replay: true, matchLog: true, combatLog: false, script: true } };
+    batch = { version: 1, job: { map: "", speed: 4000, gameMinutes: 40, slots: [] }, matches: 4, repeat: 0, seeds: ["random"], wallMinutes: 15, outputs: { replay: true, matchLog: true, combatLog: true, script: true } };
     paintAll();
     paintMapList();
     return;

@@ -18,10 +18,10 @@
 //   }) → { stop() }
 
 import { existsSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expandBatch } from "./batch.mjs";
 import {
-  batchFolderName, determinism, determinismText, resultRow, resultsCsv, runStem, scriptReport, winningTeams, winnerText, clock,
+  batchFolderName, determinism, determinismText, resultRow, resultsCsv, runFile, runStem, scriptReport, winningTeams, winnerText, clock,
 } from "./output.mjs";
 
 /** A run that has said nothing for this long is HUNG — a page that stopped answering, or a
@@ -43,10 +43,13 @@ export const fsWriter = {
     mkdirSync(dir, { recursive: true });
     return dir;
   },
+  // A run's files live in a folder of their own (output.mjs `runFile`), made with its first file.
   write(path, data) {
+    mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, data);
   },
   append(path, text) {
+    mkdirSync(dirname(path), { recursive: true });
     appendFileSync(path, text);
   },
 };
@@ -118,7 +121,7 @@ export function runBatch({ batch, outRoot, startInstance, writer = fsWriter, now
     }
     run.handle = null;
     if (run.result && batch.outputs.script) {
-      const name = `${runStem(run.index, run.seed)}.script.txt`;
+      const name = runFile(run.index, run.seed, ".script.txt");
       writer.write(join(folder, name), scriptReport(run, batch.job.map));
       run.files.script = name;
     }
@@ -148,9 +151,15 @@ export function runBatch({ batch, outRoot, startInstance, writer = fsWriter, now
           run.lastHeard = now();
           if (!batch.outputs.matchLog && !batch.outputs.combatLog) return null;
           if (batch.outputs.matchLog) {
-            run.logPath = join(folder, `${stem}.log`);
+            run.files.log = runFile(run.index, run.seed, ".log");
+            run.logPath = join(folder, run.files.log);
             writer.write(run.logPath, "");
-            run.files.log = `${stem}.log`;
+          }
+          // Made with the match, not with its first blow: a match where nothing was hit still
+          // has its (empty) combat log beside the others.
+          if (batch.outputs.combatLog) {
+            run.files.combat = runFile(run.index, run.seed, ".combat.log");
+            writer.write(join(folder, run.files.combat), "");
           }
           return stem;
         },
@@ -166,13 +175,7 @@ export function runBatch({ batch, outRoot, startInstance, writer = fsWriter, now
             else main += `${line}\n`;
           }
           if (main && run.logPath) writer.append(run.logPath, main);
-          if (hits && batch.outputs.combatLog) {
-            if (!run.files.combat) {
-              run.files.combat = `${stem}.combat.log`;
-              writer.write(join(folder, run.files.combat), "");
-            }
-            writer.append(join(folder, run.files.combat), hits);
-          }
+          if (hits && run.files.combat) writer.append(join(folder, run.files.combat), hits);
         },
         end() {
           run.lastHeard = now();
@@ -183,7 +186,7 @@ export function runBatch({ batch, outRoot, startInstance, writer = fsWriter, now
         run.result = result;
         run.gameSeconds = result?.gameSeconds ?? run.gameSeconds;
         if (replay && batch.outputs.replay) {
-          const name = `${stem}.o3r`;
+          const name = runFile(run.index, run.seed, ".o3r");
           writer.write(join(folder, name), replay);
           run.files.replay = name;
         }

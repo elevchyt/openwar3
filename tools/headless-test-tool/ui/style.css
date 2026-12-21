@@ -24,12 +24,15 @@ body {
 }
 
 .lab-top {
+  position: relative;
+  z-index: 30;
   padding: 14px 28px 0;
 }
 .lab-top .ow3-heading {
   font-size: 1.9rem;
 }
 .lab-tabs {
+  position: relative;
   display: flex;
   gap: 6px;
   justify-content: center;
@@ -159,7 +162,62 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* Save / Load configuration (main.ts `configButtons`): at the far left of the tabs row. */
+.lab-config {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 6px;
+}
+.lab-config[hidden] {
+  display: none;
+}
+.lab-tabs .lab-iconbtn .ow3-glue-btn {
+  min-width: 46px;
+  width: 46px;
+  padding: 0;
+}
+.lab-iconbtn .ow3-glue-btn__label {
+  display: grid;
+  place-items: center;
+}
+.lab-iconbtn svg {
+  width: 20px;
+  height: 20px;
+}
+/* the slab hangs under the button, from its left edge (the top of the window is above it) */
+.lab-iconbtn .ow3-tooltip {
+  left: 0;
+  bottom: auto;
+  top: calc(100% + 6px);
+  width: 240px;
+  transform: translateY(-4px);
+}
+.lab-iconbtn:hover .ow3-tooltip,
+.lab-iconbtn:focus-within .ow3-tooltip {
+  transform: translateY(0);
+}
+
 /* Players */
+.lab-seats-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  margin-right: -10px;
+  padding-right: 10px;
+}
+.lab-seats tr.lab-force td {
+  padding: 8px 0 5px;
+  color: var(--ow3-gold);
+  text-shadow: 1px 1px 0 #000;
+}
+.lab-seats tr.lab-force:first-child td,
+.lab-seats tr:first-child + tr.lab-force td {
+  padding-top: 0;
+}
 .lab-seats {
   width: 100%;
   border-collapse: collapse;
@@ -193,11 +251,6 @@ body {
   border: 1px solid #000;
   box-shadow: 0 0 0 1px #8a7a3a;
   vertical-align: middle;
-}
-.lab-fixed {
-  display: block;
-  padding: 6px 10px;
-  color: var(--ow3-disabled);
 }
 
 /* Footer */

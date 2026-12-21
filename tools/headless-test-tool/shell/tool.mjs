@@ -12,7 +12,7 @@
 //
 // What the tool KEEPS is its own: `headless-tests/settings.json` in OpenWar3's data folder —
 // the last setup (restored when the tool opens), the recent map files and the last output
-// folder. Presets are `batch.json` files wherever the user saves them.
+// folder. Configurations are `batch.json` files wherever the user saves them.
 
 import { existsSync, mkdirSync, readFileSync, statSync, statfsSync, writeFileSync, accessSync, constants as FS } from "node:fs";
 import { availableParallelism, freemem, totalmem } from "node:os";
@@ -171,13 +171,16 @@ export async function runTool(mode, ctx) {
     return filePaths[0];
   });
   handle("ow3lab:check-folder", (_e, dir) => checkFolder(typeof dir === "string" ? dir : ""));
-  // Presets: the batch file itself, wherever the user keeps it. The CLI takes the same file.
+  // CONFIGURATIONS (the Setup screen's Save / Load buttons): the batch file itself, wherever the
+  // user keeps it, plus the results folder — "everything" on the screen. The CLI takes the same
+  // file and ignores `outDir` (its `--out` is that setting).
+  const withOut = (b, raw) => (typeof raw?.outDir === "string" && isAbsolute(raw.outDir) ? { ...b, outDir: raw.outDir } : b);
   handle("ow3lab:save-preset", async (_e, raw) => {
-    const b = normalizeBatch(raw);
+    const b = withOut(normalizeBatch(raw), raw);
     const { canceled, filePath } = await dialog.showSaveDialog(lab, {
-      title: "Save preset",
+      title: "Save configuration as",
       defaultPath: join(store.read().presetDir ?? app.getPath("documents"), `${basename(b.job.map).replace(/\.w3[xm]$/i, "") || "batch"}.json`),
-      filters: [{ name: "OpenWar3 batch", extensions: ["json"] }],
+      filters: [{ name: "OpenWar3 test configuration", extensions: ["json"] }],
     });
     if (canceled || !filePath) return null;
     writeFileSync(filePath, `${JSON.stringify(b, null, 2)}\n`);
@@ -186,15 +189,16 @@ export async function runTool(mode, ctx) {
   });
   handle("ow3lab:load-preset", async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog(lab, {
-      title: "Load preset",
+      title: "Load configuration",
       properties: ["openFile"],
       defaultPath: store.read().presetDir ?? app.getPath("documents"),
-      filters: [{ name: "OpenWar3 batch", extensions: ["json"] }],
+      filters: [{ name: "OpenWar3 test configuration", extensions: ["json"] }],
     });
     if (canceled || !filePaths[0]) return null;
     store.write({ presetDir: dirname(filePaths[0]) });
     // Checked here, so a bad file is refused with the reason before the page touches it.
-    const b = normalizeBatch(JSON.parse(readFileSync(filePaths[0], "utf8")));
+    const raw = JSON.parse(readFileSync(filePaths[0], "utf8"));
+    const b = withOut(normalizeBatch(raw), raw);
     if (isMapFile(b.job.map)) rememberMap(b.job.map);
     return { path: filePaths[0], batch: b };
   });
@@ -224,10 +228,13 @@ export async function runTool(mode, ctx) {
   });
   handle("ow3lab:stop", (_e, index) => batch?.stop(typeof index === "number" ? index : undefined));
   handle("ow3lab:state", () => (batch ? { folder: batch.folder, runs: batch.runs(), summary: batch.summary(), finished: batch.finished } : null));
-  // The page names a file of the CURRENT batch by name; the folder is ours to know.
+  // The page names a file of the CURRENT batch by name — `run-001_seed-1337/run-001_seed-1337.log`,
+  // a match's folder and its file (runner/output.mjs `runFile`); the batch folder is ours to know.
   const inBatch = (name) => {
-    if (!batch || typeof name !== "string" || !/^[\w.-]+$/.test(name)) return null;
-    const p = join(batch.folder, name);
+    if (!batch || typeof name !== "string") return null;
+    const parts = name.split("/");
+    if (parts.length > 2 || parts.some((x) => !/^[\w.-]+$/.test(x) || /^\.+$/.test(x))) return null;
+    const p = join(batch.folder, ...parts);
     return existsSync(p) ? p : null;
   };
   handle("ow3lab:open-folder", () => (batch ? shell.openPath(batch.folder) : shell.openPath(store.read().outDir ?? defaultOut)));

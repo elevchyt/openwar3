@@ -46,7 +46,7 @@ const checksOf = (seed, partAt = null) => Array.from({ length: 6 }, (_, i) => ({
 console.log("the batch file is checked, and what it leaves out is filled in");
 {
   const b = batchOf();
-  ok("a minimal batch normalises", b.matches === 4 && b.repeat === 0 && b.seeds.length === 1 && b.outputs.replay === true);
+  ok("a minimal batch normalises", b.matches === 4 && b.repeat === 0 && b.seeds.length === 1 && b.outputs.replay === true && b.outputs.combatLog === true);
   ok("a bare batch: four at once, one round, random seeds", (() => { const d = normalizeBatch({ job: { map: MAP } }); return d.matches === 4 && d.repeat === 0 && d.seeds.join() === "random"; })());
   ok("speed is clamped to 100…10000", normalizeBatch({ job: { map: MAP, speed: 99999 } }).job.speed === 10000 && normalizeBatch({ job: { map: MAP, speed: 5 } }).job.speed === 100);
   ok("matches are capped at 32 at once", normalizeBatch({ job: { map: MAP }, matches: 99 }).matches === 32);
@@ -140,6 +140,7 @@ try {
   {
     const { startInstance, started, ended, track } = fakeInstances((i) => ({
       crash: i === 3,
+      hits: i === 1,
       ms: i === 1 ? 120 : 30,
       script: i === 1 ? [{ level: "info", text: "[jass] native 'BlzFoo' not implemented — safe default", count: 4 }] : [],
     }));
@@ -153,10 +154,14 @@ try {
     ok("round 2 waits for the WHOLE of round 1 (run 2 ended early, run 1 late)", startOf(3) > ended.get(1) && startOf(4) > ended.get(1) && ended.get(2) < ended.get(1));
     ok("the crashed run is a problem, and the batch carried on", s.problems.crashed === 1 && !s.ok);
     ok("batch.json, results.json and results.csv are written", ["batch.json", "results.json", "results.csv"].every((f) => files.includes(f)));
-    ok("a replay and a log per finished run, beside each other", files.includes("run-001_seed-1337.o3r") && files.includes("run-001_seed-1337.log"));
-    ok("no replay for the crashed run", !files.includes("run-003_seed-1339.o3r"));
-    ok("the match log is the instance's own lines", readFileSync(join(ctl.folder, "run-002_seed-1338.log"), "utf8") === "[0:00] match 2\n");
-    const report = readFileSync(join(ctl.folder, "run-001_seed-1337.script.txt"), "utf8");
+    const one = readdirSync(join(ctl.folder, "run-001_seed-1337")).sort();
+    ok("each match has a folder of its own", files.includes("run-001_seed-1337") && files.includes("run-002_seed-1338") && !files.some((f) => /\.(o3r|log)$/.test(f)), files.join());
+    ok("a replay, a log and a combat log in it", ["run-001_seed-1337.o3r", "run-001_seed-1337.log", "run-001_seed-1337.combat.log"].every((f) => one.includes(f)), one.join());
+    ok("a match with no blows still has its (empty) combat log", readFileSync(join(ctl.folder, "run-002_seed-1338", "run-002_seed-1338.combat.log"), "utf8") === "");
+    ok("the run names its files by folder", ctl.runs()[0].files.replay === "run-001_seed-1337/run-001_seed-1337.o3r");
+    ok("no replay for the crashed run", !existsSync(join(ctl.folder, "run-003_seed-1339", "run-003_seed-1339.o3r")));
+    ok("the match log is the instance's own lines", readFileSync(join(ctl.folder, "run-002_seed-1338", "run-002_seed-1338.log"), "utf8") === "[0:00] match 2\n");
+    const report = readFileSync(join(ctl.folder, "run-001_seed-1337", "run-001_seed-1337.script.txt"), "utf8");
     ok("the script report counts each line", /INFO\s+×4\s+\[jass\] native 'BlzFoo'/.test(report));
     const results = JSON.parse(readFileSync(join(ctl.folder, "results.json"), "utf8"));
     ok("results.json has a row per run, in order", results.runs.map((r) => r.run).sort().join() === "1,2,3,4");
@@ -197,14 +202,14 @@ try {
     const { startInstance } = fakeInstances(() => ({ hits: true }));
     const on = runBatch({ batch: batchOf({ matches: 1, seeds: [[1337]], outputs: { combatLog: true } }), outRoot: join(root, "combat-on"), startInstance });
     await on.done;
-    const log = readFileSync(join(on.folder, "run-001_seed-1337.log"), "utf8");
-    const combat = readFileSync(join(on.folder, "run-001_seed-1337.combat.log"), "utf8");
+    const log = readFileSync(join(on.folder, "run-001_seed-1337", "run-001_seed-1337.log"), "utf8");
+    const combat = readFileSync(join(on.folder, "run-001_seed-1337", "run-001_seed-1337.combat.log"), "utf8");
     ok("the HIT line is in .combat.log", combat === "[00:01.5] HIT P0 Footman#3 -> P1 Grunt#9 melee 12.0 hp 700->688\n", combat);
     ok("…and not in the match log, which keeps everything else", !log.includes(" HIT ") && log.includes("P0 trained 1 Footman"));
-    ok("the run names the file", on.runs()[0].files.combat === "run-001_seed-1337.combat.log");
-    const off = runBatch({ batch: batchOf({ matches: 1, seeds: [[1337]] }), outRoot: join(root, "combat-off"), startInstance });
+    ok("the run names the file", on.runs()[0].files.combat === "run-001_seed-1337/run-001_seed-1337.combat.log");
+    const off = runBatch({ batch: batchOf({ matches: 1, seeds: [[1337]], outputs: { combatLog: false } }), outRoot: join(root, "combat-off"), startInstance });
     await off.done;
-    ok("off, no combat file is written", !readdirSync(off.folder).some((f) => f.endsWith(".combat.log")));
+    ok("off, no combat file is written", !readdirSync(join(off.folder, "run-001_seed-1337")).some((f) => f.endsWith(".combat.log")));
   }
 
   console.log("two batches in one minute never share a folder");
