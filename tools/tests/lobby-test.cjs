@@ -461,6 +461,15 @@ const ME = { id: 2, name: "Joiner", host: false };
     check("every Computer+ seat crosses with an AI_ name", names.every((n) => /^AI_[A-Z][a-z]+[A-Z][a-z]+$/.test(n)), true);
     check("…no two alike", new Set(names).size, names.length);
     check("…and a person keeps their own", plus[0].name, "Alice");
+    // Never a duplicate, even when every roll comes out the same (a stuck random, or word lists
+    // that failed to load and make every roll "Player").
+    const { nameComputerPlus } = require(join(REPO, ".sim-build", "src", "ui", "aiNames.js"));
+    const ai = (id, playerName) => ({ id, controller: "computer", aiPlus: true, ...(playerName ? { playerName } : {}) });
+    const stuck = nameComputerPlus([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((id) => ai(id)), () => 0).map((s) => s.playerName.toLowerCase());
+    check("eleven seats on a stuck random still get eleven names", new Set(stuck).size, 11);
+    const kept = nameComputerPlus([{ id: 0, controller: "user", playerName: "ai_" + stuck[0].slice(3) }, ai(1)], () => 0);
+    check("…and none takes a name already in the match, case aside", kept[1].playerName.toLowerCase() !== kept[0].playerName.toLowerCase(), true);
+    check("a seat already named keeps its name", nameComputerPlus([ai(1, "AI_Kept")])[0].playerName, "AI_Kept");
   }
 
   // -------------------------------------------------------------------------------------
