@@ -225,3 +225,5 @@ export function pressAndClick(el: HTMLElement): void {
     el.click();
   }, 110);
 }
+
+// The form controls (field, stepper, pulldown, checkbox, slider, list) — ./forms.ts.

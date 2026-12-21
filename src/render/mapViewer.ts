@@ -14992,6 +14992,12 @@ export class MapViewerScene {
   /** DEV (the replay converter, tools/replay-converter/convert.mjs): the match recorded so far,
    *  as an `.o3r` ended where it stands — without leaving the match or touching LastReplay. */
   async devReplayBytes(): Promise<Uint8Array | null> {
+    return this.replayBytesSoFar();
+  }
+
+  /** The match recorded so far, as an `.o3r` ended where it stands (the converter above, and a
+   *  headless instance's result — src/headlessBoot.ts). */
+  async replayBytesSoFar(): Promise<Uint8Array | null> {
     const rec = this.replayRecorder;
     const ticks = this.simTick - this.replayTick0;
     if (!rec || ticks <= 0) return null;
@@ -15920,6 +15926,10 @@ export class MapViewerScene {
   }
 
   holdAtStart(on: boolean): void {
+    // The match BEGINS here, and it begins with its units in ID order rather than in the order
+    // their models happened to load (SimWorld.sortUnitsById) — only on the release of a world that
+    // has not stepped yet, so nothing mid-match is ever reordered.
+    if (!on && this.startHeld && this.simTick === this.replayTick0) this.rts?.simWorld.sortUnitsById();
     this.startHeld = on;
     // The clock is not owed the held time: `advanceSim` re-stamps `simLast` every pass while
     // held, so releasing steps forward from now rather than replaying the whole wait at once.
@@ -19732,7 +19742,10 @@ export class MapViewerScene {
     // as a count: at a few thousand per cent the count alone would let one frame step for
     // seconds and the window would stop answering. `stepCost` is the running cost of one step, so
     // the frame can tell its LAST step in advance and still sync what it draws (`lastStep`).
-    const budgetEnd = this.speedBoost > 1 || seeking ? now + MapViewerScene.BOOST_FRAME_MS : Infinity;
+    // A HEADLESS instance has no frame to keep responsive and spends the longer budget (see
+    // HEADLESS_FRAME_MS): fewer, longer frames, so less of the wall clock goes to the frame's
+    // own bookkeeping between the steps.
+    const budgetEnd = this.speedBoost > 1 || seeking ? now + (this.headless ? MapViewerScene.HEADLESS_FRAME_MS : MapViewerScene.BOOST_FRAME_MS) : Infinity;
     // Silent while it races: a minute of fighting in a tenth of a second is noise, not sound.
     if (seeking) this.sounds?.setLoadingGate(true);
     // A phone's step is spread over the frames before the next one (advanceSliced).
@@ -19741,7 +19754,9 @@ export class MapViewerScene {
       return;
     }
     let steps = 0;
-    while (this.simAccum >= this.simDt && steps < maxSteps) {
+    // A HEADLESS match stops at its time limit (setHeadlessLimit) and owes nothing past it.
+    if (this.simTick - this.replayTick0 >= this.headlessLimitTick) this.simAccum = 0;
+    while (this.simAccum >= this.simDt && steps < maxSteps && this.simTick - this.replayTick0 < this.headlessLimitTick) {
       // A REPLAY's inputs for this step, from between the frames and the step's start — and a
       // recorded input landing from here on is stamped inside the step (game/replay.ts).
       this.stepStage = "pre";
@@ -19778,6 +19793,10 @@ export class MapViewerScene {
       // delayed every EVENT_PLAYER_UNIT_TRAIN_FINISH by a frame. Drain-once, so the render and
       // background-pump callers that also ask are harmless.
       perfLog.end("sim");
+      // The match log looks once a game-SECOND, so it is asked once a STEP: asked once a frame, a
+      // frame that runs many steps (the Sim Speed cheat, a headless match at 10000%) stamped its
+      // STATUS and COMBAT lines seconds late. Cheap between seconds (MatchLog.update).
+      this.matchLog?.update();
       // The single most expensive STEP of the window, which a per-frame mean cannot show: a
       // frame that retired five steps averages away the one of them that cost 20 ms.
       perfLog.gauge("simStep", performance.now() - stepAt);
@@ -20214,6 +20233,62 @@ export class MapViewerScene {
   /** …and the most real time one frame may spend stepping a BOOSTED sim — a tenth of a second,
    *  so the window still answers at ten frames a second while the match races. Ours. */
   static readonly BOOST_FRAME_MS = 100;
+  /** …and in a HEADLESS instance (src/headlessBoot.ts), where nobody is waiting on a frame: half
+   *  a second of stepping, then the frame's own bookkeeping (the drains, the match log, the
+   *  progress report). Ours. */
+  static readonly HEADLESS_FRAME_MS = 500;
+
+  /** A HEADLESS instance (docs/headless-tests.md): the match plays exactly as it would on screen,
+   *  and nothing is DRAWN — the fog veil and the world's render passes are skipped (`start`), and
+   *  a boosted sim steps for `HEADLESS_FRAME_MS` a frame. Set before `start`, never cleared: the
+   *  window is the one match's. */
+  private headless = false;
+  setHeadless(on: boolean): void {
+    this.headless = on;
+  }
+  /** HEADLESS: the job's game-time limit, as a step count from the match's start. The world stops
+   *  stepping ON it (`advanceSim`), so a limit of 40:00 ends at 40:00 whatever the pace — a watch
+   *  loop that polled for it would overrun by however many steps a frame takes at 10 000 %. */
+  private headlessLimitTick = Infinity;
+  setHeadlessLimit(seconds: number): void {
+    this.headlessLimitTick = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * this.simHz) : Infinity;
+  }
+
+  /** HEADLESS: where the match stands, for the instance's progress report and its end checks. */
+  headlessState(): { seconds: number; tick: number; hz: number; held: boolean; decided: boolean; ended: boolean } {
+    return {
+      seconds: this.rts?.matchSeconds() ?? 0,
+      tick: this.simTick - this.replayTick0,
+      hz: this.simHz,
+      held: this.startHeld,
+      decided: this.matchDecided,
+      ended: this.matchEnded,
+    };
+  }
+
+  /** HEADLESS: the score table as it stands (the screen's own, docs/score-screen.md), and the
+   *  recording's state checks (game/replay.ts) — what tells two runs of one seed apart. */
+  headlessScores(): ScoreTable | null {
+    return this.scoreTable(true);
+  }
+  headlessChecks(): Array<{ t: number; h: string }> {
+    return this.replayRecorder ? [...this.replayRecorder.snapshot().checks] : [];
+  }
+
+  /** HEADLESS: a replay being played back — how far its state checks have been compared, and
+   *  where it parted from the recording (the tool's "verify each replay"). Null when none is. */
+  headlessPlayback(): { tick: number; lastTick: number; passed: number; checks: number; partedAt: number | null; paused: boolean } | null {
+    const p = this.replayPlayback;
+    if (!p) return null;
+    return {
+      tick: this.simTick - this.replayTick0,
+      lastTick: p.lastTick,
+      passed: p.checked,
+      checks: p.replay.checks.length,
+      partedAt: p.divergedAt,
+      paused: this.replayPaused,
+    };
+  }
 
   /**
    * The MATCH LOG, once a frame: open it the first frame the match is really running (the start
@@ -20232,7 +20307,7 @@ export class MapViewerScene {
         world: () => this.rts?.simWorld ?? null,
         seats: () => this.logSeats(),
         food: (p) => rts.foodFor(p),
-        nameOf: (id) => this.registry.get(id)?.name ?? this.items.get(id)?.name ?? this.upgrades.get(id)?.names[0] ?? id,
+        nameOf: (id) => this.registry.get(id)?.name ?? this.items.get(id)?.name ?? this.upgrades.get(id)?.names[0] ?? this.abilities.get(id)?.name ?? id,
         ai: () => rts.computerPlusLog(),
         pace: () => {
           const now = performance.now();
@@ -20802,225 +20877,231 @@ export class MapViewerScene {
       perfLog.end("anim");
       // Fog of war: build it once the map is ready, resample a few times a second,
       // and draw it as our own pass over the freshly-rendered world.
-      perfLog.begin("fog");
-      this.ensureFog();
-      if (this.fog) {
-        this.fogAccum += dt;
-        // A phone's fog is re-read at 5 Hz, its passes spread over the frames after (updateFog).
-        if (this.fogPhase) this.stepFogPhase();
-        else if (this.fogAccum >= (mobilePerf() ? 200 : 100)) {
-          this.fogAccum = 0;
-          this.updateFog();
-        }
-        // A real client's fog FADES: vision moves ten times a second, what is drawn eases toward it.
-        // A phone eases it on every other frame, twice the step (render/mobilePerf.ts).
-        this.fogFadeDt += wdt;
-        if (!mobilePerf() || ++this.fogFadeTurn % 2 === 0) {
-          this.fog.fade(this.fogFadeDt);
-          this.fadeWidgets(this.fogFadeDt);
-          this.fogFadeDt = 0;
-        }
-      }
-      perfLog.end("fog");
-      perfLog.begin("render");
-      this.viewer.startFrame();
-      const fogScene = map?.worldScene;
-      if (fogScene) this.applyDayNight(fogScene);
-      // Reconcile and fog-gate ubersplats before we draw them this frame. A building's ground
-      // splat is part of its IMAGE: it shows exactly when the building's model does — live or
-      // remembered — and is withheld with it. Splats used to answer to nothing but the fog
-      // VEIL, which leaked a never-scouted building's foundation through explored fog (the
-      // host reading a client's base off the ground) and left orphaned foundations on a
-      // frozen client wherever the applier had removed a neutral building's record.
-      if (this.splats && fogScene && this.rts) {
-        const world = this.rts.simWorld;
-        // Dynamic buildings (keyed by sim id): a record gone on the HOST is a destroyed
-        // building — drop the decal. On a CLIENT the applier removes records for "you cannot
-        // see it" too, but an unseen dynamic building's splat SHOULD be gone there as well:
-        // its image never earned a memory (a remembered one keeps its record, so it stays).
-        this.splats.reconcile(this.simBuildingSplats, (id) => world.units.has(id as number));
-        // (Deleting the entry a Set walk stands on is safe — no copy of the set a frame.)
-        for (const id of this.simBuildingSplats) if (!this.splats.has(id)) this.simBuildingSplats.delete(id);
-        for (const id of this.simBuildingSplats) this.splats.setVisible(id, this.rts.buildingImageShown(id));
-        // An UPROOTED Ancient takes its foundation with it. The decal is the mark the roots
-        // leave in the ground, so it belongs where the roots are: lifted while the Ancient
-        // walks, and re-laid where it plants again — which is a NEW spot, because toggleRoot
-        // snaps it onto the build grid wherever it stopped. It is the only building in the
-        // game that moves, so this is the only place a splat is ever re-sited.
-        // Asked of the uprooted Ancients and the lifted decals, not of every unit on the map
-        // (issue #392): an Ancient can only be lifted while it is in `uprootedIds`, and only
-        // re-laid while its decal is in `liftedSplats`. Each is decided by the unit alone.
-        for (const id of world.uprootedIds) {
-          const u = world.units.get(id);
-          if (!u || !u.ancient || !u.uprooted) continue;
-          if (this.liftedSplats.has(u.id)) continue;
-          this.liftedSplats.add(u.id);
-          if (this.simBuildingSplats.delete(u.id)) this.splats.remove(u.id);
-          // A map-PLACED Ancient's decal is keyed by its .doo index instead (see
-          // stampMapPathing), so it has to be found by the sim id it was tracked against.
-          for (const [key, s] of this.mapBuildingSplats) {
-            if (s.simId !== u.id) continue;
-            this.mapBuildingSplats.delete(key);
-            this.splats.remove(key);
+      // A HEADLESS instance (src/headlessBoot.ts) draws nothing at all: the fog veil and every
+      // pass below are pictures, and none of them is an input to the sim — the world's own
+      // vision is `sim.fog`, stepped inside `advanceSim`. Everything above this line still runs,
+      // because some of it is not only a picture (the drains make the units the sim spawned).
+      if (!this.headless) {
+        perfLog.begin("fog");
+        this.ensureFog();
+        if (this.fog) {
+          this.fogAccum += dt;
+          // A phone's fog is re-read at 5 Hz, its passes spread over the frames after (updateFog).
+          if (this.fogPhase) this.stepFogPhase();
+          else if (this.fogAccum >= (mobilePerf() ? 200 : 100)) {
+            this.fogAccum = 0;
+            this.updateFog();
+          }
+          // A real client's fog FADES: vision moves ten times a second, what is drawn eases toward it.
+          // A phone eases it on every other frame, twice the step (render/mobilePerf.ts).
+          this.fogFadeDt += wdt;
+          if (!mobilePerf() || ++this.fogFadeTurn % 2 === 0) {
+            this.fog.fade(this.fogFadeDt);
+            this.fadeWidgets(this.fogFadeDt);
+            this.fogFadeDt = 0;
           }
         }
-        // …and one that has planted again gets its decal back where it planted. (Deleting the
-        // entry a Set walk stands on is safe.)
-        for (const id of this.liftedSplats) {
-          const u = world.units.get(id);
-          if (!u || !u.ancient || u.uprooted) continue;
-          if (this.liftedSplats.delete(u.id)) {
-            const def = this.registry.get(u.typeId);
-            if (def?.uberSplat) {
-              this.simBuildingSplats.add(u.id);
-              // Where the FOOTPRINT went down, not where the unit is standing this frame: a
-              // planting Ancient spends its root animation walking the last stretch onto the
-              // site (SimUnit.rootSettle), so its position is still short of the spot the mark
-              // its roots leave belongs on. The stamp is already on the site.
-              const at = u.pathStamp ?? { x: u.x, y: u.y };
-              this.addBuildingSplat(u.id, def, at.x, at.y);
+        perfLog.end("fog");
+        perfLog.begin("render");
+        this.viewer.startFrame();
+        const fogScene = map?.worldScene;
+        if (fogScene) this.applyDayNight(fogScene);
+        // Reconcile and fog-gate ubersplats before we draw them this frame. A building's ground
+        // splat is part of its IMAGE: it shows exactly when the building's model does — live or
+        // remembered — and is withheld with it. Splats used to answer to nothing but the fog
+        // VEIL, which leaked a never-scouted building's foundation through explored fog (the
+        // host reading a client's base off the ground) and left orphaned foundations on a
+        // frozen client wherever the applier had removed a neutral building's record.
+        if (this.splats && fogScene && this.rts) {
+          const world = this.rts.simWorld;
+          // Dynamic buildings (keyed by sim id): a record gone on the HOST is a destroyed
+          // building — drop the decal. On a CLIENT the applier removes records for "you cannot
+          // see it" too, but an unseen dynamic building's splat SHOULD be gone there as well:
+          // its image never earned a memory (a remembered one keeps its record, so it stays).
+          this.splats.reconcile(this.simBuildingSplats, (id) => world.units.has(id as number));
+          // (Deleting the entry a Set walk stands on is safe — no copy of the set a frame.)
+          for (const id of this.simBuildingSplats) if (!this.splats.has(id)) this.simBuildingSplats.delete(id);
+          for (const id of this.simBuildingSplats) this.splats.setVisible(id, this.rts.buildingImageShown(id));
+          // An UPROOTED Ancient takes its foundation with it. The decal is the mark the roots
+          // leave in the ground, so it belongs where the roots are: lifted while the Ancient
+          // walks, and re-laid where it plants again — which is a NEW spot, because toggleRoot
+          // snaps it onto the build grid wherever it stopped. It is the only building in the
+          // game that moves, so this is the only place a splat is ever re-sited.
+          // Asked of the uprooted Ancients and the lifted decals, not of every unit on the map
+          // (issue #392): an Ancient can only be lifted while it is in `uprootedIds`, and only
+          // re-laid while its decal is in `liftedSplats`. Each is decided by the unit alone.
+          for (const id of world.uprootedIds) {
+            const u = world.units.get(id);
+            if (!u || !u.ancient || !u.uprooted) continue;
+            if (this.liftedSplats.has(u.id)) continue;
+            this.liftedSplats.add(u.id);
+            if (this.simBuildingSplats.delete(u.id)) this.splats.remove(u.id);
+            // A map-PLACED Ancient's decal is keyed by its .doo index instead (see
+            // stampMapPathing), so it has to be found by the sim id it was tracked against.
+            for (const [key, s] of this.mapBuildingSplats) {
+              if (s.simId !== u.id) continue;
+              this.mapBuildingSplats.delete(key);
+              this.splats.remove(key);
+            }
+          }
+          // …and one that has planted again gets its decal back where it planted. (Deleting the
+          // entry a Set walk stands on is safe.)
+          for (const id of this.liftedSplats) {
+            const u = world.units.get(id);
+            if (!u || !u.ancient || u.uprooted) continue;
+            if (this.liftedSplats.delete(u.id)) {
+              const def = this.registry.get(u.typeId);
+              if (def?.uberSplat) {
+                this.simBuildingSplats.add(u.id);
+                // Where the FOOTPRINT went down, not where the unit is standing this frame: a
+                // planting Ancient spends its root animation walking the last stretch onto the
+                // site (SimUnit.rootSettle), so its position is still short of the spot the mark
+                // its roots leave belongs on. The stamp is already on the site.
+                const at = u.pathStamp ?? { x: u.x, y: u.y };
+                this.addBuildingSplat(u.id, def, at.x, at.y);
+              }
+            }
+          }
+          // Pre-placed buildings (p<i>): their reserved sim id is known statically, so the old
+          // 250 ms position-matching prune collapses into an exact per-frame id check.
+          const frozen = this.rts.frozenClient;
+          for (const [key, s] of this.mapBuildingSplats) {
+            if (world.units.has(s.simId)) {
+              s.seen = true;
+              this.splats.setVisible(key, this.rts.buildingImageShown(s.simId));
+            } else if (frozen) {
+              // Absent on a client means "not sent" — out of sight, not destroyed. Withhold the
+              // decal; scouting the spot re-creates the record and shows it again.
+              this.splats.setVisible(key, false);
+            } else if (s.seen) {
+              // The host's records are the truth: existed once, gone now = destroyed (issue #40).
+              this.splats.remove(key);
+              this.mapBuildingSplats.delete(key);
             }
           }
         }
-        // Pre-placed buildings (p<i>): their reserved sim id is known statically, so the old
-        // 250 ms position-matching prune collapses into an exact per-frame id check.
-        const frozen = this.rts.frozenClient;
-        for (const [key, s] of this.mapBuildingSplats) {
-          if (world.units.has(s.simId)) {
-            s.seen = true;
-            this.splats.setVisible(key, this.rts.buildingImageShown(s.simId));
-          } else if (frozen) {
-            // Absent on a client means "not sent" — out of sight, not destroyed. Withhold the
-            // decal; scouting the spot re-creates the record and shows it again.
-            this.splats.setVisible(key, false);
-          } else if (s.seen) {
-            // The host's records are the truth: existed once, gone now = destroyed (issue #40).
-            this.splats.remove(key);
-            this.mapBuildingSplats.delete(key);
+        // We replay the w3x map's own render sequence (ground → cliffs → opaque → water →
+        // translucent) so the building ubersplat pass can slot in AFTER the opaque world
+        // but BEFORE the translucent instances. That way selection/hover/AoE/flash rings —
+        // which are flat MDX ground decals in the translucent pass — paint ON TOP of the
+        // ubersplats instead of under them (issue #16), while the splats still sit on the
+        // terrain. Splats draw before the fog so the veil dims them like the ground.
+        // Rebuild the unit shadow batch from the visible units (cheap — see updateShadowBatch).
+        //
+        // Options → Video → "Unit Shadows" (COLON_SHADOWS) switches the MODEL shadows off: the
+        // blob under a unit and the decal under a building, which are the two passes below and
+        // the batch this line rebuilds for them. The map's baked `war3map.shd` layer is NOT one
+        // of them and stays on — it is part of how the ground looks, not a shadow the engine
+        // casts (docs/lighting.md, render/videoQuality.ts).
+        const unitShadows = videoSettings().unitShadows;
+        // Which terrain cells this camera can see (render/terrainCull.ts). Computed once and
+        // handed to the map, because the ground and the water are two passes over ONE cell grid
+        // and a frame in which they disagreed would draw a sea with no floor under it. BEFORE the
+        // shadow batch, which asks it which shadows lie on ground that will be drawn at all.
+        if (map && fogScene && this.terrainCull) {
+          this.terrainCull.update(fogScene.camera);
+          map.ow3Runs = this.terrainCull.runs();
+          // A phone also skips the cliff models out of view (mdx-m3-viewer's TerrainModel.render).
+          const cliffs = map as unknown as { ow3CliffVisible?: ((m: { ow3Locations?: number[] }) => boolean) | null };
+          if (mobilePerf() && !cliffs.ow3CliffVisible) {
+            const cull = this.terrainCull;
+            const blocks = new WeakMap<object, Int32Array>();
+            cliffs.ow3CliffVisible = (m) => {
+              let b = blocks.get(m);
+              if (!b) blocks.set(m, (b = m.ow3Locations ? cull.blocksOf(m.ow3Locations) : new Int32Array(0)));
+              return b.length === 0 ? !m.ow3Locations : cull.anyVisible(b);
+            };
+          } else if (!mobilePerf() && cliffs.ow3CliffVisible) cliffs.ow3CliffVisible = null;
+        }
+        if (this.shadows && unitShadows) this.updateShadowBatch();
+        if (map && fogScene && map.anyReady) {
+          fogScene.startFrame();
+          this.sky?.renderBehind(); // FIRST: a sky neither tests nor writes depth (render/sky.ts)
+          this.syncBlight(map); // the Undead's rot, painted onto the ground before it is drawn
+          this.syncGroundless(map); // cliff/ramp tiles: shaded by the cliff pass, not the overlays
+          if (!this.shoreline && (map as unknown as { terrainReady?: boolean }).terrainReady && this.fogTerrain) {
+            this.shoreline = new Shoreline(this.fogTerrain, map as unknown as ConstructorParameters<typeof Shoreline>[1], this.viewer, this.solver);
           }
+          perfLog.begin("render.ground");
+          map.renderGround();
+          map.renderCliffs();
+          perfLog.end("render.ground");
+          // Unit shadows draw BEFORE the opaque units: the top-right cast falls north (away
+          // from the camera), so it must be laid down first or the unit body would occlude it.
+          // The map's baked shadow layer goes down FIRST, under everything: it is part of how
+          // the ground looks, so a unit blob and a foundation decal both belong on top of it.
+          // It takes the terrain's runs like the veil does (render/terrainCull.ts).
+          if (this.terrainShadows) this.terrainShadows.render(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
+          if (this.shadows && unitShadows) this.shadows.render(fogScene.camera.viewProjectionMatrix);
+          perfLog.begin("render.opaque");
+          if (!perfFlag("noopaque")) fogScene.renderOpaque();
+          perfLog.end("render.opaque");
+          // The fog veil over the sea FLOOR goes down before the sea (FogOverlay.waterCells): the
+          // water sheet dims itself, and the rest of the veil, drawn last, no longer crosses it.
+          if (this.fog) this.fog.renderUnderWater(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
+          map.renderWater();
+          if (this.splats) this.splats.render(fogScene.camera.viewProjectionMatrix);
+          // Building shadows draw AFTER the foundation decals so a building's shadow darkens
+          // its own ubersplat, not just the grass around it (issue #58 f/u). The building
+          // body (opaque, already drawn) still occludes it at the base via depth.
+          if (this.buildingShadows && unitShadows) this.buildingShadows.render(fogScene.camera.viewProjectionMatrix);
+          // Selection rings draw right after the shadows/splats (so a ring paints ON TOP of a
+          // foundation decal — issue #16) and BEFORE the translucent units (so a unit body
+          // draws over its own ring, which reads as sitting under it).
+          if (this.ringSplats) this.ringSplats.render(fogScene.camera.viewProjectionMatrix);
+          perfLog.begin("render.translucent");
+          fogScene.renderTranslucent();
+          perfLog.end("render.translucent");
+          // Lightning LAST of the world's own passes: a bolt is additive and depth-TESTS
+          // (a cliff in front of it hides it) but writes no depth, so it must come after the
+          // units it arcs between rather than punching a hole in them.
+          this.renderLightning(fogScene.camera);
+        } else {
+          // Map not fully ready — fall back to the stock all-in-one path. Depth-test (depthMask
+          // off) keeps units in front of both shadow passes even when drawn late.
+          this.viewer.render();
+          if (this.shadows && fogScene && unitShadows) this.shadows.render(fogScene.camera.viewProjectionMatrix);
+          if (this.splats && fogScene) this.splats.render(fogScene.camera.viewProjectionMatrix);
+          if (this.buildingShadows && fogScene && unitShadows) this.buildingShadows.render(fogScene.camera.viewProjectionMatrix);
+          if (this.ringSplats && fogScene) this.ringSplats.render(fogScene.camera.viewProjectionMatrix);
+          if (fogScene) this.renderLightning(fogScene.camera);
         }
-      }
-      // We replay the w3x map's own render sequence (ground → cliffs → opaque → water →
-      // translucent) so the building ubersplat pass can slot in AFTER the opaque world
-      // but BEFORE the translucent instances. That way selection/hover/AoE/flash rings —
-      // which are flat MDX ground decals in the translucent pass — paint ON TOP of the
-      // ubersplats instead of under them (issue #16), while the splats still sit on the
-      // terrain. Splats draw before the fog so the veil dims them like the ground.
-      // Rebuild the unit shadow batch from the visible units (cheap — see updateShadowBatch).
-      //
-      // Options → Video → "Unit Shadows" (COLON_SHADOWS) switches the MODEL shadows off: the
-      // blob under a unit and the decal under a building, which are the two passes below and
-      // the batch this line rebuilds for them. The map's baked `war3map.shd` layer is NOT one
-      // of them and stays on — it is part of how the ground looks, not a shadow the engine
-      // casts (docs/lighting.md, render/videoQuality.ts).
-      const unitShadows = videoSettings().unitShadows;
-      // Which terrain cells this camera can see (render/terrainCull.ts). Computed once and
-      // handed to the map, because the ground and the water are two passes over ONE cell grid
-      // and a frame in which they disagreed would draw a sea with no floor under it. BEFORE the
-      // shadow batch, which asks it which shadows lie on ground that will be drawn at all.
-      if (map && fogScene && this.terrainCull) {
-        this.terrainCull.update(fogScene.camera);
-        map.ow3Runs = this.terrainCull.runs();
-        // A phone also skips the cliff models out of view (mdx-m3-viewer's TerrainModel.render).
-        const cliffs = map as unknown as { ow3CliffVisible?: ((m: { ow3Locations?: number[] }) => boolean) | null };
-        if (mobilePerf() && !cliffs.ow3CliffVisible) {
-          const cull = this.terrainCull;
-          const blocks = new WeakMap<object, Int32Array>();
-          cliffs.ow3CliffVisible = (m) => {
-            let b = blocks.get(m);
-            if (!b) blocks.set(m, (b = m.ow3Locations ? cull.blocksOf(m.ow3Locations) : new Int32Array(0)));
-            return b.length === 0 ? !m.ow3Locations : cull.anyVisible(b);
-          };
-        } else if (!mobilePerf() && cliffs.ow3CliffVisible) cliffs.ow3CliffVisible = null;
-      }
-      if (this.shadows && unitShadows) this.updateShadowBatch();
-      if (map && fogScene && map.anyReady) {
-        fogScene.startFrame();
-        this.sky?.renderBehind(); // FIRST: a sky neither tests nor writes depth (render/sky.ts)
-        this.syncBlight(map); // the Undead's rot, painted onto the ground before it is drawn
-        this.syncGroundless(map); // cliff/ramp tiles: shaded by the cliff pass, not the overlays
-        if (!this.shoreline && (map as unknown as { terrainReady?: boolean }).terrainReady && this.fogTerrain) {
-          this.shoreline = new Shoreline(this.fogTerrain, map as unknown as ConstructorParameters<typeof Shoreline>[1], this.viewer, this.solver);
+        // …and the veil takes the terrain's own runs: it is one quad per cell over the same
+        // grid, so what the ground skipped this frame the fog skips too (render/terrainCull.ts).
+        perfLog.begin("render.fog");
+        if (this.fog && fogScene) this.fog.render(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
+        perfLog.end("render.fog");
+        // Weather LAST of the world passes — after the fog-of-war veil, because rain and snow
+        // fall between the eye and the world rather than being part of it: WC3 shows you the
+        // storm over ground you have never explored. It advances on the RENDER clock rather
+        // than the sim's (a dropped sim step must not stutter the rain), but that clock is
+        // `wdt`: a pause is meant to be a still picture, and a storm blowing through one is the
+        // loudest possible way to say the game did not actually stop.
+        if (this.weather && fogScene) {
+          const cam = fogScene.camera;
+          // `dt` in this loop is MILLISECONDS (see portraitWarmAccum > 2000); the emitter's
+          // lifespans/velocities come out of Weather.slk in SECONDS. Feeding it milliseconds
+          // made every particle outlive its lifespan on its very first frame and respawn on
+          // the spot — a field of age-0 particles, re-randomised each frame, that looked like
+          // falling snow in a still screenshot and never actually moved.
+          this.weather.update(wdt / 1000, { targetX: this.target[0], targetY: this.target[1], distance: this.distance });
+          this.weather.render(cam.viewProjectionMatrix, cam.location, cam.directionX, cam.directionY);
         }
-        perfLog.begin("render.ground");
-        map.renderGround();
-        map.renderCliffs();
-        perfLog.end("render.ground");
-        // Unit shadows draw BEFORE the opaque units: the top-right cast falls north (away
-        // from the camera), so it must be laid down first or the unit body would occlude it.
-        // The map's baked shadow layer goes down FIRST, under everything: it is part of how
-        // the ground looks, so a unit blob and a foundation decal both belong on top of it.
-        // It takes the terrain's runs like the veil does (render/terrainCull.ts).
-        if (this.terrainShadows) this.terrainShadows.render(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
-        if (this.shadows && unitShadows) this.shadows.render(fogScene.camera.viewProjectionMatrix);
-        perfLog.begin("render.opaque");
-        if (!perfFlag("noopaque")) fogScene.renderOpaque();
-        perfLog.end("render.opaque");
-        // The fog veil over the sea FLOOR goes down before the sea (FogOverlay.waterCells): the
-        // water sheet dims itself, and the rest of the veil, drawn last, no longer crosses it.
-        if (this.fog) this.fog.renderUnderWater(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
-        map.renderWater();
-        if (this.splats) this.splats.render(fogScene.camera.viewProjectionMatrix);
-        // Building shadows draw AFTER the foundation decals so a building's shadow darkens
-        // its own ubersplat, not just the grass around it (issue #58 f/u). The building
-        // body (opaque, already drawn) still occludes it at the base via depth.
-        if (this.buildingShadows && unitShadows) this.buildingShadows.render(fogScene.camera.viewProjectionMatrix);
-        // Selection rings draw right after the shadows/splats (so a ring paints ON TOP of a
-        // foundation decal — issue #16) and BEFORE the translucent units (so a unit body
-        // draws over its own ring, which reads as sitting under it).
-        if (this.ringSplats) this.ringSplats.render(fogScene.camera.viewProjectionMatrix);
-        perfLog.begin("render.translucent");
-        fogScene.renderTranslucent();
-        perfLog.end("render.translucent");
-        // Lightning LAST of the world's own passes: a bolt is additive and depth-TESTS
-        // (a cliff in front of it hides it) but writes no depth, so it must come after the
-        // units it arcs between rather than punching a hole in them.
-        this.renderLightning(fogScene.camera);
-      } else {
-        // Map not fully ready — fall back to the stock all-in-one path. Depth-test (depthMask
-        // off) keeps units in front of both shadow passes even when drawn late.
-        this.viewer.render();
-        if (this.shadows && fogScene && unitShadows) this.shadows.render(fogScene.camera.viewProjectionMatrix);
-        if (this.splats && fogScene) this.splats.render(fogScene.camera.viewProjectionMatrix);
-        if (this.buildingShadows && fogScene && unitShadows) this.buildingShadows.render(fogScene.camera.viewProjectionMatrix);
-        if (this.ringSplats && fogScene) this.ringSplats.render(fogScene.camera.viewProjectionMatrix);
-        if (fogScene) this.renderLightning(fogScene.camera);
+        this.syncWeatherBeds();
+        // A phone's health bars, over everything the world drew (render/barGl.ts).
+        this.rts?.renderGlBars();
+        // Building-placement footprint grid (green = buildable, red = obstructed) — drawn
+        // over the world while a build is being positioned so the player sees the pathing
+        // collider and which cells block the site. Reuses the debug-collider overlay pass.
+        if (this.placement && this.placeCellVerts > 0 && fogScene) {
+          this.debug ??= new DebugColliders(this.viewer.gl);
+          this.debug.render(fogScene.camera.viewProjectionMatrix, [{ data: this.placeCells, verts: this.placeCellVerts, mode: "tri" }]);
+        }
+        if (this.showColliders && fogScene) this.renderColliders(fogScene.camera.viewProjectionMatrix, dt);
+        if (this.showPathing && fogScene) this.renderPathing(fogScene.camera.viewProjectionMatrix, dt);
+        if (this.showRegions && fogScene) this.renderRegions(fogScene.camera.viewProjectionMatrix);
+        perfLog.end("render");
       }
-      // …and the veil takes the terrain's own runs: it is one quad per cell over the same
-      // grid, so what the ground skipped this frame the fog skips too (render/terrainCull.ts).
-      perfLog.begin("render.fog");
-      if (this.fog && fogScene) this.fog.render(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
-      perfLog.end("render.fog");
-      // Weather LAST of the world passes — after the fog-of-war veil, because rain and snow
-      // fall between the eye and the world rather than being part of it: WC3 shows you the
-      // storm over ground you have never explored. It advances on the RENDER clock rather
-      // than the sim's (a dropped sim step must not stutter the rain), but that clock is
-      // `wdt`: a pause is meant to be a still picture, and a storm blowing through one is the
-      // loudest possible way to say the game did not actually stop.
-      if (this.weather && fogScene) {
-        const cam = fogScene.camera;
-        // `dt` in this loop is MILLISECONDS (see portraitWarmAccum > 2000); the emitter's
-        // lifespans/velocities come out of Weather.slk in SECONDS. Feeding it milliseconds
-        // made every particle outlive its lifespan on its very first frame and respawn on
-        // the spot — a field of age-0 particles, re-randomised each frame, that looked like
-        // falling snow in a still screenshot and never actually moved.
-        this.weather.update(wdt / 1000, { targetX: this.target[0], targetY: this.target[1], distance: this.distance });
-        this.weather.render(cam.viewProjectionMatrix, cam.location, cam.directionX, cam.directionY);
-      }
-      this.syncWeatherBeds();
-      // A phone's health bars, over everything the world drew (render/barGl.ts).
-      this.rts?.renderGlBars();
-      // Building-placement footprint grid (green = buildable, red = obstructed) — drawn
-      // over the world while a build is being positioned so the player sees the pathing
-      // collider and which cells block the site. Reuses the debug-collider overlay pass.
-      if (this.placement && this.placeCellVerts > 0 && fogScene) {
-        this.debug ??= new DebugColliders(this.viewer.gl);
-        this.debug.render(fogScene.camera.viewProjectionMatrix, [{ data: this.placeCells, verts: this.placeCellVerts, mode: "tri" }]);
-      }
-      if (this.showColliders && fogScene) this.renderColliders(fogScene.camera.viewProjectionMatrix, dt);
-      if (this.showPathing && fogScene) this.renderPathing(fogScene.camera.viewProjectionMatrix, dt);
-      if (this.showRegions && fogScene) this.renderRegions(fogScene.camera.viewProjectionMatrix);
-      perfLog.end("render");
       // The script's on-screen output (7.19) — floating text projected onto this frame's
       // camera, plus the leaderboard/dialog panels. After the world is drawn: it's DOM.
       perfLog.begin("overlay");

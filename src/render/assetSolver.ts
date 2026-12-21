@@ -66,6 +66,24 @@ export function installMemAssets(): void {
 }
 if (typeof location !== "undefined" && new URLSearchParams(location.search).has("mobileperf")) installMemAssets();
 
+/**
+ * A HEADLESS instance (src/headlessBoot.ts) draws nothing, so it decodes no picture: every image
+ * the viewer asks for — a model's skin, a terrain tile, a cliff, the water — is ONE shared 1×1
+ * PNG, which the viewer dedupes by its URL into one texture. Nothing the SIM reads is an image
+ * fetched through here (a building's pathing texture is read off the install directly,
+ * MapViewerScene `footprintFor`), so the match is unchanged; what goes is the decode time and the
+ * texture memory, which is most of what an instance would otherwise hold. Set before the scene
+ * exists, for the life of the window.
+ */
+let headlessImages: string | null = null;
+const ONE_PIXEL_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+export function useHeadlessImages(): void {
+  if (headlessImages) return;
+  const bytes = Uint8Array.from(atob(ONE_PIXEL_PNG), (c) => c.charCodeAt(0));
+  headlessImages = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
+}
+const IMAGE_EXT = /\.(blp|dds|tga|png|jpe?g)$/i;
+
 /** The viewer calls the solver as (src, solverParams) — params carry the map's tileset letter
  *  once war3map.w3i is parsed. */
 export type Solver = (src: unknown, params?: { tileset?: string }) => unknown;
@@ -109,6 +127,7 @@ export function createAssetSolver(vfs: DataSource, mapFiles: MapFileLayer, baseU
   return (src, params) => {
     if (typeof src !== "string") return src; // in-memory loads pass through
     const logical = src.replace(/\//g, "\\");
+    if (headlessImages && IMAGE_EXT.test(logical)) return headlessImages;
     const hit = solve(logical, params?.tileset);
     if (hit) return hit;
     // …and a texture that is not there under its own extension is found under a sibling's

@@ -13,7 +13,10 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const external = ["electron", "electron-updater", "ws", ...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
+// The headless test tool (`--test-lab`, `--headless-batch`) is left OUT of the 32-bit build: the
+// shell refuses it on ia32 before it is ever imported, so its one dynamic import stays a string
+// that nothing loads (docs/headless-tests.md).
+const external = ["electron", "electron-updater", "ws", /headless-test-tool/, ...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 
 await build({
   root,

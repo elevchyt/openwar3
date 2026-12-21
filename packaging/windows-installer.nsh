@@ -40,7 +40,22 @@
   !insertmacro MUI_PAGE_WELCOME
 !macroend
 
+; The HEADLESS TEST TOOL's own Start Menu entry (docs/headless-tests.md): the same exe, opened
+; with `--test-lab`. Beside electron-builder's "OpenWar3" link, never instead of it — and only
+; where the 64-bit app was installed, since the 32-bit one refuses the tool (electron/main.mjs).
+; `$appExe` is set by the template's install section before this macro is expanded.
+!macro customInstall
+  ${If} ${RunningX64}
+    CreateShortCut "$SMPROGRAMS\OpenWar3 Headless Tests.lnk" "$appExe" "--test-lab" "$appExe" 0 "" "" "Run OpenWar3 matches unattended and keep their replays"
+  ${EndIf}
+!macroend
+
 !else
+
+; …and gone with the app.
+!macro customUnInstall
+  Delete "$SMPROGRAMS\OpenWar3 Headless Tests.lnk"
+!macroend
 
 ; The uninstaller removes $INSTDIR whole (`RMDir /r`). An older installer put the app INSIDE the
 ; Warcraft III folder, and the directory page still lets a player point anywhere, so a folder that

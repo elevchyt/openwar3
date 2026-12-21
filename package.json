@@ -110,6 +110,8 @@
       "dist/**/*",
       "electron/**/*",
       "server/**/*",
+      "tools/headless-test-tool/shell/**/*",
+      "tools/headless-test-tool/runner/**/*",
       "package.json"
     ],
     "directories": {
@@ -127,7 +129,14 @@
       "executableName": "openwar3",
       "desktop": {
         "entry": {
-          "Name": "OpenWar3"
+          "Name": "OpenWar3",
+          "Actions": "headless-tests;"
+        },
+        "desktopActions": {
+          "headless-tests": {
+            "Name": "OpenWar3 Headless Tests",
+            "Exec": "AppRun --no-sandbox --test-lab"
+          }
         }
       }
     },

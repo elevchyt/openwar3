@@ -1,0 +1,336 @@
+/* The headless test tool's page: only the layout. Every control is the kit's (packages/ui,
+   "Form controls"), drawn there. Measurements follow the developer's mockup (mockup/index.html
+   in the plan's folder). */
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+* {
+  scrollbar-color: #55608c rgb(0 0 0 / 0.4);
+}
+body {
+  background: radial-gradient(ellipse at 50% -10%, #17224a 0%, #0a0f24 55%, #05070f 100%);
+  color: var(--ow3-text);
+  font-family: var(--ow3-font);
+  font-size: 15px;
+  overflow: hidden;
+}
+#lab {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.lab-top {
+  padding: 14px 28px 0;
+}
+.lab-top .ow3-heading {
+  font-size: 1.9rem;
+}
+.lab-tabs {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  margin-top: 4px;
+}
+.lab-tabs .ow3-glue-btn {
+  min-width: 170px;
+  min-height: 46px;
+}
+.lab-tabs .is-current {
+  color: #fff;
+}
+.lab-tabs .is-current .ow3-glue-btn__glow {
+  opacity: 0.8;
+}
+
+.lab-main {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 22px 0;
+}
+.lab-view {
+  height: 100%;
+  display: none;
+}
+.lab-view.is-shown {
+  display: grid;
+}
+.lab-setup {
+  grid-template-columns: 1fr 1.2fr 1.05fr;
+  gap: 10px;
+}
+.lab-runs {
+  grid-template-rows: auto 1fr;
+  gap: 10px;
+}
+
+.lab-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 30px 32px 32px;
+}
+/* the Run panel's rows are many; on a short window it scrolls rather than cutting the last off */
+.lab-setup > .lab-panel:last-child {
+  overflow: hidden auto;
+}
+.lab-panel h2 {
+  margin: 0 0 10px;
+  font-weight: normal;
+  font-size: 1.15rem;
+  color: var(--ow3-gold);
+  text-shadow: 1.5px 1.5px 0 #000;
+}
+
+.lab-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+.lab-row > .ow3-field {
+  flex: 1;
+}
+.lab-row--end {
+  margin: 12px 0 0;
+  gap: 6px;
+}
+.lab-label {
+  flex: 0 0 104px;
+  color: var(--ow3-gold);
+  text-shadow: 1px 1px 0 #000;
+}
+.lab-label--short {
+  flex-basis: 40px;
+}
+.lab-grow {
+  flex: 1;
+  min-width: 0;
+}
+.lab-fill {
+  flex: 1;
+}
+.lab-num {
+  width: 70px;
+  flex: none;
+  text-align: center;
+}
+.lab-dim {
+  color: var(--ow3-text-dim);
+  font-size: 0.82rem;
+}
+.lab-hint {
+  margin: -4px 0 9px 114px;
+  font-size: 0.78rem;
+}
+.lab-note {
+  margin: 4px 0 0;
+}
+.lab-ok {
+  color: #7fe08a;
+}
+.lab-warn {
+  color: #ffb347;
+}
+.lab-bad {
+  color: #ff6b5e;
+}
+.lab-panel .ow3-check {
+  margin-bottom: 7px;
+}
+
+/* Map */
+.lab-panel .ow3-list {
+  flex: 1;
+}
+.lab-mapinfo {
+  margin: 10px 0 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  font-size: 0.86rem;
+  min-height: 5.5em;
+}
+.lab-mapinfo dt {
+  color: #aab3d6;
+}
+.lab-mapinfo dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Players */
+.lab-seats {
+  width: 100%;
+  border-collapse: collapse;
+}
+.lab-seats th {
+  text-align: left;
+  font-weight: normal;
+  color: #aab3d6;
+  font-size: 0.8rem;
+  padding: 0 6px 5px 0;
+}
+.lab-seats td {
+  padding: 0 6px 6px 0;
+}
+.lab-seats td:nth-child(1) {
+  width: 22px;
+}
+.lab-seats td:nth-child(2) {
+  width: 46%;
+}
+.lab-seats .ow3-select {
+  width: 100%;
+}
+.lab-seats .ow3-select.is-blank .ow3-select__value {
+  visibility: hidden;
+}
+.lab-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #000;
+  box-shadow: 0 0 0 1px #8a7a3a;
+  vertical-align: middle;
+}
+.lab-fixed {
+  display: block;
+  padding: 6px 10px;
+  color: var(--ow3-disabled);
+}
+.lab-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+  margin-top: 10px;
+  align-items: center;
+}
+.lab-split .ow3-check {
+  margin: 0 0 9px;
+}
+
+/* Footer */
+.lab-footer {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 4px 28px 14px;
+}
+.lab-summary {
+  flex: 1;
+  min-width: 0;
+  color: var(--ow3-text-dim);
+}
+.lab-summary b {
+  color: #fff;
+  font-weight: normal;
+}
+
+/* Runs */
+.lab-stats {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr 1fr;
+  gap: 18px;
+  align-items: center;
+  padding-bottom: 26px;
+}
+.lab-stat b {
+  display: block;
+  font-weight: normal;
+  font-size: 1.2rem;
+  color: #fff;
+}
+.lab-stat b.lab-ok {
+  color: #7fe08a;
+}
+.lab-stat b.lab-bad {
+  color: #ff6b5e;
+}
+.lab-runs-table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.lab-runs-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.lab-runs-table th {
+  position: sticky;
+  top: 0;
+  background: #0c1330;
+  text-align: left;
+  font-weight: normal;
+  color: #aab3d6;
+  font-size: 0.8rem;
+}
+.lab-runs-table td,
+.lab-runs-table th {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid rgb(170 179 214 / 0.12);
+  white-space: nowrap;
+}
+.lab-runs-table td:nth-child(7) {
+  white-space: normal;
+}
+.lab-bar {
+  width: 190px;
+}
+.lab-bar .ow3-progress__label {
+  display: none;
+}
+.lab-state {
+  display: inline-block;
+  min-width: 86px;
+}
+.lab-actions {
+  text-align: right;
+}
+.lab-link {
+  margin-left: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ow3-gold);
+  font: inherit;
+  text-shadow: 1px 1px 0 #000;
+}
+.lab-link:hover,
+.lab-link:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.lab-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 86px;
+  transform: translateX(-50%);
+  max-width: 70vw;
+  padding: 8px 14px;
+  background: rgb(0 0 0 / 0.9);
+  border: 1px solid #ffcb2e;
+  color: #fff;
+  z-index: 40;
+}
+.lab-toast--bad {
+  border-color: #ff6b5e;
+}
+
+/* the Run column is the narrowest: its steppers and number fields are sized to it */
+.lab-setup .ow3-stepper .ow3-field {
+  width: 52px;
+}
+.lab-setup .lab-num {
+  width: 64px;
+}
+.lab-setup .lab-panel {
+  padding: 26px 28px 26px;
+}
+.lab-setup > .lab-panel:last-child {
+  scrollbar-width: thin;
+}

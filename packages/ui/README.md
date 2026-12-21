@@ -8,7 +8,8 @@ scratch. One stylesheet, two thin bindings over the same markup:
 | -------------------------- | ----------------------------------------------------------------- | ------------------------------- |
 | `@openwar3/ui/ui.css`      | Every style. Classes are `ow3-*`, tokens `--ow3-*`, no element rules, no `cursor`. | both                  |
 | `@openwar3/ui/fonts.css`   | `@font-face` for **OpenWar3 Sans** (optional)                      | the game                        |
-| `@openwar3/ui/dom`         | `createGlueButton`, `createPanel`, `createProgressBar`, `bindHotkeys` | the game (`src/ui/gate.ts`)  |
+| `@openwar3/ui/dom`         | `createGlueButton`, `createPanel`, `createProgressBar`, `bindHotkeys` | the game (`src/ui/gate.ts`), the headless test tool (`tools/headless-test-tool/ui`) |
+| `@openwar3/ui/dom/forms`   | the form controls `createField`, `createSelect`, `createCheck`, `createSlider`, `createList` — an entry of their own, because `dom` is ONE file that Node loads straight from source (`tools/tests/ui-progressbar-test.mjs`), and a relative import inside it would need an extension TypeScript refuses | the headless test tool |
 | `@openwar3/ui/react`       | `<GlueButton>`, `<Panel>`, `<ProgressBar>`, `<Hotkeys>`, `<HotkeyLabel>` | the landing page (`web/`)  |
 
 Icons are [lucide](https://lucide.dev) (`lucide-react`, a peer dependency of the React binding,
@@ -33,6 +34,15 @@ OpenWar3 ships **zero Blizzard assets**, and that includes this kit. Every frame
 is drawn by `scripts/frames.mjs` (`pnpm frames` regenerates them); only the *colours* were sampled
 from the 1.30.4 install's own BLPs, and the script's header names the texture each one matches.
 Text colours are the ones the FrameDef files state — see the header of `src/ui.css`.
+
+## The form controls
+
+`ow3-field` (the glue edit box: black glass, a blue-grey rule, gold with the focus — a number
+field clamps when it is left, and `ow3-stepper` puts −/+ either side), `ow3-select` (a field that
+drops the kit's own `ow3-menu`), `ow3-check` (the options menu's gold-rimmed box and bead),
+`ow3-slider` (the options menu's groove and gold thumb) and `ow3-list` (grouped rows, the selected
+one wearing the menu's blue bloom). DOM bindings only for now; the headless test tool
+(`tools/headless-test-tool/ui`) is their first page.
 
 ## The progress bar
 

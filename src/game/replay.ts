@@ -406,6 +406,11 @@ export class ReplayPlayer {
   }
 
   /** The step the match ended on, or the last input's, when the file has no ending. */
+  /** How many of the recording's state checks have been compared so far. */
+  get checked(): number {
+    return this.nextCheck;
+  }
+
   get lastTick(): number {
     const ending = this.replay.ending?.ticks;
     if (ending !== undefined) return ending;
