@@ -31,7 +31,8 @@ File name: `<local date>_<time>_<map>.log`, e.g. `2026-10-25_14-03-22_Echo-Isles
 
 A header (`#` lines): the map, version, the Warcraft III build the player's folder is (`warcraft iii:
 1.29.2 (MPQ, .build.info 1.29.2.9232-legacy-tft, played as 1.30.4)` — `installedBuild`, vfs/loader.ts;
-a 1.29 install reads its scripts differently, docs/versions.md), edition, patch level, mode, game speed, seed, and every
+a 1.29 install reads its scripts differently, docs/versions.md), edition, patch level, mode, game speed, seed (the one ROLLED when the match named none, as
+`seed: 1234567 (random)` — the same number the dev tools' Seed row shows and copies), and every
 seat — `P1 Computer+ — orc, team 2, Computer+ (Insane)`. Then one line per event, stamped with
 the GAME clock, and `P<n>` wherever it is about a player — so `grep ' P1 '` is that player's
 whole match:

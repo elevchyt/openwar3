@@ -14286,6 +14286,7 @@ export class MapViewerScene {
         return on;
       },
       speedBoost: (factor) => (factor === undefined ? this.speedBoost : this.setSpeedBoost(factor)),
+      matchSeed: () => this.matchSeed ?? null,
       cheatSelected: (kind) => this.rts?.cheatSelected(kind),
       toggleColliders: () => (this.showColliders = !this.showColliders),
       togglePathing: () => (this.showPathing = !this.showPathing),
@@ -20355,7 +20356,9 @@ export class MapViewerScene {
         patch: patchLevel(),
         mode: rts.networked ? "LAN (host)" : "single player",
         "game speed": gameSpeedLabel(this.speed, null),
-        seed: this.logSeed ?? "random",
+        // The seed ROLLED for a match that named none is still the match's seed, and the one a
+        // player needs to play it again (the dev tools' Seed row, the headless test tool).
+        seed: this.logSeed ?? (this.matchSeed !== undefined ? `${this.matchSeed} (random)` : "random"),
       });
       addEventListener("pagehide", this.logFlush);
     }

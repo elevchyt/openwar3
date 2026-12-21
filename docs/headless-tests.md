@@ -88,6 +88,11 @@ dev build's state dumps:
   made the summon. A match on screen cannot wait and still takes the lock when the body arrives;
   its replay keeps it as an input.
 
+A match played by hand has a seed too: the dev tools (`/dev`) show it under every tab with a
+**Copy** button (`DevToolsDrawer.buildSeed`), and the match log's header records it, the rolled one
+included. Pasted into "Same seed for all" it replays that match's ROLLS. It replays the whole match
+only where no player's hands were in it, since a player's clicks live in the replay, not in the seed.
+
 "Same seed for all" is a real check. If runs part, the results say at what game second, and
 that is a determinism bug in the engine. Turn on the combat log and diff the two runs'
 `.combat.log` files: the first line that differs names the unit and the moment.

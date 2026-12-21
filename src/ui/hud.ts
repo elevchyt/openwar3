@@ -592,6 +592,9 @@ export interface HudDriver {
   /** The SIM SPEED cheat: set the multiplier on the Game Speed (1 = off), or read it with no
    *  argument. Answers the factor in force — refused (unchanged) outside single player. */
   speedBoost(factor?: number): number;
+  /** The seed the match's random streams were started from — the lobby's, a job's, or the one
+   *  rolled for it — or null before a match has begun. Shown (and copied) by the dev tools. */
+  matchSeed(): number | null;
   /** May the dev tools act at all? SINGLE PLAYER ONLY — one human seat and no wire. A LAN or
    *  online match answers false for its whole length, and the panel can then neither be shown
    *  nor pressed. */

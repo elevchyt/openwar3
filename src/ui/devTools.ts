@@ -77,6 +77,11 @@ export class DevToolsDrawer {
   private readonly nowBtn = el("button", "dev-btn", "At camera");
   private readonly iconObserver: IntersectionObserver;
 
+  // --- the match's seed, under every tab (`buildSeed`)
+  private readonly seedValue = el("span", "dev-seed-value", "—");
+  private readonly seedCopy = el("button", "dev-btn dev-seed-copy", "Copy");
+  private seedFlash = 0;
+
   // --- the Overlays tab's concede readout: beside the drawer, outside it, so it stays up
   // whichever tab is open (and hides with the whole thing, since it is a child of `root`).
   private readonly concedeBox = el("div", "dev-concede");
@@ -127,6 +132,7 @@ export class DevToolsDrawer {
     this.pages.set("cheats", this.buildCheats());
     this.pages.set("overlays", this.buildOverlays());
     for (const page of this.pages.values()) this.drawer.append(page);
+    this.drawer.append(this.buildSeed());
     this.setTab("spawn");
 
     window.addEventListener("keydown", this.onKey, true);
@@ -135,6 +141,7 @@ export class DevToolsDrawer {
   dispose(): void {
     window.removeEventListener("keydown", this.onKey, true);
     window.clearInterval(this.concedeTimer);
+    window.clearTimeout(this.seedFlash);
     this.iconObserver.disconnect();
     this.disarm();
   }
@@ -159,8 +166,62 @@ export class DevToolsDrawer {
     this.expanded = on;
     this.drawer.hidden = !on;
     this.handle.hidden = on;
+    if (on) this.refreshSeed();
     if (!on) this.disarm();
     else if (this.tab === "spawn") this.refreshSpawn();
+  }
+
+  // ------------------------------------------------------------------ Seed
+
+  /**
+   * The match's SEED, under every tab, with a Copy button — the developer's request, so a match
+   * worth looking at again can be named by its seed: the Headless Test Tool's "Same seed for all"
+   * and the dev build's `?dev&seed=` both take it. A seed alone replays a match only where
+   * nobody's hands are in it (computers, idle seats); a player's own clicks are in its REPLAY.
+   * The number is selectable text as well, for a clipboard the page may not write to.
+   */
+  private buildSeed(): HTMLElement {
+    const row = el("div", "dev-row dev-seed");
+    setGameTip(this.seedValue, "The seed this match's random rolls started from");
+    setGameTip(this.seedCopy, "Copy the seed to the clipboard");
+    this.seedCopy.onclick = () => void this.copySeed();
+    row.append(el("span", "dev-label", "Seed"), this.seedValue, this.seedCopy);
+    return row;
+  }
+
+  private refreshSeed(): void {
+    const seed = this.driver.matchSeed();
+    this.seedValue.textContent = seed === null ? "—" : String(seed);
+    this.seedCopy.disabled = seed === null;
+  }
+
+  private async copySeed(): Promise<void> {
+    this.refreshSeed();
+    const text = this.seedValue.textContent ?? "";
+    if (!/^-?\d+$/.test(text)) return;
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      // A page that may not write the clipboard (an insecure origin, a denied permission):
+      // the old way, through a selection.
+      const box = document.createElement("textarea");
+      box.value = text;
+      box.style.position = "fixed";
+      box.style.opacity = "0";
+      document.body.append(box);
+      box.select();
+      ok = document.execCommand("copy");
+      box.remove();
+    }
+    this.seedCopy.textContent = ok ? "Copied" : "Select it";
+    this.seedCopy.classList.toggle("active", ok);
+    window.clearTimeout(this.seedFlash);
+    this.seedFlash = window.setTimeout(() => {
+      this.seedCopy.textContent = "Copy";
+      this.seedCopy.classList.remove("active");
+    }, 1500);
   }
 
   private setTab(t: Tab): void {
