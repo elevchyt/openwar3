@@ -46,10 +46,12 @@ jobs:
           fi
           echo "DMG=release/OpenWar3-$version-universal.dmg" >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile
-      # Pass the architecture, ad hoc identity and no-publish explicitly for tags predating this
-      # workflow, whose dist:mac has none of them. Without --publish never, electron-builder sees
-      # a tag in GITHUB_REF and tries to publish the build itself, then fails for want of GH_TOKEN.
-      - run: pnpm dist:mac --universal -c.mac.identity=- --publish never
+      # Older tags lack these defaults. Invoke the builder directly so --publish never appears
+      # exactly once. Appending it to a dist:mac that already sets it made the builder try to
+      # publish with the build job's read-only permissions.
+      - run: pnpm build
+      - run: pnpm icon
+      - run: pnpm exec electron-builder --mac --universal -c.mac.identity=- --publish never
       - run: pnpm app:test
       - name: Verify the packaged app on the disk image
         run: |
