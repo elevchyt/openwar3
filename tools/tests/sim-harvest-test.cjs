@@ -598,5 +598,24 @@ console.log("\nupkeep taxes MINED gold by the food a player uses (classic.battle
   check("a map's UpkeepGoldTax=0.00 banks every load whole", untaxed.gold === plain.gold, `${untaxed.gold} vs ${plain.gold}`);
 }
 
+console.log("\na rally to a tree since felled sends the worker to the nearest one left standing");
+{
+  let w = null;
+  harvestRun(0, 1, 0.1, 1, (world) => { w = world; });
+  const id = 1;
+  // The rallied tree, two neighbours, and a tree beside the WORKER that must not win: the
+  // search is around the flag, not around the hall.
+  const rallied = w.addTree(1008, 1008), near = w.addTree(1136, 1008);
+  w.addTree(1520, 1008);
+  const u = w.units.get(id);
+  w.addTree(Math.round(u.x / 32) * 32 + 240, Math.round(u.y / 32) * 32 + 240);
+  w.fellTree(rallied.id);
+  check("the order is taken", w.issueHarvestNear(id, rallied.x, rallied.y));
+  check("…on the tree nearest the flag", u.order === "harvest" && u.resKind === "lumber" && u.resId === near.id, `${u.order} ${u.resId}, wanted ${near.id}`);
+  check("with no forest near the flag it is refused, and the caller walks to the spot", !w.issueHarvestNear(id, 100000, 100000));
+  u.worker.lumber = false;
+  check("a worker that cuts no lumber is refused", !w.issueHarvestNear(id, rallied.x, rallied.y));
+}
+
 console.log(failed ? `\nharvest: ${failed} check(s) FAILED` : "\nharvest: all checks passed");
 process.exit(failed ? 1 : 0);

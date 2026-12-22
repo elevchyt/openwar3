@@ -8750,8 +8750,9 @@ export class MapViewerScene {
 
   /** Send a freshly-produced unit to its building's rally target: harvest a
    *  rallied mine/tree (workers only), follow a rallied unit, or move to a plain
-   *  point. Falls back to the stored point when a smart target is gone (mine mined
-   *  out, tree felled, unit dead — WC3's "last spot"). */
+   *  point. A worker rallied to a tree since FELLED chops the nearest one left standing.
+   *  Otherwise falls back to the stored point when a smart target is gone (mine mined
+   *  out, unit dead — WC3's "last spot"). */
   private applyRally(simId: number, rally: { kind: RallyKind; targetId: number; x: number; y: number }): void {
     const world = this.rts?.simWorld;
     if (!world) return;
@@ -8765,8 +8766,8 @@ export class MapViewerScene {
       // wisp rallied at one climbs inside it (see issueGoldWork). Rallied at a bare mine a
       // wisp has no pick and falls through to the move below, as it should.
       if (world.issueGoldWork(simId, rally.targetId)) return;
-    } else if (rally.kind === "tree" && u.worker?.lumber && world.trees.has(rally.targetId)) {
-      if (world.issueHarvest(simId, "lumber", rally.targetId)) return;
+    } else if (rally.kind === "tree" && u.worker?.lumber) {
+      if (world.trees.has(rally.targetId) ? world.issueHarvest(simId, "lumber", rally.targetId) : world.issueHarvestNear(simId, rally.x, rally.y)) return;
     } else if (rally.kind === "unit") {
       const t = world.units.get(rally.targetId);
       // Follow the rallied unit rather than moving to its frozen spawn-time spot,

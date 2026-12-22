@@ -5773,6 +5773,19 @@ export class SimWorld {
     return null;
   }
 
+  /**
+   * Send a worker to chop AROUND a spot: the nearest tree to it the worker can get to. What a
+   * rally point planted on a tree means once that tree has been felled — the order was "gather
+   * lumber here", and the forest is still there. False when nothing stands within a lumberjack's
+   * own search range, or this is no lumberjack.
+   */
+  issueHarvestNear(id: number, x: number, y: number): boolean {
+    const u = this.units.get(id);
+    if (!u?.worker?.lumber) return false;
+    const tree = this.pickTreeNear(u, x, y, RETARGET_RANGE);
+    return !!tree && this.issueHarvest(id, "lumber", tree.id);
+  }
+
   /** Standing trees within `radius` of a point — the set an area spell that lists
    *  `tree` in Targets Allowed (Flame Strike) damages, and which the green cast
    *  preview highlights. */
