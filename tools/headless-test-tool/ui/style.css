@@ -1,0 +1,483 @@
+/* The headless test tool's page: only the layout. Every control is the kit's (packages/ui,
+   "Form controls"), drawn there. Measurements follow the developer's mockup (mockup/index.html
+   in the plan's folder). */
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+* {
+  scrollbar-color: #55608c rgb(0 0 0 / 0.4);
+}
+body {
+  background: radial-gradient(ellipse at 50% -10%, #17224a 0%, #0a0f24 55%, #05070f 100%);
+  color: var(--ow3-text);
+  font-family: var(--ow3-font);
+  font-size: 15px;
+  overflow: hidden;
+}
+#lab {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.lab-top {
+  position: relative;
+  z-index: 30;
+  padding: 14px 28px 0;
+}
+.lab-top .ow3-heading {
+  font-size: 1.9rem;
+}
+.lab-tabs {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  margin-top: 4px;
+}
+.lab-tabs .ow3-glue-btn {
+  min-width: 170px;
+  min-height: 46px;
+}
+.lab-tabs .is-current {
+  color: #fff;
+}
+.lab-tabs .is-current .ow3-glue-btn__glow {
+  opacity: 0.8;
+}
+
+.lab-main {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 22px 0;
+}
+.lab-view {
+  height: 100%;
+  display: none;
+}
+.lab-view.is-shown {
+  display: grid;
+}
+.lab-setup {
+  grid-template-columns: 1fr 1.2fr 1.05fr;
+  gap: 10px;
+}
+.lab-runs {
+  grid-template-rows: auto 1fr;
+  gap: 10px;
+}
+
+.lab-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 30px 32px 32px;
+}
+/* the Run panel's rows are many; on a short window it scrolls rather than cutting the last off */
+.lab-setup > .lab-panel:last-child {
+  overflow: hidden auto;
+}
+.lab-panel h2 {
+  margin: 0 0 10px;
+  font-weight: normal;
+  font-size: 1.15rem;
+  color: var(--ow3-gold);
+  text-shadow: 1.5px 1.5px 0 #000;
+}
+
+.lab-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+.lab-row > .ow3-field {
+  flex: 1;
+}
+.lab-row--end {
+  margin: 12px 0 0;
+  gap: 6px;
+}
+.lab-label {
+  flex: 0 0 104px;
+  color: var(--ow3-gold);
+  text-shadow: 1px 1px 0 #000;
+}
+.lab-grow {
+  flex: 1;
+  min-width: 0;
+}
+.lab-fill {
+  flex: 1;
+}
+.lab-num {
+  width: 70px;
+  flex: none;
+  text-align: center;
+}
+.lab-dim {
+  color: var(--ow3-text-dim);
+  font-size: 0.82rem;
+}
+.lab-hint {
+  margin: -4px 0 9px 114px;
+  font-size: 0.78rem;
+}
+.lab-note {
+  margin: 4px 0 0;
+}
+.lab-ok {
+  color: #7fe08a;
+}
+.lab-warn {
+  color: #ffb347;
+}
+.lab-bad {
+  color: #ff6b5e;
+}
+.lab-panel .ow3-check {
+  margin-bottom: 7px;
+}
+
+/* Map */
+.lab-panel .ow3-list {
+  flex: 1;
+}
+.lab-mapinfo {
+  margin: 10px 0 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 12px;
+  font-size: 0.86rem;
+  min-height: 5.5em;
+}
+.lab-mapinfo dt {
+  color: #aab3d6;
+}
+.lab-mapinfo dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Save / Load configuration (main.ts `configButtons`): at the far left of the tabs row. */
+.lab-config {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 6px;
+}
+.lab-config[hidden] {
+  display: none;
+}
+.lab-tabs .lab-iconbtn .ow3-glue-btn {
+  min-width: 46px;
+  width: 46px;
+  padding: 0;
+}
+.lab-iconbtn .ow3-glue-btn__label {
+  display: grid;
+  place-items: center;
+}
+.lab-iconbtn svg {
+  width: 20px;
+  height: 20px;
+}
+/* the slab hangs under the button, from its left edge (the top of the window is above it) */
+.lab-iconbtn .ow3-tooltip {
+  left: 0;
+  bottom: auto;
+  top: calc(100% + 6px);
+  width: 240px;
+  transform: translateY(-4px);
+}
+.lab-iconbtn:hover .ow3-tooltip,
+.lab-iconbtn:focus-within .ow3-tooltip {
+  transform: translateY(0);
+}
+
+/* Players */
+.lab-seats-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  margin-right: -10px;
+  padding-right: 10px;
+}
+.lab-seats tr.lab-force td {
+  padding: 8px 0 5px;
+  color: var(--ow3-gold);
+  text-shadow: 1px 1px 0 #000;
+}
+.lab-seats tr.lab-force:first-child td,
+.lab-seats tr:first-child + tr.lab-force td {
+  padding-top: 0;
+}
+.lab-seats {
+  width: 100%;
+  border-collapse: collapse;
+}
+.lab-seats th {
+  text-align: left;
+  font-weight: normal;
+  color: #aab3d6;
+  font-size: 0.8rem;
+  padding: 0 6px 5px 0;
+}
+.lab-seats td {
+  padding: 0 6px 6px 0;
+}
+.lab-seats td:nth-child(1) {
+  width: 22px;
+}
+.lab-seats td:nth-child(2) {
+  width: 46%;
+}
+.lab-seats .ow3-select {
+  width: 100%;
+}
+.lab-seats .ow3-select.is-blank .ow3-select__value {
+  visibility: hidden;
+}
+.lab-swatch {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #000;
+  box-shadow: 0 0 0 1px #8a7a3a;
+  vertical-align: middle;
+}
+
+/* Footer */
+.lab-footer {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 4px 28px 14px;
+}
+.lab-summary {
+  flex: 1;
+  min-width: 0;
+  color: var(--ow3-text-dim);
+}
+.lab-summary b {
+  color: #fff;
+  font-weight: normal;
+}
+
+/* Runs */
+.lab-stats {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr 1fr;
+  gap: 18px;
+  align-items: center;
+  padding-bottom: 26px;
+}
+.lab-stat b {
+  display: block;
+  font-weight: normal;
+  font-size: 1.2rem;
+  color: #fff;
+}
+.lab-stat b.lab-ok {
+  color: #7fe08a;
+}
+.lab-stat b.lab-bad {
+  color: #ff6b5e;
+}
+.lab-runs-table {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.lab-runs-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.lab-runs-table th {
+  position: sticky;
+  top: 0;
+  background: #0c1330;
+  text-align: left;
+  font-weight: normal;
+  color: #aab3d6;
+  font-size: 0.8rem;
+}
+.lab-runs-table td,
+.lab-runs-table th {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid rgb(170 179 214 / 0.12);
+  white-space: nowrap;
+}
+.lab-runs-table td:nth-child(7) {
+  white-space: normal;
+}
+.lab-bar {
+  width: 190px;
+}
+.lab-bar .ow3-progress__label {
+  display: none;
+}
+.lab-state {
+  display: inline-block;
+  min-width: 86px;
+}
+.lab-actions {
+  text-align: right;
+}
+.lab-link {
+  margin-left: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ow3-gold);
+  font: inherit;
+  text-shadow: 1px 1px 0 #000;
+}
+.lab-link:hover,
+.lab-link:focus-visible {
+  color: #fff;
+  outline: none;
+}
+
+.lab-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 86px;
+  transform: translateX(-50%);
+  max-width: 70vw;
+  padding: 8px 14px;
+  background: rgb(0 0 0 / 0.9);
+  border: 1px solid #ffcb2e;
+  color: #fff;
+  z-index: 40;
+}
+.lab-toast--bad {
+  border-color: #ff6b5e;
+}
+
+/* the Run column is the narrowest: its steppers and number fields are sized to it */
+.lab-setup .ow3-stepper .ow3-field {
+  width: 52px;
+}
+.lab-setup .lab-num {
+  width: 64px;
+}
+.lab-setup .lab-panel {
+  padding: 26px 28px 26px;
+}
+.lab-setup > .lab-panel:last-child {
+  scrollbar-width: thin;
+}
+
+/* The Computer+ box under the seats (main.ts `plusCheck`), where Fog and Random hero were. */
+.lab-plus {
+  margin-top: 10px;
+}
+.lab-plus .ow3-check {
+  margin: 0 0 4px;
+}
+
+/* A gold "i" beside a field that raises the kit's tooltip slab (main.ts `infoTip`). Hung under
+   the glyph and to its left: above it, the Run panel's own scroll box would clip the slab. */
+.lab-tip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  color: #c8a64a;
+  outline: none;
+}
+.lab-tip svg {
+  width: 17px;
+  height: 17px;
+}
+.lab-tip:hover,
+.lab-tip:focus-visible {
+  color: #ffcc00;
+}
+.lab-tip .ow3-tooltip {
+  left: auto;
+  right: -6px;
+  bottom: auto;
+  top: calc(100% + 6px);
+  width: 250px;
+  transform: translateY(-4px);
+}
+.lab-tip:hover .ow3-tooltip,
+.lab-tip:focus-visible .ow3-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition-delay: 0s;
+}
+
+/* The Seeds row's words (main.ts `paintSeedSummary`). */
+.lab-seed-summary {
+  font-size: 0.9rem;
+}
+.lab-seeds-edit {
+  width: auto;
+  padding: 0 12px;
+  font-size: 0.9rem;
+}
+
+/* The Seeds window (main.ts `openSeeds`): the tool's own panel over a dimmed page — the kit has no
+   dialog of its own. One row per round, one box per match; wide batches scroll sideways. */
+.lab-modal-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.62);
+}
+.lab-modal-back[hidden] {
+  display: none;
+}
+.lab-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, calc(100vw - 60px));
+  max-height: calc(100vh - 80px);
+  box-sizing: border-box;
+}
+.lab-seed-grid {
+  display: grid;
+  grid-template-columns: 90px repeat(var(--matches, 1), minmax(92px, 110px)) max-content;
+  gap: 6px 8px;
+  align-items: center;
+  margin-top: 12px;
+  overflow: auto;
+  min-height: 0;
+  padding-bottom: 4px;
+}
+/* The round names stay put while a wide batch scrolls sideways under them. */
+.lab-seed-grid .lab-seed-corner,
+.lab-seed-grid .lab-label {
+  flex: none;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  background: rgb(9 13 32);
+}
+.lab-seed-head {
+  font-size: 0.78rem;
+  text-align: center;
+}
+.lab-seed-grid .ow3-field input::placeholder {
+  font-style: italic;
+}
+.lab-seed-acts {
+  white-space: nowrap;
+}
+.lab-seed-acts .lab-link:first-child {
+  margin-left: 4px;
+}

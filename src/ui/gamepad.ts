@@ -108,6 +108,11 @@ export interface GamepadMatchHost {
   touchDrag(points: ReadonlyArray<readonly [number, number]>): void;
   /** …and let go. */
   touchRelease(): void;
+  /** Touch: the world point under a finger on the minimap, or null off it (`clamped`: a finger
+   *  that started there and slid off, held to the edge). */
+  minimapAt(clientX: number, clientY: number, clamped?: boolean): [number, number] | null;
+  /** Touch: centre the view on a world point (a finger dragged on the minimap). */
+  viewTo(wx: number, wy: number): void;
 }
 
 let host: GamepadMatchHost | null = null;
@@ -1224,6 +1229,12 @@ export const virtualMouse = {
       el.scrollBy({ top: e.deltaY * unit, left: e.deltaX * unit });
       return;
     }
+  },
+  /** Read the `cursor:` under a STILL cursor again. The pad's poll does this for itself, but it
+   *  sleeps with no pad about, and a finger lifts for longer than a mouse ever stops
+   *  (ui/touchControls.ts `keepCursor`). */
+  repaint(): void {
+    if (cursorOn && !focusOn) relayingMouse(paintCursor);
   },
   /** Is the drawn cursor up (whoever is driving it)? */
   shown(): boolean {

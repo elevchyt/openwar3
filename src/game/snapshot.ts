@@ -1,6 +1,6 @@
 import { ArmorType, type AttackType } from "../data/enums";
 import type { AbilityWrite } from "../data/abilities";
-import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState } from "../sim/world";
+import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState, type ShopStock } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
  *  Mechanical Critter an enemy is sent as one (see `snapshotFor`). */
@@ -427,6 +427,9 @@ export interface UnitSnapshot {
   // --- composites ------------------------------------------------------------
   worker: WorkerSnapshot | null;
   building: BuildingSnapshot | null;
+  /** The shelf of a shop that is NOT a building (`SimUnit.shelf`), under the same gate as a
+   *  building's `stock`; absent for everything else. */
+  shelf?: StockSnapshot[];
   abilities: SimAbility[];
   buffs: SimBuff[];
   inventory: (HeldItem | null)[];
@@ -1087,13 +1090,11 @@ export function snapshotFor(
             rallyTargetId: u.building.rallyTargetId,
             // The shelf crosses only for shops this recipient may shop at (see the field):
             // `seesFor` is the ally gate — the same one Aall "Shop Sharing" draws in game.
-            stock:
-              u.building.stock && (u.neutralPassive || viewer.seesFor(u.owner))
-                ? [...u.building.stock].map(([id, st]) => ({ id, count: st.count, max: st.max, timer: encodeStockTime(st.timer), period: encodeStockTime(st.period), kind: st.kind, unlimited: !!st.unlimited }))
-                : null,
+            stock: u.building.stock && (u.neutralPassive || viewer.seesFor(u.owner)) ? stockSnapshot(u.building.stock) : null,
             mineId: u.mineId,
           }
         : null,
+      ...(u.shelf?.stock && (u.neutralPassive || viewer.seesFor(u.owner)) ? { shelf: stockSnapshot(u.shelf.stock) } : null),
       abilities: u.abilities,
       buffs: u.buffs,
       inventory: u.inventory,
@@ -1197,4 +1198,9 @@ export function snapshotFor(
     fallen.push({ id: f.id, typeId: f.typeId, properName: f.properName, level: f.level, revivingAt: f.revivingAt, bodyLeft: f.bodyLeft });
   }
   return { recipient, time, timeOfDay: world.timeOfDay, dawnDusk: world.dawnDusk, eclipse: world.eclipse, stash: { gold: stash.gold, lumber: stash.lumber }, research, fallen, creepCamps, units, mines, items, projectiles, corpses, fx: { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] }, deaths: [], commands };
+}
+
+/** A shelf as it crosses the wire (see StockSnapshot). */
+function stockSnapshot(stock: Map<string, ShopStock>): StockSnapshot[] {
+  return [...stock].map(([id, st]) => ({ id, count: st.count, max: st.max, timer: encodeStockTime(st.timer), period: encodeStockTime(st.period), kind: st.kind, unlimited: !!st.unlimited }));
 }

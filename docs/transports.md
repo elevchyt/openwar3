@@ -22,13 +22,28 @@ The FDF (`SimpleInfoPanelCargoDetail`) carries only the name and description str
 pocket grid is the engine's own layout, as the training queue's slots are. Its shape is read off
 the reference shot on the issue: 2×4 for the Zeppelin's eight.
 
-`Achd` "Cargo Hold Death" carries no art, and it is the row that decides who goes down with a
-hold: in the whole install it is worn by exactly two units — the Goblin Zeppelin `nzep` and the
-air barge `uarb` ("Sch3,Achd,Aloa,Adro") — so a transport that dies takes its cargo with it
-(`kill`). A hold WITHOUT the row simply opens: the Orc Burrow ("Abds,Aspi,Abun,Abtl,Astd,Arbr")
-and the Entangled Gold Mine have no `Achd`, so knocking one down turns its crew out alive
-(`unloadBurrow`, on the footprint the building has just stopped occupying) rather than burying
-it.
+## A transport shot down
+
+`crashPassengers`, called by `kill`. A transport that dies drops its passengers where it was hit:
+
+- **Each lands alive** if there is ground it can stand on within the hold's own `Area1` (250) of
+  the wreck: at a random spot of that disc (off the match's own stream), else the nearest fit.
+  They scatter because patch 1.10's notes have them "spill out" over a wider area.
+- **With no such ground it dies** (deep water, a wood, a cliff, the map's edge), and leaves
+  nothing: no corpse and no burst (`lostWithHold` → `explodedDeaths`). A hero dies too, and can be
+  revived as usual.
+- **`Achd` "Cargo Hold Death" is the dizziness, not the death.** It is worn by the Goblin Zeppelin
+  `nzep` and the air barge `uarb` alone, and states `Dur1` 60 s, `HeroDur1` 30 s and `Chd1`/`Chd2` =
+  10, Movement and Attack Update Frequency: Purge's own columns, whose Ubertip says what they do
+  ("by a factor of", then "slowly regain"). So a survivor has a tenth of its movement and attack
+  speed and gets a tenth back at each of ten steps (`dizzy`, `SimBuff.regain`), over
+  `MinUnitSpeed` as ever. The buff is `[Bchd]`, "Dizziness", with `StasisTotemTarget` over the head.
+  Achd's own BuffID column is empty, so the code asks for that row by id. Nothing dispels it.
+- **A ship carries no `Achd`**: its passengers land by the same rule, clear-headed. That reading is
+  OURS; no source was found for a ship sunk within reach of a shore.
+
+A BUILDING's hold (the Orc Burrow, the Entangled Gold Mine) simply opens: its crew walk out on the
+footprint it has just stopped occupying (`unloadBurrow`), wherever that is.
 
 ## How it plays
 
@@ -77,6 +92,11 @@ it.
 - **Life goes on inside.** A passenger is `inBurrow` and off the field (`isOffField`), so no
   UI can address it, but every clock that ages a unit still runs: a poison keeps ticking, and a
   passenger that reaches zero dies aboard and leaves the roster (`kill`).
+- **…but a passenger does nothing from inside.** Its turn is skipped in `tickUnit` (an `idle` unit
+  acquires, so an archer used to shoot out of the Zeppelin), `castLocked` refuses it every order,
+  a script's included, and its burning auras are off. A Burrow's arrows are the burrow's weapon.
+- **A netted transport puts nobody off** (Web, Ensnare: `pinned`). The click is refused and an
+  Unload already under way waits. Shooting it down still lets them out.
 
 ## The panel
 
@@ -86,6 +106,16 @@ in boarding order with the seats each takes; `renderCargo` in `ui/hud.ts` lays t
 icon and health bar in the first, the same icon **dimmed** (same size, same bar) in the rest, so it reads
 "this one takes two seats" rather than "there are two of these". The panel replaces the stat
 lines while anybody is aboard and the stats come back the moment the last one steps off.
+
+## Over the unit
+
+- **The hold's bar**, straight under the health bar, is one black frame with a gold cell per SEAT
+  taken (`worldOverlays.ts`, `.unit-hpbar-garrison`), so a Mortar Team lights two. The cells are
+  told apart by a 2 px rule inside that frame, as in the original, never by gaps of world.
+- **Damage fires.** Every transport's row names the building fires (`Xfhs`/`Xfhm`/`Xfhl`) on
+  `sprite,first` and up, and `collectBuildingFire` lays them on any MECHANICAL unit whose model has
+  those points: transports, warships, Siege Engines, Flying Machines. A model without them
+  (the Clockwerk Goblins, the Shredder) burns nowhere.
 
 ## The sound
 
@@ -100,6 +130,7 @@ cargo, or a razed burrow turning its crew out, plays nothing.
 
 ## Checks
 
-`tools/sim-transport-test.cjs` (in `pnpm sim:test`) pins the meeting, the idle-only nudge, the
+`tools/tests/sim-transport-test.cjs` (in `pnpm sim:test`) pins the meeting, the idle-only nudge, the
 legal drop, the point unload and its half-second beat, the ship landing on the shore, a
-passenger dying aboard, and seat counting.
+passenger dying aboard, seat counting, the silence of a passenger, the crash over land and over sea,
+and the net.

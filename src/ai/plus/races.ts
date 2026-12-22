@@ -438,7 +438,7 @@ export interface PlusRaceTable {
    * Reported from real matches: the Computer+ human tiers far too late for a race whose plan
    * does not begin until it has.
    *
-   * Measured over ten headless minutes (tools/ai-plus-ladder-test.cjs), with the core-army hold
+   * Measured over ten headless minutes (tools/tests/ai-plus-ladder-test.cjs), with the core-army hold
    * in `plan.ts` beside it: the Keep landed at 442-487s and the first Arcane Sanctum at
    * 552-581s; they now land at 336-358s and 426-438s, which puts the human FIRST of the four
    * races to its second tier rather than last.
@@ -481,7 +481,7 @@ export interface PlusRaceTable {
    * The night elf's, because its whole late game is BEHIND the Tree of Eternity (Bear Form is
    * `[Redc] Requires1=etoe`). Reported: an Insane night elf reached tier 3 at 16–17 minutes,
    * having bought most of the Hunter's Hall's upgrades first, against the 10–12 a player
-   * reaches it at. Measured headless (tools/ai-plus-ladder-test.cjs): the Tree of Eternity was
+   * reaches it at. Measured headless (tools/tests/ai-plus-ladder-test.cjs): the Tree of Eternity was
    * asked for at 10:47–17:04 and stood at 13:07–19:24 across the five Insane builds.
    */
   readonly tier3Clock?: number;
@@ -1627,7 +1627,7 @@ export interface EditionTech {
 /**
  * A race's table as REIGN OF CHAOS's data can play it.
  *
- * Every table above was written — and measured, tools/ai-plus-ladder-test.cjs — against The
+ * Every table above was written — and measured, tools/tests/ai-plus-ladder-test.cjs — against The
  * Frozen Throne's object tables. Reign of Chaos reads `Melee_V0\Units\*` instead
  * (src/vfs/edition.ts), and the difference that matters here is all in those profiles:
  *

@@ -146,9 +146,11 @@ export function corpseAdmits(
 
 /** How a claim picks when more bodies are in reach than it wants.
  *  `nearest` — the body you are standing on (Cannibalize, Carrion Scarabs, Raise Dead).
- *  `freshest` — most decay left, which is how a sweep that takes SEVERAL should choose
- *  (Resurrection, Animate Dead): the ones that have been dead longest go last. */
-export type CorpseOrder = "nearest" | "freshest";
+ *  `strongest` — the highest LEVEL, which is how a sweep that takes SEVERAL chooses
+ *  (Resurrection, Animate Dead): "Resurrection, like Reanimate Dead, prioritizes high-level units
+ *  over lower ones; Knights would take higher priority over something like a Peasant or Footmen"
+ *  (Warcraft Wiki, Resurrection). Between equals, the one with most decay left (ours). */
+export type CorpseOrder = "nearest" | "strongest";
 
 /**
  * The corpse abilities that BUILD SOMETHING OUT OF A BODY — shapes A and B above — and

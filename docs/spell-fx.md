@@ -225,13 +225,13 @@ Effectsoundlooped = TornadoLoop`, mapViewer `updateSummonLoops`), carried along 
 ABILITY forces it on whatever it summons (hiveworkshop 340401, 207652), so it is `SimUnit.tornado`,
 set on the summons and not on the type. The same flag makes it a `ghosting()` body: it walks through
 units and they through it (its `collision` 32 says otherwise, the original game does not), while cliffs,
-trees and buildings still turn it. See `tools/sim-tornado-test.cjs`.
+trees and buildings still turn it. See `tools/tests/sim-tornado-test.cjs`.
 
 A trap that made Cyclone do nothing at all for a long time, and that is not art: becoming
 invulnerable wipes a unit's buffs (`clearStatusForInvulnerable`, the Divine Shield rule), and
 Cyclone's invulnerability and stun are one cast. The wipe now spares every buff of the
 invulnerability's own GROUP; before, the stun went in the same breath and a cycloned unit walked
-off untouchable (`tools/sim-invulnerability-test.cjs`).
+off untouchable (`tools/tests/sim-invulnerability-test.cjs`).
 
 ## 3. Lightning — a ribbon, not a model
 
@@ -356,7 +356,7 @@ in the world has to go with it. There are two shapes, and they need different te
   The body changes hands where the missile LANDS, and the Banshee dies there with no killer, no
   clip and no corpse; a player who had her selected has the taken unit selected instead. Reign of
   Chaos's `Apos` is the same ending with no hold in front of it. `SimWorld.beginPossession`,
-  `tools/sim-possession-test.cjs`.
+  `tools/tests/sim-possession-test.cjs`.
 
 Not channelled, despite looking it: Flame Strike, Locust Swarm, Bladestorm (the
 Blademaster keeps moving), Immolation, Cluster Rockets.

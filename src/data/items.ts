@@ -311,7 +311,7 @@ export const LATER_ITEM_STOCK: Readonly<Record<string, { stockMax: number; stock
  * restates, so the blank row above drew an empty slot for it (Test of Balance's Acorn, `sxpl`).
  * Nine of the ten name art 1.30.4 ALREADY SHIPS — the later game reused its own icons — and the
  * tenth, the Ritual Dagger's, is our own drawn one (src/patches/art/), served on every map.
- * tools/sim-map-tables-test.cjs holds every path to a file this install can open.
+ * tools/tests/sim-map-tables-test.cjs holds every path to a file this install can open.
  */
 export const LATER_ITEM_ART: Readonly<Record<string, string>> = {
   war2: "ReplaceableTextures\\CommandButtons\\BTNDrum.blp",

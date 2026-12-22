@@ -11,7 +11,9 @@ other anyway, and it is being built in pieces.
 | timeline | **done** | the action stream → INTENTS: each order with the selection it applied to, every object id typed |
 | binding | **done** | the original game's unit ids → the units of an OpenWar3 match (`bind.ts`) |
 | re-enactment | **done, 1v1** | a live match whose seats are fed the translated commands (`driver.ts`); the ordinary recorder writes the `.o3r` |
-| batch / headless | not started | running a corpus without a browser, and marking the `.o3r` as translated with its drift |
+| state track | **done** | `.w3ga`: what the REAL game did with the inputs, read from its Observer API while it plays the replay (`w3ga.ts`, [docs/w3ga.md](../../docs/w3ga.md)) |
+| steering | **done** | with a `.w3ga`, the match is held to the original's state; each correction is a recorded `fix` input (`steer.ts`, `game/replayFix.ts`) |
+| converter | **done, one replay** | `tools/replay-converter/convert.mjs`: a `.w3g` (+ `.w3ga`) → an `.o3r`, in a headless browser of its own ([README](../../tools/replay-converter/README.md)) |
 
 Only 1v1 has been run. A team game needs nothing new in the driver (a seat per player), but
 resource gifts and alliance changes are skipped today, and those are a team game's.
@@ -62,12 +64,13 @@ Read off a replay 1.30.4 wrote itself — these are why binding is possible at a
    | `src/jass/orders.ts` | `orderIdToString`, the item-slot order ranges — one table of order ids for the engine and for this |
    | `src/game/commands.ts` | the `Command` TYPE (world.ts re-exports it) |
    | `src/game/formations.ts` | `groupTargets` — a group's move spread out as the player's own click is (live.ts) |
+   | `src/game/fixes.ts` | the `Fix` TYPE — a correction the steerer asks the match for (`RtsController.fix`) |
    | `src/game/rts.ts`, `src/ui/lobby.ts`, `src/world/mapInfo.ts`, `src/data/races.ts` | types and `OBSERVER_PLAYER`, in `live.ts` / `dev.ts` only |
 
    The reader itself (`reader.ts`, `container.ts`, `setup.ts`, `actions.ts`, `stream.ts`,
    `index.ts`) imports nothing at all — not even an inflate, which the caller hands in. The
    driver and the binder see the match only through `world.ts`'s narrow interfaces, which the
-   real `SimWorld` satisfies structurally, so `tools/w3g-driver-test.cjs` drives them against
+   real `SimWorld` satisfies structurally, so `tools/tests/w3g-driver-test.cjs` drives them against
    a dozen plain objects.
 3. **No Blizzard code and no GPL code.** The format is read from its public description
    ("w3g_format.txt" and "w3g_actions.txt", blue & nagger) and proved against real files.
@@ -76,7 +79,7 @@ Read off a replay 1.30.4 wrote itself — these are why binding is possible at a
    length of its own, so one wrong layout derails the rest of its command block. The ids
    marked UNVERIFIED in `actions.ts` are from later community notes; the coverage report
    coming back with no `unparsed` rows over a corpus is what verifies them.
-5. **No replay file is committed.** The test (`tools/w3g-parse-test.cjs`) writes its own
+5. **No replay file is committed.** The test (`tools/tests/w3g-parse-test.cjs`) writes its own
    replay byte by byte. A corpus lives outside the repository (`.w3g/` in the checkout is
    gitignored, or point `OPENWAR3_W3G` at a folder).
 
@@ -95,6 +98,8 @@ Read off a replay 1.30.4 wrote itself — these are why binding is possible at a
 - `timeline.ts` — `buildTimeline`: replays the selection, subgroup and control-group actions so
   every order carries the object ids it applied to, and collects what is known of each id (its
   type, where it was first aimed at, which player first ordered it).
+- `w3ga.ts` — the `.w3ga` format: its writer (Observer API snapshots → lines) and its reader (docs/w3ga.md); imports nothing, like the reader.
+- `steer.ts` — `Steerer`: the original's `.w3ga` state laid over the match, as recorded corrections (docs/w3ga.md "Steering").
 - `world.ts` — the narrow picture of a match the driver needs (`WSim`, `WTables`, `DriverHost`).
 - `bind.ts` — `Binder`: a file's object id → one of our units.
 - `driver.ts` — `ReplayDriver`: the intents, translated into `Command`s and given as they fall due.
@@ -205,9 +210,11 @@ night elf was at −38 % gold), a target found by its spot was bound even when i
 TYPE (the Demon Hunter's id went to a murloc standing there, and every order to the hero with
 it), and an untyped id bound to the seat's oldest non-building (an Archer's id to a Wisp).
 
-What is NOT matched: fights. The two engines differ, every difference compounds, and once a
-unit dies here that lived there its orders have no body. Nothing tries to steer the match
-back; the counts say how far it went.
+What is NOT matched from the `.w3g` alone: fights. The two engines differ, every difference
+compounds, and once a unit dies here that lived there its orders have no body. With a `.w3ga`
+beside the replay, the steerer (`steer.ts`) puts the match back where the original was at
+every sample: banks, heroes, unit counts, lost buildings and research (docs/w3ga.md
+"Steering").
 
 One W3Champions map's script throws on this game (`war3map.lua:12058 attempt to index a nil
 value (local 'killingUnit')`) — a map-compatibility issue, not the driver's.

@@ -98,8 +98,8 @@ lines on cliffs" (Lost Temple shows all three at once):
    ramp was lit as a 27° hill. Under Lordaeron's low south-west sun (terrain light direction
    −0.68, −0.41, 0.62) that is about half brightness — a band along every cliff edge and an
    outline round every ramp, near-black at night. HiveWE and Warsmash both light from the RAW
-   ground height and position from the final one; the height map now carries both (luminance =
-   raw, alpha = final).
+   ground height and position from the final one; the height map now carries both (red = raw,
+   alpha = final).
 3. **A cliff model's normals are smoothed.** Where the mesh meets the grass its vertex leans
    toward its own slope or wall (a ramp's flat border sits ~25° off vertical), so the two sides
    of the seam were lit differently. A cliff vertex on a cell edge at a ground level (x or y on
@@ -114,7 +114,16 @@ lines on cliffs" (Lost Temple shows all three at once):
    a cell out at its edges — where the unplayable border is. The veil carries each corner's value
    exactly, so every cliff tile on the border's gradient was a hard square of another brightness
    (Human09's opening). `cornerTexParams` is the mapping now, shared by the cliff, water and model
-   shaders, and `tools/render-fog-uv-test.cjs` holds it to the veil's corners.
+   shaders, and `tools/tests/render-fog-uv-test.cjs` holds it to the veil's corners.
+5. **The cliff did not reach the ground.** A ramp's entrance lifts its low corners half a layer to
+   meet the ramp model, and where a ramp runs into a cliff the cliff's own corner stayed down: the
+   two borders parted and the void showed through, a black wedge up to 111 units tall. Counted
+   over the 325 maps of an install: 1193 such edges in 57 maps, 424 of them in Founders of the
+   North, and 3087 more in 203 maps along the map's OUTER RING, whose tiles draw ground whatever
+   their layers and so meet a cliff's curved border with a straight one. A cliff or ramp vertex on
+   a corner, or on an edge the ground is drawn up to, now takes the height the GROUND has there
+   (`cliffs.vert`; the height map's green and blue say which edges). That closes all of them, and
+   every piece it moves had a gap. Not covered: a handful of cliff-to-RAMP edges (47 units at most).
 
 A trap when testing any of this: `MapViewerScene.ensureFog` rebuilds the veil whenever
 `fog` is null, so setting `mapScene().fog = null` from the page does NOT turn the fog off.
@@ -301,7 +310,9 @@ Read off `TerrainArt\Water.slk` and checked against 1.30.4 on Booty Bay:
   [`render/shoreline.ts`](../src/render/shoreline.ts) does the same off the corners' water flags:
   two wet corners take the straight model, one the inside corner, three the outside corner, each
   centred on its cell. The rule is READ OFF THE MODELS (every emitter swims toward the land), since
-  no file states it. `shoreInFog` 0 shows foam only on ground in sight.
+  no file states it. The flag alone is no coast: it is set under dry land too, so a cell also needs
+  a flagged corner under the surface (`coastMask`; Last Refuge grew foam on its grass).
+  `shoreInFog` 0 shows foam only on ground in sight.
 * **The sea is fogged ONCE.** The water sheet writes no depth, and it dims itself by the fog mask
   (it has to: a cliff or ramp tile has no veil under it). The veil drawn LAST passed the depth
   test straight through the sheet and dimmed it again, so every water cell over ground was

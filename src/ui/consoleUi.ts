@@ -160,7 +160,7 @@ export interface ConsoleUiActions {
   disabledPanels?(): ReadonlySet<ConsolePanel>;
   /** A caption for the fourth button other than the file's own "Chat (F12)" — `live` for its
    *  normal and moused-over faces, `dead` for the greyed one (the FDF keeps the same pair:
-   *  `KEY_CHAT` / `CHAT`). Null: leave the file's. A campaign chapter answers with the Log's. */
+   *  `KEY_CHAT` / `CHAT`). Null: leave the file's. The match answers with the Log's. */
   chatCaption?(): { live: string; dead: string } | null;
   /** The "quest log has news" sparks (ui/questButtonFx.ts), to hang on the Quests button.
    *  Asked on every build, because a resize rebuilds the button it hangs on. */
@@ -317,8 +317,8 @@ export class ConsoleUi {
     const caption = this.actions.chatCaption?.();
     const button = screen.frame("UpperButtonBarChatButton");
     if (!caption || !button) return;
-    // Asked again with every `refreshEnabled` (the host may not know it is a campaign until
-    // after the strip's first build), so written only when the answer is news to this button.
+    // Asked again with every `refreshEnabled` (a resize rebuilds the button, and the host's
+    // strings may land after the strip's first build), so written only when the answer is news to this button.
     if (button.dataset.caption === caption.live) return;
     button.dataset.caption = caption.live;
     for (const label of button.querySelectorAll<HTMLElement>(".fdf-simple-text > span")) {

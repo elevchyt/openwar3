@@ -122,6 +122,24 @@ export function subStringBytes(s: string, start: number, end: number): string {
   return to > from ? utf8Out.decode(b.subarray(from, to)) : "";
 }
 
+/** `S2I`: "skips leading spaces, takes one sign, stops at the first other character ("12abc" is 12,
+ *  "1.9" is 1) and clamps at the int limits" — Hive "Game & Editor — Facts Megathread" fact 93, in
+ *  the 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1, as `jassS2R` below is. */
+export function jassS2I(s: string): number {
+  const n = parseInt(/^ *([+-]?\d+)/.exec(s)?.[1] ?? "0", 10);
+  return Math.max(-2147483648, Math.min(2147483647, n)) || 0; // never a -0
+}
+
+/** `S2R`: "doesn't skip spaces (" 5" is 0), has no exponent ("1e3" is 1) and only uses the first
+ *  nine digits". The digits past the ninth are read as zeroes, so a long number keeps its size —
+ *  the thread does not say what becomes of its magnitude, and that reading is ours. */
+export function jassS2R(s: string): number {
+  const m = /^[+-]?(?:\d+\.?\d*|\.\d+)/.exec(s);
+  if (!m) return 0;
+  let digits = 0;
+  return Number(m[0].replace(/\d/g, (d) => (++digits > 9 ? "0" : d))) || 0;
+}
+
 /** Cheap, pure utility natives (string/number conversions, RNG, camera/env
  *  no-ops). Safe to run anywhere; they make blizzard.j run more faithfully and cut
  *  down "safe default" log noise. */
@@ -131,8 +149,8 @@ function registerUtilNatives(rt: Runtime): void {
   def(rt, "R2SW", (_c, a) => jStr(asNum(a[0]).toFixed(Math.max(0, asInt(a[2])))));
   def(rt, "I2R", (_c, a) => jReal(asInt(a[0])));
   def(rt, "R2I", (_c, a) => jInt(Math.trunc(asNum(a[0]))));
-  def(rt, "S2I", (_c, a) => jInt(parseInt(asStr(a[0]), 10) || 0));
-  def(rt, "S2R", (_c, a) => jReal(parseFloat(asStr(a[0])) || 0));
+  def(rt, "S2I", (_c, a) => jInt(jassS2I(asStr(a[0]))));
+  def(rt, "S2R", (_c, a) => jReal(jassS2R(asStr(a[0]))));
   // A JASS string is BYTES (UTF-8, as every string the game keeps is), so a length and an
   // offset count bytes: "é" is 2 and a CJK character 3, where JavaScript counts UTF-16 units
   // (1 and 1). And `SubString` takes (start, end) as given: an end before the start is the

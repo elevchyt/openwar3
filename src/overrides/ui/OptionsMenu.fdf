@@ -30,6 +30,7 @@
 //     Mouse Scroll / Keyboard Scroll sliders     (the game's, untouched)
 //     [x] Automatically Save Replays             (the game's, re-anchored by the manifest)
 //     [x] Use Computer+ as default AI            (ours, still hanging off it)
+//     [x] Use special hero status bars           (ours, PR #488)
 //     Bars Visibility: [ Always show… ]          (ours, issue #401 — was the game's checkbox)
 //     Healthbars:  [ Default ]                   (ours)
 //     Hotkeys:     [ Legacy  ]                   (ours)
@@ -50,13 +51,13 @@
 // "Bars Visibility:" (issue #401) — the pulldown that REPLACES the game's "Always show Health
 // Bars" checkbox, whose two states are two of its three entries (src/data/options.ts). The
 // manifest retires `HealthBarsCheckBox` and its label; this row stands where they stood, under
-// the Computer+ default, and the two pulldowns under it hang off it exactly as "Hotkeys:" hangs
+// the hero status bars box, and the two pulldowns under it hang off it exactly as "Hotkeys:" hangs
 // off "Healthbars:". It is the widest caption of the three, so the boxes of all three take their
 // column from IT (the two below it are anchored box-to-box, never to their own labels).
 Frame "TEXT" "BarsVisibilityLabel" INHERITS "StandardInfoTextTemplate" {
     // -0.02 under the checkbox above: the gap the file's own "GamePortLabel" used where a
     // label row followed a checkbox row, rather than the -0.005 that separates two checkboxes.
-    SetPoint TOPLEFT, "ComputerPlusDefaultCheckBox", BOTTOMLEFT, 0.0, -0.02,
+    SetPoint TOPLEFT, "HeroStatusBarsCheckBox", BOTTOMLEFT, 0.0, -0.02,
     Text "COLON_BARS_VISIBILITY",
 }
 
@@ -290,6 +291,18 @@ Frame "GLUECHECKBOX" "ComputerPlusDefaultCheckBox" INHERITS WITHCHILDREN "Standa
 Frame "TEXT" "ComputerPlusDefaultLabel" INHERITS "StandardInfoTextTemplate" {
     SetPoint LEFT, "ComputerPlusDefaultCheckBox", RIGHT, 0.01, 0.0,
     Text "COMPUTER_PLUS_DEFAULT",
+}
+
+// "Use special hero status bars" (PR #488) — one more checkbox in the same column, at the same
+// -0.005 checkbox-to-checkbox step. "Bars Visibility:" hangs off THIS box now rather than off the
+// Computer+ one, so every row under it moves down by one checkbox.
+Frame "GLUECHECKBOX" "HeroStatusBarsCheckBox" INHERITS WITHCHILDREN "StandardCheckBoxTemplate" {
+    SetPoint TOPLEFT, "ComputerPlusDefaultCheckBox", BOTTOMLEFT, 0.0, -0.005,
+}
+
+Frame "TEXT" "HeroStatusBarsLabel" INHERITS "StandardInfoTextTemplate" {
+    SetPoint LEFT, "HeroStatusBarsCheckBox", RIGHT, 0.01, 0.0,
+    Text "HERO_STATUS_BARS",
 }
 
 // ---------------------------------------------------------------------------------------------

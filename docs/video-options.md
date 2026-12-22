@@ -575,7 +575,7 @@ Khadgar (Warcraft: the Beginning), whose cape went hollow and whose feet came an
   Stand clip, so its far level could move a vertex 15 units, and its legs (about that thick)
   collapsed: a roof floating over the ground in the orc prologue. The first Stand clip's own
   extent (`Sequence.ow3Diagonal`) therefore CAPS the size; it never widens it.
-  `tools/render-model-lod-test.cjs` pins the tower's legs at the far level.
+  `tools/tests/render-model-lod-test.cjs` pins the tower's legs at the far level.
 
 | Level | Aim | Error bound | Where |
 |---|---|---|---|
@@ -796,7 +796,7 @@ black is behind it, and it has to be the canvas's because its `hidden` is what s
 
 ## Verifying a change
 
-`tools/sim-options-test.cjs` (run by `pnpm sim:test`) pins the applier: every rung's number,
+`tools/tests/sim-options-test.cjs` (run by `pnpm sim:test`) pins the applier: every rung's number,
 including that an unknown value from an older or hand-edited store falls back to the default
 rather than putting a junk string into a ladder — and, for the lowest-settings preset, that it
 sets every row in its table, lowers but never raises the resolution, leaves gamma alone, names

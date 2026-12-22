@@ -2,7 +2,7 @@
 
 How a unit comes round to a new heading, and what waits on it. Code: the turning pass and
 `setUnitFacing` / `propWindowOf` / `facesTarget` in [`src/sim/world.ts`](../src/sim/world.ts), the
-body in [`src/sim/orient.ts`](../src/sim/orient.ts); pinned by `tools/sim-turning-test.cjs`.
+body in [`src/sim/orient.ts`](../src/sim/orient.ts); pinned by `tools/tests/sim-turning-test.cjs`.
 
 ## Two facings
 
@@ -29,7 +29,7 @@ map's own `war3mapMisc.txt` may restate.
 
 - **The propulsion window** (`UnitData` `propWin`, degrees; `uprw`; `SetUnitPropWindow`): further off
   its heading than this, a unit turns on the spot. 60° on 730 of 836 rows, 30° on the siege, 15° on the
-  ships, 170° on the Locust. A leg shorter than a pathing cell is exempt (ours: steering round a corner
+  ships, 170° on the Locust. A script's window of 0 roots the unit; it still swings and casts. A leg shorter than a pathing cell is exempt (ours: steering round a corner
   is not a new heading).
 - **`AttackHalfAngle`**, for a swing and a cast. Measured: a unit on the slowest curve lands its blow at
   the same moment as one on the fastest, with its body still turned away.

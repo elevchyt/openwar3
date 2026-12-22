@@ -116,10 +116,12 @@ const OPTIONS_PANEL_SIZE = { width: 0.288, height: 0.384 };
  * the OK button, and OpenWar3's Gameplay panel carries one more than it ever did — the Voice
  * Control row (src/voice/), which with "Detect Gamepad" in the band above OK/Cancel has nowhere
  * left to stand. One checkbox step (0.024 box + the panel's 0.00375 tuck, rounded up to 0.03 so
- * the band keeps its own clearance). The stone frame is a nine-slice and stretches; the other
+ * the band keeps its own clearance) — and one more, flush, for "Use special hero status bars"
+ * (PR #488), which stacks under "Show hotkeys on command buttons" as the game stacks its own
+ * checkboxes here (0.024, 0.0 apart). The stone frame is a nine-slice and stretches; the other
  * three panels keep the authored height.
  */
-const GAMEPLAY_PANEL_EXTRA = 0.03;
+const GAMEPLAY_PANEL_EXTRA = 0.03 + 0.024;
 
 const num = (v: number): Arg => ({ s: String(v), n: v, str: false });
 const prop = (key: string, ...args: Arg[]): FdfProp => ({ key, args });

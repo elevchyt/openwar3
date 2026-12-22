@@ -17,11 +17,15 @@
 // is brightest halfway over (`segmentAlphas` 0,255,0), which is where the water meets the ground.
 // Checked against 1.30.4 (Booty Bay) by eye; nothing states this in a file.
 //
+// A coast needs WATER: the w3e flag alone is set under plenty of dry land, where the sheet is drawn
+// and hidden by the ground (over half of Last Refuge's flag edges run under plain grass), and foam
+// laid by the flag streaked across it. See `coastMask`.
+//
 // `shoreInFog` 0 is every row but Outland's: the foam only shows on ground in sight. The stand
 // clips differ (Stand 3 holds the splash), so a finished clip picks again, as a doodad's does.
 
 import { FogState, type VisionMap } from "../sim/vision";
-import { CELL, type TerrainData } from "../world/terrain";
+import { CELL, cornerHeight, type TerrainCorner, type TerrainData } from "../world/terrain";
 
 type Quat = readonly [number, number, number, number];
 /** A quarter turn count about +Z, counter-clockwise: 0, 90, 180, 270 degrees. */
@@ -38,6 +42,27 @@ const BL = 1, BR = 2, TL = 4, TR = 8;
 const STRAIGHT: Readonly<Record<number, number>> = { [BR | TR]: 0, [TL | TR]: 1, [BL | TL]: 2, [BL | BR]: 3 };
 /** Which turn takes a corner model's own (-x, +y) corner to each corner, counter-clockwise. */
 const CORNER_TURN: Readonly<Record<number, number>> = { [TL]: 0, [BL]: 1, [BR]: 2, [TR]: 3 };
+
+/**
+ * The wet corners of the cell whose lower-left corner is `i`, or 0 where no foam belongs: no edge
+ * of the water flag here, or an edge the ground covers. The second is the test the water shader
+ * makes (water.vert: waterHeight + offset - height), asked of the flagged corners: one of them
+ * under the surface is a waterline somewhere in the cell.
+ */
+export function coastMask(corners: readonly TerrainCorner[], i: number, width: number, offset: number): number {
+  let wet = 0;
+  let surface = false;
+  const at = (c: TerrainCorner, bit: number): void => {
+    if (!c.water) return;
+    wet |= bit;
+    if (c.waterHeight + offset > cornerHeight(c)) surface = true;
+  };
+  at(corners[i], BL);
+  at(corners[i + 1], BR);
+  at(corners[i + width], TL);
+  at(corners[i + width + 1], TR);
+  return surface && wet !== 15 ? wet : 0;
+}
 
 interface ShoreInstance {
   setSequence(i: number): unknown;
@@ -119,9 +144,8 @@ export class Shoreline {
     for (let cy = 0; cy < height - 1; cy++) {
       for (let cx = 0; cx < width - 1; cx++) {
         const i = cy * width + cx;
-        const wet = (corners[i].water ? BL : 0) | (corners[i + 1].water ? BR : 0)
-          | (corners[i + width].water ? TL : 0) | (corners[i + width + 1].water ? TR : 0);
-        if (wet === 0 || wet === 15) continue;
+        const wet = coastMask(corners, i, width, map.waterHeightOffset);
+        if (wet === 0) continue;
         const dry = 15 ^ wet;
         if (STRAIGHT[wet] !== undefined) put(straight, cx, cy, STRAIGHT[wet]);
         else if (CORNER_TURN[wet] !== undefined) put(inside, cx, cy, CORNER_TURN[wet]);

@@ -196,6 +196,7 @@ export type BarsVisibility = "off" | "always" | "damaged";
 
 let barsVisibility: BarsVisibility = "always";
 let barStyle: HealthBarStyle = "default";
+let heroPanels = true;
 
 /** Push the Gameplay panel's health-bar rows onto the overlays. Called at boot with the
  *  committed options and again by the Options screen on every change, exactly as
@@ -204,6 +205,18 @@ export function applyHealthBarOptions(opts: Options): void {
   const v = opts.barsVisibility;
   barsVisibility = v === "off" || v === "damaged" ? v : "always";
   barStyle = opts.healthBarStyle === "team" ? "team" : "default";
+  heroPanels = opts.heroStatusBars !== false;
+  // The DOM half of the plain look (the stacked tracks, style.css) is one class on the root
+  // rather than a per-bar write, so a change on the Options screen lands on every bar at once.
+  if (typeof document !== "undefined") document.documentElement.classList.toggle("plain-statbars", !heroPanels);
+}
+
+/** "Use special hero status bars" (PR #488). ON: a hero floats the framed panel — level square,
+ *  gold frame, fuller tracks — and an ordinary caster's mana bar sits a small gap under its
+ *  health. OFF: every unit, heroes included, wears the same plain bar with its tracks stacked
+ *  flush, and "Only damaged or missing mana" answers bar by bar for heroes too. */
+export function heroStatusBars(): boolean {
+  return heroPanels;
 }
 
 /** "Bars Visibility:" — which bodies are to carry a bar. (ALT inverts it; the controller owns
@@ -279,7 +292,8 @@ const STATBAR_FRAME_W = 4; // the track's 2px black ends (.unit-hpbar-track), ou
 // the right, all of it in a gold frame — with both bars a touch fuller than a unit's. Every
 // size is a share of the frame-constant bar height, so it scales with the viewport like the
 // bar itself; the colours are ours (the gold is the HUD's `--gold`), not the clip's, which
-// was a compressed video. See .unit-hpbar.is-hero in style.css.
+// was a compressed video. See .unit-hpbar.is-hero in style.css. With "Use special hero status
+// bars" off (heroStatusBars) there is no panel at all and the two tracks touch.
 const MANABAR_SCALE = 0.65; // a unit's mana bar, × the health bar's height
 const MANABAR_GAP_SCALE = 1 / 5.5; // the gap above it, never under 2px (1px vanishes over a unit)
 const HERO_HP_SCALE = 1.1; // a hero's health bar, × an ordinary one
@@ -287,6 +301,12 @@ const HERO_MANA_SCALE = 0.8; // a hero's mana bar, × an ordinary health bar
 const HERO_FRAME_SCALE = 1 / 5.5; // the gold frame and its dividers (2px at 1080p, 1px at 720p)
 const HERO_LEVEL_W_SCALE = 2.7; // the level square's width
 const HERO_LEVEL_FONT_SCALE = 1.7; // the level number's size
+
+// The occupancy bar of a hold, measured off the original (a Zeppelin full of eight, 59px wide):
+// one black frame holding the seats, ~2px of it between two of them, tucked right under the
+// health bar with a single line of black between the two fills. The CSS says the same.
+const SEAT_GAP = 2;
+const GARRISON_GAP = -1;
 
 // The ally-hero spell row. Small and quiet on purpose: it is something you read out of the
 // corner of your eye while looking at the fight, not a second command card. Sized off the bar
@@ -507,8 +527,10 @@ export class WorldOverlays {
     const F = hero ? Math.max(1, Math.round(barH * HERO_FRAME_SCALE)) : 0;
     const hpH = hero ? Math.round(barH * HERO_HP_SCALE) : barH;
     const manaH = hero ? Math.round(barH * HERO_MANA_SCALE) : Math.max(3, Math.round(barH * MANABAR_SCALE));
-    const manaGap = hero ? F : Math.max(2, Math.round(barH * MANABAR_GAP_SCALE));
-    const colGap = hero ? F : 1;
+    // Plain bars (heroStatusBars() off) stack their tracks flush — html.plain-statbars in style.css.
+    const flush = !heroPanels;
+    const manaGap = hero ? F : flush ? 0 : Math.max(2, Math.round(barH * MANABAR_GAP_SCALE));
+    const colGap = hero ? F : flush ? 0 : 1;
     // The column: which tracks, each its outer height.
     // An undrawn health or mana bar keeps its room (syncBars: `visibility`, not `hidden`).
     const rows: Array<{ kind: "hp" | "mana" | "garrison"; h: number }> = [{ kind: "hp", h: hpH + 2 }];
@@ -516,7 +538,8 @@ export class WorldOverlays {
     if (s.garrison) rows.push({ kind: "garrison", h: barH + 2 });
     if (!hero && !s.hpShown && (s.manaFrac === null || !s.manaShown) && !s.garrison) return;
     let colH = 0;
-    rows.forEach((r, i) => (colH += r.h + (i === 0 ? 0 : r.kind === "mana" ? manaGap : colGap)));
+    const gapOver = (kind: "hp" | "mana" | "garrison"): number => (kind === "mana" ? manaGap : kind === "garrison" ? GARRISON_GAP : colGap);
+    rows.forEach((r, i) => (colH += r.h + (i === 0 ? 0 : gapOver(r.kind))));
     const levelW = hero ? Math.round(barH * HERO_LEVEL_W_SCALE) : 0;
     const totalW = hero ? F + levelW + F + barW + F : barW;
     const totalH = hero ? F + colH + F : colH;
@@ -539,14 +562,15 @@ export class WorldOverlays {
       by = y0 + F;
     }
     rows.forEach((r, i) => {
-      if (i > 0) by += r.kind === "mana" ? manaGap : colGap;
+      if (i > 0) by += gapOver(r.kind);
       if (r.kind === "garrison" && s.garrison) {
         const slots = Math.max(1, Math.round(s.garrison.slots));
-        const cw = (barW - (slots - 1)) / slots;
-        for (let k = 0; k < slots; k++) {
-          const sx = bx + k * (cw + 1);
-          R(sx, by, cw, r.h, 0, 0, 0);
-          if (k < s.garrison.filled) gb.fill(X(sx + 2), X(by + 1), X(sx + cw - 2) - X(sx + 2), X(by + r.h - 1) - X(by + 1), 1, 1, 1, 0);
+        // One track under all of them, a line of it showing between two seats (.unit-hpbar-garrison).
+        R(bx, by, barW, r.h, 0, 0, 0);
+        const cw = (barW - 4 - (slots - 1) * SEAT_GAP) / slots;
+        for (let k = 0; k < slots && k < s.garrison.filled; k++) {
+          const sx = bx + 2 + k * (cw + SEAT_GAP);
+          gb.fill(X(sx), X(by + 1), X(sx + cw) - X(sx), X(by + r.h - 1) - X(by + 1), 1, 1, 1, 0);
         }
       } else if (r.kind === "mana") {
         if (s.manaShown) {
@@ -815,7 +839,7 @@ export class WorldOverlays {
             bar.garrisonRow.replaceChildren();
             for (let i = 0; i < slots; i++) {
               const cell = document.createElement("div");
-              cell.className = "unit-hpbar-track unit-hpbar-slot";
+              cell.className = "unit-hpbar-slot";
               const fill = document.createElement("div");
               fill.className = "unit-hpbar-fill";
               // A taken slot is GOLD, never the health bar's green: the two bars sit one above

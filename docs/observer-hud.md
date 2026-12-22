@@ -14,7 +14,7 @@ where anything goes. The layout was chosen from three mock-ups drawn over a live
 
 | Where | What |
 | --- | --- |
-| top left | **Menu (F10)** and **Chat (F12)** (`KEY_MENU` / `KEY_CHAT`, the same doors as the keys), then the **production panel**: a pulldown switching between *Production* (every building's job in hand and every structure going up, seconds left printed in the middle as a cooldown's are), *Units* (`SCORESCREEN_TAB1`, the standing army by type with counts) and *Upgrades* (researched, at the reached rank). |
+| top left | **Menu (F10)** and **Log (F12)** (`KEY_MENU` / `KEY_LOG`, the same doors as the keys), then the **production panel**: a pulldown switching between *Production* (every building's job in hand and every structure going up, seconds left printed in the middle as a cooldown's are), *Units* (`SCORESCREEN_TAB1`, the standing army by type with counts) and *Upgrades* (researched, at the reached rank). |
 | top centre | the **scoreboard**, one table on each side of the medallion's stone bridge: colour, race, name, gold, lumber, food, APM. Two teams give one team per side; any other split puts the first half of the seats on the left. The match clock sits under the medallion — and a PLAYER gets the same clock in the same place in every game but a campaign chapter (`hud.ts` `matchClock`, off this file's `OBS` numbers). |
 | bottom left | the **minimap** with its option buttons in a column. These are the console's own elements, *adopted* rather than rebuilt, so every click and hotkey behaves as before. |
 | bottom middle | the **hero panel**: up to four players side by side. Each column's pulldown picks whose heroes it shows, and picking a player already shown in another column swaps the two. Each hero row holds the portrait with its level, HP and mana bars, the learned skills at their ranks, and the six-slot belt. The panel is tall enough for three heroes. |
@@ -97,7 +97,7 @@ its job when the list does reorder, and an element is moved only when it is out 
 
 ## Testing
 
-- `tools/observer-view-test.cjs` (in `pnpm sim:test`) pins the readings (hire order, dead heroes
+- `tools/tests/observer-view-test.cjs` (in `pnpm sim:test`) pins the readings (hire order, dead heroes
   with revive seconds, the three-hero cap, queue heads soonest first, research at its rank, the
   army's exclusions) and the APM window.
 - Live: `?dev&map=TwistedMeadows&observe&ai=insane` seats four computers and this machine as the

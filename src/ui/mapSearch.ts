@@ -10,7 +10,7 @@ import { wc3StripMarkup } from "./wc3Text";
 // that happens to be showing the wrong folder. The folder the player IS in still wins a tie,
 // because that is where they were looking.
 //
-// Pure ranking, no DOM: tools/map-search-test.cjs drives it headlessly.
+// Pure ranking, no DOM: tools/tests/map-search-test.cjs drives it headlessly.
 
 /** What the search needs of a map: where it lives, and the two names it answers to. */
 export interface SearchEntry {

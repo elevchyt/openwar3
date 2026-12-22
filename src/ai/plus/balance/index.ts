@@ -2,7 +2,7 @@ import { PrimaryAttribute } from "../../../data/enums";
 import type { ChatLine } from "../../../game/chat";
 import type { ItemDef } from "../../../data/items";
 import { Mulberry32Stream } from "../../../sim/streams";
-import type { SimUnit } from "../../../sim/world";
+import { shelfOf, type SimUnit } from "../../../sim/world";
 import { MELEE_INSANE } from "../../ids";
 import { PlusCaster } from "../casting";
 import type { PlusHost } from "../index";
@@ -1319,7 +1319,7 @@ export class BalanceAi {
   private shopPass(b: Brain, hero: SimUnit, pillar: SimUnit): boolean {
     if (b.clock < b.shopAt || !b.build) return false;
     const world = this.host.world;
-    const stock = pillar.building?.stock;
+    const stock = shelfOf(pillar)?.stock;
     if (!stock || !world.isShopUnit(pillar.id)) return false;
     const gold = world.stashOf(b.player).gold;
     const wave = this.port?.num(WAVE_GLOBAL) ?? 0;

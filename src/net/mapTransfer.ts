@@ -176,7 +176,7 @@ export function fetchMap(
   /** How much is in, and the whole map's size in bytes. */
   onProgress: (fraction: number, size: number) => void,
   signal: AbortSignal,
-  /** The resend clock, for tests (tools/map-transfer-test.cjs) — a game always takes the defaults. */
+  /** The resend clock, for tests (tools/tests/map-transfer-test.cjs) — a game always takes the defaults. */
   timing: { firstRetryMs?: number; firstTries?: number; retryMs?: number; tries?: number; tickMs?: number } = {},
 ): Promise<Uint8Array> {
   const { firstRetryMs = FIRST_RETRY_MS, firstTries = FIRST_TRIES, retryMs = RETRY_MS, tries: maxTries = TRIES, tickMs = TICK_MS } = timing;

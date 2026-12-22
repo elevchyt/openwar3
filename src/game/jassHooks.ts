@@ -34,7 +34,7 @@ export const MINE_ID_BASE = 1_000_000;
  * `drainHeroEvents` and its family are not here: they empty the list they read.
  */
 const WORLD_READERS = new Set([
-  "waygateDestination", "waygateIsActive", "playerTechCount", "unitStat", "unitName", "unitRace",
+  "waygateDestination", "waygateIsActive", "playerTechCount", "unitStat", "unitName", "heroProperName", "unitRace",
   "unitAbilityRef", "unitAbilityAt", "unitAbilityCooldownLeft", "unitAbilityRankData", "abilityRankData", "abilityField",
   "itemAbilityIds", "itemInfo", "itemText", "enumItems", "countBuffs", "xpHandicap", "playerHandicap", "terrainCliffLevel",
   "unitTransport", "unitInventorySize", "unitItemInSlot", "unitIgnoresAlarm", "unitSleepPerm", "unitCollisionSize",
@@ -118,11 +118,12 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     // own, never a creep.
     setUnitOwner: (id, player) => {
       const creep = player === neutralSlot(PlayerSlot.NeutralHostile);
-      const passive = isNeutralSlot(player) && !creep;
-      const owner = creep || passive ? -1 : player;
-      const team = creep ? -1 : passive ? -2 : teamOf(player);
-      const slot = passive && player !== neutralSlot(PlayerSlot.NeutralPassive) ? player : -1;
-      sim.setUnitOwner(id, owner, team, creep ? "creep" : passive ? "passive" : "player", slot);
+      const victim = player === neutralSlot(PlayerSlot.NeutralVictim); // a fighting slot — see createScriptUnit
+      const passive = isNeutralSlot(player) && !creep && !victim;
+      const owner = creep || passive || victim ? -1 : player;
+      const team = creep || victim ? -1 : passive ? -2 : teamOf(player);
+      const slot = victim || (passive && player !== neutralSlot(PlayerSlot.NeutralPassive)) ? player : -1;
+      sim.setUnitOwner(id, owner, team, creep ? "creep" : victim ? "victim" : passive ? "passive" : "player", slot);
     },
     setUnitFlyHeight: (id, height, rate) => sim.setUnitFlyHeight(id, height, rate),
     // --- unit lifecycle (7.7) ----------------------------------------------------------------
@@ -160,7 +161,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
         sim.removeMine(mine.id);
         return;
       }
-      sim.removeUnit(id);
+      if (!sim.removeUnit(id)) sim.removeBody(id); // …or the body of one already dead
     },
     // A gold mine is never "dead" to a script until RemoveUnit says so (removeMine above).
     unitLeftGame: (id) => !mineForScript(sim, id) && sim.unitLeftGame(id),
@@ -221,13 +222,17 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     },
     getUnitState: (id, state) => {
       const u = sim.units.get(id);
-      if (!u) return 0;
+      if (!u) {
+        const dead = sim.deadPools(id); // a dead unit still answers with the pools it died with
+        return !dead ? 0 : state === 1 ? dead.maxHp : state === 2 ? dead.mana : state === 3 ? dead.maxMana : 0;
+      }
       return state === 0 ? u.hp : state === 1 ? u.maxHp : state === 2 ? u.mana : state === 3 ? u.maxMana : 0;
     },
     // --- unit-mutation effects (7.7 cont.) — a trigger visibly moves/alters a unit ---
     setUnitPosition: (id, x, y, pathed) => sim.setUnitPosition(id, x, y, pathed),
     setUnitFacing: (id, rad, instant, duration) => sim.setUnitFacing(id, rad, instant, duration),
     pauseUnit: (id, flag) => sim.pauseUnit(id, flag),
+    pauseUnitEx: (id, flag) => sim.pauseUnitEx(id, flag),
     isUnitPaused: (id) => sim.isUnitPaused(id),
     getUnitFlyHeight: (id) => sim.getUnitFlyHeight(id),
     getUnitTypeId: (id) => sim.units.get(id)?.typeId,
@@ -285,6 +290,8 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     // per-viewer re-run of a GetLocalPlayer block refuses), not beside its reader unitTypeField.
     setUnitField: (id, field, value, slot) => sim.setUnitField(id, field, value, slot ?? 0),
     unitName: (id) => sim.units.get(id)?.nameOverride,
+    // …a FALLEN hero's too: a death trigger names the hero after its body has left `units`.
+    heroProperName: (id) => (sim.units.get(id) ?? sim.fallen.get(id))?.properName || undefined,
     setUnitName: (id, name, proper) => {
       const u = sim.units.get(id);
       if (!u || !name) return; // "Setting to an empty string will crash the game" (jassbot) — we refuse it instead
@@ -313,6 +320,8 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     drainHeroEvents: () => sim.drainHeroEvents(),
     drainItemEvents: () => sim.drainItemEvents(), // NativeCtx.flushItemEvents, the same way
     drainSpellEvents: () => sim.drainSpellEvents(), // NativeCtx.flushSpellEvents
+    drainDeathEvents: () => sim.drainDeathEvents(), // NativeCtx.flushDeathEvents
+    drainUnitNews: () => sim.drainUnitNews(), // NativeCtx.flushUnitNews
     drainOrderEvents: () => sim.drainOrderEvents(), // NativeCtx.flushOrderEvents
     resetUnitCooldown: (id) => sim.resetCooldowns(id),
     // A DEAD hero keeps its level, its experience and its points: it is off the field
@@ -643,15 +652,15 @@ export function authorityHooks(authority: {
 }
 
 /**
- * Every unit the script can see, PLUS the gold mines — which are units only to it.
+ * Every LIVING unit the script can see, PLUS the gold mines — which are units only to it.
  *
  * The region pump and every `GroupEnumUnits*` scan read the live sim through here, so it is
  * exported rather than private: the renderer still drives `pumpRegions` each tick and must
  * enumerate the world exactly as the natives do. Two copies of this loop would be two answers
  * to "what units exist", which is the sort of thing that diverges quietly.
  *
- * A dead unit is already out of `SimWorld.units` (it became a corpse), so an enum only ever
- * sees living units.
+ * A dead unit is already out of `SimWorld.units` (it became a corpse), so it is not here: a body
+ * is in no region. The group scans add the bodies themselves (`corpseSnapshots`).
  */
 export function unitSnapshots(sim: {
   readonly units: ReadonlyMap<number, SimUnit>;
@@ -668,6 +677,22 @@ export function unitSnapshots(sim: {
   }
   for (const m of sim.mines.values()) {
     snap.push(mineAsUnit(m));
+  }
+  return snap;
+}
+
+/**
+ * The dead whose bodies still lie there, as the `GroupEnumUnits*` scans see them: "both list
+ * corpses" (Hive "Game & Editor — Facts Megathread" fact 31, in the 108-fact numbering of
+ * 2026-12-19, measured on Reforged 3.0.1) — which is why so much GUI code filters on
+ * `IsUnitAliveBJ`. A body loaded in a Meat Wagon is off the field, so it is `hidden` like any
+ * other passenger. A fallen HERO leaves no corpse (SimWorld.spawnCorpse) and is not listed.
+ */
+export function corpseSnapshots(sim: Pick<SimWorld, "deadUnits">): UnitSnapshot[] {
+  const snap: UnitSnapshot[] = [];
+  for (const { corpse: c, x, y, held } of sim.deadUnits()) {
+    const owner = c.scriptOwner ?? jassOwnerOf({ owner: c.owner, neutralPassive: false });
+    snap.push({ id: c.deadId, typeId: c.unitId, owner, x, y, facing: c.facing, locust: c.locust, hidden: held });
   }
   return snap;
 }
@@ -804,6 +829,10 @@ export function rosterHooks(
   teamOf: (player: number) => number,
 ): Partial<EngineHooks> {
   /** A unit that is GONE from the sim is a corpse: classify it from its TYPE instead. */
+  // UNIT_TYPE_GROUND and UNIT_TYPE_FLYING are "both false for amphibious units and buildings; hover
+  // units read as ground" (Hive "Game & Editor — Facts Megathread" fact 32, in the 108-fact
+  // numbering of 2026-12-19, measured on Reforged 3.0.1): the pair is not each other's opposite.
+  const walksGround = (def: UnitDef): boolean => !def.isBuilding && def.moveType !== MoveType.Fly && def.moveType !== MoveType.Amphibious;
   const deadTypeIs = (t: number, typeId?: string): boolean => {
     if (t === 1) return true; // UNIT_TYPE_DEAD
     const def = typeId ? registry.get(typeId) : undefined;
@@ -812,7 +841,7 @@ export function rosterHooks(
       case 0: return def.isHero; // UNIT_TYPE_HERO
       case 2: return def.isBuilding; // UNIT_TYPE_STRUCTURE
       case 3: return def.moveType === MoveType.Fly; // UNIT_TYPE_FLYING
-      case 4: return def.moveType !== MoveType.Fly; // UNIT_TYPE_GROUND
+      case 4: return walksGround(def); // UNIT_TYPE_GROUND
       case 14: return def.race === "undead"; // UNIT_TYPE_UNDEAD
       case 15: return def.classification.includes("mechanical"); // UNIT_TYPE_MECHANICAL
       case 16: return def.classification.includes("peon"); // UNIT_TYPE_PEON
@@ -851,7 +880,8 @@ export function rosterHooks(
 
   return {
     // Unit groups (7.16): every GroupEnumUnits* scan reads the live sim through here.
-    enumUnits: () => unitSnapshots(sim),
+    // The living first, then the bodies.
+    enumUnits: () => [...unitSnapshots(sim), ...corpseSnapshots(sim)],
     // GetUnitRallyPoint / GetUnitRallyUnit. A building born with no flag (`RallyKind` "none")
     // answers its own position — see the natives for why that, and not null, is the reading.
     // A rallied MINE is a unit to a script (MINE_ID_BASE); a rallied unit that has since died
@@ -912,7 +942,7 @@ export function rosterHooks(
       // A gold mine is a live Neutral Passive STRUCTURE, and it matters: MeleeClearExcessUnit
       // wipes the non-structure neutrals around a start location — so a mine that answered
       // "not a structure" (or "dead", the no-sim-unit default below) would be deleted.
-      if (mineForScript(sim, id)) return t === 2 || t === 4; // STRUCTURE, GROUND
+      if (mineForScript(sim, id)) return t === 2; // STRUCTURE, and so not GROUND (walksGround)
       const u = sim.units.get(id);
       if (!u) return deadTypeIs(t, typeId);
       // A script's UnitAddType / UnitRemoveType on a classification with no flag of its own.
@@ -924,7 +954,7 @@ export function rosterHooks(
         case 1: return u.hp <= 0;
         case 2: return !!u.building;
         case 3: return u.flying;
-        case 4: return !u.flying;
+        case 4: return !u.flying && !u.building && !u.amphibious; // see walksGround
         case 7: return !!u.weapon && !u.weapon.ranged;
         case 8: return !!u.weapon && u.weapon.ranged;
         case 10: return u.isSummon;

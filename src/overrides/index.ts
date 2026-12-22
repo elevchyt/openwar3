@@ -13,6 +13,7 @@ import loadingFdf from "./ui/Loading.fdf?raw";
 import localMultiplayerCreateFdf from "./ui/LocalMultiplayerCreate.fdf?raw";
 import localMultiplayerJoinFdf from "./ui/LocalMultiplayerJoin.fdf?raw";
 import optionsMenuFdf from "./ui/OptionsMenu.fdf?raw";
+import chatDialogFdf from "./ui/ChatDialog.fdf?raw";
 import escMenuOptionsPanelFdf from "./ui/EscMenuOptionsPanel.fdf?raw";
 import escMenuTemplatesFdf from "./ui/EscMenuTemplates.fdf?raw";
 import viewReplayScreenFdf from "./ui/ViewReplayScreen.fdf?raw";
@@ -220,6 +221,8 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
     { frame: "ConfineMouseLabel", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultCheckBox", into: "GameplayPanel" },
     { frame: "ComputerPlusDefaultLabel", into: "GameplayPanel" },
+    { frame: "HeroStatusBarsCheckBox", into: "GameplayPanel" },
+    { frame: "HeroStatusBarsLabel", into: "GameplayPanel" },
     { frame: "BarsVisibilityLabel", into: "GameplayPanel" },
     { frame: "BarsVisibilityBackdrop", into: "GameplayPanel" },
     { frame: "HealthBarStyleLabel", into: "GameplayPanel" },
@@ -270,6 +273,33 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
 export const ESC_TEMPLATES_OVERRIDE: FdfOverride = {
   id: "ow3-esc-menu-templates",
   source: escMenuTemplatesFdf,
+};
+
+/** The F12 panel outside a campaign: "Messaging" becomes "Chat & Log" — the recipient rows and
+ *  the /squelch line out, the Message Log in over the chat history (ui/chatDialog.ts). See
+ *  `ui/ChatDialog.fdf` for the layout. */
+export const CHAT_LOG_OVERRIDE: FdfOverride = {
+  id: "ow3-chat-log",
+  source: chatDialogFdf,
+  remove: [
+    "ChatTitle",
+    "ChatPlayerRadioButton", "ChatPlayerLabel", "ChatPlayerMenu",
+    "ChatAlliesRadioButton", "ChatAlliesLabel",
+    "ChatObserversRadioButton", "ChatObserversLabel",
+    "ChatEveryoneRadioButton", "ChatEveryoneLabel",
+    "ChatInfoText",
+  ],
+  // 0.04875 over the OK button (room for the /squelch line) − 0.0375 = LogDialog's own 0.01125.
+  repoint: [{ from: "ChatAcceptButton", to: "ChatAcceptButton", dy: -0.0375, only: ["ChatHistoryDisplayBackdrop"] }],
+  resize: [
+    { frame: "ChatHistoryDisplayBackdrop", height: 0.1235 },
+    { frame: "ChatHistoryDisplay", height: 0.1085 },
+  ],
+  add: [
+    { frame: "ChatLogTitle", into: "ChatDialog" },
+    { frame: "LogAreaBackdrop", into: "ChatDialog" },
+    { frame: "LogAreaLabel", into: "ChatDialog" },
+  ],
 };
 
 /**
@@ -342,6 +372,8 @@ export const ESC_OPTIONS_OVERRIDE: FdfOverride = {
     { frame: "HotkeyEditorButton", into: "GameplayPanel" },
     { frame: "ShowHotkeysCheckBox", into: "GameplayPanel" },
     { frame: "ShowHotkeysLabel", into: "GameplayPanel" },
+    { frame: "HeroStatusBarsCheckBox", into: "GameplayPanel" }, // under it (PR #488)
+    { frame: "HeroStatusBarsLabel", into: "GameplayPanel" },
     // "Maximum Zoom:" (render/zoomRange.ts): caption, slider, and the edit box beside it — each
     // after its anchor.
     { frame: "MaxZoomLabel", into: "GameplayPanel" },
@@ -407,10 +439,12 @@ export const LAN_ADVANCED_OPTIONS_OVERRIDE: FdfOverride = {
 };
 
 /**
- * The LAN game list: one line saying whether other machines can reach this one, and the Servers
- * List button that opens the set of machines we are watching.
+ * The LAN game list: one line saying whether other machines can reach this one, the Servers
+ * List button that opens the set of machines we are watching, and the refresh button that rolls
+ * another random player name beside the name box.
  *
- * Nothing is retired and nothing moves — both frames go into empty space the screen already has,
+ * Nothing is retired and nothing moves — the frames go into empty space the screen already has
+ * (the name box only gives up the refresh button's width on its right),
  * so no anchor chain is touched and there is no `repoint`. See `ui/LocalMultiplayerJoin.fdf` for
  * why the status line cannot simply be more text on the line above it.
  */
@@ -419,7 +453,8 @@ export const LAN_JOIN_OVERRIDE: FdfOverride = {
   source: localMultiplayerJoinFdf,
   // The list gives up 0.055 of its height so the button has a band to sit in under it. See the
   // FDF for the places it does not fit, and `resize` for why this is not a collision.
-  resize: [{ frame: "GameListContainer", height: 0.22 }],
+  // The name box gives up 0.036 on its right (0.37 → 0.334) for the refresh button beside it.
+  resize: [{ frame: "GameListContainer", height: 0.22 }, { frame: "PlayerNameEditBox", width: 0.334 }],
   // Both buttons move right in the panel. Only CREATE GAME is named: it is the install's own
   // frame, anchored to the screen's bottom-left corner, and Servers List hangs off it — so one
   // dx carries the pair and they cannot come apart. `from` and `to` are the same frame, which
@@ -431,6 +466,7 @@ export const LAN_JOIN_OVERRIDE: FdfOverride = {
   add: [
     { frame: "NetworkStatusText", into: "LocalMultiplayerJoin" },
     { frame: "ServersListBackdrop", into: "GameListPanel" },
+    { frame: "PlayerNameRefreshBackdrop", into: "GameListPanel" },
   ],
 };
 

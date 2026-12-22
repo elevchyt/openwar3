@@ -82,7 +82,7 @@ export interface CreepForce {
  * and a threshold can be reasoned about as "about this many soldiers".
  *
  * Pure, and exported, so the thing that actually matters about it — that three Grunts outrank
- * three Archers — is pinned by a test rather than by reading it (tools/ai-plus-army-test.cjs).
+ * three Archers — is pinned by a test rather than by reading it (tools/tests/ai-plus-army-test.cjs).
  */
 export function armyPower(fighters: readonly Fighter[]): number {
   let sum = 0;
@@ -221,7 +221,7 @@ function barFor(campLevel: number): CampBar {
  *
  * Pure, and exported, so the thing that actually matters about it — that a lone hero does not
  * walk into a red camp, and that three Archers are not three Grunts — is pinned by a test
- * rather than by reading it (tools/ai-plus-army-test.cjs).
+ * rather than by reading it (tools/tests/ai-plus-army-test.cjs).
  */
 export function canClearCamp(force: CreepForce, campLevel: number, hunger = 1): boolean {
   if (force.heroLevel < 1) return false; // no captain, no creeping

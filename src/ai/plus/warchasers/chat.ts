@@ -13,7 +13,7 @@ import { wc3StripMarkup } from "../../../ui/wc3Text";
 // ORDINARY chat path (`PlusHost.say`), and the parser must not eat the AI's own vocabulary — which
 // here is enforced at the door rather than word by word: a command is only ever taken from a
 // PERSON (`WarChasersAi.heard`), so "wait i need a bit more health" from one computer can never
-// stop another. `tools/ai-plus-warchasers-test.cjs` pins both the parser and that rule's premise.
+// stop another. `tools/tests/ai-plus-warchasers-test.cjs` pins both the parser and that rule's premise.
 //
 // None of the words or numbers here are Warcraft III's: nothing in the install describes a computer
 // that takes orders in chat (docs/computer-plus.md), so everything is OURS.

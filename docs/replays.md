@@ -70,9 +70,13 @@ from its recording within seconds:
 
 1. **The world stepped during the loading screen.** Setup is seconds of the map's art streaming
    in, and the frame loop kept stepping through it — a critter's wander clock, set on its first
-   step, was different every time. The world is now held from `beginMatch` (the hold that
-   already existed for "press any key", taken earlier): built and adopted while held, begun on the
-   release.
+   step, was different every time. The world is now held from the moment `loadMap` makes it (the
+   hold that already existed for "press any key", taken earlier): built and adopted while held,
+   begun on the release. It was first taken in `beginMatch`, and that left a gap: the setup
+   between `loadMap` and `beginMatch` is awaits, and a frame there stepped the world ONCE. Step
+   zero then came a step late and the world's clock (`elapsed`) a step ahead, which shifted every
+   unit's acquire scan (`acquireRearm`). A playback that did not take the same stray step parted
+   at the first fight against creeps (found by the headless test tool, docs/headless-tests.md).
 2. **A unit came into existence when its MODEL arrived.** A building's foundation, a summon, an
    entangled or haunted mine were made in `spawnUnit`'s `.then` — a browser fetch, which with
    several steps to a frame (a boosted sim, a slow frame) landed a few steps later. They are now
@@ -335,7 +339,7 @@ row and stops the timeline taking clicks for as long (`.rp.seeking`), still show
 - **Cost.** Taking one is encoding the match, ~0.2 s at 4:40 on a niced headless run — a hitch
   every thirty game seconds while watching, the price of a save.
 
-Verified: `tools/replay-keyframes-test.cjs` (in `pnpm sim:test`) loads every keyframe of a
+Verified: `tools/tests/replay-keyframes-test.cjs` (in `pnpm sim:test`) loads every keyframe of a
 recorded headless match into an empty world and plays on with every check passing, and parts
 when the player is seeked wrong. Live, a 5:15 two-Insane-Computer+ Echo Isles replay watched with
 `?dev&replaycheck=10` (a check every ten steps): raced to 4:40, back to 2:15 and to 1:58 (each
@@ -351,7 +355,7 @@ over them. The state at 5:33 reached by a plain race from the start, by a forwar
 race after a seek back is the same `devStateHash` all three ways. The whole match state (`devStateHash`, every root, every field) at step 12345 reached
 in place is IDENTICAL to the one reached by laying the map out and loading the same keyframe; after
 each load every unit has exactly one body, the corpses drawn are the sim's, and the felled trees
-stand again and come down again. `tools/replay-keyframes-test.cjs` also loads each keyframe over
+stand again and come down again. `tools/tests/replay-keyframes-test.cjs` also loads each keyframe over
 the headless match's last step and plays it to the same end.
 
 ## Versions
@@ -386,7 +390,7 @@ other edition says so and is not played.
 Verified in the real shell against a local mirror: found, downloaded with progress, checked,
 sandboxed, played with 10 of 10 checks, window closed, sandbox gone, main window back.
 `pnpm app:test` covers the bundle, the name checks and the sweep; `pnpm sim:test` has the
-record → file → replay round trip (`tools/replay-roundtrip-test.cjs`).
+record → file → replay round trip (`tools/tests/replay-roundtrip-test.cjs`).
 
 ## Not done yet
 

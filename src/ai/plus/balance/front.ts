@@ -7,7 +7,7 @@ import { dist, type Pt } from "./map";
 // hero can afford to lose go in before the hero does. Every number is OURS; none is the map's.
 //
 // Kept apart from index.ts as plain functions of what they are told, so that the rules can be
-// pinned headless (tools/ai-plus-balance-test.cjs).
+// pinned headless (tools/tests/ai-plus-balance-test.cjs).
 
 /** Below this the hero RUNS from anything near it, whoever that is hitting. */
 export const RUN_HP = 0.1;

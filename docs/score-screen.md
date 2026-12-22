@@ -48,7 +48,7 @@ The page is JS-rendered; its text is at `https://warcraft3.info/api/v1/articles/
   the same value of every enemy or neutral unit killed / building razed. A hero kill is worth
   1005 × its level. Summons score nothing. **Proof it is the rule:** the article's four starting
   scores (Undead 1005, Human 965, Orc 945, NE 825) come out of `UnitBalance.slk` exactly, the
-  Undead's including the Haunted Gold Mine — `tools/sim-score-test.cjs` pins it, and a real
+  Undead's including the Haunted Gold Mine — `tools/tests/sim-score-test.cjs` pins it, and a real
   Echo Isles match opens on 945 / 965.
   **Not reproduced:** the article's unexplained per-object bonuses (Altar 270 vs its 230, first
   hero 550 vs 525, "tier 2 or greater comes with a larger bonus"). No rule is given, so we score

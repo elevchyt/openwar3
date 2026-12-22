@@ -337,3 +337,172 @@ for (const [density, scale] of Object.entries(DENSITIES)) {
   write(join(dir, "ic_launcher.png"), onBlack);
   write(join(dir, "ic_launcher_round.png"), onBlack);
 }
+
+// ---------------------------------------------------------------------------- the test tool's icon
+
+// The HEADLESS TEST TOOL (docs/headless-tests.md) has an icon of its own: the same wordmark with an
+// alchemist's FLASK badged on its bottom-right corner, the developer's pick, so the tool reads as
+// OpenWar3's own experiment bench. The flask is Lucide's `flask-conical` (ISC, the glyph set the
+// project already draws its UI from — web/, packages/ui), copied here as its path data and drawn by
+// the small rasteriser below, since this file takes no image library. Its outputs:
+//
+//   build/headless-tests.ico         the launcher exe's icon (packaging/headless-tests-launcher.nsi)
+//   public/headless-tests-256.png    the tool's WINDOW icon (tools/headless-test-tool/shell/tool.mjs)
+
+/** lucide-react 1.86 `flask-conical`, on its 24-unit grid, stroke 2, round caps and joins. The
+ *  first path is the vessel and also bounds the liquid; the second is the liquid's surface. */
+const FLASK = [
+  "M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2",
+  "M6.453 15h11.094",
+  "M8.5 2h7",
+];
+const LIQUID_TOP = 15;
+
+/** An SVG path as polylines: M/L/H/V/A in both cases, which is everything `FLASK` uses. Arcs are
+ *  flattened through the spec's endpoint→centre conversion (SVG 1.1 §F.6.5). */
+function flatten(d) {
+  const tokens = d.match(/[a-zA-Z]|-?(?:\d*\.\d+|\d+\.?)(?:e-?\d+)?/g);
+  const lines = [];
+  let line = null, x = 0, y = 0, i = 0, cmd = "";
+  const num = () => Number(tokens[i++]);
+  while (i < tokens.length) {
+    if (/[a-zA-Z]/.test(tokens[i])) cmd = tokens[i++];
+    const rel = cmd === cmd.toLowerCase();
+    switch (cmd.toUpperCase()) {
+      case "M": {
+        const nx = num() + (rel ? x : 0), ny = num() + (rel ? y : 0);
+        x = nx; y = ny;
+        line = [[x, y]];
+        lines.push(line);
+        cmd = rel ? "l" : "L"; // further pairs after a moveto are linetos
+        break;
+      }
+      case "L": { x = num() + (rel ? x : 0); y = num() + (rel ? y : 0); line.push([x, y]); break; }
+      case "H": { x = num() + (rel ? x : 0); line.push([x, y]); break; }
+      case "V": { y = num() + (rel ? y : 0); line.push([x, y]); break; }
+      case "A": {
+        let rx = Math.abs(num()), ry = Math.abs(num());
+        const phi = (num() * Math.PI) / 180, large = num() !== 0, sweep = num() !== 0;
+        const x2 = num() + (rel ? x : 0), y2 = num() + (rel ? y : 0);
+        const cos = Math.cos(phi), sin = Math.sin(phi);
+        const dx = (x - x2) / 2, dy = (y - y2) / 2;
+        const x1p = cos * dx + sin * dy, y1p = -sin * dx + cos * dy;
+        const lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+        if (lambda > 1) { rx *= Math.sqrt(lambda); ry *= Math.sqrt(lambda); }
+        const num2 = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+        const k = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, num2 / (rx * rx * y1p * y1p + ry * ry * x1p * x1p)));
+        const cxp = (k * rx * y1p) / ry, cyp = (-k * ry * x1p) / rx;
+        const cx = cos * cxp - sin * cyp + (x + x2) / 2, cy = sin * cxp + cos * cyp + (y + y2) / 2;
+        const angle = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+        const t1 = angle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+        let dt = angle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+        if (!sweep && dt > 0) dt -= 2 * Math.PI;
+        if (sweep && dt < 0) dt += 2 * Math.PI;
+        const steps = 12;
+        for (let s = 1; s <= steps; s++) {
+          const t = t1 + (dt * s) / steps;
+          const ex = rx * Math.cos(t), ey = ry * Math.sin(t);
+          line.push([cos * ex - sin * ey + cx, sin * ex + cos * ey + cy]);
+        }
+        x = x2; y = y2;
+        break;
+      }
+      default: throw new Error(`flatten: unsupported path command ${cmd}`);
+    }
+  }
+  return lines;
+}
+
+/** Distance from a point to a segment. */
+function segDist(px, py, [ax, ay], [bx, by]) {
+  const vx = bx - ax, vy = by - ay;
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy || 1)));
+  const dx = px - (ax + t * vx), dy = py - (ay + t * vy);
+  return Math.hypot(dx, dy);
+}
+
+/** Is a point inside a closed polygon (even-odd)? */
+function inside(px, py, poly) {
+  let hit = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+const FLASK_LINES = FLASK.flatMap(flatten);
+const VESSEL = FLASK_LINES[0]; // closed across the neck: the liquid never reaches it anyway
+
+/**
+ * The badge at `px` pixels square, straight RGBA: the flask ALONE (the developer's pick — a disc
+ * behind it drew the eye away from the wordmark). Drawn ANALYTICALLY: each layer's coverage is how
+ * far the pixel's centre sits inside the shape's edge, clamped to one pixel — exact anti-aliasing
+ * for round-capped strokes, at any size, with no supersampling. Bottom to top:
+ *
+ *   a thin black outline around the whole flask, so the gold glass parts from the gold wordmark;
+ *   dark glass inside the vessel, so the letters behind do not show through it;
+ *   the liquid, a potion green, below Lucide's own surface line;
+ *   the glass, the wordmark's gold.
+ *
+ * Small sizes get a heavier stroke: at 16 px the whole badge is ten pixels across, and Lucide's
+ * 2-unit line would be a third of a pixel.
+ */
+function flaskBadge(px) {
+  const out = Buffer.alloc(px * px * 4);
+  const SCALE = 0.95, CX = 12, CY = 12;      // the flask on the badge's own 24-unit grid
+  const toPx = (px / 24) * SCALE;            // pixels per FLASK unit
+  const stroke = px < 20 ? 3.4 : px < 40 ? 2.8 : 2; // flask units (2 is Lucide's own)
+  const outline = Math.max(1, px / 40) / toPx; // the black edge: a pixel at least, in flask units
+  const over = (o, [r, g, b], a) => {
+    if (a <= 0) return;
+    const da = out[o + 3] / 255, oa = a + da * (1 - a);
+    for (let c = 0; c < 3; c++) out[o + c] = Math.round(([r, g, b][c] * a + out[o + c] * da * (1 - a)) / oa);
+    out[o + 3] = Math.round(oa * 255);
+  };
+  const cov = (signedPx) => Math.max(0, Math.min(1, signedPx + 0.5)); // positive = inside, in pixels
+  for (let y = 0; y < px; y++) {
+    for (let x = 0; x < px; x++) {
+      const o = (y * px + x) * 4;
+      // This pixel's centre in the flask's own coordinates.
+      const fx = ((x + 0.5) / px * 24 - CX) / SCALE + 12, fy = ((y + 0.5) / px * 24 - CY) / SCALE + 12;
+      let line = Infinity;
+      for (const l of FLASK_LINES) for (let i = 1; i < l.length; i++) line = Math.min(line, segDist(fx, fy, l[i - 1], l[i]));
+      const inVessel = inside(fx, fy, VESSEL);
+      let wall = Infinity;
+      for (let i = 1; i < VESSEL.length; i++) wall = Math.min(wall, segDist(fx, fy, VESSEL[i - 1], VESSEL[i]));
+      const interior = inVessel ? cov(wall * toPx) : 0;
+      over(o, [0, 0, 0], Math.max(interior, cov((stroke / 2 + outline - line) * toPx)));
+      over(o, [34, 24, 14], interior);
+      over(o, [96, 226, 110], Math.min(interior, cov((fy - LIQUID_TOP) * toPx)));
+      over(o, [255, 214, 74], cov((stroke / 2 - line) * toPx));
+    }
+  }
+  return out;
+}
+
+/** The wordmark icon at `size` with the badge laid over its bottom-right corner. The badge is a
+ *  bigger share of a small icon, where it would otherwise be a smudge. */
+function testToolIcon(size) {
+  const canvas = Buffer.from(square(source, box, size));
+  const share = size <= 24 ? 0.62 : size <= 48 ? 0.52 : 0.46;
+  const b = Math.max(8, Math.round(size * share));
+  const badge = flaskBadge(b);
+  const ox = size - b, oy = size - b;
+  for (let y = 0; y < b; y++) {
+    for (let x = 0; x < b; x++) {
+      const s = (y * b + x) * 4, d = ((y + oy) * size + x + ox) * 4;
+      const a = badge[s + 3] / 255;
+      if (a === 0) continue;
+      const da = canvas[d + 3] / 255, oa = a + da * (1 - a);
+      for (let c = 0; c < 3; c++) canvas[d + c] = Math.round((badge[s + c] * a + canvas[d + c] * da * (1 - a)) / oa);
+      canvas[d + 3] = Math.round(oa * 255);
+    }
+  }
+  return canvas;
+}
+
+const TOOL_SIZES = [16, 24, 32, 48, 64, 128, 256];
+const toolBitmaps = new Map(TOOL_SIZES.map((size) => [size, testToolIcon(size)]));
+write(join(root, "build", "headless-tests.ico"), ico(TOOL_SIZES.map((size) => ({ size, rgba: toolBitmaps.get(size) }))));
+write(join(root, "public", "headless-tests-256.png"), encodePng(toolBitmaps.get(256), 256));

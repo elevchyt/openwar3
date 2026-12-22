@@ -3,6 +3,7 @@ import mdxHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/mdx/handler";
 import blpHandler from "mdx-m3-viewer/dist/cjs/viewer/handlers/blp/handler";
 import type { DataSource } from "../vfs/types";
 import { CanvasSize } from "./canvasSize";
+import { mobilePerf, perfFlag } from "./mobilePerf";
 import { applyAnimProps, portraitClips } from "./unitAnims";
 
 // Phase 3: render real animated MDX (v800) models using mdx-m3-viewer's own
@@ -245,9 +246,21 @@ export class ModelViewerScene {
 
   start(): void {
     if (this.raf) return; // idempotent — never run two loops
+    let owed = 0;
+    let turn = 0;
     const frame = (t: number) => {
-      const dt = this.last ? t - this.last : 1000 / 60;
+      let dt = this.last ? t - this.last : 1000 / 60;
       this.last = t;
+      // A phone draws the bust on every other frame, handed both frames' time: it is a second
+      // WebGL canvas, and each frame of it is a surface the browser's GPU thread makes and
+      // composites — on a Galaxy A51 that thread is what holds the match below 60.
+      if (mobilePerf() && !perfFlag("portraitfull") && (++turn & 1) === 1) {
+        owed += dt;
+        this.raf = requestAnimationFrame(frame);
+        return;
+      }
+      dt += owed;
+      owed = 0;
       if (this.talkRemaining > 0) {
         this.talkRemaining -= dt;
         if (this.talkRemaining <= 0 && this.idleSeq >= 0) this.instance?.setSequence(this.idleSeq); // done talking → rest

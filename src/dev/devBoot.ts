@@ -27,6 +27,7 @@ import { edition, setEdition, type Edition } from "../data/edition";
 import { patchLevel, setPatchLevel } from "../patches";
 import { isCampaignFile } from "../data/customCampaigns";
 import { DirectLinks } from "../net/directLink";
+import { nameComputerPlus } from "../ui/aiNames";
 
 /**
  * Scripted boot for automated testing — the load gate without the human
@@ -191,7 +192,7 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
   const w3gName = params.get("w3g");
   const w3g = w3gName ? await import("../w3g/dev") : null;
   const w3gMatch = w3g && w3gName ? await w3g.fetchW3g(w3gName) : null;
-  if (w3gMatch) log(`w3g: ${w3gName} on ${w3gMatch.mapLeaf}, players ${w3gMatch.players.join(", ")}`);
+  if (w3gMatch) log(`w3g: ${w3gName} on ${w3gMatch.mapLeaf}, players ${w3gMatch.players.join(", ")}${w3gMatch.w3ga ? ", steered by its .w3ga" : ""}`);
   const want = w3gMatch?.mapLeaf ?? params.get("map") ?? params.get("dev");
   const wantMap = want && want !== "" && want !== "1" ? want : null;
   const wantChapter = params.get("chapter");
@@ -235,6 +236,9 @@ export async function devBoot(hooks: DevBootHooks): Promise<void> {
     const cfg = observe ? observeConfig(base, ai, aiPlus) : base;
     // An empty seat is simply not in the config — what the lobby's own `toConfig` does.
     if (closed.size) cfg.slots = cfg.slots.filter((sl) => !closed.has(sl.id));
+    // Seeded, so a dev boot's `&seed=` gives the same names every time.
+    let n = seed >>> 0;
+    cfg.slots = nameComputerPlus(cfg.slots, () => ((n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296));
     if (!teams.length) return cfg;
     return { ...cfg, slots: cfg.slots.map((s, i) => (i < teams.length && Number.isFinite(teams[i]) ? { ...s, team: teams[i] } : s)) };
   };

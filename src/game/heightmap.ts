@@ -39,6 +39,14 @@ export function makeHeightSampler(terrain: TerrainData): HeightSampler {
  * `TerrainArt\Water.slk` `[<tileset>Sha] height` (−0.7 for most tilesets, −1.5 for Outland).
  * That offset is read LAZILY because the viewer only fills it in once its async terrain load
  * reaches the water row, which may be after this sampler is built.
+ *
+ * WHERE THERE IS NO WATER THE ANSWER IS −∞, not the level. Every w3e corner stores a water
+ * level, wet or not — it is only DRAWN on a cell one of whose four corners carries the water
+ * flag (the viewer's `isWater`, the same test). On a melee map the dry corners' level sits
+ * under the ground and nobody can tell; Founders of the North's dungeon is dug 500 units
+ * below a level of 678 with no flag anywhere, and this answered a sea over the whole of it.
+ * `surfaceZ` is what the click ray marches against, so every click there stopped in mid-air:
+ * a chest on the floor could not be picked, and a move landed hundreds of units short.
  */
 export function makeWaterSampler(terrain: TerrainData, offset: () => number): HeightSampler {
   const { width, height, centerOffset, corners } = terrain;
@@ -47,11 +55,17 @@ export function makeWaterSampler(terrain: TerrainData, offset: () => number): He
     const gy = cy < 0 ? 0 : cy >= height ? height - 1 : cy;
     return corners[gy * width + gx].waterHeight;
   };
+  const wet = (cx: number, cy: number): boolean => {
+    const gx = cx < 0 ? 0 : cx >= width ? width - 1 : cx;
+    const gy = cy < 0 ? 0 : cy >= height ? height - 1 : cy;
+    return corners[gy * width + gx].water;
+  };
   return (wx, wy) => {
     const fx = (wx - centerOffset[0]) / CELL;
     const fy = (wy - centerOffset[1]) / CELL;
     const x0 = Math.floor(fx);
     const y0 = Math.floor(fy);
+    if (!wet(x0, y0) && !wet(x0 + 1, y0) && !wet(x0, y0 + 1) && !wet(x0 + 1, y0 + 1)) return -Infinity;
     const tx = fx - x0;
     const ty = fy - y0;
     const bottom = h(x0, y0) * (1 - tx) + h(x0 + 1, y0) * tx;

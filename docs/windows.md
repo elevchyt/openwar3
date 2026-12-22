@@ -40,7 +40,8 @@ states 1536 MiB for `ia32` instead.
 ## The installer takes a folder of its own
 
 `packaging/windows-installer.nsh` is an `include` into electron-builder's assisted installer. It
-adds a welcome page and one uninstaller guard, and nothing else: the directory page is
+adds a welcome page, the headless test tool's launcher (below) and one uninstaller guard, and
+nothing else: the directory page is
 electron-builder's own, pre-filled with `Program Files\OpenWar3` (or the last install's folder on
 a reinstall), and the installer never asks whether Warcraft III is there.
 
@@ -55,6 +56,23 @@ checks against `electron/install.mjs` and `src/vfs/version.ts`).
 `perMachine` is on: an install from before this change is machine-wide, and an update has to find
 it where it is (electron-builder reads `InstallLocation` from HKLM), which also means an old
 `<Warcraft III>\OpenWar3\` install keeps updating in place.
+
+### The headless test tool's launcher
+
+The 64-bit install also gets **OpenWar3 Headless Tests.exe** beside `OpenWar3.exe`
+(docs/headless-tests.md). It is the tool's only door on Windows: by the developer's choice there
+is no Start Menu entry and no desktop shortcut. It is a second, tiny NSIS program
+(`packaging/headless-tests-launcher.nsi`, a silent "installer" whose one section is
+`Exec '"$EXEDIR\OpenWar3.exe" --test-lab'`), so it needs no compiler the build does not already
+have. It is compiled by the build's `afterPack` hook (`packaging/after-pack.cjs`, every Windows
+build whatever the script) with electron-builder's own makensis, to
+`build/headless-tests-launcher.exe` (ignored like the rest of `build/`). NOT by `!makensis` inside
+the installer script, which was tried: on Linux that directive picks the compiler to run from the
+shell's `$_` variable, the last program the shell started, and ran `/usr/bin/timeout` under one
+wrapper and nothing at all under `pnpm dist:win`. Its icon is
+`build/headless-tests.ico`, which `tools/make-icon.mjs` writes on every `dist:win`. The
+uninstaller's `RMDir /r` removes it with the app. To try it without a Windows machine, put it
+beside any `OpenWar3.exe` and run it under Wine: it starts that exe with `--test-lab`.
 
 ### The trap: the uninstaller removes `$INSTDIR` whole
 

@@ -33,6 +33,9 @@ import { hasUserCode, preloadFileToLua } from "./preloadLua";
 //     looked) and then a callable, which IS cached back into `_G` so the second call is an
 //     ordinary table hit. `__newindex` writes through to a JASS global that already exists,
 //     so the two halves never hold two copies of one variable.
+//     That metatable is OURS and the map must never see it: in the game `_G` has none, and
+//     `getmetatable(_G)` answering a table is how a script's integrity guard tells a hooked
+//     environment from the real one (`installMetatableDoors`).
 //  2. **A handle is light userdata.** The same JS object per handle id, so Lua `==` is the
 //     handle identity JASS `==` is, `type()` answers "userdata" as the real client does, and
 //     a handle works as a table key. Nothing about the handle table itself changes.
@@ -96,6 +99,9 @@ const LUA_HOOK_STEP = 100_000;
 
 /** The names this host answers ITSELF rather than routing into the runtime (see the note). */
 const INTERCEPTED = new Set(["TriggerSleepAction", "PolledWait"]);
+/** The registry key of the metatable the MAP set on `_G` (`installMetatableDoors`). In the
+ *  registry and not in `_G`, where the map would find it. */
+const GLOBALS_META = "ow3.globalsMeta";
 
 /**
  * Globals that exist ONLY in Lua mode, because JASS has syntax for them and Lua has not.
@@ -304,10 +310,20 @@ export function createLuaMapScript(
   function replaced(name: string): boolean {
     lua.lua_getglobal(L, to_luastring(ORIGINALS));
     lua.lua_getfield(L, -1, to_luastring(name));
-    lua.lua_getglobal(L, to_luastring(name));
+    pushRawGlobal(L, name);
     const other = lua.lua_type(L, -2) === lua.LUA_TFUNCTION && !lua.lua_rawequal(L, -1, -2);
     lua.lua_pop(L, 3);
     return other;
+  }
+
+  /** `_G[name]` as the table holds it. The HOST's own look at the map's globals is raw: asked
+   *  through the metatables, a name the map never defined would be put to the map's own
+   *  `__index` (`installMetatableDoors`) as though the map had read it. */
+  function pushRawGlobal(S: LuaState, name: string): void {
+    lua.lua_pushglobaltable(S);
+    lua.lua_pushstring(S, to_luastring(name));
+    lua.lua_rawget(S, -2);
+    lua.lua_remove(S, -2);
   }
 
   /** Register the function at `S[i]`, and answer the name the engine knows it by. */
@@ -558,12 +574,19 @@ export function createLuaMapScript(
   };
 
   installGlobalsBridge();
+  installMetatableDoors();
   installRawget();
   installPrint();
   installRandom();
   installOs(L, () => rt.gameTime, matchEpoch(opts.matchSeed));
   installSqrt();
   installResume();
+
+  /** Whether `key` is a name of the engine's — one `pushEngineName` answers with something. */
+  function engineHas(key: string): boolean {
+    return rt.globals.has(key) || rt.globalArrays.has(key) || INTERCEPTED.has(key) || LUA_ONLY.has(key)
+      || rt.natives.has(key) || rt.functions.has(key) || rt.nativeReturns.has(key);
+  }
 
   /** Push what the running JASS runtime has under `key`, nil if nothing. */
   function pushEngineName(S: LuaState, key: string): void {
@@ -623,19 +646,55 @@ export function createLuaMapScript(
 
     lua.lua_pushstring(L, to_luastring("__index"));
     lua.lua_pushjsfunction(L, (S: LuaState) => {
-      pushEngineName(S, to_jsstring(lua.lua_tostring(S, 2)));
+      // Only a NAME can be the engine's (and `lua_tostring` would rewrite a number key in place).
+      if (lua.lua_type(S, 2) === lua.LUA_TSTRING) pushEngineName(S, to_jsstring(lua.lua_tostring(S, 2)));
+      else lua.lua_pushnil(S);
+      // Nothing of the engine's: the `__index` of the metatable the MAP gave `_G`, if it gave
+      // one (`installMetatableDoors`) — after the engine's names, which in the game are raw
+      // entries of `_G` and so never reach a metatable at all.
+      if (lua.lua_type(S, -1) !== lua.LUA_TNIL || !pushScriptMeta(S)) return 1;
+      lua.lua_pushstring(S, to_luastring("__index"));
+      lua.lua_rawget(S, -2);
+      const kind = lua.lua_type(S, -1);
+      if (kind === lua.LUA_TNIL) return 1;
+      lua.lua_pushvalue(S, kind === lua.LUA_TFUNCTION ? 1 : 2);
+      if (kind === lua.LUA_TFUNCTION) {
+        lua.lua_pushvalue(S, 2);
+        lua.lua_call(S, 2, 1);
+      } else lua.lua_gettable(S, -2);
       return 1;
     });
     lua.lua_settable(L, -3);
 
     lua.lua_pushstring(L, to_luastring("__newindex"));
     lua.lua_pushjsfunction(L, (S: LuaState) => {
-      const key = to_jsstring(lua.lua_tostring(S, 2));
+      const key = lua.lua_type(S, 2) === lua.LUA_TSTRING ? to_jsstring(lua.lua_tostring(S, 2)) : null;
       // Write THROUGH to a JASS global that already exists, so the map's Lua and the
       // install's blizzard.j never hold two copies of one variable. `__newindex` fires only
       // for a key absent from `_G`, and this branch never adds one — so every later write
       // comes back here too.
-      if (rt.globals.has(key)) { rt.assignGlobal(key, read(S, 3)); return 0; }
+      if (key !== null && rt.globals.has(key)) { rt.assignGlobal(key, read(S, 3)); return 0; }
+      // The map's own `__newindex` hears of a key that is NEW — which a name of the engine's
+      // is not: in the game it is already a raw entry, and writing over it calls nothing.
+      if (!(key !== null && engineHas(key)) && pushScriptMeta(S)) {
+        lua.lua_pushstring(S, to_luastring("__newindex"));
+        lua.lua_rawget(S, -2);
+        const kind = lua.lua_type(S, -1);
+        if (kind === lua.LUA_TFUNCTION) {
+          lua.lua_pushvalue(S, 1);
+          lua.lua_pushvalue(S, 2);
+          lua.lua_pushvalue(S, 3);
+          lua.lua_call(S, 3, 0);
+          return 0;
+        }
+        if (kind !== lua.LUA_TNIL) {
+          lua.lua_pushvalue(S, 2);
+          lua.lua_pushvalue(S, 3);
+          lua.lua_settable(S, -3);
+          return 0;
+        }
+        lua.lua_pop(S, 2);
+      }
       lua.lua_pushvalue(S, 2);
       lua.lua_pushvalue(S, 3);
       lua.lua_rawset(S, 1);
@@ -645,6 +704,73 @@ export function createLuaMapScript(
 
     lua.lua_setmetatable(L, -2);
     lua.lua_pop(L, 1);
+  }
+
+  /** The metatable the MAP gave `_G` on `S`'s stack — false, and nothing pushed, if it gave none. */
+  function pushScriptMeta(S: LuaState): boolean {
+    lua.lua_getfield(S, lua.LUA_REGISTRYINDEX, to_luastring(GLOBALS_META));
+    if (lua.lua_type(S, -1) === lua.LUA_TTABLE) return true;
+    lua.lua_pop(S, 1);
+    return false;
+  }
+
+  /**
+   * `getmetatable(_G)` and `setmetatable(_G, …)` answer for the MAP's metatable, never ours.
+   * In the game `_G` has no metatable — natives and blizzard.j are raw entries — while here they
+   * are resolved by one (`installGlobalsBridge`), and a script can tell: Legion TD 11.5's
+   * obfuscated blob snapshots `getmetatable(_G)` with every global function it expects, checks
+   * them again four seconds in, and on a table where the game has nil it syncs a kill switch
+   * that calls `EndGame` for every player — the map "crashed" at its mode picker. So ours is
+   * unseen and stays where it is, and one the map sets is kept beside it (the registry's
+   * `GLOBALS_META`): `getmetatable` hands that one back, and the bridge asks its `__index` /
+   * `__newindex` after the engine's own names. A guard that traps new globals that way works as
+   * it does in the game; replacing ours outright would have cut every native off.
+   */
+  function installMetatableDoors(): void {
+    const isGlobals = (S: LuaState): boolean => {
+      if (lua.lua_type(S, 1) !== lua.LUA_TTABLE) return false;
+      lua.lua_pushglobaltable(S);
+      const same = lua.lua_rawequal(S, 1, -1);
+      lua.lua_pop(S, 1);
+      return same;
+    };
+    /** Any other object: the library's own function (upvalue 1), untouched. */
+    const original = (S: LuaState): number => {
+      const n = lua.lua_gettop(S);
+      lua.lua_pushvalue(S, lua.lua_upvalueindex(1));
+      lua.lua_insert(S, 1);
+      lua.lua_call(S, n, lua.LUA_MULTRET);
+      return lua.lua_gettop(S);
+    };
+    /** The map's metatable's `__metatable` field on the stack — false, and nothing pushed, if unset. */
+    const pushProtection = (S: LuaState): boolean => {
+      lua.lua_pushstring(S, to_luastring("__metatable"));
+      lua.lua_rawget(S, -2);
+      if (lua.lua_type(S, -1) !== lua.LUA_TNIL) return true;
+      lua.lua_pop(S, 1);
+      return false;
+    };
+
+    lua.lua_getglobal(L, to_luastring("getmetatable"));
+    lua.lua_pushjsclosure(L, (S: LuaState) => {
+      if (!isGlobals(S)) return original(S);
+      if (!pushScriptMeta(S)) lua.lua_pushnil(S);
+      else pushProtection(S); // Lua's own rule: a `__metatable` field is what is handed back
+      return 1;
+    }, 1);
+    lua.lua_setglobal(L, to_luastring("getmetatable"));
+
+    lua.lua_getglobal(L, to_luastring("setmetatable"));
+    lua.lua_pushjsclosure(L, (S: LuaState) => {
+      if (!isGlobals(S)) return original(S);
+      const kind = lua.lua_type(S, 2);
+      if (kind !== lua.LUA_TNIL && kind !== lua.LUA_TTABLE) return lauxlib.luaL_argerror(S, 2, to_luastring("nil or table expected"));
+      if (pushScriptMeta(S) && pushProtection(S)) return lauxlib.luaL_error(S, to_luastring("cannot change a protected metatable"));
+      lua.lua_settop(S, 2);
+      lua.lua_setfield(S, lua.LUA_REGISTRYINDEX, to_luastring(GLOBALS_META));
+      return 1; // `_G`, as `setmetatable` answers its first argument
+    }, 1);
+    lua.lua_setglobal(L, to_luastring("setmetatable"));
   }
 
   /**
@@ -875,7 +1001,7 @@ export function createLuaMapScript(
    * JASS side asks, so a map with no placed units (jass/index.ts) spawns them for real.
    */
   function scopeRecordOnly(name: string): void {
-    lua.lua_getglobal(L, to_luastring(name));
+    pushRawGlobal(L, name);
     if (lua.lua_type(L, -1) !== lua.LUA_TFUNCTION) {
       lua.lua_pop(L, 1);
       return;

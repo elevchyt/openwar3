@@ -1,3 +1,4 @@
+import { applyFix, type Fix } from "./replayFix";
 import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
@@ -74,12 +75,13 @@ import { CandyWarAi, type CandyHost } from "../ai/plus/candy";
 import { WarChasersAi } from "../ai/plus/warchasers";
 import { BalanceAi, type BalancePort } from "../ai/plus/balance";
 import { MiniDotaAi, type MiniDotaPort } from "../ai/plus/minidota";
+import { LegionTdAi } from "../ai/plus/legiontd";
 import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/grandprix";
 import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
 import type { SoundBoard, SoundCategory } from "../audio/sounds";
 import type { ModelTops } from "../render/modelExtents";
-import { WorldOverlays, healthBarsVisibility, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
+import { WorldOverlays, healthBarsVisibility, heroStatusBars, type HoverLine, type BarAbility, type BarSpec, type CrewLabelSpec, type VoiceLabelSpec } from "../render/worldOverlays";
 import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
 import { mobilePerf } from "../render/mobilePerf";
@@ -491,6 +493,9 @@ interface Entry {
    *  playWorkAnimOnce), which is set to ModelDefined and held by this all the same.
    *  Cleared when castAnimT runs out. */
   castAnimHeld: boolean;
+  /** The storm this body is spinning in, for its SOUND (tickSpinSound): which clip, and how many
+   *  milliseconds into it the loop has come. Absent when it is not spinning. */
+  spin?: { seq: number; t: number };
   /** Clips a script QUEUED behind the one this body is holding (`QueueUnitAnimation`), oldest
    *  first; each plays when the hold before it runs out. The picture's alone — the sim never
    *  hears of it (docs/replays.md). See RtsController.queueUnitAnimation. */
@@ -1053,7 +1058,7 @@ export class RtsController {
   // A HERO's body is the same list and a different ending (issue #126): Death → Dissipate,
   // whose last second fades the body away → gone. It never has a `corpseId`, because a hero
   // leaves no remains for anything to raise, eat or carry — see SimWorld.spawnCorpse.
-  private corpses: Array<{ instance: Instance; corpseId: number; anims: AnimSet; phaseT: number; phase: CorpsePhase; hero?: boolean; heroId?: number; held?: boolean; fadeFrom?: Float32Array }> = [];
+  private corpses: Array<{ instance: Instance; corpseId: number; anims: AnimSet; phaseT: number; phase: CorpsePhase; hero?: boolean; heroId?: number; simId?: number; held?: boolean; fadeFrom?: Float32Array }> = [];
   private flashRequests: Array<{ x: number; y: number; z: number; radius: number; color: [number, number, number]; sizeToRadius: boolean; unitId?: number }> = [];
   private treePulses: Array<{ x: number; y: number }> = []; // trees to flash yellow on harvest
   // scratch buffers to avoid per-frame allocation
@@ -1121,7 +1126,7 @@ export class RtsController {
     // …and on terrain: a treeline or cliff between watcher and target blinds the watcher,
     // whatever team it's on. This is what stops ranged creeps shooting a hero standing on
     // the far side of a forest they cannot see through.
-    this.sim.lineOfSight = (x1, y1, x2, y2, flying) => this.local.vision.hasLineOfSight(x1, y1, x2, y2, flying);
+    this.sim.lineOfSight = (x1, y1, x2, y2, radius, flying) => this.local.vision.hasLineOfSight(x1, y1, x2, y2, radius, flying);
     // Allegiance between two PLAYER slots comes from the alliance matrix, not the team
     // (7.22) — so a script that allies two players actually stops them fighting. Creeps
     // (owner < 0) are excluded by SimWorld.playerAllegiance and keep the team rule.
@@ -1251,7 +1256,7 @@ export class RtsController {
   ): void {
     // A CAMPAIGN chapter's computers are always Blizzard's — the chapter's own `.ai` script, or a
     // race port if a chapter ever asks for one — and never Computer+, whatever the slot carries
-    // (game/aiSeating.ts, pinned by tools/ai-seating-test.cjs).
+    // (game/aiSeating.ts, pinned by tools/tests/ai-seating-test.cjs).
     this.campaignMatch = campaign;
     slots = armAiSeats(slots, campaign);
     this.meleeSeats = new Map(slots.map((s) => [s.player, s]));
@@ -1323,6 +1328,7 @@ export class RtsController {
     this.grandPrix = null;
     this.balance = null;
     this.miniDota = null;
+    this.legionTd = null;
   }
 
   /** The lobby's answer for each computer seat — where it starts, how hard it plays, and which
@@ -1525,6 +1531,8 @@ export class RtsController {
   private balance: BalanceAi | null = null;
   /** Computer+ on Mini Dota (src/ai/plus/minidota/) — null on every other map. */
   private miniDota: MiniDotaAi | null = null;
+  /** Computer+ on Legion TD (src/ai/plus/legiontd/) — null on every other map. */
+  private legionTd: LegionTdAi | null = null;
   /** Selections a COMPUTER made this step (`selectForAi`), raised with the local player's own in
    *  `drainSelectionEvents`. */
   private aiSelections: SelectionEvent[] = [];
@@ -1619,6 +1627,30 @@ export class RtsController {
     const ai = (this.miniDota ??= new MiniDotaAi({ ...this.plusHost, heroKills: () => this.sim.heroKills }));
     ai.attach(port);
     for (const s of seats) ai.add(s.player, s.difficulty, this.meleeSeed);
+  }
+
+  /**
+   * Seat Computer+ on LEGION TD's builder seats (src/ai/plus/legiontd/, docs/legion-td-ai.md).
+   *
+   * The same seam as `startCandyWarAI`, for a map whose script cannot be read (it is obfuscated
+   * Lua): the seat's builder, its gold and its place on the board come from the map's own init,
+   * because the script is told the seat is a player's (`runMapScript`'s `onBoot`), and what the
+   * map PRINTS reaches the AI through `heardScript`.
+   */
+  startLegionTdAI(seats: ReadonlyArray<{ player: number; difficulty: number }>): void {
+    if (!this.plusHost || !seats.length) return;
+    const ai = (this.legionTd ??= new LegionTdAi(this.plusHost));
+    for (const s of seats) ai.add(s.player, s.difficulty, this.meleeSeed);
+  }
+
+  /**
+   * A line the map's SCRIPT printed for `player` (`DisplayTextToPlayer` and its kin, after the
+   * script's own local-player gate). A custom map's computers read the announcements a person
+   * reads — Legion TD's "LEVEL 3: 100 Scorpions (…)" is the only place the next wave is described.
+   * Authority-side, like `heardChat`.
+   */
+  heardScript(player: number, text: string): void {
+    this.legionTd?.scriptLine(player, text);
   }
 
   /**
@@ -1770,6 +1802,8 @@ export class RtsController {
   onCheat: ((player: number, kind: CheatKind) => void) | null = null;
   /** …and a selection cheat, with the units it acted on. */
   onCheatSelected: ((kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[]) => void) | null = null;
+  /** A replay CORRECTION was applied (`fix`): the recorder keeps it as an input (game/replay.ts). */
+  onFix: ((player: number, fix: Fix) => void) | null = null;
 
   /**
    * Inside the AI block of a step (`tick`) — what a replay stamps an input's PHASE with, since a
@@ -1799,8 +1833,8 @@ export class RtsController {
   seatDriver: { tick(dt: number): void } | null = null;
 
   /** What a seat driver is handed: the sim and the object tables it translates against. */
-  seatDriverParts(): { sim: SimWorld; registry: UnitRegistry; abilities: AbilityRegistry; items: ItemRegistry; upgrades: UpgradeRegistry } {
-    return { sim: this.sim, registry: this.registry, abilities: this.abilities, items: this.items, upgrades: this.upgrades };
+  seatDriverParts(): { sim: SimWorld; registry: UnitRegistry; abilities: AbilityRegistry; items: ItemRegistry; upgrades: UpgradeRegistry; tech: TechRegistry } {
+    return { sim: this.sim, registry: this.registry, abilities: this.abilities, items: this.items, upgrades: this.upgrades, tech: this.tech };
   }
 
   /**
@@ -2625,7 +2659,11 @@ export class RtsController {
   private pruneFogged(): void {
     for (const id of [...this.selected]) {
       const u = this.sim.units.get(id);
-      if (u && this.fogBlocksClick(u)) this.deselect(id);
+      // Not a unit of OURS, though: the only one the fog keeps a click off is a 0-sight unit on
+      // unexplored ground (Viewpoint.fogBlocksClick), and a SCRIPT may still select it for us —
+      // With Courage to Battle's "Alchemy Recipes" button selects the alchemy table, shut in
+      // its dungeon, from anywhere on the map, and the book is read off that selection.
+      if (u && u.owner !== this.localPlayer && this.fogBlocksClick(u)) this.deselect(id);
     }
     if (this.hovered !== null) {
       const u = this.sim.units.get(this.hovered);
@@ -2673,7 +2711,7 @@ export class RtsController {
    *  AoI-filtered, so asking our own grid again would be re-deriving a decision the authority
    *  already made, and a client that re-derives it is a client that can decide differently
    *  (the maphack `dotsFromSnapshot` refuses to ship). Pinned equal to `hiddenFor` in
-   *  `tools/sim-minimap-test.cjs`, so the switch cannot change what is drawn. */
+   *  `tools/tests/sim-minimap-test.cjs`, so the switch cannot change what is drawn. */
   private modelHidden(id: number): boolean {
     if (this.snapshot.active) return this.snapshot.hidden(id);
     const u = this.sim.units.get(id);
@@ -2712,8 +2750,10 @@ export class RtsController {
     // `u` is the RECORD now (frameUnit), and a SimUnit must not grow a `remembered` field
     // (renderUnit.ts says why) — so the memory bit is read off the payload INDEX, which still
     // tracks the newest snapshot for exactly these per-recipient facts.
-    if (this.snapshot.active) return this.snapshot.unit(id)?.remembered === true;
     const su = this.sim.units.get(id);
+    // A DESTRUCTIBLE always crosses the wire as live (visibilityFor says why), so its fog is the
+    // client's own to ask about, as `fogHides` already is.
+    if (this.snapshot.active && !su?.targetKey) return this.snapshot.unit(id)?.remembered === true;
     return su !== undefined && this.fogBlocksClick(su);
   }
 
@@ -3165,6 +3205,9 @@ export class RtsController {
       // breath fired from unscouted fog is a bearing on the enemy's army for anyone wearing
       // headphones, which is precisely what the fog exists to withhold.
       if (!au || this.local.fogBlocksAt(au)) continue;
+      // The gunshot is an event of the SWING's clip, and a body in a Bladestorm is not playing it:
+      // the spin holds through every blow, and is what is heard (tickSpinSound).
+      if (this.byId.get(attackerId)?.spin) continue;
       if (def?.model) this.sounds.playModelAttack(def.model, { x: au.x, y: au.y, z: this.heightAt(au.x, au.y) });
     }
     for (const h of this.sim.drainHits()) {
@@ -3290,6 +3333,12 @@ export class RtsController {
       const fp = tex ? read(tex) : null;
       return fp ? (Math.max(fp.w, fp.h) * PATHING_CELL) / 2 : 0;
     };
+    this.sim.buildSnap = (defId, x, y) => {
+      const tex = this.registry.get(defId)?.pathTex;
+      const fp = tex ? read(tex) : null;
+      const grid = this.sim.grid;
+      return fp && grid ? grid.snapForBuildingRect(x, y, fp.w, fp.h) : [x, y];
+    };
   }
   private footprintOf: (texPath: string) => Footprint | null = () => null;
 
@@ -3354,6 +3403,7 @@ export class RtsController {
     const facing = (MELEE.UNIT_FACING * Math.PI) / 180; // Blizzard.j's bj_UNIT_FACING
     this.addSimUnit(def, x, y, facing, f.owner, f.team, 0, heroId); // under the id it died with
     this.sim.reviveFallenHero(heroId, heroId, "altar", eyeCandy);
+    this.sim.noteScriptRevive(heroId); // its revive start and finish, both now
     this.scriptSpawns.push({ typeId: f.typeId, x, y, facing, player: f.owner, team: f.team, simId: heroId }); // …a body later
     return true;
   }
@@ -3397,22 +3447,34 @@ export class RtsController {
     const creep = player === neutralSlot(PlayerSlot.NeutralHostile);
     // 13/14/15 — never a fighting slot. And ONLY those: 16–23 are real players on a map saved
     // for the 24-player table (enums.ts isNeutralSlot).
-    const passive = isNeutralSlot(player) && !creep;
-    const owner = creep ? NEUTRAL_HOSTILE_OWNER : passive ? NEUTRAL_PASSIVE_OWNER : player;
-    const team = creep ? NEUTRAL_HOSTILE_TEAM : passive ? NEUTRAL_PASSIVE_TEAM : teamOf(player);
+    //
+    // Neutral VICTIM (13) is the exception among them, and Blizzard.j says what it is:
+    // `ConfigureNeutralVictim` makes every player hostile to it and it passive to every player
+    // — a body anybody may attack — and a map may turn that round. Founders of the North
+    // writes ALLIANCE_PASSIVE false in BOTH directions and spawns its dungeon monsters on
+    // Player(13). So it is filed on the fighting side of the neutrals with its own slot
+    // (SimUnit.neutralSlot), and `hostile` asks the alliance matrix about that slot; filed as
+    // passive, those monsters stood in their dungeon unable to attack or to be attacked.
+    const victim = player === neutralSlot(PlayerSlot.NeutralVictim);
+    const passive = isNeutralSlot(player) && !creep && !victim;
+    const owner = creep || victim ? NEUTRAL_HOSTILE_OWNER : passive ? NEUTRAL_PASSIVE_OWNER : player;
+    const team = creep || victim ? NEUTRAL_HOSTILE_TEAM : passive ? NEUTRAL_PASSIVE_TEAM : teamOf(player);
     const simId = this.reserveUnitId();
     this.addSimUnit(def, x, y, facing, owner, team, 0, simId); // exists NOW
+    this.sim.placeCreated(simId, x, y); // …on the point itself, not its footprint's grid
     // The score screen counts what a script hands a player too — the melee starting units are
     // exactly this, and are what each race's opening Unit Score is made of (sim/matchStats.ts).
-    if (!creep && !passive) this.sim.noteGained(simId);
+    if (!creep && !passive && !victim) this.sim.noteGained(simId);
     // …and a computer on a script of its own gives what a trigger hands it a GUARD POST where it
     // stands, as it does its preplaced units (src/ai/scriptAi.ts GuardPosts).
-    if (!creep && !passive) this.scriptAi?.unitCreated(simId);
+    if (!creep && !passive && !victim) this.scriptAi?.unitCreated(simId);
     const su = this.sim.units.get(simId);
     if (su && creep) {
       // The same guard behaviour a map-placed creep gets (makeCreep).
       this.makeCreep(su, def);
       su.guardFacing = facing;
+    } else if (su && victim) {
+      su.neutralSlot = player;
     } else if (su && passive) {
       su.neutralPassive = true;
       // Neutral Victim (13) and Neutral Extra (14) are filed as Neutral Passive but stay their
@@ -4101,11 +4163,15 @@ export class RtsController {
   /** A group as STORED, pruned of the ids that are gone for good (lazy cleanup). A FALLEN HERO
    *  of ours is not gone: a revived hero comes back under the id it died under, "still in the
    *  control group you put it in" (mapViewer's revive path), so its id stays in the group while
-   *  it lies dead and only the recall skips it (issue #380). */
+   *  it lies dead and only the recall skips it (issue #380). So is any other dead unit while
+   *  its BODY lies there, because Resurrection gives the same unit back (SimWorld.bodyLies). A LAN
+   *  client is sent only the bodies it can see, so it cannot tell a rotted one from one in the
+   *  fog, and keeps the id: a dead id is never handed to another unit. */
   private storedGroup(key: string): number[] {
     const g = this.groups.get(key);
     if (!g) return [];
-    const kept = g.filter((id) => this.sim.units.has(id) || this.sim.fallen.get(id)?.owner === this.localPlayer);
+    const kept = g.filter((id) => this.sim.units.has(id) || this.sim.fallen.get(id)?.owner === this.localPlayer
+      || this.frozenClient || this.sim.bodyLies(id));
     if (kept.length !== g.length) this.groups.set(key, kept);
     return kept;
   }
@@ -4157,13 +4223,13 @@ export class RtsController {
    *  (units XOR buildings), skipping duplicates. No size cap (issue #109). */
   appendGroup(key: string): void {
     this.selectionAction();
-    // The STORED group, so a fallen hero in it keeps its place through the append (#380).
+    // The STORED group, so the dead in it keep their place through the append (#380).
     const existing = this.storedGroup(key);
     const live = existing.filter((id) => this.sim.units.has(id));
     const sel = this.ownSelectionByKind();
-    // A group of nothing but fallen heroes is a group of UNITS.
+    // A group of nothing but the dead who may come back is a group of UNITS.
     const kind = live.length ? (this.sim.units.get(live[0])?.building ? "building" : "unit")
-      : existing.length ? "unit" : sel.kind;
+      : existing.some((id) => this.sim.fallen.has(id) || this.sim.bodyLies(id)) ? "unit" : sel.kind;
     // Nothing of ours to add is the same refusal Ctrl+N gives (assignGroup); a selection of
     // the group's OTHER kind is merely skipped, as it always was.
     if (!sel.ids.length) this.refuseGroup();
@@ -5119,7 +5185,11 @@ export class RtsController {
         // for every caster you have to wait on (a Priest at 75/200, a Moon Well at 100/300).
         // A structure still going up has NONE — the bar itself is withheld until it is
         // finished (recomputeStats), and finishConstruction is where it is filled to `mana0`.
-        mana: constructionTime > 0 ? 0 : def.manaStart || def.mana,
+      // `mana0`, and 0 means 0: the Destroyer opens empty against its pool of 400, and so does a
+      // map's unit given a pool (`umpm`) and no Initial (`umpi`) — Founders of the North's pigs
+      // and sheep are RAISED by filling theirs, and a fallback to the whole pool had them grown
+      // the moment they were bought. No stock row leaves it blank beside a pool.
+      mana: constructionTime > 0 ? 0 : def.manaStart,
         maxMana: def.mana,
         armor: def.armor,
         armorType: def.armorType,
@@ -6043,6 +6113,7 @@ export class RtsController {
       if (this.grandPrix?.active && this.seeded) this.grandPrix.tick(dt);
       if (this.balance?.active && this.seeded) this.balance.tick(dt);
       if (this.miniDota?.active && this.seeded) this.miniDota.tick(dt);
+      if (this.legionTd?.active && this.seeded) this.legionTd.tick(dt);
       if (this.seatDriver && this.seeded) this.seatDriver.tick(dt);
     }
     // A map's OWN AI script (a campaign's `o03_blue.ai`, Monolith's creep players) is part of
@@ -6531,6 +6602,7 @@ export class RtsController {
         const leftIdle = scriptLoop && ((u.order !== "idle" && u.order !== "hold") || u.inCombat || u.working);
         if (e.castAnimSticky || ((u.order === "cast" || e.castAnimHeld) && !u.moving && !leftIdle)) {
           setAnimRate(e, 1); // a cast gesture plays at its authored rate, unhasted
+          if (e.spin) this.tickSpinSound(e, u, dt);
           // The clip played out with the unit still standing there: what a script queued
           // behind it (QueueUnitAnimation) goes on now, in the frame the hold ends.
           if (e.castAnimT <= 0 && e.animQueue) this.playQueuedAnim(e);
@@ -6803,6 +6875,44 @@ export class RtsController {
     this.sounds.playRepairBlow(model, { x: u.x, y: u.y, z: this.heightAt(u.x, u.y) });
   }
 
+  /**
+   * A BLADESTORM is heard off its CLIP: WC3 fires a model's SND events each time the playhead
+   * passes them, and the spin LOOPS for the whole storm. So the sound is the model's own and
+   * goes on as long as the spin does — HeroBladeMaster.mdx parks one `SNDxAOWW` ("Whirlwind")
+   * at the head of its spin, while a custom hero's model may carry anything: "Test Area"'s
+   * Terrorist has twelve `SNDxKGYR` in his, the Flying Machine's gun, and rattles for seven
+   * seconds. Played once at the cast by the ability's code, the first fell silent after a
+   * second and the second was never heard at all.
+   *
+   * On a clock of its own and not the instance's frame, like the hammer above: the viewer does
+   * not advance a body the camera is not looking at. Silent while hidden, but the clock runs on.
+   */
+  private tickSpinSound(e: Entry, u: RenderUnit, dt: number): void {
+    const spin = e.spin!;
+    const iv = (e.unit.instance.model?.sequences?.[spin.seq] as { interval?: ArrayLike<number> } | undefined)?.interval;
+    const len = iv ? iv[1] - iv[0] : 0;
+    // The storm is over, or another clip (a script's, a morph's) has taken the body.
+    if (!iv || len <= 0 || e.curSeq !== spin.seq || e.castAnimT <= 0) {
+      e.spin = undefined;
+      return;
+    }
+    const from = spin.t;
+    const to = from + Math.min(len, dt * 1000 * e.timeScale);
+    spin.t = to >= len ? to - len : to;
+    if (e.hidden || !this.sounds || to <= from) return;
+    const path = e.skinPath || e.modelPath;
+    const at = { x: u.x, y: u.y, z: this.heightAt(u.x, u.y) };
+    // Half-open windows, so an event on the seam is heard once: [from, to), wrapping.
+    const eps = 1e-3;
+    this.sounds.playModelClipEvents(path, iv[0] + from, iv[0] + Math.min(to, len) - eps, at);
+    if (to > len) this.sounds.playModelClipEvents(path, iv[0], iv[0] + to - len - eps, at);
+  }
+
+  /** Is this unit being heard off its spin (tickSpinSound)? Then the cast has no sound of its own. */
+  spinSounds(simId: number): boolean {
+    return !!this.byId.get(simId)?.spin;
+  }
+
   /** The sim removed this unit: play its death animation, then decay the corpse
    *  (flesh → bone) in place until it's fully removed (see tickCorpses). */
   private onDeath(simId: number, exploded = false): void {
@@ -6899,7 +7009,7 @@ export class RtsController {
       // A hero's body remembers WHOSE it is, so a script that revives the hero before the body has
       // dissipated can take it off the field (reviveHeroByScript) instead of leaving it fading
       // beside the hero standing up.
-      this.corpses.push({ instance: e.unit.instance, corpseId: corpse?.id ?? -1, anims: e.anims, phaseT: 0, phase: "death", hero: def?.isHero, heroId: def?.isHero ? simId : undefined });
+      this.corpses.push({ instance: e.unit.instance, corpseId: corpse?.id ?? -1, anims: e.anims, phaseT: 0, phase: "death", hero: def?.isHero, heroId: def?.isHero ? simId : undefined, simId });
     } else {
       e.unit.instance.hide();
     }
@@ -6919,7 +7029,7 @@ export class RtsController {
     if (!sc || sc.raised) return false; // spent while the model streamed in
     this.loc[0] = x;
     this.loc[1] = y;
-    this.loc[2] = this.groundHeightAt(x, y);
+    this.loc[2] = this.groundOrDeck(x, y);
     instance.setLocation(this.loc);
     setZQuat(this.quat, facing);
     instance.setRotation(this.quat);
@@ -6971,8 +7081,15 @@ export class RtsController {
    *  renderer plays the cancel-explosion effect over the spot instead. */
   private onRemove(simId: number): void {
     const e = this.byId.get(simId);
-    if (!e) return;
-    this.dropEntry(e);
+    if (e) {
+      this.dropEntry(e);
+      return;
+    }
+    // …or it was dead already, and what the script removed is its BODY (SimWorld.removeBody).
+    const i = this.corpses.findIndex((c) => c.simId === simId);
+    if (i < 0) return;
+    this.corpses[i].instance.hide();
+    this.corpses.splice(i, 1);
   }
 
   /** Retire one render entry: off the roster, out of the selection and the hover, model
@@ -7048,7 +7165,7 @@ export class RtsController {
         c.held = false;
         this.loc[0] = sc ? sc.x : 0;
         this.loc[1] = sc ? sc.y : 0;
-        this.loc[2] = this.groundHeightAt(this.loc[0], this.loc[1]);
+        this.loc[2] = this.groundOrDeck(this.loc[0], this.loc[1]);
         c.instance.setLocation(this.loc);
         c.instance.show();
       }
@@ -7334,6 +7451,7 @@ export class RtsController {
     e.unit.state = WidgetState.WALK; // don't let the idle picker immediately override the cast
     e.castAnimT = hold > 0 ? hold : CAST_ANIM_HOLD; // hold the clip for the whole cast
     e.castAnimSticky = ANIM_FOR_DURATION.has(code); // …and Bladestorm keeps it past the cast
+    e.spin = e.castAnimSticky ? { seq, t: 0 } : undefined; // …sounding as it turns (tickSpinSound)
     // A LOOPING gesture keeps it past the cast too, but yields to a walk. The sim has already
     // sized `hold` to the effect it accompanies — Healing Spray's 3/4/5 seconds of falling
     // bottles — so the Alchemist sprays for the whole spray instead of a third of one clip.
@@ -8452,7 +8570,7 @@ export class RtsController {
     // Only when NOBODY took it. A mixed selection that got the order away — the Footmen in it
     // can walk — is an order given, and the tower that couldn't is not worth a line.
     if (mode === "attack") {
-      const picked = this.pickAt(cssX, cssY, this.aimPrefers(), true);
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers(), true, true);
       const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
       // The ACTIVE unit is a target like any other member of the group (issue #178): the rest of
       // the selection force-attacks it and it alone sits the order out (`id !== picked` below).
@@ -9759,14 +9877,17 @@ export class RtsController {
     const mealId = this.sim.units.get(id)?.devouring ?? 0;
     const mealUnit = mealId > 0 ? this.sim.units.get(mealId) : undefined;
     const meal = mealUnit && mealUnit.hp > 0 && mealUnit.devouredBy === id ? mealUnit : undefined;
+    // A DESTRUCTIBLE's life is not told: the original prints nothing under a barrel's portrait.
+    // An empty pool is how every readout already says "no such pool" (a unit without mana).
+    const noLife = !!this.sim.units.get(id)?.targetKey;
     return {
       id,
       typeId,
       race: e?.race ?? def?.race ?? "",
       name: this.sim.units.get(id)?.nameOverride ?? e?.name ?? def?.name ?? typeId, // BlzSetUnitName first
       owner: u.owner,
-      hp: u.hp,
-      maxHp: u.maxHp,
+      hp: noLife ? 0 : u.hp,
+      maxHp: noLife ? 0 : u.maxHp,
       mana: u.mana,
       maxMana: u.maxMana,
       // Split base vs the green buff/aura "+N" (WC3 stat display). Base damage
@@ -10030,7 +10151,8 @@ export class RtsController {
   floorMoved(): void {
     this.floorEpoch++;
   }
-  /** The floor at a point — `groundOrDeck` for the scene. */
+  /** The floor at a point — `groundOrDeck` for the scene: what a point effect, a buff's ground
+   *  art, an item or a text tag stands on (docs/walkable-destructibles.md, Brown Elevator). */
   floorAt(x: number, y: number): number {
     return this.groundOrDeck(x, y);
   }
@@ -10623,6 +10745,7 @@ export class RtsController {
     this.candyWar?.heard(line, heard);
     this.warChasers?.heard(line, heard);
     this.miniDota?.heard(line, heard);
+    this.legionTd?.heard(line, heard);
     this.balance?.heard(line, heard);
   }
 
@@ -11774,6 +11897,15 @@ export class RtsController {
    *  ability (and item) cooldown, or KILL it, on each selected living unit. A kill is the
    *  sim's own `killUnit` (JASS KillUnit: the Death clip, a corpse, drops, a building's
    *  collapse), whoever owns it — an enemy or a creep selected by a click is fair game. */
+  /** A CORRECTION from a translated replay's original (game/replayFix.ts): applied, and handed
+   *  to the recorder like a cheat, so the `.o3r` replays it without the converter. Refused in a
+   *  networked match, as every cheat is. */
+  fix(player: number, f: Fix): boolean {
+    if (this.networked) return false;
+    this.onFix?.(player, f);
+    return applyFix(this, player, f);
+  }
+
   cheatSelected(kind: "hp" | "mp" | "cooldown" | "kill", ids: readonly number[] = [...this.selected]): void {
     if (this.networked) return;
     this.onCheatSelected?.(kind, ids);
@@ -11936,7 +12068,7 @@ export class RtsController {
     }
     // A smart order has nothing to say to the one unit it is given to, so that unit does not stand
     // in front of what it overlaps, and an enemy in the heap is taken before ours (pickAt).
-    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id), true) ?? this.mineCoverAt(cssX, cssY);
+    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id), true, true) ?? this.mineCoverAt(cssX, cssY);
     // A PLANTED BUILDING with no rally point to set has almost nothing a right-click can mean,
     // and the one thing it does mean is an attack — for the buildings the data gave a weapon
     // you are allowed to aim (UnitWeapons `showUI`: every tower, the Orc Burrow, the Ancient
@@ -12788,8 +12920,11 @@ export class RtsController {
    * `enemiesFirst` puts an enemy before ours and our allies' where they overlap: the hover, the
    * right-click and the Attack order ask for it (pickTier). A left click does not, because it
    * SELECTS, and the unit you want to select in a melee is your own.
+   *
+   * `ordering` is the click that sends somebody to BREAK things — the right-click and the armed
+   * Attack — and it alone reaches a destructible standing in explored fog (fogOrderable).
    */
-  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null, enemiesFirst = false): number | null {
+  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null, enemiesFirst = false, ordering = false): number | null {
     const dpr = this.dpr();
     this.screen[0] = cssX * dpr;
     this.screen[1] = cssY * dpr;
@@ -12830,7 +12965,7 @@ export class RtsController {
       // enemy BUILDING is drawn but unseen, so the second one is what keeps the cursor from
       // grabbing a shop across the map (issue #62). Every click, hover, order and spell target
       // comes through here, so gating the pick gates all of them at once.
-      if (e.hidden || this.drawnFromMemory(e.simId)) continue;
+      if (e.hidden || (this.drawnFromMemory(e.simId) && !(ordering && this.fogOrderable(e.simId)))) continue;
       // A LOCUST unit (`Aloc`) is drawn and nothing more: no click, hover, order or spell may
       // land on it (see isLocust).
       if (this.isLocust(e)) continue;
@@ -12853,6 +12988,15 @@ export class RtsController {
       best = e.simId;
     }
     return best;
+  }
+
+  /** May an attack be ordered onto this body although no eyes are on it? A DESTRUCTIBLE's alone,
+   *  on ground we have explored: a barrel is scenery, as a tree is, and an order aimed into fogged
+   *  forest is taken too. So a string of barrels past a hero's sight can be shift-queued, while the
+   *  hover and the plain left click still find nothing there (the developer's rule, 2026-12-22). */
+  private fogOrderable(id: number): boolean {
+    const u = this.sim.units.get(id);
+    return !!u?.targetKey && this.local.hasExplored(u);
   }
 
   /** Is this body an ENEMY to the click about to be made — hostile to the unit the order would go
@@ -13188,6 +13332,9 @@ export class RtsController {
     }
     const showAll = visibility === "always" ? !this.altHeld : visibility === "off" ? this.altHeld : false;
     const onlyMissing = visibility === "damaged";
+    // "Use special hero status bars" (PR #488): off, a hero wears the plain bar every other unit
+    // does — no panel, no level square — and so the panel's exception below does not apply.
+    const heroPanels = heroStatusBars();
     for (const e of this.entries) {
       const hovered = !onlyMissing && e.simId === this.hovered;
       if (!showAll && !onlyMissing && !hovered) continue;
@@ -13213,6 +13360,10 @@ export class RtsController {
       // one would show a full-empty bar over every scouted building.
       if (this.drawnFromMemory(e.simId)) continue;
       if (this.isLocust(e)) continue; // a Locust unit never carries a bar (see isLocust)
+      // Nor does a DESTRUCTIBLE — a barrel, a cage, a gate — under any "Bars Visibility:" setting
+      // or the cursor: the original draws none over them (the developer's rule, 2026-12-22; the
+      // panel keeps its number to itself as well, see infoFor).
+      if (this.sim.units.get(e.simId)?.targetKey) continue;
       // An INVULNERABLE Neutral Passive building floats no bar at all — a shop, a tavern, a
       // Fountain of Health, a waygate (`Avul` "Invulnerable (Neutral)", SimUnit.baseInvulnerable).
       // A bar is how you read a body you can hurt, and nobody can hurt these; the developer's
@@ -13226,14 +13377,16 @@ export class RtsController {
       if (u.building && ((u.neutralPassive && u.invulnerable) || this.registry.get(e.typeId)?.abilities.includes("Avul"))) continue;
       // "Only damaged or missing mana": each bar answers for itself — a health bar over a body
       // that has LOST health, a mana bar over one that has SPENT mana, both when both, and
-      // nothing at all when neither. A HERO is the exception: its bar is one panel (level, health,
-      // mana), so either loss shows the WHOLE panel — the developer's rule (2026-12-16); half a
-      // hero panel read as a broken one. The tiny tolerance is float noise, not a threshold:
-      // regeneration lands on the maximum and is clamped there.
+      // nothing at all when neither. A HERO wearing its panel is the exception: the panel is one
+      // piece (level, health, mana), so either loss shows the WHOLE of it — the developer's rule
+      // (2026-12-16); half a hero panel read as a broken one. A hero on the plain bar follows
+      // the per-bar rule. The tiny tolerance is float noise, not a threshold: regeneration lands
+      // on the maximum and is clamped there.
       const hpMissing = u.hp < u.maxHp - 1e-6;
       const manaMissing = u.maxMana > 0 && u.mana < u.maxMana - 1e-6;
       if (onlyMissing && !hpMissing && !manaMissing) continue;
-      const filtered = onlyMissing && !e.isHero;
+      const panel = heroPanels && e.isHero;
+      const filtered = onlyMissing && !panel;
       const row = this.allyAbilityRow(u, e.typeId);
       specs.push({
         x: e.lerpX ?? u.x,
@@ -13252,15 +13405,16 @@ export class RtsController {
         manaShown: !filtered || manaMissing,
         // Read the LIVE level from the sim unit (u.level) — e.level is the spawn-time
         // level and doesn't track level-ups.
-        level: e.isHero && u.level > 0 ? u.level : null,
+        level: panel && u.level > 0 ? u.level : null,
         isHero: e.isHero,
         // Who is INSIDE it — the Orc Burrow's peons and the Entangled Gold Mine's wisps. WC3
         // shows the hold as a row of slots under the health bar, and only while something is
         // in there: an empty burrow floats an ordinary bar like any other building. The slot
         // count is the hold's own capacity (`Abun`/`Aenc` Data — SimUnit.garrisonCap), so the
-        // mine gets five and a burrow gets what its row says.
+        // mine gets five and a burrow gets what its row says — and what fills it is SEATS taken
+        // (a Demolisher two, a Siege Engine four), as the hold itself counts.
         garrison: u.garrisonCap > 0 && u.garrison.length > 0
-          ? { filled: u.garrison.length, slots: u.garrisonCap }
+          ? { filled: Math.min(u.garrisonCap, u.garrison.reduce((n, pid) => n + (this.simView.units.get(pid)?.cargoSize ?? 1), 0)), slots: u.garrisonCap }
           : null,
         // What the BODY is wearing this frame, so a Team Colored bar matches the unit it
         // floats over — the Ally Color Mode and any `SetUnitColor`/`SetPlayerColor` included,

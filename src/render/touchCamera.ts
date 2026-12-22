@@ -1,6 +1,6 @@
 // The two-finger camera's arithmetic (docs/android.md, MapViewerScene.touchGrab/touchDrag): the
 // camera that puts two held points of the ground back under two fingers. Pure, so
-// tools/touch-camera-test.cjs can drive it without a page. Ours: WC3 has no touch input.
+// tools/tests/touch-camera-test.cjs can drive it without a page. Ours: WC3 has no touch input.
 //
 // The ground is the plane through the camera's focus. Measured from the focus, a screen ray's hit
 // on it is the camera DISTANCE times a vector that depends only on the lens, the angles and the

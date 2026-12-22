@@ -46,7 +46,7 @@ Gotchas, each of which produces plausible-looking garbage rather than an error:
 - **The span offset packs two fields.** The top bits are the `data.NNN` number, the low
   `segmentBits` (30) are the offset inside it.
 
-`tools/casc-test.cjs` (`pnpm casc:test`) checks all of this against the real store, including a
+`tools/tests/casc-test.cjs` (`pnpm casc:test`) checks all of this against the real store, including a
 pass that decodes **every** entry the root offers — the only check that would catch a stale
 bucket, a truncated data file, or an encrypted BLTE chunk.
 
@@ -108,7 +108,7 @@ War3.mpq:Z.mpq:ReplaceableTextures\Cliff\Cliff0.blp|…|
 ```
 
 so in the mount a tileset's own copy is reachable at `Z.mpq:<path>` and the unprefixed path is
-the default. `src/vfs/tileset.ts` is the whole rule; `tools/casc-test.cjs` pins all eighteen.
+the default. `src/vfs/tileset.ts` is the whole rule; `tools/tests/casc-test.cjs` pins all eighteen.
 
 Four things about it are easy to get wrong:
 

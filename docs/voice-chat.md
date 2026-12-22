@@ -20,4 +20,4 @@ developer's pick. What is reused is the game's own chat machinery.
   then the name, on a plate FILLED with the speaker's colour as the current Ally Color Mode paints
   it (`unitColor`, like a chat name) — so the plate is the team; there is no separate dot. Re-read
   every 100 ms so Alt-A repaints a live plate.
-- **Test:** `tools/voice-test.cjs` (routing, µ-law, talker order).
+- **Test:** `tools/tests/voice-test.cjs` (routing, µ-law, talker order).

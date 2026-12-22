@@ -603,7 +603,7 @@ function parseLike(raw: string, base: unknown): Shaped | null {
  * Rows this module DECLARES that no code reads yet — each names a system that does not exist
  * (trading, a building's decay after death, the follow ranges, …) or one that
  * reads its own number instead. A map restating one changes nothing, and the map door's log
- * says so rather than reporting it applied. `tools/sim-map-misc-test.cjs` re-derives this list
+ * says so rather than reporting it applied. `tools/tests/sim-map-misc-test.cjs` re-derives this list
  * from the source, so a row that gains a reader must leave it (and one that loses its reader
  * must join it) or the test fails.
  */
@@ -647,6 +647,24 @@ export function engineNum(key: NumKey<typeof MISC_ENGINE>): number {
   if (typeof own === "number") return own;
   const patched = patchesReach() ? patchValue(key, base) : undefined;
   return typeof patched === "number" ? patched : base;
+}
+/**
+ * `AICallForHelp` for this match — how far a COMPUTER seat's attacked unit calls its idle units
+ * in (`SimWorld.callForHelp`).
+ *
+ * The row is 3.0.0's; a map saved by an earlier editor has ONE knob for the range, "Combat -
+ * Call For Help Range" (`CallForHelp`), and states that one for every seat it owns. So a map
+ * that restates `CallForHelp` and says nothing of the AI row is read as meaning both: Legion TD
+ * (Team OZE, 11.4) states `CallForHelp=1500` for fighters that all belong to computer seats,
+ * and its authors report the engine's 900 as the range being "incorrectly loaded" — their
+ * back rows stood out of a fight the map's number reaches. OURS as a reading of old maps (no
+ * file states the fallback); a map that states `AICallForHelp` is taken at its word, and a
+ * map that states neither keeps the engine's 900.
+ */
+export function aiCallForHelp(): number {
+  if (typeof mapValue("AICallForHelp", MISC_ENGINE.AICallForHelp) === "number") return engineNum("AICallForHelp");
+  const own = mapValue("CallForHelp", MISC_GAME.CallForHelp);
+  return typeof own === "number" ? own : engineNum("AICallForHelp");
 }
 /** A number row of MiscData.txt for this match. */
 export function dataNum(key: NumKey<typeof MISC_DATA>): number {

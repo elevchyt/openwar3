@@ -19,7 +19,7 @@ Implementation: `isBoundaryTile` / `boundaryCorners` / `playableRect` / `cameraB
 [`src/sim/world.ts`](../src/sim/world.ts), `SetCameraBounds` / `GetCameraMargin` in
 [`src/jass/natives/camera.ts`](../src/jass/natives/camera.ts), and `applyBoundaryTint` in the
 mdx SD fragment shader ([`patches/mdx-m3-viewer@5.12.0.patch`](../patches/mdx-m3-viewer@5.12.0.patch)).
-Checked by `tools/sim-boundary-test.cjs` (`pnpm sim:test`).
+Checked by `tools/tests/sim-boundary-test.cjs` (`pnpm sim:test`).
 
 ## 1. One fact, four files
 
@@ -51,7 +51,7 @@ of "`0xce` is unwalkable terrain" is what hides it: a cliff and the border are b
 unbuildable and no-water, and the **only** thing the border stops that a cliff does not is an
 air unit.
 
-Cross-tabulated per cell over three maps (`tools/sim-boundary-test.cjs` re-checks this every
+Cross-tabulated per cell over three maps (`tools/tests/sim-boundary-test.cjs` re-checks this every
 run), `0x04` is set on exactly the cells whose terrain tile carries a w3e boundary flag, and on
 no other cell. So `PathingGrid.playable()` — "is `0x04` clear?" — is the whole question "is
 this point part of the map", answered from the grid rather than from a rectangle, which is what
@@ -155,7 +155,7 @@ every in-bounds cell, and `SimUnit.pathingOff` is a separate flag from the sim's
 control restores collision"), and it takes the terrain with it. Turning it on also RE-PLANS the
 walk in flight, because the map flips the switch from a trigger seconds after the order was
 given — the route the unit is following was planned under the old rules and stops where the
-ground does. `tools/sim-unit-pathing-test.cjs` pins all three.
+ground does. `tools/tests/sim-unit-pathing-test.cjs` pins all three.
 
 ## 6. Air movement: a straight line, until it isn't
 

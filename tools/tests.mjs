@@ -1,4 +1,4 @@
-// The test manifest: every headless test file, which suite runs it, and whether it needs the
+// The test manifest: every headless test file (all of them in tools/tests/), which suite runs it, and whether it needs the
 // game data (issue #394).
 //
 // `sim:test` and `jass:test` used to be one `&&` chain each in package.json, 190 and 43 steps
@@ -16,8 +16,9 @@
 //
 // `heap: true` runs the test with --max-old-space-size=8192.
 //
-// Adding a test: add its file to the right suite below. tools/test-plan-test.mjs fails if a
-// `tools/*-test.*` file is named by no suite and no package.json script.
+// Adding a test: put it in tools/tests/ and add its file to the right suite below.
+// tools/tests/test-plan-test.mjs fails if a file there is named by no suite and no package.json
+// script, or if a `*-test.*` file is left in tools/ itself.
 
 /** @typedef {{ file: string, data?: boolean, heap?: boolean }} TestEntry */
 /** @typedef {{ build?: string[], needs?: "dist", tests: (string | TestEntry)[] }} Suite */
@@ -31,6 +32,8 @@ export const SUITES = {
     "game-text-test.cjs",
     "w3g-parse-test.cjs",
     "w3g-driver-test.cjs",
+    "w3ga-test.cjs",
+    "w3g-steer-test.cjs",
     "tip-refs-test.cjs",
     "mpq-protection-test.cjs",
     "mpq-lazy-test.cjs",
@@ -43,6 +46,9 @@ export const SUITES = {
     { file: "render-model-lod-test.cjs", data: true },
     "render-emitter-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },
+    "game-water-sampler-test.cjs",
+    "render-shoreline-test.cjs",
+    "render-cell-cull-test.cjs",
     "sim-targeting-test.cjs",
     "data-born-sight-test.cjs",
     "sim-target-rules-test.cjs",
@@ -50,6 +56,7 @@ export const SUITES = {
     "map-destructible-rows-test.cjs",
     "sim-pathing-test.cjs",
     { file: "sim-unit-pathing-test.cjs", data: true },
+    { file: "sim-custom-map-bodies-test.cjs", data: true },
     { file: "sim-move-crowd-test.cjs", data: true },
     { file: "sim-windwalk-pathing-test.cjs", data: true },
     "sim-collision-grid-test.cjs",
@@ -141,6 +148,7 @@ export const SUITES = {
     "ai-plus-balance-test.cjs",
     "shop-slots-test.cjs",
     "ai-plus-minidota-test.cjs",
+    "ai-plus-legiontd-test.cjs",
     "ai-plus-army-test.cjs",
     { file: "ai-plus-hidden-creep-test.cjs", data: true },
     "ai-plus-plan-test.cjs",
@@ -157,11 +165,13 @@ export const SUITES = {
     "sim-spells-test.cjs",
     { file: "sim-cast-range-buffer-test.cjs", data: true },
     { file: "sim-cast-hold-test.cjs", data: true },
+    { file: "sim-megathread-facts-test.cjs", data: true },
     { file: "sim-possession-test.cjs", data: true },
     { file: "sim-rank-level-test.cjs", data: true },
     { file: "sim-wave-spell-timing-test.cjs", data: true },
     { file: "sim-parasite-test.cjs", data: true },
     "sim-corpse-test.cjs",
+    "sim-dead-unit-test.cjs",
     { file: "sim-autocast-manual-test.cjs", data: true },
     "sim-drain-test.cjs",
     "sim-cannibalize-test.cjs",
@@ -201,6 +211,7 @@ export const SUITES = {
     "sim-order-funnel-test.cjs",
     "sim-build-order-test.cjs",
     "sim-gather-queue-test.cjs",
+    "sim-patrol-queue-test.cjs",
     "sim-production-test.cjs",
     "sim-shared-control-test.cjs",
     "sim-queue-refund-test.cjs",
@@ -261,6 +272,7 @@ export const SUITES = {
     "touch-camera-test.cjs",
     "observer-view-test.cjs",
     "map-screen-test.cjs",
+    "jass-script-shape-test.cjs",
     "sim-wire-test.cjs",
     "lobby-test.cjs",
     "word-filter-test.cjs",
@@ -345,9 +357,10 @@ export const SUITES = {
   },
 
   // What the desktop shell may do to a file the page names (the maps' and replays' right-click
-  // menu). A folder of its own making, so no game data and no build.
+  // menu), and the headless test tool's runner, which writes a batch's folder. Folders of their
+  // own making, so no game data and no build.
   files: {
-    tests: ["map-files-test.mjs"],
+    tests: ["map-files-test.mjs", "headless-runner-test.mjs"],
   },
 
   // The macOS app's update notice (electron/macUpdates.mjs), against a stubbed GitHub.

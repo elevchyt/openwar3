@@ -446,10 +446,10 @@ export class ObserverHud {
     s.setProperty("--obs-heroes-left", uiPx(heroesLeft));
     s.setProperty("--obs-heroes-room", uiPx(heroesLeft + OBS.gap + 2 * FRAME_INSET + OBS.sel.w + e));
 
-    // ── top left: Menu and Chat, then the production panel ──
+    // ── top left: Menu and Log, then the production panel ──
     const buttons = el("div", "obs-buttons", this.root);
     this.buttons = buttons;
-    for (const [panel, key, fallback] of [["menu", "KEY_MENU", "Menu (|Cfffed312F10|R)"], ["chat", "KEY_CHAT", "Chat (|Cfffed312F12|R)"]] as const) {
+    for (const [panel, key, fallback] of [["menu", "KEY_MENU", "Menu (|Cfffed312F10|R)"], ["chat", "KEY_LOG", "Log (|Cfffed312F12|R)"]] as const) {
       const b = el("button", "obs-button obs-esc", buttons);
       b.innerHTML = `<span>${wc3ToHtml(driver.uiString(key, fallback))}</span>`;
       b.addEventListener("pointerdown", (e) => { if (e.button === 0) e.preventDefault(); });

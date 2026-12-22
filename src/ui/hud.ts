@@ -592,6 +592,9 @@ export interface HudDriver {
   /** The SIM SPEED cheat: set the multiplier on the Game Speed (1 = off), or read it with no
    *  argument. Answers the factor in force — refused (unchanged) outside single player. */
   speedBoost(factor?: number): number;
+  /** The seed the match's random streams were started from — the lobby's, a job's, or the one
+   *  rolled for it — or null before a match has begun. Shown (and copied) by the dev tools. */
+  matchSeed(): number | null;
   /** May the dev tools act at all? SINGLE PLAYER ONLY — one human seat and no wire. A LAN or
    *  online match answers false for its whole length, and the panel can then neither be shown
    *  nor pressed. */
@@ -1740,9 +1743,8 @@ export class GameHud {
   /** The sparks round the console's Quests button (ui/questButtonFx.ts). The canvas is ours;
    *  the console strip parks it on its button (`questGlow`). */
   private questFx!: QuestButtonFx;
-  /** Who plain Enter talks to, once somebody has SAID so — the F12 dialog (ui/chatDialog.ts),
-   *  whose whole job is choosing this, or a Tab in the entry line. Null until then, which is
-   *  not the same as "all": with nothing chosen the audience follows the alliances, and a
+  /** Who plain Enter talks to, once somebody has SAID so with a Tab in the entry line. Null
+   *  until then, which is not the same as "all": with nothing chosen the audience follows the alliances, and a
    *  player who has allies is addressing them by default (`defaultChatTarget`). */
   private chatDefault: ChatTarget | null = null;
   private msgTimers = new Set<number>(); // pending auto-remove timeouts, cleared on dispose
@@ -1989,13 +1991,26 @@ export class GameHud {
     }
   }
 
+  /**
+   * Take the interface off the screen (`ShowInterface(false)`, the letterbox) — all of it but
+   * the MESSAGE column. A line the map prints is not part of the console: the game goes on
+   * showing `DisplayTimedTextToPlayer` text under the bars, and a map's opening cinematic is
+   * very often narrated that way and no other. Founders of the North's whole introduction and
+   * tutorial are `DisplayTimedTextToForce` lines printed inside `CinematicModeBJ(true)`; with
+   * the root hidden outright they were written into a column nobody could see, and the first
+   * line a player read was the one printed after the bars lifted.
+   */
   hide(): void {
-    this.root.hidden = true;
+    this.off = true;
+    this.root.classList.add("hud-off");
   }
 
   show(): void {
-    this.root.hidden = false;
+    this.off = false;
+    this.root.classList.remove("hud-off");
   }
+  /** `hide()` is in force: nothing of the HUD but the message column is on screen. */
+  private off = false;
 
   /** An armed order was executed (or cancelled) — release the button state. */
   clearOrderMode(): void {
@@ -2003,7 +2018,7 @@ export class GameHud {
   }
 
   frame(dtMs: number): void {
-    if (this.root.hidden) return;
+    if (this.off) return;
     this.syncCheatPanel();
     // A stopped world greys the WHOLE console — the command card, the pockets, the hero
     // portraits, the selection and the queue all wear their DIS* art until it moves again —
@@ -2075,17 +2090,24 @@ export class GameHud {
     // Last: the two refreshes above are what say which buttons are lit, and the effect is
     // simulated once for all of them (see ModalButtonFx).
     if (perfFlag("nofx")) return;
-    // A phone draws the sparkles at 30 Hz, handed both frames' time (render/mobilePerf.ts): each
+    // A phone draws the sparkles at 20 Hz, handed the frames' time (render/mobilePerf.ts): each
     // lit button is a canvas cleared and redrawn, ~2 ms a frame there for a hero's level-up ring.
     this.fxOwed += dtMs;
-    if (mobilePerf() && (this.hudTurn & 1) === 1) return;
+    if (mobilePerf() && this.hudTurn % 3 !== 0) return;
     const owed = this.fxOwed;
     this.fxOwed = 0;
     this.modalFx.tick(owed);
-    this.heroLevelFx.tick(owed);
+    // …and the hero portrait's level-up sparkle at 10 Hz: its field is drawn and copied onto the
+    // portrait, ~2.5 ms each time on a Galaxy A51, and it is up for as long as a point is unspent.
+    this.heroFxOwed += owed;
+    if (!mobilePerf() || this.hudTurn % 6 === 0) {
+      this.heroLevelFx.tick(this.heroFxOwed);
+      this.heroFxOwed = 0;
+    }
     this.questFx.tick(owed);
   }
   private fxOwed = 0;
+  private heroFxOwed = 0;
 
   /** Redraw the selection-dependent panels right now rather than on the next
    *  animation frame. A control-group or hero hotkey should read as instant: the
@@ -2093,7 +2115,7 @@ export class GameHud {
    *  card can follow it in the same tick instead of trailing the sim by a frame.
    *  Priming `lastSelId` keeps frame() from redoing the work a moment later. */
   private refreshSelectionNow(): void {
-    if (this.root.hidden) return;
+    if (this.off) return;
     this.lastSelId = this.selectionId();
     this.textT = 0;
     this.updateTexts();
@@ -2260,7 +2282,7 @@ export class GameHud {
   }
 
   private onKey = (e: KeyboardEvent): void => {
-    if (this.root.hidden) return;
+    if (this.off) return;
     // A cinematic owns the keyboard too. The letterbox usually hides the console (so the line
     // above already caught it), but EnableUserControl(false) and ShowInterface(false) are
     // different natives — a transmission during ordinary play leaves the console up while the
@@ -2963,6 +2985,31 @@ export class GameHud {
   }
 
   /**
+   * The touch layer's minimap (ui/touchControls.ts): the world point under a finger on the map
+   * picture, or null when the finger is not on it. `clamped` takes a finger that STARTED on the
+   * minimap and has since slid off it to the nearest edge, as a held mouse drag is. A finger
+   * DRAGGED on the minimap only moves the view; a tap there is an ordinary click.
+   */
+  minimapWorldAt(clientX: number, clientY: number, clamped = false): [number, number] | null {
+    const view = this.minimapView;
+    if (!view || !view.isConnected || this.off) return null;
+    const rect = view.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    let u = (clientX - rect.left) / rect.width;
+    let v = (clientY - rect.top) / rect.height;
+    if (!clamped) {
+      if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+      // Only where the minimap is what the finger touches, not a dialog or button over it.
+      const top = document.elementsFromPoint(clientX, clientY).find((el) => el.id !== "gamepad-veil" && !el.classList.contains("gamepad-cursor"));
+      if (!top || !view.contains(top)) return null;
+    }
+    u = Math.max(0, Math.min(1, u));
+    v = Math.max(0, Math.min(1, v));
+    const [ox, oy, w, h] = this.driver.mapBounds();
+    return [ox + u * w, oy + (1 - v) * h];
+  }
+
+  /**
    * The gamepad's L3+R3 (issue #162): open the chat line at the default audience, as Enter does
    * and behind the same gates, or put an open one away UNSENT, as Escape does. Returns the field
    * when it opened it, so the pad can put its keyboard up over it — null otherwise.
@@ -2988,24 +3035,13 @@ export class GameHud {
     return this.questFx.element;
   }
 
-  /** Point plain Enter at a different audience — what the F12 dialog's OK commits. */
-  setChatTarget(target: ChatTarget): void {
-    this.chatDefault = target;
-  }
-
-  /** Who plain Enter currently talks to, so the F12 dialog can open showing it. */
-  chatTargetNow(): ChatTarget {
-    return this.defaultChatTarget();
-  }
-
   /**
    * Tab, while typing: switch the line between the two audiences everyone always has — the
    * game's own pair, "To All:" and "To Allies:". With no allies there is no second mode, so
    * Tab is nothing and the line stays where it is.
    *
-   * The switch STICKS: it is the mode you are now in, so the next Enter opens there too,
-   * exactly as if the F12 dialog had been used. What was typed is kept — you are changing
-   * who hears the sentence, not abandoning it.
+   * The switch STICKS: it is the mode you are now in, so the next Enter opens there too.
+   * What was typed is kept — you are changing who hears the sentence, not abandoning it.
    */
   private toggleChatTarget(): void {
     if (!this.driver.chatHasAllies()) return;
@@ -4576,7 +4612,7 @@ export class GameHud {
    *  place, for the gamepad's actions that have no key to go through `onKey` with. `talking` is
    *  the chat line's own question, and a stopped match is no bar to that one. */
   acceptsInput(talking = false): boolean {
-    if (this.root.hidden || !this.driver.controlEnabled()) return false;
+    if (this.off || !this.driver.controlEnabled()) return false;
     const body = document.body.classList;
     return !body.contains("game-menu-open") && (talking || !body.contains("game-paused")) && !anyModalOpen();
   }
@@ -4611,7 +4647,7 @@ export class GameHud {
 
   /** Start the selector over when the selection or the card page changes, and paint it. */
   private syncPadCard(): void {
-    const sel = gamepadPaired() && !this.root.hidden ? this.driver.selection() : null;
+    const sel = gamepadPaired() && !this.off ? this.driver.selection() : null;
     const page = sel ? this.driver.cardPage() : "";
     const key = sel ? `${sel.id}|${page}` : "";
     if (key !== this.padKey) {

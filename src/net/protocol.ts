@@ -152,7 +152,8 @@ export interface StartMatch {
     /** …and whether it is a Computer+ (src/ai/plus/) — the host's Advanced Options switch. */
     aiPlus?: boolean;
     /** The person in the seat, by name — what the LOADING SCREEN's roster prints (issue #78).
-     *  Absent on a computer slot, which is named by what it is. */
+     *  On a computer slot only a Computer+ has one, the host's roll ("AI_WarmTheory",
+     *  ui/aiNames.ts); a classic computer is named by what it is. */
     name?: string;
   }>;
   /** Who is WATCHING: the Observers bench, by relay peer. They hold no slot above — each

@@ -397,6 +397,12 @@ export async function mountFdfScreen(opts: FdfScreenOptions): Promise<FdfScreen>
       // colour left open runs on across them.
       const area = controls.get(name) as Partial<TextAreaControl> | undefined;
       if (area?.setLines) return area.setLines([text]);
+      // An EDITBOX: its text is the input's value (see the "edit" branch of the build).
+      const edit = controls.get(name);
+      if (edit && el.querySelector("input.fdf-editbox-input")) {
+        (edit as EditBoxControl).value = wc3StripMarkup(text);
+        return;
+      }
       const span = el.querySelector("span");
       if (span) span.innerHTML = wc3ToHtml(text);
     },
@@ -720,7 +726,13 @@ function renderWidget(
     const thumbEl = thumbName ? parts.get(thumbName) ?? null : null;
     ctx.controls.set(f.name, buildSlider(el, f, thumbEl));
   } else if (kind === "edit") {
-    ctx.controls.set(f.name, buildEditBox(el, f, scale));
+    const box = buildEditBox(el, f, scale);
+    ctx.controls.set(f.name, box);
+    // A script's `BlzFrameSetText` on an EDITBOX is the box's CONTENT, the way a map hands a
+    // player a link to copy (Legion TD 11.5's Discord invite). The box draws an <input>, not
+    // a label, so the text goes into its value — plain, since an input cannot colour.
+    const text = ctx.textOverrides[f.name];
+    if (text) box.value = wc3StripMarkup(text);
   } else if (kind === "textarea") {
     const area = buildTextArea(el, f, scale, scrollBarStyle(node, ctx));
     ctx.controls.set(f.name, area);

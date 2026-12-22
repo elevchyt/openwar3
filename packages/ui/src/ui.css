@@ -502,3 +502,253 @@
     left: 50%;
   }
 }
+
+/* ─── Form controls: field, stepper, pulldown, checkbox, slider, list ────────────────────────
+ *
+ * The glue screens' own edit box, checkbox and slider, for pages that set things up (the
+ * headless test tool, tools/headless-test-tool/ui). Drawn in the kit's terms like everything
+ * above: the FIELD is the edit box's black glass inside a blue-grey rule
+ * (EscMenu\Human\editbox-background / -border), gold when it has the focus — the colour the
+ * glue's own EditBoxTemplate highlights with; the CHECKBOX is the options menu's gold-rimmed
+ * box with the gold bead it fills with; the SLIDER is the options menu's groove and gold thumb;
+ * a LIST row wears the menu rows' blue bloom when it is the selected one. */
+
+.ow3-field {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font-family: var(--ow3-font);
+  font-size: inherit;
+  border: 1px solid #55608c;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px #000, inset 0 2px 6px rgb(0 0 0 / 0.8);
+  outline: none;
+}
+.ow3-field:focus,
+.ow3-field:focus-visible {
+  border-color: #ffcb2e;
+}
+.ow3-field::placeholder {
+  color: #6f7694;
+}
+.ow3-field:disabled {
+  color: var(--ow3-disabled);
+  border-color: #353b57;
+}
+.ow3-field.is-invalid {
+  border-color: #c8453a;
+}
+.ow3-field--number {
+  text-align: center;
+}
+
+/* The small square buttons a field wears at its side: a stepper's −/+ and a picker's "…". */
+.ow3-field-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: #131c40;
+  color: var(--ow3-gold);
+  border: 1px solid #55608c;
+  border-radius: 0;
+  font-family: var(--ow3-font);
+  font-size: 1.05rem;
+  line-height: 1;
+  text-shadow: 1px 1px 0 #000;
+}
+.ow3-field-btn:hover,
+.ow3-field-btn.pad-hover,
+.ow3-field-btn:focus-visible {
+  color: #fff;
+  background: #1d2a5c;
+  outline: none;
+}
+.ow3-field-btn:disabled {
+  color: var(--ow3-disabled);
+  background: #10162e;
+}
+.ow3-stepper {
+  display: inline-flex;
+}
+.ow3-stepper .ow3-field {
+  width: 64px;
+  text-align: center;
+}
+.ow3-field-row {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.ow3-field-row > .ow3-field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Pulldown: a field that drops the kit's menu (.ow3-menu above) under itself. */
+.ow3-select {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.ow3-select__button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.ow3-select__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ow3-select__chevron {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: #aab3d6;
+  stroke-width: 2.5;
+}
+.ow3-select.is-open .ow3-select__button {
+  border-color: #ffcb2e;
+}
+.ow3-select.is-open .ow3-select__chevron,
+.ow3-select__button:hover .ow3-select__chevron {
+  color: #fff;
+}
+.ow3-select .ow3-menu {
+  top: calc(100% + 2px);
+  min-width: 100%;
+  right: auto;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.ow3-select .ow3-menu__item {
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+.ow3-select .ow3-menu__label {
+  font-size: 1rem;
+}
+.ow3-select .ow3-menu__item.is-selected {
+  color: #fff;
+}
+
+/* Checkbox */
+.ow3-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ow3-text);
+  font-family: var(--ow3-font);
+}
+.ow3-check input {
+  flex: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  background: rgb(0 0 0 / 0.62);
+  border: 1px solid #8a7a3a;
+  box-shadow: inset 0 0 0 1px #000;
+}
+.ow3-check input:checked {
+  background: radial-gradient(circle, #ffcb2e 0 34%, #7a5c08 38% 48%, rgb(0 0 0 / 0.62) 54%);
+}
+.ow3-check input:focus-visible {
+  outline: none;
+  border-color: #ffcb2e;
+}
+.ow3-check input:disabled + span {
+  color: var(--ow3-disabled);
+}
+
+/* Slider */
+.ow3-slider {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  margin: 0;
+  background: linear-gradient(#000, #1a2350);
+  border: 1px solid #55608c;
+  outline: none;
+}
+.ow3-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 24px;
+  background: linear-gradient(#ffe27a, #b98a10);
+  border: 1px solid #000;
+  box-shadow: 0 0 0 1px #5c4306;
+}
+.ow3-slider::-moz-range-thumb {
+  width: 14px;
+  height: 24px;
+  background: linear-gradient(#ffe27a, #b98a10);
+  border: 1px solid #000;
+  border-radius: 0;
+}
+.ow3-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 1px #ffcb2e;
+}
+
+/* List: a scrolling column of rows, in groups, the selected one blooming blue. */
+.ow3-list {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: #55608c rgb(0 0 0 / 0.4);
+  background: rgb(0 0 0 / 0.55);
+  border: 1px solid #55608c;
+  box-shadow: inset 0 0 0 1px #000;
+  font-family: var(--ow3-font);
+  outline: none;
+}
+.ow3-list:focus-visible {
+  border-color: #ffcb2e;
+}
+.ow3-list__group {
+  padding: 6px 10px 3px;
+  color: #8f98bd;
+  font-size: 0.78rem;
+}
+.ow3-list__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  color: var(--ow3-gold);
+  text-shadow: 1px 1px 0 #000;
+}
+.ow3-list__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ow3-list__note {
+  flex: none;
+  color: #aab3d6;
+  font-size: 0.8rem;
+}
+.ow3-list__row:hover,
+.ow3-list__row.pad-hover {
+  color: #fff;
+}
+.ow3-list__row.is-selected {
+  color: #fff;
+  background: radial-gradient(ellipse 75% 120% at 50% 50%, rgb(70 110 200 / 0.6), rgb(40 70 150 / 0.25) 60%, transparent 95%);
+}
+.ow3-list__empty {
+  padding: 10px;
+  color: var(--ow3-text-dim);
+  font-size: 0.86rem;
+}

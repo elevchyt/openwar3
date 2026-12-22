@@ -313,7 +313,7 @@ const isRect = (o: unknown): o is RectObj =>
 const isRegion = (o: unknown): o is RegionObj => !!o && Array.isArray((o as RegionObj).edits);
 
 /** The region pump's incremental re-test (Interpreter.pumpRegions). On, unless a test turns it
- *  off to compare it against re-testing every unit (tools/jass-region-pump-test.cjs). */
+ *  off to compare it against re-testing every unit (tools/tests/jass-region-pump-test.cjs). */
 export const RegionDiff = { enabled: true };
 
 /** An enter/leave registration's region, resolved for the pump (Interpreter.regionShape): a
@@ -371,6 +371,8 @@ const MAX_CALL_DEPTH = 3000; // deep enough for blizzard.j; a backstop against r
  *  handler) before the next waits for the frame's pump. Ours, not the game's: a backstop, like
  *  MAX_CALL_DEPTH, for a handler that answers every order with another. */
 const ORDER_EVENT_NESTING = 16;
+/** …and for a death event whose handler kills somebody with `UnitDamageTarget`. Ours. */
+const DEATH_EVENT_NESTING = 8;
 /**
  * A thread's op budget. The game runs a thread for a fixed number of bytecode OPERATIONS
  * (300 000 — Hive's op-limit threads, the reason vJass libraries "reset the op limit" through
@@ -535,6 +537,8 @@ export class Interpreter {
   inputTap: ((e: ScriptInput) => void) | null = null;
 
   private depth = 0;
+  /** How deep in one another's death events we are (flushDeathEvents). */
+  private deathNesting = 0;
   /** This VM runs a computer player's `.ai` script (src/ai/scriptAi.ts) rather than a map: it
    *  owns `common.ai`'s `Sleep` and `StartThread` as thread natives (AI_THREAD_NATIVES). */
   aiScript = false;
@@ -567,8 +571,27 @@ export class Interpreter {
         if (events?.length) this.pumpItemEvents(events as ItemEvent[]);
       },
       flushSpellEvents: () => {
+        if (this.aiScript) return; // the map's events, not this VM's (see flushOrderEvents)
         const events = this.rt.hooks?.drainSpellEvents?.();
         if (events?.length) this.pumpSpellEvents(events as SpellEvent[]);
+      },
+      flushDeathEvents: () => {
+        // Not from a computer's `.ai` VM (see flushOrderEvents below), and no deeper than a kill
+        // answered by a kill DEATH_EVENT_NESTING times: the rest wait for the frame's pump.
+        if (this.aiScript || this.deathNesting >= DEATH_EVENT_NESTING) return;
+        const deaths = this.rt.hooks?.drainDeathEvents?.();
+        if (!deaths?.length) return;
+        this.deathNesting++;
+        try {
+          this.pumpUnitDeaths(deaths as DeathEvent[]);
+        } finally {
+          this.deathNesting--;
+        }
+      },
+      flushUnitNews: () => {
+        if (this.aiScript) return;
+        const events = this.rt.hooks?.drainUnitNews?.();
+        if (events?.length) this.pumpUnitNews(events as UnitNewsEvent[]);
       },
       flushOrderEvents: () => {
         // A computer's `.ai` VM shares the map's engine hooks (render/mapViewer.ts
@@ -3357,11 +3380,15 @@ export class Interpreter {
    *     "level"). `GetEventPlayerChatStringMatched` hands back the registered string so the
    *     action can cut it out and keep the parameter.
    *
-   * An EMPTY `chatString` with exactMatchOnly false is in every message, so it catches
-   * everything the player says — the documented idiom for "give me all of this player's chat".
+   * An EMPTY `chatString` catches everything the player says — the documented idiom for "give me
+   * all of this player's chat" — and with exactMatchOnly TRUE as well: "an empty string fires on
+   * every message" (Hive "Game & Editor — Facts Megathread" fact 94, in the 108-fact numbering of
+   * 2026-12-19, measured on Reforged 3.0.1).
    *
-   * The comparison is case-SENSITIVE, as WC3's is: a map registering "-ap" is not answered by
-   * "-AP", and maps that want both register both.
+   * The comparison IGNORES CASE, as WC3's does: Founders of the North registers "-skip" and
+   * "-hunting" and tells its players to type "-Skip" and "-Hunting". What the action reads
+   * back keeps its case — `GetEventPlayerChatString` is the line as typed and
+   * `GetEventPlayerChatStringMatched` the string as registered.
    */
   firePlayerChat(player: number, message: string): void {
     const responses = new Map<string, JassValue>([
@@ -3377,7 +3404,8 @@ export class Interpreter {
       if (who?.k === "handle" && (this.rt.data<JassPlayer>(who)?.index ?? -1) !== player) continue;
       const pattern = reg.params[1]?.k === "string" ? reg.params[1].s : "";
       const exact = reg.params[2]?.k === "bool" && reg.params[2].b;
-      if (exact ? message !== pattern : !message.includes(pattern)) continue;
+      const said = message.toLowerCase(), want = pattern.toLowerCase();
+      if (want && (exact ? said !== want : !said.includes(want))) continue;
       const trig = this.rt.handles.get(reg.trigId) as TriggerObj | undefined;
       if (!trig) continue;
       // The MATCHED string is per-registration, so it is added here rather than above.

@@ -3,7 +3,7 @@
 //
 // Everything here is the MAP's: an id, a number or a rule read off its `war3map.j`, `war3map.w3u`
 // and `war3map.w3a`, named beside the trigger or object it came from. Nothing here is a tuning
-// value — those are profile.ts's, and they are ours. tools/ai-plus-grandprix-test.cjs reads the
+// value — those are profile.ts's, and they are ours. tools/tests/ai-plus-grandprix-test.cjs reads the
 // running script's own globals back and compares them against this file, so a table that drifted
 // from the map fails there rather than in a race.
 

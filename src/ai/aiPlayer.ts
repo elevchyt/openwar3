@@ -1357,7 +1357,7 @@ export class AiPlayer {
       // 700/375 rather than the 315/190 the upgrade is charged. A row the loop cannot afford
       // HALTS it, so the ladder spent most of the opening stopped at a price it would never
       // actually have been asked for, with the Barracks, the upgrades and the army rows all
-      // underneath it. Measured headless (tools/ai-plus-ladder-test.cjs): a Normal computer of
+      // underneath it. Measured headless (tools/tests/ai-plus-ladder-test.cjs): a Normal computer of
       // every race halted on the tier row for four passes in five over the first two minutes.
       for (const b of this.upgradeSources(id, town)) {
         const from = this.host.registry.get(b.typeId);

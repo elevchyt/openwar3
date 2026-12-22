@@ -21,11 +21,11 @@
 // threads on group enumeration), and consistent with blizzard.j, which always enums into
 // a freshly created or explicitly cleared group.
 //
-// Sim difference worth knowing: our sim drops a unit from `SimWorld.units` the moment it
-// dies (it becomes a corpse), so an enum only ever sees LIVING units. WC3 also enumerates
-// dead-but-not-decayed bodies — which is why so much GUI code filters on
-// `IsUnitAliveBJ(GetFilterUnit())`. That filter still works here (a dead unit's
-// GetUnitState reads 0), it just has nothing to reject.
+// An enumeration also lists the DEAD whose bodies have not decayed, after the living (Hive
+// "Game & Editor — Facts Megathread" fact 31, in the 108-fact numbering of 2026-12-19, measured
+// on Reforged 3.0.1) — which is why so much GUI code filters on `IsUnitAliveBJ(GetFilterUnit())`.
+// Our sim drops a unit from `SimWorld.units` the moment it dies, so the bodies come from its
+// corpses (jassHooks.ts `corpseSnapshots`), each under the handle the unit had alive.
 
 import { orderIdToString, orderStringToId } from "../orders";
 import { evalBoolExpr, type BoolExpr, type JassPlayer, type JassUnit, type NativeCtx, type RectObj, type Runtime, type UnitSnapshot } from "../runtime";
@@ -322,13 +322,14 @@ export function registerGroupNatives(rt: Runtime): void {
   def(rt, "GroupImmediateOrderById", (c, a) => byId(c, a[0], a[1], "immediate", 0, 0, JNULL));
   def(rt, "GroupPointOrder", (c, a) => byName(c, a[0], a[1], "point", asNum(a[2]), asNum(a[3]), JNULL));
   def(rt, "GroupPointOrderById", (c, a) => byId(c, a[0], a[1], "point", asNum(a[2]), asNum(a[3]), JNULL));
+  // …and none at a null or removed location (see IssuePointOrderLoc).
   def(rt, "GroupPointOrderLoc", (c, a) => {
     const l = c.rt.data<{ x: number; y: number }>(a[2]);
-    return byName(c, a[0], a[1], "point", l?.x ?? 0, l?.y ?? 0, JNULL);
+    return l ? byName(c, a[0], a[1], "point", l.x, l.y, JNULL) : jBool(false);
   });
   def(rt, "GroupPointOrderByIdLoc", (c, a) => {
     const l = c.rt.data<{ x: number; y: number }>(a[2]);
-    return byId(c, a[0], a[1], "point", l?.x ?? 0, l?.y ?? 0, JNULL);
+    return l ? byId(c, a[0], a[1], "point", l.x, l.y, JNULL) : jBool(false);
   });
   def(rt, "GroupTargetOrder", (c, a) => byName(c, a[0], a[1], "target", 0, 0, a[2]));
   def(rt, "GroupTargetOrderById", (c, a) => byId(c, a[0], a[1], "target", 0, 0, a[2]));

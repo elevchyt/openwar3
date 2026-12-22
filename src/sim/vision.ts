@@ -65,8 +65,10 @@ export enum JassFogState {
 /** The radius a unit sees with THIS instant: its day sight by day, its night sight after dark.
  *  A 0 is an answer, not missing data — a type the game gives no sight (a Gold Mine, a Locust)
  *  or a unit a script blinded (`BlzSetUnitRealField(u, UNIT_RF_SIGHT_RADIUS, 0)`) lifts no fog
- *  at all. Its OWNER still sees it, because the fog never hides a player's own units
- *  (Viewpoint.fogHides); that is how a map's 0-sight dummy units work in the original. Only a
+ *  at all. Its OWNER still sees it wherever the black mask is off, because the fog never hides
+ *  a player's own units on explored ground (Viewpoint.fogHides); that is how a map's 0-sight
+ *  dummy units work in the original. On UNEXPLORED ground it is not drawn at all (probed on the
+ *  real client — `reveal`'s zero-radius case). Only a
  *  value that is not a number — a unit built with no sight on it — falls back. A type whose
  *  DATA has no sight is given one where it is born (`bornSight`, data/units.ts), never here.
  *  The one reader for the sim (acquisition, the dying reveal) and the fog alike, so the two
@@ -120,7 +122,7 @@ export function fogStateOf(jassState: number): FogState {
  * and `clear` already account for.
  *
  * DETERMINISM. A replay writes exactly the cell list the cast produced, so a cached rebuild and
- * an uncast one are the same grid to the byte. `tools/sim-vision-cache-test.cjs` asserts that
+ * an uncast one are the same grid to the byte. `tools/tests/sim-vision-cache-test.cjs` asserts that
  * against the real map rather than trusting it.
  */
 /** Cells the position-keyed layer may hold before it drops its least recently used footprint —
@@ -147,7 +149,7 @@ export class SightStamps {
    *
    * It exists for the same reason `TerrainCull.enabled` does: a claim about how much something
    * costs has to be measurable in the running game, on the same match state, at the same moment,
-   * rather than inferred from a benchmark's model of one. `tools/sim-vision-cache-test.cjs`
+   * rather than inferred from a benchmark's model of one. `tools/tests/sim-vision-cache-test.cjs`
    * takes the synthetic measurement; this takes the real one.
    */
   enabled = true;
@@ -323,7 +325,7 @@ export class VisionMap {
 
   /** Share one sight-footprint cache with every other viewpoint on this map (SightStamps).
    *  Without one, every reveal is cast from scratch, which is exactly what the uncached arm of
-   *  `tools/sim-vision-cache-test.cjs` measures against. */
+   *  `tools/tests/sim-vision-cache-test.cjs` measures against. */
   setSightStamps(stamps: SightStamps | null): void {
     this.stamps = stamps;
   }
@@ -410,7 +412,7 @@ export class VisionMap {
     if (this.revealAll) return FogState.Visible;
     // A missing or NaN radius is a POINT, not a cue to answer Unexplored: `undefined <= 0` is
     // false, every span below then comes out NaN, the loops never run, and a building standing
-    // beside the scout read as never seen (what tools/sim-minimap-test.cjs tripped on).
+    // beside the scout read as never seen (what tools/tests/sim-minimap-test.cjs tripped on).
     if (!(radius > 0)) return this.stateAt(wx, wy);
     // Spans computed inline rather than through `cellSpan`, which hands back a tuple. This is
     // the hottest call in the renderer's fog pass — asked for every doodad on the map, and
@@ -421,7 +423,14 @@ export class VisionMap {
     const x1 = spanHi(wx + radius, this.originX, this.width);
     const y0 = spanLo(wy - radius, this.originY);
     const y1 = spanHi(wy + radius, this.originY, this.height);
-    let best = FogState.Unexplored;
+    // The cell the point itself is in always counts. The spans take only the cells whose
+    // CENTRES fall inside the box, so a radius under half a cell, centred on a cell CORNER,
+    // took none at all and answered Unexplored with the scout standing beside it — Founders of
+    // the North's wheat field (`h009`, collision 0, so the default 16) sits on the grid like
+    // every 4x4 footprint, was never "seen", and was not drawn until its 120 s of growing were
+    // up: the tutorial's planting showed bare ground.
+    let best = this.stateAt(wx, wy);
+    if (best === FogState.Visible) return best;
     for (let cy = y0; cy <= y1; cy++) {
       for (let cx = x0; cx <= x1; cx++) {
         const s = this.cellState(cx, cy);
@@ -505,6 +514,23 @@ export class VisionMap {
     const ucy = Math.floor((wy - this.originY) / VISION_CELL);
     if (!this.inBounds(ucx, ucy)) return;
     const R = Math.round(radius / VISION_CELL);
+    // A sight of NOTHING (`usid`/`usin` 0 — a dummy, or With Courage to Battle's alchemy table
+    // shut in a sealed dungeon) lights its own cell only where the black mask is already off:
+    // it sees what is already known, and lifts the mask nowhere. Measured on the real 1.30.4
+    // client (2026-12-19, a 0-sight Footman of Player 0's on Echo Isles): placed on unexplored
+    // ground it stayed `IsUnitMasked` and was drawn neither on the map nor on the minimap for
+    // as long as it stood there, while the same unit in a rect made FOGGED read
+    // `IsUnitVisible`. Lit here unconditionally, the cell explored itself and the table it
+    // stood on was on the player's screen from the first frame. Kept out of the footprint
+    // cache: the answer depends on THIS viewpoint's own explored layer.
+    if (R === 0) {
+      const i = ucy * this.width + ucx;
+      if (this.explored[i]) {
+        this.visible[i] = 1;
+        this.seen[i] = 1;
+      }
+      return;
+    }
     // Has this unit already lit this exact cell with this exact sight — for ANY viewpoint on this
     // map? Then the answer is a list of cells rather than a few thousand ray steps. (Switched
     // off, this bypasses the cache COMPLETELY rather than always missing: a miss still records
@@ -592,23 +618,37 @@ export class VisionMap {
         this.lit(i);
       }
       // Then this cell's BLOCK height (terrain + any tree) raises the horizon for
-      // everything beyond it along this ray.
+      // everything beyond it along this ray — but only a cell that stands ABOVE the eye.
+      // Ground at or below the viewer's own level hides nothing: high ground sees the low
+      // ground under it out to its whole radius, however far back from the edge it stands.
+      // Raised by level ground too, the horizon put everything below a ledge in shadow for
+      // seven times the viewer's distance from it, so a pit was seen only from its rim —
+      // Founders of the North's obelisks stand in sunken ponds and went dark (no hover, no
+      // click) to a hero two steps back from the fence.
       const aBlock = (block[i] - eyeH) / dWorld;
-      if (aBlock > maxAngle) maxAngle = aBlock;
+      if (block[i] > eyeH && aBlock > maxAngle) maxAngle = aBlock;
     }
   }
 
-  /** Can a unit standing at (fromX, fromY) SEE the point (toX, toY)? One ray, the same
-   *  running-horizon rule `castRay` uses to paint the fog: every cell along the way
-   *  raises the horizon by its BLOCK height (terrain + trees), and the target is seen
-   *  only if its ground still rises to that horizon. This is what stops a creep from
-   *  aggroing a hero through a treeline — the fog already hid him, now the creep is
-   *  blind to him too (issue #45 follow-up).
+  /** Can a unit standing at (fromX, fromY), with a sight of `radius`, SEE the point
+   *  (toX, toY)? This is what stops a creep from aggroing a hero through a treeline — the
+   *  fog already hid him, now the creep is blind to him too (issue #45 follow-up).
+   *
+   *  The answer is the FOG's, to the cell: true exactly when `reveal` from that spot with that
+   *  sight would light the target's cell. It has to be, because the two are one fact said
+   *  twice — a unit standing lit in the watcher's own fog that the watcher "cannot see" is
+   *  drawn on one player's screen and ignored by the unit looking at it. That is what this
+   *  was: ONE ray to the target's cell, where the fog casts a fan to the sight ring and
+   *  lights a cell if ANY ray of the fan reaches it. Beside a tree the two parted, so
+   *  Founders of the North's White Fang stood idle with a hero 200 units off in plain view,
+   *  and dropped a fight the moment the hero stepped past a trunk. So this walks the fan's
+   *  own rays — only the ones that pass through the target's cell, which near the eye is
+   *  several — under `castRay`'s own rule.
    *
    *  `flying` (either end airborne) skips the test: a flyer looks over the treeline,
    *  and a flyer is seen over it. With no height field installed (headless sim, no
    *  terrain) nothing blocks. */
-  hasLineOfSight(fromX: number, fromY: number, toX: number, toY: number, flying = false): boolean {
+  hasLineOfSight(fromX: number, fromY: number, toX: number, toY: number, radius: number, flying = false): boolean {
     const ground = this.ground;
     const block = this.block;
     if (flying || !ground || !block) return true;
@@ -616,9 +656,43 @@ export class VisionMap {
     const [tcx, tcy] = this.worldToCell(toX, toY);
     if (!this.inBounds(ox, oy) || !this.inBounds(tcx, tcy)) return true;
     if (ox === tcx && oy === tcy) return true; // same cell — always sees itself
+    const a = tcx - ox;
+    const b = tcy - oy;
+    // The ring the fog casts to (revealLineOfSight). Whether the target is within the sight
+    // at all is the caller's question, asked in world units and with the target's own body
+    // counted; a target whose cell falls just past the ring is given a ring that reaches it.
+    const R = Math.max(Math.round(radius / VISION_CELL), Math.ceil(Math.sqrt(a * a + b * b)));
     const eyeH = ground[oy * this.width + ox] + EYE_BONUS;
-    const dx = tcx - ox;
-    const dy = tcy - oy;
+    // A ray to the ring's top or bottom edge moves one ROW a step, so it is in the target's
+    // row at step |b| and in the target's cell when its column there is `a`; a ray to a side
+    // edge likewise, a column a step. `t` is where on that edge the ray is aimed.
+    if (b !== 0 && this.fanSees(ox, oy, a, b, R, eyeH, false)) return true;
+    if (a !== 0 && this.fanSees(ox, oy, b, a, R, eyeH, true)) return true;
+    return false;
+  }
+
+  /** The rays of one pair of the fan's edges that pass through the target cell: `along` is
+   *  the target's offset on the axis the ray steps a whole cell in, `across` the other.
+   *  `side` swaps the axes (the left/right edges). */
+  private fanSees(ox: number, oy: number, across: number, along: number, R: number, eyeH: number, side: boolean): boolean {
+    const s = Math.abs(along);
+    const dir = along > 0 ? R : -R;
+    // floor(0.5 + t·s/R) === across  ⇔  t ∈ [(across − 0.5)·R/s, (across + 0.5)·R/s)
+    // — one wider each way, because castRay ADDS its step s times and the sum drifts by a
+    // few ulps from this product; a ray that does not pass through the cell reaches nothing.
+    const lo = Math.max(-R, Math.ceil(((across - 0.5) * R) / s) - 1);
+    const hi = Math.min(R, Math.ceil(((across + 0.5) * R) / s));
+    for (let t = lo; t <= hi; t++) {
+      if (side ? this.rayReaches(ox, oy, dir, t, ox + along, oy + across, eyeH) : this.rayReaches(ox, oy, t, dir, ox + across, oy + along, eyeH)) return true;
+    }
+    return false;
+  }
+
+  /** `castRay` toward the ring cell at offset (dx, dy), stopped at the target cell: does the
+   *  ray light it? Step for step the same walk, so the same cells raise the horizon. */
+  private rayReaches(ox: number, oy: number, dx: number, dy: number, tcx: number, tcy: number, eyeH: number): boolean {
+    const ground = this.ground!;
+    const block = this.block!;
     const steps = Math.max(Math.abs(dx), Math.abs(dy));
     const ix = dx / steps;
     const iy = dy / steps;
@@ -639,9 +713,9 @@ export class VisionMap {
       // (Its own block height is irrelevant — a unit under a tree is not hidden by it.)
       if (cx === tcx && cy === tcy) return (ground[i] - eyeH) / dWorld >= maxAngle - ANGLE_EPS;
       const aBlock = (block[i] - eyeH) / dWorld;
-      if (aBlock > maxAngle) maxAngle = aBlock;
+      if (block[i] > eyeH && aBlock > maxAngle) maxAngle = aBlock; // only what stands above the eye (castRay)
     }
-    return true;
+    return false; // float drift carried the ray past the cell it was picked for
   }
 
   worldToCell(wx: number, wy: number): [number, number] {

@@ -40,6 +40,21 @@
   !insertmacro MUI_PAGE_WELCOME
 !macroend
 
+; The HEADLESS TEST TOOL (docs/headless-tests.md) is found in the app's OWN folder and nowhere
+; else: "OpenWar3 Headless Tests.exe" beside OpenWar3.exe, wearing the tool's icon (the wordmark
+; with a flask, build/headless-tests.ico from tools/make-icon.mjs). No Start Menu entry and no
+; desktop shortcut, by the developer's choice. The launcher is its own small NSIS program
+; (packaging/headless-tests-launcher.nsi), compiled before this script by the build's `afterPack`
+; hook (packaging/after-pack.cjs) with the same makensis — so it is rebuilt with every installer and
+; never kept in the repo. Only the 64-bit app gets it: the 32-bit one refuses the tool
+; (electron/main.mjs), and a launcher that silently does nothing is worse than none. The
+; uninstaller's `RMDir /r $INSTDIR` takes it away with the app.
+!macro customInstall
+  ${If} ${RunningX64}
+    File "/oname=$INSTDIR\OpenWar3 Headless Tests.exe" "${PROJECT_DIR}/build/headless-tests-launcher.exe"
+  ${EndIf}
+!macroend
+
 !else
 
 ; The uninstaller removes $INSTDIR whole (`RMDir /r`). An older installer put the app INSIDE the

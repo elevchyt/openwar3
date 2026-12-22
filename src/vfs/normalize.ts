@@ -25,9 +25,11 @@ import { buildFingerprint } from "./mpqEra";
 //   • A TABLE it never shipped: made from nothing, from the header the edits carry (`create`).
 //   • A COLUMN its SLK never had (1.30 added `legacyScale`): added by the rewrite (`grow`).
 //
-// What is NOT normalized is ART, WORDING and SCRIPTS — a build's own models and textures, its
+// What is NOT normalized here is ART, WORDING and SCRIPTS — a build's own models and textures, its
 // own tooltips, its own `common.j`/`Blizzard.j`. None is game data, and stating any of them
-// would mean shipping Blizzard's bytes (AGENTS.md, legal boundary). Art a later build added is
+// would mean shipping Blizzard's bytes (AGENTS.md, legal boundary). The scripts' SHAPE — their
+// numbers, and the declarations a build lacks — is put right as they are read instead
+// (src/jass/scriptShape.ts). Art a later build added is
 // answered by the fallback art instead (src/vfs/fallbackArt.ts).
 //
 // It sits UNDER `PatchDataSource`, so the later patches are laid over 1.30.4's tables exactly as

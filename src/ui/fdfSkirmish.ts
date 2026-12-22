@@ -23,6 +23,7 @@ import {
   forceGroups, labelOf, slotOption, slotOptionValue, slotOptionsFor, teamOptions, type Group,
 } from "./playerSlots";
 import { widescreen } from "./widescreen";
+import { nameComputerPlus } from "./aiNames";
 
 // The Custom Game screen (issue #61), built from UI\FrameDef\Glue\Skirmish.fdf: the map
 // list, the player-slot rows, the map-info pane, and Start Game / Cancel.
@@ -614,6 +615,8 @@ function toConfig(
   // The map's neutral/rescuable players had no row to be seated in and are in the match all
   // the same — they own units, and the map's name for them is what a hover reads (see
   // MapInfo.neutralPlayers).
+  // Every Computer+ seat plays under a made name, "AI_WarmTheory" (ui/aiNames.ts).
+  playing.splice(0, playing.length, ...nameComputerPlus(playing));
   for (const p of info.neutralPlayers) {
     playing.push({ id: p.id, controller: p.controller, race: p.defaultRace, team: p.team, startX: p.startX, startY: p.startY, name: p.name });
   }

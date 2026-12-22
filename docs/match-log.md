@@ -29,7 +29,10 @@ File name: `<local date>_<time>_<map>.log`, e.g. `2026-10-25_14-03-22_Echo-Isles
 
 ## What a log says
 
-A header (`#` lines): the map, version, edition, patch level, mode, game speed, seed, and every
+A header (`#` lines): the map, version, the Warcraft III build the player's folder is (`warcraft iii:
+1.29.2 (MPQ, .build.info 1.29.2.9232-legacy-tft, played as 1.30.4)` — `installedBuild`, vfs/loader.ts;
+a 1.29 install reads its scripts differently, docs/versions.md), edition, patch level, mode, game speed, seed (the one ROLLED when the match named none, as
+`seed: 1234567 (random)` — the same number the dev tools' Seed row shows and copies), and every
 seat — `P1 Computer+ — orc, team 2, Computer+ (Insane)`. Then one line per event, stamped with
 the GAME clock, and `P<n>` wherever it is about a player — so `grep ' P1 '` is that player's
 whole match:
@@ -60,13 +63,54 @@ army, buildings), one per Computer+ seat, and a PERF line (frame rate, speed, un
 close is the score screen as text — result, unit/hero/resource score, units produced/killed,
 largest army, gold, lumber, upkeep lost, tech %, heroes.
 
+## Combat
+
+Every blow that takes life is counted, by the player who DEALT it and by what kind of blow it was.
+Each 30-second STATUS block then carries one COMBAT line per player: what it dealt, most damage
+first, and what it took.
+
+```
+[07:30] COMBAT P0 dealt 1471 in 62 hits: melee 54 hits 1315 dmg (3 kills), missile 8 hits 156 dmg · took 685 in 34 hits
+[07:30] COMBAT P1 dealt 1254 in 71 hits: missile 70 hits 1227 dmg (2 kills), Impale 2 hits 102 dmg · took 750 in 78 hits
+```
+
+The headless test tool can also write every blow on its own line (its **Combat log** output,
+`MatchLogSink.combat`). The runner files those lines apart, in `.combat.log` (docs/headless-tests.md):
+
+```
+[07:34.6] HIT P0 Crypt Lord#146 -> P1 Demon Hunter#136 Impale 42.0 hp 354->312
+[06:50.8] HIT creep Renegade Wizard#87 -> P0 Skeleton Warrior#174 Purge 200.0 hp 180->0 KILL
+```
+
+A HIT line reads as follows:
+
+- **The stamp** is to a tenth of a game second.
+- **The two units** are each the owner, the name and the sim's unit id.
+- **The kind** is one of these:
+  - `melee`, `missile` or `splash`: an attack;
+  - `cleave`, `pulverize`, `orb` or `on-hit`: what rides a melee swing;
+  - `thorns` or `spiked barricades`: what a struck unit or building hands back;
+  - a spell, **by its name**: anything that lands while the spell's handler runs;
+  - `effect`: everything else, such as a burn, an aura or damage that lands over time.
+- **The amount** is the life that came OFF, after armour, the mana shield and every reduction.
+
+What it does not see: the few effects that spend `hp` directly instead of landing a blow (some
+drains and damage-over-time ticks), and a spell whose damage lands LATER than its handler (a
+Blizzard wave, an Inferno meteor). Those are counted as `effect` rather than by the spell's name.
+
+It is the match log's second hook, `SimWorld.damageObserver`, called in `landDamageInner` right
+after the life comes off. The kind is the sim's `blowKind`, which the attack paths set around
+themselves. The hook is read-only and null in any world nobody is recording.
+
 ## How it stays light
 
 - **It looks once a game-second, by diffing.** It walks the unit table and compares it with what
   it saw a second earlier — births, a building's `constructionLeft` reaching 0, a type change, a
-  hero's level, a research level — instead of hooking the sim's internals. The ONE hook is a
-  death (`SimWorld.deathObserver`), because only the moment of death knows the killer. It never
-  measures a frame; that is the opt-in perf recorder's job.
+  hero's level, a research level — instead of hooking the sim's internals. The two hooks are a
+  death (`SimWorld.deathObserver`), because only the moment of death knows the killer, and a
+  blow (`SimWorld.damageObserver`, "Combat" above), because a blow leaves nothing to diff. It is
+  asked once a sim STEP (cheap between seconds), so a frame of many boosted steps still stamps
+  every second on time. It never measures a frame; that is the opt-in perf recorder's job.
 - **Lines are buffered and flushed every 5 s** (and on `pagehide`), so a crash loses at most
   five seconds — the matches worth reading are often the ones that ended badly.
 - **About 1 MB per file.** `logStore` rolls a match that writes more into `<name>.part2.log`,

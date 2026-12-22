@@ -1,6 +1,7 @@
 import { BlpImage } from "mdx-m3-viewer/dist/cjs/parsers/blp/image";
 import { DdsImage } from "mdx-m3-viewer/dist/cjs/parsers/dds/image";
 import TgaImage from "mdx-m3-viewer/dist/cjs/parsers/tga/image";
+import { FX_CANVAS } from "./mobilePerf";
 
 // Decode BLP1 bytes into DOM-usable images (plan §10: HUD chrome/icons come
 // from the real game files when an install is mounted).
@@ -10,6 +11,12 @@ export interface BlpOptions {
    *  and undead menu button faces. Opt-in, and only the UI chrome opts in: see reviveDeadAlpha. */
   reviveDeadAlpha?: boolean;
 }
+
+/** On a PHONE the decoded image's canvas stays in memory, not on the GPU (render/mobilePerf.ts
+ *  `FX_CANVAS`): it is read back (a data URL) or drawn into another canvas, never shown, and each
+ *  GPU-backed one was a surface the browser's GPU thread made and read back — the icon warmer's
+ *  sixty a second took a frame's worth of that thread's time. The desktop is left as it was. */
+const CPU_CANVAS = FX_CANVAS;
 
 export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanvasElement | null {
   // A map may import its art as TARGA under any name a texture is asked for by — an item icon
@@ -25,7 +32,7 @@ export function blpToCanvas(bytes: Uint8Array, opts: BlpOptions = {}): HTMLCanva
     const canvas = document.createElement("canvas");
     canvas.width = data.width;
     canvas.height = data.height;
-    canvas.getContext("2d")!.putImageData(data, 0, 0);
+    canvas.getContext("2d", CPU_CANVAS)!.putImageData(data, 0, 0);
     return canvas;
   } catch {
     return null;
@@ -51,7 +58,7 @@ function ddsToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
+    canvas.getContext("2d", CPU_CANVAS)!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
     return canvas;
   } catch {
     return null;
@@ -69,7 +76,7 @@ export function tgaToCanvas(bytes: Uint8Array): HTMLCanvasElement | null {
     const canvas = document.createElement("canvas");
     canvas.width = data.width;
     canvas.height = data.height;
-    canvas.getContext("2d")!.putImageData(data, 0, 0);
+    canvas.getContext("2d", CPU_CANVAS)!.putImageData(data, 0, 0);
     return canvas;
   } catch {
     return null;

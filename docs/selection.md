@@ -128,7 +128,9 @@ Other rules the box keeps:
   (`ownSelectionByKind`). An additive (Shift) box may only join a selection of its own kind,
   and a foreign body joins **nothing** — there is no group for it to be the second member of.
 - **A foreign body passes the same fog gate a click does** — `drawnFromMemory` — so an explored
-  but unseen enemy building cannot be boxed any more than it can be clicked.
+  but unseen enemy building cannot be boxed any more than it can be clicked. A DESTRUCTIBLE (a
+  barrel, a cage, a gate) passes it too: drawn in explored fog, hovered and selected only in
+  sight. A right-click or an armed Attack does reach it there (`fogOrderable`). It never wears a health bar, and its panel prints no life.
 - The live marquee **previews exactly what the release will take**, each ring in its own
   allegiance colour (`ringAllegiance`), so the one enemy a box may take previews red rather
   than pretending to be a unit you command.
@@ -166,7 +168,7 @@ focused (Tab / Shift+Tab, or a click on a grid icon). Ctrl bends both halves of 
 | shape extraction + the ray tests | [`src/render/modelCollision.ts`](../src/render/modelCollision.ts) |
 | `pickAt` / `pickVolumes` / `boxSweep` / `boxPicks` | [`src/game/rts.ts`](../src/game/rts.ts) |
 | the wireframe overlay | `pushColliderVolume` in [`src/render/mapViewer.ts`](../src/render/mapViewer.ts) |
-| headless test | `tools/render-model-pick-test.cjs` (`pnpm sim:test`) |
+| headless test | `tools/tests/render-model-pick-test.cjs` (`pnpm sim:test`) |
 
 ---
 

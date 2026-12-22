@@ -91,7 +91,7 @@ Hotkey=X,Y,Z` is the three ranks of the human melee upgrade, and `Tip=` takes th
 player's — hand-edited, or written by one of the hotkey generators everybody uses — and it is
 merged straight onto the game's own data tables. A blanket merge would let it rewrite a damage
 column. It may rebind and re-word; it may not change the game, and
-[`tools/custom-keys-test.cjs`](../tools/custom-keys-test.cjs) pins that.
+[`tools/tests/custom-keys-test.cjs`](../tools/tests/custom-keys-test.cjs) pins that.
 
 ### Where it is merged
 
@@ -200,7 +200,7 @@ unit's command card, and the selected button's key.
   saved keys last for the session and the editor says so. Either way the text becomes the file
   the next match reads (`saveCustomKeys` → `setCustomKeys`).
 
-`tools/custom-keys-editor-test.cjs` pins the in-place writer, the re-gilding and the catalog.
+`tools/tests/custom-keys-editor-test.cjs` pins the in-place writer, the re-gilding and the catalog.
 
 ## Showing the key on the button
 

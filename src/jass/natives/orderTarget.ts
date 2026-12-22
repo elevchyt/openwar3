@@ -27,6 +27,7 @@ import type { JassValue } from "../values";
 import type { JassDestructable } from "./destructables";
 
 const STOP = orderStringToId("stop");
+const SMART = orderStringToId("smart");
 
 /**
  * Every order a SCRIPT gives one unit (`Issue*Order`, a group order's each member): issue it,
@@ -53,6 +54,11 @@ export function issueScriptOrder(c: NativeCtx, unitSimId: number, orderId: numbe
     ? issueTargetOrder(c, unitSimId, orderId, order, targetV)
     : hooks?.issueUnitOrder?.(unitSimId, orderId, order, kind, x, y, 0) ?? false;
   c.flushOrderEvents?.();
+  c.flushSpellEvents?.(); // …and a cast that was over at once (SimWorld.castAtOnce) says so now
+  // `IssuePointOrder(u, "smart", x, y)` "returns false, but the unit takes the order and walks"
+  // (Hive "Game & Editor — Facts Megathread" fact 70, in the 108-fact numbering of 2026-12-19,
+  // measured on Reforged 3.0.1).
+  if (kind === "point" && orderId === SMART) return false;
   return ok;
 }
 

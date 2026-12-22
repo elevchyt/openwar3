@@ -1,7 +1,7 @@
 // Azeroth Grand Prix, headless: the REAL `war3map.j` of `Maps\FrozenThrone\Scenario\
 // (8)AzerothGrandPrix.w3x` running in the real interpreter over a real `SimWorld`, on the map's
 // own terrain (war3map.w3e cliff levels) and pathing (war3map.wpm). Shared by
-// tools/ai-plus-grandprix-test.cjs; nothing here is the game's except what it reads out of the
+// tools/tests/ai-plus-grandprix-test.cjs; nothing here is the game's except what it reads out of the
 // developer's own install.
 //
 // What is real: the script (every trigger, timer and wait — the lap dialog, the cart picker, the

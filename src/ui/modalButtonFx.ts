@@ -1,3 +1,4 @@
+import { FX_CANVAS } from "../render/mobilePerf";
 import type MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 
 // `UI\Feedback\Autocast\UI-ModalButtonOn.mdx` — the sparkle WC3 lays over a button that is
@@ -153,7 +154,7 @@ export class ModalButtonFx {
   constructor(spark: HTMLCanvasElement | null, ramp: ModalRamp = SEG_COLOR) {
     this.frame.width = FX_SIZE;
     this.frame.height = FX_SIZE;
-    this.ctx = this.frame.getContext("2d")!;
+    this.ctx = this.frame.getContext("2d", FX_CANVAS)!;
     this.ramp = buildRamp(spark, ramp);
   }
 
@@ -165,7 +166,7 @@ export class ModalButtonFx {
     el.width = FX_SIZE;
     el.height = FX_SIZE;
     el.hidden = true;
-    this.overlays.push({ el, ctx: el.getContext("2d")! });
+    this.overlays.push({ el, ctx: el.getContext("2d", FX_CANVAS)! });
     return el;
   }
 

@@ -340,8 +340,26 @@ export class Authority {
     // matches, and cast it (autocast toggles flip the autocast instead of casting).
     const cast = this.castOrder(unitId, s, targetId, x, y);
     if (cast !== null) {
-      if (cast) this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+      if (cast) {
+        this.sim.dropStaleQueue(unitId);
+        this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+        this.sim.castAtOnce(unitId); // a dummy's cast is over before the call returns
+      }
       return cast;
+    }
+    // CANCEL is its id alone (851976; `OrderId("cancel")` is 0), and it undoes what the building is
+    // at — 75 % of an upgrade or a structure under construction, all of training or research, and
+    // "in a training queue it removes the last entry first" (Hive "Game & Editor — Facts
+    // Megathread" fact 71, in the 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1).
+    // The player's two buttons, refunds and all.
+    if (orderId === SPECIAL_ORDERS.cancel) {
+      const b = this.sim.units.get(unitId);
+      if (kind !== "immediate" || !b?.building) return false;
+      const done = b.building.constructionLeft > 0
+        ? this.dispatch(b.owner, { c: "cancelbuild", buildingId: unitId })
+        : this.dispatch(b.owner, { c: "canceltrain", buildingId: unitId, index: -1 });
+      if (done) this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+      return done;
     }
     let ok = false;
     if (kind === "point") {
@@ -386,7 +404,11 @@ export class Authority {
       if (s === "stop") (this.sim.stop(unitId), (ok = true));
       else if (s === "holdposition") ok = this.sim.issueHold(unitId);
     }
-    if (ok) this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+    if (ok) {
+      // "A normal order clears the queue" (fact 68, see queueUnitOrder), a script's as a player's.
+      this.sim.dropStaleQueue(unitId);
+      this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+    }
     return ok;
   }
 
@@ -485,35 +507,12 @@ export class Authority {
   }
 
   /**
-   * `BlzQueue…OrderById` (1.32) — a script's order that goes BEHIND what the unit is doing: the
-   * shift-queue. A unit with nothing to do simply takes it. Otherwise the engine's own orders
-   * are queued (move, attack-move, patrol, hold, attack, follow); an ABILITY's order has no
-   * queued form here and is REFUSED rather than issued in place of the order it was meant to
-   * follow — the caller asked for "after", and "instead" is a different thing.
+   * `BlzQueue…OrderById` (1.32) — a script's queued order, which starts AT ONCE and sends what the
+   * unit was doing behind it (SimWorld.interposeOrder has the measurement). So it is the plain
+   * order, given over a queue that is kept: an ability's order is as good as a move.
    */
   queueUnitOrder(unitId: number, orderId: number, order: string, kind: "immediate" | "point" | "target", x: number, y: number, targetId: number): boolean {
-    const u = this.sim.units.get(unitId);
-    if (!u) return false;
-    if (u.order === "idle" && !u.orderQueue.length) return this.issueUnitOrder(unitId, orderId, order, kind, x, y, targetId);
-    const s = order || orderIdToString(orderId);
-    if (kind === "point") {
-      if (s === "move" || s === "smart") return this.sim.queueOrder(unitId, { kind: "move", x, y });
-      if (s === "attack") return this.sim.queueOrder(unitId, { kind: "attackmove", x, y });
-      if (s === "patrol") return this.sim.queueOrder(unitId, { kind: "patrol", x, y });
-      return false;
-    }
-    if (kind === "target") {
-      const t = this.sim.units.get(targetId);
-      if (!t) return false;
-      if (s === "attack") return this.sim.queueOrder(unitId, { kind: "attack", targetId, force: true });
-      if (s === "smart") {
-        return this.sim.queueOrder(unitId, this.sim.hostile(u, t) ? { kind: "attack", targetId } : { kind: "follow", targetId });
-      }
-      if (s === "move") return this.sim.queueOrder(unitId, { kind: "follow", targetId });
-      return false;
-    }
-    if (s === "holdposition") return this.sim.queueOrder(unitId, { kind: "hold" });
-    return false;
+    return this.sim.interposeOrder(unitId, () => this.issueUnitOrder(unitId, orderId, order, kind, x, y, targetId));
   }
 
   /** `BlzGetUnitOrderCount` — the order under way, if any, plus what is queued behind it. */
@@ -932,7 +931,11 @@ export class Authority {
     if (!order || ORDER_IDS[order] !== undefined) return null; // a generic order
     const u = this.sim.units.get(unitId);
     if (!u) return null;
-    for (const ab of u.abilities) {
+    // LAST ADDED FIRST: "with two abilities of the same order on a unit, the one added last is
+    // cast" (Hive "Game & Editor — Facts Megathread" fact 49, in the 108-fact numbering of
+    // 2026-12-19, measured on Reforged 3.0.1).
+    for (let i = u.abilities.length - 1; i >= 0; i--) {
+      const ab = u.abilities[i];
       // GATHER is on a worker's ability list now (isHarvestCode — that is where its command
       // card button comes from), but it is not a CAST: its target is a resource node, which is
       // not a unit and is not something `issueCast` could ever be handed. Left in, a script's
@@ -952,7 +955,9 @@ export class Authority {
         return form === want ? true : this.sim.issueCast(unitId, ab.id, targetId, x, y);
       }
       // By the row's ID, not its code: two Channels on one hero answer to two different orders.
-      if (def.order === order) return this.sim.issueCast(unitId, ab.id, targetId, x, y);
+      if (def.order === order) {
+        return this.sim.holdCastWhileStunned(unitId, ab.id, targetId, x, y) || this.sim.issueCast(unitId, ab.id, targetId, x, y);
+      }
       // "…on"/"…off" are the autocast toggles (Heal's "autocastoff"/"autocaston").
       if (def.orderOn === order || def.orderOff === order) {
         const want = def.orderOn === order;

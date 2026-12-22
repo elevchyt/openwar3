@@ -212,7 +212,7 @@ export function totals(c: Coverage): Array<[Status, number, number]> {
   return order.map((s) => [s, by.get(s) ?? 0, c.actions ? (by.get(s) ?? 0) / c.actions : 0]);
 }
 
-/** The report as plain text — what tools/w3g-coverage.cjs prints. */
+/** The report as plain text — what tools/replay-converter/coverage.cjs prints. */
 export function report(c: Coverage, top = 60): string {
   const out: string[] = [];
   const pct = (n: number): string => (n * 100).toFixed(2).padStart(6) + "%";

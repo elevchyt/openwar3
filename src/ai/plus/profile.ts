@@ -171,7 +171,7 @@ export interface PlusProfile {
    * soldier standing outside those rows is on top of it: the opening Footmen a tier-2 mix no
    * longer names, the siege (`siegeLine`), the undead's Obsidian Statues (`always`) and the
    * anti-air (`antiAir`) — every one of which asks for its bodies with no reference to the
-   * ceiling. Measured over thirty headless minutes (tools/ai-plus-ladder-test.cjs) a Normal
+   * ceiling. Measured over thirty headless minutes (tools/tests/ai-plus-ladder-test.cjs) a Normal
    * computer with a 17-food ceiling stood on up to 31 food of soldiers, the most at the end of the
    * game, where each new tier had added its rows beside the last one's survivors (issue #210:
    * "build smaller armies even on late game"). With this on, those bodies are priced out of the

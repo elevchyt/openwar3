@@ -87,7 +87,7 @@ nothing in the air — and decides whether the attack instance is created at all
 line: *"Missile and Artillery-type attacks are unaffected by RMB."* So the widely repeated "a missile
 dies at base range + RMB" is folklore — there is no flight-distance cap in the data, and none is
 invented here. Implemented as `missileDisjointed` in `src/sim/world.ts`
-(`tools/sim-missile-disjoint-test.cjs`).
+(`tools/tests/sim-missile-disjoint-test.cjs`).
 
 **Invulnerability wipes status effects, and Mirror Image wipes even that.** Three rules that look
 alike and are not — `dispelUnit` keeps `undispellable`, `clearStatusForInvulnerable` keeps that plus
@@ -102,7 +102,7 @@ wipe, not a friendly cleanse. Mirror Image's total wipe **is** on Liquipedia, on
 undispellable debuffs (Thunder Clap, Doom, Acid Bomb, Shadow Strike, the breaths' DoT halves): *"The
 exception to the above is Blademaster Mirror Image which dispels even such effects."* That page is
 also where **Wisp Detonate** is recorded as the one dispel that reaches an invulnerable unit at all.
-Implemented in `src/sim/world.ts` (`tools/sim-invulnerability-test.cjs`).
+Implemented in `src/sim/world.ts` (`tools/tests/sim-invulnerability-test.cjs`).
 
 **[warcraft3.info](https://warcraft3.info/) articles** are another solid engine-behavior source. Its
 [Hero Experience](https://warcraft3.info/articles/232/hero-experience-in-warcraft-3-how-it-works)
@@ -251,5 +251,6 @@ canonical **1160 natives / 91 handle types** and blizzard.j the **923 library fu
 |---|---|---|
 | [**JASS Manual** (jass.sourceforge.net/doc)](https://jass.sourceforge.net/doc/) | A semi-formal, unofficial **language reference** — global declarations, types (arrays, casting), functions, statements, expressions, and a **formal BNF grammar**, plus an API browser | The precise spec for our `lexer.ts`/`parser.ts` (§7.0): grammar edge cases, array-size cap (1024), type-coercion rules, operator/precedence quirks. Explicitly **not** a beginner tutorial. Unofficial — cross-check any interpreter-behaviour claim against the real script running in the game |
 | [**Jassbot** (lep.nrw/jassbot)](https://lep.nrw/jassbot/) | A **Hoogle-style search engine over the JASS2 standard API** — indexes `common.j`, `blizzard.j`, `common.ai`; search by name *or by type signature* (`takes handle returns integer`) | Fast native/BJ lookup while implementing `natives/` — find a native by name, or discover all funcs of a given shape. Also has a CLI + open dataset on GitHub. It indexes **some** patch's scripts, not necessarily ours — confirm signatures against our mounted install before relying on them |
+| [**"Game & Editor — Facts Megathread"** (hiveworkshop 375905)](https://www.hiveworkshop.com/threads/375905/) by mdl | Over a hundred short findings about natives, orders, events, damage, UI and the editor, each **measured in the running game** (Reforged 3.0.x) with the build it was seen on | The best source we have for what a native does *inside the call*. **It was renumbered** when it grew from 69 facts to 108 (2026-12-19): a citation here with no numbering named uses the OLD numbers, a later one says "108-fact numbering". It is Reforged, so where 1.30.4's own data disagrees, the data wins. Last audited 2026-12-22, against the 20 December edit. |
 | [**thehelper.net "JASS: Basic Tutorial"** (view=25715)](https://world-editor-tutorials.thehelper.net/cat_usersubmit.php?view=25715) | A **beginner tutorial** — function calls, local/global variables (the `udg_` global prefix, `bj_`/`gg_` conventions), custom functions, comments (`//`), operators | Orientation for how hand-written and GUI-compiled map scripts are actually shaped (variable naming conventions we'll meet in `war3map.j`), not a spec. For depth defer to the JASS Manual above |
 | [**thehelper.net World Editor / Triggers tutorials**](https://world-editor-tutorials.thehelper.net/triggers.php) — [tutorial index](https://world-editor-tutorials.thehelper.net/cat_usersubmit.php) · [FAQ](https://world-editor-tutorials.thehelper.net/faq.php) | The most complete catalogue of **GUI trigger *semantics*** — what each Event / Condition / Action actually does (floating text, regions, unit groups, waits, camera, cinematics), i.e. the human meaning of the natives our interpreter runs | The reference the trigger work ([`triggers.md`](triggers.md), issue #33) leans on for *behaviour*: when a native's job isn't obvious from `common.j`, this explains what the corresponding GUI action is supposed to do. Older pages assume the classic WE; the *effect* is what we mirror, cross-checked against the real script + game. Fetch with a real browser `User-Agent` if a plain fetch is blocked |

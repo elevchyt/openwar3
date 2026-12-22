@@ -35,7 +35,7 @@ import { defenseTypeCode, defenseTypeFrom } from "../data/unitFieldCodes";
  * buffer, poseInterp.ts, draws between payload poses either way), hp/mana/speed round to integers (the HUD never
  * shows fractions), facing rounds to 1/65536 of a turn. Time-shaped floats (cooldowns,
  * construction clocks, buff durations) cross as f32, which is exact for anything a player
- * can perceive. Deep round-trip fidelity is pinned by `tools/sim-wire-test.cjs`.
+ * can perceive. Deep round-trip fidelity is pinned by `tools/tests/sim-wire-test.cjs`.
  *
  * Polymorphic composites a fixed layout cannot carry — a building's `queue` (a
  * discriminated union), `orderQueue` (present on the recipient's own units only), the shop
@@ -53,7 +53,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 22; // 22: a projectile carries its shooter's owner, for its team colour (21: a buff carries how much larger it draws its holder (20: a unit carries its caster training's level and a buff the rank it was laid at (19: a unit carries `hideOnMinimap` (18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id))
+const CODEC_VERSION = 23; // 23: a shop that is not a building carries its shelf (22: a projectile carries its shooter's owner, for its team colour (21: a buff carries how much larger it draws its holder (20: a unit carries its caster training's level and a buff the rank it was laid at (19: a unit carries `hideOnMinimap` (18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id)))
 
 const TWO_PI = Math.PI * 2;
 
@@ -418,7 +418,9 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
   // The hold's TOP bit carries `mercenary` and the next one `foodFree`, because the flags word
   // above is full: no hold in the game seats anything like 64 (a Zeppelin's is 8), so six bits
   // lose nothing.
-  w.u8(Math.min(0x3f, s.garrisonCap) | (s.mercenary ? 0x80 : 0) | (s.foodFree ? 0x40 : 0));
+  // …and the third says a WALKING shop's shelf follows the building block (`UnitSnapshot.shelf`),
+  // which leaves five bits: 31 seats.
+  w.u8(Math.min(0x1f, s.garrisonCap) | (s.mercenary ? 0x80 : 0) | (s.foodFree ? 0x40 : 0) | (s.shelf ? 0x20 : 0));
 
   if (s.weapon) writeWeapon(w, s.weapon);
   if (s.swingWeapon) writeWeapon(w, s.swingWeapon);
@@ -447,6 +449,7 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
     if (b.stock) w.u16(w.intern(JSON.stringify(b.stock)));
     if (b.mineId) w.u32(b.mineId);
   }
+  if (s.shelf) w.u16(w.intern(JSON.stringify(s.shelf))); // the same small JSON a building's shelf is
 
   w.u8(s.abilities.length);
   for (const a of s.abilities) {
@@ -718,7 +721,7 @@ function readUnit(r: Reader): UnitSnapshot {
     s.guardY = r.i16();
   }
   const hold = r.u8();
-  s.garrisonCap = hold & 0x3f;
+  s.garrisonCap = hold & 0x1f;
   s.mercenary = (hold & 0x80) !== 0;
   s.foodFree = (hold & 0x40) !== 0;
 
@@ -744,6 +747,7 @@ function readUnit(r: Reader): UnitSnapshot {
     const mineId = bf & 8 ? r.u32() : 0;
     s.building = { constructionLeft, buildTimeTotal, queue, producesUnits: (bf & 1) !== 0, selfBuilds: (bf & 4) !== 0, stalled: (bf & 16) !== 0, spiked: (bf & 32) !== 0, rallyX, rallyY, rallyKind, rallyTargetId, stock, mineId };
   }
+  if (hold & 0x20) s.shelf = JSON.parse(r.str());
 
   const nAbilities = r.u8();
   for (let i = 0; i < nAbilities; i++) {

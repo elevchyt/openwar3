@@ -200,6 +200,7 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   } else {
     u.building = null;
   }
+  if (s.shelf) (u.shelf ??= {}).stock = stockMap(s.shelf); // a walking shop's (SimUnit.shelf)
   u.mineId = s.building?.mineId ?? 0;
   u.abilities = s.abilities;
   u.buffs = s.buffs;
@@ -236,11 +237,15 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
  *  the recipient never had. */
 function writeStock(u: SimUnit, stock: BuildingSnapshot["stock"]): void {
   if (!u.building || !stock) return;
+  u.building.stock = stockMap(stock);
+}
+
+function stockMap(stock: NonNullable<BuildingSnapshot["stock"]>): Map<string, ShopStock> {
   const m = new Map<string, ShopStock>();
   for (const st of stock) {
     m.set(st.id, { count: st.count, max: st.max, regen: 0, timer: decodeStockTime(st.timer), period: decodeStockTime(st.period), kind: st.kind, unlimited: st.unlimited });
   }
-  u.building.stock = m;
+  return m;
 }
 
 function mergeWeapon(base: SimUnit["weapon"], s: UnitSnapshot["weapon"]): SimUnit["weapon"] {
@@ -290,7 +295,7 @@ export interface ApplyResult {
  * Write one payload into the record store. Create, update, remove — in that order per
  * category, and removal is computed against the payload's id set so a record is kept iff it
  * was SENT. The maphack invariant this enforces — a client's world holds no record of a unit
- * it was not sent — has its own named check in `tools/sim-apply-test.cjs`.
+ * it was not sent — has its own named check in `tools/tests/sim-apply-test.cjs`.
  *
  * `create` is a callback rather than a constructor import because building a full `SimUnit`
  * takes the unit REGISTRY (defs seed the ~90 sim-internal fields the wire does not carry),

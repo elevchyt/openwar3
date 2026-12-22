@@ -8,7 +8,9 @@ import type { FdfLibrary } from "./fdf/library";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import type { ListItem } from "./fdf/widgets";
 import { reachabilityLine, type LanLobby, type LobbyState } from "../net/lobby";
-import { cleanName } from "../net/wordFilter";
+import { cleanName, makeName } from "../net/wordFilter";
+import { RefreshCw, createElement as lucideIcon } from "lucide";
+import { setGameTip } from "./gameTip";
 import { LABEL_GOLD } from "./glueColors";
 import type { StartMatch } from "../net/protocol";
 import { advancedOf, mapFlagsOf, visibilityFog } from "../net/advancedOptions";
@@ -165,8 +167,17 @@ export async function mountLanScreen(
         }).then((d) => { serversDialog = d; });
       },
       CancelButton: () => h.onCancel(),
+      // Another made name, kept at once, as a typed one is when the box is left.
+      PlayerNameRefreshButton: () => {
+        const box = screen.editBox("PlayerNameEditBox");
+        const name = freshPlayerName(box?.value?.trim() || savedName);
+        if (box) box.value = name;
+        writePlayerName(name);
+      },
     },
     onBuild: (s) => {
+      const refresh = s.frame("PlayerNameRefreshButton");
+      if (refresh) dressNameRefreshButton(refresh);
       // A name is judged when the player has done typing it, not letter by letter.
       s.frame("PlayerNameEditBox")?.addEventListener("focusout", () => { if (alive) remember(); });
       render(s, lobby.snapshot);
@@ -347,16 +358,61 @@ export async function mountLanScreen(
  *  screen must still open then — it just forgets the name, as every other store here does. */
 const PLAYER_NAME_KEY = "openwar3.playerName";
 
-/** The name this machine plays under, cleaned (one remembered from before the word filter may
- *  need it, and the made-up name is then the one remembered) — what the create screen announces its room as, and what
- *  a joiner appears as in the lobby's rows. Kept in localStorage, as WC3 keeps it between
- *  sessions, so every LAN screen reads the same answer without threading it between them. */
+/** Set once the stock "Player" a store may still hold has been traded for a made name. A player
+ *  who TYPES "Player" after that keeps it; the migration runs once per machine, not per read. */
+const PLAYER_NAME_MIGRATED_KEY = "openwar3.playerName.madeV1";
+
+/** The name every machine used to start out with, which put a whole room under one name. */
+const STOCK_NAME = "Player";
+
+/**
+ * The name this machine plays under, cleaned (one remembered from before the word filter may
+ * need it, and the made-up name is then the one remembered) — what the create screen announces
+ * its room as, and what a joiner appears as in the lobby's rows. Kept in localStorage, as WC3
+ * keeps it between sessions, so every LAN screen reads the same answer without threading it
+ * between them.
+ *
+ * A machine with NO name yet gets a made one ("WarmTheory", `makeName` — the word filter's own
+ * replacement for a bad name) and keeps it until the player changes it; so does a store still
+ * holding the old stock "Player", once. Neither is written while the word lists are missing
+ * (`makeName` answers "Player" then), so a later read still gets to make one.
+ */
 export function savedPlayerName(): string {
-  let saved = "Player";
-  try { saved = localStorage.getItem(PLAYER_NAME_KEY) || saved; } catch { /* no storage */ }
+  let saved: string | null = null;
+  let migrated = false;
+  try {
+    saved = localStorage.getItem(PLAYER_NAME_KEY);
+    migrated = localStorage.getItem(PLAYER_NAME_MIGRATED_KEY) !== null;
+  } catch { /* no storage */ }
+  if (!saved || (saved === STOCK_NAME && !migrated)) {
+    const made = makeName(Math.random);
+    if (made === STOCK_NAME) return STOCK_NAME;
+    writePlayerName(made);
+    try { localStorage.setItem(PLAYER_NAME_MIGRATED_KEY, "1"); } catch { /* no storage */ }
+    return made;
+  }
   const name = cleanName(saved, Math.random);
   if (name !== saved) writePlayerName(name);
   return name;
+}
+
+/** Dress the name box's refresh button (ui/LocalMultiplayerJoin.fdf): Lucide's `refresh-cw`
+ *  (lucide.dev, ISC) over the plain glue face, as the View Replay screen's globe is dressed. */
+function dressNameRefreshButton(btn: HTMLElement): void {
+  setGameTip(btn, "Random Name");
+  if (btn.querySelector(".ow3-hk-cog")) return;
+  const svg = lucideIcon(RefreshCw, { "stroke-width": 2.25, "aria-hidden": "true" });
+  svg.classList.add("ow3-hk-cog");
+  btn.append(svg);
+}
+
+/** A fresh made name for the name box's refresh button — never the one it already shows. */
+function freshPlayerName(current: string): string {
+  for (let i = 0; i < 8; i++) {
+    const made = makeName(Math.random);
+    if (made !== current) return made;
+  }
+  return current;
 }
 
 function writePlayerName(name: string): void {

@@ -108,7 +108,7 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   itself against the local install. `docs/abilities-audit.md` is GENERATED and kept current by the husky
   **pre-commit hook** (`.husky/pre-commit` → `pnpm data:audit`, only when a commit touches a file the audit scans and
   the unpacked data exists) — never hand-edit it; if a new dispatch shape reads as `todo`, teach
-  `tools/audit-abilities.mjs` to see it. A NEW TEST goes in the manifest
+  `tools/audit-abilities.mjs` to see it. A NEW TEST goes in [`tools/tests/`](tools/tests/) and in the manifest
   [`tools/tests.mjs`](tools/tests.mjs) (never a package.json `&&` chain), with `data: true` if
   it reads `Warcraft III/`: CI runs `pnpm test` with no install, i.e. every test NOT so marked
   (issue #394), and `tools/run-tests.mjs` keeps going past a failure and summarises.
@@ -142,7 +142,7 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   player, cheats — stamped with the step AND the phase of the step, and re-simulated; a state hash
   every ten game seconds says whether it is still the same match (`?dev&replaycheck=10` and the
   dev build's `DUMP` section name the unit that parted). Two rules keep it exact and both were
-  found by it: the world does not STEP until the loading screen lifts (`beginMatch` holds it), and
+  found by it: the world does not STEP until the loading screen lifts (held from the moment `loadMap` makes it), and
   NOTHING in the sim may come into existence when a MODEL arrives — a foundation, a summon, a mine
   is made on its step (`spawnUnitNow`) and its body streams in behind; a fact the sim still takes
   from a model (a summon's spawn lock) is carried in the file as an input. A map's own `.ai` script
@@ -187,12 +187,31 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   `[mm:ss] P<n> …` record to `.logs/` (the repo's under `pnpm dev`, `<userData>/.logs/` in the
   desktop app; a plain web build writes nothing): births, buildings, upgrades, hero levels and
   deaths with the killer, research, Computer+ mode/target/build changes, chat, results, STATUS
-  blocks every 30 game s and the score screen at the close. It is cheap by construction — it
-  DIFFS the world once a game-second, and its one sim hook is `SimWorld.deathObserver` — and the
+  blocks every 30 game s (with a COMBAT line per player: blows dealt by kind — melee, missile,
+  splash, each spell by name — and taken) and the score screen at the close. It is cheap by
+  construction — it DIFFS the world once a game-second, and its two sim hooks are
+  `SimWorld.deathObserver` and `SimWorld.damageObserver` (read-only; a blow's kind is the sim's
+  `blowKind`, set by the attack paths around themselves) — and the
   ONE writer (logStore) caps a file at ~1 MB (rolling into `.partN.log`) and sweeps everything in
   `.logs/` older than three days. To test Computer+ at scale, boot an observed AI match and set
   the dev drawer's Cheats → **Sim Speed** pace (100–10 000 %, `setSpeedBoost`); a boosted frame
-  never steps for more than `BOOST_FRAME_MS`, then read the newest `.log`.
+  never steps for more than `BOOST_FRAME_MS`, then read the newest `.log`. For many matches at
+  once, use the headless test tool (next).
+- **Headless tests:** read [`docs/headless-tests.md`](docs/headless-tests.md) before touching
+  [`tools/headless-test-tool/`](tools/headless-test-tool/README.md), `src/headlessBoot.ts`,
+  `src/headless/` or the scene's `setHeadless`. `--test-lab` (on Windows, "OpenWar3 Headless
+  Tests.exe" in the install folder, `packaging/headless-tests-launcher.nsi`; no Start Menu entry)
+  opens a tool that runs many REAL matches at once in hidden windows of the game page,
+  nothing drawn, in ROUNDS (Matches at once, Repeat more rounds, a seed per match typed in a
+  round-by-match grid or left empty for a random one), Computer+ by default, at a Sim Speed, and writes each one's replay, match log, per-blow
+  `.combat.log` and script report into a folder the user picks; `--headless-batch batch.json
+  --out dir` is the same with no window (exit 0/1/2). The runner is plain Node and tested without
+  Electron. Same-seed runs with computer players are identical and replay clean, because of three
+  rules that hold everywhere: the world is HELD from the moment `loadMap` makes it (a frame in
+  the setup gap used to step it once, so step zero and every acquire scan's phase came out one
+  step late); the unit table is sorted by id when the hold lifts (`sortUnitsById`); and a
+  headless world waits for a summon's body before it steps again (`bodiesOwed`), because the
+  spawn lock is still read off the model. 64-bit only, about 1.4 GB per match.
 - **Direct links:** read [`docs/multiplayer.md`](docs/multiplayer.md) "Direct links (WebRTC)"
   before touching [`src/net/directLink.ts`](src/net/directLink.ts) or `matchLinkFrom`. In a match
   each client opens ONE ordered, reliable `RTCDataChannel` to the host and the relay is left
@@ -238,7 +257,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   thirds of all casts repeat a footprint another unit cast moments before. Invalidated by the
   tree that comes down and by the sight radius changing (day/night is a different `R`, so it
   re-keys itself). It must stay EXACT — fog gates what an AI knows and what a client may see, so a
-  footprint that is even slightly wrong is a desync and a cheat at once; `tools/sim-vision-cache-test.cjs`
+  footprint that is even slightly wrong is a desync and a cheat at once; `tools/tests/sim-vision-cache-test.cjs`
   compares cached and uncast grids cell for cell, including across a felling, and `SightStamps.enabled`
   turns it off so the claim can be measured in a real match rather than only in a benchmark.
 - **Terrain culling:** read [`docs/terrain-culling.md`](docs/terrain-culling.md) before touching
@@ -466,7 +485,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   change ARMOUR CLASS (a Footman is Medium on RoC and Heavy on TFT, a Raider Light/0 against
   Medium/1), and the damage table they are graded by changes with them — read the wrong set and
   nothing breaks, every fight is just balanced for the other game
-  (`tools/sim-edition-data-test.cjs` pins the overlay, the rows and the multipliers together).
+  (`tools/tests/sim-edition-data-test.cjs` pins the overlay, the rows and the multipliers together).
   A RoC client lists only `.w3m` maps and only RoC LAN rooms (`RoomInfo.edition`), and both
   melee AIs drop rows the edition's tech tree lacks rather than naming TFT ids. The CLASSIC
   computer on RoC plays RoC's OWN `Melee_V0\Scripts\*.ai` (`src/ai/roc/`, a different strategy
@@ -592,7 +611,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   starts when the caster is free: the instant a one-shot spell goes off, or at a channel's END. It
   comes before auto-acquire (a map may stop the channel itself between ticks). Once a channel is
   RUNNING a press still breaks it; a Stop forgets the lot; computers and scripts are refused as
-  before, since they decide again (`tools/sim-cast-hold-test.cjs`).
+  before, since they decide again (`tools/tests/sim-cast-hold-test.cjs`).
 - **Orb effects:** read [`docs/orbs.md`](docs/orbs.md) before touching any ATTACK MODIFIER — the orb items, the
   arrow abilities (Searing/Cold/Black/Incinerate), Slow Poison, Envenomed Spears, Feedback, Frost Attack or the
   Mask of Death. They are ONE family under one rule — only **one** orb effect may ride a blow, by a fixed priority
@@ -766,7 +785,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   which the wave's own `BuildAttackers` thread prices itself against. A campaign NEVER gets
   Computer+: the whole seat decision is `src/game/aiSeating.ts` (`armAiSeats` clears the flag in
   a campaign, `pickAi` refuses it again at the seat), pinned guard by guard in
-  `tools/ai-seating-test.cjs`. **SPELLS are the exception to "a number here is the game's"**: the race scripts say
+  `tools/tests/ai-seating-test.cjs`. **SPELLS are the exception to "a number here is the game's"**: the race scripts say
   what a hero LEARNS and nothing about using it, so [`casting.ts`](src/ai/casting.ts) is built on
   Boris_Spider's observation thread (hiveworkshop 193280) instead — every rule quotes its line,
   and it is keyed on the BASE ability code, which is the thread's own point. A WAVE's reach and
@@ -818,7 +837,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   altars with `settleHeroSlots` (a hero in no slot is ADOPTED; a slot whose hero no altar or
   Tavern can supply trains a random entry the altar still allows). The custom
   maps that DO have it are seated somewhere else entirely (`startCandyWarAI`,
-  `startWarChasersAI`, `startGrandPrixAI`, `startBalanceAI`, `startMiniDotaAI` — listed for the map
+  `startWarChasersAI`, `startGrandPrixAI`, `startBalanceAI`, `startMiniDotaAI`, `startLegionTdAI` — listed for the map
   details' "Computer+ Compatible" sash in `src/ai/plus/customMaps.ts`), and none goes through `StartMeleeAI`.
   CREEPING is PRICED, never measured in food ([`plus/power.ts`](src/ai/plus/power.ts)): a camp's
   combined level already says how hard it is on the game's own green/orange/red scale, and a
@@ -994,7 +1013,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   more read chat it was not addressed than see through the fog. Two traps: the file's own
   vocabulary is read by its own parser, so a decline that parses as a request makes two computers
   answer each other for the rest of the match (`readAllyCall` tests the ANSWERS and then the
-  declines FIRST, and `tools/ai-plus-teamchat-test.cjs` pins it); and nothing is acted on inside
+  declines FIRST, and `tools/tests/ai-plus-teamchat-test.cjs` pins it); and nothing is acted on inside
   `heard`, which is called from the middle of chat delivery. It asks for HELP on two conditions —
   two opponents in its towns, or ONE that is overrunning it, which is a `powerOf` comparison
   rather than a count — and it announces WHO IT IS HITTING ("im going to hit the undead")
@@ -1044,7 +1063,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   stopped: the floor that keeps an army on the field while it saves is `CORE_ARMY_FOOD`, and it
   grows with the tier for that reason. A second production building is bought with the BANK; the
   old `armyFood >= 40` gate was above two of the three difficulties' own army ceilings and could
-  never fire. `tools/ai-plus-ladder-test.cjs` runs ten headless minutes of the ladder per build.
+  never fire. `tools/tests/ai-plus-ladder-test.cjs` runs ten headless minutes of the ladder per build.
   HEROES after the opener are the developer's PAIRINGS (`PlusRaceTable.combos`: Paladin → Blood
   Mage with Siphon Mana first, Blademaster → Shadow Hunter, Death Knight → Lich…, at every
   difficulty), several of them TAVERN heroes, hired by walking a worker to the Tavern's door
@@ -1202,7 +1221,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   the other pedal is down; and eight carts on one line shove each other to a third of their speed
   (the script reads a shove as a slide), so each seat keeps a lane. The route search's costs are
   Float64 on purpose — a float32 that rounded up re-pushed equal-cost paths without end.
-  `tools/ai-plus-grandprix-test.cjs` races eight seats through the REAL `war3map.j` headless
+  `tools/tests/ai-plus-grandprix-test.cjs` races eight seats through the REAL `war3map.j` headless
   (`tools/grandprix-harness.cjs`) and bounds every finish against the lap's own length and the
   cart's top speed. The mine-cart crossing shortcut and the pit stop are not used.
 - **Test of Balance:** read [`docs/test-of-balance-ai.md`](docs/test-of-balance-ai.md) before touching
@@ -1238,6 +1257,24 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   channel; a neutral body's `owner` is −1 (ask `isCreep`), never slot 12. The "Computer+ Compatible" sash on a map's details
   (`src/ui/plusBadge.ts`) is for CUSTOM maps only, off `src/ai/plus/customMaps.ts`: a new map AI goes
   in that list.
+- **Legion TD:** read [`docs/legion-td-ai.md`](docs/legion-td-ai.md) before touching
+  [`src/ai/plus/legiontd/`](src/ai/plus/legiontd/). It is Computer+ as a BUILDER on the 4v4
+  lane-defence map (written against 11.5-beta5 Team OZE), seated by `startCustom` on builder seats
+  0–7 (8–15 are the map's own "Legion" computers, which own every fighter) and presented to the
+  script as a `MAP_CONTROL_USER` seat. The script is obfuscated Lua, so it is the one map told by
+  its w3i NAME (`isLegionTdName`, outside `customMapForPlus`'s per-script cache), and the AI plays
+  off what the script PRINTS (`heardScript`: "You have 42 seconds to prepare for LEVEL 2: 100
+  Murlocs (170 hp, …)") and what `canMake` answers — a tower `Requires` the "Round In Progress"
+  token, so a non-empty hand IS the prep. Gold goes on towers to the guide's lane value and on
+  wisps/lumber upgrades ("hold first"); lumber on sends on the side's send levels ("send for 3, 5,
+  7") and on the King. A wave is a hundred creeps, so a tower is priced by what it adds to the
+  LANE's Lanchester strength, (Σ kills a second) × (Σ effective life) (`lane.ts`, kills with
+  overkill rounded in), never by its own damage × life — two Steamrollers lost to the Crabs that
+  four Wandigoos and three Protons killed for the same gold; a step-by-step fight simulation ranked
+  the observed lanes no better than chance and was taken out.
+  The side's computers share one board and TALK on the allies channel; a person's "send for 5",
+  "save", "up king", "eco?" and "+?" are read (`readCall`, declines first). Never send in
+  single-team mode: the map turns a send back onto its buyer.
 - **Context menus (right click):** read [`docs/context-menu.md`](docs/context-menu.md) before adding
   one. There is ONE, [`src/ui/contextMenu.ts`](src/ui/contextMenu.ts): call `openContextMenu(x, y,
   { title, items })`, never draw or restyle another. Its look (the glue pulldown's blue list) is the
@@ -1267,6 +1304,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   ship lands on the beach). Unload All (`Adro`/`Sdro`) is a POINT order, "at a target location",
   one body per `Dur1` = 0.5 s; a refused unload says `Cantland` "Unable to land there." — at the
   click for a slot, and through `drainRefusals` when the transport only finds out on arrival.
+  A transport SHOT DOWN drops its passengers alive within that 250, DIZZY for `Achd`'s 60 s (30 for a hero, no dispel); only
+  with no ground there do they die, and then with no body. A passenger does nothing from inside.
 - **Creeps:** read [`docs/creeps.md`](docs/creeps.md) before touching `tickCreep`, `threatTier` /
   `creepScore`, the creep caster ([`src/ai/creeps.ts`](src/ai/creeps.ts)) or creep seeding in
   `trySeed`. A camp is a handful of measured RULES rather than numbers: **Camp (200)** is the

@@ -242,7 +242,7 @@ export function teamLost(team: readonly number[], allies: readonly number[]): bo
  *    because in a team game the comparison has no one opponent to be made against.
  *
  * None of these numbers are Warcraft III's — nothing in the install describes an AI that resigns
- * (docs/computer-plus.md) — so they are OURS, and `tools/ai-plus-concede-test.cjs` pins them.
+ * (docs/computer-plus.md) — so they are OURS, and `tools/tests/ai-plus-concede-test.cjs` pins them.
  */
 export const DESPAIR = {
   heroesDead: 0.5,

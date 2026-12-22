@@ -12,8 +12,11 @@ import type { MapInfo } from "../world/mapInfo";
 import type { Race } from "../data/races";
 import { ReplayDriver } from "./driver";
 import { parseW3g, type W3gReplay } from "./index";
-import { liveHost } from "./live";
+import { liveHost, liveSteerHost } from "./live";
+import { buildSites } from "./sites";
+import { Steerer } from "./steer";
 import { buildTimeline, type Timeline } from "./timeline";
+import { parseW3ga, type W3ga } from "./w3ga";
 
 export interface W3gMatch {
   replay: W3gReplay;
@@ -22,6 +25,9 @@ export interface W3gMatch {
   mapLeaf: string;
   /** The players the match re-enacts — everyone who gave an order, which leaves out observers. */
   players: number[];
+  /** The original's STATE, when a `.w3ga` lies beside the replay (docs/w3ga.md): the match is
+   *  then held to it (steer.ts). */
+  w3ga: W3ga | null;
 }
 
 /** A block may end on a SYNC flush rather than a final one (container.ts), which pako's
@@ -48,7 +54,10 @@ export async function fetchW3g(name: string): Promise<W3gMatch> {
   const timeline = buildTimeline(replay);
   const players = [...new Set(timeline.intents.filter((i) => i.action.a === "order").map((i) => i.player))].sort((a, b) => a - b);
   const mapLeaf = replay.setup.settings.mapPath.split(/[\\/]/).pop() ?? "";
-  return { replay, timeline, mapLeaf, players };
+  // The state track, if it was recorded: `<name>.w3ga` beside `<name>.w3g`.
+  const ga = await fetch(`/w3g/file?name=${encodeURIComponent(name.replace(/\.w3g$/i, ".w3ga"))}`);
+  const w3ga = ga.ok ? parseW3ga(await ga.text()) : null;
+  return { replay, timeline, mapLeaf, players, w3ga };
 }
 
 // Every hall a race founds, by the type the subgroup record names it.
@@ -152,5 +161,26 @@ export function w3gConfig(m: W3gMatch, info: MapInfo): { config: MeleeConfig; se
 export function attachW3g(m: W3gMatch, seats: Map<number, number>, attach: (make: (rts: RtsController, leave: (seat: number) => void) => ReplayDriver) => ReplayDriver): ReplayDriver {
   const lost = m.replay.stream.leaves.find((l) => l.reason === 7 && seats.has(l.player));
   const end = lost ? { ms: lost.ms, loser: lost.player } : null;
-  return attach((rts, leave) => new ReplayDriver(liveHost(rts, leave), m.timeline, seats, end));
+  return attach((rts, leave) => {
+    const steer = m.w3ga ? new Steerer(liveSteerHost(rts), m.w3ga, w3gaSeats(m, m.w3ga, seats), buildSites(m.timeline, seats)) : null;
+    return new ReplayDriver(liveHost(rts, leave), m.timeline, seats, end, steer);
+  });
+}
+
+/** A player's name as both files can agree on it: the Battle.net tag (`#12631`) and the case
+ *  dropped, and a space the same as the `_` the `.w3ga` writes for one. */
+const nameKey = (n: string) => n.replace(/#\d+$/, "").replace(/[\s_]/g, "").toLowerCase();
+
+/**
+ * The `.w3ga`'s seats (the Observer API's player ids) → our seats. The API numbers players its
+ * own way, so they are matched to the replay's by NAME, then through the driver's seat map.
+ */
+export function w3gaSeats(m: W3gMatch, w: W3ga, seats: ReadonlyMap<number, number>): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const pl of w.players) {
+    const p = m.replay.setup.players.find((x) => nameKey(x.name) === nameKey(pl.name));
+    const seat = p && seats.get(p.id);
+    if (seat !== undefined && seat !== null) out.set(pl.slot, seat);
+  }
+  return out;
 }

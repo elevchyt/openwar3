@@ -18,7 +18,7 @@ is carried out through the doors a click and a hotkey already use.
 | [`src/voice/whisperModels.ts`](../src/voice/whisperModels.ts) | the two models (Fast / Accurate), their sizes, the worker messages |
 | [`src/voice/whisperWorker.ts`](../src/voice/whisperWorker.ts) | transformers.js + onnxruntime-web, in a worker: load, progress, transcribe with a prompt |
 | [`src/voice/model.ts`](../src/voice/model.ts) | the page's side: is it installed (Cache Storage), download with a bar, transcribe |
-| [`src/voice/parser.ts`](../src/voice/parser.ts) | text → intents. Pure; pinned by `tools/voice-parser-test.cjs` |
+| [`src/voice/parser.ts`](../src/voice/parser.ts) | text → intents. Pure; pinned by `tools/tests/voice-parser-test.cjs` |
 | [`src/voice/control.ts`](../src/voice/control.ts) | push-to-talk, the microphone, one utterance's life; `applyVoiceOptions` |
 | [`src/voice/menu.ts`](../src/voice/menu.ts) | the menus' host: reads the screen (see below) |
 | [`src/game/voiceActions.ts`](../src/game/voiceActions.ts) | intents → the match's own click/hotkey paths; target resolution; spell assist |

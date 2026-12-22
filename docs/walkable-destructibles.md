@@ -67,7 +67,7 @@ The Strahnbrad bridge's `-114` is what makes the numbers work out — the model'
 **195** at the ends up to **274** at the crown of its arch, so placed at -114 it lands on the
 banks at **+81** (the ground there is +73) and rises to **+160** over the water.
 
-Those four numbers are what `tools/render-walkable-height-test.cjs` asserts against the real
+Those four numbers are what `tools/tests/render-walkable-height-test.cjs` asserts against the real
 install, because they are the ones that go wrong if the transform is wrong: forget the record's
 z, or turn the model the other way, and one of them moves by hundreds of units.
 
@@ -146,7 +146,7 @@ moves. Trees keep `treeFogRadius` (theirs doubles as their line-of-sight blocker
 table is the fallback under it.
 
 It does not make everything bright: a prop whose whole body is remembered-but-unseen still
-draws at ×0.5. `tools/render-walkable-height-test.cjs` pins both halves — the bridge texture's
+draws at ×0.5. `tools/tests/render-walkable-height-test.cjs` pins both halves — the bridge texture's
 own extent, and that `bestStateAt` at that radius turns one dark cell into a lit prop while a
 wholly dark body stays dark.
 
@@ -190,3 +190,23 @@ drops under the ground in the Death. `WalkableSurfaces.addMoving` casts against 
 adds the bone's height now, read off the model's own clip (`liftAt`), so whoever stands there —
 a building too — is carried up with it and set down again. It is a slope and never high ground:
 `levelAt`, the field vision reads, does not ask the moving decks at all.
+
+## A deck a SCRIPT moves: Brown Elevator's lifts
+
+The other way a deck moves is the map's own script playing a clip on it. `DTrx` (the
+`ElevatorPuzzle.mdx` "elevator") is `walkable`, and Brown Elevator lays its whole arena out of 256
+of them at rest and works them with `SetDestructableAnimation`: "death third" raises a cell to the
+top and holds it there, "birth" drops it back down the shaft. The model's one bone (`goodWall01`)
+climbs on Bezier keys — 0 in Stand, 128 in Stand Second, 255.9 in Stand Third — and every geoset
+rides it, so the deck is the mesh at rest plus that bone's height in the CLIP THE SCRIPT LAST SET,
+at the time it set it (`MapDestructible.clip`, `deckLift`, scaled by the cell's own 1.1). The time
+is the SIM's clock, never the drawn instance's frame: `GetLocationZ` reads the deck, so every peer
+and a replay must agree on it. Read off the static mesh instead, a raised cell's deck stayed 23
+units up while the cell was drawn ~305 up, and every hero stood INSIDE the lift with only its
+health bar showing. A saved game writes the clip down with its time (`SavedScene.destClips`).
+
+What stands on the floor is not only units. A script's point effect (`AddSpecialEffect`), a buff's
+or spell's ground art, a dropped item, a corpse and a floating text tag all ask `floorAt` too: the
+map places them at a point and never sets a Z, and on a raised lift the terrain under them is the
+bottom of the shaft — its death puffs, dust clouds and explosions were drawn ~280 units under the
+fight. The camera's focus, a building's seat and a gold mine still ask the terrain alone.

@@ -1,4 +1,5 @@
 import { intToRawcode, rawcodeToInt } from "../jass/lexer";
+import { normalizeCommonJ } from "../jass/scriptShape";
 import { buildInterpreter } from "../jass/headless";
 import type { Interpreter } from "../jass/interpreter";
 import type { EngineHooks, JassUnit, NativeCtx, Runtime } from "../jass/runtime";
@@ -719,7 +720,8 @@ export class ScriptSeat {
       order: (cmd) => this.ai.order(cmd),
     });
     this.castIn = CAST_PERIOD * (1 + player / 12);
-    this.interp = buildInterpreter([sources.commonJ, sources.commonAi, sources.script], {
+    // The install's common.j in 1.30.4's shape, as the map's own VM reads it (jass/scriptShape.ts).
+    this.interp = buildInterpreter([normalizeCommonJ(sources.commonJ), sources.commonAi, sources.script], {
       hooks: hooks ?? undefined,
       seed: (seed + player * 7919 + 1) >>> 0,
     });
@@ -794,8 +796,9 @@ export class ScriptSeat {
 
   /** The script's `main()` — runs at once up to its first `Sleep`, as the real client does.
    *  Everything standing for this computer when it starts gets a guard post first. */
-  start(): void {
+  start(afterSeed?: () => void): void {
     this.guards.seed();
+    afterSeed?.();
     try {
       this.interp.run("main", []);
     } catch (err) {
@@ -1109,6 +1112,15 @@ export class ScriptAi {
   /** Computers seated with no script to run: their units cast and nothing else (CasterSeat). */
   private readonly casters: CasterSeat[] = [];
   private readonly paused = new Set<number>();
+  /** Guard-position calls a map made BEFORE the unit's computer was started, kept for the seat.
+   *  A guard position belongs to the UNIT from the moment it stands, not to the AI that later
+   *  minds it, so the call has to outlive the gap: Human04 (The Cult of the Damned) runs
+   *  `RemoveGuardPosition(Kel'Thuzad)` in its map-init SetupKelThuzad and `StartCampaignAI`
+   *  for green only later. Dropped, the seat gave him a post in the city where he stood, and
+   *  after the granary cutscene put him at his throne he walked straight back to it. */
+  private readonly earlyGuards = new Map<number, "ignore" | "recycle">();
+  /** `RemoveAllGuardPositions(p)` before p's computer started. */
+  private readonly earlyIgnoreAll = new Set<number>();
 
   constructor(private readonly host: AiHost) {}
 
@@ -1144,7 +1156,21 @@ export class ScriptAi {
       return;
     }
     this.seats.push(seat);
-    seat.start();
+    seat.start(() => this.applyEarlyGuards(seat));
+  }
+
+  /** Hand a new seat the guard-position calls made for its units before it existed — after its
+   *  posts are seeded, in the order the script made them (an "ignore all" first, since a later
+   *  single recycle would undo it and not the other way round). */
+  private applyEarlyGuards(seat: ScriptSeat): void {
+    if (this.earlyIgnoreAll.delete(seat.player)) seat.guards.ignoreAll();
+    for (const [id, op] of this.earlyGuards) {
+      const u = this.host.world.units.get(id);
+      if (!u || u.hp <= 0) { this.earlyGuards.delete(id); continue; }
+      if (u.owner !== seat.player) continue;
+      seat.guardPosition(id, op);
+      this.earlyGuards.delete(id);
+    }
   }
 
   /** Seat `player` with no script: its units press their own buttons (CasterSeat). */
@@ -1171,12 +1197,17 @@ export class ScriptAi {
    *  Ghoul for every computer; on a race port there is nothing to tell. */
   guardPosition(unitId: number, op: "ignore" | "recycle"): void {
     const u = this.host.world.units.get(unitId);
-    if (u) this.seats.find((s) => s.player === u.owner)?.guardPosition(unitId, op);
+    if (!u) return;
+    const seat = this.seats.find((s) => s.player === u.owner);
+    if (seat) seat.guardPosition(unitId, op);
+    else this.earlyGuards.set(unitId, op); // its computer has not started yet (applyEarlyGuards)
   }
 
   /** `RemoveAllGuardPositions(p)`. */
   ignoreAllGuardPositions(player: number): void {
-    this.seats.find((s) => s.player === player)?.guards.ignoreAll();
+    const seat = this.seats.find((s) => s.player === player);
+    if (seat) seat.guards.ignoreAll();
+    else this.earlyIgnoreAll.add(player);
   }
 
   setPaused(player: number, pause: boolean): void {
@@ -1187,6 +1218,8 @@ export class ScriptAi {
   reset(): void {
     this.seats.length = 0;
     this.casters.length = 0;
+    this.earlyGuards.clear();
+    this.earlyIgnoreAll.clear();
   }
 
   tick(dt: number): void {

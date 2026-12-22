@@ -1,0 +1,57 @@
+// OpenWar3 override — `UI\FrameDef\UI\ChatDialog.fdf`, the F12 panel outside a campaign.
+//
+// The game's panel is "Messaging": who the entry line talks to, the chat history, and a line
+// about /squelch. Ours is "Chat & Log" (the developer's call): the recipient rows and the
+// /squelch line are retired (the manifest's `remove`), the chat history moves down to the OK
+// button, and the Message Log — which the game shows in a campaign alone — goes over it, so a
+// map's messages and what the players said are read side by side.
+//
+// The log box is `LogDialog.fdf`'s, frame for frame, at the size the chat's box has here. The
+// sums, in the panel's 0.432 of height: each box is 0.1235 tall with a label 0.005 above it (the
+// file's own gap), the lower one stands 0.01125 over the OK button (LogDialog's own), and the
+// upper one 0.0285 over the lower, which leaves its label clear of the title.
+
+Frame "TEXT" "ChatLogTitle" INHERITS "EscMenuTitleTextTemplate" {
+    SetPoint TOP, "ChatDialog", TOP, 0.0, -0.03,
+    FontJustificationH JUSTIFYCENTER,
+    Text "CHAT_AND_LOG",
+}
+
+Frame "BACKDROP" "LogAreaBackdrop" {
+    Width 0.32,
+    Height 0.1235,
+    SetPoint BOTTOM, "ChatHistoryDisplayBackdrop", TOP, 0.0, 0.0285,
+
+    DecorateFileNames,
+    BackdropTileBackground,
+    BackdropBackground  "EscMenuEditBoxBackground",
+    BackdropCornerFlags "UL|UR|BL|BR|T|L|B|R",
+    BackdropCornerSize  0.0125,
+    BackdropBackgroundSize  0.256,
+    BackdropBackgroundInsets 0.005 0.005 0.005 0.005,
+    BackdropEdgeFile  "EscMenuEditBoxBorder",
+    BackdropBlendAll,
+
+    Frame "TEXTAREA" "LogArea" {
+        Height 0.1085,
+        Width 0.30675,
+        SetPoint LEFT, "LogAreaBackdrop", LEFT, 0.00725, -0.000625,
+
+        DecorateFileNames,
+        FrameFont "MasterFont", 0.011, "",
+        TextAreaLineGap 0.0015,
+        TextAreaMaxLines 128,
+        TextAreaLineHeight 0.01,
+        TextAreaInset 0.002,
+
+        TextAreaScrollBar "LogAreaScrollBar",
+        Frame "SCROLLBAR" "LogAreaScrollBar" INHERITS WITHCHILDREN "EscMenuScrollBarTemplate" {
+        }
+    }
+}
+
+Frame "TEXT" "LogAreaLabel" INHERITS "EscMenuInfoTextTemplate" {
+    FontColor 0.99 0.827 0.0705 1.0,
+    SetPoint BOTTOMLEFT, "LogAreaBackdrop", TOPLEFT, 0.0, 0.005,
+    Text "LOG",
+}

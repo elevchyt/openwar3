@@ -420,6 +420,8 @@ export interface SimBuffInit {
   untilHealed?: boolean;
   /** Dispel Magic may not remove this (Doom). See SimBuff.undispellable. */
   undispellable?: boolean;
+  /** A slow whose speed comes back in steps over its life. See SimBuff.regain. */
+  regain?: boolean;
   /** Laid by an AURA's refresh rather than cast. See SimBuff.aura. */
   aura?: boolean;
   /** The ability (and rank) whose row a PROC of this buff reads. See SimBuff.procAbility. */
@@ -1238,6 +1240,14 @@ function summonMany(api: SpellApi, caster: SimUnit, def: AbilityDef, unitId: str
   }
 }
 
+/** How long a summon stands, in seconds — and 0 is "until it is killed", not a missing number.
+ *  The game's own permanent summon says so: `[Arsg]` "Rexxar - Summon Bear" is `AOsf` with
+ *  Dur1 = HeroDur1 = 0 beside the Far Seer's 60, and a map's edit to 0 means the same (Founders
+ *  of the North's "Call Enekk" is an `Arsg`). A 60-second fallback here put a clock on both. */
+function summonLife(lvl: AbilityLevel): number {
+  return lvl.heroDuration || lvl.duration || 0;
+}
+
 /** The pair of effects a summoning ability gives its summons: the burst each unit
  *  materializes in, and the one that replaces it when it leaves.
  *
@@ -1802,7 +1812,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   AHwe: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     if (!lvl.summon) return;
-    api.requestSummon(lvl.summon, caster.x, caster.y, caster.facing, caster.owner, caster.team, lvl.heroDuration || lvl.duration || 60, caster.id, summonArt(def));
+    api.requestSummon(lvl.summon, caster.x, caster.y, caster.facing, caster.owner, caster.team, summonLife(lvl), caster.id, summonArt(def));
   },
 
   // Blizzard — channelled: DataA waves of DataB damage in `area`, a second apart
@@ -2621,7 +2631,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   [AEtr] Targetart = …\Tranquility\TranquilityTarget.mdl      (BuffID1 — worn by each
   //          healed unit; note the buff id is an ABILITY row, see the buff index)
   //
-  // It is a CHANNEL and obeys Starfall's rules (tools/sim-starfall-test.cjs): moving, a stun or
+  // It is a CHANNEL and obeys Starfall's rules (tools/tests/sim-starfall-test.cjs): moving, a stun or
   // a pressed potion ends it, and the healing ends WITH it — which is why it heals wave by wave
   // off the field (`healPerWave`) instead of handing every ally a 15-second heal-over-time at
   // the press, which kept healing after any interrupt and never reached a unit that walked in.
@@ -4040,7 +4050,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = def.levelData[rank - 1];
     if (!lvl.summon) return;
     const art = summonArt(def);
-    const life = lvl.heroDuration || lvl.duration || 60;
+    const life = summonLife(lvl);
     for (const spot of api.fellTrees(ctx.x, ctx.y, lvl.area || 150, Math.max(1, d(lvl, 0, 2)))) {
       api.requestSummon(lvl.summon, spot.x, spot.y, caster.facing, caster.owner, caster.team, life, caster.id, art, true);
     }
@@ -4131,7 +4141,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = lv(def, rank);
     const ids = (lvl.dataStr[0] ?? "").split(",").map((s) => s.trim()).filter((s) => s.length === 4);
     if (!ids.length) return summonSpell(api, caster, def, rank, { count: 3, atPoint: false });
-    const life = lvl.heroDuration || lvl.duration || 60;
+    const life = summonLife(lvl);
     const art = summonArt(def);
     ids.forEach((id, i) => {
       const facing = caster.facing + (i - (ids.length - 1) / 2) * 0.5; // fanned as summonMany does
@@ -5203,12 +5213,12 @@ function beetleTypes(def: AbilityDef): string[] {
  * — which `RaiseOptions` carries and world.ts honours. `targs1` decides WHOSE dead: `[AHre]
  * air,ground,dead,friend` is your own, `[AUan] air,ground,dead` is anybody's.
  *
- * Freshest first, because this one sweeps and takes SEVERAL: the bodies that have been lying
- * longest are the ones a six-corpse Resurrection should leave behind.
+ * Strongest first, because this one sweeps and takes SEVERAL (CorpseOrder). And what Resurrection
+ * gives back goes to whoever lost it, an ally's to the ally (world.ts raiseClaimedCorpses).
  */
 function raiseCorpses(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, x: number, y: number, opts?: RaiseOptions): number {
   const lvl = lv(def, rank);
-  const taken = api.claimCorpses(caster, def, x, y, corpseReach(def.code, lvl), Math.max(1, d(lvl, 0, 6)), { order: "freshest" });
+  const taken = api.claimCorpses(caster, def, x, y, corpseReach(def.code, lvl), Math.max(1, d(lvl, 0, 6)), { order: "strongest" });
   return api.raiseClaimed(taken, caster.owner, caster.team, { ...opts, durationSec: opts?.durationSec ?? 0, summoner: caster.id });
 }
 
@@ -5234,7 +5244,7 @@ function summonSpell(
   // a HERO gets from the trap ("Target stunned for 6 (Hero 2.5) sec.", classic.battle.net's
   // Witch Doctor page) — read as the trap's life it vanished two and a half seconds after it
   // was planted. Every other summon keeps the old reading, which no stock row tells apart.
-  const life = opts.ward ? lvl.duration || 60 : lvl.heroDuration || lvl.duration || 60;
+  const life = opts.ward ? lvl.duration || 60 : summonLife(lvl);
   const cloak = opts.ward ? opts.ward.cloakAfter(lvl) : undefined;
   // The summon burst rides each unit (requestSummon's `art.summon`), fired where it
   // actually materializes. It used to be emitted once, here, at the CASTER's feet — so
