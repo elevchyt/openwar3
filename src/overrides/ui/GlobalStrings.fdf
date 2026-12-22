@@ -140,4 +140,8 @@ StringList {
 
     // The loading screen's line under the minimap (src/overrides/ui/Loading.fdf): who made the map.
     CREATED_BY                  "Created by: %s",
+
+    // The F12 panel outside a campaign (src/overrides/ui/ChatDialog.fdf): the game's "Messaging"
+    // dialog with the campaign's Message Log in it.
+    CHAT_AND_LOG                "Chat & Log",
 }

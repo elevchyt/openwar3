@@ -13,6 +13,7 @@ import loadingFdf from "./ui/Loading.fdf?raw";
 import localMultiplayerCreateFdf from "./ui/LocalMultiplayerCreate.fdf?raw";
 import localMultiplayerJoinFdf from "./ui/LocalMultiplayerJoin.fdf?raw";
 import optionsMenuFdf from "./ui/OptionsMenu.fdf?raw";
+import chatDialogFdf from "./ui/ChatDialog.fdf?raw";
 import escMenuOptionsPanelFdf from "./ui/EscMenuOptionsPanel.fdf?raw";
 import escMenuTemplatesFdf from "./ui/EscMenuTemplates.fdf?raw";
 import viewReplayScreenFdf from "./ui/ViewReplayScreen.fdf?raw";
@@ -272,6 +273,33 @@ export const OPTIONS_MENU_OVERRIDE: FdfOverride = {
 export const ESC_TEMPLATES_OVERRIDE: FdfOverride = {
   id: "ow3-esc-menu-templates",
   source: escMenuTemplatesFdf,
+};
+
+/** The F12 panel outside a campaign: "Messaging" becomes "Chat & Log" — the recipient rows and
+ *  the /squelch line out, the Message Log in over the chat history (ui/chatDialog.ts). See
+ *  `ui/ChatDialog.fdf` for the layout. */
+export const CHAT_LOG_OVERRIDE: FdfOverride = {
+  id: "ow3-chat-log",
+  source: chatDialogFdf,
+  remove: [
+    "ChatTitle",
+    "ChatPlayerRadioButton", "ChatPlayerLabel", "ChatPlayerMenu",
+    "ChatAlliesRadioButton", "ChatAlliesLabel",
+    "ChatObserversRadioButton", "ChatObserversLabel",
+    "ChatEveryoneRadioButton", "ChatEveryoneLabel",
+    "ChatInfoText",
+  ],
+  // 0.04875 over the OK button (room for the /squelch line) − 0.0375 = LogDialog's own 0.01125.
+  repoint: [{ from: "ChatAcceptButton", to: "ChatAcceptButton", dy: -0.0375, only: ["ChatHistoryDisplayBackdrop"] }],
+  resize: [
+    { frame: "ChatHistoryDisplayBackdrop", height: 0.1235 },
+    { frame: "ChatHistoryDisplay", height: 0.1085 },
+  ],
+  add: [
+    { frame: "ChatLogTitle", into: "ChatDialog" },
+    { frame: "LogAreaBackdrop", into: "ChatDialog" },
+    { frame: "LogAreaLabel", into: "ChatDialog" },
+  ],
 };
 
 /**

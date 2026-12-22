@@ -181,7 +181,7 @@ export function buildEditBox(el: HTMLElement, f: FdfFrame, scale: number): EditB
  *
  * A RADIO button is the same widget with different art (`EscMenuRadioButtonTemplate` — a
  * round box and a dot for the tick). The engine gives it no grouping of its own either, so
- * the screen that owns a set is what clears the siblings; see `radioGroup` in ui/chatDialog.ts.
+ * the screen that owns a set is what clears the siblings.
  */
 export function buildCheckBox(el: HTMLElement): CheckBoxControl {
   el.classList.add("fdf-checkbox");

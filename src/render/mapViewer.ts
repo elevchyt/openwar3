@@ -1674,12 +1674,12 @@ export class MapViewerScene {
   private scriptWatchesSelection = false;
   private gameMenu: EscMenu | null = null; // F10 — the game's own EscMenuMainPanel.fdf
   private allies: AllianceDialogOverlay | null = null; // F11 — AllianceDialog.fdf + AllianceSlot.fdf
-  private chatDialog: ChatDialogOverlay | null = null; // F12 — ChatDialog.fdf
+  private chatDialog: ChatDialogOverlay | null = null; // F12 — ChatDialog.fdf, with the log in it
   private logDialog: LogDialogOverlay | null = null; // F12 in a campaign — LogDialog.fdf
   /** Every message the map has put in front of this player — the script's `DisplayText…`
    *  lines (quest updates and hints are those) and the console transmissions — for the
-   *  campaign's Message Log. As shown, markup and all; the oldest falls off at the panel's
-   *  own `TextAreaMaxLines`. */
+   *  Message Log: a campaign's own panel, the upper half of Chat & Log everywhere else. As
+   *  shown, markup and all; the oldest falls off at the panel's own `TextAreaMaxLines`. */
   private messageLog: string[] = [];
   private questLog: QuestDialogOverlay | null = null; // F9 — QuestDialog.fdf
   /** The console — both bands of ConsoleUI + UpperButtonBar + ResourceBar, all from the FDF. */
@@ -14375,10 +14375,13 @@ export class MapViewerScene {
       resourceHover: (kind) => this.hud?.showResourceTip(kind),
       clockHover: (on) => this.hud?.showClockTip(on),
       questGlow: () => this.hud?.questGlow() ?? null,
-      // A campaign's fourth button is Log, not Chat — same frame, the game's other caption.
-      chatCaption: () => (this.campaign
-        ? { live: this.globalStrings?.strings.get("KEY_LOG") ?? "Log (|Cfffed312F12|R)", dead: this.globalStrings?.strings.get("LOG") ?? "Log" }
-        : null),
+      // The fourth button reads Log, not Chat — the game's own other caption for the same frame.
+      // The game does that in a campaign alone; here every match's F12 panel holds the log
+      // (ui/chatDialog.ts), so every match's button says so (the developer's call).
+      chatCaption: () => ({
+        live: this.globalStrings?.strings.get("KEY_LOG") ?? "Log (|Cfffed312F12|R)",
+        dead: this.globalStrings?.strings.get("LOG") ?? "Log",
+      }),
     });
     this.consoleUi.setObserver(this.observer);
     this.hud = new GameHud(ui, driver);
@@ -14505,15 +14508,7 @@ export class MapViewerScene {
     this.chatDialog = new ChatDialogOverlay(ui, this.vfs, SKIN_SECTION[this.localRace], {
       // Rendered on the way out, never on the way in: the colours are today's (see renderChat).
       history: () => this.chatHistory.map((line) => this.renderChat(line)),
-      peers: () => [...this.meleeTeams.keys()]
-        .filter((id) => id !== this.localPlayer)
-        .sort((a, b) => a - b)
-        .map((id) => ({ id, name: this.playerLabel(id) })),
-      target: () => this.hud?.chatTargetNow() ?? { scope: "all" },
-      setTarget: (target) => this.hud?.setChatTarget(target),
-      // …and whether there is anybody watching: a LAN game's bench, or — in a single-player
-      // match — this machine itself, when it got up from its seat to watch (see `observer`).
-      hasObservers: () => this.observer || this.observers.length > 0,
+      log: () => this.messageLog,
     });
   }
 
@@ -14901,7 +14896,7 @@ export class MapViewerScene {
    * arriving, control changing hands — is a line of record, and it reads with the map's
    * own text and stays there to be read.
    */
-  /** Keep a shown message for the Message Log (ui/logDialog.ts). */
+  /** Keep a shown message for the Message Log (ui/logDialog.ts, ui/chatDialog.ts). */
   private logMessage(text: string): void {
     if (!text.trim()) return;
     this.messageLog.push(text);

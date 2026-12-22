@@ -22,7 +22,8 @@
 import { censorText } from "../net/wordFilter";
 
 /** Who a message is addressed to. The `all`/`allies` pair is what the two send keys bind to
- *  (Enter and Ctrl+Enter); `private` is the F12 dialog's Send to Player. */
+ *  (Enter and Ctrl+Enter); `private` is one player alone —
+ *  the game's Send to Player, which our F12 panel no longer offers (ui/chatDialog.ts). */
 export type ChatScope = "all" | "allies" | "observers" | "private";
 
 export interface ChatTarget {

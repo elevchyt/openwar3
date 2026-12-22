@@ -1,50 +1,30 @@
-// The F12 Messaging dialog, built from the game's own `UI\FrameDef\UI\ChatDialog.fdf`.
+// The F12 "Chat & Log" panel, built from the game's own `UI\FrameDef\UI\ChatDialog.fdf`.
 //
-// What it is, in WC3: not a place you type chat — that is the entry line Enter opens — but the
-// place you choose WHO the entry line talks to, and read back what has been said. The file
-// says so in its own frames:
+// In WC3 this is the Messaging dialog: four radio buttons for who the entry line talks to, the
+// chat history, and a line about /squelch — while the Message Log is a different panel that a
+// campaign chapter alone has. Both are worth reading in any other match, so (the developer's
+// call) ours is the two logs in one panel: the map's messages over the chat. The radio buttons
+// and the /squelch line go (`src/overrides/ui/ChatDialog.fdf`): the audience is picked where a
+// line is typed (Ctrl+Enter, Shift+Enter, Tab — see `openChatByKey` in ui/hud.ts), and a player
+// is muted from the Allies dialog.
 //
-//     Frame "GLUECHECKBOX" "ChatPlayerRadioButton"    …  Text "COLON_SEND_TO_PLAYER"
-//     Frame "GLUECHECKBOX" "ChatAlliesRadioButton"    …  Text "SEND_TO_ALLIES"
-//     Frame "GLUECHECKBOX" "ChatObserversRadioButton" …  Text "SEND_TO_OBSERVERS"
-//     Frame "GLUECHECKBOX" "ChatEveryoneRadioButton"  …  Text "SEND_TO_EVERYONE"
-//     Frame "POPUPMENU"    "ChatPlayerMenu"           …  (which player, for the first one)
-//     Frame "TEXTAREA"     "ChatHistoryDisplay"       …  TextAreaMaxLines 128
-//
-// The four are GLUECHECKBOXes, not a radio widget — WC3 has no such frame type, and gives them
-// no grouping either (see ui/fdf/widgets.ts). Only their ART is round. So the mutual exclusion
-// is the SCREEN's, which is what `arm` below is: exactly one box ticked, and the rest cleared.
-//
-// `CHAT_INFO_TEXT` at the bottom is the game's own line about /squelch. It is shown as it
-// ships even though we have no squelch: it is what the panel says, and quietly editing the
-// game's copy to match our feature set would be a worse lie than an unimplemented command.
+// A campaign keeps the game's own Message Log (ui/logDialog.ts): there is nobody to talk to.
 
-import type { ChatTarget } from "../game/chat";
 import type { DataSource } from "../vfs/types";
 import { mountFdfScreen, playFdfClick, type FdfScreen } from "./fdf/render";
-import { ESC_TEMPLATES_OVERRIDE } from "../overrides";
+import { CHAT_LOG_OVERRIDE, ESC_TEMPLATES_OVERRIDE, OW3_STRINGS } from "../overrides";
 
 const CHAT_FDF = "UI\\FrameDef\\UI\\ChatDialog.fdf";
 
-/** The four radio buttons, and the scope each arms. */
-const RADIOS: Array<{ frame: string; scope: ChatTarget["scope"] }> = [
-  { frame: "ChatPlayerRadioButton", scope: "private" },
-  { frame: "ChatAlliesRadioButton", scope: "allies" },
-  { frame: "ChatObserversRadioButton", scope: "observers" },
-  { frame: "ChatEveryoneRadioButton", scope: "all" },
-];
+/** The panel's two text areas: ours on top, the game's own below. */
+const LOG_AREA = "LogArea";
+const CHAT_AREA = "ChatHistoryDisplay";
 
 export interface ChatDialogModel {
+  /** Every message the map has shown this player, oldest first, as WC3 markup. */
+  log(): readonly string[];
   /** Every line this player has heard, already rendered as WC3 markup. */
   history(): readonly string[];
-  /** The other players, for the Send to Player dropdown. */
-  peers(): Array<{ id: number; name: string }>;
-  /** The target the entry line currently talks to. */
-  target(): ChatTarget;
-  /** Point the entry line somewhere else — what OK commits. */
-  setTarget(target: ChatTarget): void;
-  /** Are there observers to send to? (No observer slots yet, so the option greys out.) */
-  hasObservers(): boolean;
 }
 
 export class ChatDialogOverlay {
@@ -52,8 +32,6 @@ export class ChatDialogOverlay {
   private scrim: HTMLElement | null = null;
   private shown = false;
   private mounting = false;
-  /** The pending choice — committed by OK, dropped by Escape, as the panel's one button implies. */
-  private pending: ChatTarget = { scope: "all" };
   private onEscape: (e: KeyboardEvent) => void;
 
   constructor(
@@ -66,7 +44,7 @@ export class ChatDialogOverlay {
       if (e.key !== "Escape" || !this.shown) return;
       e.preventDefault();
       e.stopPropagation();
-      playFdfClick(); // the same click the Cancel button makes — see ui/fdf/render.ts
+      playFdfClick(); // the same click the OK button makes — see ui/fdf/render.ts
       this.hide();
     };
   }
@@ -78,7 +56,6 @@ export class ChatDialogOverlay {
   show(): void {
     if (this.shown) return;
     this.shown = true;
-    this.pending = { ...this.model.target() };
     window.addEventListener("keydown", this.onEscape, true);
     void this.build();
   }
@@ -131,11 +108,11 @@ export class ChatDialogOverlay {
         overlayClass: "fdf-ingame fdf-dialog",
         skin: this.skin,
         centerRoot: true,
-        overrides: [ESC_TEMPLATES_OVERRIDE],
+        overrides: [OW3_STRINGS, ESC_TEMPLATES_OVERRIDE, CHAT_LOG_OVERRIDE],
         handlers: {
-          ChatAcceptButton: () => this.accept(),
+          ChatAcceptButton: () => this.hide(),
         },
-        onBuild: (built) => this.onBuild(built),
+        onBuild: (built) => this.fill(built),
       });
       // Closed while we were mounting (an FDF mount is async — it decodes the panel's BLPs):
       // throw the finished screen away rather than strand it on screen. See EscMenu.build.
@@ -145,11 +122,11 @@ export class ChatDialogOverlay {
       }
       prev?.dispose();
       this.screen = screen;
-      // …and only NOW scroll the history to its end. `onBuild` asked for it too, but it ran
+      // …and only NOW scroll both to their ends. `fill` asked for it too, but it ran
       // while the panel was still detached, where a scroll box has no height to scroll — the
       // write to `scrollTop` was silently clamped to 0 and the log opened at its oldest line.
       // Layout exists once the element is in the document, so the request is repeated here.
-      screen.textArea("ChatHistoryDisplay")?.scrollToBottom();
+      for (const name of [LOG_AREA, CHAT_AREA]) screen.textArea(name)?.scrollToBottom();
     } catch (err) {
       console.warn("[chat] could not mount the FDF panel:", err);
       this.screen = null;
@@ -158,57 +135,13 @@ export class ChatDialogOverlay {
     }
   }
 
-  /** Fill the panel. Runs on every build, resize included, so the pending choice survives one. */
-  private onBuild(screen: FdfScreen): void {
-    // The history, newest last and scrolled to it — a log you have to scroll to read the end
-    // of is a log you will not read.
-    const history = screen.textArea("ChatHistoryDisplay");
-    history?.setLines([...this.model.history()]);
-    history?.scrollToBottom();
-
-    const peers = this.model.peers();
-    const menu = screen.popup("ChatPlayerMenu");
-    menu?.setOptions(peers.map((p) => ({ value: String(p.id), label: p.name })));
-    if (menu && this.pending.scope === "private" && this.pending.player !== undefined) {
-      menu.value = String(this.pending.player);
+  /** Newest last and scrolled to it — a log you have to scroll to read the end of is a log you
+   *  will not read. Runs on every build, resize included. */
+  private fill(screen: FdfScreen): void {
+    for (const [name, lines] of [[LOG_AREA, this.model.log()], [CHAT_AREA, this.model.history()]] as const) {
+      const area = screen.textArea(name);
+      area?.setLines([...lines]);
+      area?.scrollToBottom();
     }
-    if (menu) {
-      menu.onChange = (value) => {
-        // Picking a name is also choosing to address them — it is the only reason to touch
-        // this menu, and making the player then also click the radio would be ceremony.
-        this.pending = { scope: "private", player: Number(value) };
-        this.arm(screen);
-      };
-    }
-    // Nobody to whisper to, and no observers to shout at: those two rows are dead.
-    screen.setEnabled("ChatPlayerRadioButton", peers.length > 0);
-    screen.setEnabled("ChatPlayerMenu", peers.length > 0);
-    screen.setEnabled("ChatObserversRadioButton", this.model.hasObservers());
-
-    for (const radio of RADIOS) {
-      const box = screen.checkBox(radio.frame);
-      if (!box) continue;
-      box.onChange = () => {
-        this.pending = radio.scope === "private"
-          ? { scope: "private", player: Number(menu?.value ?? peers[0]?.id ?? 0) }
-          : { scope: radio.scope };
-        this.arm(screen);
-      };
-    }
-    this.arm(screen);
-  }
-
-  /** Exactly one radio ticked — the grouping the engine supplies and the FDF does not. */
-  private arm(screen: FdfScreen): void {
-    for (const radio of RADIOS) {
-      const box = screen.checkBox(radio.frame);
-      if (box) box.checked = radio.scope === this.pending.scope;
-    }
-  }
-
-  /** OK: point the entry line at the chosen audience and close. */
-  private accept(): void {
-    this.model.setTarget(this.pending);
-    this.hide();
   }
 }

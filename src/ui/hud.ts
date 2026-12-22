@@ -1743,9 +1743,8 @@ export class GameHud {
   /** The sparks round the console's Quests button (ui/questButtonFx.ts). The canvas is ours;
    *  the console strip parks it on its button (`questGlow`). */
   private questFx!: QuestButtonFx;
-  /** Who plain Enter talks to, once somebody has SAID so — the F12 dialog (ui/chatDialog.ts),
-   *  whose whole job is choosing this, or a Tab in the entry line. Null until then, which is
-   *  not the same as "all": with nothing chosen the audience follows the alliances, and a
+  /** Who plain Enter talks to, once somebody has SAID so with a Tab in the entry line. Null
+   *  until then, which is not the same as "all": with nothing chosen the audience follows the alliances, and a
    *  player who has allies is addressing them by default (`defaultChatTarget`). */
   private chatDefault: ChatTarget | null = null;
   private msgTimers = new Set<number>(); // pending auto-remove timeouts, cleared on dispose
@@ -3036,24 +3035,13 @@ export class GameHud {
     return this.questFx.element;
   }
 
-  /** Point plain Enter at a different audience — what the F12 dialog's OK commits. */
-  setChatTarget(target: ChatTarget): void {
-    this.chatDefault = target;
-  }
-
-  /** Who plain Enter currently talks to, so the F12 dialog can open showing it. */
-  chatTargetNow(): ChatTarget {
-    return this.defaultChatTarget();
-  }
-
   /**
    * Tab, while typing: switch the line between the two audiences everyone always has — the
    * game's own pair, "To All:" and "To Allies:". With no allies there is no second mode, so
    * Tab is nothing and the line stays where it is.
    *
-   * The switch STICKS: it is the mode you are now in, so the next Enter opens there too,
-   * exactly as if the F12 dialog had been used. What was typed is kept — you are changing
-   * who hears the sentence, not abandoning it.
+   * The switch STICKS: it is the mode you are now in, so the next Enter opens there too.
+   * What was typed is kept — you are changing who hears the sentence, not abandoning it.
    */
   private toggleChatTarget(): void {
     if (!this.driver.chatHasAllies()) return;
