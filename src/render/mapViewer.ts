@@ -8362,11 +8362,13 @@ export class MapViewerScene {
     facing = (3 * Math.PI) / 2,
     /** Once the body is attached (a summon's Birth clip). */
     onBody?: (simId: number) => void,
+    /** A dead unit getting back up keeps the id it died under (SummonRequest.returns). */
+    returns?: number,
   ): number | null {
     if (!this.viewer.map || !this.rts) return null;
     const fp = def.isBuilding && def.pathTex && this.grid ? this.footprintFor(def.pathTex) : null;
     if (fp && this.grid) [x, y] = this.grid.snapForBuildingRect(x, y, fp.w, fp.h);
-    const simId = this.rts.addSimUnit(def, x, y, facing, owner, team, constructionTime);
+    const simId = this.rts.addSimUnit(def, x, y, facing, owner, team, constructionTime, returns);
     this.stampBuilding(def, simId, x, y, fp, false);
     if (def.model) {
       // A HEADLESS world waits for a summon's body before it steps again (`bodiesOwed`).
@@ -19643,9 +19645,12 @@ export class MapViewerScene {
       // model keys its Birth AND its Death, and landed to the sound of dying half the time.
       else if (!s.illusion && !s.swarm && this.pointVisible(sx, sy)) this.sounds?.playModelBirthSound(d.model, { x: sx, y: sy, z: this.rts!.floorAt(sx, sy) });
       {
+        // A RESURRECTED unit is the one that died, as a revived hero is (see drainTrained above).
+        const returns = s.returns && !world.units.has(s.returns) ? s.returns : undefined;
+        if (returns) world.bodyReturned(returns);
         // Made on THIS step (spawnUnitNow); its Birth clip, and the spawn lock that clip times,
         // wait for the body (`summonBirth`).
-        const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, undefined, (id) => this.summonBirth(id));
+        const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, undefined, (id) => this.summonBirth(id), returns);
         if (simId === null) continue;
         const su = world.units.get(simId);
         if (su && s.factory) su.factory = { ...s.factory }; // …and it starts work on this step

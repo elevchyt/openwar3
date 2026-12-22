@@ -892,6 +892,11 @@ export interface SimCorpse {
   decaySuspended?: boolean;
   /** EVENT_PLAYER_UNIT_DECAY has been raised for this body (see tickCorpses). */
   decayAnnounced?: boolean;
+  /** Whose the unit was TO A SCRIPT (`jassOwnerOf`): `owner` is -1 for every neutral, and a dead
+   *  critter is Neutral Passive's where a dead creep is Neutral Hostile's. */
+  scriptOwner?: number;
+  /** The unit that fell carried Locust, so no area search lists its body either. */
+  locust?: boolean;
 }
 
 /** An item held in a hero's inventory (one of 6 slots). Its stat bonus / active
@@ -935,6 +940,8 @@ export interface ClaimedCorpse {
   facing: number;
   unitId: string;
   owner: number;
+  /** The unit whose body this is (SimCorpse.deadId), 0 for one that was never a unit's. */
+  deadId?: number;
 }
 
 /**
@@ -1069,6 +1076,9 @@ export interface SummonRequest {
   critterGuise?: boolean;
   /** The unit eats no food (SimUnit.foodFree). Only the Rune of Rebirth sets it. */
   foodFree?: boolean;
+  /** The dead unit that gets back up: it returns under the id it died under (Resurrection —
+   *  SimWorld.raiseClaimedCorpses), as a revived hero does. */
+  returns?: number;
 }
 
 /**
@@ -24581,6 +24591,8 @@ export class SimWorld {
       // `death`). The decay clock above already counts from the moment of death (BoneDecayTime
       // is the whole lifetime), so this is a window INSIDE it, not time added on top.
       fallingLeft: Math.max(0, this.unitReg?.get(u.typeId)?.deathTime ?? 0),
+      scriptOwner: jassOwnerOf(u),
+      locust: u.locust || undefined,
     });
     this.nextCorpseId++;
   }
@@ -24606,8 +24618,34 @@ export class SimWorld {
       this.bodyUntil.delete(id); // gone for good — nothing needs the entry again
       return true;
     }
-    for (const c of this.corpses.values()) if (c.deadId === id && !c.raised) return false;
-    return true;
+    return !this.bodyLies(id);
+  }
+
+  /** Does this dead unit's body still lie there, or is it getting up on this very step — may it
+   *  yet come back as itself? */
+  bodyLies(id: number): boolean {
+    for (const c of this.corpses.values()) if (c.deadId === id && !c.raised) return true;
+    for (const s of this.summonRequests) if (s.returns === id) return true;
+    return false;
+  }
+
+  /** The dead unit is back on its feet under its own id (SummonRequest.returns): the body it left
+   *  is no longer anybody's, so that its NEXT death is told from this one. */
+  bodyReturned(id: number): void {
+    for (const c of this.corpses.values()) if (c.deadId === id) this.corpses.delete(c.id);
+    this.deadPool.delete(id);
+    this.exploded.delete(id);
+  }
+
+  /** Every dead unit whose body still lies there, where it lies — a body in a Meat Wagon is where
+   *  the wagon is, and `held`. A body no unit left behind (Exhume Corpses, a Graveyard) has no
+   *  unit to name and is not here. */
+  *deadUnits(): Generator<{ corpse: SimCorpse; x: number; y: number; held: boolean }> {
+    for (const corpse of this.corpses.values()) {
+      if (corpse.raised || !corpse.deadId || this.units.has(corpse.deadId)) continue;
+      const [x, y] = this.corpseAt(corpse);
+      yield { corpse, x, y, held: !!corpse.heldBy };
+    }
   }
 
   /**
@@ -24668,7 +24706,7 @@ export class SimWorld {
       if (!c.decayAnnounced && c.fallingLeft <= 0 && !c.raised) {
         c.decayAnnounced = true;
         if (this.captureDecays && c.deadId) {
-          const owner = c.owner >= 0 ? c.owner : neutralSlot(PlayerSlot.NeutralHostile);
+          const owner = c.scriptOwner ?? (c.owner >= 0 ? c.owner : neutralSlot(PlayerSlot.NeutralHostile));
           this.decayEvents.push({ id: c.deadId, typeId: c.unitId, owner, x: c.x, y: c.y, facing: c.facing });
         }
       }
@@ -24991,7 +25029,7 @@ export class SimWorld {
         // longer had, reported itself full, and never picked up another.
         c.heldBy = 0;
       }
-      taken.push({ x: cx, y: cy, facing: c.facing, unitId: c.unitId, owner: c.owner });
+      taken.push({ x: cx, y: cy, facing: c.facing, unitId: c.unitId, owner: c.owner, deadId: c.deadId });
     }
     return taken;
   }
@@ -25076,6 +25114,9 @@ export class SimWorld {
         // is not a summon at all, so it names nobody and raises no summon event.
         sourceId: (opts?.durationSec ?? 0) > 0 ? opts?.summoner ?? 0 : 0,
         summonArt: opts?.art ?? "", unsummonArt: opts?.unsummonArt ?? "", atPoint: true,
+        // …and the unit given back is the SAME unit, under the id it died under: still in the
+        // control group its player put it in and still the handle a script holds.
+        returns: (opts?.durationSec ?? 0) > 0 ? undefined : c.deadId || undefined,
       });
     }
     return taken.length;

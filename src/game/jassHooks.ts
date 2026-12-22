@@ -652,15 +652,15 @@ export function authorityHooks(authority: {
 }
 
 /**
- * Every unit the script can see, PLUS the gold mines — which are units only to it.
+ * Every LIVING unit the script can see, PLUS the gold mines — which are units only to it.
  *
  * The region pump and every `GroupEnumUnits*` scan read the live sim through here, so it is
  * exported rather than private: the renderer still drives `pumpRegions` each tick and must
  * enumerate the world exactly as the natives do. Two copies of this loop would be two answers
  * to "what units exist", which is the sort of thing that diverges quietly.
  *
- * A dead unit is already out of `SimWorld.units` (it became a corpse), so an enum only ever
- * sees living units.
+ * A dead unit is already out of `SimWorld.units` (it became a corpse), so it is not here: a body
+ * is in no region. The group scans add the bodies themselves (`corpseSnapshots`).
  */
 export function unitSnapshots(sim: {
   readonly units: ReadonlyMap<number, SimUnit>;
@@ -677,6 +677,22 @@ export function unitSnapshots(sim: {
   }
   for (const m of sim.mines.values()) {
     snap.push(mineAsUnit(m));
+  }
+  return snap;
+}
+
+/**
+ * The dead whose bodies still lie there, as the `GroupEnumUnits*` scans see them: "both list
+ * corpses" (Hive "Game & Editor — Facts Megathread" fact 31, in the 108-fact numbering of
+ * 2026-12-19, measured on Reforged 3.0.1) — which is why so much GUI code filters on
+ * `IsUnitAliveBJ`. A body loaded in a Meat Wagon is off the field, so it is `hidden` like any
+ * other passenger. A fallen HERO leaves no corpse (SimWorld.spawnCorpse) and is not listed.
+ */
+export function corpseSnapshots(sim: Pick<SimWorld, "deadUnits">): UnitSnapshot[] {
+  const snap: UnitSnapshot[] = [];
+  for (const { corpse: c, x, y, held } of sim.deadUnits()) {
+    const owner = c.scriptOwner ?? jassOwnerOf({ owner: c.owner, neutralPassive: false });
+    snap.push({ id: c.deadId, typeId: c.unitId, owner, x, y, facing: c.facing, locust: c.locust, hidden: held });
   }
   return snap;
 }
@@ -864,7 +880,8 @@ export function rosterHooks(
 
   return {
     // Unit groups (7.16): every GroupEnumUnits* scan reads the live sim through here.
-    enumUnits: () => unitSnapshots(sim),
+    // The living first, then the bodies.
+    enumUnits: () => [...unitSnapshots(sim), ...corpseSnapshots(sim)],
     // GetUnitRallyPoint / GetUnitRallyUnit. A building born with no flag (`RallyKind` "none")
     // answers its own position — see the natives for why that, and not null, is the reading.
     // A rallied MINE is a unit to a script (MINE_ID_BASE); a rallied unit that has since died

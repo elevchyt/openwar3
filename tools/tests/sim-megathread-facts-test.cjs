@@ -10,6 +10,7 @@ fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}'
 const { SimWorld, weaponsFromDef } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { Authority } = require(join(REPO, ".sim-build", "src", "game", "authority.js"));
+const { simHooks, corpseSnapshots, unitSnapshots } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));
 const { loadAbilityRegistry } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 const { loadUnitRegistry } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
 
@@ -220,6 +221,46 @@ const queue = (s, order, kind, x, y, target = 0) => s.auth.queueUnitOrder(s.u.id
   const def = UNITS.get("hfoo");
   check("a Footman's is on", weaponsFromDef(def)[0].enabled, true);
   check("…and off with no dice", weaponsFromDef({ ...def, weapons: def.weapons.map((w) => ({ ...w, dice: 0 })) }).some((w) => w.enabled), false);
+}
+
+{
+  console.log("\n31: a group search lists the dead whose bodies still lie there");
+  const s = scene("Hpal", ["AHre"]);
+  const foot = s.spawn(UNITS.get("hfoo"), 2100, 2000, 0, [], 420);
+  const creep = s.spawn(UNITS.get("hfoo"), 2200, 2000, 1, [], 420);
+  const critter = s.spawn(UNITS.get("hfoo"), 2250, 2000, -1, [], 420);
+  critter.neutralPassive = true;
+  const hooks = simHooks(s.w, () => 0);
+  const listed = () => corpseSnapshots(s.w).map((c) => [c.id, c.owner, c.hidden]);
+  check("nobody is dead yet", listed(), []);
+  for (const u of [foot, creep, critter]) s.w.killUnit(u.id);
+  check("the bodies are listed, each its owner's", listed(), [[foot.id, 0, false], [creep.id, 1, false], [critter.id, 15, false]]);
+  check("…and the region pump still sees the living alone", unitSnapshots(s.w).map((u) => u.id), [s.u.id]);
+  const held = [...s.w.corpses.values()].find((c) => c.deadId === creep.id);
+  held.heldBy = s.u.id;
+  check("a body in a wagon is hidden, where the wagon is", corpseSnapshots(s.w).filter((c) => c.hidden).map((c) => [c.id, c.x]), [[creep.id, 2000]]);
+
+  console.log("\n…and Resurrection gives the same unit back");
+  check("the cast is taken", s.w.issueCast(s.u.id, "AHre", 0, 2000, 2000), true);
+  let req = [];
+  for (let t = 0; t < 5 && !req.length; t += DT) {
+    s.w.tick(DT);
+    if (s.w.summonRequests.length) check("between the cast and the rising it has not left the game", hooks.unitLeftGame(foot.id), false);
+    req = s.w.drainSummonRequests();
+  }
+  check("one body gets up, under the id it died under", req.map((r) => [r.unitId, r.returns, r.owner]), [["hfoo", foot.id, 0]]);
+  // …what mapViewer.drainWorldSpawns does with it
+  s.w.bodyReturned(foot.id);
+  const mint = nextId;
+  nextId = foot.id;
+  s.spawn(UNITS.get("hfoo"), 2100, 2000, 0, [], 420);
+  nextId = mint;
+  check("…and no longer among the dead", listed().some((c) => c[0] === foot.id), false);
+  s.w.killUnit(foot.id);
+  check("killed again, it leaves one body", listed().filter((c) => c[0] === foot.id).length, 1);
+  for (const c of s.w.corpses.values()) c.decayLeft = 0;
+  s.w.tick(DT);
+  check("a decayed body is listed no more, and has left the game", [listed(), hooks.unitLeftGame(foot.id)], [[], true]);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");

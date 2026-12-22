@@ -4163,11 +4163,15 @@ export class RtsController {
   /** A group as STORED, pruned of the ids that are gone for good (lazy cleanup). A FALLEN HERO
    *  of ours is not gone: a revived hero comes back under the id it died under, "still in the
    *  control group you put it in" (mapViewer's revive path), so its id stays in the group while
-   *  it lies dead and only the recall skips it (issue #380). */
+   *  it lies dead and only the recall skips it (issue #380). So is any other dead unit while
+   *  its BODY lies there, because Resurrection gives the same unit back (SimWorld.bodyLies). A LAN
+   *  client is sent only the bodies it can see, so it cannot tell a rotted one from one in the
+   *  fog, and keeps the id: a dead id is never handed to another unit. */
   private storedGroup(key: string): number[] {
     const g = this.groups.get(key);
     if (!g) return [];
-    const kept = g.filter((id) => this.sim.units.has(id) || this.sim.fallen.get(id)?.owner === this.localPlayer);
+    const kept = g.filter((id) => this.sim.units.has(id) || this.sim.fallen.get(id)?.owner === this.localPlayer
+      || this.frozenClient || this.sim.bodyLies(id));
     if (kept.length !== g.length) this.groups.set(key, kept);
     return kept;
   }
@@ -4219,13 +4223,13 @@ export class RtsController {
    *  (units XOR buildings), skipping duplicates. No size cap (issue #109). */
   appendGroup(key: string): void {
     this.selectionAction();
-    // The STORED group, so a fallen hero in it keeps its place through the append (#380).
+    // The STORED group, so the dead in it keep their place through the append (#380).
     const existing = this.storedGroup(key);
     const live = existing.filter((id) => this.sim.units.has(id));
     const sel = this.ownSelectionByKind();
-    // A group of nothing but fallen heroes is a group of UNITS.
+    // A group of nothing but the dead who may come back is a group of UNITS.
     const kind = live.length ? (this.sim.units.get(live[0])?.building ? "building" : "unit")
-      : existing.length ? "unit" : sel.kind;
+      : existing.some((id) => this.sim.fallen.has(id) || this.sim.bodyLies(id)) ? "unit" : sel.kind;
     // Nothing of ours to add is the same refusal Ctrl+N gives (assignGroup); a selection of
     // the group's OTHER kind is merely skipped, as it always was.
     if (!sel.ids.length) this.refuseGroup();
