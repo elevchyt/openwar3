@@ -160,10 +160,10 @@ console.log("\nstart-explored hands over the FURNITURE, not the enemy  (Viewpoin
   check("the enemy's town hall on the same cell stays hidden", vp.fogHides(foeHall), true);
 }
 
-// A DESTRUCTIBLE is the ground, not a garrison: once explored it is drawn AND clickable in the
-// fog, as the trees always were. Gated like a unit, a shift-queued string of barrels on
-// WarChasers (night, 800 sight) picked the one in sight and made every other click a MOVE.
-console.log("\na destructible in explored fog can still be aimed at  (Viewpoint.fogBlocksClick)");
+// A DESTRUCTIBLE is the ground, not a garrison: once explored it is DRAWN in the fog, as the trees
+// are — but the cursor finds it only in sight (the developer's rule, 2026-12-22: "must not be
+// hoverable or clickable when inside the fog of war").
+console.log("\na destructible in explored fog is drawn, and is not there to click  (Viewpoint.fogBlocksClick)");
 {
   const crate = { id: 3, owner: -1, team: -2, x: 900, y: 900, building: null, neutralPassive: true, targetKey: "debris" };
   const set = setOf();
@@ -173,7 +173,9 @@ console.log("\na destructible in explored fog can still be aimed at  (Viewpoint.
   check("…nor clickable", vp.fogBlocksClick(crate), true);
   set.setStartFog("explored");
   check("explored, nobody looking: drawn", vp.fogHides(crate), false);
-  check("…and clickable — a right-click on it is an attack, not a move", vp.fogBlocksClick(crate), false);
+  check("…but not clickable, nor hoverable", vp.fogBlocksClick(crate), true);
+  vp.vision.reveal(crate.x, crate.y, 300);
+  check("in sight: clickable", vp.fogBlocksClick(crate), false);
 }
 
 console.log("\nreveal-all is set both ways, so clearing it clears it");

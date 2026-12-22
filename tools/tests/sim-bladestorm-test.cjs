@@ -11,6 +11,8 @@
 //   • the storm is AROUND him: it walks with the Blademaster and ends when he dies;
 //   • he is magic immune for the run, and his Critical Strike does not roll;
 //   • an ethereal unit standing in it is untouched.
+//   • the press is IMMEDIATE: whatever his Cast Point and Backswing, a walking hero is spinning
+//     at once and never breaks step, and the spin is held and looped for the whole Dur1.
 //
 // Real 1.30.4 row (Units\AbilityData.slk): AOww Cast1 0, Dur1 7, HeroDur1 5, Cool1 180,
 // Cost1 200, Area1 200, DataA1 110, targs1 ground,structure,debris,enemy,neutral.
@@ -129,6 +131,29 @@ function scene() {
   check("the immunity is gone once the storm is", bm.magicImmune, false);
   check("…and so is the silence", bm.silenced, false);
   check("…and Critical Strike rolls again", w.rollCriticalStrike(bm), true);
+}
+
+{
+  // Pressed mid-walk, by a hero with a real wind-up (the Blademaster's castpt 0.3 / castbsw 0.51).
+  const { w, bm, foe } = scene();
+  bm.castPoint = 0.3;
+  bm.castBackswing = 0.51;
+  const grunt = foe({ x: 60, y: 60, name: "Grunt" });
+  w.issueMove(bm.id, 600, 0);
+  step(w, 0.2);
+  w.castStarts.length = 0;
+  const x0 = bm.x;
+  check("Bladestorm pressed mid-walk is cast", w.issueCast(bm.id, "AOww"), true);
+  check("…on the spot: paid for in the press", bm.mana, 100);
+  check("…the walk is still his order", bm.order, "move");
+  check("…with no cast left hanging", bm.pendingCast, null);
+  check("…and the renderer is told to spin for all 7 seconds, looped", w.castStarts.map((c) => [c.code, c.hold, c.loop]), [["AOww", 7, true]]);
+  step(w, 0.05);
+  check("…immune from the first step", bm.magicImmune, true);
+  step(w, 0.45);
+  check("…he has not stood still for a moment of it", bm.x - x0 > 270 * 0.5 * 0.9, true);
+  check("a second press while it runs is refused", w.issueCast(bm.id, "AOww"), false);
+  check("…and the grunt he passes is cut", (step(w, 1), grunt.hp < 5000), true);
 }
 
 {

@@ -4244,7 +4244,7 @@ const CAST_TIME_IS_NOT_A_WINDUP = new Set([...WAVE_FIELDS, "AEsh", "ANpa", "Arpb
  *  7 seconds while he keeps moving and killing, and the spin IS the ability. His model has a
  *  clip that exists for nothing else ("Attack Walk Stand Spin", see CAST_ANIM_DEDICATED), and
  *  without this it would be released after the ordinary cast backswing, a fraction of a
- *  second in. */
+ *  second in. Its press is immediate as well: see issueCast. */
 export const ANIM_FOR_DURATION = new Set(["AOww"]);
 // Immediate abilities (base code): pressing the button IS the cast. No wind-up, no
 // cast animation, and no re-tasking — the caster keeps attacking/walking straight
@@ -19689,6 +19689,19 @@ export class SimWorld {
     // was charged her `castpt` and `castbsw`, which belong to Fan of Knives, on top of the
     // row's own 1.5 s Fade Duration. The handler's Hold Position is still its own business.
     if (code === "Ashm") return this.castImmediate(u, ab, def, lvl);
+    // …and BLADESTORM: `[AOww]` has `Cast1` = 0 and no `Animnames`, and on the real client a hero
+    // pressed mid-walk is spinning at once and never breaks step (the developer's recording,
+    // 2026-12-22, frame by frame). Through the generic pipeline he stopped, waited out his
+    // `castpt`, and stood through his `castbsw` before he moved again — most of a second on the
+    // heroes a map gives it to. He goes on with whatever he was doing: the walk, or the fight.
+    // A channel of his own does end — one body cannot spin and hold a channel — and so does a
+    // spell he was still walking over to cast, which the storm's silence refuses anyway.
+    if (ANIM_FOR_DURATION.has(code)) {
+      const running = u.pendingCast;
+      const affordable = ab.cooldownLeft <= 0 && u.mana >= this.castCost(u, def, lvl);
+      if (affordable && running && (!running.fired || running.channelLeft > 0)) this.stop(u.id);
+      return this.castImmediate(u, ab, def, lvl);
+    }
     // Mana Flare's other half: `Unorder=manaflareoff` is the same button turned over while the
     // flare burns, and pressing it puts the flare out rather than lighting another — where
     // `CanDeactivateManaFlare` allows it (MiscGame.txt: 0 in 1.30.4 and in every custom set,
@@ -19908,7 +19921,14 @@ export class SimWorld {
     // free half of a toggle (`Unorder=unimmolation`, castCostOf), not a spell, and a Demon
     // Hunter melded under a Cloak of Shadows who douses his flames stays hidden.
     if (!off) this.breakInvisibility(u);
-    this.castFires.push({ casterId: u.id, code: def.code, abilityId: ab.id }); // sound only — no castStarts, so no clip to hold
+    // No castStarts, so no clip to hold — except where the clip IS the ability (Bladestorm's spin,
+    // ANIM_FOR_DURATION), held and looped for as long as the storm runs. Sized off `Dur1`, the
+    // column the handler runs the storm for: HeroDur1 is 5 and the storm 7, so reading it first
+    // stopped the spin two seconds before the damage did.
+    if (ANIM_FOR_DURATION.has(def.code)) {
+      this.castStarts.push({ casterId: u.id, code: def.code, abilityId: ab.id, hold: lvl.duration || lvl.heroDuration || 0, loop: true, tx: u.x, ty: u.y, targetId: 0, warnArt: "" });
+    }
+    this.castFires.push({ casterId: u.id, code: def.code, abilityId: ab.id }); // the sound
     if (!this.announceEffect(u, pc)) return true; // paid for, and the script took the caster away
     this.resolveCast(u, def, pc);
     this.noteSpell(u, pc, "finish");
@@ -20067,12 +20087,9 @@ export class SimWorld {
       pc.castLeft = NO_WINDUP.has(pc.code) || formToggle ? 0 : u.castPoint + (CAST_TIME_IS_NOT_A_WINDUP.has(pc.code) ? 0 : lvl.castTime);
       const channelLen = this.channelDuration(def, pc.rank);
       // Tell the renderer to play the cast clip and hold it for the whole cast
-      // (wind-up + backswing, or wind-up + channel — looped for a channel). A
-      // spin-for-the-duration ability (Bladestorm) holds and loops the same way without
-      // being a channel; see ANIM_FOR_DURATION.
-      // Sized off `Dur1`, the column the handler runs the storm for — HeroDur1 is 5 and the
-      // storm 7, so reading it first stopped the spin two seconds before the damage did.
-      const animLen = ANIM_FOR_DURATION.has(pc.code) ? lvl.duration || lvl.heroDuration || 0 : this.loopingCastLength(def, lvl);
+      // (wind-up + backswing, or wind-up + channel — looped for a channel). Bladestorm's spin
+      // never comes this way: its press is immediate (castImmediate).
+      const animLen = this.loopingCastLength(def, lvl);
       const hold = pc.castLeft + (channelLen > 0 ? channelLen : animLen > 0 ? animLen : u.castBackswing);
       const warnArt = PRECAST_WARNING.has(pc.code) ? def.effectArt : "";
       // tx/ty/targetId let the renderer aim cast-triggered visuals at the target —

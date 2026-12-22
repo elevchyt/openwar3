@@ -493,6 +493,9 @@ interface Entry {
    *  playWorkAnimOnce), which is set to ModelDefined and held by this all the same.
    *  Cleared when castAnimT runs out. */
   castAnimHeld: boolean;
+  /** The storm this body is spinning in, for its SOUND (tickSpinSound): which clip, and how many
+   *  milliseconds into it the loop has come. Absent when it is not spinning. */
+  spin?: { seq: number; t: number };
   /** Clips a script QUEUED behind the one this body is holding (`QueueUnitAnimation`), oldest
    *  first; each plays when the hold before it runs out. The picture's alone — the sim never
    *  hears of it (docs/replays.md). See RtsController.queueUnitAnimation. */
@@ -2747,8 +2750,10 @@ export class RtsController {
     // `u` is the RECORD now (frameUnit), and a SimUnit must not grow a `remembered` field
     // (renderUnit.ts says why) — so the memory bit is read off the payload INDEX, which still
     // tracks the newest snapshot for exactly these per-recipient facts.
-    if (this.snapshot.active) return this.snapshot.unit(id)?.remembered === true;
     const su = this.sim.units.get(id);
+    // A DESTRUCTIBLE always crosses the wire as live (visibilityFor says why), so its fog is the
+    // client's own to ask about, as `fogHides` already is.
+    if (this.snapshot.active && !su?.targetKey) return this.snapshot.unit(id)?.remembered === true;
     return su !== undefined && this.fogBlocksClick(su);
   }
 
@@ -3200,6 +3205,9 @@ export class RtsController {
       // breath fired from unscouted fog is a bearing on the enemy's army for anyone wearing
       // headphones, which is precisely what the fog exists to withhold.
       if (!au || this.local.fogBlocksAt(au)) continue;
+      // The gunshot is an event of the SWING's clip, and a body in a Bladestorm is not playing it:
+      // the spin holds through every blow, and is what is heard (tickSpinSound).
+      if (this.byId.get(attackerId)?.spin) continue;
       if (def?.model) this.sounds.playModelAttack(def.model, { x: au.x, y: au.y, z: this.heightAt(au.x, au.y) });
     }
     for (const h of this.sim.drainHits()) {
@@ -6589,6 +6597,7 @@ export class RtsController {
         const leftIdle = scriptLoop && ((u.order !== "idle" && u.order !== "hold") || u.inCombat || u.working);
         if (e.castAnimSticky || ((u.order === "cast" || e.castAnimHeld) && !u.moving && !leftIdle)) {
           setAnimRate(e, 1); // a cast gesture plays at its authored rate, unhasted
+          if (e.spin) this.tickSpinSound(e, u, dt);
           // The clip played out with the unit still standing there: what a script queued
           // behind it (QueueUnitAnimation) goes on now, in the frame the hold ends.
           if (e.castAnimT <= 0 && e.animQueue) this.playQueuedAnim(e);
@@ -6859,6 +6868,44 @@ export class RtsController {
     if (e.workBlowT > 0) return;
     e.workBlowT += e.workBlowPeriod;
     this.sounds.playRepairBlow(model, { x: u.x, y: u.y, z: this.heightAt(u.x, u.y) });
+  }
+
+  /**
+   * A BLADESTORM is heard off its CLIP: WC3 fires a model's SND events each time the playhead
+   * passes them, and the spin LOOPS for the whole storm. So the sound is the model's own and
+   * goes on as long as the spin does — HeroBladeMaster.mdx parks one `SNDxAOWW` ("Whirlwind")
+   * at the head of its spin, while a custom hero's model may carry anything: "Test Area"'s
+   * Terrorist has twelve `SNDxKGYR` in his, the Flying Machine's gun, and rattles for seven
+   * seconds. Played once at the cast by the ability's code, the first fell silent after a
+   * second and the second was never heard at all.
+   *
+   * On a clock of its own and not the instance's frame, like the hammer above: the viewer does
+   * not advance a body the camera is not looking at. Silent while hidden, but the clock runs on.
+   */
+  private tickSpinSound(e: Entry, u: RenderUnit, dt: number): void {
+    const spin = e.spin!;
+    const iv = (e.unit.instance.model?.sequences?.[spin.seq] as { interval?: ArrayLike<number> } | undefined)?.interval;
+    const len = iv ? iv[1] - iv[0] : 0;
+    // The storm is over, or another clip (a script's, a morph's) has taken the body.
+    if (!iv || len <= 0 || e.curSeq !== spin.seq || e.castAnimT <= 0) {
+      e.spin = undefined;
+      return;
+    }
+    const from = spin.t;
+    const to = from + Math.min(len, dt * 1000 * e.timeScale);
+    spin.t = to >= len ? to - len : to;
+    if (e.hidden || !this.sounds || to <= from) return;
+    const path = e.skinPath || e.modelPath;
+    const at = { x: u.x, y: u.y, z: this.heightAt(u.x, u.y) };
+    // Half-open windows, so an event on the seam is heard once: [from, to), wrapping.
+    const eps = 1e-3;
+    this.sounds.playModelClipEvents(path, iv[0] + from, iv[0] + Math.min(to, len) - eps, at);
+    if (to > len) this.sounds.playModelClipEvents(path, iv[0], iv[0] + to - len - eps, at);
+  }
+
+  /** Is this unit being heard off its spin (tickSpinSound)? Then the cast has no sound of its own. */
+  spinSounds(simId: number): boolean {
+    return !!this.byId.get(simId)?.spin;
   }
 
   /** The sim removed this unit: play its death animation, then decay the corpse
@@ -7399,6 +7446,7 @@ export class RtsController {
     e.unit.state = WidgetState.WALK; // don't let the idle picker immediately override the cast
     e.castAnimT = hold > 0 ? hold : CAST_ANIM_HOLD; // hold the clip for the whole cast
     e.castAnimSticky = ANIM_FOR_DURATION.has(code); // …and Bladestorm keeps it past the cast
+    e.spin = e.castAnimSticky ? { seq, t: 0 } : undefined; // …sounding as it turns (tickSpinSound)
     // A LOOPING gesture keeps it past the cast too, but yields to a walk. The sim has already
     // sized `hold` to the effect it accompanies — Healing Spray's 3/4/5 seconds of falling
     // bottles — so the Alchemist sprays for the whole spray instead of a third of one clip.
@@ -9824,14 +9872,17 @@ export class RtsController {
     const mealId = this.sim.units.get(id)?.devouring ?? 0;
     const mealUnit = mealId > 0 ? this.sim.units.get(mealId) : undefined;
     const meal = mealUnit && mealUnit.hp > 0 && mealUnit.devouredBy === id ? mealUnit : undefined;
+    // A DESTRUCTIBLE's life is not told: the original prints nothing under a barrel's portrait.
+    // An empty pool is how every readout already says "no such pool" (a unit without mana).
+    const noLife = !!this.sim.units.get(id)?.targetKey;
     return {
       id,
       typeId,
       race: e?.race ?? def?.race ?? "",
       name: this.sim.units.get(id)?.nameOverride ?? e?.name ?? def?.name ?? typeId, // BlzSetUnitName first
       owner: u.owner,
-      hp: u.hp,
-      maxHp: u.maxHp,
+      hp: noLife ? 0 : u.hp,
+      maxHp: noLife ? 0 : u.maxHp,
       mana: u.mana,
       maxMana: u.maxMana,
       // Split base vs the green buff/aura "+N" (WC3 stat display). Base damage
@@ -13292,6 +13343,10 @@ export class RtsController {
       // one would show a full-empty bar over every scouted building.
       if (this.drawnFromMemory(e.simId)) continue;
       if (this.isLocust(e)) continue; // a Locust unit never carries a bar (see isLocust)
+      // Nor does a DESTRUCTIBLE — a barrel, a cage, a gate — under any "Bars Visibility:" setting
+      // or the cursor: the original draws none over them (the developer's rule, 2026-12-22; the
+      // panel keeps its number to itself as well, see infoFor).
+      if (this.sim.units.get(e.simId)?.targetKey) continue;
       // An INVULNERABLE Neutral Passive building floats no bar at all — a shop, a tavern, a
       // Fountain of Health, a waygate (`Avul` "Invulnerable (Neutral)", SimUnit.baseInvulnerable).
       // A bar is how you read a body you can hurt, and nobody can hurt these; the developer's

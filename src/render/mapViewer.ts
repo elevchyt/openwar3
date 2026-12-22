@@ -20795,6 +20795,7 @@ export class MapViewerScene {
           // spell's art (see playModelAbilityEvent). Asking her model by code is exact; the
           // art chain below is the guess we fall back to.
           if (GESTURE_SOUNDED.has(c.code)) continue; // …already heard with the gesture
+          if (this.rts!.spinSounds(c.casterId)) continue; // a Bladestorm: heard off its spin, all storm long
           const own = CAST_SOUND_FILES[c.code];
           if (own) {
             this.sounds?.playSpellFile(own, at);
