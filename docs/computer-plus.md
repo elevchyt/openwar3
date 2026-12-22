@@ -20,7 +20,9 @@ developer's request. It is rolled ONCE, where the match's config is built
 ([`src/ui/aiNames.ts`](../src/ui/aiNames.ts) `nameComputerPlus`, called by the Custom Game screen,
 the LAN host's `buildStart` and the dev boot), and rides on the slot as its `playerName` (on a LAN
 `start`, as the slot's `name`). `playerLabels` reads it, so the loading screen's roster, the owner
-line, chat and `GetPlayerName` all say the same name. A classic computer keeps its lobby label.
+line, chat and `GetPlayerName` all say the same name. A classic computer keeps its lobby label,
+and so does a seat the MAP types as a computer (the lobby's grey, locked row, such as Test of Balance's
+enemy side): it is named as it would be with Computer+ off.
 
 ## It is a MELEE player, and on a custom map it does not play
 

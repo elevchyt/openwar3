@@ -469,6 +469,12 @@ const ME = { id: 2, name: "Joiner", host: false };
     check("eleven seats on a stuck random still get eleven names", new Set(stuck).size, 11);
     const kept = nameComputerPlus([{ id: 0, controller: "user", playerName: "ai_" + stuck[0].slice(3) }, ai(1)], () => 0);
     check("…and none takes a name already in the match, case aside", kept[1].playerName.toLowerCase() !== kept[0].playerName.toLowerCase(), true);
+    // A row the MAP types as a computer (the grey, locked one) is not named, here or on a LAN start.
+    check("a locked computer seat gets no made name", nameComputerPlus([{ ...ai(1), mapController: "computer" }])[0].playerName, undefined);
+    const lockedStart = buildStart({ ...four, slots: four.slots.map((s) => (s.id === 4 ? { ...s, locked: true } : s)) }, 7).slots;
+    check("…nor on a LAN start", lockedStart.find((s) => s.id === 4).name, undefined);
+    check("…where it is still a Computer+", lockedStart.find((s) => s.id === 4).aiPlus, true);
+    check("…and the seat beside it is named", /^AI_/.test(lockedStart.find((s) => s.id === 3).name), true);
     check("a seat already named keeps its name", nameComputerPlus([ai(1, "AI_Kept")])[0].playerName, "AI_Kept");
   }
 

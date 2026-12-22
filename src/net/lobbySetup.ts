@@ -535,6 +535,8 @@ export function buildStart(
       .filter(inGame)
       .map((s) => ({
         id: s.id,
+        // A locked row is the map's own computer, which gets no made name (below).
+        mapController: s.locked ? ("computer" as const) : ("user" as const),
         controller: s.kind === "player" ? ("user" as const) : ("computer" as const),
         race: advanced.randomRaces ? rollRace("random") : rollRace(s.race),
         ...(advanced.randomRaces || s.race === "random" ? { random: true } : {}),
@@ -554,7 +556,7 @@ export function buildStart(
       // …and a Computer+ the name the HOST rolls for it ("AI_WarmTheory"), so every machine
       // shows the same one. It rides as `name`, the field a person's name already uses.
       .map((s) => ({ ...s, playerName: s.name })))
-      .map(({ playerName, ...s }) => (playerName === undefined ? s : { ...s, name: playerName })),
+      .map(({ playerName, mapController: _, ...s }) => (playerName === undefined ? s : { ...s, name: playerName })),
     // The bench: who is watching, by peer, so every machine can seat them outside the slots.
     observers: setup.observers
       .filter((o) => o.kind === "player" && o.peer !== undefined && o.download === undefined)
