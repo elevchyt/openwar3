@@ -170,7 +170,9 @@ export function registerAbilityNatives(rt: Runtime): void {
   const revive = (c: NativeCtx, heroV: JassValue, x: number, y: number, eyeCandy: boolean): JassValue => {
     const u = c.rt.data<JassUnit>(heroV);
     if (!u || u.simId < 0) return jBool(false);
-    return jBool(c.rt.hooks?.reviveHero?.(u.simId, x, y, eyeCandy) ?? false);
+    const ok = c.rt.hooks?.reviveHero?.(u.simId, x, y, eyeCandy) ?? false;
+    if (ok) c.flushUnitNews?.(); // its revive start and finish, inside the call
+    return jBool(ok);
   };
   def(rt, "ReviveHero", (c, a) => revive(c, a[0], asNum(a[1]), asNum(a[2]), truthy(a[3])));
   def(rt, "ReviveHeroLoc", (c, a) => {

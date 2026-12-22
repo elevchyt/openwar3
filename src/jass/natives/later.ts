@@ -148,16 +148,11 @@ export function registerLaterNatives(rt: Runtime): void {
   // disagreed with the sim twice over — a unit at 0.3 was dead to the script and alive in the
   // world, and one at exactly 0.405 was dead here and alive there.
   def(rt, "BlzUnitIsAlive", (c, a) => jBool(unitAlive(c, a[0])));
-  // BlzPauseUnitEx — "pauses a unit … without the buffs and cooldowns freezing bugs of
-  // PauseUnit" and counted, so two pauses want two unpauses (jassdoc). The counter is kept here;
-  // the pause itself is the one the engine has.
+  // BlzPauseUnitEx — the pause that counts, and that IsUnitPaused does not see
+  // (SimUnit.pauseHeld, where the measurement is). The count is the unit's, so it is saved with it.
   def(rt, "BlzPauseUnitEx", (c, a) => {
     const id = simOf(c, a[0]);
-    if (id < 0) return JNULL;
-    const key = `pauseEx:${id}`;
-    const n = Math.max(0, Number(store(c).get(key) ?? 0) + (truthy(a[1]) ? 1 : -1));
-    store(c).set(key, n);
-    c.rt.hooks?.pauseUnit?.(id, n > 0);
+    if (id >= 0) c.rt.hooks?.pauseUnitEx?.(id, truthy(a[1]));
     return JNULL;
   });
   // UnitAlive — common.ai's native, which a map script may declare for itself and call (it is in
@@ -242,10 +237,8 @@ export function registerLaterNatives(rt: Runtime): void {
   });
 
   // --- queued orders (1.32) ---
-  // The shift-queue, for a script: the order goes BEHIND what the unit is doing instead of
-  // replacing it. The engine's own orders queue (move, attack, patrol, hold, follow); an
-  // ABILITY's order cannot be queued behind another here, so it is issued if the unit is free
-  // and refused otherwise — never silently issued in place of the order it was meant to follow.
+  // The order goes in FRONT: it starts at once and what the unit was doing comes back after it —
+  // the reverse of a player's shift-click (SimWorld.interposeOrder).
   const queue = (c: NativeCtx, unitV: JassValue | undefined, orderId: number, kind: "immediate" | "point" | "target", x: number, y: number, targetV: JassValue): JassValue => {
     const id = simOf(c, unitV);
     if (id < 0) return jBool(false);

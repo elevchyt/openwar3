@@ -471,8 +471,12 @@ export function weaponsFromDef(def: UnitDef): SimWeapon[] {
       baseCooldown: s.cooldown,
       baseDamagePoint: s.damagePoint,
       baseBackswing: s.backswing,
-      enabled: s.enabled,
-      baseEnabled: s.enabled,
+      // "An attack is only enabled if Attacks Enabled has it and the unit has damage dice above 0.
+      // Base damage, range and cooldown without dice enable nothing" (Hive "Game & Editor — Facts
+      // Megathread" fact 106, 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1). No
+      // stock row is so: a slot of `UnitWeapons.slk` that is on has dice, in all four data sets.
+      enabled: s.enabled && s.dice > 0,
+      baseEnabled: s.enabled && s.dice > 0,
       targets: s.targets,
       spillDist: s.spillDist,
       spillRadius: s.spillRadius,
@@ -1776,6 +1780,9 @@ export interface SimTree {
 const DAMAGE_TYPE_NORMAL = 4;
 /** How deep damage events may nest before the engine stops raising them (see damageDepth). */
 const MAX_DAMAGE_EVENT_DEPTH = 8;
+/** …and in a script's casts answered by casts inside the order call (SimWorld.castAtOnce): past
+ *  this many the next one simply waits for the tick. Ours. */
+const MAX_CAST_NESTING = 8;
 
 /**
  * The spell missiles that read their damage SOURCE when they HIT, not when they leave the hand:
@@ -2593,7 +2600,15 @@ export interface SimUnit {
   abilities: SimAbility[]; // learned/innate abilities
   buffs: SimBuff[]; // active timed effects
   stunned: boolean; // derived from buffs (cannot act)
-  paused: boolean; // JASS PauseUnit: frozen — no orders, movement, or turning (cinematics)
+  paused: boolean; // frozen — no movement, swing, cast or turning: PauseUnit, or pauseHeld below
+  /** `BlzPauseUnitEx`'s COUNT. It freezes like PauseUnit and is another thing: "on twice needs off
+   *  twice. IsUnitPaused stays false under it. Orders given meanwhile return true and the last one
+   *  runs at release (PauseUnit just refuses them). Cooldowns and timed life keep running" (Hive
+   *  "Game & Editor — Facts Megathread" fact 34, in the 108-fact numbering of 2026-12-19, measured
+   *  on Reforged 3.0.1). Absent = 0. */
+  pauseHeld?: number;
+  /** `PauseUnit`'s own flag, which is what IsUnitPaused answers. Absent = not. */
+  pauseFlag?: boolean;
   waygate?: WaygateState | null; // JASS WaygateSetDestination/Activate — a Way Gate ('nwgt'), 7.22
   /** The walk this unit is REALLY on while it heads for a Way Gate on the way there: the gate
    *  it is aiming at (`gx`/`gy`, which is what `chaseX`/`chaseY` hold meanwhile) and the goal
@@ -5070,6 +5085,8 @@ export class SimWorld {
    * `captureDamage` path is not used, so nothing is raised twice. Every other map keeps the queue.
    */
   damageHook: ((phase: "damaging" | "damaged", blow: DamageBlow) => void) | null = null;
+  /** How deep in one another's script casts we are (castAtOnce). */
+  private castDepth = 0;
   /** How deep in one another's damage events we are: a trigger that deals damage from a damage
    *  event raises another one — "it will cause infinite loop and game will crash" (jassbot,
    *  BlzSetEventDamage). The game crashes; we stop raising past a depth and let the blow land. */
@@ -7290,6 +7307,15 @@ export class SimWorld {
    *  keeps its id, which is what lets the script's own handle for it answer. */
   private fallenInfo(f: FallenHero): EventUnitInfo {
     return { id: f.id, typeId: f.typeId, owner: f.owner, x: f.x, y: f.y, facing: 0 };
+  }
+
+  /** `ReviveHero` "fires revive start and finish in the same instant" (Hive "Game & Editor — Facts
+   *  Megathread" fact 39, in the 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1); an
+   *  Ankh's or Reincarnation's return fires neither, and says nothing here. */
+  noteScriptRevive(heroId: number): void {
+    const u = this.units.get(heroId);
+    if (!u || !this.captureRevives) return;
+    for (const kind of ["reviveStart", "reviveFinish"] as const) this.unitNews.push({ kind, unit: eventInfo(u), other: null, player: u.owner });
   }
 
   /** EVENT_(PLAYER_)HERO_REVIVE_START / _CANCEL — the altar took the hero up, or let it go. */
@@ -12436,7 +12462,7 @@ export class SimWorld {
     if (hero) {
       // Grant the starting skill point(s) for the hero's level and derive stats
       // (HP/mana/armour/damage/regen) from the level-1 attributes.
-      u.skillPoints = hero.level;
+      u.skillPoints = Math.min(hero.level, this.skillPointCap(u));
       this.recomputeStats(u);
       u.hp = u.maxHp;
       u.mana = u.maxMana;
@@ -13250,11 +13276,16 @@ export class SimWorld {
    * (`summonLeft`, whose bar the info panel already draws), so the unit leaves the way a timed
    * summon leaves. It does NOT make the unit a summon: that is `isSummon`, which Dispel and the
    * summon XP factor read, and a map giving a dummy caster a two-second life is not asking for
-   * either. A second call replaces the clock.
+   * either.
+   *
+   * A second call does NOT replace the clock: each is a timed life of its own and "the one that
+   * ends earliest wins" (Hive "Game & Editor — Facts Megathread" fact 35, in the 108-fact
+   * numbering of 2026-12-19, measured on Reforged 3.0.1) — so a longer one changes nothing.
    */
   applyTimedLife(unitId: number, seconds: number, buffId = ""): void {
     const u = this.units.get(unitId);
     if (!u || u.hp <= 0 || !(seconds > 0)) return;
+    if (u.summonLeft > 0 && u.summonLeft <= seconds) return;
     u.summonLeft = seconds;
     u.summonMax = seconds;
     u.timedLifeBuff = buffId || "BTLF"; // the generic "Timed Life" when a map names nothing
@@ -14371,7 +14402,7 @@ export class SimWorld {
    * swings at it as the druid he has become.
    */
   private holdForMorph(u: SimUnit, order: QueuedOrder): boolean {
-    if (!(u.morphT > 0) || u.hp <= 0 || u.devouredBy > 0 || u.portalLeft > 0) return false;
+    if (!(u.morphT > 0) || u.hp <= 0 || u.pauseFlag || u.devouredBy > 0 || u.portalLeft > 0) return false;
     if (this.teleportChannels.size && this.portalHolds(u)) return false;
     this.clearQueue(u.id);
     u.orderQueue.push(order);
@@ -14380,6 +14411,10 @@ export class SimWorld {
   }
 
   private castLocked(u: SimUnit): boolean {
+    // PauseUnit refuses every order but a stop, "and nothing is kept" (Hive "Game & Editor —
+    // Facts Megathread" fact 72, 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1).
+    // BlzPauseUnitEx is not this: it takes the order and holds it (SimUnit.pauseHeld).
+    if (u.pauseFlag) return true;
     // A unit in a Kodo's BELLY does nothing at all until it is digested or spat out — no
     // order of anybody's reaches it, a script's or a computer's included (the authority only
     // guards a player's). Its per-tick turn is skipped too; see the order switch's loop.
@@ -14438,6 +14473,50 @@ export class SimWorld {
     pc.resume = null; // the order an autocast would have gone back to has been replaced
     u.orderQueue.push(...kept, { kind: "cast", code: ab.id, targetId, x, y, itemId, held: true });
     return true;
+  }
+
+  /**
+   * A SCRIPT's cast order to a unit that cannot act — stunned, or under `BlzPauseUnitEx`: "every
+   * order returns true and the last one runs when the stun ends" (Hive "Game & Editor — Facts
+   * Megathread" facts 34 and 72, in the 108-fact numbering of 2026-12-19, measured on Reforged
+   * 3.0.1). A move or an attack needs none of this: it is simply the unit's order, and nobody
+   * carries it out until the unit can act. A cast is refused at issueCast's own door, so it waits
+   * in the queue as a kept press does (keepCast), replacing whatever was ordered before it.
+   */
+  holdCastWhileStunned(unitId: number, abilityId: string, targetId: number, x: number, y: number): boolean {
+    const u = this.units.get(unitId);
+    if (!u || u.hp <= 0 || (!u.stunned && !u.pauseHeld) || this.castLocked(u) || !u.abilities.some((a) => a.id === abilityId && a.level >= 1)) return false;
+    this.clearQueue(unitId);
+    this.stop(unitId);
+    u.orderQueue.push({ kind: "cast", code: abilityId, targetId, x, y, held: true });
+    return true;
+  }
+
+  /**
+   * Run a cast a SCRIPT has just ordered as far as it goes at once. "A dummy cast with cast point
+   * 0 happens inside the order call: the spell effect event fires and the target has the buff
+   * before IssueTargetOrder returns" (Hive "Game & Editor — Facts Megathread" fact 50, in the
+   * 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1) — which is what lets a map
+   * order a dummy and remove it on the next line. Only for a caster with nothing left to do first:
+   * in range and facing (phase 1 of tickCast would walk or turn it, and that is the next tick's).
+   * Bounded, because a map that answers a cast with a cast would otherwise never come back.
+   */
+  castAtOnce(unitId: number): void {
+    const u = this.units.get(unitId);
+    const pc = u?.pendingCast;
+    if (!u || !pc || u.order !== "cast" || pc.started || pc.auto || u.castPoint > 0 || this.castDepth >= MAX_CAST_NESTING) return;
+    if (u.paused || u.stunned || u.spawning > 0) return;
+    const t = pc.targetId ? this.units.get(pc.targetId) : null;
+    if (pc.targetId && !t) return;
+    const [tx, ty] = t ? [t.x, t.y] : [pc.x, pc.y];
+    if ((t || pc.range > 0) && this.castGap(u, tx, ty, t ?? null) > pc.range) return;
+    if (turnRateOf(u) > 0 && Math.hypot(tx - u.x, ty - u.y) > 1 && Math.abs(angleDiff(u.facing, Math.atan2(ty - u.y, tx - u.x))) > ATTACK_HALF_ANGLE()) return;
+    this.castDepth++;
+    try {
+      this.tickCast(u, 0);
+    } finally {
+      this.castDepth--;
+    }
   }
 
   /** Is the next thing this unit has to do a spell kept by `keepCast`? */
@@ -14597,9 +14676,77 @@ export class SimWorld {
     this.startNextQueued(u);
   }
 
+  /**
+   * `BlzQueue…OrderById` — a script's queued order goes in FRONT: "the queued order starts at once
+   * and the old order comes back after it" (Hive "Game & Editor — Facts Megathread" fact 68, in the
+   * 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1: A, B, C run C, B, A). A player's
+   * shift-click keeps its click order and never comes here. `issue` gives the new order the
+   * ordinary way; what the unit was doing, and all that was queued behind it, is lifted out of the
+   * way first — unrefunded, for it is coming back — and laid behind the new one after.
+   */
+  interposeOrder(unitId: number, issue: () => boolean): boolean {
+    const u = this.units.get(unitId);
+    if (!u) return false;
+    const now = this.orderNow(u);
+    const behind = now ? [now, ...u.orderQueue] : u.orderQueue;
+    if (behind.length > MAX_QUEUED_ORDERS) return false;
+    const pending = u.buildPending;
+    const queue = u.orderQueue;
+    u.orderQueue = [];
+    u.buildPending = null;
+    if (!issue()) {
+      u.orderQueue = queue;
+      u.buildPending = pending;
+      return false;
+    }
+    u.orderQueue.push(...behind);
+    return true;
+  }
+
+  /** What this unit is doing, as the order that would set it doing it again; null for nothing, or
+   *  for a thing no order puts back (a walk into a hold, a cast already gone off). */
+  private orderNow(u: SimUnit): QueuedOrder | null {
+    if (u.buildPending) {
+      const { defId, x, y, gold, lumber, paid, item } = u.buildPending;
+      return item ? null : { kind: "buildnew", defId, x, y, gold, lumber, paid }; // an item's build has its own door
+    }
+    switch (u.order) {
+      case "move": {
+        const [x, y] = this.routeAim(u);
+        return { kind: "move", x, y };
+      }
+      case "attackmove": {
+        return { kind: "attackmove", x: u.amDestX, y: u.amDestY };
+      }
+      case "patrol": return { kind: "patrol", x: u.chaseX, y: u.chaseY };
+      case "hold": return { kind: "hold" };
+      case "attack": return u.targetId === null || !u.attackOrdered ? null : { kind: "attack", targetId: u.targetId, force: true };
+      case "attackground": return u.groundAim ? { kind: "attackground", ...u.groundAim } : null;
+      case "follow": return u.targetId === null ? null : { kind: "follow", targetId: u.targetId, offX: u.followOffX, offY: u.followOffY };
+      case "cast": {
+        const pc = u.pendingCast;
+        return pc && !pc.fired && !pc.auto ? { kind: "cast", code: pc.abilityId, targetId: pc.targetId, x: pc.x, y: pc.y } : null;
+      }
+      default: {
+        const job = this.jobOf(u);
+        if (job?.kind === "harvest") return { kind: "harvest", res: job.res, nodeId: job.nodeId };
+        return job ? { kind: "repair", buildingId: job.buildingId, hpPerSec: job.hpPerSec, goldPerHp: job.goldPerHp, lumberPerHp: job.lumberPerHp } : null;
+      }
+    }
+  }
+
   /** Drop a unit's whole queue + any pending new-building intent. Every fresh
    *  (non-shift) order calls this so it replaces the queue instead of appending.
    *  An unstarted build's cost is refunded (the structure never went up). */
+  /** The queue behind an order a SCRIPT has just given: "a normal order clears the queue" (fact 68,
+   *  interposeOrder). An order that is itself WAITING there — kept through a change of form or a
+   *  stun — has already replaced what was in it, and stays. */
+  dropStaleQueue(unitId: number): void {
+    const u = this.units.get(unitId);
+    if (!u || u.afterMorph || (u.orderQueue[0]?.kind === "cast" && u.orderQueue[0].held)) return;
+    this.clearQueue(unitId);
+  }
+
   clearQueue(id: number): void {
     const u = this.units.get(id);
     if (!u) return;
@@ -22111,7 +22258,7 @@ export class SimWorld {
    */
   private levelUp(hero: SimUnit, eyeCandy = true, event = true): void {
     hero.level++;
-    hero.skillPoints++;
+    hero.skillPoints = Math.min(hero.skillPoints + 1, Math.max(hero.skillPoints, this.skillPointCap(hero)));
     // Levelling does NOT refill (issue #69). The new strength/intellect raise the ceiling and
     // recomputeStats carries the current pool up with it in proportion — a hero who dings at
     // 100/1000 comes out at 105/1050, not healed to full. A level-up is not an escape.
@@ -22212,6 +22359,25 @@ export class SimWorld {
    *  Hero Abilities button in MapViewerScene.pushAbilityButtons. */
   hasHeroSkills(u: SimUnit): boolean {
     return u.isHero && u.abilities.some((a) => this.learnable(u, a.id));
+  }
+
+  /**
+   * The most unspent points this hero can hold: the ranks it could still learn. "Hero skill points
+   * are capped by what the hero can still learn, not by level: a Paladin has 10 at level 10 and
+   * still 10 at 15, a hero with no hero spells has 0" (Hive "Game & Editor — Facts Megathread"
+   * fact 37, in the 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1). A sim with no
+   * tables behind it (a test's) knows of no spells at all and caps nothing.
+   */
+  private skillPointCap(u: SimUnit): number {
+    const type = this.unitReg?.get(u.typeId);
+    if (!type?.heroAbilities || !this.abilities) return Infinity;
+    let open = 0;
+    for (const id of type.heroAbilities) {
+      const ab = u.abilities.find((a) => a.id === id);
+      const def = ab ? this.abilityDefOf(ab) : this.abilities.get(id);
+      if (def) open += Math.max(0, def.levels - (ab?.level ?? 0));
+    }
+    return open;
   }
 
   /** Learn (or rank up) a hero ability by spending a skill point. Returns true on
@@ -22624,8 +22790,10 @@ export class SimWorld {
    *  · Magical vs physical is recorded on no buff here, so every buff counts as magical:
    *    `magic` alone or neither matches them all, `physical` alone matches none, and both match
    *    none ("Specifying both magic and physical as true will not include any buff").
-   *  · `timedLife`: a unit's timed life is not a buff in this sim (SimUnit.summonLeft), so the
-   *    flag has nothing to include and a summon keeps its clock.
+   *  · `timedLife`: a unit's timed life matches "only with timedLife true (removing it kills the
+   *    summon)" (Hive "Game & Editor — Facts Megathread" fact 46, in the 108-fact numbering of
+   *    2026-12-19, measured on Reforged 3.0.1). It is a clock here and no buff
+   *    (SimUnit.summonLeft), so it is counted and taken beside the list (`timedLifeMatches`).
    *  · `aura`: an aura's buff, or one with no clock at all (`clockedBuff`) — left alone unless asked for.
    *  · `autoDispel`: only what a dispel may take (never Doom, never a stun — `survivesDispel`).
    */
@@ -22642,10 +22810,20 @@ export class SimWorld {
   private buffIsPositive(b: SimBuff): boolean {
     return !b.hostile; // decided where the buff landed — see SimBuff.hostile
   }
+  /** Does the filter take in this unit's timed life? Which polarity it has nobody has measured, so
+   *  either one admits it, and neither does (to a count, both do — as for a buff). */
+  private timedLifeMatches(u: SimUnit, q: BuffQuery, counting: boolean): boolean {
+    if (!q.timedLife || q.physical || q.autoDispel || u.hp <= 0 || u.summonLeft <= 0) return false;
+    return q.positive || q.negative || counting;
+  }
   removeBuffs(unitId: number, q: BuffQuery): number {
     const u = this.units.get(unitId);
     if (!u) return 0;
     const gone = new Set(this.buffsMatching(u, q, false));
+    if (this.timedLifeMatches(u, q, false)) {
+      this.cancelTimedLife(unitId); // its clock runs out now, and it leaves as an expired summon does
+      return gone.size + 1;
+    }
     if (!gone.size) return 0;
     u.buffs = u.buffs.filter((b) => !gone.has(b));
     this.recomputeStats(u); // the stats were derived off buffs that no longer exist
@@ -22653,7 +22831,7 @@ export class SimWorld {
   }
   countBuffs(unitId: number, q: BuffQuery): number {
     const u = this.units.get(unitId);
-    return u ? this.buffsMatching(u, q, true).length : 0;
+    return u ? this.buffsMatching(u, q, true).length + (this.timedLifeMatches(u, q, true) ? 1 : 0) : 0;
   }
 
   /**
@@ -22741,6 +22919,7 @@ export class SimWorld {
   ): number {
     const target = this.units.get(targetId);
     if (!target || target.hp <= 0 || amount <= 0) return 0;
+    if (target.invulnerable) return this.hitInvulnerable(sourceId, target, amount, opts);
     // The native always says which damage type it is; a caller that does not (a test, an
     // engine path) is read off its two flags.
     let damageType = opts.damageType ?? (opts.universal ? DamageType.Universal : opts.magic ? DamageType.Magic : DamageType.Unknown);
@@ -22776,6 +22955,27 @@ export class SimWorld {
     // `recordHit` is the native's own `attack` flag: a blow makes the weapon-on-armour clang
     // and a trigger's damage out of nowhere does not.
     return this.landDamage(target, dealt, sourceId, opts.attack, blow?.weaponSound ?? "", blow);
+  }
+
+  /**
+   * `UnitDamageTarget` on an INVULNERABLE unit: "returns true and fires both events: DAMAGING reads
+   * the amount, DAMAGED reads 0, and BlzSetEventDamage can't make it lose life" (Hive "Game &
+   * Editor — Facts Megathread" fact 57, in the 108-fact numbering of 2026-12-19, measured on
+   * Reforged 3.0.1). So a map's damage engine hears the blow, and nothing comes of it. Always 0
+   * here; the native's `true` is its own (natives/widgets.ts).
+   */
+  private hitInvulnerable(sourceId: number, target: SimUnit, amount: number, opts: TriggerDamageOpts): number {
+    if (this.damageHook) {
+      const src = this.units.get(sourceId);
+      const damageType = opts.damageType ?? (opts.universal ? DamageType.Universal : opts.magic ? DamageType.Magic : DamageType.Unknown);
+      const blow: DamageBlow = { target: eventInfo(target), source: src ? eventInfo(src) : null, amount, attackType: opts.attackType, damageType, weaponSound: opts.weaponSound ?? "", isAttack: false };
+      if (!this.raiseDamage("damaging", blow)) return 0;
+      blow.amount = 0;
+      this.raiseDamage("damaged", blow);
+    } else if (this.captureDamage) {
+      this.damageEvents.push({ target: eventInfo(target), source: this.blowSource(sourceId), amount: 0 });
+    }
+    return 0;
   }
 
   /**
@@ -22980,11 +23180,12 @@ export class SimWorld {
     return dx * dx + dy * dy <= reach * reach;
   }
 
-  /** UnitModifySkillPoints — add/remove unspent skill points (never below zero). */
+  /** UnitModifySkillPoints — add/remove unspent skill points (never below zero, nor past what the
+   *  hero could still spend — skillPointCap). */
   modifySkillPoints(unitId: number, delta: number): boolean {
     const h = this.units.get(unitId);
     if (!h?.isHero) return false;
-    h.skillPoints = Math.max(0, h.skillPoints + Math.trunc(delta));
+    h.skillPoints = Math.max(0, Math.min(h.skillPoints + Math.trunc(delta), Math.max(h.skillPoints, this.skillPointCap(h))));
     return true;
   }
 
@@ -24627,14 +24828,13 @@ export class SimWorld {
     if (u) u.rescueRange = Math.max(0, range);
   }
 
-  /** `SetUnitPropWindow(u, radians)` — the window a walking unit must face within before it steps
-   *  (tickMovement), and that its weapon must face within before it swings (`facesTarget`):
-   *  jassdoc's "setting a unit's prop window to 0 will prevent it from attacking". */
   setCreepGuard(id: number, flag: boolean): void {
     const u = this.units.get(id);
     if (u) u.creepGuard = flag || undefined;
   }
 
+  /** `SetUnitPropWindow(u, radians)` — the window a walking unit must face within before it steps
+   *  (tickMovement). 0 roots it: no step, though it turns, swings and casts (see facesTarget). */
   setPropWindow(id: number, radians: number): void {
     const u = this.units.get(id);
     if (u) u.propWindow = Math.max(0, radians);
@@ -25947,22 +26147,36 @@ export class SimWorld {
   /** JASS PauseUnit — freeze/unfreeze; halts movement immediately on pause. */
   pauseUnit(id: number, flag: boolean): void {
     const u = this.units.get(id);
-    if (u) {
-      u.paused = flag;
-      if (flag) u.moving = false;
-      // …and a pause BREAKS A CHANNEL, raising its SPELL_ENDCAST. It is how a script ends one it
-      // did not start: DotA's Scroll of Teleportation moves the hero with SetUnitX/Y (which
-      // interrupts nothing) and then pauses and unpauses it, and without that the hero would
-      // stand out the rest of the base row's twenty seconds at the far end.
-      const pc = u.pendingCast;
-      if (flag && u.order === "cast" && pc?.fired && !pc.ended && pc.channelLeft > 0) {
-        this.clearCast(u);
-        u.order = "idle";
-      }
+    if (!u) return;
+    u.pauseFlag = flag || undefined;
+    this.syncPause(u);
+  }
+  /** `BlzPauseUnitEx` — one more, or one fewer, on the count (SimUnit.pauseHeld). */
+  pauseUnitEx(id: number, flag: boolean): void {
+    const u = this.units.get(id);
+    if (!u) return;
+    u.pauseHeld = Math.max(0, (u.pauseHeld ?? 0) + (flag ? 1 : -1)) || undefined;
+    this.syncPause(u);
+  }
+  private syncPause(u: SimUnit): void {
+    const was = u.paused;
+    u.paused = !!u.pauseFlag || !!u.pauseHeld;
+    if (!u.paused || was) return;
+    u.moving = false;
+    // A swing not yet at its damage point is dropped and its cooldown not used (cancelSwing).
+    this.cancelSwing(u);
+    // …and a pause BREAKS A CHANNEL, raising its SPELL_ENDCAST. It is how a script ends one it
+    // did not start: DotA's Scroll of Teleportation moves the hero with SetUnitX/Y (which
+    // interrupts nothing) and then pauses and unpauses it, and without that the hero would
+    // stand out the rest of the base row's twenty seconds at the far end.
+    const pc = u.pendingCast;
+    if (u.order === "cast" && pc?.fired && !pc.ended && pc.channelLeft > 0) {
+      this.clearCast(u);
+      u.order = "idle";
     }
   }
   isUnitPaused(id: number): boolean {
-    return this.units.get(id)?.paused ?? false;
+    return !!this.units.get(id)?.pauseFlag;
   }
   // Live reads for the Get* natives (a script-created unit's JASS handle otherwise
   // keeps its spawn-time position/facing — the sim value is the current one).
@@ -26243,7 +26457,13 @@ export class SimWorld {
     }
     u.prevX = u.x;
     u.prevY = u.y;
-    if (u.paused) return; // PauseUnit: no orders/movement/turning until unpaused
+    if (u.paused) {
+      // Frozen: no order carried out, no step, no turn until it is let go. An order GIVEN under
+      // BlzPauseUnitEx has set it walking (SimUnit.pauseHeld), so the step is taken back here;
+      // the path is kept, and picked up at the release as after a stun (interruptForStun).
+      u.moving = false;
+      return;
+    }
     // SWALLOWED (Devour): no orders, no movement, no auto-acquire, no autocast — it does
     // nothing at all until it is digested or the eater dies. Left to the order switch, its
     // `idle` auto-acquired the nearest enemy, which is the Kodo it is standing inside, and it
@@ -26757,7 +26977,7 @@ export class SimWorld {
       // (SimUnit.afterMorph), and a shift-queued order popped now would be refused by the lock.
       if (u.morphT > 0 || u.landingMorph) continue;
       // …nor a spell kept from a wind-up while the caster is stunned: it waits the stun out.
-      if (u.stunned && this.castKept(u)) continue;
+      if (u.paused || (u.stunned && this.castKept(u))) continue;
       if (u.inBurrow) continue; // …nor while it is somebody's cargo (castLocked)
       if (u.orderQueue.length && u.order === "idle" && u.constructing === 0 && !u.buildPending) {
         // …nor while a Moon Well still owes it the drink it walked over for. tickDrinkWalk
@@ -27697,10 +27917,10 @@ export class SimWorld {
    * would be gated forever on a heading it can never reach, and never fire at all.
    */
   private facesTarget(u: SimUnit, swing = true): boolean {
-    // A propulsion window of 0 disarms the unit too (jassdoc on SetUnitPropWindow: "setting a
-    // unit's prop window to 0 will prevent it from attacking"). A SWING only — a cast passes
-    // `swing` false, as nothing says the window stops a spell.
-    if (swing && turnRateOf(u) > 0 && this.propWindowOf(u) <= 0) return false;
+    // The propulsion window is no part of this: at 0 a unit is ROOTED, and "keeps its order, turns,
+    // attacks and casts but doesn't walk" (Hive "Game & Editor — Facts Megathread" fact 33, in the
+    // 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1). jassdoc's "a prop window of 0
+    // will prevent it from attacking", which used to be the rule here, is what that test refutes.
     // Tank Turret (`Attu`, "Tank Turret", no columns): the gun turns, not the hull, so a swing
     // never waits on the body coming round. No stock unit carries it.
     if (swing && u.abilities.some((a) => a.code === "Attu" && a.level >= 1)) return true;
@@ -28686,6 +28906,11 @@ export class SimWorld {
 
   /** Cancel any pending swing (unit re-tasked away from its attack). */
   private cancelSwing(u: SimUnit): void {
+    // Dropped BEFORE the damage point, "the attack [is dropped] and the cooldown isn't used" — a
+    // stop, a move, a pause or a stun alike (Hive "Game & Editor — Facts Megathread" fact 74, in the
+    // 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1). engage started the clock with
+    // the swing, so it is handed back with it; past the damage point `swingLeft` is already -1.
+    if (u.swingLeft >= 0) u.cooldownLeft = 0;
     // `backswingLeft` is deliberately left running: a re-task is exactly when an AI would cut
     // the follow-through short (a creep switching to a new victim), and holdsBackswing ignores
     // it for a person's unit anyway.
@@ -35412,6 +35637,9 @@ export class SimWorld {
       refunded += a.level;
       a.level = 0;
       a.cooldownLeft = 0;
+      // What a script wrote on it goes with the ranks: per-unit values "are lost when the ability
+      // is … relearned" (Hive "Facts Megathread" fact 47, 108-fact numbering, Reforged 3.0.1).
+      delete a.def;
     }
     if (!refunded) return false;
     u.skillPoints += refunded;

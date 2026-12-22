@@ -840,6 +840,7 @@ export interface EngineHooks {
   setUnitFacing?(unitId: number, facingRad: number, instant: boolean, duration?: number): void; // SetUnitFacing[Timed] / BlzSetUnitFacingEx (instant)
   setUnitOwner?(unitId: number, player: number, changeColor: boolean): void; // SetUnitOwner
   pauseUnit?(unitId: number, flag: boolean): void; // PauseUnit
+  pauseUnitEx?(unitId: number, flag: boolean): void; // BlzPauseUnitEx — counted (SimUnit.pauseHeld)
   isUnitPaused?(unitId: number): boolean; // IsUnitPaused
   setUnitScale?(unitId: number, scale: number): void; // SetUnitScale (render)
   setUnitVertexColor?(unitId: number, r: number, g: number, b: number, a: number): void; // SetUnitVertexColor (0–1)
@@ -884,6 +885,10 @@ export interface EngineHooks {
   drainItemEvents?(): ReadonlyArray<unknown>;
   /** …and its pending SPELL_* events, for `NativeCtx.flushSpellEvents`. */
   drainSpellEvents?(): ReadonlyArray<unknown>;
+  /** …its pending unit deaths, for `NativeCtx.flushDeathEvents`. */
+  drainDeathEvents?(): ReadonlyArray<unknown>;
+  /** …and its revive (and other unit-news) events, for `NativeCtx.flushUnitNews`. */
+  drainUnitNews?(): ReadonlyArray<unknown>;
   /** …and its pending ISSUED-order events, for `NativeCtx.flushOrderEvents`. */
   drainOrderEvents?(): ReadonlyArray<unknown>;
   issueUnitOrder?(unitId: number, orderId: number, order: string, kind: "immediate" | "point" | "target", x: number, y: number, targetId: number): boolean;
@@ -1775,8 +1780,8 @@ export interface EngineHooks {
   setReservedHeroButtons?(count: number): void;
 
   // --- the natives of 1.31 → 3.0 (natives/later.ts) ----------------------------------------
-  /** BlzQueue…OrderById — the order goes BEHIND what the unit is doing. False when it could
-   *  not be queued (an ability's order behind another order, a full queue). */
+  /** BlzQueue…OrderById — the order starts at once and what the unit was doing comes back after
+   *  it (SimWorld.interposeOrder). False when the order did not take, or the queue is full. */
   queueUnitOrder?(unitId: number, orderId: number, order: string, kind: "immediate" | "point" | "target", x: number, y: number, targetId: number): boolean;
   /** BlzGetUnitOrderCount — the order under way plus the ones queued behind it. */
   unitOrderCount?(unitId: number): number;
@@ -2953,6 +2958,12 @@ export interface NativeCtx {
   /** The same for the SPELL_* events a native's own cast raised — an item used by the script
    *  (natives/items.ts `useItem`). In order, everything pending first. */
   flushSpellEvents?(): void;
+  /** …for the death of a unit `UnitDamageTarget` killed: "a killed unit's death event has fired
+   *  before it returns" (Hive "Game & Editor — Facts Megathread" fact 50, in the 108-fact
+   *  numbering of 2026-12-19, measured on Reforged 3.0.1). */
+  flushDeathEvents?(): void;
+  /** …and for the revive start and finish `ReviveHero` raises in the same instant (fact 39). */
+  flushUnitNews?(): void;
   /** …and for the ISSUED-order events of an order the SCRIPT gave (`Issue*Order`, the group
    *  orders): the event fires INSIDE the call (Hive "Game & Editor — Facts Megathread" fact
    *  43, measured on Reforged 3.0.x), so "set a flag, issue the order, clear the flag" sees

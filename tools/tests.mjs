@@ -165,6 +165,7 @@ export const SUITES = {
     "sim-spells-test.cjs",
     { file: "sim-cast-range-buffer-test.cjs", data: true },
     { file: "sim-cast-hold-test.cjs", data: true },
+    { file: "sim-megathread-facts-test.cjs", data: true },
     { file: "sim-possession-test.cjs", data: true },
     { file: "sim-rank-level-test.cjs", data: true },
     { file: "sim-wave-spell-timing-test.cjs", data: true },

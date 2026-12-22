@@ -179,7 +179,8 @@ console.log("\nthe propulsion window (SetUnitPropWindow)");
   const hp = foe.hp;
   w.issueAttack(c.id, foe.id, true, true);
   run(w, 4);
-  check("…and never lands a blow (jassdoc: it 'will prevent it from attacking')", foe.hp, hp);
+  // Hive "Facts Megathread" fact 33 (108-fact numbering): it "turns, attacks and casts but doesn't walk".
+  check("…and still hits what stands in its reach", foe.hp < hp, true);
 }
 
 console.log("\nSetUnitCreepGuard marks the unit for the computer's AI");

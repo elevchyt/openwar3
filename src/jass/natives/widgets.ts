@@ -12,6 +12,7 @@
 // whole file is a router, and adding a widget kind later means adding a branch here rather than
 // a new seam through the engine.
 
+import { destructableLifeDead } from "../../data/life";
 import { ATTACK_TYPES } from "../../data/unitFieldCodes";
 import type { JassDestructable } from "./destructables";
 import { weaponTypes } from "./events";
@@ -47,6 +48,19 @@ const simOf = (c: NativeCtx, v: JassValue): number | undefined => {
   const u = c.rt.data<JassUnit>(v);
   return u && u.simId >= 0 ? u.simId : undefined;
 };
+
+/** `UnitDamageTarget` aimed at a destructable: the amount off its life, and its death at nothing.
+ *  One the script has made invulnerable is not hurt, as it is not by a weapon (destructables.ts). */
+function damageDestructable(c: NativeCtx, source: number | undefined, target: JassValue, amount: number): JassValue {
+  const d = c.rt.data<JassDestructable>(target);
+  const info = d && d.mapId > 0 ? c.rt.hooks?.destructableInfo?.(d.mapId) : null;
+  const life = info?.life ?? d?.life ?? 0;
+  if (source === undefined || !d || d.invulnerable || destructableLifeDead(life) || !(amount > 0)) return jBool(false);
+  const left = life - amount;
+  d.life = Math.max(0, left);
+  if (d.mapId > 0) c.rt.hooks?.setDestructableLife?.(d.mapId, d.life);
+  return jBool(true);
+}
 
 /**
  * common.j's `attacktype` index → our damage-table column (`AttackType`).
@@ -140,10 +154,17 @@ export function registerWidgetNatives(rt: Runtime): void {
   // the arithmetic are read, and what each one means is spelled out on SimWorld.damageTarget.
   def(rt, "UnitDamageTarget", (c, a) => {
     const source = simOf(c, a[0]);
+    // A DESTRUCTABLE "takes exactly the amount, attack and damage type don't matter, and fires no
+    // damage event" (Hive "Game & Editor — Facts Megathread" fact 58, in the 108-fact numbering of
+    // 2026-12-19, measured on Reforged 3.0.1), so it is the life native by another name.
+    if (a[1]?.k === "handle" && a[1].ty === "destructable") return damageDestructable(c, source, a[1], asNum(a[2]));
     const target = simOf(c, a[1]);
     if (source === undefined || target === undefined) return jBool(false);
+    // An INVULNERABLE unit answers true all the same (fact 57 there; SimWorld.hitInvulnerable).
+    const immune = c.rt.hooks?.unitStat?.(target, "invulnerable", 0) === true;
     const dealt = c.rt.hooks?.damageTarget?.(source, target, asNum(a[2]), triggerBlow(c, a, 3)) ?? 0;
-    return jBool(dealt > 0);
+    c.flushDeathEvents?.(); // a unit it killed is mourned before the next line runs
+    return jBool(dealt > 0 || immune);
   });
   // `UnitDamagePoint(source, delay, radius, x, y, amount, attack, ranged, attacktype,
   // damagetype, weapontype)` — the same blow on an AREA, after a delay (blizzard.j's

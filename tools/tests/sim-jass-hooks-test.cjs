@@ -40,7 +40,7 @@ const EXPECTED = [
   "getTimeOfDay", "getUnitAbilityLevel", "getUnitAcquireRange", "getUnitFacing", "getUnitFlyHeight", "getUnitLevel", "getUnitOwner",
   "getUnitMoveSpeed", "getUnitState", "getUnitTurnSpeed", "getUnitTypeId", "getUnitX", "getUnitY",
   "isDawnDuskEnabled", "isPointBlighted", "setBlight", "isUnitPaused", "itemInfo",
-  "modifySkillPoints", "pauseUnit", "playerTechCount", "removeFromStock", "removeItem",
+  "modifySkillPoints", "pauseUnit", "pauseUnitEx", "playerTechCount", "removeFromStock", "removeItem",
   "resetUnitCooldown", "selectHeroSkill", "setAllTypeSlots", "setDawnDusk", "setHeroLevel",
   "setResourceAmount",
   // Hero ATTRIBUTES — the stat system a custom map is built on, and a world write like any
@@ -48,7 +48,7 @@ const EXPECTED = [
   "getHeroAttribute", "setHeroAttribute", "suspendHeroXp",
   // …and `UnitDamageTarget`, which is how a custom map's spells deal damage at all
   // (pass 2; sim-trigger-damage-test.cjs).
-  "damageTarget", "drainHeroEvents", "drainItemEvents", "drainOrderEvents", "drainSpellEvents",
+  "damageTarget", "drainDeathEvents", "drainUnitNews", "drainHeroEvents", "drainItemEvents", "drainOrderEvents", "drainSpellEvents",
   // …and the natives the rebalance maps reach only through blizzard.j: the area blast, the
   // way DOWN a hero's levels, the experience rate, a paused clock, the twelve classifications a
   // script may change, the buff filters, a laid corpse and the cliff layer
@@ -601,7 +601,7 @@ check("…under the script handle, not the raw mine id", enumerated.find((u) => 
 // A mine must classify as a live STRUCTURE. MeleeClearExcessUnit wipes the non-structure
 // neutrals around a start location, so a mine answering "not a structure" would be deleted.
 check("a mine is a STRUCTURE", roster.isUnitType(MINE_ID_BASE + 3, 2), true);
-check("…and GROUND", roster.isUnitType(MINE_ID_BASE + 3, 4), true);
+check("…and not GROUND, as no building is", roster.isUnitType(MINE_ID_BASE + 3, 4), false);
 check("…and not DEAD", roster.isUnitType(MINE_ID_BASE + 3, 1), false);
 
 // POLYMORPHED / RESISTANT / ETHEREAL / MAGIC_IMMUNE (common.j 22, 24, 25, 26) answer the flags the

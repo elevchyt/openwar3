@@ -54,8 +54,16 @@ const n = (v: Val): number => (typeof v === "number" ? v : parseFloat(v) || 0);
  * `seedModellessPlaced`) — so the cinematic played with nobody's fog lifted.
  */
 function normModel(v: string): string {
-  const p = v.trim().replace(/\//g, "\\").replace(/\.(mdl|mdx)$/i, "");
+  const p = classicPath(v.trim()).replace(/\.(mdl|mdx)$/i, "");
   return p ? `${p}.mdx` : "";
+}
+
+/** A path in object data, slashes as the archives have them, and without `war3.w3mod:` in front —
+ *  the prefix by which a Reforged map asks for the CLASSIC asset in either graphics mode (Hive
+ *  "Game & Editor — Facts Megathread" fact 107, in the 108-fact numbering of 2026-12-19, measured
+ *  on Reforged 3.0.1). The classic asset is the only one there is here. */
+function classicPath(v: string): string {
+  return v.replace(/\//g, "\\").replace(/^war3\.w3mod:\\?/i, "");
 }
 
 /** Icon field → the `.blp` the MPQ ships. Same shape as `normModel`, and for the same
@@ -64,7 +72,7 @@ function normModel(v: string): string {
  *  Candy War writes `…\BTNproudmoore` and `…\BTNAvengingAssassin` bare, and a bare path
  *  resolves to nothing, so those two custom units came up with an empty command-card button. */
 function normIcon(v: string): string {
-  return v.replace(/\//g, "\\").replace(/\.(blp|tga|dds)$/i, "") + ".blp";
+  return classicPath(v).replace(/\.(blp|tga|dds)$/i, "") + ".blp";
 }
 
 /** The hero primary-attribute value that a hero's base attack damage adds in. */
@@ -981,10 +989,12 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
       case "specialattach": def.specialAttach = list(m.value, true); break;
       case "lightningeffect": def.lightning = list(m.value, false).map((x) => x.toUpperCase()); break;
       case "animnames": def.animNames = list(m.value, true); break;
-      case "order": def.order = s(m.value).trim().toLowerCase(); break;
-      case "orderon": def.orderOn = s(m.value).trim().toLowerCase(); break;
-      case "orderoff": def.orderOff = s(m.value).trim().toLowerCase(); break;
-      case "unorder": def.unOrder = s(m.value).trim().toLowerCase(); break;
+      // `Order` / `Orderon` / `Orderoff` / `Unorder` are NOT the map's to change: "a copied ability is
+      // ordered by its base's order, the copy's Order String field is ignored: a Heal copy with
+      // "mend" takes "heal" and refuses "mend"" (Hive "Game & Editor — Facts Megathread" fact 49,
+      // in the 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1). Channel's own order is
+      // a DATA field (`Ncl6`, data/abilities.ts) and is read.
+      case "order": case "orderon": case "orderoff": case "unorder": break;
       // `targs` is per level in the file and one list on the def; the World Editor writes the
       // LONG vocabulary (`enemies`), folded here to the one the engine reads.
       case "targs": def.targetFlags = normalizeTargetFlags(s(m.value)); break;

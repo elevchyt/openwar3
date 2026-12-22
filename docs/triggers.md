@@ -2232,7 +2232,8 @@ Things the install settles that are easy to get backwards:
   `SetUnitPropWindow` and radians→degrees after `GetUnitPropWindow`, and passes
   `GetUnitDefaultPropWindow` straight through — so the default is already in DEGREES (UnitData
   `propWin`). A unit walks only while it faces within its window, a script's or else its type's, and
-  turns on the spot until it does; a window of 0 holds it still and stops its swings (jassdoc). See
+  turns on the spot until it does; a window of 0 roots it, though it still turns, swings and casts
+  (Hive "Facts Megathread" fact 33; jassdoc says it cannot attack, and is wrong). See
   [`turning.md`](turning.md).
 - **`SetUnitCreepGuard(u, true)` is Blizzard.j's `LockGuardPosition`**, which "prevents the AI
   from changing the guard position of a unit" (`UI\TriggerStrings.txt`): a flag on the unit that

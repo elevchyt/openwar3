@@ -3403,6 +3403,7 @@ export class RtsController {
     const facing = (MELEE.UNIT_FACING * Math.PI) / 180; // Blizzard.j's bj_UNIT_FACING
     this.addSimUnit(def, x, y, facing, f.owner, f.team, 0, heroId); // under the id it died with
     this.sim.reviveFallenHero(heroId, heroId, "altar", eyeCandy);
+    this.sim.noteScriptRevive(heroId); // its revive start and finish, both now
     this.scriptSpawns.push({ typeId: f.typeId, x, y, facing, player: f.owner, team: f.team, simId: heroId }); // …a body later
     return true;
   }

@@ -31,6 +31,9 @@ const abil = (v: JassValue | undefined): string => intToRawcode(asInt(v ?? JNULL
 /** The map's level → a 0-based rank. */
 const rankOf = (c: NativeCtx, v: JassValue | undefined): number => asInt(v ?? JNULL) - c.rt.blzIndexBase;
 
+/** The engine looked and found no object with an icon under this id — a buff's, or nobody's. */
+const noArt = (c: NativeCtx, v: JassValue | undefined): boolean => c.rt.hooks?.abilityIcon?.(abil(v)) === "";
+
 export function registerAbilityBlzNatives(rt: Runtime): void {
   // --- one unit's ability: off, hidden, and its clock ---
   def(rt, "BlzUnitDisableAbility", (c, a) => {
@@ -63,11 +66,15 @@ export function registerAbilityBlzNatives(rt: Runtime): void {
   // --- an ability TYPE's words and art ---
   // Presentation: the hooks are the renderer's half, so a map may call these inside a
   // `GetLocalPlayer` block to give one player their own tooltip (RtsController, abilityText).
-  def(rt, "BlzGetAbilityTooltip", (c, a) => jStr(c.rt.hooks?.abilityText?.(abil(a[0]), rankOf(c, a[1]), false) ?? ""));
+  //
+  // An id with no such object behind it — a BUFF's above all: these natives "can't read buffs: a
+  // buff id gives "Tool tip missing!" and BTNTemp" (Hive "Game & Editor — Facts Megathread" fact 48,
+  // in the 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1).
+  def(rt, "BlzGetAbilityTooltip", (c, a) => jStr(c.rt.hooks?.abilityText?.(abil(a[0]), rankOf(c, a[1]), false) || (noArt(c, a[0]) ? "Tool tip missing!" : "")));
   def(rt, "BlzGetAbilityExtendedTooltip", (c, a) => jStr(c.rt.hooks?.abilityText?.(abil(a[0]), rankOf(c, a[1]), true) ?? ""));
   def(rt, "BlzSetAbilityTooltip", (c, a) => (c.rt.hooks?.setAbilityText?.(abil(a[0]), rankOf(c, a[2]), asStr(a[1]), false), JNULL));
   def(rt, "BlzSetAbilityExtendedTooltip", (c, a) => (c.rt.hooks?.setAbilityText?.(abil(a[0]), rankOf(c, a[2]), asStr(a[1]), true), JNULL));
-  def(rt, "BlzGetAbilityIcon", (c, a) => jStr(c.rt.hooks?.abilityIcon?.(abil(a[0])) ?? ""));
+  def(rt, "BlzGetAbilityIcon", (c, a) => jStr(c.rt.hooks?.abilityIcon?.(abil(a[0])) || (noArt(c, a[0]) ? "ReplaceableTextures\\CommandButtons\\BTNTemp.blp" : "")));
   def(rt, "BlzSetAbilityIcon", (c, a) => (c.rt.hooks?.setAbilityIcon?.(abil(a[0]), asStr(a[1])), JNULL));
   // …and ONE item's long description (its entity, not its type).
   def(rt, "BlzSetItemExtendedTooltip", (c, a) => {

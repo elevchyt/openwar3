@@ -232,6 +232,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     setUnitPosition: (id, x, y, pathed) => sim.setUnitPosition(id, x, y, pathed),
     setUnitFacing: (id, rad, instant, duration) => sim.setUnitFacing(id, rad, instant, duration),
     pauseUnit: (id, flag) => sim.pauseUnit(id, flag),
+    pauseUnitEx: (id, flag) => sim.pauseUnitEx(id, flag),
     isUnitPaused: (id) => sim.isUnitPaused(id),
     getUnitFlyHeight: (id) => sim.getUnitFlyHeight(id),
     getUnitTypeId: (id) => sim.units.get(id)?.typeId,
@@ -319,6 +320,8 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     drainHeroEvents: () => sim.drainHeroEvents(),
     drainItemEvents: () => sim.drainItemEvents(), // NativeCtx.flushItemEvents, the same way
     drainSpellEvents: () => sim.drainSpellEvents(), // NativeCtx.flushSpellEvents
+    drainDeathEvents: () => sim.drainDeathEvents(), // NativeCtx.flushDeathEvents
+    drainUnitNews: () => sim.drainUnitNews(), // NativeCtx.flushUnitNews
     drainOrderEvents: () => sim.drainOrderEvents(), // NativeCtx.flushOrderEvents
     resetUnitCooldown: (id) => sim.resetCooldowns(id),
     // A DEAD hero keeps its level, its experience and its points: it is off the field
@@ -810,6 +813,10 @@ export function rosterHooks(
   teamOf: (player: number) => number,
 ): Partial<EngineHooks> {
   /** A unit that is GONE from the sim is a corpse: classify it from its TYPE instead. */
+  // UNIT_TYPE_GROUND and UNIT_TYPE_FLYING are "both false for amphibious units and buildings; hover
+  // units read as ground" (Hive "Game & Editor — Facts Megathread" fact 32, in the 108-fact
+  // numbering of 2026-12-19, measured on Reforged 3.0.1): the pair is not each other's opposite.
+  const walksGround = (def: UnitDef): boolean => !def.isBuilding && def.moveType !== MoveType.Fly && def.moveType !== MoveType.Amphibious;
   const deadTypeIs = (t: number, typeId?: string): boolean => {
     if (t === 1) return true; // UNIT_TYPE_DEAD
     const def = typeId ? registry.get(typeId) : undefined;
@@ -818,7 +825,7 @@ export function rosterHooks(
       case 0: return def.isHero; // UNIT_TYPE_HERO
       case 2: return def.isBuilding; // UNIT_TYPE_STRUCTURE
       case 3: return def.moveType === MoveType.Fly; // UNIT_TYPE_FLYING
-      case 4: return def.moveType !== MoveType.Fly; // UNIT_TYPE_GROUND
+      case 4: return walksGround(def); // UNIT_TYPE_GROUND
       case 14: return def.race === "undead"; // UNIT_TYPE_UNDEAD
       case 15: return def.classification.includes("mechanical"); // UNIT_TYPE_MECHANICAL
       case 16: return def.classification.includes("peon"); // UNIT_TYPE_PEON
@@ -918,7 +925,7 @@ export function rosterHooks(
       // A gold mine is a live Neutral Passive STRUCTURE, and it matters: MeleeClearExcessUnit
       // wipes the non-structure neutrals around a start location — so a mine that answered
       // "not a structure" (or "dead", the no-sim-unit default below) would be deleted.
-      if (mineForScript(sim, id)) return t === 2 || t === 4; // STRUCTURE, GROUND
+      if (mineForScript(sim, id)) return t === 2; // STRUCTURE, and so not GROUND (walksGround)
       const u = sim.units.get(id);
       if (!u) return deadTypeIs(t, typeId);
       // A script's UnitAddType / UnitRemoveType on a classification with no flag of its own.
@@ -930,7 +937,7 @@ export function rosterHooks(
         case 1: return u.hp <= 0;
         case 2: return !!u.building;
         case 3: return u.flying;
-        case 4: return !u.flying;
+        case 4: return !u.flying && !u.building && !u.amphibious; // see walksGround
         case 7: return !!u.weapon && !u.weapon.ranged;
         case 8: return !!u.weapon && u.weapon.ranged;
         case 10: return u.isSummon;

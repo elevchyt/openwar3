@@ -1280,7 +1280,7 @@ Each registration states which of three things it is:
 
 | kind | what it means | examples |
 | --- | --- | --- |
-| BEHAVIOUR | the engine has the thing | `BlzQueue…OrderById` (the shift-queue, for a script), `BlzGetUnitAbilityCooldownPercent` and its setters, `BlzUnitHeal`, `BlzPauseUnitEx` (counted), `BlzTriggerRegisterPlayerKeyEvent`, `BlzSendSyncData`, `BlzGetNumDoodads` / `BlzGetDoodadX…`, the 28 `BlzCreate…Destructable…` creators, `BlzIsTerrainPathableEx`, `BlzBitAnd/Or/Xor`, `MathRound`, the pixel ↔ frame conversions, `BlzFrameSetParent` / `GetChild` / `AddText` |
+| BEHAVIOUR | the engine has the thing | `BlzQueue…OrderById` (starts at once, the old order after it — not the shift-queue), `BlzGetUnitAbilityCooldownPercent` and its setters, `BlzUnitHeal`, `BlzPauseUnitEx` (counted), `BlzTriggerRegisterPlayerKeyEvent`, `BlzSendSyncData`, `BlzGetNumDoodads` / `BlzGetDoodadX…`, the 28 `BlzCreate…Destructable…` creators, `BlzIsTerrainPathableEx`, `BlzBitAnd/Or/Xor`, `MathRound`, the pixel ↔ frame conversions, `BlzFrameSetParent` / `GetChild` / `AddText` |
 | STORED | a setting nothing here consumes; the getter answers the setter | HUD scale, camera type and label, the two new handicaps, hero glow, the frame properties the drawing does not read yet (`FrameObj.extra`) |
 | ABSENT | a SYSTEM this engine does not have | Reforged HD skins (a unit's "skin" is its type), facial animation, HD water and the fog styles, and the 3.0 equipment / bag / loadout inventory — nothing is ever equipped, every equip is refused, the "extended" inventory is the six slots |
 

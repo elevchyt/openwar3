@@ -57,6 +57,7 @@ const hooks = {
   getUnitState: (id, which) => (which === 0 ? life.get(id) ?? 0 : maxLife.get(id) ?? 400),
   setUnitState: (id, which, v) => void (which === 0 && life.set(id, v)),
   pauseUnit: (id, flag) => log('pause', id, flag),
+  pauseUnitEx: (id, flag) => log('pauseEx', id, flag),
   getUnitAbilityLevel: () => 1,
   unitAbilityRankData: () => ({ cost: 75, cooldown: 20 }),
   unitAbilityCooldownLeft: (id, a) => cooldowns.get(a) ?? 0,
@@ -432,7 +433,8 @@ check('UnitHealBJ (a 3.0 Blizzard.j function) heals and answers what it restored
   maxLife.delete(1);
 }
 run('PauseTwice');
-check('BlzPauseUnitEx is counted: two pauses want two unpauses', take(), [['pause', 1, true], ['pause', 1, true], ['pause', 1, true], ['pause', 1, false]]);
+// The count itself is the unit's (SimWorld.pauseUnitEx; sim-megathread-facts-test.cjs).
+check('BlzPauseUnitEx is a pause of its own, never PauseUnit', take().every((e) => e[0] === 'pauseEx'), true);
 check('the cooldown, as seconds and as a share of the rank\'s 20', run('Cooldown').s, '25.000|10.000|0.000');
 check('queued orders, clear, force-stop, reset attack', [run('Orders').n, take()], [3, [
   ['queue', 1, 'move', 'point', 100, 200, 0], ['queue', 1, 'holdposition', 'immediate', 0, 0, 0],
