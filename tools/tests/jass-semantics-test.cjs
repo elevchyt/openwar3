@@ -877,6 +877,40 @@ endfunction
 }
 
 {
+  console.log('--- GetHeroProperName answers the DRAWN name, not the type\'s ---');
+  // Founders of the North founds a guild by creating a dummy hero ("Bandit Guild Name") whose
+  // Proper Names are the pool, and reading the name it drew; the type's name made every guild
+  // "Bandit Guild Name".
+  const proper = { 7: 'Black Hand Guild' };
+  const typeNames = { H034: 'Bandit Guild Name', hfoo: 'Footman' };
+  let next = 7;
+  const hooks = {
+    createUnit: () => next++,
+    heroProperName: (id) => proper[id],
+    objectName: (id) => typeNames[id],
+  };
+  const { call } = boot(`
+globals
+    unit made = null
+endglobals
+function Make takes integer id returns nothing
+    set made = CreateUnit(Player(0), id, 0., 0., 0.)
+endfunction
+function Proper takes nothing returns string
+    return GetHeroProperName(made)
+endfunction
+function Plain takes nothing returns string
+    return GetUnitName(made)
+endfunction
+`, { hooks });
+  call('Make', [{ k: 'int', n: 0x48303334 }]);
+  check('the hero answers the name it drew', call('Proper'), 'Black Hand Guild');
+  check('…and GetUnitName still the type\'s', call('Plain'), 'Bandit Guild Name');
+  call('Make', [{ k: 'int', n: 0x68666f6f }]);
+  check('a unit with no proper name answers its ordinary one', call('Proper'), 'Footman');
+}
+
+{
   console.log('--- IsTerrainPathable answers FLOATABILITY and AMPHIBIOUS off the ground ---');
   // TRUE means NOT pathable. Founders of the North removes each animal it spawns unless
   // FLOATABILITY is TRUE there (dry land); a blanket `false` read as water everywhere.

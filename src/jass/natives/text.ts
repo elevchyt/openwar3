@@ -198,7 +198,17 @@ export function registerTextNatives(rt: Runtime): void {
     return jStr(named ? named(raw) ?? "" : raw);
   });
   def(rt, "GetUnitName", (c, a) => jStr(unitName(c, unit(c, a[0]))));
-  def(rt, "GetHeroProperName", (c, a) => jStr(unitName(c, unit(c, a[0]))));
+  // GetHeroProperName — the name THIS hero drew from its type's Proper Names (`upro`), never the
+  // type's own. Founders of the North names its guilds by it: a dummy hero per kind ("Bandit Guild
+  // Name", `H034`) carries the pool ("Black Hand Guild, Cloak And Dagger Guild, …"), is created,
+  // asked for its proper name and removed — so answered with the type's name, every guild was
+  // founded as "Bandit Guild Name". A unit that has none (not a hero, or a hero type with an empty
+  // list) answers its ordinary name, as the info panel shows it.
+  def(rt, "GetHeroProperName", (c, a) => {
+    const u = unit(c, a[0]);
+    const proper = u && u.simId >= 0 ? c.rt.hooks?.heroProperName?.(u.simId) : undefined;
+    return jStr(proper || unitName(c, u));
+  });
 
   // --- text logic: string hashing + localization ---
   // StringHash — the GAME's hash, bit for bit (`stringHash` below), because maps depend on the

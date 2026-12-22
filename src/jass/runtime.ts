@@ -1234,6 +1234,9 @@ export interface EngineHooks {
   /** GetUnitName — THIS unit's own name if a script gave it one (BlzSetUnitName), else undefined
    *  and the type's name answers. */
   unitName?(unitId: number): string | undefined;
+  /** GetHeroProperName — the given name this hero was born with (or a script gave it), alive or
+   *  fallen; undefined for a unit that has none, and its ordinary name answers. */
+  heroProperName?(unitId: number): string | undefined;
   /** BlzSetUnitName / BlzSetHeroProperName — one unit's name, or a hero's given name. */
   setUnitName?(unitId: number, name: string, proper: boolean): void;
   /** Resolve an object (unit/ability/…) name from its rawcode (GetObjectName). */

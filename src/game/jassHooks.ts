@@ -34,7 +34,7 @@ export const MINE_ID_BASE = 1_000_000;
  * `drainHeroEvents` and its family are not here: they empty the list they read.
  */
 const WORLD_READERS = new Set([
-  "waygateDestination", "waygateIsActive", "playerTechCount", "unitStat", "unitName", "unitRace",
+  "waygateDestination", "waygateIsActive", "playerTechCount", "unitStat", "unitName", "heroProperName", "unitRace",
   "unitAbilityRef", "unitAbilityAt", "unitAbilityCooldownLeft", "unitAbilityRankData", "abilityRankData", "abilityField",
   "itemAbilityIds", "itemInfo", "itemText", "enumItems", "countBuffs", "xpHandicap", "playerHandicap", "terrainCliffLevel",
   "unitTransport", "unitInventorySize", "unitItemInSlot", "unitIgnoresAlarm", "unitSleepPerm", "unitCollisionSize",
@@ -289,6 +289,8 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     // per-viewer re-run of a GetLocalPlayer block refuses), not beside its reader unitTypeField.
     setUnitField: (id, field, value, slot) => sim.setUnitField(id, field, value, slot ?? 0),
     unitName: (id) => sim.units.get(id)?.nameOverride,
+    // …a FALLEN hero's too: a death trigger names the hero after its body has left `units`.
+    heroProperName: (id) => (sim.units.get(id) ?? sim.fallen.get(id))?.properName || undefined,
     setUnitName: (id, name, proper) => {
       const u = sim.units.get(id);
       if (!u || !name) return; // "Setting to an empty string will crash the game" (jassbot) — we refuse it instead

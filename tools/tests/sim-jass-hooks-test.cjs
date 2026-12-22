@@ -83,6 +83,8 @@ const EXPECTED = [
   "setUnitField",
   // GetUnitName / BlzSetUnitName / BlzSetHeroProperName — one unit's own name.
   "unitName", "setUnitName",
+  // GetHeroProperName — the name the hero drew from its type's Proper Names, fallen or not.
+  "heroProperName",
   // UnitApplyTimedLife (pass 6; sim-summon-test.cjs).
   "applyTimedLife",
   "setHeroXp", "setItemCharges", "setItemDropOnDeath", "setItemDroppable", "setItemInvulnerable", "setItemLife", "setItemPawnable", "setItemPosition", "setPlayerTechMaxAllowed",
@@ -678,8 +680,16 @@ console.log("\nonly writers are refused inside a per-recipient block");
   const table = { ...simHooks(world, () => 0), ...roster };
   const writers = new Set(worldWriterNames(table));
   for (const k of ["killUnit", "setUnitPosition", "removeUnit", "addHeroXp", "createItem", "drainHeroEvents", "storeUnit"]) check(`${k} is refused`, k in table && writers.has(k), true);
-  for (const k of ["getUnitX", "unitName", "itemInfo", "isUnitInRange", "enumUnits"]) check(`${k} is let through`, k in table && !writers.has(k), true);
+  for (const k of ["getUnitX", "unitName", "heroProperName", "itemInfo", "isUnitInRange", "enumUnits"]) check(`${k} is let through`, k in table && !writers.has(k), true);
   check("a hook nobody has classified counts as a writer", worldWriterNames({ somethingNew: 1 }), ["somethingNew"]);
+}
+
+{
+  const units = new Map([[1, { properName: "Black Hand Guild" }], [2, { properName: "" }]]);
+  const h = simHooks({ units, fallen: new Map([[3, { properName: "Uther" }]]) }, () => 0);
+  check("a living hero's proper name", h.heroProperName(1), "Black Hand Guild");
+  check("…a fallen one's", h.heroProperName(3), "Uther");
+  check("…and none for a unit without one", h.heroProperName(2), undefined);
 }
 
 console.log(failed ? `\njass-hooks: ${failed} FAILED` : "\njass-hooks: all checks passed");

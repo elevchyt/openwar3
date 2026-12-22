@@ -27,7 +27,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, isOffField, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, isOffField, shelfOf, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -16796,7 +16796,7 @@ export class MapViewerScene {
     // wares are seated first and layoutCard drops Select User when nothing is left for it.
     const held = own.map((b) => b.col + b.row * 4);
     if (sel.queueLength) held.push(3 + 2 * 4); // (3,2) — Cancel
-    const shelf = world.units.get(sel.id)?.building;
+    const shelf = shelfOf(world.units.get(sel.id)); // a building's, or a unit's that trades
     const slots = shopWareSlots({
       wares: wares.items.map((id) => {
         const d = this.items.get(id);
@@ -17499,6 +17499,18 @@ export class MapViewerScene {
       }));
     }
     this.pushAbilityButtons(sel, out); // learned spells + a hero's Learn Skill button
+    // …and what it SELLS, when it is a shop on legs and it is ours. Founders of the North's guild
+    // representatives (`n02Q` … on a villager, `uabi` Aneu + `usei` "Hire: Spy", "Grain Farm") are
+    // hired INTO the player's own hands: a Neutral Passive vendor took the shop card above, while
+    // an owned one got the orders alone and its whole shelf was unreachable. The orders are seated
+    // first, so the wares flow round them exactly as they do round a shop's own abilities. An
+    // uprooted Ancient of Wonders is a BUILDING on this card and sells nothing while it walks.
+    if (!world.units.get(sel.id)?.building && world.canUseShop(sel.id, this.localPlayer)) {
+      const own = [...out];
+      this.pushShopButtons(sel, out, own);
+      if (world.shopWaresOf(sel.id).units.length) this.pushTrainButtons(sel, out, out.map((b) => `${b.col},${b.row}`));
+      this.pushSelectUserButton(sel, out); // last: the button that gives way (see the building card)
+    }
     return out;
   }
 
