@@ -67,6 +67,10 @@ for (const d of [
   // Dark Conversion (Mal'Ganis) — `targs1 = air,ground,organic,nonhero`, Rng1 1000, Cast1 5,
   // Cool1 0.1, Cost1 0, DataA "Race to Convert" = commoner, BuffID1 BNdc.
   ability({ code: "ANdc", target: "unit", isHero: true, targetFlags: ["air", "ground", "organic", "nonhero"], levelData: [lvl({ castRange: 1000, castTime: 5, cooldown: 0.1, duration: 6, summon: "nzom", buffs: ["BNdc"], dataStr: ["commoner", ...new Array(8).fill("")] })] }),
+  // The Witch Doctor's three wards — all `Rng1` 500, no cooldown, told apart by cost and UnitID.
+  ability({ code: "Aeye", target: "point", targetFlags: [], levelData: [lvl({ castRange: 500, cost: 50, duration: 600, summon: "oeye" })] }),
+  ability({ code: "Ahwd", target: "point", targetFlags: [], levelData: [lvl({ castRange: 500, cost: 200, duration: 30, summon: "ohwd" })] }),
+  ability({ code: "Asta", target: "point", targetFlags: ["ground", "neutral", "enemy"], levelData: [lvl({ castRange: 500, cost: 100, duration: 150, summon: "otot", data: [10, 250, 400, 6, ...new Array(5).fill(NaN)] })] }),
 ]) DEFS[d.id] = d;
 
 const WEAPON = {
@@ -159,6 +163,20 @@ const casts = (log) => log.filter((c) => c.c === "cast").map((c) => [c.code, c.t
   const { c, log } = ai(w);
   c.pass();
   check("a target past the spell's own cast range is not reached for", casts(log), []);
+}
+
+// --- the Witch Doctor plants Healing Wards and Stasis Traps, never a Sentry Ward ------
+for (const [mana, want, what] of [
+  [300, [["Ahwd", "point"]], "a Witch Doctor in a fight plants a Healing Ward"],
+  [150, [["Asta", "point"]], "…a Stasis Trap when he cannot afford one"],
+  [60, [], "…and never a Sentry Ward, though it is all he can pay for"],
+]) {
+  const w = world();
+  caster(w, ["Aeye", "Ahwd", "Asta"], { x: 0, y: 0, mana });
+  foe(w, { x: 300, y: 0 });
+  const { c, log } = ai(w);
+  c.pass();
+  check(what, casts(log), want);
 }
 
 // --- the mana gate is the sim's, not the chooser's -----------------------------------

@@ -106,6 +106,11 @@ const NEVER = new Set<string>([
   // Named by the thread with a flat "never":
   "AOfs", // "~Farsight - Unused"
   "AUdp", // "~Death Pact - Never"
+  // SENTRY WARD, the developer's call: a Witch Doctor of the default AI's or a creep's plants
+  // Healing Wards and Stasis Traps, never this. With no rule of its own it fell through to the
+  // summon default below (`[Aeye]` names its ward in `UnitID`), so it went down in every fight,
+  // and FIRST, being first on the card (UnitAbilities.slk `[odoc]` "Aeye,Ahwd,Asta").
+  "Aeye",
   // Economy and errands, which are not casts the AI decides — they belong to the parts of
   // src/ai/ that own the economy (AiPlayer.entangleMines) or to the worker's own job.
   "Aent", // Entangle Gold Mine — AiPlayer.entangleMines issues this one

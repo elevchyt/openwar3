@@ -352,13 +352,15 @@ says so at each site, so a later correction knows what it is correcting.
 `AiPlayer.entangleMines`', Renew is the worker's job), and — flagged as OUR call rather than the
 thread's — the abilities that trade a whole unit for one cast (Kaboom!, Unstable Concoction) and
 the army-logistics spells the thread records nothing about (Blink, Mass Teleport, the staves).
+**Sentry Ward** (`Aeye`) is there by the developer's call: a Witch Doctor of the classic AI's, a
+map script's or a creep camp's plants Healing Wards and Stasis Traps only.
 
 ### Verifying it
 
 [`tools/tests/ai-casting-test.cjs`](../tools/tests/ai-casting-test.cjs) (`pnpm sim:test`) drives the chooser
 over a real `SimWorld` — the legality gate has to be the real one or the test tests nothing —
 and each case quotes the thread line it checks. Live, `?dev&map=EchoIsles&ai=insane` plus a
-staged fight shows Purge, Sentry Ward, Shock Wave, War Stomp and Feral Spirit going off inside
+staged fight shows Purge, Healing Ward, Shock Wave, War Stomp and Feral Spirit going off inside
 the first seconds, and every caster dry a few seconds later: **mana is what paces this**, not the
 clock.
 
