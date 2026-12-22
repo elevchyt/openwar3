@@ -161,7 +161,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
         sim.removeMine(mine.id);
         return;
       }
-      sim.removeUnit(id);
+      if (!sim.removeUnit(id)) sim.removeBody(id); // …or the body of one already dead
     },
     // A gold mine is never "dead" to a script until RemoveUnit says so (removeMine above).
     unitLeftGame: (id) => !mineForScript(sim, id) && sim.unitLeftGame(id),
@@ -222,7 +222,10 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     },
     getUnitState: (id, state) => {
       const u = sim.units.get(id);
-      if (!u) return 0;
+      if (!u) {
+        const dead = sim.deadPools(id); // a dead unit still answers with the pools it died with
+        return !dead ? 0 : state === 1 ? dead.maxHp : state === 2 ? dead.mana : state === 3 ? dead.maxMana : 0;
+      }
       return state === 0 ? u.hp : state === 1 ? u.maxHp : state === 2 ? u.mana : state === 3 ? u.maxMana : 0;
     },
     // --- unit-mutation effects (7.7 cont.) — a trigger visibly moves/alters a unit ---

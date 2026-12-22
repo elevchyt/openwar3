@@ -7279,9 +7279,16 @@ export class MapViewerScene {
     sw.captureUpgrade = any("playerUnitEvent", 29, 31) || any("unitEvent", 66, 68);
     sw.captureHeroEvents = any("playerUnitEvent", 41, 42) || any("unitEvent", 78, 79);
     sw.captureSpells = any("playerUnitEvent", 272, 276) || any("unitEvent", 289, 293);
-    // …and a pressed item's SPELL_CAST is heard before its effect (SimWorld.castNoted).
+    // …and a spell's SPELL_EFFECT, like a pressed item's SPELL_CAST, is heard before its effect
+    // (SimWorld.castNoted).
     sw.castNoted = sw.captureSpells
       ? () => {
+          // The ORDER that led to the cast is heard before it — unless this cast is itself inside
+          // an order event, whose nesting flushOrderEvents bounds.
+          if (!engine.interp.rt.orderEventUnits.length) {
+            const orders = sw.drainOrderEvents();
+            if (orders.length) engine.interp.pumpOrderEvents(orders);
+          }
           const noted = sw.drainSpellEvents();
           if (noted.length) engine.interp.pumpSpellEvents(noted);
         }

@@ -2353,3 +2353,16 @@ self-only Slow Aura at +15 % (`A20O`, buff `B0E2` — the icon on the Status row
 `UnitRemoveAbility`. `SimWorld.removeAbility` dropped the ability and left the invisibility
 buff, so once the first fix let the smoke last, its end would have left the unit invisible for
 the rest of the match.
+
+## What a trigger may do inside a death or a cast
+
+Three rules Founders of the North leans on (`tools/tests/sim-dead-unit-test.cjs`):
+
+- **SPELL_EFFECT is heard BEFORE the effect** (`SimWorld.announceEffect`, over `castNoted`). A caster
+  the handler killed, removed or HID casts nothing; one given another order still does, unless the
+  spell is a channel. The hidden half is inferred from the map (its Dismount is a Summon Bear whose
+  trigger places the horse itself, then hides the rider), not measured on the real client.
+- **`RemoveUnit` on a dead unit takes its body** (`SimWorld.removeBody`): the corpse, the model still
+  falling, a dead hero's place at the altar.
+- **`GetUnitState` on a dead unit** answers the mana, max mana and max life it died with until its
+  body has left the game (`SimWorld.deadPools`); its life is 0.

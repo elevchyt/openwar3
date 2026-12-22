@@ -1055,7 +1055,7 @@ export class RtsController {
   // A HERO's body is the same list and a different ending (issue #126): Death → Dissipate,
   // whose last second fades the body away → gone. It never has a `corpseId`, because a hero
   // leaves no remains for anything to raise, eat or carry — see SimWorld.spawnCorpse.
-  private corpses: Array<{ instance: Instance; corpseId: number; anims: AnimSet; phaseT: number; phase: CorpsePhase; hero?: boolean; heroId?: number; held?: boolean; fadeFrom?: Float32Array }> = [];
+  private corpses: Array<{ instance: Instance; corpseId: number; anims: AnimSet; phaseT: number; phase: CorpsePhase; hero?: boolean; heroId?: number; simId?: number; held?: boolean; fadeFrom?: Float32Array }> = [];
   private flashRequests: Array<{ x: number; y: number; z: number; radius: number; color: [number, number, number]; sizeToRadius: boolean; unitId?: number }> = [];
   private treePulses: Array<{ x: number; y: number }> = []; // trees to flash yellow on harvest
   // scratch buffers to avoid per-frame allocation
@@ -5172,7 +5172,11 @@ export class RtsController {
         // for every caster you have to wait on (a Priest at 75/200, a Moon Well at 100/300).
         // A structure still going up has NONE — the bar itself is withheld until it is
         // finished (recomputeStats), and finishConstruction is where it is filled to `mana0`.
-        mana: constructionTime > 0 ? 0 : def.manaStart || def.mana,
+      // `mana0`, and 0 means 0: the Destroyer opens empty against its pool of 400, and so does a
+      // map's unit given a pool (`umpm`) and no Initial (`umpi`) — Founders of the North's pigs
+      // and sheep are RAISED by filling theirs, and a fallback to the whole pool had them grown
+      // the moment they were bought. No stock row leaves it blank beside a pool.
+      mana: constructionTime > 0 ? 0 : def.manaStart,
         maxMana: def.mana,
         armor: def.armor,
         armorType: def.armorType,
@@ -6953,7 +6957,7 @@ export class RtsController {
       // A hero's body remembers WHOSE it is, so a script that revives the hero before the body has
       // dissipated can take it off the field (reviveHeroByScript) instead of leaving it fading
       // beside the hero standing up.
-      this.corpses.push({ instance: e.unit.instance, corpseId: corpse?.id ?? -1, anims: e.anims, phaseT: 0, phase: "death", hero: def?.isHero, heroId: def?.isHero ? simId : undefined });
+      this.corpses.push({ instance: e.unit.instance, corpseId: corpse?.id ?? -1, anims: e.anims, phaseT: 0, phase: "death", hero: def?.isHero, heroId: def?.isHero ? simId : undefined, simId });
     } else {
       e.unit.instance.hide();
     }
@@ -7025,8 +7029,15 @@ export class RtsController {
    *  renderer plays the cancel-explosion effect over the spot instead. */
   private onRemove(simId: number): void {
     const e = this.byId.get(simId);
-    if (!e) return;
-    this.dropEntry(e);
+    if (e) {
+      this.dropEntry(e);
+      return;
+    }
+    // …or it was dead already, and what the script removed is its BODY (SimWorld.removeBody).
+    const i = this.corpses.findIndex((c) => c.simId === simId);
+    if (i < 0) return;
+    this.corpses[i].instance.hide();
+    this.corpses.splice(i, 1);
   }
 
   /** Retire one render entry: off the roster, out of the selection and the hover, model

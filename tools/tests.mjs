@@ -169,6 +169,7 @@ export const SUITES = {
     { file: "sim-wave-spell-timing-test.cjs", data: true },
     { file: "sim-parasite-test.cjs", data: true },
     "sim-corpse-test.cjs",
+    "sim-dead-unit-test.cjs",
     { file: "sim-autocast-manual-test.cjs", data: true },
     "sim-drain-test.cjs",
     "sim-cannibalize-test.cjs",

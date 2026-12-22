@@ -1834,6 +1834,9 @@ export interface UnitNewsEvent {
   player: number;
 }
 
+/** How many dead units' pools are kept before those whose bodies have gone are swept (ours). */
+const DEAD_POOL_SWEEP = 256;
+
 /** Where a cast is in its lifecycle, for the trigger engine's spell events (7.17).
  *  WC3 raises five, in this order: CHANNEL (the caster begins), CAST (the spell is
  *  committed), EFFECT (it goes off — the one most GUI triggers use), FINISH (the
@@ -5071,7 +5074,7 @@ export class SimWorld {
    * pressed item that gap is the whole of DotA's Town Portal rule — on SPELL_CAST with an item
    * for a target it uses the scroll AGAIN, on the fountain — and with every event of the press
    * queued behind an effect that had already spent the scroll, the second use found it gone.
-   * See `pressItem`.
+   * See `pressItem`, and `announceEffect` for the SPELL_EFFECT of every other cast.
    */
   castNoted: (() => void) | null = null;
   /** The item a unit is pressing RIGHT NOW — set only while `castNoted` hands that press's
@@ -5261,6 +5264,10 @@ export class SimWorld {
    * body, for as long as it lies there.
    */
   private bodyUntil = new Map<number, number>();
+  /** What a script may still read off a unit that has DIED (`GetUnitState` in its own death
+   *  trigger and after): the pools it died with. Kept while its body is in the game
+   *  (unitLeftGame), swept when the list grows long. See `deadPools`. */
+  private deadPool = new Map<number, { maxHp: number; mana: number; maxMana: number }>();
   // --- items on the ground (dropped / creep-dropped; pickable) -------------
   readonly items = new Map<number, SimItem>();
   private nextItemId = 1;
@@ -12915,6 +12922,24 @@ export class SimWorld {
     const tree = !t && !it && aimsAtTree(this.abilities?.get(pc.abilityId)?.targetFlags) ? this.nearestTree(pc.x, pc.y, 32) : null;
     this.spellEvents.push({ caster: eventInfo(u), abilityId: pc.abilityId, phase, target: t ? eventInfo(t) : null, item, x: pc.x, y: pc.y, ...(tree ? { tree: tree.id } : {}) });
   }
+  /**
+   * Raise a cast's SPELL_EFFECT and let the map's script answer it BEFORE the effect runs
+   * (`castNoted`), as the game does. Says whether the spell still has a caster to go off from:
+   * one the script killed, removed or HID in there has none, and nothing comes of the cast.
+   *
+   * Founders of the North's Dismount is the case. It is Rexxar's Summon Bear (`Arsg`) with a war
+   * horse for a bear, and its SPELL_EFFECT trigger puts the horse there ITSELF, then gives the
+   * mounted hero to Player 16 and hides him. Heard after the effect, the summon had already been
+   * asked for and every dismount left two horses. That a hidden caster summons nothing is
+   * inferred from that map (it is played with one horse), not measured on the real client.
+   */
+  private announceEffect(u: SimUnit, pc: PendingCast): boolean {
+    const wasHidden = u.hidden; // a hidden dummy caster casts as ever
+    this.noteSpell(u, pc, "effect");
+    if (!this.captureSpells || !this.castNoted) return true;
+    this.castNoted();
+    return this.units.get(u.id) === u && u.hp > 0 && (wasHidden || !u.hidden);
+  }
   /** Spell events since the last drain (`captureSpells`). */
   drainSpellEvents(): SpellEvent[] {
     if (!this.spellEvents.length) return this.spellEvents;
@@ -19726,7 +19751,7 @@ export class SimWorld {
     // Hunter melded under a Cloak of Shadows who douses his flames stays hidden.
     if (!off) this.breakInvisibility(u);
     this.castFires.push({ casterId: u.id, code: def.code, abilityId: ab.id }); // sound only — no castStarts, so no clip to hold
-    this.noteSpell(u, pc, "effect");
+    if (!this.announceEffect(u, pc)) return true; // paid for, and the script took the caster away
     this.resolveCast(u, def, pc);
     this.noteSpell(u, pc, "finish");
     this.noteSpell(u, pc, "endcast");
@@ -19973,7 +19998,17 @@ export class SimWorld {
     // The effect fires NOW (cast point) — cue its cast sound here so it lands with
     // the visible clap/bolt, not 0.4s early at the wind-up (issue #23).
     this.castFires.push({ casterId: u.id, code: pc.code, abilityId: pc.abilityId });
-    this.noteSpell(u, pc, "effect"); // EVENT_(PLAYER_)UNIT_SPELL_EFFECT — the spell goes off
+    // EVENT_(PLAYER_)UNIT_SPELL_EFFECT — the spell goes off, and the script hears it FIRST.
+    if (!this.announceEffect(u, pc)) {
+      if (this.units.get(u.id) === u && u.pendingCast === pc) this.stop(u.id); // raises its ENDCAST
+      return;
+    }
+    if (u.pendingCast !== pc) {
+      // The script gave the caster another order in there. A one-shot spell still goes off; a
+      // CHANNEL was broken before it began, and must not be started with nobody holding it.
+      if (this.channelDuration(def, pc.rank) <= 0) this.resolveCast(u, def, pc);
+      return;
+    }
     this.resolveCast(u, def, pc);
     pc.channelLeft = this.channelDuration(def, pc.rank);
     // A CHANNEL (`ANcl`) has no handler — the map's triggers are the spell — so its own row's
@@ -24196,6 +24231,43 @@ export class SimWorld {
       return true;
     }
     for (const c of this.corpses.values()) if (c.deadId === id && !c.raised) return false;
+    return true;
+  }
+
+  /**
+   * The pools a DEAD unit still answers with. WC3 keeps a dead unit until its body is gone, and
+   * `GetUnitState` on it reads the mana it died with: Founders of the North drops a pig's meat
+   * only `if GetUnitState(GetDyingUnit(), UNIT_STATE_MANA) >= 200` — mana being how far the
+   * animal is raised. Life is 0 by definition. Undefined once the body has left the game.
+   */
+  deadPools(id: number): { maxHp: number; mana: number; maxMana: number } | undefined {
+    const p = this.deadPool.get(id);
+    return p && !this.unitLeftGame(id) ? p : undefined;
+  }
+
+  /**
+   * `RemoveUnit` on a unit that is already DEAD: its body goes at once, unraisable and unseen. The
+   * usual caller is the unit's own death trigger — Founders of the North's wedding guests are
+   * removed there and a glow put in their place, and the corpses used to stay lying about under
+   * it. A dead hero is gone from the altar too. False when there is no body to take.
+   */
+  removeBody(id: number): boolean {
+    if (this.units.has(id) || this.unitLeftGame(id)) return false;
+    for (const c of this.corpses.values()) {
+      if (c.deadId !== id) continue;
+      c.raised = true; // spent, as a spell spends one; the renderer drops the model
+      c.heldBy = 0;
+      c.eatenBy = 0;
+    }
+    const f = this.fallen.get(id);
+    if (f) {
+      const altar = f.revivingAt ? this.units.get(f.revivingAt)?.building : undefined;
+      if (altar) altar.queue = altar.queue.filter((j) => !(j.kind === "revive" && j.heroId === id));
+      this.forgetFallenHero(id);
+    }
+    this.bodyUntil.delete(id);
+    this.deadPool.delete(id);
+    this.removals.push(id); // a body still falling has no corpse of its own to be told by
     return true;
   }
 
@@ -32808,6 +32880,8 @@ export class SimWorld {
     // A shot already loosed lands as its shooter's (missileCasters), whatever has become of it.
     // …and a field he laid burns on as his.
     if (this.blowsPending(u.id)) this.missileCasters.set(u.id, u);
+    if (this.deadPool.size >= DEAD_POOL_SWEEP) for (const id of [...this.deadPool.keys()]) if (this.unitLeftGame(id)) this.deadPool.delete(id);
+    this.deadPool.set(u.id, { maxHp: u.maxHp, mana: u.mana, maxMana: u.maxMana });
     this.units.delete(u.id); // Map delete during values() iteration is safe
     this.unitsVersion++; // see unitsInOrder
     this.teleportChannels.delete(u.id); // a caster that leaves mid-teleport takes its channel with it
