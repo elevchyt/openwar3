@@ -2286,8 +2286,9 @@ export interface SimUnit {
   attackTeleports: number;
   /** Where a walk last got clear of (JAM_REACH), and for how long it has not: tickJam. */
   jam?: { x: number; y: number; t: number };
-  /** Walking THROUGH the friends it met head-on in a lane, since this spot (tickPassing). */
-  passing?: { x: number; y: number };
+  /** Standing still so that `to`, met head-on, can walk round it; `t` seconds so far,
+   *  `stall` of them since it last got on from (x, y) (tickGiveWay). */
+  giveWay?: { to: number; t: number; x: number; y: number; stall: number };
   stuckAnchorX: number; // position at the start of the current stuck window (net-progress check)
   stuckAnchorY: number;
   repathT: number; // chase-repath cooldown after getting blocked
@@ -3537,7 +3538,17 @@ const STUCK_RATIO = 0.3; // "blocked" = actual displacement below this share of 
 // A walker that has not got three cells away from one spot in JAM_TIME seconds of walking is
 // dodging, not travelling (tickJam). Ours.
 const JAM_REACH = 96;
-const JAM_TIME = 2;
+const JAM_TIME = 0.75;
+/** The longest anybody stands still for one it met: past this it walks on (tickGiveWay). Ours. */
+const GIVE_WAY_MAX = 3;
+/** …and how long for one that is getting nowhere: under GIVE_WAY_STEP of ground in that time. */
+const GIVE_WAY_STALL = 0.6;
+/** Nobody stands this near one bound the other way who already does (startGiveWay). */
+const GIVE_WAY_APART = 384;
+const GIVE_WAY_STEP = 24;
+/** How many cells on the way round has to lead before it is one, and what looking may cost. */
+const ROUND_CELLS = 8;
+const ROUND_EXPANSIONS = 400;
 /** Goals further apart than this are two errands, not one group's formation (metHeadOn). */
 const JAM_APART = 512;
 // When two units meet head-on, the lower-priority one pauses for YIELD_TIME so the
@@ -3629,11 +3640,11 @@ export function pathDomain(u: SimUnit): PathDomain {
 }
 
 /** Is this body in anybody's WAY? The ghost flags answer to different owners — the sim's own
- *  harvester ghost (`noCollision`), a walker let through a jam (`passing`), the script's `SetUnitPathing` (`pathingOff`), Wind Walk
+ *  harvester ghost (`noCollision`), the script's `SetUnitPathing` (`pathingOff`), Wind Walk
  *  (`windWalk`), a Locust, a Ghost's body and a Tornado's funnel (`tornado`) — and every "can I
  *  stand here / who do I have to walk around" test wants all of them. */
 export function ghosting(u: SimUnit): boolean {
-  return u.noCollision || u.passing !== undefined || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.noBody || u.tornado; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
+  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.noBody || u.tornado; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
 }
 // Nobody stays STUCK inside something (unstickPass / unwedge). WC3 never leaves a body standing
 // in a wall or inside another body: a unit created or revived on blocked ground comes out
@@ -12444,7 +12455,7 @@ export class SimWorld {
   private settle(u: SimUnit, snap = true): void {
     u.moving = false;
     u.yieldT = 0; // no longer moving — drop any pending give-way pause
-    u.passing = undefined; // …and a body again (tickPassing)
+    this.endGiveWay(u); // …and a pause nobody is walking round any more
     u.path = [];
     // Hand the walker's claim back BEFORE the free-block tests below, or the unit would
     // find its own claim sitting on the tile it is trying to settle onto and shuffle off it.
@@ -12792,6 +12803,7 @@ export class SimWorld {
       this.grid.release(u.resX, u.resY, u.footprint);
       u.hasReservation = false;
     }
+    u.giveWay = undefined; // …and whoever is off somewhere is not standing for anybody (tickGiveWay)
   }
 
   // --- moving-unit tile claims (issue #108) --------------------------------
@@ -26905,14 +26917,16 @@ export class SimWorld {
    * ground to read as progress, and the turn before it restarts the window. Townsfolk on Founders of
    * the North stood like that for minutes, in pairs on open ground and by the file in a lane. So
    * this longer clock, which only getting JAM_REACH away from the spot restarts: once it is up,
-   * with a friend coming the other way, the tie is broken as it is for two lumberjacks nose to nose
-   * (checkStuck) — this one walks through (SimUnit.passing) until it is clear. True when it was.
+   * with a friend coming the other way, ONE GIVES WAY. The lower unit number goes first; the higher
+   * stands where it is, a solid body (SimUnit.giveWay), and the first plans round it. Never a random
+   * pick: a replay and every LAN peer have to choose the same one. Which of the two is ours.
    *
-   * Two things forbid it. An ENEMY in reach: blocking with bodies is play, and stays a block. And a
-   * corridor ONE body wide, where the original's two do meet and jam (sim-pathing-test 1b); this is
-   * for the ones who had the room and kept choosing the same side. The tie-break is ours.
+   * An ENEMY in reach forbids it: blocking with bodies is play, and stays a block. So does a corridor
+   * ONE body wide, where the original's two do meet and jam (sim-pathing-test 1b). True while this
+   * unit is the one standing.
    */
   private tickJam(u: SimUnit, dt: number): boolean {
+    if (u.giveWay) return true;
     if (!u.moving || (u.order !== "move" && u.order !== "attackmove" && u.order !== "patrol")) {
       if (u.waitT <= 0) u.jam = undefined; // a parked walker is still in its jam
       return false;
@@ -26922,58 +26936,109 @@ export class SimWorld {
       return false;
     }
     u.jam.t += dt;
-    if (u.jam.t < JAM_TIME || u.jam.t * u.speed < JAM_REACH * 2 || u.passing) return false;
-    u.jam.t -= 0.5; // …asked twice a second from here on
-    if (!this.metHeadOn(u) || !this.roomForTwo(u)) return false;
+    if (u.jam.t < JAM_TIME) return false;
+    u.jam.t -= 0.25; // …asked four times a second from here on
+    const o = this.metHeadOn(u);
+    if (!o) return false;
+    const [first, second] = o.id < u.id ? [o, u] : [u, o];
+    this.startGiveWay(second, first);
+    return second === u && !!u.giveWay;
+  }
+
+  /** `u` stands still for `to`, which plans round it — unless there is no way round, and standing
+   *  would only be a cork: then neither does, and both go on as they were. Nor beside one bound the
+   *  OTHER way who is standing already: one of each file, in the two halves of a lane, shuts it. */
+  private startGiveWay(u: SimUnit, to: SimUnit): void {
+    for (const v of this.units.values()) {
+      if (v === u || !v.giveWay || Math.hypot(v.x - u.x, v.y - u.y) > GIVE_WAY_APART) continue;
+      if ((v.chaseX - v.x) * (u.chaseX - u.x) + (v.chaseY - v.y) * (u.chaseY - u.y) < 0) return;
+    }
+    // RESERVED ground, as a stopped unit's is, and not a walker's claim: the claim is what every
+    // plan but a crowd one walks straight through.
+    this.ensureClaim(u);
+    this.grid.reserve(u.claimX, u.claimY, u.footprint);
+    u.resX = u.claimX;
+    u.resY = u.claimY;
+    u.hasReservation = true;
+    u.giveWay = { to: to.id, t: 0, x: to.x, y: to.y, stall: 0 };
+    u.blockedT = 0;
+    u.stuckT = 0;
+    if (!this.roundIt(to)) this.endGiveWay(u);
+  }
+
+  /** Plan `to` a route past the one standing for it. False when none gets past. WALKERS count as
+   *  walls in the asking: in a lane two wide with a friend in each half, the first to stand still
+   *  closes the lane on everybody, itself included. */
+  private roundIt(to: SimUnit): boolean {
+    const n = to.footprint;
+    const start = this.grid.footprintAnchor(to.x, to.y, n);
+    const goal = this.grid.footprintAnchor(to.chaseX, to.chaseY, n);
+    const cells = findPath(this.grid, start, goal, this.clearanceBlocker(to, start, true), ROUND_EXPANSIONS, pathDomain(to), undefined, n);
+    if (!cells || cells.length < 2) return false;
+    const [ex, ey] = cells[cells.length - 1];
+    if (Math.hypot(ex - start[0], ey - start[1]) <= ROUND_CELLS && (ex !== goal[0] || ey !== goal[1])) return false;
+    return this.pathTo(to, to.chaseX, to.chaseY, JamReplan.expansions, true);
+  }
+
+  /** The wait of the one giving way: over when the other has got past, stopped, died or gone
+   *  elsewhere, when it is getting nowhere (GIVE_WAY_STALL), and after GIVE_WAY_MAX whatever
+   *  happened, so nobody waits for ever. */
+  private tickGiveWay(u: SimUnit, dt: number): void {
+    const g = u.giveWay!;
+    g.t += dt;
+    const o = this.units.get(g.to);
+    if (o && Math.hypot(o.x - g.x, o.y - g.y) > GIVE_WAY_STEP) {
+      g.x = o.x;
+      g.y = o.y;
+      g.stall = 0;
+    } else g.stall += dt;
+    if (u.moving && u.hasReservation && g.t < GIVE_WAY_MAX && g.stall < GIVE_WAY_STALL && o?.moving && !o.giveWay && this.claimsCells(o)) {
+      const [ux, uy] = u.path[u.waypoint] ?? [u.chaseX, u.chaseY];
+      const dx = o.x - u.x;
+      const dy = o.y - u.y;
+      const far = Math.hypot(dx, dy);
+      const behind = dx * (ux - u.x) + dy * (uy - u.y) < 0;
+      if (far <= JAM_REACH && !(behind && far > (u.footprint + o.footprint) * PATHING_CELL * 0.5)) return;
+    }
+    this.endGiveWay(u);
+  }
+
+  /** On its way again (or stopping for good — see settle): the ground goes back to a walker's claim. */
+  private endGiveWay(u: SimUnit): void {
+    if (!u.giveWay) return;
+    u.giveWay = undefined;
     u.jam = undefined;
-    u.passing = { x: u.x, y: u.y };
-    this.releaseClaim(u); // a ghost holds no cells (claimsCells)
-    this.pathTo(u, u.chaseX, u.chaseY, JamReplan.expansions);
-    return true;
+    this.unsettle(u);
   }
 
-  /** Is there ground beside `u` for a second body its size — either side of it, on either axis,
-   *  bodies aside? */
-  private roomForTwo(u: SimUnit): boolean {
-    const n = u.footprint;
-    const [cx, cy] = this.grid.footprintAnchor(u.x, u.y, n);
-    const domain = pathDomain(u);
-    const free = (dx: number, dy: number): boolean => this.grid.footprintClear(cx + dx * n, cy + dy * n, n, domain);
-    // A corridor is open ALONG itself, so two open neighbours in line prove nothing.
-    return (free(1, 0) || free(-1, 0)) && (free(0, 1) || free(0, -1));
-  }
-
-  /** Is a friendly walker coming the other way what `u` is stuck on — and no enemy near enough to
-   *  be the one blocking? See tickJam. */
-  private metHeadOn(u: SimUnit): boolean {
-    if (!this.claimsCells(u)) return false;
+  /** The friendly walker coming the other way that `u` is stuck on, the nearest if there are several
+   *  (the first in the unit table of two as near) — or null, with an enemy near enough to be the one
+   *  blocking too. One already giving way is not it: that is a body to walk round. See tickJam. */
+  private metHeadOn(u: SimUnit): SimUnit | null {
+    if (!this.claimsCells(u)) return null;
     const [ux, uy] = u.path[u.waypoint] ?? [u.chaseX, u.chaseY];
-    let met = false;
+    let met: SimUnit | null = null;
+    let near = Infinity;
     for (const o of this.units.values()) {
       if (o === u || o.hp <= 0 || o.building || Math.abs(o.x - u.x) > JAM_REACH || Math.abs(o.y - u.y) > JAM_REACH) continue;
       if (!this.claimsCells(o)) continue;
-      if (this.hostile(u, o)) return false;
-      if (!o.moving) continue;
+      if (this.hostile(u, o)) return null;
+      if (!o.moving || o.giveWay || (o.order !== "move" && o.order !== "attackmove" && o.order !== "patrol")) continue;
+      const d = Math.hypot(o.x - u.x, o.y - u.y);
+      if (d >= near) continue;
       // Coming the other way by where it is GOING, or by the step it is on: two bound the same way
       // whose routes cross (the lower one to pass above, the upper one below) meet as squarely.
       // Not two bound for one PLACE: that is a squad queueing at a gap, and it waits its turn.
       const [ox, oy] = o.path[o.waypoint] ?? [o.chaseX, o.chaseY];
-      if ((o.chaseX - o.x) * (u.chaseX - u.x) + (o.chaseY - o.y) * (u.chaseY - u.y) < 0) met = true;
-      else if (Math.hypot(o.chaseX - u.chaseX, o.chaseY - u.chaseY) > JAM_APART && (ox - o.x) * (ux - u.x) + (oy - o.y) * (uy - u.y) < 0) met = true;
+      if (
+        (o.chaseX - o.x) * (u.chaseX - u.x) + (o.chaseY - o.y) * (u.chaseY - u.y) < 0 ||
+        (Math.hypot(o.chaseX - u.chaseX, o.chaseY - u.chaseY) > JAM_APART && (ox - o.x) * (ux - u.x) + (oy - o.y) * (uy - u.y) < 0)
+      ) {
+        met = o;
+        near = d;
+      }
     }
     return met;
-  }
-
-  /** A walker let through a head-on jam gets its body back once it is two cells on and standing on
-   *  ground nobody else holds — or the moment it stops walking, when `settle` finds it room. */
-  private tickPassing(u: SimUnit): void {
-    if (!u.passing) return;
-    if (u.moving) {
-      if (Math.hypot(u.x - u.passing.x, u.y - u.passing.y) < PATHING_CELL * 2) return;
-      const [cx0, cy0] = this.grid.footprintOrigin(u.x, u.y, u.footprint);
-      if (!this.blockClaimable(u, cx0, cy0)) return;
-    }
-    u.passing = undefined;
   }
 
   // --- combat -------------------------------------------------------------
@@ -37119,9 +37184,37 @@ export class SimWorld {
     if (!approach && Math.hypot(tx - lastX, ty - lastY) <= PATHING_CELL) {
       pts.push(this.grid.snapForFootprint(tx, ty, u.footprint));
     }
-    u.path = pts;
+    u.path = this.squaredUp(u, smoothed[0], pts);
     u.waypoint = 0;
     u.moving = true;
+  }
+
+  /** A route is cleared from the CENTRE of the cell the unit is on, and the unit is somewhere in that
+   *  cell. Beside the corner of a wall the difference is the whole route: the line from where it
+   *  stands clips the corner, the first step is refused, and the same plan comes back for ever — a
+   *  townsman of Founders of the North, alone at (-699,4417), seventeen times running. Where the
+   *  first few cells of the way do clip, it goes by the centre first, which is inside the block it
+   *  already holds and so can never be refused. Terrain only: a body in the way is somebody to wait
+   *  for or walk round, not a corner. */
+  private squaredUp(u: SimUnit, start: readonly [number, number], pts: Array<[number, number]>): Array<[number, number]> {
+    const n = u.footprint;
+    if (n <= 0 || !pts.length) return pts;
+    const [hx, hy] = this.grid.footprintCenter(start[0], start[1], n);
+    if (Math.hypot(hx - u.x, hy - u.y) <= ARRIVE_EPS) return pts;
+    const domain = pathDomain(u);
+    const own = this.grid.footprintOrigin(u.x, u.y, n);
+    const dx = pts[0][0] - u.x;
+    const dy = pts[0][1] - u.y;
+    const dist = Math.hypot(dx, dy);
+    for (let d = 4; d < Math.min(dist, PATHING_CELL * 4); d += 4) {
+      const [x0, y0] = this.grid.footprintOrigin(u.x + (dx / dist) * d, u.y + (dy / dist) * d, n);
+      for (let y = y0; y < y0 + n; y++)
+        for (let x = x0; x < x0 + n; x++) {
+          if (x >= own[0] && x < own[0] + n && y >= own[1] && y < own[1] + n) continue;
+          if (!this.grid.walkable(x, y, domain)) return [[hx, hy], ...pts];
+        }
+    }
+    return pts;
   }
 
   /**
@@ -37607,7 +37700,7 @@ export class SimWorld {
     // routes of hundreds of nodes over two cells: on Founders of the North a townsman shuffled
     // between (-5808,6608) and (-5776,6608) for minutes with 246 nodes left to walk.
     const here = this.grid.footprintCenter(start[0], start[1], n);
-    u.path = withoutLoops(here, [...pts, ...u.path.slice(keepFrom)]);
+    u.path = this.squaredUp(u, start, withoutLoops(here, [...pts, ...u.path.slice(keepFrom)]));
     u.waypoint = 0;
     return true;
   }
@@ -37981,7 +38074,7 @@ export class SimWorld {
     // walking — which is a different shape of cost and worth being able to see (docs/perf-logging.md).
     simProfile.begin("sim.world.move.walk.claims");
     for (const u of this.units.values()) {
-      this.tickPassing(u);
+      if (u.giveWay) this.tickGiveWay(u, dt);
       // Stopped, dead, boarded or ghosting: a claim it may still hold is stale. (settle()
       // normally hands it back; this catches every other way movement can end.)
       if ((u.moving || u.waitT > 0) && this.claimsCells(u)) this.ensureClaim(u);
@@ -38006,6 +38099,7 @@ export class SimWorld {
       // so a Rod of Necromancy's pair slid across the map while still half-buried. The order
       // is kept, not refused: WC3 lets you queue one and the unit leaves the instant it is up.
       if (u.spawning > 0) continue;
+      if (u.giveWay) continue; // standing still for whoever is walking round it: no step, no mend
       // Proactively reroute around units that have stopped across our path since
       // it was computed (issue #6), before we grind into them (checkStuck backstop).
       this.repathPoll(u, dt);
@@ -38302,7 +38396,7 @@ export class SimWorld {
       xs[i] = u.x;
       ys[i] = u.y;
       rs[i] = u.radius;
-      mv[i] = u.moving ? 1 : 0;
+      mv[i] = u.moving && !u.giveWay ? 1 : 0; // one giving way stands: a stopped body
       if (u.x < minX) minX = u.x;
       if (u.x > maxX) maxX = u.x;
       if (u.y < minY) minY = u.y;
@@ -38440,7 +38534,8 @@ export class SimWorld {
       d = 1;
     }
     const overlap = min - d;
-    if (a.moving && b.moving) {
+    const aMoves = this.collideMoving[i] === 1;
+    if (aMoves && this.collideMoving[j] === 1) {
       const nx = dx / d; // unit vector a→b
       const ny = dy / d;
       const half = overlap / 2;
@@ -38462,7 +38557,7 @@ export class SimWorld {
       const ty = closing ? nx * half : 0;
       this.nudge(a, -nx * half + tx, -ny * half + ty);
       this.nudge(b, nx * half - tx, ny * half - ty);
-    } else if (a.moving) {
+    } else if (aMoves) {
       this.nudge(a, (-dx / d) * overlap, (-dy / d) * overlap);
     } else {
       this.nudge(b, (dx / d) * overlap, (dy / d) * overlap);

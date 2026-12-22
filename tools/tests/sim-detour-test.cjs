@@ -880,24 +880,28 @@ console.log("two files of friends meeting in a lane get past each other");
       world.issueAttackMove(101 + i, ...at(70, 100 + i));
     }
     const since = new Map();
-    let worst = 0, through = 0, passed = 0;
+    let worst = 0, through = 0, stood = 0, overlaps = 0;
     for (let t = 0; t < secs && through < 2 * N; t += DT) {
       world.tick(DT);
       through = 0;
+      const held = new Set(); // these bodies are one cell each: no two may ever share one
       for (const u of world.units.values()) {
-        if (u.passing) passed++;
+        const cell = g.footprintOrigin(u.x, u.y, 1).join();
+        if (held.has(cell)) overlaps++;
+        held.add(cell);
+        if (u.giveWay) stood++;
         if (u.id < 100 ? u.x > 150 * 32 : u.x < 90 * 32) { through++; continue; }
         const a = since.get(u.id);
         if (!a || Math.hypot(a.x - u.x, a.y - u.y) > 96) since.set(u.id, { x: u.x, y: u.y, t });
         else worst = Math.max(worst, t - a.t);
       }
     }
-    return { worst, through, passed, bodies: [...world.units.values()].filter((u) => u.passing && !u.moving).length };
+    return { worst, through, stood, overlaps };
   };
   for (const [width, len] of [[2, 4], [2, 12], [3, 12]]) {
     const r = lane(width, len, 0, 60);
     check(`${width} wide, ${len} long: all ten through, longest stop ${r.worst.toFixed(1)}s`, r.through === 10 && r.worst < 8);
-    check("…and nobody at rest is still a ghost", r.bodies === 0);
+    check("…and no two bodies ever overlap", r.overlaps === 0);
   }
   {
     // Two on OPEN ground, slow to turn: the pair the reporter saw by the shore.
@@ -906,11 +910,69 @@ console.log("two files of friends meeting in a lane get past each other");
     pair.forEach((u) => world.add(u));
     world.issueAttackMove(1, ...g.footprintCenter(180, 100, 1));
     world.issueAttackMove(2, ...g.footprintCenter(60, 100, 1));
-    for (let i = 0; i < Math.round(18 / DT); i++) world.tick(DT);
     const [a, b] = [world.units.get(1), world.units.get(2)];
-    check(`two on open ground pass each other (x ${a.x.toFixed(0)}, ${b.x.toFixed(0)})`, a.x > 178 * 32 && b.x < 62 * 32);
+    let near = Infinity, lowStood = 0, stoodFor = 0, moved = 0, at = null;
+    for (let i = 0; i < Math.round(18 / DT); i++) {
+      world.tick(DT);
+      near = Math.min(near, Math.hypot(a.x - b.x, a.y - b.y));
+      if (a.giveWay) lowStood++;
+      if (b.giveWay) {
+        stoodFor += DT;
+        if (at && (at[0] !== b.x || at[1] !== b.y)) moved++;
+        at = [b.x, b.y];
+      } else at = null;
+    }
+    check(`two on open ground pass each other (x ${a.x.toFixed(0)}, ${b.x.toFixed(0)}; ${stoodFor.toFixed(1)}s stood)`, a.x > 178 * 32 && b.x < 62 * 32);
+    check("…without touching, the lower number never the one to stand", near >= 16 && lowStood === 0 && moved === 0);
   }
-  check("enemies in a lane still block each other", lane(2, 12, 1, 20).passed === 0);
+  {
+    // The rule itself: the higher number stands, stock still, and the lower goes round.
+    const g = grid(blank()), world = new SimWorld(g);
+    const [a, b] = [walker(7, 0, ...g.footprintCenter(100, 100, 1), 170), walker(3, 0, ...g.footprintCenter(103, 100, 1), 170)].map((u) => world.add(u));
+    world.issueMove(7, ...g.footprintCenter(140, 100, 1));
+    world.issueMove(3, ...g.footprintCenter(60, 100, 1));
+    world.startGiveWay(a, b);
+    const spot = [a.x, a.y];
+    check("the one giving way is a solid body", !!a.giveWay && a.hasReservation);
+    let still = true, t = 0;
+    for (; a.giveWay && t < 5; t += DT) {
+      world.tick(DT);
+      if (a.giveWay && (a.x !== spot[0] || a.y !== spot[1])) still = false;
+    }
+    check(`…does not move while it waits (${t.toFixed(1)}s)`, still);
+    check("…keeps its order, and the wait ends", a.order === "move" && !a.giveWay && t < 3.1);
+    for (let i = 0; i < 60 * 12; i++) world.tick(DT);
+    check("…and both arrive", a.x > 138 * 32 && b.x < 62 * 32);
+    world.issueMove(7, ...g.footprintCenter(100, 100, 1));
+    world.issueMove(3, ...g.footprintCenter(140, 100, 1));
+    world.startGiveWay(a, b);
+    world.remove?.(3);
+    if (world.units.has(3)) b.hp = 0;
+    world.tick(DT);
+    check("the wait is over when the other is gone", !a.giveWay);
+  }
+  {
+    // Off the middle of its cell and beside the corner of a wall: the straight line from where it
+    // stands clips the corner, though the one from the middle of the cell does not.
+    const flags = blank();
+    for (let y = 60; y < 100; y++) for (let x = 103; x < 105; x++) flags[y * W + x] = PathingFlag.Unwalkable;
+    const g = grid(flags), world = new SimWorld(g);
+    const [cx, cy] = g.footprintCenter(103, 100, 1);
+    const u = world.add(walker(1, 0, cx, cy, 170));
+    let clear = 0, tried = 0;
+    for (const [ox, oy] of [[-10.5, -14.9], [-8, -14], [-6, -13], [-4, -12], [0, -14]]) {
+      world.issueStop?.(1);
+      world.setUnitPosition(1, cx, cy, true);
+      u.x = cx + ox;
+      u.y = cy + oy;
+      world.issueMove(1, ...g.footprintCenter(63, 69, 1));
+      for (let i = 0; i < 60 * 14; i++) world.tick(DT);
+      tried++;
+      if (Math.hypot(u.x - g.footprintCenter(63, 69, 1)[0], u.y - g.footprintCenter(63, 69, 1)[1]) < 64) clear++;
+    }
+    check(`off-centre beside a corner it still sets off (${clear} of ${tried})`, clear === tried);
+  }
+  check("enemies in a lane still block each other", lane(2, 12, 1, 20).stood === 0);
 }
 
 console.log(failures ? `\ndetour: ${failures} check(s) FAILED` : "\ndetour: all checks passed");
