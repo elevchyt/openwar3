@@ -8565,7 +8565,7 @@ export class RtsController {
     // Only when NOBODY took it. A mixed selection that got the order away — the Footmen in it
     // can walk — is an order given, and the tower that couldn't is not worth a line.
     if (mode === "attack") {
-      const picked = this.pickAt(cssX, cssY, this.aimPrefers(), true);
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers(), true, true);
       const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
       // The ACTIVE unit is a target like any other member of the group (issue #178): the rest of
       // the selection force-attacks it and it alone sits the order out (`id !== picked` below).
@@ -12063,7 +12063,7 @@ export class RtsController {
     }
     // A smart order has nothing to say to the one unit it is given to, so that unit does not stand
     // in front of what it overlaps, and an enemy in the heap is taken before ours (pickAt).
-    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id), true) ?? this.mineCoverAt(cssX, cssY);
+    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id), true, true) ?? this.mineCoverAt(cssX, cssY);
     // A PLANTED BUILDING with no rally point to set has almost nothing a right-click can mean,
     // and the one thing it does mean is an attack — for the buildings the data gave a weapon
     // you are allowed to aim (UnitWeapons `showUI`: every tower, the Orc Burrow, the Ancient
@@ -12915,8 +12915,11 @@ export class RtsController {
    * `enemiesFirst` puts an enemy before ours and our allies' where they overlap: the hover, the
    * right-click and the Attack order ask for it (pickTier). A left click does not, because it
    * SELECTS, and the unit you want to select in a melee is your own.
+   *
+   * `ordering` is the click that sends somebody to BREAK things — the right-click and the armed
+   * Attack — and it alone reaches a destructible standing in explored fog (fogOrderable).
    */
-  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null, enemiesFirst = false): number | null {
+  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null, enemiesFirst = false, ordering = false): number | null {
     const dpr = this.dpr();
     this.screen[0] = cssX * dpr;
     this.screen[1] = cssY * dpr;
@@ -12957,7 +12960,7 @@ export class RtsController {
       // enemy BUILDING is drawn but unseen, so the second one is what keeps the cursor from
       // grabbing a shop across the map (issue #62). Every click, hover, order and spell target
       // comes through here, so gating the pick gates all of them at once.
-      if (e.hidden || this.drawnFromMemory(e.simId)) continue;
+      if (e.hidden || (this.drawnFromMemory(e.simId) && !(ordering && this.fogOrderable(e.simId)))) continue;
       // A LOCUST unit (`Aloc`) is drawn and nothing more: no click, hover, order or spell may
       // land on it (see isLocust).
       if (this.isLocust(e)) continue;
@@ -12980,6 +12983,15 @@ export class RtsController {
       best = e.simId;
     }
     return best;
+  }
+
+  /** May an attack be ordered onto this body although no eyes are on it? A DESTRUCTIBLE's alone,
+   *  on ground we have explored: a barrel is scenery, as a tree is, and an order aimed into fogged
+   *  forest is taken too. So a string of barrels past a hero's sight can be shift-queued, while the
+   *  hover and the plain left click still find nothing there (the developer's rule, 2026-12-22). */
+  private fogOrderable(id: number): boolean {
+    const u = this.sim.units.get(id);
+    return !!u?.targetKey && this.local.hasExplored(u);
   }
 
   /** Is this body an ENEMY to the click about to be made — hostile to the unit the order would go

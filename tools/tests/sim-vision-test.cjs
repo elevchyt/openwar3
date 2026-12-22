@@ -162,7 +162,8 @@ console.log("\nstart-explored hands over the FURNITURE, not the enemy  (Viewpoin
 
 // A DESTRUCTIBLE is the ground, not a garrison: once explored it is DRAWN in the fog, as the trees
 // are — but the cursor finds it only in sight (the developer's rule, 2026-12-22: "must not be
-// hoverable or clickable when inside the fog of war").
+// hoverable or clickable when inside the fog of war"). An attack order still reaches it there:
+// RtsController.fogOrderable, which is the controller's exception and not the viewpoint's.
 console.log("\na destructible in explored fog is drawn, and is not there to click  (Viewpoint.fogBlocksClick)");
 {
   const crate = { id: 3, owner: -1, team: -2, x: 900, y: 900, building: null, neutralPassive: true, targetKey: "debris" };

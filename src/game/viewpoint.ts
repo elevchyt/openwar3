@@ -276,10 +276,9 @@ export class Viewpoint {
     if (this.isOurs(u) && !u.neutralPassive) return !this.hasExplored(u);
     if (this.isExposed(u)) return false;
     // A DESTRUCTIBLE — a barrel, a cage, a gate — is no exception: its image stands in the fog
-    // (fogHides), but the cursor finds it only in sight, as on the real client (the developer's
-    // rule, 2026-12-22). It was once clickable on any explored ground, so that a string of
-    // attacks could be shift-queued onto barrels past a hero's sight; a click there is a click
-    // on the ground now. Asked over its whole body, since a gate is far wider than one cell and
+    // (fogHides), but it is hovered and selected only in sight, as on the real client (the
+    // developer's rule, 2026-12-22). An ATTACK may still be ordered onto it through the fog, by a
+    // right-click or the Attack command: that is RtsController.fogOrderable's exception. Asked over its whole body, since a gate is far wider than one cell and
     // its middle may stand in the dark while you are looking at its end.
     if (u.targetKey) return this.vision.bestStateAt(u.x, u.y, u.radius) !== FogState.Visible;
     return this.vision.stateAt(u.x, u.y) !== FogState.Visible;
