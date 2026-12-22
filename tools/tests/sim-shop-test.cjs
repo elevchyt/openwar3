@@ -510,5 +510,31 @@ console.log("\nA STACKABLE item pours into the one already carried (SimWorld.sta
   checkJ("…and never past the cap", st("phea").count, 1);
 }
 
+// A sale by a neutral passive unit ends in Blizzard.j's RemovePurchasedItem → RemoveItemFromStock.
+// A ware the shop's own data lists must keep its record through that: with it deleted the ware read
+// as "not stock-limited" and the first sale made it endless (Founders of the North's Guild Rep).
+{
+  const s = vault(0);
+  s.neutralPassive = true;
+  const listed = world.shopWares(s.typeId).items[0];
+  const h = hero({ x: 2200, y: 2000, prevX: 2200, prevY: 2000 });
+  world.stashOf(0).gold = 100000;
+  const buy = () => {
+    const r = world.purchaseItem(s.id, h.id, listed, 0);
+    if (r === "ok") world.removeFromStock(s.id, listed); // what the script does on the event
+    h.inventory.fill(null);
+    return r;
+  };
+  const st = () => world.shopStockInfo(s.id, listed);
+  world.addToStock(s.id, listed, "item", 3, 3); // this bench seeds no shelf of its own
+  check("a listed ware sells three times and then is out", [buy(), buy(), buy(), buy()].join(), "ok,ok,ok,nostock");
+  for (let i = 0; i < 121; i++) world.tickShops(1);
+  check("…restocks by one", st().count, 1);
+  check("…and is good for one more", [buy(), buy()].join(), "ok,nostock");
+  world.addToStock(s.id, "zzzz", "item", 1, 1);
+  world.removeFromStock(s.id, "zzzz");
+  check("a ware a script put out does leave the shelf", world.shopStockInfo(s.id, "zzzz"), null);
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall ok");
 process.exit(failed ? 1 : 0);

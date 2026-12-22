@@ -6560,9 +6560,20 @@ export class SimWorld {
   }
 
   /** JASS RemoveItemFromStock / RemoveUnitFromStock: take the ware off the shelf entirely
-   *  (not just decrement it) — the slot is freed for the next stock update. */
+   *  (not just decrement it) — the slot is freed for the next stock update.
+   *
+   *  It only reaches a ware a SCRIPT put there. One the shop's own data lists (`Sellitems` /
+   *  `Sellunits`) stays, with its count and its clock: "items in the shop's list of Sold Items
+   *  cannot be removed" (hiveworkshop 358531, 289075). Blizzard.j leans on it — RemovePurchasedItem
+   *  calls this after EVERY sale by a neutral passive unit, a Goblin Merchant's included, whose
+   *  Boots of Speed restock all the same. Deleting the record made the ware one with no shelf at
+   *  all, which `takeStock` reads as "not stock-limited": the first sale made it endless. */
   removeFromStock(shopId: number, wareId: string): void {
-    shelfOf(this.units.get(shopId))?.stock?.delete(wareId);
+    const shop = this.units.get(shopId);
+    if (!shop) return;
+    const own = this.shopWares(shop.typeId);
+    if (own.items.includes(wareId) || own.units.includes(wareId)) return;
+    shelfOf(shop)?.stock?.delete(wareId);
   }
 
   /** Replenish every shop's shelves. A full shelf runs no timer; a ware with `stockRegen` 0
