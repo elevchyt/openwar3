@@ -301,7 +301,9 @@ Read off `TerrainArt\Water.slk` and checked against 1.30.4 on Booty Bay:
   [`render/shoreline.ts`](../src/render/shoreline.ts) does the same off the corners' water flags:
   two wet corners take the straight model, one the inside corner, three the outside corner, each
   centred on its cell. The rule is READ OFF THE MODELS (every emitter swims toward the land), since
-  no file states it. `shoreInFog` 0 shows foam only on ground in sight.
+  no file states it. The flag alone is no coast: it is set under dry land too, so a cell also needs
+  a flagged corner under the surface (`coastMask`; Last Refuge grew foam on its grass).
+  `shoreInFog` 0 shows foam only on ground in sight.
 * **The sea is fogged ONCE.** The water sheet writes no depth, and it dims itself by the fog mask
   (it has to: a cliff or ramp tile has no veil under it). The veil drawn LAST passed the depth
   test straight through the sheet and dimmed it again, so every water cell over ground was
