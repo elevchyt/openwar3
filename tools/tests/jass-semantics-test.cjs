@@ -911,6 +911,43 @@ endfunction
 }
 
 {
+  console.log('--- a point order at a removed or null location is no order ---');
+  // Founders of the North re-orders its townsfolk through a location variable that is only set
+  // for the ones inside a town; read as (0, 0) the rest walked to the middle of the map.
+  const orders = [];
+  const hooks = { createUnit: () => 7, issueUnitOrder: (...a) => (orders.push(a), true) };
+  const { call } = boot(`
+globals
+    unit u = null
+    group g = null
+endglobals
+function Setup takes nothing returns nothing
+    set u = CreateUnit(Player(0), 'hpea', 0., 0., 0.)
+    set g = CreateGroup()
+    call GroupAddUnit(g, u)
+endfunction
+function Live takes nothing returns boolean
+    return IssuePointOrderByIdLoc(u, 851986, Location(300., 400.))
+endfunction
+function Freed takes nothing returns boolean
+    local location l = Location(300., 400.)
+    call RemoveLocation(l)
+    return IssuePointOrderByIdLoc(u, 851986, l) or IssuePointOrderLoc(u, "move", l) or GroupPointOrderLoc(g, "move", l) or GroupPointOrderByIdLoc(g, 851986, l)
+endfunction
+function Null takes nothing returns boolean
+    return IssuePointOrderByIdLoc(u, 851986, null) or IssuePointOrderLoc(u, "move", null)
+endfunction
+`, { hooks });
+  call('Setup');
+  check('at a live location it is given', call('Live'), true);
+  const given = orders.length;
+  check('…once', given, 1);
+  check('at a removed one it answers false', call('Freed'), false);
+  check('at null too', call('Null'), false);
+  check('…and nobody was sent to (0, 0)', orders.length, given);
+}
+
+{
   console.log('--- IsTerrainPathable answers FLOATABILITY and AMPHIBIOUS off the ground ---');
   // TRUE means NOT pathable. Founders of the North removes each animal it spawns unless
   // FLOATABILITY is TRUE there (dry land); a blanket `false` read as water everywhere.

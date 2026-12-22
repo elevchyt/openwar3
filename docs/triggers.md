@@ -2367,3 +2367,7 @@ Three rules Founders of the North leans on (`tools/tests/sim-dead-unit-test.cjs`
   falling, a dead hero's place at the altar.
 - **`GetUnitState` on a dead unit** answers the mana, max mana and max life it died with until its
   body has left the game (`SimWorld.deadPools`); its life is 0.
+- **A point order at a null or removed location is no order**: `IssuePointOrderLoc`,
+  `IssuePointOrderByIdLoc` and the two `Group` twins answer false. Read as (0, 0), Founders of the
+  North's re-order of its townsfolk marched everyone between towns to the middle of the map.
+  Inferred from that script, not measured. `GetLocationX/Y` of one still answer 0.

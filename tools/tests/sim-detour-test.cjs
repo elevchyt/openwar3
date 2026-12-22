@@ -19,7 +19,7 @@ const REPO = join(__dirname, "..", "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const { PathingGrid, PathingFlag } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { findPath, beginPath, PathScratch, pathExpansionsSpent, PATH_FLOOR_EXPANSIONS } = require(join(REPO, ".sim-build", "src", "sim", "pathfind.js"));
-const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
+const { SimWorld, withoutLoops } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 
 let failures = 0;
 const check = (label, cond) => {
@@ -832,6 +832,85 @@ for (const kind of ["point", "hero"]) {
   check(`${kind} rally: it got past the trees (x ${u.x.toFixed(0)} of ${goalX}, in ${t.toFixed(1)}s)`, u.x > goalX - 250 && t < 60);
   check(`${kind} rally: round the north end of them (reached y ${highest.toFixed(0)})`, highest > WALL_TOP * 32);
   check(`${kind} rally: on a detour it waited its turn for (${served} served from the queue)`, served >= 1);
+}
+
+// A mend is made to the next queued node, which may be the one the unit was just turned back
+// from: spliced in as it was, every mend added a there-and-back pair, and a townsman of Founders
+// of the North shuffled between two cells with 246 nodes of them left to walk (issue: "npc
+// getting stuck at that exact spot").
+console.log("a mended route has no loops in it");
+{
+  const same = (label, got, want) => check(`${label} (${JSON.stringify(got)})`, JSON.stringify(got) === JSON.stringify(want));
+  const A = [0, 0], B = [32, 0], C = [64, 0], D = [96, 0];
+  same("a route with none is left alone", withoutLoops(A, [B, C, D]), [B, C, D]);
+  same("there and back again is cut", withoutLoops(A, [B, A, B, A, B, C, D]), [B, C, D]);
+  same("a loop further on too", withoutLoops(A, [B, C, B, C, D]), [B, C, D]);
+  same("back through the start", withoutLoops(A, [C, B, A, D]), [D]);
+  same("the goal is kept even where the unit stands", withoutLoops(A, [B, A]), [A]);
+  same("…and once when it is listed twice", withoutLoops(A, [B, D, D]), [B, D]);
+  same("nothing to walk is nothing", withoutLoops(A, []), []);
+}
+
+// …and the loops were half of it. In a lane two cells wide two files of walkers dodged each other
+// in step, each sidestep reading as progress: 22 s was the worst of these before tickJam.
+console.log("two files of friends meeting in a lane get past each other");
+{
+  const walker = (id, owner, x, y, speed) => ({
+    id, owner, team: owner, typeId: "hfoo", x, y, facing: 0,
+    hp: 1e6, maxHp: 1e6, mana: 0, maxMana: 0, manaRegen: 0, hpRegen: 0,
+    speed, turnRate: 0.5, radius: 8, scale: 1,
+    armor: 0, armorType: "medium", defUp: 0, sightDay: 800, sightNight: 800,
+    flying: false, mechanical: false, invulnerable: true, race: "human",
+    isBuilding: false, foodCost: 2, goldCost: 0, lumberCost: 0,
+    upgrades: [], moveType: "foot", collisionSize: 8,
+    canFlee: true, targetedAs: "ground", deathTime: 2, name: "Walker",
+    worker: null, depotGold: false, depotLumber: false, castPoint: 0, castBackswing: 0,
+    weapons: [], oldWeapons: [],
+  });
+  const DT = 1 / 60;
+  const lane = (width, len, owner2, secs) => {
+    const flags = blank();
+    for (let y = 0; y < H; y++) for (let x = 120; x < 120 + len; x++) if (y < 100 || y >= 100 + width) flags[y * W + x] = PathingFlag.Unwalkable;
+    const g = grid(flags), world = new SimWorld(g), N = 5;
+    const at = (x, y) => g.footprintCenter(x, y, 1);
+    for (let i = 0; i < N; i++) {
+      world.add(walker(1 + i, 0, ...at(100 - i * 3, 98 + ((i * 2) % 7)), 170));
+      world.add(walker(101 + i, owner2, ...at(140 + i * 3, 100 + ((i * 3) % 5)), 170));
+      world.issueAttackMove(1 + i, ...at(170, 100 + i));
+      world.issueAttackMove(101 + i, ...at(70, 100 + i));
+    }
+    const since = new Map();
+    let worst = 0, through = 0, passed = 0;
+    for (let t = 0; t < secs && through < 2 * N; t += DT) {
+      world.tick(DT);
+      through = 0;
+      for (const u of world.units.values()) {
+        if (u.passing) passed++;
+        if (u.id < 100 ? u.x > 150 * 32 : u.x < 90 * 32) { through++; continue; }
+        const a = since.get(u.id);
+        if (!a || Math.hypot(a.x - u.x, a.y - u.y) > 96) since.set(u.id, { x: u.x, y: u.y, t });
+        else worst = Math.max(worst, t - a.t);
+      }
+    }
+    return { worst, through, passed, bodies: [...world.units.values()].filter((u) => u.passing && !u.moving).length };
+  };
+  for (const [width, len] of [[2, 4], [2, 12], [3, 12]]) {
+    const r = lane(width, len, 0, 60);
+    check(`${width} wide, ${len} long: all ten through, longest stop ${r.worst.toFixed(1)}s`, r.through === 10 && r.worst < 8);
+    check("…and nobody at rest is still a ghost", r.bodies === 0);
+  }
+  {
+    // Two on OPEN ground, slow to turn: the pair the reporter saw by the shore.
+    const g = grid(blank()), world = new SimWorld(g);
+    const pair = [walker(1, 0, ...g.footprintCenter(100, 100, 1), 170), walker(2, 0, ...g.footprintCenter(140, 100, 1), 170)];
+    pair.forEach((u) => world.add(u));
+    world.issueAttackMove(1, ...g.footprintCenter(180, 100, 1));
+    world.issueAttackMove(2, ...g.footprintCenter(60, 100, 1));
+    for (let i = 0; i < Math.round(18 / DT); i++) world.tick(DT);
+    const [a, b] = [world.units.get(1), world.units.get(2)];
+    check(`two on open ground pass each other (x ${a.x.toFixed(0)}, ${b.x.toFixed(0)})`, a.x > 178 * 32 && b.x < 62 * 32);
+  }
+  check("enemies in a lane still block each other", lane(2, 12, 1, 20).passed === 0);
 }
 
 console.log(failures ? `\ndetour: ${failures} check(s) FAILED` : "\ndetour: all checks passed");

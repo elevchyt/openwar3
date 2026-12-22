@@ -322,13 +322,14 @@ export function registerGroupNatives(rt: Runtime): void {
   def(rt, "GroupImmediateOrderById", (c, a) => byId(c, a[0], a[1], "immediate", 0, 0, JNULL));
   def(rt, "GroupPointOrder", (c, a) => byName(c, a[0], a[1], "point", asNum(a[2]), asNum(a[3]), JNULL));
   def(rt, "GroupPointOrderById", (c, a) => byId(c, a[0], a[1], "point", asNum(a[2]), asNum(a[3]), JNULL));
+  // …and none at a null or removed location (see IssuePointOrderLoc).
   def(rt, "GroupPointOrderLoc", (c, a) => {
     const l = c.rt.data<{ x: number; y: number }>(a[2]);
-    return byName(c, a[0], a[1], "point", l?.x ?? 0, l?.y ?? 0, JNULL);
+    return l ? byName(c, a[0], a[1], "point", l.x, l.y, JNULL) : jBool(false);
   });
   def(rt, "GroupPointOrderByIdLoc", (c, a) => {
     const l = c.rt.data<{ x: number; y: number }>(a[2]);
-    return byId(c, a[0], a[1], "point", l?.x ?? 0, l?.y ?? 0, JNULL);
+    return l ? byId(c, a[0], a[1], "point", l.x, l.y, JNULL) : jBool(false);
   });
   def(rt, "GroupTargetOrder", (c, a) => byName(c, a[0], a[1], "target", 0, 0, a[2]));
   def(rt, "GroupTargetOrderById", (c, a) => byId(c, a[0], a[1], "target", 0, 0, a[2]));
