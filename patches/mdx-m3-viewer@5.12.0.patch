@@ -5260,7 +5260,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea4
          this.row = row;
      }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88be2463baf 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b799baa70 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -5635,13 +5635,13 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
          const gl = this.viewer.gl;
          const webgl = this.viewer.webgl;
          this.vertexBuffer = gl.createBuffer();
-@@ -278,10 +474,25 @@ class War3MapViewerMap {
+@@ -278,10 +474,42 @@ class War3MapViewerMap {
          gl.bindTexture(gl.TEXTURE_2D, this.cliffHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
          gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, columns, rows, 0, gl.ALPHA, gl.FLOAT, cliffHeights);
 +        // OpenWar3: the ground's height map carries TWO heights per corner. Alpha is where the
 +        // corner IS (ground + cliff layer + the ramp's half layer) and positions the mesh, as
-+        // stock. Luminance is the raw ground height alone, and is what the ground LIGHTS by:
++        // stock. Red is the raw ground height alone, and is what the ground LIGHTS by:
 +        // a slope taken across the cliff layers tilts every tile beside a cliff or a ramp as
 +        // though it were a 27-degree hill, and under Lordaeron's low south-west sun that drew a
 +        // dark band along every cliff edge and an outline round every ramp. Both references
@@ -5649,20 +5649,37 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
 +        // final one (HiveWE terrain.vert `ground_heights` vs `cliff_levels`; Warsmash
 +        // TerrainShaders.Terrain `height_texture` vs `height_cliff_texture`). One texture
 +        // rather than a second sampler because the ground pass already holds units 0-15.
-+        const groundAndCornerHeights = new Float32Array(columns * rows * 2);
-+        for (let i = 0, l = columns * rows; i < l; i++) {
-+            groundAndCornerHeights[i * 2] = cliffHeights[i];
-+            groundAndCornerHeights[i * 2 + 1] = cornerHeights[i];
++        // Green and blue are for the CLIFF pass (cliffs.vert): 1 where the edge from this corner
++        // north (green) or east (blue) has drawn ground on a side of it. A cliff or ramp model is
++        // authored for its own corners' layers, and the ground beside it is not always there: a
++        // ramp entrance lifts its low corners half a layer, so wherever a ramp ran into a cliff
++        // the two borders parted and the void showed through as a black wedge (424 such edges
++        // in Founders of the North, 1193 in 57 of an install's 325 maps).
++        const drawsGround = (x, y) => {
++            if (x < 0 || y < 0 || x >= columns - 1 || y >= rows - 1) {
++                return false;
++            }
++            return !romp[y * this.columns + x] && (!this.isCliff(x, y) || this.isRampEntrance(x, y));
++        };
++        const groundAndCornerHeights = new Float32Array(columns * rows * 4);
++        for (let y = 0, i = 0; y < rows; y++) {
++            for (let x = 0; x < columns; x++, i++) {
++                const here = drawsGround(x, y);
++                groundAndCornerHeights[i * 4] = cliffHeights[i];
++                groundAndCornerHeights[i * 4 + 1] = here || drawsGround(x - 1, y) ? 1 : 0;
++                groundAndCornerHeights[i * 4 + 2] = here || drawsGround(x, y - 1) ? 1 : 0;
++                groundAndCornerHeights[i * 4 + 3] = cornerHeights[i];
++            }
 +        }
          this.heightMap = gl.createTexture();
          gl.bindTexture(gl.TEXTURE_2D, this.heightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
 -        gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, columns, rows, 0, gl.ALPHA, gl.FLOAT, cornerHeights);
-+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, columns, rows, 0, gl.LUMINANCE_ALPHA, gl.FLOAT, groundAndCornerHeights);
++        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, columns, rows, 0, gl.RGBA, gl.FLOAT, groundAndCornerHeights);
          this.waterHeightMap = gl.createTexture();
          gl.bindTexture(gl.TEXTURE_2D, this.waterHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
-@@ -291,10 +502,17 @@ class War3MapViewerMap {
+@@ -291,10 +519,17 @@ class War3MapViewerMap {
          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instanceCount).map((currentValue, index) => index), gl.STATIC_DRAW);
          this.textureBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.textureBuffer);
@@ -5682,7 +5699,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
          this.waterBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
          gl.bufferData(gl.ARRAY_BUFFER, waterFlags, gl.STATIC_DRAW);
-@@ -315,6 +533,165 @@ class War3MapViewerMap {
+@@ -315,6 +550,165 @@ class War3MapViewerMap {
          this.cliffModels = await Promise.all(cliffPromisesForReal);
          this.cliffsReady = true;
      }
@@ -5848,7 +5865,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
      loadDoodadsAndDestructibles() {
          const mpqFile = this.map.get('war3map.doo');
          if (!mpqFile) {
-@@ -354,11 +731,34 @@ class War3MapViewerMap {
+@@ -354,11 +748,34 @@ class War3MapViewerMap {
                              promise = this.load(mpqFile.name);
                          }
                          else {
@@ -5885,7 +5902,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
                              }
                          });
                      }
-@@ -371,32 +771,8 @@ class War3MapViewerMap {
+@@ -371,32 +788,8 @@ class War3MapViewerMap {
                  console.warn(`Failed to load doodad/destructible ID ${doodad.id}: ${e}`);
              }
          }
@@ -5920,7 +5937,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
          this.doodadsReady = true;
          this.anyReady = true;
      }
-@@ -459,10 +835,6 @@ class War3MapViewerMap {
+@@ -459,10 +852,6 @@ class War3MapViewerMap {
       */
      update() {
          if (this.anyReady) {
@@ -5931,7 +5948,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
              for (const doodad of this.doodads) {
                  doodad.update();
              }
-@@ -471,6 +843,14 @@ class War3MapViewerMap {
+@@ -471,6 +860,14 @@ class War3MapViewerMap {
              }
          }
      }
@@ -5946,7 +5963,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
      /**
       * Render the map.
       */
-@@ -485,6 +865,31 @@ class War3MapViewerMap {
+@@ -485,6 +882,31 @@ class War3MapViewerMap {
              worldScene.renderTranslucent();
          }
      }
@@ -5978,7 +5995,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
      renderGround() {
          if (this.terrainReady) {
              const gl = this.viewer.gl;
-@@ -503,6 +908,8 @@ class War3MapViewerMap {
+@@ -503,6 +925,8 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -5987,7 +6004,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
              gl.uniform2fv(uniforms['u_offset'], this.centerOffset);
              gl.uniform2f(uniforms['u_size'], this.columns, this.rows);
              gl.uniform1i(uniforms['u_heightMap'], 15);
-@@ -527,15 +934,32 @@ class War3MapViewerMap {
+@@ -527,15 +951,32 @@ class War3MapViewerMap {
                  gl.uniform1i(uniforms[`u_tilesets[${i}]`], i);
                  webgl.bindTexture(tilesetTextures[i], i);
              }
@@ -6027,7 +6044,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
              }
              instancedArrays.vertexAttribDivisorANGLE(texturesAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(variationsAttrib, 0);
-@@ -558,11 +982,19 @@ class War3MapViewerMap {
+@@ -558,11 +999,19 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -6047,7 +6064,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
              gl.uniform1f(uniforms['u_offsetHeight'], this.waterHeightOffset);
              gl.uniform4fv(uniforms['u_maxDeepColor'], this.maxDeepColor);
              gl.uniform4fv(uniforms['u_minDeepColor'], this.minDeepColor);
-@@ -582,7 +1014,14 @@ class War3MapViewerMap {
+@@ -582,7 +1031,14 @@ class War3MapViewerMap {
              gl.vertexAttribPointer(isWaterAttrib, 1, gl.UNSIGNED_BYTE, false, 1, 0);
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 1);
              gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faceBuffer);
@@ -6063,7 +6080,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(instanceAttrib, 0);
          }
-@@ -599,6 +1038,8 @@ class War3MapViewerMap {
+@@ -599,19 +1055,40 @@ class War3MapViewerMap {
              gl.disable(gl.BLEND);
              shader.use();
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -6072,7 +6089,16 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
              gl.uniform1i(uniforms['u_heightMap'], 0);
              gl.uniform2f(uniforms['u_pixel'], 1 / (this.columns + 1), 1 / (this.rows + 1));
              gl.uniform2fv(uniforms['u_centerOffset'], this.centerOffset);
-@@ -612,6 +1053,23 @@ class War3MapViewerMap {
+             gl.uniform1i(uniforms['u_texture1'], 1);
+             gl.uniform1i(uniforms['u_texture2'], 2);
+             gl.activeTexture(gl.TEXTURE0);
+-            gl.bindTexture(gl.TEXTURE_2D, this.cliffHeightMap);
++            // OpenWar3: the ground's own map, not cliffHeightMap (which is its red channel):
++            // the cliffs meet the ground where the ground IS. See cliffs.vert.
++            gl.bindTexture(gl.TEXTURE_2D, this.heightMap);
+             gl.activeTexture(gl.TEXTURE1);
+             gl.bindTexture(gl.TEXTURE_2D, this.cliffTextures[0].webglResource);
+             if (this.cliffTextures.length > 1) {
                  gl.activeTexture(gl.TEXTURE2);
                  gl.bindTexture(gl.TEXTURE_2D, this.cliffTextures[1].webglResource);
              }
@@ -6096,7 +6122,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
              // Set instanced attributes.
              if (!vertexArrayObject) {
                  instancedArrays.vertexAttribDivisorANGLE(attribs['a_instancePosition'], 1);
-@@ -671,6 +1129,86 @@ class War3MapViewerMap {
+@@ -671,6 +1148,86 @@ class War3MapViewerMap {
          const topRight = corners[row + 1][column + 1].layerHeight;
          return bottomLeft !== bottomRight || bottomLeft !== topLeft || bottomLeft !== topRight;
      }
@@ -6183,7 +6209,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,6 +1230,108 @@ class War3MapViewerMap {
+@@ -692,6 +1249,108 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -6292,7 +6318,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0e0c88915fd83b576b48d1bdf4caa88b
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-@@ -730,17 +1370,37 @@ class War3MapViewerMap {
+@@ -730,17 +1389,37 @@ class War3MapViewerMap {
      applyModificationTable(dataMap, metadataMap, modificationTable) {
          for (const modificationObject of modificationTable.objects) {
              let row;
@@ -6428,10 +6454,10 @@ index c2a27060799ff26b5c86ccedd0bedda2d6a54746..0ace06f50aa5d46f61bd8644d9af7eba
  }
  `;
 diff --git a/dist/cjs/viewer/handlers/w3x/shaders/cliffs.vert.js b/dist/cjs/viewer/handlers/w3x/shaders/cliffs.vert.js
-index 797d91b4335ebc7297fff0e109c98443bd35487c..66ee7f84ff8738975cd9397a03854f1807f834a6 100644
+index 797d91b4335ebc7297fff0e109c98443bd35487c..dcd50854e257464b5b16b548ccc86bf735a95e6d 100644
 --- a/dist/cjs/viewer/handlers/w3x/shaders/cliffs.vert.js
 +++ b/dist/cjs/viewer/handlers/w3x/shaders/cliffs.vert.js
-@@ -17,25 +17,55 @@ varying vec2 v_uv;
+@@ -17,29 +17,85 @@ varying vec2 v_uv;
  varying float v_texture;
  varying vec3 v_position;
  
@@ -6446,11 +6472,17 @@ index 797d91b4335ebc7297fff0e109c98443bd35487c..66ee7f84ff8738975cd9397a03854f18
    vec2 halfPixel = u_pixel * 0.5;
 +  vec2 f = floor(c);
 +  vec2 t = c - f;
-+  float bottomLeft = texture2D(u_heightMap, f * u_pixel + halfPixel).a;
-+  float bottomRight = texture2D(u_heightMap, (f + vec2(1.0, 0.0)) * u_pixel + halfPixel).a;
-+  float topLeft = texture2D(u_heightMap, (f + vec2(0.0, 1.0)) * u_pixel + halfPixel).a;
-+  float topRight = texture2D(u_heightMap, (f + vec2(1.0, 1.0)) * u_pixel + halfPixel).a;
++  float bottomLeft = texture2D(u_heightMap, f * u_pixel + halfPixel).r;
++  float bottomRight = texture2D(u_heightMap, (f + vec2(1.0, 0.0)) * u_pixel + halfPixel).r;
++  float topLeft = texture2D(u_heightMap, (f + vec2(0.0, 1.0)) * u_pixel + halfPixel).r;
++  float topRight = texture2D(u_heightMap, (f + vec2(1.0, 1.0)) * u_pixel + halfPixel).r;
 +  return mix(mix(bottomLeft, bottomRight, t.x), mix(topLeft, topRight, t.x), t.y);
++}
++
++// OpenWar3: one corner of the ground's height map: r the raw ground height, a the height the
++// ground is DRAWN at, g and b whether the edge north and the edge east of it border drawn ground.
++vec4 corner(vec2 c) {
++  return texture2D(u_heightMap, c * u_pixel + u_pixel * 0.5);
 +}
 +
 +// OpenWar3: is this model-space coordinate on a multiple of step (within a world unit)?
@@ -6504,6 +6536,30 @@ index 797d91b4335ebc7297fff0e109c98443bd35487c..66ee7f84ff8738975cd9397a03854f18
    v_uv = a_uv;
    v_texture = a_instanceTexture;
    v_position = a_position + vec3(a_instancePosition.xy, a_instancePosition.z + height * 128.0);
+ 
++  // OpenWar3: close the seam. Where the mesh stands on a corner, or on an edge the ground is
++  // drawn up to, it takes the height the ground has there. Nearly always that is where it
++  // already is; beside a ramp's raised corner it is up to a layer away, and the gap between was
++  // a hole in the world. Edges between two cliff pieces keep the shape they were modelled with.
++  vec2 near = floor(cell + 0.5);
++  vec2 off = abs(cell - near) * 128.0;
++  if (off.x < 1.0 && off.y < 1.0) {
++    v_position.z = corner(near).a * 128.0;
++  } else if (off.x < 1.0) {
++    vec4 south = corner(vec2(near.x, floor(cell.y)));
++    if (south.g > 0.5) {
++      v_position.z = mix(south.a, corner(vec2(near.x, floor(cell.y) + 1.0)).a, fract(cell.y)) * 128.0;
++    }
++  } else if (off.y < 1.0) {
++    vec4 west = corner(vec2(floor(cell.x), near.y));
++    if (west.b > 0.5) {
++      v_position.z = mix(west.a, corner(vec2(floor(cell.x) + 1.0, near.y)).a, fract(cell.x)) * 128.0;
++    }
++  }
++
+   gl_Position = u_VP * vec4(v_position, 1.0);
+ }
+ `;
 diff --git a/dist/cjs/viewer/handlers/w3x/shaders/ground.frag.js b/dist/cjs/viewer/handlers/w3x/shaders/ground.frag.js
 index 70449d8d52f46ac83662d302c94dcee8e29147e7..1d52176a424a55e65c036f4a2d24cc67f3e89954 100644
 --- a/dist/cjs/viewer/handlers/w3x/shaders/ground.frag.js

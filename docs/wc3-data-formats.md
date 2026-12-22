@@ -260,7 +260,8 @@ names the parser where we read it (all under `src/world/`, wired through `src/vf
 | `war3mapMap.blp` | Rendered **minimap** image (BLP) | `map.ts` (preview) |
 | `war3mapMap.b00` | A mip/variant of the minimap image | — |
 | `war3map.mmp` | **Menu minimap**: start-location & icon positions drawn on the lobby preview | — |
-| `war3mapPreview.tga` / `war3mapMap.tga` | Loading-screen / terrain preview images | — |
+| `war3mapMap.tga` | The author's own minimap picture; the game shows it INSTEAD of the `.blp` when a map has both | `mapInfo.ts` (`minimapPicture`) |
+| `war3mapPreview.tga` | Loading-screen / lobby preview image | `mapInfo.ts` |
 
 **A map's tile palette names `TerrainArt\Terrain.slk` rows, and the case is not to be trusted.**
 `war3map.w3e` carries up to 16 ground-tile ids and 16 cliff-type ids; each is looked up by id in

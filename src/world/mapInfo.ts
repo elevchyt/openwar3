@@ -147,7 +147,7 @@ export interface MapInfo {
    * melee map every slot is a user slot, so this is simply `slots.length`.
    */
   maxPlayers: number;
-  /** The map's own minimap image (war3mapMap.blp), for the Custom Game preview. */
+  /** The map's own minimap image (`minimapPicture`), for the Custom Game preview. */
   minimap: Uint8Array | null;
   /** The map's custom PREVIEW picture (`war3mapPreview.tga`), when the author imported one. The
    *  loading screen's image box shows it in place of the minimap — Bleach vs One Piece's poster
@@ -191,10 +191,24 @@ export interface MapInfo {
 const W3I_FIXED_PLAYER_SETTINGS = 0x0020;
 const W3I_USE_CUSTOM_FORCES = 0x0040;
 
+/**
+ * The map's minimap picture: `war3mapMap.tga` when the map ships one, else `war3mapMap.blp`.
+ *
+ * The World Editor writes the `.blp` over again at every save, so an author who paints a minimap
+ * of their own imports it as the `.tga`, and the game asks for that name first (Game.dll names the
+ * two side by side in that order: docs/reverse-engineering/game-dll-thread.md). Founders of the
+ * North lays a parchment over its dungeons that way: the real client shows the scroll, and the
+ * `.blp` behind it shows where they are. Three of the maps in the install's Download folder have
+ * one. The bytes say which format they are in (`blpToCanvas`).
+ */
+export function minimapPicture(map: { rawBytes(path: string): Uint8Array | null | undefined }): Uint8Array | null {
+  return map.rawBytes("war3mapMap.tga") ?? map.rawBytes("war3mapMap.blp") ?? null;
+}
+
 export function parseMapInfo(bytes: Uint8Array, fallbackName: string): MapInfo {
   const mpq = new MpqDataSource("map", bytes);
   const classification = classifyMap(mpq); // melee vs. custom, from the w3i flags
-  const minimap = mpq.rawBytes("war3mapMap.blp") ?? null;
+  const minimap = minimapPicture(mpq);
   const previewImage = mpq.rawBytes("war3mapPreview.tga") ?? null;
   const format = readMapFormat(mpq);
   const signed = hasBlizzardSignature(bytes);

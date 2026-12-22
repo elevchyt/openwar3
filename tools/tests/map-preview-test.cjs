@@ -20,7 +20,7 @@ const { readMapPreview } = B("world", "mapPreview.js");
 const { MpqDataSource } = B("vfs", "mpq.js");
 const { readW3i } = B("compat", "w3i.js");
 const { hasBlizzardSignature, mapMaker } = B("world", "mapSignature.js");
-const { parseMapInfo } = B("world", "mapInfo.js");
+const { minimapPicture, parseMapInfo } = B("world", "mapInfo.js");
 const { supportsReconnect } = B("world", "reconnect.js");
 const { parseMapUnits } = B("world", "mapUnits.js");
 
@@ -113,6 +113,22 @@ for (const [name, want] of [
 ]) {
   const at = join(MAPS, "Download", name);
   if (fs.existsSync(at)) check(`${name}: ${want ? "can" : "cannot"} be reconnected to`, reconnects(at) === want);
+}
+
+// 5. The author's own minimap picture (war3mapMap.tga) wins over the one the editor writes
+// (war3mapMap.blp): Founders of the North's parchment over its dungeons.
+{
+  const holds = (files) => ({ rawBytes: (path) => files[path] ?? null });
+  const tga = new Uint8Array([1]), blp = new Uint8Array([2]);
+  check("a map with both minimaps shows the .tga", minimapPicture(holds({ "war3mapMap.tga": tga, "war3mapMap.blp": blp })) === tga);
+  check("...and one with only the .blp shows that", minimapPicture(holds({ "war3mapMap.blp": blp })) === blp);
+  check("...and one with neither has none", minimapPicture(holds({})) === null);
+  const at = join(MAPS, "Download", "Founders Of The North 1.24.w3x");
+  if (fs.existsSync(at)) {
+    const own = new MpqDataSource("m", read(at)).rawBytes("war3mapMap.tga");
+    const got = parseMapInfo(read(at), "").minimap;
+    check("Founders of the North's minimap is its own .tga", !!own && !!got && Buffer.compare(Buffer.from(own), Buffer.from(got)) === 0);
+  }
 }
 
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }

@@ -208,7 +208,7 @@ import { ChatDialogOverlay } from "../ui/chatDialog";
 import { LogDialogOverlay, LOG_MAX_LINES } from "../ui/logDialog";
 import { QuestDialogOverlay, primeQuestStrings } from "../ui/questDialog";
 import { ConsoleUi, type ConsolePanel } from "../ui/consoleUi";
-import { parseMapInfo } from "../world/mapInfo";
+import { minimapPicture, parseMapInfo } from "../world/mapInfo";
 import { runsMeleeInit } from "../world/mapKind";
 import { readMapScript } from "../world/triggers";
 import {
@@ -2761,7 +2761,7 @@ export class MapViewerScene {
     } catch {
       this.mapDisplayName = ""; // a nameless log is a poorer log, not a failed boot
     }
-    const minimapBytes = archive.rawBytes("war3mapMap.blp");
+    const minimapBytes = minimapPicture(archive);
     this.minimap = minimapBytes ? blpToCanvas(minimapBytes) : null;
     const w3e = archive.rawBytes("war3map.w3e");
     const wpm = archive.rawBytes("war3map.wpm");
