@@ -101,7 +101,7 @@ function pool(corpses, owned = {}, rrai = 0) {
       const live = corpses
         .filter((k) => Math.hypot(k.x - x, k.y - y) <= radius)
         .filter((k) => corpseAdmits(k, d.targetFlags, k.owner === c.owner ? "ally" : "enemy", o));
-      live.sort((a, b) => (order === "freshest" ? b.decayLeft - a.decayLeft : Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)));
+      live.sort((a, b) => (order === "strongest" ? b.decayLeft - a.decayLeft : Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y)));
       const taken = live.slice(0, max);
       for (const k of taken) {
         if (o.hold) k.heldBy = c.id; // loaded — borrowed, not used up
@@ -210,7 +210,7 @@ console.log("shape B — up to N bodies get back up as themselves");
   SPELL_HANDLERS.AHre(api, caster, def("AHre", { data: [6, 0], area: 900 }), 1, { targetId: 0, x: 0, y: 0 });
   eq("Resurrection raises only the caster's dead", log.raised.length, 2);
   ok("…leaving the enemy's where it lies", !theirs.raised);
-  eq("…freshest first", log.raised.map((r) => r.x), [300, 100]);
+  eq("…of one level, the freshest first", log.raised.map((r) => r.x), [300, 100]);
   eq("…whole and permanent", log.raised.map((r) => r.dur), [0, 0]);
 }
 {
@@ -315,8 +315,8 @@ console.log("Raise Dead and eating wait for the body to finish falling (Art - De
   // through the same door with no need passed (raiseCorpses claims with only an order).
   world.spawnCorpse({ id: 3, typeId: "hfoo", owner: 0, x: 20, y: 0, facing: 0 });
   eq("…a Footman that has JUST fallen is not the Rod's", world.corpsesFor(hero, rod, 0, 0, 900).length, 2);
-  eq("…but it is Resurrection's at once", world.corpsesFor(hero, { code: "AHre", targetFlags: TARGS.AHre }, 0, 0, 900, { order: "freshest" }).length, 3);
-  eq("…and Animate Dead's", world.corpsesFor(hero, { code: "AUan", targetFlags: TARGS.AUan }, 0, 0, 900, { order: "freshest" }).length, 3);
+  eq("…but it is Resurrection's at once", world.corpsesFor(hero, { code: "AHre", targetFlags: TARGS.AHre }, 0, 0, 900, { order: "strongest" }).length, 3);
+  eq("…and Animate Dead's", world.corpsesFor(hero, { code: "AUan", targetFlags: TARGS.AUan }, 0, 0, 900, { order: "strongest" }).length, 3);
   eq("…and still not a Ghoul's meal", world.corpsesFor(hero, { code: "Acan", targetFlags: TARGS.Acan }, 0, 0, 900, { eat: true }).length, 2);
 }
 

@@ -5213,12 +5213,12 @@ function beetleTypes(def: AbilityDef): string[] {
  * — which `RaiseOptions` carries and world.ts honours. `targs1` decides WHOSE dead: `[AHre]
  * air,ground,dead,friend` is your own, `[AUan] air,ground,dead` is anybody's.
  *
- * Freshest first, because this one sweeps and takes SEVERAL: the bodies that have been lying
- * longest are the ones a six-corpse Resurrection should leave behind.
+ * Strongest first, because this one sweeps and takes SEVERAL (CorpseOrder). And what Resurrection
+ * gives back goes to whoever lost it, an ally's to the ally (world.ts raiseClaimedCorpses).
  */
 function raiseCorpses(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, x: number, y: number, opts?: RaiseOptions): number {
   const lvl = lv(def, rank);
-  const taken = api.claimCorpses(caster, def, x, y, corpseReach(def.code, lvl), Math.max(1, d(lvl, 0, 6)), { order: "freshest" });
+  const taken = api.claimCorpses(caster, def, x, y, corpseReach(def.code, lvl), Math.max(1, d(lvl, 0, 6)), { order: "strongest" });
   return api.raiseClaimed(taken, caster.owner, caster.team, { ...opts, durationSec: opts?.durationSec ?? 0, summoner: caster.id });
 }
 

@@ -263,5 +263,26 @@ const queue = (s, order, kind, x, y, target = 0) => s.auth.queueUnitOrder(s.u.id
   check("a decayed body is listed no more, and has left the game", [listed(), hooks.unitLeftGame(foot.id)], [[], true]);
 }
 
+{
+  // Not one of the thread's: the Warcraft Wiki's Resurrection page, on the same scene.
+  console.log("\nResurrection takes the strongest bodies, and an ally's go back to the ally");
+  const s = scene("Hpal", ["AHre"]);
+  s.w.alliedPlayers = (a, b) => a === b || (a < 2 && b < 2);
+  const at = (type, i, owner) => s.spawn(UNITS.get(type), 2050 + i * 40, 2100, owner, [], 400);
+  const knights = [at("hkni", 0, 0), at("hkni", 1, 1), at("hkni", 2, 0)];
+  const feet = [0, 1, 2, 3].map((i) => at("hfoo", 3 + i, 0));
+  const enemy = at("hkni", 8, 2);
+  // The Knights fall first, so theirs are the OLDEST bodies.
+  for (const u of [...knights, enemy]) s.w.killUnit(u.id);
+  s.run(2);
+  const peasant = at("hpea", 9, 0);
+  for (const u of [...feet, peasant]) s.w.killUnit(u.id);
+  s.w.issueCast(s.u.id, "AHre", 0, 2000, 2000);
+  let req = [];
+  for (let t = 0; t < 5 && !req.length; t += DT) { s.w.tick(DT); req = s.w.drainSummonRequests(); }
+  check("three Knights, then three Footmen; no Peasant, no enemy", req.map((r) => r.unitId), ["hkni", "hkni", "hkni", "hfoo", "hfoo", "hfoo"]);
+  check("each its owner's, on its own team", req.slice(0, 3).map((r) => [r.returns, r.owner, r.team]).sort((a, b) => a[0] - b[0]), knights.map((k) => [k.id, k.owner, k.team]));
+}
+
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");
 process.exit(failed ? 1 : 0);

@@ -895,6 +895,8 @@ export interface SimCorpse {
   /** Whose the unit was TO A SCRIPT (`jassOwnerOf`): `owner` is -1 for every neutral, and a dead
    *  critter is Neutral Passive's where a dead creep is Neutral Hostile's. */
   scriptOwner?: number;
+  /** The team it fought on, for a Resurrection to give it back to (raiseClaimedCorpses). */
+  team?: number;
   /** The unit that fell carried Locust, so no area search lists its body either. */
   locust?: boolean;
 }
@@ -942,6 +944,8 @@ export interface ClaimedCorpse {
   owner: number;
   /** The unit whose body this is (SimCorpse.deadId), 0 for one that was never a unit's. */
   deadId?: number;
+  /** The team it died on (SimCorpse.team). */
+  team?: number;
 }
 
 /**
@@ -24592,6 +24596,7 @@ export class SimWorld {
       // is the whole lifetime), so this is a window INSIDE it, not time added on top.
       fallingLeft: Math.max(0, this.unitReg?.get(u.typeId)?.deathTime ?? 0),
       scriptOwner: jassOwnerOf(u),
+      team: u.team,
       locust: u.locust || undefined,
     });
     this.nextCorpseId++;
@@ -24990,8 +24995,9 @@ export class SimWorld {
       if (!corpseAdmits(c, def.targetFlags, stance, need)) continue;
       out.push(c);
     }
-    return o.order === "freshest"
-      ? out.sort((a, b) => b.decayLeft - a.decayLeft)
+    const level = (c: SimCorpse): number => this.unitReg?.get(c.unitId)?.level ?? 0;
+    return o.order === "strongest"
+      ? out.sort((a, b) => level(b) - level(a) || b.decayLeft - a.decayLeft)
       : out.sort((a, b) => this.corpseDist(a, x, y) - this.corpseDist(b, x, y));
   }
 
@@ -25029,7 +25035,7 @@ export class SimWorld {
         // longer had, reported itself full, and never picked up another.
         c.heldBy = 0;
       }
-      taken.push({ x: cx, y: cy, facing: c.facing, unitId: c.unitId, owner: c.owner, deadId: c.deadId });
+      taken.push({ x: cx, y: cy, facing: c.facing, unitId: c.unitId, owner: c.owner, deadId: c.deadId, team: c.team });
     }
     return taken;
   }
@@ -25100,23 +25106,29 @@ export class SimWorld {
    *  comes back, so it takes corpses rather than a point and knows nothing about who may
    *  have them. Each rises where it FELL, not a step in front of the caster. */
   raiseClaimedCorpses(taken: ClaimedCorpse[], owner: number, team: number, opts?: RaiseOptions): number {
+    const timed = (opts?.durationSec ?? 0) > 0;
     for (const c of taken) {
+      // A Resurrection gives an ally's dead back to the ALLY: "If the slain units were from your
+      // ally, then the ally uses them as normal", over their food cap if need be (Warcraft Wiki,
+      // Resurrection). A timed raise is the caster's, whoever the body belonged to.
+      const back = !timed && c.owner >= 0 && c.team !== undefined;
       this.summonRequests.push({
-        unitId: c.unitId, x: c.x, y: c.y, facing: c.facing, owner, team,
+        unitId: c.unitId, x: c.x, y: c.y, facing: c.facing,
+        owner: back ? c.owner : owner, team: back ? c.team! : team,
         // Resurrection gives the unit back (summonLeft 0, permanent, itself again). Animate
         // Dead does not: what stands up is a SUMMON on a clock, and it is a SHELL — see
         // `stripped`, which is what strips it.
         summonLeft: opts?.durationSec ?? 0,
-        stripped: (opts?.durationSec ?? 0) > 0, // a TIMED raise is a shell; Resurrection gives the unit back whole
-        raisedBy: (opts?.durationSec ?? 0) > 0 ? opts?.raisedBy : undefined,
+        stripped: timed, // a TIMED raise is a shell; Resurrection gives the unit back whole
+        raisedBy: timed ? opts?.raisedBy : undefined,
         invulnerable: opts?.invulnerable ?? false,
         // A TIMED raise has a summoner (`GetSummoningUnit`); a Resurrection gives units back and
         // is not a summon at all, so it names nobody and raises no summon event.
-        sourceId: (opts?.durationSec ?? 0) > 0 ? opts?.summoner ?? 0 : 0,
+        sourceId: timed ? opts?.summoner ?? 0 : 0,
         summonArt: opts?.art ?? "", unsummonArt: opts?.unsummonArt ?? "", atPoint: true,
         // …and the unit given back is the SAME unit, under the id it died under: still in the
         // control group its player put it in and still the handle a script holds.
-        returns: (opts?.durationSec ?? 0) > 0 ? undefined : c.deadId || undefined,
+        returns: timed ? undefined : c.deadId || undefined,
       });
     }
     return taken.length;
