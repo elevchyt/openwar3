@@ -54,6 +54,8 @@ const TOGETHER_MS = 120;
 const PINCH_SLOP = 24;
 /** Pixels of spread per wheel notch. */
 const PINCH_NOTCH = 36;
+/** How often the drawn cursor is looked after between touches (`keepCursor`). Ours. */
+const KEEP_CURSOR_MS = 200;
 
 type Mode =
   | "idle"
@@ -96,6 +98,8 @@ let scrollEl: Element | null = null;
 /** Where the drawn cursor stood before the latest gesture moved it — the point the HUD's Right
  *  Click button aims at, since tapping that button moved the cursor onto the button itself. */
 let before: { x: number; y: number } | null = null;
+/** Has the cursor been put up yet, by a finger or by `keepCursor`? */
+let cursorUp = false;
 
 /** Are the touch controls in charge? The Android app on a device with a touch screen (a TV box
  *  played with a gamepad has none, and gets no finger buttons — ui/gamepad.ts pairs its pad by
@@ -354,6 +358,27 @@ export function clickBeforeTouch(button: 0 | 2): boolean {
 }
 
 /**
+ * Keep the drawn cursor on screen while no finger is down. A touch screen has no pointer of its
+ * own, so the cursor is put up once, in the middle, as soon as the game has a cursor to draw (no
+ * stand-in arrow over the load gate), instead of waiting for the first touch. From then on it is
+ * re-read where it stands: painted only by a moving finger, it stayed hidden after a loading
+ * screen or a cinematic (`cursor: none`) had gone, and an order armed by a button showed no
+ * reticle until the next touch. A real mouse still takes it down, and the next touch puts it
+ * back.
+ */
+function keepCursor(): void {
+  if (document.hidden) return;
+  if (!cursorUp) {
+    if (!virtualMouse.shown()) {
+      if (!getComputedStyle(document.body).cursor.includes("url(")) return;
+      virtualMouse.show(window.innerWidth / 2, window.innerHeight / 2);
+    }
+    cursorUp = true;
+  }
+  virtualMouse.repaint();
+}
+
+/**
  * Take the page's touches. Run at import, before any other module adds a capture listener on
  * the window — the gamepad's (ui/gamepad.ts `startGamepad`) reads a trusted pointerdown as the
  * REAL MOUSE taking the pointer back and would hide the drawn cursor on every touch.
@@ -387,6 +412,7 @@ function install(): void {
   for (const type of ["mousedown", "mouseup", "mousemove", "click", "dblclick", "contextmenu"] as const) {
     window.addEventListener(type, stopCompatMouse, { capture: true });
   }
+  window.setInterval(keepCursor, KEEP_CURSOR_MS);
 }
 
 install();

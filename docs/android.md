@@ -79,6 +79,12 @@ events) is stopped at the window before anything sees it — `touchControls` is 
 trusted pointerdown as the real mouse taking the pointer back. Edge-scroll is off in touch mode (the
 cursor stays where the last finger was).
 
+**The cursor is always drawn** (the developer's rule: the click buttons and the gold-mine tap below
+aim by it). It stands in the middle of the screen before the first touch, and `keepCursor` re-reads
+it five times a second between touches, so it comes back by itself after a loading screen or a
+cinematic, and turns into the reticle the moment a button arms an order. A cinematic still hides it,
+as in the original.
+
 Touch mode is on in the Android app on a device with a touch screen (`maxTouchPoints`), in a
 browser whose only pointer is coarse, and with `?touch`
 (test it on a desktop under Chrome's touch emulation, or by CDP `Input.dispatchTouchEvent` — give

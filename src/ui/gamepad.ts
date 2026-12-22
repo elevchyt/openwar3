@@ -1230,6 +1230,12 @@ export const virtualMouse = {
       return;
     }
   },
+  /** Read the `cursor:` under a STILL cursor again. The pad's poll does this for itself, but it
+   *  sleeps with no pad about, and a finger lifts for longer than a mouse ever stops
+   *  (ui/touchControls.ts `keepCursor`). */
+  repaint(): void {
+    if (cursorOn && !focusOn) relayingMouse(paintCursor);
+  },
   /** Is the drawn cursor up (whoever is driving it)? */
   shown(): boolean {
     return cursorOn;
