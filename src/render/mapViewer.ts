@@ -520,6 +520,11 @@ const FX_KEY_CAP = 20000;
 const BUFF_FX_BODY_WAIT = 300;
 /** attachLink's answer for a type with no link words, one list for every such unit. */
 const NO_LINK: readonly string[] = Object.freeze([]);
+/** Does this attachment point carry every one of the words ("Sprite First Ref": sprite, first)? */
+function hasAttachWords(name: string, want: readonly string[]): boolean {
+  const words = name.toLowerCase().split(/[\s-]+/);
+  return want.every((w) => words.includes(w));
+}
 /** attachLink's alternate set, one per type's own list — so the same words are the same list. */
 const ALT_LINKS = new WeakMap<readonly string[], readonly string[]>();
 /** The ability that IS "this creep is asleep" — `Units\NeutralAbilityFunc.txt`'s own
@@ -9849,7 +9854,7 @@ export class MapViewerScene {
       if (u.maxMana > 0) this.collectMoonWellWater(active, u);
       if (u.mineId) this.collectMineCircles(active, u);
       if (u.asleep) this.collectSleepFx(active, u);
-      if (u.hp < u.maxHp && (u.building || u.abilities.length)) this.collectBuildingFire(active, u);
+      if (u.hp < u.maxHp && (u.building || u.mechanical || u.abilities.length)) this.collectBuildingFire(active, u);
       if (u.building?.queue.length) this.collectTreeUpgradeFx(active, u);
       if (u.building) this.collectUpgradeArt(active, u, world);
       if (!u.buffs.length) continue;
@@ -10061,7 +10066,12 @@ export class MapViewerScene {
    *
    * Where each stage starts is NOT in the data, and the reference that would say (Hive) is not
    * reachable — so these three steps are OURS: below 75 % of its life it burns small, below
-   * 50 % medium, below 25 % large. A site still going up does not burn (its life is climbing).
+   * 50 % medium, below 25 % large (a Zeppelin photographed in the original at 70 % wears the
+   * small set's one flame).
+   *
+   * MACHINES burn the same way: the Zeppelin, the ships, the siege engines and the Flying Machine
+   * all carry `Sprite First/Second/Third Ref` on their models, and the original draws
+   * `SmallBuildingFire2` — the small set's `sprite,first` — on a hurt Zeppelin. A site still going up does not burn (its life is climbing).
    */
   private collectBuildingFire(active: Set<string>, u: SimUnit): void {
     if (u.maxHp <= 0 || (u.building && u.building.constructionLeft > 0)) return;
@@ -10077,7 +10087,7 @@ export class MapViewerScene {
       if (race) break;
     }
     if (!race) {
-      if (!u.building) return;
+      if (!u.building && !u.mechanical) return;
       const r = this.registry.get(u.typeId)?.race;
       race = r === "orc" ? "o" : r === "nightelf" ? "n" : r === "undead" ? "u" : "h";
     }
@@ -10087,7 +10097,15 @@ export class MapViewerScene {
     if (this.rts?.unitHidden(u.id)) return;
     const id = `Xf${race}${stage}`;
     const fx = this.abilities.buffFx(id);
-    for (let i = 0; i < fx.length; i++) this.trackBuffFx(active, this.fxKey(u.id, id, i, "f"), fx[i], u.id);
+    // A MACHINE burns only where its model has the point: a Zeppelin has three of the six, and
+    // the stand-in attachmentNode finds for a missing one is another fire on the same spot — or,
+    // on a Clockwerk Goblin with none at all, one at its feet.
+    const points = u.building ? null : (this.rts?.unitInstance(u.id) as unknown as SpawnInstance | undefined)?.model?.attachments;
+    if (!u.building && !points) return;
+    for (let i = 0; i < fx.length; i++) {
+      if (points && !points.some((a) => hasAttachWords(a.name, fx[i].attach))) continue;
+      this.trackBuffFx(active, this.fxKey(u.id, id, i, "f"), fx[i], u.id);
+    }
   }
 
   /**

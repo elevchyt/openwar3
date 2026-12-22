@@ -420,6 +420,8 @@ export interface SimBuffInit {
   untilHealed?: boolean;
   /** Dispel Magic may not remove this (Doom). See SimBuff.undispellable. */
   undispellable?: boolean;
+  /** A slow whose speed comes back in steps over its life. See SimBuff.regain. */
+  regain?: boolean;
   /** Laid by an AURA's refresh rather than cast. See SimBuff.aura. */
   aura?: boolean;
   /** The ability (and rank) whose row a PROC of this buff reads. See SimBuff.procAbility. */

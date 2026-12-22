@@ -43,6 +43,7 @@ const ABILITIES = {
   Aloa: { id: "Aloa", code: "Aloa", order: "load", levelData: [{ data: [] }] }, // …and the Zeppelin's
   Sdro: { id: "Sdro", code: "Adro", order: "unload", levelData: [{ data: [] }] },
   Adro: { id: "Adro", code: "Adro", order: "unload", levelData: [{ data: [] }] },
+  Achd: { id: "Achd", code: "Achd", order: "", levelData: [{ data: [10, 10, 0], duration: 60, heroDuration: 30 }] }, // Cargo Hold Death
   Abun: { id: "Abun", code: "Abun", order: "", levelData: [{ data: [4], area: 250 }] }, // Cargo Hold (Burrow)
 };
 const UNITS = {
@@ -521,18 +522,92 @@ console.log("seats, not heads: a Mortar Team takes two of the eight");
   world.unloadBurrow(zep.id);
 }
 
-console.log("a hold that dies: `Achd` says who goes down with it");
+console.log("a passenger does nothing from inside");
 {
-  // `Achd` "Cargo Hold Death" is a row of its own, and in the whole install exactly two units
-  // wear it — the Goblin Zeppelin and the air barge ("Sch3,Achd,Aloa,Adro"). A Zeppelin shot
-  // down takes its cargo with it.
+  const bow = { enabled: true, damage: 10, dice: 1, sides: 1, cooldown: 1, range: 600, ranged: true, damagePoint: 0.1, backswing: 0.1, targets: ["ground"], missileSpeed: 0 };
   const zep = zeppelin({ x: 600, y: 1800 });
-  const rider = unit({ typeId: "hfoo", x: 600, y: 1800 });
-  world.issueGarrison(rider.id, zep.id);
-  check("aboard the Zeppelin", zep.garrison, [rider.id]);
-  world.kill(zep);
-  check("…and shot down, the passenger died with it", world.units.has(rider.id), false);
+  const archer = unit({ typeId: "hfoo", x: 600, y: 1800, weapon: bow, weapons: [bow], acquire: 800 });
+  const foe = unit({ typeId: "hfoo", x: 700, y: 1800, owner: 1, team: 1, hp: 500 });
+  world.issueGarrison(archer.id, zep.id);
+  check("aboard", archer.inBurrow, true);
+  for (let i = 0; i < 90; i++) world.tickUnit(archer, 1 / 30);
+  check("…it picks no fight", [archer.order, archer.targetId], ["idle", null]);
+  check("…refuses an attack ordered by a script", world.issueAttack(archer.id, foe.id), false);
+  check("…and a move", world.issueMove(archer.id, 900, 1800), false);
+  world.unloadOne(zep.id, archer.id);
+  check("…and takes orders again once it is out", world.issueAttack(archer.id, foe.id), true);
+  for (const u of [zep, archer, foe]) world.units.delete(u.id);
+}
 
+console.log("a Zeppelin shot down over land: everybody falls out, dizzy (`Achd`)");
+{
+  const zep = zeppelin({ x: 600, y: 1800 });
+  const riders = [0, 1, 2, 3].map(() => unit({ x: 600, y: 1800 }));
+  const hero = unit({ typeId: "Eevi", x: 600, y: 1800, isHero: true });
+  for (const r of [...riders, hero]) world.issueGarrison(r.id, zep.id);
+  check("five aboard", zep.garrison.length, 5);
+  world.kill(zep);
+  const all = [...riders, hero];
+  check("the Zeppelin is gone", world.units.has(zep.id), false);
+  check("…and nobody died with it", all.every((r) => world.units.has(r.id) && !r.inBurrow && r.garrisonHost === 0), true);
+  check("…each within the hold's 250, on ground", all.every((r) => {
+    const c = grid.worldToCell(r.x, r.y);
+    return Math.hypot(r.x - 600, r.y - 1800) <= 250 && grid.walkable(c[0], c[1]);
+  }), true);
+  check("…on spots of their own", new Set(all.map((r) => `${r.x},${r.y}`)).size, 5);
+  const dizzy = (u) => u.buffs.find((b) => b.buffId === "Bchd");
+  check("Dur1 60 on a unit, HeroDur1 30 on a hero", [dizzy(riders[0])?.timeLeft, dizzy(hero)?.timeLeft], [60, 30]);
+  const u = riders[0];
+  world.recomputeStats(u);
+  const SLOWEST = 150; // MiscGame MinUnitSpeed, under which no slow takes a unit
+  check("a tenth of its speed to begin with, so the slowest a unit goes", Math.round(u.speed), SLOWEST);
+  world.dispelUnit(u);
+  check("…which no dispel lifts", !!dizzy(u), true);
+  const at = (left) => { dizzy(u).timeLeft = left; world.recomputeStats(u); return Math.round(u.speed); };
+  check("…regained a tenth at a time", [at(55), at(30), at(24), at(12), at(1)], [SLOWEST, 162, 189, 243, 270]);
+  for (const r of all) world.units.delete(r.id);
+}
+
+console.log("…and over the sea there is nowhere to fall: they die, and leave no body");
+{
+  const zep = zeppelin({ x: 1700, y: 1800 });
+  const rider = unit({ x: 1700, y: 1800 });
+  const hero = unit({ typeId: "Eevi", x: 1700, y: 1800, isHero: true });
+  world.issueGarrison(rider.id, zep.id);
+  world.issueGarrison(hero.id, zep.id);
+  const bodies = world.corpses.size;
+  world.kill(zep);
+  check("both died with it", [world.units.has(rider.id), world.units.has(hero.id)], [false, false]);
+  check("…with no corpse", world.corpses.size, bodies);
+  check("…and nothing to animate", [world.diedExploded(rider.id), world.diedExploded(hero.id)], [true, true]);
+}
+
+console.log("a ship (no `Achd`) sunk at the shore lands who it can, clear-headed");
+{
+  const ship = unit({ typeId: "etrs", x: 1100, y: 1500, radius: 48 });
+  const rider = unit({ x: 1100, y: 1500 });
+  world.issueGarrison(rider.id, ship.id);
+  world.kill(ship);
+  check("ashore", [world.units.has(rider.id), rider.x < 1024], [true, true]);
+  check("…and not dizzy", rider.buffs.length, 0);
+  world.units.delete(rider.id);
+}
+
+console.log("a netted Zeppelin puts nobody off, and still spills them when it dies");
+{
+  const zep = zeppelin({ x: 600, y: 1800 });
+  const rider = unit({ x: 600, y: 1800 });
+  world.issueGarrison(rider.id, zep.id);
+  zep.buffs = [{ kind: "root", group: "ensnare", timeLeft: 10, total: 10, value: 1, value2: 0, delay: 0, fx: [], buffId: "Beng", sourceId: 0 }];
+  check("Unload All refused", world.issueUnloadAt(zep.id, 600, 1800), false);
+  check("…and the slot click", world.issueUnloadOne(zep.id, rider.id), false);
+  world.kill(zep);
+  check("…but it comes out of the wreck", [world.units.has(rider.id), rider.inBurrow], [true, false]);
+  world.units.delete(rider.id);
+}
+
+console.log("a building that dies lets its crew walk out");
+{
   // The Orc Burrow's row list is "Abds,Aspi,Abun,Abtl,Astd,Arbr" — no `Achd`. Knock it down
   // and the peons manning the arrow slits walk out of the rubble, onto the very cells the
   // building was standing on (its stamp is released one line before they are put out). Ashore,

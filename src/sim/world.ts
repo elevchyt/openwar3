@@ -671,6 +671,9 @@ export interface SimBuff {
    *  unit instead of only the strongest counting (recomputeStats). Laid per ATTACKER, so two
    *  sources are two buffs; one source's re-hit still only refreshes its own. */
   stacks?: number;
+  /** A slow that WEARS OFF over its life instead of ending all at once: a slow by a factor of n
+   *  gives an nth of the speed back at each of n equal steps (see `regained`, and `dizzy`). */
+  regain?: boolean;
   /** A `dot` that cannot land the killing blow: it stops at 1 hp. Every WC3 POISON is one —
    *  "the poison damage is 8 damage per second and is non-lethal" (Liquipedia, Orb of Venom)
    *  — which is why a Dryad's Slow Poison whittles a fleeing unit down and never finishes it.
@@ -4437,6 +4440,16 @@ const STUN_BUFF = "BPSE";
  *  carrier, beam or partner buff, and wears no swirl when that is missing. (A caster holding ITSELF —
  *  Phase Shift, Possession — is told by its source.) */
 const HOLD_GROUPS: ReadonlySet<string> = new Set(["cyclone", TORNADO_SPIN_GROUP, IMPALE_AIR_GROUP, DRAIN_GROUP, POSSESSION_GROUP, FREEZE_GROUP, "ANsa"]);
+/** The buff a crashed transport leaves its survivors with (SimWorld.dizzy). */
+const DIZZY_BUFF = "Bchd";
+/** What is left NOW of a slow that is regained in steps (SimBuff.regain): `slow` is what it
+ *  took at first, 1 − 1/n, and each of the n steps of its life gives 1/n of the speed back. */
+function regained(b: SimBuff, slow: number): number {
+  const part = 1 - slow;
+  if (!(b.total > 0) || part <= 0) return slow;
+  const steps = Math.floor((1 - b.timeLeft / b.total) / part + 1e-6);
+  return Math.max(0, slow - steps * part);
+}
 /** Is this buff one that holds a unit against a staff (see CROWD_CONTROL_BUFFS)? */
 function staffHeld(b: SimBuff): boolean {
   return CROWD_CONTROL_BUFFS.has(b.kind) || (b.kind === "slow" && b.group === "purge");
@@ -8204,6 +8217,7 @@ export class SimWorld {
     passenger.garrisonHost = host.id;
     passenger.order = "idle";
     passenger.targetId = null;
+    passenger.swingLeft = -1; // a blow half swung is not landed from inside
     passenger.moving = false;
     passenger.path = [];
     passenger.noCollision = false;
@@ -8226,9 +8240,10 @@ export class SimWorld {
    * issue #128). A BURROW or an Entangled Gold Mine keeps the old unbounded search: it stands
    * on the ground its crew came in from, and a crew that could not get out of a building
    * that is dying or running dry would be a crew buried alive. `anywhere` is that reading,
-   * asked for by every path that is not a player's Unload.
+   * asked for by every path that is not a player's Unload. `scatter` starts a transport's search
+   * at a random spot of the hold's reach instead of under it (crashPassengers).
    */
-  private dropSpot(passenger: SimUnit, host: SimUnit, anywhere = false): [number, number] | null {
+  private dropSpot(passenger: SimUnit, host: SimUnit, anywhere = false, scatter = false): [number, number] | null {
     const n = passenger.footprint || footprintCells(passenger.radius);
     const [bcx, bcy] = this.grid.footprintAnchor(host.x, host.y, n);
     if (anywhere || !this.isTransport(host)) {
@@ -8236,8 +8251,14 @@ export class SimWorld {
       return fit ? this.grid.footprintCenter(fit[0], fit[1], n) : [host.x, host.y];
     }
     const area = this.holdArea(host);
+    let [fx, fy] = [bcx, bcy];
+    if (scatter) {
+      const angle = this.rng() * Math.PI * 2;
+      const out = Math.sqrt(this.rng()) * area; // even over the disc
+      [fx, fy] = this.grid.footprintAnchor(host.x + Math.cos(angle) * out, host.y + Math.sin(angle) * out, n);
+    }
     const fit = this.grid.nearestFit(
-      bcx, bcy, n, Math.ceil(area / PATHING_CELL) + 1,
+      fx, fy, n, Math.ceil((scatter ? 2 : 1) * area / PATHING_CELL) + 1,
       (cx, cy) => {
         const [wx, wy] = this.grid.footprintCenter(cx, cy, n);
         return Math.hypot(wx - host.x, wy - host.y) <= area && this.grid.playable(cx, cy);
@@ -8344,6 +8365,69 @@ export class SimWorld {
     return true;
   }
 
+  /**
+   * A transport shot down with units aboard: each one lands somewhere within the hold's own
+   * reach (`Area1`, 250) if there is ground there it can stand on, and is DIZZY if the hold
+   * carries `Achd` "Cargo Hold Death" (the Goblin Zeppelin and the air barge — the ships do
+   * not). Over deep water, a wood or a cliff there is nowhere to land and the passenger dies,
+   * leaving no body (`explodedDeaths`, with no burst of its own) — a hero included.
+   *
+   * They come down SCATTERED, not in a knot under the wreck: patch 1.10's notes have the units
+   * of a killed transport "spill out" over a wider area. Hence a random spot per body off the
+   * match's own stream, with the nearest fit to the wreck behind it.
+   */
+  private crashPassengers(host: SimUnit, killerId: number): void {
+    const aboard = [...host.garrison];
+    host.garrison = [];
+    const crash = this.unitReg?.get(host.typeId)?.abilities.map((id) => this.abilities?.get(id)).find((d) => d?.code === "Achd");
+    for (const pid of aboard) {
+      const p = this.units.get(pid);
+      if (!p) continue;
+      const spot = this.dropSpot(p, host, false, true) ?? this.dropSpot(p, host);
+      p.garrisonJob = null;
+      if (spot) {
+        this.ejectPassenger(p, host, spot);
+        if (crash) this.dizzy(p, crash, host.id);
+        continue;
+      }
+      p.inBurrow = false;
+      p.garrisonHost = 0;
+      this.lostWithHold = p.id;
+      this.kill(p, killerId);
+      this.lostWithHold = 0;
+    }
+  }
+  /** The passenger being killed for want of ground right now (crashPassengers): no body. */
+  private lostWithHold = 0;
+
+  /**
+   * "Dizziness" (`[Bchd]`: "This unit is dizzy; its attack rate and movement speed are
+   * reduced."), what a crash leaves a survivor with. `Achd` states it all: `Dur1` 60 seconds,
+   * `HeroDur1` 30, and `Chd1`/`Chd2` = 10 — the Movement and Attack Update Frequency, the
+   * very columns Purge's `Prg1` is, whose Ubertip says what the number does: "slows its movement
+   * speed by a factor of <Aprg,DataA1>", the unit "will slowly regain" it over the duration. So a
+   * tenth of the speed to begin with and a tenth more at each of ten steps (SimBuff.regain).
+   * No dispel takes it off (warcraft.wiki.gg, Goblin Zeppelin: it "cannot be dispelled").
+   *
+   * No ability row NAMES the buff — Achd's BuffID is empty — so it is asked for by id.
+   */
+  private dizzy(u: SimUnit, crash: AbilityDef, sourceId: number): void {
+    const lvl = crash.levelData[0];
+    if (!lvl) return;
+    const time = u.isHero ? lvl.heroDuration || lvl.duration : lvl.duration;
+    if (!(time > 0)) return;
+    const move = Math.max(1, this.dataOf(lvl, 0, 10));
+    const attack = Math.max(1, this.dataOf(lvl, 1, 10));
+    const fx = this.abilities?.buffFx?.(DIZZY_BUFF) ?? []; // StasisTotemTarget, `overhead`
+    this.applyBuffInternal(u, {
+      kind: "slow", group: "dizzy", timeLeft: time, sourceId, value: 1 - 1 / move, value2: 1 - 1 / attack,
+      art: fx[0]?.path ?? "", fx, buffId: DIZZY_BUFF, undispellable: true, regain: true,
+    });
+    // A debuff to look at, though it is the unit's own side that dropped it (SimBuff.hostile).
+    const worn = u.buffs.find((b) => b.group === "dizzy");
+    if (worn) worn.hostile = true;
+  }
+
   /** The click on a passenger's slot as an ORDER to a transport: refused now if there is no
    *  ground for it, carried out on the next step, so that a script which hears the order
    *  ("unload", aimed at the passenger) and stops the ship is in time (tickCargoSpell, `stop`). */
@@ -8351,6 +8435,7 @@ export class SimWorld {
     const b = this.units.get(hostId);
     if (!b || !this.isTransport(b)) return this.unloadOne(hostId, passengerId);
     const p = this.units.get(passengerId);
+    if (this.pinned(b)) return false; // netted: see issueUnloadAt
     if (!p || !b.garrison.includes(passengerId) || !this.dropSpot(p, b)) return false;
     if (b.dropNext && b.dropNext !== passengerId) this.unloadOne(hostId, b.dropNext); // two clicks in one step
     b.dropNext = passengerId;
@@ -8369,6 +8454,9 @@ export class SimWorld {
     const b = this.units.get(hostId);
     if (!b || !this.isTransport(b) || this.castLocked(b) || b.garrison.length === 0 || b.hp <= 0) return false;
     if (!this.inPlayableArea(x, y)) return false; // the black is not a spot (issue #117)
+    // A Zeppelin held down by Web or Ensnare cannot put anybody off — which is what the nets are
+    // for; shooting it down is what lets them out (crashPassengers).
+    if (this.pinned(b)) return false;
     this.clearGuardPost(b);
     b.order = "unload";
     b.targetId = null;
@@ -8396,6 +8484,7 @@ export class SimWorld {
       return;
     }
     if (u.moving || u.waitT > 0) return; // still on the way (or parked in a jam on it)
+    if (this.pinned(u)) return; // caught in a net on the way: the order waits it out
     const hc = u.holdCast;
     if (hc) {
       // The spell's point is where the ship CAME TO, not the click: Risk Europe refuses an
@@ -14272,6 +14361,9 @@ export class SimWorld {
     // order of anybody's reaches it, a script's or a computer's included (the authority only
     // guards a player's). Its per-tick turn is skipped too; see the order switch's loop.
     if (u.devouredBy > 0) return true;
+    // …nor one of a unit riding in a HOLD (a Zeppelin, a ship, a burrow): it is cargo until it
+    // is put off, and a script's order must not walk or fight it from inside either.
+    if (u.inBurrow) return true;
     // An Ancient mid-root is locked for exactly the same reason a caster mid-wind-up is: it is
     // committed to something that takes time and cannot be re-tasked out of it.
     if (u.morphT > 0) return true;
@@ -16557,8 +16649,10 @@ export class SimWorld {
         // A slow whose Stacking Types bit is set for an axis ADDS on that axis (SimBuff.stacks);
         // everything else is the strongest one.
         const st = b.stacks ?? 0;
-        if (st & STACK_MOVEMENT) stackedMove += b.value; else slowMove = Math.max(slowMove, b.value);
-        if (st & STACK_ATTACKRATE) stackedAttack += b.value2; else slowAttack = Math.max(slowAttack, b.value2);
+        const move = b.regain ? regained(b, b.value) : b.value;
+        const attack = b.regain ? regained(b, b.value2) : b.value2;
+        if (st & STACK_MOVEMENT) stackedMove += move; else slowMove = Math.max(slowMove, move);
+        if (st & STACK_ATTACKRATE) stackedAttack += attack; else slowAttack = Math.max(slowAttack, attack);
       } else if (b.kind === "haste") {
         hasteMove = Math.max(hasteMove, b.value);
         hasteAttack = Math.max(hasteAttack, b.value2);
@@ -18732,7 +18826,7 @@ export class SimWorld {
     const swirl = bare ? this.abilities?.buffFx?.(STUN_BUFF) ?? [] : [];
     if (swirl.length) init = { ...init, art: swirl[0].path, fx: swirl };
     const art = init.art ?? "";
-    const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
+    const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, regain: init.regain, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
     if (init.level) made.level = init.level; // set only when there is one, like `meld`
     if (init.grow) made.grow = init.grow;
     if (init.spell) {
@@ -26040,8 +26134,8 @@ export class SimWorld {
     this.tickMeld(u); // Shadow Meld holds only while the unit is still and the sun is down
     this.tickAutoMeld(u); // …and a unit standing about at night takes it by itself
     this.tickAltForm(u, dt); // a timed form (militia) running out and reverting
-    this.tickImmolation(u, dt); // Immolation burns whatever it is standing next to, and pays for it
-    if (gateOf(u) & GATE_PERMANENT_IMMOLATION) this.tickPermanentImmolation(u, dt); // …and a permanent one for free
+    if (!u.inBurrow) this.tickImmolation(u, dt); // Immolation burns whatever it is standing next to, and pays for it
+    if (!u.inBurrow && gateOf(u) & GATE_PERMANENT_IMMOLATION) this.tickPermanentImmolation(u, dt); // …and a permanent one for free
     if (gateOf(u) & GATE_PERMANENT_INVIS) this.tickPermanentInvisibility(u); // Ghost / Permanent Invisibility fades back in after a break
     this.tickVoodoo(u, dt); // …and Big Bad Voodoo renews its circle for as long as the ritual holds
     if (gateOf(u) & GATE_EXHUME) this.tickExhume(u, dt); // …and a Meat Wagon with the upgrade grows its own bodies
@@ -26049,7 +26143,7 @@ export class SimWorld {
     this.tickCarriedItems(u, dt); // …and an Amulet of Spell Shield regrowing its shield
     this.tickTornado(u, dt); // …and a Tornado battering buildings and tossing whoever it passes over
     if (gateOf(u) & GATE_MINE) this.tickMine(u, dt); // …and a Goblin Land Mine hiding itself, arming, and going off
-    if (gateOf(u) & GATE_PHOENIX_FIRE) this.tickPhoenixFire(u, dt); // …and a Phoenix throwing its fire at whoever is near
+    if (!u.inBurrow && gateOf(u) & GATE_PHOENIX_FIRE) this.tickPhoenixFire(u, dt); // …and a Phoenix throwing its fire at whoever is near
     this.tickFlareMark(u); // …and a Faerie Dragon's flare going out with her channel
     if (gateOf(u) & GATE_CHAOS) this.tickChaos(u); // …and a unit whose Acha row's research has landed becoming its UnitID
     if (u.warClub && u.warClub.armT > 0 && (u.warClub.armT -= dt) <= 0) this.recomputeStats(u); // the tree is in hand
@@ -26116,6 +26210,10 @@ export class SimWorld {
     // went on swinging at it from the belly (the developer's report). castLocked refuses
     // every order to it as well.
     if (u.devouredBy > 0) return;
+    // ABOARD a hold: the same, for the same reason. A passenger is `idle`, and idle acquires —
+    // so an archer loaded into a Zeppelin went on shooting out of it. (A Burrow's arrows are the
+    // BURROW's weapon, recomputeStats, and an entangled mine's gold is the mine's own clock.)
+    if (u.inBurrow) return;
     if (u.spawning > 0) {
       u.spawning -= dt; // still materializing (playing its birth clip) — can't act
       return;
@@ -26620,6 +26718,7 @@ export class SimWorld {
       if (u.morphT > 0 || u.landingMorph) continue;
       // …nor a spell kept from a wind-up while the caster is stunned: it waits the stun out.
       if (u.stunned && this.castKept(u)) continue;
+      if (u.inBurrow) continue; // …nor while it is somebody's cargo (castLocked)
       if (u.orderQueue.length && u.order === "idle" && u.constructing === 0 && !u.buildPending) {
         // …nor while a Moon Well still owes it the drink it walked over for. tickDrinkWalk
         // ends the walk at the EDGE of the pour, and the pour lands on the well's own tick —
@@ -32871,33 +32970,15 @@ export class SimWorld {
         if (w && w.hp > 0) this.kill(w, killerId);
       }
     }
-    // A cargo hold that dies: who goes down with it is a DATA question, and the data answers
-    // it in one row. `Achd` "Cargo Hold Death" is an ability of its own, and in the whole
-    // install it is worn by exactly two units — the Goblin Zeppelin `nzep` and the air barge
-    // `uarb` (`UnitAbilities.slk`: "Sch3,Achd,Aloa,Adro") — so a transport's passengers fall
-    // out of the sky with it, and every hold WITHOUT that row simply opens. The Orc Burrow
-    // ("Abds,Aspi,Abun,Abtl,Astd,Arbr") has no `Achd`: knock it down and the peons manning
-    // the arrow slits walk out of the rubble alive. The Entangled Gold Mine (`Aenc`) is the
-    // same door, and `releaseEntangled` below hands the rock itself back.
-    //
-    // The stamp is already gone (releasePathStamp, above), so the crew may be put down on the
-    // cells the building was standing on rather than pushed out around a wreck. `unloadBurrow`
-    // with no `backToWork`: this is not the Stand Down button, so nobody resumes a job.
+    // A cargo hold that dies puts its passengers out. A TRANSPORT's fall where it was shot down
+    // (crashPassengers); a building's — the Orc Burrow, the Entangled Gold Mine — walk out of
+    // the rubble. The stamp is already gone (releasePathStamp, above), so the crew may be put
+    // down on the cells the building was standing on rather than pushed out around a wreck.
+    // `unloadBurrow` with no `backToWork`: this is not the Stand Down button, so nobody
+    // resumes a job.
     if (u.garrison.length) {
-      if (this.isTransport(u)) {
-        // Kill them first so each death is recorded, then this transport's own death proceeds.
-        for (const pid of [...u.garrison]) {
-          const p = this.units.get(pid);
-          if (p) {
-            p.inBurrow = false;
-            p.garrisonHost = 0;
-            this.kill(p, killerId);
-          }
-        }
-        u.garrison = [];
-      } else {
-        this.unloadBurrow(u.id);
-      }
+      if (this.isTransport(u)) this.crashPassengers(u, killerId);
+      else this.unloadBurrow(u.id);
     }
     // Kodo Devour: a Kodo slain mid-digest spits its prey back out alive; a prey unit that
     // dies inside (fully digested, or the whole Map cleared) frees the Kodo's slot.
@@ -32947,7 +33028,8 @@ export class SimWorld {
     // …and so does a body INCINERATE burned up ("it is incinerated", the ability's Ubertip): it
     // goes up in its own fireball (orbDeathEffects, the buff's FireLordDeathExplode) rather than
     // the unit's gore, and leaves nothing to raise or eat.
-    if ((u.explodes || melted || incinerated || (this.splatterId === u.id && !u.building)) && !u.isHero) {
+    if (u.id === this.lostWithHold) this.explodedDeaths.add(u.id); // fell with its transport: no body, no burst
+    else if ((u.explodes || melted || incinerated || (this.splatterId === u.id && !u.building)) && !u.isHero) {
       this.explodedDeaths.add(u.id);
       const art = melted || incinerated ? "" : this.unitReg?.get(u.typeId)?.specialArt;
       if (art) this.spellEffects.push({ art, x: u.x, y: u.y, targetId: 0, z: 0 });

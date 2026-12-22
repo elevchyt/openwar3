@@ -13339,9 +13339,10 @@ export class RtsController {
         // shows the hold as a row of slots under the health bar, and only while something is
         // in there: an empty burrow floats an ordinary bar like any other building. The slot
         // count is the hold's own capacity (`Abun`/`Aenc` Data — SimUnit.garrisonCap), so the
-        // mine gets five and a burrow gets what its row says.
+        // mine gets five and a burrow gets what its row says — and what fills it is SEATS taken
+        // (a Demolisher two, a Siege Engine four), as the hold itself counts.
         garrison: u.garrisonCap > 0 && u.garrison.length > 0
-          ? { filled: u.garrison.length, slots: u.garrisonCap }
+          ? { filled: Math.min(u.garrisonCap, u.garrison.reduce((n, pid) => n + (this.simView.units.get(pid)?.cargoSize ?? 1), 0)), slots: u.garrisonCap }
           : null,
         // What the BODY is wearing this frame, so a Team Colored bar matches the unit it
         // floats over — the Ally Color Mode and any `SetUnitColor`/`SetPlayerColor` included,

@@ -302,6 +302,12 @@ const HERO_FRAME_SCALE = 1 / 5.5; // the gold frame and its dividers (2px at 108
 const HERO_LEVEL_W_SCALE = 2.7; // the level square's width
 const HERO_LEVEL_FONT_SCALE = 1.7; // the level number's size
 
+// The occupancy bar of a hold, measured off the original (a Zeppelin full of eight, 59px wide):
+// one black frame holding the seats, ~2px of it between two of them, tucked right under the
+// health bar with a single line of black between the two fills. The CSS says the same.
+const SEAT_GAP = 2;
+const GARRISON_GAP = -1;
+
 // The ally-hero spell row. Small and quiet on purpose: it is something you read out of the
 // corner of your eye while looking at the fight, not a second command card. Sized off the bar
 // it hangs over (which is itself sized off the viewport), so it tracks zoom with everything
@@ -532,7 +538,8 @@ export class WorldOverlays {
     if (s.garrison) rows.push({ kind: "garrison", h: barH + 2 });
     if (!hero && !s.hpShown && (s.manaFrac === null || !s.manaShown) && !s.garrison) return;
     let colH = 0;
-    rows.forEach((r, i) => (colH += r.h + (i === 0 ? 0 : r.kind === "mana" ? manaGap : colGap)));
+    const gapOver = (kind: "hp" | "mana" | "garrison"): number => (kind === "mana" ? manaGap : kind === "garrison" ? GARRISON_GAP : colGap);
+    rows.forEach((r, i) => (colH += r.h + (i === 0 ? 0 : gapOver(r.kind))));
     const levelW = hero ? Math.round(barH * HERO_LEVEL_W_SCALE) : 0;
     const totalW = hero ? F + levelW + F + barW + F : barW;
     const totalH = hero ? F + colH + F : colH;
@@ -555,14 +562,15 @@ export class WorldOverlays {
       by = y0 + F;
     }
     rows.forEach((r, i) => {
-      if (i > 0) by += r.kind === "mana" ? manaGap : colGap;
+      if (i > 0) by += gapOver(r.kind);
       if (r.kind === "garrison" && s.garrison) {
         const slots = Math.max(1, Math.round(s.garrison.slots));
-        const cw = (barW - (slots - 1)) / slots;
-        for (let k = 0; k < slots; k++) {
-          const sx = bx + k * (cw + 1);
-          R(sx, by, cw, r.h, 0, 0, 0);
-          if (k < s.garrison.filled) gb.fill(X(sx + 2), X(by + 1), X(sx + cw - 2) - X(sx + 2), X(by + r.h - 1) - X(by + 1), 1, 1, 1, 0);
+        // One track under all of them, a line of it showing between two seats (.unit-hpbar-garrison).
+        R(bx, by, barW, r.h, 0, 0, 0);
+        const cw = (barW - 4 - (slots - 1) * SEAT_GAP) / slots;
+        for (let k = 0; k < slots && k < s.garrison.filled; k++) {
+          const sx = bx + 2 + k * (cw + SEAT_GAP);
+          gb.fill(X(sx), X(by + 1), X(sx + cw) - X(sx), X(by + r.h - 1) - X(by + 1), 1, 1, 1, 0);
         }
       } else if (r.kind === "mana") {
         if (s.manaShown) {
@@ -831,7 +839,7 @@ export class WorldOverlays {
             bar.garrisonRow.replaceChildren();
             for (let i = 0; i < slots; i++) {
               const cell = document.createElement("div");
-              cell.className = "unit-hpbar-track unit-hpbar-slot";
+              cell.className = "unit-hpbar-slot";
               const fill = document.createElement("div");
               fill.className = "unit-hpbar-fill";
               // A taken slot is GOLD, never the health bar's green: the two bars sit one above

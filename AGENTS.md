@@ -1292,6 +1292,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   ship lands on the beach). Unload All (`Adro`/`Sdro`) is a POINT order, "at a target location",
   one body per `Dur1` = 0.5 s; a refused unload says `Cantland` "Unable to land there." — at the
   click for a slot, and through `drainRefusals` when the transport only finds out on arrival.
+  A transport SHOT DOWN drops its passengers alive within that 250, DIZZY for `Achd`'s 60 s (30 for a hero, no dispel); only
+  with no ground there do they die, and then with no body. A passenger does nothing from inside.
 - **Creeps:** read [`docs/creeps.md`](docs/creeps.md) before touching `tickCreep`, `threatTier` /
   `creepScore`, the creep caster ([`src/ai/creeps.ts`](src/ai/creeps.ts)) or creep seeding in
   `trySeed`. A camp is a handful of measured RULES rather than numbers: **Camp (200)** is the
