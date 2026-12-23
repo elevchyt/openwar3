@@ -32,6 +32,7 @@ import { createReplayStore } from "./replayStore.mjs";
 import { createSaveStore } from "./saveStore.mjs";
 import { createMapDataStore } from "./mapDataStore.mjs";
 import { arrangeDataDir } from "./dataDir.mjs";
+import { takeOver } from "./singleInstance.mjs";
 import { SHELL_CONTRACT, createSandbox, downloadBundle, fetchBundleManifest, removeSandbox, sweepSandboxes, withMapPath } from "./replayBundles.mjs";
 import { readMapSite } from "./mapSites.mjs";
 import { wireMapSiteViews } from "./mapSitesView.mjs";
@@ -58,6 +59,10 @@ if (TOOL_MODE) {
     app.exit(2);
   }
   app.setPath("userData", join(DATA_DIR, "headless-tests", "Chromium"));
+} else if (!takeOver(app)) {
+  // The game itself runs ONE copy: a launch closes the one already open (electron/singleInstance.mjs).
+  dialog.showErrorBox("OpenWar3 is already running", "The copy that is already open did not close. Close it, then start OpenWar3 again.");
+  app.exit(1);
 }
 const DIST = join(here, "..", "dist");
 
@@ -554,6 +559,10 @@ function macMenu() {
  *  goodbye now includes writing the match's replay (MapViewerScene.closeForShutdown), which on
  *  a long game is encoding and an IPC write, so a second was too tight. */
 const CLOSE_GRACE_MS = 5000;
+/** How long a launch waits for a busy 8787 before it takes another port (ours). The page's stored
+ *  profiles belong to the port, and the copy an update replaces may still be holding it: one from
+ *  before electron/singleInstance.mjs cannot be asked to leave, but it is already on its way out. */
+const PORT_WAIT_MS = 4000;
 /** A quit is under way (`before-quit`); see the window's `closed` handler. */
 let quitting = false;
 
@@ -818,7 +827,7 @@ app.whenReady().then(async () => {
     if (!existsSync(join(DIST, "index.html"))) {
       throw new Error("No build to serve. Run `pnpm build` first, or `pnpm app:dev` against a running dev server.");
     }
-    server = await startServer({ root: DIST });
+    server = await startServer({ root: DIST, waitMs: PORT_WAIT_MS });
     url = server.url;
     // The address is printed because until the beacon lands it is the number the OTHER machine
     // types, and the port is only USUALLY 8787 (server.mjs walks if it is taken). The protocol
@@ -885,5 +894,11 @@ app.on("will-quit", async (e) => {
   beacon = null;
   e.preventDefault();
   await closing.stop().catch(() => {});
-  app.quit();
+  // `exit`, never a second `quit`: when the quit began with the window open (an update's restart,
+  // a relaunch, a newer copy asking), Electron still counts itself as quitting here and ignores
+  // the call. The process then stayed for ever with no window, holding the engine's databases, and
+  // the next launch read an empty localStorage: a player's profiles gone after every update.
+  // Everything a quit does has been done by now, and `exit` still closes the storage and
+  // honours `app.relaunch`.
+  app.exit(0);
 });

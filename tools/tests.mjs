@@ -375,6 +375,11 @@ export const SUITES = {
     tests: ["map-files-test.mjs", "headless-runner-test.mjs"],
   },
 
+  // One game at a time: a launch closes the copy already open (electron/singleInstance.mjs).
+  singleinstance: {
+    tests: ["single-instance-test.mjs"],
+  },
+
   // The macOS app's update notice (electron/macUpdates.mjs), against a stubbed GitHub.
   macupdates: {
     tests: ["mac-updates-test.mjs"],

@@ -99,8 +99,11 @@ const STOP_GRACE_MS = 1000;
  * refuses to launch over a port is worse than one whose address moved. The address it settled on
  * is returned — until the UDP beacon lands (docs/multiplayer.md), that is the number a second
  * machine types, so it must be reported rather than assumed.
+ *
+ * `waitMs` is how long to go on asking for `port` itself first. The desktop game does, because the
+ * port is part of the page's origin and its localStorage (profiles, options) is filed under that.
  */
-export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0" } = {}) {
+export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0", waitMs = 0 } = {}) {
   // The handshake tells the client where other machines can reach this game — and, when it
   // cannot be reached at all, that it cannot. We bind every interface, so for the desktop app
   // that means "this computer is not on a network" rather than a switch somebody forgot.
@@ -145,7 +148,15 @@ export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0
   });
 
   let bound = null;
-  for (const candidate of [port, port + 1, port + 2, port + 3, 0]) {
+  const deadline = Date.now() + waitMs;
+  while (bound === null && Date.now() < deadline) {
+    try { await listen(port); bound = http.address().port; }
+    catch (err) {
+      if (err.code !== "EADDRINUSE") throw err;
+      await new Promise((again) => setTimeout(again, 200));
+    }
+  }
+  if (bound === null) for (const candidate of [port, port + 1, port + 2, port + 3, 0]) {
     try { await listen(candidate); bound = http.address().port; break; }
     catch (err) { if (err.code !== "EADDRINUSE") throw err; }
   }

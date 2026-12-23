@@ -181,6 +181,12 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   ours goes in `DATA_DIR` (main.mjs), never `app.getPath("userData")`, and a new top-level name
   joins `OURS` there, or the first launch after an update moves it into `Chromium/`. An install
   made before this layout is moved on its first launch, all or nothing.
+- **One game at a time:** a launch CLOSES the copy already open
+  ([`electron/singleInstance.mjs`](electron/singleInstance.mjs)), then waits for port 8787: the
+  page's localStorage (profiles, options, campaign progress) is filed under its ORIGIN, port
+  included, so a copy that lands on 8788 looks like a wiped install. The headless test tool is
+  exempt, and so is a copy with its own data folder (`XDG_CONFIG_HOME`, `--user-data-dir`), which
+  is how to run two on one machine.
 - **Match logs:** read [`docs/match-log.md`](docs/match-log.md) before touching
   [`src/game/matchLog.ts`](src/game/matchLog.ts), [`electron/logStore.mjs`](electron/logStore.mjs)
   or the Sim Speed cheat. EVERY match — release build included — writes a readable
