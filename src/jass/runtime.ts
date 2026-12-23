@@ -2330,17 +2330,29 @@ export class Runtime {
   /** The lines `DisplayTextToPlayer` handed out this instant, and to whom (see `watchers`). */
   private echoAt = -1;
   private readonly echoSeen = new Map<string, { first: number; told: boolean }>();
+  /** …and those a watcher was handed BY NAME this instant, as `player:line`: its own pass of a
+   *  `if IsPlayerInForce(GetLocalPlayer(), f)` block. Never echoed to it as well. */
+  private readonly echoDirect = new Set<string>();
 
   /**
    * A line was just addressed to `player`. Answers the watchers who should be shown it too:
    * all of them, the first time the SAME line reaches a SECOND seat in one game instant, and
    * nobody otherwise — so a ten-seat loop is read once and a private line not at all.
+   *
+   * A watcher at THIS machine has already read a line said through `GetLocalPlayer`: the block ran
+   * for it first, then once more for each seat with a person in it (`viewers`), and it is those
+   * passes that arrive here as a second seat. Echoed regardless, it printed every such line twice.
    */
   watcherEcho(player: number, msg: string): Iterable<number> {
-    if (this.watchers.size === 0 || this.watchers.has(player)) return [];
+    if (this.watchers.size === 0) return [];
     if (this.gameTime !== this.echoAt) {
       this.echoAt = this.gameTime;
       this.echoSeen.clear();
+      this.echoDirect.clear();
+    }
+    if (this.watchers.has(player)) {
+      this.echoDirect.add(`${player}:${msg}`);
+      return [];
     }
     const seen = this.echoSeen.get(msg);
     if (!seen) {
@@ -2349,7 +2361,7 @@ export class Runtime {
     }
     if (seen.told || seen.first === player) return [];
     seen.told = true;
-    return this.watchers;
+    return [...this.watchers].filter((w) => !this.echoDirect.has(`${w}:${msg}`));
   }
 
   /** What `GetLocalPlayer` resolves to right now. */

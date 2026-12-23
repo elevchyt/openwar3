@@ -86,10 +86,10 @@ endfunction
 `;
 
 const WATCHER = 16;
-const boot = (watchers) => {
+const boot = (watchers, controller = 1) => {
   const shown = [];
   const interp = buildInterpreter([common, src], { hooks: { displayText: (p, m) => void shown.push([p, m]) } });
-  interp.rt.applyLobby([1, 2, 3, 4, 5, 7].map((index) => ({ index, raceIndex: 1, controller: 1, team: 0, startLocation: -1 })), WATCHER, watchers);
+  interp.rt.applyLobby([1, 2, 3, 4, 5, 7].map((index) => ({ index, raceIndex: 1, controller, team: 0, startLocation: -1 })), WATCHER, watchers);
   interp.callFunction('Setup', []);
   const run = (fn) => { shown.length = 0; interp.callFunction(fn, []); return shown.filter(([p]) => p === WATCHER).map(([, m]) => m); };
   return { interp, run, shown };
@@ -107,6 +107,21 @@ console.log('a watcher');
   check('…and again when it is said again later', run('Owning'), ['OWNING']);
   interp.rt.gameTime += 1;
   check('a line repeated to ONE seat stays that seat\'s', run('Private'), []);
+}
+
+console.log('\na watcher of seats the script takes for PEOPLE');
+{
+  // Test of Balance's Computer+ seats are MAP_CONTROL_USER to the script, as a LAN match's players
+  // are, so a line to a force is run once for the watcher and once more for every seat. The
+  // seats' passes used to read as a broadcast and hand the watcher the line a second time.
+  const BENCH = 17; // …and somebody on the Observers bench, whom no pass is run for
+  const { run, shown, interp } = boot([WATCHER, BENCH], 0);
+  check('a line to a force is read once', run('Kill'), ['pwned']);
+  check('…by every watcher and every seat in it', shown.map(([p]) => p).sort((a, b) => a - b), [1, 2, 7, WATCHER, BENCH]);
+  interp.rt.gameTime += 1;
+  check('…and again when it is said again later', run('Kill'), ['pwned']);
+  check('one player\'s line is still theirs', run('Whisper'), []);
+  check('a line handed out seat by seat is read once', run('Owning'), ['OWNING']);
 }
 
 console.log('\nnobody watching');
