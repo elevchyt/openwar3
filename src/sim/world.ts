@@ -36057,17 +36057,21 @@ export class SimWorld {
    *  MASS TELEPORT and the STAFF OF TELEPORTATION (`AImt`, the same `AHmt` code) are not that:
    *  their caster is a body like any other for the whole wait, and a caster that is DISABLED
    *  (`teleportDisabled`: stunned, asleep, cycloned, impaled, hexed, rooted, devoured…) is
-   *  not casting anything — the teleport is broken and nobody goes. The same holds for the
-   *  unit it is AIMED AT (the developer's rule: "anything that alters the state of the unit
-   *  and disables it from moving must cancel teleportation") — a destination put to sleep,
-   *  tossed into a cyclone, netted or swallowed by a Kodo breaks it exactly as a stunned
-   *  caster does. What was paid for it stays paid; that is the risk of an ultimate with a
+   *  not casting anything — the teleport is broken and nobody goes. That half is the
+   *  developer's rule; no footage shows it.
+   *
+   *  Nothing done to the unit it is AIMED AT stops it, short of there being nobody left on the
+   *  field to arrive at — dead, transmuted, loaded, devoured. FunnyWarcraft3's "Everything about
+   *  Staff of Teleportation" (0:08-1:17) goes through sixteen of them and the caster arrives every
+   *  time: Storm Bolt, Thunder Clap, Banish, Polymorph, Ensnare, Purge, War Stomp, Hex, Possession,
+   *  Impale, Sleep, Taunt, Entangling Roots, Tornado, Cluster Rockets, a silence. (It replaces the
+   *  rule that a disable on EITHER end cancelled.) What was paid for it stays paid; that is the risk of an ultimate with a
    *  wait in it. Otherwise the only way out is the caster dying or being removed from the
    *  world, and `portalLeft` goes with the unit either way. */
   private tickTownPortal(u: SimUnit, dt: number): void {
     const code = this.abilities?.get(u.portalAbil)?.code;
     const dest = u.portalDestId ? this.units.get(u.portalDestId) : undefined;
-    if (code === "AHmt" && (this.teleportDisabled(u) || (u.portalDestId && (!dest || this.teleportDisabled(dest))))) {
+    if (code === "AHmt" && (this.teleportDisabled(u) || (u.portalDestId && (!dest || dest.hp <= 0 || isOffField(dest))))) {
       this.endTeleport(u);
       return;
     }

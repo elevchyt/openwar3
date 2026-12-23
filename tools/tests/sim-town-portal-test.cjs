@@ -422,10 +422,11 @@ console.log("\n-- a Staff of Teleportation holds its target, and is broken by a 
   at("the scroll goes through regardless", h, 1000, 1000);
 }
 
-console.log("\n-- ANY disable on the caster or the target breaks a Staff of Teleportation ----");
+console.log("\n-- a disable on the CASTER breaks a Staff of Teleportation, one on the target does not --");
 
-// The developer's rule: "anything that alters the state of the unit and disables it from moving
-// must cancel teleportation" — Sleep, Cyclone, Ensnare, Impale and a Kodo's Devour named. Each
+// The caster's half is the developer's rule: "anything that alters the state of the unit and
+// disables it from moving must cancel teleportation". The target's is FunnyWarcraft3's "Everything
+// about Staff of Teleportation", 0:08-1:17: sixteen spells on it, and the caster arrives. Each
 // buff is pushed in the shape its spells.ts handler applies it (`Acyc` is a stun of group
 // "cyclone" beside an invuln, Impale's toss a stun of group IMPALE_AIR_GROUP, Ensnare a root).
 const buff = (kind, group, buffId) => ({ kind, group, timeLeft: 2, total: 2, sourceId: 0, value: kind === "root" ? 1 : 0, value2: 0, art: "", fx: [], buffId, delay: 0 });
@@ -446,6 +447,12 @@ for (const who of ["caster", "target"]) {
     step(1);
     apply(who === "caster" ? h : dest);
     step(0.1);
+    if (who === "target") {
+      check(`${name} on the target breaks nothing`, h.portalLeft > 0, true);
+      step(2.5);
+      at("…and the caster arrives", h, 1000, 1000);
+      continue;
+    }
     check(`${name} on the ${who} breaks the teleport`, h.portalLeft, 0);
     check("…and the target is no longer held", world.isTeleportTarget(dest.id), false);
     step(4);
