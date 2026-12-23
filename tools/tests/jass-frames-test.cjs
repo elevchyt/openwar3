@@ -89,6 +89,9 @@ const hooks = {
 const SRC = `
 globals
     framehandle lootIcon = null
+    framehandle canvas = null
+    framehandle splash = null
+    framehandle choice = null
     framehandle lootBox = null
     framehandle panel = null
     framehandle icon = null
@@ -148,6 +151,24 @@ endglobals
 function Loose takes nothing returns nothing
     call BlzFrameSetAbsPoint(BlzCreateFrameByType("BACKDROP", "", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0), FRAMEPOINT_TOPLEFT, 0.9, 0.5)
     call BlzFrameSetAbsPoint(BlzCreateFrameByType("SIMPLEFRAME", "", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0), FRAMEPOINT_TOPLEFT, 0.9, 0.4)
+endfunction
+function OnTheWorld takes nothing returns nothing
+    local framehandle world = BlzGetOriginFrame(ORIGIN_FRAME_WORLD_FRAME, 0)
+    set canvas = BlzCreateFrameByType("BACKDROP", "", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    call BlzFrameSetAbsPoint(canvas, FRAMEPOINT_TOPRIGHT, 0, 0)
+    call BlzFrameSetSize(canvas, 0.001, 0.001)
+    set splash = BlzCreateFrameByType("SIMPLEFRAME", "", canvas, "", 0)
+    call BlzFrameSetSize(splash, 1.0667, 0.6)
+    call BlzFrameSetPoint(splash, FRAMEPOINT_CENTER, world, FRAMEPOINT_CENTER, 0, 0)
+    set choice = BlzCreateFrameByType("BACKDROP", "", canvas, "", 0)
+    call BlzFrameSetAbsPoint(choice, FRAMEPOINT_CENTER, 0.52, 0.108)
+    call BlzFrameSetSize(choice, 0.12, 0.14)
+endfunction
+function HideAll takes nothing returns nothing
+    call BlzHideOriginFrames(true)
+endfunction
+function ShowTop takes nothing returns nothing
+    call BlzFrameSetVisible(BlzGetFrameByName("ConsoleTopBar", 0), true)
 endfunction
 function Hides takes nothing returns nothing
     call BlzHideOriginFrames(true)
@@ -358,12 +379,28 @@ check('the clipped box is the 4:3 one', tree2.clipped, SCRIPT_UI_43);
 check('a BACKDROP on the plain game UI is drawn INSIDE it (held to 4:3)', box.children.some((c) => c.type === 'BACKDROP'), true);
 check('a SIMPLEFRAME is free of it', tree2.root.children.some((c) => c.type === 'SIMPLEFRAME'), true);
 check('…and so is a frame on ConsoleUIBackdrop', tree2.root.children.some((c) => c.name === tree2.names.get(g('panel').h)), true);
+// Kobold Kingdom's title screen: a 16:9 picture centred on the WORLD frame, on a panel of the game
+// UI, with the buttons beside it on the same panel.
+call('OnTheWorld');
+{
+  const t = buildScriptFrameTree(model, model.lib);
+  const at = t.root.children.findIndex((c) => c.name === t.names.get(g('splash').h));
+  const boxAt = t.root.children.findIndex((c) => c.name === SCRIPT_UI_43);
+  check('a frame pinned to the world frame is out of the 4:3 box, and under it', at >= 0 && at < boxAt, true);
+  check('…anchored to the whole screen', prop(t.root.children[at], 'SetPoint'), [['CENTER', t.root.name, 'CENTER', 0, 0]]);
+  check('…while its sibling stays in the box', find(t.root.children[boxAt], t.names.get(g('choice').h)) !== undefined, true);
+}
 call('Hides');
 check('BlzHideOriginFrames and ConsoleUIBackdrop reach the screen', JSON.stringify(hides), JSON.stringify([['origin', true], ['backdrop', false], ['origin', false]]));
 
 console.log('\n--- the stock console, re-arranged by a script (compat/stockFrames.ts) ---');
 const { stockLayout, stockRect } = require(join(BUILD, 'compat', 'stockFrames.js'));
 check('untouched, nothing is active', stockLayout(model).active, false);
+call('HideAll');
+check('BlzHideOriginFrames takes the console art, the leaderboard stays',
+  ['consoleTop', 'consoleBottom', 'leaderboard'].map((w) => stockLayout(model).of(w).shown), [false, false, true]);
+call('ShowTop');
+check('…and a half the script shows again is back', ['consoleTop', 'consoleBottom'].map((w) => stockLayout(model).of(w).shown), [true, false]);
 call('Stock');
 const L = stockLayout(model);
 check('the layout is active and origin frames are hidden', [L.active, L.originHidden], [true, true]);
@@ -375,7 +412,7 @@ check('the command bar came back with its parent; a button is its own cell x the
   [L.of('command1').shown, L.of('command1').moved, +L.of('command1').left.toFixed(4), L.of('command1').top, +L.of('command1').scale.toFixed(2)],
   [true, true, 0.2305, Math.fround(0.047), 0.77]);
 check('…and an unmoved one is shown but not moved', [L.of('command5').shown, L.of('command5').moved], [true, false]);
-check('ConsoleTopBar hidden by name; the bottom art is not', [L.of('consoleTop').shown, L.of('consoleBottom').shown], [false, true]);
+check('the console art goes with the origin frames', [L.of('consoleTop').shown, L.of('consoleBottom').shown], [false, false]);
 check('alpha 0 is carried', L.of('xpBar').alpha, 0);
 check("a stock readout reads the console's live text", g('stockHp').s, '657 / 657');
 check("ConsoleUIBackdrop is the bottom console's 0.8, the player's HUD scale and not the window's shape", +g('stockW').n.toFixed(4), 0.8);

@@ -1001,9 +1001,14 @@ over the install.
   is why none of them changed). And `BlzGetAbilityIcon` answers any object with an Art field:
   the map fills its hero column with `BlzGetAbilityIcon(GetUnitTypeId(u))`.
 * **The game's own frames.** `BlzHideOriginFrames(true)` takes the ORIGIN frames away — the
-  HUD's sockets and the system buttons — and leaves the console art, the resource bar and the
-  black `ConsoleUIBackdrop`, which a map hides by name (`BlzFrameSetVisible` on it reaches
-  `ConsoleUi.setBackdropVisible`); both per Tasyen's "UI: OriginFrames" (hiveworkshop 316034).
+  HUD's sockets and the system buttons — and the console art and resource bar with them, and
+  leaves the black `ConsoleUIBackdrop`, which a map hides by name (`BlzFrameSetVisible` on it
+  reaches `ConsoleUi.setBackdropVisible`); both per Tasyen's "UI: OriginFrames" (hiveworkshop
+  316034), whose screenshot shows the box alone. Only 2.0's console art survives the call.
+  `ORIGIN_FRAME_WORLD_FRAME` is the whole screen, not the 4:3 box: a frame anchored to it is
+  anchored to the window's edges (Kobold Kingdom's title picture and party panel).
+  A frame that goes from under the mouse is LEFT (`FRAMEEVENT_MOUSE_LEAVE`), though a browser says
+  nothing about it: that map hides its tooltips on the event alone (`ScriptFrames.leaveGone`).
   A frame of the FRAME group on any parent but `ConsoleUIBackdrop`/Leaderboard/Multiboard is
   held to the 4:3 box ("If a part of them leave it, they become malformed"), drawn clipped to
   it; SIMPLE frames are free, and a script texture on one's `Texture` block is its `File`.

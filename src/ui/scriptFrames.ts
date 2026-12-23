@@ -194,6 +194,7 @@ export class ScriptFrameOverlay {
       this.textRevision = textRevision;
       this.builtStock = this.stockKey(model); // off the tree just built: it names what to watch
       prev?.dispose(); // swap only once the new one is up, so the panel never blinks
+      this.leaveGone(next);
     } catch (err) {
       console.warn("[script frames] could not mount the map's frames:", err);
       this.screen = null;
@@ -253,15 +254,20 @@ export class ScriptFrameOverlay {
         const el = screen.frame(t.tip);
         return el ? [{ el, grow: t.grow }] : [];
       });
-      el.addEventListener("mouseenter", () => {
+      el.addEventListener("mouseenter", (e) => {
         for (const t of tips) {
           this.lift(t.el);
           this.fit(screen, t.el, t.grow);
           t.el.style.visibility = "visible";
         }
+        this.hovered = { handle: l.handle, leaves: l.events.includes(MOUSE_LEAVE), x: e.clientX, y: e.clientY };
         if (l.events.includes(MOUSE_ENTER)) this.onEvent(l.handle, MOUSE_ENTER);
       });
+      el.addEventListener("mousemove", (e) => {
+        if (this.hovered?.handle === l.handle) Object.assign(this.hovered, { x: e.clientX, y: e.clientY });
+      });
       el.addEventListener("mouseleave", () => {
+        if (this.hovered?.handle === l.handle) this.hovered = null;
         for (const t of tips) t.el.style.visibility = "hidden";
         if (l.events.includes(MOUSE_LEAVE)) this.onEvent(l.handle, MOUSE_LEAVE);
       });
@@ -273,6 +279,25 @@ export class ScriptFrameOverlay {
         });
       }
     }
+  }
+
+  /** The frame the mouse is on, and where the mouse was last seen over it. */
+  private hovered: { handle: number; leaves: boolean; x: number; y: number } | null = null;
+
+  /**
+   * A frame that is hidden, destroyed or moved away UNDER the mouse has been left, and the script is
+   * told so. A browser says nothing when an element goes from under the pointer, and a map may have no
+   * other cue: Kobold Kingdom hides its tooltips on FRAMEEVENT_MOUSE_LEAVE alone, so the words of the
+   * title button that was pressed stayed on screen for the rest of the game.
+   */
+  private leaveGone(screen: FdfScreen): void {
+    const h = this.hovered;
+    if (!h) return;
+    const l = this.tree?.listen.find((x) => x.handle === h.handle);
+    const r = l && screen.frame(l.name)?.getBoundingClientRect();
+    if (r && h.x >= r.left && h.x < r.right && h.y >= r.top && h.y < r.bottom) return;
+    this.hovered = null;
+    if (h.leaves) this.onEvent(h.handle, MOUSE_LEAVE);
   }
 
   /**
@@ -379,6 +404,7 @@ export class ScriptFrameOverlay {
     this.screen = null;
     this.tree = null;
     this.effects.clear();
+    this.hovered = null;
     this.builtRevision = -1;
     this.textRevision = -1;
   }

@@ -41,6 +41,7 @@ export const SUITES = {
     "font-unhint-test.cjs",
     { file: "map-preview-test.cjs", data: true },
     "render-terrain-cull-test.cjs",
+    "render-ramp-tile-test.cjs",
     "render-doodad-scale-test.cjs",
     "render-model-pick-test.cjs",
     { file: "render-model-lod-test.cjs", data: true },

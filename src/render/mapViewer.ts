@@ -16222,7 +16222,7 @@ export class MapViewerScene {
     const on = this.interfaceShown;
     // A map's `BlzHideOriginFrames(true)` takes the HUD's sockets away (the command card, the
     // portrait, the minimap, the hero bar, the inventory) and the system buttons with them,
-    // while the console ART and the resource bar stay — a third owner beside the letterbox and
+    // and the console art and resource bar (`syncStockLayout`) — a third owner beside the letterbox and
     // the momentary blackout, which is why it is a flag of its own (compat/frames.ts).
     // The pieces themselves are hidden one by one (`syncStockLayout`), so that a map which
     // brings some of them back gets those — and so the chat, the game messages and the error
@@ -18962,7 +18962,9 @@ export class MapViewerScene {
    *  cursor sprite sheet) as the in-game mouse cursor. */
   private applyRaceCursor(): void {
     const dirs: Record<PlayableRace, string> = { human: "Human", orc: "Orc", undead: "Undead", nightelf: "NightElf" };
-    const bytes = this.vfs.rawBytes(`UI\\Cursor\\${dirs[this.localRace]}Cursor.blp`);
+    // Map first, as every other art lookup: a map may import a sheet of its own at the stock path
+    // (Kobold Kingdom ships `UI\Cursor\HumanCursor.blp`). The menus keep the install's.
+    const bytes = this.assetFiles().rawBytes(`UI\\Cursor\\${dirs[this.localRace]}Cursor.blp`);
     const sheet = bytes ? blpToCanvas(bytes) : null;
     if (!sheet) return;
     this.cursorSheet = sheet; // reused to build the target reticle (row 2) + tinted hand

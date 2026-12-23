@@ -218,8 +218,7 @@ export class ConsoleUi {
    *
    *  · `BlzHideOriginFrames(true)` hides the game's ORIGIN frames, and of those this strip holds
    *    the system buttons (ORIGIN_FRAME_SYSTEM_BUTTON — Quests/Menu/Allies/Chat). The console art
-   *    and the resource bar are not origin frames and stay (Tasyen, "UI: OriginFrames",
-   *    hiveworkshop 316034).
+   *    and the resource bar go with the same call, through `setArtVisible` (compat/stockFrames.ts).
    *  · `ConsoleUIBackdrop` is "additional BACKDROP Blizzard added for the Bottom UI … not hidden
    *    by BlzHideOriginFrames" (same thread) — our flat black behind the bottom console
    *    (`backing`), which a map hides by name: Test of Balance does, around its intro.

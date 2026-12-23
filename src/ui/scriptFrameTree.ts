@@ -75,7 +75,7 @@ export interface ScriptFrameTree {
 }
 
 /** Game frames a map may hang its own on to let them leave the 4:3 area (see the header). */
-const FREEING_PARENTS = new Set(["ConsoleUIBackdrop", "Leaderboard", "Multiboard"]);
+const FREEING_PARENTS = new Set(["ConsoleUIBackdrop", "Leaderboard", "Multiboard", "OriginFrame17_0"]);
 
 /**
  * The game's frames that ARE the 4:3 box: `ORIGIN_FRAME_GAME_UI` and `ORIGIN_FRAME_SIMPLE_UI_PARENT`
@@ -85,6 +85,15 @@ const FREEING_PARENTS = new Set(["ConsoleUIBackdrop", "Leaderboard", "Multiboard
  * messages; with the anchor thrown away all of them were drawn in one corner, or on one line.
  */
 const SCREEN_FRAMES = new Set(["OriginFrame0_0", "OriginFrame18_0", "ConsoleUI"]);
+
+/**
+ * `ORIGIN_FRAME_WORLD_FRAME` (origin type 17): the game world's own frame, which is the WHOLE
+ * screen and not the 4:3 box ("From Reforged onwards the World Frame covers the full screen on
+ * default", Tasyen, "UI: OriginFrames", hiveworkshop 316034). A frame pinned to it is pinned to the
+ * window's edges. Kobold Kingdom centres its 16:9 title picture on it, and hangs its party panel
+ * in its top-left corner; with the anchor thrown away the picture's corner sat mid-screen.
+ */
+const WORLD_FRAME = "OriginFrame17_0";
 
 /** Where one of the game's own frames is on screen, in frame units, or null while it is down. */
 export type StockRect = (name: string) => FrameBox | null;
@@ -250,7 +259,8 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
         continue;
       }
       const game = frames.get(p.relative);
-      const rel = game?.origin && SCREEN_FRAMES.has(game.name) ? SCRIPT_UI_43 : out.names.get(p.relative);
+      const rel = game?.origin && SCREEN_FRAMES.has(game.name) ? SCRIPT_UI_43
+        : game?.origin && game.name === WORLD_FRAME ? SCRIPT_UI_ROOT : out.names.get(p.relative);
       if (!rel) continue; // anchored to a frame that is not drawn (or is the game's own)
       node.props.push({ key: "SetPoint", args: [word(mine), str(rel), word(POINTS[p.relativePoint] ?? mine), num(p.x * s), num(p.y * s)] });
     }
@@ -308,6 +318,20 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
   const scriptChildren = (f: FrameObj): FrameObj[] =>
     (childrenOf.get(f.handleId) ?? []).filter((c) => !c.origin && (c.instance === 0 || c.instance === c.handleId) && out.names.has(c.handleId));
 
+  // A frame pinned to the WORLD frame belongs to the window's edges, so it cannot be held to the
+  // 4:3 box by a parent that is. Kobold Kingdom's title picture (a SIMPLE frame, "unrestricted")
+  // and its party panel both hang on a panel of the game UI, and were cut off at the box's sides
+  // or lost outside it. They are drawn UNDER the box: the picture is the backdrop of the buttons
+  // beside it (level 0, SimpleFrames lie below the Frame group).
+  const onWorld = (f: FrameObj): boolean =>
+    f.points.some((p) => p.relative !== 0 && frames.get(p.relative)?.origin && frames.get(p.relative)!.name === WORLD_FRAME);
+  const underBox: FdfFrame[] = [];
+  let boxed = false; // the chain being built ends in the 4:3 box
+  const addChild = (node: FdfFrame, child: FrameObj): void => {
+    const built = build(child);
+    if (built) (boxed && onWorld(child) ? underBox : node.children).push(built);
+  };
+
   const build = (f: FrameObj): FdfFrame | null => {
     let node: FdfFrame;
     if (f.instance === f.handleId && f.template) {
@@ -324,10 +348,7 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
             if (obj && !out.names.has(obj.handleId)) return false;
             if (obj) {
               apply(child, obj, false);
-              for (const sc of scriptChildren(obj)) {
-                const built = build(sc);
-                if (built) child.children.push(built);
-              }
+              for (const sc of scriptChildren(obj)) addChild(child, sc);
             } else {
               scaleNode(child, scaleOf(f));
             }
@@ -366,10 +387,7 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
         setProp(node, "Height", [num(layer ? 0.6 : 0)]);
       }
     }
-    for (const c of scriptChildren(f)) {
-      const built = build(c);
-      if (built) node.children.push(built);
-    }
+    for (const c of scriptChildren(f)) addChild(node, c);
     return node;
   };
 
@@ -380,13 +398,21 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
     if (f.instance !== 0 && f.instance !== f.handleId) continue; // drawn inside its instance
     const parent = frames.get(f.parent);
     if (parent && !parent.origin) continue; // drawn under its parent
+    const hung = !!parent && (FREEING_PARENTS.has(parent.name) || isMultiboardPiece(parent.name));
+    const simple = /^SIMPLE/.test((f.template && lib.resolveRoot(f.template)?.type) || f.type);
+    const free = simple || hung;
+    boxed = !free;
     const built = build(f);
     if (!built) continue;
-    const free = /^SIMPLE/.test(built.type) || (!!parent && (FREEING_PARENTS.has(parent.name) || isMultiboardPiece(parent.name)));
+    if (boxed && onWorld(f)) {
+      underBox.push(built);
+      continue;
+    }
     // Free frames hang off the screen root; everything else is drawn inside the 4:3 box, which
     // clips it — the child's anchors name the box by name either way, so nothing moves.
     (free ? out.root : out.root.children[0]).children.push(built);
   }
+  out.root.children.unshift(...underBox);
   dropDanglingPoints(out.root);
   centreStrings(out.root);
   return out;

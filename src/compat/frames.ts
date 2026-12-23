@@ -411,9 +411,9 @@ export function registerFrameNatives(rt: Runtime): void {
   });
   // "Hide the whole 2003 console" — a full-screen custom UI's first call. It takes the ORIGIN
   // frames away (command card, hero bar, inventory, minimap and its buttons, portrait, the
-  // system buttons, the tooltips) and leaves the console art, the resource bar and the black
-  // `ConsoleUIBackdrop`, which a map hides by name (Tasyen, "UI: OriginFrames", hiveworkshop
-  // 316034). The scene owns all of that (MapViewerScene.originHidden).
+  // system buttons, the tooltips) and the console art and resource bar with them, and leaves the
+  // black `ConsoleUIBackdrop`, which a map hides by name (Tasyen, "UI: OriginFrames",
+  // hiveworkshop 316034). Which piece is back since is compat/stockFrames.ts's to say.
   def(rt, "BlzHideOriginFrames", (c, a) => {
     const m = model(c);
     const s = c.rt.screens;

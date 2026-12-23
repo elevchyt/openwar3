@@ -138,6 +138,12 @@ to the real N·L by 0.75 so the lip that meets the grass stays lit as the ground
 are a FIT. Why the real client does this is not known: `SetMaterial`'s values could not be read
 (see "Not settled" below), and a cliff's material is the likely answer.
 
+**Which tile the ground beside them wears** is a rule of its own (`cornerTexture`, viewer patch): a
+corner beside a cliff takes the cliff type's `groundTile`, but a corner the map flagged as RAMP keeps
+the tile painted there, unless a ramp MODEL stands on it (HiveWE `real_tile_texture`). Upstream had no
+ramp test, so a road up a ramp broke off at its foot and began again at the top (Founders of the
+North). Pinned by `render-ramp-tile-test.cjs`.
+
 ## Glue-screen lighting (issue #105)
 
 The main menu and the campaign backdrops are 3D scenes, and **every glue model carries its own

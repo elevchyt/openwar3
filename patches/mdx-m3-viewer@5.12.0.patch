@@ -5260,7 +5260,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea4
          this.row = row;
      }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b799baa70 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..0132ab2d00f9f2f9e5cf539d5fe4ff0bd10d2905 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -5456,7 +5456,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b
          this.waterTextures.length = 0;
          this.maxDeepColor.set([waterRow.number('Dmax_R'), waterRow.number('Dmax_G'), waterRow.number('Dmax_B'), waterRow.number('Dmax_A')]);
          this.minDeepColor.set([waterRow.number('Dmin_R'), waterRow.number('Dmin_G'), waterRow.number('Dmin_B'), waterRow.number('Dmin_A')]);
-@@ -199,6 +300,102 @@ class War3MapViewerMap {
+@@ -199,6 +300,103 @@ class War3MapViewerMap {
          const cliffs = {};
          this.columns = columns - 1;
          this.rows = rows - 1;
@@ -5556,10 +5556,11 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b
 +                }
 +            }
 +        }
++        this.rompFlags = romp; // cornerTexture() asks it, from the tiles below on
          for (let y = 0; y < rows; y++) {
              for (let x = 0; x < columns; x++) {
                  const bottomLeft = corners[y][x];
-@@ -209,8 +406,15 @@ class War3MapViewerMap {
+@@ -209,8 +407,15 @@ class War3MapViewerMap {
                  if (y < rows - 1 && x < columns - 1) {
                      // Water can be used with cliffs and normal corners, so store water state regardless.
                      waterFlags[instance] = this.isWater(x, y);
@@ -5577,7 +5578,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b
                          const bottomLeftLayer = bottomLeft.layerHeight;
                          const bottomRightLayer = corners[y][x + 1].layerHeight;
                          const topLeftLayer = corners[y + 1][x].layerHeight;
-@@ -234,38 +438,30 @@ class War3MapViewerMap {
+@@ -234,38 +439,30 @@ class War3MapViewerMap {
                          }
                      }
                      else {
@@ -5635,7 +5636,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b
          const gl = this.viewer.gl;
          const webgl = this.viewer.webgl;
          this.vertexBuffer = gl.createBuffer();
-@@ -278,10 +474,42 @@ class War3MapViewerMap {
+@@ -278,10 +475,42 @@ class War3MapViewerMap {
          gl.bindTexture(gl.TEXTURE_2D, this.cliffHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
          gl.texImage2D(gl.TEXTURE_2D, 0, gl.ALPHA, columns, rows, 0, gl.ALPHA, gl.FLOAT, cliffHeights);
@@ -5679,7 +5680,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b
          this.waterHeightMap = gl.createTexture();
          gl.bindTexture(gl.TEXTURE_2D, this.waterHeightMap);
          webgl.setTextureMode(gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST);
-@@ -291,10 +519,17 @@ class War3MapViewerMap {
+@@ -291,10 +520,16 @@ class War3MapViewerMap {
          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instanceCount).map((currentValue, index) => index), gl.STATIC_DRAW);
          this.textureBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.textureBuffer);
@@ -5694,7 +5695,6 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b
 +        // those bytes back into the buffers. DYNAMIC_DRAW above says so to the driver.
 +        this.cornerTextures = cornerTextures;
 +        this.cornerVariations = cornerVariations;
-+        this.rompFlags = romp;
 +        this.blightDirty = new Set();
          this.waterBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
@@ -6209,7 +6209,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,6 +1249,108 @@ class War3MapViewerMap {
+@@ -692,27 +1249,137 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -6318,7 +6318,53 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..3437f08fc75282fc5b5af0e2fe20e14b
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-@@ -730,17 +1389,37 @@ class War3MapViewerMap {
+     cornerTexture(column, row) {
+-        const corners = this.corners;
+-        const columns = this.columns;
+-        const rows = this.rows;
+-        for (let y = -1; y < 1; y++) {
+-            for (let x = -1; x < 1; x++) {
+-                if (column + x > 0 && column + x < columns - 1 && row + y > 0 && row + y < rows - 1) {
+-                    if (this.isCliff(column + x, row + y)) {
+-                        let texture = corners[row + y][column + x].cliffTexture;
+-                        if (texture === 15) {
+-                            texture = 1;
+-                        }
+-                        return this.cliffGroundIndex(texture);
+-                    }
+-                }
+-            }
+-        }
+-        const corner = corners[row][column];
++        const corners = this.corners;
++        const columns = this.columns;
++        const rows = this.rows;
++        const corner = corners[row][column];
++        // OpenWar3: a corner beside a cliff wears the cliff type's own ground, EXCEPT where it
++        // belongs to a ramp: the sloped ground of a ramp's entrance is drawn in the tile the map
++        // painted there, and only a corner under a ramp MODEL (`romp`) goes back to the cliff's
++        // (HiveWE terrain.ixx `real_tile_texture`: `romp || (cliff && !ramp)`). Without that test
++        // every ramp lost its road: the cobbles stopped at the foot and began again at the top.
++        const romp = this.rompFlags;
++        for (let y = -1; y < 1; y++) {
++            for (let x = -1; x < 1; x++) {
++                const cx = column + x;
++                const cy = row + y;
++                if (cx > 0 && cx < columns - 1 && cy > 0 && cy < rows - 1) {
++                    if ((romp && romp[cy * columns + cx]) || (!corner.ramp && this.isCliff(cx, cy))) {
++                        let texture = corners[cy][cx].cliffTexture;
++                        if (texture === 15) {
++                            texture = 1;
++                        }
++                        return this.cliffGroundIndex(texture);
++                    }
++                }
++            }
++        }
+         // Is this corner blighted?
+         if (corner.blight) {
+             return this.blightTextureIndex;
+@@ -730,17 +1397,37 @@ class War3MapViewerMap {
      applyModificationTable(dataMap, metadataMap, modificationTable) {
          for (const modificationObject of modificationTable.objects) {
              let row;

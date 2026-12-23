@@ -109,9 +109,13 @@ for (let i = 0; i < 6; i++) FRAMES[`item${i}`] = [key(`InventoryButton_${i}`), k
 const OWNER: Record<string, StockWidget> = {};
 for (const [widget, frames] of Object.entries(FRAMES)) OWNER[frames[0]] ??= widget as StockWidget;
 
-/** What `BlzHideOriginFrames(true)` leaves alone: the console art ("ConsoleTopBar" /
- *  "ConsoleBottomBar", which a script hides by name) and the leaderboard. */
-const NOT_ORIGIN_HIDDEN = new Set<string>(["consoleTop", "consoleBottom", "leaderboard", "leaderboardBackdrop", "leaderboardTitle"]);
+/** What `BlzHideOriginFrames(true)` leaves alone: the leaderboard. The console's ART goes with the
+ *  rest: the author's screenshot of a screen after the call shows the world and one black box
+ *  (`ConsoleUIBackdrop`, which a script hides by name), with no stone and no resource bar (Tasyen,
+ *  "UI: OriginFrames", hiveworkshop 316034). It is only 2.0's new console that the call misses,
+ *  which is why a map written since also hides "ConsoleTopBar" and "ConsoleBottomBar" by name
+ *  ("Reforged 2.0 origin frames bug", hiveworkshop 356596; Gaias Retaliation). */
+const NOT_ORIGIN_HIDDEN = new Set<string>(["leaderboard", "leaderboardBackdrop", "leaderboardTitle"]);
 
 /** The info panel's pieces — off screen with the panel unless the script placed them itself. */
 const INFO_PIECES = new Set<string>(["name", "class", "attack", "armor", "heroIcon", "heroStats", "xpBar", "progress", "buffBar", "buffLabel"]);
