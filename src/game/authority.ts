@@ -657,8 +657,8 @@ export class Authority {
       // queue. docs/illusions.md: "it costs no food, and it is meant to die".
       if (u.isIllusion) continue;
       const def = this.registry.get(u.typeId);
-      // …nor does a unit an ABILITY handed over — Charm, Possession, a Rune of Rebirth's
-      // monster (SimUnit.foodFree). It still MAKES food if it is a building that does.
+      // …nor does a unit an ABILITY stood up — a Rune of Rebirth's monster (SimUnit.foodFree;
+      // one taken by Charm or Possession does). It still MAKES food if it is a building that does.
       // …nor a Wisp already merged into the Ancient it is growing (SimWorld.mergedIntoAncient):
       // it is paid for from the moment the build starts, and only a cancel gives it back.
       if (!u.foodFree && !this.sim.mergedIntoAncient(u)) used += def?.foodUsed ?? 0;

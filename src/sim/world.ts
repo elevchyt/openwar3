@@ -3058,10 +3058,12 @@ export interface SimUnit {
    *  `upgrades` column is empty, so no research reaches it the other way either. A CHARMED
    *  unit is marked the same way when it kept everything it had (spells.ts keepAbilities). */
   mercenary: boolean;
-  /** The unit was TAKEN or GIVEN by an ability rather than trained, and so eats none of its
-   *  owner's food — Charm and the Scepter of Mastery, Control Magic, Possession, and the
-   *  monster a Rune of Rebirth stands back up (the developer's word: "they must not use ANY
-   *  food at all"). Read by `Authority.foodFor` and `AiPlayer.foodOf`, beside the illusion
+  /** The unit was GIVEN by an ability rather than trained, and so eats none of its owner's food —
+   *  the monster a Rune of Rebirth stands back up (the developer's word: "they must not use ANY
+   *  food at all"), and a villager a Dark Conversion turned. NOT one that was TAKEN: a charmed or
+   *  possessed unit eats its new owner's, cap or no cap — a Dark Ranger's side goes from 53 to 80
+   *  and from 100/100 to 205/100 (FunnyWarcraft3, "Everything about Charm", 1:35-1:51, 10:28-10:50),
+   *  where the same word used to cover it. Read by `Authority.foodFor` and `AiPlayer.foodOf`, beside the illusion
    *  rule. It belongs to the BODY, so it outlives a later change of hands. NOT Resurrection:
    *  that one ignores the CAP when it raises (it never asks), but what it raises is the
    *  player's own army again and counts as such — 124/100 after six Knights at 100/100
@@ -21793,7 +21795,6 @@ export class SimWorld {
     this.stripPossession(target); // it is over, whoever is left
     const caster = this.units.get(p.casterId);
     if (!caster) return;
-    target.foodFree = true; // a soul taken, not a unit trained (SimUnit.foodFree)
     this.takeUnit(target, caster.owner, caster.team);
     const pass = { player: caster.owner, from: caster.id, to: target.id };
     this.possessed.push(pass);

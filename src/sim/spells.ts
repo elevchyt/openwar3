@@ -4071,7 +4071,6 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     // Mountain Giant with no skin, both level 6, are charmed ("Everything about Charm", 2:10, 10:28).
     if (!t || t.isHero) return;
     keepAbilities(api, t);
-    t.foodFree = true; // taken, not trained: it eats no food (SimUnit.foodFree)
     api.changeOwner(t, caster.owner, caster.team);
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
   },
@@ -4675,7 +4674,6 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const t = api.getUnit(ctx.targetId);
     const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];
     if (!t || (!t.isSummon && t.summonLeft <= 0) || !api.hostile(caster, t)) return;
-    t.foodFree = true; // taken, not trained: it eats no food (SimUnit.foodFree)
     api.changeOwner(t, caster.owner, caster.team);
     // It comes over CLEAN and with its life before it ("Everything about Control Magic"): every buff
     // goes, Doom and a friend's Bloodlust alike (3:01); its clock starts again at its own full length,
@@ -4699,7 +4697,6 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const t = api.getUnit(ctx.targetId);
     if (!t || t.isHero) return;
     keepAbilities(api, t);
-    t.foodFree = true; // taken, not trained: it eats no food (SimUnit.foodFree)
     api.changeOwner(t, caster.owner, caster.team);
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
   },

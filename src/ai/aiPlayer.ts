@@ -2417,7 +2417,7 @@ export class AiPlayer {
       if (u.owner !== this.player || u.hp <= 0 || u.isIllusion) continue; // an illusion eats no food (GameAuthority.foodFor)
       const def = this.host.registry.get(u.typeId);
       if (!def) continue;
-      // …nor a charmed/possessed/reborn unit (SimUnit.foodFree), nor a Wisp merged into a
+      // …nor a reborn unit (SimUnit.foodFree), nor a Wisp merged into a
       // growing Ancient (SimWorld.mergedIntoAncient — the same reading GameAuthority.foodFor takes).
       if (!u.foodFree && !this.host.world.mergedIntoAncient(u)) used += def.foodUsed;
       if (!u.building || u.building.constructionLeft <= 0) made += def.foodMade;

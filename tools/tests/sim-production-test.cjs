@@ -332,12 +332,11 @@ console.log("\n-- a FOOD building pays when it is finished (issue #144) --------
   check("a building UPGRADING still makes its food", authority.foodFor(0).made, 12);
 }
 
-console.log("\n-- a unit an ABILITY handed over eats no food ------------------------------------");
+console.log("\n-- a charmed unit eats its new owner's food; a reborn one eats none ---------------");
 
 {
-  // The developer's word: what Charm, Possession or a Rune of Rebirth hands a player "must not
-  // use ANY food at all" (SimUnit.foodFree). Charmed here through the handler itself, so the
-  // test fails if the mark is ever dropped from it.
+  // "Everything about Charm" (10:28): 100/100 goes to 205/100 as the units come over. What a Rune
+  // of Rebirth stands up "must not use ANY food at all" (the developer's word; SimUnit.foodFree).
   newWorld();
   world.initStash(0, 10000, 10000);
   building("hhou", 0);
@@ -354,9 +353,9 @@ console.log("\n-- a unit an ABILITY handed over eats no food -------------------
   };
   SPELL_HANDLERS.ANch(api, ranger, { levelData: [{ data: [5] }], targetArt: "" }, 1, { targetId: theirs.id, x: 0, y: 0 });
   check("the charmed Footman is ours", theirs.owner, 0);
-  check("…and our food has not moved", authority.foodFor(0), { used: 12, made: 12 });
-  check("…nor has its old owner kept it", authority.foodFor(1).used, 0);
-  // A Rune of Rebirth's monster (and a possessed body) carry the same mark.
+  check("…and eats our food, over the cap", authority.foodFor(0), { used: 14, made: 12 });
+  check("…its old owner's no longer", authority.foodFor(1).used, 0);
+  world.units.delete(theirs.id);
   const reborn = soldier("hfoo", 0);
   reborn.foodFree = true;
   check("a reborn unit eats none either", authority.foodFor(0).used, 12);
