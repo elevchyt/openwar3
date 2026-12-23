@@ -1148,7 +1148,7 @@ unspent and the comment says so.
 | `Asps` | Spell Steal | a buff the target's own side hung goes to the caster's side, a curse the other way, never onto a magic-immune unit (the Spell Breaker included); with no recipient it is a plain dispel; order, recipient and exceptions in `spellStealPlan` |
 | `Apos` | Possession (RoC) | `Aps2` with no hold: the soul leaves at the cast, and the body changes hands where it lands |
 | `ANsu` | Submerge | the morph toggle (DataA ⇄ `UnitID1`) |
-| `Amfl` | Mana Flare | a CHANNEL; an enemy cast inside `Area1` costs its caster cost × DataA/DataB, capped DataC/DataD, under `[Bmfl]`'s `MFPB` bolt (`flareStrike`) |
+| `Amfl` | Mana Flare | a CHANNEL (+DataE armour); one enemy cast inside `Area1` is answered by ONE dragon, who then waits `Cast1`: the caster and every mana user of his side within `Rng1` pay cost × DataA/DataB, capped DataC/DataD, the splash resisted with the CASTER's resistances, all before the spell goes off (`flareStrike`, `sim-mana-flare-test.cjs`) |
 | `Apxf` | Phoenix Fire | thrown at a nearby enemy every `Cool1`: DataA, then DataB a second for `Dur1`/`HeroDur1` |
 | `Assp` / `Aspd` | Spawn Spiderlings / Spiders / Hydra | DataA of DataB where it died (`deathSpawns`) |
 | `Asac` | Sacrifice | the Acolyte walks INTO the pit (`TARGET_COMES_TO_CASTER`) and is gone; the pit then TRAINS the Shade on its queue for its `bldtm` (Cancel gives the Acolyte back) |

@@ -841,6 +841,8 @@ export interface PendingCast {
   started: boolean; // wind-up begun (facing done, cast animation playing)
   committed: boolean; // mana/cooldown already spent (Flame Strike commits at wind-up start)
   fired: boolean; // the effect has fired (mana/cooldown committed) — now channel/backswing
+  /** A Mana Flare's channel: `elapsed` from which she may strike again (flareStrike). */
+  flareReadyAt?: number;
   channelLeft: number; // remaining channel time — the caster stands + holds (Blizzard, Starfall)
   backLeft: number; // remaining cast backswing (recovery) after a non-channelled effect
   // The cast has run its course (endCast fired its SPELL_FINISH/ENDCAST). Set so a
@@ -4265,8 +4267,11 @@ const CAST_START_ART: Record<string, (d: AbilityDef) => { art: string; follow: b
  * client pays the mana and throws the first wave at the caster's bare Cast Point — 0.30 s after
  * the order for the Archmage, 0.75 s for the Pit Lord, off a 60 fps recording of each — so ours
  * began to rain a whole second late.
+ *
+ * And MANA FLARE's 0.75 is the gap between two of the dragon's STRIKES, not a wind-up: the
+ * column that used to hold it ("Damage Cooldown", DataE) now holds her armour (see flareStrike).
  */
-const CAST_TIME_IS_NOT_A_WINDUP = new Set([...WAVE_FIELDS, "AEsh", "ANpa", "Arpb"]); // Arpb: Replenish's Cast1 6 is the family's "Max Units Affected" too
+const CAST_TIME_IS_NOT_A_WINDUP = new Set([...WAVE_FIELDS, "AEsh", "ANpa", "Arpb", "Amfl"]); // Arpb: Replenish's Cast1 6 is the family's "Max Units Affected" too
 /** Abilities whose CAST ANIMATION runs for the ability's whole duration even though the
  *  caster is free to walk and fight through it — so they are NOT in CHANNELED, which would
  *  pin them in place. Bladestorm is the only one in 1.30: the Blademaster spins for `Dur1` =
@@ -16830,6 +16835,7 @@ export class SimWorld {
       // is refused at issueCast/castUseError; items are not gated on it and stay usable. A test
       // of its own, outside the kind chain: the buff's kind is `magicImmune`, read further down.
       if (b.group === BLADESTORM_GROUP) silence = true;
+      if (b.group === MANA_FLARE_GROUP) armorBonus += b.value; // DataE — see flareStrike
       if (b.kind === "armor") armorBonus += b.value;
       // A DRAIN's mana half is moved by tickDrains, which pays out only what it took — never
       // as regeneration (issue #357); the buff stays for its art and its clock.
@@ -20567,7 +20573,23 @@ export class SimWorld {
   /** Deliver a cast's effect: launch the spell missile (if the ability has one)
    *  or apply the effect immediately (instant / point / no-target). */
   private resolveCast(u: SimUnit, def: AbilityDef, pc: PendingCast): void {
-    this.flareStrike(u, def, pc.rank); // an enemy Faerie Dragon's Mana Flare answers the cast
+    // An enemy Faerie Dragon's Mana Flare answers the cast, and answers it FIRST: a Mountain King
+    // on his last hit points dies of his own Avatar with none of its 500 bestowed, a Paladin of
+    // his own Divine Shield (flareStrike's video, 0:36) — so a caster it kills casts nothing.
+    // Leaving a form or dousing a toggle cost nothing and is no cast (castCostOf). The statue's
+    // pulse is the one that is priced by what it reached (`Cost1` a head, spells.ts
+    // replenishPulse): the video's one to six Ghouls cost her 8, 16, 24, 32, 40 and 40.
+    const perHead = def.code in REPLENISH_BAR;
+    if (!perHead) {
+      this.flareStrike(u, this.castCost(u, def, def.levelData[Math.min(pc.rank, def.levelData.length) - 1]));
+      if (u.hp <= 0) return;
+    }
+    const manaBefore = u.mana;
+    this.deliverCast(u, def, pc);
+    if (perHead) this.flareStrike(u, (def.levelData[Math.min(pc.rank, def.levelData.length) - 1]?.cost ?? 0) + Math.max(0, manaBefore - u.mana));
+  }
+
+  private deliverCast(u: SimUnit, def: AbilityDef, pc: PendingCast): void {
     // A row that strings a LIGHTNING is delivered by the bolt, not by a missile: `[AOcl]`
     // (and its `ACcl`/`AIcl` twins) also names `Missileart = LightningBoltMissile.mdl`, but
     // the game throws no orb — the CLPB/CLSB ribbon IS the spell (docs/spell-fx.md), and
@@ -21712,45 +21734,87 @@ export class SimWorld {
   }
 
   /**
-   * MANA FLARE's sting (`Amfl`): an enemy of a flaring Faerie Dragon has just cast `def`, inside
-   * her `Area1` (750). Every column is the row's own (AbilityMetaData `mfl1..mfl6`):
-   *   DataA "Unit - Damage Per Mana Point" 3    DataC "Unit - Maximum Damage" 90
+   * MANA FLARE's sting (`Amfl`): an enemy of a flaring Faerie Dragon has just paid `cost` mana for
+   * a spell inside her `Area1` (750). Every column is the row's own (AbilityMetaData `mfl1..mfl6`):
+   *   DataA "Unit - Damage Per Mana Point"      DataC "Unit - Maximum Damage"
    *   DataB "Hero - Damage Per Mana Point" 1    DataD "Hero - Maximum Damage" 50
-   * so a 75-mana Slow costs the Sorceress 90 and a hero's 100-mana nuke costs him 50. The bolt
-   * is the dragon's buff row's own `[Bmfl] LightningEffect = MFPB`, and what lands on the caster
-   * the struck row's (`[Bmfa] Targetart = ManaFlareTarget.mdl`).
+   *   DataE the dragon's ARMOUR while she channels, as the row's own Ubertip says (12) — the
+   *         editor string still reads "Damage Cooldown", and that number moved to `Cast1`, 0.75
+   *   DataF "Caster Only Splash" 1 — the splash reaches only bodies with a mana pool
+   *   Rng1  200, the splash's radius around the caster (the button itself aims at nobody)
    *
-   * Two columns are not spent. DataF "Caster Only Splash" is 1 — only the caster is hit — and a
-   * 0 there would need a splash radius the row does not carry. DataE "Damage Cooldown" (12) is
-   * worded by the same row's own Ubertip as an ARMOUR bonus ("increases the Faerie Dragon's
-   * armor by <Amfl,DataE1>"), and the two cannot both be right; neither is applied until the
-   * real client says which.
+   * How they are spent is measured off FunnyWarcraft3's "Everything about Mana Flare" (real
+   * client, result boards on screen):
+   *   · One cast is answered by ONE dragon, and she then holds her fire for `Cast1`: five
+   *     flares over one Tauren Chieftain cost him 35 and not 175, while six Sorceresses casting
+   *     at once under six flares were struck by all six (1:52, 4:30). A cast that finds every
+   *     flare in range spent is free.
+   *   · It SPLASHES: 81 Priests in a square, one Heal, 37 of them down 80 (3:18). 37 lattice
+   *     points 64 apart is a reach of 200 from the middle one to a body's edge.
+   *   · A neighbour is charged by what IT is (a unit's rate and cap, or a hero's) but resists
+   *     with the CASTER's resistances: beside a Sea Witch an Ogre loses 56 — 80 at a hero's
+   *     70 % — 93 with the witch Banished, 38 with her in Runed Bracers (2:08–2:22). Her Amulet
+   *     of Spell Shield turns the blow on herself and none of the splash (2:26).
+   *   · Moon Wells round the caster are not touched: `targs1` names no structure (3:05).
    */
-  private flareStrike(caster: SimUnit, def: AbilityDef, rank: number): void {
-    const cost = def.levelData[Math.min(rank, def.levelData.length) - 1]?.cost ?? 0;
+  private flareStrike(caster: SimUnit, cost: number): void {
     if (cost <= 0 || !this.abilities) return;
     for (const f of this.units.values()) {
       if (f === caster || !this.channelling(f, "Amfl") || !this.hostile(f, caster)) continue;
-      const fdef = this.abilities.get(f.pendingCast!.abilityId);
-      const lvl = fdef?.levelData[Math.min(f.pendingCast!.rank, fdef.levelData.length) - 1];
+      const pc = f.pendingCast!;
+      if ((pc.flareReadyAt ?? 0) > this.elapsed) continue;
+      const fdef = this.abilities.get(pc.abilityId);
+      const lvl = fdef?.levelData[Math.min(pc.rank, fdef.levelData.length) - 1];
       if (!fdef || !lvl) continue;
       if (Math.hypot(caster.x - f.x, caster.y - f.y) - caster.radius > (lvl.area || 750)) continue;
-      const per = caster.isHero ? this.dataOf(lvl, 1, 1) : this.dataOf(lvl, 0, 3);
-      const cap = caster.isHero ? this.dataOf(lvl, 3, 50) : this.dataOf(lvl, 2, 90);
-      const dmg = cap > 0 ? Math.min(cost * per, cap) : cost * per;
+      pc.flareReadyAt = this.elapsed + lvl.castTime;
+      const charge = (t: SimUnit): number => {
+        const per = t.isHero ? this.dataOf(lvl, 1, 1) : this.dataOf(lvl, 0, 3);
+        const cap = t.isHero ? this.dataOf(lvl, 3, 50) : this.dataOf(lvl, 2, 90);
+        return cap > 0 ? Math.min(cost * per, cap) : cost * per;
+      };
       const bolt = this.abilities.buff(lvl.buffs[0] ?? "")?.lightning;
       if (bolt) this.spellApi.emitLightning(bolt, f, caster);
       const hit = this.abilities.buffFx(lvl.buffs[1] ?? "")[0];
-      if (hit) this.spellEffects.push({ art: hit.path, x: caster.x, y: caster.y, targetId: caster.id, z: 0, ...(hit.attach.length ? { attach: hit.attach } : {}) });
-      if (dmg > 0) this.spellApi.spellDamage(caster, dmg, f.id);
+      const mark = (t: SimUnit): void => {
+        if (hit) this.spellEffects.push({ art: hit.path, x: t.x, y: t.y, targetId: t.id, z: 0, ...(hit.attach.length ? { attach: hit.attach } : {}) });
+      };
+      // Read before the blow lands on the caster, who may not live through it.
+      const scale = this.spellScale(caster);
+      const casterOnly = this.dataOf(lvl, 5, 1) > 0;
+      const near = this.unitsInAreaInternal(caster.x, caster.y, lvl.castRange).filter((t) =>
+        t !== caster && t.hp > 0 && !(casterOnly && t.maxMana <= 0) && this.targsAdmit(t, fdef.targetFlags) && this.allegianceAdmits(f, t, fdef.targetFlags));
+      mark(caster);
+      if (!this.consumeSpellShield(f, caster.id)) this.spellBlow(caster, charge(caster), f.id);
+      for (const t of near) {
+        if (t.hp <= 0) continue;
+        mark(t);
+        this.spellBlow(t, charge(t), f.id, scale);
+      }
+      return;
     }
   }
+
+  /** The arrows loosed this tick (Searing, Cold, Black Arrow…), answered once every swing of it
+   *  is done: the shot leaves the bow first, and a flare may kill the archer. */
+  private tickFlaredShots(): void {
+    if (!this.flaredShots.length) return;
+    const shots = this.flaredShots;
+    this.flaredShots = [];
+    for (const s of shots) {
+      const u = this.units.get(s.id);
+      if (u && u.hp > 0) this.flareStrike(u, s.cost);
+    }
+  }
+  private flaredShots: { id: number; cost: number }[] = [];
 
   /** The flare's own buff (`Bmfl`, `ManaFlareBase.mdl` over the dragon) for exactly as long as
    *  she is channelling — laid by the handler, taken off here the tick the channel breaks. */
   private tickFlareMark(u: SimUnit): void {
     if (!u.buffs.length || this.channelling(u, "Amfl")) return;
-    if (u.buffs.some((b) => b.group === MANA_FLARE_GROUP)) u.buffs = u.buffs.filter((b) => b.group !== MANA_FLARE_GROUP);
+    if (!u.buffs.some((b) => b.group === MANA_FLARE_GROUP)) return;
+    u.buffs = u.buffs.filter((b) => b.group !== MANA_FLARE_GROUP);
+    this.recomputeStats(u); // …and her armour with it
   }
 
   /**
@@ -25210,6 +25274,12 @@ export class SimWorld {
     return damageMultiplier(AttackType.Spells, t.armorType);
   }
 
+  /** What a body lets through of a spell: Banish's bonus, its armour class, Runed Bracers and
+   *  Elune's Grace. Its own for every blow but a Mana Flare's splash (flareStrike). */
+  private spellScale(t: SimUnit): number {
+    return (t.ethereal ? etherealSpellBonus() : 1) * this.spellTypeMult(t) * (1 - t.magicReduction) * t.magicTaken;
+  }
+
   /**
    * A spell handler's damage (`SpellApi.spellDamage`): the script's DAMAGING event on the RAW
    * amount, and only then the target's resistances — the Banish bonus, the armour class, the
@@ -25222,8 +25292,10 @@ export class SimWorld {
    * Magic immunity still returns before any of it, as it always has on this seam: a stock
    * spell never lands on an immune body at all (see the long note at `spellDamage`). An
    * invulnerable target likewise raises nothing, exactly as `landDamage` would have.
+   *
+   * `scale` replaces the target's own resistances (its shell and immunity stay its own).
    */
-  private spellBlow(t: SimUnit, amount: number, src: number): number {
+  private spellBlow(t: SimUnit, amount: number, src: number, scale?: number): number {
     if (t.magicImmune) return 0;
     let blow: DamageBlow | null = null;
     if (this.damageHook && !t.invulnerable && !this.godProtected(t)) {
@@ -25232,7 +25304,7 @@ export class SimWorld {
       amount = blow.amount;
       if (amount <= 0) return this.blockOrHeal(t, amount);
     }
-    const resisted = this.absorbSpellDamage(t, (t.ethereal ? amount * etherealSpellBonus() : amount) * this.spellTypeMult(t) * (1 - t.magicReduction) * t.magicTaken);
+    const resisted = this.absorbSpellDamage(t, amount * (scale ?? this.spellScale(t)));
     return this.landDamage(t, resisted, src, false, blow?.weaponSound ?? "", blow);
   }
 
@@ -25469,7 +25541,7 @@ export class SimWorld {
       const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];
       const buffId = lvl?.buffs[0] ?? "";
       const fx = buffId ? this.abilities?.buffFx(buffId) ?? [] : [];
-      this.applyBuffInternal(caster, { kind: "mark", group: MANA_FLARE_GROUP, timeLeft: this.channelDuration(def, rank) || lvl?.duration || 30, sourceId: caster.id, art: fx[0]?.path ?? "", fx, buffId });
+      this.applyBuffInternal(caster, { kind: "mark", group: MANA_FLARE_GROUP, timeLeft: this.channelDuration(def, rank) || lvl?.duration || 30, sourceId: caster.id, value: lvl ? this.dataOf(lvl, 4, 0) : 0, art: fx[0]?.path ?? "", fx, buffId });
     },
     grabTree: (caster, def, rank, x, y) => this.grabTree(caster, def, rank, x, y),
     treeNear: (from, x, y, reach) => {
@@ -26957,6 +27029,7 @@ export class SimWorld {
     this.tickDeathReveals(dt); // …and the eyes a body keeps while it falls (issue #126)
     this.tickItemReveals(dt); // …and the ground a Crystal Ball / flare / Far Sight is holding open
     this.tickDelayedEffects(dt); // …and a flare still falling onto it
+    this.tickFlaredShots(); // …and the Mana Flares the tick's enchanted arrows woke
     this.tickIncinerations(dt); // …and a burned body's blast, `Nic6` after it went up
     this.tickMoonstone(dt); // …and the eclipse a Moonstone is holding over the map
     this.tickSoulGems(); // …and the hero a Soul Gem is holding off it
@@ -31453,7 +31526,10 @@ export class SimWorld {
       }
     }
     const orb = pickOrb(candidates);
-    if (orb && orb.lvl.cost > 0) attacker.mana -= orb.lvl.cost; // per-shot cost, spent on the shot
+    if (orb && orb.lvl.cost > 0) {
+      attacker.mana -= orb.lvl.cost; // per-shot cost, spent on the shot
+      this.flaredShots.push({ id: attacker.id, cost: orb.lvl.cost }); // …and a Mana Flare answers it
+    }
     return orb;
   }
 

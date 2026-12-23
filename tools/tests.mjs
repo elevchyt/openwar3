@@ -179,6 +179,7 @@ export const SUITES = {
     "sim-death-blast-test.cjs",
     "sim-dot-kill-test.cjs",
     { file: "sim-stock-abilities-test.cjs", data: true },
+    { file: "sim-mana-flare-test.cjs", data: true },
     { file: "sim-stock-todos-test.cjs", data: true },
     { file: "sim-spell-columns-test.cjs", data: true },
     { file: "sim-custom-map-abilities-test.cjs", data: true },
