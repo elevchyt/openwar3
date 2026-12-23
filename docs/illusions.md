@@ -62,7 +62,7 @@ gives it the timer, the no-corpse death and its vulnerability to Dispel Magic fo
 |---|---|---|
 | deals no damage | `applyDamage` | the ATTACK path. The blow must still **land** — it records the hit so the weapon-on-armour clang fires, **and it is answered** (`noteAttacked` / `revealFoggedAttacker` / `provoke`, the same three `landDamage` runs) before it returns 0. Bailing out early leaves the copies swinging in silence at a camp that never wakes, which identifies them instantly — and lets images scout a camp for free. `landDamage` cannot do it for us: it returns on `amount <= 0` long before `provoke`. |
 | takes 200% | `landDamage` | the true chokepoint. `spellDamage` skips `applyDamage` entirely, and Dispel Magic hitting a summon is exactly the case that must double. |
-| cannot cast | `issueCast` | backstop for triggers/hotkeys/autocast. The command card also emits no ability buttons (`pushAbilityButtons`) — a card full of spells that silently refuse reads as a bug. |
+| cannot cast | `issueCast` | backstop for triggers/hotkeys/autocast. The command card shows its passives alone (`pushAbilityButtons`, *The card* below) — spells that silently refuse read as a bug. |
 | cannot pick up items | `pickUpItem` | every route in (walk-over, right-click, a trigger's `UnitAddItem`) funnels through that one door. |
 | is no shop patron | `isPatron` | a purchase does NOT go through `pickUpItem` — `purchaseItem` writes straight into the buyer's inventory — so the copy was a perfectly good shopper: the gold left the stash and the potion went into a body that cannot drink it and pops 60 seconds later. One predicate, because five callers ask it (the patron list, Select User and its re-validation, the adoption pass, the purchase) and a shop that offers a buyer it will then refuse is the same bug twice. |
 | dies by popping | `kill` → `unsummon` | an illusion never plays a death clip: it is replaced by `unsummonArt` (the buff's `Specialart`). No corpse, no XP — it was only ever a picture. |
@@ -100,20 +100,17 @@ nobody, which is the same reason `playersAreCoAllied` already makes it everyone'
 tell is a viewpoint rule, so this is one predicate rather than three — the wash, the timer and
 the portrait bust all follow it.
 
-**The bar they see is the ORIGINAL's**, not an empty one under a copied level: `IllusionInit.xp`
-carries the hero's experience in, and `mirrorXpToIllusions` (called from `gainXp`, `setHeroXp`,
-`setHeroLevel` and `levelUpIllusion`) keeps it there for the copy's whole 60 seconds. An image
-earns nothing of its own — it is *shown* its hero's. Leave it at the spawn default and the
+**The bar they see starts as the ORIGINAL's**, not an empty one under a copied level:
+`IllusionInit.xp` carries the hero's experience in. Leave it at the spawn default and the
 enemy's panel reads "Level 5 … 0 / 2300" on the copies while the real Blademaster's reads three
-quarters full: the answer the ability exists to hide, printed on their own screen. (The owner
-never sees this bar at all — they get the timer — which is exactly why it is easy to leave
-wrong.)
+quarters full. From then on the two can part — see *Levelling*. (The owner never sees this bar
+at all — they get the timer — which is exactly why it is easy to leave wrong.)
 
 **…and an image is never a SHARER of a kill's experience.** `isHero` is true on a hero's copy (it
 has to be, for the panel), so `awardKillXp` must skip `isIllusion` explicitly, and `gainXp` refuses
 one as well. Counted as a sharer, a Blademaster standing with his three images split every kill four
-ways and banked a quarter of it — and the three quarters went nowhere, because the mirror pass then
-wrote his smaller total back over the copies. Mirror Image made its own caster level *slower*.
+ways and banked a quarter of it: Mirror Image made its own caster level *slower*. What an image is
+paid it is paid on top of its hero's share, off his own gain (`imageXp`).
 
 Nothing in the MPQs carries the tint (`AOmi` declares no colour field); like the ghosting on
 invisible/ethereal units it is a hardcoded engine look.
@@ -128,8 +125,10 @@ gives you the type's defaults, and every one of these would otherwise be a tell.
   Blademasters with four different names.
 - **level** — spawning starts every hero at the unit TYPE's level 1, so a level-5 Blademaster
   would conjure three level-1 copies.
-- **experience** — the bar under that level, and it stays the hero's for the copy's whole life
-  (see *The asymmetry*).
+- **experience** — the bar under that level (see *The asymmetry* and *Levelling*).
+- **hit points** — the original's CURRENT ones: a Death Knight at 35 / 925 is copied at 35
+  (FunnyWarcraft3, "Everything about Wand of Illusion", 2:47; 7:10, 12:05 and 17:00 agree). The
+  footage is of the wand; Mirror Image is taken to be the same.
 - **mana** — the original's pool *after* the cast is paid. (`AOmi`'s cost is spent up front at
   cast commit, so the value read when the sequence starts is already post-cast. Capture it
   **once** rather than at landing, or the images drift apart from each other via regen.)
@@ -165,12 +164,37 @@ other `*BestowAuras` switches (invisible, polymorphed, burrowed, animated, flyin
 
 ### Levelling
 
-Images level with their original (`levelUp` → `levelUpIllusion`), nova and all — a Blademaster
-who dinged while his images stood beside him would otherwise be the only one of the four to
-grow, flash and refill. `illusionOf` carries the link (matching on owner+typeId is a guess that
-breaks the moment a player fields two of a type). An image earns nothing of its own: no skill
-point (it cannot learn or cast) and no `HERO_LEVEL` event, which is the *player's* hero
-levelling and must fire once, not once per copy.
+**A Mirror Image earns its own experience off its hero's kills** (`imageXp`): the same amount, on
+its own bar, with its own "+N", taking nothing from his — and at most ONE level a kill, what is
+over being lost. A level-1 Blademaster who kills a level-10 creep (+800) is 3 and his image 2; the
+next puts them at 5 and 3; after seven, 10 and 8 ("Everything about Wand of Illusion", 1:04-1:42).
+`illusionOf` carries the link (matching on owner+typeId is a guess that breaks the moment a player
+fields two of a type). It gets no skill point (it cannot learn or cast) and raises no `HERO_LEVEL`
+event, which is the *player's* hero levelling. **A WAND's copy of a hero earns nothing at all**
+(1:46-1:50), which is what `IllusionInit.sharesXp` tells apart. A SCRIPT that sets the hero's level
+or experience sets his Mirror Images' with it (`mirrorXpToIllusions`, `levelUpIllusion`); no
+footage shows one.
+
+### What destroys one at a touch
+
+Hex, Polymorph, Charm, Possession and Transmute may each be cast AT an illusion: the mana is paid,
+the copy is gone, and nobody gets anything for it (`SpellApi.popIllusion`). Life Drain and Siphon
+Mana do it about a second into the beam (`tickDrains`). Cripple, Cyclone and Doom do not, and a
+dispel only deals its summon damage, doubled. Control Magic refuses a copy ("Must target summoned
+units.") and the two Staffs have a line for it ("Unable to target illusions."). All of it is from
+"Everything about Wand of Illusion" (0:11-0:45, 9:59-10:46, 12:44, 18:15).
+
+### What of the original's still does nothing
+
+A copy's Amulet of Spell Shield blocks nothing and its Runed Bracers cut nothing
+(`IllusionsGetMagicResist` = 0); a Demolisher copy's Burning Oil burns and hurts nobody; a Lava
+Spawn's copy never splits. But a copy's harmless blow does end a Healing Salve.
+
+### The card
+
+A copy's command card shows the original's PASSIVES and auras, at the ranks they had when it was
+made (`SimUnit.cardRanks`), and nothing that would have to be pressed. The ranks on the copy's own
+abilities stay 0, or its Critical Strike and Evasion would begin to work.
 
 ## Mirror Image's staging
 
@@ -218,6 +242,6 @@ back to the *attack* clip is not something the engine does.)
 - [`computer-plus.md`](./computer-plus.md) § *The Wand of Illusion* — how the improved melee AI
   spends one (the doubles walk into an orange or red creep camp ahead of the party), and why an
   illusion has to be kept out of every reading the army is judged by: it deals no damage, it
-  arrives at full health, it costs no food, and it is meant to die
+  arrives as hurt as the original is, it costs no food, and it is meant to die
 - [`wc3-data-formats.md`](./wc3-data-formats.md) — where each table lives
 - [`REFERENCES.md`](./REFERENCES.md) — the reference index and its per-source gotchas

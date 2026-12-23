@@ -12806,7 +12806,7 @@ export class MapViewerScene {
   private armedAbilityArea(code: string): number {
     const su = this.rts?.selectedSimUnit();
     const ab = su?.abilities.find((a) => a.id === code && a.level >= 1) ?? su?.abilities.find((a) => a.code === code && a.level >= 1);
-    const def = ab ? this.abilities.get(ab.id) : undefined;
+    const def = ab ? this.abilities.get(ab.as ?? ab.id) : undefined;
     // Through `aimArea` rather than off `levelData[…].area` directly, so a spell and an aimed
     // ITEM answer "how big is the circle" the same way (see rts.useInventorySlot) — the
     // Witch Doctor's Healing Ward and the Healing Wards item alike (rts.wardAura).
@@ -17729,10 +17729,14 @@ export class MapViewerScene {
     if (!this.rts) return;
     const su = this.rts.simView.units.get(sel.id);
     if (!su || !this.rts.localCommands(su.id)) return;
-    // A Mirror Image illusion copies the hero's abilities onto its sheet but can't use any
-    // of them, so it doesn't get the buttons at all — a card full of spells that silently
-    // refuse would read as a bug. (issueCast refuses them regardless.)
-    if (su.isIllusion) return;
+    // An ILLUSION's card shows the original's passives and auras, at the ranks they had when it was
+    // made, and none of what it cannot press ("Everything about Wand of Illusion", 3:24-3:34;
+    // SimUnit.cardRanks). issueCast refuses the rest regardless.
+    const sheet = !su.isIllusion
+      ? su.abilities
+      : su.abilities
+          .map((a) => ({ ...a, level: su.cardRanks?.[a.id] ?? a.level }))
+          .filter((a) => (a.def ?? this.abilities.get(a.as ?? a.id))?.target === "passive");
     const active = this.activeCommandId();
     const rootable = su.abilities.some((a) => a.code === "Aroo" && a.level >= 1); // an Ancient
     // The rest of the ACTIVE SUB-GROUP — the units this card speaks for. With four Dryads
@@ -17747,7 +17751,7 @@ export class MapViewerScene {
     }
     // A spellbook's abilities are on ITS page and nowhere else; that page shows nothing but them.
     const bookId = this.cardPage.startsWith("book:") ? this.cardPage.slice(5) : null;
-    for (const ab of su.abilities) {
+    for (const ab of sheet) {
       if (ab.level < 1) continue; // unlearned hero abilities don't show as buttons
       if (bookId ? ab.book !== bookId : ab.book) continue;
       // An ability can be gated by an upgrade — `[Adef] Requires=Rhde` (Defend), `[Acmg]
@@ -17795,7 +17799,7 @@ export class MapViewerScene {
       // a plain `BlzUnitDisableAbility` leaves the button on the card, drawn unavailable below.
       if (this.rts.simView.scriptHidden(ab)) continue;
       const scriptOff = this.rts.simView.scriptDisabled(ab);
-      const def = ab.def ?? this.abilities.get(ab.id); // the unit's own instance, if a script rewrote it
+      const def = ab.def ?? this.abilities.get(ab.as ?? ab.id); // the unit's own instance, if a script rewrote it
       if (!def) continue;
       // The shop's machinery — the counter, Purchase Item, Sell Items, Sell Units — is never a
       // button, however a map grants it (SHOP_MACHINERY_CODES).
@@ -19670,6 +19674,7 @@ export class MapViewerScene {
         if (simId === null) continue;
         const su = world.units.get(simId);
         if (su && s.factory) su.factory = { ...s.factory }; // …and it starts work on this step
+        if (su && s.split) su.split = { ...s.split }; // a Lava Spawn, counting to its next split
         if (su && s.clockBuff) su.timedLifeBuff = s.clockBuff; // what its life bar is labelled with
         if (su) su.unsummonArt = s.unsummonArt; // how it leaves when its time is up
         if (su && summonLeft > 0) {

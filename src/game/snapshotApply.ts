@@ -1,4 +1,4 @@
-import type { SimItem, SimUnit, ShopStock, SimProjectile, SimCorpse, FallenHero, HeldAbilityState } from "../sim/world";
+import type { SimAbility, SimItem, SimUnit, ShopStock, SimProjectile, SimCorpse, FallenHero, HeldAbilityState } from "../sim/world";
 import type { AbilityDef, AbilityWrite } from "../data/abilities";
 import { decodeStockTime, type BuildingSnapshot, type UnitSnapshot, type WorldSnapshot } from "./snapshot";
 
@@ -36,6 +36,8 @@ export interface ApplyWorld {
   adoptHeldAbilityState?(itemEntity: number, state: HeldAbilityState | undefined): void;
   /** `SimWorld.abilityRowFromWrites` — a unit's own ability row rebuilt from the host's writes. */
   abilityRowFromWrites?(abilId: string, writes: readonly AbilityWrite[], prev?: AbilityDef): AbilityDef | undefined;
+  /** `SimWorld.applyEngineering` — which upgraded rows a Tinker's abilities are played by. */
+  applyEngineering?(u: { abilities: SimAbility[] }): void;
   /** In-flight missiles, upserted like items: present = written, absent = gone. Optional so
    *  the stub worlds tests pass keep compiling; the real `SimWorld` always has it. */
   readonly projectiles?: Map<number, SimProjectile>;
@@ -326,6 +328,7 @@ export function applyWorldSnapshot(world: ApplyWorld, snap: WorldSnapshot, creat
     // The rows this record rebuilt last payload, kept while the host's writes are unchanged.
     const ownRows = s.abilityWrites && world.abilityRowFromWrites ? new Map(u.abilities.filter((a) => a.def).map((a) => [a.id, a.def!])) : null;
     writeUnitSnapshot(u, s);
+    world.applyEngineering?.(u); // the Tinker's upgraded rows, which the wire does not carry
     if (ownRows && s.abilityWrites) {
       for (const { id, writes } of s.abilityWrites) {
         const ab = u.abilities.find((a) => a.id === id);

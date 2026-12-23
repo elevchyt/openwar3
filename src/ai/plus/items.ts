@@ -152,8 +152,8 @@ const USE_OF: Readonly<Record<string, Use>> = {
   // what it buys is not a percentage: an illusion is another body in the line, it is what the
   // camp swings at instead of the hero, and it hurts nothing — so the whole of its value is
   // being in front of the party when the blows start landing. `targs1` is "ground,air,friend,
-  // self", so it is aimed at one of OURS (see `toCopy`), and the copy arrives at full hit
-  // points however hurt the original is (docs/illusions.md `initIllusion`).
+  // self", so it is aimed at one of OURS (see `toCopy`), and the copy arrives with the hit
+  // points the original has left (docs/illusions.md `initIllusion`).
   AIil: "illusion",
 
   // --- make the fight better ----------------------------------------------------------------
@@ -2673,10 +2673,10 @@ export class PlusItems {
    *
    * `[AIil] targs1` is "ground,air,friend,self", so the double is made of one of OUR SIDE's —
    * an ally's Tauren as readily as our own, since the sim answers `friend` with `hostile` (file
-   * header, fact 4) and the copy is OURS however it was made. It arrives at FULL hit points
-   * however hurt the original is (`initIllusion`, docs/illusions.md). What the double is FOR is soaking blows that would otherwise land on the
-   * party — it deals no damage at all — so the only thing worth reading is how much punishment
-   * the copy can stand, which is `maxHp` and not the original's current health.
+   * header, fact 4) and the copy is OURS however it was made. It arrives with the
+   * hit points the original has LEFT (`initIllusion`, docs/illusions.md). What the double is FOR
+   * is soaking blows that would otherwise land on the party — it deals no damage at all — so the
+   * only thing worth reading is how much punishment the copy can stand: the original's `hp`.
    *
    * It takes DOUBLE damage (`DataB` = 2), which does not change the ordering: twice the hit
    * points is still twice the blows absorbed. A Tauren's copy outlasts a Tauren Chieftain's, so
@@ -2692,7 +2692,7 @@ export class PlusItems {
     for (const o of friends) {
       if (o.building || o.isPeon || o.isIllusion || o.hp <= 0) continue;
       if (range > 0 && Math.hypot(o.x - u.x, o.y - u.y) > range) continue;
-      if (o.maxHp > best.maxHp) best = o;
+      if (o.hp > best.hp) best = o;
     }
     return best;
   }

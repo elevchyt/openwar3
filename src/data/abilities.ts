@@ -225,6 +225,11 @@ export interface BuffDef {
    *  nearly all). Mana Flare's is the one that matters: `[Bmfl] LightningEffect = MFPB` is the
    *  bolt from the Faerie Dragon to the enemy whose cast it punishes. */
   lightning: string;
+  /** `Missileart` / `Missilespeed` / `Missilearc` — what a buff THROWS: `[BNlm]`'s is a Lava
+   *  Spawn's other half on its way out (SimWorld.tickSplit). "" / 0 for nearly all. */
+  missileArt: string;
+  missileSpeed: number;
+  missileArc: number;
 }
 
 /** The two rows one buff is read from: its `[B….]` section in the AbilityFunc files (art,
@@ -249,6 +254,9 @@ export function buffDefOf(id: string, { f, s, bareTip }: BuffSource): BuffDef {
     loop: f ? str(f, "Effectsoundlooped") : "",
     suffix: s ? str(s, "EditorSuffix") : "",
     lightning: f ? str(f, "LightningEffect").split(",")[0].trim().toUpperCase() : "",
+    missileArt: f ? mdlPath(str(f, "Missileart").split(",")[0]) : "",
+    missileSpeed: f ? Number(str(f, "Missilespeed")) || 0 : 0,
+    missileArc: f ? parseFloat(str(f, "Missilearc").split(",")[0]) || 0 : 0,
   };
 }
 

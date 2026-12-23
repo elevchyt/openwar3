@@ -178,7 +178,7 @@ console.log("\nrows a later patch wrote reach The Frozen Throne's melee tables a
   overlay({ CanInterruptByZeroDurationBuffs: "0" });
   check("…unless the map's own war3mapMisc.txt turns it off", G.engineNum("CanInterruptByZeroDurationBuffs"), 0);
   overlay(null);
-  check("the Definitive Edition's crit rows are declared but read by nothing", [G.miscKeyIsRead("BaseMeleeCritDamage"), G.miscKeyIsRead("IllusionsGetMagicResist")], [false, false]);
+  check("the Definitive Edition's crit rows are declared but read by nothing; the illusions' magic resist is read", [G.miscKeyIsRead("BaseMeleeCritDamage"), G.miscKeyIsRead("IllusionsGetMagicResist")], [false, true]);
 }
 
 console.log("\nMISC_UNREAD matches the source");

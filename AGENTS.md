@@ -985,7 +985,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   out from an ORANGE or RED creep camp, the body is STOPPED where it stands, and only the copies
   walk in — exempt from cohesion, because being in front is the whole job. The trap beside it is
   that an illusion is a PICTURE of the army and belongs in NONE of the readings the squad is
-  judged by (`isCopy`): it deals no damage, arrives at full health, costs no food and is MEANT to
+  judged by (`isCopy`): it deals no damage, arrives as hurt as the original is, costs no food and is MEANT to
   die, so counting it prices the party for a camp it cannot take and makes the vanguard popping
   read as the army breaking. It DOES shop and drink
   ([`plus/items.ts`](src/ai/plus/items.ts)). A race's OPENING buy (`RACE_FIRST` — the orc's two

@@ -2023,7 +2023,7 @@ export class PlusCaster {
       const heals = friendly || (polarity && !this.view.hostile(t));
       const half: Role = polarity ? (heals ? "heal" : "nuke") : role;
       if (t.building && !heals) continue;
-      // A COPY IS NOT SOMEBODY TO HEAL. An illusion deals no damage, arrives at full health and
+      // A COPY IS NOT SOMEBODY TO HEAL. An illusion deals no damage, arrives as hurt as it was made and
       // is meant to die (docs/illusions.md), so mana spent putting hit points back into one is
       // mana spent on a picture. Only the friendly half needs saying: hitting a copy is fine,
       // and is often the whole point of the enemy having made it.

@@ -4,7 +4,7 @@ import { resistsLikeHero } from "./targeting";
 import { corpseNeed, corpseReach } from "./corpses";
 import { slowedAttack, slowedMove, STACK_KILLUNIT } from "./orbs";
 import { snapBody } from "./orient";
-import type { SimUnit, SimBuff, BuffKind, ClaimedCorpse, CorpseClaim, EffectAnim } from "./world";
+import type { SimUnit, SimBuff, BuffKind, ClaimedCorpse, CorpseClaim, EffectAnim, LavaSplit } from "./world";
 
 // Spell effect handlers, dispatched on an ability's base `code` (data/abilities).
 // This is the modular seam: the sim executes a cast by looking up the handler for
@@ -115,11 +115,16 @@ export interface SpellApi {
   /** Let a salvo of `count` rockets go at the circle, one at a time, and answer how long until the
    *  first of them LANDS — SimWorld.fireSalvo. */
   fireSalvo(caster: SimUnit, def: AbilityDef, x: number, y: number, area: number, count: number): number;
+  /** Destroy `t` if it is an ILLUSION, and say whether it was one. Hex, Polymorph, Charm and
+   *  Possession may all be cast at a copy, cost what they cost and leave nothing of it; nobody is
+   *  credited with a kill ("Everything about Wand of Illusion", 0:20-0:45, 9:59, 10:20). The two
+   *  drains do it a second into the beam (SimWorld.drainTransfer). */
+  popIllusion(t: SimUnit): boolean;
   /** Throw a Pocket Factory at the spot — SimWorld.startFactory. */
   startFactory(caster: SimUnit, def: AbilityDef, rank: number, x: number, y: number): void;
   /** This unit has already gone off: its death sets off no second blast (SimWorld.deathBlast). */
   spendBlast(u: SimUnit): void;
-  requestSummon(unitId: string, x: number, y: number, facing: number, owner: number, team: number, durationSec: number, sourceId: number, art?: { summon: string; unsummon: string }, atPoint?: boolean, bound?: boolean, cloakAfter?: number, tornado?: boolean): void;
+  requestSummon(unitId: string, x: number, y: number, facing: number, owner: number, team: number, durationSec: number, sourceId: number, art?: { summon: string; unsummon: string }, atPoint?: boolean, bound?: boolean, cloakAfter?: number, tornado?: boolean, more?: SummonExtras): void;
   /**
    * TAKE up to `max` corpses within `radius` — the one door onto the corpse pool, shared by
    * every ability that spends bodies (see sim/corpses.ts for the family and the filter).
@@ -386,6 +391,13 @@ export interface RevealOptions {
   follow?: number; // unit id the circle rides on (0 = a fixed point)
   untilBuffGone?: string; // buff GROUP whose loss ends the reveal early
   delay?: number; // seconds before it opens (a flare is in the air for `Fla2` first)
+}
+
+/** What a summon is beyond a unit on a clock (SpellApi.requestSummon). */
+export interface SummonExtras {
+  /** On a clock, and no SUMMON to anything that asks (SummonRequest.notSummon). */
+  notSummon?: boolean;
+  split?: LavaSplit;
 }
 
 /** See SpellApi.createIllusion. */
@@ -2780,7 +2792,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // `AChx` shares the code and lands here too.
   AOhx: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t) return;
+    if (!t || api.popIllusion(t)) return;
     const lvl = def.levelData[rank - 1];
     api.hexUnit(t, lvl, { kind: "hex", group: "hex", timeLeft: dur(lvl, t) || 4, sourceId: caster.id, ...fx(def) });
   },
@@ -2789,7 +2801,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // two refresh each other rather than stacking two critters on one unit.
   Aply: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t) return;
+    if (!t || api.popIllusion(t)) return;
     const lvl = def.levelData[rank - 1];
     api.hexUnit(t, lvl, { kind: "hex", group: "hex", timeLeft: dur(lvl, t) || 60, sourceId: caster.id, ...fx(def) });
   },
@@ -4037,7 +4049,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // whether both bodies are still standing when it arrives.
   Aps2: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t) return;
+    if (!t || api.popIllusion(t)) return;
     const lvl = lv(def, rank);
     const cap = d(lvl, 0, 5);
     if (t.isHero || (t.isCreep && t.level > cap)) return;
@@ -4069,7 +4081,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const t = api.getUnit(ctx.targetId);
     // The level cap is a CREEP's, and `targetError` keeps it (creepLevel): a player's Frost Wyrm and a
     // Mountain Giant with no skin, both level 6, are charmed ("Everything about Charm", 2:10, 10:28).
-    if (!t || t.isHero) return;
+    if (!t || api.popIllusion(t) || t.isHero) return;
     keepAbilities(api, t);
     api.changeOwner(t, caster.owner, caster.team);
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
@@ -4192,7 +4204,15 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   AEst: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
   // Summon Lava Spawn (Firelord) — one lava spawn beside the caster, the Water Elemental's
   // way (instant order `slimemonster`; no target, see data/abilities.ts).
-  ANlm: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
+  // …and it comes apart as it fights (SimWorld.tickSplit).
+  ANlm: (api, caster, def, rank) => {
+    const lvl = lv(def, rank);
+    if (!lvl.summon) return;
+    for (let i = 0; i < Math.max(1, Math.round(d(lvl, 0, 1))); i++) {
+      api.requestSummon(lvl.summon, caster.x, caster.y, caster.facing, caster.owner, caster.team, summonLife(lvl), caster.id, summonArt(def), false, false, undefined, undefined,
+        { split: { abilityId: def.id, rank, generation: 1, attacks: 0, left: 0 } });
+    }
+  },
   // Serpent Ward (Shadow Hunter) — a stationary attack ward at the point.
   AOwd: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true }, ctx),
   // Tornado (Naga, ult) — a roaming tornado at the point, which nothing can hurt (SimUnit.tornado).
@@ -4212,7 +4232,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const art = summonArt(def);
     ids.forEach((id, i) => {
       const facing = caster.facing + (i - (ids.length - 1) / 2) * 0.5; // fanned as summonMany does
-      api.requestSummon(id, caster.x, caster.y, facing, caster.owner, caster.team, life, caster.id, art, false, false);
+      // No summons, for all their clock: a Disenchant over the three takes nothing off Storm and
+      // Fire ("Everything about Dispelling Summons", 2:31).
+      api.requestSummon(id, caster.x, caster.y, facing, caster.owner, caster.team, life, caster.id, art, false, false, undefined, undefined, { notSummon: true });
     });
   },
   // Phoenix (Blood Mage, ult) — summon a phoenix beside the caster.
@@ -4695,7 +4717,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // costs no charge).
   AIco: (api, caster, def, _rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t || t.isHero) return;
+    if (!t || api.popIllusion(t) || t.isHero) return;
     keepAbilities(api, t);
     api.changeOwner(t, caster.owner, caster.team);
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);

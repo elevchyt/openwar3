@@ -10024,7 +10024,7 @@ export class RtsController {
       summonSecondsLeft: Math.max(0, Math.ceil(u.summonLeft)),
       // A script's clock is labelled with the buff it named — `[Btlf] Bufftip=Timed Life`
       // (NeutralAbilityStrings.txt) for the generic one — read from the table, not typed here.
-      summonLabel: (u.raisedBy && this.abilities.get(u.raisedBy)?.name) || (u.timedLifeBuff && this.abilities.buff(u.timedLifeBuff)?.name) || "Summoned Unit",
+      summonLabel: (u.raisedBy && this.abilities.get(u.raisedBy)?.name) || this.clockLabel(u.timedLifeBuff) || "Summoned Unit",
       isRaised: u.raisedBy !== "",
       summonFrac: u.summonMax > 0 ? Math.max(0, Math.min(1, u.summonLeft / u.summonMax)) : 0,
       // …and the same bar for a TIMED ALTERNATE FORM, which is the same fact about the unit:
@@ -10079,6 +10079,14 @@ export class RtsController {
       name: p.nameOverride ?? def?.name ?? p.typeId,
       desc: def ? this.tipText(def.description) : "",
     };
+  }
+
+  /** The words over a unit's life bar: the name of the buff its clock runs under (`[BNin] Bufftip` =
+   *  "Infernal", `[BFig]` = "Summoned Unit", `[Btlf]` = "Timed Life"), or "" where the row names
+   *  none — `BuffDef.name` answers its own id then. */
+  private clockLabel(buffId: string): string {
+    const name = buffId ? this.abilities.buff(buffId)?.name ?? "" : "";
+    return name === buffId ? "" : name;
   }
 
   /** Active buffs/auras/debuffs on a unit, resolved to the icon + name + tooltip the info

@@ -567,6 +567,10 @@ export interface SimAbility {
   level: number; // current rank (0 = unlearned hero ability, ≥1 = active)
   cooldownLeft: number; // seconds until castable again
   autocastOn: boolean; // autocast toggle (Heal/Slow/…)
+  /** The row this ability is PLAYED by while another replaces its own — the Tinker's Pocket Factory
+   *  is `ANsy` on the sheet and `ANs2` in effect at rank 2 of Engineering Upgrade
+   *  (SimWorld.applyEngineering). Derived, and never on the wire: a client derives it too. */
+  as?: string;
   /** Put on the sheet by a CARRIED item rather than by the unit's type or a trigger — the Cloak
    *  of Shadows' Shadow Meld (see `syncCarriedAbilities`), taken off again with the item. Host
    *  bookkeeping only: it does not cross the wire, and nothing but the sync reads it. */
@@ -928,12 +932,27 @@ export interface IllusionInit {
   properName: string; // the original's given name
   mana: number; // the original's pool after the cast was paid
   level: number; // the original's hero level
-  xp: number; // the original's experience — a copy shares its hero's bar, it earns none of its own
+  xp: number; // the original's experience as the copy is made
+  hp: number; // the original's CURRENT hit points: a Death Knight at 35 / 925 is copied at 35 ("Everything about Wand of Illusion", 2:47)
+  /** MIRROR IMAGE only: the copy earns experience of its own off its hero's (SimWorld.imageXp).
+   *  A wand's copy of a hero earns nothing at all ("Everything about Wand of Illusion", 1:46). */
+  sharesXp: boolean;
+  /** The ranks of the original's abilities, for the copy's command card (SimUnit.cardRanks). */
+  ranks: Record<string, number>;
   baseStr: number; // base attributes INCLUDING permanent tome gains
   baseAgi: number;
   baseInt: number;
   baseMaxHp: number; // includes Manual of Health
   inventory: ({ itemId: string; charges: number } | null)[]; // what it is seen carrying
+}
+
+/** Where a Lava Spawn is on the way to its next split (SimWorld.tickSplit). */
+export interface LavaSplit {
+  abilityId: string;
+  rank: number;
+  generation: number; // 1 = the one the Firelord summoned
+  attacks: number; // blows thrown since it was made or last split
+  left: number; // seconds until it splits, once it has thrown enough of them; 0 = not yet
 }
 
 /** A unit a spell asked to be brought into the world this tick. The sim owns no model
@@ -1059,6 +1078,8 @@ export interface SummonRequest {
   factory?: FactoryState;
   /** The buff its timed life is shown as (SimUnit.timedLifeBuff), where the row lists one for it. */
   clockBuff?: string;
+  /** A Lava Spawn, which comes apart as it fights (SimUnit.split). */
+  split?: LavaSplit;
   /** It came out of this unit's factory: it goes to that unit's rally point as it arrives. */
   rallyFrom?: number;
   /** A LOCUST of `sourceId`'s Locust Swarm: it comes out of the Crypt Lord exactly where he
@@ -3049,6 +3070,14 @@ export interface SimUnit {
    *  be findable FROM their original — they level with it — and matching on owner+typeId
    *  would be a guess that quietly breaks the moment a player fields two of the same type. */
   illusionOf: number;
+  /** A Mirror Image, which earns experience beside its hero (IllusionInit.sharesXp). */
+  sharesXp?: boolean;
+  /** An illusion's command card shows the original's PASSIVES and auras at the ranks they had when
+   *  the copy was made ("Everything about Wand of Illusion", 3:24-3:34). For the card alone: the
+   *  copy's own abilities stay at rank 0, or its Critical Strike and Evasion would start to work. */
+  cardRanks?: Record<string, number>;
+  /** A Lava Spawn's count toward its next split; absent on everything else, its copies included. */
+  split?: LavaSplit;
   /** A MERCENARY: a non-hero unit a shop SOLD this player (a Mercenary Camp's Troll Shadow
    *  Priest, a Goblin Laboratory's Zeppelin). It arrives with every ability it owns live — the
    *  creep rows carry the racial research's `Requires` (`[ACdm] Requires=Resi`, Abolish Magic
@@ -3923,6 +3952,13 @@ const REBIRTH_MATCH_RADIUS = 128;
 const REBIRTH_MATCH_WINDOW = 2;
 /** `[BIrb] Effectart` in Units\ItemAbilityFunc.txt — the fallback if the buff row is missing. */
 const REBIRTH_ART = "Abilities\\Spells\\Orc\\FeralSpirit\\feralspiritdone.mdl";
+/** The enemy's own abilities that may be aimed at an INVULNERABLE unit (SimWorld.targetError). */
+const AIMS_AT_INVULNERABLE: ReadonlySet<string> = new Set(["Aprg", "Aadm"]);
+
+/** How far from itself a splitting Lava Spawn throws the other half (tickSplit). No column says;
+ *  this is ours, a body's width clear of it. */
+const SPLIT_THROW = 128;
+
 /** What a Pulverize looks like where it lands: War Stomp's own burst (`[AOws] Casterart`), the
  *  ground cracking under the unit that was struck. The ENGINE's, not the data's — no build's
  *  `[Awar]` row (1.07 to 3.0.1, OrcAbilityFunc.txt / AbilitySkin.txt) names any art, and a map
@@ -16861,6 +16897,7 @@ export class SimWorld {
         item.str += val(2);
       }
     }
+    this.applyEngineering(u);
     const upg = this.upgradeBonuses(u);
     // `rlev` (sumUpgradeBonuses): a research that sets an ability's level — 1.32's upgrade badges.
     for (const [abilityId, level] of upg.abilityLevels) {
@@ -16983,6 +17020,12 @@ export class SimWorld {
       else if (b.kind === "invuln") invuln = true;
       else if (b.kind === "magicImmune") magicImmuneBuff = true; // Anti-magic Potion's 15 seconds
       else if (b.kind === "maxHp") maxHpBonus += b.value; // Metamorphosis' alternate-form pool
+    }
+    // Engineering Upgrade's own gift: DataB attack damage (the green +2 / +4 / +6) and DataA walk.
+    const engineering = this.unitPassiveLevel(u, "ANeg");
+    if (engineering) {
+      damageBonus += this.dataOf(engineering, 1, 0);
+      moveBonus += this.dataOf(engineering, 0, 0);
     }
     for (let i = 0; i < paceCount; i++) {
       moveBonus += paceMove[i];
@@ -17264,7 +17307,8 @@ export class SimWorld {
     // The two carried damage cuts (Runed Bracers, Arcanite Shield). Derived like every other
     // item stat; spent at the two places the damage they name arrives — spellDamage and the
     // ranged half of dealDamage.
-    u.magicReduction = item.magicReduction;
+    // …and a copy's Runed Bracers cut nothing ("Everything about Wand of Illusion", 5:42).
+    u.magicReduction = u.isIllusion && !engineNum("IllusionsGetMagicResist") ? 0 : item.magicReduction;
     u.rangedReduction = item.rangedReduction;
     // …and the one worn by the UNIT rather than carried: Elune's Grace (see pierceTaken). The
     // unit's own ability list only — `passiveLevelData` would fall back on the inventory and
@@ -17713,8 +17757,34 @@ export class SimWorld {
   // nothing is copied up front, and every reader asks through one of these two.
 
   /** The row a unit's ability entry answers with: its own copy if a script has written one. */
-  abilityDefOf(ab: { id: string; def?: AbilityDef }): AbilityDef | undefined {
-    return ab.def ?? this.abilities?.get(ab.id);
+  abilityDefOf(ab: { id: string; as?: string; def?: AbilityDef }): AbilityDef | undefined {
+    return ab.def ?? this.abilities?.get(ab.as ?? ab.id);
+  }
+
+  /**
+   * ENGINEERING UPGRADE (`ANeg`, the Tinker's): "Improves other Tinker abilities". How is in its own
+   * row — DataC..DataF at each rank are pairs `old,new`: `ANsy,ANs1` at rank 1, `ANs1,ANs2` at rank
+   * 2 — so an ability is played by the row its chain has reached (SimAbility.as): Pocket Factory
+   * builds every 4.5 / 3.5 / 3 s, Cluster Rockets cover 230 / 260 / 290, Robo-Goblin and Demolish
+   * give more ("Everything about Engineering Upgrade", 0:45-2:37). Its other half, damage and
+   * speed, is in recomputeStats. Public for a LAN client, which derives the same rows for its card.
+   */
+  applyEngineering(u: { abilities: SimAbility[] }): void {
+    const eng = u.abilities.find((a) => a.code === "ANeg");
+    if (!eng) return;
+    const rows = this.abilityDefOf(eng)?.levelData ?? [];
+    for (const ab of u.abilities) {
+      if (ab === eng) continue;
+      let id = ab.id;
+      for (const row of rows.slice(0, eng.level)) {
+        for (let i = 2; i <= 5; i++) {
+          const [from, to] = (row.dataStr[i] ?? "").split(",").map((s) => s.trim());
+          if (from === id && to && this.abilities?.get(to)) { id = to; break; }
+        }
+      }
+      if (id !== ab.id) ab.as = id;
+      else if (ab.as) delete ab.as;
+    }
   }
 
   /** Per-ITEM ability rows a script has rewritten, keyed by the item's ENTITY id — which the item
@@ -19284,7 +19354,6 @@ export class SimWorld {
     // and a meal RIDES with its Kodo (tickDevour), so every autocast in reach found it there and
     // spent its Curse and its Slow on a Footman in a belly.
     if (isOffField(target) && target.id !== caster.id) return SILENT_REFUSAL;
-    if (target.invulnerable && this.hostile(caster, target)) return "Notinvulnerable";
     // Magic Immunity — "That unit is immune to magic." It refuses every spell of the ENEMY's,
     // and its own side's BUFFS (IMMUNE_REFUSES_BUFF, spells.ts): no Storm Bolt on a Spell
     // Breaker, and no Bloodlust either. Its own side's heals still land. Measured with
@@ -19292,8 +19361,21 @@ export class SimWorld {
     // be an ally's). See MAGIC_IMMUNE_EXEMPT for the dispels the engine lets through regardless.
     if (target.magicImmune && !aimsPastImmunity(code)
       && (this.hostile(caster, target) || immuneToBuff(caster, target, code))) return "Immunetomagic";
+    // …and it speaks before invulnerability does: an enemy Owl Scout, which is both, is "immune to
+    // magic" ("Everything about Dispelling Summons", 0:36).
+    //
+    // PURGE may be aimed at an invulnerable enemy — a Spirit of Vengeance is slowed by one and
+    // loses nothing (0:47) — and Abolish Magic's row names `invu` the same way. The other rows
+    // that name it are left refused: no footage shows one of them landing.
+    if (target.invulnerable && !(AIMS_AT_INVULNERABLE.has(code) && targetFlagSet(flags).has("invu")) && this.hostile(caster, target)) return "Notinvulnerable";
     const flagError = this.targetAllowed(caster, target, flags);
-    if (flagError !== null) return flagError;
+    if (flagError !== null) {
+      // Dark Ritual and Death Pact tell a Doom Guard's owner that they need an UNDEAD, not that
+      // they cannot take a hero, which is what its Resistant Skin reads as ("Everything about
+      // Summoning Items", 3:53).
+      const undead = (flagError === "Nohero" || flagError === "Resistantskin") && !target.isHero && targetRulesOf(code).find((r) => r.kind === "undeadClass");
+      return undead && !this.undeadClassified(target) ? undead.error : flagError;
+    }
     // A WARD is a kind of its own, and an OPT-IN one: `ward` is a Targets Allowed word beside
     // air/ground/structure (`UI\UnitEditorData.txt` [targetList] 03=ward), and the 46 stock rows
     // that may touch a ward all SAY so — the dispels, Purge, Detonate, the orb items. A row that
@@ -19362,6 +19444,7 @@ export class SimWorld {
    */
   creepPurgeRefused(u: SimUnit, code: string, t: SimUnit): boolean {
     if (!u.isCreep || code !== "Aprg") return false;
+    if (t.invulnerable) return true; // legal (targetError), and worth nothing to it
     if (!this.attackingCreeps(t)) return true;
     return t.buffs.some((b) => b.group === "lightningshield"
       && (this.units.get(b.sourceId) ?? this.shieldCasters.get(b.sourceId))?.isCreep === true);
@@ -19391,12 +19474,13 @@ export class SimWorld {
           break;
         case "notSummon":
           if (rule.copies && target.isIllusion) break;
+          if (target.isIllusion && rule.illusion) return rule.illusion;
           if (target.isSummon || target.isIllusion) return rule.error;
           break;
         case "summonOnly":
           // A summon with no clock is one too: a Carrion Beetle can be taken. A resurrected Footman is
           // on nobody's clock and nobody's summon ("Everything about Control Magic", 1:11, 2:38).
-          if (!target.isSummon && target.summonLeft <= 0) return rule.error;
+          if ((!target.isSummon && target.summonLeft <= 0) || target.isIllusion) return rule.error;
           break;
         case "moveable":
           if (!target.building && target.baseSpeed <= 0) return rule.error;
@@ -21238,6 +21322,7 @@ export class SimWorld {
       if (autocastOutOfReach(u, t, range)) continue;
       if (this.targetError(u, t, def.targetFlags, def.code) !== null) continue;
       const ours = !this.hostile(u, t);
+      if (!ours && t.invulnerable) continue; // legal (targetError), and worth nothing to it
       if (!worthDispelling(t, this.units, ours, true)) continue;
       const score = -Math.hypot(t.x - u.x, t.y - u.y);
       if (score > bestScore) { bestScore = score; best = t; }
@@ -21571,7 +21656,7 @@ export class SimWorld {
    *  — the same buff, told apart by whether the holder is still carrying an amulet. */
   private consumeSpellShield(caster: SimUnit, targetId: number): boolean {
     const t = this.units.get(targetId);
-    if (!t || t === caster || !t.buffs.some((b) => b.kind === "spellShield")) return false;
+    if (!t || t === caster || t.isIllusion || !t.buffs.some((b) => b.kind === "spellShield")) return false; // a copy's Amulet blocks nothing ("Everything about Wand of Illusion", 5:27)
     if (!this.hostile(caster, t)) return false;
     t.buffs = t.buffs.filter((b) => b.kind !== "spellShield");
     const amulet = this.itemAbility(t, "ANss");
@@ -21643,7 +21728,7 @@ export class SimWorld {
       // "will keep draining mana until the target is at a distance of 80[0]… If the enemy
       // passes out of range, the spell will end prematurely."
       const lvl = d.levelData[Math.max(1, rank) - 1];
-      this.drains.push({ code, casterId: caster.id, targetId: ctx.targetId, leash: lvl && Number.isFinite(lvl.area) ? lvl.area : 0 });
+      this.drains.push({ code, casterId: caster.id, targetId: ctx.targetId, leash: lvl && Number.isFinite(lvl.area) ? lvl.area : 0, age: 0 });
     }
   }
 
@@ -21660,7 +21745,7 @@ export class SimWorld {
    *
    *  A channel that simply ran out is not an interrupt: `channelLeft` has reached 0 and the
    *  buffs expire on their own clock the same tick, so they are left alone. */
-  private drains: Array<{ code: string; casterId: number; targetId: number; leash: number }> = [];
+  private drains: Array<{ code: string; casterId: number; targetId: number; leash: number; age: number }> = [];
 
   /**
    * Spend an Anti-magic Shell's pool against incoming SPELL damage and return what is left to
@@ -22285,6 +22370,10 @@ export class SimWorld {
       // The leash is measured the way the cast range was (castGap, hull to hull), so a link
       // made at the edge of `Rng1` has exactly `Area1 - Rng1` of slack before it snaps.
       const leashed = !caster || !target || dr.leash <= 0 || this.castGap(caster, target.x, target.y, target) <= dr.leash;
+      // An ILLUSION at the end of a Life Drain or a Siphon Mana is destroyed about a second into
+      // the beam ("Everything about Wand of Illusion", 0:11-0:17).
+      dr.age += dt;
+      if (channelling && target?.isIllusion && dr.code === "AHdr" && dr.age >= 1 && target.hp > 0 && this.hostile(caster, target)) this.kill(target);
       if (channelling && target && target.hp > 0 && leashed && this.drainTransfer(dr.code, caster, target, dt)) {
         this.drains[w++] = dr; // still draining
         continue;
@@ -22562,7 +22651,7 @@ export class SimWorld {
    *  a kill, a tome, a Fountain — takes the default and flashes. `byScript` is `AddHeroXP`:
    *  a jump of several levels raises ONE hero-level event (see setHeroLevel). */
   gainXp(hero: SimUnit, amount: number, isCreep = false, eyeCandy = true, byScript = false): void {
-    // An image never banks experience of its own — it is shown its hero's (mirrorXpToIllusions).
+    // An image is paid through its hero and never by itself (imageXp).
     // `SuspendHeroXP` is read HERE and nowhere else: it stops the crediting, not the levelling,
     // so `SetHeroLevel` on a suspended hero still works and the bar keeps what it had.
     if (!hero.isHero || hero.isIllusion || hero.xpSuspended || hero.level >= MAX_HERO_LEVEL() || amount <= 0) return;
@@ -22570,7 +22659,7 @@ export class SimWorld {
     const fromLevel = hero.level;
     hero.xp += amount;
     while (hero.level < MAX_HERO_LEVEL() && hero.xp >= xpToReachLevel(hero.level + 1)) {
-      this.levelUp(hero, eyeCandy, !byScript);
+      this.levelUp(hero, eyeCandy, !byScript, byScript);
       // WC3: once a hero reaches a level where creeps grant no XP (HeroFactorXP=0 at
       // level 5+), any surplus that a creep kill pushed past the threshold is dropped
       // — the overshoot came from a creep and must not count (issue #30). The bar sits
@@ -22584,18 +22673,43 @@ export class SimWorld {
     // Experience Gained, and Hero Score with it (sim/matchStats.ts) — what the bar actually
     // moved, so a creep's dropped overshoot is not counted.
     this.stats.xp(hero.owner, hero.xp - before);
-    this.mirrorXpToIllusions(hero);
+    if (byScript) this.mirrorXpToIllusions(hero);
+    else this.imageXp(hero, hero.xp - before, eyeCandy);
   }
 
-  /** Keep a hero's images on his experience bar. An illusion earns nothing of its own, but it
-   *  SHOWS his bar (docs/illusions.md — the panel's hero branch, not the summon timer), so a
-   *  kill that moves the hero's bar and not his copies' would let an enemy read the real one
-   *  off the four panels. Same walk `levelUp` makes, and for the same reason. */
+  /** The living Mirror Images of a hero: the copies whose experience has to do with his. */
+  private *imagesOf(hero: SimUnit): Generator<SimUnit> {
+    for (const im of this.units.values()) if (im.isIllusion && im.sharesXp && im.illusionOf === hero.id && im.hp > 0) yield im;
+  }
+
+  /**
+   * What a hero is paid, each of his Mirror Images is paid as well: on its own bar, with its own
+   * "+N" over its head, taking nothing from his — and it climbs at most ONE level a kill. A
+   * level-1 Blademaster who kills a level-10 creep (+800) is level 3 and his image 2; the next
+   * puts him at 5 and it at 3; after seven he is 10 and it is 8 ("Everything about Wand of
+   * Illusion", 1:04-1:42). What the one level does not use is lost: the bar stops at the next.
+   */
+  private imageXp(hero: SimUnit, amount: number, eyeCandy: boolean): void {
+    if (!hero.isHero || amount <= 0) return;
+    for (const im of this.imagesOf(hero)) {
+      if (im.level >= MAX_HERO_LEVEL()) continue;
+      const before = im.xp;
+      im.xp += amount;
+      if (im.xp >= xpToReachLevel(im.level + 1)) {
+        im.level++;
+        this.recomputeStats(im);
+        if (eyeCandy) this.noteLevelUp(im);
+      }
+      if (im.level < MAX_HERO_LEVEL()) im.xp = Math.min(im.xp, xpToReachLevel(im.level + 1));
+      this.floatCredit("xp", im.xp - before, im.owner, im, im.id);
+    }
+  }
+
+  /** A SCRIPT that sets a hero's level or experience sets his Mirror Images' with it. No footage
+   *  shows one; a kill is `imageXp`'s. */
   private mirrorXpToIllusions(hero: SimUnit): void {
     if (!hero.isHero) return;
-    for (const im of this.units.values()) {
-      if (im.isIllusion && im.illusionOf === hero.id && im.hp > 0) im.xp = hero.xp;
-    }
+    for (const im of this.imagesOf(hero)) im.xp = hero.xp;
   }
 
   /**
@@ -22614,9 +22728,10 @@ export class SimWorld {
    * here rather than at the call site.
    *
    * `event` false leaves the HERO_LEVEL event to the caller: a SCRIPT's jump of several levels
-   * raises one, for the level it lands on (setHeroLevel).
+   * raises one, for the level it lands on (setHeroLevel). `images` takes the hero's Mirror Images
+   * up with him, which only a script's jump does (imageXp is what a kill does for them).
    */
-  private levelUp(hero: SimUnit, eyeCandy = true, event = true): void {
+  private levelUp(hero: SimUnit, eyeCandy = true, event = true, images = true): void {
     hero.level++;
     hero.skillPoints = Math.min(hero.skillPoints + 1, Math.max(hero.skillPoints, this.skillPointCap(hero)));
     // Levelling does NOT refill (issue #69). The new strength/intellect raise the ceiling and
@@ -22627,12 +22742,7 @@ export class SimWorld {
     // EVENT_(PLAYER_)HERO_LEVEL for the trigger engine (7.17) — a separate queue from
     // the renderer's, since each side drains its own.
     if (event) this.noteHeroLevel(hero);
-    // A hero's images level with him, nova and all. They are copies of him as he is NOW, so
-    // a Blademaster who dinged while his images stood beside him would otherwise be the only
-    // one of the four to grow and flash — pointing straight at the real one.
-    for (const im of this.units.values()) {
-      if (im.isIllusion && im.illusionOf === hero.id && im.hp > 0) this.levelUpIllusion(im, hero, eyeCandy);
-    }
+    if (images) for (const im of this.imagesOf(hero)) this.levelUpIllusion(im, hero, eyeCandy);
   }
 
   /** EVENT_(PLAYER_)HERO_LEVEL for the trigger engine, at the level the hero stands at now. */
@@ -22657,8 +22767,8 @@ export class SimWorld {
     u.level = Math.max(1, init.level);
     // …and the ORIGINAL's experience with the level, because the panel shows a hero's copy the
     // hero's own XP bar (see the HUD's selection branch): a level-5 Blademaster three quarters
-    // of the way to 6 must conjure three copies whose bars read three quarters, not empty. The
-    // image earns none of its own — `gainXp` mirrors the hero's total onto it instead.
+    // of the way to 6 must conjure three copies whose bars read three quarters, not empty. From
+    // then on a Mirror Image earns its own (`imageXp`), and a wand's copy earns none.
     u.xp = init.xp;
     // Tomes are PERMANENT and live in the original's base attributes (applyPowerup bumps
     // baseStr/baseAgi/baseInt/baseMaxHp), so a copy spawned off the unit type alone would be
@@ -22674,8 +22784,12 @@ export class SimWorld {
     // image can't drop, give or use them anyway — see the isIllusion guards on those.
     u.inventory = init.inventory.map((it) => (it ? { id: 0, itemId: it.itemId, charges: it.charges, cooldownLeft: 0 } : null));
     this.recomputeStats(u); // maxHp/maxMana/attributes off THAT level, tomes and items
-    u.hp = u.maxHp;
+    // The original's hit points as they stand, exactly as its mana below. The video shows the wand;
+    // Mirror Image is the same copy, and a full one beside a hurt Blademaster would name him.
+    u.hp = Math.min(u.maxHp, init.hp);
     u.mana = Math.min(u.maxMana, init.mana); // the original's pool as it stands after the cast
+    u.sharesXp = init.sharesXp;
+    u.cardRanks = init.ranks;
   }
 
   /** Bring an illusion up to its hero's new level. Not levelUp(): an image earns nothing of
@@ -23056,12 +23170,10 @@ export class SimWorld {
     }
     h.skillPoints = Math.max(0, Math.min(pointsBefore, total - invested()));
     h.xp = xpToReachLevel(h.level);
-    for (const im of this.units.values()) {
-      if (im.isIllusion && im.illusionOf === h.id && im.hp > 0) {
-        im.level = h.level;
-        im.xp = h.xp;
-        this.recomputeStats(im);
-      }
+    for (const im of this.imagesOf(h)) {
+      im.level = h.level;
+      im.xp = h.xp;
+      this.recomputeStats(im);
     }
     this.recomputeStats(h);
     return howManyLevels > 0;
@@ -24004,7 +24116,7 @@ export class SimWorld {
           caster.vanished = false;
           this.teleportUnit(caster, s.x, s.y);
         } else {
-          this.spawnIllusion(caster, caster.owner, caster.team, caster.id, s.x, s.y, m);
+          this.spawnIllusion(caster, caster.owner, caster.team, caster.id, s.x, s.y, m, true);
         }
       }
       if (all) this.mirrorCasts.splice(i, 1);
@@ -24019,7 +24131,7 @@ export class SimWorld {
    *  Illusion copies whoever you point it at — including an enemy — and hands the copy to
    *  the player who waved the wand. Everything below is read off `of`, everything about
    *  allegiance off the arguments. */
-  private spawnIllusion(of: SimUnit, owner: number, team: number, sourceId: number, x: number, y: number, m: { duration: number; dealt: number; taken: number; abilityId: string; mana: number; unsummonArt?: string }): void {
+  private spawnIllusion(of: SimUnit, owner: number, team: number, sourceId: number, x: number, y: number, m: { duration: number; dealt: number; taken: number; abilityId: string; mana: number; unsummonArt?: string }, sharesXp = false): void {
     const def = this.abilities?.get(m.abilityId);
     this.summonRequests.push({
       unitId: of.typeId,
@@ -24037,6 +24149,7 @@ export class SimWorld {
       // An image popping is BOmi's Specialart (MirrorImageDeathCaster) — its folder-mate
       // MirrorImageDeath.wav rides it as a model SND event (AnimLookups AOMI).
       unsummonArt: m.unsummonArt ?? def?.buffSpecialArt ?? "",
+      clockBuff: def?.levelData[0]?.buffs[0], // "Illusion" / "Mirror Image" over its life bar
       // An image is an exact copy, and that includes the name over its head and the level
       // in its bar. Spawning rolls a fresh proper name per hero and starts it at the unit
       // TYPE's level (1), so a level-5 Blademaster would have conjured three level-1 copies
@@ -24049,6 +24162,9 @@ export class SimWorld {
         mana: m.mana,
         level: of.level,
         xp: of.xp,
+        hp: of.hp,
+        sharesXp,
+        ranks: of.cardRanks ?? Object.fromEntries(of.abilities.map((a) => [a.id, a.level])),
         baseStr: of.baseStr,
         baseAgi: of.baseAgi,
         baseInt: of.baseInt,
@@ -24595,7 +24711,53 @@ export class SimWorld {
     }
   }
 
-  /** Pocket Factories in the air — see startFactory. */
+  /**
+   * A LAVA SPAWN COMES APART (`ANlm`; AbilityMetaData `Nlm1..Nlm6`). After DataC "Split Attack
+   * Count" (13) blows it waits DataB "Split Delay" (5 s) and then throws a second of itself out —
+   * in the footage 24.5 s after it began to swing its 1.5 s attack ("Everything about Wand of
+   * Illusion", 20:22-20:34). DataF "Generation Count" (3) is how many generations there are, so one
+   * cast ends as four bodies at most; the last generation does not split. The new one flies out as
+   * `[BNlm] Missileart` and stands up where it lands. An illusion never splits (20:36).
+   *
+   * Both halves take DataE "Life Duration Split Bonus" (12 s) on top of what was left, with a full
+   * bar. Their hit points are DataD "Max Hitpoint Factor" (0.5 / 0.75 / 0.75) of the maximum and
+   * what it had left together, never over the maximum (hiveworkshop.com/threads/242060).
+   */
+  private countSplitAttack(s: LavaSplit): void {
+    const lvl = this.splitRow(s);
+    if (!lvl || s.left > 0 || s.generation >= this.dataOf(lvl, 5, 3)) return;
+    if (++s.attacks >= this.dataOf(lvl, 2, 13)) s.left = Math.max(1e-3, this.dataOf(lvl, 1, 5));
+  }
+
+  private splitRow(s: LavaSplit): AbilityLevel | undefined {
+    const rows = this.abilities?.get(s.abilityId)?.levelData;
+    return rows?.[Math.min(s.rank, rows.length) - 1];
+  }
+
+  private tickSplit(u: SimUnit, s: LavaSplit, dt: number): void {
+    s.left -= dt;
+    const lvl = this.splitRow(s);
+    if (s.left > 0 || !lvl) return;
+    u.hp = Math.min(u.maxHp, (u.maxHp + u.hp) * this.dataOf(lvl, 3, 0.5));
+    if (u.summonLeft > 0) u.summonLeft = u.summonMax = u.summonLeft + this.dataOf(lvl, 4, 12);
+    u.split = { ...s, generation: s.generation + 1, attacks: 0, left: 0 };
+    const buff = this.abilities?.buff(lvl.buffs[0] ?? "");
+    const a = this.rng() * Math.PI * 2;
+    const x = u.x + Math.cos(a) * SPLIT_THROW;
+    const y = u.y + Math.sin(a) * SPLIT_THROW;
+    const speed = buff?.missileSpeed || 200;
+    if (buff?.missileArt) this.spawnSpotMissile(u, u.x, u.y, x, y, buff.missileArt, speed, buff.missileArc);
+    this.factoryDrops.push({
+      t: buff?.missileArt ? SPLIT_THROW / speed : 0,
+      req: {
+        unitId: u.typeId, x, y, facing: u.facing, owner: u.owner, team: u.team, summonLeft: u.summonLeft, summoned: true,
+        sourceId: u.summonedBy, summonArt: "", unsummonArt: u.unsummonArt, atPoint: true, clockBuff: u.timedLifeBuff || undefined,
+        hpFrac: u.hp / u.maxHp, split: { ...u.split },
+      },
+    });
+  }
+
+  /** Pocket Factories in the air (startFactory), and a Lava Spawn's other half (tickSplit). */
   private factoryDrops: Array<{ t: number; req: SummonRequest }> = [];
 
   /**
@@ -24752,7 +24914,7 @@ export class SimWorld {
       this.summonRequests.push({
         unitId: drop.summon, x: drop.x, y: drop.y, facing: drop.facing, owner: drop.owner, team: drop.team,
         summonLeft: drop.duration, sourceId: drop.casterId, summonArt: drop.summonArt, unsummonArt: drop.unsummonArt,
-        atPoint: true, bound: false,
+        atPoint: true, bound: false, summoned: true, clockBuff: drop.buffId,
       });
     }
   }
@@ -24932,7 +25094,7 @@ export class SimWorld {
     // sim/corpses.ts refused a hero corpse from the other end (`isHero` → "hero"), which was
     // the right answer to the wrong question: the body was still being filed, still occupying
     // the renderer for 88 seconds, and still being shipped in every snapshot.
-    if (u.building || u.mechanical || u.isSummon || u.flying || u.isHero) return;
+    if (u.building || u.mechanical || u.isSummon || u.summonedBy || u.flying || u.isHero) return; // `summonedBy`: conjured, though no summon to a dispel (SummonRequest.notSummon)
     this.corpses.set(this.nextCorpseId, {
       id: this.nextCorpseId,
       deadId: u.id,
@@ -25687,9 +25849,18 @@ export class SimWorld {
     startLocustSwarm: (caster, def, lvl) => this.startLocustSwarm(caster, def, lvl),
     fireSalvo: (caster, def, x, y, area, count) => this.fireSalvo(caster, def, x, y, area, count),
     startFactory: (caster, def, rank, x, y) => this.startFactory(caster, def, rank, x, y),
+    popIllusion: (t) => {
+      if (!t.isIllusion) return false;
+      this.kill(t);
+      return true;
+    },
     spendBlast: (u) => { this.exploded.add(u.id); },
-    requestSummon: (unitId, x, y, facing, owner, team, dur, src, art, atPoint, bound, cloakAfter, tornado) => {
-      this.summonRequests.push({ unitId, x, y, facing, owner, team, summonLeft: dur, summoned: true, sourceId: src, summonArt: art?.summon ?? "", unsummonArt: art?.unsummon ?? "", atPoint: !!atPoint, bound: !!bound, cloakAfter, tornado });
+    requestSummon: (unitId, x, y, facing, owner, team, dur, src, art, atPoint, bound, cloakAfter, tornado, more) => {
+      // The bar of its life is named after the summoning ability's own BUFF: "Infernal", "Lava
+      // Spawn", "Summoned Unit" for a figurine's ("Everything about Summoning Items", 3:13-5:10).
+      const row = this.casting?.def.levelData;
+      const clockBuff = row?.[Math.min(this.casting!.rank, row.length) - 1]?.buffs[0];
+      this.summonRequests.push({ ...more, clockBuff, unitId, x, y, facing, owner, team, summonLeft: dur, summoned: !more?.notSummon, sourceId: src, summonArt: art?.summon ?? "", unsummonArt: art?.unsummon ?? "", atPoint: !!atPoint, bound: !!bound, cloakAfter, tornado });
     },
     claimCorpses: (caster, def, x, y, radius, max, o) => this.claimCorpses(caster, def, x, y, radius, max, o),
     dropHeldCorpses: (holderId, x, y) => this.dropHeldCorpses(holderId, x, y),
@@ -26919,6 +27090,7 @@ export class SimWorld {
       }
     }
     if (u.factory) this.tickFactory(u, u.factory, dt);
+    if (u.split && u.split.left > 0) this.tickSplit(u, u.split, dt);
     if (u.summonLeft > 0 && !u.timedLifePaused) {
       u.summonLeft -= dt;
       if (u.summonLeft <= 0) {
@@ -29403,6 +29575,7 @@ export class SimWorld {
     // The swing reached its fire frame: play the attacker's own weapon sound (its
     // model's SND "K" event) regardless of whether a melee strike will connect.
     this.attackSwings.push(u.id);
+    if (u.split) this.countSplitAttack(u.split);
     // Attacking reveals — at the fire frame, so a ranged shot gives its shooter away when it
     // is loosed and not when it lands. The blow that breaks the fade carries the Backstab
     // Damage; a melee swing that then whiffs still spends it, having already given the unit up.
@@ -31759,7 +31932,10 @@ export class SimWorld {
       }
     }
     const bo = this.gatedPassive(shooter, "Abof");
-    if (bo) for (const f of burningOilField(shooter, bo.def, bo.lvl, x, y)) this.spellApi.addSpellField(f);
+    // A Demolisher's COPY sets the ground alight as well, and the fire hurts nobody ("Everything
+    // about Wand of Illusion", 14:03).
+    const harmless = shooter.isIllusion && shooter.illusionDamageDealt <= 0;
+    if (bo) for (const f of burningOilField(shooter, bo.def, bo.lvl, x, y)) this.spellApi.addSpellField(harmless ? { ...f, damagePerWave: 0 } : f);
   }
 
   /** Whether a building is currently burning under Liquid Fire (blocks repair). */
@@ -32399,6 +32575,7 @@ export class SimWorld {
         this.noteAttacked(target, attackerId);
         this.revealFoggedAttacker(attackerId, target);
         this.provoke(target, attackerId);
+        this.breakItemRegen(target); // …and a salve ends at it, harmless or not ("Everything about Wand of Illusion", 4:53)
       }
       return 0;
     }
@@ -32485,6 +32662,7 @@ export class SimWorld {
     // either — this cuts BOTH ways). `ArmorType.Unknown` is the game's own "row with no
     // defType" column, which damageMultiplier already resolves to 1.0. Its armour VALUE is
     // zeroed alongside this, in recomputeStats; the pair is the whole rule.
+    if (attacker && !splash) rawDamage *= this.demolish(attacker, target);
     // Hardened Skin takes its flat cut HERE, off the blow as dealt and BEFORE the damage table and
     // the armour value scale it — measured against the real client (hardenedSkin).
     rawDamage = this.hardenedSkin(target, rawDamage, ranged);
@@ -32497,6 +32675,21 @@ export class SimWorld {
    *  miss: its on-hit effects still go on (fact 36; applyOrbEffect). Read straight after the call. */
   private attackConnected(dealt: number): boolean {
     return dealt > 0 || !!this.lastAttackBlow?.blocked;
+  }
+
+  /** DEMOLISH (`ANde`, the Robo-Goblin's): "Causes attacks to do 2 times normal damage to
+   *  buildings." `Nde1` is the chance (100), `Nde2..Nde4` the multiple against buildings, units and
+   *  heroes, of which the stock rows fill only the first (0 = none, and `targs1 = enemy,structure`).
+   *  Engineering Upgrade makes it 2.5 / 3 / 3.5 (applyEngineering). */
+  private demolish(attacker: SimUnit, target: SimUnit): number {
+    const ab = attacker.doomed ? undefined : attacker.abilities.find((a) => a.code === "ANde" && a.level >= 1);
+    const def = ab && this.abilityDefOf(ab);
+    const lvl = def?.levelData[Math.min(ab!.level, def.levelData.length) - 1];
+    if (!def || !lvl || !this.targsAdmit(target, def.targetFlags) || !this.allegianceAdmits(attacker, target, def.targetFlags)) return 1;
+    const mult = this.dataOf(lvl, target.building ? 1 : target.isHero ? 3 : 2, 0);
+    if (!(mult > 0)) return 1;
+    const chance = this.dataOf(lvl, 0, 100);
+    return chance >= 100 || this.rng() * 100 < chance ? mult : 1;
   }
 
   /** What an attack's blow is worth once it meets the target: the damage table (none for a site
@@ -33688,7 +33881,7 @@ export class SimWorld {
           this.summonRequests.push({
             unitId: lvl.summon, x: u.x, y: u.y, facing: u.facing, owner: mark.owner, team: mark.team,
             summonLeft: this.dataOf(lvl, 2, 80), sourceId: mark.sourceId,
-            summonArt: def.targetArt, unsummonArt: def.buffEffectArt, atPoint: true,
+            summonArt: def.targetArt, unsummonArt: def.buffEffectArt, atPoint: true, clockBuff: lvl.buffs[1] ?? lvl.buffs[0],
           });
         }
       }
@@ -33714,6 +33907,9 @@ export class SimWorld {
             unitId: lvl.summon, x: u.x, y: u.y, facing: u.facing, owner: doom.owner, team: doom.team,
             summonLeft: this.dataOf(lvl, 2, 120), sourceId: doom.sourceId,
             summonArt: deathArt, unsummonArt: def.buffEffectArt, atPoint: true,
+            // Not a SUMMON: a Purge slows it and takes nothing off its 1600 ("Everything about
+            // Dispelling Summons", 0:58). A figurine's Doom Guard is one (1:33).
+            notSummon: true, clockBuff: lvl.buffs[1],
           });
         }
       }

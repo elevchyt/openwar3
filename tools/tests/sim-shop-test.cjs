@@ -273,7 +273,7 @@ console.log("\nA hero's image shares HIS experience bar — the one the ENEMY se
   const h = hero({ level: 4, xp: 1000 });
   const im = hero({ x: 1100, y: 1000, prevX: 1100, prevY: 1000 });
   world.initIllusion(im, h.id, {
-    dealt: 0, taken: 2, properName: "Samuro", mana: 0, level: h.level, xp: h.xp,
+    dealt: 0, taken: 2, properName: "Samuro", mana: 0, level: h.level, xp: h.xp, hp: 1000, sharesXp: true, ranks: {},
     baseStr: 0, baseAgi: 0, baseInt: 0, startStr: 0, startAgi: 0, startInt: 0, baseMaxHp: 1000, inventory: [null, null, null, null, null, null],
   });
   check("the copy arrives on the hero's level", im.level, 4);

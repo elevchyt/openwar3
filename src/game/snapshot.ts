@@ -1095,7 +1095,7 @@ export function snapshotFor(
           }
         : null,
       ...(u.shelf?.stock && (u.neutralPassive || viewer.seesFor(u.owner)) ? { shelf: stockSnapshot(u.shelf.stock) } : null),
-      abilities: u.abilities,
+      abilities: knowsIllusion && u.cardRanks ? u.abilities.map((a) => ({ ...a, level: u.cardRanks![a.id] ?? a.level })) : u.abilities, // its card's ranks (SimUnit.cardRanks)
       buffs: u.buffs,
       inventory: u.inventory,
       ...heldAbilitiesOf(world, u),

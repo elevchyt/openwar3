@@ -618,7 +618,7 @@ export const MISC_UNREAD: ReadonlySet<string> = new Set([
   "BuildingAngle", "BuildingUnblightRadius", "BulletDeathTime", "CancelTime",
   "CloseEnoughRange", "CreepCallForHelp", "DecayTime", "EffectDeathTime",
   "FogFlashTime", "FollowItemRange", "FollowRange", "GoldMineMaxGold", "GoldMineOwnDuration",
-  "IllusionsGetHealingBonus", "IllusionsGetMagicResist",
+  "IllusionsGetHealingBonus",
   "InvisSpeed", "MaxCollisionRadius", "RallyZOffset", "ReactionDelay",
   "RootAngle", "ScaledAnimTime", "SelectionCircleBaseZ", "StructureDecayTime",
   "StructureFollowRange", "TradingIncLarge", "TradingIncSmall",

@@ -15,7 +15,13 @@ const C = 3200; // the middle of the 200×200-cell world (32-unit cells)
 function openStockWorld({ edition = "tft", dataSet = "melee" } = {}) {
   const EXTRACT = join(REPO, "Warcraft III", "ExtractedData", "merged");
   if (!fs.existsSync(join(EXTRACT, "Units", "AbilityData.slk"))) return null;
-  fs.writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+  // Only where it is missing: several of these run at once, and one rewriting it emptied it under
+  // another's require.
+  const pkg = join(BUILD, "package.json");
+  if (!fs.existsSync(pkg)) {
+    fs.writeFileSync(`${pkg}.${process.pid}`, '{"type":"commonjs"}');
+    fs.renameSync(`${pkg}.${process.pid}`, pkg);
+  }
   const load = (...p) => require(join(BUILD, "src", ...p));
   const { PatchDataSource } = load("vfs", "patch.js");
   const { EditionDataSource } = load("vfs", "edition.js");
@@ -115,12 +121,27 @@ function openStockWorld({ edition = "tft", dataSet = "melee" } = {}) {
     u.inventory[u.inventory.indexOf(null)] = held;
     return held;
   };
+  /** What a cast asked to be summoned, brought in as MapViewerScene.drainSummonRequests does it —
+   *  the parts the sim reads. Answers the new units, in order. */
+  const land = (w, over = {}) => w.drainSummonRequests().map((s) => {
+    const u = spawn(w, s.unitId, s.x, s.y, s.owner, over);
+    u.unsummonArt = s.unsummonArt;
+    if (s.factory) u.factory = { ...s.factory };
+    if (s.split) u.split = { ...s.split };
+    if (s.clockBuff) u.timedLifeBuff = s.clockBuff;
+    if (s.summonLeft > 0) { u.summonLeft = u.summonMax = s.summonLeft; u.isSummon = !s.notSummon; }
+    if (s.summoned) u.isSummon = true;
+    if (s.sourceId) u.summonedBy = s.sourceId;
+    if (s.illusion) w.initIllusion(u, s.sourceId, s.illusion);
+    if (s.hpFrac !== undefined) u.hp = Math.max(1, u.maxHp * s.hpFrac);
+    return u;
+  });
   const run = (w, secs) => { for (let t = 0; t < secs; t += DT) w.tick(DT); };
   const finish = () => {
     console.log(failed ? `\n${failed} FAILED` : "\nall ok");
     process.exit(failed ? 1 : 0);
   };
-  return { vfs, abilities, items, units, world, spawn, give, run, check, finish, load, edition: E, DT, C, REPO };
+  return { vfs, abilities, items, units, world, spawn, land, give, run, check, finish, load, edition: E, DT, C, REPO };
 }
 
 module.exports = { openStockWorld };
