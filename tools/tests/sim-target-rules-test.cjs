@@ -86,7 +86,7 @@ function unit(over = {}) {
   return u;
 }
 const give = (u, itemId, slot = 0) => { u.inventory[slot] = { id: nextId++, itemId, charges: ITEMS.get(itemId).charges, cooldownLeft: 0 }; return u; };
-const building = (over = {}) => unit({ typeId: "hvlt", building: { constructionLeft: 0 }, baseSpeed: 0, speed: 0, mechanical: true, owner: 1, team: 1, x: 1200, prevX: 1200, ...over });
+const building = (over = {}) => unit({ typeId: "hvlt", building: { constructionLeft: 0, queue: [] }, baseSpeed: 0, speed: 0, mechanical: true, owner: 1, team: 1, x: 1200, prevX: 1200, ...over });
 
 let failed = 0;
 function check(what, got, want) {

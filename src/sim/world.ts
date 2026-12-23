@@ -4643,6 +4643,10 @@ const CREEP_SUMMON_TIER = 6;
 /** The rung under it: a body wearing a creep's own Slow (`slowedByCreeps`), which the camp turns
  *  on and hunts while the Slow lasts (issue #176). */
 const CREEP_SLOWED_TIER = 5;
+/** The rung under THAT: an Ancient on its feet (`uprootedAncient`), above whatever is merely
+ *  attacking the camp, and — like the two above it — one that breaks a held focus (issue #480).
+ *  A half rung, so that `creepScore`'s bands for a level 7+ creep stay where they are. */
+const CREEP_ANCIENT_TIER = 4.5;
 /** The threat ladder's ARMED rung: a target on it or above is one a camp keeps its focus on —
  *  below it (dropped aggro, a worker, a snare, a building, an unarmed unit) it is still choosing. */
 const CREEP_FOCUS_TIER = 3;
@@ -27376,6 +27380,7 @@ export class SimWorld {
     if (u.hidden) return 0; // a hidden unit picks no fights of its own — see SimUnit.hidden
     if (u.hexed) return 0; // a critter has no attack to pick a fight with (see tickAttack)
     if (u.disarmed) return 0; // nor does a unit in Entangling Roots (SimUnit.disarmed)
+    if (this.busyAncient(u)) return 0; // nor a planted Ancient that is training
     if (u.isPeon || this.harvesting(u)) return 0;
     if (u.scriptAcquire >= 0) return u.scriptAcquire; // SetUnitAcquireRange
     if (u.isCreep) return u.aggroRange;
@@ -27400,6 +27405,14 @@ export class SimWorld {
       if (u.moving) this.settle(u);
       return;
     }
+    // …and an Ancient hauling its roots up (or settling them down) is not fighting either, though
+    // it may well have been AIMED at something when it was told to: the order is kept and picked
+    // up when the transition ends. Left running, it bashed whatever ran past it mid-uproot.
+    if (this.changingRoots(u)) {
+      this.cancelSwing(u);
+      u.inCombat = false;
+      return;
+    }
     // A COMMITTED SWING IS NEVER RE-DECIDED. Everything below this line may re-target the
     // unit, stand it down or hand it to another enemy, and every one of those routes ends in
     // issueAttack/stop — which throws the pending strike away. WC3 commits at the swing's
@@ -27415,6 +27428,11 @@ export class SimWorld {
         this.engage(u, st);
         return;
       }
+    }
+    // A planted Ancient that has started training stands down once its blow has landed.
+    if (this.busyAncient(u)) {
+      this.stop(u.id);
+      return;
     }
     // An attack the unit picked up ITSELF never outranks an autocast (issue #94). This is
     // where a Priest's Heal was being lost: idle auto-acquisition and attack-move both hand
@@ -27646,9 +27664,10 @@ export class SimWorld {
         if ((curGap > strike && !focused) || this.meleeApart(u, t, w)) {
           // A creep asks the same tier-ordered question it asks everywhere else: the enemy
           // that is RIGHT HERE is worth turning on, but not when the thing right here is the
-          // Peasant or the Serpent Ward standing in front of the army (see threatTier).
+          // Peasant or the Serpent Ward standing in front of the army (see threatTier) — nor the
+          // planted Ancient the Archer is leading it past (worthTheChase).
           const near = u.isCreep ? this.bestCreepTarget(u, strike) : this.acquireTarget(u, strike, true);
-          if (near && near.id !== t.id && !this.meleeApart(u, near)) {
+          if (near && near.id !== t.id && !this.meleeApart(u, near) && !(u.isCreep && !this.worthTheChase(t, near))) {
             this.issueAttack(u.id, near.id);
             t = near;
             w = this.weaponVs(u, t) ?? w; // the new target may want the other slot
@@ -28587,7 +28606,12 @@ export class SimWorld {
    *  creep still looks around first and keeps whatever outranks it. Anything else is handed
    *  straight through, because a shout about a Footman is the camp cohesion working. */
   private creepTargetOver(c: SimUnit, handed: SimUnit): SimUnit {
-    if (!this.lowPriorityTarget(handed)) return handed;
+    if (!this.lowPriorityTarget(handed)) {
+      // …except past an UPROOTED ANCIENT, which the camp goes to from the first arrow: the
+      // Archer who opened on it is "handed", and nobody chases her (issue #480, threatTier).
+      const tree = this.bestCreepTarget(c, this.creepFightRange(c));
+      return tree && this.uprootedAncient(tree) && this.threatTier(tree) > this.threatTier(handed) ? tree : handed;
+    }
     const own = this.bestCreepTarget(c, c.aggroRange);
     return own && this.threatTier(own) > this.threatTier(handed) ? own : handed;
   }
@@ -28605,6 +28629,16 @@ export class SimWorld {
    * off it. An Ancient of War chewing on the camp sits up here too, which is why "the Archer
    * won't be attacked as creeps always prioritize attacking buildings (like your AoW)": it is
    * the building that is fighting, not the Archer.
+   *
+   * That Ancient has a rung of its own once it is ON ITS FEET, whether or not it has struck
+   * anything yet (`uprootedAncient`), and only a building's while it is planted. It is how "AoW
+   * creeping" is played (issue #480; Ark's Last Refuge guide, youtu.be/mn1Lfdy4HQY 0:47): the
+   * Archer pulls, and the Trappers follow her into the Ancient's reach "because that AOW is not
+   * lifted. If that AOW is lifted and had an attack that I could control… the trappers would
+   * focus the AOW as the attack target." Watched frame by frame in that guide and his Concealed
+   * Hill one: the camp runs PAST the Ancient for as long as the uproot takes, and turns round on
+   * it as the transition ends; one uprooted beforehand and standing idle is gone for at the
+   * first arrow, with the Archer beside it left alone (Terenas Stand, Amazonia).
    *
    * A SUMMON is the top rung whether or not it is swinging, above even the unit attacking the
    * camp: "Creeps tend to prioritize summoned units with attacks (not spells like Purge) even
@@ -28630,6 +28664,7 @@ export class SimWorld {
     if (t.disarmed) return 0; // …and nor is anybody in Entangling Roots, which takes the weapon too
     if (t.isSummon && t.weapon) return CREEP_SUMMON_TIER; // a summon, fighting or not
     if (this.slowedByCreeps(t)) return CREEP_SLOWED_TIER; // the camp's own Slow marks the kill
+    if (this.uprootedAncient(t)) return CREEP_ANCIENT_TIER; // an Ancient on its feet, fighting or not
     if (this.attackingCreeps(t)) return 4; // fighting the camp
     if (t.building) return 1; // structures next
     if (t.weapon) return CREEP_FOCUS_TIER; // armed units / heroes
@@ -28647,7 +28682,10 @@ export class SimWorld {
    * trick, a snare or a disarm takes it off), still IN THE CAMP (`inCreepCamp`), still in
    * sight, and not given up on as unreachable. A summon walked in front still outranks a held
    * focus (tickCreep) — the other trick the guides teach — and so does a body the camp's own Slow
-   * has marked (CREEP_SLOWED_TIER, issue #176).
+   * has marked (CREEP_SLOWED_TIER, issue #176), and an uprooted Ancient (CREEP_ANCIENT_TIER,
+   * issue #480). A camp ON such an Ancient keeps it for as long as it is within the CREEP's own
+   * fight range rather than the camp's: it stands where its player walked it, usually outside
+   * the camp, and the Archers shooting past it are the whole point of having brought it.
    *
    * The camp, and not the creep: measured from the creep it would hold for as long as the creep
    * could keep up, and a hurt unit pulled back out of the fight — the oldest creeping micro there
@@ -28655,7 +28693,16 @@ export class SimWorld {
    */
   private creepHoldsFocus(u: SimUnit, cur: SimUnit): boolean {
     if (cur.hp <= 0 || u.gaveUp || this.threatTier(cur) < CREEP_FOCUS_TIER) return false;
+    if (this.uprootedAncient(cur)) return !distSkip(u, cur, this.creepFightRange(u)) && this.canSee(u, cur);
     return this.inCreepCamp(u, cur) && this.canSee(u, cur);
+  }
+
+  /** Would a creep give up CHASING `cur` for `other`? For another threat, yes; for something that
+   *  threatens nobody — a building that is not hitting the camp, a worker, a ward — no, unless
+   *  what it is chasing is no more than that itself. This is what leads a camp past a planted
+   *  Ancient of War and into its reach (issue #480, threatTier). */
+  private worthTheChase(cur: SimUnit, other: SimUnit): boolean {
+    return this.threatTier(other) >= Math.min(CREEP_FOCUS_TIER, this.threatTier(cur));
   }
 
   /** Is `t` inside `u`'s camp — within the creep's fight range (`creepFightRange`) of its own
@@ -28676,10 +28723,38 @@ export class SimWorld {
   }
 
   /** Is this unit's current attack on a creep? A unit on an attack order (its own or an
-   *  attack-move's engagement) whose target is one of Neutral Hostile's. */
+   *  attack-move's engagement) whose target is one of Neutral Hostile's.
+   *
+   *  A building that cannot walk (`canPursue`) has to be able to REACH it. A tower locks on over
+   *  its acquisition range and waits for the target to close, and a planted Ancient of War looks
+   *  500 with an arm 128 long — so it read as "attacking the camp" from across the clearing and
+   *  took the camp off the Archer who was meant to lead it in (issue #480). */
   private attackingCreeps(t: SimUnit): boolean {
     if (t.targetId === null || (t.order !== "attack" && t.order !== "attackmove")) return false;
-    return this.units.get(t.targetId)?.isCreep === true;
+    if (this.changingRoots(t)) return false; // it still holds the order, and can do nothing with it
+    const c = this.units.get(t.targetId);
+    return c?.isCreep === true && (this.canPursue(t) || this.inWeaponRange(t, c));
+  }
+
+  /** Is `t` an Ancient (or a Tree of Life) ON ITS FEET and armed — roots out, and the transition
+   *  over? While it is still hauling them up (`morphT`) it can do nothing, and the guides show
+   *  the camp still running past it (threatTier). */
+  private uprootedAncient(t: SimUnit): boolean {
+    return t.uprooted && t.morphT <= 0 && !!t.weapon;
+  }
+
+  /** Is `u` an Ancient part-way between its two stances (SimUnit.morphT)? "An Ancient is neither
+   *  thing" for those 2.5 seconds: it does not walk and it does not strike. */
+  private changingRoots(u: SimUnit): boolean {
+    return u.morphT > 0 && !!this.rootAbility(u);
+  }
+
+  /** Is `u` a planted Ancient with something in its queue? Then it does not attack: "they might
+   *  start building a wisp so that the tree of life can't attack anymore" — how a player keeps a
+   *  building's killing blow, which pays no experience, off a nearly dead creep (Ark, AoW guide
+   *  Ep. 8, youtu.be/Ncnkl6u4e7U 5:01). A walking one's queue is halted, so it still fights. */
+  private busyAncient(u: SimUnit): boolean {
+    return !u.uprooted && !!u.building?.queue.length && !!this.rootAbility(u);
   }
 
   /**
@@ -32807,7 +32882,7 @@ export class SimWorld {
     // never picks its own fights in acquireRange. Retaliation reaches issueAttack directly,
     // so it would otherwise be the one automatic path that could give a wind-walking hero
     // away without the player asking for it.
-    const passive = target.isPeon || this.harvesting(target) || target.cloaked;
+    const passive = target.isPeon || this.harvesting(target) || target.cloaked || this.busyAncient(target);
     // …and a creep that a TOWER has worn under CREEP_TOWER_FLEE_HP does not come back for
     // more: the retreat tickCreep makes would otherwise be undone by the next shot to land on
     // the walk home (see the tower rule there).
@@ -36232,9 +36307,9 @@ export class SimWorld {
    *  chase — the unit stays planted where Hold was issued (issue #17). */
   private tickHold(u: SimUnit, dt: number): void {
     const w = u.weapon;
-    if (!w || w.range <= 0 || u.isPeon) {
+    if (!w || w.range <= 0 || u.isPeon || this.changingRoots(u)) {
       // A worker holds its ground without swinging at anything: no auto-acquisition,
-      // on Hold as anywhere else (issue #41).
+      // on Hold as anywhere else (issue #41). Nor does an Ancient between its two stances.
       u.inCombat = false;
       this.settle(u);
       return;
@@ -36585,6 +36660,11 @@ export class SimWorld {
         // `creepHoldsFocus`. That is the ladder doing exactly what the guides describe, and
         // nothing else moves the camp.
         //
+        // A BUILDING is not something to give up a chase for. A threat that has left the camp may
+        // be dropped for another threat (the hurt Footman walked out, the tank still there), but
+        // a camp led past a planted Ancient, a Farm or a tower that is not firing on it keeps
+        // after the Archer leading it until the leash turns it round (issue #480, threatTier).
+        //
         // In particular a camp that is FOCUSING an armed unit is not taken off it by a unit
         // that walks in and starts hitting it (issue #171). Rung 4 used to outrank rung 3 here
         // as well, so the moment the player microed the tank — one step back, a Hold — the
@@ -36615,8 +36695,9 @@ export class SimWorld {
               u.level >= CREEP_SMART_LEVEL
                 ? this.creepScore(u, best, gapBest) > this.creepScore(u, cur, gapCur)
                 : this.creepHoldsFocus(u, cur)
-                  ? this.threatTier(best) >= CREEP_SLOWED_TIER && this.threatTier(best) > this.threatTier(cur)
-                  : !this.inCreepCamp(u, cur) || this.threatTier(best) > this.threatTier(cur);
+                  ? this.threatTier(best) >= CREEP_ANCIENT_TIER && this.threatTier(best) > this.threatTier(cur)
+                  : (!this.inCreepCamp(u, cur) && this.worthTheChase(cur, best)) ||
+                    this.threatTier(best) > this.threatTier(cur);
             if (upgrade) {
               this.issueAttack(u.id, best.id);
               u.campHelper = false; // picked this one out of its own aggro range
@@ -37123,9 +37204,11 @@ export class SimWorld {
 
   /** Is this a TOWER a creep is too hurt to fight? "They are very aggressive with buildings,
    *  but will retreat from defensive towers if they fall below 60% health" (Wowpedia, Creep) —
-   *  only a building that shoots back, and only below CREEP_TOWER_FLEE_HP of the creep's own. */
+   *  only a building that shoots back, and only below CREEP_TOWER_FLEE_HP of the creep's own.
+   *  An UPROOTED Ancient is no tower: in every AoW creeping guide the camp dies on it, hurt
+   *  creeps and all (issue #480). */
   private fleesTower(u: SimUnit, t: SimUnit): boolean {
-    return u.isCreep && !!t.building && !!t.weapon && u.hp < CREEP_TOWER_FLEE_HP * u.maxHp;
+    return u.isCreep && !!t.building && !t.uprooted && !!t.weapon && u.hp < CREEP_TOWER_FLEE_HP * u.maxHp;
   }
 
   // --- movement -----------------------------------------------------------

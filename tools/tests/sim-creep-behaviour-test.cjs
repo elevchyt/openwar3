@@ -523,5 +523,184 @@ console.log("\na hiding creep does not sleep: it keeps watch, and its ambush wak
   check("…and the whole camp wakes and joins", !mate.asleep && mate.order === "attack", true);
 }
 
+// --- creeping with an Ancient of War (issue #480) --------------------------------------------
+//
+// Ark's "AoW creeping" guides (Concealed Hill, Last Refuge, Terenas Stand, Amazonia, Echo Isles
+// and his Ancient of War episode), watched frame by frame; docs/creeps.md "Creeping with an
+// Ancient of War" is the write-up. A Camp of an Ogre Warrior, a Trapper and a Berserker, an
+// Ancient west of it, and an Archer who shoots the Ogre and runs home past the Ancient.
+const DT = 0.05;
+function aowCamp(aowX) {
+  const w = world();
+  const cs = [
+    creep(w, "nogr", 3000, 3000, CREEP_CAMP_ACQUIRE_RANGE),
+    creep(w, "nftr", 3080, 3060, CREEP_CAMP_ACQUIRE_RANGE),
+    creep(w, "nftb", 3080, 2940, CREEP_CAMP_ACQUIRE_RANGE),
+  ];
+  const aow = spawn(w, "eaom", aowX, 3000, 0, 0);
+  const archer = spawn(w, "earc", 2560, 3120, 0, 0);
+  return { w, cs, aow, archer, keep: immortal(...cs, aow, archer) };
+}
+const allOn = (cs, u) => cs.every((c) => c.targetId === u.id);
+const noneOn = (cs, u) => cs.every((c) => c.targetId !== u.id);
+/** Roots out and the 2.5 s transition over, standing where it is told to rather than fighting. */
+function onItsFeet(w, aow) {
+  w.toggleRoot(aow);
+  run(w, null, 3);
+  w.issueHold(aow.id);
+}
+
+console.log("\nAoW creeping: the camp runs PAST a planted Ancient, and turns on it once it is up");
+{
+  // Last Refuge 0:47: the Trappers came into reach "because that AOW is not lifted. If that AOW is
+  // lifted and had an attack that I could control… the trappers would focus the AOW".
+  const { w, cs, aow, archer, keep } = aowCamp(2450);
+  w.issueAttack(archer.id, cs[0].id, false, true);
+  let t = 0;
+  while (cs[0].order !== "attack" && t < 5) { w.tick(DT); t += DT; }
+  check("the Archer's arrow brings the whole camp onto her", allOn(cs, archer), true);
+  w.issueAttack(aow.id, cs[0].id); // the planted Ancient has picked the Ogre out by now, 500 off
+  check("…the planted Ancient aimed at them notwithstanding", aow.targetId, cs[0].id);
+  w.issueMove(archer.id, 1950, 3000); // she runs…
+  w.toggleRoot(aow); // …and the Ancient is uprooted "right as that attack goes off"
+  let early = 0, passed = false;
+  const whole = cs[0].hp;
+  while (aow.morphT > 0) {
+    w.tick(DT);
+    keep();
+    if (aow.morphT > 0 && !noneOn(cs, aow)) early++;
+    if (cs[0].x < aow.x + aow.radius) passed = true;
+  }
+  check("not one of them stops for it while its roots are coming up", early, 0);
+  check("…though the Ogre has run right alongside it", passed, true);
+  check("…and it has struck nothing on the way up", cs[0].hp >= whole, true);
+  runKeeping(w, null, 0.6, keep);
+  check("on its feet, it has the whole camp", allOn(cs, aow), true);
+  w.issueAttack(archer.id, cs[0].id, false, true); // the Archer comes back and shoots
+  let lost = 0;
+  for (let i = 0; i < 8 / DT; i++) { w.tick(DT); keep(); if (!allOn(cs, aow)) lost++; }
+  check("…and keeps it with the Archer shooting them from behind it", lost, 0);
+}
+
+console.log("\n…one uprooted beforehand is gone for at the first arrow, struck a blow or not");
+{
+  // Terenas Stand and Amazonia: the Ancient stands idle in front of the camp and the Archer opens.
+  const { w, cs, aow, archer, keep } = aowCamp(2450);
+  onItsFeet(w, aow);
+  check("standing there by itself, it stirs nobody (a Camp creep's 200)", cs.every((c) => c.order === "idle"), true);
+  w.issueAttack(archer.id, cs[0].id, false, true);
+  let onArcher = 0;
+  for (let i = 0; i < 6 / DT; i++) { w.tick(DT); keep(); if (!noneOn(cs, archer)) onArcher++; }
+  check("nobody ever turns on the Archer who opened", onArcher, 0);
+  check("…the camp is on the Ancient", allOn(cs, aow), true);
+}
+
+console.log("\n…a planted one too far to reach them takes nobody off the Archer");
+{
+  // It looks 500 (UnitWeapons `acquire`) and reaches 128, so it is AIMED at the camp — and used to
+  // count as attacking it.
+  const { w, cs, aow, archer, keep } = aowCamp(2500);
+  w.issueAttack(archer.id, cs[1].id, false, true); // the Trapper, who stands and shoots back
+  let onAow = 0;
+  for (let i = 0; i < 1.5 / DT; i++) { w.tick(DT); keep(); }
+  w.issueHold(cs[0].id); // the melee two kept out of its arm: this is about being aimed at
+  w.issueHold(cs[2].id);
+  for (let i = 0; i < 4 / DT; i++) { w.tick(DT); keep(); if (cs[1].targetId === aow.id) onAow++; }
+  check("the Ancient is aimed at the camp", cs.some((c) => c.id === aow.targetId), true);
+  check("…and the Trapper stays on the Archer", onAow, 0);
+}
+
+console.log("\n…the rungs either side of it, and the trick");
+{
+  const { w, cs, aow, archer, keep } = aowCamp(2450);
+  onItsFeet(w, aow);
+  w.issueAttack(archer.id, cs[0].id, false, true);
+  runKeeping(w, null, 3, keep);
+  check("the camp is on the Ancient", allOn(cs, aow), true);
+  const elemental = spawn(w, "hwat", 2700, 3150, 0, 0);
+  elemental.isSummon = true;
+  w.issueHold(elemental.id);
+  runKeeping(w, null, 2, () => { keep(); elemental.hp = elemental.maxHp; });
+  check("a summon walked in still outranks it", allOn(cs, elemental), true);
+}
+{
+  const { w, cs, aow, archer, keep } = aowCamp(2450);
+  onItsFeet(w, aow);
+  w.issueAttack(archer.id, cs[0].id, false, true);
+  runKeeping(w, null, 3, keep);
+  w.issueAttack(aow.id, archer.id, true, true); // ordered onto its own side: aggro dropped
+  runKeeping(w, null, 0.7, keep);
+  check("the aggro-drop trick works on the Ancient like on anybody", noneOn(cs, aow), true);
+}
+{
+  // "Retreat from defensive towers if they fall below 60% health" is about towers: in every guide
+  // the camp dies on the Ancient.
+  const { w, cs, aow, archer, keep } = aowCamp(2450);
+  onItsFeet(w, aow);
+  w.issueAttack(archer.id, cs[0].id, false, true);
+  let left = 0;
+  runKeeping(w, null, 2, keep);
+  for (let i = 0; i < 5 / DT; i++) {
+    w.tick(DT);
+    keep();
+    for (const c of cs) c.hp = c.maxHp * 0.3;
+    if (cs.some((c) => c.returning)) left++;
+  }
+  check("a creep at 30 % does not break off an uprooted Ancient", left, 0);
+}
+
+console.log("\na planted Ancient that is TRAINING does not attack");
+{
+  // Ep. 8, 5:01: "they might start building a wisp so that the tree of life can't attack anymore".
+  const w = world();
+  const gnoll = creep(w, "ngno", 3000, 3000, CREEP_CAMP_ACQUIRE_RANGE);
+  const aow = spawn(w, "eaom", 2790, 3000, 0, 0);
+  runKeeping(w, null, 6, () => { aow.hp = aow.maxHp; });
+  check("idle, it bashes the Gnoll beside it", gnoll.hp < gnoll.maxHp, true);
+  w.enqueueTrain(aow.id, "earc", 8);
+  runKeeping(w, null, 1.5, () => { aow.hp = aow.maxHp; }); // a blow already swinging still lands
+  const hp = (gnoll.hp = 200);
+  let worst = hp;
+  for (let i = 0; i < 5 / DT; i++) { w.tick(DT); aow.hp = aow.maxHp; worst = Math.min(worst, gnoll.hp); }
+  check("training an Archer, it does not touch it", worst >= hp, true);
+  runKeeping(w, null, 6, () => { aow.hp = aow.maxHp; });
+  check("…and starts again when the Archer is out", gnoll.hp < hp, true);
+}
+
+console.log("\na GOLD MINE's guards (Normal, 500) against an ordinary camp (Camp, 200)");
+{
+  // 130 stock Frozen Throne maps: 97 % of the creeps within 700 of a mine are Normal, 94 % of all
+  // the others Camp. So the same Ancient, walked to the same distance, pulls one and not the other…
+  const roused = (aggro) => {
+    const w = world();
+    const c = creep(w, "nogr", 3000, 3000, aggro);
+    const aow = spawn(w, "eaom", 2500, 3000, 0, 0); // ~320 between their edges
+    w.toggleRoot(aow);
+    runKeeping(w, null, 2, () => {});
+    w.issueHold(aow.id);
+    run(w, null, 3);
+    return c.targetId === aow.id;
+  };
+  check("an uprooted Ancient 320 off pulls a mine's guard", roused(undefined), true);
+  check("…and leaves an ordinary camp standing", roused(CREEP_CAMP_ACQUIRE_RANGE), false);
+  // …and so does FOUNDING one there (MiscData BuildingPlacementNotifyRadius 600).
+  const notified = (camp) => {
+    const w = world();
+    const c = creep(w, "nogr", 3000, 3000, camp ? CREEP_CAMP_ACQUIRE_RANGE : undefined);
+    c.campGuard = camp;
+    const def = UNITS.get("eaom");
+    const site = w.add(
+      { id: nextId++, owner: 0, team: 0, race: def.race, typeId: "eaom", x: 2320, y: 3000, facing: 0, speed: 0, turnRate: 0.5, radius: 144, flying: false, flyHeight: 0,
+        sightDay: 900, sightNight: 600, hp: 90, maxHp: 900, mana: 0, maxMana: 0, armor: 2, armorType: def.armorType, weapons: weaponsFromDef(def),
+        castPoint: 0, castBackswing: 0, targetedAs: "structure", moveType: def.moveType, worker: null, depotGold: false, depotLumber: false },
+      { constructionLeft: 60, buildTimeTotal: 60, builderIds: [], goldCost: 150, lumberCost: 50, queue: [], rallyX: 0, rallyY: 0, rallyKind: "none", rallyTargetId: 0, producesUnits: true },
+      { abilities: [] },
+    );
+    return c.targetId === site.id;
+  };
+  check("an Ancient founded inside 600 of a mine's guard brings it over", notified(false), true);
+  check("…and beside an ordinary camp is built in peace", notified(true), false);
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nall creep-behaviour checks passed");
 process.exit(failed ? 1 : 0);

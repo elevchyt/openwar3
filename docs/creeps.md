@@ -23,6 +23,10 @@ For what no file states:
 - **Wowpedia, "Creep"** — the classic battle.net creep-basics text plus the 1.03/1.10 patch notes
   (level 6+ resistance, level 7+ intelligence, "creeps that are not in combat now ignore flying
   units"), the "500 or 200" acquisition note and the tower-retreat line.
+- **Ark's "AoW creeping" videos** — Concealed Hill (RJqyO69cm_c), Last Refuge (mn1Lfdy4HQY),
+  Terenas Stand (KaJV2OnvsJ8), Amazonia (iC2shWUy4Eg), Echo Isles (GSyVOphFdMY) and the Ancient of
+  War episode (Ncnkl6u4e7U), plus an Echo Isles replay in slow motion (KaPPmaWIpgs). What he says,
+  and what the camps on screen do frame by frame: "Creeping with an Ancient of War" below.
 - **Hive 15660 ("Creep Camp")** — the editor's "Camp (200)" setting; Hive 193280 (Boris_Spider)
   for when a caster presses a button, shared with the melee AI (docs/melee-ai.md).
 
@@ -39,6 +43,8 @@ For what no file states:
 | **Level 6+** take a spell's HERO duration ("Hero magic resistance"). | patch 1.03 | `dur()` in spells.ts |
 | A resting camp **ignores a flyer under a plain move**; one that stops overhead, or attack-moves, is fair game. | patch 1.10; Wowpedia | `bestCreepTarget(idle)` |
 | A **poisoner** (Envenomed Weapons / Slow Poison / Poison Sting) turns to the nearest unpoisoned body after each victim wears its poison, before the ladder — out of everything in its fight range **and everything fighting its camp wherever it stands** (an attack on any camp-mate, or a camp-mate's target), bounded only by `MaxGuardDistance` from its post. The return fire of a body it has already poisoned does not pull it back. | Wowpedia; 176 ("all your units"); maintainer | `unpoisonedTarget`, `fightsCamp`, tickCreep, `provoke` |
+| **An Ancient ON ITS FEET** (uprooted, the transition over) is the rung above "attacking the camp", whether it has struck or not, and takes a camp off a target it is focusing; planted, or still pulling its roots up, it is a building the camp runs past. | Ark's AoW guides, issue #480 | `uprootedAncient`, `CREEP_ANCIENT_TIER`, `creepHoldsFocus`, `creepTargetOver` |
+| A creep does not give up a **chase** for something that threatens nobody (a building not hitting the camp, a worker): only for another threat. And a building that cannot walk is "attacking the camp" only when the creep is inside its REACH, not when it is merely aimed at one. | Ark's AoW guides, issue #480 | `worthTheChase`, `attackingCreeps` |
 | A creep on a **tower** breaks off under **60 %** of its own health and does not return fire on it while walking home. | Wowpedia | `CREEP_TOWER_FLEE_HP`, tickCreep, `provoke` |
 | **Ensnare** goes on non-heroes that ENTER its 500 after the fight began; what was already inside is exempt, and so is anything the camp has already netted once. It is a TARGET spell (`[Aens]`/`[ACen]` carry no `Orderon`), so the creep caster presses it and asks the rule in its target pick (`CasterView.refuses`). A rule about how the camp CHOOSES — a direct order is never refused by it. | 176; the func rows | `SimUnit.ensnareSeen`, `trackEnsnareSeen`, `noteEnsnared`, `creepNetRefused` |
 | **Lightning Shield** wants the wearer TOUCHING two others (three within `Area1` 160, edge to edge, and a BUILDING counts — the Ancient of War). **Purge** prefers a summon. **Hurl Boulder** prefers the hero. **Slam** wants three. | 176; warcraft-gym | `CAST_RULES` in casting.ts |
@@ -289,6 +295,41 @@ against the real client). The rung rule above still let the camp go, through thr
 
 So the aggro-drop test's last step changed with it: ordered back in, the tricked Footman is a
 threat again, but the camp is on the Footman it moved onto and stays there.
+
+## Creeping with an Ancient of War (issue #480)
+
+The night elf opening: an Ancient of War beside a camp, an Archer to pull, a Wisp to make three for
+Lightning Shield. It only works because of how a camp picks, so it is a good test of the ladder.
+What the footage shows, and what we did instead:
+
+* **A planted Ancient is run past.** The Archer shoots and runs home; the camp follows her, melee
+  alongside the Ancient and the ranged creeps into its reach. "The reason why they moved up… is
+  because that AOW is not lifted. If that AOW is lifted and had an attack that I could control, it
+  basically meant that the trappers would focus the AOW" (Last Refuge 0:47). Ours stopped for it
+  twice over: a planted Ancient looks 500 and reaches 128, so being AIMED at the camp counted as
+  attacking it; and a camp whose Archer had left it took any building in reach instead.
+* **It turns on the Ancient as the uproot ENDS**, not as it starts: within half a second of the
+  2.5 s running out in Concealed Hill, Last Refuge and the Ancient of War episode, before the
+  Ancient has struck anybody. That is why the guides press Uproot "right as that attack goes off".
+  An Ancient between its two stances does not strike either (`changingRoots`): ours kept the target
+  it had been aimed at while planted and bashed the Ogre on its way past, which stopped the camp.
+* **One uprooted beforehand and standing idle** is gone for at the first arrow, and the Archer beside
+  it is left alone (Terenas Stand, Amazonia, KaPPmaWIpgs). Ours chased the Archer, since an idle
+  Ancient was only a building.
+* **It keeps them.** The Archers shoot past it for the whole fight, and hurt creeps die on it: the
+  60 % retreat is from towers, not from this.
+* One exception on film (Echo Isles' mercenary camp): two creeps followed the Archer past an
+  Ancient already fighting. That camp has a Geomancer, and a body it has SLOWED is a rung higher
+  here (issue #176). The Slow itself cannot be made out in the video, so take that as our reading.
+* **A planted Ancient that is training does not attack**: "they might start building a wisp so that
+  the tree of life can't attack anymore" (Ncnkl6u4e7U 5:01), to leave the last hit to the hero,
+  since a building's kill pays no experience (`busyAncient`; `awardKillXp` had the other half).
+
+**Gold mines are the harder camps**, because of the range and not the ladder. Read off the 130
+stock Frozen Throne maps: of the creeps within 700 of a mine 97 % are placed Normal (they stir at
+their weapon's 500 and answer a foundation laid within 600), and of all the others 94 % are Camp
+(200, and deaf to construction). So an Ancient is founded beside an ordinary camp in peace and
+walked up to within 200 of it, and neither works on a mine.
 
 ## The net: one spell, four models, three sizes
 

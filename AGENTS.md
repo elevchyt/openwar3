@@ -1320,7 +1320,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   the camp back on the unit it had just been pulled off, since that unit is the nearest thing
   to it; a poisoner
   spreads itself around before fighting; a resting camp ignores a flyer under a plain move;
-  Ensnare goes on what ENTERS its reach after the fight starts. A creep casts only while its
+  Ensnare goes on what ENTERS its reach after the fight starts; an Ancient ON ITS FEET takes the
+  whole camp while a planted one is run past (`uprootedAncient`, "AoW creeping", issue #480). A creep casts only while its
   camp is fighting — Heal excepted. Three wiring traps cost every creep ability at once:
   map-placed creeps must be seeded WITH their card (`trySeed`), the `auto` column names the BASE
   CODE on a creep (`autoArmed`), and a neutral owner meets every `Requires` (`techMeets`). A

@@ -381,6 +381,10 @@ animation, not of the heal — and stay unspent.
 An uprooted Ancient trains and researches nothing — WC3 halts the queue rather than cancelling
 it, so it resumes where it stopped when the Ancient plants.
 
+The other way round, a PLANTED Ancient that is training does not attack (`busyAncient`): players
+queue a Wisp to stop the Tree taking a creep's last hit (docs/creeps.md "Creeping with an Ancient of
+War").
+
 **Its CARD says which way up it is**, and that is not decoration. WC3 hands a walking Ancient
 the ordinary mobile order set — Move, Stop, Hold, Attack, Patrol — and takes the whole building
 card away, because most of what is on it wants roots: the queue is halted and there is no rally
