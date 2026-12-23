@@ -250,19 +250,16 @@ a:hover {
   justify-content: center;
   gap: 14px 12px;
 }
-/* The visitor's own system first, and every "Coming soon" last — the visitor's own included
-   (components/OsFirst.tsx, lib/os.ts). */
+/* The visitor's own system first, unless it is still "Coming soon"; the rest keep the order of
+   PLATFORMS (components/OsFirst.tsx, lib/os.ts). */
 .downloads__item {
   display: inline-flex;
 }
-html[data-os="linux"] .downloads__item[data-platform="linux"],
-html[data-os="windows"] .downloads__item[data-platform="windows"],
-html[data-os="macos"] .downloads__item[data-platform="macos"],
-html[data-os="android"] .downloads__item[data-platform="android"] {
+html[data-os="linux"] .downloads__item[data-platform="linux"]:not([data-soon]),
+html[data-os="windows"] .downloads__item[data-platform="windows"]:not([data-soon]),
+html[data-os="macos"] .downloads__item[data-platform="macos"]:not([data-soon]),
+html[data-os="android"] .downloads__item[data-platform="android"]:not([data-soon]) {
   order: -1;
-}
-html .downloads__row .downloads__item[data-soon] {
-  order: 1;
 }
 .downloads__meta {
   margin: 18px 0 0;

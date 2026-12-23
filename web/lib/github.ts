@@ -14,7 +14,8 @@ export const REVALIDATE = 300;
 
 export type Platform = "linux" | "windows" | "macos" | "android";
 
-/** `build` names the default build where a platform has others (VARIANTS): it heads the list under
+/** In the order the download buttons stand (components/OsFirst.tsx puts the visitor's own first).
+ *  `build` names the default build where a platform has others (VARIANTS): it heads the list under
  *  the button's chevron, as the same file the button itself downloads. */
 export const PLATFORMS: ReadonlyArray<{ id: Platform; label: string; format: string; ships: boolean; build?: string }> = [
   { id: "linux", label: "Linux", format: "AppImage", ships: true, build: "64-bit (x86-64)" },

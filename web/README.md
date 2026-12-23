@@ -38,7 +38,9 @@ under it. To lift the limit anyway, set a read-only `GITHUB_TOKEN` in the Vercel
 `NEXT_PUBLIC_SITE_URL` sets the canonical URL used for social previews.
 
 The visitor's own system is the first button (`components/OsFirst.tsx`): the page is one cached
-render for everybody, so `lib/os.ts` names the system on `<html>` before the first paint.
+render for everybody, so `lib/os.ts` names the system on `<html>` before the first paint. The rest
+keep the order of `PLATFORMS` in `lib/github.ts` (Linux, Windows, macOS, Android), and a "Coming
+soon" stays in its place but is never moved to the front.
 
 ## The trailer
 

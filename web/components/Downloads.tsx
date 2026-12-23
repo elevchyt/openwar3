@@ -12,8 +12,9 @@ const ICONS: Record<Platform, React.ReactNode> = {
 
 // One button per target: the three desktop builds and the Android APK. Whether a platform is live is not written down anywhere on
 // this page: it is whether the newest release carries that platform's artifact. The visitor's own
-// system comes first (OsFirst), and every "Coming soon" comes after every live button — the
-// visitor's own system included, since a button that downloads nothing is not a first choice.
+// system comes first (OsFirst) and the rest keep the order of PLATFORMS, macOS third and Android
+// last. A "Coming soon" stays in its place and is never moved to the front, the visitor's own
+// system included, since a button that downloads nothing is not a first choice.
 export function Downloads({ release }: { release: LatestRelease | null }) {
   return (
     <div className="downloads">
