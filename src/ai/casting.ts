@@ -211,6 +211,8 @@ interface CastRule {
    *  included. The spell hurts whoever is beside its wearer, whoever they belong to, and a
    *  caster that shielded a unit tangled with its own camp would be burning its camp. */
   spares?: boolean;
+  /** Asked before the rest of the card, whatever slot it sits in. */
+  first?: boolean;
   /** Aim at ANYBODY the target rules admit, not only at the enemy: the candidates are every
    *  unit that is not the caster's own, and `castError` (the ability's `targs1` plus its
    *  TARGET_RULES) is the whole filter. For a spell whose target is picked by what it IS rather
@@ -223,7 +225,8 @@ interface CastRule {
  * The thread, as a table. One row per base ability, quoting the line it comes from.
  *
  * Reading order inside a unit's ability list is the card's own order, and the first rule that
- * fires wins — so a hero presses one button per pass. The thread's own "Future Plans" notes
+ * fires wins — so a hero presses one button per pass. One row jumps the queue, because it was
+ * SEEN to (`first`: Lightning Shield, over the Purge on the same card). For the rest, the thread's own "Future Plans" notes
  * that the AI seems to have preferences BETWEEN spells ("I've noticed that the AI will spam
  * Charm before it casts Forked Lightning") but never established what they are, so nothing
  * here pretends to.
@@ -317,8 +320,13 @@ const CAST_RULES: Record<string, CastRule> = {
   // so the wizard is inside its own circle), and why the shielded unit is then walked INTO the
   // camp — and the shield keeps the wizard's name on it, so a creep it finishes pays no
   // experience ("that won't grant you any experience due to Lightning Shield having been cast
-  // by Renegade Wizard", ibid.; see SimBuff.sourceOwner).
-  Alsh: { when: "cluster", count: 3, touching: true, spares: true },
+  // by Renegade Wizard", ibid.; see SimWorld.shieldCasters).
+  //
+  // FIRST, though the wizard's card lists Purge before it (`[nwzg] abilList` = ACpu,ACls). In
+  // Ark's AoW guides the shield is what answers the opening arrow: on Amazonia (2:21-2:36) the
+  // wizard's mana bar falls by one 100 at the shield and by the next 100 at the second shield,
+  // 13 s later, with no Purge (75) between; Terenas Stand opens the same way.
+  Alsh: { when: "cluster", count: 3, touching: true, spares: true, first: true },
   // Dark Conversion (Mal'Ganis, `ANdc`) — absent from the thread, which covers the melee and
   // creep heroes. Read off the campaign instead: Human06 counts a conversion toward its loss
   // only when the SUMMONING unit is Mal'Ganis himself (`Trig_Malganis_Gains_Convert_Conditions`,
@@ -606,11 +614,16 @@ export class AiCaster {
   //  The deliberate casts
   // ======================================================================================
 
-  /** One button per unit per pass, in the card's own order. */
+  /** One button per unit per pass: a rule marked `first`, then the card's own order. */
   private tryCast(u: SimUnit, own: SimUnit[], foes: SimUnit[]): boolean {
+    return this.tryCard(u, own, foes, true) || this.tryCard(u, own, foes, false);
+  }
+
+  private tryCard(u: SimUnit, own: SimUnit[], foes: SimUnit[], first: boolean): boolean {
     for (const ab of u.abilities) {
       if (ab.level < 1 || ab.cooldownLeft > 0) continue;
       const def = this.view.def(ab.id);
+      if (!!(def && CAST_RULES[def.code]?.first) !== first) continue;
       if (!def || def.target === "passive" || def.autocast) continue;
       if (NEVER.has(def.code) || HAND_AUTOCAST.has(def.code) || isRepairCode(def.code)) continue;
       const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];

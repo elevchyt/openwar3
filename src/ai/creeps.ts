@@ -90,9 +90,10 @@ export class CreepView implements CasterView {
   }
 
   /** A trapper nets what ARRIVES at its camp's fight, never what is already in it — warcraft3.info
-   *  176, kept by the sim (SimWorld.creepNetRefused) because the autocast search asks it too. */
+   *  176, kept by the sim (SimWorld.creepNetRefused) because the autocast search asks it too.
+   *  And a Purge goes on somebody FIGHTING the camp (SimWorld.creepPurgeRefused). */
   refuses(u: SimUnit, code: string, t: SimUnit): boolean {
-    return this.world.creepNetRefused(u, code, t);
+    return this.world.creepNetRefused(u, code, t) || this.world.creepPurgeRefused(u, code, t);
   }
 
   order(cmd: Command): boolean {

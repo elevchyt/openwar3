@@ -19223,6 +19223,25 @@ export class SimWorld {
     return !!u.ensnareSeen?.has(t.id);
   }
 
+  /**
+   * Would a creep's own judgement REFUSE to Purge `t`? Like the net above, a rule about how a
+   * creep CHOOSES (src/ai/creeps.ts), never about what the spell may be aimed at.
+   *
+   *  - It goes on what is FIGHTING the camp: "creeps prioritize to attack units that poses a
+   *    threat to them… the same principal goes for Purge" — a Water Elemental MOVED in among
+   *    the creeps is passed over, and "the creep will then use Purge on one of your other
+   *    units" (warcraft3.info 176).
+   *  - Never on a body wearing a creep's Lightning Shield: a Purge would strip it. In Ark's
+   *    Amazonia guide (2:23-2:40) the shielded Archer stands in the camp beside a Renegade
+   *    Wizard with three Purges' worth of mana, and keeps the shield.
+   */
+  creepPurgeRefused(u: SimUnit, code: string, t: SimUnit): boolean {
+    if (!u.isCreep || code !== "Aprg") return false;
+    if (!this.attackingCreeps(t)) return true;
+    return t.buffs.some((b) => b.group === "lightningshield"
+      && (this.units.get(b.sourceId) ?? this.shieldCasters.get(b.sourceId))?.isCreep === true);
+  }
+
   /** The first of `code`'s TARGET_RULES (sim/targetRules.ts) that `target` breaks, as its
    *  [Errors] key — or null. Asked only from `targetError`, so a spell button, an item, an
    *  autocast, a computer and a script's order all meet the same rules. */

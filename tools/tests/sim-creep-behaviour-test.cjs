@@ -363,6 +363,69 @@ console.log("\nLightning Shield wants a crowd");
   check("one touching two others is", trio.some((x) => buffIdOn(x, "Blsh")), true);
 }
 
+console.log("\nthe Lightning Shield trick on an Ancient of War creep (Amazonia), start to finish");
+{
+  // Ark's Amazonia AoW guide, 1:33-2:40: a Renegade Wizard and two Rogues; an Ancient on its
+  // feet, an Archer in the middle and a Wisp. The Archer shoots the wizard, is shielded, and
+  // walks into the camp. The wizard's mana bar shows what it pressed: the shield, the second
+  // shield 13 s later, and no Purge (`[nwzg] abilList` = ACpu,ACls, so Purge is the first slot).
+  const setUp = () => {
+    const w = world();
+    const caster = new CreepCaster(w, ABILITIES);
+    const wiz = creep(w, "nwzg", 3000, 3000, CREEP_CAMP_ACQUIRE_RANGE);
+    const rogues = [creep(w, "nrog", 2900, 2960, CREEP_CAMP_ACQUIRE_RANGE), creep(w, "nrog", 3110, 2960, CREEP_CAMP_ACQUIRE_RANGE)];
+    const aow = spawn(w, "eaom", 2960, 2530, 0, 0);
+    w.toggleRoot(aow);
+    run(w, null, 3);
+    w.issueHold(aow.id);
+    const archer = spawn(w, "earc", 2760, 2500, 0, 0);
+    const wisp = spawn(w, "ewsp", 2690, 2430, 0, 0);
+    const casts = [];
+    const issue = w.issueCast.bind(w);
+    w.issueCast = (id, code, targetId, ...rest) => {
+      const ok = issue(id, code, targetId, ...rest);
+      if (ok && id === wiz.id) casts.push(`${code}:${w.units.get(targetId)?.typeId}`);
+      return ok;
+    };
+    return { w, caster, wiz, rogues, aow, archer, wisp, casts };
+  };
+  const s = setUp();
+  s.w.issueAttack(s.archer.id, s.wiz.id, false, true);
+  for (let i = 0; i < 20 * 5 && !buffIdOn(s.archer, "Blsh"); i++) run(s.w, s.caster, 0.05);
+  check("the first thing the wizard casts is the shield, on the Archer in the middle", s.casts.join(), "Alsh:earc");
+  s.w.issueMove(s.archer.id, 3010, 2760);
+  const before = s.rogues.map((r) => r.hp);
+  let kept = 0;
+  for (let i = 0; i < 10 * 20; i++) { run(s.w, s.caster, 0.05); if (buffIdOn(s.archer, "Blsh")) kept++; }
+  check("ten seconds on she still wears it", kept, 200);
+  check("…no Purge has been pressed, on her or the Wisp", s.casts.some((c) => c.startsWith("Aprg")), false);
+  check("…both Rogues are burnt", s.rogues.every((r, i) => r.hp < before[i]), true);
+  check("…and they are still on the Ancient", s.rogues.every((r) => r.targetId === s.aow.id), true);
+
+  // The other half of Purge's rule: 176, "summon a Water Elemental and use the move-command and
+  // click a creep and then attack the creeps with the rest of your army… The creep will then
+  // use Purge on one of your other units."
+  const purged = (elementalAttacks) => {
+    const w = world();
+    const caster = new CreepCaster(w, ABILITIES);
+    const wiz = creep(w, "nwzg", 1000, 1000);
+    const elemental = spawn(w, "hwat", 1300, 1000, 0, 0);
+    elemental.isSummon = true;
+    const man = footman(w, 1090, 1000);
+    if (elementalAttacks) w.issueAttack(elemental.id, wiz.id, false, true);
+    else w.issueFollow(elemental.id, wiz.id); // "use the move-command and click a creep"
+    w.issueAttack(man.id, wiz.id, false, true);
+    for (let i = 0; i < 6 * 20; i++) {
+      runKeeping(w, caster, 0.05, immortal(wiz, man, elemental));
+      if (buffIdOn(elemental, "Bprg")) return "elemental";
+      if (buffIdOn(man, "Bprg")) return "footman";
+    }
+    return "nobody";
+  };
+  check("a Water Elemental that is not attacking is passed over: the Footman is purged", purged(false), "footman");
+  check("one that IS attacking is purged first", purged(true), "elemental");
+}
+
 console.log("\nevery creep in a fight speaks for its camp, not only the one that started it");
 {
   // Battle.net creep basics: "a creep camp acts as one unit; attack one and they all attack."
