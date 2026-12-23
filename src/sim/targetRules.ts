@@ -66,7 +66,9 @@ export type TargetRule =
    *  rule. A blank column (`_`, `-`, empty) admits every race. */
   | { kind: "race"; column: number; error: string }
   /** Not a unit under Doom (`SimUnit.doomed`). */
-  | { kind: "notDoomed"; error: string };
+  | { kind: "notDoomed"; error: string }
+  /** Not a SHIP (`SimUnit.waterborne`). */
+  | { kind: "notNaval"; error: string };
 
 const manaPool = (error: string): TargetRule => ({ kind: "manaPool", error });
 const undeadClass = (error: string): TargetRule => ({ kind: "undeadClass", error });
@@ -99,6 +101,10 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // a Footman for the full rate (issue #357). `targs1` is `air,ground,organic,notself`, so it is
   // this rule that refuses him — with the same `Targetmanauser` line the wand uses.
   AHdr: [{ kind: "manaDrainPool", column: 1, error: "Targetmanauser" }],
+
+  // The Staff of Teleportation, at a ship: "Unable to target naval units." ("Everything about Staff
+  // of Teleportation", 5:58).
+  AHmt: [{ kind: "notNaval", error: "Nonaval" }],
 
   // ── needs an Undead ───────────────────────────────────────────────────────────────────────
   // The sacrifices take a "friendly Undead unit" (both Ubertips, word for word), and both rows

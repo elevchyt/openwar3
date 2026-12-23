@@ -9515,6 +9515,11 @@ export class RtsController {
     return this.sim.isTeleportTarget(id);
   }
 
+  /** …and the caster of one, whose card stays live (SimWorld.isStaffCaster). */
+  isStaffCaster(id: number): boolean {
+    return this.sim.isStaffCaster(id);
+  }
+
   selectedSimUnit(): SimUnit | null {
     return this.primary !== null ? (this.sim.units.get(this.primary) ?? null) : null;
   }

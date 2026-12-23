@@ -845,6 +845,8 @@ interface HoldCast {
  *  "animation canceling" micro). Interrupting DURING the wind-up cancels the spell
  *  entirely (no effect, no mana, no cooldown), since nothing has committed yet. */
 export interface PendingCast {
+  /** `SimUnit.portalJumps` of the target as the wind-up began. */
+  targetJumps?: number;
   code: string; // base ability code (dispatch)
   abilityId: string; // the SimAbility on the caster (for cooldown/mana)
   rank: number; // ability level being cast
@@ -1716,6 +1718,10 @@ const FORM_REGEN = "altform:regen";
  *  it can (netLandingSpot) — OURS: 16 cells is 512 world units, past the far side of any stock
  *  forest a flyer can be over, and the search runs once per landing, never per tick. */
 const LANDING_SEARCH = 16;
+/** …and how far a STONE FORM looks before it is refused (cannotLand), in cells: 128 world units. The
+ *  refusals in "Everything about Underwater Placement" (0:34-0:43) come that near the shore by eye;
+ *  no number for it is in the data. */
+const STONE_FORM_SEARCH = 4;
 /** Ceiling on a form toggle's transition lock (`Dur1`, see morphToggle). A lock is a unit
  *  standing helpless, and every authored transition in the stock data is under two seconds —
  *  so this only ever bites a custom row that means something else by the column. */
@@ -2733,6 +2739,8 @@ export interface SimUnit {
    *  morphToggle). It is the same fact about the model either way, so the renderer reads this
    *  one flag rather than knowing about either ability. */
   altModel: boolean;
+  /** How many times a Town Portal or a staff has carried it off (tickCast's range buffer). */
+  portalJumps?: number;
   /** Wearing the alternate half BECAUSE of Avatar (`AHav`), so `altModel` is the buff's to
    *  clear: true from the cast until the last `avatar` buff is gone however it goes (its
    *  clock, a revive's clean slate, a script's UnitRemoveBuffs) — see tickAvatarForm. */
@@ -10819,8 +10827,7 @@ export class SimWorld {
     // flying, so it is carried, on the descent's own clock, to the nearest free walkable block —
     // the rule a net already follows for a flyer it pulls down (netLandingSpot: "dragged …
     // until it finds an empty, walkable cell it can take up", the developer's account of the
-    // original). No source names a refusal for this, and [Errors] `Cantland` belongs to the
-    // transports' unload, so the press is not refused.
+    // original). With nothing near enough the press never gets here (cannotLand).
     const spot = this.netLandingSpot(u, 0);
     if (spot) {
       const d = Math.hypot(spot[0] - u.x, spot[1] - u.y);
@@ -10858,6 +10865,17 @@ export class SimWorld {
       const d = Math.hypot(spot[0] - u.x, spot[1] - u.y);
       if (d > 0.5) u.altitudeShift.drag = { x: spot[0], y: spot[1], rate: d / time };
     }
+  }
+
+  /** A flyer that would become a WALKER on the spot (Stone Form: "Immediate Landing") with nowhere
+   *  under it to stand is refused, "Unable to land there.", and stays what it is ("Everything about
+   *  Underwater Placement", 0:34-0:43: Gargoyles over the water, told again closer in). */
+  private cannotLand(u: SimUnit, def: AbilityDef, lvl: AbilityLevel | undefined): boolean {
+    if (!u.flying || u.building || !this.isFormToggle(def)) return false;
+    const to = altFormOf(lvl);
+    const form = this.unitReg?.get(to);
+    if (!form || to === u.typeId || form.moveType === MoveType.Fly || !(this.morphFlagsOf(lvl) & MORPH_FLAG_IMMEDIATE_LANDING)) return false;
+    return this.netLandingSpot(u, 0, form.collision || u.radius, STONE_FORM_SEARCH) === false;
   }
 
   /** Run a landing morph's delay down, and change shape once it is over (beginLanding). */
@@ -10936,9 +10954,11 @@ export class SimWorld {
   }
 
   /** Where a netted flyer may lie on the ground — its own spot when that is free, else the spot of
-   *  the net's thrower, else (he is gone) the nearest free block round about. Null when it is already somewhere it can lie (or there is no grid). A flyer
+   *  the net's thrower, else (he is gone) the nearest free block round about within
+   *  `search` cells. Null when it is already somewhere it can lie (or there is no grid), and false
+   *  when there is nowhere at all. A flyer
    *  LANDING by a morph asks it too, with no thrower (`sourceId` 0 — see shiftAltitude). */
-  private netLandingSpot(u: SimUnit, sourceId: number, radius?: number): [number, number] | null {
+  private netLandingSpot(u: SimUnit, sourceId: number, radius?: number, search = LANDING_SEARCH): [number, number] | null | false {
     if (!this.grid) return null;
     const r = radius ?? (this.unitReg?.get(u.typeId)?.collision || u.radius);
     const n = Math.max(1, footprintCells(r));
@@ -10946,7 +10966,7 @@ export class SimWorld {
     // footprint of 0 (it cannot move, so it reserves nothing — see shiftAltitude), and the grid
     // alone let two Gargoyles turned to stone side by side come down on the same block, four
     // units apart. So the ground bodies in reach are asked too, by their collision radii.
-    const reach = (LANDING_SEARCH + n) * PATHING_CELL + r;
+    const reach = (search + n) * PATHING_CELL + r;
     const bodies: SimUnit[] = [];
     for (const o of this.units.values()) {
       const at = o.altitudeShift?.drag ?? o;
@@ -10972,12 +10992,12 @@ export class SimWorld {
     // leads anywhere, so a Gargoyle turned to stone over the trees found nowhere at all and
     // stood in them. Nearest by distance over a disc, first in scan order on a tie (the sim is
     // deterministic), so a corner of one ring never beats the middle of the next.
-    let best: [number, number] | null = null;
+    let best: [number, number] | false = false;
     let bestD = Infinity;
-    for (let dy = -LANDING_SEARCH; dy <= LANDING_SEARCH; dy++) {
-      for (let dx = -LANDING_SEARCH; dx <= LANDING_SEARCH; dx++) {
+    for (let dy = -search; dy <= search; dy++) {
+      for (let dx = -search; dx <= search; dx++) {
         const d = dx * dx + dy * dy;
-        if (d === 0 || d > LANDING_SEARCH * LANDING_SEARCH || d >= bestD) continue;
+        if (d === 0 || d > search * search || d >= bestD) continue;
         const x = u.x + dx * PATHING_CELL;
         const y = u.y + dy * PATHING_CELL;
         if (free(x, y)) { best = [x, y]; bestD = d; }
@@ -11037,6 +11057,7 @@ export class SimWorld {
     if ((u.altFormLeft -= dt) > 0) return;
     const def = this.abilities?.get(u.altFormAbil);
     if (def) this.morphToggle(u, def, 1, true); // byTimer: the clock always goes back
+    if (def?.code === "Aphx") u.hp = u.maxHp; // a Phoenix hatches whole (tryEgg)
     else u.altFormLeft = 0; // ability gone (custom data reload) — just stop counting
   }
 
@@ -19482,6 +19503,9 @@ export class SimWorld {
           // on nobody's clock and nobody's summon ("Everything about Control Magic", 1:11, 2:38).
           if ((!target.isSummon && target.summonLeft <= 0) || target.isIllusion) return rule.error;
           break;
+        case "notNaval":
+          if (target.waterborne) return rule.error;
+          break;
         case "moveable":
           if (!target.building && target.baseSpeed <= 0) return rule.error;
           break;
@@ -19786,7 +19810,9 @@ export class SimWorld {
     if (u.morphT > 0) return SILENT_REFUSAL;
     // …nor a hero channelling a Town Portal, which is the same kind of lock and is spelt out in
     // the same breath as the item one: "cannot do any action … nor his spell".
-    if (u.portalLeft > 0) return SILENT_REFUSAL;
+    // The STAFF is the lighter lock: what is pressed and done on the spot (IMMEDIATE) goes on under
+    // it, and a change of body ends it (breaksOwnTeleport).
+    if (u.portalLeft > 0 && !(this.isStaffCaster(u.id) && (IMMEDIATE.has(code) || this.breaksOwnTeleport(u, def)))) return SILENT_REFUSAL;
     // …nor a unit already hidden by this very button (see alreadyHidden). Silent for the same
     // reason the three above are: WC3 greys the button, so the click cannot happen and there
     // is nothing to say. Above the cooldown and mana lines deliberately — a wind walking hero
@@ -19797,6 +19823,7 @@ export class SimWorld {
     if (this.bellyFull(u, code)) return SILENT_REFUSAL;
     // …nor a second War Club with a tree already in hand (see clubInHand) — off the card too.
     if (this.clubInHand(u, code)) return SILENT_REFUSAL;
+    if (this.cannotLand(u, def, def.levelData[Math.min(ab.level, def.levelData.length) - 1])) return "Cantland";
     // …nor a net out of ethereal hands: a banished Raider's button is dark ("Everything about
     // Ensnare", 1:52). The net alone — a Spirit Walker casts in Ethereal Form.
     if (code === "Aens" && u.ethereal) return SILENT_REFUSAL;
@@ -20084,6 +20111,7 @@ export class SimWorld {
     // planted tree.)
     if (code === "Aent" && u.uprooted) return this.issueEntangleAt(unitId, 0);
     const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
+    if (this.cannotLand(u, def, lvl)) return false; // …nor a statue with nothing under it to stand on
     // Nothing to raise, no cast. Refused HERE as well as at the button so that every route in
     // shares the gate — a trigger's IssueImmediateOrder, a command off the wire, an autocast —
     // and, more to the point, so the cast never reaches the effect: mana and cooldown are
@@ -20106,6 +20134,7 @@ export class SimWorld {
     // Already committed to a spell (see castLocked): refused, or — a player's press during a
     // wind-up — kept for afterwards, once the target tests below have passed it.
     const keep = hold && this.windingUp(u);
+    if (this.breaksOwnTeleport(u, def) && ab.cooldownLeft <= 0 && u.mana >= this.castCost(u, def, lvl)) this.endTeleport(u);
     if (!keep && this.castLocked(u)) return false;
     if (keep && def.target === "none") return this.keepCast(u, ab, 0, u.x, u.y, 0);
     // Root / Unroot (`Aroo`) is immediate too, and for the same two reasons the three above
@@ -20520,6 +20549,7 @@ export class SimWorld {
         return;
       }
       pc.started = true;
+      pc.targetJumps = pc.targetId ? this.units.get(pc.targetId)?.portalJumps ?? 0 : 0;
       // The heading is LOCKED for the cast point, exactly as a swing locks it for the attack
       // point (see engage): the caster is within ATTACK_HALF_ANGLE of its target, that is the
       // angle the spell goes out at, and the shared turning pass must not finish the last
@@ -20589,9 +20619,13 @@ export class SimWorld {
     // or runs off during the cast point was still struck from wherever he got to. Past the
     // cast range plus the buffer the cast is dropped as an interrupt is — unpaid, exactly like
     // the mana re-check below (and wasted for a spell that already paid at wind-up start).
+    //
+    // …unless a TELEPORT is what took it: a Healing Wave and a Chain Lightning begun on a hero just
+    // before his staff carries him off find him at the other end, and the wave goes on from there
+    // ("Everything about Staff of Teleportation", 6:18-7:26). A Blink is still held to the buffer.
     if (pc.targetId) {
       const t = this.units.get(pc.targetId);
-      if (t && this.castGap(u, t.x, t.y, t) > pc.range + SPELL_CAST_RANGE_BUFFER()) {
+      if (t && (t.portalJumps ?? 0) === (pc.targetJumps ?? 0) && this.castGap(u, t.x, t.y, t) > pc.range + SPELL_CAST_RANGE_BUFFER()) {
         this.stop(u.id);
         return;
       }
@@ -33656,6 +33690,28 @@ export class SimWorld {
    * `Ore1` "Reincarnation Delay" — 5 on the hero's row, 7 on the creep's — is the window the
    * unit lies down for (goDown), the Ankh's DataA being the same thing.
    */
+  /**
+   * A PHOENIX that is killed, or burns down, becomes its EGG: "When a Phoenix dies, it creates an egg
+   * that will hatch into a Phoenix" (`[AHpx] Ubertip`). `Aphx` "Phoenix Morphing (Egg Related)" is a
+   * form row like any other — DataA `hphx`, `UnitID1` `hpxe`, `HeroDur1` 10 — so it is the same unit
+   * changing shape: the egg stands with hit points of its own, hatches when the clock runs out
+   * (tickAltForm), and dies for good if it is broken first.
+   */
+  private tryEgg(u: SimUnit): boolean {
+    if (u.hp > 0 || u.isIllusion) return false;
+    const ab = u.abilities.find((a) => a.code === "Aphx" && a.level >= 1);
+    const def = ab && this.abilityDefOf(ab);
+    const lvl = def?.levelData[0];
+    if (!ab || !def || !lvl || lvl.dataStr[0] !== u.typeId || !this.unitReg?.get(lvl.summon)) return false;
+    u.buffs = [];
+    this.cancelSwing(u);
+    this.stop(u.id);
+    u.hp = 1; // alive to change shape
+    if (!this.morphToggle(u, def, ab.level)) { u.hp = 0; return false; }
+    u.hp = u.maxHp;
+    return true;
+  }
+
   private tryReincarnate(u: SimUnit): boolean {
     if (u.hp > 0) return false;
     // The ABILITY first, the Ankh only while it is on cooldown: "If your hero has Reincarnation
@@ -34028,6 +34084,7 @@ export class SimWorld {
       this.unhex(u);
     }
     if (this.tryReincarnate(u)) return;
+    if (this.tryEgg(u)) return;
     // A DENY: this unit was killed by its own side. WC3 marks it with a bare "!" floating up
     // from the body in the colour of the player who owned it — the tell that the kill was
     // taken away from the enemy rather than earned by them, and the only feedback the engine
@@ -35893,6 +35950,7 @@ export class SimWorld {
       return;
     }
     u.portalLeft = wait;
+    if (ad.code === "AHmt") this.staffTakesHold(u, this.units.get(destId));
     this.teleportChannels.add(u.id); // …so the renderer can find it without walking the world
     // A blow already in the air is called off with everything else: "the Hero cannot do any
     // action". `stop` below cancels it on the item path, but the CAST path deliberately does
@@ -35906,6 +35964,52 @@ export class SimWorld {
     // taken his speed.
     if (!u.pendingCast) this.stop(u.id);
     this.recomputeStats(u); // invulnerable (the scroll) and rooted from this instant, not the next tick
+  }
+
+  /**
+   * What a Staff of Teleportation ends as it is used (FunnyWarcraft3, "Everything about Staff of
+   * Teleportation"). The CASTER is no longer invulnerable — a Potion of Invulnerability and a
+   * Divine Shield both go, the Shield's cooldown running on (3:42-4:03) — and no longer Wind
+   * Walking (4:50). Both may be put on again during the wait and are kept then (4:05, 5:22). The
+   * TARGET drops the spell it was channelling, at once (Starfall, Tranquility, Volcano, Stampede…,
+   * 1:40), and its Bladestorm with it; a bladestorming caster spins on (2:05).
+   */
+  private staffTakesHold(u: SimUnit, dest: SimUnit | undefined): void {
+    u.buffs = u.buffs.filter((b) => b.kind !== "invuln");
+    this.breakInvisibility(u);
+    if (!dest) return;
+    if (dest.order === "cast" && dest.pendingCast) this.stop(dest.id);
+    if (dest.buffs.some((b) => b.group === BLADESTORM_GROUP)) {
+      dest.buffs = dest.buffs.filter((b) => b.group !== BLADESTORM_GROUP);
+      this.spellFields = this.spellFields.filter((f) => !(f.code === "AOww" && f.casterId === dest.id));
+    }
+    this.recomputeStats(dest);
+  }
+
+  /** Is `u` the caster of a running Staff of Teleportation (or Mass Teleport)? A scroll's is not:
+   *  its card is dead for the wait, this one's is live. A client asks the host's list. */
+  isStaffCaster(id: number): boolean {
+    if (this.clientLive) return this.clientLive.teleports.some((t) => t.held && t.casterId === id);
+    const u = this.units.get(id);
+    return !!u && u.portalLeft > 0 && this.abilities?.get(u.portalAbil)?.code === "AHmt";
+  }
+
+  /** Metamorphosis, Chemical Rage, Robo-Goblin and Avatar may be pressed while the caster waits on
+   *  his staff: he changes, and the teleport is LOST with its cooldown ("Everything about Staff of
+   *  Teleportation", 4:15-4:35). */
+  private breaksOwnTeleport(u: SimUnit, def: AbilityDef): boolean {
+    return (def.code === "AHav" || this.isFormToggle(def)) && this.isStaffCaster(u.id);
+  }
+
+  /** A teleport called off: nobody goes, and what was paid for it stays paid. */
+  private endTeleport(u: SimUnit): void {
+    const dest = u.portalDestId ? this.units.get(u.portalDestId) : undefined;
+    u.portalLeft = 0;
+    u.portalAbil = "";
+    u.portalDestId = 0;
+    this.teleportChannels.delete(u.id);
+    this.recomputeStats(u);
+    if (dest) this.recomputeStats(dest); // …and the destination is let go this tick, not the next
   }
 
   /** Is `u` the DESTINATION of a teleport being channelled right now? See recomputeStats. */
@@ -35964,12 +36068,7 @@ export class SimWorld {
     const code = this.abilities?.get(u.portalAbil)?.code;
     const dest = u.portalDestId ? this.units.get(u.portalDestId) : undefined;
     if (code === "AHmt" && (this.teleportDisabled(u) || (u.portalDestId && (!dest || this.teleportDisabled(dest))))) {
-      u.portalLeft = 0;
-      u.portalAbil = "";
-      u.portalDestId = 0;
-      this.teleportChannels.delete(u.id);
-      this.recomputeStats(u);
-      if (dest) this.recomputeStats(dest); // …and the destination is let go this tick, not the next
+      this.endTeleport(u);
       return;
     }
     u.portalLeft = Math.max(0, u.portalLeft - dt);
@@ -36041,7 +36140,11 @@ export class SimWorld {
         slot = 0;
         slots = 6 * ++ring;
       }
-      this.teleportUnit(t, dest.x + Math.cos(a) * r, dest.y + Math.sin(a) * r);
+      // One hero alone, arriving at a UNIT, stands at its lower left ("Everything about Staff of
+      // Teleportation", 7:56-9:22, every time).
+      const aside = party.length === 1 && !dest.building ? -((dest.footprint + t.footprint + 1) / 2) * PATHING_CELL : 0;
+      this.teleportUnit(t, dest.x + Math.cos(a) * r + aside, dest.y + Math.sin(a) * r + aside);
+      t.portalJumps = (t.portalJumps ?? 0) + 1;
       this.stop(t.id); // it arrives idle, not still walking the errand it was pulled off
       // The caster's own mark is `MassTeleportCaster.mdx`, which is authored as a STAND and
       // has to be told so (EffectAnim) — opened on Birth, the default, it shows nothing.
@@ -36179,7 +36282,8 @@ export class SimWorld {
   private teleportParty(u: SimUnit, radius: number, max: number): SimUnit[] {
     const cap = Math.max(1, Math.round(max || 1));
     const party = this.unitsInAreaInternal(u.x, u.y, radius)
-      .filter((t) => t !== u && t.owner === u.owner && !t.building && !t.ward && !isOffField(t) && !this.atWork(t))
+      .filter((t) => t !== u && t.owner === u.owner && !t.building && !t.ward && !isOffField(t) && !this.atWork(t)
+        && !this.portalHolds(t)) // …nor one a staff is aimed at: it stays, and its caster arrives beside it ("Everything about Staff of Teleportation", 3:25-3:40)
       .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y));
     return [u, ...party].slice(0, cap);
   }

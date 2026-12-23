@@ -17083,7 +17083,9 @@ export class MapViewerScene {
     // itemsLocked), so the empty card is the truth rather than a curtain; a client asks the
     // host's live list (SimWorld.isTeleportTarget).
     if (su && this.rts?.isTeleportTarget(su.id)) return [];
-    if (!su || !this.rts!.localCommands(su.id) || su.portalLeft <= 0) return card;
+    // A STAFF's caster keeps a live card ("Everything about Staff of Teleportation", 4:05-4:35:
+    // Divine Shield goes on under it, Avatar ends it); what he still may not cast greys itself.
+    if (!su || !this.rts!.localCommands(su.id) || su.portalLeft <= 0 || this.rts!.isStaffCaster(su.id)) return card;
     return card.map((b) => (b.disabled ? b : this.cmd({ ...b, disabled: true, active: false, modal: false })));
   }
 
