@@ -78,7 +78,7 @@ goes **invisible**, is **loaded into another unit** (Orc Burrow, Goblin Zeppelin
 weapon type", which is why Blink disjoints a Storm Bolt as readily as an arrow. The page files
 invulnerability separately — the missile "will deal no damage… when the missile reaches the target",
 i.e. it arrives wasted; **we deliberately diverge and disjoint it instead** (developer's call,
-2026-09-01), because an arrival also carries orbs, Liquid Fire, Pillage, the line spill and a spell
+2026-09-01; a NET alone lands, `docs/everything-about.md`), because an arrival also carries orbs, Liquid Fire, Pillage, the line spill and a spell
 missile's whole effect, and none of those may reach an untouchable unit. **Distance is not on that
 list.** The *Range Motion
 Buffer* (`RngBuff1/2`) is stated only under **Normal** and **Instant** — the two weapon types that put

@@ -569,6 +569,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   the eleven structures that need it. An Acolyte summons and WALKS AWAY (the building keeps its
   own clock), never carries gold, and kneels in a `Abgm` 200-unit ring around a Haunted Gold
   Mine — whose crew of five is paid where the gold is dug.
+- **Measured footage:** [`docs/everything-about.md`](docs/everything-about.md) indexes the 29
+  "Everything about …" videos (the live client, one mechanic each, results on boards) and lists the
+  rules of ours they replaced and what they leave open. Read it before changing a rule whose comment
+  cites one.
 - **Illusions:** read [`docs/illusions.md`](docs/illusions.md) before touching Mirror Image (`AOmi`), the Wand of
   Illusion (`AIil`), or anything that copies a unit. An illusion's whole point is that the ENEMY can't tell it from
   the original, so every tell (blue wash, summon timer, portrait) is gated on the LOCAL viewpoint, and its
