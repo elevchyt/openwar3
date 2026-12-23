@@ -100,6 +100,7 @@ import { loadMapBytes } from "./world/map";
 import { readMapBytes } from "./vfs/mapArchive";
 import { LayeredDataSource } from "./vfs/layered";
 import { MpqDataSource } from "./vfs/mpq";
+import { RECOMMENDED_INSTALL } from "./vfs/version";
 import { ModelViewerScene, type SequenceInfo } from "./render/modelViewer";
 import { MapViewerScene, lastRecordedReplay } from "./render/mapViewer";
 import { matchLinkFrom, type MatchLinkSetup } from "./game/matchLink";
@@ -1869,7 +1870,7 @@ async function showMainMenu(vfs: DataSource): Promise<void> {
     mountMainMenu(ui, resolver, {
       onSinglePlayer: () => window.alert(
         "This install is missing the UI\\FrameDef\\Glue files the menus are built from, " +
-        "so the game can't be set up. Re-import a complete Warcraft III (TFT 1.30.4) folder.",
+        `so the game can't be set up. Re-import a complete Warcraft III folder. We recommend ${RECOMMENDED_INSTALL}.`,
       ),
     });
   }

@@ -89,11 +89,17 @@ try {
     const stores = /NORMALIZED_STORES[^=]*=\s*\[([^\]]*)\]/.exec(ts)?.[1].match(/"[^"]+"/g)?.map((v) => v.slice(1, -1)).join(",");
     ok("…and normalizes the same stores", stores === NORMALIZED_STORES.join(","),
        `install.mjs ${NORMALIZED_STORES}, version.ts ${stores}`);
-    // The Windows installer names the same version on its welcome page
+    // The Windows installer names the recommended and the supported builds on its welcome page
     // (packaging/windows-installer.nsh), in NSIS, where it cannot import either file.
     const nsh = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "packaging", "windows-installer.nsh"), "utf8");
-    const installer = /!define OW3_REQUIRED_VERSION "([^"]+)"/.exec(nsh)?.[1];
-    ok("…and so does the Windows installer's welcome page", installer === REQUIRED_VERSION, `windows-installer.nsh ${installer}`);
+    const recommended = /RECOMMENDED_INSTALL\s*=\s*"Warcraft III (\S+)/.exec(ts)?.[1];
+    const nshRecommended = /!define OW3_RECOMMENDED_VERSION "([^"]+)"/.exec(nsh)?.[1];
+    ok("the Windows installer's welcome page recommends the build the game does", !!recommended && nshRecommended === recommended,
+       `windows-installer.nsh ${nshRecommended}, version.ts ${recommended}`);
+    const supported = /SUPPORTED_BUILDS\s*=\s*"([^"]+)"/.exec(ts)?.[1];
+    const nshSupported = /!define OW3_SUPPORTED_BUILDS "([^"]+)"/.exec(nsh)?.[1];
+    ok("…and lists the same supported builds", !!supported && nshSupported === supported,
+       `windows-installer.nsh ${nshSupported}, version.ts ${supported}`);
 
     const tmp = join(process.env.TMPDIR ?? "/tmp", `ow3-version-test-${process.pid}`);
     const build = (version) => {

@@ -5,7 +5,7 @@
 ; (`Program Files\OpenWar3` by default, or wherever the player points the directory page), and the
 ; game is found by the app itself on first launch: electron/locate.mjs looks where Blizzard's
 ; installers wrote it down, and the load gate's folder picker (src/ui/gate.ts) asks for anything it
-; cannot find. An installer that refused to go on without a 1.30.4 folder bought nothing the
+; cannot find. An installer that refused to go on without a Warcraft III folder bought nothing the
 ; app does not already do itself (docs/windows.md).
 ;
 ; How this file is wired in, since none of it is visible from here (app-builder-lib
@@ -16,9 +16,10 @@
 ;   • the installer script is compiled TWICE, once to build the uninstaller, and a Function
 ;     that one of the two never calls is warning 6010, which electron-builder treats as an error.
 
-; Stated to the player on the welcome page; `pnpm app:test` checks it against the version the
-; app itself asks for (electron/install.mjs, src/vfs/version.ts).
-!define OW3_REQUIRED_VERSION "1.30.4"
+; Stated to the player on the welcome page; `pnpm app:test` checks both against what the app
+; itself says (RECOMMENDED_INSTALL and SUPPORTED_BUILDS, src/vfs/version.ts).
+!define OW3_RECOMMENDED_VERSION "1.29"
+!define OW3_SUPPORTED_BUILDS "1.17 to 1.27b, 1.28.5, 1.29.1, 1.29.2, 1.30.1, 1.30.4 and 1.31.1"
 
 !include LogicLib.nsh
 
@@ -36,7 +37,7 @@
 
   !define MUI_PAGE_CUSTOMFUNCTION_PRE ow3SkipIfUpdated
   !define MUI_WELCOMEPAGE_TITLE "Welcome to OpenWar3"
-  !define MUI_WELCOMEPAGE_TEXT "OpenWar3 plays out of your own copy of Warcraft III: The Frozen Throne ${OW3_REQUIRED_VERSION} and ships none of its files.$\r$\n$\r$\nYou do not need it to install OpenWar3: the first time OpenWar3 starts, it looks for the game and asks you for its folder if it cannot find it.$\r$\n$\r$\nClick Next to continue."
+  !define MUI_WELCOMEPAGE_TEXT "OpenWar3 plays out of your own copy of Warcraft III: The Frozen Throne and ships none of its files.$\r$\n$\r$\nWe recommend Warcraft III ${OW3_RECOMMENDED_VERSION}, the $\"Warcraft III (Legacy)$\" install Battle.net offers beside Reforged. Other versions work too: ${OW3_SUPPORTED_BUILDS}. Reforged itself is not supported.$\r$\n$\r$\nYou do not need the game to install OpenWar3: the first time OpenWar3 starts, it looks for the game and asks you for its folder if it cannot find it.$\r$\n$\r$\nClick Next to continue."
   !insertmacro MUI_PAGE_WELCOME
 !macroend
 

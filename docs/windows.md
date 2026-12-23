@@ -50,8 +50,9 @@ anything that was not a 1.30.4 install, and put the app in `<Warcraft III>\OpenW
 locked out every player whose copy was elsewhere or another build, and bought nothing the app
 does not already do itself: the game is
 found or picked at FIRST LAUNCH (next section), so the installer has no reason to know where it
-is. The welcome page still names the version (`OW3_REQUIRED_VERSION`, which `pnpm app:test`
-checks against `electron/install.mjs` and `src/vfs/version.ts`).
+is. The welcome page names the recommended install and the supported builds
+(`OW3_RECOMMENDED_VERSION`, `OW3_SUPPORTED_BUILDS`, which `pnpm app:test` checks against
+`src/vfs/version.ts`).
 
 `perMachine` is on: an install from before this change is machine-wide, and an update has to find
 it where it is (electron-builder reads `InstallLocation` from HKLM), which also means an old
@@ -101,7 +102,7 @@ load gate's folder picker, unchanged.
 | `HKLM\SOFTWARE\(WOW6432Node\)Microsoft\Windows\CurrentVersion\Uninstall\Warcraft III` → `InstallLocation` | the launcher's uninstall entry |
 | `Program Files (x86)\Warcraft III`, `Program Files\Warcraft III` | the launcher's default |
 
-None of these is trusted: each candidate goes through the same 1.30.4 check the picker asks
+None of these is trusted: each candidate goes through the same version check the picker asks
 (`electron/install.mjs` `looksLikeInstall`), so a stale value is just the next row.
 
 ## Unsigned
