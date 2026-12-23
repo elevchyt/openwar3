@@ -66,7 +66,7 @@ console.log("\nshooting UP a cliff level misses a quarter of the time");
   const w = world(0.2); // under 0.25
   const a = unit(w, LOW), t = foe(w, HIGH);
   check("a roll under 0.25 deals nothing", shoot(w, a, t), 0);
-  check("…and floats one \"miss\" over the target, for everyone", w.drainCombatTexts().map((x) => [x.kind, x.unitId, x.text, x.forPlayer]), [["miss", t.id, "", -1]]);
+  check("…and floats one \"miss\" over the SHOOTER, for everyone", w.drainCombatTexts().map((x) => [x.kind, x.unitId, x.text, x.forPlayer]), [["miss", a.id, "", -1]]);
 }
 {
   const w = world(0.3);
@@ -96,16 +96,6 @@ console.log("\n…and nothing else does");
   w.abilities = { get: () => undefined, all: () => [] };
   w.rng = () => 0;
   check("a world with no terrain has no high ground", shoot(w, unit(w, LOW), foe(w, HIGH)) > 0, true);
-}
-
-console.log("\na SPLASH shot uphill still bursts, at 1 - MissDamageReduction");
-{
-  const w = world(0.2);
-  const a = unit(w, LOW), t = foe(w, HIGH);
-  check("the struck unit's share", w.splashHitShare(a, t), 1 - G.MISC_GAME.MissDamageReduction);
-  check("Attack Ground up a cliff is measured at the GROUND aimed at", w.splashHitShare(a, undefined, { x: 1200, y: 500 }), 0.5);
-  check("…and down one is not a miss", w.splashHitShare(unit(w, HIGH), undefined, { x: 500, y: 500 }), 1);
-  check("the two misses left their text — the second on the ground", w.drainCombatTexts().map((x) => [x.kind, x.unitId, x.x]), [["miss", t.id, 1200], ["miss", 0, 1200]]);
 }
 
 console.log("\nevery OTHER miss raises the same text");

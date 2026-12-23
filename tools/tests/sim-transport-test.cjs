@@ -560,11 +560,13 @@ console.log("a Zeppelin shot down over land: everybody falls out, dizzy (`Achd`)
   const u = riders[0];
   world.recomputeStats(u);
   const SLOWEST = 150; // MiscGame MinUnitSpeed, under which no slow takes a unit
-  check("a tenth of its speed to begin with, so the slowest a unit goes", Math.round(u.speed), SLOWEST);
+  check("all of its speed lost to begin with, so the slowest a unit goes", Math.round(u.speed), SLOWEST);
   world.dispelUnit(u);
   check("…which no dispel lifts", !!dizzy(u), true);
   const at = (left) => { dizzy(u).timeLeft = left; world.recomputeStats(u); return Math.round(u.speed); };
-  check("…regained a tenth at a time", [at(55), at(30), at(24), at(12), at(1)], [SLOWEST, 162, 189, 243, 270]);
+  // A tenth back at each tenth of the clock, as Purge gives it back ("Everything about Movement
+  // Speed", 7:41-8:20): half of it at 30 s is 135, still under the floor.
+  check("…regained a tenth at a time", [at(55), at(30), at(24), at(12), at(1)], [SLOWEST, SLOWEST, 162, 216, 243]);
   for (const r of all) world.units.delete(r.id);
 }
 

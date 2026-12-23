@@ -54,6 +54,9 @@ export interface TechDef {
   sellitems: string[]; // `Sellitems` — a NEUTRAL shop's item stock (Goblin Merchant)
   sellunits: string[]; // `Sellunits` — a shop's unit stock (Tavern heroes, Mercenary Camp creeps)
   revive: boolean; // `Revive` — an altar; revives dead heroes
+  /** `XPFactor` on the hall pseudo-techs (TWN1-TWN3): the share a hero earns on top, by how many
+   *  heroes the player has (SimWorld.hallXpBonus). Absent where the row says nothing. */
+  xpFactor?: number[];
 }
 
 const EMPTY: TechDef = {
@@ -406,6 +409,8 @@ export function loadTechRegistry(vfs: DataSource): TechRegistry {
       sellunits: list(row, "sellunits"),
       revive: int(row, "revive", 0) === 1,
     };
+    const xp = list(row, "xpfactor").map((v) => parseFloat(v) || 0);
+    if (xp.some((v) => v)) def.xpFactor = xp;
     // Keep only rows that say something about the tech tree — the Func files are mostly
     // art/tooltip rows, and an empty node would just bloat the graph.
     if (

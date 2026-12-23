@@ -420,8 +420,11 @@ export interface SimBuffInit {
   untilHealed?: boolean;
   /** Dispel Magic may not remove this (Doom). See SimBuff.undispellable. */
   undispellable?: boolean;
-  /** A slow whose speed comes back in steps over its life. See SimBuff.regain. */
-  regain?: boolean;
+  /** A slow whose speed comes back in this many steps over its life, and the seconds it holds the
+   *  target still first. See SimBuff.regain and SimBuff.hold. */
+  regain?: number;
+  regainAttack?: number;
+  hold?: number;
   /** Laid by an AURA's refresh rather than cast. See SimBuff.aura. */
   aura?: boolean;
   /** The ability (and rank) whose row a PROC of this buff reads. See SimBuff.procAbility. */
@@ -867,6 +870,9 @@ export function dur(lvl: AbilityLevel, target: SimUnit): number {
  *  half damage to an enemy Undead unit" (`[AHhb]`), "or deal half damage to an enemy living
  *  unit" (`[AUdc]`). The tooltip's word, not a column: the row has only the one DataA. */
 export const POLARITY_DAMAGE_SHARE = 0.5;
+/** The most bodies a Thunder Clap, a War Stomp, a Frost Nova or one look of a wave takes in: 65 on a
+ *  spot leave one untouched ("Everything about AoE Damage", 0:55, 3:32, 5:24). No row states it. */
+export const MAX_AREA_TARGETS = 64;
 /** The creep level from which a creep takes a spell's HERO duration — see `dur`. */
 const CREEP_HERO_RESIST_LEVEL = 6;
 /** Read dataX (a=0..i=8); NaN-safe default. */
@@ -883,14 +889,19 @@ function d(lvl: AbilityLevel, i: number, def = 0): number {
  * units' worth). `allowance` is the wave's own (`ctx.wave`, which the world carries from body
  * to body), or a local one for the artless fallback's sweep; what is left is spent body by
  * body in the order the front reaches them, and a unit reached after it is gone takes nothing
- * (issue #358 — Shock Wave and Breath of Fire never spent theirs). A row with NO maximum (0)
- * caps nothing, as a Rain of Fire's "Maximum Damage per Wave" of 0 does.
+ * (issue #358 — Shock Wave and Breath of Fire never spent theirs). The look of a travelling wave
+ * that outruns the cap splits it evenly, in whole points (`share`, tickWaveProjectile). A row with
+ * NO maximum (0) caps nothing, as a Rain of Fire's "Maximum Damage per Wave" of 0 does.
  */
-function waveAllowance(ctx: CastContext, cap: number): { budget: number } {
+function waveAllowance(ctx: CastContext, cap: number): { budget: number; share?: number } {
   return ctx.wave ?? { budget: cap };
 }
-function spendWave(allowance: { budget: number }, cap: number, dmg: number): number {
+function spendWave(allowance: { budget: number; share?: number }, cap: number, dmg: number): number {
   if (cap <= 0) return dmg;
+  if (allowance.share !== undefined && allowance.share < dmg) {
+    allowance.budget = 0;
+    return Math.floor(allowance.share);
+  }
   const dealt = Math.min(dmg, Math.max(0, allowance.budget));
   allowance.budget -= dealt;
   return dealt;
@@ -1201,6 +1212,8 @@ export function drainTag(casterId: number): string {
 /** The buff group every drain effect shares — the handle world.ts uses to strip a broken
  *  channel's damage-over-time, heal-over-time and buff art off both ends at once. */
 export const DRAIN_GROUP = "drain";
+/** The Scroll and Rune of Speed, whose haste SETS the speed instead of adding to it. */
+export const TOP_SPEED_GROUP = "item:topspeed";
 /** The buff group a Cannibalize meal carries, so a broken channel strips that and nothing else. */
 export const CANNIBALIZE_GROUP = "cannibalize";
 /** The non-stacking key the two halves of a Possession wear — the hold on the body and the
@@ -1679,11 +1692,11 @@ const thunderClap: Handler = (api, caster, def, rank, ctx) => {
   // The shockwave also scorches the ground under the caster: UberSplatData row THND
   // ("ThunderClap", ReplaceableTextures\Splats\ThunderClapUbersplat.blp).
   api.emitSplat("THND", caster.x, caster.y);
-  for (const t of api.unitsInArea(ctx.x, ctx.y, lvl.area)) {
-    // The row says who the clap reaches (issue #360): `[AHtc] targs1` "ground,neutral,organic"
-    // spares a flyer, a building AND a mechanical unit, while the creeps' Slam (`[ACtc]`
-    // "ground,neutral", no `organic`) may hit a Siege Engine but still never a building.
-    if (t === caster || !api.hostile(caster, t) || !api.admits(def, t)) continue;
+  // The row says who the clap reaches (issue #360): `[AHtc] targs1` "ground,neutral,organic"
+  // spares a flyer, a building AND a mechanical unit, while the creeps' Slam (`[ACtc]`
+  // "ground,neutral", no `organic`) may hit a Siege Engine but still never a building.
+  const struck = api.unitsInArea(ctx.x, ctx.y, lvl.area).filter((t) => t !== caster && api.hostile(caster, t) && api.admits(def, t));
+  for (const t of struck.slice(0, MAX_AREA_TARGETS)) {
     api.spellDamage(t, d(lvl, 0), caster.id);
     // fx(def) → the slow buff BHtc's own Targetart, StasisTotemTarget.mdx worn
     // `overhead` (the amber swirl — the same rig as the blue stun one). UNDISPELLABLE: it
@@ -1947,16 +1960,17 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
         if (t.hp <= 0) { flash(false); return; }
       }
       // The slow lasts `Dur1` (15; `HeroDur1` 5 on a hero or a resistant body) — "Purged units
-      // will slowly regain their movement speed over <Aprg,Dur1> seconds". NOT DataD: that is
-      // `Prg4` "Unit Pause Duration", a real 0 on the Shaman's row, so reading it as the
-      // duration gave a slow that expired on the next tick — Purge never slowed anything
-      // (issue #286). Heavy MOVE slow, no attack slow; the speed coming back GRADUALLY over
-      // the duration is not modelled yet (it is flat, then gone).
+      // will slowly regain their movement speed over <Aprg,Dur1> seconds", in `Prg1` "Movement
+      // Update Frequency" steps (world.ts `regained`). Before the first of them the target is HELD
+      // for `Prg4`/`Prg5` "Unit/Hero Pause Duration": 3 s and 1 on the Shaman's upgraded row
+      // (`Apg2`) and the Orb of Lightning's, 0 on the creeps' and on RoC's — so a 400-speed
+      // Hippogryph stands for 3 s and then walks at 150, 160, 240 and 320 for three each
+      // ("Everything about Movement Speed", 7:41). No attack slow (`Prg2` is 0).
       // The model ships the ensnare family's three SIZED sets ("Birth"/"… Medium"/"… Large"),
       // so the body's size rides on the buff exactly as a net's does (netFx, BuffFx.anim).
       const art = fx(def);
       const anim = api.bodySize(t);
-      api.applyBuff(t, { kind: "slow", group: "purge", timeLeft: dur(lvl, t), sourceId: caster.id, value: 0.75, value2: 0, ...art, fx: art.fx.map((f) => ({ ...f, anim })) });
+      api.applyBuff(t, { kind: "slow", group: "purge", timeLeft: dur(lvl, t), sourceId: caster.id, value: 1, value2: 0, regain: Math.max(1, d(lvl, 0, 5)), hold: d(lvl, t.isHero || t.resistant ? 4 : 3, 0), ...art, fx: art.fx.map((f) => ({ ...f, anim })) });
     } else flash(true);
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
   },
@@ -2539,8 +2553,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     // The cracked ground: `[AOws] Casterart` (WarStompCaster.mdx) parks `UBRxTHND` — UberSplatData
     // `THND`, Thunder Clap's own scorch — which the renderer lays only off a missile's Death.
     api.emitSplat("THND", caster.x, caster.y);
-    for (const t of enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 250)) {
-      if (t.flying) continue;
+    for (const t of enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 250).filter((o) => !o.flying).slice(0, MAX_AREA_TARGETS)) {
       api.spellDamage(t, d(lvl, 0, 25), caster.id);
       // fx(def) → the shared stun buff BPSE's Targetart (ThunderclapTarget.mdx, `overhead`) —
       // the swirl every stunned unit wears. Without it War Stomp stunned in silence.
@@ -2567,8 +2580,13 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     // cast sound with it, because the WAV (FrostNovaTarget1.wav) is resolved off the model.
     if (def.effectArt) api.emitEffect(def.effectArt, t.x, t.y, 0);
     api.spellDamage(t, d(lvl, 1, 100), caster.id);
-    for (const o of enemiesInArea(api, caster, def, t.x, t.y, lvl.area || 200)) {
-      api.spellDamage(o, d(lvl, 0, 50), caster.id);
+    const frozen = enemiesInArea(api, caster, def, t.x, t.y, lvl.area || 200).slice(0, MAX_AREA_TARGETS);
+    // The CREEP's nova is capped, `[ACfn] DataE` = 400 from 1.32.9: the ring's 50 is whole for eight
+    // bodies and shared by more ("Everything about AoE Damage", 19:20).
+    const cap = d(lvl, 4, 0);
+    const ring = cap > 0 ? Math.min(d(lvl, 0, 50), cap / Math.max(1, frozen.length)) : d(lvl, 0, 50);
+    for (const o of frozen) {
+      api.spellDamage(o, ring, caster.id);
       // …and the frozen unit wears `Bfro`'s own art (FrostDamage.mdl) for as long as it is
       // slowed — the shared "Slowed" buff (CommonAbilityStrings `[Bfro] Bufftip=Slowed`) Frost
       // Armor and the Frost Attacks also apply. AUfn's `BuffID` is `Bfro` at every rank (ACfn,
@@ -2804,6 +2822,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const d0 = dur(lvl, t) || 6;
     api.applyBuff(t, { kind: "dot", group: "soulburn", timeLeft: d0, sourceId: caster.id, value: d(lvl, 0, 7), ...fx(def) });
     api.applyBuff(t, { kind: "silence", group: "soulburn", timeLeft: d0, sourceId: caster.id });
+    // …"and reduce attack damage by <ANso,DataC1,%>%" (Ubertip) — one of the three −50 % debuffs
+    // "Everything about Negative Damage" piles on one unit.
+    if (d(lvl, 2, 0) > 0) api.applyBuff(t, { kind: "damagePct", group: "soulburn", timeLeft: d0, sourceId: caster.id, value: -d(lvl, 2, 0) });
   },
 
   // Acid Bomb (Alchemist) — "Hurls a flask of acid at a target. The flask breaks upon
@@ -2954,14 +2975,19 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const fullDur = total / 3; // the "3 seconds" full-damage pillar (Dur=9 → 3s)
     const fullInt = d(lvl, 1, 0.33) || 0.33; // Full Damage Interval
     const halfInt = d(lvl, 3, 1) || 1; // Half Damage Interval
+    // Both phases spend out of one cap a wave, `Hfs6 "Maximum Damage"` (90/160/220): six bodies
+    // take the whole tick and any more share it ("Everything about AoE Damage", 1:15 — seven take
+    // 31.4 each, and the subsiding ticks are held to it too). `Hfs5 "Building Reduction"` as
+    // Blizzard's.
+    const cap = { maxDamagePerWave: d(lvl, 5, 0), buildingReduction: d(lvl, 4, 0) };
     // Full-damage pillar: dataA every dataB, over the first third of the duration.
-    api.addSpellField({ code: def.code, x: ctx.x, y: ctx.y, area, damagePerWave: d(lvl, 0, 15), waves: Math.max(1, Math.round(fullDur / fullInt)), interval: fullInt, casterId: caster.id, art: "" });
+    api.addSpellField({ code: def.code, x: ctx.x, y: ctx.y, area, damagePerWave: d(lvl, 0, 15), waves: Math.max(1, Math.round(fullDur / fullInt)), interval: fullInt, casterId: caster.id, art: "", ...cap });
     // Subsiding "minor damage": dataC every dataD, for the remaining two-thirds — begins
     // once the pillar fades (delay = fullDur) so the two phases don't overlap.
     const halfDmg = d(lvl, 2, 0);
     const halfWaves = Math.max(0, Math.round((total - fullDur) / halfInt));
     if (halfDmg > 0 && halfWaves > 0) {
-      api.addSpellField({ code: def.code, x: ctx.x, y: ctx.y, area, damagePerWave: halfDmg, waves: halfWaves, interval: halfInt, delay: fullDur, casterId: caster.id, art: "" });
+      api.addSpellField({ code: def.code, x: ctx.x, y: ctx.y, area, damagePerWave: halfDmg, waves: halfWaves, interval: halfInt, delay: fullDur, casterId: caster.id, art: "", ...cap });
     }
   },
 
@@ -4287,13 +4313,12 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
 
   // Scroll of Speed (`AIsa`) / Rune of Speed (`APsa`) — "Increases the movement speed of the
   // Hero and nearby allied units to the maximum movement speed." DataA "Movement Speed
-  // Increase" is 2, i.e. +200%: the number is a factor large enough that everything it
-  // touches pins at the game's own speed cap, which is what "to the maximum" means. The
-  // clamp is UnitBalance's, applied in recomputeStats, so nothing here has to know it.
+  // Increase" is 2, i.e. +200%, but the speed is SET, whatever else is on the unit
+  // (TOP_SPEED_GROUP, recomputeStats).
   AIsa: (api, caster, def, rank) => {
     const lvl = lv(def, rank);
     for (const t of alliesInArea(api, caster, def, caster.x, caster.y, lvl.area || 600, { self: true })) {
-      api.applyBuff(t, { kind: "haste", group: "item:speed", timeLeft: dur(lvl, t) || 10, sourceId: caster.id, value: d(lvl, 0, 2), value2: 0, ...fx(def) });
+      api.applyBuff(t, { kind: "haste", group: TOP_SPEED_GROUP, timeLeft: dur(lvl, t) || 10, sourceId: caster.id, value: d(lvl, 0, 2), value2: 0, ...fx(def) });
     }
   },
 

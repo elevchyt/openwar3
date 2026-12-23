@@ -1436,7 +1436,7 @@ export function heroReviveVitals(
 
 /** XP a kill grants, indexed by the VICTIM's level. Normal units follow GrantNormalXP
  *  (25/40/60/85/115/…); enemy heroes the far richer GrantHeroXP (100/120/160/220/300/
- *  400/…). Buildings grant none at all — BuildingKillsGiveExp = 0. */
+ *  400/…). Unarmed buildings grant none — BuildingKillsGiveExp = 0 (SimWorld.awardKillXp). */
 const grantNormalXp = perOverlay(() => expandLevelTable(
   gameList("GrantNormalXP"),
   gameNum("GrantNormalXPFormulaA"),

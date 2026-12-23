@@ -1909,9 +1909,10 @@ type FinishUnit = Pick<SimUnit, "id" | "x" | "y" | "radius" | "hp" | "maxHp"> & 
   readonly weapon: Pick<SimWeapon, "ranged" | "range" | "damage" | "dice" | "sides"> | null;
 };
 
-/** One blow of `w`, on average — the base and the mean of the dice. */
+/** One blow of `w`, on average — the base and the mean of the dice, and never less than nothing
+ *  (three −50 % debuffs take a weapon below it, SimWorld.rollDamage). */
 export function meanBlow(w: Pick<SimWeapon, "damage" | "dice" | "sides">): number {
-  return w.damage + (w.dice * (w.sides + 1)) / 2;
+  return Math.max(0, w.damage + (w.dice * (w.sides + 1)) / 2);
 }
 
 /**
@@ -6157,8 +6158,7 @@ export class ComputerPlusAi {
     let best = 0;
     for (const w of u.weapons) {
       if (!w.enabled || w.cooldown <= 0) continue;
-      const mean = w.damage + (w.dice * (w.sides + 1)) / 2;
-      best = Math.max(best, mean / w.cooldown);
+      best = Math.max(best, meanBlow(w) / w.cooldown);
     }
     return best;
   }

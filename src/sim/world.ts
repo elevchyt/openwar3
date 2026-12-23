@@ -59,7 +59,7 @@ import { flyHeight, type MissileFlight } from "./missile";
 import { angleDiff } from "./angles";
 import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, immuneToBuff, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, immuneToBuff, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, spellShieldBuff, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, TOP_SPEED_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, MAX_AREA_TARGETS, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -292,6 +292,9 @@ export interface SimProjectile extends MissileFlight {
   wave?: {
     ox: number; oy: number; dirX: number; dirY: number; dist: number; travelled: number;
     halfWidth: number; budget: number; hit: number[];
+    /** A wave with a "Maximum Damage" looks for bodies every WAVE_LOOK seconds, not continuously:
+     *  the time to the next look, and what each body of the look being settled may take. */
+    look?: number; share?: number;
     /** A wave whose art is the GROUND it passes over rather than a model in flight
      *  (Impale's tendrils): drop `art` every `step` units, `next` being the mark the front
      *  has to pass for the next one. Such a wave carries no missile of its own. */
@@ -306,6 +309,9 @@ export interface SimProjectile extends MissileFlight {
   // Spell projectiles (Storm Bolt, Death Coil) run an ability effect on impact
   // instead of dealing plain `damage` — the base code + rank to dispatch.
   spell?: { code: string; rank: number; abilityId: string };
+  /** Whether this ATTACK misses, rolled as it left (SimWorld.attackMisses). Unset on a shot whose
+   *  roll is made where it lands: a shell's, a glaive's further hops. */
+  missed?: boolean;
   /** The ORB effect this shot carries, resolved and paid for at the launch (see
    *  World.resolveOrb). It travels with the missile because the orb is what the missile is
    *  DRAWN as — swapping art at launch and re-resolving at impact could disagree. */
@@ -675,9 +681,14 @@ export interface SimBuff {
    *  unit instead of only the strongest counting (recomputeStats). Laid per ATTACKER, so two
    *  sources are two buffs; one source's re-hit still only refreshes its own. */
   stacks?: number;
-  /** A slow that WEARS OFF over its life instead of ending all at once: a slow by a factor of n
-   *  gives an nth of the speed back at each of n equal steps (see `regained`, and `dizzy`). */
-  regain?: boolean;
+  /** A slow that WEARS OFF over its life instead of ending all at once, in this many equal steps
+   *  (Purge's `Prg1`/`Prg2` "Update Frequency", see `regained`). `regainAttack` is the attack
+   *  half's own count; without it the two share one. */
+  regain?: number;
+  regainAttack?: number;
+  /** The seconds a slow HOLDS its target still before the speed starts coming back — Purge's
+   *  `Prg4`/`Prg5` "Unit/Hero Pause Duration" (`held`). */
+  hold?: number;
   /** A `dot` that cannot land the killing blow: it stops at 1 hp. Every WC3 POISON is one —
    *  "the poison damage is 8 damage per second and is non-lethal" (Liquipedia, Orb of Venom)
    *  — which is why a Dryad's Slow Poison whittles a fleeing unit down and never finishes it.
@@ -4487,13 +4498,37 @@ const STUN_BUFF = "BPSE";
 const HOLD_GROUPS: ReadonlySet<string> = new Set(["cyclone", TORNADO_SPIN_GROUP, IMPALE_AIR_GROUP, DRAIN_GROUP, POSSESSION_GROUP, FREEZE_GROUP, "ANsa"]);
 /** The buff a crashed transport leaves its survivors with (SimWorld.dizzy). */
 const DIZZY_BUFF = "Bchd";
-/** What is left NOW of a slow that is regained in steps (SimBuff.regain): `slow` is what it
- *  took at first, 1 − 1/n, and each of the n steps of its life gives 1/n of the speed back. */
-function regained(b: SimBuff, slow: number): number {
-  const part = 1 - slow;
-  if (!(b.total > 0) || part <= 0) return slow;
-  const steps = Math.floor((1 - b.timeLeft / b.total) / part + 1e-6);
-  return Math.max(0, slow - steps * part);
+/** What is left NOW of a slow that is regained in `n` steps (SimBuff.regain): the whole of it
+ *  to begin with, and an nth less at each nth of its life. Read off FunnyWarcraft3's "Everything
+ *  about Movement Speed" (7:41, 10:18), where a creep's Purge (DataA 5, over 5 s) walks a 300-speed
+ *  Dreadlord at 150, 150, 180, 240 and 300 — that is −100, −80, −60, −40 and −20 % of his speed,
+ *  with the 150 floor under the first two. */
+function regained(b: SimBuff, slow: number, n: number): number {
+  if (!(b.total > 0) || !(n > 0)) return slow;
+  return slow * Math.max(0, 1 - Math.floor((1 - b.timeLeft / b.total) * n + 1e-6) / n);
+}
+/** Is this slow still in the seconds it holds its target still (SimBuff.hold)? */
+const held = (b: SimBuff): boolean => (b.hold ?? 0) > b.total - b.timeLeft;
+/** One slot per distinct buff on a unit, for the speed changes that ADD (SimWorld.recomputeStats):
+ *  reused, because every unit asks every tick. */
+const paceKeys: string[] = [];
+const paceMove: number[] = [];
+const paceAttack: number[] = [];
+let paceCount = 0;
+/** Note one speed change. The SAME buff twice counts once, at its strongest — every frost in the
+ *  game lays the one `Bfro` row, so a Nova, a frost arrow and a Frost Armor's chill are one −50 %
+ *  between them ("Everything about Movement Speed"). Hastes are positive and slows negative. */
+function pace(b: SimBuff, move: number, attack: number): void {
+  const key = b.buffId || b.group;
+  if (key) for (let i = 0; i < paceCount; i++) {
+    if (paceKeys[i] !== key) continue;
+    if (Math.abs(move) > Math.abs(paceMove[i])) paceMove[i] = move;
+    if (Math.abs(attack) > Math.abs(paceAttack[i])) paceAttack[i] = attack;
+    return;
+  }
+  paceKeys[paceCount] = key;
+  paceMove[paceCount] = move;
+  paceAttack[paceCount++] = attack;
 }
 /** Is this buff one that holds a unit against a staff (see CROWD_CONTROL_BUFFS)? */
 function staffHeld(b: SimBuff): boolean {
@@ -4589,8 +4624,10 @@ const MAX_GUARD_DISTANCE = (): number => gameNum("MaxGuardDistance"); // strayed
  */
 const ENGINE_MAX_UNIT_SPEED = 522;
 
-/** A hexed or polymorphed unit's movement speed. SET, not reduced — the developer's rule: the
- *  critter walks at exactly this whatever its own speed was and whatever hastes it wears. */
+/** How often a capped wave looks for new bodies, in seconds (tickWaveProjectile). */
+const WAVE_LOOK = 0.1;
+/** The speed a hexed or polymorphed body starts from when its critter's row is not to hand: the
+ *  `spd` every stock critter but the Vulture states (recomputeStats). */
 const HEX_MOVE_SPEED = 100;
 
 /** The art and sound a Hex or Polymorph plays on its target. Polymorph's own rows name the
@@ -8469,6 +8506,8 @@ export class SimWorld {
       this.lostWithHold = 0;
     }
   }
+  /** Whether the blow `applyDamage` was last asked for missed (attackMisses). */
+  private blowMissed = false;
   /** The passenger being killed for want of ground right now (crashPassengers): no body. */
   private lostWithHold = 0;
 
@@ -8477,8 +8516,9 @@ export class SimWorld {
    * reduced."), what a crash leaves a survivor with. `Achd` states it all: `Dur1` 60 seconds,
    * `HeroDur1` 30, and `Chd1`/`Chd2` = 10 — the Movement and Attack Update Frequency, the
    * very columns Purge's `Prg1` is, whose Ubertip says what the number does: "slows its movement
-   * speed by a factor of <Aprg,DataA1>", the unit "will slowly regain" it over the duration. So a
-   * tenth of the speed to begin with and a tenth more at each of ten steps (SimBuff.regain).
+   * speed by a factor of <Aprg,DataA1>", the unit "will slowly regain" it over the duration. So it
+   * wears off as Purge does, the whole speed lost at first and a tenth of it back at each of ten
+   * steps (`regained`).
    * No dispel takes it off (warcraft.wiki.gg, Goblin Zeppelin: it "cannot be dispelled").
    *
    * No ability row NAMES the buff — Achd's BuffID is empty — so it is asked for by id.
@@ -8492,8 +8532,8 @@ export class SimWorld {
     const attack = Math.max(1, this.dataOf(lvl, 1, 10));
     const fx = this.abilities?.buffFx?.(DIZZY_BUFF) ?? []; // StasisTotemTarget, `overhead`
     this.applyBuffInternal(u, {
-      kind: "slow", group: "dizzy", timeLeft: time, sourceId, value: 1 - 1 / move, value2: 1 - 1 / attack,
-      art: fx[0]?.path ?? "", fx, buffId: DIZZY_BUFF, undispellable: true, regain: true,
+      kind: "slow", group: "dizzy", timeLeft: time, sourceId, value: 1, value2: 1,
+      art: fx[0]?.path ?? "", fx, buffId: DIZZY_BUFF, undispellable: true, regain: move, regainAttack: attack,
     });
     // A debuff to look at, though it is the unit's own side that dropped it (SimBuff.hostile).
     const worn = u.buffs.find((b) => b.group === "dizzy");
@@ -10117,7 +10157,7 @@ export class SimWorld {
   /**
    * HEX / POLYMORPH: make `t` a critter for as long as the `hex` buff runs.
    *
-   * The buff is the whole of the RULES (recomputeStats: no attack, no spells, HEX_MOVE_SPEED)
+   * The buff is the whole of the RULES (recomputeStats: no attack, no spells, the critter's speed)
    * and `hexForm` is the whole of the PICTURE — a skin over the unit's own type, so its name,
    * its hit points, its pathing and its click volume stay exactly what they were. Which critter
    * comes off the spell's own row: both families share the `Ply2..Ply5` columns
@@ -10139,6 +10179,14 @@ export class SimWorld {
         // The renderer re-skins off `hexForm` (MapViewerScene.remodelUnit); `typeId` is untouched.
         this.morphs.push({ unitId: t.id, from: t.typeId, to: t.typeId });
       }
+    }
+    // A critter has no belly: a Kodo hexed or polymorphed with somebody in it kills them there and
+    // then, and it is the KODO's kill (the experience goes to its own side's heroes, "Everything
+    // about Experience", 11:40).
+    if (t.devouring > 0) {
+      const prey = this.units.get(t.devouring);
+      t.devouring = 0;
+      if (prey && prey.hp > 0) this.kill(prey, t.id);
     }
     // The poof, on the unit — with the flyer's own version of its sound.
     this.spellEffects.push({ art: HEX_TARGET_ART, x: t.x, y: t.y, targetId: t.id, z: 0, soundFile: t.flying ? HEX_TARGET_SOUND_AIR : HEX_TARGET_SOUND });
@@ -16375,12 +16423,12 @@ export class SimWorld {
    *  Permanent item stats are computed here every tick rather than stored as
    *  buffs, so Dispel Magic (which wipes `u.buffs`) can never remove them. */
   private itemBonuses(u: SimUnit): {
-    str: number; agi: number; int: number; damage: number; armor: number; attackSpeed: number; manaRegen: number;
+    str: number; agi: number; int: number; damage: number; armor: number; attackSpeed: number; manaRegen: number; manaRegenPct: number;
     speed: number; maxHp: number; maxMana: number; hpRegen: number; weaponsOn: number;
     magicReduction: number; rangedReduction: number; sight: number;
   } {
     const b = {
-      str: 0, agi: 0, int: 0, damage: 0, armor: 0, attackSpeed: 0, manaRegen: 0, speed: 0,
+      str: 0, agi: 0, int: 0, damage: 0, armor: 0, attackSpeed: 0, manaRegen: 0, manaRegenPct: 0, speed: 0,
       maxHp: 0, maxMana: 0, hpRegen: 0, weaponsOn: 0, magicReduction: 0, rangedReduction: 0, sight: 0,
     };
     if (!u.inventory.length || !this.itemReg || !this.abilities) return b;
@@ -16406,7 +16454,11 @@ export class SimWorld {
           // carried. Ring of Regeneration / Health Stone give dataA hp per second; the
           // Sobi Mask and the wands give dataA mana per second.
           case "Arel": b.hpRegen += val(0); break; // Regen Life (+2 hp/sec)
-          case "AIrm": b.manaRegen += val(0); break; // ItemRegenMana (+0.5 mana/sec)
+          // Sobi Mask, Mana Stone, Keg of Ale: a PERCENTAGE of the hero's own regeneration, as the
+          // Ubertip writes it (`<AIrm,DataA1,%>%`). An Intelligence-16 Blademaster fills 240 mana in
+          // 301 s bare, 240 with a Mana Stone and 200 with a Mask ("Everything about Hero Mana
+          // Regeneration", 2:06) — ×1.25 and ×1.5.
+          case "AIrm": b.manaRegenPct += val(0); break;
           // The two the shops made reachable (issue #57). Both are plain passive bonuses, and
           // both were dead code paths until now because nothing sold them: Boots of Speed are
           // the Goblin Merchant's signature item, and the Periapt is the +HP staple.
@@ -16802,12 +16854,13 @@ export class SimWorld {
     let armorBonus = 0;
     let manaRegenBonus = 0;
     let damageBonus = 0;
-    let slowMove = 0;
-    let slowAttack = 0;
-    let stackedMove = 0; // the slows that ADD (SimBuff.stacks), folded into the two above
-    let stackedAttack = 0;
-    let hasteMove = 0;
-    let hasteAttack = 0;
+    // The two speeds' percentages: every haste less every slow, summed (`pace`, and the formula
+    // where `u.speed` is set below).
+    let moveBonus = 0;
+    let attackBonus = 0;
+    paceCount = 0;
+    let pin = false; // held where it stands: a net, or the first seconds of a Shaman's Purge
+    let topSpeed = false; // a Scroll of Speed, which SETS the speed
     let damagePct = 0;
     let hpRegenBonus = 0;
     let lifesteal = 0;
@@ -16852,18 +16905,21 @@ export class SimWorld {
       }
       else if (b.kind === "thorns") thorns = Math.max(thorns, b.value); // Thorns Aura
       else if (b.kind === "slow") {
-        // A slow whose Stacking Types bit is set for an axis ADDS on that axis (SimBuff.stacks);
-        // everything else is the strongest one.
+        // The Stacking Types bits say that two ATTACKERS' copies of one poison add as well, axis by
+        // axis (SimBuff.stacks) — two different slows always do.
         const st = b.stacks ?? 0;
-        const move = b.regain ? regained(b, b.value) : b.value;
-        const attack = b.regain ? regained(b, b.value2) : b.value2;
-        if (st & STACK_MOVEMENT) stackedMove += move; else slowMove = Math.max(slowMove, move);
-        if (st & STACK_ATTACKRATE) stackedAttack += attack; else slowAttack = Math.max(slowAttack, attack);
+        const move = b.regain ? regained(b, b.value, b.regain) : b.value;
+        const attack = b.regain ? regained(b, b.value2, b.regainAttack ?? b.regain) : b.value2;
+        if (b.hold && held(b)) pin = true;
+        if (st & STACK_MOVEMENT) moveBonus -= move;
+        if (st & STACK_ATTACKRATE) attackBonus -= attack;
+        pace(b, st & STACK_MOVEMENT ? 0 : -move, st & STACK_ATTACKRATE ? 0 : -attack);
       } else if (b.kind === "haste") {
-        hasteMove = Math.max(hasteMove, b.value);
-        hasteAttack = Math.max(hasteAttack, b.value2);
+        pace(b, b.value, b.value2);
+        if (b.group === TOP_SPEED_GROUP) topSpeed = true;
       } else if (b.kind === "root") {
-        slowMove = Math.max(slowMove, b.value); // pins movement
+        if (b.value >= 1) pin = true; // a net holds; every stock one is whole
+        else pace(b, -b.value, 0);
         // ENTANGLING ROOTS is the one net that also takes the weapon away (SimUnit.disarmed).
         if (b.group === "roots") disarmed = true;
         // A NET ON A FLYER pulls it DOWN, and that is Web's whole point and Ensnare's second
@@ -16877,7 +16933,7 @@ export class SimWorld {
       }
       else if (b.kind === "ethereal") {
         ethereal = true;
-        slowMove = Math.max(slowMove, b.value); // Banish's Movement Speed Reduction (DataA)
+        pace(b, -b.value, 0); // Banish's Movement Speed Reduction (DataA)
       } else if (b.kind === "stun") stun = true;
       else if (b.kind === "sleep") {
         stun = true; // sleep disables like a stun (wakes on damage) — which also breaks a channel (interruptForStun)
@@ -16899,9 +16955,10 @@ export class SimWorld {
       else if (b.kind === "magicImmune") magicImmuneBuff = true; // Anti-magic Potion's 15 seconds
       else if (b.kind === "maxHp") maxHpBonus += b.value; // Metamorphosis' alternate-form pool
     }
-    // The stacking slows are one sum; against the strongest of the rest it is again the larger.
-    slowMove = Math.max(slowMove, stackedMove);
-    slowAttack = Math.max(slowAttack, stackedAttack);
+    for (let i = 0; i < paceCount; i++) {
+      moveBonus += paceMove[i];
+      attackBonus += paceAttack[i];
+    }
     // Masonry-style `rhpo` is a PERCENTAGE of the base pool, applied before the flat `rhpx`
     // adds (Animal War Training's +150).
     // Snapped, because the percentage step is the only place a pool picks up a fraction and
@@ -16940,12 +16997,12 @@ export class SimWorld {
     // DataC IS the slow — a Footman walks at 270 × 0.7 = 189, not 81 floored to MinUnitSpeed
     // (issue #353). A stance, not a debuff, so it is derived here rather than carried as a buff.
     const defend = this.defendStance(u);
-    if (defend) slowMove = Math.max(slowMove, this.dataOf(defend, 2, 0.3));
+    if (defend) moveBonus -= this.dataOf(defend, 2, 0.3);
     // Magic Defense (`Amdf`, Defend's spell-shaped twin — "Activate to gain magic immunity, but
     // have <DataC1,%>% reduced movement speed"): the same stance columns, DataC "Movement Speed
     // Factor" 0.33 here too. Its immunity is set below with the rest.
     const magicDefense = this.magicDefenseStance(u);
-    if (magicDefense) slowMove = Math.max(slowMove, this.dataOf(magicDefense, 2, 0.33));
+    if (magicDefense) moveBonus -= this.dataOf(magicDefense, 2, 0.33);
     // Spiked Carapace (Crypt Lord passive AUts): a flat bonus armour (dataB) while learned.
     const carapace = this.passiveLevelData(u, "AUts");
     const carapaceArmor = carapace ? this.dataOf(carapace, 1) : 0;
@@ -16989,7 +17046,7 @@ export class SimWorld {
     const agiAttackSpeed = u.isHero ? gameNum("AgiAttackSpeedBonus") * u.agi : 0;
     const ias = Math.min(
       IAS_MAX,
-      Math.max(IAS_MIN, agiAttackSpeed + hasteAttack + item.attackSpeed + upg.attackSpeed - slowAttack),
+      Math.max(IAS_MIN, agiAttackSpeed + attackBonus + item.attackSpeed + upg.attackSpeed),
     );
     const speedFactor = 1 / (1 + ias);
     const root = this.rootAbility(u); // Ancients: which weapon slot is live depends on it
@@ -17023,8 +17080,13 @@ export class SimWorld {
         if (i === u.warClub.on) w.enabled = true;
       }
       const base = w.baseDamage + primaryDelta + (u.tomeDamage ?? 0);
-      w.damage = Math.max(0, base + damageBonus + item.damage + upg.damage + base * damagePct); // Command/Trueshot add a % of base
       w.dice = w.baseDice + upg.dice; // Forged Swords / Gunpowder add dice, widening the roll
+      // A percentage (Command Aura, Cripple, Howl of Terror) is taken of the slot's AVERAGE blow, the
+      // dice included, and is one flat number off (or on) every roll of it. It may go below nothing:
+      // a Frost Wyrm's 93-115 reads "-103" under two −50 % and "-155" under three, and a blow whose
+      // total ends there takes nothing off anybody (rollDamage; "Everything about Negative Damage",
+      // 0:10-1:02).
+      w.damage = base + damageBonus + item.damage + upg.damage + (base + (w.dice * (1 + w.sides)) / 2) * damagePct;
       w.range = w.baseRange + upg.range; // Long Rifles
       w.damagePoint = w.baseDamagePoint * speedFactor;
       w.backswing = w.baseBackswing * speedFactor; // the follow-through hastes with the damage point
@@ -17103,9 +17165,20 @@ export class SimWorld {
     if (scriptSight !== undefined) u.sightDay = u.sightNight = scriptSight;
     // A body with no speed of its own gains none from an upgrade or an aura: there is no move
     // ability there to make faster (a ward, a Pocket Factory).
-    u.speed = u.baseSpeed > 0 ? Math.max(0, (u.baseSpeed + upg.speed + item.speed) * (1 - slowMove) * (1 + hasteMove)) : 0;
-    // …under the game's ceiling. Without it a Scroll of Speed's +200% walked a Footman at 810.
-    u.speed = Math.min(u.speed, this.speedCeiling(u));
+    //
+    // The percentages ADD, hastes and slows alike, over the flat part: the live client's own card
+    // in "Everything about Movement Speed" (7:25) — 300 × (1 + .20 + .20 − .50) = 270,
+    // (300 + 60) × (1 + .15 + .10 − .50) = 270, 300 × (1 + .25 + .15 + .10 − .30 − .30) = 270 —
+    // walked beside a unit of 270 to prove it.
+    //
+    // A HEXED body does the same sum on the CRITTER's speed: it loses its own, and keeps its boots
+    // and whatever others do to it (6:35 — 100 bare, 160 in Boots of Speed, 224 with Unholy and
+    // Endurance Aura besides; its OWN auras go out with it, `bestowsAuras`).
+    const critter = hexed ? this.unitReg?.get(u.hexForm) : undefined;
+    const base = hexed ? critter?.speed || HEX_MOVE_SPEED : u.baseSpeed + upg.speed;
+    const moves = u.baseSpeed > 0 && !pin;
+    const ceiling = this.speedCeiling(u);
+    u.speed = moves ? Math.min(ceiling, Math.max(0, (base + item.speed) * (1 + moveBonus))) : 0;
     // …and over its FLOOR, `MinUnitSpeed` / `MinBldgSpeed` (150 / 25 in the file, 25/10 on Reign
     // of Chaos; ten of the downloaded maps restate it). A slow never takes a walker under it —
     // "If you have movement speed of 30, you probably hit the minimum limit in Gameplay Constants
@@ -17114,18 +17187,20 @@ export class SimWorld {
     // minSpeed), which REPLACES the constant: every critter's is its own `spd` (a sheep walks
     // at 100, not 150), and HumanX04's Prison Wagon is given 40 so the script's
     // SetUnitMoveSpeed(40) holds. Only a unit that MOVES at all: a pinned one (Ensnare is a 100%
-    // `root` slow) or a type with no speed stays at 0. An uprooted Ancient is still a STRUCTURE
+    // `root`) or a type with no speed stays at 0. An uprooted Ancient is still a STRUCTURE
     // (Root is a building deciding to walk), so its UnitBalance 40 is held to the building
     // floor, 25, and walks at 40.
-    if (u.baseSpeed > 0 && u.speed > 0) {
-      const own = this.unitReg?.get(u.typeId)?.minSpeed ?? 0;
+    // A hexed body has the critter's floor: a Vulture, the one critter whose row names none, is
+    // held up to 150.
+    if (moves) {
+      const own = hexed ? critter?.minSpeed ?? HEX_MOVE_SPEED : this.unitReg?.get(u.typeId)?.minSpeed ?? 0;
       u.speed = Math.max(u.speed, own > 0 ? own : u.building || root ? gameNum("MinBldgSpeed") : gameNum("MinUnitSpeed"));
+      // "Scroll of Speed and Rune of Speed set movement speed to the maximum (400), ignoring all
+      // speed bonuses and slows" (the same video's caption, 2:52: a Crippled Peon runs at 400).
+      if (topSpeed) u.speed = ceiling;
     }
-    // A critter walks at exactly its own pace, whatever it was before (HEX_MOVE_SPEED) — but a
-    // NET still holds it. The set used to come after the pin and overwrite it: a Huntress hexed
-    // by a Shadow Hunter and Ensnared by a Raider walked out of the net as a sheep (reported).
-    // Every net pins at 1.0 (`root`), so a full slow is a pin whatever the body is wearing.
-    if (hexed) u.speed = slowMove >= 1 ? 0 : HEX_MOVE_SPEED;
+    // A critter walks at exactly its own pace, whatever it was before, but a NET still holds it.
+    if (hexed) u.speed = moves ? HEX_MOVE_SPEED : 0;
     // Root (`Aroo`) — an Ancient is a building that can decide to walk. UnitBalance already
     // gives every carrier a real movement speed (eaom spd=40): that is its UPROOTED walk, and
     // what makes it a building the rest of the time is simply that we refuse to spend it.
@@ -17145,7 +17220,7 @@ export class SimWorld {
     if (root) u.altModel = !u.uprooted; // planted = the alternate half of the Ancient model
     u.manaRegen = this.manaRegenSuspended(u)
       ? 0
-      : this.baseManaRegen(u) + manaRegenBonus + item.manaRegen + upg.manaRegen;
+      : this.baseManaRegen(u) * (1 + item.manaRegenPct) + manaRegenBonus + item.manaRegen + upg.manaRegen;
     // A FORM whose row states its own regeneration RATE (Stone Form's 8, FORM_REGEN) takes the
     // place of the type's racial regeneration rather than stacking on it.
     const formRegen = u.buffs.some((b) => b.group === FORM_REGEN);
@@ -19010,6 +19085,11 @@ export class SimWorld {
           else delete existing.hostile;
         }
         existing.delay = init.delay ?? 0; // a re-cast restarts the transition
+        if (init.regain) {
+          existing.regain = init.regain; // the latest Purge's steps and hold (a Shaman's over a creep's)
+          existing.regainAttack = init.regainAttack;
+          existing.hold = init.hold;
+        }
         if (init.art) existing.art = init.art;
         if (init.buffId) existing.buffId = init.buffId;
         if (init.grow) existing.grow = init.grow;
@@ -19032,7 +19112,7 @@ export class SimWorld {
     const swirl = bare ? this.abilities?.buffFx?.(STUN_BUFF) ?? [] : [];
     if (swirl.length) init = { ...init, art: swirl[0].path, fx: swirl };
     const art = init.art ?? "";
-    const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, regain: init.regain, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
+    const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, regain: init.regain, regainAttack: init.regainAttack, hold: init.hold, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
     if (init.level) made.level = init.level; // set only when there is one, like `meld`
     if (init.grow) made.grow = init.grow;
     if (init.spell) {
@@ -20805,7 +20885,7 @@ export class SimWorld {
    *  is why this is not `canPursue`. What it shares with a tower is the FIGHT — it can strike
    *  only what is already in reach, and a target it picks up must be one of those. */
   private pinned(u: SimUnit): boolean {
-    return u.buffs.some((b) => b.kind === "root");
+    return u.buffs.some((b) => b.kind === "root" || (b.hold ? held(b) : false));
   }
 
   /** What a PINNED unit whose own target is out of reach swings at meanwhile (tickAttack): an
@@ -21314,7 +21394,7 @@ export class SimWorld {
       startDist: o.dist,
       wave: {
         ox: lx, oy: ly, dirX: dx / len, dirY: dy / len,
-        dist: o.dist, travelled: 0, halfWidth: o.halfWidth, budget: o.budget ?? 0, hit: [],
+        dist: o.dist, travelled: 0, halfWidth: o.halfWidth, budget: o.budget ?? 0, hit: [], look: o.budget ? 0 : undefined,
         // The first tendril bursts at the caster's feet, so the next mark is one step out.
         trail: o.trail ? { art: o.trail.art, step: o.trail.step, next: 0 } : undefined,
       },
@@ -21345,8 +21425,19 @@ export class SimWorld {
     }
     const caster = this.spellCasterOf(p); // may have died — the wave carries on as his (missileCasters)
     const def = this.abilities?.get(p.spell!.abilityId);
-    if (caster && def) {
-      for (const t of this.unitsInAreaInternal(p.x, p.y, w.halfWidth + WAVE_SWEEP_MARGIN)) {
+    // The CAPPED waves (Shockwave, Carrion Swarm, the breaths) take the line a look at a time, and
+    // what is left of the cap is shared by everybody new in the look that outruns it: 13 bodies
+    // under a 2400 Shockwave are ten at 200 and the last three at 133 each, 7 under a 1200 Swarm
+    // three at 200 and four at 150 ("Everything about AoE Damage", 2:52 and 5:39, frame by frame).
+    let looks = true;
+    if (w.look !== undefined) {
+      w.look -= dt;
+      looks = w.look <= 1e-9 || w.travelled >= w.dist;
+      if (looks) w.look += WAVE_LOOK;
+    }
+    if (caster && def && looks) {
+      const found: SimUnit[] = [];
+      for (const t of this.unitsInAreaInternal(p.x, p.y, w.halfWidth + WAVE_SWEEP_MARGIN + (w.look !== undefined ? p.speed * WAVE_LOOK : 0))) {
         if (t.id === caster.id || t.hp <= 0 || w.hit.includes(t.id)) continue;
         if (!this.targsAdmit(t, def.targetFlags)) continue;
         const rx = t.x - w.ox;
@@ -21355,6 +21446,12 @@ export class SimWorld {
         const perp = Math.abs(rx * w.dirY - ry * w.dirX);
         if (perp > w.halfWidth + t.radius) continue;
         if (forward < -t.radius || forward > w.travelled + t.radius) continue; // the front is not there yet
+        found.push(t);
+      }
+      const foes = w.look !== undefined ? found.filter((t) => this.hostile(caster, t)).slice(0, MAX_AREA_TARGETS) : [];
+      w.share = foes.length ? w.budget / foes.length : undefined;
+      for (const t of w.look !== undefined ? foes : found) {
+        if (t.hp <= 0) continue;
         w.hit.push(t.id);
         const ctx = { targetId: t.id, x: t.x, y: t.y, wave: w };
         this.applySpellEffect(p.spell!.code, p.spell!.rank, caster, ctx, def);
@@ -22185,10 +22282,8 @@ export class SimWorld {
   // === hero XP / leveling ===================================================
 
   /** Award XP to the killer's heroes for a kill (Liquipedia sharing rules). */
-  private awardKillXp(victim: SimUnit, killerId: number): void {
-    // Structures grant no XP — on the expansion. Reign of Chaos's MiscGame.txt says
-    // `BuildingKillsGiveExp=1` (MISC_GAME_V0), so razing a building there pays like a kill.
-    if (!killerId || (victim.building && !miscGame("BuildingKillsGiveExp"))) return;
+  private awardKillXp(victim: SimUnit, killerId: number, becoming?: string): void {
+    if (!killerId) return;
     const killer = this.killerUnit(killerId);
     // Only an ENEMY kill grants XP: killing your own or an allied unit (same team),
     // or a neutral-passive critter/shop, awards nothing (issue #21). Without this the
@@ -22202,9 +22297,27 @@ export class SimWorld {
     if (killer?.building) return;
     // A slain enemy hero pays out the (much larger) GrantHeroXP table; everything
     // else pays GrantNormalXP. Both are indexed by the victim's own level.
-    let base = grantedXp(victim.level || 0, victim.isHero);
+    //
+    // A STRUCTURE pays by its own `level` column like anything else, and what the expansion's
+    // `BuildingKillsGiveExp=0` turns off is the ones that cannot fight: only an ARMED building
+    // carries a level at all. The live client's boards ("Everything about Experience", 0:24 and
+    // 3:53-5:15): 25 for every tower, the Burrow, the Ancients and a Tree of Life, 40 for a Tree of
+    // Ages or Halls of the Dead, 60 for a Black Citadel, and nothing for a Barracks or a Necropolis.
+    // A foundation pays in full, and one being upgraded pays as what it is BECOMING.
+    let level = victim.level || 0;
+    if (victim.building) {
+      const def = this.unitReg?.get(becoming ?? victim.typeId);
+      level = def?.level ?? level;
+      if (!miscGame("BuildingKillsGiveExp") && !(def ? def.weapons.length : victim.weapons.length)) return;
+    }
+    let base = grantedXp(level, victim.isHero);
+    // Half for a summon, in whole points — but a body ANIMATE DEAD stood up is worth all of it: an
+    // Archer raised off the Scroll of Animate Dead pays 40 again (9:28, 10:24).
+    if (victim.isSummon && !victim.raisedBy) base = Math.floor(base * SUMMON_XP_FACTOR());
+    // A Mirror Image is worth a little too, and not by its level: 25 for a level-1 hero's and 30 for
+    // any other (0:25 and 0:30). No table states either number.
+    if (victim.isIllusion) base = victim.level > 1 ? 30 : 25;
     if (base <= 0) return;
-    if (victim.isSummon) base *= SUMMON_XP_FACTOR();
     // Beneficiaries: enemy heroes of the victim within share range (else global).
     // NB max-level heroes are deliberately NOT excluded — MiscGame
     // MaxLevelHeroesDrainExp=1, so a level-10 hero standing in range still claims a
@@ -22247,10 +22360,12 @@ export class SimWorld {
     if (!eligible.length) return;
     const share = base / eligible.length; // split evenly among the sharers
     for (const h of eligible) {
-      let amount = share;
+      // SetPlayerHandicapXP — the player's experience rate — and what the hall adds for a lone hero.
+      let amount = share * this.xpHandicap(h.owner) * (1 + this.hallXpBonus(h.owner));
       const isCreep = victim.team === -1; // Neutral Hostile
-      if (isCreep) amount *= creepXpFactor(h.level);
-      amount *= this.xpHandicap(h.owner); // SetPlayerHandicapXP — the player's experience rate
+      // Experience is whole points: a summon worth 12 is 1 each to 24 heroes and nothing to 25 (8:29).
+      amount = Math.round((isCreep ? this.creepXp(h, amount) : amount) + 1e-9);
+      if (amount <= 0) continue;
       const before = h.xp;
       this.gainXp(h, amount, isCreep);
       // What the hero ACTUALLY banked, floated over the hero (issue #116). Reading the pool
@@ -22260,6 +22375,38 @@ export class SimWorld {
       // at all, which is also what the client does.
       this.floatCredit("xp", h.xp - before, h.owner, h, h.id);
     }
+  }
+
+  /** What a creep kill worth `amount` is worth to this hero. HeroFactorXP is taken at the level each
+   *  part is SPENT in, not once for the whole: a level-10 creep (340) on a fresh hero is 250 × 80 %
+   *  to reach level 2 and 90 × 70 % after it, 263 in all ("Everything about Experience", 0:33-3:47),
+   *  and nothing is left once he reaches a level where creeps stop counting. */
+  private creepXp(h: SimUnit, amount: number): number {
+    let got = 0;
+    for (let level = h.level; level < MAX_HERO_LEVEL() && amount > 0; level++) {
+      const factor = creepXpFactor(level);
+      if (factor <= 0) break;
+      const room = Math.max(0, xpToReachLevel(level + 1) - h.xp - got);
+      if (amount * factor <= room) return got + amount * factor;
+      got += room;
+      amount -= room / factor;
+    }
+    return got;
+  }
+
+  /** The tier-2 and tier-3 hall's experience bonus (`Units\ItemFunc.txt` `[TWN2] XPFactor=0.15,0`,
+   *  `[TWN3] 0.30,0`: "Hero XP Gained - Tier N Bonus Factors", "based on the number of heroes the
+   *  player has"), so 15 % and 30 % for a player with ONE hero and none for two: 100, 115 and 130
+   *  for the same kill (the same video, 5:25). A fallen hero is one the player has. Only the
+   *  expansion's melee set fills the row in; a custom map's is 0. */
+  private hallXpBonus(owner: number): number {
+    if (!this.tech || !this.techReg) return 0;
+    const tier = this.tech.count(owner, "TWN3") > 0 ? "TWN3" : this.tech.count(owner, "TWN2") > 0 ? "TWN2" : "TWN1";
+    const bonus = this.techReg.get(tier).xpFactor;
+    if (!bonus?.some((v) => v)) return 0;
+    let heroes = this.fallenHeroesOf(owner).length;
+    for (const u of this.units.values()) if (u.isHero && !u.isIllusion && u.owner === owner) heroes++;
+    return bonus[Math.min(Math.max(heroes, 1), bonus.length) - 1] ?? 0;
   }
 
   /**
@@ -29104,12 +29251,12 @@ export class SimWorld {
       // (RifleImpact = a Dust3 puff + a Yellow_Star_Dim spark — the bullet hit), with no
       // "Stand" to loop while travelling.
       //
-      // No reach re-test HERE because there is nothing to re-test against: an instant shot
-      // arrives in the same instant it is fired. Liquipedia gives Instant word for word the
-      // rule it gives Normal — "if the target is out of the range plus the Range Motion
-      // Buffer of the attacker when the Attack Instance is created, the attack will miss" —
-      // and that instance was created back when the swing began. What a MISSILE weapon can
-      // still lose to, a hitscan cannot: see missileDisjointed.
+      // It is held to the same reach as a melee swing — Liquipedia gives Instant word for word the
+      // rule it gives Normal, "if the target is out of the range plus the Range Motion Buffer of
+      // the attacker when the Attack Instance is created, the attack will miss" — and the instance
+      // is created HERE, at the damage point: a Warden who runs out from under a Rifleman's aim is
+      // missed ("Everything about Misses", 4:43).
+      if (!this.swingReaches(u, t, w)) return this.noteMiss(u);
       if (w.missileArt) this.spellEffects.push({ art: w.missileArt, x: t.x, y: t.y, targetId: t.id, z: w.impactZ });
       this.dealDamage(u, t, w, backstab);
     } else {
@@ -29120,9 +29267,14 @@ export class SimWorld {
       // Measuring the strike by the chase leash (48) instead made a unit whiff the moment its
       // target turned and ran — the animation played, the cooldown was spent, and nothing
       // happened — which is a fraction of the ground WC3 actually allows.
-      const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
-      if (gap <= w.range + w.rangeBuffer && !this.meleeApart(u, t, w)) this.dealDamage(u, t, w, backstab);
+      if (this.swingReaches(u, t, w) && !this.meleeApart(u, t, w)) this.dealDamage(u, t, w, backstab);
+      else this.noteMiss(u); // a Grunt's swing at a Warden who has Blinked away says "miss" too (4:43)
     }
+  }
+
+  /** Is the target still inside this swing's reach, the weapon's own Range Motion Buffer included? */
+  private swingReaches(u: SimUnit, t: SimUnit, w: SimWeapon): boolean {
+    return Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius <= w.range + w.rangeBuffer;
   }
 
   /**
@@ -29539,6 +29691,8 @@ export class SimWorld {
       // not crit as well, just the raw attack damage will" (hive 265979).
       damage: (crit ? this.applyCriticalStrike(u, this.rollDamage(w)) : this.rollDamage(w)) + bonus,
       crit: crit || undefined,
+      // An artillery shell is rolled for where it bursts (applyAreaSplash).
+      missed: isArtillery(w) ? undefined : this.attackMisses(u, t, w.attackType, true),
       critEcho: crit && u.swingCritEcho ? u.swingCritEcho.map((m) => m / (u.swingCritMult || m)) : undefined,
       pulverize: (u.swingPulverize && u.swingTargetId === t.id) || undefined,
       bash: u.swingBash && u.swingTargetId === t.id ? { bonus: this.bashDamageBonus(u) } : undefined,
@@ -29767,7 +29921,9 @@ export class SimWorld {
     for (const h of hits) {
       damage *= 1 - s.loss;
       if (damage <= 0) break;
-      this.applyDamage(h.t, damage, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true);
+      // The one roll was the hammer's: a missed one still goes through the bodies behind and kills
+      // them ("Everything about Misses", 4:36).
+      this.applyDamage(h.t, damage, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, false, 0, false);
     }
   }
 
@@ -29995,10 +30151,11 @@ export class SimWorld {
           this.applyOrbArmorFirst(this.units.get(p.sourceId), t, p.orb);
           const hitsBefore = this.hits.length;
           // A MISSILE (SPLASH) shot is a splash attack, and a splash attack that misses still
-          // bursts at a reduced share (see applyAreaSplash) — so its one roll is made here, for
-          // the struck unit and the rings alike, and `applyDamage` is told not to roll again.
-          const share = p.splash ? this.splashHitShare(this.units.get(p.sourceId), t, undefined, p.attackType) : 1;
-          const struck = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash, p.bash?.bonus ?? 0);
+          // bursts at a reduced share (see applyAreaSplash) — so its one roll is the struck unit's
+          // and the rings' alike.
+          const missed = p.missed ?? this.attackMisses(this.units.get(p.sourceId), t, p.attackType, true);
+          const share = p.splash && missed ? this.missShare() : 1;
+          const struck = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash, p.bash?.bonus ?? 0, missed && !p.splash);
           const bashed = this.bashDealt; // the bash's own hit, landed just ahead of the shot
           const dealt = struck + bashed; // as dealDamage counts a melee blow
           const connected = this.attackConnected(struck) || bashed > 0; // before the splash's own blows overwrite it
@@ -30014,12 +30171,14 @@ export class SimWorld {
           this.applyStrikePassives(this.units.get(p.sourceId), t, p.attackType ?? AttackType.None); // Freezing Breath, Flak Cannons
           const shooter = this.units.get(p.sourceId);
           if (shooter) this.applyPillage(shooter, t, dealt); // ranged Pillage (Raider) off a struck building
-          if (shooter && p.pulverize && dealt > 0) this.applyPulverize(shooter, t); // a ranged Pulverize, around what it struck
+          if (shooter && p.pulverize && (dealt > 0 || missed)) this.applyPulverize(shooter, t, dealt <= 0); // a ranged Pulverize, around what it struck
           // A ranged Bash's stun — a magic-immune unit included, as a melee bash's (the developer's
           // call; 2.0.3's patch note says the same for the Mountain King's orb shot).
           if (shooter && p.bash && connected) this.applyBash(shooter, t);
           if (p.spill) this.applySpill(p, t); // Storm Hammers / Impaling Bolt carry on down the line
-          if (p.bounce) this.bounceOn(p, t); // a glaive leaves again for the next body
+          // A glaive leaves again for the next body, unless it missed this one ("Everything about
+          // Misses", 4:31).
+          if (p.bounce && !missed) this.bounceOn(p, t);
           this.sendSpiderBack(shooter, t, p); // a Crypt Fiend's spider comes home (Aspa)
         }
         this.removeProjectile(p.id);
@@ -30144,7 +30303,11 @@ export class SimWorld {
     const aimed = p.targetId ? this.units.get(p.targetId) : undefined;
     const aimedCaught = !!aimed && aimed.hp > 0 && !aimed.invulnerable
       && Math.hypot(aimed.x - a.aimX, aimed.y - a.aimY) - aimed.radius <= outer;
-    const hitShare = this.splashHitShare(shooter, aimedCaught ? aimed : undefined, { x: a.aimX, y: a.aimY }, p.attackType);
+    //
+    // What it is NOT subject to is high ground: a Mortar Team, a Demolisher, a Glaive Thrower, a
+    // Meat Wagon and a Cannon Tower are each captioned "no miss" shooting up a cliff ("Everything
+    // about Misses", 3:37 and 3:58).
+    const hitShare = this.attackMisses(shooter, aimedCaught ? aimed : undefined, p.attackType, false) ? this.missShare() : 1;
     const ring = (gap: number): number => ringShare(a, gap) * hitShare;
     // What it kills SPLATTERS (the doc comment above) — an artillery rule, not a splash one.
     const hitsBefore = this.hits.length;
@@ -30166,18 +30329,9 @@ export class SimWorld {
     if (p.spill && nearest) this.applySpill(p, nearest);
   }
 
-  /**
-   * How much of a SPLASH attack lands: 1, or 1 − `MissDamageReduction` when the attack missed.
-   * The miss is the ATTACK's and is rolled ONCE — the shooter's `miss` buffs (Curse, Drunken
-   * Haze) and the Evasion of the unit it was aimed at (`aimed`; pass none when the burst no
-   * longer catches it) — never once per body in the rings. `at` is the GROUND the shell was
-   * thrown at, for the one roll that needs no unit: a shell lobbed up a cliff (`rollMiss`).
-   */
-  private splashHitShare(shooter: SimUnit | undefined, aimed: SimUnit | undefined, at?: { x: number; y: number }, attackType?: AttackType): number {
-    // A SPELLS-type attack is not evaded (applyDamage, the developer's rule).
-    const missed = (!!shooter && this.rollMiss(shooter, aimed ?? at, true)) || (!!aimed && attackType !== AttackType.Spells && this.tryEvade(aimed));
-    if (missed) this.noteMiss(aimed ?? at);
-    return missed ? 1 - (miscGame("MissDamageReduction") as number) : 1;
+  /** How much of a SPLASH attack still lands when it missed: 1 − `MissDamageReduction`. */
+  private missShare(): number {
+    return 1 - (miscGame("MissDamageReduction") as number);
   }
 
   /**
@@ -31060,11 +31214,11 @@ export class SimWorld {
     }
   }
 
-  /** Roll a weapon's pre-armor damage: base + dice×(1..sides). */
+  /** Roll a weapon's pre-armor damage: base + dice×(1..sides), and never less than nothing. */
   private rollDamage(w: SimWeapon): number {
     let dmg = w.damage;
     for (let i = 0; i < w.dice; i++) dmg += 1 + Math.floor(this.rng() * w.sides);
-    return dmg;
+    return Math.max(0, dmg);
   }
 
   /**
@@ -31080,9 +31234,12 @@ export class SimWorld {
    * 5 on the creeps', and resisted like any other debuff (spells.ts `dur`). `[BUfa] Specialart`
    * (FrostArmorDamage.mdl, at `chest`) is the chill landing on the attacker (see
    * AbilityDef.buffSpecialArt). Like an orb's slow it rides only a blow that CONNECTED.
+   *
+   * It is the one frost that reaches a walking ANCIENT ("Everything about Movement Speed", 5:19:
+   * 40 to 25) — the frost attacks' rows name no `structure`, and nothing asks this one.
    */
   private applyFrostArmorChill(attacker: SimUnit, target: SimUnit): void {
-    if (attacker.hp <= 0 || attacker.building) return;
+    if (attacker.hp <= 0) return;
     const shield = target.buffs.find((b) => b.group === FROST_ARMOR_GROUP && b.kind === "armor" && b.procAbility);
     const def = shield?.procAbility ? this.abilities?.get(shield.procAbility) : undefined;
     const lvl = def?.levelData[Math.max(0, Math.min(shield!.procRank ?? 1, def.levelData.length) - 1)];
@@ -31172,7 +31329,9 @@ export class SimWorld {
     this.blowKind = "on-hit";
     if (dealt > 0) this.applyFrostArmorChill(attacker, target); // Frost Armor: the struck shield slows the striker
     this.blowKind = "pulverize";
-    if (dealt > 0 && attacker.swingPulverize) this.applyPulverize(attacker, target); // rolled when the swing began (see engage)
+    // Rolled when the swing began (see engage). A swing that missed still shakes the ground, for
+    // nothing ("Everything about Misses", 4:13).
+    if (attacker.swingPulverize && (dealt > 0 || this.blowMissed)) this.applyPulverize(attacker, target, dealt <= 0);
     this.blowKind = "orb";
     this.applyOrbEffect(attacker, target, orb, dealt, connected); // the one orb this swing carried
     this.blowKind = "on-hit";
@@ -31222,7 +31381,7 @@ export class SimWorld {
    *
    *  It is SEEN and HEARD there too: a War Stomp burst on the ground under the struck unit
    *  (PULVERIZE_ART). */
-  private applyPulverize(attacker: SimUnit, target: SimUnit): void {
+  private applyPulverize(attacker: SimUnit, target: SimUnit, artOnly = false): void {
     const lvl = this.gatedPassive(attacker, "Awar")?.lvl;
     if (!lvl) return;
     // `sound`: the model's own SND event is the sound (WarStompCaster.mdx carries `SNDXAHTC`
@@ -31233,6 +31392,7 @@ export class SimWorld {
     // Clap's scorch) on its one clip, which the renderer lays only off a missile's Death — so it
     // is laid here as Thunder Clap lays it (spells.ts AHtc).
     this.spellSplats.push({ splatId: "THND", x: target.x, y: target.y });
+    if (artOnly) return;
     const dmg = this.dataOf(lvl, 1, 60); // dataB — splash damage
     const full = this.dataOf(lvl, 2, 250) || 250; // dataC — Full Damage Radius
     const half = Math.max(full, this.dataOf(lvl, 3, 0)); // dataD — Half Damage Radius
@@ -31720,6 +31880,7 @@ export class SimWorld {
       case "AIob":
       case "Afra":
       case "Afrb":
+        if (!this.targsAdmit(target, def.targetFlags)) break; // `air,ground`: no structure, an Ancient on its feet included
         this.applyBuffInternal(target, {
           kind: "slow", group: "frostattack", timeLeft: dur || 3,
           value: slowedMove(), value2: slowedAttack(), sourceId: attacker.id, ...this.buffArtOf(def, rank),
@@ -31737,15 +31898,15 @@ export class SimWorld {
       // landing is the proc art at the bottom of this function.
       case "AIcb":
         break;
-      // --- The RoC Orb of Lightning's purge half. Its own row carries a slow factor
-      // (`DataA`) and bonus damage to summons (`DataC`) but no chance column, so it fires on
+      // --- The RoC Orb of Lightning's purge half: the Purge spell's own columns, its update
+      // frequency (`DataA`), its pauses (`DataD`/`DataE`) and bonus damage to summons (`DataC`) but no chance column, so it fires on
       // every hit.
       case "AIlp": {
         const bonusVsSummon = this.dataOf(lvl, 2);
         if (target.isSummon && bonusVsSummon > 0) this.landDamage(target, bonusVsSummon, attacker.id, false);
         this.applyBuffInternal(target, {
-          kind: "slow", group: "itempurge", timeLeft: dur || 3,
-          value: Math.min(1, this.dataOf(lvl, 0, 1)), value2: 0, sourceId: attacker.id, ...this.buffArtOf(def, rank),
+          kind: "slow", group: "purge", timeLeft: dur || 3, value: 1, value2: 0, sourceId: attacker.id,
+          regain: Math.max(1, this.dataOf(lvl, 0, 2)), hold: this.dataOf(lvl, target.isHero ? 4 : 3, 0), ...this.buffArtOf(def, rank),
         });
         break;
       }
@@ -31998,20 +32159,21 @@ export class SimWorld {
     return out;
   }
 
-  private applyDamage(target: SimUnit, rawDamage: number, attackerId: number, attackType = AttackType.None, weaponSound = "", ranged = false, splash = false, bashBonus = 0): number {
+  private applyDamage(target: SimUnit, rawDamage: number, attackerId: number, attackType = AttackType.None, weaponSound = "", ranged = false, splash = false, bashBonus = 0, missed?: boolean): number {
     // The blow's kind, for the match log's combat detail (`damageObserver`) — nothing else reads it.
     const outer = this.blowKind;
     this.blowKind = splash ? "splash" : ranged ? "missile" : "melee";
     try {
-      return this.applyDamageNow(target, rawDamage, attackerId, attackType, weaponSound, ranged, splash, bashBonus);
+      return this.applyDamageNow(target, rawDamage, attackerId, attackType, weaponSound, ranged, splash, bashBonus, missed);
     } finally {
       this.blowKind = outer;
     }
   }
 
-  private applyDamageNow(target: SimUnit, rawDamage: number, attackerId: number, attackType: AttackType, weaponSound: string, ranged: boolean, splash: boolean, bashBonus: number): number {
+  private applyDamageNow(target: SimUnit, rawDamage: number, attackerId: number, attackType: AttackType, weaponSound: string, ranged: boolean, splash: boolean, bashBonus: number, missed: boolean | undefined): number {
     this.lastAttackBlow = null;
     this.bashDealt = 0;
+    this.blowMissed = false;
     // A Mirror Image illusion swings, connects, and does nothing: AOmi's DataB ("Damage
     // Dealt (%)") is 0. Its sheet still reads like the Blademaster's — the deception is
     // the whole ability — so this is enforced here, at the blow, not by editing its stats.
@@ -32047,23 +32209,12 @@ export class SimWorld {
       return 0;
     }
     if (attacker?.isIllusion) rawDamage *= attacker.illusionDamageDealt;
-    // Evasion (Demon Hunter passive AEev): a chance to dodge a physical attack — and only that.
-    // An attack of the SPELLS type is a spell's delivery, not a weapon: a map fires its item
-    // spells that way, through a dummy that `attackonce`s the target (Test of Balance's Power
-    // Staff: `h01C`, `ua1t = spells`, "dealing 1000 spell damage"), and Evasion dodges "attacks
-    // (but not spells)" (warcraft.wiki.gg, Demon Hunter). No source we could reach states how the
-    // engine treats such an attack, so this is the DEVELOPER's rule (2026-12-16), reported off a
-    // staff bolt evaded twice; the shooter's own misses (Curse, Drunken Haze, uphill) still roll.
-    // …and the other side of the same coin: a drunk ATTACKER simply misses. Drunken Haze's
-    // `Nsi2 "Chance To Miss (%)"` (0.45/0.65/0.8) is not a damage cut or a slow — the swing
-    // is thrown and goes nowhere, which is why the buff has a kind of its own.
-    // Both are rolled ONCE per attack, and a SPLASH blow is a share of an attack whose roll
-    // was already made (applyAreaSplash → `missedSplash`): a Demon Hunter standing in a
-    // Mortar Team's outer ring does not get to dodge the ground under him.
-    if (!splash && ((attackType !== AttackType.Spells && this.tryEvade(target)) || (attacker && this.rollMiss(attacker, target, ranged)))) {
-      this.noteMiss(target);
-      return 0;
-    }
+    // Evasion (Demon Hunter passive AEev), Drunken Haze's and Curse's "Chance To Miss (%)" and high
+    // ground — rolled ONCE per attack (attackMisses), so a blow that is a share of an attack whose
+    // roll was already made is handed the answer: a missile's, made when it left, and a splash's (a
+    // Demon Hunter in a Mortar Team's outer ring does not get to dodge the ground under him).
+    this.blowMissed = missed ?? (!splash && this.attackMisses(attacker, target, attackType, ranged));
+    if (this.blowMissed) return 0;
     // The swing has connected: a rolled Bash lands its bonus as a hit of its own, ahead of it.
     if (bashBonus > 0 && attacker) {
       this.bashDealt = this.bashHit(target, attacker.isIllusion ? bashBonus * attacker.illusionDamageDealt : bashBonus, attacker, attackType);
@@ -32452,7 +32603,7 @@ export class SimWorld {
    *  AbilityMetaData gives Ocr4 `maxVal=1`, unlike the crit chance next to it. */
   /** Does this attacker's swing go wide? The highest `miss` buff it wears decides — the
    *  chances do not add up, the same way two slows don't (see recomputeStats). */
-  private rollMiss(attacker: SimUnit, at?: SimUnit | { x: number; y: number }, ranged = false): boolean {
+  private rollMiss(attacker: SimUnit, at?: SimUnit, ranged = false): boolean {
     let chance = 0;
     for (const b of attacker.buffs) if (b.kind === "miss") chance = Math.max(chance, b.value);
     if (chance > 0 && this.rng() < chance) return true;
@@ -32477,32 +32628,50 @@ export class SimWorld {
    *    heightmap.ts makeCliffLevelSampler cites) — and by `meleeApart`'s own measure (more than half a level, so two bodies
    *    on one ramp are level with each other). Warsmash compares raw terrain height instead
    *    (CUnitDefaultAccuracyCheckListener); the page's wording is why we do not.
-   *  - **RANGED weapons only**, every delivery of them: `ranged` is the weapon's own class
-   *    (enums.ts isRangedWeapon — the missile family, artillery and the Rifleman's `instant`).
-   *    A melee blow cannot cross a cliff at all (`meleeApart`).
+   *  - **RANGED weapons only** — the missile family and the Rifleman's `instant`, but never an
+   *    ARTILLERY shell (applyAreaSplash). A melee blow never misses for it either.
    *  - **a BUILDING is not exempt at either end.** The same paragraph is about exactly that:
    *    "enemy players might build towers at the top of their ramps" — a tower up there is
    *    missed like anything else, and one at the foot of a cliff misses shooting up it.
-   *  - **a FLYER at either end is.** No source we could reach states it (the Hive threads are
-   *    behind a bot wall); it follows from the rule being about the ground a unit STANDS on,
-   *    which is `meleeApart`'s reading too. OURS until a source says otherwise.
+   *  - **a FLYER at either end is.** An air SHOOTER is captioned "no miss" ("Everything about
+   *    Misses", 3:17); a flyer shot AT follows from the rule being about the ground a unit STANDS
+   *    on, which is `meleeApart`'s reading too, and is OURS until a source says otherwise.
    *
    * The comment's other half — "if target is moving" — is the artillery shell that lands where
    * its target no longer is, which needs no roll here: a shell is thrown at the GROUND and is
    * walked out from under (docs/artillery.md).
    */
-  private shootsUphill(attacker: SimUnit, at: SimUnit | { x: number; y: number }, ranged: boolean): boolean {
-    if (!ranged || !this.cliffLevelAt || attacker.flying || ("flying" in at && at.flying)) return false;
+  private shootsUphill(attacker: SimUnit, at: SimUnit, ranged: boolean): boolean {
+    if (!ranged || !this.cliffLevelAt || attacker.flying || at.flying) return false;
     return this.cliffLevelAt(at.x, at.y) - this.cliffLevelAt(attacker.x, attacker.y) > CLIFF_STEP / 2;
   }
 
-  /** The red "miss" the client floats over what was shot at (the basics page's "red "Miss"
-   *  notification"; `MissText*` in UI\MiscData.txt is its row) — for EVERY miss, an evade and a
-   *  Curse as much as a cliff. Over the unit and riding it, or left on the ground a shell was
-   *  thrown at. Public, like the crit's number: it reports a blow, not a payment. */
-  private noteMiss(at: SimUnit | { x: number; y: number } | undefined): void {
-    if (!at) return;
-    this.combatTexts.push({ kind: "miss", unitId: "id" in at ? at.id : 0, x: at.x, y: at.y, text: "", colorSlot: -1, forPlayer: -1 });
+  /** The red "miss" the client floats (the basics page's "red "Miss" notification"; `MissText*` in
+   *  UI\MiscData.txt is its row) — for EVERY miss, an evade, a Curse and a target that ran out of
+   *  reach as much as a cliff. It stands over the unit that MISSED and rides it ("Everything about
+   *  Misses", clearest at 4:32). Public, like the crit's number: it reports a blow, not a payment. */
+  private noteMiss(attacker: SimUnit | undefined): void {
+    if (!attacker) return;
+    this.combatTexts.push({ kind: "miss", unitId: attacker.id, x: attacker.x, y: attacker.y, text: "", colorSlot: -1, forPlayer: -1 });
+  }
+
+  /**
+   * Does this blow MISS — the target's Evasion, the attacker's Curse or Drunken Haze, a shot
+   * uphill? Rolled ONCE per attack, and for a shot when it LEAVES: the word goes up on the frame the
+   * hammer flies, not where it lands ("Everything about Misses", 4:32), and the missile carries the
+   * answer (`SimProjectile.missed`).
+   *
+   * An attack of the SPELLS type is a spell's delivery, not a weapon: a map fires its item spells
+   * that way, through a dummy that `attackonce`s the target (Test of Balance's Power Staff: `h01C`,
+   * `ua1t = spells`, "dealing 1000 spell damage"), and Evasion dodges "attacks (but not spells)"
+   * (warcraft.wiki.gg, Demon Hunter). No source we could reach states how the engine treats such an
+   * attack, so this is the DEVELOPER's rule (2026-12-16), reported off a staff bolt evaded twice; the
+   * shooter's own misses (Curse, Drunken Haze, uphill) still roll.
+   */
+  private attackMisses(attacker: SimUnit | undefined, target: SimUnit | undefined, attackType: AttackType | undefined, uphill: boolean): boolean {
+    const missed = (!!target && attackType !== AttackType.Spells && this.tryEvade(target)) || (!!attacker && this.rollMiss(attacker, target, uphill));
+    if (missed) this.noteMiss(attacker);
+    return missed;
   }
 
   /** Evasion: the defender's LARGEST source, rolled once. The sources are its own Evasion (AEev,
@@ -33448,8 +33617,9 @@ export class SimWorld {
     // A Mirror Image illusion that is destroyed does not die — it pops, with BOmi's
     // Specialart (MirrorImageDeathCaster, whose AOMI SND event is MirrorImageDeath.wav).
     // It must not play the Blademaster's death, which would both look wrong and tell the
-    // enemy they had found a copy; and it grants no XP, being nothing but a picture.
+    // enemy they had found a copy. It does grant a little XP (awardKillXp).
     if (u.isIllusion) {
+      this.awardKillXp(u, killerId);
       this.unsummon(u);
       return;
     }
@@ -33513,6 +33683,7 @@ export class SimWorld {
     // non-Ancient building such as a Moon Well it will survive" (Warcraft Wiki, Wisp). Killed
     // rather than removed here, unlike the merge at completion: this one IS a death — it is
     // the enemy's kill, and the credit belongs to them.
+    const becoming = u.building?.queue.find((j) => j.kind === "upgrade")?.unitId; // awardKillXp asks, below
     this.refundQueue(u); // a building razed with jobs queued pays every one of them back
     this.releaseRevivals(u); // an altar razed mid-revival: the hero is dead, not on its way back
     if (u.building) {
@@ -33534,11 +33705,16 @@ export class SimWorld {
       else this.unloadBurrow(u.id);
     }
     // Kodo Devour: a Kodo slain mid-digest spits its prey back out alive; a prey unit that
-    // dies inside (fully digested, or the whole Map cleared) frees the Kodo's slot.
+    // dies inside (fully digested, or the whole Map cleared) frees the Kodo's slot. A Kodo lost
+    // with its Zeppelin has nowhere to spit anybody: its prey dies too, the Zeppelin's killer's
+    // kill ("Everything about Experience", 10:58).
     if (u.devouring > 0) {
       const prey = this.units.get(u.devouring);
-      if (prey && prey.hp > 0) this.freePrey(prey, u);
       u.devouring = 0;
+      if (prey && prey.hp > 0) {
+        if (u.id === this.lostWithHold) this.kill(prey, killerId);
+        else this.freePrey(prey, u);
+      }
     }
     if (u.devouredBy > 0) {
       const kodo = this.units.get(u.devouredBy);
@@ -33552,7 +33728,7 @@ export class SimWorld {
         this.recomputeStats(host);
       }
     }
-    this.awardKillXp(u, killerId); // enemy heroes near the kill gain experience
+    this.awardKillXp(u, killerId, becoming); // enemy heroes near the kill gain experience
     this.awardBounty(u, killerId); // ...and the killer's player is paid the body's bounty
     // Written down BEFORE the drops, so a Rune of Rebirth rolled off this body (or off the map
     // script's own drop trigger a moment later) knows whose it is (tagRebirth).

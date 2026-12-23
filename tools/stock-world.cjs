@@ -55,7 +55,11 @@ function openStockWorld({ edition = "tft", dataSet = "melee" } = {}) {
   const items = loadItemRegistry(vfs);
   const units = loadUnitRegistry(vfs);
 
-  const world = (size = 200) => new SimWorld(new PathingGrid({ width: size, height: size, flags: new Uint8Array(size * size) }, [0, 0]), 1, abilities, items, units);
+  /** An empty open field. With `tech` the tech tree is in it too, and gates what it gates. */
+  const world = (size = 200, { tech = false } = {}) => new SimWorld(
+    new PathingGrid({ width: size, height: size, flags: new Uint8Array(size * size) }, [0, 0]), 1, abilities, items, units,
+    ...(tech ? [load("data", "techtree.js").loadTechRegistry(vfs), load("data", "upgrades.js").loadUpgradeRegistry(vfs)] : []),
+  );
 
   let nextId = 1;
   /** A unit from its own row, as RtsController.buildInitialAbilities lists it — `rank` puts every
