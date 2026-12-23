@@ -619,18 +619,18 @@ console.log("a crowd on one enemy closes without wiggling");
 
 // ── A melee blow does not cross a cliff (SimWorld.meleeApart) ─────────────────────────────
 // Two melee units a swing apart, one a cliff level above the other: they trade no blows. The
-// same pair on one level fights, and a RANGED unit shoots up the cliff as before. The grid has
-// no cliff pathing here on purpose — only the levels differ — so nothing but the rule stops it.
+// same pair on one level fights, and a RANGED unit shoots up the cliff as before. (Which melee
+// units DO reach across one is sim-cliff-reach-test's, off the stock tables.)
 console.log("a melee blow does not cross a cliff");
 {
   const cliff = (x) => (x >= 592 ? 128 : 0); // the high ground starts at x = 592
-  // The cliff FACE: one unwalkable column the whole height of the map, so there is no ramp.
+  // The cliff FACE: a terrain tile of unwalkable ground the whole height of the map — no ramp.
   const face = new Uint8Array(W * H);
-  for (let cy = 0; cy < H; cy++) face[cy * W + 18] = PathingFlag.Unwalkable; // x 576..607
+  for (let cy = 0; cy < H; cy++) for (let cx = 17; cx < 21; cx++) face[cy * W + cx] = PathingFlag.Unwalkable; // x 544..671
   const w = new SimWorld(new PathingGrid({ width: W, height: H, flags: face }, [0, 0]), 1);
   w.setCliffLevelField((x) => cliff(x));
-  const low = addUnit(w, 1, 0, 550, 500);
-  const high = addUnit(w, 2, 1, 634, 500);
+  const low = addUnit(w, 1, 0, 528, 500);
+  const high = addUnit(w, 2, 1, 688, 500);
   w.issueOrder(1, { kind: "attack", targetId: high.id, force: false });
   w.issueOrder(2, { kind: "attack", targetId: low.id, force: false });
   run(w, 6);

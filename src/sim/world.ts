@@ -3963,6 +3963,9 @@ const REBIRTH_ART = "Abilities\\Spells\\Orc\\FeralSpirit\\feralspiritdone.mdl";
 /** The enemy's own abilities that may be aimed at an INVULNERABLE unit (SimWorld.targetError). */
 const AIMS_AT_INVULNERABLE: ReadonlySet<string> = new Set(["Aprg", "Aadm"]);
 
+/** How wide a cliff's face is, in world units: one terrain tile. */
+const CLIFF_FACE = 128;
+
 /** How far from itself a splitting Lava Spawn throws the other half (tickSplit). No column says;
  *  this is ours, a body's width clear of it. */
 const SPLIT_THROW = 128;
@@ -16830,17 +16833,37 @@ export class SimWorld {
   }
 
   /**
-   * A MELEE blow cannot cross a cliff: a ground attacker and a ground target standing on
-   * different cliff levels are not in reach of each other however close they stand, so the
-   * attacker has to walk round by a ramp (the developer's rule, 2026-09-15 — Footmen were
-   * hitting archers on the ledge above them). "Different" is more than half a level apart,
-   * so two bodies on the same ramp still fight. A ranged weapon, a flyer on either end and a
-   * world with no terrain are all untouched.
+   * A MELEE blow crosses a cliff only on the weapon's OWN range. A cliff's face is a tile (128)
+   * wide, so a Footman (90) or a Grunt (100) at its foot reaches nobody on the ledge and has to
+   * walk round by a ramp, while a Mountain Giant, an Abomination, a Doom Guard, the big Revenants
+   * and an uprooted Ancient (128) knock down the tower up there, however many levels up it stands
+   * (FunnyWarcraft3, "Everything about Melee Units Attack Range", 0:10-7:15). What let a Footman do
+   * it here (the developer's report, 2026-09-15) was ATTACK_LEASH, the 48 an arrived unit may swing
+   * past its range; across a cliff there is no such slack. (A flat "never" stood here before.)
+   * "Across" is more than half a level apart, so two bodies on the same ramp still fight. A ranged
+   * weapon, a flyer on either end and a world with no terrain are all untouched.
+   *
+   * The 8 on a four-cell body is ours: ours stops such a body 8 further from the foot of the cliff
+   * than the game does (136 from the tower, where a 128 must reach). The heroes with 128 stop at
+   * the same 136 on three cells, and in the footage none of them reaches (0:28-0:58).
    */
   private meleeApart(u: SimUnit, t: SimUnit, w: SimWeapon | null | undefined = this.weaponVs(u, t)): boolean {
     if (!w || w.ranged || u.flying || t.flying) return false;
-    if (this.cliffLevelAt && Math.abs(this.cliffLevelAt(u.x, u.y) - this.cliffLevelAt(t.x, t.y)) > CLIFF_STEP / 2) return true;
+    if (this.cliffLevelAt && Math.abs(this.cliffLevelAt(u.x, u.y) - this.cliffLevelAt(t.x, t.y)) > CLIFF_STEP / 2) {
+      return Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > this.cliffReach(u, w);
+    }
     return this.wallApart(u, t);
+  }
+
+  private cliffReach(u: SimUnit, w: SimWeapon): number {
+    return w.range + (footprintCells(u.radius) >= 4 ? 8 : 0);
+  }
+
+  /** Is it a CLIFF between them (rather than a gate), one these two bodies' weapon may reach over? */
+  private crossesCliff(u: SimUnit, t: SimUnit): boolean {
+    const w = this.weaponVs(u, t);
+    return !!w && !!this.cliffLevelAt && this.cliffReach(u, w) >= CLIFF_FACE
+      && Math.abs(this.cliffLevelAt(u.x, u.y) - this.cliffLevelAt(t.x, t.y)) > CLIFF_STEP / 2;
   }
 
   /**
@@ -28588,7 +28611,10 @@ export class SimWorld {
     const domain = pathDomain(u);
     const startRegion = this.grid.regionAt(start[0], start[1], domain, u.footprint);
     if (startRegion >= 0 && this.grid.regionNear(goal[0], goal[1], domain, u.footprint, 2) === startRegion) return true;
-    if (cliff) return false;
+    // Up a cliff the foot of it IS close enough for the few that reach across one (meleeApart), so
+    // the probe answers for them below; through a gate nothing does.
+    const up = cliff && this.crossesCliff(u, t);
+    if (cliff && !up) return false;
     const wasReserved = u.hasReservation;
     this.unsettle(u);
     const blocked = this.clearanceBlocker(u, start);
@@ -28598,7 +28624,7 @@ export class SimWorld {
     const [ecx, ecy] = cells[cells.length - 1];
     const [ex, ey] = this.grid.footprintCenter(ecx, ecy, u.footprint);
     const endGap = Math.hypot(t.x - ex, t.y - ey) - u.radius - t.radius;
-    return endGap <= reach + PATHING_CELL;
+    return endGap <= (up ? this.cliffReach(u, this.weaponVs(u, t)!) : reach + PATHING_CELL);
   }
 
   /**
