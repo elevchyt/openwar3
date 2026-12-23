@@ -771,8 +771,17 @@ export class VisionSet {
    * behind it out of reach, and the chapter with it (every druid must survive).
    */
   visibleToSide(team: number, owner: number | undefined, x: number, y: number): boolean {
+    return this.stateToSide(team, owner, x, y) === FogState.Visible;
+  }
+
+  /** …and does that side at least know the ground (`SimWorld.exploredByTeam`)? */
+  exploredBySide(team: number, owner: number | undefined, x: number, y: number): boolean {
+    return this.stateToSide(team, owner, x, y) !== FogState.Unexplored;
+  }
+
+  private stateToSide(team: number, owner: number | undefined, x: number, y: number): FogState {
     const own = owner !== undefined && owner >= 0 ? this.byPlayer.get(owner) : undefined;
-    return (own ?? this.viewpointForTeam(team)).vision.stateAt(x, y) === FogState.Visible;
+    return (own ?? this.viewpointForTeam(team)).vision.stateAt(x, y);
   }
 
   /**

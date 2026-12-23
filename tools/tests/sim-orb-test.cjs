@@ -86,7 +86,7 @@ function unit(w, over = {}) {
     incinerate: null, isHero: false, isSummon: false, building: null, mechanical: false,
     flying: false, invulnerable: false, neutralPassive: false, isIllusion: false, race: "human",
     typeId: "hfoo", level: 1, baseMaxHp: 1000, baseMaxMana: 100, baseArmor: 0, armor: 0,
-    baseSpeed: 270, speed: 270, hpRegen: 0, manaRegen: 0, lifesteal: 0,
+    baseSpeed: 270, speed: 270, hpRegen: 0, manaRegen: 0, lifesteal: 0, magicReduction: 0, magicTaken: 1,
     ...over,
   };
   w.units.set(u.id, u);

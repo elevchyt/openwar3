@@ -103,7 +103,7 @@ CASES.push(
   ["Auhf", "air,ground,organic", immuneAlly, "Immunetomagic", "…nor Unholy Frenzy"],
   ["Alsh", "ground,friend,enemy,neutral", immuneAlly, "Immunetomagic", "…nor Lightning Shield"],
   ["Arej", "air,ground,friend,vuln,invu,self,organic,neutral", immuneAlly, null, "Rejuvenation lands"],
-  ["Aabs", "player,vuln,invu", immuneAlly, null, "Absorb Mana takes from one"],
+  ["Aabs", "player,vuln,invu", immuneAlly, "Immunetomagic", "Absorb Mana takes nothing from one (the live board)"],
   ["Ahea", "air,ground,friend,vuln,invu,self,organic,nonancient,neutral", immuneAlly, null, "…and so does a Priest's Heal"],
   // Off the field — swallowed, loaded, down a mine: no target for anybody's spell.
   ["Aslo", "air,ground,enemy", unit({ owner: 1, team: 1, devouredBy: 9 }), "", "no Slow on a unit in a Kodo's belly"],

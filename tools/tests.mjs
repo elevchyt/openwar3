@@ -183,6 +183,7 @@ export const SUITES = {
     { file: "sim-move-speed-test.cjs", data: true },
     { file: "sim-xp-rules-test.cjs", data: true },
     { file: "sim-miss-aoe-test.cjs", data: true },
+    { file: "sim-resist-test.cjs", data: true },
     { file: "sim-stock-todos-test.cjs", data: true },
     { file: "sim-spell-columns-test.cjs", data: true },
     { file: "sim-custom-map-abilities-test.cjs", data: true },

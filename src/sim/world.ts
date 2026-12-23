@@ -1,6 +1,6 @@
 import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid } from "./pathing";
 import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type PathSearch } from "./pathfind";
-import { aimsAtTree, ATTACK_KIND_ERRORS, targsKindError } from "./targeting";
+import { aimsAtTree, ATTACK_KIND_ERRORS, resistsLikeHero, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
 import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
@@ -4541,7 +4541,25 @@ function staffHeld(b: SimBuff): boolean {
  *  Dispel Magic have to be able to clean a Spell Breaker, or a debuff placed before the
  *  immunity applied could never be removed. Kept deliberately narrow — add a code here only
  *  with a source, never to make a cast "work". */
-const MAGIC_IMMUNE_EXEMPT = new Set(["Adis", "Aadm", "Adcn", "Adch"]);
+const MAGIC_IMMUNE_EXEMPT = new Set([
+  "Adis", "Aadm", "Adcn", "Adch",
+  // …and what the live game's own board shows landing on a Dryad: Devour, Charm, Transmute and Doom
+  // ("Resistant Skin and Spell Immunity" — Possession is on it as blocked), and Unstable Concoction
+  // on a Destroyer ("Everything about Unstable Concoction").
+  "Adev", "ACdv", "ANch", "ANtm", "ANdo", "Auco",
+]);
+/** …and the net and the web, which the game file keeps a switch for each (`Units\MiscGame.txt`
+ *  `EnsnareIsMagic` / `WebIsMagic`: 0 on The Frozen Throne, 1 on Reign of Chaos). */
+function aimsPastImmunity(code: string): boolean {
+  if (code === "Aens") return gameNum("EnsnareIsMagic") === 0;
+  if (code === "Aweb") return gameNum("WebIsMagic") === 0;
+  return MAGIC_IMMUNE_EXEMPT.has(code);
+}
+/** The two fields that strike only what the caster's side can SEE (landWave) — "Everything about
+ *  Spells beyond Visibility", whose other sixteen area spells hit into the fog blind. */
+const FIELD_NEEDS_SIGHT: ReadonlySet<string> = new Set(["AEsf", "ANmo"]);
+/** …and the raisers that use only a corpse they can see. Animate Dead and Resurrection do not mind. */
+const SIGHTED_RAISERS: ReadonlySet<string> = new Set(["Arai", "AIrd", "Aast"]);
 // Corpse decay (Units\MiscData.txt BoneDecayTime): a corpse persists 88s after
 // death — the renderer sequences it Death → Decay Flesh → Decay Bone within this
 // window — and is then removed. The flesh stage is an early sub-phase, not added
@@ -5282,6 +5300,8 @@ export class SimWorld {
   // player slot (a creep). See VisionSet.visibleToSide. Defaults to always-visible so
   // headless sim tests (which build no vision map) behave as before.
   visibleToTeam: (team: number, x: number, y: number, owner?: number) => boolean = () => true;
+  /** …and whether it has EVER been in sight: grey rather than black. What a Blink asks. */
+  exploredByTeam: (team: number, x: number, y: number, owner?: number) => boolean = () => true;
   /** Does anything (treeline, high ground) stand between these two points? Injected by
    *  rts from the VisionMap's height field; defaults to open ground for headless sims. */
   lineOfSight: (fromX: number, fromY: number, toX: number, toY: number, radius: number, flying: boolean) => boolean = () => true;
@@ -8094,6 +8114,7 @@ export class SimWorld {
     if ((workersOnly ? !p.worker : !this.mayRide(p)) && !this.holdAdmitsType(b, p.typeId)) return false;
     if (p.id === b.id || p.garrisonCap > 0) return false; // a hold does not board a hold
     if (this.hostile(p, b)) return false; // only your own / allied holds
+    if (p.doomed) return false; // a doomed Abomination stands under its Zeppelin and never boards ("Everything about Doom", 9:50)
     // A TRANSPORT's hold has a Targets Allowed of its own: `Sch3`/`Sch5` are
     // `ground,friend,vuln,invu,nonsapper`, so a Goblin Sapper may not be carried (issue #362).
     if (this.isTransport(b)) {
@@ -8526,7 +8547,7 @@ export class SimWorld {
   private dizzy(u: SimUnit, crash: AbilityDef, sourceId: number): void {
     const lvl = crash.levelData[0];
     if (!lvl) return;
-    const time = u.isHero ? lvl.heroDuration || lvl.duration : lvl.duration;
+    const time = debuffDuration(lvl, u);
     if (!(time > 0)) return;
     const move = Math.max(1, this.dataOf(lvl, 0, 10));
     const attack = Math.max(1, this.dataOf(lvl, 1, 10));
@@ -9774,7 +9795,7 @@ export class SimWorld {
   issueRepair(id: number, buildingId: number, hpPerSec: number, goldPerHp: number, lumberPerHp: number): boolean {
     const u = this.units.get(id);
     const b = this.units.get(buildingId);
-    if (!u || !u.worker || !b || !repairable(b) || b.hp >= b.maxHp) return false;
+    if (!u || !u.worker || u.doomed || !b || !repairable(b) || b.hp >= b.maxHp) return false;
     if (this.hasLiquidFire(b)) return false; // Liquid Fire prevents repair while it burns
     if (this.castLocked(u)) return false;
     this.detachBuilder(id); // clears any prior repair/build first
@@ -11216,8 +11237,8 @@ export class SimWorld {
    *  in the ring, and the flare on each. */
   private burnAround(u: SimUnit, def: AbilityDef, area: number, dmg: number): void {
     for (const t of this.unitsInAreaInternal(u.x, u.y, area)) {
-      if (t === u || t.hp <= 0 || t.invulnerable || !this.hostile(u, t) || !this.targsAdmit(t, def.targetFlags)) continue;
-      this.landDamage(t, dmg * this.spellTypeMult(t), u.id, false);
+      if (t === u || t.hp <= 0 || t.invulnerable || t.magicSleep || !this.hostile(u, t) || !this.targsAdmit(t, def.targetFlags)) continue; // a sleeper does not feel it (SimUnit.magicSleep)
+      this.landDamage(t, dmg * this.fieldScale(t), u.id, false);
       // The flare rides the burnt unit's `Specialattach` bone (`head`) and lasts exactly as
       // long as its Stand clip runs — the model is one Stand and nothing else, so opened on
       // a Birth it has none it showed nothing, and a flat 2.5 s held its last frame.
@@ -11349,7 +11370,7 @@ export class SimWorld {
     u.tornadoSpinTick = 0;
     const t = caught[Math.floor(this.rng() * caught.length)];
     t.spinCooldown = this.dataOf(spinLvl, 0, 22);
-    const time = (t.isHero ? spinLvl.heroDuration : spinLvl.duration) || spinLvl.duration || 12;
+    const time = debuffDuration(spinLvl, t) || 12;
     const buffId = spinLvl.buffs[0] ?? "";
     const carrier = buffId ? (this.abilities?.buffCarrier?.(buffId) ?? null) : null;
     this.provoke(t, u.id);
@@ -11409,8 +11430,8 @@ export class SimWorld {
         u.cloakBurnTick -= interval;
         const dmg = this.dataOf(cloak.level, 0, 10);
         for (const t of this.unitsInAreaInternal(u.x, u.y, cloak.level.area || 160)) {
-          if (t === u || t.hp <= 0 || t.invulnerable || !this.hostile(u, t) || !this.targsAdmit(t, cloak.def.targetFlags)) continue;
-          this.landDamage(t, dmg * this.spellTypeMult(t), u.id, false);
+          if (t === u || t.hp <= 0 || t.invulnerable || t.magicSleep || !this.hostile(u, t) || !this.targsAdmit(t, cloak.def.targetFlags)) continue;
+          this.landDamage(t, dmg * this.fieldScale(t), u.id, false);
           if (cloak.def.buffSpecialArt) this.spellEffects.push({ art: cloak.def.buffSpecialArt, x: t.x, y: t.y, targetId: t.id, z: 0 });
         }
       }
@@ -15663,7 +15684,7 @@ export class SimWorld {
    *  it — later trips re-form the mine→hall line via mineApproach as before. */
   issueHarvest(id: number, kind: "gold" | "lumber", nodeId: number, ax?: number, ay?: number): boolean {
     const u = this.units.get(id);
-    if (!u || !u.worker || this.castLocked(u)) return false;
+    if (!u || !u.worker || u.doomed || this.castLocked(u)) return false;
     if (kind === "gold" && (!u.worker.gold || !this.mines.has(nodeId))) return false;
     if (kind === "lumber" && (!u.worker.lumber || !this.trees.has(nodeId))) return false;
     // A mine with a building over it has no shaft to walk into. Which of the two buildings it
@@ -15955,7 +15976,7 @@ export class SimWorld {
   issueReturnResources(id: number, depotId = 0): boolean {
     const u = this.units.get(id);
     const w = u?.worker;
-    if (!u || !w || this.castLocked(u)) return false;
+    if (!u || !w || u.doomed || this.castLocked(u)) return false;
     if (w.carryGold <= 0 && w.carryLumber <= 0) return false;
     const picked = depotId ? this.units.get(depotId) : undefined;
     u.returnDepotId = picked && this.takesLoad(u, picked) ? picked.id : 0;
@@ -17177,8 +17198,13 @@ export class SimWorld {
     const critter = hexed ? this.unitReg?.get(u.hexForm) : undefined;
     const base = hexed ? critter?.speed || HEX_MOVE_SPEED : u.baseSpeed + upg.speed;
     const moves = u.baseSpeed > 0 && !pin;
-    const ceiling = this.speedCeiling(u);
-    u.speed = moves ? Math.min(ceiling, Math.max(0, (base + item.speed) * (1 + moveBonus))) : 0;
+    // A Batrider on his way to blow himself up flies INTO his target, `Uco6` "Move Speed Bonus" (DataF,
+    // 280) faster ("Everything about Unstable Concoction", 4:22). Whether the ordinary ceiling holds
+    // him was not measurable there; past it he would be the only unit the bonus is wasted on.
+    const dive = u.order === "cast" && u.pendingCast?.code === "Auco" ? this.unitPassiveLevel(u, "Auco") : null;
+    const charge = dive ? this.dataOf(dive, 5, 0) : 0;
+    const ceiling = charge > 0 ? ENGINE_MAX_UNIT_SPEED : this.speedCeiling(u);
+    u.speed = moves ? Math.min(ceiling, Math.max(0, (base + item.speed + charge) * (1 + moveBonus))) : 0;
     // …and over its FLOOR, `MinUnitSpeed` / `MinBldgSpeed` (150 / 25 in the file, 25/10 on Reign
     // of Chaos; ten of the downloaded maps restate it). A slow never takes a walker under it —
     // "If you have movement speed of 30, you probably hit the minimum limit in Gameplay Constants
@@ -17917,14 +17943,16 @@ export class SimWorld {
   /** `passiveLevelData` without the inventory fallback: the unit's OWN ability of this code. */
   private unitPassiveLevel(u: SimUnit, code: string): AbilityLevel | null {
     if (!this.abilities) return null;
-    const ab = u.abilities.find((a) => a.code === code && a.level >= 1);
+    const ab = u.doomed ? undefined : u.abilities.find((a) => a.code === code && a.level >= 1); // Doom stills it (passiveLevelData)
     const def = ab && this.abilityDefOf(ab);
     return def ? def.levelData[Math.min(ab.level, def.levelData.length) - 1] ?? null : null;
   }
 
   private passiveLevelData(u: SimUnit, code: string): AbilityLevel | null {
     if (!this.abilities) return null;
-    const ab = u.abilities.find((a) => a.code === code && a.level >= 1);
+    // DOOM turns every one of its victim's own off — Defend, Pulverize, Pillage, Envenomed Spears, the
+    // whole card goes grey ("Everything about Doom", 4:03-8:01).
+    const ab = u.doomed ? undefined : u.abilities.find((a) => a.code === code && a.level >= 1);
     if (!ab) return this.itemAbilityLevel(u, code);
     const def = this.abilityDefOf(ab);
     if (!def) return null;
@@ -18000,9 +18028,12 @@ export class SimWorld {
       else if (b.kind === "hot" && b.value && b.delay <= 0) this.healLife(u, b.value * dt);
       // A non-lethal dot (every poison) whittles and stops: it may take the last point off
       // a unit's health bar's worth of hp but never the last point itself.
-      else if (b.kind === "dot" && b.value && !immune) {
+      // …and a SLEEPER feels none of it, though the clock runs on: Entangling Roots, Acid Bomb, Disease
+      // Cloud, Unholy Frenzy and Doom itself leave 700 of 700 until it wakes ("Everything about Sleep",
+      // 6:09-7:05).
+      else if (b.kind === "dot" && b.value && !immune && !u.magicSleep) {
         const before = u.hp;
-        const bite = b.value * dt * this.spellTypeMult(u); // a dot is ability damage: DamageBonusSpells (issue #277)
+        const bite = b.value * dt * this.fieldScale(u); // a dot is ability damage: DamageBonusSpells (issue #277)
         u.hp = b.nonLethal ? Math.max(1, u.hp - bite) : u.hp - bite;
         if (!unitLifeDead(before, u.maxHp) && unitLifeDead(u.hp, u.maxHp)) lethalSource = b.sourceId;
         // A dot IS "a spell which does damage", so it cancels a salve on the tick it bites —
@@ -18562,7 +18593,7 @@ export class SimWorld {
               this.removeUnit(e.id);
               continue;
             }
-            if (e.hp > 0 && !e.flying && !e.building && this.hostile(u, e)) this.applyBuffInternal(e, { kind: "stun", timeLeft: e.isHero ? heroStun : stunDur, sourceId: u.id, ...stunFx });
+            if (e.hp > 0 && !e.flying && !e.building && this.hostile(u, e)) this.applyBuffInternal(e, { kind: "stun", timeLeft: resistsLikeHero(e) ? heroStun : stunDur, sourceId: u.id, ...stunFx });
           }
           this.removeUnit(u.id); // trap consumed
         }
@@ -18698,6 +18729,7 @@ export class SimWorld {
     for (const src of this.units.values()) {
       if (src.hp <= 0) continue;
       if (src.devouredBy > 0) continue; // a meal in a Kodo's belly is no aura's source (castLocked)
+      if (src.doomed) continue; // Doom stills the Kodo's drums ("Everything about Doom", 1:42)
       if (!src.abilities.length && !src.inventory.length) continue; // nothing to broadcast with
       const bestows = this.bestowsAuras(src); // MiscGame's six `*BestowAuras` switches
       let auraData: ReadonlyArray<readonly [string, number]> | null = null; // the source's `raud` research, read once
@@ -19174,7 +19206,7 @@ export class SimWorld {
     // Dur1=2 / HeroDur1=1 — the game gives heroes their own, shorter stun rather than
     // clamping the normal one. `group` is the ability code so a second bash REFRESHES the
     // stun instead of stacking a pile of independent 2s buffs on the same victim.
-    const stunDur = target.isHero ? lvl.heroDuration : lvl.duration;
+    const stunDur = resistsLikeHero(target) ? lvl.heroDuration : lvl.duration;
     if (stunDur <= 0) return;
     // Bash's buff is BPSE — the same overhead swirl every stun in the game wears
     // (CommonAbilityFunc [BPSE] Targetart=…\Thunderclap\ThunderclapTarget.mdl, overhead).
@@ -19250,7 +19282,7 @@ export class SimWorld {
     // Breaker, and no Bloodlust either. Its own side's heals still land. Measured with
     // `hostile`, so an ALLY's caster is on the unit's side (any target that may be friendly may
     // be an ally's). See MAGIC_IMMUNE_EXEMPT for the dispels the engine lets through regardless.
-    if (target.magicImmune && !MAGIC_IMMUNE_EXEMPT.has(code)
+    if (target.magicImmune && !aimsPastImmunity(code)
       && (this.hostile(caster, target) || immuneToBuff(caster, target, code))) return "Immunetomagic";
     const flagError = this.targetAllowed(caster, target, flags);
     if (flagError !== null) return flagError;
@@ -19362,7 +19394,10 @@ export class SimWorld {
           // A creep is anything NEUTRAL HOSTILE owns (team -1, the same reading awardKillXp's
           // creep factor makes), not only the map-placed camps `isCreep` marks: a creep a
           // trigger spawned or respawned is just as "too powerful" at level 7 (issue #204).
-          if (!target.isCreep && target.team !== -1) break;
+          // …and one a PLAYER owns whose race is `creeps`: the Beastmaster's level 6 bear and a figurine's
+          // Ursa Warrior are "too powerful" for Doom, Charm, Transmute and Control Magic, a level 6 Water
+          // Elemental, Frost Wyrm or Mountain Giant is not ("Everything about Doom" 0:20, "… Charm" 2:10).
+          if (!target.isCreep && target.team !== -1 && target.race !== "creeps") break;
           // Read off the caster's own row — learned or CARRIED (passiveLevelData looks in the
           // inventory too) — because the cap is a data column a map may retune.
           const lvl = this.passiveLevelData(caster, code);
@@ -19370,6 +19405,9 @@ export class SimWorld {
           if (cap > 0 && target.level > cap) return rule.error;
           break;
         }
+        case "notDoomed":
+          if (target.doomed) return rule.error;
+          break;
         case "race": {
           const want = (this.passiveLevelData(caster, code)?.dataStr[rule.column] ?? "").trim().toLowerCase();
           if (want && want !== "_" && want !== "-" && target.race.toLowerCase() !== want) return rule.error;
@@ -19739,11 +19777,15 @@ export class SimWorld {
    * (`fellTreesInternal`: `nearestTrees` inside `Area1`, falling back on 150 as the handler
    * does), so the refusal and the effect cannot disagree about what is in the circle.
    */
-  private treeRefusal(def: AbilityDef, lvl: AbilityLevel | undefined, x: number, y: number): string | null {
+  private treeRefusal(u: SimUnit, def: AbilityDef, lvl: AbilityLevel | undefined, x: number, y: number): string | null {
     if (def.code !== "AEfn" || !lvl) return null;
     const radius = lvl.area || 150;
-    const [t] = this.nearestTrees(x, y, radius, 1);
-    return t && Math.hypot(t.x - x, t.y - y) <= radius ? null : "Targettree";
+    // One of them has to be in sight; the spell then takes the ones in the fog beside it as well
+    // ("Everything about Spells beyond Visibility", 3:35).
+    for (const t of this.nearestTrees(x, y, radius, 64)) {
+      if (Math.hypot(t.x - x, t.y - y) <= radius && this.sideSees(u, t.x, t.y)) return null;
+    }
+    return "Targettree";
   }
 
   /**
@@ -19791,6 +19833,21 @@ export class SimWorld {
     return !this.grid || this.grid.playableAt(x, y);
   }
 
+  /** Nobody blinks into ground his side has never seen: "Must explore there first." — a Warden's
+   *  Blink and Kelen's Dagger alike, while ground seen once and gone back to fog is fair ("Everything
+   *  about Spells beyond Visibility", 3:15). */
+  blinkRefusal(u: SimUnit, code: string, x: number, y: number): string | null {
+    return code === "AEbl" && !this.exploredByTeam(u.team, x, y, u.owner) ? "Cantsee" : null;
+  }
+
+  /** …the same of the item in this pocket. */
+  itemPointRefusal(unitId: number, slot: number, x: number, y: number): string | null {
+    const u = this.units.get(unitId);
+    const held = u?.inventory[slot];
+    if (!u || !held) return null;
+    return this.itemAbilitiesOf(held).some((id) => this.itemAbilityDefOf(held.id, id)?.code === "AEbl") ? this.blinkRefusal(u, "AEbl", x, y) : null;
+  }
+
   /** WHY this unit can't cast this ability at this target right now — a commandstrings.txt
    *  [Errors] key, or null if it can. This is the click-time gate: the UI asks before it
    *  spends the order, so the player gets told and the cursor stays armed rather than the
@@ -19814,13 +19871,15 @@ export class SimWorld {
       // be aimed at it — a Blink, a Blizzard, a Stampede (issue #117). Ahead of the corpse
       // gate because it is the more fundamental "no" of the two.
       if (!this.inPlayableArea(x, y)) return "Outofbounds";
+      const unknown = this.blinkRefusal(u, code, x, y);
+      if (unknown) return unknown;
       // The aimed half of the corpse gate: Ancestral Spirit sweeps around the POINT, so this
       // is the first moment it can be answered at all (castUseError took the other five, whose
       // sweep is centred on the caster). Silent for every other point spell.
       const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
       // …and Force of Nature's circle with no tree in it (treeRefusal), which is aimed in
       // the same way and so is answerable at the same moment.
-      return this.corpseRefusal(u, def, lvl, x, y) ?? this.treeRefusal(def, lvl, x, y);
+      return this.corpseRefusal(u, def, lvl, x, y) ?? this.treeRefusal(u, def, lvl, x, y);
     }
     if (def.target !== "unit") return this.submergeRefusal(u, code);
     // An ITEM aimed at: legal only for a row whose Targets Allowed names `item`, and then only
@@ -19933,7 +19992,7 @@ export class SimWorld {
     if (replenishRefusal(this.spellApi, u, def, ab.level)) return false;
     // …and a Force of Nature with no tree to turn (treeRefusal): the click was told why in
     // castError; a trigger, a computer or an order off the wire is simply refused here.
-    if (def.target === "point" && this.treeRefusal(def, lvl, x, y)) return false;
+    if (def.target === "point" && this.treeRefusal(u, def, lvl, x, y)) return false;
     // Immediate abilities (see IMMEDIATE) fire here and now: pay, run the effect, done.
     // They take no order and touch none of the unit's state below, so they neither need
     // the castLocked gate nor interrupt a swing, a walk, or another spell's wind-up.
@@ -19995,7 +20054,7 @@ export class SimWorld {
     // reason: a spot in the unplayable black is not a spot (issue #117), and `castError` only
     // speaks to the local player's click. A trigger's IssuePointOrder, an order off the wire
     // and an autocast all arrive here.
-    if (def.target === "point" && !this.inPlayableArea(x, y)) return false;
+    if (def.target === "point" && (!this.inPlayableArea(x, y) || this.blinkRefusal(u, code, x, y))) return false;
     // An ITEM target stands in for the unit one (castItemTarget): the cast is then aimed like
     // a point — at where the item lies, or at the caster's own feet for one it carries.
     const aimedItem = itemId && def.target === "unit" && this.aimsAtItems(def) ? this.castItemTarget(u, itemId) : null;
@@ -20072,7 +20131,7 @@ export class SimWorld {
       itemId: aimedItem ? aimedItem.id : 0,
       x: def.target === "point" ? x : meal ? mealX : (aimedItem?.x ?? t?.x ?? u.x),
       y: def.target === "point" ? y : meal ? mealY : (aimedItem?.y ?? t?.y ?? u.y),
-      range: meal ? this.bodyReach(def, lvl) : def.target === "none" ? 0 : lvl.castRange + this.aimedBlockRadius(code, u, x, y),
+      range: meal ? this.bodyReach(def, lvl) : code === "Auco" ? 0 : def.target === "none" ? 0 : lvl.castRange + this.aimedBlockRadius(code, u, x, y),
       castLeft: -1,
       started: false,
       committed: false,
@@ -20438,7 +20497,7 @@ export class SimWorld {
       // The trees a Force of Nature was aimed at can go while the Keeper walks in — felled by
       // another Keeper's cast, chopped by a lumberjack — and a cast with nothing left to turn
       // is refused here unpaid, as it is at the click (treeRefusal).
-      if (pc.code === "AEfn" && this.treeRefusal(def, lvl, tx, ty)) {
+      if (pc.code === "AEfn" && this.treeRefusal(u, def, lvl, tx, ty)) {
         this.stop(u.id);
         return;
       }
@@ -20599,7 +20658,8 @@ export class SimWorld {
    *  the unit tick). A broken Tornado goes the second way: `[BNto]` names no Effectart, and
    *  TornadoElemental.mdx authors a Death clip for it. */
   private expireSummon(u: SimUnit): void {
-    if (u.unsummonArt) this.unsummon(u);
+    // A DOOMED one dies of it, whatever its art, and leaves its Doom Guard ("Everything about Doom", 0:31).
+    if (u.unsummonArt && !u.doomed) this.unsummon(u);
     else this.kill(u);
   }
 
@@ -21508,14 +21568,17 @@ export class SimWorld {
     // hit, not a cast at him — "Shockwave / Carrion Swarm (Line Spells)" and "Impale (if
     // clicked on the ground)" bypass the Amulet (issue #177). A wave aimed AT him is still
     // eaten whole, at the cast, before any front exists.
-    if (ctx.targetId && !ctx.wave && this.consumeSpellShield(caster, ctx.targetId)) return;
+    // Two aimed ones go past it, and the shield stays up: the Raider's net, and the Purge an Orb of
+    // Lightning lets off — the Orb of Slow's Slow IS blocked ("Resistant Skin and Spell Immunity", 3:37).
+    const pastShield = d.code === "Aens" || (!!ctx.orb && d.code === "Aprg");
+    if (ctx.targetId && !ctx.wave && !pastShield && this.consumeSpellShield(caster, ctx.targetId)) return;
     // Which ability is casting, for the length of the handler. Every buff it applies belongs
     // to this ability's buff row unless it says otherwise, so `applyBuff` can fill `buffId`
     // in rather than each of the ~90 handlers repeating it — and a handler that applies a
     // DIFFERENT row (a drain picks among nine) still just passes its own. Saved and restored
     // because a handler may cast in turn (Chain Lightning's bounce, an item's sub-ability).
     const outer = this.casting;
-    this.casting = { def: d, rank: Math.max(1, rank) };
+    this.casting = { def: d, rank: Math.max(1, rank), orb: ctx.orb };
     // Casting something HARMFUL at a unit is attacking it, and the victim answers the same
     // way it answers a blow: it wakes, it returns fire, and its camp comes with it (see
     // provoke). Whether it is harmful is not a property list to keep — it is simply whether
@@ -21787,6 +21850,11 @@ export class SimWorld {
     if (pulses > 1) this.taunts.push({ casterId: caster.id, abilityId: def.id, rank, pulses: pulses - 1, next: this.dataOf(lvl, 4, 3) || 3 });
   }
 
+  /** Can this unit's side see that spot now? */
+  private sideSees(u: SimUnit, x: number, y: number): boolean {
+    return this.visibleToTeam(u.team, x, y, u.owner);
+  }
+
   /** One pulse: the closest enemies inside `Area1` that the row's Targets Allowed admits — at
    *  most `DataA` of them, which is how the tooltip reads it ("The closest <Atau,DataA1>
    *  enemies"; 0 = no cap) — are put on the Giant. A commanded attack (`ordered`), because a
@@ -21800,6 +21868,7 @@ export class SimWorld {
     for (const t of this.units.values()) {
       if (t === caster || t.hp <= 0 || t.building || isOffField(t) || !this.hostile(caster, t)) continue;
       if (!this.targsAdmit(t, def.targetFlags)) continue;
+      if (!this.sideSees(caster, t.x, t.y)) continue; // nobody in the fog hears it (4:08, FIELD_NEEDS_SIGHT's video)
       const d = Math.hypot(t.x - caster.x, t.y - caster.y) - t.radius;
       if (d <= area) near.push({ t, d });
     }
@@ -22162,7 +22231,7 @@ export class SimWorld {
 
   /** The ability whose handler is running right now, if any — see applySpellEffect. Only
    *  the SpellApi's applyBuff reads it, to fill in the buff row a handler didn't name. */
-  private casting: { def: AbilityDef; rank: number } | null = null;
+  private casting: { def: AbilityDef; rank: number; orb?: boolean } | null = null;
 
   /** Is `u` inside the channel of ability `code` right now — ordered to cast it, not yet
    *  run out, and not stunned out of it? */
@@ -22239,7 +22308,8 @@ export class SimWorld {
     const manaRate = -(from.buffs.find((b) => b.group === DRAIN_GROUP && b.kind === "manaRegen" && b.value < 0 && b.sourceId === caster.id && b.timeLeft > 0)?.value ?? 0);
     if (lifeRate > 0 && from.hp > 0) {
       const before = from.hp;
-      from.hp -= lifeRate * dt * this.spellTypeMult(from); // ability damage: DamageBonusSpells (issue #277)
+      // …which a sleeper does not feel: 570 of 570 in the Shackles ("Everything about Sleep", 5:19).
+      if (!(code === "Amls" && from.magicSleep)) from.hp -= lifeRate * dt * this.fieldScale(from); // ability damage: DamageBonusSpells (issue #277)
       const taken = before - Math.max(0, from.hp);
       if (taken > 0) {
         if (code !== "Amls") to.hp = Math.min(to.maxHp, to.hp + taken);
@@ -23758,12 +23828,19 @@ export class SimWorld {
 
   /** Strip every buff a dispel may take (Dispel Magic). Mirror Image is NOT this — it is a
    *  total wipe; see `wipeAllStatus`. */
-  private dispelUnit(u: SimUnit): void {
+  private dispelUnit(u: SimUnit, only?: "positive" | "negative"): void {
     // …except the ones no dispel may touch (`survivesDispel`): Doom — the whole ability is that
     // "This spell cannot be dispelled", a Doomed unit is going to die — every STUN, which holds
     // for its whole duration whatever lands on it, and every AURA: taken, it was back on the
     // next `applyAuras` pass, so all a dispel did was blink it off for half a second.
-    u.buffs = u.buffs.filter(survivesDispel);
+    // `only`: a dispel that picks sides (Abolish Magic). Polarity is who PUT it there, as `worthDispelling`
+    // reads it; a buff whose caster is gone cannot be placed, and goes with either.
+    u.buffs = u.buffs.filter((b) => {
+      if (survivesDispel(b)) return true;
+      const src = only ? this.units.get(b.sourceId) : undefined;
+      if (!src) return false;
+      return (only === "positive") === this.hostile(src, u);
+    });
   }
 
   /**
@@ -24622,11 +24699,12 @@ export class SimWorld {
   private landInferno(drop: (typeof this.infernoDrops)[number]): void {
     for (const t of this.unitsInAreaInternal(drop.x, drop.y, drop.area)) {
       if (!this.areaEffectAffects(drop.casterId, drop.team, drop.flags, t)) continue;
-      this.landDamage(t, drop.damage * this.spellTypeMult(t), drop.casterId, false);
+      // Spell immunity takes the 50 and not the stun ("Resistant Skin and Spell Immunity", the board).
+      if (!t.magicImmune) this.landDamage(t, drop.damage * this.fieldScale(t), drop.casterId, false);
       if (t.hp <= 0 || t.building) continue; // a building takes the damage and is not stunned
       this.applyBuffInternal(t, {
         kind: "stun",
-        timeLeft: t.isHero || t.resistant ? drop.heroStun : drop.stun,
+        timeLeft: resistsLikeHero(t) ? drop.heroStun : drop.stun,
         sourceId: drop.casterId,
         buffId: drop.buffId,
         level: drop.level,
@@ -24689,7 +24767,9 @@ export class SimWorld {
     // Hit whoever the ability's targs1 allows — enemy-only for Starfall/Stampede,
     // but everyone (incl. your own units) for Flame Strike/Blizzard/Death&Decay.
     // `struck`: one impact of SEVERAL in a wave that hurts a body once (a Volcano's rocks).
+    const eyes = FIELD_NEEDS_SIGHT.has(w.code) ? this.units.get(w.casterId) : undefined;
     const hit = this.unitsInAreaInternal(w.x, w.y, w.area).filter((t) => this.areaEffectAffects(w.casterId, w.team, w.flags, t)
+      && (!eyes || this.sideSees(eyes, t.x, t.y))
       && !w.struck?.includes(t.id));
     if (w.struck) for (const t of hit) w.struck.push(t.id);
     // "Maximum Damage per Wave" (DataF): a wave has a damage BUDGET, not just a
@@ -24724,7 +24804,7 @@ export class SimWorld {
       if (w.pctOfMax) dmg = t.maxHp * dmg;
       // The outer ring of a two-ring field (SpellFieldInit.halfRing — Volcano).
       if (w.halfRing && Math.hypot(t.x - w.x, t.y - w.y) - t.radius > w.halfRing.fullRadius) dmg *= w.halfRing.factor;
-      if (dmg > 0) this.landDamage(t, dmg * this.spellTypeMult(t), w.casterId, false); // spell damage: the armour CLASS (DamageBonusSpells), never the armour value
+      if (dmg > 0) this.landDamage(t, dmg * this.fieldScale(t), w.casterId, false); // spell damage: the armour CLASS (DamageBonusSpells), never the armour value
       // The wave's mark on the unit it struck (Starfall's star — SpellFieldInit.hitArt): rides
       // it for its own clip (`life` 0), so a unit that runs keeps its star over it. The
       // model's own SND event is cued once per wave, not once per victim, as Blizzard's is.
@@ -24734,7 +24814,7 @@ export class SimWorld {
       }
       // Rain of Fire's burn: every wave (re)lights whatever it hits for DataE dps.
       if (w.dot && w.dot.dps > 0 && !t.building) {
-        this.applyBuffInternal(t, { kind: "dot", group: w.dot.group, timeLeft: t.isHero && w.dot.heroDuration > 0 ? w.dot.heroDuration : w.dot.duration, sourceId: w.casterId, value: w.dot.dps, art: w.dot.art, buffId: w.dot.buffId, level: w.dot.level });
+        this.applyBuffInternal(t, { kind: "dot", group: w.dot.group, timeLeft: resistsLikeHero(t) && w.dot.heroDuration > 0 ? w.dot.heroDuration : w.dot.duration, sourceId: w.casterId, value: w.dot.dps, art: w.dot.art, buffId: w.dot.buffId, level: w.dot.level });
       }
       // Volcano's rocks stun what they hit (SpellFieldInit.stun) — a body, never a building.
       if (w.stun && dmg > 0 && !t.building && !w.stun.hit?.includes(t.id)) {
@@ -25232,6 +25312,7 @@ export class SimWorld {
     for (const c of this.corpses.values()) {
       const [cx, cy] = this.corpseAt(c);
       if (Math.hypot(cx - x, cy - y) > radius) continue;
+      if (SIGHTED_RAISERS.has(def.code) && !this.sideSees(caster, cx, cy)) continue;
       // The allegiance the ability's `friend`/`enemy` flags are measured against. A corpse
       // has no team of its own any more, so it answers for the player who owned it.
       const allied = this.alliedPlayers(caster.owner, c.owner);
@@ -25420,10 +25501,17 @@ export class SimWorld {
     return damageMultiplier(AttackType.Spells, t.armorType);
   }
 
+  /** …and with it what the BODY itself resists: the Runed Bracers' third and Elune's Grace. A spell
+   *  that burns on its own clock — a field, a burn, Immolation, a meteor — is a spell all the same:
+   *  a hero in bracers takes 0.7 × 0.67 of a Volcano ("Resistant Skin and Spell Immunity", 3:27). */
+  private fieldScale(t: SimUnit): number {
+    return this.spellTypeMult(t) * (1 - t.magicReduction) * t.magicTaken;
+  }
+
   /** What a body lets through of a spell: Banish's bonus, its armour class, Runed Bracers and
    *  Elune's Grace. Its own for every blow but a Mana Flare's splash (flareStrike). */
   private spellScale(t: SimUnit): number {
-    return (t.ethereal ? etherealSpellBonus() : 1) * this.spellTypeMult(t) * (1 - t.magicReduction) * t.magicTaken;
+    return (t.ethereal ? etherealSpellBonus() : 1) * this.fieldScale(t);
   }
 
   /**
@@ -25538,7 +25626,9 @@ export class SimWorld {
       // Rejuvenation reach the Dryad at all. Only what a SPELL applies passes through here —
       // a blow's own riders (Bash, the orbs) are applied by the sim directly and are not
       // spells, so they are untouched.
-      if (t.magicImmune && src && src !== t && this.hostile(src, t)) return;
+      // A spell that may be AIMED at the immune leaves its buff on it too (the net, Doom), and so
+      // does one an ORB let off with a blow: Orb of Slow slows a Dryad.
+      if (t.magicImmune && src && src !== t && this.hostile(src, t) && !this.casting?.orb && !aimsPastImmunity(this.casting?.def.code ?? "")) return;
       // …except a MARK that does the holder no harm. Dust of Appearance (`Bdet`) only lets the
       // duster's side see what the powder landed on: "considered a non-hostile spell/item
       // effect. It does not deal damage, generate threat, or count as a hostile provocation to
@@ -25550,7 +25640,12 @@ export class SimWorld {
       const c = this.casting;
       this.applyBuffInternal(t, c ? { ...buff, buffId: buff.buffId ?? buffIdOf(c.def, c.rank), level: buff.level ?? buffLevel(c.def, c.rank), spell: buff.spell ?? c.def.id, spellRank: buff.spell ? buff.spellRank : c.rank } : buff);
     },
-    dispel: (t) => this.dispelUnit(t),
+    dispel: (t, only) => this.dispelUnit(t, only),
+    sees: (caster, x, y) => this.sideSees(caster, x, y),
+    blastDamage: (t, amount, src, armoured) => {
+      if (t.hp <= 0 || t.invulnerable) return;
+      this.landDamage(t, amount * (armoured ? 1 - armorDamageReduction(t.armor) : this.fieldScale(t)), src, false);
+    },
     endBuffGroup: (t, group) => {
       if (!t.buffs.some((b) => b.group === group)) return;
       t.buffs = t.buffs.filter((b) => b.group !== group);
@@ -29909,7 +30004,10 @@ export class SimWorld {
       if (!source || !this.hostile(source, t)) continue;
       if (!this.canAttack(source, t)) continue;
       const along = (t.x - primary.x) * ux + (t.y - primary.y) * uy; // projection onto the line
-      if (along <= 0 || along > s.dist) continue; // behind the target, within the spill distance
+      // Behind the target, within the spill distance. One standing on its very spot counts: a Burrow
+      // that the blow breaks lets its Peons out there, and the same hammer goes through them
+      // ("Everything about Storm Hammers": 221-230 of 250 left on each).
+      if (along < 0 || along > s.dist) continue;
       const off = Math.abs((t.x - primary.x) * -uy + (t.y - primary.y) * ux); // perpendicular offset
       if (off > s.radius + t.radius) continue;
       hits.push({ t, along });
@@ -31647,7 +31745,7 @@ export class SimWorld {
         // targetError), and autocast must answer the same: a Sea Witch's Frost Arrows on a
         // Mud Golem goes out as a plain arrow, slows nothing and costs no mana. The hostile
         // half of targetError's test is the gate at the top of this function.
-        if (target.magicImmune && !MAGIC_IMMUNE_EXEMPT.has(ab.code)) continue;
+        if (target.magicImmune && !aimsPastImmunity(ab.code)) continue;
       } else if (!this.unitMeets(attacker, ab.id)) continue;
       const def = this.abilityDefOf(ab);
       if (!def) continue;
@@ -31716,8 +31814,10 @@ export class SimWorld {
   /** May a Black Arrow / Orb of Darkness mark take on this unit? `targs1` is
    *  `air,ground,enemy,organic,neutral` — no `structure` — and a hero or a summon leaves no
    *  corpse to make a skeleton of. */
+  // …nor out of a Resistant Skin, a level 6 creep or a spell-immune body: "no minion" ("Resistant Skin
+  // and Spell Immunity", 0:15, 5:49).
   private blackArrowTakes(target: SimUnit, lvl: AbilityLevel): boolean {
-    return !!lvl.summon && !target.building && !target.isHero && !target.isSummon;
+    return !!lvl.summon && !target.building && !target.isHero && !target.isSummon && !resistsLikeHero(target) && !target.magicImmune;
   }
 
   /** `chain` is the ids of the orbs already running on this blow, outermost first — see the
@@ -31732,7 +31832,7 @@ export class SimWorld {
     const code = def.code;
     // Duration: WC3 gives heroes their own, shorter figure for almost every debuff, and an
     // orb is no exception (Orb of Frost 3s on a unit, 1s on a hero).
-    const dur = target.isHero && lvl.heroDuration > 0 ? lvl.heroDuration : lvl.duration;
+    const dur = debuffDuration(lvl, target); // …and so do Resistant Skin and a level 6 creep
     switch (code) {
       // --- Flat bonus damage on the blow. Searing Arrows' whole effect, and Black Arrow's
       // and Orb of Annihilation's damage half. `DataA` is "Damage Bonus"/"Extra Damage" in
@@ -31878,6 +31978,9 @@ export class SimWorld {
       case "AIob":
       case "Afra":
       case "Afrb":
+        // The Frost Wyrm's breath is a spell to the immune, the Nerubian Tower's `Afra` is not ("Resistant
+        // Skin and Spell Immunity", the board).
+        if (code === "Afrb" && target.magicImmune) break;
         if (!this.targsAdmit(target, def.targetFlags)) break; // `air,ground`: no structure, an Ancient on its feet included
         this.applyBuffInternal(target, {
           kind: "slow", group: "frostattack", timeLeft: dur || 3,
@@ -31932,7 +32035,7 @@ export class SimWorld {
         if (isOrbCode(effect.code)) {
           const seen = chain ?? [def.id];
           if (!seen.includes(effect.id)) this.runOrbPart(attacker, target, this.orbOf(effect, 1), dealt, [...seen, effect.id]);
-        } else this.applySpellEffect(effect.code, 1, attacker, { targetId: target.id, x: target.x, y: target.y }, effect);
+        } else this.applySpellEffect(effect.code, 1, attacker, { targetId: target.id, x: target.x, y: target.y, orb: true }, effect);
         break;
       }
       // Damage-bonus-only orbs (Orb of Lightning's `AIlb`, Orb of Venom's `AIpb`): the bonus
@@ -31986,7 +32089,7 @@ export class SimWorld {
       }
       if (part.def.code !== "AIcb") continue;
       const lvl = part.lvl;
-      const dur = target.isHero && lvl.heroDuration > 0 ? lvl.heroDuration : lvl.duration;
+      const dur = debuffDuration(lvl, target);
       this.applyBuffInternal(target, {
         kind: "armor", group: "orbcorruption", timeLeft: dur || 5,
         value: -this.dataOf(lvl, 1, 4), sourceId: attacker.id, ...this.buffArtOf(part.def),
@@ -33447,9 +33550,9 @@ export class SimWorld {
       if (kaboom) {
         // The same blast the press is (the `Asds` handler): `targs1` says who, `Sds1` (DataE) is
         // what a building takes of it, and it is spell damage.
-        if (t.magicImmune || isOffField(t) || !this.areaEffectAffects(u.id, u.team, flags, t)) continue;
+        if (isOffField(t) || !this.areaEffectAffects(u.id, u.team, flags, t)) continue;
         const dmg = t.building ? amount * num(4) : amount;
-        if (dmg > 0) this.landDamage(t, dmg * this.spellTypeMult(t), u.id, false);
+        if (dmg > 0) this.landDamage(t, dmg * this.fieldScale(t), u.id, false);
         continue;
       }
       if (amount > 0) this.landDamage(t, amount, u.id, false);
@@ -34938,7 +35041,7 @@ export class SimWorld {
         case "AEbl": { // Kelen's Dagger of Escape → the Warden's own Blink (issue #191)
           // The same rule the spell keeps: the unplayable black is not a place to land, and
           // a dagger waved at it keeps its charge (issue #117 — `fired` stays false below).
-          if (!this.inPlayableArea(x, y)) break;
+          if (!this.inPlayableArea(x, y) || this.blinkRefusal(u, "AEbl", x, y)) break;
           // `[AIbk] code = AEbl`, and its ItemAbilityFunc row is `[AEbl]`'s art word for word
           // — "Art to leave behind at old coordinate" BlinkCaster, "Art to play at the new
           // coordinate" BlinkTarget. So it IS Blink, and it goes the whole of Blink's way: the

@@ -1123,6 +1123,7 @@ export class RtsController {
     // player its team happens to list first: a campaign's force is a team whose players need
     // not share vision (VisionSet.visibleToSide, NightElf05's sleeping Druids of the Claw).
     this.sim.visibleToTeam = (team, x, y, owner) => this.viewpoints.visibleToSide(team, owner, x, y);
+    this.sim.exploredByTeam = (team, x, y, owner) => this.viewpoints.exploredBySide(team, owner, x, y);
     // …and on terrain: a treeline or cliff between watcher and target blinds the watcher,
     // whatever team it's on. This is what stops ranged creeps shooting a hero standing on
     // the far side of a forest they cannot see through.
@@ -8899,7 +8900,7 @@ export class RtsController {
         this.armedItem = null;
         return "ordered";
       }
-      const err = this.sim.itemReadyError(id, item.slot) ?? (this.sim.inPlayableArea(wx, wy) ? null : "Outofbounds");
+      const err = this.sim.itemReadyError(id, item.slot) ?? (this.sim.inPlayableArea(wx, wy) ? this.sim.itemPointRefusal(id, item.slot, wx, wy) : "Outofbounds");
       if (err !== null) {
         this.refuseOrder(err);
         return "ignored";
@@ -8941,7 +8942,7 @@ export class RtsController {
         this.armedItem = null;
         return "ordered";
       }
-      const err = this.sim.itemReadyError(id, item.slot) ?? (this.sim.inPlayableArea(wx, wy) ? null : "Outofbounds");
+      const err = this.sim.itemReadyError(id, item.slot) ?? (this.sim.inPlayableArea(wx, wy) ? this.sim.itemPointRefusal(id, item.slot, wx, wy) : "Outofbounds");
       if (err !== null) {
         this.refuseOrder(err);
         return "ignored";

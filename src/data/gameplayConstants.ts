@@ -33,6 +33,10 @@ export const MISC_GAME = {
   /** Each point of armour absorbs this share of the incoming hit, with diminishing
    *  returns — WE: "Combat - Armor Damage Reduction Multiplier". See armorDamageReduction. */
   DefenseArmor: 0.06,
+  /** Does spell immunity keep a net or a web off? The Frozen Throne's copies say no, Reign of
+   *  Chaos's say yes — world.ts `aimsPastImmunity`. */
+  EnsnareIsMagic: 0,
+  WebIsMagic: 0,
   /** How far a unit's cry for help reaches (an attacked unit's allies come running). */
   CallForHelp: 600,
   /** Same, for Neutral Hostile. Not what decides which creeps join a fight: that is the CAMP,
@@ -387,6 +391,8 @@ export const MISC_GAME_V0 = {
   DamageBonusSiege: [0.5, 1.0, 1.0, 1.5, 1.0, 0.5, 0.05, 1.5],
   DamageBonusMagic: [1.0, 2.0, 1.0, 0.35, 1.0, 0.5, 0.05, 1.0],
   DamageBonusSpells: [1.0, 1.0, 1.0, 1.0, 1.0, 0.75, 0.05, 1.0],
+  EnsnareIsMagic: 1,
+  WebIsMagic: 1,
   GlobalExperience: 0,
   MaxLevelHeroesDrainExp: 0,
   BuildingKillsGiveExp: 1,

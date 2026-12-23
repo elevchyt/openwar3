@@ -61,7 +61,9 @@ export type TargetRule =
   /** The target must be of the RACE named in the Data `column` of the caster's own row
    *  (UnitBalance.slk `race`) — read off the row, so a map that retunes the column retunes the
    *  rule. A blank column (`_`, `-`, empty) admits every race. */
-  | { kind: "race"; column: number; error: string };
+  | { kind: "race"; column: number; error: string }
+  /** Not a unit under Doom (`SimUnit.doomed`). */
+  | { kind: "notDoomed"; error: string };
 
 const manaPool = (error: string): TargetRule => ({ kind: "manaPool", error });
 const undeadClass = (error: string): TargetRule => ({ kind: "undeadClass", error });
@@ -138,7 +140,9 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // "This unit is immune to Polymorph." Asked after the summon rule, so a summoned ghost reads
   // the summon line, which is the more general "no".
   AOhx: [notSummon("Notsummoned"), notMorphImmune("Cantpolymorphunit")], // Shadow Hunter — Hex
-  Aply: [notSummon("Notsummoned"), notMorphImmune("Cantpolymorphunit")], // Sorceress — Polymorph
+  // …and Polymorph's own cap, `Ply1` "Maximum Creep Level" (DataA = 5): its row lost `nonhero` in
+  // 1.36.2, and a level 6 creep still refuses it ("Resistant Skin and Spell Immunity", the board).
+  Aply: [notSummon("Notsummoned"), notMorphImmune("Cantpolymorphunit"), creepLevel(0)], // Sorceress — Polymorph
   // Transmute (issue #204) — the same refusal for a different reason: a summon has no `goldcost`
   // to be melted down into (UnitBalance prices a Water Elemental at 0), so the ultimate would be
   // a kill that pays nothing. Liquipedia (Alchemist): "Can not target summoned units." Its other
@@ -172,8 +176,15 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   AIco: [creepLevel(0)],
   // DEVOUR — `Dev1` **"Max Creep Level"** for `useSpecific = "Adev,ACdv"`, i.e. DataA on both the
   // Kodo's row and the creeps'. Without it a Kodo Beast swallowed a level 10 Dragon whole.
-  Adev: [creepLevel(0)],
-  ACdv: [creepLevel(0)],
+  // …and a DOOMED unit is not to be swallowed: "Unable to devour target." ("Everything about Doom", 9:47).
+  Adev: [creepLevel(0), { kind: "notDoomed", error: "Cantdevour" }],
+  ACdv: [creepLevel(0), { kind: "notDoomed", error: "Cantdevour" }],
+  // DOOM — DataD "Maximum Creep Level" (5), the Beastmaster's level 6 bear and the figurines' level 6+
+  // summons refused in a player's hands, a level 6 Water Elemental or Frost Wyrm taken (0:20, 1:16).
+  ANdo: [creepLevel(3)],
+  // POSSESSION — `Pos1`, DataA 5, on both editions' rows.
+  Apos: [creepLevel(0)],
+  Aps2: [creepLevel(0)],
 };
 
 /** The rules an ability with this base code carries — empty for most of them. */

@@ -20,6 +20,26 @@
 
 import { targetFlagSet } from "../data/abilities";
 
+/** The level from which a CREEP takes a spell as a hero does — patch 1.03's own note, "All creeps of
+ *  level 6 or higher now have Hero magic resistance" (quoted on Wowpedia's Creep page). */
+export const CREEP_HERO_RESIST_LEVEL = 6;
+
+/** A creep strong enough to resist by LEVEL alone, nothing on its card to say so. "Creep" is the
+ *  unit's RACE as much as whose it is: a figurine's Ursa Warrior and the Beastmaster's level 6 bear
+ *  take 4/8/12 seconds of Sleep in a player's hands, while a level 6 Water Elemental, Spirit Hawk or
+ *  Frost Wyrm sleeps the full 55 (FunnyWarcraft3, "Everything about Sleep", 0:50). */
+export function strongCreep(t: { isCreep?: boolean; race?: string; level?: number }): boolean {
+  return (!!t.isCreep || t.race === "creeps") && (t.level ?? 0) >= CREEP_HERO_RESIST_LEVEL;
+}
+
+/** Does this unit take the HERO column of whatever hits it — a spell's duration, and an attack
+ *  effect's just the same? Bash holds a Tauren for 1 second and not 2, Envenomed Spears poison one
+ *  for 1 and not 25, a Stasis Trap stuns one for 2.5 and not 6 ("Everything about Resistant Skin",
+ *  0:25-3:42, and the level 6 creep column of "Resistant Skin and Spell Immunity"). */
+export function resistsLikeHero(t: { isHero: boolean; resistant?: boolean; isCreep?: boolean; race?: string; level?: number }): boolean {
+  return t.isHero || !!t.resistant || strongCreep(t);
+}
+
 /** The unit fields a Targets Allowed decision reads. Structural, so both the sim's SimUnit
  *  and a test's plain object satisfy it. */
 export interface TargetKind {
@@ -36,6 +56,10 @@ export interface TargetKind {
    *  one — Charm and Polymorph name `nonhero` and refuse it, and anything hero-only accepts
    *  it. The DURATION half of the same rule is `dur()` in spells.ts. */
   resistant?: boolean;
+  /** What makes a creep of level 6 or more refuse a `nonhero` row by itself (`strongCreep`). */
+  isCreep?: boolean;
+  race?: string;
+  level?: number;
   /** UnitBalance `type` "Sapper" — refused by a `nonsapper` row (issue #362). */
   sapper?: boolean;
   /** A DESTRUCTIBLE's own `targType` (`debris`, `wall`, …; SimUnit.targetKey) — "" on a unit. */
@@ -73,7 +97,11 @@ export function targsKindError(target: TargetKind, flags: readonly string[] = []
   // barrier — reading `nonancient` as a bare exclusion refused all six at the map's first second.
   const heroLike = target.isHero || !!target.resistant; // Resistant Skin — see TargetKind.resistant
   const bothHero = F.has("hero") && F.has("nonhero");
-  if (!bothHero && F.has("nonhero") && heroLike) return "Nohero";
+  // The line names the reason: "Unable to target Heroes.", "This unit has Resistant Skin.", "That
+  // creature is too powerful." The last is for a spell aimed AT somebody — a row for the player's own
+  // units (`player`: Dark Ritual, Death Pact) has no quarrel with a strong one.
+  if (!bothHero && F.has("nonhero") && heroLike) return target.isHero ? "Nohero" : "Resistantskin";
+  if (!bothHero && F.has("nonhero") && !F.has("player") && strongCreep(target)) return "Creeptoopowerful";
   if (!bothHero && F.has("hero") && !heroLike) return "Targethero";
   // "organic" is the absence of the two inorganic kinds — WC3 has no organic flag on the
   // unit, it has `mechanical` in UnitData and buildings, and everything else is flesh.

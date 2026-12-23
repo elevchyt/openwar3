@@ -364,12 +364,12 @@ console.log("\nDevour: the creeps' own code, and the Max Creep Level nobody was 
   const w = world();
   const kodo = spawn(w, "okod", 1000, 1000, 0, 0);
   const gnoll = creep(w, "ngno", 1060, 1000); // level 1
-  const lord = creep(w, "nogl", 1000, 1060); // Ogre Lord, level 7 — and not magic-immune,
-  // which the dragons are: `ACmi` refuses a Devour before the level is ever asked about.
+  const lord = creep(w, "nogl", 1000, 1060); // Ogre Lord, level 7.
   check("a Kodo may swallow a level 1 Gnoll", w.castError(kodo.id, "Adev", gnoll.id), null);
   check("…and not a level 7 Ogre Lord", w.castError(kodo.id, "Adev", lord.id), "Creeptoopowerful");
   const dragon = creep(w, "nadr", 940, 1000);
-  check("…and a Dragon is refused for its spell immunity first", w.castError(kodo.id, "Adev", dragon.id), "Immunetomagic");
+  // Spell immunity does not keep a unit out of a Kodo's mouth; a Dragon's level does.
+  check("…and a Dragon is refused for its level, not its spell immunity", w.castError(kodo.id, "Adev", dragon.id), "Creeptoopowerful");
 }
 
 console.log("\nDevour: one meal at a time, no swing at it, and its owner sees from the belly");

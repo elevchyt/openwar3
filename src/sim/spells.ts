@@ -1,5 +1,6 @@
 import type { AbilityDef, AbilityLevel, BuffFx } from "../data/abilities";
 import { miscGame } from "../data/gameplayConstants";
+import { resistsLikeHero } from "./targeting";
 import { corpseNeed, corpseReach } from "./corpses";
 import { slowedAttack, slowedMove, STACK_KILLUNIT } from "./orbs";
 import { snapBody } from "./orient";
@@ -81,7 +82,13 @@ export interface SpellApi {
   spellHeal(target: SimUnit, amount: number): void;
   applyBuff(target: SimUnit, buff: SimBuffInit): void;
   /** Remove timed (dispellable) buffs from a unit (Dispel Magic, etc.). */
-  dispel(target: SimUnit): void;
+  /** `only`: take nothing but what helps the bearer, or what harms it (Abolish Magic). */
+  dispel(target: SimUnit, only?: "positive" | "negative"): void;
+  /** Can the caster's side see this spot now? What Chain Lightning and Fan of Knives ask. */
+  sees(caster: SimUnit, x: number, y: number): boolean;
+  /** An explosion's damage, which spell immunity does not stop: Kaboom, and Unstable Concoction,
+   *  whose blast is cut by ARMOUR (`armoured`) instead of by the spell resistances. */
+  blastDamage(t: SimUnit, amount: number, sourceId: number, armoured?: boolean): void;
   /** Take ONE named buff group off a unit and re-derive its stats — narrower than `dispel`,
    *  for a rule that ends a single effect and leaves everything else it wears alone
    *  (Starfall ending the Potion of Invulnerability, ITEM_INVULN_GROUP). */
@@ -737,6 +744,8 @@ export interface CastContext {
    *  (SimWorld.neutralCast). The building is still the caster; what it does is done FOR this
    *  player and their side, and paid for by them. */
   onBehalfOf?: { owner: number; team: number };
+  /** An ORB let this off with a blow (`AIsb`): spell immunity does not stop it. */
+  orb?: boolean;
   /** An AUTOCAST fired this, not an order — Spell Steal leaves some buffs to a manual cast. */
   auto?: boolean;
 }
@@ -863,8 +872,8 @@ export function dur(lvl: AbilityLevel, target: SimUnit): number {
   // so: patch 1.03's own note, "All creeps of level 6 or higher now have Hero magic
   // resistance" (quoted on Wowpedia's Creep page, whose own words are "Negative spells cast
   // on a 6+ creep will last shorter compared to lower levels").
-  const resistant = target.isHero || target.resistant || (target.isCreep && target.level >= CREEP_HERO_RESIST_LEVEL);
-  return resistant && lvl.heroDuration > 0 ? lvl.heroDuration : lvl.duration;
+  // The whole test is `resistsLikeHero` (sim/targeting.ts), shared with every on-hit effect.
+  return resistsLikeHero(target) && lvl.heroDuration > 0 ? lvl.heroDuration : lvl.duration;
 }
 /** The share of its heal that Holy Light / Death Coil DEALS on the other polarity — "or deal
  *  half damage to an enemy Undead unit" (`[AHhb]`), "or deal half damage to an enemy living
@@ -873,8 +882,6 @@ export const POLARITY_DAMAGE_SHARE = 0.5;
 /** The most bodies a Thunder Clap, a War Stomp, a Frost Nova or one look of a wave takes in: 65 on a
  *  spot leave one untouched ("Everything about AoE Damage", 0:55, 3:32, 5:24). No row states it. */
 export const MAX_AREA_TARGETS = 64;
-/** The creep level from which a creep takes a spell's HERO duration — see `dur`. */
-const CREEP_HERO_RESIST_LEVEL = 6;
 /** Read dataX (a=0..i=8); NaN-safe default. */
 function d(lvl: AbilityLevel, i: number, def = 0): number {
   const v = lvl.data[i];
@@ -1035,9 +1042,10 @@ export const WAVE_FIELDS = new Set(["AHbz", "ANrf"]);
  *   spared     AHbz Blizzard (Cold) · ANrf Rain of Fire, AHfs Flame Strike (Fire) ·
  *              ANcs Cluster Rockets (Force)
  *
- * The thread's Monsoon and Doom are Universal too; neither is a field here.
+ * The thread's Monsoon and Doom are Universal too; neither is a field here. Burning Oil (`Abof`) is
+ * from "Resistant Skin and Spell Immunity"'s board: it burns a Dryad like anybody else.
  */
-export const FIELD_PIERCES_SPELL_IMMUNITY = new Set(["AUdd", "AEsf", "ANst", "AOeq", "ANvc", "AOww"]);
+export const FIELD_PIERCES_SPELL_IMMUNITY = new Set(["AUdd", "AEsf", "ANst", "AOeq", "ANvc", "AOww", "Abof"]);
 /**
  * Wave schedule for a repeating area field, shared by the spell handler (which registers the
  * field) and `channelDuration` (which locks the caster for exactly as long as the waves run)
@@ -1171,6 +1179,10 @@ function chainFrom(api: SpellApi, caster: SimUnit, def: AbilityDef, first: SimUn
     for (const t of api.unitsInArea(cur.x, cur.y, jumpRange)) {
       if (visited.has(t.id) || t === caster || !api.admits(def, t)) continue;
       if (wantHostile !== "any" && (wantHostile ? !api.hostile(caster, t) || t.invulnerable : !api.ally(caster, t))) continue;
+      // The bolt leaps only to what the caster's side can SEE: three Footmen in the fog behind the
+      // one struck are left alone until a Far Sight is over them ("Everything about Spells beyond
+      // Visibility", 1:16).
+      if (wantHostile === true && !api.sees(caster, t.x, t.y)) continue;
       const dd = Math.hypot(t.x - cur.x, t.y - cur.y);
       if (dd < bestD) {
         bestD = dd;
@@ -1482,7 +1494,7 @@ export const HEAL_SPELLS = new Set(["Ahea", "Anhe"]);
  *
  * A LIST rather than "everything friendly", because what still works is the larger half and no
  * column tells the two apart: the HEALS ("war3 makes an exception for 'healing' type spells" —
- * Heal, Holy Light, Death Coil, Rejuvenation, Healing Wave), auras, the dispels, Absorb Mana,
+ * Heal, Holy Light, Death Coil, Rejuvenation, Healing Wave), auras, the dispels,
  * Replenish, the staves, loading and repair. Hostile spells never ask this (targetError).
  * Aliases arrive under their base code: the creeps' copies, `AIuf` and `AIls` the items.
  */
@@ -1497,6 +1509,13 @@ const IMMUNE_REFUSES_BUFF = new Set([
   "Aams", // Anti-magic Shell
   "Aivs", // Invisibility
   "Aspl", // Spirit Link
+  // The board of "Resistant Skin and Spell Immunity" (0:35) adds the sacrifices, Absorb Mana, and
+  // two items: a player's own Destroyer is no fuel for a Dark Ritual.
+  "AUdr", // Dark Ritual
+  "AUdp", // Death Pact
+  "Aabs", // Absorb Mana
+  "AIda", // Scroll of Protection
+  "AIil", // Wand of Illusion
   "AHbn", // Banish — no allegiance in its `targs1`, so it may be aimed at a friend
 ]);
 
@@ -1800,13 +1819,15 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // and 20 at every rank, for Dur1 = 60 s (Units\AbilityData.slk, HumanAbilityStrings). The
   // hit points ride `maxHp`, the ceiling move that keeps the bar's PROPORTION (recomputeStats),
   // which is how Metamorphosis' identical 500 lands too.
+  // No dispel takes either this or Bladestorm off, though both are spell immunity on a clock like the
+  // Anti-magic Potion's, which one does ("Resistant Skin and Spell Immunity", 2:57 against 3:14).
   AHav: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     const t = lvl.heroDuration || lvl.duration || 60;
-    api.applyBuff(caster, { kind: "armor", group: "avatar", timeLeft: t, sourceId: caster.id, value: d(lvl, 0, 5), ...fx(def) });
-    api.applyBuff(caster, { kind: "maxHp", group: "avatar", timeLeft: t, sourceId: caster.id, value: d(lvl, 1, 500) });
-    api.applyBuff(caster, { kind: "damage", group: "avatar", timeLeft: t, sourceId: caster.id, value: d(lvl, 2, 20) });
-    api.applyBuff(caster, { kind: "magicImmune", group: "avatar", timeLeft: t, sourceId: caster.id });
+    api.applyBuff(caster, { kind: "armor", group: "avatar", timeLeft: t, sourceId: caster.id, value: d(lvl, 0, 5), undispellable: true, ...fx(def) });
+    api.applyBuff(caster, { kind: "maxHp", group: "avatar", timeLeft: t, sourceId: caster.id, value: d(lvl, 1, 500), undispellable: true });
+    api.applyBuff(caster, { kind: "damage", group: "avatar", timeLeft: t, sourceId: caster.id, value: d(lvl, 2, 20), undispellable: true });
+    api.applyBuff(caster, { kind: "magicImmune", group: "avatar", timeLeft: t, sourceId: caster.id, undispellable: true });
     api.wearAvatar(caster);
   },
 
@@ -1970,7 +1991,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       // so the body's size rides on the buff exactly as a net's does (netFx, BuffFx.anim).
       const art = fx(def);
       const anim = api.bodySize(t);
-      api.applyBuff(t, { kind: "slow", group: "purge", timeLeft: dur(lvl, t), sourceId: caster.id, value: 1, value2: 0, regain: Math.max(1, d(lvl, 0, 5)), hold: d(lvl, t.isHero || t.resistant ? 4 : 3, 0), ...art, fx: art.fx.map((f) => ({ ...f, anim })) });
+      api.applyBuff(t, { kind: "slow", group: "purge", timeLeft: dur(lvl, t), sourceId: caster.id, value: 1, value2: 0, regain: Math.max(1, d(lvl, 0, 5)), hold: d(lvl, resistsLikeHero(t) ? 4 : 3, 0), ...art, fx: art.fx.map((f) => ({ ...f, anim })) });
     } else flash(true);
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
   },
@@ -2256,7 +2277,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const t = api.getUnit(ctx.targetId);
     if (!t) return;
     const lvl = def.levelData[rank - 1];
-    api.dispel(t);
+    // "Dispels positive buffs from enemy units, and negative buffs from friendly units" — its tooltip,
+    // and it means it: a Dryad's Abolish Magic leaves an ENEMY asleep ("Everything about Sleep", 7:28).
+    // Of the whole family only this one picks sides; Dispel Magic, Purge and Devour Magic take all.
+    api.dispel(t, api.hostile(caster, t) ? "positive" : "negative");
     if (t.isSummon) api.spellDamage(t, d(lvl, 1, 300), caster.id);
     const manaLoss = d(lvl, 0, 0);
     if (manaLoss > 0) t.mana = Math.max(0, t.mana - manaLoss);
@@ -2296,7 +2320,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       if (!api.admits(def, e)) continue;
       const ring = Math.hypot(e.x - cx, e.y - cy) <= fullR ? full : part;
       const amount = e.building ? ring * buildingFactor : ring;
-      if (amount > 0) api.spellDamage(e, amount, caster.id);
+      // …spell immunity or none (`blastDamage`).
+      if (amount > 0) api.blastDamage(e, amount, caster.id);
     }
     if (def.specialArt) api.emitEffect(def.specialArt, cx, cy, 0);
     else if (def.targetArt) api.emitEffect(def.targetArt, cx, cy, 0);
@@ -2332,12 +2357,15 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const t = api.getUnit(ctx.targetId);
     const cx = t ? t.x : ctx.x;
     const cy = t ? t.y : ctx.y;
-    if (t && api.hostile(caster, t)) api.spellDamage(t, d(lvl, 1, 600), caster.id); // dataB — direct hit
+    // The blast is cut by the target's ARMOUR and by no attack type: 600 / (1 + 0.06 × armour) leaves a
+    // Wind Rider of 570 with 35 at armour 2 and 148 at armour 7 ("Everything about Unstable Concoction",
+    // the boards), and a spell-immune Destroyer takes it like the rest.
+    if (t && api.hostile(caster, t)) api.blastDamage(t, d(lvl, 1, 600), caster.id, true); // dataB — direct hit
     const splash = d(lvl, 3, 140); // dataD — nearby air
     const radius = d(lvl, 2, 200) || 200; // dataC — blast radius
     for (const e of api.unitsInArea(cx, cy, radius)) {
       if (e === t || e === caster || !e.flying || !api.hostile(caster, e)) continue;
-      api.spellDamage(e, splash, caster.id);
+      api.blastDamage(e, splash, caster.id, true);
     }
     if (def.specialArt) api.emitEffect(def.specialArt, cx, cy, 0);
     api.killUnit(caster); // the Batrider explodes
@@ -2535,7 +2563,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // wait for her 0.5 s Cast Point.
   AEfk: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
-    const hit = enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 400);
+    // Only whom her side can see (the same video as Chain Lightning's bounce — chainFrom).
+    const hit = enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 400).filter((t) => api.sees(caster, t.x, t.y));
     const per = d(lvl, 0, 75);
     const cap = d(lvl, 1, 0);
     const each = cap > 0 && hit.length * per > cap ? cap / hit.length : per;
@@ -2796,6 +2825,12 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = def.levelData[rank - 1];
     api.applyBuff(t, { kind: "dot", group: "doom", timeLeft: Infinity, sourceId: caster.id, value: d(lvl, 0, 40), undispellable: true, ...fx(def) });
     api.markDoom(t, caster, def, rank);
+    // It can only walk and fight: nothing on its card answers ("Everything about Doom", 4:03-8:01 —
+    // spells, autocasts, passives, a worker's work; `SimUnit.doomed` turns the passives off). And
+    // `Ndo5` (DataE, since 1.32.6) is what is left of its speed; 1.30.4's own row has no such column.
+    api.applyBuff(t, { kind: "silence", group: "doom:mute", timeLeft: Infinity, sourceId: caster.id, undispellable: true, art: "" });
+    const pace = d(lvl, 4, 0);
+    if (pace > 0) api.applyBuff(t, { kind: "slow", group: "doom:slow", timeLeft: Infinity, sourceId: caster.id, value: pace, value2: 0, undispellable: true, art: "" });
   },
 
   // Parasite (Naga Summoner, Eredar) — "Afflicts a target enemy unit with a deadly parasite that
@@ -3234,7 +3269,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   AOww: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     const total = lvl.duration || 7;
-    api.applyBuff(caster, { kind: "magicImmune", group: BLADESTORM_GROUP, timeLeft: total, sourceId: caster.id, ...fx(def) });
+    api.applyBuff(caster, { kind: "magicImmune", group: BLADESTORM_GROUP, timeLeft: total, sourceId: caster.id, undispellable: true, ...fx(def) });
     api.addSpellField({
       code: def.code, x: caster.x, y: caster.y, area: lvl.area || 200,
       damagePerWave: d(lvl, 0, 110), waves: Math.max(1, Math.round(total)), interval: 1,
@@ -4027,9 +4062,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
 
   // Charm (Dark Ranger, ult) — take control of a non-hero enemy of level ≤ dataA. The unit
   // keeps the abilities it could use before (keepAbilities).
-  ANch: (api, caster, def, rank, ctx) => {
+  ANch: (api, caster, def, _rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t || t.isHero || t.level > d(def.levelData[rank - 1], 0, 5)) return;
+    if (!t || t.isHero) return; // the level cap is a CREEP's, and `targetError` keeps it (creepLevel)
     keepAbilities(api, t);
     t.foodFree = true; // taken, not trained: it eats no food (SimUnit.foodFree)
     api.changeOwner(t, caster.owner, caster.team);
