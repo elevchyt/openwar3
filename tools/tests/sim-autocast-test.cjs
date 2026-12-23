@@ -622,5 +622,44 @@ function runUntil(w, pred, max = 5) {
   check("…on two DIFFERENT Grunts", new Set([s1.pendingCast?.targetId, s2.pendingCast?.targetId]).size, 2);
 }
 
+// --- a map's Heal for a neutral building: Founders of the North's "Gather Pearls" ---
+{
+  // `Ahea` with Targets Allowed "invulnerable,neutral,structure", 0 healed, 20 s cooldown; the map
+  // sets every Pearl Reef (Neutral Passive, `Avul`) to 90 % of its life so that the autocast wants it.
+  const PEARLS = {
+    id: "A038", code: "Ahea", target: "unit", autocast: true, targetFlags: ["invu", "neutral", "structure"],
+    levelData: [{ cost: 0, cooldown: 20, castRange: 110, area: 0, duration: 0, heroDuration: 0, castTime: 0, data: [0], buffs: [], summon: "" }],
+  };
+  const setup = (hp) => {
+    const w = world();
+    w.setAbilityRegistry?.({ get: (id) => (id === "A038" ? PEARLS : undefined) });
+    w.abilities = { get: (id) => (id === "A038" ? PEARLS : undefined) };
+    const boat = add(w, { x: 0, y: 0, name: "Pearling Boat" });
+    boat.abilities = [{ id: "A038", code: "Ahea", level: 1, cooldownLeft: 0, autocastOn: true }];
+    const reef = add(w, { owner: -1, team: -2, typeId: "n015", x: 100, y: 0, isBuilding: true, invulnerable: true, hp, maxHp: 500, speed: 0 });
+    reef.neutralPassive = true;
+    reef.building ??= { constructionLeft: 0 };
+    return { w, boat, reef };
+  };
+  const hurt = setup(450);
+  check("a neutral building below full life is what the autocast goes on", [hurt.w.tickAutocast(hurt.boat), hurt.boat.pendingCast?.targetId === hurt.reef.id], [true, true]);
+  check("…and it still wants it on the walk there", hurt.w.autocastStillWanted(hurt.boat, hurt.reef, PEARLS), true);
+  const whole = setup(500);
+  check("…and a whole one is left alone, as any Heal leaves it", whole.w.tickAutocast(whole.boat), false);
+  const off = setup(450);
+  off.boat.abilities[0].autocastOn = false;
+  check("…and so is every one with the autocast off", off.w.tickAutocast(off.boat), false);
+}
+{
+  // The stock Heal names `friend` beside `neutral`, and lists no `structure`: unchanged by the above.
+  const w = world();
+  const p = priest(w, { x: 0, y: 0 });
+  const critter = add(w, { owner: -1, team: -2, x: 100, y: 0, hp: 100 });
+  critter.neutralPassive = true;
+  const farm = add(w, { x: 100, y: 100, isBuilding: true, hp: 100 });
+  farm.building ??= { constructionLeft: 0 };
+  check("a Priest still passes over a critter and a hurt building", w.tickAutocast(p), false);
+}
+
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);
 process.exit(failed ? 1 : 0);

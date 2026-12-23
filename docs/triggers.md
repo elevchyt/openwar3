@@ -1890,6 +1890,21 @@ on 12/12, which `AllianceTable.get` answers true for, so "creeps don't fight eac
 unchanged. `seedFromTeams` skips slots 12–15 outright: they are in no lobby force, and a map with
 twelve forces would otherwise ally Neutral Hostile to a real side.
 
+**Neutral Passive is a row too, once a script has WRITTEN it.** It is at peace with everybody by
+default, and `hostile`/`allied` used to answer "no" for it without asking. Founders of the North
+keeps its whole town on Player(15), guards and towers included, and arms it by script:
+
+```
+call SetPlayerAllianceBJ(Player($F),ALLIANCE_PASSIVE,false,Player($C))   // …and the reverse
+```
+
+so the towers stood and watched a bear maul a hero between them. A pair the script has written
+(`AllianceTable.passiveWritten`) is now read off the matrix for a Neutral Passive unit as for any
+other; an unwritten one keeps the default, since the empty matrix grants nothing and every shop and
+critter would otherwise be at war. The same map's "Gather Pearls" is a Heal autocast aimed at
+`invulnerable,neutral,structure`, with every reef set to 90 % life so that it is wanted:
+`friendlyAutocast` in `src/sim/world.ts` is what reads such a row as one for a neutral body.
+
 ### A cinematic takes the whole interface
 
 `ShowInterface(false)` is not just the letterbox. Three surfaces answer to it, and only the first

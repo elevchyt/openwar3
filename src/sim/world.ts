@@ -4437,6 +4437,20 @@ function lowerIds(ids: readonly string[]): string[] {
   return hit;
 }
 
+/**
+ * Does an autocast with these Targets Allowed look for its OWN SIDE rather than for an enemy?
+ *
+ * `friend`, `self` or `player` and no `enemy` — and `neutral` standing alone, which is a row for a
+ * neutral body and can hardly be a row for a foe. Founders of the North's "Gather Pearls" is a Heal
+ * (`Ahea`) re-aimed at `invulnerable,neutral,structure`, and the map lowers every Pearl Reef to 90 %
+ * of its life at the start for no reason but this: a wounded building beside the boat is what the
+ * autocast goes on, over and over, and the map's own SPELL_EFFECT trigger pays out the pearls. Read
+ * as hostile, the boat looked for an enemy to heal and never fished by itself.
+ */
+function friendlyAutocast(F: ReadonlySet<string>): boolean {
+  return !F.has("enemy") && (F.has("friend") || F.has("self") || F.has("player") || F.has("neutral"));
+}
+
 /** The abilities a CARRIED item puts on its carrier's command card (see
  *  SimWorld.syncCarriedAbilities): `[clsd] abilList = Ashm`, the Cloak of Shadows — `AIhm`
  *  from 1.31.0 on, an item-flagged row under the same code, which is why the card asks this
@@ -16183,7 +16197,18 @@ export class SimWorld {
   // slots the alliance matrix wins over the team (7.22): the GUI's "Player - Make
   // X treat Y as an Ally" is exactly a pair of players who stop fighting.
   hostile(a: HostileSide, b: HostileSide): boolean {
-    if (a.neutralPassive || b.neutralPassive) return false;
+    // NEUTRAL PASSIVE is at peace with everybody until the SCRIPT says otherwise, and a script
+    // may: it is Player(15), an ordinary row of the matrix, and a map that keeps its town on it
+    // arms the town with `SetPlayerAllianceBJ(Player($F), ALLIANCE_PASSIVE, false, Player($C))`
+    // (Founders of the North, whose guards and towers are all Player(15) and whose wolves and
+    // bears are Neutral Hostile — it writes the pair both ways). Answered "no" outright, the
+    // guards stood and watched a bear maul a hero between their towers, and the bear never
+    // looked at them. Only a WRITTEN refusal counts: with nothing written the matrix reads 0
+    // toward everyone, and every shop and critter in the game would be at war.
+    if (a.neutralPassive || b.neutralPassive) {
+      const from = jassOwnerOf(a), to = jassOwnerOf(b);
+      return this.passiveWritten(from, to) && this.passivePlayers(from, to) === false;
+    }
     // (A slot the map set to MAP_CONTROL_NEUTRAL is not tested here. It is not a shield — it
     // is an ALLIANCE, granted at config() time and overridable by the map's own later calls.
     // See RtsController.setPlayerNeutral for why that distinction is load-bearing.)
@@ -16513,9 +16538,13 @@ export class SimWorld {
   }
 
   /** Same team = allied (friendly), unless the alliance matrix says otherwise (7.22).
-   *  Neutral-passive shops count as nobody's ally. */
+   *  A Neutral Passive unit is nobody's ally — unless the script wrote PASSIVE between the two
+   *  players itself, both ways, which is what an alliance is (see `hostile` for the other half). */
   allied(a: SimUnit, b: SimUnit): boolean {
-    if (a.neutralPassive || b.neutralPassive) return false;
+    if (a.neutralPassive || b.neutralPassive) {
+      const from = jassOwnerOf(a), to = jassOwnerOf(b);
+      return this.passiveWritten(from, to) && this.passiveWritten(to, from) && this.alliedPlayers(from, to) === true;
+    }
     const allied = this.playerAllegiance(a, b);
     return allied !== null ? allied : a.team === b.team;
   }
@@ -18638,7 +18667,7 @@ export class SimWorld {
     for (const b of this.units.values()) {
       // A building or a mechanical unit — Renew's Ubertip names both (repairRefusal).
       if (!repairable(b) || b.hp >= b.maxHp) continue;
-      if (!this.allied(u, b)) continue;
+      if (b.neutralPassive || !this.allied(u, b)) continue; // nobody's own: mended when told to, never sought out
       const d = Math.hypot(b.x - u.x, b.y - u.y);
       if (d > range || d >= bestD) continue;
       if (this.repairRefusal(u.id, b.id) !== null) continue;
@@ -19295,12 +19324,12 @@ export class SimWorld {
   /** Is a buff from `sourceId` on `u` a NEGATIVE one (SimBuff.hostile)? Laid by a side that is
    *  hostile to the holder — the sim's own directed `hostile`, so a campaign's one-way alliance
    *  reads as the map wrote it. A NEUTRAL PASSIVE source is nobody's enemy and so says nothing
-   *  (a Fountain of Health's aura, a map's dummy caster), and neither does a source that is
+   *  (a Fountain of Health's aura, a map's dummy caster) unless the script made it one, and neither does a source that is
    *  already gone; both fall back on the KIND — a stun, a slow, a damage-over-time is negative
    *  whoever cast it. */
   private buffHostile(u: SimUnit, sourceId: number, kind: BuffKind): boolean {
     const src = sourceId === u.id ? u : this.units.get(sourceId);
-    if (src && !src.neutralPassive) return this.hostile(src, u);
+    if (src && (!src.neutralPassive || this.hostile(src, u))) return this.hostile(src, u);
     return NEGATIVE_BUFF_KINDS.has(kind);
   }
 
@@ -21063,7 +21092,7 @@ export class SimWorld {
       // `friend`/`self`/`player` (and not `enemy`) buffs/heals allies; `enemy`
       // targets foes. `self` in the flags lets the caster be its own target
       // (Heal/Inner Fire/Frost Armor all carry it — verified in the real game data).
-      const friendly = !F.has("enemy") && (F.has("friend") || F.has("self") || F.has("player"));
+      const friendly = friendlyAutocast(F);
       const range = inPlace ? lvl.castRange : this.autocastSearchRange(u, lvl.castRange);
       // What the player's OTHER casters of this ability are already on (issue #317): one Dryad
       // takes the Bloodlusted Grunt and the rest look for other work.
@@ -21416,7 +21445,11 @@ export class SimWorld {
    *  wounded ally that someone else just healed turns around instead of arriving to spend
    *  mana on a full-health unit. */
   private autocastWants(u: SimUnit, t: SimUnit, friendly: boolean, code: string, selfOk: boolean, flags: string[], buffs: string[] = [], claimedHas?: (id: number) => boolean): boolean {
-    if (t.building || t.hp <= 0) return false;
+    if (t.hp <= 0) return false;
+    // A BUILDING is no autocast's business, unless a friendly row asks for one by name: no stock
+    // autocast that heals or buffs lists `structure`, and a map's may (friendlyAutocast).
+    const wantsBuilding = friendly && t.building !== null && targetFlagSet(flags).has("structure");
+    if (t.building && !wantsBuilding) return false;
     // Skip the caster unless the spell's flags permit self-targeting (a `self`
     // autocast like Priest Heal can pick itself when it's the most-hurt ally).
     if (t === u && !(friendly && selfOk)) return false;
@@ -21429,7 +21462,14 @@ export class SimWorld {
     // idle caster every step (10 800 a step on a crowded custom map, most of them full-health allies a Heal
     // was always going to pass over). `creepNetRefused`, which keeps a record, stays after it.
     if (friendly) {
-      if (!this.allied(u, t) || t.mechanical) return false;
+      if (t.mechanical && !wantsBuilding) return false;
+      // Whose: an ally's — or a neutral body's, where the row names `neutral` and no `friend`, so
+      // that a neutral body is all it can be for. (The stock heals and buffs name both, and go on
+      // the caster's own side.)
+      if (!this.allied(u, t)) {
+        const F = targetFlagSet(flags);
+        if (!t.neutralPassive || !F.has("neutral") || F.has("friend") || F.has("self") || F.has("player")) return false;
+      }
       if (HEAL_SPELLS.has(code) && t.hp >= t.maxHp) return false; // only wounded (the Priest's Heal and the creeps' Anhe alike)
       // A BUFF ALREADY WORN IS NOT WORK. `buffs` is the ability's own `buffid1` list, and the
       // test is the one the self-buff branch above already makes (`worn`) — an autocast
@@ -21492,7 +21532,7 @@ export class SimWorld {
     // buff off while this one was walking, and then there is nothing here to spend mana on.
     if (DISPEL_CODES.has(def.code)) return worthDispelling(t, this.units, !this.hostile(u, t), true);
     const F = targetFlagSet(def.targetFlags);
-    const friendly = !F.has("enemy") && (F.has("friend") || F.has("self") || F.has("player"));
+    const friendly = friendlyAutocast(F);
     // The buff ids are read off level 1: no stock ability changes WHICH buff it applies
     // between ranks (see abilities.ts buffIdOf), and the walk does not know the rank.
     const worn = (def.levelData[0]?.buffs ?? []).map((b) => b.toLowerCase());
@@ -24295,7 +24335,11 @@ export class SimWorld {
     // so leaves a Gargoyle overhead alone; Death and Decay is `air,ground,structure` and
     // does not; Blizzard and Rain of Fire name no kind (`_`) and hit everything.
     if (targsKindError(t, flags) !== null) return false;
-    if (t.neutralPassive) return F.has("neutral");
+    if (t.neutralPassive) {
+      // …or an enemy, where the map's script has made it one of the caster's (`hostile`).
+      const caster = this.units.get(casterId);
+      if (!caster || !this.hostile(caster, t)) return F.has("neutral");
+    }
     const isSelf = t.id === casterId;
     const enemy = F.has("enemy");
     const friend = F.has("friend");
@@ -25009,8 +25053,9 @@ export class SimWorld {
   private holdWave(f: (typeof this.spellFields)[number]): void {
     const hb = f.holdBuff;
     if (!hb) return;
+    const caster = this.units.get(f.casterId);
     for (const t of this.unitsInAreaInternal(f.x, f.y, f.area)) {
-      if (t.neutralPassive || t.team === f.team || !this.areaEffectAffects(f.casterId, f.team, f.flags, t)) continue;
+      if ((t.neutralPassive && !(caster && this.hostile(caster, t))) || t.team === f.team || !this.areaEffectAffects(f.casterId, f.team, f.flags, t)) continue;
       this.applyBuffInternal(t, { kind: hb.kind, value: hb.value, group: hb.group, timeLeft: f.interval + 0.25, sourceId: f.casterId, art: hb.art, fx: hb.fx, buffId: hb.buffId, level: hb.level });
     }
   }
@@ -27488,9 +27533,10 @@ export class SimWorld {
     }
   }
   /** One side for the dormancy test. Owner and team do not say it alone: every neutral is owner -1,
-   *  and a critter (passive, nobody's enemy) must not answer for the creep standing beside it. */
+   *  and a critter (passive, nobody's enemy) must not answer for the creep standing beside it —
+   *  nor Neutral Victim for Neutral Hostile, which are two rows of the alliance matrix. */
   private static sameSide(a: SimUnit, b: SimUnit): boolean {
-    return a.owner === b.owner && a.team === b.team && !a.neutralPassive === !b.neutralPassive;
+    return a.owner === b.owner && a.team === b.team && !a.neutralPassive === !b.neutralPassive && (a.neutralSlot ?? -1) === (b.neutralSlot ?? -1);
   }
   /** The unit's OWN half of the dormancy test: standing idle with nothing on it. Cheap, and
    *  asked every step even of a unit already asleep, so an order, a blow or a buff wakes it on
@@ -27507,7 +27553,7 @@ export class SimWorld {
     // Is anyone within reach of this cell an ENEMY of this unit's side, either way round? Asked
     // once per cell and side a step. Its allies and the neutral by-standers do not wake it: what
     // they could want of it (a heal, a buff) is only answered a turn or three later.
-    const key = (cx * 65536 + cy) * 128 + ((u.owner + 8) & 63) * 2 + (u.neutralPassive ? 1 : 0);
+    const key = (cx * 65536 + cy) * 128 + (jassOwnerOf(u) & 63) * 2 + (u.neutralPassive ? 1 : 0);
     let near = this.nearHostile.get(key);
     if (near === undefined) {
       near = false;

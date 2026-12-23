@@ -2,7 +2,7 @@ import { applyFix, type Fix } from "./replayFix";
 import { bloodScale, stepBloodGrowth, type BloodGrowth } from "./bloodGrowth";
 import { aimsAtTree } from "../sim/targeting";
 import { WidgetState } from "mdx-m3-viewer/dist/cjs/viewer/handlers/w3x/widget";
-import { SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
+import { jassOwnerOf, SimWorld, weaponsFromDef, inventoryCapacity, isOffField, isChanneled, CREEP_CAMP_ACQUIRE_RANGE, BUILD_START_HP_FRAC, ANIM_FOR_DURATION, HERO_FADE_TIME, HERO_DISSIPATE_TIME, type WorkerState, type SimUnit, type SimMine, type SimItem, type BuildingState, type QueuedOrder, type RallyKind, type SimAbility, type HeroInit, type SimLightning, type CombatText, type FallenHero, type SimSpellEffect, type StoredUnitState, type HeldItem } from "../sim/world";
 import { FELLS_TREES_UNLISTED, KNOWN_ABILITIES, carriesRally, NO_AOE_CURSOR, REVEAL_CODES, TREE_UPGRADE_ABILITY, aoeCursorRadius } from "../data/abilities";
 import type { Command } from "./commands";
 import { PATHING_CELL, footprintCells, type PathingGrid } from "../sim/pathing";
@@ -7970,7 +7970,7 @@ export class RtsController {
     if (this.hovered === null) return { has: false, category: "neutral" };
     const u = this.sim.units.get(this.hovered);
     if (!u) return { has: false, category: "neutral" };
-    if (u.neutralPassive || this.guised(u)) return { has: true, category: "neutral" }; // shops, critters
+    if ((u.neutralPassive && !this.passiveFoe(u)) || this.guised(u)) return { has: true, category: "neutral" }; // shops, critters
     // A Haunted or Entangled Gold Mine is a mine to the cursor whoever owns it: the real client
     // draws YOUR OWN yellow, hand and reticle, inside your own green selection ring.
     if (this.coverGold(u.id) !== null) return { has: true, category: "neutral" };
@@ -10315,14 +10315,23 @@ export class RtsController {
    * puts the Watchers, the Villagers and the Prisoners on your force, and every one of them
    * lit up green as though you had built it.
    */
-  private ringAllegiance(u: { id?: number; owner: number; neutralPassive: boolean; critterGuise?: boolean }): RingInfo["allegiance"] {
+  private ringAllegiance(u: { id?: number; neutralSlot?: number; owner: number; neutralPassive: boolean; critterGuise?: boolean }): RingInfo["allegiance"] {
     if (u.owner === this.localPlayer) return "own";
     // An ally's unit we COMMAND (shared control, issue #397) rings friend-green like our own —
     // the real client's shared hero wears the green ring (the developer's screenshot).
     if (u.id !== undefined && u.owner >= 0 && this.controls(u.id)) return "own";
-    if (u.neutralPassive || this.guised(u) || this.sim.neutralPlayers.has(u.owner)) return "neutral";
+    if (this.guised(u) || this.sim.neutralPlayers.has(u.owner)) return "neutral";
+    if (u.neutralPassive) return this.passiveFoe(u) ? "enemy" : "neutral";
     if (u.owner >= 0 && this.localAlly(u.owner)) return "neutral";
     return "enemy";
+  }
+
+  /** Has the map's script turned this Neutral Passive unit's player against the LOCAL one — a town
+   *  guard on Player(15) who hunts an outlaw? `SimWorld.hostile`'s own rule, asked for a player. */
+  private passiveFoe(u: { owner: number; neutralPassive: boolean; neutralSlot?: number }): boolean {
+    if (!u.neutralPassive || this.observing) return false;
+    const slot = jassOwnerOf(u);
+    return this.sim.passiveWritten(this.localPlayer, slot) && this.sim.passivePlayers(this.localPlayer, slot) === false;
   }
 
   /** Ground-circle info for every selected unit (the renderer draws each ring as
@@ -13055,10 +13064,11 @@ export class RtsController {
 
   /** Is this body an ENEMY to the click about to be made — hostile to the unit the order would go
    *  to, which is the question `moveAt` asks before it attacks, or to the local player when nothing
-   *  of ours is selected to ask. A shop, a critter and whatever passes for one are nobody's enemy. */
+   *  of ours is selected to ask. A shop, a critter and whatever passes for one are nobody's enemy, until the
+   *  map's script makes them one (SimWorld.hostile). */
   private enemyUnderCursor(id: number): boolean {
     const u = this.sim.units.get(id);
-    if (!u || this.ringAllegiance(u) === "own" || u.neutralPassive || this.guised(u)) return false;
+    if (!u || this.ringAllegiance(u) === "own" || this.guised(u)) return false;
     const prim = this.primary !== null && this.controls(this.primary) ? this.sim.units.get(this.primary) : undefined;
     return prim ? this.sim.hostile(prim, u) : this.ringAllegiance(u) === "enemy";
   }

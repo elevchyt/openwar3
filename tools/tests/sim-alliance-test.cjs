@@ -221,5 +221,39 @@ console.log("\na neutral CONTROLLER is an alliance the map can overrule, not a s
   check("writing NEUTRAL back calls it off", !w.hostile(wildkin, archer) && wildkin.targetId === null);
 }
 
+console.log("\nNeutral Passive is at peace with everybody until the SCRIPT writes otherwise");
+{
+  // Founders of the North keeps its town on Player(15) and its beasts on Neutral Hostile, and writes
+  //     call SetPlayerAllianceBJ(Player($F),ALLIANCE_PASSIVE,false,Player($C))   …and the reverse.
+  const world = (written) => {
+    const w = new SimWorld(grid(), 1);
+    const m = withMatrix(w);
+    w.passiveWritten = (a, b) => m.passiveWritten(a, b);
+    if (written) {
+      m.set(15, 12, AllianceType.Passive, false);
+      m.set(12, 15, AllianceType.Passive, false);
+      m.set(15, 0, AllianceType.Passive, true);
+      m.set(0, 15, AllianceType.Passive, true);
+    }
+    const guard = addUnit(w, 1, -1, -2, 900, 500);
+    guard.neutralPassive = true;
+    const bear = addUnit(w, 2, -1, -1, 1200, 500);
+    const hero = addUnit(w, 3, 0, 0, 1240, 560, { weapons: [], speed: 0 });
+    return { w, m, guard, bear, hero };
+  };
+  const plain = world(false);
+  check("unwritten: a critter and a creep leave each other alone", !plain.w.hostile(plain.guard, plain.bear) && !plain.w.hostile(plain.bear, plain.guard));
+  check("…and it is nobody's ally in the sim", !plain.w.allied(plain.guard, plain.hero));
+  run(plain.w, 4);
+  check("…and nobody swings", plain.guard.hp === plain.guard.maxHp && plain.bear.hp === plain.bear.maxHp);
+
+  const armed = world(true);
+  check("written: the town guard and the bear are enemies, both ways", armed.w.hostile(armed.guard, armed.bear) && armed.w.hostile(armed.bear, armed.guard));
+  check("…the player is still the guard's ally", armed.w.allied(armed.guard, armed.hero) && !armed.w.hostile(armed.guard, armed.hero));
+  run(armed.w, 6);
+  check(`…and the guard goes for the bear (hp ${Math.round(armed.bear.hp)})`, armed.bear.hp < armed.bear.maxHp);
+  check("…never touching the player", armed.hero.hp === armed.hero.maxHp || armed.guard.targetId !== armed.hero.id);
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nalliances: all checks passed");
 process.exit(failures ? 1 : 0);
