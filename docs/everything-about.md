@@ -36,6 +36,9 @@ footage; every value still comes out of the player's own tables.
 
 - No missile follows a unit that teleports: not one in the air (`missileDisjointed`), nor a spell's
   still in the hand as it goes (`tickCast`).
+- A Blink or a teleport also shakes off whoever was ATTACKING the unit, ordered or not and even in plain
+  sight (`shakeAttackers`; hive thread 241834, "units will no longer target you"): they have to pick it
+  up again.
 - A Potion of Invulnerability drunk while a Staff of Teleportation runs works and ENDS the teleport; a
   Divine Shield does not. We take it for every pressed item, as items break any other channel.
 

@@ -149,7 +149,7 @@ for (const [far, what] of [[5000, "far"], [1500, "near"]]) for (const when of [0
   if (when < 0.4) check(`a Storm Bolt still in the hand as he leaves for somewhere ${what} does not hit him`, sent && !flew && by(mk, foot) && mk.hp >= hp, [sent, flew, mk.hp, hp]);
   else check(`a Storm Bolt in the air as he leaves for somewhere ${what} does not follow him`, sent && flew && by(mk, foot) && mk.hp >= hp && !mk.stunned, [sent, flew, mk.hp, hp]);
 }
-for (const id of ["hrif", "ucry"]) {
+for (const id of ["earc", "ucry"]) {
   const w = S.world();
   const foot = spawn(w, "hfoo", 5000, 1000, 0, IDLE);
   const mk = hero(w, "Hmkg", 1000, 1000);
@@ -162,6 +162,39 @@ for (const id of ["hrif", "ucry"]) {
   shooter.weapons = []; shooter.weapon = null; // whatever is in the air already, and no more
   run(w, 8);
   check(`nothing ${id} had in the air follows him (${w.projectiles.size} left)`, by(mk, foot) && mk.hp >= landed, [landed, mk.hp]);
+}
+// ── a Blink shakes off whoever was attacking ────────────────────────────────────────────────────
+{
+  const blinked = (order, to, extra) => {
+    const w = S.world();
+    w.visibleToTeam = () => true; // all of it in plain sight
+    const wd = learned(hero(w, "Ewar", 2000, 2000));
+    const foe = spawn(w, "earc", 1650, 2000, 1);
+    const foot = spawn(w, "hfoo", 1900, 2000, 1);
+    if (extra) spawn(w, "hfoo", 2000, 2150, 0, IDLE);
+    run(w, 0.1);
+    for (const u of [foe, foot]) order(w, u, wd);
+    for (let i = 0; i < 300 && !w.projectiles.size; i++) w.tick(S.DT); // a shot in the air as she goes
+    const on = foe.targetId === wd.id && foot.targetId === wd.id;
+    w.issueCast(wd.id, "AEbl", 0, to, 2000);
+    const x0 = wd.x;
+    for (let i = 0; i < 90 && wd.x === x0; i++) w.tick(S.DT);
+    const hp = wd.hp;
+    w.tick(S.DT);
+    return { w, wd, foe, foot, on, hp, gone: wd.x !== x0 };
+  };
+  const attack = (w, u, t) => w.issueOrder(u.id, { kind: "attack", targetId: t.id, force: false });
+  const far = blinked(attack, 3000);
+  check("a Warden who blinks out of reach is let go by the units ordered onto her", far.on && far.gone && far.foe.targetId === null && far.foot.targetId === null, [far.on, far.gone, far.foe.targetId, far.foot.targetId]);
+  run(far.w, 3);
+  check("…they do not walk after her, and nothing hits her", far.foot.x < 2100 && far.wd.hp >= far.hp, [far.foot.x, far.wd.hp, far.hp]);
+  const near200 = blinked(attack, 2000 + 210);
+  run(near200.w, 1);
+  check("…one who lands beside them is picked up again, but not as an order", near200.gone && near200.foot.targetId === near200.wd.id && !near200.foot.attackOrdered, [near200.gone, near200.foot.targetId, near200.foot.attackOrdered]);
+  const other = blinked(attack, 3000, true);
+  check("…and one with another enemy at hand turns to that", other.foot.targetId !== null && other.foot.targetId !== other.wd.id, other.foot.targetId);
+  const am = blinked((w, u) => w.issueOrder(u.id, { kind: "attackmove", x: 1500, y: 2000 }), 3000);
+  check("…an attack-move goes on down its road", am.gone && am.foot.order === "attackmove" && am.foot.targetId !== am.wd.id, [am.gone, am.foot.order, am.foot.targetId]);
 }
 // ── an item pressed under the staff ends it ─────────────────────────────────────────────────────
 {

@@ -26218,6 +26218,30 @@ export class SimWorld {
     u.waypoint = 0;
     u.moving = false;
     if (!u.flying) this.settle(u);
+    this.shakeAttackers(u);
+  }
+
+  /**
+   * A unit that blinks or teleports shakes off whoever was ATTACKING it, ordered or not, and even
+   * where it lands in plain sight: each has to pick it up again as it would any enemy — so one that
+   * is still the nearest is fought on, and one that is out of reach is let go. The developer, off
+   * the real game, and hive thread 241834: "when you cast Blink, projectiles are disjointed and
+   * units will no longer target you".
+   *
+   * A blow still being wound up at it is dropped with the order (its cooldown handed back,
+   * cancelSwing). Abilities, items and Way Gates only: a script's SetUnitPosition goes through
+   * scriptPlace, and a map that slides a unit with one every few hundredths of a second would
+   * otherwise never let anybody hit it — that one lets go only out of sight (tickAttack).
+   */
+  private shakeAttackers(t: SimUnit): void {
+    for (const a of this.units.values()) {
+      if (a.targetId !== t.id || a.hp <= 0) continue;
+      if (a.order !== "attack" && a.order !== "attackmove" && a.order !== "patrol" && a.order !== "hold") continue;
+      if (a.swingLeft >= 0 && a.swingTargetId === t.id) this.cancelSwing(a);
+      a.targetId = null; // let go BEFORE the scan, so it is free to be the one picked
+      if (a.order === "attack") this.reacquireOrStop(a);
+      else a.acquireT = 0; // the road or the post stands; the scan runs on the next tick
+    }
   }
 
   // === Way Gates (7.22 — issue #33) ========================================
@@ -28161,8 +28185,8 @@ export class SimWorld {
     // to its base when the orc's hero read a scroll. A teleport is not a walk into the fog the
     // attacker could have watched happen: the target is simply GONE from where everybody saw
     // it, which is also why it disjoints the missiles already in the air (missileDisjointed).
-    // One that lands in sight — a Blink a few steps off, a portal into a base the attacker's
-    // army is standing in — only refreshes the count, and the chase goes on.
+    // One that lands in sight only refreshes the count here: a Blink or a portal has let go of
+    // its attackers by itself (shakeAttackers), so what gets this far is a script's move.
     if (u.attackTeleId !== t.id) {
       u.attackTeleId = t.id; // a new target (however it was handed over): adopt its count
       u.attackTeleports = t.teleports;

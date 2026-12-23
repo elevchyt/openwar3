@@ -819,7 +819,7 @@ console.log("a target teleported out of sight");
     check(`${ordered ? "ordered" : "auto"}: did not follow it home (at ${u.x.toFixed(0)},${u.y.toFixed(0)})`, Math.hypot(u.x - 500, u.y - 500) < 200);
   }
 }
-// …but one that lands IN sight (a Blink a few steps off) is still chased.
+// …but one a SCRIPT moves within sight is still chased. (A Blink is not: sim-staff-rules-test.)
 {
   const w = new SimWorld(grid(), 1);
   w.visibleToTeam = (team, x, y) => [...w.units.values()].some((o) => o.team === team && Math.hypot(o.x - x, o.y - y) <= 1200);
@@ -829,7 +829,7 @@ console.log("a target teleported out of sight");
   run(w, 1);
   w.setUnitPosition(grunt.id, 1100, 500);
   run(w, 3);
-  check(`blinked in sight: still on it (target ${u.targetId})`, u.targetId === grunt.id);
+  check(`moved in sight: still on it (target ${u.targetId})`, u.targetId === grunt.id);
   check(`…and closed on it (at ${u.x.toFixed(0)})`, u.x > 900);
 }
 // …and an ORDER at a target nobody on its side can see (a trigger's IssueTargetOrder across
