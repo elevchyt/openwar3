@@ -4679,10 +4679,11 @@ const CREEP_POST_TAKEN = PATHING_CELL * 8;
 const CREEP_RETURN_RETRY = 0.5;
 const CREEP_RETURN_TRIGGER = 128; // 4 cells — safely beyond CREEP_HOME_EPS + the settle snap
 // Shooting from the dark gives you away (issue #45). MiscData names no duration for
-// FoggedAttackRevealRadius, so the blow buys the attacker's position one second,
-// re-stamped by every following blow.
+// FoggedAttackRevealRadius; the live client's is THREE seconds, re-stamped by every following
+// blow — a Faerie Dragon out of a Warden's sight answers her Fan of Knives at 2:30.9 of
+// FunnyWarcraft3's "Everything about Mana Flare" and is gone again at 2:33.9.
 const FOGGED_ATTACK_REVEAL_RADIUS = (): number => dataNum("FoggedAttackRevealRadius");
-const FOGGED_ATTACK_REVEAL_TIME = 1;
+const FOGGED_ATTACK_REVEAL_TIME = 3;
 
 // A DYING unit goes on seeing (issue #126). "Fog Reveal Radius - Dying Unit" is the World
 // Editor's name for `Units\MiscData.txt` [Misc] DyingRevealRadius = 500 — a CAP on the sight
@@ -32574,7 +32575,7 @@ export class SimWorld {
    *  came from (FOGGED_ATTACK_REVEAL_RADIUS) for FOGGED_ATTACK_REVEAL_TIME, refreshed by
    *  each further blow. The reveal is stamped at the attacker's position AT THE MOMENT of
    *  the hit and stays put — you learn where it shot from, not where it ran to. It also
-   *  outlives the attacker by its second, so a killing blow from the dark still points at
+   *  outlives the attacker by the rest of its time, so a killing blow from the dark still points at
    *  the shooter. Attacks the victim's side can already see cost nothing. */
   private revealFoggedAttacker(attackerId: number, target: SimUnit): void {
     const attacker = this.units.get(attackerId);
@@ -32583,7 +32584,7 @@ export class SimWorld {
     // Only a blow from HIDDEN cover opens a reveal. Once one is open, every further blow
     // re-stamps it without re-testing visibility — because the reveal itself is what's
     // making the attacker visible, and re-testing would refuse to refresh it, leaving the
-    // attacker to blink out every second while it kept firing.
+    // attacker to blink out between blows while it kept firing.
     if (!this.attackReveals.has(key) && this.visibleToTeam(target.team, attacker.x, attacker.y, target.owner)) return;
     this.attackReveals.set(key, {
       x: attacker.x,
