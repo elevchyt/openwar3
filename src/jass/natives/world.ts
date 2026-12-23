@@ -355,6 +355,13 @@ export function registerWorldNatives(rt: Runtime): void {
   };
   const byName = (c: NativeCtx, unitV: JassValue, orderV: JassValue, kind: "immediate" | "point" | "target", x: number, y: number, targetV: JassValue): JassValue => {
     const order = orderStr(orderV);
+    // A unit type's NAME is an order too — "footman" trains one, "custom_h00A" told to a builder
+    // raises one — and it is what blizzard.j's OrderId2StringBJ hands back for such an order. The
+    // name is asked for as written: a map's own rawcode is case-sensitive.
+    if (order && !orderIdOf(order) && orderV.k === "string") {
+      const typeId = c.rt.hooks?.unitTypeByName?.(orderV.s);
+      if (typeId) return issue(c, unitV, "", rawcodeToInt(typeId), kind, x, y, targetV);
+    }
     return issue(c, unitV, order, orderStringToId(order), kind, x, y, targetV);
   };
   const byId = (c: NativeCtx, unitV: JassValue, idV: JassValue, kind: "immediate" | "point" | "target", x: number, y: number, targetV: JassValue): JassValue => {
@@ -401,7 +408,12 @@ export function registerWorldNatives(rt: Runtime): void {
   // Order id ↔ string vocabulary (OrderId/String2OrderId → int, OrderId2String → string).
   def(rt, "OrderId", (_c, a) => jInt(orderIdOf(orderStr(a[0]))));
   def(rt, "String2OrderId", (_c, a) => jInt(orderIdOf(orderStr(a[0]))));
-  def(rt, "OrderId2String", (_c, a) => jStr(orderIdToString(asInt(a[0]))));
+  // NULL for an id that names no order, never "": blizzard.j's OrderId2StringBJ falls back on
+  // UnitId2String ("Check to see if it's a (train) unit order") only `if (orderString != null)` fails.
+  def(rt, "OrderId2String", (_c, a) => {
+    const s = orderIdToString(asInt(a[0]));
+    return s ? jStr(s) : JNULL;
+  });
   def(rt, "GetUnitCurrentOrder", (c, a) => {
     const u = unit(c, a[0]);
     return jInt(u && u.simId >= 0 ? c.rt.hooks?.getUnitCurrentOrder?.(u.simId) ?? 0 : 0);

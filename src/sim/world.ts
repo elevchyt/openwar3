@@ -15823,6 +15823,23 @@ export class SimWorld {
     return true;
   }
 
+  /** `autoharvestgold` / `autoharvestlumber` (852021 / 852022): an order with NO target, on which
+   *  the worker finds its own node. A script's alone, as no button gives it: The Phoenix Flames
+   *  sends every worker it summons to work this way. Nearest first, and a node `issueHarvest`
+   *  refuses (a mine somebody's roots closed) is passed over for the next. How far the original
+   *  looks is stated nowhere, so nothing limits it here. False when there is nothing to gather. */
+  issueAutoHarvest(id: number, kind: "gold" | "lumber"): boolean {
+    const u = this.units.get(id);
+    if (!u?.worker) return false;
+    if (kind === "lumber") {
+      const tree = this.nearestTree(u.x, u.y, Infinity);
+      return !!tree && this.issueHarvest(id, "lumber", tree.id);
+    }
+    const far = (m: SimMine): number => Math.hypot(m.x - u.x, m.y - u.y);
+    const mines = [...this.mines.values()].filter((m) => m.gold > 0).sort((a, b) => far(a) - far(b));
+    return mines.some((m) => this.issueHarvest(id, "gold", m.id));
+  }
+
   /** Path a harvesting worker toward its current node (once — arriveAtNode then
    *  waits for arrival instead of re-pathing, which is what caused the jitter).
    *  Gold miners approach the mine from the drop-off (town hall) side so they line

@@ -17227,6 +17227,44 @@ export class MapViewerScene {
     // objects, and that is what makes emptying it the right answer there.
     const morphingUnit = world.units.get(sel.id);
     if ((morphingUnit?.morphT ?? 0) > 0 && morphingUnit!.abilities.some((a) => a.code === "Aroo")) return [];
+    // The Build sub-page, a worker's or a building's (see pushBuildButton).
+    if (this.cardPage === "build" && sel.isWorker && !foreignShop) {
+      const stash = this.rts!.stashFor(this.cardPlayer);
+      // The worker's OWN `Builds` list from its profile — `[hpea] Builds=htow,hhou,hbar,…`.
+      // Structures whose prerequisites aren't met are greyed with a yellow "Requires:" line
+      // rather than hidden, which is what WC3 does (you can see the Guard Tower is there and
+      // that it wants a Lumber Mill).
+      for (const bid of this.tech.builds(sel.typeId)) {
+        const d = this.registry.get(bid);
+        if (!d) continue;
+        // …but a structure the MAP has capped at zero is not greyed, it is not there: the
+        // real client's Prologue02 build card is five buttons and a greyed Watch Tower, with
+        // no Spirit Lodge, Bestiary or Tauren Totem (`SetPlayerTechMaxAllowed(p, 'osld', 0)`
+        // in the map's own InitTechTree). Same rule as the train card.
+        if (world.tech?.maxAllowed(this.cardPlayer, bid) === 0) continue;
+        const afford = stash.gold >= d.goldCost && stash.lumber >= d.lumberCost;
+        const metTech = world.canMake(this.cardPlayer, bid, 0);
+        out.push(this.cmd({
+          id: `build:${bid}`, icon: this.blpIcon(d.icon), name: d.name, hotkey: d.hotkey || (d.name[0]?.toUpperCase() ?? ""),
+          tip: d.tip, // "Build |cffffcc00F|rarm" — the verb is already in the game's Tip
+          desc: this.tipText(d.description || `Builds ${d.name}.`) + this.requirementLine(bid),
+          gold: d.goldCost, lumber: d.lumberCost, food: 0,
+          col: d.buttonX, row: d.buttonY,
+          // The issue-#98 case itself: a Guard Tower with no Lumber Mill is greyed AND
+          // inert — clicking it must not hand the worker a ghost to place. Being short
+          // of gold doesn't stop you picking the building up; placing it says why.
+          disabled: !metTech,
+          cantAfford: !afford,
+        }));
+      }
+      out.push(this.cmd({
+        id: "cancel", icon: cmdArt("CommandCancel"), name: "Cancel", hotkey: "Escape", col: 3, row: 2,
+        ...this.cmdSection("CmdCancel", "Cancel (|cffffcc00ESC|r)",
+          "Drops the current un-issued order and allows you to select a different order."),
+      }));
+      return out;
+    }
+
     // An UPROOTED Ancient is a building that is currently a unit, and its card says so: WC3
     // gives it the mobile order set and takes the whole structure card away. That is not a
     // cosmetic swap — everything the building card offers is something a walking Ancient
@@ -17245,6 +17283,7 @@ export class MapViewerScene {
       const own: CommandButton[] = [];
       if (!foreignShop) this.pushAbilityButtons(sel, own);
       else this.pushNeutralCastButtons(sel.id, own); // …the Goblin Laboratory's Reveal, for a patron
+      if (!foreignShop) this.pushBuildButton(sel, out);
       this.pushShopButtons(sel, out, own); // items a shop sells (Arcane Vault, Goblin Merchant)
       this.pushReviveButtons(sel, out); // fallen heroes this altar/tavern can bring back
       this.pushTrainButtons(sel, out, reserved); // units it trains / sells (Barracks, Tavern, Merc Camp)
@@ -17346,44 +17385,7 @@ export class MapViewerScene {
       return out;
     }
 
-    // Movable units. Build sub-page for workers, else the order set.
-    if (this.cardPage === "build" && sel.isWorker) {
-      const stash = this.rts!.stashFor(this.cardPlayer);
-      // The worker's OWN `Builds` list from its profile — `[hpea] Builds=htow,hhou,hbar,…`.
-      // Structures whose prerequisites aren't met are greyed with a yellow "Requires:" line
-      // rather than hidden, which is what WC3 does (you can see the Guard Tower is there and
-      // that it wants a Lumber Mill).
-      for (const bid of this.tech.builds(sel.typeId)) {
-        const d = this.registry.get(bid);
-        if (!d) continue;
-        // …but a structure the MAP has capped at zero is not greyed, it is not there: the
-        // real client's Prologue02 build card is five buttons and a greyed Watch Tower, with
-        // no Spirit Lodge, Bestiary or Tauren Totem (`SetPlayerTechMaxAllowed(p, 'osld', 0)`
-        // in the map's own InitTechTree). Same rule as the train card.
-        if (world.tech?.maxAllowed(this.cardPlayer, bid) === 0) continue;
-        const afford = stash.gold >= d.goldCost && stash.lumber >= d.lumberCost;
-        const metTech = world.canMake(this.cardPlayer, bid, 0);
-        out.push(this.cmd({
-          id: `build:${bid}`, icon: this.blpIcon(d.icon), name: d.name, hotkey: d.hotkey || (d.name[0]?.toUpperCase() ?? ""),
-          tip: d.tip, // "Build |cffffcc00F|rarm" — the verb is already in the game's Tip
-          desc: this.tipText(d.description || `Builds ${d.name}.`) + this.requirementLine(bid),
-          gold: d.goldCost, lumber: d.lumberCost, food: 0,
-          col: d.buttonX, row: d.buttonY,
-          // The issue-#98 case itself: a Guard Tower with no Lumber Mill is greyed AND
-          // inert — clicking it must not hand the worker a ghost to place. Being short
-          // of gold doesn't stop you picking the building up; placing it says why.
-          disabled: !metTech,
-          cantAfford: !afford,
-        }));
-      }
-      out.push(this.cmd({
-        id: "cancel", icon: cmdArt("CommandCancel"), name: "Cancel", hotkey: "Escape", col: 3, row: 2,
-        ...this.cmdSection("CmdCancel", "Cancel (|cffffcc00ESC|r)",
-          "Drops the current un-issued order and allows you to select a different order."),
-      }));
-      return out;
-    }
-
+    // Movable units.
     // Learn-skill sub-page (heroes): spend a skill point on a new/higher ability.
     // Cards fill the TOP row(s) left→right (developer request), each showing a "+"
     // affordance and the effect it grants at the next rank.
@@ -17521,14 +17523,7 @@ export class MapViewerScene {
     // there is a load to carry home.
     // Not for a worker we command through PLAIN shared control: it may be moved, never built
     // with — that takes FULL control (Authority.manages, issue #397).
-    if (sel.isWorker && this.tech.builds(sel.typeId).length && this.rts!.localManages(sel.id)) {
-      // …and the VERB is the worker's race's: build / create / summon (see buildCmdKey).
-      out.push(this.cmd({
-        id: "build", icon: cmdArt(this.buildCmdKey(sel.typeId).replace("CmdBuild", "CommandBasicStruct")), name: "Build Structure", hotkey: "B", col: 0, row: 2, active: active === "build",
-        ...this.cmdSection(this.buildCmdKey(sel.typeId), "|cffffcc00B|ruild Structure",
-          "Brings up a list of the available buildings that you may choose to construct."),
-      }));
-    }
+    this.pushBuildButton(sel, out);
     this.pushAbilityButtons(sel, out); // learned spells + a hero's Learn Skill button
     // …and what it SELLS, when it is a shop on legs and it is ours. Founders of the North's guild
     // representatives (`n02Q` … on a villager, `uabi` Aneu + `usei` "Hire: Spy", "Grain Farm") are
@@ -17543,6 +17538,20 @@ export class MapViewerScene {
       this.pushSelectUserButton(sel, out); // last: the button that gives way (see the building card)
     }
     return out;
+  }
+
+  /** The Build button, on whatever has a `Builds` list — a BUILDING included, when a map gives it
+   *  one (The Phoenix Flames' Supply Base is its race's only builder). No stock structure has. */
+  private pushBuildButton(sel: SelectionInfo, out: CommandButton[]): void {
+    if (!sel.isWorker || !this.tech.builds(sel.typeId).length || !this.rts!.localManages(sel.id)) return;
+    // The VERB is the worker's race's: build / create / summon (see buildCmdKey).
+    const key = this.buildCmdKey(sel.typeId);
+    out.push(this.cmd({
+      id: "build", icon: this.blpIcon(this.skinPath(key.replace("CmdBuild", "CommandBasicStruct"))), name: "Build Structure", hotkey: "B", col: 0, row: 2,
+      active: this.activeCommandId() === "build",
+      ...this.cmdSection(key, "|cffffcc00B|ruild Structure",
+        "Brings up a list of the available buildings that you may choose to construct."),
+    }));
   }
 
   /** Which ONE command button is currently lit with the green active border — the

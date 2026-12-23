@@ -81,6 +81,7 @@ const neutral = [];
 const itemOrders = [];
 const treeOrders = [];
 const hooks = {
+  unitTypeByName: (name) => (name === 'custom_h00A' ? 'h00A' : ''),
   issueUnitOrder: (unitId, orderId, order, kind, x, y, targetId) => (issued.push({ unitId, orderId, order, kind, x, y, targetId }), order !== 'refuseme'),
   issueItemOrder: (unitId, orderId, order, itemId) => (itemOrders.push({ unitId, orderId, order, itemId }), true),
   issueTreeOrder: (unitId, orderId, order, x, y) => (treeOrders.push({ unitId, orderId, order, x, y }), true),
@@ -98,6 +99,12 @@ globals
 endglobals
 function Ids takes nothing returns boolean
     return OrderId("blizzard") == 852089 and OrderId("attack") == 851983 and OrderId2String(852600) == "channel"
+endfunction
+function NoName takes nothing returns boolean
+    return OrderId2String('h00A') == null // what sends OrderId2StringBJ on to UnitId2String
+endfunction
+function PointByTypeName takes unit u returns boolean
+    return IssuePointOrder(u, "custom_h00A", 30., 40.)
 endfunction
 function PointById takes unit u returns boolean
     return IssuePointOrderById(u, 852089, 10., 20.)
@@ -139,6 +146,8 @@ function Listen takes nothing returns nothing
     call TriggerAddAction(t, function OnOrder)
 endfunction
 `;
+// As a match does it: with a vocabulary taught, a string outside it is no order.
+orders.learnOrderStrings(['thunderbolt']);
 const interp = buildInterpreter([common, src], { hooks });
 const rt = interp.rt;
 const g = (n) => rt.globals.get(n);
@@ -147,12 +156,16 @@ const t = rt.unitForSim({ id: 12, typeId: 'hfoo', owner: 2, x: 5, y: 5, facing: 
 const shop = rt.unitForSim({ id: 13, typeId: 'ngme', owner: 15, x: 9, y: 9, facing: 0 });
 
 check('OrderId / OrderId2String answer with the engine\'s numbers', interp.callFunction('Ids', []).b, true);
+check('OrderId2String is null for an id that names no order', interp.callFunction('NoName', []).b, true);
 check('a raw-id point order is issued', interp.callFunction('PointById', [u]).b, true);
 check('…carrying the order\'s STRING for the sim to match an ability by', issued.at(-1), { unitId: 11, orderId: 852089, order: 'blizzard', kind: 'point', x: 10, y: 20, targetId: 0 });
 interp.callFunction('ImmediateById', [u]);
 check('a string-less order travels by its number alone', issued.at(-1), { unitId: 11, orderId: 852008, order: '', kind: 'immediate', x: 0, y: 0, targetId: 0 });
 interp.callFunction('ByName', [u, t]);
 check('an order by NAME carries the same number a script would write', issued.at(-1), { unitId: 11, orderId: 852095, order: 'thunderbolt', kind: 'target', x: 0, y: 0, targetId: 12 });
+
+check('a unit type\'s NAME is an order: the structure a builder raises', interp.callFunction('PointByTypeName', [u]).b, true);
+check('…carried as that type\'s rawcode', issued.at(-1), { unitId: 11, orderId: 0x68303041, order: '', kind: 'point', x: 30, y: 40, targetId: 0 });
 
 check('a neutral purchase answers what the sale answered', interp.callFunction('Buy', [shop]).b, true);
 check('…and was asked of the shop, for the buyer, for that ware', neutral.at(-1), { player: 3, shopId: 13, orderId: 0x68666f6f, kind: 'immediate' });

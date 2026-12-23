@@ -319,6 +319,27 @@ console.log("Tank Turret (Attu): a swing does not wait for the hull to turn");
   check("with it, the gun turns", w.facesTarget(u, 0.1), true);
 }
 
+console.log("Hwe2 (DataA): a summon row says how many bodies one cast makes");
+{
+  // The Phoenix Flames edits a Water Elemental row to five workers and a Hawk row to six.
+  const summoned = (id, count) => {
+    const l = lvl(id), was = l.data[0];
+    if (count) l.data[0] = count;
+    const w = world();
+    const u = caster(w, "hfoo", C, C);
+    grant(w, u, id);
+    const ok = w.issueCast(u.id, id, 0, C + 100, C);
+    let n = 0;
+    for (let t = 0; t < 3; t += DT) { w.tick(DT); n += w.drainSummonRequests().length; }
+    l.data[0] = was;
+    return ok ? n : "refused";
+  };
+  for (const id of ["AHwe", "ANsw", "ANsg", "ANsq", "AEst", "AHpx", "AOsw"]) {
+    check(`${id}: the stock row calls one`, summoned(id), 1);
+    check(`${id}: edited to 6, it calls six`, summoned(id, 6), 6);
+  }
+}
+
 if (failed) {
   console.log(`\n${failed} FAILED`);
   process.exit(1);

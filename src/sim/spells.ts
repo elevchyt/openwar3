@@ -1280,6 +1280,16 @@ function summonMany(api: SpellApi, caster: SimUnit, def: AbilityDef, unitId: str
   }
 }
 
+/** How many bodies one cast makes, for the rows that say so in DataA. `AbilityMetaData.slk` `Hwe2`
+ *  is one column shared by the Water Elemental, the owl Scout, the Beastmaster's three, the Serpent
+ *  Ward, the Phoenix and Watery Minion; Vengeance's `Esv1` and Monster Lure's `imo1` sit in the same
+ *  place. Every stock row says 1 but Watery Minion's, so a written-out 1 looked right until a map
+ *  changed it: The Phoenix Flames' Supply Base calls five gold workers off a Sea Elemental row and
+ *  six tree cutters off a Hawk row, and got one of each. */
+function summonedCount(lvl: AbilityLevel): number {
+  return Math.max(1, Math.round(d(lvl, 0, 1)));
+}
+
 /** How long a summon stands, in seconds — and 0 is "until it is killed", not a missing number.
  *  The game's own permanent summon says so: `[Arsg]` "Rexxar - Summon Bear" is `AOsf` with
  *  Dur1 = HeroDur1 = 0 beside the Far Seer's 60, and a map's edit to 0 means the same (Founders
@@ -1861,7 +1871,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   AHwe: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     if (!lvl.summon) return;
-    api.requestSummon(lvl.summon, caster.x, caster.y, caster.facing, caster.owner, caster.team, summonLife(lvl), caster.id, summonArt(def));
+    summonMany(api, caster, def, lvl.summon, caster.x, caster.y, summonedCount(lvl), summonLife(lvl));
   },
 
   // Blizzard — channelled: DataA waves of DataB damage in `area`, a second apart
@@ -4197,11 +4207,11 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   },
 
   // Summon Bear / Quilbeast / Hawk (Beastmaster) — one beast beside the caster.
-  ANsg: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
-  ANsq: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
-  ANsw: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
+  ANsg: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: summonedCount(lv(def, rank)), atPoint: false }),
+  ANsq: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: summonedCount(lv(def, rank)), atPoint: false }),
+  ANsw: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: summonedCount(lv(def, rank)), atPoint: false }),
   // Scout (Priestess) — summon a flying owl for vision.
-  AEst: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
+  AEst: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: summonedCount(lv(def, rank)), atPoint: false }),
   // Summon Lava Spawn (Firelord) — one lava spawn beside the caster, the Water Elemental's
   // way (instant order `slimemonster`; no target, see data/abilities.ts).
   // …and it comes apart as it fights (SimWorld.tickSplit).
@@ -4214,7 +4224,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     }
   },
   // Serpent Ward (Shadow Hunter) — a stationary attack ward at the point.
-  AOwd: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true }, ctx),
+  AOwd: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: summonedCount(lv(def, rank)), atPoint: true }, ctx),
   // Tornado (Naga, ult) — a roaming tornado at the point, which nothing can hurt (SimUnit.tornado).
   ANto: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true, tornado: true }, ctx),
   // Pocket Factory (Tinker) — a factory thrown to the point, which makes Clockwerk Goblins until
@@ -4238,7 +4248,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     });
   },
   // Phoenix (Blood Mage, ult) — summon a phoenix beside the caster.
-  AHpx: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
+  AHpx: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: summonedCount(lv(def, rank)), atPoint: false }),
   // Vengeance (Warden, ult) — "Creates a powerful avatar that summons invulnerable spirits
   // from nearby corpses to attack your enemies" (Ubertip). It is a SUMMON, and the data says
   // exactly what of: `Esv1 "Number of Summoned Units"` = 1 of `UnitID1 = espv`, the Avatar of
@@ -4250,7 +4260,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // Its birth is `Missileart = …\SpiritOfVengeance\SpiritOfVengeanceBirthMissile.mdl` and
   // the Avatar leaves on `Targetart` (feralspiritdone), which summonArt reads via
   // `[BEsv] Effectart`.
-  AEsv: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: 1, atPoint: false }),
+  AEsv: (api, caster, def, rank) => summonSpell(api, caster, def, rank, { count: summonedCount(lv(def, rank)), atPoint: false }),
 
   // Mirror Image (Blademaster) — conjure illusions (copies of the caster's type).
   // Mirror Image (Blademaster) — the whole ability is a staged shuffle (the caster
@@ -4578,7 +4588,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // Monster Lure (`AImo`) — "Creates a ward that draws nearby creeps to it." `UnitID1` = nlur,
   // DataA "Number of Lures" = 1, Dur1 60, and the ward is placed WHERE YOU CLICK (Rng1 500).
   // The drawing itself is the lure unit's own business, not the item's.
-  AImo: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: 1, atPoint: true }, ctx),
+  AImo: (api, caster, def, rank, ctx) => summonSpell(api, caster, def, rank, { count: summonedCount(lv(def, rank)), atPoint: true }, ctx),
 
   // Goblin Land Mines (`AIpm`, "ItemPlaceMine") — `UnitID1` = nglm, dropped at the clicked
   // point and permanent (no Dur1) until something walks into it.

@@ -246,6 +246,60 @@ console.log("\nthe AUTHORITY charges EVERY placement at the click, shift-queued 
   w.orderQueue.length = 0;
 }
 
+console.log("\na BUILDING with a Builds list takes the order and buys nothing (The Phoenix Flames)");
+{
+  // Its script hears the order and hands it to a dummy Peasant, which pays: so the building
+  // raises the event, is charged nothing, and is never set walking.
+  const { Authority } = require(join(REPO, ".sim-build", "src", "game", "authority.js"));
+  const def = { id: "h00A", goldCost: 150, lumberCost: 50 };
+  const registry = { get: (id) => (id === "h00A" ? def : undefined) };
+  const auth = new Authority(world, registry, {}, { builds: () => ["h00A"] }, {});
+  const noted = [];
+  const note = world.noteOrder;
+  world.noteOrder = (id, orderId, kind, x, y) => noted.push([id, orderId, kind, x, y]);
+  world.initStash(7, 500, 150);
+  const base = worker({ owner: 7, typeId: "h007", building: { constructionLeft: 0, queue: [] } });
+  const at = [56 * CELL, 8 * CELL];
+  const H00A = 0x68303041; // 'h00A'
+  const cmd = { c: "build", unitId: base.id, defId: "h00A", x: at[0], y: at[1], queued: false };
+  check("the order is taken", auth.execute(7, cmd), true);
+  check("…heard as a point order whose id is the structure", noted, [[base.id, H00A, "point", ...at]]);
+  check("…for nothing, and nothing is pending on it", [world.stashOf(7).gold, world.stashOf(7).lumber, base.buildPending], [500, 150, null]);
+  base.building.constructionLeft = 5;
+  check("not while it is still going up itself", auth.execute(7, cmd), false);
+  base.building.constructionLeft = 0;
+  world.stashOf(7).gold = 100;
+  check("nor when the player cannot pay for it", auth.execute(7, cmd), false);
+  world.stashOf(7).gold = 500;
+  // …and the script's own half: the dummy is told by rawcode, pays, and reads as busy.
+  const dummy = worker({ owner: 7, typeId: "h008" });
+  check("a script's point order by rawcode is a build", auth.issueUnitOrder(dummy.id, H00A, "", "point", at[0], at[1], 0), true);
+  check("…which the dummy pays for", [world.stashOf(7).gold, dummy.buildPending?.defId], [350, "h00A"]);
+  check("…and its current order is the structure's id", auth.currentOrderId(dummy.id), H00A);
+  world.noteOrder = note;
+}
+
+console.log("\nautoharvestgold / autoharvestlumber: a worker sent to find its own work");
+{
+  const { Authority } = require(join(REPO, ".sim-build", "src", "game", "authority.js"));
+  const w3 = new SimWorld(grid, 1, { get: () => undefined });
+  const auth = new Authority(w3, { get: () => undefined }, {}, { builds: () => [] }, {});
+  const u = worker({ owner: 0 });
+  world.units.delete(u.id);
+  w3.units.set(u.id, u);
+  const send = (s) => auth.issueUnitOrder(u.id, 0, s, "immediate", 0, 0, 0);
+  check("with no mine and no tree, both are refused", [send("autoharvestgold"), send("autoharvestlumber")], [false, false]);
+  const dry = w3.addMine(1024 + 200, 1024, 0);
+  const near = w3.addMine(1024 + 400, 1024, 5000);
+  w3.addMine(1024 - 700, 1024, 5000);
+  const tree = w3.addTree(1024, 1024 + 300);
+  w3.addTree(1024, 1024 + 700);
+  check("gold: the nearest mine that still has any", [send("autoharvestgold"), u.order, u.resKind, u.resId], [true, "harvest", "gold", near.id]);
+  check("lumber: the nearest tree", [send("autoharvestlumber"), u.order, u.resKind, u.resId], [true, "harvest", "lumber", tree.id]);
+  u.worker = null;
+  check("a unit that gathers nothing refuses", send("autoharvestgold"), false);
+}
+
 console.log("\na hall is held off the gold mine's mouth — HALL_MINE_DISTANCE, and who it binds");
 {
   // The rule is read off `UnitBalance.type`: TownHall, less undead and less ancient. See the constant in

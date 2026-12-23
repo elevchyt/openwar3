@@ -3,7 +3,7 @@ import type { UnitRegistry } from "../data/units";
 import type { AbilityRegistry } from "../data/abilities";
 import { isHarvestCode } from "../data/races";
 import { itemUseSlot, ORDER_IDS, orderIdToString, orderStringToId, SPECIAL_ORDERS } from "../jass/orders";
-import { intToRawcode } from "../jass/lexer";
+import { intToRawcode, rawcodeToInt } from "../jass/lexer";
 import type { TechRegistry } from "../data/techtree";
 import type { UpgradeRegistry } from "../data/upgrades";
 import type { Command } from "./commands";
@@ -327,6 +327,12 @@ export class Authority {
         const u = this.sim.units.get(unitId);
         return !!u && this.objectOrder(u.owner, unitId, intToRawcode(orderId));
       }
+      // …and at a POINT it is a structure for a builder to raise there. Its ISSUED-order event is
+      // the build command's own (notePlayerOrder).
+      if (kind === "point" && orderId >= RAWCODE_MIN) {
+        const typeId = intToRawcode(orderId);
+        if (this.registry.get(typeId)) return this.issueBuildOrder(unitId, typeId, x, y);
+      }
     }
     // A cargo order first, BEFORE castOrder: the carrier's own Load/Unload are abilities with
     // exactly these order strings (Slo3/Sdro), so a ship told to "load" would otherwise be
@@ -403,6 +409,8 @@ export class Authority {
     } else {
       if (s === "stop") (this.sim.stop(unitId), (ok = true));
       else if (s === "holdposition") ok = this.sim.issueHold(unitId);
+      else if (s === "autoharvestgold") ok = this.sim.issueAutoHarvest(unitId, "gold");
+      else if (s === "autoharvestlumber") ok = this.sim.issueAutoHarvest(unitId, "lumber");
     }
     if (ok) {
       // "A normal order clears the queue" (fact 68, see queueUnitOrder), a script's as a player's.
@@ -848,6 +856,10 @@ export class Authority {
       case "patrol":
         this.sim.noteOrder(id, ORDER_IDS.patrol, "point", o.x, o.y, 0);
         break;
+      // A build order's id IS the structure's rawcode, aimed at the site.
+      case "buildnew":
+        this.sim.noteOrder(id, rawcodeToInt(o.defId), "point", o.x, o.y, 0);
+        break;
       case "attack":
         this.sim.noteOrder(id, ORDER_IDS.attack, "target", 0, 0, o.targetId);
         break;
@@ -987,6 +999,11 @@ export class Authority {
     if (!u) return 0;
     // A stunned or paused unit reports 851973, whatever it was doing (SPECIAL_ORDERS.stunned).
     if (u.stunned || u.paused) return SPECIAL_ORDERS.stunned;
+    // A builder is under its build order from the click until the structure is done, not idle while
+    // it hammers. Read off a script, not measured: The Phoenix Flames raises everything with dummy
+    // Peasants and removes, every second, each one whose current order has no name.
+    const raising = u.buildPending?.defId ?? (u.constructing ? this.sim.units.get(u.constructing)?.typeId : undefined);
+    if (raising) return rawcodeToInt(raising);
     switch (u.order) {
       case "move":
       case "follow":
@@ -1239,6 +1256,15 @@ export class Authority {
         // in full (SimWorld.clearQueue / refundPendingBuild / dropBlockedBuilds).
         const stash = this.sim.stashOf(payer);
         if (stash.gold < def.goldCost || stash.lumber < def.lumberCost) return false;
+        // A BUILDING with a `Builds` list of its own takes the order and can never walk to the
+        // site, so nothing is bought: the order is the whole of it, and the map's script raises
+        // the structure from there (The Phoenix Flames' Supply Base, whose trigger hands the same
+        // order to a dummy Peasant — which pays). Charged here too, the dummy could not afford it.
+        if (worker.building) {
+          if (worker.building.constructionLeft > 0) return false;
+          this.notePlayerOrder(cmd.unitId, { kind: "buildnew", defId: cmd.defId, x: cmd.x, y: cmd.y, gold: 0, lumber: 0, paid: false });
+          return true;
+        }
         stash.gold -= def.goldCost;
         stash.lumber -= def.lumberCost;
         // The cost rides on the order so the sim can refund it if the build is abandoned — but
