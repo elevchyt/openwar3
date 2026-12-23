@@ -130,6 +130,66 @@ for (const [type, id] of [["Hmkg", "AHav"], ["Edem", "AEme"], ["Nalc", "ANcr"], 
   run(w, 1);
   check("a Healing Wave begun just before finds him at the other end, and goes on from him", sent && by(mk, foot) && mk.hp > 300 && foot.hp > 150, [sent, mk.hp, foot.hp]);
 }
+// ── no missile goes after him ───────────────────────────────────────────────────────────────────
+for (const [far, what] of [[5000, "far"], [1500, "near"]]) for (const when of [0.9, 0.2]) {
+  const w = S.world();
+  const foot = spawn(w, "hfoo", far, 1000, 0, IDLE);
+  const mk = hero(w, "Hmkg", 1000, 1000);
+  const foe = learned(hero(w, "Hmkg", 1500, 1300, 1));
+  run(w, 0.1);
+  staff(w, mk, foot);
+  const hp = mk.hp;
+  let sent = false, flew = false;
+  for (let t = 0; t < 5; t += S.DT) {
+    if (!sent && mk.portalLeft < when) sent = w.issueCast(foe.id, "AHtb", mk.id);
+    if (mk.portalLeft > 0) flew ||= w.projectiles.size > 0;
+    w.tick(S.DT);
+  }
+  // 0.9 s before he goes the hammer (0.4 s of Cast Point) is in the air; 0.2 s before, it is in the hand.
+  if (when < 0.4) check(`a Storm Bolt still in the hand as he leaves for somewhere ${what} does not hit him`, sent && !flew && by(mk, foot) && mk.hp >= hp, [sent, flew, mk.hp, hp]);
+  else check(`a Storm Bolt in the air as he leaves for somewhere ${what} does not follow him`, sent && flew && by(mk, foot) && mk.hp >= hp && !mk.stunned, [sent, flew, mk.hp, hp]);
+}
+for (const id of ["hrif", "ucry"]) {
+  const w = S.world();
+  const foot = spawn(w, "hfoo", 5000, 1000, 0, IDLE);
+  const mk = hero(w, "Hmkg", 1000, 1000);
+  const shooter = spawn(w, id, 1500, 1000, 1);
+  run(w, 0.1);
+  staff(w, mk, foot);
+  w.issueAttack(shooter.id, mk.id);
+  while (mk.portalLeft > 0) w.tick(S.DT);
+  const landed = mk.hp;
+  shooter.weapons = []; shooter.weapon = null; // whatever is in the air already, and no more
+  run(w, 8);
+  check(`nothing ${id} had in the air follows him (${w.projectiles.size} left)`, by(mk, foot) && mk.hp >= landed, [landed, mk.hp]);
+}
+// ── an item pressed under the staff ends it ─────────────────────────────────────────────────────
+{
+  const w = S.world();
+  const foot = spawn(w, "hfoo", 5000, 5000, 0, IDLE);
+  const pal = learned(hero(w, "Hpal", 1000, 1000));
+  give(pal, "pnvu");
+  run(w, 0.1);
+  staff(w, pal, foot);
+  run(w, 1);
+  const slot = pal.inventory.findIndex((h) => h?.itemId === "pnvu");
+  check("a Potion of Invulnerability may be drunk while the staff runs", w.itemReadyError(pal.id, slot) === null && w.useItem(pal.id, slot, 0, pal.x, pal.y), w.itemReadyError(pal.id, slot));
+  run(w, 4);
+  check("…it works, and the teleport is lost with the staff's cooldown", pal.invulnerable && !pal.portalLeft && by(pal, { x: 1000, y: 1000 }) && !w.isTeleportTarget(foot.id) && pal.inventory.some((h) => h?.itemId === "stel" && h.cooldownLeft > 0), [pal.invulnerable, pal.portalLeft, pal.x]);
+  const pal2 = learned(hero(w, "Hpal", 1000, 3000));
+  run(w, 0.1);
+  staff(w, pal2, foot);
+  run(w, 1);
+  const shield = w.issueCast(pal2.id, "AHds");
+  run(w, 2.5);
+  check("a Divine Shield leaves it running, and he arrives with it on", shield && by(pal2, foot) && pal2.invulnerable, [shield, pal2.x, pal2.invulnerable]);
+  spawn(w, "htow", 1000, 5400, 0, IDLE);
+  const am = hero(w, "Hamg", 3000, 1000);
+  give(am, "stwp"); give(am, "pnvu");
+  w.useItem(am.id, am.inventory.findIndex((h) => h?.itemId === "stwp"), 0, am.x, am.y);
+  run(w, 1);
+  check("under a Town Portal nothing may be pressed", !w.useItem(am.id, am.inventory.findIndex((h) => h?.itemId === "pnvu"), 0, am.x, am.y) && am.portalLeft > 0);
+}
 // ── Stone Form ──────────────────────────────────────────────────────────────────────────────────
 {
   const N = 200;

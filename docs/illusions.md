@@ -164,7 +164,8 @@ other `*BestowAuras` switches (invisible, polymorphed, burrowed, animated, flyin
 
 ### Levelling
 
-**A Mirror Image earns its own experience off its hero's kills** (`imageXp`): the same amount, on
+**A Mirror Image goes up a level WITH its hero, stats and all.** The two only part when one kill is
+worth more than a level: it earns its own experience off its hero's kills (`imageXp`), the same amount, on
 its own bar, with its own "+N", taking nothing from his — and at most ONE level a kill, what is
 over being lost. A level-1 Blademaster who kills a level-10 creep (+800) is 3 and his image 2; the
 next puts them at 5 and 3; after seven, 10 and 8 ("Everything about Wand of Illusion", 1:04-1:42).

@@ -20645,10 +20645,12 @@ export class SimWorld {
     //
     // …unless a TELEPORT is what took it: a Healing Wave and a Chain Lightning begun on a hero just
     // before his staff carries him off find him at the other end, and the wave goes on from there
-    // ("Everything about Staff of Teleportation", 6:18-7:26). A Blink is still held to the buffer.
+    // ("Everything about Staff of Teleportation", 6:18-7:26). A Blink is still held to the buffer. And a spell that THROWS something never goes
+    // after him, however near he lands: no missile follows a unit that teleports (missileDisjointed).
     if (pc.targetId) {
       const t = this.units.get(pc.targetId);
-      if (t && (t.portalJumps ?? 0) === (pc.targetJumps ?? 0) && this.castGap(u, t.x, t.y, t) > pc.range + SPELL_CAST_RANGE_BUFFER()) {
+      const jumped = !!t && (t.portalJumps ?? 0) !== (pc.targetJumps ?? 0);
+      if (t && (jumped ? this.fliesAtTarget(def, pc) : this.castGap(u, t.x, t.y, t) > pc.range + SPELL_CAST_RANGE_BUFFER())) {
         this.stop(u.id);
         return;
       }
@@ -20901,13 +20903,18 @@ export class SimWorld {
     if (perHead) this.flareStrike(u, (def.levelData[Math.min(pc.rank, def.levelData.length) - 1]?.cost ?? 0) + Math.max(0, manaBefore - u.mana));
   }
 
+  /** Is this cast delivered by a MISSILE at its target (Storm Bolt, Death Coil)? */
+  private fliesAtTarget(def: AbilityDef, pc: PendingCast): boolean {
+    return def.target === "unit" && !!def.missileArt && !def.lightning.length && pc.targetId > 0 && !MISSILE_COMES_BACK.has(def.code) && !MISSILE_COMES_LAST.has(def.code);
+  }
+
   private deliverCast(u: SimUnit, def: AbilityDef, pc: PendingCast): void {
     // A row that strings a LIGHTNING is delivered by the bolt, not by a missile: `[AOcl]`
     // (and its `ACcl`/`AIcl` twins) also names `Missileart = LightningBoltMissile.mdl`, but
     // the game throws no orb — the CLPB/CLSB ribbon IS the spell (docs/spell-fx.md), and
     // launching the missile drew a Far Seer-looking projectile ahead of the chain and held
     // the whole chain back until it landed.
-    if (def.target === "unit" && def.missileArt && !def.lightning.length && pc.targetId && !MISSILE_COMES_BACK.has(def.code) && !MISSILE_COMES_LAST.has(def.code)) {
+    if (this.fliesAtTarget(def, pc)) {
       // Travelling spell (Storm Bolt, Death Coil): the effect fires on impact.
       this.spawnSpellProjectile(u, pc.targetId, def, pc.rank);
       return;
@@ -35019,7 +35026,8 @@ export class SimWorld {
     // quoted in full at SimUnit.portalLeft. Here rather than only in `itemReadyError` because
     // this is the door the AUTHORITY calls (it does not ask the error first), so a command off
     // the wire would otherwise walk straight past the lock the order path already has.
-    if (u.portalLeft > 0) return false;
+    // The STAFF's caster may: that is a wait like any channel, and the press ends it (pressItem).
+    if (u.portalLeft > 0 && !this.isStaffCaster(u.id)) return false;
     // …nor a stunned or sleeping unit, for the same reason at the same door (itemsLocked).
     if (this.itemsLocked(u)) return false;
     const held = u.inventory[slot];
@@ -35031,7 +35039,7 @@ export class SimWorld {
     // walk to the edge of the site and raise it (issueItemBuild, issue #190).
     if (!targetId && !itemTarget) {
       const build = this.itemBuildAbility(held);
-      if (build) return this.issueItemBuild(u, slot, build, x, y);
+      if (build) return u.portalLeft > 0 ? false : this.issueItemBuild(u, slot, build, x, y);
     }
     // Aimed at an ITEM — the click on an inventory button while this one is being aimed, the
     // scroll's own included (a double-click). The game lets a unit-target ability be aimed at a
@@ -35063,11 +35071,11 @@ export class SimWorld {
       if (this.itemUseError(unitId, slot, targetId, true) !== null) return false;
       const t = this.units.get(targetId);
       const reach = this.itemAimReach(held);
-      if (t && reach > 0 && Math.hypot(t.x - u.x, t.y - u.y) > reach + u.radius + t.radius) return this.issueUseItemWalk(u, slot, t);
+      if (t && reach > 0 && Math.hypot(t.x - u.x, t.y - u.y) > reach + u.radius + t.radius) return u.portalLeft > 0 ? false : this.issueUseItemWalk(u, slot, t); // …and one who waits on a staff walks nowhere
     } else if (!targetId) {
       // …and aimed at a SPOT it cannot reach: the same walk, to the point (issueUseItemWalkTo).
       const reach = this.itemPointReach(held, u, x, y);
-      if (reach > 0 && Math.hypot(x - u.x, y - u.y) > reach + u.radius) return this.issueUseItemWalkTo(u, slot, x, y);
+      if (reach > 0 && Math.hypot(x - u.x, y - u.y) > reach + u.radius) return u.portalLeft > 0 ? false : this.issueUseItemWalkTo(u, slot, x, y);
     }
     // The channel this press will break, read BEFORE the item works: an item that starts a
     // channel of its own (the Town Portal's wait) must not be mistaken for the one it ended.
@@ -35134,6 +35142,11 @@ export class SimWorld {
     // down exactly as a stun tears it down (interruptForStun), and its field and drain with it
     // (tickSpellFields / tickDrains read the order). A press made DURING a Town Portal never
     // gets here: nothing may be pressed during one (the `portalLeft` refusal in useItem).
+    //
+    // The wait on a STAFF OF TELEPORTATION goes the same way: a Potion of Invulnerability drunk
+    // under it works and the teleport is lost (the developer, off the real game). A Divine Shield
+    // is no order and leaves it running (castUseError).
+    const waited = u.portalLeft;
     const breakChannel = () => {
       if (!channel || u.pendingCast !== channel || u.order !== "cast") return;
       this.clearCast(u); // interrupted mid-channel → SPELL_ENDCAST
@@ -35195,6 +35208,8 @@ export class SimWorld {
     // has already arrived, and spent it, by now.
     this.consumeItemUse(u, slot, def, lvl?.cooldown || 0, ad.code !== "AItp");
     if (seconds <= 0) breakChannel();
+    // Not a teleport this very press has just begun: that one starts from the full wait.
+    if (waited > 0 && u.portalLeft > 0 && u.portalLeft <= waited) this.endTeleport(u);
     // A PRESSED ITEM SOUNDS, and it sounds the way a cast does. An item's active is an
     // ability, so the same event a spell raises is raised here and the renderer walks the
     // one chain it already has for a cast (mapViewer, drainFxCastFires): the caster
@@ -35676,7 +35691,7 @@ export class SimWorld {
     // Mid-Town-Portal: nothing may be pressed at all. Silent, in the shape `castUseError` uses
     // for a morphing unit — WC3 greys the button rather than saying anything, so there is no
     // line to borrow. `useItem` refuses it too; this is the half that lets the CARD know.
-    if (u.portalLeft > 0) return SILENT_REFUSAL;
+    if (u.portalLeft > 0 && !this.isStaffCaster(u.id)) return SILENT_REFUSAL; // a staff's caster may (pressItem)
     // Stunned or asleep: the same silence the command card's spells get (castUseError) — the
     // game greys the button rather than saying anything, so there is no line to borrow.
     if (this.itemsLocked(u)) return SILENT_REFUSAL;

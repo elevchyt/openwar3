@@ -33,6 +33,10 @@ const hero = (w, id, x, y, owner, over) => spawn(w, id, x, y, owner, { isHero: t
   w.spawnIllusion(bm, 0, 0, bm.id, 300, 0, { duration: 60, dealt: 0, taken: 2, abilityId: "AOmi", mana: 0 }, true);
   const [req] = w.drainSummonRequests();
   w.initIllusion(image, bm.id, req.illusion);
+  const hp0 = image.maxHp, agi0 = image.agi;
+  w.gainXp(bm, 200);
+  check("a hero who gains a level takes his Mirror Image up with him, stats and all", bm.level === 2 && image.level === 2 && image.xp === bm.xp && image.maxHp === bm.maxHp && image.maxHp > hp0 && image.agi === bm.agi && image.agi > agi0, [bm.level, image.level, bm.maxHp, image.maxHp, bm.agi, image.agi]);
+  bm.level = image.level = 1; bm.xp = image.xp = 0;
   w.gainXp(bm, 800);
   check("+800: the hero is level 3 and his Mirror Image level 2", bm.level === 3 && image.level === 2, [bm.level, image.level]);
   w.gainXp(bm, 800);

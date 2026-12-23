@@ -29,11 +29,18 @@ footage; every value still comes out of the player's own tables.
 - A disable on the **target** of a Staff of Teleportation does not stop it; one on the caster does
   (that half is ours, no footage shows it).
 - A melee unit whose weapon truly reaches 128 **hits across a cliff**. Everything shorter cannot.
-- Mirror Images show their own level and no longer follow the hero's experience bar.
+- A Mirror Image still levels with its hero, but at most ONE level a kill: a kill worth two leaves it
+  one behind. It used to jump the whole way with him.
+
+## Settled by the developer, off the real game
+
+- No missile follows a unit that teleports: not one in the air (`missileDisjointed`), nor a spell's
+  still in the hand as it goes (`tickCast`).
+- A Potion of Invulnerability drunk while a Staff of Teleportation runs works and ENDS the teleport; a
+  Divine Shield does not. We take it for every pressed item, as items break any other channel.
 
 ## Not settled by the footage
 
-- Whether a missile follows a hero who teleports out from under it (Staff, 7:28).
 - Why a Siege Engine fails uphill against a building where a Mountain Giant does not.
 - Whether a Mirror Image copies the hero's CURRENT hit points. We assume so, as the Wand does.
 - The reach over which Stone Form looks for land (128) and how far a Lava Spawn throws its split

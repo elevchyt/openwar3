@@ -1071,6 +1071,7 @@ export class PlusCaster {
     // without this a chooser running twice a second starts Starfall forever and finishes it
     // never (docs/melee-ai.md).
     if (u.order === "cast") return false;
+    if (u.portalLeft > 0) return false; // …nor one waiting on a staff, which an Avatar would end
     if (u.isPeon || u.order === "harvest" || u.order === "return" || u.order === "repair") return false;
     if (u.constructing || u.repair) return false;
     return true;
