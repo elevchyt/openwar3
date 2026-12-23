@@ -42,9 +42,11 @@ export type TargetRule =
   | { kind: "notCasting"; code: string; error: string }
   /** The target may not be a summoned unit — an illusion counts, being a summon in every reading
    *  the sim makes of one. */
-  | { kind: "notSummon"; error: string }
+  | { kind: "notSummon"; error: string; copies?: boolean } // `copies`: an illusion is let through
   /** The target MUST be a summoned unit (on a summon clock). */
   | { kind: "summonOnly"; error: string }
+  /** Something that can walk or fly at all: not a burrowed Fiend, not a Gargoyle in Stone Form. */
+  | { kind: "moveable"; error: string }
   /** The target is IMMUNE TO MORPH EFFECTS — it carries a Ghost (`Agho`, or `Aeth` Ghost
    *  (Visible)) whose DataA "Immune to Morph Effects" is set (world.ts GHOST_BODY). */
   | { kind: "notMorphImmune"; error: string }
@@ -148,7 +150,7 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // a kill that pays nothing. Liquipedia (Alchemist): "Can not target summoned units." Its other
   // rule is the creep cap: "Transmute cannot be used on Heroes, or creeps above level
   // <ANtm,DataC1>" — the hero half is the row's own `nonhero`, the level half is DataC (= 5).
-  ANtm: [notSummon("Notsummoned"), creepLevel(2)],
+  ANtm: [{ kind: "notSummon", error: "Notsummoned", copies: true }, creepLevel(2)],
   // The staves — Staff of Preservation (`ANpr`) and Staff of Sanctuary (`ANsa`): "Cannot target
   // summoned units." (Liquipedia, both pages). A Water Elemental has no home to be sent to.
   ANpr: [notSummon("Notsummoned")],
@@ -159,6 +161,7 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // the Spell Breaker's own card and on the Gloves of Spell Mastery (`AIcm`, code `Acmg`) alike.
   // `Needsummoned` = "Must target summoned units." — the positive line, not `Notsummoned`.
   // `Nch1` "Maximum Creep Level" (DataA) is declared for `ANch,ACch,Acmg` in AbilityMetaData.
+  Aens: [{ kind: "moveable", error: "Targetmoveable" }], // "Must target moveable units." ("Everything about Ensnare", 2:29)
   Acmg: [summonOnly("Needsummoned"), creepLevel(0)],
 
   // ── creep level caps ──────────────────────────────────────────────────────────────────────

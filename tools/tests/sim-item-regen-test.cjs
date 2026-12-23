@@ -24,6 +24,7 @@ function unit(over = {}) {
     // the fields it reads.
     inventory: [], weapons: [], abilities: [], typeId: "hfoo", level: 1, baseMaxHp: 1000, baseMaxMana: 500,
     baseHpRegen: 0, baseManaRegen: 0, baseArmor: 0, armor: 0, baseSpeed: 270, speed: 270,
+    magicReduction: 0, magicTaken: 1, // what a burn's tick asks of the body it burns
     ...over,
   };
   world.units.set(u.id, u);

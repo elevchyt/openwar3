@@ -34,6 +34,8 @@ function harness(units) {
   const log = { buffs: [], damage: [], heals: [], effects: [], bolts: [], boltStops: [], waves: [], transmutes: [] };
   const api = {
     rng: () => 0.5,
+    sees: () => true,
+    blastDamage: (t, amount) => log.damage.push({ id: t.id, amount }),
     getUnit: (id) => units.find((u) => u.id === id),
     unitsInArea: () => units,
     hostile: (a, b) => a.team !== b.team,
@@ -534,14 +536,14 @@ const round = (n) => Math.round(n * 1000) / 1000;
     check("…and never a Hero", l2.transmutes, []);
   }
   {
-    // …nor a SUMMON or an ILLUSION (issue #204): neither has a price to melt down, and the
-    // order refuses both with `Notsummoned` (TARGET_RULES, sim/targetRules.ts).
+    // …nor a SUMMON (issue #204): the order refuses it with `Notsummoned` (TARGET_RULES,
+    // sim/targetRules.ts). An ILLUSION melts for nothing — a refusal would say which is the copy.
     const summon = unit({ id: 4, team: 1, isSummon: true });
     const image = unit({ id: 5, team: 1, isIllusion: true });
     const { api: a3, log: l3 } = harness([caster, summon, image]);
     SPELL_HANDLERS.ANtm(a3, caster, def({ code: "ANtm", data: [1.25, 0, 5, 1] }), 1, { targetId: 4, x: 0, y: 0 });
     SPELL_HANDLERS.ANtm(a3, caster, def({ code: "ANtm", data: [1.25, 0, 5, 1] }), 1, { targetId: 5, x: 0, y: 0 });
-    check("…nor a summon or an illusion", l3.transmutes, []);
+    check("…nor a summon, and an illusion for nothing", l3.transmutes.map((x) => [x.id, x.goldFactor]), [[5, 0]]);
     const { targetRulesOf } = require(join(REPO, ".sim-build", "src", "sim", "targetRules.js"));
     check("…and the order says why", targetRulesOf("ANtm").find((r) => r.kind === "notSummon")?.error, "Notsummoned");
   }

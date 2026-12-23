@@ -230,6 +230,9 @@ export interface SimProjectile extends MissileFlight {
    *  the shot MISSES (see missileDisjointed). Undefined on the artillery/wave shots, which have
    *  no target. */
   targetTeleports?: number;
+  /** The form the target stood in as a NET was thrown at it: changed, and the net has nothing to
+   *  hold (missileDisjointed). Undefined for every other missile. */
+  targetForm?: string;
   /** Set the moment the target is LOST mid-flight — it went invisible to the shooter's side,
    *  was teleported, or climbed into a hold: where it was last seen. The missile stops homing (`targetId` is cleared), flies on to this spot and
    *  dissipates there with nothing delivered — see missileDisjointed. */
@@ -5646,8 +5649,8 @@ export class SimWorld {
    * UPKEEP: the share of MINED gold that reaches this player's bank — "a tax on your Gold mining
    * that is automatically deducted from all Gold you gather" (classic.battle.net/war3/basics/
    * upkeep.shtml), by the band its food used is in (gameplayConstants `upkeepBands`: 100 %,
-   * 70 %, 40 %, or the map's own). Only what is DUG: a bounty, a pawned item or a Transmute is
-   * not taxed. Neutral owners pay none. LUMBER has a band rate too (`UpkeepLumberTax`), zero
+   * 70 %, 40 %, or the map's own). What is DUG, and what a Pillage or a
+   * Transmute brings in (the live game's own boards); a bounty or a pawned item is not taxed. Neutral owners pay none. LUMBER has a band rate too (`UpkeepLumberTax`), zero
    * in the stock game and so taxing nothing unless the map states one.
    */
   private upkeepShare(player: number, res: "gold" | "lumber" = "gold"): number {
@@ -10395,7 +10398,9 @@ export class SimWorld {
     const gold = Math.max(0, Math.round((def?.goldCost ?? 0) * goldFactor));
     const lumber = Math.max(0, Math.round((def?.lumberCost ?? 0) * lumberFactor));
     const stash = this.stashOf(caster.owner);
-    stash.gold += gold;
+    // Upkeep takes its share of this too, though the number that floats up is the whole of it: one
+    // unit banks 280, 196 and 112 at food 50, 51 and 81 ("Everything about Transmute", 1:29-4:04).
+    stash.gold += gold * this.upkeepShare(caster.owner);
     stash.lumber += lumber;
     this.floatCredit("gold", gold, caster.owner, target);
     this.floatCredit("lumber", lumber, caster.owner, target);
@@ -10549,6 +10554,7 @@ export class SimWorld {
     // Taken before the body changes: morphUnit re-derives immunity off the new ability list.
     const wasImmune = u.magicImmune;
     if (to !== u.typeId) this.morphUnit(u, to);
+    if (def.code === "Amil") this.keepAim(u);
     // A PAID morph is a unit being bought, and it arrives with the mana a bought one is born
     // with — UnitBalance `mana0`, 0 for the Destroyer against its pool of 400 — rather than a
     // share of the statue's: "Destroyers start with 0 mana" (Liquipedia, Destroyer), which is
@@ -11688,6 +11694,12 @@ export class SimWorld {
     return true;
   }
 
+  /** A net in the air stays on a body that changed type without changing FORM: a Berserker made of a
+   *  Head Hunter by research, a Peasant armed ("Everything about Ensnare", 1:22, 3:02). */
+  private keepAim(u: SimUnit): void {
+    for (const p of this.projectiles.values()) if (p.targetId === u.id && p.targetForm !== undefined) p.targetForm = u.typeId;
+  }
+
   private applyUnitSwap(owner: number, upgradeId: string): void {
     const swap = this.tech?.unitSwapForUpgrade(upgradeId);
     if (!swap || !this.tech) return;
@@ -11703,7 +11715,10 @@ export class SimWorld {
     // 140/20, 2 food, 20 s), so a cancel after the swap still refunds what was paid.
     for (const u of this.units.values()) {
       if (u.owner !== owner || u.hp <= 0) continue;
-      if (u.typeId === swap.from) this.morphUnit(u, swap.to);
+      if (u.typeId === swap.from) {
+        this.morphUnit(u, swap.to);
+        this.keepAim(u);
+      }
       for (const job of u.building?.queue ?? []) if (job.kind === "unit" && job.unitId === swap.from) job.unitId = swap.to;
     }
   }
@@ -19382,10 +19397,16 @@ export class SimWorld {
           if (this.busyWithRite(target, rule.code)) return rule.error;
           break;
         case "notSummon":
+          if (rule.copies && target.isIllusion) break;
           if (target.isSummon || target.isIllusion) return rule.error;
           break;
         case "summonOnly":
-          if (target.summonLeft <= 0) return rule.error;
+          // A summon with no clock is one too: a Carrion Beetle can be taken. A resurrected Footman is
+          // on nobody's clock and nobody's summon ("Everything about Control Magic", 1:11, 2:38).
+          if (!target.isSummon && target.summonLeft <= 0) return rule.error;
+          break;
+        case "moveable":
+          if (!target.building && target.baseSpeed <= 0) return rule.error;
           break;
         case "notMorphImmune":
           if (target.ghostBody && target.abilities.some((a) => GHOST_BODY.has(a.code) && (this.abilityDefOf(a)?.levelData[0]?.data[0] ?? 0) >= 1)) return rule.error;
@@ -19699,6 +19720,9 @@ export class SimWorld {
     if (this.bellyFull(u, code)) return SILENT_REFUSAL;
     // …nor a second War Club with a tree already in hand (see clubInHand) — off the card too.
     if (this.clubInHand(u, code)) return SILENT_REFUSAL;
+    // …nor a net out of ethereal hands: a banished Raider's button is dark ("Everything about
+    // Ensnare", 1:52). The net alone — a Spirit Walker casts in Ethereal Form.
+    if (code === "Aens" && u.ethereal) return SILENT_REFUSAL;
     // …nor a night ability in daylight (see barredByDay) — greyed, so silent too.
     if (this.barredByDay(u, code)) return SILENT_REFUSAL;
     // A Sacrificial Pit already at a sacrifice — sending for an Acolyte, or training the Shade
@@ -19892,7 +19916,9 @@ export class SimWorld {
     // An enemy the caster's side cannot see is no target (`unseenEnemy`). The game has no line
     // for it, because nobody can click one.
     if (this.unseenEnemy(u, t)) return SILENT_REFUSAL;
-    return this.targetError(u, t, def.targetFlags, code) ?? this.replenishReachError(u, t, def, ab.level);
+    const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
+    return this.targetError(u, t, def.targetFlags, code) ?? this.replenishReachError(u, t, def, ab.level)
+      ?? (lvl && u.mana < lvl.cost + this.targetPrice(def, lvl, t.id) ? "Nomana" : null);
   }
 
   /** A Moon Well aimed BY HAND (Replenish's left button) reaches only as far as it pours:
@@ -19969,6 +19995,7 @@ export class SimWorld {
     if (this.bellyFull(u, code)) return false;
     // …and a second War Club with a tree still in hand (clubInHand) — off the card as well.
     if (this.clubInHand(u, code)) return false;
+    if (code === "Aens" && u.ethereal) return false; // …and a banished Raider's net
     // …and a night ability by day (barredByDay): the card's grey button, kept at the door.
     if (this.barredByDay(u, code)) return false;
     // Entangle pressed on a WALKING tree, which is the only card it is on (UPROOTED_ONLY).
@@ -19987,6 +20014,8 @@ export class SimWorld {
     // both on nothing. An `auto` cast lands here too and simply doesn't fire, which is exactly
     // what an autocast with no work to do should do.
     if (spawnsFromCorpse(code) && this.corpseRefusal(u, def, lvl, def.target === "point" ? x : u.x, def.target === "point" ? y : u.y)) return false;
+    // …nor what the target itself makes dearer than the bar (targetPrice).
+    if (this.targetPrice(def, lvl, targetId) > 0 && u.mana < lvl.cost + this.targetPrice(def, lvl, targetId)) return false;
     // The same door for a replenish with nobody to restore (see replenishRefusal) — the button
     // is told why in castUseError; everything else, the autocast included, simply doesn't fire.
     if (replenishRefusal(this.spellApi, u, def, ab.level)) return false;
@@ -20280,6 +20309,14 @@ export class SimWorld {
     return castCostOf(u, def, lvl);
   }
 
+  /** What THIS target adds to a cast's price. CONTROL MAGIC alone: `Cmg2` (DataB, 0.35) of the hit
+   *  points it has NOW on top of `Cost1` — so one too dear at full life can be had once it is hurt
+   *  ("Everything about Control Magic", 0:11-1:31, six readings: 25 + 0.45 × hp on that build). */
+  private targetPrice(def: AbilityDef, lvl: AbilityLevel, targetId: number): number {
+    if (def.code !== "Acmg") return 0;
+    return Math.max(0, this.dataOf(lvl, 1, 0)) * Math.max(0, this.units.get(targetId)?.hp ?? 0);
+  }
+
   /** Drive a pending cast through its lifecycle (see PendingCast): approach + face
    *  → wind up → fire (commit mana/cooldown) → channel or backswing → resume. */
   private tickCast(u: SimUnit, dt: number): void {
@@ -20401,7 +20438,7 @@ export class SimWorld {
       // Gate on affordability up front so the caster never winds up a spell it
       // can't pay for. Mana/cooldown are only COMMITTED at the effect (below), so
       // interrupting the wind-up cancels the spell for free.
-      if ((ab.cooldownLeft > 0 && !leavesForm(u.typeId, def)) || u.mana < lvl.cost) {
+      if ((ab.cooldownLeft > 0 && !leavesForm(u.typeId, def)) || u.mana < lvl.cost + this.targetPrice(def, lvl, pc.targetId)) {
         this.stop(u.id);
         return;
       }
@@ -20490,7 +20527,8 @@ export class SimWorld {
     if (!pc.committed) {
       // Asked before the effect flips the body: leaving a form is no cast for the clock.
       const leaving = leavesForm(u.typeId, def);
-      if (u.mana < lvl.cost || (ab.cooldownLeft > 0 && !leaving)) {
+      const cost = lvl.cost + this.targetPrice(def, lvl, pc.targetId);
+      if (u.mana < cost || (ab.cooldownLeft > 0 && !leaving)) {
         this.stop(u.id);
         return;
       }
@@ -20501,7 +20539,7 @@ export class SimWorld {
         this.stop(u.id);
         return;
       }
-      u.mana -= lvl.cost;
+      u.mana -= cost;
       if (!leaving) ab.cooldownLeft = lvl.cooldown;
     }
     pc.fired = true;
@@ -20720,7 +20758,8 @@ export class SimWorld {
     // replenishPulse): the video's one to six Ghouls cost her 8, 16, 24, 32, 40 and 40.
     const perHead = def.code in REPLENISH_BAR;
     if (!perHead) {
-      this.flareStrike(u, this.castCost(u, def, def.levelData[Math.min(pc.rank, def.levelData.length) - 1]));
+      const paid = def.levelData[Math.min(pc.rank, def.levelData.length) - 1];
+      this.flareStrike(u, this.castCost(u, def, paid) + (paid ? this.targetPrice(def, paid, pc.targetId) : 0));
       if (u.hp <= 0) return;
     }
     const manaBefore = u.mana;
@@ -21344,6 +21383,7 @@ export class SimWorld {
       // arrow is, so a spell missile carries the same two stamps an attack's does.
       sourceTeam: u.team,
       targetTeleports: t?.teleports ?? 0,
+      ...(def.code === "Aens" || def.code === "Aweb" ? { targetForm: t?.typeId } : {}),
     };
     this.missileCasters.set(u.id, u); // it lands as his even if he falls first (issue #350)
     this.projectiles.set(id, proj);
@@ -21763,8 +21803,7 @@ export class SimWorld {
     const caster = this.units.get(p.casterId);
     if (!caster) return;
     target.foodFree = true; // a soul taken, not a unit trained (SimUnit.foodFree)
-    this.changeUnitOwner(target, caster.owner, caster.team);
-    this.recomputeStats(target);
+    this.takeUnit(target, caster.owner, caster.team);
     const pass = { player: caster.owner, from: caster.id, to: target.id };
     this.possessed.push(pass);
     if (this.possessed.length > 64) this.possessed.splice(0, this.possessed.length - 64); // nobody draining (headless)
@@ -22196,6 +22235,7 @@ export class SimWorld {
       if (!this.techReg?.get(a.id).requiresTiers.some((t) => t.length)) continue;
       if (!this.techMeets(u.owner, a.id)) continue;
       this.morphUnit(u, into);
+      this.keepAim(u);
       return;
     }
   }
@@ -22376,7 +22416,7 @@ export class SimWorld {
     if (victim.building) {
       const def = this.unitReg?.get(becoming ?? victim.typeId);
       level = def?.level ?? level;
-      if (!miscGame("BuildingKillsGiveExp") && !(def ? def.weapons.length : victim.weapons.length)) return;
+      if (!miscGame("BuildingKillsGiveExp") && !(def ?? victim).weapons?.length) return;
     }
     let base = grantedXp(level, victim.isHero);
     // Half for a summon, in whole points — but a body ANIMATE DEAD stood up is worth all of it: an
@@ -25697,7 +25737,7 @@ export class SimWorld {
     dismissSummons: (owner, typeIds) => {
       const set = new Set(typeIds);
       for (const u of [...this.units.values()]) {
-        if (u.owner === owner && u.isSummon && u.hp > 0 && set.has(u.typeId)) this.unsummon(u);
+        if (u.owner === owner && u.isSummon && u.hp > 0 && set.has(u.typeId) && !this.changedHands.has(u.id)) this.unsummon(u);
       }
     },
     emitEffect: (art, x, y, targetId, life, attach, opts) => {
@@ -25756,7 +25796,13 @@ export class SimWorld {
     massTeleport: (caster, def, dest) => this.massTeleport(caster, def, dest),
     mirrorImage: (caster, def, rank) => this.startMirrorImage(caster, def, rank),
     inferno: (caster, def, rank, x, y) => this.startInferno(caster, def, rank, x, y),
-    changeOwner: (u, owner, team) => this.changeUnitOwner(u, owner, team),
+    changeOwner: (u, owner, team) => this.takeUnit(u, owner, team),
+    wipeStatus: (t) => {
+      t.doomed = null;
+      t.parasite = null;
+      t.buffs = t.buffs.filter((b) => b.sourceId === t.id && b.timeLeft === Infinity);
+      this.recomputeStats(t);
+    },
     techMeets: (player, id) => this.techMeets(player, id),
     possess: (casterId, targetId, seconds, def) => this.beginPossession(casterId, targetId, seconds, def.id),
     convert: (casterId, targetId, typeId, seconds, art) => {
@@ -25854,6 +25900,43 @@ export class SimWorld {
    *  that TAKE NO TARGET (Carrion Beetles, Raise Dead, Animate Dead) find
    *  their own body this way; `raised` is the same flag a raise or a Cannibalize sets, which
    *  is what stops two beetles climbing out of one Footman. */
+
+  /** Units an ability has TAKEN from somebody, ever: a Far Seer's recast leaves a wolf alone that was
+   *  stolen and won back (dismissSummons). */
+  private readonly changedHands = new Set<number>();
+
+  /**
+   * An ability takes a unit from its owner: Charm and the Scepter, Control Magic, Possession. What
+   * comes with it, off FunnyWarcraft3's "Everything about Charm" and "… Doom":
+   *
+   *  • its old owner's RESEARCHES, for the new owner's whole player (2:28-9:41: the buttons vanish off
+   *    his own buildings). Which ones is `UpgradeData.slk`'s `inherit` — "Transfer with Unit
+   *    Ownership" (WorldEditStrings WESTRING_GEVAL_GINH) — among the upgrades its type lists: a
+   *    Raider brings Ensnare and Pillage and no smith's level. It goes by the FORM taken (8:19): a
+   *    Druid of the Claw brings Mark of the Claw as an elf and not as a bear.
+   *  • a Kodo lets its meal out alive (1:41), and Doom is off ("Everything about Doom").
+   *
+   * Only these: a script's SetUnitOwner is not on the video and hands over the body alone.
+   */
+  private takeUnit(u: SimUnit, owner: number, team: number): void {
+    if (u.devouring > 0) {
+      const prey = this.units.get(u.devouring);
+      u.devouring = 0;
+      if (prey && prey.hp > 0) this.freePrey(prey, u);
+    }
+    if (u.doomed) {
+      u.doomed = null;
+      u.buffs = u.buffs.filter((b) => b.group !== "doom" && !b.group?.startsWith("doom:"));
+    }
+    if (u.owner >= 0 && owner >= 0 && u.owner !== owner && this.tech) {
+      for (const id of this.unitReg?.get(u.typeId)?.upgradesUsed ?? []) {
+        if (this.upgradeReg?.get(id)?.inherit) this.grantResearch(owner, id, this.tech.researchLevel(u.owner, id));
+      }
+    }
+    this.changedHands.add(u.id);
+    this.changeUnitOwner(u, owner, team);
+    this.recomputeStats(u);
+  }
 
   /** SetUnitOwner: hand a unit to another player (Charm, and the JASS native). The COLOUR
    *  has to move with it — a Charmed Knight fighting for the blue player is blue, and a
@@ -30092,6 +30175,12 @@ export class SimWorld {
       return b && b.host === t.devouredBy ? { x: b.x, y: b.y } : { x: t.x, y: t.y };
     }
     if (t.vanished && this.mirrorCasts.some((m) => m.casterId === t.id)) return { x: t.x, y: t.y };
+    // A NET is lost on a body that is no longer what it was thrown at: a form changed (Bear and Crow
+    // Form, Burrow, Stone and Destroyer Form, a Metamorphosis, Chemical Rage running out), an
+    // ethereal one, one thrown up by Impale. Not a Militia, nor a Head Hunter made a Berserker by
+    // research (`keepAim`). "Everything about Ensnare", 0:10-3:02 — the net only; no other missile
+    // was shown.
+    if (p.targetForm !== undefined && (p.targetForm !== t.typeId || t.ethereal || t.buffs.some((b) => b.group === IMPALE_AIR_GROUP))) return { x: t.x, y: t.y };
     // The rest — a gold mine, a build site, a Reincarnation's wait, a Soul Gem — still fizzle.
     if (isOffField(t)) return "fizzle";
     // "The target is invisible." `invisible` is the fade IN FORCE, not the Transition Time —
@@ -31449,7 +31538,17 @@ export class SimWorld {
     if (dealt <= 0 || !target.building || !this.hostile(attacker, target)) return;
     const lvl = this.passiveLevelData(attacker, "Asal");
     if (!lvl || !this.tech || this.tech.researchLevel(attacker.owner, "Ropg") <= 0) return;
-    this.stashOf(attacker.owner).gold += dealt * this.dataOf(lvl, 0, 0.5);
+    // …and what a blow is worth is a share of what the building COST: razed whole, a Great Hall
+    // (385/185) pays 192 gold and 92 lumber and a Ziggurat 75 and 25, whatever hit points either has;
+    // a creep hut or an Entangled Gold Mine, which cost nothing, pays nothing. UPKEEP taxes the gold
+    // and leaves the lumber: 192, 134, 76 at the three bands (FunnyWarcraft3, "Everything about
+    // Pillage", 0:05-5:46). No cap: a building repaired under the axe goes on paying.
+    const cost = this.unitReg?.get(target.typeId);
+    if (!cost || target.maxHp <= 0) return;
+    const share = (dealt / target.maxHp) * this.dataOf(lvl, 0, 0.5);
+    const stash = this.stashOf(attacker.owner);
+    stash.gold += share * (cost.goldCost ?? 0) * this.upkeepShare(attacker.owner);
+    stash.lumber += share * (cost.lumberCost ?? 0);
   }
 
   /**
@@ -32417,7 +32516,9 @@ export class SimWorld {
     // 0 for every physical type (immune to melee/pierce/siege) and ×1.66 from
     // Magic/Spells (issue #49, EtherealDamageBonus). A physical auto-attack thus
     // lands 0 on a banished unit — the melee simply can't hurt it.
-    if (target.ethereal) typeMult *= etherealDamageMultiplier(attackType);
+    // A LOCUST's bite is of the spell type and still takes nothing off an ethereal body, though the
+    // swarm goes for one all the same ("Everything about Locust Swarm", 2:40-3:14).
+    if (target.ethereal) typeMult *= attacker?.swarm ? 0 : etherealDamageMultiplier(attackType);
     if (attacker && !raising) typeMult *= this.armorClassBonus(attacker, target);
     // Berserk (Absk) and the like: the holder takes a fraction MORE damage from every source.
     let vuln = 0;

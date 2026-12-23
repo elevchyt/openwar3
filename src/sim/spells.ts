@@ -256,6 +256,9 @@ export interface SpellApi {
   massTeleport(caster: SimUnit, def: AbilityDef, dest: SimUnit): void;
   /** Change a unit's controller (Charm): new owner + team. */
   changeOwner(unit: SimUnit, owner: number, team: number): void;
+  /** Take every buff off a unit, the undispellable too, but what is its own for good (a wolf's
+   *  Permanent Invisibility). */
+  wipeStatus(t: SimUnit): void;
   /** SimWorld.techMeets — does `player` meet an id's `Requires`? */
   techMeets(player: number, id: string): boolean;
   /** Start a Possession (`Aps2`, `Apos`) of `seconds`. If it is held that long with both bodies
@@ -4064,7 +4067,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // keeps the abilities it could use before (keepAbilities).
   ANch: (api, caster, def, _rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t || t.isHero) return; // the level cap is a CREEP's, and `targetError` keeps it (creepLevel)
+    // The level cap is a CREEP's, and `targetError` keeps it (creepLevel): a player's Frost Wyrm and a
+    // Mountain Giant with no skin, both level 6, are charmed ("Everything about Charm", 2:10, 10:28).
+    if (!t || t.isHero) return;
     keepAbilities(api, t);
     t.foodFree = true; // taken, not trained: it eats no food (SimUnit.foodFree)
     api.changeOwner(t, caster.owner, caster.team);
@@ -4075,9 +4080,11 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // transaction, and both halves are the row's own numbers.
   ANtm: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    // Summons and illusions are refused at the order (TARGET_RULES); asked again here
+    // Summons are refused at the order (TARGET_RULES); asked again here
     // because the bottle is in the air for a while and a script's order skips the button.
-    if (!t || t.isHero || t.building || t.isSummon || t.isIllusion) return;
+    // An ILLUSION is not refused — the refusal would say which one is the copy — and melts for
+    // nothing ("Everything about Transmute", 2:28).
+    if (!t || t.isHero || t.building || (t.isSummon && !t.isIllusion)) return;
     const lvl = def.levelData[rank - 1];
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
     // The two `unreal` columns this row carries are the price it pays for the body:
@@ -4088,7 +4095,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     // in strings the install does not ship, so the reading is checked against the numbers
     // players quote instead, and they are `goldcost × 1.25` rounded to the point: a Footman
     // (135) pays 169, a Rifleman (205) 256, a Knight (245) 306.
-    api.transmute(t, caster, d(lvl, 0, 1.25), d(lvl, 1, 0));
+    api.transmute(t, caster, t.isIllusion ? 0 : d(lvl, 0, 1.25), t.isIllusion ? 0 : d(lvl, 1, 0));
   },
 
   // --- summons ---
@@ -4664,11 +4671,22 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // take an enemy SUMMONED unit for yourself. `DataA "Maximum Creep Level"` = 5 gates what
   // may be taken; the summon test is the ability's whole point ("Grants the ability to
   // control summoned units") and is not in `targs1`, which lists only kinds.
-  Acmg: (api, caster, def, _rank, ctx) => {
+  Acmg: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t || t.summonLeft <= 0 || !api.hostile(caster, t)) return;
+    const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];
+    if (!t || (!t.isSummon && t.summonLeft <= 0) || !api.hostile(caster, t)) return;
     t.foodFree = true; // taken, not trained: it eats no food (SimUnit.foodFree)
     api.changeOwner(t, caster.owner, caster.team);
+    // It comes over CLEAN and with its life before it ("Everything about Control Magic"): every buff
+    // goes, Doom and a friend's Bloodlust alike (3:01); its clock starts again at its own full length,
+    // a Lava Spawn's 70 and not this row's 60 (2:16); and one that had none — a Carrion Beetle — is
+    // given `Dur1`, labelled with this row's buff (2:38).
+    api.wipeStatus(t);
+    if (t.summonMax > 0) t.summonLeft = t.summonMax;
+    else if (lvl && lvl.duration > 0) {
+      t.summonLeft = t.summonMax = lvl.duration;
+      t.timedLifeBuff = lvl.buffs[0] ?? "";
+    }
     if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
   },
 

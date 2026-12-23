@@ -40,6 +40,9 @@ export interface UpgradeDef {
   race: string;
   /** `class` — melee/ranged/armor/caster/_. WC3 groups the research buttons by it. */
   className: string;
+  /** `inherit`, "Transfer with Unit Ownership": a unit taken by Charm or Possession brings it along
+   *  (SimWorld.takeUnit). */
+  inherit: boolean;
   maxLevel: number;
   goldBase: number;
   goldMod: number;
@@ -207,6 +210,7 @@ export function loadUpgradeRegistry(vfs: DataSource): UpgradeRegistry {
       id,
       race,
       className: str(r, "class"),
+      inherit: num(r, "inherit", 0) !== 0,
       maxLevel: Math.max(1, num(r, "maxlevel", 1)),
       goldBase: num(r, "goldbase", 0),
       goldMod: num(r, "goldmod", 0),
