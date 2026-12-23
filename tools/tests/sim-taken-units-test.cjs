@@ -120,6 +120,7 @@ const near = (a, b, e = 1) => Math.abs(a - b) <= e;
   check("…not on a Fiend that burrowed under it", net("ucry", (w, t) => w.morphUnit(t, "ucrm")) === false);
   check("…nor on a Druid become a Bear", net("edoc", (w, t) => w.morphUnit(t, "edcm")) === false);
   check("…it does on a Head Hunter made a Berserker", net("ohun", (w, t) => { w.morphUnit(t, "otbk"); w.keepAim(t); }) === true);
+  check("…and on one made invulnerable under it", net("hfoo", (w, t) => { w.spellApi.applyBuff(t, { kind: "invuln", group: "potion", timeLeft: 15, sourceId: t.id }); w.recomputeStats(t); }) === true);
   const w = S.world(64, { tech: true });
   const raider = teach(spawn(w, "orai", 0, 0, 0, IDLE), "Aens"); w.tech.setResearchLevel(0, "Roen", 1);
   check("a burrowed Fiend is not to be netted", refusal(w, raider, spawn(w, "ucrm", 300, 0, 1, IDLE), "Aens") === "Targetmoveable");

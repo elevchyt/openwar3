@@ -30203,7 +30203,9 @@ export class SimWorld {
     // nothing is supposed to be able to touch. `landDamage`'s invulnerable check guards the
     // DAMAGE and nothing else; this guards the whole delivery.
     // Not a Possession's soul: the ward it arrives at is the one its own spell put there.
-    if (t.invulnerable && !p.possession) return "fizzle";
+    // Nor a NET: it lands on one made invulnerable under it, both buffs on the card ("Everything about
+    // Ensnare", 2:38-2:45). The net alone was shown; it strikes for nothing and holds.
+    if (t.invulnerable && !p.possession && p.targetForm === undefined) return "fizzle";
     return null;
   }
 
