@@ -46,6 +46,7 @@ export const SUITES = {
     "render-model-pick-test.cjs",
     { file: "render-model-lod-test.cjs", data: true },
     "render-emitter-test.cjs",
+    "render-faded-prop-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },
     "game-water-sampler-test.cjs",
     "render-shoreline-test.cjs",

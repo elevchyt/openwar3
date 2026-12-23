@@ -29,6 +29,8 @@ import { OCCLUSION } from "../data/gameplayConstants";
 // It is purely this machine's picture: it touches `ow3Fade` on the viewer's instances (a
 // multiplier the patch keeps apart from the vertex colour, which the fog pass, the harvest blink
 // and a spell's target tint all rewrite) and nothing the sim, a replay or a save can see.
+// The patch draws a faded prop LAST and as one pane (`Scene.ow3RenderFadedProps`): its body goes into
+// the depth buffer first, so what is authored inside it does not show through.
 
 /** What a placed prop is, as far as this pass needs it. Matches the doodad widgets of
  *  mdx-m3-viewer's w3x map (`map.doodads`), the .doo's and the script-made alike. */

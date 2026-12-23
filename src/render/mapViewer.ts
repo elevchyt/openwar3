@@ -938,6 +938,10 @@ interface Scene {
   startFrame(): void;
   renderOpaque(): void;
   renderTranslucent(): void;
+  /** OpenWar3 patch hook: a list here takes the props the occlusion fade has made see-through out
+   *  of renderTranslucent, and ow3RenderFadedProps draws them (render/occlusion.ts). */
+  ow3FadedProps?: unknown[];
+  ow3RenderFadedProps(): void;
   // OpenWar3 patch hook: the day/night light the ground/cliff and model shaders read
   // (see src/render/dayNight.ts). Left at 0/null on scenes with no cycle.
   dncEnabled: number;
@@ -21163,6 +21167,7 @@ export class MapViewerScene {
           // draws over its own ring, which reads as sitting under it).
           if (this.ringSplats) this.ringSplats.render(fogScene.camera.viewProjectionMatrix);
           perfLog.begin("render.translucent");
+          fogScene.ow3FadedProps ??= [];
           fogScene.renderTranslucent();
           perfLog.end("render.translucent");
           // Lightning LAST of the world's own passes: a bolt is additive and depth-TESTS
@@ -21184,6 +21189,10 @@ export class MapViewerScene {
         perfLog.begin("render.fog");
         if (this.fog && fogScene) this.fog.render(fogScene.camera.viewProjectionMatrix, this.terrainCull?.runs());
         perfLog.end("render.fog");
+        // The props faded out of a unit's way come after the veil (render/occlusion.ts): they wear
+        // the fog as their own tint and are see-through, so a veil drawn over them dimmed them
+        // twice — a faded fountain at the edge of sight was nothing but its glowing water.
+        fogScene?.ow3RenderFadedProps();
         // Weather LAST of the world passes — after the fog-of-war veil, because rain and snow
         // fall between the eye and the world rather than being part of it: WC3 shows you the
         // storm over ground you have never explored. It advances on the RENDER clock rather

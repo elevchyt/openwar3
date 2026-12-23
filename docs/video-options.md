@@ -528,14 +528,20 @@ What is OURS, each choice flagged in the file:
   and Y (a canopy is round). A prop the line only grazes stays solid, which is what "discreetly"
   asked for.
 - **Units only, and only ones this machine can SEE.** Buildings don't count, nor does anything in
-  the fog, in a mine or in a hold: a tree fading over an enemy in the fog would be a scout.
+  the fog, in a mine or in a hold: a tree fading over an enemy in the fog would be a scout. The SIM
+  says what a building is: a map-placed neutral one has no drawn footprint, and asked by that
+  Founders of the North's obelisk, standing in a fountain, kept the fountain faded for ever.
 - **A WALKABLE prop never occludes.** A bridge deck is under the unit standing on it.
 
 The fade does not ride the vertex colour. The fog pass, the harvest blink and a spell's target tint
 all rewrite that colour, and each would put a tree back solid mid-fade. So the viewer patch keeps a
 second per-instance multiplier, `ow3Fade` (modelinstance.js), which `isFaded()` and the SD batch's
-`u_instanceAlpha` both include. A faded prop therefore takes the existing ghosted-unit path:
-blended, with no depth write. The test runs at 20 Hz on a grid of the props' footprints, and
+`u_instanceAlpha` both include. A faded prop is drawn as ONE pane, after the translucent pass and
+the fog veil (`Scene.ow3RenderFadedProps`): its solid body goes into the depth buffer first, then it
+is blended over that. On the ghosted-unit path it used to take (blended, no depth write) everything
+authored INSIDE the prop came through, such as the square water planes in a fountain's stone, and
+the veil dimmed it a second time over its own fog tint. Drawn last, it hides nothing that glows
+behind it. The cost is a glow in FRONT of a faded prop, which the prop half covers. The test runs at 20 Hz on a grid of the props' footprints, and
 measured 0.04–0.07 ms per run with 30 units on Echo Isles' 2,278 occluders. It is on by default.
 A store written before it had a backend has its `occlusion` dropped once (the `occlusionOn` marker
 in `saveOptions`), because the OK button, the weak-GPU prompt and Low Performance Mode all wrote

@@ -7569,10 +7569,13 @@ export class RtsController {
 
   /** The drawn instances a tree may fade over (Options → Video → Occlusion, render/occlusion.ts):
    *  every unit shown on THIS machine — so nothing in the fog, in a mine or in a hold — and no
-   *  building (`UI\MiscData.txt` [Occlusion] is about units; a base behind a forest is not lost). */
+   *  building (`UI\MiscData.txt` [Occlusion] is about units; a base behind a forest is not lost).
+   *  The SIM says which is one: a map-placed neutral building has no `footHalfW`, and asked by that
+   *  a Tavern counted as a unit, and Founders of the North's obelisk, which stands in the middle of
+   *  a fountain, kept the fountain faded for the whole match. */
   *occludees(): Generator<MapUnit["instance"]> {
     for (const e of this.entries) {
-      if (e.hidden || e.footHalfW > 0) continue;
+      if (e.hidden || e.footHalfW > 0 || this.sim.units.get(e.simId)?.building) continue;
       yield e.unit.instance;
     }
   }

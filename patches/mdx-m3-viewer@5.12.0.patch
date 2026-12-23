@@ -4191,7 +4191,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1383,219 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1383,255 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -4271,6 +4271,12 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +    }
      renderTranslucent() {
          const model = this.model;
++        // A prop faded out of a unit's way waits for Scene.ow3RenderFadedProps, where there is one.
++        const wait = this.ow3Fade < 1 ? this.scene.ow3FadedProps : null;
++        if (wait) {
++            wait.push(this);
++            return;
++        }
 +        if (this.isFaded()) {
 +            for (const group of model.opaqueGroups) {
 +                group.render(this);
@@ -4280,6 +4286,36 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
              group.render(this);
          }
      }
++    /**
++     * OpenWar3: a prop the occlusion fade has made see-through (`ow3Fade`), drawn as ONE pane: its
++     * solid body goes into the depth buffer first, so what is blended after it is the outside of
++     * the prop and nothing it hides inside itself. A faded layer writes no depth of its own
++     * (Layer.bind), and without this every inner surface came through: a fountain's basin wore the
++     * square water planes authored inside its stone. The depth stays behind, which is why this may
++     * only run once everything a prop is see-through FOR has been drawn.
++     */
++    ow3RenderFaded() {
++        const model = this.model;
++        const gl = model.viewer.gl;
++        const fade = this.ow3Fade;
++        gl.colorMask(false, false, false, false);
++        this.ow3Fade = 1;
++        try {
++            for (const group of model.opaqueGroups) {
++                group.render(this);
++            }
++        }
++        finally {
++            this.ow3Fade = fade;
++            gl.colorMask(true, true, true, true);
++        }
++        for (const group of model.opaqueGroups) {
++            group.render(this);
++        }
++        for (const group of model.translucentGroups) {
++            group.render(this);
++        }
++    }
 +    /**
 +     * OpenWar3: one frame of an instance the camera cannot see (Scene.update's second pass, and
 +     * the base ModelInstance.update for one in a visible cell but outside the frustum).
@@ -4413,7 +4449,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1621,21 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1657,21 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -4435,7 +4471,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1651,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1687,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -4448,7 +4484,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          return this;
      }
      /**
-@@ -436,6 +1672,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1708,12 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -4461,7 +4497,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1687,87 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1723,87 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -7163,7 +7199,7 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..37e79135954a9efc491ee316e874e517
          for (let i = 0, l = instances.length; i < l; i++) {
              instances[i].renderOpaque();
          }
-@@ -233,8 +354,37 @@ class Scene {
+@@ -233,8 +354,58 @@ class Scene {
       */
      renderTranslucent() {
          const instances = this.instances;
@@ -7202,6 +7238,27 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..37e79135954a9efc491ee316e874e517
 +            leave();
          }
      }
++    /**
++     * OpenWar3: the props the occlusion fade has made see-through, back to front, AFTER the rest of
++     * the world and the fog veil. A page that wants it sets `ow3FadedProps` to a list, which
++     * renderTranslucent fills; without one they draw in their turn, as ever.
++     */
++    ow3RenderFadedProps() {
++        const list = this.ow3FadedProps;
++        if (!list || list.length === 0) {
++            return;
++        }
++        for (const instance of list) {
++            instance.ow3RenderFaded();
++        }
++        list.length = 0;
++        const webgl = this.viewer && this.viewer.webgl;
++        if (webgl && webgl.ow3OnLeave) {
++            const leave = webgl.ow3OnLeave;
++            webgl.ow3OnLeave = null;
++            leave();
++        }
++    }
      /**
 diff --git a/dist/cjs/viewer/skeletalnode.js b/dist/cjs/viewer/skeletalnode.js
 index 2ae99b7f8f6167035bd01cf13339de280c3f402c..64281c010591f82e43696323f024f66ed5bfa6e7 100644

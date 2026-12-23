@@ -287,7 +287,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   not draw calls, and it may never open a HOLE: a cut-out texture's coordinates go into the simplifier
   and a level keeps 90 % of its surface (five guards, docs/video-options.md). **Occlusion** is the GAME's, `UI\MiscData.txt` [Occlusion]: a prop between the
   camera and a visible unit fades to half alpha over 300 ms (`render/occlusion.ts`, the patch's
-  `ow3Fade`, never the vertex colour that the fog pass rewrites). It is ON by default and forced on
+  `ow3Fade`, never the vertex colour that the fog pass rewrites); it is drawn LAST and as one
+  pane, `ow3RenderFadedProps`, or its insides show). It is ON by default and forced on
   once for old stores (`occlusionOn`). Two traps: a terrain tileset is an ATLAS, so
   dropping its mips bleeds across the cells and draws a seam around every tile; and Animation
   Quality must not stride the SKELETONS, because the sim moves a unit by writing onto its instance
