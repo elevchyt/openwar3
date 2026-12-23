@@ -9,7 +9,7 @@ patchedDependencies:
     hash: 66c73355d294c7384b98e1c73bb6515225efba8b14603dbcf730d6808fc94fe0
     path: patches/fengari@0.1.5.patch
   mdx-m3-viewer@5.12.0:
-    hash: d498bd517ebcabe4042789b1bbc770d6650578a39abf72173d063ebe94b77a7d
+    hash: 148b5b113254bee20271678f5eb21690e7b9d1d6f23e9fd709080a2de56d8edd
     path: patches/mdx-m3-viewer@5.12.0.patch
 
 importers:
@@ -73,7 +73,7 @@ importers:
         version: 1.75.0
       mdx-m3-viewer:
         specifier: ^5.12.0
-        version: 5.12.0(patch_hash=d498bd517ebcabe4042789b1bbc770d6650578a39abf72173d063ebe94b77a7d)
+        version: 5.12.0(patch_hash=148b5b113254bee20271678f5eb21690e7b9d1d6f23e9fd709080a2de56d8edd)
       meshoptimizer:
         specifier: ^1.3.0
         version: 1.3.0
@@ -3649,7 +3649,7 @@ snapshots:
 
   math-intrinsics@1.1.0: {}
 
-  mdx-m3-viewer@5.12.0(patch_hash=d498bd517ebcabe4042789b1bbc770d6650578a39abf72173d063ebe94b77a7d):
+  mdx-m3-viewer@5.12.0(patch_hash=148b5b113254bee20271678f5eb21690e7b9d1d6f23e9fd709080a2de56d8edd):
     dependencies:
       fengari: 0.1.5(patch_hash=66c73355d294c7384b98e1c73bb6515225efba8b14603dbcf730d6808fc94fe0)
       gl-matrix: 3.3.0

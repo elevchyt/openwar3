@@ -277,19 +277,26 @@ export function registerGroupNatives(rt: Runtime): void {
     const i = asInt(a[1]);
     return i >= 0 && i < members.length ? jHandle(members[i], "unit") : JNULL;
   });
-  // The "Fast" pair skip the per-unit filter the BJ versions run; they answer how many
-  // members the group has afterwards, which is what the natives return.
+  // The "Fast" pair work on the SECOND group, whatever `whichGroup, addGroup` reads like: jassdoc,
+  // "Iterates units of whichGroup and adds them to addGroup. Returns amount of successfully added
+  // units", and the same of removeGroup. Kobold Kingdom proves the order: its `g:sort` copies a
+  // group into a spare, clears it and copies it back, before every loop over one. Read the other
+  // way round each of its groups was empty by the time it was walked, and no area spell hit anything.
   def(rt, "BlzGroupAddGroupFast", (c, a) => {
-    const into = group(c, a[0]);
-    const from = group(c, a[1]);
-    if (into && from) for (const hid of liveMembers(c, from)) into.units.add(hid);
-    return jInt(into ? into.units.size : 0);
+    const from = group(c, a[0]);
+    const into = group(c, a[1]);
+    if (!from || !into) return jInt(0);
+    const had = into.units.size;
+    for (const hid of liveMembers(c, from)) into.units.add(hid);
+    return jInt(into.units.size - had);
   });
   def(rt, "BlzGroupRemoveGroupFast", (c, a) => {
-    const from = group(c, a[0]);
-    const which = group(c, a[1]);
-    if (from && which) for (const hid of liveMembers(c, which)) from.units.delete(hid);
-    return jInt(from ? from.units.size : 0);
+    const which = group(c, a[0]);
+    const from = group(c, a[1]);
+    if (!which || !from) return jInt(0);
+    let gone = 0;
+    for (const hid of liveMembers(c, which)) if (from.units.delete(hid)) gone++;
+    return jInt(gone);
   });
 
   // --- group orders: one order, every member (a spawn wave marching out) ---

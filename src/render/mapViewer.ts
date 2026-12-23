@@ -2665,6 +2665,7 @@ export class MapViewerScene {
     this.terrainShadows = null;
     this.groundless = null; // the next map has its own cliffs (syncGroundless)
     this.terrainCull = null; // plain arrays; none of the GL context is in it
+    this.glassListed = { fog: null, of: null, n: 0 };
     this.simBuildingSplats.clear();
     this.liftedSplats.clear();
     this.mapBuildingSplats.clear();
@@ -21278,6 +21279,7 @@ export class MapViewerScene {
     this.terrainShadows = null;
     this.groundless = null; // the next map has its own cliffs (syncGroundless)
     this.terrainCull = null; // plain arrays; none of the GL context is in it
+    this.glassListed = { fog: null, of: null, n: 0 };
     this.simBuildingSplats.clear();
     this.liftedSplats.clear();
     this.mapBuildingSplats.clear();
@@ -21589,6 +21591,8 @@ export class MapViewerScene {
   // Explored (remembered-but-not-seen) props are shown at half brightness, matching
   // the ground veil's grey (EXPLORED_DARK 0.5 → 1 - 0.5). In sight = full colour.
   private static readonly FOG_LIT_TINT = [1, 1, 1] as const;
+  /** What `veilUnderGlass` last listed. */
+  private glassListed: { fog: unknown; of: unknown; n: number } = { fog: null, of: null, n: 0 };
   /** Widgets partway through a change of fog tint, and the colour each is heading for. */
   private widgetFades = new Map<HideableWidget["instance"], [number, number, number, number]>();
   /** `FoggedObject`: a remembered building or tree is this colour's multiple, not a flat grey. */
@@ -21883,8 +21887,35 @@ export class MapViewerScene {
       if (this.rts?.managesViewerInstance(w.instance)) continue; // RTS fog-hides creeps/shops
       tint(w);
     }
+    this.veilUnderGlass(map.doodads as unknown as HideableWidget[]);
     // A phone runs the last pass on a frame of its own (updateFog's phases).
     if (!mobilePerf()) this.fogSpawnedInstances(vision);
+  }
+
+  /** Tell the veil where the map's see-through SURFACES stand (FogOverlay.seeThrough): the placed
+   *  doodads whose model has a blended mesh, a waterfall above all. A glow (an additive layer) is
+   *  light rather than a surface, and the lamps and fires that wear one keep the veil over them.
+   *  Listed again only when a doodad streams in. */
+  private veilUnderGlass(doodads: HideableWidget[]): void {
+    const known = this.glassListed;
+    if (!this.fog || (known.fog === this.fog && known.of === doodads && known.n === doodads.length)) return;
+    this.glassListed = { fog: this.fog, of: doodads, n: doodads.length };
+    const isGlass = new Map<object, boolean>();
+    const discs: Array<{ x: number; y: number; r: number }> = [];
+    for (const { instance } of doodads) {
+      const model = instance.model as unknown as {
+        bounds?: { x: number; y: number; r: number };
+        batches?: Array<{ layer: { filterMode: number } }>;
+      } | undefined;
+      const at = instance.localLocation;
+      if (!model?.batches || !model.bounds || !at) continue;
+      let glass = isGlass.get(model);
+      if (glass === undefined) isGlass.set(model, (glass = model.batches.some((b) => b.layer.filterMode === 2)));
+      if (!glass) continue;
+      const { x, y, r } = model.bounds;
+      discs.push({ x: at[0], y: at[1], r: (r + Math.hypot(x, y)) * (instance.localScale?.[0] ?? 1) });
+    }
+    this.fog.seeThrough(discs);
   }
 
   /** fogWidgets' doodad table, brought up to date with the map: rebuilt when a doodad streams

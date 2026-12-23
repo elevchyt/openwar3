@@ -257,8 +257,10 @@ export class Viewpoint {
       // is empty until you look again. The cell test stays too, because a re-masked rect
       // (`FogMaskEnable`'s cell layer, VisionMap.stampRect MASKED) forgets its buildings.
       if (!this.seenBuildings.has(u.id)) return true;
-      const [cx, cy] = this.vision.worldToCell(u.x, u.y);
-      return !this.vision.hasSeen(cx, cy);
+      // Over the building's whole body, as `noteSeenBuildings` asked it: on a cliff only the near
+      // edge may ever come into sight, and asking the middle cell drew Founders of the North's
+      // watchtower while its edge was lit and took it away the moment you stepped back.
+      return !this.vision.hasSeenAny(u.x, u.y, u.radius);
     }
     return this.vision.stateAt(u.x, u.y) !== FogState.Visible;
   }

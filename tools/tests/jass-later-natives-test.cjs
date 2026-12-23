@@ -103,6 +103,17 @@ endglobals
 function Make takes nothing returns nothing
     set u = CreateUnit(Player(0), 'hfoo', 0.0, 0.0, 0.0)
 endfunction
+// a = {u}, b = {}: "Fast" works on the SECOND group and answers how many it moved.
+function GroupsFast takes nothing returns string
+    local group a = CreateGroup()
+    local group b = CreateGroup()
+    local string s
+    call GroupAddUnit(a, u)
+    set s = I2S(BlzGroupAddGroupFast(a, b)) + "," + I2S(BlzGroupGetSize(b)) + "," + I2S(BlzGroupAddGroupFast(a, b))
+    call GroupClear(a)
+    set s = s + "|" + I2S(BlzGroupRemoveGroupFast(a, b)) + "," + I2S(BlzGroupGetSize(b))
+    return s + "|" + I2S(BlzGroupRemoveGroupFast(b, b)) + "," + I2S(BlzGroupGetSize(b))
+endfunction
 function Bits takes nothing returns string
     return I2S(BlzBitOr(12, 3)) + "," + I2S(BlzBitAnd(12, 10)) + "," + I2S(BlzBitXor(12, 10)) + "," + I2S(MathRound(2.5)) + "," + I2S(MathRound(-1.4))
 endfunction
@@ -412,6 +423,9 @@ console.log('the prelude');
 }
 
 console.log('\nbehaviour');
+// jassdoc: "Iterates units of whichGroup and adds them to addGroup. Returns amount of successfully
+// added units". One moved into the spare, none the second time; none removed, then the one.
+check('BlzGroupAddGroupFast / RemoveGroupFast work on the second group', run('GroupsFast').s, '1,1,0|0,1|1,0');
 check('bit arithmetic and rounding', run('Bits').s, '15,8,6,3,-1');
 check('BlzConvertColor packs ARGB', run('Color').n, (255 << 24) | (1 << 16) | (2 << 8) | 3);
 check('BlzUnitIsAlive', run('Alive').b, true);
@@ -518,7 +532,7 @@ console.log('\nwith no engine attached every one of them still runs');
 {
   const bare = buildInterpreter([common, COMPAT_PRELUDE, blizzard, SRC], { hooks: {} });
   let threw = '';
-  for (const fn of ['Make', 'Bits', 'Alive', 'Heal', 'PauseTwice', 'Cooldown', 'Orders', 'Anim', 'WatchKeys', 'Sync', 'Window', 'Pathable', 'Doodads', 'Dest', 'Misc', 'Stored', 'Handles', 'Effects', 'Absent',
+  for (const fn of ['Make', 'GroupsFast', 'Bits', 'Alive', 'Heal', 'PauseTwice', 'Cooldown', 'Orders', 'Anim', 'WatchKeys', 'Sync', 'Window', 'Pathable', 'Doodads', 'Dest', 'Misc', 'Stored', 'Handles', 'Effects', 'Absent',
     'BjUnits', 'BjFlags', 'BjGlow', 'BjPings', 'BjFx', 'BjButtons', 'BjEquipment']) {
     try { bare.callFunction(fn, []); } catch (err) { threw += `${fn}: ${err.message}; `; }
   }

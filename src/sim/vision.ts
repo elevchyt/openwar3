@@ -831,6 +831,20 @@ export class VisionMap {
     return this.inBounds(cx, cy) && this.seen[cy * this.width + cx] === 1;
   }
 
+  /** `hasSeen`, asked over a body of half-extent `radius` as `bestStateAt` asks its question: a
+   *  building on a cliff may only ever show its near edge, and that is still a building seen. */
+  hasSeenAny(wx: number, wy: number, radius: number): boolean {
+    const [cx, cy] = this.worldToCell(wx, wy);
+    if (this.hasSeen(cx, cy)) return true;
+    if (!(radius > 0)) return false;
+    const x1 = spanHi(wx + radius, this.originX, this.width);
+    const y1 = spanHi(wy + radius, this.originY, this.height);
+    for (let y = spanLo(wy - radius, this.originY); y <= y1; y++) {
+      for (let x = spanLo(wx - radius, this.originX); x <= x1; x++) if (this.hasSeen(x, y)) return true;
+    }
+    return false;
+  }
+
   /** Hold a rectangle at a fog state — a script-placed `CreateFogModifierRect` /
    *  `SetFogStateRect`. Re-stamped over the freshly-rebuilt grid each vision update,
    *  so a *running* modifier keeps winning over what the units can actually see. */

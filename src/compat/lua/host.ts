@@ -860,8 +860,13 @@ export function createLuaMapScript(
    *
    * The draws are `GetRandomInt`'s and `GetRandomReal`'s formulas exactly (natives/index.ts), so
    * `math.random(m, n)` IS `GetRandomInt(m, n)` and `math.random()` IS `GetRandomReal(0, 1)`.
-   * What is still Lua 5.3's is the argument contract: an integer bound that is not one, an empty
-   * interval and a third argument raise the language's own errors.
+   *
+   * And so are the BOUNDS: a real is cut to an integer, as every native cuts one, where Lua 5.3
+   * raises "number has no integer representation". No source
+   * states it; a published map proves it. Kobold Kingdom v2.0 rolls every block of a dig between
+   * `scale*100` and `scale*110` with scales of 0.85 and 0.94 (93.5, 103.4), and loot between
+   * `level^0.90` and `level^1.05`: under the strict contract three of its five dig sites never
+   * finished loading. An empty interval and a third argument still raise Lua's own errors.
    */
   function installRandom(): void {
     lua.lua_getglobal(L, to_luastring("math"));
@@ -869,8 +874,9 @@ export function createLuaMapScript(
       const n = lua.lua_gettop(S);
       if (n === 0) { lua.lua_pushnumber(S, rt.random()); return 1; }
       if (n > 2) return lauxlib.luaL_error(S, to_luastring("wrong number of arguments"));
-      const lo = n === 1 ? 1 : lauxlib.luaL_checkinteger(S, 1);
-      const hi = lauxlib.luaL_checkinteger(S, n);
+      const bound = (i: number): number => Math.trunc(finiteReal(lauxlib.luaL_checknumber(S, i))) | 0;
+      const lo = n === 1 ? 1 : bound(1);
+      const hi = bound(n);
       if (lo > hi) return lauxlib.luaL_argerror(S, n, to_luastring("interval is empty"));
       lua.lua_pushinteger(S, lo + Math.floor(rt.random() * (hi - lo + 1)));
       return 1;

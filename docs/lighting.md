@@ -328,6 +328,13 @@ Read off `TerrainArt\Water.slk` and checked against 1.30.4 on Booty Bay:
   shader's own `waterHeight + offset > height` test — the w3e water FLAG alone is set under dry
   land too) are veiled by `renderUnderWater` just BEFORE the water pass, and the last veil skips
   them.
+* **…and so is see-through scenery.** A blended prop (a waterfall) wears the fog as its own tint
+  and writes no depth either, so over water and cliffs it was dimmed once and over a dry flat cell
+  between them twice: Founders of the North's `LWw0` wore one such cell as a dark square at night.
+  The dry cells under such a prop (`FogOverlay.seeThrough`) join the under-water veil, when the prop
+  also reaches water or a cliff. Only a model with a BLEND layer counts: a lamp's glow is additive,
+  and its flame is dimmed by nothing but the late veil. Drawing the prop itself after the veil is
+  the wrong way round — it puts the waterfall's mesh over its own foam.
 
 ## Fog of war: the fade and the tints
 
@@ -344,3 +351,6 @@ Both from 1.30.4 at 30 fps, driving the real client under Wine:
   lit is (12,31,26) under it, its blue going UP. `cliffs.frag` blends to the same tint, or each
   cliff and ramp tile is plain dark green beside blue-grey ground, with a hard line at every cell.
   Water only multiplies by the same 1/3, which is what it measures on the real client. A remembered building or tree is `FoggedObject` 64,64,96, not a flat half.
+* **A building is remembered over its whole body** (`VisionMap.hasSeenAny`, the radius
+  `noteSeenBuildings` saw it by). Asked of the middle cell alone, a tower on a cliff whose edge was
+  all a hero ever saw was drawn while he stood there and vanished when he stepped back.

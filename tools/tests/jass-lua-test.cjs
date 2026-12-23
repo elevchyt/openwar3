@@ -97,6 +97,7 @@ const CHUNK = [
   'function rollJass() SetRandomSeed(42) return rolls(GetRandomInt(1, 100), GetRandomInt(1, 7), GetRandomReal(0, 1)) end',
   'function reseedLua() math.randomseed(42) return GetRandomInt(1, 1000000) end',
   'function emptyInterval() return (pcall(math.random, 5, 1)) end',
+  'function rollFraction() local n = math.random(1.9, 1.2) return n .. "|" .. math.type(n) end',
   'function rollIsInteger() return math.type(math.random(3, 3)) end',
   // No NaN or inf reaches the engine (fact 4).
   // RMaxBJ/RMinBJ are blizzard.j: the value makes the round trip through the engine.
@@ -200,6 +201,8 @@ check('math.random rolls what GetRandomInt rolls after SetRandomSeed', call('rol
   check('math.randomseed re-seeds the game\'s stream', fromLua, call('GetRandomInt', [{ k: 'int', n: 1 }, { k: 'int', n: 1000000 }]).n);
 }
 check('an empty interval is still Lua\'s error', call('emptyInterval').b, false);
+// Kobold Kingdom v2.0's `math.random(scale*100, scale*110)` with a scale of 0.85: up to 93.5.
+check('math.random cuts a fractional bound to an integer', call('rollFraction').s, '1|integer');
 check('math.random(m, n) is an integer', call('rollIsInteger').s, 'integer');
 check('NaN arrives as 1.0, inf as ±2^127, sqrt(-1) as 0', call('nanToEngine').s, '1.0|true|true|0.000|4.000');
 check('…and a Lua function that RETURNS a NaN hands back 1.0', call('nanReturned').n, 1);

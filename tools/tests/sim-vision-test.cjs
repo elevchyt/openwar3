@@ -160,6 +160,29 @@ console.log("\nstart-explored hands over the FURNITURE, not the enemy  (Viewpoin
   check("the enemy's town hall on the same cell stays hidden", vp.fogHides(foeHall), true);
 }
 
+// A building is remembered over its whole BODY. On a cliff only the near edge ever comes into
+// sight: Founders of the North's watchtower (radius 72) was drawn while that edge was lit and
+// vanished when the hero stepped back, because the memory was asked of its middle cell.
+console.log("\na building seen only by its edge is remembered  (Viewpoint.fogHides)");
+{
+  // Its middle is in cell 8 (512..576) and its west edge reaches into cell 7.
+  const tower = { id: 4, owner: 1, team: 1, x: 544, y: 480, radius: 72, building: {}, neutralPassive: false };
+  const units = new Map();
+  const scout = { id: 5, owner: 0, team: 0, x: 380, y: 480, radius: 16, hp: 1, sight: 128 };
+  const vp = setOf().viewpointFor(0);
+  vp.setTeam(0);
+  vp.world = { units };
+  check("never seen: not drawn", vp.fogHides(tower), true);
+  vp.vision.beginFrame();
+  vp.vision.reveal(scout.x, scout.y, scout.sight);
+  units.set(tower.id, tower);
+  vp.noteSeenBuildings();
+  check("its middle was never in sight", vp.vision.hasSeen(cellOf(tower.x), cellOf(tower.y)), false);
+  check("its edge in sight: drawn", vp.fogHides(tower), false);
+  vp.vision.beginFrame();
+  check("the scout gone: still drawn, from memory", vp.fogHides(tower), false);
+}
+
 // A DESTRUCTIBLE is the ground, not a garrison: once explored it is DRAWN in the fog, as the trees
 // are — but the cursor finds it only in sight (the developer's rule, 2026-12-22: "must not be
 // hoverable or clickable when inside the fog of war"). An attack order still reaches it there:

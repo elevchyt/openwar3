@@ -283,8 +283,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   `SETTING_PARTICLES_HIGH = 2` makes the rate an MDX author wrote the game's *Medium* — and every
   other rung is OURS and says so. **Model Detail** is OUR OWN levels of detail: an MDX has no LOD
   twin, so `render/modelLod.ts` simplifies each model as it loads (meshoptimizer, extra INDEX lists
-  into the same vertices) and the patch picks one by instance depth. It is worth 4–20 % of triangles,
-  not draw calls. **Occlusion** is the GAME's, `UI\MiscData.txt` [Occlusion]: a prop between the
+  into the same vertices) and the patch picks one by instance depth. It is worth a few % of triangles,
+  not draw calls, and it may never open a HOLE: a cut-out texture's coordinates go into the simplifier
+  and a level keeps 90 % of its surface (five guards, docs/video-options.md). **Occlusion** is the GAME's, `UI\MiscData.txt` [Occlusion]: a prop between the
   camera and a visible unit fades to half alpha over 300 ms (`render/occlusion.ts`, the patch's
   `ow3Fade`, never the vertex colour that the fog pass rewrites). It is ON by default and forced on
   once for old stores (`occlusionOn`). Two traps: a terrain tileset is an ATLAS, so

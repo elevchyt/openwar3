@@ -330,8 +330,42 @@ export class FogOverlay {
     this.rebuildIndices();
   }
 
+  /**
+   * Where the map's see-through scenery stands, a disc per prop: a waterfall, above all. The same
+   * fault as the water's, one prop at a time. Such a prop wears the fog as a tint of its own and
+   * writes no depth, so the veil on the dry ground behind it went over it as well — and only
+   * there, since the water and the cliffs beside it carry no late veil. Founders of the North's
+   * waterfall (`LWw0`) hangs over one flat cell between a cliff and its pool, and wore that cell
+   * as a dark square at night. So the dry cells under it are veiled early, with the water's.
+   *
+   * Only where the prop reaches water or a cliff: over plain ground the veil crosses the whole of
+   * it, evenly, and there is no edge to see.
+   */
+  seeThrough(discs: ReadonlyArray<{ x: number; y: number; r: number }>): void {
+    this.glass = discs;
+    this.rebuildIndices();
+  }
+
+  /** The cells `seeThrough` moves under the props, one byte per cell, or null for none. */
+  private glassCells(): Uint8Array | null {
+    const cellsX = this.gridW - 1, cellsY = this.gridH - 1;
+    let out: Uint8Array | null = null;
+    for (const { x, y, r } of this.glass) {
+      const x0 = Math.max(0, Math.floor((x - r - this.vx[0]) / CELL)), x1 = Math.min(cellsX - 1, Math.floor((x + r - this.vx[0]) / CELL));
+      const y0 = Math.max(0, Math.floor((y - r - this.vy[0]) / CELL)), y1 = Math.min(cellsY - 1, Math.floor((y + r - this.vy[0]) / CELL));
+      let bare = false;
+      for (let cy = y0; cy <= y1 && !bare; cy++) {
+        for (let cx = x0; cx <= x1 && !bare; cx++) bare = !!this.noGround?.[cy * cellsX + cx] || !!this.water?.[cy * cellsX + cx];
+      }
+      if (!bare) continue;
+      out ??= new Uint8Array(cellsX * cellsY);
+      for (let cy = y0; cy <= y1; cy++) out.fill(1, cy * cellsX + x0, cy * cellsX + x1 + 1);
+    }
+    return out;
+  }
+
   /** Re-derive both index lists from the full one: the main veil skips groundless and water
-   *  cells, the under-water veil keeps only water cells that have ground. A skipped cell keeps
+   *  cells, the under-water veil keeps only water cells that have ground (and `seeThrough`'s). A skipped cell keeps
    *  its six indices collapsed onto one vertex, so a run of cells is still a run of indices for
    *  the terrain cull (render()). Uploaded by the draw that next uses each list. */
   private rebuildIndices(): void {
@@ -339,8 +373,9 @@ export class FogOverlay {
     const idx = this.idx;
     idx.set(this.allIdx);
     const water = this.water;
+    const glass = this.glassCells();
     let wIdx = this.waterIdx;
-    if (water && !wIdx) {
+    if ((water || glass) && !wIdx) {
       wIdx = this.waterIdx = this.allIdx.slice();
       this.waterIdxBuf = createBuffer(this.gl, this.gl.ELEMENT_ARRAY_BUFFER, wIdx, this.gl.DYNAMIC_DRAW);
     }
@@ -348,7 +383,7 @@ export class FogOverlay {
     for (let c = 0; c < idx.length / 6; c++) {
       const collapsed = Math.floor(c / cellsX) * this.gridW + (c % cellsX);
       const groundless = !!this.noGround?.[c];
-      const wet = !!water?.[c];
+      const wet = !!water?.[c] || !!glass?.[c];
       if (groundless || wet) idx.fill(collapsed, c * 6, c * 6 + 6);
       if (wIdx && (groundless || !wet)) wIdx.fill(collapsed, c * 6, c * 6 + 6);
     }
@@ -356,6 +391,7 @@ export class FogOverlay {
     this.waterIdxDirty = true;
   }
   private waterIdxDirty = false;
+  private glass: ReadonlyArray<{ x: number; y: number; r: number }> = [];
 
   /** The per-corner fog brightness texture, for the viewer's patched cliff shader. */
   get fogTexture(): WebGLTexture {
@@ -496,7 +532,7 @@ export class FogOverlay {
   }
 
   /** The veil over the cells under WATER, drawn just before the water pass — see `waterCells`.
-   *  Nothing to draw on a map with no water. */
+   *  Nothing to draw on a map with neither water nor see-through scenery beside a cliff. */
   renderUnderWater(viewProj: Float32Array | Iterable<number>, runs?: Int32Array | null): void {
     if (this.waterIdxBuf) this.draw(viewProj, runs, true);
   }

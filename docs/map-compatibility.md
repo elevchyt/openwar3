@@ -388,7 +388,10 @@ two things we used to take away as well:
 stream — the one `GetRandomInt` and `SetRandomSeed` use, as they are in Reforged (Hive "Facts
 Megathread" fact 7: after `SetRandomSeed(42)` `math.random` rolls what `GetRandomInt` would) —
 which starts from the match's seed and is a field of the runtime, so every client's Lua rolls the
-same numbers and a replay rolls them again. fengari is a deterministic pure-JS
+same numbers and a replay rolls them again. A fractional bound is cut to an integer, as every
+native cuts a real, where stock Lua 5.3 raises an error: Kobold Kingdom v2.0 rolls
+`math.random(scale*100, scale*110)` with a scale of 0.85, and three of its five dig sites never
+finished loading. fengari is a deterministic pure-JS
 interpreter, and the host adds no clock, no locale and no iteration over a JS `Map` whose order
 could differ. The one thing to keep an eye on is a map that iterates `pairs(_G)` and ACTS on the
 order; the host itself does that once, at load, and sorts the names before using them.
@@ -1009,6 +1012,12 @@ over the install.
   anchored to the window's edges (Kobold Kingdom's title picture and party panel).
   A frame that goes from under the mouse is LEFT (`FRAMEEVENT_MOUSE_LEAVE`), though a browser says
   nothing about it: that map hides its tooltips on the event alone (`ScriptFrames.leaveGone`).
+  The hover is the FRAME's, not the DOM element's: the elements are rebuilt whenever a frame
+  changes, and a tooltip opened by one used to stay up when its element was replaced under the
+  mouse. A press and its release either side of a rebuild are still one click.
+* **`BlzGroupAddGroupFast(whichGroup, addGroup)`** adds the FIRST group's units to the SECOND and
+  answers how many went in, and `BlzGroupRemoveGroupFast` is its twin (jassdoc). Read the other way
+  round, every group Kobold Kingdom copies before a loop came out empty and no area spell hit.
   A frame of the FRAME group on any parent but `ConsoleUIBackdrop`/Leaderboard/Multiboard is
   held to the 4:3 box ("If a part of them leave it, they become malformed"), drawn clipped to
   it; SIMPLE frames are free, and a script texture on one's `Texture` block is its `File`.

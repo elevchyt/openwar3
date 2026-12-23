@@ -555,7 +555,7 @@ the level from the instance's DEPTH, the distance the scene already computed to 
 and the shared-skeleton path are the authored ones at every level. Each level is simplified from
 the one before it, so a farther model never keeps more of its shape than a nearer one.
 
-Two guards keep a level from breaking a model in motion. Both were found on a custom campaign's
+Five guards keep a level from breaking a model. The first two were found on a custom campaign's
 Khadgar (Warcraft: the Beginning), whose cape went hollow and whose feet came and went as he walked:
 
 - **Binding seams are locked.** The bound is measured in the BIND POSE, but a unit is drawn
@@ -576,6 +576,19 @@ Khadgar (Warcraft: the Beginning), whose cape went hollow and whose feet came an
   collapsed: a roof floating over the ground in the orc prologue. The first Stand clip's own
   extent (`Sequence.ow3Diagonal`) therefore CAPS the size; it never widens it.
   `tools/tests/render-model-lod-test.cjs` pins the tower's legs at the far level.
+- **A cut-out texture may not slide.** A collapse that keeps the shape still moves the picture on
+  it, and where the picture is cut out by its alpha that is a hole. Founders of the North's haystack
+  (`LOhb`) kept its outline and lost 36 % of what it draws, and it tore and healed as the camera
+  moved, because the level changes at the focus. So a geoset whose first layer is not opaque hands
+  over its texture coordinates, weighed by how many world units one unit of texture covers
+  (`texelDensity`), and the level's one tolerance holds the picture too. An opaque geoset does not:
+  a slide there only smears, and pricing it everywhere kept 96 % of all triangles at the far level.
+- **A level keeps 90 % of its geoset's surface** (`MIN_SURFACE`), or the level before is drawn. A
+  thin piece can collapse onto its own axis inside the bound, as the city buildings' timbers did.
+
+The last two were found by drawing 1,142 stock models at each level from the game's own angle and
+counting the pixels that went missing: 53 had a visible gap at the far level before, 4 after (rubble).
+The far level keeps 88 % of all triangles for it instead of 71 %, the near one 94 % instead of 88 %.
 
 | Level | Aim | Error bound | Where |
 |---|---|---|---|
@@ -590,7 +603,7 @@ is set on the world viewer only).
 is 372 triangles, a summer tree 53, and a Town Hall 3,220 over 36 geosets. An error bound that
 does not visibly move a silhouette therefore takes 10–40 % of the triangles and almost never a
 whole geoset. On Echo Isles with a crowd at the hall (77 models on screen, 24,418 triangles),
-Medium draws 96 % of the triangles and Low 80 %. This saves vertex work on the GPU and no draw
+Medium drew 96 % of the triangles and Low 80 %, before the last two guards took part of that back. This saves vertex work on the GPU and no draw
 calls. The CPU's share of drawing is per draw call, and the big CPU items are the node walk and the
 fog, so this is a rung for a weak GPU's vertex stage. Do not quote it as a frame-time win without
 measuring one.

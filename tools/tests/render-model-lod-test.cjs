@@ -129,6 +129,43 @@ async function main() {
   }
   check("control: without the bindings the same models DO tear", controlTears > 0, `${controlTears} torn triangles`);
 
+  // Two ways a level can open a HOLE while its shape stays inside the error bound, both found on
+  // Founders of the North. A texture with cut-outs must not SLIDE: the haystack (LOhb) kept its
+  // outline and lost a third of what it draws, so its texture coordinates go in, and the level
+  // that remains may not move them. And a thin piece must not collapse onto its own axis: the city
+  // buildings lost their timbers.
+  {
+    const geosets = (path) => {
+      const m = new Parser();
+      m.load(new Uint8Array(install.vfs.rawBytes(path)));
+      return m.geosets;
+    };
+    const hay = geosets("Doodads\\LordaeronSummer\\Props\\Hay\\Hay1.mdx")[0];
+    const size = diagonal([hay], () => true);
+    const uvArea = (faces) => {
+      let a = 0;
+      const u = hay.uvSets[0];
+      for (let t = 0; t < faces.length; t += 3) {
+        const i = faces[t] * 2, j = faces[t + 1] * 2, k = faces[t + 2] * 2;
+        a += Math.abs((u[j] - u[i]) * (u[k + 1] - u[i + 1]) - (u[j + 1] - u[i + 1]) * (u[k] - u[i])) / 2;
+      }
+      return a;
+    };
+    const share = (levels) => (levels ? Math.min(...levels.map((l) => uvArea(l) / uvArea(hay.faces))) : 1);
+    const blind = share(build(hay.faces, hay.vertices, size, hay.vertexGroups, hay.skin));
+    const seen = share(build(hay.faces, hay.vertices, size, hay.vertexGroups, hay.skin, hay.uvSets[0]));
+    check(`the haystack keeps its texture where it was (${seen.toFixed(2)})`, Math.abs(seen - 1) < 0.02, String(seen));
+    check(`control: without its texture coordinates it does not (${blind.toFixed(2)})`, Math.abs(blind - 1) > 0.02, String(blind));
+    let least = 1;
+    const house = geosets("Buildings\\Other\\CityBuildingSmall0_0\\CityBuildingSmall0_0.mdx");
+    const body = diagonal(house, () => true);
+    for (const g of house) {
+      const levels = build(g.faces, g.vertices, body, g.vertexGroups, g.skin);
+      for (const l of levels ?? []) least = Math.min(least, area(l, g.vertices) / area(g.faces, g.vertices));
+    }
+    check(`no piece of a city house loses its surface (${least.toFixed(2)})`, least >= 0.9);
+  }
+
   // The size is capped by the STAND clip's own extent (setupgeosets.js): a model's construction
   // scaffolding and Birth/Death-only geosets widen its bind-pose box — the Orc Watch Tower's is
   // 741 units against a Stand of 375 — and at that size the far level collapsed the tower's legs,
@@ -152,7 +189,8 @@ async function main() {
       };
       const capped = kept(Math.min(body, standSize)), uncapped = kept(body);
       check(`WatchTower: the far level keeps its legs (${(capped * 100).toFixed(0)}% of the body's surface)`, capped >= 0.8);
-      check(`control: sized by the whole box it does not (${(uncapped * 100).toFixed(0)}%)`, uncapped < 0.7);
+      // Before a level had to keep its surface (MIN_SURFACE) this kept under 70 %, legs and all gone.
+      check(`…and sized by the whole box the surface floor still holds them (${(uncapped * 100).toFixed(0)}%)`, uncapped >= 0.9);
     }
   }
   console.log(failed ? `\n${failed} check(s) failed` : "\nall model-lod checks passed");

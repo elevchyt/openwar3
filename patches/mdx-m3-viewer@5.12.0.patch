@@ -4762,7 +4762,7 @@ diff --git a/dist/cjs/viewer/handlers/mdx/setupgeosets.js b/dist/cjs/viewer/hand
 index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..e97d39243c289280167b17e4f8a956e7c40f15e9 100644
 --- a/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 +++ b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
-@@ -12,6 +12,99 @@ function setupGeosets(model, geosets) {
+@@ -12,6 +12,103 @@ function setupGeosets(model, geosets) {
          let skinBytes = 0;
          let faceBytes = 0;
          const skinTypes = [];
@@ -4849,7 +4849,11 @@ index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..e97d39243c289280167b17e4f8a956e7
 +                if ((geoset.lod === 0 || geoset.lod === -1) && geoset.faceTypeGroups[0] === 4) {
 +                    // The vertex's BINDING rides along (its matrix group, or an HD model's four
 +                    // bones and weights), so no edge between two bindings is ever collapsed.
-+                    const levels = lodBuild(geoset.faces, geoset.vertices, size, geoset.vertexGroups, geoset.skin);
++                    // …and its texture coordinates, where the first layer is not opaque: a
++                    // cut-out texture that slides on the surface is a hole in the model.
++                    const material = model.materials[geoset.materialId];
++                    const cutOut = !!material && !!material.layers[0] && material.layers[0].filterMode !== 0;
++                    const levels = lodBuild(geoset.faces, geoset.vertices, size, geoset.vertexGroups, geoset.skin, cutOut ? geoset.uvSets[0] : undefined);
 +                    if (levels) {
 +                        lodLevels[i] = levels;
 +                        for (const level of levels) {
@@ -4862,7 +4866,7 @@ index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..e97d39243c289280167b17e4f8a956e7
          for (let i = 0, l = geosets.length; i < l; i++) {
              const geoset = geosets[i];
              if (geoset.lod === 0 || geoset.lod === -1) {
-@@ -148,6 +241,19 @@ function setupGeosets(model, geosets) {
+@@ -148,6 +245,19 @@ function setupGeosets(model, geosets) {
                  // Faces.
                  gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, faceOffset, faces);
                  faceOffset += faces.byteLength;
