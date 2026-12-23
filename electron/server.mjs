@@ -88,6 +88,9 @@ async function sendFile(res, path) {
   return true;
 }
 
+/** How long `stop()` waits for a relay client to answer its close frame before cutting it off. */
+const STOP_GRACE_MS = 1000;
+
 /**
  * Serve `root` and the relay on one port.
  *
@@ -97,9 +100,6 @@ async function sendFile(res, path) {
  * is returned — until the UDP beacon lands (docs/multiplayer.md), that is the number a second
  * machine types, so it must be reported rather than assumed.
  */
-/** How long `stop()` waits for a relay client to answer its close frame before cutting it off. */
-const STOP_GRACE_MS = 1000;
-
 export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0" } = {}) {
   // The handshake tells the client where other machines can reach this game — and, when it
   // cannot be reached at all, that it cannot. We bind every interface, so for the desktop app
@@ -170,8 +170,10 @@ export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0
       })));
       wss.close();
       const closed = new Promise((done) => http.close(done));
-      http.closeAllConnections();
-      await closed;
+      // Node 18.2 and up. The 32-bit Linux shell is Node 16 (docs/linux.md), where a page's
+      // kept-alive request can hold `close` open: there the wait is bounded and the exit ends it.
+      if (http.closeAllConnections) http.closeAllConnections();
+      await Promise.race([closed, new Promise((done) => setTimeout(done, STOP_GRACE_MS))]);
     },
   };
 }
