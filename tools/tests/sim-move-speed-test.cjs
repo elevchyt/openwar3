@@ -77,6 +77,22 @@ console.log("\nPurge gives the speed back in five steps (7:41, 10:18)");
   check("a Warden (320): held 1 s, back in five", at("Ewar", "Aprg", "oshm", [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]), [0, 150, 150, 192, 256, 320]);
 }
 
+console.log("\na hexed body walks at the CRITTER's speed, and keeps its boots (6:35)");
+{
+  const w = world();
+  const h = spawn(w, "Hblm", C, C, 0, quiet);
+  buff(w, h, "hex", "hex", 1);
+  h.hexForm = "nfro";
+  check("bare", speed(w, h), 100);
+  give(h, "bspd");
+  check("in Boots of Speed", speed(w, h), 160);
+  buff(w, h, "haste", "unholy", 0.2); buff(w, h, "haste", "endurance", 0.2);
+  check("…with Unholy and Endurance Aura", speed(w, h), 224);
+  h.hexForm = "nvul";
+  h.inventory.fill(null); h.buffs = h.buffs.filter((b) => b.kind === "hex");
+  check("a Vulture names no floor of its own, and is held up to 150", speed(w, h), 150);
+}
+
 console.log("\nan Ancient on its feet: Frost Armor slows it, a frost attack does not (5:19)");
 {
   const w = world();

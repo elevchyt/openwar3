@@ -17199,8 +17199,6 @@ export class SimWorld {
       // speed bonuses and slows" (the same video's caption, 2:52: a Crippled Peon runs at 400).
       if (topSpeed) u.speed = ceiling;
     }
-    // A critter walks at exactly its own pace, whatever it was before, but a NET still holds it.
-    if (hexed) u.speed = moves ? HEX_MOVE_SPEED : 0;
     // Root (`Aroo`) — an Ancient is a building that can decide to walk. UnitBalance already
     // gives every carrier a real movement speed (eaom spd=40): that is its UPROOTED walk, and
     // what makes it a building the rest of the time is simply that we refuse to spend it.
