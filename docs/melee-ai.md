@@ -36,7 +36,7 @@ engine did them. All are OURS:
 - **The town is defended** (`ScriptSeat.defendTown`, on `SetDefendPlayer(true)`): every fighting
   unit is attack-moved at the enemy nearest a town. Never a PEON (a Peasant is armed and still not a
   soldier), and never at a creep camp that is merely resting beside the town
-  (`AiPlayer.townThreat`). Both were wrong once, and on Twisted Meadows, where a Red Drake camps
+  (`AiPlayer.townThreat`, `ignoresRestingCreeps`; Computer+ is not asked, its tower rows read it). Both were wrong once, and on Twisted Meadows, where a Red Drake camps
   inside the base's radius, a computer sent its whole crew at it and mined nothing all match.
 - **No unit is given a guard post**, and Ignore/Recycle Guard Position do not reach these seats.
 - **Entangle** is cast at the end of each build pass (`entangleMines`).

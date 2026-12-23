@@ -835,6 +835,9 @@ export class AiPlayer {
    *  stopped at a Peasant row, never reached (an Insane human sat on 4,500 gold). */
   holdsHalls = true;
 
+  /** Whether a camp at rest inside a town's radius is left out of `townThreat`: a script seat's. */
+  ignoresRestingCreeps = false;
+
   /** The row the loop last stopped on, the smallest shortfall seen while it has been stopped
    *  there, and how many passes it has failed to beat that. See `releaseStall`. */
   private stallItem = "";
@@ -2511,7 +2514,8 @@ export class AiPlayer {
       if (u.building || u.worker) continue;
       // A creep at rest at its own camp attacks nobody, however near the town the map put it: a
       // Twisted Meadows base has a Red Drake inside its radius, and would be "threatened" for ever.
-      if (u.isCreep && u.targetId === null) continue;
+      // Not asked for Computer+, whose tower rows were tuned on the plain reading.
+      if (this.ignoresRestingCreeps && u.isCreep && u.targetId === null) continue;
       for (const t of this.towns) {
         const d = Math.hypot(u.x - t.x, u.y - t.y);
         if (d <= bestD) { bestD = d; best = u; }

@@ -734,6 +734,7 @@ export class ScriptSeat {
   ) {
     this.ai = new AiPlayer(player, race, difficulty, host, startX, startY, seed);
     this.ai.holdsHalls = false;
+    this.ai.ignoresRestingCreeps = true;
     this.hooks = hooks;
     this.guards = new GuardPosts(this.ai, host);
     this.captain = new ScriptCaptain(this.ai, host, "attack", (id) => this.heldBy(id), (id) => this.guards.vacate(id));
