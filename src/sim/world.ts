@@ -10867,12 +10867,13 @@ export class SimWorld {
    * that lifts a Destroyer carries it.
    *
    * And where it lands has to be somewhere a GROUND body can be: a Gargoyle netted over a
-   * forest cannot lie in the trees, so it is DRAGGED along the line toward whoever threw the
-   * net until it reaches the first walkable block nobody is standing on (the developer's
-   * account of the original: "dragged towards the caster of Ensnare/Web until it finds an
-   * empty, walkable cell it can take up"). The drag flies on the same clock as the drop, so
-   * the body lands where it is pulled to. Where the line holds no such block (the caster is
-   * gone, or stands in the trees itself) the nearest free block round about is taken instead.
+   * forest cannot lie in the trees, so it is DRAGGED to whoever threw the net and comes down ON
+   * HIM. FunnyWarcraft3's "Everything about Ensnare", 3:13-3:56, five times over: above trees,
+   * deep water, a building and an Abomination with open ground all round it, each netted flyer
+   * lies on the Raider's own spot, while one over free ground falls where it is. (It replaces an
+   * account of the original in which the drag stopped at the first empty walkable cell on the
+   * line.) The drag flies on the same clock as the drop, so the body lands where it is pulled to.
+   * With no thrower left the nearest free block round about is taken instead.
    */
   private netAltitude(u: SimUnit, down: boolean, sourceId: number): void {
     const typeHeight = this.unitReg?.get(u.typeId)?.moveHeight ?? 0;
@@ -10896,9 +10897,8 @@ export class SimWorld {
     }
   }
 
-  /** Where a netted flyer may lie on the ground — its own spot when that is free, else the
-   *  first free walkable block along the line to the net's thrower, else the nearest one
-   *  round about. Null when it is already somewhere it can lie (or there is no grid). A flyer
+  /** Where a netted flyer may lie on the ground — its own spot when that is free, else the spot of
+   *  the net's thrower, else (he is gone) the nearest free block round about. Null when it is already somewhere it can lie (or there is no grid). A flyer
    *  LANDING by a morph asks it too, with no thrower (`sourceId` 0 — see shiftAltitude). */
   private netLandingSpot(u: SimUnit, sourceId: number, radius?: number): [number, number] | null {
     if (!this.grid) return null;
@@ -10927,16 +10927,7 @@ export class SimWorld {
     };
     if (free(u.x, u.y)) return null;
     const src = this.units.get(sourceId);
-    if (src) {
-      const dist = Math.hypot(src.x - u.x, src.y - u.y);
-      const steps = Math.ceil(dist / (PATHING_CELL * 0.5));
-      for (let i = 1; i <= steps; i++) {
-        const t = i / steps;
-        const x = u.x + (src.x - u.x) * t;
-        const y = u.y + (src.y - u.y) * t;
-        if (free(x, y)) return [x, y];
-      }
-    }
+    if (src && src.hp > 0 && !src.flying && !isOffField(src)) return [src.x, src.y];
     // …else the nearest free block round about. Not `nearestFreeBlock`: that one also asks for a
     // walkable straight LINE to the spot, the right question for a unit stepping off a tile and
     // the wrong one for a body coming down out of the air — from the middle of a forest no line

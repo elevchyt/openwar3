@@ -2,8 +2,8 @@
 // "Air units that are ensnared can be attacked as though they were land units" ([Aens]
 // Ubertip, OrcAbilityStrings.txt). The flyer falls to the ground (flyHeight 0), answers to
 // `ground` so a melee weapon can reach it, and — netted over unwalkable ground (a forest) — is
-// DRAGGED along the line toward the net's thrower to the first free walkable block
-// (SimWorld.netAltitude). Let go, it climbs back to its type's own altitude.
+// DRAGGED to the net's thrower and comes down on his own spot (SimWorld.netAltitude; "Everything
+// about Ensnare", 3:13-3:56). Let go, it climbs back to its type's own altitude.
 //
 // Run: pnpm sim:test
 const { join } = require("node:path");
@@ -84,9 +84,7 @@ for (const group of ["ensnare", "web"]) {
     run(w, 0.6);
     check("it lands", garg.flyHeight, 0);
     check("…dragged out of the forest", garg.x < forestEdge, true);
-    check("…toward the thrower, not past it", garg.x > raider.x, true);
-    check("…along the line to him", Math.abs(garg.y - 1000) < 8, true);
-    check("…to the first free block, at the forest's edge", forestEdge - garg.x <= PATHING_CELL * 1.5, true);
+    check("…onto the thrower's own spot", Math.hypot(garg.x - raider.x, garg.y - raider.y) < 1, true);
   }
 }
 console.log("Entangling Roots never pulls anything down (it never reaches a flyer anyway)");
