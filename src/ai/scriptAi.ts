@@ -4,27 +4,31 @@ import { buildInterpreter } from "../jass/headless";
 import type { Interpreter } from "../jass/interpreter";
 import type { EngineHooks, JassUnit, NativeCtx, Runtime } from "../jass/runtime";
 import { asInt, asNum, jBool, jInt, JNULL, truthy, type JassValue } from "../jass/values";
+import { perfNow, simProfile } from "../sim/profile";
 import { jassOwnerOf, type SimUnit } from "../sim/world";
 import { AiPlayer, type AiHost, hostileToPlayer, REGROUP_HP_FRACTION, RETREAT_HP_FRACTION, TOWN_RADIUS } from "./aiPlayer";
 import { AiCaster, CAST_PERIOD } from "./casting";
 
-// A computer player that runs ITS MAP'S OWN `.ai` SCRIPT (docs/melee-ai.md, "A map's own AI").
+// A computer player that runs an `.ai` SCRIPT, read out of the player's own install (or map) at
+// runtime (docs/melee-ai.md). Nothing of any script ships with OpenWar3. Three kinds:
 //
-// `StartMeleeAI(p, name)` names a file, and for the four melee races that file is Blizzard's —
-// `human.ai`, `orc.ai`, `undead.ai`, `elf.ai` — which src/ai/ carries as hand ports. Anything
-// else is the map's: (4)Monolith seats its four "Monolithic Creeps" players on
-// `war3mapImported\Murloc_AI.ai`, `…\Spider_AI.ai` and six more, imported into the map and
-// written in the World Editor's AI Editor. Those are not ported; they are RUN. So is a CAMPAIGN
-// chapter's `StartCampaignAI(p, "o03_blue.ai")` — 207 files in the install's `Scripts\`, all on
-// common.ai's campaign library (defenders, guard posts, suicide waves; see the GuardPosts and
-// ScriptCaptain headers and docs/melee-ai.md "Campaign chapters").
+//   • MELEE. `StartMeleeAI(p, "orc.ai")` — the four race files and, on Reign of Chaos, that
+//     edition's own four (`Melee_V0\Scripts\*.ai`, served at the same path by vfs/edition.ts).
+//   • A MAP'S OWN. (4)Monolith seats its four "Monolithic Creeps" players on
+//     `war3mapImported\Murloc_AI.ai`, `…\Spider_AI.ai` and six more, imported into the map and
+//     written in the World Editor's AI Editor.
+//   • A CAMPAIGN chapter's `StartCampaignAI(p, "o03_blue.ai")` — 207 files in the install's
+//     `Scripts\`, all on common.ai's campaign library (defenders, guard posts, suicide waves;
+//     see the GuardPosts and ScriptCaptain headers and docs/melee-ai.md "Campaign chapters").
+//
+// The melee kind is the same runner with `melee` set (see ScriptSeat), and lives in a ScriptAi
+// of its own in the controller because a REPLAY treats the two differently (rts.ts `thinkAi`).
 //
 // An `.ai` file is JASS on top of `Scripts\common.ai` (which is itself JASS on top of ~120 AI
 // natives the engine answers). So each such computer gets a VM of its own — the AI keeps its
 // own globals per player in the real client too — loaded with common.j, common.ai and the
-// script, and the natives here answer common.ai's questions out of the SAME library the melee
-// ports use: `AiPlayer` is common.ai's build loop, harvest split and counts function for
-// function, and is reused rather than duplicated.
+// script, and the natives here answer common.ai's questions out of `AiPlayer`, the library
+// Computer+ is built on too: placement, training, the harvest split and the counts.
 //
 // Three seams make the rest work:
 //
@@ -35,8 +39,8 @@ import { AiCaster, CAST_PERIOD } from "./casting";
 //   • THE BUILD LOOP. common.ai's `OneBuildLoop` walks the `build_*` arrays the script filled
 //     and ends in `SetProduce`, i.e. in placement and training. That walk is `AiPlayer.runBuildLoop`
 //     already, so `OneBuildLoop` is answered by a native of the same name (a native outranks a
-//     script function at every call site): it hands the arrays over row for row and runs the
-//     ported loop. Everything above it — the editor's priorities, `SetBuildAll` — stays JASS.
+//     script function at every call site): it hands the arrays over row for row and runs
+//     that loop. Everything above it — the editor's priorities, `SetBuildAll` — stays JASS.
 //
 //   • THE CAPTAIN. The attack group is engine state in WC3 (`AddAssault`, `CaptainIsFull`,
 //     `AttackMoveKill`, `CaptainRetreating`…); `ScriptCaptain` below is it. The decisions —
@@ -46,17 +50,16 @@ import { AiCaster, CAST_PERIOD } from "./casting";
 // A native the scripts reach that is not answered here falls through to the interpreter's
 // "declared but unimplemented" path: a typed default, logged once by name.
 
-/** How often the captain re-states its orders and checks its health — the melee port's own
- *  attack clock (src/ai/index.ts ATTACK_PERIOD). */
+/** How often the captain re-states its orders and checks its health. */
 const CAPTAIN_PERIOD = 1;
-/** …and how often an order nothing has changed about is re-stated — index.ts REISSUE_PERIOD. */
+/** …and how often an order nothing has changed about is re-stated. */
 const REISSUE_PERIOD = 4;
 /** How close a member must be to the captain's TARGET before it is ordered onto it by name
  *  rather than attack-moved at its position. `AttackMoveKill(target)` is "attack-move toward
  *  it, then kill it" — and an attack-move whose acquisition prefers the defenders around a
  *  building would otherwise stand beside the building it was sent for. OURS: one screen. */
 const KILL_RANGE = 900;
-/** "At the goal": any member within this of it — index.ts `atGoal`'s 600. */
+/** "At the goal": any member within this of it. */
 const AT_GOAL = 600;
 /** How far a guard may stand from its post before `ReturnGuardPosts` walks it back. OURS: a
  *  unit's own few strides — a guard pushed aside by a passing army is not "away". */
@@ -94,8 +97,8 @@ type Holder = "attack" | "defense" | "guard" | "ignored" | "locked" | null;
  * own when its hit points fall — what `CaptainRetreating()` reports and every editor-written
  * attack loop waits on — unless the script said `SetGroupsFlee(false)`, which every campaign
  * script does through `CampaignAI`. A SUICIDE wave never turns back: `SuicideOnPlayerWave`
- * waits for `CaptainIsEmpty()`. Retreat and regroup reuse the melee port's two fractions
- * (index.ts) so the two AIs break and re-form at the same points.
+ * waits for `CaptainIsEmpty()`. Retreat and regroup are the library's two
+ * fractions (aiPlayer.ts RETREAT_HP_FRACTION / REGROUP_HP_FRACTION).
  *
  * The DEFENSE captain is what a campaign's `CampaignDefender*` rows fill (`BuildDefenders` →
  * `AddDefenders`): units held at home that answer an enemy in the town and walk back after it.
@@ -106,7 +109,7 @@ export class ScriptCaptain {
   private desired = new Map<string, number>();
   private goal: { x: number; y: number; id: number } | null = null;
   retreating = false;
-  /** `SetGroupsFlee` — the attack group breaks off at the melee port's retreat fraction. */
+  /** `SetGroupsFlee` — the attack group breaks off at the retreat fraction (aiPlayer.ts). */
   groupsFlee = true;
   /** `SuicidePlayer` / `SuicidePlayerUnits`: the wave goes after this player's buildings
    *  (or units) one after another until it is dead. `CaptainVsUnits` / `CaptainVsPlayer` are
@@ -399,13 +402,19 @@ export class ScriptCaptain {
     }
   }
 
-  /** `RemoveInjuries` — the hurt leave the group (and stay home). The melee port's retreat
+  /** `RemoveInjuries` — the hurt leave the group (and stay home). The retreat
    *  fraction, so "injured" means one thing to both AIs. */
   removeInjuries(): void {
     for (const id of [...this.members]) {
       const u = this.alive(id);
       if (!u || u.hp < u.maxHp * RETREAT_HP_FRACTION) this.members.delete(id);
     }
+  }
+
+  /** The town was under attack and the group was turned round to defend it (ScriptSeat
+   *  `defendTown`): its own errand is stated again as soon as it is let go. */
+  interrupted(): void {
+    this.reissueIn = 0;
   }
 
   /** Let a unit go (Recycle/Ignore Guard Position reaching a member, a script taking it). */
@@ -502,12 +511,15 @@ export class ScriptCaptain {
     for (const id of this.members) {
       const u = this.alive(id);
       if (!u) continue;
-      // Already swinging at something: left alone (index.ts issueAttack says why).
+      // Already swinging at something: left alone. Re-aiming a melee fighter at the far end of a
+      // base every few seconds is how an army walks past the thing killing it.
       if (u.order === "attack" && u.targetId) continue;
       if (targetUp && Math.hypot(u.x - target!.x, u.y - target!.y) <= KILL_RANGE) {
         this.ai.order({ c: "order", unitId: u.id, order: { kind: "attack", targetId: target!.id }, queued: false });
         continue;
       }
+      // …and so is one already walking to this same spot: a re-issued attack-move restarts the
+      // path search, a full-map A* per soldier (docs/perf-logging.md).
       if (u.order === "attackmove" && Math.hypot(u.amDestX - g.x, u.amDestY - g.y) <= 128) continue;
       this.ai.order({ c: "order", unitId: u.id, order: { kind: "attackmove", x: g.x, y: g.y }, queued: false });
     }
@@ -693,6 +705,11 @@ export class ScriptSeat {
   allianceTarget = 0;
   castIn = 0;
   censusIn = 0;
+  /** `SetDefendPlayer(true)` — see `defendTown`. */
+  defendsTown = false;
+  private defendIn = CAPTAIN_PERIOD;
+  /** The town is under attack and the army has been turned on it. */
+  private defending = false;
 
   constructor(
     readonly player: number,
@@ -705,8 +722,18 @@ export class ScriptSeat {
     seed: number,
     sources: ScriptAiSources,
     hooks: EngineHooks | null,
+    /** A MELEE computer on one of the four race files, rather than a map's or a chapter's own.
+     *  Four things differ, and each is the ENGINE's side of a melee game, stated nowhere in the
+     *  script: no unit is given a guard post (a melee army is all the AI's to use), the army
+     *  answers an attack on the town (`defendTown`), a rooted Tree of Life wraps its mine
+     *  (`AiPlayer.entangleMines` — no line of elf.ai asks for it) and a creep camp that is asked
+     *  for and is not there falls back on another target (`GetCreepCamp`). */
+    readonly melee = false,
+    /** The other melee computers' targets, for `GetAllianceTarget` (ScriptAi.allies). */
+    readonly allies: () => ScriptSeat[] = () => [],
   ) {
     this.ai = new AiPlayer(player, race, difficulty, host, startX, startY, seed);
+    this.ai.holdsHalls = false;
     this.hooks = hooks;
     this.guards = new GuardPosts(this.ai, host);
     this.captain = new ScriptCaptain(this.ai, host, "attack", (id) => this.heldBy(id), (id) => this.guards.vacate(id));
@@ -794,10 +821,33 @@ export class ScriptSeat {
     if (sent < count) this.ai.produce(this.ai.count(typeId) + 1, typeId, -1);
   }
 
+  /**
+   * `SetDefendPlayer(true)`, which common.ai's `StandardAI` says for every melee computer: an
+   * enemy in one of its towns outranks whatever the wave was doing. Every unit of its that
+   * fights is attack-moved at the nearest one, the group in the field included, and the captain
+   * states no order of its own until the town is clear. (The script holds itself back too:
+   * `SingleMeleeAttack` and `CommonSleepUntilTargetDead` both ask `TownThreatened`.)
+   *
+   * The native says no more than its name, so WHO answers is ours: all of them. A melee
+   * computer fields one group, and a separate defence group would be soldiers standing at home.
+   */
+  private defendTown(): boolean {
+    const threat = this.ai.townThreat();
+    if (!threat) return false;
+    for (const u of this.ai.army()) {
+      // `army()` yields workers too (the Ghoul is one, and fights). A PEON never answers, armed or
+      // not: a Peasant sent at a Footman is a dead Peasant and a stopped gold mine.
+      if (u.isPeon) continue;
+      if (u.order === "attack" || u.order === "attackmove") continue;
+      this.ai.order({ c: "order", unitId: u.id, order: { kind: "attackmove", x: threat.x, y: threat.y }, queued: false });
+    }
+    return true;
+  }
+
   /** The script's `main()` — runs at once up to its first `Sleep`, as the real client does.
    *  Everything standing for this computer when it starts gets a guard post first. */
   start(afterSeed?: () => void): void {
-    this.guards.seed();
+    if (!this.melee) this.guards.seed();
     afterSeed?.();
     try {
       this.interp.run("main", []);
@@ -813,13 +863,33 @@ export class ScriptSeat {
       this.censusIn = 1;
       this.ai.refresh();
     }
+    // The script's threads and the captain are timed apart for the session log
+    // (docs/perf-logging.md), with a `worst` gauge beside each span: a build pass fires every two
+    // seconds, and a per-frame mean averages it into invisibility.
+    simProfile.begin("sim.ai.build");
+    let t0 = perfNow();
     try {
       this.interp.advanceTime(dt);
     } catch (err) {
       console.warn(`[ai] ${this.name} (player ${this.player}) thread failed:`, err);
     }
-    this.captain.tick(dt);
+    simProfile.end("sim.ai.build");
+    simProfile.gauge("aiBuildPass", perfNow() - t0);
+    simProfile.begin("sim.ai.attack");
+    t0 = perfNow();
+    if (this.melee && this.defendsTown) {
+      this.defendIn -= dt;
+      if (this.defendIn <= 0) {
+        this.defendIn = CAPTAIN_PERIOD;
+        const was = this.defending;
+        this.defending = this.defendTown();
+        if (was && !this.defending) this.captain.interrupted();
+      }
+    }
+    if (!this.defending) this.captain.tick(dt);
     this.defense.tick(dt);
+    simProfile.end("sim.ai.attack");
+    simProfile.gauge("aiAttackPass", perfNow() - t0);
     this.held.clear();
     for (const id of this.captain.members) this.held.add(id);
     for (const id of this.defense.members) this.held.add(id);
@@ -828,7 +898,11 @@ export class ScriptSeat {
     this.castIn -= dt;
     if (this.castIn <= 0) {
       this.castIn = CAST_PERIOD;
+      simProfile.begin("sim.ai.cast");
+      t0 = perfNow();
       this.caster.pass();
+      simProfile.end("sim.ai.cast");
+      simProfile.gauge("aiCastPass", perfNow() - t0);
     }
   }
 
@@ -885,9 +959,10 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
   // only SetPeonsRepair is a switch on the library, and it is read.
   def("SetPeonsRepair", (_c, a) => ((ai.peonsRepair = truthy(a[0])), JNULL));
   def("SetGroupsFlee", (_c, a) => ((cap.groupsFlee = truthy(a[0])), JNULL));
+  def("SetDefendPlayer", (_c, a) => ((seat.defendsTown = truthy(a[0])), JNULL));
   def("SetReplacementCount", (_c, a) => ((seat.guards.replacements = Math.max(0, asInt(a[0]))), JNULL));
   for (const n of [
-    "SetCampaignAI", "SetMeleeAI", "SetTargetHeroes", "SetRandomPaths", "SetDefendPlayer", "SetHeroesFlee",
+    "SetCampaignAI", "SetMeleeAI", "SetTargetHeroes", "SetRandomPaths", "SetHeroesFlee",
     "SetHeroesBuyItems", "SetWatchMegaTargets", "SetIgnoreInjured", "SetHeroesTakeItems", "SetUnitsFlee",
     "SetSlowChopping", "SetCaptainChanges", "SetSmartArtillery",
     "SetNewHeroes", "SetAmphibious", "DisablePathing", "StopGathering", "CreateCaptains", "PurchaseZeppelin",
@@ -930,7 +1005,15 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
   def("GetNextExpansion", () => jInt(ai.nextExpansion()));
   def("ClearHarvestAI", () => (ai.clearHarvestAI(), JNULL));
   def("HarvestGold", (_c, a) => (ai.harvestGold(asInt(a[0]), asInt(a[1])), JNULL));
-  def("HarvestWood", (_c, a) => (ai.harvestWood(asInt(a[0]), asInt(a[1])), JNULL));
+  // Reign of Chaos's elf.ai sends its last twenty at town ONE's forest, where every other race
+  // file says 0. An elf with one base has no town 1, and read literally every Wisp past the first
+  // three would stand idle, which its computer is not seen to do: a town that is not there is the
+  // main one. OURS — the native says nothing of a missing town.
+  def("HarvestWood", (_c, a) => {
+    const town = asInt(a[0]);
+    ai.harvestWood(seat.melee && !ai.townAtIndex(town) ? 0 : town, asInt(a[1]));
+    return JNULL;
+  });
   def("CreepsOnMap", () => jBool(host.creepCamps().length > 0));
   // `IgnoredUnits(id)` — how many of this type the ATTACK captain cannot have. common.ai adds it
   // to every wave it trains for (`BuildAttackers`: desire = harass_qty + IgnoredUnits) because
@@ -948,7 +1031,7 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
   def("MergeUnits", () => jBool(false));
   def("ConvertUnits", () => jBool(false));
 
-  // --- the build loop (see the header): common.ai's arrays, the port's loop ----------------
+  // --- the build loop (see the header): common.ai's arrays, the library's loop -------------
   def("OneBuildLoop", (c) => {
     // `total_gold = GetGold() - gold_buffer` is the first thing the JASS loop does.
     const len = asInt(c.rt.globals.get("build_length") ?? jInt(0));
@@ -960,8 +1043,8 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
     if (qty && type && item && town) {
       for (let i = 0; i < len; i++) ai.setBuildRow(asInt(type.get(i)), asInt(qty.get(i)), id(item.get(i)), asInt(town.get(i)));
     }
-    // What the melee port does around its own loop each pass (index.ts buildPass), in order:
-    // repairs before the harvest split, then the split the script asked for, then the spend.
+    // Repairs before the harvest split (a worker sent to mend something is spoken for when the
+    // slices are filled), then the split the script asked for, then the spend.
     if (ai.peonsRepair) ai.applyRepairs();
     ai.applyHarvest();
     ai.runBuildLoop();
@@ -973,6 +1056,7 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
     c.rt.globals.set("total_gold", jInt(left.gold));
     c.rt.globals.set("total_wood", jInt(left.wood));
     seat.spendSkillPoints(host);
+    if (seat.melee) ai.entangleMines(); // the night elf's gold — docs/night-elf.md
     return JNULL;
   });
   // `StartUnit` from those other threads ends here, and h05xD.ai calls it by hand.
@@ -981,7 +1065,15 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
 
   // --- targets -----------------------------------------------------------------------------
   def("GetCreepCamp", (c, a) => {
-    const camp = ai.creepCamp(asInt(a[0]), asInt(a[1]), truthy(a[2]));
+    const min = asInt(a[0]);
+    let camp = ai.creepCamp(min, asInt(a[1]), truthy(a[2]));
+    // A melee computer whose window holds no camp any more takes an easier one, and with the map
+    // cleared goes for the enemy. OURS: the script has no line for a map that has run out — it
+    // asks again for ever, and its army stands at home for the rest of the match.
+    if (!camp && seat.melee) {
+      if (min > 0) camp = ai.creepCamp(0, 9, false);
+      if (!camp) return unitValue(c.rt, ai.enemyBase());
+    }
     if (!camp) return JNULL;
     return unitValue(c.rt, ai.campCreepsAt(camp.x, camp.y).find((u) => u.hp > 0));
   });
@@ -990,7 +1082,8 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
   def("GetEnemyBase", (c) => unitValue(c.rt, ai.enemyBase()));
   def("GetEnemyExpansion", (c) => unitValue(c.rt, ai.enemyExpansion()));
   def("GetExpansionFoe", (c) => unitValue(c.rt, ai.expansionFoe()));
-  // Not ported in the melee AI either (index.ts pickTarget): the engine's all-out target.
+  // The engine's all-out target ("attack if the player is weak"), keyed on its own running
+  // estimate of an opponent's army. Nothing documents either, so neither is answered.
   def("GetMegaTarget", () => JNULL);
   def("GetEnemyPower", () => jInt(0));
   def("GetBuilding", () => JNULL);
@@ -998,8 +1091,24 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
   def("GetExpansionX", () => jInt(Math.round(ai.expansionSite()?.x ?? -1)));
   def("GetExpansionY", () => jInt(Math.round(ai.expansionSite()?.y ?? -1)));
   def("SetExpansion", (_c, a) => jBool(ai.setExpansion(id(a[1]))));
-  def("SetAllianceTarget", (_c, a) => ((seat.allianceTarget = simUnit(a[0])?.id ?? 0), JNULL));
-  def("GetAllianceTarget", (c) => unitValue(c.rt, seat.allianceTarget ? host.world.units.get(seat.allianceTarget) : null));
+  // The channel allied computers agree on a target over: each names what it is about to hit, and
+  // one that is free asks what an ALLY named, joins it and clears it. Its own is never the answer
+  // (common.ai's comment there is "join ally force"), or a computer beside a human ally would go
+  // straight back at whatever it had just retreated from. A map's script reads its own, as before.
+  def("SetAllianceTarget", (_c, a) => {
+    seat.allianceTarget = simUnit(a[0])?.id ?? 0;
+    if (!seat.allianceTarget) for (const s of seat.allies()) s.allianceTarget = 0;
+    return JNULL;
+  });
+  def("GetAllianceTarget", (c) => {
+    const alive = (s: ScriptSeat): SimUnit | null => {
+      const u = s.allianceTarget ? host.world.units.get(s.allianceTarget) : undefined;
+      return u && u.hp > 0 ? u : null;
+    };
+    if (!seat.melee) return unitValue(c.rt, alive(seat));
+    for (const s of seat.allies()) if (alive(s)) return unitValue(c.rt, alive(s));
+    return JNULL;
+  });
   def("TownThreatened", () => jBool(ai.townThreatened()));
   def("IsTowered", (_c, a) => {
     const u = simUnit(a[0]);
@@ -1028,7 +1137,7 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
   def("RemoveInjuries", () => (cap.removeInjuries(), JNULL));
   def("RemoveSiege", nothing);
   // `SetCaptainHome(which, x, y)` — ATTACK_CAPTAIN 1, DEFENSE_CAPTAIN 2, BOTH_CAPTAINS 3
-  // (common.ai). Until then a captain's home is the town (AiPlayer.home), as for the melee port.
+  // (common.ai). Until then a captain's home is the town (AiPlayer.home).
   def("SetCaptainHome", (_c, a) => {
     const which = asInt(a[0]);
     const at = { x: asNum(a[1]), y: asNum(a[2]) };
@@ -1104,8 +1213,10 @@ export class CasterSeat {
 }
 
 /**
- * Every computer in the match that runs a script of its own. Driven beside `MeleeAi` from the
- * authority's tick (RtsController), and only there.
+ * The computers of a match that run an `.ai` script. The controller holds two: the MELEE seats,
+ * whose orders a replay records, and the map's own, which run again on playback (rts.ts
+ * `thinkAi`). Driven from the authority's tick (RtsController), and only there, so an AI thinks
+ * once per match rather than once per machine.
  */
 export class ScriptAi {
   private readonly seats: ScriptSeat[] = [];
@@ -1122,7 +1233,7 @@ export class ScriptAi {
   /** `RemoveAllGuardPositions(p)` before p's computer started. */
   private readonly earlyIgnoreAll = new Set<number>();
 
-  constructor(private readonly host: AiHost) {}
+  constructor(private readonly host: AiHost, private readonly melee = false) {}
 
   get active(): boolean {
     return this.seats.length > 0 || this.casters.length > 0;
@@ -1132,7 +1243,9 @@ export class ScriptAi {
     return this.seats.some((s) => s.player === player);
   }
 
-  /** Seat `player` on `sources.script`. One seat, one computer (see MeleeAi.add). */
+  /** Seat `player` on `sources.script`. One seat, one computer: a map may call `StartMeleeAI`
+   *  twice for a slot, and two players behind one would issue every order twice and fight each
+   *  other over the build array. */
   add(
     player: number,
     name: string,
@@ -1150,13 +1263,18 @@ export class ScriptAi {
     if (bare >= 0) this.casters.splice(bare, 1);
     let seat: ScriptSeat;
     try {
-      seat = new ScriptSeat(player, name, this.host, race, difficulty, startX, startY, seed, sources, hooks);
+      seat = new ScriptSeat(player, name, this.host, race, difficulty, startX, startY, seed, sources, hooks, this.melee, () => this.allies(player));
     } catch (err) {
       console.warn(`[ai] ${name} would not load for player ${player} — that computer will not play:`, err);
       return;
     }
     this.seats.push(seat);
     seat.start(() => this.applyEarlyGuards(seat));
+  }
+
+  /** The other seats here whose player is allied to `player`. */
+  private allies(player: number): ScriptSeat[] {
+    return this.seats.filter((s) => s.player !== player && this.host.coAllied(player, s.player));
   }
 
   /** Hand a new seat the guard-position calls made for its units before it existed — after its
@@ -1188,14 +1306,16 @@ export class ScriptAi {
   /** A unit a map TRIGGER created (`CreateUnit`) — a computer on a script gives it a guard post
    *  where it stands, as it does its preplaced units (see GuardPosts). */
   unitCreated(unitId: number): void {
+    if (this.melee) return;
     const u = this.host.world.units.get(unitId);
     if (u) this.seats.find((s) => s.player === u.owner)?.guards.adopt(unitId);
   }
 
   /** `RemoveGuardPosition(u)` ("ignore") / `RecycleGuardPosition(u)` — reaches the computer that
    *  owns the unit, if it runs a script. Blizzard.j's own melee start recycles the undead's
-   *  Ghoul for every computer; on a race port there is nothing to tell. */
+   *  Ghoul for every computer; a melee seat keeps no posts and is not told. */
   guardPosition(unitId: number, op: "ignore" | "recycle"): void {
+    if (this.melee) return; // no posts, and a recycled Ghoul must not become a "defender"
     const u = this.host.world.units.get(unitId);
     if (!u) return;
     const seat = this.seats.find((s) => s.player === u.owner);

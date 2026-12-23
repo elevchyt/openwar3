@@ -133,7 +133,7 @@ check("main() reached PlayGame past two never-ending loops (four parked threads)
 check("…and every one of them is parked on a FINITE wake time (GetPlayers answered)", vm.threads.every((t) => Number.isFinite(t.wakeAt)), true);
 check("GetPlayers() is the map's SetPlayers", vm.callFunction("GetPlayers", []).n, 8);
 
-console.log("\nthe build loop: the script's rows, the ported loop");
+console.log("\nthe build loop: the script's rows, our loop");
 for (let i = 0; i < 80; i++) ai.tick(0.05); // 4 s: WorkerAssignment has filled the array, BuildLoop has run
 const trains = executed.filter((e) => e.c === "train").map((e) => `${e.buildingId}:${e.unitId}`);
 check("the build_* arrays are the script's (row 0 is the Monolith, row 1 its worker)", [

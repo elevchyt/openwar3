@@ -29,7 +29,7 @@ function check(what, ok, detail) {
   if (!ok && detail !== undefined) console.log(`        ${detail}`);
 }
 
-const SCRIPTS = requireInstallScripts("common.j", "common.ai", "h02_red.ai");
+const SCRIPTS = requireInstallScripts("common.j", "common.ai", "h02_red.ai", "orc.ai");
 const read = (f) => readFileSync(join(SCRIPTS, f), "latin1");
 const COMMON_J = read("common.j");
 const COMMON_AI = read("common.ai");
@@ -59,7 +59,7 @@ const TRAINS = {
 };
 
 /** A world: `units` is filled by the caller; `execute` produces instantly. */
-function makeWorld(aiPlayer) {
+function makeWorld(aiPlayer, melee = false) {
   const units = new Map();
   const add = (owner, typeId, x, y) => {
     const def = DEFS[typeId];
@@ -133,7 +133,7 @@ function makeWorld(aiPlayer) {
     visible: () => true,
     foodCeiling: () => 100,
   };
-  const ai = new ScriptAi(host);
+  const ai = new ScriptAi(host, melee);
   const run = (seconds) => {
     for (let t = 0; t < seconds * 2; t++) {
       world.elapsed += 0.5;
@@ -146,6 +146,22 @@ function makeWorld(aiPlayer) {
 
 const AI = 3;
 const USER = 1;
+/** …and a MELEE computer on the install's orc.ai (the controller's other ScriptAi). */
+function melee() {
+  const w = makeWorld(AI, true);
+  w.add(AI, "ogre", 0, 0);
+  w.add(AI, "obar", 400, 0);
+  w.add(AI, "opeo", -200, -200);
+  for (let i = 0; i < 6; i++) w.add(AI, "ogru", 600 + 40 * i, 600);
+  w.add(USER, "htow", 9000, 9000);
+  w.add(USER, "hbar", 9400, 9000);
+  w.ai.add(AI, "orc.ai", "orc", 2, 0, 0, 1, { commonJ: COMMON_J, commonAi: COMMON_AI, script: read("orc.ai"), players: 2 }, null);
+  // …with the hero it drew standing, or its first wave never sets off.
+  const hero = String.fromCharCode(...[24, 16, 8, 0].map((b) => (w.ai.seats[0].interp.rt.globals.get("hero_id").n >>> b) & 255));
+  DEFS[hero] = { isBuilding: false, isHero: true, goldCost: 425, lumberCost: 100, foodUsed: 5, foodMade: 0, buildTime: 55 };
+  w.add(AI, hero, 500, 500);
+  return w;
+}
 /** A world and its computer, as the chapter starts them. */
 function chapter() {
   const w = makeWorld(AI);
@@ -178,15 +194,16 @@ function step(w, seconds) {
 
 const SAVES = [20, 95, 240, 400];
 const END = 600;
-for (const at of SAVES) {
-  const a = chapter();
+for (const start of [chapter, melee]) for (const at of SAVES) {
+  if (at === SAVES[0]) console.log(`\n${start.name}:`);
+  const a = start();
   step(a, at);
   const threads = a.ai.seats[0].interp.sleepingThreads;
   const stats = newEncodeStats();
   const json = JSON.stringify(encodeGraph(roots(a), {}, stats));
   check(`${at} s: the computer is mid-script (${threads} threads asleep)`, threads >= 2, String(threads));
   check(`${at} s: no unknown class`, stats.unregistered.size === 0, [...stats.unregistered].join(", "));
-  const b = chapter(); // seated again on the same script — the seat log a load replays
+  const b = start(); // seated again on the same script — the seat log a load replays
   const report = { lost: [], missingExternals: [] };
   decodeGraph(JSON.parse(json), roots(b), {}, report);
   check(`${at} s: the load lost nothing`, report.lost.length === 0, report.lost.slice(0, 5).join("; "));

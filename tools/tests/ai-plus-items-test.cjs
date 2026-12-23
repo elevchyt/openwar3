@@ -77,7 +77,7 @@ console.log("\n-- the undead keeps ghouls in the forest ------------------------
 // out of its army, and undead.ai says so by name (`WG`, the wood ghouls).
 //
 // The BANK's rule and both its numbers are BLIZZARD'S — undead.ai 205-219, ported at
-// `UNDEAD_AI.waveGate` — so what is pinned here is that we took it whole rather than picking a
+// undead.ai 205-219 — so what is pinned here is that we took it whole rather than picking a
 // constant: the crew shrinks by one per 120 lumber standing in the bank.
 check("120 lumber banked releases one of the ten", lumberCrew(120, 30), 9);
 check("600 releases five", lumberCrew(600, 30), 5);

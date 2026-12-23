@@ -6,8 +6,8 @@
 > Its sibling is [`melee-ai.md`](melee-ai.md) — Blizzard's own melee AI, which this does not
 > replace, change or share a line of state with.
 
-Warcraft III ships one melee computer, and we ship a port of it: four JASS scripts on a JASS
-library on about 150 engine natives, transcribed function for function
+Warcraft III ships one melee computer, and we run it: four JASS scripts on a JASS library, out of
+the player's own install, on about 150 engine natives
 ([`melee-ai.md`](melee-ai.md)). It is the reference, and it is also — by every account since
 2002, including issue #124's — an *unpleasant first opponent*: the easy computer still expands,
 still towers, still masses, and still runs a build order a new player cannot answer.
@@ -40,7 +40,7 @@ who ticked the box and then watched the classic AI play is not left guessing.
 
 A CAMPAIGN chapter refuses it outright, melee flag or not: a chapter's computers are always
 Blizzard's — the chapter's own `.ai` script (docs/melee-ai.md "Campaign chapters"), or a race
-port if a chapter ever asked for one. `prepareMeleeAI` is told the match is a campaign
+script if a chapter ever asked for one. `prepareMeleeAI` is told the match is a campaign
 (`MeleeConfig.campaign`), clears `plus` off every seat, and `startMeleeAIFor` checks
 `campaignMatch` again at the seat. A chapter's config sets no `aiPlus` today
 (main.ts `campaignConfig`), so this is a rule rather than an accident of the config: no
@@ -2679,7 +2679,7 @@ then kept `applyHarvest` off it, and an undead Computer+ chopped **no lumber for
 match**. It is the one race whose lumber comes out of its army, and it has to say so.
 
 The BANK's half of the rule and both its numbers are Blizzard's — undead.ai 205–219, ported at
-`UNDEAD_AI.waveGate` in [`src/ai/undead.ts`](../src/ai/undead.ts): *the forest keeps 10
+`Scripts\undead.ai` 205-219: *the forest keeps 10
 lumberjacks minus one per 120 lumber in the bank, and everything left over attacks.* It
 self-regulates, which is why it is worth taking whole rather than picking a constant: by the time
 there is 1200 lumber standing every ghoul fights. `recruit` states both directions against one
@@ -2819,7 +2819,7 @@ Four things about it are the decision rather than the plumbing:
 * **the expansion is FOUNDED with it.** `expand` passes `table.mineBuilding ?? table.halls[0]` to
   `basicExpansion`, which is `undead.ai`'s own rule stated four times over — every one of its
   expansion sites reads `ai.basicExpansion(mines < N, UNDEAD_MINE)`, never the Necropolis
-  (undead.ai 179/215/302/322, ported in [`src/ai/undead.ts`](../src/ai/undead.ts)). That also
+  (undead.ai 179/215/302/322). That also
   settles the order for free: `startExpansion` calls `nextExpansion()` — which *registers* the
   town — before it asks whether the row can be paid for, so the town exists from that pass on and
   `mineBuildings` picks it up at the top of the ladder whether or not the 225/210 was affordable

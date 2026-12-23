@@ -7,8 +7,8 @@ import type { PlusRaceTable, PlusStrategy, PowerSpike } from "./races";
 
 // Computer+ — the build plan (issue #124).
 //
-// ONE routine for all four races. Where the classic AI has four transcribed Blizzard scripts
-// (src/ai/human.ts and siblings), Computer+ has this and four tables (plus/races.ts), because
+// ONE routine for all four races. Where the classic AI has four Blizzard scripts
+// (`Scripts\human.ai` and siblings), Computer+ has this and four tables (plus/races.ts), because
 // a melee opening is the same game in four vocabularies: keep the workers coming, stay ahead
 // of your food, get a hero out, get an army out, tech, upgrade, expand.
 //
@@ -2258,7 +2258,7 @@ function expand(c: PlusCtx, early = false): void {
   // WHAT AN EXPANSION *IS* is not the same building for all four races, and `undead.ai` says so
   // in as many words: every one of its four expansion sites reads
   // `ai.basicExpansion(mines < N, UNDEAD_MINE)` — the Haunted Gold Mine, never the Necropolis
-  // (undead.ai 179/215/302/322, ported in src/ai/undead.ts). It is the right reading of the
+  // (undead.ai 179/215/302/322). It is the right reading of the
   // race too: an Acolyte kneels in a ring that only the haunt creates, so a Necropolis founded
   // beside a bare rock is a second base with no income at all (docs/undead.md). Founding the
   // town with the mine also settles the ORDER for free — `nextExpansion` registers the town at

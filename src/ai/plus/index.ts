@@ -41,7 +41,7 @@ import { CAMP_GREEN_MAX, armyPower, maxCampLevel, preferredCampFloor, type Creep
 
 // Computer+ — the improved melee AI (issue #124). Start at docs/computer-plus.md.
 //
-// **What this is, next to `src/ai/index.ts`.** The classic melee AI is Blizzard's own, ported:
+// **What this is, next to `src/ai/scriptAi.ts`.** The classic melee AI is Blizzard's own, run:
 // four race scripts on `common.ai`'s library on ~150 engine natives (docs/melee-ai.md). This is
 // a DIFFERENT PLAYER sitting at the same controls. It reuses the bottom two layers — `AiPlayer`
 // is the library and the natives, and it is race-neutral bookkeeping (a census, a build array,
@@ -59,7 +59,7 @@ import { CAMP_GREEN_MAX, armyPower, maxCampLevel, preferredCampFloor, type Creep
 // so and leaves (plus/chatter.ts). Its personality profiles are deliberately not — issue #124
 // rules them out.
 //
-// **It never touches the classic AI.** `MeleeAi` and `ComputerPlusAi` are two objects with no
+// **It never touches the classic AI.** `ScriptAi` and `ComputerPlusAi` are two objects with no
 // shared mutable state; `RtsController` seats a slot in exactly one of them, per seat, so a
 // match can even hold both. Nothing in `src/ai/*.ts` imports anything from `src/ai/plus/`.
 //
@@ -794,7 +794,7 @@ const SCOUT_STRIDE = 64;
 
 /**
  * The forest's crew, and how fast a full bank returns it to the wave — `undead.ai`'s own two
- * numbers (205-219, and `UNDEAD_AI.waveGate` in src/ai/undead.ts): ten lumberjacks, one fewer
+ * numbers (205-219): ten lumberjacks, one fewer
  * per 120 lumber standing in the bank.
  */
 const LUMBER_CREW = 10;
@@ -806,7 +806,7 @@ const LUMBER_PER_CHOPPER = 120;
  *
  * undead.ai's ten is not an opening. Its script has TWO branches and only the second one is the
  * decay above: in the OPENING the wave takes its six ghouls FIRST and *"the rest keep chopping"*
- * (undead.ai 205-219, `UNDEAD_AI.waveGate`) — the split is stated from the WAVE's side, and the
+ * (undead.ai 205-219) — the split is stated from the WAVE's side, and the
  * forest gets the remainder. Computer+ has no opening branch, so it ran the late-game decay on
  * the opening, where it means the opposite of what it means late: a melee undead's first ghouls
  * arrive with 150 lumber in the bank, the decay asks for nine choppers, and there are five, so
@@ -2908,7 +2908,7 @@ export class ComputerPlusAi {
 
   constructor(private readonly host: PlusHost) {}
 
-  /** Seat one Computer+ slot. Same signature as `MeleeAi.add`, and called from the same place
+  /** Seat one Computer+ slot. Same signature as `ScriptAi.add`, and called from the same place
    *  (`StartMeleeAI`, i.e. the map's own Melee Initialization) — the checkbox decides which of
    *  the two objects the seat lands in, and nothing else changes. */
   add(player: number, race: PlayableRace, difficulty: number, startX: number, startY: number, seed: number): void {
@@ -4016,7 +4016,7 @@ export class ComputerPlusAi {
    *
    * The BANK's half of it is `undead.ai`'s own rule and its number is the game's: *"the forest
    * keeps however many the LUMBER stock says (10 minus a ghoul per 120 wood) and everything left
-   * over attacks"* (undead.ai 205-219, ported at `UNDEAD_AI.waveGate` in src/ai/undead.ts). It
+   * over attacks"* (undead.ai 205-219). It
    * self-regulates, which is why it is worth taking whole rather than picking a constant: by the
    * time there is a thousand lumber in the bank every ghoul fights. The other half — never more
    * than a THIRD of the ghouls, whatever the bank says — is ours, and is what undead.ai states

@@ -5236,6 +5236,27 @@ export class MapViewerScene {
     }
   }
 
+  /** Where the computers' `.ai` scripts are read from, and the engine table their VMs call
+   *  (RtsController.aiScriptHost, src/ai/scriptAi.ts). A race file is the INSTALL's — the edition
+   *  overlay hands a Reign of Chaos match its own four (vfs/edition.ts) — and any other name is
+   *  the map's import first. */
+  private publishAiScripts(players: () => number, hooks: () => EngineHooks | null): void {
+    if (!this.rts) return;
+    const archive = this.mapArchive;
+    const install = this.vfs;
+    const text = (b: Uint8Array | null | undefined): string | null => (b ? decodeGameText(b) : null);
+    this.rts.aiScriptHost = {
+      sources: (name, melee) => {
+        const commonJ = text(install.rawBytes("Scripts\\common.j"));
+        const commonAi = text(install.rawBytes("Scripts\\common.ai"));
+        const base = name.split(/[\\/]/).pop() ?? name;
+        const script = (melee ? null : text(archive?.rawBytes(name)) ?? text(install.rawBytes(name))) ?? text(install.rawBytes(`Scripts\\${base}`));
+        return commonJ && commonAi && script ? { commonJ, commonAi, script, players: players() } : null;
+      },
+      hooks,
+    };
+  }
+
   /** Melee start with no map script: our own roster, the pre-7.3 path. Kept because a
    *  melee-flagged map that ships no war3map.j (or whose script fails) must still be
    *  playable — the numbers are the same ones blizzard.j uses (src/data/races.ts). */
@@ -5274,6 +5295,10 @@ export class MapViewerScene {
     // call `StartMeleeAI` every computer slot would sit still for the whole match. The race
     // each would have been named by (`human.ai` / `orc.ai` / `undead.ai` / `elf.ai`) is the one
     // the lobby resolved, so hand the seat its own file back.
+    if (!this.rts.aiScriptHost) {
+      const hooks = this.textHooks(); // no map script booted to publish them
+      this.publishAiScripts(() => config.slots.length, () => hooks);
+    }
     for (const slot of config.slots) {
       if (slot.controller !== "computer") continue;
       this.rts.startMeleeAIFor(slot.id, AI_SCRIPT_FOR[races.get(slot.id) ?? "human"]);
@@ -7136,19 +7161,7 @@ export class MapViewerScene {
           // calling the same engine table as this one. The file is the map's import, else the
           // install's `Scripts\` (where every campaign .ai lives).
           if (this.rts) {
-            const archive = this.mapArchive;
-            const install = this.vfs;
-            const text = (b: Uint8Array | null | undefined): string | null => (b ? decodeGameText(b) : null);
-            this.rts.aiScriptHost = {
-              sources: (name) => {
-                const commonJ = text(install.rawBytes("Scripts\\common.j"));
-                const commonAi = text(install.rawBytes("Scripts\\common.ai"));
-                const base = name.split(/[\\/]/).pop() ?? name;
-                const script = text(archive?.rawBytes(name)) ?? text(install.rawBytes(name)) ?? text(install.rawBytes(`Scripts\\${base}`));
-                return commonJ && commonAi && script ? { commonJ, commonAi, script, players: e.interp.rt.setup.numPlayers } : null;
-              },
-              hooks: () => e.interp.rt.hooks,
-            };
+            this.publishAiScripts(() => e.interp.rt.setup.numPlayers, () => e.interp.rt.hooks);
           }
           // The sim asks whether a cinematic is playing (SimWorld.inCinematic) — Blizzard.j's own
           // flag, set in CinematicModeExBJ's global half, so it is the same answer everywhere.

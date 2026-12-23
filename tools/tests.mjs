@@ -155,7 +155,7 @@ export const SUITES = {
     "ai-plus-plan-test.cjs",
     "ai-plus-ladder-test.cjs",
     "ai-build-cost-test.cjs",
-    "ai-roc-script-test.cjs",
+    { file: "ai-melee-script-test.cjs", data: true },
     "match-log-test.cjs",
     "ai-repair-test.cjs",
     "ai-mine-watchdog-test.cjs",

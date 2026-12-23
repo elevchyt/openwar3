@@ -9,7 +9,6 @@ import { HALL_MINE_DISTANCE, isOffField, type SimMine, type SimTree, type SimUni
 import { footprintBuildable, footprintCellsAt, footprintRadius, type Footprint } from "../sim/destructibles";
 import { PATHING_CELL } from "../sim/pathing";
 import { heroReviveCost, upgradeCost } from "../data/gameplayConstants";
-import { isRoc } from "../data/edition";
 import {
   BUILD_EXPAND, BUILD_UNIT, BUILD_UPGRADE, ELF_MINE, FORM_EQUIVALENTS, MELEE_INSANE, MELEE_NEWBIE, TOWN_COUNT_EQUIVALENTS,
 } from "./ids";
@@ -17,14 +16,11 @@ import {
 // The melee AI engine: `Scripts\common.ai`'s library, plus the ~150 AI natives that library
 // stands on (issue #119; see docs/melee-ai.md for the shape of the whole thing).
 //
-// **What this is a port of.** WC3's melee AI is TWO layers. The four race scripts
-// (`human.ai`, `orc.ai`, `elf.ai`, `undead.ai`) are strategy — build orders, upgrade
-// priorities, harvest splits, when to attack — and they are ported line-for-line in the four
-// files beside this one. `common.ai` is the library they call, and BELOW it sit the engine's
-// own natives (`SetProduce`, `HarvestGold`, `CaptainAttack`, `GetCreepCamp`…) which are C++
-// in the original. Both of those lower layers live here, because the seam between them is
-// Blizzard's, not ours: `SetBuildUnit` is one line that pushes a row onto an array, and the
-// interesting behaviour is in `OneBuildLoop` reading it back.
+// **Who stands on it.** Blizzard's own scripts (`human.ai` and the rest, on `common.ai`) are RUN
+// out of the player's install by scriptAi.ts, which answers `OneBuildLoop` and the engine natives
+// under it (`SetProduce`, `HarvestGold`, `GetCreepCamp`…, C++ in the original) from here.
+// Computer+ (plus/) has no script at all: it fills the same build array through the methods below
+// that carry common.ai's names (`setBuildUnit`…).
 //
 // **What is faithful and what is ours.** Everything with a name out of common.ai does what
 // common.ai's own source says, including the parts that look odd:
@@ -40,7 +36,7 @@ import {
 //
 // What the original engine does that we approximate rather than reproduce is called out at
 // each site: the captain's pathing and formation logic, `GetEnemyPower`/`GetMegaTarget`,
-// ally coordination (`SetAllianceTarget`), zeppelins, and `SetPeonsRepair`.
+// zeppelins, and `SetPeonsRepair`.
 //
 // **Where it runs.** Authority-side only — `RtsController.tick` drives it inside the branch a
 // frozen LAN client never enters, and every decision leaves as a `Command` through
@@ -103,13 +99,6 @@ interface BuildRow {
   save?: boolean;
   /** …and the LUMBER a `BUILD_RESERVE` row holds back beside its gold (`reserveGold`). */
   wood?: number;
-}
-
-/** One row of the assault group — `harass_qty`/`harass_max`/`harass_units`. */
-interface AssaultRow {
-  qty: number; // the minimum that makes a wave
-  max: number; // how many the captain will take if it has them
-  item: string;
 }
 
 /**
@@ -261,24 +250,10 @@ export class AiPlayer {
   heroId3 = "";
   /** `SetSkillArray` — hero type → the ten levels' abilities (index 0 is level 1). */
   readonly skills = new Map<string, string[]>();
-  /** `basic_opening` — every race script's opening latch. */
-  basicOpening = true;
   /** `take_exp` — StartExpansion sets it when an expansion is wanted. */
   takeExp = false;
-  /** `min_creeps`/`max_creeps`/`allow_air_creeps` — CreepAttackEx's filter. */
-  minCreeps = -1;
-  maxCreeps = 0;
-  allowAirCreeps = false;
-  /** `exp_seen` — how many attack decisions have gone by with an enemy expansion in view. */
-  expSeen = 0;
-  /** The handful of race-script globals that are genuinely per-player STATE rather than a
-   *  count derived from the world: undead.ai's `AG`/`WG` ghoul split and elf.ai's `wave` and
-   *  `archer_opening`. They live here because a `MeleeScript` is one shared object serving
-   *  every computer slot on the map — a module-level global would be all of them at once. */
-  readonly vars: Record<string, number> = {};
-
   /**
-   * The unit ids the CAPTAIN is holding — assigned once by `MeleeAi` and mutated in place, so
+   * The unit ids the CAPTAIN is holding — assigned once by the seat and mutated in place, so
    * this is a live view of the attack group rather than a copy.
    *
    * Read by `applyHarvest`, and it is the other half of the Ghoul: `HarvestWood(0, WG)` asks
@@ -309,7 +284,6 @@ export class AiPlayer {
     return this.stream.next();
   }
   private buildList: BuildRow[] = [];
-  private assault: AssaultRow[] = [];
   private towns: Town[] = [];
   /** The running census, rebuilt once per build pass (what `set_vars` does once a second). */
   private census = new Map<string, Census>();
@@ -803,45 +777,6 @@ export class AiPlayer {
     this.setBuildUnit(this.gold() > 1000 && this.wood() > 500 ? 2 : 1, item);
   }
 
-  /** `UpgradeAll(base, new)` — common.ai 1181: as many of the next tier as there are of the
-   *  base standing (folded, so a hall already upgraded still counts as one to upgrade). */
-  upgradeAll(base: string, next: string): void {
-    this.setBuildUnit(this.townCountDone(base), next);
-  }
-
-  /**
-   * `FoodPool(food, weak, id1, use1, strong, id2, use2)` — common.ai 1193: spend a pool of
-   * `food` on two unit types, the STRONG one when it is allowed and the weak one otherwise,
-   * each row asking for what is left of the pool once the other type's share (`TownCount`,
-   * folded) is taken out. JASS integer division truncates toward zero, and a row asking for
-   * none or fewer is dropped by `SetBuildAll`. Only Reign of Chaos's race scripts call it
-   * (`Melee_V0\Scripts\*.ai`, src/ai/roc/).
-   */
-  foodPool(food: number, weak: boolean, id1: string, use1: number, strong: boolean, id2: string, use2: number): void {
-    if (strong) this.setBuildUnit(Math.trunc((food - use1 * this.townCount(id1)) / use2), id2);
-    else if (weak) this.setBuildUnit(Math.trunc((food - use2 * this.townCount(id2)) / use1), id1);
-  }
-
-  /** common.ai's `two_heroes` — `AwaitMeleeHeroes` latches it once the second hero has stood. */
-  private twoHeroes = false;
-
-  /**
-   * `AwaitMeleeHeroes()` — common.ai 2510, as a test the captain POLLS rather than a loop that
-   * sleeps: true once the first hero stands and, if a second hero has ever stood (`two_heroes`),
-   * that one is standing too — unless an expansion is wanted (`take_exp`), which goes without it.
-   * Called only by Reign of Chaos's `setup_force` (src/ai/roc/); the expansion's ports never
-   * carried it.
-   */
-  awaitMeleeHeroes(): boolean {
-    if (this.countDone(this.heroId2) > 0) this.twoHeroes = true;
-    return this.countDone(this.heroId) > 0 && (this.takeExp || !this.twoHeroes || this.countDone(this.heroId2) > 0);
-  }
-
-  /** `FoodAvail(base)`. */
-  foodAvail(farm: string, base: string): number {
-    return this.foodMade(farm) * this.townCount(farm) + this.foodMade(base) * this.townCount(base);
-  }
-
   // ======================================================================================
   //  OneBuildLoop — the build array read back (common.ai 1344–1380)
   // ======================================================================================
@@ -860,7 +795,7 @@ export class AiPlayer {
   runBuildLoop(): void {
     this.totalGold = this.gold();
     this.totalWood = this.wood();
-    this.upgradeHold = this.holdForUpgrades();
+    this.upgradeHold = this.holdsHalls ? this.holdForUpgrades() : new Set();
     let released = false;
     for (const row of this.buildList) {
       if (row.type === BUILD_UPGRADE) {
@@ -893,6 +828,12 @@ export class AiPlayer {
     }
     this.clearStall();
   }
+
+  /** Whether `holdForUpgrades` is asked at all: Computer+'s ladder alone. A `.ai` script's list
+   *  puts its worker rows ABOVE the tier with no such hold in the original loop, and with one a
+   *  raided computer never trained a worker again — the hall was kept free for a Keep the list,
+   *  stopped at a Peasant row, never reached (an Insane human sat on 4,500 gold). */
+  holdsHalls = true;
 
   /** The row the loop last stopped on, the smallest shortfall seen while it has been stopped
    *  there, and how many passes it has failed to beat that. See `releaseStall`. */
@@ -2398,32 +2339,6 @@ export class AiPlayer {
   //  Heroes — PickMeleeHero, SkillArrays
   // ======================================================================================
 
-  /**
-   * `PickMeleeHero(race)` — three of the race's heroes, in a random order, drawn exactly as
-   * common.ai draws them: pick one of `last`, swap the last into its slot, pick one of
-   * `last-1`, and so on.
-   *
-   * `last` is the EDITION's, and common.ai says so itself (2565–2569):
-   * `if VersionCompatible(VERSION_FROZEN_THRONE) then set last = 4 else set last = 3`. The
-   * array is filled in the same order for both (common.ai 2533–2560, the fourth hero last), so
-   * under Reign of Chaos the draw simply never reaches it — which is also the only hero
-   * `Melee_V0\Scripts\*.ai` (RoC's own race scripts) never names in their `set_skills`. With
-   * three in the pool the third pick is `GetRandomInt(1, 1)`: whichever hero the two swaps left
-   * in slot one.
-   */
-  pickMeleeHero(heroes: readonly string[]): void {
-    const pool = [...heroes];
-    const last = Math.min(pool.length, isRoc() ? 3 : 4);
-    const first = this.randomInt(1, last);
-    const second = this.randomInt(1, last - 1);
-    const third = this.randomInt(1, last - 2);
-    this.heroId = pool[first - 1];
-    pool[first - 1] = pool[last - 1];
-    this.heroId2 = pool[second - 1];
-    pool[second - 1] = pool[last - 2];
-    this.heroId3 = pool[third - 1];
-  }
-
   /** `SetSkillArray(index, id)` — record a hero's ten levels, but only under the hero this
    *  player actually drew for that slot (the scripts call it once per slot per hero type and
    *  the mismatched ones return without writing). */
@@ -2450,34 +2365,6 @@ export class AiPlayer {
         if (this.host.execute(this.player, { c: "learnskill", unitId: u.id, abilityId: ab.id })) break;
       }
     }
-  }
-
-  // ======================================================================================
-  //  The captain — the attack group (common.ai's Captain* natives)
-  // ======================================================================================
-
-  /** `InitAssaultGroup()` / `InitMeleeGroup()`. */
-  initMeleeGroup(): void {
-    this.assault = [];
-  }
-
-  /** `SetAssaultGroup(qty, max, id)`. */
-  setAssaultGroup(qty: number, max: number, item: string): void {
-    if (qty <= 0 && this.townCountDone(item) === 0) return;
-    this.assault.push({ qty, max, item });
-  }
-
-  /** `SetMeleeGroup(id)` — take three quarters of what you have of this type, and the hero
-   *  whatever happens. */
-  setMeleeGroup(item: string): void {
-    if (!item) return;
-    if (item === this.heroId) this.setAssaultGroup(1, 9, item);
-    else this.setAssaultGroup(Math.floor((this.townCountDone(item) * 3) / 4), 20, item);
-  }
-
-  /** The types (and counts) the current wave wants — read by the captain. */
-  assaultRows(): readonly AssaultRow[] {
-    return this.assault;
   }
 
   // ======================================================================================
@@ -2612,12 +2499,25 @@ export class AiPlayer {
 
   /** `TownThreatened()` — an enemy fighting unit standing in one of our towns. */
   townThreatened(): boolean {
+    return this.townThreat() !== null;
+  }
+
+  /** …and which one: the enemy the town's defenders are sent at, nearest to a town of ours. */
+  townThreat(): SimUnit | null {
+    let best: SimUnit | null = null;
+    let bestD = TOWN_RADIUS;
     for (const u of this.host.world.units.values()) {
       if (u.hp <= 0 || u.owner === this.player || !this.hostileTo(u)) continue;
       if (u.building || u.worker) continue;
-      for (const t of this.towns) if (Math.hypot(u.x - t.x, u.y - t.y) <= TOWN_RADIUS) return true;
+      // A creep at rest at its own camp attacks nobody, however near the town the map put it: a
+      // Twisted Meadows base has a Red Drake inside its radius, and would be "threatened" for ever.
+      if (u.isCreep && u.targetId === null) continue;
+      for (const t of this.towns) {
+        const d = Math.hypot(u.x - t.x, u.y - t.y);
+        if (d <= bestD) { bestD = d; best = u; }
+      }
     }
-    return false;
+    return best;
   }
 
   /** `GetEnemyBase()` — the nearest enemy hall (or, failing that, any enemy structure). */

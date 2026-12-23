@@ -1,12 +1,10 @@
 // The AI scripts' vocabulary — `Scripts\common.ai`'s `globals` block (lines 144–736), which
 // is where Blizzard's own melee AI names every unit, building, upgrade and hero ability it
-// asks for. Transcribed here under the SAME NAMES so `human.ts`/`orc.ts`/`undead.ts`/`elf.ts`
-// read line-for-line against `human.ai`/`orc.ai`/`undead.ai`/`elf.ai` (see docs/melee-ai.md).
+// asks for. Kept under those names because Computer+'s race tables (plus/races.ts)
+// cite the scripts by them (see docs/melee-ai.md). Only what is used is here.
 //
 // Nothing here is a guess or a lookup: `constant integer FOOTMAN = 'hfoo'` is the game's own
-// line. The aliases the file declares (FOOTMEN = FOOTMAN, GYRO = COPTER, CRYPT_FIEND =
-// PIT_FIEND, MOON_BABE = MOON_CHICK…) are kept too, because the race scripts use both halves
-// of several of them and dropping one would silently rename a build order.
+// line.
 
 // --------------------------------------------------------------------------------------
 //  HUMANS
@@ -35,18 +33,14 @@ export const SUMMON_PHOENIX = "AHpx";
 export const SIPHON_MANA = "AHdr";
 
 export const COPTER = "hgyr";
-export const GYRO = COPTER;
 export const FOOTMAN = "hfoo";
-export const FOOTMEN = FOOTMAN;
 export const GRYPHON = "hgry";
 export const KNIGHT = "hkni";
 export const MORTAR = "hmtm";
 export const PEASANT = "hpea";
 export const PRIEST = "hmpr";
 export const RIFLEMAN = "hrif";
-export const RIFLEMEN = RIFLEMAN;
 export const SORCERESS = "hsor";
-export const TANK = "hmtt";
 export const MILITIA = "hmil";
 export const SPELL_BREAKER = "hspt";
 export const HUMAN_DRAGON_HAWK = "hdhw";
@@ -79,15 +73,11 @@ export const UPG_SORCERY = "Rhst";
 export const UPG_LEATHER = "Rhla";
 export const UPG_GUN_RANGE = "Rhri";
 export const UPG_WOOD = "Rhlh";
-export const UPG_SENTINEL = "Rhse";
-export const UPG_BOMBS = "Rhgb";
 export const UPG_HAMMERS = "Rhhb";
 /** common.ai declares `UPG_CONT_MAGIC = 'Rhss'` — the SAME rawcode as `UPG_SIGHT`. That is
  *  the file's own value, kept rather than "corrected": Control Magic is `Rhss` in
  *  HumanUpgradeFunc.txt and Improved Sight never had a separate row. */
 export const UPG_CONT_MAGIC = "Rhss";
-export const UPG_FRAGS = "Rhfs";
-export const UPG_TANK = "Rhrt";
 export const UPG_FLAK = "Rhfc";
 export const UPG_CLOUD = "Rhcd";
 
@@ -149,22 +139,13 @@ export const UPG_ORC_MELEE = "Rome";
 export const UPG_ORC_RANGED = "Rora";
 export const UPG_ORC_ARMOR = "Roar";
 export const UPG_ORC_WAR_DRUMS = "Rwdm";
-export const UPG_ORC_PILLAGE = "Ropg";
 export const UPG_ORC_BERSERK = "Robs";
 export const UPG_ORC_PULVERIZE = "Rows";
 export const UPG_ORC_ENSNARE = "Roen";
-export const UPG_ORC_VENOM = "Rovs";
-export const UPG_ORC_DOCS = "Rowd";
 export const UPG_ORC_SHAMAN = "Rost";
 export const UPG_ORC_SPIKES = "Rosp";
-export const UPG_ORC_BURROWS = "Rorb";
-export const UPG_ORC_REGEN = "Rotr";
-export const UPG_ORC_FIRE = "Rolf";
-export const UPG_ORC_SWALKER = "Rowt";
 export const UPG_ORC_BERSERKER = "Robk";
 
-export const ZEPPLIN = "nzep";
-export const ZEPPELIN = ZEPPLIN;
 
 // --------------------------------------------------------------------------------------
 //  UNDEAD
@@ -203,9 +184,7 @@ export const GARGOYLE_MORPH = "ugrm";
 export const GHOUL = "ugho";
 export const MEAT_WAGON = "umtw";
 export const NECRO = "unec";
-export const SHADE = "ushd";
 export const OBSIDIAN_STATUE = "uobs";
-export const OBS_STATUE = OBSIDIAN_STATUE;
 export const BLK_SPHINX = "ubsp";
 
 export const UNDEAD_MINE = "ugol";
@@ -214,7 +193,6 @@ export const BONEYARD = "ubon";
 export const NECROPOLIS_1 = "unpl"; // normal
 export const NECROPOLIS_2 = "unp1"; // upgraded once
 export const NECROPOLIS_3 = "unp2"; // full upgrade
-export const SAC_PIT = "usap";
 export const CRYPT = "usep";
 export const SLAUGHTERHOUSE = "uslh";
 export const DAMNED_TEMPLE = "utod";
@@ -227,19 +205,12 @@ export const TOMB_OF_RELICS = "utom";
 export const UPG_UNHOLY_STR = "Rume";
 export const UPG_CR_ATTACK = "Rura";
 export const UPG_UNHOLY_ARMOR = "Ruar";
-export const UPG_CANNIBALIZE = "Ruac";
 export const UPG_GHOUL_FRENZY = "Rugf";
 export const UPG_FIEND_WEB = "Ruwb";
-export const UPG_STONE_FORM = "Rusf";
 export const UPG_NECROS = "Rune";
 export const UPG_BANSHEE = "Ruba";
-export const UPG_WYRM_BREATH = "Rufb";
-export const UPG_SKEL_LIFE = "Rusl";
-export const UPG_SKEL_MASTERY = "Rusm";
 export const UPG_CR_ARMOR = "Rucr";
-export const UPG_PLAGUE = "Rupc";
 export const UPG_BLK_SPHINX = "Rusp";
-export const UPG_BURROWING = "Rubu";
 
 // --------------------------------------------------------------------------------------
 //  NIGHT ELVES
@@ -248,8 +219,6 @@ export const UPG_BURROWING = "Rubu";
 export const DEMON_HUNTER = "Edem";
 export const KEEPER = "Ekee";
 export const MOON_CHICK = "Emoo";
-export const MOON_BABE = MOON_CHICK;
-export const MOON_HONEY = MOON_CHICK;
 export const WARDEN = "Ewar";
 
 export const FORCE_NATURE = "AEfn";
@@ -279,7 +248,6 @@ export const DRUID_CLAW = "edoc";
 export const DRUID_CLAW_M = "edcm";
 export const DRYAD = "edry";
 export const HIPPO = "ehip";
-export const HIPPO_RIDER = "ehpr";
 export const HUNTRESS = "esen";
 export const CHIMAERA = "echm";
 export const MOUNTAIN_GIANT = "emtg";
@@ -303,21 +271,12 @@ export const UPG_STR_MOON = "Resm";
 export const UPG_STR_WILD = "Resw";
 export const UPG_MOON_ARMOR = "Rema";
 export const UPG_HIDES = "Rerh";
-export const UPG_ULTRAVISION = "Reuv";
-export const UPG_SCOUT = "Resc";
-export const UPG_GLAIVE = "Remg";
 export const UPG_BOWS = "Reib";
-export const UPG_MARKSMAN = "Remk";
 export const UPG_DRUID_TALON = "Redt";
 export const UPG_DRUID_CLAW = "Redc";
 export const UPG_ABOLISH = "Resi";
 export const UPG_CHIM_ACID = "Recb";
-export const UPG_BOLT = "Repd";
 export const UPG_MARK_CLAW = "Reeb";
-export const UPG_MARK_TALON = "Reec";
-export const UPG_HARD_SKIN = "Rehs";
-export const UPG_RESIST_SKIN = "Rers";
-export const UPG_WELL_SPRING = "Rews";
 
 // --------------------------------------------------------------------------------------
 //  TAVERN HEROES — NOT common.ai's: Blizzard's melee AI never hires one, so the file names
@@ -326,7 +285,6 @@ export const UPG_WELL_SPRING = "Rews";
 //  (Units\UnitAbilities.slk). Only the heroes and skills Computer+ plays are named.
 // --------------------------------------------------------------------------------------
 
-export const TAVERN = "ntav";
 export const ALCHEMIST = "Nalc";
 // The tavern's two that common.ai ALSO names, for other units: its `NAGA_WITCH` is the Naga
 // Sea Witch CREEP 'nnsw' and its `PIT_LORD` the campaign hero 'Npld'. Named apart so a port of

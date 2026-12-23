@@ -246,12 +246,12 @@ reads as the expansion.
 ### 7. The melee AIs
 
 The classic computer plays EACH edition's own scripts: on Reign of Chaos a seat runs
-`Melee_V0\Scripts\*.ai`, ported function for function in `src/ai/roc/` (picked by `isRoc()` in
-`MeleeAi.add`), and on The Frozen Throne the expansion's `Scripts\*.ai` (`src/ai/*.ts`). The two
+`Melee_V0\Scripts\*.ai`, which the overlay serves at the live path, and on The Frozen Throne the
+expansion's `Scripts\*.ai`. Both are run out of the install (`src/ai/scriptAi.ts`). The two
 are different strategies on the SAME common.ai — the install has no `Melee_V0\Scripts\common.ai`
 — so they share the captain and the build loop; docs/melee-ai.md "Reign of Chaos" lists how they
 differ. Both still drop any build row whose id the loaded tech tree does not make
-(`AiPlayer.makeable`) and draw their heroes from three (`pickMeleeHero`, common.ai's own
+(`AiPlayer.makeable`) and draw their heroes from three (`PickMeleeHero`, common.ai's own
 `VersionCompatible` branch). Computer+ has no RoC script to follow: it runs every race table
 through `tableForEdition` (`src/ai/plus/races.ts`), which removes what the tech tree lacks and
 moves units whose RoC `Requires` put them a tier later.

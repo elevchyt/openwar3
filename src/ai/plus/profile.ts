@@ -18,8 +18,7 @@ import type { TargetSkill } from "./targeting";
 //     how fast they notice, how much they build, how far they tech, whether they micro.
 //
 // **None of these numbers are Warcraft III's.** Nothing in the install describes an improved
-// AI, so unlike `src/ai/human.ts` and its three siblings — where a number is Blizzard's unless
-// a comment says otherwise — every value here is OURS, chosen to hit the brief in issue #124
+// AI, so unlike `Scripts\human.ai` and its three siblings, every value here is OURS, chosen to hit the brief in issue #124
 // and stated with the reasoning beside it. Treat them as tuning, not as reference data.
 
 /** One difficulty, in full. Everything the Computer+ brain reads about "how well do I play". */

@@ -3,7 +3,8 @@
 > Read this before touching anything in [`src/ai/`](../src/ai/), the `MeleeStartingAI` path, or
 > a computer player's behaviour. Issue #119.
 >
-> This is **Blizzard's** melee AI, ported. OpenWar3's own second one — Computer+, seated by a
+> This is **Blizzard's** melee AI, RUN from the player's own install: OpenWar3 ships no copy and no
+> translation of any `.ai` file. OpenWar3's own second one — Computer+, seated by a
 > checkbox in Advanced Options — is [`computer-plus.md`](computer-plus.md). The two share
 > `aiPlayer.ts` (the library and the natives) and nothing else; a seat is in exactly one of them,
 > and nothing in `src/ai/*.ts` imports from `src/ai/plus/`.
@@ -15,14 +16,37 @@ three layers, and knowing which layer a thing lives in is most of what makes thi
 
 | Layer | In WC3 | Here |
 | --- | --- | --- |
-| Strategy — build orders, upgrade priorities, harvest splits, when to attack | `human.ai` / `orc.ai` / `elf.ai` / `undead.ai` (≈650 lines each) | [`human.ts`](../src/ai/human.ts), [`orc.ts`](../src/ai/orc.ts), [`elf.ts`](../src/ai/elf.ts), [`undead.ts`](../src/ai/undead.ts) |
-| Library — the build array, `TownCount`, `OneBuildLoop`, `SingleMeleeAttack`, `PickMeleeHero` | `common.ai` (2582 lines) | [`aiPlayer.ts`](../src/ai/aiPlayer.ts) |
-| Natives — `SetProduce`, `HarvestGold`, the captain, `GetCreepCamp` | C++ in `Game.dll` | [`aiPlayer.ts`](../src/ai/aiPlayer.ts) + [`index.ts`](../src/ai/index.ts) |
+| Strategy — build orders, upgrade priorities, harvest splits, when to attack | `human.ai` / `orc.ai` / `elf.ai` / `undead.ai` (≈650 lines each) | the player's own file, run by [`scriptAi.ts`](../src/ai/scriptAi.ts) |
+| Library — the build array, `TownCount`, `OneBuildLoop`, `SingleMeleeAttack`, `PickMeleeHero` | `common.ai` (2582 lines) | the player's own file, run too, except `OneBuildLoop`, which [`aiPlayer.ts`](../src/ai/aiPlayer.ts) answers |
+| Natives — `SetProduce`, `HarvestGold`, the captain, `GetCreepCamp` | C++ in `Game.dll` | [`aiPlayer.ts`](../src/ai/aiPlayer.ts) (which Computer+ is built on too) + `ScriptSeat`/`ScriptCaptain` in [`scriptAi.ts`](../src/ai/scriptAi.ts) |
 
 The scripts are in the install and are the source of truth for everything in the top row.
-`pnpm data:extract` puts them at `Warcraft III/ExtractedData/merged/Scripts/`. **Read them
-before changing a number here** — every threshold in the race files is transcribed, and a
-"tuning tweak" is a divergence from the reference unless the reference says so.
+`pnpm data:extract` puts them at `Warcraft III/ExtractedData/merged/Scripts/`. They run as they
+are, so each install plays its own version's scripts, quirks included.
+
+**No race script belongs in this repository**, as JASS or as TypeScript: like every other asset,
+they are read from the player's own install at runtime (up to 0.4.60 they were re-implemented here).
+
+### What a melee seat adds to the script
+
+`RtsController.meleeAi` is a `ScriptAi` of its own (`melee = true`), beside the one that runs a
+map's and a chapter's scripts. A melee match has a few things no line of a script does, because the
+engine did them. All are OURS:
+
+- **The town is defended** (`ScriptSeat.defendTown`, on `SetDefendPlayer(true)`): every fighting
+  unit is attack-moved at the enemy nearest a town. Never a PEON (a Peasant is armed and still not a
+  soldier), and never at a creep camp that is merely resting beside the town
+  (`AiPlayer.townThreat`). Both were wrong once, and on Twisted Meadows, where a Red Drake camps
+  inside the base's radius, a computer sent its whole crew at it and mined nothing all match.
+- **No unit is given a guard post**, and Ignore/Recycle Guard Position do not reach these seats.
+- **Entangle** is cast at the end of each build pass (`entangleMines`).
+- **`HarvestWood` at a town that does not exist** falls back on the first (RoC's elf.ai, below).
+- **`GetCreepCamp` with nothing in its window** answers an easier camp, then the enemy's base.
+- **`GetAllianceTarget`** answers an allied melee computer's target, never the asker's own.
+- **No hall is held idle for a tier-up** (`AiPlayer.holdsHalls`, Computer+'s alone).
+
+Its orders are RECORDED in a replay like a person's and it does not think on playback (a map's own
+`.ai` does run again), so a replay does not depend on which install watches it.
 
 ---
 
@@ -52,7 +76,7 @@ Three rules, all of them easy to get wrong:
    that row actually got started, and **returns at the first unit row it cannot afford**. So
    nothing below the Barracks you are saving for can spend the Barracks' gold. An *upgrade*
    row that cannot be afforded is skipped rather than halting — `StartUpgrade`'s `false` is
-   discarded by its caller — and that asymmetry is Blizzard's, not a port artefact.
+   discarded by its caller — and that asymmetry is Blizzard's.
 
 3. **`TownCount` folds upgraded forms into their base.** A Castle satisfies "have a Town
    Hall"; a Berserker satisfies "have a Headhunter"; a Spirit Tower satisfies "have a
@@ -204,14 +228,12 @@ row has its minimum, and `SingleMeleeAttack` picks what the wave is FOR, in this
 and a group below 35% of its hit points goes home and stays "retreating" until it has healed to
 70%.
 
-## What is deliberately NOT ported
+## What the engine side does not do
 
 Each of these is engine machinery rather than a line of script, and each is marked at its site:
 
 - **`GetMegaTarget` / `GetEnemyPower`** — an all-out attack keyed on the engine's running
   estimate of an opponent's army strength.
-- **`SetAllianceTarget` / `GetAllianceTarget`** — allied computers agreeing on one target over
-  a channel we have no equivalent of.
 - **Zeppelins** (`PurchaseZeppelin`, `LoadZepWave`) — buying a Goblin Zeppelin and airlifting a
   wave into a base.
 - **`SetHeroesBuyItems`, `SetHeroesTakeItems`, `SetSmartArtillery`** — the rest of the
@@ -225,7 +247,7 @@ A slot picks one of three computers, from the same menu on both screens that bui
 holds Computer+'s three as well, and `slotOptionsFor` picks which trio a screen shows). The labels are the
 game's own — `UI\FrameDef\Glue\GlobalStrings.fdf` writes `COMPUTER_NEWBIE "Computer (Easy)"`,
 `COMPUTER_NORMAL "Computer (Normal)"`, `COMPUTER_INSANE "Computer (Insane)"` — and the value
-that rides through the lobby to `MeleeAi.add` is `MeleeDifficulty()` itself: common.ai's
+that rides through the lobby to `ScriptAi.add` is `MeleeDifficulty()` itself: common.ai's
 `MELEE_NEWBIE` 1 / `MELEE_NORMAL` 2 / `MELEE_INSANE` 3.
 
 **The interesting part is where each difficulty actually lives, because it is not one place.**
@@ -236,12 +258,12 @@ that rides through the lobby to `MeleeAi.add` is `MeleeDifficulty()` itself: com
 
 | what an easy computer gives up | where |
 |---|---|
-| `SetGroupsFlee` / `SetHeroesBuyItems` / `SetSmartArtillery` / `SetTargetHeroes` / `SetUnitsFlee`, all of them `not isNewbie` | `StandardAI`, common.ai 781. The switches themselves are [not ported](#what-is-deliberately-not-ported), so this row is the one place easy is not yet a difference |
-| every upgrade past rank 1 — `SetBuildUpgr` drops the row outright | common.ai 1024 → `AiPlayer.setBuildUpgr` |
-| its second hero, until a Keep/Stronghold/Castle/Tomb stands (and, night elf, four Moon Wells) — plus the night elf's third hero | the `heroId2`/`heroId3` rows of all four race files → the `newbie` flag in [`human.ts`](../src/ai/human.ts) and its three siblings |
+| `SetGroupsFlee` / `SetHeroesBuyItems` / `SetSmartArtillery` / `SetTargetHeroes` / `SetUnitsFlee`, all of them `not isNewbie` | `StandardAI`, common.ai 781. The switches themselves are [not answered](#what-the-engine-side-does-not-do), so this row is the one place easy is not yet a difference |
+| every upgrade past rank 1 — `SetBuildUpgr` drops the row outright | common.ai 1024 |
+| its second hero, until a Keep/Stronghold/Castle/Tomb stands (and, night elf, four Moon Wells) — plus the night elf's third hero | the `heroId2`/`heroId3` rows of all four race files |
 | its towers, its tier-2/3 production and its extra barracks — the bulk of the 40, each a `!= MELEE_NEWBIE` around a build row | the same four files |
-| denying an expansion promptly: it must see one three times first (normal-with-allies once; everyone else acts immediately) | common.ai 2220 → `MeleeAi.pickTarget` |
-| its opening four minutes, and a minute between every wave after | common.ai's `Sleep(240)`/`Sleep(60)` → `NEWBIE_FIRST_WAVE_DELAY`/`NEWBIE_WAVE_GAP` |
+| denying an expansion promptly: it must see one three times first (normal-with-allies once; everyone else acts immediately) | common.ai 2220 |
+| its opening four minutes, and a minute between every wave after | common.ai's `Sleep(240)`/`Sleep(60)` |
 
 **Insane is entirely in the ENGINE.** `MELEE_INSANE` appears exactly ONCE in all five files —
 the line that declares the constant (common.ai 664). Nothing ever tests it. That is the tell: an
@@ -387,7 +409,7 @@ game would never have given them. The one place that still seats a computer with
 `MapViewerScene.startMeleeFallback`, and only because it stands in for a melee map's missing
 script wholesale (roster, purse, hero caps and all).
 
-## A map's own AI: the script is RUN, not ported
+## A map's own AI script
 
 `StartMeleeAI(p, name)` takes any filename, and the four race files are only the names Blizzard.j's
 `PickMeleeAI` passes. A map may name its own: (4)Monolith seats its four "Monolithic Creeps"
@@ -395,7 +417,7 @@ players on `war3mapImported\Murloc_AI.ai`, `…\Spider_AI.ai` and six more, impo
 and written in the World Editor's AI Editor. Those used to fall through to the seat's lobby race
 — a Murloc player on `elf.ai`, building nothing a Murloc can build and finishing every match with
 its starting gold untouched. Now a name that is not one of the four race files (matched by
-**basename**, so `Scripts\human.ai` is still the human port) is **run**
+**basename**, so `Scripts\human.ai` is a melee computer) is run as a map's own
 ([`src/ai/scriptAi.ts`](../src/ai/scriptAi.ts)), and a file found nowhere seats nothing rather
 than a race AI.
 
@@ -410,11 +432,11 @@ then the install's `Scripts\`. Three seams:
 - **The build loop.** common.ai's `OneBuildLoop` ends in `SetProduce` — placement and training —
   and that walk IS `AiPlayer.runBuildLoop`. So `OneBuildLoop` is answered by a native of the same
   name (a native outranks a script function at every call site), which hands the script's
-  `build_*` arrays over row for row (`AiPlayer.setBuildRow`) and runs the ported loop. Everything
+  `build_*` arrays over row for row (`AiPlayer.setBuildRow`) and runs that loop. Everything
   above it — the editor's priorities, `SetBuildAll`, `HarvestGold` — stays the script's JASS. The
   same library answers the counts, the harvest split and the targets, so the two AIs agree.
 - **The captain.** `AddAssault`/`CaptainIsFull`/`AttackMoveKill`/`CaptainRetreating`… are engine
-  state in WC3; `ScriptCaptain` is it, breaking and regrouping at the melee port's own fractions.
+  state in WC3; `ScriptCaptain` is it, breaking at 35% of its hit points and regrouping at 70%.
   When to form, what to hit and when to give up stay the script's (`FormGroup`, `AttackMoveKillA`,
   `LaunchAttack`).
 
@@ -510,7 +532,7 @@ The start location is right; the AI waits for the town rather than founding one 
 
 ## Where it runs, and why it cannot cheat
 
-`RtsController.tick` drives `MeleeAi` inside the branch a frozen LAN client never enters, so
+`RtsController.tick` drives `meleeAi` inside the branch a frozen LAN client never enters, so
 the AI thinks once per match rather than once per machine, and its decisions reach clients as
 ordinary snapshot state. **Every decision leaves as a `Command` through
 `RtsController.execute`** — the same door, and the same ownership/cost/tech/food judgement, a
@@ -524,7 +546,7 @@ Two consequences worth keeping:
   stream, seeded from the match seed plus the slot index.
 - A campaign chapter gets **no** melee AI — and now for the game's own reason rather than ours:
   its script never calls `MeleeStartingAI` (see above). Its computers are the mission's: its own
-  triggers, and the chapter's own `.ai` script (see "Campaign chapters" above), never a race port
+  triggers, and the chapter's own `.ai` script (see "Campaign chapters" above), never a race script
   — which would have Illidan's Naga putting up Moon Wells.
 
 ## Testing it
@@ -535,16 +557,15 @@ how you watch a base go up without scouting it.
 
 ## Reign of Chaos
 
-The race files here are the EXPANSION's scripts. On Reign of Chaos (docs/editions.md) a build
+The live race files are the EXPANSION's. On Reign of Chaos (docs/editions.md) a build
 row for an id THIS EDITION MAKES never enters the build list (`AiPlayer.makeable` →
 `TechRegistry.produces`: is it trained, built, researched, upgraded into or sold by something?).
 That question is not `TechRegistry.has`, which only says whether the id has a tech NODE, and a
 node exists only for a row that carries tech fields — so RoC's Orc Burrow and Moon Well, which
 research nothing, have none. Asked through `has`, both AIs dropped their own supply row and sat
 food-blocked at 10/10 with two thousand gold banked while queuing units that could never pop.
-A build
-`pickMeleeHero` draws from three heroes — common.ai's own `VersionCompatible(VERSION_FROZEN_THRONE)`
-branch.
+`PickMeleeHero` draws from three heroes — common.ai's own `VersionCompatible(VERSION_FROZEN_THRONE)`
+branch, which asks the edition.
 
 A LUMBERJACK is never sent to a tree a creep camp is standing in (`AiPlayer.safeTree`). The
 forest at a base runs out, the nearest tree then walks outward camp by camp, and the plan sent
@@ -555,14 +576,13 @@ finished the match at 0 food with 22 gold and no worker to replace them.
 ### RoC's own scripts
 
 A Reign of Chaos seat does NOT play the race files above with the missing units taken out: it
-plays `Melee_V0\Scripts\human.ai` / `orc.ai` / `undead.ai` / `elf.ai`, RoC's own four, ported
-function for function in [`src/ai/roc/`](../src/ai/roc/) (`MeleeAi.add` picks the set off
-`isRoc()`). They run on the same common.ai as the expansion's — there is no
+plays `Melee_V0\Scripts\human.ai` / `orc.ai` / `undead.ai` / `elf.ai`, RoC's own four, which
+the edition overlay (docs/editions.md) serves at the live path `Scripts\`. They run on the same common.ai as the expansion's — there is no
 `Melee_V0\Scripts\common.ai` — so everything above about the build loop, the captain and the
 harvest plan holds, and what differs is the strategy:
 
 - **The army is a FOOD POOL**, not a unit count. `FoodPool(food, weak, id1, use1, strong, id2,
-  use2)` (common.ai 1193, `AiPlayer.foodPool`) spends `food` on the strong type once it is
+  use2)` (common.ai 1193) spends `food` on the strong type once it is
   allowed and on the weak one before — Grunts until a Bestiary stands and Raiders after, Ghouls
   until a Black Citadel and a Slaughterhouse do. Each row asks for what is left of the pool once
   the OTHER type's share is taken out, so the pool shifts over as the strong type comes in.
@@ -570,9 +590,9 @@ harvest plan holds, and what differs is the strategy:
   / Ziggurats (plus the halls) and returns at the first tier it has not reached: a human buys
   Knights at nine Farms, Mortar Teams at ten, Priests at eleven.
 - **A wave waits for its HEROES and a front line.** Each `setup_force` opens with
-  `AwaitMeleeHeroes()` (common.ai 2510, `AiPlayer.awaitMeleeHeroes`: once a second hero has ever
+  `AwaitMeleeHeroes()` (common.ai 2510: once a second hero has ever
   stood, the wave waits for it too unless an expansion is wanted) and then a count — five Footmen,
-  four Grunts/Raiders/Taurens. The captain POLLS these as `waveGate`. The undead's is its ghoul
+  four Grunts/Raiders/Taurens. The undead's is its ghoul
   split: the first wave takes four Ghouls and the second five, whatever stands; afterwards
   everything past the five (under 200 lumber) or three it keeps chopping, once that and the
   Abominations (counting two) come to four. `AG` is never put back after a wave, unlike the
@@ -581,7 +601,7 @@ harvest plan holds, and what differs is the strategy:
   its third argument instead — `major_ok` (two Riflemen, two Head Hunters or a Wind Rider, a
   Crypt Fiend, two Huntresses), which sends the wave at a MAJOR camp (levels 10–100) rather than
   a minor one. The expansion's four always pass `false` there.
-- **No easy-computer `Sleep(240)`/`Sleep(60)`** around the waves (`MeleeScript.newbieSleeps`).
+- **No easy-computer `Sleep(240)`/`Sleep(60)`** around the waves.
 - Smaller things that are the files' own: human.ai's `startup` latch (the opening holds at ten
   food of Footmen until five stand, once); `basic_ranged` reading `GetUnitCount(COPTER)` where
   it means Riflemen (kept); the second hero bought late, after the tier-up; the night elf's
@@ -590,4 +610,5 @@ harvest plan holds, and what differs is the strategy:
 One place reads past the file: elf.ai's last harvest line is `HarvestWood(1, 20)` — the SECOND
 town's forest — and a one-base elf has no town 1, so read literally every wisp past the first
 three would stand idle. While there is no town 1 the slice is asked of town 0. That fallback is
-ours. `tools/tests/ai-roc-script-test.cjs` pins the seat, the food pools, the latch and the gates.
+ours. `tools/tests/ai-melee-script-test.cjs` runs all eight files and pins this and the rest of
+"What a melee seat adds".

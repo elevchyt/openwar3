@@ -21,7 +21,7 @@ const FEATURES: ReadonlyArray<{ title: string; body: string; media: Media }> = [
   },
   {
     title: "Computer+",
-    body: "A second melee AI beside Blizzard's own, which is ported script for script. Computer+ never cheats at any difficulty, creeps, shops, and talks to its allies in team games.",
+    body: "A second melee AI beside Blizzard's own, which runs from the scripts in your install. Computer+ never cheats at any difficulty, creeps, shops, and talks to its allies in team games.",
     media: { kind: "image", src: "/media/computerplus.avif", alt: "Three Computer+ (Normal) opponents seated in a game lobby", fit: "inset" },
   },
   {

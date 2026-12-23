@@ -66,7 +66,7 @@ import { observePlayer, type ObserverPlayerView } from "./observerView";
 import { researchableFor, scoreRow, type ScoreRow, type ScoreSeat, type ScoreTable } from "./scoreTable";
 import { type ItemRegistry } from "../data/items";
 import { BUILDER_ONLY, workerProfileFor, harvestAbilityOf, depotRoleFor, isHarvestCode, type PlayableRace } from "../data/races";
-import { MeleeAi } from "../ai";
+import { AI_SCRIPT_FOR } from "../ai";
 import { armAiSeats, pickAi } from "./aiSeating";
 import { ScriptAi, type ScriptAiSources } from "../ai/scriptAi";
 import { CreepCaster } from "../ai/creeps";
@@ -1255,7 +1255,7 @@ export class RtsController {
     alteredMelee = false,
   ): void {
     // A CAMPAIGN chapter's computers are always Blizzard's — the chapter's own `.ai` script, or a
-    // race port if a chapter ever asks for one — and never Computer+, whatever the slot carries
+    // race script if a chapter ever asks for one — and never Computer+, whatever the slot carries
     // (game/aiSeating.ts, pinned by tools/tests/ai-seating-test.cjs).
     this.campaignMatch = campaign;
     slots = armAiSeats(slots, campaign);
@@ -1317,7 +1317,7 @@ export class RtsController {
       // Computer+ hires mercenaries as part of its army (plus/index.ts `mercSupplyPass`).
       alteredMelee: () => this.alteredMeleeMap,
     };
-    this.meleeAi = new MeleeAi(host);
+    this.meleeAi = new ScriptAi(host, true);
     this.scriptAi = new ScriptAi(host);
     this.computerPlus = new ComputerPlusAi(host);
     // Kept for the one AI that is not seated by a melee script — Extreme Candy War's heroes, which
@@ -1353,8 +1353,9 @@ export class RtsController {
    * where they sit.
    */
   /** Where a map's own `.ai` scripts come from, and the engine table their VM calls — the
-   *  renderer's, published as the map's script boots (MapViewerScene.runMapScript). */
-  aiScriptHost: { sources(name: string): ScriptAiSources | null; hooks(): EngineHooks | null } | null = null;
+   *  renderer's, published as the map's script boots (MapViewerScene.runMapScript). `melee` asks
+   *  for one of the four race files, which is always the install's. */
+  aiScriptHost: { sources(name: string, melee?: boolean): ScriptAiSources | null; hooks(): EngineHooks | null } | null = null;
 
   /** `StartMeleeAI(p, "war3mapImported\\Murloc_AI.ai")` — a computer on a script of the map's
    *  own (src/ai/scriptAi.ts). A file nobody can find, or no name at all, leaves the
@@ -1479,7 +1480,14 @@ export class RtsController {
       // docs/computer-plus.md and `AiPlayer.bypassFog`, which it also switches off.
       return;
     }
-    this.meleeAi.add(player, race, seat.difficulty, startX, startY, this.meleeSeed);
+    const file = AI_SCRIPT_FOR[race];
+    const sources = this.aiScriptHost?.sources(file, true) ?? null;
+    if (!sources) {
+      console.warn(`[ai] ${file}: this install has no such melee AI script — that computer's units cast, and it does nothing else`);
+      this.meleeAi.addCaster(player);
+      return;
+    }
+    this.meleeAi.add(player, file, race, seat.difficulty, startX, startY, this.meleeSeed, sources, this.aiScriptHost?.hooks() ?? null);
     // The one thing an INSANE computer gets that is the engine's rather than the script's:
     // it is credited TWICE what its workers actually carried home. common.ai never mentions
     // MELEE_INSANE — the difficulty is not in the strategy, it is in the till.
@@ -1513,7 +1521,7 @@ export class RtsController {
     console.info("[ai] Computer+ is a melee player — on a custom map its seats play Blizzard's AI instead (docs/computer-plus.md).");
   }
 
-  private meleeAi: MeleeAi | null = null;
+  private meleeAi: ScriptAi | null = null;
   /** Computers running a script of their MAP's own (src/ai/scriptAi.ts) — (4)Monolith's creeps. */
   private scriptAi: ScriptAi | null = null;
   /** The Computer+ seats (issue #124, src/ai/plus/). A separate object from `meleeAi` on
@@ -6120,6 +6128,9 @@ export class RtsController {
     // the MAP, like its triggers: it orders through the same engine hooks they do rather than
     // through `execute`, so a replay could not carry its decisions — it runs on playback as it
     // ran in the match, and what it does pass through `execute` is not recorded (`inScriptAi`).
+    // A MELEE computer runs a script too, but the install's: everything it does goes through
+    // `execute`, so it is recorded like a person's play (`meleeAi`, above) and does not think on
+    // playback — a replay must not depend on which build's `human.ai` the viewer happens to have.
     if (this.scriptAi?.active && this.seeded && this.controlAllPlayer === null) {
       this.inScriptAi = true;
       try {
@@ -11492,7 +11503,10 @@ export class RtsController {
       // Here rather than in a sub-module because the brains are the CONTROLLER's: they issue
       // their orders through `execute`, the same door a click goes through.
       startMeleeAI: (player, script) => this.startMeleeAIFor(player, script),
-      commandAi: (player, command, data) => this.scriptAi?.command(player, command, data),
+      commandAi: (player, command, data) => {
+        this.scriptAi?.command(player, command, data);
+        this.meleeAi?.command(player, command, data);
+      },
       // A chapter's `StartCampaignAI(p, "o03_blue.ai")` — the same seat, the same runner.
       startCampaignAI: (player, script) => this.startMeleeAIFor(player, script),
       guardPosition: (unitId, op) => this.scriptAi?.guardPosition(unitId, op),

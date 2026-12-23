@@ -1,7 +1,7 @@
 // WHICH AI a computer seat gets (src/game/aiSeating.ts, docs/computer-plus.md, docs/melee-ai.md).
 //
 // The rule this pins above all: a CAMPAIGN chapter's computers are always Blizzard's — the
-// chapter's own `.ai` script, or a race port if a chapter ever names one — and NEVER Computer+,
+// chapter's own `.ai` script, or a race script if a chapter ever names one — and NEVER Computer+,
 // whatever a slot, a preference, a LAN lobby or a dev boot put on the seat, and whatever the
 // chapter's w3i melee flag says. It is enforced twice: `armAiSeats` clears the flag when the match
 // is armed, and `pickAi` refuses it again at the seat. Both are checked here on their own, so

@@ -488,7 +488,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   (`tools/tests/sim-edition-data-test.cjs` pins the overlay, the rows and the multipliers together).
   A RoC client lists only `.w3m` maps and only RoC LAN rooms (`RoomInfo.edition`), and both
   melee AIs drop rows the edition's tech tree lacks rather than naming TFT ids. The CLASSIC
-  computer on RoC plays RoC's OWN `Melee_V0\Scripts\*.ai` (`src/ai/roc/`, a different strategy
+  computer on RoC plays RoC's OWN `Melee_V0\Scripts\*.ai` (a different strategy
   — food pools, supply-gated tech, waves that wait for heroes; docs/melee-ai.md "RoC's own
   scripts"), never the expansion's files with the missing units taken out.
 - **Patches after 1.30.4:** read [`docs/patches.md`](docs/patches.md) before touching
@@ -762,9 +762,12 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
 - **Melee AI:** read [`docs/melee-ai.md`](docs/melee-ai.md) before touching anything in
   [`src/ai/`](src/ai/), `MeleeStartingAI`, or a computer player's behaviour. WC3's computer
   players are Blizzard's own JASS — `Scripts\human.ai` / `orc.ai` / `elf.ai` / `undead.ai` on
-  the `common.ai` library, all four in the install — and the four race files here are ported
-  from them function for function, so **a number in them is the game's** unless a comment says
-  otherwise. The BUILD ARRAY is the whole strategy layer and reads backwards until you know it:
+  the `common.ai` library — and they are RUN out of the player's own install
+  ([`src/ai/scriptAi.ts`](src/ai/scriptAi.ts), a melee seat being `melee = true`). **No race
+  script belongs in this repository**, as JASS or as TypeScript: they are read from the install
+  like every other asset. What a melee seat ADDS is only what the
+  engine did and no script line does (town defence, no guard posts, Entangle; the doc lists all).
+  The BUILD ARRAY is the whole strategy layer and reads backwards until you know it:
   `SetBuildUnit(n, X)` means "have at least n of X" (counting queues and orders in flight, not
   just what is standing), the list is a PRIORITY LADDER whose running gold budget stops dead at
   the first row it cannot afford, and `TownCount` folds a Castle into "a Town Hall" — which is
@@ -785,7 +788,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   which the wave's own `BuildAttackers` thread prices itself against. A campaign NEVER gets
   Computer+: the whole seat decision is `src/game/aiSeating.ts` (`armAiSeats` clears the flag in
   a campaign, `pickAi` refuses it again at the seat), pinned guard by guard in
-  `tools/tests/ai-seating-test.cjs`. **SPELLS are the exception to "a number here is the game's"**: the race scripts say
+  `tools/tests/ai-seating-test.cjs`. **SPELLS are the part with no script**: the race scripts say
   what a hero LEARNS and nothing about using it, so [`casting.ts`](src/ai/casting.ts) is built on
   Boris_Spider's observation thread (hiveworkshop 193280) instead — every rule quotes its line,
   and it is keyed on the BASE ability code, which is the thread's own point. A WAVE's reach and
@@ -797,7 +800,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   the button at all, in both casters at once.
 - **Computer+:** read [`docs/computer-plus.md`](docs/computer-plus.md) before touching
   [`src/ai/plus/`](src/ai/plus/), the Advanced Options pane's Computer+ switch, or
-  [`src/overrides/`](src/overrides/). It is a SECOND melee AI beside Blizzard's ported one, not a
+  [`src/overrides/`](src/overrides/). It is a SECOND melee AI beside Blizzard's own, not a
   difficulty setting on it: the two objects share no state, a seat is in exactly one of them, and
   nothing in `src/ai/*.ts` may import from `src/ai/plus/`. The rule that makes it different is
   that it does **not cheat** — neither the insane computer's doubled harvest nor its fog bypass —
