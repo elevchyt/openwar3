@@ -421,6 +421,18 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   until that run is green and `OpenWar3-<version>-android.apk` is on the release
   (`gh run list --workflow android-release.yml`; if it never started, `gh workflow run
   android-release.yml -f tag=vX.Y.Z`) — without it Android players never hear of the update.
+- **macOS:** read [`docs/macos.md`](docs/macos.md) before touching the `mac` build block,
+  [`packaging/entitlements.mac.plist`](packaging/entitlements.mac.plist),
+  [`electron/macUpdates.mjs`](electron/macUpdates.mjs) or the macOS release workflow
+  (`.github/workflows/macos-release.yml`). ONE universal DMG (Apple Silicon + Intel), signed AD
+  HOC and not notarized — so it cannot update itself (Squirrel.Mac needs a stable signature):
+  the shell reads the latest release off GitHub and the game's update question opens the DMG
+  in the browser. The hardened runtime is on even ad hoc, so the microphone needs the
+  `device.audio-input` entitlement or Voice Control and voice chat fail without a prompt. The
+  Mac gets an app + Edit menu (Cmd+Q, copy/paste) where the other platforms get none, and
+  closing the window QUITS, as everywhere, so a host's relay goes with it. The DMG is built by
+  the workflow when a release is PUBLISHED; check it landed (`gh run list --workflow
+  macos-release.yml`), as for the APK.
 - **Linux 32-bit:** read [`docs/linux.md`](docs/linux.md) before touching `electron/legacy/`,
   `tools/build-legacy-main.mjs` or the `linux32` scripts. Electron stopped publishing
   `linux-ia32` after **18.3.15**, so the i386 AppImage is that Electron (Chromium 100, Node 16)

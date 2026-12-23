@@ -88,6 +88,9 @@ async function sendFile(res, path) {
   return true;
 }
 
+/** How long `stop()` waits for a relay client to answer its close frame before cutting it off. */
+const STOP_GRACE_MS = 1000;
+
 /**
  * Serve `root` and the relay on one port.
  *
@@ -154,8 +157,23 @@ export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0
     protocol: PROTOCOL_VERSION,
     async stop() {
       stopSweep();
+      // `wss.close()` leaves open sockets alone (ws 8), and `http.close()` then waits for every
+      // client to hang up by itself — a connected LAN peer held the app's quit open until it
+      // did (PR #487). So every client is told with a proper close frame (1001, "going away"),
+      // and one that has not finished the handshake within STOP_GRACE_MS is cut off.
+      const clients = [...wss.clients];
+      await Promise.all(clients.map((ws) => new Promise((done) => {
+        if (ws.readyState === ws.CLOSED) return done();
+        const timer = setTimeout(() => { ws.terminate(); done(); }, STOP_GRACE_MS);
+        ws.once("close", () => { clearTimeout(timer); done(); });
+        ws.close(1001, "Server shutting down");
+      })));
       wss.close();
-      await new Promise((done) => http.close(done));
+      const closed = new Promise((done) => http.close(done));
+      // Node 18.2 and up. The 32-bit Linux shell is Node 16 (docs/linux.md), where a page's
+      // kept-alive request can hold `close` open: there the wait is bounded and the exit ends it.
+      if (http.closeAllConnections) http.closeAllConnections();
+      await Promise.race([closed, new Promise((done) => setTimeout(done, STOP_GRACE_MS))]);
     },
   };
 }

@@ -1,0 +1,98 @@
+# One DMG for Intel and Apple Silicon. See docs/macos.md for signing and manual builds.
+name: macOS release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release to build and upload to (e.g. v0.4.52). Leave empty for a build-only run."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+concurrency:
+  group: macos-release-${{ github.event.release.tag_name || inputs.tag || github.ref }}
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || github.sha }}
+          persist-credentials: false
+      # The pinned pnpm through corepack, as ci.yml and android-release.yml do.
+      - run: corepack enable
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Check release version
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [[ -n "$TAG" && "$TAG" != "v$version" ]]; then
+            echo "::error::Release tag must match package.json (v$version)"
+            exit 1
+          fi
+          echo "DMG=release/OpenWar3-$version-universal.dmg" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      # Older tags lack these defaults. Invoke the builder directly so --publish never appears
+      # exactly once. Appending it to a dist:mac that already sets it made the builder try to
+      # publish with the build job's read-only permissions.
+      - run: pnpm build
+      - run: pnpm icon
+      - run: pnpm exec electron-builder --mac --universal -c.mac.identity=- --publish never
+      - run: pnpm app:test
+      - name: Verify the packaged app on the disk image
+        run: |
+          hdiutil verify "$DMG"
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$DMG"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/OpenWar3.app"
+          for arch in x86_64 arm64; do
+            lipo "$app/Contents/MacOS/OpenWar3" -verify_arch "$arch"
+            lipo "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework" -verify_arch "$arch"
+          done
+          codesign --verify --deep --strict --verbose "$app"
+          # The hardened runtime refuses the microphone without this (packaging/entitlements.mac.plist).
+          # A tag older than that file builds without it: say so rather than fail the release.
+          if ! codesign -d --entitlements - "$app" 2>/dev/null | grep -q com.apple.security.device.audio-input; then
+            if [[ -f packaging/entitlements.mac.plist ]]; then
+              echo "::error::The app is missing the microphone entitlement"; exit 1
+            fi
+            echo "::warning::$TAG predates packaging/entitlements.mac.plist: voice control and voice chat cannot use the microphone"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg
+          path: ${{ env.DMG }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Only this job can write to the release. It runs no code from the tag.
+  upload:
+    needs: build
+    if: github.event_name == 'release' || inputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-dmg
+      - name: Attach the DMG to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" OpenWar3-*-universal.dmg --repo "$GITHUB_REPOSITORY" --clobber

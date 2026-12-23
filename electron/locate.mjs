@@ -47,10 +47,21 @@ function readRegistry(key, value) {
 
 /** The folders the packaged app itself lives in: `<install>\OpenWar3\OpenWar3.exe` names both the
  *  app folder and its parent. On Linux the executable is inside the AppImage's own mount, so the
- *  AppImage FILE's folder is the one that means anything (`APPIMAGE`, set by its runtime). */
-function besideTheApp(execPath, env) {
-  const exeDir = env.APPIMAGE ? dirname(env.APPIMAGE) : dirname(execPath);
+ *  AppImage FILE's folder is the one that means anything (`APPIMAGE`, set by its runtime). On a
+ *  Mac it is three folders down inside the BUNDLE (`OpenWar3.app/Contents/MacOS/OpenWar3`), so
+ *  the bundle's folder is the one a player dropped the app into. */
+function besideTheApp(execPath, env, platform) {
+  const bundle = platform === "darwin" ? /^(.*?\.app)(?:\/|$)/.exec(execPath)?.[1] : null;
+  const exeDir = env.APPIMAGE ? dirname(env.APPIMAGE) : bundle ? dirname(bundle) : dirname(execPath);
   return [dirname(exeDir), exeDir];
+}
+
+/** Where Blizzard's Mac installer puts the game: `/Applications/Warcraft III`, beside
+ *  `Warcraft III.app` rather than inside it, or the same under the user's own Applications. */
+function macFolders(env) {
+  return ["/Applications", env.HOME && join(env.HOME, "Applications")]
+    .filter(Boolean)
+    .map((root) => join(root, "Warcraft III"));
 }
 
 /** Where a default install lands. `ProgramFiles(x86)` is absent on 32-bit Windows, where the
@@ -75,7 +86,11 @@ export async function detectInstall({ packaged, execPath = process.execPath, env
     return looksLikeInstall(path);
   };
 
-  for (const path of packaged ? besideTheApp(execPath, env) : []) if (found(path)) return path;
+  for (const path of packaged ? besideTheApp(execPath, env, platform) : []) if (found(path)) return path;
+  if (platform === "darwin") {
+    for (const path of macFolders(env)) if (found(path)) return path;
+    return null;
+  }
   if (platform !== "win32") return null;
 
   const fromRegistry = await Promise.all(REGISTRY.map(([key, value]) => readRegistry(key, value)));

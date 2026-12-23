@@ -364,6 +364,11 @@ export const SUITES = {
     tests: ["map-files-test.mjs", "headless-runner-test.mjs"],
   },
 
+  // The macOS app's update notice (electron/macUpdates.mjs), against a stubbed GitHub.
+  macupdates: {
+    tests: ["mac-updates-test.mjs"],
+  },
+
   // The desktop shell's local server, the LAN beacon and the replay bundle. Tests the BUILT
   // app, so it needs `dist/` (`pnpm build`).
   app: {

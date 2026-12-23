@@ -88,6 +88,16 @@ export function watchForUpdates(container: HTMLElement, vfs: DataSource): () => 
       case "available":
         if (asked) return;
         asked = true;
+        if (state.manual) {
+          // The Mac (electron/macUpdates.mjs): Yes opens the DMG in the browser and the game
+          // carries on — there is nothing to wait behind, so no overlay.
+          void show(
+            `A new version of OpenWar3 is available|n|n|cffffcc00OpenWar3 ${state.version ?? "?"}|r|n|nDownload the disk image now?`,
+            "yesno",
+            () => downloadUpdate(),
+          ).then((d) => { if (d) linkVersionLine(d); });
+          return;
+        }
         void show(
           // The gold line names the build the way the overlay's caption does ("Downloading
           // OpenWar3 0.2.4…"), and it is the ONLY part of the message that is a link.
