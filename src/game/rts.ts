@@ -6054,6 +6054,7 @@ export class RtsController {
       if (rebuilt.includes(this.local)) this.pruneFogged();
     }
     this.syncEntries(0, 1);
+    this.playDeathCries(); // the init has run: nothing is left to take a body back
   }
 
   /** `entries.length` at the last held settle — see `settleHeld`. */
@@ -6989,7 +6990,8 @@ export class RtsController {
     // report that a fight is happening and roughly where — the same intelligence the axe
     // and the gunshot are withheld for (playImpacts). Your OWN dying units are never
     // silenced by this: a viewpoint always has live sight of what it owns.
-    if (def?.soundSet && !this.local.fogBlocksAt({ x: loc[0], y: loc[1] })) this.sounds?.play(def.soundSet, "Death", { x: loc[0], y: loc[1], z: loc[2] });
+    // Held until the map's own death trigger has run (playDeathCries): it may take the body.
+    if (def?.soundSet && !this.local.fogBlocksAt({ x: loc[0], y: loc[1] })) this.deathCries.push({ id: simId, soundSet: def.soundSet, at: { x: loc[0], y: loc[1], z: loc[2] } });
     this.byId.delete(simId);
     this.animTags.delete(simId);
     this.stancePoses.delete(simId);
@@ -7085,6 +7087,22 @@ export class RtsController {
    *  riding a sim event asks before it plays (a gold mine collapsing). */
   spotSeen(x: number, y: number): boolean {
     return !this.local.fogBlocksAt({ x, y });
+  }
+
+  /** Death cries of this step, waiting for the map's script (playDeathCries). */
+  private deathCries: Array<{ id: number; soundSet: string; at: { x: number; y: number; z: number } }> = [];
+
+  /**
+   * The cries of the units that died this step, once the map's death triggers have run on them.
+   * WC3 raises EVENT_PLAYER_UNIT_DEATH inside the kill, so a unit its own death trigger REMOVES
+   * is gone before it can scream; our script is pumped after the step, and the cry was already
+   * out. Founders of the North's wedding guests vanish in a glow this way, and every one of them
+   * was heard dying (a user's report: silent in the original).
+   */
+  playDeathCries(): void {
+    if (!this.deathCries.length) return;
+    for (const c of this.deathCries) if (!this.sim.removalPending(c.id)) this.sounds?.play(c.soundSet, "Death", c.at);
+    this.deathCries = [];
   }
 
   /** The sim removed this unit WITHOUT a death (a cancelled building): drop it
@@ -9996,7 +10014,10 @@ export class RtsController {
       // units are illusions; on the sim path the local viewpoint is still what knows.
       // …and a unit a SCRIPT put on a clock (`UnitApplyTimedLife`) shows the same bar without
       // being a summon — `isSummon` is what Dispel and the XP factor read, and that stays false.
-      isSummon: (u.isSummon || u.timedLifeBuff !== "") && u.summonLeft > 0 && (!u.isIllusion || this.snapshot.active || this.readsSideOf(u.owner)),
+      // Only to its own side, though: jassdoc's "progress bar in its UI" is about a unit of the
+      // player's own, and Founders of the North's wedding guests (Neutral Passive, 30 seconds of
+      // 'BTLF') show none in the original (a user's report).
+      isSummon: (u.isSummon || (u.timedLifeBuff !== "" && this.readsSideOf(u.owner))) && u.summonLeft > 0 && (!u.isIllusion || this.snapshot.active || this.readsSideOf(u.owner)),
       isIllusion: u.isIllusion && (this.snapshot.active || this.readsSideOf(u.owner)), // same viewpoint rule as the tint
 
       summonSecondsLeft: Math.max(0, Math.ceil(u.summonLeft)),
@@ -10974,7 +10995,9 @@ export class RtsController {
   private wireDeaths: Array<{ id: number; x: number; y: number }> = [];
   private takeWireDeaths(): Array<{ id: number; x: number; y: number }> {
     if (!this.wireDeaths.length) return this.wireDeaths;
-    const out = this.wireDeaths;
+    // One the script has taken the body of since (playDeathCries) is not told as a death: its
+    // absence alone puts the model away on the other machine, with no cry and no corpse.
+    const out = this.wireDeaths.filter((d) => !this.sim.bodyTaken(d.id));
     this.wireDeaths = [];
     return out;
   }

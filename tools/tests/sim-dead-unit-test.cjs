@@ -77,11 +77,14 @@ console.log("a dead unit still answers with the mana it died with  (the barn's p
   check("…and full grown", hooks.getUnitState(pig.id, MANA), 210);
   check("…of 250", hooks.getUnitState(pig.id, MAX_MANA), 250);
   check("it left a corpse", bodies(), 1);
+  check("…and may cry out", world.removalPending(pig.id) || world.bodyTaken(pig.id), false);
 
   console.log("\nRemoveUnit on the dead takes the body  (the wedding guests)");
   world.drainRemovals();
   hooks.removeUnit(pig.id);
   check("no corpse is left", bodies(), 0);
+  check("its death cry is withheld (RtsController.playDeathCries)", world.removalPending(pig.id), true);
+  check("…and other players are not told of a death", world.bodyTaken(pig.id), true);
   check("the renderer is told", world.drainRemovals().join(), String(pig.id));
   check("it has left the game", world.unitLeftGame(pig.id), true);
   check("…and answers nothing", hooks.getUnitState(pig.id, MANA), 0);

@@ -13467,6 +13467,17 @@ export class SimWorld {
     return out;
   }
 
+  /** Removed since the last `drainRemovals`, and so not yet off the screen. */
+  removalPending(id: number): boolean {
+    return this.removals.includes(id);
+  }
+
+  /** Did a script take this DEAD unit's body (removeBody)? A burst body leaves at once too, but
+   *  keeps its pools' record; removeBody is what drops it. */
+  bodyTaken(id: number): boolean {
+    return !this.units.has(id) && !this.deadPool.has(id);
+  }
+
   /** Order a unit to a world point via the pathing grid. When no movement is
    *  possible at all (blocked in by units/terrain), the unit stays put and
    *  only turns to face the point — WC3 does exactly this.

@@ -2365,7 +2365,10 @@ Three rules Founders of the North leans on (`tools/tests/sim-dead-unit-test.cjs`
   spell is a channel. The hidden half is inferred from the map (its Dismount is a Summon Bear whose
   trigger places the horse itself, then hides the rider), not measured on the real client.
 - **`RemoveUnit` on a dead unit takes its body** (`SimWorld.removeBody`): the corpse, the model still
-  falling, a dead hero's place at the altar.
+  falling, a dead hero's place at the altar. Its death cry is not heard either: the cries of a step
+  wait for the map's death triggers (`RtsController.playDeathCries`).
+- **`UnitApplyTimedLife`'s bar** shows on the info panel of its own side's units only (a user's report
+  of the original, not measured: the wedding guests are Neutral Passive and show none).
 - **`GetUnitState` on a dead unit** answers the mana, max mana and max life it died with until its
   body has left the game (`SimWorld.deadPools`); its life is 0.
 - **A point order at a null or removed location is no order**: `IssuePointOrderLoc`,

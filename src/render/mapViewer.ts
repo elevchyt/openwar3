@@ -19906,6 +19906,7 @@ export class MapViewerScene {
       // a dying framerate that looks nothing like ours, and folding it into "sim" would hide it.
       perfLog.begin("script");
       if (!this.rts?.frozenClient) this.pumpMapScript(this.simDt); // Phase 7: the map's timers + enter/leave-region triggers
+      this.rts?.playDeathCries(); // …which may have taken the body of a unit that died this step
       this.mapScreens?.tick(this.simDt); // …and what that drew on the other players' screens
       this.mapScreenView?.advance(this.simDt);
       perfLog.end("script");
@@ -20076,6 +20077,7 @@ export class MapViewerScene {
     perfLog.end("spawns");
     perfLog.begin("script");
     this.pumpMapScript(this.simDt);
+    this.rts?.playDeathCries();
     this.mapScreens?.tick(this.simDt);
     this.mapScreenView?.advance(this.simDt);
     perfLog.end("script");
