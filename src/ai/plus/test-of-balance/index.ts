@@ -2,15 +2,15 @@ import { PrimaryAttribute } from "../../../data/enums";
 import type { ChatLine } from "../../../game/chat";
 import type { ItemDef } from "../../../data/items";
 import { Mulberry32Stream } from "../../../sim/streams";
-import { shelfOf, type SimUnit } from "../../../sim/world";
+import { isChanneled, shelfOf, type SimUnit } from "../../../sim/world";
 import { MELEE_INSANE } from "../../ids";
-import { PlusCaster } from "../casting";
+import { nukeBurst, PlusCaster } from "../casting";
 import type { PlusHost } from "../index";
 import { PlusItems, type ItemCtx } from "../items";
 import { plusProfile, type PlusProfile } from "../profile";
 import {
-  BUY_TASTE, consumableOf, isRepair, isReroll, isSpellStack, itemTaste, itemWorth, manaGoal, roastGoal, spellStackGoal, stacks,
-  type Consumable,
+  activeOf, BUY_TASTE, consumableOf, isRepair, isReroll, isSpellStack, itemTaste, itemWorth, manaGoal, roastGoal, pressNow, spellStackGoal, stacks,
+  type ActiveMoment, type Consumable,
 } from "./items";
 import {
   END_BOSS_GLOBAL, HAZARD_MARGIN, PICK_PATIENCE, PILLAR_GLOBALS, PILLAR_HEAL_REACH, PILLAR_TYPE, WALL_WARN, WAVE_GLOBAL,
@@ -20,8 +20,10 @@ import {
   announceLine, BOSS_LINES, buildLine, DEAD_LINES, HELLO_LINES, HELP_LINES, LOW_HP_LINES, pickLine,
   pillarLine, PRAISE_LINES, readLine, REPAIR_LINES, statusLine, THANKS_LINES, type Heard,
 } from "./chat";
-import { fromSeveralSides, holdEngages, isMinion, letThemLead, minionScore, stanceOf, type Stance } from "./front";
-import { chooseReward, isAbilityReward, isLearnReward, isSummonName, MANA_SHIELD, rewardItem, spellHeavy, type Build, type RewardCtx } from "./rewards";
+import { fromSeveralSides, holdEngages, isMinion, letThemLead, MAGE_GAP, mageWalks, minionScore, stanceOf, standsBack, type Stance } from "./front";
+import { flee, newFlight, type Flight } from "./steer";
+import { liveCaster, nearlyDead, spellWorth, wastedOn } from "./spells";
+import { chooseReward, DISPEL, isAbilityReward, isLearnReward, isSummonName, MANA_SHIELD, rewardItem, spellHeavy, type Build, type RewardCtx } from "./rewards";
 
 // Computer+ on Test of Balance — a HERO beside the pillar.
 //
@@ -119,6 +121,13 @@ interface Brain {
   chasedAt: number;
   kiteUntil: number;
   kiteNext: number;
+  /** Its flight (steer.ts), and since when a mage has been walking off a monster (-1: it is not). */
+  flight: Flight;
+  walkSince: number;
+  /** When it was last told to cast something it could throw from where it stood (`midCast`). */
+  castGiven: number;
+  /** Is it a mage that keeps out of the front (front.ts `standsBack`) — asked once a pass. */
+  back: boolean;
   /** Until when it fights at the pillar rather than going out to meet the wave (`holdPass`). */
   holdUntil: number;
   /** Not before this does it hold again, and since when it has held with nothing in reach (-1: no). */
@@ -240,9 +249,16 @@ const MINION_REACH = 1600;
 const MINION_REORDER = 0.8;
 /** A minion keeps the target it was given this long, unless a monster turns on its hero. */
 const MINION_HOLD = 1.5;
-/** How far one step back goes, and how many directions are weighed for it. */
-const STEP = 380;
-const STEP_DIRS = 16;
+/** How far from the hero a spell looks for a better target than the one in hand (`refuses`). */
+const SPELL_LOOK = 1000;
+/** Just out of a flight, it stands this long before it walks anywhere but away. */
+const AFTER_FLIGHT = 1.5;
+/** A cast in reach has this long to turn to its target and begin. */
+const TURN_TO_CAST = 0.7;
+/** Two monsters caught are enough for an item that bursts on a spot. */
+const BURST_CATCH = 2;
+/** A mage waits this long at most for a sturdier hero to go in first (`behindThem`). */
+const MAGE_PATIENCE = 5;
 /** A wave is on and nothing has been in sight this long: go and look (`searchPass`). */
 const SEARCH_AFTER = 22;
 const SEARCH_RADIUS = 1500;
@@ -321,9 +337,28 @@ export class BalanceAi {
         const build = this.brains.find((b) => b.player === player)?.build;
         if (build && spellHeavy(build)) return false;
       }
+      // Leaving, or stepping off something, it throws only what it can throw from where it stands: a
+      // cast that has to be walked to is a hero turning round into what it is running from.
+      if (cmd.c === "cast" && (cmd.targetId || cmd.x || cmd.y)) {
+        const b = this.brains.find((o) => o.player === player);
+        const u = this.host.world.units.get(cmd.unitId);
+        const t = cmd.targetId ? this.host.world.units.get(cmd.targetId) : undefined;
+        if (b && u && b.heroId === u.id) {
+          const reach = this.castReach(u, cmd.code);
+          const far = cmd.targetId !== u.id && reach > 0 && dist(u, t ?? { x: cmd.x, y: cmd.y }) > reach + u.radius + (t?.radius ?? 0);
+          if (far && this.retreating(b)) return false;
+          if (!far) b.castGiven = b.clock;
+        }
+      }
       return this.host.execute(player, cmd);
     };
-    const view = { world: this.host.world, player, def: (id: string) => this.host.abilities.get(id), hostile, allied, order };
+    const view = {
+      world: this.host.world, player, def: (id: string) => this.host.abilities.get(id), hostile, allied, order,
+      // WHO A SPELL IS FOR (spells.ts): this map's own answer in place of a melee game's.
+      refuses: (u: SimUnit, code: string, t: SimUnit): boolean => this.refuses(player, u, code, t),
+      worth: (u: SimUnit, _code: string, t: SimUnit): number => spellWorth(t, this.spellFoes(player, u, t)),
+      uncounted: (u: SimUnit, code: string, t: SimUnit): boolean => nearlyDead(t, this.spellFoes(player, u, t), this.blow(u, code)),
+    };
     this.brains.push({
       player, plus, rng, stream, index: this.brains.length,
       clock: 0, thinkIn: rng() * THINK, castIn: rng() * plus.castPeriod,
@@ -339,12 +374,48 @@ export class BalanceAi {
       build: null,
       heroId: 0, pickSeen: -1, peopleDoneAt: -1, pickDelay: 0, pickTried: new Map(),
       dialogId: 0, dialogAt: 0, learned: 0, abilityRun: 0, claimKnown: [], claimUntil: -1, claimSell: null,
-      target: 0, targetAt: -Infinity, stance: "fight", chasedAt: -Infinity, kiteUntil: 0, kiteNext: 0, holdUntil: -1, holdRest: 0, holdIdle: -1, leadSince: -1, minionOrders: new Map(), blindSince: -1,
+      target: 0, targetAt: -Infinity, stance: "fight", chasedAt: -Infinity, kiteUntil: 0, kiteNext: 0, flight: newFlight(), walkSince: -1, castGiven: -Infinity, back: false, holdUntil: -1, holdRest: 0, holdIdle: -1, leadSince: -1, minionOrders: new Map(), blindSince: -1,
       orderKey: "", orderAt: -Infinity,
       pillarHealAt: 0, shopAt: 0, shopTried: new Map(),
       centre: null, wall: null,
       replies: [], spokeAt: -Infinity, announced: false, downSaid: false,
     });
+  }
+
+  /** The monsters in sight a spell of `u`'s could go to, `t` among them. */
+  private spellFoes(player: number, u: SimUnit, t: SimUnit): SimUnit[] {
+    const out = this.units().filter((f) => !f.building && !f.hidden && !f.invulnerable && !f.locust && !f.invisible
+      && this.hostileTo(player, f) && dist(f, u) <= SPELL_LOOK && this.host.visible(player, f.x, f.y));
+    return out.includes(t) ? out : [...out, t];
+  }
+
+  /** What `code` would take off a target, where its row says (casting.ts `nukeBurst`); else 0. */
+  private blow(u: SimUnit, code: string): number {
+    const ab = u.abilities.find((a) => a.code === code);
+    const def = ab ? this.host.abilities.get(ab.id) : undefined;
+    const lvl = ab && def ? def.levelData[Math.min(ab.level, def.levelData.length) - 1] : undefined;
+    const n = lvl ? nukeBurst(code, lvl) : 0;
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  /** Will this seat not spend `code` on `t`? A spell wasted on it (spells.ts) — and, while the hero is
+   *  walking away from something, one it would have to walk back in to throw. */
+  private refuses(player: number, u: SimUnit, code: string, t: SimUnit): boolean {
+    if (!this.hostileTo(player, t)) return false;
+    if (wastedOn(t, this.spellFoes(player, u, t), this.blow(u, code))) return true;
+    const b = this.brains.find((o) => o.player === player);
+    return !!b && b.heroId === u.id && this.retreating(b) && dist(u, t) > this.castReach(u, code) + u.radius + t.radius;
+  }
+
+  /** Is the hero on its way out, or stepping off something? */
+  private retreating(b: Brain): boolean {
+    return b.stance !== "fight" || b.clock < b.kiteUntil || b.walkSince >= 0;
+  }
+
+  private castReach(u: SimUnit, code: string): number {
+    const ab = u.abilities.find((a) => a.code === code);
+    const def = ab ? this.host.abilities.get(ab.id) : undefined;
+    return ab && def ? def.levelData[Math.min(ab.level, def.levelData.length) - 1]?.castRange ?? 0 : 0;
   }
 
   /** Is `code` on this unit Mana Shield — the Naga's `ANms`, or any ability the map NAMES so? */
@@ -510,11 +581,15 @@ export class BalanceAi {
     const home = b.centre;
     if (!home || (!pillar && !boss)) return;
     const s = this.sense(b);
+    b.back = !!b.build && standsBack(spellHeavy(b.build), hero, s.heroes);
     this.itemPass(b, hero, s);
+    this.activePass(b, hero, s);
     if (pillar) this.pillarHealPass(b, pillar, s);
     if (b.castIn <= 0) {
       b.castIn = b.plus.castPeriod;
-      b.caster.pass(b.clock, { holdsPortal: () => false, home, fightAim: this.comingFight(hero, home, s) });
+      b.caster.pass(b.clock, { holdsPortal: () => false, home, fightAim: this.comingFight(hero, home, s), freeFriends: true,
+        // Out of the fight for its life: a channel would hold it there, so none is begun.
+        holds: (u, code) => u.id === hero.id && b.stance !== "fight" && isChanneled(code) });
       const ctx: ItemCtx = { home, losing: b.stance !== "fight", portalWorthIt: false, creeping: false, mayShop: false };
       b.belt.beltPass(ctx);
     }
@@ -728,6 +803,7 @@ export class BalanceAi {
       hasMana: !!hero && hero.maxMana > 0,
       summons: hero ? hero.abilities.filter((a) => isSummonName(this.host.abilities.get(a.id)?.name ?? "")).length : 0,
       learned: b.learned,
+      hasDispel: !!hero && hero.abilities.some((a) => a.level > 0 && DISPEL.test(plain(this.host.abilities.get(a.id)?.name ?? ""))),
       abilityRun: b.abilityRun,
       itemRoom: (name, count) => (hero && pillar && b.build ? this.rewardRoom(hero, pillar, b.build, name, count) !== false : null),
     };
@@ -781,6 +857,56 @@ export class BalanceAi {
         if (hero.maxMana <= 0 || hero.maxMana - hero.mana < gives * 0.9) continue;
       }
       if (this.host.execute(b.player, { c: "useitem", unitId: hero.id, slot, targetId: 0, x: hero.x, y: hero.y })) return;
+    }
+  }
+
+  /**
+   * EVERYTHING ELSE IT CAN PRESS (items.ts `activeOf`): the potions, staves, gauntlets and totems the
+   * shared belt has no card for. One a pass, at the moment its kind is for (`pressNow`), aimed as a
+   * spell is — the strongest in reach, or the spot that catches the most — and only at what is in
+   * reach already: an item never walks the hero anywhere.
+   */
+  private activePass(b: Brain, hero: SimUnit, s: Sense): void {
+    const world = this.host.world;
+    if (hero.stunned || hero.invulnerable || world.holdsChannel(hero.id) || world.isWindingUp(hero.id)) return;
+    const near = s.foes.filter((f) => dist(f, hero) <= DANGER_REACH);
+    const t = hero.order === "attack" ? near.find((f) => f.id === hero.targetId) : undefined;
+    const moment: ActiveMoment = {
+      hp: pct(hero), mana: hero.maxMana > 0 ? hero.mana / hero.maxMana : 0,
+      fighting: b.stance === "fight", back: b.back,
+      swinging: !!t && dist(t, hero) <= (hero.weapon?.range ?? 100) + hero.radius + t.radius + 40,
+      onMe: near.filter((f) => f.targetId === hero.id).length,
+      close: near.filter((f) => dist(f, hero) <= 300).length,
+      near: near.length,
+      casters: near.some(liveCaster),
+    };
+    for (let slot = 0; slot < hero.inventory.length; slot++) {
+      const held = hero.inventory[slot];
+      const def = held ? this.host.items.get(held.itemId) : undefined;
+      if (!held || !def || this.consumable(def) || b.belt.scripted(def) || world.itemReadyError(hero.id, slot) !== null) continue;
+      const use = activeOf(def, (id) => world.itemAbilityDefOf(held.id, id) ?? this.host.abilities.get(id));
+      if (!use || !pressNow(use.kind, moment)) continue;
+      const lvl = use.ad.levelData[0];
+      const reach = lvl?.castRange || 600;
+      let at: Pt = hero;
+      let target = 0;
+      if (use.ad.target === "unit") {
+        const can = near.filter((f) => dist(f, hero) <= reach && !wastedOn(f, near) && world.itemUseError(hero.id, slot, f.id) === null);
+        if (!can.length) continue;
+        const best = can.reduce((x, y) => (spellWorth(y, near) > spellWorth(x, near) ? y : x));
+        at = best;
+        target = best.id;
+      } else if (use.ad.target === "point") {
+        const area = lvl?.area || 150;
+        const caught = (p: Pt): number => near.reduce((n, f) => n + (dist(f, p) <= area + f.radius && !nearlyDead(f, near) ? spellWorth(f, near) : 0), 0);
+        const can = near.filter((f) => dist(f, hero) <= reach);
+        if (!can.length) continue;
+        const best = can.reduce((x, y) => (caught(y) > caught(x) ? y : x));
+        const n = near.filter((f) => dist(f, best) <= area + f.radius).length;
+        if (use.kind !== "summon" && n < Math.min(BURST_CATCH, near.length) && wastedOn(best, near)) continue;
+        at = best;
+      }
+      if (this.host.execute(b.player, { c: "useitem", unitId: hero.id, slot, targetId: target, x: at.x, y: at.y })) return;
     }
   }
 
@@ -839,10 +965,15 @@ export class BalanceAi {
    *    not on, inside the pillar's own heal. With every monster busy on somebody else it stays, or
    *    comes back at a quarter of its life; under a tenth it runs whatever they are doing. The LAST
    *    hero standing leaves sooner and comes back later, because the map ends with it.
-   *  - KITE: a hero with a ranged weapon does not stand and trade with a melee monster. It steps
-   *    off it for `KITE_TIME`, and then has `KITE_GAP` to shoot before it steps again — so the
-   *    monster spends the fight walking. A MELEE hero does it only when it is hurt and has a minion
+   *  - KITE: a hero with a ranged weapon does not stand and trade with a melee monster. A MAGE that
+   *    is not the party's tank (front.ts `standsBack`) walks whenever its weapon is not ready and
+   *    shoots when it is (`mageWalks`). Any other steps off for `KITE_TIME`, and then has `KITE_GAP`
+   *    to shoot before it steps again. A MELEE hero does it only when it is hurt and has a minion
    *    beside the monster to leave it with (`HANDOVER_HP`).
+   *
+   * A CAST IN THE HAND IS NOT WALKED OUT OF: the caster has just chosen it for a hero on its way out
+   * (`refuses`: nothing it would walk back in for), a wind-up is a fraction of a second, and the step
+   * goes on after it. Only the walk UP to a cast is dropped, and a channel once the hero is leaving.
    *
    * Between days a hero is invulnerable (`Trig_waves_Actions` adds `Avul`) and nothing here runs.
    */
@@ -850,8 +981,10 @@ export class BalanceAi {
     if (!s.foes.length || hero.invulnerable) {
       b.stance = "fight";
       b.kiteUntil = 0;
+      b.walkSince = -1;
       return false;
     }
+    const world = this.host.world;
     const hp = pct(hero);
     const aimed = s.foes.filter((f) => f.targetId === hero.id && dist(f, hero) <= (f.weapon?.range ?? 100) + THREAT_AIMED);
     const close = s.foes.filter((f) => dist(f, hero) <= THREAT_NEAR);
@@ -859,7 +992,7 @@ export class BalanceAi {
     const near = s.foes.filter((f) => dist(f, hero) <= DANGER_REACH);
     if (near.some((f) => f.targetId === hero.id)) b.chasedAt = b.clock;
     b.stance = stanceOf({
-      hp, was: b.stance, last: s.heroes.length <= 1,
+      hp, was: b.stance, last: s.heroes.length <= 1, mage: b.back,
       aimed: aimed.length > 0,
       chased: b.clock - b.chasedAt < CALM,
       loose: near.some((f) => !f.targetId && dist(f, hero) <= LOOSE_REACH),
@@ -867,14 +1000,44 @@ export class BalanceAi {
     });
     if (b.stance !== "fight") {
       b.leadSince = -1;
+      b.walkSince = -1;
+      if (this.midCast(b, hero, b.stance === "back" && !aimed.length)) return true;
       // Out of everything's reach already: stand and let the roast, the pillar and the regen work
-      // rather than walk off the far side of the arena.
-      if (!threat && near.every((f) => dist(f, hero) > (f.weapon?.range ?? 100) + 250)) return this.holdStill(b, hero);
-      const p = this.safeSpot(hero, near, home, pillar, s.hazards);
-      this.move(b, hero, p.x, p.y);
-      return true;
+      // rather than walk off the far side of the arena. Once standing, a little nearer is still far
+      // enough — one line for both was a hero stepping off and stopping on it for ever.
+      const spare = hero.order === "hold" ? 170 : 300;
+      if (!threat && near.every((f) => dist(f, hero) > (f.weapon?.range ?? 100) + spare)) return this.holdStill(b, hero);
+      return this.runFrom(b, hero, near, home, pillar, s.hazards);
     }
-    const shoots = (hero.weapon?.range ?? 100) >= KITE_RANGE;
+    const reach = hero.weapon?.range ?? 100;
+    const shoots = reach >= KITE_RANGE;
+    if (b.back) {
+      // Who it steps off: a melee monster that is after it, or one with nobody in hand beside it.
+      const gapTo = (f: SimUnit): number => dist(f, hero) - (f.weapon?.range ?? 100) - f.radius - hero.radius;
+      const on = near.filter((f) => (f.weapon?.range ?? 100) <= 200 && (f.targetId === hero.id || (!f.targetId && gapTo(f) < 150)) && gapTo(f) < MAGE_GAP);
+      const gap = on.reduce((g, f) => Math.min(g, gapTo(f)), Infinity);
+      const walked = b.walkSince < 0 ? 0 : b.clock - b.walkSince;
+      // A mage with a melee weapon has no shot to stop for: it walks, and its spells do the work.
+      const ready = shoots && hero.cooldownLeft <= THINK && !!hero.weapon;
+      if (on.length && !this.midCast(b, hero, true) && mageWalks({ gap, ready, swinging: hero.swingLeft >= 0, walked })) {
+        if (b.walkSince < 0) b.walkSince = b.clock;
+        if (this.runFrom(b, hero, near, home, pillar, s.hazards)) return true;
+      }
+      // It stops to shoot whatever is in reach — its legs are for getting away, not for closing in.
+      if (on.length && shoots) {
+        if (hero.swingLeft >= 0 || this.midCast(b, hero, true)) return true;
+        const can = near.filter((f) => dist(f, hero) <= reach + hero.radius + f.radius && world.canAttack(hero, f));
+        if (can.length) {
+          const t = can.find((f) => f.id === b.target) ?? can.reduce((x, y) => (dist(x, hero) <= dist(y, hero) ? x : y));
+          if (b.walkSince >= 0 && hero.cooldownLeft <= 0 && hero.order === "attack") b.walkSince = b.clock;
+          this.attack(b, hero, t, s);
+          return true;
+        }
+      }
+      b.walkSince = -1;
+      return false;
+    }
+    b.walkSince = -1;
     if (!shoots && hp >= HANDOVER_HP) return false;
     const onMe = aimed.filter((f) => (f.weapon?.range ?? 100) <= 200 && dist(f, hero) <= KITE_CLOSE
       && (shoots || s.minions.some((m) => dist(m, f) <= HANDOVER_REACH)));
@@ -883,59 +1046,54 @@ export class BalanceAi {
         b.kiteUntil = 0;
         return false;
       }
-      const p = this.safeSpot(hero, near, home, pillar, s.hazards);
-      this.move(b, hero, p.x, p.y);
-      return true;
+      return this.midCast(b, hero, true) || this.runFrom(b, hero, near, home, pillar, s.hazards);
     }
-    if (!onMe.length || b.clock < b.kiteNext) return false;
+    if (!onMe.length || b.clock < b.kiteNext || hero.swingLeft >= 0 || this.midCast(b, hero, true)) return false;
     b.kiteUntil = b.clock + KITE_TIME;
     b.kiteNext = b.kiteUntil + (shoots ? KITE_GAP : HANDOVER_GAP);
-    const p = this.safeSpot(hero, near, home, pillar, s.hazards);
+    return this.runFrom(b, hero, near, home, pillar, s.hazards);
+  }
+
+  /** Is it in the middle of a cast worth finishing — winding up, or (if `channels`) holding one? A cast
+   *  given a moment ago counts: until the hero has turned to its target the wind-up has not begun, and
+   *  a step ordered in that moment took back the spell it had just decided on, twice a second. */
+  private midCast(b: Brain, hero: SimUnit, channels: boolean): boolean {
+    if (hero.order === "cast" && b.clock - b.castGiven < TURN_TO_CAST) return true;
+    return this.host.world.isWindingUp(hero.id) || (channels && this.host.world.holdsChannel(hero.id));
+  }
+
+  /**
+   * ONE STEP OF A FLIGHT (steer.ts `flee`): away from everything near, round what is in the way,
+   * inside the pillar's heal where there is a choice, never past the wall or through a trap. False
+   * when there is nowhere to go — it is cornered, and fights where it stands.
+   */
+  private runFrom(b: Brain, hero: SimUnit, foes: readonly SimUnit[], home: Pt, pillar: SimUnit | null, hazards: Sense["hazards"]): boolean {
+    const p = this.safeSpot(b, hero, foes, home, pillar, hazards);
+    if (!p) return false;
     this.move(b, hero, p.x, p.y);
     return true;
   }
 
-  /**
-   * THE SAFEST STEP. Sixteen directions around the hero, one step out, each priced by how far it is
-   * from the nearest monster — with ground inside the pillar's heal worth a little more, ground
-   * past the leash worth a great deal less, ground past the wall's warning line or in a trap's
-   * burn worth almost nothing, and ground it cannot stand on not weighed at all. Sampled rather
-   * than computed, because "directly away" is a wall or the edge of the arena as often as it is an
-   * answer, and a hero circling the pillar is the right picture of a kite on this map.
-   *
-   * With the pillar gone (the end boss) there is no heal, no leash and no wall — only the spot it
-   * stood on to fall back towards, and the traps.
-   */
-  private safeSpot(hero: SimUnit, foes: readonly SimUnit[], home: Pt, pillar: SimUnit | null, hazards: Sense["hazards"]): Pt {
+  private safeSpot(b: Brain, hero: SimUnit, foes: readonly SimUnit[], home: Pt, pillar: SimUnit | null, hazards: Sense["hazards"]): Pt | null {
     const grid = this.host.world.grid;
-    let best: Pt = { x: home.x, y: home.y };
-    let bestV = -Infinity;
-    for (let i = 0; i < STEP_DIRS; i++) {
-      const a = (i / STEP_DIRS) * Math.PI * 2;
-      const p = { x: hero.x + Math.cos(a) * STEP, y: hero.y + Math.sin(a) * STEP };
-      const [cx, cy] = grid.worldToCell(p.x, p.y);
-      if (!grid.walkable(cx, cy)) continue;
-      let nearest = 1000;
-      for (const f of foes) nearest = Math.min(nearest, dist(f, p));
-      let v = nearest;
+    const open = (x: number, y: number): boolean => {
+      const [cx, cy] = grid.worldToCell(x, y);
+      return grid.walkable(cx, cy) && !(b.wall && dist({ x, y }, b.wall) > WALL_KEEP);
+    };
+    return flee(b.flight, b.clock, hero, foes.map((f) => ({ x: f.x, y: f.y, reach: f.weapon?.range ?? 100 })), open, (p, mid) => {
+      let v = 0;
       if (pillar) {
-        const fromPillar = dist(p, pillar);
-        if (fromPillar <= PILLAR_HEAL_REACH - 80) v += 160;
-        if (fromPillar < 140) v -= 400; // the pillar's own footprint
-        if (fromPillar > LEASH) v -= (fromPillar - LEASH) * 3;
-        if (fromPillar > WALL_WARN - 100) v -= 2000;
+        const d = dist(p, pillar);
+        if (d <= PILLAR_HEAL_REACH - 80) v += 160;
+        if (d < 140) v -= 400; // the pillar's own footprint
+        if (d > LEASH) v -= (d - LEASH) * 3;
       } else {
         v -= Math.max(0, dist(p, home) - ENDING_REACH) * 0.5;
       }
       // A trap's burn on the way or at the end of the step: a fifth of the hero's life.
-      const mid = { x: (hero.x + p.x) / 2, y: (hero.y + p.y) / 2 };
       for (const h of hazards) if (dist(h, p) < h.r + HAZARD_MARGIN || dist(h, mid) < h.r + HAZARD_MARGIN) v -= 3000;
-      if (v > bestV) {
-        bestV = v;
-        best = p;
-      }
-    }
-    return best;
+      return v;
+    });
   }
 
   /** Stand where it is — on HOLD, not on a stop: an idle hero acquires whatever comes into sight
@@ -1017,12 +1175,23 @@ export class BalanceAi {
   /** LET THE MINIONS GO FIRST (front.ts `letThemLead`): the hero stands while they walk in, until a
    *  monster has taken one of them or its patience with this fight is spent. */
   private lead(b: Brain, hero: SimUnit, t: SimUnit, s: Sense, urgent: boolean): boolean {
+    if (b.back && this.behindThem(b, hero, t, s, urgent)) return this.holdStill(b, hero);
     if (!s.minions.length) return false;
     if (b.leadSince < 0) b.leadSince = b.clock;
     const reach = hero.weapon?.range ?? 100;
     const able = s.minions.filter((m) => this.host.world.canAttack(m, t));
     if (!letThemLead({ minions: able, foes: s.foes, hero, target: t, reach, urgent, waited: b.clock - b.leadSince })) return false;
     return this.holdStill(b, hero);
+  }
+
+  /** A mage does not OPEN a fight (the developer, 2026-12-24): while a sturdier hero is about and no
+   *  monster has anybody yet, it waits for that hero to be nearer the target than it is. */
+  private behindThem(b: Brain, hero: SimUnit, t: SimUnit, s: Sense, urgent: boolean): boolean {
+    if (urgent || dist(t, hero) <= (hero.weapon?.range ?? 100) + hero.radius + t.radius) return false;
+    const front = s.heroes.filter((h) => h.id !== hero.id && h.maxHp > hero.maxHp && dist(h, t) <= ENGAGE);
+    if (!front.length || front.some((h) => dist(h, t) + 100 < dist(hero, t))) return false;
+    if (b.leadSince < 0) b.leadSince = b.clock;
+    return b.clock - b.leadSince < MAGE_PATIENCE;
   }
 
   /** The nearest monster the hero is about to fight, for a summon to be thrown BEFORE it arrives
@@ -1044,9 +1213,7 @@ export class BalanceAi {
   private hazardPass(b: Brain, hero: SimUnit, home: Pt, pillar: SimUnit | null, s: Sense): boolean {
     if (!s.hazards.some((h) => dist(h, hero) < h.r + HAZARD_MARGIN)) return false;
     const near = s.foes.filter((f) => dist(f, hero) <= 1100);
-    const p = this.safeSpot(hero, near, home, pillar, s.hazards);
-    this.move(b, hero, p.x, p.y);
-    return true;
+    return this.runFrom(b, hero, near, home, pillar, s.hazards);
   }
 
   /**
@@ -1172,6 +1339,15 @@ export class BalanceAi {
       // In sight and still coming: wait for it at the post, on the side it is coming from.
       b.target = 0;
       b.leadSince = -1;
+      // …unless it has just walked off something: the post is on that side, and a hero sent straight
+      // back to it was one that ran out and in again. It shoots, or stands — longer if it is hunted.
+      const after = s.foes.filter((f) => dist(f, hero) <= DANGER_REACH);
+      if (b.clock - b.flight.at < (after.some((f) => f.targetId === hero.id) ? 3 : AFTER_FLIGHT)) {
+        const hit = after.find((f) => dist(f, hero) <= (hero.weapon?.range ?? 100) + hero.radius + f.radius && this.host.world.canAttack(hero, f));
+        if (hit) this.attack(b, hero, hit, s);
+        else this.holdStill(b, hero);
+        return true;
+      }
       const first = s.foes.reduce((x, y) => (dist(x, pillar) <= dist(y, pillar) ? x : y));
       const d = dist(first, pillar) || 1;
       const p = { x: pillar.x + ((first.x - pillar.x) / d) * (POST_RADIUS + 120), y: pillar.y + ((first.y - pillar.y) / d) * (POST_RADIUS + 120) };
@@ -1187,6 +1363,8 @@ export class BalanceAi {
         if (f.targetId === pillar.id) v += frontline ? 4 : 3;
         else if (party.has(f.targetId ?? 0)) v += f.targetId === hero.id ? 1.5 : frontline ? 2.5 : 2;
         if (dist(f, pillar) <= 700) v += 1.5;
+        // A mage takes what it can hit from where it stands before what it would have to walk to.
+        if (b.back && dist(f, hero) <= (hero.weapon?.range ?? 100) + hero.radius + f.radius) v += 3;
         if (f.id === b.target) v += 0.5; // a little stickiness: no swapping between two equal targets
         return v;
       };
@@ -1211,6 +1389,7 @@ export class BalanceAi {
    */
   private searchPass(b: Brain, hero: SimUnit, pillar: SimUnit): void {
     if (b.blindSince < 0) b.blindSince = b.clock;
+    if (b.clock - b.flight.at < AFTER_FLIGHT) return void this.holdStill(b, hero); // out of its sight, not gone
     const blind = b.clock - b.blindSince;
     if (blind < SEARCH_AFTER || pct(hero) < 0.5) return void this.postPass(b, hero, pillar);
     const a = ((blind - SEARCH_AFTER) / SEARCH_LAP) * Math.PI * 2 + this.postAngle(b);
@@ -1411,6 +1590,9 @@ export class BalanceAi {
   private move(b: Brain, hero: SimUnit, x: number, y: number): void {
     // Never a step past the wall's line while it stands (`wallPass`).
     if (b.wall) ({ x, y } = insideWall({ x, y }, b.wall, WALL_KEEP));
+    // A cast between two steps, or a target it took by itself after one, has ended the walk: the same
+    // spot is then a NEW order, or a hero on its way out stands and swings until the key runs out.
+    if (hero.order !== "move") b.orderKey = "";
     this.order(b, hero, `m${Math.round(x / 96)},${Math.round(y / 96)}`, { c: "order", unitId: hero.id, order: { kind: "move", x, y }, queued: false });
   }
 

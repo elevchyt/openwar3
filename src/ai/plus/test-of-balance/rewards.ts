@@ -37,6 +37,14 @@ export const spellHeavy = (build: Build): boolean => build === "caster" || build
  */
 export const MANA_SHIELD = /mana\s*shield/i;
 
+/**
+ * DISPEL MAGIC is one every seat wants (the developer, 2026-12-24): it kills what the monsters summon
+ * and it is the only thing that gets a friend out of Entangling Roots. ONE of them: the second does
+ * nothing the first does not, and its ranks add little. Read by name, the whole family.
+ */
+export const DISPEL = /dispel magic|abolish magic|disenchant|devour magic/i;
+const FIRST_DISPEL = { bruiser: 30, striker: 30, caster: 46, summoner: 42 } as const;
+
 /** What a button's worth may depend on besides its words. */
 export interface RewardCtx {
   readonly build: Build;
@@ -48,6 +56,8 @@ export interface RewardCtx {
   readonly hasMana: boolean;
   /** How many of the hero's abilities summon something — what a "+Summons Damage" has to work on. */
   readonly summons: number;
+  /** Does it have a dispel already (`DISPEL`)? */
+  readonly hasDispel?: boolean;
   /** How many abilities it has taken off these dialogs, its starting spell included. */
   readonly learned: number;
   /** How many of its last rewards in a row were about an ability (learnt, upgraded, quickened). */
@@ -185,7 +195,7 @@ export function scoreReward(text: string, ctx: RewardCtx): number {
   // five of them the one the build wants least is the one that goes.
   const unlearn = t.match(/^unlearn\s+(.+)$/i);
   if (unlearn && spellHeavy(b) && MANA_SHIELD.test(unlearn[1])) return -50; // the one to let go
-  if (unlearn) return -60 - abilityTaste(unlearn[1], b) * 0.5;
+  if (unlearn) return -60 - (DISPEL.test(unlearn[1]) ? FIRST_DISPEL[b] : abilityTaste(unlearn[1], b)) * 0.5;
   // Mana Shield, learnt, ranked or cooled down: below every reward but a harder wave.
   if (spellHeavy(b) && MANA_SHIELD.test(t)) return -250;
   if (/^spend all/i.test(t)) return -45;
@@ -204,7 +214,10 @@ export function scoreReward(text: string, ctx: RewardCtx): number {
   // --- abilities: the core of the map, but not all of it
   const again = ABILITY_AGAIN * Math.min(ctx.abilityRun, 2);
   const learn = t.match(/^learn\s+(.+)$/i);
-  if (learn) return LEARN_WORTH[Math.min(ctx.learned, LEARN_WORTH.length - 1)] + abilityTaste(learn[1], b) - again;
+  if (learn) {
+    const taste = DISPEL.test(learn[1]) ? (ctx.hasDispel || !ctx.hasMana ? 0 : FIRST_DISPEL[b]) : abilityTaste(learn[1], b);
+    return LEARN_WORTH[Math.min(ctx.learned, LEARN_WORTH.length - 1)] + taste - again;
+  }
   if (/upgrade all abilities/i.test(t)) return 84 + (b === "caster" ? 10 : 0) - again;
   const up = t.match(/^x2 upgrade\s+(.+)$/i);
   if (up) return 56 + abilityTaste(up[1], b) * 0.6 - again;

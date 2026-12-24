@@ -5,7 +5,7 @@ import { ArmorType, AttackType } from "../../../data/enums";
 // Team OZE's Legion TD (11.x, and the 11.4 copies W3Champions hosts) is a LUA map whose script has
 // been through an obfuscator: `war3map.lua` is two megabytes of `X[0X003d15]` with not one function,
 // global or string of the game left readable in it. So nothing here is a script NAME, as it is for
-// every other map Computer+ plays (candy/map.ts, minidota/map.ts). What the AI knows of the game it
+// every other map Computer+ plays (extreme-candy-war/map.ts, mini-dota/map.ts). What the AI knows of the game it
 // reads the way a person does:
 //
 //  - the MAP'S NAME, which every copy states in its w3i ("Legion TD |cffFFcc0011.5-beta5 Team OZE|r",

@@ -71,12 +71,12 @@ import { armAiSeats, pickAi } from "./aiSeating";
 import { ScriptAi, type ScriptAiSources } from "../ai/scriptAi";
 import { CreepCaster } from "../ai/creeps";
 import { ComputerPlusAi, type ConcedeReading, type PlusHost, type PlusLogReading } from "../ai/plus";
-import { CandyWarAi, type CandyHost } from "../ai/plus/candy";
+import { CandyWarAi, type CandyHost } from "../ai/plus/extreme-candy-war";
 import { WarChasersAi } from "../ai/plus/warchasers";
-import { BalanceAi, type BalancePort } from "../ai/plus/balance";
-import { MiniDotaAi, type MiniDotaPort } from "../ai/plus/minidota";
-import { LegionTdAi } from "../ai/plus/legiontd";
-import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/grandprix";
+import { BalanceAi, type BalancePort } from "../ai/plus/test-of-balance";
+import { MiniDotaAi, type MiniDotaPort } from "../ai/plus/mini-dota";
+import { LegionTdAi } from "../ai/plus/legion-td";
+import { GrandPrixAi, type GrandPrixPort } from "../ai/plus/azeroth-grand-prix";
 import { type TechRegistry } from "../data/techtree";
 import { type UpgradeRegistry } from "../data/upgrades";
 import type { SoundBoard, SoundCategory } from "../audio/sounds";
@@ -1533,24 +1533,24 @@ export class RtsController {
   private computerPlus: ComputerPlusAi | null = null;
   /** The host `prepareMeleeAI` built, for `startCandyWarAI`. */
   private plusHost: PlusHost | null = null;
-  /** Computer+ on Extreme Candy War (src/ai/plus/candy/) — null on every other map. */
+  /** Computer+ on Extreme Candy War (src/ai/plus/extreme-candy-war/) — null on every other map. */
   private candyWar: CandyWarAi | null = null;
   /** Computer+ on WarChasers (src/ai/plus/warchasers/) — null on every other map. */
   private warChasers: WarChasersAi | null = null;
-  /** Computer+ on Azeroth Grand Prix (src/ai/plus/grandprix/) — null on every other map. */
+  /** Computer+ on Azeroth Grand Prix (src/ai/plus/azeroth-grand-prix/) — null on every other map. */
   private grandPrix: GrandPrixAi | null = null;
-  /** Computer+ on Test of Balance (src/ai/plus/balance/) — null on every other map. */
+  /** Computer+ on Test of Balance (src/ai/plus/test-of-balance/) — null on every other map. */
   private balance: BalanceAi | null = null;
-  /** Computer+ on Mini Dota (src/ai/plus/minidota/) — null on every other map. */
+  /** Computer+ on Mini Dota (src/ai/plus/mini-dota/) — null on every other map. */
   private miniDota: MiniDotaAi | null = null;
-  /** Computer+ on Legion TD (src/ai/plus/legiontd/) — null on every other map. */
+  /** Computer+ on Legion TD (src/ai/plus/legion-td/) — null on every other map. */
   private legionTd: LegionTdAi | null = null;
   /** Selections a COMPUTER made this step (`selectForAi`), raised with the local player's own in
    *  `drainSelectionEvents`. */
   private aiSelections: SelectionEvent[] = [];
 
   /**
-   * Seat Computer+ on EXTREME CANDY WAR's hero seats (src/ai/plus/candy/, docs/candy-war-ai.md).
+   * Seat Computer+ on EXTREME CANDY WAR's hero seats (src/ai/plus/extreme-candy-war/, docs/candy-war-ai.md).
    *
    * Called by the custom-map start once the script has run, and only for that map: a scenario runs
    * none of the melee library, so nothing else would ever seat a computer there, and in the real
@@ -1589,7 +1589,7 @@ export class RtsController {
   }
 
   /**
-   * Seat Computer+ on AZEROTH GRAND PRIX's racer seats (src/ai/plus/grandprix/, docs/grand-prix-ai.md).
+   * Seat Computer+ on AZEROTH GRAND PRIX's racer seats (src/ai/plus/azeroth-grand-prix/, docs/grand-prix-ai.md).
    *
    * The same seam as `startCandyWarAI`: a scenario runs none of the melee library, and this map's
    * script counts nobody but `MAP_CONTROL_USER` as a racer, so in the real game a computer seat
@@ -1607,7 +1607,7 @@ export class RtsController {
   }
 
   /**
-   * Seat Computer+ on TEST OF BALANCE's hero seats (src/ai/plus/balance/, docs/test-of-balance-ai.md).
+   * Seat Computer+ on TEST OF BALANCE's hero seats (src/ai/plus/test-of-balance/, docs/test-of-balance-ai.md).
    *
    * The same seam as `startCandyWarAI`: a scenario runs none of the melee library, and this map's
    * script counts nobody but `MAP_CONTROL_USER` as a player — the draft, the reward dialogs and the
@@ -1626,7 +1626,7 @@ export class RtsController {
   }
 
   /**
-   * Seat Computer+ on MINI DOTA's hero seats (src/ai/plus/minidota/, docs/mini-dota-ai.md).
+   * Seat Computer+ on MINI DOTA's hero seats (src/ai/plus/mini-dota/, docs/mini-dota-ai.md).
    *
    * The same seam as `startCandyWarAI`, for the other lane map and for every version of it. `port` is
    * the Reforged copies' hero-picker window, which is the script's and so the scene's; the older
@@ -1642,7 +1642,7 @@ export class RtsController {
   }
 
   /**
-   * Seat Computer+ on LEGION TD's builder seats (src/ai/plus/legiontd/, docs/legion-td-ai.md).
+   * Seat Computer+ on LEGION TD's builder seats (src/ai/plus/legion-td/, docs/legion-td-ai.md).
    *
    * The same seam as `startCandyWarAI`, for a map whose script cannot be read (it is obfuscated
    * Lua): the seat's builder, its gold and its place on the board come from the map's own init,

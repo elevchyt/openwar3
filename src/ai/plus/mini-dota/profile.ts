@@ -2,7 +2,7 @@ import { MELEE_INSANE, MELEE_NEWBIE, MELEE_NORMAL } from "../../ids";
 
 // Computer+ on Mini Dota — what a DIFFICULTY is.
 //
-// The same contract as every other Computer+ profile (plus/profile.ts, candy/profile.ts): no
+// The same contract as every other Computer+ profile (plus/profile.ts, extreme-candy-war/profile.ts): no
 // difficulty cheats, none sees through the fog, none is handed gold, and the three of them differ
 // only in how often they look, what they read in what they see, and how cleanly they execute it.
 // None of these numbers is Warcraft III's — nothing in the install describes a lane player.

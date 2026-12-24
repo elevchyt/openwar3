@@ -1,4 +1,4 @@
-// Headless check of Computer+ on Extreme Candy War (src/ai/plus/candy/, docs/candy-war-ai.md).
+// Headless check of Computer+ on Extreme Candy War (src/ai/plus/extreme-candy-war/, docs/candy-war-ai.md).
 // Run: pnpm sim:test
 //
 // Pinned here, because each breaks silently in a running match:
@@ -18,8 +18,8 @@
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
-const chat = require(join(REPO, ".sim-build", "src", "ai", "plus", "candy", "chat.js"));
-const map = require(join(REPO, ".sim-build", "src", "ai", "plus", "candy", "map.js"));
+const chat = require(join(REPO, ".sim-build", "src", "ai", "plus", "extreme-candy-war", "chat.js"));
+const map = require(join(REPO, ".sim-build", "src", "ai", "plus", "extreme-candy-war", "map.js"));
 
 let failed = 0;
 function check(what, got, want) {
@@ -144,7 +144,7 @@ check("the Horde walks east", map.HORDE.forward, 1);
 // back to its corpse and press the revive. What is checked is that each of those happens at all and
 // nothing throws — the numbers are the profile's and are not what this pins.
 {
-  const { CandyWarAi } = require(join(REPO, ".sim-build", "src", "ai", "plus", "candy", "index.js"));
+  const { CandyWarAi } = require(join(REPO, ".sim-build", "src", "ai", "plus", "extreme-candy-war", "index.js"));
   const { MELEE_NEWBIE, MELEE_NORMAL, MELEE_INSANE } = require(join(REPO, ".sim-build", "src", "ai", "ids.js"));
   for (const [label, difficulty] of [["easy", MELEE_NEWBIE], ["normal", MELEE_NORMAL], ["insane", MELEE_INSANE]]) {
     let nextId = 1;

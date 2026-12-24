@@ -1,6 +1,6 @@
 # Computer+ on Azeroth Grand Prix
 
-`src/ai/plus/grandprix/` — a racer for Blizzard's kart map,
+`src/ai/plus/azeroth-grand-prix/` — a racer for Blizzard's kart map,
 `Maps\FrozenThrone\Scenario\(8)AzerothGrandPrix.w3x`. Read this before touching any of it.
 
 ## Why it exists

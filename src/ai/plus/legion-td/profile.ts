@@ -2,7 +2,7 @@ import { MELEE_INSANE, MELEE_NEWBIE, MELEE_NORMAL } from "../../ids";
 
 // Computer+ on Legion TD — what a DIFFICULTY is.
 //
-// The same contract as every other Computer+ profile (plus/profile.ts, minidota/profile.ts): no
+// The same contract as every other Computer+ profile (plus/profile.ts, mini-dota/profile.ts): no
 // difficulty cheats, none is handed gold or lumber, none sees anything a person in its seat could
 // not, and the three differ only in how well they read what is coming, how well they spend, and how
 // well they talk. NONE of these numbers is Warcraft III's or the map's — the map describes a wave,

@@ -4479,10 +4479,19 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   DataB "Life Steal Amount" 0.75   DataC "Amount Is Raw Value" (unset ⇒ a fraction)
   // The life steal is the same `lifesteal` the Vampiric Aura grants, so a potion drunk under
   // an aura does not stack two — the strongest wins, which is the buff system's own rule.
+  //
+  // What the drinker WEARS is on the ability and not on the buff: `[AIpv] Casterart =
+  // VampPotionCaster.mdl`, `Casterattach = origin`, while `[BIpv]` names an icon alone
+  // (Units\ItemAbilityFunc.txt). The model is a STATE and not a flash — a Birth, a one-second Stand
+  // that loops (a stream of red dust drawn in) and a Death — so it is worn on the buff: it lasts as
+  // long as the potion does, and goes with it when a dispel ends it early.
   AIpv: (api, caster, def, rank) => {
     const lvl = lv(def, rank);
     const time = dur(lvl, caster) || 20;
-    api.applyBuff(caster, { kind: "damage", group: "item:vampiric", timeLeft: time, sourceId: caster.id, value: d(lvl, 0, 12), ...fx(def) });
+    const own = fx(def);
+    const worn = own.fx.length || !def.casterArt ? own
+      : { ...own, art: def.casterArt, fx: [{ path: def.casterArt, attach: def.casterAttach.length ? def.casterAttach : ["origin"] }] };
+    api.applyBuff(caster, { kind: "damage", group: "item:vampiric", timeLeft: time, sourceId: caster.id, value: d(lvl, 0, 12), ...worn });
     api.applyBuff(caster, { kind: "lifesteal", group: "item:vampiric", timeLeft: time, sourceId: caster.id, value: d(lvl, 1, 0.75) });
   },
 

@@ -1,4 +1,4 @@
-// Headless check of Computer+ on Azeroth Grand Prix (src/ai/plus/grandprix/, docs/grand-prix-ai.md).
+// Headless check of Computer+ on Azeroth Grand Prix (src/ai/plus/azeroth-grand-prix/, docs/grand-prix-ai.md).
 // Run: pnpm sim:test
 //
 // The race is REAL: tools/grandprix-harness.cjs boots the map's own `war3map.j` in the real
@@ -39,10 +39,10 @@ const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const H = require("../grandprix-harness.cjs");
-const map = require(join(REPO, ".sim-build", "src", "ai", "plus", "grandprix", "map.js"));
-const routes = require(join(REPO, ".sim-build", "src", "ai", "plus", "grandprix", "route.js"));
-const profiles = require(join(REPO, ".sim-build", "src", "ai", "plus", "grandprix", "profile.js"));
-const { GrandPrixAi } = require(join(REPO, ".sim-build", "src", "ai", "plus", "grandprix", "index.js"));
+const map = require(join(REPO, ".sim-build", "src", "ai", "plus", "azeroth-grand-prix", "map.js"));
+const routes = require(join(REPO, ".sim-build", "src", "ai", "plus", "azeroth-grand-prix", "route.js"));
+const profiles = require(join(REPO, ".sim-build", "src", "ai", "plus", "azeroth-grand-prix", "profile.js"));
+const { GrandPrixAi } = require(join(REPO, ".sim-build", "src", "ai", "plus", "azeroth-grand-prix", "index.js"));
 
 let failed = 0;
 function check(what, ok, detail) {

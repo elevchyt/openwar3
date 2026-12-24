@@ -1,4 +1,4 @@
-// Headless check of Computer+ on Test of Balance (src/ai/plus/balance/, docs/test-of-balance-ai.md):
+// Headless check of Computer+ on Test of Balance (src/ai/plus/test-of-balance/, docs/test-of-balance-ai.md):
 // the three things it decides by READING — is this the map, which reward to take, what an item is
 // worth. Run: pnpm sim:test
 //
@@ -10,13 +10,16 @@
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
-const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "balance", f));
+const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "test-of-balance", f));
 const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, insideWall, WALL_WARN } = B("map.js");
 const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS, rewardItem } = B("rewards.js");
 const { itemTaste, itemWorth, consumableOf, isRepair, isReroll, roastGoal, manaGoal, BUY_TASTE, isSpellStack, spellStackGoal, stacks, summonSupport } = B("items.js");
 const { readLine, statusLine, buildLine } = B("chat.js");
 
-const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEngages } = B("front.js");
+const { stanceOf, isMinion, minionScore, letThemLead, fromSeveralSides, holdEngages, standsBack, mageWalks, MAGE_GAP } = B("front.js");
+const { flee, newFlight } = B("steer.js");
+const { wastedOn, spellWorth, nearlyDead } = B("spells.js");
+const { activeOf, pressNow } = B("items.js");
 
 let failed = 0;
 function check(what, ok, detail) {
@@ -67,6 +70,68 @@ check("under a tenth it runs, whoever they are hitting", st(0.09) === "run" && s
 check("…but not from an empty field", st(0.09, { near: false }) === "fight");
 check("the last hero standing backs off sooner", st(0.45, ON_ME) === "fight" && st(0.45, { ...ON_ME, last: true }) === "back");
 
+// A MAGE (the developer, 2026-12-24): not in front unless it is the one with the most life.
+const big = { id: 2, maxHp: 3000 }, frail = { id: 1, maxHp: 900 };
+check("a mage beside a sturdier hero keeps back; the sturdiest of the party does not", standsBack(true, frail, [frail, big]) && !standsBack(true, big, [frail, big]));
+check("…alone it keeps back too, and a bruiser never does", standsBack(true, frail, [frail]) && !standsBack(false, frail, [frail, big]));
+check("a mage leaves at half its life, where another fights on", st(0.5, { ...ON_ME, mage: true }) === "back" && st(0.5, ON_ME) === "fight");
+check("…and is not back before three quarters with a monster after it", st(0.7, { was: "back", chased: true, mage: true }) === "back");
+const k = (over) => mageWalks({ gap: 200, ready: false, swinging: false, walked: 0, ...over });
+check("a mage walks while its weapon is not ready, and stops to shoot when it is", k() && !k({ ready: true }));
+check("…not with the monster in its face, until it has walked long enough to know it is caught", k({ ready: true, gap: 20 }) && !k({ ready: true, gap: 20, walked: 1.2 }));
+check("…never out of a swing, nor from what is far off", !k({ swinging: true }) && !k({ gap: MAGE_GAP + 1 }));
+
+// THE FLIGHT (steer.ts): one way out, held to, round what is in the way.
+const run = (foes, open, seconds = 6, start = { x: 0, y: 0 }) => {
+  const f = newFlight(), at = { ...start };
+  let turns = 0, last = null, nulls = 0;
+  for (let t = 0; t < seconds; t += 0.25) {
+    const p = flee(f, t, at, foes(at, t), open, () => 0);
+    if (!p) { nulls++; continue; }
+    const a = Math.atan2(p.y - at.y, p.x - at.x);
+    if (last !== null && Math.cos(a - last) < -0.3) turns++;
+    last = a;
+    const d = Math.hypot(p.x - at.x, p.y - at.y) || 1, step = Math.min(d, 75);
+    const nx = at.x + ((p.x - at.x) / d) * step, ny = at.y + ((p.y - at.y) / d) * step;
+    if (open(nx, ny)) { at.x = nx; at.y = ny; }
+  }
+  return { at, turns, nulls };
+};
+const free = () => true;
+const two = run((h) => [{ x: 300, y: 0, reach: 100 }, { x: -300, y: 0, reach: 100 }], free);
+check("between two monsters it runs out sideways and does not turn back", two.turns === 0 && Math.abs(two.at.y) > 800, two);
+const pack = { x: 260, y: 40 };
+const chased = run((h) => {
+  const d = Math.hypot(h.x - pack.x, h.y - pack.y) || 1;
+  pack.x += ((h.x - pack.x) / d) * 60; pack.y += ((h.y - pack.y) / d) * 60;
+  return [{ ...pack, reach: 100 }];
+}, free, 8);
+check("chased, it never doubles back", chased.turns === 0, chased);
+const cliff = (x) => x > -200 && x < 5000; // a wall 200 behind it, the monster in front
+const pinned = run(() => [{ x: 250, y: 0, reach: 100 }], (x) => cliff(x), 4);
+check("with a cliff behind it, it goes along the cliff and not into it", Math.abs(pinned.at.y) > 500, pinned);
+const boxed = run(() => [{ x: 60, y: 0, reach: 100 }], (x, y) => Math.abs(x) < 100 && Math.abs(y) < 100, 2);
+check("boxed in, it says so — and the hero fights", boxed.nulls > 0, boxed);
+// Ground that LOOKS open and is not (a body in the way): the bearing is dropped, then it gives up.
+const stuck = newFlight();
+let gave = false, bearings = new Set();
+for (let t = 0; t < 5; t += 0.25) {
+  const p = flee(stuck, t, { x: 0, y: 0 }, [{ x: 300, y: 0, reach: 100 }], free, () => 0);
+  if (!p) gave = true;
+  else bearings.add(Math.round(Math.atan2(p.y, p.x) * 10));
+}
+check("making no ground, it tries another way and then stops running", gave && bearings.size >= 2, [...bearings]);
+
+// WHO A SPELL IS FOR (spells.ts).
+const mob = (hp, maxHp, mana = 0, maxMana = 0) => ({ hp, maxHp, mana, maxMana });
+const ogre = mob(2000, 2000), imp = mob(300, 300), dying = mob(150, 2000), shaman = mob(600, 600, 200, 300), dry = mob(600, 600, 60, 300);
+const wave = [ogre, imp, dying, shaman, dry];
+check("no spell on one below a tenth, nor on one weak beside the rest", wastedOn(dying, wave) && wastedOn(imp, wave) && !wastedOn(ogre, wave));
+check("a spellcaster with mana is worth one however small; under 30% it is only small", !wastedOn(shaman, wave) && wastedOn(dry, wave));
+check("a wave of nothing but small ones is still fought", !wastedOn(imp, [imp, imp]));
+check("a boss at a tenth is not 'nearly dead'", !nearlyDead(mob(3000, 40000), [mob(3000, 40000), imp]) && nearlyDead(mob(20, 300), [mob(20, 300)]));
+check("the strongest first, and of two alike the one with mana", spellWorth(ogre, wave) > spellWorth(imp, wave) && spellWorth(mob(600, 600, 200, 300), wave) > spellWorth(mob(600, 600), wave));
+
 const body = (over) => ({ owner: 1, isHero: false, isIllusion: false, isPeon: false, locust: false, invulnerable: false, hidden: false, speed: 270, building: null, weapon: {}, ...over });
 check("a summon, a guardian and an illusion of the hero are minions", isMinion(body({}), 1) && isMinion(body({ isHero: true, isIllusion: true }), 1));
 check("the hero, a ward, the map's dummies and somebody else's are not",
@@ -104,6 +169,33 @@ check("…nor ranks it up", pick("summoner", ["x2 Upgrade Mana Shield", "+3 Stre
 check("a full caster unlearns Mana Shield first",
   pick("caster", ["Unlearn Blizzard", "Unlearn Mana Shield", "Unlearn Slow", "Unlearn Hex", "Unlearn Brilliance Aura"]) === "Unlearn Mana Shield");
 check("a bruiser may still take it", scoreReward("Learn Mana Shield", ctx("bruiser")) > 0);
+
+// DISPEL MAGIC: one is wanted by everybody (the developer, 2026-12-24).
+const offer = ["Learn Dispel Magic", "Learn Slow", "Learn Bash", "+3 Strength"];
+check("a caster and a summoner take Dispel Magic when it is offered", pick("caster", offer) === "Learn Dispel Magic" && pick("summoner", offer) === "Learn Dispel Magic");
+check("…one of them", pick("caster", ["Learn Abolish Magic", "Learn Blizzard"], { hasDispel: true }) === "Learn Blizzard");
+check("…and it is not what a full hero unlearns", pick("caster", ["Unlearn Dispel Magic", "Unlearn Slow"]) === "Unlearn Slow");
+
+// WHAT PRESSING AN ITEM DOES (items.ts `activeOf`), in the words of the map's own tooltips.
+const row = (code, over = {}) => ({ code, target: "none", targetFlags: [], levelData: [{ cooldown: 30, castRange: 0, area: 0 }], ...over });
+const kindOf = (description, ad) => activeOf({ usable: true, abilities: ["A"], description, name: "" }, () => ad)?.kind;
+check("Vampiric Potion", kindOf("", row("AIpv")) === "frenzy");
+check("Rod of the Sea's strength twin, Hunter's Totem", kindOf("Agility: +20 |nOn Use: Grants a bonus 1x Agility (no stat cap) attack damage for 15 seconds.", row("ANcl")) === "frenzy");
+check("Totem of Insight", kindOf("Intelligence: +20 On Use: For 10 seconds, your spell hits deal +1% damage per point of total Intelligence", row("ANcl")) === "power");
+check("the staff that fires at an enemy", kindOf("On Use: Fires a projectile at a target enemy, dealing 500", row("ANcl", { target: "unit", targetFlags: ["enemy"] })) === "strike");
+check("Runed Gauntlets: a spot of ground", kindOf("Unique Effect: On use: Casts a Firebolt on an area dealing 400", row("ANcl", { target: "point", targetFlags: [] })) === "burst");
+check("Sacrificial Skull, Assassin's Blade", kindOf("On use: Sacrifices 25% of your current health to deal damage in an area around your hero", row("ANcl")) === "sacrifice"
+  && kindOf("Increases damage dealt by 200%. On Use: Teleports behind a random enemy within 800 range.", row("ANcl")) === "jump");
+check("Shield of Honor, Tome of Heresy, Vine, Anti-magic Gem", kindOf("Armor: +14 On Use: Grants yourself and allied non-structures within 1350 range bonus armor equal to 40%", row("ANcl")) === "guard"
+  && kindOf("Health: +700 On Use: Gain +200% Max HP for 30 seconds.", row("Absk")) === "bulk"
+  && kindOf("Health: +900 Unique Effect: Gain the ability to rejuvenate your Hero, restoring 100% max health over 10 seconds.", row("ANcl")) === "mend"
+  && kindOf("On Use: Gives the Hero spell immunity for 15 seconds.", row("Aami")) === "immune");
+check("a staff aimed at a friend, a blink and a passive item are left alone", !kindOf("", row("ANcl", { target: "unit", targetFlags: ["friend"] })) && !kindOf("", row("AEbl", { target: "point" }))
+  && !activeOf({ usable: false, abilities: ["A"], description: "", name: "" }, () => row("ANcl")));
+const mom = (over) => ({ hp: 0.9, mana: 0.8, fighting: true, back: false, swinging: true, onMe: 0, close: 0, near: 2, casters: false, ...over });
+check("the potion is drunk as it swings, not on the way there or on the way out", pressNow("frenzy", mom()) && !pressNow("frenzy", mom({ swinging: false })) && !pressNow("frenzy", mom({ fighting: false })));
+check("a mage does not teleport into them, nor a hurt hero pay with its life", !pressNow("jump", mom({ swinging: false, back: true })) && !pressNow("sacrifice", mom({ hp: 0.5, close: 3 })));
+check("nothing is pressed at an empty field", ["frenzy", "power", "strike", "burst", "summon", "guard"].every((x) => !pressNow(x, mom({ near: 0 }))));
 
 // The three rules, for every build, in both versions' wording.
 const PAID_WITH_THE_PILLAR = [

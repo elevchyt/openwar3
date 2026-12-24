@@ -1,4 +1,4 @@
-// Headless check of Computer+ on Legion TD (src/ai/plus/legiontd/, docs/legion-td-ai.md): is this
+// Headless check of Computer+ on Legion TD (src/ai/plus/legion-td/, docs/legion-td-ai.md): is this
 // the map, reading what its script PRINTS, reading a teammate's call, the three difficulties as a
 // ladder, and the lane strength that prices a tower. Plus the shared question behind the "Computer+
 // Compatible" sash (src/ai/plus/customMaps.ts), which this map answers by its NAME.
@@ -10,10 +10,10 @@ const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (...f) => require(join(REPO, ".sim-build", "src", ...f));
-const M = B("ai", "plus", "legiontd", "map.js");
-const { readCall, ecoLine, plural, sentLines, leakLines } = B("ai", "plus", "legiontd", "chat.js");
-const P = B("ai", "plus", "legiontd", "profile.js");
-const L = B("ai", "plus", "legiontd", "lane.js");
+const M = B("ai", "plus", "legion-td", "map.js");
+const { readCall, ecoLine, plural, sentLines, leakLines } = B("ai", "plus", "legion-td", "chat.js");
+const P = B("ai", "plus", "legion-td", "profile.js");
+const L = B("ai", "plus", "legion-td", "lane.js");
 const { customMapForPlus } = B("ai", "plus", "customMaps.js");
 const { AttackType, ArmorType } = B("data", "enums.js");
 

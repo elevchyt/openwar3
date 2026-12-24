@@ -1,4 +1,5 @@
 import type { ItemDef } from "../../../data/items";
+import type { AbilityDef } from "../../../data/abilities";
 import { plain } from "./map";
 import type { Build } from "./rewards";
 
@@ -34,6 +35,98 @@ export function consumableOf(def: ItemDef, codeOf: (abilityId: string) => string
     if (code && MANA_CODES.has(code)) return "mana";
   }
   return null;
+}
+
+/**
+ * WHAT PRESSING AN ITEM DOES (the developer, 2026-12-24: "make sure that they can use items properly
+ * (e.g. vampiric potion, gauntlet, power staff etc.)"). The belt every Computer+ shares knows the
+ * game's own potions and scrolls; the rest of its presses are for a fight with another PLAYER, and
+ * nobody here is one — so on this map a Vampiric Potion stayed in the bag. Most of the map's active
+ * items are a Channel or a Berserk its triggers listen for, whose row says nothing of what happens,
+ * so the KIND is read off the words after "On Use", and only the AIM off the row.
+ *
+ *  · `frenzy`  — a bonus to its attacks for a few seconds: pressed when it is about to swing;
+ *  · `power`   — the same for its spells: pressed when it has the mana to cast them;
+ *  · `strike`  — thrown at one enemy; `burst` — on a spot of ground; `sacrifice` — round the hero,
+ *                paid for with its own life; `jump` — carries it into the enemy;
+ *  · `guard`   — armour, or spell immunity (`immune`); `mend` — its life back; `bulk` — more of it;
+ *  · `summon`  — more bodies.
+ */
+export type ActiveKind = "frenzy" | "power" | "strike" | "burst" | "sacrifice" | "jump" | "guard" | "immune" | "mend" | "bulk" | "summon";
+
+export interface ActiveUse {
+  kind: ActiveKind;
+  ad: AbilityDef;
+}
+
+/** Presses that take a decision no fight answers: a blink wants a where, a retraining a reason… */
+const NEVER_PRESSED: ReadonlySet<string> = new Set(["AEbl", "Aret", "AIrt", "AItp", "AHmt", "Aspb", "AIso"]);
+const ACTIVE_CODES: Readonly<Record<string, ActiveKind>> = { AIpv: "frenzy", Aami: "immune", AIxs: "immune" };
+const ACTIVE_WORDS: ReadonlyArray<[RegExp, ActiveKind]> = [
+  [/teleports? (you |the hero )?behind/i, "jump"],
+  [/sacrific/i, "sacrifice"],
+  [/spell immun|immun\w* to (spells|magic)/i, "immune"],
+  [/summons?\b/i, "summon"],
+  [/restor\w*[^.]*(health|hit points|\bhp\b)|rejuvenat|heals? (you|the hero)/i, "mend"],
+  [/max(imum)? (hp|health|hit points)/i, "bulk"],
+  [/spell hits|spell damage|your spells|spell power/i, "power"],
+  [/armor|damage (taken|reduc)|reduc\w*[^.]*damage|shield|block/i, "guard"],
+];
+
+/** Does the row name an enemy to be aimed at — or nobody in particular, as a spot of ground does? */
+const atEnemy = (ad: AbilityDef): boolean => ad.targetFlags.includes("enemy") || !ad.targetFlags.some((f) => /^(friend|self|allies|player)$/.test(f));
+
+export function activeOf(def: ItemDef, abilityOf: (id: string) => AbilityDef | undefined): ActiveUse | null {
+  if (!def.usable) return null;
+  const rows = def.abilities.map(abilityOf).filter((a): a is AbilityDef => !!a);
+  if (!rows.length || rows.some((a) => NEVER_PRESSED.has(a.code))) return null;
+  const summons = rows.find((a) => a.levelData[0]?.summon);
+  if (summons) return { kind: "summon", ad: summons };
+  // The pressed row is the one with a clock, and it comes first in the list on every item read.
+  const ad = rows.find((a) => ACTIVE_CODES[a.code]) ?? rows.find((a) => a.target === "unit" || a.target === "point")
+    ?? rows.find((a) => (a.levelData[0]?.cooldown ?? 0) > 0) ?? rows[0];
+  if (ACTIVE_CODES[ad.code]) return { kind: ACTIVE_CODES[ad.code], ad };
+  if (ad.target === "unit") return ad.targetFlags.includes("enemy") ? { kind: "strike", ad } : null;
+  if (ad.target === "point") return atEnemy(ad) ? { kind: "burst", ad } : null;
+  const text = plain(def.description);
+  const words = /on use:?([\s\S]*)/i.exec(text)?.[1] ?? /gain the ability([\s\S]*)/i.exec(text)?.[1] ?? text;
+  const said = ACTIVE_WORDS.find(([re]) => re.test(words));
+  return { kind: said ? said[1] : "frenzy", ad };
+}
+
+/** What an active item is pressed on, as the hero stands. */
+export interface ActiveMoment {
+  hp: number;
+  mana: number;
+  /** Is it staying in the fight (front.ts `Stance`)? */
+  fighting: boolean;
+  /** Is it a mage that keeps out of the front (front.ts `standsBack`)? */
+  back: boolean;
+  /** Its weapon's target is in reach: the next thing it does is swing. */
+  swinging: boolean;
+  /** Monsters on it, monsters within arm's length, and monsters anywhere near. */
+  onMe: number;
+  close: number;
+  near: number;
+  /** Is there a spellcaster with mana left among those near? */
+  casters: boolean;
+}
+
+/** IS THIS THE MOMENT for an item of this kind? (`strike` and `burst` also want a target.) Ours. */
+export function pressNow(kind: ActiveKind, m: ActiveMoment): boolean {
+  if (!m.near) return kind === "mend" && m.hp < 0.4;
+  switch (kind) {
+    case "frenzy": return m.fighting && m.swinging;
+    case "power": return m.mana > 0.3;
+    case "strike": case "burst": return true;
+    case "summon": return true;
+    case "sacrifice": return m.fighting && m.hp > 0.7 && m.close >= 2;
+    case "jump": return m.fighting && !m.back && m.hp > 0.6 && !m.swinging;
+    case "guard": return m.onMe >= 2 || (m.onMe > 0 && m.hp < 0.7);
+    case "immune": return m.casters && (m.hp < 0.75 || m.onMe > 0);
+    case "mend": return m.hp < 0.55;
+    case "bulk": return m.hp < 0.45 && m.onMe > 0;
+  }
 }
 
 /** The pillar's two SERVICES, which are bought and never carried — by name, since both are custom

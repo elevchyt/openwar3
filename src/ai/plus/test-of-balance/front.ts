@@ -21,6 +21,11 @@ export const RETURN_HP = 0.6;
 export const LAST_RETREAT_HP = 0.5;
 export const LAST_RETURN_HP = 0.75;
 
+/** …and for a MAGE that is not the party's tank (`standsBack`): it is not there to take blows. */
+export const MAGE_RETREAT_HP = 0.55;
+export const MAGE_RETURN_HP = 0.75;
+export const MAGE_REENGAGE_HP = 0.4;
+
 /** `run`: out, whatever the monsters are doing. `back`: out, because they are on this hero. */
 export type Stance = "fight" | "back" | "run";
 
@@ -37,6 +42,8 @@ export interface Danger {
   near: boolean;
   /** Is it the last hero standing? */
   last: boolean;
+  /** Is it a mage with somebody else to take the blows (`standsBack`)? */
+  mage?: boolean;
 }
 
 /**
@@ -50,9 +57,39 @@ export interface Danger {
  */
 export function stanceOf(d: Danger): Stance {
   if (d.hp < RUN_HP && d.near) return "run";
-  if (d.was === "fight") return d.hp < (d.last ? LAST_RETREAT_HP : RETREAT_HP) && (d.aimed || d.loose) ? "back" : "fight";
-  if (d.hp >= (d.last ? LAST_RETURN_HP : RETURN_HP)) return "fight";
-  return !d.chased && !d.loose && d.hp >= REENGAGE_HP ? "fight" : "back";
+  const out = Math.max(d.last ? LAST_RETREAT_HP : RETREAT_HP, d.mage ? MAGE_RETREAT_HP : 0);
+  if (d.was === "fight") return d.hp < out && (d.aimed || d.loose) ? "back" : "fight";
+  if (d.hp >= Math.max(d.last ? LAST_RETURN_HP : RETURN_HP, d.mage ? MAGE_RETURN_HP : 0)) return "fight";
+  return !d.chased && !d.loose && d.hp >= (d.mage ? MAGE_REENGAGE_HP : REENGAGE_HP) ? "fight" : "back";
+}
+
+/**
+ * DOES THIS HERO KEEP OUT OF THE FRONT? A mage does (the developer, 2026-12-24: "they must try not to
+ * engage in combat to tank a lot (unless they are the highest HP player)"). The tank is whoever has
+ * the most life to lose — the MAXIMUM, which does not change hands with every blow. A mage on its own
+ * keeps back too: there is nobody it would be tanking for.
+ */
+export function standsBack(mage: boolean, hero: { id: number; maxHp: number }, heroes: readonly { id: number; maxHp: number }[]): boolean {
+  if (!mage) return false;
+  const others = heroes.filter((h) => h.id !== hero.id);
+  return !others.length || others.some((h) => h.maxHp > hero.maxHp);
+}
+
+/** A mage walks from a melee monster while it is nearer than this (hull to hull, past its reach)… */
+export const MAGE_GAP = 300;
+/** …stops to shoot only with this much between them… */
+const SAFE_SHOT = 110;
+/** …and, chased by one it cannot shake, turns and shoots after this long anyway. */
+const CAUGHT = 1;
+
+/**
+ * KITING, a mage's: the shot is taken when the weapon is ready and there is room for it, and every
+ * moment the weapon is NOT ready is spent walking. True: walk now. A swing already begun is finished —
+ * walking out of one is a shot thrown away.
+ */
+export function mageWalks(k: { gap: number; ready: boolean; swinging: boolean; walked: number }): boolean {
+  if (k.gap >= MAGE_GAP || k.swinging) return false;
+  return !(k.ready && (k.gap > SAFE_SHOT || k.walked >= CAUGHT));
 }
 
 /**

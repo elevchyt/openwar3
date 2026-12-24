@@ -18,7 +18,7 @@ export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
 /**
  * Is the running script Test of Balance?
  *
- * Asked of the script's own GLOBALS, never of the file name (candy/map.ts `isCandyWarScript`): the
+ * Asked of the script's own GLOBALS, never of the file name (extreme-candy-war/map.ts `isCandyWarScript`): the
  * map is renamed with every release and re-hosted under other names again. The five are the hero
  * draft's two ends (`endpick`, `afterpick`), the reward dialog's two (`Reward_Round`,
  * `Reward_Chosen`) and the first day (`wavesStart`) — the things this AI leans on — and v1.24 and

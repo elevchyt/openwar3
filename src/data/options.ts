@@ -215,7 +215,7 @@ export const OPTION_DEFS: readonly OptionDef[] = [
   // is also where the Game Port and Chat Support rows that used to sit under this one go.
   //
   // ON by default: Computer+ is the AI we want a new player to meet (and the only one that plays
-  // Extreme Candy War at all — src/ai/plus/candy/). See `loadOptions` for the stored `false` an
+  // Extreme Candy War at all — src/ai/plus/extreme-candy-war/). See `loadOptions` for the stored `false` an
   // older store carries without anybody having chosen it.
   { key: "computerPlusDefault", frame: "ComputerPlusDefaultCheckBox", kind: "bool", panel: "gameplay", def: true },
   // "Use special hero status bars" (PR #488): whether a HERO's floating bar is the framed panel

@@ -13,7 +13,7 @@ import { angleDiff, buildRoute, locate, speedPlan, type Gate, type Route } from 
 //
 // A scenario runs none of the melee library, and this map does not imagine a computer at all:
 // every loop in its script asks for `MAP_CONTROL_USER`, so in the real game a computer seat simply
-// is not in the race. Computer+ takes the seat the way plus/candy takes a Candy War hero seat —
+// is not in the race. Computer+ takes the seat the way plus/extreme-candy-war takes a Candy War hero seat —
 // presented to the script as a player's, so the map's own init gives it a picker, a cart, a place
 // on the board and a lap count — and then plays it with what a person has:
 //

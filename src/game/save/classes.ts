@@ -35,12 +35,12 @@ import { ComputerPlusAi } from "../../ai/plus/index";
 import { PlusItems } from "../../ai/plus/items";
 import { PlusCaster } from "../../ai/plus/casting";
 import { EnemyMemory } from "../../ai/plus/counter";
-import { CandyWarAi } from "../../ai/plus/candy/index";
+import { CandyWarAi } from "../../ai/plus/extreme-candy-war/index";
 import { WarChasersAi } from "../../ai/plus/warchasers/index";
-import { BalanceAi } from "../../ai/plus/balance/index";
-import { MiniDotaAi } from "../../ai/plus/minidota/index";
-import { LegionTdAi } from "../../ai/plus/legiontd/index";
-import { GrandPrixAi } from "../../ai/plus/grandprix/index";
+import { BalanceAi } from "../../ai/plus/test-of-balance/index";
+import { MiniDotaAi } from "../../ai/plus/mini-dota/index";
+import { LegionTdAi } from "../../ai/plus/legion-td/index";
+import { GrandPrixAi } from "../../ai/plus/azeroth-grand-prix/index";
 
 let done = false;
 

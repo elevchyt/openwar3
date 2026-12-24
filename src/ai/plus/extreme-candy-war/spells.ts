@@ -14,7 +14,7 @@ import type { CandyProfile } from "./profile";
 // is keyed on the map's ids and the numbers come from `AbilityDef` at the moment of the cast.
 //
 // What is OURS is the judgement: when a spell is worth its mana, and on whom. And that is where the
-// difficulties differ (plus/candy/profile.ts):
+// difficulties differ (plus/extreme-candy-war/profile.ts):
 //
 //  · EASY presses what is ready on whatever it is fighting, a second and a half into the fight, and
 //    misclicks a third of the time. No combos, no holding anything back.

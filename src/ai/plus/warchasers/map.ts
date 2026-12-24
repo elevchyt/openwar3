@@ -16,7 +16,7 @@ export const dist = (a: Pt, b: Pt): number => Math.hypot(a.x - b.x, a.y - b.y);
  * Is the running script WarChasers?
  *
  * Asked of the script's own GLOBALS rather than of the file name, exactly as the Candy War check
- * is (candy/map.ts `isCandyWarScript`). The four are the map's hero picker and its spawner — the
+ * is (extreme-candy-war/map.ts `isCandyWarScript`). The four are the map's hero picker and its spawner — the
  * two things this AI actually leans on — and no other script in the install has all four.
  */
 export const WARCHASERS_SCRIPT_MARKERS = [
@@ -85,7 +85,7 @@ export const PICK_OF: ReadonlyMap<string, HeroPick> = new Map(PICKS.map((p) => [
 
 /**
  * The order each hero spends its skill points in (OURS — every id is the hero's own `uhab`).
- * A priority list, exactly as candy/map.ts `SKILLS`: `learnskill` enforces the level gates, so the
+ * A priority list, exactly as extreme-candy-war/map.ts `SKILLS`: `learnskill` enforces the level gates, so the
  * ultimate listed first is simply refused until level 6 and the rest are ranked as the gates allow.
  * The HEAL goes first on a hero that has one, because a party of four lives on it.
  */

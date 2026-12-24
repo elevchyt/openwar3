@@ -10,11 +10,11 @@
 // `map.ts` files, which are constants and predicates.
 
 import type { MapClassification } from "../../world/mapKind";
-import { isBalanceScript } from "./balance/map";
-import { isCandyWarScript } from "./candy/map";
-import { isGrandPrixScript } from "./grandprix/map";
-import { isLegionTdName } from "./legiontd/map";
-import { isMiniDotaScript, soloSeats } from "./minidota/map";
+import { isBalanceScript } from "./test-of-balance/map";
+import { isCandyWarScript } from "./extreme-candy-war/map";
+import { isGrandPrixScript } from "./azeroth-grand-prix/map";
+import { isLegionTdName } from "./legion-td/map";
+import { isMiniDotaScript, soloSeats } from "./mini-dota/map";
 import { isWarChasersScript } from "./warchasers/map";
 
 const answers = new WeakMap<MapClassification, boolean>();
@@ -35,7 +35,7 @@ const answers = new WeakMap<MapClassification, boolean>();
  */
 export function customMapForPlus(map: MapClassification, name = ""): boolean {
   // Legion TD is the one told by its NAME (its w3i's, `name`): its Lua script is obfuscated and
-  // keeps no name of its own to look for (legiontd/map.ts). Asked outside the cache, which is the
+  // keeps no name of its own to look for (legion-td/map.ts). Asked outside the cache, which is the
   // SCRIPT's answer and is kept per map whoever asks.
   if (!map.isMelee && isLegionTdName(name)) return true;
   const known = answers.get(map);

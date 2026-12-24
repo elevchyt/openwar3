@@ -1,5 +1,5 @@
 // Computer+ on Mini Dota — what it SAYS. The team talk (going in, backing off, on my way) is the
-// lane player's it shares with Extreme Candy War (candy/chat.ts); only the banter is this map's own,
+// lane player's it shares with Extreme Candy War (extreme-candy-war/chat.ts); only the banter is this map's own,
 // because that file's is all sweets. The same rules hold: rare, light, and never aimed at a person.
 
 /** After a kill, to everybody, sometimes. `name` is the hero's, never the player's. */

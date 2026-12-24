@@ -130,7 +130,7 @@ check("…which flashes on the bearer it healed", [bearer.hp, drain()], [215, [[
 // One group for all three, which is the "does not stack" the item's tooltip states.
 check("all three share one buff group", bearer.buffs.map((b) => b.group), ["AUav:lifesteal"]);
 
-// --- the POTION of Vampirism (`AIpv`), which steals and shows nothing ----------------
+// --- the POTION of Vampirism (`AIpv`), whose DRAIN shows nothing ---------------------
 const drinker = soldier({ x: 6000, y: 6000 });
 drinker.buffs.push({
   kind: "lifesteal", group: "item:vampiric", timeLeft: 45, sourceId: drinker.id,
@@ -142,6 +142,21 @@ check("…and names no drain art", drinker.lifestealArt, "");
 world.drainSpellEffects();
 world.dealDamage(drinker, foe, weapon());
 check("so a potion's drain heals silently", [drinker.hp, drain()], [275, []]);
+
+// …but the potion itself is SEEN: `[AIpv] Casterart = VampPotionCaster.mdl, Casterattach = origin`
+// (Units\ItemAbilityFunc.txt), worn on the buff for as long as it lasts.
+const { SPELL_HANDLERS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
+const POTION_ART = "Abilities\\Spells\\Items\\VampiricPotion\\VampPotionCaster.mdl";
+const potion = {
+  id: "AIpv", code: "AIpv", casterArt: POTION_ART, casterAttach: ["origin"], targetArt: "",
+  buffFx: [], buffArt: "", buffSpecialArt: "", buffEffectArt: "",
+  levelData: [{ duration: 45, heroDuration: 45, data: [12, 0.75], buffs: ["BIpv"] }],
+};
+const applied = [];
+SPELL_HANDLERS.AIpv({ applyBuff: (_u, b) => applied.push(b) }, drinker, potion, 1);
+const worn = applied.filter((b) => b.fx && b.fx.length);
+check("one model is worn, at the drinker's origin", worn.flatMap((b) => b.fx.map((f) => [f.path, f.attach])), [[POTION_ART, ["origin"]]]);
+check("…for the potion's own duration", worn.map((b) => b.timeLeft), [45]);
 
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);
 process.exit(failed ? 1 : 0);

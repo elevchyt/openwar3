@@ -1,4 +1,4 @@
-// Headless check of Computer+ on Mini Dota (src/ai/plus/minidota/, docs/mini-dota-ai.md): is this the
+// Headless check of Computer+ on Mini Dota (src/ai/plus/mini-dota/, docs/mini-dota-ai.md): is this the
 // map, what suits which hero, what is a drink, and that the three difficulties are a ladder. Plus the
 // shared question behind the "Computer+ Compatible" sash (src/ai/plus/customMaps.ts).
 // Run: pnpm sim:test
@@ -10,14 +10,14 @@ const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const B = (...f) => require(join(REPO, ".sim-build", "src", ...f));
-const { soloSeats, isMiniDotaScript, MINI_DOTA_FUNCTIONS, MINI_DOTA_SEATS, sideOf, enemySide, WEST, EAST } = B("ai", "plus", "minidota", "map.js");
-const { worth, suits, drinkOf, isSalve, isClarity, isLumber, pressOf, teaches } = B("ai", "plus", "minidota", "items.js");
-const { MINI_DOTA_EASY: E, MINI_DOTA_NORMAL: N, MINI_DOTA_INSANE: I } = B("ai", "plus", "minidota", "profile.js");
-const { strikeDamage, campCost, placeOf, readCampCall, burstOnHero, STRIKE_WINDOW } = B("ai", "plus", "minidota", "team.js");
-const CHAT = B("ai", "plus", "minidota", "chat.js");
-const { readCandyCall, namedHero } = B("ai", "plus", "candy", "chat.js");
+const { soloSeats, isMiniDotaScript, MINI_DOTA_FUNCTIONS, MINI_DOTA_SEATS, sideOf, enemySide, WEST, EAST } = B("ai", "plus", "mini-dota", "map.js");
+const { worth, suits, drinkOf, isSalve, isClarity, isLumber, pressOf, teaches } = B("ai", "plus", "mini-dota", "items.js");
+const { MINI_DOTA_EASY: E, MINI_DOTA_NORMAL: N, MINI_DOTA_INSANE: I } = B("ai", "plus", "mini-dota", "profile.js");
+const { strikeDamage, campCost, placeOf, readCampCall, burstOnHero, STRIKE_WINDOW } = B("ai", "plus", "mini-dota", "team.js");
+const CHAT = B("ai", "plus", "mini-dota", "chat.js");
+const { readCandyCall, namedHero } = B("ai", "plus", "extreme-candy-war", "chat.js");
 const { customMapForPlus, soloComputerSeats } = B("ai", "plus", "customMaps.js");
-const { CANDY_SCRIPT_MARKERS } = B("ai", "plus", "candy", "map.js");
+const { CANDY_SCRIPT_MARKERS } = B("ai", "plus", "extreme-candy-war", "map.js");
 const { MELEE_INIT_FUNCS } = B("world", "triggers.js");
 const { PrimaryAttribute: A } = B("data", "enums.js");
 

@@ -1,6 +1,6 @@
 # Computer+ on Extreme Candy War
 
-`src/ai/plus/candy/` — a hero player for Blizzard's own Halloween lane map,
+`src/ai/plus/extreme-candy-war/` — a hero player for Blizzard's own Halloween lane map,
 `Maps\FrozenThrone\Scenario\(10)ExtremeCandyWar2004.w3x`. Read this before touching any of it.
 
 ## Why it exists at all

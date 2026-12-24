@@ -515,6 +515,12 @@ export interface CasterView {
    * business of the sim's target door.
    */
   refuses?(u: SimUnit, code: string, t: SimUnit): boolean;
+  /** What an ENEMY is worth to a single-target spell, in place of the shared ladder's answer
+   *  (plus/targeting.ts `spellValue`) — a map AI's own, for a map whose fights are not a melee
+   *  game's (test-of-balance/spells.ts). Read by the Computer+ caster alone. */
+  worth?(u: SimUnit, code: string, t: SimUnit): number;
+  /** An enemy that does not count towards an AREA spell's quorum. The same caster's, as above. */
+  uncounted?(u: SimUnit, code: string, t: SimUnit): boolean;
 }
 
 /** One computer player's casters. */

@@ -5329,7 +5329,7 @@ export class SimWorld {
   private detectT = 0;
   private deathEvents: Array<{ victim: EventUnitInfo; killer: EventUnitInfo | null }> = [];
   /** The last `HERO_KILL_LOG` hero deaths, oldest first, each numbered — read, never drained, by
-   *  the Computer+ hero AI (src/ai/plus/candy/). See the push in `kill`. */
+   *  the Computer+ hero AI (src/ai/plus/extreme-candy-war/). See the push in `kill`. */
   readonly heroKills: HeroKill[] = [];
   private heroKillSeq = 0;
   private damageEvents: Array<{ target: EventUnitInfo; source: EventUnitInfo | null; amount: number }> = [];

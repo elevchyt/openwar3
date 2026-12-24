@@ -1191,7 +1191,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   downloads a Lua interpreter, and `preloadScriptHost` fetches it one await before the script
   runs because `loadMapScript` must stay synchronous.
 - **Extreme Candy War:** read [`docs/candy-war-ai.md`](docs/candy-war-ai.md) before touching
-  [`src/ai/plus/candy/`](src/ai/plus/candy/). It is Computer+ as a HERO player for Blizzard's lane
+  [`src/ai/plus/extreme-candy-war/`](src/ai/plus/extreme-candy-war/). It is Computer+ as a HERO player for Blizzard's lane
   map, seated by `startCustom` when the script has the map's four triggers (never by file name), on
   hero seats 0–4/6–10 only — 5 and 11 are the map's own army computers. It PICKS through the map's
   `Pick_Heroes` by selecting a costume twice (`RtsController.selectForAi`), is presented to the
@@ -1224,7 +1224,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   for 12–20 s (`leadPass`); "help" is an attack order. Loot and shopping value an item for ITS hero
   (an intelligence hero drops Strength items first).
 - **Azeroth Grand Prix:** read [`docs/grand-prix-ai.md`](docs/grand-prix-ai.md) before touching
-  [`src/ai/plus/grandprix/`](src/ai/plus/grandprix/). It is Computer+ as a RACER on Blizzard's kart
+  [`src/ai/plus/azeroth-grand-prix/`](src/ai/plus/azeroth-grand-prix/). It is Computer+ as a RACER on Blizzard's kart
   map, seated by `startCustom` on racer seats 0–7 when the script has the map's triggers, and — as on
   Extreme Candy War — presented to the SCRIPT as a `MAP_CONTROL_USER` seat, because every loop in
   that script counts nobody else as a racer. It drives with the four ARROW KEYS and nothing else:
@@ -1245,7 +1245,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   (`tools/grandprix-harness.cjs`) and bounds every finish against the lap's own length and the
   cart's top speed. The mine-cart crossing shortcut and the pit stop are not used.
 - **Test of Balance:** read [`docs/test-of-balance-ai.md`](docs/test-of-balance-ai.md) before touching
-  [`src/ai/plus/balance/`](src/ai/plus/balance/). It is Computer+ as a HERO on a community hero-survival
+  [`src/ai/plus/test-of-balance/`](src/ai/plus/test-of-balance/). It is Computer+ as a HERO on a community hero-survival
   map (hold the Sacred Pillar against a wave a day), seated by `startCustom` on the hero seats when the
   script has the map's five triggers, presented to the SCRIPT as a `MAP_CONTROL_USER` seat, and — the
   developer's rule — **every difficulty plays the same**. It must serve every version of the map, so it
@@ -1254,7 +1254,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   its hero AFTER the people (14 s at most — the script's own timer picks at 30), rolls one of four
   builds so a party of computers differs, and ranks staying alive beside the pillar: retreat, kite,
   the roast and the vial. WHO the monsters are on decides a retreat, not the life alone (`stanceOf`,
-  `balance/front.ts`), and its summons and illusions follow it when it is quiet and go in first
+  `test-of-balance/front.ts`), and its summons and illusions follow it when it is quiet and go in first
   (`minionPass`, `lead`).
   A wave from SEVERAL sides is fought at the pillar, never out on one side of it (`holdPass`).
   A reward that raises the difficulty is NEVER taken, and an ability is not always the pick (rewards.ts). Three traps: the detection markers must be SCALAR globals (an array global is
@@ -1265,8 +1265,13 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   past 2500 from the pillar — so while the pillar stands every move is clamped inside it
   (`insideWall`); the ENDING removes the pillar, and the end boss is `udg_end_boss`, its void traps
   read off what they ARE (an unhittable burning aura, `hazardOf`), never their ids.
+  A MAGE (`standsBack`) keeps out of the front unless it has the most life in the party, and kites on
+  its weapon's clock; a flight is REMEMBERED (`steer.ts`), never re-guessed each pass, or the hero
+  runs back and forth; a spell is not spent on a nearly dead or weak monster (`spells.ts`, through the
+  caster's optional `worth`/`refuses`/`uncounted`, which melee leaves unset); and an active item is
+  pressed by its words (`activeOf`), because the shared belt's guess wants a PLAYER to fight.
 - **Mini Dota:** read [`docs/mini-dota-ai.md`](docs/mini-dota-ai.md) before touching
-  [`src/ai/plus/minidota/`](src/ai/plus/minidota/). It is Computer+ as a LANE hero on the map
+  [`src/ai/plus/mini-dota/`](src/ai/plus/mini-dota/). It is Computer+ as a LANE hero on the map
   W3Champions hosts, seated by `startCustom` on hero seats 0–4/6–10 when the script has the map's eight
   trigger functions, and it must serve every copy of the lineage (0.49 … Reforged 1.4.3), so units,
   items and shops are known by what they DO, never by id. The bounty goes to whoever lands the kill:
@@ -1278,7 +1283,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   (`src/ui/plusBadge.ts`) is for CUSTOM maps only, off `src/ai/plus/customMaps.ts`: a new map AI goes
   in that list.
 - **Legion TD:** read [`docs/legion-td-ai.md`](docs/legion-td-ai.md) before touching
-  [`src/ai/plus/legiontd/`](src/ai/plus/legiontd/). It is Computer+ as a BUILDER on the 4v4
+  [`src/ai/plus/legion-td/`](src/ai/plus/legion-td/). It is Computer+ as a BUILDER on the 4v4
   lane-defence map (written against 11.5-beta5 Team OZE), seated by `startCustom` on builder seats
   0–7 (8–15 are the map's own "Legion" computers, which own every fighter) and presented to the
   script as a `MAP_CONTROL_USER` seat. The script is obfuscated Lua, so it is the one map told by

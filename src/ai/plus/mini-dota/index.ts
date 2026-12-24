@@ -10,7 +10,7 @@ import {
   CANDY_RALLY_YES_LINES, CANDY_TALK_GAP, DEATH_LINES, ENGAGE_TALK_GAP, GOOD_SPORT_CHANCE, GOOD_SPORT_LINES,
   SELF_BACK_LINES, TEAM_BACK_LINES, WARN_GAP, engageLines, followLines, heroCallName, killLines, namedHero,
   readCandyCall, type HeroName,
-} from "../candy/chat";
+} from "../extreme-candy-war/chat";
 import { PlusCaster, roleOf } from "../casting";
 import { GREETINGS, GREET_AT, GREET_SPREAD } from "../chatter";
 import type { PlusHost } from "../index";
@@ -33,7 +33,7 @@ import {
 //
 // The classic melee AI has nothing to offer this map (a scenario runs none of the melee library), so
 // a computer seat on it stood in the hero picker for the whole match. Computer+ plays it the way
-// candy/index.ts plays the other lane map: authority-side only, every decision leaving through the
+// extreme-candy-war/index.ts plays the other lane map: authority-side only, every decision leaving through the
 // doors a person's hand goes through, and no cheats at any difficulty. What differs is the game.
 // Extreme Candy War is won by standing beside a monster; this one is won by out-earning the other
 // side off the same wave of creeps, and then by walking in behind your own. So:

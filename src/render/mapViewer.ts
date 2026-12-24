@@ -163,15 +163,15 @@ export function lastRecordedReplay(): typeof lastReplay {
 }
 import { patchLevel } from "../patches";
 import { AI_SCRIPT_FOR } from "../ai";
-import { HERO_SEATS as CANDY_HERO_SEATS, isCandyWarScript } from "../ai/plus/candy/map";
+import { HERO_SEATS as CANDY_HERO_SEATS, isCandyWarScript } from "../ai/plus/extreme-candy-war/map";
 import { HERO_SEATS as WARCHASERS_HERO_SEATS, isWarChasersScript } from "../ai/plus/warchasers/map";
-import { RACER_SEATS as GRAND_PRIX_SEATS, isGrandPrixScript } from "../ai/plus/grandprix/map";
-import { isBalanceScript, isHeroSeat as isBalanceHeroSeat, REWARD_PICKER } from "../ai/plus/balance/map";
-import { MINI_DOTA_SEATS, PICKER as MINI_DOTA_PICKER, isMiniDotaScript } from "../ai/plus/minidota/map";
-import { LEGION_TD_SEATS, isLegionTdName } from "../ai/plus/legiontd/map";
-import type { MiniDotaPort } from "../ai/plus/minidota";
-import type { GrandPrixPort } from "../ai/plus/grandprix";
-import type { BalancePort } from "../ai/plus/balance";
+import { RACER_SEATS as GRAND_PRIX_SEATS, isGrandPrixScript } from "../ai/plus/azeroth-grand-prix/map";
+import { isBalanceScript, isHeroSeat as isBalanceHeroSeat, REWARD_PICKER } from "../ai/plus/test-of-balance/map";
+import { MINI_DOTA_SEATS, PICKER as MINI_DOTA_PICKER, isMiniDotaScript } from "../ai/plus/mini-dota/map";
+import { LEGION_TD_SEATS, isLegionTdName } from "../ai/plus/legion-td/map";
+import type { MiniDotaPort } from "../ai/plus/mini-dota";
+import type { GrandPrixPort } from "../ai/plus/azeroth-grand-prix";
+import type { BalancePort } from "../ai/plus/test-of-balance";
 import { playerLabels } from "../ui/playerSlots";
 import { ModelViewerScene } from "./modelViewer";
 import { animPropsFor, buildAnimSet } from "./unitAnims";
@@ -5698,7 +5698,7 @@ export class MapViewerScene {
     // observed (4)Monolith listed its Night Elf as "human" and its Human as "orc".
     this.runMapScript({ melee: false, races, slots: config.slots, restore: !!save });
     if (!save) this.openOnScriptStart(openedAt);
-    // COMPUTER+ ON EXTREME CANDY WAR (src/ai/plus/candy/, docs/candy-war-ai.md). A scenario runs none
+    // COMPUTER+ ON EXTREME CANDY WAR (src/ai/plus/extreme-candy-war/, docs/candy-war-ai.md). A scenario runs none
     // of the melee library, so no script will ever call `StartMeleeAI` here — the lobby's computers
     // in the map's HERO seats are seated by us, once the script has shown it is this map. The two
     // ARMY seats the map itself declares computer (5 and 11) are the map's own and never ours. Every
@@ -5722,7 +5722,7 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && WARCHASERS_HERO_SEATS.has(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })));
     }
-    // COMPUTER+ ON AZEROTH GRAND PRIX (src/ai/plus/grandprix/, docs/grand-prix-ai.md) — the same
+    // COMPUTER+ ON AZEROTH GRAND PRIX (src/ai/plus/azeroth-grand-prix/, docs/grand-prix-ai.md) — the same
     // seam again. The lobby's computers in the map's eight racer seats drive a cart, with the
     // arrow keys and the cart's own buttons; `grandPrixPort` is their keyboard and their view of
     // the board, both of which are the script's and so this scene's to hand over.
@@ -5731,7 +5731,7 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && GRAND_PRIX_SEATS.has(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.grandPrixPort());
     }
-    // COMPUTER+ ON TEST OF BALANCE (src/ai/plus/balance/, docs/test-of-balance-ai.md) — the same seam
+    // COMPUTER+ ON TEST OF BALANCE (src/ai/plus/test-of-balance/, docs/test-of-balance-ai.md) — the same seam
     // once more. The lobby's computers in the map's hero seats pick a hero at the pillar after the
     // people have, answer the reward dialog at the end of each day and hold the pillar; the script
     // port is the one the racers use (the dialog, and the script's own globals).
@@ -5740,7 +5740,7 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && isBalanceHeroSeat(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.balancePort());
     }
-    // COMPUTER+ ON MINI DOTA (src/ai/plus/minidota/, docs/mini-dota-ai.md), any version of it — the
+    // COMPUTER+ ON MINI DOTA (src/ai/plus/mini-dota/, docs/mini-dota-ai.md), any version of it — the
     // same seam. Told by the script's own trigger FUNCTIONS, which every copy keeps; the two armies'
     // seats (5 and 11) are the map's own and never ours.
     const scriptFunctions = this.mapScript?.interp.rt.functions;
@@ -5749,7 +5749,7 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && MINI_DOTA_SEATS.has(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })), this.miniDotaPort());
     }
-    // COMPUTER+ ON LEGION TD (src/ai/plus/legiontd/, docs/legion-td-ai.md) — the same seam, told
+    // COMPUTER+ ON LEGION TD (src/ai/plus/legion-td/, docs/legion-td-ai.md) — the same seam, told
     // by the map's NAME: its Lua script is obfuscated and keeps no name of its own to look for. The
     // eight Legion seats (8–15) are the map's own computers, whose fighters fight, and never ours.
     if (isLegionTdName(this.mapDisplayName)) {
@@ -6558,7 +6558,7 @@ export class MapViewerScene {
     if (interp.playerEventAnswered(this.localPlayer, ev)) interp.firePlayerEvent(this.localPlayer, ev);
   }
   /**
-   * A COMPUTER racer's doors onto Azeroth Grand Prix's script (src/ai/plus/grandprix/,
+   * A COMPUTER racer's doors onto Azeroth Grand Prix's script (src/ai/plus/azeroth-grand-prix/,
    * docs/grand-prix-ai.md): its arrow keys, the lap dialog, and what a racer reads off the board.
    *
    * The keys are `scriptArrow`'s own — the same `EVENT_PLAYER_ARROW_*`, raised for the computer's
@@ -6607,7 +6607,7 @@ export class MapViewerScene {
   }
 
   /**
-   * A COMPUTER hero's doors onto Test of Balance (src/ai/plus/balance/): the racers' port, with one
+   * A COMPUTER hero's doors onto Test of Balance (src/ai/plus/test-of-balance/): the racers' port, with one
    * more thing behind `dialog`. The copies that draw their rewards as FRAMES (1.57's picker,
    * `REWARD_PICKER`) show the seat no dialog at all, so the picker is handed over AS one: its words
    * are the buttons, and a click on one is a click on that frame button by that player
@@ -6651,7 +6651,7 @@ export class MapViewerScene {
   }
 
   /**
-   * A COMPUTER's door onto Mini Dota's hero-picker WINDOW (src/ai/plus/minidota/): what it offers,
+   * A COMPUTER's door onto Mini Dota's hero-picker WINDOW (src/ai/plus/mini-dota/): what it offers,
    * and a click on a hero's button followed by one on Accept — the same two frame events a person's
    * mouse raises (`fireFrameEvent`), so the map hands over the hero by its own path and a replay
    * hears the clicks as it hears anybody's. The window is the script's: its buttons are found in the
@@ -7185,7 +7185,7 @@ export class MapViewerScene {
           // for people in them: `Initialize_Players`, `Multiboard_Create` and `Incremental_Gold` all
           // filter on `MAP_CONTROL_USER`, so a computer seated there got no leaderboard row, no
           // starting gold, no food cap and was left out of the player count — the map simply never
-          // imagined one. Computer+ plays the seat the way a person does (src/ai/plus/candy/), so
+          // imagined one. Computer+ plays the seat the way a person does (src/ai/plus/extreme-candy-war/), so
           // the script is told what it would be told about a person, and the map's own init hands
           // it all of the above. Asked here, after the globals exist and before `config()`/
           // `applyLobby`, so every trigger that ever reads the controller reads the same answer.
@@ -7200,14 +7200,14 @@ export class MapViewerScene {
           // `RefreshPlayerCheckPoints`, `Lightning`'s targets — walks the eight racers asking
           // `GetPlayerController(…) == MAP_CONTROL_USER`. A computer seat is not given a picker or
           // a cart, is not on the board and is not in the race. Computer+ drives the seat with the
-          // arrow keys a person drives it with (src/ai/plus/grandprix/), so the script is told what
+          // arrow keys a person drives it with (src/ai/plus/azeroth-grand-prix/), so the script is told what
           // it would be told about a person and its own init does the rest.
           if (!opts.melee && isGrandPrixScript(e.interp.rt.globals)) {
             for (const s of lobby.slots) {
               if (s.controller === MAP_CONTROL_FOR.computer && GRAND_PRIX_SEATS.has(s.index)) s.controller = MAP_CONTROL_FOR.user;
             }
           }
-          // …and COMPUTER+ SEATS ON TEST OF BALANCE (src/ai/plus/balance/). The draft's end
+          // …and COMPUTER+ SEATS ON TEST OF BALANCE (src/ai/plus/test-of-balance/). The draft's end
           // (`afterpick`: "as many heroes as there are MAP_CONTROL_USER players playing"), the
           // timer that hands a seat a hero (`endpick`), the reward dialog (`Reward_Round`) and the
           // day's difficulty all ask the controller, so a computer seat is given no hero and no
@@ -7219,7 +7219,7 @@ export class MapViewerScene {
               if (s.controller === MAP_CONTROL_FOR.computer && isBalanceHeroSeat(s.index)) s.controller = MAP_CONTROL_FOR.user;
             }
           }
-          // …and COMPUTER+ SEATS ON MINI DOTA (src/ai/plus/minidota/). The script pays its income and
+          // …and COMPUTER+ SEATS ON MINI DOTA (src/ai/plus/mini-dota/). The script pays its income and
           // its kill bounties, opens its hero picker and builds its board for `MAP_CONTROL_USER`
           // seats alone, so a computer hero seat is given no gold and no hero. The army computers
           // (5 and 11) are the map's and stay exactly what it declared them.
@@ -7228,7 +7228,7 @@ export class MapViewerScene {
               if (s.controller === MAP_CONTROL_FOR.computer && MINI_DOTA_SEATS.has(s.index)) s.controller = MAP_CONTROL_FOR.user;
             }
           }
-          // …and COMPUTER+ SEATS ON LEGION TD (src/ai/plus/legiontd/). The script hands a builder,
+          // …and COMPUTER+ SEATS ON LEGION TD (src/ai/plus/legion-td/). The script hands a builder,
           // the Town, the Barracks and a column on the board to the seats it finds playing as
           // `MAP_CONTROL_USER`; a computer in a builder seat would be an empty lane. The Legion seats
           // (8–15) are the map's own computers and stay exactly what it declared them.

@@ -1,6 +1,6 @@
 # Computer+ on Legion TD
 
-`src/ai/plus/legiontd/` — Computer+ as a BUILDER on Legion TD, the four-against-four lane-defence
+`src/ai/plus/legion-td/` — Computer+ as a BUILDER on Legion TD, the four-against-four lane-defence
 map (written against **Legion TD 11.5-beta5 Team OZE**, the most recent of the 11.x line). Each
 builder has a lane of its own; between two levels it spends its GOLD on towers, each of which
 becomes a FIGHTER when the level starts and is put back when it ends, and on its economy, and its

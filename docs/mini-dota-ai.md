@@ -1,6 +1,6 @@
 # Computer+ on Mini Dota
 
-`src/ai/plus/minidota/` — Computer+ as a LANE hero on Mini Dota, the five-against-five map
+`src/ai/plus/mini-dota/` — Computer+ as a LANE hero on Mini Dota, the five-against-five map
 W3Champions hosts: one lane, a wave of creeps a minute from each base, towers, and a main building
 that ends the game when it falls. The map seats no AI of its own in a hero seat (its two computers
 are the creeps), so in the real game a computer there is an empty chair.

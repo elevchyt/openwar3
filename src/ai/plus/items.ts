@@ -2000,6 +2000,12 @@ export class PlusItems {
     return this.fallbackRow(def)?.use ?? null;
   }
 
+  /** Has this file a card for the item — is it pressed by a rule of its own rather than by the guess
+   *  below? A map AI with its own rules for the rest asks (test-of-balance/index.ts `activePass`). */
+  scripted(def: ItemDef): boolean {
+    return this.useOf(def) !== null && !this.fallbackRow(def);
+  }
+
   /** The row an UNSCRIPTED item is pressed for, and as what — see `NOT_COMBAT`. Only asked once
    *  no ability on the item has a card of its own, so a scripted item is never second-guessed. */
   private fallbackRow(def: ItemDef): { ad: AbilityDef; use: Use } | null {

@@ -881,8 +881,11 @@ export interface CastCtx {
   creepAim?: { x: number; y: number } | null;
   /** …and, on a map AI with no camps of its own, the monster its hero is about to fight: a summon
    *  (or a Mirror Image) is thrown while that is still `SUMMON_AHEAD` away, so the new bodies are
-   *  in front when it arrives (balance/index.ts `comingFight`). */
+   *  in front when it arrives (test-of-balance/index.ts `comingFight`). */
   fightAim?: { x: number; y: number } | null;
+  /** …and on such a map a dispel also goes to a FRIEND held fast by an enemy's roots or net, above
+   *  the ladder and wherever it is in reach (`freeFriend`). */
+  freeFriends?: boolean;
 }
 
 /** One Computer+ player's casters. */
@@ -1238,6 +1241,7 @@ export class PlusCaster {
     // `dispelSummon`. Above the whole ladder, because the button is the cheapest kill there is
     // and the summon is only on the field for its own short clock.
     if (this.profile.dispelSummons && this.dispelSummon(u, friends, foes)) return true;
+    if (this.ctx.freeFriends && this.freeFriend(u, friends)) return true;
     // …and a BATRIDER worth trading for the air it would take with it — see `concoction`.
     if (this.concoction(u, foes)) return true;
     // THE BREWMASTER'S HAZE GOES BEFORE HIS BREATH — see `DRUNKEN_HAZE`.
@@ -1451,6 +1455,35 @@ export class PlusCaster {
         spot = { x: t.x, y: t.y };
       }
       if (spot && this.view.order({ c: "cast", unitId: u.id, code: ab.code, targetId: 0, x: spot.x, y: spot.y, queued: false })) return true;
+    }
+    return false;
+  }
+
+  /**
+   * FREE A FRIEND with a dispel: a hero or a soldier of our side standing in Entangling Roots, a net
+   * or a web an enemy put on it (the `root` kind — sim/spells.ts), a hero first. The ladder does reach
+   * a dispel for this, but on its last fighting rung, behind every nuke the hero has; roots are seven
+   * seconds of a body that cannot move or swing. One that is freeing ITSELF counts. An area dispel is
+   * not thrown where it would hurt a summon of our own.
+   */
+  private freeFriend(u: SimUnit, friends: SimUnit[]): boolean {
+    const held = friends.filter((f) => !f.building && !f.isIllusion && f.buffs.some((b) => b.kind === "root")
+      && worthDispelling(f, this.view.world.units, true)).sort((a, b) => Number(b.isHero) - Number(a.isHero));
+    if (!held.length) return false;
+    for (const ab of u.abilities) {
+      if (ab.level < 1 || ab.cooldownLeft > 0) continue;
+      const def = this.view.def(ab.id);
+      if (!def || !DISPEL_CODES.has(def.code)) continue;
+      const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
+      if (!lvl || this.view.world.castUseError(u.id, ab.code) !== null || this.ctx.holds?.(u, ab.code)) continue;
+      for (const t of held) {
+        if (!near(u, t, lvl.castRange + DISPEL_REACH)) continue;
+        const unit = def.target === "unit";
+        if (!unit && def.target !== "point") continue;
+        if (!unit && friends.some((f) => f.isSummon && Math.hypot(f.x - t.x, f.y - t.y) <= (lvl.area || 200) + f.radius)) continue;
+        if (this.view.world.castError(u.id, ab.code, unit ? t.id : 0, unit ? undefined : t.x, unit ? undefined : t.y) !== null) continue;
+        if (this.view.order({ c: "cast", unitId: u.id, code: ab.code, targetId: unit ? t.id : 0, x: t.x, y: t.y, queued: false })) return true;
+      }
     }
     return false;
   }
@@ -2081,6 +2114,7 @@ export class PlusCaster {
         : code === HEX
           // HEX: priced at its FULL duration on a hero, and then at a premium — see `HEX_HERO_FIRST`.
           ? this.value(t, half, { ...lvl, heroDuration: lvl.duration }) * (t.isHero ? HEX_HERO_FIRST : 1)
+          : !heals && this.view.worth ? this.view.worth(u, code, t)
           : this.value(t, half, lvl, def.code) * (half === "heal" && polarity ? POLARITY_HEAL_FIRST : 1);
       const s = worth * 1000 - Math.hypot(t.x - u.x, t.y - u.y);
       if (s > bestScore) { bestScore = s; best = t; }
@@ -2363,6 +2397,7 @@ export class PlusCaster {
     if (DISPEL_CODES.has(def.code)) return worthDispelling(t, this.view.world.units, !this.view.hostile(t));
     if (t === u && !friendly) return false;
     if (friendly) return role !== "heal" || t.hp / Math.max(1, t.maxHp) <= HURT;
+    if (this.view.uncounted?.(u, def.code, t)) return false;
     return !t.building;
   }
 
