@@ -75,6 +75,9 @@ Then the PICTURE is reconciled (`RtsController.reconcileAfterLoad`): an entry wh
 does not have is retired, one whose unit changed type is remodelled, and every unit without one
 gets a body. Mines that ran dry, trees that were felled, gates that were opened, ground items,
 corpses, missiles in flight, a script's unit looks and special effects are put back the same way.
+So is what the script's INIT put on this screen and nothing else remembers — the sky, the water, the
+minimap's own picture (`BlzChangeMinimapTerrainTex`): a new native of that kind needs a row in
+`captureScene` / `applyScene`, or a loaded game shows the map's default.
 The text tags, quests, leaderboards, multiboards, timer dialogs and dialogs need nothing: the
 scene redraws them from the restored runtime every frame.
 

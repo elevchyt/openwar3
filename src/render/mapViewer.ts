@@ -2769,6 +2769,7 @@ export class MapViewerScene {
     }
     const minimapBytes = minimapPicture(archive);
     this.minimap = minimapBytes ? blpToCanvas(minimapBytes) : null;
+    this.minimapTerrainPath = "";
     const w3e = archive.rawBytes("war3map.w3e");
     const wpm = archive.rawBytes("war3map.wpm");
     if (w3e && wpm) {
@@ -4567,6 +4568,7 @@ export class MapViewerScene {
       terrainEdits: this.terrainEdits,
       waterTint: this.waterTint,
       sky: this.skyPath,
+      minimapTerrain: this.minimapTerrainPath,
       music: this.music,
       // The script's LOOPING sounds that are playing (an ambient loop, a fire crackling): started
       // again. A one-shot line in the middle of being spoken is not resumed.
@@ -4847,6 +4849,9 @@ export class MapViewerScene {
     if (!inPlace) for (const e of (s.terrainEdits as Array<[number, number, string, number, number, number]>) ?? []) this.setTerrainType(...e);
     if (s.waterTint) this.setWaterTint(s.waterTint as [number, number, number, number]);
     if (typeof s.sky === "string" && s.sky && !(inPlace && s.sky === this.skyPath)) this.setSky(s.sky);
+    // The minimap's picture too: a map whose own is its lobby SPLASH swaps the real one in from its
+    // init, which a load does not run — Test of Balance loaded with its heroes posing there.
+    if (typeof s.minimapTerrain === "string" && s.minimapTerrain !== this.minimapTerrainPath) this.setMinimapTerrain(s.minimapTerrain);
     if (s.mapBounds) {
       this.mapBounds = s.mapBounds as WorldRect;
       this.minimapBlightStale = true;
@@ -5888,19 +5893,7 @@ export class MapViewerScene {
       setSpacebarPoint: (x, y) => this.noteSpacebarPoint(x, y),
       // BlzChangeMinimapTerrainTex (compat/frames.ts): the minimap's terrain picture becomes the
       // map's own art. A picture on THIS machine's screen, so a writer of the local view.
-      changeMinimapTerrainTex: (path) => {
-        const bytes = this.mapArchive?.rawBytes(path) ?? this.vfs.rawBytes(path);
-        let canvas: HTMLCanvasElement | null = null;
-        try {
-          canvas = bytes ? blpToCanvas(bytes) : null;
-        } catch {
-          canvas = null; // not a BLP we can read — the map keeps the picture it had
-        }
-        if (!canvas) return false;
-        this.minimap = canvas;
-        this.hud?.setMinimapImage(canvas);
-        return true;
-      },
+      changeMinimapTerrainTex: (path) => this.setMinimapTerrain(path),
       // A speaker's white blink (TransmissionFromUnitWithNameBJ → UnitAddIndicator). The
       // colour MULTIPLIES the white ring, alpha scaling all three — see tickFlashCircles.
       unitAddIndicator: (unitId, r, g, b, a) => {
@@ -6989,6 +6982,23 @@ export class MapViewerScene {
     console.info(`[jass] map gameplay constants (${MAP_MISC_FILE}): ${stated}`
       + (refolded ? ` — ${refolded} hero type(s) re-folded` : "")
       + (unread.length ? ` — no system reads: ${unread.join(", ")}` : ""));
+  }
+
+  /** The minimap picture the script asked for last (`BlzChangeMinimapTerrainTex`), for a saved
+   *  game — "" while the minimap wears the map's own (`minimapPicture`). */
+  private minimapTerrainPath = "";
+
+  /** Put a picture on the minimap: the script's, or "" for the map's own. False, and nothing
+   *  changed, when there is no such picture or it cannot be read. */
+  private setMinimapTerrain(path: string): boolean {
+    const own = this.mapArchive ? minimapPicture(this.mapArchive) : null;
+    const bytes = path ? this.mapArchive?.rawBytes(path) ?? this.vfs.rawBytes(path) : own;
+    const canvas = bytes ? blpToCanvas(bytes) : null;
+    if (!canvas) return false;
+    this.minimapTerrainPath = path;
+    this.minimap = canvas;
+    this.hud?.setMinimapImage(canvas);
+    return true;
   }
 
   /** The script's sky (`SetSkyModel` — render/sky.ts), made on the first call. */
