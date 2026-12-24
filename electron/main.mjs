@@ -17,11 +17,12 @@
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from "electron";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
-import { existsSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { existsSync, rmSync } from "node:fs";
 import { startServer } from "./server.mjs";
 import { installVersion, describeRefusal, looksLikeInstall, mapOnDisk, removeMap, serveInstall, writeCustomKeys, writeDownloadedMap } from "./install.mjs";
 import { detectInstall } from "./locate.mjs";
+import { checkLink, downloadInstall, STAGING_PREFIX } from "./downloadInstall.mjs";
 import { startBeacon } from "./beacon.mjs";
 import { startUpdates } from "./updates.mjs";
 import { startMacUpdates } from "./macUpdates.mjs";
@@ -596,7 +597,23 @@ const currentInstall = () => {
   };
 };
 
+/** The load gate's download while it runs: its abort, and the staging folder on the disk. */
+let installDownload = null;
+/** Delete a download's staging folder that its own cleanup never reached: the app was quit or
+ *  died in the middle, and a couple of gigabytes under a hidden name is nobody's to find. Only
+ *  ever a folder of that name. */
+function sweepDownload(dir) {
+  if (typeof dir !== "string" || !basename(dir).startsWith(STAGING_PREFIX)) return;
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    writeSettings({ downloadStaging: undefined });
+  } catch (err) {
+    console.warn(`[download] could not clear ${dir}: ${err.message}`); // the next launch tries again
+  }
+}
+
 app.whenReady().then(async () => {
+  if (!TOOL_MODE) sweepDownload(readSettings().downloadStaging);
 
   // Nothing remembered, or what was remembered is gone or patched: look for the install before
   // the page asks (electron/locate.mjs): beside the app, then where Blizzard's installers wrote
@@ -685,6 +702,54 @@ app.whenReady().then(async () => {
     writeSettings({ installPath: picked });
     return { path: picked };
   });
+  // "Download from a link" (issue #496, electron/downloadInstall.mjs): the archive behind a link the
+  // PLAYER pasted, unpacked where they say. The link is checked first, so a wrong one is refused
+  // before the folder dialog; what comes out is remembered only if the picker would take it.
+  // Resolves to `{ path }` or `{ refused }` as a pick does, or null if the player cancelled.
+  appIpc.handle("ow3:install-download", async (event, link) => {
+    if (installDownload) throw new Error("A download is already running.");
+    const abort = new AbortController();
+    const mine = (installDownload = { abort, staging: null });
+    // A page that is gone (its window closed, its process crashed) has nobody to download for.
+    const gone = () => abort.abort();
+    event.sender.once("destroyed", gone);
+    event.sender.once("render-process-gone", gone);
+    try {
+      const first = await checkLink(String(link ?? ""), abort.signal);
+      // As OPENWAR3_INSTALL above: a dialog cannot be driven, so a dev run may name the folder.
+      let parent = app.isPackaged ? null : process.env.OPENWAR3_DOWNLOAD_DIR || null;
+      if (!parent) {
+        const { canceled, filePaths } = await dialog.showOpenDialog({
+          title: "Choose where to put the Warcraft III folder",
+          buttonLabel: "Download Here",
+          properties: ["openDirectory", "createDirectory"],
+          defaultPath: app.getPath("documents"),
+        });
+        parent = canceled ? null : filePaths[0];
+      }
+      if (!parent || abort.signal.aborted) return null;
+      const result = await downloadInstall(String(link), parent, {
+        first,
+        signal: abort.signal,
+        onProgress: (p) => { if (!event.sender.isDestroyed()) event.sender.send("ow3:install-download-progress", p); },
+        // Written down as well, for the launch after a crash to clear (`sweepDownload`).
+        onStaging: (dir) => { mine.staging = dir; writeSettings({ downloadStaging: dir ?? undefined }); },
+      });
+      if (result.path) writeSettings({ installPath: result.path });
+      return result;
+    } catch (err) {
+      if (abort.signal.aborted) return null;
+      console.warn("[download]", err);
+      throw err;
+    } finally {
+      installDownload = null;
+      if (!event.sender.isDestroyed()) {
+        event.sender.off("destroyed", gone);
+        event.sender.off("render-process-gone", gone);
+      }
+    }
+  });
+  appIpc.on("ow3:install-download-cancel", () => installDownload?.abort.abort());
   // The hotkey editor's Save (issue #156): the page's bytes, into the CURRENT folder's
   // CustomKeys.txt. The root is read here, never taken from the page.
   appIpc.handle("ow3:customkeys-save", (_event, bytes) => writeCustomKeys(currentInstall().path, bytes));
@@ -887,6 +952,10 @@ app.on("window-all-closed", () => {
 // closed, so the order is always leave, then the room, then the process.
 app.on("before-quit", () => { quitting = true; });
 app.on("will-quit", async (e) => {
+  if (installDownload) {
+    installDownload.abort.abort();
+    sweepDownload(installDownload.staging);
+  }
   if (!server) return;
   const closing = server;
   server = null;

@@ -72,6 +72,18 @@ contextBridge.exposeInMainWorld("ow3native", {
   /** Open the OS folder picker. Resolves to `{ path }`, to `{ refused }` for a folder OpenWar3 does
    *  not play (electron/install.mjs `describeRefusal`), or to null if the player cancelled. */
   pickInstall: () => ipcRenderer.invoke("ow3:install-pick"),
+  /** The load gate's "Download from a link" (electron/downloadInstall.mjs): fetch the archive
+   *  behind `link`, ask where to put it, unpack it and keep the Warcraft III folder found inside.
+   *  `onProgress` gets `{ stage, host, received, total }`. Resolves as `pickInstall` does. */
+  downloadInstall: async (link, onProgress) => {
+    const stop = listen("ow3:install-download-progress", (progress) => onProgress?.(progress));
+    try {
+      return await ipcRenderer.invoke("ow3:install-download", String(link ?? ""));
+    } finally {
+      stop();
+    }
+  },
+  cancelDownload: () => ipcRenderer.send("ow3:install-download-cancel"),
   /** Write the folder's CustomKeys.txt — the hotkey editor's Save (issue #156). ONE named file
    *  the shell resolves inside the install itself; the page names no path, so this is not the
    *  general write primitive the note above rules out. */

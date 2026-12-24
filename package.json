@@ -61,6 +61,7 @@
     "web:typecheck": "pnpm --dir web typecheck"
   },
   "dependencies": {
+    "7z-wasm": "1.2.0",
     "electron-updater": "^6.6.2",
     "ws": "^8.21.1"
   },

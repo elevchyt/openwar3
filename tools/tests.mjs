@@ -375,6 +375,11 @@ export const SUITES = {
     tests: ["map-files-test.mjs", "headless-runner-test.mjs"],
   },
 
+  // The load gate's "Download from a link" (electron/downloadInstall.mjs), against a local server.
+  download: {
+    tests: ["download-install-test.mjs"],
+  },
+
   // One game at a time: a launch closes the copy already open (electron/singleInstance.mjs).
   singleinstance: {
     tests: ["single-instance-test.mjs"],

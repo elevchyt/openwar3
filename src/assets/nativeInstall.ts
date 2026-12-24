@@ -28,6 +28,9 @@ import {
 interface NativeBridge {
   installPath(): Promise<InstalledFolder>;
   pickInstall(): Promise<PickedFolder | null>;
+  /** The load gate's "Download from a link". Absent on an older shell and in the Android app. */
+  downloadInstall?(link: string, onProgress: (p: DownloadProgress) => void): Promise<PickedFolder | null>;
+  cancelDownload?(): void;
   servers(): Promise<Array<{ id: string; url: string }>>;
   onServers(fn: (peers: Array<{ id: string; url: string }>) => void): () => void;
   vsync?: {
@@ -222,6 +225,31 @@ export interface PickedFolder {
 export async function pickNativeInstall(): Promise<PickedFolder | null> {
   return (await bridge()?.pickInstall()) ?? null;
 }
+
+/** How far a download has got (electron/downloadInstall.mjs). `total` is 0 when the site does not say. */
+export interface DownloadProgress {
+  stage: "download" | "unpack";
+  /** Who the bytes come from, as a phrase: "Google Drive", "the Internet Archive". */
+  host?: string;
+  received: number;
+  total: number;
+}
+
+/** Can this app fetch the game from a link the player pastes (issue #496)? The desktop app only: a
+ *  web page may not read another site's files, which is what every one of these hosts is. */
+export const canDownloadInstall = (): boolean => !!bridge()?.downloadInstall;
+
+/** Download the archive behind `link` and keep the Warcraft III folder in it. Null if the player
+ *  cancelled; `refused` for a Warcraft III we do not play. */
+export async function downloadNativeInstall(link: string, onProgress: (p: DownloadProgress) => void): Promise<PickedFolder | null> {
+  try {
+    return (await bridge()?.downloadInstall?.(link, onProgress)) ?? null;
+  } catch (err) {
+    // An IPC rejection arrives wrapped in Electron's own words around the shell's message.
+    throw new Error((err as Error).message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: |Error: )?/, ""));
+  }
+}
+export const cancelNativeDownload = (): void => bridge()?.cancelDownload?.();
 
 /** `local` is the scheme's host and means nothing: a `standard` scheme needs an origin, and
  *  there is only ever one install. */

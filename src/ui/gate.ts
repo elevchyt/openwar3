@@ -1,10 +1,14 @@
 import { pickInstall, requestPersistence, storedInstall, type PickedInstall } from "../assets/opfs";
-import { isDesktopApp, loadNativeInstall, pickNativeInstall, rememberedInstall } from "../assets/nativeInstall";
+import {
+  canDownloadInstall, cancelNativeDownload, downloadNativeInstall, isDesktopApp, loadNativeInstall, pickNativeInstall,
+  rememberedInstall, type DownloadProgress,
+} from "../assets/nativeInstall";
 import { loadProfile } from "../vfs/loader";
 import { refusedFolderMessage, UnsupportedBuildError, wrongVersionMessage } from "../vfs/version";
 import { DEFAULT_PROFILE } from "../vfs/profiles";
 import type { DataSource } from "../vfs/types";
 import { bindHotkeys, createGlueButton, createPanel, createProgressBar } from "@openwar3/ui/dom";
+import { createField } from "@openwar3/ui/dom/forms";
 // `art/openwar3-logo.png` cropped to the mark and scaled to 880×440, four times the size it is drawn
 // at (`.load-gate-logo`), so it halves cleanly. LOSSLESS on purpose: lossy WebP keeps colour at half
 // resolution, which smeared every yellow/red/black edge of it.
@@ -37,7 +41,7 @@ export interface GateLoad {
   flavour: string;
 }
 
-/** The one button, on a first run, after a failure and after Cancel alike: it always picks a folder. */
+/** The main button, on a first run, after a failure and after Cancel alike: it always picks a folder. */
 const BUTTON_LABEL = "Choose Warcraft III Folder";
 
 /** What the bar says while the install mounts. */
@@ -51,6 +55,18 @@ const INDEX_SHARE = 0.1;
 const LOADED_SHARE = 0.97;
 /** The index stage's creep: ~63 % of its share after this long, never all of it. */
 const INDEX_CREEP_MS = 1500;
+
+const gb = (bytes: number): string => `${(bytes / 1e9).toFixed(bytes < 1e8 ? 2 : 1)} GB`;
+
+/** "about 12 min left", or nothing until there is a rate worth believing: a connection starts slow,
+ *  and at four seconds the Internet Archive read "about 149 min left" of a half-hour download. */
+function timeLeft(p: DownloadProgress, since: { at: number; received: number }): string {
+  const seconds = (performance.now() - since.at) / 1000;
+  const rate = (p.received - since.received) / seconds;
+  if (seconds < 10 || rate <= 0) return "";
+  const left = (p.total - p.received) / rate;
+  return left < 60 ? ", less than a minute left" : `, about ${Math.round(left / 60)} min left`;
+}
 
 export interface LoadGate {
   dispose(): void;
@@ -78,11 +94,7 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   // Any classic Warcraft III will do (issue #319): the mount brings every build's game data to
   // the same patch (src/vfs/normalize.ts), so what is NAMED here is the one a player can still
   // get — the Legacy install Battle.net offers to everybody who owns the game.
-  sub.append(
-    "Select your classic Warcraft III folder.",
-    document.createElement("br"),
-    "We recommend Warcraft III (Legacy) from Battle.net.",
-  );
+  const say = (...lines: string[]): void => sub.replaceChildren(...lines.flatMap((l, i) => (i ? [document.createElement("br"), l] : [l])));
 
   const btn = createGlueButton({ label: BUTTON_LABEL, hotkey: "C", size: "lg", bordered: true });
 
@@ -92,17 +104,29 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   bar.root.classList.add("load-gate-progress");
   bar.root.hidden = true;
 
+  // DOWNLOAD FROM A LINK (issue #496, desktop app only — electron/downloadInstall.mjs): for the
+  // player whose copy of the game is in their cloud storage and not on this machine. The link is
+  // THEIRS: this screen ships none, suggests none and names no site. A quiet text link under the
+  // main button, because the folder pick is still the ordinary way in; pressing it turns the panel
+  // into a form (`linkForm`) with the field and a Download button.
+  const linkToggle = document.createElement("button");
+  linkToggle.type = "button";
+  linkToggle.className = "load-gate-link";
+  const linkField = createField({ placeholder: "https://", onInput: () => linkField.setInvalid(false) });
+  linkField.root.classList.add("load-gate-field");
+  linkField.input.setAttribute("aria-label", "Link to your Warcraft III archive");
+  const linkBtn = createGlueButton({ label: "Download", hotkey: "D", size: "lg", bordered: true });
+  let linkForm = false;
+
   const action = document.createElement("div");
   action.className = "load-gate-action";
-  action.append(btn.root, bar.root);
+  action.append(btn.root, linkField.root, linkBtn.root, bar.root);
 
   // A live region: the errors ("wrong folder" and the like) are read out as they appear (issue #310).
   const status = document.createElement("p");
   status.className = "load-gate-status";
   status.setAttribute("role", "status");
 
-  // The folder pick is the ONLY way in: OpenWar3 plays the player's own install and never fetches
-  // the game from anywhere.
   const cancelLink = document.createElement("button");
   cancelLink.type = "button";
   cancelLink.className = "load-gate-link load-gate-cancel";
@@ -119,10 +143,22 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
    *  not want. */
   const showBar = (on: boolean, cancelable = false): void => {
     bar.root.hidden = !on;
-    btn.root.hidden = on;
+    btn.root.hidden = on || linkForm;
+    linkField.root.hidden = linkBtn.root.hidden = on || !linkForm;
+    linkToggle.hidden = on || !canDownloadInstall();
     sub.hidden = on;
     cancelLink.hidden = !on || !cancelable;
   };
+
+  /** Turn the panel to the link form, or back to the folder choice. */
+  const showForm = (on: boolean): void => {
+    linkForm = on;
+    if (on) say("Paste a link to your own copy of Warcraft III, as an archive (.zip, .rar, .7z).");
+    else say("Select your classic Warcraft III folder.", "We recommend Warcraft III (Legacy) from Battle.net.");
+    linkToggle.textContent = on ? "Choose a folder instead" : "Download from a link";
+    showBar(false);
+  };
+  showForm(false);
 
   const fail = (msg: string): void => {
     showBar(false);
@@ -211,12 +247,51 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     }
   };
 
+  /** A download in flight; its Cancel is the shell's (the invoke then resolves to null). */
+  let downloading = false;
+
+  const download = async (): Promise<void> => {
+    const link = linkField.value.trim();
+    status.classList.remove("error");
+    status.textContent = "";
+    if (!link) {
+      linkField.setInvalid(true);
+      linkField.input.focus();
+      return;
+    }
+    downloading = true;
+    bar.set(0);
+    bar.setLabel("Checking the link…");
+    showBar(true, true);
+    let since: { at: number; received: number } | null = null;
+    try {
+      const got = await downloadNativeInstall(link, (p) => {
+        if (!downloading) return;
+        bar.set(p.total ? Math.min(1, p.received / p.total) : null);
+        if (p.stage === "unpack") return bar.setLabel(`Unpacking… ${gb(p.received)} of ${gb(p.total)}`);
+        since ??= { at: performance.now(), received: p.received };
+        const size = p.total ? `${gb(p.received)} of ${gb(p.total)}${timeLeft(p, since)}` : gb(p.received);
+        bar.setLabel(`Downloading from ${p.host}… ${size}`);
+      });
+      downloading = false;
+      if (got?.refused) return fail(refusedFolderMessage(got.refused));
+      if (!got?.path) return showBar(false); // cancelled: the player chose it, so nothing to say
+      showForm(false); // where a mount that fails or is cancelled comes back to
+      return await mount(loadNativeInstall);
+    } catch (err) {
+      downloading = false;
+      fail((err as Error).message);
+      linkField.setInvalid(true);
+    }
+  };
+
   /** The mount in flight, if any, and its generation: Cancel bumps the number, which is how a
    *  mount still reading in the background learns it was abandoned. */
   let mounting = false;
   let mountGen = 0;
 
   const cancelled = (): void => {
+    if (downloading) return cancelNativeDownload();
     if (!mounting) return;
     mountGen++;
     mounting = false;
@@ -229,6 +304,15 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   };
 
   cancelLink.onclick = (): void => cancelled();
+
+  linkToggle.onclick = (): void => {
+    status.classList.remove("error");
+    status.textContent = "";
+    showForm(!linkForm);
+    if (linkForm) linkField.input.focus();
+  };
+  linkBtn.button.onclick = (): void => void download();
+  linkField.input.addEventListener("keydown", (e) => { if (e.key === "Enter") void download(); });
 
   btn.button.onclick = async (): Promise<void> => {
     status.classList.remove("error");
@@ -245,7 +329,7 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
     return mount(async () => install);
   };
 
-  panel.append(title, sub, action, cancelLink, status);
+  panel.append(title, sub, action, linkToggle, cancelLink, status);
   gate.appendChild(panel);
   root.appendChild(gate);
   const unbindHotkeys = bindHotkeys(gate);
@@ -255,7 +339,7 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
   // The words wait for the answer too, or they would flash up in front of every such launch.
   if (native) {
     btn.setDisabled(true);
-    sub.hidden = true;
+    sub.hidden = linkToggle.hidden = true;
     void rememberedInstall().catch(() => ({ path: null, valid: false, present: false, version: null })).then(({ path, valid, present, version }) => {
       if (valid) return mount(loadNativeInstall);
       // A remembered folder that cannot be used is NAMED, and named for the right reason:
@@ -264,7 +348,7 @@ export function mountLoadGate(root: HTMLElement, onLoaded: (r: GateLoad) => void
       // moved. The game checks the version at every launch (src/vfs/version.ts), so this is the
       // screen a player who updated Warcraft III between sessions arrives at.
       btn.setDisabled(false);
-      sub.hidden = false;
+      showBar(false);
       if (path && !present) fail(`Your Warcraft III folder is no longer at ${path}.`);
       else if (path) fail(wrongVersionMessage(version));
     });

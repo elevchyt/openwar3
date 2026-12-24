@@ -44,10 +44,10 @@ data, or asset behaviour, **consult our sources** and cite what you used.
      archive names as the root is read (`legacyRootName`), and its object tables are put back to
      1.30.4's values under the patch chain (`src/vfs/normalize.ts`); wording, art and scripts
      stay 1.31's, since restoring them would mean shipping Blizzard's bytes.
-   - **The game is never fetched for the player.** The load gate's folder pick is the only way in:
-     a one-click "Download game files" (a shared zip of an install, then an Internet Archive copy)
-     was REMOVED, because handing a player an unlicensed copy is the one thing that would undo
-     the legal boundary below. Never add a built-in source of game files back.
+   - **OpenWar3 never supplies the game.** A one-click "Download game files" (a shared zip of an
+     install, then an Internet Archive copy) was REMOVED, because handing a player an unlicensed
+     copy is the one thing that would undo the legal boundary below. Never add a built-in source of
+     game files back: no default link, no example link, no list of places to look.
    - **Text is UTF-8** (`decodeGameText`, `src/vfs/gameText.ts`), a German or Russian install's too;
      never a bare `TextDecoder` on a game file. Read as one byte per character, umlauts were
      mojibake and a BOM swallowed a file's first section — both invisible on an English install.

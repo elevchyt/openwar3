@@ -4007,8 +4007,14 @@ body.in-game .fdf-screen.fdf-ingame {
 .load-gate-status:empty { display: none; }
 .load-gate-status.error { color: #ff6a55; }
 
-/* The gate's Cancel under the progress bar (src/ui/gate.ts): a quiet text link rather than a glue
-   button — it abandons a mount, and the folder pick is still the one way in. */
+/* The link form (src/ui/gate.ts "Download from a link"): the field over its Download button, in
+   the slot the main button has. */
+.load-gate-action { flex-direction: column; gap: 14px; }
+.load-gate-field { font-size: 14px; }
+.load-gate-field[hidden] { display: none; }
+
+/* The gate's text links: Cancel under the progress bar, and "Download from a link" under the main
+   button. Quiet rather than glue buttons, because the folder pick is the ordinary way in. */
 .load-gate-link {
   margin-top: -8px;
   padding: 2px 4px;
