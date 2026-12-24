@@ -498,6 +498,17 @@ console.log("\na poison's buff is read off the ATTACKER's level, not level 1's")
   w.runOrbPart(att, foe, { def: Aven, rank: 3, lvl: Aven.levelData[2] }, 10);
   const dot = foe.buffs.find((b) => b.kind === "dot");
   check("the poison wears its rank's buff row", [dot && dot.buffId, dot && dot.value], ["Bpoi", 25]);
+
+  // …and at the blanked level itself it borrows the row the other levels name.
+  const first = unit(w, { owner: 1, team: 1 });
+  w.runOrbPart(att, first, { def: Aven, rank: 1, lvl: Aven.levelData[0] }, 10);
+  const dot1 = first.buffs.find((b) => b.kind === "dot");
+  check("a level whose list the map blanked wears the other levels' row", [dot1 && dot1.buffId, dot1 && dot1.value], ["Bpoi", 15]);
+  // An ability with no buff at ANY level is left without one.
+  const Bare = { ...Aven, id: "A0ZZ", levels: 1, levelData: [Aven.levelData[0]] };
+  const bare = unit(w, { owner: 1, team: 1 });
+  w.runOrbPart(att, bare, { def: Bare, rank: 1, lvl: Bare.levelData[0] }, 10);
+  check("an ability that names no buff at all still shows none", bare.buffs.find((b) => b.kind === "dot").buffId, "");
 }
 
 console.log(`\n${failed ? `${failed} FAILED` : "orbs: all checks passed"}`);

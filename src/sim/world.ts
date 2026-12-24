@@ -32585,7 +32585,7 @@ export class SimWorld {
     // rank's BuffID, never level 1's — a map may give each level a different buff list, and Test
     // of Balance v1.24 empties level 1's on its Envenomed Spears (`A0HH`…`A0HN`, `abuf[1]=`)
     // while levels 2–10 keep the stock `Bpoi,Bpsd`, so every poison landed with no buff row
-    // and its victim's Status line stayed bare.
+    // and its victim's Status line stayed bare. (Level 1 itself: see applyPoison.)
     const { def, lvl, rank } = orb;
     const code = def.code;
     // Duration: WC3 gives heroes their own, shorter figure for almost every debuff, and an
@@ -32881,6 +32881,12 @@ export class SimWorld {
     const t = dur || 5;
     const group = `poison-${def.code}` + (stack & STACK_DAMAGE ? `-${attacker.id}` : "");
     const worn = this.buffArtOf(def, rank); // the ATTACKER's rank's buff row (see runOrbPart)
+    // …and where a map blanked THAT rank's list, the row another rank of the same ability names:
+    // Test of Balance v1.24 clears level 1's alone on its seven Envenomed Spears, so a hero's first
+    // rank poisoned with a bare Status line. The map's own 1.57 fills level 1 in with the same
+    // `Bpoi,Bpsd`, i.e. the blank is a slip and not a hidden poison. An ability that names a buff at
+    // NO rank still shows none. Ours: what the real client draws for the blank rank is unmeasured.
+    if (!worn.buffId) worn.buffId = def.levelData.find((l) => l.buffs?.[0])?.buffs[0] ?? "";
     if (dps > 0) this.applyBuffInternal(target, { kind: "dot", group, timeLeft: t, value: dps, sourceId: attacker.id, nonLethal: true, undispellable: true, ...worn });
     if (moveFactor > 0 || attackFactor > 0) {
       // Same buff row as the damage half above (`BSpo` IS "Slow Poison"), split in two only
