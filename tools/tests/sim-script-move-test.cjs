@@ -15,6 +15,7 @@ const REPO = join(__dirname, "..", "..");
 require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
 const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid, PathingFlag } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
+const { stampFootprint } = require(join(REPO, ".sim-build", "src", "sim", "destructibles.js"));
 
 let failures = 0;
 const check = (label, cond) => {
@@ -150,6 +151,55 @@ console.log("SetUnitPosition — pathed: stop, and never inside a wall");
   check(`SetUnitX/Y past the edge lands on it (${u.x.toFixed(0)}, ${u.y.toFixed(0)})`, u.x <= 96 * 32 && u.x >= 96 * 32 - 64 && u.y >= 0 && u.y <= 64);
   w.setUnitPosition(1, -1e9, 1e9, true);
   check(`SetUnitPosition past the edge lands on it (${u.x.toFixed(0)}, ${u.y.toFixed(0)})`, u.x >= 0 && u.x <= 64 && u.y <= 96 * 32 && u.y >= 96 * 32 - 64);
+}
+
+// ── A STRUCTURE moved by a script ─────────────────────────────────────────────────────────
+// Founders of the North answers every CONSTRUCT_FINISH with SetUnitPositionLocFacingBJ(b,
+// GetUnitLoc(b), 270.): the building is put back where it stands, only to be turned. Its own
+// stamp read as ground somebody else had, and it was set down beside itself.
+console.log("\nSetUnitPosition on a building");
+{
+  const square = (n) => ({ w: n, h: n, blocked: new Uint8Array(n * n).fill(1), buildBlocked: new Uint8Array(n * n).fill(1) });
+  const raise = (w, id, x, y, n) => {
+    const b = addUnit(w, id, x, y, { speed: 0, radius: 72 });
+    b.building = { constructionLeft: 0, buildTimeTotal: 1, builderIds: [], goldCost: 0, lumberCost: 0, queue: [], rallyX: x, rallyY: y, rallyKind: "none", rallyTargetId: 0, producesUnits: false };
+    b.footprint = 0; // what add() gives a structure: its ground is the stamp
+    w.unsettle(b);
+    stampFootprint(w.grid, square(n), x, y);
+    w.setPathStamp(id, square(n), x, y);
+    return b;
+  };
+  const open = (w, x, y) => w.grid.walkable(...w.grid.worldToCell(x, y));
+
+  const w = new SimWorld(grid(), 1);
+  const farm = raise(w, 1, 640, 640, 4);
+  w.setUnitPosition(1, 640, 640, true);
+  check(`a Farm put back on its own spot stays on it (${farm.x}, ${farm.y})`, farm.x === 640 && farm.y === 640);
+  check("…and still holds that ground", !open(w, 640, 640));
+
+  // The dock: its ground is WATER, so the nearest "free" cell was the shore 300 units away.
+  const W = 96, flags = new Uint8Array(W * W);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) flags[y * W + x] = x < 40 ? PathingFlag.NoWater : 0x08;
+  const sea = new SimWorld(new PathingGrid({ width: W, height: W, flags }, [0, 0]), 1);
+  const dock = raise(sea, 1, 960, 960, 6);
+  dock.waterborne = true;
+  sea.setUnitPosition(1, 960, 960, true);
+  check(`a dock built on the shore's own ground stays there (${dock.x.toFixed(0)}, ${dock.y.toFixed(0)})`, dock.x === 960 && dock.y === 960);
+
+  // Really moved: the ground goes with it, and whoever stood there steps out.
+  const man = addUnit(w, 2, 1600, 1600);
+  w.setUnitPosition(1, 1600, 1600, true);
+  check("one that is moved stands where it was put", farm.x === 1600 && farm.y === 1600);
+  check("…its old ground is open again", open(w, 640, 640));
+  check("…its new ground is not", !open(w, 1600, 1600));
+  check(`…and nobody is left inside it (${man.x.toFixed(0)}, ${man.y.toFixed(0)})`, open(w, man.x, man.y));
+  w.removeUnit(1);
+  check("…and it takes that ground with it when it goes", open(w, 1600, 1600));
+
+  // SetUnitX/Y "ignores all pathing": the stamp stays behind (SimWorld.setHidden's note).
+  raise(w, 3, 640, 640, 4);
+  w.setUnitPosition(3, 1600, 640, false);
+  check("SetUnitX/Y leaves the ground where it was", !open(w, 640, 640) && open(w, 1600, 640));
 }
 
 // ── SetUnitFacing[Timed] on a PAUSED unit ─────────────────────────────────────────────────

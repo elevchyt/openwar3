@@ -26866,7 +26866,8 @@ export class SimWorld {
   /** setUnitPosition's move: `teleportUnit`'s bookkeeping without its grid snap. A pathed move
    *  keeps the point when the body may stand there and only otherwise falls back on the nearest
    *  spot that fits (the snap teleportUnit always takes); a ghost (`SetUnitPathing` off) refuses
-   *  nothing, exactly as everywhere else. The body is then settled WHERE IT STANDS. */
+   *  nothing, exactly as everywhere else, and a structure is never displaced (moveStamp). The
+   *  body is then settled WHERE IT STANDS. */
   private scriptPlace(u: SimUnit, x: number, y: number, pathed: boolean): void {
     // Nothing is set down past the edge of the WORLD. SetUnitPosition keeps a unit inside it,
     // and a SetUnitX/Y out there is the classic crash of the original (Jassbot: SetUnitX "is a
@@ -26894,7 +26895,10 @@ export class SimWorld {
     // scraping along it, and the script reads that as reversing. Taken after `unsettle`, which
     // released the cells under the old footprint, and never given back.
     if (!u.building && u.baseSpeed <= 0) u.footprint = 0;
-    if (pathed && this.grid) {
+    // A STRUCTURE is set down where it is put, as one that is created is (createScriptUnit: a
+    // building is exempt from the displacement), and takes its pathing with it.
+    const site = !u.uprooted && (u.pathStamp?.fp ?? u.hiddenStamp);
+    if (pathed && this.grid && !site) {
       const domain = pathDomain(u);
       if (!u.flying && domain !== "ghost" && !this.spotHolds(x, y, u.footprint, domain)) {
         // The NEAREST spot it may stand on, not the nearest cell's centre: a one-cell body is
@@ -26923,7 +26927,26 @@ export class SimWorld {
     u.path = [];
     u.waypoint = 0;
     u.moving = false;
+    if (pathed && site) this.moveStamp(u);
     if (!u.flying) this.settle(u, false);
+  }
+
+  /**
+   * Bring a structure's stamped footprint to where a script has just put it (SetUnitPosition; a
+   * plain SetUnitX/Y leaves it behind, see setHidden). One put back on its own spot changes
+   * nothing: Founders of the North does that to every building it finishes, only to turn it
+   * (`SetUnitPositionLocFacingBJ(b, GetUnitLoc(b), 270.)`). Asked of the ground like a walker's
+   * move, that spot was "taken" by the building's own stamp, so a Farm hopped to the edge of its
+   * own footprint and a Sea Dock, whose ground is water, 330 units down to the shore, each
+   * leaving an invisible wall where it had stood.
+   */
+  private moveStamp(u: SimUnit): void {
+    const st = u.pathStamp;
+    if (!st || (st.x === u.x && st.y === u.y)) return;
+    this.releasePathStamp(u);
+    stampFootprint(this.grid, st.fp, u.x, u.y);
+    u.pathStamp = { fp: st.fp, x: u.x, y: u.y };
+    this.pushOutOfFootprint(u.id);
   }
 
   /** The point nearest (x, y) that lies inside a walkable cell nobody holds, searched ring by
