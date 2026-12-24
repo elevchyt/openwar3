@@ -191,6 +191,13 @@ adds the bone's height now, read off the model's own clip (`liftAt`), so whoever
 a building too — is carried up with it and set down again. It is a slope and never high ground:
 `levelAt`, the field vision reads, does not ask the moving decks at all.
 
+A cone CUT OFF while it rises sinks from the height it had reached. The Death clip opens on a cone
+already standing (`Tube01` at 78), so played from its first frame a cone still under the ground
+popped out of it and dropped. `fadeOutFx` joins the clip where its lift matches (`frameAtLift`).
+Test of Balance showed it on every Volcano: the hero's own and a hidden helper's open on one spot in
+one step, and the hero's is stopped a tenth of a second later. Joining the clip there is our choice;
+what the real client draws for a cone cut that early was not checked.
+
 ## A deck a SCRIPT moves: Brown Elevator's lifts
 
 The other way a deck moves is the map's own script playing a clip on it. `DTrx` (the

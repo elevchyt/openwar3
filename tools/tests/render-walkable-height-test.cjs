@@ -21,7 +21,7 @@ const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
 fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
-const { WalkableSurfaces, liftAt } = require(join(REPO, ".sim-build", "src", "render", "walkableHeight.js"));
+const { WalkableSurfaces, frameAtLift, liftAt } = require(join(REPO, ".sim-build", "src", "render", "walkableHeight.js"));
 const mdlx = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "parsers", "mdlx", "model"));
 const MdlxModel = mdlx.default ?? mdlx;
 const { openInstall, isCascInstallDir } = require(join(REPO, "tools", "install.cjs"));
@@ -179,6 +179,9 @@ if (!fs.existsSync(WC3) || !isCascInstallDir(WC3)) {
     const track = { frames: [167, 5133, 5200, 6333, 11333], values: [[0, 0, 0], [0, 0, 223], [0, 0, 223], [0, 0, 78], [0, 0, -142]] };
     check("a bone half way up its Birth has carried its mesh half way", Math.abs(liftAt(track, 2650, 167, 5167) - 111.5) < 0.1);
     check("…and each clip answers with its own keys alone", liftAt(track, 5200, 5200, 6267) === 223 && liftAt(track, 6333, 6333, 11333) === 78);
+    const joined = frameAtLift(track, 3, 6333, 11333);
+    check("a cone cut off as it starts to rise joins its Death where that stands no higher", joined > 6333 && liftAt(track, joined, 6333, 11333) <= 3 && liftAt(track, joined, 6333, 11333) > 0);
+    check("…and one that had risen sinks from the top of the clip", frameAtLift(track, 223, 6333, 11333) === 6333);
     const w = new WalkableSurfaces();
     let up = 0;
     w.addMoving("v", [{ vertices: [-100, -100, 0, 100, -100, 0, 0, 100, 0], faces: [0, 1, 2] }], { x: 0, y: 0, z: 0, angle: 0, scale: [1, 1, 1] }, () => up);

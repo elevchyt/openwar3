@@ -52,7 +52,7 @@ import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type Dialo
 import { makeHeightSampler, makeWaterSampler, makeCliffLevelSampler, makeFootprintMaxSampler, type HeightSampler, type FootprintMaxSampler } from "../game/heightmap";
 import MdlxModel from "mdx-m3-viewer/dist/cjs/parsers/mdlx/model";
 import { readModelTops, type ModelTops } from "./modelExtents";
-import { WalkableSurfaces, liftAt, type LiftTrack, type WalkableGeoset } from "./walkableHeight";
+import { WalkableSurfaces, frameAtLift, liftAt, type LiftTrack, type WalkableGeoset } from "./walkableHeight";
 import { FOG_FADE_PER_MS, FogOverlay, type BoundaryMask } from "./fogOverlay";
 import { UberSplatOverlay } from "./uberSplatOverlay";
 import { BUILDING_SHADOW, ShadowOverlay } from "./shadowOverlay";
@@ -3168,6 +3168,7 @@ export class MapViewerScene {
       const mesh = this.risingMesh(mdlPath(row.string("file") ?? ""));
       this.risingDecks.set(key, inst);
       if (!mesh) continue;
+      this.risingRigs.set(inst, mesh);
       const at = inst.localLocation;
       this.walkables.addMoving(key, mesh.geosets, { x: at[0], y: at[1], z: at[2], angle: 0, scale: [1, 1, 1] }, () => {
         const iv = inst.model.sequences[inst.sequence]?.interval;
@@ -3183,6 +3184,8 @@ export class MapViewerScene {
     if (this.walkables.hasMoving) this.rts.floorMoved();
   }
   private readonly risingDecks = new Map<string, SpawnInstance>();
+  /** What each of those cones hangs on, for sinking it from where it stands (fadeOutFx). */
+  private readonly risingRigs = new WeakMap<SpawnInstance, RisingRig>();
 
   /** Destructibles still waiting for the doodad pass to build their model. */
   private destAwaitingBody = new Set<number>();
@@ -10376,8 +10379,16 @@ export class MapViewerScene {
       inst.detach();
       return;
     }
+    // A Volcano cut off as it rises sinks from the height it had reached (frameAtLift). Test of
+    // Balance does it to every one it casts: the hero's own and a hidden helper's open on one
+    // step, and the hero's is stopped a tenth of a second later.
+    const rig = this.risingRigs.get(inst);
+    const was = rig && inst.model.sequences[inst.sequence]?.interval;
+    const lift = rig && was ? liftAt(rig.track, inst.frame, was[0], was[1]) : 0;
     inst.setSequence(death);
     inst.setSequenceLoopMode(0);
+    const sink = inst.model.sequences[death]?.interval;
+    if (rig && was && sink) inst.frame = frameAtLift(rig.track, lift, sink[0], sink[1]);
     // Back the sequenceEnded check with a deadline: the clip's own length plus a beat.
     // If this instance's animation stops being driven at all — its host unit dies and
     // takes the attachment node with it — `sequenceEnded` never flips, and without a

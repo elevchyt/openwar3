@@ -95,6 +95,16 @@ export function liftAt(track: LiftTrack, frame: number, from: number, to: number
   return a * u * u * u + b * 3 * t * u * u + c * 3 * t2 * u + d * t2 * t;
 }
 
+/** The frame of the clip `[from, to]` at which a SINKING deck has come down to `lift` — where a cone
+ *  cut off half risen joins its Death clip. The clip opens on a cone standing (Volcano.mdx's
+ *  `Tube01` at 78 of its 223), so one cut a tenth of a second into its Birth, with its tip still
+ *  under the ground, jumped up out of it and dropped. The first frame of a clip that opens no
+ *  higher than `lift`; the last of one that never comes down to it. */
+export function frameAtLift(track: LiftTrack, lift: number, from: number, to: number): number {
+  for (let f = from; f < to; f += 10) if (liftAt(track, f, from, to) <= lift) return f;
+  return to;
+}
+
 /** How coarse the per-surface triangle buckets are, in world units. A bridge is ~1,100 units
  *  across and a few hundred triangles, so a 128-unit bucket puts a handful in each and the
  *  query does a handful of point-in-triangle tests instead of hundreds. */
