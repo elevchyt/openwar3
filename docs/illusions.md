@@ -89,6 +89,10 @@ off the unit:**
   and cached per path. A group of a Blademaster and his three images would otherwise be four
   identical faces, and the grid is where you pick one of them out.
 
+  A REAL summon's clock follows the same rule (the developer's): an enemy who clicks a Water
+  Elemental sees no bar at all, and `snapshotFor` sends them its clock as 0. What still crosses
+  is that it IS a summon, because a client's own targeting asks that.
+
 To an enemy, `isSummon`/`isIllusion` both report `false`, so the image keeps a hero's XP bar,
 no tint and no timer — an ordinary Blademaster.
 

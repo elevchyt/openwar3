@@ -1074,8 +1074,8 @@ export class MatchLink {
       const peer = this.peerFor(player);
       if (peer === undefined) continue; // a computer slot: nobody is watching
       if (!due && !this.owed.has(peer)) continue; // off-cadence: only the returning peers
-      const snap = snapshotFor(world, viewer, player, time, sources.ghostsFor(player), sources.commandsApplied(), sources.creepCampsFor?.(player) ?? []);
       const watched = sources.watchedFor?.(player);
+      const snap = snapshotFor(world, viewer, player, time, sources.ghostsFor(player), sources.commandsApplied(), sources.creepCampsFor?.(player) ?? [], !!watched);
       if (watched) snap.watched = watched;
       const allies = sources.alliesFor?.(player);
       if (allies) snap.allies = allies;

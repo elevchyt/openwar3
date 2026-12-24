@@ -259,14 +259,18 @@ console.log("an enemy cannot tell an illusion from the unit it copies");
   check("to the enemy the two are identical bar position", [foe.typeId, foe.hp, foe.maxHp], [foeReal.typeId, foeReal.hp, foeReal.maxHp]);
 }
 
-console.log("a real summon is not masked — only illusions are");
+console.log("a real summon says it is one, but its clock is its own side's");
 {
   const water = unit({ id: 3, owner: 0, team: 0, isSummon: true, summonLeft: 30, summonMax: 60 });
   const world = worldOf([water]);
   const foe = snapshotFor(world, viewer(1, { 0: 0, 1: 1 }), 1, 0).units[0];
-  // WC3 shows everyone a Water Elemental's timer. Masking every summon would be the lazy
-  // over-correction and this is what catches it.
-  check("an enemy sees a Water Elemental's timer", [foe.isSummon, foe.summonLeft, foe.summonMax], [true, 30, 60]);
+  // The flag must cross (a client's targeting asks "is it a summon?"); the seconds must not.
+  const clock = (u) => [u.isSummon, u.summonLeft, u.summonMax];
+  check("an enemy is told it is a summon, not how long it has left", clock(foe), [true, 0, 0]);
+  const seating = { 0: 0, 1: 1, 2: 0 };
+  check("its owner reads the clock", clock(snapshotFor(world, viewer(0, seating), 0, 0).units[0]), [true, 30, 60]);
+  check("an ally reads the clock", clock(snapshotFor(world, viewer(0, seating), 2, 0).units[0]), [true, 30, 60]);
+  check("a watcher reads the clock", clock(snapshotFor(world, viewer(16, seating), 16, 0, [], 0, [], true).units[0]), [true, 30, 60]);
 }
 
 console.log("what a player is about to do is not sent to anyone else");

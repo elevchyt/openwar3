@@ -10038,12 +10038,16 @@ export class RtsController {
       // summon triple with it, so an enemy's payload reports an ordinary hero with no expiry.
       // A client re-applying the viewpoint here would be a client deciding for itself which
       // units are illusions; on the sim path the local viewpoint is still what knows.
+      // A REAL summon's clock is its own side's to read as well (the developer's rule): click an
+      // enemy's Water Elemental, or a creep's, and it is a plain unit with no bar — how long it
+      // has left is for its owner, their allies and a watcher. Its clock is masked on the wire
+      // by the same rule (snapshot.ts `readsClock`).
       // …and a unit a SCRIPT put on a clock (`UnitApplyTimedLife`) shows the same bar without
       // being a summon — `isSummon` is what Dispel and the XP factor read, and that stays false.
-      // Only to its own side, though: jassdoc's "progress bar in its UI" is about a unit of the
+      // Only to its own side too: jassdoc's "progress bar in its UI" is about a unit of the
       // player's own, and Founders of the North's wedding guests (Neutral Passive, 30 seconds of
       // 'BTLF') show none in the original (a user's report).
-      isSummon: (u.isSummon || (u.timedLifeBuff !== "" && this.readsSideOf(u.owner))) && u.summonLeft > 0 && (!u.isIllusion || this.snapshot.active || this.readsSideOf(u.owner)),
+      isSummon: (u.isSummon || u.timedLifeBuff !== "") && u.summonLeft > 0 && this.readsSideOf(u.owner),
       isIllusion: u.isIllusion && (this.snapshot.active || this.readsSideOf(u.owner)), // same viewpoint rule as the tint
 
       summonSecondsLeft: Math.max(0, Math.ceil(u.summonLeft)),

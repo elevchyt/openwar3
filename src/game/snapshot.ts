@@ -976,6 +976,9 @@ export function snapshotFor(
   /** This recipient's creep-camp markers (`CreepCamps.markers(viewpoint)` on the host).
    *  Defaults empty — a hand-built test world has no camps to mark. */
   creepCamps: Array<{ x: number; y: number; level: number }> = [],
+  /** This recipient is a WATCHER: on nobody's team, so `seesFor` answers no for everyone, but
+   *  shown every side's summon clocks (`RtsController.readsSideOf`). */
+  watcher = false,
 ): WorldSnapshot {
   const units: UnitSnapshot[] = [...ghosts];
   for (const u of world.units.values()) {
@@ -993,6 +996,9 @@ export function snapshotFor(
     // A summon timer on an illusion IS a tell — an enemy must see an ordinary unit with no
     // expiry — so the whole summon triple is masked with it, not just the flag.
     const showSummon = u.isSummon && (!u.isIllusion || knowsIllusion);
+    // How long a summon has LEFT is its own side's to know, and a watcher's. An enemy is still
+    // told it IS a summon — a client's own targeting rules ask that (Control Magic, Dispel).
+    const readsClock = showSummon && (watcher || viewer.seesFor(u.owner));
     // …and a MECHANICAL CRITTER is a critter to anybody not on its owner's side (issue #194):
     // the payload names Neutral Passive as its owner, so every picture a client makes of it —
     // the ring, the bar, the hover, the minimap — is a neutral critter's, and nothing in the
@@ -1116,8 +1122,8 @@ export function snapshotFor(
       garrisonCap: u.garrisonCap,
 
       isSummon: showSummon,
-      summonLeft: showSummon ? u.summonLeft : 0,
-      summonMax: showSummon ? u.summonMax : 0,
+      summonLeft: readsClock ? u.summonLeft : 0,
+      summonMax: readsClock ? u.summonMax : 0,
       raisedBy: showSummon ? u.raisedBy : "",
       timedLifeBuff: "", // never sent — see RenderUnit.timedLifeBuff
       isIllusion: knowsIllusion,

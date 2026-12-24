@@ -195,7 +195,8 @@ export interface RenderUnit {
   readonly bonusAgi: number;
   readonly bonusInt: number;
   /** Summon timer. Masked with the illusion tell on the wire — an enemy clicking a Mirror
-   *  Image must see an ordinary hero, and a ticking expiry bar is itself the answer. */
+   *  Image must see an ordinary hero, and a ticking expiry bar is itself the answer.
+   *  An enemy's REAL summon keeps the flag and crosses with its clock at 0. */
   readonly isSummon: boolean;
   readonly summonLeft: number;
   readonly summonMax: number;
