@@ -329,7 +329,7 @@ a Snapdragon 835 in a 4-player melee start (~160 units): ~30 fps before, 55–59
   **instanced** (`ow3Instancing`, ModelInstance.ow3BatchKey), the terrain's visible rows are one
   draw per pass (TerrainCull), cliff models with no piece in view are skipped.
 - **The GL state cache** (render/glStateCache.ts) drops calls that set what is set — over half of
-  all calls; the GPU command thread halved. Attribute arrays and pointers are kept per vertex array
+  all calls; the GPU command thread halved. It is on in every build now, not only here. Attribute arrays and pointers are kept per vertex array
   object (the viewer switched every array off and on at each program change).
 - **Half-rate work**: the HUD's card / bag+heroes on alternate frames, the minimap's fog read every
   third redraw, the fog of war re-read at 5 Hz with its passes spread over frames, the medallion at

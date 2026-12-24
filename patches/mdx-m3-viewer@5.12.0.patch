@@ -1966,7 +1966,7 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..31191e683fa6abe438effa4248ea8c5853dcc75f 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d656438e14c37a 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
 @@ -2,6 +2,73 @@
@@ -3054,10 +3054,10 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b50f5e8ec 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..5bb04d72052f95eafb251871bf58e069f26f9e47 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-@@ -15,18 +15,764 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
+@@ -15,18 +15,987 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
  const eventobjectsndemitter_1 = require("./eventobjectsndemitter");
  const geometryemitterfuncs_1 = require("./geometryemitterfuncs");
  const visibilityHeap = new Float32Array(1);
@@ -3338,7 +3338,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +        // handful of nodes carrying an emitter or an attachment, which need true world values.
 +        pose = {
 +            trs: new Float32Array(nodes * 10), dirty: new Uint8Array(nodes),
-+            frame: bucket * span, filled: false,
++            frame: bucket * span, filled: false, partial: false,
 +            bones: null, rot: null, scl: null, texture: null, skeleton: false,
 +            // The eviction list's half: whose it is, what it holds, when it was last asked for.
 +            cache, key, bytes: 0, used: 0, dead: false, newer: null, older: null,
@@ -3432,6 +3432,222 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +const EMPTY_CHILDREN = [];
 +const ow3Mat = gl_matrix_1.mat4.create();
 +/**
++ * OpenWar3: one CLIP of a model made ready for `ow3FillSkeleton` — which nodes it moves, the
++ * tracks that move them, and the composed skeleton of everything it does not.
++ *
++ * Most of a unit's nodes stand still in any one clip (attachment points, event objects, the parts
++ * of its other clips), and a node with no moving track under a parent that does not move has one
++ * matrix for the whole clip. Those are composed once, here, in the instance's own space, and
++ * copied; only `steps` is sampled and multiplied for a pose. Billboarded and own-clock subtrees
++ * (`ow3Billboards`) are left out altogether: every instance redoes those (ow3FixBillboards).
++ */
++function ow3ClipPlan(model, sequence) {
++    const clips = model.ow3ClipPlans || (model.ow3ClipPlans = []);
++    let clip = clips[sequence];
++    if (clip !== undefined) {
++        return clip;
++    }
++    const generic = model.genericObjects; // node order
++    const hierarchy = model.hierarchy;
++    const count = generic.length;
++    const redone = ow3Billboards(model);
++    const start = model.sequences[sequence].interval[0];
++    const track = (object, name, variant) => variant[sequence] ? object.animations.get(name).sequences[sequence] : null;
++    clip = clips[sequence] = {
++        bones: new Float32Array(count * 16), rot: new Float32Array(count * 4), scl: new Float32Array(count * 3), steps: [], redo: [],
++    };
++    // The redone nodes' locals: what the clip holds still, and the tracks to ask for the rest.
++    for (const i of redone === null ? [] : redone.subtree) {
++        const object = generic[i];
++        const { translation, rotation, scale } = object.variants;
++        const redo = {
++            loc: gl_matrix_1.vec3.create(), quat: gl_matrix_1.quat.create(), scale: gl_matrix_1.vec3.create(),
++            t: translation[sequence] ? object.animations.get('KGTR') : null,
++            r: rotation[sequence] ? object.animations.get('KGRT') : null,
++            s: scale[sequence] ? object.animations.get('KGSC') : null,
++        };
++        object.getTranslation(redo.loc, sequence, start, 0);
++        object.getRotation(redo.quat, sequence, start, 0);
++        object.getScale(redo.scale, sequence, start, 0);
++        clip.redo.push(redo);
++    }
++    const moves = new Uint8Array(count);
++    for (let k = 0; k < count; k++) {
++        const i = hierarchy[k];
++        const object = generic[i];
++        if (redone !== null && redone.inSubtree[i] === 1) {
++            continue;
++        }
++        const parent = object.parentId;
++        const variants = object.variants;
++        const step = {
++            node: i, parent, trs: k * 10, pivot: object.pivot,
++            own: variants['generic'][sequence] === 1,
++            t: track(object, 'KGTR', variants['translation']),
++            r: track(object, 'KGRT', variants['rotation']),
++            s: track(object, 'KGSC', variants['scale']),
++            // What the still channels hold for the whole clip, and the scratch the moving ones
++            // are sampled into.
++            loc: gl_matrix_1.vec3.create(), quat: gl_matrix_1.quat.create(), scale: gl_matrix_1.vec3.create(),
++        };
++        object.getTranslation(step.loc, sequence, start, 0);
++        object.getRotation(step.quat, sequence, start, 0);
++        object.getScale(step.scale, sequence, start, 0);
++        ow3ComposeStep(step, clip.bones, clip.rot, clip.scl);
++        if (step.own || (parent >= 0 && moves[parent] === 1)) {
++            moves[i] = 1;
++            clip.steps.push(step);
++        }
++    }
++    return clip;
++}
++/** `out[at..] = a * b[from..]` for two affine matrices (every one here is): no slice made to name
++ *  a matrix, and `out` may be `b`. */
++function ow3MulAffine(out, at, a, b, from) {
++    const a0 = a[0], a1 = a[1], a2 = a[2], a4 = a[4], a5 = a[5], a6 = a[6], a8 = a[8], a9 = a[9], a10 = a[10];
++    for (let c = 0; c < 16; c += 4) {
++        const x = b[from + c], y = b[from + c + 1], z = b[from + c + 2];
++        const last = c === 12;
++        out[at + c] = x * a0 + y * a4 + z * a8 + (last ? a[12] : 0);
++        out[at + c + 1] = x * a1 + y * a5 + z * a9 + (last ? a[13] : 0);
++        out[at + c + 2] = x * a2 + y * a6 + z * a10 + (last ? a[14] : 0);
++        out[at + c + 3] = last ? 1 : 0;
++    }
++}
++/** `parent * local` for one node, in place in the skeleton's arrays: what
++ *  SkeletalNode.recalculateTransformation does for a node that is neither billboarded nor
++ *  `dontInherit*`, with the root hanging off the identity. */
++function ow3ComposeStep(step, bones, rot, scl) {
++    const q = step.quat, l = step.loc, c = step.scale, o = step.pivot;
++    const x = q[0], y = q[1], z = q[2], w = q[3];
++    const sx = c[0], sy = c[1], sz = c[2];
++    const x2 = x + x, y2 = y + y, z2 = z + z;
++    const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2;
++    const wx = w * x2, wy = w * y2, wz = w * z2;
++    const a0 = (1 - (yy + zz)) * sx, a1 = (xy + wz) * sx, a2 = (xz - wy) * sx;
++    const a4 = (xy - wz) * sy, a5 = (1 - (xx + zz)) * sy, a6 = (yz + wx) * sy;
++    const a8 = (xz + wy) * sz, a9 = (yz - wx) * sz, a10 = (1 - (xx + yy)) * sz;
++    const ox = o[0], oy = o[1], oz = o[2];
++    const tx = l[0] + ox - (a0 * ox + a4 * oy + a8 * oz);
++    const ty = l[1] + oy - (a1 * ox + a5 * oy + a9 * oz);
++    const tz = l[2] + oz - (a2 * ox + a6 * oy + a10 * oz);
++    const m = step.node * 16, r = step.node * 4, s = step.node * 3;
++    bones[m + 3] = bones[m + 7] = bones[m + 11] = 0;
++    bones[m + 15] = 1;
++    if (step.parent < 0) {
++        bones[m] = a0; bones[m + 1] = a1; bones[m + 2] = a2;
++        bones[m + 4] = a4; bones[m + 5] = a5; bones[m + 6] = a6;
++        bones[m + 8] = a8; bones[m + 9] = a9; bones[m + 10] = a10;
++        bones[m + 12] = tx; bones[m + 13] = ty; bones[m + 14] = tz;
++        rot[r] = x; rot[r + 1] = y; rot[r + 2] = z; rot[r + 3] = w;
++        scl[s] = sx; scl[s + 1] = sy; scl[s + 2] = sz;
++        return;
++    }
++    const p = step.parent * 16;
++    const p0 = bones[p], p1 = bones[p + 1], p2 = bones[p + 2];
++    const p4 = bones[p + 4], p5 = bones[p + 5], p6 = bones[p + 6];
++    const p8 = bones[p + 8], p9 = bones[p + 9], p10 = bones[p + 10];
++    bones[m] = p0 * a0 + p4 * a1 + p8 * a2;
++    bones[m + 1] = p1 * a0 + p5 * a1 + p9 * a2;
++    bones[m + 2] = p2 * a0 + p6 * a1 + p10 * a2;
++    bones[m + 4] = p0 * a4 + p4 * a5 + p8 * a6;
++    bones[m + 5] = p1 * a4 + p5 * a5 + p9 * a6;
++    bones[m + 6] = p2 * a4 + p6 * a5 + p10 * a6;
++    bones[m + 8] = p0 * a8 + p4 * a9 + p8 * a10;
++    bones[m + 9] = p1 * a8 + p5 * a9 + p9 * a10;
++    bones[m + 10] = p2 * a8 + p6 * a9 + p10 * a10;
++    bones[m + 12] = p0 * tx + p4 * ty + p8 * tz + bones[p + 12];
++    bones[m + 13] = p1 * tx + p5 * ty + p9 * tz + bones[p + 13];
++    bones[m + 14] = p2 * tx + p6 * ty + p10 * tz + bones[p + 14];
++    const pr = step.parent * 4;
++    const px = rot[pr], py = rot[pr + 1], pz = rot[pr + 2], pw = rot[pr + 3];
++    rot[r] = px * w + pw * x + py * z - pz * y;
++    rot[r + 1] = py * w + pw * y + pz * x - px * z;
++    rot[r + 2] = pz * w + pw * z + px * y - py * x;
++    rot[r + 3] = pw * w - px * x - py * y - pz * z;
++    const ps = step.parent * 3;
++    scl[s] = scl[ps] * sx;
++    scl[s + 1] = scl[ps + 1] * sy;
++    scl[s + 2] = scl[ps + 2] * sz;
++}
++/**
++ * OpenWar3: sample and compose a bucket's whole skeleton in one pass over flat arrays, touching
++ * none of the instance's own nodes — so the instance that opens a bucket simply WEARS it, like
++ * everybody after it.
++ *
++ * It used to be composed through the instance: every node of the model walked, each one reading
++ * and writing a dozen small typed arrays of its own, and the result copied out. At High's 240
++ * poses a second nearly every body on screen opens a bucket nearly every frame, and in a big
++ * fight (Test of Balance, a replayed one) that walk was half the main thread.
++ *
++ * `__OW3_VIDEO__.noPoseKernel` is the old walk again, for measuring and comparing the two
++ * (tools/tests/render-pose-kernel-test.cjs).
++ */
++function ow3FillSkeleton(instance, pose, sequence) {
++    const model = instance.model;
++    const clip = ow3ClipPlan(model, sequence);
++    ow3OwnSkeleton(model, pose);
++    const bones = pose.bones, rot = pose.rot, scl = pose.scl, trs = pose.trs, dirty = pose.dirty;
++    bones.set(clip.bones);
++    rot.set(clip.rot);
++    scl.set(clip.scl);
++    const frame = pose.frame;
++    const steps = clip.steps;
++    for (let k = 0, l = steps.length; k < l; k++) {
++        const step = steps[k];
++        if (step.own) {
++            const t = step.loc, r = step.quat, c = step.scale;
++            if (step.t !== null) {
++                step.t.getValue(t, frame);
++            }
++            if (step.r !== null) {
++                step.r.getValue(r, frame);
++            }
++            if (step.s !== null) {
++                step.s.getValue(c, frame);
++            }
++            // The locals too: what a cross-fade out of this pose starts from (captureBlendSnapshot).
++            const s = step.trs;
++            trs[s] = t[0]; trs[s + 1] = t[1]; trs[s + 2] = t[2];
++            trs[s + 3] = r[0]; trs[s + 4] = r[1]; trs[s + 5] = r[2]; trs[s + 6] = r[3];
++            trs[s + 7] = c[0]; trs[s + 8] = c[1]; trs[s + 9] = c[2];
++            dirty[s / 10] = 1;
++        }
++        ow3ComposeStep(step, bones, rot, scl);
++    }
++    // Filled for a body that WEARS the skeleton; one that replays the locals node by node would
++    // miss the redone subtrees, which are not in it (`noBillboardShare`, a measuring switch).
++    pose.filled = true;
++    pose.partial = true;
++    ow3SendSkeleton(instance, pose);
++}
++/** The arrays a composed skeleton is kept in, made on first use. */
++function ow3OwnSkeleton(model, pose) {
++    if (pose.bones === null) {
++        const nodes = model.sortedGenericObjects.length;
++        pose.bones = new Float32Array(nodes * 16);
++        pose.rot = new Float32Array(nodes * 4);
++        pose.scl = new Float32Array(nodes * 3);
++        ow3GrowPose(model.viewer, pose, nodes * 92);
++    }
++}
++/** A skeleton just composed, given to the GPU: the texture every wearer binds. */
++function ow3SendSkeleton(instance, pose) {
++    const model = instance.model;
++    // A model with billboarded subtrees sends a texture of each instance's own (ow3FixBillboards),
++    // so the bucket's would be filled for nobody — one upload per bucket that nothing ever binds.
++    if (ow3Billboards(model) === null) {
++        if (pose.texture === null && instance.boneTexture) {
++            pose.texture = new datatexture_1.default(model.viewer.gl, 4, model.bones.length * 4, 1);
++            ow3GrowPose(model.viewer, pose, model.bones.length * 64);
++        }
++        if (pose.texture) {
++            pose.texture.bindAndUpdate(pose.bones);
++        }
++    }
++    pose.skeleton = true;
++}
++/**
 + * Keep the skeleton this instance just composed, as the bucket's.
 + *
 + * `worldMatrices` is instance-local here (skeletalnode.js hangs the root off an identity), so
@@ -3441,12 +3657,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +function ow3CaptureSkeleton(instance, pose) {
 +    const model = instance.model;
 +    const nodes = model.sortedGenericObjects.length;
-+    if (pose.bones === null) {
-+        pose.bones = new Float32Array(nodes * 16);
-+        pose.rot = new Float32Array(nodes * 4);
-+        pose.scl = new Float32Array(nodes * 3);
-+        ow3GrowPose(model.viewer, pose, nodes * 92);
-+    }
++    ow3OwnSkeleton(model, pose);
 +    pose.bones.set(instance.worldMatrices);
 +    const instNodes = instance.nodes; // node order, like `worldMatrices` — see ow3ObjectNodes
 +    for (let i = 0; i < nodes; i++) {
@@ -3461,18 +3672,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +        pose.scl[c + 1] = node.worldScale[1];
 +        pose.scl[c + 2] = node.worldScale[2];
 +    }
-+    // A model with billboarded subtrees sends a texture of each instance's own (ow3FixBillboards),
-+    // so the bucket's would be filled for nobody — one upload per bucket that nothing ever binds.
-+    if (ow3Billboards(model) === null) {
-+        if (pose.texture === null && instance.boneTexture) {
-+            pose.texture = new datatexture_1.default(model.viewer.gl, 4, model.bones.length * 4, 1);
-+            ow3GrowPose(model.viewer, pose, model.bones.length * 64);
-+        }
-+        if (pose.texture) {
-+            pose.texture.bindAndUpdate(pose.bones);
-+        }
-+    }
-+    pose.skeleton = true;
++    ow3SendSkeleton(instance, pose);
 +}
 +/**
 + * Give the nodes that act on the WORLD their true matrices back.
@@ -3502,9 +3702,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +        const i = indices[k];
 +        written[i] = 1; // this node's matrix is about to stop being a pose — see `cleanObjects`
 +        const node = nodes[i];
-+        const local = bones.subarray(i * 16, i * 16 + 16);
-+        gl_matrix_1.mat4.multiply(ow3Scratch, iw, local);
-+        node.worldMatrix.set(ow3Scratch); // via scratch: `local` may BE this node's own slice
++        ow3MulAffine(node.worldMatrix, 0, iw, bones, i * 16);
 +        const r = i * 4;
 +        ow3Quat[0] = pose.rot[r];
 +        ow3Quat[1] = pose.rot[r + 1];
@@ -3625,7 +3823,6 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +}
 +const ow3Quat = gl_matrix_1.quat.create();
 +const ow3Inverse = gl_matrix_1.mat4.create();
-+const ow3Scratch = gl_matrix_1.mat4.create();
 +/**
 + * Redo this body's billboarded subtrees, which no crowd can share.
 + *
@@ -3678,9 +3875,36 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +    // frame, so without this they would still hold whatever it last sampled for itself — and an
 +    // own-clock node's value was never the bucket's to begin with. Every channel, as a forced
 +    // pass samples them, since which ones the clip animates is exactly what may not be assumed.
++    //
++    // …which the clip's plan has worked out (ow3ClipPlan): the channels it holds still are
++    // copied, and only the moving ones are asked for.
++    const redo = globalThis.__OW3_VIDEO__.noPoseKernel === true ? null : ow3ClipPlan(instance.model, sequence).redo;
 +    for (let k = 0; k < plan.subtree.length; k++) {
 +        const i = plan.subtree[k];
 +        const node = nodes[i];
++        if (redo !== null) {
++            const { loc, quat, scale, t, r, s } = redo[k];
++            const l = node.localLocation, q = node.localRotation, c = node.localScale;
++            if (t !== null) {
++                t.getValue(l, sequence, frame, counter);
++            }
++            else {
++                l[0] = loc[0]; l[1] = loc[1]; l[2] = loc[2];
++            }
++            if (r !== null) {
++                r.getValue(q, sequence, frame, counter);
++            }
++            else {
++                q[0] = quat[0]; q[1] = quat[1]; q[2] = quat[2]; q[3] = quat[3];
++            }
++            if (s !== null) {
++                s.getValue(c, sequence, frame, counter);
++            }
++            else {
++                c[0] = scale[0]; c[1] = scale[1]; c[2] = scale[2];
++            }
++            continue;
++        }
 +        const object = genericObjects[i];
 +        object.getTranslation(node.localLocation, sequence, frame, counter);
 +        object.getRotation(node.localRotation, sequence, frame, counter);
@@ -3698,8 +3922,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +    gl_matrix_1.mat4.invert(ow3Inverse, iw);
 +    for (let k = 0; k < plan.subtree.length; k++) {
 +        const i = plan.subtree[k];
-+        gl_matrix_1.mat4.multiply(ow3Scratch, ow3Inverse, nodes[i].worldMatrix);
-+        local.set(ow3Scratch, i * 16);
++        ow3MulAffine(local, i * 16, ow3Inverse, nodes[i].worldMatrix, 0);
 +    }
 +    // The borrowed parents go back to the rotation and scale they hold for everybody else; their
 +    // matrices are the pose's again on the next frame's copy, and nothing reads them before it.
@@ -3709,7 +3932,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +}
 +/** Write TRUE world values onto a node from the shared pose — the product `u_instance` forms. */
 +function ow3WorldFromPose(node, i, pose, iw, ir, is) {
-+    gl_matrix_1.mat4.multiply(node.worldMatrix, iw, pose.bones.subarray(i * 16, i * 16 + 16));
++    ow3MulAffine(node.worldMatrix, 0, iw, pose.bones, i * 16);
 +    const r = i * 4;
 +    ow3Quat[0] = pose.rot[r];
 +    ow3Quat[1] = pose.rot[r + 1];
@@ -3822,7 +4045,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          this.attachments = [];
          this.particleEmitters = [];
          this.particleEmitters2 = [];
-@@ -48,12 +794,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -48,12 +1017,60 @@ class MdxModelInstance extends modelinstance_1.default {
          // Any later non-forced update can then use variancy to skip updating things.
          // It is set to true every time the sequence is set with setSequence().
          this.forced = true;
@@ -3883,7 +4106,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -179,6 +973,9 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -179,6 +1196,9 @@ class MdxModelInstance extends modelinstance_1.default {
       * Initialize a skeletal node.
       */
      initNode(nodes, node, genericObject, object) {
@@ -3893,7 +4116,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          gl_matrix_1.vec3.copy(node.pivot, genericObject.pivot);
          if (genericObject.parentId === -1) {
              node.parent = this;
-@@ -216,45 +1013,222 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -216,45 +1236,226 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -3969,6 +4192,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +            pose = wantLocal ? ow3PoseFor(model, sequence, ow3SteadyFrame(this, frame)) : null;
 +        }
 +        const skeleton = wantLocal && pose !== null && !this.ow3PoseReset ? pose : null;
++        // OpenWar3: a bucket nobody has opened is composed in one flat pass, and worn.
++        if (skeleton !== null && !skeleton.skeleton && globalThis.__OW3_VIDEO__.noPoseKernel !== true) {
++            ow3FillSkeleton(this, skeleton, sequence);
++        }
 +        const replaySkeleton = skeleton !== null && skeleton.skeleton;
 +        // The instance that COMPOSES a bucket has one trap to clear first. A node whose clip says
 +        // nothing is not rewritten, so it still holds whatever was last written there — and for a
@@ -3999,8 +4226,8 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +        // What the tracks are sampled AT: the bucket's time while sharing (so every instance in
 +        // the bucket gets one pose), the instance's own frame otherwise.
 +        const poseFrame = pose === null ? frame : pose.frame;
-+        const fillPose = pose !== null && !pose.filled;
-+        const replayPose = pose !== null && pose.filled;
++        const fillPose = pose !== null && (!pose.filled || pose.partial && !replaySkeleton);
++        const replayPose = pose !== null && !fillPose;
          // Update the nodes
 -        for (let i = 0, l = sortedNodes.length; i < l; i++) {
 +        let anyDirty = forced; // OpenWar3: see updateBoneTexture
@@ -4129,7 +4356,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -262,13 +1236,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -262,13 +1463,61 @@ class MdxModelInstance extends modelinstance_1.default {
              }
              // Recalculate and update child nodes.
              // Note that this only affects normal nodes such as instances, and not skeletal nodes.
@@ -4143,6 +4370,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
              }
          }
 +        if (fillPose) {
++            pose.partial = false;
 +            pose.filled = true; // OpenWar3 (issue #161): every node of this bucket is now sampled
 +        }
 +        // OpenWar3 (issue #161): the composed half of the cache. This instance either just
@@ -4191,7 +4419,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1383,255 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1611,255 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -4282,10 +4510,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +                group.render(this);
 +            }
 +        }
-         for (const group of model.translucentGroups) {
-             group.render(this);
-         }
-     }
++        for (const group of model.translucentGroups) {
++            group.render(this);
++        }
++    }
 +    /**
 +     * OpenWar3: a prop the occlusion fade has made see-through (`ow3Fade`), drawn as ONE pane: its
 +     * solid body goes into the depth buffer first, so what is blended after it is the outside of
@@ -4312,10 +4540,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
 +        for (const group of model.opaqueGroups) {
 +            group.render(this);
 +        }
-+        for (const group of model.translucentGroups) {
-+            group.render(this);
-+        }
-+    }
+         for (const group of model.translucentGroups) {
+             group.render(this);
+         }
+     }
 +    /**
 +     * OpenWar3: one frame of an instance the camera cannot see (Scene.update's second pass, and
 +     * the base ModelInstance.update for one in a visible cell but outside the frustum).
@@ -4449,7 +4677,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1657,21 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1885,21 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -4471,7 +4699,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1687,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1915,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -4484,7 +4712,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          return this;
      }
      /**
-@@ -436,6 +1708,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1936,12 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -4497,7 +4725,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..7e953123605dd65116605ce6941c407b
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1723,87 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1951,87 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -4673,7 +4901,7 @@ index e4ddfd497245cdbeeb2b6261bbeeb8b78441dfd0..3da51f6302c056a1d17739c4cf85ce27
          if (instance.allowParticleSpawn) {
              const emitterObject = this.emitterObject;
 diff --git a/dist/cjs/viewer/handlers/mdx/sd.js b/dist/cjs/viewer/handlers/mdx/sd.js
-index 19c4e0808e4ed2ddfbdbabd3b5c79146853434e1..3a6cf4167d3f38182a8d1600a4797661b810b2ab 100644
+index 19c4e0808e4ed2ddfbdbabd3b5c79146853434e1..8434ae6b56b2d9075c740caa23d382001950780f 100644
 --- a/dist/cjs/viewer/handlers/mdx/sd.js
 +++ b/dist/cjs/viewer/handlers/mdx/sd.js
 @@ -19,6 +19,50 @@ class SdSequence {
@@ -4727,7 +4955,19 @@ index 19c4e0808e4ed2ddfbdbabd3b5c79146853434e1..3a6cf4167d3f38182a8d1600a4797661
          const values = animation.values;
          const inTans = animation.inTans;
          const outTans = animation.outTans;
-@@ -66,9 +110,14 @@ class SdSequence {
+@@ -63,12 +107,26 @@ class SdSequence {
+             this.constant = this.values.every((value) => firstValue.every((element, index) => element === value[index]));
+         }
+     }
++    /** OpenWar3: are this clip's keys in order (a file's may not be)? Asked once. */
++    ow3Sort() {
++        const frames = this.frames;
++        let sorted = true;
++        for (let i = 1; i < frames.length && sorted; i++) {
++            sorted = frames[i] >= frames[i - 1];
++        }
++        return this.ow3Sorted = sorted;
++    }
      getValue(out, frame) {
          const frames = this.frames;
          const length = frames.length;
@@ -4743,7 +4983,31 @@ index 19c4e0808e4ed2ddfbdbabd3b5c79146853434e1..3a6cf4167d3f38182a8d1600a4797661
              return -1;
          }
          else {
-@@ -98,11 +147,36 @@ class SdSequence {
+@@ -79,6 +137,23 @@ class SdSequence {
+                 startFrameIndex = lengthLessOne;
+                 endFrameIndex = 0;
+             }
++            else if (this.ow3Sorted === undefined ? this.ow3Sort() : this.ow3Sorted) {
++                // OpenWar3: the first key past `frame`, by halving. The walk below is long on a
++                // unit's tracks, which hold up to hundreds of keys a clip, and every pose asks.
++                let lo = 1;
++                let hi = lengthLessOne;
++                while (lo < hi) {
++                    const mid = (lo + hi) >> 1;
++                    if (frames[mid] > frame) {
++                        hi = mid;
++                    }
++                    else {
++                        lo = mid + 1;
++                    }
++                }
++                startFrameIndex = lo - 1;
++                endFrameIndex = lo;
++            }
+             else {
+                 for (let i = 1; i < length; i++) {
+                     if (this.frames[i] > frame) {
+@@ -98,11 +173,36 @@ class SdSequence {
                  }
              }
              const t = ((timeBetweenFrames) == 0 ? 0 : ((frame - startFrame) / timeBetweenFrames));
@@ -4795,7 +5059,7 @@ index 84743f8b9684eabc0339e1d3df98c32ff1f0f02d..9af4b8c642a91de77f0e0ee23ed76794
  }
  exports.default = Sequence;
 diff --git a/dist/cjs/viewer/handlers/mdx/setupgeosets.js b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
-index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..e97d39243c289280167b17e4f8a956e7c40f15e9 100644
+index 7b21ffd4312a826b6f31271ec9b9838eec3fc2ed..96c903636657ef343a0c5059c13824c3f691a0c8 100644
 --- a/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 +++ b/dist/cjs/viewer/handlers/mdx/setupgeosets.js
 @@ -12,6 +12,103 @@ function setupGeosets(model, geosets) {
@@ -5300,7 +5564,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea4
          this.row = row;
      }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..0132ab2d00f9f2f9e5cf539d5fe4ff0bd10d2905 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f759dae6d4 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -6249,7 +6513,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0132ab2d00f9f2f9e5cf539d5fe4ff0b
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,27 +1249,137 @@ class War3MapViewerMap {
+@@ -692,6 +1249,108 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -6358,27 +6622,10 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0132ab2d00f9f2f9e5cf539d5fe4ff0b
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-     cornerTexture(column, row) {
--        const corners = this.corners;
--        const columns = this.columns;
--        const rows = this.rows;
--        for (let y = -1; y < 1; y++) {
--            for (let x = -1; x < 1; x++) {
--                if (column + x > 0 && column + x < columns - 1 && row + y > 0 && row + y < rows - 1) {
--                    if (this.isCliff(column + x, row + y)) {
--                        let texture = corners[row + y][column + x].cliffTexture;
--                        if (texture === 15) {
--                            texture = 1;
--                        }
--                        return this.cliffGroundIndex(texture);
--                    }
--                }
--            }
--        }
--        const corner = corners[row][column];
-+        const corners = this.corners;
-+        const columns = this.columns;
-+        const rows = this.rows;
+@@ -699,11 +1358,20 @@ class War3MapViewerMap {
+         const corners = this.corners;
+         const columns = this.columns;
+         const rows = this.rows;
 +        const corner = corners[row][column];
 +        // OpenWar3: a corner beside a cliff wears the cliff type's own ground, EXCEPT where it
 +        // belongs to a ramp: the sloped ground of a ramp's entrance is drawn in the tile the map
@@ -6386,21 +6633,24 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..0132ab2d00f9f2f9e5cf539d5fe4ff0b
 +        // (HiveWE terrain.ixx `real_tile_texture`: `romp || (cliff && !ramp)`). Without that test
 +        // every ramp lost its road: the cobbles stopped at the foot and began again at the top.
 +        const romp = this.rompFlags;
-+        for (let y = -1; y < 1; y++) {
-+            for (let x = -1; x < 1; x++) {
+         for (let y = -1; y < 1; y++) {
+             for (let x = -1; x < 1; x++) {
+-                if (column + x > 0 && column + x < columns - 1 && row + y > 0 && row + y < rows - 1) {
+-                    if (this.isCliff(column + x, row + y)) {
+-                        let texture = corners[row + y][column + x].cliffTexture;
 +                const cx = column + x;
 +                const cy = row + y;
 +                if (cx > 0 && cx < columns - 1 && cy > 0 && cy < rows - 1) {
 +                    if ((romp && romp[cy * columns + cx]) || (!corner.ramp && this.isCliff(cx, cy))) {
 +                        let texture = corners[cy][cx].cliffTexture;
-+                        if (texture === 15) {
-+                            texture = 1;
-+                        }
-+                        return this.cliffGroundIndex(texture);
-+                    }
-+                }
-+            }
-+        }
+                         if (texture === 15) {
+                             texture = 1;
+                         }
+@@ -712,7 +1380,6 @@ class War3MapViewerMap {
+                 }
+             }
+         }
+-        const corner = corners[row][column];
          // Is this corner blighted?
          if (corner.blight) {
              return this.blightTextureIndex;
@@ -6581,7 +6831,22 @@ index 797d91b4335ebc7297fff0e109c98443bd35487c..dcd50854e257464b5b16b548ccc86bf7
 +  // are translation-only and anchored on a cell corner, so this is exact on the grid.
 +  vec2 cell = (a_instancePosition.xy + a_position.xy - u_centerOffset.xy) / 128.0;
 +  float height = groundAt(cell);
-+
+ 
+-  // The bottom left corner of the map tile this vertex is on.
+-  vec2 corner = floor((a_instancePosition.xy - vec2(1.0, 0.0) - u_centerOffset.xy) / 128.0);
+-
+-  // Get the 4 closest heights in the height map.
+-  float bottomLeft = texture2D(u_heightMap, corner * u_pixel + halfPixel).a;
+-  float bottomRight = texture2D(u_heightMap, (corner + vec2(1.0, 0.0)) * u_pixel + halfPixel).a;
+-  float topLeft = texture2D(u_heightMap, (corner + vec2(0.0, 1.0)) * u_pixel + halfPixel).a;
+-  float topRight = texture2D(u_heightMap, (corner + vec2(1.0, 1.0)) * u_pixel + halfPixel).a;
+-  
+-  // Do a bilinear interpolation between the heights to get the final value.
+-  float bottom = mix(bottomRight, bottomLeft, -a_position.x / 128.0);
+-  float top = mix(topRight, topLeft, -a_position.x / 128.0);
+-  float height = mix(bottom, top, a_position.y / 128.0);
+-
+-  v_normal = a_normal;
 +  // OpenWar3: where the mesh MEETS the ground, light it as the ground. A cliff or ramp model
 +  // carries smoothed normals, so the vertex it shares with the grass leans towards its own
 +  // slope or wall (a ramp's flat border sits ~25 degrees off vertical), while the ground beside
@@ -6602,22 +6867,7 @@ index 797d91b4335ebc7297fff0e109c98443bd35487c..dcd50854e257464b5b16b548ccc86bf7
 +    float hU = groundAt(cell + vec2(0.0, 1.0));
 +    normal = vec3(hL - hR, hD - hU, 2.0);
 +  }
- 
--  // The bottom left corner of the map tile this vertex is on.
--  vec2 corner = floor((a_instancePosition.xy - vec2(1.0, 0.0) - u_centerOffset.xy) / 128.0);
--
--  // Get the 4 closest heights in the height map.
--  float bottomLeft = texture2D(u_heightMap, corner * u_pixel + halfPixel).a;
--  float bottomRight = texture2D(u_heightMap, (corner + vec2(1.0, 0.0)) * u_pixel + halfPixel).a;
--  float topLeft = texture2D(u_heightMap, (corner + vec2(0.0, 1.0)) * u_pixel + halfPixel).a;
--  float topRight = texture2D(u_heightMap, (corner + vec2(1.0, 1.0)) * u_pixel + halfPixel).a;
--  
--  // Do a bilinear interpolation between the heights to get the final value.
--  float bottom = mix(bottomRight, bottomLeft, -a_position.x / 128.0);
--  float top = mix(topRight, topLeft, -a_position.x / 128.0);
--  float height = mix(bottom, top, a_position.y / 128.0);
--
--  v_normal = a_normal;
++
 +  v_normal = normal;
    v_uv = a_uv;
    v_texture = a_instanceTexture;
@@ -7023,7 +7273,7 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..f861574df1c82d96c15778ba67dc48ea
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..37e79135954a9efc491ee316e874e517c1499294 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..c51b4ebbc1aed45e6c1c184b09e700ca31e82b39 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,8 @@ const gl_matrix_1 = require("gl-matrix");
@@ -7118,10 +7368,10 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..37e79135954a9efc491ee316e874e517
 +                        }
 +                        const owed = ow3Owed(instance, frame, ow3Clock, dt, this.ow3HiddenStride ?? 1);
 +                        instance.update(owed);
-                     }
-                 }
-             }
-         }
++                    }
++                }
++            }
++        }
 +        // OpenWar3: …and everything the camera cannot see still KEEPS TIME. Stock, an instance
 +        // outside the frustum was simply not updated: its clip stood still, `sequenceEnded`
 +        // never came, and an animation EVENT (a spawned model, a splat, an ubersplat) keyed
@@ -7151,10 +7401,10 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..37e79135954a9efc491ee316e874e517
 +                    const owed = ow3Owed(instance, frame, ow3Clock, dt, stride);
 +                    if (instance.ow3TickHidden) {
 +                        instance.ow3TickHidden(owed * instance.timeScale);
-+                    }
-+                }
-+            }
-+        }
+                     }
+                 }
+             }
+         }
 +        ow3Hidden.length = 0;
          // Sort the visible instances based on depth.
          instances.length = this.visibleInstances;
@@ -7236,8 +7486,8 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..37e79135954a9efc491ee316e874e517
 +            const leave = webgl.ow3OnLeave;
 +            webgl.ow3OnLeave = null;
 +            leave();
-         }
-     }
++        }
++    }
 +    /**
 +     * OpenWar3: the props the occlusion fade has made see-through, back to front, AFTER the rest of
 +     * the world and the fog veil. A page that wants it sets `ow3FadedProps` to a list, which
@@ -7257,11 +7507,11 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..37e79135954a9efc491ee316e874e517
 +            const leave = webgl.ow3OnLeave;
 +            webgl.ow3OnLeave = null;
 +            leave();
-+        }
-+    }
+         }
+     }
      /**
 diff --git a/dist/cjs/viewer/skeletalnode.js b/dist/cjs/viewer/skeletalnode.js
-index 2ae99b7f8f6167035bd01cf13339de280c3f402c..64281c010591f82e43696323f024f66ed5bfa6e7 100644
+index 2ae99b7f8f6167035bd01cf13339de280c3f402c..e0099cac3fbf35412fdfc418a1ef95e3508ee9a8 100644
 --- a/dist/cjs/viewer/skeletalnode.js
 +++ b/dist/cjs/viewer/skeletalnode.js
 @@ -3,6 +3,17 @@ Object.defineProperty(exports, "__esModule", { value: true });
@@ -7297,12 +7547,68 @@ index 2ae99b7f8f6167035bd01cf13339de280c3f402c..64281c010591f82e43696323f024f66e
          const localMatrix = this.localMatrix;
          const localLocation = this.localLocation;
          const localRotation = this.localRotation;
-@@ -66,7 +85,7 @@ class SkeletalNode {
+@@ -66,7 +85,53 @@ class SkeletalNode {
          const inverseWorldLocation = this.inverseWorldLocation;
          const inverseWorldRotation = this.inverseWorldRotation;
          const inverseWorldScale = this.inverseWorldScale;
 -        const parent = this.parent;
 +        const parent = ow3Parent;
++        // OpenWar3: the ordinary node — not billboarded, inheriting everything, which is nearly
++        // all of them — composed in one go. The same arithmetic as the general case below, which
++        // goes through seven calls and a local matrix nothing else reads.
++        if (!(this.billboarded || this.billboardedX || this.billboardedY || this.billboardedZ
++            || this.dontInheritTranslation || this.dontInheritRotation || this.dontInheritScaling)) {
++            const x = localRotation[0], y = localRotation[1], z = localRotation[2], w = localRotation[3];
++            const sx = localScale[0], sy = localScale[1], sz = localScale[2];
++            const ox = pivot[0], oy = pivot[1], oz = pivot[2];
++            const x2 = x + x, y2 = y + y, z2 = z + z;
++            const xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2;
++            const wx = w * x2, wy = w * y2, wz = w * z2;
++            const a0 = (1 - (yy + zz)) * sx, a1 = (xy + wz) * sx, a2 = (xz - wy) * sx;
++            const a4 = (xy - wz) * sy, a5 = (1 - (xx + zz)) * sy, a6 = (yz + wx) * sy;
++            const a8 = (xz + wy) * sz, a9 = (yz - wx) * sz, a10 = (1 - (xx + yy)) * sz;
++            const tx = localLocation[0] + ox - (a0 * ox + a4 * oy + a8 * oz);
++            const ty = localLocation[1] + oy - (a1 * ox + a5 * oy + a9 * oz);
++            const tz = localLocation[2] + oz - (a2 * ox + a6 * oy + a10 * oz);
++            const p = parent.worldMatrix;
++            const p0 = p[0], p1 = p[1], p2 = p[2], p4 = p[4], p5 = p[5], p6 = p[6], p8 = p[8], p9 = p[9], p10 = p[10];
++            const m0 = p0 * a0 + p4 * a1 + p8 * a2, m1 = p1 * a0 + p5 * a1 + p9 * a2, m2 = p2 * a0 + p6 * a1 + p10 * a2;
++            const m4 = p0 * a4 + p4 * a5 + p8 * a6, m5 = p1 * a4 + p5 * a5 + p9 * a6, m6 = p2 * a4 + p6 * a5 + p10 * a6;
++            const m8 = p0 * a8 + p4 * a9 + p8 * a10, m9 = p1 * a8 + p5 * a9 + p9 * a10, m10 = p2 * a8 + p6 * a9 + p10 * a10;
++            const m12 = p0 * tx + p4 * ty + p8 * tz + p[12], m13 = p1 * tx + p5 * ty + p9 * tz + p[13], m14 = p2 * tx + p6 * ty + p10 * tz + p[14];
++            worldMatrix[0] = m0; worldMatrix[1] = m1; worldMatrix[2] = m2; worldMatrix[3] = 0;
++            worldMatrix[4] = m4; worldMatrix[5] = m5; worldMatrix[6] = m6; worldMatrix[7] = 0;
++            worldMatrix[8] = m8; worldMatrix[9] = m9; worldMatrix[10] = m10; worldMatrix[11] = 0;
++            worldMatrix[12] = m12; worldMatrix[13] = m13; worldMatrix[14] = m14; worldMatrix[15] = 1;
++            const lx = m0 * ox + m4 * oy + m8 * oz + m12;
++            const ly = m1 * ox + m5 * oy + m9 * oz + m13;
++            const lz = m2 * ox + m6 * oy + m10 * oz + m14;
++            worldLocation[0] = lx; worldLocation[1] = ly; worldLocation[2] = lz;
++            inverseWorldLocation[0] = -lx; inverseWorldLocation[1] = -ly; inverseWorldLocation[2] = -lz;
++            const pr = parent.worldRotation;
++            const px = pr[0], py = pr[1], pz = pr[2], pw = pr[3];
++            const rx = px * w + pw * x + py * z - pz * y;
++            const ry = py * w + pw * y + pz * x - px * z;
++            const rz = pz * w + pw * z + px * y - py * x;
++            const rw = pw * w - px * x - py * y - pz * z;
++            worldRotation[0] = rx; worldRotation[1] = ry; worldRotation[2] = rz; worldRotation[3] = rw;
++            inverseWorldRotation[0] = -rx; inverseWorldRotation[1] = -ry; inverseWorldRotation[2] = -rz; inverseWorldRotation[3] = rw;
++            const ps = parent.worldScale;
++            const cx = ps[0] * sx, cy = ps[1] * sy, cz = ps[2] * sz;
++            worldScale[0] = cx; worldScale[1] = cy; worldScale[2] = cz;
++            inverseWorldScale[0] = 1 / cx; inverseWorldScale[1] = 1 / cy; inverseWorldScale[2] = 1 / cz;
++            return;
++        }
          let computedLocation;
          let computedRotation;
          let computedScaling;
+@@ -108,6 +173,9 @@ class SkeletalNode {
+                 rotationHeap2[0] = -localRotation[0];
+                 rotationHeap2[1] = -localRotation[1];
+                 rotationHeap2[2] = -localRotation[2];
++                // OpenWar3: …all four of it. Unwritten, w was whatever the last axis-billboarded
++                // node left in the heap, so a node's facing hung on what was composed before it.
++                rotationHeap2[3] = localRotation[3];
+                 gl_matrix_1.quat.mul(rotationHeap2, rotationHeap2, parent.inverseWorldRotation);
+                 gl_matrix_1.vec3.transformQuat(cameraRayHeap, scene.camera.billboardedVectors[6], rotationHeap2);
+                 if (billboardedX) {

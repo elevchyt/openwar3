@@ -210,6 +210,18 @@ units on the brawl's 16 models and ≤0.001 on the stock heroes and buildings (t
 "How to verify a change here" below). A cross-fade between two clips still samples for itself, as
 it always did, so transitions are untouched.
 
+**The pose kernel.** Composing a bucket's skeleton no longer walks the model's nodes. Each clip of a
+model gets a flat PLAN once (`ow3ClipPlan`): the nodes the clip never moves are composed then, and a
+new pose runs only the moving ones, straight into the bone array (`ow3FillSkeleton`). The subtrees an
+instance redoes for itself (billboards, own clocks) sample only their moving channels. Key search is
+binary. `render-pose-kernel-test.cjs` holds it against the old walk (gap 0 on 27 models), and
+`__OW3_VIDEO__.noPoseKernel = true` puts the walk back for a measurement. In a 300-body Test of
+Balance fight on a GTX 1650 (alternate frames, one page) animation went from 5.8 / 5.7 / 7.4 ms to
+5.1 / 5.0 / 6.2, and with the GL state cache the fight went from 76 to 84 fps.
+
+Writing it found a fault upstream: an AXIS-billboarded node left the `w` of its scratch rotation as
+the last node had set it, so its facing depended on what was composed before it. It is set now.
+
 **Low's distance LOD.** Since the rate costs nothing either way, Low earns its place another way:
 a unit farther from the camera's focus than `POSE_LOD_RADIUS` × the camera distance (0.35, about
 the middle half of the screen) refreshes its pose at most every 1/15 s of its own clock and wears

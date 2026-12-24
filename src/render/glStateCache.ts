@@ -1,12 +1,14 @@
 // A WebGL state cache: the match's context answers a call that would set state to what it
-// already is by doing nothing (render/mobilePerf.ts — the Android app's).
+// already is by doing nothing.
 //
 // Measured on a 4-player melee start (Twisted Meadows, ~240 draws a frame): ~7,900 GL calls a
 // frame, and of those 98% of uniform1f, ~100% of uniform1i/uniform2f/texParameteri, 93% of
 // enable, 96% of depthMask and 86% of uniform4fv set what was already set — the viewer re-binds
-// every material in full for every batch. On a desktop that is free; in an Android WebView every
+// every material in full for every batch. It was written for the Android app: in a WebView every
 // call is serialised into the command buffer and decoded again on the GPU thread, which was 57%
-// busy at 36 fps and would have been the wall at 60.
+// busy at 36 fps and would have been the wall at 60. A desktop gains far less (about 1 fps in 76, in a 300-body fight
+// on a GTX 1650), but the calls are as redundant there and the picture is the same, so every
+// platform has it.
 //
 // Only calls whose effect is fully known are filtered, and every one is still made when its
 // value differs:
@@ -17,6 +19,10 @@
 // Buffers, vertex attributes, programs and framebuffers pass straight through.
 
 type Gl = WebGLRenderingContext & Record<string, unknown>;
+
+/** Never the same twice, across contexts and re-installs: a location remembers which one its
+ *  value was written under. */
+let generation = 0;
 
 /** Install the cache on `gl`. Idempotent. Must run AFTER anything else that replaces the
  *  context's methods (render/webgl2Compat.ts), so it filters the calls as the page makes them. */
@@ -29,7 +35,7 @@ export function installGlStateCache(gl: WebGLRenderingContext): void {
   const installed: Array<[string, unknown]> = [];
   const own = (name: string): void => void installed.push([name, g[name]]);
   (globalThis as { ow3GlCache?: (on: boolean) => void }).ow3GlCache = (on: boolean): void => {
-    if (on) return;
+    if (on) return installGlStateCache(gl);
     for (const [name, prev] of installed) g[name] = prev;
     g.__ow3StateCache = false;
   };
@@ -39,7 +45,7 @@ export function installGlStateCache(gl: WebGLRenderingContext): void {
   // to): a property read is far cheaper than a Map lookup, and nothing is allocated per call.
   // `gen` is bumped by a link or delete (below), which forgets them all at once.
   type Loc = WebGLUniformLocation & { _g?: number; _a?: number; _b?: number; _c?: number; _d?: number; _v?: Float32Array | Int32Array };
-  let gen = 1;
+  let gen = ++generation;
   const s1 = (name: string): void => {
     const real = (g[name] as (l: unknown, a: number) => void).bind(gl);
     own(name);
@@ -143,13 +149,13 @@ export function installGlStateCache(gl: WebGLRenderingContext): void {
     const real = (g[name] as (...a: unknown[]) => void).bind(gl);
     own(name);
     g[name] = (...a: unknown[]): void => {
-      gen++;
+      gen = ++generation;
       real(...a);
     };
   }
 
   // --- textures -------------------------------------------------------------------------------
-  let unit: number = gl.TEXTURE0;
+  let unit = gl.getParameter(gl.ACTIVE_TEXTURE) as number; // the viewer has loaded textures by now
   const bound = new Map<number, WebGLTexture | null>(); // (unit << 16 | target) → texture
   const params = new WeakMap<WebGLTexture, Map<number, number>>();
   const key = (target: number): number => ((unit - gl.TEXTURE0) << 16) | (target & 0xffff);

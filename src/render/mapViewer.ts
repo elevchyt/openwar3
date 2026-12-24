@@ -2378,8 +2378,8 @@ export class MapViewerScene {
     // The menu already built a SoundBoard (and with it the page's one AudioContext) to play
     // its theme and its wind — take that same one into the match rather than opening a second.
     this.sounds = shared ?? new SoundBoard(vfs);
-    // A phone filters the GL calls that change nothing (render/glStateCache.ts).
-    if (mobilePerf()) installGlStateCache((viewer as unknown as { gl: WebGLRenderingContext }).gl);
+    // The GL calls that change nothing are not made (render/glStateCache.ts).
+    installGlStateCache((viewer as unknown as { gl: WebGLRenderingContext }).gl);
     this.strings = loadCommandStrings(tables); // the console's refusal lines, out of the archive
     this.setupKeyboardLock();
     // When the unit shown in the portrait speaks, mouth it on the 3D bust. Also
