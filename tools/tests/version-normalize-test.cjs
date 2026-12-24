@@ -28,7 +28,7 @@ if (!installs.length) { console.log("skip  no installs named (see the header)");
 if (!fs.existsSync(path.join(REF, "Units", "UnitBalance.slk"))) { console.log("skip  no extracted 1.30.4 install (pnpm data:extract)"); process.exit(0); }
 
 fs.mkdirSync(BUILD, { recursive: true });
-fs.writeFileSync(path.join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 if (!fs.existsSync(path.join(BUILD, "src", "vfs", "normalize.js")) || process.argv.includes("--build")) {
   execFileSync("npx", ["tsc", "-p", "tools/tsconfig.sim.json"], { cwd: REPO, stdio: "inherit" });
 }

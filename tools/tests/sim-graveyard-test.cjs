@@ -10,7 +10,7 @@
 // Run: node tools/tests/sim-graveyard-test.cjs   (after `tsc -p tools/tsconfig.sim.json`)
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 

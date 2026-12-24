@@ -9,7 +9,7 @@
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build", "src");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { buildInterpreter } = require(join(BUILD, "jass", "headless.js"));
 const { MapScreens, MapScreenView } = require(join(BUILD, "game", "mapScreen.js"));
 const { frameModel } = require(join(BUILD, "compat", "frames.js"));

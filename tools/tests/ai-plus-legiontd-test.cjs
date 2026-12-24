@@ -8,7 +8,7 @@
 // paces and the fight's shape are OURS.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...f) => require(join(REPO, ".sim-build", "src", ...f));
 const M = B("ai", "plus", "legion-td", "map.js");
 const { readCall, ecoLine, plural, sentLines, leakLines } = B("ai", "plus", "legion-td", "chat.js");

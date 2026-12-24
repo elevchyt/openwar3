@@ -20,11 +20,11 @@
 //
 // Run: pnpm jass:test
 const { join } = require("node:path");
-const { readFileSync, writeFileSync } = require("node:fs");
+const { readFileSync } = require("node:fs");
 const { requireInstallScripts } = require("../jass-install-scripts.cjs");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".jass-build", "src", "jass");
-writeFileSync(join(REPO, ".jass-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".jass-build"));
 const { buildInterpreter } = require(join(BUILD, "headless.js"));
 
 const SCRIPTS = requireInstallScripts("common.j", "Blizzard.j");

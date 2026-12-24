@@ -21,7 +21,7 @@
 const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { EditionDataSource } = require(join(REPO, ".sim-build", "src", "vfs", "edition.js"));
 const { setEdition, isRoc, ROC_DATA_SET, setMapDataSet, mapDataSet, mapKind, dataSetFolder } = require(join(REPO, ".sim-build", "src", "data", "edition.js"));
 const { loadUnitRegistry } = require(join(REPO, ".sim-build", "src", "data", "units.js"));

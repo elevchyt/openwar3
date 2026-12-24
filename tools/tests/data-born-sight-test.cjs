@@ -5,7 +5,7 @@
 // dungeon from the first second.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { bornSight } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
 
 let failed = 0;

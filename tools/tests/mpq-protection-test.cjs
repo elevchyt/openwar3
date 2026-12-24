@@ -258,7 +258,7 @@ console.log("\n10. a name with a leading backslash (Angel Arena Allstars)");
   const { join } = require("node:path");
   const fs = require("node:fs");
   const REPO = join(__dirname, "..", "..");
-  fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+  require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
   const { MpqDataSource } = require(join(REPO, ".sim-build", "src", "vfs", "mpq.js"));
   const a = new Archive();
   const led = Uint8Array.from({ length: 300 }, (_, i) => (i * 3) & 0xff);

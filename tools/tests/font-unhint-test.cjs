@@ -13,7 +13,7 @@
 // Run: pnpm sim:test (or tsc -p tools/tsconfig.sim.json && node tools/tests/font-unhint-test.cjs)
 const { join, resolve } = require("node:path");
 const REPO = resolve(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { unhintTrueType } = require(join(REPO, ".sim-build", "src", "ui", "unhintFont.js"));
 
 let failed = 0;

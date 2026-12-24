@@ -14,7 +14,7 @@ const { readFileSync } = require("node:fs");
 const { requireInstallScripts } = require("../jass-install-scripts.cjs");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".jass-build", "src", "jass");
-require("node:fs").writeFileSync(join(REPO, ".jass-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".jass-build"));
 const { buildInterpreter } = require(join(BUILD, "headless.js"));
 
 const SCRIPTS = requireInstallScripts("common.j", "Blizzard.j");

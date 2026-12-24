@@ -7,7 +7,7 @@
 const { join } = require("node:path");
 const { existsSync, readFileSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { parseMapSkin, setMapSkinOverlay, mapSkinOverlay, mapErrorString, OverlaidStrings } = B("data", "mapSkin.js");
 const { wc3ToHtml } = B("ui", "wc3Text.js");

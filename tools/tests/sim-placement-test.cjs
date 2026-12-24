@@ -11,7 +11,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { footprintBuildable, stampFootprint } = require(join(REPO, ".sim-build", "src", "sim", "destructibles.js"));
 

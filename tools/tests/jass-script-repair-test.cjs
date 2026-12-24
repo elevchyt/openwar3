@@ -7,7 +7,7 @@
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".jass-build", "src");
-require("node:fs").writeFileSync(join(REPO, ".jass-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".jass-build"));
 const { buildInterpreter } = require(join(BUILD, "jass", "headless.js"));
 const { repairMapScript } = require(join(BUILD, "compat", "scriptRepairs.js"));
 

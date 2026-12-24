@@ -27,7 +27,7 @@ const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { requireInstallScripts } = require("../jass-install-scripts.cjs");
 const REPO = join(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { Interpreter } = B("jass", "interpreter.js");
 const { Runtime } = B("jass", "runtime.js");

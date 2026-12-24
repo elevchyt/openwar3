@@ -9,7 +9,7 @@
 // package.json to be loadable — same trick as tools/tests/jass-corpus-test.cjs.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 
 // SimWorld only needs a pathing grid it never walks for this; targetError touches nothing else.

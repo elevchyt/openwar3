@@ -13,10 +13,9 @@
 // (an altered melee map, the "ATR" maps) — and granted on a melee skirmish seat that asked.
 //
 // Run: pnpm sim:test
-const { writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { armAiSeats, pickAi } = require(join(REPO, ".sim-build", "src", "game", "aiSeating.js"));
 
 let failed = 0;

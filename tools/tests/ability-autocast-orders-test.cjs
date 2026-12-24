@@ -13,7 +13,7 @@
 const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { loadAbilityRegistry, isStance } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 
 const EXTRACT = join(REPO, "Warcraft III", "ExtractedData", "merged");

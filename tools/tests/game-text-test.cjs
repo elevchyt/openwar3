@@ -9,7 +9,7 @@ const { join } = require("node:path");
 const { readFileSync, readdirSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build");
-require("node:fs").writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { decodeGameText, encodeGameText } = require(join(BUILD, "src", "vfs", "gameText.js"));
 const { patchTable } = require(join(BUILD, "src", "patches", "tables.js"));
 const { norm } = require(join(BUILD, "src", "ui", "mapSearch.js"));

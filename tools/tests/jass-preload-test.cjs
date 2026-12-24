@@ -13,7 +13,7 @@
 // …and ours: the sandbox around a map's path, a host's pass for another seat touching no file, and
 // a replay answering from its record and writing nothing.
 
-const { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 
@@ -23,7 +23,7 @@ if (!existsSync(join(BUILD, 'jass', 'headless.js'))) {
   console.error('Build first:  npx tsc -p tools/tsconfig.jass.json');
   process.exit(2);
 }
-writeFileSync(join(REPO, '.jass-build', 'package.json'), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, '.jass-build'));
 const { buildInterpreter } = require(join(BUILD, 'jass', 'headless.js'));
 const { createLuaMapScript } = require(join(BUILD, 'compat', 'lua', 'host.js'));
 const { PreloadDisk, mapDataPath } = require(join(BUILD, 'game', 'preloadFiles.js'));

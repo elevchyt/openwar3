@@ -7,7 +7,7 @@
 // buttons, the race's tech tree, the units on screen — using the game's own names.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { Lexicon, parse, describe, stem } = require(join(REPO, ".sim-build", "src", "voice", "parser.js"));
 
 let fails = 0;

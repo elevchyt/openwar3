@@ -12,7 +12,7 @@
 // Needs no game data: the few common.j constants it uses are declared here with common.j's own
 // numbers, and the engine is a stand-in.
 
-const { existsSync, writeFileSync } = require('node:fs');
+const { existsSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 
 const REPO = resolve(__dirname, '..', '..');
@@ -21,7 +21,7 @@ if (!existsSync(join(BUILD, 'headless.js'))) {
   console.error('Build first:  npx tsc -p tools/tsconfig.jass.json');
   process.exit(2);
 }
-writeFileSync(join(REPO, '.jass-build', 'package.json'), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, '.jass-build'));
 const { buildInterpreter } = require(join(BUILD, 'headless.js'));
 
 let failures = 0;

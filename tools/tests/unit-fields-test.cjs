@@ -24,9 +24,9 @@
 //
 // Run: pnpm sim:test
 const { join } = require("node:path");
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 
 const { UNIT_SETTERS, UNIT_DEFERRED_FIELDS, UNIT_FIELD_NOTES, applyMapUnitData } =
   require(join(REPO, ".sim-build", "src", "data", "objectData.js"));

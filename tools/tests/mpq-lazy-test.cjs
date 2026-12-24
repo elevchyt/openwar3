@@ -5,9 +5,9 @@
 // Run: pnpm sim:test. More archives (a map, an install's War3.mpq) may be named:
 //   node tools/tests/mpq-lazy-test.cjs "Warcraft III/Maps/(2)EchoIsles.w3x"
 const { join } = require("node:path");
-const { readFileSync, writeFileSync } = require("node:fs");
+const { readFileSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { syncRangeFile } = require(join(REPO, ".sim-build", "src", "assets", "syncRange.js"));
 const mpqMod = require("mdx-m3-viewer/dist/cjs/parsers/mpq");
 const Archive = (mpqMod.default ?? mpqMod).Archive;

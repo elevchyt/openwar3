@@ -9,7 +9,7 @@
 // None of the weights are Warcraft III's or the map's; this pins OUR ruling.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (f) => require(join(REPO, ".sim-build", "src", "ai", "plus", "test-of-balance", f));
 const { isBalanceScript, BALANCE_SCRIPT_MARKERS, isHeroSeat, plain, hazardOf, insideWall, WALL_WARN } = B("map.js");
 const { scoreReward, chooseReward, abilityTaste, isAbilityReward, isLearnReward, raisesDifficulty, BUILDS, rewardItem } = B("rewards.js");

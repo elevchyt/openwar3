@@ -9,7 +9,7 @@ const { join } = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 const REPO = join(__dirname, "..", "..");
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 
 let failed = 0;
 function check(what, got, want) {

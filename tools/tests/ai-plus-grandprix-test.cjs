@@ -37,7 +37,7 @@
 // live match has both; docs/grand-prix-ai.md "Verified" is that half.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const H = require("../grandprix-harness.cjs");
 const map = require(join(REPO, ".sim-build", "src", "ai", "plus", "azeroth-grand-prix", "map.js"));
 const routes = require(join(REPO, ".sim-build", "src", "ai", "plus", "azeroth-grand-prix", "route.js"));

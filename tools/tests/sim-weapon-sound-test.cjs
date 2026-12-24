@@ -29,7 +29,7 @@
 const { join } = require("node:path");
 const { existsSync, readFileSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { syncPrimaryWeapon, UnitRegistry } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
 
 let failures = 0;

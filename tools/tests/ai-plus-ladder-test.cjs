@@ -35,10 +35,10 @@
 // `tableForEdition` off the `Melee_V0\Units\*Func.txt` profiles, exactly as `ComputerPlusAi.add`
 // does when the client is on RoC. Part one is our own plan logic and is the same in both.
 const { join } = require("node:path");
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync } = require("node:fs");
 
 const REPO = join(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { buildPlan, buildableMix, harvestPlan } = require(join(REPO, ".sim-build", "src", "ai", "plus", "plan.js"));
 const { PLUS_RACES, tableForEdition, tableForDifficulty } = require(join(REPO, ".sim-build", "src", "ai", "plus", "races.js"));
 const EDITION = process.env.OW3_EDITION === "roc" ? "roc" : "tft";

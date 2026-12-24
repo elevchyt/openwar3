@@ -10,7 +10,7 @@
 const { join } = require("node:path");
 const zlib = require("node:zlib");
 const BUILD = join(__dirname, "..", "..", ".w3g-build");
-require("node:fs").writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { parseW3g, rawcode, isOrderId, isNoObject, W3gError } = require(join(BUILD, "src", "w3g", "index.js"));
 const { decodeSettings } = require(join(BUILD, "src", "w3g", "setup.js"));
 const { emptyCoverage, addReplay, totals, classify } = require(join(BUILD, "src", "w3g", "coverage.js"));

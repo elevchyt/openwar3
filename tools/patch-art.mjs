@@ -21,6 +21,7 @@
 //   node tools/patch-art.mjs            (writes src/patches/art.ts)
 //   node tools/patch-art.mjs --check    (fails if art.ts is stale)
 
+import { commonjsBuild } from "./commonjs-build.cjs";
 import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,7 +104,7 @@ const BUILD = join(REPO, ".sim-build");
 if (!existsSync(join(BUILD, "src", "assets", "blpEncode.js"))) {
   execFileSync("npx", ["tsc", "-p", "tools/tsconfig.sim.json"], { cwd: REPO, stdio: "inherit" });
 }
-writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+commonjsBuild(BUILD);
 const { encodeBlp: encodeRgba } = createRequire(import.meta.url)(join(BUILD, "src", "assets", "blpEncode.js"));
 const encodeBlp = (img) => Buffer.from(encodeRgba({ width: img.width, height: img.height, data: img.rgba }));
 

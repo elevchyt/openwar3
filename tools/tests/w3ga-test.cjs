@@ -7,7 +7,7 @@ const { join } = require("node:path");
 const { writeFileSync, mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const BUILD = join(__dirname, "..", "..", ".w3g-build");
-writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { W3gaWriter, parseW3ga, unitLosses, heroDeaths, rawcode, W3gaError } = require(join(BUILD, "src", "w3g", "w3ga.js"));
 const { Section, SIZE } = require("../replay-converter/observe.cjs");
 

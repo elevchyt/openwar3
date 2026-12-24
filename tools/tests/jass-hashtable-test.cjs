@@ -15,7 +15,7 @@ if (!existsSync(join(BUILD, 'headless.js'))) {
   console.error('Build first:  npx tsc -p tools/tsconfig.jass.json');
   process.exit(2);
 }
-require('node:fs').writeFileSync(join(REPO, '.jass-build', 'package.json'), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, '.jass-build'));
 const { buildInterpreter } = require(join(BUILD, 'headless.js'));
 
 let failures = 0;

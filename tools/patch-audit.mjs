@@ -29,6 +29,7 @@
 // Text keys (Name, Tip, Ubertip, …) are never compared: a patch's words are ours by rule, and
 // half the community copies are Chinese anyway.
 
+import { commonjsBuild } from "./commonjs-build.cjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -39,7 +40,7 @@ const require = createRequire(import.meta.url);
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUILD = path.join(REPO, ".sim-build");
 if (!process.argv.includes("--no-build")) execFileSync("npx", ["tsc", "-p", "tools/tsconfig.sim.json"], { cwd: REPO, stdio: "inherit" });
-fs.writeFileSync(path.join(BUILD, "package.json"), '{"type":"commonjs"}');
+commonjsBuild(BUILD);
 const { patchTable } = require(path.join(BUILD, "src", "patches", "tables.js"));
 const { compareVersions } = require(path.join(BUILD, "src", "patches", "index.js"));
 const { MappedData } = require(path.join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "utils", "mappeddata.js"));

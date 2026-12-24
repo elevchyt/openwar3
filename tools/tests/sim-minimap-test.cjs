@@ -13,7 +13,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { VisionSet } = require(join(REPO, ".sim-build", "src", "game", "viewpoint.js"));
 const { minimapDots, hiddenFor, CreepCamps, minimapIcons, ICON_GOLD_MINE, ICON_NEUTRAL_BUILDING, dotsFromSnapshot } = require(join(REPO, ".sim-build", "src", "game", "minimapView.js"));
 const { snapshotFor } = require(join(REPO, ".sim-build", "src", "game", "snapshot.js"));

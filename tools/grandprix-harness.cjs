@@ -33,7 +33,7 @@ const CARTS = new Set(["h000", "h002", "h004", "h008"]);
 const PICK_CARTS = new Set(["h001", "h007", "h009", "h00B"]);
 
 function boot({ seats, seed = 7 }) {
-  require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+  require("./commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
   const { SimWorld } = B("sim", "world.js");
   const { PathingGrid, PathingFlag, parseWpm } = B("sim", "pathing.js");
   const { parseW3E } = B("world", "terrain.js");

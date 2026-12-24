@@ -17,7 +17,7 @@
 const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { SimWorld, weaponsFromDef, ghosting } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { stampFootprint } = require(join(REPO, ".sim-build", "src", "sim", "destructibles.js"));

@@ -14,7 +14,7 @@ const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build", "src");
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { normalizeCommonJ, normalizeBlizzardJ, legacyBlizzardChunk } = require(join(BUILD, "jass", "scriptShape.js"));
 const { CONSTANTS_1304, BJ_GLOBALS_1304, NATIVES_1304, TYPES_1304 } = require(join(BUILD, "jass", "scriptShapeData.js"));
 const { legacyBjMissing } = require(join(BUILD, "compat", "legacyBj.js"));

@@ -10,7 +10,7 @@
 //
 // Reads only the developer's own local install (gitignored; zero shipped assets).
 
-const { readFileSync, existsSync, writeFileSync } = require('node:fs');
+const { readFileSync, existsSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 
 const REPO = resolve(__dirname, '..', '..');
@@ -19,7 +19,7 @@ if (!existsSync(join(BUILD, 'compat', 'blzFields.js'))) {
   console.error('Build first:  npx tsc -p tools/tsconfig.jass.json');
   process.exit(2);
 }
-writeFileSync(join(REPO, '.jass-build', 'package.json'), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, '.jass-build'));
 const { buildInterpreter } = require(join(BUILD, 'jass', 'headless.js'));
 const { COMPAT_PRELUDE } = require(join(BUILD, 'compat', 'prelude.js'));
 const { UNIT_INTEGER_FIELDS, UNIT_REAL_FIELDS, UNIT_BOOLEAN_FIELDS, fieldConstantsJass } = require(join(BUILD, 'compat', 'blzFields.js'));

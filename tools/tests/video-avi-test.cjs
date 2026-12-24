@@ -10,7 +10,7 @@
 const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { readAvi, vp9IsKey, parseSrt } = require(join(REPO, ".sim-build", "src", "video", "avi.js"));
 
 let failed = 0;

@@ -12,7 +12,7 @@
 // Run: pnpm sim:test (after `tsc -p tools/tsconfig.sim.json`)
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { DirectChannel } = require(join(REPO, ".sim-build", "src", "net", "directLink.js"));
 
 let failed = 0;

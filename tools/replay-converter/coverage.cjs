@@ -11,7 +11,7 @@ const { join, basename } = require("node:path");
 const { readFileSync, readdirSync, statSync, writeFileSync } = require("node:fs");
 const zlib = require("node:zlib");
 const BUILD = join(__dirname, "..", "..", ".w3g-build");
-writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { parseW3g, rawcode, isOrderId } = require(join(BUILD, "src", "w3g", "index.js"));
 const { emptyCoverage, addReplay, report, totals } = require(join(BUILD, "src", "w3g", "coverage.js"));
 

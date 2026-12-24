@@ -15,7 +15,6 @@
 //     Doodads\Cinematic\ArthasIllidanFight\ArthasIllidanFight.mdl, a model played in-engine.
 //     That single row is why `CampaignEntry.playable` exists.
 
-const { writeFileSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { openInstall } = require('../install.cjs');
 
@@ -28,7 +27,7 @@ const MpqArchive = (mpqMod.default ?? mpqMod).Archive;
 
 // The parser under test, compiled to CommonJS by tools/tsconfig.campaign.json — the same way
 // the sim tests run engine TypeScript headlessly (`pnpm campaign:test` does both steps).
-writeFileSync(join(REPO, '.campaign-build', 'package.json'), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, '.campaign-build'));
 const { parseCampaigns, campaignRows } = require(join(REPO, '.campaign-build', 'src', 'data', 'campaigns.js'));
 
 main().catch((err) => { console.error(err); process.exit(1); });

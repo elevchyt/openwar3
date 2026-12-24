@@ -17,7 +17,7 @@
 // Nothing here is Warcraft III's except what map.ts cites from the map itself.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const chat = require(join(REPO, ".sim-build", "src", "ai", "plus", "extreme-candy-war", "chat.js"));
 const map = require(join(REPO, ".sim-build", "src", "ai", "plus", "extreme-candy-war", "map.js"));
 

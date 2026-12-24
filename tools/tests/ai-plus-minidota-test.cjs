@@ -8,7 +8,7 @@
 // are OURS.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...f) => require(join(REPO, ".sim-build", "src", ...f));
 const { soloSeats, isMiniDotaScript, MINI_DOTA_FUNCTIONS, MINI_DOTA_SEATS, sideOf, enemySide, WEST, EAST } = B("ai", "plus", "mini-dota", "map.js");
 const { worth, suits, drinkOf, isSalve, isClarity, isLumber, pressOf, teaches } = B("ai", "plus", "mini-dota", "items.js");

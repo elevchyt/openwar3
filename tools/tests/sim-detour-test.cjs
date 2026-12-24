@@ -16,7 +16,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { PathingGrid, PathingFlag } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { findPath, beginPath, PathScratch, pathExpansionsSpent, PATH_FLOOR_EXPANSIONS } = require(join(REPO, ".sim-build", "src", "sim", "pathfind.js"));
 const { SimWorld, withoutLoops } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));

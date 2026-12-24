@@ -12,8 +12,9 @@
 // notices.
 //
 // Run: pnpm loopback:test
+import { commonjsBuild } from "../commonjs-build.cjs";
 import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { LoopbackRelay, tick } from "../loopback.mjs";
 import { PROTOCOL_VERSION as RELAY_PROTOCOL } from "../../server/rooms.mjs";
 
@@ -31,7 +32,7 @@ const CLIENT_PROTOCOL = (() => {
 // .sim-build alongside the sim. `pnpm relay:test` runs that compile first (it needs no game
 // data); run it, or `pnpm sim:test`, before this file. The package is `"type": "module"`, so the
 // CommonJS output needs its own marker — the .cjs tests write the same one.
-writeFileSync(join(process.cwd(), ".sim-build", "package.json"), '{"type":"commonjs"}');
+commonjsBuild(join(process.cwd(), ".sim-build"));
 const { CommandRouter, commandMessage, accepted } = await import(
   "file://" + join(process.cwd(), ".sim-build", "src", "net", "commandLink.js")
 );

@@ -18,7 +18,7 @@
 // computer that talks (docs/computer-plus.md) — so this pins OUR ruling.
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const {
   readAllyCall, namedColour, namedRace, namedPlayer, playerNames, plural, switchLine, openerLine,
   attackLine,

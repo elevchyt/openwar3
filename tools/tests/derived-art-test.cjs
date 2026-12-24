@@ -15,7 +15,7 @@ const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build");
-fs.writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 globalThis.ImageData ??= class { constructor(w, h) { this.width = w; this.height = h; this.data = new Uint8ClampedArray(w * h * 4); } };
 const { DerivedArtDataSource, passiveFromCommand } = require(join(BUILD, "src", "vfs", "derivedArt.js"));
 const { PatchDataSource } = require(join(BUILD, "src", "vfs", "patch.js"));

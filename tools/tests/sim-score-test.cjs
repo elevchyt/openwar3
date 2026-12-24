@@ -16,7 +16,7 @@ const fs = require("node:fs");
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build");
-fs.writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { SimWorld } = require(join(BUILD, "src", "sim", "world.js"));
 const { PathingGrid } = require(join(BUILD, "src", "sim", "pathing.js"));
 const { MatchStats, techPercent, HERO_KILL_VALUE } = require(join(BUILD, "src", "sim", "matchStats.js"));

@@ -25,7 +25,7 @@
 const { join } = require("node:path");
 const { existsSync, readFileSync, readdirSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const {
   CELL, CAMERA_MARGIN, isBoundaryTile, boundaryCorners, playableRect, cameraBoundsOf, parseW3E, scriptMinimapFrame,
 } = require(join(REPO, ".sim-build", "src", "world", "terrain.js"));

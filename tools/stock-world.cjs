@@ -17,11 +17,7 @@ function openStockWorld({ edition = "tft", dataSet = "melee" } = {}) {
   if (!fs.existsSync(join(EXTRACT, "Units", "AbilityData.slk"))) return null;
   // Only where it is missing: several of these run at once, and one rewriting it emptied it under
   // another's require.
-  const pkg = join(BUILD, "package.json");
-  if (!fs.existsSync(pkg)) {
-    fs.writeFileSync(`${pkg}.${process.pid}`, '{"type":"commonjs"}');
-    fs.renameSync(`${pkg}.${process.pid}`, pkg);
-  }
+  require("./commonjs-build.cjs").commonjsBuild(BUILD);
   const load = (...p) => require(join(BUILD, "src", ...p));
   const { PatchDataSource } = load("vfs", "patch.js");
   const { EditionDataSource } = load("vfs", "edition.js");

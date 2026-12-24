@@ -17,7 +17,7 @@
 const { join, resolve } = require("node:path");
 const zlib = require("node:zlib");
 const REPO = resolve(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { loadProfile, backfillStrings } = require(join(REPO, ".sim-build", "src", "data", "reforgedProfiles.js"));
 const bz = require("mdx-m3-viewer/dist/cjs/parsers/mpq/bzip2.js");
 const bunzip = bz.default ?? bz;

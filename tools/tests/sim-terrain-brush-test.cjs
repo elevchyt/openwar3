@@ -11,7 +11,7 @@
 const { join } = require("node:path");
 const { existsSync, readFileSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { brushPoints, parseCellRarity, pickCell } = require(join(REPO, ".sim-build", "src", "render", "terrainBrush.js"));
 
 let failed = 0;

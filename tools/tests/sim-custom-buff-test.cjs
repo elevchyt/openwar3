@@ -14,7 +14,7 @@
 const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { loadAbilityRegistry } = B("data", "abilities.js");
 const { applyMapBuffData, applyMapAbilityData, rebuffAbilities } = B("data", "objectData.js");

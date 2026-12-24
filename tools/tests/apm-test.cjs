@@ -10,7 +10,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { SimWorld } = B("sim", "world.js");
 const { PathingGrid } = B("sim", "pathing.js");

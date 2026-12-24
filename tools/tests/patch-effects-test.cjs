@@ -13,7 +13,7 @@ const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build");
-fs.writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { PatchDataSource } = require(join(BUILD, "src", "vfs", "patch.js"));
 const { EditionDataSource } = require(join(BUILD, "src", "vfs", "edition.js"));
 const { setMapDataSet, setEdition } = require(join(BUILD, "src", "data", "edition.js"));

@@ -23,7 +23,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { hopeless, despair, goneShare, goneCount, teamLost, DESPAIR, CONCEDE_AT, WORKER_ECONOMY, ARMY_REMNANT, CONCEDE_NOT_BEFORE, LEAVE_AFTER, HERO_DEATHS_BEHIND, FIRST_HERO_LEVELS_BEHIND } = require(join(REPO, ".sim-build", "src", "ai", "plus", "chatter.js"));
 const { PLUS_EASY, PLUS_NORMAL, PLUS_INSANE } = require(join(REPO, ".sim-build", "src", "ai", "plus", "profile.js"));
 

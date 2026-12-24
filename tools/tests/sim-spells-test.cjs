@@ -8,7 +8,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { SPELL_HANDLERS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
 // The REAL Targets Allowed predicate (src/sim/targeting.ts), not a stub of it — a spell's
 // target sweep is filtered by its own `targs1`, so the tests must read the same table.

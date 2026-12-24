@@ -16,7 +16,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { AiPlayer } = require(join(REPO, ".sim-build", "src", "ai", "aiPlayer.js"));
 
 let failed = 0;

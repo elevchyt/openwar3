@@ -18,7 +18,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { TechRegistry } = require(join(REPO, ".sim-build", "src", "data", "techtree.js"));
 const { parseMapMisc } = require(join(REPO, ".sim-build", "src", "data", "mapMisc.js"));
 const { applyMapEquivalents, applyMapTechData } = require(join(REPO, ".sim-build", "src", "data", "objectData.js"));

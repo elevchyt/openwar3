@@ -10,7 +10,7 @@
 // Run: pnpm test (sim suite, tools/tests.mjs)
 const { join } = require("node:path");
 const BUILD = join(__dirname, "..", "..", ".w3g-build");
-require("node:fs").writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { ReplayDriver } = require(join(BUILD, "src", "w3g", "driver.js"));
 const { buildTimeline } = require(join(BUILD, "src", "w3g", "timeline.js"));
 

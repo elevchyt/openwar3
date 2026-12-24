@@ -10,7 +10,7 @@
 // The MPQ side is the same four-archive, patch-wins mount src/vfs/loader.ts does, wrapped in
 // the same DataSource shape, so a caller never asks which era the install is from.
 
-const { readFileSync, readdirSync, existsSync, statSync, openSync, readSync, writeFileSync } = require('node:fs');
+const { readFileSync, readdirSync, existsSync, statSync, openSync, readSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 
 const REPO = resolve(__dirname, '..');
@@ -78,7 +78,7 @@ function collectCascFiles(dir) {
 
 /** The compiled engine modules. Written on demand so the caller only needs `tsc -p`. */
 function engine() {
-  writeFileSync(join(BUILD, 'package.json'), '{"type":"commonjs"}');
+  require("./commonjs-build.cjs").commonjsBuild(BUILD);
   return {
     ...require(join(BUILD, 'src', 'vfs', 'casc.js')),
     ...require(join(BUILD, 'src', 'vfs', 'mapArchive.js')),

@@ -9,7 +9,7 @@
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build");
-require("node:fs").writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { resolveTipRefs } = require(join(BUILD, "src", "data", "tipRefs.js"));
 
 let failed = 0;

@@ -12,9 +12,9 @@
 // Run: pnpm sim:test   (reads the install's AbilityMetaData.slk, common.j and Blizzard.j, and
 // the Test of Balance map in its Maps\Download — the developer's own local install)
 const { join } = require("node:path");
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { SimWorld } = B("sim", "world.js");
 const { PathingGrid } = B("sim", "pathing.js");

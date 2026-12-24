@@ -7,7 +7,7 @@
 const { join } = require("node:path");
 const { readFileSync, existsSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const F = require(join(REPO, ".sim-build", "src", "net", "wordFilter.js"));
 const { saidLine } = require(join(REPO, ".sim-build", "src", "game", "chat.js"));
 const { LanLobby } = require(join(REPO, ".sim-build", "src", "net", "lobby.js"));

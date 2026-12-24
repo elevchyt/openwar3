@@ -27,7 +27,7 @@ if (!existsSync(join(BUILD, 'parser.js'))) {
 }
 // The repo is an ESM package ("type":"module"), but tsc emits these modules as
 // CommonJS — mark the build dir so Node require()s them as CJS.
-require('node:fs').writeFileSync(join(REPO, '.jass-build', 'package.json'), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, '.jass-build'));
 const { parseJass } = require(join(BUILD, 'parser.js'));
 const { buildInterpreter } = require(join(BUILD, 'headless.js'));
 

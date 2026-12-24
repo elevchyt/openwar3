@@ -7,7 +7,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const AC = require(join(REPO, ".sim-build", "src", "game", "autoCamera.js"));
 const { AutoCamera, MIN_HOLD, MANUAL_GRACE, PAN_MAX, SNAP_DISTANCE, OPENING_TIME, OPENING_DWELL } = AC;
 

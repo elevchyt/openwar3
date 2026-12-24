@@ -20,11 +20,11 @@
 // world is the melee AI's own business and is pinned by its own tests.
 //
 // Run: pnpm sim:test
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { requireInstallScripts } = require("../jass-install-scripts.cjs");
 const REPO = join(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { ScriptAi } = require(join(REPO, ".sim-build", "src", "ai", "scriptAi.js"));
 
 let failed = 0;

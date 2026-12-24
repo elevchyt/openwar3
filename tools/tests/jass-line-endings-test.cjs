@@ -11,7 +11,7 @@
 //
 // Reads only the developer's own local install for the corpus half (gitignored; zero shipped assets).
 
-const { readFileSync, readdirSync, existsSync, writeFileSync } = require('node:fs');
+const { readFileSync, readdirSync, existsSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 
 const REPO = resolve(__dirname, '..', '..');
@@ -20,7 +20,7 @@ if (!existsSync(join(BUILD, 'parser.js'))) {
   console.error('Build first:  npx tsc -p tools/tsconfig.jass.json');
   process.exit(2);
 }
-writeFileSync(join(REPO, '.jass-build', 'package.json'), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, '.jass-build'));
 const { parseJass } = require(join(BUILD, 'parser.js'));
 const { tokenize } = require(join(BUILD, 'lexer.js'));
 

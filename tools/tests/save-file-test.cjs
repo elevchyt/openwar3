@@ -10,7 +10,7 @@ const { join } = require("node:path");
 const { mkdtempSync, rmSync, readdirSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { encodeSave, decodeSave, readSaveHeader, saveIncompatibility, SAVE_FORMAT, SAVE_GAME_VERSION } = B("game", "save", "saveFile.js");
 const { encodeGraph } = B("game", "save", "graph.js");

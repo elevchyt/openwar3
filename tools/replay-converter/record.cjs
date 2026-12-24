@@ -22,7 +22,7 @@ if (!existsSync(join(BUILD, "src", "w3g", "w3ga.js"))) {
   console.error("Build first:  npx tsc -p tools/tsconfig.w3g.json");
   process.exit(2);
 }
-writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 const { parseW3g } = require(join(BUILD, "src", "w3g", "index.js"));
 const { W3gaWriter, parseW3ga, summarize } = require(join(BUILD, "src", "w3g", "w3ga.js"));
 

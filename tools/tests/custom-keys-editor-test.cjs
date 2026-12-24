@@ -20,7 +20,7 @@
 const { join } = require("node:path");
 const { existsSync, readFileSync, readdirSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 
 const doc = require(join(REPO, ".sim-build", "src", "data", "customKeysDoc.js"));
 const { CustomKeys } = require(join(REPO, ".sim-build", "src", "data", "customKeys.js"));

@@ -18,9 +18,8 @@
 //
 // Run: pnpm sim:test (needs the install: data: true)
 const { join, resolve } = require("node:path");
-const { writeFileSync } = require("node:fs");
 const REPO = resolve(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { openInstall } = require("../install.cjs");
 const Parser = require("mdx-m3-viewer/dist/cjs/parsers/mdlx/model.js").default;
 const { installModelLod } = require(join(REPO, ".sim-build", "src", "render", "modelLod.js"));

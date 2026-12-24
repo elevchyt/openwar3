@@ -17,7 +17,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { snapshotFor, visibilityFor } = require(join(REPO, ".sim-build", "src", "game", "snapshot.js"));
 const { GhostMemory } = require(join(REPO, ".sim-build", "src", "game", "ghosts.js"));
 const { SnapshotIndex } = require(join(REPO, ".sim-build", "src", "game", "renderView.js"));

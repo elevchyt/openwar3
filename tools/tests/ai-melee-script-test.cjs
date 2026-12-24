@@ -15,11 +15,11 @@
 //   · allied computers read each other's `SetAllianceTarget`, never their own.
 //
 // Run: pnpm sim:test
-const { readFileSync, writeFileSync } = require("node:fs");
+const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { requireInstallScripts } = require("../jass-install-scripts.cjs");
 const REPO = join(__dirname, "..", "..");
-writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { ScriptAi } = require(join(REPO, ".sim-build", "src", "ai", "scriptAi.js"));
 const { setEdition } = require(join(REPO, ".sim-build", "src", "data", "edition.js"));
 

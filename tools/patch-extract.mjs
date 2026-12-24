@@ -31,6 +31,7 @@
 // The Forsaken Paladin (3.0.0) is filtered out of every diff (`DENIED_IDS`): he does not exist in
 // this game, and the live build carries him.
 
+import { commonjsBuild } from "./commonjs-build.cjs";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -399,7 +400,7 @@ function checkNormalize(ours, theirs, norm) {
   const BUILD = path.join(REPO, ".sim-build");
   if (!fs.existsSync(path.join(BUILD, "src", "patches", "tables.js")) || flag("--build")) {
     fs.mkdirSync(BUILD, { recursive: true });
-    fs.writeFileSync(path.join(BUILD, "package.json"), '{"type":"commonjs"}');
+    commonjsBuild(BUILD);
     execFileSync("npx", ["tsc", "-p", "tools/tsconfig.sim.json"], { cwd: REPO, stdio: "inherit" });
   }
   const { patchTable, emptyTable } = require(path.join(BUILD, "src", "patches", "tables.js"));

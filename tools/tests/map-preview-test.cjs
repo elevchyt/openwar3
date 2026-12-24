@@ -14,7 +14,7 @@ const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
 const MAPS = join(REPO, "Warcraft III", "Maps");
 if (!fs.existsSync(MAPS)) { console.log("Run with a Warcraft III install in `Warcraft III/`."); process.exit(2); }
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const B = (...p) => require(join(REPO, ".sim-build", "src", ...p));
 const { readMapPreview } = B("world", "mapPreview.js");
 const { MpqDataSource } = B("vfs", "mpq.js");

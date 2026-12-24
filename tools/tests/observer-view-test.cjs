@@ -8,7 +8,7 @@
 // Run: pnpm sim:test
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { observePlayer, OBSERVER_MAX_HEROES } = require(join(REPO, ".sim-build", "src", "game", "observerView.js"));
 const { ApmMeter } = require(join(REPO, ".sim-build", "src", "game", "apm.js"));
 

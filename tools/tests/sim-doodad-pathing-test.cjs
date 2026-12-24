@@ -10,7 +10,7 @@
 // Run: pnpm sim:test  (compiles src/sim/destructibles.ts to CommonJS — tools/tsconfig.sim.json)
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
-require("node:fs").writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { quarterTurns, rotateFootprint, decodePathTex, stampFootprints, footprintRadius } = require(
   join(REPO, ".sim-build", "src", "sim", "destructibles.js"),
 );

@@ -26,7 +26,7 @@ const REPO = join(__dirname, "..", "..");
 const BUILD = join(REPO, ".sim-build");
 
 fs.mkdirSync(BUILD, { recursive: true });
-fs.writeFileSync(join(BUILD, "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(BUILD);
 if (!fs.existsSync(join(BUILD, "src", "vfs", "patch.js")) || process.argv.includes("--build")) {
   execFileSync("npx", ["tsc", "-p", "tools/tsconfig.sim.json"], { cwd: REPO, stdio: "inherit" });
 }

@@ -20,7 +20,7 @@
 const { join } = require("node:path");
 const fs = require("node:fs");
 const REPO = join(__dirname, "..", "..");
-fs.writeFileSync(join(REPO, ".sim-build", "package.json"), '{"type":"commonjs"}');
+require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
 const { WalkableSurfaces, frameAtLift, liftAt } = require(join(REPO, ".sim-build", "src", "render", "walkableHeight.js"));
 const mdlx = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "parsers", "mdlx", "model"));
 const MdlxModel = mdlx.default ?? mdlx;
