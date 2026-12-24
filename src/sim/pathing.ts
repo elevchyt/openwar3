@@ -64,6 +64,12 @@ export enum PathingFlag {
  *  fires: the orcs the cinematic says have left are still standing on the map. */
 export type PathDomain = "ground" | "water" | "amphibious" | "air" | "ghost";
 
+/** What a building type asks of the ground it is founded on (UnitDef, UnitBalance.slk). */
+export interface PlaceRule {
+  preventPlace?: readonly string[];
+  requirePlace?: string;
+}
+
 export interface PathingData {
   width: number;
   height: number;
@@ -332,6 +338,59 @@ export class PathingGrid {
     const i = cy * this.width + cx;
     if ((this.flags[i] & (PathingFlag.Unwalkable | PathingFlag.Unbuildable)) !== 0) return false;
     return !(this.blockStamps && this.blockStamps[i] > 0) && !(this.buildStamps && this.buildStamps[i] > 0);
+  }
+
+  /**
+   * May a building of THIS TYPE have its footprint on the cell? `buildable` with the type's own
+   * "Placement Prevented By" / "Placement Requires" lists (UnitDef.preventPlace) in place of the
+   * ordinary building's: no prevented property, every required one. An ordinary building prevents
+   * `unbuildable` and this is then exactly `buildable`; a shipyard prevents `unwalkable`, so it
+   * may stand in the shallows (0x08: wadeable, unbuildable), on the shore's own ground, and not
+   * in deep water (0x0a). `blighted` is not the grid's to know (SimWorld.isBlighted).
+   *
+   * Whatever is STAMPED solid on the cell — a tree, a building — refuses every type, and so does
+   * the unplayable border.
+   */
+  placeable(cx: number, cy: number, rule?: PlaceRule | null): boolean {
+    if (!rule?.preventPlace) return this.buildable(cx, cy);
+    if (!this.playable(cx, cy)) return false;
+    if (this.blockStamps && this.blockStamps[cy * this.width + cx] > 0) return false;
+    for (const p of rule.preventPlace) if (this.groundIs(cx, cy, p) === true) return false;
+    if (rule.requirePlace) for (const p of rule.requirePlace.split(",")) if (this.groundIs(cx, cy, p) === false) return false;
+    return true;
+  }
+
+  /** Does the cell have this property of UI\UnitEditorData.txt's [pathingListPrevent] /
+   *  [pathingListRequire]? Null for one the grid cannot answer (`blighted`). */
+  private groundIs(cx: number, cy: number, property: string): boolean | null {
+    const i = cy * this.width + cx;
+    const f = this.flags[i];
+    switch (property) {
+      case "unbuildable": return (f & (PathingFlag.Unwalkable | PathingFlag.Unbuildable)) !== 0 || (!!this.buildStamps && this.buildStamps[i] > 0);
+      case "unwalkable": return (f & PathingFlag.Unwalkable) !== 0;
+      case "unflyable": return (f & PathingFlag.Unflyable) !== 0;
+      case "unfloat": return (f & PathingFlag.NoWater) !== 0;
+      case "unamph": return (f & PathingFlag.Unwalkable) !== 0 && (f & PathingFlag.NoWater) !== 0;
+      default: return null;
+    }
+  }
+
+  /** Is there water within `radius` of the point — any cell a boat may float on, the shallows
+   *  included? A shipyard's "Placement Requires Water Radius" (UnitDef.waterRadius, 384). Checked
+   *  against Blizzard's own maps: the six shipyards of (4)Islands stand wholly in the shallows with
+   *  the deep 476 and more away, and Azeroth Grand Prix's three wholly on land, 160–226 from the
+   *  water — so it is neither the deep that counts nor the ground under the yard. */
+  waterWithin(wx: number, wy: number, radius: number): boolean {
+    const [x0, y0] = this.worldToCell(wx - radius, wy - radius);
+    const [x1, y1] = this.worldToCell(wx + radius, wy + radius);
+    for (let cy = Math.max(0, y0); cy <= Math.min(this.height - 1, y1); cy++) {
+      for (let cx = Math.max(0, x0); cx <= Math.min(this.width - 1, x1); cx++) {
+        if ((this.flags[cy * this.width + cx] & PathingFlag.NoWater) !== 0) continue;
+        const [px, py] = this.cellToWorld(cx, cy);
+        if (Math.hypot(px - wx, py - wy) <= radius) return true;
+      }
+    }
+    return false;
   }
 
   /** Mark a cell unwalkable — used to stamp destructible (tree) + building footprints. */

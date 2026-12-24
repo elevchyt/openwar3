@@ -252,6 +252,28 @@ console.log("\nNeutral Passive is at peace with everybody until the SCRIPT write
   check("…the player is still the guard's ally", armed.w.allied(armed.guard, armed.hero) && !armed.w.hostile(armed.guard, armed.hero));
   run(armed.w, 6);
   check(`…and the guard goes for the bear (hp ${Math.round(armed.bear.hp)})`, armed.bear.hp < armed.bear.maxHp);
+  // An IDLE beast, minding its own business inside the guard's acquisition range and outside its own:
+  // a player's soldier lets a camp be, the town does not wait to be bitten.
+  const near = (written, owner) => {
+    const s = world(written);
+    s.w.units.delete(s.hero.id);
+    s.bear.isCreep = true;
+    s.bear.aggroRange = 100;
+    s.bear.x = s.bear.guardX = 1300;
+    s.bear.guardY = s.bear.y;
+    if (owner !== undefined) { s.guard.neutralPassive = false; s.guard.owner = owner; s.guard.team = owner; }
+    return s;
+  };
+  const town = near(true);
+  check("the bear is a creep, and idle", town.bear.isCreep && !town.w.creepAggroed(town.bear));
+  run(town.w, 6);
+  check(`…and the guard opens on it all the same (hp ${Math.round(town.bear.hp)})`, town.bear.hp < town.bear.maxHp);
+  const mine = near(true, 0);
+  run(mine.w, 6);
+  check("…where a PLAYER's soldier in the same spot does not wake it", mine.w.hostile(mine.guard, mine.bear) && mine.bear.hp === mine.bear.maxHp);
+  const dozing = near(true);
+  dozing.bear.asleep = true;
+  check("…and a sleeping one is left lying by the town as well", dozing.w.acquireTarget(dozing.guard, 600) === null);
   check("…never touching the player", armed.hero.hp === armed.hero.maxHp || armed.guard.targetId !== armed.hero.id);
 }
 

@@ -45,7 +45,7 @@ import { jStr, JNULL, type JassValue } from "../jass/values";
 import { learnOrderStrings } from "../jass/orders";
 import { localizedHotkey } from "../jass/natives/text";
 import { intToRawcode } from "../jass/lexer";
-import { neutralSlot, PlayerSlot, playerSeats, setWidePlayerTable } from "../data/enums";
+import { MoveType, neutralSlot, PlayerSlot, playerSeats, setWidePlayerTable } from "../data/enums";
 import { scriptBoardSizes, ScriptFrameOverlay } from "../ui/scriptFrames";
 import { EVENT_PLAYER_END_CINEMATIC, EVENT_PLAYER_LEAVE } from "../jass/interpreter";
 import { MAP_CONTROL, type CinematicScene, type DestructableSnapshot, type DialogObj, type EngineHooks, type JassUnit, type MinimapPing, type RectObj, type Runtime } from "../jass/runtime";
@@ -13651,17 +13651,23 @@ export class MapViewerScene {
     // A hall is also held off the mine's mouth — a rule about the SITE, not about any square
     // of it (SimWorld.tooCloseToMine, [Errors] `Tooclosetomine`).
     if (this.rts?.simWorld.tooCloseToMine(p.def.id, x, y)) return false;
-    return footprintBuildable(this.grid, p.fp, x, y, reserved) && this.groundSuitsBuilding(p.def, x, y);
+    return footprintBuildable(this.grid, p.fp, x, y, reserved, p.def) && this.groundSuitsBuilding(p.def, x, y) && this.nearItsWater(p.def, x, y);
   }
 
   /** WHY a site is refused, in the game's own words — the three sentences `placementValid`
-   *  can say no with, asked in the order the game asks them: the distance rule ("Unable to
+   *  can say no with (and a shipyard's fourth), asked in the order the game asks them: the distance rule ("Unable to
    *  build so close to the gold mine."), then clear ground that is not rotted for a building
    *  that needs it ("Must summon structures upon Blight."), then the shared "Unable to build
    *  there." — the last two in the local race's worker's voice (see ERROR_VOICE). */
-  private placementRefusal(def: UnitDef, x: number, y: number): "Tooclosetomine" | "Offblight" | "Cantplace" {
+  private placementRefusal(def: UnitDef, x: number, y: number): "Tooclosetomine" | "Offblight" | "Notonshoreline" | "Cantplace" {
     if (this.rts?.simWorld.tooCloseToMine(def.id, x, y)) return "Tooclosetomine";
-    return this.groundSuitsBuilding(def, x, y) ? "Cantplace" : "Offblight";
+    if (!this.groundSuitsBuilding(def, x, y)) return "Offblight";
+    return this.nearItsWater(def, x, y) ? "Cantplace" : "Notonshoreline"; // "Unable to build away from a shoreline."
+  }
+
+  /** The shipyards' rule about the SITE: water within `requireWaterRadius` (UnitDef.waterRadius). */
+  private nearItsWater(def: UnitDef, x: number, y: number): boolean {
+    return !(def.waterRadius > 0) || !this.grid || this.grid.waterWithin(x, y, def.waterRadius);
   }
 
   /** Where a placement ghost actually sits: on the build grid, except for a building that
@@ -13682,7 +13688,7 @@ export class MapViewerScene {
    *  worker's voice, while off-blight says "Must summon structures upon Blight." over an
    *  Acolyte's own AcolytePlacedOffBlight1.wav ([Errors] Cantplace / Offblight). */
   private groundSuitsBuilding(def: UnitDef, x: number, y: number): boolean {
-    if (def.requirePlace !== "blighted") return true;
+    if (!def.requirePlace.includes("blighted")) return true;
     const world = this.rts?.simWorld;
     if (!world) return true;
     const fp = def.pathTex ? this.footprintFor(def.pathTex) : null;
@@ -13741,7 +13747,7 @@ export class MapViewerScene {
     // blocked only if the mine has gone or somebody else got there first.
     if (this.rts?.simWorld.hauntsMines(defId)) return !this.rts.simWorld.hauntTarget(defId, x, y);
     const fp = def.pathTex ? this.footprintFor(def.pathTex) : null;
-    return !!fp && !!this.grid && !footprintBuildable(this.grid, fp, x, y);
+    return !!fp && !!this.grid && (!footprintBuildable(this.grid, fp, x, y, undefined, def) || !this.nearItsWater(def, x, y));
   };
 
   /** Update the build-placement ghost under the cursor: the finished-building
@@ -13793,11 +13799,16 @@ export class MapViewerScene {
   private ghostGroundZ(x: number, y: number): number {
     const fp = this.placement?.fp;
     const def = this.placement?.def;
-    if (fp && def && this.footMaxHeight) {
-      const [w, h] = seatHalfExtents(def, fp);
-      return this.footMaxHeight(x, y, w, h);
-    }
-    return this.rts?.groundHeightAt(x, y) ?? 0;
+    return this.siteZ(def, fp, x, y);
+  }
+
+  /** The height a building of this type stands at on a site: the tallest ground under it, and for
+   *  one that FLOATS (`movetp` float, the shipyards) the water's surface over that — the same
+   *  answer the standing building is drawn at (RtsController's floats), so a dock set down in the
+   *  shallows is not shown on the sea floor until it rises. */
+  private siteZ(def: UnitDef | null | undefined, fp: Footprint | null | undefined, x: number, y: number): number {
+    const z = fp && def && this.footMaxHeight ? this.footMaxHeight(x, y, ...seatHalfExtents(def, fp)) : (this.rts?.groundHeightAt(x, y) ?? 0);
+    return def?.moveType === MoveType.Float && this.rts ? Math.max(z, this.rts.surfaceZ(x, y)) : z;
   }
 
   /**
@@ -14009,7 +14020,9 @@ export class MapViewerScene {
    *  square it is in WC3). Drawn by the frame loop. */
   private rebuildPlacementFootprint(x: number, y: number): void {
     const p = this.placement;
-    const h = this.heightSampler;
+    const rts = this.rts;
+    // A floating building's squares lie on the water with it (siteZ), not under it.
+    const h = p && rts && p.def.moveType === MoveType.Float ? (px: number, py: number) => rts.surfaceZ(px, py) : this.heightSampler;
     if (!p || !p.fp || !this.grid || !h) {
       this.placeCellVerts = 0;
       return;
@@ -14019,11 +14032,12 @@ export class MapViewerScene {
     // Ground the building needs to BE something (`requirePlace`) rather than merely be clear:
     // the Undead's blight. Read per build square below, on the same 64-unit lattice
     // SimWorld.footprintBlighted decides on, so the red squares are exactly the refusal.
-    const needsBlight = p.def.requirePlace === "blighted" ? this.rts?.simWorld ?? null : null;
+    const needsBlight = p.def.requirePlace.includes("blighted") ? this.rts?.simWorld ?? null : null;
     // …and the DISTANCE rule, which is about the site and not about any one square of it: a
     // hall inside `HALL_MINE_DISTANCE` of a mine turns the WHOLE grid red, as the game's does
     // — there is no square the player could move to fix it short of moving all of them.
-    const tooClose = !!this.rts?.simWorld.tooCloseToMine(p.def.id, x, y);
+    // The shipyard's shoreline is the other rule of that kind (nearItsWater).
+    const tooClose = !!this.rts?.simWorld.tooCloseToMine(p.def.id, x, y) || !this.nearItsWater(p.def, x, y);
     // Low-corner cell of the footprint — same centring as placementValid / stampFootprint.
     // snapForBuildingRect keeps it even, so build squares tile the footprint exactly.
     const [bx, by] = this.grid.worldToCell(x - (fp.w * PATHING_CELL) / 2, y - (fp.h * PATHING_CELL) / 2);
@@ -14037,7 +14051,7 @@ export class MapViewerScene {
           for (let cx = sx; cx < Math.min(sx + n, fp.w); cx++) {
             if (!fp.buildBlocked[cy * fp.w + cx]) continue; // the full reserved footprint
             reserved = true;
-            if (!this.grid.buildable(bx + cx, by + cy)) blocked = true;
+            if (!this.grid.placeable(bx + cx, by + cy, p.def)) blocked = true;
             // …and the ground the player's own un-started builds have spoken for reads as
             // blocked too, since the click over it is refused (see placementValid).
             if (this.placeReserved.has((by + cy) * this.grid.width + (bx + cx))) blocked = true;
@@ -18965,8 +18979,7 @@ export class MapViewerScene {
     const fp = def?.pathTex ? this.footprintFor(def.pathTex) : null;
     this.loc3[0] = x;
     this.loc3[1] = y;
-    this.loc3[2] =
-      fp && def && this.footMaxHeight ? this.footMaxHeight(x, y, ...seatHalfExtents(def, fp)) : (this.rts?.groundHeightAt(x, y) ?? 0);
+    this.loc3[2] = this.siteZ(def, fp, x, y);
     g.inst.setLocation(this.loc3);
     if (g.frame >= 0) g.inst.frame = g.frame; // keep it fully built, not mid-animation
     const tint = blocked ? PENDING_GHOST_BLOCKED_TINT : PENDING_GHOST_TINT;

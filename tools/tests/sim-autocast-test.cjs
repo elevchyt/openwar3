@@ -634,7 +634,7 @@ function runUntil(w, pred, max = 5) {
     const w = world();
     w.setAbilityRegistry?.({ get: (id) => (id === "A038" ? PEARLS : undefined) });
     w.abilities = { get: (id) => (id === "A038" ? PEARLS : undefined) };
-    const boat = add(w, { x: 0, y: 0, name: "Pearling Boat" });
+    const boat = add(w, { x: 0, y: 0, name: "Pearling Boat", weapon: null, weapons: [], oldWeapons: [] }); // unarmed: it looks no farther than it casts
     boat.abilities = [{ id: "A038", code: "Ahea", level: 1, cooldownLeft: 0, autocastOn: true }];
     const reef = add(w, { owner: -1, team: -2, typeId: "n015", x: 100, y: 0, isBuilding: true, invulnerable: true, hp, maxHp: 500, speed: 0 });
     reef.neutralPassive = true;
@@ -646,6 +646,14 @@ function runUntil(w, pred, max = 5) {
   check("…and it still wants it on the walk there", hurt.w.autocastStillWanted(hurt.boat, hurt.reef, PEARLS), true);
   const whole = setup(500);
   check("…and a whole one is left alone, as any Heal leaves it", whole.w.tickAutocast(whole.boat), false);
+  // The boat stands where casting by hand left it: in reach of the reef's edge as the cast measures
+  // it (castGap), 16 past it as two collision hulls are measured. It gathered once and stopped.
+  const beside = setup(450);
+  beside.boat.x = beside.reef.x - (110 + beside.reef.radius + beside.boat.radius + 16);
+  check("a building is reached by the autocast wherever the cast itself would reach it", beside.w.tickAutocast(beside.boat), true);
+  const far = setup(450);
+  far.boat.x = far.reef.x - (110 + far.reef.radius + far.boat.radius + 200);
+  check("…and no farther", far.w.tickAutocast(far.boat), false);
   const off = setup(450);
   off.boat.abilities[0].autocastOn = false;
   check("…and so is every one with the autocast off", off.w.tickAutocast(off.boat), false);

@@ -1497,7 +1497,8 @@ export class AiPlayer {
         // The authority's own refusal, asked of ANY mine and not only this town's, so a hall
         // is never ordered onto a spot the click would have been refused (HALL_MINE_DISTANCE).
         if (world.tooCloseToMine(def.id, sx, sy)) continue;
-        if (!footprintBuildable(grid, padded, sx, sy, reserved)) continue;
+        if (!footprintBuildable(grid, padded, sx, sy, reserved, def)) continue;
+        if (def.waterRadius > 0 && !grid.waterWithin(sx, sy, def.waterRadius)) continue;
         if (!this.groundSuits(def, sx, sy, fp)) continue;
         return [sx, sy];
       }
@@ -1508,7 +1509,7 @@ export class AiPlayer {
   /** `UnitBalance.requirePlace` — the undead's "must be on blight" rule (docs/undead.md).
    *  The same second half of "may this go here" the placement ghost asks. */
   private groundSuits(def: UnitDef, x: number, y: number, fp: Footprint): boolean {
-    if (def.requirePlace !== "blighted") return true;
+    if (!def.requirePlace.includes("blighted")) return true;
     return this.host.world.footprintBlighted(x, y, fp.w, fp.h);
   }
 

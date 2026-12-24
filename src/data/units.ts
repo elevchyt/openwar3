@@ -330,6 +330,17 @@ export interface UnitDef {
    *  nothing anywhere needs a list of ids, and a custom map's own blight-bound building works
    *  for free. Lowercased; "" when the row says none. See SimWorld.footprintBlighted. */
   requirePlace: string;
+  /** UnitBalance `preventPlace` — "Pathing - Placement Prevented By": the kinds of ground NO cell
+   *  of the footprint may be (UI\UnitEditorData.txt [pathingListPrevent]: blighted, unbuildable,
+   *  unflyable, unwalkable, unamph, unfloat). `unbuildable` on every ordinary building; the
+   *  shipyards and the Naga's structures say `unwalkable` instead, which is what lets them stand
+   *  in the SHALLOWS — wadeable, and marked unbuildable — where nothing else may. Empty prevents
+   *  nothing. See PathingGrid.placeable. */
+  preventPlace: string[];
+  /** UnitData `requireWaterRadius` — "Pathing - Placement Requires Water Radius": water has to lie
+   *  within this of the site. 384 on the five shipyards and 0 on everything else. See
+   *  PathingGrid.waterWithin. */
+  waterRadius: number;
   // Art - Ground Texture (unitUI "uberSplat"): a 4-char UberSplatData.slk code
   // (e.g. HTOW, HMED) for the dirt/foundation decal painted on the terrain under a
   // building. "" (SLK "_") = no splat. Resolved to a texture + scale via
@@ -864,6 +875,8 @@ export function loadUnitRegistry(vfs: DataSource): UnitRegistry {
       isBuilding: (b ? num(b, "isbldg", 0) : 0) === 1,
       pathTex: d ? str(d, "pathTex") : "",
       requirePlace: ((b ? str(b, "requirePlace") : "") || "").toLowerCase().trim().replace(/^[-_]$/, ""),
+      preventPlace: placeList(b ? str(b, "preventPlace") : ""),
+      waterRadius: d ? num(d, "requireWaterRadius", 0) : 0,
       uberSplat: u ? str(u, "uberSplat") : "", // building ground-texture code (UberSplatData.slk)
       minimapIcon: (u ? num(u, "nbmmIcon", 0) : 0) === 1,
       hideOnMinimap: (u ? num(u, "hideOnMinimap", 0) : 0) === 1,
@@ -1223,6 +1236,11 @@ function str(row: Row, key: string): string {
 function shadowName(v: string): string {
   return v === "_" ? "" : v;
 }
+/** A `preventPlace` cell as its words: lowercased, "_" (the SLK's none) as an empty list. */
+export function placeList(cell: string): string[] {
+  return cell.split(",").map((w) => w.trim().toLowerCase()).filter((w) => w && w !== "_" && w !== "-");
+}
+
 function num(row: Row, key: string, fallback: number): number {
   const v = row.string(key);
   if (v === undefined || v === "-") return fallback;
@@ -1328,6 +1346,8 @@ export function destructibleUnitDef(d: {
     isBuilding: false,
     pathTex: "", // the map loader already stamped the destructible's own footprint
     requirePlace: "", // a destructible is never PLACED by a player
+    preventPlace: [],
+    waterRadius: 0,
     uberSplat: "",
     minimapIcon: false,
     unitShadow: "",

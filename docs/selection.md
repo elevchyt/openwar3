@@ -130,7 +130,10 @@ Other rules the box keeps:
 - **A foreign body passes the same fog gate a click does** — `drawnFromMemory` — so an explored
   but unseen enemy building cannot be boxed any more than it can be clicked. A DESTRUCTIBLE (a
   barrel, a cage, a gate) passes it too: drawn in explored fog, hovered and selected only in
-  sight. A right-click or an armed Attack does reach it there (`fogOrderable`). It never wears a health bar, and its panel prints no life.
+  sight. A right-click or an armed Attack does reach it there (`fogOrderable`), and any order at all, a
+  spell's included, reaches a NEUTRAL building on explored ground: a map's Pearl Reef is worked by
+  night and from across the map, with no name under the cursor. A player's remembered building
+  stays out of reach. It never wears a health bar, and its panel prints no life.
 - The live marquee **previews exactly what the release will take**, each ring in its own
   allegiance colour (`ringAllegiance`), so the one enemy a box may take previews red rather
   than pretending to be a unit you command.

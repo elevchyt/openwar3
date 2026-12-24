@@ -21614,15 +21614,23 @@ export class SimWorld {
     // every step. The same two tests in the same arithmetic.
     const fast = AutocastScan.fast;
     const ux = u.x, uy = u.y, ur = u.radius;
-    for (const t of this.scanGrid ? this.scanNear(ux, uy, range + ur) : this.autocastPool()) {
-      if (fast) {
+    // A row that may go on a BUILDING (autocastWants) measures to the building's wall, as the cast
+    // itself does (castGap). Measured to its collision hull instead, a caster that had walked up
+    // and cast by hand stood where the autocast read the same target as out of range: Founders of
+    // the North's Pearling Boat gathered once and stopped, 110 of reach from a reef's edge. The
+    // grid's reach is stated in hulls too, so such a search walks the whole list.
+    const structures = friendly && targetFlagSet(flags).has("structure");
+    for (const t of this.scanGrid && !structures ? this.scanNear(ux, uy, range + ur) : this.autocastPool()) {
+      if (t.building) {
+        if (!structures || this.castGap(u, t.x, t.y, t) > range) continue;
+      } else if (fast) {
         const lim = range + ur + t.radius + 1;
         const dx = t.x - ux;
         if (dx > lim || dx < -lim) continue;
         const dy = t.y - uy;
         if (dy > lim || dy < -lim) continue;
       }
-      if (Math.hypot(t.x - ux, t.y - uy) - ur - t.radius > range) continue;
+      if (!t.building && Math.hypot(t.x - ux, t.y - uy) - ur - t.radius > range) continue;
       if (claims !== undefined && claims?.has(t.id)) continue;
       if (!this.autocastWants(u, t, friendly, code, selfOk, flags, buffs, claims === undefined ? claimedHas : undefined)) continue;
       if (wantFight) fight ??= this.fightSides();
@@ -28928,7 +28936,7 @@ export class SimWorld {
       if (!this.canAttack(u, t)) continue; // no weapon for it — not a candidate at any distance
       if (t.invulnerable) continue; // nothing to strike — the same line acquireTarget keeps
       if (t.magicSleep && !u.isCreep) continue; // a sleeper is nobody's own pick (SimUnit.magicSleep); a creep ranks it last
-      if (t.isCreep && !this.creepAggroed(t)) continue; // don't pull an idle camp
+      if (this.leavesCampBe(u, t)) continue; // don't pull an idle camp
       const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
       if (gap > range) continue;
       if (!this.canSee(u, t)) continue; // never aggro what we cannot see (sight + fog + LOS)
@@ -37602,7 +37610,7 @@ export class SimWorld {
       if (t.invulnerable) continue; // invulnerable enemies (goblin merchant, gold mine, Divine Shield, …) aren't attackable (issue #26)
       if (t.critterGuise) continue; // a Mechanical Critter "does not draw aggro" — only an order hits it
       if (t.magicSleep) continue; // a slept unit is woken only by an attack ORDERED onto it (SimUnit.magicSleep)
-      if (t.isCreep && !this.creepAggroed(t)) continue; // don't wake an idle creep camp
+      if (this.leavesCampBe(u, t)) continue; // don't wake an idle creep camp
       if (!this.canAttack(u, t)) continue; // a Footman never turns on the Gryphon overhead
       if (!this.canSee(u, t)) continue; // out of sight (fog, night, or a treeline) → don't aggro
       // A unit that may not step toward what it picks (Hold Position, pinned) takes only what it
@@ -37676,7 +37684,7 @@ export class SimWorld {
         !t.invulnerable &&
         !t.critterGuise &&
         !t.magicSleep &&
-        !(t.isCreep && !this.creepAggroed(t)) &&
+        !this.leavesCampBe(u, t) &&
         this.canAttack(u, t) &&
         this.canSee(u, t)
       ) {
@@ -37717,6 +37725,20 @@ export class SimWorld {
     // fight every time (SimUnit.ensnareSeen was re-taken with the newcomers inside it).
     if (c.order === "cast") return true;
     return c.order === "attack" && c.targetId !== null && this.units.has(c.targetId);
+  }
+
+  /**
+   * Is `t` a creep `u` does not pick a fight with by itself — one of a camp that has not been
+   * triggered (creepAggroed)? That restraint is a player's army's, which would otherwise pull
+   * every camp it is parked beside. A town the map's script sets AGAINST the creeps (Neutral
+   * Passive with `ALLIANCE_PASSIVE` taken off, see `hostile`) has no such reason to wait: its
+   * Guard Tower shoots the wolf that walks into its range, whatever the wolf is doing. Founders
+   * of the North's towers acquire at 700 and its wolves at 500, so every wolf between the two was
+   * let by. Only a creep that is ASLEEP is left lying, by everybody.
+   */
+  private leavesCampBe(u: SimUnit, t: SimUnit): boolean {
+    if (!t.isCreep || this.creepAggroed(t)) return false;
+    return !u.neutralPassive || t.asleep;
   }
 
   /**

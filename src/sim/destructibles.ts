@@ -1,4 +1,4 @@
-import { PATHING_CELL, type PathingGrid } from "./pathing";
+import { PATHING_CELL, type PathingGrid, type PlaceRule } from "./pathing";
 
 // Stamp pathing footprints onto the grid (plan Phase 5). war3map.wpm encodes only
 // TERRAIN pathing (cliffs/water) — destructibles (trees) AND buildings block via
@@ -163,19 +163,23 @@ function applyFootprint(grid: PathingGrid, fp: Footprint, worldX: number, worldY
  *
  *  `taken` is the cells (`cy * grid.width + cx`) something has SPOKEN FOR without standing
  *  on yet — a build the player has ordered but no worker has raised. Those reserve nothing on
- *  the grid (no structure exists), so they have to be carried alongside it. */
+ *  the grid (no structure exists), so they have to be carried alongside it.
+ *
+ *  `rule` is the building's own type: what ground it may not stand on is its row's to say
+ *  (PathingGrid.placeable). Without one it is an ordinary building. */
 export function footprintBuildable(
   grid: PathingGrid,
   fp: Footprint,
   worldX: number,
   worldY: number,
   taken?: ReadonlySet<number>,
+  rule?: PlaceRule | null,
 ): boolean {
   const [bx, by] = grid.worldToCell(worldX - (fp.w * PATHING_CELL) / 2, worldY - (fp.h * PATHING_CELL) / 2);
   for (let y = 0; y < fp.h; y++) {
     for (let x = 0; x < fp.w; x++) {
       if (!fp.buildBlocked[y * fp.w + x]) continue;
-      if (!grid.buildable(bx + x, by + y)) return false;
+      if (!grid.placeable(bx + x, by + y, rule)) return false;
       if (taken?.has((by + y) * grid.width + (bx + x))) return false;
     }
   }

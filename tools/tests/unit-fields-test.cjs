@@ -388,7 +388,7 @@ function baseDef(over = {}) {
     weaponSound: "", lumberSound: "", armorSound: "Flesh",
     icon: "", description: "", tip: "", reviveTip: "", awakenTip: "", hotkey: "", buttonX: 0, buttonY: 0,
     isHero: false, properNames: [], priority: 1, buffType: "",
-    moveType: "foot", isBuilding: false, pathTex: "", requirePlace: "", uberSplat: "",
+    moveType: "foot", isBuilding: false, pathTex: "", requirePlace: "", preventPlace: [], waterRadius: 0, uberSplat: "",
     minimapIcon: false, unitShadow: "Shadow", buildingShadow: "",
     shadowW: 140, shadowH: 140, shadowX: 50, shadowY: 50,
     speed: 270, turnRate: 0.5, moveHeight: 0, collision: 16, cargoSize: 1,

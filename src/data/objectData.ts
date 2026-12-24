@@ -28,7 +28,7 @@ import War3MapW3d from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3d/file";
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { PrimaryAttribute, toArmorType, toAttackType, toMoveType, toPrimaryAttribute, toRegenType, toWeaponType } from "./enums";
 import { gameNum } from "./gameplayConstants";
-import { casterNames, casterTips, heroUnitId, snapArmor, syncPrimaryWeapon, undeclaredSlot, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
+import { casterNames, casterTips, heroUnitId, placeList, snapArmor, syncPrimaryWeapon, undeclaredSlot, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
 import { emptyAbilityLevel, mdlPath, reReadAbilityBuffArt, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry, type BuffSource } from "./abilities";
 import { blankItemDef, type ItemDef, type ItemRegistry } from "./items";
 import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
@@ -342,6 +342,9 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   // stock data nothing else). See UnitDef.requirePlace: the column IS the rule, so a custom
   // map's own blight-bound building works for free once this is read.
   upar: (d, v) => { d.requirePlace = token(s(v)); },
+  // "Pathing - Placement Prevented By" and "…Requires Water Radius": see UnitDef.preventPlace.
+  upap: (d, v) => { d.preventPlace = placeList(s(v)); },
+  upaw: (d, v) => { d.waterRadius = n(v); },
   // "Pathing - AI Placement Type" (UnitData `buffType`) — the building's PICK CATEGORY
   // (townhall/resource/factory/buffer), which is what a Staff of Preservation's "Building
   // Types Allowed" mask is a mask over. Nothing to do with buffs; see UnitDef.buffType.
@@ -503,7 +506,6 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
 
   // Movement / pathing we do not model yet.
   umvf: "no move floor (moveFloor)", uabr: "no AI buffer radius (buffRadius)",
-  upap: "no placement-prevention list (preventPlace)", upaw: "no water-radius placement (requireWaterRadius)",
   urpo: "no unit repulsion (repulse)", urpg: "no unit repulsion (repulseGroup)",
   urpp: "no unit repulsion (repulseParam)", urpr: "no unit repulsion (repulsePrio)",
 

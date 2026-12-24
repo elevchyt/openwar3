@@ -138,6 +138,13 @@ second one: `[Errors] Offblight` = **"Must summon structures upon Blight."**, sp
 `UISounds.slk`'s `OffBlightUndead` → `AcolytePlacedOffBlight1.wav`, distinct from the
 `CantPlace*` ("Unable to build there.") that all four races share.
 
+Two columns beside it say what the ground may NOT be, and how near water has to lie:
+`UnitBalance.preventPlace` ("Placement Prevented By") and `UnitData.requireWaterRadius`. Every
+ordinary building prevents `unbuildable`; the five shipyards prevent `unwalkable` and want water
+within 384, so they go in the shallows (wpm `0x08`: wadeable, unbuildable) or on the shore, never in
+the deep, and never inland ([Errors] `Notonshoreline`). `PathingGrid.placeable` / `waterWithin`,
+`tools/tests/sim-placement-test.cjs`.
+
 ## 3. An Acolyte summons and walks away
 
 > "Acolytes do not need to maintain buildings under construction. Buildings will continue

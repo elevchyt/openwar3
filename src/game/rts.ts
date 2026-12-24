@@ -627,6 +627,9 @@ const MOVE_EMA_ALPHA = 0.25; // per-tick blend toward the current ratio
  *  (a blink, a teleport, a script placing the unit), drawn at once rather than glided. */
 const LERP_JUMP = 160;
 
+/** How far into the fog a click may pick a body (RtsController.fogOrderable): null, not at all. */
+type FogReach = "order" | "aim" | null;
+
 // Corpse lifecycle (WC3): a dead unit plays Death, then — if the model has them —
 // Decay Flesh and Decay Bone, and the bones linger until the sim corpse fully
 // decays (88s after death; see world.ts CORPSE_TOTAL_TIME). Units that leave no
@@ -8475,7 +8478,7 @@ export class RtsController {
           this.flashRing(it.x, it.y, ITEM_RING_RADIUS, FLASH_YELLOW, true);
           return true;
         }
-        let picked = this.pickAt(cssX, cssY, this.aimPrefers());
+        let picked = this.pickAt(cssX, cssY, this.aimPrefers(), false, "aim");
         // A MASS TELEPORT dropped on the GROUND — in the yard of a town hall, between the
         // buildings of a base — means the friendly body nearest that spot, as the same click
         // on the minimap does (teleportDestNear). Every other unit spell still wants the unit.
@@ -8576,7 +8579,7 @@ export class RtsController {
         return true;
       }
       const point = aimedItem.mode === "usepoint";
-      const picked = point ? null : this.pickAt(cssX, cssY, this.aimPrefers());
+      const picked = point ? null : this.pickAt(cssX, cssY, this.aimPrefers(), false, "aim");
       const err = point
         ? this.sim.itemReadyError(id, aimedItem.slot)
         : this.sim.itemUseError(id, aimedItem.slot, picked ?? 0, true); // out of reach walks (SimWorld.useItem)
@@ -8617,7 +8620,7 @@ export class RtsController {
     // Only when NOBODY took it. A mixed selection that got the order away — the Footmen in it
     // can walk — is an order given, and the tower that couldn't is not worth a line.
     if (mode === "attack") {
-      const picked = this.pickAt(cssX, cssY, this.aimPrefers(), true, true);
+      const picked = this.pickAt(cssX, cssY, this.aimPrefers(), true, "order");
       const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
       // The ACTIVE unit is a target like any other member of the group (issue #178): the rest of
       // the selection force-attacks it and it alone sits the order out (`id !== picked` below).
@@ -12173,7 +12176,7 @@ export class RtsController {
     }
     // A smart order has nothing to say to the one unit it is given to, so that unit does not stand
     // in front of what it overlaps, and an enemy in the heap is taken before ours (pickAt).
-    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id), true, true) ?? this.mineCoverAt(cssX, cssY);
+    const picked = this.pickAt(cssX, cssY, (id) => !this.onlyOrderee(id), true, "order") ?? this.mineCoverAt(cssX, cssY);
     // A PLANTED BUILDING with no rally point to set has almost nothing a right-click can mean,
     // and the one thing it does mean is an attack — for the buildings the data gave a weapon
     // you are allowed to aim (UnitWeapons `showUI`: every tower, the Orc Burrow, the Ancient
@@ -13042,10 +13045,10 @@ export class RtsController {
    * right-click and the Attack order ask for it (pickTier). A left click does not, because it
    * SELECTS, and the unit you want to select in a melee is your own.
    *
-   * `ordering` is the click that sends somebody to BREAK things — the right-click and the armed
-   * Attack — and it alone reaches a destructible standing in explored fog (fogOrderable).
+   * `ordering` is a click that gives an ORDER, and it alone reaches into explored fog
+   * (fogOrderable): "order" is the right-click and the armed Attack, "aim" a spell or an item.
    */
-  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null, enemiesFirst = false, ordering = false): number | null {
+  private pickAt(cssX: number, cssY: number, prefer: ((id: number) => boolean) | null = null, enemiesFirst = false, ordering: FogReach = null): number | null {
     const dpr = this.dpr();
     this.screen[0] = cssX * dpr;
     this.screen[1] = cssY * dpr;
@@ -13086,7 +13089,7 @@ export class RtsController {
       // enemy BUILDING is drawn but unseen, so the second one is what keeps the cursor from
       // grabbing a shop across the map (issue #62). Every click, hover, order and spell target
       // comes through here, so gating the pick gates all of them at once.
-      if (e.hidden || (this.drawnFromMemory(e.simId) && !(ordering && this.fogOrderable(e.simId)))) continue;
+      if (e.hidden || (this.drawnFromMemory(e.simId) && !(ordering && this.fogOrderable(e.simId, ordering)))) continue;
       // A LOCUST unit (`Aloc`) is drawn and nothing more: no click, hover, order or spell may
       // land on it (see isLocust).
       if (this.isLocust(e)) continue;
@@ -13114,10 +13117,17 @@ export class RtsController {
   /** May an attack be ordered onto this body although no eyes are on it? A DESTRUCTIBLE's alone,
    *  on ground we have explored: a barrel is scenery, as a tree is, and an order aimed into fogged
    *  forest is taken too. So a string of barrels past a hero's sight can be shift-queued, while the
-   *  hover and the plain left click still find nothing there (the developer's rule, 2026-12-22). */
-  private fogOrderable(id: number): boolean {
+   *  hover and the plain left click still find nothing there (the developer's rule, 2026-12-22).
+   *
+   *  …and any order at all, a spell's included, at the map's own FURNITURE — a neutral building,
+   *  drawn wherever the ground is explored (Viewpoint.fogHides). On the real client a Pearl Reef is
+   *  right-clicked, or has Gather Pearls aimed at it, by night and from the far side of the map,
+   *  though it shows no name under the cursor (reported from Founders of the North). A PLAYER's
+   *  remembered building stays out of reach (issue #62). */
+  private fogOrderable(id: number, reach: "order" | "aim"): boolean {
     const u = this.sim.units.get(id);
-    return !!u?.targetKey && this.local.hasExplored(u);
+    if (!u || !this.local.hasExplored(u)) return false;
+    return u.targetKey ? reach === "order" : u.neutralPassive && u.building !== null;
   }
 
   /** Is this body an ENEMY to the click about to be made — hostile to the unit the order would go

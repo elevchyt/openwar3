@@ -129,6 +129,7 @@ export const SUITES = {
     "sim-work-sound-test.cjs",
     "sim-regen-test.cjs",
     "sim-autocast-test.cjs",
+    "sim-placement-test.cjs",
     "sim-autocast-scan-test.cjs",
     "sim-upgrade-cache-test.cjs",
     "sim-upgrade-effects-test.cjs",
