@@ -497,6 +497,9 @@ const CAST_SOUND_FILES: Record<string, string> = {
  * Played at the cast point it arrived half a second after the knives it belongs to.
  */
 const GESTURE_SOUNDED = new Set(["AEfk"]);
+/** …and the one whose sound is parked in the caster's own "Death Spell" clip, which is played with that clip
+ *  (RtsController.onDeath): the Batrider's `SNDXAUCO`. */
+const SOUNDED_BY_DEATH = new Set(["Auco"]);
 /** How far past a clip's start frame (ms) a carrier's SND event still counts as "on it". */
 const CARRIER_EVENT_SLACK = 50;
 
@@ -9918,7 +9921,10 @@ export class MapViewerScene {
           for (let i = 0; i < b.fx.length; i++) {
             const fx = b.fx[i];
             if (fx.carry) this.trackCarrier(active, this.fxKey(u.id, key, i), fx, u.id, b.timeLeft, b.total);
-            else this.trackBuffFx(active, this.fxKey(u.id, key, i), b.kind === "root" && !fx.planted ? this.plantedOf(fx) : fx, u.id);
+            else {
+              this.trackBuffFx(active, this.fxKey(u.id, key, i), b.kind === "root" && !fx.planted ? this.plantedOf(fx) : fx, u.id);
+              if (fx.loop) this.trackFxBed(this.fxKey(u.id, key, i), fx, u.id);
+            }
           }
         }
       }
@@ -10431,6 +10437,17 @@ export class MapViewerScene {
   /** Carrier keys whose looping bed (`BuffFx.loop` — CycloneLoop) is playing. */
   private carrierLoops = new Set<string>();
 
+  /** The looping bed a worn model holds for as long as it stands (BuffFx.loop), begun once the
+   *  model is up. dropBuffFx ends it with the model. */
+  private trackFxBed(key: string, fx: BuffFx, simId: number): void {
+    if (!fx.loop || this.carrierLoops.has(key) || !this.buffFx.has(key) || this.rts?.unitHidden(simId)) return;
+    const wav = this.sounds?.abilityLoopPath(fx.loop) ?? "";
+    const u = this.rts?.simView.units.get(simId);
+    if (!wav || !u) return;
+    this.carrierLoops.add(key);
+    this.sounds?.setPathLoop(key, wav, true, { x: u.x, y: u.y, z: this.rts!.floorAt(u.x, u.y) });
+  }
+
   /** A carrier buff model, live this frame: stood at the holder's feet (`ground`), with the
    *  holder hung from its node once it has loaded. `timeLeft` is the buff's own clock, which is
    *  what times the set-down (see CARRIER_CLIPS). */
@@ -10462,14 +10479,7 @@ export class MapViewerScene {
       }
       if (clip?.launch) this.carrierAnimSound(ride, clip.launch);
     }
-    if (fx.loop && !this.carrierLoops.has(key)) {
-      const wav = this.sounds?.abilityLoopPath(fx.loop) ?? "";
-      const u = this.rts?.simView.units.get(simId);
-      if (wav && u) {
-        this.carrierLoops.add(key);
-        this.sounds?.setPathLoop(key, wav, true, { x: u.x, y: u.y, z: this.rts!.floorAt(u.x, u.y) });
-      }
-    }
+    this.trackFxBed(key, fx, simId);
     // The Death clip is STARTED EARLY, so that the body it sets down touches the ground on the
     // frame the buff runs out (CARRIER_CLIPS).
     const carried = CARRIER_CLIPS[ride.path];
@@ -20838,6 +20848,7 @@ export class MapViewerScene {
           // spell's art (see playModelAbilityEvent). Asking her model by code is exact; the
           // art chain below is the guess we fall back to.
           if (GESTURE_SOUNDED.has(c.code)) continue; // …already heard with the gesture
+          if (SOUNDED_BY_DEATH.has(c.code)) continue; // …heard with the explosion
           if (this.rts!.spinSounds(c.casterId)) continue; // a Bladestorm: heard off its spin, all storm long
           const own = CAST_SOUND_FILES[c.code];
           if (own) {
@@ -21706,6 +21717,7 @@ export class MapViewerScene {
       const def = this.registry.get(u.typeId);
       if (!def) continue;
       if (this.rts!.unitHidden(u.id)) continue; // fogged / in a gold mine — don't draw its shadow
+      if (u.diving) continue; // a Batrider's shadow goes with his health bar (SimUnit.diving)
       if (u.building) {
         // Into the SEPARATE overlay that draws after the foundation decals. The file is its own size.
         if (def.buildingShadow) this.buildingShadows.addBuilding(u.x, u.y, this.shadowPath(def.buildingShadow), cull);

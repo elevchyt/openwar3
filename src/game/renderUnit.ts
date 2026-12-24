@@ -226,6 +226,8 @@ export interface RenderUnit {
    *  .swingFollowThrough) — the attack clip plays out instead of snapping to a stand. */
   readonly swingFollowThrough: boolean;
   readonly chopSeq: number;
+  /** Diving at his target to blow himself up (SimUnit.diving): no bar. */
+  readonly diving?: boolean;
   /** Live move speed — the walk clip is re-rated against the model's authored gait. */
   readonly speed: number;
   /** `SimOrder` on the sim side and a plain string on the wire; the renderer only ever

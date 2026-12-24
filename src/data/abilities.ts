@@ -173,8 +173,9 @@ export interface BuffFx {
    * everything else, which is worn on the holder like ordinary buff art.
    */
   carry?: string[];
-  /** `Effectsoundlooped` — the AbilitySounds LABEL of the bed that plays for as long as a
-   *  carrier stands (`[Bcyc] Effectsoundlooped = CycloneLoop`). A label, not a path. */
+  /** `Effectsoundlooped` — the AbilitySounds LABEL of the bed that plays for as long as the model
+   *  stands: a carrier's (`[Bcyc] Effectsoundlooped = CycloneLoop`), or a building's Liquid Fire
+   *  (`[Bliq]`, LiquidFireLoop). A label, not a path. */
   loop?: string;
   /** PLANTED rather than worn: the model rides its attachment point but keeps the facing it
    *  landed with instead of turning with its holder. Set by the renderer for the art of a buff

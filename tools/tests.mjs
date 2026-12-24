@@ -186,6 +186,7 @@ export const SUITES = {
     { file: "sim-xp-rules-test.cjs", data: true },
     { file: "sim-miss-aoe-test.cjs", data: true },
     { file: "sim-resist-test.cjs", data: true },
+    { file: "sim-batrider-test.cjs", data: true },
     { file: "sim-taken-units-test.cjs", data: true },
     { file: "sim-illusion-rules-test.cjs", data: true },
     { file: "sim-summons-test.cjs", data: true },

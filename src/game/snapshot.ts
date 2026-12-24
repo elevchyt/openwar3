@@ -387,6 +387,8 @@ export interface UnitSnapshot {
   hidden: boolean;
   /** SimUnit.hideOnMinimap — a client draws its dots from the payload. Present only when set. */
   hideOnMinimap?: boolean;
+  /** SimUnit.diving — a Batrider diving at his target shows nobody a health bar or a shadow. Present only when set. */
+  diving?: boolean;
   invisible: boolean;
   ethereal: boolean;
 
@@ -634,6 +636,15 @@ export interface FallenHeroSnapshot {
   inventory?: Array<{ itemId: string; charges: number } | null>;
 }
 
+/** One unit's death, as a recipient is told it. */
+export interface WireDeath {
+  id: number;
+  x: number;
+  y: number;
+  /** It blew itself up (SimWorld.diedBySpell): "Death Spell", not "Death". */
+  spell?: boolean;
+}
+
 export interface WorldSnapshot {
   /** Who this was built for. Carried in the payload rather than inferred from the connection,
    *  so a mis-routed snapshot is a thing a client can NOTICE rather than silently render. */
@@ -729,7 +740,7 @@ export interface WorldSnapshot {
    *  ones included, because the ABSENCE that pairs with a death rides every payload too and
    *  a silent retire cannot be un-retired; the client's handling is idempotent, so the
    *  repeat a due broadcast may carry is ignored. */
-  deaths: Array<{ id: number; x: number; y: number }>;
+  deaths: WireDeath[];
   /** Trees this recipient has just SEEN come down (SimWorld.fellTree), by tree id — ids agree
    *  on every machine, from the .doo's order. Filled by `MatchLink` like `deaths`, but held back
    *  per recipient until their eyes are on the spot, because a forest thinning under the fog is
@@ -1039,6 +1050,7 @@ export function snapshotFor(
       vanished: u.vanished,
       hidden: u.hidden,
       ...(u.hideOnMinimap ? { hideOnMinimap: true } : {}),
+      ...(u.diving ? { diving: true } : {}),
       invisible: u.invisible,
       ethereal: u.ethereal,
 

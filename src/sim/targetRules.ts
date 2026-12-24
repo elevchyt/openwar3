@@ -68,7 +68,9 @@ export type TargetRule =
   /** Not a unit under Doom (`SimUnit.doomed`). */
   | { kind: "notDoomed"; error: string }
   /** Not a SHIP (`SimUnit.waterborne`). */
-  | { kind: "notNaval"; error: string };
+  | { kind: "notNaval"; error: string }
+  /** Not an ETHEREAL one: the ability deals physical damage, and none of it would land. */
+  | { kind: "notEthereal"; error: string };
 
 const manaPool = (error: string): TargetRule => ({ kind: "manaPool", error });
 const undeadClass = (error: string): TargetRule => ({ kind: "undeadClass", error });
@@ -105,6 +107,12 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // The Staff of Teleportation, at a ship: "Unable to target naval units." ("Everything about Staff
   // of Teleportation", 5:58).
   AHmt: [{ kind: "notNaval", error: "Nonaval" }],
+
+  // UNSTABLE CONCOCTION is physical damage (Liquipedia, Troll Batrider: "dealt as physical damage"), which a
+  // banished body lets through. Asked of the dive every step, so a target banished on the way sends the
+  // Batrider home instead of blowing him up on nothing. `Notethereal` = "Ethereal units can only be hit by
+  // spells and Magic damage."
+  Auco: [{ kind: "notEthereal", error: "Notethereal" }],
 
   // ── needs an Undead ───────────────────────────────────────────────────────────────────────
   // The sacrifices take a "friendly Undead unit" (both Ubertips, word for word), and both rows

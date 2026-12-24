@@ -282,6 +282,8 @@ interface ModelSounds {
    *  ReincarnationTarget.mdx's `SNDXAORE` on the Death a held effect ends on). */
   standWindow: [number, number] | null;
   deathWindow: [number, number] | null;
+  /** …and of its "Death Spell", for the few units that blow themselves up. */
+  deathSpellWindow: [number, number] | null;
 }
 
 /** A live `sound` handle the script started (StartSound). The nodes arrive a tick late —
@@ -904,6 +906,23 @@ export class SoundBoard {
     return played;
   }
 
+  /** Every sound a unit's "Death Spell" clip passes over: the Batrider's `SNDXAUCO` →
+   *  "UnstableConcoction" (TrollBatriderSuicideAttack1.wav), the Goblin Sapper's `SNDxDGSP`. False when the
+   *  model has no such clip or parks nothing in it. */
+  playModelDeathSpell(modelArt: string, at?: SoundPos): boolean {
+    if (!modelArt) return false;
+    const ms = this.resolveModelSounds(modelArt);
+    const w = ms.deathSpellWindow;
+    if (!w) return false;
+    let played = false;
+    for (const [code, c] of ms.clipByCode) {
+      if (!(ms.eventTimes.get(code) ?? []).some((t) => t >= w[0] && t <= w[1])) continue;
+      this.playPool(c, "spell", at);
+      played = true;
+    }
+    return played;
+  }
+
   playModelAbilityEvent(modelArt: string, code: string, at?: SoundPos): boolean {
     if (!modelArt || !code) return false;
     const clip = this.resolveModelSounds(modelArt).abilityByCode.get(code.toUpperCase());
@@ -1015,7 +1034,7 @@ export class SoundBoard {
     const key = modelArt.toLowerCase();
     const cached = this.modelSounds.get(key);
     if (cached) return cached;
-    const out: ModelSounds = { attack: [], launch: [], impact: [], ability: [], death: [], abilityByCode: new Map(), spellByCode: new Map(), eventTimes: new Map(), clipByCode: new Map(), birth: null, standWindow: null, deathWindow: null };
+    const out: ModelSounds = { attack: [], launch: [], impact: [], ability: [], death: [], abilityByCode: new Map(), spellByCode: new Map(), eventTimes: new Map(), clipByCode: new Map(), birth: null, standWindow: null, deathWindow: null, deathSpellWindow: null };
     this.modelSounds.set(key, out); // memoize up-front so a missing/broken model isn't re-parsed
     const bytes = this.vfs.rawBytes(modelArt);
     if (!bytes) return out;
@@ -1030,8 +1049,11 @@ export class SoundBoard {
     if (birth) out.birth = [birth.interval[0], birth.interval[1]];
     const stand = model.sequences.find((q) => /^stand/i.test(q.name));
     if (stand) out.standWindow = [stand.interval[0], stand.interval[1]];
-    const death = model.sequences.find((q) => /^death/i.test(q.name));
+    // Not the "Death Spell" a self-destroying unit goes by: the Sapper lists that one first (unitAnims.ts `death`).
+    const death = model.sequences.find((q) => /^death(?!\s*spell)/i.test(q.name)) ?? model.sequences.find((q) => /^death/i.test(q.name));
     if (death) out.deathWindow = [death.interval[0], death.interval[1]];
+    const spell = model.sequences.find((q) => /^death\s*spell/i.test(q.name));
+    if (spell) out.deathSpellWindow = [spell.interval[0], spell.interval[1]];
     for (const evt of model.eventObjects) {
       // Event-object names are "SND" + a 1-char separator + a 4-char code ("SNDXKRIF").
       if (evt.name.substring(0, 3) !== "SND") continue;

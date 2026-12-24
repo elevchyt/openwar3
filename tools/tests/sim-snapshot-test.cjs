@@ -777,6 +777,10 @@ console.log("an Entangled Gold Mine's crew pose reaches EVERY client that can se
     const w2 = worldOf([wireUnit({ id: 71, hideOnMinimap: true, chopSeq: 5 }), wireUnit({ id: 72, chopSeq: 6 })]);
     const back = decodeSnapshot(encodeSnapshot(snapshotFor(w2, viewer(0, { 0: 0 }), 0, 1))).units;
     check("a unit that asks for no minimap dot says so to a client", back.map((u) => [!!u.hideOnMinimap, !!u.hidden, u.chopSeq]), [[true, false, 5], [false, false, 6]]);
+    // …and so does `diving`, the Batrider's last stretch: no bar and no shadow on a client either.
+    const w3 = worldOf([wireUnit({ id: 73, diving: true, chopSeq: 7 }), wireUnit({ id: 74, hideOnMinimap: true, chopSeq: 0x2003 })]);
+    const dive = decodeSnapshot(encodeSnapshot(snapshotFor(w3, viewer(0, { 0: 0 }), 0, 1))).units;
+    check("a diving Batrider says so to a client", dive.map((u) => [!!u.diving, !!u.hideOnMinimap, u.chopSeq]), [[true, false, 7], [false, true, 3]]);
   }
   check("…while the enemy is still sent no wisp", onWire(viewer(1, { 0: 0, 1: 1 }), 1).filter((u) => u.typeId === "ewsp").length, 0);
   const fogged = snapshotFor(world, viewer(1, { 0: 0, 1: 1 }, { fogBlocksClick: () => true }), 1, 1).units.find((u) => u.id === 50);

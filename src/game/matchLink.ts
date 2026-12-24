@@ -1,5 +1,5 @@
 import type { ScoreTable } from "./scoreTable";
-import { snapshotFor, type FxSnapshot, type SnapshotViewer, type SnapshotWorld, type UnitSnapshot, type WatchedPlayer, type WorldSnapshot } from "./snapshot";
+import { snapshotFor, type FxSnapshot, type SnapshotViewer, type SnapshotWorld, type UnitSnapshot, type WatchedPlayer, type WireDeath, type WorldSnapshot } from "./snapshot";
 import { decodeSnapshot, encodeSnapshot, type WireSnapshot } from "./snapshotWire";
 import { withDirectLinks } from "../net/directLink";
 import { divergence, describeDivergence, type Divergence } from "./divergence";
@@ -499,10 +499,10 @@ export interface HostSources {
   /** Units that died since the last ask, with where they fell. Unlike `drainFx` these flush
    *  on EVERY send (see `WorldSnapshot.deaths` for why); the client's handling is idempotent
    *  so the repeat a later due broadcast may carry is ignored. */
-  drainDeaths?(): Array<{ id: number; x: number; y: number }>;
+  drainDeaths?(): WireDeath[];
   /** Trees felled since the last ask (`SimWorld.drainFelledForWire`), for the felled-tree lane
    *  (`WorldSnapshot.felledTrees`). Optional for the stub reason. */
-  drainFelledTrees?(): Array<{ id: number; x: number; y: number }>;
+  drainFelledTrees?(): WireDeath[];
   /** The engine's announcements since the last ask (`SimWorld.drainNoticesForWire`), for the
    *  notices lane (`WorldSnapshot.notices`), and the alliance test that decides whose alerts a
    *  recipient hears. Optional for the stub reason. */
@@ -1163,13 +1163,13 @@ export class MatchLink {
   }
 
   private fxBuf: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
-  private deathBuf: Array<{ id: number; x: number; y: number }> = [];
+  private deathBuf: WireDeath[] = [];
   private noticeBuf: WireNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
   /** Every tree felled this match, and per PEER the ones it has not yet been told of
    *  (WorldSnapshot.felledTrees). A returning peer starts again from the whole log
    *  (`onPeerRejoin`) — a repeat is a no-op on a client, a miss is a tree that stands for ever. */
-  private felledLog: Array<{ id: number; x: number; y: number }> = [];
-  private readonly felledUntold = new Map<number, Array<{ id: number; x: number; y: number }>>();
+  private felledLog: WireDeath[] = [];
+  private readonly felledUntold = new Map<number, WireDeath[]>();
 
   /**
    * A command from this peer was just applied — owe it a snapshot NOW rather than at the
@@ -1253,7 +1253,7 @@ export class MatchLink {
   }
 
   private pendingFx: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
-  private readonly pendingDeaths = new Map<number, { id: number; x: number; y: number }>();
+  private readonly pendingDeaths = new Map<number, WireDeath>();
 
   /** Client side: every fx event received since the last take, across ALL payloads —
    *  the applier consumes this alongside applying `latest()`. */
@@ -1264,7 +1264,7 @@ export class MatchLink {
   }
 
   /** Client side: every death received since the last take, deduped by id. */
-  takeDeaths(): Array<{ id: number; x: number; y: number }> {
+  takeDeaths(): WireDeath[] {
     if (!this.pendingDeaths.size) return [];
     const out = [...this.pendingDeaths.values()];
     this.pendingDeaths.clear();

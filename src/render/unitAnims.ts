@@ -67,6 +67,9 @@ export interface AnimSet {
   standReadyGold: number;
   standReadyLumber: number;
   death: number;
+  /** "Death Spell" — how a unit that blows ITSELF up goes: the whole explosion is in the clip
+   *  (BatTroll.mdx, GoblinSapper.mdx). -1 on a model without one. */
+  deathSpell: number;
   standGold: number;
   walkGold: number;
   standLumber: number;
@@ -605,7 +608,9 @@ export function buildAnimSet(raw: Array<{ name: string }>, animProps: string[] =
       const own = ready >= 0 && alternateForm && !seqs[ready].mine ? -1 : ready;
       return { standReadyGold: or(find(/^stand ready gold\s*$/i), own), standReadyLumber: or(find(/^stand ready lumber\s*$/i), own) };
     })(),
-    death: find(/^death/i),
+    // The Sapper's file lists "death spell" FIRST, so the plain search had him explode however he died.
+    death: or(find(/^death(?!\s*spell)/i), find(/^death/i)),
+    deathSpell: find(/^death\s*spell/i),
     standGold: or(find(/stand gold/i), stand),
     walkGold: or(find(/walk gold/i), walk),
     standLumber: or(find(/stand lumber/i), stand),

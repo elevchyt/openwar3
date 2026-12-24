@@ -3233,6 +3233,9 @@ export interface SimUnit {
   /** No dot on anybody's minimap: the type's `hideOnMinimap` column, or a script's
    *  `UNIT_BF_HIDE_MINIMAP_DISPLAY` on this one unit. */
   hideOnMinimap?: boolean;
+  /** DIVING: a Batrider on the last stretch of an Unstable Concoction (tickDive). He has no health bar and
+   *  no shadow, flies on his Walk clip, and nothing holds him up on the way in. Set only while it lasts. */
+  diving?: boolean;
   /** `UnitShareVision` — players this one unit lends its sight to, whatever the alliance says
    *  (game/viewpoint.ts revealsFor). */
   visionSharedWith?: number[];
@@ -3551,6 +3554,9 @@ const ATTACK_HOLD_MAX = 4.0;
 // and hold facing it; genuinely unreachable → release the commitment and fall back to the
 // nearest enemy we can reach. Automatic (non-ordered) targeting is unchanged.
 const ORDERED_COMMIT_TIME = 2.0;
+/** The buff group of Liquid Fire's burn (SimWorld.applyLiquidFire). Its `value2` is the share of the repair
+ *  rate the fire leaves. */
+const LIQUID_FIRE_GROUP = "liquidfire";
 const CHASE_REPATH = 128; // repath when the target strays this far from the path goal
 /**
  * …and, from FAR away, a share of the distance still to go instead (SimWorld.chasePoint): the
@@ -3753,7 +3759,7 @@ export function pathDomain(u: SimUnit): PathDomain {
  *  (`windWalk`), a Locust, a Ghost's body and a Tornado's funnel (`tornado`) — and every "can I
  *  stand here / who do I have to walk around" test wants all of them. */
 export function ghosting(u: SimUnit): boolean {
-  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.noBody || u.tornado; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
+  return u.noCollision || u.pathingOff || u.windWalk || u.locust || u.ghostBody || u.noBody || u.tornado || u.diving === true; // a Locust body collides with nothing (SimUnit.locust), and a Ghost's body is walked through (GHOST_BODY)
 }
 // Nobody stays STUCK inside something (unstickPass / unwedge). WC3 never leaves a body standing
 // in a wall or inside another body: a unit created or revived on blocked ground comes out
@@ -9887,7 +9893,7 @@ export class SimWorld {
     const u = this.units.get(id);
     const b = this.units.get(buildingId);
     if (!u || !u.worker || u.doomed || !b || !repairable(b) || b.hp >= b.maxHp) return false;
-    if (this.hasLiquidFire(b)) return false; // Liquid Fire prevents repair while it burns
+    if (this.liquidFireMend(b) <= 0) return false; // Liquid Fire prevents repair while it burns
     if (this.castLocked(u)) return false;
     this.detachBuilder(id); // clears any prior repair/build first
     u.order = "repair";
@@ -9954,7 +9960,7 @@ export class SimWorld {
     r.active = true;
     u.desiredFacing = Math.atan2(b.y - u.y, b.x - u.x);
     const stash = this.stashOf(u.owner);
-    const hpAdd = r.hpPerSec * dt;
+    const hpAdd = r.hpPerSec * this.liquidFireMend(b) * dt; // a wall on Liquid Fire mends slowly, or not until it is out
     if (stash.gold < hpAdd * r.goldPerHp || stash.lumber < hpAdd * r.lumberPerHp) {
       this.stop(u.id); // out of resources
       return;
@@ -13189,6 +13195,13 @@ export class SimWorld {
   private readonly explodedDeaths = new Set<number>();
   diedExploded(id: number): boolean {
     return this.explodedDeaths.delete(id);
+  }
+
+  /** Deaths a unit dealt ITSELF as its spell (a Batrider's Concoction, a Sapper's Kaboom): the renderer plays
+   *  the model's "Death Spell" clip, which is the explosion, and not its fall. Consumed by the one question. */
+  private readonly spellDeaths = new Set<number>();
+  diedBySpell(id: number): boolean {
+    return this.spellDeaths.delete(id);
   }
 
   /** `SetUnitExploded` — this unit bursts when it dies instead of falling. */
@@ -17438,12 +17451,14 @@ export class SimWorld {
     const critter = hexed ? this.unitReg?.get(u.hexForm) : undefined;
     const base = hexed ? critter?.speed || HEX_MOVE_SPEED : u.baseSpeed + upg.speed;
     const moves = u.baseSpeed > 0 && !pin;
-    // A Batrider on his way to blow himself up flies INTO his target, `Uco6` "Move Speed Bonus" (DataF,
-    // 280) faster ("Everything about Unstable Concoction", 4:22). Whether the ordinary ceiling holds
-    // him was not measurable there; past it he would be the only unit the bonus is wasted on.
-    const dive = u.order === "cast" && u.pendingCast?.code === "Auco" ? this.unitPassiveLevel(u, "Auco") : null;
+    // A Batrider DIVING at his target flies `Uco6` "Move Speed Bonus" (DataF, 280) faster, and only from
+    // the moment he is in cast range: "increases speed dramatically when it gets within a short range of
+    // its target" (patch 1.15, Liquipedia's Troll Batrider). No ceiling holds him: stepped frame by frame,
+    // the dives in "Everything about Unstable Concoction" cover 1.75-1.9 times the ground of his approach,
+    // which is 600 against 320 and not the 522 every other unit stops at.
+    const dive = u.diving ? this.unitPassiveLevel(u, "Auco") : null;
     const charge = dive ? this.dataOf(dive, 5, 0) : 0;
-    const ceiling = charge > 0 ? ENGINE_MAX_UNIT_SPEED : this.speedCeiling(u);
+    const ceiling = charge > 0 ? Infinity : this.speedCeiling(u);
     u.speed = moves ? Math.min(ceiling, Math.max(0, (base + item.speed + charge) * (1 + moveBonus))) : 0;
     // …and over its FLOOR, `MinUnitSpeed` / `MinBldgSpeed` (150 / 25 in the file, 25/10 on Reign
     // of Chaos; ten of the downloaded maps restate it). A slow never takes a walker under it —
@@ -19674,6 +19689,9 @@ export class SimWorld {
         case "notNaval":
           if (target.waterborne) return rule.error;
           break;
+        case "notEthereal":
+          if (target.ethereal) return rule.error;
+          break;
         case "moveable":
           if (!target.building && target.baseSpeed <= 0) return rule.error;
           break;
@@ -19961,6 +19979,7 @@ export class SimWorld {
     // button out, so the click can't happen. We refuse with the error beep and no sentence
     // rather than borrow a line that means something else (Notdisabled is about movement).
     if (u.stunned || u.silenced) return SILENT_REFUSAL;
+    if (code === "Auco" && u.ethereal) return SILENT_REFUSAL; // no blowing up while banished (issueCast)
     // …and neither does an ability whose upgrade is not researched (`[Aweb] Requires=Ruwb`).
     // Same shape, same silence: WC3 greys the button, so there is nothing to say.
     if (!this.unitMeets(u, ab.id)) return SILENT_REFUSAL;
@@ -20268,6 +20287,7 @@ export class SimWorld {
     // …and a second War Club with a tree still in hand (clubInHand) — off the card as well.
     if (this.clubInHand(u, code)) return false;
     if (code === "Aens" && u.ethereal) return false; // …and a banished Raider's net
+    if (code === "Auco" && u.ethereal) return false; // …and "Troll Batriders can no longer use Unstable Concoction while Banished" (patch 1.17)
     // …and a night ability by day (barredByDay): the card's grey button, kept at the door.
     if (this.barredByDay(u, code)) return false;
     // Entangle pressed on a WALKING tree, which is the only card it is on (UPROOTED_ONLY).
@@ -20420,6 +20440,7 @@ export class SimWorld {
     this.cancelSwing(u);
     u.inCombat = false;
     u.targetId = null;
+    if (u.diving) this.clearCast(u); // a new target is a new dive, from wherever he is now
     u.order = "cast";
     this.campStirred.add(u.id); // see campQuiet
     // Cannibalize and Get Corpse aim their no-target press at a BODY (bodyFor) and walk there
@@ -20434,7 +20455,7 @@ export class SimWorld {
       itemId: aimedItem ? aimedItem.id : 0,
       x: def.target === "point" ? x : meal ? mealX : (aimedItem?.x ?? t?.x ?? u.x),
       y: def.target === "point" ? y : meal ? mealY : (aimedItem?.y ?? t?.y ?? u.y),
-      range: meal ? this.bodyReach(def, lvl) : code === "Auco" ? 0 : def.target === "none" ? 0 : lvl.castRange + this.aimedBlockRadius(code, u, x, y),
+      range: meal ? this.bodyReach(def, lvl) : def.target === "none" ? 0 : lvl.castRange + this.aimedBlockRadius(code, u, x, y),
       castLeft: -1,
       started: false,
       committed: false,
@@ -20663,6 +20684,9 @@ export class SimWorld {
     }
     if (!ab) return void this.stop(u.id); // an item's channel is born fired; nothing of it reaches here
 
+    // UNSTABLE CONCOCTION has a phase 1 of its own: no facing, no gesture, no wind-up, only the dive.
+    if (pc.code === "Auco" && !pc.started && !this.tickDive(u, pc, ab, def, lvl, dt)) return;
+
     // --- phase 1: approach + face (before the wind-up begins) ---
     if (!pc.started) {
       // Approach: close to cast range (see castGap), then face.
@@ -20875,6 +20899,53 @@ export class SimWorld {
     if (pc.channelLeft <= 0 && pc.backLeft <= 0) this.endCast(u, pc); // instant, no recovery
   }
 
+  /**
+   * A Batrider's way to his target: an ordinary flight to the row's own range (`[Auco] Rng1` 400), and from
+   * there the DIVE — bar and shadow gone, `Uco6` faster, straight onto the target's middle on his Walk clip.
+   * True on the tick he touches it, which is the tick he goes off ("Everything about Unstable Concoction":
+   * no gesture and no pause between the last wing beat and the blast).
+   *
+   * Nothing is spent until then, so a dive that comes to nothing gives him back whole. The caller has already
+   * dropped one whose target died, faded or turned invulnerable (castableTarget); what is asked here is what
+   * became of the two on the way: a target carried off or outrun past the cast buffer, and a Batrider netted
+   * or banished. A stun ends it as it ends any cast (interruptForStun), and so does an order of his own.
+   */
+  private tickDive(u: SimUnit, pc: PendingCast, ab: SimAbility, def: AbilityDef, lvl: AbilityLevel, dt: number): boolean {
+    const t = this.units.get(pc.targetId);
+    if (!t) {
+      this.stop(u.id);
+      return false;
+    }
+    const gap = this.castGap(u, t.x, t.y, t);
+    if (!u.diving) {
+      if (gap > pc.range) {
+        if (pc.auto && !this.autocastStillWanted(u, t, def)) this.stop(u.id);
+        else this.chasePoint(u, t.x, t.y);
+        return false;
+      }
+      if (u.ethereal || u.speed <= 0 || ab.cooldownLeft > 0 || u.mana < lvl.cost) {
+        this.stop(u.id);
+        return false;
+      }
+      u.diving = true;
+      pc.targetJumps = t.portalJumps ?? 0;
+      this.recomputeStats(u);
+      this.noteSpell(u, pc, "channel");
+      this.noteSpell(u, pc, "cast");
+      if (u.pendingCast !== pc) return false; // the script had another idea
+    } else if (u.ethereal || u.speed <= 0 || (t.portalJumps ?? 0) !== pc.targetJumps || gap > pc.range + SPELL_CAST_RANGE_BUFFER()) {
+      this.stop(u.id);
+      return false;
+    }
+    if (Math.hypot(t.x - u.x, t.y - u.y) > Math.max(PATHING_CELL, u.speed * dt)) {
+      this.chasePoint(u, t.x, t.y);
+      return false;
+    }
+    pc.started = true;
+    pc.castLeft = 0;
+    return true;
+  }
+
   /** End a cast: resume the pre-cast attack-move/follow/hold/commanded attack, else fall idle. */
   private endCast(u: SimUnit, pc: PendingCast): void {
     // The cast ran its course: SPELL_FINISH (the channel/recovery is over) then
@@ -20904,10 +20975,15 @@ export class SimWorld {
     const pc = u.pendingCast;
     if (!pc) return;
     u.pendingCast = null;
+    const dove = u.diving;
+    if (dove) {
+      u.diving = undefined;
+      this.recomputeStats(u); // back to his own speed
+    }
     // The art a Channel wore for its follow-through goes with the cast, finished or broken.
     if (pc.code === "ANcl" && u.buffs.some((b) => b.group === CHANNEL_ART_GROUP)) u.buffs = u.buffs.filter((b) => b.group !== CHANNEL_ART_GROUP);
     if (pc.code === "ANto" && pc.fired && !pc.ended) this.endTornado(u, pc);
-    if (pc.started && !pc.ended) this.noteSpell(u, pc, "endcast");
+    if ((pc.started || dove) && !pc.ended) this.noteSpell(u, pc, "endcast");
   }
 
   /** The Tornado a channel was holding goes with the channel ("the spell must be maintained" —
@@ -26063,7 +26139,12 @@ export class SimWorld {
     sees: (caster, x, y) => this.sideSees(caster, x, y),
     blastDamage: (t, amount, src, armoured) => {
       if (t.hp <= 0 || t.invulnerable) return;
-      this.landDamage(t, amount * (armoured ? 1 - armorDamageReduction(t.armor) : this.fieldScale(t)), src, false);
+      if (!armoured) return void this.landDamage(t, amount * this.fieldScale(t), src, false);
+      // An armoured blast is a PHYSICAL one: a banished body lets it through (`Notethereal`), armour cuts
+      // it — and an Anti-magic Shell still drinks what is left, being a spell's damage all the same:
+      // "Anti-magic Shell prevents the damage of Unstable Concoction despite it being physical" (Liquipedia).
+      if (t.ethereal) return;
+      this.landDamage(t, this.absorbSpellDamage(t, amount * (1 - armorDamageReduction(t.armor))), src, false);
     },
     endBuffGroup: (t, group) => {
       if (!t.buffs.some((b) => b.group === group)) return;
@@ -26238,6 +26319,10 @@ export class SimWorld {
     revealEnemyStructures: (owner, team, seconds, detect) => this.revealEnemyStructures(owner, team, seconds, detect),
     decouple: (caster, def, rank) => this.decouple(caster, def, rank),
     killUnit: (u) => this.kill(u),
+    blowUp: (u) => {
+      this.spellDeaths.add(u.id);
+      this.kill(u);
+    },
     wearAvatar: (u) => {
       u.avatarForm = true;
       u.altModel = true;
@@ -27351,6 +27436,7 @@ export class SimWorld {
         return;
       }
     }
+    if (u.diving && u.order !== "cast") this.clearCast(u); // called off by another order: whole again
     u.prevX = u.x;
     u.prevY = u.y;
     if (u.paused) {
@@ -32044,17 +32130,30 @@ export class SimWorld {
    *  this one shot was aimed by hand (issueArrowShot). Searing Arrows (AHfa) / Black Arrow
    *  (ANba) / Incinerate (ANia) add bonus fire damage; Cold & Frost Arrows (AHca) slow the
    *  target. Each spends the ability's per-shot mana, here, as the blow lands. */
-  /** Liquid Fire (Batrider passive Aliq): a struck BUILDING burns for dataA dps over the
-   *  duration, its attack rate cut by dataC, and it cannot be repaired while burning. The
-   *  burn refreshes on each hit (re-applied by group), so sustained fire keeps it down. */
+  /** Liquid Fire (Batrider passive `Aliq`): a struck BUILDING its Targets Allowed admits
+   *  (`structure,enemy,neutral`) wears `[Bliq]`'s flames for `Dur1` = 3 s. They burn for dataA (8) a second
+   *  and cut its attack rate by dataC (60 %), and mending it is another matter while they do (liquidFireMend).
+   *  Every hit starts the three seconds again; two Batriders do not burn twice as fast.
+   *
+   *  `Liquidfire.mdl` authors its clips in three sizes, small, "Medium" and "Large", which is what the
+   *  building's own `animProps` picks from, as Ensnare's net does (bodySize). */
   private applyLiquidFire(attacker: SimUnit | undefined, target: SimUnit): void {
-    if (!attacker || !target.building || target.hp <= 0) return;
-    const lvl = this.passiveLevelData(attacker, "Aliq");
-    if (!lvl) return;
+    if (!attacker || attacker.doomed || !target.building || target.hp <= 0) return;
+    const own = this.gatedPassive(attacker, "Aliq");
+    if (!own || target.invulnerable || !this.targsAdmit(target, own.def.targetFlags) || !this.allegianceAdmits(attacker, target, own.def.targetFlags)) return;
+    const lvl = own.lvl;
     const dur = lvl.duration || 3;
-    const buffId = lvl.buffs?.[0] ?? ""; // `BUlf` — one buff row behind both halves (Status row)
-    this.applyBuffInternal(target, { kind: "dot", group: "liquidfire", timeLeft: dur, value: this.dataOf(lvl, 0, 8), sourceId: attacker.id, buffId });
-    this.applyBuffInternal(target, { kind: "slow", group: "liquidfire-atk", timeLeft: dur, value: 0, value2: this.dataOf(lvl, 2, 0.8), sourceId: attacker.id, buffId });
+    const buffId = lvl.buffs?.[0] ?? ""; // `Bliq` — one buff row behind both halves (Status row)
+    const anim = this.bodySize(target);
+    const loop = this.abilities?.buff?.(buffId)?.loop ?? ""; // …and the roar of them, `Effectsoundlooped=LiquidFireLoop`
+    const fx = (this.abilities?.buffFx(buffId) ?? []).map((f) => ({ ...f, ...(anim ? { anim } : {}), ...(loop ? { loop } : {}) }));
+    // `liq4` "Repairs Allowed" (DataD) is 0 up to 1.34 — the building "cannot be repaired" — and 1 since
+    // 1.35.0, which "no longer prevents repairs but now reduces the repair rate by 75%" and added DataE =
+    // 1.75. No metadata names that column and the live tooltip words it as a longer repair TIME, so it is
+    // read here the way the patch note counts it: the part over 1 comes off the rate.
+    const mend = this.dataOf(lvl, 3, 0) > 0 ? Math.min(1, Math.max(0, 2 - this.dataOf(lvl, 4, 1))) : 0;
+    this.applyBuffInternal(target, { kind: "dot", group: LIQUID_FIRE_GROUP, timeLeft: dur, value: this.dataOf(lvl, 0, 8), value2: mend, sourceId: attacker.id, buffId, art: fx[0]?.path ?? "", fx });
+    this.applyBuffInternal(target, { kind: "slow", group: "liquidfire-atk", timeLeft: dur, value: 0, value2: this.dataOf(lvl, 2, 0.6), sourceId: attacker.id, buffId });
   }
 
   /** An ability of `code` on the unit's OWN sheet, ranked, whose `Requires` its owner meets —
@@ -32210,9 +32309,9 @@ export class SimWorld {
     if (bo) for (const f of burningOilField(shooter, bo.def, bo.lvl, x, y)) this.spellApi.addSpellField(harmless ? { ...f, damagePerWave: 0 } : f);
   }
 
-  /** Whether a building is currently burning under Liquid Fire (blocks repair). */
-  private hasLiquidFire(u: SimUnit): boolean {
-    return u.buffs.some((b) => b.group === "liquidfire");
+  /** How fast a building may be mended just now: 1, or what Liquid Fire leaves of it (0 = not at all). */
+  private liquidFireMend(u: SimUnit): number {
+    return u.buffs.find((b) => b.group === LIQUID_FIRE_GROUP)?.value2 ?? 1;
   }
 
   // === Orb effects ==========================================================

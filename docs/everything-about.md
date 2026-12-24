@@ -12,7 +12,8 @@ footage; every value still comes out of the player's own tables.
 |---|---|
 | Negative Damage, Misses, AoE: Max Damage / Max Targets / Damage Split | `dealDamage`, `noteMiss`, `applyAreaSplash`; `sim-miss-aoe-test` |
 | Movement Speed, Hero HP / Mana Regeneration, Experience | `recomputeStats`, the XP share |
-| Mana Flare, Unstable Concoction, Storm Hammers | `spells.ts` and the Mana Flare answer |
+| Mana Flare, Storm Hammers | `spells.ts` and the Mana Flare answer |
+| Unstable Concoction | `tickDive`, `Auco` in `spells.ts`; `sim-batrider-test` |
 | Resistant Skin, …and Spell Immunity, Sleep, Doom, Spells beyond Visibility | `targetRules.ts`, `targetError` |
 | Charm, Control Magic, Transmute, Pillage, Ensnare, Locust Swarm | a taken unit's researches and food; the net |
 | Wand of Illusion, summoning Items, Dispelling Summons, Engineering Upgrade | `docs/illusions.md`; `sim-illusion-rules-test`, `sim-summons-test` |
@@ -21,6 +22,11 @@ footage; every value still comes out of the player's own tables.
 
 ## Where it replaced a rule we had
 
+- A Batrider's Unstable Concoction is a **dive**, not a cast at contact: from its 400 range he has no
+  health bar and no shadow and flies at 320 + 280 = **600**, past the ordinary 522. The blast is the
+  model's own "Death Spell" clip, sound included. Anything that ends the cast on the way (a dead, banished
+  or invulnerable target; a stun, a net, an order) gives him back whole. Armour cuts the blast and spell
+  immunity does not; that an Anti-magic Shell soaks it is Liquipedia's, no board shows it.
 - A hexed or polymorphed body walks at its **critter's** speed plus its boots and auras, not a flat 100.
 - A flyer netted over ground it cannot lie on comes down on the **thrower's** own spot.
 - A net already in the air **lands** on a unit made invulnerable under it. Every other missile is

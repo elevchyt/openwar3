@@ -43,7 +43,7 @@ import { PoseInterpolator, type PoseOut } from "./poseInterp";
 import type { ChatLine } from "./chat";
 import { applyWorldSnapshot } from "./snapshotApply";
 import { perfLog } from "../dev/perfLog";
-import type { WorldSnapshot, UnitSnapshot, GroundItemSnapshot, ProjectileSnapshot, FxSnapshot, WatchedPlayer } from "./snapshot";
+import type { WorldSnapshot, UnitSnapshot, GroundItemSnapshot, ProjectileSnapshot, FxSnapshot, WatchedPlayer, WireDeath } from "./snapshot";
 import { CommandRouter, accepted } from "../net/commandLink";
 import { CreepCamps, hiddenFor, minimapDots, minimapIcons, dotsFromSnapshot, type MinimapDot, type MinimapGlyph } from "./minimapView";
 import { minimapDotTone, nextAllyColorMode, observerTeamColors, toAllyColorMode, worldFilterColor, type AllyColorMode, type ColorSide } from "./allyColor";
@@ -5997,6 +5997,7 @@ export class RtsController {
       // A body that BURST, or was spent on the one it possessed, leaves nothing to collapse — so a
       // recipient is told nothing either, and its absence puts the model away (onRemove).
       const exploded = this.sim.diedExploded(id);
+      const bySpell = this.sim.diedBySpell(id); // it blew itself up: another clip, another sound
       // Hosting a wire: the recipients must be TOLD a unit died — its absence from the next
       // payload alone reads exactly like fog, and fog plays no collapse. Position from the
       // entry's drawn spot (the corpse falls where the model stood); each recipient's filter
@@ -6004,16 +6005,20 @@ export class RtsController {
       if (this.matchLinkIsHost && this.matchLink && !exploded) {
         const loc = this.byId.get(id)?.unit.instance.localLocation;
         const su = this.sim.units.get(id);
-        this.wireDeaths.push({ id, x: loc?.[0] ?? su?.x ?? 0, y: loc?.[1] ?? su?.y ?? 0 });
+        this.wireDeaths.push({ id, x: loc?.[0] ?? su?.x ?? 0, y: loc?.[1] ?? su?.y ?? 0, ...(bySpell ? { spell: true } : {}) });
       }
-      this.onDeath(id, exploded);
+      this.onDeath(id, exploded, bySpell);
     }
     for (const id of this.sim.drainRemovals()) {
       // A frozen client's applier removes records for two different reasons and says which:
       // a payload-declared DEATH plays the collapse and leaves the corpse; plain absence is
       // fog and retires the model silently. The set is per-payload and idempotent — an id
       // the drain never surfaces (a death in fog we never had a record for) just expires.
-      if (this.pendingWireDeaths.delete(id)) this.onDeath(id);
+      const wired = this.pendingWireDeaths.get(id);
+      if (wired) {
+        this.pendingWireDeaths.delete(id);
+        this.onDeath(id, false, wired.spell);
+      }
       else if (this.sim.takeMineCollapse(id)) this.onMineCollapse(id);
       else this.onRemove(id);
     }
@@ -6925,7 +6930,7 @@ export class RtsController {
 
   /** The sim removed this unit: play its death animation, then decay the corpse
    *  (flesh → bone) in place until it's fully removed (see tickCorpses). */
-  private onDeath(simId: number, exploded = false): void {
+  private onDeath(simId: number, exploded = false, bySpell = false): void {
     this.pendingLook.delete(simId); // a look still waiting for a body that never came
     this.scriptLook.delete(simId);
     this.scriptBlend.delete(simId);
@@ -6989,7 +6994,14 @@ export class RtsController {
     // and the gunshot are withheld for (playImpacts). Your OWN dying units are never
     // silenced by this: a viewpoint always has live sight of what it owns.
     // Held until the map's own death trigger has run (playDeathCries): it may take the body.
-    if (def?.soundSet && !this.local.fogBlocksAt({ x: loc[0], y: loc[1] })) this.deathCries.push({ id: simId, soundSet: def.soundSet, at: { x: loc[0], y: loc[1], z: loc[2] } });
+    //
+    // A unit that blew ITSELF up goes through its model's "Death Spell" clip instead, whose explosion and
+    // whose sound are both in the clip — and says nothing on the way (SimWorld.diedBySpell).
+    const spellClip = bySpell && e.anims.deathSpell >= 0;
+    const anims = spellClip ? { ...e.anims, death: e.anims.deathSpell } : e.anims;
+    if ((spellClip || def?.soundSet) && !this.local.fogBlocksAt({ x: loc[0], y: loc[1] })) {
+      this.deathCries.push({ id: simId, soundSet: def?.soundSet ?? "", at: { x: loc[0], y: loc[1], z: loc[2] }, ...(spellClip ? { blast: e.modelPath } : {}) });
+    }
     this.byId.delete(simId);
     this.animTags.delete(simId);
     this.stancePoses.delete(simId);
@@ -7007,8 +7019,8 @@ export class RtsController {
       e.frost = false;
       this.writeTint(e);
     }
-    if (e.anims.death >= 0) {
-      e.unit.instance.setSequence(e.anims.death);
+    if (anims.death >= 0) {
+      e.unit.instance.setSequence(anims.death);
       e.unit.instance.setSequenceLoopMode(SequenceLoopMode.ModelDefined);
       // Adopt the model as the corpse and decay it in place (see tickCorpses).
       // Link to the sim corpse this death created (if any) so a raise spell can
@@ -7020,7 +7032,7 @@ export class RtsController {
       // A hero's body remembers WHOSE it is, so a script that revives the hero before the body has
       // dissipated can take it off the field (reviveHeroByScript) instead of leaving it fading
       // beside the hero standing up.
-      this.corpses.push({ instance: e.unit.instance, corpseId: corpse?.id ?? -1, anims: e.anims, phaseT: 0, phase: "death", hero: def?.isHero, heroId: def?.isHero ? simId : undefined, simId });
+      this.corpses.push({ instance: e.unit.instance, corpseId: corpse?.id ?? -1, anims, phaseT: 0, phase: "death", hero: def?.isHero, heroId: def?.isHero ? simId : undefined, simId });
     } else {
       e.unit.instance.hide();
     }
@@ -7088,7 +7100,7 @@ export class RtsController {
   }
 
   /** Death cries of this step, waiting for the map's script (playDeathCries). */
-  private deathCries: Array<{ id: number; soundSet: string; at: { x: number; y: number; z: number } }> = [];
+  private deathCries: Array<{ id: number; soundSet: string; at: { x: number; y: number; z: number }; blast?: string }> = [];
 
   /**
    * The cries of the units that died this step, once the map's death triggers have run on them.
@@ -7099,7 +7111,11 @@ export class RtsController {
    */
   playDeathCries(): void {
     if (!this.deathCries.length) return;
-    for (const c of this.deathCries) if (!this.sim.removalPending(c.id)) this.sounds?.play(c.soundSet, "Death", c.at);
+    for (const c of this.deathCries) {
+      if (this.sim.removalPending(c.id)) continue;
+      if (c.blast) this.sounds?.playModelDeathSpell(c.blast, c.at);
+      else this.sounds?.play(c.soundSet, "Death", c.at);
+    }
     this.deathCries = [];
   }
 
@@ -10978,7 +10994,7 @@ export class RtsController {
     // LATER payload too, so an accumulated death's removal lands with this very apply and
     // the drain consumes the id before the next one could clear it.
     this.pendingWireDeaths.clear();
-    for (const d of this.matchLink?.takeDeaths() ?? []) this.pendingWireDeaths.add(d.id);
+    for (const d of this.matchLink?.takeDeaths() ?? []) this.pendingWireDeaths.set(d.id, { spell: d.spell });
     // …and the trees it saw come down, into the same renderer queue a local felling fills.
     for (const id of this.matchLink?.takeFelledTrees() ?? []) this.sim.fellTree(id);
     // …and the engine's announcements that are ours to hear (WorldSnapshot.notices).
@@ -11014,9 +11030,9 @@ export class RtsController {
 
   /** Payload-declared deaths awaiting this tick's removal drain (client), and the death
    *  positions the wire owes recipients (host). */
-  private readonly pendingWireDeaths = new Set<number>();
-  private wireDeaths: Array<{ id: number; x: number; y: number }> = [];
-  private takeWireDeaths(): Array<{ id: number; x: number; y: number }> {
+  private readonly pendingWireDeaths = new Map<number, { spell?: boolean }>();
+  private wireDeaths: WireDeath[] = [];
+  private takeWireDeaths(): WireDeath[] {
     if (!this.wireDeaths.length) return this.wireDeaths;
     // One the script has taken the body of since (playDeathCries) is not told as a death: its
     // absence alone puts the model away on the other machine, with no cry and no corpse.
@@ -13422,6 +13438,7 @@ export class RtsController {
       // one would show a full-empty bar over every scouted building.
       if (this.drawnFromMemory(e.simId)) continue;
       if (this.isLocust(e)) continue; // a Locust unit never carries a bar (see isLocust)
+      if (u.diving) continue; // …nor a Batrider diving at his target (SimUnit.diving), for either side
       // Nor does a DESTRUCTIBLE — a barrel, a cage, a gate — under any "Bars Visibility:" setting
       // or the cursor: the original draws none over them (the developer's rule, 2026-12-22; the
       // panel keeps its number to itself as well, see infoFor).

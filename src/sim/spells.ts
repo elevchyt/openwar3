@@ -317,6 +317,8 @@ export interface SpellApi {
   unsummonBuilding(caster: SimUnit, target: SimUnit, ratio: number, step: number): boolean;
   /** Kill a unit outright (Death Pact / Dark Ritual sacrifice, Transmute). */
   killUnit(unit: SimUnit): void;
+  /** The caster blows ITSELF up: a death like any other, drawn with the model's "Death Spell" clip. */
+  blowUp(caster: SimUnit): void;
   /** Avatar's body (`AHav`): wear the ALTERNATE half of the model for as long as the
    *  `avatar` buff holds (SimUnit.avatarForm). */
   wearAvatar(unit: SimUnit): void;
@@ -2351,7 +2353,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     if (def.specialArt) api.emitEffect(def.specialArt, cx, cy, 0);
     else if (def.targetArt) api.emitEffect(def.targetArt, cx, cy, 0);
     api.spendBlast(caster); // a Clockwerk Goblin also goes off as it DIES (`Sds6`) — and this was it
-    api.killUnit(caster);
+    api.blowUp(caster);
   },
 
   // Devour (Kodo Beast) — swallow an enemy land non-hero unit whole; it's digested inside
@@ -2375,25 +2377,29 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     api.applyBuff(caster, { kind: "haste", group: "bloodlust", grow: d(lvl, 2, 0.3), timeLeft: dur(lvl, caster) || 20, sourceId: caster.id, value: d(lvl, 1, 0.25), value2: d(lvl, 0, 0.4), ...fx(def) });
   },
 
-  // Unstable Concoction (Batrider) — the rider blows himself up: dataB damage to the target
-  // air unit and dataD to other enemy air units within dataC, then the caster dies.
+  // Unstable Concoction (Batrider) — the rider blows himself up on the target he has flown into
+  // (SimWorld.tickDive). `Uco1..Uco4`: "Full Damage" (dataB, 600) to that target, and to whatever else stands
+  // within "Full Damage Radius" (dataA — 0 in every stock row, so nobody), "Partial Damage" (dataD, 140) to
+  // every other enemy its `targs1` admits — `air,neutral,enemy` — within dataC (200) of him.
+  //
+  // Every share is cut by its own victim's ARMOUR and by no attack type: 600 / (1 + 0.06 × armour) leaves a
+  // Wind Rider of 570 with 35 at armour 2 and 148 at armour 7 ("Everything about Unstable Concoction", the
+  // boards), and a spell-immune Destroyer takes it like the rest.
   Auco: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
     const t = api.getUnit(ctx.targetId);
     const cx = t ? t.x : ctx.x;
     const cy = t ? t.y : ctx.y;
-    // The blast is cut by the target's ARMOUR and by no attack type: 600 / (1 + 0.06 × armour) leaves a
-    // Wind Rider of 570 with 35 at armour 2 and 148 at armour 7 ("Everything about Unstable Concoction",
-    // the boards), and a spell-immune Destroyer takes it like the rest.
-    if (t && api.hostile(caster, t)) api.blastDamage(t, d(lvl, 1, 600), caster.id, true); // dataB — direct hit
-    const splash = d(lvl, 3, 140); // dataD — nearby air
-    const radius = d(lvl, 2, 200) || 200; // dataC — blast radius
-    for (const e of api.unitsInArea(cx, cy, radius)) {
-      if (e === t || e === caster || !e.flying || !api.hostile(caster, e)) continue;
-      api.blastDamage(e, splash, caster.id, true);
+    const full = d(lvl, 1, 600);
+    const fullR = d(lvl, 0, 0);
+    const reach = Math.max(fullR, d(lvl, 2, 200));
+    const struck = enemiesInArea(api, caster, def, cx, cy, reach).filter((e) => e !== t);
+    if (t && api.hostile(caster, t)) api.blastDamage(t, full, caster.id, true);
+    for (const e of struck) {
+      api.blastDamage(e, fullR > 0 && Math.hypot(e.x - cx, e.y - cy) <= fullR ? full : d(lvl, 3, 140), caster.id, true);
     }
     if (def.specialArt) api.emitEffect(def.specialArt, cx, cy, 0);
-    api.killUnit(caster); // the Batrider explodes
+    api.blowUp(caster);
   },
 
   // Witch Doctor wards — each summons an immobile ward at the point (unitid1). Sentry
