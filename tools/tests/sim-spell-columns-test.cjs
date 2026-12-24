@@ -497,6 +497,108 @@ console.log("\nA friendly aura is on its own wearer, with the icon its Status ro
   check("…and so are Spell Shield's ([Bnss] / [BNss])", [ABILITIES.buff("BNss").name, /BTNSpellShieldAmulet/i.test(ABILITIES.buff("BNss").icon)], ["Spell Shield", true]);
 }
 
+console.log("\nCloud (Aclf): the Silence family's four columns, held for as long as the cloud hangs");
+{
+  // The stock row: ranged attacks of buildings, and nothing else.
+  const w = world();
+  const rider = spawn(w, "hdhw", C, C, 0, 0);
+  rider.baseMaxMana = rider.maxMana = rider.mana = 500;
+  rider.weapons = [];
+  if (!has(rider, "Aclf")) rider.abilities.push({ id: "Aclf", code: "Aclf", level: 1, cooldownLeft: 0, autocastOn: false });
+  for (const a of rider.abilities) a.autocastOn = false;
+  const row = lvl("Aclf");
+  check("the row: 300 for 30 s, DataA 2 (ranged), nothing in the other three", [row.area, row.duration, row.data.slice(0, 4)], [300, 30, [2, 0, 0, 0]]);
+  const X = C + 400;
+  const tower = spawn(w, "hgtw", X, C, 1, 1);
+  tower.building = BUILT();
+  const foot = dummy(w, "hfoo", X, C + 150);
+  const mine = spawn(w, "hgtw", X, C - 200, 0, 0);
+  mine.building = BUILT();
+  check("the press is accepted", w.issueCast(rider.id, "Aclf", 0, X, C), true);
+  run(w, 3);
+  check("an enemy tower is disarmed, wearing [Bclf]", [tower.disarmed, tower.buffs.find((b) => b.group === "cloud")?.buffId], [true, "Bclf"]);
+  check("…but not silenced, blinded or slowed", [tower.silenced, tower.buffs.filter((b) => b.group === "cloud").map((b) => b.kind)], [false, ["prevent"]]);
+  check("a Footman under it and a tower of ours are left alone", [foot, mine].map((u) => u.buffs.some((b) => b.group === "cloud")), [false, false]);
+  w.stop(rider.id);
+  run(w, 1);
+  check("he stops: the cloud and the disarm both go", [w.activeSpellFields().length, tower.disarmed], [0, false]);
+}
+{
+  // Test of Balance's Smoke Bomb (`A0NW code = Aclf`), and DotA's Smoke Screen after it: a Cloud
+  // with the building word taken out of its targets and the other columns filled in. A NEGATIVE
+  // DataC slows ("slows enemies by 40%").
+  const def = ABILITIES.get("Aclf");
+  const was = { flags: def.targetFlags, data: def.levelData[0].data };
+  const smoke = (data, flags) => {
+    def.targetFlags = flags;
+    def.levelData[0].data = data;
+    const w = world();
+    const hero = caster(w, "Hpal", C, C, 0);
+    hero.abilities.push({ id: "Aclf", code: "Aclf", level: 1, cooldownLeft: 0, autocastOn: false });
+    const foe = dummy(w, "hfoo", C + 400, C);
+    foe.speed = foe.baseSpeed;
+    const pal = spawn(w, "hfoo", C + 400, C + 100, 0, 0);
+    const normal = foe.speed;
+    const ok = w.issueCast(hero.id, "Aclf", 0, C + 400, C);
+    run(w, 3);
+    const worn = (u) => u.buffs.filter((b) => b.group === "cloud").map((b) => [b.kind, b.value]);
+    const during = [worn(foe), worn(pal)];
+    const pace = foe.moveSpeed / normal;
+    const models = foe.buffs.filter((b) => b.group === "cloud" && b.buffId === "Bclf").length;
+    w.stop(hero.id);
+    run(w, 1);
+    return { ok, foe: during[0], pal: during[1], pace, models, after: worn(foe).length };
+  };
+  const bomb = smoke([0, 1, -0.4, 0], ["air", "ground", "enemy"]);
+  check("Smoke Bomb: the press is accepted", bomb.ok, true);
+  check("…its enemies miss every blow (DataB 1) and walk 40% slower", bomb.foe, [["slow", 0.4], ["miss", 1]]);
+  check("…its own side does not", bomb.pal, []);
+  check("…and all of it ends with the smoke", bomb.after, 0);
+  const screen = smoke([12, 0.4, -0.25, 0], ["air", "ground", "enemy"]);
+  check("DotA's Smoke Screen: slowed, blinded, and no spells (DataA 12)", screen.foe, [["slow", 0.25], ["miss", 0.4], ["prevent", 12]]);
+  const kind = smoke([0, 0, 0.3, 0], ["air", "ground", "friend"]);
+  check("a row that names `friend` holds the caster's own side, and a POSITIVE DataC hastes", [kind.foe, kind.pal], [[], [["haste", 0.3]]]);
+  def.targetFlags = was.flags;
+  def.levelData[0].data = was.data;
+}
+{
+  // Drunken Haze is the same row shape with the sign the other way: 0.15 is "reduced by 15%".
+  const w = world();
+  const brew = caster(w, "Npbm", C, C, 1);
+  const foe = dummy(w, "hfoo", C + 300, C);
+  check("Drunken Haze is accepted", w.issueCast(brew.id, "ANdh", foe.id), true);
+  run(w, 3);
+  check("…and a POSITIVE DataC slows on it", foe.buffs.filter((b) => b.group === "haze").map((b) => [b.kind, b.value]), [["slow", 0.15], ["miss", 0.45]]);
+}
+
+console.log("\nWind Walk (AOwk): everybody fighting him loses him, whatever order they fight on");
+{
+  // Test of Balance's waves walk on ATTACK-MOVE, and only a plain attack order ever let go of a
+  // target that faded: a Dread Lord chased a Wind Walker for the whole walk and hit him twice.
+  const chase = (order, detector = false) => {
+    const w = world();
+    const blade = caster(w, "Obla", C, C, 1);
+    blade.baseMaxHp = blade.maxHp = blade.hp = 100000;
+    const foe = spawn(w, "hfoo", C + 90, C, 1, 1);
+    if (detector) spawn(w, "hfoo", C + 200, C + 200, 1, 1).abilities.push({ id: "Atru", code: "Atru", level: 1, cooldownLeft: 0, autocastOn: false });
+    if (order === "hold") w.issueHold(foe.id);
+    else w.issueAttackMove(foe.id, C - 2000, C);
+    run(w, 2);
+    const before = foe.targetId === blade.id;
+    w.issueCast(blade.id, "AOwk");
+    // Past the 0.6 s fade, and past a swing that was already committed to.
+    run(w, 1.5);
+    const hp = blade.hp;
+    const held = foe.targetId === blade.id;
+    run(w, 4);
+    return { before, invisible: blade.invisible, held, hurt: blade.hp < hp - 1, order: foe.order };
+  };
+  check("a Footman on attack-move drops him and marches on", chase("attackmove"), { before: true, invisible: true, held: false, hurt: false, order: "attackmove" });
+  check("a Footman on Hold drops him", chase("hold"), { before: true, invisible: true, held: false, hurt: false, order: "hold" });
+  const seen = chase("attackmove", true);
+  check("…and under True Sight he is fought on", [seen.before, seen.invisible, seen.held], [true, true, true]);
+}
+
 if (failed) {
   console.log(`\n${failed} check(s) FAILED`);
   process.exit(1);

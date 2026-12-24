@@ -954,8 +954,13 @@ export class SoundBoard {
   /** Play a spell's cast/effect sound. Prefers the effect model's own embedded SND "A"
    *  event (see playModelSound), and only then falls back to a WAV that ships in the
    *  effect model's folder (HolyBoltSpecialArt.mdx → HolyBolt.wav, HealTarget.mdx →
-   *  HealTarget.wav, AvatarCaster.mdx → Avatar.wav, …), then a curated fallback path. */
-  playSpellSound(arts: string[], fallback?: string, at?: SoundPos): void {
+   *  HealTarget.wav, AvatarCaster.mdx → Avatar.wav, …), then a curated fallback path.
+   *
+   *  `bed` is the WAV the cast's own FIELD is already looping (updateFieldLoops), if any, and
+   *  it is never the cast's sound as well. It lies in the same folder, so a spell whose folder
+   *  holds nothing else — Cloud: CloudOfFog\CloudOfFogLoop1.wav, and a model with no event —
+   *  opened by playing its own bed over its own bed, once more for every caster of it. */
+  playSpellSound(arts: string[], fallback?: string, at?: SoundPos, bed = ""): void {
     // The model ARRIVING (playModelBirthSound): its Birth clip's events, and only those. A cast
     // is the moment an effect model is born, and a three-act buff model parks its END in the
     // same file — DivineShieldTarget.mdx keys `SNDXAHDI` (DivineShield.wav) at Birth and
@@ -980,7 +985,8 @@ export class SoundBoard {
       // (Abilities\Spells\Undead\Sleep\SleepBirth1.wav, Blink\BlinkBirth1.wav,
       // Voodoo\BigBadVoodooSpellBirth1.wav, HealingSpray\HealingSprayBirth1.wav). Without
       // them those spells cast in silence: nothing in their folder matches base or "1".
-      const paths = this.folderSounds("cast", art, ["", "1", "2", "3", "Cast", "Target", "Caster", "Birth", "Birth1", "Birth2", "Death"]);
+      const paths = this.folderSounds("cast", art, ["", "1", "2", "3", "Cast", "Target", "Caster", "Birth", "Birth1", "Birth2", "Death"])
+        .filter((p) => !bed || p.toLowerCase() !== bed.toLowerCase());
       if (paths.length) {
         this.playPool({ paths, ...meta }, "spell", at);
         return;

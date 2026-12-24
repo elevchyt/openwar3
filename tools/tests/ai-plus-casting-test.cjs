@@ -403,6 +403,15 @@ console.log("\n-- a beneficial spell with no allegiance flag still goes on OUR s
   check("…aimed at it, and never at the enemy", cmd && cmd.targetId, ghoul.id);
 }
 {
+  // …and never on a map script's helper: Test of Balance's Smoke Bomb is held by an unseen,
+  // invulnerable, zero-collision `h00Q` of an ally's, which wore the frenzy over bare snow.
+  const n = caster({ abilId: "Auhf", race: "undead" });
+  const helper = unit({ owner: 2, x: 100, invulnerable: true, noBody: true });
+  const foe = unit({ owner: 1, x: 300 });
+  const cmd = cast([n, helper, foe]);
+  check("a script's helper unit is never buffed", cmd && cmd.targetId === helper.id, null);
+}
+{
   const n = caster({ abilId: "Auhf", race: "undead" });
   const ally = unit({ owner: 2, x: 200 });
   const cmd = cast([n, ally, unit({ owner: 1, x: -200 })]);

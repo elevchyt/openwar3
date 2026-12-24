@@ -130,6 +130,13 @@ game. The size CLASS is the unit's own UnitFunc `Attachmentanimprops` ("Art - Re
 Animation Names - Attachments": `medium`, `large`, or nothing for the small set) — see
 docs/creeps.md.
 
+### …and a unit with no model wears nothing
+
+A buff's model hangs from an attachment point of its holder's, so `spawnBuffFx` waits for the
+holder's body to stream in, and goes on waiting if there is none to come. A map's dummy caster is
+often such a unit (`umdl` = `none.mdl`). Art used to be stood on the ground after five seconds,
+and an ally's Unholy Frenzy on the dummy behind Test of Balance's Smoke Bomb burned over bare snow.
+
 ### Carriers — the buff model the holder RIDES
 
 Four buff rows turn the usual relationship round: the model stands on the ground at the
@@ -295,6 +302,11 @@ Most abilities carry no `Effectsound` and sound themselves off their effect mode
 `SND` event, which is why the sound is resolved from the model PATH rather than from a field.
 `Effectsound` is a **label** into `UI\SoundInfo\AbilitySounds.slk`, never a path.
 `Effectsoundlooped` (the drains carry `SiphonManaLoop`) is a bed that plays for a channel.
+
+A bed is never the cast's sound too. The last guess for a cast sound is "whatever WAV lies in the
+effect's folder", and Cloud's folder holds only `CloudOfFogLoop1.wav`, so it opened with a full
+copy of its own bed over the bed (`playSpellSound`'s `bed`). Only a FIELD's bed is
+held back that way: a drain names a loop too, and with no field to play it that WAV is its cast sound.
 
 ## A missile model that flies its own path, and a spell that is a herd
 

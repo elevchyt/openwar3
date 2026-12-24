@@ -344,6 +344,23 @@ const look = (b, x, y) => b.setListener([x, y, 0], [x, y, 1000]);
     check("and stops when the last field does", sounding(), []);
   }
 
+  console.log("\na spell's looping bed is never its cast sound as well");
+  {
+    const b = board();
+    const DIR2 = "Abilities\\Spells\\Human\\CloudOfFog\\";
+    const BED = DIR2 + "CloudOfFogLoop1.wav";
+    // The folder as it ships: the bed and nothing else beside the model.
+    b.folderSounds = () => [BED];
+    b.playSpellSound([DIR2 + "CloudOfFog.mdx"], undefined, { x: 0, y: 0 }, BED);
+    await settle();
+    check("Cloud's cast plays nothing over its own bed", started.length, 0);
+    const CAST = DIR2 + "Cast.wav";
+    b.folderSounds = () => [BED, CAST];
+    b.playSpellSound([DIR2 + "CloudOfFog.mdx"], undefined, { x: 0, y: 0 }, BED);
+    await settle();
+    check("…and a real cast sound beside it still plays", sounding(), [CAST]);
+  }
+
   console.log(failed ? `\n${failed} FAILED` : "\nall passed");
   process.exit(failed ? 1 : 0);
 })();

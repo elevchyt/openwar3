@@ -25309,15 +25309,23 @@ export class SimWorld {
    *  circle NOW, admitted by the row as `alliesInArea` admits (the caster's allies, and the
    *  caster itself when `self` is listed), and never a mechanical unit. */
   /** One wave of a HOLDING field (SpellFieldInit.holdBuff): its buff, re-laid on everything in
-   *  the circle the row admits and that is hostile to the caster's side, kept alive a beat past
+   *  the circle the row admits, kept alive a beat past
    *  the next wave so it neither blinks between two nor outlives the field by more than that. */
   private holdWave(f: (typeof this.spellFields)[number]): void {
     const hb = f.holdBuff;
     if (!hb) return;
     const caster = this.units.get(f.casterId);
+    // The stock row names no allegiance and is aimed "on enemy buildings"; a map's that NAMES its
+    // own side (`friend`, `self` — DotA's `A019`) holds that side.
+    const F = targetFlagSet(f.flags);
+    const ours = F.has("friend") || F.has("self");
     for (const t of this.unitsInAreaInternal(f.x, f.y, f.area)) {
-      if ((t.neutralPassive && !(caster && this.hostile(caster, t))) || t.team === f.team || !this.areaEffectAffects(f.casterId, f.team, f.flags, t)) continue;
-      this.applyBuffInternal(t, { kind: hb.kind, value: hb.value, group: hb.group, timeLeft: f.interval + 0.25, sourceId: f.casterId, art: hb.art, fx: hb.fx, buffId: hb.buffId, level: hb.level });
+      if (t.team === f.team ? !ours : t.neutralPassive && !(caster && this.hostile(caster, t))) continue;
+      if (!this.areaEffectAffects(f.casterId, f.team, f.flags, t)) continue;
+      hb.states.forEach((st, i) => this.applyBuffInternal(t, {
+        ...st, group: hb.group, timeLeft: f.interval + 0.25, sourceId: f.casterId, buffId: hb.buffId, level: hb.level,
+        art: i ? "" : hb.art, fx: i ? [] : hb.fx,
+      }));
     }
   }
 
@@ -28509,7 +28517,7 @@ export class SimWorld {
     // invisible — a Night Elf Archer standing idle at night is Shadowmelded, so "attack my own
     // Archer" was refused at random on The Broken Isles (it held by day and failed by night) —
     // and let a Wind Walker shake an army whose Shade had it in view the whole time.
-    if (t.invisible && t.team !== u.team && !this.teamDetects(u.team, t.x, t.y, t)) {
+    if (this.vanishedFrom(u, t)) {
       this.reacquireOrStop(u);
       return;
     }
@@ -29267,8 +29275,11 @@ export class SimWorld {
       const hadTarget = u.targetId !== null;
       let t = hadTarget ? this.units.get(u.targetId!) : undefined;
       // Drop the target if it died, turned friendly, went invulnerable (Divine Shield resets aggro), fled past the leash
-      // or went into the fog (teleported away — see the same rule in tickAttack).
-      if (t && (!this.hostile(u, t) || t.invulnerable || t.magicSleep || this.leftSleeping(u, t) || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > acq || !this.visibleToTeam(u.team, t.x, t.y, u.owner))) t = undefined;
+      // or went into the fog (teleported away — see the same rule in tickAttack), or turned
+      // INVISIBLE (vanishedFrom). That last one was tickAttack's alone, so a wave marching on
+      // attack-move — every wave of Test of Balance — chased a Wind Walker for the whole walk
+      // and went on striking them.
+      if (t && (!this.hostile(u, t) || t.invulnerable || this.vanishedFrom(u, t) || t.magicSleep || this.leftSleeping(u, t) || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > acq || !this.visibleToTeam(u.team, t.x, t.y, u.owner))) t = undefined;
       // Holding something the ladder ranks BELOW the army — the Farm that was in range
       // before its defenders were, the Peasant standing in front of the Grunt. Ranking the
       // pick is worth nothing unless it is re-asked, because on the way into a base the
@@ -29577,6 +29588,13 @@ export class SimWorld {
       if (Math.hypot(r.x - x, r.y - y) <= r.radius) return true;
     }
     return false;
+  }
+
+  /** Has `t` faded from `u`'s SIDE — invisible, not its own, and under none of its True Sight?
+   *  Whoever was fighting it loses it, whichever order it is fighting on: an attack (a patrol's and
+   *  an idle unit's included), an attack-move or a Hold. (canSee stops it being PICKED.) */
+  private vanishedFrom(u: SimUnit, t: SimUnit): boolean {
+    return t.invisible && t.team !== u.team && !this.teamDetects(u.team, t.x, t.y, t);
   }
 
   private canSee(u: SimUnit, t: SimUnit): boolean {
@@ -37558,7 +37576,7 @@ export class SimWorld {
     const cloaked = u.cloaked;
     let t = !cloaked && u.targetId !== null ? this.units.get(u.targetId) : undefined;
     if (t && !this.canAttack(u, t)) t = undefined; // nothing in hand for it (air/ground/structure)
-    if (t && (!this.hostile(u, t) || t.invulnerable || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > reach || this.meleeApart(u, t))) t = undefined;
+    if (t && (!this.hostile(u, t) || t.invulnerable || this.vanishedFrom(u, t) || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > reach || this.meleeApart(u, t))) t = undefined;
     if (!t && !cloaked) {
       u.acquireT -= dt;
       if (u.acquireT <= 0) {

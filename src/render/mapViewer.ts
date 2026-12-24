@@ -519,8 +519,6 @@ const MINE_CIRCLE_FX: BuffFx = { path: "Abilities\\Spells\\Undead\\UndeadMine\\U
 /** How many persistent-FX key strings MapViewerScene.fxKey keeps before it drops them all and
  *  starts again — the only way a dead unit's names leave. OURS: far above a busy frame's count. */
 const FX_KEY_CAP = 20000;
-/** Frames spawnBuffFx waits for a unit's body before standing its art on the ground instead. Ours. */
-const BUFF_FX_BODY_WAIT = 300;
 /** attachLink's answer for a type with no link words, one list for every such unit. */
 const NO_LINK: readonly string[] = Object.freeze([]);
 /** Does this attachment point carry every one of the words ("Sprite First Ref": sprite, first)? */
@@ -10760,8 +10758,6 @@ export class MapViewerScene {
     }
   }
 
-  /** Frames a model that wants an attachment point has waited for its unit's body (spawnBuffFx). */
-  private readonly buffFxWait = new Map<string, number>();
   private async spawnBuffFx(key: string, fx: BuffFx, simId: number, teamColor?: number, ground = false, at?: readonly [number, number]): Promise<void> {
     const path = fx.path;
     let model = this.effectModels.get(path);
@@ -10787,17 +10783,13 @@ export class MapViewerScene {
     // unit of a kind wins by accident — its art's own model is still loading — and every
     // later one loses: Founders of the North's Merchants are removed and made again each
     // day, and from the second day their cloaks (worn ability art, `chest`) lay in the
-    // street under them. So wait for the body; trackBuffFx asks again next frame. Not for
-    // ever — a unit whose model never arrives still gets its art where it stands.
-    if (!host && !ground && !at) {
-      const waited = (this.buffFxWait.get(key) ?? 0) + 1;
-      if (waited < BUFF_FX_BODY_WAIT) {
-        if (this.buffFxWait.size > 4096) this.buffFxWait.clear(); // keys of units that died waiting
-        this.buffFxWait.set(key, waited);
-        return;
-      }
-    }
-    this.buffFxWait.delete(key);
+    // street under them. So wait for the body; trackBuffFx asks again next frame.
+    //
+    // For as long as it takes, which for a script's helper with no model at all is for good: art
+    // with no attachment point to hang from is not drawn. It used to be stood on the ground
+    // after five seconds, and an ally's Unholy Frenzy on the unseen dummy that holds Test of
+    // Balance's Smoke Bomb (`h00Q`, none.mdl) burned over bare snow with three auras under it.
+    if (!host && !ground && !at) return;
     const inst = model.addInstance();
     inst.setScene(map.worldScene);
     // Team-coloured art (the shop arrow) resolves its `replaceableId 1` layer against the
@@ -20890,7 +20882,10 @@ export class MapViewerScene {
           // sound on this field, and without it they cast in silence.
           if (def.effectSound && this.sounds?.playAbilitySound(def.effectSound, at)) continue;
           const arts = SPELL_SOUND_ART[c.code]?.(def) ?? [def.targetArt, def.casterArt, def.specialArt, def.effectArt, def.areaArt, def.fxArt, def.fxSpecialArt, def.buffArt];
-          this.sounds?.playSpellSound(arts, SPELL_SOUND_FALLBACK[c.code], at);
+          // The bed only of a field this caster has just laid: updateFieldLoops is what plays it. A
+          // DRAIN names a loop as well and has no field, so there the WAV is all the cast has.
+          const bed = world.activeSpellFields().find((f) => f.casterId === c.casterId && f.code === c.code)?.loopSound;
+          this.sounds?.playSpellSound(arts, SPELL_SOUND_FALLBACK[c.code], at, bed && this.sounds.abilityLoopPath(bed));
         }
         // Floating COMBAT text: a Critical Strike's red "127!" over the unit it struck, the
         // "!" a deny leaves behind, and a "+N" wherever the engine pays somebody (see

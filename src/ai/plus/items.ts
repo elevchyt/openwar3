@@ -5,7 +5,7 @@ import type { ItemDef } from "../../data/items";
 import type { PlayableRace } from "../../data/races";
 import { ITEM_REGEN_GROUP, shelfOf, type SimUnit } from "../../sim/world";
 import { isOrbCode } from "../../sim/orbs";
-import { near, type CasterView } from "../casting";
+import { isScriptHelper, near, type CasterView } from "../casting";
 import { HERO_KILL_HP } from "./targeting";
 import type { PlusProfile } from "./profile";
 import { MELEE_INSANE } from "../ids";
@@ -1378,7 +1378,7 @@ export class PlusItems {
     // would this help" takes `friends`, and everything that asks "who can I order" takes `own`.
     const friends: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
-      if (u.hp <= 0) continue;
+      if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) {
         own.push(u);
         friends.push(u);
@@ -1430,7 +1430,7 @@ export class PlusItems {
     const foes: SimUnit[] = [];
     const friends: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
-      if (u.hp <= 0) continue;
+      if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) {
         own.push(u);
         friends.push(u);
@@ -2734,7 +2734,7 @@ export class PlusItems {
     // doubles (they are our units and our charges), and what may be COPIED is our whole side.
     const friends: SimUnit[] = [];
     for (const o of this.view.world.units.values()) {
-      if (o.hp <= 0) continue;
+      if (o.hp <= 0 || isScriptHelper(o)) continue;
       if (o.owner === this.view.player) {
         own.push(o);
         friends.push(o);

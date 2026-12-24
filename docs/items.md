@@ -667,6 +667,10 @@ And one deliberate simplification, noted at its handler:
 **Cloud** (`AIfg`, the Dragonhawk Rider's `Aclf` code) used to be the second, a certain `miss`;
 it is exact now: its `DataA` is the Silence family's "Attacks Prevented" bit field, and 2 is
 ranged attacks alone, so a clouded tower still casts, trains and researches (the `Aclf` handler).
+All four columns are read, on Cloud, Silence and Drunken Haze alike (`silenceStates`,
+sim/spells.ts): a map's Cloud is a different spell by its numbers alone. Test of Balance's Smoke
+Bomb (`A0NW`) clears DataA and sets a miss chance of 1 and a movement modifier of −0.4. Mind the
+sign: a NEGATIVE modifier slows on a Cloud row and a POSITIVE one on a Drunken Haze row.
 
 ## See also
 

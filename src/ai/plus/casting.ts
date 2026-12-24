@@ -1,7 +1,7 @@
 import { isRepairCode, DIRECTIONAL_WAVES, targetFlagSet, type AbilityDef, type AbilityLevel } from "../../data/abilities";
 import type { SimUnit } from "../../sim/world";
 import { DISPEL_CODES, POLARITY_DAMAGE_SHARE, POLARITY_SPELLS, worthDispelling } from "../../sim/spells";
-import { friendlySpell, near, seenFoes, stripsOwnShield, treeAim, treeSpots, waveDistance, waveHalfWidth, type CasterView } from "../casting";
+import { friendlySpell, isScriptHelper, near, seenFoes, stripsOwnShield, treeAim, treeSpots, waveDistance, waveHalfWidth, type CasterView } from "../casting";
 import { damageMultiplier, MELEE } from "../../data/gameplayConstants";
 import { AttackType } from "../../data/enums";
 import { MELEE_INSANE, MELEE_NEWBIE, WIND_WALK } from "../ids";
@@ -947,7 +947,7 @@ export class PlusCaster {
     // the only thing that stopped it was this pool. See `CasterView.allied`.
     const friends: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
-      if (u.hp <= 0) continue;
+      if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) {
         own.push(u);
         friends.push(u);

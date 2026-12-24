@@ -654,8 +654,10 @@ export interface SpellFieldInit {
    * buff on each unit the ability's own row admits, HOSTILE to the caster, for a little over one
    * interval — so it is worn for exactly as long as the field runs and comes off a beat after
    * the field ends, however it ends (Cloud, `Aclf`). No damage, no impact, nothing provoked.
+   * One buff, one model, as many `states` as its row states (`silenceStates`). A row whose
+   * Targets Allowed names our own side by word (`friend`, `self`) holds that side as well.
    */
-  holdBuff?: { kind: BuffKind; value: number; group: string; art: string; fx: BuffFx[]; buffId: string; level?: number };
+  holdBuff?: { states: SilenceState[]; group: string; art: string; fx: BuffFx[]; buffId: string; level?: number };
   /** Each wave SUMMONS instead of striking. `cast`: the wave is another ability's effect, cast by
    *  the field's caster at a random spot in the circle (Rain of Chaos's DataA, an Inferno each
    *  wave). `units`: the wave is `min`..`max` of `types`, each type rolled per body, stepping out
@@ -720,6 +722,44 @@ function fieldArt(def: AbilityDef): string {
  *  Swarm carry `Effectsoundlooped` on themselves and have no effect object at all). */
 function fieldLoop(def: AbilityDef): string {
   return def.fxLoopSound || def.effectSoundLooped;
+}
+
+/** One state a Silence-family buff puts its wearer in (`silenceStates`). */
+export interface SilenceState { kind: BuffKind; value: number; value2?: number }
+
+/**
+ * THE SILENCE FAMILY's four columns, as the states they put a unit in. Silence (`ANsi`),
+ * Drunken Haze (`ANdh`) and Cloud (`Aclf`) are one row shape — AbilityMetaData `Nsi1..Nsi4`,
+ * `useSpecific = ANsi,ACsi,ANdh,Aclf,AIse,AIfg` — and a map turns one into another by moving
+ * the numbers, so all of them are read whichever ability it is:
+ *   DataA "Attacks Prevented"        a `silenceFlags` BIT field (UI\UnitEditorData.txt: 1 melee,
+ *                                    2 ranged, 4 special, 8 spells)
+ *   DataB "Chance To Miss (%)"
+ *   DataC "Movement Speed Modifier"  DataD "Attack Speed Modifier"
+ *
+ * The two modifiers have no one sign. The stock rows settle only Drunken Haze's, where
+ * 0.15 is "movement speed … reduced by 15%"; every stock Cloud and Silence has 0. Maps settle
+ * Cloud's, the other way round: Test of Balance's Smoke Bomb (`A0NW code=Aclf`) is −0.4 under
+ * "slows enemies by 40%", and DotA's Smoke Screen (`A0E7`) is −0.25. So `slows` is the sign
+ * that slows on the row being read. Silence's is taken to be Cloud's; nothing seen states it.
+ */
+export function silenceStates(lvl: AbilityLevel, slows: 1 | -1): SilenceState[] {
+  const out: SilenceState[] = [];
+  const move = d(lvl, 2) * slows;
+  const attack = d(lvl, 3) * slows;
+  if (move > 0 || attack > 0) out.push({ kind: "slow", value: Math.max(0, move), value2: Math.max(0, attack) });
+  if (move < 0 || attack < 0) out.push({ kind: "haste", value: Math.max(0, -move), value2: Math.max(0, -attack) });
+  const miss = d(lvl, 1);
+  if (miss > 0) out.push({ kind: "miss", value: miss });
+  const mask = d(lvl, 0);
+  if (mask === 8) out.push({ kind: "silence", value: 0 });
+  else if (mask) out.push({ kind: "prevent", value: mask });
+  return out.length ? out : [{ kind: "mark", value: 0 }]; // a row that states nothing is still worn
+}
+
+/** Lay those states on one unit as ONE buff: the first carries its model and icon. */
+function applySilenceStates(api: SpellApi, t: SimUnit, def: AbilityDef, states: SilenceState[], group: string, timeLeft: number, sourceId: number): void {
+  states.forEach((st, i) => api.applyBuff(t, { ...st, group, timeLeft, sourceId, ...(i ? {} : fx(def)) }));
 }
 
 /** How a wave sweeps and how it shows itself (SpellApi.launchWave). */
@@ -2968,31 +3008,32 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // Its `targs1` is `air,ground,enemy,organic,neutral` and `Rng1` = 550 — a unit-target
   // ability whose `Area1` = 200 is the splash around the one you hit, not a circle you aim
   // at the ground. (Same shape as Acid Bomb, the Alchemist's version of the same throw.)
-  // Its columns are the shared Silence row `Nsi1..Nsi4`:
+  // Its columns are the shared Silence row (`silenceStates`):
   //   DataB "Chance To Miss (%)"       0.45/0.65/0.8
-  //   DataC "Movement Speed Modifier"  0.15/0.3/0.5
+  //   DataC "Movement Speed Modifier"  0.15/0.3/0.5, a POSITIVE number that slows
   ANdh: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
     if (!t) return;
     const lvl = def.levelData[rank - 1];
+    const states = silenceStates(lvl, 1);
     for (const o of enemiesInArea(api, caster, def, t.x, t.y, lvl.area || 200)) {
-      const d0 = dur(lvl, o) || 12;
-      api.applyBuff(o, { kind: "slow", group: "haze", timeLeft: d0, sourceId: caster.id, value: d(lvl, 2, 0.15), value2: 0, ...fx(def) });
-      api.applyBuff(o, { kind: "miss", group: "haze", timeLeft: d0, sourceId: caster.id, value: d(lvl, 1, 0.45) });
+      applySilenceStates(api, o, def, states, "haze", dur(lvl, o) || 12, caster.id);
     }
   },
 
-  // Silence (Dark Ranger) — enemies in the area can't cast for the duration.
+  // Silence (Dark Ranger) — enemies in the area can't cast for the duration: DataA 8, "spells",
+  // and nothing else on the stock row (`silenceStates`).
   ANsi: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
     // `[ANsi] Effectart = …\Other\Silence\SilenceAreaBirth.mdl` — the dark ring that
     // slams down over the area. The row names no Areaeffectart, so the old read drew
     // nothing and the spell was also silent (Silence1.wav resolves off this model).
     if (def.effectArt) api.emitEffect(def.effectArt, ctx.x, ctx.y, 0);
+    const states = silenceStates(lvl, -1);
     for (const t of enemiesInArea(api, caster, def, ctx.x, ctx.y, lvl.area || 300)) {
       // `dur`: 16/20/24 s on a unit and `HeroDur` 8/10/12 on a hero or a resistant body. It
       // used to be `Dur` for everyone, so a hero was silenced twice as long as the row allows.
-      api.applyBuff(t, { kind: "silence", group: "silence", timeLeft: dur(lvl, t) || 8, sourceId: caster.id, ...fx(def) });
+      applySilenceStates(api, t, def, states, "silence", dur(lvl, t) || 8, caster.id);
     }
   },
 
@@ -4758,7 +4799,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // the field that carries the buff (SpellFieldInit.holdBuff), so a building is clouded for
   // exactly as long as the cloud hangs over it. The Horn's bearer channels it too: "Allows
   // the Hero to channel the Cloud ability" ([sclp] Ubertip — SimWorld.holdItemChannel).
-  // It used to be a 100% `miss` on everything in the circle, drawn with nothing and silent.
+  // The other three columns are 0 on both stock rows and are the whole spell on a map's: Test of
+  // Balance's Smoke Bomb and DotA's Smoke Screen are Clouds that blind and slow (`silenceStates`).
   Aclf: (api, caster, def, rank, ctx) => {
     const lvl = lv(def, rank);
     const total = lvl.duration || lvl.heroDuration || 30;
@@ -4769,7 +4811,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       damagePerWave: 0, waves: Math.max(1, Math.round(total / interval)), interval,
       casterId: caster.id, art: "", loopSound: fieldLoop(def),
       centerArt: fieldArt(def),
-      holdBuff: { kind: "prevent", value: d(lvl, 0, 2), group: "cloud", buffId: buffIdOf(def, rank), level: buffLevel(def, rank), art: def.buffArt, fx: def.buffFx },
+      holdBuff: { states: silenceStates(lvl, -1), group: "cloud", buffId: buffIdOf(def, rank), level: buffLevel(def, rank), art: def.buffArt, fx: def.buffFx },
       unchanneled: !pc || pc.code !== def.code,
       targetFlags: def.targetFlags,
     });

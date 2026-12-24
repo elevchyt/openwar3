@@ -457,6 +457,17 @@ const CAST_RULES: Record<string, CastRule> = {
  *  here is either a read of the sim or the one door out (`AiPlayer.order` →
  *  `RtsController.execute`), so a computer's cast is gated exactly as your own click is. */
 /**
+ * Is this a map script's HELPER rather than anybody's soldier — an invulnerable body of no
+ * collision size (`SimUnit.noBody`: no stock unit that moves is one, a map's dummy casters nearly
+ * always are)? No player can click one, so a computer neither casts on it nor gives it orders:
+ * Test of Balance casts each Smoke Bomb a second time through an unseen `h00Q`, and an allied
+ * Computer+ spent its Unholy Frenzy on that.
+ */
+export function isScriptHelper(u: Pick<SimUnit, "noBody" | "invulnerable">): boolean {
+  return u.noBody && u.invulnerable;
+}
+
+/**
  * The foes this side can SEE: an invisible enemy under none of our True Sight is not drawn for
  * a player, so a caster must not aim at it either — not a unit spell (`SimWorld.castError`
  * refuses that anyway, issue #378) and not a POINT spell dropped where it stands, which would
@@ -520,7 +531,7 @@ export class AiCaster {
     const own: SimUnit[] = [];
     let foes: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
-      if (u.hp <= 0) continue;
+      if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) own.push(u);
       else if (this.view.hostile(u)) foes.push(u);
     }
