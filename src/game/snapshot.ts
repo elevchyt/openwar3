@@ -329,6 +329,7 @@ export interface UnitSnapshot {
    *  Alchemist's 15. Rides with `altModel` (which is already "am I wearing the other half of
    *  my model"), because the two are the same fact and only a unit in an alternate form can
    *  have a clock on one. 0 for a toggle you switch off yourself — Burrow, a rooted Ancient.
+   *  0 to an enemy, whose panel shows no bar.
    *  The selection panel's expiry bar is the only reader; see RtsController.timedFormOf. */
   altFormLeft: number;
   /** The critter a Hex or Polymorph has this unit DRAWN as, "" for its own body (SimUnit.hexForm).
@@ -998,7 +999,8 @@ export function snapshotFor(
     const showSummon = u.isSummon && (!u.isIllusion || knowsIllusion);
     // How long a summon has LEFT is its own side's to know, and a watcher's. An enemy is still
     // told it IS a summon — a client's own targeting rules ask that (Control Magic, Dispel).
-    const readsClock = showSummon && (watcher || viewer.seesFor(u.owner));
+    // A timed alternate form's clock (a Militia's 40 seconds) goes by the same rule.
+    const readsClock = watcher || viewer.seesFor(u.owner);
     // …and a MECHANICAL CRITTER is a critter to anybody not on its owner's side (issue #194):
     // the payload names Neutral Passive as its owner, so every picture a client makes of it —
     // the ring, the bar, the hover, the minimap — is a neutral critter's, and nothing in the
@@ -1035,7 +1037,7 @@ export function snapshotFor(
       swingSlam: u.swingSlam,
       swingSpell: u.swingSpell,
       altModel: u.altModel,
-      altFormLeft: u.altFormLeft,
+      altFormLeft: readsClock ? u.altFormLeft : 0,
       hexForm: u.hexForm,
       uprooted: u.uprooted,
       morphT: u.morphT,
@@ -1122,8 +1124,8 @@ export function snapshotFor(
       garrisonCap: u.garrisonCap,
 
       isSummon: showSummon,
-      summonLeft: readsClock ? u.summonLeft : 0,
-      summonMax: readsClock ? u.summonMax : 0,
+      summonLeft: showSummon && readsClock ? u.summonLeft : 0,
+      summonMax: showSummon && readsClock ? u.summonMax : 0,
       raisedBy: showSummon ? u.raisedBy : "",
       timedLifeBuff: "", // never sent — see RenderUnit.timedLifeBuff
       isIllusion: knowsIllusion,

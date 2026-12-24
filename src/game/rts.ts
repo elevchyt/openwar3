@@ -9901,7 +9901,8 @@ export class RtsController {
     const def = this.registry.get(typeId);
     const upgradeBoxes = this.upgradeBoxes(typeId);
     const builderId = b && b.constructionLeft > 0 ? this.builderInside(id) : 0;
-    const form = u.altFormLeft > 0 ? this.timedFormOf(id) : null;
+    // Its own side's to read, like a summon's clock: an enemy's Militia is just a Militia.
+    const form = u.altFormLeft > 0 && this.readsSideOf(u.owner) ? this.timedFormOf(id) : null;
     const hex = this.hexBarOf(u);
     /**
      * May this viewer read the building's STATUS — what it is making, and how many seconds
@@ -10057,11 +10058,11 @@ export class RtsController {
       isRaised: u.raisedBy !== "",
       summonFrac: u.summonMax > 0 ? Math.max(0, Math.min(1, u.summonLeft / u.summonMax)) : 0,
       // …and the same bar for a TIMED ALTERNATE FORM, which is the same fact about the unit:
-      // a clock is running and it will be something else when it stops. See timedFormOf.
+      // a clock is running and it will be something else when it stops. See timedFormOf. The same side reads it too.
       timedFormLabel: form?.name ?? "",
-      timedFormSecondsLeft: Math.max(0, Math.ceil(u.altFormLeft)),
+      timedFormSecondsLeft: form ? Math.max(0, Math.ceil(u.altFormLeft)) : 0,
       timedFormFrac: form && form.total > 0 ? Math.max(0, Math.min(1, u.altFormLeft / form.total)) : 0,
-      // …and once more for a HEX. No viewpoint gate, unlike the summon triple above: the
+      // …and once more for a HEX. No viewpoint gate, unlike the two clocks above: the
       // critter is standing there in plain sight and everybody watching already knows.
       hexLabel: hex?.label ?? "",
       hexSecondsLeft: hex ? Math.max(0, Math.ceil(hex.left)) : 0,

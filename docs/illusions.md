@@ -92,6 +92,7 @@ off the unit:**
   A REAL summon's clock follows the same rule (the developer's): an enemy who clicks a Water
   Elemental sees no bar at all, and `snapshotFor` sends them its clock as 0. What still crosses
   is that it IS a summon, because a client's own targeting asks that.
+  A timed form's clock (a Militia's 40 seconds) goes by the same rule.
 
 To an enemy, `isSummon`/`isIllusion` both report `false`, so the image keeps a hero's XP bar,
 no tint and no timer — an ordinary Blademaster.

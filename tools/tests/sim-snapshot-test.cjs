@@ -273,6 +273,17 @@ console.log("a real summon says it is one, but its clock is its own side's");
   check("a watcher reads the clock", clock(snapshotFor(world, viewer(16, seating), 16, 0, [], 0, [], true).units[0]), [true, 30, 60]);
 }
 
+console.log("a timed form's clock is its own side's too");
+{
+  const world = worldOf([unit({ id: 5, owner: 0, team: 0, typeId: "hmil", altModel: true, altFormLeft: 25 })]);
+  const seating = { 0: 0, 1: 1, 2: 0 };
+  const form = (u) => [u.typeId, u.altModel, u.altFormLeft];
+  check("its owner reads the clock", form(snapshotFor(world, viewer(0, seating), 0, 0).units[0]), ["hmil", true, 25]);
+  check("an ally reads the clock", form(snapshotFor(world, viewer(0, seating), 2, 0).units[0]), ["hmil", true, 25]);
+  check("a watcher reads the clock", form(snapshotFor(world, viewer(16, seating), 16, 0, [], 0, [], true).units[0]), ["hmil", true, 25]);
+  check("an enemy sees a Militia and no clock", form(snapshotFor(world, viewer(1, seating), 1, 0).units[0]), ["hmil", true, 0]);
+}
+
 console.log("what a player is about to do is not sent to anyone else");
 {
   const worker = unit({
