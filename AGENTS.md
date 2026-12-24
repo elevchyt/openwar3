@@ -636,6 +636,11 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   `GetUnitFacing` answers (the `orientInterp` curves in [`src/sim/orient.ts`](src/sim/orient.ts),
   measured frame by frame off the real client). Never gate a rule on the body. That doc also has
   the recipe for running the real 1.30.4 client silently to measure anything a trigger can log.
+- **Surrounds & body-blocking:** read [`docs/surrounds.md`](docs/surrounds.md) before touching
+  `issueFollow`/`tickFollow`, `foeBlocks` or a Stop. A Move on a unit is a FOLLOW that stops within
+  `FollowRange` (300); every press walks it further in for `FOLLOW_PUSH`, so SPAMMING Move is what
+  packs a ring (four in a + hold a unit, an X does not), and an enemy planted in a walker's way
+  HOLDS it for `BODY_BLOCK_TIME`. Those two times are read off footage, not game data.
 - **Artillery:** read [`docs/artillery.md`](docs/artillery.md) before touching a siege weapon,
   `applyAreaSplash`, `minRange` or anything that sets a missile's height. A shell flies at the
   GROUND and can be walked out from under; its height is the weapon's `Missilearc` (a FRACTION of

@@ -19,10 +19,6 @@ export interface FormationWorld {
   readonly grid: PathingGrid;
 }
 
-// Edge gap between the leader's body and the innermost ring of a follow formation
-// — a comfortable body's-length behind, so followers trail rather than crowd.
-const FOLLOW_RING_GAP = 40;
-
 /** Give each unit in the group its OWN destination tile so they don't pile onto
  *  one spot — a COMPACT concentric-ring formation centred on the clicked point,
  *  spaced just enough that collision hulls don't overlap (so the group converges
@@ -181,54 +177,5 @@ export function ringTargets(sim: FormationWorld, ids: number[], cx: number, cy: 
     out.set(p.id, claim(slots[p.slot][0], slots[p.slot][1])); // its own walkable cell
   }
   for (const { id } of list) if (!out.has(id)) out.set(id, claim(cx, cy));
-  return out;
-}
-
-/** Formation offsets for a group told to FOLLOW one leader: each follower gets a
- *  distinct slot around the leader (returned as a world-space offset from its
- *  centre, since the leader moves) so the group holds a spread instead of all
- *  homing on the centre point and shoving. Concentric rings start a body behind
- *  the leader; nearest follower claims the nearest slot (least crossing). A lone
- *  follower gets (0,0) and simply trails — matching WC3's plain follow. */
-export function followOffsets(sim: FormationWorld, ids: number[], leader: SimUnit): Map<number, [number, number]> {
-  const out = new Map<number, [number, number]>();
-  const list = ids
-    .map((id) => ({ id, u: sim.units.get(id) }))
-    .filter((x): x is { id: number; u: SimUnit } => !!x.u);
-  if (list.length <= 1) {
-    for (const { id } of list) out.set(id, [0, 0]);
-    return out;
-  }
-  let wr = 16;
-  for (const { u } of list) wr = Math.max(wr, u.radius);
-  const spacing = wr * 2 + 24; // neighbour gap so collision hulls don't overlap
-  const ring0 = leader.radius + wr + FOLLOW_RING_GAP; // innermost ring, a body behind the leader
-
-  // Concentric rings around the leader; each holds as many evenly-spaced slots
-  // as fit, staggered so rings interleave rather than line up radially.
-  const slots: Array<[number, number]> = [];
-  for (let ring = 0; slots.length < list.length && ring < 24; ring++) {
-    const rr = ring0 + ring * spacing;
-    const n = Math.max(1, Math.floor((2 * Math.PI * rr) / spacing));
-    for (let i = 0; i < n && slots.length < list.length; i++) {
-      const a = (i / n) * Math.PI * 2 + ring * 0.618; // golden-ish stagger between rings
-      slots.push([Math.cos(a) * rr, Math.sin(a) * rr]);
-    }
-  }
-  // Nearest follower → nearest slot, so each takes the side it already approaches
-  // from and paths cross as little as possible.
-  const remaining = new Set(list.map((x) => x.id));
-  for (const slot of slots) {
-    if (!remaining.size) break;
-    let best: number | null = null;
-    let bestD = Infinity;
-    for (const id of remaining) {
-      const u = sim.units.get(id)!;
-      const d = Math.hypot(u.x - (leader.x + slot[0]), u.y - (leader.y + slot[1]));
-      if (d < bestD) { bestD = d; best = id; }
-    }
-    if (best !== null) { out.set(best, slot); remaining.delete(best); }
-  }
-  for (const id of remaining) out.set(id, [0, 0]);
   return out;
 }

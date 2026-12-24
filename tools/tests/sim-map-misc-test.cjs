@@ -197,7 +197,7 @@ console.log("\nMISC_UNREAD matches the source");
   // MissDamageReduction is a row of BOTH files (MiscGame.txt and MiscData.txt), so it is declared twice.
   const unread = [...new Set(keys.filter((k) => !read(k)))].sort();
   check("the rows nothing reads are exactly MISC_UNREAD", unread, [...G.MISC_UNREAD].sort());
-  check("…and a map stating one is reported, not applied", G.miscKeyIsRead("FollowRange"), false);
+  check("…and a map stating one is reported, not applied", G.miscKeyIsRead("FollowItemRange"), false);
   check("…while a read row is applied", G.miscKeyIsRead("maxherolevel"), true);
   check("…and a key we hold no row for at all is reported too", G.miscKeyIsRead("IllusionsGetAttackBonus"), false);
 }

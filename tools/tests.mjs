@@ -60,6 +60,7 @@ export const SUITES = {
     { file: "sim-unit-pathing-test.cjs", data: true },
     { file: "sim-custom-map-bodies-test.cjs", data: true },
     { file: "sim-move-crowd-test.cjs", data: true },
+    { file: "sim-surround-test.cjs", data: true },
     { file: "sim-windwalk-pathing-test.cjs", data: true },
     "sim-collision-grid-test.cjs",
     "sim-immobile-unit-test.cjs",

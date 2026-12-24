@@ -33,7 +33,7 @@ import {
   seqDuration,
   eventCycle,
 } from "../render/unitAnims";
-import { groupTargets, ringTargets, followOffsets } from "./formations";
+import { groupTargets, ringTargets } from "./formations";
 import { VisionMap, FogState, fogStateOf } from "../sim/vision";
 import { Viewpoint, VisionSet } from "./viewpoint";
 import { GhostMemory } from "./ghosts";
@@ -4415,15 +4415,12 @@ export class RtsController {
       this.sounds?.playUi("RallyPointPlace");
       return true;
     }
-    // Follow, with the world click's own formation offsets — a group told to follow one body
-    // holds a spread around it instead of stacking on its centre and shoving.
+    // Follow, the world click's own order.
     const followers = [...this.orderees].filter((id) => id !== heroId);
     if (!followers.length) return false;
-    const offs = followOffsets(this.sim, followers, hero);
     let any = false;
     for (const id of followers) {
-      const o = offs.get(id);
-      if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "follow", targetId: heroId, offX: o?.[0], offY: o?.[1] }, queued })) any = true;
+      if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "follow", targetId: heroId }, queued })) any = true;
     }
     if (!any) return false;
     // The same green confirm the world click flashes on the body, at the body — the hero may
@@ -12256,15 +12253,13 @@ export class RtsController {
             }
           }
           // Friendly / neutral UNIT: FOLLOW it (move-follow, no auto-acquire) — for
-          // marshalling large forces or scouting a unit you can't attack (WC3). Fan
-          // the group into distinct slots around the leader (formation offsets) so
-          // they hold a spread instead of stacking on its centre and shoving.
+          // marshalling large forces or scouting a unit you can't attack (WC3). Everybody
+          // follows the unit itself and stands once within its FollowRange (SimWorld.tickFollow);
+          // the slots round it a group used to be fanned into were ours and not the game's.
           const followers = [...this.orderees].filter((id) => id !== picked && !menders.has(id));
-          const offs = followOffsets(this.sim, followers, target);
           let any = false;
           for (const id of followers) {
-            const o = offs.get(id);
-            if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "follow", targetId: picked, offX: o?.[0], offY: o?.[1] }, queued: queued })) any = true;
+            if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "follow", targetId: picked }, queued: queued })) any = true;
           }
           if (any || menders.size) {
             this.flashRing(target.x, target.y, selR, FLASH_GREEN, false, lift, picked); // green follow / repair confirm
@@ -12849,6 +12844,9 @@ export class RtsController {
 
   /** Move the whole selection AT a unit or building: everyone is given the target itself,
    *  and each walks up to it and stops as close as it can get, by the fastest route.
+   *
+   *  At a unit that can walk this IS a follow, and the order a surround is made of
+   *  (SimWorld.issueMove → issueFollow, docs/surrounds.md).
    *
    *  Deliberately NOT groupMove: a formation fan spreads distinct slots evenly AROUND the
    *  destination, which is right for a patch of ground and wrong for a thing — it hands

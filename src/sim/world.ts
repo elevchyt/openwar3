@@ -2294,6 +2294,9 @@ export interface SimUnit {
   // so they hold a spread instead of stacking on the leader's centre and shoving.
   followOffX: number;
   followOffY: number;
+  /** Seconds of WALKING this follow order still has in it before the unit may stop inside
+   *  FollowRange — see FOLLOW_PUSH. Every repeat of the order fills it again. */
+  followPush: number;
   // Leader to RESUME following after an opportunistic fight ends (issue #32): a
   // follower that reaches its leader guards it, attacking nearby enemies, but once
   // the fight is over it returns to trailing instead of going idle. Non-null only
@@ -3566,9 +3569,35 @@ const CHASE_REPATH = 128; // repath when the target strays this far from the pat
  * game states no such number); `far: 0` is the rule as it was.
  */
 export const ChaseDrift = { far: 0.25 };
-const FOLLOW_GAP = 64; // edge-to-edge distance a follower keeps behind its leader
+/**
+ * How long an ENEMY BODY planted in a unit's way holds it before it looks for a way round, in
+ * seconds. This is body-blocking, and it is half of a surround: "one ghoul starts body blocking
+ * while everything is following" (Grubby's surround guide, 5:20). In that clip an Abomination
+ * walking on one move order stops dead against ONE Ghoul standing in front of it at 5:10.6, on open
+ * ground, and has still not gone round it a second later, when the rest of them arrive and shut
+ * the ring. "The engine simply makes both units stop and wait for a pathing update" (Dr Super
+ * Good, hiveworkshop 352974) is the rule; the second is as much of the wait as the clip shows, so
+ * it is a floor and not a reading. docs/surrounds.md.
+ *
+ * Only a unit on a plain MOVE and only an ENEMY's body: a unit fighting its way to a target has
+ * its own rules (tickAttack), and our own traffic keeps the shorter BLOCKED_REPATH_TIME.
+ */
+const BODY_BLOCK_TIME = 1.0;
+/**
+ * How long one follow order keeps a unit WALKING IN although it is already inside FollowRange,
+ * in seconds of walking. A Move aimed at a unit is this order, and this is the whole of the
+ * surround technique: "one M and they will stop at roughly range 100 to 300 … it took four
+ * consecutive move commands to get as close as I could" (Grubby's surround guide, 2:49–3:12),
+ * "you want to spam the move command" (GoTeRRoR's, 2:54). Read off that footage frame by frame —
+ * a Ghoul (270 a second) already inside 300 walks about 100–170 units further on each press and
+ * stops: about half a second. No data file states it. docs/surrounds.md.
+ */
+const FOLLOW_PUSH = 0.5;
+/** How near its target a follower starts picking its own side of it (followApproach): about what
+ *  a screen shows, which is as far off as a surround is ever set up from. Ours. */
+const FOLLOW_ABREAST = 1200;
 // Hysteresis for follow (mirrors ATTACK_LEASH): once caught up and parked, the
-// leader must drift this much FURTHER than FOLLOW_GAP before the follower gives
+// leader must drift this much FURTHER than the follow range before the follower gives
 // chase again — without it the follower flip-flops chase↔settle at the gap edge
 // every tick (settle() snaps it to the grid, nudging the gap back over the line),
 // which flickers the walk↔stand clip and visibly jiggles the model.
@@ -12018,6 +12047,7 @@ export class SimWorld {
       | "chaseHY"
       | "followOffX"
       | "followOffY"
+      | "followPush"
       | "followLeaderId"
       | "atkOffX"
       | "atkOffY"
@@ -12340,6 +12370,7 @@ export class SimWorld {
       chaseHY: 0,
       followOffX: 0,
       followOffY: 0,
+      followPush: 0,
       followLeaderId: null,
       atkOffX: 0,
       atkOffY: 0,
@@ -12652,8 +12683,9 @@ export class SimWorld {
   /** A unit came to rest: align it to its cell footprint and reserve the cells
    *  so other units path around it (this is what makes surrounds possible).
    *  `snap` grid-aligns the position — skipped when parking a worker at a
-   *  resource so it doesn't teleport off the spot it walked to. */
-  private settle(u: SimUnit, snap = true): void {
+   *  resource so it doesn't teleport off the spot it walked to. `inPlace` keeps the spot too,
+   *  unless another body already holds it: a unit STOPPED mid-stride halts where it is. */
+  private settle(u: SimUnit, snap = true, inPlace = false): void {
     u.moving = false;
     u.yieldT = 0; // no longer moving — drop any pending give-way pause
     this.endGiveWay(u); // …and a pause nobody is walking round any more
@@ -12690,7 +12722,9 @@ export class SimWorld {
     let sx = u.x;
     let sy = u.y;
     if (snap) {
-      const combat = u.order === "attack" || u.order === "attackmove" || u.order === "hold" || u.order === "cast";
+      // (A FOLLOWER stops the same way: it halts mid-stride at the follow range, off any cell
+      // centre, and in a surround the snap would open the very gap the body was put there to shut.)
+      const combat = inPlace || u.order === "attack" || u.order === "attackmove" || u.order === "hold" || u.order === "cast" || u.order === "follow";
       if (combat) {
         // Combat rest: do NOT snap the position — snapping can shove a unit up to half a
         // cell out of its strike band and cause the edge-of-range jiggle. Reserve the
@@ -13657,7 +13691,23 @@ export class SimWorld {
     const target = targetId ? this.units.get(targetId) : undefined;
     // A move ONTO a working Way Gate is the order to go through it (askGate).
     if (target && target.id !== id && target.waygate?.active && this.askGate(u, target)) return true;
+    // A move AT A BODY THAT WALKS is a FOLLOW — the Move button's own words: "Issuing a move order
+    // onto a target unit will cause your unit to follow the target using move orders"
+    // (Units\CommandStrings.txt [CmdMove] Ubertip). It used to be
+    // a walk to where the target stood at the click, and then an ordinary stop — so it never
+    // closed on anything that moved, and a surround that HAD closed fell apart as every unit in it
+    // went idle, picked the enemy up by itself and left for an attack slot. What cannot walk (a
+    // building, a ward, a shop) is walked up to, as before.
+    if (target && target.id !== id && !target.building && target.baseSpeed > 0) return this.issueFollow(id, targetId);
     const approach = target && target.id !== id ? this.approachExtent(target) : undefined;
+    // The same order again, while it is being carried out, is the same order: the clocks that
+    // notice a BLOCKED unit keep running. Reset on every click, they never came due for a player
+    // clicking twice a second — and a held-up unit then ground at the body in front of it for as
+    // long as it was being told to move.
+    // (Not for a unit an ENEMY's body is holding: there the click is the player's way out. It is
+    // planned afresh, round a blocker that is standing still — so the blocker has to keep moving.)
+    const held = u.blockedT > 0 && this.foeBlocks(u, PATHING_CELL * 2);
+    const again = !approach && !held && u.order === "move" && u.moving && this.routeStillServes(u, tx, ty);
     this.clearGuardPost(u);
     u.order = "move";
     u.targetId = null;
@@ -13665,8 +13715,10 @@ export class SimWorld {
     u.noCollision = false; // manual control restores collision
     this.cancelSwing(u);
     this.detachBuilder(id); // wandering off halts the construction
-    u.stuckT = 0;
-    u.stuckRetries = 0;
+    if (!again) {
+      u.stuckT = 0;
+      u.stuckRetries = 0;
+    }
     u.waitT = 0; // a fresh order is never still parked on the old one
     // Ordered essentially onto our own position: don't shuffle, just pivot.
     if (Math.hypot(tx - u.x, ty - u.y) <= MOVE_MIN_DIST) {
@@ -13675,7 +13727,7 @@ export class SimWorld {
       if (Math.hypot(tx - u.x, ty - u.y) > 1) u.desiredFacing = Math.atan2(ty - u.y, tx - u.x);
       return false;
     }
-    if (!approach && this.routeStillServes(u, tx, ty)) return true; // see routeStillServes
+    if (!approach && !held && this.routeStillServes(u, tx, ty)) return true; // see routeStillServes
     if (!this.pathTo(u, tx, ty, undefined, false, approach)) {
       // Boxed in by bodies at this instant — a crowded rally, a group all told to go at
       // once. The order is still good; park and take it up when the way opens (issue #108).
@@ -14512,30 +14564,76 @@ export class SimWorld {
     if (pick) { u.atkOffX = pick[0]; u.atkOffY = pick[1]; }
   }
 
-  /** Order a unit to FOLLOW another (friendly/neutral/enemy) unit: it trails the
-   *  leader at FOLLOW_GAP and does NOT auto-acquire targets on its own (WC3).
-   *  offX/offY give a formation offset from the leader's centre so a group told to
-   *  follow one unit fans out (0,0 = a lone follower that just trails). */
+  /**
+   * Order a unit to FOLLOW another — friendly, neutral or enemy. This is a right-click on a
+   * friend AND the Move command aimed at any unit (issueMove), and it is the order a surround is
+   * made with: walk at the target, stop within `MiscData.txt` FollowRange of it, set off again
+   * when it leaves. Told again while already inside, the unit walks further in (FOLLOW_PUSH) until
+   * its block of cells is against the target's, so spamming it packs the ring shut.
+   *
+   * offX/offY give a slot off the leader's centre for a computer's own formation (the AIs' party
+   * and minions); a player's order has none, as the game's has none.
+   */
   issueFollow(id: number, targetId: number, offX = 0, offY = 0): boolean {
     const u = this.units.get(id);
     const t = this.units.get(targetId);
     if (!u || !t || u === t || u.speed <= 0 || this.castLocked(u)) return false;
     // "Follow" a working Way Gate — a script's `smart`/`move` order on one — is to use it.
     if (t.waygate?.active && this.askGate(u, t)) return true;
+    const again = u.order === "follow" && u.targetId === targetId && u.followOffX === offX && u.followOffY === offY;
     this.clearGuardPost(u);
     u.order = "follow";
     u.targetId = targetId;
     u.followOffX = offX;
     u.followOffY = offY;
+    u.followPush = FOLLOW_PUSH;
     u.followLeaderId = null; // fresh follow — no fight in flight yet; tickFollow arms it
     u.inCombat = false;
     u.noCollision = false;
     this.cancelSwing(u);
     this.detachBuilder(id);
-    u.stuckT = 0;
-    u.stuckRetries = 0;
-    u.waitT = 0; // a fresh order is never still parked on the old one
+    // The same order again must not restart the clocks that notice a blocked unit: spammed, they
+    // would never come due, and the rear of a group would push at the front's backs for ever
+    // instead of going round to the open side (checkStuck).
+    if (!again) {
+      u.stuckT = 0;
+      u.stuckRetries = 0;
+      u.chaseWaitT = 0;
+      u.waitT = 0; // a fresh order is never still parked on the old one
+    }
+    // A plain follow sets off NOW, for where the target stands now: the chase's own re-aim waits
+    // for the target to drift a good way off the old goal (chasePoint), which would leave a unit
+    // walking to the ground it was sent to a moment ago with its new order on it.
+    if (offX === 0 && offY === 0 && !u.flying && u.waitT <= 0 && !this.againstBody(u, t)) {
+      const [ax, ay] = this.routeAim(u);
+      const closeIn = this.followApproach(u, t);
+      const served = again && u.moving && Math.hypot(ax - t.x, ay - t.y) <= PATHING_CELL * 2 && !closeIn === !(u.chaseHX > 0);
+      if (!served) this.pathTo(u, t.x, t.y, undefined, false, closeIn);
+    }
     return true;
+  }
+
+  /** The box a follower walks up to — the target's own block, so each of a group heads for the
+   *  side nearest it and they run abreast instead of filing in on the one cell under its middle
+   *  (four Ghouls doing that behind a walking hero lost 300 units on him in seven seconds). Past
+   *  FOLLOW_ABREAST it aims at the target itself: a plain goal is the one a group can share its way
+   *  round a treeline to (adoptSharedRoute — twelve followers behind a wall arrived 45 s later
+   *  without it). */
+  private followApproach(u: SimUnit, t: SimUnit): { hx: number; hy: number } | undefined {
+    return Math.hypot(t.x - u.x, t.y - u.y) <= FOLLOW_ABREAST ? this.approachExtent(t) : undefined;
+  }
+
+  /** Do these two bodies stand cell block against cell block — nothing wide enough to walk
+   *  between them? As close as WC3 lets two units get, and what a closed surround is made of:
+   *  in the footage a Ghoul on a Death Knight stands ~80 units off its centre, which is a 3-cell
+   *  block and a 2-cell block side by side (48 + 32), not two touching collision circles (63).
+   *  Corners count: a unit on the diagonal is as close as the diagonal gets. */
+  private againstBody(u: SimUnit, t: SimUnit): boolean {
+    const n = Math.max(1, u.footprint);
+    const m = Math.max(1, t.footprint);
+    const [ux, uy] = this.grid.footprintOrigin(u.x, u.y, n);
+    const [tx, ty] = this.grid.footprintOrigin(t.x, t.y, m);
+    return ux <= tx + m && tx <= ux + n && uy <= ty + m && ty <= uy + n;
   }
 
   /** True while a cast's WIND-UP is running (the cast-point timer, after facing
@@ -14799,7 +14897,10 @@ export class SimWorld {
     this.cancelSwing(u);
     if (!keepSite) this.detachBuilder(u.id);
     u.ringSlot = 0; // an Acolyte told to stop gives up its station in the mining ring
-    this.settle(u);
+    // A Stop stops it THERE, as a Hold does. Snapped to the grid it hopped sideways, 12 units on
+    // average and up to 20 (issue #458) — and stopping a body exactly in somebody's way is what the
+    // button is for in a surround ("walk one past, and Stop": docs/surrounds.md).
+    this.settle(u, true, !keepSite);
     // Any errand the unit was walking to finish is off: a Stop cancels a pending drop, hand-
     // over or sale as it cancels everything else.
     u.pendingSell = null;
@@ -27831,6 +27932,8 @@ export class SimWorld {
       u.stuckRetries = 0; // covered real ground — not stuck
       return;
     }
+    // Held by an enemy's body, and the hold is not up yet: that is a block, not a jam.
+    if (u.blockedT > 0 && u.blockedT < BODY_BLOCK_TIME && this.foeBlocks(u, PATHING_CELL * 2)) return;
     if (u.order === "attack") {
       // Attack-order approach is owned by the combat-approach watchdog in tickAttack
       // (issue #24), which measures net progress toward the target over its own window
@@ -28600,6 +28703,7 @@ export class SimWorld {
     // have moved off during the fight; issueFollow re-homes on it (dead → fall to idle).
     if (u.followLeaderId !== null && this.units.has(u.followLeaderId)) {
       this.issueFollow(u.id, u.followLeaderId, u.followOffX, u.followOffY);
+      u.followPush = 0; // going back to its place, not being told to close in
       return;
     }
     this.stop(u.id);
@@ -31133,43 +31237,56 @@ export class SimWorld {
     if (!this.canReachToAttack(u, t) || !this.chasePoint(u, t.x, t.y)) u.chaseWaitT = BLOCKED_REPATH_TIME;
   }
 
-  /** Follow a leader: trail it at FOLLOW_GAP, parking when close and re-approaching
-   *  when it moves off. If the leader dies/vanishes, stop where we stand. A group
-   *  told to follow one unit carries a formation offset (followOff*) so each holds a
-   *  distinct slot around the leader instead of stacking on its centre and shoving.
-   *  Once caught up, a follower GUARDS its leader — it strikes an enemy that comes
-   *  within its own acquisition range, then returns to trailing when the fight ends
-   *  (issue #32). While still marching up it never peels off, so it doesn't wander. */
+  /**
+   * Follow a leader (issueFollow): walk at it, stand once within FollowRange of it, set off again
+   * when it moves off. If it dies or vanishes, stop where we stand.
+   *
+   * `MiscData.txt` "// follow ranges": FollowRange 300, StructureFollowRange 100, and they are
+   * measured hull to hull — in GoTeRRoR's surround guide (2:35) four Ghouls told once to move onto
+   * a Death Knight stop about 350–375 from his centre, which is 300 + 32 + 31.
+   *
+   * A follower of a FRIEND guards it: caught up, it strikes an enemy that comes within its own
+   * acquisition range and then returns to trailing (issue #32). A follower of an ENEMY does no
+   * such thing — it is standing in a ring round it, and the first unit to pick the fight up by
+   * itself would walk off to an attack slot and open the ring. In the footage the closed ring
+   * stands there not swinging until it is told to attack or to hold.
+   */
   private tickFollow(u: SimUnit, dt: number): void {
     const t = u.targetId !== null ? this.units.get(u.targetId) : undefined;
     if (!t) {
       this.stop(u.id);
       return;
     }
-    // The point we trail: our formation slot (leader centre + offset) when fanned,
-    // else the leader itself at FOLLOW_GAP. `d` is the distance to it (hull gap in the
-    // lone case). Hysteresis: while parked, tolerate the leader drifting out by
-    // FOLLOW_LEASH before re-chasing, so small leader movement (or the settle snap)
-    // doesn't oscillate the walk↔stand clip — the follow-animation "jiggle".
+    const foe = this.hostile(u, t);
+    // An enemy nobody on our side can see any more is not there to be followed.
+    if (foe && (isOffField(t) || !this.visibleToTeam(u.team, t.x, t.y, u.owner) || (t.invisible && !this.teamDetects(u.team, t.x, t.y, t)))) {
+      this.stop(u.id);
+      return;
+    }
+    // The point we trail: a computer's formation slot (leader centre + offset), else the leader
+    // itself. Hysteresis: while parked, tolerate the leader drifting out by FOLLOW_LEASH before
+    // re-chasing, so small leader movement doesn't oscillate the walk↔stand clip.
     const slotted = u.followOffX !== 0 || u.followOffY !== 0;
     const ax = slotted ? t.x + u.followOffX : t.x;
     const ay = slotted ? t.y + u.followOffY : t.y;
-    const d = slotted
-      ? Math.hypot(ax - u.x, ay - u.y)
-      : Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
-    const arrive = slotted
-      ? u.moving
-        ? FOLLOW_SLOT_ARRIVE
-        : FOLLOW_SLOT_ARRIVE + FOLLOW_LEASH
-      : u.moving
-        ? FOLLOW_GAP
-        : FOLLOW_GAP + FOLLOW_LEASH;
-    const caughtUp = d <= arrive;
+    const leash = u.moving ? 0 : FOLLOW_LEASH;
+    // Still walking in on this order (FOLLOW_PUSH)? The clock runs on walking, so a unit that has
+    // to turn round first loses none of it.
+    const pushing = !slotted && u.followPush > 0;
+    if (pushing && !u.turnHeld) u.followPush -= dt;
+    let caughtUp: boolean;
+    if (slotted) caughtUp = Math.hypot(ax - u.x, ay - u.y) <= FOLLOW_SLOT_ARRIVE + leash;
+    // …standing against it, or stopped by its very body on the way to a better place.
+    else if (pushing && !u.flying) caughtUp = (!u.moving || (u.blockedT > 0 && !t.moving)) && this.againstBody(u, t);
+    else {
+      const range = dataNum(t.building ? "StructureFollowRange" : "FollowRange");
+      caughtUp = Math.hypot(ax - u.x, ay - u.y) - u.radius - t.radius <= range + leash;
+    }
     // Guard the leader: once caught up, peel off to strike the nearest enemy within
     // our OWN acquisition range (a follower still marching up keeps moving instead of
     // wandering off). issueAttack switches us to the attack order and arms the resume;
     // when that fight ends with nothing left in range, reacquireOrStop returns us here.
-    const acq = u.isCreep ? 0 : this.acquireRange(u);
+    const acq = u.isCreep || foe ? 0 : this.acquireRange(u);
     if (caughtUp && acq > 0) {
       u.acquireT -= dt; // throttle the O(units) scan (same period as idle auto-acquire)
       if (u.acquireT <= 0) {
@@ -31184,9 +31301,11 @@ export class SimWorld {
     }
     if (!caughtUp) {
       if (slotted) this.chasePoint(u, ax, ay);
-      else this.chase(u, t); // approach (chasePoint repaths as the leader strays)
+      else if (u.waitT <= 0 && u.chaseWaitT <= 0 && !this.chasePoint(u, ax, ay, u.flying ? undefined : this.followApproach(u, t))) {
+        u.chaseWaitT = BLOCKED_REPATH_TIME; // no way any closer: ask again in a moment, not every step
+      }
     } else {
-      if (u.moving) this.settle(u); // caught up — hold position near the leader
+      if (u.moving || (!u.hasReservation && this.claimsCells(u))) this.settle(u); // caught up — hold position near the leader
       u.desiredFacing = Math.atan2(t.y - u.y, t.x - u.x); // face the leader while parked
     }
   }
@@ -31194,7 +31313,7 @@ export class SimWorld {
   /** False when no route toward the point could be laid at all — the caller then still has
    *  a standing unit on its hands and must do something else with it. Already-heading-there
    *  and committed-to-a-hold both count as success: nothing is wrong in either case. */
-  private chasePoint(u: SimUnit, x: number, y: number): boolean {
+  private chasePoint(u: SimUnit, x: number, y: number, approach?: { hx: number; hy: number }): boolean {
     if (u.repathT > 0) return true;
     const drift = Math.max(CHASE_REPATH, ChaseDrift.far * Math.hypot(x - u.x, y - u.y));
     const [ax, ay] = this.routeAim(u);
@@ -31213,7 +31332,7 @@ export class SimWorld {
     // target flooded the frame to ~20fps). A best-effort short path is fine here —
     // chasePoint re-runs as the target moves anyway — and when the ground provably goes
     // round (same region) the detour is bought like a move order's (`mayEscalate`).
-    return this.pathTo(u, x, y, COMBAT_EXPANSIONS, false, undefined, true);
+    return this.pathTo(u, x, y, COMBAT_EXPANSIONS, false, approach, true);
   }
 
   // --- resource gathering ---------------------------------------------------
@@ -38138,6 +38257,8 @@ export class SimWorld {
     simProfile.begin("sim.world.move.walk.reroute");
     try {
       if (!this.pathAheadBlocked(u)) return;
+      // An enemy that has just planted itself in the way is met, not seen coming (BODY_BLOCK_TIME).
+      if (this.foeBlocks(u, REPATH_LOOKAHEAD)) return;
       if (this.repathsThisStep >= REPATH_BUDGET_PER_STEP * this.stepMul) return; // …next poll, then
       this.repathsThisStep++;
       // `pathAheadBlocked` is "bodies have stopped across my route", which is the same event
@@ -38997,6 +39118,40 @@ export class SimWorld {
     return true;
   }
 
+  /** Is the first body across this walker's route, within `reach` of it, an ENEMY's — somebody
+   *  body-blocking it (BODY_BLOCK_TIME)? Only asked of a unit on a plain move, and only once
+   *  something is known to be in its way, so the walk over the units is rare. */
+  private foeBlocks(u: SimUnit, reach: number): boolean {
+    if (u.order !== "move" || u.footprint <= 0 || u.flying) return false;
+    const n = u.footprint;
+    let px = u.x;
+    let py = u.y;
+    let left = reach;
+    for (let i = u.waypoint; i < u.path.length && left > 0; i++) {
+      const [wx, wy] = u.path[i];
+      const leg = Math.hypot(wx - px, wy - py);
+      for (let d = PATHING_CELL / 4; leg > 0 && left > 0; d += PATHING_CELL / 4) {
+        const at = Math.min(d, leg) / leg;
+        const [bx, by] = this.grid.footprintOrigin(px + (wx - px) * at, py + (wy - py) * at, n);
+        left -= PATHING_CELL / 4;
+        let friend = false;
+        for (const o of this.units.values()) {
+          if (o === u || o.building || !(o.hasReservation || o.hasClaim)) continue;
+          const [ox, oy] = o.hasReservation ? [o.resX, o.resY] : [o.claimX, o.claimY];
+          const m = o.footprint;
+          if (!(ox < bx + n && bx < ox + m && oy < by + n && by < oy + m)) continue;
+          if (this.hostile(u, o)) return true;
+          friend = true;
+        }
+        if (friend) return false; // our own traffic is in front of whoever is beyond it
+        if (d >= leg) break;
+      }
+      px = wx;
+      py = wy;
+    }
+    return false;
+  }
+
   /** May `o` be asked to step out of `u`'s way (makeWay)? One of `u`'s OWN units, standing idle
    *  or parked mid-order, and able to walk. Also who pathTo plans THROUGH when nothing else
    *  gets `u` out of where it stands. */
@@ -39515,7 +39670,7 @@ export class SimWorld {
         // conditions, and the 87 ms flood the 2026-09-07 Feralas logs are full of. See
         // repairPath. checkStuck is still the longer backstop for a unit simply boxed in.
         u.blockedT += dt;
-        if (u.blockedT >= BLOCKED_REPATH_TIME) {
+        if (u.blockedT >= BLOCKED_REPATH_TIME && !(u.blockedT < BODY_BLOCK_TIME && this.foeBlocks(u, PATHING_CELL * 2))) {
           u.blockedT = 0;
           if (u.waypoint < u.path.length && !u.flying) {
             simProfile.begin("sim.world.move.walk.blocked");
@@ -39836,7 +39991,10 @@ export class SimWorld {
       // slide is meant to break. Parallel/circling pairs (relative velocity
       // perpendicular to the gap) get pure radial separation, so nothing
       // keeps spinning them around each other.
-      const closing = (b.velX - a.velX) * nx + (b.velY - a.velY) * ny < -1e-4;
+      //
+      // …and never between ENEMIES. Two of ours sliding past each other is traffic; an enemy's
+      // body run into is a BLOCK, and a slide is how the blocked one used to slip round it.
+      const closing = (b.velX - a.velX) * nx + (b.velY - a.velY) * ny < -1e-4 && !this.hostile(a, b);
       if (closing && a.yieldT <= 0 && b.yieldT <= 0) {
         // Head-on: rather than both sidestepping forever (the "dance"), the
         // lower-priority unit (higher id) pauses a beat so the other clears.
