@@ -1,6 +1,6 @@
 # Surrounds and body-blocking
 
-Read this before touching `issueFollow`, `tickFollow`, `foeBlocks`, `BODY_BLOCK_TIME` or what a Stop
+Read this before touching `issueFollow`, `tickFollow`, `bodyBlocks`, `BODY_BLOCK_TIME` or what a Stop
 does to a walking unit (all in [`src/sim/world.ts`](../src/sim/world.ts)). The rules are pinned by
 [`tools/tests/sim-surround-test.cjs`](../tools/tests/sim-surround-test.cjs). Issue #458.
 
@@ -34,10 +34,23 @@ does to a walking unit (all in [`src/sim/world.ts`](../src/sim/world.ts)). The r
 | Each press walks a unit already in range further in, for `FOLLOW_PUSH` = 0.5 s. That is why one press leaves a loose ring and spamming packs it. | The behaviour is G 2:49-3:12 and T 2:54. The half second is **fitted to the clips**, not a game value |
 | A follower of an enemy never picks a fight by itself, so a shut ring stays shut. | Read off the clips |
 | A repeated order does not reset the stuck clocks. | Ours: spamming used to jam worse than one press |
-| An enemy body in the way holds a unit on a Move for `BODY_BLOCK_TIME` = 1.0 s before it looks for a way round. Our own bodies keep the shorter wait. | G 5:10.6: an Abomination stopped by one Ghoul has not gone round a second later. **A floor, not a reading** |
+| A body in the way holds a unit on a Move for `BODY_BLOCK_TIME` = 1.0 s before it looks for a way round. **Whose body it is makes no difference.** | G 5:10.6: an Abomination stopped by one Ghoul has not gone round a second later. **A floor, not a reading** |
 | A fresh click re-plans at once, so a blocker has to keep moving. | Ours |
-| Two enemies never slide past each other. | Ours, following 352974 |
+| Two units closing head-on are pushed straight apart and never slide past each other. | Ours, following 352974 |
+| Ordered to follow while passing the target, a unit already as close as it can get stops there. | Ours. It used to walk its old route out, deaf to every further click |
 | Stop halts a unit where it is (it used to hop up to 20 units onto the grid). | Ours, from step 4 |
+
+## Ours and theirs
+
+Ownership plays no part in any of the above (the developer's rule, and the test compares the two to the
+hundredth of a second). Two things in the neighbourhood do ask whose a unit is, and neither is a block:
+
+- one of your own units with **nothing to do** steps aside when another of yours walks into it
+  (`mayMakeWay`); on Hold, following or fighting it stands like anybody else;
+- two of your own stuck head-on for a long time let one go first (`tickJam`).
+
+The hold happens ONCE. When it is up, the ordinary answers take over: mend the route, plan a new one, wait.
+Restarted on every failed mend it kept a unit in front of a long line for ever.
 
 The + and the X need no rule of their own: they fall out of the 32-unit cells and each body's block of
 them ([REFERENCES.md](REFERENCES.md), pathing).

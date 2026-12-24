@@ -1,6 +1,7 @@
 // SURROUNDS and BODY-BLOCKING (issue #458, docs/surrounds.md): a Move aimed at a unit is a FOLLOW that
 // stops within FollowRange, spamming it packs the bodies cell against cell, four of them in a +
-// hold a hero and four in an X do not, and an enemy planted in a walker's way HOLDS it.
+// hold a hero and four in an X do not, and a body planted in a walker's way HOLDS it, whoever
+// owns the two of them.
 //
 // The numbers asked for here are the ones measured off three surround tutorials (Grubby,
 // GoTeRRoR, Inspirable) and the game's own MiscData.txt / CommandStrings.txt.
@@ -165,7 +166,42 @@ console.log("a follow keeps up with somebody walking");
   check("four Ghouls lose only what their speed loses them", us.every((u) => dist(u, t) < 300 + 7 * 50 + 90), true);
 }
 
-console.log("an enemy's body in the way HOLDS a walker; our own is only traffic");
+console.log("told to follow while walking PAST him, a unit stops for him, whoever he is");
+for (const owner of [0, 1]) {
+  // A walker on its way somewhere else, ordered back at every point of the pass (a player's own four
+  // Footmen and his Archmage: the two beside him at the click walked on for 2.5 seconds).
+  const give = {
+    "M on him": (w, u, t) => w.issueMove(u.id, t.x, t.y, t.id),
+    "attack him": (w, u, t) => w.issueAttack(u.id, t.id, true, true, true),
+    "attack-move to him": (w, u, t) => w.issueAttackMove(u.id, t.x, t.y),
+    "move to where he stands": (w, u, t) => w.issueMove(u.id, t.x, t.y),
+  };
+  for (const [name, order] of Object.entries(give)) {
+    let ignored = 0;
+    for (let at = 10; at < 40; at += 4) {
+      for (const dy of [-80, -40, 0, 40, 80]) {
+        const w = world();
+        const t = spawn(w, "Hamg", TX, TY, owner, owner);
+        t.weapons = [];
+        w.issueHold(t.id);
+        const u = spawn(w, "hfoo", TX - 300, TY + dy, 0, 0);
+        w.issueMove(u.id, TX + 1000, TY + dy);
+        let from = 0;
+        let far = 0;
+        for (let i = 0; i < 80; i++) {
+          if (i >= at && (i - at) % 5 === 0) order(w, u, t);
+          if (i === at) from = dist(u, t);
+          w.tick(0.05);
+          if (i > at) far = Math.max(far, dist(u, t));
+        }
+        if (far > Math.max(130, from) + 70) ignored++;
+      }
+    }
+    check(`${owner ? "an enemy" : "our own hero"}, ${name}: never walks on`, ignored, 0);
+  }
+}
+
+console.log("a body in the way HOLDS a walker, whoever owns it");
 /** Seconds a unit on one move order loses to a body that plants itself `lead` in front of it. */
 function lost(walker, blocker, owner, click) {
   const w = world();
@@ -190,8 +226,32 @@ for (const [walker, blocker] of [["uabo", "ugho"], ["Udea", "Obla"], ["ugho", "U
   const foe = lost(walker, blocker, 0, false);
   const own = lost(walker, blocker, 1, false);
   check(`${walker} against an enemy ${blocker}: a second or more (${foe.toFixed(2)} s)`, foe >= 1 && foe < 2, true);
-  check(`…against one of its own: under half a second (${own.toFixed(2)} s)`, own < 0.5, true);
+  check("…and exactly as long against one of its own", own, foe);
   check("…and a player clicking on gets round a blocker that only stands there", lost(walker, blocker, 0, true) < 1, true);
+}
+
+console.log("…and only for that long: a line too long to mend round is walked round");
+for (const owner of [0, 1]) {
+  const w = world();
+  const t = spawn(w, "hfoo", 1000, TY, 1, 1);
+  t.weapons = [];
+  w.issueMove(t.id, 5600, TY);
+  run(w, 4);
+  // Twenty-one bodies on Hold, put down across its way while it walks: 1300 units of them.
+  for (let y = -10; y <= 10; y++) { const b = spawn(w, "hfoo", t.x + 200, TY + y * 64, owner, owner); b.weapons = []; w.issueHold(b.id); }
+  run(w, 22);
+  check(`a line of ${owner ? "its own" : "the enemy's"} does not hold it for good`, dist(t, { x: 5600, y: TY }) < 100, true);
+}
+
+console.log("…but one of our own with nothing to do steps aside");
+{
+  const w = world();
+  const t = spawn(w, "Udea", 1000, TY, 1, 1);
+  spawn(w, "ugho", 1500, TY, 1, 1);
+  w.issueMove(t.id, 5600, TY);
+  run(w, 8);
+  const late = 8 - (t.x - 1000) / t.speed;
+  check(`an idle Ghoul costs his own hero under half a second (${late.toFixed(2)} s)`, late < 0.5, true);
 }
 
 console.log("Stop stops a unit where it is");

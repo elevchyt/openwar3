@@ -2371,7 +2371,6 @@ export interface SimUnit {
   waitT: number;
   repollT: number; // proactive-reroute poll timer (issue #6): seconds until the next
   // check of whether the path ahead is still clear of newly-stopped units
-  yieldT: number; // seconds paused giving way to another unit (breaks head-on "dancing")
   prevX: number; // position before this tick's movement (stuck detection)
   prevY: number;
   velX: number; // scratch: intended pathed displacement this tick (collision steering)
@@ -3570,7 +3569,7 @@ const CHASE_REPATH = 128; // repath when the target strays this far from the pat
  */
 export const ChaseDrift = { far: 0.25 };
 /**
- * How long an ENEMY BODY planted in a unit's way holds it before it looks for a way round, in
+ * How long a BODY planted in a unit's way holds it before it looks for a way round, in
  * seconds. This is body-blocking, and it is half of a surround: "one ghoul starts body blocking
  * while everything is following" (Grubby's surround guide, 5:20). In that clip an Abomination
  * walking on one move order stops dead against ONE Ghoul standing in front of it at 5:10.6, on open
@@ -3579,8 +3578,9 @@ export const ChaseDrift = { far: 0.25 };
  * Good, hiveworkshop 352974) is the rule; the second is as much of the wait as the clip shows, so
  * it is a floor and not a reading. docs/surrounds.md.
  *
- * Only a unit on a plain MOVE and only an ENEMY's body: a unit fighting its way to a target has
- * its own rules (tickAttack), and our own traffic keeps the shorter BLOCKED_REPATH_TIME.
+ * Only a unit on a plain MOVE: one fighting its way to a target has its own rules (tickAttack). And
+ * whoever owns the body, ours or theirs; what keeps the shorter BLOCKED_REPATH_TIME is traffic
+ * (bodyBlocks says what that is).
  */
 const BODY_BLOCK_TIME = 1.0;
 /**
@@ -3664,10 +3664,6 @@ const ROUND_CELLS = 8;
 const ROUND_EXPANSIONS = 400;
 /** Goals further apart than this are two errands, not one group's formation (metHeadOn). */
 const JAM_APART = 512;
-// When two units meet head-on, the lower-priority one pauses for YIELD_TIME so the
-// other can clear — this breaks the symmetric "dance" (both endlessly sidestepping
-// into the tile the other just vacated) instead of letting it churn for seconds.
-const YIELD_TIME = 0.2;
 // Air units ignore ground pathing & collision *while cruising* (issue #31), so a
 // group flies as one point and stacks perfectly on arrival / when swarming a
 // target. WC3 flyers don't stack: patch 1.10 turned flyer collision off and added
@@ -12077,7 +12073,6 @@ export class SimWorld {
       | "chaseWaitT"
       | "waitT"
       | "repollT"
-      | "yieldT"
       | "prevX"
       | "prevY"
       | "velX"
@@ -12412,7 +12407,6 @@ export class SimWorld {
       // PHASE changes nothing about the poll itself and costs nothing; the id is the sim's
       // own counter, so this is identical on every client (see sim-determinism-test).
       repollT: (unit.id % REPATH_POLL_PHASES) * (REPATH_POLL / REPATH_POLL_PHASES),
-      yieldT: 0,
       prevX: unit.x,
       prevY: unit.y,
       velX: 0,
@@ -12687,7 +12681,6 @@ export class SimWorld {
    *  unless another body already holds it: a unit STOPPED mid-stride halts where it is. */
   private settle(u: SimUnit, snap = true, inPlace = false): void {
     u.moving = false;
-    u.yieldT = 0; // no longer moving — drop any pending give-way pause
     this.endGiveWay(u); // …and a pause nobody is walking round any more
     u.path = [];
     // Hand the walker's claim back BEFORE the free-block tests below, or the unit would
@@ -12949,7 +12942,6 @@ export class SimWorld {
     this.releaseClaim(u); // stopping: the walking claim becomes a standing reservation
     if (u.hasReservation) {
       u.moving = false;
-      u.yieldT = 0;
       u.path = [];
       return;
     }
@@ -12997,7 +12989,6 @@ export class SimWorld {
     u.resY = cy0;
     u.hasReservation = true;
     u.moving = false;
-    u.yieldT = 0;
     u.path = [];
   }
 
@@ -13704,9 +13695,9 @@ export class SimWorld {
     // notice a BLOCKED unit keep running. Reset on every click, they never came due for a player
     // clicking twice a second — and a held-up unit then ground at the body in front of it for as
     // long as it was being told to move.
-    // (Not for a unit an ENEMY's body is holding: there the click is the player's way out. It is
+    // (Not for a unit somebody's body is holding: there the click is the player's way out. It is
     // planned afresh, round a blocker that is standing still — so the blocker has to keep moving.)
-    const held = u.blockedT > 0 && this.foeBlocks(u, PATHING_CELL * 2);
+    const held = u.blockedT > 0 && this.bodyBlocks(u, PATHING_CELL * 2);
     const again = !approach && !held && u.order === "move" && u.moving && this.routeStillServes(u, tx, ty);
     this.clearGuardPost(u);
     u.order = "move";
@@ -13792,7 +13783,9 @@ export class SimWorld {
     u.amDestY = ty;
     u.acquireT = 0; // scan on the very first tick so it fights before advancing
     if (this.routeStillServes(u, tx, ty)) return true; // a re-issue keeps a route worth keeping
-    this.pathTo(u, tx, ty); // best-effort initial move (re-decided each tick)
+    // Best-effort initial move (re-decided each tick). No way any closer: stop, or the unit walks
+    // out the route it had before this order (see issueFollow).
+    if (!this.pathTo(u, tx, ty) && u.moving) this.settle(u);
     return true;
   }
 
@@ -14604,11 +14597,16 @@ export class SimWorld {
     // A plain follow sets off NOW, for where the target stands now: the chase's own re-aim waits
     // for the target to drift a good way off the old goal (chasePoint), which would leave a unit
     // walking to the ground it was sent to a moment ago with its new order on it.
-    if (offX === 0 && offY === 0 && !u.flying && u.waitT <= 0 && !this.againstBody(u, t)) {
+    //
+    // …and one already as close as it can get STOPS there. It used to be left walking whatever
+    // route it had, and a plan that finds no cell any closer (pathTo's false) leaves the old route
+    // in place under the new aim — so a unit passing the target on its way elsewhere carried on
+    // there, and every further click found it "already on its way" (issue #458).
+    if (offX === 0 && offY === 0 && !u.flying && u.waitT <= 0) {
       const [ax, ay] = this.routeAim(u);
       const closeIn = this.followApproach(u, t);
       const served = again && u.moving && Math.hypot(ax - t.x, ay - t.y) <= PATHING_CELL * 2 && !closeIn === !(u.chaseHX > 0);
-      if (!served) this.pathTo(u, t.x, t.y, undefined, false, closeIn);
+      if (!served && (this.againstBody(u, t) || !this.pathTo(u, t.x, t.y, undefined, false, closeIn)) && u.moving) this.settle(u);
     }
     return true;
   }
@@ -27932,8 +27930,8 @@ export class SimWorld {
       u.stuckRetries = 0; // covered real ground — not stuck
       return;
     }
-    // Held by an enemy's body, and the hold is not up yet: that is a block, not a jam.
-    if (u.blockedT > 0 && u.blockedT < BODY_BLOCK_TIME && this.foeBlocks(u, PATHING_CELL * 2)) return;
+    // Held by a body, and the hold is not up yet: that is a block, not a jam.
+    if (u.blockedT > 0 && u.blockedT < BODY_BLOCK_TIME && this.bodyBlocks(u, PATHING_CELL * 2)) return;
     if (u.order === "attack") {
       // Attack-order approach is owned by the combat-approach watchdog in tickAttack
       // (issue #24), which measures net progress toward the target over its own window
@@ -31303,6 +31301,7 @@ export class SimWorld {
       if (slotted) this.chasePoint(u, ax, ay);
       else if (u.waitT <= 0 && u.chaseWaitT <= 0 && !this.chasePoint(u, ax, ay, u.flying ? undefined : this.followApproach(u, t))) {
         u.chaseWaitT = BLOCKED_REPATH_TIME; // no way any closer: ask again in a moment, not every step
+        if (u.moving) this.settle(u); // …standing, not walking on to where the target used to be
       }
     } else {
       if (u.moving || (!u.hasReservation && this.claimsCells(u))) this.settle(u); // caught up — hold position near the leader
@@ -38257,8 +38256,8 @@ export class SimWorld {
     simProfile.begin("sim.world.move.walk.reroute");
     try {
       if (!this.pathAheadBlocked(u)) return;
-      // An enemy that has just planted itself in the way is met, not seen coming (BODY_BLOCK_TIME).
-      if (this.foeBlocks(u, REPATH_LOOKAHEAD)) return;
+      // A body that has just planted itself in the way is met, not seen coming (BODY_BLOCK_TIME).
+      if (u.blockedT < BODY_BLOCK_TIME && this.bodyBlocks(u, REPATH_LOOKAHEAD)) return;
       if (this.repathsThisStep >= REPATH_BUDGET_PER_STEP * this.stepMul) return; // …next poll, then
       this.repathsThisStep++;
       // `pathAheadBlocked` is "bodies have stopped across my route", which is the same event
@@ -39118,10 +39117,15 @@ export class SimWorld {
     return true;
   }
 
-  /** Is the first body across this walker's route, within `reach` of it, an ENEMY's — somebody
-   *  body-blocking it (BODY_BLOCK_TIME)? Only asked of a unit on a plain move, and only once
-   *  something is known to be in its way, so the walk over the units is rare. */
-  private foeBlocks(u: SimUnit, reach: number): boolean {
+  /**
+   * Is the first body across this walker's route, within `reach` of it, one that BLOCKS it
+   * (BODY_BLOCK_TIME)? Whose body it is does not come into it: a Footman planted in front of his own
+   * Archmage stops him as an enemy's would. Two kinds are traffic and not a block: one of our own
+   * with nothing to do, which steps aside when it is walked into (mayMakeWay), and one walking the
+   * way we are, which is the unit ahead of us in the same column. Only asked of a unit on a plain
+   * move, and only once something is known to be in its way, so the walk over the units is rare.
+   */
+  private bodyBlocks(u: SimUnit, reach: number): boolean {
     if (u.order !== "move" || u.footprint <= 0 || u.flying) return false;
     const n = u.footprint;
     let px = u.x;
@@ -39134,16 +39138,16 @@ export class SimWorld {
         const at = Math.min(d, leg) / leg;
         const [bx, by] = this.grid.footprintOrigin(px + (wx - px) * at, py + (wy - py) * at, n);
         left -= PATHING_CELL / 4;
-        let friend = false;
+        let traffic = false;
         for (const o of this.units.values()) {
           if (o === u || o.building || !(o.hasReservation || o.hasClaim)) continue;
           const [ox, oy] = o.hasReservation ? [o.resX, o.resY] : [o.claimX, o.claimY];
           const m = o.footprint;
           if (!(ox < bx + n && bx < ox + m && oy < by + n && by < oy + m)) continue;
-          if (this.hostile(u, o)) return true;
-          friend = true;
+          if (this.mayMakeWay(o, u) || (o.moving && o.velX * (wx - px) + o.velY * (wy - py) > 0)) traffic = true;
+          else return true;
         }
-        if (friend) return false; // our own traffic is in front of whoever is beyond it
+        if (traffic) return false; // whoever is beyond it is not what is in the way yet
         if (d >= leg) break;
       }
       px = wx;
@@ -39550,12 +39554,6 @@ export class SimWorld {
       // Proactively reroute around units that have stopped across our path since
       // it was computed (issue #6), before we grind into them (checkStuck backstop).
       this.repathPoll(u, dt);
-      if (u.yieldT > 0) {
-        // Giving way to an oncoming unit: hold position this tick (the shared
-        // turning pass still lets it keep facing its heading) so the other passes.
-        u.yieldT -= dt;
-        continue;
-      }
       let budget = u.speed * dt;
       // A thing with no turn rate (a structure's "-") has no heading to wait for.
       const propWindow = turnRateOf(u) > 0 ? this.propWindowOf(u) : Infinity;
@@ -39669,9 +39667,17 @@ export class SimWorld {
         // wall (`avoidMovers`) — the largest possible search under the worst possible
         // conditions, and the 87 ms flood the 2026-09-07 Feralas logs are full of. See
         // repairPath. checkStuck is still the longer backstop for a unit simply boxed in.
+        //
+        // The clock runs for as long as the unit is held and is asked every BLOCKED_REPATH_TIME, and
+        // once more as a body's hold on it ends (BODY_BLOCK_TIME). It is not restarted by asking:
+        // restarted, the hold came round again after every failed mend, with the poll and checkStuck
+        // both standing back for it, and a unit in front of a line too long to mend round stood there
+        // for good.
+        const was = u.blockedT;
         u.blockedT += dt;
-        if (u.blockedT >= BLOCKED_REPATH_TIME && !(u.blockedT < BODY_BLOCK_TIME && this.foeBlocks(u, PATHING_CELL * 2))) {
-          u.blockedT = 0;
+        const due = Math.floor(u.blockedT / BLOCKED_REPATH_TIME) > Math.floor(was / BLOCKED_REPATH_TIME)
+          || (was < BODY_BLOCK_TIME && u.blockedT >= BODY_BLOCK_TIME);
+        if (due && !(u.blockedT < BODY_BLOCK_TIME && this.bodyBlocks(u, PATHING_CELL * 2))) {
           if (u.waypoint < u.path.length && !u.flying) {
             simProfile.begin("sim.world.move.walk.blocked");
             this.makeWay(u); // ask an idle/parked ally standing in the gap to shuffle over
@@ -39986,27 +39992,12 @@ export class SimWorld {
       const nx = dx / d; // unit vector a→b
       const ny = dy / d;
       const half = overlap / 2;
-      // Tangential slide ONLY when the pair is genuinely closing head-on
-      // (relative velocity shrinks the gap) — that's the deadlock case the
-      // slide is meant to break. Parallel/circling pairs (relative velocity
-      // perpendicular to the gap) get pure radial separation, so nothing
-      // keeps spinning them around each other.
-      //
-      // …and never between ENEMIES. Two of ours sliding past each other is traffic; an enemy's
-      // body run into is a BLOCK, and a slide is how the blocked one used to slip round it.
-      const closing = (b.velX - a.velX) * nx + (b.velY - a.velY) * ny < -1e-4 && !this.hostile(a, b);
-      if (closing && a.yieldT <= 0 && b.yieldT <= 0) {
-        // Head-on: rather than both sidestepping forever (the "dance"), the
-        // lower-priority unit (higher id) pauses a beat so the other clears.
-        // The guard (neither already yielding) keeps it a one-shot pause per
-        // encounter, not a re-armed freeze; checkStuck() is the backstop if the
-        // way never opens.
-        (a.id > b.id ? a : b).yieldT = YIELD_TIME;
-      }
-      const tx = closing ? -ny * half : 0;
-      const ty = closing ? nx * half : 0;
-      this.nudge(a, -nx * half + tx, -ny * half + ty);
-      this.nudge(b, nx * half - tx, ny * half - ty);
+      // Straight apart, and nothing else. A pair closing head-on used to be slid past each other as
+      // well, with the higher id standing still for a beat: that is a unit slipping round the body
+      // that was put in its way, whoever's it is. "The engine simply makes both units stop and wait
+      // for a pathing update" (Dr Super Good, hiveworkshop 352974), which is the blocked branch.
+      this.nudge(a, -nx * half, -ny * half);
+      this.nudge(b, nx * half, ny * half);
     } else if (aMoves) {
       this.nudge(a, (-dx / d) * overlap, (-dy / d) * overlap);
     } else {
