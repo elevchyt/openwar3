@@ -14382,6 +14382,13 @@ export class SimWorld {
     return true;
   }
 
+  /** Has this unit no strike but blowing itself up? The Goblin Sapper: `[ngsp] weapsOn` = 0 and `Asds`
+   *  Kaboom!, so a right-click on an enemy means that (the developer's rule). A Clockwerk Goblin has the
+   *  same ability under `Asdg` and a weapon beside it, and swings like anybody. */
+  strikesByDetonating(u: SimUnit): boolean {
+    return !u.weapons.length && !u.weapon && u.abilities.some((a) => a.code === "Asds" && a.level >= 1);
+  }
+
   /**
    * Why an ORDERED attack on `targetId` would be refused, as a `commandstrings.txt [Errors]`
    * key — or null if it would be taken. Only the refusal a player can do something about: a

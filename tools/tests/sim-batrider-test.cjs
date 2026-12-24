@@ -172,4 +172,20 @@ const burn = abilities.get("Aliq").levelData[0];
   run(w, burn.duration + 1);
   check("it burns 8 a second for 3 s and goes out", near(from - hall.hp, 24, 1.5) && !hall.buffs.length, [from - hall.hp, hall.buffs.length]);
 }
+
+// ── the Goblin Sapper: a right-click on an enemy is Kaboom! (RtsController.strike) ───────────────
+{
+  const w = S.world(96);
+  const sapper = spawn(w, "ngsp", 0, 0);
+  const goblin = spawn(w, "ncgb", 0, 300);
+  check("a Sapper strikes by blowing up; a Clockwerk Goblin has fists", w.strikesByDetonating(sapper) && !w.strikesByDetonating(goblin), [sapper.weapons, goblin.weapons.length]);
+  const foot = spawn(w, "hfoo", 500, 0, 1, IDLE);
+  const hall = spawn(w, "htow", 0, -700, 1, IDLE);
+  const bird = spawn(w, "owyv", 0, 600, 1, IDLE);
+  const err = (t) => w.castError(sapper.id, "Asds", t.id, 0, 0);
+  check("…on a soldier and on a building, and not on a flyer", err(foot) === null && err(hall) === null && err(bird) === "Noair", [err(foot), err(hall), err(bird)]);
+  w.issueCast(sapper.id, "Asds", foot.id);
+  run(w, 6);
+  check("he walks over and blows up on it, for his 250", !w.units.has(sapper.id) && near(foot.hp, 170, 3), [w.units.has(sapper.id), foot.hp]);
+}
 finish();

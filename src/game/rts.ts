@@ -12216,7 +12216,7 @@ export class RtsController {
         if (enemy && !target.building) {
           // Hostile UNIT: attack + red flash (constant ring, matching its hover).
           let any = false;
-          for (const id of this.orderees) if (this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "attack", targetId: picked, solo: this.soloOrder() }, queued: queued })) any = true;
+          for (const id of this.orderees) if (this.strike(id, picked, queued)) any = true;
           if (any) {
             this.flashRing(target.x, target.y, selR, FLASH_RED, false, lift, picked);
             return;
@@ -12537,6 +12537,15 @@ export class RtsController {
     return any;
   }
 
+  /** One unit's answer to a right-click on an ENEMY unit or building: the attack — or, for a Goblin
+   *  Sapper, whose only strike it is, Kaboom! on that target (SimWorld.strikesByDetonating). A smart
+   *  order is every unit's own, so each Sapper of a group goes, where the Kaboom button sends one. */
+  private strike(id: number, targetId: number, queued: boolean): boolean {
+    const u = this.sim.units.get(id);
+    if (u && this.sim.strikesByDetonating(u)) return this.execute(this.localPlayer, { c: "cast", unitId: id, code: "Asds", targetId, x: 0, y: 0, queued });
+    return this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "attack", targetId, solo: this.soloOrder() }, queued });
+  }
+
   /** The right-click half of the Attack command's kind refusal: a HOSTILE unit or building
    *  (never a destructible, which a right-click force-attacks by its own rule, nor anything
    *  of our own) that NO orderee has an enabled weapon for. One member that can hit it and
@@ -12552,6 +12561,12 @@ export class RtsController {
       const u = this.sim.units.get(id);
       if (!u || id === picked) continue;
       if (this.sim.weaponVs(u, t)) return false; // somebody can strike it: an ordinary attack
+      if (this.sim.strikesByDetonating(u)) {
+        const no = this.sim.castError(id, "Asds", picked, 0, 0); // a Sapper's strike is his Kaboom (strike)
+        if (no === null) return false;
+        err ??= no;
+        continue;
+      }
       err ??= this.sim.attackRefusal(id, picked);
     }
     if (!err) return false;
@@ -12708,7 +12723,7 @@ export class RtsController {
    *  worker) else move, green; allied/neutral → move, yellow. */
   private orderOnBuilding(target: SimUnit, picked: number, enemy: boolean, selR: number, queued: boolean): void {
     if (enemy) {
-      for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "attack", targetId: picked, solo: this.soloOrder() }, queued: queued });
+      for (const id of this.orderees) this.strike(id, picked, queued);
       this.flashRing(target.x, target.y, selR, FLASH_RED);
       return;
     }
