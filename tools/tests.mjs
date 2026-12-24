@@ -209,6 +209,7 @@ export const SUITES = {
     "sim-undead-test.cjs",
     "sim-graveyard-test.cjs",
     "sim-creep-sleep-test.cjs",
+    "sim-player-reports-test.cjs",
     { file: "sim-player-states-test.cjs", data: true },
     { file: "sim-creep-spells-test.cjs", data: true },
     { file: "sim-creep-behaviour-test.cjs", data: true },

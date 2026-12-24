@@ -175,6 +175,19 @@ function runArm(on, sink, night = false) {
         for (const u of party) if (u.hp > 0) w.issueAttackMove(u.id, tx, ty);
       });
     }
+    // An attack-move walks PAST a sleeping camp, so by night each party is also sent at the
+    // creep nearest its Paladin part way through a leg: that is what wakes the camps.
+    if (night && step % 600 === 300) {
+      for (const party of raiders) {
+        let near = null, best = Infinity;
+        for (const u of w.units.values()) {
+          if (!u.isCreep || u.hp <= 0) continue;
+          const d = Math.hypot(u.x - party[0].x, u.y - party[0].y);
+          if (d < best) { best = d; near = u; }
+        }
+        if (near) for (const u of party) if (u.hp > 0) w.issueAttack(u.id, near.id);
+      }
+    }
     const a = process.hrtime.bigint();
     w.tick(SIM_DT);
     spent += process.hrtime.bigint() - a;

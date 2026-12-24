@@ -18451,11 +18451,11 @@ export class MapViewerScene {
         //     `AllyUnderAttack<race>` WAVs are a pair the game ships and never speaks here,
         //     because an ally's army trading blows in the field is their own business.
         // The RATE is the data's, once, in the sim: `attackNotify` holds each of these to one
-        // per MiscData `AttackNotifyDelay` (30s) inside `AttackNotifyRange`, per player and
+        // per MiscData `AttackNotifyDelay` (30s), per player and
         // per KIND of property — so a creep nibbling a Peasant can no longer silence a Keep
         // being stormed, and no second timer is kept here. The one thing that rule cannot see
         // is the camera, so a blow you are watching still spends the unit window: a fight in
-        // view can hold the warning for a second skirmish within 1250 units of it.
+        // view can hold the warning for a second skirmish elsewhere.
         if (!own && !town) return; // an ally's field battles are their own business
         if (own && !town && this.onScreen(a.x, a.y)) return; // you are already looking at it
         // An ally's raid is HEARD and not read: the data carries an `Allytownattack` line ("%s's

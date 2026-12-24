@@ -479,8 +479,8 @@ export interface HudDriver {
   /** F1/F2/F3 — select hero `index`; `jump` (double-tap) also centres the camera. False when
    *  the player has no such hero. */
   selectHero(index: number, jump: boolean): boolean;
-  /** Shift+F1/F2/F3 — ADD hero `index` to the current selection (the selection, not a control
-   *  group). False when the player has no such hero. */
+  /** Shift+F1/F2/F3, or a shift-click on its portrait — ADD hero `index` to the current
+   *  selection (the selection, not a control group). False when the player has no such hero. */
   addHeroToSelection(index: number): boolean;
   /** Hold the key down on that double-tap (a hero key or a control-group digit) and the
    *  camera RIDES the recalled selection until the key comes back up — WC3's hold-to-follow. */
@@ -3761,7 +3761,7 @@ export class GameHud {
       // sliding off it. `contextmenu` is left doing the one thing it is for — the menu.
       onPress(
         btn,
-        () => {
+        (e) => {
           if (this.driver.tryTargetArmedAtHero(i)) {
             this.clearOrderMode();
             return;
@@ -3773,14 +3773,20 @@ export class GameHud {
           }
           // Ctrl+click needs no branch of its own: it keeps the clicked icon's sub-group
           // (`selectGridType`), and a hero is a sub-group of one, which is this selection.
-          this.driver.selectHero(i, false);
+          // SHIFT adds the hero to what is already selected, as Shift+F1 and a shift-click on
+          // its body do — the selection, never a control group.
+          if (e.shiftKey) this.driver.addHeroToSelection(i);
+          else this.driver.selectHero(i, false);
           this.refreshSelectionNow();
         },
         (e) => {
           if (this.driver.rightClickHero(i, e.shiftKey)) this.clearOrderMode();
         },
       );
-      btn.addEventListener("dblclick", () => this.driver.selectHero(i, true));
+      // A shift double-click is two ADDS: re-selecting here would throw the group away.
+      btn.addEventListener("dblclick", (e) => {
+        if (!e.shiftKey) this.driver.selectHero(i, true);
+      });
       btn.oncontextmenu = (e) => e.preventDefault();
       // …and the drag half of handing an item over: drop an inventory icon on the portrait.
       // preventDefault on dragover is what marks the button as a drop target at all.

@@ -4405,6 +4405,7 @@ export class RtsController {
     const hero = this.heroBarUnit(index);
     if (!hero) return false;
     const heroId = hero.id;
+    if (this.pickShopBuyer(heroId)) return true; // a SHOP selected: this hero buys there
     if (this.primary !== null && this.sim.acceptsRally(this.primary)) {
       let any = false;
       for (const id of this.orderees) {
@@ -4481,7 +4482,7 @@ export class RtsController {
   }
 
   /**
-   * Shift+F1/F2/F3: ADD the (index+1)-th hero to the current selection — the selection, not a
+   * Shift+F1/F2/F3, and a shift-click on the portrait: ADD the (index+1)-th hero to the current selection — the selection, not a
    * control group.
    *
    * The same join a shift-click on the hero's body makes (selectAt's additive branch): a
@@ -12102,12 +12103,40 @@ export class RtsController {
     return false;
   }
 
+  /** One of the local player's own units that a shop could deliver to: it has an inventory, and is
+   *  not a Mirror Image, whose slots are a picture (docs/illusions.md). */
+  private isOwnCarrier(id: number): boolean {
+    const u = this.sim.units.get(id);
+    return !!u && u.owner === this.localPlayer && u.inventory.length > 0 && !u.isIllusion;
+  }
+
+  /** With a shop selected, a right-click on one of our carriers — its body or its portrait —
+   *  nominates it as the buyer (the `shopbuyer` command the Select User button sends). Answers
+   *  whether the click was spent. One too far from the counter is refused with the shop's own
+   *  line, unless the building has a rally point for the click to set instead. */
+  private pickShopBuyer(picked: number | null): boolean {
+    const shopId = this.primary;
+    if (picked === null || shopId === null || picked === shopId || !this.isOwnCarrier(picked) || !this.sim.shopSelectsUser(shopId)) return false;
+    if (this.execute(this.localPlayer, { c: "shopbuyer", shopId, unitId: picked })) {
+      const u = this.sim.units.get(picked)!;
+      const e = this.byId.get(picked);
+      this.flashRing(u.x, u.y, e?.selRadius ?? u.radius, FLASH_GREEN, false, this.liftOver(e, u.x, u.y), picked);
+      return true;
+    }
+    if (this.controls(shopId) && this.sim.acceptsRally(shopId)) return false;
+    this.refuseOrder("Neednearbypatron");
+    return true;
+  }
+
   /** Players who have already had their free first hero. Authority-side state: the melee
    *  freebie is worth a hero's full price, so who has spent it is not the client's to say. */
   /** Right-click: order the whole selection. Attack a hostile under the cursor;
    *  workers resume a friendly build or harvest a resource; else move to ground.
    *  `queued` (Shift held) appends to each unit's order queue instead of replacing. */
   moveAt(cssX: number, cssY: number, queued = false): void {
+    // …but a SHOP is asked first, since a neutral one is nobody's to command: right-clicking one
+    // of our own carriers makes it the buyer, the Select User button without the button.
+    if (this.primary !== null && this.sim.shopSelectsUser(this.primary) && this.pickShopBuyer(this.pickAt(cssX, cssY, (id) => this.isOwnCarrier(id)))) return;
     if (this.selected.size === 0 || !this.hasControllable()) return; // can't command enemy/neutral units
     const prim = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
     // A selected unit-producing building: right-click sets its (smart) rally point. An UPROOTED

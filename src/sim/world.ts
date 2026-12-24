@@ -1360,6 +1360,14 @@ export type GarrisonJob =
   | { kind: "harvest"; res: "gold" | "lumber"; nodeId: number }
   | { kind: "repair"; buildingId: number; hpPerSec: number; goldPerHp: number; lumberPerHp: number };
 
+/** The job a Peasant is put back on when it is disarmed at the hall (SimUnit.militiaJob). Unlike a
+ *  burrow the bell DOES pull a Peasant off a foundation, so a build is one of them; and a tree is
+ *  remembered with its spot, because it may have fallen by the time he is back. */
+export type MilitiaJob =
+  | GarrisonJob
+  | { kind: "tree"; nodeId: number; x: number; y: number }
+  | { kind: "build"; buildingId: number };
+
 export interface WorkerState {
   gold: boolean;
   lumber: boolean;
@@ -3021,6 +3029,11 @@ export interface SimUnit {
    *  raid left every peon standing in the yard. Taken at `issueGarrison`, spent by
    *  `resumeGarrisonJob`, and dropped by any other way out of the hold. */
   garrisonJob: GarrisonJob | null;
+  /** What this Peasant was doing when the bell called it to arms, or null. The button that ends
+   *  Call to Arms is "Back to Work", and a disarmed Peasant returns to its previous task; the walk
+   *  to the hall and the morph both cancel the job, so it is written down at `callToArms` and spent
+   *  by `resumeMilitiaJob`. Orders given to the Militia meanwhile do not touch it. */
+  militiaJob: MilitiaJob | null;
   /** The Moon Well this unit has been SENT to drink from (`{kind:"drink"}`), or 0.
    *
    *  Replenish is the one ability in the game whose button is on one unit and whose order is
@@ -5468,12 +5481,15 @@ export class SimWorld {
   private buildCompletions: Array<{ buildingId: number; owner: number }> = [];
   // News the engine announces by itself — see Alert.
   private alerts: Alert[] = [];
-  /** WHEN and WHERE somebody was last told they are under attack. Both halves are needed:
-   *  MiscData carries `AttackNotifyDelay=30.0` ("seconds between attack notifications")
-   *  beside `AttackNotifyRange=1250`, and a delay alone would have no use for a range. Read
-   *  as one rule — a fresh blow is news if the last warning has gone stale OR it lands
-   *  somewhere else entirely — which is what stops a raid on the far side of the map from
-   *  being silenced by a creep nibbling at home.
+  /** WHEN and WHERE somebody was last told they are under attack. MiscData's
+   *  `AttackNotifyDelay=30.0` ("seconds between attack notifications") is a plain minimum
+   *  interval: no second warning of the same kind inside it, wherever the next blow lands.
+   *  `AttackNotifyRange=1250` used to be read as a way round it (a blow farther than that from
+   *  the last warning was fresh news), and with only the LAST spot remembered two fights 1250
+   *  apart took turns: every blow at one was far from the warning just given at the other, so a
+   *  raid on a wide base spoke on every blow. The editor's own label for the delay is the minimum
+   *  interval, and the one published list of these constants that says anything about the range
+   *  says "no effect found" (zhidao.baidu.com/question/110544059).
    *
    *  Keyed per player AND per KIND of property (see `noteAttacked`), because the two are
    *  separate warnings with separate lines and separate WAVs — `Unitattack`/`UnderAttackSound` against
@@ -11105,6 +11121,14 @@ export class SimWorld {
     if ((u.altFormLeft -= dt) > 0) return;
     const def = this.abilities?.get(u.altFormAbil);
     if (def) this.morphToggle(u, def, 1, true); // byTimer: the clock always goes back
+    // His time ran out on the way back to be disarmed: he is a Peasant already, so the errand is
+    // over and he goes to work from here. Left standing, it would arm him again at the door.
+    if (u.militiaCall && u.worker) {
+      u.militiaCall = 0;
+      u.nodeRetries = 0;
+      if (u.order === "move") this.stop(u.id);
+      this.resumeMilitiaJob(u);
+    }
     if (def?.code === "Aphx") u.hp = u.maxHp; // a Phoenix hatches whole (tryEgg)
     else u.altFormLeft = 0; // ability gone (custom data reload) — just stop counting
   }
@@ -11136,11 +11160,55 @@ export class SimWorld {
     // Peasant the hall owns inside `Area1`, and being at work is the whole situation the
     // ability answers. Put back on the field first, exactly as issueGarrison does, or the
     // walk below is ordered on a unit the mine still holds and its one-worker latch wedges.
+    //
+    // Its job is written down first (militiaJob). A second press while he is still on his way
+    // finds him walking rather than working, and must not forget what the first one saved.
+    if (u.worker && !u.militiaCall) u.militiaJob = this.militiaJobOf(u);
     this.popFromMine(u);
     this.popFromCanopy(u);
+    // A walk he is already on is not the errand's, and tickMilitiaCall cannot tell the two apart:
+    // a Militia on the march finished it before he turned for the hall.
+    if (u.order === "move") this.stop(u.id);
     u.militiaCall = hall.id;
     u.nodeRetries = 0;
     return true;
+  }
+
+  /** The job "Back to Work" would return this Peasant to, or null when it is not working. Asked of
+   *  the live ORDER: `resKind`/`resId` outlive a Move or a Stop, and a Peasant the player had
+   *  already taken off the mine has no task to go back to. */
+  private militiaJobOf(u: SimUnit): MilitiaJob | null {
+    if (u.constructing) return { kind: "build", buildingId: u.constructing };
+    if (u.order !== "harvest" && u.order !== "return" && u.order !== "repair") return null;
+    const job = this.jobOf(u);
+    if (job?.kind !== "harvest" || job.res !== "lumber") return job;
+    const tree = this.trees.get(job.nodeId);
+    return { kind: "tree", nodeId: job.nodeId, x: tree?.x ?? u.x, y: tree?.y ?? u.y };
+  }
+
+  /** Put a Peasant that has just been disarmed back on its previous task. A job that is over (the
+   *  mine is dry, the building stands or is mended) leaves him where he is; a felled tree is not
+   *  over, and he takes the next one beside it as any lumberjack does. */
+  private resumeMilitiaJob(u: SimUnit): boolean {
+    const job = u.militiaJob;
+    u.militiaJob = null;
+    if (!job || !u.worker) return false;
+    switch (job.kind) {
+      case "harvest":
+        return this.issueHarvest(u.id, job.res, job.nodeId);
+      case "tree": {
+        const tree = this.trees.get(job.nodeId) ?? this.pickTreeNear(u, job.x, job.y, RETARGET_RANGE);
+        return !!tree && this.issueHarvest(u.id, "lumber", tree.id);
+      }
+      case "repair":
+        return this.issueRepair(u.id, job.buildingId, job.hpPerSec, job.goldPerHp, job.lumberPerHp);
+      case "build": {
+        const b = this.units.get(job.buildingId);
+        if (!b?.building || b.hp <= 0 || b.building.constructionLeft <= 0) return false;
+        this.assignBuilder(u.id, b.id);
+        return true;
+      }
+    }
   }
 
   /**
@@ -11222,6 +11290,7 @@ export class SimWorld {
       const ab = u.abilities.find((a) => a.code === "Amil" && a.level >= 1);
       const def = ab && this.abilityDefOf(ab);
       if (def) this.morphToggle(u, def); // …and THIS is where the Peasant becomes a Militia
+      if (u.worker) this.resumeMilitiaJob(u); // …or the Militia a Peasant again, and back to work
       return;
     }
     // Mid-cast of something ELSE (a trigger's spell, an item): `issueMove` refuses a unit that
@@ -12221,6 +12290,7 @@ export class SimWorld {
       | "militiaCall"
       | "rootSettle"
       | "garrisonJob"
+      | "militiaJob"
       | "drinkWellId"
       | "replenishTargetId"
       | "replenishArtT"
@@ -12563,6 +12633,7 @@ export class SimWorld {
       militiaCall: 0, // nobody has rung a bell at it
       rootSettle: null,
       garrisonJob: null,
+      militiaJob: null,
       drinkWellId: 0,
       replenishTargetId: 0,
       replenishArtT: 0,
@@ -29189,7 +29260,7 @@ export class SimWorld {
       let t = hadTarget ? this.units.get(u.targetId!) : undefined;
       // Drop the target if it died, turned friendly, went invulnerable (Divine Shield resets aggro), fled past the leash
       // or went into the fog (teleported away — see the same rule in tickAttack).
-      if (t && (!this.hostile(u, t) || t.invulnerable || t.magicSleep || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > acq || !this.visibleToTeam(u.team, t.x, t.y, u.owner))) t = undefined;
+      if (t && (!this.hostile(u, t) || t.invulnerable || t.magicSleep || this.leftSleeping(u, t) || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > acq || !this.visibleToTeam(u.team, t.x, t.y, u.owner))) t = undefined;
       // Holding something the ladder ranks BELOW the army — the Farm that was in range
       // before its defenders were, the Peasant standing in front of the Grunt. Ranking the
       // pick is worth nothing unless it is re-asked, because on the way into a base the
@@ -29417,7 +29488,8 @@ export class SimWorld {
   /** The enemy an attack-move engages: the highest `attackMoveTier` within acquisition range,
    *  nearest within that tier. The candidate set is exactly `nearestEnemy`'s (sight-gated —
    *  an A-moving army engages what it can SEE, and it may still pull a creep camp, which is
-   *  what makes an A-move across a map fight the creeps on the way).
+   *  what makes an A-move across a map fight the creeps on the way) — less a camp ASLEEP for the
+   *  night, which it walks past (leftSleeping).
    *
    *  Unlike `nearestEnemy` the distance bound cannot NARROW as the scan runs: a soldier
    *  farther off still outranks a nearer Farm, so the skip is against the fixed `range` (the
@@ -29432,6 +29504,7 @@ export class SimWorld {
       const tier = this.attackMoveTier(t);
       if (tier < bestTier) continue; // outranked already; don't pay for the predicates
       if (t.magicSleep) continue; // an A-move walks past a sleeper — only an explicit attack wakes it (SimUnit.magicSleep)
+      if (this.leftSleeping(u, t)) continue;
       if (!this.engageable(u, t, true)) continue;
       const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
       if (tier === bestTier && gap >= bestGap) continue;
@@ -29440,6 +29513,18 @@ export class SimWorld {
       best = t;
     }
     return best;
+  }
+
+  /** Does `u`, on an attack-move, leave `t` to its sleep? A creep dozing at night is not a target
+   *  an A-move picks: the army goes by and the camp stays asleep (observed in the live client; no
+   *  file states it). Pointing an Attack at one still wakes it, and once its camp is up every one
+   *  of them is an ordinary target again.
+   *
+   *  A COMPUTER seat is excepted, and that half is ours: both AIs send a creeping party in with an
+   *  attack-move at the camp (scriptAi, plus/index `march`), so under this rule they would stand
+   *  among the sleepers all night. */
+  private leftSleeping(u: SimUnit, t: SimUnit): boolean {
+    return t.isCreep && t.asleep && !this.computerPlayers.has(u.owner);
   }
 
   /** This unit's sight radius right now: UnitBalance `sight` by day, `nsight` after
@@ -33694,9 +33779,15 @@ export class SimWorld {
     // One clock per player per kind — computed rather than a string, since this runs on
     // every hostile blow that lands anywhere on the map.
     const key = target.owner * 2 + (target.building ? 1 : 0);
+    const delay = dataNum("AttackNotifyDelay");
     const last = this.attackNotify.get(key);
-    if (last && this.elapsed - last.t < dataNum("AttackNotifyDelay") &&
-        Math.hypot(target.x - last.x, target.y - last.y) <= dataNum("AttackNotifyRange")) return;
+    if (last && this.elapsed - last.t < delay) return;
+    // A unit struck beside a building we have just been warned about is the same raid, not a second
+    // piece of news. This is OURS, and the one use made of `AttackNotifyRange`; the other way round
+    // the town is still announced, so a creep on a Peasant never hides a siege.
+    const town = target.building ? undefined : this.attackNotify.get(target.owner * 2 + 1);
+    if (town && this.elapsed - town.t < delay &&
+        Math.hypot(target.x - town.x, target.y - town.y) <= dataNum("AttackNotifyRange")) return;
     this.attackNotify.set(key, { t: this.elapsed, x: target.x, y: target.y });
     this.noteAlert({ kind: target.building ? "townattack" : "attack", player: target.owner, x: target.x, y: target.y });
   }
