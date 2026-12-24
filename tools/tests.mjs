@@ -328,6 +328,7 @@ export const SUITES = {
     { file: "jass-allied-victory-test.cjs", data: true },
     "jass-cinematic-test.cjs",
     "jass-hashtable-test.cjs",
+    "jass-script-repair-test.cjs",
     "jass-preload-test.cjs",
     { file: "jass-lua-test.cjs", data: true },
     { file: "jass-blz-fields-test.cjs", data: true },

@@ -57,6 +57,10 @@ past and future, so the design rule of the whole module is: **read words, not id
 - **The mode vote is always Default.** `TobQBVoteResolve` takes Quickstart on half the seats it
   counts, and it counts the computers, so a coin flip let a bot choose the mode for its person.
 
+- **An Unlearn takes the ability it names** (2026-12-24). The map deals up to five Unlearn buttons on an
+  ability day and keeps the slot in ONE variable, so every one of them took the last one dealt — in the
+  real client too. `src/compat/scriptRepairs.ts` puts the trigger right as the script is read.
+
 ## The rules above the build (rewards.ts)
 
 1. **The pillar is never paid with** — "-500 Pillar Health for +80 Strength" scores below everything.

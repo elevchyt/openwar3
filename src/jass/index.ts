@@ -15,6 +15,7 @@ import { buildInterpreter } from "./headless";
 import type { Interpreter } from "./interpreter";
 import type { EngineHooks, LobbySlot, MapSetup } from "./runtime";
 import { COMPAT_PRELUDE } from "../compat/prelude";
+import { repairMapScript } from "../compat/scriptRepairs";
 import { decodeGameText } from "../vfs/gameText";
 import { createLuaMapScript, type LuaMapScript } from "../compat/lua/index";
 
@@ -141,7 +142,8 @@ export function loadMapScript(
     seed?: number;
   } = {},
 ): MapScriptEngine | null {
-  const mapJ = readScript(map, "war3map.j", "scripts\\war3map.j");
+  const rawJ = readScript(map, "war3map.j", "scripts\\war3map.j");
+  const mapJ = rawJ === null ? null : repairMapScript(rawJ); // a bug the MAP has (compat/scriptRepairs.ts)
   // A map saved by a 1.31+ editor may ship LUA instead (docs/map-compatibility.md): same API,
   // different language. The JASS libraries are loaded either way — a Lua map's BJ calls and
   // common.j constants resolve into them (src/compat/lua/host.ts).

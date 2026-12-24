@@ -25,7 +25,7 @@ Reforged 2.0 World Editor wrote with fields the 2003 formats did not have.
    | `src/world/mapInfo.ts`, `map.ts`, `mapKind.ts` | `readW3i` — the tolerant read |
    | `src/ui/mapBrowser.ts` | `unsupportedReason` — why a row is greyed |
    | `src/render/mapViewer.ts` | `readMapFormat` (one log line) and `preloadLuaHost` |
-   | `src/jass/index.ts` | `COMPAT_PRELUDE` and `createLuaMapScript` |
+   | `src/jass/index.ts` | `COMPAT_PRELUDE`, `createLuaMapScript` and `repairMapScript` |
    | `src/jass/natives/index.ts` | `registerFrameNatives` — the 1.31 frame API |
 
    `src/compat/` may import from `src/world`, `src/data`, `src/jass` and `src/vfs`; the traffic
@@ -45,6 +45,7 @@ Reforged 2.0 World Editor wrote with fields the 2003 formats did not have.
 | `prelude.ts` | our own JASS declaring what a 1.31+ map refers to and 1.30.4's `common.j` does not |
 | `preludeLater.ts` | its second half: the natives, enum types and constants of 1.31 → 3.0 (answered by `src/jass/natives/later.ts`) |
 | `frames.ts` | the 1.31 custom-UI frame API as an object model (it does not draw yet) |
+| `scriptRepairs.ts` | bugs a MAP has in the real client too, put right in its script as it is read (Test of Balance's Unlearn reward) — keyed on the exact lines, all or nothing |
 | `lua/` | the Lua front end for a `war3map.lua` map — one Lua state over the running JASS runtime |
 
 ## What is NOT here
