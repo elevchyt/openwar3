@@ -59,7 +59,7 @@ import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot
 import { MELEE, dataNum, gameNum, xpToReachLevel } from "../data/gameplayConstants";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel } from "../data/abilities";
 import { AURA_BUFFS, CHILL_BUFFS } from "../sim/spells";
-import { REINCARNATION_BODY } from "../sim/world";
+import { REINCARNATION_BODY, moveDomain } from "../sim/world";
 import { resolveTipRefs } from "../data/tipRefs";
 import { disabledIconPath } from "../data/commandStrings";
 import { observePlayer, type ObserverPlayerView } from "./observerView";
@@ -3437,7 +3437,7 @@ export class RtsController {
       // sea (Rise of the Naga's harbour fills its docks with `CreateUnit(p, 'etrs', …)` at
       // water coordinates), and asked the GROUND question every one of those was "displaced"
       // onto the nearest beach — a fleet of boats standing on the sand.
-      const domain = def.moveType === MoveType.Float ? "water" : def.moveType === MoveType.Amphibious ? "amphibious" : "ground";
+      const domain = moveDomain(def.moveType);
       const n = footprintCells(def.collision || 16);
       const [cx, cy] = grid.worldToCell(x, y);
       if (!grid.footprintFits(cx, cy, n, domain)) {

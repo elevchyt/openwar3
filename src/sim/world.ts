@@ -1438,14 +1438,14 @@ export type BuildJob =
   // pit refuses a second Acolyte while it holds one, `Pitalreadysacrificing`), `offering` is the
   // unit that went in, and its life fraction, which a CANCEL hands back (dropJob): the job cost
   // no gold, so the Acolyte is the whole of what was paid for it.
-  | { kind: "unit"; unitId: string; timeLeft: number; buildTime: number; free?: boolean; buyer?: number; foodPaid?: boolean; foodWarned?: boolean; rite?: string; offering?: { typeId: string; hpFrac: number } }
+  | { kind: "unit"; unitId: string; timeLeft: number; buildTime: number; free?: boolean; buyer?: number; foodPaid?: boolean; foodWarned?: boolean; roomWarned?: boolean; rite?: string; offering?: { typeId: string; hpFrac: number } }
   | { kind: "research"; unitId: string; level: number; timeLeft: number; buildTime: number }
   | { kind: "upgrade"; unitId: string; timeLeft: number; buildTime: number }
   // A HERO coming back. `unitId` is the hero's TYPE (so the card and the queue draw its icon
   // like any other job) and `heroId` is WHICH hero — the sim id it died under, which is the
   // identity its level, items and name are filed against. `buyer` is the Tavern's rule again:
   // a neutral shop's queue belongs to nobody, so the job says whose hero is being woken.
-  | { kind: "revive"; unitId: string; heroId: number; timeLeft: number; buildTime: number; buyer?: number; foodPaid?: boolean; foodWarned?: boolean };
+  | { kind: "revive"; unitId: string; heroId: number; timeLeft: number; buildTime: number; buyer?: number; foodPaid?: boolean; foodWarned?: boolean; roomWarned?: boolean };
 
 /** What a finished structure does to the ground under it — see SimWorld.blightPaintOf. */
 interface BlightPaint {
@@ -3766,6 +3766,20 @@ export function pathDomain(u: SimUnit): PathDomain {
   if (u.pathingOff) return "ghost";
   return u.waterborne ? "water" : u.amphibious ? "amphibious" : "ground";
 }
+
+/** The domain a unit TYPE is put down in, before there is a body to ask (`pathDomain`): what a
+ *  script creates (createScriptUnit) and what a building trains. A flyer is set down like a
+ *  walker, over open ground. */
+export function moveDomain(moveType: MoveType | undefined): PathDomain {
+  return moveType === MoveType.Float ? "water" : moveType === MoveType.Amphibious ? "amphibious" : "ground";
+}
+
+/** How far from a building's centre, in pathing cells, the unit it has made may be set down when
+ *  all four of its corners are taken. OURS: no file states the original's, which is known only to
+ *  END — a dock too far inland never delivers its ship (`Buildingblocked`, SimWorld.hasRoomFor). */
+export const TRAIN_REACH = 24;
+/** Seconds between two tries at setting down a finished unit there was no room for. OURS. */
+const ROOM_RETRY = 1;
 
 /** Is this body in anybody's WAY? The ghost flags answer to different owners — the sim's own
  *  harvester ghost (`noCollision`), the script's `SetUnitPathing` (`pathingOff`), Wind Walk
@@ -10134,6 +10148,13 @@ export class SimWorld {
         // Debug cheat compresses any train time to ~1 second.
         job.timeLeft -= this.fastBuild ? Math.max(dt, job.buildTime * dt) : dt;
         if (job.timeLeft <= 0) {
+          if ((job.kind === "unit" || job.kind === "revive") && !this.hasRoomFor(u, job.unitId)) {
+            // Nowhere to put it: the job stays at the head and tries again, its owner told once.
+            job.timeLeft = ROOM_RETRY;
+            if (!job.roomWarned) this.refusals.push({ owner: u.neutralPassive && job.buyer !== undefined ? job.buyer : u.owner, key: "Buildingblocked" });
+            job.roomWarned = true;
+            continue;
+          }
           b.queue.shift();
           if (job.kind === "research") {
             this.tech?.setResearchLevel(u.owner, job.unitId, job.level);
@@ -10156,6 +10177,24 @@ export class SimWorld {
         }
       }
     }
+  }
+
+  /**
+   * Is there anywhere within reach of this building that the unit it has just finished can be
+   * put down? A SHIP needs water, and a dock that stands too far from any never delivers it: the
+   * training does not complete and the game says "A newly constructed unit has no room to be
+   * placed." (CommandStrings.txt [Errors] `Buildingblocked`) — reported off the original from
+   * Founders of the North's Sea Dock, and hiveworkshop threads 333697 and 202804 say the same.
+   * Asked of the same ground, as far out, as the spawner searches (MapViewerScene.trainSpawnSpot).
+   */
+  private hasRoomFor(u: SimUnit, unitId: string): boolean {
+    const def = this.unitReg?.get(unitId);
+    if (!def || !this.grid || def.moveType === MoveType.Fly) return true;
+    const domain = moveDomain(def.moveType);
+    const [cx, cy] = this.grid.worldToCell(u.x, u.y);
+    if (this.grid.nearestFit(cx, cy, footprintCells(def.collision || 16), TRAIN_REACH, undefined, domain)) return true;
+    // On land a body too wide for every gap is still set down on open ground, as it always was.
+    return domain !== "water" && !!this.grid.nearestWalkable(cx, cy, TRAIN_REACH, domain);
   }
 
   /**

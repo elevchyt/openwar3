@@ -25,9 +25,9 @@ import { activeCampaign } from "../data/customCampaigns";
 import { customButton, setCustomButton } from "../data/campaignProgress";
 import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
-import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS } from "../sim/pathing";
+import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS, type PathDomain } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, isOffField, shelfOf, CARRIED_ONTO_SHEET, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -8130,7 +8130,9 @@ export class MapViewerScene {
    *  sits on the building itself); if that corner is blocked by a unit, building
    *  or trees, the game rotates counterclockwise around the building to the next
    *  clear spot. `claimed` are spots already given out this frame — a batch
-   *  trained simultaneously walks out to distinct corners instead of stacking. */
+   *  trained simultaneously walks out to distinct corners instead of stacking.
+   *  `domain` is the medium the unit moves in: a ship comes out on WATER, which for a dock set
+   *  on the shore's own ground is past every corner. */
   private trainSpawnSpot(
     buildingId: number,
     bx: number,
@@ -8139,6 +8141,7 @@ export class MapViewerScene {
     rallyY: number,
     collision: number,
     claimed: Array<[number, number]>,
+    domain: PathDomain,
   ): [number, number] {
     if (!this.grid) return [bx, by];
     const n = footprintCells(collision);
@@ -8170,13 +8173,20 @@ export class MapViewerScene {
     // spot our footprint fits on that no unit (settled OR walking) already holds.
     for (let k = 0; k < 4; k++) {
       const [cwx, cwy] = corners[(start + k) % 4];
-      const spot = this.freeSpotNear(cwx, cwy, n, collision, claimed, 4);
+      const spot = this.freeSpotNear(cwx, cwy, n, collision, claimed, 4, domain);
       if (spot) { claimed.push(spot); return spot; }
     }
     // Every corner crowded (heavy congestion): widen the search from the building
     // centre so the unit still lands somewhere free rather than inside another.
     const [ccx, ccy] = this.grid.worldToCell(bx, by);
-    const wide = this.grid.nearestFit(ccx, ccy, n, 24) ?? this.grid.nearestWalkable(ccx, ccy, 24);
+    // The same search SimWorld.hasRoomFor let the unit out of the queue on. (A ship HIRED, not
+    // trained, where there is no water has no queue to wait in, and stands on the land.)
+    const unclaimed = (cx: number, cy: number): boolean => {
+      const [wx, wy] = this.grid!.cellToWorld(cx, cy);
+      return !claimed.some(([px, py]) => Math.hypot(px - wx, py - wy) < collision * 2);
+    };
+    const wide = this.grid.nearestFit(ccx, ccy, n, TRAIN_REACH, unclaimed, domain) ?? this.grid.nearestFit(ccx, ccy, n, TRAIN_REACH, undefined, domain)
+      ?? this.grid.nearestWalkable(ccx, ccy, TRAIN_REACH, domain) ?? this.grid.nearestWalkable(ccx, ccy, TRAIN_REACH);
     if (wide) {
       const w = this.grid.cellToWorld(wide[0], wide[1]);
       claimed.push(w);
@@ -8195,6 +8205,7 @@ export class MapViewerScene {
     collision: number,
     claimed: Array<[number, number]>,
     maxRadius: number,
+    domain: PathDomain,
   ): [number, number] | null {
     if (!this.grid) return null;
     const world = this.rts?.simWorld;
@@ -8204,7 +8215,7 @@ export class MapViewerScene {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue; // ring only
-          if (!this.grid.footprintFits(cx + dx, cy + dy, n)) continue;
+          if (!this.grid.footprintFits(cx + dx, cy + dy, n, domain)) continue;
           const [sx, sy] = this.grid.cellToWorld(cx + dx, cy + dy);
           if (claimed.some(([px, py]) => Math.hypot(px - sx, py - sy) < gap)) continue;
           if (world?.spotOccupied(sx, sy, collision)) continue;
@@ -19610,7 +19621,7 @@ export class MapViewerScene {
     for (const t of world.drainTrained()) {
       const d = this.registry.get(t.unitId);
       if (!d) continue;
-      const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, t.rallyX, t.rallyY, d.collision || 16, claimed);
+      const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, t.rallyX, t.rallyY, d.collision || 16, claimed, moveDomain(d.moveType));
       const rally = { kind: t.rallyKind, targetId: t.rallyTargetId, x: t.rallyX, y: t.rallyY };
       // "unit ready" voice on completion — YOUR unit, like the research chime below: on a
       // LAN host this drain completes other players' trainings too (Phase G item 5).
