@@ -965,6 +965,17 @@ function abilityWritesOf(u: SimUnit): { abilityWrites?: Array<{ id: string; writ
   return out ? { abilityWrites: out } : {};
 }
 
+/** The buffs that carry one of the info panel's three bars: a hex, a timed form's Status row and
+ *  the untouchable raise of Animate Dead, whose `timeLeft` is the summon clock over again. */
+const barClock = (b: SimBuff): boolean => b.kind === "hex" || b.group === "altform" || b.group === "raised";
+
+/** A unit's buffs as an ENEMY is sent them: every one of them, but a bar's clock reads
+ *  `Infinity`, which is how a buff already says "this one has no bar". */
+function maskClocks(buffs: SimBuff[]): SimBuff[] {
+  if (!buffs?.some(barClock)) return buffs; // `?.`: a hand-built test unit may carry no list
+  return buffs.map((b) => (barClock(b) ? { ...b, timeLeft: Infinity, total: Infinity } : b));
+}
+
 export function snapshotFor(
   world: SnapshotWorld,
   viewer: SnapshotViewer,
@@ -1116,7 +1127,7 @@ export function snapshotFor(
         : null,
       ...(u.shelf?.stock && (u.neutralPassive || viewer.seesFor(u.owner)) ? { shelf: stockSnapshot(u.shelf.stock) } : null),
       abilities: knowsIllusion && u.cardRanks ? u.abilities.map((a) => ({ ...a, level: u.cardRanks![a.id] ?? a.level })) : u.abilities, // its card's ranks (SimUnit.cardRanks)
-      buffs: u.buffs,
+      buffs: readsClock ? u.buffs : maskClocks(u.buffs),
       inventory: u.inventory,
       ...heldAbilitiesOf(world, u),
       ...abilityWritesOf(u),

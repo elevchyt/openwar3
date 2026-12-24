@@ -284,6 +284,24 @@ console.log("a timed form's clock is its own side's too");
   check("an enemy sees a Militia and no clock", form(snapshotFor(world, viewer(1, seating), 1, 0).units[0]), ["hmil", true, 0]);
 }
 
+console.log("a bar's clock is not sent to an enemy through the buff either");
+{
+  const buff = (kind, group) => ({ kind, group, timeLeft: 20, total: 40, sourceId: 9, value: 0, art: "", fx: [] });
+  const u = unit({ id: 6, owner: 0, team: 0, buffs: [buff("hex", "hex"), buff("mark", "altform"), buff("invuln", "raised"), buff("slow", "Aasl")] });
+  const world = worldOf([u]);
+  const seating = { 0: 0, 1: 1, 2: 0 };
+  const left = (s) => s.units[0].buffs.map((b) => [b.group, b.timeLeft, b.total]);
+  const all = [["hex", 20, 40], ["altform", 20, 40], ["raised", 20, 40], ["Aasl", 20, 40]];
+  check("its owner reads all of them", left(snapshotFor(world, viewer(0, seating), 0, 0)), all);
+  check("an ally does too", left(snapshotFor(world, viewer(0, seating), 2, 0)), all);
+  check("and a watcher", left(snapshotFor(world, viewer(16, seating), 16, 0, [], 0, [], true)), all);
+  const foe = left(snapshotFor(world, viewer(1, seating), 1, 0));
+  check("an enemy is sent the buffs", foe.map((b) => b[0]), all.map((b) => b[0]));
+  check("…with no clock on the three", foe.slice(0, 3).every((b) => b[1] === Infinity && b[2] === Infinity), true);
+  check("…and any other buff whole", foe[3], ["Aasl", 20, 40]);
+  check("the host's own buffs are untouched", u.buffs[0].timeLeft, 20);
+}
+
 console.log("what a player is about to do is not sent to anyone else");
 {
   const worker = unit({

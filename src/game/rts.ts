@@ -9903,7 +9903,7 @@ export class RtsController {
     const builderId = b && b.constructionLeft > 0 ? this.builderInside(id) : 0;
     // Its own side's to read, like a summon's clock: an enemy's Militia is just a Militia.
     const form = u.altFormLeft > 0 && this.readsSideOf(u.owner) ? this.timedFormOf(id) : null;
-    const hex = this.hexBarOf(u);
+    const hex = this.readsSideOf(u.owner) ? this.hexBarOf(u) : null;
     /**
      * May this viewer read the building's STATUS — what it is making, and how many seconds
      * are left on it?
@@ -10062,8 +10062,8 @@ export class RtsController {
       timedFormLabel: form?.name ?? "",
       timedFormSecondsLeft: form ? Math.max(0, Math.ceil(u.altFormLeft)) : 0,
       timedFormFrac: form && form.total > 0 ? Math.max(0, Math.min(1, u.altFormLeft / form.total)) : 0,
-      // …and once more for a HEX. No viewpoint gate, unlike the two clocks above: the
-      // critter is standing there in plain sight and everybody watching already knows.
+      // …and once more for a HEX, read by the critter's own side like the two clocks above (the
+      // developer's rule): an enemy, the caster included, sees the critter and no countdown.
       hexLabel: hex?.label ?? "",
       hexSecondsLeft: hex ? Math.max(0, Math.ceil(hex.left)) : 0,
       hexFrac: hex?.frac ?? 0,
