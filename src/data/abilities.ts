@@ -331,6 +331,10 @@ export interface AbilityDef {
    *  Fire 10, Slow 3, Faerie Fire 2, Curse 1, and 0 on every other row (spells.ts
    *  `spellStealPlan`). Absent on a hand-built row, which is 0. */
   stealPriority?: number;
+  /** `checkDep`, the World Editor's "Check Dependencies": whether this row's `Requires` is asked at
+   *  all. 0 on the creep copies that kept the racial research's name (`[ACen] Requires=Roen`), 1 on
+   *  the racial rows themselves (`[Aens]`). Absent on a hand-built row, which asks. */
+  checkDep?: boolean;
   target: TargetType; // how it's cast (from KNOWN_ABILITIES; "passive" if unknown)
   /** The button draws on no card although the ability is there and can be cast — Channel's
    *  "Visible" option cleared (`shapeChannel`). Distinct from a script's hide, which also stops
@@ -1737,6 +1741,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
       reqLevel: num(r, "reqlevel", 0),
       levelSkip: num(r, "levelskip", 0),
       stealPriority: num(r, "priority", 0),
+      checkDep: num(r, "checkdep", 1) !== 0,
       target: known ? known.target : "passive",
       targetFlags: normalizeTargetFlags(str(r, "targs1") || ""),
       autocast: !!known?.autocast,

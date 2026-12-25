@@ -217,6 +217,7 @@ export const SUITES = {
     { file: "sim-creep-spells-test.cjs", data: true },
     { file: "sim-creep-behaviour-test.cjs", data: true },
     { file: "sim-creep-lab-test.cjs", data: true },
+    { file: "sim-neutral-research-test.cjs", data: true },
     { file: "sim-call-for-help-test.cjs", data: true },
     "sim-morph-test.cjs",
     "sim-attack-anim-test.cjs",

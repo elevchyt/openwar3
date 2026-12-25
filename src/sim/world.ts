@@ -3105,11 +3105,10 @@ export interface SimUnit {
   /** A Lava Spawn's count toward its next split; absent on everything else, its copies included. */
   split?: LavaSplit;
   /** A MERCENARY: a non-hero unit a shop SOLD this player (a Mercenary Camp's Troll Shadow
-   *  Priest, a Goblin Laboratory's Zeppelin). It arrives with every ability it owns live — the
-   *  creep rows carry the racial research's `Requires` (`[ACdm] Requires=Resi`, Abolish Magic
-   *  (Creep) wants the Dryad's research) and a neutral owner is exempt from it (techMeets), but
-   *  hiring one does not make it a member of the buyer's tech tree: an orc who hires a Shadow
-   *  Priest has never been able to research Resi at all. See `unitMeets`. Its UnitBalance
+   *  Priest, a Goblin Laboratory's Zeppelin). It arrives with every ability it owns live:
+   *  hiring one does not make it a member of the buyer's tech tree. The stock camps' own wares need
+   *  no exemption, since their creep rows ask for no research (AbilityDef.checkDep); this is what
+   *  serves a map's shop that sells a racial unit. See `unitMeets`. Its UnitBalance
    *  `upgrades` column is empty, so no research reaches it the other way either. A CHARMED
    *  unit is marked the same way when it kept everything it had (spells.ts keepAbilities). */
   mercenary: boolean;
@@ -4467,7 +4466,7 @@ const CARRIED_DETECTORS = ["Atru", "Adet", "Adts"] as const;
 function* techCensus(units: ReadonlyMap<number, SimUnit>): Generator<{ owner: number; typeId: string; alive: boolean; underConstruction: boolean }> {
   const row = { owner: 0, typeId: "", alive: false, underConstruction: false };
   for (const u of units.values()) {
-    row.owner = u.owner;
+    row.owner = jassOwnerOf(u); // a neutral's units count for its own slot (unitMeets, GetPlayerTechCount)
     row.typeId = u.typeId;
     row.alive = u.hp > 0;
     row.underConstruction = !!u.building && u.building.constructionLeft > 0;
@@ -5696,24 +5695,23 @@ export class SimWorld {
    *  upgrades work: they grant no stat, they simply satisfy an ability's requirement. Ids with
    *  no requirements pass, so this is safe to ask of anything. */
   techMeets(player: number, id: string): boolean {
-    // A NEUTRAL owner (our -1: Neutral Hostile and the map's creeps) meets everything. The
-    // creep copies of upgrade-gated abilities carry the same `Requires` the racial row does —
-    // `[ACen] Requires=Roen` (Ensnare (Creep) wants the orc Ensnare research), `[ACwb]`
-    // Web's the same — and no neutral player ever researches anything, so read literally the
-    // Forest Troll Trapper, the Murloc Huntsman and every other trapper in the game could
-    // never ensnare anyone. They do, in every melee match ever played — the requirement is
-    // real, and it is the neutral owner that is exempt from it, not the row. A CHARMED or
-    // HIRED creep carries the exemption with it (SimUnit.mercenary, `unitMeets`).
-    if (player < 0) return true;
+    // An ability is only asked for its `Requires` if its row says so (AbilityDef.checkDep). The creep
+    // copies of the racial spells kept the racial research's name — `[ACen] Requires=Roen`, Ensnare
+    // (Creep) — with `checkDep` 0, which is why a Forest Troll Trapper throws its net although nobody
+    // researched anything; the racial row itself (`[Aens]`) has 1, and is asked in EVERY hand. The
+    // original on the Creep Lab map (tools/creep-lab/README.md): a neutral Raider, Sorceress, Priest
+    // or Naga Siren never cast an unresearched spell, not even on a trigger's order, and cast it once
+    // the map had researched it for Neutral Hostile.
+    if (this.abilities?.get(id)?.checkDep === false) return true;
     return !this.tech || this.tech.meets(player, id);
   }
 
   /** `techMeets` asked of the unit that HAS the ability — which is the question every ability
-   *  gate is really asking. The same answer, except for a MERCENARY (SimUnit.mercenary): a unit a
-   *  shop sold keeps every ability it came with live, because the research its creep row names
-   *  belongs to another race's tree and the buyer could never meet it. */
-  unitMeets(u: { owner: number; mercenary: boolean }, id: string): boolean {
-    return u.mercenary || this.techMeets(u.owner, id);
+   *  gate is really asking. A NEUTRAL unit (owner -1) answers for the player slot a script knows it
+   *  by, since that is the slot its research is written under (`jassOwnerOf`). And a MERCENARY
+   *  (SimUnit.mercenary) keeps every ability it came with live. */
+  unitMeets(u: Pick<SimUnit, "owner" | "neutralPassive" | "neutralSlot" | "mercenary">, id: string): boolean {
+    return u.mercenary || this.techMeets(jassOwnerOf(u), id);
   }
 
   addMine(x: number, y: number, gold: number, radius = 96): SimMine {
@@ -17583,7 +17581,7 @@ export class SimWorld {
     // one difference that matters: `Reuv` gates the night elf racial, not the item. The
     // scope's own row has no `Requires`, and it is sold to every race in the game — a human
     // hero carrying one sees at night without ever having built a Hunter's Hall.
-    const ultravision = (this.tech && this.tech.researchLevel(u.owner, "Reuv") > 0
+    const ultravision = (this.tech && this.tech.researchLevel(jassOwnerOf(u), "Reuv") > 0
       && u.abilities.some((a) => a.code === "Ault" && a.level >= 1))
       || this.itemAbilityLevel(u, "Ault") !== null
       // …and the Glyph of Ultravision, which is neither: its research `Rguv` carries the
@@ -18106,7 +18104,7 @@ export class SimWorld {
   private defendStance(u: SimUnit): AbilityLevel | null {
     const ab = u.abilities.find((a) => a.code === "Adef" && a.level >= 1 && a.autocastOn);
     if (!ab || !this.abilities) return null;
-    if (this.tech && !this.tech.meets(u.owner, ab.id)) return null; // Rhde not researched
+    if (!this.unitMeets(u, ab.id)) return null; // Rhde not researched
     const def = this.abilityDefOf(ab);
     return def?.levelData[0] ?? null;
   }
@@ -19442,7 +19440,7 @@ export class SimWorld {
     // …and only one its owner may use: an aura's row carries `Requires` like any ability, and
     // Disease Cloud's says so (`[Aap1] Requires=Rupc` — the Abomination spreads nothing until
     // the Slaughterhouse has researched it). Read on the unit (unitMeets), so a neutral creep's
-    // copy (`Aap3`, the same Requires) and a mercenary's keep theirs.
+    // copy (`Aap3`, the same Requires but `checkDep` 0) and a mercenary's keep theirs.
     for (const ab of u.abilities) if (ab.level >= 1 && (!this.tech || this.unitMeets(u, ab.id))) out.push(ab);
     if (!u.inventory.length || !this.itemReg || !this.abilities) return out;
     for (const held of u.inventory) {
@@ -22787,7 +22785,7 @@ export class SimWorld {
       // nothing to meet is met from birth, which would put every Siege Engine in the game on
       // rockets the moment it was trained.
       if (!this.techReg?.get(a.id).requiresTiers.some((t) => t.length)) continue;
-      if (!this.techMeets(u.owner, a.id)) continue;
+      if (!this.techMeets(jassOwnerOf(u), a.id)) continue;
       this.morphUnit(u, into);
       this.keepAim(u);
       return;
@@ -24375,7 +24373,7 @@ export class SimWorld {
     // the Footman would still stand behind a shield that does nothing.
     const def = this.abilityDefOf(ab);
     const stance = !!def && isStance(def);
-    if (stance && !ab.autocastOn && this.tech && !this.tech.meets(u.owner, ab.id)) return false;
+    if (stance && !ab.autocastOn && !this.unitMeets(u, ab.id)) return false;
     ab.autocastOn = !ab.autocastOn;
     if (ab.autocastOn) for (const other of u.abilities) if (other !== ab) other.autocastOn = false;
     // …and raising it is HEARD, once: `DefendCaster.wav`, reached the way every cast sound is —
@@ -26472,7 +26470,7 @@ export class SimWorld {
       t.buffs = t.buffs.filter((b) => b.sourceId === t.id && b.timeLeft === Infinity);
       this.recomputeStats(t);
     },
-    techMeets: (player, id) => this.techMeets(player, id),
+    unitMeets: (u, id) => this.unitMeets(u, id),
     possess: (casterId, targetId, seconds, def) => this.beginPossession(casterId, targetId, seconds, def.id),
     convert: (casterId, targetId, typeId, seconds, art) => {
       const caster = this.units.get(casterId);

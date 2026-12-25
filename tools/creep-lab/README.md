@@ -145,7 +145,7 @@ the same map beside it, and its rules are in `src/ai/creeps.ts` and `docs/creeps
 - **A racial ability wants its research from a creep too.** Unresearched, a neutral Sorceress never cast
   Polymorph, and did nothing when a trigger ordered it. The creep copies (`ACpy`) need none. The game's own
   column says which is which: `AbilityData.slk` `checkDep` is 1 on the racial rows and 0 on the copies.
-  **Ours lets every neutral unit cast everything**; no camp of a melee map can tell the difference.
+  Ours reads the same column now (`AbilityDef.checkDep`).
 - **A creep lets go of a victim it cannot reach** when another enemy is within its reach.
 - **A level 7+ creep** goes for the lowest life in reach, as ours did.
 - **The Forgotten One** plants a tentacle every seven seconds, **the Lobstrok** calls its prawns, and **a Goblin

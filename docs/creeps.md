@@ -125,9 +125,17 @@ have codes of their own (`ACtb`/`ACtc`, now handled). What was wrong:
    the slot id on a player unit (`hmpr auto=Ahea`). Read as a slot id it armed no creep autocast
    (`autoArmed` in data/units.ts).
 3. **The creep copies keep the racial `Requires`** (`[ACen] Requires=Roen`), and a neutral
-   player researches nothing. A neutral owner meets every requirement (`SimWorld.techMeets`) —
-   the same rule, seen from the other side, is the quirk that a charmed Trapper's Ensnare goes
-   dark for a player without the upgrade.
+   player researches nothing. What frees them is their own `AbilityData.slk` `checkDep`, the World
+   Editor's "Check Dependencies": 0 on the copies, 1 on the racial rows (`[Aens]`), and only a row
+   with 1 is asked (`AbilityDef.checkDep`, `SimWorld.techMeets`). It goes with the ROW and not with
+   the owner. A hired or a charmed Trapper keeps its Ensnare, and a neutral RACIAL unit needs the
+   research as a player's does (measured: tools/creep-lab/README.md). A script gives it with
+   `SetPlayerTechResearched(Player(PLAYER_NEUTRAL_AGGRESSIVE), …)`, filed under the neutral's own
+   slot (`SimWorld.unitMeets`). The stock neutral units with such a row are the naga (`nnsw`, `nmyr`,
+   `nwgs` …) and a few campaign units, none in a camp of a TFT melee map. Reign of Chaos has two
+   creeps with one: the Ice Troll High Priest (`nith`) and the Rogue Wizard (`nwzr`) carry the
+   naga's Frost Armor (`[ACfu] Requires=Rnsw`), so they never cast it. That much is the table's word
+   and the lab's on the same row in TFT; the RoC edition itself was not measured.
 
 And nothing pressed a creep's NON-autocast buttons: the melee AI casts for its seats and Neutral
 Hostile has none. `src/ai/creeps.ts` is that caster — the same `AiCaster` and the same thread-
@@ -423,10 +431,9 @@ as blizzard.j's `MeleeClearExcessUnit` removes "any Neutral Hostile units", stru
 
 ## Open, and worth measuring against the real client
 
-- **A racial ability needs its research from a neutral unit as well.** `AbilityData.slk` `checkDep` says
-  which rows ask (`[Aply]` 1, `[ACpy]` 0) and the original obeys it, even when a trigger gives the order.
-  `SimWorld.techMeets` exempts the neutral owner from everything instead. No creep of a melee map carries
-  such a row; the campaign's naga (`nnsw`, `nmyr`, `nwgs`) and any racial unit a map places as neutral do.
+- **Research given to a neutral player unlocks its abilities and nothing else yet**: a stat upgrade
+  (`SetPlayerTechResearched(Player(12), 'Rhme', 3)`) does not reach the neutral units' damage or armour
+  (`sumUpgradeBonuses` asks owner -1). Not measured on the original.
 - What the [Creep Lab](../tools/creep-lab/README.md) saw and we do not do: the Barbed Arachnathid burrows
   when hurt and comes up healed; `ACad` (Animate Dead) is on a creep's card there and not on ours, though
   it was never pressed; the first swing of a fight comes about a second later than ours; and at

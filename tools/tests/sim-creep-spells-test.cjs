@@ -11,7 +11,8 @@
 //      as a slot id armed nothing on any creep caster (data/units.ts `autoArmed`).
 //   2. `[ACen] Requires=Roen` — the creep copies keep the racial upgrade requirement, and a
 //      neutral player researches nothing, so the trapper's Ensnare was refused at the gate.
-//      A neutral owner meets every requirement (SimWorld.techMeets).
+//      The row says it is not to be asked: `checkDep` 0 (AbilityDef.checkDep, and
+//      sim-neutral-research-test.cjs for the rows that are).
 //   3. Nothing ever pressed a creep's NON-autocast buttons at all: the melee AI casts for its
 //      seats, and Neutral Hostile has none. `src/ai/creeps.ts` is that caster, gated on the camp
 //      being in a fight (SimWorld.creepInFight) — a creep at rest presses nothing.
@@ -149,7 +150,7 @@ console.log("the `auto` column arms a creep's autocast at birth");
   check("a player unit still reads the column as before (the Raider arms nothing)", raider.abilities.some((a) => a.autocastOn), false);
 }
 
-console.log("\na neutral owner meets every requirement");
+console.log("\nthe creep copy of a racial spell asks for no research (`checkDep` 0)");
 {
   const w = world();
   const trapper = creep(w, "nftt", 1000, 1000);
