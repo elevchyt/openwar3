@@ -31,57 +31,46 @@ export function cursorPx(n: number): number {
 /** The largest custom cursor Chromium will draw wherever the pointer is — see `cursorValue`. */
 const MAX_UNCLIPPED_CURSOR = 32;
 
-/** The sheet's cell at (`sx`, `sy`) drawn `size` px square, as a data URL. */
-function cellUrl(sheet: CanvasImageSource, sx: number, sy: number, cell: number, size: number): string {
+/**
+ * The `cursor:` value for the idle pointer: the sheet's top-left cell enlarged by CURSOR_SCALE, and
+ * the edge crops of it (`cursorImageValue`).
+ *
+ * Chromium refuses a custom cursor larger than 32 px whenever the image would reach outside the
+ * viewport — so a page cannot draw over the browser's own UI (Blink `EventHandler::SelectCursor`,
+ * `kMaximumCursorSizeWithoutFallback`) — and moves on to the NEXT entry in the list. At 1.25 the
+ * cell is 40 px, so with nothing but `auto` behind it the OS I-beam showed over the menu's
+ * bottom-right version line, and with only a 32 px twin behind it the hand visibly SHRANK along all
+ * four edges of the screen. Clipped, it looks like any cursor going off the edge.
+ */
+export function cursorValue(sheet: CanvasImageSource, cell: number): string {
+  const size = cursorPx(cell);
   const c = document.createElement("canvas");
   c.width = size;
   c.height = size;
   const ctx = c.getContext("2d")!;
   ctx.imageSmoothingEnabled = true; // bilinear — a fractional scale has no clean pixel step
-  ctx.drawImage(sheet, sx, sy, cell, cell, 0, 0, size, size);
-  return c.toDataURL();
-}
-
-/**
- * The `cursor:` value for the idle pointer (the sheet's top-left cell): the cell enlarged by
- * CURSOR_SCALE, then the SAME cell at no more than 32 px, then `default`.
- *
- * The second image is what keeps the pointer the game's everywhere. Chromium refuses a custom
- * cursor larger than 32 px whenever the image would reach outside the viewport — so a page cannot
- * draw over the browser's own UI (Blink `EventHandler::SelectCursor`,
- * `kMaximumCursorSizeWithoutFallback`) — and moves on to the NEXT entry in the list. At 1.25 the
- * cell is 40 px, so within ~36 px of the right or bottom edge the enlarged hand was dropped and
- * the old `auto` answered instead: the OS I-beam over the menu's bottom-right version line, the OS
- * hand over a link. A 32 px image is never refused, so near an edge the gauntlet only draws at its
- * own size for a moment; `default` is just the last word the syntax requires.
- */
-export function cursorValue(sheet: CanvasImageSource, cell: number): string {
-  const big = cursorPx(cell);
-  const small = Math.min(cell, MAX_UNCLIPPED_CURSOR);
-  const hot = cursorPx(3);
-  const smallHot = Math.round((3 * small) / cell);
-  return `url(${cellUrl(sheet, 0, 0, cell, big)}) ${hot} ${hot}, ` +
-    `url(${cellUrl(sheet, 0, 0, cell, small)}) ${smallHot} ${smallHot}, default`;
+  ctx.drawImage(sheet, 0, 0, cell, cell, 0, 0, size, size);
+  return cursorImageValue(c, cursorPx(3), cursorPx(3));
 }
 
 /** How far apart the edge crops in `cursorImageValue` are cut. */
 const EDGE_CROP_STEP = 8;
 
+/** The largest image whose corners get crops of their own, instead of a shrunken twin. */
+const CORNER_CROP_MAX = 48;
+
 /**
- * A `cursor:` value for ANY enlarged cursor image that is not a plain cell of the sheet: the
- * tinted hover hand, the target reticle and the carried item. `hotX`/`hotY` are in `img`'s own
- * pixels.
+ * A `cursor:` value for ANY enlarged cursor image: the idle pointer, the tinted hover hand and the
+ * target reticle. `hotX`/`hotY` are in `img`'s own pixels.
  *
- * The list is `cursorValue`'s (the image, a ≤32 px twin, `default`) with EDGE CROPS between the
- * image and the twin. Chromium refuses any entry over 32 px whose rect would reach outside the
- * viewport (see `cursorValue`), and the twin is a SHRUNKEN picture — a 40-px reticle drops to 32,
- * but the carried item is 62×53 and halves, and the bottom inventory row it is dropped on sits a
- * few pixels off the bottom edge. So each side the image reaches past the hotspot is also offered
- * cut back EDGE_CROP_STEP px at a time. Near an edge the first crop that fits is the one drawn —
- * which looks like the screen edge clipping the cursor, as an OS clips its own, instead of the
- * cursor changing size. Entries are tried in order and a position near one edge can satisfy only
- * that edge's crops, so each side's run goes from least cut to most; a corner falls through to
- * the twin.
+ * The list is the image, then EDGE CROPS of it, then one entry of ≤32 px, which Chromium never
+ * refuses (see `cursorValue`), then `default`. Each side the image reaches past the hotspot is
+ * offered cut back EDGE_CROP_STEP px at a time, down to the hotspot's own row or column. Near an
+ * edge the first crop that fits is the one drawn — which looks like the screen edge clipping the
+ * cursor, as an OS clips its own, instead of the cursor changing size. Entries are tried in order
+ * and a position near one edge can satisfy only that edge's crops, so each side's run goes from
+ * least cut to most. A CORNER needs two sides cut at once, so those pairs come after the single
+ * sides; an image too big for that many entries falls through to a SHRUNKEN twin there.
  */
 export function cursorImageValue(img: HTMLCanvasElement, hotX: number, hotY: number): string {
   const hx = Math.round(hotX);
@@ -100,21 +89,32 @@ export function cursorImageValue(img: HTMLCanvasElement, hotX: number, hotY: num
     c.getContext("2d")!.drawImage(img, sx, sy, cw, ch, 0, 0, cw, ch);
     return `url(${c.toDataURL()}) ${hx - sx} ${hy - sy}`;
   };
-  // Each side: how many pixels the image reaches past the hotspot's own row/column, and the cut
-  // that keeps `e` of them. A cut that brings the image to ≤32 px is never refused, so nothing
-  // cut further on that side could ever be reached.
-  const sides: Array<[number, (e: number) => [number, number, number, number]]> = [
-    [h - hy - 1, (e) => [0, 0, w, hy + 1 + e]], // bottom
-    [w - hx - 1, (e) => [0, 0, hx + 1 + e, h]], // right
-    [hy, (e) => [0, hy - e, w, h - (hy - e)]], // top
-    [hx, (e) => [hx - e, 0, w - (hx - e), h]], // left
-  ];
-  for (const [reach, cut] of sides) {
-    for (let e = reach - EDGE_CROP_STEP; e >= 0; e -= EDGE_CROP_STEP) {
-      const [sx, sy, cw, ch] = cut(e);
-      entries.push(crop(sx, sy, cw, ch));
-      if (fits(cw, ch)) break;
-    }
+  // How much of each side past the hotspot's own row/column to keep, least cut first. The last is
+  // 0: with the pointer on the very edge nothing past the hotspot fits.
+  const keeps = (reach: number): number[] => {
+    const out: number[] = [];
+    for (let e = reach - EDGE_CROP_STEP; e > 0; e -= EDGE_CROP_STEP) out.push(e);
+    if (reach > 0) out.push(0);
+    return out;
+  };
+  const [up, down, left, right] = [hy, h - hy - 1, hx, w - hx - 1];
+  /** Keep these many pixels on each side of the hotspot; true when the cut is one never refused. */
+  const keep = (t: number, b: number, l: number, r: number): boolean => {
+    const cw = l + 1 + r;
+    const ch = t + 1 + b;
+    entries.push(crop(hx - l, hy - t, cw, ch));
+    return fits(cw, ch); // …so nothing cut further on that side could ever be reached
+  };
+  for (const b of keeps(down)) if (keep(up, b, left, right)) break;
+  for (const r of keeps(right)) if (keep(up, down, left, r)) break;
+  for (const t of keeps(up)) if (keep(t, down, left, right)) break;
+  for (const l of keeps(left)) if (keep(up, down, l, right)) break;
+
+  if (Math.max(w, h) <= CORNER_CROP_MAX) {
+    for (const t of keeps(up)) for (const r of keeps(right)) if (keep(t, down, left, r)) break;
+    for (const b of keeps(down)) for (const l of keeps(left)) if (keep(up, b, l, right)) break;
+    for (const t of keeps(up)) for (const l of keeps(left)) if (keep(t, down, l, right)) break;
+    for (const b of keeps(down)) for (const r of keeps(right)) if (keep(up, b, left, r)) break;
   }
 
   const k = MAX_UNCLIPPED_CURSOR / Math.max(w, h);

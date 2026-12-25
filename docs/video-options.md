@@ -767,7 +767,9 @@ Chromium refuses any cursor over 32 px whose rect reaches outside the viewport a
 next list entry, and the bottom inventory row sits ~5 px off the bottom edge. So
 `cursorImageValue` lists EDGE CROPS between the image and its ≤32 px twin, 8 px apart per side.
 Near an edge the cursor looks clipped rather than shrinking (63×53 → 45 → 37 → 29 approaching
-the bottom). To measure it, use Electron's `cursor-changed` in a **frameless** window: a framed
+the bottom). The plain gauntlet (`cursorValue`) goes through it too: with only the twin behind it,
+the hand dropped from 40 px to 32 along all four edges of the screen. An image up to 48 px has crops
+for the corners as well, so the shrunken twin is only ever seen on a bigger one. To measure it, use Electron's `cursor-changed` in a **frameless** window: a framed
 test window on this desktop hides ~25 px of the page that `innerHeight` still counts, and every
 edge reading comes out wrong by exactly that.
 
