@@ -224,7 +224,7 @@ import { SuspendDialogOverlay, type SuspendRow } from "../ui/suspendDialog";
 import { CinematicPanelOverlay } from "../ui/cinematicPanel";
 import { ScriptCamera, type ScriptCameraState, farPlane, type CameraState } from "./scriptCamera";
 import { AutoCamera } from "../game/autoCamera";
-import { BOUNTY_TEXT_STYLE, CombatTextTags, GOLD_TEXT_STYLE, LUMBER_TEXT_STYLE, MISS_TEXT_STYLE, TextTagOverlay, XP_TEXT_STYLE, type CombatTextStyle, type TextTagContext } from "./textTags";
+import { BOUNTY_TEXT_STYLE, CombatTextTags, textAnchor, GOLD_TEXT_STYLE, LUMBER_TEXT_STYLE, MISS_TEXT_STYLE, TextTagOverlay, XP_TEXT_STYLE, type CombatTextStyle, type TextTagContext } from "./textTags";
 import { FdfLibrary } from "../ui/fdf/library";
 import { measureUiText, playFdfClick } from "../ui/fdf/render";
 import { UI_HEIGHT } from "../ui/fdf/layout";
@@ -19296,9 +19296,9 @@ export class MapViewerScene {
     // The DOM stand-in for the pointer that is left, the scroll chevron, is sized in style.css
     // off this same number, so it cannot drift from the art we cut here.
     document.documentElement.style.setProperty("--cursor-px", `${size}px`);
-    // Hotspot near the gauntlet's fingertip (top-left). With a 32 px twin behind the enlarged
-    // cell rather than `auto`, so the OS pointer never shows through near the right or bottom
-    // edge — which is where the whole command card is (ui/cursor.ts `cursorValue`).
+    // Hotspot near the gauntlet's fingertip (top-left). Behind the enlarged cell come its edge
+    // crops, so near the edge of the screen — where the whole command card is — the hand is
+    // clipped, and neither shrinks nor gives way to the OS pointer (ui/cursor.ts `cursorValue`).
     const rule = cursorValue(sheet, cell);
     document.body.style.cursor = rule;
     // The other two states this sheet answers for, both read off `UI\Cursor\<race>Cursor.mdx`
@@ -21175,6 +21175,7 @@ export class MapViewerScene {
           // `SetPlayerColor` can move a slot's colour mid-match and the palette is the
           // client's (the same one the minimap dots and a cinematic's speaker names use).
           const credit = t.kind === "crit" || t.kind === "deny" ? undefined : CREDIT_TEXT[t.kind];
+          const anchor = textAnchor(t.kind, t.unitId, this.rts!.simView.getUnitFlyHeight(t.unitId) ?? 0);
           this.combatText.spawn({
             // A miss carries no text of its own: the word is the client's (GlobalStrings.fdf
             // `MISS` = "miss"), so a localized install prints its own.
@@ -21186,8 +21187,8 @@ export class MapViewerScene {
                 : CRIT_TEXT_COLOR),
             x: t.x,
             y: t.y,
-            z: credit?.z ?? COMBAT_TEXT_Z,
-            followUnit: t.unitId,
+            z: (credit?.z ?? COMBAT_TEXT_Z) + anchor.lift,
+            followUnit: anchor.followUnit,
             // The credits are the kinds the game keeps a full spec for that we honour — their
             // own height, drift, lifetime and fade. A crit falls back to CRIT_TEXT_STYLE.
             style: credit?.style,

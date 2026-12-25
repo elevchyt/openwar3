@@ -50,6 +50,7 @@ export const SUITES = {
     { file: "render-walkable-height-test.cjs", heap: true },
     "game-water-sampler-test.cjs",
     "render-shoreline-test.cjs",
+    "render-text-anchor-test.cjs",
     "render-cell-cull-test.cjs",
     "sim-targeting-test.cjs",
     "data-born-sight-test.cjs",

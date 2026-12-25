@@ -164,7 +164,7 @@ export class CombatTextTags {
   private nextId = -1;
 
   /** Raise one piece of combat text over a world point. `followUnit` (> 0) makes it ride the
-   *  unit, which is what a crit number does; a deny's victim is already dead, so it stays put.
+   *  unit, which is what a credit does; a crit and a miss stay put (`textAnchor`).
    *  `style` is the kind's own spec where the game keeps one (GOLD_TEXT_STYLE); omitted, the
    *  tag takes the crit look every kind used to share. */
   spawn(t: {
@@ -223,6 +223,16 @@ export class CombatTextTags {
   clear(): void {
     this.tags = [];
   }
+}
+
+/** Where one piece of combat text hangs: the unit it rides (0 = none), and what to add to its
+ *  height. A crit's number and a "miss" STAY where they went up. The real client's ride the unit
+ *  ("Everything about Misses", 4:32), and so did ours, but everybody sees them, so they pointed out
+ *  a Blademaster who Wind Walked away under one until it faded: the DEVELOPER's rule (2026-12-25).
+ *  Left behind, the text keeps the height the body was flying at. A credit is on its owner's
+ *  screen alone and gives nobody away, so it still follows. */
+export function textAnchor(kind: string, unitId: number, flyHeight: number): { followUnit: number; lift: number } {
+  return kind === "crit" || kind === "miss" ? { followUnit: 0, lift: flyHeight } : { followUnit: unitId, lift: 0 };
 }
 
 /** How one KIND of engine text tag looks and behaves. The game keeps a row of exactly these
