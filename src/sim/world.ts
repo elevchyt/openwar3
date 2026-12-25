@@ -16782,7 +16782,7 @@ export class SimWorld {
 
   /** Sum the passive stat bonuses granted by the items in a unit's inventory.
    *  Item behaviour is dispatched off the granted ability's base `code` (verified
-   *  against AbilityData.slk): +damage AIat, +armour AIde, +attributes AIab
+   *  against AbilityData.slk): +damage AIat, +armour AIde, +attributes AIab/Aamk
    *  (dataA=agi, dataB=int, dataC=str), +attack-speed AIas, +mana-regen AHab.
    *  Permanent item stats are computed here every tick rather than stored as
    *  buffs, so Dispel Magic (which wipes `u.buffs`) can never remove them. */
@@ -16807,7 +16807,11 @@ export class SimWorld {
         switch (def.code) {
           case "AIat": b.damage += val(0); break; // Claws of Attack (+damage)
           case "AIde": b.armor += val(0); break; // Ring of Protection (+armour)
-          case "AIab": b.agi += val(0); b.int += val(1); b.str += val(2); break; // stat items
+          // The stat items — and `Aamk`, the hero skill Attribute Bonus, which is the same row
+          // (`AbilityMetaData.slk` lists it first among the codes whose DataA/B/C are Iagi/Iint/Istr)
+          // and which a map may put on an item: Test of Balance's Helm of Valor, Blood Key, Hood of
+          // Cunning and Crown of Kings are all built on it.
+          case "AIab": case "Aamk": b.agi += val(0); b.int += val(1); b.str += val(2); break;
           case "AIas": b.attackSpeed += val(0); break; // Gloves of Haste (+attack speed)
           // (`AHab` — Khadgar's Pipe of Insight, the Ring of the Archmagi, the Mindstaff — is
           // NOT here: it is Brilliance AURA, and each of those items says "and friendly
@@ -17209,7 +17213,9 @@ export class SimWorld {
     if (u.isHero) {
       for (const ab of u.abilities) {
         if (ab.code !== "Aamk" || ab.level < 1) continue;
-        const d = this.abilities?.get(ab.id)?.levelData[ab.level - 1]?.data ?? [];
+        // …off THIS hero's row (abilityDefOf): Test of Balance 1.57 gives each extra charge of a
+        // stackable by writing `Istr` into the hero's own copy of one of these.
+        const d = this.abilityDefOf(ab)?.levelData[ab.level - 1]?.data ?? [];
         const val = (i: number) => (d[i] === undefined || Number.isNaN(d[i]) ? 0 : d[i]);
         item.agi += val(0);
         item.int += val(1);

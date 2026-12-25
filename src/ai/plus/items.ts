@@ -1102,6 +1102,7 @@ const STACKS = new Set<string>([
   "AIat", // Claws of Attack — +damage
   "AIde", // Ring of Protection — +armour
   "AIab", // the stat items — +agi/+int/+str
+  "Aamk", // …and Attribute Bonus, the same row, where a map puts the hero skill on an item
   "AIas", // Gloves of Haste — +attack speed
   "Arel", // Ring of Regeneration / Health Stone — +hp per second
   "AIrm", // Sobi Mask and the wands — +mana per second
@@ -1159,7 +1160,7 @@ const SHARE_PERIOD = 2;
 const SHARE_REACH = 1500;
 /** `attrOf`: the ability codes whose data columns are an attribute raise — the carried stat item
  *  and the three single-attribute tomes (sim/world.ts `itemBonuses`, `applyPowerup`). */
-const ATTRIBUTE_CODES: ReadonlySet<string> = new Set(["AIab", "AIam", "AIim", "AIsm"]);
+const ATTRIBUTE_CODES: ReadonlySet<string> = new Set(["AIab", "Aamk", "AIam", "AIim", "AIsm"]);
 /** `giveToItsHero`: the orc's carry, and the two item codes that go to him — Claws of Attack
  *  (`AIat`, +damage) and Gloves of Haste (`AIas`, +attack speed). */
 const BLADEMASTER = "Obla";

@@ -60,7 +60,7 @@ export function itemValue(def: ItemDef, eye: ItemEye): number {
     const d = ab.levelData[0]?.data ?? [];
     const val = (i: number): number => (d[i] === undefined || Number.isNaN(d[i]) ? 0 : d[i]);
     switch (ab.code) {
-      case "AIab": v += val(0) * w(PrimaryAttribute.Agility) + val(1) * w(PrimaryAttribute.Intelligence) + val(2) * w(PrimaryAttribute.Strength); break;
+      case "AIab": case "Aamk": v += val(0) * w(PrimaryAttribute.Agility) + val(1) * w(PrimaryAttribute.Intelligence) + val(2) * w(PrimaryAttribute.Strength); break;
       case "AIat": v += val(0) * (int ? 0.8 : 1.5); break;
       case "AIde": v += val(0) * 2.5; break;
       case "AIas": v += val(0) * (int ? 15 : 40); break;

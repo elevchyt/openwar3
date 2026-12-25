@@ -221,6 +221,10 @@ of them ever asked the inventory:
 calls it "a dead row kept for custom maps", and the reason nothing lists it is that the **item**
 is what hands it out.
 
+The attribute items are two codes, not one: `AIab`, and `Aamk` — Attribute Bonus, the hero skill,
+the same three columns — which a map may put on an item (Test of Balance's Helm of Valor and Blood
+Key). An item whose stats do nothing is usually a base code with no `case` in `itemBonuses`.
+
 One rule to keep: **items do not stack a passive with itself.** `itemAbility` returns the first
 match in slot order, which is why two Talismans of Evasion are one Talisman of Evasion. (The
 carried *stats* — `+damage`, `+armour`, `+max mana` — do stack, and are summed in `itemBonuses`.
@@ -574,7 +578,11 @@ three doors — picked up or added by a script (`pickUpItem`), bought (`purchase
 over (`transferItem`) — and not for a script that names a SLOT. Only an item with charges
 stacks. The script hears `EVENT_(PLAYER_)UNIT_STACK_ITEM` (319/318) with
 `BlzGetStackingItemSource`/`Target`/`TargetPreviousCharges`, and a pickup that was absorbed
-answers `BlzGetAbsorbingItem`. The responses' meaning is common.j's own (2.0.4); which stack is
+answers `BlzGetAbsorbingItem`. `GetManipulatedItem` of that pickup is the PILE, with its new
+total, and not the arrival, which no longer exists: Test of Balance's `Item_Stack` is a pickup
+trigger that writes `n * GetItemCharges(GetManipulatedItem())` into the item's own ability row, so
+handed the arrival it wrote onto nothing and a second copy added nothing (inferred from that map;
+no file states it). The other responses' meaning is common.j's own (2.0.4); which stack is
 filled first and the order of the pickup and stack events are OURS. Not done: dragging one
 stack onto another in the inventory, and splitting a stack.
 

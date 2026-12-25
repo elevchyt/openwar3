@@ -831,11 +831,14 @@ export function cloneAbilityDef(base: AbilityDef): AbilityDef {
  *  Faith Reborn sets `ABILITY_RLF_GOLD_COST_FACTOR` (`Ntm1`, `useSpecific = ANtm`) on every one of
  *  its Sacred Pillar's CHANNEL buttons, and routed blindly the 225 became a 225-second follow
  *  through and the lumber factor's 75 a target type, so no button could be pressed. Matched on the
- *  base code OR the row id, since the lists name both (`Iatt` lists `AIat` and its item twins). */
+ *  base code OR the row id, since the lists name both (`Iatt` lists `AIat` and its item twins),
+ *  OR, for a map's own ability, the stock row it was made from: `Impg` "Mana Points Gained" lists
+ *  the rows `AIm1,AIm2,AImr` and not their code `AIma`, so Test of Balance's Acorn (`A0OJ`, made
+ *  from `AIm2`) answered to neither name and the script's 150 a charge was thrown away. */
 function fieldBelongsTo(def: AbilityDef, metaId: string, meta: MappedData): boolean {
   const row = meta.getRow(metaId) as { string(k: string): string | undefined } | undefined;
   const list = (k: string) => (row?.string(k) ?? "").split(",").map((x) => x.trim().toLowerCase()).filter((x) => x && x !== "_");
-  const mine = (ids: string[]) => ids.includes(def.code.toLowerCase()) || ids.includes(def.id.toLowerCase());
+  const mine = (ids: string[]) => ids.includes(def.code.toLowerCase()) || ids.includes(def.id.toLowerCase()) || (!!def.baseId && ids.includes(def.baseId.toLowerCase()));
   const only = list("useSpecific");
   if (only.length && !mine(only)) return false;
   return !mine(list("notSpecific"));
@@ -1054,6 +1057,9 @@ export function applyMapAbilityData(registry: AbilityRegistry, w3aBytes: Uint8Ar
     const base = (layer.skin || layer.over ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
     if (!base) continue; // base ability unknown — skip (the clone would have no `code`)
     const def = cloneAbility(base, obj.newId);
+    // …and remembers the row it was made from (AbilityDef.baseId) — a skin layer's row is already
+    // the custom one and keeps the root it carries.
+    def.baseId = base.baseId ?? (base.id === obj.newId ? undefined : base.id);
     applyAbilityMods(def, obj.modifications as AbilMod[], meta, trigStr, registry);
     shapeRow(def); // Channel's aim and button, a spellbook's contents: the row's own (data/abilities.ts)
     registry.setCustom(obj.newId, def);

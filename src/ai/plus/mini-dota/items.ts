@@ -43,7 +43,7 @@ const PER_POINT: Readonly<Record<string, { of(d: AbilityDef): number; w: Weights
   AIms: { of: (d) => num(d, 0), w: [0.3, 0.3, 0.3] }, // movement speed
 };
 
-/** The attribute item, `AIab`: agility, intelligence, strength in columns A, B, C. */
+/** The attribute item, `AIab` (or `Aamk`, the same row): agility, intelligence, strength in columns A, B, C. */
 const ATTRIBUTE: Readonly<Record<"str" | "agi" | "int", Weights>> = {
   str: [3.4, 1.4, 1.3], agi: [1.3, 3.4, 0.8], int: [0.6, 0.6, 3.4],
 };
@@ -113,7 +113,7 @@ export function worth(def: ItemDef, fit: Fit, code: CodeOf, held: ReadonlySet<st
     if (!d) continue;
     if (NOT_GEAR.has(d.code)) return 0;
     const c = d.code;
-    if (c === "AIab") {
+    if (c === "AIab" || c === "Aamk") {
       v += num(d, 2) * pick(ATTRIBUTE.str, fit.primary) + num(d, 0) * pick(ATTRIBUTE.agi, fit.primary) + num(d, 1) * pick(ATTRIBUTE.int, fit.primary);
       continue;
     }
@@ -149,7 +149,7 @@ export function suits(def: ItemDef, fit: Fit, code: CodeOf): boolean {
     const d = code(id);
     if (!d) continue;
     const tome = def.powerup ? d.code : "";
-    const [agi, int, str] = d.code === "AIab" ? [num(d, 0), num(d, 1), num(d, 2)]
+    const [agi, int, str] = d.code === "AIab" || d.code === "Aamk" ? [num(d, 0), num(d, 1), num(d, 2)]
       : tome === "AIxm" ? [1, 1, 1] : tome === "AIam" ? [1, 0, 0] : tome === "AIim" ? [0, 1, 0] : tome === "AIsm" ? [0, 0, 1] : [0, 0, 0];
     own += pick([str, agi, int], fit.primary);
     other += str + agi + int - pick([str, agi, int], fit.primary);

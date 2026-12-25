@@ -317,6 +317,11 @@ export interface AbilityDef {
   scriptWrites?: AbilityWrite[];
   id: string; // alias (row id, e.g. "AHhb" or a custom "A000")
   code: string; // base ability code — the dispatch key
+  /** The stock ROW a map's own ability was made from (its w3a `oldId`): Test of Balance's `A0OJ`
+   *  was made from `AIm2`, whose code is `AIma`. Not the code: `AbilityMetaData.slk` names the
+   *  abilities a field belongs to by row, and `Impg` lists `AIm1,AIm2,AImr` and no `AIma`
+   *  (objectData.ts `fieldBelongsTo`). Absent on a stock row. */
+  baseId?: string;
   isHero: boolean; // learnable hero ability (hero=1)
   isItem: boolean;
   levels: number; // max learnable ranks

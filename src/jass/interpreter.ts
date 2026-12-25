@@ -2952,8 +2952,17 @@ export class Interpreter {
       if (e.seller) responses.set("SellingUnit", this.rt.unitForSim(e.seller));
       // Item stacking (1.31, SimWorld.stackOnto). A pickup that was poured whole into an item
       // already carried names it; the stack event names both ends and the old count.
+      //
+      // GetManipulatedItem of such a pickup is the PILE too, with its new total: the arrival is
+      // gone by now, and a map's stacking trigger is a PICKUP trigger that writes the item's own
+      // bonus as `n * GetItemCharges(GetManipulatedItem())` (Test of Balance's `Item_Stack`, saved
+      // by the 1.36.1 and the 2.0.3 editors alike). Handed the arrival, it wrote onto nothing and a
+      // second Blood Key or Acorn added no more than the first. No file states it; it is read off
+      // that map, whose stacks could not work any other way.
       if (e.absorbedBy) {
-        responses.set("AbsorbingItem", this.rt.itemForSim({ ...e.absorbedBy, x: e.unit.x, y: e.unit.y }));
+        const pile = this.rt.itemForSim({ ...e.absorbedBy, x: e.unit.x, y: e.unit.y });
+        if (e.phase === "pickup") responses.set("ManipulatedItem", pile);
+        responses.set("AbsorbingItem", pile);
         responses.set("ManipulatedItemWasAbsorbed", jBool(true));
       }
       if (e.phase === "stack" && e.stackTarget) {
