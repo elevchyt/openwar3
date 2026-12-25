@@ -260,6 +260,9 @@ export class CreepView implements CasterView {
     // Animate Dead waits for all the bodies it can raise, six. The lab laid four at the start of a fight and
     // two more at 2.0 s: it went off at the sixth in all eight, and never over four or five in any other.
     if (code === "ACad" && !this.world.fullRaise(u, code)) return true;
+    // Possession, which spends the caster's own body, is for the Ghost, who has nothing else to cast. The Wraith
+    // has Curse beside it and never possessed anybody in 14 fights, with the mana for it all along.
+    if (code === "Apos" && u.abilities.some((a) => a.code !== "Apos")) return true;
     if (this.eager) return false;
     const wait = CREEP_WAIT[code] ?? CREEP_WAIT_DEFAULT;
     return wait > 0 && this.world.creepDice() < Math.exp(-CAST_PERIOD / wait);

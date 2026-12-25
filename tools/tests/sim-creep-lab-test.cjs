@@ -318,6 +318,8 @@ console.log("\nDevour and Possession are walked up to: they reach 100 and 200, a
   }
 }
 
+check("the Wraith, who has Curse as well, possesses nobody", fights(20, 60, "ngh2", "Apos", (w) => [footman(w, 1150, 1000), footman(w, 1150, 1080)]).flat().length, 0);
+
 console.log("\na tree in plain sight can be aimed at from every side");
 {
   const { VisionMap } = require(join(REPO, ".sim-build", "src", "sim", "vision.js"));
