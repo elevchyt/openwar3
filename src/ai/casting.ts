@@ -428,6 +428,7 @@ const CAST_RULES: Record<string, CastRule> = {
   AHre: { when: "ready" },
   // Animate Dead is Resurrection's undead twin and is not in the thread; same gate.
   AUan: { when: "ready" },
+  ACad: { when: "ready" },
   // "~Cannibalize - Spammed when a unit is injured, usually around 50% HP or less."
   Acan: { when: "hurt", hp: NEAR_DEATH },
 
@@ -536,11 +537,16 @@ export interface CasterView {
    * (src/ai/creeps.ts, CREEP_WAIT).
    */
   hesitates?(u: SimUnit, code: string): boolean;
+  /** Does this spell that answers being hit go up as soon as there is a fight? The creep caster's too. */
+  early?(code: string): boolean;
   /** How many bodies a cluster spell wants, where this caster's number is not the rule's. */
   quorum?(code: string): number | undefined;
   /** An AUTOCAST this caster presses like any other button, the sim's own search leaving it alone
    *  (`CREEP_PRESSED`). The creep caster's too. */
   byHand?(u: SimUnit, code: string): boolean;
+  /** How far off a single-target spell looks for its body, where that is not the row's cast range.
+   *  The creep caster's too: its Devour is walked up to (creeps.ts CREEP_WALKS_UP). */
+  reach?(u: SimUnit, code: string, castRange: number): number;
   /** Who a single-target spell on an ENEMY goes on, out of everybody it may go on, in place of
    *  the rule's `prefer`. The creep caster's too; null leaves it to `prefer`. */
   choose?(u: SimUnit, code: string, legal: SimUnit[]): SimUnit | null;
@@ -704,6 +710,7 @@ export class AiCaster {
         if (def.code === "Absk" && this.outnumbered(u, foes)) return false;
         return foes.some((f) => near(u, f, this.lookRange(u)));
       case "attacked":
+        if (this.view.early?.(def.code) && foes.some((f) => near(u, f, this.lookRange(u)))) return true;
         return this.underAttack(u, foes);
       case "hurt":
         return u.hp / Math.max(1, u.maxHp) <= (rule.hp ?? HURT);
@@ -757,8 +764,8 @@ export class AiCaster {
     const named = friendlySpell(def);
     const fighterBuff = !!rule.fighterBuff && !named && !targetFlagSet(def.targetFlags).has("enemy");
     const friendly = fighterBuff || named;
-    const pool = rule.anyone ? this.others(u, lvl.castRange) : friendly ? own : foes;
-    const reach = lvl.castRange;
+    const reach = this.view.reach?.(u, code, lvl.castRange) ?? lvl.castRange;
+    const pool = rule.anyone ? this.others(u, reach) : friendly ? own : foes;
     const legal: SimUnit[] = [];
     let best: SimUnit | null = null;
     let bestScore = -Infinity;

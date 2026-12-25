@@ -923,6 +923,17 @@ export interface SimCorpse {
   team?: number;
   /** The unit that fell carried Locust, so no area search lists its body either. */
   locust?: boolean;
+  /** Laid by a script (`CreateCorpse`): a unit to that script, though none ever stood here. */
+  laid?: boolean;
+}
+
+/** The unit ids of the bodies a script laid: clear of every real unit's and of the gold mines'
+ *  (game/jassHooks.ts MINE_ID_BASE), which are units to a script alone in the same way. */
+export const LAID_BODY_ID_BASE = 2_000_000;
+/** The unit a body is to a script, 0 for none. `deadId` itself stays 0 on a laid one: that is what
+ *  tells the renderer there is no fallen unit's model to adopt. */
+export function bodyUnitId(c: SimCorpse): number {
+  return c.deadId || (c.laid ? LAID_BODY_ID_BASE + c.id : 0);
 }
 
 /** An item held in a hero's inventory (one of 6 slots). Its stat bonus / active
@@ -20211,6 +20222,16 @@ export class SimWorld {
     return null;
   }
 
+  /** Are there as many bodies in reach as Animate Dead can raise (`DataA`, six)? What a creep waits for
+   *  (src/ai/creeps.ts). */
+  fullRaise(u: SimUnit, code: string): boolean {
+    const ab = u.abilities.find((a) => a.code === code);
+    const def = ab && this.abilities?.get(ab.id);
+    const lvl = def?.levelData[Math.max(1, ab!.level) - 1];
+    if (!def || !lvl) return false;
+    return this.corpsesFor(u, def, u.x, u.y, corpseReach(def.code, lvl)).length >= Math.max(1, lvl.data[0] ?? 0);
+  }
+
   /**
    * "There are no usable corpses nearby." — the refusal for an ability that builds something
    * out of a body when there is no body to build from, or null when there is one.
@@ -23823,14 +23844,19 @@ export class SimWorld {
    * and play their decay animation … If the unit corresponding to the rawcode cannot have a
    * corpse, then the returned value is null" (jassbot). A body on the ground here is a
    * SimCorpse, the same one a Graveyard lays, so Raise Dead, Cannibalize and a Meat Wagon all
-   * find it and the renderer gives it its model. A BUILDING leaves no corpse. Answers whether
-   * one was laid.
+   * find it and the renderer gives it its model. A BUILDING leaves no corpse. Answers the body's
+   * unit id (bodyUnitId), 0 when none was laid: the original client finds such a body with
+   * `GroupEnumUnitsInRect` and `RemoveUnit` takes it away (the Creep Lab clears its arenas so).
    */
-  createCorpse(unitId: string, x: number, y: number, owner: number, facingDeg: number): boolean {
+  createCorpse(unitId: string, x: number, y: number, owner: number, facingDeg: number): number {
     const def = this.unitReg?.get(unitId);
-    if (!def || def.isBuilding) return false;
+    if (!def || def.isBuilding) return 0;
+    const id = this.nextCorpseId;
     this.spawnCorpseOf(unitId, x, y, owner, 0, (facingDeg * Math.PI) / 180);
-    return true;
+    const body = this.corpses.get(id)!;
+    body.laid = true;
+    body.scriptOwner = owner;
+    return bodyUnitId(body);
   }
 
   /** `GetTerrainCliffLevel` — the terrain's cliff LAYER at a point (the w3e's own number, so a
@@ -25646,7 +25672,7 @@ export class SimWorld {
   /** Does this dead unit's body still lie there, or is it getting up on this very step — may it
    *  yet come back as itself? */
   bodyLies(id: number): boolean {
-    for (const c of this.corpses.values()) if (c.deadId === id && !c.raised) return true;
+    for (const c of this.corpses.values()) if (bodyUnitId(c) === id && !c.raised) return true;
     for (const s of this.summonRequests) if (s.returns === id) return true;
     return false;
   }
@@ -25664,7 +25690,7 @@ export class SimWorld {
    *  unit to name and is not here. */
   *deadUnits(): Generator<{ corpse: SimCorpse; x: number; y: number; held: boolean }> {
     for (const corpse of this.corpses.values()) {
-      if (corpse.raised || !corpse.deadId || this.units.has(corpse.deadId)) continue;
+      if (corpse.raised || !bodyUnitId(corpse) || this.units.has(corpse.deadId)) continue;
       const [x, y] = this.corpseAt(corpse);
       yield { corpse, x, y, held: !!corpse.heldBy };
     }
@@ -25690,7 +25716,7 @@ export class SimWorld {
   removeBody(id: number): boolean {
     if (this.units.has(id) || this.unitLeftGame(id)) return false;
     for (const c of this.corpses.values()) {
-      if (c.deadId !== id) continue;
+      if (bodyUnitId(c) !== id) continue;
       c.raised = true; // spent, as a spell spends one; the renderer drops the model
       c.heldBy = 0;
       c.eatenBy = 0;
@@ -25792,7 +25818,7 @@ export class SimWorld {
 
   /** `UnitSuspendDecay` — stop (or restart) the clock on a dead unit's body. */
   suspendDecay(deadId: number, suspend: boolean): void {
-    for (const c of this.corpses.values()) if (c.deadId === deadId) c.decaySuspended = suspend;
+    for (const c of this.corpses.values()) if (bodyUnitId(c) === deadId) c.decaySuspended = suspend;
   }
 
   /** `SetUnitRescuable(u, player, flag)` — this unit, for this player, whatever the alliance says. */

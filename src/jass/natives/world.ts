@@ -160,8 +160,8 @@ export function registerWorldNatives(rt: Runtime): void {
     const u = unit(c, a[0]);
     return jBool(!!u && u.simId >= 0 && (c.rt.hooks?.countBuffs?.(u.simId, buffFilter(a, 1)) ?? 0) > 0);
   });
-  // CreateCorpse(player, unitid, x, y, facing) → the body's `unit` — a DEAD one (simId -1, so
-  // IsUnitType(…, UNIT_TYPE_DEAD) answers true off its type), or null when the type leaves no
+  // CreateCorpse(player, unitid, x, y, facing) → the body's `unit` — a DEAD one, under
+  // an id of its own (SimWorld bodyUnitId) so that RemoveUnit, UnitSuspendDecay and a group scan reach it, or null when the type leaves no
   // corpse (SimWorld.createCorpse). Both rebalance maps lay bodies for their raise-dead items.
   def(rt, "CreateCorpse", (c, a) => {
     const player = c.rt.data<JassPlayer>(a[0])?.index ?? asInt(a[0]);
@@ -169,8 +169,8 @@ export function registerWorldNatives(rt: Runtime): void {
     const x = asNum(a[2]);
     const y = asNum(a[3]);
     const facing = asNum(a[4]);
-    if (!(c.rt.hooks?.createCorpse?.(typeId, x, y, player, facing) ?? false)) return JNULL;
-    return mintUnitHandle(c.rt, player, typeId, x, y, facing, -1);
+    const id = c.rt.hooks?.createCorpse?.(typeId, x, y, player, facing) ?? 0;
+    return id ? mintUnitHandle(c.rt, player, typeId, x, y, facing, id) : JNULL;
   });
   // UnitId / UnitId2String — a unit type by its INTERNAL name (UnitUI `name`: "footman"), for
   // blizzard.j's String2UnitIdBJ / UnitId2StringBJ.

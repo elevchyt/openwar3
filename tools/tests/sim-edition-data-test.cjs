@@ -329,6 +329,7 @@ console.log("\nthe expansion's abilities and items are not in Reign of Chaos, th
     const abil = loadAbilityRegistry(vfs), items = loadItemRegistry(vfs), tft = ed === "tft";
     check(`${ed} ${set}: Dismount, the naga's Frost Armor, Berserk | the creeps' Frost Armor, Abolish Magic`, IDS.map((id) => abil.has(id)), [tft, tft, tft, true, true]);
     check(`${ed} ${set}: Healing Salve, Clarity Potion | Potion of Healing, Town Portal`, ITEMS.map((id) => items.has(id)), [tft, tft, true, true]);
+    check(`${ed} ${set}: "berserk" is an ability's order the edition has no ability for`, abil.absentOrders.has("berserk"), !tft);
     if (!tft) check("…131 items in all, as the client makes", items.size, 131);
   }
   setEdition("roc");

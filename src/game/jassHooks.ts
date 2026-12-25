@@ -1,5 +1,5 @@
 import { armorSoundCode, defenseTypeCode, targetedAsCode } from "../data/unitFieldCodes";
-import { isOffField, jassOwnerOf, type SimWorld, type SimMine, type SimUnit, type StoredUnitState, type UnitStat } from "../sim/world";
+import { bodyUnitId, isOffField, jassOwnerOf, type SimWorld, type SimMine, type SimUnit, type StoredUnitState, type UnitStat } from "../sim/world";
 import type { EngineHooks, UnitSnapshot } from "../jass/runtime";
 import { MAIN_HALL_CHAINS } from "../data/races";
 import { AttackType, MoveType } from "../data/enums";
@@ -692,7 +692,7 @@ export function corpseSnapshots(sim: Pick<SimWorld, "deadUnits">): UnitSnapshot[
   const snap: UnitSnapshot[] = [];
   for (const { corpse: c, x, y, held } of sim.deadUnits()) {
     const owner = c.scriptOwner ?? jassOwnerOf({ owner: c.owner, neutralPassive: false });
-    snap.push({ id: c.deadId, typeId: c.unitId, owner, x, y, facing: c.facing, locust: c.locust, hidden: held });
+    snap.push({ id: bodyUnitId(c), typeId: c.unitId, owner, x, y, facing: c.facing, locust: c.locust, hidden: held });
   }
   return snap;
 }

@@ -156,8 +156,12 @@ the same map beside it, and its rules are in `src/ai/creeps.ts` and `docs/creeps
 - **A level 7+ creep** goes for the lowest life in reach, as ours did.
 - **The Forgotten One** plants a tentacle every seven seconds, **the Lobstrok** calls its prawns, and **a Goblin
   Sapper** runs at whoever comes near. Ours did none of the three.
+- **The two logs side by side, both editions pooled, found four more**: a creep walks up to whoever it
+  Devours or Possesses; Roar comes about three seconds into a fight and only with a mate beside the caster; the Bandit Lord's
+  Divine Shield goes up about two seconds in without his being hit; and `ACad` Animate Dead is pressed the
+  moment six bodies lie about, all it can raise, and never over four or five. Ours swallowed one body in the time the original swallowed twenty.
 
-Seen and not copied: the Kodo's Devour, Spirit Link, Phase Shift, Possession and the Beetles' Burrow in a
+Seen and not copied: Spirit Link, Phase Shift, Possession and the Beetles' Burrow in a
 creep's hands (docs/creeps.md); the Barbed Arachnathid burrows when it is hurt, at rest as well, and comes
 up healed;
 the original's creeps get to their first swing about a second later than ours; at night a

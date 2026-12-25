@@ -26,7 +26,7 @@ const CREEP_WAIT: Record<string, number> = {
   AUfn: 20, // Frost Nova
   Arai: 15, // Raise Dead, an autocast by its row and rolled for like the rest (CREEP_PRESSED)
   Acan: 20, // Cannibalize
-  Aroa: 50, // Roar
+  Aroa: 3, // Roar: the first of each fight, and so in the camps (Autumn Leaves' Ice Wolves)
   Alsh: 120, // Lightning Shield: 3 in the whole log
   Aply: 80, // Polymorph
   // Ensnare is the rarest press a camp has: 29 nets in 1,242 tests, with a Trapper or a Tiderunner in
@@ -38,9 +38,14 @@ const CREEP_WAIT: Record<string, number> = {
   AOws: 0,
   ANht: 0,
 
-  AHds: 2, // Divine Shield
+  AHds: 2, // Divine Shield (CREEP_SHIELDS_EARLY)
+  ACad: 0, // Animate Dead, once there are enough bodies (SimWorld.fullRaise)
   AEfn: 3, // Force of Nature
   ANfd: 3, // Finger of Pain
+  // Devour, timed to the FIRST swallow of each fight (a full belly takes no second): the dragons, the
+  // Salamander Lord and the Storm Wyrm 43 times in 780 s, the Kodo Beast 13 times in 108.
+  ACdv: 17,
+  Adev: 8,
   Atau: 3, // Taunt
   ANpa: 3, // Parasite, once somebody is hurt enough for it (CREEP_AIMS_AT_LIFE)
   AOsf: 5, // Feral Spirit
@@ -62,9 +67,8 @@ const CREEP_WAIT: Record<string, number> = {
   ANin: 47, // Inferno
   AEmb: 50, // Mana Burn
   AUdc: 54, // Death Coil
-  ACdv: 64, // Devour
   AEim: 65, // Immolation
-  Apos: 70, // Possession
+  Apos: 50, // Possession, timed as Devour is: the Ghost's 9 in 440 s
   AOhx: 77, // Hex
   Acri: 79, // Cripple
   AEer: 110, // Entangling Roots
@@ -108,6 +112,15 @@ const CREEP_AIMS_AT_LIFE: Record<string, readonly [number, number]> = {
   Arej: [0, 0.35],
 };
 
+/**
+ * The spells a creep WALKS UP to use, looking for its victim as far as it looks for a fight and not
+ * only within the row's own range. Devour reaches 100 (`Rng1`) and everything that has it spits or
+ * throws from 500, so by the row alone it is never close enough: in the original's log the order goes
+ * out 0.3 to 1.7 s before the swallow, a flight of some 100 to 500 units. The Ghost's Possession is the
+ * same: it reaches 200, the Ghost shoots from 400, and the order came up to a second before the cast.
+ */
+const CREEP_WALKS_UP = new Set(["Adev", "ACdv", "Apos"]);
+
 /** The waves want THREE bodies from a creep, where the melee AI's thread says two: none of the 35
  *  Shockwaves and Carrion Swarms in the same log had fewer about its target, and warcraft-gym has
  *  three for the Ogre Lord. */
@@ -118,7 +131,14 @@ const CREEP_QUORUM: Record<string, number> = {
   // tests, and with three or more each did within about a second, as a Slam does.
   AOws: 3,
   ANht: 3,
+  // Roar wants a mate to hear it, the caster being the other one: the Dire Wolf and the Sasquatch Oracle
+  // roared in 37 of 38 fights with a mate beside them, and in neither of the two fought alone.
+  Aroa: 2,
 };
+
+/** The Bandit Lord's Divine Shield does not wait to be hit, as the melee AI's thread has a hero's do:
+ *  it went up in all 40 fights, at full life, two seconds in, whoever the party was hitting. */
+const CREEP_SHIELDS_EARLY = new Set(["AHds"]);
 
 /**
  * When the map's OWN creeps press their buttons.
@@ -236,10 +256,17 @@ export class CreepView implements CasterView {
 
   /** Not yet: see CREEP_WAIT. Drawn from the world's own stream, so a replay and a saved game
    *  roll the same. */
-  hesitates(_u: SimUnit, code: string): boolean {
+  hesitates(u: SimUnit, code: string): boolean {
+    // Animate Dead waits for all the bodies it can raise, six. The lab laid four at the start of a fight and
+    // two more at 2.0 s: it went off at the sixth in all eight, and never over four or five in any other.
+    if (code === "ACad" && !this.world.fullRaise(u, code)) return true;
     if (this.eager) return false;
     const wait = CREEP_WAIT[code] ?? CREEP_WAIT_DEFAULT;
     return wait > 0 && this.world.creepDice() < Math.exp(-CAST_PERIOD / wait);
+  }
+
+  reach(u: SimUnit, code: string, castRange: number): number {
+    return CREEP_WALKS_UP.has(code) ? Math.max(castRange, u.weapon?.acquire ?? 0) : castRange;
   }
 
   choose(u: SimUnit, code: string, legal: SimUnit[]): SimUnit | null {
@@ -249,6 +276,10 @@ export class CreepView implements CasterView {
       return legal.reduce((a, b) => (far(b) < far(a) ? b : a));
     }
     return legal[Math.min(legal.length - 1, Math.floor(this.world.creepDice() * legal.length))];
+  }
+
+  early(code: string): boolean {
+    return CREEP_SHIELDS_EARLY.has(code);
   }
 
   quorum(code: string): number | undefined {

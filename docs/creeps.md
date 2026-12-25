@@ -158,7 +158,8 @@ because the effect exists and the id simply never reaches it.
 |---|---|---|
 | `ACtb` Hurl Boulder | `AHtb` Storm Bolt | The golems threw nothing. Same shape: `Ctb1` 100 damage, `Dur1` 2 s stun, `Rng1` 800, `Cool1` 8, `BPSE`. |
 | `ACtc` Slam (`ACt2` on the Thunder Lizard) | `AHtc` Thunder Clap | 70 damage, 0.25/0.25 slow, `Area1` 250, `Dur1` 4 s, `BCtc`. |
-| `ACdv` Devour | `Adev` Kodo Devour | The dragons, the Dragon Turtle and the Salamander Lord swallowed nobody. |
+| `ACdv` Devour | `Adev` Kodo Devour | The dragons, the Dragon Turtle and the Salamander Lord swallowed nobody. It reaches 100 and they spit from 500, so the creep WALKS UP to its victim (`CREEP_WALKS_UP`, src/ai/creeps.ts), about once in 17 s of fighting, the Kodo Beast once in 8 (Creep Lab). |
+| `ACad` Animate Dead | `AUan` Death Knight's | The Death Revenant and the Satyr Hellcaller raised nobody. 250 mana, 120 s, and the raised can be killed (`Hre2` 0). Pressed the moment there are SIX bodies in reach, all it can raise (`DataA1`), and never over four or five (Creep Lab, eight fights of eight). |
 | `ACrn` Reincarnation | `AOre` Tauren Chieftain's | The Centaur Khan, Ancient Sasquatch and Ancient Wendigo never got up — and `tryReincarnate` also required a HERO, which no `ACrn` carrier is. |
 | `ANin` Inferno | `AUin` Dreadlord's | The creep/Pit Lord row summoned nothing. |
 
@@ -433,12 +434,14 @@ as blizzard.j's `MeleeClearExcessUnit` removes "any Neutral Hostile units", stru
 - **Research given to a neutral player unlocks its abilities and nothing else yet**: a stat upgrade
   (`SetPlayerTechResearched(Player(12), 'Rhme', 3)`) does not reach the neutral units' damage or armour
   (`sumUpgradeBonuses` asks owner -1). Not measured on the original.
+- The Poison Treant's Entangling Roots came 19 times in the original's two logs and about a third as often in ours,
+  most of the original's with the caster under 31 % life. Whether that is a rule or its fights going worse for
+  it is not settled. Purge is short as well in Reign of Chaos: 46 on the original, 22 to 38 in six plays of ours, though the melee camps match (133 and 117).
 - What the [Creep Lab](../tools/creep-lab/README.md) saw and we do not do: the Barbed Arachnathid burrows
-  when hurt and comes up healed; `ACad` (Animate Dead) is on a creep's card there and not on ours, though
-  it was never pressed; the first swing of a fight comes about a second later than ours; and at
+  when hurt and comes up healed; the first swing of a fight comes about a second later than ours; and at
   NIGHT a Footman who walks up to a sleeping camp and stops is fought soon after, where our rule is
-  that proximity wakes nobody. In a neutral RACIAL unit's hands the original also uses Devour (the Kodo
-  Beast), Spirit Link, Corporeal Form, Phase Shift, Possession and the Beetles' Burrow. Its
+  that proximity wakes nobody. In a neutral RACIAL unit's hands the original also uses Spirit Link,
+  Corporeal Form, Phase Shift, Possession and the Beetles' Burrow. Its
   phases for a computer player and for hero abilities (8 to 11) have not been read.
 - Whether the "Camp" flag does anything beyond the 200 (deafness to construction is an
   inference), and the creep Shockwave's quorum (the hiveworkshop thread says 2, warcraft-gym

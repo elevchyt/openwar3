@@ -1604,6 +1604,18 @@ export function immuneToBuff(caster: SimUnit, t: SimUnit, code: string): boolean
  *  by hand still goes on whatever `targs1` allows, a Peon included. */
 export const FIGHTER_BUFFS = new Set(["Ablo"]);
 
+/** Animate Dead's shape, shared by the Death Knight (`AUan`) and the creeps (`ACad`). */
+const animateDeadSpell: Handler = (api, caster, def, rank) => {
+  const lvl = def.levelData[rank - 1];
+  raiseCorpses(api, caster, def, rank, caster.x, caster.y, {
+    durationSec: lvl.heroDuration || lvl.duration || 40,
+    invulnerable: d(lvl, 1, 0) !== 0,
+    art: def.specialArt || def.casterArt,
+    unsummonArt: def.buffEffectArt,
+    raisedBy: def.id,
+  });
+};
+
 /** Devour's shape, shared by the Kodo Beast (`Adev`) and the creeps (`ACdv`). The MAX CREEP
  *  LEVEL both rows carry is a target rule (TARGET_RULES, sim/targetRules.ts), not here. */
 const devourSpell: Handler = (api, caster, def, _rank, ctx) => {
@@ -4400,16 +4412,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //
   // The burst each body rises in is `Specialart = …\Undead\AnimateDead\AnimateDeadTarget.mdl`
   // (the ability row has no Casterart at all, so the old read drew nothing).
-  AUan: (api, caster, def, rank) => {
-    const lvl = def.levelData[rank - 1];
-    raiseCorpses(api, caster, def, rank, caster.x, caster.y, {
-      durationSec: lvl.heroDuration || lvl.duration || 40,
-      invulnerable: d(lvl, 1, 0) !== 0,
-      art: def.specialArt || def.casterArt,
-      unsummonArt: def.buffEffectArt,
-      raisedBy: def.id,
-    });
-  },
+  AUan: animateDeadSpell,
+  // The creep's row, a code of its own: the same fields, but `Hre2` is 0, so what a Death Revenant or
+  // a Satyr Hellcaller raises can be killed (120 s, 250 mana).
+  ACad: animateDeadSpell,
 
   // ======================================================================
   //  ITEM abilities (issue #130)

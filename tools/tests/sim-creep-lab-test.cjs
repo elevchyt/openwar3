@@ -259,6 +259,65 @@ console.log("\nhow hurt a body it wants");
   check("Charm: not at 50 %", at("ndqs", "ANch", 0.5), false);
 }
 
+console.log("\nRoar and Divine Shield come at the start of a fight");
+{
+  const first = (unit, code, mates) => {
+    const at = [];
+    for (let r = 0; r < 30; r++) {
+      nextId = 1;
+      const w = world(9001 + r * 7919);
+      const caster = new CreepCaster(w, ABILITIES);
+      const c = creep(w, unit, 1000, 1000);
+      const m = Array.from({ length: mates }, (_, i) => creep(w, "nogr", 1000, 1120 + i * 80));
+      // The party hits the mate where there is one, so nobody is swinging at the caster.
+      const foes = [footman(w, 1090, 1120)];
+      w.issueAttack(foes[0].id, (m[0] ?? c).id, false, true);
+      let t = 0, hit = null;
+      const issue = w.issueCast.bind(w);
+      w.issueCast = (id, cc, ...rest) => { const ok = issue(id, cc, ...rest); if (ok && id === c.id && cc === code) hit ??= t; return ok; };
+      for (; t < 20 && hit === null; t += 0.05) { for (const u of [c, ...m, ...foes]) u.hp = u.maxHp; caster.tick(0.05); w.tick(0.05); }
+      if (hit !== null) at.push(hit);
+    }
+    return { n: at.length, avg: at.reduce((a, b) => a + b, 0) / Math.max(1, at.length) };
+  };
+  const roar = first("nwld", "Aroa", 1), alone = first("nwld", "Aroa", 0), shield = first("nbld", "AHds", 1);
+  check(`the Dire Wolf roars with a mate beside it (${roar.n} of 30, ${roar.avg.toFixed(1)} s in; about 3 measured)`, roar.n >= 28 && roar.avg > 1 && roar.avg < 6, true);
+  check("…and never alone", alone.n, 0);
+  check(`the Bandit Lord shields though nobody is hitting him (${shield.n} of 30, ${shield.avg.toFixed(1)} s in; about 2 measured)`, shield.n >= 28 && shield.avg > 0.8 && shield.avg < 4.5, true);
+
+  const raises = (bodies) => {
+    nextId = 1;
+    const w = world(77);
+    const caster = new CreepCaster(w, ABILITIES);
+    const c = creep(w, "nsth", 1000, 1000);
+    for (let i = 0; i < bodies; i++) w.killUnit(footman(w, 750 + i * 100, 800).id);
+    const f = footman(w, 1090, 1000);
+    w.issueAttack(f.id, c.id, false, true);
+    for (let t = 0; t < 8; t += 0.05) { c.hp = c.maxHp; f.hp = f.maxHp; caster.tick(0.05); w.tick(0.05); }
+    return w.drainSummonRequests(); // the body itself is the controller's to make
+  };
+  check("the Satyr Hellcaller leaves five dead where they lie", raises(5).length, 0);
+  const up = raises(6);
+  check("…and raises six, which can be killed", up.length === 6 && up.every((r) => r.unitId === "hfoo" && !r.invulnerable && r.owner === -1), true);
+}
+
+console.log("\nDevour and Possession are walked up to: they reach 100 and 200, and their owners shoot from 500 and 400");
+{
+  // The original's log: the first swallow of a fight, about one in 17 s for a dragon and one in 8 for
+  // the Kodo Beast, whose victims stand where the weapon put them and not under its chin.
+  const far = (w) => [footman(w, 1400, 1000), footman(w, 1400, 1080)];
+  for (const [who, code, mean] of [["nadr", "ACdv", 17], ["okod", "Adev", 8], ["ngh1", "Apos", 50]]) {
+    const all = fights(40, mean > 20 ? 200 : 60, who, code, (w) => {
+      const f = far(w);
+      for (const x of f) x.speed = 0; // stand off, so that only the eater can close the distance
+      return f;
+    });
+    const first = all.map((c) => c[0]?.t ?? (mean > 20 ? 200 : 60));
+    const avg = first.reduce((a, b) => a + b, 0) / first.length;
+    check(`${who} goes for somebody 400 away in ${avg.toFixed(1)} s on average (${mean} measured)`, avg > mean * 0.6 && avg < mean * 1.6, true);
+  }
+}
+
 console.log("\na tree in plain sight can be aimed at from every side");
 {
   const { VisionMap } = require(join(REPO, ".sim-build", "src", "sim", "vision.js"));

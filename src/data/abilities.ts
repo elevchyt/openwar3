@@ -4,6 +4,7 @@ import { layCustomKeys } from "./customKeys";
 import type { DataSource } from "../vfs/types";
 import { gameNum } from "./gameplayConstants";
 import { rowInEdition } from "./edition";
+import { isHarvestCode } from "./races";
 import { decodeGameText } from "../vfs/gameText";
 
 // Ability data registry (plan §4, spells slice). Merges WC3's AbilityData.slk
@@ -755,6 +756,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // Animate Dead is the same corpse-eating family (`targs1 = air,ground,dead`) and is cast
   // the same way: pressed, then it sweeps `Area1` = 900 around the Death Knight for bodies.
   AUan: { target: "none" }, // Animate Dead — temporarily raise nearby corpses
+  ACad: { target: "none" }, // Animate Dead (creep), and the Scroll of the Dead's
   // -- Lich --
   AUfn: { target: "unit" }, // Frost Nova — missile: AoE damage + slow on impact
   AUfu: { target: "unit", autocast: true }, // Frost Armor — +armour, slows attackers
@@ -1466,6 +1468,10 @@ export class AbilityRegistry {
     this.customBuffSources.set(k, source);
     this.customBuffs.set(k, buffDefOf(id, source));
   }
+  /** The order strings of the abilities this edition does not have (rowInEdition). They are still an
+   *  ability's orders, and no unit here has the ability: Reign of Chaos refuses "berserk", where a
+   *  string nobody knows is taken for a move or a follow (Authority.isForeignAbilityOrder). */
+  absentOrders: ReadonlySet<string> = new Set();
   /** `Units\AbilityMetaData.slk` — what each 4-char FIELD id ('Iatt', 'acdn', 'Rej1') is: which
    *  column, which Data slot. The routing a map's w3a edits go through (objectData.ts
    *  applyAbilityMods), kept for the run-time twin of those edits: a script writing ONE unit's
@@ -1691,9 +1697,15 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   // `Un*` family comes from too: `Unhotkey`, `Untip` and `Unbuttonpos` are three of the eleven.
   layCustomKeys(strs, func);
 
+  const absentOrders = new Set<string>();
   for (const id of Object.keys(data.map)) {
     const r = data.getRow(id) as Row | undefined;
-    if (!r || !rowInEdition(num(r, "version", 0))) continue;
+    if (!r) continue;
+    if (!rowInEdition(num(r, "version", 0))) {
+      const o = func.getRow(id) as Row | undefined;
+      if (!isHarvestCode(str(r, "code"))) for (const k of ["Order", "Orderon", "Orderoff", "Unorder"]) absentOrders.add(o ? str(o, k).trim().toLowerCase() : "");
+      continue;
+    }
     const rawCode = str(r, "code") || id;
     const code = LATER_CODE_TWINS[rawCode] ?? rawCode;
     // Skip rows with no real code (SLK header/comment artefacts).
@@ -1854,6 +1866,8 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   }
   const reg = new AbilityRegistry(defs, new Map(), buffs, sources);
   reg.triggerOrders = triggerOrders;
+  absentOrders.delete("");
+  reg.absentOrders = absentOrders;
   const metaBytes = vfs.rawBytes("Units\\AbilityMetaData.slk");
   if (metaBytes) reg.meta = new MappedData(decodeGameText(metaBytes));
   return reg;
