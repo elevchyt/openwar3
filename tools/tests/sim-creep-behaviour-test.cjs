@@ -415,7 +415,7 @@ console.log("\nthe Lightning Shield trick on an Ancient of War creep (Amazonia),
   // use Purge on one of your other units."
   const purged = (elementalAttacks, seed = 1) => {
     const w = world(seed);
-    const caster = new CreepCaster(w, ABILITIES);
+    const caster = new creeps.CreepCaster(w, ABILITIES); // answering blows, as in a match
     const wiz = creep(w, "nwzg", 1000, 1000);
     const elemental = spawn(w, "hwat", 1300, 1000, 0, 0);
     elemental.isSummon = true;
@@ -423,7 +423,7 @@ console.log("\nthe Lightning Shield trick on an Ancient of War creep (Amazonia),
     if (elementalAttacks) w.issueAttack(elemental.id, wiz.id, false, true);
     else w.issueFollow(elemental.id, wiz.id); // "use the move-command and click a creep"
     w.issueAttack(man.id, wiz.id, false, true);
-    for (let i = 0; i < 6 * 20; i++) {
+    for (let i = 0; i < 20 * 20; i++) {
       runKeeping(w, caster, 0.05, immortal(wiz, man, elemental));
       if (buffIdOn(elemental, "Bprg")) return "elemental";
       if (buffIdOn(man, "Bprg")) return "footman";
@@ -431,13 +431,13 @@ console.log("\nthe Lightning Shield trick on an Ancient of War creep (Amazonia),
     return "nobody";
   };
   check("a Water Elemental that is not attacking is passed over: the Footman is purged", purged(false), "footman");
-  // One that IS attacking is as good a target as the Footman: the original spreads its Purges
-  // over everybody it may (tools/creep-lab, CREEP_PICKS_ANY).
+  // One that IS attacking is as good a target as the Footman: a Purge answers whichever of them struck
+  // (creeps.ts CREEP_ANSWERS).
   const ids = nextId;
   const on = Array.from({ length: 40 }, (_, i) => purged(true, 1e6 + i * 7654321));
   nextId = ids + 3; // the ids one run uses: the checks below were written against them
   const onElemental = on.filter((x) => x === "elemental").length;
-  check("one that IS attacking is purged too, about as often as the Footman beside the wizard (" + onElemental + " of 40)", onElemental >= 6 && onElemental <= 25, true);
+  check("one that IS attacking is purged too, about as often as the Footman beside the wizard (" + onElemental + " of 40)", onElemental >= 8 && onElemental <= 32, true);
 }
 
 console.log("\nevery creep in a fight speaks for its camp, not only the one that started it");

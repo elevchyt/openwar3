@@ -53,8 +53,10 @@ For what no file states:
 | A creep on a **tower** breaks off under **60 %** of its own health and does not return fire on it while walking home. | Wowpedia | `CREEP_TOWER_FLEE_HP`, tickCreep, `provoke` |
 | **Ensnare** goes on non-heroes that ENTER its 500 after the fight began; what was already inside is exempt, and so is anything the camp has already netted once. It is a TARGET spell (`[Aens]`/`[ACen]` carry no `Orderon`), so the creep caster presses it and asks the rule in its target pick (`CasterView.refuses`). A rule about how the camp CHOOSES — a direct order is never refused by it. | 176; the func rows | `SimUnit.ensnareSeen`, `trackEnsnareSeen`, `noteEnsnared`, `creepNetRefused` |
 | **Lightning Shield** wants the wearer TOUCHING two others (three within `Area1` 160, edge to edge, and a BUILDING counts — the Ancient of War). **Slam**, **War Stomp** and **Howl of Terror** want three, and so do the waves (Shockwave, Carrion Swarm). | 176; warcraft-gym; Creep Lab | `CAST_RULES` in casting.ts, `CREEP_QUORUM` |
-| **A pressed spell is ROLLED for**, not pressed when ready: each has a mean wait over the seconds it could be cast (a Purge 20 s, a Hurl Boulder 17, an Ensnare 110, a Divine Shield 2), and the chance does not grow with the time it has been ready. An AUTOCAST never waits — except Raise Dead, which is one by its row and is rolled for all the same. | Creep Lab | `CREEP_WAIT`, `CreepView.hesitates`, `CREEP_PRESSED` |
-| **Purge and Hurl Boulder go on anybody they may**: the nearest about one time in four, otherwise a draw among all of them. A boulder does NOT look for the hero, whatever the guides say, and a Purge never goes on a **ranged** unit unless it is a summon. | Creep Lab (0 of 234 Purges) | `CREEP_PICKS_ANY`, `creepPurgeRefused` |
+| **Most pressed spells ANSWER A BLOW**: at each blow that lands on the caster or a camp-mate it may cast at whoever landed it, a chance per spell (Purge one in three, Hurl Boulder one in eight, Entangling Roots one in ten). A few also open the fight, at the first enemy to come up: Cyclone nearly always, Purge and Shockwave half the time, Firebolt, Hurl Boulder and Roots never. A caster nobody's side is hitting throws nothing. | Creep Lab `--blows` (100 of 114 casts within 0.13 s of a blow by their target, 13 of the rest openers) | `CREEP_ANSWERS`, `SimWorld.creepProvoked`, `CreepCaster.answerProvoked` |
+| **All the map's creeps share ONE cast clock**: after any of those casts, no creep anywhere presses another for a second. Two camps fought at once get half as many each. | Creep Lab (1,285 casts: 18 came within 0.75 s of another creep's, where chance would have put about 490) | `CREEP_CAST_LOCK` |
+| **The other pressed spells are ROLLED for**, a mean wait each over the seconds they could be cast (an Ensnare 110, a Devour 17, a Divine Shield 2); the chance does not grow with the time one has been ready. An AUTOCAST never waits — except Raise Dead, which is one by its row and is rolled for all the same. | Creep Lab | `CREEP_WAIT`, `CreepView.hesitates`, `CREEP_PRESSED` |
+| **A Hurl Boulder does NOT look for the hero**, whatever the guides say: it goes on whoever struck. A Purge never goes on a **ranged** unit unless it is a summon, and a Cripple only on one. | Creep Lab (0 of 234 Purges on a ranged unit, 24 of 24 Cripples) | `creepPurgeRefused`, `CREEP_AIMS_AT_RANGED` |
 | **A victim kept out of reach is let go** for an enemy within it, focus or no focus, after 0.3 s. With nobody else in reach the creep goes after him. | Creep Lab | `victimAwayT`, `CREEP_LETS_GO` |
 | **Parasite** goes on the nearly dead (35 % and under), **Cyclone** on somebody at 85 % or more, **Charm** at 90 % or more, **Rejuvenation** on a body at 35 % and under. | Creep Lab (95 of 95) | `CREEP_AIMS_AT_LIFE` |
 | A creep **structure** casts (the Forgotten One's tentacles), and a **Goblin Sapper** or a Clockwerk Goblin runs at whoever comes inside its acquisition. | Creep Lab | `canAct`, `SimWorld.sapperPrey` |
@@ -389,8 +391,8 @@ so `resolveCast` throws it like any other unit-target spell with a missile, and 
 already flies a missile on its `Stand` clip (`missileSequence`).
 
 **When a creep presses these** is `src/ai/creeps.ts` plus the sourced rules in `CAST_RULES`.
-Hurl Boulder's there is `heroMana`, which is a COMPUTER PLAYER's golem now: a creep's throws at anybody
-(`CREEP_PICKS_ANY`, measured). The guides it came from: "The Golem will prioritize to target hero units that are
+Hurl Boulder's there is `heroMana`, which is a COMPUTER PLAYER's golem now: a creep's throws at
+whoever struck (`CREEP_ANSWERS`, measured). The guides it came from: "The Golem will prioritize to target hero units that are
 attacking it" (warcraft3.info 176) plus "often prioritizing Heroes or casting units" (the
 Wowpedia summary) — and that second rung is deliberately NOT given to Storm Bolt, whose own
 source says heroes and nothing else.
@@ -434,9 +436,6 @@ as blizzard.j's `MeleeClearExcessUnit` removes "any Neutral Hostile units", stru
 - **Research given to a neutral player unlocks its abilities and nothing else yet**: a stat upgrade
   (`SetPlayerTechResearched(Player(12), 'Rhme', 3)`) does not reach the neutral units' damage or armour
   (`sumUpgradeBonuses` asks owner -1). Not measured on the original.
-- The Poison Treant's Entangling Roots came 19 times in the original's two logs and about a third as often in ours,
-  most of the original's with the caster under 31 % life. Whether that is a rule or its fights going worse for
-  it is not settled. Purge is short as well in Reign of Chaos: 46 on the original, 22 to 38 in six plays of ours, though the melee camps match (133 and 117).
 - What the [Creep Lab](../tools/creep-lab/README.md) saw and we do not do: the Barbed Arachnathid burrows
   when hurt and comes up healed; the first swing of a fight comes about a second later than ours; and at
   NIGHT a Footman who walks up to a sleeping camp and stops is fought soon after, where our rule is

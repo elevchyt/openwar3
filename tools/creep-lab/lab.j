@@ -15,6 +15,7 @@
 globals
     constant integer LAB_VERSION = 4
     constant boolean PLACES = @PLACES@ // log where everybody stands, once a second (make-map.mjs --places)
+    constant boolean BLOWS = @BLOWS@ // log every blow of an arena, thrown and landed (make-map.mjs --blows)
     constant integer SLOTS = 20
     constant integer CAMP = 10
     constant integer CAMP_END = 18
@@ -145,6 +146,7 @@ globals
     integer dHead = 0
     integer dTail = 0
 
+    trigger gHurt = null // BLOWS: somebody took damage
     integer pollAt = 0
     integer logLines = 0
     integer logFile = 0
@@ -347,6 +349,9 @@ function SpawnSlot takes integer a, integer k returns nothing
         return
     endif
     call SetUnitUserData(u, s + 1)
+    if BLOWS then
+        call TriggerRegisterUnitEvent(gHurt, u, EVENT_UNIT_DAMAGED)
+    endif
     if k == 0 then
         if IsUnitType(u, UNIT_TYPE_HERO) then
             call SetHeroLevel(u, 10, false)
@@ -1139,6 +1144,25 @@ function OnAttacked takes nothing returns nothing
     endif
 endfunction
 
+// BLOWS: `b` a swing or a shot begins, `B` it lands: whose, and on whom
+function LogBlow takes string kind, unit from, unit on returns nothing
+    local integer d = GetUnitUserData(from) - 1
+    local integer v = GetUnitUserData(on) - 1
+    if d >= 0 and v >= 0 and d / SLOTS == v / SLOTS and aState[d / SLOTS] == 1 then
+        call LogA(kind, d / SLOTS, I2S(ModuloInteger(d, SLOTS)) + "|" + I2S(ModuloInteger(v, SLOTS)))
+    endif
+endfunction
+
+function OnHurt takes nothing returns nothing
+    if GetEventDamage() > 0.0 then
+        call LogBlow("B", GetEventDamageSource(), GetTriggerUnit())
+    endif
+endfunction
+
+function OnSwing takes nothing returns nothing
+    call LogBlow("b", GetAttacker(), GetTriggerUnit())
+endfunction
+
 function OnDeath takes nothing returns nothing
     local unit u = GetTriggerUnit()
     local integer s = GetUnitUserData(u) - 1
@@ -1309,6 +1333,11 @@ function Begin takes nothing returns nothing
     call Hook(EVENT_PLAYER_UNIT_SPELL_EFFECT, function OnEffect)
     call Hook(EVENT_PLAYER_UNIT_ATTACKED, function OnAttacked)
     call Hook(EVENT_PLAYER_UNIT_DEATH, function OnDeath)
+    if BLOWS then
+        call Hook(EVENT_PLAYER_UNIT_ATTACKED, function OnSwing)
+        set gHurt = CreateTrigger()
+        call TriggerAddAction(gHurt, function OnHurt)
+    endif
     call Hook(EVENT_PLAYER_UNIT_SUMMON, function OnSummon)
     call TimerStart(CreateTimer(), 0.05, true, function Poll)
     call TimerStart(CreateTimer(), 30.0, true, function Progress)

@@ -4,30 +4,64 @@ import { CREEP_PRESSED, type SimUnit, type SimWorld } from "../sim/world";
 import { AiCaster, CAST_PERIOD, type CasterView } from "./casting";
 
 /**
- * How long, on average, a creep leaves a spell it COULD press, in seconds, by base code.
+ * The spells a creep presses in ANSWER to somebody, at that somebody: [the chance at each blow that lands
+ * on it or on a camp-mate, the chance as its camp turns on its first enemy].
  *
- * MEASURED on the original 1.30.4 client with the Creep Lab (tools/creep-lab/README.md, "What it
- * showed"): the wait is a dice roll and not a delay. Counted over the seconds a spell was off
- * cooldown with somebody in its range, a Purge came once in 20 s and a Hurl Boulder once in 17, and
- * the chance was the same in the first two seconds as after twenty, and with two bodies in range
- * as with six. An AUTOCAST (Slow, Bloodlust, Heal, Curse) does not wait and is not here.
+ * MEASURED on the original 1.30.4 client with the Creep Lab's `--blows` map (tools/creep-lab/README.md,
+ * "What it showed"), which logs every blow as it lands. The cast goes out within 0.13 s of one, on the
+ * unit that landed it: 18 of 19 Entangling Roots, 26 of 26 Firebolts, 13 of 13 Hurl Boulders, 43 of 56
+ * Purges, and the other 13 Purges before any blow, at the first Footman to come up.
  *
- * The first group is from the camps, many creeps and hundreds of fights. The second is ONE creep of
- * each kind through eight fights (some 150 s of chances), so a figure there is good to about half
- * itself either way; `RARE` is a spell that was not pressed at all in that time.
+ * The chance is counted over the blows that found the spell ready and CREEP_CAST_LOCK open, some 100 a
+ * spell, so a figure is good to about a third of itself either way. Within that they are set so that the
+ * lab's maps, played here, give each spell about the original's number of casts.
+ */
+const CREEP_ANSWERS: Record<string, readonly [blow: number, opening: number]> = {
+  ANch: [0.36, 0], // Charm, of a body as whole as it wants (CREEP_AIMS_AT_LIFE)
+  Aprg: [0.33, 0.5], // Purge
+  AEsh: [0.3, 0], // Shadow Strike
+  AOhw: [0.24, 0], // Healing Wave: at the blow, on whoever is hurt
+  AHdr: [0.22, 0.75], // Life Drain
+  AUfn: [0.18, 0], // Frost Nova
+  AUsl: [0.17, 0.33], // Sleep
+  Acyc: [0.16, 1], // Cyclone, of a body as whole as it wants
+  AUcs: [0.14, 0.6], // Carrion Swarm, Crushing Wave
+  AHtb: [0.14, 0], // Frost Bolt
+  ACtb: [0.12, 0], // Hurl Boulder
+  AOsh: [0.12, 0.5], // Shockwave
+  AOcl: [0.1, 0.33], // Chain Lightning
+  AEer: [0.1, 0], // Entangling Roots
+  ANfb: [0.1, 0], // Firebolt
+  Acri: [0.08, 0], // Cripple, of a ranged unit (CREEP_AIMS_AT_RANGED)
+  AUdc: [0.05, 0], // Death Coil
+  Alsh: [0.3, 0.33], // Lightning Shield, where one stands touching two others and none of the camp
+};
+
+/**
+ * Seconds between any two of those casts by the map's creeps, ALL of them together: they share one clock,
+ * wherever they stand. Of 1,285 such casts 18 came within 0.75 s of another creep's, where chance alone would
+ * have put about 490, and with 45 fights going at once they came one a second, end to end.
+ *
+ * It is why the lab's first, crowded maps had each creep casting so seldom, and why a figure off one of
+ * them says nothing about a camp fought by itself.
+ */
+const CREEP_CAST_LOCK = 1;
+/** Pressed on a clock (CREEP_WAIT) and yet held to the same lock. */
+const CREEP_LOCKED = new Set(["ANfd", "AEmb", "Arej"]);
+
+/**
+ * How long, on average, a creep leaves any OTHER spell it could press, in seconds, by base code: a roll of
+ * the dice and not a delay, on the same client. An AUTOCAST (Slow, Bloodlust, Heal, Curse) does not wait
+ * and is not here.
+ *
+ * Mostly ONE creep of each kind through eight fights (some 150 s of chances), so a figure is good to about
+ * half itself either way; `RARE` is a spell that was not pressed at all in that time.
  */
 const RARE = 200;
 const CREEP_WAIT: Record<string, number> = {
-  Aprg: 20, // Purge
-  ACtb: 17, // Hurl Boulder
-  AHtb: 30, // Frost Bolt
-  AOsh: 27, // Shockwave
-  AUcs: 13, // Carrion Swarm, Crushing Wave
-  AUfn: 20, // Frost Nova
   Arai: 15, // Raise Dead, an autocast by its row and rolled for like the rest (CREEP_PRESSED)
   Acan: 20, // Cannibalize
   Aroa: 3, // Roar: the first of each fight, and so in the camps (Autumn Leaves' Ice Wolves)
-  Alsh: 120, // Lightning Shield: 3 in the whole log
   Aply: 80, // Polymorph
   // Ensnare is the rarest press a camp has: 29 nets in 1,242 tests, with a Trapper or a Tiderunner in
   // two camps of five. On top of its own rule about whom it may go on (creepNetRefused).
@@ -50,28 +84,18 @@ const CREEP_WAIT: Record<string, number> = {
   ANpa: 3, // Parasite, once somebody is hurt enough for it (CREEP_AIMS_AT_LIFE)
   AOsf: 5, // Feral Spirit
   AOwd: 7, // Spawn Tentacle
-  AOhw: 9, // Healing Wave
-  ANch: 11, // Charm
   Auhf: 12, // Unholy Frenzy
   AHwe: 18, // Summon Sea Elemental
-  AHdr: 21, // Life Drain
-  AUsl: 21, // Sleep
   ANwm: 21, // Summon Prawns
-  AOcl: 24, // Chain Lightning
   ANfl: 26, // Forked Lightning
   Ahwd: 28, // Healing Ward
   ACbf: 30, // Breath of Frost
-  AEsh: 32, // Shadow Strike
-  Acyc: 37, // Cyclone
-  ANfb: 38, // Firebolt
   ANin: 47, // Inferno
-  AEmb: 50, // Mana Burn
-  AUdc: 54, // Death Coil
+  AEmb: 1, // Mana Burn: as soon as it was ready, six times in six, with a Sorceress to burn
   AEim: 65, // Immolation
   Apos: 50, // Possession, timed as Devour is: the Ghost's 9 in 440 s
   AOhx: 77, // Hex
-  Acri: 79, // Cripple
-  AEer: 110, // Entangling Roots
+  Arej: 15, // Rejuvenation, once hurt enough (CREEP_AIMS_AT_LIFE)
   ANsi: 175, // Silence
   AHbz: 185, // Blizzard
   AIdc: RARE, // Ray of Disruption
@@ -90,15 +114,6 @@ const CREEP_WAIT: Record<string, number> = {
 const CREEP_WAIT_DEFAULT = 30;
 
 /**
- * The spells that go on anybody they legally may, in place of a preferred target. Same log: with
- * several to choose from, a Purge went on the nearest 43 times in 91 and a Hurl Boulder 24 in 64,
- * twice an even share, and the rest were spread over everyone. That is the nearest one time in
- * four and a draw among all of them otherwise.
- */
-const CREEP_PICKS_ANY = new Set(["Aprg", "ACtb"]);
-const PICKS_NEAREST = 0.27;
-
-/**
  * The share of its life a body must have LEFT for the spell to go on it, [least, most]. Both logs
  * together: 24 Parasites, all on somebody between 14 and 35 % (it is the dying who hatch one); 14
  * Cyclones, none under 87 %; 12 Charms, none under 92 %. The racial units played as creeps say the same of
@@ -111,6 +126,10 @@ const CREEP_AIMS_AT_LIFE: Record<string, readonly [number, number]> = {
   ANch: [0.9, 1],
   Arej: [0, 0.35],
 };
+
+/** Never on a melee body. Every log together has 24 Cripples, on Riflemen, Sorceresses and Gryphon Riders,
+ *  and none on a Footman, though 123 Footmen's blows found it ready: a Purge's rule the other way round. */
+const CREEP_AIMS_AT_RANGED = new Set(["Acri"]);
 
 /**
  * The spells a creep WALKS UP to use, looking for its victim as far as it looks for a fight and not
@@ -162,8 +181,8 @@ const CREEP_SHIELDS_EARLY = new Set(["AHds"]);
  *    rest here is the thread's "their autocast doesn't have to be enabled for AIs", and it is
  *    what puts the frost on a Skeletal Marksman's arrows and the fire on a Burning Archer's.
  *  * DELIBERATE casts — Cyclone, Shockwave, War Stomp, Chain Lightning, Frost Nova, Ensnare,
- *    Raise Dead — are `AiCaster.tryCast` with the creep view, once the fight is on, each left for a
- *    while nobody can call (CREEP_WAIT).
+ *    Raise Dead — are `AiCaster.tryCast` with the creep view, once the fight is on: most in answer to a
+ *    blow (CREEP_ANSWERS), the rest each left for a while nobody can call (CREEP_WAIT).
  *
  * Everything leaves through the sim's own `issueCast`, gated by `castUseError`/`castError` as
  * a click is, so a creep can no more cast through magic immunity than a player can. It runs on
@@ -186,6 +205,8 @@ export class CreepCaster {
   }
 
   tick(dt: number): void {
+    this.view.lock = Math.max(0, this.view.lock - dt);
+    this.answerProvoked();
     this.clock += dt;
     if (this.clock < CAST_PERIOD) return;
     this.clock -= CAST_PERIOD;
@@ -201,6 +222,31 @@ export class CreepCaster {
     if (!this.view.rep) return;
     this.caster.pass();
     this.sappers();
+  }
+
+  /** Let the camp of whoever was struck, or has just turned on somebody, answer it (CREEP_ANSWERS). */
+  private answerProvoked(): void {
+    const { world } = this.view;
+    if (this.view.eager) return;
+    for (const { by, on, blow } of world.creepProvoked) {
+      if (this.view.lock > 0) return;
+      const foe = world.units.get(by);
+      const struck = world.units.get(on);
+      if (!foe || foe.hp <= 0 || !struck) continue;
+      for (const u of world.units.values()) {
+        if (!u.isCreep || u.hp <= 0 || u.asleep || !u.abilities.some((a) => CREEP_ANSWERS[a.code])) continue;
+        if (!world.creepOfCamp(u, struck)) continue;
+        for (const ab of u.abilities) {
+          const chance = CREEP_ANSWERS[ab.code]?.[blow ? 0 : 1];
+          if (!chance || ab.level < 1 || ab.cooldownLeft > 0 || world.creepDice() >= chance) continue;
+          this.view.rep = struck;
+          this.view.answering = true;
+          const cast = this.caster.answer(u, ab.code, foe);
+          this.view.answering = false;
+          if (cast) return; // …and the lock is on (CreepView.order)
+        }
+      }
+    }
   }
 
   /** Kaboom! is a creep Sapper's whole attack, so it is pressed as an attack is: at whoever comes
@@ -223,6 +269,10 @@ export class CreepView implements CasterView {
   readonly player = -1;
   rep: SimUnit | null = null;
   eager = false;
+  /** Seconds until a creep may cast again, whichever it is (CREEP_CAST_LOCK). */
+  lock = 0;
+  /** The cast being chosen answers a blow, and its dice have been rolled (CreepCaster.answerProvoked). */
+  answering = false;
 
   constructor(readonly world: SimWorld, private readonly abilities: AbilityRegistry) {}
 
@@ -251,10 +301,11 @@ export class CreepView implements CasterView {
   refuses(u: SimUnit, code: string, t: SimUnit): boolean {
     const life = CREEP_AIMS_AT_LIFE[code];
     if (life && (t.hp < life[0] * t.maxHp || t.hp > life[1] * t.maxHp)) return true;
+    if (CREEP_AIMS_AT_RANGED.has(code) && !t.weapon?.ranged) return true;
     return this.world.creepNetRefused(u, code, t) || this.world.creepPurgeRefused(u, code, t);
   }
 
-  /** Not yet: see CREEP_WAIT. Drawn from the world's own stream, so a replay and a saved game
+  /** Not yet: see CREEP_ANSWERS and CREEP_WAIT. Drawn from the world's own stream, so a replay and a saved game
    *  roll the same. */
   hesitates(u: SimUnit, code: string): boolean {
     // Animate Dead waits for all the bodies it can raise, six. The lab laid four at the start of a fight and
@@ -263,22 +314,14 @@ export class CreepView implements CasterView {
     // Possession, which spends the caster's own body, is for the Ghost, who has nothing else to cast. The Wraith
     // has Curse beside it and never possessed anybody in 14 fights, with the mana for it all along.
     if (code === "Apos" && u.abilities.some((a) => a.code !== "Apos")) return true;
-    if (this.eager) return false;
+    if (this.eager || this.answering) return false;
+    if (CREEP_ANSWERS[code] || (this.lock > 0 && CREEP_LOCKED.has(code))) return true;
     const wait = CREEP_WAIT[code] ?? CREEP_WAIT_DEFAULT;
     return wait > 0 && this.world.creepDice() < Math.exp(-CAST_PERIOD / wait);
   }
 
   reach(u: SimUnit, code: string, castRange: number): number {
     return CREEP_WALKS_UP.has(code) ? Math.max(castRange, u.weapon?.acquire ?? 0) : castRange;
-  }
-
-  choose(u: SimUnit, code: string, legal: SimUnit[]): SimUnit | null {
-    if (legal.length < 2 || !CREEP_PICKS_ANY.has(code)) return null;
-    if (this.world.creepDice() < PICKS_NEAREST) {
-      const far = (t: SimUnit) => Math.hypot(t.x - u.x, t.y - u.y);
-      return legal.reduce((a, b) => (far(b) < far(a) ? b : a));
-    }
-    return legal[Math.min(legal.length - 1, Math.floor(this.world.creepDice() * legal.length))];
   }
 
   early(code: string): boolean {
@@ -295,8 +338,11 @@ export class CreepView implements CasterView {
 
   order(cmd: Command): boolean {
     switch (cmd.c) {
-      case "cast":
-        return this.world.issueCast(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y);
+      case "cast": {
+        const cast = this.world.issueCast(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y);
+        if (cast && (CREEP_ANSWERS[cmd.code] || CREEP_LOCKED.has(cmd.code))) this.lock = CREEP_CAST_LOCK;
+        return cast;
+      }
       case "autocast":
         return cmd.arm ? this.world.armAutocast(cmd.unitId, cmd.code) : this.world.toggleAutocast(cmd.unitId, cmd.code);
       default:

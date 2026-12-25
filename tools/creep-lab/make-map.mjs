@@ -3,6 +3,7 @@
 //   node tools/creep-lab/make-map.mjs [--out <file.w3x>] [--only 1,2]
 //        [--abils ACpu,ACtb] [--scenes 2,5] [--repeat 5] [--arenas 12]   (a small map for one question)
 //        [--edition roc]   Reign of Chaos: its tables, and a .w3m, the only kind that client opens
+//        [--blows]    also log every blow in the ability arenas, thrown and landed: a small map only, as --places.
 //        [--places]   also log everybody's position once a second in the camps. JASS never frees a string, so a
 //                     long run with it slows to a crawl: for a short map only.
 //
@@ -91,7 +92,7 @@ const edgeY = [-HALF + EDGE.bottom * 128, HALF - EDGE.top * 128];
 const f1 = (n) => n.toFixed(1);
 const cam = [edgeX[0] + 512, edgeY[0] + 256, edgeX[1] - 512, edgeY[1] - 256];
 const fill = {
-  PLACES: args.includes("--places"), ARENAS, COLS, JOBS: jobs.length, PHASES: phases.length, PAIRS: pairs, MINUTES: minutes, STAMP: stamp,
+  PLACES: args.includes("--places"), BLOWS: args.includes("--blows"), ARENAS, COLS, JOBS: jobs.length, PHASES: phases.length, PAIRS: pairs, MINUTES: minutes, STAMP: stamp,
   SPACING: f1(SPACING), GRIDX: f1(-((COLS - 1) / 2) * SPACING), GRIDY: f1(-((ROWS - 1) / 2) * SPACING - 100),
   CAMERA: [cam[0], cam[1], cam[2], cam[3], cam[0], cam[3], cam[2], cam[1]].map(f1).join(", "),
 };

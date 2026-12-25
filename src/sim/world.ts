@@ -5549,6 +5549,11 @@ export class SimWorld {
     this.rngState = (this.rngState * 16807) % 2147483647;
     return (this.rngState - 1) / 2147483646;
   }
+  /** What a creep camp was given to ANSWER in the step just taken, in order: `by` landed a blow on the
+   *  creep `on`, or `on` has just turned on `by` and with it the camp, which was in no fight
+   *  (`blow` false). Read by the creep caster (src/ai/creeps.ts, CREEP_ANSWERS) and forgotten at the
+   *  next step. */
+  creepProvoked: { by: number; on: number; blow: boolean }[] = [];
   /** One draw in [0, 1) for a creep's own decisions (src/ai/creeps.ts), off the match's stream. */
   creepDice(): number {
     return this.rng();
@@ -19809,6 +19814,8 @@ export class SimWorld {
    *    threat to them… the same principal goes for Purge" — a Water Elemental MOVED in among
    *    the creeps is passed over, and "the creep will then use Purge on one of your other
    *    units" (warcraft3.info 176).
+   *    One coming on under an ATTACK-MOVE counts before it has picked its creep: 15 of the original's
+   *    Purges opened the fight, on a Footman still 520 to 640 away.
    *  - Never on a RANGED unit. Of 234 Purges the original's creeps cast in the Creep Lab's camps
    *    none went on the Archmage, the Far Seer, an Archer, a Rifleman or a Sorceress, all of whom
    *    were shooting at the camp, against 64 on the melee heroes (tools/creep-lab/README.md).
@@ -19820,7 +19827,7 @@ export class SimWorld {
   creepPurgeRefused(u: SimUnit, code: string, t: SimUnit): boolean {
     if (!u.isCreep || code !== "Aprg") return false;
     if (t.invulnerable) return true; // legal (targetError), and worth nothing to it
-    if (!this.attackingCreeps(t) || (t.weapon?.ranged && !t.isSummon)) return true;
+    if (!(this.attackingCreeps(t) || t.order === "attackmove") || (t.weapon?.ranged && !t.isSummon)) return true;
     return t.buffs.some((b) => b.group === "lightningshield"
       && (this.units.get(b.sourceId) ?? this.shieldCasters.get(b.sourceId))?.isCreep === true);
   }
@@ -28076,6 +28083,7 @@ export class SimWorld {
   /** The part of a step before the units' turns (`tick`). */
   tickBegin(dt: number): void {
     this.attackersTracked = true; // a world that steps issues its own orders (campHasFighter)
+    this.creepProvoked.length = 0;
     this.elapsed += dt;
     this.stats.tick(dt, this.foodUsedOf); // the score screen's Largest Army sample
     if (this.dawnDusk && !this.timeOfDaySuspended && !this.eclipse) {
@@ -33190,7 +33198,9 @@ export class SimWorld {
     const outer = this.blowKind;
     this.blowKind = splash ? "splash" : ranged ? "missile" : "melee";
     try {
-      return this.applyDamageNow(target, rawDamage, attackerId, attackType, weaponSound, ranged, splash, bashBonus, missed);
+      const dealt = this.applyDamageNow(target, rawDamage, attackerId, attackType, weaponSound, ranged, splash, bashBonus, missed);
+      if (target.isCreep && !this.blowMissed) this.provokeCreep(target, attackerId, true);
+      return dealt;
     } finally {
       this.blowKind = outer;
     }
@@ -37697,7 +37707,9 @@ export class SimWorld {
       // EVENT_UNIT_ACQUIRED_TARGET — the unit picked a target by itself. Raised for a NEW one
       // only: this scan re-confirms the target it already has every ACQUIRE_PERIOD.
       if (this.captureAcquires && u.targetId !== best.id) this.unitNews.push({ kind: "acquired", unit: eventInfo(u), other: eventInfo(best), player: jassOwnerOf(u) });
+      const roused = u.isCreep && !this.creepInFight(u); // the camp's fight begins with this one
       this.issueAttack(u.id, best.id);
+      if (roused) this.provokeCreep(u, best.id, false);
       if (u.isCreep) {
         u.campHelper = false; // saw it with its own eyes, inside its own aggro range
         this.alertCamp(u, best);
@@ -37924,6 +37936,17 @@ export class SimWorld {
   private leavesCampBe(u: SimUnit, t: SimUnit): boolean {
     if (!t.isCreep || this.creepAggroed(t)) return false;
     return !u.neutralPassive || t.asleep;
+  }
+
+  /** Note a blow, or the start of a fight, for the camp's casters (`creepProvoked`). */
+  private provokeCreep(on: SimUnit, byId: number, blow: boolean): void {
+    const by = this.units.get(byId);
+    if (by && this.hostile(on, by)) this.creepProvoked.push({ by: byId, on: on.id, blow });
+  }
+
+  /** Is `u` one of the camp `struck` belongs to, itself included? */
+  creepOfCamp(u: SimUnit, struck: SimUnit): boolean {
+    return u === struck || (u.isCreep && this.sameCamp(u, struck));
   }
 
   /**

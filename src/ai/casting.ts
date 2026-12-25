@@ -547,9 +547,6 @@ export interface CasterView {
   /** How far off a single-target spell looks for its body, where that is not the row's cast range.
    *  The creep caster's too: its Devour is walked up to (creeps.ts CREEP_WALKS_UP). */
   reach?(u: SimUnit, code: string, castRange: number): number;
-  /** Who a single-target spell on an ENEMY goes on, out of everybody it may go on, in place of
-   *  the rule's `prefer`. The creep caster's too; null leaves it to `prefer`. */
-  choose?(u: SimUnit, code: string, legal: SimUnit[]): SimUnit | null;
   /** What an ENEMY is worth to a single-target spell, in place of the shared ladder's answer
    *  (plus/targeting.ts `spellValue`) — a map AI's own, for a map whose fights are not a melee
    *  game's (test-of-balance/spells.ts). Read by the Computer+ caster alone. */
@@ -566,17 +563,38 @@ export class AiCaster {
    *  reading of "attacked" there is. */
   private lastHp = new Map<number, number>();
 
+  /** While a cast ANSWERS somebody (`answer`): who, and with which spell. Null between calls. */
+  private answering: { to: SimUnit; code: string } | null = null;
+
   constructor(private readonly view: CasterView) {}
 
-  pass(): void {
+  /** Everybody on our side, and every foe of ours that one of them can see. */
+  private sides(): { own: SimUnit[]; foes: SimUnit[] } {
     const own: SimUnit[] = [];
-    let foes: SimUnit[] = [];
+    const foes: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
       if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) own.push(u);
       else if (this.view.hostile(u)) foes.push(u);
     }
-    foes = seenFoes(this.view.world, own, foes);
+    return { own, foes: seenFoes(this.view.world, own, foes) };
+  }
+
+  /** Press `code` at once, at `to`: a creep's answer to whoever struck its camp (CreepCaster). The rules
+   *  are the ordinary pass's; only WHO an enemy spell is aimed at is given. True if it went out. */
+  answer(u: SimUnit, code: string, to: SimUnit): boolean {
+    if (!this.canAct(u) || (this.view.engaged && !this.view.engaged(u))) return false;
+    this.answering = { to, code };
+    try {
+      const { own, foes } = this.sides();
+      return this.tryCast(u, own, foes);
+    } finally {
+      this.answering = null;
+    }
+  }
+
+  pass(): void {
+    const { own, foes } = this.sides();
     for (const u of own) {
       if (!this.canAct(u)) continue;
       this.armAutocasts(u);
@@ -676,6 +694,7 @@ export class AiCaster {
   private tryCard(u: SimUnit, own: SimUnit[], foes: SimUnit[], first: boolean): boolean {
     for (const ab of u.abilities) {
       if (ab.level < 1 || ab.cooldownLeft > 0) continue;
+      if (this.answering && ab.code !== this.answering.code) continue;
       const def = this.view.def(ab.id);
       if (!!(def && CAST_RULES[def.code]?.first) !== first) continue;
       if (!def || def.target === "passive" || (def.autocast && !this.view.byHand?.(u, def.code))) continue;
@@ -766,11 +785,11 @@ export class AiCaster {
     const friendly = fighterBuff || named;
     const reach = this.view.reach?.(u, code, lvl.castRange) ?? lvl.castRange;
     const pool = rule.anyone ? this.others(u, reach) : friendly ? own : foes;
-    const legal: SimUnit[] = [];
     let best: SimUnit | null = null;
     let bestScore = -Infinity;
     for (const t of pool) {
       if (t.building && !friendly) continue; // a building is not who a caster is fighting
+      if (this.answering && !friendly && t !== this.answering.to) continue;
       if (fighterBuff && (t === u || !attacking(t, foes))) continue;
       if (rule.fighterBuff && friendly && buffOnItsWay(u, t, code, own)) continue;
       if (!near(u, t, reach)) continue;
@@ -782,14 +801,12 @@ export class AiCaster {
       if (rule.spares && this.burnsOwn(t, lvl, own)) continue;
       if (this.view.world.castError(u.id, code, t.id) !== null) continue;
       if (this.view.refuses?.(u, code, t)) continue;
-      legal.push(t);
       const s = this.score(u, t, rule.prefer);
       if (s > bestScore) {
         bestScore = s;
         best = t;
       }
     }
-    if (best && !friendly && this.view.choose) return this.view.choose(u, code, legal) ?? best;
     return best;
   }
 
@@ -870,6 +887,7 @@ export class AiCaster {
     let best: { x: number; y: number } | null = null;
     let bestCount = need - 1;
     for (const t of pool) {
+      if (this.answering && !friendly && t !== this.answering.to) continue;
       if (!near(u, t, reach)) continue;
       const hits = wave
         ? this.corridor(u, t, def, lvl, pool, friendly)

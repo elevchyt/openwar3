@@ -123,24 +123,65 @@ function fights(runs, seconds, casterType, code, party) {
   return out;
 }
 
-console.log("\na creep leaves a spell it could press, for a time nobody can call");
+console.log("\na creep answers a blow: with a chance at each, at whoever landed it");
 {
-  // The original's Creep Lab log: one Hurl Boulder per 17 s it was castable, the chance the same
-  // however long the spell had been ready. Ours went off at half a second, every time.
+  // The original's log, blow by blow (tools/creep-lab, --blows): every Hurl Boulder within 0.13 s of a blow
+  // on the caster or its mate, at the one who struck, one blow in twelve or so. Ours rolled by the second.
   const four = (w) => [footman(w, 1090, 1000), footman(w, 1000, 1090), footman(w, 910, 1000), footman(w, 1000, 910)];
   const all = fights(40, 60, "ngst", "ACtb", four);
   const first = all.map((c) => c[0]?.t ?? 60).sort((a, b) => a - b);
   const median = first[20];
-  check(`the first Hurl Boulder comes at no set time (median ${median.toFixed(1)} s, exponential of 17 s: 11.8)`, median > 6 && median < 20, true);
-  check("…now and then almost at once", first[0] < 3, true);
-  check("…and now and then not for half a minute", first[39] > 30, true);
+  check(`the first Hurl Boulder comes at no set time (median ${median.toFixed(1)} s; about three blows a second at 8 %)`, median > 1.5 && median < 7, true);
+  check("…now and then almost at once", first[0] < 1.5, true);
+  check("…and now and then not for a good while", first[39] > 7, true);
   const n = all.reduce((s, c) => s + c.length, 0);
-  check(`about two a minute, not the seven its 8 s cooldown allows (${(n / 40).toFixed(1)})`, n / 40 > 1.5 && n / 40 < 3.6, true);
+  check(`about five a minute, not the seven its 8 s cooldown allows (${(n / 40).toFixed(1)})`, n / 40 > 4 && n / 40 < 6.3, true);
   const on = [0, 0, 0, 0];
   for (const c of all.flat()) on[c.on]++;
   check(`and it is thrown at all of them (${on.join(", ")})`, Math.min(...on) > 0, true);
   const again = fights(3, 60, "ngst", "ACtb", four).map((c) => c.map((k) => k.t.toFixed(2)).join());
   check("the same match rolls the same", again.join("|"), all.slice(0, 3).map((c) => c.map((k) => k.t.toFixed(2)).join()).join("|"));
+
+  // Two Footmen in its reach, one of them only standing there: he is never the one it lands on.
+  const idle = (w) => { const f = [footman(w, 1090, 1000), footman(w, 1000, 1400)]; w.issueHold(f[1].id); return f; };
+  const hit = fights(20, 60, "ngst", "ACtb", (w) => { const f = idle(w); const attack = w.issueAttack.bind(w); w.issueAttack = (id, ...r) => id === f[1].id ? false : attack(id, ...r); return f; }).flat();
+  check(`it goes on the one who strikes (${hit.length}), not the one who stands by`, hit.length > 20 && hit.every((c) => c.on === 0), true);
+  const none = fights(10, 40, "ngst", "ACtb", (w) => { const f = [footman(w, 1090, 1000)]; f[0].paused = true; return f; }).flat();
+  check("with nobody striking, it throws nothing", none.length, 0);
+}
+
+console.log("\nPurge and Entangling Roots come as often as in the original");
+{
+  // [spell, caster, first cast within so many seconds on average, against two Footmen on the caster]
+  const two = (w) => [footman(w, 1090, 1000), footman(w, 910, 1000)];
+  for (const [code, who, most] of [["Aprg", "ngnw", 4], ["AEer", "nenp", 14]]) {
+    const all = fights(40, 60, who, code, two);
+    const avg = all.reduce((s, c) => s + (c[0]?.t ?? 60), 0) / 40;
+    check(`${code}: the first after ${avg.toFixed(1)} s on average (under ${most})`, avg < most, true);
+  }
+}
+
+console.log("\nthe map's creeps share one clock: a cast by one holds every other for a second");
+{
+  nextId = 1;
+  const w = world(20011);
+  const caster = new CreepCaster(w, ABILITIES);
+  const at = [];
+  const issue = w.issueCast.bind(w);
+  let t = 0;
+  w.issueCast = (id, code, ...rest) => { const ok = issue(id, code, ...rest); if (ok && code === "Aprg") at.push({ t, id }); return ok; };
+  const all = [];
+  // Four camps at the four corners of the map, 1200 and more apart.
+  for (const [x, y] of [[400, 400], [1600, 400], [400, 1600], [1600, 1600]]) {
+    const c = creep(w, "ngnw", x, y);
+    const f = [footman(w, x + 90, y), footman(w, x - 90, y)];
+    for (const m of f) w.issueAttack(m.id, c.id, false, true);
+    all.push(c, ...f);
+    c.hp = c.maxHp = 100000;
+  }
+  for (; t < 40; t += 0.05) { caster.tick(0.05); w.tick(0.05); for (const u of all) { u.hp = u.maxHp; u.mana = u.maxMana; } }
+  const gaps = at.slice(1).map((c, i) => c.t - at[i].t);
+  check(`${at.length} Purges by ${new Set(at.map((c) => c.id)).size} creeps, the closest two ${Math.min(...gaps).toFixed(2)} s apart`, at.length > 15 && new Set(at.map((c) => c.id)).size === 4 && Math.min(...gaps) >= 0.95, true);
 }
 
 console.log("\na Purge never goes on a ranged unit");

@@ -40,7 +40,8 @@ it is put back). The log's first line says `edition=roc`.
 For one question, a small map: `--abils ACpu,ACtb` (only those abilities' jobs), `--scenes 2,5` (only
 those scenarios, by their number in `lab.j`), `--repeat 5`, `--arenas 12`. `--places` logs where everybody
 stands once a second in the camps: JASS never frees a string, and after some 750 tests it had slowed the
-original to a quarter of its speed, so it is for short maps. The original draws the same random
+original to a quarter of its speed, so it is for short maps. `--blows` logs every blow of the ability
+arenas, as it is thrown and as it lands: for short maps too. The original draws the same random
 numbers on every start: running the same map twice gives the same casts and adds nothing.
 
 A log is only readable with the `.jobs.json` of the map that wrote it (`stamp=` is checked), so
@@ -114,6 +115,7 @@ Fields are split by `|`; ids are raw integers (the reader decodes them).
 | `I` | the camps: one of the party's swings, by the creep it hit |
 | `G` | the camps: how far each creep is from its post (a `z` after its life: asleep) |
 | `W` | the camps, with `--places`: where everybody stands |
+| `b`, `B` | with `--blows`: a blow is thrown, a blow lands: whose slot, on whose |
 | `D`, `X` | a death, by slot; something odd (`ability added`: this version's unit lacks it) |
 
 A target is a slot (0 the caster, 1–2 friends, 3–9 enemies), `W` an enemy summon, `w` one of ours,
@@ -125,22 +127,26 @@ The original 1.30.4 client, December 2026: the camps (1,242 tests), every creep 
 the racial units played as creeps (1,600 tests). Phases 8 to 11 have not been read yet. OpenWar3 played
 the same map beside it, and its rules are in `src/ai/creeps.ts` and `docs/creeps.md`.
 
-- **A pressed spell is a dice roll.** Counted over the seconds it was off cooldown with somebody in
-  range, a Purge came once in 20 s and a Hurl Boulder once in 17. The chance was the same in the first
-  two seconds as after twenty, and with two bodies in range as with six. Ours went off the moment they
-  were ready: 398 Purges where the original had 133, 306 Hurl Boulders against 82.
+- **A pressed spell answers a blow** (`--blows`, three small maps, 364 tests). Purge, Hurl Boulder, Firebolt,
+  Entangling Roots, Frost Nova, Chain Lightning and a dozen more go out within 0.13 s of a blow landing on the
+  caster or its mate, at whoever landed it, with a chance per blow. Cyclone, Life Drain, Purge, the waves,
+  Sleep and Chain Lightning also open a fight, as the first enemy comes up.
+- **All of Neutral Hostile shares one cast clock.** Those casts come a second apart, whichever arena they
+  are in (18 of 1,285 closer than 0.75 s, where chance would have put about 490), so MANY ARENAS MAKE EVERY CREEP CAST LESS: with 45 a Purge answered one blow
+  in 34, with 8 one in three. Time a spell on a map of eight arenas (`--arenas 8`) or fewer. This page first read
+  the crowded maps as "a dice roll by the second", a Purge in 20 s and a Hurl Boulder in 17, and ours was tuned to that.
 - **An autocast does not wait.** Slow, Heal, Inner Fire, Bloodlust, Frost Armor and Curse go as soon as they
-  can, and ours matched. **Raise Dead is an autocast by its row and rolls like the pressed ones.**
-- **A Purge never goes on a ranged unit** (none of 234). Otherwise it and Hurl Boulder take anybody in
-  reach, the nearest twice as often as an even share. Hurl Boulder does not look for the hero.
+  can, and ours matched. **Raise Dead is an autocast by its row and waits like the rolled ones.**
+- **A Purge never goes on a ranged unit** (none of 234), **a Cripple only on one** (24 of 24). Hurl Boulder
+  does not look for the hero.
 - **Slam, War Stomp and Howl of Terror wait for three** and then go within about a second. No Shockwave or
   Carrion Swarm had fewer than three about its target.
 - **Some want a body in a certain state.** Parasite goes on somebody with 14 to 35 % of its life left (35 of
   35), Cyclone on one with 87 % or more (42 of 42), Charm on one with 92 % or more (12 of 12), and a Druid's
   Rejuvenation on the Druid at 18 to 31 % (6 of 6).
 - **Some are quick**: Divine Shield, Force of Nature, Finger of Pain, Taunt and Feral Spirit within about five
-  seconds. **Some hardly come**: Hex, Cripple, Polymorph, Entangling Roots, Silence and Blizzard once in one to
-  three minutes, **Ensnare** 29 times in all 1,242 camp tests.
+  seconds. **Some hardly come**: Hex, Polymorph, Silence and Blizzard
+  once in one to three minutes, **Ensnare** 29 times in all 1,242 camp tests.
 - **Not once in about three minutes of chances**: Rain of Fire, Breath of Fire, Monsoon, Ray of Disruption,
   Mana Shield, Anti-magic Shell, Invisibility, Flare, Mana Flare. Most were ONE creep through eight fights, so
   read it as "rare".
