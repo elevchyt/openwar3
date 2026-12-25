@@ -163,6 +163,36 @@ console.log("\nthe Ogre Magi Bloodlusts a camp-mate in a fight, and not at rest"
   check("…and the Magi Bloodlusted somebody in the fight", buffIdOn(ogre, "Bblo") || buffIdOn(magi, "Bblo"), true);
 }
 
+console.log("\nthe Unbroken Darkweaver's Unholy Frenzy goes on a camp-mate, never on the enemy");
+{
+  // `[ACuf] targs1` is "air,ground,organic": no allegiance flag, so the click is legal on either side.
+  const w = world();
+  const caster = new CreepCaster(w, ABILITIES);
+  const weaver = creep(w, "nubw", 1000, 1000);
+  const ogre = creep(w, "nogr", 1100, 1000);
+  const f = footman(w, 1400, 1000);
+  const worn = new Set();
+  for (let i = 0; i < 8 * 20; i++) {
+    caster.tick(0.05); w.tick(0.05);
+    f.hp = Math.max(f.hp, 300);
+    for (const u of [weaver, ogre, f]) if (buffIdOn(u, "BUhf")) worn.add(u.id);
+  }
+  check("only the Ogre in the fight is frenzied", [...worn], [ogre.id]);
+
+  const w2 = world();
+  const caster2 = new CreepCaster(w2, ABILITIES);
+  const alone = creep(w2, "nubw", 1000, 1000);
+  const f2 = footman(w2, 1300, 1000);
+  let any = false;
+  for (let i = 0; i < 8 * 20; i++) {
+    caster2.tick(0.05); w2.tick(0.05);
+    f2.hp = Math.max(f2.hp, 300);
+    any ||= buffIdOn(f2, "BUhf") || buffIdOn(alone, "BUhf");
+  }
+  check("(the press on the Footman is legal)", w2.castError(alone.id, "Auhf", f2.id), null);
+  check("…and alone against him it frenzies nobody", any, false);
+}
+
 console.log("\nthe Forest Troll Trapper Ensnares what ENTERS its reach, not what was already there");
 {
   // warcraft3.info 176: "Ensnare is cast on non-hero units that enter the creep's cast range…

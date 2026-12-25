@@ -224,6 +224,11 @@ interface CastRule {
    *  than by whose side it is on — Dark Conversion's villagers are a PASSIVE ally of Mal'Ganis
    *  (Human06's `SetPlayerAllianceBJ( Player(6), ALLIANCE_PASSIVE, true, Player(8) )`). */
   anyone?: boolean;
+  /** A buff for one of the caster's OWN side that is swinging at an enemy, never the caster
+   *  itself — for a row whose `targs1` names no allegiance, which `friendlySpell` would
+   *  otherwise read as aimed at the enemy. A row that names `enemy` (a map's re-aimed copy)
+   *  is still aimed there. */
+  fighterBuff?: boolean;
 }
 
 /**
@@ -300,8 +305,11 @@ const CAST_RULES: Record<string, CastRule> = {
   // "~Sleep - Cast while in combat, seems to prefer non heroes."
   AUsl: { when: "engaged", prefer: "nonhero" },
   // "~Unholy Frenzy -" — no trigger recorded. It is cast on an ALLY and costs that ally
-  // health, so it wants a fight to be worth it (class default would say the same).
-  Auhf: { when: "engaged" },
+  // health, so it wants a fight to be worth it. `[Auhf] targs1` is "air,ground,organic", with no
+  // allegiance flag, so without `fighterBuff` it went on the ENEMY: a camp's Darkweaver
+  // (`[ACuf]`) gave the player attacking it +75 % attack speed. Computer+ has the same rule
+  // (`friendlyAim`, plus/casting.ts).
+  Auhf: { when: "engaged", fighterBuff: true },
   // "~Anti-magic Shell -" — no trigger recorded; a shield is for a unit under fire.
   Aams: { when: "engaged" },
   // "~Doom -" is not in the thread at all, but is the same single-target enemy curse as its
@@ -727,13 +735,15 @@ export class AiCaster {
     own: SimUnit[],
     foes: SimUnit[],
   ): SimUnit | null {
-    const friendly = friendlySpell(def);
+    const fighterBuff = !!rule.fighterBuff && !targetFlagSet(def.targetFlags).has("enemy");
+    const friendly = fighterBuff || friendlySpell(def);
     const pool = rule.anyone ? this.others(u, lvl.castRange) : friendly ? own : foes;
     const reach = lvl.castRange;
     let best: SimUnit | null = null;
     let bestScore = -Infinity;
     for (const t of pool) {
       if (t.building && !friendly) continue; // a building is not who a caster is fighting
+      if (fighterBuff && (t === u || !attacking(t, foes))) continue;
       if (!near(u, t, reach)) continue;
       if (!rule.restack && this.alreadyOn(t, lvl)) continue;
       if (rule.when === "hurtAlly" && t.hp / Math.max(1, t.maxHp) > (rule.hp ?? HURT)) continue;
@@ -1095,6 +1105,11 @@ export function treeSpots(
   }
   out.sort((a, b) => a.d - b.d);
   return out.map(({ x, y }) => ({ x, y }));
+}
+
+/** Is `t` swinging at one of `foes` right now? */
+function attacking(t: SimUnit, foes: SimUnit[]): boolean {
+  return t.targetId !== null && t.order !== "cast" && foes.some((f) => f.id === t.targetId);
 }
 
 /** Hull-to-hull, the way every range in the sim is measured. */

@@ -379,6 +379,11 @@ map script's or a creep camp's plants Healing Wards and Stasis Traps only.
 **Absorb Mana** (`Aabs`) is there by the same call: free, with no cooldown and derived as a heal, it
 had a Destroyer draining its own army over and over. Devour Magic is still cast.
 
+**Unholy Frenzy** (`Auhf`) goes on one of the caster's own that is swinging at an enemy, never on the
+caster itself and never on the enemy (`fighterBuff`). Its row names no allegiance, so a Necromancer
+or a creep camp's Darkweaver used to speed up whoever it was fighting. A map's copy that names
+`enemy` is still aimed there.
+
 ### Verifying it
 
 [`tools/tests/ai-casting-test.cjs`](../tools/tests/ai-casting-test.cjs) (`pnpm sim:test`) drives the chooser

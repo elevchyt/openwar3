@@ -58,6 +58,9 @@ for (const d of [
   ability({ code: "AUdp", target: "unit", targetFlags: ["ground", "friend", "organic"], levelData: [lvl({ castRange: 600 })] }),
   // Absorb Mana (the Destroyer) — `targs1 = player,vuln,invu`, Rng1 900, no cost and no cooldown.
   ability({ code: "Aabs", target: "unit", targetFlags: ["player", "vuln", "invu"], levelData: [lvl({ castRange: 900, data: [0, 99999, ...new Array(7).fill(NaN)] })] }),
+  // Unholy Frenzy — `targs1 = air,ground,organic`, no allegiance flag; and a map's re-aimed copy.
+  ability({ code: "Auhf", target: "unit", targetFlags: ["air", "ground", "organic"], levelData: [lvl({ castRange: 500, cost: 50, cooldown: 1, duration: 45, buffs: ["BUhf"] })] }),
+  ability({ id: "A000", code: "Auhf", target: "unit", targetFlags: ["air", "ground", "organic", "enemies"], levelData: [lvl({ castRange: 500, cost: 50, cooldown: 1, duration: 45, buffs: ["BUhf"] })] }),
   // Heal — an autocast, so the chooser ARMS it rather than aiming it.
   ability({ code: "Ahea", target: "unit", autocast: true, targetFlags: ["air", "ground", "friend", "self", "organic"], levelData: [lvl({ castRange: 250, cost: 5 })] }),
   // Defend — the autocast with a condition (piercing attackers only).
@@ -304,6 +307,31 @@ for (const [mana, want, what] of [
   const { c, log } = ai(w);
   c.pass();
   check("Absorb Mana is never cast", log, []);
+}
+
+// --- Unholy Frenzy: on one of ours that is fighting, never on the enemy ----------------
+{
+  const w = world();
+  const n = caster(w, ["Auhf"], { x: 0, y: 0, typeId: "unec" });
+  const ghoul = add(w, { x: 200, y: 0, typeId: "ugho" });
+  const f = foe(w, { x: 100, y: 0 });
+  check("(the press on the enemy is legal)", w.castError(n.id, "Auhf", f.id), null);
+  const { c, log } = ai(w);
+  c.pass();
+  check("Unholy Frenzy is not cast on the enemy, nor on an idle Ghoul", casts(log), []);
+  ghoul.order = "attack";
+  ghoul.targetId = f.id;
+  c.pass();
+  check("…it goes on the Ghoul once it is swinging", casts(log), [["Auhf", ghoul.id]]);
+}
+{
+  const w = world();
+  const n = caster(w, ["Auhf"], { x: 0, y: 0 });
+  n.abilities[0].id = "A000";
+  const f = foe(w, { x: 100, y: 0 });
+  const { c, log } = ai(w);
+  c.pass();
+  check("a map's copy that names the enemy is still aimed there", casts(log), [["Auhf", f.id]]);
 }
 
 // --- the channel trap: a unit already casting is left alone ---------------------------
