@@ -588,6 +588,13 @@ export interface SimAbility {
    *  See SimWorld.scriptDisabled for what each one stops. */
   disableCount?: number;
   hideCount?: number;
+  /** The cooldown a SCRIPT gave the last cast in place of the row's, and the row's own `Cool` it
+   *  stood in for (startAbilityCooldown). Read through `cooldownOf`, which drops it once the row
+   *  says something else. Absent = the row's. */
+  scriptCooldown?: number;
+  scriptCooldownRow?: number;
+  /** Game time (SimWorld.elapsed) this ability's clock was last started by a cast. Host state. */
+  castAt?: number;
   /** A PERMANENT immolation's own clock: seconds toward its next burn (tickPermanentImmolation).
    *  On the entry because every such ability on a sheet burns by itself. Host state. */
   burnTick?: number;
@@ -4532,6 +4539,29 @@ export const CARRIED_ONTO_SHEET: readonly string[] = ["Ashm"];
 export function castCostOf(u: ToggleState, def: AbilityDef, lvl: AbilityLevel): number {
   return switchesOff(u, def.code) ? 0 : lvl.cost;
 }
+/** How soon after a cast a script's `BlzStartUnitAbilityCooldown` still counts as THAT cast's
+ *  cooldown, game seconds. OURS: a map does it on SPELL_EFFECT or off a zero timer, so within a
+ *  step or two of the clock starting. */
+const SCRIPT_COOLDOWN_WINDOW = 0.1;
+/** Passives whose clock really runs (tryReincarnate). Other passive rows carry a `Cool1` that
+ *  nothing counts down — `[Aspo]` Slow Poison 5, `[Aven]` Envenomed Spears 25. */
+const CLOCKED_PASSIVES: ReadonlySet<string> = new Set(["AOre", "ACrn"]);
+/** Reincarnation's cooldown when its row states none. */
+const REINCARNATION_COOLDOWN = 240;
+
+/**
+ * How long this ability goes down for when it is used, seconds; 0 when it has no cooldown. What
+ * the command card prints and measures its sweep against, so it has to be the one the unit GETS:
+ * `lvl` is the rank off the unit's own row (a script's `BlzSetAbilityRealLevelField` shortens
+ * that one: Test of Balance's cooldown rewards), and a map that instead restarts the clock at
+ * each cast (`BlzStartUnitAbilityCooldown`) leaves the row alone and is remembered in
+ * `scriptCooldown`, for as long as the row still says what it said then.
+ */
+export function cooldownOf(ab: SimAbility, def: AbilityDef, lvl: AbilityLevel): number {
+  if (ab.scriptCooldown !== undefined && Math.abs((ab.scriptCooldownRow ?? 0) - lvl.cooldown) < 0.01) return ab.scriptCooldown;
+  if (def.target !== "passive") return lvl.cooldown;
+  return CLOCKED_PASSIVES.has(ab.code) ? lvl.cooldown || REINCARNATION_COOLDOWN : 0;
+}
 /** What a toggle's state is read off, on a SimUnit and a renderer's copy of one alike. */
 type ToggleState = { immolation: string; buffs: ReadonlyArray<{ kind: BuffKind }> };
 /** Would pressing `code` now switch a running toggle OFF — Immolation's or Mana Shield's free half? */
@@ -7056,7 +7086,7 @@ export class SimWorld {
     const stash = this.stashOf(player);
     stash.gold -= price.gold;
     stash.lumber -= price.lumber;
-    ab.cooldownLeft = lvl?.cooldown || 0;
+    this.startCooldown(ab, lvl?.cooldown || 0);
     this.applySpellEffect(ab.code, 1, shop, { targetId: 0, x, y, onBehalfOf: { owner: player, team: patron.team } }, def);
     return true;
   }
@@ -18341,7 +18371,26 @@ export class SimWorld {
    *  says (a map's own cooldown rules — Test of Balance's on-hit items start theirs by hand). */
   startAbilityCooldown(unitId: number, abilId: string, seconds: number): void {
     const ab = this.units.get(unitId)?.abilities.find((a) => a.id === abilId);
-    if (ab) ab.cooldownLeft = Math.max(0, seconds);
+    if (!ab) return;
+    // Straight after a cast this IS the ability's cooldown, and so is a start from ready on a row
+    // with none of its own; any other call only moves a clock already running (a reward taking a
+    // third off what is left, a swap putting a spell's remainder back). See `cooldownOf`.
+    const row = this.abilityDefOf(ab)?.levelData;
+    const own = row?.[Math.min(ab.level, row.length) - 1]?.cooldown ?? 0;
+    const justCast = ab.castAt !== undefined && this.elapsed - ab.castAt <= SCRIPT_COOLDOWN_WINDOW;
+    if (seconds > 0 && (justCast || (own <= 0 && ab.cooldownLeft <= 0))) {
+      ab.scriptCooldown = seconds;
+      ab.scriptCooldownRow = own;
+    }
+    ab.cooldownLeft = Math.max(0, seconds);
+  }
+
+  /** A cast starts the ability's clock; what a script made of the LAST one is forgotten. */
+  private startCooldown(ab: SimAbility, seconds: number): void {
+    ab.cooldownLeft = seconds;
+    ab.castAt = this.elapsed;
+    delete ab.scriptCooldown;
+    delete ab.scriptCooldownRow;
   }
 
   /** The level-data for a passive ability the unit has learned (by base code), or
@@ -20688,7 +20737,7 @@ export class SimWorld {
     if (ab.cooldownLeft > 0 || u.mana < cost) return false;
     const off = switchesOff(u, def.code); // asked before the effect flips it
     u.mana -= cost;
-    if (!off) ab.cooldownLeft = lvl.cooldown; // the OFF half is no cast (castCostOf)
+    if (!off) this.startCooldown(ab, lvl.cooldown); // the OFF half is no cast (castCostOf)
     // A stand-in PendingCast purely to describe the cast to noteSpell/resolveCast —
     // it is never stored on the unit, so nothing can interrupt or resume it.
     const t = targetId ? this.units.get(targetId) : undefined;
@@ -20927,7 +20976,7 @@ export class SimWorld {
         // charging a second time. The affordability gate above already ran, so we know
         // it's payable here.
         u.mana -= lvl.cost;
-        ab.cooldownLeft = lvl.cooldown;
+        this.startCooldown(ab, lvl.cooldown);
         pc.committed = true;
       }
     }
@@ -20977,7 +21026,7 @@ export class SimWorld {
         return;
       }
       u.mana -= cost;
-      if (!leaving) ab.cooldownLeft = lvl.cooldown;
+      if (!leaving) this.startCooldown(ab, lvl.cooldown);
     }
     pc.fired = true;
     // Casting reveals, the same as attacking ("anything but move or stop"). This runs BEFORE
@@ -34308,7 +34357,7 @@ export class SimWorld {
     const def = ab && this.abilities ? this.abilityDefOf(ab) : undefined;
     if (!ab || !def) return u.isHero && this.tryAnkh(u);
     const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
-    ab.cooldownLeft = lvl.cooldown > 0 ? lvl.cooldown : 240;
+    this.startCooldown(ab, lvl.cooldown > 0 ? lvl.cooldown : REINCARNATION_COOLDOWN);
     // `Ore1` "Reincarnation Delay" — 5 on the hero's row, 7 on the creeps'. See goDown.
     this.goDown(u, def, this.dataOf(lvl, 0, u.isHero ? 5 : 7), u.maxHp, -2);
     return true;

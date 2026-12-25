@@ -15,7 +15,7 @@ const { join } = require("node:path");
 const { existsSync, readFileSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
-const { SimWorld } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
+const { SimWorld, cooldownOf } = require(join(REPO, ".sim-build", "src", "sim", "world.js"));
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { MappedData } = require(join(REPO, "node_modules", "mdx-m3-viewer", "dist", "cjs", "utils", "mappeddata"));
 
@@ -135,6 +135,21 @@ console.log("\na UNIT's own ability");
   check("…and the cast reads it", world.abilityDefOf(pillar.abilities[0]).levelData[0].cost, 22);
   world.startAbilityCooldown(pillar.id, "A0PD", 4);
   check("BlzStartUnitAbilityCooldown sets that unit's clock", pillar.abilities[0].cooldownLeft, 4);
+  // What the command card prints (cooldownOf): the row the unit has, or the clock a script gave the cast.
+  const shown = () => { const ab = pillar.abilities[0]; const d = world.abilityDefOf(ab); return cooldownOf(ab, d, d.levelData[0]); };
+  check("a start that follows no cast is not the ability's cooldown", shown(), 18);
+  world.startCooldown(pillar.abilities[0], 18);
+  check("a cast shows its rewritten row's cooldown", shown(), 18);
+  world.startAbilityCooldown(pillar.id, "A0PD", 12);
+  check("…and a script restarting the clock at the cast shows the script's", shown(), 12);
+  world.elapsed += 2;
+  world.startAbilityCooldown(pillar.id, "A0PD", 5);
+  check("…which a later cut of what is LEFT does not change", shown(), 12);
+  world.setAbilityInstanceField(ref("unit", pillar.id, "A0PD"), "acdn", 1, 9);
+  check("…and a row that says something new takes over", shown(), 9);
+  const passive = (code, cooldown) => cooldownOf({ id: code, code, level: 1, cooldownLeft: 0, autocastOn: false }, ability(code, code, { target: "passive" }), lvl({ cooldown }));
+  check("a passive whose Cool1 nothing counts shows none (Slow Poison)", passive("Aspo", 5), 0);
+  check("…and Reincarnation's, which runs, shows", passive("AOre", 240), 240);
   // Losing the ability loses the changes, as in the game: the copy lives on the entry.
   pillar.abilities = [{ id: "A0PD", code: "Arej", level: 1, cooldownLeft: 0, autocastOn: false }];
   check("a fresh entry of the same ability is the type's again", world.abilityInstanceField(ref("unit", pillar.id, "A0PD"), "Rej1", 2), 400);

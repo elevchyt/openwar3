@@ -150,6 +150,7 @@ export interface CommandButton {
    *  one button in WC3 that answers to both buttons: left casts it now, right flips whether
    *  the unit casts it by itself (issue #106). Absent on everything else. */
   altId?: string;
+  cooldown?: number; // how long the ability goes down for, seconds (0/undefined = none) — the tooltip's corner
   cooldownLeft?: number; // seconds remaining on the ability's cooldown (0/undefined = ready)
   cooldownFrac?: number; // remaining fraction 0..1 (drives the radial sweep)
   count?: number; // corner badge (0/undefined = none) — e.g. a hero's unspent skill points
@@ -1383,6 +1384,10 @@ function sliceTooltipBorder(strip: HTMLCanvasElement): string | null {
   tile(7, BORDER_TILE * 2, BORDER_TILE * 2);
   return out.toDataURL();
 }
+
+/** An ability's whole cooldown as its tooltip prints it: "8s", "7.9s", "180s". One decimal at
+ *  most, and only when it says something, since a map's percentage off a cooldown is rarely whole. */
+const cooldownText = (s: number): string => `${Math.max(0.1, Math.round(s * 10) / 10)}s`;
 
 /** The number on a cooldown sweep — an ability's, an item's, or a shop ware's restock. WC3
  *  counts them all down in WHOLE seconds, and rounds UP, so a fresh 20s cooldown reads "20"
@@ -4838,7 +4843,9 @@ export class GameHud {
       this.costItem("supply", c.food, r.foodMax - r.foodUsed) +
       this.costItem("mana", c.mana ?? 0, sel?.mana ?? 0);
     const cost = costs ? `<div class="hud-tooltip-cost">${costs}</div>` : "";
-    this.setTooltip(`<div class="hud-tooltip-title">${title}</div>${cost}<div class="hud-tooltip-desc">${words.body}</div>`);
+    // The ability's cooldown, small in the top right corner. OURS: the original prints none.
+    const cd = c.cooldown ? `<div class="hud-tooltip-cd">${cooldownText(c.cooldown)}<i></i></div>` : "";
+    this.setTooltip(`${cd}<div class="hud-tooltip-title">${title}</div>${cost}<div class="hud-tooltip-desc">${words.body}</div>`);
   }
   /** The last button's tooltip words, as markup — see showTooltip. */
   private tipWords: {

@@ -53,7 +53,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 24; // 24: a unit carries `diving` (23: a shop that is not a building carries its shelf (22: a projectile carries its shooter's owner, for its team colour (21: a buff carries how much larger it draws its holder (20: a unit carries its caster training's level and a buff the rank it was laid at (19: a unit carries `hideOnMinimap` (18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id))))
+const CODEC_VERSION = 25; // 25: an ability carries the cooldown a script gave its last cast (24: a unit carries `diving` (23: a shop that is not a building carries its shelf (22: a projectile carries its shooter's owner, for its team colour (21: a buff carries how much larger it draws its holder (20: a unit carries its caster training's level and a buff the rank it was laid at (19: a unit carries `hideOnMinimap` (18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id))))
 
 const TWO_PI = Math.PI * 2;
 
@@ -458,9 +458,15 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
     w.u8(a.level);
     // Bit 0 is autocast; bits 1 and 2 are a script's per-unit disable/hide (SimAbility.
     // disableCount/hideCount), so a remote client greys or drops the same button. Only the
-    // STATE crosses — the counter is the authority's.
-    w.u8((a.autocastOn ? 1 : 0) | ((a.disableCount ?? 0) > 0 ? 2 : 0) | ((a.hideCount ?? 0) > 0 ? 4 : 0));
+    // STATE crosses — the counter is the authority's. Bit 3: a script's own cooldown follows
+    // (SimAbility.scriptCooldown), which the client's card prints.
+    const scripted = a.scriptCooldown !== undefined;
+    w.u8((a.autocastOn ? 1 : 0) | ((a.disableCount ?? 0) > 0 ? 2 : 0) | ((a.hideCount ?? 0) > 0 ? 4 : 0) | (scripted ? 8 : 0));
     w.f32(a.cooldownLeft);
+    if (scripted) {
+      w.f32(a.scriptCooldown!);
+      w.f32(a.scriptCooldownRow ?? 0);
+    }
   }
 
   w.u8(s.buffs.length);
@@ -758,6 +764,10 @@ function readUnit(r: Reader): UnitSnapshot {
     if (flags & 2) a.disableCount = 1;
     if (flags & 4) a.hideCount = 1;
     a.cooldownLeft = r.f32();
+    if (flags & 8) {
+      a.scriptCooldown = r.f32();
+      a.scriptCooldownRow = r.f32();
+    }
     s.abilities.push(a);
   }
 

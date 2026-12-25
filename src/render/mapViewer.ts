@@ -27,7 +27,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS, type PathDomain } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -17929,9 +17929,10 @@ export class MapViewerScene {
    *  the bottom row in learn-list order, the ultimate takes column 3. Non-heroes
   /** Tooltip body for a spell button: the per-rank Ubertip, with its `<code,Field>`
    *  placeholders resolved to the real values. The mana cost rides the tooltip's cost
-   *  row (with the game's own ToolTipManaIcon) rather than being prepended here —
-   *  and cooldown is deliberately absent, because classic WC3 never shows it in a
-   *  tooltip (GlobalStrings.fdf has no cooldown label; the radial sweep is the tell). */
+   *  row (with the game's own ToolTipManaIcon) rather than being prepended here. The
+   *  cooldown is not in the body either: classic WC3 never prints one (GlobalStrings.fdf
+   *  has no label for it), so ours stands apart, in the slab's top right corner
+   *  (`CommandButton.cooldown`). */
   private abilityDesc(def: AbilityDef, rank: number): string {
     const raw = def.uberTips[Math.min(rank, def.uberTips.length) - 1] || def.uberTips[0] || "";
     return this.tipText(raw, def, rank);
@@ -18002,7 +18003,8 @@ export class MapViewerScene {
       const ab = unit.abilities.find((a) => a.id === abilityId && a.level >= 1);
       if (!ab) continue;
       if (face !== null && this.toggleIsOn(unit, ab.code, def) !== face) continue;
-      const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
+      const own = ab.def ?? def; // a script may have rewritten THIS unit's copy (SimAbility.def)
+      const lvl = own.levelData[Math.min(ab.level, own.levelData.length) - 1];
       const locked = unit.silenced || unit.stunned || unit.morphT > 0 || this.rts.simView.alreadyHidden(unit, ab.code);
       const broke = unit.mana < castCostOf(unit, def, lvl);
       // Lexicographic in one number: a cooldown is never anywhere near 1e6 seconds.
@@ -18036,6 +18038,7 @@ export class MapViewerScene {
     const { gold, lumber } = world.neutralPrice(shopId, this.localPlayer, ab.id);
     const stash = this.rts!.stashFor(this.localPlayer);
     const onCd = ab.cooldownLeft > 0;
+    const cooldown = lvl ? cooldownOf(ab, def, lvl) : 0;
     // The row asks for 0,0 — and so does every one of the lab's three wares (NeutralUnitFunc
     // [ngsp]/[nzep]/[ngir]), which have already flowed left to right across the top row
     // (pushTrainButtons). The Reveal takes the next free cell by the same rule.
@@ -18055,8 +18058,9 @@ export class MapViewerScene {
       cantAfford: stash.gold < gold || stash.lumber < lumber,
       col, row,
       active: this.rts!.orderMode === "cast" && this.rts!.armedCast?.shopId === shopId,
+      cooldown,
       cooldownLeft: onCd ? ab.cooldownLeft : 0,
-      cooldownFrac: onCd && lvl?.cooldown ? Math.max(0, Math.min(1, ab.cooldownLeft / lvl.cooldown)) : 0,
+      cooldownFrac: onCd && cooldown > 0 ? Math.max(0, Math.min(1, ab.cooldownLeft / cooldown)) : 0,
     }));
   }
 
@@ -18240,7 +18244,9 @@ export class MapViewerScene {
       if (passive && !def.icon) continue;
       // …and the way BACK out of a form toggle is never on the clock (leavesForm): a statue's
       // "Gargoyle Form" is live while the 30 seconds Stone Form started are still running.
-      const onCd = ready.ab.cooldownLeft > 0 && !leavesForm(ready.unit.typeId, def);
+      const comingBack = leavesForm(ready.unit.typeId, def);
+      const onCd = ready.ab.cooldownLeft > 0 && !comingBack;
+      const cooldown = cooldownOf(ready.ab, def, ready.lvl);
       // What THIS press costs — a toggle's OFF half is free (castCostOf), and the wash and the
       // printed price both have to say so or the button reads as one the hero cannot afford.
       const manaCost = castCostOf(ready.unit, def, ready.lvl);
@@ -18307,8 +18313,10 @@ export class MapViewerScene {
         // …and none on a STANCE either: Defend switched on is shown by its `Unart`
         // (BTNDefendStop, via toggleIsOn) — the border would be claiming an autocast it has not got.
         modal: def.autocast && !isStance(def) && ab.autocastOn && techMet,
+        // …and the half of a toggle that starts no clock (leavesForm, switchesOff) prints none.
+        cooldown: comingBack || switchesOff(ready.unit, def.code) ? 0 : cooldown,
         cooldownLeft: onCd ? ready.ab.cooldownLeft : 0,
-        cooldownFrac: onCd && ready.lvl.cooldown > 0 ? Math.max(0, Math.min(1, ready.ab.cooldownLeft / ready.lvl.cooldown)) : 0,
+        cooldownFrac: onCd && cooldown > 0 ? Math.max(0, Math.min(1, ready.ab.cooldownLeft / cooldown)) : 0,
       }));
     }
     // …for a hero that HAS skills to learn. A hero whose `Hero Abilities` list is empty has no

@@ -93,6 +93,15 @@ Decoded from the mounted install (`tools/install.cjs`'s `openInstall` plus mdx-m
 There is **no cooldown icon**, which settles a question you may be tempted to ask: the cost row
 is gold / lumber / stones / mana / supply and nothing else. A spell's cooldown is not on it.
 
+**Ours is therefore not on the cost row** (the developer's request): the seconds and a small glyph
+stand grey in the slab's top right corner (`.hud-tooltip-cd`), on an ability's button and nothing
+else. The number is `cooldownOf` (`src/sim/world.ts`), which the button's sweep is measured against
+too, and it is what this unit GETS. A map shortens a cooldown in two ways: it rewrites the unit's
+own row (`BlzSetAbilityRealLevelField`, Test of Balance's rewards), or it leaves the row alone and
+restarts the clock at each cast (`BlzStartUnitAbilityCooldown`), which shows from the first such
+cast on. Not printed: the free half of a toggle, and a passive's `Cool1` that nothing counts down
+(Slow Poison's 5), Reincarnation's being the one that runs.
+
 ### Why the band is a band and the line is thin
 
 Reading the border tiles' alpha is what makes the geometry make sense:

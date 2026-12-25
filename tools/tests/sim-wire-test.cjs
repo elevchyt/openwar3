@@ -102,7 +102,7 @@ const hero = () => ({
   level: 6, xp: 74000, skillPoints: 2, str: 34, agi: 21, int: 18,
   bonusStr: -2, bonusAgi: 4, bonusInt: 0,
   abilities: [
-    { id: "AOwk", code: "AOwk", level: 3, cooldownLeft: 7.25, autocastOn: false },
+    { id: "AOwk", code: "AOwk", level: 3, cooldownLeft: 7.25, autocastOn: false, scriptCooldown: 12.5, scriptCooldownRow: 20 },
     { id: "AOcr", code: "AOcr", level: 1, cooldownLeft: 0, autocastOn: true },
   ],
   buffs: [
