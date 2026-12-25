@@ -137,6 +137,15 @@ holder's body to stream in, and goes on waiting if there is none to come. A map'
 often such a unit (`umdl` = `none.mdl`). Art used to be stood on the ground after five seconds,
 and an ally's Unholy Frenzy on the dummy behind Test of Balance's Smoke Bomb burned over bare snow.
 
+### An EFFECT object is a buff row too, and a map may redraw it
+
+`EfctID1` names an `[X….]` row (Sentinel's owl is `[XEsn]`), and a map's `war3map.w3h` edits those
+beside the buffs. `AbilityDef.effectId` keeps the row an ability names, and `rebuffAbilities` reads the
+art again once the map's edits are in. Founders of the North makes a woodcutter's axe out of
+Sentinel, redraws the owl as a log (`Substitute.mdx`), and takes the log away with a dummy's Devour
+Magic whose `targs1` names `tree`: an area dispel that lists trees takes an owl off its perch
+(`SimWorld.dispelTrees`), sight and picture both.
+
 ### Carriers — the buff model the holder RIDES
 
 Four buff rows turn the usual relationship round: the model stands on the ground at the

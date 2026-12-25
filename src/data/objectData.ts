@@ -29,7 +29,7 @@ import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { PrimaryAttribute, toArmorType, toAttackType, toMoveType, toPrimaryAttribute, toRegenType, toWeaponType } from "./enums";
 import { gameNum } from "./gameplayConstants";
 import { casterNames, casterTips, heroUnitId, placeList, snapArmor, syncPrimaryWeapon, undeclaredSlot, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
-import { emptyAbilityLevel, mdlPath, reReadAbilityBuffArt, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry, type BuffSource } from "./abilities";
+import { emptyAbilityLevel, mdlPath, reReadAbilityBuffArt, reReadAbilityEffectArt, effectIdOf, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry, type BuffSource } from "./abilities";
 import { blankItemDef, type ItemDef, type ItemRegistry } from "./items";
 import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
 import type { TechDef, TechRegistry } from "./techtree";
@@ -936,6 +936,7 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
   const list = (v: Val, lower: boolean): string[] =>
     s(v).split(",").map((x) => (lower ? x.trim().toLowerCase() : x.trim())).filter((x) => x && x !== "_" && x !== "-");
   let buffsChanged = false;
+  let effectChanged = false;
   for (const m of mods) {
     const row = meta.getRow(m.id) as { string(k: string): string | undefined } | undefined;
     if (!row) continue;
@@ -1014,6 +1015,7 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
       // The SUMMONED UNIT — Water Elemental's `Hwe1`, a Feral Spirit's `Osf1`, every "Summoned Unit
       // Type" column in the meta file names this one field.
       case "unitid": if (lvl) lvl.summon = s(m.value).trim(); break;
+      case "efctid": if (m.levelOrVariation <= 1) { def.effectId = effectIdOf(s(m.value)); effectChanged = true; } break;
       case "buffid": if (lvl) { lvl.buffs = list(m.value, false); buffsChanged = true; } break;
       case "tip": def.tips[Math.max(0, m.levelOrVariation - 1)] = trigStr(s(m.value)); break;
       case "ubertip": def.uberTips[Math.max(0, m.levelOrVariation - 1)] = trigStr(s(m.value)); break;
@@ -1039,6 +1041,8 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
   const firstBuff = def.levelData[0]?.buffs[0];
   const source = buffsChanged && registry && firstBuff ? registry.buffSource(firstBuff) : undefined;
   if (source) reReadAbilityBuffArt(def, source);
+  const effect = effectChanged && registry ? registry.buffSource(def.effectId) : undefined;
+  if (effect) reReadAbilityEffectArt(def, effect);
 }
 
 /**
@@ -1137,7 +1141,9 @@ export function applyMapBuffData(registry: AbilityRegistry, w3hBytes: Uint8Array
 }
 
 /**
- * Re-read the buff art of every ability whose FIRST buff is one of `buffIds` (lower-cased).
+ * Re-read the buff art of every ability whose FIRST buff is one of `buffIds` (lower-cased), and
+ * the effect-object art of every ability whose `EfctID` is one — war3map.w3h holds both kinds.
+ * (Founders of the North turns Sentinel's `[XEsn]` owl into a log that marks a chopped tree.)
  * An ability's worn models are read off its buff once, when the ability is built
  * (`AbilityDef.buffFx`) — so a map that re-dresses a STOCK buff, or a custom ability built
  * before its custom buff was known, would go on wearing the old art. A stock ability is
@@ -1149,11 +1155,12 @@ export function rebuffAbilities(registry: AbilityRegistry, buffIds: ReadonlySet<
   let count = 0;
   for (const def of registry.all()) {
     const first = def.levelData[0]?.buffs[0]?.toLowerCase();
-    if (!first || !buffIds.has(first)) continue;
-    const source = registry.buffSource(first);
-    if (!source) continue;
+    const source = first && buffIds.has(first) ? registry.buffSource(first) : undefined;
+    const effect = def.effectId && buffIds.has(def.effectId.toLowerCase()) ? registry.buffSource(def.effectId) : undefined;
+    if (!source && !effect) continue;
     const own = registry.get(def.id) !== registry.base(def.id) ? def : cloneAbilityDef(def);
-    reReadAbilityBuffArt(own, source);
+    if (source) reReadAbilityBuffArt(own, source);
+    if (effect) reReadAbilityEffectArt(own, effect);
     if (own !== def) registry.setCustom(def.id, own);
     count++;
   }

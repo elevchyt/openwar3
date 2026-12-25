@@ -144,6 +144,15 @@ the tile painted there, unless a ramp MODEL stands on it (HiveWE `real_tile_text
 ramp test, so a road up a ramp broke off at its foot and began again at the top (Founders of the
 North). Pinned by `render-ramp-tile-test.cjs`.
 
+### A cave mouth is a cliff tile too
+
+The doodads in the SECOND list of `war3map.doo` (`YCr1`…, `YCc3`: a cave entrance, a dungeon's mouth) are
+set into the cliff in place of its own tiles (`ow3PlaceCliffDoodads`, the viewer patch), so they are
+terrain drawn with a model. Lit as an ordinary model one took the UNITS' light and no fog of war: a
+bright block standing in the grey (Founders of the North). Its model is flagged `ow3Terrain`, and
+`sd.frag` then gives it `cliffs.frag`'s wall fit, the terrain's day/night light and the fog mask, per
+fragment. `mapViewer.fogSpawnedInstances` leaves them alone for the same reason.
+
 ## Glue-screen lighting (issue #105)
 
 The main menu and the campaign backdrops are 3D scenes, and **every glue model carries its own

@@ -146,7 +146,7 @@ console.log("Wisp Harvest (`Awha`) — 5 lumber per 8s, no haul, no felled tree"
   for (let t = 0; t < 16 / 0.05; t++) world.tick(0.05);
   check("lumber is credited without a trip home, 5 every 8s", stash.lumber === 15, `${stash.lumber}`);
   check("…and nothing is ever carried", u.worker.carryLumber === 0, `${u.worker.carryLumber}`);
-  check("…and the tree still stands", world.trees.has(tree.id) && world.trees.get(tree.id).lumber === 50);
+  check("…and the tree still stands", world.trees.has(tree.id) && world.trees.get(tree.id).hp === 50);
   // It works from INSIDE the tree — the trunk's own position, not a spot in front of it.
   check("the wisp works from inside the tree", u.x === tree.x && u.y === tree.y, `${Math.round(u.x - tree.x)},${Math.round(u.y - tree.y)}`);
   // …and it HOLDS STILL there: a wisp bonds to the tree and plays "Stand Lumber", it does not

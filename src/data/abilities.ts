@@ -233,6 +233,12 @@ export interface BuffDef {
   missileArc: number;
 }
 
+/** An `EfctID` cell as ONE effect object's code; the table's blanks are `-` and `_`. */
+export function effectIdOf(cell: string): string {
+  const id = cell.split(",")[0].trim();
+  return id.length === 4 ? id : "";
+}
+
 /** The two rows one buff is read from: its `[B….]` section in the AbilityFunc files (art,
  *  icon, sounds) and in the AbilityStrings files (name, tooltip, editor suffix). A map's
  *  `war3map.w3h` is laid over these as rows of the same shape (objectData.ts). */
@@ -272,6 +278,21 @@ export function reReadAbilityBuffArt(def: AbilityDef, source: BuffSource): void 
   def.buffEffectArt = mdlPath(field("Effectart"));
   def.buffSpecialArt = mdlPath(field("Specialart"));
   def.buffSpecialAttach = field("Specialattach").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+}
+
+/** The EFFECT OBJECT's fields of an ability (`AbilityDef.fxArt` … `fxSound`), re-read off
+ *  whatever rows the `[X….]` its `EfctID1` names now has — `reReadAbilityBuffArt`'s twin, for a
+ *  map that re-dressed an effect object in the same `war3map.w3h` its buffs are in. */
+export function reReadAbilityEffectArt(def: AbilityDef, source: BuffSource): void {
+  const field = (k: string): string => (source.f ? str(source.f, k) : "");
+  def.fxArt = mdlPath(field("Effectart"));
+  def.fxSpecialArt = mdlPath(field("Specialart"));
+  def.fxMissileArt = mdlPath(field("Missileart"));
+  def.fxMissileSpeed = Number(field("Missilespeed")) || 0;
+  def.fxMissileArc = Number(field("Missilearc")) || 0;
+  def.fxTargetArt = mdlPath(field("Targetart"));
+  def.fxLoopSound = field("Effectsoundlooped"); // a LABEL, not a path
+  def.fxSound = field("Effectsound");
 }
 
 /** Per-level numbers pulled from AbilityData's level-indexed columns. */
@@ -505,6 +526,7 @@ export interface AbilityDef {
    *    [XNhs]  Specialart = …\Human\Heal\HealTarget.mdl     (Healing Spray's per-target burst)
    *
    *  `fxLoopSound`/`fxSound` are AbilitySounds.slk LABELS, like `effectSound` — not paths. */
+  effectId: string; // the `EfctID1` code itself (`XEsn`), "" for none
   fxArt: string; // the effect object's Effectart — the field/area model
   fxSpecialArt: string; // its Specialart — the per-target burst (Healing Spray)
   fxMissileArt: string; // its Missileart (the rock a Volcano throws), with the two numbers it flies at
@@ -1794,6 +1816,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
       buffSpecialAttach: buffField(func, str(r, "buffid1"), "Specialattach").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
       // …and the EFFECT OBJECT the `EfctID1` column names (see AbilityDef.fxArt) — read
       // from the same AbilityFunc file through the same helper the buff uses.
+      effectId: effectIdOf(str(r, "efctid1")),
       fxArt: mdlPath(buffField(func, str(r, "efctid1"), "Effectart")),
       fxSpecialArt: mdlPath(buffField(func, str(r, "efctid1"), "Specialart")),
       fxMissileArt: mdlPath(buffField(func, str(r, "efctid1"), "Missileart")),
@@ -1828,6 +1851,9 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   // AbilityRegistry.buff for the two rows whose case the data gets wrong.
   const referenced = new Set<string>();
   for (const def of defs.values()) for (const lvl of def.levelData) for (const b of lvl.buffs) referenced.add(b);
+  // …and every EFFECT OBJECT (`EfctID1`, the `X….` space), so a map's war3map.w3h edit of one has
+  // the install's row to lie over and its ability can be re-read (reReadAbilityEffectArt).
+  for (const def of defs.values()) if (def.effectId) referenced.add(def.effectId);
   const buffs = new Map<string, BuffDef>();
   const sources = new Map<string, BuffSource>();
   for (const id of new Set([...Object.keys(func.map), ...Object.keys(strs.map)])) {
@@ -1950,6 +1976,7 @@ function addUiButton(defs: Map<string, AbilityDef>, id: string, func: MappedData
     fxMissileArt: "",
     fxMissileSpeed: 0,
     fxMissileArc: 0,
+    effectId: "",
     fxTargetArt: "",
     fxLoopSound: "",
     fxSound: "",

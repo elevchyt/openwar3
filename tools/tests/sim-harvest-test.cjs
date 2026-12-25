@@ -462,6 +462,20 @@ console.log("\nthe Goblin Shredder gathers off its own harvest row, not the Ghou
   check("…having taken the whole 50 into its arms, with room to spare",
     shred.worker.carryLumber === 50, `${shred.worker.carryLumber} lumber`);
   check("…so it is still in the forest, not walking a load home", shred.order === "harvest", `order ${shred.order}`);
+
+  // A tree's life IS its wood: an axe does `Har1` "Damage to Tree", so a map that gives its trees
+  // 99 999 life (Founders of the North, war3map.w3b `bhps`) keeps its forest whatever is cut in it,
+  // and one a Flame Strike has half burned has half its chops left.
+  const ever = world.addTree(2560, 2900, 99999, 0);
+  world.issueHarvest(shred.id, "lumber", ever.id);
+  runUntil(world, () => ever.hp <= 99999 - 100, 60);
+  check("a tree with 99 999 life gives wood and stands", world.trees.has(ever.id) && ever.hp <= 99999 - 100 && ever.hp > 99000, `hp ${ever.hp}`);
+  const burnt = world.addTree(2700, 2250, undefined, 0);
+  world.damageTreesInArea(burnt.x, burnt.y, 10, 30);
+  let swings = 0, last = burnt.hp;
+  world.issueHarvest(ghoul.id, "lumber", burnt.id);
+  runUntil(world, () => { if (burnt.hp < last) { swings++; last = burnt.hp; } return !world.trees.has(burnt.id); }, 60);
+  check("a tree burned down to 20 falls to ten of a Ghoul's chops", !world.trees.has(burnt.id) && swings === 10, `${swings} chops, hp ${burnt.hp}`);
 }
 
 // --- SPAM RIGHT-CLICK does not chop faster (issue #155) -------------------------------

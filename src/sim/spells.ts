@@ -33,6 +33,8 @@ export interface EffectOpts {
   delay?: number;
   /** Height above the ground it is played at (Sentinel's owl, `DataC` "Hovering Height"). */
   z?: number;
+  /** A number to end it by before its `life` is out — see SimSpellEffect.key. */
+  key?: number;
 }
 
 export interface SpellApi {
@@ -373,6 +375,14 @@ export interface SpellApi {
    * buff group, which is how "until that unit is dispelled" is expressed.
    */
   revealArea(owner: number, team: number, o: RevealOptions): void;
+  /** A fresh number for a Sentinel's owl: its reveal and its model are ended by it. */
+  perchKey(): number;
+  /** The TREES half of an area dispel. Dispel Magic, Disenchant, Devour Magic and the dispel
+   *  items all name `tree` in `targs1` though none of them harms one, and the only magic a tree
+   *  can hold is a Sentinel: its owl is sent off and the sight it held closes. A row without
+   *  `tree` (`[Adch]`) leaves it alone. Founders of the North depends on it — the
+   *  log over a chopped tree is a re-dressed owl, and a dummy's Devour Magic takes it down. */
+  dispelTrees(def: AbilityDef, x: number, y: number, radius: number): void;
 
   /**
    * Put ONE illusion of `of` on the field beside it, owned by `owner` — the Wand of
@@ -393,6 +403,7 @@ export interface RevealOptions {
   follow?: number; // unit id the circle rides on (0 = a fixed point)
   untilBuffGone?: string; // buff GROUP whose loss ends the reveal early
   delay?: number; // seconds before it opens (a flare is in the air for `Fla2` first)
+  perch?: number; // the key of the owl holding it open from a tree (SpellApi.dispelTrees)
 }
 
 /** What a summon is beyond a unit on a clock (SpellApi.requestSummon). */
@@ -2008,6 +2019,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   Adis: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
     if (def.targetArt) api.emitEffect(def.targetArt, ctx.x, ctx.y, 0);
+    api.dispelTrees(def, ctx.x, ctx.y, lvl.area);
     for (const t of api.unitsInArea(ctx.x, ctx.y, lvl.area)) {
       api.dispel(t);
       if (t.isSummon) api.spellDamage(t, d(lvl, 1, 200), caster.id);
@@ -3733,6 +3745,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const ignoreFriendly = d(lvl, 5, 1) !== 0;
     let life = 0;
     let mana = 0;
+    api.dispelTrees(def, ctx.x, ctx.y, lvl.area || 200);
     for (const t of api.unitsInArea(ctx.x, ctx.y, lvl.area || 200)) {
       if (t.hp <= 0 || !api.admits(def, t)) continue;
       const eaten = t.buffs.filter((b) => {
@@ -4589,6 +4602,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // difference between the three.
   AIdi: (api, caster, def, rank, ctx) => {
     const lvl = lv(def, rank);
+    api.dispelTrees(def, ctx.x, ctx.y, lvl.area || 200);
     if (def.targetArt) api.emitEffect(def.targetArt, ctx.x, ctx.y, 0);
     for (const t of api.unitsInArea(ctx.x, ctx.y, lvl.area || 200)) {
       if (!api.admits(def, t)) continue;
@@ -4945,17 +4959,18 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // click is where the owl goes (SpellApi.treeNear) and the sight opens there, detecting, with
   // the owl sitting DataC "Hovering Height" (275) over it. DataA "In Flight Sight Radius" is
   // the owl's flight out, which this does not model — it is on its perch at once; DataD
-  // "Number of Owls" (1) is one owl a cast.
+  // "Number of Owls" (1) is one owl a cast. A dispel over the tree sends it off (dispelTrees).
   Aesn: (api, caster, def, rank, ctx) => {
     const lvl = lv(def, rank);
     const tree = api.treeNear(caster, ctx.x, ctx.y, (lvl.castRange || 800) + caster.radius);
     if (!tree) return;
     const secs = d(lvl, 4, 300);
-    api.revealArea(caster.owner, caster.team, { x: tree.x, y: tree.y, radius: d(lvl, 1, 900), seconds: secs, detect: true });
+    const key = api.perchKey();
+    api.revealArea(caster.owner, caster.team, { x: tree.x, y: tree.y, radius: d(lvl, 1, 900), seconds: secs, detect: true, perch: key });
     // The owl lands a beat after the sight opens: a tree deep in a grove is in its own fog until
     // then, and an effect played into fog is played to nobody (RtsController.drainFxEffects).
     const owl = def.fxTargetArt || def.fxArt;
-    if (owl) api.emitEffect(owl, tree.x, tree.y, 0, secs, undefined, { z: d(lvl, 2, 275), delay: 0.25 });
+    if (owl) api.emitEffect(owl, tree.x, tree.y, 0, secs, undefined, { z: d(lvl, 2, 275), delay: 0.25, anim: "hold", key });
   },
 
   // Spell Steal (`Asps`, the Blood Elf Spell Breaker) — "Steals a positive buff from an enemy unit

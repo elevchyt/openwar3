@@ -561,7 +561,7 @@ export class Interpreter {
       rt,
       call: (name, args) => this.callFunction(name, args),
       fireEvent: (kind, responses, matches) => this.fireEvent(kind, responses, matches),
-      enterRegionsNow: (u) => this.enterRegionsNow(u),
+      enterRegionsNow: (u) => this.enterRegionsNow(u, true),
       flushHeroEvents: () => {
         const events = this.rt.hooks?.drainHeroEvents?.();
         if (events?.length) this.pumpHeroEvents(events as HeroEvent[]);
@@ -2421,8 +2421,16 @@ export class Interpreter {
    *     after the create, and is filled by the enter trigger's `SetUnitLifePercentBJ(u, 100)`.
    *     Run inside `CreateUnit`, no giant ever grew and every boss walked in 1000 life short.
    *
-   *  Only a registration that has its baseline already (the pump's `regionMembers`) is asked:
-   *  one registered after this unit was made would seed it silently, exactly as the pump does.
+   *  A registration the pump has not measured yet (no `regionMembers`) is asked too when the
+   *  SCRIPT made the unit: the native runs with the registration already standing, so the unit
+   *  came after it whatever the pump knows. That is every unit a map makes in its own
+   *  initialization, before the world has stepped once. Founders of the North (a57) files its
+   *  day merchants, its tavern regulars and its wares' buildings into groups from
+   *  enter-the-map triggers and creates them in `RunInitializationTriggers`: unasked, the
+   *  groups stayed empty, the stalls stood open all night and the Tavern Report pinged nobody.
+   *  The unit is left out of the baseline here; the pump seeds it silently with everybody else.
+   *  For the engine's own newborns (enterNewUnits, which also meets the map's PLACED units on
+   *  the first tick) nothing says which came first, so there the baseline is still required.
    *  The unit's position is written into the pump's own bookkeeping, so the next pump sees it
    *  as standing where it was made (and, if hidden by then, frozen as a member) and does not
    *  fire the crossing a second time. Circles (`unitInRange`) are left to the pump. */
@@ -2462,15 +2470,16 @@ export class Interpreter {
     }
   }
 
-  private enterRegionsNow(u: UnitSnapshot): void {
+  private enterRegionsNow(u: UnitSnapshot, scriptMade = false): void {
     const regs = this.rt.regsFor("enterRegion", "leaveRegion");
     if (!regs.length) return;
     const entered: TriggerReg[] = [];
     for (const reg of regs) {
       const members = this.regionMembers.get(reg);
-      const shape = members && this.regionShape(reg);
-      if (!members || !shape || members.has(u.id) || !inShape(shape, u.x, u.y)) continue;
-      members.add(u.id); // a leave registration counts it a member too, or its first move "left"
+      if (!members && !scriptMade) continue; // no baseline yet, and nothing says which came first
+      const shape = this.regionShape(reg);
+      if (!shape || members?.has(u.id) || !inShape(shape, u.x, u.y)) continue;
+      members?.add(u.id); // a leave registration counts it a member too, or its first move "left"
       if (reg.kind === "enterRegion") entered.push(reg);
     }
     this.regionPos.set(u.id, [u.x, u.y, this.regionGen]);

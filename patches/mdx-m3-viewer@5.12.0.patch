@@ -1966,7 +1966,7 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d656438e14c37a 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..56ae75e86efc1843d5777876ee743cc383ae05b8 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
 @@ -2,6 +2,73 @@
@@ -2052,7 +2052,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
          const scene = instance.scene;
          const camera = scene.camera;
          const textureOverrides = instance.textureOverrides;
-@@ -31,11 +98,142 @@ class BatchGroup {
+@@ -31,11 +98,154 @@ class BatchGroup {
          const shader = handler_1.default.getBatchShader(viewer, skinningType, isHd);
          shader.use();
          const uniforms = shader.uniforms;
@@ -2065,7 +2065,11 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
 +        // (the glue screens have four), and `viewer.frame` advances in `update()`, which every
 +        // render path calls first. `ow3HoistUniforms = false` turns it off so the saving can be
 +        // measured in a real match, the way TerrainCull.enabled and SightStamps.enabled are.
-+        if (shader.ow3Scene !== scene || shader.ow3Frame !== viewer.frame || viewer.ow3HoistUniforms === false) {
++        // …and whether the model is a piece of the TERRAIN (`ow3Terrain`, the map it was cut into:
++        // a cave in a cliff, w3x/map.js ow3PlaceCliffDoodads), which takes the terrain's light.
++        const terrain = model.ow3Terrain || null;
++        if (shader.ow3Scene !== scene || shader.ow3Frame !== viewer.frame || shader.ow3Terrain !== terrain || viewer.ow3HoistUniforms === false) {
++        shader.ow3Terrain = terrain;
 +        shader.ow3Scene = scene;
 +        shader.ow3Frame = viewer.frame;
          gl.uniformMatrix4fv(uniforms['u_VP'], false, camera.viewProjectionMatrix);
@@ -2074,7 +2078,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
 +        // OpenWar3: the scene's day/night light for models (Environment\DNC\*Unit.mdx).
 +        // Only the SD shader declares these; on HD/other shaders the lookup misses and
 +        // the uniform call is a no-op. Scenes without a cycle keep dncEnabled = 0.
-+        const dncUnit = scene.dncUnit;
++        const dncUnit = terrain ? scene.dncTerrain : scene.dncUnit;
 +        if (scene.dncEnabled && dncUnit) {
 +            gl.uniform1f(uniforms['u_dncEnabled'], 1);
 +            gl.uniform3fv(uniforms['u_dncAmbient'], dncUnit.ambient);
@@ -2083,6 +2087,14 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
 +        }
 +        else {
 +            gl.uniform1f(uniforms['u_dncEnabled'], 0);
++        }
++        // OpenWar3: a piece of the terrain dims by the FOG OF WAR as the cliff it stands in does,
++        // fragment by fragment off the same mask (sd.frag). Unit 13 is free here (14 is the
++        // boundary mask, 15 the bones).
++        gl.uniform1f(uniforms['u_terrain'], terrain ? 1 : 0);
++        if (terrain) {
++            terrain.setFogOfWarUniforms(uniforms, 13);
++            gl.activeTexture(gl.TEXTURE0);
 +        }
 +        // OpenWar3: the fixed-function lighting path (scene.ffp; see sd.vert).
 +        const ffp = scene.ffp;
@@ -2196,7 +2208,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
              gl.uniform1f(uniforms['u_hasBones'], 1);
              gl.uniform1i(uniforms['u_boneMap'], 15);
              gl.uniform1f(uniforms['u_vectorSize'], 1 / boneTexture.width);
-@@ -44,24 +242,14 @@ class BatchGroup {
+@@ -44,24 +254,14 @@ class BatchGroup {
          else {
              gl.uniform1f(uniforms['u_hasBones'], 0);
          }
@@ -2223,7 +2235,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
              for (const index of this.objects) {
                  const batch = batches[index];
                  const geoset = batch.geoset;
-@@ -115,6 +303,19 @@ class BatchGroup {
+@@ -115,6 +315,19 @@ class BatchGroup {
              const uvAnims = instance.uvAnims;
              gl.uniform4fv(uniforms['u_vertexColor'], instance.vertexColor);
              gl.uniform1i(uniforms['u_texture'], 0);
@@ -2243,7 +2255,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
              for (const object of this.objects) {
                  const batch = batches[object];
                  const geoset = batch.geoset;
-@@ -123,6 +324,10 @@ class BatchGroup {
+@@ -123,6 +336,10 @@ class BatchGroup {
                  const layerIndex = layer.index;
                  const geosetColor = geosetColors[geosetIndex];
                  const layerAlpha = layerAlphas[layerIndex];
@@ -2254,7 +2266,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
                  if (geosetColor[3] > 0.01 && layerAlpha > 0.01) {
                      const textureIndex = layerTextures[layerIndex];
                      const layerTexture = textures[textureIndex];
-@@ -133,7 +338,7 @@ class BatchGroup {
+@@ -133,7 +350,7 @@ class BatchGroup {
                      gl.uniform2f(uniforms['u_uvTrans'], uvAnim[0], uvAnim[1]);
                      gl.uniform2f(uniforms['u_uvRot'], uvAnim[2], uvAnim[3]);
                      gl.uniform1f(uniforms['u_uvScale'], uvAnim[4]);
@@ -2263,7 +2275,7 @@ index 7fe06bd7314e83b578dc8987e819b08cea287dfb..72e66eb53b79c9bf29db031843d65643
                      let texture = textureOverrides.get(textureIndex);
                      if (!texture) {
                          const replaceable = layerTexture.replaceableId;
-@@ -158,9 +363,17 @@ class BatchGroup {
+@@ -158,9 +375,17 @@ class BatchGroup {
                      else {
                          geoset.bind(shader, layer.coordId);
                      }
@@ -3054,7 +3066,7 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..5bb04d72052f95eafb251871bf58e069f26f9e47 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df63ff1b0a 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -15,18 +15,987 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
@@ -5266,10 +5278,10 @@ index 394717c8138c40ad4b5222f6d54f32c8239771dc..6ad529ce22ea5de7cc02422ef7cd2864
  `;
  exports.default = shader;
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js b/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
-index 235f29101256617d34587316e8f40984a8f95685..d20085e0dbf2594fc97f4da377601cc11e8a4ff3 100644
+index 235f29101256617d34587316e8f40984a8f95685..984e6e82a665237e6adb77eb80ff197bcf71f366 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
 +++ b/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
-@@ -11,12 +11,138 @@ uniform sampler2D u_texture;
+@@ -11,12 +11,153 @@ uniform sampler2D u_texture;
  uniform float u_filterMode;
  uniform bool u_unshaded;
  
@@ -5334,6 +5346,15 @@ index 235f29101256617d34587316e8f40984a8f95685..d20085e0dbf2594fc97f4da377601cc1
 +uniform vec3 u_boundaryLit;    // BoundaryObject, rgb 0..1 — the never-seen black
 +uniform vec3 u_boundaryFogged; // FoggedBoundaryObject, rgb 0..1 — modulates, ×2
 +
++// OpenWar3: this model is a piece of the TERRAIN — a cave mouth cut into a cliff (w3x/map.js
++// ow3PlaceCliffDoodads). It is lit and fogged as the cliff tiles it replaces are (cliffs.frag, whose
++// numbers these are); as an ordinary model it kept full daylight in ground nobody was watching,
++// and stood in the grey as a bright block.
++uniform float u_terrain;
++uniform float u_fogEnabled;
++uniform sampler2D u_fogTexture;
++uniform vec4 u_fogParams;
++
  varying vec2 v_uv;
  varying vec3 v_normal;
  varying vec4 v_color;
@@ -5392,6 +5413,12 @@ index 235f29101256617d34587316e8f40984a8f95685..d20085e0dbf2594fc97f4da377601cc1
 +// ground's own boundary floor takes. Weighting by it rather than cutting at 0.5 is what keeps a
 +// model that straddles the edge from being split by a straight line.
 +vec3 applyBoundaryTint(vec3 rgb, float filterMode) {
++  if (u_terrain > 0.5) { // the terrain's own fog; its mask carries the boundary already
++    if (u_fogEnabled < 0.5) return rgb;
++    float lit = texture2D(u_fogTexture, (v_worldPos.xy - u_fogParams.xy) * u_fogParams.zw).r;
++    vec3 veil = vec3(16.0, 16.0, 32.0) / 255.0 * clamp(lit * 3.0, 0.0, 1.0);
++    return rgb * lit + veil * (1.0 - lit);
++  }
 +  if (u_boundaryEnabled < 0.5) return rgb;
 +  vec2 uv = (v_worldPos.xy - u_boundaryParams.xy) * u_boundaryParams.zw;
 +  vec4 mask = texture2D(u_boundaryTexture, uv);
@@ -5408,7 +5435,7 @@ index 235f29101256617d34587316e8f40984a8f95685..d20085e0dbf2594fc97f4da377601cc1
  
  vec4 getDiffuseColor() {
    vec2 uv = v_uv;
-@@ -30,7 +156,7 @@ vec4 getDiffuseColor() {
+@@ -30,7 +171,7 @@ vec4 getDiffuseColor() {
    // Scale animation
    uv = v_uvScale * (uv - 0.5) + 0.5;
  
@@ -5417,7 +5444,7 @@ index 235f29101256617d34587316e8f40984a8f95685..d20085e0dbf2594fc97f4da377601cc1
    vec4 color = texel * v_color;
  
    // 1bit Alpha
-@@ -43,7 +169,7 @@ vec4 getDiffuseColor() {
+@@ -43,7 +184,7 @@ vec4 getDiffuseColor() {
      discard;
    }
  
@@ -5426,7 +5453,7 @@ index 235f29101256617d34587316e8f40984a8f95685..d20085e0dbf2594fc97f4da377601cc1
  }
  
  void onlyTexCoords() {
-@@ -55,19 +181,32 @@ void onlyNormals() {
+@@ -55,19 +196,34 @@ void onlyNormals() {
  }
  
  void onlyDiffuse() {
@@ -5450,7 +5477,9 @@ index 235f29101256617d34587316e8f40984a8f95685..d20085e0dbf2594fc97f4da377601cc1
 +      // WC3's fixed-function lighting: ambient + diffuse*N·L, clamped per channel.
 +      // v_normal is already world space (the vertex shader skins into world space
 +      // and gl_Position needs no model matrix), so N·L is a plain world-space dot.
-+      float ndotl = max(dot(normalize(v_normal), u_dncLightDir), 0.0);
++      vec3 n = normalize(v_normal);
++      float ndotl = max(dot(n, u_dncLightDir), 0.0);
++      if (u_terrain > 0.5) ndotl = mix(0.16 + 0.07 * ndotl, ndotl, smoothstep(0.35, 0.75, n.z)); // a cliff wall: cliffs.frag
 +      color.rgb *= clamp(u_dncAmbient + u_dncDiffuse * ndotl, 0.0, 1.0);
 +    } else {
 +      float lambertFactor = clamp(dot(v_normal, v_lightDir), 0.0, 1.0);
@@ -5564,7 +5593,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea4
          this.row = row;
      }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f759dae6d4 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..ed757958bf8d44a034eb772edcde5341849f8f2a 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -6003,7 +6032,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
          this.waterBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
          gl.bufferData(gl.ARRAY_BUFFER, waterFlags, gl.STATIC_DRAW);
-@@ -315,6 +550,165 @@ class War3MapViewerMap {
+@@ -315,6 +550,166 @@ class War3MapViewerMap {
          this.cliffModels = await Promise.all(cliffPromisesForReal);
          this.cliffsReady = true;
      }
@@ -6148,6 +6177,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
 +                    if (!resource) {
 +                        return;
 +                    }
++                    resource.ow3Terrain = this; // lit and fogged as the cliff it is cut into (mdx/batchgroup.js)
 +                    const instance = resource.addInstance();
 +                    instance.move([centerX, centerY, 0]);
 +                    instance.rotateLocal(gl_matrix_1.quat.setAxisAngle(gl_matrix_1.quat.create(), [0, 0, 1], angle));
@@ -6169,7 +6199,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
      loadDoodadsAndDestructibles() {
          const mpqFile = this.map.get('war3map.doo');
          if (!mpqFile) {
-@@ -354,11 +748,34 @@ class War3MapViewerMap {
+@@ -354,11 +749,34 @@ class War3MapViewerMap {
                              promise = this.load(mpqFile.name);
                          }
                          else {
@@ -6206,7 +6236,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
                              }
                          });
                      }
-@@ -371,32 +788,8 @@ class War3MapViewerMap {
+@@ -371,32 +789,8 @@ class War3MapViewerMap {
                  console.warn(`Failed to load doodad/destructible ID ${doodad.id}: ${e}`);
              }
          }
@@ -6241,7 +6271,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
          this.doodadsReady = true;
          this.anyReady = true;
      }
-@@ -459,10 +852,6 @@ class War3MapViewerMap {
+@@ -459,10 +853,6 @@ class War3MapViewerMap {
       */
      update() {
          if (this.anyReady) {
@@ -6252,7 +6282,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
              for (const doodad of this.doodads) {
                  doodad.update();
              }
-@@ -471,6 +860,14 @@ class War3MapViewerMap {
+@@ -471,6 +861,14 @@ class War3MapViewerMap {
              }
          }
      }
@@ -6267,7 +6297,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
      /**
       * Render the map.
       */
-@@ -485,6 +882,31 @@ class War3MapViewerMap {
+@@ -485,6 +883,31 @@ class War3MapViewerMap {
              worldScene.renderTranslucent();
          }
      }
@@ -6299,7 +6329,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
      renderGround() {
          if (this.terrainReady) {
              const gl = this.viewer.gl;
-@@ -503,6 +925,8 @@ class War3MapViewerMap {
+@@ -503,6 +926,8 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -6308,7 +6338,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
              gl.uniform2fv(uniforms['u_offset'], this.centerOffset);
              gl.uniform2f(uniforms['u_size'], this.columns, this.rows);
              gl.uniform1i(uniforms['u_heightMap'], 15);
-@@ -527,15 +951,32 @@ class War3MapViewerMap {
+@@ -527,15 +952,32 @@ class War3MapViewerMap {
                  gl.uniform1i(uniforms[`u_tilesets[${i}]`], i);
                  webgl.bindTexture(tilesetTextures[i], i);
              }
@@ -6348,7 +6378,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
              }
              instancedArrays.vertexAttribDivisorANGLE(texturesAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(variationsAttrib, 0);
-@@ -558,11 +999,19 @@ class War3MapViewerMap {
+@@ -558,11 +1000,19 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -6368,7 +6398,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
              gl.uniform1f(uniforms['u_offsetHeight'], this.waterHeightOffset);
              gl.uniform4fv(uniforms['u_maxDeepColor'], this.maxDeepColor);
              gl.uniform4fv(uniforms['u_minDeepColor'], this.minDeepColor);
-@@ -582,7 +1031,14 @@ class War3MapViewerMap {
+@@ -582,7 +1032,14 @@ class War3MapViewerMap {
              gl.vertexAttribPointer(isWaterAttrib, 1, gl.UNSIGNED_BYTE, false, 1, 0);
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 1);
              gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faceBuffer);
@@ -6384,7 +6414,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(instanceAttrib, 0);
          }
-@@ -599,19 +1055,40 @@ class War3MapViewerMap {
+@@ -599,19 +1056,40 @@ class War3MapViewerMap {
              gl.disable(gl.BLEND);
              shader.use();
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -6426,7 +6456,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
              // Set instanced attributes.
              if (!vertexArrayObject) {
                  instancedArrays.vertexAttribDivisorANGLE(attribs['a_instancePosition'], 1);
-@@ -671,6 +1148,86 @@ class War3MapViewerMap {
+@@ -671,6 +1149,86 @@ class War3MapViewerMap {
          const topRight = corners[row + 1][column + 1].layerHeight;
          return bottomLeft !== bottomRight || bottomLeft !== topLeft || bottomLeft !== topRight;
      }
@@ -6513,7 +6543,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,6 +1249,108 @@ class War3MapViewerMap {
+@@ -692,6 +1250,108 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -6622,7 +6652,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-@@ -699,11 +1358,20 @@ class War3MapViewerMap {
+@@ -699,11 +1359,20 @@ class War3MapViewerMap {
          const corners = this.corners;
          const columns = this.columns;
          const rows = this.rows;
@@ -6646,7 +6676,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
                          if (texture === 15) {
                              texture = 1;
                          }
-@@ -712,7 +1380,6 @@ class War3MapViewerMap {
+@@ -712,7 +1381,6 @@ class War3MapViewerMap {
                  }
              }
          }
@@ -6654,7 +6684,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..dd2f4ad0bc89eb228068cbd3275768f7
          // Is this corner blighted?
          if (corner.blight) {
              return this.blightTextureIndex;
-@@ -730,17 +1397,37 @@ class War3MapViewerMap {
+@@ -730,17 +1398,37 @@ class War3MapViewerMap {
      applyModificationTable(dataMap, metadataMap, modificationTable) {
          for (const modificationObject of modificationTable.objects) {
              let row;

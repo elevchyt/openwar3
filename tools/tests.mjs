@@ -268,6 +268,8 @@ export const SUITES = {
     "sim-map-misc-test.cjs",
     "sim-object-skin-test.cjs",
     { file: "sim-custom-buff-test.cjs", data: true },
+    { file: "sim-sentinel-dispel-test.cjs", data: true },
+    "sim-god-mode-test.cjs",
     { file: "video-avi-test.cjs", data: true },
     "sim-map-skin-test.cjs",
     "sim-map-tables-test.cjs",

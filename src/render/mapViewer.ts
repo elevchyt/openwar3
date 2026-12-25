@@ -1028,6 +1028,7 @@ interface W3xMap {
   waterTextures: ArrayLike<unknown>;
   units: unknown[];
   doodads: HideableWidget[];
+  terrainDoodads: HideableWidget[]; // the cave mouths and floors set INTO the cliffs (YCr1 …)
   doodadsReady: boolean;
   unitsReady: boolean;
 }
@@ -2342,7 +2343,7 @@ export class MapViewerScene {
    *  local height above that unit's feet the sim stamped — see followedFxPos. `parented` is
    *  the stronger form of the same idea: the instance hangs off one of that unit's BONES and
    *  so must not be positioned here at all (see spawnEffect's `attach`). */
-  private effects: Array<{ inst: SpawnInstance; t: number; hold?: boolean; follow?: number; zOff?: number; parented?: boolean }> = [];
+  private effects: Array<{ inst: SpawnInstance; t: number; hold?: boolean; follow?: number; zOff?: number; parented?: boolean; key?: number }> = [];
   /** Effects mid-Birth that owe a handoff to their looping Stand — the `"hold"` EffectAnim,
    *  the same shape as `itemBirthing`. */
   private effectBirthing: Array<{ inst: SpawnInstance; standIdx: number; birthEnd: number }> = [];
@@ -3297,6 +3298,8 @@ export class MapViewerScene {
    *  down to a fifth of its life (`SetDestructableLife(gg_dest_LTe1_1140, 0.20 * life)`), and
    *  without this the gate on screen would still have taken all 500. */
   private syncDestructibleToSim(d: MapDestructible): void {
+    const tree = this.simTreeNode(d);
+    if (tree && d.life > 0) tree.hp = d.life;
     const simId = this.destSimByDoo.get(d.id);
     const u = simId !== undefined ? this.rts?.simWorld.units.get(simId) : undefined;
     if (!u) return;
@@ -3323,7 +3326,9 @@ export class MapViewerScene {
       // 4x4Default tree shadows all four 64-unit vision cells it stands on (#43).
       const fp = this.footprintFor(t.pathTex, t.angle);
       const blockRadius = fp ? footprintRadius(fp) || 64 : 64;
-      const tree = world.addTree(t.x, t.y, undefined, blockRadius);
+      // Its own life, which is how long it stands under an axe (SimTree.hp).
+      const life = t.destId !== undefined ? this.destructibleById(t.destId)?.life : undefined;
+      const tree = world.addTree(t.x, t.y, life || undefined, blockRadius);
       this.treeFogRadius.set(fogKey(t.x, t.y), blockRadius);
       if (fp) this.nodeFootprints.set(tree.id, { fp, x: t.x, y: t.y });
       if (t.destId !== undefined) {
@@ -4571,7 +4576,7 @@ export class MapViewerScene {
       interfaceShown: this.interfaceShown,
       userUi: this.userUi,
       userControl: this.userControl,
-      destructibles: this.destructibles.map((d) => [d.id, d.life] as [number, number]),
+      destructibles: this.destructibles.map((d) => [d.id, this.lifeOf(d)] as [number, number]),
       destClips: this.destructibles.flatMap((d) => (d.clip ? [[d.id, d.clip.re, d.clip.at, d.clip.hold] as [number, string, number, boolean]] : [])),
       destFlags: this.destructibles.flatMap((d) =>
         d.id < SCRIPT_DESTRUCTIBLE_BASE && (d.removed || d.invulnerable || d.hidden) ? [[d.id, !!d.removed, !!d.invulnerable, !!d.hidden] as [number, boolean, boolean, boolean]] : []),
@@ -4581,7 +4586,7 @@ export class MapViewerScene {
       // or the body that is its other half in the saved world (restoreScriptDestructibles).
       scriptDestructibles: [...this.scriptDestructibles.values()].map((d): SavedScriptDestructible => ({
         id: d.id, typeId: d.typeId, x: d.x, y: d.y, z: d.z, angle: d.angle, scale: [d.scale[0], d.scale[1], d.scale[2]],
-        variation: this.scriptDestVariation.get(d.id) ?? 0, life: d.life, removed: !!d.removed, invulnerable: !!d.invulnerable, hidden: !!d.hidden,
+        variation: this.scriptDestVariation.get(d.id) ?? 0, life: this.lifeOf(d), removed: !!d.removed, invulnerable: !!d.invulnerable, hidden: !!d.hidden,
         tree: this.simTreeOfDest.get(d.id) ?? -1, body: this.destSimByDoo.get(d.id) ?? -1,
       })),
       nextScriptDestructible: this.nextScriptDestructible,
@@ -4770,7 +4775,10 @@ export class MapViewerScene {
       if (life === undefined) continue;
       const was = beforeDest.get(d.id) ?? 0;
       d.life = life;
-      if (d.isTree) continue;
+      if (d.isTree) {
+        this.syncDestructibleToSim(d); // a save from before a tree's life was its own says 50 for every one
+        continue;
+      }
       if (life <= 0 && was > 0) this.poseDestructibleDead(d);
       else if (life > 0 && was <= 0) this.playDestructibleClip(d, /^stand$/i, false);
     }
@@ -4784,7 +4792,7 @@ export class MapViewerScene {
       if (d.clip) d.clip.at = at;
     }
     // Ground items, corpses and missiles in flight: each wants its model.
-    for (const it of world.items.values()) void this.spawnItemModel(it.id, it.itemId, it.x, it.y);
+    for (const it of world.items.values()) void this.spawnItemModel(it.id, it.itemId);
     for (const c of world.corpses.values()) if (!c.raised) void this.spawnCorpseBody(c.id, c.unitId, c.x, c.y, c.facing);
     for (const p of world.projectiles.values()) {
       if (this.projectileLoading.has(p.id) || !p.art) continue;
@@ -9283,7 +9291,7 @@ export class MapViewerScene {
    *  sequence we just opened on, so a model that is one Birth and nothing else is taken down
    *  the moment its Birth ends instead of holding its last frame for the rest of a flat 2 s.
    *  (The Obsidian Statue's replenish art is four such models; see spells.ts.) */
-  private async spawnEffect(path: string, x: number, y: number, z: number, life = 2.5, anim?: EffectAnim, follow = 0, zOff = 0, attach?: string[]): Promise<void> {
+  private async spawnEffect(path: string, x: number, y: number, z: number, life = 2.5, anim?: EffectAnim, follow = 0, zOff = 0, attach?: string[], key = 0): Promise<void> {
     const map = this.viewer.map;
     if (!map) return;
     let model = this.effectModels.get(path);
@@ -9292,6 +9300,7 @@ export class MapViewerScene {
       this.effectModels.set(path, model);
     }
     if (!model || !this.viewer.map) return;
+    if (key && this.endedFx.delete(key)) return; // called off while its model was loading
     const inst = model.addInstance();
     inst.setScene(map.worldScene);
     // A bone was named and the unit is still standing: hang the model off it and let the
@@ -9345,7 +9354,18 @@ export class MapViewerScene {
       const iv = inst.model?.sequences?.[birth]?.interval;
       if (standIdx >= 0 && iv) this.effectBirthing.push({ inst, standIdx, birthEnd: iv[1] });
     }
-    this.effects.push({ inst, t: life, hold: anim === "hold", follow: follow || undefined, zOff, parented: !!node });
+    this.effects.push({ inst, t: life, hold: anim === "hold", follow: follow || undefined, zOff, parented: !!node, ...(key ? { key } : {}) });
+  }
+
+  /** Keys of effects ended before their model had loaded (SimSpellEffect.end). */
+  private readonly endedFx = new Set<number>();
+
+  /** The sim called a keyed effect off (a dispelled Sentinel's owl): its clock is run out, so the
+   *  next updateEffects plays its Death. One not on screen yet is remembered and never raised. */
+  private endFx(key: number): void {
+    const e = this.effects.find((f) => f.key === key);
+    if (e) e.t = 0;
+    else this.endedFx.add(key);
   }
 
   /** Sim corpses this renderer has bodied (or is loading a body for) — see the corpse pass in
@@ -9377,7 +9397,7 @@ export class MapViewerScene {
 
   /** Spawn the ground model for a dropped item (its own .mdx, its Birth clip and then
    *  its looping Stand) at the item's position. Cached by model path like spell effects. */
-  private async spawnItemModel(itemId: number, itemDefId: string, x: number, y: number): Promise<void> {
+  private async spawnItemModel(itemId: number, itemDefId: string): Promise<void> {
     if (this.itemInstances.has(itemId) || this.itemLoading.has(itemId)) return;
     const def = this.items.get(itemDefId);
     const path = def?.model || "Objects\\InventoryItems\\TreasureChest\\treasurechest.mdx";
@@ -9392,12 +9412,15 @@ export class MapViewerScene {
     this.itemLoading.delete(itemId);
     const map = this.viewer.map;
     // The item may have been picked up while its model was still loading.
-    if (!model || !map || !this.rts?.simView.items.has(itemId) || this.itemInstances.has(itemId)) return;
+    const lying = this.rts?.simView.items.get(itemId);
+    if (!model || !map || !this.rts || !lying || this.itemInstances.has(itemId)) return;
     const inst = model.addInstance();
     inst.setScene(map.worldScene);
-    this.loc3[0] = x;
-    this.loc3[1] = y;
-    this.loc3[2] = this.rts.floorAt(x, y);
+    // Where it lies NOW: taken up and laid somewhere else while the model streamed in, the second
+    // laying found the first still loading and left it to this one.
+    this.loc3[0] = lying.x;
+    this.loc3[1] = lying.y;
+    this.loc3[2] = this.rts.floorAt(lying.x, lying.y);
     inst.setLocation(this.loc3);
     if (def && def.scale !== 1) inst.setUniformScale(def.scale);
     const seqs = inst.model?.sequences ?? [];
@@ -12436,8 +12459,13 @@ export class MapViewerScene {
     return this.nearestDoodadWidget(d.x, d.y, doodads);
   }
 
+  /** Its life now: a standing tree's is spent in the sim (SimTree.hp), everything else's here. */
+  private lifeOf(d: MapDestructible): number {
+    return this.simTreeNode(d)?.hp ?? d.life;
+  }
+
   private snapshotOf(d: MapDestructible): DestructableSnapshot {
-    return { id: d.id, typeId: d.typeId, name: this.westring(d.name), x: d.x, y: d.y, life: d.life, maxLife: d.maxLife, occH: d.occH };
+    return { id: d.id, typeId: d.typeId, name: this.westring(d.name), x: d.x, y: d.y, life: this.lifeOf(d), maxLife: d.maxLife, occH: d.occH };
   }
 
   private destructibleSnapshot(id: number): DestructableSnapshot | null {
@@ -12646,6 +12674,12 @@ export class MapViewerScene {
     this.destructibleDeaths.push(id);
   }
 
+  /** A standing TREE record's node in the sim, where its life is spent. */
+  private simTreeNode(d: MapDestructible): { hp: number } | undefined {
+    const id = this.simTreeOfDest.get(d.id);
+    return id === undefined ? undefined : this.rts?.simWorld.trees.get(id);
+  }
+
   /** Script-planted trees felled in the dark, posed as stumps when next seen (flushPendingFells). */
   private pendingFellWidgets = new Set<HideableWidget>();
 
@@ -12671,7 +12705,7 @@ export class MapViewerScene {
     if (!world || !d.isTree || d.life <= 0 || this.simTreeOfDest.has(d.id)) return;
     const fp = d.pathTex ? this.footprintFor(d.pathTex, d.angle) : null;
     const blockRadius = fp ? footprintRadius(fp) || 64 : 64;
-    const tree = world.addTree(d.x, d.y, undefined, blockRadius);
+    const tree = world.addTree(d.x, d.y, d.life, blockRadius);
     this.treeFogRadius.set(fogKey(d.x, d.y), blockRadius);
     if (fp) this.nodeFootprints.set(tree.id, { fp, x: d.x, y: d.y });
     this.simTreeOfDest.set(d.id, tree.id);
@@ -19820,7 +19854,7 @@ export class MapViewerScene {
     }
     // …and gives it back when that record goes (the raise itself is below the frozen gate).
     if (this.rts?.frozenClient) this.releaseMineWidgets(world);
-    for (const it of this.rts?.drainSnapshotItemSpawns() ?? []) void this.spawnItemModel(it.id, it.itemId, it.x, it.y);
+    for (const it of this.rts?.drainSnapshotItemSpawns() ?? []) void this.spawnItemModel(it.id, it.itemId);
     // died=false: the applier removing an item means "no longer sent" (picked up, or eyes
     // left it) — there is no death burst to play.
     for (const id of this.rts?.drainSnapshotItemRemovals() ?? []) this.removeItemModel(id, false);
@@ -21031,13 +21065,17 @@ export class MapViewerScene {
         // the CONTROLLER's queues, not the sim's — same events where the sim steps, the
         // payload's events on a frozen client, one renderer path either way (item 9c-fx).
         for (const fx of this.rts!.drainFxEffects()) {
+          if (fx.end) {
+            if (fx.key) this.endFx(fx.key);
+            continue;
+          }
           const t = fx.targetId ? world.units.get(fx.targetId) : null;
           const x = t ? t.x : fx.x;
           const y = t ? t.y : fx.y;
           const z = this.rts!.floorAt(x, y);
           // …and it FOLLOWS that unit for as long as it plays: `fx.z` is then a local height
           // above the unit's feet rather than above the ground it was cast on (followedFxPos).
-          void this.spawnEffect(fx.art, x, y, z + (fx.z || 0), fx.life ?? 2, fx.anim, t ? fx.targetId : 0, fx.z || 0, fx.attach);
+          void this.spawnEffect(fx.art, x, y, z + (fx.z || 0), fx.life ?? 2, fx.anim, t ? fx.targetId : 0, fx.z || 0, fx.attach, fx.key);
           // A wave field asked for its shard-fall sound (Blizzard): the WAV lives in
           // the effect model's own folder, so resolve it off the art like a cast sound.
           if (fx.sound) this.sounds?.playSpellSound([fx.art], undefined, { x, y, z });
@@ -21206,7 +21244,15 @@ export class MapViewerScene {
         // birth clip, then flag temporary summons (Water Elemental) so the sim expires them.
         for (const m of world.drainMirrorMissiles()) void this.spawnMirrorMissile(m);
         // --- items on the ground (dropped / creep-dropped) ---
-        for (const it of world.drainItemSpawns()) void this.spawnItemModel(it.id, it.itemId, it.x, it.y);
+        // REMOVALS FIRST: one item may be both within one frame, and it is then lying there. A map
+        // that allows one weapon at a time takes the second straight back out of the belt from
+        // the pickup's own trigger (Founders of the North: `UnitRemoveItemSwapped` under
+        // EVENT_PLAYER_UNIT_PICKUP_ITEM), and `SetItemPosition` lifts and lays in one call. Laid
+        // first, the item kept its old model ("already has one") and the removal then took that
+        // away: an item on the ground with nothing to see. One laid and THEN taken is not on the
+        // ground any more, which spawnItemModel asks.
+        for (const r of world.drainItemRemovals()) this.removeItemModel(r.id, r.died);
+        for (const it of world.drainItemSpawns()) void this.spawnItemModel(it.id, it.itemId);
         // Corpses that were never units — the Graveyard's Create Corpse (world.ts
         // tickGraveyards) — have no death to adopt a model from, so they are bodied here.
         // Read off the corpse map rather than a drain, so a corpse that reaches this machine
@@ -21218,7 +21264,6 @@ export class MapViewerScene {
           void this.spawnCorpseBody(c.id, c.unitId, c.x, c.y, c.facing);
         }
         if (this.corpseBodies.size) for (const id of this.corpseBodies) if (!world.corpses.has(id)) this.corpseBodies.delete(id);
-        for (const r of world.drainItemRemovals()) this.removeItemModel(r.id, r.died);
         // A PowerUp was consumed: play the ability's own effect model on the unit that took
         // it, and sound it. The sound is the model's business first — a tome names no
         // Effectsound at all and carries an SND…AITM event inside AI?mTarget.mdx that
@@ -21715,6 +21760,7 @@ export class MapViewerScene {
     this.orderArrows = [];
     for (const e of this.effects) e.inst.detach();
     this.effects = [];
+    this.endedFx.clear();
     this.effectBirthing = [];
     this.effectModels.clear();
     this.lightning?.clear(); // bolts hold unit ids the next match will reuse
@@ -22196,6 +22242,9 @@ export class MapViewerScene {
       this.mapProps.add(a.inst);
       tintInstance(a.inst as unknown as HideableWidget["instance"]);
     }
+    // The cave mouths cut into the cliffs are TERRAIN: their own shader dims them off the fog mask
+    // (`ow3Terrain`, the viewer patch), so all this pass does is keep the sweep below off them.
+    for (const w of map.terrainDoodads) this.mapProps.add(w.instance);
     const units = map.units as unknown as Array<HideableWidget & { row?: unknown }>;
     for (const w of units) {
       this.mapProps.add(w.instance);

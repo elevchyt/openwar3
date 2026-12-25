@@ -1822,8 +1822,10 @@ export interface SimTree {
   id: number;
   x: number;
   y: number;
-  lumber: number; // remaining lumber a worker can chop before it falls
-  hp: number; // destructible HP — drained by tree-damaging spells (Flame Strike), not by harvest
+  /** The destructable's LIFE, and the only pool a tree has: an axe takes its `Har1` "Damage to
+   *  Tree" off it a chop, a Flame Strike burns the same number down, and a script reads and
+   *  writes it (GetDestructableLife). See TREE_HP. */
+  hp: number;
   // Half-extent of the tree's blocked pathing footprint (world units): 64 for the
   // usual 4x4Default tree, 32 for a 2x2Default one. The fog's line-of-sight blocker
   // is stamped over this square, not over the centre point alone (#43).
@@ -4068,11 +4070,12 @@ const NODE_REPATH_TRIES = 2;
  *  waiting it out is exactly the right move, where a burrow that is FULL will still be full in
  *  four seconds. Each try costs a `parkAndWait` countdown, so this is seconds, not ticks. */
 const MUSTER_TRIES = 8;
-const TREE_LUMBER = 50; // lumber a standard tree yields before falling
-// Tree hit points, separate from lumber: harvesting drains `lumber`, but area
-// spells that list `tree` in Targets Allowed (Flame Strike) burn a tree down by
-// HP. 50 HP, armor "Wood" — DestructableData.slk `ATtr` (Ashenvale Tree Wall),
-// the standard tree destructible; `hp=50`, `targtype=tree`.
+// A tree's life when nobody says otherwise: DestructableData.slk `HP` is 50 on all 27 of the
+// stock trees (`targType=tree`). It is ALSO how much wood is in it, because harvesting is damage:
+// `Ahar`/`Ahrl` DataA is `Har1`, "Damage to Tree" (1 a Peasant's chop, 2 a Ghoul's). The two used
+// to be separate pools with a flat 50 lumber, which no stock map can tell apart — and which cut
+// down the forest of a map that gives its trees 99 999 life so that they stand for ever
+// (Founders of the North, war3map.w3b `bhps`).
 const TREE_HP = 50;
 const TREE_RADIUS = 16; // half a tree's 2×2-cell footprint, for the reach latch
 const DEPOSIT_RANGE = 64; // gap to a depot edge to turn in the load
@@ -4937,6 +4940,9 @@ export interface ItemReveal {
    *  `Fla2` "Effect Delay" 0.8). Neither lights nor detects until it reaches 0; `timeLeft`
    *  starts counting only then. */
   delay: number;
+  /** The key of the Sentinel's owl whose eyes these are (SimSpellEffect.key), 0 for any other
+   *  reveal. It sits on a tree, so a dispel that reaches the tree ends it. */
+  perch: number;
 }
 
 /**
@@ -5024,6 +5030,11 @@ export interface SimSpellEffect {
    *  its four `SNDXAFL1..4` (AnimLookups → Flare1..4 → FlareTarget1..4.wav) are parked at
    *  33, 1100, 2467 and 3467 ms of its one Birth, the flare's whistle, pop and burn. */
   events?: boolean;
+  /** Names this effect so it can be ended early: a later entry with the same `key` and `end` set
+   *  (it carries no art and plays nothing) runs the model's Death. A Sentinel's owl, which a
+   *  dispel takes off its tree (SimWorld.dispelTrees). */
+  key?: number;
+  end?: boolean;
 }
 
 /** A hidden attacker's position, given away to one team for a moment. */
@@ -5742,8 +5753,9 @@ export class SimWorld {
     return out;
   }
 
-  addTree(x: number, y: number, lumber = TREE_LUMBER, blockRadius = 64): SimTree {
-    const tree: SimTree = { id: this.nextNodeId++, x, y, lumber, hp: TREE_HP, blockRadius };
+  /** `life` is the destructable's own (its row's `HP`, a map's edit of it, its placed share). */
+  addTree(x: number, y: number, life = TREE_HP, blockRadius = 64): SimTree {
+    const tree: SimTree = { id: this.nextNodeId++, x, y, hp: life, blockRadius };
     this.trees.set(tree.id, tree);
     return tree;
   }
@@ -26358,7 +26370,7 @@ export class SimWorld {
     },
     emitEffect: (art, x, y, targetId, life, attach, opts) => {
       if (!art) return;
-      const fx: SimSpellEffect = { art, x, y, targetId, z: opts?.z ?? 0, life, ...(attach?.length ? { attach } : {}), ...(opts?.sound ? { sound: true } : {}), ...(opts?.anim ? { anim: opts.anim } : {}), ...(opts?.global ? { global: true } : {}), ...(opts?.events ? { events: true } : {}) };
+      const fx: SimSpellEffect = { art, x, y, targetId, z: opts?.z ?? 0, life, ...(attach?.length ? { attach } : {}), ...(opts?.sound ? { sound: true } : {}), ...(opts?.anim ? { anim: opts.anim } : {}), ...(opts?.global ? { global: true } : {}), ...(opts?.events ? { events: true } : {}), ...(opts?.key ? { key: opts.key } : {}) };
       if (opts?.delay && opts.delay > 0) this.delayedEffects.push({ t: opts.delay, fx });
       else this.spellEffects.push(fx);
     },
@@ -26491,6 +26503,8 @@ export class SimWorld {
     raiseDeadBonus: (caster) => this.upgradeBonuses(caster).raiseLife,
     summonCapMake: (casterId, typeIds, cap, incoming) => this.summonCapMake(casterId, typeIds, cap, incoming),
     revealArea: (owner, team, o) => this.addItemReveal(owner, team, o),
+    perchKey: () => ++this.perchSeq,
+    dispelTrees: (def, x, y, radius) => this.dispelTrees(def, x, y, radius),
     // One copy beside the original, on the spot the summon placer finds for it (`atPoint`
     // false — the wand names no destination, unlike a Mirror Image missile which does).
     createIllusion: (of, owner, team, sourceId, o) => {
@@ -31960,8 +31974,8 @@ export class SimWorld {
     this.dropOtherLoad(w, "lumber"); // the first chip of wood costs it the gold in its hands
     w.carryLumber = Math.min(w.lumberCapacity, w.carryLumber + w.lumberPerChop);
     if (w.damagesTree) {
-      tree.lumber -= w.lumberPerChop;
-      if (tree.lumber <= 0) {
+      tree.hp -= w.lumberPerChop;
+      if (destructableLifeDead(tree.hp)) {
         this.trees.delete(tree.id);
         this.noteFelled(tree); // renderer plays "death" + leaves the stump
         // The tree we were chopping just fell. Pick the next one NOW, from HERE, whether or
@@ -33815,12 +33829,30 @@ export class SimWorld {
     return n;
   }
 
-  addItemReveal(owner: number, team: number, o: { x: number; y: number; radius: number; seconds: number; detect?: boolean; follow?: number; untilBuffGone?: string; delay?: number }): void {
+  addItemReveal(owner: number, team: number, o: { x: number; y: number; radius: number; seconds: number; detect?: boolean; follow?: number; untilBuffGone?: string; delay?: number; perch?: number }): void {
     if (o.radius <= 0 || o.seconds <= 0) return;
     this.itemReveals.push({
       x: o.x, y: o.y, radius: o.radius, owner, team, timeLeft: o.seconds,
       detect: !!o.detect, unitId: o.follow ?? 0, untilBuffGone: o.untilBuffGone ?? "", delay: Math.max(0, o.delay ?? 0),
+      perch: o.perch ?? 0,
     });
+  }
+
+  /** The last key a Sentinel's owl was given (SpellApi.perchKey). */
+  private perchSeq = 0;
+
+  /** See SpellApi.dispelTrees: every Sentinel perched within `radius` of the point is sent off,
+   *  whoever's it is — a dispel over ground takes no side. */
+  private dispelTrees(def: AbilityDef, x: number, y: number, radius: number): void {
+    if (!def.targetFlags.includes("tree")) return;
+    for (let i = this.itemReveals.length - 1; i >= 0; i--) {
+      const r = this.itemReveals[i];
+      if (!r.perch || Math.hypot(r.x - x, r.y - y) > radius) continue;
+      this.itemReveals.splice(i, 1);
+      this.delayedEffects = this.delayedEffects.filter((d) => d.fx.key !== r.perch); // not landed yet
+      // `global`: a model already drawn has to come down whether or not its owner sees the spot now.
+      this.spellEffects.push({ art: "", x: r.x, y: r.y, targetId: 0, z: 0, key: r.perch, end: true, global: true });
+    }
   }
 
   /** Effects a handler asked for LATER (EffectOpts.delay) — a flare's target model, which
@@ -33972,7 +34004,19 @@ export class SimWorld {
 
   private landDamageInner(target: SimUnit, amount: number, attackerId: number, recordHit: boolean, weaponSound = "", raised: DamageBlow | null = null): number {
     if (target.invulnerable) return 0; // Divine Shield / Avatar: immune to damage
-    if (this.godProtected(target)) return 0; // `whosyourdaddy`: the cheater's units take nothing
+    // `whosyourdaddy`: the cheater's units take nothing — and that is ALL the cheat changes about
+    // being hit. The blow still landed on somebody: he is under attack, sees who did it and hits
+    // back. Returned from outright, a hero whose own acquisition range is tiny (Founders of the
+    // North gives its founders 100) stood among the wolves biting him and never raised his sword.
+    // The script's damage events stay quiet, as for any blow that takes no life.
+    if (this.godProtected(target)) {
+      if (amount <= 0) return 0;
+      if (recordHit) this.hits.push({ attackerId, targetId: target.id, weaponSound, x: target.x, y: target.y });
+      this.noteAttacked(target, attackerId);
+      this.revealFoggedAttacker(attackerId, target);
+      this.provoke(target, attackerId);
+      return 0;
+    }
     // The script's DAMAGING event, for a blow that did not come through a path which already
     // raised it before its own reductions (the attack, UnitDamageTarget): a spell's, a splash's,
     // an orb's — damage the engine lands as it is, so its "before resistances" is this amount.

@@ -261,6 +261,32 @@ for (const incremental of [true, false]) {
 }
 RegionDiff.enabled = true;
 
+// --- …and so does one made before the world has stepped ------------------------------------------
+// A map's own initialization registers its triggers and then creates units, all before the first
+// pump. Founders of the North (a57) sorts its merchants and tavern regulars into groups that way.
+// What stood there before the script ran (unit 1) is the baseline and enters nothing.
+console.log('\na unit made during map initialization enters too');
+{
+  const world = [{ id: 1, typeId: 'h001', owner: 0, x: -350, y: -350, facing: 0 }];
+  const interp = buildInterpreter([common, SRC], {
+    hooks: {
+      createUnit: (player, typeId, x, y, facing) => { const id = 100 + world.length; world.push({ id, typeId, owner: player, x, y, facing }); return id; },
+      getUnitX: (id) => world.find((u) => u.id === id)?.x,
+      getUnitY: (id) => world.find((u) => u.id === id)?.y,
+    },
+  });
+  interp.run('InitT', []);
+  const log = () => interp.rt.globals.get('log').s;
+  interp.run('MakeAt', [{ k: 'real', n: -350 }, { k: 'real', n: -350 }]);
+  interp.enterNewUnits(world); // the first tick, as the scene runs it
+  interp.pumpRegions(world.map((u) => ({ ...u })));
+  interp.pumpRegions(world.map((u) => ({ ...u })));
+  check('the created unit enters once, the placed one never', log(), `made;A+${H009};`);
+  world[1].x = 0; world[1].y = 0;
+  interp.pumpRegions(world.map((u) => ({ ...u })));
+  check('…and walks out as any member does', log(), `made;A+${H009};A-${H009};`);
+}
+
 if (failures) {
   console.log(`\n${failures} check(s) failed`);
   process.exit(1);
