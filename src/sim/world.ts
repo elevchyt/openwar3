@@ -798,12 +798,13 @@ export type BuffKind =
   //                 comes off `value`, and the buff goes when the pool does, whatever its
   //                 clock says. See SpellApi.spellDamage, the one seam every spell's damage
   //                 passes through. (The pre-TFT rows `Aams`/`ACam` carry DataC = 0: a
-  //                 different shell entirely — "cannot be targeted by spells" — which this
-  //                 does not model, so a zero pool simply grants nothing.)
+  //                 different shell entirely — "cannot be targeted by spells" — which is
+  //                 `magicImmune` below.)
   | "shield" // Lightning Shield: value = dps dealt to units around the holder, value2 = radius
   | "ethereal" // Banish: value = move-slow fraction; can't attack, immune to physical
   //            damage but takes +66% from Magic/Spells (see u.ethereal, EtherealDamageBonus)
-  | "magicImmune" // TIMED magic immunity — the Anti-magic Potion's 15 seconds (`Aami`, whose
+  | "magicImmune" // TIMED magic immunity — the older Anti-magic Shell's 90 seconds (`Aams`,
+  //                 `ACam`) and the Anti-magic Potion's 15 (`Aami`, whose
   //                 buffs are `Bams,Bam2`). Distinct from `spellAbsorb`: this row carries no
   //                 "Max Damage Absorbed" column at all, so it is the pre-TFT shell that
   //                 cannot be TARGETED by magic rather than the one that soaks a pool. The

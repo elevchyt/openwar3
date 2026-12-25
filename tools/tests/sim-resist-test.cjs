@@ -74,6 +74,39 @@ const near = (a, b, e = 0.05) => Math.abs(a - b) <= e;
   check("…the potion's immunity is gone", !drinker.magicImmune);
 }
 
+// ── The older Anti-magic Shell (`Aams`, `ACam`: DataC 0) is spell immunity for its 90 seconds ────
+for (const id of ["Aams", "ACam"]) {
+  const w = S.world(64, { tech: true });
+  const banshee = spawn(w, "uban", 0, 0, 0, { ...IDLE, mana: 500 });
+  const ghoul = spawn(w, "ugho", 300, 0, 0, IDLE); const bare = spawn(w, "ugho", 300, 100, 0, IDLE);
+  const king = spawn(w, "Hmkg", 500, 0, 1, { isHero: true, ...IDLE });
+  check(`${id}: (a Storm Bolt may be aimed at the Ghoul before it)`, refusal(w, king, ghoul, "AHtb") === null);
+  cast(w, id, banshee, ghoul);
+  run(w, 0.1);
+  const worn = buff(ghoul, "magicImmune", "antimagic");
+  check(`${id}: the Ghoul is spell immune for 90 s, wearing [Bams]`, ghoul.magicImmune && near(worn.timeLeft, 90, 0.2) && worn.buffId === "Bams", JSON.stringify(worn));
+  check("…a Storm Bolt is refused on it", refusal(w, king, ghoul, "AHtb") === "Immunetomagic", refusal(w, king, ghoul, "AHtb"));
+  check("…and so is a friend's Unholy Frenzy, and a second shell", refusal(w, banshee, ghoul, "Auhf") === "Immunetomagic" && refusal(w, banshee, ghoul, id) === "Immunetomagic");
+  const before = [ghoul.hp, bare.hp];
+  cast(w, "AHtc", king, king);
+  run(w, 0.2);
+  check("…a Thunder Clap hurts the Ghoul beside it and not this one", ghoul.hp >= before[0] && bare.hp < before[1], [before, ghoul.hp, bare.hp]);
+  w.dispelUnit(ghoul); w.recomputeStats(ghoul);
+  check("…and a dispel ends it", !ghoul.magicImmune);
+  cast(w, id, banshee, bare);
+  run(w, 0.1);
+  buff(bare, "magicImmune", "antimagic").timeLeft = 0.2;
+  run(w, 0.5);
+  check("…as its clock does", !bare.magicImmune);
+}
+{
+  const w = S.world(64, { tech: true });
+  const banshee = spawn(w, "uban", 0, 0, 0, IDLE); const ghoul = spawn(w, "ugho", 300, 0, 0, IDLE);
+  cast(w, "Aam2", banshee, ghoul);
+  run(w, 0.1);
+  check("the Frozen Throne Banshee's own shell is still a 300-point pool, not immunity", !ghoul.magicImmune && buff(ghoul, "spellAbsorb", "antimagic").value === 300);
+}
+
 // ── Doom ────────────────────────────────────────────────────────────────────────────────────────
 {
   const w = S.world(64, { tech: true });

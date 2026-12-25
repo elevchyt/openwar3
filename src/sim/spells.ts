@@ -4066,14 +4066,19 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   DataC "Max Damage Absorbed"  300      Dur1 90      Rng1 500      targs1 …,friend,self
   //
   // `Aam2` is the TFT row the Banshee carries. The two older rows on this same code
-  // (`Aams`, `ACam`) read DataC = 0 — they are the Reign of Chaos shell, whose buff tip says
-  // something else entirely ("it cannot be targeted by spells") and which is not modelled: a
-  // zero pool grants nothing rather than quietly granting an infinite one.
+  // (`Aams`, `ACam`: Reign of Chaos, and every custom map's and campaign's Banshee) read DataC
+  // "Shield Life" = 0 and are the other shell: "Creates a barrier that stops spells from
+  // affecting a target unit", and `[Bams]` "it cannot be targeted by spells. It can be
+  // dispelled." That is spell immunity for `Dur1` (90 s), the Anti-magic Potion's own buff kind
+  // (`Aami`, whose row wears the same `Bams`) — friendly spells and their exceptions included.
   Aams: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId) ?? caster;
     const lvl = lv(def, rank);
     const pool = d(lvl, 2, 0);
-    if (pool <= 0) return;
+    if (pool <= 0) {
+      api.applyBuff(t, { kind: "magicImmune", group: "antimagic", timeLeft: dur(lvl, t) || 90, sourceId: caster.id, ...fx(def) });
+      return;
+    }
     api.applyBuff(t, { kind: "spellAbsorb", group: "antimagic", timeLeft: dur(lvl, t) || 90, sourceId: caster.id, value: pool, ...fx(def) });
   },
 

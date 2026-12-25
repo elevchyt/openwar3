@@ -193,6 +193,27 @@ console.log("\nthe Unbroken Darkweaver's Unholy Frenzy goes on a camp-mate, neve
   check("…and alone against him it frenzies nobody", any, false);
 }
 
+console.log("\na creep's Anti-magic Shell (ACam) goes on the camp-mate that is fighting, once");
+{
+  const w = world();
+  const caster = new CreepCaster(w, ABILITIES);
+  const witch = creep(w, "nubw", 1000, 1000);
+  witch.abilities = [{ id: "ACam", code: "Aams", level: 1, cooldownLeft: 0, autocastOn: false }];
+  witch.mana = witch.maxMana = witch.baseMaxMana = 500;
+  const ogre = creep(w, "nogr", 1100, 1000);
+  const f = footman(w, 1400, 1000);
+  const on = [];
+  const orig = w.issueCast.bind(w);
+  w.issueCast = (id, code, tid, ...rest) => {
+    const ok = orig(id, code, tid, ...rest);
+    if (ok && id === witch.id) on.push(tid);
+    return ok;
+  };
+  for (let i = 0; i < 8 * 20; i++) { caster.tick(0.05); w.tick(0.05); f.hp = Math.max(f.hp, 300); }
+  check("one shell, on the Ogre", on, [ogre.id]);
+  check("…who is spell immune, and the Footman is not", [ogre.magicImmune, f.magicImmune], [true, false]);
+}
+
 console.log("\nthe Forest Troll Trapper Ensnares what ENTERS its reach, not what was already there");
 {
   // warcraft3.info 176: "Ensnare is cast on non-hero units that enter the creep's cast range…

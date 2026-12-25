@@ -312,7 +312,7 @@ const CAST_RULES: Record<string, CastRule> = {
   Auhf: { when: "engaged", fighterBuff: true },
   // "~Anti-magic Shell -" — no trigger recorded; a shield is for a unit under fire.
   // `[Aam2]`, the Frozen Throne Banshee's, names `friend,self`; the older `[Aams]` and `[ACam]`
-  // name no side, and went on the enemy as Unholy Frenzy did. See also `emptyShell`.
+  // name no side, and went on the enemy as Unholy Frenzy did.
   Aams: { when: "engaged", fighterBuff: true },
   // "~Doom -" is not in the thread at all, but is the same single-target enemy curse as its
   // neighbours and would reach the identical class default. Stated rather than derived so the
@@ -660,7 +660,6 @@ export class AiCaster {
       if (NEVER.has(def.code) || HAND_AUTOCAST.has(def.code) || isRepairCode(def.code)) continue;
       const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
       if (!lvl) continue;
-      if (emptyShell(def, lvl)) continue;
       const rule = CAST_RULES[def.code] ?? classDefault(def, lvl);
       if (!rule) continue;
       // Mana, cooldown, the upgrade gate, and "is there even a corpse" — asked of the sim, at
@@ -1111,13 +1110,6 @@ export function treeSpots(
   }
   out.sort((a, b) => a.d - b.d);
   return out.map(({ x, y }) => ({ x, y }));
-}
-
-/** An Anti-magic Shell with no pool: `[Aams]` and `[ACam]` have `DataC` 0, the Reign of Chaos
- *  shell, which the sim does not model (SPELL_HANDLERS.Aams lays nothing). With no buff to see on
- *  the target and no cooldown, it was pressed until the caster's mana was gone. */
-function emptyShell(def: AbilityDef, lvl: AbilityLevel): boolean {
-  return def.code === "Aams" && !(lvl.data[2] > 0);
 }
 
 /** Is another of ours already casting `code` on `t`? `alreadyOn` sees a buff only once it lands,

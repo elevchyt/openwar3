@@ -339,9 +339,9 @@ for (const [mana, want, what] of [
   check("a map's copy that names the enemy is still aimed there", casts(log), [["Auhf", f.id]]);
 }
 
-// --- Anti-magic Shell: never on the enemy, and never one that would do nothing ---------
+// --- Anti-magic Shell: never on the enemy ---------------------------------------------
 for (const [id, want, what] of [
-  ["Aams", () => [], "the older Anti-magic Shell, which does nothing here, is not pressed"],
+  ["Aams", (n, ghoul) => [["Aams", ghoul.id]], "the older Anti-magic Shell goes on our own fighter, not on the nearer enemy"],
   ["A001", (n, ghoul) => [["Aams", ghoul.id]], "a shell that names no side goes on our own fighter, not on the nearer enemy"],
   ["Aam2", (n) => [["Aams", n.id]], "the Banshee's own, which names its side, is aimed as before"],
 ]) {
@@ -359,7 +359,7 @@ for (const [id, want, what] of [
 
 // …and only on somebody not already wearing it. Cast for real, so the status is the sim's own:
 // two casters and three fighters come out as three shells, one each.
-for (const id of ["A001", "Aam2"]) {
+for (const id of ["Aams", "A001", "Aam2"]) {
   const w = world();
   const casters = [0, 60].map((y) => {
     const n = caster(w, ["Aams"], { x: 0, y, typeId: "uban", weapon: null, weapons: [] });
@@ -382,7 +382,7 @@ for (const id of ["A001", "Aam2"]) {
     if (i % 10 === 0) c.pass();
     w.tick(0.05);
   }
-  const who = id === "A001" ? fighters : [...casters, ...fighters];
+  const who = id === "Aam2" ? [...casters, ...fighters] : fighters;
   check(`${id}: one shell each, and none on a body that has one`, [...got].sort((x, y) => x - y), who.map((u) => u.id).sort((x, y) => x - y));
   check("…each of them wears it", who.every((u) => u.buffs.some((b) => b.group === "antimagic")), true);
 }
