@@ -507,6 +507,11 @@ export function createLuaMapScript(
       const n = lua.lua_gettop(C);
       const args: JassValue[] = [];
       for (let i = 1; i <= n; i++) args.push(read(C, i));
+      // JASS cannot call a native with too few arguments and Lua can: what is left out is nil,
+      // which every native reads as 0, false or null. Short, the native met `undefined` and threw,
+      // so the call did nothing: Kobold Kingdom's `SetHeroLevel(unit, lvl)` left its level-45 hero
+      // at level 1 (a BJ's own parameters are filled by `callUserG` already).
+      for (let i = args.length, all = rt.nativeArity.get(name) ?? 0; i < all; i++) args.push(JNULL);
       let out: JassValue;
       if (name === "GetLocalPlayer") noteAsker(C);
       try {

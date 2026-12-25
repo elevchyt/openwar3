@@ -72,6 +72,8 @@ const CHUNK = [
   '  return (p0 == p0b) and (p0 ~= p1) and (seen[p0b] == "zero") and (type(p0) == "userdata")',
   'end',
   '',
+  // Fewer arguments than the native declares: Kobold Kingdom's `SetHeroLevel(self.unit, lvl)`.
+  'function shortCall() SetHeroLevel(nil, 5) SetCameraField(CAMERA_FIELD_ZOFFSET, 3.0) return GetRandomInt(4) end',
   'function bjcall() return StringLength("abcd") + StringLength("xy") end',
   'function nums() return I2S(7 // 2) .. "/" .. R2S(7 / 2) end',
   'function readsGlobal() return bj_MAX_PLAYERS end',
@@ -215,6 +217,18 @@ check('…while integers stay 32-bit integers', call('intsStayInts').s, 'integer
 check('a Lua float reaches the engine as the same single', call('realToEngine').s, '0.300|true');
 // Fact 14: outside an event the id is a HANDLE with id 0 in Reforged's Lua, not nil.
 check('GetTriggerEventId outside an event is a handle with id 0', call('eventIdOutside').b, true);
+
+// A native called with its last arguments left out reads them as nil, and does not throw.
+{
+  const heard = [];
+  const real = interp.rt.natives.get('SetHeroLevel');
+  interp.rt.natives.set('SetHeroLevel', (c, a) => { heard.push(a.map((v) => v && v.k).join(',')); return real(c, a); });
+  const before = notes.length;
+  call('shortCall');
+  interp.rt.natives.set('SetHeroLevel', real);
+  check('a short native call is filled up to what it declares', heard.join('|'), 'null,int,null');
+  check('and none of them threw', notes.slice(before).filter((n) => /threw/.test(n)).join(' / ') || 'none', 'none');
+}
 
 console.log('\n--- config() ---');
 interp.run('config', []);

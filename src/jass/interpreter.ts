@@ -611,7 +611,10 @@ export class Interpreter {
   /** Register a program's natives/functions and collect its global declarations
    *  (initialisers run later, in initGlobals, once every unit is loaded). */
   load(prog: JassProgram): void {
-    for (const n of prog.natives) this.rt.nativeReturns.set(n.name, n.returns);
+    for (const n of prog.natives) {
+      this.rt.nativeReturns.set(n.name, n.returns);
+      this.rt.nativeArity.set(n.name, n.params.length);
+    }
     for (const f of prog.functions) this.rt.functions.set(f.name, f);
     this.globalDecls.push(...prog.globals);
   }

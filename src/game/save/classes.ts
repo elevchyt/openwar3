@@ -50,7 +50,7 @@ export function registerSaveClasses(): void {
   // --- the JASS VM ---------------------------------------------------------------------------------
   registerSaveClass("jass.Runtime", Runtime, [
     // The SCRIPT: parsed from the map's own file, which the loaded match parses again.
-    "functions", "natives", "nativeReturns", "hostFunctions", "trigStrings", "recordOnlySpawnFns",
+    "functions", "natives", "nativeReturns", "nativeArity", "hostFunctions", "trigStrings", "recordOnlySpawnFns",
     // The engine bridge, and its muzzled twin — the renderer's and the sim's, not the script's.
     "engineHooks", "muzzled", "worldWritingHooks", "localViewHooks",
     // A cache of `triggerRegs` (Runtime.regsFor) — rebuilt on the first dispatch after a load.

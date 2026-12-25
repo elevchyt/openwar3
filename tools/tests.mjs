@@ -264,6 +264,7 @@ export const SUITES = {
     "render-mdx-v1100-test.cjs",
     "render-mdx-clid-truncated-test.cjs",
     "render-pose-cache-test.cjs",
+    "render-spawn-event-test.cjs",
     "render-pose-kernel-test.cjs",
     "sim-map-misc-test.cjs",
     "sim-object-skin-test.cjs",

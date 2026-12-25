@@ -1966,7 +1966,7 @@ index f888feec49e1eeb845ddc557ddd593e3e64d5293..674005e0797359a53659cd5ca377e3b7
  //# sourceMappingURL=attachmentinstance.js.map
 \ No newline at end of file
 diff --git a/dist/cjs/viewer/handlers/mdx/batchgroup.js b/dist/cjs/viewer/handlers/mdx/batchgroup.js
-index 7fe06bd7314e83b578dc8987e819b08cea287dfb..56ae75e86efc1843d5777876ee743cc383ae05b8 100644
+index 7fe06bd7314e83b578dc8987e819b08cea287dfb..197af3a56f55e0c82658af1b1b8908faa926bb8d 100644
 --- a/dist/cjs/viewer/handlers/mdx/batchgroup.js
 +++ b/dist/cjs/viewer/handlers/mdx/batchgroup.js
 @@ -2,6 +2,73 @@
@@ -2461,6 +2461,57 @@ index b87c2cd3e16a32ec15ffe64e7b545a22ed9a2591..7c43a3caed3a89227fea193ca5995457
      }
  }
  exports.default = EmitterGroup;
+diff --git a/dist/cjs/viewer/handlers/mdx/eventobjectspn.js b/dist/cjs/viewer/handlers/mdx/eventobjectspn.js
+index 9e35ab356204d74f79982041565f1908eeb72251..ea4fbaa95be6765183a1ecc604114fcc5ae374bf 100644
+--- a/dist/cjs/viewer/handlers/mdx/eventobjectspn.js
++++ b/dist/cjs/viewer/handlers/mdx/eventobjectspn.js
+@@ -10,6 +10,8 @@ class EventObjectSpn extends emittedobject_1.default {
+         const emitterObject = emitter.emitterObject;
+         const internalModel = emitterObject.internalModel;
+         this.internalInstance = internalModel.addInstance();
++        // OpenWar3: a spawned model does not spawn in its turn (see eventobjectspnemitter.js).
++        this.internalInstance.ow3Spawned = true;
+     }
+     bind() {
+         const emitter = this.emitter;
+@@ -30,6 +32,10 @@ class EventObjectSpn extends emittedobject_1.default {
+         if (instance.frame >= model.sequences[0].interval[1]) {
+             this.health = 0;
+             instance.hide();
++            // OpenWar3: …and it leaves the scene. Only hidden, it stayed in its grid cell for the
++            // rest of the match, one more instance to step over every frame for each model ever
++            // spawned. `bind` puts it back when the emitter uses it again.
++            instance.detach();
+         }
+     }
+ }
+diff --git a/dist/cjs/viewer/handlers/mdx/eventobjectspnemitter.js b/dist/cjs/viewer/handlers/mdx/eventobjectspnemitter.js
+index ec6fa022d6c3f4909b060b70d78dfafd004edab1..5b78e3d681f8943b71a5db0cdb4f78975493a262 100644
+--- a/dist/cjs/viewer/handlers/mdx/eventobjectspnemitter.js
++++ b/dist/cjs/viewer/handlers/mdx/eventobjectspnemitter.js
+@@ -6,6 +6,22 @@ const eventobjectspn_1 = require("./eventobjectspn");
+  * An MDX model emitter.
+  */
+ class EventObjectSpnEmitter extends eventobjectemitter_1.default {
++    /**
++     * OpenWar3: a model that was itself SPAWNED spawns nothing. Of the install's spawn models
++     * (Splats\\SpawnData.slk) one carries such an event, and it names itself: ImpaleTargetDust.mdx
++     * has `SPNxCLID` 966 ms into its clip, and CLID is ImpaleTargetDust. Acted on by every copy,
++     * one Impale would raise dust for the rest of the match, so the game cannot be doing that.
++     *
++     * It was worse than dust for ever here. A new instance joins the grid cell the scene is
++     * walking and is handed the whole frame's time, so on a frame longer than those 966 ms each
++     * copy made the next AT ONCE and the frame never ended: the page ran out of memory and the
++     * window went black (Kobold Kingdom 2.0, whose town plays this dust every few seconds).
++     */
++    updateEmission(dt) {
++        if (!this.instance.ow3Spawned) {
++            super.updateEmission(dt);
++        }
++    }
+     createObject() {
+         return new eventobjectspn_1.default(this);
+     }
 diff --git a/dist/cjs/viewer/handlers/mdx/genericobject.js b/dist/cjs/viewer/handlers/mdx/genericobject.js
 index 29a39886b1399851ab3ba4463236d1be9bbda600..687f8f744451dc607d189c5b57700189ac0bdfdc 100644
 --- a/dist/cjs/viewer/handlers/mdx/genericobject.js
@@ -3066,10 +3117,10 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df63ff1b0a 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..704581dce1bcb1eb89f557a6970a142cb607f63c 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-@@ -15,18 +15,987 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
+@@ -15,18 +15,990 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
  const eventobjectsndemitter_1 = require("./eventobjectsndemitter");
  const geometryemitterfuncs_1 = require("./geometryemitterfuncs");
  const visibilityHeap = new Float32Array(1);
@@ -3087,7 +3138,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
 + * off the same event data by src/audio. So an off-camera SND key needs no pose.
 + */
 +function ow3EventProduces(type, instance) {
-+    if (type === 'SPN' || type === 'SPL' || type === 'UBR') {
++    if (type === 'SPN') {
++        return !instance.ow3Spawned; // a spawned model spawns nothing (eventobjectspnemitter.js)
++    }
++    if (type === 'SPL' || type === 'UBR') {
 +        return true;
 +    }
 +    const scene = instance.scene;
@@ -4057,7 +4111,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
          this.attachments = [];
          this.particleEmitters = [];
          this.particleEmitters2 = [];
-@@ -48,12 +1017,60 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -48,12 +1020,60 @@ class MdxModelInstance extends modelinstance_1.default {
          // Any later non-forced update can then use variancy to skip updating things.
          // It is set to true every time the sequence is set with setSequence().
          this.forced = true;
@@ -4118,7 +4172,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -179,6 +1196,9 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -179,6 +1199,9 @@ class MdxModelInstance extends modelinstance_1.default {
       * Initialize a skeletal node.
       */
      initNode(nodes, node, genericObject, object) {
@@ -4128,7 +4182,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
          gl_matrix_1.vec3.copy(node.pivot, genericObject.pivot);
          if (genericObject.parentId === -1) {
              node.parent = this;
-@@ -216,45 +1236,226 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -216,45 +1239,226 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -4324,7 +4378,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
 +                        sc[1] += (snapshot[s + 8] - sc[1]) * blendInv;
 +                        sc[2] += (snapshot[s + 9] - sc[2]) * blendInv;
 +                    }
-+                }
+                 }
 +                // OpenWar3 (issue #161): this instance is the one sampling this bucket, so what
 +                // it sampled becomes the bucket's pose for everybody else in it.
 +                if (fillPose) {
@@ -4343,11 +4397,11 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
 +                    trs[s + 8] = sc[1];
 +                    trs[s + 9] = sc[2];
 +                    pose.dirty[i] = 1;
-                 }
-             }
++                }
++            }
 +            if (i === ow3LookNode) {
 +                wasDirty = true; // OpenWar3 (issue #376): aimed every frame, the target moves
-+            }
+             }
              node.wasDirty = wasDirty;
              // If this is a forced update, or this node's local data was updated, or the parent node was updated, do a full world update.
              if (wasDirty) {
@@ -4368,7 +4422,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -262,13 +1463,61 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -262,13 +1466,61 @@ class MdxModelInstance extends modelinstance_1.default {
              }
              // Recalculate and update child nodes.
              // Note that this only affects normal nodes such as instances, and not skeletal nodes.
@@ -4431,7 +4485,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1611,255 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1614,255 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -4522,10 +4576,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
 +                group.render(this);
 +            }
 +        }
-+        for (const group of model.translucentGroups) {
-+            group.render(this);
-+        }
-+    }
+         for (const group of model.translucentGroups) {
+             group.render(this);
+         }
+     }
 +    /**
 +     * OpenWar3: a prop the occlusion fade has made see-through (`ow3Fade`), drawn as ONE pane: its
 +     * solid body goes into the depth buffer first, so what is blended after it is the outside of
@@ -4552,10 +4606,10 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
 +        for (const group of model.opaqueGroups) {
 +            group.render(this);
 +        }
-         for (const group of model.translucentGroups) {
-             group.render(this);
-         }
-     }
++        for (const group of model.translucentGroups) {
++            group.render(this);
++        }
++    }
 +    /**
 +     * OpenWar3: one frame of an instance the camera cannot see (Scene.update's second pass, and
 +     * the base ModelInstance.update for one in a visible cell but outside the frustum).
@@ -4689,7 +4743,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -405,7 +1885,21 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -405,7 +1888,21 @@ class MdxModelInstance extends modelinstance_1.default {
                  this.sequenceEnded = false;
              }
          }
@@ -4711,7 +4765,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +1915,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +1918,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -4724,7 +4778,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
          return this;
      }
      /**
-@@ -436,6 +1936,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,6 +1939,12 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -4737,7 +4791,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..61880f37979d7f2c474be457cb8275df
          this.sequence = id;
          if (id < 0 || id > sequences.length - 1) {
              this.sequence = -1;
-@@ -445,11 +1951,87 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -445,11 +1954,87 @@ class MdxModelInstance extends modelinstance_1.default {
          else {
              this.frame = sequences[id].interval[0];
          }
@@ -5278,7 +5332,7 @@ index 394717c8138c40ad4b5222f6d54f32c8239771dc..6ad529ce22ea5de7cc02422ef7cd2864
  `;
  exports.default = shader;
 diff --git a/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js b/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
-index 235f29101256617d34587316e8f40984a8f95685..984e6e82a665237e6adb77eb80ff197bcf71f366 100644
+index 235f29101256617d34587316e8f40984a8f95685..d27c62afc3b54c67d43603a0bfa44b4cbd455b14 100644
 --- a/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
 +++ b/dist/cjs/viewer/handlers/mdx/shaders/sd.frag.js
 @@ -11,12 +11,153 @@ uniform sampler2D u_texture;
@@ -5593,7 +5647,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea4
          this.row = row;
      }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..ed757958bf8d44a034eb772edcde5341849f8f2a 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d1c4eef03 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");

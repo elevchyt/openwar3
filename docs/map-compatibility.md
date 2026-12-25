@@ -396,6 +396,11 @@ interpreter, and the host adds no clock, no locale and no iteration over a JS `M
 could differ. The one thing to keep an eye on is a map that iterates `pairs(_G)` and ACTS on the
 order; the host itself does that once, at load, and sorts the names before using them.
 
+**A native may be called with too few arguments.** JASS cannot, Lua can, and what is left out is
+nil. The bridge fills the call up to what common.j declares (`Runtime.nativeArity`), so the native
+reads 0, false or null; short, it met `undefined` and did nothing. Kobold Kingdom v2.0 calls
+`SetHeroLevel(unit, lvl)` without its third argument, and its level-45 hero stayed at level 1.
+
 **No NaN or infinity reaches the engine.** Reforged's Lua makes none — `0/0` is 1.0, `1/0` is
 2^127, `100/0` is 0, `math.sqrt(-1)` is 0 (fact 4) — while fengari divides the JavaScript way.
 So the division is patched in fengari's VM (`luai_numdiv`, patches/fengari@0.1.5.patch: a zero

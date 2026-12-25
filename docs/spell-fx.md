@@ -408,3 +408,15 @@ its clips run over them (`MapViewerScene.soundSpecialFx`, on the effect's own cl
 recipe is `DestroyEffect(AddSpecialEffectTarget("…\AIem\AIemTarget.mdl", hero, "origin"))`, and the
 tome chime is that model's `SNDXAITM` on its first frame. A map that wants the art silent imports a
 copy with the event removed (DotA ships two `…_NoSound.mdx`).
+
+## Spawned models (`SPNx<id>`)
+
+An animation event named `SPNx<id>` puts another model in the world: the id is a row of
+`Splats\SpawnData.slk`, the model plays its first clip once where the event's node stands, and goes
+(`handlers/mdx/eventobjectspn.js` in the viewer patch). **A spawned model does not spawn in its
+turn.** Of the install's spawn models only `ImpaleTargetDust.mdx` carries such an event, and it
+names itself (`SPNxCLID`, 966 ms in): acted on by every copy, one Impale would raise dust for ever.
+On a frame longer than those 966 ms all the copies were made inside that one frame, and the page
+ran out of memory and went black — Kobold Kingdom v2.0, whose town plays the dust every few
+seconds, on the slow frame that ends a dig (`tools/tests/render-spawn-event-test.cjs`). A finished
+copy also LEAVES the scene; only hidden, every one ever made stayed in its grid cell for the match.

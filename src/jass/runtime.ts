@@ -2013,6 +2013,9 @@ export class Runtime {
   /** A native's declared return type (from common.j) — so an unimplemented native
    *  can still return a correctly-typed default instead of undefined. */
   readonly nativeReturns = new Map<string, string>();
+  /** How many parameters a native declares. JASS always passes them all; a LUA script may leave
+   *  the last ones out, and the bridge fills them in from this (compat/lua/host.ts). */
+  readonly nativeArity = new Map<string, number>();
   private warned = new Set<string>();
 
   /** Event-response stack (thread-local in the real engine): each fired trigger
