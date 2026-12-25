@@ -132,10 +132,9 @@ have codes of their own (`ACtb`/`ACtc`, now handled). What was wrong:
    research as a player's does (measured: tools/creep-lab/README.md). A script gives it with
    `SetPlayerTechResearched(Player(PLAYER_NEUTRAL_AGGRESSIVE), …)`, filed under the neutral's own
    slot (`SimWorld.unitMeets`). The stock neutral units with such a row are the naga (`nnsw`, `nmyr`,
-   `nwgs` …) and a few campaign units, none in a camp of a TFT melee map. Reign of Chaos has two
-   creeps with one: the Ice Troll High Priest (`nith`) and the Rogue Wizard (`nwzr`) carry the
-   naga's Frost Armor (`[ACfu] Requires=Rnsw`), so they never cast it. That much is the table's word
-   and the lab's on the same row in TFT; the RoC edition itself was not measured.
+   `nwgs` …) and a few campaign units, none in a camp of a TFT melee map. Reign of Chaos's
+   tables give two creeps one, the naga's Frost Armor (`ACfu`) on the Ice Troll High Priest and the
+   Rogue Wizard, and that client has no such ability at all (docs/editions.md, `rowInEdition`).
 
 And nothing pressed a creep's NON-autocast buttons: the melee AI casts for its seats and Neutral
 Hostile has none. `src/ai/creeps.ts` is that caster — the same `AiCaster` and the same thread-

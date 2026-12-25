@@ -11,7 +11,10 @@ const require = createRequire(import.meta.url);
 export const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { MappedData } = require(path.join(REPO, "node_modules/mdx-m3-viewer/dist/cjs/utils/mappeddata.js"));
 const MERGED = path.join(REPO, "Warcraft III", "ExtractedData", "merged");
-const UNITS = path.join(MERGED, "Units");
+// Reign of Chaos's tables lie at `Melee_V0\\` beside the live ones (docs/editions.md).
+const ROC = path.join(MERGED, "Melee_V0", "Units");
+const LIVE = path.join(MERGED, "Units");
+let UNITS = LIVE;
 
 const slk = (name) => {
   const m = new MappedData();
@@ -63,7 +66,8 @@ const ALSO_A_SPELL = new Set(["Aast", "Advm", "ANfd", "AHdr", "ANfb", "AOhw", "A
  *  says whether one is right: a wrong string only means "the control had no answer". */
 const KNOWN_ORDER = { ANfb: "firebolt", Advm: "devourmagic", Aast: "ancestralspirit", Adis: "disenchant" };
 
-export function readTables() {
+export function readTables(edition = "tft") {
+  UNITS = edition === "roc" ? ROC : LIVE;
   const abil = slk("AbilityData.slk");
   const unitAbil = slk("UnitAbilities.slk");
   const data = slk("UnitData.slk");
@@ -122,8 +126,8 @@ const SCENES = 15;
 const mask = (...on) => Array.from({ length: SCENES }, (_, i) => (on.includes("all") || on.includes(i) ? "1" : "0")).join("");
 
 /** The whole programme: phases, and the jobs of each in order. */
-export function programme() {
-  const t = readTables();
+export function programme(edition = "tft") {
+  const t = readTables(edition);
   const CREEP = new Set(["creeps"]);
   const RACIAL = new Set(["human", "orc", "undead", "nightelf", "naga", "demon", "other", "commoner"]);
   const usable = t.units.filter((u) => u.moves || u.id === "nfgo");

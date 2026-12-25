@@ -33,6 +33,10 @@ node tools/creep-lab/read-log.mjs <folder> --raw ACbl          # one ability's l
 node tools/creep-lab/read-log.mjs <folder> --vs .mapdata       # …and where OpenWar3 differs
 ```
 
+**Reign of Chaos**: `make-map.mjs --edition roc` builds a `.w3m` from that game's tables, and the client
+starts in it with `-classic` (which it remembers: the registry's `Preferred Game Version` stays 0 until
+it is put back). The log's first line says `edition=roc`.
+
 For one question, a small map: `--abils ACpu,ACtb` (only those abilities' jobs), `--scenes 2,5` (only
 those scenarios, by their number in `lab.j`), `--repeat 5`, `--arenas 12`. `--places` logs where everybody
 stands once a second in the camps: JASS never frees a string, and after some 750 tests it had slowed the
@@ -146,6 +150,8 @@ the same map beside it, and its rules are in `src/ai/creeps.ts` and `docs/creeps
   Polymorph, and did nothing when a trigger ordered it. The creep copies (`ACpy`) need none. The game's own
   column says which is which: `AbilityData.slk` `checkDep` is 1 on the racial rows and 0 on the copies.
   Ours reads the same column now (`AbilityDef.checkDep`).
+- **Reign of Chaos has no expansion abilities**, although its tables list them (`version` 1): its Rogue Wizard
+  and Ice Troll High Priest never have the Frost Armor their cards name (1,051 tests; docs/editions.md).
 - **A creep lets go of a victim it cannot reach** when another enemy is within its reach.
 - **A level 7+ creep** goes for the lowest life in reach, as ours did.
 - **The Forgotten One** plants a tentacle every seven seconds, **the Lobstrok** calls its prawns, and **a Goblin

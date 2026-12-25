@@ -3,6 +3,7 @@ import { SKIN_FILES, backfillStrings, loadProfile } from "./reforgedProfiles";
 import { layCustomKeys } from "./customKeys";
 import type { DataSource } from "../vfs/types";
 import { gameNum } from "./gameplayConstants";
+import { rowInEdition } from "./edition";
 import { decodeGameText } from "../vfs/gameText";
 
 // Ability data registry (plan §4, spells slice). Merges WC3's AbilityData.slk
@@ -1692,7 +1693,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
 
   for (const id of Object.keys(data.map)) {
     const r = data.getRow(id) as Row | undefined;
-    if (!r) continue;
+    if (!r || !rowInEdition(num(r, "version", 0))) continue;
     const rawCode = str(r, "code") || id;
     const code = LATER_CODE_TWINS[rawCode] ?? rawCode;
     // Skip rows with no real code (SLK header/comment artefacts).

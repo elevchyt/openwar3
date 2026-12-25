@@ -2,6 +2,7 @@
 //
 //   node tools/creep-lab/make-map.mjs [--out <file.w3x>] [--only 1,2]
 //        [--abils ACpu,ACtb] [--scenes 2,5] [--repeat 5] [--arenas 12]   (a small map for one question)
+//        [--edition roc]   Reign of Chaos: its tables, and a .w3m, the only kind that client opens
 //        [--places]   also log everybody's position once a second in the camps. JASS never frees a string, so a
 //                     long run with it slows to a crawl: for a short map only.
 //
@@ -23,7 +24,8 @@ const Force = require(path.join(parsers, "w3x/w3i/force")).default;
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-const out = path.resolve(opt("--out", path.join(REPO, ".creep-lab", "CreepLab.w3x")));
+const ROC = opt("--edition", "tft") === "roc";
+const out = path.resolve(opt("--out", path.join(REPO, ".creep-lab", ROC ? "CreepLab.w3m" : "CreepLab.w3x")));
 const only = opt("--only", "").split(",").filter(Boolean).map(Number);
 
 const CELLS = 256; // terrain cells a side: 32768 world units
@@ -33,7 +35,7 @@ const COLS = 9, ROWS = 9, SPACING = 3392; // a chase goes 1000 from home, and no
 const ARENAS = Math.min(COLS * ROWS, Number(opt("--arenas", COLS * ROWS))); // how many play at once
 
 // --- the script ----------------------------------------------------------------------------------
-const plan = programme();
+const plan = programme(ROC ? "roc" : "tft");
 const phases = only.length ? plan.phases.filter((_, i) => only.includes(i + 1)) : plan.phases;
 // `--abils ACpu,ACtb`: only those abilities' jobs (a camp's, if a member carries one), `--repeat 5`
 // times over, for a chance too small to read off one test
@@ -153,10 +155,10 @@ function doodads() {
   return b;
 }
 
-// --- war3map.w3i v25 ---------------------------------------------------------------------------------
+// --- war3map.w3i v25 (Reign of Chaos: v18) ---------------------------------------------------------------------------------
 function info() {
   const w = new W3i();
-  w.version = 25;
+  w.version = ROC ? 18 : 25;
   w.saves = 1;
   w.editorVersion = 6061;
   w.name = "Creep Lab";
@@ -205,7 +207,7 @@ head.writeInt32LE(3, at);
 
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, Buffer.concat([head, body]));
-const base = out.replace(/\.w3x$/i, "");
+const base = out.replace(/\.w3[xm]$/i, "");
 fs.writeFileSync(`${base}.j`, script);
 fs.writeFileSync(`${base}.jobs.json`, JSON.stringify({ stamp, minutes, pairs, phases: phases.map(({ name, owner, tech, natural, scenes }) => ({ name, owner, tech, natural, scenes })), jobs }, null, 1));
 console.log(`${out}\n${jobs.length} jobs, ${pairs} tests in ${ARENAS} arenas, about ${minutes} minutes`);

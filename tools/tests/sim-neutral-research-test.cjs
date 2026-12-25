@@ -115,8 +115,9 @@ console.log("\nevery neutral unit of every data set: what the research takes fro
   const NAGA = ["nmyr:ANen", "nmyr:Asb1", "nmys:Asb1", "nnsu:ACfu", "nnsu:Acny", "nnsw:ACfu", "nnsw:Acny", "nsbs:Asb3", "nsnp:Asb3", "nwgs:Andm"];
   // Not creeps: the campaigns' orcs, priest and catapult.
   const OTHERS = ["ncat:Abof", "nchg:Asal", "nchr:Aens", "nchr:Asal", "ncpn:Asal", "nemi:Adis", "nemi:Ainf"];
-  // Reign of Chaos gives two CREEPS a racial row, the naga's Frost Armor.
-  const ROC = ["nchg:Asal", "nchr:Aens", "nchr:Asal", "ncpn:Asal", "nemi:Adis", "nemi:Ainf", "nith:ACfu", "nwzr:ACfu"];
+  // The naga's Frost Armor on two of Reign of Chaos's CREEPS is not among them: a `version` 1 row,
+  // which that game does not have at all (sim-edition-data-test).
+  const ROC = ["nchg:Asal", "nchr:Aens", "nchr:Asal", "ncpn:Asal", "nemi:Adis", "nemi:Ainf"];
   for (const [edition, set, want] of [["tft", "melee", [...NAGA, ...OTHERS]], ["tft", "custom", [...NAGA, ...OTHERS]], ["roc", "melee", ROC], ["roc", "custom", ROC]]) {
     E.setEdition(edition);
     E.setMapDataSet(set);

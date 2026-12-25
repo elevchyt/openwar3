@@ -1264,8 +1264,12 @@ endfunction
 
 function Header takes nothing returns nothing
     local unit u = CreateUnit(pFoe, 'ogru', GRID_X, GRID_Y, 0.0)
+    local string edition = "tft"
+    if VersionGet() == VERSION_REIGN_OF_CHAOS then
+        set edition = "roc"
+    endif
     // 700 is the melee balance, 680 the custom one (docs/editions.md)
-    call Log("LAB|" + I2S(LAB_VERSION) + "|gruntHp=" + I2S(R2I(GetUnitState(u, UNIT_STATE_MAX_LIFE))) + "|jobs=" + I2S(jN) + "|pairs=" + I2S(PAIRS) + "|stamp=@STAMP@")
+    call Log("LAB|" + I2S(LAB_VERSION) + "|gruntHp=" + I2S(R2I(GetUnitState(u, UNIT_STATE_MAX_LIFE))) + "|edition=" + edition + "|jobs=" + I2S(jN) + "|pairs=" + I2S(PAIRS) + "|stamp=@STAMP@")
     call RemoveUnit(u)
     set u = null
 endfunction
