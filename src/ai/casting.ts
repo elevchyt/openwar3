@@ -311,7 +311,9 @@ const CAST_RULES: Record<string, CastRule> = {
   // (`friendlyAim`, plus/casting.ts).
   Auhf: { when: "engaged", fighterBuff: true },
   // "~Anti-magic Shell -" — no trigger recorded; a shield is for a unit under fire.
-  Aams: { when: "engaged" },
+  // `[Aam2]`, the Frozen Throne Banshee's, names `friend,self`; the older `[Aams]` and `[ACam]`
+  // name no side, and went on the enemy as Unholy Frenzy did. See also `emptyShell`.
+  Aams: { when: "engaged", fighterBuff: true },
   // "~Doom -" is not in the thread at all, but is the same single-target enemy curse as its
   // neighbours and would reach the identical class default. Stated rather than derived so the
   // Pit Lord's ultimate is not held hostage to a fallback.
@@ -658,6 +660,7 @@ export class AiCaster {
       if (NEVER.has(def.code) || HAND_AUTOCAST.has(def.code) || isRepairCode(def.code)) continue;
       const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
       if (!lvl) continue;
+      if (emptyShell(def, lvl)) continue;
       const rule = CAST_RULES[def.code] ?? classDefault(def, lvl);
       if (!rule) continue;
       // Mana, cooldown, the upgrade gate, and "is there even a corpse" — asked of the sim, at
@@ -735,8 +738,10 @@ export class AiCaster {
     own: SimUnit[],
     foes: SimUnit[],
   ): SimUnit | null {
-    const fighterBuff = !!rule.fighterBuff && !targetFlagSet(def.targetFlags).has("enemy");
-    const friendly = fighterBuff || friendlySpell(def);
+    // A row that names a side says for itself who it is for; `fighterBuff` answers for the rest.
+    const named = friendlySpell(def);
+    const fighterBuff = !!rule.fighterBuff && !named && !targetFlagSet(def.targetFlags).has("enemy");
+    const friendly = fighterBuff || named;
     const pool = rule.anyone ? this.others(u, lvl.castRange) : friendly ? own : foes;
     const reach = lvl.castRange;
     let best: SimUnit | null = null;
@@ -744,6 +749,7 @@ export class AiCaster {
     for (const t of pool) {
       if (t.building && !friendly) continue; // a building is not who a caster is fighting
       if (fighterBuff && (t === u || !attacking(t, foes))) continue;
+      if (rule.fighterBuff && friendly && buffOnItsWay(u, t, code, own)) continue;
       if (!near(u, t, reach)) continue;
       if (!rule.restack && this.alreadyOn(t, lvl)) continue;
       if (rule.when === "hurtAlly" && t.hp / Math.max(1, t.maxHp) > (rule.hp ?? HURT)) continue;
@@ -1105,6 +1111,22 @@ export function treeSpots(
   }
   out.sort((a, b) => a.d - b.d);
   return out.map(({ x, y }) => ({ x, y }));
+}
+
+/** An Anti-magic Shell with no pool: `[Aams]` and `[ACam]` have `DataC` 0, the Reign of Chaos
+ *  shell, which the sim does not model (SPELL_HANDLERS.Aams lays nothing). With no buff to see on
+ *  the target and no cooldown, it was pressed until the caster's mana was gone. */
+function emptyShell(def: AbilityDef, lvl: AbilityLevel): boolean {
+  return def.code === "Aams" && !(lvl.data[2] > 0);
+}
+
+/** Is another of ours already casting `code` on `t`? `alreadyOn` sees a buff only once it lands,
+ *  so two Banshees pressing in one pass put two shells on one body. */
+function buffOnItsWay(u: SimUnit, t: SimUnit, code: string, own: SimUnit[]): boolean {
+  return own.some((o) => {
+    const pc = o !== u && o.order === "cast" ? o.pendingCast : null;
+    return !!pc && !pc.fired && pc.code === code && pc.targetId === t.id;
+  });
 }
 
 /** Is `t` swinging at one of `foes` right now? */

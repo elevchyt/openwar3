@@ -61,6 +61,11 @@ for (const d of [
   // Unholy Frenzy — `targs1 = air,ground,organic`, no allegiance flag; and a map's re-aimed copy.
   ability({ code: "Auhf", target: "unit", targetFlags: ["air", "ground", "organic"], levelData: [lvl({ castRange: 500, cost: 50, cooldown: 1, duration: 45, buffs: ["BUhf"] })] }),
   ability({ id: "A000", code: "Auhf", target: "unit", targetFlags: ["air", "ground", "organic", "enemies"], levelData: [lvl({ castRange: 500, cost: 50, cooldown: 1, duration: 45, buffs: ["BUhf"] })] }),
+  // Anti-magic Shell — the older `[Aams]` names no side and has no pool (DataC 0); a map's copy of
+  // it with a pool; and `[Aam2]`, which names `friend,self`.
+  ability({ code: "Aams", target: "unit", targetFlags: ["air", "ground", "vuln", "invu"], levelData: [lvl({ castRange: 500, cost: 50, duration: 90, buffs: ["Bams", "Bam2"], data: [0, 0, 0, 0, ...new Array(5).fill(NaN)] })] }),
+  ability({ id: "A001", code: "Aams", target: "unit", targetFlags: ["air", "ground", "vuln", "invu"], levelData: [lvl({ castRange: 500, cost: 50, duration: 90, buffs: ["Bam2"], data: [0, 0, 300, 0, ...new Array(5).fill(NaN)] })] }),
+  ability({ id: "Aam2", code: "Aams", target: "unit", targetFlags: ["air", "ground", "vuln", "invu", "friend", "self"], levelData: [lvl({ castRange: 500, cost: 50, duration: 90, buffs: ["Bam2"], data: [0, 0, 300, 0, ...new Array(5).fill(NaN)] })] }),
   // Heal — an autocast, so the chooser ARMS it rather than aiming it.
   ability({ code: "Ahea", target: "unit", autocast: true, targetFlags: ["air", "ground", "friend", "self", "organic"], levelData: [lvl({ castRange: 250, cost: 5 })] }),
   // Defend — the autocast with a condition (piercing attackers only).
@@ -332,6 +337,54 @@ for (const [mana, want, what] of [
   const { c, log } = ai(w);
   c.pass();
   check("a map's copy that names the enemy is still aimed there", casts(log), [["Auhf", f.id]]);
+}
+
+// --- Anti-magic Shell: never on the enemy, and never one that would do nothing ---------
+for (const [id, want, what] of [
+  ["Aams", () => [], "the older Anti-magic Shell, which does nothing here, is not pressed"],
+  ["A001", (n, ghoul) => [["Aams", ghoul.id]], "a shell that names no side goes on our own fighter, not on the nearer enemy"],
+  ["Aam2", (n) => [["Aams", n.id]], "the Banshee's own, which names its side, is aimed as before"],
+]) {
+  const w = world();
+  const n = caster(w, ["Aams"], { x: 0, y: 0, typeId: "uban" });
+  n.abilities[0].id = id;
+  const ghoul = add(w, { x: 200, y: 0, typeId: "ugho" });
+  const f = foe(w, { x: 100, y: 0 });
+  ghoul.order = "attack";
+  ghoul.targetId = f.id;
+  const { c, log } = ai(w);
+  c.pass();
+  check(what, casts(log), want(n, ghoul));
+}
+
+// …and only on somebody not already wearing it. Cast for real, so the status is the sim's own:
+// two casters and three fighters come out as three shells, one each.
+for (const id of ["A001", "Aam2"]) {
+  const w = world();
+  const casters = [0, 60].map((y) => {
+    const n = caster(w, ["Aams"], { x: 0, y, typeId: "uban", weapon: null, weapons: [] });
+    n.abilities[0].id = id;
+    return n;
+  });
+  const f = foe(w, { x: 100, y: 0, hp: 50000, maxHp: 50000, weapon: null, weapons: [] });
+  const fighters = [-90, 0, 90].map((y) => add(w, { x: 160, y, typeId: "ugho" }));
+  const got = [];
+  const c = new AiCaster({
+    world: w, player: 0, def: (i) => DEFS[i], hostile: (u) => u.team !== 0,
+    order: (cmd) => {
+      const ok = w.issueCast(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y);
+      if (ok) got.push(cmd.targetId);
+      return ok;
+    },
+  });
+  for (let i = 0; i < 160; i++) {
+    for (const g of fighters) if (g.order !== "attack") w.issueAttack(g.id, f.id);
+    if (i % 10 === 0) c.pass();
+    w.tick(0.05);
+  }
+  const who = id === "A001" ? fighters : [...casters, ...fighters];
+  check(`${id}: one shell each, and none on a body that has one`, [...got].sort((x, y) => x - y), who.map((u) => u.id).sort((x, y) => x - y));
+  check("…each of them wears it", who.every((u) => u.buffs.some((b) => b.group === "antimagic")), true);
 }
 
 // --- the channel trap: a unit already casting is left alone ---------------------------

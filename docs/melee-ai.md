@@ -382,7 +382,10 @@ had a Destroyer draining its own army over and over. Devour Magic is still cast.
 **Unholy Frenzy** (`Auhf`) goes on one of the caster's own that is swinging at an enemy, never on the
 caster itself and never on the enemy (`fighterBuff`). Its row names no allegiance, so a Necromancer
 or a creep camp's Darkweaver used to speed up whoever it was fighting. A map's copy that names
-`enemy` is still aimed there.
+`enemy` is still aimed there. **Anti-magic Shell** (`Aams`) has the same rule where its row names no
+side (`[Aams]`, `[ACam]`; the Frozen Throne Banshee's `[Aam2]` names `friend,self`), and is not
+pressed at all where it has no pool (`DataC` 0), because the sim does not model that older shell. Neither buff goes on a body that already wears it, or
+that another caster of the side is already casting it on (`buffOnItsWay`).
 
 ### Verifying it
 
