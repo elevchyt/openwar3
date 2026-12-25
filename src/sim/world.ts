@@ -22798,7 +22798,12 @@ export class SimWorld {
       // the beam ("Everything about Wand of Illusion", 0:11-0:17).
       dr.age += dt;
       if (channelling && target?.isIllusion && dr.code === "AHdr" && dr.age >= 1 && target.hp > 0 && this.hostile(caster, target)) this.kill(target);
-      if (channelling && target && target.hp > 0 && leashed && this.drainTransfer(dr.code, caster, target, dt)) {
+      // MIRROR IMAGE throws a link off (the developer's report): the Blademaster is off the field
+      // for the shuffle and every buff on him is wiped, the drain's own with them. Without this the
+      // link found nothing to move, held on, and its beam followed him to the tile he landed on and
+      // so named the real one.
+      const gone = !!target?.vanished;
+      if (channelling && target && target.hp > 0 && !gone && leashed && this.drainTransfer(dr.code, caster, target, dt)) {
         this.drains[w++] = dr; // still draining
         continue;
       }

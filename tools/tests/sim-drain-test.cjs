@@ -216,6 +216,38 @@ const step = (w, seconds, dt = 0.05) => { for (let i = 0; i < Math.round(seconds
   check("a drain whose victim died releases the caster", ranger.order !== "cast", true);
 }
 
+// --- MIRROR IMAGE throws the drain off ---------------------------------------------------
+//
+// The Blademaster is wiped of every buff and off the field for the shuffle. The link used to find
+// nothing left to move, hold on, and follow him to the tile he landed on (the developer's report),
+// which also told the enemy which of the four was real. Both halves: a life drain and a siphon.
+for (const [what, data] of [["a Life Drain", [25, 0]], ["a Siphon Mana", [0, 15]]]) {
+  const IMAGE = {
+    ...DRAIN, id: "AOmi", code: "AOmi", target: "none", targetFlags: [], lightning: [],
+    levelData: [{ ...DRAIN.levelData[0], cost: 100, area: 1000, castRange: 128, duration: 60, heroDuration: 60, cooldown: 3, data: [1, 0, 2, 0.5] }],
+  };
+  const w = world();
+  const ranger = add(w, { x: 0, y: 0, mana: 300, maxMana: 300, name: "Dark Ranger" });
+  ranger.abilities = [{ id: "ANdr", code: "AHdr", level: 1, cooldownLeft: 0, autocastOn: false }];
+  const victim = add(w, { x: 200, y: 0, team: 1, owner: 1, mana: 300, maxMana: 300, name: "Blademaster" });
+  DRAIN.levelData[0].data = data;
+  w.abilities = { get: (id) => ({ ANdr: DRAIN, AOmi: IMAGE })[id], all: () => [DRAIN, IMAGE], buffFx: () => [] };
+  victim.abilities = [{ id: "AOmi", code: "AOmi", level: 1, cooldownLeft: 0, autocastOn: false }];
+  w.issueCast(ranger.id, "AHdr", victim.id);
+  step(w, 1);
+  w.drainSpellLightnings();
+  w.drainLightningStops();
+  check(`${what} holds the Blademaster`, [drainBuffs(victim).length, ranger.order], [1, "cast"]);
+  check("…and he casts Mirror Image", w.issueCast(victim.id, "AOmi", 0), true);
+  step(w, 0.2);
+  check("…which takes him off the field", victim.vanished, true);
+  check("…and cuts the beam", w.drainLightningStops(), [`drain:${ranger.id}`]);
+  check("…with no drain left on either end", [drainBuffs(victim), drainBuffs(ranger)], [[], []]);
+  step(w, 1.5);
+  check("…and once he is back, the caster is not channelling on him", [victim.vanished, ranger.order !== "cast"], [false, true]);
+  DRAIN.levelData[0].data = [25, 0];
+}
+
 // --- Siphon Mana on an ALLY gives mana instead of taking it -----------------------------
 //
 // `[AHdr]` DataB 15 "Mana Points Drained" is what an enemy loses; DataE 30 "Mana Transferred
