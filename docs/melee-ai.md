@@ -376,6 +376,8 @@ thread's — the abilities that trade a whole unit for one cast (Kaboom!, Unstab
 the army-logistics spells the thread records nothing about (Blink, Mass Teleport, the staves).
 **Sentry Ward** (`Aeye`) is there by the developer's call: a Witch Doctor of the classic AI's, a
 map script's or a creep camp's plants Healing Wards and Stasis Traps only.
+**Absorb Mana** (`Aabs`) is there by the same call: free, with no cooldown and derived as a heal, it
+had a Destroyer draining its own army over and over. Devour Magic is still cast.
 
 ### Verifying it
 

@@ -56,6 +56,8 @@ for (const d of [
   ability({ code: "AUcs", target: "point", targetFlags: ["ground", "air", "enemy"], levelData: [lvl({ area: 100, castRange: 700, cost: 110, data: [100, 300, 700, ...new Array(6).fill(NaN)] })] }),
   // Death Pact — the thread's flat "Never".
   ability({ code: "AUdp", target: "unit", targetFlags: ["ground", "friend", "organic"], levelData: [lvl({ castRange: 600 })] }),
+  // Absorb Mana (the Destroyer) — `targs1 = player,vuln,invu`, Rng1 900, no cost and no cooldown.
+  ability({ code: "Aabs", target: "unit", targetFlags: ["player", "vuln", "invu"], levelData: [lvl({ castRange: 900, data: [0, 99999, ...new Array(7).fill(NaN)] })] }),
   // Heal — an autocast, so the chooser ARMS it rather than aiming it.
   ability({ code: "Ahea", target: "unit", autocast: true, targetFlags: ["air", "ground", "friend", "self", "organic"], levelData: [lvl({ castRange: 250, cost: 5 })] }),
   // Defend — the autocast with a condition (piercing attackers only).
@@ -290,6 +292,18 @@ for (const [mana, want, what] of [
   const { c, log } = ai(w);
   c.pass();
   check("Death Pact is never cast", log, []);
+}
+
+// --- Absorb Mana: the developer's call. Free and with no cooldown, it was pressed every pass.
+{
+  const w = world();
+  const d = caster(w, ["Aabs"], { x: 0, y: 0, typeId: "ubsp", mana: 0 });
+  const necro = add(w, { x: 100, y: 0, hp: 100, typeId: "unec" }); // hurt, and with a full bar to drain
+  foe(w, { x: 200, y: 0 });
+  check("(the press itself is legal)", w.castError(d.id, "Aabs", necro.id), null);
+  const { c, log } = ai(w);
+  c.pass();
+  check("Absorb Mana is never cast", log, []);
 }
 
 // --- the channel trap: a unit already casting is left alone ---------------------------

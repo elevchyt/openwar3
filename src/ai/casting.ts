@@ -111,6 +111,11 @@ const NEVER = new Set<string>([
   // summon default below (`[Aeye]` names its ward in `UnitID`), so it went down in every fight,
   // and FIRST, being first on the card (UnitAbilities.slk `[odoc]` "Aeye,Ahwd,Asta").
   "Aeye",
+  // ABSORB MANA (the Destroyer), the developer's call. `[Aabs] targs1 = player` with no duration
+  // reads as a HEAL below, and the row has no cost and no cooldown, so a Destroyer that stood near
+  // anything wounded of its own drained it over and over. Computer+ refuses it too
+  // (plus/casting.ts); its mana comes from Devour Magic.
+  "Aabs",
   // Economy and errands, which are not casts the AI decides — they belong to the parts of
   // src/ai/ that own the economy (AiPlayer.entangleMines) or to the worker's own job.
   "Aent", // Entangle Gold Mine — AiPlayer.entangleMines issues this one
