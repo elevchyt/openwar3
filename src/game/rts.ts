@@ -500,6 +500,9 @@ interface Entry {
    *  first; each plays when the hold before it runs out. The picture's alone — the sim never
    *  hears of it (docs/replays.md). See RtsController.queueUnitAnimation. */
   animQueue?: string[];
+  /** The last clip a SCRIPT put on this body, as it asked for it, and the sequence that was — what
+   *  a saved game puts back while it is still held (`captureLooks`). */
+  scriptClip?: { name: string; seq: number };
   /** The TARGET tier's Birth clip while this building is upgrading into it (Scout Tower →
    *  Guard Tower). Resolved once per target and cached here because it costs a sequence-name
    *  pass; `seq` -1 means "this pair has no upgrade clip to play". See upgradeBirthFor. */
@@ -896,6 +899,21 @@ export interface SelectionEvent {
  *  `Aihn` from the start, and has no inventory until the Backpack research is in. */
 function inventoryAbilities(innate: ReadonlyArray<{ id: string; code: string; data: ReadonlyArray<unknown> }>): Array<{ id: string; slots: number }> {
   return innate.filter((a) => a.code === "AInv").map((a) => ({ id: a.id, slots: inventoryCapacity(a.data[0]) }));
+}
+
+/** What a SCRIPT did to one unit's look — render state, so it lives on the body (or waits for one
+ *  still loading) and a saved game carries it apart from the world (`captureLooks`). */
+export interface UnitLook {
+  scale?: number;
+  vertex?: [number, number, number, number];
+  timeScale?: number;
+  color?: number;
+  /** SetUnitFlyHeight: the height itself, or (`liftFromSim`) the sim's climb. */
+  lift?: number;
+  liftFromSim?: boolean;
+  /** The clip it is holding (SetUnitAnimation) and those queued behind it. */
+  anim?: string;
+  animQueue?: string[];
 }
 
 /** The least time between two of a Locust Swarm's bite noises (RtsController.swarmSoundDue). Ours. */
@@ -1711,30 +1729,91 @@ export class RtsController {
    * `SetUnitColor`): render state, kept on the entries rather than in the world, so a saved game
    * takes them off the entries here and `restoreLooks` puts them back on the bodies of the load.
    */
-  captureLooks(): Array<[number, { scale?: number; vertex?: [number, number, number, number]; timeScale?: number; color?: number }]> {
-    const out: Array<[number, { scale?: number; vertex?: [number, number, number, number]; timeScale?: number; color?: number }]> = [];
+  captureLooks(): Array<[number, UnitLook]> {
+    const out: Array<[number, UnitLook]> = [];
     for (const e of this.entries) {
-      const look: { scale?: number; vertex?: [number, number, number, number]; timeScale?: number; color?: number } = {};
+      const look: UnitLook = {};
       const def = this.registry.get(e.typeId);
       if (e.baseScale !== (def?.modelScale || 1)) look.scale = e.baseScale;
       if (e.baseColor) look.vertex = [e.baseColor[0], e.baseColor[1], e.baseColor[2], e.baseColor[3]];
       if (e.timeScale !== 1) look.timeScale = e.timeScale;
       if (e.colorOverride !== undefined) look.color = e.colorOverride;
+      if (e.liftFromSim) look.liftFromSim = true;
+      else if (def && e.moveHeight !== lift(def.moveHeight)) look.lift = e.moveHeight;
+      // The clip a script has it holding (`SetUnitAnimation`) and what is queued behind it.
+      if (e.scriptClip && e.castAnimHeld && e.castAnimT > 0 && e.curSeq === e.scriptClip.seq) {
+        look.anim = e.scriptClip.name;
+        if (e.animQueue?.length) look.animQueue = [...e.animQueue];
+      }
       if (Object.keys(look).length) out.push([e.simId, look]);
     }
     // …and a look still waiting for its body is the same thing a step earlier.
-    for (const [id, p] of this.pendingLook) if (!this.byId.has(id)) out.push([id, { ...p }]);
+    const waiting = new Set([...this.pendingLook.keys(), ...this.pendingAnim.keys(), ...this.pendingAnimQueue.keys()]);
+    for (const id of waiting) {
+      if (this.byId.has(id)) continue;
+      const look: UnitLook = { ...this.pendingLook.get(id) };
+      const anim = this.pendingAnim.get(id), queue = this.pendingAnimQueue.get(id);
+      if (anim !== undefined) look.anim = anim;
+      if (queue?.length) look.animQueue = [...queue];
+      out.push([id, look]);
+    }
     return out;
   }
 
-  restoreLooks(looks: ReadonlyArray<[number, { scale?: number; vertex?: [number, number, number, number]; timeScale?: number; color?: number }]>): void {
+  /** `inPlace`: the bodies are a LATER moment's (a replay's keyframe), so each is first put back
+   *  to its type's own look — one the keyframe does not name had none. */
+  restoreLooks(looks: ReadonlyArray<[number, UnitLook]>, inPlace = false): void {
+    if (inPlace) for (const e of this.entries) this.resetLook(e);
     for (const [id, look] of looks) {
       if (!this.sim.units.has(id)) continue;
       if (look.scale !== undefined) this.setUnitScale(id, look.scale);
       if (look.vertex) this.setUnitVertexColor(id, ...look.vertex);
       if (look.timeScale !== undefined) this.setUnitTimeScale(id, look.timeScale);
       if (look.color !== undefined) this.setUnitTeamColor(id, look.color);
+      this.wearLift(id, look);
+      if (look.animQueue) this.pendingAnimQueue.delete(id); // the controller's own copy of the same queue
+      if (look.anim !== undefined) this.setUnitAnimation(id, look.anim);
+      for (const q of look.animQueue ?? []) this.queueUnitAnimation(id, q);
     }
+  }
+
+  private wearLift(simId: number, look: UnitLook): void {
+    if (look.lift !== undefined) this.setUnitFlyHeight(simId, look.lift);
+    if (look.liftFromSim) this.setUnitFlyHeight(simId, 0, 1);
+  }
+
+  /** A body as its type dresses it: every script look taken off (restoreLooks, in place). */
+  private resetLook(e: Entry): void {
+    const def = this.registry.get(e.typeId);
+    if (!def) return;
+    e.baseScale = def.modelScale || 1;
+    e.selRadius = (def.selScale || 1) * SEL_RADIUS_PER_SCALE;
+    e.animRunSpeed = def.animRunSpeed ?? 0;
+    this.applyFieldOverrides(e);
+    const tint = tintColor(def) ?? new Float32Array([1, 1, 1, 1]);
+    this.setUnitVertexColor(e.simId, tint[0], tint[1], tint[2], tint[3]);
+    if (e.timeScale !== 1) this.setUnitTimeScale(e.simId, 1);
+    if (e.colorOverride !== undefined) {
+      e.colorOverride = undefined;
+      const u = this.sim.units.get(e.simId);
+      if (u) e.unit.instance.setTeamColor?.(this.unitColor(u.owner));
+    }
+    e.liftFromSim = undefined;
+    e.moveHeight = lift(def.moveHeight);
+  }
+
+  /** What `attachInstance` reads off the script's own maps — the animation TAGS, the blend time
+   *  and the unit fields — for a body that was standing before the save was written in behind it. */
+  private redressBody(e: Entry, inPlace: boolean): void {
+    const def = this.registry.get(e.typeId);
+    const seqs = e.unit.instance.model?.sequences;
+    if (!def || !seqs || e.borrowedBody) return;
+    const blend = this.scriptBlend.get(e.simId);
+    if (blend !== undefined || inPlace) e.unit.instance.setBlendTime?.(blend ?? def.animBlend);
+    this.applyFieldOverrides(e);
+    if (!inPlace && !this.animTags.has(e.simId)) return;
+    e.anims = this.animSetFor(e.simId, seqs, animPropsFor(def, e.altModel ?? this.sim.units.get(e.simId)?.altModel ?? false));
+    if (this.animTags.has(e.simId)) this.setUnitAnimation(e.simId, ""); // worn at once: addUnitAnimationProperties says why
   }
 
   reconcileAfterLoad(inPlace = false): { needBody: SimUnit[]; retyped: Array<{ id: number; to: string }> } {
@@ -1757,6 +1836,7 @@ export class RtsController {
       // the unit as it now is; everything it shows by an EDGE (in a mine, lying down) is read
       // off the unit next frame anyway.
       if (inPlace) this.releaseClips(e);
+      if (e.typeId === u.typeId) this.redressBody(e, inPlace);
     }
     // …and the corpses drawn are the later match's: the load's are bodied again by the caller.
     if (inPlace) {
@@ -5566,8 +5646,8 @@ export class RtsController {
    * Held here per sim id and worn in `attachInstance`, the way `applyFieldOverrides` waits
    * for the body for a script's unit FIELDS.
    */
-  private pendingLook = new Map<number, { color?: number; vertex?: [number, number, number, number]; scale?: number; timeScale?: number }>();
-  private pendingLookFor(simId: number): { color?: number; vertex?: [number, number, number, number]; scale?: number; timeScale?: number } {
+  private pendingLook = new Map<number, UnitLook>();
+  private pendingLookFor(simId: number): UnitLook {
     let p = this.pendingLook.get(simId);
     if (!p) this.pendingLook.set(simId, (p = {}));
     return p;
@@ -5586,6 +5666,7 @@ export class RtsController {
     if (p.vertex) this.setUnitVertexColor(e.simId, ...p.vertex);
     if (p.color !== undefined) this.setUnitTeamColor(e.simId, p.color);
     if (p.timeScale !== undefined) this.setUnitTimeScale(e.simId, p.timeScale);
+    this.wearLift(e.simId, p);
   }
   /** The render half of a script's per-unit FIELDS (`BlzSetUnitRealField` — SimWorld.setUnitField
    *  keeps the values): the model scale, the selection circle and the run-animation speed. Asked
@@ -5616,7 +5697,13 @@ export class RtsController {
    *  altitude is set alongside in SimWorld.setUnitFlyHeight. */
   setUnitFlyHeight(simId: number, height: number, rate = 0): void {
     const e = this.byId.get(simId);
-    if (!e) return;
+    if (!e) {
+      if (!this.sim.units.has(simId)) return;
+      const p = this.pendingLookFor(simId); // body still loading
+      if (rate > 0 && Number.isFinite(rate)) p.liftFromSim = true;
+      else p.lift = height > 0 ? height : 0;
+      return;
+    }
     // With a RATE the height is travelled, not written: the sim flies it (its `altitudeShift`)
     // and the model follows the sim from here on, as it does for a morph (Entry.liftFromSim).
     if (rate > 0 && Number.isFinite(rate)) e.liftFromSim = true;
@@ -5890,6 +5977,7 @@ export class RtsController {
     // only clip is "Death" (Bleach vs One Piece's Hyorinmaru dragon) fell straight to no
     // sequence at all and was never drawn.
     e.castAnimHeld = true;
+    e.scriptClip = { name: animation, seq };
     // …and a LOOPING clip is held until the unit leaves idle, not for one pass of it. WC3 keeps a
     // script's looping clip going for as long as the unit stands there: Prologue02's bridge
     // cinematic sets its two Peasants to "stand work" (Peasant.mdx: 0.6 s, nonLooping = 0) and

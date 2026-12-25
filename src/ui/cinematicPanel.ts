@@ -175,6 +175,16 @@ export class CinematicPanelOverlay {
     if (this.live) this.live.t = t;
   }
 
+  /** The transmission on screen and how long it has been up — a saved game's. */
+  liveScene(): { scene: CinematicScene; age: number } | null {
+    return this.scene ? { scene: this.scene, age: this.sceneAge } : null;
+  }
+
+  restoreScene(scene: CinematicScene, age: number): void {
+    this.setScene(scene);
+    this.sceneAge = age;
+  }
+
   /** Whether the map's filter is still on its way DOWN to a darker picture — a fade-out in
    *  flight. The skip cover asks this before it lifts (`MapViewerScene.tickCinematicSkip`). */
   get filterDarkening(): boolean {

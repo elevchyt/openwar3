@@ -75,9 +75,25 @@ Then the PICTURE is reconciled (`RtsController.reconcileAfterLoad`): an entry wh
 does not have is retired, one whose unit changed type is remodelled, and every unit without one
 gets a body. Mines that ran dry, trees that were felled, gates that were opened, ground items,
 corpses, missiles in flight, a script's unit looks and special effects are put back the same way.
-So is what the script's INIT put on this screen and nothing else remembers — the sky, the water, the
-minimap's own picture (`BlzChangeMinimapTerrainTex`): a new native of that kind needs a row in
-`captureScene` / `applyScene`, or a loaded game shows the map's default.
+So is what the script put on this screen and nothing else remembers, because its `main()` is not run
+again: the sky, the water, the minimap's own picture (`BlzChangeMinimapTerrainTex`), its camera
+(`ScriptCamera.snapshot`), its mix and music, the line being spoken, doodad animations, the
+destructibles it removed, hid or made invulnerable (`destFlags`), and every on/off switch
+(`ScriptSwitches`: selection, occlusion, the console, the minimap's buttons…). **A new native of that
+kind needs a row in `captureScene` / `applyScene`**, or a loaded game shows the map's default.
+
+The same rows serve a replay's keyframe, loaded IN PLACE over a later moment of the match, so each
+must also be able to say NOTHING: a look the save does not have is taken off, not left alone. What
+cannot be undone (a removed destructible, changed terrain) is refused by `inPlaceRefusal`, and the
+replay lays the match out again instead.
+
+The map's own UI FRAMES (`compat/frames.ts`) are a fourth root of the graph, `frames`: they are the
+very objects the script's handles name, so they are written with it, by identity, and `restoreFrames`
+hangs them back on the model.
+
+A save keeps the balance patch it was played on; `exitToMenu` puts the player's own back. A save that
+cannot be loaded says why, over the menu or in the message area (`loadOrExplain`, main.ts).
+
 The text tags, quests, leaderboards, multiboards, timer dialogs and dialogs need nothing: the
 scene redraws them from the restored runtime every frame.
 

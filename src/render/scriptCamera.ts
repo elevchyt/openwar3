@@ -108,6 +108,27 @@ interface Noise {
   vertOnly: boolean;
 }
 
+interface Orbit {
+  x: number;
+  y: number;
+  from: number;
+  sweep: number;
+  t: number;
+  dur: number;
+}
+
+/** What a saved game keeps of the script's camera (ScriptCamera.snapshot). */
+export interface ScriptCameraState {
+  tweens: Array<[number, Tween]>;
+  panX: Tween | null;
+  panY: Tween | null;
+  follow: [unit: number, offX: number, offY: number];
+  orbit: Orbit | null;
+  targetNoise: Noise;
+  sourceNoise: Noise;
+  noiseT: number;
+}
+
 export class ScriptCamera {
   /** Field index → tween. A field with no tween is one the script isn't currently moving. */
   private tweens = new Map<number, Tween>();
@@ -120,7 +141,7 @@ export class ScriptCamera {
   private followOffY = 0;
 
   /** SetCameraRotateMode — orbit (pivotX, pivotY), sweeping `radians` over `dur`. */
-  private orbit: { x: number; y: number; from: number; sweep: number; t: number; dur: number } | null = null;
+  private orbit: Orbit | null = null;
 
   private targetNoise: Noise = { magnitude: 0, velocity: 0, vertOnly: false };
   private sourceNoise: Noise = { magnitude: 0, velocity: 0, vertOnly: false };
@@ -144,6 +165,29 @@ export class ScriptCamera {
       this.targetNoise.magnitude > 0 ||
       this.sourceNoise.magnitude > 0
     );
+  }
+
+  /** Everything in flight, for a saved game (docs/save-games.md): the blends, the unit it rides,
+   *  the orbit and the shakes. A lane map locks the camera to its hero once, from its init. */
+  snapshot(): ScriptCameraState {
+    return structuredClone({
+      tweens: [...this.tweens], panX: this.panX, panY: this.panY,
+      follow: [this.followUnit, this.followOffX, this.followOffY] as [number, number, number],
+      orbit: this.orbit, targetNoise: this.targetNoise, sourceNoise: this.sourceNoise, noiseT: this.noiseT,
+    });
+  }
+
+  /** …and put back, over whatever is in flight now. */
+  restore(saved: ScriptCameraState): void {
+    const s = structuredClone(saved);
+    this.tweens = new Map(s.tweens);
+    this.panX = s.panX;
+    this.panY = s.panY;
+    [this.followUnit, this.followOffX, this.followOffY] = s.follow;
+    this.orbit = s.orbit;
+    this.targetNoise = s.targetNoise;
+    this.sourceNoise = s.sourceNoise;
+    this.noiseT = s.noiseT;
   }
 
   /** CameraSetupApply* / SetCameraField / PanCameraTo* — all one operation.

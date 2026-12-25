@@ -264,7 +264,7 @@ async function enterMap(bytes: Uint8Array, name: string): Promise<string> {
     // The F10 menu's Save Game / Load Game (issue #159). A replay window has neither.
     if (!replayBridge()) {
       mapScene.onSaveGame = async (name) => void (await saveCurrentGame(name));
-      mapScene.onLoadGame = (name) => void loadSavedGame(name).catch((err) => console.warn("[save] could not load:", err));
+      mapScene.onLoadGame = (name) => void loadOrExplain(name);
     }
     mapScene.loadMap(bytes);
     mapScene.start();
@@ -743,7 +743,7 @@ function loadSavedScreen(vfs: DataSource): GlueScreenDef {
     chrome: "BattlenetCustomCreate",
     mount: () => mountLoadSavedGameScreen(ui, vfs, installMaps, saveSink(), {
       onCancel: () => void glue.goTo(singlePlayerScreen(vfs)),
-      onLoad: (name) => void loadSavedGame(name).catch((err) => console.warn("[save] could not load:", err)),
+      onLoad: (name) => void loadOrExplain(name),
       refusal: saveLoadRefusal,
     }),
   };
@@ -1006,12 +1006,30 @@ function saveLoadRefusal(h: SaveHeader): string | null {
   return null;
 }
 
+/** Load a saved game a player picked, and TELL them when it cannot be: in the message area of the
+ *  match they are still in, or in a box over the menu. It used to reach only the console, and the
+ *  button looked dead. */
+async function loadOrExplain(name: string): Promise<void> {
+  const scene = mapScene;
+  let left = false; // the menu, or the match, has been left for the saved one
+  try {
+    await loadSavedGame(name, () => { left = true; });
+  } catch (err) {
+    console.warn("[save] could not load:", err);
+    const why = err instanceof Error ? err.message : String(err);
+    const vfs = resolver.installSource;
+    if (left) exitToMenu(); // half a match is standing: nothing of it can be played
+    if (scene && !left) scene.sayNotLoaded(why);
+    else if (vfs) void showGlueDialog({ container: ui, vfs, buttons: "ok", dimmed: true, text: why });
+  }
+}
+
 /**
  * LOAD a saved game: put its map on the screen as its own start would — the same file, the same
  * resolved config, the same campaign chapter and balance patch — and hand the scene the save to
  * write over it (`startGame`'s `restore`). Throws with the reason it could not be loaded.
  */
-async function loadSavedGame(name: string): Promise<void> {
+async function loadSavedGame(name: string, onLeave?: () => void): Promise<void> {
   const raw = await saveSink().read(name);
   if (!raw) throw new Error(`there is no saved game named ${name}`);
   const save = await decodeSave(raw);
@@ -1030,14 +1048,20 @@ async function loadSavedGame(name: string): Promise<void> {
   const file = listed ? installMaps.get(listed) : undefined;
   const bytes = file ? new Uint8Array(await file.arrayBuffer()) : vfs ? await chapterBytes(vfs, h.campaign?.key, h.map.path) : null;
   if (!bytes) throw new Error(`The map "${h.map.name}" is not in this install.`);
+  const hash = fnv64(bytes);
+  if (hash !== h.map.hash) console.warn(`[save] ${h.map.path} is not the map this game was saved on (hash ${hash}, saved ${h.map.hash})`);
+  const info = parseMapInfo(bytes, h.map.name);
+  // The balance patch it was played on, for as long as it is played: `exitToMenu` puts the
+  // player's own back, as it does after a replay.
   if (h.patch && h.patch !== patchLevel()) {
+    const was = patchLevel();
     try {
       setPatchLevel(h.patch);
+      patchWas ??= was;
     } catch (err) {
       console.warn(`[save] saved on patch ${h.patch}, which this build does not have:`, err);
     }
   }
-  const info = parseMapInfo(bytes, h.map.name);
   // A chapter is still the chapter: its victory is credited to it, and Continue leads on.
   if (h.campaign) {
     if (!campaigns.length && vfs) campaigns = await loadCampaigns(vfs);
@@ -1047,6 +1071,7 @@ async function loadSavedGame(name: string): Promise<void> {
   } else {
     pendingCampaign = null;
   }
+  onLeave?.();
   if (mapScene) endMatch();
   await startGame(bytes, info, h.config, undefined, undefined, h.map.path, save);
 }
@@ -1293,7 +1318,7 @@ async function watchReplay(replay: Replay): Promise<void> {
   // The BALANCE PATCH the match was played on (src/patches/): a replay is a match on those
   // tables. Put back when the replay is left (`exitToMenu`), never remembered.
   if (h.patch && h.patch !== patchLevel()) {
-    replayPatchWas ??= patchLevel();
+    patchWas ??= patchLevel();
     try {
       setPatchLevel(h.patch);
     } catch (err) {
@@ -1720,10 +1745,8 @@ function endMatch(): void {
   // match nothing to draw on.
   if (played) freshMapCanvas();
   meleeConfig = null;
-  // The mixer is the one thing the match could move that isn't the match's to keep: a map's
-  // VolumeGroupSetVolume / SetMusicVolume write to the very groups the player's saved Sound
-  // options do (SoundBoard.endMatch says why it leaves them alone). This is the layer that
-  // knows what the player chose, so this is where their levels come back.
+  // The player's own Sound levels, stated again now that the map's mix is off them
+  // (SoundBoard.endMatch).
   if (sounds) applyAudioOptions(sounds, loadOptions());
   // The match owned the relay connection from the moment the LAN screen handed it over, so
   // leaving the match is what closes it. Skipping this would leave the room listed and the
@@ -1743,15 +1766,15 @@ function endMatch(): void {
  *
  *  `scores` puts the SCORE SCREEN between the two (issue #199) — handed over by every quit that
  *  asks for one (MapViewerScene.leave), and dismissed by its OK. */
-/** The patch level a replay changed, to put back when it is left (`watchReplay`). */
-let replayPatchWas: string | null = null;
+/** The patch level a replay or a saved game changed, to put back when it is left. */
+let patchWas: string | null = null;
 
 function exitToMenu(scores: ScoreTable | null = null): void {
   endMatch();
   replayKeys = null; // a watched replay's save points go with it (they can be hundreds of MB)
-  if (replayPatchWas !== null) {
-    setPatchLevel(replayPatchWas);
-    replayPatchWas = null;
+  if (patchWas !== null) {
+    setPatchLevel(patchWas);
+    patchWas = null;
   }
   // …and back onto the MELEE tables. The menus read object data too — the Custom Game screen's
   // map previews, the hotkey editor's cards, every tooltip — and the set a chapter left behind
@@ -2033,6 +2056,7 @@ if (!webgl.ok) {
   lastScores: () => lastScores,
   // SAVED GAMES (issue #159): save the match on screen under a name, and load one by its name.
   saveGame: (name: string) => saveCurrentGame(name),
+  loadGame: (name: string) => loadOrExplain(name),
   loadSavedGame: (name: string) => loadSavedGame(name),
   // Watch a replay out of the replay folder by its file name (issue #158).
   watchReplay: async (name = "LastReplay.o3r") => {

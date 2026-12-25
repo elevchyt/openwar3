@@ -38,8 +38,6 @@ type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
 
 export function registerCinematicNatives(rt: Runtime): void {
-  // `SetCreepCampFilterState`'s state, per runtime — see the minimap-filter block below.
-  let creepFilter = true;
   // --- cinematic mode: what CinematicModeExBJ actually switches ----------------------
   // ShowInterface(false, fade) is the letterbox: the console fades out and the black bars
   // slide in over `fadeDuration` seconds (bj_CINEMODE_INTERFACEFADE = 0.5).
@@ -187,8 +185,8 @@ export function registerCinematicNatives(rt: Runtime): void {
   // The creep-camp filter's own pair. We always draw the camp markers a viewpoint is entitled
   // to (minimapView.CreepCamps), so the state is remembered honestly and nothing reads it yet
   // — a lying getter is the one thing these must not be (see the header on the fog getters).
-  def(rt, "GetCreepCampFilterState", () => jBool(creepFilter));
-  def(rt, "SetCreepCampFilterState", (_c, a) => ((creepFilter = truthy(a[0])), JNULL));
+  def(rt, "GetCreepCampFilterState", (c) => jBool(c.rt.creepCampFilter !== false));
+  def(rt, "SetCreepCampFilterState", (c, a) => ((c.rt.creepCampFilter = truthy(a[0])), JNULL));
 
   // PlayCinematic/PlayModelCinematic play a prerendered .avi / a full-screen model — the
   // campaign's between-mission movies. Nothing a melee or scenario map uses, and nothing we

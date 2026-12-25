@@ -2172,6 +2172,8 @@ export class Runtime {
    *  without clearing any `displayed` flag. Skibi's Castle TD toggles it around its
    *  cinematics (MultiboardAllowDisplayBJ). A global switch, so it lives here. */
   multiboardSuppressed = false;
+  /** `SetCreepCampFilterState`'s answer. Here and not in a closure, so a saved game has it. */
+  creepCampFilter = true;
   /** The other players' copies of the boards above, where this machine hosts them. */
   readonly screens = new SeatScreens();
   /** Live `timerdialog`s (CreateTimerDialog) — the countdown windows (7.21). Polled by the

@@ -290,6 +290,9 @@ export class WeatherOverlay {
 
   /** …and put back, under the same ids. */
   restore(s: ReturnType<WeatherOverlay["snapshot"]>, defOf: (id: string) => WeatherDef | undefined): void {
+    // One made since (a replay's keyframe is loaded over a later moment of the match) is taken down.
+    const kept = new Set(s.effects.map((e) => e.id));
+    for (const id of [...this.effects.keys()]) if (!kept.has(id)) this.remove(id);
     for (const e of s.effects) {
       const def = defOf(e.def);
       if (!def) continue;

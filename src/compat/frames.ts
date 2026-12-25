@@ -111,6 +111,10 @@ export interface FrameModel {
   textChanged: Set<number>;
   /** frame → the FRAMEEVENT indices a trigger is registered for on it. */
   events: Map<number, Set<number>>;
+  /** Every frame under its (createContext, name) pair, the newest of a pair winning — what
+   *  `BlzGetFrameByName` answers from. On the model and not beside the natives, so that a saved
+   *  game carries it (`savedFrames`). */
+  byName: Map<string, FrameObj>;
   /** `BlzHideOriginFrames(true)` is in force, and `clock` when it was called — a stock frame
    *  touched since is back on screen (compat/stockFrames.ts). */
   originHidden?: boolean;
@@ -140,7 +144,7 @@ export const ORIGIN_STATE = -1;
 export function emptyFrameModel(): FrameModel {
   return {
     frames: new Map(), lib: new FdfLibrary(NO_FILES), sources: [], gameLoaded: false, gameFiles: new Set(),
-    revision: 0, textRevision: 0, textChanged: new Set(), events: new Map(), boardPieces: [], marks: new Set(), markRevision: 0,
+    revision: 0, textRevision: 0, textChanged: new Set(), events: new Map(), byName: new Map(), boardPieces: [], marks: new Set(), markRevision: 0,
     origin: { handleId: ORIGIN_STATE, hidden: false, at: 0 },
   };
 }
@@ -154,6 +158,35 @@ export function frameModel(rt: Runtime): FrameModel {
   return m;
 }
 
+/** What a saved game keeps of a map's frames (docs/save-games.md): the model without its template
+ *  library, which is parsed again from the same files, and without the counters that only tell the
+ *  drawing something moved. */
+export type SavedFrames = Pick<FrameModel,
+  "frames" | "byName" | "events" | "boardPieces" | "marks" | "sources" | "gameLoaded" | "gameFiles" | "origin" | "originHidden" | "originHiddenAt" | "clock">;
+
+export function savedFrames(rt: Runtime): SavedFrames {
+  const m = frameModel(rt);
+  return {
+    frames: m.frames, byName: m.byName, events: m.events, boardPieces: m.boardPieces, marks: m.marks,
+    sources: m.sources, gameLoaded: m.gameLoaded, gameFiles: m.gameFiles,
+    origin: m.origin, originHidden: m.originHidden ?? false, originHiddenAt: m.originHiddenAt ?? 0, clock: m.clock ?? 0,
+  };
+}
+
+/** …and put back into a runtime whose handles have just been loaded: the frames are the very
+ *  objects those handles name. The library is read again, and the drawing told to start over. */
+export function restoreFrames(rt: Runtime, saved: SavedFrames): void {
+  const m = frameModel(rt);
+  Object.assign(m, saved);
+  m.lib = new FdfLibrary(NO_FILES);
+  if (m.gameLoaded) readGameTemplates(m, rt.hooks?.readMapFile);
+  for (const s of m.sources) m.lib.loadOverride(s.id, s.text);
+  m.textChanged = new Set();
+  m.revision++;
+  m.textRevision++;
+  m.markRevision++;
+}
+
 /** The list of FDF files the game reads at startup (compat/frames.ts `gameTemplates`). */
 const GAME_TOC = "UI\\FrameDef\\FrameDef.toc";
 
@@ -164,6 +197,16 @@ const NO_FILES = {
   rawBytes: () => null,
   list: () => [],
 } as unknown as DataSource;
+
+/** Every template the game's own FrameDef.toc lists, into the model's library. */
+function readGameTemplates(m: FrameModel, read: ((path: string) => Uint8Array | null) | undefined): void {
+  const toc = read?.(GAME_TOC);
+  if (!read || !toc) return;
+  for (const line of decodeGameText(toc).split(/\r?\n/)) {
+    const fdf = line.trim();
+    if (/\.fdf$/i.test(fdf)) m.lib.loadSync(fdf, read);
+  }
+}
 
 type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
@@ -221,7 +264,6 @@ export function blankFrame(name: string, createContext: number, origin: boolean,
 }
 
 export function registerFrameNatives(rt: Runtime): void {
-  const byName = new Map<string, FrameObj>();
   const model = (c: NativeCtx): FrameModel => frameModel(c.rt);
   const bump = (c: NativeCtx): void => void model(c).revision++;
   /** Anything that makes a mark more than a picture — a child, an anchor on it or on another
@@ -252,7 +294,7 @@ export function registerFrameNatives(rt: Runtime): void {
     const f = blankFrame(name, createContext, origin, parent, type);
     f.handleId = c.rt.handles.alloc(f);
     model(c).frames.set(f.handleId, f);
-    byName.set(registryKey(name, createContext), f);
+    model(c).byName.set(registryKey(name, createContext), f);
     if (origin && isMultiboardPiece(name)) model(c).boardPieces.push(f);
     if (parent) notMark(c, parent);
     tell(c, f.handleId);
@@ -273,13 +315,7 @@ export function registerFrameNatives(rt: Runtime): void {
     const m = model(c);
     if (m.gameLoaded) return;
     m.gameLoaded = true;
-    const read = c.rt.hooks?.readMapFile;
-    const toc = read?.(GAME_TOC);
-    if (!read || !toc) return;
-    for (const line of decodeGameText(toc).split(/\r?\n/)) {
-      const fdf = line.trim();
-      if (/\.fdf$/i.test(fdf)) m.lib.loadSync(fdf, read);
-    }
+    readGameTemplates(m, c.rt.hooks?.readMapFile);
   };
   /** Note the install files behind a template, for the renderer (`FrameModel.gameFiles`). */
   const useTemplate = (c: NativeCtx, name: string): void => {
@@ -373,7 +409,7 @@ export function registerFrameNatives(rt: Runtime): void {
       m.frames.delete(x.handleId);
       m.events.delete(x.handleId);
       if (m.marks.delete(x)) m.markRevision++;
-      if (byName.get(registryKey(x.name, x.createContext)) === x) byName.delete(registryKey(x.name, x.createContext));
+      if (model(c).byName.get(registryKey(x.name, x.createContext)) === x) model(c).byName.delete(registryKey(x.name, x.createContext));
       c.rt.handles.free(x.handleId);
       c.rt.screens.drop(x.handleId);
     };
@@ -384,7 +420,7 @@ export function registerFrameNatives(rt: Runtime): void {
 
   // --- finding ----------------------------------------------------------------------
   def(rt, "BlzGetFrameByName", (c, a) => {
-    const found = byName.get(registryKey(asStr(a[0]), asInt(a[1])));
+    const found = model(c).byName.get(registryKey(asStr(a[0]), asInt(a[1])));
     if (found) return out(found);
     // A name the script did not create is one of the game's own frames (`ConsoleUIBackdrop`)
     // or a frame from an FDF we have not read. Mint it rather than answering null: the script
@@ -400,7 +436,7 @@ export function registerFrameNatives(rt: Runtime): void {
     // A command or an inventory button is ALSO a named frame, and a script reaches the one
     // button both ways (compat/stockFrames.ts `originFrameName`) — so it is one frame here.
     const named = originFrameName(type, index);
-    if (named) return out(byName.get(registryKey(named, 0)) ?? make(c, named, 0, true, 0, ""));
+    if (named) return out(model(c).byName.get(registryKey(named, 0)) ?? make(c, named, 0, true, 0, ""));
     const id = c.rt.handles.intern(`originframe:${type}:${index}`, () => blankFrame(`OriginFrame${type}_${index}`, index, true, 0, ""));
     const f = c.rt.handles.get(id) as FrameObj;
     if (!f.handleId) {
@@ -671,7 +707,7 @@ export function registerFrameNatives(rt: Runtime): void {
   const children = (c: NativeCtx, v: JassValue | undefined): FrameObj[] => {
     const f = frame(c, v ?? JNULL);
     if (f?.origin && f.name === "ResourceBarFrame") {
-      return RESOURCE_HOVER.map((name) => byName.get(registryKey(name, 0)) ?? make(c, name, 0, true, f.handleId, ""));
+      return RESOURCE_HOVER.map((name) => model(c).byName.get(registryKey(name, 0)) ?? make(c, name, 0, true, f.handleId, ""));
     }
     return f ? [...model(c).frames.values()].filter((k) => k.parent === f.handleId).sort((x, y) => x.handleId - y.handleId) : [];
   };
@@ -707,7 +743,7 @@ export function registerFrameNatives(rt: Runtime): void {
     // A stock frame's own parent, which has no name to ask for it by (compat/stockFrames.ts).
     if (f && !p && f.origin && HAS_STOCK_PARENT.has(f.name)) {
       const name = parentFrameName(f.name);
-      return out(byName.get(registryKey(name, f.createContext)) ?? make(c, name, f.createContext, true, 0, ""));
+      return out(model(c).byName.get(registryKey(name, f.createContext)) ?? make(c, name, f.createContext, true, 0, ""));
     }
     return p ? jHandle(p, "framehandle") : JNULL;
   });

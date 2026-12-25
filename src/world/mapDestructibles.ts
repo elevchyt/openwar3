@@ -105,6 +105,8 @@ export interface MapDestructible {
   invulnerable?: boolean;
   /** `RemoveDestructable` took it off the map: no longer enumerated, found or brought back. */
   removed?: boolean;
+  /** `ShowDestructable(d, false)`: not drawn, and still as solid as ever. */
+  hidden?: boolean;
   /** The SLK's `Name` — usually a `WESTRING_*` key into `UI\WorldEditStrings.txt`, resolved
    *  by the caller (GetDestructableName is the only thing that reads it). */
   name: string;

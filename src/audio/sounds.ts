@@ -428,6 +428,8 @@ export class SoundBoard {
   /** The playlist's way back after a StopMusic — see stopMusic. */
   private musicReturn: ReturnType<typeof setTimeout> | null = null;
   private thematic: Track | null = null;
+  /** The channel token of a thematic still DECODING, or -1 (`thematicActive`). */
+  private thematicGen = -1;
   /** A thematic track cued while the loading gate was shut — see `setLoadingGate`. */
   private pendingThematic: { file: string; fromMs: number } | null = null;
   private skins: Map<string, Map<string, string>> | null = null;
@@ -1659,7 +1661,9 @@ export class SoundBoard {
     // allowed to start up underneath.
     const gen = this.claimMusicChannel();
     this.musicCueing = false;
+    this.thematicGen = gen;
     void this.startTrack(paths[0], fromMs / 1000).then((t) => {
+      if (this.thematicGen === gen) this.thematicGen = -1;
       if (gen !== this.musicGen) {
         if (t) try { t.src.stop(); } catch { /* not started */ }
         return;
@@ -1674,6 +1678,16 @@ export class SoundBoard {
         };
       }
     });
+  }
+
+  /** Whether a theme holds the channel now, or is on its way to (cued, decoding). */
+  thematicActive(): boolean {
+    return !!this.thematic || !!this.pendingThematic || (this.thematicGen >= 0 && this.thematicGen === this.musicGen);
+  }
+
+  /** StopMusic has the playlist off the air (it comes back by itself — see stopMusic). */
+  musicStopped(): boolean {
+    return this.musicPaused;
   }
 
   endThematicMusic(): void {
@@ -2099,6 +2113,17 @@ export class SoundBoard {
     this.applyMusicGain();
   }
 
+  /** The mix the SCRIPT set (SetMusicVolume, VolumeGroupSetVolume), for a saved game. */
+  scriptMix(): { music: number; groups: number[] } {
+    return { music: this.musicVolume, groups: [...this.groups] };
+  }
+
+  restoreScriptMix(mix: { music: number; groups: number[] }): void {
+    this.musicVolume = mix.music;
+    for (let g = 0; g < VOLUME_GROUPS; g++) this.groups[g] = mix.groups[g] ?? 1;
+    this.applyMusicGain();
+  }
+
   /** VolumeGroupReset — back to full on every group. */
   resetVolumeGroups(): void {
     this.groups.fill(1);
@@ -2118,11 +2143,9 @@ export class SoundBoard {
    *  means nothing outside the match, and left standing it would hand the next match's
    *  playlist lookup the last game's race until its own main() happened to overwrite it.
    *
-   *  The MIXER is deliberately not touched. A map's `VolumeGroupSetVolume` / `SetMusicVolume`
-   *  write to the same groups the player's saved Sound options do (data/options.ts
-   *  `applyAudioOptions`), so resetting them here would silently discard the settings rather
-   *  than the map's overrides. Putting the player's own levels back is the caller's job, and
-   *  it is the only layer that knows them — see main.ts `exitToMenu`. */
+   *  The map's own MIX goes too: its `VolumeGroupSetVolume` / `SetMusicVolume` are kept apart
+   *  from the player's Sound options (`setUserVolumes`), so nothing but this puts them back — a
+   *  map that turned its music down left the menu, and the next match, as quiet. */
   endMatch(): void {
     // Every sustained loop, named or by-path, plus the ones still queued behind a decode.
     for (const src of this.loops.values()) {
@@ -2147,6 +2170,8 @@ export class SoundBoard {
     this.musicList = [];
     this.fadeOutTrack(this.thematic, false);
     this.thematic = null;
+    this.pendingThematic = null;
+    this.restoreScriptMix({ music: 1, groups: [] });
     this.musicSkin = "Default";
     this.listener = null; // no camera any more; a 3D sound has nothing to be panned against
   }

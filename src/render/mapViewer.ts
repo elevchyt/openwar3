@@ -30,7 +30,7 @@ import { AllianceType } from "../sim/alliances";
 import { ENGINE_START_TOD, summonsBuildings, castCostOf, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
-import { frameModel, loadMapScript, questItemsBox, resourceReadouts, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
+import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
 import { decodeGraph, encodeGraph, newEncodeStats, type DecodeReport, type EncodeStats, type GraphDoc } from "../game/save/graph";
 import { registerSaveClasses } from "../game/save/classes";
 import { isRenderObject, registerGameSaveClasses } from "../game/save/gameClasses";
@@ -222,7 +222,7 @@ import { MultiboardOverlay } from "../ui/multiboard";
 import { TimerDialogOverlay, UNDER_TIMER_DIALOGS } from "../ui/timerDialog";
 import { SuspendDialogOverlay, type SuspendRow } from "../ui/suspendDialog";
 import { CinematicPanelOverlay } from "../ui/cinematicPanel";
-import { ScriptCamera, farPlane, type CameraState } from "./scriptCamera";
+import { ScriptCamera, type ScriptCameraState, farPlane, type CameraState } from "./scriptCamera";
 import { AutoCamera } from "../game/autoCamera";
 import { BOUNTY_TEXT_STYLE, CombatTextTags, GOLD_TEXT_STYLE, LUMBER_TEXT_STYLE, MISS_TEXT_STYLE, TextTagOverlay, XP_TEXT_STYLE, type CombatTextStyle, type TextTagContext } from "./textTags";
 import { FdfLibrary } from "../ui/fdf/library";
@@ -1407,6 +1407,32 @@ function playDoodadAnim(d: PlacedDoodad, want: string, animRandom: boolean): voi
   // (open) shut itself again. Any state but IDLE leaves the instance alone, so a looping clip
   // loops and a non-looping one holds its last frame, as the game's doodads do.
   d.state = SCRIPT_ANIMATED;
+}
+
+/** What a script last asked of one placed doodad (`SetDoodadAnimation`): its clip, "" for none. */
+interface DoodadAnim {
+  clip: string;
+  animRandom: boolean;
+  hidden: boolean;
+}
+
+/** The switches a script flips — see MapViewerScene.captureSwitches. */
+interface ScriptSwitches {
+  select: boolean;
+  dragSelect: boolean;
+  restartDisabled: boolean;
+  offScoreScreen: number[];
+  /** `SetGameSpeed`'s, which is recorded and never applied — not the player's own. */
+  gameSpeed: number;
+  allyColorButton: boolean;
+  creepButton: boolean;
+  occlusion: boolean;
+  fogBoundary: boolean;
+  originHidden: boolean;
+  consoleBackdrop: boolean;
+  reservedHeroSlots: number;
+  playersOut: number[];
+  gameResults: Array<[number, number]>;
 }
 
 /** A widget state that is not the viewer's IDLE (0) or WALK (1): "a script chose this clip". */
@@ -3459,6 +3485,7 @@ export class MapViewerScene {
       this.dooTypeAt.clear();
       this.dooRecords.length = 0;
       this.doodadAnimWaiting.clear();
+      this.doodadAnims.clear();
       this.doodadAnimSeen = 0;
       for (const d of doodads) {
         this.dooRecords.push({ x: d.x, y: d.y, id: d.id });
@@ -4028,6 +4055,8 @@ export class MapViewerScene {
     if (this.matchEnded || this.matchDecided) return "the match is over";
     if (this.mapScript?.lua) return "a Lua map";
     if (this.scriptDestructibles.size || (scene.scriptDestructibles as unknown[] | undefined)?.length) return "a script's destructibles";
+    const gone = new Set((scene.destFlags ?? []).filter(([, removed]) => removed).map(([id]) => id));
+    if (this.destructibles.some((d) => d.removed && !gone.has(d.id))) return "a destructible removed since";
     if (((scene.terrainEdits as unknown[] | undefined)?.length ?? 0) !== this.terrainEdits.length) return "a terrain edit since";
     return null;
   }
@@ -4495,6 +4524,9 @@ export class MapViewerScene {
       rts,
       script: this.mapScript?.interp ?? null,
       minted: mintedOrders(),
+      // The map's own UI panels: the same frame objects the script's handles name, which is why
+      // they are a root of this graph and not the scene's (compat/frames.ts).
+      frames: this.mapScript ? savedFrames(this.mapScript.interp.rt) : null,
     };
   }
 
@@ -4541,13 +4573,15 @@ export class MapViewerScene {
       userControl: this.userControl,
       destructibles: this.destructibles.map((d) => [d.id, d.life] as [number, number]),
       destClips: this.destructibles.flatMap((d) => (d.clip ? [[d.id, d.clip.re, d.clip.at, d.clip.hold] as [number, string, number, boolean]] : [])),
+      destFlags: this.destructibles.flatMap((d) =>
+        d.id < SCRIPT_DESTRUCTIBLE_BASE && (d.removed || d.invulnerable || d.hidden) ? [[d.id, !!d.removed, !!d.invulnerable, !!d.hidden] as [number, boolean, boolean, boolean]] : []),
       destSimIds: [...this.destSimIds],
       // The ones a SCRIPT made (`CreateDestructable`): a load lays out the MAP, which never had
       // them, and does not run `main` again — so each is written down whole, with the sim tree
       // or the body that is its other half in the saved world (restoreScriptDestructibles).
       scriptDestructibles: [...this.scriptDestructibles.values()].map((d): SavedScriptDestructible => ({
         id: d.id, typeId: d.typeId, x: d.x, y: d.y, z: d.z, angle: d.angle, scale: [d.scale[0], d.scale[1], d.scale[2]],
-        variation: this.scriptDestVariation.get(d.id) ?? 0, life: d.life, removed: !!d.removed, invulnerable: !!d.invulnerable,
+        variation: this.scriptDestVariation.get(d.id) ?? 0, life: d.life, removed: !!d.removed, invulnerable: !!d.invulnerable, hidden: !!d.hidden,
         tree: this.simTreeOfDest.get(d.id) ?? -1, body: this.destSimByDoo.get(d.id) ?? -1,
       })),
       nextScriptDestructible: this.nextScriptDestructible,
@@ -4569,11 +4603,20 @@ export class MapViewerScene {
       waterTint: this.waterTint,
       sky: this.skyPath,
       minimapTerrain: this.minimapTerrainPath,
-      music: this.music,
+      music: this.musicNow(),
+      mix: this.sounds?.scriptMix() ?? null,
       // The script's LOOPING sounds that are playing (an ambient loop, a fire crackling): started
       // again. A one-shot line in the middle of being spoken is not resumed.
       loops: (this.mapScript?.interp.rt.sounds ?? []).filter((snd) => snd.looping && this.sounds?.isScriptPlaying(snd.handleId)).map((snd) => snd.handleId),
       cineFilter: this.cinematic?.liveFilter() ?? null,
+      cineScene: this.cinematic?.liveScene() ?? null,
+      switches: this.captureSwitches(),
+      scriptCam: this.scriptCam.snapshot(),
+      doodadAnims: [...this.doodadAnims],
+      spacebar: { points: this.spacebarPoints, step: this.spacebarStep },
+      chat: [...this.chatHistory],
+      log: [...this.messageLog],
+      muted: [...this.mutedPlayers],
       weather: this.weather?.snapshot() ?? null,
       bolts: this.lightning?.scriptSnapshot() ?? [],
       nextScriptBoltId: this.nextScriptBoltId,
@@ -4614,8 +4657,12 @@ export class MapViewerScene {
     const beforeTrees = new Map([...world.trees].map(([id, t]) => [id, { x: t.x, y: t.y }]));
     const beforeDest = new Map(this.destructibles.map((d) => [d.id, d.life]));
     const report: DecodeReport = { lost: [], missingExternals: [] };
-    const out = decodeGraph(save.state, this.saveRoots(), { resolveExternal: externalResolver(this.saveRegistries()) }, report) as { minted?: Array<[string, number]> };
+    const out = decodeGraph(save.state, this.saveRoots(), { resolveExternal: externalResolver(this.saveRegistries()) }, report) as { minted?: Array<[string, number]>; frames?: SavedFrames | null };
     restoreMintedOrders(out.minted ?? []);
+    if (this.mapScript && out.frames?.frames) {
+      restoreFrames(this.mapScript.interp.rt, out.frames);
+      this.stockRevision = -1;
+    }
     if (report.lost.length || report.missingExternals.length) {
       console.warn(`[save] the load could not restore ${report.lost.length + report.missingExternals.length} value(s): ${[...report.lost, ...report.missingExternals].slice(0, 40).join(" | ")}`);
     }
@@ -4703,7 +4750,22 @@ export class MapViewerScene {
     // as their wreckage, and the other way round stood up — the pathing grid is the save's
     // already, so nothing is re-stamped and no death is announced to the script again.
     const lifeById = new Map(scene.destructibles ?? []);
+    const flagsById = new Map((scene.destFlags ?? []).map(([id, ...flags]) => [id, flags]));
     for (const d of this.destructibles) {
+      if (d.id < SCRIPT_DESTRUCTIBLE_BASE) {
+        const [removed, invulnerable, hidden] = flagsById.get(d.id) ?? [false, false, false];
+        d.invulnerable = invulnerable;
+        if (removed) {
+          // Gone outright, never posed as wreckage: removeDestructible, less the grid and the sim
+          // (both the save's already).
+          d.life = 0;
+          d.pathTexDeath = "";
+          d.removed = true;
+          this.hideDestructibleWidget(d);
+          continue;
+        }
+        if (hidden !== !!d.hidden) this.showDestructible(d.id, !hidden);
+      }
       const life = lifeById.get(d.id);
       if (life === undefined) continue;
       const was = beforeDest.get(d.id) ?? 0;
@@ -4717,7 +4779,7 @@ export class MapViewerScene {
     const byId = new Map(this.destructibles.map((d) => [d.id, d]));
     for (const [id, re, at, hold] of scene.destClips ?? []) {
       const d = byId.get(id);
-      if (!d || d.isTree) continue;
+      if (!d || d.isTree || d.removed) continue;
       this.playDestructibleClip(d, new RegExp(re, "i"), hold);
       if (d.clip) d.clip.at = at;
     }
@@ -4733,7 +4795,7 @@ export class MapViewerScene {
     this.blightSweepDue = true;
     this.minimapBlightStale = true;
     this.applyScene(scene, inPlace);
-    rts.restoreLooks((scene.looks as Parameters<RtsController["restoreLooks"]>[0]) ?? []);
+    rts.restoreLooks((scene.looks as Parameters<RtsController["restoreLooks"]>[0]) ?? [], inPlace);
     // A script's special effects, under the ids its handles hold.
     const fxs = (scene.specialFx as Array<[number, Partial<SpecialFx> & { path: string }]>) ?? [];
     for (const [id, saved] of fxs) {
@@ -4839,6 +4901,89 @@ export class MapViewerScene {
       return;
     }
     this.playActorDeath(a, true);
+    if (d.hidden) a.inst.hide();
+  }
+
+  /** The switches a script flips on this screen (or on the match) and nothing else remembers. */
+  private captureSwitches(): ScriptSwitches {
+    return {
+      select: this.scriptSelect,
+      dragSelect: this.scriptDragSelect,
+      restartDisabled: this.restartDisabled,
+      offScoreScreen: [...this.offScoreScreen],
+      gameSpeed: this.gameSpeed,
+      allyColorButton: this.allyColorButtonOn,
+      creepButton: this.creepButtonOn,
+      occlusion: this.occlusion.scriptEnabled,
+      fogBoundary: this.fogBoundary,
+      originHidden: this.originHidden,
+      consoleBackdrop: this.consoleBackdrop,
+      reservedHeroSlots: this.reservedHeroSlots,
+      playersOut: [...this.playersOut],
+      gameResults: [...this.gameResults],
+    };
+  }
+
+  /** …and put back. A save from before a switch was kept leaves it as the map's start has it. */
+  private applySwitches(w: Partial<ScriptSwitches> | undefined): void {
+    if (!w) return;
+    this.scriptSelect = w.select ?? this.scriptSelect;
+    this.scriptDragSelect = w.dragSelect ?? this.scriptDragSelect;
+    this.restartDisabled = w.restartDisabled ?? this.restartDisabled;
+    if (w.offScoreScreen) this.offScoreScreen = new Set(w.offScoreScreen);
+    this.gameSpeed = w.gameSpeed ?? this.gameSpeed;
+    this.allyColorButtonOn = w.allyColorButton ?? this.allyColorButtonOn;
+    this.creepButtonOn = w.creepButton ?? this.creepButtonOn;
+    this.hud?.refreshAllyColorButton();
+    this.hud?.refreshCreepButton();
+    this.occlusion.scriptEnabled = w.occlusion ?? this.occlusion.scriptEnabled;
+    this.setFogBoundary(w.fogBoundary ?? this.fogBoundary);
+    this.originHidden = w.originHidden ?? this.originHidden; // syncHudVisible, below, wears it
+    this.setConsoleBackdrop(w.consoleBackdrop ?? this.consoleBackdrop);
+    this.setReservedHeroSlots(w.reservedHeroSlots ?? this.reservedHeroSlots);
+    if (w.playersOut) {
+      this.playersOut.clear();
+      for (const p of w.playersOut) this.playersOut.add(p);
+    }
+    if (w.gameResults) {
+      this.gameResults.clear();
+      for (const [p, r] of w.gameResults) this.gameResults.set(p, r);
+    }
+  }
+
+  /** `EnableWorldFogBoundary`, `ConsoleUIBackdrop`'s visibility and `SetReservedLocalHeroButtons`,
+   *  kept here because the pieces that wear them cannot be asked. */
+  private fogBoundary = true;
+  private consoleBackdrop = true;
+  private reservedHeroSlots = 0;
+
+  private setFogBoundary(on: boolean): void {
+    this.fogBoundary = on;
+    if (!this.fog || this.fog.boundaryTint === on) return;
+    this.fog.boundaryTint = on;
+    this.fog.upload(); // the floor is laid on at upload, and the fog below it may be at rest
+    this.updateFog();
+  }
+
+  private setConsoleBackdrop(on: boolean): void {
+    this.consoleBackdrop = on;
+    this.consoleUi?.setBackdropVisible(on);
+  }
+
+  private setReservedHeroSlots(count: number): void {
+    this.reservedHeroSlots = count;
+    this.hud?.setReservedHeroSlots(count);
+  }
+
+  /** The soundtrack as it is NOW: a theme that has ended, or a stopped list that has come back by
+   *  itself (SoundBoard.stopMusic), is no longer what `music` last wrote down. */
+  private musicNow(): MapViewerScene["music"] {
+    const m = this.music;
+    return {
+      ...m,
+      thematic: this.sounds && !this.sounds.thematicActive() ? null : m.thematic,
+      stopped: m.stopped && (this.sounds?.musicStopped() ?? true),
+    };
   }
 
   /** The scene's own half of a saved game, put back (captureScene). */
@@ -4847,8 +4992,13 @@ export class MapViewerScene {
     // camera's wall and the fog. (Loaded IN PLACE the edits are the ones already made: a load
     // that would have to undo one is refused before it starts — `inPlaceRefusal`.)
     if (!inPlace) for (const e of (s.terrainEdits as Array<[number, number, string, number, number, number]>) ?? []) this.setTerrainType(...e);
+    // …and a look the keyframe does NOT have is the later match's, so it is taken off again.
     if (s.waterTint) this.setWaterTint(s.waterTint as [number, number, number, number]);
-    if (typeof s.sky === "string" && s.sky && !(inPlace && s.sky === this.skyPath)) this.setSky(s.sky);
+    else if (this.waterTint) {
+      this.setWaterTint([1, 1, 1, 1]);
+      this.waterTint = null;
+    }
+    if (typeof s.sky === "string" && s.sky !== this.skyPath) this.setSky(s.sky);
     // The minimap's picture too: a map whose own is its lobby SPLASH swaps the real one in from its
     // init, which a load does not run — Test of Balance loaded with its heroes posing there.
     if (typeof s.minimapTerrain === "string" && s.minimapTerrain !== this.minimapTerrainPath) this.setMinimapTerrain(s.minimapTerrain);
@@ -4861,24 +5011,54 @@ export class MapViewerScene {
     if (fog) {
       this.mapFog = makeFog(...fog);
       this.terrainFog = fog;
+    } else if (this.terrainFog) {
+      this.mapFog = this.w3iFog;
+      this.terrainFog = null;
     }
+    this.applySwitches(s.switches as Partial<ScriptSwitches> | undefined);
+    this.applyDoodadAnims((s.doodadAnims as Array<[string, DoodadAnim]>) ?? []);
+    if (s.scriptCam) this.scriptCam.restore(s.scriptCam as ScriptCameraState);
+    const ring = s.spacebar as { points: Array<[number, number]>; step: number } | undefined;
+    if (ring) {
+      this.spacebarPoints = ring.points.map(([x, y]) => [x, y]);
+      this.spacebarStep = ring.step;
+    }
+    // What was said and announced: the chat's history and the Message Log.
+    if (s.chat) this.chatHistory = [...(s.chat as ChatLine[])];
+    if (s.log) this.messageLog = [...(s.log as string[])];
+    if (!inPlace) for (const p of (s.muted as number[]) ?? []) this.mutedPlayers.add(p);
     this.scriptPaused = s.scriptPaused === true;
     // The soundtrack, the script's looping sounds, the fade, the weather, its bolts, splats and images.
     const music = s.music as MapViewerScene["music"] | undefined;
     // …and the soundtrack that is already playing is not started over by a seek (issue #454).
-    if (music && !(inPlace && JSON.stringify(music) === JSON.stringify(this.music))) {
-      this.music = music;
+    if (music && !(inPlace && JSON.stringify(music) === JSON.stringify(this.musicNow()))) {
+      this.music = { ...music };
+      if (inPlace) this.sounds?.endThematicMusic();
+      // The list is cued even under a stop, which is what a later ResumeMusic picks up.
       if (music.map) this.sounds?.setMapMusic(...music.map);
+      if (music.play) this.sounds?.playMusic(music.play, 0, 0);
+      if (music.stopped) this.sounds?.stopMusic(false);
       if (music.thematic) this.sounds?.playThematicMusic(music.thematic, 0);
-      else if (music.play && !music.stopped) this.sounds?.playMusic(music.play, 0, 0);
     }
+    const mix = s.mix as { music: number; groups: number[] } | null | undefined;
+    if (mix) this.sounds?.restoreScriptMix(mix);
     const rt = this.mapScript?.interp.rt;
+    if (inPlace) {
+      const kept = new Set((s.loops as number[]) ?? []);
+      for (const snd of rt?.sounds ?? []) if (snd.looping && !kept.has(snd.handleId)) this.sounds?.stopScript(snd.handleId, false);
+    }
     for (const id of (s.loops as number[]) ?? []) {
       const snd = rt?.sounds.find((x) => x.handleId === id);
       if (snd && !(inPlace && this.sounds?.isScriptPlaying(id))) rt?.hooks?.playSound?.(snd);
     }
     const fade = s.cineFilter as ReturnType<CinematicPanelOverlay["liveFilter"]>;
     if (fade) this.cinematic?.restoreFilter(fade.filter, fade.t);
+    else this.cinematic?.setFilter(null);
+    // A line in the middle of being spoken: its speaker and its words (never its voice again).
+    const said = s.cineScene as ReturnType<CinematicPanelOverlay["liveScene"]> | undefined;
+    if (said) this.cinematic?.restoreScene(said.scene, said.age);
+    else if (this.cinematic?.sceneActive) this.cinematic.setScene(null);
+    if (said || inPlace) void this.loadCinematicPortrait(said?.scene.portraitUnitId ?? "", said?.scene.playerColor ?? 0, 0);
     if (s.weather && this.weather) {
       this.weatherDefs ??= loadWeatherRegistry(this.vfs);
       const defs = this.weatherDefs;
@@ -6155,7 +6335,7 @@ export class MapViewerScene {
       // The music calls are also written down (`music`), for a saved game to start the same
       // soundtrack again (docs/save-games.md).
       setMapMusic: (name, random, index) => {
-        this.music.map = [name, random, index];
+        this.music = { map: [name, random, index], play: null, thematic: this.music.thematic, stopped: false };
         this.sounds?.setMapMusic(name, random, index);
       },
       clearMapMusic: () => {
@@ -6179,7 +6359,10 @@ export class MapViewerScene {
         this.music.thematic = name;
         this.sounds?.playThematicMusic(name, fromMs);
       },
-      endThematicMusic: () => this.sounds?.endThematicMusic(),
+      endThematicMusic: () => {
+        this.music.thematic = null;
+        this.sounds?.endThematicMusic();
+      },
       setMusicVolume: (v) => this.sounds?.setMusicVolume(v),
       setVolumeGroup: (group, scale) => this.sounds?.setVolumeGroup(group, scale),
       resetVolumeGroups: () => this.sounds?.resetVolumeGroups(),
@@ -6250,10 +6433,7 @@ export class MapViewerScene {
         this.occlusion.scriptEnabled = flag;
       },
       enableWorldFogBoundary: (flag) => {
-        if (!this.fog) return;
-        this.fog.boundaryTint = flag;
-        this.fog.upload(); // the floor is laid on at upload, and the fog below it may be at rest
-        this.updateFog();
+        this.setFogBoundary(flag);
       },
       // --- weather: the map's atmosphere (7.23) ---
       addWeatherEffect: (effectId, area) => {
@@ -6371,7 +6551,7 @@ export class MapViewerScene {
         this.originHidden = hide;
         this.syncHudVisible();
       },
-      setConsoleBackdropVisible: (visible) => this.consoleUi?.setBackdropVisible(visible),
+      setConsoleBackdropVisible: (visible) => this.setConsoleBackdrop(visible),
       stockFrameText: (which) => this.hud?.stockText(which) ?? "",
       measureFrameText: (text, size, width) => measureUiText(text, size, width, (this.canvas.clientHeight || window.innerHeight) / UI_HEIGHT),
       stockFrameSize: (name) => {
@@ -6452,7 +6632,7 @@ export class MapViewerScene {
         else this.offScoreScreen.add(player);
       },
       // SetReservedLocalHeroButtons(n) — n empty places at the top of the hero bar.
-      setReservedHeroButtons: (count) => this.hud?.setReservedHeroSlots(count),
+      setReservedHeroButtons: (count) => this.setReservedHeroSlots(count),
 
       // --- the natives of 1.31 → 3.0 (jass/natives/later.ts): the screen's half ------------
       clientSize: () => ({ width: window.innerWidth, height: window.innerHeight }),
@@ -6742,7 +6922,11 @@ export class MapViewerScene {
     if (!hits.length) return;
     const want = animation.trim().toLowerCase();
     const keys = new Set(hits.map(({ r }) => `${dooSpot(r.x, r.y)}|${r.id}`));
-    for (const k of keys) this.doodadAnimWaiting.set(k, { want, animRandom });
+    for (const k of keys) {
+      const was = this.doodadAnims.get(k) ?? { clip: "", animRandom: false, hidden: false };
+      this.doodadAnims.set(k, want === "hide" || want === "show" ? { ...was, hidden: want === "hide" } : { ...was, clip: want, animRandom });
+      this.doodadAnimWaiting.add(k);
+    }
     for (const d of doodads) {
       const loc = d.instance.localLocation;
       const k = `${dooSpot(loc[0], loc[1])}|${this.placedTypeId(d)}`;
@@ -6755,7 +6939,10 @@ export class MapViewerScene {
   /** Doodads the .doo placed, by spot and type id — what `setDoodadAnimation` matches against. */
   private readonly dooRecords: Array<{ x: number; y: number; id: string }> = [];
   /** A script's doodad animation asked for before the doodad's model arrived, by `spot|id`. */
-  private readonly doodadAnimWaiting = new Map<string, { want: string; animRandom: boolean }>();
+  private readonly doodadAnimWaiting = new Set<string>();
+  /** What every doodad a script has touched was last told, for one whose model arrives later and
+   *  for a saved game. The clip and the hiding are two facts: a hidden one comes back in its clip. */
+  private readonly doodadAnims = new Map<string, DoodadAnim>();
   /** How many of the viewer's doodads `applyWaitingDoodadAnims` has already looked at. */
   private doodadAnimSeen = 0;
 
@@ -6771,10 +6958,40 @@ export class MapViewerScene {
       const d = doodads[this.doodadAnimSeen];
       const loc = d.instance.localLocation;
       const k = `${dooSpot(loc[0], loc[1])}|${this.placedTypeId(d)}`;
-      const w = this.doodadAnimWaiting.get(k);
-      if (!w) continue;
+      if (this.doodadAnimWaiting.delete(k)) this.wearDoodadAnim(d, this.doodadAnims.get(k));
+    }
+  }
+
+  private wearDoodadAnim(d: PlacedDoodad, w: DoodadAnim | undefined): void {
+    if (w?.clip) playDoodadAnim(d, w.clip, w.animRandom);
+    if (w?.hidden) d.instance.hide();
+  }
+
+  /** A saved game's doodads, over whatever the match has them doing now. One the load does not
+   *  name goes back to the idle it was placed in. */
+  private applyDoodadAnims(saved: Array<[string, DoodadAnim]>): void {
+    const next = new Map(saved);
+    const changed = new Set<string>();
+    for (const [k, w] of next) if (JSON.stringify(w) !== JSON.stringify(this.doodadAnims.get(k))) changed.add(k);
+    for (const k of this.doodadAnims.keys()) if (!next.has(k)) changed.add(k);
+    this.doodadAnims.clear();
+    for (const [k, w] of next) this.doodadAnims.set(k, w);
+    this.doodadAnimWaiting.clear();
+    if (!changed.size) return;
+    for (const k of changed) if (next.has(k)) this.doodadAnimWaiting.add(k); // for one still streaming in
+    const doodads = (this.viewer.map?.doodads ?? []) as unknown as PlacedDoodad[];
+    this.doodadAnimSeen = doodads.length;
+    for (const d of doodads) {
+      const loc = d.instance.localLocation;
+      const k = `${dooSpot(loc[0], loc[1])}|${this.placedTypeId(d)}`;
+      if (!changed.has(k)) continue;
       this.doodadAnimWaiting.delete(k);
-      playDoodadAnim(d, w.want, w.animRandom);
+      if (!this.removedWidgets.has(d as unknown as HideableWidget)) d.instance.show();
+      if (d.state === SCRIPT_ANIMATED) {
+        playDoodadAnim(d, "stand", false);
+        d.state = 0; // IDLE: the viewer rolls its Stand clips again
+      }
+      this.wearDoodadAnim(d, next.get(k));
     }
   }
 
@@ -7551,7 +7768,9 @@ export class MapViewerScene {
     this.replayForbidden = false;
     this.restartDisabled = false;
     this.offScoreScreen.clear();
-    this.hud?.setReservedHeroSlots(0);
+    this.setReservedHeroSlots(0);
+    this.fogBoundary = true;
+    this.consoleBackdrop = true;
     this.originHidden = false; // a map's BlzHideOriginFrames is that map's
     this.stockRevision = -1;
     document.body.classList.remove("cine-on", "dialog-on");
@@ -12347,6 +12566,7 @@ export class MapViewerScene {
     a.dead = hold;
     a.revertEnd = hold || idles ? 0 : clip.interval?.[1] ?? 0;
     a.clipT = idles ? -1 : 0; // a one-shot clip (the gate swinging open) runs off-camera too
+    if (d.hidden) a.inst.hide(); // …a stand-in made for one a script has hidden is hidden too
   }
 
   /**
@@ -12510,6 +12730,7 @@ export class MapViewerScene {
       const d = destructibleRecord(s.id, { id: s.typeId, x: s.x, y: s.y, z: s.z, angle: s.angle, scale: s.scale, life: 100 }, row, row.string("selectable") === "1");
       d.life = s.life;
       if (s.invulnerable) d.invulnerable = true;
+      if (s.hidden) d.hidden = true;
       if (s.removed) {
         d.removed = true;
         d.pathTexDeath = ""; // as removeDestructible leaves it
@@ -12571,7 +12792,7 @@ export class MapViewerScene {
         if (texture) (widget.instance as unknown as { setTexture(i: number, t: unknown): void }).setTexture(index, texture);
       }
     }
-    if (d.removed) {
+    if (d.removed || d.hidden) {
       w.instance.hide();
       this.removedWidgets.add(w);
     }
@@ -12669,8 +12890,19 @@ export class MapViewerScene {
    *  render call, not a pathing one. */
   showDestructible(id: number, show: boolean): void {
     const d = this.destructibleById(id);
-    if (!d || show) return;
-    this.hideDestructibleWidget(d);
+    if (!d || d.removed || show === !d.hidden) return;
+    d.hidden = !show;
+    if (!show) {
+      this.hideDestructibleWidget(d);
+      return;
+    }
+    const map = this.viewer.map;
+    const w = map ? this.destWidget(d, map.doodads as unknown as HideableWidget[]) : null;
+    if (!w) return;
+    // The body that was hidden: the actor playing its clips, once it has one, else the doodad.
+    const a = this.doodadActors.get(w);
+    if (a) a.inst.show();
+    else if (this.removedWidgets.delete(w)) w.instance.show();
   }
 
   private hideDestructibleWidget(d: MapDestructible): void {
@@ -14969,6 +15201,12 @@ export class MapViewerScene {
     if (!text.trim()) return;
     this.messageLog.push(text);
     if (this.messageLog.length > LOG_MAX_LINES) this.messageLog.shift();
+  }
+
+  /** A saved game picked from the F10 menu could not be loaded: this match goes on, and the
+   *  message area says why (main.ts `loadOrExplain`). */
+  sayNotLoaded(why: string): void {
+    this.announce(why);
   }
 
   private announce(text: string): void {
@@ -21540,6 +21778,7 @@ export class MapViewerScene {
     // Build the fog mesh on the terrain's own corner grid so it's coplanar with the
     // rendered terrain (see FogOverlay) — the fix for fog dropping out on cliffs/slopes.
     this.fog = new FogOverlay(this.viewer.gl, this.fogTerrain);
+    this.fog.boundaryTint = this.fogBoundary;
     this.fog.update(this.rts.getVision());
     // Hand the fog mask to the viewer's patched cliff shader so cliff FACES dim with
     // the fog like the ground (our veil mesh can't cover their overhang). The texture
