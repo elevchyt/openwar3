@@ -46,3 +46,6 @@ electron/main-legacy.cjs
 # Claude Code's local files (the agent guide is AGENTS.md)
 .claude/
 CLAUDE.md
+
+# The Creep Lab map and its logs (tools/creep-lab) — built from the local install
+.creep-lab/

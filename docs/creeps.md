@@ -412,6 +412,10 @@ as blizzard.j's `MeleeClearExcessUnit` removes "any Neutral Hostile units", stru
 
 ## Open, and worth measuring against the real client
 
+- WHICH abilities a creep uses by itself, when and on whom: [`tools/creep-lab/`](../tools/creep-lab/README.md)
+  is a map that measures it. It plays every creep, racial and hero ability through fifteen scenarios
+  on the original client and writes a log, `read-log.mjs` turns the log into a table, and `--vs`
+  sets the same map played in OpenWar3 beside it. No log off the original has been read yet.
 - Whether the "Camp" flag does anything beyond the 200 (deafness to construction is an
   inference), and the creep Shockwave's quorum (the hiveworkshop thread says 2, warcraft-gym
   says 3 for the Ogre Lord; the thread's 2 is kept).

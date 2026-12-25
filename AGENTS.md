@@ -1368,6 +1368,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   creep that pulled the camp stopped. A creep's meld takes its Hold with it however the meld
   ends (`breakInvisibility`) — a Hold that outlived one at dawn froze the Nightcrawler at its
   post for the rest of the game.
+  To settle what a creep casts, MEASURE it: [`tools/creep-lab/`](tools/creep-lab/README.md) builds a
+  map that runs on the original client and logs every cast.
 - **Score screen:** read [`docs/score-screen.md`](docs/score-screen.md) before touching
   [`src/sim/matchStats.ts`](src/sim/matchStats.ts), [`src/ui/scoreScreen.ts`](src/ui/scoreScreen.ts)
   or `MapViewerScene.leave`. EVERY quit shows it, mid-match too (the stats so far) — except a
