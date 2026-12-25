@@ -1480,6 +1480,8 @@ export const DISPEL_CODES = new Set(["Aprg", "Adis", "Aadm", "Advm", "Adch"]);
  *  · every POISON — the developer's rule, a dispel does not cure a poison: Slow Poison,
  *    Envenomed Spears, Poison Sting, Poison Arrows and the Orb of Venom, both halves
  *    (world.ts `applyPoison`).
+ *  · what a standing FIELD holds on whoever is in it — Cloud and the maps' smoke bombs built on
+ *    it, Tranquility, Healing Spray (world.ts `holdWave`): the next wave puts it back.
  * The roll-call also names the breaths' damage-over-time halves; Breath of Fire's burn is
  * not modelled (`ANbf` deals its `DataA` and nothing else), so there is no buff to flag.
  * Being `undispellable` also keeps a buff through an invulnerability wipe

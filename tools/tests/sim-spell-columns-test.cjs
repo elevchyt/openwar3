@@ -558,6 +558,36 @@ console.log("\nCloud (Aclf): the Silence family's four columns, held for as long
   check("DotA's Smoke Screen: slowed, blinded, and no spells (DataA 12)", screen.foe, [["slow", 0.25], ["miss", 0.4], ["prevent", 12]]);
   const kind = smoke([0, 0, 0.3, 0], ["air", "ground", "friend"]);
   check("a row that names `friend` holds the caster's own side, and a POSITIVE DataC hastes", [kind.foe, kind.pal], [[], [["haste", 0.3]]]);
+  // NOTHING DISPELS IT: the cloud lays its state again every half second, so a caster that took
+  // it for an ordinary debuff dispelled its friends out of the smoke until its mana was gone.
+  {
+    def.targetFlags = ["ground", "enemy", "neutral"]; // the map's own (`A0NW`)
+    def.levelData[0].data = [0, 1, -0.4, 0];
+    const w = world();
+    const hero = caster(w, "Hpal", C, C, 0);
+    hero.abilities.push({ id: "Aclf", code: "Aclf", level: 1, cooldownLeft: 0, autocastOn: false });
+    const foe = dummy(w, "hfoo", C + 400, C);
+    const dryad = spawn(w, "edry", C + 900, C, foe.owner, foe.team);
+    dryad.weapons = [];
+    dryad.baseMaxMana = dryad.maxMana = dryad.mana = 400;
+    dryad.abilities = [{ id: "Aadm", code: "Aadm", level: 1, cooldownLeft: 0, autocastOn: true }];
+    const smoked = () => foe.buffs.filter((b) => b.group === "cloud").length;
+    w.issueCast(hero.id, "Aclf", 0, C + 400, C);
+    run(w, 3);
+    check("a friend stands in the smoke", smoked(), 2);
+    const full = dryad.mana;
+    run(w, 4);
+    check("…and a Dryad on autocast spends nothing on it", dryad.mana >= full, true);
+    w.spellApi.dispel(foe);
+    check("…a dispel leaves it on", smoked(), 2);
+    // …while a debuff a dispel does end is still answered at once, smoke or no smoke.
+    w.applyBuffInternal(foe, { kind: "slow", group: "slow", timeLeft: 60, value: 0.6, value2: 0.25, sourceId: hero.id });
+    run(w, 4);
+    check("…and a real Slow on the same body is still dispelled, and paid for", [foe.buffs.some((b) => b.group === "slow"), dryad.mana < 400, smoked()], [false, true, 2]);
+    w.stop(hero.id);
+    run(w, 1.5);
+    check("…and it goes with the smoke, not before", smoked(), 0);
+  }
   def.targetFlags = was.flags;
   def.levelData[0].data = was.data;
 }

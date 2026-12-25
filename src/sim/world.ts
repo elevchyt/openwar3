@@ -25355,7 +25355,13 @@ export class SimWorld {
    *  caster itself when `self` is listed), and never a mechanical unit. */
   /** One wave of a HOLDING field (SpellFieldInit.holdBuff): its buff, re-laid on everything in
    *  the circle the row admits, kept alive a beat past
-   *  the next wave so it neither blinks between two nor outlives the field by more than that. */
+   *  the next wave so it neither blinks between two nor outlives the field by more than that.
+   *
+   *  UNDISPELLABLE, for the reason an aura's buff is (`clockedBuff`): its short clock is only how
+   *  it fades when its wearer walks out, and the next wave puts back whatever a dispel took. Read
+   *  as an ordinary timed debuff, every caster stood there dispelling a friend out of Test of
+   *  Balance's Smoke Bomb, a half-second at a time, until its mana was gone (the developer's
+   *  report and rule: it must not be dispellable). What ends it is leaving the cloud. */
   private holdWave(f: (typeof this.spellFields)[number]): void {
     const hb = f.holdBuff;
     if (!hb) return;
@@ -25369,7 +25375,7 @@ export class SimWorld {
       if (!this.areaEffectAffects(f.casterId, f.team, f.flags, t)) continue;
       hb.states.forEach((st, i) => this.applyBuffInternal(t, {
         ...st, group: hb.group, timeLeft: f.interval + 0.25, sourceId: f.casterId, buffId: hb.buffId, level: hb.level,
-        art: i ? "" : hb.art, fx: i ? [] : hb.fx,
+        art: i ? "" : hb.art, fx: i ? [] : hb.fx, undispellable: true,
       }));
     }
   }
@@ -25391,7 +25397,7 @@ export class SimWorld {
       // the one chime the press used to be given for it (mapViewer SOUNDED_BY_EFFECT).
       if (f.healArt) this.spellEffects.push({ art: f.healArt, x: t.x, y: t.y, targetId: t.id, z: 0, events: true });
       // The worn model, kept alive a beat past the next wave so it does not blink between two.
-      if (f.healBuff) this.applyBuffInternal(t, { kind: "mark", group: f.healBuff.group, timeLeft: f.interval + 0.25, sourceId: caster.id, art: f.healBuff.art, fx: f.healBuff.fx, buffId: f.healBuff.buffId, level: f.healBuff.level });
+      if (f.healBuff) this.applyBuffInternal(t, { kind: "mark", group: f.healBuff.group, timeLeft: f.interval + 0.25, sourceId: caster.id, art: f.healBuff.art, fx: f.healBuff.fx, buffId: f.healBuff.buffId, level: f.healBuff.level, undispellable: true }); // as holdWave's
     }
   }
 
