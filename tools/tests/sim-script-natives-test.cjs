@@ -196,10 +196,20 @@ console.log("\nUnitDamagePoint");
 console.log("\nCreateCorpse");
 {
   const before = world.corpses.size;
-  check("a footman leaves a body", world.createCorpse("hfoo", 700, 800, 2, 90), true);
+  const id = world.createCorpse("hfoo", 700, 800, 2, 90);
+  check("a footman leaves a body, under a unit id", id > 0, true);
   const c = [...world.corpses.values()].pop();
   check("…where it was asked, for that player, facing 90°", [world.corpses.size - before, c.x, c.y, c.owner, +c.facing.toFixed(4)], [1, 700, 800, 2, +(Math.PI / 2).toFixed(4)]);
-  check("a building leaves none", world.createCorpse("htow", 0, 0, 0, 0), false);
+  check("…with no fallen unit's model to adopt (the renderer bodies it)", c.deadId, 0);
+  const { corpseSnapshots } = require(join(REPO, ".sim-build", "src", "game", "jassHooks.js"));
+  const seen = () => corpseSnapshots(world).filter((s) => s.id === id).map((s) => [s.typeId, s.owner, s.x, s.y]);
+  check("a group scan finds it", seen(), [["hfoo", 2, 700, 800]]);
+  world.suspendDecay(id, true);
+  check("UnitSuspendDecay stops its clock", c.decaySuspended, true);
+  check("it has not left the game", world.unitLeftGame(id), false);
+  world.removeBody(id);
+  check("RemoveUnit takes it: spent, unlisted, gone", [c.raised, seen(), world.unitLeftGame(id)], [true, [], true]);
+  check("a building leaves none", world.createCorpse("htow", 0, 0, 0, 0), 0);
 }
 
 console.log("\nChooseRandomCreep");

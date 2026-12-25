@@ -3,6 +3,8 @@ import { SKIN_FILES, backfillStrings, loadProfile } from "./reforgedProfiles";
 import { layCustomKeys } from "./customKeys";
 import type { DataSource } from "../vfs/types";
 import { gameNum } from "./gameplayConstants";
+import { rowInEdition } from "./edition";
+import { isHarvestCode } from "./races";
 import { decodeGameText } from "../vfs/gameText";
 
 // Ability data registry (plan §4, spells slice). Merges WC3's AbilityData.slk
@@ -352,6 +354,10 @@ export interface AbilityDef {
    *  Fire 10, Slow 3, Faerie Fire 2, Curse 1, and 0 on every other row (spells.ts
    *  `spellStealPlan`). Absent on a hand-built row, which is 0. */
   stealPriority?: number;
+  /** `checkDep`, the World Editor's "Check Dependencies": whether this row's `Requires` is asked at
+   *  all. 0 on the creep copies that kept the racial research's name (`[ACen] Requires=Roen`), 1 on
+   *  the racial rows themselves (`[Aens]`). Absent on a hand-built row, which asks. */
+  checkDep?: boolean;
   target: TargetType; // how it's cast (from KNOWN_ABILITIES; "passive" if unknown)
   /** The button draws on no card although the ability is there and can be cast — Channel's
    *  "Visible" option cleared (`shapeChannel`). Distinct from a script's hide, which also stops
@@ -750,6 +756,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   Andt: { target: "point" }, // Reveal (Goblin Laboratory) — the same, bought by a patron
   Afla: { target: "point" }, // Flare (Mortar Team) — "Launches a Dwarven flare above a target point"
   AOsf: { target: "none" }, // Feral Spirit — summon wolves
+  ANwm: { target: "none" }, // Summon Prawns (the Lobstrok's `Aslp`), and the Scepter of the Sea's code
   AOcl: { target: "unit" }, // Chain Lightning — bouncing bolt
   AOeq: { target: "point" }, // Earthquake — point field: damage buildings + slow
   // -- Tauren Chieftain --
@@ -771,6 +778,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // Animate Dead is the same corpse-eating family (`targs1 = air,ground,dead`) and is cast
   // the same way: pressed, then it sweeps `Area1` = 900 around the Death Knight for bodies.
   AUan: { target: "none" }, // Animate Dead — temporarily raise nearby corpses
+  ACad: { target: "none" }, // Animate Dead (creep), and the Scroll of the Dead's
   // -- Lich --
   AUfn: { target: "unit" }, // Frost Nova — missile: AoE damage + slow on impact
   AUfu: { target: "unit", autocast: true }, // Frost Armor — +armour, slows attackers
@@ -1482,6 +1490,10 @@ export class AbilityRegistry {
     this.customBuffSources.set(k, source);
     this.customBuffs.set(k, buffDefOf(id, source));
   }
+  /** The order strings of the abilities this edition does not have (rowInEdition). They are still an
+   *  ability's orders, and no unit here has the ability: Reign of Chaos refuses "berserk", where a
+   *  string nobody knows is taken for a move or a follow (Authority.isForeignAbilityOrder). */
+  absentOrders: ReadonlySet<string> = new Set();
   /** `Units\AbilityMetaData.slk` — what each 4-char FIELD id ('Iatt', 'acdn', 'Rej1') is: which
    *  column, which Data slot. The routing a map's w3a edits go through (objectData.ts
    *  applyAbilityMods), kept for the run-time twin of those edits: a script writing ONE unit's
@@ -1707,9 +1719,15 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   // `Un*` family comes from too: `Unhotkey`, `Untip` and `Unbuttonpos` are three of the eleven.
   layCustomKeys(strs, func);
 
+  const absentOrders = new Set<string>();
   for (const id of Object.keys(data.map)) {
     const r = data.getRow(id) as Row | undefined;
     if (!r) continue;
+    if (!rowInEdition(num(r, "version", 0))) {
+      const o = func.getRow(id) as Row | undefined;
+      if (!isHarvestCode(str(r, "code"))) for (const k of ["Order", "Orderon", "Orderoff", "Unorder"]) absentOrders.add(o ? str(o, k).trim().toLowerCase() : "");
+      continue;
+    }
     const rawCode = str(r, "code") || id;
     const code = LATER_CODE_TWINS[rawCode] ?? rawCode;
     // Skip rows with no real code (SLK header/comment artefacts).
@@ -1758,6 +1776,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
       reqLevel: num(r, "reqlevel", 0),
       levelSkip: num(r, "levelskip", 0),
       stealPriority: num(r, "priority", 0),
+      checkDep: num(r, "checkdep", 1) !== 0,
       target: known ? known.target : "passive",
       targetFlags: normalizeTargetFlags(str(r, "targs1") || ""),
       autocast: !!known?.autocast,
@@ -1873,6 +1892,8 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   }
   const reg = new AbilityRegistry(defs, new Map(), buffs, sources);
   reg.triggerOrders = triggerOrders;
+  absentOrders.delete("");
+  reg.absentOrders = absentOrders;
   const metaBytes = vfs.rawBytes("Units\\AbilityMetaData.slk");
   if (metaBytes) reg.meta = new MappedData(decodeGameText(metaBytes));
   return reg;

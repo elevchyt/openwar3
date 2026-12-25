@@ -5,12 +5,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { readCamps } from "./camps.mjs";
 
 const require = createRequire(import.meta.url);
 export const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { MappedData } = require(path.join(REPO, "node_modules/mdx-m3-viewer/dist/cjs/utils/mappeddata.js"));
 const MERGED = path.join(REPO, "Warcraft III", "ExtractedData", "merged");
-const UNITS = path.join(MERGED, "Units");
+// Reign of Chaos's tables lie at `Melee_V0\\` beside the live ones (docs/editions.md).
+const ROC = path.join(MERGED, "Melee_V0", "Units");
+const LIVE = path.join(MERGED, "Units");
+let UNITS = LIVE;
 
 const slk = (name) => {
   const m = new MappedData();
@@ -62,7 +66,8 @@ const ALSO_A_SPELL = new Set(["Aast", "Advm", "ANfd", "AHdr", "ANfb", "AOhw", "A
  *  says whether one is right: a wrong string only means "the control had no answer". */
 const KNOWN_ORDER = { ANfb: "firebolt", Advm: "devourmagic", Aast: "ancestralspirit", Adis: "disenchant" };
 
-export function readTables() {
+export function readTables(edition = "tft") {
+  UNITS = edition === "roc" ? ROC : LIVE;
   const abil = slk("AbilityData.slk");
   const unitAbil = slk("UnitAbilities.slk");
   const data = slk("UnitData.slk");
@@ -113,15 +118,16 @@ export function readTables() {
     }
     return [...out];
   };
-  return { units, orderOf, nameOf, codeOf, needs };
+  const cardOf = (id) => list(cell(unitAbil, id, "abilList"));
+  return { units, orderOf, nameOf, codeOf, cardOf, needs };
 }
 
 const SCENES = 15;
 const mask = (...on) => Array.from({ length: SCENES }, (_, i) => (on.includes("all") || on.includes(i) ? "1" : "0")).join("");
 
 /** The whole programme: phases, and the jobs of each in order. */
-export function programme() {
-  const t = readTables();
+export function programme(edition = "tft") {
+  const t = readTables(edition);
   const CREEP = new Set(["creeps"]);
   const RACIAL = new Set(["human", "orc", "undead", "nightelf", "naga", "demon", "other", "commoner"]);
   const usable = t.units.filter((u) => u.moves || u.id === "nfgo");
@@ -154,7 +160,12 @@ export function programme() {
   const heroSolo = [...heroBest].map(([a, u]) => ({ unit: u.id, abil: a, order: t.orderOf(a), strip: u.spells }));
 
   const FIGHTS = mask(0, 3, 6, 7, 8, 9, 10, 12);
+  const known = new Set(t.units.filter((u) => CREEP.has(u.race)).map((u) => u.id));
+  const { camps, missing } = readCamps((id) => known.has(id));
+  const camp = camps.map((c) => ({ unit: c.units[0].id, abil: "", order: "", strip: [], camp: c }));
   const phases = [
+    { name: "camps off the melee maps, by day", owner: 2, tech: false, natural: true, scenes: mask(0, 1, 2, 3, 4, 5, 6, 7), jobs: camp },
+    { name: "camps off the melee maps, at night", owner: 3, tech: false, natural: true, scenes: mask(0, 1), jobs: camp },
     { name: "creep abilities one by one, on creeps", owner: 0, tech: false, natural: false, scenes: mask("all"), jobs: creepSolo },
     { name: "creeps with all their abilities and their own mana", owner: 0, tech: false, natural: true, scenes: FIGHTS, jobs: kits(creeps) },
     { name: "racial abilities on creeps, nothing researched", owner: 0, tech: false, natural: false, scenes: mask(5, 14), jobs: racialSolo },
@@ -165,5 +176,5 @@ export function programme() {
     { name: "hero abilities one by one, on creeps", owner: 0, tech: true, natural: false, scenes: mask("all"), jobs: heroSolo },
     { name: "hero abilities one by one, on a computer player", owner: 1, tech: true, natural: false, scenes: mask("all"), jobs: heroSolo },
   ];
-  return { phases, techs: t.needs([...have, ...racialSolo.map((j) => j.abil)]), nameOf: t.nameOf, codeOf: t.codeOf };
+  return { phases, techs: t.needs([...have, ...racialSolo.map((j) => j.abil)]), nameOf: t.nameOf, codeOf: t.codeOf, cardOf: t.cardOf, missing };
 }

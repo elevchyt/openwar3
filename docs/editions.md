@@ -128,6 +128,15 @@ so nothing could click or break one, and Exodus of the Horde's "You can attack g
 them" was a lie (issue #226). So a RoC match asks `Custom_V1\`'s row of the same id; that one
 column is the only thing the destructible registry borrows across the switch.
 
+**…and one column takes rows OUT.** Reign of Chaos's `AbilityData.slk` and `ItemData.slk` are whole
+tables that still list the expansion's rows, marked `version` 1 (314 of 799 abilities, 95 of 226
+items), and its cards still name five of them: `Adec` Dismount on the Hippogryph Rider, `ACfu` Frost
+Armor on the Ice Troll High Priest and the Rogue Wizard, `Absk` Berserk on two campaign orcs. The
+original has none of it. Asked with a trigger map on the 1.30.4 client started with `-classic`
+(2026-12-25): all 95 items refused and the other 131 made, 19 of 19 marked abilities refused and 17
+of 17 others given, no marked item in 400 random ones. `rowInEdition` (`src/data/edition.ts`) is that
+rule, asked by both loaders. `UpgradeData` and `DestructableData` have the column too, not asked.
+
 ### 2. `Units\MiscGame.txt` — compiled in, so restated
 
 The gameplay constants are literals in `src/data/gameplayConstants.ts` (checked by

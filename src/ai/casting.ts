@@ -428,6 +428,7 @@ const CAST_RULES: Record<string, CastRule> = {
   AHre: { when: "ready" },
   // Animate Dead is Resurrection's undead twin and is not in the thread; same gate.
   AUan: { when: "ready" },
+  ACad: { when: "ready" },
   // "~Cannibalize - Spammed when a unit is injured, usually around 50% HP or less."
   Acan: { when: "hurt", hp: NEAR_DEATH },
 
@@ -530,6 +531,22 @@ export interface CasterView {
    * business of the sim's target door.
    */
   refuses?(u: SimUnit, code: string, t: SimUnit): boolean;
+  /**
+   * Asked when a deliberate cast has its target and would go out: is it left for now? Only the
+   * creep caster has one: the original's creeps do not press a button the moment they may
+   * (src/ai/creeps.ts, CREEP_WAIT).
+   */
+  hesitates?(u: SimUnit, code: string): boolean;
+  /** Does this spell that answers being hit go up as soon as there is a fight? The creep caster's too. */
+  early?(code: string): boolean;
+  /** How many bodies a cluster spell wants, where this caster's number is not the rule's. */
+  quorum?(code: string): number | undefined;
+  /** An AUTOCAST this caster presses like any other button, the sim's own search leaving it alone
+   *  (`CREEP_PRESSED`). The creep caster's too. */
+  byHand?(u: SimUnit, code: string): boolean;
+  /** How far off a single-target spell looks for its body, where that is not the row's cast range.
+   *  The creep caster's too: its Devour is walked up to (creeps.ts CREEP_WALKS_UP). */
+  reach?(u: SimUnit, code: string, castRange: number): number;
   /** What an ENEMY is worth to a single-target spell, in place of the shared ladder's answer
    *  (plus/targeting.ts `spellValue`) — a map AI's own, for a map whose fights are not a melee
    *  game's (test-of-balance/spells.ts). Read by the Computer+ caster alone. */
@@ -546,17 +563,38 @@ export class AiCaster {
    *  reading of "attacked" there is. */
   private lastHp = new Map<number, number>();
 
+  /** While a cast ANSWERS somebody (`answer`): who, and with which spell. Null between calls. */
+  private answering: { to: SimUnit; code: string } | null = null;
+
   constructor(private readonly view: CasterView) {}
 
-  pass(): void {
+  /** Everybody on our side, and every foe of ours that one of them can see. */
+  private sides(): { own: SimUnit[]; foes: SimUnit[] } {
     const own: SimUnit[] = [];
-    let foes: SimUnit[] = [];
+    const foes: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
       if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) own.push(u);
       else if (this.view.hostile(u)) foes.push(u);
     }
-    foes = seenFoes(this.view.world, own, foes);
+    return { own, foes: seenFoes(this.view.world, own, foes) };
+  }
+
+  /** Press `code` at once, at `to`: a creep's answer to whoever struck its camp (CreepCaster). The rules
+   *  are the ordinary pass's; only WHO an enemy spell is aimed at is given. True if it went out. */
+  answer(u: SimUnit, code: string, to: SimUnit): boolean {
+    if (!this.canAct(u) || (this.view.engaged && !this.view.engaged(u))) return false;
+    this.answering = { to, code };
+    try {
+      const { own, foes } = this.sides();
+      return this.tryCast(u, own, foes);
+    } finally {
+      this.answering = null;
+    }
+  }
+
+  pass(): void {
+    const { own, foes } = this.sides();
     for (const u of own) {
       if (!this.canAct(u)) continue;
       this.armAutocasts(u);
@@ -570,7 +608,9 @@ export class AiCaster {
 
   /** Is this one of ours worth asking at all? */
   private canAct(u: SimUnit): boolean {
-    if (u.building || u.paused || u.stunned || u.silenced || u.isIllusion || u.morphT > 0) return false;
+    // A creep that is a STRUCTURE casts too: the Forgotten One plants its tentacles from where it
+    // sits (`[nfgo]` ACtn; 24 of them in eight tests, tools/creep-lab).
+    if ((u.building && !u.isCreep) || u.paused || u.stunned || u.silenced || u.isIllusion || u.morphT > 0) return false;
     // A HIDDEN unit is a script's dummy (Human06's `UC05`, made, hidden and ordered to convert
     // one particular villager): it picks no fights of its own (SimUnit.hidden), and a cast of
     // ours would replace the order the script gave it.
@@ -654,9 +694,10 @@ export class AiCaster {
   private tryCard(u: SimUnit, own: SimUnit[], foes: SimUnit[], first: boolean): boolean {
     for (const ab of u.abilities) {
       if (ab.level < 1 || ab.cooldownLeft > 0) continue;
+      if (this.answering && ab.code !== this.answering.code) continue;
       const def = this.view.def(ab.id);
       if (!!(def && CAST_RULES[def.code]?.first) !== first) continue;
-      if (!def || def.target === "passive" || def.autocast) continue;
+      if (!def || def.target === "passive" || (def.autocast && !this.view.byHand?.(u, def.code))) continue;
       if (NEVER.has(def.code) || HAND_AUTOCAST.has(def.code) || isRepairCode(def.code)) continue;
       const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
       if (!lvl) continue;
@@ -688,6 +729,7 @@ export class AiCaster {
         if (def.code === "Absk" && this.outnumbered(u, foes)) return false;
         return foes.some((f) => near(u, f, this.lookRange(u)));
       case "attacked":
+        if (this.view.early?.(def.code) && foes.some((f) => near(u, f, this.lookRange(u)))) return true;
         return this.underAttack(u, foes);
       case "hurt":
         return u.hp / Math.max(1, u.maxHp) <= (rule.hp ?? HURT);
@@ -708,11 +750,11 @@ export class AiCaster {
   ): boolean {
     if (def.target === "unit") {
       const t = this.pickTarget(u, code, def, lvl, rule, own, foes);
-      if (!t) return false;
+      if (!t || this.view.hesitates?.(u, code)) return false;
       return this.view.order({ c: "cast", unitId: u.id, code, targetId: t.id, x: 0, y: 0, queued: false });
     }
     const spot = this.pickSpot(u, code, def, lvl, rule, own, foes);
-    if (!spot) return false;
+    if (!spot || this.view.hesitates?.(u, code)) return false;
     return this.view.order({ c: "cast", unitId: u.id, code, targetId: 0, x: spot.x, y: spot.y, queued: false });
   }
 
@@ -741,12 +783,13 @@ export class AiCaster {
     const named = friendlySpell(def);
     const fighterBuff = !!rule.fighterBuff && !named && !targetFlagSet(def.targetFlags).has("enemy");
     const friendly = fighterBuff || named;
-    const pool = rule.anyone ? this.others(u, lvl.castRange) : friendly ? own : foes;
-    const reach = lvl.castRange;
+    const reach = this.view.reach?.(u, code, lvl.castRange) ?? lvl.castRange;
+    const pool = rule.anyone ? this.others(u, reach) : friendly ? own : foes;
     let best: SimUnit | null = null;
     let bestScore = -Infinity;
     for (const t of pool) {
       if (t.building && !friendly) continue; // a building is not who a caster is fighting
+      if (this.answering && !friendly && t !== this.answering.to) continue;
       if (fighterBuff && (t === u || !attacking(t, foes))) continue;
       if (rule.fighterBuff && friendly && buffOnItsWay(u, t, code, own)) continue;
       if (!near(u, t, reach)) continue;
@@ -754,7 +797,7 @@ export class AiCaster {
       if (rule.when === "hurtAlly" && t.hp / Math.max(1, t.maxHp) > (rule.hp ?? HURT)) continue;
       // A unit-target CLUSTER (Lightning Shield): the circle is drawn around the candidate,
       // and it has to catch the quorum — the candidate itself included, at distance zero.
-      if (rule.when === "cluster" && this.catchment(u, t.x, t.y, def, lvl, rule, pool, friendly).length < (rule.count ?? CLUSTER)) continue;
+      if (rule.when === "cluster" && this.catchment(u, t.x, t.y, def, lvl, rule, pool, friendly).length < this.quorum(code, rule)) continue;
       if (rule.spares && this.burnsOwn(t, lvl, own)) continue;
       if (this.view.world.castError(u.id, code, t.id) !== null) continue;
       if (this.view.refuses?.(u, code, t)) continue;
@@ -765,6 +808,11 @@ export class AiCaster {
       }
     }
     return best;
+  }
+
+  /** How many bodies a cluster spell wants: the view's own number, the rule's, or CLUSTER. */
+  private quorum(code: string, rule: CastRule): number {
+    return this.view.quorum?.(code) ?? rule.count ?? CLUSTER;
   }
 
   /** Higher is better; ties break toward the nearest, which is the sim's own tie-break for a
@@ -807,7 +855,7 @@ export class AiCaster {
     foes: SimUnit[],
   ): { x: number; y: number } | null {
     const friendly = friendlySpell(def);
-    const need = rule.when === "cluster" ? (rule.count ?? CLUSTER) : friendly ? 1 : 0;
+    const need = rule.when === "cluster" ? this.quorum(code, rule) : (this.view.quorum?.(code) ?? (friendly ? 1 : 0));
     const pool = friendly ? own : foes;
 
     if (def.target === "none") {
@@ -839,6 +887,7 @@ export class AiCaster {
     let best: { x: number; y: number } | null = null;
     let bestCount = need - 1;
     for (const t of pool) {
+      if (this.answering && !friendly && t !== this.answering.to) continue;
       if (!near(u, t, reach)) continue;
       const hits = wave
         ? this.corridor(u, t, def, lvl, pool, friendly)

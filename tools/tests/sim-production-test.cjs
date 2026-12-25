@@ -348,7 +348,7 @@ console.log("\n-- a charmed unit eats its new owner's food; a reborn one eats no
   theirs.level = 2;
   check("six Footmen of our own, the Farm is full", authority.foodFor(0), { used: 12, made: 12 });
   const api = {
-    getUnit: (id) => world.units.get(id), techMeets: () => true, emitEffect() {}, popIllusion: () => false,
+    getUnit: (id) => world.units.get(id), unitMeets: () => true, emitEffect() {}, popIllusion: () => false,
     changeOwner: (u, owner, team) => { u.owner = owner; u.team = team; },
   };
   SPELL_HANDLERS.ANch(api, ranger, { levelData: [{ data: [5] }], targetArt: "" }, 1, { targetId: theirs.id, x: 0, y: 0 });

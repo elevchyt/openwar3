@@ -41,6 +41,19 @@ export function isRoc(): boolean {
   return current === "roc";
 }
 
+/**
+ * Whether this client has an object row at all, from the row's `version` column: 0 is both games',
+ * 1 The Frozen Throne's. Reign of Chaos's own AbilityData and ItemData still LIST the expansion's
+ * rows (314 of 799 abilities, 95 of 226 items), and the original leaves them out. Asked of the
+ * 1.30.4 client in Reign of Chaos: none of 19 such abilities could be given to a unit, none of the
+ * 95 items made, a Hippogryph Rider had no Dismount and a Rogue Wizard no Frost Armor, although
+ * their cards name them; every row with a 0 was there (docs/editions.md). A map that states the other
+ * game's data (StatedDataSet) keeps all of it: nobody has asked what the original does there.
+ */
+export function rowInEdition(version: number): boolean {
+  return version < 1 || !isRoc() || dataVersion() !== 0;
+}
+
 /** Switch editions, remember it, and tell everything that caches something versioned. */
 export function setEdition(next: Edition): void {
   if (next === current) return;

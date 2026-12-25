@@ -1346,7 +1346,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   whole camp while a planted one is run past (`uprootedAncient`, "AoW creeping", issue #480). A creep casts only while its
   camp is fighting — Heal excepted. Three wiring traps cost every creep ability at once:
   map-placed creeps must be seeded WITH their card (`trySeed`), the `auto` column names the BASE
-  CODE on a creep (`autoArmed`), and a neutral owner meets every `Requires` (`techMeets`). A
+  CODE on a creep (`autoArmed`), and a creep copy's `Requires` is not asked (`checkDep` 0,
+  `AbilityDef.checkDep`; a racial row has 1 and is asked of a neutral unit too, `unitMeets`). A
   creep row with a code of ITS OWN twinning something we have is the standing bug in this area
   (`ACtb` Hurl Boulder = Storm Bolt, `ACtc` Slam = Thunder Clap, `ACdv` Devour, `ACrn`
   Reincarnation, `ANin` Inferno) — the effect exists and the id never reaches it. Also there:

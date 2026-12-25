@@ -317,6 +317,26 @@ console.log("\na map's own Game Data Set / Data Version pick the set  (statedDat
   check("a map that states nothing keeps the 2×2", [dataSetFolder(), damageMultiplier("pierce", "large")], ["Custom_V1", 1]);
 }
 
+console.log("\nthe expansion's abilities and items are not in Reign of Chaos, though its tables list them");
+{
+  // Every line here was asked of the 1.30.4 client itself, both ways (docs/editions.md).
+  const { loadAbilityRegistry } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
+  const { loadItemRegistry } = require(join(REPO, ".sim-build", "src", "data", "items.js"));
+  const IDS = ["Adec", "ACfu", "Absk", "ACf2", "ACdm"], ITEMS = ["hslv", "pclr", "phea", "stwp"];
+  for (const [ed, set] of [["roc", "melee"], ["roc", "custom"], ["tft", "melee"], ["tft", "custom"]]) {
+    setEdition(ed);
+    setMapDataSet(set);
+    const abil = loadAbilityRegistry(vfs), items = loadItemRegistry(vfs), tft = ed === "tft";
+    check(`${ed} ${set}: Dismount, the naga's Frost Armor, Berserk | the creeps' Frost Armor, Abolish Magic`, IDS.map((id) => abil.has(id)), [tft, tft, tft, true, true]);
+    check(`${ed} ${set}: Healing Salve, Clarity Potion | Potion of Healing, Town Portal`, ITEMS.map((id) => items.has(id)), [tft, tft, true, true]);
+    check(`${ed} ${set}: "berserk" is an ability's order the edition has no ability for`, abil.absentOrders.has("berserk"), !tft);
+    if (!tft) check("…131 items in all, as the client makes", items.size, 131);
+  }
+  setEdition("roc");
+  setMapDataSet("custom", { set: null, version: 1 });
+  check("a map that states The Frozen Throne's data keeps its abilities", loadAbilityRegistry(vfs).has("Absk"), true);
+}
+
 setEdition("tft"); // leave the module as the suite found it
 setMapDataSet("melee");
 check("the module is left on the melee tables", [isRoc(), mapDataSet()], [false, "melee"]);

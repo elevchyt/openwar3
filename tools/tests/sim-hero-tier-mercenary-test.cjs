@@ -5,13 +5,13 @@
 //     image out, an orc at a Stronghold was told the altar's next hero was its THIRD and that
 //     it "Requires: Fortress" (`[Obla] Requirescount=3, Requires1=ostr, Requires2=ofrt`).
 //
-//   • A MERCENARY's abilities are its own. A Forest Troll Shadow Priest hired at a Mercenary
-//     Camp carries Abolish Magic (Creep), whose row names the night elf research
-//     (`[ACdm] Requires=Resi`, NeutralAbilityFunc.txt). A neutral owner is exempt from that
-//     (`techMeets`), but the hired priest is the BUYER's — and an orc can never research Resi,
-//     so the button was dead for good. A unit a shop sold keeps every ability live
-//     (`SimUnit.mercenary`, `SimWorld.unitMeets`), and the flag crosses the wire for a LAN
-//     client's command card.
+//   • A MERCENARY's abilities are its own. A map's shop may sell a RACIAL unit — a Sorceress, whose
+//     Polymorph wants two levels of Sorceress Training (`[Aply] Requires=Rhst`) — and an orc who
+//     buys her can never research that, so the button would be dead for good. A unit a shop sold
+//     keeps every ability live (`SimUnit.mercenary`, `SimWorld.unitMeets`), and the flag crosses
+//     the wire for a LAN client's command card. The stock camps' own wares do not need it: a Shadow
+//     Priest's Abolish Magic (Creep) names the night elf research (`[ACdm] Requires=Resi`) and its
+//     `checkDep` is 0, so it is asked for nothing (AbilityDef.checkDep).
 //
 // Run: pnpm sim:test
 const { join } = require("node:path");
@@ -56,12 +56,15 @@ const tech = new TechRegistry(new Map([
   techNode("ostr"),
   techNode("nmer", { sellunits: ["nfsp"] }),
   techNode("ACdm", { requiresTiers: [["Resi"]] }),
+  techNode("Aply", { requiresTiers: [["Rhst"]] }),
   ...HEROES.map((h) => techNode(h, { requiresTiers: [[], ["ostr"], ["ofrt"]] })),
 ]));
 const upgrades = new UpgradeRegistry(new Map());
 
 const grid = new PathingGrid({ width: 32, height: 32, flags: new Uint8Array(32 * 32) }, [0, 0]);
-const world = new SimWorld(grid, 1, undefined, undefined, units, tech, upgrades);
+// The two columns this asks about, as AbilityData.slk has them.
+const abilities = { get: (id) => ({ ACdm: { checkDep: false }, Aply: { checkDep: true } })[id] };
+const world = new SimWorld(grid, 1, abilities, undefined, units, tech, upgrades);
 const authority = new Authority(world, units, { get: () => undefined }, tech, upgrades);
 
 let nextId = 1;
@@ -93,13 +96,15 @@ console.log("a Mirror Image is not a second hero");
 console.log("\na mercenary's abilities are live whatever its buyer researched");
 {
   const camp = put("nmer", -1, { neutralPassive: true, building: { queue: [], constructionLeft: 0 } });
-  const charmed = put("nfsp", 0, { abilities: [{ id: "ACdm", code: "ACdm", level: 1 }] });
-  check("a creep that is merely OURS (never hired or charmed) still needs Resi", world.unitMeets(charmed, "ACdm"), false);
-  check("…and the creep camp's own priest needs nothing", world.unitMeets({ owner: -1, mercenary: false }, "ACdm"), true);
-  const hired = put("nfsp", 0, { abilities: [{ id: "ACdm", code: "ACdm", level: 1 }] });
+  const ours = put("nfsp", 0, { abilities: [{ id: "ACdm", code: "ACdm", level: 1 }] });
+  check("a creep row whose checkDep is 0 needs no research, hired or not", world.unitMeets(ours, "ACdm"), true);
+  const trained = put("nfsp", 0, { abilities: [{ id: "Aply", code: "Aply", level: 1 }] });
+  check("a racial row does", world.unitMeets(trained, "Aply"), false);
+  check("…from a neutral owner too", world.unitMeets({ owner: -1, neutralPassive: false, neutralSlot: -1, mercenary: false }, "Aply"), false);
+  const hired = put("nfsp", 0, { abilities: [{ id: "Aply", code: "Aply", level: 1 }] });
   world.noteTrainFinish(camp.id, hired.id);
-  check("a priest the camp SOLD is a mercenary", hired.mercenary, true);
-  check("…and its Abolish Magic is live for an orc", world.unitMeets(hired, "ACdm"), true);
+  check("a unit the camp SOLD is a mercenary", hired.mercenary, true);
+  check("…and its racial ability is live for an orc", world.unitMeets(hired, "Aply"), true);
   check("a hero bought at a shop is no mercenary", (() => {
     const h = put("Oshd", 0);
     world.noteTrainFinish(camp.id, h.id);

@@ -1,6 +1,7 @@
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { SKIN_FILES, backfillStrings, loadProfile } from "./reforgedProfiles";
 import { layCustomKeys } from "./customKeys";
+import { rowInEdition } from "./edition";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
 
@@ -216,7 +217,7 @@ export function loadItemRegistry(vfs: DataSource): ItemRegistry {
 
   for (const id of Object.keys(data.map)) {
     const r = data.getRow(id) as Row | undefined;
-    if (!r) continue;
+    if (!r || !rowInEdition(num(r, "version", 0))) continue;
     // Skip SLK header/comment artefacts (no real class column).
     const classType = str(r, "class");
     if (!classType) continue;

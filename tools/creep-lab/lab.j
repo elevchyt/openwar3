@@ -10,16 +10,21 @@
 //   slot 0      the caster being watched
 //   slots 1-2   its two friends (an Ogre Warrior and a Forest Troll Berserker)
 //   slots 3-9   the enemy, player 1's
+//   slots 10-17 a CAMP off a melee map, which is a job of its own kind: every member is watched
 //==================================================================================================
 globals
-    constant integer LAB_VERSION = 1
-    constant integer SLOTS = 12
+    constant integer LAB_VERSION = 4
+    constant boolean PLACES = @PLACES@ // log where everybody stands, once a second (make-map.mjs --places)
+    constant boolean BLOWS = @BLOWS@ // log every blow of an arena, thrown and landed (make-map.mjs --blows)
+    constant integer SLOTS = 20
+    constant integer CAMP = 10
+    constant integer CAMP_END = 18
     constant integer ARENAS = @ARENAS@
     constant integer COLS = @COLS@
     constant integer JOBS = @JOBS@
     constant integer PHASES = @PHASES@
     constant integer PAIRS = @PAIRS@
-    constant real SPACING = 2048.0
+    constant real SPACING = @SPACING@
     constant real GRID_X = @GRIDX@
     constant real GRID_Y = @GRIDY@
     constant integer SCENES = 15
@@ -38,6 +43,19 @@ globals
     constant integer SC_CORPSES = 12
     constant integer SC_WEAK = 13
     constant integer SC_CONTROL = 14
+    // …and what a camp is met with
+    constant integer CS_WALK = 0
+    constant integer CS_HUMAN = 1
+    constant integer CS_ORC = 2
+    constant integer CS_ELF = 3
+    constant integer CS_UNDEAD = 4
+    constant integer CS_ARMY = 5
+    constant integer CS_PULL = 6
+    constant integer CS_MIX = 7 // a Raider, Abomination, Huntress, Tauren, Knight, Footman and Rifleman
+    // what plays a phase (phOwner): creeps, the computer player, a camp by day, a camp by night
+    constant integer BY_CPU = 1
+    constant integer BY_CAMP = 2
+    constant integer BY_CAMP_NIGHT = 3
 
     player pFoe = null
     player pCpu = null
@@ -56,6 +74,15 @@ globals
     integer array jStripN
     integer array sStrip
     integer sN = 0
+    // a camp job: its members are mT[jCamp] … in a row, jCampN of them (0: not a camp)
+    integer array jCamp
+    integer array jCampN
+    integer array mT
+    real array mX
+    real array mY
+    real array mF
+    boolean array mCamp
+    integer mN = 0
 
     // the phases
     integer array phFirst
@@ -96,7 +123,6 @@ globals
     integer array aStep
     real array aMana
     boolean array aSpell
-    unit array aVictim
     destructable array aTree
 
     // the slots
@@ -106,6 +132,13 @@ globals
     real array uY
     real array uBack
     unit array uBody
+    unit array uV
+    real array uSwing
+    real array uStruck
+    // when each camp member (a * 64 + member * 8 + foe) was last swung at by each of the party
+    real array hitBy
+    integer array uOrd
+    integer evSlot = 0
 
     // helpers that cast one spell and are taken away
     unit array dU
@@ -113,6 +146,7 @@ globals
     integer dHead = 0
     integer dTail = 0
 
+    trigger gHurt = null // BLOWS: somebody took damage
     integer pollAt = 0
     integer logLines = 0
     integer logFile = 0
@@ -308,11 +342,16 @@ function SpawnSlot takes integer a, integer k returns nothing
     endif
     set uU[s] = u
     set uBack[s] = -1.0
+    set uSwing[s] = 0.0
+    set uStruck[s] = 0.0
     if u == null then
         call LogA("X", a, "no unit in slot " + I2S(k))
         return
     endif
     call SetUnitUserData(u, s + 1)
+    if BLOWS then
+        call TriggerRegisterUnitEvent(gHurt, u, EVENT_UNIT_DAMAGED)
+    endif
     if k == 0 then
         if IsUnitType(u, UNIT_TYPE_HERO) then
             call SetHeroLevel(u, 10, false)
@@ -439,12 +478,210 @@ function RegrowTrees takes integer a returns nothing
 endfunction
 
 //--------------------------------------------------------------------------------------------------
+// a camp off a melee map: laid out as the map has it, met by a creeping party
+//--------------------------------------------------------------------------------------------------
+function Party takes integer a, integer k, integer typ, integer level, real dx, real dy returns nothing
+    local unit u = CreateUnit(pFoe, typ, aX[a] + dx, aY[a] - 1000.0 + dy, 90.0)
+    set uU[a * SLOTS + k] = u
+    call SetUnitUserData(u, a * SLOTS + k + 1)
+    call StripFodder(u)
+    if level > 1 then
+        call SetHeroLevel(u, level, false)
+    endif
+    if typ == 'osw1' then
+        call UnitAddType(u, UNIT_TYPE_SUMMONED)
+        call UnitApplyTimedLife(u, 'BFig', 60.0)
+    endif
+    set u = null
+endfunction
+
+function CampStart takes integer a returns nothing
+    local integer j = aJob[a]
+    local integer c = aScene[a]
+    local integer i = 0
+    local integer s
+    local integer m
+    loop
+        exitwhen i >= SLOTS
+        set s = a * SLOTS + i
+        set uT[s] = 0
+        set uU[s] = null
+        set uBody[s] = null
+        set uBack[s] = -1.0
+        set uV[s] = null
+        set uOrd[s] = 0
+        set uSwing[s] = 0.0
+        set uStruck[s] = 0.0
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= 64
+        set hitBy[a * 64 + i] = -100.0
+        set i = i + 1
+    endloop
+    set i = 0
+    loop
+        exitwhen i >= jCampN[j]
+        set s = a * SLOTS + CAMP + i
+        set m = jCamp[j] + i
+        set uX[s] = aX[a] + mX[m]
+        set uY[s] = aY[a] + mY[m]
+        set uU[s] = CreateUnit(pCreep, mT[m], uX[s], uY[s], mF[m])
+        call SetUnitUserData(uU[s], s + 1)
+        // the editor writes this line for a creep set to "Camp"
+        if mCamp[m] then
+            call SetUnitAcquireRange(uU[s], 200.0)
+        endif
+        set i = i + 1
+    endloop
+    if c == CS_WALK then
+        call Party(a, 3, 'hfoo', 1, 0.0, 0.0)
+        call IssuePointOrder(uU[a * SLOTS + 3], "move", aX[a], aY[a])
+        return
+    elseif c == CS_HUMAN then
+        call Party(a, 3, 'Hamg', 1, 0.0, -150.0)
+        call Party(a, 4, 'hfoo', 1, -120.0, 0.0)
+        call Party(a, 5, 'hfoo', 1, -40.0, 0.0)
+        call Party(a, 6, 'hfoo', 1, 40.0, 0.0)
+        call Party(a, 7, 'hfoo', 1, 120.0, 0.0)
+    elseif c == CS_ORC then
+        call Party(a, 3, 'Ofar', 2, 0.0, -150.0)
+        call Party(a, 4, 'osw1', 1, -60.0, 60.0)
+        call Party(a, 5, 'osw1', 1, 60.0, 60.0)
+        call Party(a, 6, 'ogru', 1, -100.0, 0.0)
+        call Party(a, 7, 'ogru', 1, 0.0, 0.0)
+        call Party(a, 8, 'ogru', 1, 100.0, 0.0)
+    elseif c == CS_ELF then
+        call Party(a, 3, 'Edem', 2, 0.0, 60.0)
+        call Party(a, 4, 'earc', 1, -120.0, -100.0)
+        call Party(a, 5, 'earc', 1, -40.0, -100.0)
+        call Party(a, 6, 'earc', 1, 40.0, -100.0)
+        call Party(a, 7, 'earc', 1, 120.0, -100.0)
+    elseif c == CS_UNDEAD then
+        call Party(a, 3, 'Udea', 2, 0.0, -100.0)
+        call Party(a, 4, 'ugho', 1, -120.0, 0.0)
+        call Party(a, 5, 'ugho', 1, -40.0, 0.0)
+        call Party(a, 6, 'ugho', 1, 40.0, 0.0)
+        call Party(a, 7, 'ugho', 1, 120.0, 0.0)
+    elseif c == CS_ARMY then
+        call Party(a, 3, 'Hpal', 4, 0.0, 0.0)
+        call Party(a, 4, 'hkni', 1, -120.0, 0.0)
+        call Party(a, 5, 'hkni', 1, 120.0, 0.0)
+        call Party(a, 6, 'hrif', 1, -60.0, -120.0)
+        call Party(a, 7, 'hrif', 1, 60.0, -120.0)
+        call Party(a, 8, 'hsor', 1, 0.0, -200.0)
+    elseif c == CS_PULL then
+        call Party(a, 3, 'Obla', 3, 0.0, 0.0)
+    elseif c == CS_MIX then
+        call Party(a, 3, 'orai', 1, -150.0, 0.0)
+        call Party(a, 4, 'uabo', 1, -90.0, 80.0)
+        call Party(a, 5, 'esen', 1, -30.0, 0.0)
+        call Party(a, 6, 'otau', 1, 30.0, 80.0)
+        call Party(a, 7, 'hkni', 1, 90.0, 0.0)
+        call Party(a, 8, 'hfoo', 1, 150.0, 80.0)
+        call Party(a, 9, 'hrif', 1, 0.0, -120.0)
+    endif
+    set aNextA[a] = Now()
+endfunction
+
+// where slots `from` up to `to` stand, off the middle of the arena, and their life
+function Places takes integer a, integer from, integer to returns nothing
+    local string g = ""
+    local unit u
+    loop
+        exitwhen from >= to
+        set u = uU[a * SLOTS + from]
+        if Alive(u) then
+            set g = g + " " + I2S(from) + ":" + I2S(R2I(GetUnitX(u) - aX[a])) + ":" + I2S(R2I(GetUnitY(u) - aY[a])) + ":" + I2S(HpPct(u))
+        endif
+        set from = from + 1
+    endloop
+    call LogA("W", a, g)
+    set u = null
+endfunction
+
+function CampPoll takes integer a returns nothing
+    local integer s = a * SLOTS
+    local integer k = CAMP
+    local integer o
+    local integer living = 0
+    local string g = ""
+    local unit u
+    local boolean leave = aScene[a] == CS_PULL and aFight[a] >= 0.0 and Now() - aStart[a] > aFight[a] + 4.0
+    // each member: where it stands, what it is at, its life; asleep is a "z"
+    loop
+        exitwhen k >= CAMP_END
+        set u = uU[s + k]
+        if Alive(u) then
+            set living = living + 1
+            set o = GetUnitCurrentOrder(u)
+            if o != uOrd[s + k] then
+                set uOrd[s + k] = o
+                if o != 0 and o != 851971 and o != 851972 and o != 851983 and o != 851986 then
+                    call LogA("O", a, I2S(o) + "|" + OrderId2String(o) + "|" + I2S(k))
+                endif
+            endif
+            if Now() >= aNextB[a] then
+                set g = g + " " + I2S(k) + ":" + I2S(R2I(SquareRoot((GetUnitX(u) - uX[s + k]) * (GetUnitX(u) - uX[s + k]) + (GetUnitY(u) - uY[s + k]) * (GetUnitY(u) - uY[s + k])))) + ":" + I2S(o) + ":" + I2S(HpPct(u))
+                if UnitIsSleeping(u) then
+                    set g = g + "z"
+                endif
+            endif
+        endif
+        set k = k + 1
+    endloop
+    if Now() >= aNextB[a] then
+        set aNextB[a] = Now() + 1.0
+        if g != "" then
+            if PLACES then
+                call Places(a, 3, CAMP)
+                call Places(a, CAMP, CAMP_END)
+            endif
+            call LogA("G", a, I2S(R2I(SquareRoot((GetUnitX(uU[s + 3]) - aX[a]) * (GetUnitX(uU[s + 3]) - aX[a]) + (GetUnitY(uU[s + 3]) - aY[a]) * (GetUnitY(uU[s + 3]) - aY[a])))) + "|" + g)
+        endif
+    endif
+    if living == 0 and aEnd[a] > Now() + 1.0 then
+        set aEnd[a] = Now() + 1.0
+    endif
+    // the party: it does not die, it fights on, and in the pull it leaves four seconds in
+    set k = 3
+    loop
+        exitwhen k >= CAMP
+        set u = uU[s + k]
+        if Alive(u) then
+            if HpPct(u) < 25 then
+                call SetHpPct(u, 100.0)
+            endif
+            if leave and aStep[a] == 0 then
+                call IssuePointOrder(u, "move", aX[a], aY[a] - 1450.0)
+                set aStep[a] = 1
+                call LogA("K", a, "leave|1")
+            elseif aScene[a] != CS_WALK and aStep[a] == 0 and Now() >= aNextA[a] and GetUnitCurrentOrder(u) == 0 then
+                call IssuePointOrder(u, "attack", aX[a], aY[a])
+            endif
+        endif
+        set k = k + 1
+    endloop
+    if Now() >= aNextA[a] then
+        set aNextA[a] = Now() + 2.0
+    endif
+    set u = null
+endfunction
+
+//--------------------------------------------------------------------------------------------------
 // the queue: phase by phase, scenario by scenario, job by job
 //--------------------------------------------------------------------------------------------------
 function OpenPhase takes integer p returns nothing
     set openPhase = p
     if phTech[p] and phOwner[p] == 0 then
         call ExecuteFunc("ResearchCreeps")
+    endif
+    // noon for good, or midnight for the camps that are to be asleep
+    if phOwner[p] == BY_CAMP_NIGHT then
+        call SetFloatGameState(GAME_STATE_TIME_OF_DAY, 0.0)
+    else
+        call SetFloatGameState(GAME_STATE_TIME_OF_DAY, 12.0)
     endif
     call Log("P|" + I2S(p) + "|" + T1(Now()) + "|" + phName[p])
     call Say("|cffffcc00Creep Lab|r: phase " + I2S(p) + " of " + I2S(PHASES) + " (" + phName[p] + ")")
@@ -485,7 +722,12 @@ function StartArena takes integer a returns nothing
     set aScene[a] = qScene
     set qJob = qJob + 1
     set qTaken = qTaken + 1
-    if qScene == SC_REST or qScene == SC_NEAR then
+    if jCampN[aJob[a]] > 0 then
+        set len = 45.0
+        if qScene == CS_WALK then
+            set len = 20.0
+        endif
+    elseif qScene == SC_REST or qScene == SC_NEAR then
         set len = 15.0
     endif
     set running = running + 1
@@ -499,11 +741,16 @@ function StartArena takes integer a returns nothing
     set aMinor[a] = 0
     set aStep[a] = 0
     set aSpell[a] = false
-    set aVictim[a] = null
+    set uV[a * SLOTS] = null
     set aNextA[a] = Now() + 3.0
     set aNextB[a] = Now() + 1.0
     set aNextC[a] = Now() + 5.0
     call RegrowTrees(a)
+    if jCampN[aJob[a]] > 0 then
+        call CampStart(a)
+        call LogA("A", a, "")
+        return
+    endif
     call LayOut(a)
     if aScene[a] == SC_CORPSES or aScene[a] == SC_CONTROL then
         call Corpses(a, 4)
@@ -528,7 +775,7 @@ function ClearArena takes integer a returns nothing
         set k = k + 1
     endloop
     // everything else that came to stand here: summons, raised dead, wards, corpses
-    call SetRect(gRect, aX[a] - 1000.0, aY[a] - 1100.0, aX[a] + 1000.0, aY[a] + 900.0)
+    call SetRect(gRect, aX[a] - 1600.0, aY[a] - 1600.0, aX[a] + 1600.0, aY[a] + 1600.0)
     call GroupEnumUnitsInRect(gGroup, gRect, null)
     loop
         set u = FirstOfGroup(gGroup)
@@ -710,9 +957,13 @@ endfunction
 
 function PollArena takes integer a returns nothing
     if aState[a] == 1 then
-        call PollCaster(a)
-        call PollSlots(a)
-        call PollScene(a)
+        if jCampN[aJob[a]] > 0 then
+            call CampPoll(a)
+        else
+            call PollCaster(a)
+            call PollSlots(a)
+            call PollScene(a)
+        endif
         if Now() >= aEnd[a] then
             call EndArena(a)
         endif
@@ -777,7 +1028,11 @@ endfunction
 // The arena of the caster behind a spell event, or -1 when it is not one we watch.
 function EventArena takes nothing returns integer
     local integer d = GetUnitUserData(GetTriggerUnit())
-    if d <= 0 or ModuloInteger(d - 1, SLOTS) != 0 then
+    if d <= 0 then
+        return -1
+    endif
+    set evSlot = ModuloInteger(d - 1, SLOTS)
+    if evSlot != 0 and evSlot < CAMP then
         return -1
     endif
     set d = (d - 1) / SLOTS
@@ -785,6 +1040,14 @@ function EventArena takes nothing returns integer
         return -1
     endif
     return d
+endfunction
+
+// seconds since a moment that may never have come
+function Since takes real t returns string
+    if t <= 0.0 then
+        return "-1"
+    endif
+    return T1(Now() - t)
 endfunction
 
 function OnChannel takes nothing returns nothing
@@ -809,7 +1072,7 @@ function OnChannel takes nothing returns nothing
             set r = r + "|" + Who(t) + "|" + I2S(GetUnitTypeId(t)) + "|" + I2S(HpPct(t)) + "|" + I2S(Pct(t, UNIT_STATE_MANA, UNIT_STATE_MAX_MANA))
             set r = r + "|" + I2S(UnitCountBuffsEx(t, true, false, true, true, true, false, false)) + "|" + I2S(UnitCountBuffsEx(t, false, true, true, true, true, false, false))
             set r = r + "|" + I2S(GetUnitCurrentOrder(t))
-            if t == aVictim[a] then
+            if t == uV[a * SLOTS + evSlot] then
                 set r = r + "|1"
             else
                 set r = r + "|0"
@@ -826,7 +1089,7 @@ function OnChannel takes nothing returns nothing
             endif
         endif
         set r = r + "|" + I2S(R2I(SquareRoot((x - GetUnitX(c)) * (x - GetUnitX(c)) + (y - GetUnitY(c)) * (y - GetUnitY(c)))))
-        set r = r + "|" + I2S(CountNear(a, 3, 9, x, y, 300.0)) + "|" + I2S(CountNear(a, 0, 2, x, y, 300.0)) + "|" + I2S(CountNear(a, 3, 9, GetUnitX(c), GetUnitY(c), 600.0))
+        set r = r + "|" + I2S(CountNear(a, 3, 9, x, y, 300.0)) + "|" + I2S(CountNear(a, 0, 2, x, y, 300.0) + CountNear(a, CAMP, CAMP_END - 1, x, y, 300.0)) + "|" + I2S(CountNear(a, 3, 9, GetUnitX(c), GetUnitY(c), 600.0)) + "|" + I2S(evSlot) + "|" + Since(uSwing[a * SLOTS + evSlot]) + "|" + Since(uStruck[a * SLOTS + evSlot])
         call LogA("S", a, r)
     endif
     set c = null
@@ -837,23 +1100,40 @@ function OnEffect takes nothing returns nothing
     local integer a = EventArena()
     if a >= 0 then
         set aSpell[a] = true
-        call LogA("F", a, I2S(GetSpellAbilityId()))
-        if aScene[a] == SC_CONTROL and aStep[a] > 0 then
+        call LogA("F", a, I2S(GetSpellAbilityId()) + "|" + I2S(evSlot))
+        if evSlot == 0 and aScene[a] == SC_CONTROL and aStep[a] > 0 then
             set aStep[a] = 6 // the button works: the control has its answer
         endif
     endif
 endfunction
 
 function OnAttacked takes nothing returns nothing
+    local integer h
     local integer d = GetUnitUserData(GetAttacker())
     local integer v = GetUnitUserData(GetTriggerUnit())
     local integer a
+    if v > 0 then
+        set uStruck[v - 1] = Now()
+        // who is on each camp member: a line when one of the party starts on it, or comes back
+        if d > 0 and (v - 1) / SLOTS == (d - 1) / SLOTS and ModuloInteger(v - 1, SLOTS) >= CAMP and ModuloInteger(d - 1, SLOTS) >= 3 and ModuloInteger(d - 1, SLOTS) < CAMP then
+            set a = (v - 1) / SLOTS
+            set h = a * 64 + (ModuloInteger(v - 1, SLOTS) - CAMP) * 8 + ModuloInteger(d - 1, SLOTS) - 3
+            if Now() - hitBy[h] > 4.0 then
+                call LogA("I", a, I2S(ModuloInteger(v - 1, SLOTS)) + "|" + I2S(ModuloInteger(d - 1, SLOTS)))
+            endif
+            set hitBy[h] = Now()
+        endif
+    endif
     if d > 0 then
+        set uSwing[d - 1] = Now()
         set a = (d - 1) / SLOTS
         if ModuloInteger(d - 1, SLOTS) == 0 then
-            set aVictim[a] = GetTriggerUnit()
             set aHits[a] = aHits[a] + 1
+        elseif ModuloInteger(d - 1, SLOTS) >= CAMP and uV[d - 1] != GetTriggerUnit() then
+            // a camp's creep turns on somebody: whom, how far off, his life, and what he is doing
+            call LogA("H", a, I2S(ModuloInteger(d - 1, SLOTS)) + "|" + Who(GetTriggerUnit()) + "|" + I2S(GetUnitTypeId(GetTriggerUnit())) + "|" + I2S(R2I(SquareRoot((GetUnitX(GetTriggerUnit()) - GetUnitX(GetAttacker())) * (GetUnitX(GetTriggerUnit()) - GetUnitX(GetAttacker())) + (GetUnitY(GetTriggerUnit()) - GetUnitY(GetAttacker())) * (GetUnitY(GetTriggerUnit()) - GetUnitY(GetAttacker()))))) + "|" + I2S(HpPct(GetTriggerUnit())) + "|" + I2S(GetUnitCurrentOrder(GetTriggerUnit())))
         endif
+        set uV[d - 1] = GetTriggerUnit()
     elseif v > 0 then
         set a = (v - 1) / SLOTS
     else
@@ -862,6 +1142,25 @@ function OnAttacked takes nothing returns nothing
     if aState[a] == 1 and aFight[a] < 0.0 then
         set aFight[a] = Now() - aStart[a]
     endif
+endfunction
+
+// BLOWS: `b` a swing or a shot begins, `B` it lands: whose, and on whom
+function LogBlow takes string kind, unit from, unit on returns nothing
+    local integer d = GetUnitUserData(from) - 1
+    local integer v = GetUnitUserData(on) - 1
+    if d >= 0 and v >= 0 and d / SLOTS == v / SLOTS and aState[d / SLOTS] == 1 then
+        call LogA(kind, d / SLOTS, I2S(ModuloInteger(d, SLOTS)) + "|" + I2S(ModuloInteger(v, SLOTS)))
+    endif
+endfunction
+
+function OnHurt takes nothing returns nothing
+    if GetEventDamage() > 0.0 then
+        call LogBlow("B", GetEventDamageSource(), GetTriggerUnit())
+    endif
+endfunction
+
+function OnSwing takes nothing returns nothing
+    call LogBlow("b", GetAttacker(), GetTriggerUnit())
 endfunction
 
 function OnDeath takes nothing returns nothing
@@ -876,8 +1175,10 @@ function OnDeath takes nothing returns nothing
             endif
             call LogA("D", a, I2S(ModuloInteger(s, SLOTS)))
             set uU[s] = null
-            set uBody[s] = u
-            set uBack[s] = Now() + 2.0
+            if jCampN[aJob[a]] == 0 then
+                set uBody[s] = u
+                set uBack[s] = Now() + 2.0
+            endif
         endif
     endif
     set u = null
@@ -948,6 +1249,22 @@ function AddJob takes integer phase, integer typ, integer abil, string order, in
     set jN = jN + 1
 endfunction
 
+function Member takes integer typ, real x, real y, real face, boolean camp returns nothing
+    set mT[mN] = typ
+    set mX[mN] = x
+    set mY[mN] = y
+    set mF[mN] = face
+    set mCamp[mN] = camp
+    set mN = mN + 1
+endfunction
+
+// A camp: the members just added are its own.
+function AddCamp takes integer phase, integer first, integer n returns nothing
+    call AddJob(phase, mT[first], 0, "", 0)
+    set jCamp[jN - 1] = first
+    set jCampN[jN - 1] = n
+endfunction
+
 function Strip takes integer abil returns nothing
     set sStrip[sN] = abil
     set sN = sN + 1
@@ -971,8 +1288,12 @@ endfunction
 
 function Header takes nothing returns nothing
     local unit u = CreateUnit(pFoe, 'ogru', GRID_X, GRID_Y, 0.0)
+    local string edition = "tft"
+    if VersionGet() == VERSION_REIGN_OF_CHAOS then
+        set edition = "roc"
+    endif
     // 700 is the melee balance, 680 the custom one (docs/editions.md)
-    call Log("LAB|" + I2S(LAB_VERSION) + "|gruntHp=" + I2S(R2I(GetUnitState(u, UNIT_STATE_MAX_LIFE))) + "|jobs=" + I2S(jN) + "|pairs=" + I2S(PAIRS) + "|stamp=@STAMP@")
+    call Log("LAB|" + I2S(LAB_VERSION) + "|gruntHp=" + I2S(R2I(GetUnitState(u, UNIT_STATE_MAX_LIFE))) + "|edition=" + edition + "|jobs=" + I2S(jN) + "|pairs=" + I2S(PAIRS) + "|stamp=@STAMP@")
     call RemoveUnit(u)
     set u = null
 endfunction
@@ -1012,6 +1333,11 @@ function Begin takes nothing returns nothing
     call Hook(EVENT_PLAYER_UNIT_SPELL_EFFECT, function OnEffect)
     call Hook(EVENT_PLAYER_UNIT_ATTACKED, function OnAttacked)
     call Hook(EVENT_PLAYER_UNIT_DEATH, function OnDeath)
+    if BLOWS then
+        call Hook(EVENT_PLAYER_UNIT_ATTACKED, function OnSwing)
+        set gHurt = CreateTrigger()
+        call TriggerAddAction(gHurt, function OnHurt)
+    endif
     call Hook(EVENT_PLAYER_UNIT_SUMMON, function OnSummon)
     call TimerStart(CreateTimer(), 0.05, true, function Poll)
     call TimerStart(CreateTimer(), 30.0, true, function Progress)

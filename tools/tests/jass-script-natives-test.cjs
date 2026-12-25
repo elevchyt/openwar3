@@ -59,7 +59,7 @@ const hooks = {
   countBuffs: (id, q) => (calls.push(['countBuffs', id, q]), 2),
   damagePoint: (src, delay, radius, x, y, amount, opts) => (calls.push(['damagePoint', src, delay, radius, x, y, amount, opts]), true),
   damageTarget: (src, tgt, amount, opts) => (calls.push(['damageTarget', src, tgt, amount, opts]), amount),
-  createCorpse: (typeId, x, y, owner) => typeId !== 'htow',
+  createCorpse: (typeId, x, y, owner) => (typeId !== 'htow' ? 2000001 : 0),
   chooseRandomCreep: (level) => (level === 3 ? 'nkob' : ''),
   unitTypeByName: (name) => (name === 'footman' ? 'hfoo' : ''),
   unitTypeName: (id) => (id === 'hfoo' ? 'footman' : undefined),

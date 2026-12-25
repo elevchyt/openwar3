@@ -5,10 +5,15 @@ Read this before touching `tickCreep` / `threatTier` / `creepScore` / `bestCreep
 or the creep seeding in `RtsController.trySeed`. Almost nothing here is a tuning value: a camp's
 behaviour is a handful of RULES that players have measured for twenty years, and each one is
 quoted next to the code that carries it. The checks are `tools/tests/sim-creep-sleep-test.cjs`,
-`tools/tests/sim-creep-spells-test.cjs` and `tools/tests/sim-creep-behaviour-test.cjs` (`pnpm sim:test`), the
-last two built from the install's own unit and ability rows.
+`tools/tests/sim-creep-spells-test.cjs`, `tools/tests/sim-creep-behaviour-test.cjs` and
+`tools/tests/sim-creep-lab-test.cjs` (`pnpm sim:test`), the last three built from the install's own unit
+and ability rows.
 
 ## Sources
+
+**The [Creep Lab](../tools/creep-lab/README.md)** — our own map, played on the original 1.30.4 client: 138
+camps of the melee maps and every creep ability, logged and counted. Where it and a guide below disagree,
+the lab wins: it is the real client, and the guides are what players noticed.
 
 The game's own numbers first (`Units\MiscGame.txt` `GuardDistance` 600 / `MaxGuardDistance` 1000 /
 `GuardReturnTime` 5 / `CreepCallForHelp` 600; `Units\MiscData.txt` `BuildingPlacementNotifyRadius`
@@ -47,7 +52,14 @@ For what no file states:
 | A creep does not give up a **chase** for something that threatens nobody (a building not hitting the camp, a worker): only for another threat. And a building that cannot walk is "attacking the camp" only when the creep is inside its REACH, not when it is merely aimed at one. | Ark's AoW guides, issue #480 | `worthTheChase`, `attackingCreeps` |
 | A creep on a **tower** breaks off under **60 %** of its own health and does not return fire on it while walking home. | Wowpedia | `CREEP_TOWER_FLEE_HP`, tickCreep, `provoke` |
 | **Ensnare** goes on non-heroes that ENTER its 500 after the fight began; what was already inside is exempt, and so is anything the camp has already netted once. It is a TARGET spell (`[Aens]`/`[ACen]` carry no `Orderon`), so the creep caster presses it and asks the rule in its target pick (`CasterView.refuses`). A rule about how the camp CHOOSES — a direct order is never refused by it. | 176; the func rows | `SimUnit.ensnareSeen`, `trackEnsnareSeen`, `noteEnsnared`, `creepNetRefused` |
-| **Lightning Shield** wants the wearer TOUCHING two others (three within `Area1` 160, edge to edge, and a BUILDING counts — the Ancient of War). **Hurl Boulder** prefers the hero. **Slam** wants three. | 176; warcraft-gym | `CAST_RULES` in casting.ts |
+| **Lightning Shield** wants the wearer TOUCHING two others (three within `Area1` 160, edge to edge, and a BUILDING counts — the Ancient of War). **Slam**, **War Stomp** and **Howl of Terror** want three, and so do the waves (Shockwave, Carrion Swarm). | 176; warcraft-gym; Creep Lab | `CAST_RULES` in casting.ts, `CREEP_QUORUM` |
+| **Most pressed spells ANSWER A BLOW**: at each blow that lands on the caster or a camp-mate it may cast at whoever landed it, a chance per spell (Purge one in three, Hurl Boulder one in eight, Entangling Roots one in ten). A few also open the fight, at the first enemy to come up: Cyclone nearly always, Purge and Shockwave half the time, Firebolt, Hurl Boulder and Roots never. A caster nobody's side is hitting throws nothing. | Creep Lab `--blows` (100 of 114 casts within 0.13 s of a blow by their target, 13 of the rest openers) | `CREEP_ANSWERS`, `SimWorld.creepProvoked`, `CreepCaster.answerProvoked` |
+| **All the map's creeps share ONE cast clock**: after any of those casts, no creep anywhere presses another for a second. Two camps fought at once get half as many each. | Creep Lab (1,285 casts: 18 came within 0.75 s of another creep's, where chance would have put about 490) | `CREEP_CAST_LOCK` |
+| **The other pressed spells are ROLLED for**, a mean wait each over the seconds they could be cast (an Ensnare 110, a Devour 17, a Divine Shield 2); the chance does not grow with the time one has been ready. An AUTOCAST never waits — except Raise Dead, which is one by its row and is rolled for all the same. | Creep Lab | `CREEP_WAIT`, `CreepView.hesitates`, `CREEP_PRESSED` |
+| **A Hurl Boulder does NOT look for the hero**, whatever the guides say: it goes on whoever struck. A Purge never goes on a **ranged** unit unless it is a summon, and a Cripple only on one. | Creep Lab (0 of 234 Purges on a ranged unit, 24 of 24 Cripples) | `creepPurgeRefused`, `CREEP_AIMS_AT_RANGED` |
+| **A victim kept out of reach is let go** for an enemy within it, focus or no focus, after 0.3 s. With nobody else in reach the creep goes after him. | Creep Lab | `victimAwayT`, `CREEP_LETS_GO` |
+| **Parasite** goes on the nearly dead (35 % and under), **Cyclone** on somebody at 85 % or more, **Charm** at 90 % or more, **Rejuvenation** on a body at 35 % and under. | Creep Lab (95 of 95) | `CREEP_AIMS_AT_LIFE` |
+| A creep **structure** casts (the Forgotten One's tentacles), and a **Goblin Sapper** or a Clockwerk Goblin runs at whoever comes inside its acquisition. | Creep Lab | `canAct`, `SimWorld.sapperPrey` |
 | **Purge** goes on somebody FIGHTING the camp, a summon first: a Water Elemental moved in without attacking is passed over for "one of your other units". It never lands on a body wearing the camp's own Lightning Shield (it would strip it), and the shield is asked for BEFORE it, whatever the card's order: one arrow, one shield, no Purge. | 176; Ark's AoW guides (Amazonia, the wizard's mana bar; Terenas Stand) | `creepPurgeRefused`, `first` in casting.ts |
 | **The Lightning Shield creep trick**: the Renegade Wizard never shields a unit its OWN side stands beside, itself included — the shield would burn them. So it must be "attacked from afar" (melee alone takes "finesse": the attacker is touching the wizard), and the shielded unit is then walked into the camp. A shield's kills belong to whoever OWNS the shield — the wizard's pay no experience or bounty, a player's Shaman's do — **and stay that way after the caster dies**. | 176; maintainer | `touching`/`spares` in casting.ts, `burnsOwn`; `shieldCasters`/`killerUnit` in world.ts |
 | **Frost Armor / Inner Fire / Bloodlust** (any friendly autocast that is not a heal) go on the ally IN THE FIGHT — the one under attack first, then one that is swinging — and **never on the caster while there is anybody else**: an Ogre Magi buffs the Ogres and takes its own Bloodlust as the last one standing. A buff already worn is not work, so the second cast finds the second body. | warcraft-gym; maintainer vs. the real client | `autocastTarget`, `fightSides`, `autocastWants` |
@@ -115,9 +127,16 @@ have codes of their own (`ACtb`/`ACtc`, now handled). What was wrong:
    the slot id on a player unit (`hmpr auto=Ahea`). Read as a slot id it armed no creep autocast
    (`autoArmed` in data/units.ts).
 3. **The creep copies keep the racial `Requires`** (`[ACen] Requires=Roen`), and a neutral
-   player researches nothing. A neutral owner meets every requirement (`SimWorld.techMeets`) —
-   the same rule, seen from the other side, is the quirk that a charmed Trapper's Ensnare goes
-   dark for a player without the upgrade.
+   player researches nothing. What frees them is their own `AbilityData.slk` `checkDep`, the World
+   Editor's "Check Dependencies": 0 on the copies, 1 on the racial rows (`[Aens]`), and only a row
+   with 1 is asked (`AbilityDef.checkDep`, `SimWorld.techMeets`). It goes with the ROW and not with
+   the owner. A hired or a charmed Trapper keeps its Ensnare, and a neutral RACIAL unit needs the
+   research as a player's does (measured: tools/creep-lab/README.md). A script gives it with
+   `SetPlayerTechResearched(Player(PLAYER_NEUTRAL_AGGRESSIVE), …)`, filed under the neutral's own
+   slot (`SimWorld.unitMeets`). The stock neutral units with such a row are the naga (`nnsw`, `nmyr`,
+   `nwgs` …) and a few campaign units, none in a camp of a TFT melee map. Reign of Chaos's
+   tables give two creeps one, the naga's Frost Armor (`ACfu`) on the Ice Troll High Priest and the
+   Rogue Wizard, and that client has no such ability at all (docs/editions.md, `rowInEdition`).
 
 And nothing pressed a creep's NON-autocast buttons: the melee AI casts for its seats and Neutral
 Hostile has none. `src/ai/creeps.ts` is that caster — the same `AiCaster` and the same thread-
@@ -141,7 +160,8 @@ because the effect exists and the id simply never reaches it.
 |---|---|---|
 | `ACtb` Hurl Boulder | `AHtb` Storm Bolt | The golems threw nothing. Same shape: `Ctb1` 100 damage, `Dur1` 2 s stun, `Rng1` 800, `Cool1` 8, `BPSE`. |
 | `ACtc` Slam (`ACt2` on the Thunder Lizard) | `AHtc` Thunder Clap | 70 damage, 0.25/0.25 slow, `Area1` 250, `Dur1` 4 s, `BCtc`. |
-| `ACdv` Devour | `Adev` Kodo Devour | The dragons, the Dragon Turtle and the Salamander Lord swallowed nobody. |
+| `ACdv` Devour | `Adev` Kodo Devour | The dragons, the Dragon Turtle and the Salamander Lord swallowed nobody. It reaches 100 and they spit from 500, so the creep WALKS UP to its victim (`CREEP_WALKS_UP`, src/ai/creeps.ts), about once in 17 s of fighting, the Kodo Beast once in 8 (Creep Lab). |
+| `ACad` Animate Dead | `AUan` Death Knight's | The Death Revenant and the Satyr Hellcaller raised nobody. 250 mana, 120 s, and the raised can be killed (`Hre2` 0). Pressed the moment there are SIX bodies in reach, all it can raise (`DataA1`), and never over four or five (Creep Lab, eight fights of eight). |
 | `ACrn` Reincarnation | `AOre` Tauren Chieftain's | The Centaur Khan, Ancient Sasquatch and Ancient Wendigo never got up — and `tryReincarnate` also required a HERO, which no `ACrn` carrier is. |
 | `ANin` Inferno | `AUin` Dreadlord's | The creep/Pit Lord row summoned nothing. |
 
@@ -371,7 +391,8 @@ so `resolveCast` throws it like any other unit-target spell with a missile, and 
 already flies a missile on its `Stand` clip (`missileSequence`).
 
 **When a creep presses these** is `src/ai/creeps.ts` plus the sourced rules in `CAST_RULES`.
-Hurl Boulder's is `heroMana` — "The Golem will prioritize to target hero units that are
+Hurl Boulder's there is `heroMana`, which is a COMPUTER PLAYER's golem now: a creep's throws at
+whoever struck (`CREEP_ANSWERS`, measured). The guides it came from: "The Golem will prioritize to target hero units that are
 attacking it" (warcraft3.info 176) plus "often prioritizing Heroes or casting units" (the
 Wowpedia summary) — and that second rung is deliberately NOT given to Storm Bolt, whose own
 source says heroes and nothing else.
@@ -412,10 +433,15 @@ as blizzard.j's `MeleeClearExcessUnit` removes "any Neutral Hostile units", stru
 
 ## Open, and worth measuring against the real client
 
-- WHICH abilities a creep uses by itself, when and on whom: [`tools/creep-lab/`](../tools/creep-lab/README.md)
-  is a map that measures it. It plays every creep, racial and hero ability through fifteen scenarios
-  on the original client and writes a log, `read-log.mjs` turns the log into a table, and `--vs`
-  sets the same map played in OpenWar3 beside it. No log off the original has been read yet.
+- **Research given to a neutral player unlocks its abilities and nothing else yet**: a stat upgrade
+  (`SetPlayerTechResearched(Player(12), 'Rhme', 3)`) does not reach the neutral units' damage or armour
+  (`sumUpgradeBonuses` asks owner -1). Not measured on the original.
+- What the [Creep Lab](../tools/creep-lab/README.md) saw and we do not do: the Barbed Arachnathid burrows
+  when hurt and comes up healed; the first swing of a fight comes about a second later than ours; and at
+  NIGHT a Footman who walks up to a sleeping camp and stops is fought soon after, where our rule is
+  that proximity wakes nobody. In a neutral RACIAL unit's hands the original also uses Spirit Link,
+  Corporeal Form, Phase Shift, Possession and the Beetles' Burrow. Its
+  phases for a computer player and for hero abilities (8 to 11) have not been read.
 - Whether the "Camp" flag does anything beyond the 200 (deafness to construction is an
   inference), and the creep Shockwave's quorum (the hiveworkshop thread says 2, warcraft-gym
   says 3 for the Ogre Lord; the thread's 2 is kept).

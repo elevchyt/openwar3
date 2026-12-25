@@ -999,8 +999,9 @@ export interface EngineHooks {
   /** UnitRemoveBuffs(Ex) / UnitCountBuffsEx (SimWorld.removeBuffs / countBuffs). */
   removeBuffs?(unitId: number, q: BuffFilter): void;
   countBuffs?(unitId: number, q: BuffFilter): number;
-  /** CreateCorpse — a body on the ground; false when the type leaves none. */
-  createCorpse?(typeId: string, x: number, y: number, owner: number, facingDeg: number): boolean;
+  /** CreateCorpse — a body on the ground, by the unit id a script knows it by; 0 when the type
+   *  leaves none. */
+  createCorpse?(typeId: string, x: number, y: number, owner: number, facingDeg: number): number;
   /** GetTerrainCliffLevel — the terrain's cliff layer at a point. */
   terrainCliffLevel?(x: number, y: number): number;
   /** PauseCompAI — stop (or restart) a computer player's AI. */

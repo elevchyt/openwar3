@@ -266,8 +266,8 @@ export interface SpellApi {
   /** Take every buff off a unit, the undispellable too, but what is its own for good (a wolf's
    *  Permanent Invisibility). */
   wipeStatus(t: SimUnit): void;
-  /** SimWorld.techMeets — does `player` meet an id's `Requires`? */
-  techMeets(player: number, id: string): boolean;
+  /** SimWorld.unitMeets — may this unit use the ability, as far as research goes? */
+  unitMeets(u: SimUnit, id: string): boolean;
   /** Start a Possession (`Aps2`, `Apos`) of `seconds`. If it is held that long with both bodies
    *  still standing, the caster leaves her own body as `def`'s missile and the target changes
    *  hands where it lands (SimWorld.possessions). The buffs the two of them wear meanwhile are
@@ -1615,6 +1615,18 @@ export function immuneToBuff(caster: SimUnit, t: SimUnit, code: string): boolean
  *  by hand still goes on whatever `targs1` allows, a Peon included. */
 export const FIGHTER_BUFFS = new Set(["Ablo"]);
 
+/** Animate Dead's shape, shared by the Death Knight (`AUan`) and the creeps (`ACad`). */
+const animateDeadSpell: Handler = (api, caster, def, rank) => {
+  const lvl = def.levelData[rank - 1];
+  raiseCorpses(api, caster, def, rank, caster.x, caster.y, {
+    durationSec: lvl.heroDuration || lvl.duration || 40,
+    invulnerable: d(lvl, 1, 0) !== 0,
+    art: def.specialArt || def.casterArt,
+    unsummonArt: def.buffEffectArt,
+    raisedBy: def.id,
+  });
+};
+
 /** Devour's shape, shared by the Kodo Beast (`Adev`) and the creeps (`ACdv`). The MAX CREEP
  *  LEVEL both rows carry is a target rule (TARGET_RULES, sim/targetRules.ts), not here. */
 const devourSpell: Handler = (api, caster, def, _rank, ctx) => {
@@ -1805,12 +1817,13 @@ const thunderClap: Handler = (api, caster, def, rank, ctx) => {
 };
 
 /** A unit TAKEN (Charm, the Scepter of Mastery) keeps the abilities it could use under its old
- *  owner (the developer's rule): a creep keeps all of them, since a neutral owner meets every
- *  `Requires` (techMeets), and so does a player's unit whose owner had researched them all.
+ *  owner (the developer's rule): a creep keeps all of them, since its rows ask for no research
+ *  (AbilityDef.checkDep), and so does a player's unit whose owner had researched them all. A neutral
+ *  RACIAL unit whose spells were never researched brings none: it follows its new owner's research.
  *  It then reads as a MERCENARY (SimUnit.mercenary) — its abilities are its own, whatever its
  *  new owner has researched. */
 function keepAbilities(api: SpellApi, t: SimUnit): void {
-  if (t.owner < 0 || t.abilities.every((a) => api.techMeets(t.owner, a.id))) t.mercenary = true;
+  if (t.abilities.every((a) => api.unitMeets(t, a.id))) t.mercenary = true;
 }
 
 /** Frost Armor's cast, shared by its two codes (`AUfu` autocast, `AUfa` plain) — see the
@@ -4412,16 +4425,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //
   // The burst each body rises in is `Specialart = …\Undead\AnimateDead\AnimateDeadTarget.mdl`
   // (the ability row has no Casterart at all, so the old read drew nothing).
-  AUan: (api, caster, def, rank) => {
-    const lvl = def.levelData[rank - 1];
-    raiseCorpses(api, caster, def, rank, caster.x, caster.y, {
-      durationSec: lvl.heroDuration || lvl.duration || 40,
-      invulnerable: d(lvl, 1, 0) !== 0,
-      art: def.specialArt || def.casterArt,
-      unsummonArt: def.buffEffectArt,
-      raisedBy: def.id,
-    });
-  },
+  AUan: animateDeadSpell,
+  // The creep's row, a code of its own: the same fields, but `Hre2` is 0, so what a Death Revenant or
+  // a Satyr Hellcaller raises can be killed (120 s, 250 mana).
+  ACad: animateDeadSpell,
 
   // ======================================================================
   //  ITEM abilities (issue #130)

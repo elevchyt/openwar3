@@ -866,6 +866,7 @@ export function readAbilityField(def: AbilityDef, metaId: string, level: number,
     case "reqlevel": return def.reqLevel;
     case "levelskip": return def.levelSkip;
     case "priority": return def.stealPriority ?? 0;
+    case "checkdep": return def.checkDep ?? true;
     case "hotkey": return def.hotkey;
     case "researchtip": return def.researchTip;
     case "researchubertip": return def.researchUberTip;
@@ -920,7 +921,7 @@ function cloneAbility(base: AbilityDef, id: string): AbilityDef {
  *  · Every field the loader reads is routed here too: the summon (`UnitID`), the buffs
  *    (`BuffID`, with the buff's art re-resolved), level gates, button and learn positions, the
  *    Research/Un- tooltips and hotkeys, orders, lightning, animation names and attachment points.
- *    What is left in `default` has no `AbilityDef` field at all (editor suffix, race, `checkDep`);
+ *    What is left in `default` has no `AbilityDef` field at all (editor suffix, race);
  *    requirements are the tech graph's (applyMapTechData).
  */
 function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, trigStr: (v: string) => string, registry?: AbilityRegistry): void {
@@ -954,6 +955,7 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
       case "reqlevel": def.reqLevel = n(m.value); break;
       case "levelskip": def.levelSkip = n(m.value); break;
       case "priority": def.stealPriority = n(m.value); break;
+      case "checkdep": def.checkDep = n(m.value) !== 0; break; // `achd` — see AbilityDef.checkDep
       // A hotkey is a STRING field like any tip, so the World Editor stores it the same way: as a
       // TRIGSTR key into war3map.wts. Extreme Candy War's Concussive Shot and Wing Clip write
       // `ahky` = "TRIGSTR_1737" / "TRIGSTR_2047" ("C" / "W"), and taking the first letter of the
@@ -1032,7 +1034,7 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
         } else lvl.data[slot] = n(m.value);
         break;
       }
-      default: break; // no AbilityDef field (editor suffix, race, checkDep, …)
+      default: break; // no AbilityDef field (editor suffix, race, …)
     }
   }
   // A new buff brings its own worn art — re-read off the registry's buff rows (the map's own

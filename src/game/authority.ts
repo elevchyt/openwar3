@@ -576,7 +576,7 @@ export class Authority {
     if (!order) return orderId !== 0 && orderId < RAWCODE_MIN; // a number that names no order
     if (ORDER_IDS[order] !== undefined) return false;
     if (!this.abilityOrders) {
-      this.abilityOrders = new Set();
+      this.abilityOrders = new Set(this.abilities.absentOrders);
       for (const def of this.abilities.all()) {
         if (isHarvestCode(def.code)) continue;
         for (const o of [def.order, def.orderOn, def.orderOff, def.unOrder]) if (o) this.abilityOrders.add(o);
