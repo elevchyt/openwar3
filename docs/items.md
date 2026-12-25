@@ -560,6 +560,18 @@ still keep an item in the body (`SimWorld.dropInventory`, issue #231): an undrop
 by the hint above, and an ILLUSION drops nothing, because its inventory is a picture of the
 original's items by id.
 
+## A stat ability on a unit
+
+An item's stat ability works the same when the UNIT has it, because that is where an item puts it. A
+map lists one in a unit's `abilList` (Test of Balance's Felguards are slowed by an `AIas` of -0.4) or
+adds it by script, and 1.57 of that map gives every extra charge of a stackable as one, the number
+written into the hero's own row (`TobStackRecalc`). `SimWorld.itemBonuses` adds the unit's own
+(`UNIT_STAT_CODES`, at the rank it holds, off `abilityDefOf`) and then the bag's, through one
+`addStatRow`. Left out on purpose: `AIdd`, which on a unit is Elune's Grace and is read by itself, and
+the ORBS' carried damage, whose family stock units hold as attacks of their own. They are in
+`KNOWN_ABILITIES` so a unit is born with one, and draw no button (item-flagged). Not reproduced: the
+old trick that raises a unit's life for GOOD by adding `AIml`, changing its level and removing it.
+
 ## Stackable items (1.31)
 
 A BOUGHT item is also ACQUIRED: `purchaseItem` raises the buyer's `EVENT_(PLAYER_)UNIT_PICKUP_ITEM`

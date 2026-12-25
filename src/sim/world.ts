@@ -392,7 +392,7 @@ export interface SimLightning {
  * these off its own resolution and none of them is scriptable:
  *
  *  • `crit` — a Critical Strike's blow, drawn in red as the damage dealt with an exclamation
- *    mark after it ("127!"), over the unit that was struck. It follows the victim.
+ *    mark after it ("127!"), over the unit that was struck. It stays where the blow landed.
  *  • `deny` — a bare "!" over one of YOUR OWN or an ALLY's units that a friendly killed, in
  *    the colour of the player the dead unit belonged to. It is why a deny reads as a deny.
  *  • `gold` / `lumber` — a "+N" in the game's own gold or green, wherever the engine CREDITS
@@ -417,7 +417,8 @@ export interface CombatText {
   /** `miss` carries NO text: the word is the client's own `MISS` string (GlobalStrings.fdf),
    *  which the sim has no business reading — the renderer fills it in. */
   kind: "crit" | "deny" | "miss" | "gold" | "lumber" | "bounty" | "xp";
-  /** The unit the text floats over, and follows. 0 for a deny — the victim is dead. */
+  /** The unit the text floats over. A credit follows it; a crit and a miss stay where they went
+   *  up (`textAnchor`, render/textTags.ts). 0 for a deny — the victim is dead. */
   unitId: number;
   x: number;
   y: number;
@@ -16780,84 +16781,37 @@ export class SimWorld {
 
   // === abilities / buffs / casting ==========================================
 
-  /** Sum the passive stat bonuses granted by the items in a unit's inventory.
+  /** Sum the passive stat bonuses granted by the items in a unit's inventory — and by the same
+   *  abilities on the UNIT itself, which is where an item puts them anyway: a map lists one in a
+   *  unit's `abilList` or adds it by script (`UNIT_STAT_CODES`).
    *  Item behaviour is dispatched off the granted ability's base `code` (verified
    *  against AbilityData.slk): +damage AIat, +armour AIde, +attributes AIab/Aamk
    *  (dataA=agi, dataB=int, dataC=str), +attack-speed AIas, +mana-regen AHab.
    *  Permanent item stats are computed here every tick rather than stored as
    *  buffs, so Dispel Magic (which wipes `u.buffs`) can never remove them. */
-  private itemBonuses(u: SimUnit): {
-    str: number; agi: number; int: number; damage: number; armor: number; attackSpeed: number; manaRegen: number; manaRegenPct: number;
-    speed: number; maxHp: number; maxMana: number; hpRegen: number; weaponsOn: number;
-    magicReduction: number; rangedReduction: number; sight: number;
-  } {
-    const b = {
+  private itemBonuses(u: SimUnit): StatPool {
+    const b: StatPool = {
       str: 0, agi: 0, int: 0, damage: 0, armor: 0, attackSpeed: 0, manaRegen: 0, manaRegenPct: 0, speed: 0,
       maxHp: 0, maxMana: 0, hpRegen: 0, weaponsOn: 0, magicReduction: 0, rangedReduction: 0, sight: 0,
     };
-    if (!u.inventory.length || !this.itemReg || !this.abilities) return b;
+    if (!this.abilities) return b;
     const speedStack = gameNum("MoveSpeedBonusesStack") !== 0;
+    // The unit's OWN stat abilities, off its own row (abilityDefOf: a script may have written it) at
+    // the rank it holds. Test of Balance 1.57 gives each extra charge of a stackable this way.
+    for (const ab of u.abilities) {
+      if (ab.level < 1 || !UNIT_STAT_CODES.has(ab.code)) continue;
+      if (!u.isHero && (ab.code === "Aamk" || ab.code === "AIab")) continue; // no attributes to raise
+      const def = this.abilityDefOf(ab);
+      if (def) this.addStatRow(b, def.code, def.levelData[Math.min(ab.level, def.levelData.length) - 1]?.data ?? [], speedStack);
+    }
+    if (!u.inventory.length || !this.itemReg) return b;
     for (const held of u.inventory) {
       if (!held) continue;
       for (const abilId of this.itemAbilitiesOf(held)) {
         const def = this.itemAbilityDefOf(held.id, abilId);
         if (!def) continue;
         const d = def.levelData[0]?.data ?? [];
-        const val = (i: number) => (d[i] === undefined || Number.isNaN(d[i]) ? 0 : d[i]);
-        switch (def.code) {
-          case "AIat": b.damage += val(0); break; // Claws of Attack (+damage)
-          case "AIde": b.armor += val(0); break; // Ring of Protection (+armour)
-          // The stat items — and `Aamk`, the hero skill Attribute Bonus, which is the same row
-          // (`AbilityMetaData.slk` lists it first among the codes whose DataA/B/C are Iagi/Iint/Istr)
-          // and which a map may put on an item: Test of Balance's Helm of Valor, Blood Key, Hood of
-          // Cunning and Crown of Kings are all built on it.
-          case "AIab": case "Aamk": b.agi += val(0); b.int += val(1); b.str += val(2); break;
-          case "AIas": b.attackSpeed += val(0); break; // Gloves of Haste (+attack speed)
-          // (`AHab` — Khadgar's Pipe of Insight, the Ring of the Archmagi, the Mindstaff — is
-          // NOT here: it is Brilliance AURA, and each of those items says "and friendly
-          // nearby units" in its own tooltip. It goes out through applyAuras like the other
-          // thirteen aura items, whose `targs1` includes `self`, so the bearer gets it too.)
-          // The two REGENERATION items, as distinct from the potions that restore over a
-          // fixed duration (AIrg): these are permanent, passive rates while the item is
-          // carried. Ring of Regeneration / Health Stone give dataA hp per second; the
-          // Sobi Mask and the wands give dataA mana per second.
-          case "Arel": b.hpRegen += val(0); break; // Regen Life (+2 hp/sec)
-          // Sobi Mask, Mana Stone, Keg of Ale: a PERCENTAGE of the hero's own regeneration, as the
-          // Ubertip writes it (`<AIrm,DataA1,%>%`). An Intelligence-16 Blademaster fills 240 mana in
-          // 301 s bare, 240 with a Mana Stone and 200 with a Mask ("Everything about Hero Mana
-          // Regeneration", 2:06) — ×1.25 and ×1.5.
-          case "AIrm": b.manaRegenPct += val(0); break;
-          // The two the shops made reachable (issue #57). Both are plain passive bonuses, and
-          // both were dead code paths until now because nothing sold them: Boots of Speed are
-          // the Goblin Merchant's signature item, and the Periapt is the +HP staple.
-          // Boots of Speed (+60 movement) — and whether a SECOND pair adds anything is the
-          // data's answer, `MoveSpeedBonusesStack`: 0 on the melee tables, where only the
-          // largest carried bonus counts, 1 on the custom ones, where they add (issue #282).
-          case "AIms": b.speed = speedStack ? b.speed + val(0) : Math.max(b.speed, val(0)); break;
-          case "AIml": b.maxHp += val(0); break; // Periapt of Vitality (+150 max HP)
-          // …and its mana twin, which had no case at all: `AImm` "MaxManaBonus" is the
-          // Pendant of Energy's +150, the Pendant of Mana's +250 and the Mindstaff's +200
-          // (`AI2m`, the row whose comment is simply "200 mana bonus"). One code, one
-          // column, five aliases — the +max-mana staple of the shop.
-          case "AImm": b.maxMana += val(0); break;
-          // The two DAMAGE-REDUCTION items, which are neither armour nor a buff: each cuts
-          // one CLASS of incoming damage by a fraction, applied where that damage lands.
-          //
-          //   `AIsr` Runed Bracers      dataB 0.33 — "Reduces Magic damage dealt to the Hero
-          //                                          by <AIsr,DataB1,%>%" (also Frost Wyrm
-          //                                          Skull Shield, Drek'thar's Spellbook)
-          //   `AIdd` Defend (Item)      dataA 0.70 — Arcanite Shield: "Reduces damage from
-          //                                          ranged attacks to <AIdd,DataA1,%>%"
-          //
-          // Note the two columns are stated the opposite way round — the bracers name what
-          // they TAKE OFF, the shield what it LETS THROUGH — which is exactly what their
-          // tooltips print, so each is normalised here into "fraction removed".
-          case "AIsr": b.magicReduction = Math.max(b.magicReduction, val(1)); break;
-          case "AIdd": b.rangedReduction = Math.max(b.rangedReduction, 1 - val(0)); break;
-          // Sight Range Bonus (`AIsi`): DataA "Sight Range Bonus" 500, a carried stat added to the
-          // day AND the night radius. No stock item carries it.
-          case "AIsi": b.sight += val(0); break;
-        }
+        this.addStatRow(b, def.code, d, speedStack);
         // --- The two things an ORB gives simply by being CARRIED, neither of which is
         // subject to the one-orb-at-a-time rule (src/sim/orbs.ts). The on-hit EFFECT is,
         // and it lives in the attack path (resolveOrb), not here.
@@ -16866,16 +16820,75 @@ export class SimWorld {
           // item's own Ubertip words it as a carried stat, i.e. a Claws of Attack line, so
           // two orbs really do give two damage bonuses. `AIva` (Mask of Death) and the
           // effect-only halves carry no DataA and add nothing.
-          if (def.code !== "AIva") b.damage += val(0);
+          if (def.code !== "AIva") b.damage += num0(d[0]);
           // "The Hero's attacks also become ranged when attacking air" — DataE, the
           // "Enabled Attack Index" (see ENABLED_ATTACK_INDEX). Every hero ships a dormant
           // second weapon that is ranged and lists `air`; the orb switches it on.
-          const slot = val(ENABLED_ATTACK_INDEX);
+          const slot = num0(d[ENABLED_ATTACK_INDEX]);
           if (slot >= 1) b.weaponsOn |= 1 << (slot - 1);
         }
       }
     }
     return b;
+  }
+
+  /** Add one stat ability's row to the pool, whoever it came from: an item or the unit itself. */
+  private addStatRow(b: StatPool, code: string, d: readonly number[], speedStack: boolean): void {
+    const val = (i: number) => num0(d[i]);
+    switch (code) {
+      case "AIat": b.damage += val(0); break; // Claws of Attack (+damage)
+      case "AIde": b.armor += val(0); break; // Ring of Protection (+armour)
+      // The stat items — and `Aamk`, the hero skill Attribute Bonus, which is the same row
+      // (`AbilityMetaData.slk` lists it first among the codes whose DataA/B/C are Iagi/Iint/Istr)
+      // and which a map may put on an item: Test of Balance's Helm of Valor, Blood Key, Hood of
+      // Cunning and Crown of Kings are all built on it.
+      case "AIab": case "Aamk": b.agi += val(0); b.int += val(1); b.str += val(2); break;
+      case "AIas": b.attackSpeed += val(0); break; // Gloves of Haste (+attack speed)
+      // (`AHab` — Khadgar's Pipe of Insight, the Ring of the Archmagi, the Mindstaff — is
+      // NOT here: it is Brilliance AURA, and each of those items says "and friendly
+      // nearby units" in its own tooltip. It goes out through applyAuras like the other
+      // thirteen aura items, whose `targs1` includes `self`, so the bearer gets it too.)
+      // The two REGENERATION items, as distinct from the potions that restore over a
+      // fixed duration (AIrg): these are permanent, passive rates while the item is
+      // carried. Ring of Regeneration / Health Stone give dataA hp per second; the
+      // Sobi Mask and the wands give dataA mana per second.
+      case "Arel": b.hpRegen += val(0); break; // Regen Life (+2 hp/sec)
+      // Sobi Mask, Mana Stone, Keg of Ale: a PERCENTAGE of the hero's own regeneration, as the
+      // Ubertip writes it (`<AIrm,DataA1,%>%`). An Intelligence-16 Blademaster fills 240 mana in
+      // 301 s bare, 240 with a Mana Stone and 200 with a Mask ("Everything about Hero Mana
+      // Regeneration", 2:06) — ×1.25 and ×1.5.
+      case "AIrm": b.manaRegenPct += val(0); break;
+      // The two the shops made reachable (issue #57). Both are plain passive bonuses, and
+      // both were dead code paths until now because nothing sold them: Boots of Speed are
+      // the Goblin Merchant's signature item, and the Periapt is the +HP staple.
+      // Boots of Speed (+60 movement) — and whether a SECOND pair adds anything is the
+      // data's answer, `MoveSpeedBonusesStack`: 0 on the melee tables, where only the
+      // largest carried bonus counts, 1 on the custom ones, where they add (issue #282).
+      case "AIms": b.speed = speedStack ? b.speed + val(0) : Math.max(b.speed, val(0)); break;
+      case "AIml": b.maxHp += val(0); break; // Periapt of Vitality (+150 max HP)
+      // …and its mana twin, which had no case at all: `AImm` "MaxManaBonus" is the
+      // Pendant of Energy's +150, the Pendant of Mana's +250 and the Mindstaff's +200
+      // (`AI2m`, the row whose comment is simply "200 mana bonus"). One code, one
+      // column, five aliases — the +max-mana staple of the shop.
+      case "AImm": b.maxMana += val(0); break;
+      // The two DAMAGE-REDUCTION items, which are neither armour nor a buff: each cuts
+      // one CLASS of incoming damage by a fraction, applied where that damage lands.
+      //
+      //   `AIsr` Runed Bracers      dataB 0.33 — "Reduces Magic damage dealt to the Hero
+      //                                          by <AIsr,DataB1,%>%" (also Frost Wyrm
+      //                                          Skull Shield, Drek'thar's Spellbook)
+      //   `AIdd` Defend (Item)      dataA 0.70 — Arcanite Shield: "Reduces damage from
+      //                                          ranged attacks to <AIdd,DataA1,%>%"
+      //
+      // Note the two columns are stated the opposite way round — the bracers name what
+      // they TAKE OFF, the shield what it LETS THROUGH — which is exactly what their
+      // tooltips print, so each is normalised here into "fraction removed".
+      case "AIsr": b.magicReduction = Math.max(b.magicReduction, val(1)); break;
+      case "AIdd": b.rangedReduction = Math.max(b.rangedReduction, 1 - val(0)); break;
+      // Sight Range Bonus (`AIsi`): DataA "Sight Range Bonus" 500, a carried stat added to the
+      // day AND the night radius. No stock item carries it.
+      case "AIsi": b.sight += val(0); break;
+    }
   }
 
   /** Sum the bonuses the owner's RESEARCHED upgrades grant this unit (issue #57).
@@ -17205,23 +17218,6 @@ export class SimWorld {
     const wasInvulnerable = u.invulnerable && !u.sleepWard;
     if (u.backpacks) this.openBackpacks(u);
     const item = this.itemBonuses(u);
-    // A LEARNED Attribute Bonus (`Aamk`) adds to the same green "+N" pool an item's stats do. It
-    // is the item stat ability's own row shape — `AbilityMetaData.slk` lists Aamk first among
-    // the codes whose DataA/B/C are Iagi/Iint/Istr, the very columns `AIab` reads above — only
-    // learned per rank by a hero rather than carried. Custom maps build their "Stats" skill on
-    // it, and DotA builds Drow Ranger's Marksmanship on it too.
-    if (u.isHero) {
-      for (const ab of u.abilities) {
-        if (ab.code !== "Aamk" || ab.level < 1) continue;
-        // …off THIS hero's row (abilityDefOf): Test of Balance 1.57 gives each extra charge of a
-        // stackable by writing `Istr` into the hero's own copy of one of these.
-        const d = this.abilityDefOf(ab)?.levelData[ab.level - 1]?.data ?? [];
-        const val = (i: number) => (d[i] === undefined || Number.isNaN(d[i]) ? 0 : d[i]);
-        item.agi += val(0);
-        item.int += val(1);
-        item.str += val(2);
-      }
-    }
     this.applyEngineering(u);
     const upg = this.upgradeBonuses(u);
     // `rlev` (sumUpgradeBonuses): a research that sets an ability's level — 1.32's upgrade badges.
@@ -33606,8 +33602,8 @@ export class SimWorld {
 
   /** The red "miss" the client floats (the basics page's "red "Miss" notification"; `MissText*` in
    *  UI\MiscData.txt is its row) — for EVERY miss, an evade, a Curse and a target that ran out of
-   *  reach as much as a cliff. It stands over the unit that MISSED and rides it ("Everything about
-   *  Misses", clearest at 4:32). Public, like the crit's number: it reports a blow, not a payment. */
+   *  reach as much as a cliff. It goes up over the unit that MISSED ("Everything about Misses",
+   *  clearest at 4:32). Public, like the crit's number: it reports a blow, not a payment. */
   private noteMiss(attacker: SimUnit | undefined): void {
     if (!attacker) return;
     this.combatTexts.push({ kind: "miss", unitId: attacker.id, x: attacker.x, y: attacker.y, text: "", colorSlot: -1, forPlayer: -1 });
@@ -40556,6 +40552,24 @@ export function isArtillery(w: { weaponType: WeaponType }): boolean {
 }
 
 // Angular speed in rad/sec from a unit's UnitData turnrate (WC3 semantics).
+/** What stat abilities add up to on one unit (SimWorld.itemBonuses). */
+interface StatPool {
+  str: number; agi: number; int: number; damage: number; armor: number; attackSpeed: number; manaRegen: number; manaRegenPct: number;
+  speed: number; maxHp: number; maxMana: number; hpRegen: number; weaponsOn: number;
+  magicReduction: number; rangedReduction: number; sight: number;
+}
+
+/** A data column nobody filled in reads as 0. */
+const num0 = (v: number | undefined): number => (v === undefined || Number.isNaN(v) ? 0 : v);
+
+/** The stat abilities that count when the UNIT itself has them, not only an item it carries.
+ *  `Aamk` is the hero skill Attribute Bonus (learned per rank — DotA builds Marksmanship on it); the
+ *  rest are the item rows, which custom maps put on units outright ("it doesn't even matter its item
+ *  ability, it will work for units as well", hiveworkshop 331293). Not `AIdd`: on a unit that is
+ *  Elune's Grace, read by itself (`pierceTaken`). Not the orbs, whose codes stock units carry as
+ *  attacks of their own. No stock unit lists one of these but the four campaign heroes with `Aamk`. */
+const UNIT_STAT_CODES: ReadonlySet<string> = new Set(["Aamk", "AIab", "AIat", "AIde", "AIas", "AIms", "AIml", "AImm", "Arel", "AIrm", "AIsr", "AIsi"]);
+
 /** The carried stat bonuses whose `Targetart` is WORN for as long as the ability is held
  *  (SimWorld.orbAttachments): attributes, damage, armour, attack speed, move speed, life,
  *  mana and their regeneration — the base codes `itemBonuses` sums. */

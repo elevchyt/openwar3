@@ -950,6 +950,17 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // effect (SimWorld.resolveCast → applyItemAbility).
   AIdd: { target: "passive" }, // Defend (item) — on a unit, pierceTaken/magicTaken (Elune's Grace, Spell Shield)
   AIde: { target: "passive" }, // Item Armor Bonus
+  // …and the rest of the item stat rows, so a unit whose TYPE lists one is born with it and gets
+  // the bonus (SimWorld.itemBonuses, UNIT_STAT_CODES). Item-flagged, so none draws a button.
+  AIab: { target: "passive" }, // Item Attribute Bonus (heroes only have attributes to raise)
+  AIat: { target: "passive" }, // Item Attack Bonus — a Felguard's, a tower's
+  AIas: { target: "passive" }, // Item Attack Speed Bonus
+  AIms: { target: "passive" }, // Item Move Speed Bonus
+  AIml: { target: "passive" }, // Item Life Bonus
+  AImm: { target: "passive" }, // Item Mana Bonus
+  Arel: { target: "passive" }, // Item Life Regeneration
+  AIrm: { target: "passive" }, // Item Mana Regeneration
+  AIsr: { target: "passive" }, // Item Spell Damage Reduction
   AIsb: { target: "passive" }, // Item Spell Bonus
   Amgl: { target: "passive" }, // Moon Glaive — the badge; the bounce is the weapon slot's (SimWorld.bounceOn)
   ANic: { target: "passive" }, // Incinerate
