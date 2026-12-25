@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
 // The same store the desktop shell writes through (electron/saveStore.mjs).
 import { createSaveStore } from "../electron/saveStore.mjs";
+import { answerReveal } from "./shell-files";
 
 /**
  * Dev: the SAVED GAMES folder (issue #159, src/game/save/saveFile.ts) — the repo's own `.saves/`
@@ -13,6 +14,7 @@ import { createSaveStore } from "../electron/saveStore.mjs";
  *   GET  /saves/file?name=N              → <bytes>
  *   GET  /saves/exists?name=N            → { ok }
  *   POST /saves/delete?name=N            → { ok }     deletes N
+ *   POST /saves/reveal?name=N                         opens N's folder in the file manager
  */
 export function saves(): Plugin {
   return {
@@ -40,6 +42,7 @@ export function saves(): Plugin {
           return res.end(bytes);
         }
         if (req.method === "POST" && url.pathname === "/delete") return json(200, { ok: store.remove(name) });
+        if (req.method === "POST" && url.pathname === "/reveal") return void answerReveal(req, res, store.locate(name));
         if (req.method === "POST" && url.pathname === "/write") {
           const chunks: Buffer[] = [];
           let size = 0;

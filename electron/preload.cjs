@@ -141,6 +141,8 @@ contextBridge.exposeInMainWorld("ow3native", {
     read: (name) => ipcRenderer.invoke("ow3:save-read", String(name ?? "")),
     exists: (name) => ipcRenderer.invoke("ow3:save-exists", String(name ?? "")),
     remove: (name) => ipcRenderer.invoke("ow3:save-delete", String(name ?? "")),
+    /** Open the save's folder in the system's file manager, the file selected. */
+    reveal: (name) => ipcRenderer.invoke("ow3:save-reveal", String(name ?? "")),
   },
   /**
    * PRELOAD FILES (src/game/preloadFiles.ts, issue #448): `CustomMapData/` in the data folder, where

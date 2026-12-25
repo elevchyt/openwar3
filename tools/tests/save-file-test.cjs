@@ -63,7 +63,10 @@ const HEADER = {
     check("listed newest first", list.length === 2 && list[0].name === "Second.o3s", JSON.stringify(list));
     check("no half-written file is left behind", readdirSync(dir).every((f) => !f.endsWith(".part")));
     check("read gives the bytes back", Buffer.compare(Buffer.from(store.read("First")), Buffer.from(bytes)) === 0);
+    check("locate names the file for the file manager", store.locate("First") === join(dir, "First.o3s"));
+    check("…never one outside the folder", store.locate("../../etc/passwd") === null && store.locate("") === null);
     check("delete removes it", store.remove("First") && !store.exists("First"));
+    check("…and a deleted one is nowhere", store.locate("First") === null);
     check("a write outside the folder is impossible", store.write("../outside", bytes) === "outside.o3s" && store.exists("outside"));
   } finally {
     rmSync(dir, { recursive: true, force: true });

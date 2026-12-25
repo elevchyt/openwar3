@@ -1305,7 +1305,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   { title, items })`, never draw or restyle another. Its look (the glue pulldown's blue list) is the
   developer's pick. A row that cannot work on this platform is LEFT OUT, and a Delete asks first on
   `showGlueDialog({ buttons: "yesno", dimmed: true })` — the dark backdrop our own modals stand on.
-  On an FDF list it is `ListControl.onContext`. Maps and replays have one (Open file location,
+  On an FDF list it is `ListControl.onContext`. Maps, replays and saved games have one (Open file location,
   Delete); the page only names a file, and the shell (`mapOnDisk`, `electron/install.mjs`) decides
   whether it may be touched.
 - **Download Maps:** read the headers of [`src/ui/mapSites.ts`](src/ui/mapSites.ts) and

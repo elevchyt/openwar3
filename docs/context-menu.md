@@ -52,15 +52,17 @@ submenus are ours. The art is read from the player's install as it mounts (`setC
 |---|---|
 | A map, on Custom Game and on the multiplayer create screen (`src/ui/mapBrowser.ts`) | Open file location, Delete |
 | A replay, on View Replay (`src/ui/fdfViewReplay.ts`) | Open file location, Delete |
+| A saved game, on Load Saved Game and in the F10 menu's Save and Load panels (`src/ui/saveMenu.ts`) | Open file location, Delete |
 
-What each can do depends on how the game is running (`src/assets/mapFiles.ts`, `ReplaySink.reveal`):
+What each can do depends on how the game is running (`src/assets/mapFiles.ts`, `ReplaySink.reveal`,
+`SaveSink.reveal`):
 
 | | Open file location | Delete |
 |---|---|---|
-| Desktop app | Electron's `shell.showItemInFolder`: Explorer with the file picked on Windows, the file manager (`org.freedesktop.FileManager1`) on Linux. On Linux a fullscreen game is minimized first, or the window opens underneath it. | A map goes to the system's trash, or is deleted where there is none. A replay is deleted. |
+| Desktop app | Electron's `shell.showItemInFolder`: Explorer with the file picked on Windows, the file manager (`org.freedesktop.FileManager1`) on Linux. On Linux a fullscreen game is minimized first, or the window opens underneath it. | A map goes to the system's trash, or is deleted where there is none. A replay or a saved game is deleted. |
 | `pnpm dev` | The same, through the dev server, for a page on this machine only (`tools/shell-files.ts`) | The same |
-| Android | A map's FOLDER in the Files app (Android cannot point at one file). Not for a replay, which is in the app's private storage. | Deleted: there is no trash behind a picked folder |
-| A browser tab | Not there: a page cannot open a folder | A map, if the folder was picked with write access. A replay, out of the browser's storage |
+| Android | A map's FOLDER in the Files app (Android cannot point at one file). Not for a replay or a saved game, which are in the app's private storage. | Deleted: there is no trash behind a picked folder |
+| A browser tab | Not there: a page cannot open a folder | A map, if the folder was picked with write access. A replay or a saved game, out of the browser's storage |
 
 The page names a file and the shell decides whether it may be touched: `mapOnDisk`
 (`electron/install.mjs`) answers only for a `.w3m`/`.w3x` under the install's own `Maps\`, and the

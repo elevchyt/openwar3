@@ -20,6 +20,9 @@ export interface SaveSink {
   read(name: string): Promise<Uint8Array | null>;
   exists(name: string): Promise<boolean>;
   remove(name: string): Promise<boolean>;
+  /** Open the save's folder in the system's file manager. Absent where there is no folder to
+   *  open: a web page's IndexedDB, and the Android app's private storage. */
+  reveal?(name: string): Promise<void>;
 }
 
 /** The extension of a saved game. Ours: WC3's is `.w3z`, which is a different format. */
@@ -40,6 +43,7 @@ interface NativeSaves {
   read(name: string): Promise<Uint8Array | null>;
   exists(name: string): Promise<boolean>;
   remove(name: string): Promise<boolean>;
+  reveal?(name: string): Promise<void>;
 }
 
 let cached: SaveSink | null | undefined;
@@ -58,6 +62,7 @@ export function saveSink(): SaveSink {
       },
       exists: (name) => native.exists(name),
       remove: (name) => native.remove(name),
+      ...(native.reveal ? { reveal: (name: string) => native.reveal!(name) } : {}),
     });
   }
   if (import.meta.env.DEV) {
@@ -82,6 +87,10 @@ export function saveSink(): SaveSink {
       remove: async (name) => {
         const r = await fetch(`/saves/delete?${q(name)}`, { method: "POST" });
         return r.ok && ((await r.json()) as { ok: boolean }).ok;
+      },
+      reveal: async (name) => {
+        const r = await fetch(`/saves/reveal?${q(name)}`, { method: "POST" });
+        if (!r.ok) throw new Error((await r.text()) || `The dev server refused (${r.status}).`);
       },
     });
   }

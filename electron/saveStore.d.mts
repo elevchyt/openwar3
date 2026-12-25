@@ -13,6 +13,8 @@ export interface SaveStore {
   /** One saved game's bytes, or null. */
   read(name: string): Uint8Array | null;
   exists(name: string): boolean;
+  /** Where one saved game is on the disk, or null when it is not there. */
+  locate(name: string): string | null;
   /** Delete one saved game; true when it is gone. */
   remove(name: string): boolean;
 }

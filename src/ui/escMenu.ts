@@ -30,7 +30,8 @@
 // `UI\FrameDef\UI\EscMenuSaveGamePanel.fdf`: one file that is the Save panel and the Load panel
 // at once (its `SaveOnly` / `LoadOnly` halves over a shared `SaveAndLoad` file list) plus the two
 // questions Save asks — `OverwriteOnly` and `DeleteOnly`. Save is greyed where the match cannot
-// be saved (`EscMenuActions.saveRefusal` — a multiplayer game, a replay).
+// be saved (`EscMenuActions.saveRefusal` — a multiplayer game, a replay). A right click on a save
+// in either list raises the menu the glue's Load Saved Game screen has (ui/saveMenu.ts).
 //
 // OPTIONS is four more panels on the same stack, and they are in another file — the game's own
 // `UI\FrameDef\UI\EscMenuOptionsPanel.fdf`, loaded into this screen's library beside the main
@@ -51,6 +52,8 @@ import { DEFAULT_GAME_SPEED, type GameSpeed } from "../data/gameSpeed";
 import { glueModalOpen } from "./modal";
 import { adopt, findFrame, setProp } from "./mapBrowser";
 import type { ListItem } from "./fdf/widgets";
+import { closeContextMenu } from "./contextMenu";
+import { bareSaveName, openSaveMenu } from "./saveMenu";
 import { SAVE_EXT, type SaveSink } from "../game/save/saveSink";
 
 const ESC_MENU_FDF = "UI\\FrameDef\\UI\\EscMenuMainPanel.fdf";
@@ -292,6 +295,7 @@ export class EscMenu {
   }
 
   private teardown(): void {
+    closeContextMenu();
     this.screen?.dispose();
     this.screen = null;
     this.scrim?.remove();
@@ -499,24 +503,26 @@ export class EscMenu {
 
   /** The Save/Load face's list and buttons, as they stand (the files are read on the way in). */
   private paintSave(screen: FdfScreen): void {
-    const bare = (f: string): string => f.replace(/\.o3s$/i, "");
     const fileOf = (name: string): string => (name.toLowerCase().endsWith(SAVE_EXT) ? name : name + SAVE_EXT);
     const list = screen.list("SaveGameList");
     if (list) {
-      list.setItems(this.saveFiles.map((n): ListItem => ({ value: n, label: bare(n) })));
+      const scroll = list.scrollTop;
+      list.setItems(this.saveFiles.map((n): ListItem => ({ value: n, label: bareSaveName(n) })));
       const match = this.saveFiles.find((n) => n.toLowerCase() === fileOf(this.saveName).toLowerCase());
       if (match) list.select(match);
+      list.scrollTop = scroll;
       list.onChange = (value) => {
-        this.saveName = bare(value);
+        this.saveName = bareSaveName(value);
         const box = screen.editBox("SaveGameFileEditBox");
         if (box) box.value = this.saveName;
         this.paintSave(screen);
       };
       list.onActivate = (value) => {
-        this.saveName = bare(value);
+        this.saveName = bareSaveName(value);
         if (this.panel === "load") this.loadPicked();
         else this.savePicked();
       };
+      list.onContext = (value, x, y) => this.saveMenu(value, x, y);
     }
     const exists = this.saveFiles.some((n) => n.toLowerCase() === fileOf(this.saveName.trim()).toLowerCase());
     screen.setEnabled("SaveGameSaveButton", !this.saving && this.saveName.trim() !== "");
@@ -560,6 +566,32 @@ export class EscMenu {
     if (file) await this.actions.saves?.()?.remove(file).catch(() => false);
     this.saveName = "";
     this.go("save");
+    void this.listSaves(); // or the list still shows the one that just went
+  }
+
+  /** Right click on a save. Its Delete asks over this panel rather than on the file's own
+   *  `DeleteOnly` face, so the list stays where it was and a name being typed is not lost. */
+  private saveMenu(file: string, x: number, y: number): void {
+    const sink = this.actions.saves?.();
+    if (!sink || this.saving) return;
+    openSaveMenu({
+      container: this.container,
+      vfs: this.vfs,
+      sink,
+      str: (key, fallback) => {
+        const v = this.lib?.string(key);
+        return v && v !== key ? v : fallback;
+      },
+      onDeleted: (name) => {
+        this.saveFiles = this.saveFiles.filter((n) => n !== name);
+        // The name of the save that went leaves the box with it, as the Delete button's does.
+        if (this.saveName.trim().toLowerCase() === bareSaveName(name).toLowerCase()) this.saveName = "";
+        if (!this.screen || (this.panel !== "save" && this.panel !== "load")) return;
+        const box = this.screen.editBox("SaveGameFileEditBox");
+        if (box) box.value = this.saveName;
+        this.paintSave(this.screen);
+      },
+    }, file, x, y);
   }
 
   /** Read the saves folder, then repaint whichever save face is up. */

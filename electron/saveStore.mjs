@@ -86,6 +86,11 @@ export function createSaveStore(dir, opts = {}) {
       const file = pathOf(name);
       return !!file && existsSync(file);
     },
+    /** Where one saved game is on the disk, or null when it is not there ("Open file location"). */
+    locate(name) {
+      const file = pathOf(name);
+      return file && existsSync(file) ? file : null;
+    },
     /** Delete one saved game (the panel's Delete). True when it is gone. */
     remove(name) {
       const file = pathOf(name);

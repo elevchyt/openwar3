@@ -16,6 +16,7 @@ own `.saves/`; in a plain web build the page's IndexedDB.
 | [`src/jass/interpreter.ts`](../src/jass/interpreter.ts) `Trace`, `captureThreads`, `restoreThreads` | the script's sleeping threads, as data |
 | `MapViewerScene.captureSave` / `applySave` / `captureScene` | the scene's half |
 | [`src/ui/escMenu.ts`](../src/ui/escMenu.ts) | the F10 Save / Load panels (`EscMenuSaveGamePanel.fdf`) |
+| [`src/ui/saveMenu.ts`](../src/ui/saveMenu.ts) | a save's right-click menu, on both lists: Open file location, Delete |
 
 ## A save is the match's memory, not a replay
 

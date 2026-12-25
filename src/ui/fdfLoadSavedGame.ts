@@ -8,7 +8,9 @@ import {
   paneRowsToHide, readMapInfo, readMapPreviewFor, setProp,
 } from "./mapBrowser";
 import { widescreen } from "./widescreen";
+import { closeContextMenu } from "./contextMenu";
 import { showGlueDialog } from "./glueDialog";
+import { askDeleteSave, bareSaveName, openSaveMenu, type SaveMenuHost } from "./saveMenu";
 import { replayMapPath } from "./fdfViewReplay";
 import { readSaveHeader, type SaveHeader } from "../game/save/saveFile";
 import { SAVE_EXT, type SaveFileInfo, type SaveSink } from "../game/save/saveSink";
@@ -27,7 +29,8 @@ import { stripMarkup } from "../game/chat";
 // shows the map it was saved on — a campaign chapter, which is not in the install's Maps folder,
 // by its name. Load Game (or a double-click) loads it; a save this build cannot load says why in
 // the menus' message box, as the game itself does. The highlighted row carries the trash can the
-// View Replay list has, asking the game's own DELETE_MESSAGE first.
+// View Replay list has, asking the game's own DELETE_MESSAGE first; a right click on any row raises
+// the menu a map and a replay have (ui/saveMenu.ts).
 
 const LIST_FDF = "UI\\FrameDef\\Glue\\ListBoxWar3.fdf";
 const MAP_INFO_FDF = "UI\\FrameDef\\Glue\\MapInfoPane.fdf";
@@ -63,11 +66,11 @@ export function mountLoadSavedGameScreen(
   const headers = new Map<string, SaveHeader | null>();
   let screen: FdfScreen | null = null;
 
-  const bare = (name: string): string => name.replace(/\.o3s$/i, "");
   const str = (key: string, fallback: string): string => {
     const v = strings?.string(key);
     return v && v !== key ? v : fallback;
   };
+  const menuHost: SaveMenuHost = { container, vfs, sink, str, onDeleted: dropRow };
 
   return mountFdfScreen({
     container,
@@ -97,6 +100,10 @@ export function mountLoadSavedGameScreen(
         paint();
       });
     },
+  }).then((s) => {
+    const dispose = s.dispose.bind(s);
+    s.dispose = () => { closeContextMenu(); dispose(); };
+    return s;
   });
 
   function load(): void {
@@ -118,9 +125,9 @@ export function mountLoadSavedGameScreen(
     const scroll = list?.scrollTop ?? 0;
     const rows: ListItem[] = files.map((f) => ({
       value: f.name,
-      label: bare(f.name),
+      label: bareSaveName(f.name),
       action: f.name === picked
-        ? { label: str("DELETE", "Delete"), title: str("DELETE", "Delete"), svg: TRASH_SVG, onClick: () => askDelete(f.name) }
+        ? { label: str("DELETE", "Delete"), title: str("DELETE", "Delete"), svg: TRASH_SVG, onClick: () => askDeleteSave(menuHost, f.name) }
         : undefined,
     }));
     if (list) {
@@ -133,6 +140,7 @@ export function mountLoadSavedGameScreen(
         picked = value;
         void show(value).then(() => load());
       };
+      list.onContext = (value, x, y) => openSaveMenu(menuHost, value, x, y);
       if (picked) list.select(picked);
       list.scrollTop = scroll;
     }
@@ -177,18 +185,8 @@ export function mountLoadSavedGameScreen(
     s.setText("MapNameValue", text);
   }
 
-  function askDelete(name: string): void {
-    void showGlueDialog({
-      container,
-      vfs,
-      buttons: "yesno",
-      text: str("DELETE_MESSAGE", "Are you sure you want to delete the saved game '%s'?").replace("%s", bare(name)),
-      onConfirm: () => void remove(name),
-    });
-  }
-
-  async function remove(name: string): Promise<void> {
-    if (!(await sink.remove(name).catch(() => false))) return;
+  /** A deleted save leaves the list, and the pane if it was the one on show. */
+  function dropRow(name: string): void {
     files = files.filter((f) => f.name !== name);
     headers.delete(name);
     if (picked === name) picked = null;

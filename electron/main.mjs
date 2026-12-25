@@ -784,6 +784,7 @@ app.whenReady().then(async () => {
   appIpc.handle("ow3:save-list", () => saveFiles.list());
   appIpc.handle("ow3:save-read", (_event, name) => saveFiles.read(String(name ?? "")));
   appIpc.handle("ow3:save-exists", (_event, name) => saveFiles.exists(String(name ?? "")));
+  appIpc.handle("ow3:save-reveal", (event, name) => revealFile(event, saveFiles.locate(String(name ?? ""))));
   appIpc.handle("ow3:save-delete", (_event, name) => saveFiles.remove(String(name ?? "")));
   // Preload files (see `mapDataFiles` above): the whole folder for a game to start from, and one
   // write. The store takes the path apart again and keeps it inside the folder.
