@@ -2333,6 +2333,7 @@ export interface SimUnit {
   stallGap: number; // gap to the target at the start of the current combat-approach window
   gaveUp: boolean; // holding: gave up reaching an unreachable attack target, standing put (issue #24)
   gaveUpGap: number; // gap to the target when the hold began — re-evaluate if it moves
+  victimAwayT: number; // seconds a creep's victim has been out of its reach (tickAttack, CREEP_LETS_GO)
   attackStalls: number; // consecutive combat-approach windows with no headway (forces a hold when high)
   // This attack was ORDERED (a player right-click / Attack command, or a trigger order) rather
   // than picked up automatically. An ordered attack is a commitment: the unit marches to THAT
@@ -4840,6 +4841,16 @@ const CREEP_FOCUS_TIER = 3;
  *  only when nothing else in reach is left — after the workers, the wards and a unit that has
  *  dropped aggro (the developer's rule: creeps "must target sleeping targets last"). */
 const CREEP_SLEEPER_TIER = -1;
+/** The autocasts a CREEP does not run as one: it presses them now and then, like its other spells
+ *  (src/ai/creeps.ts, CREEP_WAIT). Raise Dead is one: the original's necromancers stood some fifteen
+ *  seconds on average beside a corpse they could raise, where an autocast (Slow, Bloodlust) goes off the
+ *  moment it is ready (tools/creep-lab/README.md). Parasite is the other: it waits for a body that is
+ *  nearly dead (CREEP_AIMS_AT_LIFE), where the plain autocast put it on whoever was farthest. */
+export const CREEP_PRESSED: ReadonlySet<string> = new Set(["Arai", "ANpa"]);
+/** How long, in seconds, a creep's victim must have been out of its reach before the creep takes
+ *  whoever is in it instead (tickAttack). OURS, inside what the original's Creep Lab log allows: it
+ *  is long enough that the tank's step back and in again (issue #171) loses nobody the camp. */
+const CREEP_LETS_GO = 0.3;
 /** A creep breaks off a TOWER it is chewing on below this fraction of its own bar — see tickCreep. */
 const CREEP_TOWER_FLEE_HP = 0.6;
 /** The poison-on-hit codes whose carriers spread themselves around — see `spreadsPoison`. */
@@ -5527,6 +5538,10 @@ export class SimWorld {
     this.rngDraws++;
     this.rngState = (this.rngState * 16807) % 2147483647;
     return (this.rngState - 1) / 2147483646;
+  }
+  /** One draw in [0, 1) for a creep's own decisions (src/ai/creeps.ts), off the match's stream. */
+  creepDice(): number {
+    return this.rng();
   }
   /** The seed this world's RNG was started from. Part of a match's identity: a replay or
    *  a joining client needs it to roll the same damage, crits, misses and item drops as
@@ -12178,6 +12193,7 @@ export class SimWorld {
       | "stallGap"
       | "gaveUp"
       | "gaveUpGap"
+      | "victimAwayT"
       | "attackStalls"
       | "attackOrdered"
       | "attackSolo"
@@ -12506,6 +12522,7 @@ export class SimWorld {
       stallGap: 0,
       gaveUp: false,
       gaveUpGap: 0,
+      victimAwayT: 0,
       attackStalls: 0,
       attackOrdered: false,
       attackSolo: false,
@@ -14470,6 +14487,7 @@ export class SimWorld {
     u.attackTeleports = t.teleports;
     u.noCollision = false; // manual control restores collision
     u.stallT = 0; // fresh target — reset the unreachable-target watchdog (issue #24)
+    u.victimAwayT = 0;
     u.gaveUp = false; // no longer holding — a new target may well be reachable
     u.attackStalls = 0;
     u.attackOrdered = ordered; // an automatic re-target ends the previous order's commitment
@@ -14499,6 +14517,26 @@ export class SimWorld {
    *  same ability under `Asdg` and a weapon beside it, and swings like anybody. */
   strikesByDetonating(u: SimUnit): boolean {
     return !u.weapons.length && !u.weapon && u.abilities.some((a) => a.code === "Asds" && a.level >= 1);
+  }
+
+  /** Who a Goblin Sapper CREEP runs at: the nearest enemy it sees inside its own acquisition. With
+   *  no weapon it is outside everything `bestCreepTarget` picks, so it stood in its camp and did
+   *  nothing; on the original client it walks at whoever comes that near and goes off, in every
+   *  fight there was (tools/creep-lab: 42 blasts in 21 tests, none on a passer-by outside it). A
+   *  Clockwerk Goblin has a weapon and goes off all the same (82 of 82), so the weapon is not asked. */
+  sapperPrey(u: SimUnit): SimUnit | null {
+    if (!u.isCreep || u.asleep || u.returning || (u.order !== "idle" && u.order !== "attack")) return null;
+    if (!u.abilities.some((a) => a.code === "Asds" && a.level >= 1)) return null;
+    let best: SimUnit | null = null;
+    let bestGap = u.aggroRange;
+    for (const t of this.units.values()) {
+      if (t.building || distSkip(u, t, bestGap, true) || !this.hostile(u, t) || !this.canSee(u, t)) continue;
+      const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
+      if (gap > bestGap || this.castError(u.id, "Asds", t.id) !== null) continue;
+      bestGap = gap;
+      best = t;
+    }
+    return best;
   }
 
   /**
@@ -19762,6 +19800,10 @@ export class SimWorld {
    *    threat to them… the same principal goes for Purge" — a Water Elemental MOVED in among
    *    the creeps is passed over, and "the creep will then use Purge on one of your other
    *    units" (warcraft3.info 176).
+   *  - Never on a RANGED unit. Of 234 Purges the original's creeps cast in the Creep Lab's camps
+   *    none went on the Archmage, the Far Seer, an Archer, a Rifleman or a Sorceress, all of whom
+   *    were shooting at the camp, against 64 on the melee heroes (tools/creep-lab/README.md).
+   *    A ranged SUMMON stays one: 176 has the Water Elemental purged when it attacks.
    *  - Never on a body wearing a creep's Lightning Shield: a Purge would strip it. In Ark's
    *    Amazonia guide (2:23-2:40) the shielded Archer stands in the camp beside a Renegade
    *    Wizard with three Purges' worth of mana, and keeps the shield.
@@ -19769,7 +19811,7 @@ export class SimWorld {
   creepPurgeRefused(u: SimUnit, code: string, t: SimUnit): boolean {
     if (!u.isCreep || code !== "Aprg") return false;
     if (t.invulnerable) return true; // legal (targetError), and worth nothing to it
-    if (!this.attackingCreeps(t)) return true;
+    if (!this.attackingCreeps(t) || (t.weapon?.ranged && !t.isSummon)) return true;
     return t.buffs.some((b) => b.group === "lightningshield"
       && (this.units.get(b.sourceId) ?? this.shieldCasters.get(b.sourceId))?.isCreep === true);
   }
@@ -20218,9 +20260,19 @@ export class SimWorld {
     // One of them has to be in sight; the spell then takes the ones in the fog beside it as well
     // ("Everything about Spells beyond Visibility", 3:35).
     for (const t of this.nearestTrees(x, y, radius, 64)) {
-      if (Math.hypot(t.x - x, t.y - y) <= radius && this.sideSees(u, t.x, t.y)) return null;
+      if (Math.hypot(t.x - x, t.y - y) <= radius && this.sideSeesTree(u, t)) return null;
     }
     return "Targettree";
+  }
+
+  /** Does this unit's side see any of that tree? Never asked at its MIDDLE: a trunk's middle is a
+   *  corner where four fog cells meet and belongs to the one up and to the right, and the tree itself
+   *  shades that cell from whoever looks at it from the south or the west. Asked there, a tree in
+   *  plain sight was "not in sight" from half the compass and Force of Nature was refused. */
+  private sideSeesTree(u: SimUnit, t: SimTree): boolean {
+    const o = t.blockRadius / 2;
+    return this.sideSees(u, t.x - o, t.y - o) || this.sideSees(u, t.x + o, t.y - o)
+      || this.sideSees(u, t.x - o, t.y + o) || this.sideSees(u, t.x + o, t.y + o);
   }
 
   /**
@@ -21316,6 +21368,7 @@ export class SimWorld {
       if (isRepairCode(ab.code)) continue;
       const def = this.abilityDefOf(ab);
       if (!def) continue;
+      if (u.isCreep && CREEP_PRESSED.has(def.code)) continue;
       const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
       if (u.mana < lvl.cost) continue;
       // A CREEP's standing orders fire only while its camp is fighting (creepInFight) — a
@@ -28739,6 +28792,10 @@ export class SimWorld {
         }
       }
     }
+    if (u.isCreep) {
+      const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
+      u.victimAwayT = u.inCombat || gap <= (w.ranged ? w.range : w.range + ATTACK_LEASH) ? 0 : u.victimAwayT + dt;
+    }
     if (!u.inCombat && !u.isPeon && !u.attackOrdered) {
       u.acquireT -= dt; // throttle the scan to ~5x/sec (not every tick — it's an O(units) scan)
       if (u.acquireT <= 0) {
@@ -28747,8 +28804,12 @@ export class SimWorld {
         const curGap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
         // …but a CREEP walking after the target its camp is FOCUSING is not "chasing a far
         // target": the tank stepped out of the strike band, and the unit that had just walked
-        // back into the camp was the one right here (issue #171, `creepHoldsFocus`).
-        const focused = u.isCreep && this.creepHoldsFocus(u, t);
+        // back into the camp was the one right here (issue #171, `creepHoldsFocus`). That is a
+        // STEP, though: a victim who stays out of reach is let go for whoever is in it. Measured on
+        // the original with the Creep Lab's camps (tools/creep-lab): with its victim out of reach
+        // and another of the party in it, a creep under level 7 turned to that other within about a
+        // second in 32 of 44 cases, and went on after its victim when nobody else was in reach.
+        const focused = u.isCreep && u.victimAwayT < CREEP_LETS_GO && this.creepHoldsFocus(u, t);
         if ((curGap > strike && !focused) || this.meleeApart(u, t, w)) {
           // A creep asks the same tier-ordered question it asks everywhere else: the enemy
           // that is RIGHT HERE is worth turning on, but not when the thing right here is the

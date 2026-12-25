@@ -1,7 +1,124 @@
 import type { AbilityRegistry } from "../data/abilities";
 import type { Command } from "../game/commands";
-import type { SimUnit, SimWorld } from "../sim/world";
+import { CREEP_PRESSED, type SimUnit, type SimWorld } from "../sim/world";
 import { AiCaster, CAST_PERIOD, type CasterView } from "./casting";
+
+/**
+ * How long, on average, a creep leaves a spell it COULD press, in seconds, by base code.
+ *
+ * MEASURED on the original 1.30.4 client with the Creep Lab (tools/creep-lab/README.md, "What it
+ * showed"): the wait is a dice roll and not a delay. Counted over the seconds a spell was off
+ * cooldown with somebody in its range, a Purge came once in 20 s and a Hurl Boulder once in 17, and
+ * the chance was the same in the first two seconds as after twenty, and with two bodies in range
+ * as with six. An AUTOCAST (Slow, Bloodlust, Heal, Curse) does not wait and is not here.
+ *
+ * The first group is from the camps, many creeps and hundreds of fights. The second is ONE creep of
+ * each kind through eight fights (some 150 s of chances), so a figure there is good to about half
+ * itself either way; `RARE` is a spell that was not pressed at all in that time.
+ */
+const RARE = 200;
+const CREEP_WAIT: Record<string, number> = {
+  Aprg: 20, // Purge
+  ACtb: 17, // Hurl Boulder
+  AHtb: 30, // Frost Bolt
+  AOsh: 27, // Shockwave
+  AUcs: 13, // Carrion Swarm, Crushing Wave
+  AUfn: 20, // Frost Nova
+  Arai: 15, // Raise Dead, an autocast by its row and rolled for like the rest (CREEP_PRESSED)
+  Acan: 20, // Cannibalize
+  Aroa: 50, // Roar
+  Alsh: 120, // Lightning Shield: 3 in the whole log
+  Aply: 80, // Polymorph
+  // Ensnare is the rarest press a camp has: 29 nets in 1,242 tests, with a Trapper or a Tiderunner in
+  // two camps of five. On top of its own rule about whom it may go on (creepNetRefused).
+  Aens: 110,
+  // A Slam goes off the moment three stand round it (a 0.9 s wait in 45 of 52), so it is not rolled
+  // for; nor are War Stomp and Howl of Terror, which behave the same.
+  ACtc: 0,
+  AOws: 0,
+  ANht: 0,
+
+  AHds: 2, // Divine Shield
+  AEfn: 3, // Force of Nature
+  ANfd: 3, // Finger of Pain
+  Atau: 3, // Taunt
+  ANpa: 3, // Parasite, once somebody is hurt enough for it (CREEP_AIMS_AT_LIFE)
+  AOsf: 5, // Feral Spirit
+  AOwd: 7, // Spawn Tentacle
+  AOhw: 9, // Healing Wave
+  ANch: 11, // Charm
+  Auhf: 12, // Unholy Frenzy
+  AHwe: 18, // Summon Sea Elemental
+  AHdr: 21, // Life Drain
+  AUsl: 21, // Sleep
+  ANwm: 21, // Summon Prawns
+  AOcl: 24, // Chain Lightning
+  ANfl: 26, // Forked Lightning
+  Ahwd: 28, // Healing Ward
+  ACbf: 30, // Breath of Frost
+  AEsh: 32, // Shadow Strike
+  Acyc: 37, // Cyclone
+  ANfb: 38, // Firebolt
+  ANin: 47, // Inferno
+  AEmb: 50, // Mana Burn
+  AUdc: 54, // Death Coil
+  ACdv: 64, // Devour
+  AEim: 65, // Immolation
+  Apos: 70, // Possession
+  AOhx: 77, // Hex
+  Acri: 79, // Cripple
+  AEer: 110, // Entangling Roots
+  ANsi: 175, // Silence
+  AHbz: 185, // Blizzard
+  AIdc: RARE, // Ray of Disruption
+  ANbf: RARE, // Breath of Fire
+  ANmo: RARE, // Monsoon
+  ANms: RARE, // Mana Shield
+  ANrf: RARE, // Rain of Fire
+  Advm: RARE, // Devour Magic: never by a creep, four times by a Destroyer with something to eat
+  Aams: RARE, // Anti-magic Shell: Sylvanas and a Banshee with it researched, neither ever
+  Aivs: RARE, // Invisibility
+  Afla: RARE, // Flare
+  Amfl: RARE, // Mana Flare
+  Amls: RARE, // Aerial Shackles
+};
+/** Anything the lab has not timed: the middle of the table above. */
+const CREEP_WAIT_DEFAULT = 30;
+
+/**
+ * The spells that go on anybody they legally may, in place of a preferred target. Same log: with
+ * several to choose from, a Purge went on the nearest 43 times in 91 and a Hurl Boulder 24 in 64,
+ * twice an even share, and the rest were spread over everyone. That is the nearest one time in
+ * four and a draw among all of them otherwise.
+ */
+const CREEP_PICKS_ANY = new Set(["Aprg", "ACtb"]);
+const PICKS_NEAREST = 0.27;
+
+/**
+ * The share of its life a body must have LEFT for the spell to go on it, [least, most]. Both logs
+ * together: 24 Parasites, all on somebody between 14 and 35 % (it is the dying who hatch one); 14
+ * Cyclones, none under 87 %; 12 Charms, none under 92 %. The racial units played as creeps say the same of
+ * the first two (11 Parasites at 18-30 %, 28 Cyclones at 95-100 %), and a Druid of the Claw's
+ * Rejuvenation came six times, always on itself at 18-31 %.
+ */
+const CREEP_AIMS_AT_LIFE: Record<string, readonly [number, number]> = {
+  ANpa: [0, 0.35],
+  Acyc: [0.85, 1],
+  ANch: [0.9, 1],
+  Arej: [0, 0.35],
+};
+
+/** The waves want THREE bodies from a creep, where the melee AI's thread says two: none of the 35
+ *  Shockwaves and Carrion Swarms in the same log had fewer about its target, and warcraft-gym has
+ *  three for the Ogre Lord. */
+const CREEP_QUORUM: Record<string, number> = {
+  AOsh: 3,
+  AUcs: 3,
+  // War Stomp and Howl of Terror: with one or two Footmen on the caster neither went off once in six
+  // tests, and with three or more each did within about a second, as a Slam does.
+  AOws: 3,
+  ANht: 3,
+};
 
 /**
  * When the map's OWN creeps press their buttons.
@@ -24,9 +141,9 @@ import { AiCaster, CAST_PERIOD, type CasterView } from "./casting";
  *    at birth (now that it is read as the base code it names — see `autoArmed`); arming the
  *    rest here is the thread's "their autocast doesn't have to be enabled for AIs", and it is
  *    what puts the frost on a Skeletal Marksman's arrows and the fire on a Burning Archer's.
- *  * DELIBERATE casts — Cyclone, Shockwave, War Stomp, Chain Lightning, Frost Nova, Ensnare
- *    (an autocast to the sim, so it goes the first way), Raise Dead — are `AiCaster.tryCast`
- *    with the creep view, once the fight is on.
+ *  * DELIBERATE casts — Cyclone, Shockwave, War Stomp, Chain Lightning, Frost Nova, Ensnare,
+ *    Raise Dead — are `AiCaster.tryCast` with the creep view, once the fight is on, each left for a
+ *    while nobody can call (CREEP_WAIT).
  *
  * Everything leaves through the sim's own `issueCast`, gated by `castUseError`/`castError` as
  * a click is, so a creep can no more cast through magic immunity than a player can. It runs on
@@ -36,6 +153,12 @@ export class CreepCaster {
   private readonly caster: AiCaster;
   private readonly view: CreepView;
   private clock = 0;
+
+  /** Press at the first chance instead of rolling for it (CREEP_WAIT): for a test of WHEN and on
+   *  WHOM a spell may go, which is a different question from how long the creep leaves it. */
+  set eager(on: boolean) {
+    this.view.eager = on;
+  }
 
   constructor(world: SimWorld, abilities: AbilityRegistry) {
     this.view = new CreepView(world, abilities);
@@ -57,6 +180,17 @@ export class CreepCaster {
     }
     if (!this.view.rep) return;
     this.caster.pass();
+    this.sappers();
+  }
+
+  /** Kaboom! is a creep Sapper's whole attack, so it is pressed as an attack is: at whoever comes
+   *  inside its acquisition, fight or no fight (SimWorld.sapperPrey). */
+  private sappers(): void {
+    const world = this.view.world;
+    for (const u of [...world.units.values()]) {
+      const t = world.sapperPrey(u);
+      if (t) this.view.order({ c: "cast", unitId: u.id, code: "Asds", targetId: t.id, x: 0, y: 0, queued: false });
+    }
   }
 }
 
@@ -68,6 +202,7 @@ export class CreepView implements CasterView {
    *  card, and neither is `isCreep` so `engaged` never lets one press anything. */
   readonly player = -1;
   rep: SimUnit | null = null;
+  eager = false;
 
   constructor(readonly world: SimWorld, private readonly abilities: AbilityRegistry) {}
 
@@ -91,9 +226,37 @@ export class CreepView implements CasterView {
 
   /** A trapper nets what ARRIVES at its camp's fight, never what is already in it — warcraft3.info
    *  176, kept by the sim (SimWorld.creepNetRefused) because the autocast search asks it too.
-   *  And a Purge goes on somebody FIGHTING the camp (SimWorld.creepPurgeRefused). */
+   *  And a Purge goes on somebody FIGHTING the camp (SimWorld.creepPurgeRefused), a few others on a body
+   *  as hurt, or as whole, as they want it (CREEP_AIMS_AT_LIFE). */
   refuses(u: SimUnit, code: string, t: SimUnit): boolean {
+    const life = CREEP_AIMS_AT_LIFE[code];
+    if (life && (t.hp < life[0] * t.maxHp || t.hp > life[1] * t.maxHp)) return true;
     return this.world.creepNetRefused(u, code, t) || this.world.creepPurgeRefused(u, code, t);
+  }
+
+  /** Not yet: see CREEP_WAIT. Drawn from the world's own stream, so a replay and a saved game
+   *  roll the same. */
+  hesitates(_u: SimUnit, code: string): boolean {
+    if (this.eager) return false;
+    const wait = CREEP_WAIT[code] ?? CREEP_WAIT_DEFAULT;
+    return wait > 0 && this.world.creepDice() < Math.exp(-CAST_PERIOD / wait);
+  }
+
+  choose(u: SimUnit, code: string, legal: SimUnit[]): SimUnit | null {
+    if (legal.length < 2 || !CREEP_PICKS_ANY.has(code)) return null;
+    if (this.world.creepDice() < PICKS_NEAREST) {
+      const far = (t: SimUnit) => Math.hypot(t.x - u.x, t.y - u.y);
+      return legal.reduce((a, b) => (far(b) < far(a) ? b : a));
+    }
+    return legal[Math.min(legal.length - 1, Math.floor(this.world.creepDice() * legal.length))];
+  }
+
+  quorum(code: string): number | undefined {
+    return CREEP_QUORUM[code];
+  }
+
+  byHand(u: SimUnit, code: string): boolean {
+    return u.isCreep && CREEP_PRESSED.has(code);
   }
 
   order(cmd: Command): boolean {

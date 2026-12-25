@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { readCamps } from "./camps.mjs";
 
 const require = createRequire(import.meta.url);
 export const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -113,7 +114,8 @@ export function readTables() {
     }
     return [...out];
   };
-  return { units, orderOf, nameOf, codeOf, needs };
+  const cardOf = (id) => list(cell(unitAbil, id, "abilList"));
+  return { units, orderOf, nameOf, codeOf, cardOf, needs };
 }
 
 const SCENES = 15;
@@ -154,7 +156,12 @@ export function programme() {
   const heroSolo = [...heroBest].map(([a, u]) => ({ unit: u.id, abil: a, order: t.orderOf(a), strip: u.spells }));
 
   const FIGHTS = mask(0, 3, 6, 7, 8, 9, 10, 12);
+  const known = new Set(t.units.filter((u) => CREEP.has(u.race)).map((u) => u.id));
+  const { camps, missing } = readCamps((id) => known.has(id));
+  const camp = camps.map((c) => ({ unit: c.units[0].id, abil: "", order: "", strip: [], camp: c }));
   const phases = [
+    { name: "camps off the melee maps, by day", owner: 2, tech: false, natural: true, scenes: mask(0, 1, 2, 3, 4, 5, 6, 7), jobs: camp },
+    { name: "camps off the melee maps, at night", owner: 3, tech: false, natural: true, scenes: mask(0, 1), jobs: camp },
     { name: "creep abilities one by one, on creeps", owner: 0, tech: false, natural: false, scenes: mask("all"), jobs: creepSolo },
     { name: "creeps with all their abilities and their own mana", owner: 0, tech: false, natural: true, scenes: FIGHTS, jobs: kits(creeps) },
     { name: "racial abilities on creeps, nothing researched", owner: 0, tech: false, natural: false, scenes: mask(5, 14), jobs: racialSolo },
@@ -165,5 +172,5 @@ export function programme() {
     { name: "hero abilities one by one, on creeps", owner: 0, tech: true, natural: false, scenes: mask("all"), jobs: heroSolo },
     { name: "hero abilities one by one, on a computer player", owner: 1, tech: true, natural: false, scenes: mask("all"), jobs: heroSolo },
   ];
-  return { phases, techs: t.needs([...have, ...racialSolo.map((j) => j.abil)]), nameOf: t.nameOf, codeOf: t.codeOf };
+  return { phases, techs: t.needs([...have, ...racialSolo.map((j) => j.abil)]), nameOf: t.nameOf, codeOf: t.codeOf, cardOf: t.cardOf, missing };
 }

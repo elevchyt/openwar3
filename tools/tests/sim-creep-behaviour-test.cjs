@@ -12,7 +12,15 @@ const { SimWorld, weaponsFromDef, CREEP_CAMP_ACQUIRE_RANGE } = require(join(REPO
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { loadAbilityRegistry, KNOWN_ABILITIES } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 const { loadUnitRegistry, autoArmed } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
-const { CreepCaster } = require(join(REPO, ".sim-build", "src", "ai", "creeps.js"));
+const creeps = require(join(REPO, ".sim-build", "src", "ai", "creeps.js"));
+/** The creeps' caster pressing at its first chance: these tests ask WHEN and on WHOM a spell may go.
+ *  How long a creep leaves it (CREEP_WAIT) is sim-creep-lab-test.cjs. */
+class CreepCaster extends creeps.CreepCaster {
+  constructor(w, abilities) {
+    super(w, abilities);
+    this.eager = true;
+  }
+}
 
 const EXTRACT = join(REPO, "Warcraft III", "ExtractedData", "merged");
 if (!fs.existsSync(join(EXTRACT, "Units", "AbilityData.slk"))) {
@@ -46,9 +54,9 @@ function check(what, got, want) {
 }
 
 const W = 200, H = 200;
-function world() {
+function world(seed = 1) {
   const grid = new PathingGrid({ width: W, height: H, flags: new Uint8Array(W * H) }, [0, 0]);
-  return new SimWorld(grid, 1, ABILITIES, undefined, UNITS);
+  return new SimWorld(grid, seed, ABILITIES, undefined, UNITS);
 }
 let nextId = 1;
 function spawn(w, typeId, x, y, owner, team, over = {}) {
@@ -405,8 +413,8 @@ console.log("\nthe Lightning Shield trick on an Ancient of War creep (Amazonia),
   // The other half of Purge's rule: 176, "summon a Water Elemental and use the move-command and
   // click a creep and then attack the creeps with the rest of your army… The creep will then
   // use Purge on one of your other units."
-  const purged = (elementalAttacks) => {
-    const w = world();
+  const purged = (elementalAttacks, seed = 1) => {
+    const w = world(seed);
     const caster = new CreepCaster(w, ABILITIES);
     const wiz = creep(w, "nwzg", 1000, 1000);
     const elemental = spawn(w, "hwat", 1300, 1000, 0, 0);
@@ -423,7 +431,13 @@ console.log("\nthe Lightning Shield trick on an Ancient of War creep (Amazonia),
     return "nobody";
   };
   check("a Water Elemental that is not attacking is passed over: the Footman is purged", purged(false), "footman");
-  check("one that IS attacking is purged first", purged(true), "elemental");
+  // One that IS attacking is as good a target as the Footman: the original spreads its Purges
+  // over everybody it may (tools/creep-lab, CREEP_PICKS_ANY).
+  const ids = nextId;
+  const on = Array.from({ length: 40 }, (_, i) => purged(true, 1e6 + i * 7654321));
+  nextId = ids + 3; // the ids one run uses: the checks below were written against them
+  const onElemental = on.filter((x) => x === "elemental").length;
+  check("one that IS attacking is purged too, about as often as the Footman beside the wizard (" + onElemental + " of 40)", onElemental >= 6 && onElemental <= 25, true);
 }
 
 console.log("\nevery creep in a fight speaks for its camp, not only the one that started it");

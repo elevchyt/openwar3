@@ -7,6 +7,10 @@ players pressed.
 
 ## Run it
 
+The built map is here: [`CreepLab.w3x`](CreepLab.w3x), with the [`CreepLab.jobs.json`](CreepLab.jobs.json)
+its logs are read with. It holds nothing of the game's: flat ground, our own script, and lists of unit
+and ability ids with the places the creeps of the melee maps stand at. To build it again, or a part of it:
+
 ```
 pnpm data:extract                         # once: the tables the map is made from
 node tools/creep-lab/make-map.mjs         # .creep-lab/CreepLab.w3x, .j and .jobs.json
@@ -14,8 +18,10 @@ node tools/creep-lab/make-map.mjs         # .creep-lab/CreepLab.w3x, .j and .job
 
 1. Put `CreepLab.w3x` in the game's `Maps` folder (1.30.4 keeps its own in
    `Documents\Warcraft III\Maps`) and start it from Single Player → Custom Game. The seats fill
-   themselves. The whole programme is about an hour; `--only 1,2` makes the eleven-minute map of
-   the creeps alone.
+   themselves. The whole programme is about 70 minutes; `--only 1` makes a short map of the melee
+   maps' camps alone, `--only 3,4` the eleven-minute one of the creeps' abilities.
+   The game looks for a map in its install folder AND in Documents, and will not start one (an empty
+   message box) while two different files of the same name lie there.
 2. Leave it running, at the Fastest game speed. A line on screen says how far it is. Chat:
    `-phase 4` jumps ahead, `-end` stops early. Everything written up to then is kept.
 3. The log is `CreepLab_001.txt` and up in `Documents\Warcraft III\CustomMapData`
@@ -27,6 +33,12 @@ node tools/creep-lab/read-log.mjs <folder> --raw ACbl          # one ability's l
 node tools/creep-lab/read-log.mjs <folder> --vs .mapdata       # …and where OpenWar3 differs
 ```
 
+For one question, a small map: `--abils ACpu,ACtb` (only those abilities' jobs), `--scenes 2,5` (only
+those scenarios, by their number in `lab.j`), `--repeat 5`, `--arenas 12`. `--places` logs where everybody
+stands once a second in the camps: JASS never frees a string, and after some 750 tests it had slowed the
+original to a quarter of its speed, so it is for short maps. The original draws the same random
+numbers on every start: running the same map twice gives the same casts and adds nothing.
+
 A log is only readable with the `.jobs.json` of the map that wrote it (`stamp=` is checked), so
 keep that file with the logs; pass it as `--jobs` once the map has been rebuilt.
 
@@ -36,7 +48,16 @@ balance patches are on, which swap some creeps' spells.
 
 ## What it tests
 
-81 arenas. Each plays one JOB (a caster) through one SCENARIO at a time, then takes the next. A
+**Phases 1 and 2: the camps of the common melee maps** (Echo Isles, Northern Isles, Last Refuge,
+Springtime, Turtle Rock, Twisted Meadows, Autumn Leaves, Shallow Grave, Tidehunters, Hammerfall, Terenas
+Stand, Lost Temple, Gnoll Wood), 138 different ones, each standing as its map has it, by day and at night.
+`camps.mjs` reads them out of the maps in the install when the map is built, and a map that is not there
+is stepped over. Each camp meets, one after another: one Footman walking up, a
+creeping party of each race, a bigger army, a hero who pulls it and leaves, and a mixed party of big and
+small units.
+
+**The rest: one caster at a time.** 81 arenas. Each plays one JOB (a caster) through one SCENARIO at a time,
+then takes the next. A
 job is a caster with ONE ability (every other button removed, mana kept full), or a caster as the
 game ships it, with its own mana. The caster has two friends (an Ogre Warrior and a Forest Troll
 Berserker) and faces player 1's units.
@@ -60,11 +81,11 @@ Berserker) and faces player 1's units.
 The control is what makes "never" mean something: the button worked when pressed, and the AI did not
 press it. Lives are topped up when they run low, so every health threshold is crossed many times.
 
-The nine phases: creep abilities (1) and whole creeps (2); the racial units' abilities as creeps,
-unresearched (3) and researched (4), and whole (5); the racial (6) and creep (7) abilities in a
-computer player's hands; hero abilities on creeps (8) and on a computer player (9).
+The nine phases: creep abilities (3) and whole creeps (4); the racial units' abilities as creeps,
+unresearched (5) and researched (6), and whole (7); the racial (8) and creep (9) abilities in a
+computer player's hands; hero abilities on creeps (10) and on a computer player (11).
 
-It is always noon, because creeps sleep at night: Shadow Meld and Hide cannot answer here, and
+It is always noon here, because creeps sleep at night: Shadow Meld and Hide cannot answer here, and
 their "never" says nothing.
 
 The computer player runs no AI script. What its units do is the engine's own casting, without a
@@ -85,10 +106,57 @@ Fields are split by `|`; ids are raw integers (the reader decodes them).
 | `M` | mana went with no spell event: an attack modifier |
 | `T`, `O` | the caster changed form; its order changed |
 | `K` | the control: how it was aimed, and whether the order was taken |
+| `H` | the camps: a creep begins a swing: who, at whom, how far, his life %, his order |
+| `I` | the camps: one of the party's swings, by the creep it hit |
+| `G` | the camps: how far each creep is from its post (a `z` after its life: asleep) |
+| `W` | the camps, with `--places`: where everybody stands |
 | `D`, `X` | a death, by slot; something odd (`ability added`: this version's unit lacks it) |
 
 A target is a slot (0 the caster, 1–2 friends, 3–9 enemies), `W` an enemy summon, `w` one of ours,
 `P` a point, `-` none.
 
-`lab.j` is the script, `tables.mjs` picks the abilities and their carriers, `make-map.mjs` builds
+## What it showed
+
+The original 1.30.4 client, December 2026: the camps (1,242 tests), every creep ability (1,716 tests) and
+the racial units played as creeps (1,600 tests). Phases 8 to 11 have not been read yet. OpenWar3 played
+the same map beside it, and its rules are in `src/ai/creeps.ts` and `docs/creeps.md`.
+
+- **A pressed spell is a dice roll.** Counted over the seconds it was off cooldown with somebody in
+  range, a Purge came once in 20 s and a Hurl Boulder once in 17. The chance was the same in the first
+  two seconds as after twenty, and with two bodies in range as with six. Ours went off the moment they
+  were ready: 398 Purges where the original had 133, 306 Hurl Boulders against 82.
+- **An autocast does not wait.** Slow, Heal, Inner Fire, Bloodlust, Frost Armor and Curse go as soon as they
+  can, and ours matched. **Raise Dead is an autocast by its row and rolls like the pressed ones.**
+- **A Purge never goes on a ranged unit** (none of 234). Otherwise it and Hurl Boulder take anybody in
+  reach, the nearest twice as often as an even share. Hurl Boulder does not look for the hero.
+- **Slam, War Stomp and Howl of Terror wait for three** and then go within about a second. No Shockwave or
+  Carrion Swarm had fewer than three about its target.
+- **Some want a body in a certain state.** Parasite goes on somebody with 14 to 35 % of its life left (35 of
+  35), Cyclone on one with 87 % or more (42 of 42), Charm on one with 92 % or more (12 of 12), and a Druid's
+  Rejuvenation on the Druid at 18 to 31 % (6 of 6).
+- **Some are quick**: Divine Shield, Force of Nature, Finger of Pain, Taunt and Feral Spirit within about five
+  seconds. **Some hardly come**: Hex, Cripple, Polymorph, Entangling Roots, Silence and Blizzard once in one to
+  three minutes, **Ensnare** 29 times in all 1,242 camp tests.
+- **Not once in about three minutes of chances**: Rain of Fire, Breath of Fire, Monsoon, Ray of Disruption,
+  Mana Shield, Anti-magic Shell, Invisibility, Flare, Mana Flare. Most were ONE creep through eight fights, so
+  read it as "rare".
+- **Dispels wait for something to dispel**: Dispel Magic, Disenchant, Devour Magic, Spell Steal and Abolish Magic
+  came only in the fights with a buffed or a summoned body in them.
+- **A racial ability wants its research from a creep too.** Unresearched, a neutral Sorceress never cast
+  Polymorph, and did nothing when a trigger ordered it. The creep copies (`ACpy`) need none. The game's own
+  column says which is which: `AbilityData.slk` `checkDep` is 1 on the racial rows and 0 on the copies.
+  **Ours lets every neutral unit cast everything**; no camp of a melee map can tell the difference.
+- **A creep lets go of a victim it cannot reach** when another enemy is within its reach.
+- **A level 7+ creep** goes for the lowest life in reach, as ours did.
+- **The Forgotten One** plants a tentacle every seven seconds, **the Lobstrok** calls its prawns, and **a Goblin
+  Sapper** runs at whoever comes near. Ours did none of the three.
+
+Seen and not copied: the Kodo's Devour, Spirit Link, Phase Shift, Possession and the Beetles' Burrow in a
+creep's hands (docs/creeps.md); the Barbed Arachnathid burrows when it is hurt, at rest as well, and comes
+up healed;
+the original's creeps get to their first swing about a second later than ours; at night a
+Footman who stops beside a sleeping camp is fought soon after, where ours sleeps on.
+
+`lab.j` is the script, `tables.mjs` picks the abilities and their carriers, `camps.mjs` finds the camps, `make-map.mjs`
+builds
 the map (nothing of the game's is copied into it), `read-log.mjs` reads the log.

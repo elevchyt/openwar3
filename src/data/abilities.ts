@@ -728,6 +728,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   Andt: { target: "point" }, // Reveal (Goblin Laboratory) — the same, bought by a patron
   Afla: { target: "point" }, // Flare (Mortar Team) — "Launches a Dwarven flare above a target point"
   AOsf: { target: "none" }, // Feral Spirit — summon wolves
+  ANwm: { target: "none" }, // Summon Prawns (the Lobstrok's `Aslp`), and the Scepter of the Sea's code
   AOcl: { target: "unit" }, // Chain Lightning — bouncing bolt
   AOeq: { target: "point" }, // Earthquake — point field: damage buildings + slow
   // -- Tauren Chieftain --

@@ -8,6 +8,8 @@ Warcraft III 1.30.4/
 Warcraft III/
 *.mpq
 *.w3x
+# …but for the one map that is ours: tools/creep-lab/README.md
+!tools/creep-lab/CreepLab.w3x
 *.w3m
 *.w3n
 *.mdx

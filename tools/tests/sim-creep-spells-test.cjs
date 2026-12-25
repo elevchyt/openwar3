@@ -28,7 +28,15 @@ const { SimWorld, weaponsFromDef } = require(join(REPO, ".sim-build", "src", "si
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { loadAbilityRegistry, KNOWN_ABILITIES } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 const { loadUnitRegistry, autoArmed } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
-const { CreepCaster } = require(join(REPO, ".sim-build", "src", "ai", "creeps.js"));
+const creeps = require(join(REPO, ".sim-build", "src", "ai", "creeps.js"));
+/** The creeps' caster pressing at its first chance: these tests ask WHEN and on WHOM a spell may go.
+ *  How long a creep leaves it (CREEP_WAIT) is sim-creep-lab-test.cjs. */
+class CreepCaster extends creeps.CreepCaster {
+  constructor(w, abilities) {
+    super(w, abilities);
+    this.eager = true;
+  }
+}
 const { damageMultiplier, armorDamageReduction } = require(join(REPO, ".sim-build", "src", "data", "gameplayConstants.js"));
 
 const EXTRACT = join(REPO, "Warcraft III", "ExtractedData", "merged");
