@@ -46,6 +46,21 @@ const check = (name, got, want) => {
 
 const FILES = {
   'BoxedText.toc': 'BoxedText.fdf\r\n\r\n',
+  'Bars.toc': 'Bars.fdf\r\n',
+  // Kobold Kingdom's own shape for a bar: a background layer, the markers over the fill.
+  'Bars.fdf': `
+Frame "SIMPLESTATUSBAR" "WaxBar" {
+    Width 0.19,
+    Height 0.035,
+    BarTexture "fill.blp",
+    Layer "BACKGROUND" {
+        Texture "WaxBarBackground" { File "bg.blp", }
+    }
+    Layer "ARTWORK" {
+        Texture "WaxBarWave" { Width 0.01, Height 0.01, File "wave.blp", Anchor TOPLEFT, 0.1, -0.03, }
+    }
+}
+`,
   'BoxedText.fdf': `
 Frame "BACKDROP" "BoxedTextBackgroundTemplate" {
     DecorateFileNames,
@@ -312,6 +327,46 @@ function Loot takes nothing returns nothing
     call BlzFrameSetVisible(lootBox, false)
     call BlzFrameSetVisible(tip, false)
 endfunction
+globals
+    framehandle wax = null
+    framehandle rim = null
+    framehandle behind = null
+    framehandle skillbar = null
+endglobals
+function Wax takes nothing returns nothing
+    call BlzLoadTOCFile("Bars.toc")
+    set wax = BlzCreateSimpleFrame("WaxBar", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0)
+endfunction
+function Burn takes real v returns nothing
+    call BlzFrameSetValue(wax, v)
+endfunction
+function WaxRange takes nothing returns nothing
+    call BlzFrameSetMinMaxValue(wax, 50, 250)
+endfunction
+function WaxSkin takes nothing returns nothing
+    call BlzFrameSetTexture(wax, "other.blp", 0, true)
+endfunction
+// Kobold Kingdom's minimap: found by NAME, hung on a panel of the map's, a picture under and over it.
+function NamedMinimap takes nothing returns nothing
+    local framehandle map = BlzGetFrameByName("MiniMapFrame", 0)
+    call BlzHideOriginFrames(true)
+    set skillbar = BlzCreateFrameByType("FRAME", "SkillBar", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    set behind = BlzCreateFrameByType("BACKDROP", "", skillbar, "", 0)
+    call BlzFrameSetAllPoints(behind, map)
+    call BlzFrameSetLevel(behind, 0)
+    set rim = BlzCreateFrameByType("BACKDROP", "", skillbar, "", 0)
+    call BlzFrameSetPoint(rim, FRAMEPOINT_TOPLEFT, map, FRAMEPOINT_TOPLEFT, -0.004, 0.004)
+    call BlzFrameSetSize(rim, 0.152, 0.145)
+    call BlzFrameSetLevel(rim, 2)
+    call BlzFrameSetParent(map, skillbar)
+    call BlzFrameSetVisible(map, true)
+endfunction
+function ShowSkillBar takes boolean on returns nothing
+    call BlzFrameSetVisible(skillbar, on)
+endfunction
+function OneMinimap takes nothing returns boolean
+    return BlzGetFrameByName("MiniMapFrame", 0) == BlzGetOriginFrame(ORIGIN_FRAME_MINIMAP, 0)
+endfunction
 function GameEditBox takes nothing returns framehandle
     return BlzCreateFrameByType("EDITBOX", "LtdBox", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "EscMenuEditBoxTemplate", 0)
 endfunction
@@ -552,6 +607,50 @@ check("…and the map's own templates still win their names", model.lib.template
   check('a tooltip is drawn whatever the script last said of it, and so is the box in a SIMPLE one', !!box, true);
   const layer = find(t.root, prop(box, 'SetPoint')[0][1]);
   check("a bare SIMPLEFRAME on the game's UI is a layer the size of it", [prop(layer, 'Width')[0], prop(layer, 'Height')[0]], [[0.8], [0.6]]);
+}
+
+console.log('\n--- a bar\'s fill, and a minimap brought back by its name (Kobold Kingdom) ---');
+{
+  const { barFill } = require(join(BUILD, 'compat', 'frames.js'));
+  const real = (n) => ({ k: 'real', n });
+  call('Wax');
+  const bar = model.frames.get(g('wax').h);
+  const tree = () => buildScriptFrameTree(model, model.lib);
+  const t = tree();
+  const node = find(t.root, t.names.get(bar.handleId));
+  const { fill } = t.bars.get(bar.handleId);
+  check('the fill is over the BACKGROUND layer and under the rest', node.children.map((c) => (c.name === fill ? 'fill' : c.name.replace(/__.*/, ''))), ['BACKGROUND', 'fill', 'ARTWORK']);
+  check('…and is the file\'s BarTexture', prop(find(t.root, fill), 'File'), [['fill.blp']]);
+  check('a bar nobody has set is empty', barFill(bar), 0);
+  const shapes = model.revision;
+  model.valueChanged.clear();
+  callArgs('Burn', [real(79)]);
+  check('79 of the default 0 to 100', barFill(bar), 0.79);
+  check('a value is patched in place, never a rebuild', [model.revision === shapes, [...model.valueChanged]], [true, [bar.handleId]]);
+  const told = model.valueRevision;
+  callArgs('Burn', [real(79)]);
+  check('…and the same value again is nothing at all', model.valueRevision, told);
+  callArgs('Burn', [real(400)]);
+  check('past its end it is full', barFill(bar), 1);
+  call('WaxRange');
+  callArgs('Burn', [real(100)]);
+  check('the script\'s own ends', barFill(bar), 0.25);
+  call('WaxSkin');
+  check('BlzFrameSetTexture changes the fill', prop(find(tree().root, fill), 'File'), [['other.blp']]);
+}
+{
+  check('MiniMapFrame is the origin minimap', call('OneMinimap').b, true);
+  call('NamedMinimap');
+  check('the minimap is back, on a panel of the map\'s', stockLayout(model).of('minimap').shown, true);
+  callArgs('ShowSkillBar', [{ k: 'bool', b: false }]);
+  check('…and goes with that panel', stockLayout(model).of('minimap').shown, false);
+  callArgs('ShowSkillBar', [{ k: 'bool', b: true }]);
+  check('…and comes with it', stockLayout(model).of('minimap').shown, true);
+  const t = buildScriptFrameTree(model, model.lib, (name) => (name === 'MiniMapFrame' ? { left: 0.01, right: 0.15, top: 0.146, bottom: 0.007 } : null));
+  const [over, under] = [g('rim'), g('behind')].map((h) => t.names.get(h.h));
+  const anchor = prop(find(t.root, over), 'SetPoint')[0][1];
+  check('a frame pinned to it stands on it', prop(find(t.root, anchor), 'SetPoint')[0].slice(3), [0.01, 0.146]);
+  check('the picture above it is drawn over the console, the one below it is not', [t.overConsole.includes(over), t.overConsole.includes(under)], [true, false]);
 }
 
 console.log(failures ? `\n${failures} failure(s).` : '\nAll frame checks passed.');

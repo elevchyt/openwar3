@@ -7885,7 +7885,7 @@ export class MapViewerScene {
       // A client's frames are the host's, and so is the script that answers them.
       if (this.mapScreenView?.frames) this.rts?.sendMapFrame(frame, event);
       else this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
-    }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? this.consoleUi?.pieceBox(name) ?? null);
+    }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consolePiece(name) ?? this.consoleUi?.pieceBox(name) ?? null);
     this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin, (mb) => {
       const screens = this.mapScreenView ? null : this.mapScript?.interp.rt.screens;
       if (screens) return screens.foldHere(mb);

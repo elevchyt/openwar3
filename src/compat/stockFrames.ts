@@ -25,7 +25,9 @@
 // name; checked against a recording of the real client). So a piece hidden by that call is back
 // once the script has TOUCHED it, or its container, in either way since. A parent's own
 // visibility is deliberately not consulted for a stock piece: the same script parents the
-// minimap to a `ConsoleUIBackdrop` it has just hidden, and the minimap shows.
+// minimap to a `ConsoleUIBackdrop` it has just hidden, and the minimap shows. A parent that is one
+// of the MAP's own frames is: Kobold Kingdom hangs the minimap on its skill bar, and it goes and
+// comes with that bar.
 
 import type { FrameModel, FrameObj } from "./frames";
 import { firstProp, numProp } from "../ui/fdf/library";
@@ -51,6 +53,8 @@ export const ORIGIN = {
 export function originFrameName(type: number, index: number): string | undefined {
   if (type === ORIGIN.COMMAND_BUTTON) return `CommandButton_${index}`;
   if (type === ORIGIN.ITEM_BUTTON) return `InventoryButton_${index}`;
+  // Kobold Kingdom hides the console and brings the minimap back by this name.
+  if (type === ORIGIN.MINIMAP && index === 0) return "MiniMapFrame";
   return undefined;
 }
 
@@ -74,7 +78,7 @@ const INFO = [key("SimpleInfoPanelUnitDetail"), key(parentFrameName("SimpleInfoP
  * (0 damage … 2 armour … 6 the hero's attributes), which is why two widgets share a name.
  */
 const FRAMES: Record<string, string[]> = {
-  minimap: [origin(ORIGIN.MINIMAP)],
+  minimap: [key("MiniMapFrame")],
   minimapButtons: [key("MinimapFrame"), origin(ORIGIN.MINIMAP_BUTTON)],
   portrait: [origin(ORIGIN.PORTRAIT)],
   hpText: [origin(ORIGIN.PORTRAIT_HP_TEXT)],
@@ -237,6 +241,12 @@ export function stockLayout(model: FrameModel, measure?: (handle: number) => Fra
   const widgetOf = (f: FrameObj): StockWidget | undefined => OWNER[key(f.name, f.createContext)];
   const hidden = !!model.originHidden;
   const since = model.originHiddenAt ?? 0;
+  /** Is a frame of the map's own that this piece was hung on, or one that one hangs on, hidden? */
+  const hungOnHidden = (piece: FrameObj | undefined): boolean => {
+    let f = piece && model.frames.get(piece.parent);
+    for (let n = 0; f && !f.origin && n < 64; f = model.frames.get(f.parent), n++) if (!f.visible) return true;
+    return false;
+  };
   const cache = new Map<string, StockPlacement>();
 
   const read = (widget: string): StockPlacement => {
@@ -250,7 +260,7 @@ export function stockLayout(model: FrameModel, measure?: (handle: number) => Fra
     } else {
       const back = chain.some((f) => (f.touchedAt ?? 0) > since);
       out = {
-        shown: chain.every((f) => f.visible) && (!hidden || NOT_ORIGIN_HIDDEN.has(widget) || back),
+        shown: chain.every((f) => f.visible) && !hungOnHidden(own) && (!hidden || NOT_ORIGIN_HIDDEN.has(widget) || back),
         alpha: own ? Math.max(0, Math.min(255, own.alpha)) / 255 : 1,
         scale: own?.scale || 1,
         moved: false,

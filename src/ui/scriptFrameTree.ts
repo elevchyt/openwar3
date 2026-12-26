@@ -29,7 +29,7 @@
 //  * A TEXT made by type names no font. It draws at 0.010 (`DEFAULT_TEXT_HEIGHT`), measured off
 //    a real client's recording: nothing we have read states the engine's.
 
-import { cloneNamespaced, type FdfLibrary } from "./fdf/library";
+import { cloneNamespaced, firstProp, type FdfLibrary } from "./fdf/library";
 import type { Arg, FdfFrame, FdfProp } from "./fdf/parser";
 import { DEFAULT_TEXT_HEIGHT, isConsoleButton, isMinimapFrame, isMultiboardPiece, isTopBarPiece, type FrameBox, type FrameModel, type FrameObj } from "../jass/index";
 
@@ -52,6 +52,8 @@ export interface ScriptFrameTree {
   textNames: Map<number, string>;
   /** Frames a script gave a MODEL (`BlzFrameSetModel`), and the file it named. */
   sprites: Array<{ name: string; model: string }>;
+  /** handle → the picture that fills a SIMPLESTATUSBAR, and the frame whose value says how far. */
+  bars: Map<number, { fill: string; frame: FrameObj }>;
   /** The script's own TEXT frames, as against a label the game's button sizes. */
   textFrames: string[];
   /** (owner, tooltip) FDF names: the tooltip is drawn only while its owner is hovered. `grow` is
@@ -142,7 +144,7 @@ const TEXT_BUTTONS = new Set(["GLUETEXTBUTTON", "TEXTBUTTON", "GLUEBUTTON", "BUT
 export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRect?: StockRect): ScriptFrameTree {
   const out: ScriptFrameTree = {
     root: { type: "FRAME", name: SCRIPT_UI_ROOT, inherits: null, withChildren: false, props: [], children: [] },
-    names: new Map(), texts: {}, textNames: new Map(), textFrames: [], sprites: [], tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43, stock: [], overConsole: [],
+    names: new Map(), texts: {}, textNames: new Map(), textFrames: [], bars: new Map(), sprites: [], tooltips: [], listen: [], alpha: {}, levels: {}, disabled: [], clipped: SCRIPT_UI_43, stock: [], overConsole: [],
   };
   out.root.children.push({
     type: "FRAME", name: SCRIPT_UI_43, inherits: null, withChildren: false,
@@ -199,7 +201,7 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
   // …and the console BUTTONS a drawn frame is pinned to. W3Champions lays a creep's possible drops
   // over the command card, one icon `BlzFrameSetAllPoints`-ed to each of its twelve buttons: with
   // nowhere to stand they were all drawn in the corner of the screen. Only the ones in use are
-  // looked up, because where a button is has to be measured (ui/hud.ts `consoleButton`). A piece of
+  // looked up, because where a button is has to be measured (ui/hud.ts `consolePiece`). A piece of
   // the top bar is looked up the same way (ui/consoleUi.ts `pieceBox`): Risk Europe writes its
   // version beside the supply.
   const buttons = new Map<number, FrameObj>();
@@ -211,6 +213,12 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
       const rel = p.relative ? frames.get(p.relative) : undefined;
       if (!rel?.origin) continue;
       if (isTopBarPiece(rel.name)) buttons.set(rel.handleId, rel);
+      // The MINIMAP too: Kobold Kingdom frames it with two pictures of its own, black behind it at
+      // level 0 ("make it below the minimap") and a gold rim at level 2 ("make it above").
+      if (isMinimapFrame(rel)) {
+        buttons.set(rel.handleId, rel);
+        if (Number(f.extra?.level ?? 0) > 0) over = true;
+      }
       if (!isConsoleButton(rel.name)) continue;
       buttons.set(rel.handleId, rel);
       over = true;
@@ -279,6 +287,7 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
       // one picture stretched over the box.
       if (byType) setProp(node, "BackdropBlendAll", []);
     }
+    if (node.type === "SIMPLESTATUSBAR") fillBar(node, f);
     if (byType && node.type === "TEXT" && !node.props.some((p) => p.key === "FrameFont")) {
       node.props.push({ key: "FrameFont", args: [str("MasterFont"), num(DEFAULT_TEXT_HEIGHT * s), str("")] });
     }
@@ -312,6 +321,28 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
     const events = model.events.get(f.handleId);
     const button = /BUTTON$/.test(node.type);
     if (button || events?.size || f.tooltip) out.listen.push({ name: node.name, handle: f.handleId, events: [...(events ?? [])], button });
+  };
+
+  /**
+   * A SIMPLESTATUSBAR shows its `BarTexture` from the left as far as its value goes, and
+   * `BlzFrameSetTexture` changes that picture ("UI: Creating a Bar", hiveworkshop 316254). It is
+   * CUT there and not squeezed, over the file's BACKGROUND layer and under everything else: both read
+   * off Kobold Kingdom's bars in the real client, whose fill and background are one pipe in two
+   * colours with the joints in line. The whole picture stands in the tree; the drawing cuts it.
+   */
+  const fillBar = (node: FdfFrame, f: FrameObj): void => {
+    const file = f.textureSet ? f.texture.replace(/\//g, "\\") : firstProp(node, "BarTexture")?.args[0]?.s;
+    if (!file) return;
+    const fill = `${node.name}.fill`;
+    let at = 0;
+    // (a stamped layer's name carries its instance: `cloneNamespaced`)
+    // (A stamped layer's name carries its instance: `cloneNamespaced`.)
+    node.children.forEach((c, i) => { if (c.type === "LAYER" && /^BACKGROUND(__|$)/.test(c.name)) at = i + 1; });
+    node.children.splice(at, 0, {
+      type: "TEXTURE", name: fill, inherits: null, withChildren: false, children: [],
+      props: [{ key: "File", args: [str(file)] }, { key: "SetAllPoints", args: [] }],
+    });
+    out.bars.set(f.handleId, { fill, frame: f });
   };
 
   /** The script's own children of `f` (not a stamped instance's inner frames). */

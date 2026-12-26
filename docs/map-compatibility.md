@@ -1329,6 +1329,16 @@ answer where the sim keeps a value (`src/compat/blzFields.ts` lists which);
 all: `RACE_PREF_FORSAKEN` (docs/patches.md) and `ITEM_TYPE_EQUIPMENT`, whose index is 1.30.4's
 own `ITEM_TYPE_UNKNOWN`.
 
+### A SIMPLESTATUSBAR's fill
+
+Every bar a map draws for itself (health, mana, Kobold Kingdom's candle wax, Risk Europe's "Fight
+Bonus") is a `SIMPLESTATUSBAR`: a `BarTexture` shown from the left as far as `BlzFrameSetValue`
+says, between 0 and 100 unless `BlzFrameSetMinMaxValue` names other ends, and swapped by
+`BlzFrameSetTexture` (hiveworkshop 316254). The picture is CUT at the value, not squeezed, over
+the file's BACKGROUND layer and under everything else (`fillBar`, `ui/scriptFrameTree.ts`). A
+value is patched in place like a text (`FrameModel.valueRevision`), never a rebuild: a map writes
+its bars several times a second. We used to draw the background alone.
+
 ### Gaias Retaliation — a HUD built out of the game's own console
 
 Gaias Retaliation ORPG (`GaiasORPG_v1_3A`) does not draw a HUD beside the console: it takes the
@@ -1345,6 +1355,11 @@ our console is made of, and `GameHud.applyStockLayout` places the widgets. The r
 - **Shown is read off outcomes.** A stock piece is on screen when every frame in its chain is
   visible AND, if `BlzHideOriginFrames` is in force, one of them was shown or re-parented
   AFTER it. That is what makes a map that only hides (Test of Balance) still lose everything.
+- **A piece hung on one of the MAP's frames goes and comes with it.** Kobold Kingdom hides the
+  console, finds the minimap by its name (`MiniMapFrame`, the same frame as
+  `ORIGIN_FRAME_MINIMAP`) and parents it to its own skill bar. It then pins two pictures and its
+  objective counter to it: a frame pinned to the minimap stands on ours, and one given a LEVEL
+  above 0 is drawn over it.
 - **Only what the script pinned is placed.** An absolute point pins edges; a piece with a
   corner and a scale is our own cell × that scale from the corner. The script's pitch for the
   command row, 0.0305, is our cell (0.0396) × 0.77 — which is the check that the sizes agree.

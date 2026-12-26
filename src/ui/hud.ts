@@ -4468,9 +4468,10 @@ export class GameHud {
     return card;
   }
 
-  /** Where a command or inventory button is on screen, by the name a map's script finds it under
-   *  (`CommandButton_3`, compat/stockFrames.ts), for the frames a map pins to one. */
-  consoleButton(name: string): DOMRect | null {
+  /** Where the minimap, or a command or inventory button, is on screen, by the name a map's script
+   *  finds it under (`CommandButton_3`, compat/stockFrames.ts), for the frames a map pins to one. */
+  consolePiece(name: string): DOMRect | null {
+    if (name === "MiniMapFrame" || name === "Minimap") return this.consoleParts?.minimap.getBoundingClientRect() ?? null;
     const m = /^(Command|Inventory)Button_(\d+)$/.exec(name);
     const el = m && (m[1] === "Command" ? this.cmdSlots : this.invSlots)[Number(m[2])];
     return el ? el.getBoundingClientRect() : null;

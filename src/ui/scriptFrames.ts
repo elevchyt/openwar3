@@ -9,7 +9,8 @@
 // `revision` and rebuilds the screen — throttled, and swapped only once the new one is up, as
 // the leaderboard does. TEXT bumps only `textRevision`, and is patched into the frames already
 // on screen: Test of Balance rewrites a player's damage total on every blow, and rebuilding a
-// panel per blow would be the whole cost of the frame.
+// panel per blow would be the whole cost of the frame. A bar's VALUE is the same (`valueRevision`):
+// only how much of its picture shows changes.
 //
 // The mouse: a BUTTON takes the pointer and raises FRAMEEVENT_CONTROL_CLICK; a frame with a
 // TOOLTIP takes it too, and its tooltip frame is drawn only while it is hovered — the engine's
@@ -21,7 +22,7 @@
 // next icon of the row, and any panel above the map's, painted over it. It is lifted out of the
 // tree into a layer of its own (`.script-tips`) for as long as it shows.
 
-import type { FrameBox, FrameModel } from "../jass/index";
+import { barFill, type FrameBox, type FrameModel, type FrameObj } from "../jass/index";
 import type { DataSource } from "../vfs/types";
 import { mountFdfScreen, type FdfScreen } from "./fdf/render";
 import type { BoardSizes } from "./multiboard";
@@ -64,6 +65,7 @@ export class ScriptFrameOverlay {
   private mounting = false;
   private builtRevision = -1;
   private textRevision = -1;
+  private valueRevision = -1;
   private lastBuild = 0;
   /** Where a tooltip is drawn while it shows — see the header. */
   private tipLayer: HTMLElement | null = null;
@@ -157,12 +159,24 @@ export class ScriptFrameOverlay {
       }
       model.textChanged.clear();
     }
+    if (model.valueRevision !== this.valueRevision && this.screen && this.tree) {
+      this.valueRevision = model.valueRevision;
+      for (const h of model.valueChanged) this.fill(this.screen, this.tree.bars.get(h));
+      model.valueChanged.clear();
+    }
+  }
+
+  /** Show as much of a bar's picture as its value says (scriptFrameTree `fillBar`). */
+  private fill(screen: FdfScreen, bar: { fill: string; frame: FrameObj } | undefined): void {
+    const el = bar && screen.frame(bar.fill);
+    if (el) el.style.clipPath = `inset(0 ${((1 - barFill(bar.frame)) * 100).toFixed(2)}% 0 0)`;
   }
 
   private async build(model: FrameModel): Promise<void> {
     this.mounting = true;
     const revision = model.revision;
     const textRevision = model.textRevision;
+    const valueRevision = model.valueRevision;
     try {
       const prev = this.screen;
       const texts: Record<string, string> = {};
@@ -193,6 +207,7 @@ export class ScriptFrameOverlay {
       model.textChanged.clear();
       this.builtRevision = revision;
       this.textRevision = textRevision;
+      this.valueRevision = valueRevision;
       this.builtStock = this.stockKey(model); // off the tree just built: it names what to watch
       prev?.dispose(); // swap only once the new one is up, so the panel never blinks
       this.leaveGone(next);
@@ -226,6 +241,7 @@ export class ScriptFrameOverlay {
       const el = screen.frame(tip);
       if (el) el.style.visibility = "hidden";
     }
+    for (const bar of tree.bars.values()) this.fill(screen, bar);
     this.raise(screen, tree.overConsole);
     for (const fx of this.effects.values()) fx?.clearOverlays();
     for (const { name, model } of tree.sprites) {
@@ -445,6 +461,7 @@ export class ScriptFrameOverlay {
     this.pressed = null;
     this.builtRevision = -1;
     this.textRevision = -1;
+    this.valueRevision = -1;
   }
 
   dispose(): void {

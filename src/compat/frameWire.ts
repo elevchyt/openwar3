@@ -166,7 +166,7 @@ export function mayPress(rt: Runtime, seat: number, handle: number, event: numbe
 export class FrameMirror {
   /** Its counters start past anything our own script's model reached, so that the drawing, which
    *  watches them for a change, sees the one take over from the other. */
-  readonly model: FrameModel = Object.assign(emptyFrameModel(), { revision: 1e6, textRevision: 1e6, markRevision: 1e6 });
+  readonly model: FrameModel = Object.assign(emptyFrameModel(), { revision: 1e6, textRevision: 1e6, valueRevision: 1e6, markRevision: 1e6 });
   private waiting: FramesMessage[] = [];
 
   /** `read` fetches a file out of the map or the install. True when something is new to draw. */
@@ -186,6 +186,7 @@ export class FrameMirror {
       m.events.clear();
       m.marks.clear();
       m.textChanged.clear();
+      m.valueChanged.clear();
       m.boardPieces.length = 0;
       m.revision++;
       m.markRevision++;
@@ -240,14 +241,18 @@ export class FrameMirror {
       if (changed.m) m.marks.add(f);
       else if (m.marks.delete(f)) m.markRevision++;
     }
-    // Words alone are patched in place; anything else is a rebuild (FrameModel.revision).
-    const textOnly = !fresh && !firstText && Object.keys(changed).every((l) => l === "t" || l === "T");
+    // Words and a bar's value are patched in place; anything else is a rebuild (FrameModel.revision).
+    const inPlace = !fresh && !firstText && Object.keys(changed).every((l) => l === "t" || l === "T" || l === "l");
     if (changed.t !== undefined) {
       m.textRevision++;
       m.textChanged.add(h);
     }
+    if (changed.l !== undefined) {
+      m.valueRevision++;
+      m.valueChanged.add(h);
+    }
     if (m.marks.has(f)) m.markRevision++;
-    else if (!textOnly) m.revision++;
+    else if (!inPlace) m.revision++;
   }
 
   /** Is the black behind the bottom console drawn? (`BlzFrameSetVisible(ConsoleUIBackdrop, …)`) */

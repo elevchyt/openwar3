@@ -466,6 +466,13 @@ console.log('\na Lua map\'s panels, on the other players\' screens');
       function tick() BlzFrameSetText(BlzGetFrameByName("Centre", 0), "starts in 7") end`, ['go', 'tick']);
     check('a template of the map\'s own, read out of its own copy', [got.there, got.model.sources[0]?.id, !!got.model.lib.resolveRoot('Centre')].join(), 'starts in 7,a.fdf,true');
   }
+  {
+    const got = play(`local bar
+      function go() bar = BlzCreateFrameByType("SIMPLESTATUSBAR", "hp", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0) BlzFrameSetTexture(bar, "a.blp", 0, true) end
+      function hit() BlzFrameSetValue(bar, 40) end`, ['go', 'hit']);
+    const bar = [...got.model.frames.values()].find((f) => f.name === 'hp');
+    check('a bar\'s value, moved in place there too', [bar.value, got.model.valueChanged.has(bar.handleId)].join(), '40,true');
+  }
   // Each of these shows player 0, the host, a panel of their own.
   const PRIVATE = {
     'in a block': 'if GetLocalPlayer() == Player(i) then BlzFrameSetVisible(f, true) end',
