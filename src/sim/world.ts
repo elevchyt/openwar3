@@ -1659,9 +1659,9 @@ export type QueuedOrder =
   | { kind: "attackmove"; x: number; y: number }
   | { kind: "patrol"; x: number; y: number }
   | { kind: "hold" }
-  // Stop wipes the unit's queue and its current order. It is a QueuedOrder so that the player
-  // path can go through the one funnel (docs/multiplayer.md Phase C) — not because you would
-  // ever shift-queue one; `issueOrder` clears the queue before dispatching it either way.
+  // Stop wipes the unit's queue and its current order (`issueOrder` clears the queue before
+  // dispatching it). SHIFT-queued it waits its turn like any other: the unit finishes what is in
+  // front of it and stands down there — which is what ends a patrol or a worker's gathering loop.
   | { kind: "stop" }
   // `solo`: this attack was commanded to this unit ALONE — the player had it solo-selected
   // when the click went out — rather than handed to it as one of a group. It changes nothing
@@ -1791,6 +1791,9 @@ const ANCIENT_REST_DELAY = 2;
 const ROOT_ARRIVE_SLACK = 64;
 
 const MAX_QUEUED_ORDERS = 35; // WC3 action-queue cap (shift-queued ORDERS on a unit)
+/** The two orders that, at the end of a worker's queue, mean "and stay there": it does not go back
+ *  to the job it was on (queueOrder, interruptGatherLoop). */
+const endsJob = (o: QueuedOrder): boolean => o.kind === "stop" || o.kind === "hold";
 /** WC3 caps a building's PRODUCTION queue at 7 jobs — training, research and tier upgrades
  *  all share it. A different thing entirely from MAX_QUEUED_ORDERS above. */
 const MAX_BUILD_QUEUE = 7;
@@ -4472,7 +4475,10 @@ function altFormOf(lvl: AbilityLevel | undefined): string {
 //   - MANA SHIELD. `[ANms]` is the same shape — `Orderon=manashieldon` / `Orderoff=manashieldoff`,
 //     `Cast1` = 0, no `Animnames` — and MiscGame `CanDeactivateManaShield=1` is the game saying
 //     the second press takes it down ("Deactivate Mana Shield", its Untip).
-const IMMEDIATE = new Set(["AHds", "ACds", "AOwk", "Amil", "Amic", "AEim", "ANms"]);
+//   - PHASE SHIFT. `[Apsh]` states no `Cast1` and no `Animnames`, and what sets it off is a blow
+//     (tickStruckShifts): the dragon is gone in the middle of whatever she was doing, and goes on
+//     with it when she is back.
+const IMMEDIATE = new Set(["AHds", "ACds", "AOwk", "Amil", "Amic", "AEim", "ANms", "Apsh"]);
 // The two PERMANENT immolations: the Infernal's `ANpi`, and `Apig` "Permanent Immolation
 // (Graphic)" — the same Eim1..Eim3 columns (AbilityMetaData lists `AEim,ACim,ANpi,Apmf,Apig`
 // for all three), alight from birth, costing nothing. DotA's Red Dragon Hide is an `Apig`.
@@ -4574,10 +4580,25 @@ export function cooldownOf(ab: SimAbility, def: AbilityDef, lvl: AbilityLevel): 
   return CLOCKED_PASSIVES.has(ab.code) ? lvl.cooldown || REINCARNATION_COOLDOWN : 0;
 }
 /** What a toggle's state is read off, on a SimUnit and a renderer's copy of one alike. */
-type ToggleState = { immolation: string; buffs: ReadonlyArray<{ kind: BuffKind }> };
-/** Would pressing `code` now switch a running toggle OFF — Immolation's or Mana Shield's free half? */
+type ToggleState = { immolation: string; buffs: ReadonlyArray<{ kind: BuffKind; group: string }> };
+/** Is this Faerie Dragon's MANA FLARE burning? Read off the flare's own buff, which stands for exactly
+ *  as long as she channels (tickFlareMark) and crosses the wire — a LAN client's copy of a cast does
+ *  not say whether it has gone off. */
+export function flareLit(u: Pick<ToggleState, "buffs">): boolean {
+  return u.buffs.some((b) => b.group === MANA_FLARE_GROUP);
+}
+/**
+ * Would pressing `code` now switch a running toggle OFF — Immolation's, Mana Shield's or Mana
+ * Flare's free half? The last only where a flare may be put out at all (CanDeactivateManaFlare,
+ * asked again at issueCast).
+ *
+ * Stopping a Mana Flare does not wait for the clock either (castUseError): `[Amfl] Cool1` is 20 and
+ * the flare lasts 30, so for its first twenty seconds "Stop Mana Flare" sits UNDER the running
+ * cooldown, and the original takes the press all the same (the developer's recording, 2026-12-26:
+ * the button is lit with 5 s to go while the rest of the card is dark).
+ */
 export function switchesOff(u: ToggleState, code: string): boolean {
-  return (code === "AEim" && !!u.immolation) || (code === "ANms" && u.buffs.some((b) => b.kind === "manaShield"));
+  return (code === "AEim" && !!u.immolation) || (code === "ANms" && u.buffs.some((b) => b.kind === "manaShield")) || (code === "Amfl" && flareLit(u) && !!gameNum("CanDeactivateManaFlare"));
 }
 /**
  * Casts with NO WIND-UP AT ALL: pressing the button IS the cast, the way it is for the
@@ -14666,11 +14687,16 @@ export class SimWorld {
     if (u.weapon && !this.canAttack(u, t)) {
       const kind = this.attackKindBar(u, t);
       if (kind) return kind;
+      // "That unit is immune to magic." — [Errors] `Immunetomagic`: a MAGIC weapon that would
+      // reach the target but for its Spell Immunity (weaponVs). Phoenixes told to attack one of
+      // their own took the click as an attack-MOVE and flew over to it. Heard by a right-click on
+      // an enemy too, for the same reason as the kind's own line above.
+      if (t.magicImmune && this.immuneOnlyBar(u, t)) return "Immunetomagic";
     }
     if (!u.weapon || this.canPursue(u)) return null;
-    // Nothing in the loadout may strike it at all for some OTHER reason (a smart order on a
-    // flyer, a magic weapon against an immune target): not a refusal this method has a line
-    // for — issueAttack turns the order down on `canAttack`.
+    // Nothing in the loadout may strike it at all for some OTHER reason (a smart order on an
+    // ethereal unit): not a refusal this method has a line for — issueAttack turns the order
+    // down on `canAttack`.
     if (!this.canAttack(u, t)) return null;
     return this.inWeaponRange(u, t) ? null : "Notinrange";
   }
@@ -14680,6 +14706,13 @@ export class SimWorld {
   private etherealOnlyBar(u: SimUnit, t: SimUnit): boolean {
     const key = targetKeyOf(t);
     return u.weapons.some((w) => w.enabled && (!w.targets.length || w.targets.includes(key)));
+  }
+
+  /** …and the same question of a magic-immune `t`: is one of the weapons that admit its kind a
+   *  MAGIC one, which only the immunity keeps off it? */
+  private immuneOnlyBar(u: SimUnit, t: SimUnit): boolean {
+    const key = targetKeyOf(t);
+    return u.weapons.some((w) => w.enabled && w.attackType === AttackType.Magic && (!w.targets.length || w.targets.includes(key)));
   }
 
   /** The [Errors] key for "no enabled weapon of `u`'s lists `t`'s KIND in its Targets Allowed"
@@ -15175,7 +15208,8 @@ export class SimWorld {
     // never ends.
     const last = u.orderQueue[u.orderQueue.length - 1];
     if (last?.kind === "harvest" && last.resume) {
-      if (order.kind === "harvest") u.orderQueue[u.orderQueue.length - 1] = order;
+      // …and a queued Stop or Hold Position says the worker is NOT going back to it.
+      if (order.kind === "harvest" || endsJob(order)) u.orderQueue[u.orderQueue.length - 1] = order;
       else u.orderQueue.splice(u.orderQueue.length - 1, 0, order);
       return true;
     }
@@ -15198,12 +15232,13 @@ export class SimWorld {
    * entry and the first queued order is started; queueOrder keeps that entry last.
    *
    * A queue that already ends in a gather order (shift-clicking another tree) has its own job
-   * to end on, so nothing is remembered. The job is read off the live order (jobOf), so a
+   * to end on, so nothing is remembered; nor is it for one that ends in a Stop or a Hold
+   * Position, which is the player ending the job. The job is read off the live order (jobOf), so a
    * worker caught walking a load home goes back to the same node with it.
    */
   private interruptGatherLoop(u: SimUnit): void {
     const last = u.orderQueue[u.orderQueue.length - 1];
-    if (last?.kind !== "harvest") {
+    if (last?.kind !== "harvest" && !(last && endsJob(last))) {
       const job = this.jobOf(u);
       if (job?.kind === "harvest" && u.orderQueue.length < MAX_QUEUED_ORDERS) {
         u.orderQueue.push({ kind: "harvest", res: job.res, nodeId: job.nodeId, resume: true });
@@ -20282,6 +20317,8 @@ export class SimWorld {
     // …nor a net out of ethereal hands: a banished Raider's button is dark ("Everything about
     // Ensnare", 1:52). The net alone — a Spirit Walker casts in Ethereal Form.
     if (code === "Aens" && u.ethereal) return SILENT_REFUSAL;
+    // …nor a Phase Shift out of a Mana Flare (flareBarsShift) — greyed, so silent.
+    if (this.flareBarsShift(u, code)) return SILENT_REFUSAL;
     // …nor a night ability in daylight (see barredByDay) — greyed, so silent too.
     if (this.barredByDay(u, code)) return SILENT_REFUSAL;
     // A Sacrificial Pit already at a sacrifice — sending for an Acolyte, or training the Shade
@@ -20292,7 +20329,8 @@ export class SimWorld {
     // morphIsPermanent) — a Destroyer is not a statue that can go back.
     if (this.isFormToggle(def) && this.morphIsPermanent(lvl) && def.levelData.some((l) => altFormOf(l) === u.typeId)) return SILENT_REFUSAL;
     // The way BACK out of a form toggle does not wait for the clock (leavesForm).
-    if (ab.cooldownLeft > 0 && !leavesForm(u.typeId, def)) return "Cooldown"; // "Spell is not ready yet."
+    // …and neither does putting out a Mana Flare (switchesOff).
+    if (ab.cooldownLeft > 0 && !leavesForm(u.typeId, def) && !(code === "Amfl" && switchesOff(u, code))) return "Cooldown"; // "Spell is not ready yet."
     if (u.mana < this.castCost(u, def, lvl)) return "Nomana"; // "Not enough mana."
     // …and a PAID morph asks the purse, with the lines a Slaughterhouse asks a new statue with.
     const price = this.morphPriceOf(lvl);
@@ -20576,6 +20614,7 @@ export class SimWorld {
     if (this.clubInHand(u, code)) return false;
     if (code === "Aens" && u.ethereal) return false; // …and a banished Raider's net
     if (code === "Auco" && u.ethereal) return false; // …and "Troll Batriders can no longer use Unstable Concoction while Banished" (patch 1.17)
+    if (this.flareBarsShift(u, code)) return false; // …and a flaring dragon's Phase Shift
     // …and a night ability by day (barredByDay): the card's grey button, kept at the door.
     if (this.barredByDay(u, code)) return false;
     // Entangle pressed on a WALKING tree, which is the only card it is on (UPROOTED_ONLY).
@@ -20656,6 +20695,7 @@ export class SimWorld {
     // flare burns, and pressing it puts the flare out rather than lighting another — where
     // `CanDeactivateManaFlare` allows it (MiscGame.txt: 0 in 1.30.4 and in every custom set,
     // 1 in melee since 2.0.2). Refused, the flare burns on until a new order ends the channel.
+    // The cooldown the lighting started is left exactly where it is.
     if (code === "Amfl" && this.channelling(u, "Amfl")) {
       if (!gameNum("CanDeactivateManaFlare")) return false;
       this.stop(u.id);
@@ -22648,7 +22688,15 @@ export class SimWorld {
         return cap > 0 ? Math.min(cost * per, cap) : cost * per;
       };
       const bolt = this.abilities.buff(lvl.buffs[0] ?? "")?.lightning;
-      if (bolt) this.spellApi.emitLightning(bolt, f, caster);
+      // From the MIDDLE of the dragon to the middle of the caster: in the original the ribbon comes
+      // out of the ball of light she channels in (the developer's recording, 2026-12-26). Her launch
+      // point is 70 units ahead of her (`launchY`), where her own missiles leave from.
+      if (bolt) this.spellApi.emitLightning(bolt, f, caster, undefined, undefined, undefined, true);
+      // …and the THUNDER, which is a model's: `[Bmfa] Specialart` ManaFlareBoltImpact.mdx keys
+      // `SNDXAOLB` at 33 ms of its one Stand → "LightningBolt" → Orc\LightningBolt\LightningBolt.wav.
+      // Matched against that recording's audio, 0.1 s after the bolt. One per bolt, where it lands.
+      const boom = this.abilities.buff(lvl.buffs[1] ?? "")?.specialArt;
+      if (boom) this.spellEffects.push({ art: boom, x: caster.x, y: caster.y, targetId: caster.id, z: 0, anim: "stand", life: 0, events: true });
       const hit = this.abilities.buffFx(lvl.buffs[1] ?? "")[0];
       const mark = (t: SimUnit): void => {
         if (hit) this.spellEffects.push({ art: hit.path, x: t.x, y: t.y, targetId: t.id, z: 0, ...(hit.attach.length ? { attach: hit.attach } : {}) });
@@ -22681,6 +22729,35 @@ export class SimWorld {
     }
   }
   private flaredShots: { id: number; cost: number }[] = [];
+
+  /**
+   * PHASE SHIFT's autocast (`Apsh`): "shift out of existence whenever it takes damage, temporarily
+   * avoiding any further damage" — so the blow that sets it off lands, and it is the next one that
+   * misses. Answered at the end of the step for tickFlaredShots' reason: a cast inside a blow would
+   * pull the target out from under whatever that blow still has to do to it.
+   *
+   * Every door of an ordinary cast stands (issueCast: the 20 mana, the 6.5 s cooldown, a stun, a
+   * silence), and one of its own: "You cannot use Phase Shift when casting Mana Flare" (Battle.net's
+   * Faerie Dragon page, classic.hiveworkshop.com/war3/nightelf/units/faeriedragon.shtml) — a flaring
+   * dragon that is hit stays where she is and goes on flaring.
+   */
+  private tickStruckShifts(): void {
+    if (!this.struckShifts.length) return;
+    const struck = this.struckShifts;
+    this.struckShifts = [];
+    for (const id of struck) {
+      const u = this.units.get(id);
+      if (!u || u.hp <= 0 || u.invulnerable) continue;
+      // Untouchable from this instant, not from her next turn: a blow may land in between.
+      if (this.issueCast(id, "Apsh", 0, u.x, u.y, true)) this.recomputeStats(u);
+    }
+  }
+  private struckShifts: number[] = [];
+
+  /** Is `code` a Phase Shift on a dragon busy with her Mana Flare (tickStruckShifts)? */
+  flareBarsShift(u: SimUnit, code: string): boolean {
+    return code === "Apsh" && (flareLit(u) || (u.order === "cast" && u.pendingCast?.code === "Amfl"));
+  }
 
   /** The flare's own buff (`Bmfl`, `ManaFlareBase.mdl` over the dragon) for exactly as long as
    *  she is channelling — laid by the handler, taken off here the tick the channel breaks. */
@@ -22820,7 +22897,11 @@ export class SimWorld {
    * inside `Area1` (600) that its Targets Allowed admits (`ground,air,enemy`) — one that is not
    * already burning before one that is, so the fire spreads through a crowd rather than stacking
    * on one body — and the handler lights it where it lands (spells.ts `Apxf`). Nothing is pressed:
-   * the row has no Order, and the stock Phoenix carries it from birth.
+   * the row has no Order, and the stock Phoenix carries it from birth, so it burns whoever is near
+   * while the Phoenix itself stands or flies ("sheds feathers, which cause both initial damage as
+   * well as a certain amount of damage over time to nearby hostile units", the classic site's
+   * Phoenix page). Who it may be thrown at is `targetError`'s, as for every spell: a MAGIC-IMMUNE
+   * unit is never picked — a Phoenix used to pelt a Dryad every half second for nothing.
    */
   private tickPhoenixFire(u: SimUnit, dt: number): void {
     if (u.hp <= 0 || u.stunned || isOffField(u)) return;
@@ -22835,9 +22916,8 @@ export class SimWorld {
     let score = Infinity;
     for (const t of this.units.values()) {
       if (t.hp <= 0 || t.invulnerable || isOffField(t) || !this.hostile(u, t) || !this.canSee(u, t)) continue;
-      if (!this.targsAdmit(t, def.targetFlags)) continue;
       const d = Math.hypot(t.x - u.x, t.y - u.y) - t.radius;
-      if (d > area) continue;
+      if (d > area || this.targetError(u, t, def.targetFlags, def.code) !== null) continue;
       const s = d + (t.buffs.some((b) => b.group === "phoenixfire") ? 1e5 : 0);
       if (s < score) { score = s; pick = t; }
     }
@@ -28245,6 +28325,7 @@ export class SimWorld {
     simProfile.end("sim.world.move");
     simProfile.begin("sim.world.projectiles");
     this.tickProjectiles(dt);
+    this.tickStruckShifts(); // …and the Faerie Dragons this step's blows drove out of existence
     simProfile.end("sim.world.projectiles");
     simProfile.begin("sim.world.spells");
     this.tickSalvos(dt); // Cluster Rockets being let go
@@ -34269,6 +34350,8 @@ export class SimWorld {
       this.kill(target, attackerId);
       return amount;
     }
+    // A Faerie Dragon with Phase Shift on autocast is gone before the next one (tickStruckShifts).
+    if (target.abilities.length && target.abilities.some((a) => a.code === "Apsh" && a.autocastOn && a.level >= 1)) this.struckShifts.push(target.id);
     this.provoke(target, attackerId);
     return amount;
   }

@@ -27,7 +27,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS, type PathDomain } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -14601,7 +14601,7 @@ export class MapViewerScene {
       },
       commandCard: () => this.commandCard(),
       cardPage: () => this.cardPage,
-      runCommand: (id, clicked) => this.runCommand(id, clicked),
+      runCommand: (id, clicked, queued) => this.runCommand(id, clicked, queued),
       commandClick: () => this.commandClick(),
       unloadCargo: (hostId, passengerId) => !!this.rts?.unloadCargo(hostId, passengerId),
       inventory: () =>
@@ -17981,7 +17981,7 @@ export class MapViewerScene {
     if (code === "Aroo") return !su.uprooted;
     if (code === "AEim") return !!su.immolation;
     if (code === "ANms") return su.buffs.some((b) => b.kind === "manaShield");
-    if (code === "Amfl") return su.order === "cast" && su.pendingCast?.code === "Amfl" && !!su.pendingCast.fired; // the flare is lit while she channels
+    if (code === "Amfl") return flareLit(su); // the flare is lit while she channels
     if (isStance(def)) return su.abilities.some((a) => a.code === code && a.autocastOn);
     if (def.autocast) return false;
     const lvl = def.levelData[0];
@@ -18219,6 +18219,8 @@ export class MapViewerScene {
       const hidden = this.rts.simView.alreadyHidden(ready.unit, ab.code);
       // …and a NIGHT ability while the sun is up: Shadow Meld is dead by day (barredByDay).
       const daylight = this.rts.simView.barredByDay(ready.unit, ab.code);
+      // …and a Phase Shift while the dragon's Mana Flare burns (flareBarsShift).
+      const flaring = this.rts.simView.flareBarsShift(ready.unit, ab.code);
       // …and a cargo hold's two buttons answer to the hold: Load with no seat left, Unload
       // All with nobody aboard, are each a press that could only be refused (holdRoom /
       // garrison — docs/transports.md).
@@ -18298,7 +18300,7 @@ export class MapViewerScene {
         // planted Ancient with a queue that cannot pull itself up, a unit mid-morph, an
         // ability whose research is not in, one whose effect is already on the presser, a
         // night ability by day, and a script's `BlzUnitDisableAbility` on this unit.
-        disabled: muted || rootBlocked || morphing || !techMet || hidden || daylight || holdGate || scriptOff,
+        disabled: muted || rootBlocked || morphing || !techMet || hidden || daylight || flaring || holdGate || scriptOff,
         passive,
         // The green border marks the spell the unit is casting (or has armed) right
         // now — it is NOT the autocast toggle, which is a persistent setting and
@@ -18363,20 +18365,21 @@ export class MapViewerScene {
     this.sounds?.playUi("InterfaceClick");
   }
 
-  /** `clicked`: the card already played the click at the mouse PRESS (HudDriver.commandClick). */
-  private runCommand(id: string, clicked = false): void {
+  /** `clicked`: the card already played the click at the mouse PRESS (HudDriver.commandClick).
+   *  `queued`: Shift was held (Stop and Hold Position, the two card buttons that ARE an order). */
+  private runCommand(id: string, clicked = false, queued = false): void {
     const rts = this.rts;
     if (!rts) return;
     const sent = rts.sendSeq;
     if (!clicked) this.commandClick(); // a hotkey, the gamepad, a spoken command
-    this.pressCommand(id);
+    this.pressCommand(id, queued);
     // A press that went to the host: draw the card NOW, off the prediction the command just
     // made, and hold it until the host has heard us (see heldCard). Drawn here rather than next
     // frame because next frame applies the payload that undoes it first.
     if (rts.sendSeq !== sent) this.heldCard = { key: this.cardHoldKey(), card: this.liveCommandCard() };
   }
 
-  private pressCommand(id: string): void {
+  private pressCommand(id: string, queued = false): void {
     if (!this.rts) return;
     if (id === "noop") return; // its click was played by runCommand / the card, like every other press
     if (id === "move" || id === "attack" || id === "attackground" || id === "patrol" || id === "rally" || id === "repair") {
@@ -18513,8 +18516,8 @@ export class MapViewerScene {
       return;
     }
     if (id === "stop" || id === "hold") {
-      if (id === "hold") this.rts.holdSelected();
-      else this.rts.stopSelected();
+      if (id === "hold") this.rts.holdSelected(queued);
+      else this.rts.stopSelected(queued);
       this.rts.orderMode = null;
       this.hud?.clearOrderMode();
       return;

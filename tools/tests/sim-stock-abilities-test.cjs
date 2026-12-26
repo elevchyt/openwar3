@@ -156,6 +156,21 @@ console.log("\nPhoenix Fire (Apxf): thrown every Cool1, DataA on landing and Dat
   check("…and is burning (the phoenixfire DoT)", foot.buffs.some((b) => b.group === "phoenixfire" && b.kind === "dot" && b.value === 2), true);
   void phx;
 }
+{
+  const w = world();
+  const phx = spawn(w, "hphx", C, C, 0, 0);
+  const dryad = spawn(w, "edry", C + 300, C, 1, 1);
+  dryad.speed = 0;
+  const hp0 = dryad.hp;
+  let thrown = 0;
+  for (let t = 0; t < 2; t += DT) { w.tick(DT); thrown += w.drainSpawnedProjectiles().filter((p) => /phoenix/i.test(p.art)).length; }
+  check("a magic-immune Dryad is never thrown at", [dryad.magicImmune, thrown, dryad.hp, dryad.buffs.some((b) => b.group === "phoenixfire")], [true, 0, hp0, false]);
+  const foot = spawn(w, "hfoo", C + 450, C, 1, 1);
+  foot.speed = 0;
+  run(w, 1.5);
+  check("…and a Footman standing behind her still burns", foot.buffs.some((b) => b.group === "phoenixfire"), true);
+  void phx;
+}
 
 console.log("\nMana Flare (Amfl): an enemy cast inside 750 costs its caster mana × 3, up to 90");
 {
@@ -169,11 +184,23 @@ console.log("\nMana Flare (Amfl): an enemy cast inside 750 costs its caster mana
   run(w, 1.5);
   check("…and she channels it", [dragon.order, dragon.pendingCast?.code], ["cast", "Amfl"]);
   const before = sorc.hp;
+  w.drainSpellLightnings();
+  w.drainSpellEffects();
   check("the Sorceress casts Slow beside her", w.issueCast(sorc.id, "Aslo", victim.id), true);
   run(w, 2);
+  const bolts = w.drainSpellLightnings();
+  check("one bolt, from the middle of the dragon and not her muzzle (launchY 70)", bolts.map((b) => [Math.round(b.sx), Math.round(b.sy)]), [[Math.round(dragon.x), Math.round(dragon.y)]]);
+  const boom = w.drainSpellEffects().filter((e) => /ManaFlareBoltImpact/i.test(e.art));
+  check("…and its thunder on the caster, the model's own sound event ([Bmfa] Specialart)", boom.map((e) => [e.targetId, e.anim, e.events]), [[sorc.id, "stand", true]]);
   const slowCost = ABILITIES.get("Aslo").levelData[0].cost; // 50
   check(`Slow (${slowCost} mana) cost the Sorceress min(${slowCost}×3, 90)`, Math.round(before - sorc.hp), Math.min(slowCost * 3, 90));
+  const flare = dragon.abilities.find((a) => a.code === "Amfl");
+  const [cd, mana] = [flare.cooldownLeft, dragon.mana];
+  check("the button still answers under its own cooldown", [cd > 0, w.castUseError(dragon.id, "Amfl")], [true, null]);
   w.issueCast(dragon.id, "Amfl", 0, dragon.x, dragon.y);
+  check("…and putting it out costs nothing and leaves the cooldown running", [flare.cooldownLeft, dragon.mana], [cd, mana]);
+  w.tick(DT);
+  check("…but lighting it again has to wait", w.castUseError(dragon.id, "Amfl"), "Cooldown");
   check("pressing it again puts the flare out", dragon.order === "cast" && dragon.pendingCast?.code === "Amfl", false);
   // …where MiscGame's `CanDeactivateManaFlare` allows it: 1 in melee since 2.0.2 (the patch
   // chain), 0 in 1.30.4's file and in every custom set (issue #444).
@@ -183,9 +210,48 @@ console.log("\nMana Flare (Amfl): an enemy cast inside 750 costs its caster mana
   dragon.mana = Math.max(dragon.mana, 100);
   check("the flare lights again", w.issueCast(dragon.id, "Amfl", 0, dragon.x, dragon.y), true);
   run(w, 1.5);
+  check("on a custom map the cooldown refuses the press", w.castUseError(dragon.id, "Amfl"), "Cooldown");
   check("on a custom map the second press is refused (CanDeactivateManaFlare 0)", w.issueCast(dragon.id, "Amfl", 0, dragon.x, dragon.y), false);
   check("…and the flare burns on", dragon.order === "cast" && dragon.pendingCast?.code === "Amfl", true);
   E.setMapDataSet("melee");
+}
+
+console.log("\nPhase Shift (Apsh): on from birth, and set off by a blow");
+{
+  const w = world();
+  const dragon = spawn(w, "efdr", C, C, 0, 0);
+  const foe = spawn(w, "earc", C + 300, C, 1, 1);
+  for (const u of [dragon, foe]) u.weapons = [];
+  const shift = dragon.abilities.find((a) => a.code === "Apsh");
+  const row = ABILITIES.get("Apsh").levelData[0];
+  const gone = () => dragon.buffs.some((b) => b.group === "Apsh");
+  check("a Faerie Dragon is born with it on autocast ([efdr] auto=Apsh)", shift.autocastOn, true);
+  run(w, 3);
+  check("standing about sets nothing off", gone(), false);
+  const [hp, mana] = [dragon.hp, dragon.mana];
+  w.landDamage(dragon, 20, foe.id);
+  w.tick(DT);
+  check("the blow that sets it off lands, and she is gone", [dragon.hp < hp, gone(), dragon.invulnerable], [true, true, true]);
+  check("…for the row's mana and cooldown", [Math.round(mana - dragon.mana), shift.cooldownLeft > row.cooldown - 0.2], [row.cost, true]);
+  const hp1 = dragon.hp;
+  w.landDamage(dragon, 20, foe.id);
+  check("the next one finds nobody", dragon.hp, hp1);
+  run(w, row.duration + 0.2);
+  check("she is back after Dur1", [gone(), dragon.invulnerable, dragon.stunned], [false, false, false]);
+  w.landDamage(dragon, 5, foe.id);
+  w.tick(DT);
+  check("…and does not shift again inside the cooldown", gone(), false);
+  run(w, row.cooldown);
+  w.issueCast(dragon.id, "Amfl", 0, dragon.x, dragon.y);
+  run(w, 1.5);
+  w.landDamage(dragon, 5, foe.id);
+  w.tick(DT);
+  check("nor out of a Mana Flare, which burns on", [gone(), dragon.order, dragon.pendingCast?.code], [false, "cast", "Amfl"]);
+  w.stop(dragon.id);
+  w.toggleAutocast(dragon.id, "Apsh");
+  w.landDamage(dragon, 5, foe.id);
+  w.tick(DT);
+  check("nor with the autocast switched off", [shift.autocastOn, gone()], [false, false]);
 }
 
 console.log("\nWar Club (Agra): a tree comes out, slot 1 (siege) in hand for DataE strikes");

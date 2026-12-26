@@ -59,6 +59,28 @@ console.log("a magic weapon and a magic-immune target");
   check("…and she takes nothing", dryad.hp, 1000);
 }
 
+// The refusal the player hears, [Errors] `Immunetomagic` "That unit is immune to magic." — a
+// Phoenix told to attack a Phoenix of its own side used to be given an attack-MOVE instead.
+console.log("the Attack command says why");
+{
+  const w = new SimWorld(grid(), 1);
+  const a = addUnit(w, 1, 0, 1000, 1000, [weapon("magic", { ranged: true, range: 600 })]);
+  const b = addUnit(w, 2, 0, 1300, 1000, [weapon("magic", { ranged: true, range: 600 })]);
+  const foot = addUnit(w, 3, 0, 1000, 1100, [weapon("normal", { targets: ["ground"] })]);
+  b.targetedAs = "air"; b.flying = true;
+  check("before the immunity: nothing to say", w.attackRefusal(a.id, b.id, true), null);
+  immune(b);
+  run(w, 0.1);
+  check("a forced attack on an immune ally is refused", w.issueAttack(a.id, b.id, true, true), false);
+  check("…with the game's own line", w.attackRefusal(a.id, b.id, true), "Immunetomagic");
+  check("a ground-only weapon hears about the flyer instead", w.attackRefusal(foot.id, b.id, true), "Noair");
+  const enemy = addUnit(w, 4, 1, 1200, 1200, []);
+  immune(enemy);
+  run(w, 0.1);
+  check("a right-click on an immune enemy hears it too", w.attackRefusal(a.id, enemy.id), "Immunetomagic");
+  check("…and a normal weapon hears nothing", w.attackRefusal(foot.id, enemy.id), null);
+}
+
 console.log("a NORMAL weapon still hits her");
 {
   const w = new SimWorld(grid(), 1);

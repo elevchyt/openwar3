@@ -513,8 +513,9 @@ export interface HudDriver {
    *  page). The gamepad's selector starts over when it turns (issue #162). */
   cardPage(): string;
   /** Run a command-card button by id. `clicked`: the card already played the button's click
-   *  at the PRESS (`commandClick`), so the release must not play it a second time. */
-  runCommand(id: string, clicked?: boolean): void;
+   *  at the PRESS (`commandClick`), so the release must not play it a second time. `queued`:
+   *  Shift was held — Stop and Hold Position go behind the units' orders instead of replacing them. */
+  runCommand(id: string, clicked?: boolean, queued?: boolean): void;
   /** The command card's button click — UISounds.slk `InterfaceClick`, Sound\Interface\MouseClick1.wav —
    *  played the moment a mouse button goes DOWN on a command button, whatever the button is
    *  (save a `silent` one). */
@@ -2485,7 +2486,7 @@ export class GameHud {
       const slot = gridCommandSlot(e.code);
       if (slot < 0) return;
       const c = this.driver.commandCard().find((b) => b.row * 4 + b.col === slot && !b.disabled && !b.passive);
-      if (c) this.pressCard(c);
+      if (c) this.pressCard(c, e.shiftKey);
       return;
     }
     // Trigger the command whose hotkey matches the pressed key. A passive isn't a
@@ -2494,12 +2495,12 @@ export class GameHud {
     // either). One you merely can't afford DOES answer its key — and gets told why.
     const key = e.key.toUpperCase();
     const cmd = this.driver.commandCard().find((c) => c.hotkey === key && !c.disabled && !c.passive);
-    if (cmd) this.pressCard(cmd);
+    if (cmd) this.pressCard(cmd, e.shiftKey);
   };
 
   /** Run a card button off its hotkey. */
-  private pressCard(c: CommandButton): void {
-    this.driver.runCommand(c.id);
+  private pressCard(c: CommandButton, queued: boolean): void {
+    this.driver.runCommand(c.id, false, queued);
   }
 
   /** Reflect the armed order state on the body (crosshair cursor). */
@@ -4584,7 +4585,7 @@ export class GameHud {
       const inert = c.passive || c.disabled;
       onPress(
         btn,
-        inert ? null : () => this.driver.runCommand(c.id, true),
+        inert ? null : (e) => this.driver.runCommand(c.id, true, e.shiftKey),
         inert || !c.altId ? null : () => this.driver.runCommand(c.altId!, true),
         // A button clicks the moment it is pressed — a passive and a greyed one included, which
         // take no order but are still a button the player pressed (the developer's rule), save a

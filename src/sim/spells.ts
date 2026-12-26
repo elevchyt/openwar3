@@ -16,6 +16,9 @@ import type { SimUnit, SimBuff, BuffKind, ClaimedCorpse, CorpseClaim, EffectAnim
 // effect is delivered instantly or by a travelling missile is decided by the
 // caller (world.ts, from the ability's missileArt) — the handler is the same.
 
+/** The buffs of a Phase Shift (`Apsh`): who wears them is out of existence, and not drawn. */
+export const PHASE_SHIFT_GROUP = "Apsh";
+
 /** What a handler can do to the world. Implemented by SimWorld. */
 /** The two things a one-shot effect may ask for beyond where and how long: `sound` plays the
  *  WAV that ships beside the model (a Death Coil's `DeathCoilSpecialArt1.wav` — the renderer
@@ -3992,16 +3995,21 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     api.emitLightning(def.lightning[flavour] ?? def.lightning[0] ?? "", caster, t, d0, 0, drainTag(caster.id));
   },
 
-  // Phase Shift (`Apsh`, the Faerie Dragon's) — the caster shifts out of existence for `Dur1`
-  // (0.75s): untouchable, and doing nothing itself, wearing `[Apsh] Specialart =
-  // …\FaerieDragonInvis\FaerieDragon_Invis.mdl`. Pressed by hand here; the stock dragon's
-  // shift-when-struck autocast is not modelled. DotA's Puck casts it as a plain button.
+  // Phase Shift (`Apsh`, the Faerie Dragon's) — the caster shifts out of existence for `Dur1`:
+  // untouchable, and doing nothing itself, wearing `[Apsh] Specialart =
+  // …\FaerieDragonInvis\FaerieDragon_Invis.mdl`. Pressed by hand (DotA's Puck), or by the blow
+  // that has just landed while its autocast is on (SimWorld.tickStruckShifts).
+  //
+  // Off the developer's recording of the original (2026-12-26), a dragon struck twice: the BODY is
+  // gone at once and only her bar is left over the sparkle (RtsController.ghostTarget), and as she
+  // comes back the same burst goes off once more — on the SPOT, left behind when she flies on.
   Apsh: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     const d0 = lvl.duration || 0.75;
     if (def.specialArt) api.emitEffect(def.specialArt, caster.x, caster.y, caster.id, d0, def.specialAttach);
-    api.applyBuff(caster, { kind: "invuln", group: "Apsh", timeLeft: d0, sourceId: caster.id });
-    api.applyBuff(caster, { kind: "stun", group: "Apsh", timeLeft: d0, sourceId: caster.id });
+    if (def.specialArt) api.emitEffect(def.specialArt, caster.x, caster.y, 0, 0, undefined, { delay: d0, z: caster.flyHeight });
+    api.applyBuff(caster, { kind: "invuln", group: PHASE_SHIFT_GROUP, timeLeft: d0, sourceId: caster.id });
+    api.applyBuff(caster, { kind: "stun", group: PHASE_SHIFT_GROUP, timeLeft: d0, sourceId: caster.id });
   },
 
   // Magic Leash / Aerial Shackles (`Amls`) — a CHANNEL that holds its target where it is: it
@@ -5176,7 +5184,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   //   DataA "Initial Damage" 20     DataB "Damage Per Second" 2     Dur1 10 / HeroDur1 7
   Apxf: (api, caster, def, rank, ctx) => {
     const t = api.getUnit(ctx.targetId);
-    if (!t || t.hp <= 0) return;
+    if (!t || t.hp <= 0 || t.magicImmune) return; // …immune since it was thrown: no burn either
     const lvl = lv(def, rank);
     api.spellDamage(t, d(lvl, 0, 20), caster.id);
     const dps = d(lvl, 1, 0);

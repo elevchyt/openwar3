@@ -1,4 +1,4 @@
-import { isOffField, switchesOff, type SimWorld, type SimUnit, type BuildJob, type QueuedOrder } from "../sim/world";
+import { flareLit, isOffField, switchesOff, type SimWorld, type SimUnit, type BuildJob, type QueuedOrder } from "../sim/world";
 import type { UnitRegistry } from "../data/units";
 import type { AbilityRegistry } from "../data/abilities";
 import { isHarvestCode } from "../data/races";
@@ -968,8 +968,11 @@ export class Authority {
       }
       // By the row's ID, not its code: two Channels on one hero answer to two different orders.
       if (def.order === order) {
+        if (ab.code === "Amfl" && flareLit(u)) return true; // "manaflareon", and it is on
         return this.sim.holdCastWhileStunned(unitId, ab.id, targetId, x, y) || this.sim.issueCast(unitId, ab.id, targetId, x, y);
       }
+      // "manaflareoff" puts the flare out, and out it stays (Mana Shield's pair is below).
+      if (ab.code === "Amfl" && def.unOrder === order) return flareLit(u) ? this.sim.issueCast(unitId, ab.id, targetId, x, y) : true;
       // "…on"/"…off" are the autocast toggles (Heal's "autocastoff"/"autocaston").
       if (def.orderOn === order || def.orderOff === order) {
         const want = def.orderOn === order;
@@ -1675,7 +1678,8 @@ export class Authority {
       if (!queued) this.sim.clearQueue(id);
       // Stop is "forget the queue", and in there that is all of it: there is no current order
       // to abort, and a stop left sitting in the queue would only run as a no-op on emerge.
-      return o.kind === "stop" || this.sim.queueOrder(id, o);
+      // (A SHIFT-queued one takes its place behind the orders already there.)
+      return (o.kind === "stop" && !queued) || this.sim.queueOrder(id, o);
     }
     if (queued) return this.sim.queueOrder(id, o);
     // A GROUP order does not break a channel: the Archmage raining Blizzard among the Footmen it

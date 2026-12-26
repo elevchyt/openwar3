@@ -1119,7 +1119,7 @@ from the hero:
 | `Aspb` | Spellbook | a button that opens a page of `spb1`'s abilities, which the unit owns while it has the book (`syncBookAbilities`, `SimAbility.book`, card page `book:<id>`) |
 | `Agho` / `Apiv` | Ghost / Permanent Invisibility | always invisible; an attack or a cast gives it away and it fades back after `Dur1` (`PERMANENT_INVIS`) |
 | `Apig` | Permanent Immolation (Graphic) | the Infernal's `ANpi` burn (`PERMANENT_IMMOLATION`) |
-| `Apsh` | Phase Shift | invulnerable and out of action for `Dur1`, wearing its `Specialart` |
+| `Apsh` | Phase Shift | an autocast a BLOW fires (`tickStruckShifts`), on from birth on the Faerie Dragon: invulnerable, undrawn and out of action for `Dur1`, its `Specialart` where she went and again where she comes back; barred while her Mana Flare burns |
 | `AI**` | item abilities on a unit's OWN list | passives apply as on a carrier (`AIdd` is Elune's Grace's `pierceTaken`/`magicTaken` — Spell Shield); an active item code cast off the list runs the item's effect (`AIct` = the Moonstone's night — Darkness) |
 | `AUfa` `ANbr` `ANpa` `AIha` `AIda` `AIde` `AIsb` `Amgl` `ANic` `ANde` `Aphx` | dummy bases | castable / passive as the stock row aims them; the map's triggers do the effect |
 
@@ -1154,7 +1154,7 @@ unspent and the comment says so.
 | `Apos` | Possession (RoC) | `Aps2` with no hold: the soul leaves at the cast, and the body changes hands where it lands |
 | `ANsu` | Submerge | the morph toggle (DataA ⇄ `UnitID1`) |
 | `Amfl` | Mana Flare | a CHANNEL (+DataE armour); one enemy cast inside `Area1` is answered by ONE dragon, who then waits `Cast1`: the caster and every mana user of his side within `Rng1` pay cost × DataA/DataB, capped DataC/DataD, the splash resisted with the CASTER's resistances, all before the spell goes off (`flareStrike`, `sim-mana-flare-test.cjs`) |
-| `Apxf` | Phoenix Fire | thrown at a nearby enemy every `Cool1`: DataA, then DataB a second for `Dur1`/`HeroDur1` |
+| `Apxf` | Phoenix Fire | thrown at a nearby enemy (never a magic-immune one) every `Cool1`: DataA, then DataB a second for `Dur1`/`HeroDur1` |
 | `Assp` / `Aspd` | Spawn Spiderlings / Spiders / Hydra | DataA of DataB where it died (`deathSpawns`) |
 | `Asac` | Sacrifice | the Acolyte walks INTO the pit (`TARGET_COMES_TO_CASTER`) and is gone; the pit then TRAINS the Shade on its queue for its `bldtm` (Cancel gives the Acolyte back) |
 | `Acoi` / `Adec` | Mount / Dismount | the flyer meets the walker and the pair is `UnitID1`; the rider splits back into DataA + DataB |

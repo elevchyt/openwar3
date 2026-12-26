@@ -228,6 +228,9 @@ export interface BuffDef {
    *  nearly all). Mana Flare's is the one that matters: `[Bmfl] LightningEffect = MFPB` is the
    *  bolt from the Faerie Dragon to the enemy whose cast it punishes. */
   lightning: string;
+  /** `Specialart` — a PROC of the buff's. Read for Mana Flare's: `[Bmfa] Specialart =
+   *  …\ManaFlare\ManaFlareBoltImpact.mdl`, the thunder where the flare's bolt lands. */
+  specialArt: string;
   /** `Missileart` / `Missilespeed` / `Missilearc` — what a buff THROWS: `[BNlm]`'s is a Lava
    *  Spawn's other half on its way out (SimWorld.tickSplit). "" / 0 for nearly all. */
   missileArt: string;
@@ -263,6 +266,7 @@ export function buffDefOf(id: string, { f, s, bareTip }: BuffSource): BuffDef {
     loop: f ? str(f, "Effectsoundlooped") : "",
     suffix: s ? str(s, "EditorSuffix") : "",
     lightning: f ? str(f, "LightningEffect").split(",")[0].trim().toUpperCase() : "",
+    specialArt: f ? mdlPath(str(f, "Specialart").split(",")[0]) : "",
     missileArt: f ? mdlPath(str(f, "Missileart").split(",")[0]) : "",
     missileSpeed: f ? Number(str(f, "Missilespeed")) || 0 : 0,
     missileArc: f ? parseFloat(str(f, "Missilearc").split(",")[0]) || 0 : 0,
@@ -1003,7 +1007,10 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   ANbr: { target: "none" }, // Battle Roar
   ANpa: { target: "unit", autocast: true }, // Parasite (Orderon/Orderoff = autocast)
   Amls: { target: "unit" }, // Magic Leash / Aerial Shackles — a channelled hold (spells.ts)
-  Apsh: { target: "none" }, // Phase Shift — out of existence for Dur1 (spells.ts)
+  // Phase Shift — out of existence for Dur1 (spells.ts). An AUTOCAST (`Orderon=phaseshifton` /
+  // `Orderoff`, "Right-click to deactivate auto-casting."), on from birth because `[efdr] auto = Apsh`
+  // says so. What fires it is a blow, not an idle scan: SimWorld.tickStruckShifts.
+  Apsh: { target: "none", autocast: true },
   // Spellbook — a button that opens a page of the abilities it holds (`bookSpells`); not a cast.
   Aspb: { target: "none" },
   ACrn: { target: "passive" }, // Reincarnation (creep) — the Centaur Khan / Sasquatch / Wendigo row

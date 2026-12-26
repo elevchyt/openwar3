@@ -58,7 +58,7 @@ import { autoArmed, bornSight, type UnitRegistry, type UnitDef } from "../data/u
 import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot, playerSeats, PrimaryAttribute } from "../data/enums";
 import { MELEE, dataNum, gameNum, xpToReachLevel } from "../data/gameplayConstants";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel } from "../data/abilities";
-import { AURA_BUFFS, CHILL_BUFFS } from "../sim/spells";
+import { AURA_BUFFS, CHILL_BUFFS, PHASE_SHIFT_GROUP } from "../sim/spells";
 import { REINCARNATION_BODY, moveDomain } from "../sim/world";
 import { resolveTipRefs } from "../data/tipRefs";
 import { disabledIconPath } from "../data/commandStrings";
@@ -3180,6 +3180,7 @@ export class RtsController {
     const target = this.ghostTarget(e, u);
     const prev = e.fade ?? target;
     const step = ((1 - INVIS_ALPHA) / GHOST_FADE_TIME) * Math.max(0, dt);
+    if (target === 0) return 0; // out of existence, at once (ghostTarget)
     return target >= prev ? target : Math.max(target, prev - step);
   }
 
@@ -3197,6 +3198,11 @@ export class RtsController {
    * does NOT carry is the wait's LENGTH — hence `Entry.fadeSpan`.
    */
   private ghostTarget(e: Entry, u: RenderUnit): number {
+    // PHASE SHIFTED: not faded but gone. The bar stays up over the sparkle, as in the original.
+    if (u.buffs.some((b) => b.group === PHASE_SHIFT_GROUP)) {
+      e.fadeSpan = 0;
+      return 0;
+    }
     if (u.ethereal || u.invisible) {
       e.fadeSpan = 0;
       return INVIS_ALPHA;
@@ -9353,14 +9359,17 @@ export class RtsController {
     return false;
   }
 
-  /** Say why an attack order nobody took was refused, when the sim has a line for it. Two
-   *  exist: the TOWER's — it cannot walk to what you pointed at, so a target outside its range
-   *  answers "Target is outside range." rather than eating the click — and the INVULNERABLE
-   *  target's, which only a deliberate Attack command hears (`commanded`; see attackRefusal).
+  /** Say why an attack order nobody took was refused, when the sim has a line for it: the
+   *  TOWER's — it cannot walk to what you pointed at, so a target outside its range answers
+   *  "Target is outside range." rather than eating the click — the target's KIND or its Spell
+   *  Immunity against a magic attack (a Phoenix on a Phoenix), and the INVULNERABLE target's,
+   *  which only a deliberate Attack command hears (`commanded`; see attackRefusal). The target
+   *  itself may be in the selection and is not asked: it sat the order out.
    *  Only consulted once the order has already failed for everyone, so a mixed selection that
    *  DID attack never hears it. Returns whether something was said. */
   private refuseAttackTarget(targetId: number, commanded = false): boolean {
     for (const id of this.orderees) {
+      if (id === targetId) continue;
       const err = this.sim.attackRefusal(id, targetId, commanded);
       if (err) {
         this.refuseOrder(err);
@@ -9672,9 +9681,12 @@ export class RtsController {
    *
    *  Through `order()` like Hold, for the same Phase C reason (docs/multiplayer.md).
    *  `issueOrder` does the queue-clearing itself, and exempts stop from the cast-lock guard
-   *  so it keeps its one special power: aborting a wind-up that has started but not fired. */
-  stopSelected(): void {
-    for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "stop" }, queued: false });
+   *  so it keeps its one special power: aborting a wind-up that has started but not fired.
+   *
+   *  `queued` (Shift held) does none of that: the Stop goes on the END of the queue, as every
+   *  other shift-order does, and the unit stands down once it has finished what is before it. */
+  stopSelected(queued = false): void {
+    for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "stop" }, queued });
   }
 
   /** Hold Position on the selection: each unit plants where it stands and attacks
@@ -9687,9 +9699,11 @@ export class RtsController {
    *  `issueOrder` clears the queue itself, so the only thing lost is the hand-rolled
    *  `clearQueue` — and losing it fixes a bug: it used to drop a channeling unit's queue
    *  for a Hold that `issueHold`'s own castLocked guard then refused ("don't even drop the
-   *  queue for an ignored order", world.ts). */
-  holdSelected(): void {
-    for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "hold" }, queued: false });
+   *  queue for an ignored order", world.ts).
+   *
+   *  `queued` (Shift held): planted where its queue leaves it — walk there, THEN hold. */
+  holdSelected(queued = false): void {
+    for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "hold" }, queued });
   }
 
   /** Order the selected workers to repair a damaged friendly building or mechanical unit —

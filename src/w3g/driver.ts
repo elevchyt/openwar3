@@ -323,7 +323,7 @@ export class ReplayDriver {
       case "holdposition":
         return this.give(seat, units.map((u) => ({ c: "order", unitId: u.id, order: { kind: "hold" }, queued })), "hold");
       case "stop":
-        return this.give(seat, units.map((u) => ({ c: "order", unitId: u.id, order: { kind: "stop" }, queued: false })), "stop");
+        return this.give(seat, units.map((u) => ({ c: "order", unitId: u.id, order: { kind: "stop" }, queued })), "stop");
       case "setrally": {
         const t = this.target(o);
         return this.give(seat, units.filter((u) => this.host.sim.acceptsRally(u.id)).map((u) => this.rally(u, t)), "setrally");

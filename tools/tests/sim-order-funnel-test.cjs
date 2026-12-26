@@ -116,6 +116,40 @@ console.log("hold still dispatches out of the shift-queue");
   check("unit is holding", u.order, "hold");
 }
 
+console.log("SHIFT-queued, Stop and Hold Position wait their turn");
+{
+  const w = new SimWorld(new PathingGrid({ width: 64, height: 64, flags: new Uint8Array(64 * 64) }, [0, 0]), 1, { get: () => undefined });
+  const add = (id, x, worker = null) => w.add({
+    id, owner: 0, team: 0, typeId: "unit", x, y: 400, facing: 0, hp: 420, maxHp: 420, mana: 0, maxMana: 0,
+    speed: 270, turnRate: 6, radius: 16, armor: 0, armorType: "medium", sightDay: 1400, sightNight: 800,
+    flying: false, flyHeight: 0, race: "human", moveType: "foot", targetedAs: "ground", worker,
+    depotGold: false, depotLumber: false, castPoint: 0, castBackswing: 0, weapons: [],
+  });
+  const run = (s) => { for (let i = 0; i < s * 60; i++) w.tick(1 / 60); };
+  for (const [kind, ends] of [["hold", "hold"], ["stop", "idle"]]) {
+    const u = add(kind === "hold" ? 1 : 2, kind === "hold" ? 300 : 700);
+    w.issueOrder(u.id, { kind: "move", x: u.x, y: 1000 });
+    w.queueOrder(u.id, { kind });
+    run(0.5);
+    check(`${kind}: the walk goes on`, [u.order, u.orderQueue.length], ["move", 1]);
+    run(4);
+    check(`${kind}: it is carried out where the walk ends`, [u.order, u.orderQueue.length, Math.abs(u.y - 1000) < 40], [ends, 0, true]);
+  }
+  // A patrol never ends by itself; a Stop queued behind it is what ends it.
+  const p = add(3, 1100);
+  w.issueOrder(p.id, { kind: "patrol", x: 1100, y: 900 });
+  w.queueOrder(p.id, { kind: "stop" });
+  run(4);
+  check("stop ends a patrol at the point it was walking to", [p.order, p.orderQueue.length, Math.abs(p.y - 900) < 40], ["idle", 0, true]);
+  // …and a worker told to walk somewhere and stop does not go back to its trees.
+  for (const kind of ["stop", "hold"]) {
+    const g = add(kind === "stop" ? 4 : 5, 1500, { gold: true, lumber: true });
+    g.orderQueue.push({ kind: "harvest", res: "lumber", nodeId: 1, resume: true });
+    w.queueOrder(g.id, { kind });
+    check(`${kind} replaces the job a worker would have gone back to`, g.orderQueue.map((o) => o.kind), [kind]);
+  }
+}
+
 console.log("a finished training names its OWNER (playtest bug 4)");
 {
   // The renderer's drain used to spawn every completed training as the MACHINE's localPlayer
