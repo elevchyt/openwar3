@@ -606,6 +606,9 @@ const SPELL_SOUND_ART: Record<string, (d: AbilityDef) => string[]> = {
   // outright so the buff row's StarfallTarget (whose event is the per-impact Rain of Fire
   // crash) can never be the one the chain finds first.
   AEsf: (d) => [d.fxArt],
+  // Slow: everything but the buff's model, whose sound is heard on the slowed unit as the buff
+  // lands (spells.ts `slow`) — or a map's Slow with no Casterart would say it twice.
+  Aslo: (d) => [d.targetArt, d.casterArt, d.specialArt, d.effectArt],
 };
 // The looping bed a channelled area field lays down for as long as it runs. This is DATA,
 // not a hardcode: the label rides on the field (SpellFieldInit.loopSound), taken from the
@@ -21085,6 +21088,11 @@ export class MapViewerScene {
           const x = t ? t.x : fx.x;
           const y = t ? t.y : fx.y;
           const z = this.rts!.floorAt(x, y);
+          // The Birth sound of a model the unit already wears (SimSpellEffect.soundOnly).
+          if (fx.soundOnly) {
+            this.sounds?.playModelBirthSound(fx.art, { x, y, z });
+            continue;
+          }
           // …and it FOLLOWS that unit for as long as it plays: `fx.z` is then a local height
           // above the unit's feet rather than above the ground it was cast on (followedFxPos).
           void this.spawnEffect(fx.art, x, y, z + (fx.z || 0), fx.life ?? 2, fx.anim, t ? fx.targetId : 0, fx.z || 0, fx.attach, fx.key);

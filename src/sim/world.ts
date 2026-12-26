@@ -5102,6 +5102,9 @@ export interface SimSpellEffect {
    *  its four `SNDXAFL1..4` (AnimLookups → Flare1..4 → FlareTarget1..4.wav) are parked at
    *  33, 1100, 2467 and 3467 ms of its one Birth, the flare's whistle, pop and burn. */
   events?: boolean;
+  /** HEARD and not drawn: `art` is a model the target already wears (a buff's), and only the
+   *  `SND` event of its Birth is played here, on the unit. See spells.ts `slow`. */
+  soundOnly?: boolean;
   /** Names this effect so it can be ended early: a later entry with the same `key` and `end` set
    *  (it carries no art and plays nothing) runs the model's Death. A Sentinel's owl, which a
    *  dispel takes off its tree (SimWorld.dispelTrees). */
@@ -26612,7 +26615,7 @@ export class SimWorld {
     },
     emitEffect: (art, x, y, targetId, life, attach, opts) => {
       if (!art) return;
-      const fx: SimSpellEffect = { art, x, y, targetId, z: opts?.z ?? 0, life, ...(attach?.length ? { attach } : {}), ...(opts?.sound ? { sound: true } : {}), ...(opts?.anim ? { anim: opts.anim } : {}), ...(opts?.global ? { global: true } : {}), ...(opts?.events ? { events: true } : {}), ...(opts?.key ? { key: opts.key } : {}) };
+      const fx: SimSpellEffect = { art, x, y, targetId, z: opts?.z ?? 0, life, ...(attach?.length ? { attach } : {}), ...(opts?.sound ? { sound: true } : {}), ...(opts?.anim ? { anim: opts.anim } : {}), ...(opts?.global ? { global: true } : {}), ...(opts?.events ? { events: true } : {}), ...(opts?.soundOnly ? { soundOnly: true } : {}), ...(opts?.key ? { key: opts.key } : {}) };
       if (opts?.delay && opts.delay > 0) this.delayedEffects.push({ t: opts.delay, fx });
       else this.spellEffects.push(fx);
     },

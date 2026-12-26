@@ -312,6 +312,12 @@ Most abilities carry no `Effectsound` and sound themselves off their effect mode
 `Effectsound` is a **label** into `UI\SoundInfo\AbilitySounds.slk`, never a path.
 `Effectsoundlooped` (the drains carry `SiphonManaLoop`) is a bed that plays for a channel.
 
+The cast plays ONE sound: the first of the row's models that has one. A spell with a second on
+its buff's model has to ask for it. Slow is that: `SlowCaster.mdx` parks `SNDXASLC`
+(SorceressCastAttack1.wav, the cast) and `[Bslo]`'s `slowtarget.mdx` parks `SNDXASLO`
+(SlowTarget.wav, on the slowed unit), so its handler emits the worn model with `soundOnly`: heard
+at the target, not drawn a second time.
+
 A bed is never the cast's sound too. The last guess for a cast sound is "whatever WAV lies in the
 effect's folder", and Cloud's folder holds only `CloudOfFogLoop1.wav`, so it opened with a full
 copy of its own bed over the bed (`playSpellSound`'s `bed`). Only a FIELD's bed is

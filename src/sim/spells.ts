@@ -32,6 +32,8 @@ export interface EffectOpts {
   global?: boolean;
   /** Fire the model's own SND events as its clip passes them — see SimSpellEffect.events. */
   events?: boolean;
+  /** Heard and not drawn: a model the target already wears — see SimSpellEffect.soundOnly. */
+  soundOnly?: boolean;
   /** Seconds before the effect is played at all (a flare's `Fla2` "Effect Delay"). */
   delay?: number;
   /** Height above the ground it is played at (Sentinel's owl, `DataC` "Hovering Height"). */
@@ -1783,6 +1785,13 @@ const slow: Handler = (api, caster, def, rank, ctx) => {
   if (!t || !api.hostile(caster, t)) return;
   const lvl = def.levelData[rank - 1];
   api.applyBuff(t, { kind: "slow", group: "slow", timeLeft: dur(lvl, t) || 15, sourceId: caster.id, value: d(lvl, 0, 0.35), value2: d(lvl, 1, 0.35), ...fx(def) });
+  // TWO sounds, one a model: `[Aslo] Casterart` SlowCaster.mdx carries `SNDXASLC`
+  // (SorceressCastAttack1.wav), which the cast itself plays, and `[Bslo] Targetart`
+  // slowtarget.mdx carries `SNDXASLO` (AnimLookups → "Slow" → SlowTarget.wav) on the first
+  // frame of its Birth: the slow taking hold, heard on the unit. The cast-sound chain stops at
+  // the first model that sounds, so the second is asked for here. Only if the buff was taken.
+  const worn = fx(def).art;
+  if (worn && t.buffs.some((b) => b.kind === "slow" && b.group === "slow")) api.emitEffect(worn, t.x, t.y, t.id, 0, undefined, { soundOnly: true });
 };
 
 /** Storm Bolt's shape, shared with the creeps' Hurl Boulder (see the `AHtb`/`ACtb` rows). */
