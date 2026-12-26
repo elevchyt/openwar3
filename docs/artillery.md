@@ -212,6 +212,13 @@ disjoint). Who has the command is `groundWeapon`: the first enabled artillery sl
 `showUI`. The button is on MOBILE units only (the Cannon Tower's card has none, as the hotkey
 catalogue already says).
 
+Armed, it is aimed like an area spell: the player's race's `PlacementCursor` (war3skins.txt →
+`SpellAreaOfEffect*.blp`) under the cursor, as wide as the slot's OUTERMOST ring (`Qarea`: 200 on
+a Mortar Team, 150 on the other three in 1.30.4 — the ring Warsmash draws too), and everything the shell would
+catch lit green. Who that is comes off the burst's own rule (`burstCatches`, through
+`RtsController.armedAoe().shell`), so your own Footmen light up, a flyer does not, and trees do
+where `splashTargs` names them.
+
 The Attack command pointed at a TREE by a unit whose only tree-capable weapon is its artillery
 (a Mortar Team's `targs1` names `tree`) becomes Attack Ground at the trunk, ending when the tree
 does (`treeId`).
@@ -222,7 +229,8 @@ without it); `GetUnitCurrentOrder` answers `attackground` (851984).
 ## Tests
 
 `tools/tests/sim-artillery-test.cjs` pins the arc (a spell missile's too), the thrown fields, friendly fire, the `enemy` exception, a missed shell's burst, splatter,
-dodging, Attack Ground (at a spot, from out of range, at a tree) and the dead zone.
+dodging, Attack Ground (at a spot, from out of range, at a tree, and that its green preview is
+exactly who the shell then hurts) and the dead zone.
 
 `tools/tests/sim-bounce-test.cjs` pins the bounce: the count, the halving, `ratc`, the reach, the
 allegiance and the 2.0.3 filter.

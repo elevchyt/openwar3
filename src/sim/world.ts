@@ -14348,6 +14348,35 @@ export class SimWorld {
     return null;
   }
 
+  /** The circle an ATTACK GROUND shot of `u`'s is aimed with: the slot's OUTERMOST ring
+   *  (`Qarea` on every stock row — 200 on a Mortar Team, 150 on the other three), which is as far
+   *  out as the shell still hurts anything. 0 with no such weapon, or one that states no rings. */
+  groundShellRadius(u: SimUnit): number {
+    const w = this.groundWeapon(u);
+    return w ? Math.max(w.areaFull, w.areaHalf, w.areaQuarter) : 0;
+  }
+
+  /** Who a shell of `u`'s would catch if it burst at (x, y) this instant — asked of the burst's
+   *  own rule (`burstCatches`), so the green preview under an armed Attack Ground is exactly what
+   *  the shell does: the thrower's own army lights up, a flyer never. */
+  groundShellTargets(u: SimUnit, x: number, y: number): number[] {
+    const w = this.groundWeapon(u);
+    if (!w) return [];
+    const rings = this.splashRings(w);
+    const out: number[] = [];
+    for (const t of this.units.values()) {
+      if (ringShare(rings, Math.hypot(t.x - x, t.y - y) - t.radius) > 0 && this.burstCatches(u, t, rings.targets)) out.push(t.id);
+    }
+    return out;
+  }
+
+  /** …and the trees it would take a share off (`shellTrees`: to the trunk's edge), when the
+   *  slot's `splashTargs` names them. The Glaive Thrower's first slot does not. */
+  groundShellTrees(u: SimUnit, x: number, y: number): SimTree[] {
+    const w = this.groundWeapon(u);
+    return w?.splashTargets.includes("tree") ? this.treesInArea(x, y, this.groundShellRadius(u) + TREE_RADIUS) : [];
+  }
+
   /** How far inside its own reach a weapon may NOT fire — UnitWeapons `minRange`, the siege
    *  four's 250 (see SimWeapon.minRange). Only a weapon that THROWS something has one: the
    *  Corrupted Ancient Protector (`ncap`) states 200 beside a 128-reach melee slot and a 700
@@ -31395,11 +31424,7 @@ export class SimWorld {
     let nearest: SimUnit | undefined;
     for (const t of this.units.values()) {
       if (t.id === opts.skipId) continue;
-      if (t.hp <= 0 || t.invulnerable || t.hidden || isOffField(t)) continue; // nobody there to hit
-      if (t.id !== opts.aimedId) {
-        if (a.targets.length && !a.targets.includes(targetKeyOf(t))) continue;
-        if (!this.splashAdmits(source, t, a.targets)) continue;
-      }
+      if (!this.burstCatches(source, t, a.targets, t.id === opts.aimedId)) continue;
       const gap = Math.hypot(t.x - x, t.y - y) - t.radius;
       // The outer rings' shares are the SLOT's own — a Mortar Team's "half" ring is 0.4 and
       // its "quarter" ring 0.1. Only a row that states neither takes the names literally.
@@ -31537,6 +31562,16 @@ export class SimWorld {
   /** The unit Transmute is melting this instant, so `kill` retires it with no Death clip and
    *  no corpse (transmuteInternal). 0 the rest of the time. */
   private meltId = 0;
+
+  /** Can a burst of `source`'s whose `splashTargs` is `flags` strike `t` at all, wherever in the
+   *  rings it stands: there to be hit, and of a KIND and an ALLEGIANCE the list admits — which
+   *  the body the shot was AIMED at need not be (applyAreaSplash). */
+  private burstCatches(source: SimUnit, t: SimUnit, flags: string[], aimed = false): boolean {
+    if (t.hp <= 0 || t.invulnerable || t.hidden || isOffField(t)) return false; // nobody there to hit
+    if (aimed) return true;
+    if (flags.length && !flags.includes(targetKeyOf(t))) return false;
+    return this.splashAdmits(source, t, flags);
+  }
 
   /** May a burst whose `splashTargs` is `flags` catch `t`, by ALLEGIANCE? No allegiance word
    *  at all — the whole siege roster — is everybody, the shooter's own side included; the

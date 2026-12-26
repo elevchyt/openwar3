@@ -753,7 +753,8 @@ const CANCEL_FX: Record<PlayableRace, string> = {
 
 // WC3's real ground indicator for a point-target area spell (Blizzard, Flame Strike,
 // …), painted under the cursor while the ability is armed (issue #20). One texture per
-// caster race — the game colour-codes the ring by race (all four verified in War3.mpq).
+// player's race — the game colour-codes the ring by race: `UI\war3skins.txt` `PlacementCursor`,
+// one row in each race's section. ATTACK GROUND is aimed with the same one.
 const AOE_SPLAT_TEXTURE: Record<PlayableRace, string> = {
   human: "ReplaceableTextures\\Selection\\SpellAreaOfEffect.blp",
   nightelf: "ReplaceableTextures\\Selection\\SpellAreaOfEffect_NE.blp",
@@ -13059,8 +13060,8 @@ export class MapViewerScene {
 
   /** AoE cast indicator at the cursor while a point-target area spell (Blizzard,
    *  Flame Strike, …) or an area-aimed ITEM (the Staff of Negation, the Staff of Silence,
-   *  the Wand of Negation) is armed — WC3's real per-race SpellAreaOfEffect ground splat,
-   *  sized to the ability's area of effect (issue #20). Painted through the ubersplat
+   *  the Wand of Negation) or a siege unit's ATTACK GROUND is armed — WC3's real per-race
+   *  SpellAreaOfEffect ground splat, sized to the area it covers (issue #20). Painted through the ubersplat
    *  overlay so it's genuinely coplanar with the terrain (flats, slopes, ramps). The
    *  units the spell would hit are green-tinted (rts.setAoeHighlight) so the player
    *  sees its valid targets — friendly fire included — before clicking. */

@@ -8177,14 +8177,25 @@ export class RtsController {
   armedItem: { slot: number; mode: "usepoint" | "useunit" | "move"; abilityId?: string; area?: number; /** Shift was held at the inventory right-click that armed a "move" (moveInventorySlot) */ queued?: boolean } | null = null;
 
   /** The AoE aim currently armed — the circle's radius and the `targs1` that says who it
-   *  would catch — for a SPELL or an ITEM alike, or null when nothing area-shaped is armed.
+   *  would catch — for a SPELL, an ITEM or ATTACK GROUND alike, or null when nothing
+   *  area-shaped is armed.
    *
    *  One accessor because it answers one question, and every piece of AoE aiming feedback
    *  asks it: the `SpellAreaOfEffect` ground splat, the green tint on the units the cast
    *  would hit, and the green tree highlight. It used to read `armedCast` directly, which
    *  is why an item aimed at an area — a Staff of Negation is "Dispels all magical effects
-   *  in a target area" (`ItemStrings [sneg]`) — armed with none of it. */
-  armedAoe(): { area: number; flags: string[]; ward: boolean } | null {
+   *  in a target area" (`ItemStrings [sneg]`) — armed with none of it.
+   *
+   *  ATTACK GROUND is aimed the same way in the original, though it is an order and has no
+   *  ability row: its area is the WEAPON's, out to the last ring a shell still hurts in
+   *  (SimWorld.groundShellRadius; Warsmash's MeleeUI draws the same ring), and `shell` is the
+   *  gun, whose own burst says who it would catch. */
+  armedAoe(): { area: number; flags: string[]; ward: boolean; shell?: SimUnit } | null {
+    if (this.orderMode === "attackground") {
+      const gun = this.groundGun();
+      const area = gun ? this.sim.groundShellRadius(gun) : 0;
+      return gun && area > 0 ? { area, flags: [], ward: false, shell: gun } : null;
+    }
     const cast = this.armedCast;
     if (cast?.target === "point" && cast.area) return this.aoeOf(this.abilityDefByCode(cast.code), cast.area);
     const item = this.orderMode === "item" ? this.armedItem : null;
@@ -8358,11 +8369,17 @@ export class RtsController {
    *  Tab to the artillery and the button is there; a press still reaches every gun in the
    *  selection (groundAttackAt). */
   selectionCanAttackGround(): boolean {
+    return this.groundGun() !== null;
+  }
+
+  /** The gun the card's Attack Ground speaks for: the first of the focused sub-group that has
+   *  the command. A sub-group is one type, so its rings are everybody's in it. */
+  private groundGun(): SimUnit | null {
     for (const id of this.focusedGroupIds()) {
       const u = this.sim.units.get(id);
-      if (u && !u.ward && !u.building && this.sim.groundWeapon(u)) return true;
+      if (u && !u.ward && !u.building && this.sim.groundWeapon(u)) return u;
     }
-    return false;
+    return null;
   }
 
   /** ATTACK GROUND at a world point for every orderee that has the command
@@ -10522,10 +10539,11 @@ export class RtsController {
    *  — its valid targets, so the renderer can green-tint their meshes while aiming
    *  (issue #20). Delegates to the sim's own area-effect predicate (targs1), so the
    *  highlight matches who the cast actually hits, friendly fire included. Empty
-   *  unless a point-target spell with an area is armed. */
+   *  unless a point-target spell with an area (or Attack Ground) is armed. */
   aoeTargetIds(wx: number, wy: number): number[] {
     const aoe = this.armedAoe();
     if (!aoe) return [];
+    if (aoe.shell) return this.sim.groundShellTargets(aoe.shell, wx, wy);
     const caster = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
     if (!caster) return [];
     if (aoe.ward) {
@@ -10541,9 +10559,10 @@ export class RtsController {
   /** Positions of the trees an armed AoE would destroy at (wx,wy) — drives the green
    *  tree highlight, mirroring aoeTargetIds for units. Non-empty only for a point AoE
    *  whose targs1 lists `tree` (Flame Strike), so trees light up green exactly when the
-   *  cast would fell them. */
+   *  cast would fell them — or for a shell whose `splashTargs` does. */
   aoeTreePoints(wx: number, wy: number): Array<{ x: number; y: number }> {
     const aoe = this.armedAoe();
+    if (aoe?.shell) return this.sim.groundShellTrees(aoe.shell, wx, wy).map((t) => ({ x: t.x, y: t.y }));
     if (!aoe || !aoe.flags.includes("tree")) return [];
     return this.sim.treesInArea(wx, wy, aoe.area).map((t) => ({ x: t.x, y: t.y }));
   }

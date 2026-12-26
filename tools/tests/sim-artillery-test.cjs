@@ -232,6 +232,35 @@ console.log("\nATTACK GROUND: shells a spot until told otherwise");
   check("a unit with no artillery slot has no such order", !w.issueOrder(archer.id, { kind: "attackground", x: 1700, y: 1000 }));
 }
 {
+  // The green preview under the armed command IS the burst: whoever it names is hurt, and nobody else.
+  // (Spots are whole 32-unit cells: `add` snaps a body to one.)
+  const w = new SimWorld(grid(), 2);
+  const m = addUnit(w, 1, 0, 1000, 1000, mortar());
+  addUnit(w, 2, 0, 1696, 992, []); // our own, on the spot
+  addUnit(w, 3, 1, 1696, 1184, []); // an enemy whose HULL reaches the outer ring (208 - 16 < 200)
+  addUnit(w, 4, 1, 1696, 736, []); // …and one just past it (240 - 16 > 200)
+  addUnit(w, 5, 1, 1760, 992, [], { flying: true, flyHeight: 200, targetedAs: "air" });
+  const safe = addUnit(w, 6, 1, 1632, 992, []);
+  safe.baseInvulnerable = safe.invulnerable = true;
+  const tree = w.addTree(1696, 1184);
+  const far = w.addTree(1920, 976);
+  check("the aiming circle is the outermost ring", w.groundShellRadius(m) === 200, String(w.groundShellRadius(m)));
+  const lit = w.groundShellTargets(m, 1696, 976).sort();
+  check("it lights friend and foe in the rings, no flyer and nothing invulnerable", lit.join() === "2,3", lit.join());
+  check("…and the tree the shell would reach", w.groundShellTrees(m, 1696, 976).map((t) => t.id).join() === String(tree.id));
+  const treeHp = [tree.hp, far.hp];
+  w.issueOrder(m.id, { kind: "attackground", x: 1696, y: 976 });
+  let launched = false;
+  run(w, 600, () => launched && w.projectiles.size === 0, (w) => { if (w.projectiles.size) launched = true; });
+  const hurt = [...w.units.values()].filter((u) => u.hp < 1000).map((u) => u.id).sort();
+  check("the shell hurts exactly the ones that were lit", hurt.join() === lit.join(), hurt.join());
+  check("…trees too", tree.hp < treeHp[0] && far.hp === treeHp[1]);
+  const glaive = addUnit(w, 7, 0, 1000, 1400, mortar({ splashTargets: ["ground", "structure", "debris", "wall"] }));
+  check("a slot that names no tree lights none", w.groundShellTrees(glaive, 1696, 976).length === 0);
+  const plain = addUnit(w, 8, 0, 1000, 1500, mortar({ weaponType: "missile" }));
+  check("no artillery slot, no circle", w.groundShellRadius(plain) === 0 && w.groundShellTargets(plain, 1696, 976).length === 0);
+}
+{
   // Out of reach: it walks in, then fires.
   const w = new SimWorld(grid(), 2);
   const m = addUnit(w, 1, 0, 500, 500, mortar());
