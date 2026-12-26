@@ -409,7 +409,7 @@ export interface SimLightning {
  *
  * The colour of a deny is a SLOT, not an RGB: `SetPlayerColor` can move a slot's colour under
  * the match (see RtsController.playerColor), and the sim does not track that — the client
- * resolves it against the same palette the minimap dots and the cinematic speaker names use.
+ * resolves it as it tints the body itself, Ally Color Mode included (RtsController.unitColor).
  * `x`/`y` is where it happened: the anchor for a deny (whose unit is already gone by the time
  * anyone draws it) and the area-of-interest test the host filters recipients by.
  */

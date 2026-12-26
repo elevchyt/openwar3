@@ -1026,7 +1026,8 @@ for either of these anyway):
   column for free — `ACct`/`AIcs` (creep + item crit) carry `code=AOcr`, Chen's `Acdb` carries `code=ANdb`.
 - **A deny** — one of your own or an ally's units killed by your side — leaves a bare `!` in the colour of
   the player who owned the dead unit. The colour is resolved on the CLIENT from a player **slot**, not baked
-  in the sim: `SetPlayerColor` can move a slot's colour mid-match.
+  in the sim: `SetPlayerColor` can move a slot's colour mid-match, and the Ally Color Mode paints over it as
+  it does over the unit (`RtsController.unitColor`: you blue, allies teal, enemies red in mode 3).
 
 Mechanically they are ordinary text tags and share `TextTagOverlay`, but they are owned by `CombatTextTags`
 (same file) rather than by `runtime.textTags`, and aged on the sim tick by the renderer rather than by the

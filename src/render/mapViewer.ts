@@ -21218,9 +21218,9 @@ export class MapViewerScene {
           if (t.forPlayer >= 0 && t.forPlayer !== this.localPlayer) continue;
           // A credit is styled by its KIND, off the game's own row for it (CREDIT_TEXT). A
           // crit and a deny are not credits: a crit is red for everyone, and a deny wears the
-          // colour of the player whose unit died — resolved HERE and not in the sim, because
-          // `SetPlayerColor` can move a slot's colour mid-match and the palette is the
-          // client's (the same one the minimap dots and a cinematic's speaker names use).
+          // colour the dead unit's body wore — resolved HERE and not in the sim, because
+          // `SetPlayerColor` can move a slot's colour mid-match, and the Ally Color Mode over
+          // it (`unitColor`: you blue, allies teal, enemies red) is this screen's own setting.
           const credit = t.kind === "crit" || t.kind === "deny" ? undefined : CREDIT_TEXT[t.kind];
           const anchor = textAnchor(t.kind, t.unitId, this.rts!.simView.getUnitFlyHeight(t.unitId) ?? 0);
           this.combatText.spawn({
@@ -21230,7 +21230,7 @@ export class MapViewerScene {
             color:
               credit?.color ??
               (t.colorSlot >= 0
-                ? argbOf(SEAT_COLORS[this.rts!.playerColor(t.colorSlot) % SEAT_COLORS.length])
+                ? argbOf(SEAT_COLORS[this.rts!.unitColor(t.colorSlot) % SEAT_COLORS.length])
                 : CRIT_TEXT_COLOR),
             x: t.x,
             y: t.y,
