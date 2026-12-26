@@ -84,5 +84,39 @@ for (const inView of [false, true]) {
   check("three rounds are served by one copy", w.made.length === 1, `${w.made.length} made`);
 }
 
+// The copy finishes AFTER the frame's draw list is made (the emitted objects are updated last), so
+// on that one frame the list still holds an instance that has just left the scene. Drawn, it read
+// `scene.camera` off null, and the match's frame loop died with it: every death whose blood ran
+// out on screen could freeze 0.4.73 for good. Drawn here as the game does, in both of the
+// renderer's opaque paths (`ow3Instancing` is the phone's).
+for (const instancing of [false, true]) {
+  const w = world(true);
+  w.scene.ow3Instancing = instancing;
+  const drawn = [];
+  const watch = (i) => {
+    i.isVisible = () => true; // the stand-in camera sees nothing by itself
+    i.renderOpaque = i.renderTranslucent = () => drawn.push(i);
+    if (instancing) i.ow3BatchKey = () => (drawn.push(i), null);
+  };
+  watch(w.root);
+  let detached = 0, copyDrawn = 0, finishes = 0, was = false;
+  for (let f = 0; f < 60; f++) {
+    w.step(0.1);
+    w.made.forEach(watch);
+    drawn.length = 0;
+    w.scene.renderOpaque();
+    w.scene.renderTranslucent();
+    detached += drawn.filter((i) => i.scene !== w.scene).length;
+    const here = drawn.some((i) => i !== w.root);
+    if (here) copyDrawn++;
+    if (was && !here) finishes++;
+    was = here;
+  }
+  const how = instancing ? "instanced" : "one by one";
+  check(`${how}: the copy is drawn while it plays`, copyDrawn > 20 && finishes === 1, `${copyDrawn} frames, ${finishes} finishes`);
+  check(`${how}: and never once it has left the scene`, detached === 0, `${detached} draws of a detached instance`);
+  check(`${how}: the model that spawned it is still drawn`, drawn.includes(w.root));
+}
+
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

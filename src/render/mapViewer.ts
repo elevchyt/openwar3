@@ -20826,6 +20826,7 @@ export class MapViewerScene {
       mode: this.rts?.networked ? "lan" : "single",
       canvas: `${this.canvas.width}x${this.canvas.height}`,
     });
+    let stepping = false; // the world is being stepped — see `loop`, below
     const frame = (t: number) => {
       const dt = this.last ? t - this.last : 1000 / 60;
       this.last = t;
@@ -20846,7 +20847,9 @@ export class MapViewerScene {
       // A phone's 20 Hz sim draws its bodies BETWEEN the last two steps (RtsController.interpolate).
       const lerp = this.simHz !== SIM_HZ;
       if (this.rts) this.rts.lerpOn = lerp;
+      stepping = true;
       this.advanceSim(t);
+      stepping = false;
       // Sliced (a phone): on a render clock of game time that runs at real speed about one step
       // behind the last FINISHED step — a step ends a frame or two after it was due, unevenly,
       // and the clock is what keeps the glide even across that.
@@ -21574,9 +21577,20 @@ export class MapViewerScene {
       // …and the frame is closed out: every span above is now this frame's split, which is
       // what a spike record carries (src/dev/perfLog.ts).
       perfLog.frame(dt);
-      this.raf = requestAnimationFrame(frame);
     };
-    this.raf = requestAnimationFrame(frame);
+    // The next frame is asked for whether or not this one could be DRAWN. It used to be the frame's
+    // own last line, so one throw anywhere in the picture (0.4.73: a blood puff drawn a moment after
+    // it had left the scene) stopped the match for good behind menus that still answered. The error
+    // still goes out uncaught, to the console and the online report. A throw from inside the
+    // SIM's step (`stepping`) does stop it: running half a step again would be a different match.
+    const loop = (t: number): void => {
+      try {
+        frame(t);
+      } finally {
+        if (!stepping) this.raf = requestAnimationFrame(loop);
+      }
+    };
+    this.raf = requestAnimationFrame(loop);
   }
 
   stop(): void {

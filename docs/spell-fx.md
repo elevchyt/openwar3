@@ -420,3 +420,7 @@ On a frame longer than those 966 ms all the copies were made inside that one fra
 ran out of memory and went black — Kobold Kingdom v2.0, whose town plays the dust every few
 seconds, on the slow frame that ends a dig (`tools/tests/render-spawn-event-test.cjs`). A finished
 copy also LEAVES the scene; only hidden, every one ever made stayed in its grid cell for the match.
+It leaves AFTER the frame's draw list is made (`Scene.update` lists the instances, then updates the
+emitted objects), so the scene drops whatever has left it before it draws (`ow3DropDetached`):
+0.4.73 drew it, read `scene.camera` off null, and froze the match for good on a blood puff that ran
+out on screen. Test a change here with the DRAW calls, not `update` alone.

@@ -3117,7 +3117,7 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..704581dce1bcb1eb89f557a6970a142cb607f63c 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..d6bbc5b6ad33372de67cd802e2448a6c9d447bae 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -15,18 +15,990 @@ const eventobjectubremitter_1 = require("./eventobjectubremitter");
@@ -7357,7 +7357,7 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..f861574df1c82d96c15778ba67dc48ea
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..c51b4ebbc1aed45e6c1c184b09e700ca31e82b39 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..d3e9bf469504b9a2c7212082c983c3fb2384ef24 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,8 @@ const gl_matrix_1 = require("gl-matrix");
@@ -7493,9 +7493,37 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..c51b4ebbc1aed45e6c1c184b09e700ca
          // Sort the visible instances based on depth.
          instances.length = this.visibleInstances;
          instances.sort((a, b) => a.depth - b.depth);
-@@ -222,6 +310,39 @@ class Scene {
+@@ -193,6 +281,25 @@ class Scene {
+     renderInstance(instance) {
+         this.instances[this.visibleInstances++] = instance;
+     }
++    /**
++     * OpenWar3: let go of whatever has LEFT the scene since `update` listed what to draw. A model
++     * an animation event spawned finishes in the emitted objects' update, which runs after the
++     * list is made, and is detached there (handlers/mdx/eventobjectspn.js); the page may detach
++     * one between the update and the draw as well. An instance with no scene has no camera to be
++     * drawn by, and reading one threw in the middle of the frame.
++     */
++    ow3DropDetached() {
++        const instances = this.instances;
++        let kept = 0;
++        for (let i = 0, l = instances.length; i < l; i++) {
++            const instance = instances[i];
++            if (instance.scene === this) {
++                instances[kept++] = instance;
++            }
++        }
++        instances.length = kept;
++        this.visibleInstances = kept;
++    }
+     /**
+      * Use the scene's viewport.
+      *
+@@ -221,7 +328,41 @@ class Scene {
+      * They are rendered front to back.
       */
      renderOpaque() {
++        this.ow3DropDetached();
          const instances = this.instances;
 +        // OpenWar3: a phone draws the instances that differ only in where they stand (mostly the
 +        // trees: ~150 in a frame, in ~30 groups) together, one call per batch (`ow3Instancing`,
@@ -7533,9 +7561,11 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..c51b4ebbc1aed45e6c1c184b09e700ca
          for (let i = 0, l = instances.length; i < l; i++) {
              instances[i].renderOpaque();
          }
-@@ -233,8 +354,58 @@ class Scene {
+@@ -232,9 +373,62 @@ class Scene {
+      * They are rendered back to front.
       */
      renderTranslucent() {
++        this.ow3DropDetached();
          const instances = this.instances;
 -        for (let i = instances.length - 1; i >= 0; i--) {
 -            instances[i].renderTranslucent();
@@ -7583,7 +7613,9 @@ index afd956b8a078be77190d840a7fe5cb4d2c76797a..c51b4ebbc1aed45e6c1c184b09e700ca
 +            return;
 +        }
 +        for (const instance of list) {
-+            instance.ow3RenderFaded();
++            if (instance.scene === this) {
++                instance.ow3RenderFaded();
++            }
 +        }
 +        list.length = 0;
 +        const webgl = this.viewer && this.viewer.webgl;
