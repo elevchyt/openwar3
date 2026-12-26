@@ -606,9 +606,10 @@ const SPELL_SOUND_ART: Record<string, (d: AbilityDef) => string[]> = {
   // outright so the buff row's StarfallTarget (whose event is the per-impact Rain of Fire
   // crash) can never be the one the chain finds first.
   AEsf: (d) => [d.fxArt],
-  // Slow: everything but the buff's model, whose sound is heard on the slowed unit as the buff
-  // lands (spells.ts `slow`) — or a map's Slow with no Casterart would say it twice.
+  // Slow and Howl of Terror: everything but the buff's model, whose sound is heard on the units
+  // it lands on (spells.ts `soundWorn`) — or a map's copy with no Casterart would say it twice.
   Aslo: (d) => [d.targetArt, d.casterArt, d.specialArt, d.effectArt],
+  ANht: (d) => [d.targetArt, d.casterArt, d.specialArt, d.effectArt],
 };
 // The looping bed a channelled area field lays down for as long as it runs. This is DATA,
 // not a hardcode: the label rides on the field (SpellFieldInit.loopSound), taken from the

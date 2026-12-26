@@ -95,7 +95,7 @@ export const SUITES = {
     "sim-pawn-test.cjs",
     "sim-staff-test.cjs",
     { file: "sim-hex-test.cjs", data: true },
-    { file: "sim-slow-sound-test.cjs", data: true },
+    { file: "sim-worn-buff-sound-test.cjs", data: true },
     { file: "sim-sleep-test.cjs", data: true },
     "sim-orb-test.cjs",
     "sim-incinerate-test.cjs",

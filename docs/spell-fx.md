@@ -316,7 +316,8 @@ The cast plays ONE sound: the first of the row's models that has one. A spell wi
 its buff's model has to ask for it. Slow is that: `SlowCaster.mdx` parks `SNDXASLC`
 (SorceressCastAttack1.wav, the cast) and `[Bslo]`'s `slowtarget.mdx` parks `SNDXASLO`
 (SlowTarget.wav, on the slowed unit), so its handler emits the worn model with `soundOnly`: heard
-at the target, not drawn a second time.
+at the target, not drawn a second time (`soundWorn`, spells.ts). Howl of Terror is the other:
+`[BNht]`'s `HowlTarget.mdx` parks Spirit Link's `SNDXASPL`, on every unit the howl reaches.
 
 A bed is never the cast's sound too. The last guess for a cast sound is "whatever WAV lies in the
 effect's folder", and Cloud's folder holds only `CloudOfFogLoop1.wav`, so it opened with a full

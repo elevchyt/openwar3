@@ -3,6 +3,8 @@
 //   [Aslo] Casterart = SlowCaster.mdx   SNDXASLC -> "SlowCaster" -> SorceressCastAttack1.wav
 //   [Bslo] Targetart = slowtarget.mdx   SNDXASLO -> "Slow"       -> SlowTarget.wav
 //
+// (Howl of Terror is the same shape, on every unit it reaches.)
+//
 // The cast-sound chain (mapViewer, drainFxCastFires) plays the first model that has a sound, so
 // the target's was never heard. The sim now asks for it as the buff lands: the worn model,
 // `soundOnly`, because the unit already wears the picture.
@@ -104,6 +106,25 @@ for (const [who, typeId, id] of [["the Sorceress's Slow", "hsor", "Aslo"], ["a c
   check("…on the Footman, not the caster", s[0]?.targetId, f.id);
 }
 
+console.log("\nHowl of Terror: every unit it reaches wears HowlTarget.mdx, and sounds it");
+{
+  // [BNht] Targetart = HowlTarget.mdl, SNDXASPL -> "SpiritLink" -> SpiritLink1.wav
+  const w = world();
+  const pit = caster(w, "Npld", "ANht", 1000, 1000);
+  const near = [spawn(w, "hfoo", 1200, 1000, 1, 1), spawn(w, "hfoo", 1000, 1200, 1, 1)];
+  const far = spawn(w, "hfoo", 2500, 1000, 1, 1);
+  const immune = spawn(w, "hfoo", 1000, 800, 1, 1);
+  immune.magicImmune = true;
+  w.drainSpellEffects();
+  SPELL_HANDLERS.ANht(w.spellApi, pit, ABILITIES.get("ANht"), 1, { targetId: 0, x: pit.x, y: pit.y });
+  const art = "abilities\\spells\\other\\howlofterror\\howltarget.mdx";
+  check("both Footmen in reach wear the model", near.every((f) => f.buffs.some((b) => b.group === "howl" && b.fx[0]?.path.toLowerCase() === art)), true);
+  const s = heard(w);
+  check("…and each is heard, nobody else", s.map((e) => e.targetId).sort().join(), near.map((f) => f.id).sort().join());
+  check("…off that model", s.every((e) => e.art.toLowerCase() === art), true);
+  check("the one out of reach and the immune one have nothing", far.buffs.length + immune.buffs.length, 0);
+}
+
 console.log("\nA slow that does not take is not heard");
 {
   const w = world();
@@ -120,4 +141,4 @@ if (failed) {
   console.log(`\n${failed} check(s) failed`);
   process.exit(1);
 }
-console.log("\nall slow-sound checks passed");
+console.log("\nall worn-buff sound checks passed");

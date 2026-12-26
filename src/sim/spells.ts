@@ -1779,6 +1779,15 @@ function replenishPulse(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: n
   }
 }
 
+/** Sound the model a buff has just hung on `t`: the `SND` event of its Birth, heard on the unit.
+ *  The cast-sound chain (mapViewer, drainFxCastFires) stops at the first model that sounds, so a
+ *  spell whose Casterart AND buff each carry one has to ask for the second. Says nothing if the
+ *  buff was not taken (a spell-immune unit). */
+function soundWorn(api: SpellApi, t: SimUnit, def: AbilityDef, group: string): void {
+  const worn = fx(def).art;
+  if (worn && t.buffs.some((b) => b.group === group)) api.emitEffect(worn, t.x, t.y, t.id, 0, undefined, { soundOnly: true });
+}
+
 /** Slow's shape, shared by the Sorceress (`Aslo`) and 2.0.2's Orb of Slow (`Aosl`). */
 const slow: Handler = (api, caster, def, rank, ctx) => {
   const t = api.getUnit(ctx.targetId);
@@ -1788,10 +1797,8 @@ const slow: Handler = (api, caster, def, rank, ctx) => {
   // TWO sounds, one a model: `[Aslo] Casterart` SlowCaster.mdx carries `SNDXASLC`
   // (SorceressCastAttack1.wav), which the cast itself plays, and `[Bslo] Targetart`
   // slowtarget.mdx carries `SNDXASLO` (AnimLookups → "Slow" → SlowTarget.wav) on the first
-  // frame of its Birth: the slow taking hold, heard on the unit. The cast-sound chain stops at
-  // the first model that sounds, so the second is asked for here. Only if the buff was taken.
-  const worn = fx(def).art;
-  if (worn && t.buffs.some((b) => b.kind === "slow" && b.group === "slow")) api.emitEffect(worn, t.x, t.y, t.id, 0, undefined, { soundOnly: true });
+  // frame of its Birth: the slow taking hold, heard on the unit.
+  soundWorn(api, t, def, "slow");
 };
 
 /** Storm Bolt's shape, shared with the creeps' Hurl Boulder (see the `AHtb`/`ACtb` rows). */
@@ -3032,12 +3039,15 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     api.applyBuff(t, { kind: "slow", group: "shadowstrike", timeLeft: d0, sourceId: caster.id, value: d(lvl, 1, 0.5), value2: d(lvl, 2, 0), undispellable: true });
   },
 
-  // Howl of Terror (Pit Lord) — enemies in `area` deal dataA less attack damage.
+  // Howl of Terror (Pit Lord) — enemies in `area` deal dataA less attack damage, and each wears
+  // `[BNht] Targetart` HowlTarget.mdx for as long. That model parks `SNDXASPL` (AnimLookups →
+  // "SpiritLink" → SpiritLink1.wav) on its Birth, beside the howl itself (HowlCaster.mdx).
   ANht: (api, caster, def, rank) => {
     const lvl = def.levelData[rank - 1];
     if (def.casterArt) api.emitEffect(def.casterArt, caster.x, caster.y, caster.id);
     for (const t of enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 500)) {
-      api.applyBuff(t, { kind: "damagePct", group: "howl", timeLeft: lvl.duration || 15, sourceId: caster.id, value: -d(lvl, 0, 0.3) });
+      api.applyBuff(t, { kind: "damagePct", group: "howl", timeLeft: lvl.duration || 15, sourceId: caster.id, value: -d(lvl, 0, 0.3), ...fx(def) });
+      soundWorn(api, t, def, "howl");
     }
   },
 
