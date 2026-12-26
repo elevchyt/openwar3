@@ -16496,12 +16496,9 @@ export class MapViewerScene {
       // A stopped world skews every average in the log — mark both edges so the report's
       // timeline says which flat stretch was a pause and which was a stall.
       perfLog.note(on ? "paused" : "resumed");
-      // The portrait bust runs a rAF loop of its OWN (render/modelViewer.ts), on its own canvas
-      // and its own viewer, so zeroing the world's step does not reach it — the head went on
-      // breathing over a stopped battlefield. `stop` is already a pause there rather than a
-      // teardown ("fresh dt on resume"), so the clip picks up mid-breath when the match does.
-      if (on) this.portraitViewer?.stop();
-      else if (this.portraitFor !== null || this.portraitTalkKey) this.portraitViewer?.start();
+      // The portrait bust is NOT part of the still picture: it runs a rAF loop of its own
+      // (render/modelViewer.ts), and is left running, so the selected unit goes on breathing in
+      // the console while the match is stopped (the developer's rule, docs/pause.md).
     }
     const veil = this.veiled;
     if (veil !== this.pauseUiVeil) {

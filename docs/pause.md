@@ -166,15 +166,18 @@ to watch for.
 
 `advanceSim` has always returned early while paused. That stopped the SIM and nothing else:
 units held their ground while their Stand clips played on, the water rolled, the weather blew,
-a Death animation ran itself out over a corpse frozen mid-fall, and the portrait bust — which
-has a rAF loop of its own — went on breathing.
+and a Death animation ran itself out over a corpse frozen mid-fall.
 
 So the frame loop computes `wdt` (`paused ? 0 : dt`) and every clock that ages the WORLD reads
 that instead of the frame's own delta: `baseUpdate` (all model animation, nodes and particle
 emitters), the effects, decals, lightning, projectiles, tree wobble, spell splats, the
 day/night medallion and the weather. `map.update()` is skipped outright — all it does is roll
-the water texture and hand a finished Stand clip its next one. The portrait viewer is `stop`ped
-and `start`ed, which is already a pause there rather than a teardown.
+the water texture and hand a finished Stand clip its next one.
+
+**The portrait is never paused** (the developer's rule). The bust in the console is interface, not
+world: it has a rAF loop and a viewer of its own, and no pause of any kind touches it, so whatever
+is selected goes on playing its portrait clips over a stopped match. It used to be stopped with
+the rest.
 
 Nothing RESETS at zero, which is the point: unpausing carries on from the exact frame it
 stopped. `dt` itself still reaches the interface (the HUD's own animation, the metrics counter)
