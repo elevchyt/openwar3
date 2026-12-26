@@ -2493,6 +2493,11 @@ export class Runtime {
    *  important to [place the random shards] after we turn it off"). */
   private rng: Mulberry32;
   readonly random = (): number => this.rng.next();
+  /** `GetRandomInt`'s roll, and `math.random`'s: `lo` up to `hi`, or, with the bounds the wrong
+   *  way round, `lo` up to as far ABOVE it as `hi` is below (natives/index.ts has the source). */
+  randomInt(lo: number, hi: number): number {
+    return lo + Math.floor(this.random() * (Math.abs(hi - lo) + 1));
+  }
   /**
    * How many times `GetLocalPlayer` has been answered. Not a statistic — a PROBE. The
    * interpreter snapshots it around an `if`'s conditions and compares; a change means that

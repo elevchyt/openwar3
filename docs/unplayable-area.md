@@ -89,6 +89,11 @@ Blizzard.j derives the middle one from the last (`InitBlizzard`: playable area =
 *widened* by the margins), so a wrong margin moves `GetPlayableMapRect()` for every map in the
 game, not just the camera.
 
+The MINIMAP frames that same widened rect once a script moves the camera bounds
+(`scriptMinimapFrame`, `world/terrain.ts`). A zone laid against the edge of the map has a margin
+that runs off the terrain, and its frame is cut there: Kobold Kingdom's starting hub is one, and
+drawn on the whole map instead, all its markers sat in one corner.
+
 ## 4. The tint is fog, and the game says so
 
 `UI\MiscData.txt` keeps the boundary's colours in the **`[FogOfWar]`** section, beside the

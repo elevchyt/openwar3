@@ -863,7 +863,7 @@ export function createLuaMapScript(
    * roll the same. fengari's own `math.random` drew from `Math.random()` until the first
    * `randomseed`, which is why the prologue used to seed it from a constant.
    *
-   * The draws are `GetRandomInt`'s and `GetRandomReal`'s formulas exactly (natives/index.ts), so
+   * The draws are `GetRandomInt`'s and `GetRandomReal`'s exactly (natives/index.ts), so
    * `math.random(m, n)` IS `GetRandomInt(m, n)` and `math.random()` IS `GetRandomReal(0, 1)`.
    *
    * And so are the BOUNDS: a real is cut to an integer, as every native cuts one, where Lua 5.3
@@ -871,7 +871,13 @@ export function createLuaMapScript(
    * states it; a published map proves it. Kobold Kingdom v2.0 rolls every block of a dig between
    * `scale*100` and `scale*110` with scales of 0.85 and 0.94 (93.5, 103.4), and loot between
    * `level^0.90` and `level^1.05`: under the strict contract three of its five dig sites never
-   * finished loading. An empty interval and a third argument still raise Lua's own errors.
+   * finished loading.
+   *
+   * Nor is an interval the wrong way round Lua's "interval is empty": it is GetRandomInt's roll
+   * (`Runtime.randomInt`). The same map proves that too. It places the hall of a Gold Rush at
+   * `math.random(0-360)`, a slip for `(0, 360)`, before the mine, the towers and the workers, so
+   * with the error raised the dig stood empty at 0/200. Two of its spells and shrines have the
+   * same slip (`0.360`, `1-2`). A third argument is still Lua's own error.
    */
   function installRandom(): void {
     lua.lua_getglobal(L, to_luastring("math"));
@@ -880,10 +886,8 @@ export function createLuaMapScript(
       if (n === 0) { lua.lua_pushnumber(S, rt.random()); return 1; }
       if (n > 2) return lauxlib.luaL_error(S, to_luastring("wrong number of arguments"));
       const bound = (i: number): number => Math.trunc(finiteReal(lauxlib.luaL_checknumber(S, i))) | 0;
-      const lo = n === 1 ? 1 : bound(1);
       const hi = bound(n);
-      if (lo > hi) return lauxlib.luaL_argerror(S, n, to_luastring("interval is empty"));
-      lua.lua_pushinteger(S, lo + Math.floor(rt.random() * (hi - lo + 1)));
+      lua.lua_pushinteger(S, rt.randomInt(n === 1 ? 1 : bound(1), hi));
       return 1;
     });
     lua.lua_setfield(L, -2, to_luastring("random"));

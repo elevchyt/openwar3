@@ -396,6 +396,13 @@ interpreter, and the host adds no clock, no locale and no iteration over a JS `M
 could differ. The one thing to keep an eye on is a map that iterates `pairs(_G)` and ACTS on the
 order; the host itself does that once, at load, and sorts the names before using them.
 
+**Bounds the wrong way round are a roll too**, for `GetRandomInt`, `GetRandomReal` and
+`math.random` alike: the engine adds up to the DISTANCE between them to the first, so
+`GetRandomInt(5, 1)` rolls 5 to 9 (measured on the real client, lep's jassdoc on `GetRandomReal`
+and its issue 151). Stock Lua raises "interval is empty" there, and so did we: Kobold Kingdom
+places the hall of a Gold Rush dig at `math.random(0-360)`, a slip for `(0, 360)`, so its hall,
+mine, towers and miners never appeared and the counter stood at 0/200.
+
 **A native may be called with too few arguments.** JASS cannot, Lua can, and what is left out is
 nil. The bridge fills the call up to what common.j declares (`Runtime.nativeArity`), so the native
 reads 0, false or null; short, it met `undefined` and did nothing. Kobold Kingdom v2.0 calls

@@ -192,8 +192,12 @@ export function cameraBoundsOf(t: TerrainData): WorldRect {
  * corner with the camera box beside it; the real client draws the arena filling the minimap
  * with the camera box in its middle.
  *
- * Held to the terrain grid (`grid`): the fallback camera bounds used before the w3e is read
- * are the whole grid, which widened would frame a ring of nothing around the map.
+ * Held to the terrain grid (`grid`): a zone laid against the edge of the map is CUT there, since
+ * its margin has no terrain to show. Kobold Kingdom's starting hub is one, in the bottom right
+ * corner of a 320-cell map: its margin reaches 96 units past the last row, and refusing the
+ * whole frame for that left the hub's markers in one corner of a minimap of everything. Bounds
+ * that take in the entire playable area are no zone: the fallback camera bounds used before the
+ * w3e is read are the whole grid, and those keep the frame the minimap opened on.
  */
 export function scriptMinimapFrame(camera: WorldRect | null, base: WorldRect, grid: WorldRect): WorldRect | null {
   if (!camera) return null;
@@ -207,8 +211,14 @@ export function scriptMinimapFrame(camera: WorldRect | null, base: WorldRect, gr
   // The map's own bounds, give or take the half a cell the w3i rounds its playable size to.
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= CELL / 2;
   if (near(r.minX, base.minX) && near(r.maxX, base.maxX) && near(r.minY, base.minY) && near(r.maxY, base.maxY)) return null;
-  if (r.minX < grid.minX - CELL / 2 || r.minY < grid.minY - CELL / 2 || r.maxX > grid.maxX + CELL / 2 || r.maxY > grid.maxY + CELL / 2) return null;
-  return r;
+  const past = r.minX < grid.minX - CELL / 2 || r.minY < grid.minY - CELL / 2 || r.maxX > grid.maxX + CELL / 2 || r.maxY > grid.maxY + CELL / 2;
+  if (!past) return r;
+  if (r.minX <= base.minX && r.minY <= base.minY && r.maxX >= base.maxX && r.maxY >= base.maxY) return null;
+  const cut = {
+    minX: Math.max(r.minX, grid.minX), maxX: Math.min(r.maxX, grid.maxX),
+    minY: Math.max(r.minY, grid.minY), maxY: Math.min(r.maxY, grid.maxY),
+  };
+  return cut.maxX > cut.minX && cut.maxY > cut.minY ? cut : null;
 }
 
 /** Parse war3map.w3e bytes into a normalized TerrainData. */

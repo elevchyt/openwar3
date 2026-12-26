@@ -122,8 +122,13 @@ console.log("\nthe minimap frames the script's camera bounds, widened by the cam
   expect("an arena's camera rect frames the arena plus the margin",
     !!f && f.minX === -3328 && f.maxX === 3328 && f.maxY === 3328 && f.minY === -3328, JSON.stringify(f));
   expect("…which for that zone is a square, as the map's own minimap art is", !!f && f.maxX - f.minX === f.maxY - f.minY);
-  expect("a rect reaching past the terrain is refused",
-    scriptMinimapFrame({ minX: -16300, maxX: 0, minY: -100, maxY: 100 }, play, grid) === null);
+  // Kobold Kingdom's hub, against the map's corner: its margin runs past the last row.
+  const hub = scriptMinimapFrame({ minX: 9600, maxX: 16100, minY: -16300, maxY: -9800 }, play, grid);
+  expect("a zone against the map's edge is framed, cut at the terrain",
+    !!hub && hub.minX === 9088 && hub.maxX === grid.maxX && hub.minY === grid.minY && hub.maxY === -9544, JSON.stringify(hub));
+  expect("bounds that take in the whole map are not a zone", scriptMinimapFrame(grid, play, grid) === null);
+  expect("a rect off the terrain altogether frames nothing",
+    scriptMinimapFrame({ minX: 20000, maxX: 22000, minY: 0, maxY: 2000 }, play, grid) === null);
 }
 
 console.log("\nUnflyable (0x04) is the boundary, and only the boundary");

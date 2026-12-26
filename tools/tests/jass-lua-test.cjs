@@ -98,7 +98,11 @@ const CHUNK = [
   'function rollLua() SetRandomSeed(42) return rolls(math.random(1, 100), math.random(7), math.random()) end',
   'function rollJass() SetRandomSeed(42) return rolls(GetRandomInt(1, 100), GetRandomInt(1, 7), GetRandomReal(0, 1)) end',
   'function reseedLua() math.randomseed(42) return GetRandomInt(1, 1000000) end',
-  'function emptyInterval() return (pcall(math.random, 5, 1)) end',
+  'function threeBounds() return (pcall(math.random, 1, 2, 3)) end',
+  'function reversedLua() SetRandomSeed(42) local lo, hi = 99, 0 for _ = 1, 400 do local n = math.random(5, 1) lo = math.min(lo, n) hi = math.max(hi, n) end return lo .. ".." .. hi end',
+  'function reversedJass() SetRandomSeed(42) local lo, hi = 99, 0 for _ = 1, 400 do local n = GetRandomInt(5, 1) lo = math.min(lo, n) hi = math.max(hi, n) end return lo .. ".." .. hi end',
+  'function reversedReal() SetRandomSeed(42) local lo, hi = 99, 0 for _ = 1, 400 do local n = GetRandomReal(1, -8) lo = math.min(lo, n) hi = math.max(hi, n) end return lo >= 1 and lo < 1.5 and hi < 10 and hi > 9.5 end',
+  'function slip() local n = math.random(0-360) return n >= 1 and n <= 362 end',
   'function rollFraction() local n = math.random(1.9, 1.2) return n .. "|" .. math.type(n) end',
   'function rollIsInteger() return math.type(math.random(3, 3)) end',
   // No NaN or inf reaches the engine (fact 4).
@@ -202,7 +206,12 @@ check('math.random rolls what GetRandomInt rolls after SetRandomSeed', call('rol
   call('SetRandomSeed', [{ k: 'int', n: 42 }]);
   check('math.randomseed re-seeds the game\'s stream', fromLua, call('GetRandomInt', [{ k: 'int', n: 1 }, { k: 'int', n: 1000000 }]).n);
 }
-check('an empty interval is still Lua\'s error', call('emptyInterval').b, false);
+check('a third bound is Lua\'s error', call('threeBounds').b, false);
+// Measured on the real client (jassdoc issue 151): low .. low + |low - high|.
+check('GetRandomInt(5, 1) rolls 5 to 9', call('reversedJass').s, '5..9');
+check('…and so does math.random(5, 1)', call('reversedLua').s, '5..9');
+check('GetRandomReal(1, -8) rolls 1 to 10', call('reversedReal').b, true);
+check('Kobold Kingdom\'s math.random(0-360) is a roll', call('slip').b, true);
 // Kobold Kingdom v2.0's `math.random(scale*100, scale*110)` with a scale of 0.85: up to 93.5.
 check('math.random cuts a fractional bound to an integer', call('rollFraction').s, '1|integer');
 check('math.random(m, n) is an integer', call('rollIsInteger').s, 'integer');

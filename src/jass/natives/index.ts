@@ -173,13 +173,13 @@ function registerUtilNatives(rt: Runtime): void {
     const obj = c.rt.handles.get(a[0].h) as { constant?: boolean; index?: number } | undefined;
     return jInt(obj?.constant ? obj.index ?? 0 : a[0].h);
   });
-  def(rt, "GetRandomInt", (c, a) => {
-    const lo = asInt(a[0]), hi = asInt(a[1]);
-    return jInt(hi < lo ? lo : lo + Math.floor(c.rt.random() * (hi - lo + 1)));
-  });
+  // Bounds the wrong way round are a roll like any other, and not over the range they enclose:
+  // the engine takes the DISTANCE between them and adds it to the first, so (1, -8) rolls 1..10.
+  // Measured on the real client for both (lep's jassdoc, GetRandomReal, and its issue 151).
+  def(rt, "GetRandomInt", (c, a) => jInt(c.rt.randomInt(asInt(a[0]), asInt(a[1]))));
   def(rt, "GetRandomReal", (c, a) => {
     const lo = asNum(a[0]), hi = asNum(a[1]);
-    return jReal(lo + c.rt.random() * (hi - lo));
+    return jReal(lo + c.rt.random() * Math.abs(hi - lo));
   });
   // SetRandomSeed lives in natives/cinematic.ts and really re-seeds the stream — cinematic
   // mode fixes the seed to 0 and restores it afterwards, so a no-op would break the map's
