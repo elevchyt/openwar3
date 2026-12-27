@@ -155,6 +155,9 @@ function HoverKeepsParent takes nothing returns boolean
     return BlzFrameGetParent(hover) == icon
 endfunction
 globals
+    framehandle shopPanel = null
+    framehandle litButton = null
+    framehandle shopPane = null
     string stockHp = ""
     real stockW = 0.
     framehandle row = null
@@ -283,6 +286,45 @@ function HiddenOwnerTip takes nothing returns framehandle
     call BlzFrameSetTooltip(b, t)
     call BlzFrameSetVisible(b, false)
     return t
+endfunction
+// Two panes in one panel, and the PANEL hidden: Kobold Kingdom's shops.
+function ShopPane takes nothing returns framehandle
+    set shopPanel = BlzCreateFrameByType("BACKDROP", "ShopPanel", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    set shopPane = BlzCreateFrameByType("BACKDROP", "ShopPane", BlzCreateFrameByType("FRAME", "ShopMid", shopPanel, "", 0), "", 0)
+    call BlzFrameSetVisible(shopPanel, false)
+    return shopPane
+endfunction
+function PaneSeen takes nothing returns boolean
+    return BlzFrameIsVisible(shopPane)
+endfunction
+function ShowPanel takes boolean on returns nothing
+    call BlzFrameSetVisible(shopPanel, on)
+endfunction
+function ShowPane takes boolean on returns nothing
+    call BlzFrameSetVisible(shopPane, on)
+endfunction
+function InTip takes nothing returns boolean
+    local framehandle b = BlzCreateFrameByType("BUTTON", "TipOwner", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    local framehandle t = BlzCreateFrameByType("FRAME", "TipBox", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    local framehandle c = BlzCreateFrameByType("TEXT", "TipText", t, "", 0)
+    call BlzFrameSetTooltip(b, t)
+    call BlzFrameSetVisible(t, false)
+    return BlzFrameIsVisible(c)
+endfunction
+// One button in two states, the way Kobold Kingdom makes them: the lit one is only ever laid over
+// the greyed one, which is hidden while the lit one shows.
+function LitButton takes nothing returns framehandle
+    local framehandle ui = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)
+    local framehandle grey = BlzCreateFrameByType("BACKDROP", "Grey", ui, "", 0)
+    local framehandle beside = BlzCreateFrameByType("BACKDROP", "Beside", ui, "", 0)
+    set litButton = BlzCreateFrameByType("BACKDROP", "Lit", ui, "", 0)
+    call BlzFrameSetSize(grey, 0.05, 0.04)
+    call BlzFrameSetAbsPoint(grey, FRAMEPOINT_BOTTOMLEFT, 0.3, 0.2)
+    call BlzFrameSetAllPoints(litButton, grey)
+    call BlzFrameSetSize(beside, 0.02, 0.02)
+    call BlzFrameSetPoint(beside, FRAMEPOINT_LEFT, grey, FRAMEPOINT_RIGHT, 0.01, 0)
+    call BlzFrameSetVisible(grey, false)
+    return grey
 endfunction
 function ReapplySame takes framehandle f returns nothing
     call BlzFrameSetVisible(f, true)
@@ -445,6 +487,25 @@ call('OnTheWorld');
   check('…anchored to the whole screen', prop(t.root.children[at], 'SetPoint'), [['CENTER', t.root.name, 'CENTER', 0, 0]]);
   check('…while its sibling stays in the box', find(t.root.children[boxAt], t.names.get(g('choice').h)) !== undefined, true);
 }
+// A hidden frame keeps its place, and what is pinned to it stands there.
+{
+  const grey = call('LitButton').h;
+  const t = buildScriptFrameTree(model, model.lib);
+  const lit = find(t.root, t.names.get(g('litButton').h));
+  const ghost = find(t.root, `__hidden${grey}`);
+  check('the hidden half is not drawn', t.names.has(grey), false);
+  check('…but is in the tree as an empty box of its own size and place',
+    JSON.parse(JSON.stringify([ghost?.type, prop(ghost, 'Width'), prop(ghost, 'Height'), prop(ghost, 'SetPoint')],
+      (_, v) => (typeof v === 'number' ? +v.toFixed(6) : v))), // a JASS real is 32-bit
+    ['FRAME', [[0.05]], [[0.04]], [['BOTTOMLEFT', SCRIPT_UI_43, 'BOTTOMLEFT', 0.3, 0.2]]]);
+  check('…with the lit half laid over it, corner to corner',
+    prop(lit, 'SetPoint').map((p) => [p[0], p[1], p[2]]),
+    [['TOPLEFT', ghost?.name, 'TOPLEFT'], ['BOTTOMRIGHT', ghost?.name, 'BOTTOMRIGHT']]);
+  // …and once it is shown again the anchors are on the frame itself.
+  callArgs('ReapplySame', [{ k: 'handle', h: grey }]);
+  const back = buildScriptFrameTree(model, model.lib);
+  check('shown again, there is no stand-in', find(back.root, `__hidden${grey}`), undefined);
+}
 call('Hides');
 check('BlzHideOriginFrames and ConsoleUIBackdrop reach the screen', JSON.stringify(hides), JSON.stringify([['origin', true], ['backdrop', false], ['origin', false]]));
 
@@ -588,6 +649,21 @@ check("…and the map's own templates still win their names", model.lib.template
 {
   const tip = call('HiddenOwnerTip').h;
   check('a tooltip whose owner is hidden is not drawn', buildScriptFrameTree(model, model.lib).names.has(tip), false);
+}
+// BlzFrameIsVisible is "is it on the screen", so a hidden panel hides what it holds.
+{
+  const on = { k: 'bool', b: true };
+  const off = { k: 'bool', b: false };
+  call('ShopPane');
+  check('a pane in a hidden panel is not visible, though nobody hid the pane', call('PaneSeen').b, false);
+  callArgs('ShowPanel', [on]);
+  check('…it is the moment the panel is shown', call('PaneSeen').b, true);
+  callArgs('ShowPane', [off]);
+  check('…and its own flag still counts', call('PaneSeen').b, false);
+  callArgs('ShowPane', [on]);
+  callArgs('ShowPanel', [off]);
+  check('…and the panel closed takes it along again', call('PaneSeen').b, false);
+  check("a TOOLTIP above it is the engine's to show and hides nothing here", call('InTip').b, true);
 }
 // The console's own buttons, for a frame laid over one (ui/hud.ts measures where each is).
 {

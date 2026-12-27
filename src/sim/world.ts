@@ -38146,9 +38146,18 @@ export class SimWorld {
    * Guard Tower shoots the wolf that walks into its range, whatever the wolf is doing. Founders
    * of the North's towers acquire at 700 and its wolves at 500, so every wolf between the two was
    * let by. Only a creep that is ASLEEP is left lying, by everybody.
+   *
+   * Nor is a creep ON THE MARCH anybody's camp: an attack-move or a patrol is an order only a
+   * script gives a neutral hostile, and it has left whatever post it had to find a fight (a camp's
+   * own creeps are idle, attacking, casting or walking home). A custom map's waves come this way —
+   * `CreateUnit(Player(PLAYER_NEUTRAL_AGGRESSIVE), …)` and an "attack" order to a point — and they
+   * keep that order while they swing, so `creepAggroed` never spoke for them: Kobold Kingdom's
+   * hero stood among the Wendigos he was guarding a mine from, one of them already on HIM, and
+   * did nothing until a blow landed. The same for an army attack-moving into such a wave.
    */
   private leavesCampBe(u: SimUnit, t: SimUnit): boolean {
     if (!t.isCreep || this.creepAggroed(t)) return false;
+    if ((t.order === "attackmove" || t.order === "patrol") && !t.asleep) return false;
     return !u.neutralPassive || t.asleep;
   }
 

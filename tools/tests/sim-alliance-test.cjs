@@ -271,6 +271,24 @@ console.log("\nNeutral Passive is at peace with everybody until the SCRIPT write
   const mine = near(true, 0);
   run(mine.w, 6);
   check("…where a PLAYER's soldier in the same spot does not wake it", mine.w.hostile(mine.guard, mine.bear) && mine.bear.hp === mine.bear.maxHp);
+  // …unless the creep has left its post: a custom map's waves are neutral hostiles sent on an
+  // attack-move, and keep that order while they fight (Kobold Kingdom's Wendigos). The post here is
+  // too far off to matter; the bear's own aggro range is 0 so that only the SOLDIER can begin it.
+  for (const order of ["attackmove", "patrol", "move", "idle"]) {
+    const s = near(true, 0);
+    s.bear.aggroRange = 0;
+    s.bear.order = order;
+    const picks = s.w.acquireTarget(s.guard, 600) === s.bear;
+    const wants = order === "attackmove" || order === "patrol";
+    check(`a creep on ${order} is ${wants ? "fair game" : "left be"} for an idle soldier`, picks === wants);
+    check(`…and the same answer from the idle scan`, (s.w.acquireOrAssist(s.guard, 600, 800) === s.bear) === wants);
+  }
+  const march = near(true, 0);
+  march.bear.weapon = null; // it never strikes first: whatever happens is the soldier's own doing
+  march.w.issueAttackMove(march.bear.id, march.bear.x + 40, march.bear.y);
+  march.bear.speed = 1; // still marching when the scan comes round
+  run(march.w, 3);
+  check(`…so he strikes the marcher before it strikes him (hp ${Math.round(march.bear.hp)})`, march.bear.hp < march.bear.maxHp);
   const dozing = near(true);
   dozing.bear.asleep = true;
   check("…and a sleeping one is left lying by the town as well", dozing.w.acquireTarget(dozing.guard, 600) === null);

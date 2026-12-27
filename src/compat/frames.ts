@@ -754,7 +754,26 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzGetTriggerFrameText", (c) => jStr(triggerFrame(c)?.text ?? ""));
 
   // --- reading ----------------------------------------------------------------------
-  def(rt, "BlzFrameIsVisible", (c, a) => jBool(seen(c, a[0])?.visible ?? false));
+  // ON SCREEN, not "was it told to show": a frame inside a hidden one is not visible, whatever its
+  // own flag says ("BlzFrameIsVisible also checks for the visibility of the parent", Hive "UI - The
+  // concept of Parent-Frames", 320238). Kobold Kingdom's shops are two panes of one panel and it
+  // is the PANEL that starts and ends hidden, so a shop's button asks its pane whether to open or
+  // close: answered with the flag, the Shinykeeper's pane was "open" from the start and every
+  // press closed a shop that was not there. A TOOLTIP on the way up is the engine's to show and
+  // says nothing here — the same exemption the drawing makes (ui/scriptFrameTree.ts `shown`).
+  def(rt, "BlzFrameIsVisible", (c, a) => {
+    const f = seen(c, a[0]);
+    if (!f?.visible) return jBool(false);
+    const m = model(c);
+    let up = f.tooltipOf ? undefined : m.frames.get(f.parent);
+    for (let n = 0; up && n < 64; n++) {
+      const x = c.rt.screens.asked(c.rt, up);
+      if (x.tooltipOf) break;
+      if (!x.visible) return jBool(false);
+      up = m.frames.get(x.parent);
+    }
+    return jBool(true);
+  });
   // The text of one of the game's own readouts is LIVE — what the console is showing now — until
   // the script writes over it: Gaias draws its own health bar by parsing the portrait's
   // "657 / 657" every 0.04 s, and copies the selection's name out of `SimpleNameValue`.

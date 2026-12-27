@@ -243,6 +243,50 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
     });
   }
 
+  /** The name an anchor on frame `h` is written with, or nothing if it has no place in the tree. */
+  const anchorName = (h: number): string | undefined => {
+    const f = frames.get(h);
+    if (f?.origin && SCREEN_FRAMES.has(f.name)) return SCRIPT_UI_43;
+    if (f?.origin && f.name === WORLD_FRAME) return SCRIPT_UI_ROOT;
+    return out.names.get(h) ?? placeOfHidden(h);
+  };
+  /**
+   * A HIDDEN frame still has a place, and what is pinned to it stands there. The usual pair is a
+   * button in two states: Kobold Kingdom sizes and places the greyed anvil of its shop, lays the
+   * lit one over it with `BlzFrameSetAllPoints` and nothing else, and shows one or the other. With
+   * the hidden half gone from the tree, the lit anvil had neither place nor size and filled the
+   * whole shop. So such a frame is in the tree as an empty box, of its own size at its own
+   * anchors — which may themselves be on hidden frames. One the script never placed is nowhere,
+   * and an anchor on it is dropped as before.
+   */
+  const ghosts = new Map<number, string>();
+  const placeOfHidden = (h: number): string | undefined => {
+    const known = ghosts.get(h);
+    if (known) return known;
+    const f = frames.get(h);
+    if (!f || f.origin || !f.points.length || model.marks.has(f)) return undefined;
+    const name = `__hidden${h}`;
+    ghosts.set(h, name); // before its anchors: two hidden frames may name each other
+    const s = scaleOf(f);
+    const node: FdfFrame = { type: "FRAME", name, inherits: null, withChildren: false, props: [], children: [] };
+    const file = f.template || f.inherits;
+    const base = file ? lib.resolveRoot(file) : undefined;
+    for (const [key, v] of [["Width", f.width], ["Height", f.height]] as const) {
+      const w = f.sized ? v : base && firstProp(base, key)?.args[0]?.n;
+      if (w) setProp(node, key, [num(w * s)]);
+    }
+    for (const p of f.points) {
+      const mine = POINTS[p.point] ?? "TOPLEFT";
+      const rel = p.relative === 0 ? SCRIPT_UI_43 : anchorName(p.relative);
+      if (!rel) continue;
+      const at = p.relative === 0 ? "BOTTOMLEFT" : POINTS[p.relativePoint] ?? mine;
+      const k = p.relative === 0 ? 1 : s;
+      node.props.push({ key: "SetPoint", args: [word(mine), str(rel), word(at), num(p.x * k), num(p.y * k)] });
+    }
+    out.root.children.push(node);
+    return name;
+  };
+
   /** Lay the script's own changes over a node (a stamped one, or one made by type). */
   const apply = (node: FdfFrame, f: FrameObj, byType: boolean): void => {
     const s = scaleOf(f);
@@ -266,10 +310,8 @@ export function buildScriptFrameTree(model: FrameModel, lib: FdfLibrary, stockRe
         node.props.push({ key: "SetPoint", args: [word(mine), str(SCRIPT_UI_43), word("BOTTOMLEFT"), num(p.x), num(p.y)] });
         continue;
       }
-      const game = frames.get(p.relative);
-      const rel = game?.origin && SCREEN_FRAMES.has(game.name) ? SCRIPT_UI_43
-        : game?.origin && game.name === WORLD_FRAME ? SCRIPT_UI_ROOT : out.names.get(p.relative);
-      if (!rel) continue; // anchored to a frame that is not drawn (or is the game's own)
+      const rel = anchorName(p.relative);
+      if (!rel) continue; // anchored to one of the game's own, or to a frame that is nowhere itself
       node.props.push({ key: "SetPoint", args: [word(mine), str(rel), word(POINTS[p.relativePoint] ?? mine), num(p.x * s), num(p.y * s)] });
     }
     // A text BUTTON's text is its label's: `BlzFrameSetText(button, "Menu")` writes the child its

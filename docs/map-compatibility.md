@@ -1022,6 +1022,12 @@ over the install.
   316034), whose screenshot shows the box alone. Only 2.0's console art survives the call.
   `ORIGIN_FRAME_WORLD_FRAME` is the whole screen, not the 4:3 box: a frame anchored to it is
   anchored to the window's edges (Kobold Kingdom's title picture and party panel).
+  `BlzFrameIsVisible` answers for the SCREEN and not for the frame's own flag: a frame inside a
+  hidden one is not visible (hiveworkshop 320238, "The concept of Parent-Frames"). Kobold Kingdom's
+  shops ask it of a pane inside the hidden panel to choose between opening and closing, so with the
+  flag for an answer the Shinykeeper's button closed a shop that was never open.
+  And a hidden frame still has a PLACE: what is pinned to it stands there (`placeOfHidden`,
+  ui/scriptFrameTree.ts). That map's lit "craft" button is laid over the greyed one, which hides.
   A frame that goes from under the mouse is LEFT (`FRAMEEVENT_MOUSE_LEAVE`), though a browser says
   nothing about it: that map hides its tooltips on the event alone (`ScriptFrames.leaveGone`).
   The hover is the FRAME's, not the DOM element's: the elements are rebuilt whenever a frame
