@@ -361,7 +361,8 @@ DRAIN.levelData[0].cost = 75;
   w.issueCast(rider.id, "Amls", gryphon.id);
   rider.hp = 100;
   step(w, 5);
-  check("the shackled unit takes 30 a second", Math.abs(gryphon.hp - 350) <= 3, true);
+  // The first bite as they close, then one a second (tools/abilities-lab D 1084).
+  check("the shackled unit takes 30 as they close and 30 a second", [150, 180].includes(500 - Math.round(gryphon.hp)), true);
   check("…and the rider is healed by none of it", rider.hp, 100);
 }
 

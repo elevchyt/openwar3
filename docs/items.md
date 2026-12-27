@@ -218,9 +218,9 @@ of them ever asked the inventory:
 | Goblin Night Scope | `AIuv` | `Ault` — Ultravision | `u.sightNight` |
 | Gem of True Seeing | `Adt1` | `Adet` — Detect | `u.detectRadius` |
 
-`Adet` is the tell that this was always the missing half: no unit in 1.30.4 lists it, the audit
-calls it "a dead row kept for custom maps", and the reason nothing lists it is that the **item**
-is what hands it out.
+`Adet` is the Sentry Ward's row (`[oeye] abilList` = `Adt1,Aeth`) as well as the Gem's. The audit
+called it dead for years and `KNOWN_ABILITIES` left it out, which is why no Sentry Ward detected
+anything until the Items Lab placed one.
 
 The attribute items are two codes, not one: `AIab`, and `Aamk` — Attribute Bonus, the hero skill,
 the same three columns — which a map may put on an item (Test of Balance's Helm of Valor and Blood
@@ -481,6 +481,10 @@ card, because the authority calls the sim's doors directly and a command off the
 sees a card. The card only READS it: `itemReadyError` answers the same silent refusal a
 stunned caster's spell gets, and `inventorySlots` marks the row `disabled` so the six buttons
 wear their `DIS*` twins — the same texture swap the command card makes, never a tint.
+
+A SCRIPT's `UnitUseItem*` is the exception: on a stunned or sleeping hero it answers true and the
+item is used the instant he can act again, while a hexed or a paused one's is refused and forgotten
+(`holdItemWhileStunned`; the 1.30.4 client, `tools/items-lab` I 984–995 and 1024).
 
 ## Whose shop it is
 

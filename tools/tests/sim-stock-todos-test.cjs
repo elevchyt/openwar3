@@ -125,7 +125,7 @@ console.log("Dark Portal: DataB..DataC of the DataA types, after the portal open
   step(w, lvl.duration + 2);
   const n = reqs.filter((r) => types.includes(r.unitId) && r.owner === 0);
   check(`between DataB (${lvl.data[1]}) and DataC (${lvl.data[2]}) demons come through`, n.length >= lvl.data[1] && n.length <= lvl.data[2], true);
-  check("they stay (no Dur2 timer: summonLeft 0 is for good)", n.every((r) => r.summonLeft === 0 && r.summoned), true);
+  check("they stay (summonLeft 0 is for good), and are no summoned units", n.every((r) => r.summonLeft === 0 && !r.summoned), true);
   step(w, 5);
   check("…and the portal opens once", reqs.length, n.length);
 }

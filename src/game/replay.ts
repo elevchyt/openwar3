@@ -164,8 +164,8 @@ export type ReplayEvent =
   /** A CORRECTION a translated Warcraft III replay made from the original's state (a `.w3ga`,
    *  game/replayFix.ts) — the original's bank, a hero's level, a unit the original lost. */
   | { k: "fix"; t: number; ph: Phase; p: number; fix: Fix }
-  /** A summon's SPAWN LOCK, which the sim reads off its model when the body arrives — a fact
-   *  from outside the sim, so an input (MapViewerScene.summonBirth). */
+  /** OLDER RECORDINGS only, and ignored: the seconds a summon used to be held for its Birth clip,
+   *  read off its model. Nothing holds one now (SimUnit.spawning). */
   | { k: "lock"; t: number; ph: Phase; unit: number; secs: number }
   /** The F11 Allies menu: one alliance setting a player changed, and a gift of resources. Both
    *  are written straight onto the match by the menu (never through `Authority.execute`), so

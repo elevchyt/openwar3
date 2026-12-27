@@ -1,6 +1,6 @@
-// Read what the Items Lab map wrote (tools/items-lab/README.md).
+// Read what a scene lab's map wrote (tools/scene-lab/README.md).
 //
-//   node tools/items-lab/read-log.mjs <folder with ItemsLab_*.txt> [--jobs <map>.jobs.json]
+//   node tools/scene-lab/read-log.mjs items|abilities <folder with its logs> [--jobs <map>.jobs.json]
 //        [--groups E,F] [--match "wind walk"]      the tests to show
 //        [--vs <another folder>]                   a second run of the SAME map: only the tests that part
 //        [--out report.md]
@@ -12,13 +12,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { REPO } from "../creep-lab/tables.mjs";
+import { labOf } from "./labs.mjs";
 
 const args = process.argv.slice(2);
+const lab = labOf(args.shift());
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
-const jobsFile = opt("--jobs") ?? path.join(REPO, ".items-lab", "ItemsLab.jobs.json");
+const jobsFile = opt("--jobs") ?? path.join(REPO, `.${lab.dir}`, `${lab.file}.jobs.json`);
 const vs = opt("--vs"), out = opt("--out"), groups = (opt("--groups") ?? "").split(",").filter(Boolean), match = (opt("--match") ?? "").toLowerCase();
 const dir = args[0];
-if (!dir) { console.error("read-log.mjs <folder with ItemsLab_*.txt> [--vs <folder>] [--groups E,F] [--match text] [--out report.md]"); process.exit(2); }
+if (!dir) { console.error("read-log.mjs items|abilities <folder> [--vs <folder>] [--groups E,F] [--match text] [--out report.md]"); process.exit(2); }
 
 const plan = JSON.parse(fs.readFileSync(jobsFile, "utf8"));
 const id4 = (n) => { const v = Number(n) >>> 0; return v > 0xffffff ? String.fromCharCode(v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255) : String(n); };
@@ -26,8 +28,8 @@ const FLAGS = ["alive", "hidden", "invulnerable", "stunned", "ethereal", "magic-
 const STATS = ["type", "owner", "speed", "armour", "maxhp", "maxmana", "level", "xp", "str", "agi", "int", "points"];
 
 function read(folder) {
-  const files = fs.readdirSync(folder).filter((f) => /^ItemsLab_\d+\.(txt|pld)$/i.test(f)).sort((a, b) => parseInt(a.slice(9)) - parseInt(b.slice(9)));
-  if (!files.length) throw new Error(`no ItemsLab_*.txt in ${folder}`);
+  const files = fs.readdirSync(folder).filter((f) => f.startsWith(`${lab.file}_`)).sort((a, b) => parseInt(a.slice(lab.file.length + 1)) - parseInt(b.slice(lab.file.length + 1)));
+  if (!files.length) throw new Error(`no ${lab.file}_*.txt in ${folder}`);
   let recs = [];
   for (const f of files) for (const line of fs.readFileSync(path.join(folder, f), "latin1").split(/\r?\n/)) {
     const m = /Preload\(\s*"(.*)"\s*\)/.exec(line);
@@ -36,14 +38,28 @@ function read(folder) {
     if (r[0] === "LAB") recs = [];
     recs.push(r);
   }
-  const lab = recs.find((r) => r[0] === "LAB");
-  if (!lab) throw new Error(`${folder}: the first file is missing`);
-  const stamp = lab.find((x) => x.startsWith("stamp="))?.slice(6);
+  const head = recs.find((r) => r[0] === "LAB");
+  if (!head) throw new Error(`${folder}: the first file is missing`);
+  const stamp = head.find((x) => x.startsWith("stamp="))?.slice(6);
   if (stamp !== plan.stamp) throw new Error(`${folder}: this log is of map ${stamp}, and ${path.basename(jobsFile)} describes ${plan.stamp}`);
   const byTest = new Map();
   for (const r of recs) if (/^[a-zA-Z]$/.test(r[0])) { const n = Number(r[1]); if (!byTest.has(n)) byTest.set(n, []); byTest.get(n).push({ k: r[0], t: Number(r[2]), a: r.slice(3) }); }
   return { byTest, ended: recs.find((r) => r[0] === "END"), files: files.length };
 }
+
+/** The engine's name for an order id, off our own table. */
+const ORDER_NAME = new Map([...fs.readFileSync(path.join(REPO, "src/jass/orderIds.ts"), "utf8").matchAll(/^\s+(\w+): (85\d{4})/gm)].map((m) => [Number(m[2]), m[1]]));
+const orderName = (id) => ORDER_NAME.get(id) ?? String(id);
+/** What an ANSWERS step was told yes to, by the orders' names. */
+const answered = (list) => {
+  const ways = new Map();
+  for (const x of list.trim().split(" ").filter(Boolean)) { const n = orderName(+x.slice(1)); ways.set(n, (ways.get(n) ?? "") + x[0]); }
+  return [...ways].map(([n, w]) => `${n}(${w})`).join(" ") || "nothing";
+};
+/** The seats an AIMS step was let aim at; the last mark is the bare point. */
+const aimed = (test, marks) => [...marks].flatMap((m, i) => (m !== "1" ? [] : [i === marks.length - 1 ? "the ground" : `${i}:${test.units[i]}`])).join(" ") || "nobody";
+/** The neutral players are 12-15 to an old map and 24-27 on the client's own table (src/data/enums.ts). */
+const seat = (n) => (Number(n) >= 24 ? Number(n) - 12 : n);
 
 /** One test's records as lines of words. */
 export function story(test, recs) {
@@ -62,7 +78,7 @@ export function story(test, recs) {
       else say(r, `${who(a[0])} ${FLAGS.flatMap((f, i) => ((now ^ was) & (1 << i) ? [(now & (1 << i) ? "+" : "-") + f] : [])).join(" ")}`);
     } else if (r.k === "s") {
       const now = a.slice(1), was = stat.get(a[0]);
-      now[0] = id4(now[0]);
+      now[0] = id4(now[0]); now[1] = seat(now[1]);
       stat.set(a[0], now);
       if (!was) say(r, `${who(a[0])} ${now.map((v, i) => `${STATS[i]} ${v}`).join(", ")}`);
       else say(r, `${who(a[0])} ${now.flatMap((v, i) => (v !== was[i] ? [`${STATS[i]} ${was[i]}->${v}`] : [])).join(", ")}`);
@@ -76,6 +92,8 @@ export function story(test, recs) {
     else if (r.k === "u") say(r, `  ${a[0]} -> ${a[3] === "1" ? "yes" : "NO"}`);
     else if (r.k === "q") say(r, `  ${who(a[0])} ${a[1]} -> ${a[2] === "1" ? "yes" : "NO"}`);
     else if ("CEN".includes(r.k)) say(r, `${who(a[0])} ${{ C: "begins", E: "CASTS", N: "ends" }[r.k]} ${id4(a[1])} on ${/^\d+$/.test(a[2]) ? who(a[2]) : a[2]}`);
+    else if (r.k === "w") say(r, `  ${who(a[0])} ${id4(a[1])} answers to: ${answered(a[2])}`);
+    else if (r.k === "y") say(r, `  ${who(a[0])} ${id4(a[1])} may aim at: ${aimed(test, a[2])}`);
     else if (r.k === "a") say(r, `${who(a[0])} strikes at ${who(a[1])}`);
     else if (r.k === "h") say(r, `${who(a[0])} hurts ${who(a[1])} ${a[2]}`);
     else if (r.k === "d") say(r, `${who(a[0])} DIES by ${who(a[1])}`);
@@ -102,7 +120,7 @@ export function facts(test, recs) {
     // a body is nobody: what it is and wears is not compared until it stands up again
     if (r.k === "f") { if (Number(a[1]) & 1) { if (dead.delete(a[0])) push("raised", `${who(a[0])}@${Math.round(r.t)}`); } else { dead.add(a[0]); mask.set(a[0], 0); } }
     if ("fsblo".includes(r.k) && dead.has(a[0])) continue;
-    if (r.k === "n") { names[a[0]] = id4(a[1]); push("arrivals", `${id4(a[1])} for ${a[3]}`); push("where", `${id4(a[1])} ${a[4]},${a[5]} f${a[6]}`); }
+    if (r.k === "n") { names[a[0]] = id4(a[1]); push("arrivals", `${id4(a[1])} for ${seat(a[3])}`); push("where", `${id4(a[1])} ${a[4]},${a[5]} f${a[6]}`); }
     else if (r.k === "u") push("item presses", `${a[0]}@${Math.round(r.t)}:${a[3] === "1" ? "yes" : "no"}`);
     else if (r.k === "q") push("orders", `${who(a[0])} ${a[1]}@${Math.round(r.t)}:${a[2] === "1" ? "yes" : "no"}`);
     else if (r.k === "E") push("casts", `${who(a[0])} ${id4(a[1])}`);
@@ -111,9 +129,11 @@ export function facts(test, recs) {
     else if (r.k === "e") push("bag events", `${a[0]} ${id4(a[2])}`);
     else if (r.k === "f") { const was = mask.get(a[0]) ?? 0, now = Number(a[1]); FLAGS.forEach((f, i) => { if (i && (now & (1 << i)) && !(was & (1 << i))) { since.set(`${a[0]}|${i}`, r.t); } else if (i && !(now & (1 << i)) && (was & (1 << i))) push(`${who(a[0])} ${f}`, `${since.get(`${a[0]}|${i}`)?.toFixed(1)}-${r.t.toFixed(1)}`); }); mask.set(a[0], now); }
     else if (r.k === "b") { const now = new Set(a.slice(1).map(id4)), was = buffs.get(a[0]) ?? new Set(); for (const b of now) if (!was.has(b)) since.set(`${a[0]}|${b}`, r.t); for (const b of was) if (!now.has(b)) push(`${who(a[0])} buff ${b}`, `${since.get(`${a[0]}|${b}`).toFixed(1)}-${r.t.toFixed(1)}`); buffs.set(a[0], now); }
-    else if (r.k === "s") { const now = a.slice(1), was = stat.get(a[0]); now[0] = id4(now[0]); if (!was) put(`${who(a[0])} stats`, now.join(" ")); else now.forEach((v, i) => { if (v !== was[i]) push(`${who(a[0])} ${STATS[i]}`, `${was[i]}->${v}@${Math.round(r.t)}`); }); stat.set(a[0], now); }
+    else if (r.k === "s") { const now = a.slice(1), was = stat.get(a[0]); now[0] = id4(now[0]); now[1] = seat(now[1]); if (!was) put(`${who(a[0])} stats`, now.join(" ")); else now.forEach((v, i) => { if (v !== was[i]) push(`${who(a[0])} ${STATS[i]}`, `${was[i]}->${v}@${Math.round(r.t)}`); }); stat.set(a[0], now); }
     else if (r.k === "i") put(`${who(a[0])} last bag`, a.slice(1).map((x) => { const [s, i, c] = x.split(":"); return `${s}:${id4(i)}x${c}`; }).join(" "));
     else if (r.k === "l") { if (!life.has(a[0])) life.set(a[0], []); life.get(a[0]).push([r.t, Number(a[1]), Number(a[2])]); }
+    else if (r.k === "w") put(`${id4(a[1])} answers to`, answered(a[2]));
+    else if (r.k === "y") put(`${id4(a[1])} may aim at`, aimed(test, a[2]));
     else if (r.k === "c") push("cooldown", `${id4(a[1])} ${Number(a[2]).toFixed(1)}`);
     else if (r.k === "t") push("tell", a.join(" "));
     else if (r.k === "G") push("ground", `${id4(a[0])}x${a[1]}`);

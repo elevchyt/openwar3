@@ -37,7 +37,7 @@ An INPUT is anything that changes the match and does not come out of the match:
 | `sel` | the script's selection pump (`pumpMapScript`) | the same pump, from the file |
 | `dlg` / `frame` / `pev` | `Interpreter.inputTap` — a dialog button, a frame event, a player event | the interpreter's own `fire*` |
 | `cheat` / `cheatsel` | `RtsController.onCheat` / `onCheatSelected` | `cheat(kind, player)` / `cheatSelected(kind, ids)` |
-| `lock` | `summonBirth` — a summon's spawn lock, read off its MODEL | written straight onto the unit |
+| `lock` | older recordings only: a summon's Birth clip once held it, read off its MODEL | ignored — a summon acts at once |
 | `ally` / `give` | the F11 Allies menu — it writes onto the match directly, never through `execute` | `setPlayerAlliance` / `transferResources` |
 | `settle` | `captureSave`, when taking a save landed a path search early (`SimWorld.settleForSave`) | `settleForSave` at the same step and phase |
 | `file` | the FIRST `Preloader` read of each path, with what it found (`PreloadDisk`, game/preloadFiles.ts) — a map's save code is on the player's disk, not in the map | read up front: playback's `Preloader` answers from these and never the disk, and its `PreloadGenEnd` writes nothing (the game rewrites the files on a replay; that would put an old match's codes over the player's newer ones) |
@@ -82,8 +82,8 @@ from its recording within seconds:
    several steps to a frame (a boosted sim, a slow frame) landed a few steps later. They are now
    made on the step (`spawnUnitNow`: the record, its pathing stamp, its decal) and the body streams
    in behind, as trained units and script units already were; a script-created building's stamp
-   goes down on the step too. The one fact a summon still takes from its model — the spawn lock its
-   Birth clip times — is carried in the file (`lock`).
+   goes down on the step too.
+   Nothing about a summon comes from its model any more: it acts from the step it exists on.
 
 ## The state check
 

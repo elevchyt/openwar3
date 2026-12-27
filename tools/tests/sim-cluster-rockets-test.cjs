@@ -71,7 +71,9 @@ function salvo(bodies, secs = 3.5) {
   let near = Infinity;
   for (let i = 0; i < 6; i++) for (let j = 0; j < i; j++) near = Math.min(near, Math.hypot(s.launches[i].to.x - s.launches[j].to.x, s.launches[i].to.y - s.launches[j].to.y));
   check("…spread, not bunched", near > 60, `nearest two ${near.toFixed(0)}`);
-  check("nothing is hurt before the first rocket lands", Math.abs(s.firstHurt - s.lands[0].t) < 0.12, `hurt ${s.firstHurt.toFixed(2)}, landed ${s.lands[0].t.toFixed(2)}`);
+  // The damage keeps its own clock: a tenth of a second and the flight to the MIDDLE of the circle
+  // (450 out, 0.75 s after the cast at both ranks on the 1.30.4 client; tools/abilities-lab A 192, 193).
+  check("the first wave lands with a rocket flown to the middle", Math.abs(s.firstHurt - (0.1 + 600 / 700)) < 0.06, `hurt ${s.firstHurt.toFixed(2)}, landed ${s.lands[0].t.toFixed(2)}`);
   check("a body in the circle takes the tooltip's 45", s.foes[0].hp === 955 && s.foes[1].hp === 955, `${s.foes[0].hp} / ${s.foes[1].hp}`);
   check("…and the Tinker's own side none of it", s.foes[2].hp === 1000);
   check("…stunned once, for a second", Math.abs(s.stunTo - s.stunFrom - 1.01) < 0.05, `${(s.stunTo - s.stunFrom).toFixed(2)} s`);

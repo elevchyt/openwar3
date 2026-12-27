@@ -186,6 +186,6 @@ const burn = abilities.get("Aliq").levelData[0];
   check("…on a soldier and on a building, and not on a flyer", err(foot) === null && err(hall) === null && err(bird) === "Noair", [err(foot), err(hall), err(bird)]);
   w.issueCast(sapper.id, "Asds", foot.id);
   run(w, 6);
-  check("he walks over and blows up on it, for his 250", !w.units.has(sapper.id) && near(foot.hp, 170, 3), [w.units.has(sapper.id), foot.hp]);
+  check("he walks over and blows up on it, for his 250 less its armour of 2 (tools/abilities-lab)", !w.units.has(sapper.id) && near(foot.hp, 420 - 250 / 1.12, 3), [w.units.has(sapper.id), foot.hp]);
 }
 finish();

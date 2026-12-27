@@ -123,7 +123,8 @@ console.log("\nA target that gets past range + buffer during the wind-up escapes
   check("no bolt lands", r.stunned, false);
   check("no mana is spent", r.manaSpent, false);
   check("no cooldown starts", r.cooling, false);
-  check("the caster is stopped, not left chasing", r.order === "cast", false);
+  // The 1.30.4 client walks up and begins it again (tools/abilities-lab D 1284, 1290, 1296).
+  check("the caster goes after it, to begin again", r.order === "cast", true);
 }
 
 console.log(failed ? `\n${failed} FAILED` : "\nall passed");

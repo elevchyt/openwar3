@@ -1,6 +1,7 @@
 import { flareLit, isOffField, switchesOff, type SimWorld, type SimUnit, type BuildJob, type QueuedOrder } from "../sim/world";
 import type { UnitRegistry } from "../data/units";
-import type { AbilityRegistry } from "../data/abilities";
+import { castOrderAlias, isStance, type AbilityRegistry } from "../data/abilities";
+import { isArrowOrb } from "../sim/orbs";
 import { isHarvestCode } from "../data/races";
 import { itemUseSlot, ORDER_IDS, orderIdToString, orderStringToId, SPECIAL_ORDERS } from "../jass/orders";
 import { intToRawcode, rawcodeToInt } from "../jass/lexer";
@@ -367,6 +368,8 @@ export class Authority {
       if (done) this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
       return done;
     }
+    // It is no spell, so it ends the one the unit is winding up, as a player's order does.
+    if (!this.isForeignAbilityOrder(s, orderId)) this.sim.breakWindUp(unitId);
     let ok = false;
     if (kind === "point") {
       if (s === "attack") ok = this.sim.issueAttackMove(unitId, x, y);
@@ -391,7 +394,10 @@ export class Authority {
       // personally" a solo-selected click is — an autocast doesn't get to override it
       // (SimUnit.attackSolo). A GROUP order is the JASS group loop calling this once per
       // member, which is a script pointing at each unit in turn, not a selection.
-      if (s === "attack") ok = this.sim.issueAttack(unitId, targetId, true, true, true);
+      // …and an attack a unit has no weapon for is TAKEN all the same: it walks up to the target
+      // and there forgets it (a Grunt at a Flying Machine, a Shade or a banished Footman at
+      // anybody; tools/abilities-lab C 669, 764, K 1967). A player's click is refused.
+      if (s === "attack") ok = this.sim.issueAttack(unitId, targetId, true, true, true) || this.sim.issueIdleAttack(unitId, targetId);
       // smart on a unit: attack a hostile (incl. team -1 creeps), else follow (ally/neutral).
       // A DESTRUCTIBLE is the exception that isn't hostile and isn't followable: right-click
       // a gate or a crate and you attack it, which is how WC3 has it (the cursor even turns
@@ -964,10 +970,23 @@ export class Authority {
       const form = def.unOrder && (def.order === order || def.unOrder === order) ? this.sim.formOf(unitId, ab.id) : null;
       if (form) {
         const want = def.order === order ? "alternate" : "normal";
-        return form === want ? true : this.sim.issueCast(unitId, ab.id, targetId, x, y);
+        // …and is refused by a unit already in that form (tools/abilities-lab A 47, 113, 123).
+        return form !== want && this.sim.issueCast(unitId, ab.id, targetId, x, y);
+      }
+      // A STANCE's pair and Immolation's name the state they leave the unit in the same way, and the
+      // one it is already in is refused. A stance is no cast: it raises no spell event.
+      const stance = isStance(def);
+      if ((stance || ab.code === "AEim") && def.unOrder && (def.order === order || def.unOrder === order)) {
+        const on = stance ? ab.autocastOn : switchesOff(u, ab.code);
+        if (on === (def.order === order)) return false;
+        return stance ? this.sim.toggleAutocast(unitId, ab.code) === !on : this.sim.issueCast(unitId, ab.id, targetId, x, y);
       }
       // By the row's ID, not its code: two Channels on one hero answer to two different orders.
-      if (def.order === order) {
+      if (isArrowOrb(ab.code) && def.unOrder && !targetId && (def.order === order || def.unOrder === order)) {
+        if (ab.autocastOn !== (def.order === order)) this.sim.toggleAutocast(unitId, ab.code);
+        return true; // "flamingarrows" at nobody arms the arrows, "unflamingarrows" puts them away
+      }
+      if (def.order === order || castOrderAlias(def, order)) {
         if (ab.code === "Amfl" && flareLit(u)) return true; // "manaflareon", and it is on
         return this.sim.holdCastWhileStunned(unitId, ab.id, targetId, x, y) || this.sim.issueCast(unitId, ab.id, targetId, x, y);
       }
@@ -1002,6 +1021,12 @@ export class Authority {
     if (!u) return 0;
     // A stunned or paused unit reports 851973, whatever it was doing (SPECIAL_ORDERS.stunned).
     if (u.stunned || u.paused) return SPECIAL_ORDERS.stunned;
+    // …and one changing shape is under the order that began it until it is done: "burrow" for the
+    // whole of a Crypt Fiend's 1.45 s (tools/abilities-lab I 1819).
+    if (u.forming?.pc) {
+      const def = this.abilities.get(u.forming.abil);
+      return def ? orderStringToId((u.forming.back && def.unOrder) || def.order) : 0;
+    }
     // A builder is under its build order from the click until the structure is done, not idle while
     // it hammers. Read off a script, not measured: The Phoenix Flames raises everything with dummy
     // Peasants and removes, every second, each one whose current order has no name.
@@ -1025,7 +1050,9 @@ export class Authority {
       case "attackground":
         return ORDER_IDS.attackground;
       case "hold":
-        return ORDER_IDS.holdposition;
+        // Hold Position is over as it is given: a unit holding reads 0, and never 851993 (the 1.30.4
+        // client, every held unit of tools/items-lab and tools/abilities-lab).
+        return 0;
       case "cast": {
         // A cast in progress reports the ABILITY's order — what `GetUnitCurrentOrder(u) ==
         // OrderId("blizzard")` and its literal twin (== 852089) ask, the standing test for "is
@@ -1689,6 +1716,6 @@ export class Authority {
       this.sim.deferPastChannel(id, o);
       return true;
     }
-    return this.sim.issueOrder(id, o);
+    return this.sim.issueOrder(id, o, this.sim.computerPlayers.has(player));
   }
 }

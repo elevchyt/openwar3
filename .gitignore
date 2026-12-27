@@ -8,9 +8,10 @@ Warcraft III 1.30.4/
 Warcraft III/
 *.mpq
 *.w3x
-# …but for the two maps that are ours: tools/creep-lab/README.md, tools/items-lab/README.md
+# …but for the three maps that are ours: tools/creep-lab, tools/items-lab, tools/abilities-lab
 !tools/creep-lab/CreepLab.w3x
 !tools/items-lab/ItemsLab.w3x
+!tools/abilities-lab/AbilitiesLab.w3x
 *.w3m
 *.w3n
 *.mdx
@@ -52,5 +53,6 @@ CLAUDE.md
 
 # The Creep Lab map and its logs (tools/creep-lab) — built from the local install
 .creep-lab/
-# …and the Items Lab's (tools/items-lab)
+# …and the scene labs' (tools/items-lab, tools/abilities-lab)
 .items-lab/
+.abilities-lab/

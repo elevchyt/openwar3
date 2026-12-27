@@ -425,7 +425,8 @@ check("writing the copy does not reach the world", world.stashOf(0).gold, 750);
 console.log("\nthe vision natives answer without a controller");
 const { VisionSet } = require(join(REPO, ".sim-build", "src", "game", "viewpoint.js"));
 const stubAlliances = { sharesVisionWith: () => false, coAllied: (a, b) => a === b, set: () => {}, get: () => false };
-const visionWorld = { units: new Map(), isDay: true, activeAttackReveals: () => [], activeDeathReveals: () => [], activeItemReveals: () => [], teamDetects: () => false };
+const visionWorld = {
+  playerDetects: () => false, units: new Map(), isDay: true, activeAttackReveals: () => [], activeDeathReveals: () => [], activeItemReveals: () => [], teamDetects: () => false };
 const vset = new VisionSet(visionWorld, stubAlliances, () => [], 0, 0, 1024, 1024);
 vset.seat([{ player: 0, team: 0 }, { player: 1, team: 1 }, { player: 2, team: 1 }]);
 const vh = visionHooks(vset, stubAlliances);
@@ -610,7 +611,7 @@ check("…and not DEAD", roster.isUnitType(MINE_ID_BASE + 3, 1), false);
 const STATES = { 22: "hexed", 24: "resistant", 25: "ethereal", 26: "magicImmune" };
 for (const [t, flag] of Object.entries(STATES)) {
   const id = 90 + Number(t);
-  const base = { id, owner: 0, team: 7, hp: 100, typeId: "hfoo", hexed: false, resistant: false, ethereal: false, magicImmune: false };
+  const base = { id, owner: 0, team: 7, hp: 100, typeId: "hfoo", hexed: false, resistant: false, ethereal: false, magicImmune: false, buffs: [], portalLeft: 0 };
   world.units.set(id, { ...base, [flag]: true });
   check(`IsUnitType ${t} reads u.${flag}`, roster.isUnitType(id, Number(t)), true);
   const others = Object.keys(STATES).filter((o) => o !== t).map((o) => roster.isUnitType(id, Number(o)));

@@ -1193,12 +1193,24 @@ function registerAiNatives(rt: Runtime, seat: ScriptSeat, host: AiHost): void {
 export class CasterSeat {
   readonly caster: AiCaster;
   castIn: number;
+  /** For `idle`: every own unit's hit points at the last pass, and where one was hurt since. */
+  private hp = new Map<number, number>();
+  private hurt: Array<{ x: number; y: number }> = [];
+  private passes = 0;
 
-  constructor(readonly player: number, host: AiHost) {
+  /** `idle`: a seat NO script ever gave an AI. Its units cast only where somebody of theirs is being
+   *  hurt: the 1.30.4 client's Storm Bolts, Sleeps and purges came a tenth of a second after a wound
+   *  on their own side, or at an enemy holding a spell, and a quiet field stayed quiet
+   *  (tools/abilities-lab D, E, G). Not every wound, either: about one opening in five was answered,
+   *  so a unit looks up only once in IDLE_LOOK passes, each on its own beat. */
+  constructor(readonly player: number, private readonly host: AiHost, private readonly idle = false) {
     this.caster = new AiCaster({
       world: host.world,
       player,
-      def: (id) => host.abilities.get(id),
+      ...(idle ? { engaged: (u: SimUnit): boolean => (this.passes + u.id) % IDLE_LOOK === 0 && this.fightNear(u) } : {}),
+      // A channel held against an idle seat was answered with a Storm Bolt and never with the Banish the
+      // same Blood Mage carried (D, 43 of them): a stun ends it and a Banish does not.
+      def: (id) => { const d = host.abilities.get(id); return idle && d?.code === "AHbn" ? undefined : d; },
       hostile: (u) => hostileToPlayer(host, player, u),
       order: (cmd) => host.execute(player, cmd),
     });
@@ -1209,9 +1221,37 @@ export class CasterSeat {
     this.castIn -= dt;
     if (this.castIn > 0) return;
     this.castIn += CAST_PERIOD;
+    this.passes++;
+    if (this.idle) this.noteHurt();
     this.caster.pass();
   }
+
+  private noteHurt(): void {
+    this.hurt = [];
+    const now = new Map<number, number>();
+    for (const u of this.host.world.units.values()) {
+      if (u.owner !== this.player || u.hp <= 0) continue;
+      now.set(u.id, u.hp);
+      if (u.hp < (this.hp.get(u.id) ?? u.hp)) this.hurt.push({ x: u.x, y: u.y });
+    }
+    this.hp = now;
+  }
+
+  private fightNear(u: SimUnit): boolean {
+    if (this.hurt.some((h) => Math.hypot(h.x - u.x, h.y - u.y) <= IDLE_CAST_REACH)) return true;
+    for (const t of this.host.world.units.values()) {
+      if (t.order === "cast" && (t.pendingCast?.channelLeft ?? 0) > 0 && Math.hypot(t.x - u.x, t.y - u.y) <= IDLE_CAST_REACH
+        && hostileToPlayer(this.host, this.player, t)) return true;
+    }
+    return false;
+  }
 }
+
+/** How near a wound has to be for an idle computer's caster to answer it (CasterSeat). Ours. */
+const IDLE_CAST_REACH = 900;
+/** …and how many half-second passes (CAST_PERIOD) go by between two looks of one unit. Ours, set to the
+ *  client's rate: 209 casts nobody ordered in the abilities lab, against 1033 without it. */
+const IDLE_LOOK = 16;
 
 /**
  * The computers of a match that run an `.ai` script. The controller holds two: the MELEE seats,
@@ -1260,8 +1300,7 @@ export class ScriptAi {
   ): void {
     if (this.has(player)) return;
     // A seat that was only casting and is now given a script casts through that (ScriptSeat.caster).
-    const bare = this.casters.findIndex((s) => s.player === player);
-    if (bare >= 0) this.casters.splice(bare, 1);
+    this.dropCaster(player);
     let seat: ScriptSeat;
     try {
       seat = new ScriptSeat(player, name, this.host, race, difficulty, startX, startY, seed, sources, hooks, this.melee, () => this.allies(player));
@@ -1293,9 +1332,15 @@ export class ScriptAi {
   }
 
   /** Seat `player` with no script: its units press their own buttons (CasterSeat). */
-  addCaster(player: number): void {
+  addCaster(player: number, idle = false): void {
     if (this.has(player) || this.casters.some((s) => s.player === player)) return;
-    this.casters.push(new CasterSeat(player, this.host));
+    this.casters.push(new CasterSeat(player, this.host, idle));
+  }
+
+  /** …until it is given an AI after all. */
+  dropCaster(player: number): void {
+    const i = this.casters.findIndex((s) => s.player === player);
+    if (i >= 0) this.casters.splice(i, 1);
   }
 
   /** `CommandAI(p, command, data)` — pushed onto that computer's stack (GetLastCommand reads the

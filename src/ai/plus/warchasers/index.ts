@@ -267,8 +267,12 @@ export class WarChasersAi {
     return this.brains.length > 0;
   }
 
+  has(player: number): boolean {
+    return this.brains.some((b) => b.player === player);
+  }
+
   add(player: number, difficulty: number, seed: number): void {
-    if (this.brains.some((b) => b.player === player)) return;
+    if (this.has(player)) return;
     const stream = new Mulberry32Stream((seed ^ Math.imul(player + 7, 0x9e3779b1)) >>> 0);
     const rng = (): number => stream.next();
     const plus = plusProfile(difficulty);

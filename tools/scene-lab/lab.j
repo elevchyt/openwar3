@@ -1,9 +1,9 @@
 //==================================================================================================
-// ITEMS LAB: a map that plays scripted scenes with every item on the ORIGINAL game and writes down
-// what happens. tools/items-lab/README.md says how to run it and what each log line means.
+// @TITLE@: a map that plays scripted scenes on the ORIGINAL game and writes down what happens.
+// tools/scene-lab/README.md says how to run it and what each log line means.
 //
 // Written for the 1.30.4 client (no later native is used). The marked lines and names are filled
-// in by make-map.mjs; the scenes themselves are tests.mjs.
+// in by make-map.mjs; the scenes themselves are the lab's own tests.mjs.
 //
 // The field is a grid of ARENAS. Each plays one TEST at a time: a list of STEPS (put a unit down, give
 // it an item, press it, order a spell ...), each at its own second. The lab looks at everybody in the
@@ -109,7 +109,7 @@ function LogFlush takes nothing returns nothing
     elseif logFile < 100 then
         set n = "0" + n
     endif
-    call PreloadGenEnd("ItemsLab_" + n + ".txt")
+    call PreloadGenEnd("@FILE@_" + n + ".txt")
     call PreloadGenClear()
     call PreloadGenStart()
     set logLines = 0
@@ -425,7 +425,9 @@ function LogGroundItem takes nothing returns nothing
 endfunction
 
 function StepUnit takes integer a, integer i returns nothing
-    local unit u = CreateUnit(gP[ModuloInteger(sC[i], 8)], sB[i], aX[a] + sX[i], aY[a] + sY[i], S2R(sS[i]))
+    local integer pack = S2I(sS[i]) // his facing, and in the thousands his life (scenes.mjs, `packed`)
+    local integer tough = ModuloInteger(pack / 1000, 2001) * 10
+    local unit u = CreateUnit(gP[ModuloInteger(sC[i], 8)], sB[i], aX[a] + sX[i], aY[a] + sY[i], I2R(ModuloInteger(pack, 1000)))
     local integer flags = sC[i] / 8
     if u == null then
         call LogA("x", a, "no unit in slot " + I2S(sA[i]))
@@ -442,6 +444,12 @@ function StepUnit takes integer a, integer i returns nothing
     endif
     if ModuloInteger(flags / 4, 2) == 1 then
         call SetUnitState(u, UNIT_STATE_MANA, 0.0) // it casts when CAST fills it, and not before
+    endif
+    if tough > 0 then
+        call BlzSetUnitMaxHP(u, tough)
+    endif
+    if pack >= 1000 then
+        call SetUnitState(u, UNIT_STATE_LIFE, GetUnitState(u, UNIT_STATE_MAX_LIFE) * I2R(pack / 1000 / 2001) / 100.0)
     endif
     set u = null
 endfunction
@@ -477,6 +485,75 @@ function StepItem takes integer a, integer i returns nothing
     endif
     set u = null
     set it = null
+endfunction
+
+// Who may an ability be aimed at? Everybody put down is tried in turn, then a bare point, and each order
+// taken back before it can go off.
+function StepAims takes integer a, integer i returns nothing
+    local unit u = uU[a * SLOTS + sA[i]]
+    local string r = ""
+    local integer k = 0
+    loop
+        exitwhen k > FREE
+        call BlzEndUnitAbilityCooldown(u, sC[i])
+        call SetUnitState(u, UNIT_STATE_MANA, GetUnitState(u, UNIT_STATE_MAX_MANA))
+        if k == FREE then
+            set r = r + I2S(B2I(IssuePointOrder(u, sS[i], GetUnitX(u) + 300.0, GetUnitY(u))))
+            call IssueImmediateOrder(u, "stop")
+        elseif uU[a * SLOTS + k] != null then
+            set r = r + I2S(B2I(IssueTargetOrder(u, sS[i], uU[a * SLOTS + k])))
+            call IssueImmediateOrder(u, "stop")
+        else
+            set r = r + "-"
+        endif
+        set k = k + 1
+    endloop
+    call LogA("y", a, I2S(sA[i]) + "|" + I2S(sC[i]) + "|" + r)
+    set u = null
+endfunction
+
+// Every order id the engine has for an ability (852000 to 852700), given four ways; what he takes is written
+// down as `<way><id>`: n at nobody, e at an enemy, f at a friend, g at the ground.
+function StepAnswers takes integer a, integer i returns nothing
+    local unit u = uU[a * SLOTS + sA[i]]
+    local unit foe = uU[a * SLOTS + sB[i]]
+    local unit friend = uU[a * SLOTS + R2I(sX[i])]
+    local string r = ""
+    local boolean ok
+    local integer id = 852000
+    local integer way = 0
+    loop
+        exitwhen id > 852700
+        set way = 0
+        loop
+            exitwhen way > 3
+            if way == 0 then
+                set ok = IssueImmediateOrderById(u, id)
+            elseif way == 1 then
+                set ok = IssueTargetOrderById(u, id, foe)
+            elseif way == 2 then
+                set ok = IssueTargetOrderById(u, id, friend)
+            else
+                set ok = IssuePointOrderById(u, id, GetUnitX(u) + 300.0, GetUnitY(u))
+            endif
+            if ok then
+                set r = r + " " + SubString("nefg", way, way + 1) + I2S(id)
+                call IssueImmediateOrder(u, "stop")
+                call BlzEndUnitAbilityCooldown(u, sC[i])
+                call SetUnitState(u, UNIT_STATE_MANA, GetUnitState(u, UNIT_STATE_MAX_MANA))
+                if StringLength(r) > 150 then
+                    call LogA("w", a, I2S(sA[i]) + "|" + I2S(sC[i]) + "|" + r)
+                    set r = ""
+                endif
+            endif
+            set way = way + 1
+        endloop
+        set id = id + 1
+    endloop
+    call LogA("w", a, I2S(sA[i]) + "|" + I2S(sC[i]) + "|" + r)
+    set u = null
+    set foe = null
+    set friend = null
 endfunction
 
 function StepOrder takes integer a, integer i returns nothing
@@ -543,6 +620,10 @@ function StepUnitState takes integer a, integer i returns nothing
         call LogA("q", a, I2S(sA[i]) + "|revive|" + I2S(B2I(ReviveHero(u, aX[a] + sX[i], aY[a] + sY[i], false))))
     elseif op == OP_COOL then
         call LogA("c", a, I2S(sA[i]) + "|" + I2S(sB[i]) + "|" + T1(BlzGetUnitAbilityCooldownRemaining(u, sB[i])))
+    elseif op == OP_EAT then
+        call SetUnitUseFood(u, true) // everybody is put down eating nothing
+    elseif op == OP_SKILL then
+        call SetUnitAbilityLevel(u, sB[i], sC[i])
     elseif op == OP_DEADLINE then
         call UnitApplyTimedLife(u, 'BTLF', sX[i])
     endif
@@ -577,6 +658,10 @@ function DoStep takes integer a, integer i returns nothing
         call StepUnit(a, i)
     elseif op <= OP_LAST_ITEM then
         call StepItem(a, i)
+    elseif op == OP_AIMS then
+        call StepAims(a, i)
+    elseif op == OP_ANSWERS then
+        call StepAnswers(a, i)
     elseif op <= OP_LAST_ORDER then
         call StepOrder(a, i)
     elseif op <= OP_LAST_STATE then
@@ -704,13 +789,13 @@ function Poll takes nothing returns nothing
         set allDone = true
         call Log("END|" + T1(Now()) + "|" + I2S(qDone))
         call LogFlush()
-        call Say("|cff20ff20Items Lab is finished.|r The logs are in CustomMapData, named ItemsLab_001.txt and up. You can leave the game now.")
+        call Say("|cff20ff20@TITLE@ is finished.|r The logs are in CustomMapData, named @FILE@_001.txt and up. You can leave the game now.")
     endif
 endfunction
 
 function Progress takes nothing returns nothing
     if not allDone then
-        call Say("Items Lab: " + I2S(qDone) + " of " + I2S(tN) + " tests done, " + I2S(logFile) + " log files written.")
+        call Say("@TITLE@: " + I2S(qDone) + " of " + I2S(tN) + " tests done, " + I2S(logFile) + " log files written.")
     endif
 endfunction
 
@@ -806,7 +891,7 @@ function OnChat takes nothing returns nothing
         set qNext = tN
         set qAlone = true
         set tN = qDone + running
-        call Say("Items Lab: stopping when the running tests end.")
+        call Say("@TITLE@: stopping when the running tests end.")
     endif
 endfunction
 
@@ -895,7 +980,7 @@ function Begin takes nothing returns nothing
     call Hook(EVENT_PLAYER_UNIT_USE_ITEM, function OnUse)
     call TimerStart(CreateTimer(), 0.05, true, function Poll)
     call TimerStart(CreateTimer(), 30.0, true, function Progress)
-    call Say("|cffffcc00Items Lab|r: " + I2S(tN) + " tests, about @MINUTES@ minutes. Leave it running; nothing needs doing. Type -end to stop early.")
+    call Say("|cffffcc00@TITLE@|r: " + I2S(tN) + " tests, about @MINUTES@ minutes. Leave it running; nothing needs doing. Type -end to stop early.")
 endfunction
 
 function main takes nothing returns nothing
@@ -931,8 +1016,8 @@ endfunction
 
 function config takes nothing returns nothing
     local integer i = 0
-    call SetMapName("Items Lab")
-    call SetMapDescription("Plays scripted scenes with every item, and writes what happened to CustomMapData.")
+    call SetMapName("@TITLE@")
+    call SetMapDescription("Plays scripted scenes, and writes what happened to CustomMapData.")
     call SetPlayers(3)
     call SetTeams(3)
     call SetGamePlacement(MAP_PLACEMENT_FIXED)

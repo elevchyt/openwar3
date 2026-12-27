@@ -58,8 +58,9 @@ export type TargetRule =
   /** A DRAIN that takes MANA from an ENEMY — its row's own Data `column` ("Mana Points
    *  Drained") above 0 — needs a pool on that enemy. Asked of the CASTER's row and side, because
    *  the Blood Mage's Siphon Mana and the Dark Ranger's Drain are one base code (`AHdr`): her
-   *  life drain (DataB 0) may take a Footman, his mana drain may not, and either may FEED an ally
-   *  whatever it carries. */
+   *  life drain (DataB 0) may take a Footman, his mana drain may not. An ALLY is fed by what the row
+   *  TRANSFERS (DataD life, DataE mana): Siphon Mana takes one with a mana bar, Life Drain none
+   *  (tools/abilities-lab B 351, B 475, B 561). */
   | { kind: "manaDrainPool"; column: number; error: string }
   /** The target must be of the RACE named in the Data `column` of the caster's own row
    *  (UnitBalance.slk `race`) — read off the row, so a map that retunes the column retunes the
@@ -72,6 +73,9 @@ export type TargetRule =
   /** It must WEAR something this caster's dispel would take: a spell an enemy put on a friend, or one
    *  his own side put on an enemy (spells.ts `wearsDispellable`). */
   | { kind: "dispellable"; error: string }
+  /** The CASTER's own bar has room for what this takes: Death Pact at full life, Dark Ritual at full
+   *  mana. */
+  | { kind: "barNotFull"; bar: "life" | "mana"; error: string }
   /** Not an ETHEREAL one: the ability deals physical damage, and none of it would land. */
   | { kind: "notEthereal"; error: string };
 
@@ -127,8 +131,9 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // The sacrifices take a "friendly Undead unit" (both Ubertips, word for word), and both rows
   // read `air,ground,player,nonhero,invu,vuln`, which a Meat Wagon satisfies in full. The line is
   // the game's own: `Targetundead` = "Must target an Undead unit."
-  AUdp: [undeadClass("Targetundead")], // Death Knight — Death Pact
-  AUdr: [undeadClass("Targetundead")], // Lich — Dark Ritual
+  // Neither is spent on a bar that is full (tools/abilities-lab B 376, B 386).
+  AUdp: [undeadClass("Targetundead"), { kind: "barNotFull", bar: "life", error: "HPmaxed" }], // Death Knight — Death Pact
+  AUdr: [undeadClass("Targetundead"), { kind: "barNotFull", bar: "mana", error: "Manamaxed" }], // Lich — Dark Ritual
 
   // ── may not take an Undead ────────────────────────────────────────────────────────────────
   // DISEASE CLOUD — "Undead are immune to Disease Cloud" (classic.battle.net, the Abomination's
@@ -186,7 +191,8 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // the Spell Breaker's own card and on the Gloves of Spell Mastery (`AIcm`, code `Acmg`) alike.
   // `Needsummoned` = "Must target summoned units." — the positive line, not `Notsummoned`.
   // `Nch1` "Maximum Creep Level" (DataA) is declared for `ANch,ACch,Acmg` in AbilityMetaData.
-  Aens: [{ kind: "moveable", error: "Targetmoveable" }], // "Must target moveable units." ("Everything about Ensnare", 2:29)
+  // A net, and a Kodo's mouth, close on nothing in an ethereal body (tools/abilities-lab B 390, B 392).
+  Aens: [{ kind: "moveable", error: "Targetmoveable" }, { kind: "notEthereal", error: "Notethereal" }], // "Must target moveable units." ("Everything about Ensnare", 2:29)
   Acmg: [summonOnly("Needsummoned"), creepLevel(0)],
 
   // ── creep level caps ──────────────────────────────────────────────────────────────────────
@@ -205,8 +211,10 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // DEVOUR — `Dev1` **"Max Creep Level"** for `useSpecific = "Adev,ACdv"`, i.e. DataA on both the
   // Kodo's row and the creeps'. Without it a Kodo Beast swallowed a level 10 Dragon whole.
   // …and a DOOMED unit is not to be swallowed: "Unable to devour target." ("Everything about Doom", 9:47).
-  Adev: [creepLevel(0), { kind: "notDoomed", error: "Cantdevour" }],
-  ACdv: [creepLevel(0), { kind: "notDoomed", error: "Cantdevour" }],
+  Adev: [creepLevel(0), { kind: "notDoomed", error: "Cantdevour" }, { kind: "notEthereal", error: "Notethereal" }],
+  ACdv: [creepLevel(0), { kind: "notDoomed", error: "Cantdevour" }, { kind: "notEthereal", error: "Notethereal" }],
+  // Spell Steal: `Needstealbuff` "Target has no stealable buffs." (tools/abilities-lab B 416).
+  Asps: [{ kind: "dispellable", error: "Needstealbuff" }],
   // DOOM — DataD "Maximum Creep Level" (5), the Beastmaster's level 6 bear and the figurines' level 6+
   // summons refused in a player's hands, a level 6 Water Elemental or Frost Wyrm taken (0:20, 1:16).
   ANdo: [creepLevel(3)],

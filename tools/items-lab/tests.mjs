@@ -1,109 +1,19 @@
 // The Items Lab's scenes (tools/items-lab/README.md): who stands where, who carries what, and who does
-// what to whom at which second. lab.j plays them, make-map.mjs turns them into its steps.
-//
-// A test is a list of steps on a clock of its own. Coordinates are from the middle of its arena, seats
-// are BLUE (the side that carries), RED (its enemy), ALLY (an ally of blue), HOSTILE, PASSIVE.
+// what to whom at which second. tools/scene-lab plays them.
 
-import fs from "node:fs";
-import path from "node:path";
-import { createRequire } from "node:module";
-import { readTables, REPO } from "../creep-lab/tables.mjs";
-
-const require = createRequire(import.meta.url);
-const { MappedData } = require(path.join(REPO, "node_modules/mdx-m3-viewer/dist/cjs/utils/mappeddata.js"));
-const UNITS = path.join(REPO, "Warcraft III", "ExtractedData", "merged", "Units");
-
-export const BLUE = 0, RED = 1, ALLY = 2, HOSTILE = 3, PASSIVE = 4;
-
-/** Step kinds, in the order lab.j's DoStep splits them. */
-export const OPS = [
-  "UNIT",
-  "GIVE", "GROUND", "USE", "USET", "USEP", "PICK", "DROP", "HAND", "CHARGES", "GONE",
-  "CAST", "CASTT", "CASTP", "ORDER", "ORDERT", "ORDERP",
-  "LIFE", "LIFEP", "MANAP", "ABIL", "STRIP", "LEARN", "LEVEL", "TOUGH", "DEEP", "DICE", "KILL", "PAUSE", "PLACE", "HURT", "REVIVE", "COOL", "DEADLINE",
-  "CORPSE", "HOUR", "CLOCK", "TELL", "TECH", "ITEMS", "TREE",
-];
-export const OP_LAST = { ITEM: "GONE", ORDER: "ORDERP", STATE: "DEADLINE" };
-
-/** Worth watching for in every test. */
-const COMMON_BUFFS = ["BTLF", "BSTN", "BPSE", "Bfro", "BNss", "BNse", "Binv", "BOwk", "Bvul", "Bdet", "BIil"];
-
-/** Orders no table states for the base code. */
-const ORDERS = { Aply: "polymorph", ANfb: "firebolt", ANfd: "fingerofdeath", AHdr: "drain", ANdr: "drain", ANpa: "parasite", AHca: "coldarrows", AUin: "dreadlordinferno", Advm: "devourmagic" };
+import { BLUE, RED, ALLY, HOSTILE, PASSIVE, pen, table } from "../scene-lab/scenes.mjs";
 
 function readItems() {
-  const m = new MappedData();
-  m.load(fs.readFileSync(path.join(UNITS, "ItemData.slk"), "utf8"));
-  const cell = (id, c) => (m.getRow(id)?.string(c) ?? "").trim();
-  return Object.keys(m.map).filter((id) => /^\w{4}$/.test(id) && cell(id, "class")).map((id) => ({
-    id, name: cell(id, "comment"), abils: cell(id, "abilList").split(",").map((x) => x.trim()).filter((x) => /^\w{4}$/.test(x)),
+  const { ids, cell, list } = table("ItemData.slk");
+  return ids.filter((id) => cell(id, "class")).map((id) => ({
+    id, name: cell(id, "comment"), abils: list(id, "abilList"),
     usable: cell(id, "usable") === "1", powerup: cell(id, "powerup") === "1", group: cell(id, "cooldownID"), uses: Number(cell(id, "uses")) || 0,
   }));
 }
 
 export function programme() {
-  const t = readTables("tft");
-  const abil = new MappedData();
-  abil.load(fs.readFileSync(path.join(UNITS, "AbilityData.slk"), "utf8"));
-  const col = (id, c) => (abil.getRow(id)?.string(c) ?? "").trim();
-  const buffsOf = (id) => ["BuffID1", "BuffID2", "BuffID3", "EfctID1", "EfctID2"].flatMap((c) => col(id, c).split(",")).map((x) => x.trim()).filter((x) => /^\w{4}$/.test(x));
-  const items = readItems();
-  const item = new Map(items.map((i) => [i.id, i]));
-  const orderOf = (a) => ORDERS[a] ?? ORDERS[col(a, "code")] ?? t.orderOf(a);
-
-  const tests = [];
-  class Test {
-    constructor(group, name, len, alone) {
-      Object.assign(this, { group, name, len, alone, steps: [], buffs: new Set(COMMON_BUFFS), t: 0, bag: 0, units: {}, items: {} });
-      tests.push(this);
-    }
-    at(s) { this.t = s; return this; }
-    step(op, a = 0, b = 0, c = 0, x = 0, y = 0, s = "") {
-      if (!OPS.includes(op)) throw new Error(op);
-      this.steps.push({ t: this.t, op, a, b, c, x, y, s });
-      return this;
-    }
-    watch(...ids) { for (const id of ids) this.buffs.add(id); return this; }
-    /** calm: strikes nobody; hold: stands; dry: no mana until it casts. */
-    unit(k, id, seat, x, y, { calm = true, hold = true, dry = false, face = 270, abils = [], tough = 0, life = 1, mana = 1 } = {}) {
-      this.units[k] = id;
-      this.step("UNIT", k, id, seat + 8 * ((calm ? 1 : 0) + (hold ? 2 : 0) + (dry ? 4 : 0)), x, y, String(face));
-      if (id === "hmpr" && !abils.includes("Ahea")) this.step("STRIP", k, "Ahea"); // or he mends the whole field by himself
-      for (const a of abils) this.abil(k, a);
-      if (tough) this.step("TOUGH", k, tough);
-      if (life !== 1) this.step("LIFEP", k, 0, 0, life);
-      if (mana !== 1) this.step("MANAP", k, 0, 0, mana);
-      return this;
-    }
-    know(a) { for (const b of buffsOf(a)) this.buffs.add(b); return this; }
-    abil(k, a, level = 1) { this.know(a); return this.step("ABIL", k, a, level); }
-    give(k, id, as = this.bag) {
-      this.bag = Math.max(this.bag, as + 1);
-      for (const a of item.get(id)?.abils ?? []) this.know(a);
-      this.items[as] = id;
-      return this.step("GIVE", k, as, id);
-    }
-    ground(id, x, y, as = this.bag) {
-      this.bag = Math.max(this.bag, as + 1);
-      for (const a of item.get(id)?.abils ?? []) this.know(a);
-      this.items[as] = id;
-      return this.step("GROUND", 0, as, id, x, y);
-    }
-    use(k, as = 0) { return this.step("USE", k, as); }
-    useOn(k, target, as = 0) { return this.step("USET", k, as, target); }
-    useAt(k, x, y, as = 0) { return this.step("USEP", k, as, 0, x, y); }
-    cast(k, a) { return this.know(a).step("CAST", k, 0, a, 0, 0, need(a)); }
-    castOn(k, a, target) { return this.know(a).step("CASTT", k, target, a, 0, 0, need(a)); }
-    castAt(k, a, x, y) { return this.know(a).step("CASTP", k, 0, a, x, y, need(a)); }
-    order(k, s) { return this.step("ORDER", k, 0, 0, 0, 0, s); }
-    orderOn(k, s, target) { return this.step("ORDERT", k, target, 0, 0, 0, s); }
-    orderAt(k, s, x, y) { return this.step("ORDERP", k, 0, 0, x, y, s); }
-    /** One point of damage type `type` (26 universal, 4 normal, 14 magic), a blow or a spell's. */
-    hurt(from, to, amount, { spell = false, type = 4 } = {}) { return this.step("HURT", from, to, spell ? 4 : 0, amount, type); }
-  }
-  const cast = new Set();
-  const need = (a) => { cast.add(a); const o = orderOf(a); if (!o) throw new Error(`no order string for ${a}`); return o; };
-  const test = (group, name, len, alone = false) => new Test(group, name, len, alone);
+  const items = readItems(), item = new Map(items.map((i) => [i.id, i]));
+  const { t, abil, col, tests, test, orderOf, cast } = pen((id) => item.get(id)?.abils ?? []);
   const nameOf = (id) => item.get(id)?.name ?? id;
 
   // ---------------------------------------------------------------------------------------------------
@@ -217,7 +127,7 @@ export function programme() {
     return s.at(0.5).give(0, "spsh");
   };
   const AIMED = ["AHtb", "ANfb", "AUdc", "AUfn", "AOcl", "Acri", "Acrs", "Aslo", "AOhx", "Aens", "Aprg", "Acyc", "AEer", "Afae", "AUsl", "AHbn", "AHdr", "AEmb", "AEsh", "ANso", "ANab", "ANdr", "ANdh", "Auhf", "Alsh", "Asps", "ACcb", "ACtb", "ANht"];
-  for (const a of AIMED.filter((x) => abil.getRow(x))) {
+  for (const a of AIMED.filter((x) => abil.has(x))) {
     if (a === "ANht") continue;
     const s = shield(`${t.nameOf(a)} \`${a}\` at the carrier`, 34, { abils: [a] });
     if (a === "Aadm" || a === "Asps") s.at(0.6).give(0, "spro").at(0.8).use(0, 1); // something of his to take
@@ -225,7 +135,7 @@ export function programme() {
   }
   for (const a of ["AHtb", "AOhx", "Aslo", "AHdr"]) shield(`${t.nameOf(a)}, again and again`, 100, { abils: [a] }).at(2).castOn(1, a, 0).at(14).castOn(1, a, 0).at(38).castOn(1, a, 0).at(46).castOn(1, a, 0).at(84).castOn(1, a, 0);
   const AREA = [["AHfs", "p"], ["AHbz", "p"], ["ANrf", "p"], ["AOsh", "p"], ["AUcs", "p"], ["AUim", "p"], ["ANbf", "p"], ["ANsi", "p"], ["AUin", "p"], ["Adis", "p"], ["ANcs", "p"], ["AOws", "n"], ["AHtc", "n"], ["AEfk", "n"], ["ANht", "n"], ["Atau", "n"], ["ANst", "p"], ["ANmo", "p"], ["Advm", "p"]];
-  for (const [a, how] of AREA.filter(([x]) => abil.getRow(x))) {
+  for (const [a, how] of AREA.filter(([x]) => abil.has(x))) {
     const s = shield(`${t.nameOf(a)} \`${a}\` over the carrier`, 26, { abils: [a], x: how === "n" ? 150 : 400 }).at(2);
     if (how === "p") s.castAt(1, a, 0, 0); else s.cast(1, a);
     s.at(12).abil(1, "AHtb").at(12.5).castOn(1, "AHtb", 0); // is the shield still up?
@@ -250,7 +160,7 @@ export function programme() {
   shield("his own side's Storm Bolt", 24, { abils: ["AHtb"] }).unit(3, "Hblm", BLUE, 0, -300, { abils: ["AHtb"] }).at(2).castOn(3, "AHtb", 0).at(8).castOn(1, "AHtb", 0);
   shield("the carrier casts at an enemy", 24, { abils: ["AHtb"] }).abil(0, "AHtb").at(2).castOn(0, "AHtb", 1).at(8).castOn(1, "AHtb", 0);
   shield("plain blows", 24, { abils: ["AHtb"] }).unit(3, "ogru", RED, 100, 0, { calm: false, hold: false }).at(1).orderOn(3, "attack", 0).at(12).step("KILL", 3).at(14).castOn(1, "AHtb", 0);
-  for (const [a, u] of [["AHca", "Nngs"], ["AHfa", "Nngs"], ["ANba", "Nbrn"], ["AEpa", "Emoo"], ["ACpv", "nitt"], ["Aliq", "obea"], ["Afbk", "hspt"], ["ACvs", "nogr"], ["AHbh", "Hmkg"], ["ANca", "nogr"], ["Acor", "nogr"]].filter(([x]) => abil.getRow(x))) {
+  for (const [a, u] of [["AHca", "Nngs"], ["AHfa", "Nngs"], ["ANba", "Nbrn"], ["AEpa", "Emoo"], ["ACpv", "nitt"], ["Aliq", "obea"], ["Afbk", "hspt"], ["ACvs", "nogr"], ["AHbh", "Hmkg"], ["ANca", "nogr"], ["Acor", "nogr"]].filter(([x]) => abil.has(x))) {
     const s = shield(`struck with ${t.nameOf(a)} \`${a}\``, 24, { caster: u, x: 350, abils: [a], calm: false }).at(1).step("MANAP", 1, 0, 0, 1);
     if (["AHca", "AHfa", "ANba", "AEpa"].includes(a)) s.at(2).orderOn(1, { AHca: "coldarrowstarg", AHfa: "flamingarrowstarg", ANba: "blackarrow", AEpa: "poisonarrowstarg" }[a], 0).at(6).castOn(1, a, 0); else s.at(2).orderOn(1, "attack", 0);
     s.unit(3, "Hblm", RED, 0, -400, { dry: true, abils: ["AHtb"] }).at(14).castOn(3, "AHtb", 0);
@@ -269,7 +179,7 @@ export function programme() {
   test("E", "Rune of Shielding: how long, and a dispel", 80).unit(0, "Hpal", BLUE, 0, 0, { tough: 4000 }).unit(1, "Hblm", RED, 500, 0, { dry: true, abils: ["Adis", "AHtb"] }).ground("rsps", 60, 0).at(1).step("PICK", 0, 0).at(70).castAt(1, "Adis", 0, 0).at(74).castOn(1, "AHtb", 0);
   shield("Rune of Shielding on the amulet's carrier: three bolts", 40, { abils: ["AHtb"] }).ground("rsps", 60, 0).at(1).step("PICK", 0, 1).at(4).castOn(1, "AHtb", 0).at(12).castOn(1, "AHtb", 0).at(20).castOn(1, "AHtb", 0);
   // on somebody who is no hero
-  for (const a of ["AHtb", "Aply", "ANch", "Apos", "Acri", "Adev", "ANdo", "ACpa", "Acyc", "Aens"].filter((x) => abil.getRow(x))) {
+  for (const a of ["AHtb", "Aply", "ANch", "Apos", "Acri", "Adev", "ANdo", "ACpa", "Acyc", "Aens"].filter((x) => abil.has(x))) {
     test("E", `a footman with \`ANss\`: ${t.nameOf(a)} \`${a}\``, 24).unit(0, "hfoo", BLUE, 0, 0, { abils: ["ANss"] }).unit(1, a === "Adev" ? "okod" : a === "Apos" ? "uban" : "Hblm", RED, 350, 0, { dry: true }).step("DEEP", 1, 2000).abil(1, a).at(2).castOn(1, a, 0).at(12).castOn(1, a, 0);
   }
   test("E", "a footman with a backpack and the amulet", 24).unit(0, "hfoo", BLUE, 0, 0, { tough: 4000, abils: ["AInv"] }).unit(1, "Hblm", RED, 350, 0, { dry: true, abils: ["AHtb"] }).at(1).give(0, "spsh").at(2).castOn(1, "AHtb", 0).at(12).castOn(1, "AHtb", 0);

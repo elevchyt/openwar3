@@ -107,6 +107,10 @@ one and a brand-new custom unit are decided by the same line, and `ua1w` (weapTp
 | `AIpb` + `Apo2` | Orb of Venom | damage bonus + poison |
 | `AIsb` | Orb of Slow / of Lightning (TFT, `AIll`) / of Darkness (`AIdf`) | a **chance** to run an "Effect Ability" |
 
+A poison row names TWO buffs (`Bspo,Bssd`, `Bpoi,Bpsd`), "(Non-stacking)" and "(Stacking)", with one art
+between them: a missile lays the first, a melee blow the second, and Poison Arrows always the second
+(`applyPoison`; the 1.30.4 client, `tools/items-lab` E 534, H 740–847).
+
 Two shapes in that table are worth spelling out.
 
 **An item's orb can have two halves.** The Orb of Venom's `abilList` is `AIpb,Apo2` — the
@@ -130,7 +134,7 @@ Since `AIos` and `AIpg` carry real spell codes, they dispatch through the ordina
 ## Numbers that are NOT in the data
 
 * **The generic Slowed buff (`Bfro`)** — shared by Frost Nova, Frost Armor's chill, Frost
-  Attack, Frost Breath and the Orb of Frost. Not one of those rows carries the magnitude
+  Attack, Frost Breath (which chills everything its splash reaches, not only the unit aimed at) and the Orb of Frost. Not one of those rows carries the magnitude
   (`AIob`'s Data columns are damage and nothing else; `Afra`/`Afrb`'s are empty), so it is
   engine-internal: **50% movement, 25% attack speed**, from Liquipedia's
   `Template:Infobox_Buff/Slowed`. Durations *are* data (Orb of Frost 3s / 1s on heroes, Frost

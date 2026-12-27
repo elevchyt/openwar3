@@ -149,7 +149,8 @@ console.log("Volcano (ANvc): DataB waves DataC apart, rocks that hurt where they
   check("the cone still stands at 35 s", w.activeSpellFields().length, 1);
   for (let t = 0; t < 10; t += DT) step();
   check("…and has sunk, once, in [XNvc]'s Specialart", [w.activeSpellFields().length, ends.length], [0, 1]);
-  check("eight waves in all: 800 on the tip, not 96", lost(tip), 800);
+  // 100 a rock, less a Footman's armour of 2: 89.3 of it (tools/abilities-lab).
+  check("eight waves in all: 714 on the tip, not 96", lost(tip), 700);
   check("…and a body on a ring has been hit by some of them and not by all", ringed.map(lost).some((n) => n > 0) && ringed.every((u) => lost(u) < 800), true);
   check("152 rocks: 19 a wave", seen.size, 152);
 }
@@ -223,7 +224,7 @@ console.log("Volcano (ANvc): DataB waves DataC apart, rocks that hurt where they
   hall.building = BUILT();
   w.issueCast(fire.id, "ANvc", 0, C + 600, C);
   run(w, 4.5);
-  check("a building takes DataD = 2 times that", Math.round((100000 - hall.hp) / 50) * 50, 200);
+  check("a building takes DataD = 2 times that, less its armour", Math.round((100000 - hall.hp) / 50) * 50, 150);
 }
 
 console.log("\nFlame Strike (AHfs): the fire runs on Dur1 = 9, whoever cast it (#285)");
@@ -355,8 +356,11 @@ console.log("\nEarthquake (AOeq): the field runs Dur1 = 25; HeroDur is the slow'
   check("the press is accepted", w.issueCast(seer.id, "AOeq", 0, hall.x, hall.y), true);
   run(w, 2);
   const slow = (u) => u.buffs.find((b) => b.kind === "slow" && b.group === "quake");
-  check("the Footman's slow is Dur1 and the hero's HeroDur1", [Math.round(slow(foot).total), Math.round(slow(pal).total)], [25, 20]);
-  run(w, 40);
+  check("whatever stands on it is slowed, a wave at a time", [!!slow(foot), !!slow(pal), slow(foot).total <= 1.5], [true, true, true]);
+  foot.x = C - 900;
+  run(w, 2);
+  check("…and is not once it has walked off (tools/abilities-lab)", !!slow(foot), false);
+  run(w, 38);
   check("the building took twenty-five waves of 50 (1250), not twenty", Math.round((100000 - hall.hp) / 50), 25);
   check("…and nothing that walks was hurt", foot.hp > 99990, true);
 }

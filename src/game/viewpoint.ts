@@ -49,6 +49,7 @@ export interface VisionWorld {
    *  so this is the sim's own answer rather than one re-derived here. That keeps what you
    *  can shoot and what you can see the same answer. */
   teamDetects(team: number, x: number, y: number, unit?: SimUnit): boolean;
+  playerDetects(owner: number, unit: SimUnit): boolean;
 }
 
 /** Fog rebuild cadence — 10 Hz, as it has always been. Cheap enough that N of them is a
@@ -696,8 +697,7 @@ export class VisionSet {
   unitDetectedTo(player: number, unitId: number): boolean {
     const u = this.world.units.get(unitId);
     if (!u) return false;
-    const vp = this.viewpointFor(player);
-    return !vp.seesFor(u.owner) && this.world.teamDetects(vp.team, u.x, u.y, u);
+    return !this.viewpointFor(player).seesFor(u.owner) && this.world.playerDetects(player, u);
   }
 
   /** `IsLocationVisibleToPlayer` and its fogged/masked twins — the same three states asked of

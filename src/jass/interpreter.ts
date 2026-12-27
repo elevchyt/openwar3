@@ -66,6 +66,7 @@ export interface SpellEvent {
   target: UnitSnapshot | null;
   x: number;
   y: number;
+  untargeted?: boolean; // a spell that takes no target: no unit and no point (GetSpellTargetLoc is null)
   /** GetSpellTargetItem — an item-aimed cast's item (SimWorld.castItemTarget). */
   item?: { id: number; typeId: string; charges: number; x: number; y: number } | null;
   /** GetSpellTargetDestructable — the sim id of the TREE a tree-aimed cast named. */
@@ -2824,8 +2825,8 @@ export class Interpreter {
         ["SpellTargetUnit", target],
         ["SpellTargetItem", aimed && e.item ? this.rt.itemForSim(e.item) : JNULL],
         ["SpellTargetTree", aimed && e.tree ? jInt(e.tree) : JNULL],
-        ["SpellTargetX", jReal(aimed ? e.x : 0)],
-        ["SpellTargetY", jReal(aimed ? e.y : 0)],
+        ["SpellTargetX", aimed && !e.untargeted ? jReal(e.x) : JNULL],
+        ["SpellTargetY", aimed && !e.untargeted ? jReal(e.y) : JNULL],
       ]);
       const phase = SPELL_PHASES.indexOf(e.phase);
       if (phase < 0) continue;

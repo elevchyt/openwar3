@@ -4229,11 +4229,8 @@ export class MapViewerScene {
       case "fix":
         rts.fix(e.p, e.fix);
         return;
-      case "lock": {
-        const u = rts.simWorld.units.get(e.unit);
-        if (u) u.spawning = e.secs;
-        return;
-      }
+      case "lock":
+        return; // older recordings: a summon used to be held for its Birth clip, and no longer is
       case "ally":
         rts.setPlayerAlliance(e.p, e.other, e.type, e.on);
         return;
@@ -5957,6 +5954,9 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && LEGION_TD_SEATS.has(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })));
     }
+    // Every other computer the script declares: its units cast by themselves, AI or no AI.
+    const declared = this.mapScript?.setup;
+    if (declared) this.rts.seatIdleCasters((p) => declared.players.get(p)?.controller === MAP_CONTROL.COMPUTER);
     if (save) this.applySave(save);
     this.rts.holdWorld(false); // the map has had its say — let the world run
     console.info(`[openwar3] Custom map: ${seeds.length} pre-placed player unit(s) seeded owned (issue #33)${dummies ? `, plus ${dummies} model-less dummy unit(s)` : ""}.`);
@@ -8353,6 +8353,12 @@ export class MapViewerScene {
       return out;
     };
     const unclaimed = (sx: number, sy: number): boolean => !cells(sx, sy).some((c) => claimed.has(c));
+    // The very spot, to the unit, where it is free (tools/abilities-lab: a ward aimed at 450,0 stands
+    // at 450,0). Only one that has to move aside lands on a cell.
+    if (unclaimed(cx, cy) && this.grid.footprintFits(cx, cy, n, "ground")) {
+      for (const c of cells(cx, cy)) claimed.add(c);
+      return [fx, fy];
+    }
     const spot = this.grid.spiralFit(cx, cy, n, 14, unclaimed) ?? this.grid.spiralFit(cx, cy, n, 14) ?? this.grid.nearestWalkable(cx, cy, 14);
     if (!spot) return [fx, fy];
     for (const c of cells(spot[0], spot[1])) claimed.add(c);
@@ -8639,13 +8645,8 @@ export class MapViewerScene {
     const simId = this.rts.addSimUnit(def, x, y, facing, owner, team, constructionTime, returns);
     this.stampBuilding(def, simId, x, y, fp, false);
     if (def.model) {
-      // A HEADLESS world waits for a summon's body before it steps again (`bodiesOwed`).
-      const owed = this.headless && !!onBody;
-      if (owed) this.bodiesOwed++;
       void this.spawnUnit(def, x, y, owner, team, constructionTime, facing, simId, true).then((id) => {
         if (id !== null) onBody?.(id);
-      }).finally(() => {
-        if (owed) this.bodiesOwed--;
       });
     }
     return simId;
@@ -19838,11 +19839,9 @@ export class MapViewerScene {
       const d = this.registry.get(s.typeId);
       if (!d) continue;
       void this.spawnUnit(d, s.x, s.y, s.owner, s.team, 0, s.facing, s.id).then(() => {
-        // Mid-materialise on the authority (`spawning` is the host's birth lock, still
-        // running): play the same birth clip the host's own summon path starts, or a
-        // client's Water Elemental simply POPS into the world fully formed. The record's
-        // own `spawning` keeps crossing with every payload, so the clip ends on the
-        // host's clock like everything else.
+        // Mid-materialise on the authority (`spawning` is still running there): play the same
+        // birth clip the host's own summon path starts, or a client's Water Elemental simply
+        // POPS into the world fully formed.
         if (s.spawning > 0) this.rts?.beginSummonBirth(s.id);
         // …and a unit that walks into view ALREADY a critter is owed its critter: the body just
         // attached is its own type's, and the swap that hexed it happened out of our sight.
@@ -19980,7 +19979,8 @@ export class MapViewerScene {
       // …and a TORNADO walks through units (SimUnit.tornado), so it lands on the click whoever is
       // standing there. Only the ground has to hold it.
       const n = footprintCells(d.collision || 16);
-      const exact = s.swarm || (s.tornado && !!this.grid?.footprintClear(...this.grid.footprintAnchor(s.x, s.y, n), n));
+      // An INFERNO's demon stands where the meteor fell, whoever is there (tools/abilities-lab H 1770).
+      const exact = s.swarm || !!s.inferno || (s.tornado && !!this.grid?.footprintClear(...this.grid.footprintAnchor(s.x, s.y, n), n));
       const [sx, sy] = exact ? [s.x, s.y] : this.summonSpot(s.x, s.y, s.facing, d.collision || 16, s.atPoint ? 0 : s.ahead ?? SUMMON_AHEAD, summonClaimed);
       // The summon burst belongs on the SPOT the unit lands on, not on the caster:
       // each of the Far Seer's wolves arrives in its own.
@@ -20008,9 +20008,8 @@ export class MapViewerScene {
         // A RESURRECTED unit is the one that died, as a revived hero is (see drainTrained above).
         const returns = s.returns && !world.units.has(s.returns) ? s.returns : undefined;
         if (returns) world.bodyReturned(returns);
-        // Made on THIS step (spawnUnitNow); its Birth clip, and the spawn lock that clip times,
-        // wait for the body (`summonBirth`).
-        const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, s.facing, (id) => this.summonBirth(id), returns);
+        // Made on THIS step (spawnUnitNow); its Birth clip waits for the body.
+        const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, s.facing, (id) => this.rts?.beginSummonBirth(id), returns);
         if (simId === null) continue;
         const su = world.units.get(simId);
         if (su && s.factory) su.factory = { ...s.factory }; // …and it starts work on this step
@@ -20029,6 +20028,9 @@ export class MapViewerScene {
         if (su && s.summoned) su.isSummon = true;
         if (su && s.locust) su.locust = true; // a Disease Cloud: on the field, beyond reach (SummonRequest.locust)
         if (su && s.tornado) world.makeTornado(su, sx, sy); // a Tornado's funnel: invulnerable, and in nobody's way (SimUnit.tornado)
+        if (su) world.arrive(su, s.hiddenFor); // its Birth, and whether it is on the field yet
+        if (su && s.pieceOf) world.joinSplitBody(su, s.pieceOf);
+        if (su && s.inferno) s.inferno.bodyId = su.id;
         if (su && s.sourceId) su.summonedBy = s.sourceId; // whose cap it counts under (summonCapMake)
         // …and a swarm's locust is enrolled in it — which may take it straight back off the
         // field, if the swarm ended on the step it was let out (SimWorld.joinSwarm).
@@ -20055,6 +20057,7 @@ export class MapViewerScene {
         if (su && s.invulnerable) {
           su.buffs.push({ kind: "invuln", group: "raised", timeLeft: summonLeft > 0 ? summonLeft : Infinity, total: summonLeft > 0 ? summonLeft : Infinity, sourceId: s.sourceId, value: 0, value2: 0, art: "", fx: [], buffId: "", delay: 0 });
         }
+        if (su && s.markBuff) world.markRaised(su, s.markBuff, summonLeft, s.sourceId ?? 0);
         // Turn the fresh copy into an illusion of its original. The sim owns this: the
         // level has to be applied and the stats rebuilt off it before hp/mana can be set
         // (see initIllusion), which is not something the renderer should be sequencing.
@@ -20062,7 +20065,8 @@ export class MapViewerScene {
         // …and a unit has now SPAWNED a summoned unit (EVENT_(PLAYER_)UNIT_SUMMON). Raised here
         // because this is the first moment the summon has an id to hand a script — after the
         // illusion is set up, so `IsUnitIllusion(GetSummonedUnit())` already answers true.
-        if (su && s.sourceId) world.noteSummon(s.sourceId, simId);
+        // A Locust Swarm's own bodies raise none (tools/abilities-lab A 66: twenty of them, no event).
+        if (su && s.sourceId && !s.swarm) world.noteSummon(s.sourceId, simId);
         // Units Produced counts a summon, and its Unit Score does not (sim/matchStats.ts).
         if (su) world.noteGained(simId, true);
         // …and a hidden ward starts the clock on its fade (Sentry Ward, Stasis Trap).
@@ -20086,20 +20090,6 @@ export class MapViewerScene {
         if (su && s.hpFrac !== undefined) su.hp = Math.max(1, su.maxHp * s.hpFrac);
       }
     }
-  }
-
-  /**
-   * A summon's body has arrived: materialize it — the Birth clip, and the SPAWN LOCK that clip's
-   * length times (`SimUnit.spawning`). The lock is a fact the sim takes from the MODEL, which
-   * arrives when the browser has fetched it, so a replay carries it as an input (game/replay.ts
-   * `lock`): recorded where it landed, and on playback taken from the file rather than from
-   * whenever the model happens to arrive this time.
-   */
-  private summonBirth(simId: number): void {
-    const rts = this.rts;
-    if (!rts) return;
-    const lock = rts.beginSummonBirth(simId, !this.replayPlayback);
-    if (lock !== null) this.replayRecorder?.push({ k: "lock", unit: simId, secs: lock });
   }
 
   /** Advance the simulation by however much real time has passed since it LAST advanced —
@@ -20196,7 +20186,7 @@ export class MapViewerScene {
     let steps = 0;
     // A HEADLESS match stops at its time limit (setHeadlessLimit) and owes nothing past it.
     if (this.simTick - this.replayTick0 >= this.headlessLimitTick) this.simAccum = 0;
-    while (this.simAccum >= this.simDt && steps < maxSteps && this.simTick - this.replayTick0 < this.headlessLimitTick && !this.bodiesOwed) {
+    while (this.simAccum >= this.simDt && steps < maxSteps && this.simTick - this.replayTick0 < this.headlessLimitTick) {
       // A REPLAY's inputs for this step, from between the frames and the step's start — and a
       // recorded input landing from here on is stamped inside the step (game/replay.ts).
       this.stepStage = "pre";
@@ -20692,21 +20682,6 @@ export class MapViewerScene {
    *  stepping ON it (`advanceSim`), so a limit of 40:00 ends at 40:00 whatever the pace — a watch
    *  loop that polled for it would overrun by however many steps a frame takes at 10 000 %. */
   private headlessLimitTick = Infinity;
-  /**
-   * HEADLESS: summon bodies made on a step and not yet attached. The world does not step again
-   * until there are none (`advanceSim`).
-   *
-   * A summon's SPAWN LOCK is the one fact the sim still takes from a model: the Birth clip's
-   * length, written onto the unit when the body arrives (`summonBirth` →
-   * `RtsController.beginSummonBirth`). On screen the body arrives whenever the browser has
-   * fetched it, so the lock lands on whatever step that was; a replay carries it as an input
-   * (`{k: "lock"}`, docs/replays.md), but two LIVE runs each took it from their own load timing.
-   * That is what parted two Computer+ runs of one seed at 2:52: a Water Elemental locked a few
-   * steps later in one of them (docs/headless-tests.md "Determinism"). A headless match has no
-   * frame to keep, so it simply waits. The lock then always lands between the step that made
-   * the summon and the next one, as it would if models loaded instantly.
-   */
-  private bodiesOwed = 0;
   setHeadlessLimit(seconds: number): void {
     this.headlessLimitTick = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * this.simHz) : Infinity;
   }

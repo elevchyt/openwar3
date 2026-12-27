@@ -1952,7 +1952,7 @@ export class PlusItems {
     // away. The Town Portal escape (portalTo) asks only this, because breaking the channel to leave IS
     // the decision there.)
     if (u.building || u.paused || u.stunned || u.isIllusion || u.morphT > 0) return false;
-    return u.spawning <= 0;
+    return !u.arriving;
   }
 
   /**

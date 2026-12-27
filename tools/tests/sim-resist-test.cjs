@@ -194,6 +194,7 @@ for (const id of ["Aams", "ACam"]) {
   const warden = spawn(w, "Ewar", 0, 0, 0, { isHero: true, ...IDLE, mana: 500 });
   warden.abilities = [{ id: "AEbl", code: "AEbl", level: 1, cooldownLeft: 0 }];
   check("Blink: \"Must explore there first.\"", w.castError(warden.id, "AEbl", 0, 600, 0) === "Cantsee" && !w.issueCast(warden.id, "AEbl", 0, 600, 0));
-  check("…and goes where she has been", w.castError(warden.id, "AEbl", 0, 200, 0) === null);
+  check("…and goes where she has been", w.castError(warden.id, "AEbl", 0, 250, 0) === null);
+  check("…but not a step: DataB is the least a Blink goes", w.castError(warden.id, "AEbl", 0, 150, 0) === "UnderRange");
 }
 finish("sim-resist");

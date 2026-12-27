@@ -1,4 +1,4 @@
-// The map AROUND a lab's script (tools/creep-lab, tools/items-lab): flat ground, an information file
+// The map AROUND a lab's script (tools/creep-lab, tools/scene-lab): flat ground, an information file
 // and the archive the client insists on. Everything is made here; no file of the game's is copied.
 
 import path from "node:path";

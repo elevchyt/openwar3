@@ -60,7 +60,7 @@ import { flyHeight, type MissileFlight } from "./missile";
 import { angleDiff } from "./angles";
 import { ORIENT_FRAME, snapBody, turnBody } from "./orient";
 import { HERO_KILL_VALUE, MatchStats } from "./matchStats";
-import { SPELL_HANDLERS, wearsDispellable, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, immuneToBuff, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, TOP_SPEED_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, MAX_AREA_TARGETS, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, type WaveOptions, type RaiseOptions } from "./spells";
+import { SPELL_HANDLERS, STUN_BUFF, markBuff, wearsDispellable, ITEM_INVULN_GROUP, AURA_BUFFS, SELF_INVIS_GROUP, BLADESTORM_GROUP, FIELD_PIERCES_SPELL_IMMUNITY, POLARITY_SPELLS, HEAL_SPELLS, immuneToBuff, SLOWED_BUFF, FROST_ARMOR_GROUP, dur as debuffDuration, FIGHTER_BUFFS, DISPEL_CODES, REPLENISH_BAR, replenishRefusal, survivesDispel, clockedBuff, worthDispelling, invisTransition, waveSchedule, volcanoLength, rainOfChaosDrops, WAVE_FIELDS, fx, buffIdOf, buffLevel, drainTag, burningOilField, spellStealPlan, DRAIN_GROUP, TOP_SPEED_GROUP, CANNIBALIZE_GROUP, IMPALE_AIR_GROUP, POSSESSION_GROUP, POSSESSION_WARD_GROUP, MAX_AREA_TARGETS, type SpellApi, type SimBuffInit, type AuraEffect, type SpellFieldInit, type CastContext, waveReaches, waveWidth, type WaveOptions, type RaiseOptions } from "./spells";
 /** The buff group a Tornado's toss is applied under — both halves, so the invulnerability's wipe
  *  spares the stun it came with (clearStatusForInvulnerable). See tickTornado. */
 const TORNADO_SPIN_GROUP = "tornadoSpin";
@@ -295,7 +295,9 @@ export interface SimProjectile extends MissileFlight {
    */
   wave?: {
     ox: number; oy: number; dirX: number; dirY: number; dist: number; travelled: number;
-    halfWidth: number; budget: number; hit: number[];
+    halfWidth: number; endWidth?: number; budget: number; hit: number[];
+    /** How far the front had come at the last look: what it has crossed since is what a look takes. */
+    looked?: number;
     /** A wave with a "Maximum Damage" looks for bodies every WAVE_LOOK seconds, not continuously:
      *  the time to the next look, and what each body of the look being settled may take. */
     look?: number; share?: number;
@@ -702,6 +704,9 @@ export interface SimBuff {
    *  half's own count; without it the two share one. */
   regain?: number;
   regainAttack?: number;
+  /** …or one that comes back a step a SECOND along a curve: what is left of its life to this power
+   *  (Shadow Strike's `Esh4` "Decaying Power"). */
+  regainPower?: number;
   /** The seconds a slow HOLDS its target still before the speed starts coming back — Purge's
    *  `Prg4`/`Prg5` "Unit/Hero Pause Duration" (`held`). */
   hold?: number;
@@ -750,6 +755,9 @@ export interface SimBuff {
    *  `worthDispelling` argues — and the source is asked while it still exists: a Curse from a
    *  Banshee who has since died is still a Curse. Set only when true, like `meld`. */
   hostile?: boolean;
+  /** Who this gives the holder away to (REVEAL_GROUPS, `dusted`): its caster's player and team, kept
+   *  because the mark outlives him. */
+  reveals?: { owner: number; team: number };
 }
 
 /** The ORB EFFECT one blow carries, once the priority ladder has picked it (see
@@ -877,7 +885,10 @@ export interface PendingCast {
   fired: boolean; // the effect has fired (mana/cooldown committed) — now channel/backswing
   /** A Mana Flare's channel: `elapsed` from which she may strike again (flareStrike). */
   flareReadyAt?: number;
+  /** …and until which she need not look round for who stands in her light (markFlared). */
+  flareLook?: number;
   channelLeft: number; // remaining channel time — the caster stands + holds (Blizzard, Starfall)
+  strikeLeft?: number; // > 0 while a cast already paid for is still to land (STRIKES_AFTER_CAST)
   backLeft: number; // remaining cast backswing (recovery) after a non-channelled effect
   // The cast has run its course (endCast fired its SPELL_FINISH/ENDCAST). Set so a
   // stale pendingCast left behind by a resumed order can't raise a second ENDCAST
@@ -972,6 +983,7 @@ export interface IllusionInit {
   baseAgi: number;
   baseInt: number;
   baseMaxHp: number; // includes Manual of Health
+  baseMaxMana: number;
   inventory: ({ itemId: string; charges: number } | null)[]; // what it is seen carrying
 }
 
@@ -998,6 +1010,35 @@ export interface CorpseClaim extends CorpseNeed {
   /** Reserve it as the caster's MEAL rather than consume it now (Cannibalize): the body stays
    *  where it is until the meal ends — see SimCorpse.eatenBy. */
   eat?: boolean;
+}
+
+/** One shape change between its press and its end (SimUnit.forming). */
+interface FormChange {
+  abil: string;
+  rank: number;
+  to: string;
+  back: boolean; // to the NORMAL form
+  /** The body has changed already — a take-off, whose new type comes with the press. */
+  done: boolean;
+  /** Spell immune from the press on: Stone Form, whose statue has `ACmi`. */
+  immune?: boolean;
+  /** The cast whose SPELL_FINISH and SPELL_ENDCAST wait for the end. */
+  pc?: Pick<PendingCast, "abilityId" | "targetId" | "itemId" | "x" | "y">;
+}
+
+/** A drain's link while it holds (SimWorld.tickDrains): who, how far, and what goes at each bite. */
+interface DrainLink {
+  code: string;
+  casterId: number;
+  targetId: number;
+  leash: number;
+  age: number;
+  every: number; // seconds between bites
+  due: number; // …and to the next one
+  fromCaster: boolean; // the caster pays (mana given to an ally)
+  life: number; // a second's worth
+  mana: number;
+  seconds: number; // the whole channel
 }
 
 export interface ClaimedCorpse {
@@ -1075,6 +1116,14 @@ const LOCUST_STEER = 0.25;
 /** A recalled locust that has not reached the Crypt Lord by now is simply taken off. */
 const LOCUST_RECALL_GRACE = 8;
 
+/** An Infernal in the air (SimWorld.startInferno). */
+export interface InfernoDrop {
+  t: number; x: number; y: number; area: number; damage: number; stun: number; heroStun: number;
+  casterId: number; team: number; flags: string[]; fellsTrees: boolean;
+  /** The Infernal, once it has been made; 0 until then, or for a row that lands none. */
+  bodyId: number;
+}
+
 export interface SummonRequest {
   unitId: string;
   x: number;
@@ -1150,9 +1199,27 @@ export interface SummonRequest {
   critterGuise?: boolean;
   /** The unit eats no food (SimUnit.foodFree): the Rune of Rebirth's monster, a body that ate none alive. */
   foodFree?: boolean;
+  /** Seconds it is made but not on the field yet (SimWorld.arrive). */
+  hiddenFor?: number;
+  /** One of the pieces this hero's body is out in (SimWorld.splitBody). */
+  pieceOf?: number;
+  /** The Infernal of this crash, which deals the crash's blow (SimWorld.landInferno). */
+  inferno?: InfernoDrop;
   /** The dead unit that gets back up: it returns under the id it died under (Resurrection —
    *  SimWorld.raiseClaimedCorpses), as a revived hero does. */
   returns?: number;
+  /** A buff the body wears for as long as it stands, for its icon and a script's test alone
+   *  (Animate Dead's `BUan`). */
+  markBuff?: string;
+}
+
+/** What a DEAD unit still answers a script with, the numbers it died with: its pools, its speed and
+ *  armour, a hero's attributes (tools/abilities-lab H 1756 reads them off a killed Beastmaster). */
+export interface DeadStats {
+  maxHp: number; mana: number; maxMana: number;
+  /** Absent in a save written before they were kept. */
+  speed?: number; armor?: number;
+  hero?: { str: number; agi: number; int: number; ownStr: number; ownAgi: number; ownInt: number };
 }
 
 /**
@@ -1224,7 +1291,7 @@ export interface FallenHero {
  */
 export interface HeroKeep {
   /** The fields that stand apart from the body's TYPE: kept whatever form it died in. */
-  own: Pick<SimUnit, "tomeDamage" | "nameOverride" | "scriptAcquire" | "scriptWeaponsOn" | "foodFree" | "fieldOverrides" | "strPerLevel" | "agiPerLevel" | "intPerLevel">;
+  own: Pick<SimUnit, "tomeDamage" | "nameOverride" | "attackShed" | "scriptAcquire" | "scriptWeaponsOn" | "foodFree" | "fieldOverrides" | "strPerLevel" | "agiPerLevel" | "intPerLevel">;
   /** The bases a morph re-derives from the new type (morphUnit). Null for a hero that died in its
    *  ALTERNATE form: those are the demon's, and it is the normal form that stands up. */
   body: (Pick<SimUnit, "baseArmor" | "baseMaxMana" | "baseSpeed" | "turnRate" | "castPoint"> & {
@@ -1534,6 +1601,9 @@ export interface BuildingState extends RallyPoint {
    *
    *  Everything else halts the moment its builder walks off. */
   selfBuilds?: boolean;
+  /** Raised out of a "Tiny" building item, and no scaffold: it wears its armour from the first
+   *  moment (a Tiny Farm's 5, the 1.30.4 client; tools/items-lab B 285, K 1160). */
+  tiny?: boolean;
   /** Construction is HALTED this tick: still a scaffold, and nobody is raising it — its
    *  builder walked off, died, or was re-tasked (or the site is uprooted/frozen). The sim
    *  needs nothing of it (the clock simply does not move); it is published because the
@@ -1743,7 +1813,13 @@ export type QueuedOrder =
   // shedding two Mantles of Intelligence on the way to a Moon Well dropped one of them. The
   // ITEM is named by its entity id and its slot looked up when the order runs: the slot is
   // only where it sat at the click, and the inventory may be rearranged before its turn.
-  | { kind: "dropitem"; slot: number; itemId: number; x: number; y: number };
+  | { kind: "dropitem"; slot: number; itemId: number; x: number; y: number }
+  // A carried item a SCRIPT pressed while the unit could not act, kept for the moment it can
+  // (SimWorld.holdItemWhileStunned).
+  | { kind: "useitem"; itemId: number; targetId: number; x: number; y: number; held: true };
+
+/** A press waiting in the queue for its unit to be free, rather than an order queued behind others. */
+const isHeldPress = (o: QueuedOrder | undefined): boolean => !!o && (o.kind === "cast" || o.kind === "useitem") && o.held === true;
 
 /** Fallback length of a root/unroot transition, seconds — `Aroo`'s own `Dur1` when the data is
  *  there (2.5), which is also what Liquipedia lists as Root/Uproot's "Animation Duration". */
@@ -1962,6 +2038,8 @@ export interface UnitNewsEvent {
   player: number;
 }
 
+/** How long an unsummoned body's handle still answers a script: 1.8 to 2 s on the client. */
+const UNSUMMONED_LINGER = 2;
 /** How many dead units' pools are kept before those whose bodies have gone are swept (ours). */
 const DEAD_POOL_SWEEP = 256;
 
@@ -1981,6 +2059,7 @@ export interface SpellEvent {
   abilityId: string;
   phase: SpellPhase;
   target: EventUnitInfo | null; // unit target (null for point/no-target casts)
+  untargeted?: boolean; // …and no point either
   /** GetSpellTargetItem — the item an item-aimed cast named (SimWorld.castItemTarget). */
   item?: { id: number; typeId: string; charges: number; x: number; y: number } | null;
   /** GetSpellTargetDestructable — the sim id of the TREE a tree-aimed cast named (noteSpell). */
@@ -2198,6 +2277,9 @@ export interface SimUnit {
   /** …and how fast it is turning, radians per ORIENT_FRAME. */
   bodyTurn: number;
   speed: number; // world units / second
+  /** `speed` before what merely HOLDS the unit (roots of its own, a portal) took it to 0: what
+   *  `GetUnitMoveSpeed` answers. Re-derived with it (recomputeStats). */
+  walkSpeed?: number;
   turnRate: number; // UnitData turnrate; scaled to rad/sec below
   radius: number; // collision radius (0 = no unit collision)
   flying: boolean; // air units ignore ground pathing & collision
@@ -2492,6 +2574,7 @@ export interface SimUnit {
   linkT: number; // Spirit Link time remaining (0 = not linked)
   linkShare: number; // Spirit Link: fraction of a hit distributed across the group (dataA)
   devouring: number; // Kodo Devour: the prey unit id being digested (0 = none; holds one)
+  digestT?: number; // …and the seconds to its next bite (tickDevour)
   devouredBy: number; // this unit is swallowed inside that Kodo (0 = free; renderer hides it)
   /** Off the field for a moment while an effect resolves: the renderer hides it, nothing can
    *  target or hurt it, and it takes no orders. Mirror Image's shuffle uses it — the
@@ -2926,6 +3009,9 @@ export interface SimUnit {
    *  move (`recomputeStats` zeroes the speed). Without it a walking Ancient slid across the
    *  ground mid-morph, and a planting one was already a building before it had sat down. */
   morphT: number;
+  /** A form toggle under way (morphToggle): the cast it came from, which ends when the change does,
+   *  and the body still to come. */
+  forming?: FormChange;
   /**
    * An order given WHILE the unit was changing form waits at the head of its queue, and starts
    * — replacing whatever the unit then holds, as the fresh order it was — once the change is
@@ -3005,6 +3091,10 @@ export interface SimUnit {
    *  up — "the scroll is consumed only if the teleportation succeeds" (the developer's account
    *  of the original). The press still starts the item's cooldown. */
   portalItem: number;
+  /** The press that started the wait, still going (pressItem): its closing events are raised when the
+   *  wait ends. `effect` when the spell has not taken effect either, a scroll's wait being its casting
+   *  time; `use` is the item, for the USE_ITEM of the arrival. */
+  portalPress?: { pc: PendingCast; effect: boolean; use: HeldItem | null };
   /** The facing a building was RAISED with, in radians — what an Ancient turns back to when it
    *  plants itself again.
    *
@@ -3105,8 +3195,21 @@ export interface SimUnit {
   factory?: FactoryState;
   /** The shelf of a shop that is NOT a building (see Shelf). Absent on everything else. */
   shelf?: Shelf;
+  /** A Stasis Trap at work: its age at the next look round, and at which it goes off (0: nobody yet). */
+  trap?: { look: number; fuse: number };
   isSummon: boolean; // a summoned unit (Water Elemental) — leaves no corpse, ×0.5 XP
-  spawning: number; // >0: materializing (playing its birth clip) — cannot act yet
+  /** Seconds left of its arrival: the Birth clip's, which stops nobody. A summon acts from the step
+   *  it exists on (the 1.30.4 client: a Water Elemental swings 0.2 s after it appears, a Skeleton
+   *  walks at once — tools/abilities-lab A 2, A 262); only one still OFF the field waits
+   *  (`arriving`). */
+  spawning: number;
+  /** It exists and is not on the field yet, for as long as `spawning` runs: an Infernal still in the
+   *  air (1.0 s), the three pandas of Storm, Earth and Fire (0.9 s). Hidden, untouchable by being
+   *  off the field, and not invulnerable (tools/abilities-lab A 69, A 182). See SimWorld.arrive. */
+  arriving?: boolean;
+  /** Its body is out in PIECES (Storm, Earth and Fire — SimWorld.splitBody): off the field, magic
+   *  immune and past every order until the pieces' time is up or they are all dead. */
+  inPieces?: boolean;
   summonLeft: number; // >0: a temporary summon that expires (Water Elemental); else 0
   /** The buff a SCRIPT's `UnitApplyTimedLife` named for this unit's clock — `'BTLF'` "Timed Life"
    *  for most maps (UI\TriggerData.txt's `timedlifebuffcode` list) — or "" when no script put it
@@ -3350,6 +3453,8 @@ export interface SimUnit {
    *  in its own columns, the ability restores the lot. */
   reviveHp: number;
   reviveMana: number;
+  /** …or the form row of the EGG it gets up as: a Phoenix, lying dead for its second (tryEgg). */
+  egg?: string;
   /**
    * THIS UNIT WAS TURNED ON ITS OWN SIDE, and a creep camp does not count it a threat.
    *
@@ -4294,10 +4399,17 @@ function gateOf(u: SimUnit): number {
 const PERMANENT_INVIS_GROUP = "permInvis";
 /** Mana Flare's own buff on the Faerie Dragon (`Bmfl`), worn for as long as she channels. */
 const MANA_FLARE_GROUP = "manaflare";
+/** Spiked Carapace's four models on the shell (SimWorld.wearSpikes). */
+const SPIKES_GROUP = "carapace";
+/** Seconds between two looks for whom a burning flare hangs over (markFlared). OURS. */
+const FLARE_LOOK = 0.25;
 /** War Club's tree in hand (`Bgra`) — a status mark; the weapon swap is `SimUnit.warClub`. */
 const WAR_CLUB_GROUP = "warclub";
 /** Freezing Breath's hold on a building (`Bfrz`) — a stun, and tickBuildings stops its clocks. */
 const FREEZE_GROUP = "freezingbreath";
+/** The buffs that give their holder away to whoever laid them, invisible or not — see
+ *  `SimWorld.markedFor`. */
+const REVEAL_GROUPS: ReadonlySet<string> = new Set(["ensnare", "web", "roots", "faeriefire", "shadowsight"]);
 const SOUL_POSSESSION_GROUP = "item:soulpossession";
 /** WANDER (`Awan`): how far from its post a critter strolls, and roughly how often it sets off.
  *  OURS — the row carries no columns at all (see tickWander). */
@@ -4349,23 +4461,23 @@ const WANDER_SLACK = 64;
 // (spells.ts Aps2). The Reign of Chaos row, `Apos`, has no hold and so is not here.
 // RAIN OF CHAOS (`ANrc`) — "the amount of time the caster will stand there, channeling" (Wc3C
 // 101804, spells.ts ANrc): one Infernal per `Dur1`, for as long as Archimonde holds it.
-const CHANNELED = new Set(["ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANst", "AOeq", "ANvc", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf", "ANrc", "Aps2"]);
+const CHANNELED = new Set(["ANef", "ANto", "AHbz", "ANrf", "AEsf", "AEtq", "AUdd", "ANmo", "ANst", "AOeq", "ANvc", "AHdr", "AOvd", "Acan", "ANcl", "Amls", "Amfl", "Aclf", "ANrc", "Aps2"]);
 /** Is `code` a CHANNEL — held for exactly as long as the caster keeps it up? The renderer asks,
  *  so that a channel's clip ends with the channel rather than with the clip's own hold. */
 export function isChanneled(code: string): boolean {
   return CHANNELED.has(code);
 }
-// Delayed-strike abilities that drop their Effectart (a ground "beware" warning) the
-// moment the cast WIND-UP begins — not when it lands — so it charges up in place and
-// REMAINS visible even if the cast is interrupted before ignition. Flame Strike's
-// FlameStrikeTarget smoke vortex (MPQ AHfs Effectart; Liquipedia: interrupting the
-// Blood Mage — by moving or a stun — leaves only the gong + vortex, no flames). The
-// strike itself (pillar + burn) still needs the wind-up to finish (see spells AHfs).
-const PRECAST_WARNING = new Set(["AHfs"]);
+// Delayed strikes: the spell is cast at the caster's own Cast Point — mana, cooldown and
+// SPELL_EFFECT — and what it calls down lands the row's Casting Time later, for which the caster
+// has to stand there. Flame Strike's FlameStrikeTarget smoke vortex (MPQ AHfs Effectart) charges on
+// the ground meanwhile and stays even if he is interrupted (Liquipedia: interrupting the Blood
+// Mage — by moving or a stun — leaves only the gong + vortex, no flames). Measured: cast at 0.50,
+// first burn and SPELL_ENDCAST at 1.44, with `Cast1` = 0.9 (tools/abilities-lab A 5).
+const STRIKES_AFTER_CAST = new Set(["AHfs"]);
 /**
  * Abilities whose OWN art plays at the moment the button is pressed — at the start of the
  * wind-up, on the caster — rather than at the cast point with the effect. Not a warning like
- * PRECAST_WARNING (which paints the target's ground and charges the cast up front): this is
+ * STRIKES_AFTER_CAST's (which paints the target's ground): this is
  * the caster's own flourish, which in WC3 begins with the gesture and not with what the
  * gesture throws:
  *
@@ -4522,7 +4634,20 @@ function altFormOf(lvl: AbilityLevel | undefined): string {
 //   - PHASE SHIFT. `[Apsh]` states no `Cast1` and no `Animnames`, and what sets it off is a blow
 //     (tickStruckShifts): the dragon is gone in the middle of whatever she was doing, and goes on
 //     with it when she is back.
-const IMMEDIATE = new Set(["AHds", "ACds", "AOwk", "Amil", "Amic", "AEim", "ANms", "Apsh"]);
+//   - AVATAR, BERSERK. Neither has an `Animnames`, and on the 1.30.4 client all three spell events
+//     are raised in the instant of the press and the caster keeps his order (tools/abilities-lab
+//     A 16, 81, 287). Through the pipeline the Mountain King stood 0.4 + 0.5 s for his.
+const IMMEDIATE = new Set(["AHds", "ACds", "AOwk", "Amil", "Amic", "AEim", "ANms", "Apsh", "AHav", "Absk"]);
+/**
+ * Spells that go off with NO CAST POINT and still stand the caster through his backswing: Hex
+ * (every copy of it), Polymorph and Fan of Knives. The 1.30.4 client raises their SPELL_EFFECT the
+ * moment the caster is in reach and facing, where a Storm Bolt waits out the 0.4 s it is thrown on
+ * (tools/abilities-lab A 36, 91, 128, 268, 279).
+ */
+const NO_CAST_POINT = new Set(["AOhx", "Aply", "AEfk"]);
+/** Spells whose caster is free again sooner than his own backswing: a Kodo walks off the instant it
+ *  has swallowed, the Crypt Lord 0.37 s after his Impale (tools/abilities-lab A 14, 57, D 1190). */
+const OWN_BACKSWING: Readonly<Record<string, number>> = { Adev: 0, ACdv: 0, AUim: 0.37 };
 // The two PERMANENT immolations: the Infernal's `ANpi`, and `Apig` "Permanent Immolation
 // (Graphic)" — the same Eim1..Eim3 columns (AbilityMetaData lists `AEim,ACim,ANpi,Apmf,Apig`
 // for all three), alight from birth, costing nothing. DotA's Red Dragon Hide is an `Apig`.
@@ -4729,8 +4854,6 @@ const TINY_BUILDING_RACES = ["human", "orc", "undead", "nightelf"];
  *  only its row counts (`staffHeld`). Read as "any slow", a Footman merely chilled by a
  *  Frost Wyrm's Frost Attack, or caught in a Thunder Clap, could not be sent home at all. */
 const CROWD_CONTROL_BUFFS = new Set<BuffKind>(["stun", "sleep", "root", "ethereal", "hex"]);
-/** The engine's own "Stunned" row, the art of every stun that brings none (applyBuffInternal). */
-const STUN_BUFF = "BPSE";
 /** Things that HOLD a unit by the stun kind and are not a stun to look at: each is drawn by its own
  *  carrier, beam or partner buff, and wears no swirl when that is missing. (A caster holding ITSELF —
  *  Phase Shift, Possession — is told by its source.) */
@@ -4744,6 +4867,7 @@ const DIZZY_BUFF = "Bchd";
  *  with the 150 floor under the first two. */
 function regained(b: SimBuff, slow: number, n: number): number {
   if (!(b.total > 0) || !(n > 0)) return slow;
+  if (b.regainPower) return slow * Math.max(0, 1 - Math.floor(b.total - b.timeLeft + 1e-6) / Math.floor(b.total)) ** b.regainPower;
   return slow * Math.max(0, 1 - Math.floor((1 - b.timeLeft / b.total) * n + 1e-6) / n);
 }
 /** Is this slow still in the seconds it holds its target still (SimBuff.hold)? */
@@ -4776,12 +4900,13 @@ function staffHeld(b: SimBuff): boolean {
 /** Abilities that may be aimed at a magic-immune unit anyway. There is no flag for this in
  *  the ability data — no `targs1` value means "may target the immune" — so the engine
  *  hardcodes it and so must we, which is why the list is short and explicit rather than
- *  inferred. The dispels are the clear members: a Dryad's Abolish Magic and the Human
- *  Dispel Magic have to be able to clean a Spell Breaker, or a debuff placed before the
- *  immunity applied could never be removed. Kept deliberately narrow — add a code here only
+ *  inferred. The AREA dispels are the clear members: the Human Dispel Magic has to be able to
+ *  clean a Spell Breaker, or a debuff placed before the immunity applied could never be removed.
+ *  Abolish Magic, which is AIMED, may not be put on an immune enemy (tools/abilities-lab B 400, and
+ *  the creeps' three copies of it). Kept deliberately narrow — add a code here only
  *  with a source, never to make a cast "work". */
 const MAGIC_IMMUNE_EXEMPT = new Set([
-  "Adis", "Aadm", "Adcn", "Adch",
+  "Adis", "Adcn", "Adch",
   // …and what the live game's own board shows landing on a Dryad: Devour, Charm, Transmute and Doom
   // ("Resistant Skin and Spell Immunity" — Possession is on it as blocked), and Unstable Concoction
   // on a Destroyer ("Everything about Unstable Concoction").
@@ -4959,6 +5084,13 @@ const CREEP_SLEEPER_TIER = -1;
  *  moment it is ready (tools/creep-lab/README.md). Parasite is the other: it waits for a body that is
  *  nearly dead (CREEP_AIMS_AT_LIFE), where the plain autocast put it on whoever was farthest. */
 export const CREEP_PRESSED: ReadonlySet<string> = new Set(["Arai", "ANpa"]);
+/** The life bars' names a summon does not WEAR, whatever its row lists: a Stasis Trap answers 0 for its
+ *  own where a wolf, a Treant or a raised Skeleton answers 1 (tools/abilities-lab A 132, 262). */
+const UNWORN_CLOCKS: ReadonlySet<string> = new Set(["Bsta"]);
+/** The buffs a passive puts on its owner for good, by the passive's base code (abilityLevelOf). */
+const WORN_BUFF_CODES: Record<string, string | undefined> = { BUts: "AUts", BNeg: "ANeg" };
+/** The hostile autocasts laid on an enemy that has no attack too (autocastWants): Web, Parasite. */
+const UNARMED_WILL_DO: ReadonlySet<string> = new Set(["Aweb", "ANpa"]);
 /** How long, in seconds, a creep's victim must have been out of its reach before the creep takes
  *  whoever is in it instead (tickAttack). OURS, inside what the original's Creep Lab log allows: it
  *  is long enough that the tank's step back and in again (issue #171) loses nobody the camp. */
@@ -5047,8 +5179,8 @@ export interface ItemReveal {
   owner: number;
   team: number;
   timeLeft: number; // Infinity for one that ends some other way (see untilBuffGone)
-  /** …and strips INVISIBILITY inside it, not merely fog: the Crystal Ball, Far Sight and
-   *  Reveal all buy detection, a Flare Gun does not. (Dust of Appearance is not a reveal at
+  /** …and strips INVISIBILITY inside it, not merely fog: the Crystal Ball, Far Sight,
+   *  Reveal and the two flares all buy detection. (Dust of Appearance is not a reveal at
    *  all — it marks the bodies it lands on; see the `dusted` buff.) See teamDetects. */
   detect: boolean;
   /** >0: the circle rides this unit rather than sitting at (x, y) — the Wand of Shadowsight. */
@@ -5060,6 +5192,10 @@ export interface ItemReveal {
    *  `Fla2` "Effect Delay" 0.8). Neither lights nor detects until it reaches 0; `timeLeft`
    *  starts counting only then. */
   delay: number;
+  /** Seconds before it DETECTS, from the moment it is laid: DETECT_WAKE, like every detector. On the
+   *  1.30.4 client the Crystal Ball, the Flare Gun — its light still falling — and the Potion of
+   *  Omniscience all uncover at 0.56 s (tools/items-lab B and F 612, 616). */
+  wake: number;
   /** The key of the Sentinel's owl whose eyes these are (SimSpellEffect.key), 0 for any other
    *  reveal. It sits on a tree, so a dispel that reaches the tree ends it. */
   perch: number;
@@ -5692,7 +5828,7 @@ export class SimWorld {
   /** What a script may still read off a unit that has DIED (`GetUnitState` in its own death
    *  trigger and after): the pools it died with. Kept while its body is in the game
    *  (unitLeftGame), swept when the list grows long. See `deadPools`. */
-  private deadPool = new Map<number, { maxHp: number; mana: number; maxMana: number }>();
+  private deadPool = new Map<number, DeadStats>();
   // --- items on the ground (dropped / creep-dropped; pickable) -------------
   readonly items = new Map<number, SimItem>();
   private nextItemId = 1;
@@ -5740,7 +5876,7 @@ export class SimWorld {
   // holds it for `hold` seconds — the whole cast (wind-up + backswing, or wind-up +
   // channel). `loop` = a channelled spell (loop the clip for the channel) vs a
   // one-shot gesture (Storm Bolt throw) that plays once. `warnArt` is the "beware"
-  // model dropped at tx,ty this same instant (PRECAST_WARNING) — the renderer sounds
+  // model dropped at tx,ty at the cast point (STRIKES_AFTER_CAST) — the renderer sounds
   // that model here, at the wind-up, since that is when WC3's model plays its clip.
   private castStarts: Array<{ casterId: number; code: string; abilityId: string; hold: number; loop: boolean; tx: number; ty: number; targetId: number; warnArt: string }> = [];
   // Casts whose effect just FIRED this frame (wind-up elapsed → the clap/bolt/etc.
@@ -7635,6 +7771,7 @@ export class SimWorld {
       own: {
         tomeDamage: u.tomeDamage, nameOverride: u.nameOverride,
         scriptAcquire: u.scriptAcquire, scriptWeaponsOn: u.scriptWeaponsOn, foodFree: u.foodFree,
+        attackShed: u.attackShed,
         fieldOverrides: u.fieldOverrides && { ...u.fieldOverrides },
         strPerLevel: u.strPerLevel, agiPerLevel: u.agiPerLevel, intPerLevel: u.intPerLevel,
       },
@@ -8127,6 +8264,7 @@ export class SimWorld {
     // is, as the real game leaves it, but it holds no job and takes any order at once.
     // A "Tiny" building item does the same for whoever carried it (issue #190): "when placed
     // down, the building essentially starts being built by itself rapidly".
+    if (byItem) b.building.tiny = true;
     if (summonsBuildings(w) || byItem) {
       b.building.selfBuilds = true;
       this.detachBuilder(workerId);
@@ -10508,7 +10646,7 @@ export class SimWorld {
     // about Experience", 11:40).
     if (t.devouring > 0) {
       const prey = this.units.get(t.devouring);
-      t.devouring = 0;
+      this.emptyBelly(t);
       if (prey && prey.hp > 0) this.kill(prey, t.id);
     }
     // The poof, on the unit — with the flyer's own version of its sound.
@@ -10562,7 +10700,18 @@ export class SimWorld {
     const frac = u.maxHp > 0 ? Math.min(1, u.hp / u.maxHp) : 1;
     const from = u.typeId;
     u.typeId = toTypeId;
-    u.baseMaxHp = def.hitPoints;
+    // A HERO keeps his own attributes in the new body: `Edmm` is written with 26 Strength against
+    // `Edem`'s 19, and on the 1.30.4 client the Demon Hunter in his Metamorphosis has 575 + 500 hit
+    // points, 19 Strength and his own armour (tools/abilities-lab A 49). So what the new row's hit
+    // points, mana and armour owe to ITS attributes comes off them again.
+    const own = u.isHero ? this.unitReg?.get(from) : undefined;
+    const attr = (a: number | undefined, b: number | undefined, per: number): number => (own ? ((a ?? 0) - (b ?? 0)) * per : 0);
+    // What a script made of the unit's hit points and mana moves over with it: a Kodo Beast set to
+    // 4000 comes out of Battle Stations' or a Phoenix out of its egg with the DIFFERENCE of the two
+    // types' own (4000 → 4100, 4000 → 2950 on the 1.30.4 client, tools/abilities-lab).
+    const before = this.unitReg?.get(from);
+    const scripted = { hp: before ? u.baseMaxHp - before.hitPoints : 0, mana: before ? u.baseMaxMana - (before.mana ?? 0) : 0 };
+    u.baseMaxHp = Math.max(1, def.hitPoints + attr(own?.strength, def.strength, HP_PER_STR()) + scripted.hp);
     // The MANA pool is the new type's too. Every stock morph pair happens to share one —
     // Druid of the Claw 200/200, Druid of the Talon 200/200, Spirit Walker 300/300
     // (UnitBalance.slk `manaN`), which is why nothing in a normal game ever showed this
@@ -10570,8 +10719,8 @@ export class SimWorld {
     // caster stands there with 0/0 and can never cast. (What DOES differ across a stock pair
     // is `regenMana`: the bear's 0.333 against the caster form's 0.666 is Bear Form's whole
     // downside, and that already follows the type through recomputeStats.)
-    u.baseMaxMana = def.mana;
-    u.baseArmor = def.armor;
+    u.baseMaxMana = Math.max(0, def.mana + attr(own?.intelligence, def.intelligence, gameNum("IntManaBonus")) + scripted.mana);
+    u.baseArmor = def.armor + attr(own?.agility, def.agility, gameNum("AgiDefenseBonus"));
     u.armorType = def.armorType;
     const sight = bornSight(def);
     u.baseSightDay = sight.day;
@@ -10590,6 +10739,7 @@ export class SimWorld {
     // any current cast/order by leaving order state alone — only the type's innate loadout swaps.
     u.weapons = weaponsFromDef(def);
     u.weapon = u.weapons.find((w) => w.enabled) ?? null;
+    u.attackShed = undefined; // …and the attack it brings is its own (a Siege Engine without `Aatk` shoots again as the `hrtt` it becomes)
     // The unit-level damage baseline rides along with the slot it came from: Inner Fire reads
     // `baseDamage` off its target (spells.ts) to size its bonus, so a bear buffed while still
     // wearing the caster form's 18 would get a Druid's Inner Fire, not a bear's.
@@ -10669,8 +10819,11 @@ export class SimWorld {
     // stock pair actually differs in `manaN`, so that ratio is the identity for every real
     // morph; a pair that gains a pool from nothing (0 → N) starts the new one empty, because a
     // share of nothing is nothing.
+    const hp = u.hp;
     this.recomputeStats(u);
-    u.hp = Math.max(1, u.maxHp * frac);
+    // …but a hero's life is his own and does not ride the change: 834.9 of 1075 as the Metamorphosis
+    // ends is 575 of 575, not the same share of it (tools/abilities-lab I 1851).
+    u.hp = own ? Math.min(u.maxHp, Math.max(1, hp)) : Math.max(1, u.maxHp * frac);
     this.tech?.invalidate(); // a Keep satisfies requirements a Town Hall does not
     this.morphs.push({ unitId: u.id, from, to: toTypeId });
   }
@@ -10838,7 +10991,7 @@ export class SimWorld {
     if (to === alternate && to !== u.typeId) {
       const price = this.morphPriceOf(lvl);
       if (price) {
-        if (this.morphPaymentError(u.owner, price)) return false;
+        if (this.morphPaymentError(u.owner, price)) return false; // (a paid form is a take-off, so it is paid once)
         const stash = this.stashOf(u.owner);
         stash.gold -= price.gold;
         stash.lumber -= price.lumber;
@@ -10846,10 +10999,58 @@ export class SimWorld {
         // so the moment this unit is a `ubsp` it eats the Destroyer's five.
       }
     }
+    // `Dur` is the TRANSITION, and so the lock — see takeForm. `Cast1` is no part of it: Storm Crow
+    // Form (Cast1 1.05, Dur1 0.6) is over 0.6 s after the press, and Stone Form (0.7, 0.5) after 1.0,
+    // which is its `Eme4` "Landing Delay Time" of 0.5 and then its Dur1 (the 1.30.4 client,
+    // tools/abilities-lab I 1815, 1827).
+    //
+    // MILITIA is the row that must not be read this way, and it says so itself: `[Amil]` has
+    // `Dur 40` and `HeroDur 40`, the same number twice, because it spends both columns on how
+    // long the form lasts and has no transition to name. Every row that DOES name one splits
+    // them — Burrow 1.45/0, Robo-Goblin 1.5/0, Chemical Rage 0.35/15, Metamorphosis 1.5/45 —
+    // so "the two columns disagree" is exactly "Dur is a transition". Capped, because a lock
+    // is a unit standing helpless and no authored transition is anywhere near it.
+    const flies = this.unitReg.get(to)?.moveType === MoveType.Fly;
+    const downNow = u.flying && !flies && !u.building && !landed; // Immediate Landing: beginLanding took the others
+    const dur = lvl && lvl.duration !== lvl.heroDuration ? lvl.duration : 0;
+    const transition = dur > 0 ? Math.min(dur + (downNow && lvl?.summon ? Math.max(0, this.dataOf(lvl, 3, 0)) : 0), MAX_MORPH_TRANSITION) : 0;
+    // The new body comes at the END of it: a Crypt Fiend halfway into the ground is still a Crypt
+    // Fiend, still seen and still struck as one, and a Demon Hunter has his 500 hit points when he has
+    // finished changing. Only a TAKE-OFF is the flyer from the press on (I 1815, and Stone Form's
+    // way back). An egg hatches at once.
+    const takesOff = flies && !u.flying;
+    if (transition > 0 && to !== u.typeId && !takesOff && def.code !== "Aphx") {
+      u.morphT = transition;
+      u.altModel = to === alternate; // the renderer's Morph clip runs through the change, not after it
+      const into = this.unitReg.get(to);
+      const immune = downNow && !!into?.abilities.some((id) => this.abilities?.get(id)?.code === "Amim");
+      u.forming = { abil: def.id, rank, to, back: to === normal, done: false, immune: immune || undefined, pc: u.forming?.pc };
+      if (byTimer) {
+        // A form that runs out casts once more on its way back, for a script's SPELL_EFFECT, and
+        // its buff is gone with its clock (A 49, 187).
+        this.noteSpell(u, { abilityId: def.id, targetId: 0, x: u.x, y: u.y }, "effect");
+        u.altFormLeft = 0;
+      }
+      // What the form gave goes as he begins to leave it, bar the Metamorphosis's own hit points.
+      if (to === normal) u.buffs = u.buffs.filter((b) => b.group !== "altform" || b.kind === "maxHp");
+      if (downNow) this.shiftAltitude(u, lvl, to);
+      this.recomputeStats(u);
+      if (immune) this.shedOnImmunity(u);
+      return true;
+    }
+    this.takeForm(u, def, rank, to, transition);
+    return true;
+  }
+
+  /** The body itself changes (morphToggle), with `transition` seconds of the lock still to run. */
+  private takeForm(u: SimUnit, def: AbilityDef, rank: number, to: string, transition: number): void {
+    const lvl = def.levelData[Math.min(Math.max(1, rank), def.levelData.length) - 1];
+    const alternate = to === (lvl?.dataStr[0] ?? "") ? "" : to;
     // Re-casting a form the unit is ALREADY wearing is not a morph, it is a re-arming: the
     // clock below goes back to full and nothing else about the body changes. Skipped rather
     // than run as a from===to morph so the renderer isn't asked to re-skin a unit into itself.
     const paid = to === alternate && to !== u.typeId && !!this.morphPriceOf(lvl);
+    const hadLife = u.buffs.some((b) => b.group === "altform" && b.kind === "maxHp");
     // Taken before the body changes: morphUnit re-derives immunity off the new ability list.
     const wasImmune = u.magicImmune;
     if (to !== u.typeId) this.morphUnit(u, to);
@@ -10888,22 +11089,10 @@ export class SimWorld {
     // Set the same way the Ancient's root transition sets it (`SimUnit.morphT`), which buys
     // the whole behaviour: `castLocked` refuses new orders for the duration, `recomputeStats`
     // zeroes the speed, and the button answers a press with the silent refusal WC3 greys out.
-    //
-    // MILITIA is the row that must not be read this way, and it says so itself: `[Amil]` has
-    // `Dur 40` and `HeroDur 40`, the same number twice, because it spends both columns on how
-    // long the form lasts and has no transition to name. Every row that DOES name one splits
-    // them — Burrow 1.45/0, Robo-Goblin 1.5/0, Chemical Rage 0.35/15, Metamorphosis 1.5/45 —
-    // so "the two columns disagree" is exactly "Dur is a transition". Capped, because a lock
-    // is a unit standing helpless and no authored transition is anywhere near it.
-    //
-    // …and `Cast1` belongs to the transition too. A form toggle has no gesture to wind up (see
-    // isFormToggle), so its casting time is not a pause in front of the morph but the first part
-    // of it, and the models are authored to the SUM: ObsidianStatue.mdx's "Morph" runs 2.0s
-    // against `[Aave]` Cast1 1 + Dur1 1.1, DruidOfTheTalon.mdx's 1.667 against `[Arav]` 1.05 +
-    // 0.6, DruidOfTheClaw.mdx's 1.5 against `[Abrf]` 0 + 1.45. tickCast fires the toggle the
-    // moment it is pressed (so the clip starts with the press) and the lock carries the rest.
-    const transition = lvl && lvl.duration !== lvl.heroDuration ? Math.min((lvl.castTime || 0) + lvl.duration, MAX_MORPH_TRANSITION) : 0;
-    if (transition > 0) u.morphT = transition;
+    if (transition > 0) {
+      u.morphT = transition;
+      u.forming = { abil: def.id, rank, to, back: !alternate, done: true, pc: u.forming?.pc };
+    }
     // Between the GROUND and the AIR: the statue that leaves the ground as a Destroyer.
     this.shiftAltitude(u, lvl);
     // The stats the ABILITY adds on top of whatever the alternate unit already carries.
@@ -10917,10 +11106,22 @@ export class SimWorld {
     // 5 Strength and gave the Alchemist a half a hit point for his move-speed column.
     // Applied as buffs so leaving the form takes them off again with the rest of the morph.
     u.buffs = u.buffs.filter((b) => b.group !== "altform" && b.group !== FORM_REGEN);
+    if (hadLife) {
+      // The Metamorphosis's hit points go off the top: 834.9 of 1075 is 575 of 575 (I 1851).
+      const hp = u.hp;
+      this.recomputeStats(u);
+      u.hp = Math.min(u.maxHp, hp);
+    }
     if (to === alternate) {
       if (def.code === "AEme") {
         const bonusHp = this.dataOf(lvl, 4, 0);
-        if (bonusHp > 0) this.applyBuffInternal(u, { kind: "maxHp", group: "altform", timeLeft: Infinity, sourceId: u.id, value: bonusHp });
+        if (bonusHp > 0) {
+          this.applyBuffInternal(u, { kind: "maxHp", group: "altform", timeLeft: Infinity, sourceId: u.id, value: bonusHp });
+          // …and they arrive whole: 220 of 575 becomes 721 of 1075 (tools/abilities-lab I 1853).
+          const hp = u.hp;
+          this.recomputeStats(u);
+          u.hp = Math.min(u.maxHp, hp + bonusHp);
+        }
       } else if (def.code === "Astn") {
         // `ave5` "Hit Points Regenerated Per Second" — the statue's RATE, replacing the body's own
         // blight-only regeneration (see FORM_REGEN and spells.ts `Astn`).
@@ -10944,7 +11145,8 @@ export class SimWorld {
       // clock so the icon is on screen for exactly as long as the ogre is; an untimed toggle
       // gets Infinity and is taken off by the group filter above when it is switched back.
       const row = this.buffArtOf(def, rank);
-      if (row.buffId) {
+      // (Illidan's own, `AEIl`, is for good and shows none though its row names `BEme` too: A 284.)
+      if (row.buffId && !(def.id === "AEIl" && u.altFormLeft <= 0)) {
         this.applyBuffInternal(u, { kind: "mark", group: "altform", timeLeft: u.altFormLeft > 0 ? u.altFormLeft : Infinity, sourceId: u.id, ...row });
       }
     }
@@ -10963,16 +11165,43 @@ export class SimWorld {
     // buff hung by the bearer's own side stays, the same polarity rule `worthDispelling` reads.
     // Stone Form's `ugrm` (abilList `Astn,ACmi`) is the stock case; it is asked of the edge, so
     // a map's own immune form gets it too.
-    if (!wasImmune && u.magicImmune) {
-      const before = u.buffs.length;
-      u.buffs = u.buffs.filter((b) => {
-        if (survivesDispel(b) || !clockedBuff(b)) return true;
-        const src = this.units.get(b.sourceId);
-        return !src || src.team === u.team;
-      });
-      if (u.buffs.length !== before) this.recomputeStats(u);
+    if (!wasImmune && u.magicImmune) this.shedOnImmunity(u);
+  }
+
+  /** What a body that turns spell immune throws off (takeForm). */
+  private shedOnImmunity(u: SimUnit): void {
+    const before = u.buffs.length;
+    u.buffs = u.buffs.filter((b) => {
+      if (survivesDispel(b) || !clockedBuff(b)) return true;
+      const src = this.units.get(b.sourceId);
+      return !src || this.allied(src, u);
+    });
+    if (u.buffs.length !== before) this.recomputeStats(u);
+  }
+
+  /** The end of a cast, for a script: SPELL_FINISH where it ran its course, and SPELL_ENDCAST. A form
+   *  toggle's waits for the shape change it began (SimUnit.forming), and comes once. */
+  private noteCastOver(u: SimUnit, pc: PendingCast, finished: boolean): void {
+    const f = u.forming;
+    if (f && !f.pc && f.abil === pc.abilityId) {
+      f.pc = { abilityId: pc.abilityId, targetId: pc.targetId, itemId: pc.itemId, x: pc.x, y: pc.y };
+      return;
     }
-    return true;
+    if (finished) this.noteSpell(u, pc, "finish");
+    this.noteSpell(u, pc, "endcast");
+  }
+
+  /** A shape change is over: the cast it came from ends, and the body that was still to come does. */
+  private endForming(u: SimUnit): void {
+    const f = u.forming;
+    if (!f) return;
+    if (f.pc) {
+      this.noteSpell(u, f.pc, "finish");
+      this.noteSpell(u, f.pc, "endcast");
+    }
+    const def = this.abilities?.get(f.abil);
+    if (!f.done && def && u.hp > 0) this.takeForm(u, def, f.rank, f.to, 0);
+    u.forming = undefined;
   }
 
   /**
@@ -11054,8 +11283,8 @@ export class SimWorld {
    * lock to run out: the statue grows its wings on the ground and only then rises. A LANDING
    * starts at once, because the ground form's clip is the one that has to reach the ground.
    */
-  private shiftAltitude(u: SimUnit, lvl: AbilityLevel | undefined): void {
-    const def = this.unitReg?.get(u.typeId);
+  private shiftAltitude(u: SimUnit, lvl: AbilityLevel | undefined, into = u.typeId): void {
+    const def = this.unitReg?.get(into);
     if (!def || u.building) return;
     const flies = def.moveType === MoveType.Fly;
     if (flies === (u.flying || !!u.altitudeShift?.wait)) return;
@@ -11108,6 +11337,7 @@ export class SimWorld {
    */
   private beginLanding(u: SimUnit, def: AbilityDef, rank: number, lvl: AbilityLevel | undefined, to: string, delay: number): void {
     u.landingMorph = { abil: def.id, rank, left: delay };
+    u.forming = { abil: def.id, rank, to, back: to === (lvl?.dataStr[0] ?? ""), done: true };
     u.morphT = Math.max(u.morphT, delay);
     const secs = lvl ? this.dataOf(lvl, 2, 0) : 0; // Eme3 — "Altitude Adjustment Duration"
     const time = secs > 0 ? secs : delay;
@@ -11147,14 +11377,20 @@ export class SimWorld {
     if (def) this.morphToggle(u, def, m.rank, false, true);
     // A row with no transition of its own leaves no lock to run out, so an order given on the
     // way down (SimUnit.afterMorph) is started here instead of at the lock's end.
-    if (u.morphT <= 0) this.takeAfterMorph(u);
+    if (u.morphT <= 0) {
+      this.endForming(u);
+      this.takeAfterMorph(u);
+    }
   }
 
   /** Run a shape change's lock (`morphT`) down, and start what the unit was told meanwhile
    *  once it is over. */
   private tickMorphLock(u: SimUnit, dt: number): void {
     u.morphT = Math.max(0, u.morphT - dt);
-    if (u.morphT <= 0) this.takeAfterMorph(u);
+    if (u.morphT > 1e-6 || u.landingMorph) return;
+    u.morphT = 0;
+    this.endForming(u);
+    this.takeAfterMorph(u);
   }
 
   /** The order given while the unit changed (SimUnit.afterMorph), taken now as the fresh order
@@ -11318,7 +11554,10 @@ export class SimWorld {
       if (u.order === "move") this.stop(u.id);
       this.resumeMilitiaJob(u);
     }
-    if (def?.code === "Aphx") u.hp = u.maxHp; // a Phoenix hatches whole (tryEgg)
+    if (def?.code === "Aphx") {
+      u.hp = u.maxHp; // a Phoenix hatches whole (tryEgg)
+      this.noteForm(u, def.id, ["channel", "cast", "effect", "endcast"]);
+    }
     else u.altFormLeft = 0; // ability gone (custom data reload) — just stop counting
   }
 
@@ -11592,15 +11831,19 @@ export class SimWorld {
     u.immolationTick += dt;
     if (u.immolationTick < interval) return;
     u.immolationTick -= interval;
-    this.burnAround(u, def, lvl.area || 160, this.dataOf(lvl, 0, 10));
+    this.burnAround(u, def, lvl.area || 160, this.dataOf(lvl, 0, 10), interval);
   }
 
   /** One burn of an Immolation, permanent or not: `dmg` to everything its Targets Allowed admits
    *  in the ring, and the flare on each. */
-  private burnAround(u: SimUnit, def: AbilityDef, area: number, dmg: number): void {
+  private burnAround(u: SimUnit, def: AbilityDef, area: number, dmg: number, interval: number): void {
     for (const t of this.unitsInAreaInternal(u.x, u.y, area)) {
       if (t === u || t.hp <= 0 || t.invulnerable || t.magicSleep || !this.hostile(u, t) || !this.targsAdmit(t, def.targetFlags)) continue; // a sleeper does not feel it (SimUnit.magicSleep)
       this.landDamage(t, dmg * this.fieldScale(t), u.id, false, "", null, dmg);
+      const buffId = def.code !== "AEim" ? buffIdOf(def) : ""; // a Cloak of Flames marks them too
+      // A permanent one's victims answer to its buff as well, for the second until the next burn. No
+      // art of its own: the flames the row hangs are the burner's.
+      if (buffId && t.hp > 0) this.applyBuffInternal(t, markBuff(buffId, interval + 0.1, u.id, []));
       // The flare rides the burnt unit's `Specialattach` bone (`head`) and lasts exactly as
       // long as its Stand clip runs — the model is one Stand and nothing else, so opened on
       // a Birth it has none it showed nothing, and a flat 2.5 s held its last frame.
@@ -11636,8 +11879,8 @@ export class SimWorld {
       const def = this.abilityDefOf(ab);
       const lvl = def?.levelData[Math.min(ab.level, def.levelData.length) - 1];
       if (!def || !lvl) continue;
-      if (def.buffFx?.length) {
-        const art = this.buffArtOf(def, ab.level);
+      const art = this.buffArtOf(def, ab.level);
+      if (art.buffId || def.buffFx?.length) {
         const group = PERMANENT_BURN_GROUP + (art.buffId || def.id);
         // Laid back on whenever it is missing (a dispel, a revive), as the ability stands for good.
         if (!u.buffs.some((b) => b.group === group)) {
@@ -11646,10 +11889,10 @@ export class SimWorld {
       }
       const dmg = this.dataOf(lvl, 0);
       const interval = lvl.duration || 1;
-      ab.burnTick = (ab.burnTick ?? 0) + dt;
+      ab.burnTick = (ab.burnTick ?? interval) + dt; // the first of them at once (tools/abilities-lab C 779, 853)
       if (ab.burnTick < interval) continue;
       ab.burnTick -= interval;
-      if (dmg > 0 && lvl.area > 0) this.burnAround(u, def, lvl.area, dmg);
+      if (dmg > 0 && lvl.area > 0) this.burnAround(u, def, lvl.area, dmg, interval);
     }
   }
 
@@ -11738,6 +11981,8 @@ export class SimWorld {
     this.provoke(t, u.id);
     this.applyBuffInternal(t, { kind: "stun", group: TORNADO_SPIN_GROUP, timeLeft: time, sourceId: u.id, buffId, art: "", fx: carrier ? [carrier] : [] });
     this.applyBuffInternal(t, { kind: "invuln", group: TORNADO_SPIN_GROUP, timeLeft: time, sourceId: u.id, buffId });
+    // `[Atsp] BuffID1 = Btsp,Btsa`: the second is the clock on being tossed again.
+    if (spinLvl.buffs[1]) this.applyBuffInternal(t, markBuff(spinLvl.buffs[1], t.spinCooldown, u.id, []));
     this.recomputeStats(t);
   }
 
@@ -11769,6 +12014,7 @@ export class SimWorld {
     const burning = !!cloak && !u.immolation;
     const worn = u.buffs.some((b) => b.group === CLOAK_GROUP);
     if (burning && !worn) {
+      u.cloakBurnTick = cloak.level.duration || 1; // the first burn lands as it is put on (tools/items-lab A 29)
       this.applyBuffInternal(u, { kind: "mark", group: CLOAK_GROUP, timeLeft: Infinity, sourceId: u.id, ...this.buffArtOf(cloak.def) });
     } else if (!burning && worn) {
       u.buffs = u.buffs.filter((b) => b.group !== CLOAK_GROUP);
@@ -11792,12 +12038,7 @@ export class SimWorld {
       u.cloakBurnTick += dt;
       if (u.cloakBurnTick >= interval) {
         u.cloakBurnTick -= interval;
-        const dmg = this.dataOf(cloak.level, 0, 10);
-        for (const t of this.unitsInAreaInternal(u.x, u.y, cloak.level.area || 160)) {
-          if (t === u || t.hp <= 0 || t.invulnerable || t.magicSleep || !this.hostile(u, t) || !this.targsAdmit(t, cloak.def.targetFlags)) continue;
-          this.landDamage(t, dmg * this.fieldScale(t), u.id, false, "", null, dmg);
-          if (cloak.def.buffSpecialArt) this.spellEffects.push({ art: cloak.def.buffSpecialArt, x: t.x, y: t.y, targetId: t.id, z: 0 });
-        }
+        this.burnAround(u, cloak.def, cloak.level.area || 160, this.dataOf(cloak.level, 0, 10), interval);
       }
     }
   }
@@ -11910,6 +12151,8 @@ export class SimWorld {
     }
     u.voodooLeft -= dt;
     const lvl = def.levelData[0];
+    // The dancer himself wears `BOvc` and is protected by nothing (`[AOvd] BuffID1 = BOvd,BOvc`).
+    if (lvl.buffs[1]) this.applyBuffInternal(u, markBuff(lvl.buffs[1], VOODOO_REFRESH, u.id, this.abilities?.buffFx?.(lvl.buffs[1]) ?? []));
     for (const t of this.unitsInAreaInternal(u.x, u.y, lvl.area || 800)) {
       if (t === u || t.hp <= 0 || !this.allied(u, t) || !this.targsAdmit(t, def.targetFlags)) continue;
       this.applyBuffInternal(t, { kind: "invuln", group: "voodoo", timeLeft: VOODOO_REFRESH, sourceId: u.id, ...this.buffArtOf(def) });
@@ -12237,6 +12480,10 @@ export class SimWorld {
   killUnit(id: number): boolean {
     const u = this.units.get(id);
     if (!u) return false;
+    // KillUnit is a death like any other, so what a fatal blow is answered with answers it: a Tauren
+    // Chieftain gets up, a Phoenix lays its egg (tools/abilities-lab K 1875, C 691). Both ask for no
+    // life left, and a script's kill comes with the bar still full.
+    if (!u.isIllusion) u.hp = 0;
     this.kill(u);
     return true;
   }
@@ -12857,7 +13104,7 @@ export class SimWorld {
       immolationTick: 0,
       cloakBurnTick: 0,
       tornadoBurnTick: 0,
-      tornadoSpinTick: 0,
+      tornadoSpinTick: 1e6, // the first interval has already run: it tosses somebody the moment it touches down (tools/abilities-lab A 177)
       spinCooldown: 0,
       mineAge: 0, // a mine counts its own arming delay (tickMine)
       spellShieldCooldown: 0,
@@ -13568,7 +13815,8 @@ export class SimWorld {
     // point. Both are cast at the TREE'S position (grabTree, eatTree), so the trunk within a
     // pathing cell of the point is the one; the 32 is ours, as in Authority.issueTreeOrder.
     const tree = !t && !it && aimsAtTree(this.abilities?.get(pc.abilityId)?.targetFlags) ? this.nearestTree(pc.x, pc.y, 32) : null;
-    this.spellEvents.push({ caster: eventInfo(u), abilityId: pc.abilityId, phase, target: t ? eventInfo(t) : null, item, x: pc.x, y: pc.y, ...(tree ? { tree: tree.id } : {}) });
+    const untargeted = !t && !item && this.abilities?.get(pc.abilityId)?.target === "none";
+    this.spellEvents.push({ caster: eventInfo(u), abilityId: pc.abilityId, phase, target: t ? eventInfo(t) : null, item, x: pc.x, y: pc.y, ...(tree ? { tree: tree.id } : {}), ...(untargeted ? { untargeted } : {}) });
   }
   /**
    * Raise a cast's SPELL_EFFECT and let the map's script answer it BEFORE the effect runs
@@ -13726,7 +13974,7 @@ export class SimWorld {
     }
     if (best >= 0) return best;
     for (const r of this.itemReveals) {
-      if (r.detect && r.team === team && r.delay <= 0 && Math.hypot(r.x - u.x, r.y - u.y) <= r.radius) return r.owner;
+      if (r.detect && r.team === team && r.wake <= 0 && Math.hypot(r.x - u.x, r.y - u.y) <= r.radius) return r.owner;
     }
     for (const d of this.units.values()) if (d.team === team && d.owner >= 0) return d.owner;
     return -1;
@@ -14584,6 +14832,20 @@ export class SimWorld {
    *  command / trigger order) rather than picked up by the unit itself — see
    *  `attackOrdered`. Every internal re-target leaves it false on purpose. `solo` narrows
    *  that further: the order named this unit and nothing else (see `attackSolo`). */
+  /** A SCRIPT's attack order on something the unit has no weapon for: it goes up to it, body to
+   *  body, and stands there. Refused only where a target is no target at all. */
+  issueIdleAttack(id: number, targetId: number): boolean {
+    const u = this.units.get(id);
+    const t = this.units.get(targetId);
+    if (!u || !t || u === t || u.building || t.hp <= 0 || t.hidden || t.locust || t.invulnerable || isOffField(t)) return false;
+    if (this.castLocked(u) || (!u.ethereal && this.canAttack(u, t))) return false; // refused for a reason of its own
+    const reach = u.radius + t.radius + 8; // body to body, a Siege Engine too
+    const dx = t.x - u.x, dy = t.y - u.y, d = Math.hypot(dx, dy);
+    if (d <= reach || u.speed <= 0) this.stop(id);
+    else this.issueMove(id, u.x + (dx * (d - reach)) / d, u.y + (dy * (d - reach)) / d);
+    return true;
+  }
+
   issueAttack(id: number, targetId: number, force = false, ordered = false, solo = false): boolean {
     const u = this.units.get(id);
     const t = this.units.get(targetId);
@@ -15039,6 +15301,12 @@ export class SimWorld {
   }
 
   private castLocked(u: SimUnit): boolean {
+    return this.orderLocked(u) || this.windingUp(u);
+  }
+
+  /** The locks no order gets through. A wind-up is not one of them for a person's order or a
+   *  script's (issueOrder). */
+  private orderLocked(u: SimUnit): boolean {
     // PauseUnit refuses every order but a stop, "and nothing is kept" (Hive "Game & Editor —
     // Facts Megathread" fact 72, 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1).
     // BlzPauseUnitEx is not this: it takes the order and holds it (SimUnit.pauseHeld).
@@ -15057,19 +15325,28 @@ export class SimWorld {
     // action (such as move, attack, use any other item nor his spell)", and "under no
     // circumstances can the town portal be aborted once started". See SimUnit.portalLeft.
     if (u.portalLeft > 0) return true;
+    // …and a Brewmaster who is three pandas has nobody to take one (splitBody).
+    if (u.inPieces) return true;
     // …and so is the unit a Mass Teleport is aimed AT, for the wait: it has no command card
     // until the party has arrived (the developer's rule; mapViewer.liveCommandCard), so no
     // order of anybody's reaches it either. Its own orders are KEPT, as a net keeps them —
     // the lock refuses new ones, it clears nothing (see recomputeStats).
-    if (this.teleportChannels.size && this.portalHolds(u)) return true;
-    return this.windingUp(u);
+    return this.teleportChannels.size > 0 && this.portalHolds(u);
   }
 
   /** Is this unit committed to a spell that has not gone off yet — inside its Cast Point plus
    *  the ability's own Casting Time? The last and commonest clause of `castLocked`. */
   private windingUp(u: SimUnit): boolean {
     const pc = u.pendingCast;
-    return u.order === "cast" && pc !== null && pc.started && !pc.fired;
+    return u.order === "cast" && pc !== null && pc.started && (!pc.fired || (pc.strikeLeft ?? 0) > 0);
+  }
+
+  /** An order from a script to a unit winding up a spell ends the spell (see issueOrder). */
+  breakWindUp(id: number): void {
+    const u = this.units.get(id);
+    if (!u) return;
+    this.dropTeleport(u);
+    if (this.windingUp(u) && !this.orderLocked(u)) this.stop(id);
   }
 
   /** `windingUp` by id, for the controller choosing which of several casters takes a press. */
@@ -15121,6 +15398,20 @@ export class SimWorld {
   }
 
   /**
+   * …and a SCRIPT's `UnitUseItem*`, which waits the same way: pressed on a stunned, sleeping or
+   * whirling hero it answers true, and the potion is drunk, the Book of the Dead read or the wand
+   * waved the instant he can act again. A HEXED one's is refused and forgotten, and so is a PAUSED
+   * one's (the 1.30.4 client, tools/items-lab I 984-995 and 1024).
+   */
+  private holdItemWhileStunned(u: SimUnit, itemId: number, targetId: number, x: number, y: number): boolean {
+    if (u.hp <= 0 || u.hexed || !(u.stunned || u.asleep || u.pauseHeld) || this.castLocked(u)) return false;
+    this.clearQueue(u.id);
+    this.stop(u.id);
+    u.orderQueue.push({ kind: "useitem", itemId, targetId, x, y, held: true });
+    return true;
+  }
+
+  /**
    * Run a cast a SCRIPT has just ordered as far as it goes at once. "A dummy cast with cast point
    * 0 happens inside the order call: the spell effect event fires and the target has the buff
    * before IssueTargetOrder returns" (Hive "Game & Editor — Facts Megathread" fact 50, in the
@@ -15133,7 +15424,7 @@ export class SimWorld {
     const u = this.units.get(unitId);
     const pc = u?.pendingCast;
     if (!u || !pc || u.order !== "cast" || pc.started || pc.auto || u.castPoint > 0 || this.castDepth >= MAX_CAST_NESTING) return;
-    if (u.paused || u.stunned || u.spawning > 0) return;
+    if (u.paused || u.stunned || u.arriving) return;
     const t = pc.targetId ? this.units.get(pc.targetId) : null;
     if (pc.targetId && !t) return;
     const [tx, ty] = t ? [t.x, t.y] : [pc.x, pc.y];
@@ -15149,8 +15440,7 @@ export class SimWorld {
 
   /** Is the next thing this unit has to do a spell kept by `keepCast`? */
   private castKept(u: SimUnit): boolean {
-    const o = u.orderQueue[0];
-    return o !== undefined && o.kind === "cast" && o.held === true;
+    return isHeldPress(u.orderQueue[0]);
   }
 
   /**
@@ -15180,7 +15470,7 @@ export class SimWorld {
   deferPastChannel(id: number, order: QueuedOrder): void {
     const u = this.units.get(id);
     if (!u) return;
-    const held = order.kind === "stop" ? [] : u.orderQueue.filter((o) => o.kind === "cast" && o.held);
+    const held = order.kind === "stop" ? [] : u.orderQueue.filter(isHeldPress);
     this.clearQueue(id);
     u.orderQueue.push(...held);
     if (u.pendingCast) u.pendingCast.resume = null;
@@ -15376,7 +15666,7 @@ export class SimWorld {
    *  stun — has already replaced what was in it, and stays. */
   dropStaleQueue(unitId: number): void {
     const u = this.units.get(unitId);
-    if (!u || u.afterMorph || (u.orderQueue[0]?.kind === "cast" && u.orderQueue[0].held)) return;
+    if (!u || u.afterMorph || isHeldPress(u.orderQueue[0])) return;
     this.clearQueue(unitId);
   }
 
@@ -15435,7 +15725,7 @@ export class SimWorld {
     if (!pb) return false;
     if (pb.paid) return true;
     if (pb.item) { // a "Tiny" building item pays with its charge, not the stash
-      if (!this.payItemBuild(this.units.get(id)!, pb.item)) return false;
+      if (!this.payItemBuild(this.units.get(id)!, pb.item, pb.x, pb.y)) return false;
       pb.paid = true;
       return true;
     }
@@ -15962,15 +16252,24 @@ export class SimWorld {
 
   /** Execute an order right now, replacing whatever the unit is doing and its
    *  whole queue (every fresh, non-shift order goes through here). */
-  issueOrder(id: number, order: QueuedOrder): boolean {
+  issueOrder(id: number, order: QueuedOrder, finishCast = false): boolean {
     const u = this.units.get(id);
-    // Stop is exempt: it is the one command that ABORTS a locked-in wind-up (see stop()), so
-    // being refused by the lock would make it the one order that can't do its own job.
-    // Everything else is ignored mid-wind-up, and ignored without dropping the queue.
+    // A WIND-UP does not hold a unit to its spell: any order ends it, unpaid, a Move as a Stop
+    // does (the 1.30.4 client, tools/abilities-lab D 1280-1311). It used to refuse everything but
+    // a Stop. A computer's order is still refused there (`finishCast`): it decides again in a
+    // moment, and would throw its own spells away. The other locks take no order but a Stop, and
+    // ignore the rest without dropping the queue.
     // …except mid-FORM-CHANGE, where an order is kept for when the change is over rather than
     // ignored (holdForMorph). A Stop still forgets it, and whatever else the unit had queued.
     if (u && order.kind !== "stop" && this.holdForMorph(u, order)) return true;
-    if (u && order.kind !== "stop" && this.castLocked(u)) return false;
+    if (u && order.kind !== "stop") {
+      if (!finishCast) this.dropTeleport(u);
+      if (this.orderLocked(u)) return false;
+      if (this.windingUp(u)) {
+        if (finishCast) return false;
+        this.stop(id);
+      }
+    }
     this.clearQueue(id);
     return u ? this.takeOrder(u, order) : this.dispatch(id, order);
   }
@@ -16095,6 +16394,10 @@ export class SimWorld {
         const slot = u ? u.inventory.findIndex((h) => h?.id === o.itemId) : -1;
         // Given away, sold or used up meanwhile: nothing left to drop, and the order is spent.
         return slot >= 0 && this.dropItem(id, slot, o.x, o.y);
+      }
+      case "useitem": {
+        const slot = this.units.get(id)?.inventory.findIndex((h) => h?.id === o.itemId) ?? -1;
+        return slot >= 0 && this.useItem(id, slot, o.targetId, o.x, o.y);
       }
     }
   }
@@ -17613,9 +17916,12 @@ export class SimWorld {
     // Factor" 0.33 here too. Its immunity is set below with the rest.
     const magicDefense = this.magicDefenseStance(u);
     if (magicDefense) moveBonus -= this.dataOf(magicDefense, 2, 0.33);
-    // Spiked Carapace (Crypt Lord passive AUts): a flat bonus armour (dataB) while learned.
+    // Spiked Carapace (Crypt Lord passive AUts): a flat bonus armour while learned, `Uts3` "Defense
+    // Bonus" — DataC, 3/5/7 (4/8/12 since 1.36.1). DataB beside it is `Uts2` "Received Damage
+    // Factor", 1 at every rank.
     const carapace = this.passiveLevelData(u, "AUts");
-    const carapaceArmor = carapace ? this.dataOf(carapace, 1) : 0;
+    const carapaceArmor = carapace ? this.dataOf(carapace, 2) : 0;
+    this.wearSpikes(u, !!carapace);
     // A structure still going up is UNARMOURED — a scaffold, not a building yet. The armour
     // VALUE is 0 while it is raised (nothing carries over: not the type's own `def1`, not
     // Masonry, not a Devotion Aura standing over the site), which is half of why a foundation
@@ -17631,7 +17937,7 @@ export class SimWorld {
     // lands (a Town Hall becoming a Keep defends as a Town Hall): an upgrade is a QUEUE JOB,
     // not construction (see enqueueUpgrade), so it carries no `constructionLeft` and never
     // reaches this branch.
-    const raising = !!u.building && u.building.constructionLeft > 0;
+    const raising = !!u.building && u.building.constructionLeft > 0 && !u.building.tiny;
     u.armor = raising ? 0 : u.baseArmor + ARMOR_PER_AGI() * dAgi + armorBonus + carapaceArmor + item.armor + upg.armor;
     u.bonusArmor = raising ? 0 : armorBonus + carapaceArmor + item.armor + upg.armor; // the buff/aura/item/upgrade portion (shown green in the HUD)
     // `rart` (Reinforced Defenses): the research swaps the armour CLASS the damage table reads.
@@ -17822,6 +18128,9 @@ export class SimWorld {
     // what makes it a building the rest of the time is simply that we refuse to spend it.
     // Zeroing the speed is the whole of "rooted" as far as movement is concerned — u.speed<=0
     // is already what issueFollow, the stuck check and the collision list all gate on.
+    // What a script is told (`getUnitMoveSpeed`) is the walk it would have: a planted Ancient
+    // answers its 40 and a hero in a Town Portal his own speed (tools/abilities-lab A 4, `etrp`).
+    u.walkSpeed = u.speed;
     if (root && !u.uprooted) u.speed = 0;
     // …and neither half of an Ancient walks while it is hauling its roots up or settling them
     // back down. The stance has already flipped by then (see SimUnit.morphT), so without this
@@ -17885,10 +18194,12 @@ export class SimWorld {
     // that actually needs one.)
     // (The Necklace of Spell Immunity's `AImx` is that same `Amim` in an inventory, so the
     // carried half is asked too — see itemAbilityLevel.)
-    const takenOn = magicImmuneBuff || this.itemAbilityLevel(u, "Amim") !== null;
+    // (a Staff of Sanctuary's guest is immune to magic as long as he stands there: items-lab K 1128)
+    const takenOn = magicImmuneBuff || u.buffs.some((b) => b.group === "ANsa") || this.itemAbilityLevel(u, "Amim") !== null;
     const wasImmune = u.magicImmune;
-    u.magicImmune = takenOn
+    u.magicImmune = u.inPieces || takenOn || !!u.forming?.immune
       || !!magicDefense // Magic Defense's stance (`Amdf`, above)
+      || u.abilities.some((a) => a.code === "Atsp") // a Tornado answers UNIT_TYPE_MAGIC_IMMUNE (tools/abilities-lab A 177)
       || u.abilities.some((a) => a.code === "Amim" && a.level >= 1 && this.unitMeets(u, a.id));
     // …and RESISTANT SKIN (`Arsk`) the same way, with one difference that matters: it DOES
     // carry a `Requires` (`[Arsk] Requires=Rers`, the Ancient of Lore upgrade), which is what
@@ -17912,8 +18223,8 @@ export class SimWorld {
     // reach, i.e. True Sight silently never fired: nothing was ever revealed.
     //
     // `Adet` is the odd one out in the table: its row carries no `code` cell, so it reaches
-    // the registry under the id fallback (abilities.ts `str(r, "code") || id`). No stock unit
-    // lists it — it is kept here for custom maps that hand it out.
+    // the registry under the id fallback (abilities.ts `str(r, "code") || id`). The Sentry Ward's
+    // `Adt1` and the Gem's are both of it.
     //
     // The tech gate is the standing "abilList membership is not availability" rule, and this
     // is the case that rule was written for: all four Human towers carry `Adts` from birth,
@@ -17934,9 +18245,7 @@ export class SimWorld {
       if (r !== undefined && !Number.isNaN(r)) u.detectRadius = Math.max(u.detectRadius, r);
     }
     // …and the CARRIED detector: the Gem of True Seeing's `Adt1` is `code = Adet`, the row
-    // whose comment is literally "Detect (Sentry Ward)" and whose Rng1 = 1100. No unit in
-    // the game data lists `Adet` — the gem is the only thing in the game that hands it out, which is
-    // why the note above says the code is kept "for custom maps". It was the item's all along.
+    // whose comment is literally "Detect (Sentry Ward)" and whose Rng1 = 1100.
     for (const code of CARRIED_DETECTORS) {
       const r = this.itemAbilityLevel(u, code)?.castRange;
       if (r !== undefined && !Number.isNaN(r)) u.detectRadius = Math.max(u.detectRadius, r);
@@ -17947,7 +18256,7 @@ export class SimWorld {
     if (windWalk !== u.windWalk) this.setWindWalk(u, windWalk);
     u.invulnerable = invuln || u.baseInvulnerable; // buffs (Divine Shield/Avatar) OR the unit type's Avul (issue #26)
     if (u.tornado) u.invulnerable = true; // …or the Tornado that summoned it, which no script takes off (SimUnit.tornado)
-    if (u.vanished) u.invulnerable = true; // whisked off the field mid-effect — nothing can reach it
+    if (u.vanished && !u.arriving && !this.soulGems.some((g) => g.heroId === u.id)) u.invulnerable = true; // whisked off the field mid-effect — nothing can reach it
     // A hero channelling a Town Portal is invulnerable for the whole five seconds — Blizzard's
     // own words, see SimUnit.portalLeft. It is still ON the field and still visible (unlike
     // `vanished`); it simply cannot be hurt, which is exactly why the units standing around it
@@ -17957,6 +18266,7 @@ export class SimWorld {
     // shares the channel, the lock and the art but not the ward, so his three seconds are
     // three seconds he can be killed in (see massTeleport).
     if (u.portalLeft > 0 && this.abilities?.get(u.portalAbil)?.code === "AItp") u.invulnerable = true;
+    if (this.recalls.length && this.recalls.some((r) => r.ids.includes(u.id))) u.invulnerable = true; // about to be summoned (itemRecall)
     // An Orc peon building from INSIDE the site is off the field entirely (isOffField): it has
     // no position anything can aim at, so it is invulnerable for as long as it is in there.
     // It comes back out — and the flag with it — through detachBuilder: on completion, on a
@@ -17985,7 +18295,10 @@ export class SimWorld {
   private clearStatusForImmunity(u: SimUnit): void {
     const before = u.buffs.length;
     const own = new Set(u.buffs.filter((b) => b.kind === "magicImmune").map((b) => b.group));
-    u.buffs = u.buffs.filter((b) => b.kind === "magicImmune" || own.has(b.group) || survivesDispel(b));
+    // …and a Staff of Sanctuary's guest keeps both halves of the staff's own spell, which is what
+    // the immunity is (`BNsa` stays on beside it to the end: tools/items-lab B 311, K 1128).
+    const stay = u.buffs.find((b) => b.group === "ANsa")?.buffId;
+    u.buffs = u.buffs.filter((b) => b.kind === "magicImmune" || own.has(b.group) || (stay && b.buffId === stay) || survivesDispel(b));
     if (u.buffs.length !== before) this.recomputeStats(u);
   }
 
@@ -18849,7 +19162,7 @@ export class SimWorld {
         // It bites twice a second, from the moment it is up: 40 bites of 10 in its 20 seconds
         // (tools/items-lab E 484 and 543, on the 1.30.4 client).
         const n = this.beatsDue(b, dt, SHIELD_BEAT);
-        if (n > 0) shields.push({ holder: u, bite: b.value * (b.beat ?? SHIELD_BEAT) * n, radius: b.value2 || 160, killerId: b.sourceId });
+        if (n > 0) shields.push({ worn: b.buffId, holder: u, bite: b.value * (b.beat ?? SHIELD_BEAT) * n, radius: b.value2 || 160, killerId: b.sourceId });
         const caster = this.units.get(b.sourceId) ?? this.shieldCasters.get(b.sourceId);
         if (caster) casters.set(caster.id, caster);
       }
@@ -18860,12 +19173,14 @@ export class SimWorld {
     for (const s of shields) {
       if (s.holder.hp <= 0) continue;
       for (const t of this.unitsInAreaInternal(s.holder.x, s.holder.y, s.radius)) {
-        if (t === s.holder || t.hp <= 0 || t.building || t.invulnerable || this.godProtected(t)) continue;
+        if (t === s.holder || t.hp <= 0 || t.building || t.invulnerable || t.magicImmune || this.godProtected(t)) continue;
         // The event names the WEARER as its source, not the caster (tools/items-lab B 238, E 484);
         // the kill stays the caster's (`shieldCasters`).
         this.dotBlow(t, s.bite * this.spellTypeMult(t), s.holder.id, false); // spell damage — the armour class's Spells cell, no armour value
         this.breakItemRegen(t, s.bite); // "hit by a spell which does damage" — see breakItemRegen
         if (unitLifeDead(t.hp, t.maxHp)) this.kill(t, s.killerId);
+        // …and wears the shield's own buff for as long as it is being bitten (tools/abilities-lab A 134).
+        else if (s.worn && !t.buffs.some((b) => b.group === "lightningshield")) this.applyBuffInternal(t, markBuff(s.worn, SHIELD_BEAT + 0.05, s.holder.id, []));
       }
     }
   }
@@ -19281,28 +19596,43 @@ export class SimWorld {
         // If players run before the trap stuns they can get away." The same ten seconds are
         // what it takes to fade out (spells.ts WARDS).
         const activation = asta ? this.dataOf(asta, 0, 10) : 10;
-        if (u.summonMax > 0 && u.summonMax - u.summonLeft < activation) continue;
+        const age = u.summonMax > 0 ? u.summonMax - u.summonLeft : Infinity;
+        if (age < activation) continue;
+        // Armed, it LOOKS ONCE A SECOND, the first time a second in; what it finds brings it out of
+        // hiding, and a second after that it goes off, whether or not anybody is still there (the
+        // 1.30.4 client: planted 2.4, hidden 12.4, seen 13.4, off at 14.4 — tools/abilities-lab A 132).
+        u.trap ??= { look: activation + 1, fuse: 0 };
+        if (!u.trap.fuse) {
+          if (age < u.trap.look) continue;
+          u.trap.look += 1;
+        }
         const trig = asta ? this.dataOf(asta, 1, 250) : 250; // dataB — "Detection Radius"
         const blast = asta ? this.dataOf(asta, 2, 400) : 400; // dataC — "Detonation Radius"
         const stunDur = asta ? this.dataOf(asta, 3, 6) : 6; // dataD — "Stun Duration"
         // …and a HERO's stun is the row's hero column, `HeroDur1` = 2.5: "Target stunned for 6
         // (Hero 2.5) sec." (classic.battle.net). The trap's own LIFE is `Dur1` (summonSpell).
         const heroStun = asta && asta.heroDuration > 0 ? asta.heroDuration : stunDur;
-        const armed = this.unitsInAreaInternal(u.x, u.y, trig).some((e) => e.hp > 0 && !e.flying && !e.building && this.hostile(u, e));
-        if (armed) {
-          // Bsta, Stasis Trap's own buff, wears the same overhead stun swirl as BPSE.
-          const stunFx = astaDef ? fx(astaDef) : undefined;
+        if (!u.trap.fuse) {
+          if (!this.unitsInAreaInternal(u.x, u.y, trig).some((e) => e.hp > 0 && !e.flying && !e.building && this.hostile(u, e))) continue;
+          u.trap.fuse = Number.isFinite(age) ? age + 1 : 1;
+          u.buffs = u.buffs.filter((b) => b.group !== "ward");
+          this.recomputeStats(u);
+          if (Number.isFinite(age)) continue;
+        }
+        if (age >= u.trap.fuse) {
+          // The ordinary stun, not `Bsta`, which is the ward's.
+          const stunFx = { buffId: STUN_BUFF, ...this.spellApi.buffFxOf(STUN_BUFF) };
           for (const e of this.unitsInAreaInternal(u.x, u.y, blast)) {
             // The Ubertip: "The trap activates when an enemy land unit approaches and destroys
             // all other stasis wards in its area of effect" — whoever planted them, which is
             // why a line of traps is spent one at a time rather than all at once.
             if (e !== u && e.typeId === u.typeId && e.hp > 0) {
-              this.removeUnit(e.id);
+              this.kill(e, e.id);
               continue;
             }
-            if (e.hp > 0 && !e.flying && !e.building && this.hostile(u, e)) this.applyBuffInternal(e, { kind: "stun", timeLeft: resistsLikeHero(e) ? heroStun : stunDur, sourceId: u.id, ...stunFx });
+            if (e.hp > 0 && !e.flying && !e.building && !e.magicImmune && this.hostile(u, e)) this.applyBuffInternal(e, { kind: "stun", timeLeft: resistsLikeHero(e) ? heroStun : stunDur, sourceId: u.id, ...stunFx });
           }
-          this.removeUnit(u.id); // trap consumed
+          this.kill(u, u.id); // trap consumed, by its own hand
         }
       }
     }
@@ -19339,14 +19669,28 @@ export class SimWorld {
     prey.targetId = null;
     prey.noCollision = false;
     kodo.devouring = prey.id;
+    kodo.digestT = 0; // the first bite comes with the swallow
+    // What each of the two wears for it: "Digesting" `Bdvv` on the Kodo, "Devoured" `Bdig` on the
+    // meal (`[Adev] BuffID1 = Bdig,Bdvv`; the 1.30.4 client, tools/abilities-lab A 79).
+    this.applyBuffInternal(kodo, markBuff("Bdvv", Infinity, kodo.id, this.abilities?.buffFx?.("Bdvv") ?? []));
+    this.applyBuffInternal(prey, markBuff("Bdig", Infinity, kodo.id, this.abilities?.buffFx?.("Bdig") ?? []));
   }
 
-  /** Digest each swallowed unit at the Kodo's Devour dps; a fully-digested unit dies. */
+  /** The Kodo's belly is empty again, however its meal left it. */
+  private emptyBelly(kodo: SimUnit): void {
+    const prey = this.units.get(kodo.devouring);
+    kodo.devouring = 0;
+    for (const [u, group] of [[kodo, "mark:Bdvv"], [prey, "mark:Bdig"]] as const) if (u) u.buffs = u.buffs.filter((b) => b.group !== group);
+  }
+
+  /** Digest each swallowed unit at the Kodo's Devour dps, in BITES a second apart whose damage a
+   *  script hears (tools/abilities-lab A 79: 5.00 at the swallow and every second after); a
+   *  fully-digested unit dies. */
   private tickDevour(dt: number): void {
     for (const u of this.units.values()) {
       if (u.devouring <= 0) continue;
       const prey = this.units.get(u.devouring);
-      if (!prey || prey.hp <= 0) { u.devouring = 0; continue; }
+      if (!prey || prey.hp <= 0) { this.emptyBelly(u); continue; }
       // The meal goes where the Kodo goes. Its OWNER keeps its sight the whole time it is being
       // digested — the unit is alive, only off the field — and sight is cast from where the
       // unit IS, so a prey left at the spot it was eaten lit that spot and nothing else while
@@ -19365,9 +19709,11 @@ export class SimWorld {
       // "Maximum Creep Level" and is Blizzard's own typo, invisible because both are 5.)
       const lvl = this.passiveLevelData(u, "Advc");
       const digest = lvl ? this.dataOf(lvl, 1, 5) : 5;
-      if (!this.godProtected(prey)) prey.hp -= digest * dt;
+      if ((u.digestT = (u.digestT ?? 0) - dt) > 1e-6) continue;
+      u.digestT += 1;
+      if (!this.godProtected(prey)) this.dotBlow(prey, digest, u.id, false);
       this.breakItemRegen(prey, digest); // being digested is being damaged — see breakItemRegen
-      if (unitLifeDead(prey.hp, prey.maxHp)) { u.devouring = 0; this.kill(prey, u.id); }
+      if (unitLifeDead(prey.hp, prey.maxHp)) { this.emptyBelly(u); this.kill(prey, u.id); }
     }
   }
 
@@ -19391,7 +19737,7 @@ export class SimWorld {
     if (u.maxMana > 0 && (u.mana < u.maxMana || u.manaRegen < 0)) {
       u.mana = Math.max(0, Math.min(u.maxMana, u.mana + u.manaRegen * dt));
     }
-    if (u.hp <= 0) return;
+    if (u.hp <= 0 || u.reviveT > 0) return; // …nor does a body lying down for its reincarnation mend, or a Phoenix's burn
     if (u.hpRegen > 0) {
       if (u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + u.hpRegen * dt);
     } else if (u.hpRegen < 0) {
@@ -19516,7 +19862,7 @@ export class SimWorld {
           if (hostileAura) {
             if (!this.hostile(src, t) || this.targetError(src, t, def.targetFlags, ab.code) !== null) continue;
           } else {
-            if (alliedAura && t.team !== src.team) continue;
+            if (alliedAura && !this.allied(src, t)) continue; // an ally by the matrix too, not only by the lobby's team (tools/items-lab C, abilities-lab C)
             if (this.targetAllowedAfterKind(src, t, def.targetFlags, this.auraKindError(t, def.targetFlags)) !== null) continue;
           }
           const ranged = !!t.weapon?.ranged;
@@ -19865,9 +20211,13 @@ export class SimWorld {
     // Firebolt with no BuffID at all — was a unit standing still for no visible reason.
     const bare = init.kind === "stun" && !init.art && !init.fx?.length && init.sourceId !== u.id && !HOLD_GROUPS.has(group);
     const swirl = bare ? this.abilities?.buffFx?.(STUN_BUFF) ?? [] : [];
-    if (swirl.length) init = { ...init, art: swirl[0].path, fx: swirl };
+    if (swirl.length) init = { ...init, art: swirl[0].path, fx: swirl, buffId: STUN_BUFF };
     const art = init.art ?? "";
-    const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, regain: init.regain, regainAttack: init.regainAttack, hold: init.hold, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
+    const made: SimBuff = { kind: init.kind, group, timeLeft: init.timeLeft, total: init.timeLeft, sourceId: init.sourceId, value: init.value ?? 0, value2: init.value2 ?? 0, art, fx: init.fx ?? (art ? [{ path: art, attach: [] }] : []), buffId: init.buffId ?? "", delay: init.delay ?? 0, meld: init.meld, nonLethal: init.nonLethal, untilHealed: init.untilHealed, undispellable: init.undispellable, regain: init.regain, regainAttack: init.regainAttack, regainPower: init.regainPower, hold: init.hold, aura: init.aura, procAbility: init.procAbility, procRank: init.procRank, stacks: init.stacks, hostile: this.buffHostile(u, init.sourceId, init.kind) || undefined };
+    if (made.kind === "dusted" || REVEAL_GROUPS.has(group)) {
+      const by = this.units.get(init.sourceId);
+      if (by) made.reveals = { owner: by.owner, team: by.team };
+    }
     if (init.level) made.level = init.level; // set only when there is one, like `meld`
     if (init.beat) made.beat = init.beat;
     if (init.beatIn) made.beatIn = init.beatIn;
@@ -19892,6 +20242,19 @@ export class SimWorld {
     return NEGATIVE_BUFF_KINDS.has(kind);
   }
 
+  /** How long this caster winds up this spell: his own Cast Point plus the row's Casting Time (they
+   *  add — hiveworkshop "Cast Point and Backswing" 265781), except for the few that keep a clock of
+   *  their own. */
+  private windUpOf(u: SimUnit, code: string, lvl: AbilityLevel): number {
+    if (NO_WINDUP.has(code) || NO_CAST_POINT.has(code)) return 0;
+    // BLINK goes off after its `Dur1` (0.33 on every row) whatever the caster's Cast Point: the
+    // Warden, whose own is 0.5, was gone 0.31 s after the press (tools/abilities-lab A 89).
+    if (code === "AEbl" && lvl.duration > 0) return Math.min(u.castPoint, lvl.duration);
+    // FLARE after its `Fla2` "Effect Delay" (DataB, 0.8), a Mortar Team's Cast Point being 1.1 (A 78).
+    if (code === "Afla") return this.dataOf(lvl, 1, 0) || u.castPoint;
+    return u.castPoint + (CAST_TIME_IS_NOT_A_WINDUP.has(code) || STRIKES_AFTER_CAST.has(code) ? 0 : lvl.castTime);
+  }
+
   private interruptForStun(u: SimUnit): void {
     // Pause movement WITHOUT clearing the path, so a plain move/patrol resumes when
     // the stun ends (settle() would wipe the path and strand the unit on "move",
@@ -19913,9 +20276,15 @@ export class SimWorld {
    *  AHbh stores 20/30/40, the 20/30/40% the Ubertip quotes — so it needs /100, exactly
    *  like Critical Strike's dataA. (This used to read dataB, which is 0 at every rank:
    *  Bash simply never fired.) */
-  private rollBash(u: SimUnit): boolean {
+  private rollBash(u: SimUnit, t: SimUnit): boolean {
     const lvl = this.passiveLevelData(u, "AHbh");
     if (!lvl) return false;
+    // Asked of the row, as a crit's is (rollCriticalStrike): `targs1 = ground,air` names no
+    // `structure`, so a building is never bashed. (Sixteen swings at a Castle on the 1.30.4 client,
+    // no bash and no bonus: tools/abilities-lab C 657, C 660.)
+    const ab = this.findAbility(u, "AHbh");
+    const def = (ab && this.abilityDefOf(ab)) || this.itemAbility(u, "AHbh")?.def;
+    if (def && !this.targsAdmit(t, def.targetFlags)) return false;
     return this.rng() < this.dataOf(lvl, 0, 20) / 100; // dataA — "Chance to Bash" (%)
   }
 
@@ -20146,6 +20515,9 @@ export class SimWorld {
         case "notEthereal":
           if (target.ethereal) return rule.error;
           break;
+        case "barNotFull":
+          if (rule.bar === "life" ? caster.hp >= caster.maxHp : caster.mana >= caster.maxMana) return rule.error;
+          break;
         case "moveable":
           if (!target.building && target.baseSpeed <= 0) return rule.error;
           break;
@@ -20176,9 +20548,17 @@ export class SimWorld {
           break;
         }
         case "manaDrainPool": {
-          if (target.maxMana > 0 || !this.hostile(caster, target)) break;
           const lvl = this.passiveLevelData(caster, code);
-          if (lvl && this.dataOf(lvl, rule.column, 0) > 0) return rule.error;
+          if (!lvl) break;
+          if (this.hostile(caster, target)) {
+            if (target.maxMana <= 0 && this.dataOf(lvl, rule.column, 0) > 0) return rule.error;
+            break;
+          }
+          // A FRIEND is fed, by the two "transferred" columns: life (DataD) to anybody, mana (DataE)
+          // to whoever has a bar for it. A Life Drain has neither, and takes no friend at all.
+          if (this.dataOf(lvl, 3, 0) > 0) break;
+          if (this.dataOf(lvl, 4, 0) <= 0) return "Targetenemy";
+          if (target.maxMana <= 0) return rule.error;
           break;
         }
       }
@@ -20199,7 +20579,7 @@ export class SimWorld {
    *  enemy Undead), so allegiance decides; polarityOk has already vouched for the class. */
   private wouldHeal(caster: SimUnit, target: SimUnit, code: string): boolean {
     if (POLARITY_SPELLS[code]) return !this.hostile(caster, target);
-    return HEAL_SPELLS.has(code);
+    return HEAL_SPELLS.has(code) || code === "AOhw"; // …and a Healing Wave's first link (tools/abilities-lab A 35)
   }
 
   /** The Holy Light / Death Coil rule: one of heal-a-friendly and harm-an-enemy is for
@@ -20628,8 +21008,15 @@ export class SimWorld {
   /** Nobody blinks into ground his side has never seen: "Must explore there first." — a Warden's
    *  Blink and Kelen's Dagger alike, while ground seen once and gone back to fog is fair ("Everything
    *  about Spells beyond Visibility", 3:15). */
-  blinkRefusal(u: SimUnit, code: string, x: number, y: number): string | null {
-    return code === "AEbl" && !this.exploredByTeam(u.team, x, y, u.owner) ? "Cantsee" : null;
+  blinkRefusal(u: SimUnit, code: string, x: number, y: number, lvl?: AbilityLevel): string | null {
+    if (code !== "AEbl") return null;
+    // Nor out of a net or roots: "Caster movement has been disabled." On the 1.30.4 client Kelen's
+    // Dagger does nothing under either, and keeps its cooldown (tools/items-lab I 1007, I 1012).
+    if (u.buffs.some((b) => b.kind === "root")) return "Notdisabled";
+    // `Ebl2` "Minimum Range" (DataB, 200; 150 on the Blackrock hero's first rank): the 1.30.4 client
+    // refuses a jump onto her own feet (tools/abilities-lab A 89).
+    if (lvl && Math.hypot(x - u.x, y - u.y) < this.dataOf(lvl, 1, 0)) return "UnderRange";
+    return this.exploredByTeam(u.team, x, y, u.owner) ? null : "Cantsee";
   }
 
   /** …the same of the item in this pocket. */
@@ -20637,7 +21024,8 @@ export class SimWorld {
     const u = this.units.get(unitId);
     const held = u?.inventory[slot];
     if (!u || !held) return null;
-    return this.itemAbilitiesOf(held).some((id) => this.itemAbilityDefOf(held.id, id)?.code === "AEbl") ? this.blinkRefusal(u, "AEbl", x, y) : null;
+    const blink = this.itemAbilitiesOf(held).map((id) => this.itemAbilityDefOf(held.id, id)).find((d) => d?.code === "AEbl");
+    return blink ? this.blinkRefusal(u, "AEbl", x, y, blink.levelData[0]) : null;
   }
 
   /** WHY this unit can't cast this ability at this target right now — a commandstrings.txt
@@ -20663,7 +21051,7 @@ export class SimWorld {
       // be aimed at it — a Blink, a Blizzard, a Stampede (issue #117). Ahead of the corpse
       // gate because it is the more fundamental "no" of the two.
       if (!this.inPlayableArea(x, y)) return "Outofbounds";
-      const unknown = this.blinkRefusal(u, code, x, y);
+      const unknown = this.blinkRefusal(u, code, x, y, def.levelData[Math.min(ab.level, def.levelData.length) - 1]);
       if (unknown) return unknown;
       // The aimed half of the corpse gate: Ancestral Spirit sweeps around the POINT, so this
       // is the first moment it can be answered at all (castUseError took the other five, whose
@@ -20796,7 +21184,11 @@ export class SimWorld {
     // Immediate abilities (see IMMEDIATE) fire here and now: pay, run the effect, done.
     // They take no order and touch none of the unit's state below, so they neither need
     // the castLocked gate nor interrupt a swing, a walk, or another spell's wind-up.
-    if (IMMEDIATE.has(code)) return this.castImmediate(u, ab, def, lvl);
+    if (IMMEDIATE.has(code)) {
+      // …though an Avatar is a change of body, and ends the staff's teleport like any other.
+      if (this.breaksOwnTeleport(u, def) && ab.cooldownLeft <= 0 && u.mana >= this.castCost(u, def, lvl)) this.endTeleport(u);
+      return this.castImmediate(u, ab, def, lvl);
+    }
     // Already committed to a spell (see castLocked): refused, or — a player's press during a
     // wind-up — kept for afterwards, once the target tests below have passed it.
     const keep = hold && this.windingUp(u);
@@ -20856,7 +21248,7 @@ export class SimWorld {
     // reason: a spot in the unplayable black is not a spot (issue #117), and `castError` only
     // speaks to the local player's click. A trigger's IssuePointOrder, an order off the wire
     // and an autocast all arrive here.
-    if (def.target === "point" && (!this.inPlayableArea(x, y) || this.blinkRefusal(u, code, x, y))) return false;
+    if (def.target === "point" && (!this.inPlayableArea(x, y) || this.blinkRefusal(u, code, x, y, lvl))) return false;
     // An ITEM target stands in for the unit one (castItemTarget): the cast is then aimed like
     // a point — at where the item lies, or at the caster's own feet for one it carries.
     const aimedItem = itemId && def.target === "unit" && this.aimsAtItems(def) ? this.castItemTarget(u, itemId) : null;
@@ -20919,7 +21311,7 @@ export class SimWorld {
     this.cancelSwing(u);
     u.inCombat = false;
     u.targetId = null;
-    if (u.diving) this.clearCast(u); // a new target is a new dive, from wherever he is now
+    this.clearCast(u); // the cast this one replaces is over (SPELL_ENDCAST), and a dive called off
     u.order = "cast";
     this.campStirred.add(u.id); // see campQuiet
     // Cannibalize and Get Corpse aim their no-target press at a BODY (bodyFor) and walk there
@@ -21067,14 +21459,17 @@ export class SimWorld {
     // ANIM_FOR_DURATION), held and looped for as long as the storm runs. Sized off `Dur1`, the
     // column the handler runs the storm for: HeroDur1 is 5 and the storm 7, so reading it first
     // stopped the spin two seconds before the damage did.
+    // …and AVATAR's, which is the swelling into the giant (RtsController.playCastAnim).
+    if (def.code === "AHav") {
+      this.castStarts.push({ casterId: u.id, code: def.code, abilityId: ab.id, hold: 0, loop: false, tx: u.x, ty: u.y, targetId: 0, warnArt: "" });
+    }
     if (ANIM_FOR_DURATION.has(def.code)) {
       this.castStarts.push({ casterId: u.id, code: def.code, abilityId: ab.id, hold: lvl.duration || lvl.heroDuration || 0, loop: true, tx: u.x, ty: u.y, targetId: 0, warnArt: "" });
     }
     this.castFires.push({ casterId: u.id, code: def.code, abilityId: ab.id }); // the sound
     if (!this.announceEffect(u, pc)) return true; // paid for, and the script took the caster away
     this.resolveCast(u, def, pc);
-    this.noteSpell(u, pc, "finish");
-    this.noteSpell(u, pc, "endcast");
+    this.noteCastOver(u, pc, true);
     return true;
   }
 
@@ -21116,7 +21511,10 @@ export class SimWorld {
     // (but only until the effect has fired — a channel/backswing keeps its point).
     let tx = pc.x;
     let ty = pc.y;
-    if (pc.targetId && !pc.fired) {
+    // Once the wind-up runs, a target that is no longer one is found out at its END: killed 0.15 s
+    // into a Finger of Death, the client's caster stands out his 0.88 s and then nothing comes of it
+    // (tools/abilities-lab D 1283, 1313).
+    if (pc.targetId && !pc.fired && !(pc.started && pc.castLeft > dt)) {
       const t = this.units.get(pc.targetId);
       if (!t || !this.castableTarget(u, t, def.targetFlags, pc.code)) {
         this.stop(u.id);
@@ -21152,6 +21550,11 @@ export class SimWorld {
         // A meal ends when there is nothing left to heal: the buff is `untilHealed`, and the
         // Ghoul gets up the tick it goes, rather than standing out the rest of `Dur1`.
         if (pc.code === "Acan" && !u.buffs.some((b) => b.group === CANNIBALIZE_GROUP)) pc.channelLeft = 0;
+        if (pc.strikeLeft && pc.channelLeft <= 0) {
+          pc.strikeLeft = 0;
+          this.resolveCast(u, def, pc);
+          if (u.pendingCast !== pc) return;
+        }
         if (pc.channelLeft > 0) return;
       } else if (pc.backLeft > 0) {
         // Backswing: the effect already happened; just stand out the recovery.
@@ -21238,14 +21641,14 @@ export class SimWorld {
       // lock). Waiting it out left an Obsidian Statue standing still for a second and a half
       // before its Morph clip began.
       const formToggle = this.isFormToggle(def);
-      pc.castLeft = NO_WINDUP.has(pc.code) || formToggle ? 0 : u.castPoint + (CAST_TIME_IS_NOT_A_WINDUP.has(pc.code) ? 0 : lvl.castTime);
+      pc.castLeft = formToggle ? 0 : this.windUpOf(u, pc.code, lvl);
       const channelLen = this.channelDuration(def, pc.rank);
       // Tell the renderer to play the cast clip and hold it for the whole cast
       // (wind-up + backswing, or wind-up + channel — looped for a channel). Bladestorm's spin
       // never comes this way: its press is immediate (castImmediate).
       const animLen = this.loopingCastLength(def, lvl);
-      const hold = pc.castLeft + (channelLen > 0 ? channelLen : animLen > 0 ? animLen : u.castBackswing);
-      const warnArt = PRECAST_WARNING.has(pc.code) ? def.effectArt : "";
+      const hold = pc.castLeft + (channelLen > 0 ? channelLen : animLen > 0 ? animLen : Math.max(u.castBackswing, STRIKES_AFTER_CAST.has(pc.code) ? lvl.castTime : 0));
+      const warnArt = STRIKES_AFTER_CAST.has(pc.code) ? def.effectArt : "";
       // tx/ty/targetId let the renderer aim cast-triggered visuals at the target —
       // e.g. the Blood Mage hurling one of his orbiting spheres (issue #37).
       // A FORM TOGGLE raises none: its animation is the morph transition the renderer plays
@@ -21263,51 +21666,44 @@ export class SimWorld {
       // button press, not half a second later with the effect.
       const startFx = CAST_START_ART[pc.code]?.(def);
       if (startFx?.art) this.spellEffects.push({ art: startFx.art, x: u.x, y: u.y, targetId: startFx.follow ? u.id : 0, z: 0, sound: startFx.sound });
-      // Delayed-strike "beware" warning (see PRECAST_WARNING): drop the ability's
-      // Effectart at the target NOW, as the wind-up begins, so Flame Strike's smoke
-      // vortex charges in place and lingers even if the cast is interrupted before
-      // the pillar erupts. Only the completed cast reaches the effect handler.
-      if (PRECAST_WARNING.has(pc.code)) {
-        if (def.effectArt) this.spellEffects.push({ art: def.effectArt, x: tx, y: ty, targetId: 0, z: 0 });
-        // ...and spend the mana + cooldown UP FRONT (WC3/Liquipedia: interrupting the
-        // Blood Mage mid-cast still wastes the cast). `committed` stops phase 2 from
-        // charging a second time. The affordability gate above already ran, so we know
-        // it's payable here.
-        u.mana -= lvl.cost;
-        this.startCooldown(ab, lvl.cooldown);
-        pc.committed = true;
-      }
     }
 
     // --- phase 2: wind-up. The effect fires when it elapses; canceling before then
-    // (a new order, or a stun via interruptForStun) aborts the spell — with no cost
-    // for a normal spell, but a PRECAST_WARNING spell (Flame Strike) has already paid
-    // at wind-up start, so an interrupt there simply wastes the cast. ---
+    // (a new order, or a stun via interruptForStun) aborts the spell at no cost. ---
     //
     // A UNIT target is only held for so far: `Units\MiscData.txt` [Misc]
     // SpellCastRangeBuffer = 300, "distance target can move between starting cast and spell
     // effect". The range is checked once, before the wind-up, so without this a hero who Blinks
     // or runs off during the cast point was still struck from wherever he got to. Past the
     // cast range plus the buffer the cast is dropped as an interrupt is — unpaid, exactly like
-    // the mana re-check below (and wasted for a spell that already paid at wind-up start).
+    // the mana re-check below.
     //
     // …unless a TELEPORT is what took it: a Healing Wave and a Chain Lightning begun on a hero just
     // before his staff carries him off find him at the other end, and the wave goes on from there
     // ("Everything about Staff of Teleportation", 6:18-7:26). A Blink is still held to the buffer. And a spell that THROWS something never goes
     // after him, however near he lands: no missile follows a unit that teleports (missileDisjointed).
+    //
+    // It is asked at the END of the wind-up, and a target out of reach then is gone after: the cast
+    // that had begun ends (SPELL_ENDCAST), the caster walks up and begins it again (the 1.30.4
+    // client, tools/abilities-lab D 1284, 1290, 1296, 1302, 1314).
+    pc.castLeft -= dt;
+    if (pc.castLeft > 0) return;
     if (pc.targetId) {
       const t = this.units.get(pc.targetId);
       const jumped = !!t && (t.portalJumps ?? 0) !== (pc.targetJumps ?? 0);
       if (t && (jumped ? this.fliesAtTarget(def, pc) : this.castGap(u, t.x, t.y, t) > pc.range + SPELL_CAST_RANGE_BUFFER())) {
-        this.stop(u.id);
+        // …but one a teleport took is let go: the missile still in the hand is never thrown.
+        if (jumped || pc.committed || !this.canPursue(u)) {
+          this.stop(u.id);
+          return;
+        }
+        this.noteSpell(u, pc, "endcast");
+        pc.started = false;
         return;
       }
     }
-    pc.castLeft -= dt;
-    if (pc.castLeft > 0) return;
     // Commit: spend mana + start the cooldown, THEN fire. Re-check mana in case it
-    // was drained (Mana Burn) mid-wind-up. Abilities that committed at wind-up start
-    // (PRECAST_WARNING) already paid, so skip the charge and fire regardless.
+    // was drained (Mana Burn) mid-wind-up.
     if (!pc.committed) {
       // Asked before the effect flips the body: leaving a form is no cast for the clock.
       const leaving = leavesForm(u.typeId, def);
@@ -21345,8 +21741,13 @@ export class SimWorld {
       if (this.channelDuration(def, pc.rank) <= 0) this.resolveCast(u, def, pc);
       return;
     }
-    this.resolveCast(u, def, pc);
     pc.channelLeft = this.channelDuration(def, pc.rank);
+    if (STRIKES_AFTER_CAST.has(pc.code) && lvl.castTime > 0) {
+      // The ground charges up now, and the strike is held for the row's Casting Time (tickCast's
+      // phase 3): the vortex stays however the wait ends.
+      if (def.effectArt) this.spellEffects.push({ art: def.effectArt, x: tx, y: ty, targetId: 0, z: 0 });
+      pc.strikeLeft = pc.channelLeft = lvl.castTime;
+    } else this.resolveCast(u, def, pc);
     // A CHANNEL (`ANcl`) has no handler — the map's triggers are the spell — so its own row's
     // `Casterart` is nobody else's to draw. Worn for exactly as long as the caster channels
     // (Birth, Stand, and its Death when the channel ends or is broken — clearCast), the way a
@@ -21360,7 +21761,7 @@ export class SimWorld {
     }
     // No channel → play the cast backswing recovery (0 = none). A channel holds
     // instead; there's no backswing after one.
-    pc.backLeft = pc.channelLeft > 0 || NO_WINDUP.has(pc.code) || this.isFormToggle(def) ? 0 : u.castBackswing;
+    pc.backLeft = pc.channelLeft > 0 || NO_WINDUP.has(pc.code) || this.isFormToggle(def) ? 0 : Math.min(u.castBackswing, OWN_BACKSWING[pc.code] ?? Infinity);
     // An animation-cancelling seat (`cancelsBackswing`) gives its next order the tick the spell
     // goes off, as a skilled player does — and a fresh order is exactly what ends a recovery.
     if (this.cancelsBackswing.has(u.owner)) pc.backLeft = 0;
@@ -21431,8 +21832,7 @@ export class SimWorld {
     // SPELL_ENDCAST (the caster has stopped casting). `ended` marks it done so the
     // stop below — and any later stop of a stale pendingCast — can't raise a second
     // ENDCAST for the same cast (see clearCast).
-    this.noteSpell(u, pc, "finish");
-    this.noteSpell(u, pc, "endcast");
+    if (!pc.ended) this.noteCastOver(u, pc, true);
     pc.ended = true;
     if (pc.code === "ANcl") u.buffs = u.buffs.filter((b) => b.group !== CHANNEL_ART_GROUP);
     if (pc.code === "ANto") this.endTornado(u, pc);
@@ -21462,7 +21862,8 @@ export class SimWorld {
     // The art a Channel wore for its follow-through goes with the cast, finished or broken.
     if (pc.code === "ANcl" && u.buffs.some((b) => b.group === CHANNEL_ART_GROUP)) u.buffs = u.buffs.filter((b) => b.group !== CHANNEL_ART_GROUP);
     if (pc.code === "ANto" && pc.fired && !pc.ended) this.endTornado(u, pc);
-    if ((pc.started || dove) && !pc.ended) this.noteSpell(u, pc, "endcast");
+    if ((pc.started || dove) && !pc.ended) this.noteCastOver(u, pc, false);
+    pc.ended = true;
   }
 
   /** The Tornado a channel was holding goes with the channel ("the spell must be maintained" —
@@ -21549,7 +21950,8 @@ export class SimWorld {
    *
    * How long he performs for is how long the SPRAY lasts, and that is `DataF` waves one
    * `DataB` second apart (3/4/5 seconds by rank) — the same schedule the handler hands the
-   * field, so the loop stops with the last bottle. Read off the ordinary cast timeline it is
+   * field, and then 1.25 s more: 4.25 s from SPELL_EFFECT to SPELL_ENDCAST at rank 1 and 6.25 at
+   * rank 3 on the 1.30.4 client (tools/abilities-lab A 183, 184). Read off the ordinary cast timeline it is
    * not: `Dur1`/`HeroDur1` are both 0 on this row, and the caster's own backswing would have
    * released the pose 0.9s in, a third of the way through one turn of the clip.
    *
@@ -21557,8 +21959,12 @@ export class SimWorld {
    * by channelDuration instead.
    */
   private loopingCastLength(def: AbilityDef, lvl: AbilityLevel): number {
-    if (def.code !== "ANhs") return 0;
-    return Math.max(1, this.dataOf(lvl, 5, 3)) * (this.dataOf(lvl, 1, 1) || 1);
+    const wave = this.dataOf(lvl, 1, def.code === "ANcs" ? 0.25 : 1) || 1;
+    if (def.code === "ANhs") return Math.max(1, this.dataOf(lvl, 5, 3)) * wave + SALVO_FOLLOW_THROUGH;
+    // The Tinker stands through his rockets the same way: 4 waves of 0.25 s and the same 1.25 more
+    // (tools/abilities-lab A 192, 193: 2.25 s from SPELL_EFFECT to SPELL_ENDCAST).
+    if (def.code === "ANcs") return Math.max(1, Math.floor(this.dataOf(lvl, 5, 1.01) / wave + 1e-6)) * wave + SALVO_FOLLOW_THROUGH;
+    return 0;
   }
 
   /** How long a channelled spell locks its caster (0 = not a channel). Matches the
@@ -21576,6 +21982,9 @@ export class SimWorld {
     if (def.code === "ANcl") return Number.isNaN(lvl.data[0]) ? 0 : Math.max(0, lvl.data[0]);
     // Volcano's `Dur1` is its rocks' STUN; what it stands for is `Nvc2` waves × `Nvc3` apart.
     if (def.code === "ANvc") return volcanoLength(lvl);
+    // Storm, Earth and Fire is "cast" until the Brewmaster is whole again: SPELL_ENDCAST comes when he
+    // is (tools/abilities-lab A 182), and tickSplitBodies is what ends it — this only outlasts that.
+    if (def.code === "ANef") return (lvl.heroDuration || lvl.duration || 45) + 1;
     // Rain of Chaos's `Dur1` is the gap BETWEEN drops; it stands for all of them.
     if (def.code === "ANrc") return rainOfChaosDrops(lvl) * (lvl.duration || 1);
     if (lvl.duration > 0 && !WAVE_FIELDS.has(def.code)) return lvl.duration;
@@ -22035,7 +22444,12 @@ export class SimWorld {
       if (!t.building && Math.hypot(t.x - ux, t.y - uy) - ur - t.radius > range) continue;
       if (claims !== undefined && claims?.has(t.id)) continue;
       if (!this.autocastWants(u, t, friendly, code, selfOk, flags, buffs, claims === undefined ? claimedHas : undefined)) continue;
-      if (wantFight) fight ??= this.fightSides();
+      if (wantFight) {
+        fight ??= this.fightSides();
+        // A buff is for the FIGHT and nobody else: an Inner Fire, a Frost Armor or a Bloodlust is
+        // not spent on an ally standing about, hurt or not (tools/abilities-lab A 72, 125, 243, 246).
+        if (!fight.has(t.id)) continue;
+      }
       if (wantCampFight) campFight ??= this.fightSides();
       if (friendly) {
         // heal the most-hurt ally; a buff, the one in the fight (then the most hurt)
@@ -22125,7 +22539,9 @@ export class SimWorld {
     // idle caster every step (10 800 a step on a crowded custom map, most of them full-health allies a Heal
     // was always going to pass over). `creepNetRefused`, which keeps a record, stays after it.
     if (friendly) {
-      if (t.mechanical && !wantsBuilding) return false;
+      // (A machine is the row's own business: a Heal names `organic` and an Inner Fire does not, and
+      // goes on the Mortar Team's neighbour the Siege Engine — tools/abilities-lab A 243, B 551.)
+      if (t.mechanical && !wantsBuilding && HEAL_SPELLS.has(code)) return false;
       // Whose: an ally's — or a neutral body's, where the row names `neutral` and no `friend`, so
       // that a neutral body is all it can be for. (The stock heals and buffs name both, and go on
       // the caster's own side.)
@@ -22149,6 +22565,11 @@ export class SimWorld {
       return this.targetError(u, t, flags, code) === null;
     }
     if (!this.hostile(u, t) || t.invulnerable) return false;
+    // …nor an enemy that cannot strike back: in 2039 scenes no Slow, Curse or Faerie Fire was ever
+    // laid by itself on a unit whose attack had been taken away, nor on a Siege Engine, whose ram is for
+    // buildings and whose rockets are for the air (tools/abilities-lab A 118, 129, 139, 220, 223, B 434).
+    // A Web and a Parasite ask no such thing (B 423, A 255: both went on the calmed of their own accord).
+    if (!UNARMED_WILL_DO.has(code) && !(t.weapons.some((w) => w.enabled) && this.canAttack(t, u))) return false;
     // …and a DEBUFF already worn is not work either, whoever laid it: a Slow on a slowed Footman
     // buys nothing (the buff does not stack — applyBuffInternal keeps one per group) and costs
     // the Geomancer 50 mana it then lacks for the next body. (This read `u.buffs.length` — the
@@ -22184,6 +22605,7 @@ export class SimWorld {
   private attackingEnemy(u: SimUnit): boolean {
     if (u.targetId === null) return false;
     if (u.order !== "attack" && u.order !== "attackmove" && u.order !== "hold" && u.order !== "patrol") return false;
+    if (!u.weapons.some((w) => w.enabled)) return false; // …nor one told to and with nothing to do it with (E 1374)
     const t = this.units.get(u.targetId);
     return !!t && t.hp > 0 && this.hostile(u, t);
   }
@@ -22354,7 +22776,7 @@ export class SimWorld {
       startDist: o.dist,
       wave: {
         ox: lx, oy: ly, dirX: dx / len, dirY: dy / len,
-        dist: o.dist, travelled: 0, halfWidth: o.halfWidth, budget: o.budget ?? 0, hit: [], look: o.budget ? 0 : undefined,
+        dist: o.dist, travelled: 0, halfWidth: o.halfWidth, endWidth: o.endWidth, budget: o.budget ?? 0, hit: [], look: o.budget ? 0 : undefined,
         // The first tendril bursts at the caster's feet, so the next mark is one step out.
         trail: o.trail ? { art: o.trail.art, step: o.trail.step, next: 0 } : undefined,
       },
@@ -22397,21 +22819,26 @@ export class SimWorld {
     }
     if (caster && def && looks) {
       const found: SimUnit[] = [];
-      for (const t of this.unitsInAreaInternal(p.x, p.y, w.halfWidth + WAVE_SWEEP_MARGIN + (w.look !== undefined ? p.speed * WAVE_LOOK : 0))) {
+      const from = w.looked ?? 0;
+      w.looked = w.travelled;
+      for (const t of this.unitsInAreaInternal(p.x, p.y, waveWidth(w, w.travelled) + WAVE_SWEEP_MARGIN + (w.travelled - from))) {
         if (t.id === caster.id || t.hp <= 0 || w.hit.includes(t.id)) continue;
         if (!this.targsAdmit(t, def.targetFlags)) continue;
         const rx = t.x - w.ox;
         const ry = t.y - w.oy;
         const forward = rx * w.dirX + ry * w.dirY;
         const perp = Math.abs(rx * w.dirY - ry * w.dirX);
-        if (perp > w.halfWidth + t.radius) continue;
-        if (forward < -t.radius || forward > w.travelled + t.radius) continue; // the front is not there yet
+        if (!waveReaches(w, forward, perp, t.radius, from, w.travelled)) continue; // the front is not there yet
         found.push(t);
       }
       const foes = w.look !== undefined ? found.filter((t) => this.hostile(caster, t)).slice(0, MAX_AREA_TARGETS) : [];
       w.share = foes.length ? w.budget / foes.length : undefined;
       for (const t of w.look !== undefined ? foes : found) {
         if (t.hp <= 0) continue;
+        // A body the spell can do nothing to has taken its share of the cap all the same, and is
+        // counted again at every look that finds it: 300 less 170 was shared by a War Wagon and the
+        // spell-immune Footman beside it (tools/abilities-lab A 337, 65 to the wagon).
+        if (w.look !== undefined && t.magicImmune) continue;
         w.hit.push(t.id);
         const ctx = { targetId: t.id, x: t.x, y: t.y, wave: w };
         this.applySpellEffect(p.spell!.code, p.spell!.rank, caster, ctx, def);
@@ -22525,7 +22952,14 @@ export class SimWorld {
       // "will keep draining mana until the target is at a distance of 80[0]… If the enemy
       // passes out of range, the spell will end prematurely."
       const lvl = d.levelData[Math.max(1, rank) - 1];
-      this.drains.push({ code, casterId: caster.id, targetId: ctx.targetId, leash: lvl && Number.isFinite(lvl.area) ? lvl.area : 0, age: 0 });
+      const every = (code === "AHdr" ? lvl?.data[2] : 0) || 1;
+      this.drains.push({
+        code, casterId: caster.id, targetId: ctx.targetId, leash: lvl && Number.isFinite(lvl.area) ? lvl.area : 0, age: 0,
+        // `Ndr3` "Drain Interval": a drain's first bite is a whole interval after the link is made,
+        // where the Shackles bite the moment they close (the 1.30.4 client, tools/abilities-lab
+        // A 163 and D 1084).
+        every, due: code === "Amls" ? 0 : every, ...this.drainRates(caster, ctx.targetId),
+      });
     }
   }
 
@@ -22542,7 +22976,22 @@ export class SimWorld {
    *
    *  A channel that simply ran out is not an interrupt: `channelLeft` has reached 0 and the
    *  buffs expire on their own clock the same tick, so they are left alone. */
-  private drains: Array<{ code: string; casterId: number; targetId: number; leash: number; age: number }> = [];
+  private drains: DrainLink[] = [];
+
+  /** What a fresh link moves and which way it flows, off the buffs the handler has just laid: the
+   *  end wearing the `dot` (or the negative mana) pays. */
+  private drainRates(caster: SimUnit, targetId: number): Pick<DrainLink, "fromCaster" | "life" | "mana" | "seconds"> {
+    const target = this.units.get(targetId);
+    const pays = (u: SimUnit | undefined) => u?.buffs.filter((b) => b.group === DRAIN_GROUP && b.sourceId === caster.id && (b.kind === "dot" || (b.kind === "manaRegen" && b.value < 0))) ?? [];
+    const theirs = pays(target);
+    const paid = theirs.length ? theirs : pays(caster);
+    return {
+      fromCaster: !theirs.length && paid.length > 0,
+      life: paid.find((b) => b.kind === "dot")?.value ?? 0,
+      mana: -(paid.find((b) => b.kind === "manaRegen")?.value ?? 0),
+      seconds: target?.buffs.find((b) => b.group === DRAIN_GROUP && b.sourceId === caster.id)?.timeLeft ?? 0,
+    };
+  }
 
   /**
    * Spend an Anti-magic Shell's pool against incoming SPELL damage and return what is left to
@@ -22926,10 +23375,42 @@ export class SimWorld {
   /** The flare's own buff (`Bmfl`, `ManaFlareBase.mdl` over the dragon) for exactly as long as
    *  she is channelling — laid by the handler, taken off here the tick the channel breaks. */
   private tickFlareMark(u: SimUnit): void {
-    if (!u.buffs.length || this.channelling(u, "Amfl")) return;
+    if (!u.buffs.length) return;
+    if (this.channelling(u, "Amfl")) return this.markFlared(u);
     if (!u.buffs.some((b) => b.group === MANA_FLARE_GROUP)) return;
     u.buffs = u.buffs.filter((b) => b.group !== MANA_FLARE_GROUP);
     this.recomputeStats(u); // …and her armour with it
+  }
+
+  /** The spikes themselves: `[BUts] Targetart` is four ThornyShieldTargetChest models on the shell, worn
+   *  from the day the Carapace is learned. A mark with no buff id, because the info panel's Status line
+   *  stays empty for it (the 1.30.4 client, photographed); a script that asks for `BUts` is answered off
+   *  the ability (WORN_BUFF_CODES). */
+  private wearSpikes(u: SimUnit, on: boolean): void {
+    const worn = u.buffs.some((b) => b.group === SPIKES_GROUP);
+    if (worn === on) return;
+    if (!on) { u.buffs = u.buffs.filter((b) => b.group !== SPIKES_GROUP); return; }
+    const fx = this.abilities?.buffFx?.("BUts") ?? [];
+    if (!fx.length || u.hp <= 0) return;
+    u.buffs.push({ kind: "mark", group: SPIKES_GROUP, timeLeft: Infinity, total: Infinity, sourceId: u.id, value: 0, value2: 0, art: fx[0].path, fx, buffId: "", delay: 0, undispellable: true });
+  }
+
+  /** …and the OTHER end of it: every enemy with mana to be punished for wears `Bmfa`, a flare over his
+   *  head, for as long as hers burns (tools/abilities-lab A 119, E 1368). A few times a second is as
+   *  often as anybody walks in or out. */
+  private markFlared(u: SimUnit): void {
+    const pc = u.pendingCast!;
+    if ((pc.flareLook ?? 0) > this.elapsed) return;
+    pc.flareLook = this.elapsed + FLARE_LOOK;
+    const def = this.abilities?.get(pc.abilityId);
+    const lvl = def?.levelData[Math.min(pc.rank, def.levelData.length) - 1];
+    const worn = lvl?.buffs[1];
+    if (!def || !lvl || !worn) return;
+    const fx = this.abilities?.buffFx(worn) ?? [];
+    for (const t of this.unitsInAreaInternal(u.x, u.y, lvl.area || 750)) {
+      if (t.hp <= 0 || t.building || t.maxMana <= 0 || t.magicImmune || !this.hostile(u, t) || !this.targsAdmit(t, def.targetFlags)) continue;
+      this.applyBuffInternal(t, { ...markBuff(worn, FLARE_LOOK + 0.1, u.id, fx), undispellable: true });
+    }
   }
 
   /**
@@ -23058,15 +23539,21 @@ export class SimWorld {
 
   /**
    * PHOENIX FIRE (`Apxf`): every `Cool1` (0.5 s) the Phoenix throws its `Missileart` at an enemy
-   * inside `Area1` (600) that its Targets Allowed admits (`ground,air,enemy`) — one that is not
-   * already burning before one that is, so the fire spreads through a crowd rather than stacking
-   * on one body — and the handler lights it where it lands (spells.ts `Apxf`). Nothing is pressed:
+   * inside `Area1` (600) that its Targets Allowed admits (`ground,air,enemy`) and that is NOT ALREADY
+   * BURNING — a body is hit for the 20 once and burns its ten seconds out before it is lit again
+   * (tools/abilities-lab C 682, 684, 691: struck at 0.63, 11.13 and 21.69 and never between; ours used
+   * to pelt a lone enemy every half second, forty points a second for nothing) — and the handler lights it where it lands (spells.ts `Apxf`). Nothing is pressed:
    * the row has no Order, and the stock Phoenix carries it from birth, so it burns whoever is near
    * while the Phoenix itself stands or flies ("sheds feathers, which cause both initial damage as
    * well as a certain amount of damage over time to nearby hostile units", the classic site's
    * Phoenix page). Who it may be thrown at is `targetError`'s, as for every spell: a MAGIC-IMMUNE
    * unit is never picked — a Phoenix used to pelt a Dryad every half second for nothing.
    */
+  private fireOnItsWay(from: number, to: number): boolean {
+    for (const p of this.projectiles.values()) if (p.sourceId === from && p.targetId === to && p.spell?.code === "Apxf") return true;
+    return false;
+  }
+
   private tickPhoenixFire(u: SimUnit, dt: number): void {
     if (u.hp <= 0 || u.stunned || isOffField(u)) return;
     const ab = u.abilities.find((a) => a.code === "Apxf" && a.level >= 1);
@@ -23082,11 +23569,13 @@ export class SimWorld {
       if (t.hp <= 0 || t.invulnerable || isOffField(t) || !this.hostile(u, t) || !this.canSee(u, t)) continue;
       const d = Math.hypot(t.x - u.x, t.y - u.y) - t.radius;
       if (d > area || this.targetError(u, t, def.targetFlags, def.code) !== null) continue;
-      const s = d + (t.buffs.some((b) => b.group === "phoenixfire") ? 1e5 : 0);
-      if (s < score) { score = s; pick = t; }
+      if (d >= score || t.buffs.some((b) => b.group === "phoenixfire")) continue;
+      if (this.fireOnItsWay(u.id, t.id)) continue;
+      score = d;
+      pick = t;
     }
+    if (!pick) return; // …and it is thrown the moment somebody is there to light
     u.phoenixT = lvl.cooldown || 0.5;
-    if (!pick) return;
     if (def.missileArt) this.spawnSpellProjectile(u, pick.id, def, ab.level);
     else this.applySpellEffect(def.code, ab.level, u, { targetId: pick.id, x: pick.x, y: pick.y }, def);
   }
@@ -23145,9 +23634,14 @@ export class SimWorld {
       // …a Requires the row STATES. `[Srtt]` (the Siege Engine's Tank Upgrade) has no Func
       // section at all — its swap is `[Rhrt] rtma`'s, applyUnitSwap's job — and a row with
       // nothing to meet is met from birth, which would put every Siege Engine in the game on
-      // rockets the moment it was trained.
-      if (!this.techReg?.get(a.id).requiresTiers.some((t) => t.length)) continue;
-      if (!this.techMeets(jassOwnerOf(u), a.id)) continue;
+      // rockets the moment it was trained. It wears that one once the research is in, whenever it
+      // is made (tools/abilities-lab: every `hmtt` on the field is an `hrtt` 0.1 s in).
+      if (this.techReg?.get(a.id).requiresTiers.some((t) => t.length)) {
+        if (!this.techMeets(jassOwnerOf(u), a.id)) continue;
+      } else {
+        const by = this.tech?.upgradeSwapping(u.typeId, into);
+        if (!by || !this.tech?.researchedBy(jassOwnerOf(u)).get(by)) continue;
+      }
       this.morphUnit(u, into);
       this.keepAim(u);
       return;
@@ -23216,9 +23710,16 @@ export class SimWorld {
       // link found nothing to move, held on, and its beam followed him to the tile he landed on and
       // so named the real one.
       const gone = !!target?.vanished;
-      if (channelling && target && target.hp > 0 && !gone && leashed && this.drainTransfer(dr.code, caster, target, dt)) {
-        this.drains[w++] = dr; // still draining
-        continue;
+      dr.due -= dt;
+      const bites = dr.due <= BEAT_EPS ? 1 : 0;
+      if (bites) dr.due += dr.every;
+      if (target && target.hp > 0 && !gone && leashed) {
+        if (channelling && (!bites || this.drainTransfer(dr, caster, target))) {
+          this.drains[w++] = dr; // still draining
+          continue;
+        }
+        // …and the last bite lands as the channel runs out: eight of them in Life Drain's 8 seconds.
+        if (!channelling && bites && caster && caster.hp > 0 && dr.age >= dr.seconds - BEAT_EPS) this.drainTransfer(dr, caster, target);
       }
       // Over, one way or another — and the two cases need no telling apart. An INTERRUPT has
       // to strip buffs that would otherwise keep draining for a caster who walked away; a
@@ -23258,21 +23759,20 @@ export class SimWorld {
    * to an ally) the ally is full or the Blood Mage has nothing left to give — "when the target's
    * mana runs out, Siphon Mana is stopped", the developer's rule in the issue. Returns false then,
    * and the caller ends the channel exactly as it does for a broken leash.
+   *
+   * It goes in BITES, `Ndr3` "Drain Interval" apart (1 on every row), each a damage event of the
+   * caster's (the 1.30.4 client, tools/abilities-lab A 163).
    */
-  private drainTransfer(code: string, caster: SimUnit, target: SimUnit, dt: number): boolean {
-    const mine = (u: SimUnit, kind: string) => u.buffs.find((b) => b.group === DRAIN_GROUP && b.kind === kind && b.sourceId === caster.id && b.timeLeft > 0);
-    const out = (u: SimUnit) => mine(u, "dot") ?? u.buffs.find((b) => b.group === DRAIN_GROUP && b.kind === "manaRegen" && b.value < 0 && b.sourceId === caster.id && b.timeLeft > 0);
-    // Which way it flows is on the buffs, as the handler laid them: the end wearing the dot (or
-    // the negative mana) pays.
-    const from = out(target) ? target : out(caster) ? caster : null;
-    if (!from) return true; // nothing to move (a leash that deals no damage, or a drain whose buffs have run out)
+  private drainTransfer(dr: DrainLink, caster: SimUnit, target: SimUnit): boolean {
+    const code = dr.code;
+    const from = dr.fromCaster ? caster : target;
     const to = from === target ? caster : target;
-    const lifeRate = mine(from, "dot")?.value ?? 0;
-    const manaRate = -(from.buffs.find((b) => b.group === DRAIN_GROUP && b.kind === "manaRegen" && b.value < 0 && b.sourceId === caster.id && b.timeLeft > 0)?.value ?? 0);
+    const lifeRate = dr.life;
+    const manaRate = dr.mana;
     if (lifeRate > 0 && from.hp > 0) {
       const before = from.hp;
       // …which a sleeper does not feel: 570 of 570 in the Shackles ("Everything about Sleep", 5:19).
-      if (!(code === "Amls" && from.magicSleep)) from.hp -= lifeRate * dt * this.fieldScale(from); // ability damage: DamageBonusSpells (issue #277)
+      if (!(code === "Amls" && from.magicSleep)) this.dotBlow(from, lifeRate * dr.every * this.fieldScale(from), caster.id, false); // ability damage: DamageBonusSpells (issue #277)
       const taken = before - Math.max(0, from.hp);
       if (taken > 0) {
         if (code !== "Amls") to.hp = Math.min(to.maxHp, to.hp + taken);
@@ -23286,7 +23786,7 @@ export class SimWorld {
     }
     if (manaRate > 0) {
       const room = from === caster ? Math.max(0, to.maxMana - to.mana) : Infinity;
-      const moved = Math.max(0, Math.min(manaRate * dt, from.mana, room));
+      const moved = Math.max(0, Math.min(manaRate * dr.every, from.mana, room));
       from.mana -= moved;
       to.mana = Math.min(to.maxMana, to.mana + moved);
       // A drain that moves only mana is over once there is none left to move.
@@ -23300,7 +23800,8 @@ export class SimWorld {
   private stripDrain(u: SimUnit | undefined, casterId: number): void {
     if (!u || !u.buffs.length) return;
     const before = u.buffs.length;
-    u.buffs = u.buffs.filter((b) => b.group !== DRAIN_GROUP || b.sourceId !== casterId);
+    // …and the rider's own `Bmlc`, which is a mark and in no group of the link's.
+    u.buffs = u.buffs.filter((b) => (b.group !== DRAIN_GROUP && b.buffId !== "Bmlc") || b.sourceId !== casterId);
     if (u.buffs.length !== before) this.recomputeStats(u);
   }
 
@@ -23376,8 +23877,8 @@ export class SimWorld {
       h.isHero && !h.isIllusion && !h.hexed && h.hp > 0 && (drains || h.level < MAX_HERO_LEVEL());
     const eligible: SimUnit[] = [];
     for (const h of this.units.values()) {
-      if (!sharer(h) || h.team === victim.team) continue;
-      if (killer && h.team !== killer.team) continue; // only the killer's side (team = alliance group)
+      if (!sharer(h) || this.allied(h, victim)) continue;
+      if (killer && !this.allied(h, killer)) continue; // only the killer's side
       if (Math.hypot(h.x - victim.x, h.y - victim.y) <= XP_SHARE_RANGE()) eligible.push(h);
     }
     if (!eligible.length && miscGame("GlobalExperience")) {
@@ -23385,7 +23886,7 @@ export class SimWorld {
       // kill with no hero near it pays nobody) — award to ALL the killer's heroes
       // regardless of distance (still split among them, no per-distance loss).
       for (const h of this.units.values()) {
-        if (sharer(h) && killer && h.team === killer.team) eligible.push(h);
+        if (sharer(h) && killer && this.allied(h, killer)) eligible.push(h);
       }
     }
     if (!eligible.length) return;
@@ -23619,6 +24120,7 @@ export class SimWorld {
     u.baseAgi = init.baseAgi;
     u.baseInt = init.baseInt;
     u.baseMaxHp = init.baseMaxHp;
+    u.baseMaxMana = init.baseMaxMana;
     // The original's items, as INERT copies: same itemId (so the panel draws the same six
     // slots and itemBonuses grants the same +damage/+armour/+stats), but no entity id. An
     // item is ONE entity that JASS handles track across ground↔inventory (see HeldItem.id);
@@ -23724,6 +24226,13 @@ export class SimWorld {
   addAbility(unitId: number, abilityId: string): boolean {
     const u = this.units.get(unitId);
     if (u && abilityId === "Aatk") return this.restoreAttack(u);
+    // `Avul` IS invulnerability, a script's as much as a type's (rts.ts reads `abilList` for it): a
+    // Footman given it cannot be aimed at (tools/abilities-lab B 354).
+    if (u && abilityId === "Avul") {
+      if (u.baseInvulnerable) return false;
+      this.setInvulnerable(unitId, true);
+      return true;
+    }
     const def = this.abilities?.get(abilityId);
     if (!u || !def) return false;
     const has = u.abilities.find((a) => a.id === abilityId);
@@ -23776,6 +24285,11 @@ export class SimWorld {
       if (u.attackShed !== undefined || !u.weapons.some((w) => w.enabled)) return false;
       u.attackShed = u.weapons.reduce((m, w) => (w.enabled ? m | (1 << w.slot) : m), 0);
       this.recomputeStats(u);
+      return true;
+    }
+    if (abilityId === "Avul") {
+      if (!u.baseInvulnerable) return false;
+      this.setInvulnerable(unitId, false);
       return true;
     }
     const i = u.abilities.findIndex((a) => a.id === abilityId);
@@ -23841,8 +24355,12 @@ export class SimWorld {
     const held = this.carriedAbilityItem(u, abilityId);
     if (held) return this.itemAbilityLevels.get(held.id)?.get(abilityId) ?? 1;
     // …and the buff a summon's timed life wears (`BTLF`, a Book of the Dead's `BFig`).
-    if (abilityId && u.timedLifeBuff === abilityId) return 1;
-    return abilityId && u.buffs.some((b) => b.buffId === abilityId && b.timeLeft > 0) ? 1 : 0;
+    if (abilityId && u.timedLifeBuff === abilityId) return UNWORN_CLOCKS.has(abilityId) ? 0 : 1;
+    // …and the two passives whose row lists a buff the hero simply WEARS, from the day he learns it:
+    // Spiked Carapace's spikes and the Tinker's Engineering Upgrade (tools/abilities-lab C 739, 838).
+    if (WORN_BUFF_CODES[abilityId] && u.abilities.some((a) => a.level > 0 && a.code === WORN_BUFF_CODES[abilityId])) return 1;
+    if (!abilityId) return 0;
+    return u.buffs.some((b) => b.buffId === abilityId && b.timeLeft > 0) ? 1 : 0;
   }
 
   /** `BlzGetUnitAbility`'s instance: the unit's own entry, else the ability a carried item puts
@@ -23954,7 +24472,11 @@ export class SimWorld {
    */
   heroAttribute(unitId: number, attr: "str" | "agi" | "int", includeBonuses: boolean): number {
     const h = this.units.get(unitId);
-    if (!h?.isHero) return 0;
+    if (!h) { // a dead hero's are still his (DeadStats)
+      const d = this.deadPools(unitId)?.hero;
+      return !d ? 0 : attr === "str" ? (includeBonuses ? d.str : d.ownStr) : attr === "agi" ? (includeBonuses ? d.agi : d.ownAgi) : includeBonuses ? d.int : d.ownInt;
+    }
+    if (!h.isHero) return 0;
     if (includeBonuses) return attr === "str" ? h.str : attr === "agi" ? h.agi : h.int;
     const base = attr === "str" ? h.baseStr : attr === "agi" ? h.baseAgi : h.baseInt;
     const per = attr === "str" ? h.strPerLevel : attr === "agi" ? h.agiPerLevel : h.intPerLevel;
@@ -24359,7 +24881,10 @@ export class SimWorld {
    */
   unitStat(unitId: number, stat: UnitStat, slot = 0): number | boolean | undefined {
     const u = this.units.get(unitId);
-    if (!u) return undefined;
+    if (!u) {
+      const dead = this.deadPools(unitId); // the numbers it died with (DeadStats)
+      return stat === "maxHp" ? dead?.maxHp : stat === "maxMana" ? dead?.maxMana : stat === "armor" ? dead?.armor : undefined;
+    }
     switch (stat) {
       case "maxHp": return u.maxHp;
       case "maxMana": return u.maxMana;
@@ -24812,6 +25337,8 @@ export class SimWorld {
    *  when the channel is broken, so a Blizzard cancelled the instant before impact
    *  still deals that last wave. */
   private waveImpacts: WaveImpact[] = [];
+  /** Units in the air on an Impale (SpellApi.hurl), each with the blow its landing is. */
+  private falls: Array<{ unitId: number; t: number; damage: number; sourceId: number }> = [];
 
   /** Rocks a Volcano's wave has still to spit (SpellFieldInit.rocks), `t` seconds from now. */
   private rockThrows: Array<{ t: number; x: number; y: number; z: number; tx: number; ty: number; art: string; speed: number; arc: number; impact: WaveImpact }> = [];
@@ -24962,6 +25489,83 @@ export class SimWorld {
     return out;
   }
 
+  /** STORM, EARTH AND FIRE under way: a hero whose body is out in pieces (splitBody). */
+  private splitBodies: Array<{
+    casterId: number;
+    left: number;
+    /** Pieces asked for and not yet made (the bodies come through a SummonRequest). */
+    waiting: number;
+    /** …and those that are, in the order they were asked for. */
+    bodies: number[];
+    /** Where the first of them still standing is, which is where the hero comes back. */
+    x: number;
+    y: number;
+    /** Who struck down the last of them: it is that player's kill if none is left. */
+    killer: number;
+  }> = [];
+
+  /**
+   * "Splits the Pandaren Brewmaster into elements, forming 3 specialized warriors. If any of them
+   * survive until the end of their summoned timer, the Brewmaster is reborn" (`[ANef] Ubertip`). He
+   * does not stand beside them: off the 1.30.4 client (tools/abilities-lab A 182, A 294, E 1395) he is
+   * hidden, invulnerable and magic immune from the cast point, still holding the cast, and at the end
+   * of `HeroDur1` the pieces die, SPELL_ENDCAST is raised and he stands where the first of them stood
+   * (331,-295, Fire's own spot) with the life and mana he left with and what he regenerated since. If
+   * they are all killed before that, so is he: "If all three are somehow killed before the timer
+   * expires, then the Pandaren Brewmaster will die" (Wowpedia, Pandaren Brewmaster).
+   */
+  splitBody(caster: SimUnit, seconds: number, count: number): void {
+    this.splitBodies.push({ casterId: caster.id, left: seconds, waiting: count, bodies: [], x: caster.x, y: caster.y, killer: 0 });
+    caster.inPieces = true;
+    caster.vanished = true;
+    this.recomputeStats(caster);
+  }
+
+  /** One of the pieces has been made (SummonRequest.pieceOf). */
+  joinSplitBody(u: SimUnit, casterId: number): void {
+    const s = this.splitBodies.find((b) => b.casterId === casterId);
+    if (!s) return;
+    s.waiting--;
+    s.bodies.push(u.id);
+  }
+
+  private tickSplitBodies(dt: number): void {
+    for (let i = this.splitBodies.length - 1; i >= 0; i--) {
+      const s = this.splitBodies[i];
+      const caster = this.units.get(s.casterId);
+      if (!caster || caster.hp <= 0) {
+        this.splitBodies.splice(i, 1);
+        continue;
+      }
+      const standing = s.bodies.map((id) => this.units.get(id)).filter((u): u is SimUnit => !!u && u.hp > 0);
+      if (standing.length) {
+        s.x = standing[0].x;
+        s.y = standing[0].y;
+      }
+      s.left -= dt;
+      const lost = !s.waiting && !standing.length;
+      if (s.left > 0 && !lost) continue;
+      this.splitBodies.splice(i, 1);
+      for (const u of standing) this.expireSummon(u);
+      caster.inPieces = undefined;
+      caster.vanished = false;
+      this.teleportUnit(caster, s.x, s.y);
+      this.recomputeStats(caster);
+      if (lost) this.kill(caster, s.killer);
+      else if (caster.pendingCast) this.endCast(caster, caster.pendingCast);
+    }
+  }
+
+  /** A summoned body has been put down: its Birth clip runs `hidden` seconds or a moment, and it
+   *  acts at once unless it is not on the field yet (SimUnit.spawning, SimUnit.arriving). */
+  arrive(u: SimUnit, hidden = 0): void {
+    u.spawning = hidden > 0 ? hidden : 1;
+    if (hidden <= 0) return;
+    u.arriving = true;
+    u.vanished = true;
+    this.recomputeStats(u);
+  }
+
   private tickMirrorImage(dt: number): void {
     for (let i = this.mirrorCasts.length - 1; i >= 0; i--) {
       const m = this.mirrorCasts[i];
@@ -25046,6 +25650,7 @@ export class SimWorld {
         baseAgi: of.baseAgi,
         baseInt: of.baseInt,
         baseMaxHp: of.baseMaxHp,
+        baseMaxMana: of.baseMaxMana,
         inventory: of.inventory.map((it) => (it ? { itemId: it.itemId, charges: it.charges } : null)),
       },
     });
@@ -25104,8 +25709,15 @@ export class SimWorld {
     // everything in range except the caster (no `self` → the caster is spared).
     if (!(enemy || friend || self)) return !isSelf;
     if (isSelf) return self; // the caster is hit only when `self` is in targs1
-    if (t.team === casterTeam) return friend; // own/allied (same team)
-    return enemy; // different team
+    return this.onSideOf(casterId, casterTeam, t) ? friend : enemy;
+  }
+
+  /** Is `t` on the side of the one who laid an effect down? The alliance MATRIX's answer while he
+   *  can be asked (a script's allies wear a Healing Wave's and a Scroll's effect exactly as a team
+   *  mate does — tools/items-lab), and the team he cast it for once he is gone. */
+  private onSideOf(casterId: number, casterTeam: number, t: SimUnit): boolean {
+    const caster = this.units.get(casterId) ?? this.missileCasters.get(casterId);
+    return caster ? this.allied(caster, t) : t.team === casterTeam;
   }
 
   /** Ids of the units an area effect (`flags` = targs1) cast by `casterId`/`casterTeam`
@@ -25238,7 +25850,7 @@ export class SimWorld {
           this.removeUnit(id);
           continue;
         }
-        if (u.spawning > 0 || u.stunned || u.paused) continue;
+        if (u.stunned || u.paused) continue;
         if (!b.returning && b.stored >= s.threshold && u.swingLeft < 0) {
           b.returning = true;
           b.steerT = 0;
@@ -25337,7 +25949,7 @@ export class SimWorld {
     const n = min + Math.floor(this.rng() * (max - min + 1));
     for (let i = 0; i < n; i++) {
       const unitId = types[Math.floor(this.rng() * types.length)];
-      this.spellApi.requestSummon(unitId, f.x, f.y, caster.facing, caster.owner, caster.team, 0, caster.id, undefined, true);
+      this.spellApi.requestSummon(unitId, f.x, f.y, caster.facing, caster.owner, caster.team, 0, caster.id, undefined, true, false, undefined, false, { notSummon: true }); // no UNIT_TYPE_SUMMONED on the 1.30.4 client: they are there for good (tools/abilities-lab A 325)
     }
   }
 
@@ -25377,9 +25989,15 @@ export class SimWorld {
         f.x = caster.x;
         f.y = caster.y;
       }
+      if (f.bolts) {
+        f.timer += dt; // its age
+        if (f.timer < f.bolts.lasts) this.dropBolts(f, f.bolts, dt);
+        else this.spellFields.splice(i, 1);
+        continue;
+      }
       f.timer -= dt;
       if (f.timer <= 0 && f.done < f.waves) {
-        f.timer = f.herd ? f.timer + f.interval : f.interval; // a herd's pace is a RATE: no frame is lost to rounding
+        f.timer += f.interval; // a RATE: no step is lost to rounding, so a quarter-second wave stays one
         f.done++;
         // The wave's damage lands when the wave does. A field with `impactDelay`
         // (Blizzard, Rain of Fire) throws its shards now and hurts on impact, 0.8s
@@ -25407,6 +26025,10 @@ export class SimWorld {
           buildingReduction: f.buildingReduction ?? 0,
           dot: f.dot,
           stun: f.stun,
+          slow: f.slow,
+          mark: f.mark,
+          every: f.interval,
+          armoured: f.armoured,
           halfRing: f.halfRing,
           pctOfMax: f.damagePctOfMax ?? false,
           buildingsOnly: f.buildingsOnly ?? false,
@@ -25471,6 +26093,17 @@ export class SimWorld {
       this.rockThrows.splice(i, 1);
       if (k.art) this.spawnSpotMissile(undefined, k.x, k.y, k.tx, k.ty, k.art, k.speed, k.arc, k.z);
       this.waveImpacts.push(k.impact);
+    }
+    for (let i = this.falls.length - 1; i >= 0; i--) {
+      const f = this.falls[i];
+      f.t -= dt;
+      if (f.t > 0) continue;
+      this.falls.splice(i, 1);
+      const t = this.units.get(f.unitId);
+      if (!t || t.hp <= 0) continue;
+      t.buffs = t.buffs.filter((b) => b.group !== IMPALE_AIR_GROUP); // down, on the same step as the blow
+      this.recomputeStats(t);
+      if (!t.invulnerable) this.spellBlow(t, f.damage, f.sourceId);
     }
     // Waves in flight: hurt whatever is standing there WHEN THEY LAND, not where the
     // targets were when the wave was thrown — so stepping out of the circle works.
@@ -25551,7 +26184,8 @@ export class SimWorld {
    * back is not here at all: it is the model's own (TinkerRocketMissile.mdx has ten Birth clips,
    * ten different ways round; see MapViewerScene.missileSequence).
    *
-   * Answers when the first of them lands — not always the first let go, whose spot may be the far one.
+   * Answers when the salvo begins to hurt: 0.75 s after a press at 450 range on the 1.30.4 client
+   * (tools/abilities-lab A 192, 193), which is the flight to the circle's middle and one gap.
    */
   private fireSalvo(caster: SimUnit, def: AbilityDef, x: number, y: number, area: number, count: number): number {
     const spots: Array<{ x: number; y: number }> = [];
@@ -25572,7 +26206,7 @@ export class SimWorld {
     const speed = def.missileSpeed || 700;
     const w = caster.weapon;
     const [lx, ly] = launchPoint(caster, w?.launchX ?? 0, w?.launchY ?? 0, 0);
-    const first = Math.min(...spots.map((p, i) => i * SALVO_GAP + Math.hypot(p.x - lx, p.y - ly) / speed));
+    const first = SALVO_GAP + Math.hypot(x - lx, y - ly) / speed;
     this.salvos.push({ casterId: caster.id, spots, t: 0, art: def.missileArt, speed, arc: def.missileArc });
     return first;
   }
@@ -25653,7 +26287,7 @@ export class SimWorld {
     const unitId = (lvl.dataStr[1] ?? "").trim();
     const interval = Math.max(0.1, this.dataOf(lvl, 0, 5));
     const req: SummonRequest = {
-      unitId: lvl.summon, x, y, facing: caster.facing, owner: caster.owner, team: caster.team,
+      unitId: lvl.summon, x, y, facing: (3 * Math.PI) / 2, owner: caster.owner, team: caster.team,
       summonLeft: lvl.heroDuration || lvl.duration || 40, summoned: true, sourceId: caster.id,
       summonArt: def.specialArt || def.targetArt, unsummonArt: def.buffEffectArt, atPoint: true, clockBuff: lvl.buffs[0],
       ...(unitId.length === 4
@@ -25686,9 +26320,10 @@ export class SimWorld {
     f.left -= dt;
     if (f.left > 0) return;
     f.left += f.interval;
-    const a = this.rng() * Math.PI * 2;
+    // Out of its own spot, onto the first free ground round it, facing the viewer as a ward does
+    // (tools/abilities-lab A 190: every goblin of one factory at the same place).
     this.summonRequests.push({
-      unitId: f.unitId, x: u.x + Math.cos(a) * f.offset, y: u.y + Math.sin(a) * f.offset, facing: a, owner: u.owner, team: u.team,
+      unitId: f.unitId, x: u.x, y: u.y, facing: (3 * Math.PI) / 2, owner: u.owner, team: u.team,
       summonLeft: f.life, summoned: true, sourceId: u.id, summonArt: "", unsummonArt: "", atPoint: true, rallyFrom: u.id, clockBuff: f.buff,
     });
   }
@@ -25711,12 +26346,7 @@ export class SimWorld {
   }
 
   /** Infernals in the air — see startInferno. */
-  private infernoDrops: Array<{
-    t: number; x: number; y: number; area: number; damage: number; stun: number; heroStun: number;
-    buffId: string; level?: number; art?: string; fx: BuffFx[]; summon: string; duration: number; summonArt: string;
-    unsummonArt: string; casterId: number; owner: number; team: number; facing: number; flags: string[];
-    fellsTrees: boolean;
-  }> = [];
+  private infernoDrops: InfernoDrop[] = [];
 
   /**
    * INFERNO (`AUin`, the Dreadlord's; `ANin`, the same ability under the creep/Pit Lord code).
@@ -25729,13 +26359,18 @@ export class SimWorld {
    *   DataB  "Duration"     180    how long the Infernal stays — NOT `Dur1`
    *   DataC  "Impact Delay"    1    the meteor's time in the air
    *   UnitID1 "Summoned Unit" ninf
-   *   Dur1 / HeroDur1  4 / 2       the STUN, with `BuffID1 = BNin`
+   *   Dur1 / HeroDur1  4 / 2       the STUN, worn as the ordinary `BPSE`; `BNin` is the
+   *                                Infernal's own, the name of its life bar
    *
    * Three things happen in order, and the delay is what separates them: `Effectart`
    * (`Units\Demon\Infernal\InfernalBirth.mdl` — the meteor itself, played once) goes out at
    * the press, and a second later the ground under it takes the damage AND the stun and the
    * demon stands up. Landing it all at the press — which is what this did, minus the stun
    * entirely — put the damage a second before the picture of it.
+   *
+   * The Infernal itself EXISTS from the press, hidden on the exact point until it lands, and the
+   * blow is its own: the damage events name it and not the caster (the 1.30.4 client,
+   * tools/abilities-lab A 69, A 230). So a script hears EVENT_UNIT_SUMMON with the cast.
    */
   private startInferno(caster: SimUnit, def: AbilityDef, rank: number, x: number, y: number): void {
     const lvl = def.levelData[Math.min(rank, def.levelData.length) - 1];
@@ -25748,56 +26383,50 @@ export class SimWorld {
     // up to 900 away, a hero sees 800 at night, and the meteor is the only warning the caster
     // gets of where the Infernal will stand.
     if (def.effectArt) this.spellEffects.push({ art: def.effectArt, x, y, targetId: 0, z: 0, life: 0, team: caster.team });
-    this.infernoDrops.push({
+    const drop: InfernoDrop = {
       t: Math.max(0, this.dataOf(lvl, 2, 1)), // DataC "Impact Delay"
       x, y,
       area: lvl.area || 250,
       damage: this.dataOf(lvl, 0, 50), // DataA "Damage"
       stun: lvl.duration || 4,
       heroStun: lvl.heroDuration || 2,
-      ...this.buffArtOf(def, rank),
-      fx: def.buffFx ?? [],
-      summon: lvl.summon,
-      duration: this.dataOf(lvl, 1, 180), // DataB "Duration"
-      summonArt: def.specialArt,
-      unsummonArt: def.buffEffectArt,
       casterId: caster.id,
-      owner: caster.owner,
       team: caster.team,
-      facing: caster.facing,
       flags: def.targetFlags,
       fellsTrees: FELLS_TREES_UNLISTED.has(def.code) || def.targetFlags.includes("tree"),
+      bodyId: 0,
+    };
+    this.infernoDrops.push(drop);
+    if (!lvl.summon) return;
+    this.summonRequests.push({
+      unitId: lvl.summon, x, y, facing: caster.facing, owner: caster.owner, team: caster.team,
+      summonLeft: this.dataOf(lvl, 1, 180), // DataB "Duration"
+      sourceId: caster.id, summonArt: def.specialArt, unsummonArt: def.buffEffectArt,
+      atPoint: true, bound: false, summoned: true, clockBuff: this.buffArtOf(def, rank).buffId,
+      hiddenFor: drop.t, inferno: drop,
     });
   }
 
   /** …and the crash itself. */
-  private landInferno(drop: (typeof this.infernoDrops)[number]): void {
+  private landInferno(drop: InfernoDrop): void {
+    const by = this.units.has(drop.bodyId) ? drop.bodyId : drop.casterId;
     for (const t of this.unitsInAreaInternal(drop.x, drop.y, drop.area)) {
       if (!this.areaEffectAffects(drop.casterId, drop.team, drop.flags, t)) continue;
       // Spell immunity takes the 50 and not the stun ("Resistant Skin and Spell Immunity", the board).
-      if (!t.magicImmune) this.landDamage(t, drop.damage * this.fieldScale(t), drop.casterId, false, "", null, drop.damage);
+      if (!t.magicImmune) this.landDamage(t, drop.damage * this.fieldScale(t), by, false, "", null, drop.damage);
       if (t.hp <= 0 || t.building) continue; // a building takes the damage and is not stunned
       this.applyBuffInternal(t, {
         kind: "stun",
         timeLeft: resistsLikeHero(t) ? drop.heroStun : drop.stun,
-        sourceId: drop.casterId,
-        buffId: drop.buffId,
-        level: drop.level,
-        art: drop.art,
-        fx: drop.fx,
+        sourceId: by,
+        buffId: STUN_BUFF,
+        ...this.spellApi.buffFxOf(STUN_BUFF),
       });
     }
     // …and the forest under it is FLATTENED, every tree in the crash's `Area1` at once: a tree
     // has no life to take 50 off in any meaningful sense, and the meteor is the whole point of
     // landing an Infernal in a treeline (FELLS_TREES_UNLISTED).
     if (drop.fellsTrees) this.damageTreesInArea(drop.x, drop.y, drop.area, Infinity);
-    if (drop.summon) {
-      this.summonRequests.push({
-        unitId: drop.summon, x: drop.x, y: drop.y, facing: drop.facing, owner: drop.owner, team: drop.team,
-        summonLeft: drop.duration, sourceId: drop.casterId, summonArt: drop.summonArt, unsummonArt: drop.unsummonArt,
-        atPoint: true, bound: false, summoned: true, clockBuff: drop.buffId,
-      });
-    }
   }
 
   /** One wave of a HEALING field (SpellFieldInit.healPerWave — Tranquility): whoever is in the
@@ -25821,7 +26450,7 @@ export class SimWorld {
     const F = targetFlagSet(f.flags);
     const ours = F.has("friend") || F.has("self");
     for (const t of this.unitsInAreaInternal(f.x, f.y, f.area)) {
-      if (t.team === f.team ? !ours : t.neutralPassive && !(caster && this.hostile(caster, t))) continue;
+      if (this.onSideOf(f.casterId, f.team, t) ? !ours : t.neutralPassive && !(caster && this.hostile(caster, t))) continue;
       if (!this.areaEffectAffects(f.casterId, f.team, f.flags, t)) continue;
       hb.states.forEach((st, i) => this.applyBuffInternal(t, {
         ...st, group: hb.group, timeLeft: f.interval + 0.25, sourceId: f.casterId, buffId: hb.buffId, level: hb.level,
@@ -25847,11 +26476,35 @@ export class SimWorld {
       // the one chime the press used to be given for it (mapViewer SOUNDED_BY_EFFECT).
       if (f.healArt) this.spellEffects.push({ art: f.healArt, x: t.x, y: t.y, targetId: t.id, z: 0, events: true });
       // The worn model, kept alive a beat past the next wave so it does not blink between two.
-      if (f.healBuff) this.applyBuffInternal(t, { kind: "mark", group: f.healBuff.group, timeLeft: f.interval + 0.25, sourceId: caster.id, art: f.healBuff.art, fx: f.healBuff.fx, buffId: f.healBuff.buffId, level: f.healBuff.level, undispellable: true }); // as holdWave's
+      // It is off with the last wave (tools/abilities-lab A 184: on at 3.25, off at 7.25).
+      if (f.healBuff && f.done >= f.waves) t.buffs = t.buffs.filter((b) => b.group !== f.healBuff!.group);
+      else if (f.healBuff) this.applyBuffInternal(t, { kind: "mark", group: f.healBuff.group, timeLeft: f.interval + 0.25, sourceId: caster.id, art: f.healBuff.art, fx: f.healBuff.fx, buffId: f.healBuff.buffId, level: f.healBuff.level, undispellable: true }); // as holdWave's
     }
   }
 
   /** One wave of a repeating area field hitting the ground. */
+  /** A storm's bolts (SpellFieldInit.bolts): every body in the circle is struck on a clock of its
+   *  own, begun when it is first found there and dropped when it leaves. */
+  private dropBolts(f: LiveSpellField, b: NonNullable<SpellFieldInit["bolts"]>, dt: number): void {
+    const roll = () => f.interval * (1 + (this.rng() * 2 - 1) * b.spread) + this.rng() * b.lag;
+    const was = new Map(b.due);
+    const due: Array<[number, number]> = [];
+    const eyes = FIELD_NEEDS_SIGHT.has(f.code) ? this.units.get(f.casterId) : undefined;
+    for (const t of this.unitsInAreaInternal(f.x, f.y, f.area)) {
+      if (!this.areaEffectAffects(f.casterId, f.team, f.flags, t) || (eyes && !this.sideSees(eyes, t.x, t.y))) continue;
+      let left = (was.get(t.id) ?? roll()) - dt;
+      if (left <= 0) {
+        this.landWave({
+          code: f.code, t: 0, x: f.x, y: f.y, area: f.area, only: t.id, damage: f.damagePerWave, casterId: f.casterId, team: f.team, flags: f.flags,
+          maxDamage: 0, buildingReduction: f.buildingReduction ?? 0, dot: f.dot, mark: f.mark, every: f.interval, pctOfMax: false, buildingsOnly: false, fellsTrees: false, hitArt: f.hitArt, hitAttach: f.hitAttach,
+        });
+        left += roll();
+      }
+      due.push([t.id, left]);
+    }
+    b.due = due;
+  }
+
   private landWave(w: WaveImpact): void {
     if (w.healField) this.healWave(w.healField, w.x, w.y);
     // Hit whoever the ability's targs1 allows — enemy-only for Starfall/Stampede,
@@ -25860,6 +26513,7 @@ export class SimWorld {
     const eyes = FIELD_NEEDS_SIGHT.has(w.code) ? this.units.get(w.casterId) : undefined;
     const hit = this.unitsInAreaInternal(w.x, w.y, w.area).filter((t) => this.areaEffectAffects(w.casterId, w.team, w.flags, t)
       && (!eyes || this.sideSees(eyes, t.x, t.y))
+      && (w.only === undefined || t.id === w.only)
       && !w.struck?.includes(t.id));
     if (w.struck) for (const t of hit) w.struck.push(t.id);
     // "Maximum Damage per Wave" (DataF): a wave has a damage BUDGET, not just a
@@ -25870,7 +26524,8 @@ export class SimWorld {
     let cued = false; // hitArt's sound, once per wave
     for (const t of hit) {
       // Earthquake's `Oeq2` is "Damage per Second to BUILDINGS" and its units half is a
-      // slow, so its waves pass straight through anything that walks.
+      // slow, so its waves only slow anything that walks.
+      if (w.slow && !t.building) this.applyBuffInternal(t, { kind: "slow", timeLeft: (w.every ?? 1) + WAVE_OVERLAP, sourceId: w.casterId, value2: 0, undispellable: true, ...w.slow });
       if (w.buildingsOnly && !t.building) continue;
       // Bladestorm's blades pass through a Banished or Ethereal body (skipEthereal).
       if (w.skipEthereal && t.ethereal) continue;
@@ -25894,7 +26549,11 @@ export class SimWorld {
       if (w.pctOfMax) dmg = t.maxHp * dmg;
       // The outer ring of a two-ring field (SpellFieldInit.halfRing — Volcano).
       if (w.halfRing && Math.hypot(t.x - w.x, t.y - w.y) - t.radius > w.halfRing.fullRadius) dmg *= w.halfRing.factor;
-      if (dmg > 0) this.landDamage(t, dmg * this.fieldScale(t), w.casterId, false, "", null, dmg); // spell damage: the armour CLASS (DamageBonusSpells), never the armour value
+      // Spell damage: the armour CLASS (DamageBonusSpells), and never the armour value but for a
+      // Volcano's rocks (`armoured`: 44.6 of 50 to a Footman of 2 armour on the 1.30.4 client).
+      if (dmg > 0) this.landDamage(t, dmg * this.fieldScale(t) * (w.armoured ? 1 - armorDamageReduction(t.armor) : 1), w.casterId, false, "", null, dmg);
+      // One wave's mark holds until the next. Its art is left out where the wave draws it (hitArt).
+      if (w.mark && t.hp > 0) this.applyBuffInternal(t, markBuff(w.mark, (w.every ?? 1) + WAVE_OVERLAP, w.casterId, w.hitArt ? [] : this.abilities?.buffFx?.(w.mark) ?? []));
       // The wave's mark on the unit it struck (Starfall's star — SpellFieldInit.hitArt): rides
       // it for its own clip (`life` 0), so a unit that runs keeps its star over it. The
       // model's own SND event is cued once per wave, not once per victim, as Blizzard's is.
@@ -26049,6 +26708,11 @@ export class SimWorld {
     return false;
   }
 
+  /** What a raised body wears while it stands (SummonRequest.markBuff). */
+  markRaised(u: SimUnit, buffId: string, seconds: number, sourceId: number): void {
+    this.applyBuffInternal(u, markBuff(buffId, seconds > 0 ? seconds : Infinity, sourceId, []));
+  }
+
   /** The dead unit is back on its feet under its own id (SummonRequest.returns): the body it left
    *  is no longer anybody's, so that its NEXT death is told from this one. */
   bodyReturned(id: number): void {
@@ -26074,7 +26738,7 @@ export class SimWorld {
    * only `if GetUnitState(GetDyingUnit(), UNIT_STATE_MANA) >= 200` — mana being how far the
    * animal is raised. Life is 0 by definition. Undefined once the body has left the game.
    */
-  deadPools(id: number): { maxHp: number; mana: number; maxMana: number } | undefined {
+  deadPools(id: number): DeadStats | undefined {
     const p = this.deadPool.get(id);
     return p && !this.unitLeftGame(id) ? p : undefined;
   }
@@ -26509,6 +27173,9 @@ export class SimWorld {
    *  Crypt Fiend corpse WITHIN the Meat Wagon" (Liquipedia), not on the ground beside it. */
   spawnCorpseOf(unitId: string, x: number, y: number, owner: number, heldBy = 0, facing = 0): void {
     const def = this.unitReg?.get(unitId);
+    // A type whose `deathType` has no "raise" bit leaves nothing to raise, by a script's CreateCorpse
+    // either: Animate Dead gave no Gryphon Rider back on the 1.30.4 client (tools/abilities-lab A 64).
+    if (def && !((def.deathType ?? 3) & 1)) return;
     this.corpses.set(this.nextCorpseId, {
       id: this.nextCorpseId, deadId: 0, unitId, x, y, facing, owner,
       isHero: false, mechanical: !!def?.classification.includes("mechanical"),
@@ -26543,8 +27210,10 @@ export class SimWorld {
         sourceId: timed ? opts?.summoner ?? 0 : 0,
         summonArt: opts?.art ?? "", unsummonArt: opts?.unsummonArt ?? "", atPoint: true,
         // …and the unit given back is the SAME unit, under the id it died under: still in the
-        // control group its player put it in and still the handle a script holds.
-        returns: timed ? undefined : c.deadId || undefined,
+        // control group its player put it in and still the handle a script holds. Animate Dead's
+        // too, whoever they stand up for (the 1.30.4 client, tools/items-lab B 214).
+        returns: c.deadId || undefined,
+        markBuff: opts?.markBuff,
         foodFree: c.foodFree,
       });
     }
@@ -26703,6 +27372,14 @@ export class SimWorld {
     // the armour class lets through, so the pool is spent on the smaller number.
     // All of it AFTER the script's DAMAGING event (spellBlow).
     spellDamage: (t, amount, src) => this.spellBlow(t, amount, src),
+    hurl: (t, air, damage, src) => {
+      this.applyBuffInternal(t, { kind: "invuln", group: IMPALE_AIR_GROUP, timeLeft: air, sourceId: src });
+      this.falls = this.falls.filter((f) => f.unitId !== t.id);
+      this.falls.push({ unitId: t.id, t: air, damage, sourceId: src });
+      this.recomputeStats(t);
+      const by = this.units.get(src);
+      if (by) this.provoke(t, src);
+    },
     eventHit: (t, src) => this.zeroHit(t, src),
     spellHeal: (t, amount) => this.healLife(t, amount),
     applyBuff: (t, buff) => {
@@ -26760,6 +27437,7 @@ export class SimWorld {
       return true;
     },
     spendBlast: (u) => { this.exploded.add(u.id); },
+    splitBody: (caster, seconds, count) => this.splitBody(caster, seconds, count),
     requestSummon: (unitId, x, y, facing, owner, team, dur, src, art, atPoint, bound, cloakAfter, tornado, more) => {
       // The bar of its life is named after the summoning ability's own BUFF: "Infernal", "Lava
       // Spawn", "Summoned Unit" for a figurine's ("Everything about Summoning Items", 3:13-5:10).
@@ -26802,10 +27480,10 @@ export class SimWorld {
     hexUnit: (t, lvl, buff) => this.hexUnit(t, lvl, buff),
     callToArms: (unit, hallId) => this.callToArms(unit, hallId),
     abilityOf: (id) => this.abilities?.get(id),
-    dismissSummons: (owner, typeIds) => {
+    dismissSummons: (caster, typeIds) => {
       const set = new Set(typeIds);
       for (const u of [...this.units.values()]) {
-        if (u.owner === owner && u.isSummon && u.hp > 0 && set.has(u.typeId) && !this.changedHands.has(u.id)) this.unsummon(u);
+        if (u.summonedBy === caster.id && u.owner === caster.owner && u.isSummon && u.hp > 0 && set.has(u.typeId) && !this.changedHands.has(u.id)) this.unsummon(u);
       }
     },
     emitEffect: (art, x, y, targetId, life, attach, opts) => {
@@ -26995,7 +27673,7 @@ export class SimWorld {
   private takeUnit(u: SimUnit, owner: number, team: number): void {
     if (u.devouring > 0) {
       const prey = this.units.get(u.devouring);
-      u.devouring = 0;
+      this.emptyBelly(u);
       if (prey && prey.hp > 0) this.freePrey(prey, u);
     }
     if (u.doomed) {
@@ -27775,7 +28453,8 @@ export class SimWorld {
     // interrupts nothing) and then pauses and unpauses it, and without that the hero would
     // stand out the rest of the base row's twenty seconds at the far end.
     const pc = u.pendingCast;
-    if (u.order === "cast" && pc?.fired && !pc.ended && pc.channelLeft > 0) {
+    // A backswing is cut short the same way (tools/abilities-lab D 1188, 1202, 1258).
+    if (u.order === "cast" && pc?.fired && !pc.ended) {
       this.clearCast(u);
       u.order = "idle";
     }
@@ -27804,7 +28483,8 @@ export class SimWorld {
     return this.units.get(id)?.bodyFacing;
   }
   getUnitMoveSpeed(id: number): number | undefined {
-    return this.units.get(id)?.speed;
+    const u = this.units.get(id);
+    return u ? u.walkSpeed ?? u.speed : this.deadPools(id)?.speed;
   }
   /** JASS GetUnitTurnSpeed — the 0..1 `turnRate` SetUnitTurnSpeed writes. */
   getUnitTurnSpeed(id: number): number | undefined {
@@ -28061,7 +28741,8 @@ export class SimWorld {
         return;
       }
     }
-    if (u.diving && u.order !== "cast") this.clearCast(u); // called off by another order: whole again
+    // Another order has taken the caster off his spell: SPELL_ENDCAST, and a dive is called off.
+    if (u.pendingCast && u.order !== "cast") this.clearCast(u);
     u.prevX = u.x;
     u.prevY = u.y;
     if (u.paused) {
@@ -28082,12 +28763,24 @@ export class SimWorld {
     // BURROW's weapon, recomputeStats, and an entangled mine's gold is the mine's own clock.)
     if (u.inBurrow) return;
     if (u.spawning > 0) {
-      u.spawning -= dt; // still materializing (playing its birth clip) — can't act
-      return;
+      u.spawning = Math.max(0, u.spawning - dt);
+      if (u.arriving) {
+        if (u.spawning > 0) return; // not on the field yet
+        u.arriving = undefined;
+        u.vanished = false;
+        this.recomputeStats(u);
+      }
     }
     if (u.stunned) {
       this.interruptForStun(u); // stunned units can't act this tick
       return;
+    }
+    // A SILENCE takes a caster off his spell as a stun does, a channel included: the 1.30.4 client
+    // ends a Blizzard, a Starfall or a Volcano in the instant the Silence lands, and so does a Hex
+    // (tools/abilities-lab D, "then a silence" / "then a hex").
+    if (u.silenced && u.order === "cast") {
+      this.clearCast(u);
+      u.order = "idle";
     }
     // …and a unit mid-Town-Portal / Mass Teleport acts even less than a stunned one:
     // "the Hero cannot do any action (such as move, attack, use any other item nor his
@@ -28483,6 +29176,7 @@ export class SimWorld {
     this.tickIncinerations(dt); // …and a burned body's blast, `Nic6` after it went up
     this.tickMoonstone(dt); // …and the eclipse a Moonstone is holding over the map
     this.tickSoulGems(); // …and the hero a Soul Gem is holding off it
+    this.tickRecalls(dt);
     this.tickBuildings(dt);
     this.tickBuildSites(); // our own units walked off every silhouette that has been put down
     this.tickMineCrews(dt); // night elf and undead gold: no round trip, just a crew and a clock
@@ -28537,6 +29231,7 @@ export class SimWorld {
     this.tickConversions(dt); // …and a Dark Conversion's villager waking up a zombie
     this.tickTaunts(dt); // …and a Mountain Giant's Taunt pulsing again
     this.tickCouples(); // …and a Hippogryph that has reached its Archer
+    this.tickSplitBodies(dt); // Storm, Earth and Fire: the Brewmaster steps back out
     this.tickMirrorImage(dt); // Mirror Image's caster effect -> missiles -> illusions
     this.tickLightningShields(dt); // Lightning Shield: damage units around each shielded unit
     this.tickWards(); // Stasis Trap proximity stun (the Healing Ward is an aura — see AURA_BUFFS)
@@ -29754,7 +30449,7 @@ export class SimWorld {
     // (the item Bash AIbx sits happily on a ranged hero), but like crit it only procs on
     // something it may target: AHbh's targs1 is "ground,air" with no `friend`, so a
     // force-attack on your own unit never bashes.
-    u.swingBash = this.hostile(u, t) && !t.invulnerable && this.rollBash(u);
+    u.swingBash = this.hostile(u, t) && !t.invulnerable && this.rollBash(u, t);
     // …and on a RANGED swing a crit takes its place: there "crit and bash become buff placers"
     // (Death Adder), and "Critical Strike overrides any orb or buff placer as it's #1 priority
     // … a 25% bash, a 15% critical … critical strike will deny them ALL and just fire off a
@@ -30126,7 +30821,7 @@ export class SimWorld {
    *  spot: a unit that has been DUSTED by this side (`Bdet`, the `dusted` buff) is detected
    *  wherever it has walked since, with nothing covering it at all. */
   teamDetects(team: number, x: number, y: number, unit?: SimUnit): boolean {
-    if (unit?.buffs.some((b) => b.kind === "dusted" && b.value === team)) return true;
+    if (unit && this.markedFor(unit, (d) => d.team === team || (d.owner >= 0 && this.sightLentTo(d.owner, team)))) return true;
     for (const d of this.units.values()) {
       if (!this.detectsFor(d, team)) continue;
       if (Math.hypot(d.x - x, d.y - y) <= d.detectRadius) return true;
@@ -30135,10 +30830,45 @@ export class SimWorld {
     // Tower or a Goblin Laboratory uncover invisible units inside their circle for as long as
     // it lasts, with nothing standing there to do the seeing (see ItemReveal.detect).
     for (const r of this.itemReveals) {
-      if (!r.detect || r.delay > 0 || !(r.team === team || this.sightLentTo(r.owner, team))) continue;
+      if (!r.detect || r.wake > 0 || !(r.team === team || this.sightLentTo(r.owner, team))) continue;
       if (Math.hypot(r.x - x, r.y - y) <= r.radius) return true;
     }
     return false;
+  }
+
+  /** Is `u` given away by something it WEARS, or carries, to a side `admits` takes? A dusted body is;
+   *  and so, on the 1.30.4 client, is one in a net, a web or roots, under Faerie Fire or a Wand of
+   *  Shadowsight (REVEAL_GROUPS; tools/items-lab B, E, F and K) — each to whoever laid it, wherever
+   *  the unit has got to. A Kodo with somebody in its belly and the bearer of a used Soul Gem are
+   *  given away to their CAPTIVE's owner (E 565, I 1084). */
+  private markedFor(u: SimUnit, admits: (d: { owner: number; team: number }) => boolean): boolean {
+    for (const b of u.buffs) {
+      if (b.kind !== "dusted" && !REVEAL_GROUPS.has(b.group)) continue;
+      const by = b.reveals ?? this.units.get(b.sourceId); // a LAN client's copy carries no `reveals`
+      if (by && admits(by)) return true;
+    }
+    if (u.devouring > 0) {
+      const prey = this.units.get(u.devouring);
+      if (prey && admits(prey)) return true;
+    }
+    for (const g of this.soulGems) {
+      if (g.carrierId !== u.id) continue;
+      const hero = this.units.get(g.heroId);
+      if (hero && admits(hero)) return true;
+    }
+    return false;
+  }
+
+  /** `IsUnitDetected`: does PLAYER `owner` himself detect `u`, invisible or not? By his own True
+   *  Sight, reveal or mark — an ally's uncovers the unit for him without his detecting it (the
+   *  1.30.4 client, tools/items-lab F 579). */
+  playerDetects(owner: number, u: SimUnit): boolean {
+    if (this.markedFor(u, (d) => d.owner === owner)) return true;
+    for (const d of this.units.values()) {
+      if (d.owner !== owner || !this.detectsFor(d, d.team)) continue;
+      if (Math.hypot(d.x - u.x, d.y - u.y) <= d.detectRadius) return true;
+    }
+    return this.itemReveals.some((r) => r.detect && r.owner === owner && r.wake <= 0 && Math.hypot(r.x - u.x, r.y - u.y) <= r.radius);
   }
 
   /** Has `t` faded from `u`'s SIDE — invisible, not its own, and under none of its True Sight?
@@ -31529,7 +32259,7 @@ export class SimWorld {
           // own on a soldier — each read off its model's SND event (AnimLookups MCAH → the three
           // ChimaeraAlternateMissileHit WAVs) — and not whichever art the unit def lists first.
           for (let i = hitsBefore; i < this.hits.length; i++) if (this.hits[i].targetId === t.id) this.hits[i].missileArt = p.art;
-          this.applyOrbEffect(this.units.get(p.sourceId), t, p.orb, dealt, connected); // the orb this arrow carried
+          this.applyOrbEffect(this.units.get(p.sourceId), t, p.orb, dealt, connected, true); // the orb this arrow carried
           this.applyLiquidFire(this.units.get(p.sourceId), t); // Batrider: burn a struck building
           this.applyStrikePassives(this.units.get(p.sourceId), t, p.attackType ?? AttackType.None); // Freezing Breath, Flak Cannons
           const shooter = this.units.get(p.sourceId);
@@ -31708,7 +32438,7 @@ export class SimWorld {
    */
   private burstRings(
     p: SimProjectile, a: SplashRings, source: SimUnit, x: number, y: number, hitShare: number,
-    opts: { skipId?: number; splatter?: boolean; aimedId?: number } = {},
+    opts: { skipId?: number; splatter?: boolean; aimedId?: number; onHit?: (t: SimUnit, dealt: number) => void } = {},
   ): SimUnit | undefined {
     const shooter = this.units.get(p.sourceId);
     let nearest: SimUnit | undefined;
@@ -31724,6 +32454,7 @@ export class SimWorld {
       const dealt = this.applyDamage(t, p.damage * frac, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, true);
       this.splatterId = 0;
       if (shooter) this.applyPillage(shooter, t, dealt); // a Demolisher with Pillage loots what it shells
+      opts.onHit?.(t, dealt);
       if (frac === hitShare && !nearest && this.hostile(source, t)) nearest = t;
     }
     return nearest;
@@ -31753,7 +32484,11 @@ export class SimWorld {
         ? ({ id: p.sourceId, owner: p.sourceOwner, team: p.sourceTeam ?? p.sourceOwner, neutralPassive: false } as SimUnit)
         : undefined);
     if (!source) return;
-    this.burstRings(p, a, source, struck.x, struck.y, hitShare, { skipId: struck.id });
+    // The Frost Wyrm's breath chills everybody its burst reaches, not only the body it was breathed at
+    // (tools/abilities-lab C 749: all four footmen wore `Bfro`).
+    const shooter = this.units.get(p.sourceId);
+    const chill = p.orb?.def.code === "Afrb" ? (t: SimUnit, dealt: number): void => this.applyOrbEffect(shooter, t, p.orb, dealt, dealt > 0, true) : undefined;
+    this.burstRings(p, a, source, struck.x, struck.y, hitShare, { skipId: struck.id, onHit: chill });
     if (a.targets.includes("tree")) {
       this.shellTrees(struck.x, struck.y, Math.max(a.quarter, a.half, a.full), (gap) => p.damage * hitShare * ringShare(a, gap));
     }
@@ -31915,7 +32650,7 @@ export class SimWorld {
    *  field on the ground (Burning Oil, Flame Strike), a wave of one that is falling? */
   private blowsPending(id: number): boolean {
     for (const q of this.projectiles.values()) if (q.sourceId === id) return true;
-    return this.spellFields.some((f) => f.casterId === id) || this.waveImpacts.some((w) => w.casterId === id);
+    return this.spellFields.some((f) => f.casterId === id) || this.waveImpacts.some((w) => w.casterId === id) || this.falls.some((f) => f.sourceId === id);
   }
 
   /** Let go of a `missileCasters` entry once nothing of its unit's is left to land. */
@@ -32611,8 +33346,8 @@ export class SimWorld {
    * (UndeadAbilityStrings [AUfu] Ubertip; its buff's own, "melee units that attack it will
    * have their movement speed and attack rate reduced for a short duration").
    *
-   * Called from dealDamage alone, which is the melee blow — a missile never passes through it,
-   * so "melee" needs no test here. The striker takes the generic Slowed buff (`Bfro`, the row
+   * Called from dealDamage alone, and there for a melee weapon only: a missile never passes through
+   * it, but a Rifleman's instant shot does. The striker takes the generic Slowed buff (`Bfro`, the row
    * the creep Frost Armors name beside `BUfa` in their `BuffID`; Liquipedia's Slowed card lists
    * Frost Armor among its sources) at the engine's own frost magnitudes — the ability's Data
    * columns are its armour and nothing else — for the ROW's `Dur`/`HeroDur`: 4 s on the Lich's,
@@ -32699,9 +33434,10 @@ export class SimWorld {
       if (attacker.hp > before && attacker.lifestealArt)
         this.spellEffects.push({ art: attacker.lifestealArt, x: attacker.x, y: attacker.y, targetId: attacker.id, z: 0 });
     }
-    // Thorns Aura: the target returns a fraction of the damage to the attacker.
+    // Thorns Aura: the target returns a fraction of the damage to the attacker — a MELEE one: a
+    // Rifleman, whose bullet lands here too, takes nothing back (tools/abilities-lab C 741, 744).
     this.blowKind = "thorns";
-    if (target.thorns > 0 && dealt > 0) this.landDamage(attacker, dealt * target.thorns, target.id, false);
+    if (target.thorns > 0 && dealt > 0 && !w.ranged) this.landDamage(attacker, swing * target.thorns, target.id, false); // a share of the swing, before armour (tools/abilities-lab C 741, 744)
     // Spiked Barricades (`Rosp`): "Surrounds Orc buildings with spikes that damage enemy melee
     // attackers" — the flat `rspi` per blow plus 1.31's `rspp` share of the blow itself. A
     // building still going up has no spikes yet, and `[Aspi] targs1 = enemy`.
@@ -32712,13 +33448,13 @@ export class SimWorld {
       if (back > 0) this.landDamage(attacker, back, target.id, false);
     }
     this.blowKind = "on-hit";
-    if (dealt > 0) this.applyFrostArmorChill(attacker, target); // Frost Armor: the struck shield slows the striker
+    if (dealt > 0 && !w.ranged) this.applyFrostArmorChill(attacker, target); // Frost Armor: the struck shield "slows melee units that attack it"
     this.blowKind = "pulverize";
     // Rolled when the swing began (see engage). A swing that missed still shakes the ground, for
     // nothing ("Everything about Misses", 4:13).
     if (attacker.swingPulverize && (dealt > 0 || this.blowMissed)) this.applyPulverize(attacker, target, dealt <= 0);
     this.blowKind = "orb";
-    this.applyOrbEffect(attacker, target, orb, dealt, connected); // the one orb this swing carried
+    this.applyOrbEffect(attacker, target, orb, dealt, connected, w.ranged); // the one orb this swing carried
     this.blowKind = "on-hit";
     this.applyStrikePassives(attacker, target, w.attackType); // War Club's strikes, Freezing Breath
     this.applyPillage(attacker, target, dealt); // Pillage: gold off a struck enemy building
@@ -33108,7 +33844,7 @@ export class SimWorld {
   /** Run a resolved orb's on-hit effect. `dealt` is the damage the blow itself did (0 if it
    *  was absorbed or the target was immune) — an orb whose effect is a share of the hit
    *  needs it, and every orb needs to know the blow actually connected. */
-  private applyOrbEffect(attacker: SimUnit | undefined, target: SimUnit, orb: ResolvedOrb | null | undefined, dealt: number, connected = dealt > 0): void {
+  private applyOrbEffect(attacker: SimUnit | undefined, target: SimUnit, orb: ResolvedOrb | null | undefined, dealt: number, connected = dealt > 0, byMissile = false): void {
     try {
       if (!attacker || !orb || target.hp <= 0) return;
       // A blow that did not connect carries nothing: "Missing an Attack does not trigger the
@@ -33119,8 +33855,8 @@ export class SimWorld {
       // damage to 0 does not stop on-hit effects (Envenomed Weapons still poisons)" (Hive "Game
       // & Editor — Facts Megathread", fact 36) — `connected` (attackConnected) says which.
       if (!connected) return;
-      this.runOrbPart(attacker, target, orb, dealt);
-      for (const part of orb.extra ?? []) this.runOrbPart(attacker, target, part, dealt);
+      this.runOrbPart(attacker, target, orb, dealt, undefined, byMissile);
+      for (const part of orb.extra ?? []) this.runOrbPart(attacker, target, part, dealt, undefined, byMissile);
     } finally {
       this.arrowBlow = null; // the blow is over: its arrow either killed or is now a mark
     }
@@ -33137,7 +33873,7 @@ export class SimWorld {
 
   /** `chain` is the ids of the orbs already running on this blow, outermost first — see the
    *  `AIsb` case, the one place an orb runs another. */
-  private runOrbPart(attacker: SimUnit, target: SimUnit, orb: ResolvedOrb, dealt: number, chain?: readonly string[]): void {
+  private runOrbPart(attacker: SimUnit, target: SimUnit, orb: ResolvedOrb, dealt: number, chain?: readonly string[], byMissile = false): void {
     // `rank` is the attacker's OWN level of the orb: every buff this blow lays is read off that
     // rank's BuffID, never level 1's — a map may give each level a different buff list, and Test
     // of Balance v1.24 empties level 1's on its Envenomed Spears (`A0HH`…`A0HN`, `abuf[1]=`)
@@ -33236,7 +33972,7 @@ export class SimWorld {
         if (extra > 0) this.landDamage(target, extra, attacker.id, false);
         // `Poa5` is its Stacking Types column (0 — nothing stacks), one place further along
         // than the poison family's, because Poison Arrows carries an Extra Damage column too.
-        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 1, 1), this.dataOf(lvl, 2), this.dataOf(lvl, 3), this.dataOf(lvl, 4));
+        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 1, 1), this.dataOf(lvl, 2), this.dataOf(lvl, 3), byMissile, this.dataOf(lvl, 4));
         break;
       }
       // --- Poison (Slow Poison, Envenomed Spears, Poison Sting, Orb of Venom's half).
@@ -33246,12 +33982,12 @@ export class SimWorld {
       //   Spo2 = "Movement Speed Factor", Spo3 = "Attack Speed Factor"   (Aspo)
       //   Poi2 = "Attack Speed Factor",   Poi3 = "Movement Speed Factor" (Apoi/Apo2/Aven)
       case "Aspo":
-        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 0), this.dataOf(lvl, 2), this.dataOf(lvl, 1), this.dataOf(lvl, 3));
+        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 0), this.dataOf(lvl, 2), this.dataOf(lvl, 1), byMissile, this.dataOf(lvl, 3));
         break;
       case "Apoi":
       case "Apo2":
       case "Aven":
-        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 0), this.dataOf(lvl, 1), this.dataOf(lvl, 2), this.dataOf(lvl, 3));
+        this.applyPoison(attacker, target, def, rank, dur, this.dataOf(lvl, 0), this.dataOf(lvl, 1), this.dataOf(lvl, 2), byMissile, this.dataOf(lvl, 3));
         break;
       // --- Feedback (Spell Breaker, Arcane Tower): burn up to `DataA` mana from a unit or
       // `DataC` from a hero, and deal that much damage times the matching Damage Ratio
@@ -33349,7 +34085,7 @@ export class SimWorld {
         // blow, so an orb already on the chain does nothing more (issue #406).
         if (isOrbCode(effect.code)) {
           const seen = chain ?? [def.id];
-          if (!seen.includes(effect.id)) this.runOrbPart(attacker, target, this.orbOf(effect, 1), dealt, [...seen, effect.id]);
+          if (!seen.includes(effect.id)) this.runOrbPart(attacker, target, this.orbOf(effect, 1), dealt, [...seen, effect.id], byMissile);
         } else this.applySpellEffect(effect.code, 1, attacker, { targetId: target.id, x: target.x, y: target.y, orb: true }, effect);
         break;
       }
@@ -33434,10 +34170,14 @@ export class SimWorld {
    * Abolish Magic, Dispel Magic, Purge and Devour Magic leave it running, and the dispel
    * autocast does not spend mana on a poisoned ally (`survivesDispel`, sim/spells.ts).
    */
-  private applyPoison(attacker: SimUnit, target: SimUnit, def: AbilityDef, rank: number, dur: number, dps: number, attackFactor: number, moveFactor: number, stack = 0): void {
+  private applyPoison(attacker: SimUnit, target: SimUnit, def: AbilityDef, rank: number, dur: number, dps: number, attackFactor: number, moveFactor: number, byMissile: boolean, stack = 0): void {
     const t = dur || 5;
     const group = `poison-${def.code}` + (stack & STACK_DAMAGE ? `-${attacker.id}` : "");
     const worn = this.buffArtOf(def, rank); // the ATTACKER's rank's buff row (see runOrbPart)
+    // A poison's row lists two buffs (`Bspo,Bssd`), told apart by their EditorSuffix, "(Non-stacking)"
+    // and "(Stacking)", with one art between them: a MISSILE lays the first and a sword the second,
+    // and Poison Arrows always the second (the 1.30.4 client, tools/items-lab E 534, H 740…847).
+    if (def.code === "AEpa" || !byMissile) worn.buffId = def.levelData[rank - 1]?.buffs?.[1] ?? worn.buffId;
     // …and where a map blanked THAT rank's list, the row another rank of the same ability names:
     // Test of Balance v1.24 clears level 1's alone on its seven Envenomed Spears, so a hero's first
     // rank poisoned with a bare Status line. The map's own 1.57 fills level 1 in with the same
@@ -33751,7 +34491,7 @@ export class SimWorld {
    *  and the armour VALUE. Shared by the swing and by BASH's own hit (bashHit), which rides the
    *  same weapon and so is graded the same way. */
   private attackScale(amount: number, target: SimUnit, attacker: SimUnit | undefined, attackType: AttackType, damageType: number): number {
-    const raising = !!target.building && target.building.constructionLeft > 0;
+    const raising = !!target.building && target.building.constructionLeft > 0 && !target.building.tiny;
     let typeMult = damageMultiplier(attackType, raising ? ArmorType.Unknown : target.armorType);
     // Banished (ethereal) targets take a SECOND multiplier by the attacker's type:
     // 0 for every physical type (immune to melee/pierce/siege) and ×1.66 from
@@ -34302,7 +35042,7 @@ export class SimWorld {
     if (o.radius <= 0 || o.seconds <= 0) return;
     this.itemReveals.push({
       x: o.x, y: o.y, radius: o.radius, owner, team, timeLeft: o.seconds,
-      detect: !!o.detect, unitId: o.follow ?? 0, untilBuffGone: o.untilBuffGone ?? "", delay: Math.max(0, o.delay ?? 0),
+      detect: !!o.detect, unitId: o.follow ?? 0, untilBuffGone: o.untilBuffGone ?? "", delay: Math.max(0, o.delay ?? 0), wake: DETECT_WAKE,
       perch: o.perch ?? 0,
     });
   }
@@ -34343,6 +35083,7 @@ export class SimWorld {
   private tickItemReveals(dt: number): void {
     for (let i = this.itemReveals.length - 1; i >= 0; i--) {
       const r = this.itemReveals[i];
+      if (r.wake > 0) r.wake -= dt;
       if (r.delay > 0) { // still in the air — its own clock has not started
         r.delay -= dt;
         continue;
@@ -34757,6 +35498,10 @@ export class SimWorld {
    * form row like any other — DataA `hphx`, `UnitID1` `hpxe`, `HeroDur1` 10 — so it is the same unit
    * changing shape: the egg stands with hit points of its own, hatches when the clock runs out
    * (tickAltForm), and dies for good if it is broken first.
+   *
+   * It lies DEAD for a second in between, DataC and DataD of half a second each: gone at 6.00, an egg
+   * at 7.0, a Phoenix again at 17.0 (tools/abilities-lab K 1877, C 691). The same window a
+   * reincarnating unit lies down for (goDown), and the egg is what gets up.
    */
   private tryEgg(u: SimUnit): boolean {
     if (u.hp > 0 || u.isIllusion) return false;
@@ -34764,13 +35509,22 @@ export class SimWorld {
     const def = ab && this.abilityDefOf(ab);
     const lvl = def?.levelData[0];
     if (!ab || !def || !lvl || lvl.dataStr[0] !== u.typeId || !this.unitReg?.get(lvl.summon)) return false;
-    u.buffs = [];
-    this.cancelSwing(u);
     this.stop(u.id);
-    u.hp = 1; // alive to change shape
-    if (!this.morphToggle(u, def, ab.level)) { u.hp = 0; return false; }
-    u.hp = u.maxHp;
+    this.goDown(u, def, this.dataOf(lvl, 2, 0.5) + this.dataOf(lvl, 3, 0.5), 0, -1);
+    if (u.reviveT <= 0) { this.layEgg(u, def); return true; }
+    u.egg = def.id;
+    this.noteForm(u, def.id, ["channel", "cast", "effect"]);
     return true;
+  }
+
+  /** …and the egg itself, where the Phoenix fell. */
+  private layEgg(u: SimUnit, def: AbilityDef): void {
+    if (this.morphToggle(u, def, 1)) u.hp = u.maxHp;
+  }
+
+  /** A form nobody pressed, told to the script as the cast it is there (SPELL_*). */
+  private noteForm(u: SimUnit, abilityId: string, phases: SpellPhase[]): void {
+    for (const phase of phases) this.noteSpell(u, { abilityId, targetId: 0, x: u.x, y: u.y }, phase);
   }
 
   private tryReincarnate(u: SimUnit): boolean {
@@ -34863,6 +35617,11 @@ export class SimWorld {
     if (u.reviveMana === -2) u.mana = u.maxMana;
     else if (u.reviveMana >= 0) u.mana = Math.min(u.maxMana, u.reviveMana);
     this.recomputeStats(u);
+    const egg = u.egg ? this.abilities?.get(u.egg) : undefined;
+    u.egg = undefined;
+    if (!egg) return;
+    this.noteForm(u, egg.id, ["endcast"]);
+    this.layEgg(u, egg);
   }
 
   /** Count a reincarnation down; the unit stands up when it runs out. */
@@ -34912,9 +35671,25 @@ export class SimWorld {
    *  like the wolf had been slain when its timer merely expired), grants kill XP, and
    *  fires death triggers. A wolf cut down in a fight still goes through kill() and dies
    *  properly — deathType=0 leaves no corpse and it dissipates (MiscData DissipateTime). */
-  private unsummon(u: SimUnit): void {
+  private unsummon(u: SimUnit, killerId = 0): void {
     if (u.unsummonArt) this.spellEffects.push({ art: u.unsummonArt, x: u.x, y: u.y, targetId: 0, z: 0, sound: true });
-    this.removeUnit(u.id); // silent: no corpse, no death XP, no death trigger
+    // No corpse and no XP, but it DIES all the same: EVENT_(PLAYER_)UNIT_DEATH for a wolf sent back,
+    // an elemental out of time and an image popped alike, and its handle answers for some two
+    // seconds more (tools/abilities-lab H 1747, 1766).
+    if (this.captureDeaths) {
+      const killer = killerId ? this.killerUnit(killerId) : undefined;
+      this.deathEvents.push({ victim: eventInfo(u), killer: killer ? eventInfo(killer) : null });
+    }
+    this.noteDeadStats(u);
+    this.bodyUntil.set(u.id, this.elapsed + UNSUMMONED_LINGER);
+    this.removeUnit(u.id);
+  }
+
+  /** File what a dead unit still answers with (DeadStats). */
+  private noteDeadStats(u: SimUnit): void {
+    if (this.deadPool.size >= DEAD_POOL_SWEEP) for (const id of [...this.deadPool.keys()]) if (this.unitLeftGame(id)) this.deadPool.delete(id);
+    const h = u.isHero ? { str: u.str, agi: u.agi, int: u.int, ownStr: this.heroAttribute(u.id, "str", false), ownAgi: this.heroAttribute(u.id, "agi", false), ownInt: this.heroAttribute(u.id, "int", false) } : undefined;
+    this.deadPool.set(u.id, { maxHp: u.maxHp, mana: u.mana, maxMana: u.maxMana, speed: u.walkSpeed ?? u.speed, armor: u.armor, hero: h });
   }
 
   /** `Adda` — "AOE damage upon death": the unit detonates as it dies, damaging everything
@@ -34957,7 +35732,7 @@ export class SimWorld {
         // what a building takes of it, and it is spell damage.
         if (isOffField(t) || !this.areaEffectAffects(u.id, u.team, flags, t)) continue;
         const dmg = t.building ? amount * num(4) : amount;
-        if (dmg > 0) this.landDamage(t, dmg * this.fieldScale(t), u.id, false, "", null, dmg);
+        if (dmg > 0) this.landDamage(t, dmg * this.fieldScale(t) * (1 - armorDamageReduction(t.armor)), u.id, false, "", null, dmg);
         continue;
       }
       // Who it takes is the row's own Targets Allowed — a land mine's names `enemy` and no friend, so its
@@ -35135,7 +35910,7 @@ export class SimWorld {
     // enemy they had found a copy. It does grant a little XP (awardKillXp).
     if (u.isIllusion) {
       this.awardKillXp(u, killerId);
-      this.unsummon(u);
+      this.unsummon(u, killerId);
       return;
     }
     // Reincarnation (Tauren Chieftain / Elder Sage, AOre): a fatal blow instead
@@ -35152,6 +35927,12 @@ export class SimWorld {
     }
     if (this.tryReincarnate(u)) return;
     if (this.tryEgg(u)) return;
+    // The spell it dies in the middle of is over, and the script hears so before it hears of the
+    // death (SPELL_ENDCAST; tools/abilities-lab D, "then his death").
+    if (u.portalLeft > 0) this.endTeleport(u);
+    this.clearCast(u);
+    if (u.forming?.pc) this.noteSpell(u, u.forming.pc, "endcast");
+    u.forming = undefined;
     // A DENY: this unit was killed by its own side. WC3 marks it with a bare "!" floating up
     // from the body in the colour of the player who owned it — the tell that the kill was
     // taken away from the enemy rather than earned by them, and the only feedback the engine
@@ -35226,7 +36007,7 @@ export class SimWorld {
     // kill ("Everything about Experience", 10:58).
     if (u.devouring > 0) {
       const prey = this.units.get(u.devouring);
-      u.devouring = 0;
+      this.emptyBelly(u);
       if (prey && prey.hp > 0) {
         if (u.id === this.lostWithHold) this.kill(prey, killerId);
         else this.freePrey(prey, u);
@@ -35234,7 +36015,7 @@ export class SimWorld {
     }
     if (u.devouredBy > 0) {
       const kodo = this.units.get(u.devouredBy);
-      if (kodo) kodo.devouring = 0;
+      if (kodo) this.emptyBelly(kodo);
     }
     // A garrisoned peon dying by any other path leaves its host's roster + rescales it.
     if (u.garrisonHost) {
@@ -35326,8 +36107,7 @@ export class SimWorld {
     // A shot already loosed lands as its shooter's (missileCasters), whatever has become of it.
     // …and a field he laid burns on as his.
     if (this.blowsPending(u.id)) this.missileCasters.set(u.id, u);
-    if (this.deadPool.size >= DEAD_POOL_SWEEP) for (const id of [...this.deadPool.keys()]) if (this.unitLeftGame(id)) this.deadPool.delete(id);
-    this.deadPool.set(u.id, { maxHp: u.maxHp, mana: u.mana, maxMana: u.maxMana });
+    this.noteDeadStats(u);
     this.units.delete(u.id); // Map delete during values() iteration is safe
     this.unitsVersion++; // see unitsInOrder
     this.teleportChannels.delete(u.id); // a caster that leaves mid-teleport takes its channel with it
@@ -36230,7 +37010,12 @@ export class SimWorld {
     // A channel the script STOPPED in there is over (clearCast raised its ENDCAST); the press
     // goes on to its effect and its price, and is not held a second time.
     const stillHeld = seconds > 0 && u.pendingCast === pc;
-    this.noteSpell(u, pc, "effect");
+    // A Scroll of Town Portal's five seconds are its CASTING time (`Cast1`): on the 1.30.4 client the
+    // press begins the spell, and SPELL_EFFECT, SPELL_ENDCAST, USE_ITEM and the lost charge all come
+    // with the arrival. A Staff of Teleportation has its effect at the press, and ends, and is
+    // used, when the party goes (tools/items-lab B 250, I 1000).
+    const casts = ad.code === "AItp" && (lvl?.castTime ?? 0) > 0;
+    if (!casts) this.noteSpell(u, pc, "effect");
     const fired = run();
     if (fired !== true) {
       if (this.spellEvents.length > mark) this.spellEvents.length = mark;
@@ -36261,6 +37046,17 @@ export class SimWorld {
     // USE_ITEM is raised AFTER the charge is spent: GetItemCharges inside a use trigger
     // reports what's left, which is what the classic "give the item its charge back to
     // make it infinite" JASS idiom relies on (SetItemCharges(GetManipulatedItem(), n+1)).
+    if (u.portalLeft > 0 && u.portalAbil === ad.id && u.portalLeft !== waited) {
+      u.portalPress = { pc, effect: casts, use: held };
+      return true;
+    }
+    // A Diamond of Summoning: its effect was at the press, its end and its use come with the party.
+    const recall = this.recalls.find((r) => r.casterId === u.id && !r.press);
+    if (recall) {
+      recall.press = { pc, use: held };
+      return true;
+    }
+    if (casts) this.noteSpell(u, pc, "effect");
     this.noteUse(u, held);
     if (stillHeld) {
       this.castStarts.push({ casterId: u.id, code: pc.code, abilityId: pc.abilityId, hold: seconds, loop: true, tx: pc.x, ty: pc.y, targetId: pc.targetId, warnArt: "" });
@@ -36395,20 +37191,18 @@ export class SimWorld {
           // …and that same choice is the icon the info panel's Status line shows: a salve's
           // BTNHealingSalve, a Clarity Potion's BTNPotionOfClarity, a Rejuvenation scroll's
           // BTNGreaterRejuvScroll — one row, one art, one name ("Regeneration").
-          // An AREA row is read off the hero's press, never off a bar: the original reads a
-          // Scroll of Regeneration with the whole party at full health and lays its buff on
-          // everybody in the circle all the same (the developer's check of the real client) —
-          // a scroll is spent BEFORE a fight, and the regeneration rides into it. Only the
-          // single-body rows below refuse a full bar.
+          // An AREA row is read off the hero's press, never off a bar: a Scroll of Regeneration read
+          // over a party at full life is spent. But it does nothing for them: whoever has nothing to
+          // regain gets no buff (the 1.30.4 client, tools/items-lab C 375). Only the single-body rows
+          // refuse the press.
           const area = (lvl?.area ?? 0) > 0;
           for (const t of targets) {
             // Nothing to restore = nothing to spend. WC3 refuses a salve or a Clarity Potion on
             // a full bar ("Already at full health.") without spending the charge.
-            if (!area) {
-              if (hp > 0 && mana <= 0 && t.hp >= t.maxHp) continue;
-              if (mana > 0 && hp <= 0 && t.mana >= t.maxMana) continue;
-              if (hp > 0 && mana > 0 && t.hp >= t.maxHp && t.mana >= t.maxMana) continue;
-            }
+            fired ||= area;
+            if (hp > 0 && mana <= 0 && t.hp >= t.maxHp) continue;
+            if (mana > 0 && hp <= 0 && t.mana >= t.maxMana) continue;
+            if (hp > 0 && mana > 0 && t.hp >= t.maxHp && t.mana >= t.maxMana) continue;
             if (hp > 0) {
               this.applyBuffInternal(t, {
                 kind: "hot", group: ITEM_REGEN_GROUP, timeLeft: seconds, sourceId: u.id,
@@ -37083,15 +37877,35 @@ export class SimWorld {
     return (def.code === "AHav" || this.isFormToggle(def)) && this.isStaffCaster(u.id);
   }
 
+  /** An order of his own takes the caster of a Mass Teleport or a staff off it (tickTownPortal). */
+  private dropTeleport(u: SimUnit): void {
+    if (u.portalLeft > 0 && !u.paused && this.isStaffCaster(u.id)) this.endTeleport(u);
+  }
+
   /** A teleport called off: nobody goes, and what was paid for it stays paid. */
   private endTeleport(u: SimUnit): void {
     const dest = u.portalDestId ? this.units.get(u.portalDestId) : undefined;
     u.portalLeft = 0;
     u.portalAbil = "";
     u.portalDestId = 0;
+    this.closePortalPress(u, false);
     this.teleportChannels.delete(u.id);
     this.recomputeStats(u);
     if (dest) this.recomputeStats(dest); // …and the destination is let go this tick, not the next
+  }
+
+  /** What a pressed scroll or staff still owes its script when the wait is over (SimUnit.portalPress);
+   *  one that took nobody anywhere only ends. */
+  private closePortalPress(u: SimUnit, arrived: boolean): void {
+    const press = u.portalPress;
+    if (!press) return;
+    u.portalPress = undefined;
+    if (arrived) {
+      if (press.effect) this.noteSpell(u, press.pc, "effect");
+      this.noteSpell(u, press.pc, "finish");
+    }
+    this.noteSpell(u, press.pc, "endcast");
+    if (arrived && press.use) this.noteUse(u, press.use);
   }
 
   /** Is `u` the DESTINATION of a teleport being channelled right now? See recomputeStats. */
@@ -37121,14 +37935,14 @@ export class SimWorld {
    *      folds into it, recomputeStats), Cyclone (`Acyc`'s `stun` half, group "cyclone"),
    *      Impale's toss (`IMPALE_AIR_GROUP`) and its landing stun, War Stomp, Storm Bolt…;
    *    · `pinned` — Ensnare, Web, Entangling Roots;
-   *    · a HEX (Hex, Polymorph) — a critter casts nothing and is held to a critter's walk;
+   *    · a SILENCE, and a HEX (Hex, Polymorph), whose critter casts nothing either;
    *    · `paused` — a script's PauseUnit;
    *    · OFF THE FIELD (`isOffField`) — swallowed by a Kodo's Devour, loaded into a transport or
    *      a burrow, inside a mine, hidden by a script. There is no body there to arrive at, and
    *      none to leave with;
    *    · dead. */
   private teleportDisabled(u: SimUnit): boolean {
-    return u.hp <= 0 || u.stunned || this.pinned(u) || u.paused || isOffField(u)
+    return u.hp <= 0 || u.stunned || u.silenced || this.pinned(u) || u.paused || isOffField(u)
       || u.buffs.some((b) => b.kind === "hex");
   }
 
@@ -37139,8 +37953,9 @@ export class SimWorld {
    *  MASS TELEPORT and the STAFF OF TELEPORTATION (`AImt`, the same `AHmt` code) are not that:
    *  their caster is a body like any other for the whole wait, and a caster that is DISABLED
    *  (`teleportDisabled`: stunned, asleep, cycloned, impaled, hexed, rooted, devoured…) is
-   *  not casting anything — the teleport is broken and nobody goes. That half is the
-   *  developer's rule; no footage shows it.
+   *  not casting anything — the teleport is broken and nobody goes. So is one whose caster is
+   *  given another order (dropTeleport): all of it on the 1.30.4 client, tools/abilities-lab
+   *  D 1126-1132.
    *
    *  Nothing done to the unit it is AIMED AT stops it, short of there being nobody left on the
    *  field to arrive at — dead, transmuted, loaded, devoured. FunnyWarcraft3's "Everything about
@@ -37162,7 +37977,8 @@ export class SimWorld {
     const ad = this.abilities?.get(u.portalAbil);
     u.portalAbil = "";
     this.teleportChannels.delete(u.id);
-    if (ad) this.resolveTeleport(u, ad);
+    const went = !!ad && this.resolveTeleport(u, ad);
+    this.closePortalPress(u, went);
     u.portalDestId = 0;
     this.recomputeStats(u); // …and it is mortal again
   }
@@ -37189,12 +38005,12 @@ export class SimWorld {
    *  show art at targeted coordinate, so don't use Effectart." `[AHmt]` adds the other half —
    *  "The targeted unit shouldn't show an effect, so there is no Targetart" — so nothing is
    *  played on the unit the Archmage aimed at beyond the shared `To`. */
-  private resolveTeleport(u: SimUnit, ad: AbilityDef): void {
+  private resolveTeleport(u: SimUnit, ad: AbilityDef): boolean {
     const dest = u.portalDestId ? this.units.get(u.portalDestId) : this.nearestHall(u.owner, u.portalX, u.portalY);
     // The scroll this channel may spend (SimUnit.portalItem) — read and let go whatever happens.
     const scroll = u.portalItem;
     u.portalItem = 0;
-    if (!dest || dest.hp <= 0) return; // the destination died during the channel — everyone stays put, the scroll too
+    if (!dest || dest.hp <= 0) return false; // the destination died during the channel — everyone stays put, the scroll too
     // …it arrives, so the scroll is used up NOW (itemTownPortal). Looked up by the item's
     // entity id rather than a slot: the slot it was pressed from is not promised to it.
     if (scroll) {
@@ -37250,6 +38066,7 @@ export class SimWorld {
       // Silent, like every other arrival: the one whoosh is the caster's departure, above.
       this.emitEffectAt(ad.specialArt, t.x, t.y, false, "birth");
     }
+    return true;
   }
 
   /** Client side: the two LIVE VIEWS the renderer polls every frame, as the authority last
@@ -37302,13 +38119,40 @@ export class SimWorld {
     const party = this.itemTeleportParty(u, ad, x, y, lvl.area || 700, this.dataOf(lvl, 0, 12))
       .filter((t) => t !== u); // the hero is the destination, not part of the party
     if (!party.length) return false;
-    for (const t of party) {
-      this.emitEffectAt(ad.targetArt, t.x, t.y, true);
-      this.teleportUnit(t, u.x, u.y);
-      this.stop(t.id);
-      this.emitEffectAt(ad.specialArt, t.x, t.y, true);
-    }
+    for (const t of party) this.emitEffectAt(ad.targetArt, t.x, t.y, true);
+    // `Hmt2` "Casting Delay" (DataB, 1): they come a second later, and nothing can touch them till
+    // they do (the 1.30.4 client, tools/items-lab B 246, K 1151).
+    this.recalls.push({ casterId: u.id, t: Math.max(0, this.dataOf(lvl, 1, 1)), ids: party.map((t) => t.id), art: ad.specialArt });
+    for (const t of party) this.recomputeStats(t);
     return true;
+  }
+
+  /** Parties on their way to a hero's Diamond of Summoning (itemRecall). */
+  private recalls: Array<{ casterId: number; t: number; ids: number[]; art: string; press?: { pc: PendingCast; use: HeldItem } }> = [];
+
+  private tickRecalls(dt: number): void {
+    for (let i = this.recalls.length - 1; i >= 0; i--) {
+      const r = this.recalls[i];
+      r.t -= dt;
+      const u = this.units.get(r.casterId);
+      const here = !!u && u.hp > 0;
+      if (here && r.t > 0) continue;
+      this.recalls.splice(i, 1);
+      for (const id of r.ids) {
+        const t = this.units.get(id);
+        if (!t || t.hp <= 0) continue;
+        if (here && !isOffField(t)) {
+          this.teleportUnit(t, u.x, u.y);
+          this.stop(t.id);
+          this.emitEffectAt(r.art, t.x, t.y, true);
+        }
+        this.recomputeStats(t);
+      }
+      if (!u || !r.press) continue;
+      if (here) this.noteSpell(u, r.press.pc, "finish");
+      this.noteSpell(u, r.press.pc, "endcast");
+      if (here) this.noteUse(u, r.press.use);
+    }
   }
 
   /**
@@ -37536,14 +38380,25 @@ export class SimWorld {
   /** Spend the item a hero's build is paid with: one charge and its cooldown, exactly as a
    *  press spends them, raised as a USE_ITEM and sounded as a cast. False — and the build is
    *  off — when that item is no longer in its pocket or is still cooling down. */
-  private payItemBuild(u: SimUnit, ib: ItemBuild): boolean {
+  private payItemBuild(u: SimUnit, ib: ItemBuild, x: number, y: number): boolean {
     const held = u.inventory[ib.slot];
     const def = held && held.id === ib.entity ? this.itemReg?.get(held.itemId) : undefined;
     if (!held || !def || held.cooldownLeft > 0) return false;
     const ad = this.itemAbilityDefOf(held.id, ib.abilityId);
+    // The cast is a whole one, and comes here: at the site and not at the press (tools/items-lab B 285).
+    const pc: PendingCast = {
+      code: "AIbl", abilityId: ib.abilityId, rank: 1, targetId: 0, x, y,
+      range: 0, castLeft: 0, auto: false, item: true, started: true, committed: true, fired: true,
+      channelLeft: 0, backLeft: 0, ended: false, resume: null,
+    };
+    this.noteSpell(u, pc, "channel");
+    this.noteSpell(u, pc, "cast");
     this.consumeItemUse(u, ib.slot, def, ad?.levelData[0]?.cooldown || 0);
     this.castFires.push({ casterId: u.id, code: "AIbl", abilityId: ib.abilityId });
+    this.noteSpell(u, pc, "effect");
     this.noteUse(u, held);
+    this.noteSpell(u, pc, "finish");
+    this.noteSpell(u, pc, "endcast");
     return true;
   }
 
@@ -37672,6 +38527,9 @@ export class SimWorld {
     const t = this.units.get(targetId);
     if (!t || !t.isHero || t.hp <= 0 || !this.hostile(u, t) || t.vanished) return false;
     if (this.soulGems.some((g) => g.heroId === t.id)) return false; // already in somebody's gem
+    // An Amulet of Spell Shield takes the gem as it takes a spell, and the gem is spent all the same
+    // (tools/items-lab E 550).
+    if (this.consumeSpellShield(u, t.id)) return true;
     this.stop(t.id);
     t.vanished = true;
     this.recomputeStats(t);
@@ -38081,6 +38939,8 @@ export class SimWorld {
       if (row && aim === "none") return true;
       if ((row?.target ?? "none") !== aim) return false;
     }
+    if (u.pauseFlag) return false;
+    if (this.holdItemWhileStunned(u, itemId, targetId, x, y)) return true;
     return this.useItem(unitId, slot, targetId, x, y);
   }
 
@@ -38193,7 +39053,12 @@ export class SimWorld {
     }
     // Hold onto the current target while it's still hostile, alive, and within
     // reach; otherwise re-scan (throttled) for the nearest in-range enemy.
-    const reach = w.range + (u.inCombat ? ATTACK_LEASH : 0);
+    //
+    // Each target is held to the slot that would hit it: a Siege Engine's ram reaches 192 and its
+    // rockets 500, and one on Hold fires them at the Gryphon overhead (tools/abilities-lab A; it used
+    // to look no farther than the ram, and knock down the Farm beside it all day).
+    const far = u.weapons.length > 1 ? Math.max(w.range, ...u.weapons.filter((x) => x.enabled).map((x) => x.range)) : w.range;
+    const leash = u.inCombat ? ATTACK_LEASH : 0;
     // A CLOAKED unit on Hold strikes nothing of its own accord — the same rule acquireRange
     // states for every other automatic path, which this one never asked. It matters most for
     // Hide (`Ashm`, and the Cloak of Shadows' copy of it): the press puts the unit on Hold and
@@ -38203,12 +39068,14 @@ export class SimWorld {
     const cloaked = u.cloaked;
     let t = !cloaked && u.targetId !== null ? this.units.get(u.targetId) : undefined;
     if (t && !this.canAttack(u, t)) t = undefined; // nothing in hand for it (air/ground/structure)
-    if (t && (!this.hostile(u, t) || t.invulnerable || this.vanishedFrom(u, t) || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > reach || this.meleeApart(u, t))) t = undefined;
-    if (!t && !cloaked) {
+    if (t && (!this.hostile(u, t) || t.invulnerable || this.vanishedFrom(u, t) || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > (this.weaponVs(u, t)?.range ?? w.range) + leash || this.meleeApart(u, t))) t = undefined;
+    // …and a building only while there is nobody else to strike (acquireTarget's own rule).
+    if ((!t || t.building) && !cloaked) {
       u.acquireT -= dt;
       if (u.acquireT <= 0) {
         u.acquireT = this.acquireRearm(u);
-        t = this.acquireTarget(u, w.range, true) ?? undefined; // striking distance only
+        const found = this.acquireTarget(u, far, true); // striking distance only
+        if (!t || (found && !found.building)) t = found ?? undefined;
       }
     }
     if (t) {
@@ -38263,6 +39130,11 @@ export class SimWorld {
       if (strikeOnly && this.meleeApart(u, t)) continue;
       const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
       if (dz > 0 && gap < dz) continue;
+      if (strikeOnly && u.weapons.length > 1) {
+        // …with the slot that hits THIS body, not with the longer one beside it.
+        const slot = this.weaponVs(u, t);
+        if (slot && gap > slot.range + (slot.ranged ? 0 : ATTACK_LEASH)) continue;
+      }
       if (t.building) {
         hallGap = gap;
         hall = t;
@@ -38347,7 +39219,7 @@ export class SimWorld {
       }
       if (best || hall) continue;
       // --- the assist half: the old assistTarget, clause for clause ---
-      if (t.team !== u.team) continue;
+      if (!this.allied(u, t)) continue;
       if (t.order !== "attack" || t.targetId === null) continue;
       const enemy = this.units.get(t.targetId);
       if (!enemy || !this.hostile(u, enemy)) continue;
@@ -38472,7 +39344,7 @@ export class SimWorld {
       // unless the script put this very unit to sleep for good (sleepAlways).
       else if (
         !u.asleep &&
-        u.order === "idle" &&
+        (u.order === "idle" || u.order === "hold") && // one a script told to hold its ground dozes off as well (tools/items-lab B 265)
         atHome &&
         (always || !this.noCreepSleep.has(jassOwnerOf(u))) &&
         this.campQuiet(u)
@@ -40428,12 +41300,9 @@ export class SimWorld {
     for (const u of this.units.values()) {
       if (u.turnHeld) u.turnHeld = undefined;
       if (!u.moving || !u.path.length) continue; // parked units hold a claim but walk nowhere
-      // Still materializing: a raised Skeleton is climbing out of the ground and has no feet
-      // to walk on yet. The order switch already skips a `spawning` unit (tickUnits), but an
-      // order given DURING the birth sets `moving` and this pass would have honoured it —
-      // so a Rod of Necromancy's pair slid across the map while still half-buried. The order
-      // is kept, not refused: WC3 lets you queue one and the unit leaves the instant it is up.
-      if (u.spawning > 0) continue;
+      // Not on the field yet (an Infernal in the air): an order given meanwhile is kept, not
+      // refused, and it leaves the instant it lands.
+      if (u.arriving) continue;
       if (u.giveWay) continue; // standing still for whoever is walking round it: no step, no mend
       // Proactively reroute around units that have stopped across our path since
       // it was computed (issue #6), before we grind into them (checkStuck backstop).
@@ -41098,11 +41967,16 @@ const BEAST_FADE = 0.4;
 
 /** Cluster Rockets: seconds between two rockets, measured off 1.30.4 (SimWorld.fireSalvo). */
 const SALVO_GAP = 0.1;
+/** How long the Alchemist and the Tinker stand on after the last wave (loopingCastLength). */
+const SALVO_FOLLOW_THROUGH = 1.25;
 /** …and how many random spots each rocket's is the best spread of. Ours, fitted to the craters. */
 const SALVO_TRIES = 6;
 
+/** How long a wave's buff outlasts the next wave's arrival, so that it does not blink between two. */
+const WAVE_OVERLAP = 0.05;
+
 /** One impact of a field's wave on its way down (SimWorld.waveImpacts). */
-interface WaveImpact { code: string; t: number; x: number; y: number; area: number; struck?: number[]; damage: number; casterId: number; team: number; flags: string[]; maxDamage: number; buildingReduction: number; dot: SpellFieldInit["dot"]; stun?: SpellFieldInit["stun"]; halfRing?: SpellFieldInit["halfRing"]; pctOfMax: boolean; buildingsOnly: boolean; fellsTrees: boolean; skipEthereal?: boolean; hitArt?: string; hitAttach?: string[]; healField?: LiveSpellField }
+interface WaveImpact { code: string; t: number; x: number; y: number; area: number; only?: number; struck?: number[]; damage: number; casterId: number; team: number; flags: string[]; maxDamage: number; buildingReduction: number; dot: SpellFieldInit["dot"]; stun?: SpellFieldInit["stun"]; slow?: SpellFieldInit["slow"]; mark?: string; every?: number; armoured?: boolean; halfRing?: SpellFieldInit["halfRing"]; pctOfMax: boolean; buildingsOnly: boolean; fellsTrees: boolean; skipEthereal?: boolean; hitArt?: string; hitAttach?: string[]; healField?: LiveSpellField }
 
 type LiveSpellField = SpellFieldInit & { timer: number; done: number; team: number; flags: string[]; ox: number; oy: number };
 

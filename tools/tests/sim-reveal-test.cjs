@@ -97,7 +97,7 @@ for (const [name, d, secs, key] of [["Far Sight", AOfs, 8, "AOfs"], ["Reveal", A
 {
   const hero = unit({ id: 10, owner: 0, team: 0 });
   const walker = unit({ id: 11, owner: 1, team: 1, invisible: true, x: 400 }); // a Wind Walker in range
-  const seen = unit({ id: 12, owner: 1, team: 1, x: 300 }); // an enemy nobody needs to show
+  const seen = unit({ id: 12, owner: 1, team: 1, x: 300 }); // an enemy in plain sight
   const far = unit({ id: 13, owner: 1, team: 1, invisible: true, x: 5000 }); // out of Area1
   const ally = unit({ id: 14, owner: 2, team: 0, invisible: true, x: 200 }); // our own, melded
   const { api, log } = fakeApi([hero, walker, seen, far, ally]);
@@ -106,7 +106,7 @@ for (const [name, d, secs, key] of [["Far Sight", AOfs, 8, "AOfs"], ["Reveal", A
   check("…marks the invisible enemy inside Area1", walker.buffs.some((b) => b.kind === "dusted"), true);
   check("…with the Bdet row, 20 s, owned by the duster's team", walker.buffs[0]?.buffId === "Bdet" && walker.buffs[0]?.timeLeft === 20 && walker.buffs[0]?.value === 0, true);
   check("…and wears no model for it", walker.buffs[0]?.fx.length === 0 && walker.buffs[0]?.art === "", true);
-  check("…not a visible enemy", seen.buffs.length, 0);
+  check("…a visible enemy too: the lab saw `Bdet` on everybody in reach", seen.buffs.map((b) => b.buffId).join(), "Bdet");
   check("…not one out of range", far.buffs.length, 0);
   check("…not an ally", ally.buffs.length, 0);
   const puff = log.effects[0];
@@ -116,6 +116,7 @@ for (const [name, d, secs, key] of [["Far Sight", AOfs, 8, "AOfs"], ["Reveal", A
   // The mark is what the duster's side detects by, wherever the body goes.
   const world = new SimWorld({ width: 8, height: 8, cell: 128, blocked: new Uint8Array(64) }, 1);
   world.units.set(walker.id, walker);
+  world.units.set(10, { ...hero, owner: 0, team: 0 }); // the duster, whose mark it is
   walker.x = 9000; // walked far away from where it was dusted, and from anything that sees
   check("a dusted unit is detected by the duster's team anywhere", world.teamDetects(0, walker.x, walker.y, walker), true);
   check("…not by a third side", world.teamDetects(2, walker.x, walker.y, walker), false);
@@ -157,6 +158,8 @@ for (const [name, d, secs, detect] of [["Flare (Mortar Team)", Afla, 15, true], 
 {
   const world = new SimWorld({ width: 8, height: 8, cell: 128, blocked: new Uint8Array(64) }, 1);
   world.addItemReveal(0, 0, { x: 0, y: 0, radius: 900, seconds: 10, detect: true });
+  check("a Crystal Ball detects nothing for its first half second", world.teamDetects(0, 500, 0), false);
+  world.tickClient(0.6);
   check("inside a Crystal Ball's circle an invisible unit is detected", world.teamDetects(0, 500, 0), true);
   check("…outside it, not", world.teamDetects(0, 1500, 0), false);
 }

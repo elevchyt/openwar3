@@ -144,8 +144,8 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   dev build's `DUMP` section name the unit that parted). Two rules keep it exact and both were
   found by it: the world does not STEP until the loading screen lifts (held from the moment `loadMap` makes it), and
   NOTHING in the sim may come into existence when a MODEL arrives — a foundation, a summon, a mine
-  is made on its step (`spawnUnitNow`) and its body streams in behind; a fact the sim still takes
-  from a model (a summon's spawn lock) is carried in the file as an input. A map's own `.ai` script
+  is made on its step (`spawnUnitNow`) and its body streams in behind, and no fact of the sim's
+  comes off a model (a summon acts from the step it exists on). A map's own `.ai` script
   is part of the map and RUNS on playback. A seek BACK loads the nearest KEYFRAME the replay took
 of itself (a saved game every thirty game seconds, `src/game/replayKeyframes.ts`) and races
 the rest — taken only at a step's END and never with a path search in flight, or the keyframe
@@ -212,12 +212,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   round-by-match grid or left empty for a random one), Computer+ by default, at a Sim Speed, and writes each one's replay, match log, per-blow
   `.combat.log` and script report into a folder the user picks; `--headless-batch batch.json
   --out dir` is the same with no window (exit 0/1/2). The runner is plain Node and tested without
-  Electron. Same-seed runs with computer players are identical and replay clean, because of three
+  Electron. Same-seed runs with computer players are identical and replay clean, because of two
   rules that hold everywhere: the world is HELD from the moment `loadMap` makes it (a frame in
   the setup gap used to step it once, so step zero and every acquire scan's phase came out one
-  step late); the unit table is sorted by id when the hold lifts (`sortUnitsById`); and a
-  headless world waits for a summon's body before it steps again (`bodiesOwed`), because the
-  spawn lock is still read off the model. 64-bit only, about 1.4 GB per match.
+  step late), and the unit table is sorted by id when the hold lifts (`sortUnitsById`). 64-bit only, about 1.4 GB per match.
 - **Direct links:** read [`docs/multiplayer.md`](docs/multiplayer.md) "Direct links (WebRTC)"
   before touching [`src/net/directLink.ts`](src/net/directLink.ts) or `matchLinkFrom`. In a match
   each client opens ONE ordered, reliable `RTCDataChannel` to the host and the relay is left
@@ -611,6 +609,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   map that plays every item on the original client and in ours and compares the two; its "What it
   showed" is the list of rules read there (the Amulet of Spell Shield is a clock on the HERO, the
   LOWEST orb slot wins, a pouring potion ends at any attack but only at a spell of 20 or more).
+  An ABILITY has the same: [`tools/abilities-lab/`](tools/abilities-lab/README.md), 2039 scenes on the
+  engine both share ([`tools/scene-lab/`](tools/scene-lab/README.md)). Read its "What it showed" before
+  changing a cast's order of events, whom a spell takes, what ends a channel or what a summon is.
 - **Who an ability may be aimed at** has ONE door: `SimWorld.targetError`. It reads the row's
   `targs1` (`src/sim/targeting.ts`: kind + allegiance) and then
   [`TARGET_RULES`](src/sim/targetRules.ts) — the rules no flag list can state (a mana pool, an

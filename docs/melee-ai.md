@@ -470,6 +470,12 @@ What the engine itself does for a script-less computer is only described by play
 
 ### Campaign chapters
 
+A computer NO script ever gives an AI still casts (`RtsController.seatIdleCasters`): on 1.30.4 its Blood
+Mage threw Storm Bolts, Silences and Sleeps at whoever came near and kept its friendly autocasts up, with
+`StartMeleeAI` never called (`tools/abilities-lab` D, F, G). Ours is a caster and nothing else: it builds,
+trains and marches nothing, and an AI seated later in the match replaces it. Which of its spells the
+client picks was only partly read.
+
 A chapter seats its computers the same way: `StartCampaignAI(Player(1), "o03_blue.ai")` (30 of
 the RoC/TFT chapters) or, in several Frozen Throne chapters, `StartMeleeAI(Player(2),
 "h02x03.ai")` (HumanX02). Both reach `startMeleeAIFor` and the same runner; the 207 files live

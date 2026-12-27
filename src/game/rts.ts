@@ -1439,6 +1439,20 @@ export class RtsController {
     return best;
   }
 
+  /**
+   * The computers of a custom map that no script ever gives an AI. Their units still CAST, and
+   * need no autocast switched on for it: with `StartMeleeAI` never called, a computer's Blood Mage
+   * on 1.30.4 threw Storm Bolts, Silences and Sleeps at whoever came near and kept Frost Armor,
+   * Bloodlust, Inner Fire and Spirit Link on its own (tools/abilities-lab D, F, G). A seat whose
+   * AI comes later in the match loses this one to it (ScriptAi.add).
+   */
+  seatIdleCasters(isComputer: (player: number) => boolean): void {
+    for (const player of this.aiPlayers) {
+      if (!isComputer(player) || this.aiSeatLog.some(([p]) => p === player) || this.warChasers?.has(player)) continue;
+      this.scriptAi?.addCaster(player, true);
+    }
+  }
+
   startMeleeAIFor(player: number, script: string): void {
     // Every seat a script asks for is written down IN ORDER: a saved game (docs/save-games.md)
     // seats the same computers on the same scripts before it writes their brains back over them,
@@ -1446,6 +1460,7 @@ export class RtsController {
     this.aiSeatLog.push([player, script]);
     const seat = this.meleeSeats.get(player) ?? this.unseatedComputer(player);
     if (!this.meleeAi) return;
+    this.scriptAi?.dropCaster(player); // whatever it gets below casts for it (seatIdleCasters)
     if (!seat) {
       // Nothing of its on the map yet, so no town to seat an AI at — but a wave map may well say
       // `StartMeleeAI(p, "")` before it makes its first enemy, and those still cast.
@@ -6692,12 +6707,6 @@ export class RtsController {
           continue; // don't run the normal animation picker while it rises
         }
       }
-      // A materializing summon holds its birth clip (sim `spawning`) — don't let
-      // the picker override it until it can act.
-      if (u.spawning > 0) {
-        setAnimRate(e, 1);
-        continue;
-      }
       // Hold a cast animation so the throw/slam/spell gesture (or a looped channel)
       // plays out instead of being overwritten by the stand/attack picker. But drop
       // the hold the instant the unit is interrupted — a new order, or it starts
@@ -6719,7 +6728,10 @@ export class RtsController {
         // unit stays IDLE: any order (a cast in place, a harvest, an attack), a fight or a chop
         // ends it as surely as a walk — a unit told to "stand work" and then attacked swings back.
         const scriptLoop = e.castAnimT > SCRIPT_LOOP_HOLD / 2;
-        const leftIdle = scriptLoop && ((u.order !== "idle" && u.order !== "hold") || u.inCombat || u.working);
+        // …and a Birth clip gives way to the first blow or spell: a summon acts from the step it
+        // exists on, its body half out of the ground or not.
+        const leftIdle = (scriptLoop && ((u.order !== "idle" && u.order !== "hold") || u.inCombat || u.working))
+          || (e.curSeq === e.birthSeq && (u.inCombat || u.order === "cast"));
         if (e.castAnimSticky || ((u.order === "cast" || e.castAnimHeld) && !u.moving && !leftIdle)) {
           setAnimRate(e, 1); // a cast gesture plays at its authored rate, unhasted
           if (e.spin) this.tickSpinSound(e, u, dt);
@@ -7727,22 +7739,21 @@ export class RtsController {
     e.castAnimHeld = true; // hold while it stands there; a walk order drops it at once
   }
 
-  /** A summoned/raised unit materializes: play its birth clip and lock it out of
-   *  acting (sim `spawning`) until the clip finishes. No birth clip → acts at once. */
-  beginSummonBirth(simId: number, lock = true): number | null {
+  /** A summoned/raised unit materializes: play its Birth clip, held while it stands there. It is
+   *  only a picture: the unit walks, swings and casts from the step it exists on, and the clip
+   *  gives way when it does (SimUnit.spawning). */
+  beginSummonBirth(simId: number): void {
     const e = this.byId.get(simId);
     const u = this.sim.units.get(simId);
-    if (!e || !u || e.birthSeq < 0) return null;
+    if (!e || !u || e.birthSeq < 0) return;
     const durMs = e.birthEnd - e.birthStart;
-    // The SPAWN LOCK — sim state read off the model. Not written while a replay is watched
-    // (`lock` false): the file says when it landed and how long it was (game/replay.ts).
-    const secs = durMs > 0 ? durMs / 1000 : 1;
-    if (lock) u.spawning = secs;
+    e.castAnimT = durMs > 0 ? durMs / 1000 : 1;
+    e.castAnimSticky = false;
+    e.castAnimHeld = true;
     e.unit.instance.setSequence(e.birthSeq);
     e.unit.instance.setSequenceLoopMode(SequenceLoopMode.ModelDefined);
     e.unit.state = WidgetState.WALK; // keep the picker from auto-standing over the birth clip
     e.curSeq = e.birthSeq;
-    return secs;
   }
 
   /** Left-click a unit selects it. Clicking empty ground does NOT deselect (WC3
@@ -10771,6 +10782,7 @@ export class RtsController {
         return { x: o.x, y: o.y, z: this.heightAt(o.x, o.y) };
       case "hold":
       case "stop":
+      case "useitem":
       case "returnresources":
         return null; // none of these has a destination/target to draw a marker for — the
         // depot a Return Goods walks to is picked at the moment it runs, not at the click

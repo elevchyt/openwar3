@@ -120,7 +120,8 @@ const RALLY_KINDS: ReadonlySet<string> = new Set(["none", "point", "mine", "tree
  * price it was paid and whether it was paid at all, `repair` its own rates: sent from the wire,
  * either would let a client set them — a free building, a repair at no cost. The intent-only
  * `build` and `repair` COMMANDS are how a client asks for both, and the authority builds these
- * orders itself. They are the two ORDER_SHAPES leaves out.
+ * orders itself. They are two that ORDER_SHAPES leaves out; `useitem` is the third, a press only a
+ * script makes and only the sim keeps.
  */
 
 /** An ability/unit/item id or code. Generous — a map's own ids are four characters. */
@@ -133,7 +134,7 @@ const isId = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >
  *  "attackmove", x: "a" }` or one with no coordinates at all put a string and NaN into the
  *  authoritative sim, and a kind nobody knows sat in the unit's queue. Ids are "int" and not
  *  "id": a node or a body the sim does not know is refused where it is looked up. */
-const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" }> as O["kind"]]: ShapeOf<O, "kind"> } = {
+const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" | "useitem" }> as O["kind"]]: ShapeOf<O, "kind"> } = {
   move: { x: "num", y: "num", targetId: "int?" },
   attackmove: { x: "num", y: "num" },
   patrol: { x: "num", y: "num" },

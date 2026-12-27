@@ -283,7 +283,7 @@ console.log("\nautoharvestgold / autoharvestlumber: a worker sent to find its ow
 {
   const { Authority } = require(join(REPO, ".sim-build", "src", "game", "authority.js"));
   const w3 = new SimWorld(grid, 1, { get: () => undefined });
-  const auth = new Authority(w3, { get: () => undefined }, {}, { builds: () => [] }, {});
+  const auth = new Authority(w3, { get: () => undefined }, { all: () => [], get: () => undefined }, { builds: () => [] }, {});
   const u = worker({ owner: 0 });
   world.units.delete(u.id);
   w3.units.set(u.id, u);

@@ -434,7 +434,7 @@ function druid(id, typeId = "edoc") {
 
   check("the statue becomes a Destroyer", [world.morphToggle(u, ABILS.Aave), u.typeId], [true, "ubsp"]);
   check("…for the difference in price", [stash.gold, stash.lumber], [400, 450]);
-  check("…locked through Cast1 + Dur1 (the 2s Morph clip)", Math.round(u.morphT * 100) / 100, 2.1);
+  check("…locked through Dur1, which Cast1 is no part of", Math.round(u.morphT * 100) / 100, 1.1);
   check("…with the Destroyer's starting mana, not a share of the statue's", u.mana, 0);
   check("…at the same share of its life", Math.round(u.hp), 425);
   check("…still on the ground while it changes shape", [u.flying, u.flyHeight], [false, 0]);
@@ -506,14 +506,24 @@ function druid(id, typeId = "edoc") {
   check("a Gargoyle off the blight regenerates nothing (its 2 is blight-only)", u.hpRegen, 0);
 
   check("Stone Form is allowed", world.castUseError(u.id, "Astn"), null);
-  check("the Gargoyle turns to stone", [world.morphToggle(u, ABILS.Astn), u.typeId], [true, "ugrm"]);
+  // The 1.30.4 client (tools/abilities-lab I): immune and rid of the debuff at the press, the statue
+  // itself at the end of DataD1 + Dur1.
+  check("the Gargoyle begins to turn to stone", [world.morphToggle(u, ABILS.Astn), u.typeId], [true, "ugar"]);
+  check("…immune to spells from the press on", u.magicImmune, true);
+  check("…having shed the enemy's debuff and kept its own side's buff, there and then", u.buffs.filter((b) => b.group === "haze" || b.group === "lust").map((b) => b.group), ["lust"]);
   check("…and is a GROUND unit the instant it does (Immediate Landing)", [u.flying, u.radius], [false, 32]);
   check("…though it is still up where it was, to sink", u.flyHeight, 240);
   world.tickAltitude(u, 0.25);
   check("…over DataC1's half second (half way in a quarter)", u.flyHeight, 120);
   world.tickAltitude(u, 0.3);
   check("…and down", [u.flyHeight, u.altitudeShift], [0, null]);
-  check("…locked through Cast1 + Dur1", Math.round(u.morphT * 100) / 100, 1.2);
+  check("…locked through DataD1's landing and Dur1", Math.round(u.morphT * 100) / 100, 1);
+  check("…but not while it is still turning to stone (the morph lock)", world.castUseError(u.id, "Astn"), world.constructor.SILENT_REFUSAL);
+  world.tickMorphLock(u, 0.5);
+  check("…still a Gargoyle half way through", u.typeId, "ugar");
+  world.tickMorphLock(u, 0.5);
+  check("…and a statue at the end of it", [u.typeId, u.morphT, u.forming], ["ugrm", 0, undefined]);
+  world.recomputeStats(u);
   check("…the statue's armour", u.armor, 15);
   check("…unable to move or attack", [u.speed, u.weapon], [0, null]);
   check("…immune to spells (ugrm's ACmi)", u.magicImmune, true);
@@ -523,12 +533,10 @@ function druid(id, typeId = "edoc") {
   // Pressing it starts the 30 seconds; the way back does not wait for them.
   u.abilities[0].cooldownLeft = 30;
   check("leaving Stone Form is a way back (leavesForm)", leavesForm(u.typeId, ABILS.Astn), true);
-  check("…but not while it is still turning to stone (the morph lock)", world.castUseError(u.id, "Astn"), world.constructor.SILENT_REFUSAL);
-  u.morphT = 0;
   check("…and once it is a statue, allowed while the cooldown runs", world.castUseError(u.id, "Astn"), null);
   check("the statue takes wing again", [world.morphToggle(u, ABILS.Astn), u.typeId], [true, "ugar"]);
   check("…still on the ground while it changes shape", [u.flying, u.flyHeight], [false, 0]);
-  u.morphT = 0;
+  world.tickMorphLock(u, 5);
   world.tickAltitude(u, 0.25);
   check("…then a flyer with its own collision, climbing", [u.flying, u.radius, u.flyHeight], [true, 8, 120]);
   check("…no longer immune, nor regenerating off the blight", [u.magicImmune, u.hpRegen], [false, 0]);
@@ -558,17 +566,18 @@ function druid(id, typeId = "edoc") {
   // …in the sim's own order: the landing's clock is read BEFORE the tick's altitude step, so
   // the last bit of the fall has to be finished there or the druid appears off the ground.
   world.tickLandingMorph(u, 0.5);
-  check("on the ground, it becomes the druid", [u.flyHeight, u.typeId, u.flying, u.radius], [0, "edot", false, 16]);
-  check("…locked through Cast1 + Dur1 from there", Math.round(u.morphT * 100) / 100, 1.65);
-  check("…with nothing left pending", [u.landingMorph, u.altFormAbil, u.altModel], [null, "", false]);
+  check("on the ground, it begins to change", [u.flyHeight, u.typeId, u.altModel], [0, "edtm", false]);
+  check("…locked through Dur1 from there", Math.round(u.morphT * 100) / 100, 0.6);
+  world.tickMorphLock(u, 0.6);
+  check("…and at the end of it is the druid", [u.typeId, u.flying, u.radius], ["edot", false, 16]);
+  check("…with nothing left pending", [u.landingMorph, u.altFormAbil, u.altModel, u.forming], [null, "", false, undefined]);
 
   // Taking off is Immediate: the druid is a crow on the press, and climbs once the change is over.
-  u.morphT = 0;
   check("the druid takes Storm Crow Form at once", [world.morphToggle(u, ABILS.Arav), u.typeId, u.landingMorph], [true, "edtm", null]);
   check("…still on the ground while it changes shape", [u.flying, u.flyHeight], [false, 0]);
 
   // A crow that dies on the way down never lands as a druid.
-  u.morphT = 0;
+  world.tickMorphLock(u, 5);
   Object.assign(u, { flying: true, flyHeight: 240, altitudeShift: null, footprint: 0 });
   world.morphToggle(u, ABILS.Arav);
   u.hp = 0;
@@ -633,9 +642,9 @@ function druid(id, typeId = "edoc") {
   world.morphToggle(crow, ABILS.Arav);
   check("a crow coming down takes an order", world.issueOrder(crow.id, { kind: "move", x: 300, y: 0 }), true);
   world.tickLandingMorph(crow, 1);
-  check("…holds it through the landing and the change", [crow.typeId, started], ["edot", []]);
+  check("…holds it through the landing and the change", [crow.typeId, started], ["edtm", []]);
   world.tickMorphLock(crow, crow.morphT);
-  check("…and walks off as the druid", started, ["move"]);
+  check("…and walks off as the druid", [crow.typeId, started], ["edot", ["move"]]);
 
   delete world.dispatch;
   world.units.delete(u.id);

@@ -213,8 +213,10 @@ one-shots). The model is ONE Birth clip [2233, 3600]: `dummy move` throws `Sprit
 392.7 at 2700 and 439.6 at 2900, tumbling, and has it back on the ground at **3367**. So:
 
 - The flight is its own short stun, group `impaleAir`, lasting `[AUim] DataD` "Air Time" (1 s),
-  and it wears the carrier; the ordinary stun beside it (Dur1 2 s, HeroDur1 1 s) wears the row's
-  Targetart (the Storm Bolt stars) and holds the unit on the ground for the rest.
+  and it wears the carrier; the ordinary stun beside it wears the row's Targetart (the Storm Bolt
+  stars) and runs its Dur1 2 s (HeroDur1 1 s) from the LANDING, which is also when the damage comes.
+  In the air the unit cannot be touched, and a magic-immune one is never lifted
+  (`tools/abilities-lab` A 55, 56).
 - Nothing is pre-rolled — the throw is the whole clip — so the Birth clip is PLAYED AT A RATE:
   `timeScale = (3367 − 2233) / 1000 / airTime`, which lands the body on the buff's own clock.
 - The height is the model's own (~440). 0.6× and 0.35× were recorded beside it and the developer

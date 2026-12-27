@@ -93,14 +93,10 @@ dev build's state dumps:
   the loop. Idle seats never fight, so their timers never showed it. The world is now held from
   the moment `loadMap` makes it. This applies to every match, not only headless ones.
 - **The summon's spawn lock.** The first blow that differed between two live Computer+ runs was
-  a summoned Water Elemental's missile, landing 0.2 s later. The lock is the one fact the sim
-  still takes from a model: the Birth clip's length, written when the body ARRIVES (`summonBirth`
-  → `RtsController.beginSummonBirth`). So a run under more load locked it on a later step. A
-  replay carries the lock as an input (`{k: "lock"}`, docs/replays.md), but two live runs each
-  took it from their own load timing. A headless world now waits for a summon's body before it
-  steps again (`MapViewerScene.bodiesOwed`), so the lock always lands right after the step that
-  made the summon. A match on screen cannot wait and still takes the lock when the body arrives;
-  its replay keeps it as an input.
+  a summoned Water Elemental's missile, landing 0.2 s later: a summon was held for its Birth clip,
+  whose length came off the MODEL when the body arrived. The lock is gone. On the 1.30.4 client a
+  summon acts from the step it exists on (tools/abilities-lab), so nothing in the sim comes from a
+  model any more, and no world waits for one.
 
 A match played by hand has a seed too: the dev tools (`/dev`) show it under every tab with a
 **Copy** button (`DevToolsDrawer.buildSeed`), and the match log's header records it, the rolled one
@@ -132,7 +128,7 @@ A 32-bit process cannot hold that, so the tool refuses to start on `ia32` (the i
 The match log ([docs/match-log.md](match-log.md) "Combat") counts every blow into a 30-second
 COMBAT line in every match. With the tool's **Combat log** output it also writes one `HIT` line
 per blow, which the runner files in `run-NNN_seed-S.combat.log` beside the match log, in the match's own `run-NNN_seed-S/` folder. Diffing two
-runs' combat logs gives the first blow that differs, which is how the spawn-lock bug above was
+runs' combat logs gives the first blow that differs, which is how the summon's old spawn lock (above) was
 found.
 
 ## Its own data, its own engine folder

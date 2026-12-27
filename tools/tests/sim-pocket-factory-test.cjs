@@ -86,7 +86,7 @@ console.log("THE THROW AND THE CLOCK");
   check("three goblins in the next 17.5 s: one every 5", gob.length === 3 && gob.every((g) => g.req.unitId === "ncgb"), `${gob.length}`);
   check("…the first a whole interval after it landed", Math.abs(gob[0].t - fac.t - 5) < 0.06, `${(gob[0].t - fac.t).toFixed(2)} s`);
   check("…each on its own 12 seconds", gob.every((g) => g.req.summonLeft === 12));
-  check("…on the 200 ring round the factory", gob.every((g) => Math.abs(Math.hypot(g.req.x - 1500, g.req.y - 1000) - 200) < 1e-6));
+  check("…out of its own spot, onto the first free ground (tools/abilities-lab A 190)", gob.every((g) => g.req.x === 1500 && g.req.y === 1000));
   check("…and told whose rally point to go to", gob.every((g) => g.req.rallyFrom === fac.unit.id));
 
   console.log("THE RALLY POINT, AND STANDING STILL");

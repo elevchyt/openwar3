@@ -215,6 +215,7 @@ const near = (what, got, want, tol = 0.5) => {
   check("Sanctuary fires", world.useItem(hero.id, 0, target.id, 0, 0), true);
   check("…and spends its own 45s cooldown", hero.inventory[0].cooldownLeft, 45);
   check("…and the target is stunned", target.buffs.some((b) => b.kind === "stun"), true);
+  check("…and immune to magic for as long (tools/items-lab K 1128)", target.magicImmune, true);
   const hot = target.buffs.find((b) => b.kind === "hot");
   check("…and regenerates 15 hp/sec", hot.value, 15);
   check("…after the 5s non-hero Regeneration Delay", hot.delay, 5);

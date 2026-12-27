@@ -2,7 +2,7 @@
 // (tools/tests/sim-starfall-test.cjs), through the real cast pipeline and the real item door.
 // Numbers are the install's 1.30.4 `[AEtq]` row (Units\\AbilityData.slk): Dur1 15, Area1 900,
 // DataA "Life Healed" 40, DataB "Heal Interval" 1, DataC "Building Reduction" 1, DataD "Initial
-// Immunity Duration" 3, targs1 air,ground,friend,self,vuln,invu,neutral; the Ubertip: "healing
+// Immunity Duration" 3 (0 here, as every release since 1.32 has it, and tried at the end), targs1 air,ground,friend,self,vuln,invu,neutral; the Ubertip: "healing
 // friendly allied units for 40 hit points per second".
 //
 //   - it heals whoever is in the circle, wave by wave: walk in and be healed, walk out and stop;
@@ -26,7 +26,7 @@ const ability = (id, code, over) => ({
 const ABILITIES = {
   AEtq: ability("AEtq", "AEtq", {
     targetFlags: ["air", "ground", "friend", "self", "vuln", "invu", "neutral"],
-    levelData: [{ cost: 0, cooldown: 0, castRange: 0, area: 900, duration: 15, heroDuration: 15, castTime: 0, data: D(40, 1, 1, 3), buffs: ["AEtr"], summon: "" }],
+    levelData: [{ cost: 0, cooldown: 0, castRange: 0, area: 900, duration: 15, heroDuration: 15, castTime: 0, data: D(40, 1, 1, 0), buffs: ["AEtr"], summon: "" }],
   }),
   AIh1: ability("AIh1", "AIhe", { isItem: true, levelData: [{ cost: 0, cooldown: 20, castRange: 0, area: 0, duration: 0, heroDuration: 0, castTime: 0, data: D(250), buffs: [], summon: "" }] }),
   AIvu: ability("AIvu", "AIvu", { isItem: true, targetFlags: ["vuln", "invu"], levelData: [{ cost: 0, cooldown: 0, castRange: 0, area: 0, duration: 15, heroDuration: 15, castTime: 0, data: D(), buffs: ["Bvul"], summon: "" }] }),
@@ -166,6 +166,16 @@ const broken = (what, s, breakIt) => {
   step(s.w, 1);
   check("…and casting it does NOT remove the immunity", [s.keeper.magicImmune, s.keeper.buffs.some((b) => b.group === "item:antimagic")], [true, true]);
   check("…while the rain still heals", s.ally.hp > 100, true);
+}
+
+{
+  // DataD, "Initial Immunity Duration": 3 in 1.30.4, 1 in 1.31.
+  ABILITIES.AEtq.levelData[0].data[3] = 3;
+  const s = scene();
+  step(s.w, 0.1);
+  check("with 3 in DataD she cannot be hurt as it begins, wearing `Bvul`", [s.keeper.invulnerable, s.keeper.buffs.some((b) => b.buffId === "Bvul")], [true, true]);
+  step(s.w, 3.1);
+  check("…for three seconds, and the rain goes on", [s.keeper.invulnerable, fields(s.w)], [false, 1]);
 }
 
 console.log(`\n${failed ? `${failed} FAILED` : "all passed"}`);

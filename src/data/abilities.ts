@@ -892,7 +892,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   ANia: { target: "unit", autocast: true }, // Incinerate — bonus fire damage on attack
   ANso: { target: "unit" }, // Soul Burn — DoT + silence
   // Summon Lava Spawn — NO target, exactly like Summon Water Elemental: `[ANlm]` order
-  // `slimemonster` is an instant order and the Ubertip says only "Summons a Lava Spawn"; the
+  // `lavamonster` (the file says `slimemonster`) is an instant order and the Ubertip says only "Summons a Lava Spawn"; the
   // spawn appears beside the Firelord.
   ANlm: { target: "none" },
   ANvc: { target: "point" }, // Volcano — point field
@@ -1302,11 +1302,10 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // the row says both halves — `Dur1` = 15 is the interval, `UnitID1 = ucry` the body. (It was
   // a Ghoul before 1.30.0 changed it; 1.30.4 data says Crypt Fiend.)
   Aexh: { target: "passive" },
-  // `Adet` "Detect (Sentry Ward)" (Rng1 1100) is in AbilityData.slk but NO unit lists it in
-  // the game's UnitAbilities.slk — it is a dead row. It stays out of this table (nothing would
-  // ever carry it) while the sim's detect derivation still honours the code, so a custom map
-  // that hands it out gets the radius the data promises. The Gem of True Seeing (`Adt1`) is
-  // what actually hands it out — an ITEM, which is why no unit does (see itemAbilityLevel).
+  // `Adet` "Detect (Sentry Ward)": the Sentry Ward's own True Sight (`[oeye] abilList` lists the
+  // alias `Adt1`, Rng1 1100) and the Gem of True Seeing's. Left out of this table for years as a
+  // row no unit lists, it left every Sentry Ward in the game blind to the invisible.
+  Adet: { target: "passive" },
   //
   // === The melee units' own buttons, and the campaign heroes' (docs/map-compatibility.md
   // "Stock abilities a map hands out") ===
@@ -1601,6 +1600,40 @@ const FUNC_FILES = [
 const STRING_FILES = FUNC_FILES.map((f) => f.replace("Func", "Strings"));
 
 /**
+ * The rows whose Func file (or TriggerData) names an order the engine does NOT answer. Every
+ * castable ability was given every order id the engine has on the 1.30.4 client, and these took
+ * another (tools/abilities-lab, group L): a script that says `breathoffire` to a Frost Wyrm's
+ * breath is refused, and one that says `breathoffrost` was refused here. `instead` is the file's
+ * own word: a map that wrote an order of its own on the row keeps it.
+ */
+const ENGINE_ORDERS: Readonly<Record<string, { order: string; instead: readonly string[]; pair?: [string, string] }>> = {
+  AUin: { order: "dreadlordinferno", instead: ["inferno"] },
+  ANrc: { order: "rainofchaos", instead: ["rainoffire"] },
+  ANlm: { order: "lavamonster", instead: ["slimemonster"] },
+  ACbf: { order: "breathoffrost", instead: ["breathoffire"] },
+  ACad: { order: "creepanimatedead", instead: ["animatedead"] },
+  Anh1: { order: "creepheal", instead: ["heal"], pair: ["creephealon", "creephealoff"] },
+  Anh2: { order: "creepheal", instead: ["heal"], pair: ["creephealon", "creephealoff"] },
+  Arsw: { order: "ward", instead: ["serpentward"] },
+  ACtn: { order: "ward", instead: ["serpentward"] },
+  Adcn: { order: "dispel", instead: ["disenchant"] },
+};
+
+/** The second names of a cast: an ARROW ability aimed at one target by hand is `…targ` (the bare
+ *  word only arms it), and the corpse raisers answer an order that wants no target by a name of its
+ *  own, which is the one a script gives them (group L again). */
+export function castOrderAlias(def: Pick<AbilityDef, "code" | "order">, order: string): boolean {
+  switch (def.code) {
+    case "AHfa":
+    case "AHca": return order === `${def.order}targ`;
+    case "Arai": return order === "instant";
+    case "AUcb": return order === "carrionscarabsinstant";
+    case "Avng": return order === "vengeanceinstant";
+    default: return false;
+  }
+}
+
+/**
  * The order string of an ability whose AbilityFunc row names none.
  *
  * `Order=` is how a trigger casts an ability by name (`IssueTargetOrder(u, "holybolt", t)`), and
@@ -1633,6 +1666,8 @@ function fillIntrinsicOrders(defs: Map<string, AbilityDef>, vfs: DataSource): st
   // Fire Bolt has an order on file (`UnitOrderFirebolt`) and no `HeroSkill` line, being no hero's:
   // the 1.30.4 client casts `ANfb` on it (tools/items-lab E).
   skillCode.set("firebolt", "ANfb");
+  // …as it casts Devour Magic, whose row names no order either (tools/abilities-lab A 144).
+  skillCode.set("devourmagic", "Advm");
   const byCode = new Map<string, string>();
   for (const [name, code] of skillCode) {
     const order = orderOf.get(name);
@@ -1659,6 +1694,11 @@ function fillIntrinsicOrders(defs: Map<string, AbilityDef>, vfs: DataSource): st
   }
   for (const def of defs.values()) {
     if (!def.order) def.order = byCode.get(def.code) ?? "";
+    const engine = ENGINE_ORDERS[def.id] ?? ENGINE_ORDERS[def.code];
+    if (engine && (!def.order || engine.instead.includes(def.order))) {
+      def.order = engine.order;
+      if (engine.pair) [def.orderOn, def.orderOff] = engine.pair;
+    }
     const pair = def.autocast && !def.isItem && !def.unOrder && !def.orderOn && !def.orderOff ? autoPairs.get(def.order) : undefined;
     if (pair) [def.orderOn, def.orderOff] = pair;
   }

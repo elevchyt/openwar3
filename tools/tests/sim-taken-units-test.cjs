@@ -76,9 +76,9 @@ const near = (a, b, e = 1) => Math.abs(a - b) <= e;
   cast(w, "Acmg", breaker, beetle);
   check("…and is given one", beetle.owner === 0 && beetle.summonLeft === price.duration && beetle.timedLifeBuff === "Bcmg", [beetle.summonLeft, beetle.timedLifeBuff]);
   check("a Footman is nobody's summon", refusal(w, breaker, spawn(w, "hfoo", 400, 200, 1, IDLE), "Acmg") === "Needsummoned");
-  const wolf = spawn(w, "osw1", 300, 300, 1, { ...IDLE, isSummon: true, summonLeft: 50, summonMax: 60 });
+  const wolf = spawn(w, "osw1", 300, 300, 1, { ...IDLE, isSummon: true, summonLeft: 50, summonMax: 60, summonedBy: breaker.id });
   cast(w, "Acmg", breaker, wolf);
-  w.spellApi.dismissSummons(0, ["osw1"]);
+  w.spellApi.dismissSummons(breaker, ["osw1"]);
   check("a wolf that changed hands is not dismissed by a recast", w.units.has(wolf.id));
 }
 

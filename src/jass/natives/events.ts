@@ -385,6 +385,8 @@ export function registerEventNatives(rt: Runtime): void {
   def(rt, "GetSpellTargetLoc", (c) => {
     const x = resp(c, "SpellTargetX");
     const y = resp(c, "SpellTargetY");
+    // A spell cast at nothing has no target point: null on the 1.30.4 client (tools/abilities-lab).
+    if (x.k !== "real" || y.k !== "real") return JNULL;
     const l = { handleId: 0, x: x.k === "real" ? x.n : 0, y: y.k === "real" ? y.n : 0 };
     l.handleId = c.rt.handles.alloc(l);
     return jHandle(l.handleId, "location");

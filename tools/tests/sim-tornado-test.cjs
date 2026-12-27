@@ -101,11 +101,9 @@ console.log("\nTornado Spin: one enemy ground unit every 3 s, never the same one
   const ally = addUnit(w, 6, 0, 1080, 980);
   const outside = addUnit(w, 7, 1, 1500, 1000);
   const ground = [a, b, hero];
-  tick(w, tor, 2.9);
-  check("nobody is tossed before the interval has run", ground.every((u) => !spun(u).length));
-  tick(w, tor, 0.2);
+  tick(w, tor, 0.1); // the first as it touches down: tools/abilities-lab A 177
   const first = ground.filter((u) => spun(u).length);
-  check("at 3 s exactly one is tossed", first.length === 1, `${first.length}`);
+  check("at once exactly one is tossed", first.length === 1, `${first.length}`);
   const v = first[0];
   check("…as a Cyclone: stunned and untouchable", spun(v).map((x) => x.kind).sort().join() === "invuln,stun", JSON.stringify(spun(v).map((x) => x.kind)));
   check("…for Dur1 (12), or HeroDur1 (6) on a hero", Math.abs(spun(v)[0].timeLeft - (v.isHero ? 6 : 12)) < 0.2, `${spun(v)[0].timeLeft}`);

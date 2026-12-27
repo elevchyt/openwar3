@@ -68,17 +68,19 @@ console.log("hold as a queued order");
   check("hold drops any target", u.targetId, null);
 }
 
-console.log("a locked-in cast refuses hold and KEEPS its queue");
+console.log("an order ends a wind-up (tools/abilities-lab D 1281), but not a computer's, which is refused and KEEPS the queue");
 {
   const u = unit();
   world.queueOrder(u.id, { kind: "move", x: 700, y: 700 });
   // castLocked(u): order 'cast' with a wind-up that has started but not yet fired.
   u.order = "cast";
   u.pendingCast = { started: true, fired: false };
-  check("issueOrder(hold) refused", world.issueOrder(u.id, { kind: "hold" }), false);
+  check("a computer's issueOrder(hold) refused", world.issueOrder(u.id, { kind: "hold" }, true), false);
   check("still casting", u.order, "cast");
   // The bug the routing fixed: the old clearQueue ran BEFORE issueHold's refusal.
   check("queue survived the refused hold", u.orderQueue.length, 1);
+  check("a person's issueOrder(hold) took", world.issueOrder(u.id, { kind: "hold" }), true);
+  check("…and the spell is off", [u.order, u.pendingCast], ["hold", null]);
 }
 
 console.log("stop is exempt from the cast lock — it is what aborts a wind-up");

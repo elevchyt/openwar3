@@ -4,7 +4,8 @@ A map that plays every item of the game through scripted scenes and writes down 
 does carried, pressed, picked up and dropped, whom it reaches, what refuses it and what ends it. Enemies
 strike and cast on cue, so an Amulet of Spell Shield has something to stop and a Gem of True Seeing
 something to find. Played on the ORIGINAL 1.30.4 client it answers what no file in the install states;
-played in OpenWar3 it says where we part from it. The [Creep Lab](../creep-lab/README.md) is its twin.
+played in OpenWar3 it says where we part from it. The [Abilities Lab](../abilities-lab/README.md)
+is its twin, and [`../scene-lab`](../scene-lab/README.md) the engine of both.
 
 ## Run it
 
@@ -14,8 +15,8 @@ unit and ability ids. To build it again, or a part of it:
 
 ```
 pnpm data:extract                          # once: the tables the scenes are made from
-node tools/items-lab/make-map.mjs          # .items-lab/ItemsLab.w3x, .j and .jobs.json
-node tools/items-lab/make-map.mjs --groups E,F --match "wind walk" --arenas 12     # for one question
+node tools/scene-lab/make-map.mjs items    # .items-lab/ItemsLab.w3x, .j and .jobs.json
+node tools/scene-lab/make-map.mjs items --groups E,F --match "wind walk" --arenas 12     # for one question
 ```
 
 1. Put `ItemsLab.w3x` in the game's `Maps` folder (1.30.4 keeps its own in `Documents\Warcraft III\Maps`)
@@ -29,8 +30,8 @@ node tools/items-lab/make-map.mjs --groups E,F --match "wind walk" --arenas 12  
    balance patches are on, whose NUMBERS differ.
 
 ```
-node tools/items-lab/read-log.mjs <folder> --groups E --out report.md     # each test as a story
-node tools/items-lab/read-log.mjs <client folder> --vs .mapdata           # only the tests that part
+node tools/scene-lab/read-log.mjs items <folder> --groups E --out report.md     # each test as a story
+node tools/scene-lab/read-log.mjs items <client folder> --vs .mapdata           # only the tests that part
 ```
 
 A log is only readable with the `.jobs.json` of the map that wrote it (`--jobs`).
@@ -80,7 +81,7 @@ stand in the code (`grep -rn items-lab src`).
 - **An aura takes a newcomer in within half a second** and is renewed every two.
 - **Nobody wears what does nothing for him**: Brilliance without mana, Command Aura or Roar without an attack,
   a regeneration aura at full life, Silence without mana.
-- **A scroll is read whatever the bars say**; a potion for the drinker alone is refused at full.
+- **A scroll is read whatever the bars say**, and nobody at full life gets its buff; a potion for the drinker alone is refused at full.
 - **Spell immunity put on** (the Necklace, the Anti-magic Potion) sheds friends' spells with the enemy's.
 - **The Wand of Neutralization** wants a friend under an enemy's spell or an enemy under his friend's, takes off
   only that kind, and jumps only to others of the same side who have something to take.
@@ -93,16 +94,17 @@ stand in the code (`grep -rn items-lab src`).
 - **An item destroyed by its use** raises USE and then DROP; a tome or a rune raises PICKUP and then DROP.
 - **`UnitRemoveAbility(u, 'Aatk')`** takes a unit's attack away.
 
+- **Animate Dead gives the bodies back under their own handles.** Life Drain bites once a second. An Inferno's landing blow
+  is the Infernal's own. A soul in the Soul Gem is hidden and still vulnerable, and a Spell Shield stops the Gem.
+- **A Diamond of Summoning** brings its company a second after the press; a **Tiny building** is a cast like any other
+  and wears its armour from the first moment.
+
 Seen and not copied:
 
-- A Scroll of Regeneration read over a company at full life shows no buff there; ours pours on.
-- Animate Dead gives the bodies back under their own handles; ours makes new units.
-- `AInv` given to a footman by a script lets him hold nothing and take no rune; ours lets him.
-- Tiny buildings, the Diamond of Summoning, Inferno's landing spot, and the number of blows a Horn of the Clouds
-  or a Monsoon lets through differ in detail.
-- Life Drain takes its life once a second; ours takes it evenly.
-- An Inferno's landing blow is the Infernal's own; ours is the caster's.
-- A soul in the Soul Gem is hidden and still vulnerable; ours is invulnerable too.
+- `AInv` given to a footman by a script lets him hold nothing and take no rune; ours lets him, and maps count on it.
+- A Mechanical Critter's shape is drawn at random on both, from dice of our own.
+- The number of blows a Horn of the Clouds or a Monsoon lets through differs in detail, and so does the free cell a
+  second skeleton takes.
+- The Flare Gun, the Scepter of Healing and the Cloak of Shadows follow Reforged, which changed them.
 
-`lab.j` is the script, `tests.mjs` the scenes, `make-map.mjs` builds the map (through `../lab-map.mjs`, which
-the Creep Lab shares), `read-log.mjs` reads the log.
+`tests.mjs` is the scenes; the script, the builder and the reader are the scene labs'.

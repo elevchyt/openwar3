@@ -15,7 +15,7 @@ Status:
 - `-` **retired** — a later patch took it off the only stock unit that carried it.
 - ` ` **todo** — not implemented.
 
-Totals: 799 rows — **alias** 407, **done** 380, **passive** 11, **retired** 1.
+Totals: 799 rows — **alias** 406, **done** 381, **passive** 11, **retired** 1.
 
 ## Art paths this install does not ship
 
@@ -612,7 +612,7 @@ carried by nothing and only appear when a custom map adds them.
 | ~ | `AIft` | `AIob` | Melee Cold Damage Bonus | other |  | I | ground,ward | 3 |  | Frostguard - frost melee |
 | ~ | `AIfw` | `AIfb` | Melee Fire Damage Bonus | other |  | I | ground,ward | 3 |  | Searing Blade - fire melee |
 | ~ | `AIlx` | `AIsb` | Melee Lightning Damage Bonus | other |  | I | ground,ward | 3 |  | Shaman Claws - lightning melee |
-| ~ | `AEIl` | `AEme` | Metamorphosis | creeps | H |  |  |  | metamorphosis | Illidan - Metamorphosis |
+| x | `AEIl` | `AEme` | Metamorphosis | creeps | H |  |  |  | metamorphosis | Illidan - Metamorphosis |
 | x | `AEme` | `AEme` | Metamorphosis | nightelf | H |  |  |  | metamorphosis | Demon Hunter - Metamorphosis |
 | ~ | `AEvi` | `AEme` | Metamorphosis | creeps | H |  |  |  | metamorphosis | Evil Illidan - Metamorphosis |
 | x | `ANmr` | `ANmr` | Mind Rot | creeps |  |  |  |  | mindrot | Mind Rot |

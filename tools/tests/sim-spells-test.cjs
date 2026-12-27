@@ -31,7 +31,7 @@ function unit(over = {}) {
 
 /** Records what the handler did instead of touching a world. */
 function harness(units) {
-  const log = { buffs: [], damage: [], heals: [], effects: [], bolts: [], boltStops: [], waves: [], transmutes: [] };
+  const log = { hurls: [], buffs: [], damage: [], heals: [], effects: [], bolts: [], boltStops: [], waves: [], transmutes: [] };
   const api = {
     rng: () => 0.5,
     sees: () => true,
@@ -53,7 +53,8 @@ function harness(units) {
         dist: o.dist, halfWidth: o.halfWidth, budget: o.budget, ...(o.trail ? { trail: o.trail } : {}) });
       return true;
     },
-    spellDamage: (t, amount) => log.damage.push({ id: t.id, amount }),
+    spellDamage: (t, amount) => { log.damage.push({ id: t.id, amount }); return amount; },
+    hurl: (t, air, amount) => log.hurls.push({ id: t.id, air, amount }),
     eventHit: () => {}, // the 0-damage event hits (#414) — no damage, so nothing to log here
     spellHeal: (t, amount) => log.heals.push({ id: t.id, amount }),
     applyBuff: (t, b) => log.buffs.push({ id: t.id, kind: b.kind, group: b.group, value: b.value, value2: b.value2, timeLeft: b.timeLeft, art: b.art, ...(b.fx?.some((f) => f.carry) ? { carrier: b.fx.find((f) => f.carry).path } : {}) }),
@@ -386,11 +387,14 @@ const round = (n) => Math.round(n * 1000) / 1000;
   const brew = unit({ id: 1, team: 0, facing: 0, isHero: true });
   const { api } = harness([brew]);
   const made = [];
+  let pieces = 0;
+  api.splitBody = (u, secs, n) => { pieces = n; };
   api.requestSummon = (id, x, y, facing, owner, team, life) => made.push({ id, life });
   const sef = def({ duration: 45 });
   sef.levelData[0].dataStr = ["npn1,npn2,npn3", "", "", "", "", "", "", "", ""];
   SPELL_HANDLERS.ANef(api, brew, sef, 1, { targetId: 0, x: 0, y: 0 });
-  check("Storm, Earth and Fire summons Storm, Earth AND Fire", made, [{ id: "npn1", life: 45 }, { id: "npn2", life: 45 }, { id: "npn3", life: 45 }]);
+  check("Storm, Earth and Fire summons Storm, Earth AND Fire", made, [{ id: "npn3", life: 45 }, { id: "npn2", life: 45 }, { id: "npn1", life: 45 }]);
+  check("…and he is the three of them meanwhile", pieces, 3);
 }
 
 // Cannibalize — a corpse is worth dataA hp/sec for the duration, and NOTHING happens with
@@ -502,8 +506,8 @@ const round = (n) => Math.round(n * 1000) / 1000;
     // buff's own carrier, riding a second, shorter stun that lasts `Uim4` Air Time (the flight).
     const { api, log } = harness([caster, foe]);
     SPELL_HANDLERS.AUim(api, caster, impale, 1, { targetId: 2, x: 300, y: 0, wave: { budget: 0 } });
-    check("a unit the tendrils reach takes dataC", log.damage, [{ id: 2, amount: 75 }]);
-    check("…and is stunned for the row's duration", [log.buffs[0].kind, log.buffs[0].timeLeft], ["stun", 2]);
+    check("a unit the tendrils reach is hurled, and takes dataC as it lands", [log.damage, log.hurls], [[], [{ id: 2, air: 1, amount: 75 }]]);
+    check("…and is stunned for the row's duration from the ground up", [log.buffs[0].kind, log.buffs[0].timeLeft], ["stun", 3]);
     check("…and is HURLED for the row's Air Time, riding the buff's own hit tendril", log.buffs.slice(1).map((b) => [b.kind, b.group, b.timeLeft, b.carrier]), [["stun", "impaleAir", 1, "ImpaleHitTarget"]]);
     check("…which is a carrier on the buff, not a one-shot effect", log.effects, []);
   }
@@ -602,9 +606,10 @@ const round = (n) => Math.round(n * 1000) / 1000;
   const breath = { budget: 480 };
   for (const id of [2, 3, 4]) SPELL_HANDLERS.ANbf(api, brewer, bf, 1, { targetId: id, x: 0, y: 0, wave: breath });
   check("Breath of Fire deals dataA to every body it reaches", log.damage.map((d) => [d.id, d.amount]), [[2, 65], [3, 65], [4, 65]]);
-  check("…and ignites only the hazed ones, for dataE a second", log.buffs.map((b) => [b.id, b.kind, b.group, b.value]),
+  const lit = log.buffs.filter((b) => b.kind !== "mark"); // every body it reaches wears BNbf a moment
+  check("…and ignites only the hazed ones, for dataE a second", lit.map((b) => [b.id, b.kind, b.group, b.value]),
     [[2, "dot", "breathoffire", 5], [4, "dot", "breathoffire", 5]]);
-  check("…for the row's own duration — on a hero too, whose HeroDur1 is the same 5 s", log.buffs.map((b) => b.timeLeft), [5, 5]);
+  check("…for the row's own duration — on a hero too, whose HeroDur1 is the same 5 s", lit.map((b) => b.timeLeft), [5, 5]);
   check("…out of the wave's Maximum Damage (issue #358)", breath.budget, 480 - 3 * 65);
   // A breath whose maximum is spent deals no more damage to the bodies it reaches after.
   log.damage.length = 0;
@@ -628,7 +633,7 @@ const round = (n) => Math.round(n * 1000) / 1000;
   const wave = { budget: 99999 };
   for (const id of [2, 3, 4]) SPELL_HANDLERS.ACbf(api, overseer, bf, 1, { targetId: id, x: 0, y: 0, wave });
   check("Breath of Frost deals dataA to every enemy it reaches, and spares its own side", log.damage.map((d) => [d.id, d.amount]), [[2, 50], [3, 50]]);
-  check("…and every one of them burns for dataE a second, no haze needed", log.buffs.map((b) => [b.id, b.kind, b.group, b.value, b.timeLeft]),
+  check("…and every one of them burns for dataE a second, no haze needed", log.buffs.filter((b) => b.kind !== "mark").map((b) => [b.id, b.kind, b.group, b.value, b.timeLeft]),
     [[2, "dot", "breathoffrost", 7, 5], [3, "dot", "breathoffrost", 7, 5]]);
 }
 

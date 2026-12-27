@@ -246,6 +246,7 @@ console.log("\nINVISIBLE: the Wind Walk case");
   // disjoint has to ask it too.
   const r = shot((w, a, t) => { fade(t); }, (w, a, t) => {
     w.addItemReveal(0, 0, { x: 1100, y: 500, radius: 900, seconds: 60, detect: true });
+    w.itemReveals[0].wake = 0; // laid long enough ago to be at work (DETECT_WAKE)
   });
   check("a detector over the target cancels the disjoint", r.landed && !r.fizzled, `hp ${r.hp}`);
 }

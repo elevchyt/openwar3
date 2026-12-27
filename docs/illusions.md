@@ -65,7 +65,7 @@ gives it the timer, the no-corpse death and its vulnerability to Dispel Magic fo
 | cannot cast | `issueCast` | backstop for triggers/hotkeys/autocast. The command card shows its passives alone (`pushAbilityButtons`, *The card* below) — spells that silently refuse read as a bug. |
 | cannot pick up items | `pickUpItem` | every route in (walk-over, right-click, a trigger's `UnitAddItem`) funnels through that one door. |
 | is no shop patron | `isPatron` | a purchase does NOT go through `pickUpItem` — `purchaseItem` writes straight into the buyer's inventory — so the copy was a perfectly good shopper: the gold left the stash and the potion went into a body that cannot drink it and pops 60 seconds later. One predicate, because five callers ask it (the patron list, Select User and its re-validation, the adoption pass, the purchase) and a shop that offers a buyer it will then refuse is the same bug twice. |
-| dies by popping | `kill` → `unsummon` | an illusion never plays a death clip: it is replaced by `unsummonArt` (the buff's `Specialart`). No corpse, no XP — it was only ever a picture. |
+| dies by popping | `kill` → `unsummon` | an illusion never plays a death clip: it is replaced by `unsummonArt` (the buff's `Specialart`). No corpse, no XP — it was only ever a picture. A script still hears EVENT_UNIT_DEATH for it, as for every unsummoned body (`tools/items-lab`). |
 | expires at 60s | `summonLeft` → `unsummon` | same path as the pop. |
 
 ## The asymmetry (the important part)
