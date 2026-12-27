@@ -33,6 +33,7 @@ function unit(world, over = {}) {
     building: null, mechanical: false, isHero: false, isIllusion: false, invulnerable: false,
     neutralPassive: false, ethereal: false, thorns: 0, summonLeft: 0, constructing: null,
     inMine: false, resId: 0, typeId: "nmin", level: 1, race: "other",
+    armor: 0, magicReduction: 0, magicTaken: 1,
     ...over,
   };
   world.units.set(u.id, u);

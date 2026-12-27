@@ -679,6 +679,8 @@ const DUSK_SOUND = "WolfSound";
  *  default). Named here because the sim unit and its model are now made in two steps and
  *  both have to be told the same thing. */
 const TRAINED_FACING = (3 * Math.PI) / 2;
+/** How far ahead of its caster a summon lands when its row names no `Area1` (every stock row says 200). */
+const SUMMON_AHEAD = 200;
 
 /** A lobby `Controller` as common.j's `mapcontrol` — what `applyLobby` hands the script for
  *  each slot. An empty seat ("open"/"closed") never reaches that handoff, and a slot the MAP
@@ -8311,60 +8313,51 @@ export class MapViewerScene {
     }
   }
 
-  /** Where to place a summoned unit, on the nearest free tile of the UNIT grid.
+  /** Where to place a summoned unit: `ahead` of (x, y) along `facing` if that ground is free, else
+   *  the first free cell of the spiral round it.
    *
-   *  `atPoint` is the difference between the two kinds of summon WC3 has, and getting it
-   *  wrong is very visible:
-   *   • false — (x, y) is the CASTER. The unit materializes a step in front of them, the
-   *     way the Far Seer's wolves trot out ahead of him.
-   *   • true  — (x, y) is a point the player TARGETED (Serpent Ward, Healing Ward, Sentry
-   *     Ward, Stasis Trap, Inferno, Force of Nature). The unit belongs exactly there.
-   *     Applying the forward step here threw every ward ~96 units PAST the click, in
-   *     whatever direction the hero happened to be facing.
+   *  `ahead` is the difference between the two kinds of summon WC3 has, and getting it wrong is
+   *  very visible:
+   *   - a CASTER's (x, y): the unit materializes the row's `Area1` (200) in front of him, the way
+   *     the Far Seer's wolves trot out ahead of him;
+   *   - 0, a point the player TARGETED (Serpent Ward, Healing Ward, Stasis Trap, Inferno, Force
+   *     of Nature). The unit belongs exactly there: a forward step threw every ward past the click.
    *
-   *  The snap honours footprint PARITY (snapForFootprint), it does not just take the cell
-   *  centre: a Serpent Ward's collision of 16 is a 2×2 (even) footprint, which WC3 centres
-   *  on a cell CORNER. Centre-snapping an even footprint puts the unit half a cell off the
-   *  grid its own footprint math (footprintFits/footprintOrigin) assumes — the ward reads
-   *  as sitting on the coarse building lattice instead of the unit one. */
-  private summonSpot(x: number, y: number, facing: number, collision: number, atPoint: boolean, claimed: Set<string>): [number, number] {
-    const dist = atPoint ? 0 : 96; // the step in front of the caster — never past a target point
-    const fx = x + Math.cos(facing) * dist;
-    const fy = y + Math.sin(facing) * dist;
-    if (this.grid) {
-      const n = footprintCells(collision);
-      // Index by the footprint's own anchor cell, not worldToCell: an even footprint (a
-      // Serpent Ward's collision of 16 is 2×2) anchors on the cell CORNER, and seeding the
-      // search from the wrong parity is what put wards half a cell off the unit grid.
-      const [cx, cy] = this.grid.footprintAnchor(fx, fy, n);
-      // `claimed` are the cells already handed out this frame. The sim reserves a
-      // footprint only on settle (a tick later), so without this a multi-unit summon
-      // aimed at ONE point — Force of Nature's treants, Storm/Earth/Fire — would hand
-      // every copy the same cell and stack them. The caster-relative summons never hit
-      // this because summonMany fans their facings, and that fan is what the forward
-      // step turns into distinct spots.
-      //
-      // A claim is the whole FOOTPRINT, every cell of it (footprintFits' own n×n, `half` back
-      // from the anchor), never just the anchor: two summons the same fan of facings sends to
-      // the same spot — the Book of the Dead's three Skeleton Warriors and then its three
-      // Skeleton Archers — were handed neighbouring anchors whose 2×2 footprints OVERLAPPED,
-      // and the sim's settle then shoved each archer up to a hundred units clear of the spot
-      // its RaiseSkeleton burst had been stamped on. The bursts played in a heap under the
-      // warriors and every archer arrived without one (issue #175).
-      const half = n >> 1;
-      const cells = (ax: number, ay: number): string[] => {
-        const out: string[] = [];
-        for (let y = ay - half; y < ay - half + Math.max(1, n); y++) for (let x = ax - half; x < ax - half + Math.max(1, n); x++) out.push(`${x},${y}`);
-        return out;
-      };
-      const unclaimed = (sx: number, sy: number): boolean => !cells(sx, sy).some((c) => claimed.has(c));
-      const spot = this.grid.nearestFit(cx, cy, n, 14, unclaimed) ?? this.grid.nearestFit(cx, cy, n, 14) ?? this.grid.nearestWalkable(cx, cy, 14);
-      if (spot) {
-        for (const c of cells(spot[0], spot[1])) claimed.add(c);
-        return this.grid.footprintCenter(spot[0], spot[1], n);
-      }
-    }
-    return [fx, fy];
+   *  The spiral is the 1.30.4 client's own, read off where the Book of the Dead's six skeletons
+   *  land (tools/items-lab G: 200,0 / 176,-76 / 240,-76 / 272,-12 / 176,52 / 304,-108 for a hero at
+   *  0,0 facing east, and the same offsets about the point for one facing 90 or 200): ring by ring,
+   *  each from the cell beside its bottom-left corner, along the bottom, up the right side, back
+   *  along the top, down the left (`PathingGrid.spiralFit`). */
+  private summonSpot(x: number, y: number, facing: number, collision: number, ahead: number, claimed: Set<string>): [number, number] {
+    const fx = x + Math.cos(facing) * ahead;
+    const fy = y + Math.sin(facing) * ahead;
+    if (!this.grid) return [fx, fy];
+    const n = footprintCells(collision);
+    // Index by the footprint's own anchor cell, not worldToCell: an even footprint (a Serpent
+    // Ward's collision of 16 is 2×2) anchors on the cell CORNER, and seeding the search from the
+    // wrong parity is what put wards half a cell off the unit grid.
+    const [cx, cy] = this.grid.footprintAnchor(fx, fy, n);
+    // `claimed` are the cells already handed out this frame. The sim reserves a footprint only on
+    // settle (a tick later), so without this a multi-unit summon would hand every copy the same
+    // cell and stack them.
+    //
+    // A claim is the whole FOOTPRINT, every cell of it (footprintFits' own n×n, `half` back from
+    // the anchor), never just the anchor: the Book of the Dead's three Skeleton Warriors and then
+    // its three Archers were handed neighbouring anchors whose 2×2 footprints OVERLAPPED, and the
+    // sim's settle then shoved each archer up to a hundred units clear of the spot its
+    // RaiseSkeleton burst had been stamped on (issue #175).
+    const half = n >> 1;
+    const cells = (ax: number, ay: number): string[] => {
+      const out: string[] = [];
+      for (let y = ay - half; y < ay - half + Math.max(1, n); y++) for (let x = ax - half; x < ax - half + Math.max(1, n); x++) out.push(`${x},${y}`);
+      return out;
+    };
+    const unclaimed = (sx: number, sy: number): boolean => !cells(sx, sy).some((c) => claimed.has(c));
+    const spot = this.grid.spiralFit(cx, cy, n, 14, unclaimed) ?? this.grid.spiralFit(cx, cy, n, 14) ?? this.grid.nearestWalkable(cx, cy, 14);
+    if (!spot) return [fx, fy];
+    for (const c of cells(spot[0], spot[1])) claimed.add(c);
+    // …snapped to the footprint's PARITY, so the ward reads as sitting on the unit grid.
+    return this.grid.footprintCenter(spot[0], spot[1], n);
   }
 
   /** Where a freshly-trained unit exits its production building. WC3: units leave
@@ -19988,9 +19981,9 @@ export class MapViewerScene {
       // standing there. Only the ground has to hold it.
       const n = footprintCells(d.collision || 16);
       const exact = s.swarm || (s.tornado && !!this.grid?.footprintClear(...this.grid.footprintAnchor(s.x, s.y, n), n));
-      const [sx, sy] = exact ? [s.x, s.y] : this.summonSpot(s.x, s.y, s.facing, d.collision || 16, s.atPoint, summonClaimed);
-      // The summon burst belongs on the SPOT the unit lands on, not on the caster —
-      // three wolves fan out around the Far Seer, and each arrives in its own.
+      const [sx, sy] = exact ? [s.x, s.y] : this.summonSpot(s.x, s.y, s.facing, d.collision || 16, s.atPoint ? 0 : s.ahead ?? SUMMON_AHEAD, summonClaimed);
+      // The summon burst belongs on the SPOT the unit lands on, not on the caster:
+      // each of the Far Seer's wolves arrives in its own.
       if (s.summonArt) world.emitEffectAt(s.summonArt, sx, sy, true); // the model carries its own SND event
       // …and a summon whose ability names NO burst still announces itself, because in WC3
       // the sound of a ward going down is the WARD's own: every one of them (`[AOsw]` Serpent
@@ -20017,7 +20010,7 @@ export class MapViewerScene {
         if (returns) world.bodyReturned(returns);
         // Made on THIS step (spawnUnitNow); its Birth clip, and the spawn lock that clip times,
         // wait for the body (`summonBirth`).
-        const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, undefined, (id) => this.summonBirth(id), returns);
+        const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, s.facing, (id) => this.summonBirth(id), returns);
         if (simId === null) continue;
         const su = world.units.get(simId);
         if (su && s.factory) su.factory = { ...s.factory }; // …and it starts work on this step
@@ -20076,8 +20069,11 @@ export class MapViewerScene {
         if (su && s.cloakAfter !== undefined) world.cloakSummon(su, s.cloakAfter);
         // …and a Mechanical Critter passes for a neutral one with the enemy (SimUnit.critterGuise).
         if (su && s.critterGuise) su.critterGuise = true;
-        // …and a Rune of Rebirth's monster eats no food (SimUnit.foodFree).
-        if (su && s.foodFree) su.foodFree = true;
+        // …and it eats no food (SimUnit.foodFree): a Rune of Rebirth's monster, and every summon on a
+        // clock, whatever its type costs to train. With eight Books of the Dead's skeletons standing
+        // (1 each in `fused`) the 1.30.4 client's bar read 10 where ours read 187 (tools/items-lab G 629),
+        // and an Infernal or a Doom Guard was charged its 6.
+        if (su && (s.foodFree || s.summonLeft > 0)) su.foodFree = true;
         // …and what comes out of a Pocket Factory goes to its rally point (SummonRequest.rallyFrom),
         // ATTACK-moving there: [CmdRally]'s own words are "immediately attack move to the targeted
         // area", and a goblin with twelve seconds to live is nothing else.

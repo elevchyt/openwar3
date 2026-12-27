@@ -55,7 +55,7 @@ function unit(over = {}) {
 // --- the Fountain of Health -------------------------------------------------------------
 // Neutral Passive (player 15), as every fountain on every map is, on its own team.
 const fountain = unit({ owner: -1, team: -2, neutralPassive: true, building: {}, x: 0, y: 0, abilities: [{ id: "ACnr", code: "Aoar", level: 1 }] });
-const mine = unit({ team: 0, x: 100, y: 0, maxHp: 245 });
+const mine = unit({ team: 0, x: 100, y: 0, hp: 200, maxHp: 245 }); // hurt: it is worn by nobody at full life (tools/items-lab)
 const theirs = unit({ team: 1, x: 100, y: 0, maxHp: 1000 });
 const golem = unit({ team: 1, x: 100, y: 0, mechanical: true });
 const flyer = unit({ team: 0, x: 100, y: 0, flying: true, maxHp: 700 });

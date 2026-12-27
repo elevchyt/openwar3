@@ -26,7 +26,7 @@ function def(over = {}) {
 }
 
 function unit(over = {}) {
-  return { id: 1, owner: 0, team: 0, hp: 500, maxHp: 1000, mana: 0, maxMana: 300, x: 0, y: 0, flying: false, building: null, mechanical: false, isHero: false, ...over };
+  return { id: 1, owner: 0, team: 0, hp: 500, maxHp: 1000, mana: 0, maxMana: 300, x: 0, y: 0, flying: false, building: null, mechanical: false, isHero: false, weapon: { ranged: false }, ...over };
 }
 
 /** Records what the handler did instead of touching a world. */
@@ -38,6 +38,7 @@ function harness(units) {
     blastDamage: (t, amount) => log.damage.push({ id: t.id, amount }),
     getUnit: (id) => units.find((u) => u.id === id),
     unitsInArea: () => units,
+    shielded: () => false,
     hostile: (a, b) => a.team !== b.team,
     ally: (a, b) => a.team === b.team,
     // UNIT_TYPE_UNDEAD is the CLASSIFICATION (issue #352); a stub unit states it outright.
@@ -185,8 +186,8 @@ const round = (n) => Math.round(n * 1000) / 1000;
     SPELL_HANDLERS.AOcl(api, caster, def({ data: [85, 3, 0.15], area: 500, lightning: ["CLPB", "CLSB"] }), 1, { targetId: 2, x: 0, y: 0 });
     check("Chain Lightning strings CLPB then CLSB, staggered by bounce", log.bolts, [
       { id: "CLPB", from: 1, to: 2, life: 0, delay: 0 },
-      { id: "CLSB", from: 2, to: 3, life: 0, delay: 0.15 },
-      { id: "CLSB", from: 3, to: 4, life: 0, delay: 0.3 },
+      { id: "CLSB", from: 2, to: 3, life: 0, delay: 0.25 },
+      { id: "CLSB", from: 3, to: 4, life: 0, delay: 0.5 },
     ]);
   }
   {

@@ -34,8 +34,8 @@ function unit(over = {}) {
 // TypeScript `private` is not a runtime barrier — in the compiled CommonJS these are plain
 // methods, which is what lets a headless test drive them without a browser.
 const applyRegen = (u, hp, mana, seconds) => {
-  if (hp > 0) world.applyBuffInternal(u, { kind: "hot", group: "item:regen", timeLeft: seconds, sourceId: u.id, value: hp / seconds, value2: 0 });
-  if (mana > 0) world.applyBuffInternal(u, { kind: "manaRegen", group: "item:regen:mana", timeLeft: seconds, sourceId: u.id, value: mana / seconds, value2: 0 });
+  if (hp > 0) world.applyBuffInternal(u, { kind: "hot", group: "item:regen", timeLeft: seconds, sourceId: u.id, value: hp / seconds, value2: 0, undispellable: true });
+  if (mana > 0) world.applyBuffInternal(u, { kind: "manaRegen", group: "item:regen:mana", timeLeft: seconds, sourceId: u.id, value: mana / seconds, value2: 0, undispellable: true });
 };
 
 let failed = 0;
@@ -68,14 +68,26 @@ function check(what, got, want, tol = 0.01) {
   check("…and nothing regenerates afterwards", u.hp - afterBreak, 0);
 }
 
-// There is NO damage threshold: Blizzard's own classic site says the effect "will be canceled
-// if the units using the potion are attacked or are hit by a spell which does damage", so a
-// Footman's or a Ghoul's blow — well under the 20 this once demanded — takes it too.
+// An ATTACK takes it at any size — a Footman's or a Ghoul's blow, one single point — and a SPELL
+// from 20 points up, before armour and resistances (the 1.30.4 client, tools/items-lab D and M).
 {
   const u = unit({ hp: 100 });
   applyRegen(u, 400, 0, 45);
   world.landDamage(u, 5, 0, false);
-  check("a 5-damage hit dispels it too — no threshold", u.buffs.filter((b) => b.group?.startsWith("item:regen")).length, 0);
+  check("a 5-damage blow dispels it too", u.buffs.filter((b) => b.group?.startsWith("item:regen")).length, 0);
+}
+for (const [amount, left] of [[19, 1], [20, 0]]) {
+  const u = unit({ hp: 100 });
+  applyRegen(u, 400, 0, 45);
+  world.damageTarget(0, u.id, amount, { attack: false, magic: true, universal: false, attackType: "magic" });
+  check(`a ${amount}-point spell ${left ? "leaves it" : "ends it"}`, u.buffs.filter((b) => b.group?.startsWith("item:regen")).length, left);
+}
+{
+  const u = unit({ hp: 100 });
+  applyRegen(u, 400, 0, 45);
+  world.dispelUnit(u);
+  world.clearStatusForInvulnerable(u);
+  check("neither a dispel nor invulnerability ends it", u.buffs.filter((b) => b.group?.startsWith("item:regen")).length, 1);
 }
 
 // …and every OTHER path that removes hit points is damage as well, not just the attack path.
@@ -83,9 +95,9 @@ function check(what, got, want, tol = 0.01) {
   const u = unit({ hp: 100 });
   applyRegen(u, 400, 0, 45);
   // A dot ticking on the holder ("hit by a spell which does damage"): Rain of Fire's burn.
-  world.applyBuffInternal(u, { kind: "dot", group: "burn", timeLeft: 5, sourceId: 0, value: 4, value2: 0 });
+  world.applyBuffInternal(u, { kind: "dot", group: "burn", timeLeft: 5, sourceId: 0, value: 25, value2: 0 });
   world.tickBuffs(u, 1);
-  check("a dot tick dispels it", u.buffs.filter((b) => b.group?.startsWith("item:regen")).length, 0);
+  check("a dot tick of 20 or more dispels it", u.buffs.filter((b) => b.group?.startsWith("item:regen")).length, 0);
 }
 // …but a POISON's tick does not: Envenomed Spears (or a Nightcrawler's) whittles the holder
 // and the salve and the mana half both keep pouring through it.

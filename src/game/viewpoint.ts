@@ -691,11 +691,13 @@ export class VisionSet {
     return !this.unitVisibleTo(player, unitId);
   }
 
-  /** `IsUnitDetected` — the unit is invisible and these eyes see it anyway (True Sight). A unit
-   *  that is not invisible at all is not "detected". */
+  /** `IsUnitDetected` — the unit stands under these eyes' True Sight. Invisible or not: on the
+   *  1.30.4 client a plain enemy hero inside a Gem's circle answers true (tools/items-lab F). */
   unitDetectedTo(player: number, unitId: number): boolean {
     const u = this.world.units.get(unitId);
-    return !!u?.invisible && !this.viewpointFor(player).invisHides(u);
+    if (!u) return false;
+    const vp = this.viewpointFor(player);
+    return !vp.seesFor(u.owner) && this.world.teamDetects(vp.team, u.x, u.y, u);
   }
 
   /** `IsLocationVisibleToPlayer` and its fogged/masked twins — the same three states asked of

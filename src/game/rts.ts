@@ -50,7 +50,7 @@ import { minimapDotTone, nextAllyColorMode, observerTeamColors, toAllyColorMode,
 import type { RenderBuildJob, RenderUnit } from "./renderUnit";
 import { SnapshotIndex } from "./renderView";
 import type { FogArea, FogModifier } from "./fog";
-import { AllianceTable, AllianceType } from "../sim/alliances";
+import { AllianceTable, AllianceType, SLOTS as ALLIANCE_SLOTS } from "../sim/alliances";
 import type { HeightSampler, FootprintMaxSampler } from "./heightmap";
 import { lookAtBone } from "./lookAt";
 import { modelPickVolumes, pickTier, rayVolume, rebaseVolumes, type CollisionHost, type CollisionShapeNode, type PickVolume } from "../render/modelCollision";
@@ -1153,6 +1153,12 @@ export class RtsController {
     // (7.22) — so a script that allies two players actually stops them fighting. Creeps
     // (owner < 0) are excluded by SimWorld.playerAllegiance and keep the team rule.
     this.sim.alliedPlayers = (a, b) => this.alliances.coAllied(a, b);
+    this.sim.sightLentTo = (owner, team) => {
+      for (let p = 0; p < ALLIANCE_SLOTS; p++) {
+        if (p !== owner && this.alliances.sharesVisionWith(owner, p) && this.local.teamOfPlayer(p) === team) return true;
+      }
+      return false;
+    };
     // …and whether one will SHOOT the other is the attacker's own PASSIVE grant, which is a
     // different question with a different answer: the matrix is directed, and a campaign that
     // wants one side to hold its fire writes one direction only. See SimWorld.hostile.
@@ -3485,7 +3491,8 @@ export class RtsController {
     if (!f) return false;
     const def = this.registry.get(f.typeId);
     if (!def) return false;
-    if (this.foodRefusal(f.owner, def.foodUsed) !== "") return false;
+    // (A hero the script took off the food count — SetUnitUseFood — needs no room to come back.)
+    if (!f.keep?.own.foodFree && this.foodRefusal(f.owner, def.foodUsed) !== "") return false;
     if (f.revivingAt) {
       const b = this.sim.units.get(f.revivingAt);
       const queue = b?.building?.queue ?? [];

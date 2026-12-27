@@ -410,7 +410,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     unitDropItemPoint: (unitId, itemId, x, y) => sim.unitDropItemPoint(unitId, itemId, x, y),
     unitDropItemSlot: (unitId, itemId, slot) => sim.unitDropItemSlot(unitId, itemId, slot),
     unitDropItemTarget: (unitId, itemId, targetId) => sim.unitDropItemTarget(unitId, itemId, targetId),
-    unitUseItem: (unitId, itemId, targetId, x, y) => sim.unitUseItem(unitId, itemId, targetId, x, y),
+    unitUseItem: (unitId, itemId, targetId, x, y, aim) => sim.unitUseItem(unitId, itemId, targetId, x, y, aim),
     unitInventorySize: (unitId) => sim.inventorySizeOf(unitId),
     unitItemInSlot: (unitId, slot) => sim.itemInSlot(unitId, slot),
     enumItems: () =>
@@ -936,7 +936,7 @@ export function rosterHooks(
     },
     /** IsUnitType (7.16) — answer a unittype classification from the sim unit's flags. `t` is the
      *  common.j ConvertUnitType index. The classifications we hold no data for (ATTACKS_FLYING,
-     *  ATTACKS_GROUND, PLAGUED, SNARED, POISONED) read false rather than guess. Melee/ranged come from the
+     *  ATTACKS_GROUND, PLAGUED, POISONED) read false rather than guess. Melee/ranged come from the
      *  weapon's `ranged` flag (UnitWeapons weapType: a missile weapon = a ranged attacker). */
     isUnitType: (id, t, typeId) => {
       // A gold mine is a live Neutral Passive STRUCTURE, and it matters: MeleeClearExcessUnit
@@ -974,7 +974,8 @@ export function rosterHooks(
         // Immunity (`Amim`) or the Anti-magic Potion. Map spell filters ask these constantly —
         // `not IsUnitType(t, UNIT_TYPE_MAGIC_IMMUNE)` is the standard "may this spell touch it".
         case 22: return u.hexed;
-        case 23: return u.asleep;
+        case 13: return u.buffs.some((b) => b.kind === "root"); // SNARED: held by a net, a web or roots (tools/items-lab E 469, 472, 571)
+        case 23: return u.asleep || u.magicSleep; // a creep's night and the Dreadlord's Sleep alike (tools/items-lab E 474)
         case 24: return u.resistant;
         case 25: return u.ethereal;
         case 26: return u.magicImmune;

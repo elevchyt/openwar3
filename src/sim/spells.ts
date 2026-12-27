@@ -50,6 +50,9 @@ export interface SpellApi {
   hostile(a: SimUnit, b: SimUnit): boolean;
   /** Same team (friendly). */
   ally(a: SimUnit, b: SimUnit): boolean;
+  /** Does `t`'s Spell Shield eat this caster's spell? SPENDS it. For a handler that reaches a body
+   *  the spell was not aimed at, or that goes on after a block (SimWorld.consumeSpellShield). */
+  shielded(caster: SimUnit, t: SimUnit): boolean;
   /** common.j's UNIT_TYPE_UNDEAD: the unit's UnitBalance `type` CLASSIFICATION (as a script's
    *  `UnitAddType`/`UnitRemoveType` left it), NOT its race — what Holy Light and Death Coil's
    *  polarity asks (issue #352; the same reading as targetRules' `undead` rule). */
@@ -91,6 +94,8 @@ export interface SpellApi {
   /** Remove timed (dispellable) buffs from a unit (Dispel Magic, etc.). */
   /** `only`: take nothing but what helps the bearer, or what harms it (Abolish Magic). */
   dispel(target: SimUnit, only?: "positive" | "negative"): void;
+  /** Does it wear anything such a dispel would take (`wearsDispellable`)? `ours`: the harmful half. */
+  dispellable(target: SimUnit, ours: boolean): boolean;
   /** Can the caster's side see this spot now? What Chain Lightning and Fan of Knives ask. */
   sees(caster: SimUnit, x: number, y: number): boolean;
   /** An explosion's damage, which spell immunity does not stop: Kaboom, and Unstable Concoction,
@@ -416,6 +421,8 @@ export interface SummonExtras {
   /** On a clock, and no SUMMON to anything that asks (SummonRequest.notSummon). */
   notSummon?: boolean;
   split?: LavaSplit;
+  /** How far in front of the caster it lands (SummonRequest.ahead). */
+  ahead?: number;
 }
 
 /** See SpellApi.createIllusion. */
@@ -455,6 +462,9 @@ export interface SimBuffInit {
   meld?: boolean;
   /** A `dot` that cannot land the killing blow — WC3 poison. See SimBuff.nonLethal. */
   nonLethal?: boolean;
+  /** Seconds between a `dot`'s bites (1 when absent) and before the first (at once when absent). */
+  beat?: number;
+  beatIn?: number;
   /** Runs on the holder's HEALTH BAR rather than on a clock: it ends the moment the unit is
    *  at full hit points, whenever that is. See SimBuff.untilHealed (Staff of Sanctuary). */
   untilHealed?: boolean;
@@ -1242,7 +1252,7 @@ function lineTargets(api: SpellApi, caster: SimUnit, def: AbilityDef, tx: number
  *  (Healing Wave) — or `"any"`, which the Wand of Neutralization needs and which its own
  *  `targs1` states outright (`air,ground,friend,self,enemy,invu,vuln`: a dispel stream does
  *  not care whose magic it is bouncing through). */
-function chainFrom(api: SpellApi, caster: SimUnit, def: AbilityDef, first: SimUnit, count: number, jumpRange: number, wantHostile: boolean | "any"): SimUnit[] {
+function chainFrom(api: SpellApi, caster: SimUnit, def: AbilityDef, first: SimUnit, count: number, jumpRange: number, wantHostile: boolean | "any", wants?: (t: SimUnit) => boolean): SimUnit[] {
   const chain = [first];
   const visited = new Set<number>([first.id]);
   let cur = first;
@@ -1250,7 +1260,7 @@ function chainFrom(api: SpellApi, caster: SimUnit, def: AbilityDef, first: SimUn
     let best: SimUnit | null = null;
     let bestD = Infinity;
     for (const t of api.unitsInArea(cur.x, cur.y, jumpRange)) {
-      if (visited.has(t.id) || t === caster || !api.admits(def, t)) continue;
+      if (visited.has(t.id) || (t === caster && !wants) || !api.admits(def, t) || (wants && !wants(t))) continue;
       if (wantHostile !== "any" && (wantHostile ? !api.hostile(caster, t) || t.invulnerable : !api.ally(caster, t))) continue;
       // The bolt leaps only to what the caster's side can SEE: three Footmen in the fog behind the
       // one struck are left alone until a Far Sight is over them ("Everything about Spells beyond
@@ -1314,7 +1324,7 @@ export const POSSESSION_WARD_GROUP = "possession:ward";
  *  ("Graphic Delay") and Mana Burn ("Bolt Delay") — their ability rows name no interval, so
  *  the engine hardcodes one and so do we. Presentation only: the damage/heal is applied to
  *  the whole chain on cast, as it already was. */
-const CHAIN_BOUNCE_DELAY = 0.15;
+const CHAIN_BOUNCE_DELAY = 0.25; // the 1.30.4 client's victims are 0.25 s apart (tools/items-lab E)
 
 /** String a chain's lightning: the primary from the caster to the first link, a secondary
  *  between each pair after it, each one bounce later. */
@@ -1327,14 +1337,19 @@ function chainBolts(api: SpellApi, caster: SimUnit, def: AbilityDef, chain: SimU
   });
 }
 
-/** Summon `count` copies of a unit for the caster, fanned around a point (each
- *  request is placed on the nearest free tile by the renderer). */
-function summonMany(api: SpellApi, caster: SimUnit, def: AbilityDef, unitId: string, x: number, y: number, count: number, durationSec: number, atPoint = false, cloakAfter?: number, tornado?: boolean): void {
+/** Summon `count` copies of a unit for the caster, each facing the way HE faces and put down
+ *  `Area1` ahead of him (200 on every stock row: the Water Elemental, the wolves, the figurines),
+ *  the first exactly there and the rest on the free ground round it (MapViewerScene.summonSpot).
+ *  Read off the 1.30.4 client: Book of the Dead, the figurines and the staffs pressed facing 0, 90
+ *  and 200 (tools/items-lab G). There is no fan. */
+function summonMany(api: SpellApi, caster: SimUnit, def: AbilityDef, unitId: string, x: number, y: number, count: number, durationSec: number, atPoint = false, cloakAfter?: number, tornado?: boolean, ward = false, rank = 1): void {
   if (!unitId) return;
   const art = summonArt(def);
+  // A WARD faces the viewer whoever plants it (Healing, Sentry, the Monster Lure: 270 every time).
+  const facing = ward ? (3 * Math.PI) / 2 : caster.facing;
+  const ahead = lv(def, rank)?.area || undefined;
   for (let i = 0; i < Math.max(1, count); i++) {
-    const facing = caster.facing + (i - (count - 1) / 2) * 0.5;
-    api.requestSummon(unitId, x, y, facing, caster.owner, caster.team, durationSec, caster.id, art, atPoint, false, cloakAfter, tornado);
+    api.requestSummon(unitId, x, y, facing, caster.owner, caster.team, durationSec, caster.id, art, atPoint, false, cloakAfter, tornado, atPoint ? undefined : { ahead });
   }
 }
 
@@ -1549,6 +1564,12 @@ export function clockedBuff(b: { timeLeft: number; aura?: boolean }): boolean {
 
 export function worthDispelling(t: SimUnit, units: ReadonlyMap<number, SimUnit>, ours = false, auto = false): boolean {
   if (!ours && t.isSummon && !(auto && miscGame("AbolishMagicDispelSmart"))) return true;
+  return wearsDispellable(t, units, ours);
+}
+
+/** …and its other half: does `t` WEAR a buff a dispel of the right polarity would take — off one
+ *  of `ours` what an enemy hung there, off an enemy what his own side did? */
+export function wearsDispellable(t: SimUnit, units: ReadonlyMap<number, SimUnit>, ours: boolean): boolean {
   return t.buffs.some((b) => {
     if (survivesDispel(b) || !clockedBuff(b)) return false;
     const src = units.get(b.sourceId);
@@ -1825,7 +1846,8 @@ const thunderClap: Handler = (api, caster, def, rank, ctx) => {
   // The row says who the clap reaches (issue #360): `[AHtc] targs1` "ground,neutral,organic"
   // spares a flyer, a building AND a mechanical unit, while the creeps' Slam (`[ACtc]`
   // "ground,neutral", no `organic`) may hit a Siege Engine but still never a building.
-  const struck = api.unitsInArea(ctx.x, ctx.y, lvl.area).filter((t) => t !== caster && api.hostile(caster, t) && api.admits(def, t));
+  const struck = api.unitsInArea(ctx.x, ctx.y, lvl.area).filter((t) => t !== caster && api.hostile(caster, t) && api.admits(def, t)
+    && !t.invulnerable); // …nor the slow on one who drank a Potion of Invulnerability (tools/items-lab H 979)
   for (const t of struck.slice(0, MAX_AREA_TARGETS)) {
     api.spellDamage(t, d(lvl, 0), caster.id);
     // fx(def) → the slow buff BHtc's own Targetart, StasisTotemTarget.mdx worn
@@ -2054,7 +2076,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     api.dispelTrees(def, ctx.x, ctx.y, lvl.area);
     for (const t of api.unitsInArea(ctx.x, ctx.y, lvl.area)) {
       api.dispel(t);
-      if (t.isSummon) api.spellDamage(t, d(lvl, 1, 200), caster.id);
+      if (t.isSummon && api.hostile(caster, t)) api.spellDamage(t, d(lvl, 1, 200), caster.id); // never one's own (tools/items-lab L)
     }
   },
 
@@ -2242,6 +2264,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = def.levelData[rank - 1];
     if (def.casterArt) api.emitEffect(def.casterArt, caster.x, caster.y, caster.id);
     for (const t of alliesInArea(api, caster, def, caster.x, caster.y, lvl.area || 500, { self: true })) {
+      if (!t.weapon) continue; // nothing to add it to, and the client lays no Roar on it (tools/items-lab B)
       const time = dur(lvl, t) || 45;
       api.applyBuff(t, { kind: "damagePct", group: "roar", timeLeft: time, sourceId: caster.id, value: d(lvl, 0, 0.25), ...fx(def) });
       const armor = d(lvl, 1, 0);
@@ -2758,6 +2781,9 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     // Lightning ships no TargetArt at all, which is why it used to land in silence.
     chainBolts(api, caster, def, chain);
     chain.forEach((u, i) => {
+      // Every link is a spell cast at that body: a shield anywhere on the chain eats its own bolt
+      // and the lightning jumps on, one falloff weaker all the same (tools/items-lab E).
+      if (api.shielded(caster, u)) return;
       api.spellDamage(u, d(lvl, 0, 85) * Math.pow(1 - falloff, i), caster.id);
       if (def.targetArt) api.emitEffect(def.targetArt, u.x, u.y, u.id);
     });
@@ -2998,8 +3024,11 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const life = lvl.duration || 15;
     const tick = d(lvl, 5, 1) || 1;
     for (const o of enemiesInArea(api, caster, def, t.x, t.y, lvl.area || 200)) {
+      // The splash is stopped by a shield as well, and spends it (tools/items-lab E). On the one it
+      // was thrown at, the whole bomb already was (applySpellEffect).
+      if (o !== t && api.shielded(caster, o)) continue;
       api.applyBuff(o, { kind: "armor", group: "acid", timeLeft: life, sourceId: caster.id, value: -d(lvl, 2, 3), undispellable: true, ...fx(def) });
-      api.applyBuff(o, { kind: "dot", group: "acid", timeLeft: life, sourceId: caster.id, value: (o === t ? d(lvl, 3, 6) : d(lvl, 4, 4)) / tick, undispellable: true });
+      api.applyBuff(o, { kind: "dot", group: "acid", timeLeft: life, sourceId: caster.id, value: (o === t ? d(lvl, 3, 6) : d(lvl, 4, 4)) / tick, beat: tick, undispellable: true });
     }
   },
 
@@ -3023,8 +3052,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // it: "…dealing <AEsh,DataE1> initial damage, and <AEsh,DataA1> damage every
   // <AEsh,Cast1> seconds for <AEsh,Dur1> seconds." `Cast` on this row is the POISON TICK,
   // not a casting time — which is why the Warden used to stand still for three seconds
-  // before throwing (see world.ts CAST_TIME_IS_NOT_A_WINDUP). Our dot ticks continuously,
-  // so the per-tick figure is spread over the interval to give the same total.
+  // before throwing (see world.ts CAST_TIME_IS_NOT_A_WINDUP). `value` is per second, so the
+  // per-tick figure is divided by the interval; the first bite is one interval after the hit.
   //
   // Both halves are UNDISPELLABLE: Shadow Strike is on Liquipedia's Dispel roll-call of what
   // no dispel removes, and it is a POISON besides (`survivesDispel`).
@@ -3035,7 +3064,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const d0 = dur(lvl, t) || 15.1;
     const tick = lvl.castTime || 3;
     api.spellDamage(t, d(lvl, 4, 75), caster.id);
-    api.applyBuff(t, { kind: "dot", group: "shadowstrike", timeLeft: d0, sourceId: caster.id, value: d(lvl, 0, 10) / tick, undispellable: true, ...fx(def) });
+    api.applyBuff(t, { kind: "dot", group: "shadowstrike", timeLeft: d0, sourceId: caster.id, value: d(lvl, 0, 10) / tick, beat: tick, beatIn: tick, undispellable: true, ...fx(def) });
     api.applyBuff(t, { kind: "slow", group: "shadowstrike", timeLeft: d0, sourceId: caster.id, value: d(lvl, 1, 0.5), value2: d(lvl, 2, 0), undispellable: true });
   },
 
@@ -3046,6 +3075,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const lvl = def.levelData[rank - 1];
     if (def.casterArt) api.emitEffect(def.casterArt, caster.x, caster.y, caster.id);
     for (const t of enemiesInArea(api, caster, def, caster.x, caster.y, lvl.area || 500)) {
+      if (!t.weapon) continue; // as Roar's (`Aroa`)
       api.applyBuff(t, { kind: "damagePct", group: "howl", timeLeft: lvl.duration || 15, sourceId: caster.id, value: -d(lvl, 0, 0.3), ...fx(def) });
       soundWorn(api, t, def, "howl");
     }
@@ -3065,7 +3095,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     if (!t) return;
     const lvl = def.levelData[rank - 1];
     const states = silenceStates(lvl, 1);
+    // A shield saves the one it was thrown at and nobody beside him (tools/items-lab E).
+    const blocked = api.shielded(caster, t);
     for (const o of enemiesInArea(api, caster, def, t.x, t.y, lvl.area || 200)) {
+      if (blocked && o === t) continue;
       applySilenceStates(api, o, def, states, "haze", dur(lvl, o) || 12, caster.id);
     }
   },
@@ -3080,6 +3113,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     if (def.effectArt) api.emitEffect(def.effectArt, ctx.x, ctx.y, 0);
     const states = silenceStates(lvl, -1);
     for (const t of enemiesInArea(api, caster, def, ctx.x, ctx.y, lvl.area || 300)) {
+      // A Silence that stops spells alone takes nobody without a mana bar (tools/items-lab B, `BNsi`).
+      if (t.maxMana <= 0 && states.every((st) => st.kind === "silence")) continue;
       // `dur`: 16/20/24 s on a unit and `HeroDur` 8/10/12 on a hero or a resistant body. It
       // used to be `Dur` for everyone, so a hero was silenced twice as long as the row allows.
       applySilenceStates(api, t, def, states, "silence", dur(lvl, t) || 8, caster.id);
@@ -4347,11 +4382,10 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     if (!ids.length) return summonSpell(api, caster, def, rank, { count: 3, atPoint: false });
     const life = summonLife(lvl);
     const art = summonArt(def);
-    ids.forEach((id, i) => {
-      const facing = caster.facing + (i - (ids.length - 1) / 2) * 0.5; // fanned as summonMany does
+    ids.forEach((id) => {
       // No summons, for all their clock: a Disenchant over the three takes nothing off Storm and
       // Fire ("Everything about Dispelling Summons", 2:31).
-      api.requestSummon(id, caster.x, caster.y, facing, caster.owner, caster.team, life, caster.id, art, false, false, undefined, undefined, { notSummon: true });
+      api.requestSummon(id, caster.x, caster.y, caster.facing, caster.owner, caster.team, life, caster.id, art, false, false, undefined, undefined, { notSummon: true, ahead: lvl.area || undefined }); // as summonMany places them
     });
   },
   // Phoenix (Blood Mage, ult) — summon a phoenix beside the caster.
@@ -4641,24 +4675,28 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     for (const t of api.unitsInArea(ctx.x, ctx.y, lvl.area || 200)) {
       if (!api.admits(def, t)) continue;
       api.dispel(t);
-      if (t.isSummon) api.spellDamage(t, d(lvl, 1, 200), caster.id);
+      if (t.isSummon && api.hostile(caster, t)) api.spellDamage(t, d(lvl, 1, 200), caster.id); // never one's own (tools/items-lab G 626)
     }
   },
 
   // Wand of Neutralization (`AIdc`, "ItemDispelChain") — "Hurls forth a stream of neutralizing
   // magic that bounces up to <AIdc,DataC1> times, dispelling units in its wake."
   //   DataB "Summoned Unit Damage"   DataC "Maximum Dispelled Units" 8
-  // A CHAIN, not a circle: Area1 600 is how far each bounce may reach for its next link, the
-  // way Chain Lightning's is, and the link count is the cap. Same walk as chainFrom below.
+  // A CHAIN, not a circle: Area1 is how far each bounce may reach for its next link, the way Chain
+  // Lightning's is, and the link count is the cap. Same walk as chainFrom below, with the rule it was
+  // aimed by (targetRules.ts `dispellable`): it stays on the SIDE of the one it was aimed at, jumps
+  // only to bodies it can do something for, and picks sides as Abolish Magic does — off a friend
+  // comes the enemy's Slow and not his own Inner Fire (the 1.30.4 client, tools/items-lab K, M).
   AIdc: (api, caster, def, rank, ctx) => {
     const lvl = lv(def, rank);
     const first = api.getUnit(ctx.targetId);
     if (!first) return;
     const max = Math.max(1, Math.round(d(lvl, 2, 8)));
-    const chain = chainFrom(api, caster, def, first, max, lvl.area || 400, "any");
+    const foe = api.hostile(caster, first);
+    const chain = chainFrom(api, caster, def, first, max, lvl.area || 400, "any", (t) => api.hostile(caster, t) === foe && api.dispellable(t, !foe));
     for (const t of chain) {
-      api.dispel(t);
-      if (t.isSummon) api.spellDamage(t, d(lvl, 1, 0), caster.id);
+      api.dispel(t, foe ? "positive" : "negative");
+      if (t.isSummon && api.hostile(caster, t)) api.spellDamage(t, d(lvl, 1, 0), caster.id);
       if (def.targetArt) api.emitEffect(def.targetArt, t.x, t.y, t.id);
     }
   },
@@ -5469,7 +5507,7 @@ function summonSpell(
   // The summon burst rides each unit (requestSummon's `art.summon`), fired where it
   // actually materializes. It used to be emitted once, here, at the CASTER's feet — so
   // three wolves fanned out around the Far Seer shared a single puff behind them.
-  summonMany(api, caster, def, unitId, x, y, count, life, opts.atPoint, cloak, opts.tornado);
+  summonMany(api, caster, def, unitId, x, y, count, life, opts.atPoint, cloak, opts.tornado, !!opts.ward, rank);
 }
 
 /**

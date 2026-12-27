@@ -1630,6 +1630,9 @@ function fillIntrinsicOrders(defs: Map<string, AbilityDef>, vfs: DataSource): st
     const order = /^UnitOrder(\w+)=\d+,unitorder\w+,`(\w+)`/.exec(line);
     if (order && !orderOf.has(order[1].toLowerCase())) orderOf.set(order[1].toLowerCase(), order[2].toLowerCase());
   }
+  // Fire Bolt has an order on file (`UnitOrderFirebolt`) and no `HeroSkill` line, being no hero's:
+  // the 1.30.4 client casts `ANfb` on it (tools/items-lab E).
+  skillCode.set("firebolt", "ANfb");
   const byCode = new Map<string, string>();
   for (const [name, code] of skillCode) {
     const order = orderOf.get(name);

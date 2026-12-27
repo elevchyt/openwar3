@@ -164,35 +164,36 @@ measured around the caster while the click lands anywhere on the map (`Rng1` = 9
 cannot stand in for the list: Blizzard (`AHbz`), the spell the circle exists for, carries
 `targs1` = `_` exactly as Far Sight does.
 
-## A non-combat consumable is cancelled by ANY damage
+## A non-combat consumable is cancelled by an attack, or by a spell of 20 points
 
 The ten `AIrg` rows — Healing Salve, both Clarity Potions, the Scroll of Regeneration, and the
 six Potions/Scrolls of Rejuvenation and Replenishment — are one family, and the game names it
 itself: every one of their Ubertips opens `|cff87ceebNon-Combat Consumable|r`. That label is the
-behaviour. Blizzard's classic site states the rule on the Healing Salve:
+behaviour. Blizzard's classic site: "canceled if the units using the potion are attacked or are
+hit by a spell which does damage"
+([heroitemscharged.shtml](https://classic.battle.net/war3/basics/heroitemscharged.shtml)).
 
-> "This ability will be canceled if the units using the potion are attacked or are hit by a
-> spell which does damage."
-> — [classic.battle.net/war3/basics/heroitemscharged.shtml](https://classic.battle.net/war3/basics/heroitemscharged.shtml)
+How hard, the [Items Lab](../tools/items-lab/README.md) asked the 1.30.4 client:
 
-**There is no damage threshold.** This is the trap the implementation fell into once: a
-20-damage bar taken from Liquipedia and confirmable in no file left a salve running through the
-whole early game, where a Footman's or a Ghoul's blow lands for less than that — so the one
-period the salve exists for was the one period it could not be broken in. The rows do carry two
-booleans of their own (`DataD1`/`DataE1`, typed `bool` as `irl4`/`irl5` in `AbilityMetaData`),
-but no shipped WorldEditStrings names them and the Hive thread on the Clarity Potion reports the
-editor mislabels them anyway — so nothing is gated on either. All ten rows carry `DataE1 = 1`.
+* an **attack** ends it at ANY size — a Footman's or a Ghoul's blow, one single point;
+* a **spell** ends it from **20 points** up (`REGEN_BREAK_SPELL`), counted BEFORE armour and
+  resistances: 19 leaves it pouring and 20 ends it, on a footman the spell lands on doubled and on
+  a hero it lands on halved alike.
 
-The other half of the rule is **where** it is enforced. It is any path that removes hit points,
-not the attack path:
+(The 20 was once applied to everything here, attacks included, and was taken out for that; then no
+threshold was applied to anything. Each was half of it.) No **dispel** ends it, and neither does
+becoming invulnerable, though a blow struck at the invulnerable drinker does. The rows carry two
+booleans of their own (`DataD1`/`DataE1`); nothing is gated on either.
 
-| path | why it counts |
+It is enforced on every path that removes hit points, each passing its own raw figure:
+
+| path | what counts |
 |---|---|
 | `landDamage` | attacks and spell damage alike, before the mana shield — being hit is being hit even when a shield eats the blow |
-| `tickBuffs` (a `dot`) | "hit by a spell which does damage": you cannot regenerate through a Rain of Fire — except a **poison** (`nonLethal`: Slow Poison, Envenomed Spears, the creeps' `ACvs`, Poison Sting/Arrows, Orb of Venom), whose tick never cancels it; the attack that delivered the poison still does |
-| `spiritLinkSplit` | reported to Blizzard and [dismissed as not-a-bug](https://us.forums.blizzard.com/en/warcraft3/t/critical-strike-cancels-non-combat-healing-via-spirit-link/36256) — a crit on the linked hero dispels the linked Spirit Walker's salve |
-| `tickLightningShields` | the shield's aura damage is damage |
-| `tickDevour` | being digested is being damaged |
+| `tickBuffs` (a `dot`) | each bite is a spell of its own size — except a **poison** (`nonLethal`: Slow Poison, Envenomed Spears, the creeps' `ACvs`, Poison Sting/Arrows, Orb of Venom), whose tick never cancels it; the attack that delivered the poison still does |
+| `spiritLinkSplit` | reported to Blizzard and [dismissed as not-a-bug](https://us.forums.blizzard.com/en/warcraft3/t/critical-strike-cancels-non-combat-healing-via-spirit-link/36256) — a crit on the linked hero ends the linked Spirit Walker's salve |
+| `tickLightningShields` | the shield's bite |
+| `tickDevour` | being digested |
 
 `breakItemRegen` is the one implementation of it. Both halves of a Rejuvenation go together —
 that is what the single `ITEM_REGEN_GROUP` prefix is for — and the mana half is a stat bonus, so
@@ -648,6 +649,24 @@ spell events answer `GetSpellTargetItem`. A row that names `item` and no other k
 unit or bare ground with [Errors] `Targetitem`, "Must target an item." Allstars' "Send Item"
 (`A0AQ`/`A05A`, Channel with `targs1 = item`) is the spell this exists for; its trigger moves
 what `GetSpellTargetItem` names.
+
+## What the Items Lab settled
+
+The [Items Lab](../tools/items-lab/README.md) plays every item on the real 1.30.4 client and in
+OpenWar3 and compares the two. Its "What it showed" is the list of rules read there; the ones that
+decide where code goes:
+
+* **The Amulet of Spell Shield is a clock on the HERO** (`SimUnit.spellShieldCooldown`), not a buff
+  and not the item's; the Rune of Shielding is a buff. `consumeSpellShield` is asked where a spell
+  LANDS, by `applySpellEffect` for an aimed one and by the handler, body by body, for a chain or a
+  splash (`SpellApi.shielded`).
+* **True Sight wakes** half a second after it arrives (`DETECT_WAKE`) and reaches whoever is lent the
+  carrier's sight.
+* **Summons stand on a spiral** round one point, 200 ahead of the caster or where he aimed
+  (`MapViewerScene.summonSpot`). There is no fan.
+* **A use that empties an item** raises USE and then DROP; a powerup raises PICKUP and then DROP.
+* **A dispel aimed by the Wand of Neutralization** needs something to take (`targetRules.ts`,
+  `dispellable`).
 
 ## Three rows that needed reading closely
 

@@ -838,6 +838,27 @@ export class PathingGrid {
     return this.labelsAreReady(domain, n, label);
   }
 
+  /** The first anchor an n×n footprint fits at, in the order the client SPIRALS: the cell itself,
+   *  then ring by ring from the cell beside each ring's bottom-left corner, along the bottom to
+   *  the right, up, back along the top, and down the left (MapViewerScene.summonSpot says how it
+   *  was read). `nearestFit` below asks the same question of each ring row by row. */
+  spiralFit(cx: number, cy: number, n: number, maxRadius = 24, accept?: (x: number, y: number) => boolean, domain: PathDomain = "ground"): [number, number] | null {
+    const ok = (x: number, y: number): boolean => (!accept || accept(x, y)) && this.footprintFits(x, y, n, domain);
+    if (ok(cx, cy)) return [cx, cy];
+    for (let r = 1; r <= maxRadius; r++) {
+      let x = cx - r;
+      let y = cy - r;
+      for (const [sx, sy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
+        for (let i = 0; i < 2 * r; i++) {
+          x += sx;
+          y += sy;
+          if (ok(x, y)) return [x, y];
+        }
+      }
+    }
+    return null;
+  }
+
   /** Nearest cell (spiralling out from cx,cy) where an n×n footprint fits — for
    *  placing a freshly-trained unit on empty tiles it actually fits on.
    *  `accept` optionally rejects otherwise-fitting cells: a batch placed in one frame uses

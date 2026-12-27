@@ -17,10 +17,12 @@
 //   5. If multiple orbs are in one inventory, their position determines which is active
 //
 // So this is a four-tier ladder with the inventory slot breaking the tie inside the item
-// tier. On WHICH slot wins, the wiki only says "their position determines" — the concrete
-// answer is a player test reported on r/warcraft3 ("Do two orbs cancel each other's effect?",
-// 2024): orbs in slots 1 and 2, and the slot-2 orb is the one that fires; a second reply in
-// the same thread puts it as "6 having the highest orb priority". Hence LATER SLOT WINS.
+// tier. On WHICH slot wins, the wiki only says "their position determines". The answer is
+// measured: on the real 1.30.4 client the orb in the LOWEST slot rides the blow, in every pair
+// of the stock orbs (tools/items-lab H), and it is the slot and not the age that decides — the
+// first orb dropped and taken back, so that it is the newer of the two, still wins from its old
+// pocket (tools/items-lab L). A player report on r/warcraft3 ("Do two orbs cancel each other's
+// effect?", 2024) says the opposite, slot 2 over slot 1, and we followed it until the lab.
 //
 // What is NOT exclusive, and is easy to get wrong: an orb's flat DAMAGE BONUS. Every orb
 // item's tooltip words it as a carried stat — "Adds 5 bonus damage to the attack of a Hero
@@ -89,6 +91,15 @@ export const enum OrbTier {
   Lifesteal = 1, // Mask of Death — "the highest priority of all items"
   Item = 2,
   Passive = 3,
+}
+
+/** The item halves that state a flat attack bonus in `DataA` ("Item Attack … Bonus"). The rest of
+ *  an item's orb codes put something else there — `Apo2`/`Aspo` their poison's damage per second,
+ *  `AIlp` a Purge factor, `AIva` the share of life stolen — and read as a bonus the Orb of Venom
+ *  struck 9 too hard and the Assassin's Blade 4 (tools/items-lab H, against the 1.30.4 client). */
+const ORB_BONUS = new Set(["AIfb", "AIlb", "AIob", "AIzb", "AIpb", "AIcb", "AIsb"]);
+export function orbBonus(code: string): boolean {
+  return ORB_BONUS.has(code);
 }
 
 /** Is `code` an attack modifier at all? */
@@ -172,20 +183,20 @@ export const STACK_KILLUNIT = 8;
 /** One resolved orb candidate, before the priority sort. */
 export interface OrbCandidate<T> {
   tier: OrbTier;
-  /** Inventory slot (0-5) for an item orb, -1 for a unit ability. Later slot wins. */
+  /** Inventory slot (0-5) for an item orb, -1 for a unit ability. The FIRST wins. */
   slot: number;
   payload: T;
 }
 
 /**
  * Pick the single orb effect that rides this blow: lowest tier, and inside a tier the
- * HIGHEST inventory slot (see the file header on why later wins). Ability orbs share slot
+ * LOWEST inventory slot (see the file header). Ability orbs share slot
  * -1 and so keep the order they were found in, which is their order on the unit.
  */
 export function pickOrb<T>(candidates: OrbCandidate<T>[]): T | null {
   let best: OrbCandidate<T> | null = null;
   for (const c of candidates) {
-    if (!best || c.tier < best.tier || (c.tier === best.tier && c.slot > best.slot)) best = c;
+    if (!best || c.tier < best.tier || (c.tier === best.tier && c.slot < best.slot)) best = c;
   }
   return best ? best.payload : null;
 }

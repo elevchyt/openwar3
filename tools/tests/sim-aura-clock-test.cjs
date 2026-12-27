@@ -73,7 +73,7 @@ const paladin = (w, rank, x = 0) => {
   return u;
 };
 
-console.log("\nthe aura clock is two seconds (fact 33, issue #407)");
+console.log("\nthe aura clock is two seconds (fact 33, issue #407), and half of one for a newcomer");
 {
   // Walking OUT: the pass on the first step hands the footman the aura; he is carried out of
   // the circle straight after, and keeps it between two and four seconds.
@@ -91,17 +91,18 @@ console.log("\nthe aura clock is two seconds (fact 33, issue #407)");
   check("…gone a little over 4 s after", devotion(footman), null);
 }
 {
-  // Walking IN: nothing until the next pass.
+  // Walking IN: the half-second pass takes a NEWCOMER in (the 1.30.4 client, tools/items-lab L: ten men
+  // put into the ring a quarter of a second apart had it within half a second). Only the renewal
+  // waits for the two.
   const w = world();
   paladin(w, 1);
   const footman = add(w, { x: 5000 });
   run(w, STEP);
   check("a unit out of range has no aura", devotion(footman), null);
   footman.x = 300;
-  run(w, 1.5);
-  check("…and walking in, none for the rest of the two seconds", devotion(footman), null);
-  run(w, 0.6);
-  check("…until the next pass", devotion(footman), 1.5);
+  check("…nor the instant he walks in", devotion(footman), null);
+  run(w, 0.55);
+  check("…and has it within half a second", devotion(footman), 1.5);
 }
 
 console.log("\ntwo auras of one type: the strongest CURRENTLY in range (fact 33, issue #404)");

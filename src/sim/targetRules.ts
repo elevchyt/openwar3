@@ -69,6 +69,9 @@ export type TargetRule =
   | { kind: "notDoomed"; error: string }
   /** Not a SHIP (`SimUnit.waterborne`). */
   | { kind: "notNaval"; error: string }
+  /** It must WEAR something this caster's dispel would take: a spell an enemy put on a friend, or one
+   *  his own side put on an enemy (spells.ts `wearsDispellable`). */
+  | { kind: "dispellable"; error: string }
   /** Not an ETHEREAL one: the ability deals physical damage, and none of it would land. */
   | { kind: "notEthereal"; error: string };
 
@@ -107,6 +110,12 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // The Staff of Teleportation, at a ship: "Unable to target naval units." ("Everything about Staff
   // of Teleportation", 5:58).
   AHmt: [{ kind: "notNaval", error: "Nonaval" }],
+
+  // The Wand of Neutralization (and the creeps' Ray of Disruption, the same code) is refused on a
+  // body with nothing on it to take off, and on a friend wearing only a friend's Inner Fire or an enemy
+  // wearing only our Slow (the 1.30.4 client, tools/items-lab M). No [Errors] line was written for
+  // it, so the refusal is the generic one.
+  AIdc: [{ kind: "dispellable", error: "Notthisunit" }],
 
   // UNSTABLE CONCOCTION is physical damage (Liquipedia, Troll Batrider: "dealt as physical damage"), which a
   // banished body lets through. Asked of the dive every step, so a target banished on the way sends the

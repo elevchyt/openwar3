@@ -607,6 +607,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   doors and not only the drop button: dropping it, handing it over, selling it, and a NON-hero
   carrier dying with it. It is a per-ITEM flag (`SetItemDroppable`, keyed on the entity id) laid
   over the type's own `droppable` column, which exactly one stock item — `soul` — has clear.
+  To settle what an item does, MEASURE it: [`tools/items-lab/`](tools/items-lab/README.md) builds a
+  map that plays every item on the original client and in ours and compares the two; its "What it
+  showed" is the list of rules read there (the Amulet of Spell Shield is a clock on the HERO, the
+  LOWEST orb slot wins, a pouring potion ends at any attack but only at a spell of 20 or more).
 - **Who an ability may be aimed at** has ONE door: `SimWorld.targetError`. It reads the row's
   `targs1` (`src/sim/targeting.ts`: kind + allegiance) and then
   [`TARGET_RULES`](src/sim/targetRules.ts) — the rules no flag list can state (a mana pool, an
@@ -1018,7 +1022,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   and the circle is the item's own `Area1`, never `LOOK`; with one clause beside it for the
   HERO alone (`selfRegenWorthIt`, the pouring kind only), since a hurt hero beside a whole army
   fails all three. A CLARITY POTION IS NOT A POTION OF MANA and they are two rungs: `AIrg` pours,
-  so it is drunk only with nothing hostile in sight (any damage strips `ITEM_REGEN_GROUP`) and
+  so it is drunk only with nothing hostile in sight (any attack, or a spell of 20 or more, strips `ITEM_REGEN_GROUP`) and
   EAGERLY — `MANA_TOPUP` 75 %, with `manaRoom` so the pour is not wasted — while `AIma` restores
   at the press and asks nothing about the fight at all. One rung for both meant the eager one was
   gated on the exact state that throws it away. The trap beside all this is the one that

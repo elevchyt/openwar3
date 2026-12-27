@@ -315,8 +315,8 @@ export function registerItemNatives(rt: Runtime): void {
   // (NativeCtx.flushSpellEvents), as its pickup's do: the line after `UnitUseItemTarget` runs
   // after that use's own triggers have. DotA's Town Portal sets a flag on the next line that
   // the use's SPELL_EFFECT trigger must NOT have seen yet.
-  const useItem = (c: NativeCtx, uv: JassValue, iv: JassValue, targetV: JassValue | undefined, x: number, y: number): JassValue => {
-    const use = (u: number, i: number): boolean => c.rt.hooks?.unitUseItem?.(u, i, (targetV && unitSim(c, targetV)) || 0, x, y) ?? false;
+  const useItem = (c: NativeCtx, uv: JassValue, iv: JassValue, targetV: JassValue | undefined, x: number, y: number, aim: "none" | "unit" | "point"): JassValue => {
+    const use = (u: number, i: number): boolean => c.rt.hooks?.unitUseItem?.(u, i, (targetV && unitSim(c, targetV)) || 0, x, y, aim) ?? false;
     // A NULL item is passed on as item 0 rather than refused here: inside the unit's own item
     // cast it means the item being cast (SimWorld.unitUseItem), and only the sim knows that.
     const u = unitSim(c, uv);
@@ -325,9 +325,13 @@ export function registerItemNatives(rt: Runtime): void {
     c.flushItemEvents?.();
     return r;
   };
-  def(rt, "UnitUseItem", (c, a) => useItem(c, a[0], a[1], undefined, 0, 0));
-  def(rt, "UnitUseItemPoint", (c, a) => useItem(c, a[0], a[1], undefined, asNum(a[2]), asNum(a[3])));
-  def(rt, "UnitUseItemTarget", (c, a) => useItem(c, a[0], a[1], a[2], 0, 0));
+  def(rt, "UnitUseItem", (c, a) => useItem(c, a[0], a[1], undefined, 0, 0, "none"));
+  // …the POINT one answers FALSE even where the item was used (tools/items-lab, every `useat`, 1.30.4).
+  def(rt, "UnitUseItemPoint", (c, a) => {
+    useItem(c, a[0], a[1], undefined, asNum(a[2]), asNum(a[3]), "point");
+    return jBool(false);
+  });
+  def(rt, "UnitUseItemTarget", (c, a) => useItem(c, a[0], a[1], a[2], 0, 0, "unit"));
 
   // --- enumeration ----------------------------------------------------------
   // EnumItemsInRect(rect, filter, actionFunc) — the ground items inside a rect, each

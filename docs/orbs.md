@@ -27,10 +27,12 @@ own order:
 4. All orbs have the same priority
 5. If multiple orbs are in one inventory, their **position** determines which is active
 
-Liquipedia does not say *which* position wins. The concrete answer is a player test in
-[r/warcraft3, "Do two orbs cancel each other's effect?"](https://old.reddit.com/r/warcraft3/comments/1ewa65h/do_two_orbs_cancel_each_others_effect/):
-two orbs in slots 1 and 2, and the **slot-2** orb is the one that fires; a second reply in the
-same thread puts it as *"6 having the highest orb priority"*. So **later slot wins**.
+Liquipedia does not say *which* position wins. The [Items Lab](../tools/items-lab/README.md) does, on
+the real 1.30.4 client: the orb in the **lowest slot** rides the blow, in every pair of the stock
+orbs. It is the slot and not the age: drop the first orb and take it back, so that it is the newer
+of the two, and it still wins from its old pocket. (A player's report in
+[r/warcraft3](https://old.reddit.com/r/warcraft3/comments/1ewa65h/do_two_orbs_cancel_each_others_effect/)
+says the opposite, slot 2 over slot 1, and we followed it until the lab.)
 
 Two consequences worth stating outright, because they are the ones players get wrong:
 

@@ -48,7 +48,7 @@ function unit(over = {}) {
     path: [], waypoint: 0, moving: false, facing: 0, pendingCast: null, followLeaderId: null,
     inCombat: false, working: false, atNode: false, noCollision: false, stallT: 0, waitT: 0,
     gaveUp: false, acquireT: 0, arrowShot: null, constructing: 0, cooldownLeft: 0, linkT: 0,
-    linkGroup: [], repathT: 0, stunned: false, magicImmune: false, detectRadius: 0, summonLeft: 0,
+    linkGroup: [], repathT: 0, stunned: false, magicImmune: false, magicReduction: 0, detectRadius: 0, summonLeft: 0,
     immolation: "", cloakBurnTick: 0, spellShieldCooldown: 0, vanished: false, illusionDamageTaken: 1,
     garrison: [], orderQueue: [], itemCooldowns: new Map(),
     baseStr: 0, baseAgi: 0, baseInt: 0, startStr: 0, startAgi: 0, startInt: 0,

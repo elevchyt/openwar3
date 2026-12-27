@@ -1152,7 +1152,7 @@ export interface EngineHooks {
   unitDropItemSlot?(unitId: number, itemId: number, slot: number): boolean;
   unitDropItemTarget?(unitId: number, itemId: number, targetId: number): boolean; // hand over
   /** UnitUseItem[Point|Target] — fire the item's active effect (potion/scroll/dagger). */
-  unitUseItem?(unitId: number, itemId: number, targetId: number, x: number, y: number): boolean;
+  unitUseItem?(unitId: number, itemId: number, targetId: number, x: number, y: number, aim?: "none" | "unit" | "point"): boolean;
   unitInventorySize?(unitId: number): number;
   unitItemInSlot?(unitId: number, slot: number): number; // → item id (0 = empty slot)
   /** EnumItemsInRect — every item lying on the ground (a carried one isn't enumerable). */

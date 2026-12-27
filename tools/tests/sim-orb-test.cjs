@@ -131,14 +131,14 @@ console.log("\nonly one orb effect rides a blow, and the ladder says which");
   check("Mask of Death outranks an orb in a later slot", w.resolveOrb(hero, foe).def.id, "AIva");
 }
 {
-  // Two ordinary orbs: the LATER inventory slot wins (r/warcraft3, "Do two orbs cancel each
-  // other's effect?" — slots 1 and 2 held, and the slot-2 orb is the one that fires).
+  // Two ordinary orbs: the FIRST inventory slot wins, and not the older of the two — an orb dropped
+  // and taken back into slot 1 is the one that fires (the 1.30.4 client, tools/items-lab H and L).
   const w = world();
   const hero = unit(w, { isHero: true, inventory: bag([[0, "ofro"], [1, "ofir"]]) });
   const foe = unit(w, { owner: 1, team: 1 });
-  check("between two orbs the later slot wins", w.resolveOrb(hero, foe).def.id, "AIfb");
+  check("between two orbs the first slot wins", w.resolveOrb(hero, foe).def.id, "AIob");
   const hero2 = unit(w, { isHero: true, inventory: bag([[0, "ofir"], [4, "ofro"]]) });
-  check("…whichever pair it is", w.resolveOrb(hero2, foe).def.id, "AIob");
+  check("…whichever pair it is", w.resolveOrb(hero2, foe).def.id, "AIfb");
 }
 {
   // "Items have a higher priority than passive abilities": a Dryad handed an orb loses her

@@ -432,7 +432,8 @@ console.log("\nA bought item is ACQUIRED too: PICKUP_ITEM beside the shop's SELL
   check("…of the item now carried", a[1].item.id, h.inventory[0].id);
   world.purchaseItem(s.id, h.id, "lmbr", 0);
   const b = world.drainItemEvents();
-  check("a POWERUP bought raises them too", JSON.stringify(b.map((e) => [e.phase, e.item.typeId])), JSON.stringify([["sell", "lmbr"], ["pickup", "lmbr"]]));
+  // …and one that is spent in the taking LEAVES him as well (the 1.30.4 client, tools/items-lab J).
+  check("a POWERUP bought raises them too, and the drop", JSON.stringify(b.map((e) => [e.phase, e.item.typeId])), JSON.stringify([["sell", "lmbr"], ["pickup", "lmbr"], ["drop", "lmbr"]]));
 }
 
 console.log("\nA STACKABLE item pours into the one already carried (SimWorld.stackOnto)");

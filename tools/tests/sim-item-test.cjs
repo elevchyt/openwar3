@@ -127,7 +127,7 @@ const ITEMS = new Map([
 const N = 256;
 const newWorld = () =>
   new SimWorld(new PathingGrid({ width: N, height: N, flags: new Uint8Array(N * N).fill(0x40) }, [0, 0]), 1,
-    { get: (id) => ABILITIES.get(id), has: (id) => ABILITIES.has(id), buffFx: () => [] },
+    { get: (id) => ABILITIES.get(id), has: (id) => ABILITIES.has(id), all: () => ABILITIES.values(), buffFx: () => [] },
     { get: (id) => ITEMS.get(id), has: (id) => ITEMS.has(id) },
     { get: () => ({ priority: 0, buffType: "", abilities: [], upgradesUsed: [], moveHeight: 0, defUp: 2 }), has: () => false });
 
@@ -246,11 +246,11 @@ console.log("\nthe three SCROLLS that were only ever runes  (pressed, they did n
   near("…and mana from DataB", hero.mana, 150);
 }
 {
-  // Nothing to restore = nothing to spend. The charge stays on the scroll.
+  // A SCROLL is not refused: the 1.30.4 client spends it with every bar round the hero full
+  // (tools/items-lab C 372-374). A potion for the drinker alone is, the two-bar one included.
   world = newWorld();
   const hero = give(unit({ isHero: true, hp: 1000, mana: 500 }), "sres");
-  check("a whole army needs no Scroll of Restoration", world.useItem(hero.id, 0, 0, hero.x, hero.y), false);
-  check("…and the charge is not spent", hero.inventory[0].charges, 1);
+  check("a whole army is read a Scroll of Restoration all the same", world.useItem(hero.id, 0, 0, hero.x, hero.y), true);
 }
 {
   // …but ONE wounded ally in the circle is enough to justify it.
@@ -329,14 +329,17 @@ console.log("\nthe two damage cuts, each on the pipe its own tooltip names");
 console.log("\nan item AURA reaches the army, not just its bearer");
 {
   world = newWorld();
-  const hero = give(unit({ isHero: true }), "ward");
-  const ally = unit({ x: 1500, y: 1000, prevX: 1500, prevY: 1000 });
+  const weapon = { ranged: false, enabled: true }; // Command Aura is worn by nobody without an attack (tools/items-lab)
+  const hero = give(unit({ isHero: true, weapon, weapons: [weapon] }), "ward");
+  const ally = unit({ x: 1500, y: 1000, prevX: 1500, prevY: 1000, weapon });
+  const unarmed = unit({ x: 1500, y: 1100, prevX: 1500, prevY: 1100 });
   const far = unit({ x: 3000, y: 1000, prevX: 3000, prevY: 1000 });
   const enemy = unit({ x: 1100, y: 1000, prevX: 1100, prevY: 1000, owner: 1, team: 1 });
   world.applyAuras();
   const cmd = (u) => u.buffs.filter((b) => b.kind === "damagePct").length;
   check("Warsong Battle Drums buff the bearer (`self`)", cmd(hero), 1);
   check("…and an ally inside Area1 900", cmd(ally), 1);
+  check("…but not one with no attack", cmd(unarmed), 0);
   check("…but not one 2000 away", cmd(far), 0);
   check("…nor the enemy standing next to him", cmd(enemy), 0);
   near("…for DataA", ally.buffs[0].value, 0.1);
@@ -347,36 +350,59 @@ console.log("\nthe Amulet of Spell Shield eats one enemy spell, then grows back 
   world = newWorld();
   const hero = give(unit({ isHero: true }), "spsh");
   const enemy = unit({ owner: 1, team: 1, x: 1200, y: 1000, prevX: 1200, prevY: 1000 });
+  const worn = (u) => u.buffs.filter((b) => b.kind === "spellShield").length;
+  // Every rule below is the 1.30.4 client's (tools/items-lab, group E).
   world.tickCarriedItems(hero, 0.1);
-  check("the amulet is wearing its shield", hero.buffs.filter((b) => b.kind === "spellShield").length, 1);
-  // Issue #177: the shield is WORN as its icon alone — SpellShieldCaster is the block's flash,
-  // and worn as buff art it looped in front of the hero for as long as the shield was up.
-  const shield = hero.buffs.find((b) => b.kind === "spellShield");
-  check("…as its BNss icon, with no model worn", [shield.buffId, shield.art, shield.fx.length].join(), "BNss,,0");
+  check("a ready amulet wears no buff", worn(hero), 0);
   world.drainSpellEffects();
+  world.captureSpells = true;
   check("an enemy's aimed spell is eaten", world.consumeSpellShield(enemy, hero.id), true);
   const flash = world.drainSpellEffects();
   check("…and the block flashes ONCE, on its own Stand, sound and all",
     flash.map((f) => [f.art.split("\\").pop(), f.anim, f.life, f.events].join()).join(";"), "SpellShieldCaster.mdl,stand,0,true");
-  check("…and the shield is spent", hero.buffs.filter((b) => b.kind === "spellShield").length, 0);
+  check("…and the block is a spell its wearer casts on himself",
+    world.spellEvents.map((e) => [e.caster.id === hero.id, e.target.id === hero.id, e.abilityId, e.phase].join()).join(" "),
+    ["channel", "cast", "effect", "finish", "endcast"].map((p) => `true,true,ANss,${p}`).join(" "));
+  world.captureSpells = false;
   check("…the next one is not", world.consumeSpellShield(enemy, hero.id), false);
-  world.tickCarriedItems(hero, 39);
-  check("…still regrowing at 39s of its 40", hero.buffs.filter((b) => b.kind === "spellShield").length, 0);
+  // The clock is the HERO's: laying the amulet down, or taking up another, does not reset it.
+  const other = give(unit({ isHero: true, x: 4000, y: 4000, prevX: 4000, prevY: 4000 }), "spsh");
+  const bag = hero.inventory;
+  hero.inventory = bag.map(() => null);
+  world.tickCarriedItems(hero, 20);
+  check("without the amulet nothing is blocked", world.consumeSpellShield(enemy, hero.id), false);
+  hero.inventory = bag;
+  world.tickCarriedItems(hero, 19);
+  check("…still regrowing at 39s of its 40", world.consumeSpellShield(enemy, hero.id), false);
+  check("…while another hero's is ready", world.consumeSpellShield(enemy, other.id), true);
   world.tickCarriedItems(hero, 1.1);
-  world.tickCarriedItems(hero, 0.1);
-  check("…and back at 40", hero.buffs.filter((b) => b.kind === "spellShield").length, 1);
   // A FRIEND's spell is not what the shield is for.
   const friend = unit({ x: 1200, y: 1000, prevX: 1200, prevY: 1000 });
   check("a friendly spell passes straight through it", world.consumeSpellShield(friend, hero.id), false);
-  check("…leaving the shield up", hero.buffs.filter((b) => b.kind === "spellShield").length, 1);
+  check("…leaving the shield up", hero.spellShieldCooldown, 0);
   // A WAVE's sweep is a hit, not a cast at him: Shockwave, Carrion Swarm, an Impale clicked on
   // the ground run their handler once per body the front reaches (with that body as targetId)
   // and none of them may pop it. Spent through applySpellEffect, the door every spell takes.
   const swarm = ability("AUcs", "AUcs", { isItem: false });
   world.applySpellEffect("AUcs", 1, enemy, { targetId: hero.id, x: hero.x, y: hero.y, wave: { budget: 1e9 } }, swarm);
-  check("a wave sweeping over him passes the shield by", hero.buffs.filter((b) => b.kind === "spellShield").length, 1);
+  check("a wave sweeping over him passes the shield by", hero.spellShieldCooldown, 0);
   world.applySpellEffect("AUcs", 1, enemy, { targetId: hero.id, x: hero.x, y: hero.y }, swarm);
-  check("…while the same spell aimed AT him is eaten", hero.buffs.filter((b) => b.kind === "spellShield").length, 0);
+  check("…while the same spell aimed AT him is eaten, at 40", hero.spellShieldCooldown, 40);
+  // The nets, Devour and Finger of Death go past it.
+  for (const code of ["Aens", "Aweb", "Adev", "ANfd"]) {
+    hero.spellShieldCooldown = 0;
+    try { world.applySpellEffect(code, 1, enemy, { targetId: hero.id, x: hero.x, y: hero.y }, ability(code, code, { isItem: false })); } catch { /* the row here is a stub */ }
+    check(`${code} goes past it`, hero.spellShieldCooldown, 0);
+  }
+  // The RUNE's shield is a buff, and is spent before the amulet's.
+  world.applyBuffInternal(hero, { kind: "spellShield", group: "spellshield", timeLeft: Infinity, sourceId: hero.id, buffId: "BNss" });
+  check("a rune's shield goes first", [world.consumeSpellShield(enemy, hero.id), worn(hero), hero.spellShieldCooldown].join(), "true,0,0");
+  // A lightning chain is a bolt at each body: the block does not end it.
+  const foot = unit({ x: 1050, y: 1000, prevX: 1050, prevY: 1000, magicReduction: 0, magicTaken: 1 });
+  const life = [hero.hp, foot.hp];
+  world.applySpellEffect("AOcl", 1, enemy, { targetId: hero.id, x: hero.x, y: hero.y },
+    ability("AOcl", "AOcl", { isItem: false, targetFlags: ["ground", "air", "enemy"], lightning: ["CLPB", "CLSB"], levelData: [{ data: [10, 2, 0.1], area: 500, buffs: [] }] }));
+  check("a chain blocked on him jumps on", [life[0] - hero.hp, Math.round(life[1] - foot.hp)].join(), "0,9");
 }
 
 console.log("\nthe Cloak of Flames is WORN: its BIcf fire is on the carrier while it burns");
@@ -413,7 +439,7 @@ console.log("\nthe Ankh of Reincarnation is spent, and the hero gets up where he
   // GetManipulatedItem as the hero goes down — WarChasers' "Player N Reincarnates" triggers
   // (its "The Ankh of Reincarnation glows brightly…" line and the vision around the body)
   // listen for exactly that, and never fired without it.
-  check("…and the game saw it USED", world.drainItemEvents().map((e) => [e.phase, e.item.typeId, e.unit.id === hero.id].join()).join(";"), "use,ankh,true");
+  check("…and the game saw it USED", world.drainItemEvents().map((e) => [e.phase, e.item.typeId, e.unit.id === hero.id].join()).join(";"), "use,ankh,true;drop,ankh,true");
   // `AIrc` DataA "Delay After Death" = 7. He is DOWN for it: one hit point, untouchable and
   // unable to act, with ReincarnationTarget standing over him (see SimWorld.goDown).
   near("…he is down, not up", hero.hp, 1);
@@ -800,7 +826,7 @@ console.log("\na restore with nothing to restore says why, and keeps its charge 
 
   world = newWorld();
   const whole = give(unit({ isHero: true, hp: 1000, mana: 500 }), "sres");
-  check("a Scroll of Restoration, everyone whole: `HPmanamaxed`", world.itemUseError(whole.id, 0, 0), "HPmanamaxed");
+  check("a Scroll of Restoration is read with everyone whole (tools/items-lab)", world.itemUseError(whole.id, 0, 0), null);
   const hurt = unit({ x: whole.x + 100, hp: 10 });
   check("…one hurt Footman in the circle makes it legal", world.itemUseError(whole.id, 0, 0), null);
   hurt.hp = hurt.maxHp;

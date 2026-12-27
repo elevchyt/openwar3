@@ -124,6 +124,8 @@ console.log("\nthe Level of a Status buff");
   const drums = ABILITIES.get("Aakb");
   add("hfoo", 2000, 0, [["Aakb", 1]]);
   const u = add("uban", 2100, 0);
+  u.weapons = [{ ranged: false }]; // an attack: the drums are worn by nobody without one (tools/items-lab)
+  u.weapon = u.weapons[0];
   run(2.5); // past one aura pass (AURA_TICK, 2 s)
   check("War Drums has one rank: the buff is there, with no Level", levels(u, drums.levelData[0].buffs[0]), [undefined]);
 }

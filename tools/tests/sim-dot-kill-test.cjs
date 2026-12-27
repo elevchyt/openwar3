@@ -47,7 +47,7 @@ const dot = (sourceId, value, over = {}) => ({ kind: "dot", value, timeLeft: 10,
   const w = new SimWorld({ width: 4, height: 4, cell: 128, blocked: new Uint8Array(16) }, 1);
   const a = unit(w, { owner: 1, team: 1 });
   const b = unit(w, { owner: 2, team: 2 });
-  const victim = unit(w, { hp: 15, buffs: [dot(a.id, 100), dot(b.id, 100)] });
+  const victim = unit(w, { hp: 150, buffs: [dot(a.id, 100), dot(b.id, 100)] }); // 100 a bite, a bite a second
   let seen = null;
   w.deathObserver = (v, k) => { if (v === victim) seen = k ? k.id : 0; };
   w.tickBuffs(victim, 0.1);

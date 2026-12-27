@@ -328,10 +328,13 @@ console.log("\nSilence (ANsi): Dur on a unit, HeroDur on a hero (#289)");
   const foot = dummy(w, "hfoo", C + 500, C);
   const pal = dummy(w, "Hpal", C + 500, C + 80);
   pal.isHero = true;
+  foot.baseMaxMana = foot.maxMana = foot.mana = 100; // it is not worn by a body with no mana bar (tools/items-lab)
+  const plain = dummy(w, "hfoo", C + 500, C - 80);
   check("the press is accepted", w.issueCast(ranger.id, "ANsi", 0, foot.x, foot.y), true);
   run(w, 1.5);
   const silenced = (u) => u.buffs.some((b) => b.kind === "silence");
   check("both are silenced", [silenced(foot), silenced(pal)], [true, true]);
+  check("…and not the one with no mana", silenced(plain), false);
   run(w, 8);
   check("eight seconds on the hero is free and the Footman is not", [silenced(foot), silenced(pal)], [true, false]);
   run(w, 8);
@@ -486,6 +489,7 @@ console.log("\nA friendly aura is on its own wearer, with the icon its Status ro
     const hero = caster(w, def.code === "AEar" ? "Emoo" : "Hpal", C, C, 0);
     hero.weapons = weaponsFromDef(UNITS.get(hero.typeId));
     hero.abilities.push({ id: def.id, code: def.code, level: 1, cooldownLeft: 0, autocastOn: false });
+    hero.hp = 1; // a regeneration aura is worn by nobody at full life (tools/items-lab)
     run(w, 1);
     const worn = hero.buffs.find((b) => b.buffId === def.levelData[0].buffs[0]);
     if (!worn || !ABILITIES.buff(worn.buffId)?.icon) missing.push(`${def.id} (${def.name})`);

@@ -55,7 +55,7 @@ export enum AllianceType {
  *  12 is Neutral Hostile and 15 Neutral Passive — and 28 on the 24-player table a 1.31+ map is
  *  written for (players 0–23, neutrals 24–27; data/enums.ts setWidePlayerTable). The matrix is
  *  sized for the wider one, so a map on either table fits. */
-const SLOTS = 28;
+export const SLOTS = 28;
 const TYPES = 10;
 
 export class AllianceTable {
