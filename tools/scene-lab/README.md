@@ -1,6 +1,7 @@
 # Scene labs
 
-The engine the [Items Lab](../items-lab/README.md) and the [Abilities Lab](../abilities-lab/README.md) share: a map that
+The engine the [Items Lab](../items-lab/README.md), the [Abilities Lab](../abilities-lab/README.md) and the small
+[Creep Level Lab](../creep-level-lab/README.md) share: a map that
 plays a list of scripted SCENES in arenas side by side and writes down everything that happened, for the original
 1.30.4 client and OpenWar3 to play alike.
 

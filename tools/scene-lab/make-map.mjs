@@ -1,6 +1,6 @@
 // Build a scene lab's map (tools/scene-lab/README.md).
 //
-//   node tools/scene-lab/make-map.mjs items|abilities [--out <file.w3x>] [--groups E,F] [--match "spell shield"] [--arenas 12]
+//   node tools/scene-lab/make-map.mjs items|abilities|levels [--out <file.w3x>] [--groups E,F] [--match "spell shield"] [--arenas 12]
 //
 // Everything in the map is made here (tools/lab-map.mjs) out of lab.j and the lab's own tests.mjs; no file of the
 // game's is copied into it. `--groups` and `--match` keep some of the tests, for one question. The

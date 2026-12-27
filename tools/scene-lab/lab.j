@@ -649,6 +649,9 @@ function StepWorld takes integer a, integer i returns nothing
         call EnumItemsInRect(gRect, null, function LogGroundItem)
     elseif op == OP_TREE then
         call CreateDestructable('LTlt', aX[a] + sX[i], aY[a] + sY[i], 270.0, 1.0, 0)
+    elseif op == OP_HANDS then
+        call PanCameraToTimedForPlayer(Player(0), aX[a] + sX[i], aY[a] + sY[i], 0.0)
+        call DisplayTimedTextToPlayer(Player(0), 0.0, 0.0, 90.0, "|cffffcc00" + sS[i] + "|r")
     endif
 endfunction
 

@@ -2,6 +2,7 @@
 const LABS = {
   items: { dir: "items-lab", file: "ItemsLab", title: "Items Lab", about: "every item" },
   abilities: { dir: "abilities-lab", file: "AbilitiesLab", title: "Abilities Lab", about: "every ability" },
+  levels: { dir: "creep-level-lab", file: "CreepLevelLab", title: "Creep Level Lab", about: "spells aimed at strong creeps" },
 };
 
 export function labOf(name) {

@@ -1,6 +1,6 @@
 // Read what a scene lab's map wrote (tools/scene-lab/README.md).
 //
-//   node tools/scene-lab/read-log.mjs items|abilities <folder with its logs> [--jobs <map>.jobs.json]
+//   node tools/scene-lab/read-log.mjs items|abilities|levels <folder with its logs> [--jobs <map>.jobs.json]
 //        [--groups E,F] [--match "wind walk"]      the tests to show
 //        [--vs <another folder>]                   a second run of the SAME map: only the tests that part
 //        [--out report.md]
@@ -20,7 +20,7 @@ const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args.splice(i, 2
 const jobsFile = opt("--jobs") ?? path.join(REPO, `.${lab.dir}`, `${lab.file}.jobs.json`);
 const vs = opt("--vs"), out = opt("--out"), groups = (opt("--groups") ?? "").split(",").filter(Boolean), match = (opt("--match") ?? "").toLowerCase();
 const dir = args[0];
-if (!dir) { console.error("read-log.mjs items|abilities <folder> [--vs <folder>] [--groups E,F] [--match text] [--out report.md]"); process.exit(2); }
+if (!dir) { console.error("read-log.mjs items|abilities|levels <folder> [--vs <folder>] [--groups E,F] [--match text] [--out report.md]"); process.exit(2); }
 
 const plan = JSON.parse(fs.readFileSync(jobsFile, "utf8"));
 const id4 = (n) => { const v = Number(n) >>> 0; return v > 0xffffff ? String.fromCharCode(v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255) : String(n); };

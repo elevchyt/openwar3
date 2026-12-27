@@ -21,7 +21,7 @@ export const OPS = [
   "GIVE", "GROUND", "USE", "USET", "USEP", "PICK", "DROP", "HAND", "CHARGES", "GONE",
   "CAST", "CASTT", "CASTP", "ORDER", "ORDERT", "ORDERP", "AIMS", "ANSWERS",
   "LIFE", "LIFEP", "MANAP", "ABIL", "STRIP", "LEARN", "LEVEL", "TOUGH", "DEEP", "DICE", "KILL", "PAUSE", "PLACE", "HURT", "REVIVE", "COOL", "EAT", "SKILL", "DEADLINE",
-  "CORPSE", "HOUR", "CLOCK", "TELL", "TECH", "ITEMS", "TREE",
+  "CORPSE", "HOUR", "CLOCK", "TELL", "TECH", "ITEMS", "TREE", "HANDS",
 ];
 export const OP_LAST = { ITEM: "GONE", ORDER: "ANSWERS", STATE: "DEADLINE" };
 
@@ -96,6 +96,8 @@ export function pen(abilsOf = () => [], { packed = false } = {}) {
     order(k, s) { return this.step("ORDER", k, 0, 0, 0, 0, s); }
     orderOn(k, s, target) { return this.step("ORDERT", k, target, 0, 0, 0, s); }
     orderAt(k, s, x, y) { return this.step("ORDERP", k, 0, 0, x, y, s); }
+    /** The player himself is wanted: the camera goes to the arena and `text` says what to press. */
+    hands(text) { return this.step("HANDS", 0, 0, 0, 0, 0, text); }
     /** Everybody on the field is aimed at in turn, and a point 300 ahead; each order is taken back at once. */
     /** Every engine order he takes: at nobody, at slot `foe`, at slot `friend`, at the bare ground. */
     answers(k, a, foe, friend) { return this.know(a).step("ANSWERS", k, foe, a, friend, 0); }

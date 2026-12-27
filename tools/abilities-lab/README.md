@@ -98,7 +98,7 @@ hand is `...targ`; the bare word only arms it.
 ## Seen and not copied
 
 - `nonhero` spells aimed by a script at a creep of level 6 and up: the client takes some (Entangling Roots, Finger of Death,
-  Parasite), ours refuses them all, as the developer settled on the real game.
+  Parasite), ours refuses them all. Being asked of Reforged: the [Creep Level Lab](../creep-level-lab/README.md).
 - Raise Dead, Phase Shift and Carrion Beetles ordered by a script: the client refuses some presses ours takes.
 - A Tornado wanders by itself on 1.30.4; patch 1.32.6 took that away, and ours stands.
 - Forked Lightning's second and third bodies fit no symmetric cone we tried; ours is a plain one.
