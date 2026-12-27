@@ -585,6 +585,11 @@ right after the shop's `SELL_ITEM`, a powerup included — "Acquires an item" is
 (a powerup whose whole effect is the map's `Tob_Items` pickup trigger) was paid for and did nothing.
 Sell before pickup is OURS.
 
+The SALE is the SHOP's event ("Sells an item (from shop)", `UI\WorldEditStrings.txt`): it is filed
+under the shop's owner and `GetTriggerUnit` is the shop, as `GetSellingUnit` is; the hero is
+`GetBuyingUnit` alone. Founders of the North's Great Chest removes `GetTriggerUnit()` once its one
+item is taken, and while that answered the buyer it removed the player's hero.
+
 `ItemData.slk` grew a `stackMax` column in 1.31 — "Stats - Max Stacks", `ista` in a map's object
 data. It is 0 on every stock row through 2.0.4, so only a MAP turns it on (Test of Balance sets
 it on 68 items). Above zero, an item a unit ACQUIRES pours its charges into one of the same

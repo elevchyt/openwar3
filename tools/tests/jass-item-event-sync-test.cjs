@@ -4,7 +4,9 @@
 //
 //   npx tsc -p tools/tsconfig.jass.json && node tools/tests/jass-item-event-sync-test.cjs
 //
-// The three together are DotA AI's shopping, and each alone left its computers on the six
+// …and a SALE is the shop's event: GetTriggerUnit is the seller, GetBuyingUnit the patron.
+//
+// The first three together are DotA AI's shopping, and each alone left its computers on the six
 // items they started with:
 //
 //     call DisableTrigger(pickup)                     -- the dummy -> real item swap
@@ -49,12 +51,14 @@ const unit = (id) => ({ id, typeId: 'Hpal', owner: 1, x: 0, y: 0, facing: 0 });
 let nextItem = 100;
 const types = new Map();
 let queue = [];
+const removed = [];
 const hooks = {
   createItem: (typeId) => { const id = nextItem++; types.set(id, typeId); return id; },
   itemInfo: (id) => (types.has(id) ? { id, typeId: types.get(id), charges: 0, x: 0, y: 0, holder: 0, slot: -1, owner: 15, life: 1 } : null),
   getUnitX: () => 0,
   getUnitY: () => 0,
   unitAddItem: (u, itemId) => { queue.push({ unit: unit(u), item: { id: itemId, typeId: types.get(itemId), charges: 0 }, phase: 'pickup' }); return true; },
+  removeUnit: (id) => { removed.push(id); },
   drainItemEvents: () => { const out = queue; queue = []; return out; },
 };
 const src = `
@@ -67,6 +71,11 @@ globals
     integer bought = 0
     boolean ok = false
     item last = null
+    integer saleTrigger = 0
+    integer saleSeller = 0
+    integer saleBuyer = 0
+    integer saleOwner = -1
+    integer acquirer = 0
 endglobals
 function OnPickup takes nothing returns nothing
     set picked = picked + 1
@@ -83,6 +92,25 @@ function Setup takes unit h returns nothing
     set pickup = CreateTrigger()
     call TriggerRegisterPlayerUnitEvent(pickup, Player(1), EVENT_PLAYER_UNIT_PICKUP_ITEM, null)
     call TriggerAddAction(pickup, function OnPickup)
+endfunction
+// Founders of the North's Great Chest: the sale's trigger unit is removed, and must be the chest.
+function OnSale takes nothing returns nothing
+    set saleTrigger = GetUnitTypeId(GetTriggerUnit())
+    set saleSeller = GetUnitTypeId(GetSellingUnit())
+    set saleBuyer = GetUnitTypeId(GetBuyingUnit())
+    set saleOwner = GetPlayerId(GetTriggerPlayer())
+    call RemoveUnit(GetTriggerUnit())
+endfunction
+function OnAcquire takes nothing returns nothing
+    set acquirer = GetUnitTypeId(GetTriggerUnit())
+endfunction
+function SetupSale takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    call TriggerRegisterPlayerUnitEvent(t, Player(14), EVENT_PLAYER_UNIT_SELL_ITEM, null)
+    call TriggerAddAction(t, function OnSale)
+    set t = CreateTrigger()
+    call TriggerRegisterPlayerUnitEvent(t, Player(1), EVENT_PLAYER_UNIT_PICKUP_ITEM, null)
+    call TriggerAddAction(t, function OnAcquire)
 endfunction
 function AddThenLook takes nothing returns nothing
     call UnitAddItem(hero, CreateItem('I003', 0, 0))
@@ -137,6 +165,18 @@ check('…and runs, with the function\'s own answer, once it returns', [g('bough
 console.log('\nan item\'s player');
 const stamp = interp.callFunction('Stamp', []);
 check('Neutral Passive from birth, the stamp afterwards, whoever holds it', stamp?.n, 15 * 100 + 3);
+
+console.log('\na sale is the shop\'s event');
+interp.callFunction('SetupSale', []);
+const id4 = (s) => [...s].reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
+const chest = { id: 77, typeId: 'u01N', owner: 14, x: 0, y: 0, facing: 0 };
+const sold = { id: hooks.createItem('I081'), typeId: 'I081', charges: 0 };
+interp.pumpItemEvents([{ unit: unit(21), item: sold, phase: 'sell', seller: chest }, { unit: unit(21), item: sold, phase: 'pickup' }]);
+check('GetTriggerUnit and GetSellingUnit are the shop', [g('saleTrigger'), g('saleSeller')], [id4('u01N'), id4('u01N')]);
+check('…filed under the shop\'s owner', g('saleOwner'), 14);
+check('GetBuyingUnit is the hero', g('saleBuyer'), id4('Hpal'));
+check('RemoveUnit(GetTriggerUnit()) takes the chest, and the hero stays', removed, [77]);
+check('the buyer\'s own "acquires an item" is still the hero\'s', g('acquirer'), id4('Hpal'));
 
 console.log(failures ? `\n${failures} FAILED` : '\nall item-event checks passed');
 process.exit(failures ? 1 : 0);

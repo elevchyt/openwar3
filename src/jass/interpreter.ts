@@ -2944,7 +2944,8 @@ export class Interpreter {
    *  EVENT_(PLAYER_)UNIT_PICKUP_ITEM (49/86), _DROP_ITEM (48/85), _USE_ITEM (50/87) and
    *  _SELL_ITEM (271/288), matched by the manipulating unit's owner (player events) or the
    *  unit itself (unit events). Responses: GetManipulatedItem (also GetSoldItem) +
-   *  GetManipulatingUnit (also GetBuyingUnit, and GetTriggerUnit).
+   *  GetManipulatingUnit (also GetBuyingUnit, and GetTriggerUnit — but on a SALE that one is
+   *  the shop, see below).
    *
    *  The item handle is minted from the event's SNAPSHOT, not from a live lookup: a tome
    *  is consumed the moment it's picked up and a potion's last charge destroys it, so by
@@ -2962,7 +2963,19 @@ export class Interpreter {
       ]);
       // On a sale the SHOP answers GetSellingUnit — which is the only handle Blizzard.j's
       // RemovePurchasedItem has to take the sold item back off the shelf with.
-      if (e.seller) responses.set("SellingUnit", this.rt.unitForSim(e.seller));
+      //
+      // It is GetTriggerUnit too: the event is a unit that "Sells an item (from shop)"
+      // (`UI\WorldEditStrings.txt` WESTRING_PUEVENT_SELLITEM), so the unit it is about is the
+      // seller, as it is for a sold UNIT (pumpSellUnitEvents). Maps are written on it: Founders of
+      // the North's Great Chest ends its sale trigger with `RemoveUnit(GetTriggerUnit())` to take
+      // the emptied chest away, Balanced Hero Survival closes a draft shop with
+      // `ShowUnitHide(GetTriggerUnit())`, and Eternal Strife compares its type against its market
+      // buildings. Answering the buyer removed the player's HERO.
+      if (e.seller) {
+        const shop = this.rt.unitForSim(e.seller);
+        responses.set("SellingUnit", shop);
+        responses.set("TriggerUnit", shop);
+      }
       // Item stacking (1.31, SimWorld.stackOnto). A pickup that was poured whole into an item
       // already carried names it; the stack event names both ends and the old count.
       //
