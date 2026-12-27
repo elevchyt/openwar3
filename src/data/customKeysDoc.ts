@@ -203,7 +203,8 @@ const GILD = "|cffffcc00";
 export function retip(tip: string, key: string): string {
   // A generator's style first: the key in parentheses — "(|cffffcc00Q|r) Move" or "Move (Q)".
   // The player chose where it goes, so it stays there and only the letter changes.
-  const bracketed = /\((\|c[0-9a-f]{8})?[A-Z0-9](\|r)?\)/i;
+  // (Esc is the one key the game itself writes this way: "Cancel (|cffffcc00ESC|r)".)
+  const bracketed = /\((\|c[0-9a-f]{8})?(?:[A-Z0-9]|ESC)(\|r)?\)/i;
   if (bracketed.test(tip)) return tip.replace(bracketed, `(${GILD}${key}|r)`);
   const plain = tip.replace(/\|c[0-9a-f]{8}(.)\|r/gi, "$1");
   const lower = key.toLowerCase();

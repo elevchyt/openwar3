@@ -17,7 +17,7 @@
 //
 // It is a DIALOG with its own size and no anchors (`centerRoot`): the box says how big it is
 // and the mount centres it. Three columns hang off its top-left — the unit list, the card, the
-// selected button's details — and the three action buttons off its bottom.
+// selected button's details — and the four action buttons off its bottom.
 
 Frame "DIALOG" "HotkeyEditor" {
     Height 0.54,
@@ -249,19 +249,35 @@ Frame "DIALOG" "HotkeyEditor" {
         }
     }
 
-    // --- The three decisions, in the glue's decorated sockets (DialogWar3's Yes/No pair). ---
-    // Reset All is the one with a longer caption, so it takes the FULL single-button socket —
-    // `DialogButtonOK`'s own geometry (DialogWar3.fdf), mirrored to face into the dialog — where
-    // the small socket Save and Cancel sit in is sized for a 0.095 button and cut it off.
-    Frame "BACKDROP" "HotkeyResetAllBackdrop" INHERITS "StandardMenuSingleButtonBaseBackdrop" {
-        SetPoint BOTTOMLEFT, "HotkeyEditor", BOTTOMLEFT, 0.012, 0.006,
-        BackdropMirrored,
+    // --- The decisions, in the glue's decorated sockets (DialogWar3's Yes/No pair). ---
+    // On the left the two that rewrite the whole file: Reset All in the small socket, and Set All
+    // to Grid, whose longer caption takes the FULL single-button socket (`DialogButtonOK`'s own
+    // geometry, DialogWar3.fdf, mirrored to face into the dialog) — the small one is sized for a
+    // 0.095 button. The small socket's left third is transparent, as the tabs' is, so its frame
+    // starts outside the dialog.
+    Frame "BACKDROP" "HotkeyResetAllBackdrop" INHERITS "StandardMenuSingleSmallButtonBaseBackdrop" {
+        Width 0.2325,
+        Height 0.0525,
+        SetPoint BOTTOMLEFT, "HotkeyEditor", BOTTOMLEFT, -0.0625, 0.012,
 
         Frame "GLUETEXTBUTTON" "HotkeyResetAllButton" INHERITS WITHCHILDREN "StandardButtonTemplate" {
-            Width 0.159,
-            SetPoint TOPLEFT, "HotkeyResetAllBackdrop", TOPLEFT, 0.032, -0.015625,
+            Width 0.095,
+            Height 0.025,
+            SetPoint TOPRIGHT, "HotkeyResetAllBackdrop", TOPRIGHT, -0.031, -0.013,
             ButtonText "HotkeyResetAllButtonText",
             Frame "TEXT" "HotkeyResetAllButtonText" INHERITS "StandardButtonTextTemplate" { }
+        }
+    }
+
+    Frame "BACKDROP" "HotkeyGridAllBackdrop" INHERITS "StandardMenuSingleButtonBaseBackdrop" {
+        SetPoint BOTTOMLEFT, "HotkeyEditor", BOTTOMLEFT, 0.1765, 0.006,
+        BackdropMirrored,
+
+        Frame "GLUETEXTBUTTON" "HotkeyGridAllButton" INHERITS WITHCHILDREN "StandardButtonTemplate" {
+            Width 0.159,
+            SetPoint TOPLEFT, "HotkeyGridAllBackdrop", TOPLEFT, 0.032, -0.015625,
+            ButtonText "HotkeyGridAllButtonText",
+            Frame "TEXT" "HotkeyGridAllButtonText" INHERITS "StandardButtonTextTemplate" { }
         }
     }
 
@@ -293,12 +309,11 @@ Frame "DIALOG" "HotkeyEditor" {
         }
     }
 
-    // In the gap between Reset All and Cancel (0.23 … 0.42 of the dialog), so a refusal ("Tab is
-    // reserved by the game.") never runs under the Cancel socket.
+    // Across from the title: the bottom row is full of buttons.
     Frame "TEXT" "HotkeyStatus" INHERITS "StandardSmallTextTemplate" {
-        Width 0.18,
-        Height 0.034,
-        SetPoint BOTTOM, "HotkeyEditor", BOTTOM, -0.045, 0.024,
-        FontJustificationH JUSTIFYCENTER,
+        Width 0.4,
+        Height 0.02,
+        SetPoint TOPRIGHT, "HotkeyEditor", TOPRIGHT, -0.04, -0.03,
+        FontJustificationH JUSTIFYRIGHT,
     }
 }

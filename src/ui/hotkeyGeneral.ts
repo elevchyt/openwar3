@@ -170,7 +170,7 @@ function fixedNote(g: GeneralGroup): HTMLElement {
   el.className = "hk-fixed-note";
   // data/generalKeys.ts `reservedKey` says which, and why.
   el.textContent = g === "orders"
-    ? "Esc, Shift, Tab, Alt, Ctrl, F1–F12 and the number keys 1–0 are reserved by the game."
+    ? "Reserved by the game: Shift, Tab, Alt, Ctrl, F1–F12 and 1–0. Esc is only for Cancel."
     : "Fixed by the game — no CustomKeys.txt field moves these.";
   return el;
 }

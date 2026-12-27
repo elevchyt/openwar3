@@ -10,15 +10,15 @@ import { blpToCanvas } from "../render/blputil";
 import { showGlueDialog } from "./glueDialog";
 import { setGameTip } from "./gameTip";
 import { Settings, createElement as lucideIcon } from "lucide";
-import { keyName } from "../data/commandStrings";
 import { canSaveCustomKeys, customKeysText, saveCustomKeys } from "../data/customKeys";
-import { CustomKeysDoc, joinList, retip, splitList } from "../data/customKeysDoc";
+import { CustomKeysDoc, splitList } from "../data/customKeysDoc";
+import { HotkeyEdits } from "../data/hotkeyEdits";
 import { encodeGameText } from "../vfs/gameText";
 import { loadHelpText } from "../data/uiStrings";
 import { GENERAL_GROUPS, GENERAL_GROUP_LABEL, ORDER_SECTIONS, OTHER_COMMAND_SECTIONS, generalKeys, reservedKey, type GeneralGroup, type GeneralKey } from "../data/generalKeys";
 import { drawGeneral } from "./hotkeyGeneral";
 import {
-  CATALOG_RACES, HotkeyCatalog, hotkeyField, posField, tipField,
+  CATALOG_RACES, HotkeyCatalog, tipField,
   type CatalogButton, type CatalogCard, type CatalogRace, type CatalogUnit, type KeyVariant,
 } from "../data/hotkeyCatalog";
 
@@ -37,6 +37,8 @@ import {
 //     state's key too. The TOOLTIP is not edited here: it is shown as the game will draw it, and
 //     its gilded letter follows the key by itself (`retip`), which is what a player rebinding a
 //     key wants from it and all they are asked to think about;
+//   · Reset All, and Set All to Grid: every key to the letter of its cell, as a start to change
+//     single keys from (data/hotkeyEdits.ts). Both throw the player's keys away, so both ask;
 //   · Save, which writes the file (customKeys.ts `saveCustomKeys`), and Cancel, which does not.
 //
 // It is a MODAL like every other glue dialog: a dimmed `glue-dialog-scrim` over the Options
@@ -140,34 +142,12 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
 
   // --- values -------------------------------------------------------------------------------
 
-  /** The document's value for a field, falling back to the install's. */
-  const value = (section: string, field: string): string => doc.get(section, field) ?? catalog.default(section, field) ?? "";
+  const edits = new HotkeyEdits(doc, catalog);
+  const value = (section: string, field: string): string => edits.value(section, field);
+  const hasUn = (b: CatalogButton): boolean => edits.hasUn(b);
   const variantOf = (b: CatalogButton): KeyVariant => (editingUn && b === selected && hasUn(b) ? "un" : b.variant);
-  const hasUn = (b: CatalogButton): boolean =>
-    b.variant === "" && (catalog.default(b.section, "unhotkey") !== undefined || catalog.default(b.section, "untip") !== undefined);
-  const keyOf = (b: CatalogButton, v: KeyVariant = b.variant): string => keyName(splitList(value(b.section, hotkeyField(v)))[0] ?? "");
-  const posOf = (b: CatalogButton, v: KeyVariant = b.variant): [number, number] | null => {
-    const [x, y] = value(b.section, posField(v)).split(",").map((n) => Number(n.trim()));
-    return Number.isInteger(x) && Number.isInteger(y) && x >= 0 && x <= 3 && y >= 0 && y <= 2 ? [x, y] : null;
-  };
-
-  /** Write a field, or take it out of the file when it is back to the install's own value. */
-  const put = (section: string, field: string, v: string): void => {
-    doc.set(section, field, v === (catalog.default(section, field) ?? "") ? null : v);
-  };
-
-  const setKey = (b: CatalogButton, v: KeyVariant, key: string): void => {
-    const levels = catalog.levels(b.section, v);
-    put(b.section, hotkeyField(v), joinList(Array(levels).fill(key)));
-    const tips = splitList(value(b.section, tipField(v)));
-    if (tips.some((t) => t)) put(b.section, tipField(v), joinList(tips.map((t) => retip(t, key))));
-  };
-
-  const resetButton = (b: CatalogButton): void => {
-    for (const v of hasUn(b) ? ["", "un"] as KeyVariant[] : [b.variant]) {
-      for (const f of [hotkeyField(v), posField(v), tipField(v)]) doc.set(b.section, f, null);
-    }
-  };
+  const keyOf = (b: CatalogButton, v: KeyVariant = b.variant): string => edits.key(b.section, v);
+  const posOf = (b: CatalogButton, v: KeyVariant = b.variant): [number, number] | null => edits.pos(b.section, v);
 
   // --- the card -----------------------------------------------------------------------------
 
@@ -184,14 +164,13 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     return out;
   };
 
-  const duplicateKeys = (): Set<string> => {
-    const seen = new Map<string, number>();
-    for (const b of card().buttons) {
-      const k = keyOf(b);
-      if (k) seen.set(k, (seen.get(k) ?? 0) + 1);
-    }
-    return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
-  };
+  /** Whether one key really has two buttons to press. Two in one CELL are never up together (an
+   *  Ancient's Stop, there while it walks, and what it trains once rooted), so they may share. */
+  const contend = (a: CatalogButton, b: CatalogButton, v: KeyVariant = b.variant): boolean =>
+    a !== b && !!keyOf(a) && keyOf(a) === keyOf(b, v) && posOf(a)?.join() !== posOf(b, v)?.join();
+
+  const duplicateKeys = (): Set<string> =>
+    new Set(card().buttons.filter((a) => card().buttons.some((b) => contend(a, b))).map((b) => keyOf(b)));
 
   const drawCard = (): void => {
     const host = screen?.frame("HotkeyCardContainer");
@@ -282,17 +261,11 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
    *  active state moves with it when the two shared a slot, which is every stock toggle. */
   const move = (b: CatalogButton, to: number): void => {
     const from = posOf(b);
-    const target = [to % 4, Math.floor(to / 4)] as const;
+    const target: [number, number] = [to % 4, Math.floor(to / 4)];
     if (from && from[0] === target[0] && from[1] === target[1]) return;
     const other = slots()[to].filter((o) => o !== b);
-    const place = (x: CatalogButton, p: readonly [number, number]): void => {
-      const old = posOf(x);
-      put(x.section, posField(x.variant), `${p[0]},${p[1]}`);
-      const un = hasUn(x) ? posOf(x, "un") : null;
-      if (un && old && un[0] === old[0] && un[1] === old[1]) put(x.section, "unbuttonpos", `${p[0]},${p[1]}`);
-    };
-    place(b, target);
-    if (from) for (const o of other) place(o, from);
+    edits.place(b, target);
+    if (from) for (const o of other) edits.place(o, from);
     status = "";
     paint();
   };
@@ -337,13 +310,14 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     const levels = catalog.levels(b.section, v);
     if (levels > 1) lines.push(`One key for all ${levels} levels.`);
     const k = keyOf(b, v);
-    const clash = k ? card().buttons.filter((o) => o !== b && keyOf(o) === k) : [];
+    const clash = card().buttons.filter((o) => contend(o, b, v));
     if (clash.length) lines.push(`|cffff6060${keyCap(k)} is also ${clash.map((o) => o.name).join(", ")} on this card.|r`);
     const users = catalog.usedBy(b.section).filter((u) => u !== unit);
     if (users.length) {
       const names = [...new Set(users.map((u) => u.name))];
       lines.push(`Also on: ${names.slice(0, 6).join(", ")}${names.length > 6 ? ` and ${names.length - 6} more` : ""}.`);
     }
+    if (edits.isCancel(b)) lines.push("Esc always cancels as well.");
     if (b.opens) lines.push(`Double-click to open its card.`);
     s.setText("HotkeyButtonInfo", lines.join("|n"));
   };
@@ -507,7 +481,25 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
       buttons: "yesno",
       dimmed: true,
       onConfirm: () => {
-        for (const u of catalog.units) for (const c of u.cards) for (const b of c.buttons) resetButton(b);
+        edits.resetAll();
+        status = "";
+        paint();
+      },
+    });
+  };
+
+  /** The Grid rung's keys, written into the file so that single ones can then be changed. It
+   *  replaces every key the player has set, so it asks first, as Reset All does. */
+  const gridAll = (): void => {
+    void showGlueDialog({
+      container: scrim,
+      vfs: opts.vfs,
+      text: "Set every hotkey to the grid layout (QWER, ASDF, ZXCV)?|n|nThis replaces all of your current hotkeys.",
+      buttons: "yesno",
+      dimmed: true,
+      onConfirm: () => {
+        edits.setAllToGrid();
+        capturing = false;
         status = "";
         paint();
       },
@@ -521,7 +513,14 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
     if (capturing && selected && s) {
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Escape") { capturing = false; status = ""; paint(); return; }
+      if (e.key === "Escape") {
+        // Esc leaves the box as it was, except on Cancel, whose own key it is.
+        if (edits.isCancel(selected)) edits.setKey(selected.section, variantOf(selected), "Escape");
+        capturing = false;
+        status = "";
+        paint();
+        return;
+      }
       // Shift, Tab, Alt, Ctrl, the function keys and the number row already mean something on
       // every card (data/generalKeys.ts `reservedKey`). Say so and keep listening, rather than
       // ignore the press in silence.
@@ -532,15 +531,13 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
         return;
       }
       if (e.key === "Backspace" || e.key === "Delete") {
-        const v = variantOf(selected);
-        doc.set(selected.section, hotkeyField(v), null);
-        doc.set(selected.section, tipField(v), null);
+        edits.resetKey(selected.section, variantOf(selected));
       } else {
         // CustomKeyInfo.txt: "The entry for a custom key must be uppercase." A LETTER — what the
         // card's key handler can match a press against (the digits were refused above).
         const k = e.key.length === 1 ? e.key.toUpperCase() : "";
         if (!/^[A-Z]$/.test(k)) return;
-        setKey(selected, variantOf(selected), k);
+        edits.setKey(selected.section, variantOf(selected), k);
       }
       capturing = false;
       status = "";
@@ -588,6 +585,7 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
         HotkeyUnLabel: "Active state",
         HotkeyResetButtonText: "Reset",
         HotkeyResetAllButtonText: "Reset All",
+        HotkeyGridAllButtonText: "Set All to Grid",
         HotkeySaveButtonText: "Save",
         HotkeyCancelButtonText: "Cancel",
         HotkeyPageMainText: PAGE_LABEL.main,
@@ -601,8 +599,9 @@ export async function showHotkeyEditor(opts: HotkeyEditorOptions): Promise<void>
         HotkeyRaceNeutral: () => pickRace("neutral"),
         HotkeyPageMain: () => showPage("main"),
         HotkeyPageSub: () => { const sub = unit.cards.find((c) => c.id !== "main"); if (sub) showPage(sub.id); },
-        HotkeyResetButton: () => { if (selected) { resetButton(selected); paint(); } },
+        HotkeyResetButton: () => { if (selected) { edits.resetButton(selected); paint(); } },
         HotkeyResetAllButton: resetAll,
+        HotkeyGridAllButton: gridAll,
         HotkeySaveButton: () => void save(),
         HotkeyCancelButton: cancel,
       },

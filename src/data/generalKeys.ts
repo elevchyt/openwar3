@@ -51,7 +51,8 @@ export interface GeneralKey {
 /**
  * The keys no button may take, by `KeyboardEvent.key` → the name the editor refuses it by. Each
  * already means something on every screen of a match, so a command bound to one would either
- * never fire or take the game's own meaning away: Esc cancels (and is `[CmdCancel]`'s own key),
+ * never fire or take the game's own meaning away: Esc cancels (and is `[CmdCancel]`'s own key, so
+ * the editor takes it for that button alone),
  * Shift QUEUES an order (TipStrings Tip53, "Holding down the Shift key while issuing commands
  * will queue up orders") and adds to a selection or a group, Tab walks the subgroups (Tip18),
  * Alt and Ctrl change how an order is given (HelpStrings: "when held issuing a command"), and

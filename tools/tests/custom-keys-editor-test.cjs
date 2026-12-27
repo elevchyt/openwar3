@@ -16,7 +16,9 @@
 //     leaves a line behind that silently pins today's default against a future patch's.
 //  4. **The tooltip follows the key** in both styles a real file carries — the game's own
 //     gilded letter (`|cffffcc00M|rove`) and a generator's bracket (`(|cffffcc00Q|r) Move`).
-//  5. **It is UTF-8**, as the game's own files are, and an ANSI file is still read.
+//  5. **Set All to Grid is the Grid rung, written down.** Every key is the letter of the cell its
+//     button is drawn in, on every card, with no key twice — and Reset All takes all of it back.
+//  6. **It is UTF-8**, as the game's own files are, and an ANSI file is still read.
 const { join } = require("node:path");
 const { existsSync, readFileSync, readdirSync } = require("node:fs");
 const REPO = join(__dirname, "..", "..");
@@ -132,6 +134,8 @@ section("the tooltip's gilded letter follows the key");
     doc.retip("|cffffcc00M|rove", "Q") === "Move (|cffffcc00Q|r)");
   ok("a generator's bracket keeps its place and changes its letter",
     doc.retip("(|cffffcc00Z|r) Holy Light - [|cffffcc00Level 1|r]", "T") === "(|cffffcc00T|r) Holy Light - [|cffffcc00Level 1|r]");
+  ok("Cancel's ESC is a key in brackets like any other",
+    doc.retip("Cancel (|cffffcc00ESC|r)", "V") === "Cancel (|cffffcc00V|r)", doc.retip("Cancel (|cffffcc00ESC|r)", "V"));
   const learn = "Learn Holy Ligh|cffffcc00t|r - [|cffffcc00Level %d|r]";
   ok("a longer gilded run (the level) is not taken for the key",
     doc.retip(learn, "L") === "|cffffcc00L|rearn Holy Light - [|cffffcc00Level %d|r]", doc.retip(learn, "L"));
@@ -185,6 +189,53 @@ section("the catalog, against the unpacked install");
     ok("the tavern's heroes are listed under Neutral", unit("Npbm")?.race === "neutral");
     ok("an upgrade's key has one entry per level", cat.levels("Rhme", "") === 3);
     ok("…and a shared button knows who else wears it", cat.usedBy("CmdMove").length > 50);
+
+    // Set All to Grid (data/hotkeyEdits.ts), from a file with keys, a comment and a moved button.
+    const { HotkeyEdits } = require(join(REPO, ".sim-build", "src", "data", "hotkeyEdits.js"));
+    const MINE = "//mine\r\n[hfoo]\r\nHotkey=J\r\nButtonpos=3,0\r\n\r\n[cmdcancel]\r\nHotkey=B\r\n\r\n[zzzz]\r\nHotkey=K\r\n";
+    const LETTERS = "QWERASDFZXCV";
+    const d = new doc.CustomKeysDoc(MINE);
+    const edits = new HotkeyEdits(d, cat);
+    edits.setAllToGrid();
+    const letter = (sec, v = "") => { const p = edits.pos(sec, v); return p && LETTERS[p[1] * 4 + p[0]]; };
+    const wrong = [];
+    for (const u of cat.units) for (const c of u.cards) for (const b of c.buttons) {
+      if (/^(aneu|ane2)$/i.test(b.section) || !cat.default(b.section, `${b.variant}hotkey`)) continue;
+      if (edits.key(b.section, b.variant) !== letter(b.section, b.variant)) wrong.push(`${u.id}:${b.section}`);
+    }
+    ok("grid: every key on every card is its cell's letter", wrong.length === 0, wrong.join(" "));
+    ok("grid: Move, Stop, Hold, Attack are the top row", ["CmdMove", "CmdStop", "CmdHoldPos", "CmdAttack"].map((s) => edits.key(s, "")).join("") === "QWER");
+    ok("grid: a hero's learn card is keyed by its own cells", edits.key("AHhb", "research") === letter("AHhb", "research"));
+    ok("grid: an upgrade gets the letter on every level", edits.value("Rhme", "hotkey") === Array(3).fill(letter("Rhme")).join(","), edits.value("Rhme", "hotkey"));
+    ok("grid: a button the player moved keeps its place and takes that place's key", edits.value("hfoo", "buttonpos") === "3,0" && edits.key("hfoo", "") === "R");
+    ok("grid: Grunt and Demolisher, who both ask for 0,0, get a cell and a key each",
+      edits.key("ogru", "") === "Q" && edits.key("ocat", "") === "E" && edits.value("ocat", "buttonpos") === "2,0", `${edits.key("ogru", "")} ${edits.key("ocat", "")}`);
+    ok("…while Head Hunter and Berserker, one button in two forms, share theirs", edits.key("ohun", "") === "W" && edits.key("otbk", "") === "W");
+    for (const id of ["ngme", "ngad", "nmer", "obar"]) {
+      const keys = unit(id).cards[0].buttons.filter((b) => !/^(aneu|ane2|otbk)$/i.test(b.section)).map((b) => edits.key(b.section, "")).filter(Boolean);
+      ok(`grid: no key twice on ${id}`, new Set(keys).size === keys.length, keys.join(""));
+    }
+    ok("grid: a unit on no melee card is set too", edits.key("nskf", "") === letter("nskf") && d.get("nskf", "hotkey") !== undefined);
+    ok("grid: the altar's and tavern's tips follow the hero's key", new RegExp(`\\|cffffcc00${edits.key("Hmkg", "")}\\|r`, "i").test(edits.value("Hmkg", "revivetip")), edits.value("Hmkg", "revivetip"));
+    ok("grid: the player's comment and unknown section stay", d.serialize().startsWith("//mine") && d.serialize().includes("[zzzz]\r\nHotkey=K"));
+    ok("grid: an autocast's right-click hint gains no key", d.get("Ahea", "untip") === undefined && /Right-click/.test(edits.value("Ahea", "untip")), edits.value("Ahea", "untip"));
+    ok("…while Stop Defend, which names one, has it moved", d.get("Adef", "untip") !== undefined, edits.value("Adef", "untip"));
+    ok("grid: Destroyer Form, which wears the Destroyer's key and words, has both moved",
+      edits.key("Aave", "") === letter("Aave") && new RegExp(`\\|cffffcc00${letter("Aave")}\\|r|\\(${letter("Aave")}\\)`, "i").test(edits.value("ubsp", "tip")), edits.value("ubsp", "tip"));
+    const once = d.serialize();
+    edits.setAllToGrid();
+    ok("grid: a second press changes nothing", d.serialize() === once);
+
+    const CANCELS = ["CmdCancel", "CmdCancelBuild", "CmdCancelTrain", "CmdCancelRevive"];
+    ok("grid: all four Cancels are V", CANCELS.every((s) => edits.key(s, "") === "V"));
+    edits.setKey("CmdCancel", "", "Escape");
+    ok("…and one press of Esc gives all four Esc back", CANCELS.every((s) => edits.key(s, "") === "Escape" && d.get(s, "hotkey") === undefined && !/V\|r/.test(edits.value(s, "tip"))));
+    ok("…leaving the rest on the grid", edits.key("CmdMove", "") === "Q");
+    edits.resetAll();
+    const left = [...doc.readIni(d.serialize())].filter(([, s]) => s.fields.size).map(([k]) => k);
+    ok("reset all takes every one of them back out", left.join() === "zzzz", left.slice(0, 8).join());
+
+    ok("Destroyer Form shows the T it borrows", edits.key("Aave", "") === "T", edits.key("Aave", ""));
 
     // The General tab (data/generalKeys.ts): the [Cmd*] buttons on no unit, and the game's own
     // key page sorted into groups. A parse that loses its place puts the whole page in one group.

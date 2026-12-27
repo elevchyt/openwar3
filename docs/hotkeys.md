@@ -184,7 +184,7 @@ unit's command card, and the selected button's key.
   the card. A digit typed on the numpad is refused too: it writes the same `Hotkey=7` into the
   file. Pressing one while setting a key says so in the status line and keeps listening, on the
   race tabs as on General; a key is a LETTER. A digit already in the player's file is left as it
-  is — only the editor refuses to write one.
+  is — only the editor refuses to write one. Esc is taken for Cancel alone.
 * **Tooltips are not edited.** The heading shows the tooltip as the game draws it, and its
   gilded letter follows the key on its own (`retip`) — in the game's style (`|cffffcc00M|rove`)
   or a generator's bracket (`(|cffffcc00Q|r) Move`), whichever the tip already uses.
@@ -193,6 +193,23 @@ unit's command card, and the selected button's key.
   save, and a value set back to the install's own is taken OUT of the file. It reads INI itself,
   because mdx-m3-viewer's `IniFile` strips a value's outer quotes and so reads a quoted per-level
   list (`Tip="a, b","c"`) wrong. The bytes are UTF-8, as the game's own files are; the read also takes an ANSI file (`src/vfs/gameText.ts`).
+* **Set All to Grid** ([`src/data/hotkeyEdits.ts`](../src/data/hotkeyEdits.ts)) writes the Grid
+  rung down as letters: every key becomes the letter of the cell its button is in, so a player can
+  start from the grid and change single keys (Cancel on Esc rather than V). It replaces every key
+  they had, so it asks first, as Reset All does. A button they MOVED keeps its place and takes that
+  place's letter. It covers every section with a key and a cell, not only the melee cards shown,
+  and Reset All clears the same set. A letter cannot follow a button the game moves along because
+  two ask for one cell (Grunt and Demolisher at 0,0) or because it names none (Boots of Speed), so
+  those also get a `Buttonpos` — the cell and the key then always agree. Two rows with one stock
+  key are one button in two forms (Head Hunter / Berserker) and go on sharing.
+  Destroyer Form (`[Aave]`) has a cell and no key, and wears the Destroyer's (`[ubsp]`), so the two
+  are bound together. ONE clash is left: on the Ancient of Wonders, Uproot (every Ancient's) and
+  Select User (every shop's) both ask for 3,2 and so are both V, where the Grid rung has Select User
+  on C. Neither row can move for one building: the Goblin Merchant's card has no free cell.
+* **Cancel is four sections and one button.** `[CmdCancel]`, `[CmdCancelBuild]`,
+  `[CmdCancelTrain]` and `[CmdCancelRevive]` are bound together, or Cancel would be Esc while
+  aiming and V over a training queue. Esc may be pressed for it and for nothing else; that takes
+  its lines out of the file, Esc being the stock key. In a match Esc always cancels as well.
 * **Saving goes back through the door the install came in by** (`PickedInstall.saveCustomKeys`):
   the browser picker's directory handle (asking for write permission on the Save click), the
   desktop shell's `ow3:customkeys-save` (bytes only; the shell names the path), and the dev

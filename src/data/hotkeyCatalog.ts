@@ -303,7 +303,8 @@ export class HotkeyCatalog {
     return {
       section: this.canonical("CmdCancel"),
       variant: "",
-      name: plainTip(this.field("CmdCancel", "tip")) || "Cancel",
+      // "Cancel (ESC)" without the key, which is printed beside it and may be another by now.
+      name: plainTip(this.field("CmdCancel", "tip")).replace(/\s*\([^)]*\)\s*$/, "") || "Cancel",
       icon: skinValue(this.skins, "Default", art) ?? art,
     };
   }

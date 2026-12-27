@@ -46,7 +46,7 @@ import { hotkeyMode } from "./hotkeys";
 // see that they are read separately, which is exactly what this file is for.
 
 /** The eleven fields a CustomKeys.txt may override, lowercased as `MappedData` keys them. */
-const OVERRIDABLE: readonly string[] = [
+export const OVERRIDABLE: readonly string[] = [
   "hotkey", "unhotkey", "researchhotkey",
   "buttonpos", "unbuttonpos", "researchbuttonpos",
   "tip", "untip", "researchtip", "revivetip", "awakentip",
