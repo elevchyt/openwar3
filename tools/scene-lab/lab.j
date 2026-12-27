@@ -1026,7 +1026,7 @@ function config takes nothing returns nothing
     call SetGamePlacement(MAP_PLACEMENT_FIXED)
     loop
         exitwhen i > 2
-        call DefineStartLocation(i, 0.0, 0.0)
+        call DefineStartLocation(i, 512.0 * (i - 1), 0.0)
         call SetPlayerStartLocation(Player(i), i)
         call ForcePlayerStartLocation(Player(i), i)
         call SetPlayerColor(Player(i), ConvertPlayerColor(i))

@@ -799,7 +799,7 @@ export class AiCaster {
       // and it has to catch the quorum — the candidate itself included, at distance zero.
       if (rule.when === "cluster" && this.catchment(u, t.x, t.y, def, lvl, rule, pool, friendly).length < this.quorum(code, rule)) continue;
       if (rule.spares && this.burnsOwn(t, lvl, own)) continue;
-      if (this.view.world.castError(u.id, code, t.id) !== null) continue;
+      if (this.view.world.castError(u.id, code, t.id) !== null || wastedOnImmune(code, t)) continue;
       if (this.view.refuses?.(u, code, t)) continue;
       const s = this.score(u, t, rule.prefer);
       if (s > bestScore) {
@@ -1173,6 +1173,12 @@ function buffOnItsWay(u: SimUnit, t: SimUnit, code: string, own: SimUnit[]): boo
 /** Is `t` swinging at one of `foes` right now? */
 function attacking(t: SimUnit, foes: SimUnit[]): boolean {
   return t.targetId !== null && t.order !== "cast" && foes.some((f) => f.id === t.targetId);
+}
+
+/** A press the game takes and that does nothing: Finger of Death on a magic-immune body goes off, costs
+ *  its mana and does no damage (tools/creep-level-lab). Legal for a player; a computer spares it. */
+export function wastedOnImmune(code: string, t: SimUnit): boolean {
+  return code === "ANfd" && t.magicImmune;
 }
 
 /** Hull-to-hull, the way every range in the sim is measured. */

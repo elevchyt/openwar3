@@ -56,10 +56,6 @@ export interface TargetKind {
    *  one — Charm and Polymorph name `nonhero` and refuse it, and anything hero-only accepts
    *  it. The DURATION half of the same rule is `dur()` in spells.ts. */
   resistant?: boolean;
-  /** What makes a creep of level 6 or more refuse a `nonhero` row by itself (`strongCreep`). */
-  isCreep?: boolean;
-  race?: string;
-  level?: number;
   /** UnitBalance `type` "Sapper" — refused by a `nonsapper` row (issue #362). */
   sapper?: boolean;
   /** A DESTRUCTIBLE's own `targType` (`debris`, `wall`, …; SimUnit.targetKey) — "" on a unit. */
@@ -97,11 +93,13 @@ export function targsKindError(target: TargetKind, flags: readonly string[] = []
   // barrier — reading `nonancient` as a bare exclusion refused all six at the map's first second.
   const heroLike = target.isHero || !!target.resistant; // Resistant Skin — see TargetKind.resistant
   const bothHero = F.has("hero") && F.has("nonhero");
-  // The line names the reason: "Unable to target Heroes.", "This unit has Resistant Skin.", "That
-  // creature is too powerful." The last is for a spell aimed AT somebody — a row for the player's own
-  // units (`player`: Dark Ritual, Death Pact) has no quarrel with a strong one.
+  // The line names the reason: "Unable to target Heroes.", "This unit has Resistant Skin."
+  //
+  // `nonhero` says nothing about a CREEP's level: Entangling Roots, Ensnare, Parasite and Finger of
+  // Death go off on one of level 6, 7 and 8, on 1.30.4 and on Reforged 3.0.1 alike, from a script
+  // and from a player's click (tools/creep-level-lab). What finds a creep "too powerful" is a row
+  // with a "Maximum Creep Level" column of its own (`creepLevel`, sim/targetRules.ts).
   if (!bothHero && F.has("nonhero") && heroLike) return target.isHero ? "Nohero" : "Resistantskin";
-  if (!bothHero && F.has("nonhero") && !F.has("player") && strongCreep(target)) return "Creeptoopowerful";
   if (!bothHero && F.has("hero") && !heroLike) return "Targethero";
   // "organic" is the absence of the two inorganic kinds — WC3 has no organic flag on the
   // unit, it has `mechanical` in UnitData and buildings, and everything else is flesh.

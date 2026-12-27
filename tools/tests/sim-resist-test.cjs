@@ -48,9 +48,22 @@ const near = (a, b, e = 0.05) => Math.abs(a - b) <= e;
   const t = (type, over = {}) => spawn(w, type, 300, 300, 1, { ...IDLE, ...over });
   const ogre = t("nogl", { isCreep: true }); const small = t("nogr", { isCreep: true });
   const bear = t("ngz3"); const wyrm = t("ufro"); const elemental = t("hwt3"); const tauren = t("otau"); const dryad = t("edry"); const hero = t("Hpal", { isHero: true });
-  for (const id of ["Apos", "ANdo", "Aply", "ACpy", "ACen"]) check(`a level 7 creep is too powerful for ${id}`, refusal(w, c, ogre, id) === "Creeptoopowerful", refusal(w, c, ogre, id));
+  for (const id of ["Apos", "ANdo", "Aply", "ACpy"]) check(`a level 7 creep is too powerful for ${id}`, refusal(w, c, ogre, id) === "Creeptoopowerful", refusal(w, c, ogre, id));
   for (const id of ["Apos", "ANdo", "Aply"]) check(`…a level 3 one is not (${id})`, refusal(w, c, small, id) === null, refusal(w, c, small, id));
   check("…nor is the level 7 one for Ensnare or Hex", refusal(w, c, ogre, "Aens") === null && refusal(w, c, ogre, "AOhx") === null);
+  // `nonhero` alone is no level cap, on 1.30.4 and on Reforged 3.0.1 alike (tools/creep-level-lab)…
+  for (const id of ["ACen", "Aenr", "Aenw", "ANpa", "ACpa", "ANfd", "ACfd"]) check(`…nor for ${id}, which names no level of its own`, refusal(w, c, ogre, id) === null, refusal(w, c, ogre, id));
+  for (const id of ["ACen", "Aenr", "ANpa", "ACfd"]) check(`…but a Tauren's skin refuses ${id}`, refusal(w, c, tauren, id) === "Resistantskin", refusal(w, c, tauren, id));
+  // …and the creeps' Charm says 6 where the Dark Ranger's says 5.
+  const charmer = (id) => { const u = spawn(w, "hfoo", 0, 300, 0, IDLE); u.abilities = [{ id, code: "ANch", level: 1, cooldownLeft: 0 }]; return u; };
+  const six = t("nowe", { isCreep: true }); const wild = charmer("ACch"); const ranger = charmer("ANch");
+  check("the creeps' Charm takes a level 6 creep and no level 7 one", refusal(w, wild, six, "ACch") === null && refusal(w, wild, ogre, "ACch") === "Creeptoopowerful", refusal(w, wild, six, "ACch"));
+  check("…the Dark Ranger's no level 6 one", refusal(w, ranger, six, "ANch") === "Creeptoopowerful", refusal(w, ranger, six, "ANch"));
+  check("spell immunity stops the creeps' Charm, not the Dark Ranger's", refusal(w, wild, dryad, "ACch") === "Immunetomagic" && refusal(w, ranger, dryad, "ANch") === null, refusal(w, wild, dryad, "ACch"));
+  check("…nor Finger of Death", refusal(w, c, dryad, "ANfd") === null, refusal(w, c, dryad, "ANfd"));
+  const life = dryad.hp;
+  cast(w, "ANfd", c, dryad);
+  check("…which does her no damage", dryad.hp === life, [life, dryad.hp]);
   check("a player's level 6 BEAR is a creep to Doom and Charm", refusal(w, c, bear, "ANdo") === "Creeptoopowerful" && refusal(w, c, bear, "ANch") === "Creeptoopowerful");
   check("…a Frost Wyrm and a Water Elemental of level 6 are not", refusal(w, c, wyrm, "ANch") === null && refusal(w, c, elemental, "ANdo") === null, [refusal(w, c, wyrm, "ANch"), refusal(w, c, elemental, "ANdo")]);
   check("the line for a Tauren names the skin, and for a hero the hero", refusal(w, c, tauren, "ANch") === "Resistantskin" && refusal(w, c, hero, "ANch") === "Nohero", refusal(w, c, tauren, "ANch"));

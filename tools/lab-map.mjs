@@ -72,6 +72,22 @@ export function labMap({ title, description, script, cells: CELLS, edge: EDGE, s
     return b;
   }
 
+  // --- what the World Editor always writes and 1.30.4 does without: a minimap picture (a BLP1 of one palette
+  // colour) and the empty lists. Reforged closed itself twice while these were missing (tools/creep-level-lab).
+  function minimap() {
+    const levels = [];
+    for (let n = 256; n >= 1; n >>= 1) levels.push(Buffer.alloc(n * n)); // every pixel is palette entry 0
+    const head = Buffer.alloc(156 + 1024);
+    head.write("BLP1", 0, "latin1");
+    [1, 0, 256, 256, 5, 1].forEach((v, i) => head.writeInt32LE(v, 4 + i * 4)); // palette, no alpha, 256x256, mipmaps
+    let at = head.length;
+    levels.forEach((l, i) => { head.writeInt32LE(at, 28 + i * 4); head.writeInt32LE(l.length, 92 + i * 4); at += l.length; });
+    head.set([32, 84, 40, 255], 156); // grass, blue first
+    return Buffer.concat([head, ...levels]);
+  }
+  const list = (...ints) => { const b = Buffer.alloc(ints.length * 4); ints.forEach((v, i) => b.writeInt32LE(v, i * 4)); return b; };
+  const units = () => Buffer.concat([Buffer.from("W3do"), list(8, 11, 0)]);
+
   // --- war3map.w3i v25 (Reign of Chaos: v18) ---------------------------------------------------------------------------------
   function info() {
     const w = new W3i();
@@ -98,6 +114,7 @@ export function labMap({ title, description, script, cells: CELLS, edge: EDGE, s
     w.fogColor.set([0, 0, 0, 255]);
     w.waterVertexColor.set([255, 255, 255, 255]);
     w.players = seats.map((s, id) => Object.assign(new Player(), { id, type: s.computer ? 2 : 1, race: s.race, isFixedStartPosition: 1, name: s.name }));
+    w.players.forEach((p, i) => p.startLocation.set([512 * (i - 1), 0])); // as the scripts' config() has them
     w.forces = seats.map((s, id) => Object.assign(new Force(), { flags: 0, playerMasks: 1 << id, name: s.force ?? s.name }));
     return Buffer.from(w.save());
   }
@@ -111,7 +128,12 @@ export function labMap({ title, description, script, cells: CELLS, edge: EDGE, s
   add("war3map.wpm", pathing());
   add("war3map.doo", doodads());
   add("war3map.shd", Buffer.alloc(CELLS * CELLS * 16));
-  add("war3map.wts", Buffer.from("\ufeff"));
+  add("war3map.wts", Buffer.from("\ufeffSTRING 1\r\n{\r\nOpenWar3\r\n}\r\n"));
+  add("war3mapMap.blp", minimap());
+  add("war3map.mmp", list(0, 0));
+  add("war3map.w3r", list(5, 0));
+  add("war3map.w3c", list(0, 0));
+  add("war3mapUnits.doo", units());
   add("war3map.j", Buffer.from(script, "latin1"));
   const body = mpq.save();
   const head = Buffer.alloc(512);

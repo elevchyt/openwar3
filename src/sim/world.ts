@@ -4911,7 +4911,13 @@ const MAGIC_IMMUNE_EXEMPT = new Set([
   // ("Resistant Skin and Spell Immunity" — Possession is on it as blocked), and Unstable Concoction
   // on a Destroyer ("Everything about Unstable Concoction").
   "Adev", "ACdv", "ANch", "ANtm", "ANdo", "Auco",
+  // Finger of Death and the creeps' Finger of Pain go off on one and do it no damage, on 1.30.4 and
+  // on Reforged 3.0.1 (tools/creep-level-lab). The computers do not throw one away on it (wastedOnImmune).
+  "ANfd",
 ]);
+/** …but a row of the same base code may stop at the immunity where its twin does not: the creeps'
+ *  Charm (`ACch`) is refused, the Dark Ranger's lands (tools/creep-level-lab, both clients). */
+const IMMUNE_STOPS_ROW: ReadonlySet<string> = new Set(["ACch"]);
 /** …and the net and the web, which the game file keeps a switch for each (`Units\MiscGame.txt`
  *  `EnsnareIsMagic` / `WebIsMagic`: 0 on The Frozen Throne, 1 on Reign of Chaos). */
 function aimsPastImmunity(code: string): boolean {
@@ -20377,7 +20383,7 @@ export class SimWorld {
     // Breaker, and no Bloodlust either. Its own side's heals still land. Measured with
     // `hostile`, so an ALLY's caster is on the unit's side (any target that may be friendly may
     // be an ally's). See MAGIC_IMMUNE_EXEMPT for the dispels the engine lets through regardless.
-    if (target.magicImmune && !aimsPastImmunity(code)
+    if (target.magicImmune && (!aimsPastImmunity(code) || caster.abilities.some((a) => a.code === code && IMMUNE_STOPS_ROW.has(a.id)))
       && (this.hostile(caster, target) || immuneToBuff(caster, target, code))) return "Immunetomagic";
     // …and it speaks before invulnerability does: an enemy Owl Scout, which is both, is "immune to
     // magic" ("Everything about Dispelling Summons", 0:36).

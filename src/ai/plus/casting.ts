@@ -1,7 +1,7 @@
 import { isRepairCode, DIRECTIONAL_WAVES, targetFlagSet, type AbilityDef, type AbilityLevel } from "../../data/abilities";
 import type { SimUnit } from "../../sim/world";
 import { DISPEL_CODES, POLARITY_DAMAGE_SHARE, POLARITY_SPELLS, worthDispelling } from "../../sim/spells";
-import { friendlySpell, isScriptHelper, near, seenFoes, stripsOwnShield, treeAim, treeSpots, waveDistance, waveHalfWidth, type CasterView } from "../casting";
+import { friendlySpell, isScriptHelper, near, seenFoes, stripsOwnShield, treeAim, treeSpots, wastedOnImmune, waveDistance, waveHalfWidth, type CasterView } from "../casting";
 import { damageMultiplier, MELEE } from "../../data/gameplayConstants";
 import { AttackType } from "../../data/enums";
 import { MELEE_INSANE, MELEE_NEWBIE, WIND_WALK } from "../ids";
@@ -1420,7 +1420,7 @@ export class PlusCaster {
         let bestScore = -Infinity;
         for (const t of theirs) {
           if (!near(u, t, reach)) continue;
-          if (this.view.world.castError(u.id, ab.code, t.id) !== null) continue;
+          if (this.view.world.castError(u.id, ab.code, t.id) !== null || wastedOnImmune(ab.code, t)) continue;
           if (this.view.refuses?.(u, ab.code, t)) continue;
           // What the press ENDS — a body it finishes outright is worth its whole life; one it
           // only hurts, the damage. Distance breaks ties, as everywhere else in this file.
@@ -2097,7 +2097,7 @@ export class PlusCaster {
       // small camp, and without this clause it is the one nuke in the game the rule missed.
       if (polarity && half === "nuke" && this.offense.get(u.id) === false) continue;
       if (!buffFree(t, lvl)) continue;
-      if (this.view.world.castError(u.id, code, t.id) !== null) continue;
+      if (this.view.world.castError(u.id, code, t.id) !== null || wastedOnImmune(code, t)) continue;
       // …and a target the owner's own judgement keeps off this button (`CasterView.refuses`) —
       // a WarChasers party member's heroes, whose heals have a pass of their own.
       if (this.view.refuses?.(u, code, t)) continue;
