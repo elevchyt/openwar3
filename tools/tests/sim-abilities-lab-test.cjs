@@ -477,5 +477,27 @@ console.log("Healing Wave jumps to the most hurt, not the nearest (A 34)");
   check("the first, the worst off, then the other", got[0] > got[1] && got[1] > got[2] && got[2] > 50, true);
 }
 
+console.log("A siege unit ordered at something inside its minimum range (C 731, 759, 794, 755)");
+for (const [gun, name] of [["ebal", "Glaive Thrower"], ["umtw", "Meat Wagon"], ["hmtm", "Mortar Team"]]) {
+  const w = world();
+  const g = spawn(w, gun, C, C, 0, 0), castle = spawn(w, "hcas", C + 330, C, 1, 1), foe = spawn(w, "Obla", C, C + 130, 1, 1);
+  tame(castle, foe); big(g, castle, foe);
+  w.issueOrder(g.id, { kind: "attack", targetId: castle.id, force: true });
+  let hit = 0;
+  const from = [g.x, g.y];
+  step(w, 15, (t) => { if (!hit && foe.hp < 9000) hit = t; });
+  check(`a ${name} at the Castle beside it walks`, Math.hypot(g.x - from[0], g.y - from[1]) > 60, true);
+  check("…and shells the Blademaster instead", hit > 0 && hit < 8, true);
+}
+{
+  const w = world();
+  const g = spawn(w, "umtw", C, C, 0, 0), foot = spawn(w, "hfoo", C + 110, C, 1, 1);
+  tame(foot); big(g, foot);
+  w.issueOrder(g.id, { kind: "attack", targetId: foot.id, force: true });
+  let ended = 0;
+  step(w, 3, (t) => { if (!ended && g.order !== "attack") ended = t; });
+  check("at a Footman beside it, with nobody else about: the order ends", ended > 0.3 && ended < 1.5 && foot.hp === 9000, true);
+}
+
 if (failed) { console.log(`\nabilities lab: ${failed} FAILED`); process.exit(1); }
 console.log("\nabilities lab: all checks passed");

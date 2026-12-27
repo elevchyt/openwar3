@@ -7003,8 +7003,8 @@ export class ComputerPlusAi {
             ?? (razeAim && this.host.world.weaponVs(u, razeAim)
               && Math.hypot(u.x - razeAim.x, u.y - razeAim.y) <= CLEARED_RADIUS ? razeAim : null);
         // TOO CLOSE TO SHOOT — the siege four's `minRange` (250, UnitWeapons) is a DEAD ZONE the
-        // gun simply stands in (docs/artillery.md), so a Demolisher ordered at the Barracks it
-        // has walked up against stands beside it doing nothing for the rest of the fight.
+        // gun cannot fire into (docs/artillery.md): a Demolisher ordered at the Barracks it has
+        // walked up against walks into its wall, or round it, and shells whatever else it passes.
         // Reported: "it cannot attack because some siege units … have a minimum range". Another
         // building it CAN shell from where it stands comes first (`siegeNear` skips the dead
         // zone); failing that the gun backs off to beyond its minimum range and fires from there.

@@ -654,8 +654,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   off the ABILITY row's own `Missilearc` — and for a client's display copy). The
   burst's `splashTargs` is also its ALLEGIANCE, and the siege rows name none, so a shell hits the
   thrower's own army ("Mortar Teams will damage your own units", Liquipedia); what it kills
-  SPLATTERS (no corpse). `minRange` is a dead zone the unit STANDS in, never a retreat, and only a
-  ranged slot has one. Attack Ground (`attackground`, [CmdAttackGround] 3,1/G) fires at a spot
+  SPLATTERS (no corpse). `minRange` is a dead zone, never a retreat: ORDERED at a target inside it,
+  a gun walks AT it, shells whoever else it can hit on the way, and lets the order go where the
+  ground ends; only a ranged slot has one. Attack Ground (`attackground`, [CmdAttackGround] 3,1/G) fires at a spot
   until the order is replaced.
 - **Campaigns:** read [`docs/campaigns.md`](docs/campaigns.md) before touching the campaign screen, its data, or the
   chapter-start path. The whole campaign is ONE text file (`UI\CampaignStrings_exp.txt`) that documents itself, and

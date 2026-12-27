@@ -106,6 +106,8 @@ patch chain already carries. What was behaviour, and is ours now (**both** = 1.3
 - **A permanent invisibility** (level 3 wolves and hawks, both) keeps nobody out of a fight, and holds back no swing.
 - **Chain Lightning** (both) lands a link every 0.25 s, the first included, and spends none on a spell-immune body.
   **Healing Wave** goes to the most hurt in reach, by the share of life left, not to the nearest.
+- **A siege unit ordered at something inside its minimum range** (both) walks at it, fires at another enemy it can hit on the
+  way, and lets the order go where the ground ends (docs/artillery.md).
 - **A Clockwerk Goblin's Kaboom** (both) spares its own side; a Sapper's does not.
 - **Life Drain on a friend** gives him her life whole, uncut by her hero's armour class, and ends when he is full; one
   already full is refused.
@@ -123,8 +125,6 @@ patch chain already carries. What was behaviour, and is ours now (**both** = 1.3
 - Bladestorm: the client answers 0 for `BOww` on the spinner, ours 1.
 - The computer seats' choice of spell: the client's prefer a stun, ours the first that fits.
 - Which free cell a second summon takes differs by a cell or two.
-- A siege unit ordered at something inside its minimum range: both clients walk it about until it fires at something else
-  (C 731, C 759, C 762, C 794); ours stands (docs/artillery.md).
 - Spirit Link: the clients raise a damage event for every share; ours moves the shares and raises none.
 - Fan of Knives reaches a Footman at 461 from an `Area` of 400, and not a hero at 474 (one scene).
 - An unarmed Black Arrow or Incinerate still takes its order; ours refuses it, having no weapon to carry it.

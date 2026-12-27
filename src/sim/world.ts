@@ -3706,6 +3706,10 @@ const LONG_SEARCH_EXPANSIONS_PER_STEP = 32768 / LONG_SEARCH_EVERY;
 const DETOUR_ASK_FRESH = 0.5;
 const ATTACK_STALL_TIME = 0.6;
 const ATTACK_PROGRESS = PATHING_CELL * 1.5; // 48 world units per window
+/** …and how long a siege unit ordered at something inside its minimum range goes without that headway
+ *  before the order ends (walkIntoDeadZone): 0.44-0.50 s after the click with a Footman in its way, in
+ *  five scenes on both clients. */
+const DEAD_ZONE_STALL = 0.45;
 // After a unit gives up on an unreachable target with nothing else reachable, it
 // commits to standing for this long before probing again — so a permanently boxed-in
 // unit stands STILL instead of taking a shoved-back step every second (the residual
@@ -22286,7 +22290,7 @@ export class SimWorld {
    *  "the nearest" flips between two bodies of equal reach every few ticks, and every flip is
    *  a turn — and otherwise the pick is acquisition's own, strike reach only (a creep asks its
    *  tier ladder, as it does everywhere). Null when nothing is in reach: the unit stands. */
-  private netStandIn(u: SimUnit, t: SimUnit): SimUnit | null {
+  private netStandIn(u: SimUnit, t: SimUnit, scan = true): SimUnit | null {
     const inReach = (o: SimUnit): boolean => {
       const ow = this.weaponVs(u, o);
       if (!ow) return false;
@@ -22298,7 +22302,7 @@ export class SimWorld {
     if (last && last !== t && last.hp > 0 && !isOffField(last) && this.hostile(u, last) && !last.invulnerable && !last.invisible
       && this.canAttack(u, last) && this.canSee(u, last) && inReach(last)) return last;
     const w = u.weapon;
-    if (!w) return null;
+    if (!w || !scan) return null;
     const strike = w.ranged ? w.range : w.range + ATTACK_LEASH;
     const pick = u.isCreep ? this.bestCreepTarget(u, strike) : this.acquireTarget(u, strike, true);
     return pick && pick !== t && inReach(pick) ? pick : null;
@@ -30044,6 +30048,12 @@ export class SimWorld {
     // the moment the order ends — `attackSolo` dies with `attackOrdered`).
     const inBand = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius <= w.range + ATTACK_LEASH;
     if (u.attackOrdered && !u.attackSolo && u.swingLeft < 0 && inBand && this.tickAutocast(u)) return;
+    // ORDERED at something inside its minimum range, a siege unit walks at it (walkIntoDeadZone).
+    if (u.attackOrdered && u.swingLeft < 0 && this.canPursue(u) && !this.pinned(u)
+      && Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius < this.deadZone(w) && this.deadZone(w) > 0) {
+      this.walkIntoDeadZone(u, t, dt);
+      return;
+    }
     this.engage(u, t);
     // Combat-approach watchdog (issue #24). Reset the moment we're within the strike
     // band (range + leash) — genuinely fighting — rather than on engage()'s inCombat
@@ -30129,6 +30139,46 @@ export class SimWorld {
     } else {
       this.redecideAttack(u, t);
     }
+  }
+
+  /**
+   * A siege unit ORDERED at something nearer than its minimum range. It does not back off and it
+   * does not wait: it is out of range like any other attacker, so it walks AT the target, and
+   *
+   *  - fires at another enemy the moment one stands where it can hit it, its order still "attack":
+   *    a Glaive Thrower and a Meat Wagon sent at the Castle beside them set off round it and shelled
+   *    the Blademaster behind them instead, for as long as he stood there;
+   *  - or runs out of ground, and there the order ENDS. A Footman 110 away is walked into and let go
+   *    0.45 s after the click; a Mortar Team went all the way round the Castle first. An idle gun
+   *    then picks for itself (tickAcquire).
+   *
+   * tools/abilities-lab C 730, 731, 755, 756, 759, 762, 793, 794: 1.30.4 and Reforged alike.
+   */
+  private walkIntoDeadZone(u: SimUnit, t: SimUnit, dt: number): void {
+    u.acquireT -= dt;
+    const scan = u.acquireT <= 0;
+    if (scan) u.acquireT = this.acquireRearm(u);
+    const other = this.netStandIn(u, t, scan);
+    if (other) {
+      u.swingTargetId = other.id; // kept until it is gone, and turned to at once (netStandIn, engage)
+      u.stallT = 0;
+      this.engage(u, other, true);
+      return;
+    }
+    u.inCombat = false;
+    if (u.chaseWaitT <= 0 && !this.chasePoint(u, t.x, t.y)) u.chaseWaitT = BLOCKED_REPATH_TIME;
+    if (u.turnHeld) {
+      u.stallT = 0; // still turning to set off
+      return;
+    }
+    if (u.stallT === 0) {
+      u.stallAnchorX = u.x;
+      u.stallAnchorY = u.y;
+    }
+    u.stallT += dt;
+    if (u.stallT < DEAD_ZONE_STALL) return;
+    u.stallT = 0;
+    if (Math.hypot(u.x - u.stallAnchorX, u.y - u.stallAnchorY) < ATTACK_PROGRESS) this.stop(u.id); // as near as it gets
   }
 
   /** Stop chasing and hold position facing the target — used when an attacker keeps
@@ -30434,9 +30484,9 @@ export class SimWorld {
     // In range — but INSIDE the weapon's minimum range, where a siege unit cannot fire at all.
     // It does not back off by itself: Liquipedia's Demolisher and Meat Wagon pages, "they
     // cannot attack melee units or any units right next to them. You will have to move them
-    // away." So it stands. A fight it picked up itself is dropped, so it looks for something it
-    // CAN hit (acquireTarget skips the dead zone); an ORDERED target is waited on — the player
-    // said that one, and it may yet step back out.
+    // away." A fight it picked up itself is dropped, so it looks for something it CAN hit
+    // (acquireTarget skips the dead zone); an ORDERED one never gets here unless the unit cannot
+    // walk (walkIntoDeadZone), and then it waits.
     //
     // Only a weapon that HAS a dead zone: `gap` goes NEGATIVE when two bodies are shoved into
     // each other, and `gap < 0` read every melee unit (dead zone 0) as inside one — so a creep

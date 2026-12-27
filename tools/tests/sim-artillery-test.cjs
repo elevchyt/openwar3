@@ -314,13 +314,13 @@ console.log("\nMINIMUM RANGE: nothing inside 250 is shot at");
   const close = addUnit(w, 2, 1, 1150, 1000, []); // 118 hull to hull
   run(w, 60 * 3);
   check("an idle mortar does not pick the enemy in its dead zone", m.targetId === null && close.hp === 1000, `target ${m.targetId}`);
-  const x0 = m.x, y0 = m.y; // where it stands (a spawn snaps to its cell)
+  const gap0 = Math.hypot(close.x - m.x, close.y - m.y);
   w.issueOrder(m.id, { kind: "attack", targetId: close.id, force: true });
-  let launched = false;
-  run(w, 60 * 3, () => false, (w) => { if (w.projectiles.size) launched = true; });
-  check("ordered onto it, it holds the order and fires nothing", !launched && m.order === "attack");
-  check("…and does not back off by itself", Math.hypot(m.x - x0, m.y - y0) < 2);
-  close.x = 1600; // steps out of the dead zone
+  let launched = false, ended = 0;
+  run(w, 60 * 3, () => false, (w) => { if (w.projectiles.size) launched = true; if (!ended && m.order !== "attack") ended = w.elapsed; });
+  check("ordered onto it, it fires nothing and the order ends", !launched && ended > 0 && m.order === "idle", `order ${m.order}`);
+  check("…having walked at it, never away", Math.hypot(close.x - m.x, close.y - m.y) <= gap0, `${gap0} → ${Math.hypot(close.x - m.x, close.y - m.y)}`);
+  close.x = m.x + 600; // steps out of the dead zone
   run(w, 60 * 3, () => false, (w) => { if (w.projectiles.size) launched = true; });
   check("once it steps back out, the shell goes", launched);
   const w2 = new SimWorld(grid(), 2);

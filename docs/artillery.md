@@ -182,11 +182,16 @@ wave. Test of Balance's Firehand Gauntlets are the case: a dummy on a 2-second l
 
 UnitWeapons `minRange` is 250 on the siege four: nothing nearer (hull to hull, like `range`) is
 shot at. The Demolisher and Meat Wagon pages: they "cannot attack melee units or any units right
-next to them. You will have to move them away." So the unit **stands**, it does not back off:
+next to them. You will have to move them away." So the unit does not back off:
 
 - `acquireTarget` / `bestCreepTarget` never PICK a target inside it;
 - `engage` never swings at one — a fight the unit picked up itself is dropped so it looks for
-  something it can hit, while an ORDERED target is waited on;
+  something it can hit;
+- ORDERED at one, it walks AT it (`walkIntoDeadZone`), and fires at another enemy the moment one stands
+  where it can hit it, its order still "attack". With nobody to fire at, the order ENDS where the
+  ground does: 0.45 s after the click at a Footman 110 away, and after a walk round the Castle for a
+  Mortar Team. Measured on 1.30.4 and on Reforged, which agree (tools/abilities-lab C 730, 731, 755,
+  756, 759, 762, 793, 794);
 - Attack Ground into the dead zone stands and does not fire.
 
 So a PLAYER moves the gun away, and Computer+ does the same (plus/index.ts `siegeTooClose` /
