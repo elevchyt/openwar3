@@ -166,5 +166,44 @@ console.log("\na script's item use must aim as the item does (B 313-366)");
   check("…and on a friend it is spent", use("hslv", "unit", pal.id, 0, 0), [true, false]);
 }
 
+console.log("\nwhat Reforged changed: the potion's spell immunity and Impale's open air (B 233, E 497)");
+for (const [release, flag] of [["1.30.4", 0], ["Reforged", 1]]) {
+  // The columns 1.32.0 (AIvu DataA) and 1.32.6 (AUim DataF) added; the unpacked tables are 1.30.4's.
+  const row = (id, i) => { const d = ABILITIES.get(id); d.levelData[0].data[i] = flag; return d; };
+  const potion = row("AIvu", 0), impale = row("AUim", 5);
+  const { w, add, run } = world();
+  const hero = add("Hpal", 2000, 2000, 0), lord = add("Ucrl", 3000, 3000, 1, [["AUim", 1]]);
+  const foe = add("hfoo", 3250, 3000, 0), bolt = ABILITIES.get("AHtb");
+  for (const u of [hero, lord, foe]) { u.weapons = []; u.weapon = null; u.hp = u.maxHp = 5000; }
+  w.applyItemAbility(hero, potion, null, 0, hero.x, hero.y, 0);
+  run(0.05);
+  check(`${release}: the drinker is invulnerable, and immune to magic`, [hero.invulnerable, hero.magicImmune], [true, !!flag]);
+  run((potion.levelData[0].duration || 15) + 0.5);
+  check("…until it ends", [hero.invulnerable, hero.magicImmune], [false, false]);
+  w.applySpellEffect("AUim", 1, lord, { targetId: 0, x: 3500, y: 3000 }, impale);
+  let up = false;
+  for (let t = 0; t < 1 && !up; t += 1 / 60) { w.tick(1 / 60); up = foe.buffs.some((b) => b.group === "impaleAir"); }
+  check(`${release}: thrown up, he is ${flag ? "open to blows" : "untouchable"}`, [up, foe.invulnerable], [true, !flag]);
+  check("…and no spell may be aimed at him", w.targetError(lord, foe, bolt.targetFlags, "AHtb"), "Notinvulnerable");
+  const whole = foe.hp;
+  w.damageTarget(lord.id, foe.id, 100, { attack: true });
+  check(`…a blow in the air ${flag ? "lands" : "does nothing"}`, foe.hp < whole, !!flag);
+  const before = foe.hp;
+  run(1.5);
+  check("he comes down hurt", foe.hp < before, true);
+  potion.levelData[0].data[0] = impale.levelData[0].data[5] = 0;
+}
+
+console.log("\nhiding by oneself is no cast to a script (A 70, K 1134)");
+{
+  const { w, add, run } = world();
+  const hero = add("Hpal", 2000, 2000, 0, [["Ashm", 1]]);
+  w.timeOfDay = 0;
+  w.captureSpells = true;
+  run(3);
+  check("he is hidden, and nothing was raised", [hero.invisible, w.spellEvents.length], [true, 0]);
+  check("an order to hide is still answered yes", [w.issueCast(hero.id, "Ashm"), w.spellEvents.length], [true, 0]);
+}
+
 console.log(failed ? `\nitems lab: ${failed} FAILED` : "\nitems lab: all checks passed");
 process.exit(failed ? 1 : 0);

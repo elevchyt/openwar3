@@ -483,7 +483,7 @@ passed. `tools/tests/patch-effects-test.cjs` asserts it for each code that matte
 | `AUa2` | Animate Dead (New) | folded onto `AUan` at the SLK boundary (`LATER_CODE_TWINS`); keeping abilities is an engine entry |
 | `Afra`→`Afrb` | Frost Attack (New) `Afrc` | already implemented (the tower's code until 1.32.7, Frost Breath's after) |
 | `Aakb` | Warsong Battle Drums v2 `AIwd` (item `war2`) | already implemented (the Kodo's War Drums aura, carried) |
-| `AIvu` | Potion of Divinity v2 `AIvg` (item `pdi2`) | already implemented (the invulnerability potions) |
+| `AIvu` | Potion of Divinity v2 `AIvg` (item `pdi2`) | done — the invulnerability potions; their new DataA is spell immunity on top (`case "AIvu"`, tools/items-lab B 233) |
 | `Amgi` | Glaive Bounce Filter (the Huntress) | implemented — the kinds a bounce goes neither to nor from (`SimWorld.bounceFilter`) |
 | `Aatp` | Prioritize (the Gargoyle, 1.32.9) | implemented — an autocast stance: flyers first unless ordered otherwise (`SimWorld.prioritizesAir`) |
 | `AIhu`, `Auuf` | Orb of Fire v2, Incite Unholy Frenzy | not implemented — both are unused at 2.0.4 |

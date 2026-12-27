@@ -87,9 +87,10 @@ export interface SpellApi {
   /** Deal spell damage (armour is NOT applied to most spell damage in WC3). */
   /** What the blow came to is handed back (a hero's resistance taken off), for a wave's cap. */
   spellDamage(target: SimUnit, amount: number, sourceId: number): number;
-  /** Hurl a unit off the ground for `air` seconds: untouchable up there, and `amount` of spell
-   *  damage as it comes down (SimWorld.falls). */
-  hurl(target: SimUnit, air: number, amount: number, sourceId: number): void;
+  /** Hurl a unit off the ground for `air` seconds, and `amount` of spell damage as it comes down
+   *  (SimWorld.falls). Untouchable up there, unless `open`: then it can be struck and hurt, though
+   *  still not aimed at by a spell. */
+  hurl(target: SimUnit, air: number, amount: number, sourceId: number, open?: boolean): void;
   /** A 0-damage hit that fires the damage events and does nothing else — the ones Storm Bolt
    *  and Firebolt send beside their real hit (SimWorld.zeroHit; Facts Megathread fact 37). */
   eventHit(target: SimUnit, sourceId: number): void;
@@ -2703,6 +2704,11 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
   // the ordinary one, which wears the row's Targetart (the Storm Bolt stars overhead). In the air
   // it is untouchable, the damage is the LANDING's, and the row's Dur1 2 s (HeroDur1 1 s) runs from
   // the ground: caught at 2.63, hurt at 3.56, free at 5.63 (tools/abilities-lab A 55, 56).
+  //
+  // Since 1.32.6 the row says whether it is untouchable: DataF (`Uim6`) is 1 on `AUim` and 0 on the
+  // creeps' `ACmp`, and a victim of the first is NOT invulnerable in the air (Reforged 3.0.1,
+  // tools/items-lab E 497). A 1.30.4 row has no such column and reads 0. (DataE, "cannot be
+  // interrupted", asks nothing of us: the wave is let go whole, and no order takes it back.)
   AUim: (api, caster, def, rank, ctx) => {
     const lvl = def.levelData[rank - 1];
     const hit = (t: SimUnit) => {
@@ -2713,7 +2719,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       api.applyBuff(t, { kind: "stun", timeLeft: air + (dur(lvl, t) || 1), sourceId: caster.id, ...worn });
       if (air <= 0) return api.spellDamage(t, d(lvl, 2, 75), caster.id);
       api.applyBuff(t, { kind: "stun", group: IMPALE_AIR_GROUP, timeLeft: air, sourceId: caster.id, buffId: worn.buffId, art: "", fx: carrier ? [carrier] : [] });
-      api.hurl(t, air, d(lvl, 2, 75), caster.id);
+      api.hurl(t, air, d(lvl, 2, 75), caster.id, d(lvl, 5, 0) === 1);
     };
     const swept = api.getUnit(ctx.targetId);
     if (swept) return hit(swept);

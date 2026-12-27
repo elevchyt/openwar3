@@ -18205,6 +18205,7 @@ export class SimWorld {
     const wasImmune = u.magicImmune;
     u.magicImmune = u.inPieces || takenOn || !!u.forming?.immune
       || !!magicDefense // Magic Defense's stance (`Amdf`, above)
+      || u.buffs.some((b) => b.group === ITEM_INVULN_GROUP && b.value === 1) // an invulnerability potion's DataA (case "AIvu")
       || u.abilities.some((a) => a.code === "Atsp") // a Tornado answers UNIT_TYPE_MAGIC_IMMUNE (tools/abilities-lab A 177)
       || u.abilities.some((a) => a.code === "Amim" && a.level >= 1 && this.unitMeets(u, a.id));
     // …and RESISTANT SKIN (`Arsk`) the same way, with one difference that matters: it DOES
@@ -20392,6 +20393,9 @@ export class SimWorld {
     // loses nothing (0:47) — and Abolish Magic's row names `invu` the same way. The other rows
     // that name it are left refused: no footage shows one of them landing.
     if (target.invulnerable && !(AIMS_AT_INVULNERABLE.has(code) && targetFlagSet(flags).has("invu")) && this.hostile(caster, target)) return "Notinvulnerable";
+    // One thrown up by Impale is refused the same way where the row leaves it open to blows
+    // (SpellApi.hurl): 1.32.6 made it "damageable and attackable", not a target for spells.
+    if (target.buffs.some((b) => b.group === IMPALE_AIR_GROUP) && this.hostile(caster, target)) return "Notinvulnerable";
     const flagError = this.targetAllowed(caster, target, flags);
     if (flagError !== null) {
       // Dark Ritual and Death Pact tell a Doom Guard's owner that they need an UNDEAD, not that
@@ -21150,7 +21154,9 @@ export class SimWorld {
     // Already hidden by this ability: the press restarts nothing and pays for it (see
     // alreadyHidden). Refused at this door as well as at the button, so a trigger, a hotkey
     // and a command off the wire all mean the same thing the card shows.
-    if (this.alreadyHidden(u, code)) return false;
+    // …but a script's "ambush" to one already melded is answered yes, and nothing comes of it
+    // (1.30.4 and Reforged alike, tools/items-lab K 1134).
+    if (this.alreadyHidden(u, code)) return code === "Ashm";
     // …and a Submerge out of deep water (submergeRefusal) — a script's order included.
     if (this.submergeRefusal(u, code)) return false;
     // …and a second Devour with a meal still inside (bellyFull) — the button is off the card.
@@ -21226,7 +21232,9 @@ export class SimWorld {
     // Huntress and Cloak of Shadows carrier) threw a spell gesture each time she hid — and
     // was charged her `castpt` and `castbsw`, which belong to Fan of Knives, on top of the
     // row's own 1.5 s Fade Duration. The handler's Hold Position is still its own business.
-    if (code === "Ashm") return this.castImmediate(u, ab, def, lvl);
+    // Taken up by ITSELF it is no cast to a script: none of the spell events are raised
+    // (tools/items-lab A 70, K 1134, both clients).
+    if (code === "Ashm") return this.castImmediate(u, ab, def, lvl, 0, auto);
     // …and BLADESTORM: `[AOww]` has `Cast1` = 0 and no `Animnames`, and on the real client a hero
     // pressed mid-walk is spinning at once and never breaks step (the developer's recording,
     // 2026-12-22, frame by frame). Through the generic pipeline he stopped, waited out his
@@ -21428,7 +21436,7 @@ export class SimWorld {
    *  `targetId` is for a unit-target NO_WINDUP member — the caller has already checked it is
    *  castable and within reach. The statue's replenishes, the only members today, aim at
    *  nobody, and neither does anything in IMMEDIATE, so all of them pass none. */
-  private castImmediate(u: SimUnit, ab: SimAbility, def: AbilityDef, lvl: AbilityLevel, targetId = 0): boolean {
+  private castImmediate(u: SimUnit, ab: SimAbility, def: AbilityDef, lvl: AbilityLevel, targetId = 0, unheard = false): boolean {
     const cost = this.castCost(u, def, lvl);
     if (ab.cooldownLeft > 0 || u.mana < cost) return false;
     const off = switchesOff(u, def.code); // asked before the effect flips it
@@ -21455,8 +21463,10 @@ export class SimWorld {
       ended: true,
       resume: null,
     };
-    this.noteSpell(u, pc, "channel");
-    this.noteSpell(u, pc, "cast");
+    if (!unheard) {
+      this.noteSpell(u, pc, "channel");
+      this.noteSpell(u, pc, "cast");
+    }
     // Casting reveals, the same as for a wound-up spell — but putting Immolation OUT is the
     // free half of a toggle (`Unorder=unimmolation`, castCostOf), not a spell, and a Demon
     // Hunter melded under a Cloak of Shadows who douses his flames stays hidden.
@@ -21473,9 +21483,9 @@ export class SimWorld {
       this.castStarts.push({ casterId: u.id, code: def.code, abilityId: ab.id, hold: lvl.duration || lvl.heroDuration || 0, loop: true, tx: u.x, ty: u.y, targetId: 0, warnArt: "" });
     }
     this.castFires.push({ casterId: u.id, code: def.code, abilityId: ab.id }); // the sound
-    if (!this.announceEffect(u, pc)) return true; // paid for, and the script took the caster away
+    if (!unheard && !this.announceEffect(u, pc)) return true; // paid for, and the script took the caster away
     this.resolveCast(u, def, pc);
-    this.noteCastOver(u, pc, true);
+    if (!unheard) this.noteCastOver(u, pc, true);
     return true;
   }
 
@@ -27378,8 +27388,8 @@ export class SimWorld {
     // the armour class lets through, so the pool is spent on the smaller number.
     // All of it AFTER the script's DAMAGING event (spellBlow).
     spellDamage: (t, amount, src) => this.spellBlow(t, amount, src),
-    hurl: (t, air, damage, src) => {
-      this.applyBuffInternal(t, { kind: "invuln", group: IMPALE_AIR_GROUP, timeLeft: air, sourceId: src });
+    hurl: (t, air, damage, src, open) => {
+      if (!open) this.applyBuffInternal(t, { kind: "invuln", group: IMPALE_AIR_GROUP, timeLeft: air, sourceId: src });
       this.falls = this.falls.filter((f) => f.unitId !== t.id);
       this.falls.push({ unitId: t.id, t: air, damage, sourceId: src });
       this.recomputeStats(t);
@@ -37237,9 +37247,13 @@ export class SimWorld {
         // the SND event `AHDI`, which AnimLookups turns into the AnimSounds row
         // `DivineShield` → DivineShield.wav — and is played off the item's press like any
         // other cast (see the castFires push in useItem).
+        //
+        // DataA, a column 1.32.0 added and set to 1 on all of them, is SPELL IMMUNITY on top: on
+        // Reforged 3.0.1 the drinker answers UNIT_TYPE_MAGIC_IMMUNE from the press until the
+        // potion ends, on 1.30.4 he does not (tools/items-lab B 233, E 525).
         case "AIvu": {
           const buffId = buffIdOf(ad); // `Bvul` for both potions
-          this.applyBuffInternal(u, { kind: "invuln", group: ITEM_INVULN_GROUP, timeLeft: lvl?.duration || 15, sourceId: u.id, value: 0, value2: 0, buffId, fx: this.abilities.buffFx(buffId) });
+          this.applyBuffInternal(u, { kind: "invuln", group: ITEM_INVULN_GROUP, timeLeft: lvl?.duration || 15, sourceId: u.id, value: lvl ? this.dataOf(lvl, 0, 0) : 0, value2: 0, buffId, fx: this.abilities.buffFx(buffId) });
           fired = true;
           break;
         }

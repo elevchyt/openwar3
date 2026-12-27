@@ -20,7 +20,7 @@ let nextId = 1;
 function unit(over = {}) {
   const u = {
     id: nextId++, owner: 0, team: 0, hp: 100, maxHp: 100, isHero: false, building: null,
-    mechanical: false, flying: false, invulnerable: false, neutralPassive: false, race: "human", abilities: [],
+    mechanical: false, flying: false, invulnerable: false, neutralPassive: false, race: "human", abilities: [], buffs: [],
     ...over,
   };
   world.units.set(u.id, u);

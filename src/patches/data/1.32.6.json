@@ -1408,7 +1408,7 @@
     {
       "key": "impale-uninterruptible-airborne-vulnerable",
       "note": "Impale reads its two new fields: an order no longer cancels it, and units in the air are damageable and attackable (still untargetable by spells)",
-      "implemented": false
+      "implemented": true
     },
     {
       "key": "stasis-trap-detonation-delay",

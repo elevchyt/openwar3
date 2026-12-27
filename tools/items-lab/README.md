@@ -107,4 +107,21 @@ Seen and not copied:
   second skeleton takes.
 - The Flare Gun, the Scepter of Healing and the Cloak of Shadows follow Reforged, which changed them.
 
+## On Reforged
+
+The same map on Reforged 3.0.1.24371, 27 December 2026, all 1209 tests, against 1.30.4 and against ours at the
+latest patch. The rules above hold there too. What differs beyond balance numbers:
+
+- **An invulnerability potion makes the drinker immune to magic as well** (`AIvu` DataA, 1.32.0). Ours follows.
+- **Impale's victims are not invulnerable in the air** (`AUim` DataF, 1.32.6; the creeps' `ACmp` keeps the old rule).
+  Ours follows.
+- **The Cluster Rockets' buff `BNcs` never leaves** the ones they hit: the damage and the stun end on time, the icon was
+  still there 22 seconds later. It does nothing, 1.30.4 takes it off, and so do we.
+- **A weapon's index counts from 0** (`BlzSetUnitDiceNumber(u, 1, 0)` and its family), from 1 on 1.30.4, for the same map
+  file. So the lab's `DICE` step, which pins a blow to one roll, works on Reforged alone: every hero's blow in group H is
+  his attribute plus 1 there, and only its spread, not the game's damage, is different.
+
+Read in the same comparison, and the same on both clients: hiding under the Cloak of Shadows by oneself raises no spell
+event, and an order to hide given to one already hidden is answered yes.
+
 `tests.mjs` is the scenes; the script, the builder and the reader are the scene labs'.
