@@ -14,7 +14,7 @@ To build it again, or a part of it:
 
 ```
 pnpm data:extract                                  # once: the tables the scenes are made from
-node tools/scene-lab/make-map.mjs abilities        # .abilities-lab/AbilitiesLab.w3x, .j and .jobs.json
+node tools/scene-lab/make-map.mjs abilities --groups A,B,C,D,E,F,G,H,I,K      # .abilities-lab/AbilitiesLab.w3x, .j and .jobs.json
 node tools/scene-lab/make-map.mjs abilities --groups L      # the orders, a map of their own (below)
 ```
 
