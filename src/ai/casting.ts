@@ -1,5 +1,4 @@
 import { DIRECTIONAL_WAVES, isRepairCode, targetFlagSet, type AbilityDef, type AbilityLevel } from "../data/abilities";
-import { AttackType } from "../data/enums";
 import type { Command } from "../game/commands";
 import { clockedBuff, survivesDispel } from "../sim/spells";
 import type { SimUnit, SimWorld } from "../sim/world";
@@ -74,6 +73,9 @@ const HURT = 0.75;
  *  HP or less" — which is the only number the thread gives for a self-health gate, so it is
  *  the one both take. */
 const NEAR_DEATH = 0.5;
+/** How long a computer's Footman keeps his shield up after the last piercing blow: 3.0 s on 1.30.4
+ *  and on Reforged alike (tools/abilities-lab, the A and C scenes with a Rifleman in them). */
+const DEFEND_HOLD = 3;
 
 /** How far a caster looks to decide there is a fight around it. The unit's own acquisition
  *  range — the same "as far as a caster's eyes" the sim's autocast already reaches with
@@ -598,7 +600,7 @@ export class AiCaster {
     for (const u of own) {
       if (!this.canAct(u)) continue;
       this.armAutocasts(u);
-      this.tickDefend(u, foes);
+      this.tickDefend(u);
       if (this.view.engaged && !this.view.engaged(u)) continue;
       this.tryCast(u, own, foes);
     }
@@ -670,15 +672,14 @@ export class AiCaster {
    *
    * "~Defend - Activated in the same manner as Divine Shield, but only if the caster is being
    * attacked by a unit with Piercing damage (If ability is set to shield against Magic damage
-   * as well)." Our `SimWorld.applyDamage` reads the stance for `AttackType.Pierce` only, so
-   * Pierce is the whole question — and because the stance costs 30% of the Footman's move
-   * speed while it is up (`Adef` DataC), it is dropped again when the archers are gone.
+   * as well)." BEING ATTACKED is the word for it: an archer merely standing near raises nothing.
+   * The shield goes up on the first Pierce blow that lands (`SimUnit.piercedAt`) and comes down DEFEND_HOLD after the last — which is what the measured
+   * clients do, and why a computer's Footmen are not walking about at 70% of their speed.
    */
-  private tickDefend(u: SimUnit, foes: SimUnit[]): void {
+  private tickDefend(u: SimUnit): void {
     const ab = u.abilities.find((a) => a.code === "Adef" && a.level >= 1);
     if (!ab || !this.view.world.unitMeets(u, ab.id)) return;
-    const look = this.lookRange(u);
-    const want = foes.some((f) => near(u, f, look) && f.weapons.some((w) => w.enabled && w.attackType === AttackType.Pierce));
+    const want = this.view.world.elapsed - u.piercedAt < DEFEND_HOLD;
     if (want !== ab.autocastOn) this.view.order({ c: "autocast", unitId: u.id, code: "Adef" });
   }
 

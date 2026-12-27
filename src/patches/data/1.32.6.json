@@ -1413,12 +1413,12 @@
     {
       "key": "stasis-trap-detonation-delay",
       "note": "Stasis Trap waits its new Detonation Delay field (DataE, 0.5 s) after triggering instead of a fixed 1 s",
-      "implemented": false
+      "implemented": true
     },
     {
       "key": "doom-movement-slow",
       "note": "Doom slows its target by its new Movement Speed Factor field (DataE); its creep-level cap became a field too",
-      "implemented": false
+      "implemented": true
     },
     {
       "key": "summon-prawns-creep-reaction",

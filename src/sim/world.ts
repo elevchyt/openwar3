@@ -3483,6 +3483,8 @@ export interface SimUnit {
   ensnareSeen: Set<number> | null;
 
   strayT: number; // seconds chasing past GUARD_DISTANCE without being attacked (→ return)
+  /** `elapsed` when a PIERCING attack last struck it — what a computer raises Defend on (ai/casting.ts). */
+  piercedAt: number;
   struckAt: number; // `elapsed` when a creep was last struck or hit by a harmful spell (provoke) — the sleep calm (campQuiet)
   wokenAt: number; // `elapsed` when a script last woke it (UnitWakeUp, `wakeUnit`) — its OWN sleep calm (campQuiet)
   returnBestDist: number; // closest-to-home distance reached this return (stuck detection)
@@ -4397,6 +4399,8 @@ function gateOf(u: SimUnit): number {
   return gateMask;
 }
 const PERMANENT_INVIS_GROUP = "permInvis";
+/** The orbs that are a poison, which a reflected shot carries back (SimWorld.returnPoison). */
+const REFLECTED_POISONS = new Set(["Aspo", "Apoi", "Apo2", "Aven"]);
 /** Mana Flare's own buff on the Faerie Dragon (`Bmfl`), worn for as long as she channels. */
 const MANA_FLARE_GROUP = "manaflare";
 /** Spiked Carapace's four models on the shell (SimWorld.wearSpikes). */
@@ -5575,6 +5579,10 @@ export class SimWorld {
   private damageDepth = 0;
   /** The last `applyDamage` call's own blow (null with no script listening, or a swing that
    *  never reached its DAMAGING event) — read straight after the call by `attackConnected`. */
+  /** Did Defend turn the last blow aside (applyDamage)? Read straight after the call, as `blowMissed` is. */
+  private blowReflected = false;
+  /** …and is a blow on its way BACK right now, which no second shield turns again. */
+  private reflecting = false;
   private lastAttackBlow: DamageBlow | null = null;
   /** What the last `applyDamage` call's BASH hit landed (bashHit), for the swing's caller to
    *  count with the swing — lifesteal and thorns have always seen the two together. */
@@ -12798,6 +12806,7 @@ export class SimWorld {
       | "reviveMana"
       | "strayT"
       | "struckAt"
+      | "piercedAt"
       | "wokenAt"
       | "returnBestDist"
       | "returnStuckT"
@@ -13145,6 +13154,7 @@ export class SimWorld {
       reviveMana: -1,
       strayT: 0,
       struckAt: -Infinity,
+      piercedAt: -Infinity,
       wokenAt: -Infinity,
       returnBestDist: 0,
       returnStuckT: 0,
@@ -17520,11 +17530,12 @@ export class SimWorld {
           // slots); Impaling Bolt (`Repb`) is 2, which SWITCHES the Glaive Thrower off slot 1
           // and onto slot 2 — the tree-piercing bolt — rather than giving it a second attack.
           case "renw": b.weaponMask = v; break;
-          // Increase Ability Level (`rlev`, `code` = the ability): the research's level IS the
-          // ability's — base 1 / mod 1 on 1.32's upgrade badges, so Improved Lumber Harvesting
-          // shows `Ahlh` at level 1 (its first icon) and Advanced at level 2 (its second). Read
-          // as the level SET, not added: an unresearched badge is hidden by its `Requires`, so
-          // there is no level to add to.
+          // Increase Ability Level (`rlev`, `code` = the ability), base 1 / mod 1 on all four rows
+          // that carry it. An INCREASE: the unit has the ability at level 1 and one research makes it
+          // 2 — Skeletal Mastery's Raise Dead (`Rusm`, one Warrior and one Mage), Upgrade Pulverize's
+          // 60 for 20 (`Rows`, tools/abilities-lab C 716 on Reforged). The exception is a badge whose
+          // own `Requires` IS the research (`[Ahlh] Requires=Rhlh`): there was no level before it, so
+          // Improved Lumber Harvesting shows its first icon and Advanced its second.
           // Ultravision (`rauv`, `UI\UnitEditorData.txt` [upgradeEffect] 32 =
           // WESTRING_GE_UPGRADEEFFECT_ULTRAVISION): no magnitude, the effect IS the flag. One
           // stock row carries it — `Rguv`, the upgrade a Glyph of Ultravision researches
@@ -17532,7 +17543,7 @@ export class SimWorld {
           // (`hfoo`, `ogru`, `hpea`…), which is who "all of your units" turns out to be: this
           // loop only ever reaches a unit whose own row names the research (issue #281).
           case "rauv": b.ultravision = true; break;
-          case "rlev": if (e.code) b.abilityLevels.push([e.code, v]); break;
+          case "rlev": if (e.code) b.abilityLevels.push([e.code, v + (this.tech.requires(e.code, upId) ? 0 : 1)]); break;
           // Aura Data (`raud`, `code` = the aura): the research's total is ADDED to the aura's
           // `DataA`. Its one stock user is Improved War Drums (`Rwdm` base 0.1 / mod 0.1 on
           // `Aakb`), which is how the Kodo Beast's 10% becomes the "20%" its Liquipedia card
@@ -17748,7 +17759,8 @@ export class SimWorld {
     const upg = this.upgradeBonuses(u);
     // `rlev` (sumUpgradeBonuses): a research that sets an ability's level — 1.32's upgrade badges.
     for (const [abilityId, level] of upg.abilityLevels) {
-      for (const ab of u.abilities) if (ab.id === abilityId && ab.level !== level) ab.level = level;
+      const top = this.abilities?.get(abilityId)?.levelData.length || level;
+      for (const ab of u.abilities) if (ab.id === abilityId && ab.level !== Math.min(level, top)) ab.level = Math.min(level, top);
     }
     // Buffed attributes (Robo-Goblin's Strength) count exactly as an item's do — same pool,
     // same downstream effects (hit points, damage on a Strength hero, the panel's number).
@@ -18895,6 +18907,12 @@ export class SimWorld {
     ab.cooldownLeft = Math.max(0, seconds);
   }
 
+  /** `Owk5` (DataE, a 1.31 column): Wind Walk's cooldown begins when the invisibility ENDS, struck
+   *  out of or run out, and reads 0 for the whole walk (tools/abilities-lab A 22 on Reforged). */
+  private coolsAtBreak(def: AbilityDef, lvl: AbilityLevel): boolean {
+    return def.code === "AOwk" && this.dataOf(lvl, 4, 0) > 0;
+  }
+
   /** A cast starts the ability's clock; what a script made of the LAST one is forgotten. */
   private startCooldown(ab: SimAbility, seconds: number): void {
     ab.cooldownLeft = seconds;
@@ -19621,7 +19639,9 @@ export class SimWorld {
         const heroStun = asta && asta.heroDuration > 0 ? asta.heroDuration : stunDur;
         if (!u.trap.fuse) {
           if (!this.unitsInAreaInternal(u.x, u.y, trig).some((e) => e.hp > 0 && !e.flying && !e.building && this.hostile(u, e))) continue;
-          u.trap.fuse = Number.isFinite(age) ? age + 1 : 1;
+          // `Sta5` "Detonation Delay" (DataE, 0.5 since 1.32.6; the row had no such column before, and
+          // the wait was a second).
+          u.trap.fuse = Number.isFinite(age) ? age + ((asta ? this.dataOf(asta, 4, 0) : 0) || 1) : 1;
           u.buffs = u.buffs.filter((b) => b.group !== "ward");
           this.recomputeStats(u);
           if (Number.isFinite(age)) continue;
@@ -20589,6 +20609,13 @@ export class SimWorld {
    *  enemy Undead), so allegiance decides; polarityOk has already vouched for the class. */
   private wouldHeal(caster: SimUnit, target: SimUnit, code: string): boolean {
     if (POLARITY_SPELLS[code]) return !this.hostile(caster, target);
+    // Life Drain on a friend pours life INTO him (`Ndr4`, DataD), so a whole one is refused as by any
+    // heal (tools/abilities-lab B 476 on Reforged). Siphon Mana's row states none.
+    if (code === "AHdr" && !this.hostile(caster, target)) {
+      const ab = this.findAbility(caster, code);
+      const lvl = ab ? this.abilityDefOf(ab)?.levelData[Math.max(0, ab.level - 1)] : undefined;
+      return !!lvl && this.dataOf(lvl, 3, 0) > 0;
+    }
     return HEAL_SPELLS.has(code) || code === "AOhw"; // …and a Healing Wave's first link (tools/abilities-lab A 35)
   }
 
@@ -21441,7 +21468,9 @@ export class SimWorld {
     if (ab.cooldownLeft > 0 || u.mana < cost) return false;
     const off = switchesOff(u, def.code); // asked before the effect flips it
     u.mana -= cost;
-    if (!off) this.startCooldown(ab, lvl.cooldown); // the OFF half is no cast (castCostOf)
+    // The OFF half is no cast (castCostOf), and a Wind Walk that waits for its END starts its clock
+    // there (setWindWalk).
+    if (!off && !this.coolsAtBreak(def, lvl)) this.startCooldown(ab, lvl.cooldown);
     // A stand-in PendingCast purely to describe the cast to noteSpell/resolveCast —
     // it is never stored on the unit, so nothing can interrupt or resume it.
     const t = targetId ? this.units.get(targetId) : undefined;
@@ -23788,12 +23817,17 @@ export class SimWorld {
     if (lifeRate > 0 && from.hp > 0) {
       const before = from.hp;
       // …which a sleeper does not feel: 570 of 570 in the Shackles ("Everything about Sleep", 5:19).
-      if (!(code === "Amls" && from.magicSleep)) this.dotBlow(from, lifeRate * dr.every * this.fieldScale(from), caster.id, false); // ability damage: DamageBonusSpells (issue #277)
+      // What she GIVES a friend is Universal, and the friend's own taking: neither her hero's armour
+      // class nor an immunity cuts it (2.0.2.22796, 2.0.3; tools/abilities-lab A 163, A 164).
+      if (dr.fromCaster) this.dotBlow(from, lifeRate * dr.every, target.id, false);
+      else if (!(code === "Amls" && from.magicSleep)) this.dotBlow(from, lifeRate * dr.every * this.fieldScale(from), caster.id, false); // ability damage: DamageBonusSpells (issue #277)
       const taken = before - Math.max(0, from.hp);
       if (taken > 0) {
         if (code !== "Amls") to.hp = Math.min(to.maxHp, to.hp + taken);
         this.breakItemRegen(from, lifeRate); // a dot is "a spell which does damage" (see tickBuffs)
       }
+      // …and it is over on the bite that fills the friend (A 164, on Reforged).
+      if (dr.fromCaster && manaRate <= 0 && to.hp >= to.maxHp) return false;
       if (unitLifeDead(from.hp, from.maxHp)) {
         // A drained ENEMY dies to the caster; a Dark Ranger who gives herself away dies to nobody.
         this.kill(from, from === target ? caster.id : 0);
@@ -25236,6 +25270,13 @@ export class SimWorld {
    */
   private setWindWalk(u: SimUnit, on: boolean): void {
     u.windWalk = on;
+    if (!on) {
+      for (const ab of u.abilities) {
+        const def = ab.code === "AOwk" && ab.level >= 1 ? this.abilityDefOf(ab) : undefined;
+        const lvl = def?.levelData[Math.min(ab.level, def.levelData.length) - 1];
+        if (def && lvl && this.coolsAtBreak(def, lvl)) this.startCooldown(ab, lvl.cooldown);
+      }
+    }
     if (on) {
       this.unsettle(u);
       this.releaseClaim(u);
@@ -25355,6 +25396,9 @@ export class SimWorld {
   private waveImpacts: WaveImpact[] = [];
   /** Units in the air on an Impale (SpellApi.hurl), each with the blow its landing is. */
   private falls: Array<{ unitId: number; t: number; damage: number; sourceId: number }> = [];
+
+  /** Links of a chain still on their way (SpellApi.chainLink), oldest first. */
+  private chainLinks: Array<{ t: number; unitId: number; casterId: number; damage: number; heal: number; art: string }> = [];
 
   /** Rocks a Volcano's wave has still to spit (SpellFieldInit.rocks), `t` seconds from now. */
   private rockThrows: Array<{ t: number; x: number; y: number; z: number; tx: number; ty: number; art: string; speed: number; arc: number; impact: WaveImpact }> = [];
@@ -26109,6 +26153,11 @@ export class SimWorld {
       this.rockThrows.splice(i, 1);
       if (k.art) this.spawnSpotMissile(undefined, k.x, k.y, k.tx, k.ty, k.art, k.speed, k.arc, k.z);
       this.waveImpacts.push(k.impact);
+    }
+    if (this.chainLinks.length) {
+      const due = this.chainLinks.filter((l) => (l.t -= dt) <= 1e-6);
+      this.chainLinks = this.chainLinks.filter((l) => l.t > 1e-6);
+      for (const l of due) this.landChainLink(l);
     }
     for (let i = this.falls.length - 1; i >= 0; i--) {
       const f = this.falls[i];
@@ -27221,6 +27270,7 @@ export class SimWorld {
         stripped: timed, // a TIMED raise is a shell; Resurrection gives the unit back whole
         raisedBy: timed ? opts?.raisedBy : undefined,
         invulnerable: opts?.invulnerable ?? false,
+        notSummon: opts?.notSummon,
         // A TIMED raise has a summoner (`GetSummoningUnit`); a Resurrection gives units back and
         // is not a summon at all, so it names nobody and raises no summon event.
         sourceId: timed ? opts?.summoner ?? 0 : 0,
@@ -27397,6 +27447,7 @@ export class SimWorld {
       if (by) this.provoke(t, src);
     },
     eventHit: (t, src) => this.zeroHit(t, src),
+    chainLink: (caster, t, delay, link) => void this.chainLinks.push({ t: delay, unitId: t.id, casterId: caster.id, damage: link.damage ?? 0, heal: link.heal ?? 0, art: link.art ?? "" }),
     spellHeal: (t, amount) => this.healLife(t, amount),
     applyBuff: (t, buff) => {
       // A debuff landing on an enemy is the same provocation the cast itself is (see
@@ -29633,7 +29684,11 @@ export class SimWorld {
     // issueAttack, which never consults this — so you can always choose to strike, and
     // that strike is what reveals you. Gated on `cloaked`, not `invisible`, so the 0.6s
     // Transition Time isn't a window in which he auto-attacks his own wind-up away.
-    if (u.cloaked) return 0;
+    //
+    // …all of it but a PERMANENT invisibility, which is no escape anybody pressed: a level 3 Feral
+    // Spirit or Hawk (`Apiv`) goes for whatever comes near, faded or not, on 1.30.4 and on Reforged
+    // (tools/abilities-lab A 30, A 344, F 1436, F 1470).
+    if (this.vanished(u)) return 0;
     if (u.hidden) return 0; // a hidden unit picks no fights of its own — see SimUnit.hidden
     if (u.hexed) return 0; // a critter has no attack to pick a fight with (see tickAttack)
     if (u.disarmed) return 0; // nor does a unit in Entangling Roots (SimUnit.disarmed)
@@ -31675,7 +31730,18 @@ export class SimWorld {
    *  Transition Time, in one test: `cloaked` is the effect being there at all and `invisible`
    *  is the fade actually landed, so the gap between them is the window (see SimUnit). */
   private fading(u: SimUnit): boolean {
-    return u.cloaked && !u.invisible;
+    return u.cloaked && !u.invisible && this.vanished(u);
+  }
+
+  /** Under an invisibility somebody PUT on it — Wind Walk, a meld, the Sorceress's — and not only
+   *  the permanent kind it was born with (PERMANENT_INVIS). The first keeps a unit out of every
+   *  fight it was not ordered into; the second keeps it out of none, and does not hold its swing
+   *  back while it fades: an invisible wolf bites on its weapon's own 1.0 s, not on the 2 s fade
+   *  (tools/abilities-lab C 713, both clients). */
+  private vanished(u: SimUnit): boolean {
+    if (!u.cloaked) return false;
+    const veils = u.buffs.filter((b) => b.kind === "invisible");
+    return !veils.length || veils.some((b) => b.group !== PERMANENT_INVIS_GROUP);
   }
 
   /**
@@ -32267,6 +32333,7 @@ export class SimWorld {
           const struck = this.applyDamage(t, p.damage * share, p.sourceId, p.attackType ?? AttackType.None, p.weaponSound ?? "", true, !!p.splash, p.bash?.bonus ?? 0, missed && !p.splash);
           const bashed = this.bashDealt; // the bash's own hit, landed just ahead of the shot
           const dealt = struck + bashed; // as dealDamage counts a melee blow
+          const reflected = this.blowReflected;
           const connected = this.attackConnected(struck) || bashed > 0; // before the splash's own blows overwrite it
           if (p.crit && dealt > 0) this.pushCritTexts(t, dealt, 1, p.critEcho);
           if (p.splash) this.applyMissileSplash(p, t, share);
@@ -32276,6 +32343,7 @@ export class SimWorld {
           // ChimaeraAlternateMissileHit WAVs) — and not whichever art the unit def lists first.
           for (let i = hitsBefore; i < this.hits.length; i++) if (this.hits[i].targetId === t.id) this.hits[i].missileArt = p.art;
           this.applyOrbEffect(this.units.get(p.sourceId), t, p.orb, dealt, connected, true); // the orb this arrow carried
+          if (reflected) this.returnPoison(this.units.get(p.sourceId), t, p.orb); // …which Defend may have sent home
           this.applyLiquidFire(this.units.get(p.sourceId), t); // Batrider: burn a struck building
           this.applyStrikePassives(this.units.get(p.sourceId), t, p.attackType ?? AttackType.None); // Freezing Breath, Flak Cannons
           const shooter = this.units.get(p.sourceId);
@@ -32666,7 +32734,22 @@ export class SimWorld {
    *  field on the ground (Burning Oil, Flame Strike), a wave of one that is falling? */
   private blowsPending(id: number): boolean {
     for (const q of this.projectiles.values()) if (q.sourceId === id) return true;
-    return this.spellFields.some((f) => f.casterId === id) || this.waveImpacts.some((w) => w.casterId === id) || this.falls.some((f) => f.sourceId === id);
+    return this.spellFields.some((f) => f.casterId === id) || this.waveImpacts.some((w) => w.casterId === id) || this.falls.some((f) => f.sourceId === id) || this.chainLinks.some((l) => l.casterId === id);
+  }
+
+  /** One link of a Chain Lightning or a Healing Wave arrives. Each is a spell cast at that body: a
+   *  shield anywhere on the chain eats its own bolt and the lightning jumps on, one falloff weaker
+   *  all the same (tools/items-lab E). */
+  private landChainLink(l: { unitId: number; casterId: number; damage: number; heal: number; art: string }): void {
+    const t = this.units.get(l.unitId);
+    if (!t || t.hp <= 0 || isOffField(t)) return;
+    const caster = this.units.get(l.casterId);
+    if (l.damage > 0) {
+      if (t.invulnerable || (caster && this.consumeSpellShield(caster, t.id))) return;
+      this.spellBlow(t, l.damage, l.casterId);
+    }
+    if (l.heal > 0 && !t.mechanical) this.healLife(t, l.heal);
+    if (l.art) this.spellEffects.push({ art: l.art, x: t.x, y: t.y, targetId: t.id, z: 0 });
   }
 
   /** Let go of a `missileCasters` entry once nothing of its unit's is left to land. */
@@ -33878,6 +33961,14 @@ export class SimWorld {
     }
   }
 
+  /** A shot Defend turned aside takes its POISON back with it: the shooter wears his own, from the
+   *  Footman (a Wind Rider's `Bpoi`, a Dryad's `Bspo` at half her speed — tools/abilities-lab C 719,
+   *  C 805, C 808, C 864, C 867, both clients). Poisons only: no other orb was seen to come back. */
+  private returnPoison(shooter: SimUnit | undefined, braced: SimUnit, orb: ResolvedOrb | null | undefined): void {
+    if (!shooter || shooter.hp <= 0 || !orb) return;
+    for (const part of [orb, ...(orb.extra ?? [])]) if (REFLECTED_POISONS.has(part.def.code)) this.runOrbPart(braced, shooter, part, 0, undefined, true);
+  }
+
   /** May a Black Arrow / Orb of Darkness mark take on this unit? `targs1` is
    *  `air,ground,enemy,organic,neutral` — no `structure` — and a hero or a summon leaves no
    *  corpse to make a skeleton of. */
@@ -34354,6 +34445,7 @@ export class SimWorld {
     this.lastAttackBlow = null;
     this.bashDealt = 0;
     this.blowMissed = false;
+    this.blowReflected = false;
     // A Mirror Image illusion swings, connects, and does nothing: AOmi's DataB ("Damage
     // Dealt (%)") is 0. Its sheet still reads like the Blademaster's — the deception is
     // the whole ability — so this is enforced here, at the blow, not by editing its stats.
@@ -34425,6 +34517,7 @@ export class SimWorld {
     // arrows aside. Straight off the ability's own Ubertip, which spells the whole thing out:
     // "Activate to have a <DataF1>% chance to reflect Piercing attacks upon the source, and to
     // take only <DataA1,%>% of the damage from attacks that are not reflected."
+    if (attackType === AttackType.Pierce && !this.reflecting) target.piercedAt = this.elapsed; // …and what a computer raises the shield on (ai/casting.ts tickDefend)
     const defend = attackType === AttackType.Pierce ? this.defendStance(target) : null;
     // …and every PIERCING blow that reaches a braced Footman flashes off the shield — the blows
     // Defend actually does something about, and so the only ones it shows: the row's own
@@ -34437,9 +34530,23 @@ export class SimWorld {
       if (art) this.spellEffects.push({ art, x: target.x, y: target.y, targetId: target.id, z: 0, life: 0, attach: ["origin"] });
     }
     if (defend) {
-      if (this.rng() * 100 < this.dataOf(defend, 5, 30)) {
+      if (!this.reflecting && this.rng() * 100 < this.dataOf(defend, 5, 30)) {
         // Reflected: the shot goes back down its own flight path. The defender takes nothing.
-        if (attacker) this.landDamage(attacker, rawDamage, target.id, false);
+        // It strikes the shooter as the attack it was, graded by HIS armour class and value: a
+        // Wind Rider's 40 comes back as 80 on its own light hide (tools/abilities-lab C 719, C 805,
+        // C 929, both clients). Turned aside once only, or two braced men would pass it for ever.
+        if (attacker && !this.reflecting) {
+          this.reflecting = true;
+          try {
+            this.applyDamage(attacker, rawDamage, target.id, attackType, weaponSound, ranged, splash, 0, false);
+          } finally {
+            this.reflecting = false;
+          }
+          this.lastAttackBlow = null; // the return's own blow, not this one's
+          this.bashDealt = 0;
+          this.blowMissed = false; // …nor is its miss
+        }
+        this.blowReflected = true;
         return 0;
       }
       rawDamage *= this.dataOf(defend, 0, 0.5); // dataA — the fraction that gets through
@@ -35388,7 +35495,7 @@ export class SimWorld {
     // never picks its own fights in acquireRange. Retaliation reaches issueAttack directly,
     // so it would otherwise be the one automatic path that could give a wind-walking hero
     // away without the player asking for it.
-    const passive = target.isPeon || this.harvesting(target) || target.cloaked || this.busyAncient(target);
+    const passive = target.isPeon || this.harvesting(target) || this.vanished(target) || this.busyAncient(target);
     // …and a creep that a TOWER has worn under CREEP_TOWER_FLEE_HP does not come back for
     // more: the retreat tickCreep makes would otherwise be undone by the next shot to land on
     // the walk home (see the tower rule there).
@@ -39085,7 +39192,7 @@ export class SimWorld {
     // its Ubertip is "Stops the unit from auto-acquiring enemies", yet an enemy standing inside
     // weapon range was struck at once and the meld spent on it (issue #202). An explicit
     // attack order is not Hold, so choosing to strike from hiding still works.
-    const cloaked = u.cloaked;
+    const cloaked = this.vanished(u);
     let t = !cloaked && u.targetId !== null ? this.units.get(u.targetId) : undefined;
     if (t && !this.canAttack(u, t)) t = undefined; // nothing in hand for it (air/ground/structure)
     if (t && (!this.hostile(u, t) || t.invulnerable || this.vanishedFrom(u, t) || Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius > (this.weaponVs(u, t)?.range ?? w.range) + leash || this.meleeApart(u, t))) t = undefined;

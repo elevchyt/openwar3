@@ -889,7 +889,7 @@
     {
       "key": "animate-dead-not-dispellable",
       "note": "Animate Dead units can no longer be dispelled",
-      "implemented": false
+      "implemented": true
     },
     {
       "key": "mirror-image-xp-by-level",

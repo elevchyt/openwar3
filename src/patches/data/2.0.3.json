@@ -286,7 +286,7 @@
     { "key": "amgi-bounce-filter", "note": "Bouncing Missile Filter (Amgi): a bouncing missile never bounces to or from a target its Targets Allowed names (the Huntress: structures)", "implemented": true },
     { "key": "animate-dead-keeps-abilities", "note": "Units raised by the new Animate Dead (base code AUa2) keep the abilities they had alive", "implemented": false },
     { "key": "prioritize-group-toggle", "note": "The Gargoyle's Prioritize toggles correctly when a group is selected", "implemented": false },
-    { "key": "life-drain-self-universal", "note": "Life Drain's damage to the Dark Ranger herself is Universal instead of Magic, so the transfer keeps working while she is magic immune", "implemented": false },
+    { "key": "life-drain-self-universal", "note": "Life Drain's damage to the Dark Ranger herself is Universal instead of Magic, so the transfer keeps working while she is magic immune", "implemented": true },
     { "key": "robo-goblin-item-regen", "note": "The Tinker no longer stacks item regeneration when killed in Robo-Goblin form", "implemented": false },
     { "key": "immolation-hex-drain", "note": "Immolation stops draining mana when turned off after being levelled during Hex", "implemented": false },
     { "key": "hex-item-bonuses", "note": "A hexed unit keeps its item bonuses through the whole transformation", "implemented": false }

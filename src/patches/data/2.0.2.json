@@ -1309,7 +1309,7 @@
     {
       "key": "life-drain-ally-transfer",
       "note": "Life Drain cast on a friendly unit moves the Dark Ranger's life to it (DataD per second) instead of draining",
-      "implemented": false
+      "implemented": true
     }
   ]
 }

@@ -1153,7 +1153,7 @@
     {
       "key": "windwalk-cooldown-on-break",
       "note": "Wind Walk's cooldown starts when the invisibility breaks: honour AOwk DataE (Owk5)",
-      "implemented": false
+      "implemented": true
     },
     {
       "key": "critical-strike-all-damage",

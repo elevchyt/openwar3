@@ -411,25 +411,29 @@ for (const id of ["Aams", "A001", "Aam2"]) {
   check("…once, and never toggled back off", log, []);
 }
 
-// --- Defend: "…only if the caster is being attacked by a unit with Piercing damage" ---
+// --- Defend: "…only if the caster is being ATTACKED by a unit with Piercing damage" ---
+// Both clients raise it on the blow and lower it 3 s after the last (tools/abilities-lab).
 {
   const w = world();
   const foot = caster(w, ["Adef"], { x: 0, y: 0 });
-  const swordsman = foe(w, { x: 200, y: 0 }); // normal damage
+  const archer = foe(w, { x: 200, y: 0 });
+  archer.weapons = [PIERCE_WEAPON];
+  archer.weapon = PIERCE_WEAPON;
   const { c, log } = ai(w);
   c.pass();
-  check("Defend stays down against a melee attacker", log, []);
-  swordsman.weapons = [PIERCE_WEAPON];
-  swordsman.weapon = PIERCE_WEAPON;
+  check("Defend stays down with an archer merely near", log, []);
+  w.elapsed = 10;
+  foot.piercedAt = 10;
   c.pass();
-  check("…and goes up against a piercing one", log, [{ c: "autocast", unitId: foot.id, code: "Adef" }]);
+  check("…and goes up when a piercing blow lands", log, [{ c: "autocast", unitId: foot.id, code: "Adef" }]);
   foot.abilities[0].autocastOn = true;
   log.length = 0;
+  w.elapsed = 12.9;
   c.pass();
-  check("…and stays up while the archer is there", log, []);
-  swordsman.hp = 0;
+  check("…and stays up for 3 s after it", log, []);
+  w.elapsed = 13.1;
   c.pass();
-  check("…and comes back down when it is gone (it costs 30% move speed)", log, [{ c: "autocast", unitId: foot.id, code: "Adef" }]);
+  check("…and then comes down (it costs 30% move speed)", log, [{ c: "autocast", unitId: foot.id, code: "Adef" }]);
 }
 
 // --- workers are the economy's, not the captain's -------------------------------------

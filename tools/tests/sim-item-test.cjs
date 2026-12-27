@@ -402,6 +402,8 @@ console.log("\nthe Amulet of Spell Shield eats one enemy spell, then grows back 
   const life = [hero.hp, foot.hp];
   world.applySpellEffect("AOcl", 1, enemy, { targetId: hero.id, x: hero.x, y: hero.y },
     ability("AOcl", "AOcl", { isItem: false, targetFlags: ["ground", "air", "enemy"], lightning: ["CLPB", "CLSB"], levelData: [{ data: [10, 2, 0.1], area: 500, buffs: [] }] }));
+  world.tickSpellFields(0.25); // the first link…
+  world.tickSpellFields(0.25); // …and the second (SimWorld.chainLinks)
   check("a chain blocked on him jumps on", [life[0] - hero.hp, Math.round(life[1] - foot.hp)].join(), "0,9");
 }
 

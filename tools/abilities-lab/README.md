@@ -95,6 +95,26 @@ own row names, and those ours refused: Inferno to `dreadlordinferno`, Rain of Ch
 `breathoffrost`, the creeps' Heal to `creepheal`, and so on (`ENGINE_ORDERS`, `src/data/abilities.ts`). An arrow aimed by
 hand is `...targ`; the bare word only arms it.
 
+## On Reforged
+
+The same map on Reforged 3.0.1, December 2026, against ours at the latest patch. Most of what parts from 1.30.4 is balance the
+patch chain already carries. What was behaviour, and is ours now (**both** = 1.30.4 does it too and we had missed it):
+
+- **Defend** (a computer's Footman, both): up when a piercing blow lands on him, down 3 s after the last. An archer merely near
+  raises nothing. The shot he turns aside strikes the shooter as the attack it was, armour class and all, and takes its
+  poison back with it.
+- **A permanent invisibility** (level 3 wolves and hawks, both) keeps nobody out of a fight, and holds back no swing.
+- **Chain Lightning** (both) lands a link every 0.25 s, the first included, and spends none on a spell-immune body.
+  **Healing Wave** goes to the most hurt in reach, by the share of life left, not to the nearest.
+- **A Clockwerk Goblin's Kaboom** (both) spares its own side; a Sapper's does not.
+- **Life Drain on a friend** gives him her life whole, uncut by her hero's armour class, and ends when he is full; one
+  already full is refused.
+- **What Animate Dead raises is no summoned unit**: a dispel does nothing to it (1.35.0).
+- **Wind Walk's cooldown** begins when the walk ends (`Owk5`, 1.31.0).
+- **A Stasis Trap** goes off 0.5 s after it is set off (`Sta5`, 1.32.6), and a second on 1.30.4.
+- **`rlev` researches raise a level** a unit already has: Upgrade Pulverize is 60 for 20, and Skeletal Mastery's Raise Dead one
+  Warrior and one Mage. Ours set the level to 1, which it was.
+
 ## Seen and not copied
 
 - Raise Dead, Phase Shift and Carrion Beetles ordered by a script: the client refuses some presses ours takes.
@@ -103,3 +123,10 @@ hand is `...targ`; the bare word only arms it.
 - Bladestorm: the client answers 0 for `BOww` on the spinner, ours 1.
 - The computer seats' choice of spell: the client's prefer a stun, ours the first that fits.
 - Which free cell a second summon takes differs by a cell or two.
+- A siege unit ordered at something inside its minimum range: both clients walk it about until it fires at something else
+  (C 731, C 759, C 762, C 794); ours stands (docs/artillery.md).
+- Spirit Link: the clients raise a damage event for every share; ours moves the shares and raises none.
+- Fan of Knives reaches a Footman at 461 from an `Area` of 400, and not a hero at 474 (one scene).
+- An unarmed Black Arrow or Incinerate still takes its order; ours refuses it, having no weapon to carry it.
+- Whom a summon goes for by itself: among enemies the lab has disarmed, the clients' wolves and hawks cross to the one that still
+  has a weapon (a Siege Engine, A 29, A 30, A 171); ours take the nearest, a house included.

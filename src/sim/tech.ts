@@ -142,6 +142,11 @@ export class TechState {
     return true;
   }
 
+  /** Is `tech` itself one of the prerequisites `id`'s own row names? (`rlev`, sumUpgradeBonuses.) */
+  requires(id: string, tech: string): boolean {
+    return this.tech.requirements(id, 0).some((r) => r.tech === tech);
+  }
+
   /** The unmet prerequisites for `id`, as tech ids — what the tooltip must list in red. */
   missing(player: number, id: string, tier = 0): string[] {
     return this.tech

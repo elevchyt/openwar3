@@ -79,8 +79,10 @@ A few rows name one icon per LEVEL — `[Ahlh] Art=…\PASBTNHumanLumberUpgrade1
 — which, read as one path, names a file that does not exist. `AbilityDef.icons` is the list,
 `icon` its first, and the command card draws `iconAt(def, level)`. A map's object edit that sets
 the art replaces `icon` alone, and then `icon` wins. The level itself comes from `rlev`, the
-upgrade effect that SETS an ability's level to the research's (`[Rhlh] effect2=rlev code2=Ahlh`,
-SimWorld.sumUpgradeBonuses): Improved Lumber Harvesting shows the first icon, Advanced the second.
+upgrade effect that raises an ability's level (`[Rhlh] effect2=rlev code2=Ahlh`,
+SimWorld.sumUpgradeBonuses). A badge `Requires` its own research, so it starts from nothing: Improved
+Lumber Harvesting shows the first icon, Advanced the second. An ability the unit already HAS starts
+from 1 (Skeletal Mastery's Raise Dead, Upgrade Pulverize).
 
 ## The last resort
 

@@ -81,7 +81,7 @@
     {
       "key": "life-drain-transfer-ignores-caster-resistance",
       "note": "Life Drain's transfer is no longer reduced by the Dark Ranger's own spell resistance, and it can target magic-immune units (the drain half is unchanged)",
-      "implemented": false
+      "implemented": true
     }
   ]
 }

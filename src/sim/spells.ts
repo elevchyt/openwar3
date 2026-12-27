@@ -1,3 +1,4 @@
+import { patchAtLeast } from "../patches";
 import type { AbilityDef, AbilityLevel, BuffFx } from "../data/abilities";
 import { miscGame } from "../data/gameplayConstants";
 import { resistsLikeHero } from "./targeting";
@@ -94,6 +95,8 @@ export interface SpellApi {
   /** A 0-damage hit that fires the damage events and does nothing else — the ones Storm Bolt
    *  and Firebolt send beside their real hit (SimWorld.zeroHit; Facts Megathread fact 37). */
   eventHit(target: SimUnit, sourceId: number): void;
+  /** One link of a chain, to land `delay` seconds from now (SimWorld.landChainLink). */
+  chainLink(caster: SimUnit, target: SimUnit, delay: number, link: { damage?: number; heal?: number; art?: string }): void;
   spellHeal(target: SimUnit, amount: number): void;
   applyBuff(target: SimUnit, buff: SimBuffInit): void;
   /** Remove timed (dispellable) buffs from a unit (Dispel Magic, etc.). */
@@ -854,6 +857,7 @@ export interface RaiseOptions {
   art?: string; // the burst each body rises in
   unsummonArt?: string; // …and the one that replaces it when the timer runs out
   markBuff?: string; // the buff each body wears while it stands (`BUan`)
+  notSummon?: boolean; // timed, and yet no SUMMONED unit: nothing dispels it
   raisedBy?: string; // the raising ability's id (SimUnit.raisedBy) — a timed raise's bar label and tint
   /** The unit that raised them — `GetSummoningUnit` for a TIMED raise (a skeleton is a summon;
    *  a Resurrection is not, and gets no summon event). Filled in by `raiseCorpses`. */
@@ -1328,20 +1332,28 @@ export function waveReaches(w: { dist: number; halfWidth: number; endWidth?: num
 }
 
 /** Build a bounce chain of up to `count` targets, each the nearest unvisited valid
- *  unit within `jumpRange` of the previous (Chain Lightning, Healing Wave).
+ *  unit within `jumpRange` of the previous (Chain Lightning) — or, with `worst`, the most HURT one.
+ *  Healing Wave's "secondary and later targets … prioritize units with the lowest health in the area"
+ *  (Liquipedia, Shadow Hunter), and it is the share of life left that counts: both clients leave a
+ *  Priest at 185.7 of 370 beside the first body for a Footman at 210.7 of 420 across the field, and
+ *  come back to the Priest third (tools/abilities-lab A 34, A 308).
  *
  *  `wantHostile` is the side the chain walks down: enemies (Chain Lightning), allies
  *  (Healing Wave) — or `"any"`, which the Wand of Neutralization needs and which its own
  *  `targs1` states outright (`air,ground,friend,self,enemy,invu,vuln`: a dispel stream does
  *  not care whose magic it is bouncing through). */
-function chainFrom(api: SpellApi, caster: SimUnit, def: AbilityDef, first: SimUnit, count: number, jumpRange: number, wantHostile: boolean | "any", wants?: (t: SimUnit) => boolean): SimUnit[] {
+function chainFrom(api: SpellApi, caster: SimUnit, def: AbilityDef, first: SimUnit, count: number, jumpRange: number, wantHostile: boolean | "any", wants?: (t: SimUnit) => boolean, worst = false): SimUnit[] {
   const chain = [first];
   const visited = new Set<number>([first.id]);
   let cur = first;
   while (chain.length < count) {
     let best: SimUnit | null = null;
     let bestD = Infinity;
+    let bestLife = Infinity;
     for (const t of api.unitsInArea(cur.x, cur.y, jumpRange)) {
+      // A spell-immune body is no link of a hostile chain: the bolt goes past it to the next, and is
+      // not spent on it (tools/abilities-lab A 31, both clients).
+      if (wantHostile === true && t.magicImmune) continue;
       if (visited.has(t.id) || (t === caster && !wants) || !api.admits(def, t) || (wants && !wants(t))) continue;
       if (wantHostile !== "any" && (wantHostile ? !api.hostile(caster, t) || t.invulnerable : !api.ally(caster, t))) continue;
       // The bolt leaps only to what the caster's side can SEE: three Footmen in the fog behind the
@@ -1349,7 +1361,9 @@ function chainFrom(api: SpellApi, caster: SimUnit, def: AbilityDef, first: SimUn
       // Visibility", 1:16).
       if (wantHostile === true && !api.sees(caster, t.x, t.y)) continue;
       const dd = Math.hypot(t.x - cur.x, t.y - cur.y);
-      if (dd < bestD) {
+      const life = worst ? t.hp / t.maxHp : 0;
+      if (life < bestLife || (life === bestLife && dd < bestD)) {
+        bestLife = life;
         bestD = dd;
         best = t;
       }
@@ -1738,6 +1752,9 @@ const animateDeadSpell: Handler = (api, caster, def, rank) => {
     unsummonArt: def.buffEffectArt,
     markBuff: lvl.buffs[0],
     raisedBy: def.id,
+    // "Units can no longer be dispelled" (1.35.0): what stands up is no summoned unit to a script or
+    // to a Dispel Magic, where 1.30.4's is (tools/abilities-lab H 1753, H 1806 on Reforged).
+    notSummon: patchAtLeast("1.35.0"),
   });
 };
 
@@ -2545,7 +2562,7 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
       if (e === caster) continue; // he dies below, not to his own blast
       // …and only what `targs1` names: "ground,structure,debris,tree,ward" — a flyer
       // overhead is untouched (issue #360).
-      if (!api.admits(def, e)) continue;
+      if (!api.admits(def, e) || !api.allows(caster, def, e)) continue; // …and a Clockwerk Goblin's row, `enemy,neutral`, spares its own side (tools/abilities-lab A 105)
       const ring = Math.hypot(e.x - cx, e.y - cy) <= fullR ? full : part;
       const amount = e.building ? ring * buildingFactor : ring;
       // …spell immunity or none (`blastDamage`), and less by its armour: 26.8 of 30 to a Footman
@@ -2884,11 +2901,8 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     // Lightning ships no TargetArt at all, which is why it used to land in silence.
     chainBolts(api, caster, def, chain);
     chain.forEach((u, i) => {
-      // Every link is a spell cast at that body: a shield anywhere on the chain eats its own bolt
-      // and the lightning jumps on, one falloff weaker all the same (tools/items-lab E).
-      if (api.shielded(caster, u)) return;
-      api.spellDamage(u, d(lvl, 0, 85) * Math.pow(1 - falloff, i), caster.id);
-      if (def.targetArt) api.emitEffect(def.targetArt, u.x, u.y, u.id);
+      // The first body is struck a hop after the cast and every other a hop after the one before it.
+      api.chainLink(caster, u, (i + 1) * CHAIN_BOUNCE_DELAY, { damage: d(lvl, 0, 85) * Math.pow(1 - falloff, i), art: def.targetArt });
     });
   },
 
@@ -2900,12 +2914,12 @@ export const SPELL_HANDLERS: Record<string, Handler> = {
     const t = api.getUnit(ctx.targetId);
     if (!t) return;
     const lvl = def.levelData[rank - 1];
-    const chain = chainFrom(api, caster, def, t, d(lvl, 1, 3), lvl.area || 500, false);
+    const chain = chainFrom(api, caster, def, t, d(lvl, 1, 3), lvl.area || 500, false, undefined, true);
     const falloff = d(lvl, 2, 0.25);
     chainBolts(api, caster, def, chain); // HWPB then HWSB — the healing arc between allies
     chain.forEach((u, i) => {
-      if (!u.mechanical) api.spellHeal(u, d(lvl, 0, 130) * Math.pow(1 - falloff, i));
-      if (def.targetArt) api.emitEffect(def.targetArt, u.x, u.y, u.id);
+      const link = { heal: d(lvl, 0, 130) * Math.pow(1 - falloff, i), art: def.targetArt };
+      api.chainLink(caster, u, (i + 1) * CHAIN_BOUNCE_DELAY, link);
     });
   },
 

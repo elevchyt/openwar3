@@ -55,6 +55,7 @@ function harness(units) {
     },
     spellDamage: (t, amount) => { log.damage.push({ id: t.id, amount }); return amount; },
     hurl: (t, air, amount) => log.hurls.push({ id: t.id, air, amount }),
+    chainLink: (caster, u, delay, l) => void (l.damage && log.damage.push({ id: u.id, amount: l.damage })),
     eventHit: () => {}, // the 0-damage event hits (#414) — no damage, so nothing to log here
     spellHeal: (t, amount) => log.heals.push({ id: t.id, amount }),
     applyBuff: (t, b) => log.buffs.push({ id: t.id, kind: b.kind, group: b.group, value: b.value, value2: b.value2, timeLeft: b.timeLeft, art: b.art, ...(b.fx?.some((f) => f.carry) ? { carrier: b.fx.find((f) => f.carry).path } : {}) }),
