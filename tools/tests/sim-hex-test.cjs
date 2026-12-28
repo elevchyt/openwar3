@@ -175,9 +175,8 @@ console.log("\na SUMMONED unit may not be hexed or polymorphed at all");
   const w = world();
   const hunter = caster(w, "Oshd", "AOhx", 1000, 1000);
   const sorc = caster(w, "hsor", "Aply", 1000, 1400);
-  const wolf = spawn(w, "osp1", 1200, 1000, 1, 1); // stands in for any summon
+  const wolf = spawn(w, "osw1", 1200, 1000, 1, 1); // a Spirit Wolf
   wolf.isSummon = true;
-  wolf.magicImmune = false; // a Serpent Ward IS magic immune — this test is about the summon rule
   // "Unable to target summoned units." — Units\CommandStrings.txt [Errors] Notsummoned, the line
   // the engine ships for a rule no `targs1` can state (1.30.4's [targetList] has no `summoned`).
   check("Hex refuses a summon at the button", w.castError(hunter.id, "AOhx", wolf.id, 0, 0), "Notsummoned");

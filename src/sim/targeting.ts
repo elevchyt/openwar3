@@ -60,6 +60,18 @@ export interface TargetKind {
   sapper?: boolean;
   /** A DESTRUCTIBLE's own `targType` (`debris`, `wall`, …; SimUnit.targetKey) — "" on a unit. */
   targetKey?: string;
+  /** The type's own `targType` (UnitData "Combat - Targeted As"; SimUnit.targClass) — "" or absent
+   *  where no registry gave one, and then `ward` answers. */
+  targClass?: string;
+  /** UnitBalance `type` "Ward" (SimUnit.ward). */
+  ward?: boolean;
+}
+
+/** Is this thing targeted as a WARD? The type's own `targType` says so — the ten planted gadgets and
+ *  the Meat Wagon's Plague Ward (`uplg`), whose UnitBalance `type` is blank — and where no registry
+ *  gave one, the `type` column does. */
+export function isWardTarget(t: { targClass?: string; ward?: boolean }): boolean {
+  return t.targClass ? t.targClass === "ward" : !!t.ward;
 }
 
 /** What an order aimed at a thing of this target KIND (`targetKeyOf`) says when no
@@ -145,6 +157,13 @@ export function targsKindError(target: TargetKind, flags: readonly string[] = []
     // Strike, Earthquake, Bladestorm and Inferno all list `debris` beside `structure` — and
     // Starfall (`air,ground,structure,enemy,neutral`) and Death and Decay do not.
     if (target.targetKey) return F.has(target.targetKey) ? null : ATTACK_KIND_ERRORS[target.targetKey] ?? "Nostructure";
+    // A WARD is a kind of its own too, and an OPT-IN one: `ward` is a word beside air/ground/structure
+    // (`UI\UnitEditorData.txt` [targetList] 03=ward), and the 46 stock rows that may touch a ward all
+    // SAY so — the dispels, Purge, Death and Decay, Detonate, the orb items. A row that names a kind
+    // and leaves it out passes a ward by: a Staff of Preservation does not send one home (issue #208),
+    // Chain Lightning, Forked Lightning and Healing Wave do not jump to one, and a Shockwave, a Thunder
+    // Clap or a Frost Nova goes over it. (Blizzard and Rain of Fire name no kind and hit it.)
+    if (isWardTarget(target)) return F.has("ward") ? null : "Noward";
     const kind = target.building ? "structure" : target.flying ? "air" : "ground";
     if (!F.has(kind)) return kind === "air" ? "Noair" : kind === "structure" ? "Nostructure" : "Noground";
   }

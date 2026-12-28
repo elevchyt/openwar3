@@ -622,13 +622,20 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   Breaker). A row that names no KIND word restricts no kind: `[Aste] targs1 = notself` admits a
   building, and what keeps the Wand of Mana Stealing off an Arcane Vault is its mana rule — a
   Moon Well, which has a pool, stays legal.
-- **A spell pressed during another's wind-up is KEPT** (`SimWorld.keepCast`, the developer's
-  request). A wind-up (Cast Point + the row's Casting Time, where that column is one) takes no orders,
-  so the second of two quick spells was lost. A PLAYER's press now waits as a `held` queue entry and
-  starts when the caster is free: the instant a one-shot spell goes off, or at a channel's END. It
-  comes before auto-acquire (a map may stop the channel itself between ticks). Once a channel is
-  RUNNING a press still breaks it; a Stop forgets the lot; computers and scripts are refused as
-  before, since they decide again (`tools/tests/sim-cast-hold-test.cjs`).
+  What a bounce, a wave, a ring or an aura REACHES is the same kind test (`targsKindError`), and a
+  WARD is a kind of its own there: only a row that says `ward` (or names no kind, like Blizzard)
+  touches one, so Chain Lightning leaps over it (`tools/tests/sim-ward-targets-test.cjs`).
+- **An order given while a spell is being cast is KEPT** (`SimWorld.keepCast` for a spell or an item,
+  `keepOrder` for every other command; the developer's request, and NOT the original's rule, where any
+  order ends a wind-up unpaid). A PLAYER's order given in a wind-up (Cast Point + the row's Casting
+  Time, where that column is one), or while the caster is in range and only turning, waits as a `held`
+  queue entry and starts when the caster is free: the instant a one-shot spell goes off, or at a
+  channel's END. Spells keep their place; of the other orders the newest wins. **Stop** alone calls the
+  cast off and forgets the lot. A caster still WALKING into range is re-tasked at once, and one whose
+  target gets away lets the spell go for the order that waits. It comes before auto-acquire (a map may
+  stop the channel itself between ticks). Once a channel is RUNNING an order still breaks it; a
+  computer's order is refused in a wind-up and a script's breaks it, as before. A new kind of order
+  goes through `keepOrder` in `Authority.applyOrder` (`tools/tests/sim-cast-hold-test.cjs`).
 - **Orb effects:** read [`docs/orbs.md`](docs/orbs.md) before touching any ATTACK MODIFIER — the orb items, the
   arrow abilities (Searing/Cold/Black/Incinerate), Slow Poison, Envenomed Spears, Feedback, Frost Attack or the
   Mask of Death. They are ONE family under one rule — only **one** orb effect may ride a blow, by a fixed priority

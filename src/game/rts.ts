@@ -9179,7 +9179,7 @@ export class RtsController {
       if (this.sim.castError(id, code, targetId, x, y) !== null) continue;
       // …and so does one in the middle of ANY spell: it would keep the press for afterwards
       // (SimWorld.keepCast), and a caster that is free now answers it now.
-      const busy = (u.order === "cast" && u.pendingCast?.code === code && !u.pendingCast.fired) || this.sim.isWindingUp(id);
+      const busy = (u.order === "cast" && u.pendingCast?.code === code && !u.pendingCast.fired) || this.sim.isCasting(id);
       ranked.push({ id, rank: (focused.has(id) ? 0 : 2) + (busy ? 1 : 0), d: Math.hypot(u.x - tx, u.y - ty) });
     }
     ranked.sort((a, b) => a.rank - b.rank || a.d - b.d);
@@ -10763,6 +10763,9 @@ export class RtsController {
       const u = this.sim.units.get(id);
       if (!u) continue;
       for (const o of u.orderQueue) {
+        // One that only waits for a spell to go off (SimWorld.keepOrder) is run a moment later: a
+        // flag there would blink. Behind a channel it waits as long as any queued order.
+        if (o.held && !this.sim.holdsChannel(id)) continue;
         const m = this.markerFor(o);
         // Same flag model as the rally point, so the same team-colour rule applies:
         // it belongs to the unit that queued the order (issue #86).
@@ -10785,6 +10788,10 @@ export class RtsController {
       case "hold":
       case "stop":
       case "useitem":
+      case "garrison":
+      case "getitem":
+      case "sellitem":
+      case "giveitem":
       case "returnresources":
         return null; // none of these has a destination/target to draw a marker for — the
         // depot a Return Goods walks to is picked at the moment it runs, not at the click

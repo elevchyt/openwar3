@@ -120,8 +120,10 @@ const RALLY_KINDS: ReadonlySet<string> = new Set(["none", "point", "mine", "tree
  * price it was paid and whether it was paid at all, `repair` its own rates: sent from the wire,
  * either would let a client set them — a free building, a repair at no cost. The intent-only
  * `build` and `repair` COMMANDS are how a client asks for both, and the authority builds these
- * orders itself. They are two that ORDER_SHAPES leaves out; `useitem` is the third, a press only a
- * script makes and only the sim keeps.
+ * orders itself. ORDER_SHAPES leaves both out, and with them the kinds only the SIM writes into a
+ * queue (SimWorld.keepOrder): `useitem`, `garrison`, `getitem`, `sellitem` and `giveitem` are
+ * commands of their own on the wire. So is the mark `held` on any order: a client gives the order,
+ * and the host keeps it for after the cast.
  */
 
 /** An ability/unit/item id or code. Generous — a map's own ids are four characters. */
@@ -134,7 +136,7 @@ const isId = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >
  *  "attackmove", x: "a" }` or one with no coordinates at all put a string and NaN into the
  *  authoritative sim, and a kind nobody knows sat in the unit's queue. Ids are "int" and not
  *  "id": a node or a body the sim does not know is refused where it is looked up. */
-const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" | "useitem" }> as O["kind"]]: ShapeOf<O, "kind"> } = {
+const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" | "useitem" | "garrison" | "getitem" | "sellitem" | "giveitem" }> as O["kind"]]: ShapeOf<O, "kind" | "held"> } = {
   move: { x: "num", y: "num", targetId: "int?" },
   attackmove: { x: "num", y: "num" },
   patrol: { x: "num", y: "num" },
@@ -151,8 +153,7 @@ const ORDER_SHAPES: { [O in Exclude<QueuedOrder, { kind: "buildnew" | "repair" |
   buildresume: { buildingId: "int", ax: "num?", ay: "num?" },
   drink: { wellId: "int" },
   rootat: { x: "num", y: "num" },
-  // `held` is the sim's mark too (keepCast): a client presses the spell, and the host keeps it.
-  cast: { code: "str", targetId: "int", x: "num", y: "num", itemId: "int?", held: "none" },
+  cast: { code: "str", targetId: "int", x: "num", y: "num", itemId: "int?" },
   entangleat: { mineId: "int", adjacent: "bool?" },
   dropitem: { slot: "int", itemId: "int", x: "num", y: "num" },
 };

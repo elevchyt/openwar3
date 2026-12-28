@@ -1,6 +1,6 @@
 import { BUILD_CELL, BUILD_CELL_CELLS, PATHING_CELL, footprintCells, type PathDomain, type PathingGrid } from "./pathing";
 import { findPath, smoothPath, pathExpansionsSpent, pathArrived, pathGoal, PATH_FLOOR_EXPANSIONS, beginPath, PathScratch, type PathSearch } from "./pathfind";
-import { aimsAtTree, ATTACK_KIND_ERRORS, resistsLikeHero, targsKindError } from "./targeting";
+import { aimsAtTree, ATTACK_KIND_ERRORS, isWardTarget, resistsLikeHero, targsKindError } from "./targeting";
 import { targetRulesOf } from "./targetRules";
 import { corpseAdmits, corpseMissingError, corpseNeed, corpseReach, spawnsFromCorpse, type CorpseNeed, type CorpseOrder } from "./corpses";
 import { footprintBuildable, footprintRadius, stampFootprint, unstampFootprint, type Footprint } from "./destructibles";
@@ -1731,7 +1731,7 @@ const DEFAULT_SHOP_RADIUS = 450;
 
 /** A shift-queued follow-up order, replayed when the unit's current order ends.
  *  WC3 allows chaining several (up to ~35) — move, attack, harvest, build… */
-export type QueuedOrder =
+export type QueuedOrder = (
   // targetId: this move NAMES a unit or building — "go to THAT" rather than "go to that
   // spot". x/y are its centre, and the mover walks up to it: as close as it can get, by
   // the cheapest route to any spot that close (see SimWorld.approachExtent / findPath's
@@ -1816,9 +1816,22 @@ export type QueuedOrder =
   | { kind: "dropitem"; slot: number; itemId: number; x: number; y: number }
   // A carried item a SCRIPT pressed while the unit could not act, kept for the moment it can
   // (SimWorld.holdItemWhileStunned).
-  | { kind: "useitem"; itemId: number; targetId: number; x: number; y: number; held: true };
+  // …or one a PLAYER pressed while the unit was casting (keepOrder); `itemTarget` as in useItem.
+  | { kind: "useitem"; itemId: number; targetId: number; x: number; y: number; itemTarget?: number; held: true }
+  // The orders that are commands of their own and are never shift-queued: in a queue only when
+  // given to a unit in the middle of a cast (SimWorld.keepOrder). A carried item is named by its
+  // entity id, as `dropitem` names it.
+  | { kind: "garrison"; hostId: number }
+  | { kind: "getitem"; itemId: number }
+  | { kind: "sellitem"; itemId: number; shopId: number }
+  | { kind: "giveitem"; itemId: number; targetId: number }
+) & {
+  /** Not queued behind other orders but WAITING for its unit to be free: given while the unit was
+   *  casting (keepCast, keepOrder) or could not act (holdCastWhileStunned). */
+  held?: boolean;
+};
 
-/** A press waiting in the queue for its unit to be free, rather than an order queued behind others. */
+/** A spell or an item press waiting in the queue for its unit to be free. */
 const isHeldPress = (o: QueuedOrder | undefined): boolean => !!o && (o.kind === "cast" || o.kind === "useitem") && o.held === true;
 
 /** Fallback length of a root/unroot transition, seconds — `Aroo`'s own `Dur1` when the data is
@@ -8548,10 +8561,11 @@ export class SimWorld {
    *  clearing take half the time. One that is busy — sailing somewhere, unloading — keeps
    *  its order, and the passenger walks the whole way (tickGarrison re-aims as it moves).
    *  `issueLoad` is the same meeting seen from the transport's end. */
-  issueGarrison(passengerId: number, hostId: number, meet = true): boolean {
+  issueGarrison(passengerId: number, hostId: number, meet = true, hold = false): boolean {
     const p = this.units.get(passengerId);
     const b = this.units.get(hostId);
-    if (!p || this.castLocked(p) || !b || b.garrisonCap === 0) return false;
+    const keep = hold && !!p && this.midCast(p); // a player's order to a caster waits (keepOrder)
+    if (!p || (!keep && this.castLocked(p)) || !b || b.garrisonCap === 0) return false;
     const workersOnly = this.holdTakesWorkersOnly(b.typeId);
     if ((workersOnly ? !p.worker : !this.mayRide(p)) && !this.holdAdmitsType(b, p.typeId)) return false;
     if (p.id === b.id || p.garrisonCap > 0) return false; // a hold does not board a hold
@@ -8568,6 +8582,7 @@ export class SimWorld {
     // an Entangled Gold Mine still closing its roots — is not, and the walk-up waits at the
     // door for it (tickGarrison).
     if (this.garrisonLoad(b) + p.cargoSize > b.garrisonCap) return false;
+    if (keep) return this.keepOrder(p.id, { kind: "garrison", hostId }) === true;
     const ok = this.boardHost(p, b);
     if (ok && meet && !p.inBurrow && this.isTransport(b) && b.order === "idle" && !this.castLocked(b)) this.approachPassenger(b, p);
     return ok;
@@ -9089,11 +9104,14 @@ export class SimWorld {
    * transport sets off to meet it (approachPassenger). Refused for exactly what the
    * passenger's order refuses: a building, a flier, a foe, no seat.
    */
-  issueLoad(hostId: number, passengerId: number): boolean {
+  issueLoad(hostId: number, passengerId: number, hold = false): boolean {
     const b = this.units.get(hostId);
     if (!b || !this.isTransport(b) || this.castLocked(b)) return false;
-    if (!this.issueGarrison(passengerId, hostId, false)) return false;
+    if (!this.issueGarrison(passengerId, hostId, false, hold)) return false;
     const p = this.units.get(passengerId);
+    // A passenger who finishes a spell first (keepOrder) sets off afterwards, and an idle
+    // transport comes to meet him then (issueGarrison's `meet`).
+    if (hold && p && this.midCast(p)) return true;
     if (p && !p.inBurrow) {
       this.approachPassenger(b, p);
       this.readyHoldCast(b, "load", p.id, p.x, p.y);
@@ -15378,10 +15396,93 @@ export class SimWorld {
     if (this.windingUp(u) && !this.orderLocked(u)) this.stop(id);
   }
 
-  /** `windingUp` by id, for the controller choosing which of several casters takes a press. */
+  /** `windingUp` by id. */
   isWindingUp(id: number): boolean {
     const u = this.units.get(id);
     return !!u && this.windingUp(u);
+  }
+
+  /** `midCast` by id, for the controller choosing which of several casters takes a press. */
+  isCasting(id: number): boolean {
+    const u = this.units.get(id);
+    return !!u && this.midCast(u);
+  }
+
+  /**
+   * Is this unit CASTING a spell that has not gone off — winding it up, or standing in range of
+   * its target and only turning to it, which is the same fraction of a second to the player who
+   * pressed it? A caster still WALKING into range is not (nor a Batrider in his dive), and nor is
+   * one whose channel is running: an order re-tasks those at once. An autocast counts from its
+   * wind-up only, since nobody asked for it.
+   */
+  private midCast(u: SimUnit): boolean {
+    if (this.orderLocked(u)) return false;
+    if (this.windingUp(u)) return true;
+    const pc = u.pendingCast;
+    if (u.order !== "cast" || !pc || pc.started || pc.fired || pc.ended || pc.auto || pc.code === "Auco") return false;
+    // Phase 1 of tickCast's own test of "there".
+    const t = pc.targetId ? this.units.get(pc.targetId) : undefined;
+    if (pc.targetId && !t) return false;
+    return (!t && pc.range <= 0) || this.castGap(u, t?.x ?? pc.x, t?.y ?? pc.y, t) <= pc.range;
+  }
+
+  /**
+   * An order a PLAYER gives a unit that is casting (`midCast`): the spell goes off first, and the
+   * order is carried out after it (the developer's rule, 2026-12-28). On the original an order
+   * ends the wind-up and the spell is lost unpaid (tools/abilities-lab D 1280-1311, still true of
+   * a script's order here: breakWindUp), so a Storm Bolt and a right-click in one breath threw no
+   * bolt. Every order waits but a STOP, which is how a cast is called off.
+   *
+   * It waits as a pressed spell does (keepCast) and starts at the same moment: as a one-shot spell
+   * goes off, or at a channel's END. An order given once the channel is RUNNING breaks it, as ever.
+   * Spells and items pressed earlier come first, and a newer order replaces an older one.
+   *
+   * Null when the unit is not casting and the order is to be given the ordinary way; false when it
+   * could not take the order anyway, which leaves the cast alone and lets the caller do whatever a
+   * refused order means.
+   */
+  keepOrder(id: number, order: QueuedOrder): boolean | null {
+    const u = this.units.get(id);
+    if (!u || order.kind === "stop" || !this.midCast(u)) return null;
+    if (!this.couldTake(u, order)) return false;
+    const kept = u.orderQueue.filter(isHeldPress);
+    // An item pressed on oneself is no new errand: what was to come after the spell still does.
+    const after = order.kind === "useitem" && !order.targetId && !order.itemTarget ? u.orderQueue.filter((o) => o.held && !isHeldPress(o)) : [];
+    u.orderQueue = u.orderQueue.filter((o) => !kept.includes(o) && !after.includes(o));
+    this.clearQueue(id); // refunds the builds among what is replaced
+    if (u.pendingCast) u.pendingCast.resume = null; // the order an autocast would have gone back to
+    this.clearGuardPost(u);
+    u.orderQueue.push(...kept, { ...order, held: true }, ...after);
+    return true;
+  }
+
+  /** Would this order be refused outright, were the unit free? Only the refusals a caller answers
+   *  by giving another order instead (a click that is no attack is a move). */
+  private couldTake(u: SimUnit, o: QueuedOrder): boolean {
+    switch (o.kind) {
+      case "attack": {
+        const t = this.units.get(o.targetId);
+        return !!t && t !== u && !!u.weapon && !u.ethereal && (!!o.force || this.hostile(u, t)) && this.canAttack(u, t)
+          && !t.invulnerable && (this.canPursue(u) || this.inWeaponRange(u, t));
+      }
+      case "attacktree": return this.trees.has(o.treeId) && !u.ethereal && !!this.weaponVsTree(u) && this.canPursue(u);
+      case "attackitem": return !!this.items.get(o.itemId) && !this.items.get(o.itemId)!.invulnerable && !u.ethereal && !!this.weaponVsItem(u);
+      case "drink": {
+        const well = this.units.get(o.wellId);
+        const def = well && well.hp > 0 ? this.replenishAbility(well) : null;
+        return !!well && !!def && this.replenishWants(well, u, def);
+      }
+      case "move":
+      case "attackmove":
+      case "patrol":
+      case "follow": return this.canPursue(u);
+      default: return true;
+    }
+  }
+
+  /** Has an order (not a spell or an item) been left waiting for this unit's cast to go off? */
+  private orderWaits(u: SimUnit): boolean {
+    return u.orderQueue.some((o) => o.held && !isHeldPress(o));
   }
 
   /**
@@ -15402,7 +15503,7 @@ export class SimWorld {
   private keepCast(u: SimUnit, ab: SimAbility, targetId: number, x: number, y: number, itemId: number): boolean {
     const pc = u.pendingCast;
     if (!pc || pc.abilityId === ab.id) return false;
-    const kept = u.orderQueue.filter((o) => o.kind === "cast" && o.held && o.code !== ab.id);
+    const kept = u.orderQueue.filter((o) => isHeldPress(o) && !(o.kind === "cast" && o.code === ab.id));
     this.clearQueue(u.id);
     pc.resume = null; // the order an autocast would have gone back to has been replaced
     u.orderQueue.push(...kept, { kind: "cast", code: ab.id, targetId, x, y, itemId, held: true });
@@ -15467,9 +15568,9 @@ export class SimWorld {
     }
   }
 
-  /** Is the next thing this unit has to do a spell kept by `keepCast`? */
-  private castKept(u: SimUnit): boolean {
-    return isHeldPress(u.orderQueue[0]);
+  /** Is the next thing this unit has to do one kept by `keepCast` or `keepOrder`? */
+  private pressKept(u: SimUnit): boolean {
+    return u.orderQueue[0]?.held === true;
   }
 
   /**
@@ -15692,10 +15793,12 @@ export class SimWorld {
    *  An unstarted build's cost is refunded (the structure never went up). */
   /** The queue behind an order a SCRIPT has just given: "a normal order clears the queue" (fact 68,
    *  interposeOrder). An order that is itself WAITING there — kept through a change of form or a
-   *  stun — has already replaced what was in it, and stays. */
-  dropStaleQueue(unitId: number): void {
+   *  stun — has already replaced what was in it, and stays. So does a player's order waiting for a
+   *  cast to end (keepOrder) when the script's is a STOP: a map that stops each Blizzard so its
+   *  caster may walk (Test of Balance) must not forget where he was told to walk to. */
+  dropStaleQueue(unitId: number, stopped = false): void {
     const u = this.units.get(unitId);
-    if (!u || u.afterMorph || isHeldPress(u.orderQueue[0])) return;
+    if (!u || u.afterMorph || isHeldPress(u.orderQueue[0]) || (stopped && this.pressKept(u))) return;
     this.clearQueue(unitId);
   }
 
@@ -16426,7 +16529,14 @@ export class SimWorld {
       }
       case "useitem": {
         const slot = this.units.get(id)?.inventory.findIndex((h) => h?.id === o.itemId) ?? -1;
-        return slot >= 0 && this.useItem(id, slot, o.targetId, o.x, o.y);
+        return slot >= 0 && this.useItem(id, slot, o.targetId, o.x, o.y, o.itemTarget ?? 0);
+      }
+      case "garrison": return this.issueGarrison(id, o.hostId);
+      case "getitem": return this.issueGetItem(id, o.itemId);
+      case "sellitem":
+      case "giveitem": {
+        const slot = this.units.get(id)?.inventory.findIndex((h) => h?.id === o.itemId) ?? -1;
+        return slot >= 0 && (o.kind === "sellitem" ? this.issueSellItem(id, slot, o.shopId) : this.issueGiveItem(id, slot, o.targetId));
       }
     }
   }
@@ -19070,7 +19180,7 @@ export class SimWorld {
     if (bites) {
       for (const { buff: b, n } of bites) {
         if (unitLifeDead(u.hp, u.maxHp)) break;
-        const before = u.hp;
+        const before = u.hp + u.mana; // …of which a Mana Shield spends the second: being hit is being hit
         // a dot is ability damage: DamageBonusSpells (issue #277)
         this.dotBlow(u, b.value * (b.beat ?? DOT_BEAT) * n * this.fieldScale(u), b.sourceId, !!b.nonLethal);
         if (unitLifeDead(u.hp, u.maxHp)) lethalSource = b.sourceId;
@@ -19082,7 +19192,7 @@ export class SimWorld {
         // salve, so a Wind Rider's spear whittles you and the potion keeps pouring. The blow
         // that DELIVERED the poison still breaks it — that is an attack, through landDamage.
         // …nor is the tick of a burn too weak to: REGEN_BREAK_SPELL is asked of each bite.
-        if (!b.nonLethal && u.hp < before) burned = Math.max(burned, b.value * (b.beat ?? DOT_BEAT));
+        if (!b.nonLethal && u.hp + u.mana < before) burned = Math.max(burned, b.value * (b.beat ?? DOT_BEAT));
       }
     }
     if (burned > 0) this.breakItemRegen(u, burned);
@@ -19107,20 +19217,33 @@ export class SimWorld {
   }
 
   /** One bite of a damage-over-time buff: the script's damage events and then the hit points. Not
-   *  a blow otherwise — nobody is called to arms, no sleep is broken, no shield asked — which is
-   *  what separates it from landDamage. A `nonLethal` one stops at the last hit point. */
-  private dotBlow(u: SimUnit, amount: number, sourceId: number, nonLethal: boolean): void {
-    if (nonLethal) amount = Math.min(amount, u.hp - 1);
+   *  a blow otherwise — nobody is called to arms, no sleep is broken — which is what separates it
+   *  from landDamage. A `nonLethal` one stops at the last hit point.
+   *
+   *  A MANA SHIELD soaks it like any other damage: it "Blocks 100% of incoming damage"
+   *  (liquipedia.net/warcraft/Naga_Sea_Witch), and stands between the DAMAGING and the DAMAGED event
+   *  (see spellBlow), which a bite raises as a blow does. So Shadow Strike's poison, a Slow Poison, a
+   *  Soul Burn or a Parasite drinks her mana; the slow that comes with one is a buff and stays. The
+   *  last-hit-point rule is asked of what gets THROUGH. `unshielded`: life she spends herself. */
+  private dotBlow(u: SimUnit, amount: number, sourceId: number, nonLethal: boolean, unshielded = false): void {
+    const shield = !unshielded && u.mana > 0 && u.buffs.some((b) => b.kind === "manaShield");
+    if (nonLethal && !shield) amount = Math.min(amount, u.hp - 1);
     if (amount <= 0) return;
+    const soak = (n: number): number => {
+      const through = this.absorbWithManaShield(u, n);
+      return nonLethal ? Math.min(through, u.hp - 1) : through;
+    };
     if (this.damageHook) {
       const blow: DamageBlow = { target: eventInfo(u), source: this.blowSource(sourceId), amount, attackType: AttackType.Spells, damageType: DamageType.Unknown, weaponSound: "", isAttack: false };
       if (!this.raiseDamage("damaging", blow)) return;
       if (blow.amount <= 0) return void this.blockOrHeal(u, blow.amount);
+      if (shield && (blow.amount = soak(blow.amount)) <= 0) return;
       if (!this.raiseDamage("damaged", blow)) return;
       if (blow.amount <= 0) return void this.blockOrHeal(u, blow.amount, blow);
       amount = blow.amount;
-    } else if (this.captureDamage) {
-      this.damageEvents.push({ target: eventInfo(u), source: this.blowSource(sourceId), amount });
+    } else {
+      if (shield && (amount = soak(amount)) <= 0) return;
+      if (this.captureDamage) this.damageEvents.push({ target: eventInfo(u), source: this.blowSource(sourceId), amount });
     }
     u.hp = nonLethal ? Math.max(1, u.hp - amount) : u.hp - amount;
   }
@@ -19212,6 +19335,7 @@ export class SimWorld {
       if (s.holder.hp <= 0) continue;
       for (const t of this.unitsInAreaInternal(s.holder.x, s.holder.y, s.radius)) {
         if (t === s.holder || t.hp <= 0 || t.building || t.invulnerable || t.magicImmune || this.godProtected(t)) continue;
+        if (isWardTarget(t)) continue; // `[Alsh] targs1` "ground,friend,enemy,neutral": no `ward`
         // The event names the WEARER as its source, not the caster (tools/items-lab B 238, E 484);
         // the kill stays the caster's (`shieldCasters`).
         this.dotBlow(t, s.bite * this.spellTypeMult(t), s.holder.id, false); // spell damage — the armour class's Spells cell, no armour value
@@ -19651,7 +19775,7 @@ export class SimWorld {
         // (Hero 2.5) sec." (classic.battle.net). The trap's own LIFE is `Dur1` (summonSpell).
         const heroStun = asta && asta.heroDuration > 0 ? asta.heroDuration : stunDur;
         if (!u.trap.fuse) {
-          if (!this.unitsInAreaInternal(u.x, u.y, trig).some((e) => e.hp > 0 && !e.flying && !e.building && this.hostile(u, e))) continue;
+          if (!this.unitsInAreaInternal(u.x, u.y, trig).some((e) => e.hp > 0 && !e.flying && !e.building && !isWardTarget(e) && this.hostile(u, e))) continue; // `[Asta] targs1` "ground,neutral,enemy": no `ward`
           // `Sta5` "Detonation Delay" (DataE, 0.5 since 1.32.6; the row had no such column before, and
           // the wait was a second).
           u.trap.fuse = Number.isFinite(age) ? age + ((asta ? this.dataOf(asta, 4, 0) : 0) || 1) : 1;
@@ -19670,7 +19794,7 @@ export class SimWorld {
               this.kill(e, e.id);
               continue;
             }
-            if (e.hp > 0 && !e.flying && !e.building && !e.magicImmune && this.hostile(u, e)) this.applyBuffInternal(e, { kind: "stun", timeLeft: resistsLikeHero(e) ? heroStun : stunDur, sourceId: u.id, ...stunFx });
+            if (e.hp > 0 && !e.flying && !e.building && !e.magicImmune && !isWardTarget(e) && this.hostile(u, e)) this.applyBuffInternal(e, { kind: "stun", timeLeft: resistsLikeHero(e) ? heroStun : stunDur, sourceId: u.id, ...stunFx });
           }
           this.kill(u, u.id); // trap consumed, by its own hand
         }
@@ -20437,18 +20561,6 @@ export class SimWorld {
       const undead = (flagError === "Nohero" || flagError === "Resistantskin") && !target.isHero && targetRulesOf(code).find((r) => r.kind === "undeadClass");
       return undead && !this.undeadClassified(target) ? undead.error : flagError;
     }
-    // A WARD is a kind of its own, and an OPT-IN one: `ward` is a Targets Allowed word beside
-    // air/ground/structure (`UI\UnitEditorData.txt` [targetList] 03=ward), and the 46 stock rows
-    // that may touch a ward all SAY so — the dispels, Purge, Detonate, the orb items. A row that
-    // names a unit kind and leaves `ward` out may not be aimed at one: a Staff of Preservation
-    // (`ground,air,…`) does not send a Sentry Ward home, and a Mass Teleport (`ground,structure,…`)
-    // does not land the army on one (issue #208). The game's own line: `Noward` "Unable to target
-    // wards." Asked here, at the AIMED door, and not in targsKindError, whose area sweeps are a
-    // separate question. Gated like the kind test: a row naming no kind restricts nothing.
-    if (target.ward && caster.id !== target.id) {
-      const F = targetFlagSet(flags);
-      if (!F.has("ward") && (F.has("air") || F.has("ground") || F.has("structure"))) return "Noward";
-    }
     // Abilities whose legal targets are a rule, not a flag list — the data can't say
     // "friendly living OR enemy Undead", so the engine hardcodes it and gives the
     // ability its own error string. Holy Light and Death Coil are mirror images.
@@ -20673,7 +20785,7 @@ export class SimWorld {
    *  for a whole pass (applyAuras). */
   private targetAllowedAfterKind(caster: SimUnit, target: SimUnit, flags: string[], kindError: string | null): string | null {
     const F = targetFlagSet(flags);
-    if (kindError !== null) return kindError;
+    if (kindError !== null && !(kindError === "Noward" && caster.id === target.id)) return kindError; // a ward's own spell reaches itself
     const enemy = F.has("enemy");
     // `player` = own units (Death Pact/Dark Ritual); `allies` = the allied players' — both are the
     // caster's side, which is all this reading distinguishes.
@@ -21243,7 +21355,8 @@ export class SimWorld {
     }
     // Already committed to a spell (see castLocked): refused, or — a player's press during a
     // wind-up — kept for afterwards, once the target tests below have passed it.
-    const keep = hold && this.windingUp(u);
+    // The same spell pressed again while its caster is only turning re-aims it.
+    const keep = hold && this.midCast(u) && (this.windingUp(u) || u.pendingCast?.abilityId !== ab.id);
     if (this.breaksOwnTeleport(u, def) && ab.cooldownLeft <= 0 && u.mana >= this.castCost(u, def, lvl)) this.endTeleport(u);
     if (!keep && this.castLocked(u)) return false;
     if (keep && def.target === "none") return this.keepCast(u, ab, 0, u.x, u.y, 0);
@@ -21651,6 +21764,12 @@ export class SimWorld {
             this.stop(u.id);
             return;
           }
+          // An order is waiting for this cast (keepOrder), which was in range when it was given.
+          // The target has got away since, and the order does not wait out a chase.
+          if (this.orderWaits(u)) {
+            this.stop(u.id);
+            return;
+          }
           // Straight at the point it was aimed at, and the range test above is what ends the
           // walk. Deliberately NOT at a computed spot on the range ring: the ring around a
           // trunk is where the REST of the grove is, so a goal placed on it lands on a blocked
@@ -21751,7 +21870,7 @@ export class SimWorld {
       const jumped = !!t && (t.portalJumps ?? 0) !== (pc.targetJumps ?? 0);
       if (t && (jumped ? this.fliesAtTarget(def, pc) : this.castGap(u, t.x, t.y, t) > pc.range + SPELL_CAST_RANGE_BUFFER())) {
         // …but one a teleport took is let go: the missile still in the hand is never thrown.
-        if (jumped || pc.committed || !this.canPursue(u)) {
+        if (jumped || pc.committed || !this.canPursue(u) || this.orderWaits(u)) { // …nor chased with an order waiting (keepOrder)
           this.stop(u.id);
           return;
         }
@@ -21831,9 +21950,9 @@ export class SimWorld {
     // animation-cancelling seat does not skip it either.
     pc.backLeft = Math.max(pc.backLeft, this.loopingCastLength(def, lvl));
     if (u.moving) this.settle(u);
-    // A spell pressed during the wind-up is waiting (keepCast): it is the fresh order that ends a
+    // A spell or an order given during the wind-up is waiting (keepCast): it is the fresh order that ends a
     // recovery, given in advance. A channel is left to run — its END is when the caster is free.
-    if (pc.channelLeft <= 0 && this.castKept(u)) pc.backLeft = 0;
+    if (pc.channelLeft <= 0 && this.pressKept(u)) pc.backLeft = 0;
     if (pc.channelLeft <= 0 && pc.backLeft <= 0) this.endCast(u, pc); // instant, no recovery
   }
 
@@ -23832,7 +23951,7 @@ export class SimWorld {
       // …which a sleeper does not feel: 570 of 570 in the Shackles ("Everything about Sleep", 5:19).
       // What she GIVES a friend is Universal, and the friend's own taking: neither her hero's armour
       // class nor an immunity cuts it (2.0.2.22796, 2.0.3; tools/abilities-lab A 163, A 164).
-      if (dr.fromCaster) this.dotBlow(from, lifeRate * dr.every, target.id, false);
+      if (dr.fromCaster) this.dotBlow(from, lifeRate * dr.every, target.id, false, true); // her own to give: no blow for a Mana Shield
       else if (!(code === "Amls" && from.magicSleep)) this.dotBlow(from, lifeRate * dr.every * this.fieldScale(from), caster.id, false); // ability damage: DamageBonusSpells (issue #277)
       const taken = before - Math.max(0, from.hp);
       if (taken > 0) {
@@ -28907,7 +29026,7 @@ export class SimWorld {
     // itself. A cast can end BETWEEN ticks — Test of Balance stops every Blizzard the moment it
     // is falling, so its heroes may walk — and the idle hero then swung at the nearest monster
     // and the spell waited out the whole fight behind that.
-    if (u.order !== "cast" && this.castKept(u) && !this.castLocked(u)) this.startNextQueued(u);
+    if (u.order !== "cast" && this.pressKept(u) && !this.castLocked(u)) this.startNextQueued(u);
     switch (u.order) {
       case "move":
         // Movement itself is driven by tickMovement while u.moving stays true;
@@ -29372,7 +29491,7 @@ export class SimWorld {
       // (SimUnit.afterMorph), and a shift-queued order popped now would be refused by the lock.
       if (u.morphT > 0 || u.landingMorph) continue;
       // …nor a spell kept from a wind-up while the caster is stunned: it waits the stun out.
-      if (u.paused || (u.stunned && this.castKept(u))) continue;
+      if (u.paused || (u.stunned && this.pressKept(u))) continue;
       if (u.inBurrow) continue; // …nor while it is somebody's cargo (castLocked)
       if (u.orderQueue.length && u.order === "idle" && u.constructing === 0 && !u.buildPending) {
         // …nor while a Moon Well still owes it the drink it walked over for. tickDrinkWalk
@@ -36579,10 +36698,12 @@ export class SimWorld {
   }
 
   /** Order a hero to walk to a ground item and pick it up. */
-  issueGetItem(unitId: number, itemId: number): boolean {
+  issueGetItem(unitId: number, itemId: number, hold = false): boolean {
     const u = this.units.get(unitId);
     const it = this.items.get(itemId);
-    if (!u || !it || !u.inventory.length || this.castLocked(u) || this.itemsLocked(u)) return false; // itemsLocked: stunned or asleep
+    if (!u || !it || !u.inventory.length || this.itemsLocked(u)) return false; // itemsLocked: stunned or asleep
+    if (hold && this.midCast(u)) return this.keepOrder(unitId, { kind: "getitem", itemId }) === true;
+    if (this.castLocked(u)) return false;
     u.getItemId = itemId;
     u.pendingGive = null;
     u.pendingUse = null;
@@ -36621,13 +36742,15 @@ export class SimWorld {
    *  an item (right-click it in the inventory, then click the target); clicking a shop instead
    *  of the ground sells it. The hero walks over first: pawning has its own, shorter reach
    *  (PawnItemRange 300) than buying does. False if the shop doesn't deal in items at all. */
-  issueSellItem(unitId: number, slot: number, shopId: number): boolean {
+  issueSellItem(unitId: number, slot: number, shopId: number, hold = false): boolean {
     const u = this.units.get(unitId);
     const shop = this.units.get(shopId);
-    if (!u || !shop || !u.inventory[slot] || !this.canPawnAt(shop) || this.castLocked(u) || this.itemsLocked(u)) return false;
+    if (!u || !shop || !u.inventory[slot] || !this.canPawnAt(shop) || this.itemsLocked(u)) return false;
     if (!this.shopServes(shopId, u.owner)) return false; // an enemy's shop takes nothing of yours either
     const held = u.inventory[slot]!;
     if (!this.itemPawnable(held.itemId, held.id)) return false;
+    if (hold && this.midCast(u)) return this.keepOrder(unitId, { kind: "sellitem", itemId: held.id, shopId }) === true;
+    if (this.castLocked(u)) return false;
     u.pendingSell = { shopId, slot };
     u.pendingGive = null;
     u.pendingUse = null;
@@ -36747,14 +36870,16 @@ export class SimWorld {
     return true;
   }
 
-  issueGiveItem(fromId: number, slot: number, toId: number): boolean {
+  issueGiveItem(fromId: number, slot: number, toId: number, hold = false): boolean {
     const u = this.units.get(fromId);
     const to = this.units.get(toId);
-    if (!u || !to || !u.inventory[slot] || !to.inventory.length || this.castLocked(u) || this.itemsLocked(u)) return false;
+    if (!u || !to || !u.inventory[slot] || !to.inventory.length || this.itemsLocked(u)) return false;
     // Any FRIENDLY body with pockets may be handed an item, not only the giver's own: in WC3 an
     // item dropped on an ally's hero goes into the ally's inventory, or — with no room there —
     // onto the ground at the ally's feet (transferItem). Only an enemy is refused.
     if (to.owner !== u.owner && !this.allied(u, to)) return false;
+    if (hold && this.midCast(u)) return this.keepOrder(fromId, { kind: "giveitem", itemId: u.inventory[slot]!.id, targetId: toId }) === true;
+    if (this.castLocked(u)) return false;
     u.pendingGive = { toId, slot };
     u.pendingUse = null;
     u.getItemId = 0;
@@ -36976,7 +37101,7 @@ export class SimWorld {
    *  "Item Drop Distance" gameplay constant (150) is the reach: a spot within range
    *  drops immediately; a spot further out makes the unit WALK toward it and drop
    *  once the spot comes within range (handled in tickGetItem). */
-  dropItem(unitId: number, slot: number, x: number, y: number): boolean {
+  dropItem(unitId: number, slot: number, x: number, y: number, hold = false): boolean {
     const u = this.units.get(unitId);
     if (!u || slot < 0 || slot >= u.inventory.length) return false;
     if (this.itemsLocked(u)) return false; // stunned or asleep: the inventory is greyed (itemsLocked)
@@ -36986,6 +37111,7 @@ export class SimWorld {
     // up" (UI\TriggerStrings.txt) — refused at the ORDER, so the hero does not even walk over
     // to the spot to fail there. See setItemDroppable.
     if (!this.mayLeaveInventory(held)) return false;
+    if (hold && this.midCast(u)) return this.keepOrder(unitId, { kind: "dropitem", slot, itemId: held.id, x, y }) === true;
     if (Math.hypot(x - u.x, y - u.y) <= ITEM_DROP_RANGE() + u.radius) {
       // A drop within reach is still an ORDER, and it ends whatever the unit was doing: a hero
       // walking past drops the item and stands, exactly as one that had to walk over to the
@@ -37053,7 +37179,7 @@ export class SimWorld {
   /** Use an active item in a slot (potion/scroll). Returns true if it fired (a
    *  charge was consumed / a cooldown started). Dispatches on the granted ability's
    *  base `code`, like spells. */
-  useItem(unitId: number, slot: number, targetId: number, x: number, y: number, itemTarget = 0, fromStep = false): boolean {
+  useItem(unitId: number, slot: number, targetId: number, x: number, y: number, itemTarget = 0, fromStep = false, hold = false): boolean {
     // …and a copy cannot USE one either: no potion, no scroll, no charge spent. Its items
     // are not the original's, so drinking one would heal off a bottle nobody owns — and the
     // charge would not come off the real hero's.
@@ -37094,6 +37220,13 @@ export class SimWorld {
       targetId = 0;
       x = u.x;
       y = u.y;
+    }
+    // Pressed by a player in the middle of a cast (keepOrder). A drink taken on the spot costs a
+    // one-shot spell nothing and is taken; anything that would end the spell, or that the
+    // wind-up would refuse, waits for it.
+    if (hold && this.midCast(u) && (targetId || itemTarget || this.holdsChannel(u.id) || !this.drunkOnTheSpot(held))) {
+      if (targetId && this.itemUseError(unitId, slot, targetId, true) !== null) return false;
+      return this.keepOrder(unitId, { kind: "useitem", itemId: held.id, targetId, x, y, ...(itemTarget ? { itemTarget } : {}), held: true }) === true;
     }
     // Aimed at a unit it cannot REACH from here: walk over and press it on arrival, the way a
     // spell cast at the same unit walks into its range. A unit that can move is never told
@@ -37138,6 +37271,15 @@ export class SimWorld {
       return this.pressItem(u, slot, held, def, ad, abilId, targetId, x, y, channel, () => true, itemTarget, !fromStep) === true;
     }
     return false;
+  }
+
+  /** Is pressing this item over at the press — aimed at nothing, and no channel, no wait and no
+   *  change of body of its own that would take the place of a spell being cast? */
+  private drunkOnTheSpot(held: HeldItem): boolean {
+    return this.itemAbilitiesOf(held).every((id) => {
+      const ad = this.itemAbilityDefOf(held.id, id);
+      return !ad || ad.target === "passive" || (ad.target === "none" && ad.code !== "AItp" && this.channelDuration(ad, 1) <= 0 && !this.isFormToggle(ad));
+    });
   }
 
   /**
@@ -38458,8 +38600,8 @@ export class SimWorld {
   private itemTeleportParty(u: SimUnit, ad: AbilityDef, x: number, y: number, radius: number, max: number): SimUnit[] {
     const cap = Math.max(1, Math.round(max || 1));
     const party = this.unitsInAreaInternal(x, y, radius)
-      // A ward only where the row says `ward` — the same opt-in kind targetError asks (#208).
-      .filter((t) => t !== u && t.hp > 0 && t.owner === u.owner && !t.building && !(t.ward && !targetFlagSet(ad.targetFlags).has("ward")) && this.targetAllowed(u, t, ad.targetFlags) === null)
+      // A ward only where the row says `ward` — asked even of a row that names no kind (#208).
+      .filter((t) => t !== u && t.hp > 0 && t.owner === u.owner && !t.building && !(isWardTarget(t) && !targetFlagSet(ad.targetFlags).has("ward")) && this.targetAllowed(u, t, ad.targetFlags) === null)
       .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
     return [u, ...party].slice(0, cap);
   }

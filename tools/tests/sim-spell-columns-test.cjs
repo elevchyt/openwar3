@@ -480,6 +480,45 @@ console.log("\nMana Shield (ANms): DataA damage per point of mana, and a second 
   }
 }
 
+console.log("\nMana Shield (ANms): a poison and a burn drink the mana as a blow does, and the slow stays");
+{
+  const raise = (shield = true) => {
+    const w = world();
+    const witch = caster(w, "Nngs", C, C, 1);
+    witch.manaRegen = witch.baseManaRegen = witch.hpRegen = witch.baseHpRegen = 0;
+    witch.baseMaxHp = witch.maxHp = witch.hp = 10000;
+    if (shield) w.issueCast(witch.id, "ANms", 0, 0, 0);
+    w.tick(DT);
+    return { w, witch, hp: witch.hp, mana: witch.mana };
+  };
+  const strike = (shield) => {
+    const s = raise(shield);
+    const warden = caster(s.w, "Ewar", C + 300, C, 1);
+    warden.owner = warden.team = 1;
+    s.w.issueCast(warden.id, "AEsh", s.witch.id, s.witch.x, s.witch.y);
+    run(s.w, 5);
+    const slowed = s.witch.buffs.some((b) => b.kind === "slow" && b.group === "shadowstrike");
+    run(s.w, 14);
+    return { slowed, life: Math.round(s.hp - s.witch.hp), mana: Math.round((s.mana - s.witch.mana) * 10) / 10 };
+  };
+  const bare = strike(false), under = strike(true);
+  check("Shadow Strike on a bare Sea Witch: the hit and five bites, off her life", [bare.life > 75, bare.mana], [true, 0]);
+  const row = lvl("AEsh", 1);
+  const dealt = (row.data[4] + 5 * row.data[0]) * 0.7; // DamageBonusSpells on a hero
+  check("…under the shield: all of it off her mana, two points of damage to one", [under.life, Math.abs(under.mana - dealt / 2) < 0.5], [0, true]);
+  check("…and she is slowed all the same", [bare.slowed, under.slowed], [true, true]);
+  for (const nonLethal of [true, false]) {
+    const s = raise();
+    s.w.applyBuffInternal(s.witch, { kind: "dot", group: "probe", timeLeft: 10.05, sourceId: 0, value: 20, nonLethal });
+    run(s.w, 5);
+    check(`a dot that ${nonLethal ? "stops at the last hit point (Slow Poison)" : "kills (Soul Burn)"}: no life lost`, [s.witch.hp, s.witch.mana < s.mana], [s.hp, true]);
+    s.witch.mana = 1;
+    s.witch.hp = 5;
+    run(s.w, 3);
+    check("…and with the pool dry it reaches her", nonLethal ? s.witch.hp >= 1 && s.witch.hp < 2 : s.witch.hp <= 0, true); // (her own regeneration)
+  }
+}
+
 console.log("\nA friendly aura is on its own wearer, with the icon its Status row shows");
 {
   const { AURA_BUFFS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));

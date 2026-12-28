@@ -5,6 +5,8 @@
 // away. It is KEPT instead (SimWorld.keepCast), and starts the moment the caster is free: when a
 // one-shot spell goes off — not after its backswing — or when a channel ends.
 //
+// Every other ORDER given in there waits the same way (keepOrder), a Stop excepted.
+//
 // Driven through Authority.execute, the door a player's click takes, because who may have a
 // press kept (a person, not a computer that re-decides every pass) is settled there.
 //
@@ -195,6 +197,122 @@ const BLIZZARD = "AHbz", RAIN = "ANrf", ELEMENTAL = "AHwe", BOLT = "AHtb", CLAP 
   s.w.computerPlayers = new Set([0]);
   s.cast(BLIZZARD); s.run(0.2);
   check("the press is refused", [s.cast(RAIN), s.u.orderQueue.length], [false, 0]);
+}
+
+// ---- ORDERS given in the middle of a cast (SimWorld.keepOrder) ----------------------------------
+{
+  console.log("\nany order given during a wind-up waits for the spell");
+  const kinds = {
+    attack: (foe) => ({ kind: "attack", targetId: foe.id, solo: true }),
+    move: () => ({ kind: "move", x: 1500, y: 2000 }),
+    attackmove: () => ({ kind: "attackmove", x: 1500, y: 2000 }),
+    patrol: () => ({ kind: "patrol", x: 1500, y: 2000 }),
+    hold: () => ({ kind: "hold" }),
+    follow: (foe) => ({ kind: "follow", targetId: foe.id }),
+  };
+  for (const [kind, make] of Object.entries(kinds)) {
+    const s = scene("Hmkg", [BOLT], 1000, true);
+    const foe = s.foe();
+    s.cast(BOLT, 0, 0, foe.id);
+    s.run(0.2);
+    const during = [s.u.order, s.u.pendingCast?.started, s.u.pendingCast?.fired];
+    const took = s.order(make(foe));
+    const still = s.u.order;
+    let after = "";
+    for (let i = 0; i < 40 && !after; i++) { s.run(DT); if (s.fired.length) after = s.u.order; }
+    check(`${kind}: taken, the bolt goes off, and it follows with no backswing`,
+      [during, took, still, s.codes(), after, s.u.orderQueue.length], [["cast", true, false], true, "cast", [BOLT], kind, 0]);
+  }
+}
+{
+  console.log("\nthe order can come in the same breath, before the wind-up has begun");
+  const s = scene("Hmkg", [BOLT], 1000, true);
+  const foe = s.foe();
+  s.u.facing = Math.PI; // …with his back to the target: he has to turn first
+  s.cast(BOLT, 0, 0, foe.id);
+  check("in range and only turning", [s.u.pendingCast.started, s.order({ kind: "attack", targetId: foe.id })], [false, true]);
+  s.run(1.5);
+  check("the bolt is thrown, then he attacks", [s.codes(), s.u.order, s.u.targetId === foe.id], [[BOLT], "attack", true]);
+}
+{
+  console.log("\na caster still WALKING into range is re-tasked at once");
+  const s = scene("Hmkg", [BOLT], 1000, true);
+  const foe = s.foe();
+  foe.x = 4000;
+  s.cast(BOLT, 0, 0, foe.id);
+  s.run(0.3);
+  check("walking", [s.u.order, s.u.pendingCast.started], ["cast", false]);
+  s.order({ kind: "move", x: 1000, y: 2000 });
+  check("the move replaces the spell", [s.u.order, s.u.orderQueue.length], ["move", 0]);
+  s.run(3);
+  check("…for good: no bolt is thrown", s.codes(), []);
+}
+{
+  console.log("\na target that gets away is not chased while an order waits");
+  const s = scene("Hmkg", [BOLT], 1000, true);
+  const foe = s.foe();
+  s.cast(BOLT, 0, 0, foe.id);
+  s.run(0.2);
+  s.order({ kind: "move", x: 1000, y: 2000 });
+  foe.x = 6000;
+  s.run(0.6);
+  check("the spell is let go and the move begins", [s.codes(), s.u.order], [[], "move"]);
+}
+{
+  console.log("\nthe newest order wins, spells keep their place, and a Stop calls it all off");
+  const s = scene("Hmkg", [BOLT, CLAP], 1000, true);
+  const foe = s.foe();
+  s.cast(BOLT, 0, 0, foe.id); s.run(0.1);
+  s.cast(CLAP, 0, 0);
+  s.order({ kind: "move", x: 1000, y: 1000 });
+  s.order({ kind: "attack", targetId: foe.id });
+  check("one spell and one order wait", s.u.orderQueue.map((o) => o.kind), ["cast", "attack"]);
+  s.run(2);
+  check("both spells, then the attack", [s.codes(), s.u.order], [[BOLT, CLAP], "attack"]);
+
+  const x = scene("Hmkg", [BOLT], 1000);
+  const f2 = x.foe();
+  x.cast(BOLT, 0, 0, f2.id); x.run(0.1);
+  x.order({ kind: "move", x: 1000, y: 1000 });
+  x.order({ kind: "stop" });
+  x.run(1);
+  check("Stop: no bolt, no move", [x.codes(), x.u.order, x.u.orderQueue.length], [[], "idle", 0]);
+}
+{
+  console.log("\na CHANNEL is left to run, and an order given while it runs breaks it as ever");
+  const s = scene("Hamg", [BLIZZARD], 1000, true);
+  s.cast(BLIZZARD); s.run(0.2);
+  s.order({ kind: "move", x: 1000, y: 1000 });
+  s.run(2);
+  check("Blizzard is falling and the move waits", [s.codes(), s.u.order, s.u.orderQueue.length], [[BLIZZARD], "cast", 1]);
+  s.order({ kind: "move", x: 1500, y: 1500 });
+  check("a second click walks him off", [s.u.order, s.u.orderQueue.length], ["move", 0]);
+
+  const m = scene("Hamg", [BLIZZARD], 1000, true);
+  m.cast(BLIZZARD); m.run(0.2);
+  m.order({ kind: "move", x: 1000, y: 1000 });
+  m.run(1.5);
+  m.w.stop(m.u.id); m.w.dropStaleQueue(m.u.id, true); // a script's "stop", as the authority gives it
+  m.run(0.2);
+  check("a script that stops the channel does not lose the move", m.u.order, "move");
+}
+{
+  console.log("\nan attack nobody could carry out leaves the cast alone");
+  const s = scene("Hmkg", [BOLT], 1000, true);
+  const foe = s.foe();
+  s.cast(BOLT, 0, 0, foe.id); s.run(0.2);
+  foe.invulnerable = true;
+  check("refused, still casting, nothing waiting", [s.order({ kind: "attack", targetId: foe.id }), s.u.order, s.u.orderQueue.length], [false, "cast", 0]);
+}
+{
+  console.log("\na computer's order is refused in a wind-up, and a script's ends it");
+  const s = scene("Hmkg", [BOLT], 1000, true);
+  const foe = s.foe();
+  s.w.computerPlayers = new Set([0]);
+  s.cast(BOLT, 0, 0, foe.id); s.run(0.2);
+  check("a computer: refused, nothing kept", [s.order({ kind: "move", x: 1000, y: 1000 }), s.u.order, s.u.orderQueue.length], [false, "cast", 0]);
+  s.w.breakWindUp(s.u.id);
+  check("a script's order: the spell is off", s.u.pendingCast, null);
 }
 
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nall checks passed");
