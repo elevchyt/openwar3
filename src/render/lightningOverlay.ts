@@ -100,6 +100,8 @@ export interface BoltRequest {
   delay: number;
   /** Owner key for a bolt that can be cut short (a Drain's tether). See `stop`. */
   tag?: string;
+  /** The AbilitySounds label it hums with while it is strung (SimLightning.loopSound). */
+  loopSound?: string;
   /** A SCRIPT's bolt (`AddLightning[Ex]`) — the engine id its `lightning` handle carries.
    *  It lives until the script destroys it: no lifetime, no fade (see `addScript`). */
   scriptId?: number;
@@ -253,6 +255,11 @@ export class LightningOverlay {
   stop(tag: string): void {
     if (!tag) return;
     this.bolts = this.bolts.filter((b) => b.req.tag !== tag);
+  }
+
+  /** The live beams that HUM (a drain's, a leash's): what the scene's looping beds follow. */
+  humming(): BoltRequest[] {
+    return this.bolts.filter((b) => b.req.loopSound && b.t >= b.req.delay).map((b) => b.req);
   }
 
   /** Drop every live bolt (map teardown, a fresh match). */

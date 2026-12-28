@@ -10,7 +10,7 @@
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
-const { scriptAnimTags, buildAnimSet } = require(join(REPO, ".sim-build", "src", "render", "unitAnims.js"));
+const { scriptAnimTags, buildAnimSet, drawVariant } = require(join(REPO, ".sim-build", "src", "render", "unitAnims.js"));
 
 let failed = 0;
 function check(what, got, want) {
@@ -67,6 +67,20 @@ check("…and \"Death Swim\" its death", set(MYRMIDON, ["swim"]).anims.death, 12
 const ILLIDAN = ["Stand", "Stand 2", "Stand 3", "Stand Ready", "Attack", "Attack 2", "Death", "Walk", "Walk Swim"];
 check("Illidan swims with \"Walk Swim\"", set(ILLIDAN, ["swim"]).anims.walk, 8);
 check("…and keeps his plain stands (he has no swim stand)", set(ILLIDAN, ["swim"]).anims.standVariants, [0, 1, 2]);
+
+// HeroArchMage.mdx marks his three stands 0, 3 and 5: an MDX rarity is how SELDOM a clip plays,
+// and each step halves its chance (drawVariant). Drawn evenly he shifted his staff without a pause.
+console.log("\nA stand's rarity is how seldom it plays");
+{
+  const seqs = [{ rarity: 0 }, { rarity: 3 }, { rarity: 0 }, { rarity: 5 }]; // [2] is not one of his stands
+  const N = 41000; // 1 + 1/8 + 1/32 = 37/32
+  const seen = [0, 0, 0, 0];
+  for (let k = 0; k < N; k++) seen[drawVariant([0, 1, 3], seqs, (k + 0.5) / N)]++;
+  const share = seen.map((n) => Math.round((n / N) * 1000) / 1000);
+  check("common 32/37, rarity 3 4/37, rarity 5 1/37, and never a clip outside the pool", share, [0.865, 0.108, 0, 0.027]);
+  check("clips of one rarity are as likely as each other", [0.2, 0.7].map((r) => drawVariant([0, 2], seqs, r)), [0, 2]);
+  check("a lone stand needs no draw, and an empty pool has none", [drawVariant([3], seqs, 0.5), drawVariant([], seqs, 0.5)], [3, -1]);
+}
 
 if (failed) {
   console.log(`\n${failed} check(s) failed`);

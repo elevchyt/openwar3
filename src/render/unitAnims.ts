@@ -35,7 +35,7 @@ export interface AnimEntry {
 // fall back to the base clip when a model lacks them.
 export interface AnimSet {
   stand: number;
-  standVariants: number[]; // all plain idle stands ("Stand"/"Stand - N"); the idle fidget cycles them
+  standVariants: number[]; // all plain idle stands ("Stand"/"Stand - N"); the idle draws among them (drawVariant)
   walk: number;
   /** "Walk Fast" — the second gait a handful of models author (Kodo Beast, Pit Lord, the
    *  dragon spawns). -1 when absent, which is the overwhelmingly common case. Picked over
@@ -438,7 +438,7 @@ export function buildAnimSet(raw: Array<{ name: string }>, animProps: string[] =
   // the bug in issue #38), "* Gold"/"* Lumber" (carry pose, chosen by carry
   // state), "Stand Ready"/"Stand Victory"/"Stand Defend"/"Stand Work" and "Attack Defend"
   // /"Attack Alternate"/"Attack Slam" (ability/stance clips, not the idle/attack loop).
-  // `standVariants` is the full plain-stand set; the idle fidget cycles through it (we drive
+  // `standVariants` is the full plain-stand set; the idle draws from it by rarity, drawVariant (we drive
   // that ourselves — our units are raw MdxComplexInstances, NOT mdx-m3-viewer Widgets, so its
   // Widget.update → randomStandSequence never runs). `stand` is the FIRST plain stand, the
   // canonical idle (never a swim/carry clip). Attack swings ARE randomized here (swing-driven,
@@ -652,6 +652,31 @@ export function isSwingClip(a: AnimSet, seq: number): boolean {
     (seq === a.attackSlam || seq === a.attackSpell || a.attackVariants.includes(seq) || a.attackGold.includes(seq) || a.attackLumber.includes(seq)) &&
     !a.standVariants.includes(seq)
   );
+}
+
+/**
+ * Which of a clip's numbered variants plays next: a draw weighted 1 / 2^rarity, made afresh each
+ * time one ends, so the same clip may come up twice running. An MDX sequence's `Rarity` is how
+ * SELDOM it plays: 0 is the clip a unit is in nearly all the time, and 257 of the install's 298
+ * unit models with several plain stands mark the others 2 to 5. HeroArchMage.mdx's three are 0, 3
+ * and 5, so he sits still 86 % of the time and hangs his staff over the saddle (Stand 3) about
+ * once in forty clips. Drawn evenly, he shifted it from hand to hand without a pause.
+ *
+ * No file says how a rarity becomes a chance; here each step of it halves the clip's weight.
+ *
+ * `roll` is 0..1. -1 for an empty list.
+ */
+export function drawVariant(variants: readonly number[], seqs: ReadonlyArray<{ rarity?: number }> | undefined, roll: number): number {
+  if (variants.length < 2) return variants[0] ?? -1;
+  const weight = (i: number): number => 2 ** -(seqs?.[i]?.rarity ?? 0);
+  let left = 0;
+  for (const i of variants) left += weight(i);
+  left *= roll;
+  for (const i of variants) {
+    left -= weight(i);
+    if (left < 0) return i;
+  }
+  return variants[variants.length - 1];
 }
 
 /** The "Birth" construction sequence + its frame interval, if the model has one. */

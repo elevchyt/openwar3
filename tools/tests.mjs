@@ -76,6 +76,7 @@ export const SUITES = {
     "sim-reach-building-test.cjs",
     "sim-boundary-test.cjs",
     "sim-harvest-test.cjs",
+    "sim-lumber-jam-test.cjs",
     "sim-attack-order-test.cjs",
     "sim-backswing-hold-test.cjs",
     "sim-destructible-test.cjs",

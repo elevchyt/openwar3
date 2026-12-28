@@ -259,6 +259,14 @@ console.log("an enemy cannot tell an illusion from the unit it copies");
   check("to the enemy the two are identical bar position", [foe.typeId, foe.hp, foe.maxHp], [foeReal.typeId, foeReal.hp, foeReal.maxHp]);
 }
 
+console.log("a body Animate Dead raised keeps its clock on the wire, though since 1.35.0 it is no summon");
+{
+  const raised = unit({ id: 4, owner: 0, team: 0, isSummon: false, raisedBy: "AUan", summonLeft: 25, summonMax: 40 });
+  const [mine, foe] = [0, 1].map((p) => snapshotFor(worldOf([raised]), viewer(p, { 0: 0, 1: 1 }), p, 0).units[0]);
+  check("its owner's client can draw the bar and the tint", [mine.isSummon, mine.summonLeft, mine.summonMax, mine.raisedBy], [true, 25, 40, "AUan"]);
+  check("an enemy sees the tint and no clock", [foe.raisedBy, foe.summonLeft, foe.summonMax], ["AUan", 0, 0]);
+}
+
 console.log("a real summon says it is one, but its clock is its own side's");
 {
   const water = unit({ id: 3, owner: 0, team: 0, isSummon: true, summonLeft: 30, summonMax: 60 });

@@ -300,6 +300,10 @@ every frame. A bolt is visible while EITHER end is on screen.
 tag to be cut (`drainLightningStops`). A Drain's tether is strung for the channel's whole
 duration and tagged `drain:<casterId>`, because the channel can break — see below.
 
+The beam also carries its HUM: the casting row's `Effectsoundlooped` (`DrainLoop`, `SiphonManaLoop`,
+`AerialShacklesLoop`) rides on it as `SimLightning.loopSound`, and mapViewer `updateBeamLoops` loops it
+for exactly as long as the beam is strung.
+
 ## 4. Ubersplats
 
 A temporary ground decal painted under a spell (Thunder Clap's scorch, `THND`). An

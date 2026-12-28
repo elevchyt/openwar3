@@ -1007,7 +1007,9 @@ export function snapshotFor(
     const knowsIllusion = u.isIllusion && viewer.seesFor(u.owner);
     // A summon timer on an illusion IS a tell — an enemy must see an ordinary unit with no
     // expiry — so the whole summon triple is masked with it, not just the flag.
-    const showSummon = u.isSummon && (!u.isIllusion || knowsIllusion);
+    // …and a body Animate Dead raised goes with the summons: since 1.35.0 it is none to a dispel
+    // (spells.ts animateDeadSpell), and its clock, its label and its tint all ride this block.
+    const showSummon = (u.isSummon || !!u.raisedBy) && (!u.isIllusion || knowsIllusion);
     // How long a summon has LEFT is its own side's to know, and a watcher's. An enemy is still
     // told it IS a summon — a client's own targeting rules ask that (Control Magic, Dispel).
     // A timed alternate form's clock (a Militia's 40 seconds) goes by the same rule.

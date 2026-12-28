@@ -600,6 +600,11 @@ const SPELL_SOUND_FALLBACK: Record<string, string> = {
 //   BlinkCaster.mdx  → BlinkBirth1.wav    (departure, at the wind-up)
 //   BlinkTarget.mdx  → BlinkArrival1.wav  (arrival, here)
 const SPELL_SOUND_ART: Record<string, (d: AbilityDef) => string[]> = {
+  // Life Drain and Siphon Mana are one code, and the art the chain would try is the first of the
+  // row's nine buffs, which neither of them wears. A MANA drain opens with the event on the model
+  // its caster does wear (ManaDrainCaster.mdx: SNDXAHDR → SiphonMana.wav); the life one's models
+  // carry none, so all of it is its hum (updateBeamLoops).
+  AHdr: (d) => ((d.levelData[0]?.data[1] ?? 0) > 0 ? ["Abilities\\Spells\\Other\\Drain\\ManaDrainCaster.mdx"] : []),
   AOmi: (d) => [d.specialArt],
   AEbl: (d) => [d.areaArt],
   // Starfall: the cast's sound is the SNDXAESF event on its effect object's model
@@ -9249,6 +9254,38 @@ export class MapViewerScene {
       this.sounds?.setPathLoop(key, "", false);
     }
   }
+
+  /**
+   * The hum of a CHANNELLED beam (SimLightning.loopSound: Life Drain, Siphon Mana, Aerial
+   * Shackles), held for exactly as long as the beam is. The sim cuts the beam the moment its
+   * channel ends, however it ends, so the hum needs no clock of its own; played once at the cast,
+   * LifeDrain.wav ran out after 2.5 of the 8 seconds. Heard at the caster, or at the victim when
+   * only that end is in sight, and not at all with both in the fog. A stopped world is silent.
+   */
+  private updateBeamLoops(): void {
+    const live = new Set<string>();
+    for (const b of this.paused ? [] : (this.lightning?.humming() ?? [])) {
+      const units = this.rts!.simView.units;
+      const end = [units.get(b.srcId), units.get(b.dstId)].find((u) => u && this.pointVisible(u.x, u.y));
+      const wav = this.sounds?.abilityLoopPath(b.loopSound!) ?? "";
+      if (!end || !wav) continue;
+      const key = `beam|${b.tag}`;
+      const at = { x: end.x, y: end.y, z: this.rts!.floorAt(end.x, end.y) };
+      live.add(key);
+      if (this.beamLoops.has(key)) this.sounds?.movePathLoop(key, at);
+      else {
+        this.beamLoops.add(key);
+        this.sounds?.setPathLoop(key, wav, true, at);
+      }
+    }
+    for (const key of this.beamLoops) {
+      if (live.has(key)) continue;
+      this.beamLoops.delete(key);
+      this.sounds?.setPathLoop(key, "", false);
+    }
+  }
+  /** Beams humming last frame, by key. */
+  private beamLoops = new Set<string>();
 
   /** Where an effect that RIDES a unit sits right now: the unit's feet on the terrain it is
    *  standing on THIS frame, plus its flight altitude, plus the local height the sim stamped
@@ -21135,10 +21172,11 @@ export class MapViewerScene {
         // both ends are re-read from the units every frame in the render pass below, so a
         // bolt stays attached to a target that walks out from under it.
         for (const l of this.rts!.drainFxLightnings()) {
-          this.lightning?.add({ type: l.id, srcId: l.sourceId, dstId: l.targetId, slx: l.slx, sly: l.sly, sx: l.sx, sy: l.sy, sz: l.sz, tx: l.tx, ty: l.ty, tz: l.tz, life: l.life, delay: l.delay, tag: l.tag });
+          this.lightning?.add({ type: l.id, srcId: l.sourceId, dstId: l.targetId, slx: l.slx, sly: l.sly, sx: l.sx, sy: l.sy, sz: l.sz, tx: l.tx, ty: l.ty, tz: l.tz, life: l.life, delay: l.delay, tag: l.tag, loopSound: l.loopSound });
         }
         // …and bolts the sim cut short (an interrupted Drain's tether).
         for (const tag of this.rts!.drainFxLightningStops()) this.lightning?.stop(tag);
+        this.updateBeamLoops();
         // Sustain the looping bed under each running channelled field, and drop it the
         // frame the field ends — waves exhausted OR caster interrupted (world tears the
         // field down either way, so this needs no interrupt handling of its own).
@@ -21216,9 +21254,10 @@ export class MapViewerScene {
           // sound on this field, and without it they cast in silence.
           if (def.effectSound && this.sounds?.playAbilitySound(def.effectSound, at)) continue;
           const arts = SPELL_SOUND_ART[c.code]?.(def) ?? [def.targetArt, def.casterArt, def.specialArt, def.effectArt, def.areaArt, def.fxArt, def.fxSpecialArt, def.buffArt];
-          // The bed only of a field this caster has just laid: updateFieldLoops is what plays it. A
-          // DRAIN names a loop as well and has no field, so there the WAV is all the cast has.
-          const bed = world.activeSpellFields().find((f) => f.casterId === c.casterId && f.code === c.code)?.loopSound;
+          // The bed of a field this caster has just laid, or of the beam it has just strung:
+          // updateFieldLoops and updateBeamLoops are what play those.
+          const bed = world.activeSpellFields().find((f) => f.casterId === c.casterId && f.code === c.code)?.loopSound
+            ?? this.lightning?.humming().find((b) => b.srcId === c.casterId)?.loopSound;
           this.sounds?.playSpellSound(arts, SPELL_SOUND_FALLBACK[c.code], at, bed && this.sounds.abilityLoopPath(bed));
         }
         // Floating COMBAT text: a Critical Strike's red "127!" over the unit it struck, the

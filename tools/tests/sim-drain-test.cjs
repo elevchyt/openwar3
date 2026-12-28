@@ -32,7 +32,7 @@ const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.
 const DRAIN = {
   id: "ANdr", code: "AHdr", target: "unit",
   targetFlags: ["air", "ground", "organic", "enemy"],
-  lightning: ["DRAB", "DRAL", "DRAM"],
+  lightning: ["DRAB", "DRAL", "DRAM"], effectSoundLooped: "DrainLoop",
   buffFx: [], buffArt: "", targetArt: "", casterArt: "", specialArt: "", effectArt: "", areaArt: "", missileArt: "",
   levelData: [{ cost: 75, cooldown: 8, castRange: 500, area: 800, duration: 8, heroDuration: 8, castTime: 0, data: [25, 0], buffs: [], summon: "" }],
 };
@@ -100,7 +100,9 @@ const step = (w, seconds, dt = 0.05) => { for (let i = 0; i < Math.round(seconds
   const { w, ranger, victim } = pair();
   check("the drain is cast", w.issueCast(ranger.id, "AHdr", victim.id), true);
   step(w, 0.2);
-  w.drainSpellLightnings(); // consume the cast's beam event
+  // The beam hums with the row's own `Effectsoundlooped`, and it is the beam the renderer loops it
+  // under (mapViewer updateBeamLoops), so the hum ends when the channel does.
+  check("the beam names its hum", w.drainSpellLightnings().map((l) => [l.tag, l.loopSound]), [[`drain:${ranger.id}`, "DrainLoop"]]);
   check("the victim takes the damage-over-time", drainBuffs(victim), ["dot"]);
   check("…and the caster the matching heal", drainBuffs(ranger), ["hot"]);
   check("…while she stands channelling", ranger.order, "cast");

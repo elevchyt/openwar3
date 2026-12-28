@@ -26,6 +26,7 @@ import {
   findBirthFields,
   setAnimRate,
   attackAnimRate,
+  drawVariant,
   isSwingClip,
   isSwimClip,
   walkAnim,
@@ -141,7 +142,7 @@ export interface Instance {
   particleEmitters2?: ArrayLike<{ clear(): void }>;
   ribbonEmitters?: ArrayLike<{ clear(): void }>;
   model: {
-    sequences: Array<{ name: string; interval?: ArrayLike<number> }>;
+    sequences: Array<{ name: string; interval?: ArrayLike<number>; rarity?: number }>;
     /** The model's own click volumes. Optional because a placed doodad body we have only
      *  borrowed, or a stub in a test, need not carry any. */
     collisionShapes?: ArrayLike<CollisionShapeNode>;
@@ -6852,7 +6853,8 @@ export class RtsController {
             e.lastSwingSeq = u.swingSeq; // the looping clip carries on through the blow
           } else if (u.swingSeq !== e.lastSwingSeq) {
             e.lastSwingSeq = u.swingSeq;
-            const pick = vs.length > 1 ? vs[(Math.random() * vs.length) | 0] : (vs[0] ?? e.anims.attack);
+            const drawn = drawVariant(vs, e.unit.instance.model?.sequences, Math.random());
+            const pick = drawn >= 0 ? drawn : e.anims.attack;
             e.curSeq = pick;
             e.unit.state = WidgetState.WALK; // non-stand state prevents mdx-m3-viewer's auto-stand
             e.unit.instance.setSequence(pick); // a same-clip restart hard-cuts (no blend) to stay in phase
@@ -6911,15 +6913,14 @@ export class RtsController {
           // Plain empty-handed idle: fidget through the model's stand variants (WC3's varied
           // idle). We drive it ourselves — our units are raw MdxComplexInstances, not the
           // viewer's Widget, so its auto-stand never runs. With >1 variant, play each ONCE and
-          // roll a *different* next one when it ends (setSequence to the same clip wouldn't
-          // restart it, so we'd freeze). With a single variant, just loop it (classic).
+          // draw the next by the model's own rarities when it ends (drawVariant); the same clip
+          // again restarts it from its first frame. With a single variant, just loop it (classic).
           const inst = e.unit.instance;
           const vs = e.anims.standVariants;
           if (vs.length > 1) {
             const onStand = vs.includes(e.curSeq);
             if (!onStand || inst.sequenceEnded) {
-              let pick = vs[(Math.random() * vs.length) | 0];
-              if (pick === e.curSeq) pick = vs[(vs.indexOf(pick) + 1) % vs.length];
+              const pick = drawVariant(vs, inst.model?.sequences, Math.random());
               e.curSeq = pick;
               e.unit.state = WidgetState.IDLE;
               inst.setSequence(pick);
@@ -10213,7 +10214,9 @@ export class RtsController {
       // Only to its own side too: jassdoc's "progress bar in its UI" is about a unit of the
       // player's own, and Founders of the North's wedding guests (Neutral Passive, 30 seconds of
       // 'BTLF') show none in the original (a user's report).
-      isSummon: (u.isSummon || u.timedLifeBuff !== "") && u.summonLeft > 0 && this.readsSideOf(u.owner),
+      // …and so does a body Animate Dead raised, which since 1.35.0 is no summon either (nothing
+      // dispels it) and whose bar went with the flag.
+      isSummon: (u.isSummon || u.timedLifeBuff !== "" || !!u.raisedBy) && u.summonLeft > 0 && this.readsSideOf(u.owner),
       isIllusion: u.isIllusion && (this.snapshot.active || this.readsSideOf(u.owner)), // same viewpoint rule as the tint
 
       summonSecondsLeft: Math.max(0, Math.ceil(u.summonLeft)),

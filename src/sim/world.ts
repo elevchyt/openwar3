@@ -387,6 +387,10 @@ export interface SimLightning {
    *  `drain:<casterId>` and the sim asks the renderer to cut it (`drainLightningStops`).
    *  A bolt with no tag simply lives out its `life`. */
   tag?: string;
+  /** The AbilitySounds label the beam hums with for as long as it is strung: the casting
+   *  ability's own `Effectsoundlooped`. Tagged beams only, the three CHANNELLED ones: Life Drain
+   *  (DrainLoop), Siphon Mana (SiphonManaLoop) and Aerial Shackles (AerialShacklesLoop). */
+  loopSound?: string;
 }
 
 /**
@@ -2497,7 +2501,7 @@ export interface SimUnit {
   attackTeleId: number;
   attackTeleports: number;
   /** Where a walk last got clear of (JAM_REACH), and for how long it has not: tickJam. */
-  jam?: { x: number; y: number; t: number };
+  jam?: { x: number; y: number; t: number; shut?: number };
   /** Standing still so that `to`, met head-on, can walk round it; `t` seconds so far,
    *  `stall` of them since it last got on from (x, y) (tickGiveWay). */
   giveWay?: { to: number; t: number; x: number; y: number; stall: number };
@@ -3854,6 +3858,9 @@ const STUCK_RATIO = 0.3; // "blocked" = actual displacement below this share of 
 // dodging, not travelling (tickJam). Ours.
 const JAM_REACH = 96;
 const JAM_TIME = 0.75;
+/** A lumberjack asks this many times, a quarter of a second apart, for one of the two to stand
+ *  aside before it walks through (passThrough). Ours. */
+const JAM_PASS = 4;
 /** The longest anybody stands still for one it met: past this it walks on (tickGiveWay). Ours. */
 const GIVE_WAY_MAX = 3;
 /** …and how long for one that is getting nowhere: under GIVE_WAY_STEP of ground in that time. */
@@ -27728,6 +27735,7 @@ export class SimWorld {
         life: life ?? 0,
         delay: delay ?? 0,
         tag,
+        ...(tag && this.casting?.def.effectSoundLooped ? { loopSound: this.casting.def.effectSoundLooped } : {}),
       });
     },
     stopLightning: (tag) => {
@@ -29678,10 +29686,14 @@ export class SimWorld {
    * An ENEMY in reach forbids it: blocking with bodies is play, and stays a block. So does a corridor
    * ONE body wide, where the original's two do meet and jam (sim-pathing-test 1b). True while this
    * unit is the one standing.
+   *
+   * WORKERS on their rounds are walkers too (onTheWay). Left out, two Peasants, one bound for the
+   * trees and one for the hall, stepped round each other on the same side and back again beside the
+   * hall for as long as anybody watched.
    */
   private tickJam(u: SimUnit, dt: number): boolean {
     if (u.giveWay) return true;
-    if (!u.moving || (u.order !== "move" && u.order !== "attackmove" && u.order !== "patrol")) {
+    if (!u.moving || !this.onTheWay(u)) {
       if (u.waitT <= 0) u.jam = undefined; // a parked walker is still in its jam
       return false;
     }
@@ -29696,7 +29708,27 @@ export class SimWorld {
     if (!o) return false;
     const [first, second] = o.id < u.id ? [o, u] : [u, o];
     this.startGiveWay(second, first);
+    if (!second.giveWay) this.passThrough(u);
     return second === u && !!u.giveWay;
+  }
+
+  /** Walking somewhere for its own sake, so that it may stand aside for a friend or be stood aside
+   *  for: a plain walk, or a WORKER's trip out to its node or home with a load. */
+  private onTheWay(u: SimUnit): boolean {
+    return u.order === "move" || u.order === "attackmove" || u.order === "patrol" || this.harvesting(u);
+  }
+
+  /** Neither of the two can stand aside, and `u` is a LUMBERJACK on its rounds: JAM_PASS askings of
+   *  that, and it walks through the crowd, as one checkStuck finds jammed does (see the note there;
+   *  a sidestep covers ground, so that clock never runs out on a pair that dodges). */
+  private passThrough(u: SimUnit): void {
+    if (!u.jam || u.noCollision || u.resKind !== "lumber" || !this.harvesting(u)) return;
+    u.jam.shut = (u.jam.shut ?? 0) + 1;
+    if (u.jam.shut < JAM_PASS) return;
+    u.jam = undefined;
+    u.noCollision = true;
+    this.releaseClaim(u);
+    this.pathTo(u, u.chaseX, u.chaseY);
   }
 
   /** `u` stands still for `to`, which plans round it — unless there is no way round, and standing
@@ -29777,7 +29809,7 @@ export class SimWorld {
       if (o === u || o.hp <= 0 || o.building || Math.abs(o.x - u.x) > JAM_REACH || Math.abs(o.y - u.y) > JAM_REACH) continue;
       if (!this.claimsCells(o)) continue;
       if (this.hostile(u, o)) return null;
-      if (!o.moving || o.giveWay || (o.order !== "move" && o.order !== "attackmove" && o.order !== "patrol")) continue;
+      if (!o.moving || o.giveWay || !this.onTheWay(o)) continue;
       const d = Math.hypot(o.x - u.x, o.y - u.y);
       if (d >= near) continue;
       // Coming the other way by where it is GOING, or by the step it is on: two bound the same way
