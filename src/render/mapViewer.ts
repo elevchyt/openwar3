@@ -14651,6 +14651,7 @@ export class MapViewerScene {
         this.rts?.useInventorySlot(slot);
         this.hud?.setArmed(!!this.rts?.orderMode); // armed if this began a point-use targeting
       },
+      pocketTakesPress: (slot) => !!this.rts?.pocketTakesPress(slot),
       moveInventory: (slot, queued) => {
         // Picking an item UP to carry it is a click like any other press on the console, and
         // sounds like one — `Sound\Interface\MouseClick1.wav` and `MouseClick2.wav`, the pair the
@@ -18362,8 +18363,9 @@ export class MapViewerScene {
   /** The command card's button click: UISounds.slk `InterfaceClick` = Sound\Interface\MouseClick1.wav,
    *  a UI sound on this client alone (no position). Played for EVERY press of a command — the
    *  button being pressed, not the order being confirmed on the map — so a Move, a Hold Position,
-   *  a spell that then waits for its target, a passive and a greyed button all click alike — but
-   *  not a skill the learn page will not let the hero take (CommandButton.silent). */
+   *  a spell that then waits for its target and a greyed button all click alike — but not a
+   *  PASSIVE, which is no button at all (as in the original), nor a skill the learn page will not
+   *  let the hero take (CommandButton.silent). */
   private commandClick(): void {
     this.sounds?.unlock(); // the press is the gesture that may open the audio context — unlock FIRST
     this.sounds?.playUi("InterfaceClick");

@@ -3522,7 +3522,8 @@ body.hud-widget-skinned .hud-queue-slot { color: transparent; }
    as inert: no hover highlight until you're actually carrying something. */
 .hud-inv-slot.empty { cursor: default; }
 /* A press sinks the pocket exactly as it sinks a hero portrait or a command button — the
-   slot already goes through the same `onPress`, it just never had the rule. */
+   slot already goes through the same `onPress`, it just never had the rule. A left press on an
+   item that cannot be used never gets the class (HudDriver.pocketTakesPress). */
 .hud-inv-slot.pressed { transform: scale(0.98); }
 /* A shop's patron's pocket (rts.inventorySlots' `patronView`): shown, never pressed — no
    pointer, no sink and no gold rim, the DIS* art already saying it is not for clicking. */

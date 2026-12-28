@@ -9244,6 +9244,22 @@ export class RtsController {
     return true;
   }
 
+  /** Would a LEFT press on this pocket do anything — use the item, set a carried one down in it,
+   *  or name it as the target of an aimed spell or item that takes items? The HUD asks before it
+   *  sinks the button: an item that is only worn (Gloves of Haste) takes no press. */
+  pocketTakesPress(slot: number): boolean {
+    const armed = this.orderMode === "item" ? this.armedItem : null;
+    if (armed?.mode === "move") return true;
+    const id = this.primary;
+    const held = id === null ? null : this.sim.units.get(id)?.inventory[slot];
+    if (id === null || !held || !this.controls(id)) return false;
+    if (this.items.get(held.itemId)?.usable) return true;
+    const cast = this.orderMode === "cast" ? this.armedCast : null;
+    if (cast) return cast.target === "unit" && !cast.shopId && this.sim.castError(id, cast.code, 0, 0, 0, held.id) === null;
+    const aiming = armed?.abilityId ? this.abilities.get(armed.abilityId) : undefined;
+    return !!aiming && this.sim.aimsAtItems(aiming);
+  }
+
   /** Can ANY unit in the selection cast this at that target? Returns null when one can,
    *  else why the best-placed one can't — with a whole group selected WC3 reports a single
    *  reason, and the one that gets furthest through the checks is the informative one

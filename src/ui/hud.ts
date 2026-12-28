@@ -136,7 +136,8 @@ export interface CommandButton {
    *  is a different button on the learn page, and that one is pressable. */
   passive?: boolean;
   /** Pressing it plays NO click: a skill on the hero's learn page that cannot be learned now
-   *  (the developer's rule). Every other greyed button still clicks — see commandClick. */
+   *  (the developer's rule). Every other greyed button still clicks — see commandClick — and
+   *  a `passive` one never does. */
   silent?: boolean;
   /** THE current command of the selected unit — the one button wearing the green
    *  active border. At most one button in a card ever has this set. */
@@ -518,12 +519,15 @@ export interface HudDriver {
   runCommand(id: string, clicked?: boolean, queued?: boolean): void;
   /** The command card's button click — UISounds.slk `InterfaceClick`, Sound\Interface\MouseClick1.wav —
    *  played the moment a mouse button goes DOWN on a command button, whatever the button is
-   *  (save a `silent` one). */
+   *  (save a `silent` or a `passive` one). */
   commandClick(): void;
   /** The primary selected hero's 6 inventory slots (null = empty; [] = no inventory). */
   inventory(): Array<HudInvSlot | null>;
   /** Left-click / numpad an inventory slot: use it (or arm its drop/give targeting). */
   useInventory(slot: number, /** by the mouse, so an armed order is aimed AT the item */ clicked?: boolean): void;
+  /** Does a LEFT press on this pocket do anything now (use its item, set a carried one down, name
+   *  it as an aimed order's target)? One that does not — Gloves of Haste — never sinks. */
+  pocketTakesPress(slot: number): boolean;
   /** Right-click an inventory slot: arm its drop/give targeting. */
   /** `queued`: Shift was held — the drop this pick-up ends in goes behind the unit's orders. */
   moveInventory(slot: number, queued?: boolean): void;
@@ -4246,7 +4250,16 @@ export class GameHud {
       // autocast buttons do it, and the same bug when they did not: a right-click hung off
       // `contextmenu` fires at whichever end of the click the platform chose, so the slot
       // never moved. `contextmenu` keeps the menu off it and nothing else.
-      onPress(btn, () => this.driver.useInventory(i, true), (e) => this.driver.moveInventory(i, e.shiftKey));
+      //
+      // A LEFT press on an item that cannot be used (Gloves of Haste) is not a button press: the
+      // pocket stays put and says nothing. The right button still picks it up, and sinks it.
+      onPress(
+        btn,
+        () => this.driver.useInventory(i, true),
+        (e) => this.driver.moveInventory(i, e.shiftKey),
+        null,
+        (button) => button !== 0 || this.driver.pocketTakesPress(i),
+      );
       btn.oncontextmenu = (e) => e.preventDefault();
       // Drag an item OUT of the pocket and onto another hero's button in the top-left bar to
       // hand it over. The slot index is the whole payload; where it lands decides what
@@ -4587,11 +4600,11 @@ export class GameHud {
         btn,
         inert ? null : (e) => this.driver.runCommand(c.id, true, e.shiftKey),
         inert || !c.altId ? null : () => this.driver.runCommand(c.altId!, true),
-        // A button clicks the moment it is pressed — a passive and a greyed one included, which
-        // take no order but are still a button the player pressed (the developer's rule), save a
-        // `silent` one. Played on the PRESS rather than the release that fires the order, so the
-        // release passes `clicked`.
-        c.silent ? null : () => this.driver.commandClick(),
+        // A button clicks the moment it is pressed — a greyed one included, which takes no order
+        // but is still a button the player pressed (the developer's rule). A PASSIVE is not one
+        // and makes no sound, as in the original; nor does a `silent` button. Played on the PRESS
+        // rather than the release that fires the order, so the release passes `clicked`.
+        c.silent || c.passive ? null : () => this.driver.commandClick(),
       );
       btn.oncontextmenu = (e) => e.preventDefault();
       btn.onpointerenter = () => {
@@ -6269,11 +6282,12 @@ function watchPress(): () => void {
   };
 }
 
-function setPressed(el: HTMLElement | null): void {
+/** `sink`: show the press. One that would do nothing is still tracked, but the button stays put. */
+function setPressed(el: HTMLElement | null, sink = true): void {
   if (pressedEl === el) return;
   pressedEl?.classList.remove("pressed");
   pressedEl = el;
-  pressedEl?.classList.add("pressed");
+  if (sink) pressedEl?.classList.add("pressed");
 }
 
 /** Bind a console button to fire on RELEASE over the button, with the press itself
@@ -6292,12 +6306,15 @@ function setPressed(el: HTMLElement | null): void {
  *  instead, which is neither — the browser fires that at the press (and on some platforms at
  *  the release), so the flip happened at whichever end of the click the platform chose and
  *  the button never moved. The menu itself is still suppressed at the call site; that is all
- *  `contextmenu` is for. */
+ *  `contextmenu` is for.
+ *
+ *  `sinks` is asked at each press whether the button should move under it (absent = always). */
 function onPress(
   el: HTMLElement,
   fn: ((e: PointerEvent) => void) | null,
   alt: ((e: PointerEvent) => void) | null = null,
   down: (() => void) | null = null,
+  sinks: ((button: number) => boolean) | null = null,
 ): void {
   if (!fn && !alt) {
     el.onpointerup = null;
@@ -6312,7 +6329,7 @@ function onPress(
     if (!forButton(e.button)) return; // a button with no meaning here takes no press
     e.preventDefault();
     pressedButton = e.button;
-    setPressed(el);
+    setPressed(el, !sinks || sinks(e.button));
   };
   el.onpointerup = (e) => {
     // Released on a button we never pressed, or with the other mouse button.
