@@ -2649,7 +2649,7 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
    way. The art is a 3-cell strip cut from the race cursor sheet (row 3, cols 5-7 — see
    applyRaceCursor), walked with steps(3); the model steps those keys 33ms apart, so the
    loop is 100ms. The `rotate()` that aims it is written per-frame in JS, alongside the
-   centring translate. It replaces the pointer rather than sitting beside it (body.scroll-on
+   centring translate. It replaces the pointer rather than sitting beside it (ui/pointerCursor.ts
    hides the OS cursor), which is what the model does — its Scroll sequences hide every
    other geoset. */
 .scroll-arrow {
@@ -2677,7 +2677,7 @@ body.hud-number-skinned .hud-count-badge:not(.plain) {
 /* An item being moved between inventory slots: the icon, and the closed gauntlet gripping
    it. Both are DOM rather than one composed `cursor:` image — composing one (and its edge
    crops) on every pick-up hitched the game — so while `carrying-item` is on the pointer is
-   hidden (see applyRaceCursor) and this pair is the cursor. Placed entirely from JS
+   hidden (ui/pointerCursor.ts) and this pair is the cursor. Placed entirely from JS
    (updateCarriedItem / placeCarriedItem, a transform off the top-left corner). Neither ever
    captures the pointer — the drop target does. */
 .carried-item,

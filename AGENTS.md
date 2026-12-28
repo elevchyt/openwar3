@@ -744,6 +744,11 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   **one** of anybody else's — a group is a thing you have command of — which is also why a box
   over your army and an enemy's needs no rule to take only yours. With an order ARMED the pick prefers
   what that order may be aimed at (`aimPrefers`), so a caster never swallows his own click.
+- **The match's cursor:** the armed reticle, the tinted hover hand and the `none` behind a DOM
+  stand-in are worn by the ONE element under the pointer
+  ([`src/ui/pointerCursor.ts`](src/ui/pointerCursor.ts)), never by a class on `<body>` with a
+  `body.x *` rule: that restyled all 727 HUD elements, a 31–41 ms freeze every time an order was
+  armed. Its pulse frames are baked behind the loading screen, and the hover is re-read every frame.
 - **Unplayable area:** read [`docs/unplayable-area.md`](docs/unplayable-area.md) before touching the map border, the
   camera clamp, `GetCameraMargin`/`GetPlayableMapRect`, or anything that asks "is this point on the map". A map
   states its boundary FOUR times over (two w3e flags that mean the same thing, one wpm bit, `SetCameraBounds` in its

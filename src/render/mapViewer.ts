@@ -178,6 +178,7 @@ import { animPropsFor, buildAnimSet } from "./unitAnims";
 import { OBSERVER_NAME, observerBase, type Controller, type MeleeConfig, type SlotConfig } from "../ui/lobby";
 import { MetricsOverlay, metricCommand } from "../ui/metrics";
 import { cursorImageValue, cursorPx, cursorValue } from "../ui/cursor";
+import { PointerCursor, pointerCursorFor } from "../ui/pointerCursor";
 import { perfLog } from "../dev/perfLog";
 /** package.json's version, as the main menu prints it (vite.config.ts). */
 declare const __OW3_VERSION__: string;
@@ -2330,8 +2331,12 @@ export class MapViewerScene {
   private reticleImgs = new Map<string, HTMLCanvasElement>(); // tinted WC3 reticle by colour key
   private handImgs = new Map<string, HTMLCanvasElement>(); // tinted race hand cursor by colour key
   private overlayCursors = new Map<string, string>(); // `cursor:` values by kind:colour:pulse frame
-  private reticleCursorRule = ""; // the value --ow3-reticle-cursor holds on <body> now (see updateReticle)
-  private handCursorRule = ""; // the value --ow3-hand-cursor holds on the map canvas now (see updateReticle)
+  private cursorBytes: Uint8Array | null = null; // the file `overlayCursors` were baked from
+  private cursorBake = 0; // the bake running now (bakeOverlayCursors); a new one retires it
+  private readonly pointerCursor = new PointerCursor(); // the cursor worn under the pointer (syncPointerCursor)
+  private pointerEl: Element | null = null; // what the pointer is over (pointerElement)
+  private armedCursor = ""; // the armed order's resting reticle, screen-wide (see updateReticle)
+  private mapCursor = ""; // the tinted hand or reticle, over the map alone (see updateReticle)
   private scrollStripUrl = ""; // the three "Scroll *" frames laid side by side (see applyRaceCursor)
   private lastMouse = { x: 0, y: 0 };
   // Transient harvest-/attack-order ring flashes: a colour + lifetime; the ring itself
@@ -16306,6 +16311,7 @@ export class MapViewerScene {
    */
   private forgetLoadingInput(): void {
     this.keys.clear();
+    this.pointerInWindow = false; // the middle is not where a real mouse IS, until it says so (refreshHover)
     if (this.rts) this.rts.subgroupOrders = false;
     this.dragging = false;
     this.midPanning = false;
@@ -19327,9 +19333,14 @@ export class MapViewerScene {
     const sheet = bytes ? blpToCanvas(bytes) : null;
     if (!sheet) return;
     this.cursorSheet = sheet; // reused to build the target reticle (row 2) + tinted hand
-    this.reticleImgs.clear();
-    this.handImgs.clear();
-    this.overlayCursors.clear();
+    // The baked cursors are good for as long as the sheet is the same file, match after match.
+    if (!sameBytes(this.cursorBytes, bytes)) {
+      this.cursorBytes = bytes;
+      this.reticleImgs.clear();
+      this.handImgs.clear();
+      this.overlayCursors.clear();
+    }
+    void this.bakeOverlayCursors();
     // The sheet is a grid of animation frames; the top-left cell is the idle
     // pointer. Cells are one-eighth of the sheet width, blown up by cursorPx.
     const cell = Math.round(sheet.width / 8);
@@ -19364,31 +19375,23 @@ export class MapViewerScene {
       this.cursorStyleEl = document.createElement("style");
       document.head.appendChild(this.cursorStyleEl);
     }
-    // Normal = the WC3 arrow everywhere. The reticle and the recoloured hand are REAL cursors
-    // too, swapped in through --ow3-reticle-cursor / --ow3-hand-cursor (updateReticle); the DOM
-    // stand-ins left, the scroll chevron and the carried item, hide it instead.
-    //  - `reticle-on` (a TINTED cursor: the hover HAND, or the armed reticle over a target) only
-    //    ever happens over the map, so it's scoped to the canvas and HUD buttons don't wear it.
-    //  - `armed-on` (an armed order's target reticle) is body-wide: in WC3 the reticle
-    //    IS the cursor while an order is armed, over the console too. Scoping this one
-    //    to #map was the bug — hovering the HUD showed the reticle AND the hand.
+    // Normal = the WC3 arrow everywhere. Everything that takes its place during play is put on
+    // the one element under the pointer instead of being a rule here (syncPointerCursor, and
+    // ui/pointerCursor.ts for what a body-wide rule cost):
+    //  - a TINTED cursor (the hover HAND, or the armed reticle over a target) only ever happens
+    //    over the map, so HUD buttons don't wear it.
+    //  - an armed order's target reticle is screen-wide: in WC3 the reticle IS the cursor while
+    //    an order is armed, over the console too.
+    //  - an item being moved ("HoldItem", the gauntlet CLOSES around what you picked up) and the
+    //    edge-pan chevron are DOM, and ARE the cursor while they are up — the model hides every
+    //    other geoset during its "Scroll *" sequences — so the pointer itself is `none`.
     //  - `cine-on` is the letterbox: WC3 draws no cursor at all while a cinematic is running,
     //    and it is the whole screen's rule — the console is gone, and the mouse with it.
     //    …UNLESS a dialog is up (`dialog-on`, issue #104). A dialog is buttons, and a
     //    cinematic that raises one has just asked the player to click something — so the
     //    cursor comes back for as long as it is on screen, and goes again with it.
-    //  - `carrying-item` is the model's "HoldItem": the gauntlet CLOSES around what you
-    //    picked up. Both halves of it are DOM (updateCarriedItem), so this rule only has to
-    //    get the pointer out from in front of them. Body-wide, because every drop target (another slot,
-    //    the ground, an allied hero) is somewhere else on the screen.
-    //  - `scroll-on` is the edge-pan chevron, which IS the cursor while it is up — the
-    //    model hides every other geoset during its "Scroll *" sequences.
     this.cursorStyleEl.textContent =
       `body.in-game, body.in-game * { cursor: ${rule} !important; }\n` +
-      `body.in-game.carrying-item, body.in-game.carrying-item * { cursor: none !important; }\n` +
-      `body.in-game.reticle-on #map { cursor: var(--ow3-hand-cursor) !important; }\n` +
-      `body.in-game.armed-on, body.in-game.armed-on * { cursor: var(--ow3-reticle-cursor) !important; }\n` +
-      `body.in-game.scroll-on, body.in-game.scroll-on * { cursor: none !important; }\n` +
       `body.in-game.cine-on:not(.dialog-on), body.in-game.cine-on:not(.dialog-on) * { cursor: none !important; }`;
   }
 
@@ -19494,13 +19497,17 @@ export class MapViewerScene {
    *  behind it — the reticle you aim with visibly trailed the mouse. A real cursor is drawn by the
    *  OS wherever the pointer IS. What that costs is the pulse: a cursor cannot run a CSS animation,
    *  so it is baked into stills (HAND_PULSE; the reticle's own frames) and stepped on the wall clock. The
-   *  resting teal reticle is always one still, and that one is the rule the whole document inherits
-   *  (setOverlayCursor). Empty until the cursor sheet loads. */
+   *  resting teal reticle is always one still. Empty until the cursor sheet loads. */
   private overlayCursor(kind: "reticle" | "hand", colorKey: ReticleTint): string {
     const now = performance.now();
     const frame = colorKey === "teal" ? -1
       : kind === "reticle" ? Math.floor(now / RETICLE_FRAME_MS) % RETICLE_FRAMES
       : Math.floor((now % PULSE_MS) / (PULSE_MS / HAND_PULSE.length));
+    return this.bakedCursor(kind, colorKey, frame);
+  }
+
+  /** One still of `overlayCursor`, baked on first asking and kept. */
+  private bakedCursor(kind: "reticle" | "hand", colorKey: ReticleTint, frame: number): string {
     const key = `${kind}:${colorKey}:${frame}`;
     const cached = this.overlayCursors.get(key);
     if (cached !== undefined) return cached;
@@ -19521,25 +19528,47 @@ export class MapViewerScene {
     return rule;
   }
 
-  /** Point the resting reticle's or the map's pulsing cursor's custom property at `rule`. Written
-   *  only when it changes: this runs every frame, and a custom property is inherited by everything
-   *  under the element that holds it, so every write is a style recalc of that whole subtree.
-   *
-   *  Which is why the two live on different elements. The resting RETICLE is body-wide (`armed-on`),
-   *  so its property has to sit on <body> — and it never changes during an aim. A PULSING cursor, the
-   *  hand or the reticle over a target, steps sixteen writes a second for as long as something is
-   *  hovered, and hover only ever happens over the map, so its property sits on the map CANVAS, which
-   *  has no children: a step restyles one element instead of the ~940 in the document. */
-  private setOverlayCursor(kind: "reticle" | "hand", rule: string): void {
-    if (kind === "reticle") {
-      if (rule === this.reticleCursorRule) return;
-      this.reticleCursorRule = rule;
-      document.body.style.setProperty("--ow3-reticle-cursor", rule);
-    } else {
-      if (rule === this.handCursorRule) return;
-      this.handCursorRule = rule;
-      this.canvas.style.setProperty("--ow3-hand-cursor", rule);
+  /** Bake every still the reticle and the hand will wear, behind the loading screen. One is some 26
+   *  PNG encodes (the image and its edge crops, `cursorImageValue`), ~12 ms on the dev box, and
+   *  there are 49: baked on first showing, the first pulse over each colour of target dropped
+   *  frames eight times running, just as the player was taking aim. One to a task, so the load's
+   *  own work goes on between them; one asked for before its turn is still baked on the spot. */
+  private async bakeOverlayCursors(): Promise<void> {
+    const run = ++this.cursorBake;
+    if (this.headless) return;
+    const stills: Array<["reticle" | "hand", ReticleTint, number]> = [["reticle", "teal", -1]];
+    for (const tint of ["green", "red", "yellow"] as const) {
+      for (let f = 0; f < RETICLE_FRAMES; f++) stills.push(["reticle", tint, f]);
+      for (let f = 0; f < HAND_PULSE.length; f++) stills.push(["hand", tint, f]);
     }
+    for (const [kind, tint, frame] of stills) {
+      if (this.overlayCursors.has(`${kind}:${tint}:${frame}`)) continue;
+      this.bakedCursor(kind, tint, frame);
+      await new Promise((next) => setTimeout(next, 0));
+      if (run !== this.cursorBake) return; // the match was left, or another sheet laid over this one
+    }
+  }
+
+  /** What the pointer is over: the last element a `pointerover` named, or, when the page has taken
+   *  that one out from under it, whatever is there now. Null for the gamepad's veil, whose own
+   *  `cursor: none` stands (ui/gamepad.ts). */
+  private pointerElement(): Element | null {
+    if (this.pointerEl && !this.pointerEl.isConnected) this.pointerEl = null;
+    if (!this.pointerEl && this.pointerInWindow) this.pointerEl = document.elementFromPoint(this.lastCursor.x, this.lastCursor.y);
+    return this.pointerEl?.id === "gamepad-veil" ? null : this.pointerEl;
+  }
+
+  /** Put the right cursor on the element under the pointer (ui/pointerCursor.ts). Asked every frame
+   *  and the moment the pointer crosses to another element, so none is ever seen in the last one's. */
+  private syncPointerCursor(): void {
+    const el = this.pointerElement();
+    const rule = pointerCursorFor({
+      cinematic: !this.interfaceShown && !this.dialogUp,
+      replaced: this.carryPx > 0 || (!!this.scrollArrow && !this.scrollArrow.hidden),
+      armed: this.armedCursor,
+      map: this.mapCursor,
+    }, el === this.canvas);
+    this.pointerCursor.wear(el as HTMLElement | SVGElement | null, rule);
   }
 
   /** Decode a BLP to a cached data URL for DOM use (icons). */
@@ -20856,6 +20885,7 @@ export class MapViewerScene {
       const wdt = this.paused ? 0 : dt * this.speedRate;
       perfLog.begin("ui.camera");
       this.updateCamera(dt);
+      this.refreshHover();
       perfLog.end("ui.camera");
       perfLog.begin("ui.bars");
       if (!perfFlag("nobars")) this.rts?.reprojectBars(); // the bars follow THIS camera, not the one the step saw
@@ -21593,8 +21623,8 @@ export class MapViewerScene {
     this.metrics.hide();
     this.hud?.hide();
     this.portraitViewer?.stop();
-    this.hideCursorOverlay(); // restore the plain WC3 cursor
     this.updateCarriedItem(-1); // never leave an item stuck to the cursor
+    this.hideCursorOverlay(); // restore the plain WC3 cursor
   }
 
   /** Leave the match: put back everything it touched, and release the viewer's blob URLs.
@@ -21796,15 +21826,13 @@ export class MapViewerScene {
     this.placement = null;
     this.buildWait.clear();
     this.cursorSheet = null;
-    this.reticleImgs.clear();
-    this.handImgs.clear();
-    this.overlayCursors.clear();
+    this.cursorBake++; // whatever is left to bake is the next match's (the stills already baked stay)
     this.scrollStripUrl = "";
     this.disposeFog(); // the veil mesh and its GL texture — loadMap dropped these, exit didn't
-    document.body.classList.remove("reticle-on", "armed-on", "carrying-item", "scroll-on", "game-paused");
-    document.body.style.removeProperty("--ow3-reticle-cursor");
-    this.canvas.style.removeProperty("--ow3-hand-cursor");
-    this.reticleCursorRule = this.handCursorRule = "";
+    document.body.classList.remove("carrying-item", "game-paused");
+    this.armedCursor = this.mapCursor = "";
+    this.pointerCursor.clear();
+    this.pointerEl = null;
     this.pauseUiOn = this.pauseUiHard = this.pauseUiVeil = false;
     this.dialogUp = false;
     this.deadPanelKey = "";
@@ -23108,12 +23136,11 @@ export class MapViewerScene {
    *  cursor sheet), spun to point the way the camera is going. `<race>Cursor.mdx` plays those
    *  same three cells for all eight "Scroll *" sequences and turns the quad instead — so the
    *  strip is drawn once (applyRaceCursor) and the direction is a CSS rotate, with the sprite
-   *  pointing right at 0deg. While it is up it IS the cursor (`scroll-on` hides the OS one),
+   *  pointing right at 0deg. While it is up it IS the cursor (syncPointerCursor hides the OS one),
    *  which is what the model says too: every other geoset is hidden during a Scroll sequence. */
   private showScrollArrow(dx: number, dy: number): void {
     if (!dx && !dy) {
       if (this.scrollArrow) this.scrollArrow.hidden = true;
-      document.body.classList.remove("scroll-on");
       return;
     }
     if (!this.scrollArrow) {
@@ -23139,7 +23166,6 @@ export class MapViewerScene {
     this.scrollArrow.style.left = `${clamp(this.lastCursor.x, f.left + half, f.right - half)}px`;
     this.scrollArrow.style.top = `${clamp(this.lastCursor.y, f.top + half, f.bottom - half)}px`;
     this.scrollArrow.hidden = false;
-    document.body.classList.add("scroll-on");
   }
 
   private pan(dir: [number, number], amount: number): void {
@@ -23433,15 +23459,22 @@ export class MapViewerScene {
     this.hideSelectBox();
   }
 
+  /** Read what is under the pointer again, off the world and the camera this frame draws. A hover
+   *  that was only read when the MOUSE moved went stale under a still one: a unit that walked into
+   *  the reticle, or was scrolled under it, left it teal, and one that walked out left it lit. */
+  private refreshHover(): void {
+    if (!this.rts || this.dragging || !this.userControl || !this.pointerInWindow) return;
+    if (this.pointerElement() === this.canvas) this.rts.hoverAt(this.lastMouse.x, this.lastMouse.y);
+  }
+
   /** Pick the cursor for what the mouse is doing. While an order is ARMED (Move/Attack/
    *  Patrol/Rally/Repair) it is the WC3 **target reticle** — teal, and tinted only over a
    *  target that order may take (RtsController.reticleAim); while merely hovering a
    *  unit/mine it keeps the race **hand cursor** but recoloured — green friendly / yellow
    *  neutral / red enemy. Anything tinted pulses (colour only); teal holds still. While an item is
    *  being moved it is the gauntlet holding it (updateCarriedItem, DOM). The reticle and the
-   *  hand are real `cursor:` images, swapped in through --ow3-reticle-cursor under the
-   *  `armed-on` (screen-wide) class or --ow3-hand-cursor under `reticle-on` (map-only) — never
-   *  DOM chasing the pointer, which trails it by a frame or two however fast the game draws. */
+   *  hand are real `cursor:` images, worn by the element under the pointer (syncPointerCursor) —
+   *  never DOM chasing the pointer, which trails it by a frame or two however fast the game draws. */
   private updateReticle(): void {
     if (!this.rts) return this.hideCursorOverlay();
     const mode = this.rts.orderMode;
@@ -23465,13 +23498,10 @@ export class MapViewerScene {
     const rule = kind ? this.overlayCursor(kind, colorKey) : "";
     if (!kind || !rule) return this.hideCursorOverlay();
     // The armed reticle owns the cursor screen-wide, resting teal; a tinted cursor, the hover hand
-    // or the reticle over a target, is only ever up over the map and pulses there (the `#map` rule
-    // outranks the armed one, so the console stays teal).
-    const onMap = kind === "hand" ? rule : tinted ? this.overlayCursor("reticle", tinted) : "";
-    this.setOverlayCursor(kind, rule);
-    if (onMap) this.setOverlayCursor("hand", onMap);
-    document.body.classList.toggle("armed-on", kind === "reticle");
-    document.body.classList.toggle("reticle-on", !!onMap);
+    // or the reticle over a target, is only ever up over the map and pulses there.
+    this.armedCursor = kind === "reticle" ? rule : "";
+    this.mapCursor = kind === "hand" ? rule : tinted ? this.overlayCursor("reticle", tinted) : "";
+    this.syncPointerCursor();
   }
 
   /** The carried cursor — the model's "HoldItem": the closed gauntlet with the item's icon
@@ -23546,9 +23576,10 @@ export class MapViewerScene {
     if (this.carryHandEl) this.carryHandEl.style.transform = `translate(${hx}px, ${hy}px)`;
   }
 
-  /** Back to the plain WC3 cursor: the reticle and the tinted hand are only the two classes. */
+  /** Back to the plain WC3 cursor, or to none while a DOM stand-in is up in its place. */
   private hideCursorOverlay(): void {
-    document.body.classList.remove("reticle-on", "armed-on");
+    this.armedCursor = this.mapCursor = "";
+    this.syncPointerCursor();
   }
 
   private aspect(): number {
@@ -23925,6 +23956,12 @@ export class MapViewerScene {
     };
     this.on(window, "pointermove", trackCursor, { capture: true });
     this.on(window, "pointerdown", trackCursor, { capture: true });
+    // Which element it is over, for the cursor that element wears. Fired as the boundary is crossed,
+    // and by the browser too when the page changes under a still pointer.
+    this.on(window, "pointerover", (e: PointerEvent) => {
+      this.pointerEl = e.target instanceof Element ? e.target : null;
+      this.syncPointerCursor();
+    }, { capture: true });
     this.on(window, "contextmenu", trackCursor, { capture: true });
     // Ctrl held while a command is given sends it to the ACTIVE SUB-GROUP only
     // (`UI\HelpStrings.txt`: "Send action to currently active subgroup only."). Read off every
@@ -24023,6 +24060,12 @@ function standSequence(seqs: Array<{ name: string }>): number {
 }
 
 // Quaternion for a rotation `angle` about +Z (WC3 units are Z-up), into `out`.
+/** Do two files hold the same bytes? */
+function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  if (a === b) return true;
+  return !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 /**
  * Position key for `treeFogRadius`. The sim tree and its rendered doodad are seeded
  * from the same war3map.doo record, so rounding to a whole world unit matches them
