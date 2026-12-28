@@ -153,6 +153,13 @@ bright block standing in the grey (Founders of the North). Its model is flagged 
 `sd.frag` then gives it `cliffs.frag`'s wall fit, the terrain's day/night light and the fog mask, per
 fragment. `mapViewer.fogSpawnedInstances` leaves them alone for the same reason.
 
+Its BORDER is its own as well. The caves are CITY pieces, whose edge drops square, and a map may set one
+in NATURAL cliffs, whose pieces turn the corner early; between the two profiles was a hole at the lip and
+another at the foot, on both sides of the mouth (Founders of the North's dungeon exit, `YCc3`). A border
+vertex now goes to the nearest vertex of the cliff piece beside it (`ow3CliffSeams`), within 32 units;
+where the two styles agree that is where it already is. Closing it is ours: whether the original shows
+the same hole has not been checked.
+
 ## Glue-screen lighting (issue #105)
 
 The main menu and the campaign backdrops are 3D scenes, and **every glue model carries its own

@@ -950,5 +950,47 @@ console.log("picking its own target: bodies before buildings");
   check("…an ordered one is 'attack'", current(w2, 1) === 851983);
 }
 
+// ── Shot at from behind an obstacle, a unit goes round it ONE way. Return fire used to take every
+// arrow for a reason to turn on whoever loosed it, so two shooters behind a rock had Kobold
+// Kingdom's hero setting off for one end of it and then the other until he died.
+console.log("two shooters behind an obstacle");
+{
+  const BOW = (every = 0.9) => ({ ...WEAPON(), ranged: true, range: 800, baseRange: 800, cooldown: every, baseCooldown: every, missileSpeed: 900, missileArt: "x" });
+  for (const order of ["idle", "attackmove"]) {
+    const flags = new Uint8Array(W * H);
+    for (let cx = 34; cx < 60; cx++) for (let cy = 46; cy < 50; cy++) flags[cy * W + cx] = PathingFlag.Unwalkable;
+    const w = new SimWorld(new PathingGrid({ width: W, height: H, flags }, [0, 0]), 1);
+    const hero = addUnit(w, 1, 0, 1500, 1380, { speed: 200 });
+    addUnit(w, 2, 1, 1240, 1720, { speed: 0, weapons: [BOW(1.3)] });
+    addUnit(w, 3, 1, 1770, 1720, { speed: 0, weapons: [BOW(1.7)] });
+    if (order === "attackmove") w.issueOrder(1, { kind: "attackmove", x: 1500, y: 1900 });
+    let turns = 0, dir = 0, from = hero.x, t = 0;
+    while (t < 20 && !hero.inCombat) {
+      run(w, 0.25);
+      t += 0.25;
+      // South of the wall only: rounding its corner is a turn of its own.
+      const dx = hero.y < 46 * 32 ? hero.x - from : 0;
+      from = hero.x;
+      if (Math.abs(dx) < 8) continue;
+      if (dir && Math.sign(dx) !== dir) turns++;
+      dir = Math.sign(dx);
+    }
+    check(`${order}: gets to one of them (${t} s)`, hero.inCombat && t < 8);
+    check(`…without turning back on the way (${turns})`, turns === 0);
+  }
+
+  // What return fire is for still holds: an enemy with open ground to it, nearer than the one behind the wall.
+  const flags = new Uint8Array(W * H);
+  for (let cx = 34; cx < 60; cx++) for (let cy = 46; cy < 50; cy++) flags[cy * W + cx] = PathingFlag.Unwalkable;
+  const w = new SimWorld(new PathingGrid({ width: W, height: H, flags }, [0, 0]), 1);
+  const hero = addUnit(w, 1, 0, 1500, 1380);
+  addUnit(w, 2, 1, 1500, 1720, { speed: 0, weapons: [BOW()] });
+  run(w, 0.5);
+  check("on its way to the one behind the wall", hero.targetId === 2);
+  addUnit(w, 3, 1, 1500, 1230, { speed: 0, weapons: [BOW()] });
+  run(w, 1.5);
+  check("…a nearer one in the open shoots it: it turns on that", hero.targetId === 3);
+}
+
 console.log(failures === 0 ? "\nattack-order: all checks passed" : `\nattack-order: ${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

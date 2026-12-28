@@ -5647,7 +5647,7 @@ index 438d3906c45a40dbd929eea9918d6c749c6e43f2..03b0be952275e0bb8a5775aa19edcea4
          this.row = row;
      }
 diff --git a/dist/cjs/viewer/handlers/w3x/map.js b/dist/cjs/viewer/handlers/w3x/map.js
-index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d1c4eef03 100644
+index e4c8ea760e92653ef6423bd34f9111d0b062a901..9b76d76b94e49ab5b24470e0cbaa4f205db11a17 100644
 --- a/dist/cjs/viewer/handlers/w3x/map.js
 +++ b/dist/cjs/viewer/handlers/w3x/map.js
 @@ -11,17 +11,54 @@ const variations_1 = require("./variations");
@@ -6086,7 +6086,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
          this.waterBuffer = gl.createBuffer();
          gl.bindBuffer(gl.ARRAY_BUFFER, this.waterBuffer);
          gl.bufferData(gl.ARRAY_BUFFER, waterFlags, gl.STATIC_DRAW);
-@@ -315,6 +550,166 @@ class War3MapViewerMap {
+@@ -315,6 +550,259 @@ class War3MapViewerMap {
          this.cliffModels = await Promise.all(cliffPromisesForReal);
          this.cliffsReady = true;
      }
@@ -6202,14 +6202,48 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
 +                if (cliffTexture === 15) {
 +                    cliffTexture = 1;
 +                }
++                // Meet the cliffs either side. The footprint's border is the doodad's own profile -- a
++                // CITY cave drops square, (0,256) (0,128) (0,0) -- and a map may set one in NATURAL
++                // cliffs, whose pieces turn the corner early: (-17,238) (0,128) (0,17). What is between
++                // the two is a hole, a black spike at the lip and another at the foot. So a border
++                // vertex goes to the nearest vertex of the piece next door; where the two styles
++                // agree (every stock pairing) that is where it already is.
++                const seams = await this.ow3CliffSeams(tileX, tileY, w, h, base, centerX, centerY, centerOffset);
++                const meet = (x, y, z) => {
++                    let best = null;
++                    let bestDistance = 32;
++                    for (const seam of seams) {
++                        if (Math.abs((seam.axis ? y : x) - seam.at) > 1) {
++                            continue;
++                        }
++                        const along = seam.axis ? x : y;
++                        if (along < seam.from - 1 || along > seam.to + 1) {
++                            continue;
++                        }
++                        for (const point of seam.points) {
++                            const distance = Math.hypot(point[0] - x, point[1] - y, point[2] - z);
++                            if (distance < bestDistance) {
++                                best = point;
++                                bestDistance = distance;
++                            }
++                        }
++                    }
++                    return best;
++                };
 +                // Bend a COPY of the mesh onto the ground (the parsed arrays may view the file).
 +                const lo = [Infinity, Infinity, Infinity];
 +                const hi = [-Infinity, -Infinity, -Infinity];
 +                for (const geoset of model.geosets) {
 +                    const vertices = new Float32Array(geoset.vertices);
 +                    for (let i = 0; i < vertices.length; i += 3) {
-+                        const x = vertices[i];
-+                        const y = vertices[i + 1];
++                        let x = vertices[i];
++                        let y = vertices[i + 1];
++                        const met = seams.length ? meet(x * cos - y * sin, x * sin + y * cos, vertices[i + 2]) : null;
++                        if (met) {
++                            vertices[i] = x = met[0] * cos + met[1] * sin;
++                            vertices[i + 1] = y = met[1] * cos - met[0] * sin;
++                            vertices[i + 2] = met[2];
++                        }
 +                        vertices[i + 2] += ((base - 2) + groundAt(centerX + x * cos - y * sin, centerY + x * sin + y * cos)) * 128;
 +                        for (let k = 0; k < 3; k++) {
 +                            lo[k] = Math.min(lo[k], vertices[i + k]);
@@ -6250,10 +6284,69 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
 +        await Promise.all(placed);
 +        return tiles;
 +    }
++    /**
++     * OpenWar3: the sides of a cliff doodad's footprint that another cliff piece stands against,
++     * and that piece's own vertices along each -- in the doodad's TURNED model space, z above its
++     * base layer (ow3PlaceCliffDoodads). `axis` 1 is a side of constant y, 0 one of constant x.
++     */
++    async ow3CliffSeams(tileX, tileY, w, h, base, centerX, centerY, centerOffset) {
++        const corners = this.corners;
++        const sides = [];
++        for (let x = tileX; x < tileX + w; x++) {
++            sides.push([x, tileY - 1, 1, tileY], [x, tileY + h, 1, tileY + h]);
++        }
++        for (let y = tileY; y < tileY + h; y++) {
++            sides.push([tileX - 1, y, 0, tileX], [tileX + w, y, 0, tileX + w]);
++        }
++        const seams = await Promise.all(sides.map(async ([x, y, axis, line]) => {
++            if (x < 0 || y < 0 || x >= this.columns || y >= this.rows || !this.isCliff(x, y)) {
++                return null;
++            }
++            const bl = corners[y][x];
++            const br = corners[y][x + 1];
++            const tl = corners[y + 1][x];
++            const tr = corners[y + 1][x + 1];
++            if (bl.ramp || br.ramp || tl.ramp || tr.ramp) {
++                return null; // a ramp's own pieces, or drawn ground
++            }
++            const low = Math.min(bl.layerHeight, br.layerHeight, tl.layerHeight, tr.layerHeight);
++            const name = this.cliffFileName(bl.layerHeight, br.layerHeight, tl.layerHeight, tr.layerHeight, low);
++            const cliffRow = this.cliffTilesets[bl.cliffTexture === 15 ? 1 : bl.cliffTexture];
++            if (!cliffRow) {
++                return null;
++            }
++            const dir = cliffRow.string('cliffModelDir');
++            const path = `Doodads\\Terrain\\${dir}\\${dir}${name}${(0, variations_1.default)(dir, name, bl.cliffVariation)}.mdx`;
++            const buffer = (await this.viewer.loadBaseFile(path, 'arrayBuffer'))?.data;
++            if (!buffer) {
++                return null;
++            }
++            const model = new model_1.default();
++            model.load(buffer);
++            // A cliff piece is anchored on its tile's bottom RIGHT corner.
++            const dx = (x + 1) * 128 + centerOffset[0] - centerX;
++            const dy = y * 128 + centerOffset[1] - centerY;
++            const dz = (low - base) * 128;
++            const at = line * 128 + centerOffset[axis] - (axis ? centerY : centerX);
++            const points = [];
++            for (const geoset of model.geosets) {
++                const vertices = geoset.vertices;
++                for (let i = 0; i < vertices.length; i += 3) {
++                    const point = [vertices[i] + dx, vertices[i + 1] + dy, vertices[i + 2] + dz];
++                    if (Math.abs(point[axis] - at) < 1) {
++                        points.push(point);
++                    }
++                }
++            }
++            const from = axis ? dx - 128 : dy;
++            return { axis, at, from, to: from + 128, points };
++        }));
++        return seams.filter((seam) => seam && seam.points.length);
++    }
      loadDoodadsAndDestructibles() {
          const mpqFile = this.map.get('war3map.doo');
          if (!mpqFile) {
-@@ -354,11 +749,34 @@ class War3MapViewerMap {
+@@ -354,11 +842,34 @@ class War3MapViewerMap {
                              promise = this.load(mpqFile.name);
                          }
                          else {
@@ -6290,7 +6383,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
                              }
                          });
                      }
-@@ -371,32 +789,8 @@ class War3MapViewerMap {
+@@ -371,32 +882,8 @@ class War3MapViewerMap {
                  console.warn(`Failed to load doodad/destructible ID ${doodad.id}: ${e}`);
              }
          }
@@ -6325,7 +6418,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
          this.doodadsReady = true;
          this.anyReady = true;
      }
-@@ -459,10 +853,6 @@ class War3MapViewerMap {
+@@ -459,10 +946,6 @@ class War3MapViewerMap {
       */
      update() {
          if (this.anyReady) {
@@ -6336,7 +6429,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
              for (const doodad of this.doodads) {
                  doodad.update();
              }
-@@ -471,6 +861,14 @@ class War3MapViewerMap {
+@@ -471,6 +954,14 @@ class War3MapViewerMap {
              }
          }
      }
@@ -6351,7 +6444,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
      /**
       * Render the map.
       */
-@@ -485,6 +883,31 @@ class War3MapViewerMap {
+@@ -485,6 +976,31 @@ class War3MapViewerMap {
              worldScene.renderTranslucent();
          }
      }
@@ -6383,7 +6476,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
      renderGround() {
          if (this.terrainReady) {
              const gl = this.viewer.gl;
-@@ -503,6 +926,8 @@ class War3MapViewerMap {
+@@ -503,6 +1019,8 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -6392,7 +6485,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
              gl.uniform2fv(uniforms['u_offset'], this.centerOffset);
              gl.uniform2f(uniforms['u_size'], this.columns, this.rows);
              gl.uniform1i(uniforms['u_heightMap'], 15);
-@@ -527,15 +952,32 @@ class War3MapViewerMap {
+@@ -527,15 +1045,32 @@ class War3MapViewerMap {
                  gl.uniform1i(uniforms[`u_tilesets[${i}]`], i);
                  webgl.bindTexture(tilesetTextures[i], i);
              }
@@ -6432,7 +6525,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
              }
              instancedArrays.vertexAttribDivisorANGLE(texturesAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(variationsAttrib, 0);
-@@ -558,11 +1000,19 @@ class War3MapViewerMap {
+@@ -558,11 +1093,19 @@ class War3MapViewerMap {
              gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
              webgl.useShader(shader);
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -6452,7 +6545,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
              gl.uniform1f(uniforms['u_offsetHeight'], this.waterHeightOffset);
              gl.uniform4fv(uniforms['u_maxDeepColor'], this.maxDeepColor);
              gl.uniform4fv(uniforms['u_minDeepColor'], this.minDeepColor);
-@@ -582,7 +1032,14 @@ class War3MapViewerMap {
+@@ -582,7 +1125,14 @@ class War3MapViewerMap {
              gl.vertexAttribPointer(isWaterAttrib, 1, gl.UNSIGNED_BYTE, false, 1, 0);
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 1);
              gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.faceBuffer);
@@ -6468,7 +6561,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
              instancedArrays.vertexAttribDivisorANGLE(isWaterAttrib, 0);
              instancedArrays.vertexAttribDivisorANGLE(instanceAttrib, 0);
          }
-@@ -599,19 +1056,40 @@ class War3MapViewerMap {
+@@ -599,19 +1149,40 @@ class War3MapViewerMap {
              gl.disable(gl.BLEND);
              shader.use();
              gl.uniformMatrix4fv(uniforms['u_VP'], false, this.worldScene.camera.viewProjectionMatrix);
@@ -6510,7 +6603,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
              // Set instanced attributes.
              if (!vertexArrayObject) {
                  instancedArrays.vertexAttribDivisorANGLE(attribs['a_instancePosition'], 1);
-@@ -671,6 +1149,86 @@ class War3MapViewerMap {
+@@ -671,6 +1242,86 @@ class War3MapViewerMap {
          const topRight = corners[row + 1][column + 1].layerHeight;
          return bottomLeft !== bottomRight || bottomLeft !== topLeft || bottomLeft !== topRight;
      }
@@ -6597,7 +6690,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
      /**
       * Is the tile at the given column and row water?
       */
-@@ -692,6 +1250,108 @@ class War3MapViewerMap {
+@@ -692,6 +1343,108 @@ class War3MapViewerMap {
          }
          return 0;
      }
@@ -6706,7 +6799,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
      /**
       * Get the ground texture of a corner, whether it's normal ground, a cliff, or a blighted corner.
       */
-@@ -699,11 +1359,20 @@ class War3MapViewerMap {
+@@ -699,11 +1452,20 @@ class War3MapViewerMap {
          const corners = this.corners;
          const columns = this.columns;
          const rows = this.rows;
@@ -6730,7 +6823,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
                          if (texture === 15) {
                              texture = 1;
                          }
-@@ -712,7 +1381,6 @@ class War3MapViewerMap {
+@@ -712,7 +1474,6 @@ class War3MapViewerMap {
                  }
              }
          }
@@ -6738,7 +6831,7 @@ index e4c8ea760e92653ef6423bd34f9111d0b062a901..2f1744cf8a02dc07ec73baac333b1b6d
          // Is this corner blighted?
          if (corner.blight) {
              return this.blightTextureIndex;
-@@ -730,17 +1398,37 @@ class War3MapViewerMap {
+@@ -730,17 +1491,37 @@ class War3MapViewerMap {
      applyModificationTable(dataMap, metadataMap, modificationTable) {
          for (const modificationObject of modificationTable.objects) {
              let row;
@@ -7357,7 +7450,7 @@ index 74089bf8fb4d32100e966646a1447b350b850c58..f861574df1c82d96c15778ba67dc48ea
          if (this.parent) {
              const children = this.parent.children;
 diff --git a/dist/cjs/viewer/scene.js b/dist/cjs/viewer/scene.js
-index afd956b8a078be77190d840a7fe5cb4d2c76797a..d3e9bf469504b9a2c7212082c983c3fb2384ef24 100644
+index afd956b8a078be77190d840a7fe5cb4d2c76797a..6fea0af0d67dc7f78abebe0186fcdef2ebe9975a 100644
 --- a/dist/cjs/viewer/scene.js
 +++ b/dist/cjs/viewer/scene.js
 @@ -4,6 +4,8 @@ const gl_matrix_1 = require("gl-matrix");

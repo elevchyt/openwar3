@@ -77,12 +77,22 @@ export function registerItemNatives(rt: Runtime): void {
   def(rt, "CreateItem", (c, a) => createItem(c, asInt(a[0]), asNum(a[1]), asNum(a[2])));
   def(rt, "RemoveItem", (c, a) => {
     const it = item(c, a[0]);
+    if (it) it.removed = true;
     if (it && it.simId >= 0) c.rt.hooks?.removeItem?.(it.simId);
     return JNULL;
   });
 
   // --- item queries (live through the bridge; the handle's fields are the fallback) ---
-  def(rt, "GetItemTypeId", (c, a) => jInt(rawcodeToInt(item(c, a[0])?.typeId ?? "")));
+  //
+  // A REMOVED item is no type at all, from the call on. Founders of the North's item sets are
+  // written on it: picking up the last piece runs the set's trigger, which removes all three
+  // pieces and adds the finished armour, and THEN the "one set of footwear" trigger, on the same
+  // pickup, whose list names the pieces and the finished armour alike and whose first question is
+  // `GetItemTypeId(GetManipulatedItem())`. Answered with the boots the map had just removed, every
+  // completed set scolded its owner for wearing two pairs. (Only RemoveItem: a powerup is consumed
+  // BY its pickup, and that event still has to say what it was.)
+  const typeOf = (it: JassItem | undefined): string => (it && !it.removed ? it.typeId : "");
+  def(rt, "GetItemTypeId", (c, a) => jInt(rawcodeToInt(typeOf(item(c, a[0])))));
   // A CARRIED item answers where it last lay, not where its carrier is (HeldItem.lastX —
   // Hive "Game & Editor — Facts Megathread" fact 27, measured on Reforged 3.0.x).
   def(rt, "GetItemX", (c, a) => {
@@ -127,7 +137,7 @@ export function registerItemNatives(rt: Runtime): void {
   const typeInfo = (c: NativeCtx, typeId: string) => c.rt.hooks?.itemTypeInfo?.(typeId) ?? null;
   const ofItem = (c: NativeCtx, v: JassValue) => {
     const it = item(c, v);
-    return it ? typeInfo(c, it.typeId) : null;
+    return it ? typeInfo(c, typeOf(it)) : null;
   };
   def(rt, "GetItemName", (c, a) => jStr(ofItem(c, a[0])?.name ?? ""));
   def(rt, "GetItemLevel", (c, a) => jInt(ofItem(c, a[0])?.level ?? 0));

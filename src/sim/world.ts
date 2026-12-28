@@ -5762,6 +5762,15 @@ export class SimWorld {
    * ATTACK is the ATTACKER'S OWN grant and nobody else's, because the matrix is directed.
    */
   passivePlayers: (ownerA: number, ownerB: number) => boolean | null = () => null;
+  /**
+   * Does `ownerA` let `ownerB`'s heroes learn from its kills? (ALLIANCE_SHARED_XP, granted BY A.)
+   *
+   * A setting of its own beside PASSIVE, and only the "ally" states write the two together
+   * (Blizzard.j's SetPlayerAllianceStateAllyBJ): `bj_ALLIANCE_NEUTRAL`, or a map's own
+   * `SetPlayerAllianceBJ(p, ALLIANCE_PASSIVE, …)`, is peace without it. Null with no matrix
+   * installed, where allies share. See awardKillXp.
+   */
+  xpSharedWith: (ownerA: number, ownerB: number) => boolean | null = () => null;
   /** Has the map's SCRIPT written `ownerA`'s PASSIVE toward `ownerB` (AllianceTable.passiveWritten)?
    *  False with no matrix. What lets a default the engine keeps for one of its own players —
    *  Neutral Passive is everybody's ally — give way to a script that says otherwise. */
@@ -23929,10 +23938,18 @@ export class SimWorld {
     const drains = !!miscGame("MaxLevelHeroesDrainExp");
     const sharer = (h: SimUnit): boolean =>
       h.isHero && !h.isIllusion && !h.hexed && h.hp > 0 && (drains || h.level < MAX_HERO_LEVEL());
+    // The killer's own heroes, and those of the players it SHARES EXPERIENCE with — which is not
+    // everyone it is at peace with. Founders of the North writes `ALLIANCE_PASSIVE` between its
+    // players and Player(15), whose townsfolk are HERO types, and never ALLIANCE_SHARED_XP: read
+    // as "allied", a rabbit killed by the gate was split among every villager in range.
+    const learns = (h: SimUnit, from: SimUnit): boolean => {
+      const giver = jassOwnerOf(from), taker = jassOwnerOf(h);
+      return giver === taker || (this.xpSharedWith(giver, taker) ?? this.allied(h, from));
+    };
     const eligible: SimUnit[] = [];
     for (const h of this.units.values()) {
       if (!sharer(h) || this.allied(h, victim)) continue;
-      if (killer && !this.allied(h, killer)) continue; // only the killer's side
+      if (killer && !learns(h, killer)) continue; // only the killer's side
       if (Math.hypot(h.x - victim.x, h.y - victim.y) <= XP_SHARE_RANGE()) eligible.push(h);
     }
     if (!eligible.length && miscGame("GlobalExperience")) {
@@ -23940,7 +23957,7 @@ export class SimWorld {
       // kill with no hero near it pays nobody) — award to ALL the killer's heroes
       // regardless of distance (still split among them, no per-distance loss).
       for (const h of this.units.values()) {
-        if (sharer(h) && killer && this.allied(h, killer)) eligible.push(h);
+        if (sharer(h) && killer && learns(h, killer)) eligible.push(h);
       }
     }
     if (!eligible.length) return;
@@ -35533,6 +35550,7 @@ export class SimWorld {
     // stepping back out of the strike band left it walking, and whoever re-entered the camp and
     // struck it in that moment took the camp's whole attention (issue #171). Its focus is
     // `creepHoldsFocus`'s to end, the same rule as tickCreep's re-pick.
+    // Nor is a PLAYER's unit on its way round an obstacle to the enemy it picked (closingIn).
     const attacker = this.units.get(attackerId);
     const focusing = (u: SimUnit): boolean => {
       const cur = u.targetId !== null ? this.units.get(u.targetId) : undefined;
@@ -35540,7 +35558,7 @@ export class SimWorld {
     };
     const notFighting =
       target.order === "idle" ||
-      (target.order === "attack" && !target.inCombat && !target.attackOrdered && !(target.isCreep && focusing(target)));
+      (target.order === "attack" && !target.inCombat && !target.attackOrdered && !(target.isCreep ? focusing(target) : this.closingIn(target, attacker)));
     // A unit under an invisibility effect never returns fire either — the same reason it
     // never picks its own fights in acquireRange. Retaliation reaches issueAttack directly,
     // so it would otherwise be the one automatic path that could give a wind-walking hero
@@ -35585,6 +35603,35 @@ export class SimWorld {
         }
       }
     }
+  }
+
+  /**
+   * Is `u` walking to the enemy it picked, with nothing better about whoever just hit it?
+   *
+   * Return fire turns a unit that cannot get at its target onto the one hurting it (`provoke`,
+   * issue #24), on the ground that a unit landing blows is beside us. A SHOOTER is not. Two of them
+   * behind a rock, and every arrow or spell sent the walker at whoever had sent it: Kobold Kingdom's
+   * hero set off round one end of the rock, was hit, turned back for the other end, was hit again,
+   * and died between the two. So a walk that is getting somewhere is finished, unless the striker is
+   * the easier one (easierThan). A building or an unarmed body is still dropped for whoever shoots.
+   */
+  private closingIn(u: SimUnit, striker: SimUnit | undefined): boolean {
+    const cur = u.targetId !== null ? this.units.get(u.targetId) : undefined;
+    if (!cur || cur.hp <= 0 || cur.building || !cur.weapon || !this.hostile(u, cur)) return false;
+    if (!u.moving || u.gaveUp || u.attackStalls > 0 || u.waitT > 0) return false; // held up: take what comes
+    return !striker || !this.easierThan(u, striker, cur);
+  }
+
+  /** Is `t` worth leaving a walk at `cur` for? Nearer by a margin, and really so: in weapon reach
+   *  already, or with open ground all the way. The straight-line distance to an enemy on the far
+   *  side of a wall says nothing about the walk, and it changes with every step taken along it. */
+  private easierThan(u: SimUnit, t: SimUnit, cur: SimUnit): boolean {
+    const gap = Math.hypot(t.x - u.x, t.y - u.y) - u.radius - t.radius;
+    if (gap >= Math.hypot(cur.x - u.x, cur.y - u.y) - u.radius - cur.radius - ATTACK_LEASH) return false;
+    const w = this.weaponVs(u, t);
+    if (!w) return false;
+    if (gap <= w.range && !this.meleeApart(u, t, w)) return true;
+    return this.clearLineTo(u.x, u.y, t.x, t.y, 0, 0, 0, false, pathDomain(u));
   }
 
   /**

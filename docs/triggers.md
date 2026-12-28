@@ -932,6 +932,8 @@ death — and `Runtime.itemForSim` interns one handle per entity, exactly as `un
   the item may be gone by the time the event is drained — yet `GetItemTypeId(GetManipulatedItem())`, the
   line every "what did they pick up?" trigger opens with, must still work. Same problem, same answer as
   `GetDyingUnit`'s corpse.
+  An item the SCRIPT removed (`RemoveItem`) is the other case: its handle has no type from that call on, so a
+  second trigger on the same pickup sees 0. Founders of the North's item sets are written on it.
 - **Pre-placed items are now REAL items.** A map's items live in its **script** (`main()` →
   `CreateAllItems()` → `CreateItem`), and `war3mapUnits.doo` carries them too — the viewer rendered those
   as static scenery (its unit table is UnitData + UnitUI + **ItemData**), which is why a pre-placed item
@@ -1388,6 +1390,11 @@ endfunction
 > functions. So the stub **shadowed Blizzard's own code** and silently swallowed the entire GUI alliance surface (the
 > whole *"Player - Make X treat Y as an Ally"* family is nothing but that BJ fanning out into `SetPlayerAlliance`).
 > Never register a `…BJ` name as a native unless you mean to replace blizzard.j's version of it.
+
+**Shared experience is its own setting.** Whose heroes learn from a kill is ALLIANCE_SHARED_XP, never the peace
+between two players (`SimWorld.xpSharedWith`): the GUI's "Ally" writes both, a script that writes PASSIVE alone has
+only told them not to fight. Founders of the North's villagers are Neutral Passive HEROES at peace with the
+players, and they were taking a share of every rabbit.
 
 ### The two fogs — and they are not the same thing
 

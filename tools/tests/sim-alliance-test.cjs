@@ -295,5 +295,37 @@ console.log("\nNeutral Passive is at peace with everybody until the SCRIPT write
   check("…never touching the player", armed.hero.hp === armed.hero.maxHp || armed.guard.targetId !== armed.hero.id);
 }
 
+// EXPERIENCE is a setting of its own (ALLIANCE_SHARED_XP). Founders of the North makes its players
+// and Player(15) — the townsfolk, hero types — PASSIVE both ways and grants nothing else, so a
+// rabbit is the hunter's alone; the "ally" state writes SHARED_XP beside PASSIVE, and then it is split.
+console.log("\nexperience goes to whom the killer shares it with, not to everyone at peace");
+{
+  const hunt = (grant, neutral = false) => {
+    const w = new SimWorld(grid());
+    const m = withMatrix(w);
+    w.passiveWritten = (a, b) => m.passiveWritten(a, b);
+    w.xpSharedWith = (a, b) => m.get(a, b, AllianceType.SharedXp);
+    const other = neutral ? 15 : 1;
+    m.set(0, other, AllianceType.Passive, true);
+    m.set(other, 0, AllianceType.Passive, true);
+    grant(m, other);
+    const hero = { isHero: true, level: 1, xp: 0 };
+    const mine = addUnit(w, 1, 0, 0, 1000, 1000, hero);
+    const town = addUnit(w, 2, neutral ? -1 : 1, neutral ? -2 : 1, 1100, 1000, { ...hero, neutralPassive: neutral });
+    for (const h of [mine, town]) { h.isHero = true; h.level = 1; h.xp = 0; }
+    const prey = addUnit(w, 3, -1, -1, 1050, 1000, { level: 1 });
+    prey.level = 1;
+    w.kill(prey, mine.id);
+    return [mine.xp, town.xp];
+  };
+  const [alone] = hunt(() => {});
+  check(`peace alone shares nothing (${hunt(() => {})})`, alone > 0 && hunt(() => {})[1] === 0);
+  check(`…nor with the townsfolk of Neutral Passive (${hunt(() => {}, true)})`, hunt(() => {}, true)[0] === alone && hunt(() => {}, true)[1] === 0);
+  const shared = hunt((m, o) => m.set(0, o, AllianceType.SharedXp, true));
+  check(`SHARED_XP granted by the killer splits it (${shared})`, shared[0] < alone && shared[0] > 0 && shared[1] === shared[0]);
+  const back = hunt((m, o) => m.set(o, 0, AllianceType.SharedXp, true));
+  check(`…and it is the KILLER'S grant that counts (${back})`, back[0] === alone && back[1] === 0);
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nalliances: all checks passed");
 process.exit(failures ? 1 : 0);

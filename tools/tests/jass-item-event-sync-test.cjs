@@ -76,6 +76,8 @@ globals
     integer saleBuyer = 0
     integer saleOwner = -1
     integer acquirer = 0
+    integer setSaw = 0
+    integer nextSaw = -1
 endglobals
 function OnPickup takes nothing returns nothing
     set picked = picked + 1
@@ -111,6 +113,23 @@ function SetupSale takes nothing returns nothing
     set t = CreateTrigger()
     call TriggerRegisterPlayerUnitEvent(t, Player(1), EVENT_PLAYER_UNIT_PICKUP_ITEM, null)
     call TriggerAddAction(t, function OnAcquire)
+endfunction
+// …and its item sets: the pickup that completes one removes the piece it was about, and the next
+// trigger on the same pickup asks what that piece is.
+function OnSet takes nothing returns nothing
+    set setSaw = GetItemTypeId(GetManipulatedItem())
+    call RemoveItem(GetManipulatedItem())
+endfunction
+function OnFootwear takes nothing returns nothing
+    set nextSaw = GetItemTypeId(GetManipulatedItem())
+endfunction
+function SetupSet takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    call TriggerRegisterPlayerUnitEvent(t, Player(1), EVENT_PLAYER_UNIT_PICKUP_ITEM, null)
+    call TriggerAddAction(t, function OnSet)
+    set t = CreateTrigger()
+    call TriggerRegisterPlayerUnitEvent(t, Player(1), EVENT_PLAYER_UNIT_PICKUP_ITEM, null)
+    call TriggerAddAction(t, function OnFootwear)
 endfunction
 function AddThenLook takes nothing returns nothing
     call UnitAddItem(hero, CreateItem('I003', 0, 0))
@@ -177,6 +196,12 @@ check('…filed under the shop\'s owner', g('saleOwner'), 14);
 check('GetBuyingUnit is the hero', g('saleBuyer'), id4('Hpal'));
 check('RemoveUnit(GetTriggerUnit()) takes the chest, and the hero stays', removed, [77]);
 check('the buyer\'s own "acquires an item" is still the hero\'s', g('acquirer'), id4('Hpal'));
+
+console.log('\na removed item has no type');
+interp.callFunction('SetupSet', []);
+const boots = { id: hooks.createItem('I066'), typeId: 'I066', charges: 0 };
+interp.pumpItemEvents([{ unit: unit(21), item: boots, phase: 'pickup' }]);
+check('the set\'s trigger knew the boots, the next one on the same pickup asks about nothing', [g('setSaw'), g('nextSaw')], [id4('I066'), 0]);
 
 console.log(failures ? `\n${failures} FAILED` : '\nall item-event checks passed');
 process.exit(failures ? 1 : 0);
