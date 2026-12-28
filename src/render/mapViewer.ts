@@ -15051,6 +15051,7 @@ export class MapViewerScene {
     line = saidLine(line);
     this.chatHistory.push(line);
     if (this.chatHistory.length > MapViewerScene.CHAT_HISTORY_MAX) this.chatHistory.shift();
+    this.chatDialog?.refresh(); // the panel may be open: Enter talks over it
     // Chat has a display of ITS OWN (the engine's CChatDisplay / ORIGIN_FRAME_CHAT_MSG), not
     // the message area the trigger text uses — a line of chat must never shove the map's own
     // messages up the screen. It expires the same way: WC3 holds it a while, then lets it go.
@@ -20883,6 +20884,7 @@ export class MapViewerScene {
       this.syncCustomKeys();
       this.tickSuspend();
       this.syncPauseUi();
+      if (anyModalOpen()) this.emptyHand();
       // …and scaled by the Game Speed, so a clip plays at the rate the sim under it walks.
       const wdt = this.paused ? 0 : dt * this.speedRate;
       perfLog.begin("ui.camera");
@@ -23459,6 +23461,28 @@ export class MapViewerScene {
     this.dragging = false;
     this.moved = false;
     this.hideSelectBox();
+  }
+
+  /**
+   * A dialog has the mouse: whatever it was doing in the world is called off (the developer's
+   * request). The carried item goes back to its pocket, and an aimed spell, an armed order, a
+   * building on the cursor, a selection box and a middle-button pan all end with nothing ordered,
+   * so the dialog is clicked with the plain cursor and nothing is still armed when it closes.
+   *
+   * Asked every frame of what is on screen (ui/modal.ts) rather than hooked onto each panel's
+   * `show`, so a new dialog needs nothing registered, whoever raised it: the player's F10, the
+   * map's script or the host of a LAN game.
+   */
+  private emptyHand(): void {
+    if (this.dragging) this.cancelDrag();
+    this.midPanning = false;
+    if (this.devPlace) {
+      const { onCancel } = this.devPlace;
+      this.devPlace = null;
+      onCancel();
+    }
+    if (this.placement) this.cancelPlacement();
+    if (this.rts?.cancelAim()) this.hud?.clearOrderMode();
   }
 
   /** Read what is under the pointer again, off the world and the camera this frame draws. A hover

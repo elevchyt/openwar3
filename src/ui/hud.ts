@@ -29,7 +29,7 @@ import { setGameTip } from "./gameTip";
 import { HERO_LEVEL_FX_OVERHANG, HeroLevelFx } from "./heroLevelFx";
 import { MODAL_FX_OVERHANG, ModalButtonFx } from "./modalButtonFx";
 import { QuestButtonFx } from "./questButtonFx";
-import { anyModalOpen } from "./modal";
+import { anyModalOpen, glueModalOpen } from "./modal";
 import { ObserverHud, OBS, clock as matchClockText, type ObserverSeat } from "./observerHud";
 import { REPLAY_SPEEDS } from "./replayPanel";
 import { clickBeforeTouch, touchControlsOn } from "./touchControls";
@@ -1814,12 +1814,16 @@ export class GameHud {
       this.buildCheatPanel(),
       this.buildMessageLog(),
       this.buildChatLog(),
-      this.buildChatBar(),
       this.buildVoice(),
       this.buildErrorLine(),
       this.buildTopMessage(),
     );
-    parent.appendChild(this.root);
+    // The chat line stands over the dialogs (z 6–7), which it may be typed across (`mayTalk`), so
+    // it cannot live in `root`: that is one stacking layer under all of them, and the F10 menu
+    // covered the words as they were typed.
+    this.chatLayer.className = "hud-chat-layer";
+    this.chatLayer.append(this.buildChatBar());
+    parent.append(this.root, this.chatLayer);
     this.applyWidgetSkin();
     // A WATCHER gets the observer HUD in place of the console (issue #168). It adopts the three
     // pieces of the console it keeps — the minimap, the option buttons beside it and the Auto
@@ -1864,6 +1868,7 @@ export class GameHud {
     // and Space itself (ui/fdf/render.ts wireButton) — so Menu, clicked and closed, took the next
     // Enter for itself and opened again in place of the chat line.
     document.addEventListener("mousedown", this.refuseFocus, true);
+    window.addEventListener("keydown", this.onChatKey, true);
     window.addEventListener("keydown", this.onKey);
     // Keyup and blur are NOT gated the way `onKey` is (hidden console, open dialog, typing):
     // whatever swallows the press, a hold that has already begun must always be released.
@@ -1972,6 +1977,7 @@ export class GameHud {
     this.touchAbort?.abort();
     this.observerHud?.dispose();
     this.devTools?.dispose();
+    window.removeEventListener("keydown", this.onChatKey, true);
     window.removeEventListener("keydown", this.onKey);
     document.removeEventListener("mousedown", this.refuseFocus, true);
     window.removeEventListener("keyup", this.onKeyUp);
@@ -1984,6 +1990,7 @@ export class GameHud {
     this.chatTimers.clear();
     clearTimeout(this.errTimer);
     this.root.remove();
+    this.chatLayer.remove();
     // Removing the root is not enough: the skin classes and the art behind them were written
     // to `document.body` / `:root` (see applyTooltipSkin and its neighbours), because the
     // pieces they style — the world-layer hover slab, the floating status bars — are not in
@@ -2013,11 +2020,13 @@ export class GameHud {
   hide(): void {
     this.off = true;
     this.root.classList.add("hud-off");
+    this.chatLayer.hidden = true;
   }
 
   show(): void {
     this.off = false;
     this.root.classList.remove("hud-off");
+    this.chatLayer.hidden = false;
   }
   /** `hide()` is in force: nothing of the HUD but the message column is on screen. */
   private off = false;
@@ -2293,6 +2302,22 @@ export class GameHud {
 
   private onKey = (e: KeyboardEvent): void => {
     if (this.off) return;
+    // TALKING is not a command, so Enter is asked about ahead of every gate below: players chat
+    // through a pause (a map counts on it: Warhammer: Eternal Strife calls PauseGame(true) and
+    // waits for each player to TYPE the race they want) and over an open dialog (`mayTalk`).
+    //
+    // Enter opens the chat entry line to the default audience, Shift+Enter to everyone and
+    // Ctrl+Enter to your allies — the game's own three send keys (UI\HelpStrings.txt:
+    // 'Activate message prompt to "All" players', and GlobalStrings.fdf UPPER_BUTTON_CHAT_UBER,
+    // "SHIFT-ENTER: Send message to Everyone"). The modifiers OVERRIDE the default, which in a
+    // team game is the allies. They are read here rather than left to a modal picker because
+    // that is the binding: there is no "switch target" step in the middle.
+    //
+    // An Enter somebody already answered (a dialog's own focused button) is not a second thing.
+    if (e.key === "Enter") {
+      if (!e.repeat && !e.defaultPrevented && !isTyping(e.target) && this.mayTalk()) this.openChatByKey(e);
+      return;
+    }
     // A cinematic owns the keyboard too. The letterbox usually hides the console (so the line
     // above already caught it), but EnableUserControl(false) and ShowInterface(false) are
     // different natives — a transmission during ordinary play leaves the console up while the
@@ -2302,18 +2327,12 @@ export class GameHud {
     // …and a STOPPED match has no commands to give: control groups and the command card's
     // letters stand down until it is running again. Set by mapViewer.syncPauseUi, and
     // deliberately NOT set for a pause that is only a panel being open — the scrim test below
-    // is what covers those. TALKING is not a command: players chat through a pause, and a map
-    // counts on it (Warhammer: Eternal Strife calls PauseGame(true) and waits for each player to
-    // TYPE the race they want).
-    if (document.body.classList.contains("game-paused")) {
-      if (e.key === "Enter" && !e.repeat && !anyModalOpen() && !isTyping(e.target)) this.openChatByKey(e);
-      return;
-    }
+    // is what covers those.
+    if (document.body.classList.contains("game-paused")) return;
     // So is every other dialog — the Allies and Messaging panels, a script's own, and OpenWar3's
     // own (the update prompt). The two flags above do not cover them (`game-menu-open` is the F10
     // panel's alone, and `game-paused` is deliberately not set for a pause that is only a panel
     // being open); what they ALL put up is a modal scrim, and that is the thing to ask about.
-    // Without this, Enter over an open Messaging panel opens a chat line behind it.
     if (anyModalOpen()) return;
     // Typing into an in-game field is TYPING, not commanding. The Allies dialog's gift
     // boxes are the first of these, and without this every
@@ -2331,13 +2350,6 @@ export class GameHud {
       if (e.key === "Tab") e.preventDefault();
       return;
     }
-    // Enter opens the chat entry line to the default audience, Shift+Enter to everyone and
-    // Ctrl+Enter to your allies — the game's own three send keys (UI\HelpStrings.txt:
-    // 'Activate message prompt to "All" players', and GlobalStrings.fdf UPPER_BUTTON_CHAT_UBER,
-    // "SHIFT-ENTER: Send message to Everyone"). The modifiers OVERRIDE the default, which in a
-    // team game is the allies. They are read here rather than left to a modal picker because
-    // that is the binding: there is no "switch target" step in the middle.
-    if (e.key === "Enter") return this.openChatByKey(e);
     if (e.key === "Tab") {
       e.preventDefault(); // Tab cycles the focused sub-group; Shift+Tab reverses
       this.driver.cycleFocus(e.shiftKey);
@@ -2924,25 +2936,10 @@ export class GameHud {
 
     // The entry line answers its own keys. It has to: the HUD's hotkeys stand down while a
     // field has focus (isTyping), which is the whole point — otherwise every letter typed
-    // would also fire a command-card hotkey.
-    this.chatInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        e.stopPropagation();
-        this.sendChat();
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        this.closeChat();
-      } else if (e.key === "Tab") {
-        // Tab belongs to the entry line while the entry line is up: it switches audience.
-        // Outside it, the same key cycles the selection's sub-group — hence stopPropagation,
-        // and preventDefault so the browser doesn't walk focus to the next element instead.
-        e.preventDefault();
-        e.stopPropagation();
-        this.toggleChatTarget();
-      }
-    });
+    // would also fire a command-card hotkey. `onChatKey` is on the WINDOW, capturing, and not on
+    // the field: the line may be open over a dialog, and every dialog takes its Escape there
+    // (EscMenu.onEscape and its siblings, added when the panel shows, so after this one). Heard
+    // on the field, Escape would have closed the panel and left the line up.
     // An open entry line CANNOT be unfocused. Clicking the map, a command button or anything
     // else does not abandon what was typed — only Escape (throw it away) and Enter (send it)
     // close the line, so a stray click mid-sentence costs nothing. The focus is taken back
@@ -2954,6 +2951,37 @@ export class GameHud {
       }, 0);
     });
     return this.chatBar;
+  }
+
+  private readonly chatLayer = document.createElement("div");
+
+  /** The entry line's own keys, ahead of everything else on the page (see buildChatBar). */
+  private onChatKey = (e: KeyboardEvent): void => {
+    if (e.target !== this.chatInput || this.chatBar.hidden) return;
+    if (e.key === "Enter") this.sendChat();
+    else if (e.key === "Escape") this.closeChat();
+    // Tab belongs to the entry line while the entry line is up: it switches audience. Outside
+    // it, the same key cycles the selection's sub-group — hence the stop, and preventDefault so
+    // the browser doesn't walk focus to the next element instead.
+    else if (e.key === "Tab") this.toggleChatTarget();
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+
+  /**
+   * May the chat line be opened now? A stopped match is no bar, and neither is one of the game's
+   * own dialogs: the F10 menu, Allies, the Quest Log, a script's, "Victory!" (the developer's
+   * request). With a dialog up the script's hold on the console is no bar either, because the
+   * end of a match is exactly that: Blizzard.j calls `EnableUserUI(false)` and raises the dialog,
+   * and that is when everybody says "gg".
+   *
+   * A GLUE box over the match (the hotkey editor, the save-replay prompt, an update) keeps Enter:
+   * it is that box's own key.
+   */
+  private mayTalk(): boolean {
+    if (this.off || glueModalOpen()) return false;
+    return anyModalOpen() || this.driver.controlEnabled();
   }
 
   /**
@@ -3029,7 +3057,7 @@ export class GameHud {
       this.closeChat();
       return null;
     }
-    if (!this.acceptsInput(true) || !this.driver.chatAllowed()) return null;
+    if (!this.mayTalk() || !this.driver.chatAllowed()) return null;
     this.openChat(this.defaultChatTarget());
     return this.chatInput;
   }
@@ -4647,12 +4675,12 @@ export class GameHud {
   // because it is a list of those.
 
   /** May the player give an order through the console now? Every gate `onKey` asks, in one
-   *  place, for the gamepad's actions that have no key to go through `onKey` with. `talking` is
-   *  the chat line's own question, and a stopped match is no bar to that one. */
-  acceptsInput(talking = false): boolean {
+   *  place, for the gamepad's actions that have no key to go through `onKey` with. The chat
+   *  line has its own, wider question (`mayTalk`). */
+  acceptsInput(): boolean {
     if (this.off || !this.driver.controlEnabled()) return false;
     const body = document.body.classList;
-    return !body.contains("game-menu-open") && (talking || !body.contains("game-paused")) && !anyModalOpen();
+    return !body.contains("game-menu-open") && !body.contains("game-paused") && !anyModalOpen();
   }
 
   /** Move the selector one slot, clamped to the card's edges. */

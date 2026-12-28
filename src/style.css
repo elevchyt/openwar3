@@ -832,6 +832,17 @@ html.touch-controls .hud-chatbar {
   top: calc(var(--stage-h) * 80 / 1080);
 }
 
+/* The line's own layer, `.hud`'s box again but over the game's dialogs (6–7): a player may type
+   across one (GameHud.mayTalk). Under the glue boxes (25), which keep Enter for themselves. */
+.hud-chat-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  font-family: var(--game-font);
+}
+.hud-chat-layer[hidden] { display: none; }
+
 /* The chat entry line. WC3 draws this in engine code, not FDF (there is no frame for it), so
    it has no frame to mount and no skin key of its own — but the PROMPT is the game's own
    COLON_MESSAGE_* string and the backdrop is the game's own tooltip art. It takes the pointer
@@ -852,7 +863,6 @@ html.touch-controls .hud-chatbar {
   font-size: var(--font-ChatEditBar); /* MiscUI.txt [FontHeights] ChatEditBar=0.013 */
   line-height: 1;
   text-shadow: 0 1px 2px #000, 0 0 3px #000;
-  z-index: 4;
   /* Placeholder chrome, for a session with no install mounted; the real art replaces it. */
   background: rgba(10, 14, 22, 0.72);
   border: 1px solid var(--border);

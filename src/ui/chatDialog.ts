@@ -67,6 +67,11 @@ export class ChatDialogOverlay {
     this.teardown();
   }
 
+  /** A line was heard while the panel is up: show it. */
+  refresh(): void {
+    if (this.screen) this.fill(this.screen);
+  }
+
   toggle(): boolean {
     if (this.shown) this.hide();
     else this.show();

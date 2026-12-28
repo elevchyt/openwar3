@@ -4507,14 +4507,7 @@ export class RtsController {
     // A right-click DISARMS whatever is being aimed rather than ordering with it — WC3's own
     // rule, and the one the minimap's right-click already follows (minimapClick). The LEFT
     // button is what spends an armed order on a portrait (tryTargetArmedAtHero).
-    if (this.orderMode) {
-      this.orderMode = null;
-      this.armedCast = null;
-      this.armedItem = null;
-      this.armedLoad = null;
-      this.armedUnload = null;
-      return true;
-    }
+    if (this.cancelAim()) return true;
     const hero = this.heroBarUnit(index);
     if (!hero) return false;
     const heroId = hero.id;
@@ -8475,6 +8468,23 @@ export class RtsController {
    * marked, so a stray tap of shift while aiming one is not a cancel.
    */
   private shiftRearmed: RtsController["orderMode"] = null;
+
+  /**
+   * Put away whatever the cursor is holding: an armed order, a spell or an item being aimed, an
+   * item being carried between pockets, a purchaser or passenger pick. Nothing is ordered.
+   * Answers whether there was anything, so the caller can drop the console's highlight.
+   */
+  cancelAim(): boolean {
+    this.shiftRearmed = null;
+    if (!this.orderMode) return false;
+    this.orderMode = null;
+    this.armedCast = null;
+    this.armedItem = null;
+    this.armedLoad = null;
+    this.armedUnload = null;
+    this.armedShopUser = null;
+    return true;
+  }
 
   /**
    * Shift came back up. Disarms the command a shift-click kept armed, if it is still the one

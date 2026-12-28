@@ -92,7 +92,16 @@ dead key can never disagree. Three reasons put a panel on the list:
 through a pause, and a map may be WAITING for it: Warhammer: Eternal Strife calls
 `PauseGame(true)` at 0.01 s and lifts it only when every player has typed the race they want.
 While the HUD's key handler returned at `game-paused`, that map could not be started at all
-(`GameHud.onKey`, and `acceptsInput(true)` for the gamepad's button).
+(`GameHud.mayTalk`, asked by Enter and by the gamepad's button).
+
+**And over a dialog** (the developer's request): the F10 menu, Allies, Chat, the Quest Log, a
+script's own dialog, "Victory!". While the line is open it answers Enter, Escape and Tab ahead of the
+dialog, so Escape puts the line away and leaves the panel up. Only a GLUE box over the match (the
+hotkey editor, the save-replay prompt, an update) keeps Enter for itself.
+
+**A dialog empties the hand.** Whatever the mouse was doing in the world is called off while one is
+up: an item being carried, an aimed spell or order, a building on the cursor, a selection box
+(`MapViewerScene.emptyHand`, asked each frame of `anyModalOpen`). Nothing is ordered by it.
 
 A panel's own key still CLOSES it — `togglePanel` tests that before consulting the list, and a
 panel that is up must never become unclosable — but **no key swaps one modal for another**.
