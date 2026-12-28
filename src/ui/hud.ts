@@ -4609,6 +4609,18 @@ export class GameHud {
     // as the gold came in, a greyed one just unlocked, or nothing at all (a building was
     // cancelled and its buttons vanished — a removed button never fires `pointerleave`, so
     // hiding it here is the only thing that keeps the slab from lingering over the empty slot).
+    //
+    // …and a button may have LANDED under it: a cursor resting on an empty slot when F1 or a
+    // control group brings up a card. The enter went by while the slot was bare, so the slot is
+    // asked instead — here, where the card has changed, and not every frame. Only a slot with a
+    // button is taken: an empty one has no slab, and naming it could take down another owner's.
+    if (this.cmdHover < 0 && !this.padLive) {
+      const under = cmds.find((c) => {
+        const btn = this.cmdSlots[c.row * 4 + c.col];
+        return !!btn && isHovered(btn);
+      });
+      if (under) this.cmdHover = under.row * 4 + under.col;
+    }
     this.refreshCmdTooltip(cmds);
   }
 
