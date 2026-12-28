@@ -357,6 +357,89 @@ console.log("\na body wearing a creep's Slow is the camp's to hunt, and an aura 
   check("…an enemy's timed debuff in its place is", worthDispelling(drained, w.units, true, true), true);
 }
 
+console.log("\nunder a storm a creep does not dispel a burn no dispel removes");
+{
+  // The Forest Troll Shadow Priest (Abolish Magic) and the Doom Guard (Dispel Magic), rained on.
+  const storm = (typeId, id, extra) => {
+    const w = world();
+    const caster = new CreepCaster(w, ABILITIES);
+    const c = creep(w, typeId, 1000, 1000);
+    c.hp = c.maxHp = c.baseMaxHp = 90000;
+    c.mana = c.maxMana = c.baseMaxMana = 2000;
+    c.abilities = c.abilities.filter((x) => x.code === "Aadm" || x.code === "Adis");
+    const lord = spawn(w, "Nplh", 1130, 1000, 0, 0); // in reach, so nobody walks out of the rain
+    lord.hp = lord.maxHp = lord.baseMaxHp = 90000;
+    lord.mana = lord.maxMana = lord.baseMaxMana = 2000;
+    lord.abilities = [{ id, code: ABILITIES.get(id).code, level: 1, cooldownLeft: 0, autocastOn: false }];
+    const slow = { kind: "slow", group: "slow", timeLeft: 60, total: 60, sourceId: lord.id, value: 0.1, value2: 0, art: "", fx: [], buffId: "Bslo", delay: 0 };
+    let casts = 0, worn = 0, hurt = false;
+    const orig = w.issueCast.bind(w);
+    w.issueCast = (uid, ...rest) => {
+      const ok = orig(uid, ...rest);
+      if (ok && uid === c.id) casts++;
+      return ok;
+    };
+    const began = w.issueCast(lord.id, ABILITIES.get(id).code, 0, 1000, 1000);
+    for (let i = 0; i < 12 * 20; i++) {
+      if (extra && i === 60) c.buffs.push({ ...slow });
+      caster.tick(0.05);
+      const hp = c.hp;
+      w.tick(0.05);
+      if (w.spellFields.length && c.hp < hp) hurt = true;
+      if (c.buffs.some((b) => b.sourceId === lord.id && b.kind === "dot")) worn++;
+    }
+    return { began, hurt, burnt: worn > 40, casts, slowed: c.buffs.some((b) => b.group === "slow") };
+  };
+  for (const [id, burns] of [["ANrf", true], ["ACrf", false], ["ACrg", true], ["AHbz", false], ["ACbz", false], ["AHfs", false], ["AUdd", false], ["ANmo", false]]) {
+    for (const who of ["nfsp", "nbal"]) {
+      const r = storm(who, id);
+      check(`${who} under ${ABILITIES.get(id).name} (${id}): hurt, ${burns ? "burning, " : ""}and no dispel cast`, [r.began, r.hurt, r.burnt, r.casts], [true, true, burns, 0]);
+    }
+  }
+  const s = storm("nfsp", "ANrf", true);
+  check("a Slow laid on it in the same rain is still taken off, with one cast", [s.casts, s.slowed], [1, false]);
+  // …and Dispel Magic, which is thrown at a crowd, is not thrown at one that only burns.
+  const crowd = (group) => {
+    const w = world();
+    const caster = new CreepCaster(w, ABILITIES);
+    const c = creep(w, "nbal", 1000, 1000);
+    c.hp = c.maxHp = c.baseMaxHp = 90000;
+    c.mana = c.maxMana = c.baseMaxMana = 2000;
+    c.abilities = c.abilities.filter((x) => x.code === "Adis");
+    const army = [footman(w, 1200, 1000), footman(w, 1200, 1080), footman(w, 1200, 920)];
+    let casts = 0;
+    const orig = w.issueCast.bind(w);
+    w.issueCast = (uid, ...rest) => {
+      const ok = orig(uid, ...rest);
+      if (ok && uid === c.id) casts++;
+      return ok;
+    };
+    for (let i = 0; i < 8 * 20; i++) {
+      for (const f of army) {
+        f.hp = f.maxHp;
+        if (!f.buffs.some((b) => b.group === group)) f.buffs.push({ kind: "dot", group, timeLeft: 3, total: 3, sourceId: c.id, value: 5, value2: 0, art: "", fx: [], buffId: "", delay: 0, undispellable: group === "ANrf" });
+      }
+      caster.tick(0.05);
+      w.tick(0.05);
+    }
+    return casts;
+  };
+  check("a Doom Guard throws no Dispel Magic at Footmen who only burn in a rain", crowd("ANrf"), 0);
+  check("(…and does at the same Footmen under another timed buff)", crowd("soulburn") > 0, true);
+  // Nor does a dispel aimed by hand take a burn off: Liquipedia's Dispel page lists Rain of Fire's and
+  // both breaths' among the debuffs no dispel removes.
+  const w = world();
+  const lord = spawn(w, "Nplh", 1500, 1000, 0, 0);
+  const { SPELL_HANDLERS } = require(join(REPO, ".sim-build", "src", "sim", "spells.js"));
+  const frost = footman(w, 2000, 2000);
+  frost.owner = frost.team = 1;
+  SPELL_HANDLERS.ACbf(w.spellApi, lord, ABILITIES.get("ACbf"), 1, { x: 2000, y: 2000, targetId: frost.id });
+  frost.buffs.push({ kind: "dot", group: "soulburn", timeLeft: 9, total: 9, sourceId: lord.id, value: 1, value2: 0, art: "", fx: [], buffId: "", delay: 0 });
+  check("Breath of Frost lights its burn", frost.buffs.some((b) => b.group === "breathoffrost"), true);
+  w.spellApi.dispel(frost);
+  check("a dispel leaves it, and takes the Soul Burn beside it", frost.buffs.filter((b) => b.kind === "dot").map((b) => b.group), ["breathoffrost"]);
+}
+
 // ======================================================================================
 //  The five abilities Wowpedia's "Warcraft III creep abilities" page lists that had no
 //  implementation at all. Each block quotes that page and names the columns the numbers come

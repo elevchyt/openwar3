@@ -1073,7 +1073,7 @@ function breath(api: SpellApi, caster: SimUnit, def: AbilityDef, rank: number, c
     const dps = d(lvl, 4, 0);
     if (t.hp > 0) mark(api, t, buffIdOf(def, rank), WAVE_MARK, caster.id);
     if (soaked && dps > 0 && t.hp > 0) {
-      api.applyBuff(t, { kind: "dot", group: def.code === "ACbf" ? "breathoffrost" : "breathoffire", timeLeft: dur(lvl, t) || 5, sourceId: caster.id, value: dps, ...fx(def) });
+      api.applyBuff(t, { kind: "dot", group: def.code === "ACbf" ? "breathoffrost" : "breathoffire", timeLeft: dur(lvl, t) || 5, sourceId: caster.id, value: dps, undispellable: true, ...fx(def) });
     }
   };
   const swept = api.getUnit(ctx.targetId);
@@ -1608,14 +1608,14 @@ export const DISPEL_CODES = new Set(["Aprg", "Adis", "Aadm", "Advm", "Adch"]);
  * `undispellable` is set where the buff is applied, and it is carried by:
  *  · Doom ("This spell cannot be dispelled");
  *  · the rest of Liquipedia's Dispel roll-call of debuffs nothing removes — Thunder Clap
- *    (and the creeps' Slam, the same handler), Acid Bomb and Shadow Strike;
+ *    (and the creeps' Slam, the same handler), Acid Bomb, Shadow Strike, and three BURNS: Breath of
+ *    Fire's and Breath of Frost's (`breath`), and Rain of Fire's (world.ts `landWave`), which every
+ *    wave lights again: a Shadow Priest standing in one Abolished itself until its mana was gone;
  *  · every POISON — the developer's rule, a dispel does not cure a poison: Slow Poison,
  *    Envenomed Spears, Poison Sting, Poison Arrows and the Orb of Venom, both halves
  *    (world.ts `applyPoison`).
  *  · what a standing FIELD holds on whoever is in it — Cloud and the maps' smoke bombs built on
  *    it, Tranquility, Healing Spray (world.ts `holdWave`): the next wave puts it back.
- * The roll-call also names the breaths' damage-over-time halves; Breath of Fire's burn is
- * not modelled (`ANbf` deals its `DataA` and nothing else), so there is no buff to flag.
  * Being `undispellable` also keeps a buff through an invulnerability wipe
  * (world.ts `clearStatusForInvulnerable`), as that same page says: only Mirror Image
  * removes such effects.

@@ -26766,9 +26766,10 @@ export class SimWorld {
         this.spellEffects.push({ art: w.hitArt, x: t.x, y: t.y, targetId: t.id, z: 0, life: 0, ...(w.hitAttach?.length ? { attach: w.hitAttach } : {}), ...(cued ? {} : { sound: true }) });
         cued = true;
       }
-      // Rain of Fire's burn: every wave (re)lights whatever it hits for DataE dps.
+      // Rain of Fire's burn: every wave (re)lights whatever it hits for DataE dps. No dispel takes it
+      // (Liquipedia, Dispel: "Pit Lord Rain of Fire (DoT component)" — spells.ts `survivesDispel`).
       if (w.dot && w.dot.dps > 0 && !t.building) {
-        this.applyBuffInternal(t, { kind: "dot", group: w.dot.group, timeLeft: resistsLikeHero(t) && w.dot.heroDuration > 0 ? w.dot.heroDuration : w.dot.duration, sourceId: w.casterId, value: w.dot.dps, art: w.dot.art, buffId: w.dot.buffId, level: w.dot.level });
+        this.applyBuffInternal(t, { kind: "dot", group: w.dot.group, timeLeft: resistsLikeHero(t) && w.dot.heroDuration > 0 ? w.dot.heroDuration : w.dot.duration, sourceId: w.casterId, value: w.dot.dps, art: w.dot.art, buffId: w.dot.buffId, level: w.dot.level, undispellable: true });
       }
       // Volcano's rocks stun what they hit (SpellFieldInit.stun) — a body, never a building.
       if (w.stun && dmg > 0 && !t.building && !w.stun.hit?.includes(t.id)) {
