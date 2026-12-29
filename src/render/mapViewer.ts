@@ -66,7 +66,7 @@ import { WeatherOverlay } from "./weather";
 import { loadWeatherRegistry, type WeatherRegistry } from "../data/weather";
 import { DebugColliders, OverlayLayer, COLLIDER_COLORS, FLOATS_PER_VERT, type ColliderBatch } from "./debugColliders";
 import { FogState, VISION_CELL, type VisionMap } from "../sim/vision";
-import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef } from "../game/rts";
+import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef, type UnitRoutes } from "../game/rts";
 import type { Instance as RtsInstance } from "../game/rts";
 import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
 import { MapScreens, MapScreenView } from "../game/mapScreen";
@@ -5432,6 +5432,8 @@ export class MapViewerScene {
         return this.captureSaveFor(me, args[0] as HandHeld);
       case "saving":
         return this.raiseGameSave(args[0] as string);
+      case "routes":
+        return rts.debugUnitPaths(); // the dev drawer's Show Pathing
       case "saves":
         return void (this.knownSaves = new Set(args[0] as string[]));
       // What the player does to the map's own script (docs/rules-thread.md "A custom map's screen").
@@ -20431,9 +20433,9 @@ export class MapViewerScene {
     // …and gives it back when that record goes (the raise itself is below the frozen gate).
     if (this.rts?.frozenClient) this.releaseMineWidgets(world);
     for (const it of this.rts?.drainSnapshotItemSpawns() ?? []) void this.spawnItemModel(it.id, it.itemId);
-    // died=false: the applier removing an item means "no longer sent" (picked up, or eyes
-    // left it) — there is no death burst to play.
-    for (const id of this.rts?.drainSnapshotItemRemovals() ?? []) this.removeItemModel(id, false);
+    // An item the payload no longer carries was picked up or left our sight, and simply goes —
+    // unless the host says it DIED there (WorldSnapshot.itemDeaths), which plays its burst.
+    for (const r of this.rts?.drainSnapshotItemRemovals() ?? []) this.removeItemModel(r.id, r.died);
     // Missiles the payload carries (a frozen client's sim launches none of its own): a new
     // one gets its launch sound and streams its model in, exactly like the sim drain below;
     // a vanished one plays its impact burst where it last was — the payload does not say
@@ -20544,8 +20546,9 @@ export class MapViewerScene {
       // art field at all, and the SND event sits on the arriving unit's Birth clip. Without
       // this a Shadow Hunter planted his ward in total silence.
       // …but not through the fog: a ward planted on ground nobody is watching announces
-      // itself to nobody. (The `summonArt` branch above goes out through the sim's effect
-      // queue, which RtsController.drainFxEffects already gates by the same test.)
+      // itself to nobody. Both go out through the sim's effect queue, which
+      // RtsController.drainFxEffects gates by that test and which crosses to whoever is
+      // watching: this code runs on the rules thread, where there is nobody to hear it.
       // …and never for an ILLUSION. A copy is not a ward whose Birth clip carries its arrival: it
       // is a picture of a unit that already exists, and the sound of it arriving is the CAST's
       // (`[AOmi]` Specialart MirrorImageCaster → SND…AOMC → MirrorImage.wav, played at the cast
@@ -20556,7 +20559,7 @@ export class MapViewerScene {
       // any unit and would have played whatever that unit's model happened to key.
       // It is the Birth clip's event and not "any" A event (playModelBirthSound): the Tornado's
       // model keys its Birth AND its Death, and landed to the sound of dying half the time.
-      else if (!s.illusion && !s.swarm && this.pointVisible(sx, sy)) this.sounds?.playModelBirthSound(d.model, { x: sx, y: sy, z: this.rts!.floorAt(sx, sy) });
+      else if (!s.illusion && !s.swarm) world.emitBirthSoundAt(d.model, sx, sy);
       {
         // A RESURRECTED unit is the one that died, as a revived hero is (see drainTrained above).
         const returns = s.returns && !world.units.has(s.returns) ? s.returns : undefined;
@@ -21971,6 +21974,7 @@ export class MapViewerScene {
           for (const id of this.liftedSplats) {
             const u = world.units.get(id);
             if (!u || !u.ancient || u.uprooted) continue;
+            if (!u.pathStamp && u.morphT > 0) continue; // a client holds no stamp: the site is where the body comes to rest
             if (this.liftedSplats.delete(u.id)) {
               const def = this.registry.get(u.typeId);
               if (def?.uberSplat) {
@@ -23146,11 +23150,18 @@ export class MapViewerScene {
     this.pathBlockedLayer.set(Float32Array.from(cells), cells.length / FLOATS_PER_VERT);
   }
 
+  private routesAsked = false;
+  private routesTold: UnitRoutes = [];
   /** Rebuild the moving-unit route polylines + waypoint markers into the route
    *  layer — every frame, but this is tiny (a handful of moving units). */
   private rebuildUnitPaths(): void {
     const h = this.heightSampler;
-    const paths = this.rts?.debugUnitPaths();
+    // A route is the rules' own and never sent: where they run elsewhere this dev overlay asks.
+    if (this.rules && !this.routesAsked) {
+      this.routesAsked = true;
+      void this.rules.ask<UnitRoutes>("routes").then((r) => (this.routesTold = r), () => {}).finally(() => (this.routesAsked = false));
+    }
+    const paths = this.rules ? this.routesTold : this.rts?.debugUnitPaths();
     if (!h || !paths || !this.pathRouteLayer) {
       this.pathRouteLayer?.set(EMPTY_VERTS, 0);
       return;

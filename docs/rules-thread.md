@@ -78,6 +78,33 @@ the selection, the camera and the size of the window. The traps, each of them me
 Not carried: a frame's size and text where the script changes one of the game's OWN frames. A map
 whose `main()` depends on something other than the seed would part the two ends.
 
+## The check
+
+`tools/tests/page-reach-test.cjs` (`pnpm test page-reach`, four seconds, no game files) asks the
+TypeScript compiler what the page is missing, so that a gap fails a test instead of waiting to be
+noticed in play. It fails on:
+
+- a **unit field** the screen reads that no payload writes, directly or through a question put to the
+  sim (`weaponVs`, `itemsLockedFor`), and the same for the records a unit carries;
+- a **queue** of the sim's (`drain…`) with no route, or a payload lane one end never fills or the
+  other never empties;
+- a **sound or a picture** made in code a client never reaches (below `if (frozenClient) return`).
+
+Each is answered by sending it, or by a row in the test's tables saying why the page has it anyway:
+its TYPE says it, it crosses under another name, only the rules ask, or the page is merely too willing
+and the rules refuse with the same line. A row that is no longer needed fails too. A field nobody on
+the page reads needs no row. What it cannot see is whether a value that crosses is RIGHT:
+`sim-snapshot-test`, `sim-wire-test` and `sim-apply-test` hold that.
+
+What it found when it was written, all told now: wards planted in silence; no burst for a tome used
+up; a stunned or silenced hero's buttons and pockets looking live; no timer bar for a script's
+`UnitApplyTimedLife`; an emptied Haunted or Entangled Gold Mine vanishing where it should collapse,
+and a mine a script removed collapsing where it should vanish; an orb's air attack, and the blow at a
+netted flyer, refused at the click (**an order the page refuses is never sent**, so a wrong field
+there stops the player and does not only misdraw); a script's Locust and `UnitAddType`; a
+spellbook's spells on the card itself; "Coming soon" on a shelf not yet stocked; a burrowed Fiend's
+Move button; and the dev drawer's Show Pathing.
+
 ## What differs from a LAN game
 
 `RtsController.alone` is true on both ends, and `MapViewerScene.rules` (the page) or `rulesHere`

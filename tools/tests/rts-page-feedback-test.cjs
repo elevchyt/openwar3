@@ -107,6 +107,32 @@ console.log("a rally on the ground plays the move arrows once, one on a unit or 
   check("one, there, on the ground", a.length === 1 && a[0].x === 5 && a[0].y === 6 && page.drainOrderArrows().length === 0);
 }
 
+console.log("a Haunted Gold Mine run dry goes down on the page too, and one a script removes only goes");
+{
+  const end = (over) => {
+    const at = Object.create(RtsController.prototype);
+    const fell = [];
+    own(at, {
+      wireDeaths: [], pendingWireDeaths: new Map(), ghosts: { noteDestroyed() {} }, viewpoints: { viewerSeats: () => [] },
+      byId: new Map([[113, { unit: { instance: { localLocation: [40, 50, 0] } } }]]),
+      onMineCollapse: (id) => fell.push(`collapse ${id}`), onRemove: (id) => fell.push(`gone ${id}`), onDeath: (id) => fell.push(`death ${id}`), ...over,
+    });
+    return { at, fell };
+  };
+  const sim = (dry) => ({ units: new Map(), drainDeaths: () => [], drainRemovals: () => [113], drainDeadStructures: () => [], drainPossessed: () => [], takeMineCollapse: () => dry, bodyTaken: () => true });
+  const rules = end({ sim: sim(true), matchLinkIsHost: true, matchLink: {} });
+  rules.at.retireDrained();
+  const told = rules.at.takeWireDeaths();
+  check("the rules tell it, though it leaves no body", told.length === 1 && told[0].collapse === true && told[0].x === 40, JSON.stringify(told));
+  const page = end({ sim: sim(false), matchLinkIsHost: false, matchLink: {} });
+  for (const d of told) page.at.pendingWireDeaths.set(d.id, d);
+  page.at.retireDrained();
+  check("the page brings it down", page.fell.join() === "collapse 113", page.fell.join());
+  const gone = end({ sim: sim(false), matchLinkIsHost: true, matchLink: {} });
+  gone.at.retireDrained();
+  check("one that is only removed is told as nothing", gone.at.takeWireDeaths().length === 0 && gone.fell.join() === "gone 113", gone.fell.join());
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nheard and seen as it happens");
 process.exit(failed ? 1 : 0);
 })();

@@ -141,7 +141,9 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   of the two lists in `src/rules/screenRelay.ts`, or a custom map's player never sees it. So a new single-player power (a cheat, a dev tool, a
   dialog) must be ASKED for through `rulesAsked`, or it changes a world that is only a picture. And the page's
   sim never steps, so whatever the sim QUEUES for a sound or a picture (`drain*`) needs a lane in
-  `FxSnapshot`, or nobody hears it: that is how every hit went silent once.
+  `FxSnapshot`, or nobody hears it: that is how every hit went silent once. `pnpm test page-reach`
+  FAILS on a new queue with no route, a unit field the screen reads that no payload writes, and a
+  sound or effect played below a `frozenClient` return: send it, or sort it there with the reason.
   And what a click changes on the page is held through the payloads that had not heard it, in ONE
   place (`src/game/predictions.ts`): never patch a single field back by hand.
 - **Replays:** read [`docs/replays.md`](docs/replays.md) before touching

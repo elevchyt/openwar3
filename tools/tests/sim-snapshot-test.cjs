@@ -18,7 +18,7 @@
 const { join } = require("node:path");
 const REPO = join(__dirname, "..", "..");
 require("../commonjs-build.cjs").commonjsBuild(join(REPO, ".sim-build"));
-const { snapshotFor, visibilityFor } = require(join(REPO, ".sim-build", "src", "game", "snapshot.js"));
+const { rememberedUnit, snapshotFor, visibilityFor } = require(join(REPO, ".sim-build", "src", "game", "snapshot.js"));
 const { GhostMemory } = require(join(REPO, ".sim-build", "src", "game", "ghosts.js"));
 const { SnapshotIndex } = require(join(REPO, ".sim-build", "src", "game", "renderView.js"));
 const { divergence, describeDivergence } = require(join(REPO, ".sim-build", "src", "game", "divergence.js"));
@@ -51,7 +51,9 @@ const unit = (o) => ({
   level: 0, xp: 0, skillPoints: 0, str: 0, agi: 0, int: 0, bonusStr: 0, bonusAgi: 0, bonusInt: 0,
   worker: null, building: null, abilities: [], buffs: [], inventory: [],
   garrison: [], garrisonCap: 0,
-  isSummon: false, summonLeft: 0, summonMax: 0, raisedBy: "", isIllusion: false, illusionOf: 0, mercenary: false, foodFree: false,
+  isSummon: false, summonLeft: 0, summonMax: 0, raisedBy: "", timedLifeBuff: "", weapons: [],
+  stunned: false, silenced: false, hexed: false, disarmed: false, webbed: false, magicImmune: false, locust: false, mechanical: false, isPeon: false, sapper: false, ancient: false,
+   isIllusion: false, illusionOf: 0, mercenary: false, foodFree: false,
   guardX: 0, guardY: 0,
   buildPending: null, orderQueue: [], pendingCast: null,
 
@@ -265,6 +267,20 @@ console.log("a body Animate Dead raised keeps its clock on the wire, though sinc
   const [mine, foe] = [0, 1].map((p) => snapshotFor(worldOf([raised]), viewer(p, { 0: 0, 1: 1 }), p, 0).units[0]);
   check("its owner's client can draw the bar and the tint", [mine.isSummon, mine.summonLeft, mine.summonMax, mine.raisedBy], [true, 25, 40, "AUan"]);
   check("an enemy sees the tint and no clock", [foe.raisedBy, foe.summonLeft, foe.summonMax], ["AUan", 0, 0]);
+}
+
+console.log("what only the rules' step works out is told: a client's sim takes none");
+{
+  const slots = [{ slot: 0, enabled: true, baseEnabled: true }, { slot: 1, enabled: true, baseEnabled: false }];
+  const hero = unit({ id: 5, owner: 0, stunned: true, silenced: true, webbed: true, magicImmune: true, locust: true, weapons: slots, timedLifeBuff: "BTLF", summonLeft: 9, summonMax: 30, classOverrides: { 14: true } });
+  const [mine, foe] = [0, 1].map((p) => snapshotFor(worldOf([hero]), viewer(p, { 0: 0, 1: 1 }), p, 0).units[0]);
+  check("what its buffs took away", [mine.stunned, mine.silenced, mine.webbed, mine.magicImmune, mine.locust], [true, true, true, true, true]);
+  check("the slot an orb woke", mine.weaponsOn, 3);
+  check("a script's timed life is its owner's to read", [mine.timedLifeBuff, mine.summonLeft, mine.summonMax], ["BTLF", 9, 30]);
+  check("…and not an enemy's", [foe.timedLifeBuff, foe.summonLeft, foe.summonMax], ["", 0, 0]);
+  check("what a script says it is", mine.classOverrides, { 14: true });
+  const past = rememberedUnit(unit({ id: 6, owner: 1, ancient: true, weapons: slots, stunned: true }));
+  check("a remembered building is still what it was, and nothing newer is told", [past.ancient, past.weaponsOn, past.stunned], [true, 1, false]);
 }
 
 console.log("a real summon says it is one, but its clock is its own side's");

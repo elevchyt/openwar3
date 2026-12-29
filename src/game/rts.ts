@@ -18,6 +18,8 @@ import { armorSoundFrom } from "../data/unitFieldCodes";
 import type { SimView } from "./simView";
 
 export type { PlacedRef };
+/** What each walking unit still has ahead of it, for the dev drawer's Show Pathing. */
+export type UnitRoutes = Array<Array<[number, number]>>;
 import {
   type AnimSet,
   animPropsFor,
@@ -6233,9 +6235,14 @@ export class RtsController {
       const wired = this.pendingWireDeaths.get(id);
       if (wired) {
         this.pendingWireDeaths.delete(id);
-        this.onDeath(id, false, wired.spell);
+        if (wired.collapse) this.onMineCollapse(id);
+        else this.onDeath(id, false, wired.spell);
       }
-      else if (this.sim.takeMineCollapse(id)) this.onMineCollapse(id);
+      else if (this.sim.takeMineCollapse(id)) {
+        const loc = this.byId.get(id)?.unit.instance.localLocation;
+        if (this.matchLinkIsHost && this.matchLink && loc) this.wireDeaths.push({ id, x: loc[0], y: loc[1], collapse: true });
+        this.onMineCollapse(id);
+      }
       else this.onRemove(id);
     }
     // Offer every dead structure to the ghost memory BEFORE the fog rebuilds below, so each
@@ -10655,7 +10662,7 @@ export class RtsController {
    *  waypoints it still has to reach — for the "Show Pathing" debug overlay. The
    *  path shrinks as the unit consumes waypoints and vanishes when it settles, so
    *  a line drawn from this traces the unit until it finishes moving. */
-  debugUnitPaths(): Array<Array<[number, number]>> {
+  debugUnitPaths(): UnitRoutes {
     const out: Array<Array<[number, number]>> = [];
     for (const [, u] of this.sim.units) {
       if (!u.moving || u.waypoint >= u.path.length) continue;
@@ -11366,7 +11373,8 @@ export class RtsController {
     // which grows a model over the existing record exactly like a script spawn.
     this.snapshotSpawns.push(...res.created);
     this.snapshotItemSpawns.push(...res.createdItems);
-    this.snapshotItemRemovals.push(...res.removedItems);
+    const itemDeaths = this.matchLink?.takeItemDeaths();
+    for (const id of res.removedItems) this.snapshotItemRemovals.push({ id, died: !!itemDeaths?.has(id) });
     this.snapshotProjSpawns.push(...res.createdProjectiles);
     this.snapshotProjImpacts.push(...res.removedProjectiles);
     // Impacts are drained by the FRAME only (updateProjectiles — a hidden window plays no
@@ -11408,7 +11416,7 @@ export class RtsController {
     // LATER payload too, so an accumulated death's removal lands with this very apply and
     // the drain consumes the id before the next one could clear it.
     this.pendingWireDeaths.clear();
-    for (const d of this.matchLink?.takeDeaths() ?? []) this.pendingWireDeaths.set(d.id, { spell: d.spell });
+    for (const d of this.matchLink?.takeDeaths() ?? []) this.pendingWireDeaths.set(d.id, { spell: d.spell, collapse: d.collapse });
     // …and the trees it saw come down, into the same renderer queue a local felling fills.
     for (const id of this.matchLink?.takeFelledTrees() ?? []) this.sim.fellTree(id);
     // …and the engine's announcements that are ours to hear (WorldSnapshot.notices).
@@ -11422,6 +11430,8 @@ export class RtsController {
     // snapshot.ts). Collapsed once OUR eyes are on it rather than the moment it goes, for the
     // fog's reason: a mine emptied in the dark stands in memory until somebody looks. An empty
     // list is a hand-fed payload, not a map with every mine gone at once.
+    // …and one a SCRIPT took off the map just goes, as it does where the script runs.
+    for (const id of snap.goneMines ?? []) this.sim.forgetMine(id);
     if (snap.mines.length) {
       const listed = new Set(snap.mines.map((m) => m.id));
       for (const m of [...this.sim.mines.values()]) {
@@ -11444,13 +11454,14 @@ export class RtsController {
 
   /** Payload-declared deaths awaiting this tick's removal drain (client), and the death
    *  positions the wire owes recipients (host). */
-  private readonly pendingWireDeaths = new Map<number, { spell?: boolean }>();
+  private readonly pendingWireDeaths = new Map<number, { spell?: boolean; collapse?: boolean }>();
   private wireDeaths: WireDeath[] = [];
   private takeWireDeaths(): WireDeath[] {
     if (!this.wireDeaths.length) return this.wireDeaths;
     // One the script has taken the body of since (playDeathCries) is not told as a death: its
-    // absence alone puts the model away on the other machine, with no cry and no corpse.
-    const out = this.wireDeaths.filter((d) => !this.sim.bodyTaken(d.id));
+    // absence alone puts the model away on the other machine, with no cry and no corpse. (A mine
+    // that ran dry never had a body to take: SimWorld.takeMineCollapse.)
+    const out = this.wireDeaths.filter((d) => d.collapse || !this.sim.bodyTaken(d.id));
     this.wireDeaths = [];
     return out;
   }
@@ -11517,14 +11528,14 @@ export class RtsController {
 
   /** Ground items the applier created/removed — same 2c contract, for item models. */
   private snapshotItemSpawns: GroundItemSnapshot[] = [];
-  private snapshotItemRemovals: number[] = [];
+  private snapshotItemRemovals: Array<{ id: number; died: boolean }> = [];
   drainSnapshotItemSpawns(): GroundItemSnapshot[] {
     if (!this.snapshotItemSpawns.length) return this.snapshotItemSpawns;
     const out = this.snapshotItemSpawns;
     this.snapshotItemSpawns = [];
     return out;
   }
-  drainSnapshotItemRemovals(): number[] {
+  drainSnapshotItemRemovals(): Array<{ id: number; died: boolean }> {
     if (!this.snapshotItemRemovals.length) return this.snapshotItemRemovals;
     const out = this.snapshotItemRemovals;
     this.snapshotItemRemovals = [];
@@ -11802,6 +11813,7 @@ export class RtsController {
         creepCampsFor: (p) => this.creepCamps(this.viewpoints.viewpointFor(p)),
         drainFx: () => this.takeWireFx(),
         drainDeaths: () => this.takeWireDeaths(),
+        drainItemDeaths: () => this.sim.drainItemDeathsForWire(),
         drainFelledTrees: () => this.sim.drainFelledForWire(),
         drainNotices: () => this.sim.drainNoticesForWire(),
         coAllied: (a, b) => this.playersAreCoAllied(a, b),

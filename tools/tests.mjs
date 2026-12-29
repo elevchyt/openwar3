@@ -312,6 +312,7 @@ export const SUITES = {
     "rts-drawn-place-test.cjs",
     "rts-page-feedback-test.cjs",
     "rules-relay-test.cjs",
+    "page-reach-test.cjs",
     "direct-link-test.cjs",
     "auto-camera-test.cjs",
     "touch-camera-test.cjs",

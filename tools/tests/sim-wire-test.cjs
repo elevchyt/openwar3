@@ -76,6 +76,8 @@ const base = () => ({
   level: 0, xp: 0, skillPoints: 0, str: 0, agi: 0, int: 0, bonusStr: 0, bonusAgi: 0, bonusInt: 0,
   worker: null, building: null, abilities: [], buffs: [], inventory: [], garrison: [], garrisonCap: 0,
   isSummon: false, summonLeft: 0, summonMax: 0, raisedBy: "", timedLifeBuff: "", isIllusion: false, illusionOf: 0, mercenary: false, foodFree: false,
+  stunned: false, silenced: false, hexed: false, disarmed: false, webbed: false, magicImmune: false, weaponsOn: 0, locust: false,
+  mechanical: false, isPeon: false, sapper: false, ancient: false,
   guardX: 0, guardY: 0, buildPending: null, orderQueue: null, pendingCastCode: null,
 });
 
@@ -103,7 +105,7 @@ const hero = () => ({
   bonusStr: -2, bonusAgi: 4, bonusInt: 0,
   abilities: [
     { id: "AOwk", code: "AOwk", level: 3, cooldownLeft: 7.25, autocastOn: false, scriptCooldown: 12.5, scriptCooldownRow: 20 },
-    { id: "AOcr", code: "AOcr", level: 1, cooldownLeft: 0, autocastOn: true },
+    { id: "AOcr", code: "AOcr", level: 1, cooldownLeft: 0, autocastOn: true, book: "Aspb" }, // in a spellbook, so off the card
   ],
   buffs: [
     { kind: "damagePct", group: "aura:command", buffId: "Boac", timeLeft: Infinity, total: Infinity, sourceId: 1042, value: 0.25, value2: 0,
@@ -133,7 +135,10 @@ const hero = () => ({
   // value that is not f32-representable (0.1) has to come back exactly, and a string field too.
   abilityWrites: [{ id: "AHhb", writes: [["amcs", 1, 40], ["Hhb1", 3, 0.1], ["aub1", 1, "Heals <AHhb,DataA1> |cffffcc00life|r."]] }],
   garrison: [1201, 1202], garrisonCap: 4,
-  isSummon: true, summonLeft: 40.5, summonMax: 60, raisedBy: "AUan", timedLifeBuff: "", isIllusion: true, illusionOf: 1040, mercenary: true, foodFree: true,
+  isSummon: true, summonLeft: 40.5, summonMax: 60, raisedBy: "AUan", timedLifeBuff: "BHwe", isIllusion: true, illusionOf: 1040, mercenary: true, foodFree: true,
+  // Every bit of the last flags word, and both halves of a script's `UnitAddType`.
+  stunned: true, silenced: true, hexed: true, disarmed: true, webbed: true, magicImmune: true, weaponsOn: 3, locust: true,
+  mechanical: true, isPeon: true, sapper: true, ancient: true, classOverrides: { 9: true, 14: false, 20: true },
   guardX: -300, guardY: 250,
   buildPending: { defId: "obar", x: -1216, y: 896, paid: false }, // unpaid: a shift-queued site, priced on arrival
   orderQueue: [{ kind: "move", x: 10, y: 20 }, { kind: "attack", targetId: 9, force: true }],
@@ -186,7 +191,7 @@ function richSnapshot() {
     stash: { gold: 812, lumber: 344 },
     research: { Rome: 2, Rowd: 1 },
     creepCamps: [{ x: 900, y: -700, level: 12 }],
-    units: [hero(), shop(), peon(), rememberedUnit({ ...base(), id: 4, owner: 3, team: 3, typeId: "hcas", x: 4000, y: 4000, bodyFacing: 0, altModel: true, building: {}, mineId: 0 })],
+    units: [hero(), shop(), peon(), rememberedUnit({ ...base(), id: 4, owner: 3, team: 3, typeId: "hcas", x: 4000, y: 4000, bodyFacing: 0, altModel: true, building: {}, weapons: [], mineId: 0 })],
     mines: [{ id: 501, x: 2000, y: 2000, radius: 96, gold: 11250 }, { id: 502, x: -2000, y: -2000, radius: 96, gold: -1 }],
     items: [{ id: 7001, itemId: "gold", x: 44, y: -12 }],
     projectiles: projectiles(),
@@ -300,7 +305,7 @@ console.log("\nthe win, measured on a teamfight-sized world");
   for (let i = 0; i < 190; i++) units.push(grunt(i));
   for (let i = 0; i < 10; i++) units.push({ ...hero(), id: 15000 + i, orderQueue: null, buildPending: null, pendingCastCode: null });
   for (let i = 0; i < 24; i++) units.push({ ...shop(), id: 20000 + i });
-  for (let i = 0; i < 16; i++) units.push(rememberedUnit({ ...base(), bodyFacing: 0, id: 30000 + i, typeId: "hcas", building: {}, mineId: 0 }));
+  for (let i = 0; i < 16; i++) units.push(rememberedUnit({ ...base(), bodyFacing: 0, id: 30000 + i, typeId: "hcas", building: {}, weapons: [], mineId: 0 }));
   const projs = [];
   for (let i = 0; i < 60; i++) projs.push({ ...projectiles()[0], id: 40000 + i });
   const snap = { ...richSnapshot(), units, projectiles: projs };

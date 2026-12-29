@@ -432,7 +432,7 @@ function worldAt(hp) {
     altModel: false, spawning: 0, constructing: 0, repair: null, inMine: false,
     insideBuild: false, inBurrow: false, devouredBy: 0, vanished: false, invisible: false,
     ethereal: false, hp, maxHp: 420, mana: 0, maxMana: 0, armor: 2, bonusArmor: 0,
-    bonusDamage: 0, invulnerable: false, weapon: null, swingWeapon: null, level: 0, xp: 0,
+    bonusDamage: 0, invulnerable: false, weapon: null, weapons: [], swingWeapon: null, level: 0, xp: 0,
     skillPoints: 0, str: 0, agi: 0, int: 0, bonusStr: 0, bonusAgi: 0, bonusInt: 0,
     worker: null, building: null, abilities: [], buffs: [], inventory: [], garrison: [],
     garrisonCap: 0, isSummon: false, summonLeft: 0, summonMax: 0, raisedBy: "", isIllusion: false,
@@ -446,6 +446,8 @@ function worldAt(hp) {
     ringSlot: 0, altFormLeft: 0, attackUpgrade: 0, armorUpgrade: 0, casterUpgrade: 0, armorType: "medium",
     hexForm: "", uprooted: false, morphT: 0, portalLeft: 0, immolation: "", asleep: false,
     swingFollowThrough: false, hidden: false, swingSpell: false, mercenary: false, foodFree: false,
+    timedLifeBuff: "", stunned: false, silenced: false, hexed: false, disarmed: false, webbed: false,
+    magicImmune: false, locust: false, mechanical: false, isPeon: false, sapper: false, ancient: false,
   };
   return { units: new Map([[1, u]]), mines: new Map(), items: new Map(), timeOfDay: 12, dawnDusk: true, stashOf: () => ({ gold: 500, lumber: 150 }) };
 }

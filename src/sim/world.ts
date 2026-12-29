@@ -7685,6 +7685,7 @@ export class SimWorld {
     const queued = this.addedMines.indexOf(mine);
     if (queued >= 0) this.addedMines.splice(queued, 1);
     this.removedMines.push({ mine, bodied: queued < 0 });
+    this.goneMines.add(id);
     // A worker down the shaft comes out (tickHarvest emerges it with no mine to pay it), and a
     // building standing on the mine has nothing left to hold — it goes the way a cancelled one
     // does, exactly as when the mine runs dry (tickHarvest's crew path).
@@ -7702,6 +7703,7 @@ export class SimWorld {
     const i = this.removedMines.findIndex((r) => Math.abs(r.mine.x - x) < 1 && Math.abs(r.mine.y - y) < 1);
     if (i < 0) return undefined;
     const [{ mine, bodied }] = this.removedMines.splice(i, 1);
+    this.goneMines.delete(mine.id);
     mine.busy = false;
     mine.busyBy = 0;
     mine.entangledBy = 0;
@@ -7712,6 +7714,17 @@ export class SimWorld {
   }
 
   private removedMines: Array<{ mine: SimMine; bodied: boolean }> = [];
+  /** Every mine a script took off the map this match (`WorldSnapshot.goneMines`): a client sees
+   *  only that a mine is no longer listed, and by itself that means it ran dry. */
+  readonly goneMines = new Set<number>();
+  /** Client side: the authority's script removed this mine, so it goes with no collapse. */
+  forgetMine(id: number): void {
+    const mine = this.mines.get(id);
+    if (!mine) return;
+    this.mines.delete(id);
+    this.removedMines.push({ mine, bodied: true });
+  }
+
   /** Mines a script removed since the last drain that had a body to take down. */
   drainRemovedMines(): SimMine[] {
     if (!this.removedMines.length) return [];
@@ -10947,6 +10960,7 @@ export class SimWorld {
     u.armorType = def.armorType;
     u.castPoint = def.castPoint;
     u.castBackswing = def.castBackswing;
+    u.baseSpeed = def.speed; // a burrowed Fiend has no Move button
     u.weapons = weaponsFromDef(def);
     const cls = def.classification ?? [];
     u.isPeon = cls.includes("peon");
@@ -28980,6 +28994,13 @@ export class SimWorld {
     if (art) this.spellEffects.push({ art, x, y, targetId: 0, z: 0, sound, ...(anim ? { anim } : {}) });
   }
 
+  /** The Birth sound of a model that is arriving as a UNIT (a ward going down), heard and not
+   *  drawn. Through the effect queue and never straight to the speakers, because the code that
+   *  sets a summon down runs only where the rules do (docs/rules-thread.md). */
+  emitBirthSoundAt(model: string, x: number, y: number): void {
+    if (model) this.spellEffects.push({ art: model, x, y, targetId: 0, z: 0, soundOnly: true });
+  }
+
   /** Spell/effect models to play this frame (targetId>0 = follow that unit). */
   drainSpellEffects(): SimSpellEffect[] {
     if (!this.spellEffects.length) return this.spellEffects;
@@ -37040,7 +37061,20 @@ export class SimWorld {
    *  for the plumbing removals: an item that merely MOVES is removed and re-modelled at
    *  the new spot (see moveItem), and dying there would puff on every reposition. */
   private removeGroundItem(id: number, died = false): void {
-    if (this.items.delete(id)) this.itemRemovals.push({ id, died });
+    const it = this.items.get(id);
+    if (!it) return;
+    this.items.delete(id);
+    this.itemRemovals.push({ id, died });
+    if (died) this.itemDeathWire?.push({ id, x: it.x, y: it.y });
+  }
+
+  private itemDeathWire: Array<{ id: number; x: number; y: number }> | null = null;
+  /** The items consumed or destroyed where they lay since the last ask, for the wire
+   *  (`WorldSnapshot.itemDeaths`). Kept only once a host has asked, like `drainFelledForWire`. */
+  drainItemDeathsForWire(): Array<{ id: number; x: number; y: number }> {
+    const out = this.itemDeathWire ?? [];
+    if (!this.itemDeathWire || out.length) this.itemDeathWire = [];
+    return out;
   }
 
   /** The ground item nearest a world point within `radius`, or null (for click-to-

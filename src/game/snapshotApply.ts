@@ -159,7 +159,10 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   u.armorUpgrade = s.armorUpgrade;
   u.casterUpgrade = s.casterUpgrade;
   u.armorType = s.armorType;
-  u.weapon = mergeWeapon(u.weapon, s.weapon);
+  // Which slots are live, then the first of them, which is the one the payload describes: merged
+  // onto whichever was first before, an uprooted Ancient's fists were written over its cannon.
+  for (const w of u.weapons) w.enabled = (s.weaponsOn & (1 << w.slot)) !== 0;
+  u.weapon = mergeWeapon(u.weapons.find((w) => w.enabled) ?? u.weapon, s.weapon);
   u.swingWeapon = mergeWeapon(u.swingWeapon, s.swingWeapon);
 
   // Hero block.
@@ -218,6 +221,19 @@ export function writeUnitSnapshot(u: SimUnit, s: UnitSnapshot): void {
   u.summonLeft = s.summonLeft;
   u.summonMax = s.summonMax;
   u.raisedBy = s.raisedBy;
+  u.timedLifeBuff = s.timedLifeBuff;
+  u.stunned = s.stunned;
+  u.silenced = s.silenced;
+  u.hexed = s.hexed;
+  u.disarmed = s.disarmed;
+  u.webbed = s.webbed;
+  u.magicImmune = s.magicImmune;
+  u.locust = s.locust;
+  u.mechanical = s.mechanical;
+  u.isPeon = s.isPeon;
+  u.sapper = s.sapper;
+  u.ancient = s.ancient;
+  u.classOverrides = s.classOverrides;
   u.isIllusion = s.isIllusion;
   u.illusionOf = s.illusionOf;
   u.mercenary = s.mercenary;
@@ -247,7 +263,7 @@ function writeStock(u: SimUnit, stock: BuildingSnapshot["stock"]): void {
 function stockMap(stock: NonNullable<BuildingSnapshot["stock"]>): Map<string, ShopStock> {
   const m = new Map<string, ShopStock>();
   for (const st of stock) {
-    m.set(st.id, { count: st.count, max: st.max, regen: 0, timer: decodeStockTime(st.timer), period: decodeStockTime(st.period), kind: st.kind, unlimited: st.unlimited });
+    m.set(st.id, { count: st.count, max: st.max, regen: 0, timer: decodeStockTime(st.timer), period: decodeStockTime(st.period), kind: st.kind, unlimited: st.unlimited, pending: st.pending });
   }
   return m;
 }

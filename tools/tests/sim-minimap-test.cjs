@@ -35,7 +35,7 @@ const unit = (o) => ({
   id: 0, owner: 0, team: 0, x: 0, y: 0, hp: 100, sight: 1400, radius: 0,
   inMine: false, insideBuild: false, inBurrow: false, devouredBy: 0, vanished: false, hidden: false,
   neutralPassive: false, invisible: false, cloaked: false, isCreep: false, level: 0,
-  guardX: 0, guardY: 0, flying: false, building: null, ...o,
+  guardX: 0, guardY: 0, flying: false, building: null, weapons: [], ...o,
 });
 
 // A world seeded with units, and viewpoints that have never rendered anything — which is the

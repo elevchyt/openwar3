@@ -518,6 +518,9 @@ export interface HostSources {
    *  on EVERY send (see `WorldSnapshot.deaths` for why); the client's handling is idempotent
    *  so the repeat a later due broadcast may carry is ignored. */
   drainDeaths?(): WireDeath[];
+  /** Ground items consumed or destroyed since the last ask (`WorldSnapshot.itemDeaths`), sent as
+   *  `drainDeaths` is. Optional for the stub reason. */
+  drainItemDeaths?(): WireDeath[];
   /** Trees felled since the last ask (`SimWorld.drainFelledForWire`), for the felled-tree lane
    *  (`WorldSnapshot.felledTrees`). Optional for the stub reason. */
   drainFelledTrees?(): WireDeath[];
@@ -1100,6 +1103,8 @@ export class MatchLink {
     }
     const deaths = sources.drainDeaths?.();
     if (deaths?.length) this.deathBuf.push(...deaths);
+    const itemDeaths = sources.drainItemDeaths?.();
+    if (itemDeaths?.length) this.itemDeathBuf.push(...itemDeaths);
     const notices = sources.drainNotices?.();
     if (notices) {
       this.noticeBuf.alerts.push(...notices.alerts);
@@ -1187,6 +1192,8 @@ export class MatchLink {
       // arrive after the silent retire it exists to prevent. Idempotent on the client, so
       // the repeat between an expedited send and the due broadcast costs nothing.
       snap.deaths = this.deathBuf.filter((d) => !viewer.fogBlocksAt(d));
+      const itemDeaths = this.itemDeathBuf.filter((d) => !viewer.fogBlocksAt(d));
+      if (itemDeaths.length) snap.itemDeaths = itemDeaths;
       const reveals = sources.revealsFor?.(player);
       if (reveals && (reveals.attack.length || reveals.death.length)) snap.reveals = reveals;
       const live = sources.liveViewsFor?.(player);
@@ -1218,6 +1225,7 @@ export class MatchLink {
     if (due) {
       this.fxBuf = emptyFx();
       this.deathBuf = [];
+      this.itemDeathBuf = [];
       this.noticeBuf = emptyNotices();
     }
     // Cleared whether or not a seat was found for them: an unseated peer is a routing bug to
@@ -1228,6 +1236,7 @@ export class MatchLink {
 
   private fxBuf: FxSnapshot = emptyFx();
   private deathBuf: WireDeath[] = [];
+  private itemDeathBuf: WireDeath[] = [];
   private noticeBuf: WireNotices = emptyNotices();
   /** Every tree felled this match, and per PEER the ones it has not yet been told of
    *  (WorldSnapshot.felledTrees). A returning peer starts again from the whole log
@@ -1278,6 +1287,7 @@ export class MatchLink {
     // A Map, because a death may legitimately ride twice (an off-cadence expedited send
     // plus the due broadcast that follows) and the collapse must play once.
     for (const d of snap.deaths ?? []) this.pendingDeaths.set(d.id, d);
+    for (const d of snap.itemDeaths ?? []) this.pendingItemDeaths.add(d.id);
     // Felled trees are events too, and a superseded payload's must still land.
     for (const id of snap.felledTrees ?? []) this.pendingFelled.add(id);
     const n = snap.notices;
@@ -1319,6 +1329,14 @@ export class MatchLink {
   takeFx(): FxSnapshot {
     const out = this.pendingFx;
     this.pendingFx = emptyFx();
+    return out;
+  }
+
+  private pendingItemDeaths = new Set<number>();
+  /** Client side: every ground item that died since the last take, by id. */
+  takeItemDeaths(): ReadonlySet<number> {
+    const out = this.pendingItemDeaths;
+    if (out.size) this.pendingItemDeaths = new Set();
     return out;
   }
 

@@ -34,7 +34,9 @@ const UNIT: Record<keyof UnitSnapshot, Side> = {
   // who and what it is (a new TYPE is a new model: it changes once, on the host's word)
   id: "rules", owner: "rules", team: "rules", typeId: "rules", race: "rules", neutralPassive: "rules", isHero: "rules", properName: "rules",
   isCreep: "rules", remembered: "rules", nameOverride: "rules", altModel: "rules", altFormLeft: "rules", hexForm: "rules",
-  isSummon: "rules", summonLeft: "rules", summonMax: "rules", raisedBy: "rules", timedLifeBuff: "rules", isIllusion: "rules",
+  isSummon: "rules", summonLeft: "rules", summonMax: "rules", raisedBy: "rules", timedLifeBuff: "rules", stunned: "rules", silenced: "rules", hexed: "rules", disarmed: "rules",
+  webbed: "rules", magicImmune: "rules", weaponsOn: "rules", locust: "rules",
+  mechanical: "rules", isPeon: "rules", sapper: "rules", ancient: "rules", classOverrides: "rules", isIllusion: "rules",
   illusionOf: "rules", mercenary: "rules", foodFree: "rules", garrisonCap: "rules", guardX: "rules", guardY: "rules",
   // its body
   x: "rules", y: "rules", facing: "rules", flyHeight: "rules", speed: "rules", radius: "rules", flying: "rules", moving: "rules",
