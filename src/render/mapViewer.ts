@@ -23392,6 +23392,8 @@ export class MapViewerScene {
     (this.viewer as unknown as { ow3Crowd?: boolean }).ow3Crowd = !mobilePerf() && !perfFlag("nocrowd");
     // …and a clip that plays by itself is read off the graphics card (the patch's mdx/ow3clips.js).
     (this.viewer as unknown as { ow3NoClips?: boolean }).ow3NoClips = perfFlag("noclips");
+    // …and in a crowd only the heroes blend from clip to clip (render/videoQuality.ts BLEND_CROWD).
+    (this.viewer as unknown as { ow3Crowded?: boolean }).ow3Crowded = !!this.rts?.crowded && !perfFlag("crowdblend");
 
     this.clampTarget(); // keep the focus on the map, whatever moved it (pan/edge-scroll/minimap/follow)
     if (autoCamOn) this.autoCam.confirm({ x: this.target[0], y: this.target[1] });

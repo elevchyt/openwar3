@@ -419,6 +419,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   A body in the middle of a clip sends no bones at all: its clip is a texture on the card, composed
   once (`mdx/ow3clips.js`, "Clips on the graphics card" there; `ow3Flags.noclips`). So
   `ow3SharedBones` is often null: ask an instance where a bone is with `ow3BonesAt(i)`.
+  With more than 50 units on screen (`BLEND_CROWD`) only heroes blend from clip to clip.
 - **No WebGL:** a GPU Chromium will not use leaves the page with NO WebGL at all since Chromium
   139 — no quiet SwiftShader fallback — so an old machine (the report was a ThinkPad T500's GM45)
   got a menu with no 3D and a black match. `probeWebgl` ([`src/render/webglSupport.ts`](src/render/webglSupport.ts))

@@ -500,6 +500,25 @@ GTX 1650, 1080p, 250 units fighting, the two switched every four seconds in one 
 fps**, median 18.3 → 14.5 ms, p99 52 → 41. `ow3Flags.noclips` turns it off in a running match. It
 needs the crowd's program, so a phone and a card with 12 vertex attributes keep the shared poses.
 
+### Blending in a crowd
+
+A body between two clips is the dear one: its skeleton is nobody else's, so the page works out every
+bone of it. With more than `BLEND_CROWD` (**50**, the developer's pick) units on screen only HEROES
+blend; the rest cut from clip to clip, as our own rule and not the game's. The count costs nothing:
+`RtsController.syncEntries` already passes every unit each frame and asks its model whether the camera
+saw it last frame (`ow3OnScreen`). Buildings and the dead are not counted. A fade under way when the
+line is crossed finishes. An illusion of a hero blends as the hero does. The portrait is a viewer of
+its own and never hears of the crowd.
+
+450 units fighting, 1080p, GTX 1650, switched every two seconds in one match: **167 → 195 fps**,
+median 5.6 → 4.5 ms, p99 15.5 → 16.2 (noise). `ow3Flags.crowdblend` turns the rule off.
+
+**Tried and taken out: the fades on the graphics card.** A pass into a float texture mixed each
+fading body's joints with its new clip's and walked them down the skeleton, for `sd.vert` to read. It
+drew the right picture (99.6 % of 268,150 bones within 0.1 of a world unit of the page's own) and was
+no faster: median 5.2 → 4.8 ms, but p99 11.3 → 17.8 and 184 → 179 fps, because each clip's joints had
+to be composed and sent up beside its skeletons.
+
 ### One that was tried at FULL quality and taken back out
 
 The `forced`-means-two-things insight looks like it should pay off outside this mode as well. At

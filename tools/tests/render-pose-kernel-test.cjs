@@ -187,7 +187,27 @@ for (const [what, o] of [["a billboarded subtree", { billboard: true }], ["a nod
   check("keys out of order are walked", same && sd.ow3Sorted === false);
 }
 
-// --- 4. the game's own models ---------------------------------------------------------------------
+// --- 4. blending in a crowd: heroes alone (src/render/videoQuality.ts BLEND_CROWD) ------------------
+{
+  const { viewer, inst } = make(madeUp({}));
+  const fades = (clip) => {
+    viewer.frame++;
+    inst.updateAnimations(DT);
+    inst.setSequence(clip);
+    return inst.blendRemaining > 0;
+  };
+  inst.setSequence(0);
+  check("a change of clip blends", fades(1));
+  viewer.ow3Crowded = true;
+  check("…in a crowd it cuts", !fades(0));
+  inst.ow3KeepBlend = true;
+  check("…but a hero's still blends", fades(1));
+  viewer.ow3Crowded = false;
+  inst.ow3KeepBlend = false;
+  check("…and everybody's does once the crowd is gone", fades(0));
+}
+
+// --- 5. the game's own models ---------------------------------------------------------------------
 (async () => {
   const dir = join(REPO, "Warcraft III");
   if (existsSync(dir)) {

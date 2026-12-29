@@ -179,6 +179,16 @@ const POSE_LOD_MS: Record<Quality, number> = { high: 0, medium: 0, low: 1000 / 1
  */
 const STEADY_POSE_MS = { corpse: 1000 / 15, effect: 1000 / 30 } as const;
 
+/**
+ * With more units than this on screen, only HEROES still blend from one clip into the next; the
+ * rest cut (docs/video-options.md, "Blending in a crowd"). A portrait is a viewer of its own and
+ * always blends. The number is the developer's pick, not the game's.
+ *
+ * A blending body is the dear kind: it is between two clips, so its skeleton is its own and the
+ * page works out every bone of it, where any other body reads its clip off the graphics card.
+ */
+export const BLEND_CROWD = 50;
+
 /** The clip `inst` has just been given is a steady one — call it after `setSequence`, which is
  *  also what ends it: the next clip is posed in full again. */
 export function steadyPose(inst: object, kind: keyof typeof STEADY_POSE_MS): void {

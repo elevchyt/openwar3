@@ -3252,7 +3252,7 @@ index 5f2c0c2ffbfae107c42070fe99e41669814924ef..60338697d396355814779ae2669e1f0d
          }
      }
 diff --git a/dist/cjs/viewer/handlers/mdx/modelinstance.js b/dist/cjs/viewer/handlers/mdx/modelinstance.js
-index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e040668f62bb17 100644
+index 020a99b949ec1634579d439261027e00b6da23ac..184a371d1076d659163df96ef1c3dee854e48117 100644
 --- a/dist/cjs/viewer/handlers/mdx/modelinstance.js
 +++ b/dist/cjs/viewer/handlers/mdx/modelinstance.js
 @@ -4,29 +4,1225 @@ const gl_matrix_1 = require("gl-matrix");
@@ -4481,7 +4481,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
          this.attachments = [];
          this.particleEmitters = [];
          this.particleEmitters2 = [];
-@@ -48,12 +1244,75 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -48,12 +1244,77 @@ class MdxModelInstance extends modelinstance_1.default {
          // Any later non-forced update can then use variancy to skip updating things.
          // It is set to true every time the sequence is set with setSequence().
          this.forced = true;
@@ -4518,6 +4518,8 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
 +        // `CreateDeadDestructableZ` puts on its Death clip at map init — held its whole 150 ms
 +        // fade until the player first panned over, and the bridge visibly sank in front of them.
 +        this.ow3SeenFrame = -2;
++        // OpenWar3: blends between its clips however many are on screen (setSequence).
++        this.ow3KeepBlend = false;
 +        // OpenWar3: the event emitters an off-camera frame has to ask (ow3TickHidden), and how
 +        // many emitters the list was made from — they are created when the model loads.
 +        this.ow3Producers = null;
@@ -4557,7 +4559,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
          for (let i = 0, l = model.geosets.length; i < l; i++) {
              this.geosetColors[i] = new Float32Array(4);
          }
-@@ -179,6 +1438,9 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -179,6 +1440,9 @@ class MdxModelInstance extends modelinstance_1.default {
       * Initialize a skeletal node.
       */
      initNode(nodes, node, genericObject, object) {
@@ -4567,7 +4569,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
          gl_matrix_1.vec3.copy(node.pivot, genericObject.pivot);
          if (genericObject.parentId === -1) {
              node.parent = this;
-@@ -216,45 +1478,188 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -216,45 +1480,188 @@ class MdxModelInstance extends modelinstance_1.default {
       * Updates all of this instance internal nodes and objects.
       * Nodes that are determined to not be visible will not be updated, nor will any of their children down the hierarchy.
       */
@@ -4766,7 +4768,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
                  // If the attachment/emitter is visible, update it.
                  if (visibilityHeap[0] > 0) {
                      node.object.update(dt);
-@@ -269,6 +1674,16 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -269,6 +1676,16 @@ class MdxModelInstance extends modelinstance_1.default {
                  child.update(dt);
              }
          }
@@ -4783,7 +4785,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
      }
      /**
       * If a model has no sequences or is running no sequence, it will only update once since it will never be forced to update.
-@@ -362,24 +1777,213 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -362,24 +1779,213 @@ class MdxModelInstance extends modelinstance_1.default {
              }
          }
      }
@@ -4999,7 +5001,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
          const model = this.model;
          const sequenceId = this.sequence;
          if (sequenceId !== -1) {
-@@ -400,12 +2004,27 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -400,12 +2006,27 @@ class MdxModelInstance extends modelinstance_1.default {
                      this.allowParticleSpawn = false;
                  }
                  this.sequenceEnded = true;
@@ -5027,7 +5029,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
          if (sequenceId !== -1 || forced) {
              // Update the nodes
              this.updateNodes(dt, forced);
-@@ -421,6 +2040,12 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -421,6 +2042,12 @@ class MdxModelInstance extends modelinstance_1.default {
       */
      setTeamColor(id) {
          this.teamColor = id;
@@ -5040,7 +5042,7 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
          return this;
      }
      /**
-@@ -436,20 +2061,137 @@ class MdxModelInstance extends modelinstance_1.default {
+@@ -436,20 +2063,139 @@ class MdxModelInstance extends modelinstance_1.default {
      setSequence(id) {
          const model = this.model;
          const sequences = model.sequences;
@@ -5069,7 +5071,9 @@ index 020a99b949ec1634579d439261027e00b6da23ac..9cb2062e31f7d8b5df50b03d20e04066
 +        // so the new clip hard-cuts in, exactly as the first clip of a fresh instance does.
 +        // …and a pose nobody is looking at needs no fade OUT of it either (see ow3SeenFrame): a
 +        // clip changed off camera is simply in place by the time the camera arrives.
-+        if (this.blendTime > 0 && this.ow3Posed && this.ow3OnScreen() && previous !== -1 && this.sequence !== -1 && previous !== this.sequence) {
++        // …nor, in a crowd, does anybody's but a hero's: the app says which it is (`ow3Crowded`,
++        // `ow3KeepBlend`; src/render/videoQuality.ts BLEND_CROWD).
++        if (this.blendTime > 0 && this.ow3Posed && this.ow3OnScreen() && (this.ow3KeepBlend || !this.model.viewer.ow3Crowded) && previous !== -1 && this.sequence !== -1 && previous !== this.sequence) {
 +            this.captureBlendSnapshot();
 +            this.blendRemaining = this.blendTime;
 +        }

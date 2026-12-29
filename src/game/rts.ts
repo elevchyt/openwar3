@@ -87,7 +87,7 @@ import { WorldOverlays, healthBarsVisibility, heroStatusBars, type HoverLine, ty
 import type { VoiceLabels } from "./voiceLabels";
 import { INSANE_HARVEST_FACTOR, MELEE_INSANE, MELEE_NORMAL } from "../ai/ids";
 import { mobilePerf } from "../render/mobilePerf";
-import { steadyPose } from "../render/videoQuality";
+import { BLEND_CROWD, steadyPose } from "../render/videoQuality";
 
 /** What the single-player dev tools can do to the local player's side (RtsController.cheat). */
 export type CheatKind = "gold" | "lumber" | "food" | "fastbuild" | "godmode" | "day" | "night" | "upgrades" | "victory" | "defeat" | "novictory" | "nodefeat" | "controlall";
@@ -133,6 +133,10 @@ export interface Instance {
   setUniformScale(s: number): unknown;
   setTeamColor?(id: number): unknown; // re-tint team-coloured parts (SetUnitColor/SetUnitOwner)
   setBlendTime?(seconds: number): unknown; // per-unit animation cross-fade (UnitUI `blend`)
+  /** Was it drawn on the last frame, and does it blend its clips in a crowd too (BLEND_CROWD)?
+   *  The viewer patch's own. */
+  ow3OnScreen?(): boolean;
+  ow3KeepBlend?: boolean;
   /** `SetUnitLookAt`'s bone lock, read by the viewer patch's node walk (`ow3LookAt` in
    *  mdx/modelinstance.js): the bone's index in HIERARCHY order (`sortedGenericObjects`), the
    *  world point it turns to face, and `on` — false eases the bone back to its animation and the
@@ -6546,6 +6550,13 @@ export class RtsController {
     if (drawSteps > 0 && !this.worldHeld) this.syncEntries(dt * drawSteps, drawSteps);
   }
 
+  private unitsOnScreen = 0;
+
+  /** Are there too many units on screen for each to blend its clips (BLEND_CROWD)? */
+  get crowded(): boolean {
+    return this.unitsOnScreen > BLEND_CROWD;
+  }
+
   /**
    * The DRAWING half of a step: every model put where its unit stands, every clip picked, the
    * health bars and the hover slab. None of it is simulation — nothing here writes a sim record —
@@ -6560,6 +6571,7 @@ export class RtsController {
    */
   private syncEntries(frameDt: number, frameSteps: number): void {
     perfLog.begin("sim.entries");
+    let onScreen = 0;
     // A phone syncs a body the camera cannot see on every other frame, handing it the time and
     // steps it is owed (render/mobilePerf.ts): nobody watches it move, and every clock below
     // runs on `dt`/`steps`, so it is where it should be the moment it comes into view.
@@ -6614,6 +6626,10 @@ export class RtsController {
         }
         continue;
       }
+      // Counted on the way past, off the camera's own answer of last frame: bodies up and about,
+      // not the buildings and not the dead.
+      if (!u.building && u.hp > 0 && e.unit.instance.ow3OnScreen?.()) onScreen++;
+      if (u.isHero) e.unit.instance.ow3KeepBlend = true;
       // How far this unit moved SINCE IT WAS LAST DRAWN — a render fact the walk/stand picker
       // needs (see `prevDrawnX`). Captured before anything can `continue`, then advanced to the
       // position about to be drawn, so every entry's previous stays current whatever branch it
@@ -7026,6 +7042,7 @@ export class RtsController {
       this.forgotten.length = 0;
     }
     if (this.scriptLook.size) this.updateLookAts(); // after the bodies moved, so a target is aimed where it is drawn
+    this.unitsOnScreen = onScreen;
     perfLog.end("sim.entries");
     perfLog.begin("sim.overlays");
     this.updateHealthBars();
