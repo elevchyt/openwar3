@@ -142,6 +142,8 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   dialog) must be ASKED for through `rulesAsked`, or it changes a world that is only a picture. And the page's
   sim never steps, so whatever the sim QUEUES for a sound or a picture (`drain*`) needs a lane in
   `FxSnapshot`, or nobody hears it: that is how every hit went silent once.
+  And what a click changes on the page is held through the payloads that had not heard it, in ONE
+  place (`src/game/predictions.ts`): never patch a single field back by hand.
 - **Replays:** read [`docs/replays.md`](docs/replays.md) before touching
   [`src/game/replay.ts`](src/game/replay.ts), `Authority.onCommand`, `Interpreter.inputTap`, a
   `spawnUnit` call site or anything that makes the sim wait on the renderer. A replay (`.o3r`) is

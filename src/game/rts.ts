@@ -44,6 +44,7 @@ import type { MapScreenMessage } from "./mapScreen";
 import { PoseInterpolator, type PoseOut } from "./poseInterp";
 import type { ChatLine } from "./chat";
 import { applyWorldSnapshot } from "./snapshotApply";
+import { Predictions } from "./predictions";
 import { perfLog } from "../dev/perfLog";
 import { emptyFx, fxIsEmpty, type WorldSnapshot, type UnitSnapshot, type GroundItemSnapshot, type ProjectileSnapshot, type FxSnapshot, type Noise, type WatchedPlayer, type WireDeath } from "./snapshot";
 import { CommandRouter, accepted } from "../net/commandLink";
@@ -11257,6 +11258,11 @@ export class RtsController {
    *  sim-internal fields the wire does not carry, and the reserved id is the whole point:
    *  a client allocates no ids of its own, so none can collide (playtest bugs 5/6). */
   private applySnapshot(snap: WorldSnapshot): void {
+    // An older host stamps no count: treat everything sent as heard, so nothing is ever held.
+    this.commandsAcked = snap.ack ?? this.commandsSent;
+    // …and what it had not heard yet, it is told (predictions.ts).
+    if (!this.awaitingAck) this.predictions.forget();
+    snap = this.predictions.amend(snap, this.commandsAcked);
     // A watcher's lane (issue #168): kept as sent, read by `observerView` — it describes other
     // players' ledgers, which this client's own ledgers are not the place for.
     if (snap.watched) this.watchedLane = new Map(snap.watched.map((w) => [w.player, w]));
@@ -11272,15 +11278,12 @@ export class RtsController {
       }
     }
     this.applyControlLane(snap);
-    // An older host stamps no count: treat everything sent as heard, so nothing is ever held.
-    this.commandsAcked = snap.ack ?? this.commandsSent;
     const res = applyWorldSnapshot(this.sim, snap, (s) => {
       const def = this.registry.get(s.typeId);
       if (!def) return null;
       this.addSimUnit(def, s.x, s.y, s.facing, s.owner, s.team, 0, s.id);
       return this.sim.units.get(s.id) ?? null;
     });
-    this.keepRallies();
     // Every LIVE pose in the payload goes into the pose buffer under the host time it was built
     // at: the applier has just written where each unit IS, and `tickPoses` rewrites the records
     // every step with where the frame should DRAW it. A unit the payload no longer carries live —
@@ -12145,6 +12148,7 @@ export class RtsController {
       else return false;
     }
     if (player === this.localPlayer) this.onLocalCommand?.(cmd);
+    const told = this.frozenClient && player === this.localPlayer ? this.predictions.watch(this.sim, cmd, player, [player, ...(this.allyLane?.keys() ?? [])]) : null;
     const applied = this.authority.execute(player, cmd);
     // On a CLIENT, forward the local player's accepted commands to the host's authoritative
     // sim (item 9b). We still applied it locally just above — sequencing B keeps the client
@@ -12157,10 +12161,11 @@ export class RtsController {
       if (!this.awaitingAck) this.ackWaitSince = performance.now();
       this.commandsSent++;
       this.sentTotal++;
+      told?.(this.commandsSent);
+      this.sim.drainMorphs(); // a new shape is the host's to announce (predictions.ts)
       // The bank as WE now believe it, held on the readout until the host has heard us.
       const stash = this.stashFor(player);
       this.sentStash = { gold: stash.gold, lumber: stash.lumber };
-      if (cmd.c === "rally") this.rallyHeld.set(cmd.unitId, { at: this.commandsSent, x: cmd.x, y: cmd.y, kind: cmd.kind, targetId: cmd.targetId });
       this.matchLink.sendCommand(cmd);
     }
     return applied;
@@ -12173,23 +12178,8 @@ export class RtsController {
   private ackWaitSince = 0;
   private sentStash: { gold: number; lumber: number } | null = null;
   private sentTotal = 0;
-
-  /** Rally points set here that the host has not answered yet, by building: `at` is the count of
-   *  commands sent when it went (`commandsSent`). */
-  private rallyHeld = new Map<number, { at: number; x: number; y: number; kind: RallyKind; targetId: number }>();
-
-  /** The flag stands where it was just put. A payload built before the host heard the click still
-   *  carries the OLD rally point, and written over ours it sent the flag back and then forward
-   *  again: a nudge on every click. So ours is put back on top until the host has counted it, and
-   *  from then on the host's word is the one that stands, a refusal included. */
-  private keepRallies(): void {
-    if (!this.rallyHeld.size) return;
-    const waiting = this.awaitingAck;
-    for (const [id, r] of this.rallyHeld) {
-      if (waiting && r.at > this.commandsAcked) this.sim.setRally(id, r.x, r.y, r.kind, r.targetId);
-      else this.rallyHeld.delete(id);
-    }
-  }
+  /** What those commands changed here, kept through the payloads that had not heard them. */
+  private readonly predictions = new Predictions();
 
   /** Bumped by every command sent to the host and never rebased — so a caller can tell
    *  whether something it just did went down the wire. */

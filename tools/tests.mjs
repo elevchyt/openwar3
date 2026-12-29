@@ -306,6 +306,7 @@ export const SUITES = {
     "campaign-object-layer-test.cjs",
     "sim-snapshot-test.cjs",
     "sim-apply-test.cjs",
+    "sim-predictions-test.cjs",
     "pose-interp-test.cjs",
     "rts-drawn-place-test.cjs",
     "rts-page-feedback-test.cjs",

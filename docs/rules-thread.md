@@ -58,10 +58,15 @@ the selection, the camera and the size of the window. The traps, each of them me
   The rules' side drains every `sim.drain*` queue (`takeNoises`, `drainSimFx`) into `FxSnapshot`, and
   the page plays what arrives (`playNoises`, `drainFx*`). A new queue needs a lane there
   (`emptyFx`/`addFx`, and the fog filter in `matchLink.ts`), or nobody at the screen gets it.
-- **What the page predicts, an older payload undoes.** One built before the thread heard the click
-  is still on its way when the page has already acted on it, so a rally flag jumped back and forward
-  again. Whatever is shown at once is held until its command is counted (`WorldSnapshot.ack`:
-  `keepRallies`, `shownStash`).
+- **What the page predicts, an older payload undoes.** The page runs a click on its own records at
+  once, and a payload built before the thread heard it is still on its way: written as it came, it
+  took the change back and the next one made it again (a rally flag jumped, a unit in training
+  blinked, a learned skill unlearned). [`src/game/predictions.ts`](../src/game/predictions.ts) watches
+  every command, and a payload that has not counted it (`WorldSnapshot.ack`) is amended with what it
+  changed BEFORE it is written. Its two tables sort every field a payload carries: `held` (the
+  player's own choice, kept) or `rules` (a body, a wound: never guessed at, so the page's guess is
+  taken back at once). A new field does not compile until it is sorted, and
+  `sim-predictions-test.cjs` reads the command list out of the source. A LAN client is the same.
 - **A script waits on sounds.** The thread's board is deaf but keeps time, off the files' own
   headers (`src/audio/soundLength.ts`).
 - **The thread decodes no picture nobody sees.** Legion TD's load was 26 s longer for one minimap image.

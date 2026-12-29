@@ -1276,6 +1276,6 @@ export function snapshotFor(
 }
 
 /** A shelf as it crosses the wire (see StockSnapshot). */
-function stockSnapshot(stock: Map<string, ShopStock>): StockSnapshot[] {
+export function stockSnapshot(stock: Map<string, ShopStock>): StockSnapshot[] {
   return [...stock].map(([id, st]) => ({ id, count: st.count, max: st.max, timer: encodeStockTime(st.timer), period: encodeStockTime(st.period), kind: st.kind, unlimited: !!st.unlimited }));
 }

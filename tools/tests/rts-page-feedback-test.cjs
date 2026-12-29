@@ -8,8 +8,6 @@
 //    where the rules run, `playNoises` where the player is), with a lane in the snapshot.
 //  - a rising building's Birth clip is pinned to its progress, which comes in 20 times a second, so
 //    it was drawn at 20 frames a second. `glideRise` carries it between two tellings.
-//  - a rally point is put down on the page at once, and a payload already on its way took the flag
-//    back to where it was for a moment (`keepRallies`).
 //
 // Run: pnpm test page-feedback
 const { join } = require("node:path");
@@ -96,32 +94,6 @@ console.log("a building rising, told of its progress 20 times a second and drawn
   r = glideRise(r, "", held + STEP / BUILD, DRAW);
   check("…and goes on from there", r.shown >= held && r.shown <= held + STEP / BUILD);
   check("another rise begins at its own progress", glideRise(r, "hkee", 0.4, DRAW).shown === 0.4);
-}
-
-console.log("a rally flag stays where it was put, whatever is still on its way");
-{
-  const flag = { rallyX: 0, rallyY: 0, rallyKind: "none", rallyTargetId: 0 };
-  const put = (x, y, kind = "point", targetId = 0) => Object.assign(flag, { rallyX: x, rallyY: y, rallyKind: kind, rallyTargetId: targetId });
-  const page = Object.create(RtsController.prototype);
-  own(page, {
-    localPlayer: 0, commandsSent: 0, commandsAcked: 0, sentTotal: 0, ackWaitSince: 0, rallyHeld: new Map(), sentStash: null,
-    channelSpared: () => false, matchLinkIsHost: false, clientApm: { note: () => {} }, matchSeconds: () => 0, matchLink: { sendCommand: () => {} },
-    stashFor: () => ({ gold: 0, lumber: 0 }),
-    authority: { execute: (_p, c) => (put(c.x, c.y, c.kind, c.targetId), true) },
-    sim: { setRally: (_id, x, y, kind, targetId) => put(x, y, kind, targetId) },
-  });
-  /** A payload that has heard `ack` commands and says the flag is at x. */
-  const told = (ack, x) => { put(x, 0); page.commandsAcked = ack; page.keepRallies(); return flag.rallyX; };
-  const click = (x) => page.execute(0, { c: "rally", unitId: 7, x, y: 0, kind: "point", targetId: 0 });
-  told(0, 100);
-  click(500);
-  check("at once", flag.rallyX === 500);
-  check("…and not back when an older payload lands", told(0, 100) === 500);
-  click(900);
-  check("a second click, with only the first heard, stays at the second", told(1, 500) === 900);
-  check("heard, it is the rules' word that stands", told(2, 900) === 900 && told(2, 300) === 300);
-  click(700);
-  check("…a refusal too", told(3, 300) === 300);
 }
 
 console.log("a rally on the ground plays the move arrows once, one on a unit or a building does not");
